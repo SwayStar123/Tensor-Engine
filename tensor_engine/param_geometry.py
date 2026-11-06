@@ -10,10 +10,10 @@ A parameter used several ways (a tied embedding / head, stored (d, vocab)) has t
 input norm is that of its uses in the stored orientation (transposed uses read the other side). Frozen parameters
 have the same geometry as trained ones.
 
-A lookup reads ONE column per example (`claims.LINEAR_LOOKUP`), so a parameter all of whose uses are lookups in its stored
-orientation has its gradient on the selected columns only: its fan-in as an operator is the single column read
-(`ParamGeometry.read_fan_in`, ONE), whether or not the one-hot dim grows. The optimizer calculus and the fan-in
-predicates read that; the stored shape is still `fan_in`.
+A lookup reads ONE column per use (`claims.LINEAR_LOOKUP`), so a parameter all of whose uses are lookups in its stored
+orientation has a step's gradient on the columns its uses select only: its fan-in as an operator is the rows a step
+reads, its distinct ids capped by its uses (`ParamGeometry.read_fan_in`; ONE while both are fixed), whether or not the
+one-hot dim grows. The optimizer calculus and the fan-in predicates read that; the stored shape is still `fan_in`.
 
 Each parameter's norm (`ParamNorm`, what `calculus.Dual` takes steepest-descent steps in) is read off the same uses:
 every primitive says how it applies each stored axis of its parameter (`Primitive.param_roles`). Uses that read it
@@ -279,12 +279,23 @@ class ParamGeometry:
 
     @property
     def read_fan_in(self) -> Mono:
-        """The fan-in of the operator the gradient and the update live on: one column for a lookup-only parameter."""
-        return ONE if self.lookup_only else self.fan_in
+        """The fan-in of the operator a step's gradient and update live on: for a lookup-only parameter the rows a step
+        reads, min(ids, uses) (at a fixed batch: its scaling is the batch clocks', `sde`)."""
+        return self._lookup_rows[0] if self.lookup_only else self.fan_in
 
     @property
     def base_read_fan_in(self) -> int | None:
-        return 1 if self.lookup_only else self.base_fan_in
+        return self._lookup_rows[1] if self.lookup_only else self.base_fan_in
+
+    @property
+    def _lookup_rows(self) -> tuple[Mono, int | None]:
+        """Its ids (at most its stored one-hot side) capped by its uses."""
+        uses = self.uses - Mono.of(batch=self.uses.get("batch"))
+        rows = self.fan_in.min(uses)
+        if not isinstance(rows, Mono):
+            raise ValueError(f"lookup-only parameter {self}: its ids {self.fan_in} and uses {uses} are incomparable; "
+                             "project the graph onto a scaling ray with Graph.along")
+        return rows, None if None in (self.base_fan_in, self.base_uses) else min(self.base_fan_in, self.base_uses)
 
     @property
     def input_set(self) -> tuple[Mono, int | None] | None:

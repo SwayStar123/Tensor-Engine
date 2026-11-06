@@ -765,9 +765,10 @@ TRAINED_GAIN_READING = Stated(
 UNIFORM_IDS = Stated(
     "uniform ids",
     "a lookup's ids follow the one-hot encoding's law (`torch_ops.ENCODINGS`: uniform, two uses share an id with "
-    "chance 1 / size), so each row's gradient sums batch x uses / size terms. A skewed law (Zipf) gives its top id up "
-    "to a fixed fraction of the uses, more terms than read along a growing vocabulary; `breaks` bounds the safe size "
-    "from above only for a K that is attained")
+    "chance 1 / size), so each row's gradient sums batch x uses / size terms, and a read row's mean-loss gradient is "
+    "max(1 / size, 1 / uses) of one use's (`linear.read_share`): its lr, eps and decay rest on it. A skewed law (Zipf) "
+    "gives its top id up to a fixed fraction of the uses, more terms and a larger gradient than read along a growing "
+    "vocabulary; `breaks` bounds the safe size from above only for a K that is attained")
 
 
 @dataclass(frozen=True)

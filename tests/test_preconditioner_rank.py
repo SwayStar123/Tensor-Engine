@@ -94,8 +94,9 @@ def test_uses_above_the_fans_read_full_rank_with_its_crossover(name):
     d, rules = _derived(graph(), _ranked(preset, "auto"))
     _, full = _derived(graph(), _ranked(preset, "full"))
     _, one = _derived(graph(), _ranked(preset, "one"))
-    # the unembedding: fan_in (32) below R and the fixed vocab (1024): its rank grows with the width up to 16x
-    assert _same_where_expressible(graph(), rules, full, _ranked(preset, "auto").transform) == {"unembed"}
+    # the unembedding and the embedding (a step reads 512 of its 1024 rows): the width side (32) below R and the
+    # fixed vocab side: their rank grows with the width up to 16x
+    assert _same_where_expressible(graph(), rules, full, _ranked(preset, "auto").transform) == {"unembed", "embed"}
     assert all(rules[w].eps != one[w].eps for w in HIDDEN)
     assert {FULL_RANK_GRADIENT, RANK_READING} <= set(d.stated) and RANK_ONE_GRADIENT not in d.stated
     assert all({FULL_RANK_GRADIENT, RANK_READING} <= set(d.param_stated[w]) for w in HIDDEN)

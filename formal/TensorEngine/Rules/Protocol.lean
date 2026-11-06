@@ -50,7 +50,8 @@
      kind, fn (attrs["fn"], `-` none), oname (op.output.name), outsize (op.output.size), insizes (list: each input's
      size), infeat (optList: each input's last dim's size, `_` without dims), same (bool: inputs[0] is inputs[1]);
      pname (the parameter's name, `_` none), pin / pout (its fan_in / fan_out, `1` without one), selects (bool:
-     input 0 is a one-hot graph input, so a linear map of it is a column lookup), transpose (bool);
+     input 0 is a one-hot graph input, so a linear map of it is a column lookup), read_share (opt:
+     `linear.read_share`, a lookup row's share of the uses), transpose (bool);
      positions, action_positions, backward_action_positions, keys, queries, depth, size, top, memory, defect
      (opt: the attribute's mono); over (opt: total_size(attrs["over"])), rows (opt: attrs["rows"]'s size), block,
      kernel (opt: attrs["block"] / attrs["kernel"]'s size), copy_axis (attrs["copy_axis"].name, `-` none) and copy_axis_size (opt:
@@ -226,7 +227,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            insertsConstant := bool f "inserts_constant", sameInputs := bool f "same",
            inputSizes := ← list f "insizes", inFeatures := ← optList f "infeat",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
-           selects := bool f "selects", slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
+           selects := bool f "selects", readShare := ← opt f "read_share", slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
            memory := ← opt f "memory", erase := bool f "erase",
            copyAxis := (let axis := str f "copy_axis" "-"; if axis == "-" then "" else axis),
            copyAxisSize := ← opt f "copy_axis_size", fixedSums := ← boolList f "fixed_sums",

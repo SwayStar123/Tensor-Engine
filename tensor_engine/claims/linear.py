@@ -119,7 +119,8 @@ LINEAR_LOOKUP = Claim(
                "and the grown part act on one weight entry per output. Not covered (assumptions of the rules, not of "
                "this identity): the selected column of an UPDATE is the entry of the optimizer's step at that column, "
                "whose size the optimizer calculus sets from the column-sparse gradient (it reads a lookup-only "
-               "parameter's fan-in as 1: `param_geometry.ParamGeometry.read_fan_in`); distinct examples select "
+               "parameter's fan-in as the rows a step reads: `param_geometry.ParamGeometry.read_fan_in`); distinct "
+               "examples select "
                "distinct columns (repeated tokens add their updates into one column); a norm-ball or sphere "
                "retraction of the WHOLE matrix (`Manifold(per=\"matrix\")`) rescales by the full Frobenius norm and so "
                "is not the per-column step the calculus reads."),

@@ -18,7 +18,7 @@ from scipy import stats
 from torch import nn
 
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, mono_max
 from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, SGD, Assignment, Chain, Manifold, Stiefel, executed_transforms
 from tensor_engine.param_geometry import is_matrix, is_vector
@@ -29,7 +29,7 @@ from tensor_engine.validate import (Check, Deviation, conformance, expect, expec
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
-from tensor_engine.assumptions import GradientScale
+from tensor_engine.assumptions import UNIFORM_IDS, GradientScale
 from tensor_engine.solve import evaluate, evaluate_resolved
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -46,6 +46,7 @@ CONVOLUTION_SIZES = 0.3     # 8-32 channels through 3-tap kernels: the taps' con
 L2_SIZES = 0.15             # 4-16 entries normalised: the norm's 1/count correction
 BRACKET_SIZES = 0.1         # 16-256 positions at d_model 64: the q, k, v gradients against the CLT / coherent bracket
 ATTENTION_SIZES = 0.2       # the same: the scores' and weights' forward scales, through the softmax's 1/T corrections
+POSITION_TABLE_SIZES = 0.1  # 8-128 positions at d 32: a position row's B-term sum has no position-count correction
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
 HEAD = (Deviation("delta", "unembed", UPPER, HEAD_CHANGE),)
@@ -641,6 +642,100 @@ def test_attention_sequence_gradients():
                for c, bound in ((training, coherent), (init, independent))]
     assert off(bracket, BRACKET_SIZES) == []
     assert off([training[("forward", "scores")], training[("forward", "probs")]], ATTENTION_SIZES) == []
+
+
+def learned_positions() -> Graph:
+    """Fuzzer finding A2's minimal case: a zero-init learned position table added to the token embedding, a residual
+    stream, a tied unembedding; the sequence grows."""
+    seq = Mono.of(seq=1)
+    g = Graph(seq=seq, positions=seq, uses=seq)
+    vocab, ctx, d = g.dim("vocab"), g.dim("ctx", seq=1), g.dim("d", width=1)
+    table = g.linear(g.input("positions", ctx, encoding="position_index"), d, "pos_embed", zero_init=True)
+    h = g.stream(g.add(g.linear(g.input("tokens", vocab), d, "embed"), table, "embed+pos"), "stream",
+                 depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(g.act(g.norm(h, "ln", gain=False), "tanh", name="a"), d, "W"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed", shared="embed"))
+    return g
+
+
+@pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=lambda o: o.name)
+def test_a_position_rows_gradient_is_its_share_of_the_mean_loss(opt):
+    """Fuzzer A2: under the mean loss over the B T uses of a step, row t of a position table gets
+    (1 / (B T)) sum_b g_{b,t}: only the B uses at position t read it, a share B / (B T) of one use's gradient (the
+    output gradient times the one-hot entry and the factor). The engine read one use's. Adam's eps tracks that
+    gradient; the token rows' share rests on `UNIFORM_IDS`."""
+    g = learned_positions()
+    d = derive_for(g, opt)
+    batch = Mono.of(batch=1)
+    share = batch - (batch + g.dims["ctx"].size)
+    use = g.tensors["pos_embed"].producer
+    assert d.params["pos_embed"].grad == d.grad["pos_embed"] + d.forward["positions"] + use.factor + share
+    rules = parameterize(d, opt)
+    if opt is ADAM:
+        assert rules["pos_embed"].eps.get("seq") == share.get("seq")
+    assert UNIFORM_IDS in rules["embed"].assumes and UNIFORM_IDS in d.stated
+
+
+def position_mean_loss() -> Graph:
+    """An external review's A2 case: position ids -> a learned table -> a linear head -> the position-mean loss."""
+    seq = Mono.of(seq=1)
+    g = Graph(seq=seq, positions=seq, uses=seq)
+    table = g.linear(g.input("positions", g.dim("ctx", seq=1), encoding="position_index"), g.dim("d", width=1),
+                     "pos_embed")
+    g.loss(g.linear(table, g.dim("out"), "head"))
+    return g
+
+
+@pytest.mark.parametrize("scale", ["training", "init"])
+def test_a_position_rows_share_holds_at_both_gradient_scales(scale):
+    """The row share is the mean loss's, whichever reading sums the B uses at position t: the init-scale gradient
+    (`grad_init`, the CLT reading) carries the same 1 / T, and so does its measured slope along the sequence (the review
+    measured exactly -1)."""
+    g = position_mean_loss()
+    d = derive_for(g, SGD, Assumptions(gradient_scale=scale))
+    share = -g.dims["ctx"].size
+    use = g.tensors["pos_embed"].producer
+    expected = d.grad["pos_embed"] + d.forward["positions"] + use.factor + share
+    assert d.params["pos_embed"].grad == expected
+    if scale == "training":
+        assert d.params["pos_embed"].grad_init == expected
+    checks = {(c.quantity, c.name): c for c in conformance(
+        g, SGD, "seq", ratios=(1, 4, 16), base={"d": 32, "out": 32, "ctx": 8}, seq=8, batch=4, seeds=3,
+        positions=Mono.of(seq=1), gradient_scale=scale)}
+    assert off([checks["param", "pos_embed"]], POSITION_TABLE_SIZES) == []
+
+
+def test_muon_rank_reading_crosses_where_the_width_meets_the_rows_read():
+    """A token table read by B T = 128 uses per step at vocab 128 spans up to 128 rows: under Muon's rank reading its
+    step has rank min(d, rows), so its exponent holds below the width where d (32 at the base) meets them, 4x (the
+    engine read one column per step, rank one, and recorded no crossover)."""
+    from tensor_engine.primitives.grouped import GROUPED_BASE, grouped_block
+    g = validate.at_measurement(grouped_block(), {**GROUPED_BASE, "vocab": 128}, {}, batch=2, seq=64)
+    d = derive_for(g, _reading(MUON))
+    rows = [c for c in d.crossovers[("delta", "embed")] if c.tensor == "embed" and c.axis == "width"]
+    assert rows and all(c.crossover == pytest.approx(128 / GROUPED_BASE["d_model"]) for c in rows)
+
+
+def test_muon_moves_a_position_table_by_its_steps_rank():
+    """Fuzzer A2 under Muon: a step's gradient spans the table's T rows (d x T), so polar(G) has min(d, T) unit singular
+    values and entries (min(d, T) / (d T))^1/2 = max(d, T)^-1/2: its lr is the update over that, falling past T = d
+    (the engine read one column, d^-1/2, at any T)."""
+    g = learned_positions()
+    d = derive_for(g, MUON)
+    r = d.params["pos_embed"]
+    half = Fraction(1, 2)
+    assert parameterize(d, MUON)["pos_embed"].lr == mono_max([r.mu + g.dims["d"].size * half,
+                                                              r.mu + g.dims["ctx"].size * half])
+
+
+@pytest.mark.slow
+def test_a_position_table_measures_its_row_share_under_sgd():
+    """Fuzzer A2 measured: the table's gradient falls like its row share along the sequence, and SGD's lr, sized by it,
+    keeps the table's change Theta(1)."""
+    checks = {(c.quantity, c.name): c for c in conformance(
+        learned_positions(), SGD, "seq", ratios=(1, 4, 16), base={"vocab": 64, "d": 32, "ctx": 8},
+        base_depth={"stream": 2}, seq=8, batch=4, seeds=4, positions=Mono.of(seq=1))}
+    assert off([checks["param", "pos_embed"], checks["delta", "pos_embed"]], POSITION_TABLE_SIZES) == []
 
 
 def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_solve():
