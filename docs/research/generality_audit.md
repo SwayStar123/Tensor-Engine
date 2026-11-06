@@ -2,10 +2,9 @@
 
 Task 88. For each rule and assumption, it asks what more general rule would replace it. Ranked: 1 wrong result,
 2 silent overreach, 3 missed coverage, 4 smell. Each line gives the finding, its pointer, the general replacement, and
-an effort estimate (S < 1 day, M days, L a week or more). The full write-up per finding (narrow / replacement / covers /
-evidence) and the proposed task split are in the PR body. xfail demonstrations are
-`tests/test_generality_audit_<area>.py`.
-Each xfail is strict, with reason `GA2-<id>`, so a fix flips it.
+an effort estimate (S < 1 day, M days, L a week or more). The proposed task split is in the PR body; the full write-up
+per finding (narrow / replacement / covers / evidence) is in the PR's comments. xfail demonstrations are
+`tests/test_generality_audit_<area>.py`, each strict with reason `GA2-<id>`, so a fix flips it.
 IDs: P / Q primitives, O calculus and SDE, S solver, A2 assumptions, F frontend and validation, T tests, L Lean and
 claims. The 2026-11-03 audit (#103) is merged in: its fixed items are dropped, and its open items are folded into the
 findings below or carried at the end.
