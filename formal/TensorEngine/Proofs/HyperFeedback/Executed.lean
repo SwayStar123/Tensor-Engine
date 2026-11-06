@@ -1,0 +1,59 @@
+import Mathlib.Analysis.Calculus.FDeriv.Mul
+import Mathlib.Analysis.Calculus.Deriv.Comp
+import TensorEngine.Proofs.HyperFeedback.Secant
+
+/-!
+# The executed multi-stream block's secant split (p18 Lemma 1 on `Ops.hyperUpdate`)
+
+A block `X ↦ Ops.hyperUpdate σ X (M X) (c X) (β X)` whose mixing `M`, write `c` and branch `β` are
+read from the stream differentiates along a segment into a transport-plus-write part (the mixing held,
+acting on the direction; the write's derivative) and a mixer-feedback part (the mixing's derivative
+acting on the stream). With `exact_secant_recurrence` this is p18's exact recurrence
+`Δ_{l+1} = (A_l + B_l) Δ_l + f_l` for the executed op, `B_l` the feedback.
+-/
+
+namespace TensorEngine.HyperFeedback
+
+variable {n d : ℕ}
+
+/-- Transport plus write: the mixing held fixed on the direction `U`, and the write's derivative. -/
+def transportPart (σ : ℝ) (M : Fin n → Fin n → ℝ) (c dc : Fin n → ℝ) (β dβ : Fin d → ℝ)
+    (U : Fin n → Fin d → ℝ) : Fin n → Fin d → ℝ :=
+  fun k r => ∑ j, M j k * U j r + σ * (dc k * β r + c k * dβ r)
+
+/-- Mixer feedback: the mixing's derivative acting on the stream. -/
+def feedbackPart (dM : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) : Fin n → Fin d → ℝ :=
+  fun k r => ∑ j, dM j k * X j r
+
+/-- The executed block's derivative along `x + u Δ` splits into transport-plus-write and feedback. -/
+theorem hyperUpdate_line_deriv (σ : ℝ) (M : (Fin n → Fin d → ℝ) → Fin n → Fin n → ℝ)
+    (c : (Fin n → Fin d → ℝ) → Fin n → ℝ) (β : (Fin n → Fin d → ℝ) → Fin d → ℝ)
+    (M' : (Fin n → Fin d → ℝ) → (Fin n → Fin d → ℝ) →L[ℝ] (Fin n → Fin n → ℝ))
+    (c' : (Fin n → Fin d → ℝ) → (Fin n → Fin d → ℝ) →L[ℝ] (Fin n → ℝ))
+    (β' : (Fin n → Fin d → ℝ) → (Fin n → Fin d → ℝ) →L[ℝ] (Fin d → ℝ))
+    (hM : ∀ X, HasFDerivAt M (M' X) X) (hc : ∀ X, HasFDerivAt c (c' X) X)
+    (hβ : ∀ X, HasFDerivAt β (β' X) X) (x Δ : Fin n → Fin d → ℝ) (t : ℝ) :
+    HasDerivAt (fun u : ℝ => Ops.hyperUpdate σ (x + u • Δ) (M (x + u • Δ)) (c (x + u • Δ)) (β (x + u • Δ)))
+      (transportPart σ (M (x + t • Δ)) (c (x + t • Δ)) (c' (x + t • Δ) Δ) (β (x + t • Δ))
+          (β' (x + t • Δ) Δ) Δ +
+        feedbackPart (M' (x + t • Δ) Δ) (x + t • Δ)) t := by
+  sorry
+
+/-- p18 Lemma 1 for the executed block: with `C¹` mixing, write and branch, the block's change over a
+segment is the integrated transport-plus-write map plus the integrated mixer feedback, both applied to
+the segment's direction. State it by building `P t`, `Q t` as continuous linear maps in `U` from
+`transportPart`/`feedbackPart` at `x + t • Δ` and applying `exact_secant_recurrence`. -/
+theorem hyperUpdate_secant (σ : ℝ) (M : (Fin n → Fin d → ℝ) → Fin n → Fin n → ℝ)
+    (c : (Fin n → Fin d → ℝ) → Fin n → ℝ) (β : (Fin n → Fin d → ℝ) → Fin d → ℝ)
+    (hM : ContDiff ℝ 1 M) (hc : ContDiff ℝ 1 c) (hβ : ContDiff ℝ 1 β) (x Δ : Fin n → Fin d → ℝ) :
+    ∃ P Q : ℝ → (Fin n → Fin d → ℝ) →L[ℝ] (Fin n → Fin d → ℝ),
+      Continuous P ∧ Continuous Q ∧
+      (∀ t U, P t U = transportPart σ (M (x + t • Δ)) (c (x + t • Δ)) (fderiv ℝ c (x + t • Δ) U)
+          (β (x + t • Δ)) (fderiv ℝ β (x + t • Δ) U) U) ∧
+      (∀ t U, Q t U = feedbackPart (fderiv ℝ M (x + t • Δ) U) (x + t • Δ)) ∧
+      Ops.hyperUpdate σ (x + Δ) (M (x + Δ)) (c (x + Δ)) (β (x + Δ)) -
+          Ops.hyperUpdate σ x (M x) (c x) (β x) =
+        secantOperator P Δ + secantOperator Q Δ := by
+  sorry
+
+end TensorEngine.HyperFeedback
