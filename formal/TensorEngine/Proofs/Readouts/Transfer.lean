@@ -47,7 +47,146 @@ theorem mean_diff_le_of_bl {Ω Ω' : Type*} [MeasurableSpace Ω] [MeasurableSpac
     (hbl : ∀ f : ℝ → ℝ, (∀ x, |f x| ≤ 1) → LipschitzWith 1 f →
       |∫ ω, f (X ω) ∂μ - ∫ ω, f (Y ω) ∂ν| ≤ δ) :
     |∫ ω, X ω ∂μ - ∫ ω, Y ω ∂ν| ≤ M * δ + 2 * C * M ^ (1 - p) := by
-  sorry
+  let clip : ℝ → ℝ := fun x => max (-M) (min x M)
+  have hM0 : 0 < M := lt_of_lt_of_le zero_lt_one hM
+  have hp0 : 0 < p - 1 := sub_pos.mpr hp
+  have clip_bound (x : ℝ) : |clip x| ≤ M := by
+    dsimp [clip]
+    rw [abs_le]
+    constructor <;> simp [hM0.le]
+  have clip_lip : LipschitzWith 1 clip := by
+    simpa [clip, Function.comp_def] using
+      (LipschitzWith.id.min_const M).const_max (-M)
+  have tail_bound (x : ℝ) : |x - clip x| ≤ |x| ^ p * M ^ (1 - p) := by
+    by_cases hx : |x| ≤ M
+    · have hxmin : -M ≤ x := by
+        rw [abs_le] at hx
+        exact hx.1
+      have hxmax : x ≤ M := by
+        rw [abs_le] at hx
+        exact hx.2
+      simp [clip, min_eq_left hxmax, max_eq_right hxmin,
+        mul_nonneg (Real.rpow_nonneg (abs_nonneg x) p) (Real.rpow_nonneg hM0.le (1 - p))]
+    · have hMx : M ≤ |x| := le_of_not_ge hx
+      have hx0 : 0 < |x| := lt_of_lt_of_le hM0 hMx
+      have hpow : M ^ (p - 1) ≤ |x| ^ (p - 1) :=
+        Real.rpow_le_rpow hM0.le hMx hp0.le
+      have hMp : 0 < M ^ (p - 1) := Real.rpow_pos_of_pos hM0 _
+      have hrewrite : |x| ^ p * M ^ (1 - p) = |x| * (|x| ^ (p - 1) / M ^ (p - 1)) := by
+        have hxp : |x| ^ p = |x| * |x| ^ (p - 1) := by
+          calc
+            |x| ^ p = |x| ^ (1 + (p - 1)) := by
+              congr 1
+              ring
+            _ = |x| ^ 1 * |x| ^ (p - 1) := Real.rpow_add hx0 1 (p - 1)
+            _ = |x| * |x| ^ (p - 1) := by rw [Real.rpow_one]
+        have hmn : M ^ (1 - p) = (M ^ (p - 1))⁻¹ := by
+          rw [show 1 - p = -(p - 1) by ring, Real.rpow_neg hM0.le]
+        rw [hxp, hmn, div_eq_mul_inv]
+        ring
+      have hratio : 1 ≤ |x| ^ (p - 1) / M ^ (p - 1) :=
+        (le_div_iff₀ hMp).2 (by simpa using hpow)
+      rw [hrewrite]
+      calc
+        |x - clip x| ≤ |x| := by
+          dsimp [clip]
+          rcases le_total x (-M) with hleft | hleft
+          · rw [min_eq_left (hleft.trans (neg_le_self hM0.le)), max_eq_left hleft]
+            rw [abs_of_nonpos (by linarith), abs_of_nonpos (by linarith)]
+            linarith
+          · rcases le_total x M with hright | hright
+            · rw [min_eq_left hright, max_eq_right hleft]
+              simp
+            · rw [min_eq_right hright, max_eq_right (by linarith)]
+              rw [abs_of_nonneg (by linarith), abs_of_nonneg (by linarith)]
+              linarith
+        _ ≤ |x| * (|x| ^ (p - 1) / M ^ (p - 1)) :=
+          le_mul_of_one_le_right (abs_nonneg x) hratio
+  have moment_controls (x : ℝ) : |x| ≤ 1 + |x| ^ p := by
+    by_cases hx : |x| ≤ 1
+    · exact hx.trans (le_add_of_nonneg_right (Real.rpow_nonneg (abs_nonneg x) p))
+    · have hx1 : 1 ≤ |x| := le_of_not_ge hx
+      have := Real.rpow_le_rpow_of_exponent_le hx1 (le_of_lt hp)
+      simpa using this.trans (le_add_of_nonneg_left (by norm_num : (0 : ℝ) ≤ 1))
+  have hXi : MeasureTheory.Integrable X μ := by
+    apply ((MeasureTheory.integrable_const 1).add hXp).mono' hX.aestronglyMeasurable
+    exact Filter.Eventually.of_forall fun ω => by
+      simpa [Real.norm_eq_abs] using moment_controls (X ω)
+  have hYi : MeasureTheory.Integrable Y ν := by
+    apply ((MeasureTheory.integrable_const 1).add hYp).mono' hY.aestronglyMeasurable
+    exact Filter.Eventually.of_forall fun ω => by
+      simpa [Real.norm_eq_abs] using moment_controls (Y ω)
+  have hcX : MeasureTheory.Integrable (fun ω => clip (X ω)) μ := by
+    apply (MeasureTheory.integrable_const M).mono'
+      (clip_lip.continuous.measurable.comp hX).aestronglyMeasurable
+    exact Filter.Eventually.of_forall fun ω => by
+      simpa [Real.norm_eq_abs] using clip_bound (X ω)
+  have hcY : MeasureTheory.Integrable (fun ω => clip (Y ω)) ν := by
+    apply (MeasureTheory.integrable_const M).mono'
+      (clip_lip.continuous.measurable.comp hY).aestronglyMeasurable
+    exact Filter.Eventually.of_forall fun ω => by
+      simpa [Real.norm_eq_abs] using clip_bound (Y ω)
+  have htest := hbl (fun x => clip x / M) (fun x => by
+    rw [abs_div, abs_of_pos hM0]
+    exact (div_le_one hM0).2 (clip_bound x)) (by
+      refine LipschitzWith.of_dist_le_mul fun x y => ?_
+      rw [Real.dist_eq, Real.dist_eq, div_sub_div_same, abs_div, abs_of_pos hM0]
+      have hl := clip_lip.dist_le_mul x y
+      rw [Real.dist_eq, Real.dist_eq] at hl
+      calc
+        |clip x - clip y| / M ≤ |x - y| / M := (div_le_div_iff_of_pos_right hM0).2 (by simpa using hl)
+        _ ≤ 1 * |x - y| := by
+          rw [one_mul]
+          exact (div_le_iff₀ hM0).2 (by nlinarith [abs_nonneg (x - y)]))
+  have hclip : |∫ ω, clip (X ω) ∂μ - ∫ ω, clip (Y ω) ∂ν| ≤ M * δ := by
+    rw [MeasureTheory.integral_div, MeasureTheory.integral_div] at htest
+    have hm := mul_le_mul_of_nonneg_left htest hM0.le
+    calc
+      |∫ ω, clip (X ω) ∂μ - ∫ ω, clip (Y ω) ∂ν| =
+          M * |(∫ ω, clip (X ω) ∂μ) / M - (∫ ω, clip (Y ω) ∂ν) / M| := by
+            rw [← sub_div, abs_div, abs_of_pos hM0]
+            field_simp
+      _ ≤ M * δ := hm
+  have htailX : |∫ ω, X ω ∂μ - ∫ ω, clip (X ω) ∂μ| ≤ C * M ^ (1 - p) := by
+    rw [← MeasureTheory.integral_sub hXi hcX]
+    have hi := MeasureTheory.norm_integral_le_of_norm_le
+      (f := fun ω => X ω - clip (X ω)) (hXp.const_mul (M ^ (1 - p)))
+      (Filter.Eventually.of_forall fun ω => by
+        simpa [Real.norm_eq_abs, abs_mul, abs_of_nonneg (Real.rpow_nonneg hM0.le (1 - p)), mul_comm] using tail_bound (X ω))
+    calc
+      |∫ ω, X ω - clip (X ω) ∂μ| ≤ ∫ ω, M ^ (1 - p) * |X ω| ^ p ∂μ := by
+        simpa [Real.norm_eq_abs] using hi
+      _ = M ^ (1 - p) * ∫ ω, |X ω| ^ p ∂μ := MeasureTheory.integral_const_mul _ _
+      _ ≤ M ^ (1 - p) * C := mul_le_mul_of_nonneg_left hXC (Real.rpow_nonneg hM0.le _)
+      _ = C * M ^ (1 - p) := mul_comm _ _
+  have htailY : |∫ ω, Y ω ∂ν - ∫ ω, clip (Y ω) ∂ν| ≤ C * M ^ (1 - p) := by
+    rw [← MeasureTheory.integral_sub hYi hcY]
+    have hi := MeasureTheory.norm_integral_le_of_norm_le
+      (f := fun ω => Y ω - clip (Y ω)) (hYp.const_mul (M ^ (1 - p)))
+      (Filter.Eventually.of_forall fun ω => by
+        simpa [Real.norm_eq_abs, abs_mul, abs_of_nonneg (Real.rpow_nonneg hM0.le (1 - p)), mul_comm] using tail_bound (Y ω))
+    calc
+      |∫ ω, Y ω - clip (Y ω) ∂ν| ≤ ∫ ω, M ^ (1 - p) * |Y ω| ^ p ∂ν := by
+        simpa [Real.norm_eq_abs] using hi
+      _ = M ^ (1 - p) * ∫ ω, |Y ω| ^ p ∂ν := MeasureTheory.integral_const_mul _ _
+      _ ≤ M ^ (1 - p) * C := mul_le_mul_of_nonneg_left hYC (Real.rpow_nonneg hM0.le _)
+      _ = C * M ^ (1 - p) := mul_comm _ _
+  calc
+    |∫ ω, X ω ∂μ - ∫ ω, Y ω ∂ν| ≤
+        |∫ ω, X ω ∂μ - ∫ ω, clip (X ω) ∂μ| +
+        |∫ ω, clip (X ω) ∂μ - ∫ ω, clip (Y ω) ∂ν| +
+        |∫ ω, clip (Y ω) ∂ν - ∫ ω, Y ω ∂ν| := by
+          rw [show (∫ ω, X ω ∂μ) - ∫ ω, Y ω ∂ν =
+            ((∫ ω, X ω ∂μ) - ∫ ω, clip (X ω) ∂μ) +
+            ((∫ ω, clip (X ω) ∂μ) - ∫ ω, clip (Y ω) ∂ν) +
+            ((∫ ω, clip (Y ω) ∂ν) - ∫ ω, Y ω ∂ν) by ring]
+          exact abs_add_three (∫ ω, X ω ∂μ - ∫ ω, clip (X ω) ∂μ)
+            (∫ ω, clip (X ω) ∂μ - ∫ ω, clip (Y ω) ∂ν)
+            (∫ ω, clip (Y ω) ∂ν - ∫ ω, Y ω ∂ν)
+    _ ≤ C * M ^ (1 - p) + M * δ + C * M ^ (1 - p) := by
+      gcongr
+      simpa [abs_sub_comm] using htailY
+    _ = M * δ + 2 * C * M ^ (1 - p) := by ring
 
 /-- The causal execution of readout maps `T r : (Fin R → ℝ) → ℝ`: stage `r` reads the readouts
 already produced (coordinates `< r`; later coordinates are `0` when it runs). -/
