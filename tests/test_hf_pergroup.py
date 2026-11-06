@@ -12,9 +12,11 @@ import torch
 
 import experiments.hf_pergroup as hp
 import experiments.hf_transfer as h
+from experiments.release.arms import ROLES, TUNED_ROLES
 from tests.test_hf_transfer import TOY, InlinePool, fill, synthetic_source
 
 INF = math.inf
+pytestmark = pytest.mark.corpus
 P = h.Protocol(**h.FOLLOWUP)
 TOY_P = dataclasses.replace(TOY, **{**h.FOLLOWUP, "widths": TOY.widths})
 WIDTHS = (128, 512)
@@ -23,8 +25,8 @@ COND = {w: (w, 2) for w in WIDTHS}
 
 # ---------------------------------------------------------------- role multipliers on the real engine groups
 
-VIT_ROLES = ("in", "hidden", "write", "out", "vector", "other")
-LLAMA_ROLES = VIT_ROLES[:-1]
+VIT_ROLES = ROLES
+LLAMA_ROLES = TUNED_ROLES
 
 
 def expected_role(model, name):
@@ -54,20 +56,15 @@ def expected_role(model, name):
     return "vector"
 
 
-def need(model):
-    pytest.importorskip("transformers" if model == "llama" else "timm")
-
-
 @pytest.fixture(params=["vit", "llama"])
 def model(request):
-    need(request.param)
     return request.param
 
 
 def test_engine_roles_are_the_release_protocol_roles(model):
-    traced, _, rules = h.engine(model, TOY)
+    traced = h.engine(model, TOY)[0]
     from experiments.release.arms import engine_roles
-    found = engine_roles(traced, rules)
+    found = engine_roles(traced)
     _, optimizer = h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1)
     assert [found[traced.engine_name(g["name"])] for g in optimizer.param_groups] == [
         expected_role(model, g["name"]) for g in optimizer.param_groups]
@@ -1377,7 +1374,6 @@ def interacting(width, octs, seed):
 @pytest.fixture
 def llama_world(tmp_path, monkeypatch):
     """Phase B on disk for Llama (roles out and vector) on `interacting`; phase A beside it; the files' snapshots."""
-    need("llama")
     write_phase_a(tmp_path / "a", "llama", P, "shard")
     run_phase_b(tmp_path / "b", tmp_path / "a", monkeypatch, interacting, members=LLAMA_MEMBERS, model="llama",
                 source="shard")
@@ -1518,7 +1514,6 @@ def test_before_the_nine_runs_analyze_says_follow_up_2_has_not_run(llama_world, 
 
 @pytest.mark.parametrize("model_name", ["vit", "llama"])
 def test_toy_run_resume_and_analyze_with_real_training(model_name, tmp_path, monkeypatch):
-    need(model_name)
     monkeypatch.setattr(hp, "GRID", {"radius": 1, "extend_by": 1, "max_extensions": 0, "max_shifts": 0})
     real = hp.role_members
     monkeypatch.setattr(hp, "role_members", lambda m, p: {r: real(m, p)[r] for r in ("hidden", "out")})

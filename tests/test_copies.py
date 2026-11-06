@@ -18,6 +18,7 @@ from tensor_engine.rules import Channel, ParamScales
 from tensor_engine.torch_ops import sinkhorn
 
 from tensor_engine.model_zoo.models import gated_residual, multi_stream
+from tests.slope_null import SETS, Mean, log_slope
 
 INIT = "init"
 
@@ -61,39 +62,49 @@ def test_feature_reduction_annihilates_centered_gradient_in_derive_for(monkeypat
     assert derivation.grad["mixed"] == Mono.of(width=Fraction(-1, 2))
 
 
-def test_rope_centered_vjp_scales_below_the_whole_gradient_at_several_widths():
-    """A shared rotation commutes with copy centering; the former whole-gradient bound was width-constant."""
-    from tensor_engine.torch_ops import rope
+WIDTHS = (16, 32, 64, 128, 256)
+PERTURBATION = Fraction(-1, 2)      # width exponent of the measured inputs' part that varies over the copies
 
-    widths = (16, 32, 64, 128, 256)
-    centered_rms = []
-    whole_rms = []
-    for width in widths:
-        generator = torch.Generator().manual_seed(1000 + width)
-        x = torch.randn(2, 5, width, 8, generator=generator, dtype=torch.float64, requires_grad=True)
-        common = torch.randn(2, 5, 1, 8, generator=generator, dtype=torch.float64)
-        perturbation = torch.randn(x.shape, generator=generator, dtype=torch.float64) / width ** 0.5
-        (vjp,) = torch.autograd.grad(rope(x, lead=1), x, common + perturbation)
-        centered = vjp - vjp.mean(2, keepdim=True)
-        centered_rms.append(centered.square().mean().sqrt())
-        whole_rms.append(vjp.square().mean().sqrt())
 
-    log_width = torch.tensor(widths, dtype=torch.float64).log()
-    design = torch.stack((log_width, torch.ones_like(log_width)), dim=1)
-    centered_slope = torch.linalg.lstsq(design, torch.stack(centered_rms).log()).solution[0]
-    whole_slope = torch.linalg.lstsq(design, torch.stack(whole_rms).log()).solution[0]
+def _rope_rule():
+    """(whole, centered) gradient exponents of rope's copy rule for a cotangent whose part varying over the copies is
+    width^PERTURBATION."""
     graph = Graph()
     copies_dim, features = graph.dim("n"), graph.dim("d", width=1)
     value = graph.input("copies", (copies_dim, features), encoding="dense")
     op = graph.rope(value, "rotated", over=features).producer
-    centered_scale = Mono.of(width=Fraction(-1, 2))
     sym = copies.OpSymmetry((frozenset({"n"}),), ({"n": None},), frozenset({"n"}), {"n": None}, ONE,
-                            {"n": centered_scale}, {}, frozenset())
-    _, predicted = PRIMITIVES["rope"].copy_backward(
-        op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
-    assert centered_slope.item() == pytest.approx(-0.5, abs=0.08)
-    assert whole_slope.item() == pytest.approx(0.0, abs=0.04)
-    assert predicted[0]["n"] == centered_scale
+                            {"n": Mono.of(width=PERTURBATION)}, {}, frozenset())
+    (whole,), (centered,) = PRIMITIVES["rope"].copy_backward(op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
+    return whole, centered["n"]
+
+
+def _rope_slopes(k):
+    """Seed set ``k``: the width slopes of the centered and the whole RMS of rope's VJP for a cotangent common to the
+    copies plus a part varying over them of RMS width^PERTURBATION."""
+    from tensor_engine.torch_ops import rope
+
+    centered_rms, whole_rms = [], []
+    for width in WIDTHS:
+        generator = torch.Generator().manual_seed(10_000 + 1000 * k + width)
+        x = torch.randn(2, 5, width, 8, generator=generator, dtype=torch.float64, requires_grad=True)
+        common = torch.randn(2, 5, 1, 8, generator=generator, dtype=torch.float64)
+        perturbation = torch.randn(x.shape, generator=generator, dtype=torch.float64) * width ** float(PERTURBATION)
+        (vjp,) = torch.autograd.grad(rope(x, lead=1), x, common + perturbation)
+        centered_rms.append(vjp.var(2).mean().sqrt().item())        # unbiased over the copies: no 1 - 1/width bias
+        whole_rms.append(vjp.square().mean().sqrt().item())
+    return log_slope(WIDTHS, centered_rms), log_slope(WIDTHS, whole_rms)
+
+
+def test_rope_centered_vjp_scales_below_the_whole_gradient_at_several_widths():
+    """A shared rotation commutes with copy centering: the measured centered VJP follows the rule's centered exponent,
+    told apart from the former whole-gradient bound, which the whole VJP follows."""
+    whole, centered = (float(m.get("width")) for m in _rope_rule())
+    measured_centered, measured_whole = (Mean.of(s) for s in zip(*(_rope_slopes(k) for k in range(SETS))))
+    assert measured_centered.conforms(centered), measured_centered
+    assert measured_centered.rejects(whole, at=centered), measured_centered
+    assert measured_whole.conforms(whole), measured_whole
+    assert measured_whole.rejects(centered, at=whole), measured_whole
 
 
 def test_rope_rotary_copy_axis_keeps_the_whole_gradient_bound():
@@ -114,41 +125,53 @@ def test_rope_rotary_copy_axis_keeps_the_whole_gradient_bound():
     assert predicted[0]["n"] == ONE
 
 
-def test_lerp_copy_indexed_weight_vjp_scaling():
-    widths = (16, 32, 64, 128, 256)
-    centered_a, whole_a, whole_b = [], [], []
-    for width in widths:
-        generator = torch.Generator().manual_seed(2000 + width)
-        a = torch.randn(width, 64, generator=generator, dtype=torch.float64, requires_grad=True)
-        b = torch.randn(width, 64, generator=generator, dtype=torch.float64, requires_grad=True)
-        w = torch.randn(width, 1, generator=generator, dtype=torch.float64) / width ** 0.5
-        ga, gb = torch.autograd.grad(torch.lerp(a, b, w), (a, b), torch.ones_like(a))
-        centered_a.append((ga - ga.mean(0, keepdim=True)).square().mean().sqrt())
-        whole_a.append(ga.square().mean().sqrt())
-        whole_b.append(gb.square().mean().sqrt())
-
-    log_width = torch.tensor(widths, dtype=torch.float64).log()
-    design = torch.stack((log_width, torch.ones_like(log_width)), dim=1)
-    slope = lambda values: torch.linalg.lstsq(design, torch.stack(values).log()).solution[0].item()
-    assert slope(centered_a) == pytest.approx(-0.5, abs=0.08)
-    assert slope(whole_a) == pytest.approx(0.0, abs=0.04)
-    assert slope(whole_b) == pytest.approx(-0.5, abs=0.08)
-
-
-@pytest.mark.parametrize("centered_cotangent", [None, Mono.of(width=-1)], ids=("constant", "varying"))
-def test_lerp_copy_indexed_weight_centered_rule(centered_cotangent):
+def _lerp_rule(centered_cotangent):
+    """(whole gradients of a and b, their centered parts) from lerp's copy rule, a weight of width^PERTURBATION per
+    copy."""
     graph = Graph()
     copies_dim = graph.dim("n", width=1)
     a = graph.input("a", copies_dim, encoding="dense")
     b = graph.input("b", copies_dim, encoding="dense")
     op = graph.lerp(a, b, "mixed", "w", dims=(copies_dim,)).producer
-    weight = Mono.of(width=Fraction(-1, 2))
     sym = copies.OpSymmetry((frozenset({"n"}),) * 2, ({"n": ONE},) * 2, frozenset({"n"}),
                             {"n": ONE}, ONE, {"n": centered_cotangent}, {"n": ONE}, frozenset())
     grads, centered = Lerp().copy_backward(
-        op, [ONE, ONE], ONE, ParamScales(weight, None), None, solve.Assumptions(), {}, sym)
-    assert grads == [ONE, weight]
-    assert centered == [{"n": weight}, {"n": weight}]
+        op, [ONE, ONE], ONE, ParamScales(Mono.of(width=PERTURBATION), None), None, solve.Assumptions(), {}, sym)
+    return grads, [part["n"] for part in centered]
+
+
+def _lerp_slopes(k):
+    """Seed set ``k``: width slopes of a's centered and whole gradient and b's whole gradient of lerp(a, b, w) for a
+    constant cotangent, w of RMS width^PERTURBATION per copy."""
+    centered_a, whole_a, whole_b = [], [], []
+    for width in WIDTHS:
+        generator = torch.Generator().manual_seed(20_000 + 1000 * k + width)
+        a = torch.randn(width, 64, generator=generator, dtype=torch.float64, requires_grad=True)
+        b = torch.randn(width, 64, generator=generator, dtype=torch.float64, requires_grad=True)
+        w = torch.randn(width, 1, generator=generator, dtype=torch.float64) * width ** float(PERTURBATION)
+        ga, gb = torch.autograd.grad(torch.lerp(a, b, w), (a, b), torch.ones_like(a))
+        centered_a.append(ga.var(0).mean().sqrt().item())
+        whole_a.append(ga.square().mean().sqrt().item())
+        whole_b.append(gb.square().mean().sqrt().item())
+    return tuple(log_slope(WIDTHS, values) for values in (centered_a, whole_a, whole_b))
+
+
+def test_lerp_copy_indexed_weight_vjp_scaling():
+    """A constant cotangent: the measured gradients follow the rule's exponents, a's centered part told apart from a's
+    whole gradient."""
+    (whole_a, whole_b), (centered_a, _) = _lerp_rule(None)
+    expected = [float(m.get("width")) for m in (centered_a, whole_a, whole_b)]
+    measured = [Mean.of(s) for s in zip(*(_lerp_slopes(k) for k in range(SETS)))]
+    assert all(m.conforms(e) for m, e in zip(measured, expected)), (measured, expected)
+    assert measured[0].rejects(expected[1], at=expected[0]), measured[0]
+    assert measured[1].rejects(expected[0], at=expected[1]), measured[1]
+    assert measured[2].rejects(expected[1], at=expected[2]), measured[2]           # b's weight, not a's
+
+
+@pytest.mark.parametrize("centered_cotangent", [None, Mono.of(width=-1)], ids=("constant", "varying"))
+def test_lerp_copy_indexed_weight_centered_rule(centered_cotangent):
+    weight = Mono.of(width=PERTURBATION)
+    assert _lerp_rule(centered_cotangent) == ([ONE, weight], [weight, weight])
 
 
 def test_lerp_copy_indexed_weight_graph_derives_weight_scaled_centered_vjps(monkeypatch):

@@ -7,6 +7,10 @@ from numbers import Integral, Real
 import numpy as np
 from scipy.optimize import minimize, minimize_scalar
 
+from tensor_engine import Mono, TrainingScale
+from tensor_engine.calculus import Elementwise
+from tensor_engine.sde import schedule
+from tests import references
 
 LOG_DECAY_BOUNDS = (-14.0, 0.0)
 LOGIT_RATE_BOUNDS = (-7.0, 7.0)
@@ -253,6 +257,33 @@ def slope(x, y):
     return np.polyfit(np.log(x), np.log(y), 1)[0]
 
 
+def bend(x, y):
+    """The range of a deterministic series' slopes over consecutive durations: a stated heuristic for the finite-
+    duration drift of its local exponent, not a bound on the distance from the asymptotic exponent."""
+    return float(np.ptp(np.diff(np.log(y)) / np.diff(np.log(x))))
+
+
+def agrees(x, y, expected, competing=None):
+    """Whether the log-log slope is within its bend (a heuristic band, see `bend`) of ``expected``. A ``competing``
+    exponent of the same quantity must lie more than twice the bend away, else the two bands overlap and the series
+    cannot tell them apart (raises)."""
+    width = bend(x, y)
+    if competing is not None and abs(competing - expected) <= 2 * width:
+        raise AssertionError(f"underpowered: bend {width:.3g} does not separate {expected} from {competing}")
+    return bool(abs(slope(x, y) - expected) <= width)
+
+
+def engine_horizon_exponent():
+    """The tokens exponent of the engine's decay timescale (`sde.schedule`, the iso-horizon reading)."""
+    scale = TrainingScale(Mono(), Mono(), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)), mean_noise_ratio=1)
+    return float(references.engine_iso_horizon_adamw(schedule(Elementwise(), scale))["timescale_tpp"].get("tokens"))
+
+
+def power_lines_exponent():
+    """The tokens exponent of Power Lines' fitted timescale (`tests/references.py`: the paper's claim)."""
+    return float(references.POWER_LINES_ADAMW["timescale_tpp"].get("tokens"))
+
+
 def main():
     growing_d, growing_u, _ = joint_exposures(finite_target=True)
     matched_d, matched_u, _ = joint_exposures(4)
@@ -260,20 +291,22 @@ def main():
     fixed_d, fixed_tau, _ = fixed_eta_horizons()
     results = {
         "alpha < beta: exploratory exposure slope": slope(growing_d, growing_u),
-        "alpha = beta: exposure slope (expected 0)": slope(matched_d, matched_u),
+        "alpha = beta: exposure slope (the engine's horizon exponent)": slope(matched_d, matched_u),
         "alpha > beta: exploratory exposure slope": slope(shrinking_d, shrinking_u),
-        "fixed eta: horizon slope (expected -0.527)": slope(fixed_d, fixed_tau),
+        "fixed eta: horizon slope (Power Lines' fit)": slope(fixed_d, fixed_tau),
     }
     for label, value in results.items():
         print(f"{label}: {value:.4f}")
     if np.any(np.diff(growing_u) <= 0):
         raise AssertionError("growing-exposure finite-duration trend reversed")
-    if abs(results["alpha = beta: exposure slope (expected 0)"]) > 0.04:
-        raise AssertionError("matched finite-duration exposure slope is not near zero")
+    engine, paper = engine_horizon_exponent(), power_lines_exponent()
+    # no competing value is derived for the matched exposure, so only the bend bounds it
+    if not agrees(matched_d, matched_u, engine):
+        raise AssertionError("matched finite-duration exposure slope disagrees with the engine's horizon exponent")
     if np.any(np.diff(shrinking_u) >= 0):
         raise AssertionError("shrinking-exposure finite-duration trend reversed")
-    if abs(results["fixed eta: horizon slope (expected -0.527)"] + 0.527) > 0.08:
-        raise AssertionError("fixed-eta horizon slope disagrees with -0.527")
+    if not agrees(fixed_d, fixed_tau, paper, competing=engine):
+        raise AssertionError(f"fixed-eta horizon slope disagrees with Power Lines' fit {paper}")
 
 
 if __name__ == "__main__":

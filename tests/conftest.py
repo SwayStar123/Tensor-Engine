@@ -4,6 +4,7 @@ Markers only select tests, except ``torch_threads(n)`` (run with n torch threads
   * ``lean``: the test runs Lean (`lake`). Derived from `tests.lean_runner.requires_lean`, which every Lean test
     carries, so `-m "not lean"` drops them all.
   * ``slow``: the test takes more than ~10 s (measured; the list is `SLOW` below).
+  * ``corpus``: needs `tests/requirements-corpus.txt`; selecting one with a package missing aborts the run.
   * ``full_replica``: the test asserts the full frontier replicas' exact configuration (op names that depend on the
     layer count, exposure constants, the frozen snapshot); skipped under ``--replicas reduced``.
 
@@ -28,6 +29,7 @@ last, while the build runs in the background.
 Lean tests need `lake` on PATH, otherwise they skip.
 """
 import ctypes
+import importlib.metadata
 import json
 import os
 import platform
@@ -46,6 +48,7 @@ if "PYTEST_XDIST_WORKER" in os.environ:
 
 import pytest
 import torch
+from packaging.requirements import Requirement
 
 from tests import cached, disk_cache, prebuild
 from tests.prebuild import READERS, Prebuild, cache_root, file_of, shared_build
@@ -55,6 +58,7 @@ from tools import test_select
 ROOT = Path(__file__).parent.parent
 CHANGED_SELECTION = pytest.StashKey[list]()     # --changed-since: the test files to collect
 FILE_TIMES = Path(__file__).with_name("file_times.json")
+CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 
 # tests that take more than ~10 s, measured under `-n 4 --dist loadfile` on 4 cores in the full run and in the run
 # without them (a cached derivation is paid by whichever test asks first); the Lean tests are `lean`, not listed here.
@@ -401,6 +405,7 @@ def merged_times(table, seconds):
 def pytest_configure(config):
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
+                 "corpus: needs tests/requirements-corpus.txt (aborts when missing); test_release_tools: real plots",
                  "full_replica: asserts the full frontier replicas' exact configuration; skipped under --replicas "
                  "reduced",
                  "torch_threads(count): run the test (or module) with this many torch intra-op threads"):
@@ -601,6 +606,31 @@ def pytest_xdist_make_scheduler(config, log):
 
 def is_slow(nodeid):
     return nodeid in SLOW or nodeid.split("[", 1)[0] in SLOW
+
+
+def corpus_distributions():
+    """The distribution names of `requirements-corpus.txt`."""
+    with open(CORPUS_REQUIREMENTS) as lines:
+        specs = [line.split("#")[0].strip() for line in lines]
+    return [Requirement(spec).name for spec in specs if spec]
+
+
+def missing_corpus_packages():
+    """The distributions of `requirements-corpus.txt` that are not installed."""
+    missing = []
+    for name in corpus_distributions():
+        try:
+            importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            missing.append(name)
+    return missing
+
+
+def pytest_collection_finish(session):
+    """Abort the run (never skip) when a selected ``corpus`` test lacks a package of `requirements-corpus.txt`."""
+    if any(item.get_closest_marker("corpus") for item in session.items) and (missing := missing_corpus_packages()):
+        raise pytest.UsageError(f"corpus tests are selected but {missing} are not installed: "
+                                "pip install -r tests/requirements-corpus.txt")
 
 
 def pytest_collection_modifyitems(config, items):

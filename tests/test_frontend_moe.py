@@ -2,6 +2,7 @@
 as `route` over dense member evaluations (`tensor_engine.topk_dispatch`); near misses, and an op with no known
 semantics on slot rows (transformers' grouped-matmul dispatch), reject with their reason. Every trace runs the
 graph-equals-model check."""
+import importlib
 from dataclasses import replace
 from functools import partial
 
@@ -169,11 +170,12 @@ def test_dual_steps_each_traced_member_by_its_own_gradient():
             torch.testing.assert_close(member, group["transform"].direction(g, group["eps"]))
 
 
+@pytest.mark.corpus
 def test_grouped_matmul_dispatch_rejects_at_an_op_of_unknown_semantics():
     """transformers' default dispatch: member segments from a histogram for a library grouped matmul, an op whose
     semantics on slot rows the index algebra does not know (nor could the graph check run it: torch's grouped_mm has
     no float64 kernel, transformers' fallback no double backward)."""
-    pytest.importorskip("transformers.integrations.moe", reason="the grouped dispatch needs transformers' grouped mm")
+    importlib.import_module("transformers.integrations.moe")      # registers its grouped_mm op
     with pytest.raises(FrontendError) as error:
         _trace(dispatch="grouped")
     assert str(error.value) == "counts: top-k dispatch from topk: histc of the member ids has no known semantics in " \
@@ -190,7 +192,7 @@ def test_routed_members_get_their_exposure_along_the_member_count():
 def _transformers_block(has_bias=False, is_transposed=False):
     """A `_MoE` whose dispatch is transformers' batched_mm experts forward on an experts module with the attributes
     it reads (``is_transposed``: matrices stored (members, in, out))."""
-    moe = pytest.importorskip("transformers.integrations.moe")
+    moe = importlib.import_module("transformers.integrations.moe")
 
     class Experts(nn.Module):
         def __init__(self, width, members):
@@ -218,6 +220,7 @@ def _transformers_block(has_bias=False, is_transposed=False):
     return Block
 
 
+@pytest.mark.corpus
 @pytest.mark.parametrize("normalize, softmax", [(True, False), (False, False), (True, True), (False, True)])
 def test_transformers_batched_mm_dispatch_traces(normalize, softmax):
     """transformers' batched_mm dispatch behind a sigmoid or softmax router, weights renormalised (Mixtral) or raw
@@ -243,6 +246,7 @@ def test_transformers_batched_mm_dispatch_traces(normalize, softmax):
                               "the right (rows @ matrix): the experts are stored (members, in, out) (transformers' "
                               "is_transposed), which has no grouped rule"),
 ])
+@pytest.mark.corpus
 def test_transformers_experts_layouts_without_a_grouped_rule_reject(flags, message):
     block = _transformers_block(**flags)
     with pytest.raises(FrontendError) as error:

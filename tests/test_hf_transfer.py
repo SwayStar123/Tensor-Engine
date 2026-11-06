@@ -27,6 +27,7 @@ TOY = h.Protocol(steps=3, head_dim=16, seq=16, llama_batch=2, vit_batch=4, eval_
 MATCHED = dataclasses.replace(TOY, matched_policies=True)
 FOLLOWUP_P = h.Protocol(**h.FOLLOWUP)
 INF = math.inf
+pytestmark = pytest.mark.corpus     # the arms build HF / timm models and plot with matplotlib
 
 
 def play(landscape, centre=-18, p=P, seeds=h.SEEDS):
@@ -322,7 +323,6 @@ def synthetic_source(model, root):
 
 @pytest.fixture(params=["llama", "vit"])
 def model(request):
-    pytest.importorskip("transformers" if request.param == "llama" else "timm")
     return request.param
 
 
@@ -333,50 +333,40 @@ def toy_engine(model, monkeypatch):
     monkeypatch.setattr(h, "engine", lambda *args: setup)
 
 
-# name -> (role, init factor, lr factor) at width 96 = 3 x the proxy width 32, so n~ = 3 (written out, not derived)
-HIDDEN, OUTPUT = ("hidden", 3 ** -0.5, 1 / 3), ("output", 1 / 3, 1 / 3)
-INPUT, VECTOR = ("input", 1.0, 1.0), ("vector", 1.0, 1.0)
-EXPECTED_ROLES = {
-    "llama": {
-        "model.lm_head.weight": OUTPUT,
-        "model.model.embed_tokens.weight": INPUT,
-        "model.model.layers.0.self_attn.q_proj.weight": HIDDEN,
-        "model.model.layers.0.self_attn.k_proj.weight": HIDDEN,
-        "model.model.layers.0.mlp.down_proj.weight": HIDDEN,
-        "model.model.layers.0.input_layernorm.weight": VECTOR,
-    },
-    "vit": {
-        "model.head.weight": OUTPUT,
-        "model.head.bias": VECTOR,
-        "model.pos_embed": INPUT,
-        "model.cls_token": INPUT,
-        "model.patch_embed.proj.weight": INPUT,
-        "model.blocks.0.mlp.fc2.weight": HIDDEN,
-        "model.blocks.0.norm1.weight": VECTOR,
-    },
-}
+def at_width_ratio(mono, ratio):
+    """The exponent ``mono`` at width ratio ``ratio`` and every other axis at its base size."""
+    return mono.value({axis: ratio if axis == "width" else 1.0 for axis in mono.axes})
 
 
-def test_mup_roles_init_and_lr_are_the_table_3_values_at_a_non_proxy_width(model):
-    roles = h.width_roles(model, 2, TOY)
-    sp, _ = h.make_arm(TOY, model, "sp", 96, 2, -9.0, 1)
+def test_mup_arm_init_and_lr_are_the_derived_rules_at_a_non_proxy_width(model):
+    traced, _, rules = h.engine(model, TOY)
+    sp, _ = h.make_arm(TOY, model, "sp", 96, 2, -9.0, 1)       # width 96 = 3 x the proxy width 32
     mup, optimizer = h.make_arm(TOY, model, "mup", 96, 2, -9.0, 1)
     sp_params, mup_params = dict(sp.named_parameters()), dict(mup.named_parameters())
     groups = {name: group for group, name in zip(optimizer.param_groups, mup_params)}
-    for name, (role, init_factor, lr_factor) in EXPECTED_ROLES[model].items():
-        assert roles[name][0] == role, name
-        assert torch.allclose(mup_params[name], sp_params[name] * init_factor), name
-        if init_factor != 1.0:
-            std_ratio = float(mup_params[name].detach().std() / sp_params[name].detach().std())
-            assert std_ratio == pytest.approx(init_factor, rel=1e-5), name
+    init_factors, lr_factors = set(), set()
+    for name in mup_params:
+        rule = rules[traced.engine_name(name)]
+        lr_factor = at_width_ratio(rule.lr, 3)
+        lr_factors.add(lr_factor)
+        if rule.init_std is None:
+            assert not mup_params[name].any() and not sp_params[name].any(), name
+        else:
+            init_factor = at_width_ratio(rule.init_std, 3)
+            init_factors.add(init_factor)
+            assert torch.allclose(mup_params[name], sp_params[name] * init_factor), name
+            if init_factor != 1.0:
+                std_ratio = float(mup_params[name].detach().std() / sp_params[name].detach().std())
+                assert std_ratio == pytest.approx(init_factor, rel=1e-5), name
         assert groups[name]["lr"] == pytest.approx(2.0 ** -9 * lr_factor), name
         assert groups[name]["weight_decay"] == (h.WEIGHT_DECAY if mup_params[name].ndim >= 2 else 0.0), name
     assert all(group["betas"] == h.BETAS and group["eps"] == h.EPS for group in optimizer.param_groups)
+    assert init_factors > {1.0} and lr_factors > {1.0}      # the comparison scales something: not all factors are 1
 
 
 def test_llama_mup_ntilde_is_exact_for_the_kv_projection_and_the_mlp_down_projection():
-    pytest.importorskip("transformers")
     roles = h.width_roles("llama", 2, TOY)
+    traced, _, rules = h.engine("llama", TOY)
     mup, optimizer = h.make_arm(TOY, "llama", "mup", 96, 2, -9.0, 1)
     sp, _ = h.make_arm(TOY, "llama", "sp", 96, 2, -9.0, 1)
     mup_params, sp_params = dict(mup.named_parameters()), dict(sp.named_parameters())
@@ -385,9 +375,10 @@ def test_llama_mup_ntilde_is_exact_for_the_kv_projection_and_the_mlp_down_projec
         assert roles[name] == ("hidden", base_shape)                     # fan-in 32 -> 96 and 88 -> 264: n~ = 3
         assert tuple(mup_params[name].shape) == shape
         ratio = float(mup_params[name].detach().std() / sp_params[name].detach().std())
-        assert ratio == pytest.approx(3 ** -0.5, rel=1e-5)
-    down = [g["lr"] for g, (n, _) in zip(optimizer.param_groups, mup.named_parameters()) if "down_proj" in n]
-    assert len(down) == 2 and down == pytest.approx([2.0 ** -9 / 3] * 2)
+        rule = rules[traced.engine_name(name)]
+        assert ratio == pytest.approx(at_width_ratio(rule.init_std, 3), rel=1e-5)
+        group = next(g for g, (n, _) in zip(optimizer.param_groups, mup.named_parameters()) if n == name)
+        assert group["lr"] == pytest.approx(2.0 ** -9 * at_width_ratio(rule.lr, 3))
 
 
 def test_sp_arm_uses_one_lr_and_decays_only_matrices(model):
@@ -398,7 +389,6 @@ def test_sp_arm_uses_one_lr_and_decays_only_matrices(model):
 
 
 def test_unexpected_width_shape_ratio_raises():
-    pytest.importorskip("transformers")
     with pytest.raises(ValueError, match="shape ratios"):
         h.width_roles("llama", 2, h.Protocol(head_dim=16, proxy=(48, 2)))   # kv heads 1 -> 3: ratio 3
 
@@ -528,7 +518,6 @@ def test_sp_records_a_real_clipped_fraction(model, tmp_path):
 
 @pytest.mark.parametrize("val, test, diverged", [(1.5, math.nan, False), (math.nan, 2.5, True)])
 def test_a_non_finite_test_loss_does_not_void_a_finite_val_loss(monkeypatch, tmp_path, val, test, diverged):
-    pytest.importorskip("transformers")
     source = synthetic_source("llama", tmp_path)
     data = h.load_data("llama", source, TOY)
     monkeypatch.setattr(h, "evaluate", lambda net, chunks: val if chunks is data.val else test)
@@ -621,7 +610,6 @@ def test_toy_followup_runs_unclipped_with_three_seeds_for_every_arm(model, toy_e
 
 
 def test_run_sweep_runs_the_schedule_on_a_spawn_pool(tmp_path):
-    pytest.importorskip("timm")
     source = synthetic_source("vit", tmp_path)
     p = dataclasses.replace(TOY, widths=(32,), sweeps=("W",))
     h.run_sweep(p, "vit", "W", tmp_path / "out", workers=1, source=source)
@@ -1084,7 +1072,6 @@ def test_diagnostic_arm_has_sp_eps_and_matrix_decay_and_everything_else_the_matc
 
 
 def test_diagnostic_runs_exactly_its_three_points_and_resumes(tmp_path, monkeypatch):
-    pytest.importorskip("timm")
     seen = []
 
     def fake_train(p, model, point, source):

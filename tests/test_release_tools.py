@@ -17,6 +17,7 @@ from experiments.release import (
     preprocess,
     sweep,
 )
+from experiments.release.arms import TUNED_ROLES
 from experiments.release.data import Order
 from experiments.release.train import digest, main as train_main
 from tests.release_fixtures import write_planted
@@ -25,15 +26,9 @@ from tests.test_release_train import _tiny_config, _write_data
 pytestmark = pytest.mark.usefixtures("one_thread")    # tiny models: intra-op threads only add contention
 
 
-@pytest.fixture
-def real_plots():
-    """Tests whose subject is the landscape PNGs; matplotlib is an optional extra."""
-    pytest.importorskip("matplotlib", reason="plot tests need the `experiments` extra")
-
-
 @pytest.fixture(autouse=True)
 def _no_plots(request, monkeypatch):
-    if "real_plots" not in request.fixturenames:
+    if request.node.get_closest_marker("corpus") is None:      # the corpus tests' subject is the landscape PNGs
         monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)
 
 
@@ -514,7 +509,8 @@ def resume_root(trained_resume_pairs, tmp_path):
     return root
 
 
-def test_gate_1a2_runs_the_real_collect_flow(tmp_path, real_plots):
+@pytest.mark.corpus
+def test_gate_1a2_runs_the_real_collect_flow(tmp_path):
     assert _gate_status("1a", tmp_path, "1a.2") == "MISSING"
     planned = sweep.generate("small", "smoke", "tiny", tmp_path / "absent")
     for row in planned:
@@ -1104,7 +1100,7 @@ def _synthetic_small_run(root, engine_drift=0.0, noise=True):
         ("T", "target"), ("T", "target-seeds"), ("T", "parity"), ("X", "xglobal"), ("X", "xglobal-seeds"),
     ):
         save(stage, phase)
-    for role in ("in", "hidden", "write", "out", "vector"):
+    for role in TUNED_ROLES:
         assert {row["scan_role"] for row in save("X", "xroles")} == {role}
     for stage, phase in (("X", "xfinal"), ("X", "xtransfer"), ("X", "xtransfer-seeds"), ("XT", "xtarget")):
         save(stage, phase)
@@ -1158,7 +1154,8 @@ def test_gates_are_anchored_on_the_seed_1_best_point_where_the_seeds_ran(tmp_pat
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == ["PASS"] * 5
 
 
-def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots):
+@pytest.mark.corpus
+def test_stage2_analysis_dry_run_and_planted_drift(tmp_path):
     _synthetic_small_run(tmp_path, noise=False)    # the planted optima are exact only without seed noise
     analyze.main(["--root", str(tmp_path), "--variant", "small"])
     output = collect.collect("2", tmp_path)
