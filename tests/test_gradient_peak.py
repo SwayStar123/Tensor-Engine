@@ -142,7 +142,8 @@ def test_the_first_sgd_step_is_flat_in_width_under_the_peak_rule(quantity):
     """The first step's change has the derived exponent under the peak rule and rejects the exponent derived for the lr
     sized by the training gradient, with power. Without the peak rule it is not flat: it rejects the peak rule's exponent
     (with power against the training one) and its band reaches no higher than the exponent derived for that lr, an upper
-    bound on a change (the exponents are worst-case readings, `solve.evaluate` without `Assumptions.propagation`)."""
+    bound on a change (the exponents are worst-case readings, `solve.evaluate` without `Assumptions.propagation`): the
+    bound's side only; whether it is attained is `test_the_unpeaked_first_sgd_step_attains_the_derived_exponent`."""
     means, peak, training = _first_step_means(quantity)
     assert means[True].within(peak) and means[True].rejects(training, at=peak), (means[True], peak, training)
     assert means[False].rejects(peak, at=training), (means[False], peak, training)

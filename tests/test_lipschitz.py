@@ -1400,21 +1400,22 @@ GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WI
 
 
 @functools.cache
-def _growing(name):
+def _growing(name, first=SETS):
     """The derived growth of each output constant of a `GROWING` case, its nearest other exponent the graph derives
-    (None: none), and the constants of fresh initialisations: a pilot of SETS sets how many are read
-    (`Mean.sets_needed` on the last slope against the nearest exponent); its own are not."""
+    (None: none), and the constants of fresh initialisations from seed ``first`` on: a pilot of SETS (seeds 0 ..
+    SETS - 1) plans how many are read (`slope_null.planned` on each last slope against its nearest exponent); its
+    own are not."""
     graph, base, ray, ratios, typical = next(p.values[1:] for p in GROWING if p.values[0] == name)
     graph = graph()
-    pilot = [_grown(graph, base, ray, ratios, typical, seed=seed)[1] for seed in range(SETS)]
-    derived = _grown(graph, base, ray, ratios, typical)[0]
+    derived, first_run = _grown(graph, base, ray, ratios, typical, seed=0)
+    pilot = [first_run] + [_grown(graph, base, ray, ratios, typical, seed=seed)[1] for seed in range(1, SETS)]
     exponents = {float(g.exponent) for g in derived.values()}
     nearest = {label: min(exponents - {float(g.exponent)}, key=lambda e: abs(e - float(g.exponent)), default=None)
                for label, g in derived.items()}
-    needed = max([SETS] + [slope_null.windows(_curves(pilot, label), ratios)[-1].sets_needed(float(g.exponent),
-                                                                                              nearest[label])
+    needed = max([SETS] + [slope_null.planned(slope_null.windows(_curves(pilot, label), ratios)[-1],
+                                              float(g.exponent), nearest[label])
                            for label, g in derived.items() if _noisy(pilot, label) and nearest[label] is not None])
-    fresh = [_grown(graph, base, ray, ratios, typical, seed=seed)[1] for seed in range(SETS, SETS + needed)]
+    fresh = [_grown(graph, base, ray, ratios, typical, seed=seed)[1] for seed in range(first, first + needed)]
     return derived, nearest, fresh
 
 
@@ -1447,6 +1448,47 @@ def test_derived_exponents_at_growing_shapes_are_powers(name):
     if name in expected:
         label, exponent = expected[name]
         assert derived[label] == G.power(exponent)
+
+
+# a constant's last slope off its exponent beyond the band, measured on held-out initialisations (seeds HELD_OUT on;
+# regression tripwires, not tests of the exponent: `slope_null.FINDING`)
+HELD_OUT = 1000
+GROWING_OFFSETS = {}        # none: the held-out initialisations put every last slope within its band
+# at the band's edge: the gated initialisations put these mlp constants' last slopes beyond their band (-0.047 to
+# -0.058), the held-out ones within (-0.010 to -0.034): gated apart
+GROWING_EDGE = {("mlp", label) for label in ("size", "input:x", "W_h1|W_h1", "b_h1|b_h1", "W_h2|W_h2", "b_h2|b_h2")}
+
+
+def _last_slope(name, label, g, nearest, runs):
+    """``label``'s last log-slope over ``runs``, asserting it rejects the nearest other exponent with power."""
+    ratios = next(p.values[4] for p in GROWING if p.values[0] == name)
+    last = slope_null.windows(_curves(runs, label), ratios)[-1]
+    if nearest is not None:
+        assert last.rejects(nearest, at=float(g.exponent)), (label, last)
+    return last
+
+
+@pytest.mark.parametrize("name", GROWING_NAMES)
+def test_measured_constants_last_slope(name):
+    """A constant the draw enters: over the fresh initialisations its last log-slope rejects the nearest other exponent
+    the graph derives with power and is the derived one in its band, or at its recorded offset (`GROWING_OFFSETS`);
+    `GROWING_EDGE` apart."""
+    derived, nearest, runs = _growing(name)
+    for label, g in derived.items():
+        key = (name, label)
+        if _noisy(runs, label):
+            last = _last_slope(name, label, g, nearest[label], runs)
+            offsets = [slope_null.deviation(key, GROWING_OFFSETS[key], slope_null.FINDING)] if key in GROWING_OFFSETS else []
+            if key not in GROWING_EDGE:
+                assert not slope_null.misses({key: last}, {key: float(g.exponent)}, offsets), (label, last)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"offsets at the band's edge ({slope_null.FINDING})")
+def test_measured_constants_last_slope_at_the_band_edge():
+    derived, nearest, runs = _growing("mlp")
+    labels = [label for name, label in GROWING_EDGE]
+    assert not slope_null.misses({label: _last_slope("mlp", label, derived[label], nearest[label], runs) for label in labels},
+                                 {label: float(derived[label].exponent) for label in labels})
 
 
 @pytest.mark.parametrize("name", GROWING_NAMES)
@@ -1500,6 +1542,15 @@ def test_derived_exponents_match_the_bounds_along_a_joint_ray(branch_scale, ray,
     """The constants are deterministic, so their log-slopes along the ray converge geometrically to each derived
     exponent (the stream's constants 0; `slope_null.converges`). A check of the derivation, not its input."""
     _converge(*_joint_slopes(branch_scale, ray, ratios, block_exponent), block_exponent, False)
+
+
+@pytest.mark.parametrize("branch_scale, ray, ratios, block_exponent", JOINT)
+def test_joint_ray_last_slopes_are_nearest_the_derived_exponents(branch_scale, ray, ratios, block_exponent):
+    """Live where the convergence is not yet geometric: each constant's last log-slope along the ray is nearer its
+    derived exponent than any other exponent the graph derives."""
+    slopes, exponents = _joint_slopes(branch_scale, ray, ratios, block_exponent)
+    for label, (exponent, local) in slopes.items():
+        assert all(abs(local[-1] - exponent) < abs(local[-1] - other) for other in exponents - {exponent}), (label, local)
 
 
 @pytest.mark.parametrize("branch_scale, ray, ratios, block_exponent", JOINT_PARAMS)

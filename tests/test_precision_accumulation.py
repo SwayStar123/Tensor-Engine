@@ -11,6 +11,7 @@ not what is measured.
 """
 from __future__ import annotations
 
+import functools
 from fractions import Fraction
 
 import numpy as np
@@ -559,6 +560,9 @@ CASES = {
     ("residual", "depth"): ("stack", "res", "depth", _depth, ()),
     ("expand", "copies gradient"): ("copies", "copied", "width", _copies_gradient, ("copied", "W_in")),
     ("linear", "row gradient"): ("lookup", "embed", "batch", _row_gradient, ("embed",)),
+    # a position table's row sums the batch's gradients at its position: K = B, not growing with seq
+    ("linear", "row gradient", "batch"): ("lookup", "pos_embed", "batch", _position_row_gradient, ("pos_embed",)),
+    ("linear", "row gradient", "seq"): ("lookup", "pos_embed", "seq", _position_row_gradient, ("pos_embed",)),
     ("position_reduce", "reduction"): ("reductions", "pooled", "seq", _position_reduction, ()),
     ("feature_reduce", "reduction"): ("reductions", "mean", "width", _feature_reduction, ()),
     ("pool", "denominator"): ("pooled", "pooled", "compression", _pool_denominator, ()),
@@ -1154,9 +1158,6 @@ def sweep(case, k: int):
     return lengths, gains, errors
 
 
-# a position table's row sums the batch's gradients at its position: K = B, not growing with seq
-CASES.update({("linear", "row gradient", axis): ("lookup", "pos_embed", axis, _position_row_gradient, ("pos_embed",))
-              for axis in ("batch", "seq")})
 
 
 def _ratios(case) -> list:
@@ -1180,44 +1181,74 @@ def test_conformance_terms(case):
                                                                for r in ratios])
 
 
-# Cases with an offset at the band's edge: the held-out seed sets (`OFFSETS`) and the gated ones disagree on whether
-# it is beyond the band, so a recorded offset goes stale or an unrecorded one is seen (`FINDING`)
-BAND_EDGE = {("attend", "probability gradient"), ("depth_read", "denominator"), ("expand", "copies gradient"),
-             ("grouped", "input gradient"), ("lerp", "weight gradient"), ("linear", "forward"), ("norm", "mean square"),
-             ("pool", "denominator"), ("pool", "pooled values"), ("position_reduce", "reduction"),
-             ("residual", "depth gradient"), ("sink_softmax", "denominator")}
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("case", [pytest.param(case, id="-".join(map(str, case)), marks=pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason=f"offset at the band's edge, underpowered at SETS ({FINDING})"))
-    if case in BAND_EDGE else pytest.param(case, id="-".join(map(str, case))) for case in sorted(CASES, key=str)])
-def test_conformance(case):
-    """Over SETS seed sets (`sweep`): each format's and rounding's error slope is the standard rounding-error model's on
-    the same terms (paired per seed set: the format leaves the slope alone) and rejects the worst case K with power; the
-    model's slope is the declared length's K / 2, at its recorded offset where the terms' partial sums do not grow like
-    an exchangeable sum's at these sizes (`OFFSETS`). The gain is the declared one (the init reading K / 2 where the
-    declared gain is trained, `INIT_INDEPENDENT`)."""
+@functools.cache
+def _gated(case) -> dict:
+    """{label: (Mean over SETS seed sets of `sweep`, exponent, competing exponents)} of ``case``'s gated slopes: each
+    format's and rounding's error slope minus the standard rounding-error model's on the same terms (paired per seed
+    set: 0, the format leaves the slope alone; the worst case K competes on the error slope itself), the model's slope
+    (the declared length's K / 2), and the gain (the declared one, and the init reading K / 2 where the declared gain
+    is trained and its terms independent at init, `INIT_INDEPENDENT`)."""
     s, axis = _declared(case), CASES[case][2]
     ratios = _ratios(case)
     sweeps = [sweep(case, k) for k in range(SETS)]
     length = float(s.length.get(axis))
-    key = case[:2]
+    key, out = case[:2], {}
     if key not in BOUND_ONLY:
         model = [slope(ratios, errors[MODEL]) for _, _, errors in sweeps]
         for fmt, stochastic in KEYS:
-            label = (case, fmt, "stochastic" if stochastic else "nearest")
             measured = [slope(ratios, errors[fmt, stochastic]) for _, _, errors in sweeps]
             if length:
-                assert Mean.of(measured).rejects(length, at=length / 2), (label, Mean.of(measured))
-            assert not misses({label: Mean.of(np.subtract(measured, model))}, {label: 0.0}, recorded(label))
-        assert_slope(ratios, [errors[MODEL] for _, _, errors in sweeps], length / 2, (), (case, MODEL))
-    gains = [gains for _, gains, _ in sweeps]
+                assert Mean.of(measured).rejects(length, at=length / 2), (case, fmt, Mean.of(measured))
+            out[case, fmt, "stochastic" if stochastic else "nearest"] = (Mean.of(np.subtract(measured, model)), 0.0, ())
+        out[case, MODEL] = (Mean.of(model), length / 2, ())
+    gains = Mean.of([slope(ratios, gains) for _, gains, _ in sweeps])
     if key not in TRAINED_GAINS:
-        assert_slope(ratios, gains, float(s.gain.get(axis)), readings(s.length, axis), (case, "gain"))
+        out[case, "gain"] = (gains, float(s.gain.get(axis)), readings(s.length, axis))
     if key in INIT_INDEPENDENT:
-        assert_slope(ratios, gains, length / 2, [length], (case, "init gain"))
         assert float(s.gain.get(axis)) >= length / 2
+        out[case, "init gain"] = (gains, length / 2, (length,))
+    return out
+
+
+def _rejects(label, mean, expected, competing):
+    for other in competing:
+        if other != expected:
+            assert mean.rejects(other, at=expected), (label, mean, expected, other)
+
+
+def _offset(label, mean, expected):
+    assert not misses({label: mean}, {label: expected}, recorded(label)), (label, mean)
+
+
+# Labels whose offset sits at the band's edge: the held-out seed sets (`OFFSETS`) and the gated ones disagree on whether
+# it is beyond the band, so a recorded offset goes stale or an unrecorded one is seen (`FINDING`): gated in
+# `test_band_edge_offset` only
+BAND_EDGE = {(("attend", "probability gradient"), MODEL), (("depth_read", "denominator"), MODEL),
+             (("expand", "copies gradient"), MODEL), (("grouped", "input gradient"), MODEL),
+             (("lerp", "weight gradient"), MODEL), (("linear", "forward"), MODEL), (("pool", "pooled values"), MODEL),
+             (("position_reduce", "reduction"), MODEL), (("residual", "depth gradient"), MODEL),
+             (("depth_read", "denominator"), "fp16", "stochastic"), (("lerp", "weight gradient"), "fp32", "nearest"),
+             (("norm", "mean square"), "fp16", "nearest"), (("norm", "mean square"), "fp16", "stochastic"),
+             (("pool", "denominator"), "fp16", "stochastic"), (("sink_softmax", "denominator"), "fp16", "stochastic")}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("case", sorted(CASES, key=str), ids=lambda c: "-".join(map(str, c)))
+def test_conformance(case):
+    """Over SETS seed sets every gated slope of ``case`` (`_gated`) rejects its competing exponents with power and is
+    its exponent in its band, or at its recorded offset (`OFFSETS`); a `BAND_EDGE` label's offset is gated apart."""
+    for label, (mean, expected, competing) in _gated(case).items():
+        _rejects(label, mean, expected, competing)
+        if label not in BAND_EDGE:
+            _offset(label, mean, expected)
+
+
+@pytest.mark.slow
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"offset at the band's edge, underpowered at SETS ({FINDING})")
+@pytest.mark.parametrize("label", sorted(BAND_EDGE, key=str), ids=str)
+def test_band_edge_offset(label):
+    mean, expected, _ = _gated(label[0])[label]
+    _offset(label, mean, expected)
 
 
 @pytest.mark.slow

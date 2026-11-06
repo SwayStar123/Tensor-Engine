@@ -227,10 +227,11 @@ def _score_steps(T: int, seed: int, optimizer) -> np.ndarray:
     return np.array(out)
 
 
-def _regime(optimizer, gap: float, monkeypatch, seeds: int) -> np.ndarray:
-    """`_score_steps` per T in `_TS` and seed (paired across gaps): (T, seed, parameter, (dp, dout, sum p^2))."""
+def _regime(optimizer, gap: float, monkeypatch, seeds: int, first: int = 0) -> np.ndarray:
+    """`_score_steps` per T in `_TS` and seed (seeds first .. first + seeds - 1, paired across gaps): (T, seed,
+    parameter, (dp, dout, sum p^2))."""
     _sharpen(monkeypatch, gap)
-    r = np.array([[_score_steps(T, 1000 * seed + T, optimizer) for seed in range(seeds)] for T in _TS])
+    r = np.array([[_score_steps(T, 1000 * seed + T, optimizer) for seed in range(first, first + seeds)] for T in _TS])
     monkeypatch.undo()
     return r
 
@@ -238,8 +239,9 @@ def _regime(optimizer, gap: float, monkeypatch, seeds: int) -> np.ndarray:
 _TS = [32, 64, 128, 256, 512, 1024]
 
 
-# recorded offsets: spread slopes off the engine's beyond their band at T = 32..1024 (`SMALL_SIZES_FINDING`)
-@pytest.mark.parametrize("optimizer, offsets", [(ADAM, {"W_q": -0.089, "W_k": -0.077}), (SGD, {})], ids=["adam", "sgd"])
+# recorded offsets (regression tripwires, not tests of the exponent): spread slopes off the engine's beyond their band
+# at T = 32..1024, measured on held-out seeds 12 .. 23 (`SMALL_SIZES_FINDING`)
+@pytest.mark.parametrize("optimizer, offsets", [(ADAM, {"W_q": -0.109, "W_k": -0.095}), (SGD, {})], ids=["adam", "sgd"])
 def test_sharp_attention_keeps_the_score_lrs(optimizer, offsets, monkeypatch):
     """Score offsets of 0, 1, 3 ln T on key 0 (spread; sharp; saturated). Delta out_i = Cov_p(Delta s_i, v)
     <= (Var_p Delta s_i Var_p v)^1/2, and a row's gradient mass sum_k |dL/ds_ik| = E_p|g_i . (v_k - out_i)| does not

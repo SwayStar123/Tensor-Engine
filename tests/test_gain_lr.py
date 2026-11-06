@@ -152,6 +152,14 @@ def _assert_orthogonal_amplitude(ratio):
     assert 0.45 < ratio < 1.55
 
 
+DRAWS, TRAINED_DRAWS = 96, 40
+# recorded offsets (regression tripwires, not tests of the exponent), measured on held-out draws DRAWS .. 2 DRAWS - 1
+# and TRAINED_DRAWS .. 2 TRAINED_DRAWS - 1 (`SMALL_SIZES_FINDING`); the trained logits' +0.042 sits at its band's edge
+# (0.041) there and is not recorded
+LOGIT_NORM = -0.023
+TRAINED_OFFSETS = {"orthogonal": -0.034, "aligned": 0.043}
+
+
 def _assert_conforms(slopes, names, expected, offsets=None):
     """Each quantity's slope over the draws at the engine's exponent (`slope_null.misses`; ``offsets``: recorded
     finite-width offsets beyond the band, `SMALL_SIZES_FINDING`)."""
@@ -334,11 +342,11 @@ def test_engine_coefficients_for_gain_square_linear_fixed_readout():
 def test_shipped_gain_step_has_predicted_signal_and_null_scaling():
     """Every measured slope at the engine's exponent (the null's: signs independent of the gradient), and the aligned
     and null readings told apart; the explosion orthogonal to the objective is seen in the logits' norm."""
-    draws = [_draw(seed) for seed in range(96)]
+    draws = [_draw(seed) for seed in range(DRAWS)]
     slopes = {name: np.array([row[0][name] for row in draws]) for name in draws[0][0]}
     expected = _exponents()
     _assert_conforms(slopes, ("rms", "orthogonal", "aligned", "linearization", "logit_norm", "null_aligned",
-                              "null_linearization"), expected, {"logit_norm": -0.026})     # +- 0.007
+                              "null_linearization"), expected, {"logit_norm": LOGIT_NORM})
     for name in ("aligned", "linearization"):
         null = expected[f"null_{name}"]
         assert Mean.of(slopes[name]).rejects(null, at=expected[name]), name
@@ -394,9 +402,7 @@ def test_cross_entropy_gain_step_survives_initialized_logit_dependence():
 @pytest.mark.slow
 def test_cross_entropy_gain_step_after_shipped_path_training():
     """Finite-width evidence after three shipped-path steps."""
-    results = [_cross_entropy_draw(seed, train_steps=3) for seed in range(40)]
+    results = [_cross_entropy_draw(seed, train_steps=3) for seed in range(TRAINED_DRAWS)]
     slopes = {name: np.array([result[0][name] for result in results]) for name in results[0][0]}
-    # orthogonal -0.041 +- 0.008, aligned +0.530 +- 0.009 against 1/2 (40 draws)
-    _assert_conforms(slopes, ("logits", "orthogonal", "linearization", "aligned"), _exponents(),
-                     {"orthogonal": -0.041, "aligned": 0.030})
+    _assert_conforms(slopes, ("logits", "orthogonal", "linearization", "aligned"), _exponents(), TRAINED_OFFSETS)
     _assert_attenuation_detected(3)

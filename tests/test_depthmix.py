@@ -167,16 +167,13 @@ def test_zero_query_reads_of_a_tied_stack_take_the_convex_bound():
 
 
 @pytest.mark.slow
-def test_measured_zero_query_reads_of_a_tied_stack_do_not_shrink():
-    """Executor at init (`attnres_graph`, depths 2 .. 32, one seed per seed set; both graphs run the untied
-    parameterization): log-log slope of RMS(read) / RMS(embedding) for the last block's first read and the final read,
-    at the exponent the engine derives for each graph at that parameterization (tied L^0, untied L^-1/2) and rejecting
-    the other graph's. Tied reads reach the entries' scale by L = 256; at L <= 32 every slope sits off its exponent
-    beyond the band (8 seed sets: tied read_attn0 / read_out +0.176 +- 0.016 / +0.147 +- 0.010, untied -0.394 +- 0.016
-    / -0.360 +- 0.019; `SMALL_SIZES_FINDING`), gated around those recorded offsets."""
+def zero_query_reads(seeds) -> tuple[dict, dict]:
+    """{(graph, read): Mean over ``seeds``} of the log-log slope of RMS(read) / RMS(embedding) along depth 2 .. 32 at
+    init (`attnres_graph` and its tie, both at the untied parameterization; one seed per seed set), and the engine's
+    exponents for each graph at that parameterization."""
     from tensor_engine.torch_model import GraphModel, Shape
     from tensor_engine.validate import _inputs, _ratios
-    from tests.slope_null import SETS, SMALL_SIZES_FINDING, Mean, deviation, log_slope, misses, predicted
+    from tests.slope_null import Mean, log_slope, predicted
     depths, names = (2, 4, 8, 16, 32), ("read_attn0", "read_out")
     d = derive_for(attnres_graph(), ADAM, init_independent_of=("depth",))
     rules_ = parameterize(d, ADAM)
@@ -188,7 +185,7 @@ def test_measured_zero_query_reads_of_a_tied_stack_do_not_shrink():
     measured = {}
     for label, graph in graphs.items():
         runs = []
-        for seed in range(SETS):
+        for seed in seeds:
             sizes = {name: [] for name in names}
             for depth in depths:
                 torch.manual_seed(seed)
@@ -199,13 +196,27 @@ def test_measured_zero_query_reads_of_a_tied_stack_do_not_shrink():
                 for name in names:
                     sizes[name].append((rec[name][-1].pow(2).mean().sqrt() / embed).item())
             runs.append(sizes)
-        (other,) = set(graphs) - {label}
-        for name in names:
-            measured[label, name] = Mean.of([log_slope(depths, run[name]) for run in runs])
-            assert measured[label, name].rejects(engine[other, name], at=engine[label, name]), (label, name, measured)
-    offsets = {("tied", "read_attn0"): 0.176, ("tied", "read_out"): 0.147, ("untied", "read_attn0"): 0.106,
-               ("untied", "read_out"): 0.140}
-    assert not misses(measured, engine, [deviation(key, offset, SMALL_SIZES_FINDING) for key, offset in offsets.items()])
+        measured.update({(label, name): Mean.of([log_slope(depths, run[name]) for run in runs]) for name in names})
+    return measured, engine
+
+
+# recorded offsets (regression tripwires, not tests of the exponent), measured on held-out seeds SETS .. 2 SETS - 1
+ZERO_QUERY_OFFSETS = {("tied", "read_attn0"): 0.179, ("tied", "read_out"): 0.150, ("untied", "read_attn0"): 0.100,
+                      ("untied", "read_out"): 0.137}
+
+
+def test_measured_zero_query_reads_of_a_tied_stack_do_not_shrink():
+    """Executor at init (`zero_query_reads`, SETS seed sets): each read's slope is at the exponent the engine derives
+    for its graph (tied L^0, untied L^-1/2) and rejects the other graph's with power. Tied reads reach the entries'
+    scale by L = 256; at L <= 32 every slope sits off its exponent beyond the band, gated around its recorded offset
+    (`ZERO_QUERY_OFFSETS`, `SMALL_SIZES_FINDING`)."""
+    from tests.slope_null import SETS, SMALL_SIZES_FINDING, deviation, misses
+    measured, engine = zero_query_reads(range(SETS))
+    for (label, name), mean in measured.items():
+        other = "tied" if label == "untied" else "untied"
+        assert mean.rejects(engine[other, name], at=engine[label, name]), (label, name, measured)
+    assert not misses(measured, engine, [deviation(key, offset, SMALL_SIZES_FINDING)
+                                         for key, offset in ZERO_QUERY_OFFSETS.items()])
 
 
 def test_query_update_moves_the_weights_like_a_readout():

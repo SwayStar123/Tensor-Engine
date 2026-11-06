@@ -185,7 +185,8 @@ def linear_cubic() -> float:
 
 def linear_quintic() -> float:
     """e in p_K(s) = a^K s (1 + c s^2 + e s^4 + O(s^6)): the s^5 coefficient over a^K of the K-fold composition of
-    a s + b s^3 + c' s^5, by its series recurrence (s^3: B' = a B + b A^3; s^5: C' = a C + 3 b A^2 B + c' A^5)."""
+    a s + b s^3 + c' s^5, by its series recurrence (s^3: B' = a B + b A^3; s^5: C' = a C + 3 b A^2 B + c' A^5): exact
+    algebra on the shipped polynomial, test-side like `linear_cubic` (no claim states it)."""
     a, b, c = NEWTON_SCHULZ
     A, B, C = 1.0, 0.0, 0.0
     for _ in range(NEWTON_SCHULZ_STEPS):

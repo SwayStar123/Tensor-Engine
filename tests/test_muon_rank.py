@@ -255,7 +255,9 @@ WIDTHS = [32, 64, 128, 256, 512]
 
 @functools.cache
 def _ray_curves(rho):
-    return [[math.sqrt(_direction(n, max(1, round(n ** rho)), seed)[0] / (n * n)) for n in WIDTHS] for seed in range(SETS)]
+    """Undamped (eps = 0): the normalisation's damping eps / |G|, |G| ~ n, would add its own width dependence."""
+    return [[math.sqrt(_direction(n, max(1, round(n ** rho)), seed, eps=0.0)[0] / (n * n)) for n in WIDTHS]
+            for seed in range(SETS)]
 
 
 def _ray_exponents(rho):
@@ -267,9 +269,8 @@ def _ray_exponents(rho):
 
 
 # the last slope (widths 256 .. 512) off the engine's exponent beyond the band, measured on held-out seed sets
-# (`slope_null.FINDING`): at rho = 0 by the normalisation's eps (a rank-one G's direction is p(|G| / (|G| + eps)),
-# |G| ~ n), at rho >= 1 by the rank's finite-K terms
-RAY_OFFSETS = {0.0: -4.2e-11, 1.0: 0.019, 1.5: 0.052}
+# (`slope_null.FINDING`; regression tripwires): the rank's finite-K terms
+RAY_OFFSETS = {1.0: 0.019, 1.5: 0.052}
 
 
 @pytest.mark.parametrize("rho", [0.0, 0.5, 1.0, 1.5])

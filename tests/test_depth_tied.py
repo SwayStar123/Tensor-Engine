@@ -6,9 +6,7 @@ Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3
     tied (where the stated-policy reading finds no stable parameterization);
   (a) forward sum of the branches: L^-1: -0.52 untied, +0.01 tied; L^-1/2: 0.00 untied, +0.53 tied (coherent);
   (b) the tied weight's gradient accumulation (tied W_q / one untied layer's): L^-1: +0.90 (the engine's coherent 1);
-    L^-1/2: +0.49 (the engine's 1/2: the coherent forward sum's L^1/2 shrinks the gradient through the final norm, so
-    `evaluate`'s coherent and independent readings coincide there: findings 2026-11-06 'At branch L^-1/2 the tied
-    weight's gradient cannot tell the tie's two readings apart').
+    L^-1/2: +0.49 against the engine's coherent 1 (findings 2026-11-06 'At branch L^-1/2 the engine's init forward and its depth sum disagree on a tied stack').
 `Assumptions.depth_tied` records the structurally derived selector (the residual ops of tied streams); `residual.py` and
 `solve._tied_gradient_gains` apply the selected stated policy to changes and tied-weight gradients.
 """
@@ -17,9 +15,8 @@ from dataclasses import replace
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles, rules
-from tensor_engine.assumptions import Coherence
-from tensor_engine.exponents import mono_max
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles
+from tensor_engine.assumptions import GradientScale
 from tensor_engine.solve import DerivationError, evaluate
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
@@ -317,29 +314,32 @@ def _gradient_curves(alpha):
 
 
 def _tied_gradient_gains(alpha):
-    """The engine's gain of the tied W_q's gradient over one untied layer's (the tied stack evaluated at the untied
-    stack's derived point, over the untied stack's own W_q gradient), with the tied weight's accumulation over the
-    layers read coherently (L: `solve._tied_gradient_gains`, what the derivation applies) and, the competing reading,
-    as a CLT sum (L^1/2) in the same coherent evaluation."""
+    """The engine's init-scale gain of the tied W_q's gradient over one untied layer's (both stacks evaluated at the
+    untied stack's derived point, the gradient at init like the measurement's), the tied stack read coherently
+    (`Assumptions.depth_tied` derived: `solve._tied_gradient_gains`' L) and, the competing reading, independently
+    (`depth_tied` empty: a CLT sum)."""
     graphs, d = _graphs(alpha)
-    tied = replace(d.assumptions, depth_tied=tuple(roles.depth_tied_residuals(graphs[True])))
-    coherent = evaluate(graphs[True], d.scales, tied, d.evaluated_factors)
-    gain = float((coherent.params["W_q"].grad - d.params["W_q"].grad).get("depth"))
-    aligned, independent = (float(mono_max(rules.sum_gains(Mono.of(depth=1), how)).get("depth"))
-                            for how in (Coherence.ALIGNED, Coherence.INDEPENDENT))
-    return gain, gain - aligned + independent
+    at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
+
+    def grad(graph, depth_tied):
+        return evaluate(graph, d.scales, replace(at_init, depth_tied=depth_tied), d.evaluated_factors).params["W_q"].grad
+    untied = grad(graphs[False], None)
+    return tuple(float((grad(graphs[True], tied) - untied).get("depth"))
+                 for tied in (tuple(roles.depth_tied_residuals(graphs[True])), ()))
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("alpha", ["-1", "-1/2"])
+@pytest.mark.parametrize("alpha", ["-1", pytest.param("-1/2", marks=pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="measured 0.49 against the coherent 1 (findings 2026-11-06 "
+                                               "'At branch L^-1/2 the engine's init forward and its depth sum...')"))])
 def test_measured_tied_gradient_accumulation_is_coherent(alpha):
-    """(b) The tied W_q's gradient over one untied layer's (depth 2 .. 32): the last slope along depth is the engine's
-    coherent gain (1 at branch L^-1; 1/2 at L^-1/2, where the coherent forward sum's L^1/2 shrinks the gradient through
-    the final norm) and rejects the CLT accumulation (1/2; 0) with power. At L^-1/2 `evaluate`'s independent reading
-    also gives 1/2 (findings 2026-11-06 'At branch L^-1/2 the tied weight's gradient...'), so only the CLT
-    accumulation under the coherent stream competes there."""
+    """(b) The tied W_q's gradient over one untied layer's at init (depth 2 .. 32): the last slope along depth is the
+    engine's coherent gain and rejects the independent reading's with power (`_tied_gradient_gains`: 1 and 1/2 at
+    both branch scales). At L^-1/2, where no stable parameterization exists, the measured 0.49 contradicts the
+    coherent 1: the executed stream grows like L^1/2 (`stream_sum`) and shrinks every layer's gradient through the
+    final norm, which `evaluate`'s forward rule does not render."""
     from experiments.tied_blocks import DEPTHS
     last = slope_null.windows(_gradient_curves(alpha), DEPTHS)[-1]
-    coherent, clt = _tied_gradient_gains(alpha)
-    assert last.rejects(clt, at=coherent), (last, coherent, clt)
+    coherent, independent = _tied_gradient_gains(alpha)
+    assert last.rejects(independent, at=coherent), (last, coherent, independent)
     assert not slope_null.misses({"gain": last}, {"gain": coherent}), (last, coherent)

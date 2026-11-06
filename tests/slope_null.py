@@ -116,13 +116,17 @@ class Mean:
         return not self.within(exponent)
 
 
+def planned(pilot: Mean, exponent: float, at: float) -> int:
+    """The seed sets a test needs for POWER against ``at`` within the allowance (`Mean.sets_needed`), planned from a
+    pilot at its spread's upper confidence bound at POWER (the pilot's own spread is noisy)."""
+    upper = math.sqrt(pilot.df / stats.chi2.ppf(1 - POWER, pilot.df))
+    return replace(pilot, se=pilot.se * upper).sets_needed(exponent, at)
+
+
 def fresh(measure, exponent: float, at: float, pilot: int = SETS) -> Mean:
-    """The slope ``measure(k)`` (seed set k) over fresh seed sets, as many as a pilot of ``pilot`` sets needs for POWER
-    against ``at`` within the allowance (`Mean.sets_needed`) at the spread's upper confidence bound at POWER (the pilot's
-    own spread is noisy): the pilot only decides the count, its sets are not reused."""
-    first = Mean.of([measure(k) for k in range(pilot)])
-    upper = math.sqrt(first.df / stats.chi2.ppf(1 - POWER, first.df))
-    needed = replace(first, se=first.se * upper).sets_needed(exponent, at)
+    """The slope ``measure(k)`` (seed set k) over fresh seed sets, as many as a pilot of ``pilot`` sets plans
+    (`planned`): the pilot only decides the count, its sets are not reused."""
+    needed = planned(Mean.of([measure(k) for k in range(pilot)]), exponent, at)
     return Mean.of([measure(k) for k in range(pilot, pilot + needed)])
 
 

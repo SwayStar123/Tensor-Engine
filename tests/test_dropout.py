@@ -5,6 +5,7 @@ dropout) and its fresh-per-step noise is tracked by `Derivation.noise` / `noise_
 slopes (`validate.measure_noise`, through the shipped path: derive_for -> parameterize -> GraphModel -> param_groups ->
 EngineOptimizer) are compared with them at several widths and depths; `experiments/dropout_noise.py` is the wider run.
 """
+import functools
 import importlib
 from fractions import Fraction
 
@@ -162,6 +163,15 @@ def test_free_ratio_is_a_constant_rate(graph):
 
 # ----- numerical conformance --------------------------------------------------------------------------------------------
 GATED_SEEDS = 4     # seeds of a run gated by `slope_null.misses`, which fails an underpowered check
+MLP_SEEDS = 16      # the MLP's: at 4 its slopes' spread is too heavy-tailed to tell an offset from the band's edge
+# recorded offsets (regression tripwires, not tests of the exponent), measured on held-out seeds: the MLP's on
+# MLP_SEEDS .. 2 MLP_SEEDS - 1, the stack's on GATED_SEEDS .. 2 GATED_SEEDS - 1 (`SMALL_SIZES_FINDING`)
+MLP_OFFSETS = {"coordinate": {("trained", "h1"): -0.070, ("trained", "drop1"): -0.035, ("trained", "W_out"): 0.150},
+               "example": {}}
+# at the band's edge: the held-out seeds put it beyond the band, the gated ones within (gated apart, stale)
+MLP_EDGE = {"coordinate": (("trained", "W_h1"), -0.026)}
+STACK_HALF = {"trained": -0.109}
+STACK_ONE = {"init": 0.132, "trained": 0.096}
 
 
 def fitted(xs, runs) -> Mean:
@@ -187,54 +197,66 @@ def test_measure_noise_matches_its_definition():
     assert model.training                                              # the flag is restored
 
 
-# recorded offsets: slopes off the engine's beyond their band at widths 64-512 (`SMALL_SIZES_FINDING`)
-@pytest.mark.parametrize("per, offsets", [("coordinate", {("init", "W_h1"): 0.023}), ("example", {})],
-                         ids=["coordinate", "example"])
-def test_mlp_width_noise_conformance(per, offsets):
-    """Measured noise / signal slope vs width, at init and after a few Adam steps through the shipped path, against
-    the engine's `Derivation.noise_ratio` (noise minus the trained scale). At init that is the measured quantity only
-    where the trained scale is the init scale: the logits' trained scale is their change, which init does not have
-    (per-example noise is proportional to the signal, so at init the logits' ratio is Theta(1) whatever the width).
-    Per coordinate, W_h1 at init measures +0.023 +- 0.002 (4 seeds) against 0."""
-    widths, names = (64, 128, 256, 512), ["W_h1", "h1", "drop1", "W_out"]
+MLP_NAMES = ["W_h1", "h1", "drop1", "W_out"]
+
+
+@functools.cache
+def mlp_noise(per, seeds) -> tuple[dict, dict]:
+    """{(phase, name): fitted slope over ``seeds``} of the MLP's noise / signal vs width 64-512, at init and after 30
+    Adam steps through the shipped path, and the engine's exponents (`Derivation.noise_ratio`; at init only where the
+    trained scale is the init scale)."""
+    widths = (64, 128, 256, 512)
     graph = dropout_mlp(p=0.2, per=per)
     d, _ = build(graph, {"in": 32, "hidden": 64, "out": 10}, {"width": 1.0})
-    engine = {phase: {n: float(d.noise_ratio()[n].get("width")) for n in names} for phase in ("init", "trained")}
-    at_init = [n for n in names if d.trained(n) == d.forward[n]]
+    at_init = [n for n in MLP_NAMES if d.trained(n) == d.forward[n]]
     assert at_init == ["W_h1", "h1", "drop1"]
     runs = {"init": [], "trained": []}
-    for seed in range(GATED_SEEDS):
+    for seed in seeds:
         per_w = {"init": [], "trained": []}
         for w in widths:
             _, model = build(graph, {"in": 32, "hidden": 64, "out": 10}, {"width": w / 64}, seed=seed)
             batches, probe = mlp_task(64, seed)
-            per_w["init"].append(measure(model, probe, names, 4))
+            per_w["init"].append(measure(model, probe, MLP_NAMES, 4))
             train(model, batches, 30)
-            per_w["trained"].append(measure(model, probe, names, 4))
+            per_w["trained"].append(measure(model, probe, MLP_NAMES, 4))
         for phase in runs:
             runs[phase].append(per_w[phase])
-    keys = [(phase, n) for phase in runs for n in (at_init if phase == "init" else names)]
+    keys = [(phase, n) for phase in runs for n in (at_init if phase == "init" else MLP_NAMES)]
     measured = {(phase, n): fitted(widths, [[(m[n][0], m[n][1]) for m in run] for run in runs[phase]])
                 for phase, n in keys}
-    deviations = [deviation(key, offset, SMALL_SIZES_FINDING) for key, offset in offsets.items()]
-    assert not misses(measured, {(phase, n): engine[phase][n] for phase, n in keys}, deviations), per
+    return measured, {(phase, n): float(d.noise_ratio()[n].get("width")) for phase, n in keys}
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize("alpha, offsets", [(HALF, {"trained": -0.116}), (Fraction(1), {"init": 0.118, "trained": 0.088})],
-                         ids=["alpha-half", "alpha-one"])
-def test_stack_depth_noise_conformance(alpha, offsets):
-    """The final stream's noise / signal slope vs depth: L^(1/2 - alpha) (engine), at init and after a few steps.
-    Depths 2-16 bias it beyond the band (4 seeds): alpha 1/2 trained -0.116 +- 0.006 against 0; alpha 1 init
-    -0.382 +- 0.004 and trained -0.412 +- 0.005 against -1/2 (findings 2026-11-06 'Measured slopes sit off...'). Slow: a
-    reduced fast variant (2-3 seeds) is underpowered for the gate."""
+@pytest.mark.parametrize("per", ["coordinate", "example"])
+def test_mlp_width_noise_conformance(per):
+    """Measured noise / signal slope vs width, at init and after a few Adam steps through the shipped path, against
+    the engine's `Derivation.noise_ratio` (noise minus the trained scale). At init that is the measured quantity only
+    where the trained scale is the init scale: the logits' trained scale is their change, which init does not have
+    (per-example noise is proportional to the signal, so at init the logits' ratio is Theta(1) whatever the width).
+    Slopes off it beyond the band are gated at their recorded offsets (`MLP_OFFSETS`); `MLP_EDGE` apart."""
+    measured, engine = mlp_noise(per, range(MLP_SEEDS))
+    measured = {key: mean for key, mean in measured.items() if key != MLP_EDGE.get(per, (None,))[0]}
+    deviations = [deviation(key, offset, SMALL_SIZES_FINDING) for key, offset in MLP_OFFSETS[per].items()]
+    assert not misses(measured, engine, deviations), per
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"offset at the band's edge ({SMALL_SIZES_FINDING})")
+def test_mlp_width_noise_at_the_band_edge():
+    measured, engine = mlp_noise("coordinate", range(MLP_SEEDS))
+    key, offset = MLP_EDGE["coordinate"]
+    assert not misses({key: measured[key]}, {key: engine[key]}, [deviation(key, offset, SMALL_SIZES_FINDING)])
+
+
+def stack_noise(alpha, seeds) -> tuple[dict, float]:
+    """{phase: fitted slope over ``seeds``} of the final stream's noise / signal vs depth 2-16, at init and after 10
+    steps, and the engine's exponent L^(1/2 - alpha)."""
     depths, base = (2, 4, 8, 16), {"vocab": 64, "d": 64, "ff": 256}
     graph = dropout_stack(alpha, p=0.2)
     d, _ = build(graph, base, {"depth": 1.0, "width": 1.0}, {"stream": 2}, independent=("depth",))
     expected = float(d.noise_ratio()["res"].get("depth"))
     assert expected == float(HALF - alpha)
     runs = {"init": [], "trained": []}
-    for seed in range(GATED_SEEDS):
+    for seed in seeds:
         per_l = {"init": [], "trained": []}
         for L in depths:
             _, model = build(graph, base, {"depth": L / 2, "width": 1.0}, {"stream": 2}, independent=("depth",),
@@ -245,9 +267,18 @@ def test_stack_depth_noise_conformance(alpha, offsets):
             per_l["trained"].append(measure(model, probe, ["res"], 4)["res"][2:])
         for phase in runs:
             runs[phase].append(per_l[phase])
-    measured = {phase: fitted(depths, runs[phase]) for phase in runs}
+    return {phase: fitted(depths, runs[phase]) for phase in runs}, expected
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("alpha, offsets", [(HALF, STACK_HALF), (Fraction(1), STACK_ONE)], ids=["alpha-half", "alpha-one"])
+def test_stack_depth_noise_conformance(alpha, offsets):
+    """The final stream's noise / signal slope vs depth: L^(1/2 - alpha) (engine), at init and after a few steps, at
+    the recorded offsets (tripwires measured on held-out seeds, `SMALL_SIZES_FINDING`). Slow: a reduced fast variant
+    (2-3 seeds) is underpowered for the gate."""
+    measured, expected = stack_noise(alpha, range(GATED_SEEDS))
     deviations = [deviation(key, offset, SMALL_SIZES_FINDING) for key, offset in offsets.items()]
-    assert not misses(measured, dict.fromkeys(runs, expected), deviations), alpha
+    assert not misses(measured, dict.fromkeys(measured, expected), deviations), alpha
 
 
 def test_backward_includes_the_ratio_term_for_a_growing_ratio():
