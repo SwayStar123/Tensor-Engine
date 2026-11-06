@@ -91,12 +91,6 @@ in `tests/test_generality_audit_<area>.py`.
 - **covers**: relu6 / hardswish (MobileNet), gelu_tanh, sin (SIREN).
 - **evidence**: `test_act_claim_covers_every_activation_the_rule_routes_to_it` x2 (BOUNDED_FORWARD, BACKWARD).
 - **files**: `claims/elementwise.py`, `activations.py`, `formal/TensorEngine/Ops*.lean`.
-## L-2
-- **narrow**: `claims/attainment.py:94` (`matching or keys`): with no matching row every activation's rows are borrowed;
-  relu6 "attained" by gelu / silu / tanh.
-- **replacement**: no fallback; an unmatched row is uncited or refused.
-- **evidence**: `test_relu6_witness_rows_do_not_borrow_other_activations_attainment`.
-- **files**: `claims/attainment.py`, `claims/positivity.py`.
 ## Q-4 / P-1
 - **narrow**: SCALE invariance is declared by hand (`base.py:784`; only norm / route do), not derived from `rescaling`
   (`linear.py:265`, `gain.py:72`, `act.py:141`, `expand.py:77`, `feature_reduce.py:129`). Zero-gradient parameters keep
@@ -141,13 +135,6 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: O-1a's `state` declaration.
 - **evidence**: `test_hybrid_adam_on_a_raw_sphere_is_scheduled_like_hybrid_adam`.
 - **files**: `sde.py`.
-## L-3
-- **narrow**: `claims/positivity.py:659` marks gelu_tanh upper-only; the proved AbsInt lower moment
-  (`AbsInt/Kinds/ActMore.lean:492`) is not read. Same for relu6 / hardswish (fuzzer A4). Two formal tracks state one
-  fact.
-- **replacement**: expose the AbsInt moment witnesses as claims (one source per activation fact).
-- **evidence**: `test_gelu_tanh_forward_attainment_reads_the_proved_lower_moment` (gelu_tanh only).
-- **files**: `claims/positivity.py`, a new `claims/act_lower.py`.
 ## S-1
 - **narrow**: `solve.py:3795` `MAX_STREAM_ITERATIONS = 200` (also `INTERIOR_SWEEPS`, probe caps `:4398-4400`,
   `crossover.py:138`); non-convergence is reported and falls back to the sound bound. Real models settle in 2 sweeps.
@@ -349,11 +336,15 @@ in `tests/test_generality_audit_<area>.py`.
   `sys._getframe` walk and regexes.
 - **replacement**: the LP context records (claim, term, channel, stated) per row on emission.
 - **files**: `solve.py` (`_LPContext`, `_Channels.emit`), `nondegeneracy.py`.
-## L-5
-- **narrow**: `positivity.py:662` justifies sin's `exact` attainment with |z| <= π/2, false for a Gaussian; the
-  conclusion holds.
-- **replacement**: correct the comment (or claim E sin(Z)^2 = (1 − e^(−2v))/2).
-- **files**: `claims/positivity.py`.
+## L-2b
+- **narrow**: with L-2's fallback gone, rows whose role no ATTAINS key names are uncited: nondegeneracy cites the inner
+  claim a rule passes into an outer one (contract / mix / route `mul_delta`, `gain_delta` prop_grown, depth_read and a
+  pretrained linear's update claims) where the key derivation attributes the outer claim; norm changes bounded by
+  `solve.minimum`'s M variable; passthrough rows of kinds with no passthrough key.
+- **replacement**: one attribution shared by `rule_keys` and `nondegeneracy._claim_refs`; M rows read through their
+  pieces.
+- **evidence**: `test_every_witness_row_reads_an_attains_role`.
+- **files**: `nondegeneracy.py`, `claims/attainment.py`, `tests/test_claims_positivity.py`.
 ## L-6
 - **narrow**: stale "20" sweep-cap prose at `ExamplesMore.lean:160` and `rulecheck_differential_shared.py:1420`.
 - **replacement**: correct both texts.

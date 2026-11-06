@@ -1,4 +1,7 @@
 # Done
+- **GA2 L-2 / L-3 / L-5 (2026-11-06).** Attainment rows no longer borrow other roles' entries (unmatched rows are
+  uncited and flagged; L-2b open); relu6, gelu_tanh, hardswish and sin forward cite new lower-moment claims, proved once
+  (`Proofs/ActLower/Moments`) and read by AbsInt's witnesses.
 - **GA2 L-1 (2026-11-06).** Every claim the act rule reads states each routed activation's executed op (12 backward /
   Lipschitz conjuncts, relu6 / hardswish forward, the capped `Ops.boundedDecay`, `Ops.softplus`); softplus' delta /
   backward stay open (L-1b).

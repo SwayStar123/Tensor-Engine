@@ -517,3 +517,30 @@ def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(rando
     on = nd.onset(conformance_graph(random_biases=random_biases, eps=eps))
     assert on.first_block_null == {"W_pre", "S_pre"} | ({"W_res", "S_res"} if eps == 0 else set())
     assert on.never == [] and all(on.update[p] == 1 for p in ("W_post", "S_post", "W_head_pre", "S_head_pre"))
+
+
+def test_trained_scale_rows_are_definitions_and_noise_rows_are_cited():
+    """A row bounding a tensor's trained scale T (the max of its own init and change scales) is a definition, never an
+    attainment row borrowing a passthrough entry; noise rows read their inputs' trained scale and noise as x / dx."""
+    _, sets = nd.witnesses(lambda: derive_for(dropout_attention(), ADAM, init_independent_of=("depth",)))
+    rows = [r for s in sets for r in s.rows]
+    trained = [r for r in rows if r.why.startswith("term of T[")]
+    assert trained and all(nd.row_status(r) == ("definition", [r.why]) for r in trained)
+    noise = [r for r in rows if r.cls == "noise" and r.why.startswith("term of ")]
+    assert noise and not any(name.startswith("?") for r in noise for name, _ in r.symbols)
+
+
+def test_a_grown_map_on_the_local_change_is_the_local_calls_own_term():
+    """W_out's grown part acting on the local input change (dx0 + mu) is not an emitted term: it reads its ATTAINS role
+    (a sign update's coherence), not none."""
+    _, sets = nd.witnesses(lambda: derive_for(mlp(), ADAM))
+    rows = [r for s in sets for r in s.rows if r.why == "term of Dlocal[W_out]" and dict(r.symbols).get("mu")]
+    assert rows and not any(r.emitted for r in rows)
+    assert {nd.row_status(r)[0] for r in rows} == {"upper_only"}
+
+
+def test_an_uncited_row_is_flagged():
+    row = nd.RowInfo(0, "term of Dshared[x]", "update", "Dshared", "x", "x", "norm", False)
+    report = nd.ParamReport("W", "param", None, None, None, {"mu[W] @ width": [nd.WitnessRow(row, Fraction(1),
+                                                                                           "uncited", [], None)]})
+    assert report.flags == ["term of Dshared[x]: uncited"]

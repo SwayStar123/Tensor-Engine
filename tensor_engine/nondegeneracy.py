@@ -49,8 +49,9 @@ from .onset import Onset, onset, zero_at_init
 
 # Row classes, easiest to witness first; the penalty of a row in the dual re-solve.
 PENALTY = {"stability": 1, "init": 1, "update": 2, "requirement": 3, "local": 10, "prop": 10, "noise": 10,
-           "grown": 20, "stream": 50, "desideratum": 100}
+           "definition": 10, "grown": 20, "stream": 50, "desideratum": 100}
 
+_CHANGE_KINDS = frozenset({"Dshared", "Dlocal", "Dprop", "Dprop_grown", "S"})
 _TERM = re.compile(r"^term of (\w+)\[(.*)\]$")
 _STREAM = re.compile(r"^(init-map|grown-map) change of stream (.*)$")
 _STABLE = re.compile(r"^(?:stream (.+?)(?:'s (?:init-map|grown-map) change)? is O\(1\) per step"
@@ -270,7 +271,9 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
     if m:
         channel, owner = m.groups()
         kinds = {v.kind for v in _vars(term)}
-        changes = kinds & {"Dshared", "Dlocal", "Dprop", "Dprop_grown", "S"}
+        changes = kinds & _CHANGE_KINDS
+        if channel == "T":                           # a tensor's trained scale: the max of its own F and D terms
+            return "definition", channel, owner, None
         if channel == "F":
             return ("grown" if "mu" in kinds else "init"), channel, owner, None
         if channel == "Dshared" or (channel == "Dlocal" and "mu" in kinds):   # Dlocal: a routed update's fluctuation
@@ -347,7 +350,7 @@ def _row_infos(call: sc.LexSolve, build: tuple, init: attainment.InitStructure) 
             refs, coefficient = regrown
             symbols = tuple(sorted(dict(symbols, grown=coefficient).items()))
         if term is not None and not any(ref.how in MATCHES for ref in refs):
-            refs += _pseudo_source(term)
+            refs += _pseudo_source(term, symbols)
         infos.append(RowInfo(r, why, cls, channel, owner, op.output.name if op else None, op.kind if op else None,
                              channel == "F" or (channel is None and phase == "forward"),
                              str(term) if term is not None else "", refs, assumption, symbols,
@@ -359,10 +362,12 @@ def _row_infos(call: sc.LexSolve, build: tuple, init: attainment.InitStructure) 
 
 def _emitted(channel: str | None, term: Affine | None) -> bool:
     """Whether the other update-driven channel's call emitted a change row's term: it reads that channel's change, or
-    it is in "local" and reads an update (live only in the "shared" call)."""
+    it is in "local" and reads an update acting on no change (live only in the "shared" call; a grown map acting on
+    the local change is the local call's own term)."""
     other = {"Dlocal": "Dshared", "Dshared": "Dlocal"}.get(channel)
     kinds = {v.kind for v in _vars(term)} if term is not None else set()
-    return other is not None and (other in kinds or (channel == "Dlocal" and "mu" in kinds))
+    return other is not None and (other in kinds or (channel == "Dlocal" and "mu" in kinds
+                                                     and not kinds & _CHANGE_KINDS))
 
 
 def _grown_refs(term: Affine, records: list, grown_terms) -> tuple[tuple[ClaimRef, ...], Fraction] | None:
@@ -376,10 +381,11 @@ def _grown_refs(term: Affine, records: list, grown_terms) -> tuple[tuple[ClaimRe
     return None
 
 
-def _pseudo_source(term: Affine) -> tuple[ClaimRef, ...]:
+def _pseudo_source(term: Affine, symbols: tuple) -> tuple[ClaimRef, ...]:
     """A term no claim produced: a rule passing one input's exponent (or a parameter's own update) through unchanged:
-    `claims.positivity.ATTAINS`'s "passthrough"."""
-    if term.const != ONE or len(term.coeffs) != 1 or term.coeffs[0][1] != 1:
+    `claims.positivity.ATTAINS`'s "passthrough". ``symbols``: the term's roles (`attainment.symbols`); a variable that
+    is none of the op's inputs or parameter scales ("?<var>") is no passthrough."""
+    if term.const != ONE or len(term.coeffs) != 1 or term.coeffs[0][1] != 1 or not symbols or symbols[0][0].startswith("?"):
         return ()
     return (ClaimRef("passthrough", 0, "term"),)
 
@@ -479,6 +485,7 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     "target":      a stability row (``scale <= 1`` itself; its terms are separate rows);
     "desideratum": a stated requirement of the solver (nondegenerate reads, non-lazy tensors), not a bound of the scales;
     "requirement": a rule's own bound (e.g. the residual depth sum at init); attained iff the bounded quantity is;
+    "definition":  a term of a variable the solver defines as the max of its terms (T: a tensor's trained scale);
     "assumption":  attained only under a named structural assumption (stream rows: grown-map attainment);
     "attained":    a cited claim term is exact or has a lower-bound claim (cited terms are alternatives);
     "upper_only":  every cited claim term is an upper bound only (basis: the reasons);
@@ -490,8 +497,8 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     direction = "forward" if row.init else "delta"
     found = [(ref, value) for ref in row.cited for value in attainment.entries(table, row, direction, ref)]
     reasons = [f"{ref.claim}#{ref.term}: {detail}" for ref, (how, detail) in found if how == "upper_only"]
-    if row.cls == "desideratum":
-        return "desideratum", [row.why]
+    if row.cls in ("desideratum", "definition"):
+        return row.cls, [row.why]
     if row.cls == "requirement":
         return "requirement", [f"{ref.claim}#{ref.term}" for ref in row.cited]
     if row.assumption:
@@ -525,7 +532,7 @@ class ParamReport:
     @property
     def flags(self) -> list[str]:
         return sorted({f"{w.row.why}: {w.status}" for rows in self.witness.values() for w in rows
-                       if w.status in ("assumption", "upper_only")})
+                       if w.status in ("assumption", "upper_only", "uncited")})
 
 
 def onset_of(derivation: solve.Derivation, strict: bool = True) -> Onset:

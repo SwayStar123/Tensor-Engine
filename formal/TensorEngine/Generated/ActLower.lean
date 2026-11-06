@@ -138,7 +138,7 @@ def act_hardswish_lower_scaling : Prop :=
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.hardswish z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
       ∫ z, (Ops.hardswish z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
 
-/-- sin as executed (`Ops.Scalar.sin`) on z ~ N(0, v): E[sin(z)^2] = (1 - e^(-2v))/2 exactly (sin^2 = (1 - cos 2z)/2 and E cos 2z = Re E e^(2iz) = e^(-2v), the Gaussian characteristic function). Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement), (1 - e^(-v))/2 >= (v - v^2/2)/2 >= v/4 and 1 - e^(-2v) <= 2v, so v/4 <= E[sin(z)^2] <= v: the rule's [x] is attained with constant 1/4. For x > 0 E[sin^2] -> 1/2 (saturation), which the requirement excludes.
+/-- sin as executed (`Ops.Scalar.sin`) on z ~ N(0, v): E[sin(z)^2] = (1 - e^(-2v))/2 exactly (sin^2 = (1 - cos 2z)/2 and E cos 2z = Re E e^(2iz) = e^(-2v), the Gaussian characteristic function). Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement), (1 - e^(-2v))/2 >= (1 - e^(-v))/2 >= (v - v^2/2)/2 >= v/4 and 1 - e^(-2v) <= 2v, so v/4 <= E[sin(z)^2] <= v: the rule's [x] is attained with constant 1/4. For x > 0 E[sin^2] -> 1/2 (saturation), which the requirement excludes.
     Used by: ATTAINS (act forward, sin: its [x] term is attained for x <= 0). -/
 def act_sin_lower_identity : Prop :=
   ∀ (v : NNReal), ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 v) = (1 - Real.exp (-2 * v)) / 2

@@ -14,6 +14,10 @@ from ..rules import NOISE_CHANNELS
 from .positivity import READINGS, STRUCTURAL
 
 MATCHES = ("term", "shifted", "coef", "constant")
+# the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
+# or per stream) is its change, the trained scale T its scale
+_INPUT_KINDS = ("F", "T", "Dshared", "Dlocal", "Dprop", "Dprop_grown", "S", "Sprop")
+_NOISE_KINDS = frozenset("N" + channel for channel in NOISE_CHANNELS)
 
 
 @dataclass(frozen=True)
@@ -52,7 +56,7 @@ def symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
     """Name a term's variables as positivity-table roles name the rule's inputs."""
     out: dict[str, Fraction] = {}
     for var, coefficient in term.coeffs:
-        index = _input_of(op, var) if var.kind in _INPUT_KINDS or _noise(var) else None
+        index = _input_of(op, var) if var.kind in _INPUT_KINDS or var.kind in _NOISE_KINDS else None
         if index is not None:       # a noise row reads its inputs' trained scales T as x, their noise as dx
             name = f"x{index}" if var.kind in ("F", "T") else f"dx{index}"
         elif var.kind in ("sigma", "mu", "grown") and op.param is not None and var.owner == op.param.name:
@@ -240,16 +244,8 @@ class _ForwardRow:
     emitted: bool = False
 
 
-_INPUT_KINDS = ("F", "T", "Dshared", "Dlocal", "Dprop", "Dprop_grown", "S", "Sprop")
-
-
-def _noise(var: Var) -> bool:
-    """A noise channel's variable (`solve`: ``"N" + channel``, per tensor or per stream)."""
-    return var.kind in {"N" + channel for channel in NOISE_CHANNELS}
-
-
 def _input_of(op: Op, var: Var) -> int | None:
-    per_stream = var.kind in ("S", "Sprop") or _noise(var)
+    per_stream = var.kind in ("S", "Sprop") or var.kind in _NOISE_KINDS
     for index, tensor in enumerate(op.inputs):
         if var.kind not in ("S", "Sprop") and tensor.name == var.owner:
             return index
