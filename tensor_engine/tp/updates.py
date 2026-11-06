@@ -8,7 +8,8 @@ then act as (Tensor Programs IVb):
   D K (X^T y): the inner products X^T y are moments (LLN over the input space).
 * Muon (Nesterov momentum, then Newton-Schulz orthogonalisation): a polynomial in G G^T applied to G,
   which stays in the span of the same factors: D K' X^T, with K' computed from the Gram matrices
-  D^T D and X^T X (moments). Exact for the executed quintic iteration, not only for exact U V^T.
+  D^T D and X^T X (moments). Exact for the executed quintic iteration, and for the exact polar factor
+  (`polar_core`).
 * Adam (or any entrywise map): Delta W_ij = psi(G_1,ij, ..., G_t,ij), a nonlinear function of the
   pair of coordinates (i, j) (TP IVb's OuterNonlin). Its action (Delta W y)_i = n E_j[psi(...) y_j] is
   an integral over the input coordinates j, estimated with a fixed random sample of them (and of the
@@ -26,7 +27,7 @@ from fractions import Fraction
 import torch
 
 from ..calculus import Transform
-from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS     # Muon's quintic, as executed
+from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, Orthogonaliser, polar     # Muon's, as executed
 from .nulltest import Resolution
 from .claim_bridge import sum_power
 from .series import (Families, Origin, Scalar, Series, WINDOW, derivation_origin, odd_product, par_merge, par_mul,
@@ -167,15 +168,37 @@ def newton_schulz_core(k: torch.Tensor, a: torch.Tensor, b: torch.Tensor, eps: f
     return k
 
 
+def _psd_roots(a: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """A^(1/2) and its pseudo-inverse of a PSD Gram matrix, eigenvalues below the float rank tolerance read as 0."""
+    w, v = torch.linalg.eigh(a)
+    keep = w > w.abs().max() * a.shape[0] * torch.finfo(a.dtype).eps
+    root = w.clamp_min(0).sqrt() * keep
+    inverse = torch.where(keep, root.reciprocal(), 0.0)
+    return v * root @ v.T, v * inverse @ v.T
+
+
+def polar_core(k: torch.Tensor, a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """The exact polar factor of Y = D K X^T in the span of the factors, A = D^T D, B = X^T X: with D = Q_D A^(1/2) and
+    X = Q_X B^(1/2) (Q_D, Q_X partial isometries), P(Y) = Q_D P(A^(1/2) K B^(1/2)) Q_X^T = D R X^T,
+    R = A^(+1/2) P(A^(1/2) K B^(1/2)) B^(+1/2)."""
+    root_a, inverse_a = _psd_roots(a)
+    root_b, inverse_b = _psd_roots(b)
+    return inverse_a @ polar(root_a @ k @ root_b) @ inverse_b
+
+
 def muon_core(d: torch.Tensor, x: torch.Tensor, e_d: Fraction, e_x: Fraction, coefs: torch.Tensor,
-              base_in: float, base_out: float, grow_in: int, grow_out: int, eps: Scalar | None):
+              base_in: float, base_out: float, grow_in: int, grow_out: int, eps: Scalar | None,
+              orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ):
     """The Muon direction for G = D diag(coefs) X^T (leading orders) as a list of (total width exponent, core K)
-    for D K X^T, from the Gram matrices (moments over growing sides, plain sums over fixed ones)."""
+    for D K X^T, from the Gram matrices (moments over growing sides, plain sums over fixed ones). The exact polar
+    factor is the limit of the normalised iteration: the same exponent -e_norm, and eps is inert (P(c G) = P(G))."""
     a = d.T @ d * (base_out / d.shape[0] if grow_out else 1.0)
     b = x.T @ x * (base_in / x.shape[0] if grow_in else 1.0)
     # ||G||_F is the square root of the sum of its squared entries.
     e_norm = e_d + e_x + sum_power(grow_in + grow_out, zero_mean=False) / 2
     core = torch.diag(coefs)
+    if orthogonaliser is Orthogonaliser.EXACT_POLAR:
+        return [(-e_norm, polar_core(core, a, b))]
     if eps is not None and eps.exp > e_norm and eps.coef > 0:
         norm = torch.trace(core.T @ a @ core @ b).clamp_min(0).sqrt().item()       # the gradient norm's coefficient
         crossover = (norm / eps.coef) ** (1 / float(eps.exp - e_norm)) if norm > 0 else 0.0

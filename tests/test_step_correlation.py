@@ -61,10 +61,13 @@ def test_orthogonal_linear_fraction_matches_simulation(shape):
     assert newton_schulz.orthogonal_linear_fraction(*shape) == pytest.approx(measured, abs=0.015)
 
 
-def test_orthogonal_table_regenerates():
-    rhos = [r for r, _ in newton_schulz.ORTHOGONAL_HIGHER if 0 < r < 1]
-    regenerated = newton_schulz.orthogonal_map(newton_schulz.ORTHOGONAL_TABLE_SHAPE, rhos, samples=150, seed=1)
-    for (rho, _, h), (_, stored) in zip(regenerated, newton_schulz.ORTHOGONAL_HIGHER[1:-1]):
+@pytest.mark.parametrize("orthogonaliser", list(newton_schulz.Orthogonaliser))
+def test_orthogonal_table_regenerates(orthogonaliser):
+    table = orthogonaliser.higher_chaos
+    rhos = [r for r, _ in table if 0 < r < 1]
+    regenerated = newton_schulz.orthogonal_map(newton_schulz.ORTHOGONAL_TABLE_SHAPE, rhos, samples=150, seed=1,
+                                               orthogonaliser=orthogonaliser)
+    for (rho, _, h), (_, stored) in zip(regenerated, table[1:-1]):
         assert h == pytest.approx(stored, abs=0.01), rho
 
 

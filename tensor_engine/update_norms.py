@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Chain, Elementwise, MemoryClass, Momentum,
                        OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper, _checked_rank,
-                       _entails_attainment, _linear_map, _rank_cap, orthogonal_saturated_branch, read_rank)
+                       _entails_attainment, _linear_map, _rank_cap, read_rank)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max, mono_min
 
@@ -452,8 +452,7 @@ class SignOrthogonal(Orthogonal):
     @property
     def assumes(self):
         regime = (RANK_ONE_GRADIENT,) if self.cap == ONE else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
-        return (SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, orthogonal_saturated_branch(),
-                ORTHOGONAL_INPUT_CAPTURE)
+        return (SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, self.spectrum_assumption, ORTHOGONAL_INPUT_CAPTURE)
 
     def resolved(self, geometry):
         if not self.unresolved_rank:
@@ -481,8 +480,7 @@ class SignOrthogonal(Orthogonal):
         return None
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
-        from .newton_schulz import orthogonalise
-        return orthogonalise(self.filtered(g, state, betas), eps=eps)
+        return self.orthogonaliser(self.filtered(g, state, betas), eps=eps)
 
     def filtered(self, g, state, betas):
         """Sign(M): the spectral ball's LMO acts on it."""
@@ -493,16 +491,16 @@ class SignOrthogonal(Orthogonal):
 
     def first_step(self, law, betas):
         """M_1 is a positive multiple of G. One use: Sign(G) is the sign outer product, rank one with ||.||_F =
-        sqrt(nonzero), so the step is p^K(1) Sign(G) / sqrt(nonzero) (`SIGN_RANK_ONE_STEP`): gain p^K(1) ||G||_1 /
-        sqrt(nonzero), size p^K(1). Several uses: read on the gradient's draw (`drawn_step`)."""
-        from .newton_schulz import NEWTON_SCHULZ_STEPS
-        from .step_constants import StepResponse, drawn_step, ns_iterate
+        sqrt(nonzero), so the step is p(1) Sign(G) / sqrt(nonzero) (`SIGN_RANK_ONE_STEP`; p the orthogonaliser's
+        singular-value map, the quintic's p^K): gain p(1) ||G||_1 / sqrt(nonzero), size p(1). Several uses: read on the
+        gradient's draw (`drawn_step`)."""
+        from .step_constants import StepResponse, drawn_step
         if not law.matrix:
             raise NotImplementedError("first-step coefficients of Newton-Schulz of Sign(M) on a vector")
         if law.uses > 1:
             return drawn_step(law, self, betas)
         nonzero = law.nonzero()
-        p = ns_iterate(NEWTON_SCHULZ_STEPS, 1.0) if nonzero > 0 else 0.0
+        p = float(self.orthogonaliser.singular_value_map(1.0)) if nonzero > 0 else 0.0
         return StepResponse(p * law.grad_l1() / math.sqrt(nonzero) if nonzero > 0 else 0.0, p)
 
     def action_ratio(self, law, betas):
@@ -519,8 +517,7 @@ class SignOrthogonal(Orthogonal):
         return lambda rho: f(2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0)))     # `SIGN_CORRELATION_MAP`
 
     def stateless_step(self):
-        from .newton_schulz import orthogonalise
-        return lambda g: orthogonalise(g.sign())
+        return lambda g: self.orthogonaliser(g.sign())
 
 
 POST_MOMENT_SHARED_DAMPING = Stated(
