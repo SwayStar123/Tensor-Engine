@@ -7,7 +7,7 @@ import torch
 from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
 from tensor_engine.primitives import of
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.primitives.norm import radial_share
+from tensor_engine.primitives.norm import _eps, radial_share
 from tensor_engine.provenance import source
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Origin, Series, Term
@@ -37,7 +37,7 @@ def test_radial_share_is_the_executed_norms_radial_derivative(kind, eps):
     x, g = _random((3, 5, 8), 0), _random((3, 5, 8), 1)
     f, back = torch.func.vjp(lambda a: of(op).run(op, [a], None, None), x)
     radial = (x * back(g)[0]).sum(-1, keepdim=True)
-    share = radial_share(op, x, None)
+    share = radial_share(op, x, _eps(op))
     if eps == 0:
         assert torch.equal(share, torch.zeros_like(share))
         assert float(radial.abs().max()) < 1e-13                 # the executed map's rounding, not a moment
