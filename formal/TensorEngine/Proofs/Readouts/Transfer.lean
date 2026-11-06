@@ -1,5 +1,6 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Topology.Algebra.Order.LiminfLimsup
+import Mathlib.Analysis.ODE.DiscreteGronwall
 
 /-!
 # Width transfer of the expected loss and of near-optimal hyperparameters (p20 Theorem 7.1, Lemma 9.3)
@@ -193,6 +194,15 @@ already produced (coordinates `< r`; later coordinates are `0` when it runs). -/
 noncomputable def causalRun {R : ℕ} (T : Fin R → (Fin R → ℝ) → ℝ) : Fin R → ℝ :=
   (List.finRange R).foldl (fun z r => Function.update z r (T r z)) 0
 
+private noncomputable def causalPrefix {R : ℕ} (T : Fin R → (Fin R → ℝ) → ℝ) (n : ℕ) :
+    Fin R → ℝ :=
+  ((List.finRange R).take n).foldl (fun z r => Function.update z r (T r z)) 0
+
+private lemma causalPrefix_succ {R : ℕ} (T : Fin R → (Fin R → ℝ) → ℝ) (n : ℕ)
+    (hn : n < R) :
+    causalPrefix T (n + 1) = Function.update (causalPrefix T n) ⟨n, hn⟩ (T ⟨n, hn⟩ (causalPrefix T n)) := by
+  simp [causalPrefix, List.take_add_one, List.getElem_finRange, hn, List.foldl_append]
+
 /-- Lemma 9.3 (9.4): if each limit stage is `L r`-Lipschitz in the earlier readouts (sum norm) and each
 finite stage is within `α r` of its limit everywhere, the executed readouts differ in sum norm by at
 most `Σ_k α_k Π_{j > k} (1 + L_j)`. -/
@@ -202,6 +212,125 @@ theorem causalRun_sum_dist_le {R : ℕ} (T T' : Fin R → (Fin R → ℝ) → �
     (happrox : ∀ r z, |T' r z - T r z| ≤ α r) :
     ∑ r, |causalRun T' r - causalRun T r| ≤
       ∑ k, α k * ∏ j ∈ Finset.univ.filter (k < ·), (1 + L j) := by
-  sorry
+  let u : ℕ → ℝ := fun n =>
+    ∑ r ∈ Finset.univ.filter (fun r : Fin R => r.val < min n R),
+      |causalPrefix T' (min n R) r - causalPrefix T (min n R) r|
+  let b : ℕ → ℝ := fun n => if hn : n < R then α ⟨n, hn⟩ else 0
+  let c : ℕ → ℝ := fun n => if hn : n < R then L ⟨n, hn⟩ else 0
+  have hu0 : u 0 = 0 := by
+    simp [u]
+  have hu : ∀ n < R, u (n + 1) ≤ (1 + c n) * u n + b n := by
+    intro n hn
+    let r : Fin R := ⟨n, hn⟩
+    let s := Finset.univ.filter (fun j : Fin R => j.val < n)
+    have hrs : r ∉ s := by
+      simp [r, s]
+    have hset : Finset.univ.filter (fun j : Fin R => j.val < n + 1) = insert r s := by
+      ext j
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_insert, s]
+      constructor
+      · intro hj
+        by_cases heq : j = r
+        · exact Or.inl heq
+        · right
+          have hne : j.val ≠ n := by
+            intro hval
+            apply heq
+            exact Fin.ext hval
+          omega
+      · rintro (rfl | hj)
+        · simp [r]
+        · omega
+    have hprev (j : Fin R) (hj : j ∈ s) :
+        causalPrefix T' (n + 1) j = causalPrefix T' n j ∧
+          causalPrefix T (n + 1) j = causalPrefix T n j := by
+      have hjr : j ≠ r := by
+        intro h
+        subst j
+        exact hrs hj
+      have hjr' : j ≠ (⟨n, hn⟩ : Fin R) := by simpa [r] using hjr
+      simp [causalPrefix_succ T' n hn, causalPrefix_succ T n hn, Function.update, hjr']
+    have hnew :
+        |causalPrefix T' (n + 1) r - causalPrefix T (n + 1) r| ≤
+          α r + L r * u n := by
+      unfold r
+      rw [causalPrefix_succ T' n hn, causalPrefix_succ T n hn]
+      simp only [Function.update_self]
+      calc
+        |T' r (causalPrefix T' n) - T r (causalPrefix T n)| ≤
+            |T' r (causalPrefix T' n) - T r (causalPrefix T' n)| +
+              |T r (causalPrefix T' n) - T r (causalPrefix T n)| := by
+                exact abs_sub_le _ _ _
+        _ ≤ α r + L r * ∑ j ∈ Finset.univ.filter (· < r),
+              |causalPrefix T' n j - causalPrefix T n j| := by
+                gcongr
+                · exact happrox r _
+                · exact hlip r _ _
+        _ = α r + L r * u n := by
+          congr 2
+          apply Finset.sum_congr
+          · ext j
+            simp [r, Fin.lt_def]
+          · intro j hj
+            simp [min_eq_left (Nat.le_of_lt hn)]
+    rw [show u (n + 1) =
+        |causalPrefix T' (n + 1) r - causalPrefix T (n + 1) r| + u n by
+      simp only [u, min_eq_left (Nat.le_of_lt hn), min_eq_left (by omega : n + 1 ≤ R), hset,
+        Finset.sum_insert hrs]
+      congr 1
+      apply Finset.sum_congr rfl
+      intro j hj
+      rw [(hprev j hj).1, (hprev j hj).2]]
+    simp only [c, b, dif_pos hn]
+    nlinarith [hnew, hL r]
+  have hgr := discrete_gronwall_prod_general (n₀ := 0) (u := u) (c := fun n => 1 + c n)
+    (b := b) (fun n _ => by
+      by_cases hn : n < R
+      · exact hu n hn
+      · have hmin : min n R = R := min_eq_right (Nat.not_lt.mp hn)
+        have hmin' : min (n + 1) R = R := min_eq_right (by omega)
+        have heq : u (n + 1) = u n := by simp only [u, hmin, hmin']
+        simp only [b, c, dif_neg hn, add_zero, one_mul]
+        exact heq.le)
+    (fun n _ => by
+      simp only [c]
+      split
+      · rename_i hn
+        have := hL (⟨n, hn⟩ : Fin R)
+        linarith
+      · norm_num) (by omega : 0 ≤ R)
+  rw [hu0, zero_mul, zero_add] at hgr
+  have hleft : u R = ∑ r, |causalRun T' r - causalRun T r| := by
+    simp [u, causalPrefix, causalRun, List.take_of_length_le]
+  rw [hleft] at hgr
+  calc
+    ∑ r, |causalRun T' r - causalRun T r| ≤
+        ∑ k ∈ Finset.Ico 0 R, b k * ∏ i ∈ Finset.Ico (k + 1) R, (1 + c i) := hgr
+    _ = ∑ k, α k * ∏ j ∈ Finset.univ.filter (k < ·), (1 + L j) := by
+      rw [Finset.sum_fin_eq_sum_range]
+      apply Finset.sum_congr
+      · ext k
+        simp
+      · intro k hk
+        have hkR : k < R := by simpa using hk
+        rw [show b k = α (⟨k, hkR⟩ : Fin R) by simp [b, hkR]]
+        simp only [dif_pos hkR]
+        congr 1
+        apply Finset.prod_bij (fun i (hi : i ∈ Finset.Ico (k + 1) R) =>
+          (⟨i, (Finset.mem_Ico.mp hi).2⟩ : Fin R))
+        · intro i hi
+          simp only [Finset.mem_filter, Finset.mem_univ, true_and, Fin.lt_def]
+          exact (Finset.mem_Ico.mp hi).1
+        · intro i hi j hj h
+          exact congrArg Fin.val h
+        · intro j hj
+          refine ⟨j.val, ?_, ?_⟩
+          · simp only [Finset.mem_Ico]
+            simp only [Finset.mem_filter, Finset.mem_univ, true_and, Fin.lt_def] at hj
+            exact ⟨hj, j.isLt⟩
+          · exact Fin.ext rfl
+        · intro i hi
+          have hiR := (Finset.mem_Ico.mp hi).2
+          simp [c, hiR]
 
 end TensorEngine.Readouts
