@@ -492,8 +492,8 @@ PRO_ANSWER_CLAIMS = {
                         for update, d in (("sgd", 1), ("adam", 0), ("lion", 0), ("muon", 0))},
     # p16 section 10 (`P16_LR`), the reference for the accumulated-covariance exponent r = (1 + alpha)/2 at the readout's
     # alpha = gamma: K^-1/2 on a fixed clock (gamma = 0), K^-1 on the slow one (measured K^-1.00, findings
-    # 2026-11-04), keyed (readout, gamma); the exact polar factor's once `Orthogonal` offers it.
-    "P16_NORMALISED_EMA_LR": {("sign", gamma): P16_LR(gamma)
+    # 2026-11-04), keyed (readout, gamma).
+    "P16_NORMALISED_EMA_LR": {(readout, gamma): P16_LR(gamma) for readout in ("sign", "polar")
                               for gamma in (Fraction(0), Fraction(1, 4), Fraction(1, 2), Fraction(3, 4), Fraction(1))},
     # Reader's derivation (docs/cloud_leads/73.md), unverified. B ~ T^b with 0 <= b <= 2/3 (alpha is capped at 1 for
     # b > 2/3), so steps ~ T^(1-b), alpha ~ T^(b-2/3), lr ~ 1/steps ~ T^(b-1), wd ~ T^-w; recorded

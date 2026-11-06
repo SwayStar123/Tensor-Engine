@@ -46,15 +46,15 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ADAM_SDE_NEG_MOMENT, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
                      ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE,
                      GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
-                     NEWTON_SCHULZ_BAND, ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
+                     ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError
 from .exponents import ONE, Mono, mono_min
-from .grades import Expression, Grade, Norm, Polynomial, State
+from .grades import Expression, Grade, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
-from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN, NEWTON_SCHULZ_STEPS
+from .newton_schulz import Orthogonaliser
 from .param_geometry import (UNRECORDED, ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector,
                              use_terms)
 from .unit_ball import UnitBall
@@ -280,13 +280,6 @@ def _composed_memory_class(owner: str, *parts) -> MemoryClass:
 # ----- transforms ------------------------------------------------------------------------------------------
 
 MOMENTUM = State("m", Grade(first=1))     # the filtered gradient (an EMA, heavy ball, Nesterov, Lion's argument)
-
-
-def newton_schulz(seed: Expression) -> Polynomial:
-    """`newton_schulz.orthogonalise`'s iteration on ``seed``, recorded literally: x -> a x + b (x x^T) x
-    + c (x x^T)^2 x, of odd degrees 1, 3, 5, ``NEWTON_SCHULZ_STEPS`` times. Not homogeneous on a raw seed of nonzero
-    grade; on a normalised one, grade 0, which does not make its response nonzero or positive."""
-    return Polynomial(seed, tuple(2 * i + 1 for i, c in enumerate(NEWTON_SCHULZ) if c), NEWTON_SCHULZ_STEPS)
 
 
 def _bias_correction(state: dict, moment: str, beta: float) -> float:
@@ -1689,37 +1682,12 @@ class Momentum(Choice):
         return state["m"] * mu + g * (1 - mu) if self is Momentum.NESTEROV_EMA else state["m"]
 
 
-def orthogonal_saturated_branch() -> Stated:
-    """The saturated-branch assumption, its numbers read from claim `newton_schulz_band`."""
-    delta, lo, hi, growth = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo", "hi", "growth"))
-    return Stated(
-        "orthogonal saturated Newton-Schulz branch",
-        f"Fixed-K Muon (K = {NEWTON_SCHULZ_STEPS} executed Newton-Schulz steps) reads ||O||_F^2 ~ r over its r counted "
-        f"singular directions, assuming a Theta(1) fraction of them has the damped value t = s / (||M||_F + eps) >= "
-        f"delta = {delta}, which maps into [lo, hi] = [{lo}, {hi}] (a smaller t only to >= min(({growth})^K t, lo), "
-        f"below the band: the linear crossover is a^-K = {1 / NEWTON_SCHULZ_LINEAR_GAIN:.3g}). It fails past a width-independent rank "
-        "window: a flat rank-r spectrum (t = v0 / sqrt(r), v0: `damped normalisation floor`) is in the branch for "
-        f"r <= v0^2 delta^-2 only (r <= delta^-2 = {math.floor(delta ** -2)} when eps << ||M||_F), and a square "
-        "Gaussian gradient has about 2 delta sqrt(n) / pi of its directions below delta (1% at n = 64). At fixed K "
-        "beside a growing r this is a finite-range premise (polar is asymptotically exact only with K >~ log r / "
-        "(2 log a)); past r ~ a^(2K) the derived rule is `Orthogonal(branch='linear')` (`ORTHOGONAL_LINEAR_BRANCH`).",
-        consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"))
-
-
-ORTHOGONAL_LINEAR_BRANCH = Stated(
-    "orthogonal linear Newton-Schulz branch",
-    f"Every counted Frobenius-normalised singular value lies below a^-K, a^K = {NEWTON_SCHULZ_LINEAR_GAIN:.4g} (a "
-    f"flat rank-r spectrum, r >> a^(2K) = {NEWTON_SCHULZ_LINEAR_GAIN ** 2:.3g}), where fixed-K Newton-Schulz is "
-    "linear: the update is a^K G / ||G||_F, singular values a^K r^-1/2, entries independent of r. "
-    "It needs a derived diffuse input law: a frame caps the gradient's rank, and a shared mean gives a direction "
-    "with a Theta(1) share of ||G||_F^2, which the quintic lifts.")
-
-
 UNCERTIFIED_INPUT_CAPTURE = Stated(
     "uncertified input capture",
     "kappa_in = H_U / tr(C_in) = Theta(1) for the executed update U (scale divided out) and its input second moment "
     "C_in, stated without a certificate: the step is not the one Muon's certified capture describes (a graft's norm "
-    "part, a manifold's retraction). kappa_in is scale-free: it does not include `attained step magnitude`.")
+    "part, a manifold's retraction, the exact polar factor). kappa_in is scale-free: it does not include `attained "
+    "step magnitude`.")
 ORTHOGONAL_INPUT_CAPTURE = Stated(
     "orthogonal input-covariance capture",
     "The learning-rate width exponent assumes kappa_in = Theta(1) (`uncertified input capture`) for the executed "
@@ -1739,19 +1707,24 @@ class Orthogonal(Transform):
     ``rank``: R. "full" (default): R >= every fan; "one": R = 1 (O(1) examples a step; the Tensor Programs limit); a
     Mono: R grows like it; "auto": read off the graph (`read_rank`: "full", "one" or r itself, an `ExactRank`). Its
     momentum history lifts R by the lag count (`LAG_LIFT`: the lags its quintic lifts).
-    ``branch``: "polar" (default, `orthogonal_saturated_branch`): unit singular values, entries
-    sqrt(r / (fan_in fan_out)); "linear" (`ORTHOGONAL_LINEAR_BRANCH`): a^K G / ||G||_F, entries 1/sqrt(fan_in fan_out),
-    on a diffuse input law only. A fixed counted rank is polar (a given fixed R refuses "linear")."""
+    ``branch``: "polar" (default, `newton_schulz.orthogonal_saturated_branch`): unit singular values, entries
+    sqrt(r / (fan_in fan_out)); "linear" (`newton_schulz.ORTHOGONAL_LINEAR_BRANCH`): a^K G / ||G||_F, entries
+    1/sqrt(fan_in fan_out), on a diffuse input law only. A fixed counted rank is polar (a given fixed R refuses
+    "linear").
+    ``orthogonaliser`` (`newton_schulz.Orthogonaliser`): the shipped quintic (default; not monotone) or the exact
+    polar factor (monotone); every hook reads its declarations (`newton_schulz.OrthogonaliserRules`). The claims about
+    `Ops.orthogonalise` (flat spectrum, capture certificate, first-step coefficients) are cited only for the op they
+    are about (`proved_op`); the exact polar factor states its own spectrum and an uncertified capture."""
     rank: str | Mono = "full"
     branch: str = "polar"
     momentum: float = ORTHOGONAL_MOMENTUM      # the executed mu on fixed memory; slow memory executes beta1
     memory_class: MemoryClass = MemoryClass.FIXED
     form: Momentum = Momentum.NESTEROV
+    orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ
     executable = True
     normalises_after_filter = True
     keeps_row_space = True      # U V^T: the polar factor of M has M's row space (the damping only scales M)
     one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
-    step_form = StepForm.MUON
     row_blocks = RowBlocks.SPANNED      # p(M M^T) M = M p(M^T M); ||M||_F + eps is D's
 
     def __post_init__(self):
@@ -1768,9 +1741,15 @@ class Orthogonal(Transform):
             object.__setattr__(self, "form", Momentum(self.form))
         except ValueError:
             raise ValueError(f"transform {self.name}: unknown momentum form {self.form!r}") from None
+        try:
+            object.__setattr__(self, "orthogonaliser", Orthogonaliser(self.orthogonaliser))
+        except ValueError:
+            raise ValueError(f"transform {self.name}: unknown orthogonaliser {self.orthogonaliser!r}") from None
         object.__setattr__(self, "rank", _checked_rank("Orthogonal", self.rank))
         if self.branch not in ("polar", "linear"):
             raise ValueError(f"Orthogonal branch {self.branch!r}: 'polar' or 'linear'")
+        if self.branch == "linear" and not self.orthogonaliser.rules.linear_branch:
+            raise ValueError(f"Orthogonal: the {self.orthogonaliser} orthogonaliser has no linear branch")
         if self.rank == "one" and self.branch == "linear":
             raise ValueError("Orthogonal: a fixed rank keeps its normalised singular values Theta(1), so only the "
                              "polar branch applies")
@@ -1788,11 +1767,11 @@ class Orthogonal(Transform):
 
     @property
     def damping(self):
-        return (self._norm,)
+        return None if self.orthogonaliser.rules.eps_inert else (self._norm,)
 
     @functools.cached_property
     def output(self):
-        return newton_schulz(self.orthogonalised / self._norm)
+        return self.orthogonaliser.rules.record(self.orthogonalised / self._norm)
 
     @property
     def name(self):
@@ -1803,10 +1782,27 @@ class Orthogonal(Transform):
         return counted_rank(self.cap, fi, fo)
 
     @property
+    def spectrum_assumption(self) -> Stated:
+        """What its orthogonaliser's output spectrum rests on at its branch."""
+        return self.orthogonaliser.rules.spectrum_assumption(self.branch)
+
+    @property
+    def capture_assumptions(self) -> tuple:
+        """The certified capture where its claims are about the executed op, else the uncertified one with attainment."""
+        if self.orthogonaliser.rules.proved_op:
+            return (ORTHOGONAL_INPUT_CAPTURE,)
+        return (UNCERTIFIED_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE)
+
+    @property
+    def step_form(self):
+        return StepForm.MUON if self.orthogonaliser.rules.proved_op else None
+
+    @property
     def assumes(self):
-        branch = orthogonal_saturated_branch() if self.branch == "polar" else ORTHOGONAL_LINEAR_BRANCH
-        common = (branch, ORTHOGONAL_INPUT_CAPTURE)
-        return (RANK_ONE_GRADIENT, *common) if self.cap == ONE else (FLAT_SPECTRUM, *common)
+        common = (self.spectrum_assumption, *self.capture_assumptions)
+        if self.cap == ONE:
+            return (RANK_ONE_GRADIENT, *common)
+        return (FLAT_SPECTRUM, *common) if self.orthogonaliser.rules.proved_op else common
 
     @property
     def input_law(self):
@@ -1840,18 +1836,23 @@ class Orthogonal(Transform):
         return _spectral_entry(sing, rank, fi, fo)
 
     def eps(self, g, fi, fo):
+        if self.orthogonaliser.rules.eps_inert:
+            return None
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(g, fi, fo))
         return out
 
     def below_damping_degree(self):
-        return 1
+        return None if self.orthogonaliser.rules.eps_inert else 1
 
     def vectors(self):
         return Elementwise(memory_class=self.memory_class)
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
-        from .newton_schulz import orthogonalise
-        return orthogonalise(self.filtered(g, state, betas), eps=eps)
+        return self.orthogonaliser(self.filtered(g, state, betas), eps=eps)
+
+    @property
+    def monotonicity(self):
+        return self.orthogonaliser.rules.monotonicity
 
     def unit_ball(self):
         """U V^T is the spectral ball's LMO (exactly; Newton-Schulz approximates it)."""
@@ -1865,10 +1866,9 @@ class Orthogonal(Transform):
         return self.form.step(g, state, self._mu(betas))
 
     def lag_response(self, t, uses):
-        """The executed quintic of lag k's normalised singular value h_k / (||h|| sqrt(uses)) (eps << ||M||_F)."""
-        from .newton_schulz import newton_schulz_polynomial
+        """The orthogonaliser's map of lag k's normalised singular value h_k / (||h|| sqrt(uses)) (eps << ||M||_F)."""
         h = self.form.filter(self.momentum)(np.arange(t))
-        return newton_schulz_polynomial(h / (np.linalg.norm(h) * math.sqrt(uses)))
+        return self.orthogonaliser.rules.singular_value_map(h / (np.linalg.norm(h) * math.sqrt(uses)))
 
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL
@@ -1877,12 +1877,11 @@ class Orthogonal(Transform):
     def first_step(self, law, betas):
         """Muon's first step orthogonalises (1 + mu) G, which Newton-Schulz normalises by ||G||_F: the singular values
         s_j / ||G||_F of the gradient go through the executed quintic (claims.STEP_FIRST_ORDER_GAIN: p^5(1) = 0.6964 for
-        one use), so the gain is Sum s_j p(s_j / ||G||_F) and the step's size sqrt(Sum p(.)^2)."""
+        one use), so the gain is Sum s_j p(s_j / ||G||_F) and the step's size sqrt(Sum p(.)^2). The exact polar factor
+        maps every nonzero s_j to 1: `spectral_response` at power 0."""
         if not law.matrix:
             raise NotImplementedError("first-step coefficients of Muon on a vector")
-        from .newton_schulz import NEWTON_SCHULZ_STEPS
-        from .step_constants import muon_spectrum_response
-        return muon_spectrum_response(law, NEWTON_SCHULZ_STEPS)
+        return self.orthogonaliser.rules.first_step(law)
 
     def action_ratio(self, law, betas):
         """dW = c Sum_j u_j v_j^T over r = min(rows, cols) directions: a component of the input shared by all uses (the share
@@ -1898,11 +1897,10 @@ class Orthogonal(Transform):
 
     def correlation_map(self, rows, cols):
         from .newton_schulz import correlation_map
-        return correlation_map(rows, cols)
+        return correlation_map(rows, cols, self.orthogonaliser)
 
     def stateless_step(self):
-        from .newton_schulz import orthogonalise        # the higher-chaos table is for one shape
-        return orthogonalise
+        return self.orthogonaliser        # the higher-chaos table is for one shape
 
     def unit_rows(self, geometry):
         """Q Q^T = I up to the band its stated saturated branch keeps the counted singular values in, when the counted

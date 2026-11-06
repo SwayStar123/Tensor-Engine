@@ -16,7 +16,7 @@ from tensor_engine.step_damping import damping
 from tensor_engine.errors import DerivationError
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.linear_filter import Filter
-from tensor_engine.newton_schulz import newton_schulz_polynomial
+from tensor_engine.newton_schulz import Orthogonaliser, newton_schulz_polynomial, polar
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import orthogonalise
 from tensor_engine.tp import BASE_EPS, finite
@@ -28,7 +28,7 @@ from tensor_engine.tp.gaussian import GaussianMatrix
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Scalar, Series
 from tensor_engine.tp.series import WINDOW
-from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_schulz_core, sum_power,
+from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_schulz_core, polar_core, sum_power,
                                       take_unreached)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -198,8 +198,8 @@ def test_damped_muon_series_is_newton_schulz_at_true_scale(grow, gap):
     _assert_series_converges(_damped_error(cores, true_at, ratios), ratios, gap)
 
 
-def _damped_hyper(eps):
-    transform = SimpleNamespace(momentum_filter=lambda betas: Filter((1.0,)))
+def _damped_hyper(eps, orthogonaliser=Orthogonaliser.NEWTON_SCHULZ):
+    transform = SimpleNamespace(momentum_filter=lambda betas: Filter((1.0,)), orthogonaliser=orthogonaliser)
     return SimpleNamespace(transform=transform, betas=(0.0, 0.0), eps=eps, lr=Scalar(0.1, Fraction(0)),
                            mult=Scalar(1.0, Fraction(0)))
 
@@ -234,6 +234,72 @@ def test_damped_muon_explicit_step_is_orthogonalise_at_true_scale(growing):
         truth = truth[:3] if growing == "out" else truth[:, :3]
         errors.append(float((truth - _evaluate(step, r)).norm() / truth.norm()))
     _assert_series_converges(errors, ratios, gap)
+
+
+@pytest.mark.parametrize("grow", [(1, 1), (0, 0), (1, 0)])
+def test_exact_polar_core_is_the_polar_factor_at_true_scale(grow):
+    """The exact polar factor's limit core (`polar_core`) at base sizes 3 and 2: one term at -e_norm whatever eps's
+    exponent (eps is inert), equal to the polar core of the Gram matrices at their true scale r^e_norm."""
+    torch.manual_seed(0)
+    dt = torch.float64
+    d, x = torch.randn(5, 2, dtype=dt), torch.randn(7, 2, dtype=dt)
+    coefs = torch.tensor([1.0, 0.5], dtype=dt)
+    e_norm = sum_power(sum(grow), zero_mean=False) / 2
+    a = d.T @ d * (2.0 / 5 if grow[1] else 1.0)
+    b = x.T @ x * (3.0 / 7 if grow[0] else 1.0)
+    for eps in (None, Scalar(20.0, e_norm + Fraction(1, 2))):
+        ((shift, core),) = muon_core(d, x, Fraction(0), Fraction(0), coefs, 3.0, 2.0, grow[0], grow[1], eps,
+                                     Orthogonaliser.EXACT_POLAR)
+        assert shift == -e_norm
+        for r in (1e4, 1e8):
+            scale = r ** float(e_norm)
+            truth = polar_core(torch.diag(coefs), a * scale, b * scale)
+            assert torch.allclose(core * r ** float(shift), truth, rtol=1e-9, atol=0), r
+
+
+@pytest.mark.parametrize("growing", ["out", "in"])
+def test_exact_polar_explicit_step_is_polar_at_true_scale(growing):
+    """A weight with one growing side (base 3 or 2 particles): the exact polar factor's explicit step, tiled to r times
+    the base particles, is -lr P of the true gradient, eps dominating or not."""
+    torch.manual_seed(0)
+    dt = torch.float64
+    mat = torch.randn(3, 2, dtype=dt) if growing == "out" else torch.randn(2, 3, dtype=dt)
+    e = Fraction(1)
+    eps = Scalar(2000.0, e + sum_power(1, zero_mean=False) / 2 + Fraction(1, 2))
+    size = {"o": mat.shape[0], "i": mat.shape[1]}
+    model = SimpleNamespace(
+        graph=SimpleNamespace(params={"weight": SimpleNamespace(out_dims=("o",), in_dims=("i",), group_dims=())}),
+        layout=SimpleNamespace(vsize=size.get, grows=lambda dim: dim == ("o" if growing == "out" else "i"),
+                               space=lambda dims: (None, float(size[dims[0]]), None)))
+    hyper = _damped_hyper(eps, Orthogonaliser.EXACT_POLAR)
+    step = ORTHOGONAL.explicit_step(model, "weight", None, Series.of(mat, e), 1, hyper, ORTHOGONAL.new_state())
+    for r in (1000, 8000):
+        big = (mat.repeat(r, 1) if growing == "out" else mat.repeat(1, r)) * float(r) ** float(e)
+        truth = -0.1 * polar(big)
+        truth = truth[:3] if growing == "out" else truth[:, :3]
+        assert torch.allclose(_evaluate(step, r), truth, rtol=1e-9, atol=0), r
+
+
+def test_exact_polar_per_member_is_polar_at_true_scale():
+    """Per-member Muon with the exact polar factor on a stack with a growing input: each member's update is P of that
+    member's own true gradient."""
+    torch.manual_seed(0)
+    dt = torch.float64
+    members, rows, k, cols = 2, 3, 2, 4
+    ds, xs = torch.randn(members * rows, k, dtype=dt), torch.randn(cols, k, dtype=dt)
+    coefs = torch.tensor([1.0, 0.5], dtype=dt)
+    hyper = _damped_hyper(Scalar(2000.0, sum_power(1, zero_mean=False) / 2 + Fraction(1, 2)),
+                          Orthogonaliser.EXACT_POLAR)
+    m = SimpleNamespace(members=members, key="w", base_in=float(cols), base_out=1.0, resolution=None, along=None,
+                        grow_in=1, grow_out=1)
+    updates = ORTHOGONAL.per_member(m, hyper, ds, xs, coefs, Fraction(0), Fraction(0), None, None, frozenset(),
+                                    frozenset(), None)
+    for r in (1000, 8000):
+        approx = sum(float(r) ** float(u.exp) * u.d.terms[u.d.lead].coef @ u.k @ u.x.terms[u.x.lead].coef.T
+                     for u in updates)
+        truth = torch.cat([-0.1 * polar(block @ torch.diag(coefs) @ xs.repeat(r, 1).T)[:, :cols]
+                           for block in ds.reshape(members, rows, k)], 0)
+        assert torch.allclose(approx, truth, rtol=1e-9, atol=1e-12), r
 
 
 def test_damped_muon_per_member_is_orthogonalise_at_true_scale():

@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — The shipped quintic Newton-Schulz is not monotone; the exact polar factor is
+
+Monotonicity, <O(A) − O(B), A − B> ≥ 0, makes Muon's mean response under any noise positive semidefinite. The exact
+polar factor is monotone (a subgradient of the nuclear norm; pro answer p9 Theorem 9, proof checked). The executed
+quintic (5 steps) is not: p'(1/160) < 0 exactly, and diag(1, 1/200), diag(1, 1/125) give <NS(A) − NS(B), A − B> =
+−1.24e-3 through `orthogonalise` (1/200 maps to 1.154, 1/125 to 0.741). So the 2x2 susceptibility sign change of
+2026-10-31 belongs to the quintic, not to orthogonalisation. A monotone scale-invariant map is the gradient of a convex
+1-homogeneous spectral function; a Frobenius-normalised Newton-Schulz polynomial need not be one even with an
+increasing scalar map (one cubic step: <M, J M> = −21/800, p9 Lemma 11, checked numerically), so none is offered.
+`Orthogonal(orthogonaliser="exact_polar")` runs the SVD polar factor, whose float rank cut (τ = max(m, n)·u·s_max)
+can break monotonicity by at most 2·min(m, n)·|τ_A − τ_B|; it cites none of the `Ops.orthogonalise` claims (capture and
+first-step certificates do not apply). `Transform.monotonicity` records each; AdaMuon's P(Sign(G)) declares none.
 ## 2026-11-06 — Grade records: a dominant eps read Shampoo, Adafactor and grafts wrong; one shared-damping rule for NorMuon and grafts
 
 Per-state grade records (`grades.py`, p15 §3.1) replace the (first, root-second) homogeneity tuples; every executed

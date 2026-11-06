@@ -1,5 +1,6 @@
 """The calculus optimizers' paper records (`tests/references.py`) against the engine's derivation: each field agrees, or
 its mismatch is a `KNOWN_DISAGREEMENTS` entry."""
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -209,7 +210,7 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
         _compare("SCG_BATCH", slow_muon)
 
 
-P16_READOUTS = {"sign": Elementwise(damped=False)}
+P16_READOUTS = {"sign": Elementwise(damped=False), "polar": Orthogonal(orthogonaliser="exact_polar")}
 
 
 def test_normalised_ema_lr_against_p16():
@@ -219,7 +220,8 @@ def test_normalised_ema_lr_against_p16():
     for readout, gamma in ref.PRO_ANSWER_CLAIMS["P16_NORMALISED_EMA_LR"]:
         clock = H * gamma
         memory = MemoryClass.FIXED if gamma == 0 else MemoryClass.SLOW
-        data = transform_rule_data(P16_READOUTS[readout], memory_class=memory, memory_clocks=MemoryClocks(clock, clock))
+        data = transform_rule_data(replace(P16_READOUTS[readout], memory_class=memory),
+                                   memory_clocks=MemoryClocks(clock, clock))
         engine[(readout, gamma)] = schedule(data, TrainingScale.weak_force()).lr
     _compare("P16_NORMALISED_EMA_LR", engine)
 

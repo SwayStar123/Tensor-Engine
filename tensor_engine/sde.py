@@ -811,6 +811,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                 response_source = "transform_declared"
         else:
             response_source = "underived"
+            monotonicity = data.monotonicity
+            if monotonicity is not None and not monotonicity.monotone:
+                assumptions.append(monotonicity.why)        # why no monotone-map certificate can derive it
             clock = "fixed-beta" if memory is MemoryClass.FIXED else "fast-clock"
             moment_error = moment_error or (f"transform {name} {clock} stationary response and integrated "
                                             "covariance are underived")

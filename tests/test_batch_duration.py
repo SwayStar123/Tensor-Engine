@@ -1124,7 +1124,8 @@ def test_a_filter_that_ignores_its_declared_clock_is_refused():
     assert v is None and "does not follow its declared first-moment clock" in error
 
 
-DEGREE_ZERO = [Elementwise(damped=False), Dual(kind="sign"), Dual(kind="rows"), Dual(kind="columns")]
+DEGREE_ZERO = [Elementwise(damped=False), Dual(kind="sign"), Dual(kind="rows"), Dual(kind="columns"),
+               Orthogonal(orthogonaliser="exact_polar")]
 
 
 @pytest.mark.parametrize("a", [Fraction(0)] + QUARTERS, ids=str)
@@ -1165,8 +1166,9 @@ def test_a_fixed_memory_sign_rests_on_its_certificate():
     assert {FAST_STATE_DIFFUSION_LIMIT, NONDEGENERATE_INNOVATIONS, SIGN_SUSCEPTIBILITY,
             SIGN_MONOTONICITY.why} <= set(rule.assumes)
     assert "Mehler covariance sandwich" in names and "fixed-memory offset condition" in names
-    lines = schedule(Dual(kind="rows"), WEAK)
-    assert NORM_GRADIENT_SUSCEPTIBILITY in lines.assumes and SIGN_SUSCEPTIBILITY not in lines.assumes
+    for transform in (Dual(kind="rows"), Orthogonal(orthogonaliser="exact_polar")):
+        rule = schedule(transform, WEAK)
+        assert NORM_GRADIENT_SUSCEPTIBILITY in rule.assumes and SIGN_SUSCEPTIBILITY not in rule.assumes
 
 
 def test_a_negative_tap_is_stated_on_a_fixed_clock_and_refused_between_fixed_and_the_run():
@@ -1187,8 +1189,8 @@ def test_a_negative_tap_is_stated_on_a_fixed_clock_and_refused_between_fixed_and
 
 
 @pytest.mark.parametrize("data, reason", [
-    # the shipped quintic Newton-Schulz declares no monotone map (cl-cg-polar: a refutation)
-    (transform_rule_data(Orthogonal()), "fixed-beta stationary response and integrated covariance are underived"),
+    # the shipped quintic Newton-Schulz is not monotone (`newton_schulz.QUINTIC_MONOTONICITY`, a witness)
+    (transform_rule_data(Orthogonal()), "is not monotone (newton-schulz quintic not monotone)"),
     # an even readout (|m| / ||m||: J_1 T = 0, no drift), declared not monotone
     (dataclasses.replace(transform_rule_data(Elementwise(damped=False)), monotonicity=Monotonicity(False, Stated(
         "even readout", "T(-m) = T(m), so E[T(R) R] = 0: J_1 T = 0 and the mean response has no linear part."))),

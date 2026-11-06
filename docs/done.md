@@ -1,4 +1,9 @@
 # Done
+- **Accumulated covariance α and fixed-β certificates (task 79 items 2 and 4, 2026-11-06).** At the weak force
+  `sde.schedule` reads α off the readout's executed filter (lr = (B/D)^((1+α)/2) for sign); fixed Lion, sign, unit-line
+  `Dual`, exact-polar Muon and intermediate clocks derive under a stated certificate, the quintic stays Undetermined.
+- **Monotone orthogonaliser option (task 79 item 5, 2026-11-06).** `Orthogonal(orthogonaliser=...)`: the shipped quintic
+  (not monotone, witness) or the exact polar factor (monotone); every Muon hook and the TP limit read it.
 - **Per-state grade records (task 79 item 1, 2026-11-06).** `output_homogeneity` / `damping_homogeneity` replaced by
   each transform's step and damped quantities over its states (`grades.py`); `sde` derives its moment split and the
   dominant-eps reading from them, Newton-Schulz recorded literally.
