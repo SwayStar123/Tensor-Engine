@@ -9,8 +9,12 @@ unknown) are references compared in docs/findings.md, never inputs.
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
+import sys
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, DUAL, MUON, derive_for
 from tensor_engine.frontend import trace

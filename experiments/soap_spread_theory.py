@@ -17,9 +17,13 @@ from __future__ import annotations
 
 import argparse
 import math
+import sys
+from pathlib import Path
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import gradient_spectrum as gs
 from tensor_engine.calculus import Rotated

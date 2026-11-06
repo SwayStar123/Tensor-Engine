@@ -3,7 +3,11 @@
     python -m experiments.coord_check_frontend --arch hdit
 """
 import argparse
+from pathlib import Path
+import sys
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.frontend_probes import PROBES
 from tensor_engine import ADAM, derive_for, parameterize

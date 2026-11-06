@@ -11,8 +11,12 @@ Validation of the derived formulas only; nothing here feeds the protocol.
 from __future__ import annotations
 
 import math
+from pathlib import Path
+import sys
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.release.analyze import claim_verdict, drift_slope, parabola_optimum
 

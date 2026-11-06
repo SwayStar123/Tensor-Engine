@@ -24,6 +24,7 @@ import multiprocessing
 import os
 import pickle
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -36,6 +37,8 @@ import torch
 import torch.nn.functional as F
 from packaging.version import Version
 from torch import nn
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 import tensor_engine
 from experiments.tinystories import path as default_shard

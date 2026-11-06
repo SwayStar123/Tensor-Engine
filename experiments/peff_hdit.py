@@ -10,9 +10,13 @@ predicted drift of the engine's best base lr from width 64 to 512 is log2(8 eta*
     python -m experiments.peff_hdit
 """
 import math
+from pathlib import Path
+import sys
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine.model_zoo.hdit import HDiT
 from experiments.lr_transfer import hdit_task

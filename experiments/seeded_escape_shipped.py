@@ -25,8 +25,12 @@ import contextlib
 import functools
 import math
 from dataclasses import dataclass
+from pathlib import Path
+import sys
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.exact_arithmetic import shuffled_matmul, stochastic_round
 from tensor_engine import SGD, Graph, derive_for, torch_ops

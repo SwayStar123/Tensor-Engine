@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import math
 import pickle
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +33,8 @@ from typing import Callable
 import numpy as np
 import torch
 import torch.nn.functional as F
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.frontend import trace

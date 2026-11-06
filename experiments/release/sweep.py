@@ -13,6 +13,8 @@ from types import SimpleNamespace
 
 import torch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
+
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
 from . import analyze

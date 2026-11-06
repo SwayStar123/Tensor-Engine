@@ -9,11 +9,20 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-REPO_IMPORT = re.compile(r"^\s*(from|import) (tensor_engine|tests)\b", re.MULTILINE)
-INSTALLED_ON_PURPOSE = {"package_check.py"}  # checks the built wheel in a venv
-SCRIPTS = [p.relative_to(REPO).as_posix() for p in sorted((REPO / "tools").glob("*.py"))
-           if REPO_IMPORT.search(p.read_text(encoding="utf-8")) and p.name not in INSTALLED_ON_PURPOSE]
-SCRIPTS.append("experiments/damping_regime.py")  # run as `python experiments/damping_regime.py`
+ENTRY_POINT = re.compile(r"^if __name__ == .__main__.", re.MULTILINE)
+REPO_IMPORT = re.compile(r"^(from|import) (tensor_engine|tests|experiments)\b", re.MULTILINE)
+INSTALLED_ON_PURPOSE = {"tools/package_check.py"}  # checks the built wheel in a venv
+
+
+def _entry_points():
+    for root in ("tools", "experiments"):
+        for path in sorted((REPO / root).rglob("*.py")):
+            source = path.read_text(encoding="utf-8")
+            if ENTRY_POINT.search(source) and REPO_IMPORT.search(source):
+                yield path.relative_to(REPO).as_posix()
+
+
+SCRIPTS = [rel for rel in _entry_points() if rel not in INSTALLED_ON_PURPOSE]
 
 # Runs the script's top level (its path prologue), then reports where `tensor_engine` now resolves.
 HARNESS = textwrap.dedent("""
@@ -31,7 +40,7 @@ HARNESS = textwrap.dedent("""
 @pytest.mark.parametrize("script", SCRIPTS)
 def test_script_imports_its_own_checkout(script, tmp_path):
     checkout = tmp_path / "checkout"
-    for package in ("tensor_engine", "tests"):
+    for package in ("tensor_engine", "tests", "experiments"):
         (checkout / package).mkdir(parents=True)
         (checkout / package / "__init__.py").write_text("")
     copy = checkout / script

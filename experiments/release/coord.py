@@ -8,7 +8,10 @@ import math
 from pathlib import Path
 import numpy as np
 from scipy import stats
+import sys
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine import Mono, crossover
 from tensor_engine.frontend import _symbolic_trace
