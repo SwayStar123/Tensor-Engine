@@ -1618,12 +1618,12 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
       not joint (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
     - DeepSeek is not release-ready: (i) its enc / dec stream changes (Engine, μP) are undetermined: the hc mixers'
       crossovers sit on a gain-1 cycle, and the row mixes powers of the claim with weights not derived (findings
-      2026-11-06), so the pilot supports no count. Next step (user's decision): a low-side test that needs no law
-      power, e.g. the nonnegative mixture over the paths' powers fitted directly (needs more widths than its terms),
-      or a lower bound on the leading term from monotone convex extrapolation; (ii) module conformance, 273 checks
-      (P0.10.2; task 38).
-    - Open (2026-11-06): a finite tie of a claim-free part with a claim-reading one is the same mixture, so
-      `Reach.law`'s power is exact only for a row that is a pure power of the claim; not stated by the gate.
+      2026-11-06), so the pilot supports no count; (ii) module conformance, 273 checks (P0.10.2; task 38).
+    - Decided (user, 2026-11-06): fit the weighted mix of path terms directly (the derived law with several terms,
+      as the low side already fits the derived law), for every tied row, not only cycles: a finite tie of a
+      claim-free part with a claim-reading one is the same mix, so `Reach.law`'s single power is exact only for a row
+      that is a pure power of the claim. A dedicated follow-up task, general across rows; the extra widths (to 2048)
+      registered in PROTOCOL before any stage.
     - Probe cost (PROTOCOL change log 2026-11-05): DeepSeek's derivations and probes take ≈ 55 min per coord run on 4
       CPUs, ≈ 51 of them SP's unsettled derivation; open: reuse a probe's unaffected upstream values (≈ 34%), cut a
       diverging raised sweep early, and stop an unsettled derivation sooner.
