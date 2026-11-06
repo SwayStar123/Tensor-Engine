@@ -136,9 +136,9 @@ def test_crossovers_refuse_a_sweep_that_read_its_init_scales():
     """A sweep given the init scales runs no forward rule: its readings, so its crossovers, are not there."""
     g = head()
     d = derive_for(g, ADAM)
-    ctx, _, _, _ = solve._sweep(g, d.scales, d.assumptions, d.evaluated_factors, forward=d.forward)
+    ctx, fwd, _, _ = solve._sweep(g, d.scales, d.assumptions, d.evaluated_factors, forward=d.forward)
     with pytest.raises(RuntimeError, match="crossovers would be dropped"):
-        solve._crossovers(g, ctx, d.assumptions)
+        solve._crossovers(g, ctx, d.assumptions, fwd)
 
 
 def test_a_claim_states_the_assumption_its_identity_holds_under():

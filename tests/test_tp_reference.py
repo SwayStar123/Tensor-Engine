@@ -1,18 +1,23 @@
 """`limit_reference`: the caller's derivation against the Tensor Programs limit, its rows those of `tp.compare`, what is
 out of its reach, and a planted fault it must catch."""
+import math
 from dataclasses import replace
 from fractions import Fraction
-from types import SimpleNamespace
 
 import pytest
 
 from experiments.tp_engine_check import GRAPHS, TRANSFORMER_BASE, base_lr
-from tensor_engine import (ADAM, LION, MUON, SGD, Mono, derive, derive_for, derive_in_limit_regime, limit_reference,
-                           parameterize)
-from tensor_engine.model_zoo.models import mlp, transformer
-from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
+from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, derive_in_limit_regime,
+                           limit_reference, parameterize)
+from tensor_engine.assumptions import EXACT_CANCELLATION
+from tensor_engine.model_zoo.models import attention_block, copy_sum, mlp, transformer
+from tensor_engine.onset import Orders
+from tensor_engine.parameterization import rule_for
+from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases, of
 from tensor_engine.tp import BASE_EPS
-from tensor_engine.tp.compare import ParticleNoise, Row, _first_steps, compare, rank_regime_mismatches, verdicts
+from tensor_engine.solve import COPY_COMMON_PREFIX
+from tensor_engine.tp.compare import (ParticleNoise, Row, _first_steps, _nondegeneracy, compare, rank_regime_mismatches,
+                                      verdicts)
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
 
 CHEAP = {"steps": 1, "robust": 0, "virtual": 32, "sample": 128}
@@ -149,14 +154,85 @@ def test_verdicts_set_each_rows_kind():
     assert {r.name: r.kind for r in verdicts(raw, engine, noisy)} == {
         "larger": "noise", "none": "real", "agree": "agree", "smaller": "unresolved", "zero": "real"}
 
-    def first_steps(predicted, first):
-        ahead = SimpleNamespace(at=lambda *_: predicted, first=lambda *_: first, stated=())
-        (row,) = _first_steps([Row("update", "x", 1, Fraction(0), Fraction(-1), 1.0, "TP smaller", kind="real")],
-                              ahead)
+    def first_steps(steps, tp=Fraction(-1), stated=()):
+        """The kind `_first_steps` gives a step-1 row read at ``tp`` where the engine's update orders are ``steps``
+        (the last one held), its steady order r^0, its parameter stating ``stated``."""
+        ahead = Orders([], [{"x": m} for m in steps], [], [], {"update": {"x": Mono.of(width=0)}}, ())
+        (row,) = _first_steps([Row("update", "x", 1, Fraction(0), tp, 1.0, "TP smaller", kind="real")], ahead,
+                              {"depth": 2.0}, {"x": stated})
         return row.kind
-    assert first_steps(Mono.of(width=Fraction(-1, 2)), 2) == "real"     # the engine predicts another order here
-    assert first_steps(Mono.of(width=-1), None) == "onset"             # its order at no fixed step
-    assert first_steps(Mono.of(width=-1), 3) == "onset"                # its order from step 3
+    assert first_steps([Mono.of(width=Fraction(-1, 2))]) == "real"         # the engine predicts another order here
+    assert first_steps([Mono.of(width=-1)]) == "onset"                     # its order at no fixed step
+    assert first_steps([Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=0)]) == "onset"     # from step 3
+    # exactly zero at every step against the steady r^0: onset only under the stated cancellation
+    assert first_steps([None], tp=None, stated=(EXACT_CANCELLATION,)) == "onset"
+    assert first_steps([None], tp=None) == "real"
+    # zero at step 1, then the steady width order with another depth order: reached from step 2 in what rows compare
+    assert first_steps([None, Mono.of(width=0, depth=-1)], tp=None) == "onset"
+    assert first_steps([Mono.of(width=0)], tp=None) == "real"              # the engine predicts r^0 here
+
+
+def scalar_gate(broadcast: bool = True) -> Graph:
+    """h + sigmoid(W_gate h) W_f h read through a final norm: one gate copied over the features (``broadcast``) or one
+    per feature."""
+    g = Graph()
+    d_in, d, one, out = g.dim("in"), g.dim("d", width=1), g.dim("one"), g.dim("out")
+    h = g.linear(g.input("x", d_in), d, "embed")
+    gate = g.act(g.linear(h, one if broadcast else d, "W_gate"), "sigmoid", name="gate")
+    if broadcast:
+        gate = g.expand(g.reshape(gate, (), "scalar"), (d,), "gate_d")
+    g.loss(g.linear(g.norm(g.add(h, g.mul(gate, g.linear(h, d, "W_f"), "gated"), "res"), "ln_f"), out, "head"))
+    return g
+
+
+GATE_BASE = {"in": 8, "d": 16, "one": 1, "out": 8}
+
+
+def test_a_copy_sums_common_part_is_stated_on_the_parameters_it_sets():
+    """`solve._copy_param_stated`: the scalar gate's weight, whose training-scale gradient is coherent only through the
+    common part of the gate's copies, rests on it; no other parameter does, and a per-feature gate has no copy sum."""
+    def resting(d):
+        return {name for name, items in d.param_stated.items()
+                if any(s.name == f"{COPY_COMMON_PREFIX}gate_d" for s in items)}
+    assert resting(derive_for(scalar_gate(), SGD)) == {"W_gate"}
+    assert resting(derive_for(scalar_gate(broadcast=False), SGD)) == set()
+
+
+def test_nondegeneracy_needs_a_stated_part_a_test_at_that_step_and_the_engines_order_without_it():
+    """`_nondegeneracy` on one TP-smaller row of the scalar gate's gradient at theta_1: open ("nondegeneracy") only at
+    the order the engine predicts with the gate's common part zero (n^-1/2, `onset.orders` ``reading``), only where the
+    limit tested the gate's sum against zero at theta_1 (a parity zero, an unrelated tensor or another step does not
+    count), and only where the engine states the part on a parameter."""
+    d = derive_for(scalar_gate(), SGD)
+
+    def judged(tp, floors, derivation=d):
+        row = Row("grad", "scalar", 1, Fraction(0), tp, 1.0, "TP smaller", kind="real")
+        return _nondegeneracy([row], derivation, SGD, True, floors)[0]
+    tested = {("tensor", "scalar@0", 1): 0.26}
+    assert judged(Fraction(-1, 2), tested).kind == "nondegeneracy"
+    assert judged(Fraction(-1, 2), tested).note == (f"open: rests on '{COPY_COMMON_PREFIX}gate_d'; the limit does not "
+                                                     "tell its mean from zero below 0.26 sd at this step")
+    assert "cannot resolve any mean" in judged(Fraction(-1, 2), {("tensor", "scalar@0", 1): math.inf}).note
+    assert judged(Fraction(-1, 2), {}).kind == "real"
+    assert judged(Fraction(-1, 2), {("tensor", "gate@0", 1): 0.26}).kind == "real"
+    assert judged(Fraction(-1, 2), {("tensor", "scalar@0", 0): 0.26, ("tensor", "scalar@0", 2): 0.26}).kind == "real"
+    assert judged(Fraction(-1), tested).kind == "real"
+    assert judged(Fraction(-1, 2), {("tensor", "scalar@0", 0): 0.26, ("tensor", "scalar@0", 2): 0.26}).kind == "real"
+    unstated = derive_for(scalar_gate(), SGD, Assumptions(copy_common=()))
+    assert judged(Fraction(-1, 2), tested, unstated).kind == "real"
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer):
+    """At 32 particles the limit cannot tell the scalar gate's common part from zero (its mean is about 0.04 of the
+    per-coordinate spread at width 16; the limit resolves it at 1024 particles and agrees, findings 2026-11-06): its
+    gradient rows after the first step are nondegeneracy rows resting on the stated part, not real ones."""
+    d = derive_for(scalar_gate(), optimizer)
+    rows = reference_rows(d, GATE_BASE, steps=3, robust=0, virtual=32, sample=128)
+    found = {(r.quantity, r.name, r.step) for r in rows if r.kind == "nondegeneracy"}
+    assert {("grad", name, step) for name in ("scalar", "gate", "W_gate") for step in (1, 2)} <= found
+    assert all(f"open: rests on '{COPY_COMMON_PREFIX}gate_d'" in r.note for r in rows if r.kind == "nondegeneracy")
+    assert not [r for r in rows if r.kind == "real" and r.quantity == "grad"]
 
 
 def test_saturation_is_a_real_row(monkeypatch):
@@ -221,3 +297,97 @@ def test_planted_fault_that_grows_logits_is_a_real_disagreement():
     d, _, planted = _planted(build())
     caught = run(d, base, base_depth=base_depth, rules=planted, steps=2)
     assert [r.verdict.split(":")[0] for r in caught.real] == ["LIMIT DIVERGES"]
+
+
+def _refusal(d, base):
+    """The one run refusal of the reference on ``d``."""
+    result = limit_reference(d, base, lr=base_lr(d.graph, d.row_steps[0]), **CHEAP)
+    assert not result.rows
+    (refusal,) = result.out_of_reach
+    return refusal
+
+
+def test_a_rope_with_a_module_buffer_is_refused_naming_the_buffer():
+    """The limit has no module to load a frequency buffer at its virtual size: a refusal, not a crash."""
+    g = Graph(positions=Mono.of(positions=1))
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.rope(g.linear(g.input("x", d_in), n, "W_in"), "rotated", over=n, buffer="inv_freq")
+    g.loss(g.linear(h, d_out, "W_out"))
+    refusal = _refusal(derive_for(g, ADAM), {"in": 8, "hidden": 16, "out": 8})
+    assert (refusal.kind, refusal.triage) == ("NotImplementedError", UNSUPPORTED)
+    assert "inv_freq" in refusal.reason
+
+
+def test_inconsistent_merge_bases_are_refused_up_front_naming_the_dims():
+    """A merge of (heads, head_dim) into d_model at bases whose entry counts differ would reshape wrongly."""
+    d = derive_for(attention_block(grow="heads"), ADAM)
+    base = {"vocab": 8, "d_model": 16, "heads": 4, "head_dim": 8}
+    with pytest.raises(ValueError, match=r"heads.*head_dim.*d_model"):
+        limit_reference(d, base, lr=0.02, **CHEAP)
+    assert limit_reference(d, {**base, "d_model": 32}, lr=0.02, **CHEAP).applicable
+
+
+def test_a_parameter_that_does_not_reach_the_loss_is_refused_naming_it():
+    """The derivation gives it no rule (an issue); the limit refuses it (`rule_for`), not with a KeyError."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu")
+    g.linear(h, n, "W_dead")
+    g.loss(g.linear(h, d_out, "W_out"))
+    d = derive_for(g, ADAM)
+    assert "parameter W_dead does not reach the loss" in d.issues
+    refusal = _refusal(d, {"in": 8, "hidden": 16, "out": 8})
+    assert (refusal.kind, refusal.triage) == ("ValueError", UNSUPPORTED_OR_ERROR)
+    with pytest.raises(ValueError) as shared:       # the one check `GraphModel` and the torch bridge share
+        rule_for(parameterize(d, ADAM), "W_dead", True)
+    assert refusal.reason == str(shared.value)
+
+
+def _tied_norm(eps: float):
+    """Gemma's shape: a tied embedding with a sqrt(d) input factor into a fixed-eps RMSNorm, at the tied readout's init
+    n^-1, so the norm reads an n^-1/2 input; ADAM's derivation."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed", scale=Mono.of(width=Fraction(1, 2)))
+    y = g.act(g.linear(g.norm(h, "ln", gain=False, eps=eps), d, "W"), "relu", name="y")
+    g.loss(g.linear(g.norm(y, "ln_f", gain=False, eps=eps), vocab, "head", shared="embed", scale=None,
+                    free_axes=("width",)))
+    return derive_for(g, ADAM, init={"embed": Mono.of(width=-1)})
+
+
+@pytest.mark.parametrize("eps", [1e-6, 1e-12])
+def test_a_norm_eps_crossover_is_carried_per_row_and_the_limit_reads_past_it(eps):
+    """The norm's eps outgrows its input's moment along width: its forward row and the rows reading it hold only below
+    the crossover where the moment (read at 1 at the base build) falls to eps. The limit reads past it where it treats
+    eps as non-negligible (1e-6) and agrees otherwise (1e-12): no row is a real disagreement."""
+    d = _tied_norm(eps)
+    op = d.graph.tensors["ln"].producer
+    moment, ratio = of(op).eps_moment(op, [d.forward["embed"]])
+    (own,) = [c for c in d.crossovers[("forward", "ln")] if c.holds == "below"]
+    assert own.crossover == pytest.approx(ratio ** (1 / float(moment.get("width"))))
+    assert all(own in d.crossovers[key] for key in (("forward", "ln_f"), ("forward", "head"), ("delta", "y")))
+    result = run(d, {"vocab": 16, "d": 16}, **CHEAP)
+    assert result.real == []
+    past = {(r.quantity, r.name) for r in result.rows if r.kind == "crossover"}
+    assert (("forward", "ln") in past) == (eps == 1e-6)
+
+
+def test_a_planted_fault_off_the_crossovers_rows_stays_real():
+    """The embedding's init raised by r^1/2: its own forward row rests on no crossover, so it is still caught."""
+    d = _tied_norm(1e-6)
+    rules = parameterize(d, ADAM)
+    planted = {**rules, "embed": replace(rules["embed"], init_std=rules["embed"].init_std + Mono.of(
+        width=Fraction(1, 2)))}
+    caught = run(d, {"vocab": 16, "d": 16}, rules=planted, **CHEAP)
+    assert caught.agreement[("forward", "embed")] == {0: "real"}
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_a_change_built_through_a_fixed_size_tensor_is_independent_of_the_weight(optimizer):
+    """copy_sum with its copies' map and readout frozen: the change the readout W_out reads is W_c applied to V's update,
+    built from finitely many sums over growing coordinates (V's output is fixed-size), so in the limit it does not
+    depend on W_out (no built share) and the limit agrees on every row; trained copies build it through W_c's update."""
+    d = derive_for(copy_sum(trainable=False), optimizer)
+    assert d.assumptions.propagation.share("W_out") is None
+    assert derive_for(copy_sum(), optimizer).assumptions.propagation.share("W_out") is not None
+    assert run(d, {dim: 16 for dim in d.graph.dims}, **{**CHEAP, "steps": 2}).real == []

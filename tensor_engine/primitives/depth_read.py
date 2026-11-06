@@ -178,7 +178,7 @@ class DepthRead(Primitive):
         return self.assumes + update
 
     def eps_moment(self, op, ins):
-        return functools.reduce(Mono.min, ins) * 2      # each source's keys divide by sqrt(ms + eps): the smallest
+        return functools.reduce(Mono.min, ins) * 2, KEY_EPS      # each source's keys divide by sqrt(ms + eps)
 
     @staticmethod
     def depth_read(graph: Graph, stack: Tensor, name: str, partial: Tensor | None = None, query: str | None = None,

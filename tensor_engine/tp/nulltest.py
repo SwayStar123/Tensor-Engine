@@ -90,15 +90,16 @@ def resolution_floor(z: float, terms: int) -> float:
 
 class Resolution:
     """The tests of one run: how many entries were tested and how many were not told from zero, the epoch spending
-    (module docstring), the thresholds used, and the floor of each tensor's sums (the largest over its tests: the weakest
-    mean it can resolve)."""
+    (module docstring), the thresholds used, and the floor of each tensor's sums per training state (``step``, set by
+    the run: theta_step's forward and backward; the largest over its tests: the weakest mean it can resolve)."""
 
     def __init__(self, alpha: float = ALPHA):
         self.alpha = alpha
         self.epoch, self.budget, self.used = 0, FIRST_BUDGET, 0
         self.families = self.tested = self.unresolved = 0
         self.z_min, self.z_max = math.inf, 0.0
-        self.floors: dict[str, float] = {}
+        self.step = 0
+        self.floors: dict[tuple[str, str, int], float] = {}
         self.roundoff: dict[str, int] = {}      # per tensor: CLT-sum entries read as roundoff of an exact zero
 
     def level(self, entries: int) -> float:
@@ -108,9 +109,9 @@ class Resolution:
         self.used += entries
         return threshold(self.budget, self.alpha / 2 ** (self.epoch + 1))
 
-    def resolved(self, name: str, total, second, terms: int):
+    def resolved(self, kind: str, name: str, total, second, terms: int):
         """The mask of entries of ``total`` (sums of ``terms`` terms, ``second`` the sums of their squares) told from
-        zero, as one family of the run (tensors of ``name``). The advertised false-alarm bound requires independent
+        zero, as one family of the run (``kind`` "tensor": a tape node ``name@layer``; "param": ``name__layer``). The advertised false-alarm bound requires independent
         symmetric null terms; this method does not verify those assumptions for the caller's integrand."""
         z = self.level(total.numel())
         mask = total.abs() >= z * second.clamp_min(0).sqrt()
@@ -118,7 +119,8 @@ class Resolution:
         self.tested += mask.numel()
         self.unresolved += int((~mask).sum())
         self.z_min, self.z_max = min(self.z_min, z), max(self.z_max, z)
-        self.floors[name] = max(self.floors.get(name, 0.0), resolution_floor(z, terms))
+        key = (kind, name, self.step)
+        self.floors[key] = max(self.floors.get(key, 0.0), resolution_floor(z, terms))
         return mask
 
     def nonzero(self, name: str, total, second, terms: int):

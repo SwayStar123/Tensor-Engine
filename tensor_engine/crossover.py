@@ -119,7 +119,7 @@ class Crossover:
 
     def __str__(self) -> str:
         counts = ", ".join(f"{c.what} = {'unknown' if c.base is None else c.base}"
-                           + (" (an upper bound)" if c.bound else "") for c in self.base)
+                           + (" (an upper bound)" if c.bound else "") for c in self.base) or "no count"
         at = "unknown" if self.crossover is None else f"{self.crossover:.4g}x the base {self.axis}"
         constant = "unit, not derived" if self.constant is None else f"{self.constant:.4g}"
         unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
