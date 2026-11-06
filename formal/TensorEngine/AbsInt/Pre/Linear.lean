@@ -48,7 +48,8 @@ noncomputable def linearExec (m n : ℝ → ℕ) (k : ℝ → ℝ) (W : ℝ → 
 /-- Rows of second moment `s²` independent of an input of size `d` and entries `v` at `N`: every entry of each of
     the `m N` rows is in L², a row's entries are pairwise orthogonal of second moment `s²`, and each row is
     independent of the input. -/
-def IndepRows (μ : Measure Ω) (d m : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (W : ℝ → Ω → ℕ → ℕ → ℝ) (s : ℝ → ℝ) (N : ℝ) :
+def IndepRows (μ : Measure Ω) (d m : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ)
+    (W : ℝ → Ω → ℕ → ℕ → ℝ) (s : ℝ → ℝ) (N : ℝ) :
     Prop :=
   ∀ i : Fin (m N), (∀ l : Fin (d N), MemLp (fun ω => W N ω i l) 2 μ) ∧
     (∀ l l' : Fin (d N), l ≠ l' → ∫ ω, W N ω i l * W N ω i l' ∂μ = 0) ∧
@@ -56,7 +57,8 @@ def IndepRows (μ : Measure Ω) (d m : ℝ → ℕ) (v : ℝ → Ω → ℕ → 
     IndepFun (fun ω (l : Fin (d N)) => W N ω i l) (fun ω (l : Fin (d N)) => v N ω l) μ
 
 /-- Rows fresh against an input whose entries are in L² (`IndepRows`). -/
-def FreshRows (μ : Measure Ω) (d m : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (W : ℝ → Ω → ℕ → ℕ → ℝ) (s : ℝ → ℝ) (N : ℝ) :
+def FreshRows (μ : Measure Ω) (d m : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ)
+    (W : ℝ → Ω → ℕ → ℕ → ℝ) (s : ℝ → ℝ) (N : ℝ) :
     Prop :=
   (∀ l : Fin (d N), MemLp (fun ω => v N ω l) 2 μ) ∧ IndepRows μ d m v W s N
 

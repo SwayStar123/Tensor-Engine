@@ -20,7 +20,8 @@ open Rules Exp MeasureTheory ProbabilityTheory Pre
 /-! ### The kinds' preconditions -/
 
 /-- The witness layout: two parts of `⌈N⌉` entries side by side. -/
-theorem twoCeil (N : ℝ) : 2 * ⌈N⌉₊ = ([fun N : ℝ => ⌈N⌉₊, fun N : ℝ => ⌈N⌉₊].map (· N)).sum := by simp [two_mul]
+theorem twoCeil (N : ℝ) : 2 * ⌈N⌉₊ = ([fun N : ℝ => ⌈N⌉₊, fun N : ℝ => ⌈N⌉₊].map (· N)).sum :=
+    by simp [two_mul]
 
 /-- The witness node: `depth_push` of tensor 1 onto tensor 0, both of `⌈N⌉` entries (`L = 1`). -/
 noncomputable def pushWitness : Node WΩ :=
@@ -67,9 +68,9 @@ noncomputable def concatWitness : Node WΩ :=
     law := concatLaw catParts (Mlp2.width 1) 1 wA fun _ => 1 }
 
 /-- **`Pre.concatParts` is satisfiable with a nonzero exponent and the size correction exercised**: `⌈N⌉` iid
-    N(0, N²) entries (width¹) next to one independent N(0, N³) entry (width^(3/2)) hold two-sided `(width¹; 2/3, 3)`:
-    the one-entry part's share `1/(⌈N⌉ + 1)` takes its width^(3/2) to width^(3/2 + 0/2 − 1/2) = width¹, so both
-    parts' terms are dominant. -/
+    N(0, N²) entries (width¹) next to one independent N(0, N³) entry (width^(3/2)) hold two-sided
+    `(width¹; 2/3, 3)`: the one-entry part's share `1/(⌈N⌉ + 1)` takes its width^(3/2) to width^(3/2 + 0/2 −
+    1/2) = width¹, so both parts' terms are dominant. -/
 theorem concat_witness (asm : String → Prop) :
     let ins : Inputs WΩ := ⟨catParts.map (·.d), [gaussRow 0 fun N => N, gaussRow 1 fun N => N ^ (3 / 2 : ℝ)]⟩
     let cs : List Cert := [gaussRowCert (Mlp2.width 1), gaussRowCert (Mlp2.width (3 / 2))]
@@ -163,7 +164,8 @@ theorem normNode_pre (asm : String → Prop) (S : String → ℝ → MeasurableS
     {v : ℝ → WΩ → ℕ → ℝ} {o : Exp} (hng : pretrainedShape g.p = false)
     (hγ : (g.p = none ∧ Exp.one = Exp.one) ∨ ∃ mu gr, g.p = some ⟨some Exp.one, mu, gr⟩)
     (hk : g.op.normKind = "rms") (ho : g.op.over = some o) (hD : ∀ N : ℝ, 1 ≤ N → 0 < D N) :
-    normEpsDominated ⟨1, 1, 1, 1, 1⟩ false wA (fun _ => 1) asm S (normNode g D) gaussianEntries ⟨[D], [v]⟩ D := by
+    normEpsDominated ⟨1, 1, 1, 1, 1⟩ false wA (fun _ => 1) asm S (normNode g D) gaussianEntries
+      ⟨[D], [v]⟩ D := by
   refine ⟨rfl, D, v, Exp.one, o, fun _ => 1, D, _, torchEps, fun _ _ => 1, rfl, rfl, rfl, hng, hγ, hk, ho, rfl,
     by simp [normNode, ho], rfl, inferInstance, by norm_num [torchEps], one_pos, by simp, fun N hN _ => ?_⟩
   simp [val_one, hD N hN]
@@ -174,12 +176,15 @@ theorem normNode_pre (asm : String → Prop) (S : String → ℝ → MeasurableS
 def catSrc : List String := ["W_1", "W_2", "W_out"]
 
 /-- The concatenated parts: two of `⌈N⌉ ∈ [1, 2] N` entries (input size width). -/
-noncomputable def catParts2 : List CatPart := [⟨fun N => ⌈N⌉₊, Mlp2.width 1, 1, 2⟩, ⟨fun N => ⌈N⌉₊, Mlp2.width 1, 1, 2⟩]
+noncomputable def catParts2 : List CatPart :=
+    [⟨fun N => ⌈N⌉₊, Mlp2.width 1, 1, 2⟩, ⟨fun N => ⌈N⌉₊, Mlp2.width 1, 1, 2⟩]
 
 namespace CatW
 
-noncomputable def w1 : Node WΩ := linNode 2 (CatNorm.ops[0]'(by decide)) (fun N => ⌈N⌉₊) (fun _ => 1) (fun _ => 1) 0
-noncomputable def w2 : Node WΩ := linNode 2 (CatNorm.ops[1]'(by decide)) (fun N => ⌈N⌉₊) (fun _ => 1) (fun _ => 1) 1
+noncomputable def w1 : Node WΩ :=
+    linNode 2 (CatNorm.ops[0]'(by decide)) (fun N => ⌈N⌉₊) (fun _ => 1) (fun _ => 1) 0
+noncomputable def w2 : Node WΩ :=
+    linNode 2 (CatNorm.ops[1]'(by decide)) (fun N => ⌈N⌉₊) (fun _ => 1) (fun _ => 1) 1
 /-- The concatenation, laid out as torch.cat (`Fin.cast`), the output of `2 ⌈N⌉ ∈ [2, 4] N` entries. -/
 noncomputable def cat : Node WΩ where
   op := (CatNorm.ops[2]'(by decide)).toFOp
@@ -227,7 +232,8 @@ def catStated : List String := ["bounded radial share", "input-proportional cons
 
 /-- The certificates, all two-sided: the embeddings Θ(1) Gaussian (ratio 2, entry fourth moment 12), the
     concatenation `(4, 1/2)` with entry fourth moment `(2/2) 12 + (2/2) 12 = 24` and ratio 2 (`concatLaw`), so the
-    norm's lower constant `1 · (1/2)² / (4 · 24) = 1/384` (`normLo`: eps ≤ 1/2 · N^0), the readout's `(4, 1/384)`. -/
+    norm's lower constant `1 · (1/2)² / (4 · 24) = 1/384` (`normLo`: eps ≤ 1/2 · N^0), the readout's
+    `(4, 1/384)`. -/
 noncomputable def catCerts : List Cert :=
   [constCert 1 1,
     ⟨Exp.one, 2, some 1, 1, [], { m4 := some 12, gmix := some 2 }, some ["W_1"]⟩,
@@ -263,7 +269,8 @@ theorem cat_certRun : certRun [constCert 1 1] catNodes = some catFinal := by
     have h0 : concatTerm Exp.one (Mlp2.width 1) (Mlp2.width 1) = Exp.one := by decide +kernel
     have hself : Exp.le Exp.one Exp.one = true := by decide
     have hv : val wA (fun _ => 1) (Mlp2.width 1) = 1 := by simpa using val_wwidth 1
-    norm_num [catCerts, Cert.of, cat, concatκ, concatTerms, concatLaw, catParts2, termsκ, termsLo, termsDom, h0, hself,
+    norm_num [catCerts, Cert.of, cat, concatκ, concatTerms, concatLaw, catParts2, termsκ, termsLo, termsDom, h0,
+        hself,
       hv, val_one, Cert.m4e, Node.stated, statedOf, statedTable, Node.deps, FOp.deps, FOp.src, drawOf, drawTable,
       GOp.toFOp, CatNorm.ops, List.lookup, List.eraseDups_cons, List.eraseDups_nil]
   have t4 : ln.transfer [.ok catCerts[3]] = .ok catCerts[4] := by
@@ -286,10 +293,10 @@ theorem cat_certRun : certRun [constCert 1 1] catNodes = some catFinal := by
 
 open CatW in
 /-- **The init composition applies to the engine's `CatNorm` graph, whole**: `CatNorm.ops` (input → `W_1`, `W_2` →
-    `concat` → RMS norm without a gain → `W_out`), executed with iid Gaussian weights of the declared init scales from
-    disjoint blocks on an all-ones input, the concatenation as torch.cat and the norm over all `2 ⌈N⌉` features with
-    eps `1e-12`, runs to `catFinal` (every tensor known and two-sided: the norm's lower constant from the
-    concatenation's entry fourth moment, `concatLaw`), every node meets its kind's precondition
+    `concat` → RMS norm without a gain → `W_out`), executed with iid Gaussian weights of the declared init
+    scales from disjoint blocks on an all-ones input, the concatenation as torch.cat and the norm over all
+    `2 ⌈N⌉` features with eps `1e-12`, runs to `catFinal` (every tensor known and two-sided: the norm's lower
+    constant from the concatenation's entry fourth moment, `concatLaw`), every node meets its kind's precondition
     (`freshGaussianLinear`, `Pre.concatParts`, `Pre.normEpsDominated`), so every executed tensor lies within its
     certificate and the exponents are `propagate`'s. -/
 theorem absint_witness_catnorm (asm : String → Prop) :
@@ -386,7 +393,8 @@ noncomputable def attnNet : Net WΩ := ⟨attnDim, attnVal⟩
 def normStated : List String := ["bounded radial share"]
 
 /-- The certificates, all two-sided Θ(1): the embedding a Gaussian mixture (ratio 2, entry fourth moment 12), the
-    norm's lower constant `1 · 1² / (4 · 12) = 1/48` from them (`normLo`: eps ≤ 1 · N^0), no law fact after it, the projections'
+    norm's lower constant `1 · 1² / (4 · 12) = 1/48` from them (`normLo`: eps ≤ 1 · N^0), no law fact after
+    it, the projections'
     `(2, 1/48)`. -/
 noncomputable def attnCerts : List Cert :=
   [constCert 1 1,
@@ -407,7 +415,8 @@ theorem attn_certRun : certRun [constCert 1 1] attnNodes = some attnFinal := by
       List.lookup, List.eraseDups_cons, List.eraseDups_nil]
   have t2 : ln.transfer [.ok attnCerts[1]] = .ok attnCerts[2] := by
     rw [transfer_one rfl rfl (by decide +kernel : ln.rule.rule [Exp.one] = some Exp.one)]
-    norm_num [attnCerts, normStated, Cert.of, ln, normNode, normκ, normLo, epsBeyond, torchEps, val_one, Cert.m4e, Node.stated, statedOf, statedTable,
+    norm_num [attnCerts, normStated, Cert.of, ln, normNode, normκ, normLo, epsBeyond, torchEps, val_one, Cert.m4e,
+        Node.stated, statedOf, statedTable,
       Node.deps, FOp.deps, FOp.src, drawOf, drawTable, GOp.toFOp, Attn.ops, Attn.norm, List.lookup,
       List.eraseDups_cons, List.eraseDups_nil]
   have t3 : wq.transfer [.ok attnCerts[2]] = .ok attnCerts[3] := by
@@ -452,11 +461,12 @@ theorem attn_proj_pre (asm : String → Prop) {k : ℕ} (hk : 2 ≤ k ∧ k ≤ 
 
 open AttnW in
 /-- **The init composition applies to the engine's `Attn` graph up to its projections**: the first five ops of
-    `Attn.ops` (input → `embed` → RMS norm `ln` with its unit gain → `W_q`, `W_k`, `W_v`), executed with iid Gaussian
-    weights of the declared init scales from disjoint blocks on an all-ones input and the norm over the `⌈N⌉`
-    features with eps `1e-12`, run to `attnFinal` (every tensor known and two-sided: the norm's lower constant from
-    the embedding's entry fourth moment), every node meets its kind's precondition (`freshGaussianLinear`,
-    `Pre.normEpsDominated`), so every executed tensor lies within its certificate and the exponents are `propagate`'s. -/
+    `Attn.ops` (input → `embed` → RMS norm `ln` with its unit gain → `W_q`, `W_k`, `W_v`), executed with iid
+    Gaussian weights of the declared init scales from disjoint blocks on an all-ones input and the norm over the
+    `⌈N⌉` features with eps `1e-12`, run to `attnFinal` (every tensor known and two-sided: the norm's lower
+    constant from the embedding's entry fourth moment), every node meets its kind's precondition (`freshGaussianLinear`,
+    `Pre.normEpsDominated`), so every executed tensor lies within its certificate and the exponents are
+    `propagate`'s. -/
 theorem absint_witness_attn_prefix (asm : String → Prop) :
     attnNodes.map (·.op) = (Attn.ops.take 5).map GOp.toFOp ∧ certRun [constCert 1 1] attnNodes = some attnFinal ∧
       (∀ i (hi : i < attnFinal.length),

@@ -44,7 +44,8 @@ noncomputable def linNode (b : ℝ) (g : GOp) (od d : ℝ → ℕ) (s : ℝ → 
 
 /-- **`freshGaussianLinear` holds for `linNode`** on any input, its parameter `p ∈ ps` drawing block `ps.idxOf p`:
     no pretrained part or weight reuse, multiplier 1, the fan-in within `[1, b] N^f` and `s² = N^(2σ)`. -/
-theorem linNode_pre (asm : String → Prop) (ps : List String) {b : ℝ} {g : GOp} {od d : ℝ → ℕ} {s : ℝ → ℝ} {p : String}
+theorem linNode_pre (asm : String → Prop) (ps : List String) {b : ℝ} {g : GOp} {od d : ℝ → ℕ}
+    {s : ℝ → ℝ} {p : String}
     {σ : Exp} {mu gr : Option Exp} (hp : p ∈ ps) (hpn : g.op.paramName = some p)
     (hσ : g.p = some ⟨some σ, mu, gr⟩) (hng : pretrainedShape g.p = false) (hf : g.ctx.factor = some Exp.one)
     (hcoh : initCoherent g.op g.ctx.assumptions = false) {f : Exp} (hfan : (fans g.op).1 = f)
@@ -95,10 +96,11 @@ def mlpSrc : List String := ["W_in", "W_h1", "W_out"]
 
 namespace MlpW
 
-/-! `Mlp2.ops` executed: `W_in` (1 → ⌈N⌉, unit weights), `W_h1` (⌈N⌉ → ⌈N⌉, variance `N^(-1)`), `W_out` (⌈N⌉ → 1,
-    variance `N^(-2)`), the zero-init biases and the ReLUs. -/
+/-! `Mlp2.ops` executed: `W_in` (1 → ⌈N⌉, unit weights), `W_h1` (⌈N⌉ → ⌈N⌉, variance `N^(-1)`),
+    `W_out` (⌈N⌉ → 1, variance `N^(-2)`), the zero-init biases and the ReLUs. -/
 
-noncomputable def wIn : Node WΩ := linNode 2 (Mlp2.ops[0]'(by decide)) (fun N => ⌈N⌉₊) (fun _ => 1) (fun _ => 1) 0
+noncomputable def wIn : Node WΩ :=
+    linNode 2 (Mlp2.ops[0]'(by decide)) (fun N => ⌈N⌉₊) (fun _ => 1) (fun _ => 1) 0
 noncomputable def bIn : Node WΩ := biasNode (Mlp2.ops[1]'(by decide))
 noncomputable def h0 : Node WΩ := actNode (Mlp2.ops[2]'(by decide)) reluMoments
 noncomputable def wH1 : Node WΩ :=
@@ -224,10 +226,10 @@ theorem rpow_sq {N : ℝ} (hN : 1 ≤ N) (q : ℝ) : (N ^ q) ^ 2 = N ^ (2 * q) :
 
 open MlpW in
 /-- **The init composition applies to the engine's `Mlp2` graph, whole**: `Mlp2.ops` (input → `W_in` → zero-init
-    `b_in` → ReLU → `W_h1` → zero-init `b_h1` → ReLU → `W_out` → zero-init `b_out`), executed with iid Gaussian
-    weights of the declared init scales from disjoint blocks of one Gaussian field on an all-ones input, runs to
-    `mlpFinal` (every tensor known, two-sided up to `W_out`'s output; `b_out`'s upper only, at the rule's exponent 0
-    above its input's -1/2), every node meets its kind's precondition (`freshGaussianLinear`, `Pre.biasZero`,
+    `b_in` → ReLU → `W_h1` → zero-init `b_h1` → ReLU → `W_out` → zero-init `b_out`), executed with iid
+    Gaussian weights of the declared init scales from disjoint blocks of one Gaussian field on an all-ones input,
+    runs to `mlpFinal` (every tensor known, two-sided up to `W_out`'s output; `b_out`'s upper only, at the rule's
+    exponent 0 above its input's -1/2), every node meets its kind's precondition (`freshGaussianLinear`, `Pre.biasZero`,
     `Pre.actExec`), so every executed tensor lies within its certificate and the exponents are `propagate`'s. -/
 theorem absint_witness_mlp2 (asm : String → Prop) :
     mlpNodes.map (·.op) = Mlp2.ops.map GOp.toFOp ∧ certRun [constCert 1 1] mlpNodes = some mlpFinal ∧

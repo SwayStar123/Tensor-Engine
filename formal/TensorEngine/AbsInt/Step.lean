@@ -4,7 +4,8 @@
    (`changeNode`, one op of `solve._propagate`), bounding the change's k-th moment by the sum over channels. The moment
    order a node needs of its changed inputs and its live parameter's update (`StepNode.needs`) is pinned by its
    kind's precondition; a change rule not holding at the node's order (`orderGap`), a missing moment, a declared
-   update that is not the engine's, or no change constants for the inputs (`κΔ = none`) gives UNKNOWN. Soundness is `graph_soundV` again (`absint_step_sound`); without stream roles
+   update that is not the engine's, or no change constants for the inputs (`κΔ = none`) gives UNKNOWN. Soundness is
+   `graph_soundV` again (`absint_step_sound`); without stream roles
    the exponents are the engine's sweep (`absint_step_sweep`). -/
 import TensorEngine.AbsInt.Compose
 import TensorEngine.AbsInt.StepBasic

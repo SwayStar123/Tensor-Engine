@@ -1,9 +1,9 @@
 /- Non-vacuity of the elementwise obligations on the Gaussian witness space, each with the certificate the run
    computes, two-sided: identity, reshape (the reversal of `⌈N⌉` entries) and scale (by `N^(-1/2)`) on `⌈N⌉` iid
-   N(0, N²) entries (exponent width¹) at init and on `⌈N⌉` Gaussian entries changed at width^(-1/2) (`gaussStep`) at
-   step t (`Kinds/Shape.lean`, `Kinds/StepShape.lean`); a ReLU on `W_h1`'s fresh Gaussian output (`hidden`, within
-   `linOut`), its lower constant firing (`Kinds/Act.lean`); `add` of width¹ entries and a dominated input, each branch
-   of its lower constant firing (`Kinds/Add.lean`). -/
+   N(0, N²) entries (exponent width¹) at init and on `⌈N⌉` Gaussian entries changed at width^(-1/2)
+   (`gaussStep`) at step t (`Kinds/Shape.lean`, `Kinds/StepShape.lean`); a ReLU on `W_h1`'s fresh Gaussian output
+   (`hidden`, within `linOut`), its lower constant firing (`Kinds/Act.lean`); `add` of width¹ entries and a
+   dominated input, each branch of its lower constant firing (`Kinds/Add.lean`). -/
 import TensorEngine.AbsInt.Kinds.StepShapeMoreWitness
 
 namespace TensorEngine.AbsInt
@@ -25,7 +25,8 @@ def identityWitness : Node WΩ :=
 /-- **`Pre.identityExec` is satisfiable, two-sided**: on `⌈N⌉` iid N(0, N²) entries the rule certifies the input's
     exponent width¹ at constants `(1, 1)`. -/
 theorem identity_pre_witness :
-    Pre.identityExec wA (fun _ => 1) asm witnessSrc identityWitness gaussianEntries ⟨[wdim], [gaussRow 0 fun N => N]⟩
+    Pre.identityExec wA (fun _ => 1) asm witnessSrc identityWitness gaussianEntries
+        ⟨[wdim], [gaussRow 0 fun N => N]⟩
         wdim ∧
       ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (gaussRow 0 fun N => N) widthIn ∧
       ∃ c, identityWitness.certify [widthIn] = some c ∧ c.exp = Mlp2.width 1 ∧ c.hi = 1 ∧ c.lo = some 1 := by
@@ -99,7 +100,8 @@ theorem identity_step_witness :
         wdim ∧
       StepConc wA (fun _ => 1) asm witnessSrc gaussianEntries (gaussStep 0 wdim true) (.ok (gaussIn true)) ∧
       identityWNode.missing d [gaussIn true] = none ∧
-      ∃ c, identityWNode.certify d [gaussIn true] = some c ∧ c.2.chans = gaussCh ∧ c.2.hi = 1 ∧ c.2.lo = some 1 := by
+      ∃ c, identityWNode.certify d [gaussIn true] = some c ∧ c.2.chans = gaussCh ∧ c.2.hi = 1 ∧
+          c.2.lo = some 1 := by
   refine ⟨⟨0, _, rfl, ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩,
     gaussIn_conc asm 0 (fun _ hN => wdim_pos hN) true, by
       simp [StepNode.missing, StepNode.live, gaussStepCert, DCert.changed, identityWNode, identityWitness], ?_⟩
@@ -119,8 +121,10 @@ theorem reshape_step_witness :
         wdim ∧
       StepConc wA (fun _ => 1) asm witnessSrc gaussianEntries (gaussStep 0 wdim true) (.ok (gaussIn true)) ∧
       reshapeWNode.missing d [gaussIn true] = none ∧
-      ∃ c, reshapeWNode.certify d [gaussIn true] = some c ∧ c.2.chans = gaussCh ∧ c.2.hi = 1 ∧ c.2.lo = some 1 := by
-  refine ⟨⟨0, _, rfl, ⟨_, _, rfl, rfl, rfl, fun _ => Fin.rev, fun _ => Fin.rev_involutive.bijective, rfl, rfl, rfl⟩,
+      ∃ c, reshapeWNode.certify d [gaussIn true] = some c ∧ c.2.chans = gaussCh ∧ c.2.hi = 1 ∧
+          c.2.lo = some 1 := by
+  refine ⟨⟨0, _, rfl, ⟨_, _, rfl, rfl, rfl, fun _ => Fin.rev, fun _ =>
+      Fin.rev_involutive.bijective, rfl, rfl, rfl⟩,
     rfl, rfl, rfl, two_pos⟩, gaussIn_conc asm 0 (fun _ hN => wdim_pos hN) true, by
       simp [StepNode.missing, StepNode.live, gaussStepCert, DCert.changed, reshapeWNode, reshapeWitness], ?_⟩
   obtain ⟨c, hc, hch, hhi, hlo⟩ := StepNode.certify_of (n := reshapeWNode) (d := d) (cs := [gaussIn true])

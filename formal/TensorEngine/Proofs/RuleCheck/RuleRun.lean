@@ -61,7 +61,8 @@ theorem eval_seq_run {env : Env} {a b : Expr} {s s' : Effects} {ts : List Exp}
 
 /-- A pruned expression's run prunes its terms. -/
 theorem eval_prune_run {env : Env} {e : Expr} {s s' : Effects} {ts : List Exp}
-    (h : (eval env (.prune e)).run s = .ok (ts, s')) : ∃ ts0, (eval env e).run s = .ok (ts0, s') ∧ ts = prune ts0 := by
+    (h : (eval env (.prune e)).run s = .ok (ts, s')) : ∃ ts0, (eval env e).run s = .ok (ts0, s') ∧ ts = prune ts0 :=
+        by
   simp only [eval] at h
   obtain ⟨ts0, s1, h1, h2⟩ := run_bind_ok' _ _ _ _ _ h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj h2)
@@ -125,7 +126,8 @@ theorem get_maxList_le {ts : List Exp} {m t : Exp} (h : maxList ts = some m)
   | cons e es =>
     simp only [maxList, Option.some.injEq] at h
     subst h
-    have key : ∀ (es : List Exp) (acc : Exp), (∀ x, get acc x ≤ get t x) → (∀ t' ∈ es, ∀ x, get t' x ≤ get t x) →
+    have key : ∀ (es : List Exp) (acc : Exp), (∀ x, get acc x ≤ get t x) →
+        (∀ t' ∈ es, ∀ x, get t' x ≤ get t x) →
         ∀ x, get (es.foldl Exp.max acc) x ≤ get t x := by
       intro es
       induction es with

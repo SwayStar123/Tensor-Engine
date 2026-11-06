@@ -32,17 +32,19 @@ end rule
 variable {Ω : Type*} [MeasurableSpace Ω]
 
 /-- A gain's mean square within its squared entries' bounds (claims.GAIN_FORWARD, `gain_forward_identity_holds`). -/
-theorem ms_gain (d : ℕ) (x w : ℕ → ℝ) {lo hi : ℝ} (hlo : ∀ j < d, lo ≤ w j ^ 2) (hhi : ∀ j < d, w j ^ 2 ≤ hi) :
-    lo * ms d x ≤ ms d (fun j => Ops.gainMul (x j) (w j)) ∧ ms d (fun j => Ops.gainMul (x j) (w j)) ≤ hi * ms d x := by
+theorem ms_gain (d : ℕ) (x w : ℕ → ℝ) {lo hi : ℝ} (hlo : ∀ j < d, lo ≤ w j ^ 2)
+    (hhi : ∀ j < d, w j ^ 2 ≤ hi) :
+    lo * ms d x ≤ ms d (fun j => Ops.gainMul (x j) (w j)) ∧
+        ms d (fun j => Ops.gainMul (x j) (w j)) ≤ hi * ms d x := by
   rw [ms_eq_meanSquare, ms_eq_meanSquare]
   have h := gain_forward_identity_holds d lo hi (fun i : Fin d => w i) (fun i : Fin d => x i)
   exact ⟨h.2.2.1 fun i => hlo i i.2, h.2.2.2 fun i => hhi i i.2⟩
 
-/-- **`gain` by a deterministic gain is sound at init** (`Pre.gainBounded`): with `w_j² ∈ [cLo, cHi] N^(2σ)` for every
-    entry, `cLo N^(2σ) ms(x) ≤ ms(x w) ≤ cHi N^(2σ) ms(x)` (`ms_gain`), so the output holds `scale`'s constants at the
-    engine's exponent σ + ξ (claims.GAIN_FORWARD): (cLo lo_x, cHi hi_x, max(N0_x, N0)); its law `scaleLaw cHi`: entry
-    fourth moment cHi² M (w_j⁴ ≤ cHi² N^(4σ)), a Gaussian mixture stays one of ratio cHi T (each entry's mixing law
-    pushed forward by w_j²); the input's sources. -/
+/-- **`gain` by a deterministic gain is sound at init** (`Pre.gainBounded`): with `w_j² ∈ [cLo, cHi] N^(2σ)` for
+    every entry, `cLo N^(2σ) ms(x) ≤ ms(x w) ≤ cHi N^(2σ) ms(x)` (`ms_gain`), so the output holds `scale`'s
+    constants at the engine's exponent σ + ξ (claims.GAIN_FORWARD): (cLo lo_x, cHi hi_x, max(N0_x, N0)); its law
+    `scaleLaw cHi`: entry fourth moment cHi² M (w_j⁴ ≤ cHi² N^(4σ)), a Gaussian mixture stays one of ratio
+    cHi T (each entry's mixing law pushed forward by w_j²); the input's sources. -/
 theorem gain_kindSound (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ) :
     KindSound "gain" (Pre.gainBounded w cHi cLo N0 (Ω := Ω)) := by
   intro A r hr asm S n μ ins od hk ⟨v, σ, mu, g, hd, hv, hp, hng, hex, hκ, hlaw, hcLo, hw⟩ cs c hcs _ hc
@@ -58,13 +60,15 @@ theorem gain_kindSound (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ) :
   have hmeas : ∀ {m : MeasurableSpace Ω} N, Measurable[m] (fun ω (j : Fin (od N)) => v N ω j) →
       Measurable[m] fun ω (j : Fin (od N)) => Ops.gainMul (v N ω j) (w N j) := fun N h =>
     measurable_pi_iff.mpr fun j => ((measurable_pi_apply j).comp h).mul_const _
-  have hsc : ∀ N : ℝ, 1 ≤ N → N ^ (2 * val A r e) = N ^ (2 * val A r σ) * N ^ (2 * val A r c0.exp) := fun N hN => by
+  have hsc : ∀ N : ℝ, 1 ≤ N → N ^ (2 * val A r e) = N ^ (2 * val A r σ) * N ^ (2 * val A r c0.exp) :=
+      fun N hN => by
     rw [hval, val_add, mul_add, Real.rpow_add (by linarith)]
   refine ⟨fun hasm => ?_, fun hasm => ?_⟩
   · obtain ⟨hi, hh⟩ := h0.1 (hasm0 hasm)
     obtain ⟨-, -, hm⟩ := h0.2 (hasm0 hasm)
     -- every entry's square is at most their sum: integrable beyond the input's threshold
-    have iz : ∀ N : ℝ, 1 ≤ N → c0.N0 ≤ N → Integrable (fun ω => ms (od N) fun j => Ops.gainMul (v N ω j) (w N j)) μ :=
+    have iz : ∀ N : ℝ, 1 ≤ N → c0.N0 ≤ N →
+        Integrable (fun ω => ms (od N) fun j => Ops.gainMul (v N ω j) (w N j)) μ :=
       fun N hN hNx => ((hi N hN hNx).const_mul (∑ j ∈ Finset.range (od N), w N j ^ 2)).mono'
         (measurable_ms (hmeas N (hm N hN))).aestronglyMeasurable (Filter.Eventually.of_forall fun ω => by
           rw [Real.norm_of_nonneg (ms_nonneg _ _)]

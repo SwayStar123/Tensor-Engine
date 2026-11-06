@@ -1,8 +1,8 @@
 /- More `act` at init. Activations nonzero at 0 (`actOffsetExec`: sigmoid, hardsigmoid, softplus, sqrt_softplus,
-   bounded_decay): the rule's exponent is 0 and it requires ξ ≤ 0, the upper constant from `φ² ≤ a + b|z| + c z²`,
-   the lower one from the symmetry of Gaussian-mixture entries. Further `Pre.ActMoments` witnesses for `Pre.actExec`:
-   quadratic minorants on mixing laws (`quadMoments`: relu6, sin) and `z²/2 ≤ φ(z)² + φ(−z)² ≤ z²` (`pairMoments`:
-   gelu_tanh, hardswish). -/
+   bounded_decay): the rule's exponent is 0 and it requires ξ ≤ 0, the upper constant from
+   `φ² ≤ a + b|z| + c z²`, the lower one from the symmetry of Gaussian-mixture entries. Further
+   `Pre.ActMoments` witnesses for `Pre.actExec`: quadratic minorants on mixing laws (`quadMoments`: relu6, sin) and
+   `z²/2 ≤ φ(z)² + φ(−z)² ≤ z²` (`pairMoments`: gelu_tanh, hardswish). -/
 import TensorEngine.AbsInt.Kinds.Act
 import TensorEngine.AbsInt.Pre.ActMore
 import TensorEngine.OpsReal.GeluTanh
@@ -23,8 +23,10 @@ theorem Pre.ActOffsetMoments.map_zero_ne {fn : String} (w : ActOffsetMoments fn)
 
 /-- For an executed activation (`actOp`) nonzero at 0, the act rule's output exponent is 0 and it requires
     `x ≤ 0`. -/
-theorem actOffset_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx}
-    {x e : Exp} {φ : ℝ → ℝ} (hk : op.kind = "act") (hng : pretrainedShape p = false) (hφ : actOp op.fn = some φ)
+theorem actOffset_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales}
+    {ctx : Ctx}
+    {x e : Exp} {φ : ℝ → ℝ} (hk : op.kind = "act") (hng : pretrainedShape p = false)
+        (hφ : actOp op.fn = some φ)
     (h0 : φ 0 ≠ 0) (h : (forwardNode op inputs p ctx).rule [x] = some e) : val A r e = 0 ∧ val A r x ≤ 0 := by
   obtain ⟨ts, eff, hrun, hreq, hm⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
@@ -53,7 +55,8 @@ theorem gaussMix_map_neg (ρ : Measure NNReal) : (gaussMix ρ).map (fun z => -z)
   rw [← Measure.map_apply measurable_neg hs, gaussianReal_map_neg, neg_zero]
 
 /-- `φ(g z)²` is integrable where `z²` is, for `g z² = z²` (finite law). -/
-theorem Pre.ActOffsetMoments.integrable_comp {fn : String} (w : ActOffsetMoments fn) {γ : Measure ℝ} [IsFiniteMeasure γ]
+theorem Pre.ActOffsetMoments.integrable_comp {fn : String} (w : ActOffsetMoments fn) {γ : Measure ℝ}
+    [IsFiniteMeasure γ]
     (h2 : Integrable (fun z => z ^ 2) γ) {g : ℝ → ℝ} (hg : Measurable g) (hsq : ∀ z, g z ^ 2 = z ^ 2) :
     Integrable (fun z => w.φ (g z) ^ 2) γ := by
   refine ((integrable_const (w.a + w.b / 2)).add (h2.const_mul (w.b / 2 + w.c))).mono'
@@ -107,7 +110,8 @@ theorem ms_actOffset_le {fn : String} (w : ActOffsetMoments fn) (d : ℕ) (x : �
 /-- On measurable entries with an integrable mean square `H` in expectation (probability law):
     `E ms(φ ∘ x) ≤ a + b √H + c H`, integrable. -/
 theorem actOffset_ems_le {fn : String} (w : ActOffsetMoments fn) {μ : Measure Ω} [IsProbabilityMeasure μ] {d : ℕ}
-    {x : Ω → ℕ → ℝ} (hm : Measurable fun ω (j : Fin d) => x ω j) (hint : Integrable (fun ω => ms d (x ω)) μ) :
+    {x : Ω → ℕ → ℝ} (hm : Measurable fun ω (j : Fin d) => x ω j)
+        (hint : Integrable (fun ω => ms d (x ω)) μ) :
     Integrable (fun ω => ms d fun i => w.φ (x ω i)) μ ∧ ∫ ω, ms d (fun i => w.φ (x ω i)) ∂μ ≤
       w.a + w.b * Real.sqrt (∫ ω, ms d (x ω) ∂μ) + w.c * ∫ ω, ms d (x ω) ∂μ := by
   have hφ : Integrable (fun ω => ms d fun i => w.φ (x ω i)) μ :=
@@ -118,7 +122,8 @@ theorem actOffset_ems_le {fn : String} (w : ActOffsetMoments fn) {μ : Measure �
         exact ms_actOffset_le w d (x ω) one_pos)
   set H := ∫ ω, ms d (x ω) ∂μ
   have hH : 0 ≤ H := integral_nonneg fun _ => ms_nonneg _ _
-  have ht : ∀ t, 0 < t → ∫ ω, ms d (fun i => w.φ (x ω i)) ∂μ ≤ (w.a + w.b * t / 2) + (w.b / (2 * t) + w.c) * H :=
+  have ht : ∀ t, 0 < t →
+      ∫ ω, ms d (fun i => w.φ (x ω i)) ∂μ ≤ (w.a + w.b * t / 2) + (w.b / (2 * t) + w.c) * H :=
     fun t ht => by
       refine (integral_mono hφ ((integrable_const _).add (hint.const_mul _))
         fun ω => ms_actOffset_le w d (x ω) ht).trans (le_of_eq ?_)
@@ -143,9 +148,10 @@ theorem actOffset_ems_le {fn : String} (w : ActOffsetMoments fn) {μ : Measure �
     ring
 
 /-- **The activation's expected mean square within `actOffsetκ w` at scale 1**, beyond the input's threshold:
-    the upper one from `E ms(x) ≤ hi_x N^(2ξ) ≤ hi_x` (`ξ ≤ 0`), the lower one, on Gaussian-mixture entries, from
-    their symmetry. -/
-theorem actOffset_holds {fn : String} (w : ActOffsetMoments fn) {μ : Measure Ω} [IsProbabilityMeasure μ] {d : ℝ → ℕ}
+    the upper one from `E ms(x) ≤ hi_x N^(2ξ) ≤ hi_x` (`ξ ≤ 0`), the lower one, on Gaussian-mixture entries,
+    from their symmetry. -/
+theorem actOffset_holds {fn : String} (w : ActOffsetMoments fn) {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {d : ℝ → ℕ}
     {x : ℝ → Ω → ℕ → ℝ} (hm : VecMeas (fun _ => ‹_›) d x)
     (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N) {c : Cert}
     (hint : ∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → Integrable (fun ω => ms (d N) (x N ω)) μ)
@@ -192,7 +198,8 @@ theorem actOffset_holds {fn : String} (w : ActOffsetMoments fn) {μ : Measure Ω
 theorem actOffset_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActOffsetMoments fn) (n : Node Ω) {op : OpInfo}
     {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx} (hk : op.kind = "act") (hng : pretrainedShape p = false)
     (hf : op.fn = fn) {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω}
-    [IsProbabilityMeasure μ] {d : ℝ → ℕ} (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N) {x : ℝ → Ω → ℕ → ℝ} {c : Cert}
+    [IsProbabilityMeasure μ] {d : ℝ → ℕ} (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N) {x : ℝ → Ω → ℕ → ℝ}
+        {c : Cert}
     (hc : ConcF A r asm S μ d x c) {e : Exp} (he : (forwardNode op inputs p ctx).rule [c.exp] = some e)
     {st : List String} (hst : ∀ s ∈ c.stated, s ∈ st) :
     ConcF A r asm S μ d (fun N ω i => w.φ (x N ω i)) (Cert.of e (actOffsetκ w [c]) st {} (n.deps [c])) := by
@@ -238,7 +245,8 @@ theorem softplus_le (z : ℝ) : Ops.softplus z ≤ Real.log 2 + |z| := by
   have h2 : Real.exp z ≤ Real.exp |z| := Real.exp_le_exp.mpr (le_abs_self z)
   linarith
 
-/-- softplus(z) + softplus(−z) ≥ 2 log 2: below the threshold `log(2 + e^z + e^−z)`; above it `z > 20 > 2 log 2`. -/
+/-- softplus(z) + softplus(−z) ≥ 2 log 2: below the threshold `log(2 + e^z + e^−z)`; above it
+    `z > 20 > 2 log 2`. -/
 theorem softplus_add_neg (z : ℝ) : 2 * Real.log 2 ≤ Ops.softplus z + Ops.softplus (-z) := by
   have hl : Real.log 2 ≤ 1 := by linarith [Real.log_le_sub_one_of_pos (two_pos : (0 : ℝ) < 2)]
   have hp := Ops.softplus_pos z
@@ -372,7 +380,8 @@ noncomputable def boundedDecayOffset : ActOffsetMoments "bounded_decay" where
 
 /-! ### Lower moments from quadratic minorants (bounded activations on mixing laws with `MixRatio T`) -/
 
-/-- `a v ≤ f v + b v²` on every variance integrates to `(a − bT) E_ρ v ≤ E_ρ f` on a mixing law with `MixRatio T`. -/
+/-- `a v ≤ f v + b v²` on every variance integrates to `(a − bT) E_ρ v ≤ E_ρ f` on a mixing law with
+    `MixRatio T`. -/
 theorem mix_lower_quad {f : NNReal → ℝ} {a b T : ℝ} (hb : 0 ≤ b) (hT : 0 ≤ T)
     (hf : ∀ v : NNReal, a * v ≤ f v + b * (v : ℝ) ^ 2) {ρ : Measure NNReal} (hmix : MixRatio T ρ)
     (hfin : ∫⁻ v, ENNReal.ofReal v ∂ρ ≠ ⊤) :
@@ -401,8 +410,8 @@ noncomputable def quadLo (a b T : ℝ) : ℝ := max (a - b * T) (a ^ 3 / (a + b 
 theorem quadLo_pos {a b T : ℝ} (ha : 0 < a) (hb : 0 ≤ b) (hT : 0 ≤ T) : 0 < quadLo a b T :=
   lt_max_of_lt_right (by have := mul_nonneg hb hT; positivity)
 
-/-- A family of quadratic minorants `λ a v ≤ f v + λ² b v²` (`λ ∈ [0, 1]`) integrates to `quadLo a b T E_ρ v ≤ E_ρ f`
-    on a mixing law with `MixRatio T`: positive at every `T`. -/
+/-- A family of quadratic minorants `λ a v ≤ f v + λ² b v²` (`λ ∈ [0, 1]`) integrates to
+    `quadLo a b T E_ρ v ≤ E_ρ f` on a mixing law with `MixRatio T`: positive at every `T`. -/
 theorem mix_lower_quadLo {f : NNReal → ℝ} {a b T : ℝ} (ha : 0 < a) (hb : 0 ≤ b) (hT : 0 ≤ T)
     (hf : ∀ l : ℝ, 0 ≤ l → l ≤ 1 → ∀ v : NNReal, l * a * v ≤ f v + l ^ 2 * b * (v : ℝ) ^ 2)
     {ρ : Measure NNReal} (hmix : MixRatio T ρ) (hfin : ∫⁻ v, ENNReal.ofReal v ∂ρ ≠ ⊤) :
@@ -478,8 +487,8 @@ noncomputable def quadMoments {fn : String} (hfn : fn ∈ actBoundedFns) {φ : �
     cases hm
     exact ⟨quadLo_pos ha hb hT, fun ρ hfin hmix => mix_lower_quadLo ha hb hT hquad (hmix hfn) hfin⟩
 
-/-- ReLU6: `E relu6(Z)² ≤ v/2` (`relu6² ≤ relu²`) on any input, `≥ quadLo(1/2, 1/48, T) E_ρ v` on mixing laws with
-    `MixRatio T` (`gauss_relu6_quad`): `≥ (1/2 − T/48) E_ρ v`, positive at every `T`. -/
+/-- ReLU6: `E relu6(Z)² ≤ v/2` (`relu6² ≤ relu²`) on any input, `≥ quadLo(1/2, 1/48, T) E_ρ v` on mixing
+    laws with `MixRatio T` (`gauss_relu6_quad`): `≥ (1/2 − T/48) E_ρ v`, positive at every `T`. -/
 noncomputable def relu6Moments : ActMoments "relu6" :=
   quadMoments (by simp [actBoundedFns, Gen.act]) (by simp) measurable_relu6 relu6_sq_le
     (fun v => (integral_mono (gauss_sq_le measurable_relu6 relu6_sq_le v).1
@@ -491,7 +500,8 @@ noncomputable def relu6Moments : ActMoments "relu6" :=
 /-- `v/4 ≤ E φ(Z)² ≤ v/2` on `N(0, v)` when `z²/2 ≤ φ(z)² + φ(−z)² ≤ z²` (symmetry of `N(0, v)`). -/
 theorem gauss_pair_sq {φ : ℝ → ℝ} (hm : Measurable φ) (hlo : ∀ z, z ^ 2 / 2 ≤ φ z ^ 2 + φ (-z) ^ 2)
     (hhi : ∀ z, φ z ^ 2 + φ (-z) ^ 2 ≤ z ^ 2) (v : NNReal) :
-    (v : ℝ) / 4 ≤ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ∧ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ (v : ℝ) / 2 := by
+    (v : ℝ) / 4 ≤ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ∧ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ (v : ℝ) / 2 :=
+        by
   have hsq : ∀ z, φ z ^ 2 ≤ 1 * z ^ 2 := fun z => by nlinarith [hhi z, sq_nonneg (φ (-z))]
   have hI := (gauss_sq_le hm hsq v).1
   have hneg : Integrable (fun z => φ (-z) ^ 2) (gaussianReal 0 v) :=
@@ -508,7 +518,8 @@ theorem gauss_pair_sq {φ : ℝ → ℝ} (hm : Measurable φ) (hlo : ∀ z, z ^ 
 /-- A two-sided witness for `φ(z) = z s(z)`-type activations: `z²/2 ≤ φ(z)² + φ(−z)² ≤ z²` gives
     `v/4 ≤ E φ(Z)² ≤ v/2` (`gauss_pair_sq`), the lower one on any mixing law. -/
 noncomputable def pairMoments {fn : String} {φ : ℝ → ℝ} (exec : actOp fn = some φ) (meas : Measurable φ)
-    (hlo : ∀ z, z ^ 2 / 2 ≤ φ z ^ 2 + φ (-z) ^ 2) (hhi : ∀ z, φ z ^ 2 + φ (-z) ^ 2 ≤ z ^ 2) : ActMoments fn where
+    (hlo : ∀ z, z ^ 2 / 2 ≤ φ z ^ 2 + φ (-z) ^ 2)
+        (hhi : ∀ z, φ z ^ 2 + φ (-z) ^ 2 ≤ z ^ 2) : ActMoments fn where
   φ := φ
   exec := exec
   meas := meas
@@ -532,7 +543,8 @@ theorem pair_bounds {z s : ℝ} (h0 : 0 ≤ s) (h1 : s ≤ 1) :
 
 /-- The tanh-approximated GELU is `z s(z)`, `s = (1 + tanh(β(z + κz³)))/2`, `s(−z) = 1 − s(z)`. -/
 theorem geluTanh_pair (z : ℝ) :
-    z ^ 2 / 2 ≤ Ops.geluTanh z ^ 2 + Ops.geluTanh (-z) ^ 2 ∧ Ops.geluTanh z ^ 2 + Ops.geluTanh (-z) ^ 2 ≤ z ^ 2 := by
+    z ^ 2 / 2 ≤ Ops.geluTanh z ^ 2 + Ops.geluTanh (-z) ^ 2 ∧ Ops.geluTanh z ^ 2 + Ops.geluTanh (-z) ^ 2 ≤ z ^ 2 :=
+        by
   set t := Real.tanh (7978845608028654 / 10000000000000000 * (z + 44715 / 1000000 * (z * z * z)))
   have hn : Ops.geluTanh (-z) = -z * (1 - (1 + t) / 2) := by
     rw [Ops.geluTanh_real, show 7978845608028654 / 10000000000000000 * (-z + 44715 / 1000000 * (-z * -z * -z)) =
@@ -581,7 +593,8 @@ theorem gauss_sin_sq (v : NNReal) : ∫ z, Real.sin z ^ 2 ∂gaussianReal 0 v = 
   have hc : Integrable (fun z : ℝ => Complex.exp (((2 * z : ℝ) : ℂ) * Complex.I)) (gaussianReal 0 v) :=
     (integrable_const (1 : ℝ)).mono' (by fun_prop) (Filter.Eventually.of_forall fun z => by
       rw [Complex.norm_exp_ofReal_mul_I])
-  have hcf : charFun (gaussianReal 0 v) 2 = ∫ z, Complex.exp (((2 * z : ℝ) : ℂ) * Complex.I) ∂gaussianReal 0 v := by
+  have hcf : charFun (gaussianReal 0 v) 2 = ∫ z,
+      Complex.exp (((2 * z : ℝ) : ℂ) * Complex.I) ∂gaussianReal 0 v := by
     rw [charFun_apply_real]
     refine integral_congr_ae (Filter.Eventually.of_forall fun z => ?_)
     simp only
@@ -593,7 +606,8 @@ theorem gauss_sin_sq (v : NNReal) : ∫ z, Real.sin z ^ 2 ∂gaussianReal 0 v = 
       rw [← RCLike.re_to_complex, ← integral_re hc]
       simp only [RCLike.re_to_complex, Complex.exp_ofReal_mul_I_re]
     rw [hre, ← hcf, charFun_gaussianReal,
-      show ((2 : ℝ) : ℂ) * ((0 : ℝ) : ℂ) * Complex.I - ((v : ℝ) : ℂ) * ((2 : ℝ) : ℂ) ^ 2 / 2 = ((-2 * v : ℝ) : ℂ) by
+      show ((2 : ℝ) : ℂ) * ((0 : ℝ) : ℂ) * Complex.I - ((v : ℝ) : ℂ) * ((2 : ℝ) : ℂ) ^ 2 / 2 =
+          ((-2 * v : ℝ) : ℂ) by
         push_cast; ring, Complex.exp_ofReal_re]
   have hci : Integrable (fun z : ℝ => Real.cos (2 * z)) (gaussianReal 0 v) :=
     (integrable_const (1 : ℝ)).mono' (by fun_prop) (Filter.Eventually.of_forall fun z => by
@@ -606,7 +620,8 @@ theorem gauss_sin_sq (v : NNReal) : ∫ z, Real.sin z ^ 2 ∂gaussianReal 0 v = 
   simp
   ring
 
-/-- sin on `N(0, v)`: `λ v ≤ E sin(Z)² + λ² v²` for `λ ∈ [0, 1]` (`e^(−2v) ≤ e^(−2λv) ≤ 1 − 2λv + 2λ²v²`). -/
+/-- sin on `N(0, v)`: `λ v ≤ E sin(Z)² + λ² v²` for `λ ∈ [0, 1]` (`e^(−2v) ≤ e^(−2λv) ≤ 1 −
+    2λv + 2λ²v²`). -/
 theorem gauss_sin_quad (l : ℝ) (hl0 : 0 ≤ l) (hl1 : l ≤ 1) (v : NNReal) :
     l * 1 * v ≤ ∫ z, Real.sin z ^ 2 ∂gaussianReal 0 v + l ^ 2 * 1 * (v : ℝ) ^ 2 := by
   rw [gauss_sin_sq]

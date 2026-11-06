@@ -127,11 +127,12 @@ theorem measurable_lerp_vec {m : MeasurableSpace Ω} {d : ℕ} {a b w : Ω → �
 
 /-- **`lerp` by a fresh centred weight is sound at init** (`Pre.lerpOrthogonal`): the weight, fresh against both
     inputs and centred, has entry second moments in `[sLo, sHi] N^(2σ)` (`integral_lerp_sq`). For orthogonal inputs
-    `E ms` is the sum of LERP_FORWARD's terms `a`, `σ + b`, `σ + a`, so the output holds `termsκ (lerpTerms C σ ca cb)`;
-    otherwise three times their upper constants, no lower. Threshold max(N0_a, N0_b, C.N0); no law; sources `p` and
-    the inputs'. -/
+    `E ms` is the sum of LERP_FORWARD's terms `a`, `σ + b`, `σ + a`, so the output holds
+    `termsκ (lerpTerms C σ ca cb)`; otherwise three times their upper constants, no lower. Threshold max(N0_a,
+    N0_b, C.N0); no law; sources `p` and the inputs'. -/
 theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C (Ω := Ω)) := by
-  intro A r hr asm S n μ ins od hk ⟨va, vb, σ, mu, g, p, W, hdims, hvals, hp, hpn, hng, hex, hκ, hlaw, hS, hμ, hsLo,
+  intro A r hr asm S n μ ins od hk
+      ⟨va, vb, σ, mu, g, p, W, hdims, hvals, hp, hpn, hng, hex, hκ, hlaw, hS, hμ, hsLo,
     hW, hWm⟩ cs c hcs _ hc
   have hsrc : n.op.src = some [p] := by simp [FOp.src, hk, drawOf, drawTable, hp, hpn]
   obtain ⟨ca, cb, e, rfl, h1, h2, hrule, hfresh, rfl⟩ := certify_two hdims hvals hcs hc
@@ -162,7 +163,8 @@ theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C
           ((measurable_deps_mono (fun l hl => by simp [hl]) (da N hN)).prodMk
             (measurable_deps_mono (fun l hl => by simp [hl]) (db N hN)))).comp
           (measurable_pi_apply (⟨j, hj⟩ : Fin (od N)))
-          (by fun_prop : Measurable fun q : (Fin (od N) → ℝ) × (Fin (od N) → ℝ) => (q.1 ⟨j, hj⟩, q.2 ⟨j, hj⟩)))
+          (by fun_prop : Measurable fun q : (Fin (od N) → ℝ) × (Fin (od N) → ℝ) =>
+              (q.1 ⟨j, hj⟩, q.2 ⟨j, hj⟩)))
     have hz := fun N (hN : 1 ≤ N) (hN0 : N0 ≤ N) => ms_integral fun j hj => (hent N hN hN0 j hj).1
     have hqa : ∀ N : ℝ, 1 ≤ N → N0 ≤ N →
         ems μ od va N = (∑ j ∈ Finset.range (od N), ∫ ω, va N ω j ^ 2 ∂μ) / od N := fun N hN hN0 =>
@@ -171,12 +173,16 @@ theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C
         ems μ od vb N = (∑ j ∈ Finset.range (od N), ∫ ω, vb N ω j ^ 2 ∂μ) / od N := fun N hN hN0 =>
       (ms_integral fun j hj => (memLp_entry (ib N hN (hab N hN0).2) (mb N hN) hj).integrable_sq).2
     -- the weighted terms `σ + b`, `σ + a`
-    set T2 : ℝ → ℝ := fun N => (∑ j ∈ Finset.range (od N), (∫ ω, W N ω j ^ 2 ∂μ) * ∫ ω, vb N ω j ^ 2 ∂μ) / od N
-    set T3 : ℝ → ℝ := fun N => (∑ j ∈ Finset.range (od N), (∫ ω, W N ω j ^ 2 ∂μ) * ∫ ω, va N ω j ^ 2 ∂μ) / od N
+    set T2 : ℝ → ℝ := fun N =>
+        (∑ j ∈ Finset.range (od N), (∫ ω, W N ω j ^ 2 ∂μ) * ∫ ω, vb N ω j ^ 2 ∂μ) / od N
+    set T3 : ℝ → ℝ := fun N =>
+        (∑ j ∈ Finset.range (od N), (∫ ω, W N ω j ^ 2 ∂μ) * ∫ ω, va N ω j ^ 2 ∂μ) / od N
     have hweight : ∀ {v : ℝ → Ω → ℕ → ℝ} {cv : Cert}, Holds A r (ems μ od v) cv → cv.N0 ≤ N0 →
-        (∀ N : ℝ, 1 ≤ N → N0 ≤ N → ems μ od v N = (∑ j ∈ Finset.range (od N), ∫ ω, v N ω j ^ 2 ∂μ) / od N) →
+        (∀ N : ℝ, 1 ≤ N → N0 ≤ N →
+            ems μ od v N = (∑ j ∈ Finset.range (od N), ∫ ω, v N ω j ^ 2 ∂μ) / od N) →
         Within (C.sHi * cv.hi) (cv.lo.map (C.sLo * ·)) N0 (fun N => N ^ (2 * val A r (σ.add cv.exp)))
-          (fun N => (∑ j ∈ Finset.range (od N), (∫ ω, W N ω j ^ 2 ∂μ) * ∫ ω, v N ω j ^ 2 ∂μ) / od N) :=
+          (fun N => (∑ j ∈ Finset.range (od N), (∫ ω, W N ω j ^ 2 ∂μ) * ∫ ω, v N ω j ^ 2 ∂μ) / od N)
+              :=
       fun {v cv} hv hvN hq => within_weighted hsLo (hv.mono_N0 hvN)
         fun N hN hN0 => by
           obtain ⟨hpos, hs⟩ := hWm N hN ((le_max_right _ _).trans hN0)
@@ -188,7 +194,8 @@ theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C
     have hT2 := hweight hcb1 ((le_max_right _ _).trans (le_max_left _ _)) hqb
     have hT3 := hweight hca1 ((le_max_left _ _).trans (le_max_left _ _)) hqa
     have hnn : ∀ (v : ℝ → Ω → ℕ → ℝ) (N : ℝ),
-        0 ≤ (∑ j ∈ Finset.range (od N), (∫ ω, W N ω j ^ 2 ∂μ) * ∫ ω, v N ω j ^ 2 ∂μ) / od N := fun v N =>
+        0 ≤ (∑ j ∈ Finset.range (od N), (∫ ω, W N ω j ^ 2 ∂μ) * ∫ ω, v N ω j ^ 2 ∂μ) / od N :=
+            fun v N =>
       div_nonneg (Finset.sum_nonneg fun j _ => mul_nonneg (integral_nonneg fun _ => sq_nonneg _)
         (integral_nonneg fun _ => sq_nonneg _)) (Nat.cast_nonneg _)
     -- LERP_FORWARD's three terms: `a`, `σ + b`, `σ + a`
@@ -264,15 +271,17 @@ theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C
       rw [hDb'] at db
       intro N hN
       exact measurable_lerp_vec (measurable_deps_mono hsa (da N hN)) (measurable_deps_mono hsb (db N hN))
-        ((hW N hN).1.mono (le_iSup₂ (f := fun l (_ : l ∈ X) => S l N) p (src_sub_deps hX p (by simp [hsrc]))) le_rfl)
+        ((hW N hN).1.mono (le_iSup₂ (f := fun l (_ : l ∈ X) => S l N) p (src_sub_deps hX p (by simp [hsrc])))
+            le_rfl)
 
 /-- **`lerp` by a deterministic weight is sound at init, upper only** (`Pre.lerpDeterministic`): pathwise
     lerp² ≤ 3 (a² + w² b² + w² a²) (`integral_lerp_sq` with a constant weight) and `w_j² ≤ sHi N^(2σ)` give
-    `E ms ≤ 3 (E ms(a) + sHi N^(2σ) (E ms(b) + E ms(a)))`, LERP_FORWARD's terms `a`, `σ + b`, `σ + a`, so the output
-    holds `lerpUpκ` at the engine's exponent (their max, `within_terms`). No law; the inputs' sources. -/
+    `E ms ≤ 3 (E ms(a) + sHi N^(2σ) (E ms(b) + E ms(a)))`, LERP_FORWARD's terms `a`, `σ + b`, `σ + a`, so the
+    output holds `lerpUpκ` at the engine's exponent (their max, `within_terms`). No law; the inputs' sources. -/
 theorem lerpDet_kindSound (w : ℝ → ℕ → ℝ) (sHi N0 : ℝ) :
     KindSound "lerp" (Pre.lerpDeterministic w sHi N0 (Ω := Ω)) := by
-  intro A r hr asm S n μ ins od hk ⟨va, vb, σ, mu, g, hdims, hvals, hp, hng, hex, hκ, hlaw, hμ, hsHi, hw⟩ cs c hcs _ hc
+  intro A r hr asm S n μ ins od hk
+      ⟨va, vb, σ, mu, g, hdims, hvals, hp, hng, hex, hκ, hlaw, hμ, hsHi, hw⟩ cs c hcs _ hc
   obtain ⟨ca, cb, e, rfl, h1, h2, hrule, -, rfl⟩ := certify_two hdims hvals hcs hc
   have hmax := lerp_terms hk hp hng hrule
   have hexec : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) =
@@ -289,8 +298,10 @@ theorem lerpDet_kindSound (w : ℝ → ℕ → ℝ) (sHi N0 : ℝ) :
     set N0' := max (max ca.N0 cb.N0) N0
     have hab : ∀ N, N0' ≤ N → ca.N0 ≤ N ∧ cb.N0 ≤ N := fun N hN0 =>
       max_le_iff.mp ((le_max_left _ _).trans hN0)
-    have hla := fun N (hN : 1 ≤ N) (hN0 : N0' ≤ N) j (hj : j < od N) => memLp_entry (ia N hN (hab N hN0).1) (ma N hN) hj
-    have hlb := fun N (hN : 1 ≤ N) (hN0 : N0' ≤ N) j (hj : j < od N) => memLp_entry (ib N hN (hab N hN0).2) (mb N hN) hj
+    have hla := fun N (hN : 1 ≤ N) (hN0 : N0' ≤ N) j (hj : j < od N) =>
+        memLp_entry (ia N hN (hab N hN0).1) (ma N hN) hj
+    have hlb := fun N (hN : 1 ≤ N) (hN0 : N0' ≤ N) j (hj : j < od N) =>
+        memLp_entry (ib N hN (hab N hN0).2) (mb N hN) hj
     have hent := fun N (hN : 1 ≤ N) (hN0 : N0' ≤ N) j (hj : j < od N) =>
       integral_lerp_sq (W := fun _ => w N j) (hla N hN hN0 j hj) (hlb N hN hN0 j hj) (memLp_const _)
         (indepFun_const_left _ _)

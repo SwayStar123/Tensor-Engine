@@ -17,7 +17,8 @@ def gainExec (w : ℝ → Ω → ℕ → ℝ) : ℝ → Ω → List (ℕ → ℝ
     output nonempty there), σ the parameter's declared scale, the input's size; `scale`'s constants and law
     (`Pre.scaleκ`, `Pre.scaleLaw`). -/
 def Pre.gainBounded (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ) : Precond Ω := fun A r _ _ n _ ins od =>
-  ∃ v σ mu g, ins.dims = [od] ∧ ins.vals = [v] ∧ n.op.p = some ⟨some σ, mu, g⟩ ∧ pretrainedShape n.op.p = false ∧
+  ∃ v σ mu g, ins.dims = [od] ∧ ins.vals = [v] ∧ n.op.p = some ⟨some σ, mu, g⟩ ∧
+      pretrainedShape n.op.p = false ∧
     n.exec = gainExec (fun N _ => w N) ∧ n.κ = Pre.scaleκ cHi cLo N0 ∧ n.law = Pre.scaleLaw cHi ∧ 0 < cLo ∧
     ∀ N : ℝ, 1 ≤ N → N0 ≤ N → 0 < od N ∧ ∀ j < od N,
       w N j ^ 2 ≤ cHi * N ^ (2 * val A r σ) ∧ cLo * N ^ (2 * val A r σ) ≤ w N j ^ 2

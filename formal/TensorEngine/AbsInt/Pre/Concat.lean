@@ -36,7 +36,8 @@ noncomputable def concatTerms (ps : List CatPart) (tot : Exp) (ct Ct : ℝ) (cs 
   (ps.zip cs).map fun pc => (concatTerm pc.2.exp pc.1.s tot, pc.1.C * pc.2.hi / ct, pc.2.lo.map (pc.1.c / Ct * ·))
 
 /-- `concat`'s constants: `termsκ` of `concatTerms`, beyond the inputs' thresholds and `N0`. -/
-noncomputable def concatκ (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) (cs : List Cert) : ℝ × Option ℝ × ℝ :=
+noncomputable def concatκ (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ)
+    (cs : List Cert) : ℝ × Option ℝ × ℝ :=
   termsκ (concatTerms ps tot ct Ct cs) (cs.foldr (fun c m => max c.N0 m) N0)
 
 /-- `concat`'s law on the ray, when every part has the fact: entry fourth moment `Σ_i C_i M_i / ct` (`M_i` part `i`'s
@@ -58,9 +59,11 @@ noncomputable def concatLaw (ps : List CatPart) (tot : Exp) (ct : ℝ) (A : Fins
 def Pre.concatParts (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) : Precond Ω := fun A r _ _ n _ ins od =>
   ∃ σ : ∀ N, Fin (od N) → Fin ((ps.map (·.d)).map (· N)).sum, ins.dims = ps.map (·.d) ∧
     ins.vals.length = ps.length ∧ n.op.op.inputSizes = ps.map (·.s) ∧ dominantInputSize n.op.op = pure tot ∧
-    (∀ N, Function.Bijective (σ N)) ∧ n.exec = catExec (ps.map (·.d)) od σ ∧ n.κ = concatκ ps tot ct Ct N0 ∧
+    (∀ N, Function.Bijective (σ N)) ∧ n.exec = catExec (ps.map (·.d)) od σ ∧
+        n.κ = concatκ ps tot ct Ct N0 ∧
     n.law = concatLaw ps tot ct A r ∧ pretrainedShape n.op.p = false ∧ 0 < ct ∧ (∀ q ∈ ps, 0 < q.c) ∧
-    ∀ N : ℝ, 1 ≤ N → N0 ≤ N → 0 < od N ∧ ct * N ^ val A r tot ≤ od N ∧ (od N : ℝ) ≤ Ct * N ^ val A r tot ∧
+    ∀ N : ℝ, 1 ≤ N → N0 ≤ N → 0 < od N ∧ ct * N ^ val A r tot ≤ od N ∧
+        (od N : ℝ) ≤ Ct * N ^ val A r tot ∧
       ∀ q ∈ ps, q.c * N ^ val A r q.s ≤ q.d N ∧ (q.d N : ℝ) ≤ q.C * N ^ val A r q.s
 
 /-- `depth_push`'s constants with the stack at least `L` times the pushed entry's size: hi = max(hi_stack, hi_entry),
@@ -73,8 +76,10 @@ noncomputable def pushκ (L N0 : ℝ) : List Cert → ℝ × Option ℝ × ℝ
     through a bijection, beyond `N0` the stack at least `L > 0` times the entry's size and the output nonempty; any
     law, none claimed. -/
 def Pre.depthPushAppend (L N0 : ℝ) : Precond Ω := fun _ _ _ _ n _ ins od =>
-  ∃ ds de vs ve, ∃ σ : ∀ N, Fin (od N) → Fin ([ds, de].map (· N)).sum, ins.dims = [ds, de] ∧ ins.vals = [vs, ve] ∧
-    (∀ N, Function.Bijective (σ N)) ∧ n.exec = catExec [ds, de] od σ ∧ n.κ = pushκ L N0 ∧ n.law = (fun _ => {}) ∧
+  ∃ ds de vs ve, ∃ σ : ∀ N, Fin (od N) → Fin ([ds, de].map (· N)).sum, ins.dims = [ds, de] ∧
+      ins.vals = [vs, ve] ∧
+    (∀ N, Function.Bijective (σ N)) ∧ n.exec = catExec [ds, de] od σ ∧ n.κ = pushκ L N0 ∧
+        n.law = (fun _ => {}) ∧
     pretrainedShape n.op.p = false ∧ 0 < L ∧ ∀ N : ℝ, 1 ≤ N → N0 ≤ N → 0 < od N ∧ L * de N ≤ ds N
 
 end TensorEngine.AbsInt

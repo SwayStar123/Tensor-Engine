@@ -76,9 +76,9 @@ theorem zero_stepKindSound : StepKindSound "zero" (Pre.zeroStep (Ω := Ω)) := b
 
 /-- **`spatial_transform` at step t**, executed as constant padding and nearest resizing (`Pre.spatialPad`: the input
     with the pad constant appended, gathered, every input entry read `K` times, the copies a fraction
-    `K d / od ∈ [1 − πhi, 1 − πlo]`) at init and at step t: the pad entries do not change, so the change's moment is
-    exactly `K d / od` times the input's; channels the input's (`change 0`), constants `(hi_Δ, (1 − πhi) lo_Δ, N0_Δ)`;
-    the init part from `spatial_kindSound`. -/
+    `K d / od ∈ [1 − πhi, 1 − πlo]`) at init and at step t: the pad entries do not change, so the change's
+    moment is exactly `K d / od` times the input's; channels the input's (`change 0`), constants
+    `(hi_Δ, (1 − πhi) lo_Δ, N0_Δ)`; the init part from `spatial_kindSound`. -/
 theorem spatial_stepKindSound (πlo πhi c : ℝ) :
     StepKindSound "spatial_transform" (Pre.spatialStep πlo πhi c (Ω := Ω)) := by
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c' hcs hm hc
@@ -94,7 +94,8 @@ theorem spatial_stepKindSound (πlo πhi c : ℝ) :
   cases hkΔ
   set t' : Tensor Ω := ⟨od, fun N ω => n.exec N ω ([(j, t)].map (·.2.v0 N ω)),
     fun N ω => n.execT U N ω ([(j, t)].map (·.2.vt N ω))⟩
-  have hdm : ∀ k, 0 < k → ∀ N ω, dmom k t' N ω = (K N * t.dim N / od N : ℝ) * dmom k t N ω := fun k hk N ω => by
+  have hdm : ∀ k, 0 < k → ∀ N ω, dmom k t' N ω = (K N * t.dim N / od N : ℝ) * dmom k t N ω :=
+      fun k hk N ω => by
     simp only [t', dmom, hexT, hexec, List.map_cons, List.map_nil, List.headD_cons]
     rw [Finset.sum_range]
     simp only [Fin.is_lt, dite_true, Fin.eta, Ops.reindex]
@@ -125,12 +126,13 @@ theorem spatial_stepKindSound (πlo πhi c : ℝ) :
 /-! ### keymask -/
 
 /-- **`keymask` at step t**, its visible scores (`Pre.keymaskVisible`: `Ops.reindex` by an injection of the `od`
-    visible scores into the `d`, `d ≤ a od`, a fixed visible set; the masked −inf entries are no real entries) at init
-    and at step t: the visible change's moment is at most `d/od ≤ a` times the input's, so upper only, `a hi_Δ` at the
-    rule's channels (`KEYMASK_RESTRICTION` of the change). No lower constant: the change can sit on the masked
-    entries. The init part from `keymask_kindSound`. -/
+    visible scores into the `d`, `d ≤ a od`, a fixed visible set; the masked −inf entries are no real entries)
+    at init and at step t: the visible change's moment is at most `d/od ≤ a` times the input's, so upper only,
+    `a hi_Δ` at the rule's channels (`KEYMASK_RESTRICTION` of the change). No lower constant: the change can sit on
+    the masked entries. The init part from `keymask_kindSound`. -/
 theorem keymask_stepKindSound (a : ℝ) : StepKindSound "keymask" (Pre.keymaskStep a (Ω := Ω)) := by
-  rintro A r hr asm S d n μ U ins od hkind ⟨⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩, hmeas⟩ - - cs c hcs hm hc
+  rintro A r hr asm S d n μ U ins od hkind
+      ⟨⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩, hmeas⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord0, he, hfr, hkΔ, rfl⟩ := stepCertify_one hcs hm hc
   have hinit := step_init (keymask_kindSound a A r hr asm S n.toNode μ _ od hkind hpre)
     h0 (StepNode.missing_init hm) hfr he
@@ -143,7 +145,8 @@ theorem keymask_stepKindSound (a : ℝ) : StepKindSound "keymask" (Pre.keymaskSt
   set t' : Tensor Ω := ⟨od, fun N ω => n.exec N ω ([(j, t)].map (·.2.v0 N ω)),
     fun N ω => n.execT U N ω ([(j, t)].map (·.2.vt N ω))⟩
   have hΔ := hmeas _ (List.mem_singleton_self _)
-  have hform : ∀ k N ω, dmom k t' N ω = (∑ i, |t.vt N ω (ι N i) - t.v0 N ω (ι N i)| ^ k) / od N := fun k N ω => by
+  have hform : ∀ k N ω, dmom k t' N ω = (∑ i, |t.vt N ω (ι N i) - t.v0 N ω (ι N i)| ^ k) / od N :=
+      fun k N ω => by
     simp only [t', dmom, hexT, hexec, List.map_cons, List.map_nil, List.headD_cons]
     rw [Finset.sum_range]
     simp only [Fin.is_lt, dite_true, Fin.eta, Ops.reindex]
@@ -167,7 +170,8 @@ theorem keymask_stepKindSound (a : ℝ) : StepKindSound "keymask" (Pre.keymaskSt
     (fun N => ?_) (fun N hN _ ω => ⟨dmom_nonneg _ _ _ _, ?_, fun h => ?_⟩) fun N hN => ?_
   · rw [show dmom c0.2.order t' N = _ from funext (hform _ N)]
     exact (Measurable.div_const (Finset.measurable_sum _ fun i _ =>
-      (continuous_abs.measurable.comp ((measurable_pi_apply (ι N i)).comp (hΔ N))).pow_const _) _).aestronglyMeasurable
+      (continuous_abs.measurable.comp ((measurable_pi_apply (ι N i)).comp (hΔ N))).pow_const _)
+          _).aestronglyMeasurable
   · obtain ⟨hodN, hdN⟩ := hod N hN
     exact (hle _ N ω).trans (mul_le_mul_of_nonneg_right
       ((div_le_iff₀ (Nat.cast_pos.mpr hodN)).mpr hdN) (dmom_nonneg _ _ _ _))
@@ -208,7 +212,8 @@ theorem rope_pow_sum (base : ℝ) (t h : ℕ) {k : ℕ} (hk : 2 ≤ k) (y : Fin 
     linear_combination (y (Fin.castAdd h i) ^ 2 + y (Fin.natAdd h i) ^ 2) *
       Real.cos_sq_add_sin_sq (Ops.ropeAngle base t h i)
   simp only [Fin.sum_univ_add, ← Finset.sum_add_distrib, Finset.mul_sum]
-  exact ⟨Finset.sum_le_sum fun i _ => pair_pow_le hk (hn i), Finset.sum_le_sum fun i _ => pair_pow_le hk (hn i).symm⟩
+  exact ⟨Finset.sum_le_sum fun i _ => pair_pow_le hk (hn i), Finset.sum_le_sum fun i _ =>
+      pair_pow_le hk (hn i).symm⟩
 
 /-- RoPE is linear: the difference of two rotated vectors is the rotated difference (`rope_rotation_identity`). -/
 theorem rope_sub (base : ℝ) (t h : ℕ) (x y : Fin (h + h) → ℝ) (c : Fin (h + h)) :
@@ -394,9 +399,10 @@ theorem concat_only_lo {β : Type*} {L : List (CatPart × β × StepCert)} {Ct l
   · simp at h
 
 /-- **`concat` at step t**, executed as the concatenation of `Pre.concatParts` at init and at step t: exactly
-    `dmom_k(Δ) = Σ_i (d_i/d) dmom_k(Δ_i)` (`avg_catExec`); part `i`'s share is within `[c_i/Ct, C_i/ct] N^(s_i − tot)`
-    and the rule (`CONCAT_FORWARD` of each changed part) scales its channels by `N^(k (s_i − tot)/2)`, the same when
-    `k = 2` or `s_i = tot` (else `concatGap` makes the transfer UNKNOWN). Upper `Σ_i C_i hi_i⁺/ct` (each channel's max dominates every part's
+    `dmom_k(Δ) = Σ_i (d_i/d) dmom_k(Δ_i)` (`avg_catExec`); part `i`'s share is within
+    `[c_i/Ct, C_i/ct] N^(s_i − tot)` and the rule (`CONCAT_FORWARD` of each changed part) scales its channels by
+    `N^(k (s_i − tot)/2)`, the same when `k = 2` or `s_i = tot` (else `concatGap` makes the transfer UNKNOWN).
+    Upper `Σ_i C_i hi_i⁺/ct` (each channel's max dominates every part's
     term); lower `c_i lo_i / Ct` when part `i` alone changes (the output's channels are its, shifted), none when two
     do. The init part from `concat_kindSound`. -/
 theorem concat_stepKindSound (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
@@ -472,7 +478,8 @@ theorem concat_stepKindSound (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
       ring
     · rw [h]
       ring
-  have hslot : ∀ sel : DCert → Option Exp, (∀ c : DCert, c.changed = false → sel c = none) → ∀ N : ℝ, 1 ≤ N →
+  have hslot : ∀ sel : DCert → Option Exp, (∀ c : DCert, c.changed = false → sel c = none) →
+      ∀ N : ℝ, 1 ≤ N →
       (∀ x ∈ L, N ^ val A r x.1.s / N ^ val A r tot * chanW A r k N (sel x.2.2.2) ≤
         chanW A r k N (maxList (L.filterMap fun x => (sel x.2.2.2).map (concatTerm · x.1.s tot)))) ∧
       ∀ x ∈ L, L.filter (·.2.2.2.changed) = [x] →
@@ -502,10 +509,12 @@ theorem concat_stepKindSound (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
       SO N = N ^ val A r x.1.s / N ^ val A r tot * chanSum A r { x.2.2.2 with order := k } N := fun N hN x hx h0 => by
     rw [chanSum_eq, hSO]
     simp only [mul_add, (hs1 N hN).2 x hx h0, (hs2 N hN).2 x hx h0, (hs3 N hN).2 x hx h0, (hs4 N hN).2 x hx h0]
-  have hcs : ∀ N hi lo N0 st, chanSum A r ⟨(maxList (L.filterMap fun x => (x.2.2.2.chans.1).map (concatTerm · x.1.s tot)),
+  have hcs : ∀ N hi lo N0 st, chanSum A r ⟨(maxList (L.filterMap fun x =>
+      (x.2.2.2.chans.1).map (concatTerm · x.1.s tot)),
       maxList (L.filterMap fun x => (x.2.2.2.chans.2.1).map (concatTerm · x.1.s tot)),
       maxList (L.filterMap fun x => (x.2.2.2.chans.2.2.1).map (concatTerm · x.1.s tot)),
-      maxList (L.filterMap fun x => (x.2.2.2.chans.2.2.2).map (concatTerm · x.1.s tot))), k, hi, lo, N0, st⟩ N = SO N :=
+      maxList (L.filterMap fun x => (x.2.2.2.chans.2.2.2).map (concatTerm · x.1.s tot))), k, hi, lo, N0, st⟩ N = SO N
+          :=
     fun N _ _ _ _ => chanSum_eq _ N
   -- the thresholds and sizes
   obtain ⟨hN0, hNx⟩ := foldr_max_ge (fun c : StepCert => c.2.N0) N0 (L.map (·.2.2))
@@ -513,7 +522,8 @@ theorem concat_stepKindSound (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
     obtain ⟨hp, hmt, hMt, -⟩ := hbd _ (le_max_left 1 N0) (le_max_right _ _)
     have hN1 : (0 : ℝ) < max 1 N0 := lt_of_lt_of_le one_pos (le_max_left _ _)
     exact pos_of_mul_pos_left ((Nat.cast_pos.mpr hp).trans_le hMt) (Real.rpow_nonneg hN1.le _)
-  have hint : ∀ N : ℝ, 1 ≤ N → (L.map (·.2.2)).foldr (fun (c : StepCert) (m : ℝ) => max c.2.N0 m) N0 ≤ N →
+  have hint : ∀ N : ℝ, 1 ≤ N →
+      (L.map (·.2.2)).foldr (fun (c : StepCert) (m : ℝ) => max c.2.N0 m) N0 ≤ N →
       Integrable (fun ω => (L.map fun x => (x.1.d N : ℝ) / od N * dmom k x.2.1.2 N ω).sum) μ ∧
       ∫ ω, (L.map fun x => (x.1.d N : ℝ) / od N * dmom k x.2.1.2 N ω).sum ∂μ =
         (L.map fun x => (x.1.d N : ℝ) / od N * ∫ ω, dmom k x.2.1.2 N ω ∂μ).sum := fun N hN hN' => by
@@ -534,8 +544,10 @@ theorem concat_stepKindSound (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
       x.1.c / Ct * (N ^ val A r x.1.s / N ^ val A r tot) ≤ (x.1.d N : ℝ) / od N := fun x hx =>
     share_bounds (hq x.1 (hmem x hx)).1 (hq x.1 (hmem x hx)).2 hmt hMt (hc0 x.1 (hmem x hx)).le hct
       (Real.rpow_pos_of_pos hNp _) (Real.rpow_pos_of_pos hNp _)
-  have hDN : ∀ x ∈ L, ∫ ω, dmom k x.2.1.2 N ω ∂μ ≤ x.2.2.2.hi * chanSum A r { x.2.2.2 with order := k } N ∧
-      ∀ l, x.2.2.2.lo = some l → l * chanSum A r { x.2.2.2 with order := k } N ≤ ∫ ω, dmom k x.2.1.2 N ω ∂μ :=
+  have hDN : ∀ x ∈ L, ∫ ω,
+      dmom k x.2.1.2 N ω ∂μ ≤ x.2.2.2.hi * chanSum A r { x.2.2.2 with order := k } N ∧
+      ∀ l, x.2.2.2.lo = some l →
+          l * chanSum A r { x.2.2.2 with order := k } N ≤ ∫ ω, dmom k x.2.1.2 N ω ∂μ :=
     fun x hx => (hD x hx).2.2 N hN ((hNx _ (List.mem_map.mpr ⟨x, hx, rfl⟩)).trans hN')
   have hE0 : ∀ x ∈ L, 0 ≤ (x.1.d N : ℝ) / od N * ∫ ω, dmom k x.2.1.2 N ω ∂μ := fun x _ =>
     mul_nonneg (by positivity) (integral_nonneg fun ω => dmom_nonneg k _ N ω)

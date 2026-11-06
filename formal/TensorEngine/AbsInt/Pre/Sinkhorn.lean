@@ -11,7 +11,8 @@ open Rules MeasureTheory
 variable {Ω : Type*} [MeasurableSpace Ω]
 
 /-- `Ops.sinkhorn` on a batch of `B N` matrices `n × n` laid out by `ix N` (zero past the entries). -/
-noncomputable def sinkhornExec (n iters : ℕ) (eps : ℝ) (d B : ℝ → ℕ) (ix : ∀ N, Fin (B N) × Fin n × Fin n ≃ Fin (d N)) :
+noncomputable def sinkhornExec (n iters : ℕ) (eps : ℝ) (d B : ℝ → ℕ)
+    (ix : ∀ N, Fin (B N) × Fin n × Fin n ≃ Fin (d N)) :
     ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun N _ xs l =>
   if h : l < d N then
     let t := (ix N).symm ⟨l, h⟩

@@ -15,7 +15,8 @@ variable {Ω : Type*}
     explicit constant map and law map from its inputs' certificates, and the first fact its constants need of them
     that is missing (`missingFact`, e.g. an entry fourth moment; `none`: all present), which makes the transfer
     UNKNOWN with that reason (classical: a reason for proofs, not computed on a concrete graph), and the kind's
-    stated assumptions its precondition discharges (`discharged`, pinned by that precondition). -/
+    stated assumptions its precondition discharges (`discharged`; only the attend, softmax and norm preconditions
+    pin it, every other node keeps `[]`). -/
 structure Node (Ω : Type*) where
   op : FOp
   exec : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ

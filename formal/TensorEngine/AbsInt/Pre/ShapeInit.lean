@@ -60,7 +60,8 @@ noncomputable def spatialLaw (πhi c : ℝ) : List Cert → Law
     in `Ops.expandCopies (K N)` (`ix` a bijection of the output onto feature × copy, `K N ≥ 1` copies: any layout of
     the copies, `torch.repeat_interleave` or a broadcast), constants `passκ`, law `passLaw`. -/
 def expandRepeat : Precond Ω := fun _ _ _ _ n _ ins od =>
-  ∃ d v, ∃ K : ℝ → ℕ, ∃ ix : ∀ N, Fin (od N) ≃ Fin (d N) × Fin (K N), ins.dims = [d] ∧ ins.vals = [v] ∧
+  ∃ d v, ∃ K : ℝ → ℕ, ∃ ix : ∀ N, Fin (od N) ≃ Fin (d N) × Fin (K N), ins.dims = [d] ∧
+      ins.vals = [v] ∧
     pretrainedShape n.op.p = false ∧ (∀ N, 0 < K N) ∧
     n.exec = (fun N _ xs i => if h : i < od N then
       Ops.expandCopies (K N) (fun j : Fin (d N) => (xs.headD fun _ => 0) j) (ix N ⟨i, h⟩).1 (ix N ⟨i, h⟩).2
@@ -70,7 +71,8 @@ def expandRepeat : Precond Ω := fun _ _ _ _ n _ ins od =>
     (`ix` a bijection onto row × feature), row `p` rotated by `Ops.rope (base N)` at its position `t N p`
     (`torch_ops.rope`, default frequencies), constants `passκ`, law `ropeLaw`. -/
 def ropeRows : Precond Ω := fun _ _ _ _ n _ ins od =>
-  ∃ v, ∃ P h : ℝ → ℕ, ∃ ix : ∀ N, Fin (od N) ≃ Fin (P N) × Fin (h N + h N), ∃ (base : ℝ → ℝ) (t : ∀ N, Fin (P N) → ℕ),
+  ∃ v, ∃ P h : ℝ → ℕ, ∃ ix : ∀ N, Fin (od N) ≃ Fin (P N) × Fin (h N + h N),
+      ∃ (base : ℝ → ℝ) (t : ∀ N, Fin (P N) → ℕ),
     ins.dims = [od] ∧ ins.vals = [v] ∧ pretrainedShape n.op.p = false ∧
     n.exec = (fun N _ xs i => if hi : i < od N then
       Ops.rope (base N) (t N (ix N ⟨i, hi⟩).1) (h N)
@@ -78,13 +80,14 @@ def ropeRows : Precond Ω := fun _ _ _ _ n _ ins od =>
     n.κ = passκ ∧ n.law = ropeLaw
 
 /-- Keymask, as its visible scores: there is no keymask op on reals (the torch `keymask`, `primitives/keymask.py`,
-    fills the masked scores with −∞, which no real tensor holds; the softmax after it reads only the visible ones), so
-    the node's `exec` is the visible scores, `Ops.reindex` of the input by an injection `σ N` of the `od N` visible
-    entries into the `d N` scores, a fixed set (the window and block modes; top-k, chosen by a selector draw, is not
-    covered). One input, no pretrained part, beyond `N ≥ 1` some entry visible and `d N ≤ a od N`; constants
-    `keymaskκ a`, law `keymaskLaw a`. -/
+    fills the masked scores with −∞, which no real tensor holds; the softmax after it reads only the visible
+    ones), so the node's `exec` is the visible scores, `Ops.reindex` of the input by an injection `σ N` of the
+    `od N` visible entries into the `d N` scores, a fixed set (the window and block modes; top-k, chosen by a
+    selector draw, is not covered). One input, no pretrained part, beyond `N ≥ 1` some entry visible and
+    `d N ≤ a od N`; constants `keymaskκ a`, law `keymaskLaw a`. -/
 def keymaskVisible (a : ℝ) : Precond Ω := fun _ _ _ _ n _ ins od =>
-  ∃ d v, ∃ σ : ∀ N, Fin (od N) → Fin (d N), ins.dims = [d] ∧ ins.vals = [v] ∧ pretrainedShape n.op.p = false ∧
+  ∃ d v, ∃ σ : ∀ N, Fin (od N) → Fin (d N), ins.dims = [d] ∧ ins.vals = [v] ∧
+      pretrainedShape n.op.p = false ∧
     (∀ N, Function.Injective (σ N)) ∧ (∀ N : ℝ, 1 ≤ N → 0 < od N ∧ (d N : ℝ) ≤ a * od N) ∧
     n.exec = (fun N _ xs i => if h : i < od N then
       Ops.reindex (σ N) (fun j : Fin (d N) => (xs.headD fun _ => 0) j) ⟨i, h⟩ else 0) ∧
@@ -98,23 +101,25 @@ def zeroTensor : Precond Ω := fun _ _ _ _ n _ ins _ =>
     zero-init branch), `exec` is `Ops.linear` by `kf` with weights `W ≡ 0`, constants `zeroκ`, law `zeroLaw`. -/
 def linearZero : Precond Ω := fun _ _ _ _ n _ ins od =>
   ∃ d v mu g, ∃ (kf : ℝ → ℝ) (W : ℝ → Ω → ℕ → ℕ → ℝ), ins.dims = [d] ∧ ins.vals = [v] ∧
-    n.op.p = some ⟨none, mu, g⟩ ∧ n.exec = linearExec od d kf W ∧ (∀ N ω i l, W N ω i l = 0) ∧ n.κ = zeroκ ∧
+    n.op.p = some ⟨none, mu, g⟩ ∧ n.exec = linearExec od d kf W ∧ (∀ N ω i l, W N ω i l = 0) ∧
+        n.κ = zeroκ ∧
     n.law = zeroLaw
 
 /-- Zero-initialised bias: one input of the output's size, the parameter's random part absent and its grown part of
     exponent `g` (the rule reads it), `exec` is `Ops.biasAdd` of the bias entries `B ≡ 0` (broadcast or indexed),
     constants `biasZeroκ g`, law `passLaw`. -/
 def biasZero : Precond Ω := fun _ _ _ _ n _ ins od =>
-  ∃ v mu g, ∃ B : ℝ → Ω → ℕ → ℝ, ins.dims = [od] ∧ ins.vals = [v] ∧ n.op.p = some ⟨none, mu, some g⟩ ∧
+  ∃ v mu g, ∃ B : ℝ → Ω → ℕ → ℝ, ins.dims = [od] ∧ ins.vals = [v] ∧
+      n.op.p = some ⟨none, mu, some g⟩ ∧
     n.exec = (fun N ω xs j => Ops.biasAdd ((xs.headD fun _ => 0) j) (B N ω j)) ∧ (∀ N ω j, B N ω j = 0) ∧
     n.κ = biasZeroκ g ∧ n.law = passLaw
 
 /-- Spatial transform (constant padding and nearest resizing, no cropping): one input of size `d`, no pretrained part,
     executed as `Ops.reindex` by `σ N` of the input with the pad constant `c` appended (`Ops.concat2`), every input
-    entry read `K N` times; beyond `N ≥ 1` the output nonempty and the copies a fraction `K d / od ∈ [1 − πhi, 1 − πlo]`
-    of it (the pad fraction in `[πlo, πhi]`, `0 ≤ πlo ≤ πhi < 1`); the rule's `insertsConstant` flag set only when
-    `c ≠ 0` and `πlo > 0`, and unset only when `c = 0` or `πhi = 0`; the law a probability measure; constants
-    `spatialκ πlo πhi c`, law `spatialLaw πhi c`. -/
+    entry read `K N` times; beyond `N ≥ 1` the output nonempty and the copies a fraction
+    `K d / od ∈ [1 − πhi, 1 − πlo]` of it (the pad fraction in `[πlo, πhi]`, `0 ≤ πlo ≤ πhi < 1`);
+    the rule's `insertsConstant` flag set only when `c ≠ 0` and `πlo > 0`, and unset only when `c = 0` or
+    `πhi = 0`; the law a probability measure; constants `spatialκ πlo πhi c`, law `spatialLaw πhi c`. -/
 def spatialPad (πlo πhi c : ℝ) : Precond Ω := fun _ _ _ _ n μ ins od =>
   ∃ d v, ∃ (σ : ∀ N, Fin (od N) → Fin (d N + 1)) (K : ℝ → ℕ), ins.dims = [d] ∧ ins.vals = [v] ∧
     pretrainedShape n.op.p = false ∧

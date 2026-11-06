@@ -270,7 +270,8 @@ abbrev gaussCh : Option Exp × Option Exp × Option Exp × Option Exp := (some (
 def gaussStepCert (p : ℕ) (g : ℝ) (b : Bool) : StepCert :=
   (gaussRowCert one, ⟨if b then gaussCh else (none, none, none, none), p, g, some g, 1, []⟩)
 
-theorem gaussStep_conc (asm : String → Prop) (k : ℕ) {d : ℝ → ℕ} (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N) {p : ℕ}
+theorem gaussStep_conc (asm : String → Prop) (k : ℕ) {d : ℝ → ℕ} (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N)
+    {p : ℕ}
     {g : ℝ} (hp : 0 < p) (hg : ∫ z, |z| ^ p ∂gaussianReal 0 1 = g) (hg0 : 0 < g) (b : Bool) :
     StepConc wA (fun _ => 1) asm witnessSrc gaussianEntries (gaussStep k d b) (.ok (gaussStepCert p g b)) := by
   have hdm : ∀ N, dmom p (gaussStep k d b) N = fun ω => if b then
@@ -294,7 +295,8 @@ theorem gaussStep_conc (asm : String → Prop) (k : ℕ) {d : ℝ → ℕ} (hd :
     `(f, ch)`: channels `ch`, upper `k.1`, lower `k.2.1` when two-sided. -/
 theorem StepNode.certify_of {Ω : Type*} {d : UpdateDecl} {n : StepNode Ω} {cs : List StepCert}
     {k : ℝ × Option ℝ × ℝ} {f : Exp} {ch : Option Exp × Option Exp × Option Exp × Option Exp}
-    (hf : n.fresh (cs.map (·.1)) = true) (hk : n.κΔ d cs = some k) (hr : n.rule.rule (cs.map StepCert.val) = some (f, ch)) :
+    (hf : n.fresh (cs.map (·.1)) = true) (hk : n.κΔ d cs = some k) (hr : n.rule.rule (cs.map StepCert.val) = some (f,
+        ch)) :
     ∃ c, n.certify d cs = some c ∧ c.2.chans = ch ∧ c.2.hi = k.1 ∧
       c.2.lo = if n.twoSided d cs then k.2.1 else none := by
   simp only [StepNode.certify, hf, ↓reduceIte, hk, Option.bind_some, hr, Option.map_some]

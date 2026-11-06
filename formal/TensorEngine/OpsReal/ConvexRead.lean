@@ -10,7 +10,8 @@ namespace TensorEngine.Ops
 open MeasureTheory
 
 /-- A row softmax over ℝ is a sub-probability vector, any length (empty: no weight). -/
-theorem softmaxRow_subProb {n : ℕ} (x : Fin n → ℝ) : (∀ j, 0 ≤ softmaxRow x j) ∧ ∑ j, softmaxRow x j ≤ 1 := by
+theorem softmaxRow_subProb {n : ℕ} (x : Fin n → ℝ) : (∀ j, 0 ≤ softmaxRow x j) ∧
+    ∑ j, softmaxRow x j ≤ 1 := by
   rcases Nat.eq_zero_or_pos n with rfl | hn
   · simp
   · exact ⟨(softmaxRow_prob hn x).1, (softmaxRow_prob hn x).2.le⟩

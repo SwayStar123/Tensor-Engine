@@ -140,8 +140,9 @@ def kvDim : ℝ → ℕ := fun _ => 1 * (1 + 1)
 
 namespace ParW
 
-/-! `Parallel.ops` up to `layer_scale`: d_model = `dModel N`, d_ff = `⌈N⌉`, `heads N` query heads of head_dim 2, unit
-    embedding weights, the other projections of variance `N^(2σ)` (σ the declared init scale), the LayerScale gain 1. -/
+/-! `Parallel.ops` up to `layer_scale`: d_model = `dModel N`, d_ff = `⌈N⌉`, `heads N` query heads of head_dim 2,
+    unit embedding weights, the other projections of variance `N^(2σ)` (σ the declared init scale), the LayerScale
+    gain 1. -/
 
 noncomputable def embed : Node WΩ :=
   linNode 2 (Parallel.ops[0]'(by decide)) dModel (fun _ => 1) (fun _ => 1) 0
@@ -360,7 +361,8 @@ theorem par_proj_pre (asm : String → Prop) {k : ℕ} (hk : k < Parallel.ops.le
     (hσ : (Parallel.ops[k]'hk).p = some ⟨some σ, mu, gr⟩) (he : val wA (fun _ => 1) σ = e)
     (hng : pretrainedShape (Parallel.ops[k]'hk).p = false) (hf : (Parallel.ops[k]'hk).ctx.factor = some Exp.one)
     (hcoh : initCoherent (Parallel.ops[k]'hk).op (Parallel.ops[k]'hk).ctx.assumptions = false)
-    (hfan : (fans (Parallel.ops[k]'hk).op).1 = Mlp2.width 1) (hod : ∀ N : ℝ, 1 ≤ N → 0 < od N) {fi : ℝ → ℕ}
+    (hfan : (fans (Parallel.ops[k]'hk).op).1 = Mlp2.width 1) (hod : ∀ N : ℝ, 1 ≤ N → 0 < od N)
+        {fi : ℝ → ℕ}
     (hfi : ∀ {N : ℝ}, 1 ≤ N → N ^ val wA (fun _ => 1) (Mlp2.width 1) ≤ fi N ∧
       (fi N : ℝ) ≤ 2 * N ^ val wA (fun _ => 1) (Mlp2.width 1)) (x : ℝ → WΩ → ℕ → ℝ) :
     freshGaussianLinear (fanConsts 2) true wA (fun _ => 1) asm (pairSrc parSrc)
@@ -371,13 +373,13 @@ theorem par_proj_pre (asm : String → Prop) {k : ℕ} (hk : k < Parallel.ops.le
 
 open ParW in
 /-- **The init composition applies to the engine's parallel block up to its scores**: the first fourteen ops of
-    `Parallel.ops` (input → `embed` → `W_q` → RoPE; `W_k` → RoPE → `expand` to the query heads; `W_v` → `expand`;
-    `W_gate` → SiLU, `W_up`, their product → `W_down` → LayerScale `gain`), executed with iid Gaussian weights of the
-    declared init scales from disjoint blocks on an all-ones input, every row rotated at position 1, run to `parFinal`
-    (every tensor known; two-sided up to the SiLU, the product and what follows upper only), every node meets its
-    kind's precondition (`freshGaussianLinear`, `Pre.ropeRows`, `Pre.expandRepeat`, `Pre.actExec`, `Pre.mulFourth` with
-    both inputs' entry fourth moments, `Pre.gainBounded`), so every executed tensor lies within its certificate and the
-    exponents are `propagate`'s. -/
+    `Parallel.ops` (input → `embed` → `W_q` → RoPE; `W_k` → RoPE → `expand` to the query heads; `W_v` →
+    `expand`; `W_gate` → SiLU, `W_up`, their product → `W_down` → LayerScale `gain`), executed with iid
+    Gaussian weights of the declared init scales from disjoint blocks on an all-ones input, every row rotated at
+    position 1, run to `parFinal` (every tensor known; two-sided up to the SiLU, the product and what follows upper
+    only), every node meets its kind's precondition (`freshGaussianLinear`, `Pre.ropeRows`, `Pre.expandRepeat`,
+    `Pre.actExec`, `Pre.mulFourth` with both inputs' entry fourth moments, `Pre.gainBounded`), so every executed
+    tensor lies within its certificate and the exponents are `propagate`'s. -/
 theorem absint_witness_parallel (asm : String → Prop) :
     parNodes.map (·.op) = (Parallel.ops.take 14).map GOp.toFOp ∧ certRun [constCert 1 1] parNodes = some parFinal ∧
       (∀ i (hi : i < parFinal.length),

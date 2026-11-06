@@ -39,7 +39,8 @@ noncomputable def addOrthκ (A : Finset String) (r : String → ℝ) : List Cert
 
 /-- `add` of two inputs of the output's size, `add`'s law, independent sources, a probability law. -/
 def Pre.addOrthogonal : Precond Ω := fun A r _ S n μ ins od => ∃ va vb, ins.dims = [od, od] ∧
-  ins.vals = [va, vb] ∧ n.exec = addExec ∧ n.κ = addOrthκ A r ∧ n.law = addLaw ∧ pretrainedShape n.op.p = false ∧
+  ins.vals = [va, vb] ∧ n.exec = addExec ∧ n.κ = addOrthκ A r ∧ n.law = addLaw ∧
+      pretrainedShape n.op.p = false ∧
   Sources S μ ∧ IsProbabilityMeasure μ
 
 /-- The executed `offset`: entrywise `Ops.offsetBy` of input 0 by the fixed table `c`. -/
@@ -51,7 +52,8 @@ def tableCert (cLo cHi N0 : ℝ) : Cert := ⟨Exp.one, cHi, some cLo, N0, [], {}
 
 /-- `offset`'s constants: for a Gaussian-mixture input (centred), `termsκ` of the input's and the table's terms
     (E ms(x + c) = E ms(x) + ms(c)); otherwise `addκ` of the input and the table. -/
-noncomputable def offsetκ (A : Finset String) (r : String → ℝ) (cLo cHi N0 : ℝ) : List Cert → ℝ × Option ℝ × ℝ
+noncomputable def offsetκ (A : Finset String) (r : String → ℝ) (cLo cHi N0 : ℝ) : List Cert →
+    ℝ × Option ℝ × ℝ
   | [c] => if c.law.gmix.isSome then termsκ [c.term, (tableCert cLo cHi N0).term] (max c.N0 N0)
     else addκ A r [c, tableCert cLo cHi N0]
   | _ => (0, none, 0)
@@ -59,7 +61,8 @@ noncomputable def offsetκ (A : Finset String) (r : String → ℝ) (cLo cHi N0 
 /-- `offset` by a fixed table `c` whose mean square lies within `[cLo, cHi]` beyond `N0` (`0 < cLo`), the input's
     size, no law claimed, a probability law. -/
 def Pre.offsetCentered (c : ℝ → ℕ → ℝ) (cLo cHi N0 : ℝ) : Precond Ω := fun A r _ _ n μ ins od => ∃ v,
-  ins.dims = [od] ∧ ins.vals = [v] ∧ n.exec = offsetExec c ∧ n.κ = offsetκ A r cLo cHi N0 ∧ n.law = (fun _ => {}) ∧
+  ins.dims = [od] ∧ ins.vals = [v] ∧ n.exec = offsetExec c ∧ n.κ = offsetκ A r cLo cHi N0 ∧
+      n.law = (fun _ => {}) ∧
   pretrainedShape n.op.p = false ∧ IsProbabilityMeasure μ ∧ 0 < cLo ∧
   ∀ N : ℝ, 1 ≤ N → N0 ≤ N → cLo ≤ ms (od N) (c N) ∧ ms (od N) (c N) ≤ cHi
 
@@ -90,8 +93,10 @@ noncomputable def biasκ (C : DrawConsts) (σ : Exp) : List Cert → ℝ × Opti
     (`MeanZeroDraw`), `E ms(B)` within `[sLo, sHi] N^(2σ)` beyond `C.N0`, independent sources, the input's size, no
     law claimed. -/
 def Pre.biasRandom (C : DrawConsts) : Precond Ω := fun A r _ S n μ ins od =>
-  ∃ v σ mu g p B, ins.dims = [od] ∧ ins.vals = [v] ∧ n.op.p = some ⟨some σ, mu, g⟩ ∧ n.op.op.paramName = some p ∧
-    pretrainedShape n.op.p = false ∧ n.exec = biasExec B ∧ n.κ = biasκ C σ ∧ n.law = (fun _ => {}) ∧ Sources S μ ∧
+  ∃ v σ mu g p B, ins.dims = [od] ∧ ins.vals = [v] ∧ n.op.p = some ⟨some σ, mu, g⟩ ∧
+      n.op.op.paramName = some p ∧
+    pretrainedShape n.op.p = false ∧ n.exec = biasExec B ∧ n.κ = biasκ C σ ∧ n.law = (fun _ => {}) ∧
+        Sources S μ ∧
     IsProbabilityMeasure μ ∧ 0 < C.sLo ∧ MeanZeroDraw S μ p od B ∧
     ∀ N : ℝ, 1 ≤ N → C.N0 ≤ N → C.sLo * N ^ (2 * val A r σ) ≤ ∫ ω, ms (od N) (B N ω) ∂μ ∧
       ∫ ω, ms (od N) (B N ω) ∂μ ≤ C.sHi * N ^ (2 * val A r σ)

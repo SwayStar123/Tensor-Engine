@@ -45,7 +45,8 @@ theorem linear_init_rule_val {op : OpInfo}
 
 /-- An integrable squared linear row against an input it is independent of (entries in L²). -/
 theorem integrable_sq_linear_row {μ : Measure Ω} {m n : ℕ} (k : ℝ) {W : Ω → Fin m → Fin n → ℝ}
-    {x : Ω → Fin n → ℝ} (i : Fin m) (hW : ∀ l, MemLp (fun ω => W ω i l) 2 μ) (hx : ∀ l, MemLp (fun ω => x ω l) 2 μ)
+    {x : Ω → Fin n → ℝ} (i : Fin m) (hW : ∀ l, MemLp (fun ω => W ω i l) 2 μ)
+        (hx : ∀ l, MemLp (fun ω => x ω l) 2 μ)
     (hind : IndepFun (fun ω l => W ω i l) (fun ω l => x ω l) μ) :
     Integrable (fun ω => Ops.linear k (W ω) (x ω) i ^ 2) μ := by
   let _ : MeasureSpace Ω := ⟨μ⟩

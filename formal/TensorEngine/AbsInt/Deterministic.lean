@@ -10,12 +10,14 @@ variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → �
 
 omit [MeasurableSpace Ω] in
 /-- Entries that do not depend on the draw are a function of any sources. -/
-theorem depsHold_const (S : String → ℝ → MeasurableSpace Ω) (d : ℝ → ℕ) (D : List String) (f : ℝ → ℕ → ℝ) :
+theorem depsHold_const (S : String → ℝ → MeasurableSpace Ω) (d : ℝ → ℕ) (D : List String)
+    (f : ℝ → ℕ → ℝ) :
     DepsHold S d (fun N (_ : Ω) => f N) (some D) := fun N _ =>
   @measurable_const _ _ _ (⨆ l ∈ D, S l N) _
 
 /-- `⌈N⌉` lies within `[1, 2] N` on the ray. -/
-theorem ceil_bounds {N : ℝ} (hN : 1 ≤ N) : 0 < ⌈N⌉₊ ∧ 1 * N ≤ ⌈N⌉₊ ∧ (⌈N⌉₊ : ℝ) ≤ 2 * N :=
+theorem ceil_bounds {N : ℝ} (hN : 1 ≤ N) : 0 < ⌈N⌉₊ ∧ 1 * N ≤ ⌈N⌉₊ ∧
+    (⌈N⌉₊ : ℝ) ≤ 2 * N :=
   ⟨Nat.ceil_pos.mpr (by linarith), by simpa using Nat.le_ceil N,
     by linarith [Nat.ceil_lt_add_one (by linarith : 0 ≤ N)]⟩
 
@@ -24,7 +26,8 @@ theorem ceil_ne_zero {N : ℝ} (hN : 1 ≤ N) : ⌈N⌉₊ ≠ 0 := (Nat.ceil_po
 
 /-- **An output that is exactly zero** lies within any certificate of upper constant 0, no lower constant and entry
     fourth moment 0, whatever its exponent, threshold and sources. -/
-theorem concF_zero {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω} {od : ℝ → ℕ}
+theorem concF_zero {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω}
+    {od : ℝ → ℕ}
     {w : ℝ → Ω → ℕ → ℝ} {c : Cert} (hw : ∀ N ω i, w N ω i = 0) (hhi : c.hi = 0) (hlo : c.lo = none)
     (hlaw : c.law = { m4 := some 0 }) : ConcF A r asm S μ od w c := by
   obtain rfl : w = fun _ _ _ => 0 := funext fun N => funext fun ω => funext (hw N ω)
@@ -32,7 +35,8 @@ theorem concF_zero {asm : String → Prop} {S : String → ℝ → MeasurableSpa
     funext ω
     simp [ms]
   refine ⟨fun _ => ⟨fun N _ _ => by rw [hms]; exact integrable_zero _ _ _,
-    ⟨by simp [hlo], fun N _ _ => ⟨by simp [ems, hms, hhi], by simp [hlo]⟩⟩⟩, fun _ => ⟨⟨fun M hM N _ _ => ?_,
+    ⟨by simp [hlo], fun N _ _ => ⟨by simp [ems, hms, hhi], by simp [hlo]⟩⟩⟩, fun _ =>
+        ⟨⟨fun M hM N _ _ => ?_,
       fun T hT => by simp [hlaw] at hT, fun _ h => by simp [hlaw] at h⟩, ?_, fun _ _ => measurable_const⟩⟩
   · simp only [hlaw, Option.some.injEq] at hM
     subst hM

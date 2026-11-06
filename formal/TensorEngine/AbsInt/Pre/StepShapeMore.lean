@@ -57,7 +57,8 @@ def zeroStep : StepPrecond Ω := stepOf zeroTensor zeroκΔ
 
 /-- The change constants of `concat` (parts `ps`, the output within `[ct, Ct] N^tot`): upper `Σ_i C_i hi_i⁺ / ct`;
     lower `c_i lo_i / Ct` when part `i` is the only changed one, else none; beyond the inputs' thresholds and `N0`. -/
-noncomputable def concatκΔ (ps : List CatPart) (ct Ct N0 : ℝ) : UpdateDecl → List StepCert → Option (ℝ × Option ℝ × ℝ) :=
+noncomputable def concatκΔ (ps : List CatPart) (ct Ct N0 : ℝ) : UpdateDecl → List StepCert →
+    Option (ℝ × Option ℝ × ℝ) :=
   fun _ cs => some (((ps.zip cs).map fun q => q.1.C * max q.2.2.hi 0).sum / ct,
     match (ps.zip cs).filter (·.2.2.changed) with
     | [q] => q.2.2.lo.map (q.1.c / Ct * ·)
@@ -65,8 +66,8 @@ noncomputable def concatκΔ (ps : List CatPart) (ct Ct N0 : ℝ) : UpdateDecl �
     cs.foldr (fun c m => max c.2.N0 m) N0)
 
 /-- Where `concat`'s change rule fails at moment order `k`: CONCAT_FORWARD scales part `i`'s change by its share's
-    root `N^((s_i − tot)/2)`, the exact `k`-th moment by the share `N^(s_i − tot)`; they agree at `k = 2` or when every
-    input size is the dominant one (`dominantInputSize`). -/
+    root `N^((s_i − tot)/2)`, the exact `k`-th moment by the share `N^(s_i − tot)`; they agree at `k = 2` or
+    when every input size is the dominant one (`dominantInputSize`). -/
 def concatGap (op : OpInfo) (k : ℕ) : Option String :=
   match (dominantInputSize op).run {} with
   | .ok (tot, _) => if k = 2 ∨ op.inputSizes.all (· = tot) then none

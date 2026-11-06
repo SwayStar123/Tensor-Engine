@@ -19,10 +19,10 @@ variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → �
   {S : String → ℝ → MeasurableSpace Ω}
 
 /-- **`gain` at step t** (`Pre.gainStep`): the init part from `gain_kindSound`; the change `Δx w + x0 U + Δx U`
-    (`GAIN_DELTA`'s three terms, the update broadcast) has `E dmom₂ ≤ 3 (√(E ms4 w) √(E dmom₄ Δx) + √(E ms4 U)
-    √(E ms4 x0) + √(E ms4 U) √(E dmom₄ Δx))`, `ms4(w) ≤ cHi² N^(4σ)` (`fac_det`), and each term's scale lies in a
-    channel of the rule: `σ + Δ`, `μ + x`, `μ + Δ` under `grown + Δ` (grown = μ). Upper only:
-    `3 (n cHi √hi_Δ + √(C4 M) + n √(C4 hi_Δ))`. -/
+    (`GAIN_DELTA`'s three terms, the update broadcast) has `E dmom₂ ≤ 3 (√(E ms4 w) √(E dmom₄ Δx) + √(E
+    ms4 U) √(E ms4 x0) + √(E ms4 U) √(E dmom₄ Δx))`, `ms4(w) ≤ cHi² N^(4σ)` (`fac_det`), and each
+    term's scale lies in a channel of the rule: `σ + Δ`, `μ + x`, `μ + Δ` under `grown + Δ` (grown = μ).
+    Upper only: `3 (n cHi √hi_Δ + √(C4 M) + n √(C4 hi_Δ))`. -/
 theorem gain_step_kindSound (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ) :
     StepKindSound "gain" (Pre.gainStep w cHi cLo N0 (Ω := Ω)) := by
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, σ, m, p, msz, P, rfl, hpre, ⟨hprob, hp, hpn, hord, hneeds,
@@ -64,7 +64,8 @@ theorem gain_step_kindSound (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ) :
   have FU : Fac μ (t.dim N) (fun ω i => U.val p N ω (i % msz N)) (C4 * N ^ (4 * val A r m)) :=
     Fac.of_le (fac_update hU hd4 hN hUm) (fun i _ => hUm _) fun ω => by rw [hsz, hP N]; exact ms4_bcast_le _ _ _
   have Fx := fac_init h0 hasm0 hM hN hNx
-  have FΔ := fac_change hd0 hord0 hasmΔ (fun i hi => ⟨hvt _ (List.mem_singleton_self _) N i hi, Fx.1 i hi⟩) hN hNΔ
+  have FΔ := fac_change hd0 hord0 hasmΔ
+      (fun i hi => ⟨hvt _ (List.mem_singleton_self _) N i hi, Fx.1 i hi⟩) hN hNΔ
   have hid : dmom 2 ⟨t.dim, fun N ω => n.exec N ω ([(j, t)].map fun x => x.2.v0 N ω),
       fun N ω => n.execT U N ω ([(j, t)].map fun x => x.2.vt N ω)⟩ N = fun ω => ms (t.dim N) fun i =>
         ∑ k : Fin 3, (![fun _ => w N, fun ω i => U.val p N ω (i % msz N),
@@ -97,12 +98,13 @@ theorem gain_step_kindSound (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ) :
   linarith [b1, b2, b3]
 
 /-- `lerp` at step t from its init obligation, executed as `lerpExec W0` at init and with `W0 + U` (the update
-    broadcast) at step t, `W0` a factor of bound `Cw N^(4σ)` beyond `N0`: the change `Δa + W0 Δb − W0 Δa + U b − U a +
-    U Δb − U Δa` (`LERP_DELTA`'s seven terms, `Ops.lerpMix` = `a + w (b − a)`) is bounded by
-    `7 Σ_k √(E ms4 f_k) √(E ms4 g_k)` over its factors, each term's scale in a channel of the rule (`Δa`; `σ + Δ`;
-    `μ + a`, `μ + b`; `μ + Δ` under `grown + Δ`). Upper only. -/
+    broadcast) at step t, `W0` a factor of bound `Cw N^(4σ)` beyond `N0`: the change
+    `Δa + W0 Δb − W0 Δa + U b − U a + U Δb − U Δa` (`LERP_DELTA`'s seven terms, `Ops.lerpMix` =
+    `a + w (b − a)`) is bounded by `7 Σ_k √(E ms4 f_k) √(E ms4 g_k)` over its factors, each term's scale in a
+    channel of the rule (`Δa`; `σ + Δ`; `μ + a`, `μ + b`; `μ + Δ` under `grown + Δ`). Upper only. -/
 theorem lerp_step_of {d : UpdateDecl} {n : StepNode Ω} {μ : Measure Ω} {U : Update Ω} {ja jb : ℕ}
-    {ta tb : Tensor Ω} {od : ℝ → ℕ} {σ m : Exp} {p : String} {msz P : ℝ → ℕ} {W0 : ℝ → Ω → ℕ → ℝ} {Cw N0 : ℝ}
+    {ta tb : Tensor Ω} {od : ℝ → ℕ} {σ m : Exp} {p : String} {msz P : ℝ → ℕ}
+        {W0 : ℝ → Ω → ℕ → ℝ} {Cw N0 : ℝ}
     (hr : ∀ a, 0 ≤ r a) (hkind : n.op.op.kind = "lerp")
     (hinit : n.toNode.LocalSound A r asm S μ ⟨[ta.dim, tb.dim], [ta.v0, tb.v0]⟩ od) (hod : od = ta.dim)
     (hdb : tb.dim = ta.dim) (hps : Pre.ProductStep n μ U [(ja, ta), (jb, tb)] σ m p msz N0)
@@ -166,7 +168,8 @@ theorem lerp_step_of {d : UpdateDecl} {n : StepNode Ω} {μ : Measure Ω} {U : U
           fun ω i => U.val p N ω (i % msz N)] k) ω i *
         (![fun ω i => ta.vt N ω i - ta.v0 N ω i, fun ω i => tb.vt N ω i - tb.v0 N ω i,
           fun ω i => -(ta.vt N ω i - ta.v0 N ω i), fun ω i => -ta.v0 N ω i, tb.v0 N,
-          fun ω i => tb.vt N ω i - tb.v0 N ω i, fun ω i => -(ta.vt N ω i - ta.v0 N ω i)] k) ω i := funext fun ω => by
+          fun ω i => tb.vt N ω i - tb.v0 N ω i, fun ω i => -(ta.vt N ω i - ta.v0 N ω i)] k) ω i :=
+              funext fun ω => by
     rw [dmom_two]
     congr 1
     funext i
@@ -180,7 +183,8 @@ theorem lerp_step_of {d : UpdateDecl} {n : StepNode Ω} {μ : Measure Ω} {U : U
       C4 * N ^ (4 * val A r m), C4 * N ^ (4 * val A r m), C4 * N ^ (4 * val A r m)])
     (Fb := ![_, _, _, Ma * N ^ (4 * val A r ca.1.exp), Mb * N ^ (4 * val A r cb.1.exp), _, _]) fun k _ => by
       fin_cases k
-      exacts [⟨F1, FΔa⟩, ⟨FW, FΔb⟩, ⟨FW, FΔa.neg⟩, ⟨FU, Fa.neg⟩, ⟨FU, Fb⟩, ⟨FU, FΔb⟩, ⟨FU, FΔa.neg⟩]
+      exacts [⟨F1, FΔa⟩, ⟨FW, FΔb⟩, ⟨FW, FΔa.neg⟩, ⟨FU, Fa.neg⟩, ⟨FU, Fb⟩, ⟨FU, FΔb⟩,
+          ⟨FU, FΔa.neg⟩]
   refine ⟨hI, hle.trans ?_⟩
   set G := chanSum A r ⟨(maxList tS, maxList tL, maxList tP, maxList tG), 2,
     7 * (chanCount ca.2 * √ca.2.hi + chanCount cb.2 * √(Cw * cb.2.hi) + chanCount ca.2 * √(Cw * ca.2.hi) +
@@ -204,9 +208,12 @@ theorem lerp_step_of {d : UpdateDecl} {n : StepNode Ω} {μ : Measure Ω} {U : U
 
 /-- **`lerp` at step t with a drawn init weight** (`Pre.lerpStep`): `lerp_step_of` with the init part from
     `lerp_kindSound` and `W0`'s declared bound (`WeightM4`). Upper only:
-    `7 (n_a √hi_Δa + n_b √(Cw hi_Δb) + n_a √(Cw hi_Δa) + √(C4 M_a) + √(C4 M_b) + n_b √(C4 hi_Δb) + n_a √(C4 hi_Δa))`. -/
-theorem lerp_step_kindSound (C : DrawConsts) (Cw N0 : ℝ) : StepKindSound "lerp" (Pre.lerpStep C Cw N0 (Ω := Ω)) := by
-  rintro A r hr asm S d n μ U ins od hkind ⟨ja, ta, jb, tb, σ, m, p, msz, P, W0, rfl, hpre, hps, hW, hP, hexec, hexT,
+    `7 (n_a √hi_Δa + n_b √(Cw hi_Δb) + n_a √(Cw hi_Δa) + √(C4 M_a) + √(C4 M_b) + n_b √(C4 hi_Δb) +
+    n_a √(C4 hi_Δa))`. -/
+theorem lerp_step_kindSound (C : DrawConsts) (Cw N0 : ℝ) : StepKindSound "lerp" (Pre.lerpStep C Cw N0 (Ω := Ω)) :=
+    by
+  rintro A r hr asm S d n μ U ins od hkind
+      ⟨ja, ta, jb, tb, σ, m, p, msz, P, W0, rfl, hpre, hps, hW, hP, hexec, hexT,
     hκΔ⟩
   obtain ⟨_, _, _, _, _, _, _, hd, -⟩ := id hpre
   obtain ⟨hda, hdb⟩ : ta.dim = od ∧ tb.dim = od := by simpa using hd
@@ -233,8 +240,8 @@ theorem lerpDet_step_kindSound (w : ℝ → ℕ → ℝ) (sHi N0 : ℝ) :
   exact fac_det (fun i hi => hw N hN hN0 i (hda ▸ hi)) (mul_nonneg hsHi (Real.rpow_nonneg hNp.le _))
 
 /-- **`shortconv` at step t** (`Pre.shortconvStep`, `K ≤ C.CK` taps): the init part from `shortconv_kindSound`; the
-    change `Σ_j (W0_j Δu_j + U_j u0_j + U_j Δu_j)` (`u_j` tap `j`'s zero-padded window of the input, `ms4` at most the
-    input's) is bounded by `3K Σ_j` of the terms (Cauchy–Schwarz over the `3K` terms), then
+    change `Σ_j (W0_j Δu_j + U_j u0_j + U_j Δu_j)` (`u_j` tap `j`'s zero-padded window of the input, `ms4` at
+    most the input's) is bounded by `3K Σ_j` of the terms (Cauchy–Schwarz over the `3K` terms), then
     `Σ_j √E ms4(W0_j) ≤ K √(E ms4 W0)` (over the taps); each part's scale lies in a channel of the rule
     (`SHORTCONV_WINDOW`, the init precondition's kernel size exponent 0). Upper only:
     `3 C.CK² (n √(Cw hi_Δ) + √(C4 M) + n √(C4 hi_Δ))`. -/
@@ -269,7 +276,8 @@ theorem shortconv_step_kindSound (C : ShortconvConsts) (Cw N0 : ℝ) :
   obtain ⟨hWm, hWi, hWb⟩ := hW N hN hNW
   have hNp : 0 < N := by linarith
   have Fx := fac_init h0 hasm0 hM hN hNx
-  have FΔ := fac_change hd0 hord0 hasmΔ (fun i hi => ⟨hvt _ (List.mem_singleton_self _) N i hi, Fx.1 i hi⟩) hN hNΔ
+  have FΔ := fac_change hd0 hord0 hasmΔ
+      (fun i hi => ⟨hvt _ (List.mem_singleton_self _) N i hi, Fx.1 i hi⟩) hN hNΔ
   have FU := fac_update hU hd4 hN hUm
   rw [hsz] at FU
   set win : (Ω → ℕ → ℝ) → ℕ → Ω → ℕ → ℝ := fun x l ω i => if h : i < t.dim N then
@@ -277,7 +285,8 @@ theorem shortconv_step_kindSound (C : ShortconvConsts) (Cw N0 : ℝ) :
   set tap : (Ω → ℕ → ℝ) → ℕ → Ω → ℕ → ℝ := fun w l ω i => if h : i < t.dim N then
     w ω (((ix N).symm ⟨i, h⟩).2 * K N + l) else 0
   -- a window keeps its input's bound; a tap's factor is bounded by its own `ms4`, the taps' sum by `K ms4`
-  have Fwin : ∀ {x : Ω → ℕ → ℝ} {F : ℝ}, Fac μ (t.dim N) x F → ∀ l, Fac μ (t.dim N) (win x l) F := fun hx l =>
+  have Fwin : ∀ {x : Ω → ℕ → ℝ} {F : ℝ}, Fac μ (t.dim N) x F → ∀ l, Fac μ (t.dim N) (win x l) F :=
+      fun hx l =>
     Fac.of_le hx (fun i hi => by
       simp only [win, hi, dite_true, shortconvWindow]
       split_ifs
@@ -318,7 +327,8 @@ theorem shortconv_step_kindSound (C : ShortconvConsts) (Cw N0 : ℝ) :
         dite_true, Finset.sum_product, Fin.sum_univ_three, Matrix.cons_val_zero, Matrix.cons_val_one,
         Matrix.cons_val_two, Matrix.head_cons, Matrix.tail_cons, win, tap, Δ, ← Finset.sum_add_distrib]
       rw [Fin.sum_univ_eq_sum_range (fun l => (W0 N ω (↑((ix N).symm ⟨i, hi⟩).2 * K N + l) +
-          U.val p N ω (↑((ix N).symm ⟨i, hi⟩).2 * K N + l)) * shortconvWindow ix N (t.vt N ω) ((ix N).symm ⟨i, hi⟩).1
+          U.val p N ω (↑((ix N).symm ⟨i, hi⟩).2 * K N + l)) * shortconvWindow ix N (t.vt N ω)
+              ((ix N).symm ⟨i, hi⟩).1
             ((ix N).symm ⟨i, hi⟩).2 l),
         Fin.sum_univ_eq_sum_range (fun l => W0 N ω (↑((ix N).symm ⟨i, hi⟩).2 * K N + l) *
           shortconvWindow ix N (t.v0 N ω) ((ix N).symm ⟨i, hi⟩).1 ((ix N).symm ⟨i, hi⟩).2 l),
@@ -335,7 +345,8 @@ theorem shortconv_step_kindSound (C : ShortconvConsts) (Cw N0 : ℝ) :
     (a := fun k => ![tap (W0 N), tap (U.val p N), tap (U.val p N)] k.1 k.2)
     (b := fun k => ![win Δ, win (t.v0 N), win Δ] k.1 k.2)
     (Fa := fun k => ![fun l => ∫ ω, ms4 (t.dim N) (tap (W0 N) l ω) ∂μ,
-      fun l => ∫ ω, ms4 (t.dim N) (tap (U.val p N) l ω) ∂μ, fun l => ∫ ω, ms4 (t.dim N) (tap (U.val p N) l ω) ∂μ]
+      fun l => ∫ ω, ms4 (t.dim N) (tap (U.val p N) l ω) ∂μ, fun l =>
+          ∫ ω, ms4 (t.dim N) (tap (U.val p N) l ω) ∂μ]
         k.1 k.2)
     (Fb := fun k => ![c0.2.hi * ((chanList c0.2).map fun e => N ^ (4 * val A r e)).sum,
       M * N ^ (4 * val A r c0.1.exp), c0.2.hi * ((chanList c0.2).map fun e => N ^ (4 * val A r e)).sum] k.1)

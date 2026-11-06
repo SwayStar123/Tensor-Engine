@@ -40,7 +40,8 @@ omit [MeasurableSpace Ω] in
 /-- An entry of input `a` is measurable where the inputs are. -/
 theorem measurable_inputEntry {m : MeasurableSpace Ω} {ins : Inputs Ω} {N : ℝ} {a j : ℕ}
     (hj : j < (ins.dims.getD a 0) N)
-    (hx : ∀ a < ins.dims.length, Measurable[m] fun ω (j : Fin ((ins.dims.getD a 0) N)) => (ins.vals.getD a 0) N ω j) :
+    (hx : ∀ a < ins.dims.length, Measurable[m] fun ω (j : Fin ((ins.dims.getD a 0) N)) => (ins.vals.getD a 0) N ω j)
+        :
     Measurable[m] fun ω => (ins.vals.map (· N ω)).getD a 0 j := by
   simp only [inputs_getD_vals]
   exact measurable_entry (hx a (lt_length_of_lt_dims hj)) hj
@@ -51,7 +52,8 @@ omit [MeasurableSpace Ω] in
 open Classical in
 /-- Slots reading distinct input entries load each input `a` they read by its size over the output's: if then
     `d_a ≤ load_a od`, the reads' squares average to at most `Σ_a load_a ms(x_a)`. -/
-theorem slotLoad_of_inj {od K : ℝ → ℕ} {slot : ℝ → ℕ → ℕ → Option (ℕ × ℕ)} {load : ℕ → ℝ} {ins : Inputs Ω}
+theorem slotLoad_of_inj {od K : ℝ → ℕ} {slot : ℝ → ℕ → ℕ → Option (ℕ × ℕ)} {load : ℕ → ℝ}
+    {ins : Inputs Ω}
     (hload : ∀ a, 0 ≤ load a)
     (hval : ∀ N : ℝ, 1 ≤ N → ∀ i < od N, ∀ k < K N, ∀ a j, slot N i k = some (a, j) →
       j < (ins.dims.getD a 0) N ∧ ((ins.dims.getD a 0) N : ℝ) ≤ load a * od N)
@@ -129,7 +131,8 @@ variable {L T R D d od : ℝ → ℕ}
 
 /-- The value entry slot `s` of `poolExec`'s output `o` reads: position `blockPos i s` of its lane, channel `j`. -/
 noncomputable def poolSlot (vix : ∀ N, Fin (L N) × Fin (T N) × Fin (D N) ≃ Fin (d N))
-    (oix : ∀ N, Fin (L N) × Fin (T N / R N) × Fin (D N) ≃ Fin (od N)) : ℝ → ℕ → ℕ → Option (ℕ × ℕ) := fun N o s =>
+    (oix : ∀ N, Fin (L N) × Fin (T N / R N) × Fin (D N) ≃ Fin (od N)) : ℝ → ℕ → ℕ →
+        Option (ℕ × ℕ) := fun N o s =>
   if h : o < od N ∧ s < R N then
     let t := (oix N).symm ⟨o, h.1⟩
     some (0, vix N (t.1, Ops.blockPos t.2.1 ⟨s, h.2⟩, t.2.2))
@@ -138,7 +141,8 @@ noncomputable def poolSlot (vix : ∀ N, Fin (L N) × Fin (T N) × Fin (D N) ≃
 /-- `poolExec`'s weights: its block softmax of the biased logits. -/
 noncomputable def poolWt (vix : ∀ N, Fin (L N) × Fin (T N) × Fin (D N) ≃ Fin (d N))
     (oix : ∀ N, Fin (L N) × Fin (T N / R N) × Fin (D N) ≃ Fin (od N))
-    (bias : ∀ N, Ω → Fin (L N) × Fin (R N) × Fin (D N) → ℝ) : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℕ → ℝ :=
+    (bias : ∀ N, Ω → Fin (L N) × Fin (R N) × Fin (D N) → ℝ) : ℝ → Ω → List (ℕ → ℝ) → ℕ →
+        ℕ → ℝ :=
   fun N ω xs o s =>
     if h : o < od N ∧ s < R N then
       let t := (oix N).symm ⟨o, h.1⟩
@@ -205,7 +209,8 @@ variable {L T R H d od : ℝ → ℕ}
 /-- The value entry slot `s` of `poolOverlapExec`'s output `o` reads (`Ops.overlapSlot`; none for block 0's previous
     slots). -/
 noncomputable def overlapSlotOf (vix : ∀ N, Fin (L N) × Fin (T N) × Fin (H N + H N) ≃ Fin (d N))
-    (oix : ∀ N, Fin (L N) × Fin (T N / R N) × Fin (H N) ≃ Fin (od N)) : ℝ → ℕ → ℕ → Option (ℕ × ℕ) := fun N o s =>
+    (oix : ∀ N, Fin (L N) × Fin (T N / R N) × Fin (H N) ≃ Fin (od N)) : ℝ → ℕ → ℕ →
+        Option (ℕ × ℕ) := fun N o s =>
   if h : o < od N ∧ s < R N + R N then
     let t := (oix N).symm ⟨o, h.1⟩
     (Ops.overlapSlot t.2.1 t.2.2 ⟨s, h.2⟩).map fun x => (0, vix N (t.1, x.1, x.2.2))
@@ -214,7 +219,8 @@ noncomputable def overlapSlotOf (vix : ∀ N, Fin (L N) × Fin (T N) × Fin (H N
 /-- `poolOverlapExec`'s weights: its masked block softmax of the biased logits. -/
 noncomputable def overlapWt (vix : ∀ N, Fin (L N) × Fin (T N) × Fin (H N + H N) ≃ Fin (d N))
     (oix : ∀ N, Fin (L N) × Fin (T N / R N) × Fin (H N) ≃ Fin (od N))
-    (bias : ∀ N, Ω → Fin (L N) × Fin (R N) × Fin (H N + H N) → ℝ) : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℕ → ℝ :=
+    (bias : ∀ N, Ω → Fin (L N) × Fin (R N) × Fin (H N + H N) → ℝ) : ℝ → Ω → List (ℕ → ℝ) →
+        ℕ → ℕ → ℝ :=
   fun N ω xs o s =>
     if h : o < od N ∧ s < R N + R N then
       let t := (oix N).symm ⟨o, h.1⟩
@@ -279,7 +285,8 @@ theorem poolOverlap_convexRead {load : ℕ → ℝ} {n : Node Ω} {ins : Inputs 
     · simp only [overlapWt, hi, true_and, Fin.is_lt, ↓reduceDIte, Fin.eta]
       have := Ops.causalSoftmaxRow_sum (Ops.overlapLast ((oix N).symm ⟨i, hi⟩).2.1) (Ops.overlapLogit
         (fun p c => (List.map (fun x => x N ω) ins.vals).getD 1 0 ↑((vix N) (((oix N).symm ⟨i, hi⟩).1, p, c)))
-        (fun b c => bias N ω (((oix N).symm ⟨i, hi⟩).1, b, c)) ((oix N).symm ⟨i, hi⟩).2.1 ((oix N).symm ⟨i, hi⟩).2.2)
+        (fun b c => bias N ω (((oix N).symm ⟨i, hi⟩).1, b, c)) ((oix N).symm ⟨i, hi⟩).2.1
+            ((oix N).symm ⟨i, hi⟩).2.2)
       exact this.le
 
 end overlap
@@ -293,17 +300,21 @@ variable {L Sd P F d0 d1 od : ℝ → ℕ}
 /-- The source entry slot `s` of `depthReadExec`'s output `o` reads: the stack's entry `s` (input 0), or the partial
     sum `s − Sd` (input 1), at its position and feature. -/
 noncomputable def depthSlot (six : ∀ N, Fin (L N) × Fin (Sd N) × Fin (F N) ≃ Fin (d0 N))
-    (pix : ∀ N, Fin (L N) × Fin (P N) × Fin (F N) ≃ Fin (d1 N)) (oix : ∀ N, Fin (L N) × Fin (F N) ≃ Fin (od N)) :
+    (pix : ∀ N, Fin (L N) × Fin (P N) × Fin (F N) ≃ Fin (d1 N))
+        (oix : ∀ N, Fin (L N) × Fin (F N) ≃ Fin (od N)) :
     ℝ → ℕ → ℕ → Option (ℕ × ℕ) := fun N o s =>
   if h : o < od N ∧ s < Sd N + P N then
     let t := (oix N).symm ⟨o, h.1⟩
-    if hs : s < Sd N then some (0, six N (t.1, ⟨s, hs⟩, t.2)) else some (1, pix N (t.1, ⟨s - Sd N, by omega⟩, t.2))
+    if hs : s < Sd N then some (0, six N (t.1, ⟨s, hs⟩, t.2)) else some
+        (1, pix N (t.1, ⟨s - Sd N, by omega⟩, t.2))
   else none
 
 /-- `depthReadExec`'s weights: the softmax over the sources of the query on their keys. -/
 noncomputable def depthWt (eps : ℝ) (six : ∀ N, Fin (L N) × Fin (Sd N) × Fin (F N) ≃ Fin (d0 N))
-    (pix : ∀ N, Fin (L N) × Fin (P N) × Fin (F N) ≃ Fin (d1 N)) (oix : ∀ N, Fin (L N) × Fin (F N) ≃ Fin (od N))
-    (query : ∀ N, Ω → Fin (F N) → ℝ) : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℕ → ℝ := fun N ω xs o s =>
+    (pix : ∀ N, Fin (L N) × Fin (P N) × Fin (F N) ≃ Fin (d1 N))
+        (oix : ∀ N, Fin (L N) × Fin (F N) ≃ Fin (od N))
+    (query : ∀ N, Ω → Fin (F N) → ℝ) : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℕ → ℝ :=
+        fun N ω xs o s =>
   if h : o < od N ∧ s < Sd N + P N then
     let t := (oix N).symm ⟨o, h.1⟩
     let v := Ops.depthSources (fun s f => xs.getD 0 0 (six N (t.1, s, f))) fun p f => xs.getD 1 0 (pix N (t.1, p, f))
@@ -312,7 +323,8 @@ noncomputable def depthWt (eps : ℝ) (six : ∀ N, Fin (L N) × Fin (Sd N) × F
 
 omit [MeasurableSpace Ω] in
 theorem depthReadExec_eq (eps : ℝ) (six : ∀ N, Fin (L N) × Fin (Sd N) × Fin (F N) ≃ Fin (d0 N))
-    (pix : ∀ N, Fin (L N) × Fin (P N) × Fin (F N) ≃ Fin (d1 N)) (oix : ∀ N, Fin (L N) × Fin (F N) ≃ Fin (od N))
+    (pix : ∀ N, Fin (L N) × Fin (P N) × Fin (F N) ≃ Fin (d1 N))
+        (oix : ∀ N, Fin (L N) × Fin (F N) ≃ Fin (od N))
     (query : ∀ N, Ω → Fin (F N) → ℝ) :
     depthReadExec eps L Sd P F d0 d1 od six pix oix query =
       convexExec od (fun N => Sd N + P N) (depthSlot six pix oix) (depthWt eps six pix oix query) := by
@@ -384,14 +396,16 @@ variable {L Q K C dp dv od : ℝ → ℕ}
 
 /-- The value entry slot `k` of `attendExec`'s output `o = oix (l, q, c)` reads: `vix (l, k, c)` (input 1). -/
 noncomputable def attendSlot (vix : ∀ N, Fin (L N) × Fin (K N) × Fin (C N) ≃ Fin (dv N))
-    (oix : ∀ N, Fin (L N) × Fin (Q N) × Fin (C N) ≃ Fin (od N)) : ℝ → ℕ → ℕ → Option (ℕ × ℕ) := fun N o k =>
+    (oix : ∀ N, Fin (L N) × Fin (Q N) × Fin (C N) ≃ Fin (od N)) : ℝ → ℕ → ℕ → Option (ℕ × ℕ) :=
+        fun N o k =>
   if h : o < od N ∧ k < K N then
     let t := (oix N).symm ⟨o, h.1⟩
     some (1, vix N (t.1, ⟨k, h.2⟩, t.2.2))
   else none
 
 /-- Attend's weights: the probability (input 0) at `wslot`, on the output's keys. -/
-noncomputable def attendWt (od K : ℝ → ℕ) (wslot : ℝ → ℕ → ℕ → ℕ) : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℕ → ℝ :=
+noncomputable def attendWt (od K : ℝ → ℕ) (wslot : ℝ → ℕ → ℕ → ℕ) : ℝ → Ω →
+    List (ℕ → ℝ) → ℕ → ℕ → ℝ :=
   fun N _ xs o k => if o < od N ∧ k < K N then xs.getD 0 0 (wslot N o k) else 0
 
 omit [MeasurableSpace Ω] in
@@ -402,7 +416,8 @@ theorem attendExec_eq (pix : ∀ N, Fin (L N) × Fin (Q N) × Fin (K N) ≃ Fin 
       convexExec od K (attendSlot vix oix) (attendWt od K (attendWslot Q K pix oix)) := by
   funext N ω xs o
   by_cases h : o < od N
-  · simp only [attendExec, convexExec, attendSlot, attendWt, attendWslot, Ops.attendMap, h, ↓reduceDIte, ↓reduceIte,
+  · simp only [attendExec, convexExec, attendSlot, attendWt, attendWslot, Ops.attendMap, h, ↓reduceDIte,
+      ↓reduceIte,
       true_and, Fin.is_lt, Fin.eta, slotVal]
   · simp only [attendExec, convexExec, h, ↓reduceDIte, ↓reduceIte]
 
@@ -445,7 +460,8 @@ omit [MeasurableSpace Ω] in
     every query). -/
 theorem attend_values_load (vix : ∀ N, Fin (L N) × Fin (K N) × Fin (C N) ≃ Fin (dv N))
     (oix : ∀ N, Fin (L N) × Fin (Q N) × Fin (C N) ≃ Fin (od N)) {CK N : ℝ} (hK : (K N : ℝ) ≤ CK)
-    (xs : List (ℕ → ℝ)) : (∑ o : Fin (od N), ∑ k : Fin (K N), slotVal xs (attendSlot vix oix N o k) ^ 2) / od N ≤
+    (xs : List (ℕ → ℝ)) :
+        (∑ o : Fin (od N), ∑ k : Fin (K N), slotVal xs (attendSlot vix oix N o k) ^ 2) / od N ≤
       CK * ms (dv N) (xs.getD 1 0) := by
   have hsum : ∑ o : Fin (od N), ∑ k : Fin (K N), slotVal xs (attendSlot vix oix N o k) ^ 2 =
       Q N * ∑ j ∈ Finset.range (dv N), xs.getD 1 0 j ^ 2 := by
@@ -466,7 +482,8 @@ omit [MeasurableSpace Ω] in
 /-- Attend's reads of the probabilities load them by its keys `K`: each read once per value channel, their squares
     average to `K ms(p)`. -/
 theorem attend_weights_load (pix : ∀ N, Fin (L N) × Fin (Q N) × Fin (K N) ≃ Fin (dp N))
-    (oix : ∀ N, Fin (L N) × Fin (Q N) × Fin (C N) ≃ Fin (od N)) {CK N : ℝ} (hK : (K N : ℝ) ≤ CK) (x : ℕ → ℝ) :
+    (oix : ∀ N, Fin (L N) × Fin (Q N) × Fin (C N) ≃ Fin (od N)) {CK N : ℝ} (hK : (K N : ℝ) ≤ CK)
+        (x : ℕ → ℝ) :
     (∑ o : Fin (od N), ∑ k : Fin (K N), x (attendWslot Q K pix oix N o k) ^ 2) / od N ≤ CK * ms (dp N) x := by
   have hsum : ∑ o : Fin (od N), ∑ k : Fin (K N), x (attendWslot Q K pix oix N o k) ^ 2 =
       C N * ∑ j ∈ Finset.range (dp N), x j ^ 2 := by
@@ -492,7 +509,8 @@ theorem attend_convexRead {CK : ℝ} {A : Finset String} {r : String → ℝ} {a
     ∃ K slot, ∃ wslot : ℝ → ℕ → ℕ → ℕ,
       ConvexRead (fun a => if a = 1 then CK else 0) K slot (attendWt od K wslot) S n ins od ∧
       ins.dims.length = 2 ∧ IsProbabilityMeasure μ ∧ n.missingFact = rowsMissing od K wslot ∧
-      ∃ kx, n.op.op.keys = some kx ∧ Exp.val A r kx = 0 ∧ ∀ N : ℝ, 1 ≤ N → 0 < od N ∧ (K N : ℝ) ≤ CK ∧
+      ∃ kx, n.op.op.keys = some kx ∧ Exp.val A r kx = 0 ∧ ∀ N : ℝ, 1 ≤ N → 0 < od N ∧
+          (K N : ℝ) ≤ CK ∧
         ∀ x : ℕ → ℝ, (∑ i : Fin (od N), ∑ k : Fin (K N), x (wslot N i k) ^ 2) / od N ≤
           CK * ms ((ins.dims.getD 0 0) N) x := by
   obtain ⟨-, hng, hκ, hlaw, hμ, hsrc, L, Q, K, C, dp, dv, pix, vix, oix, hdims, hvals, hexec, hmiss, kx, hkx, hkx0,
@@ -593,7 +611,8 @@ set_option linter.unusedSimpArgs false in
 theorem depthRead_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "depth_read") {p : Option ParamScales}
     (hng : pretrainedShape p = false) {inputs : List ℕ} {ctx : Ctx} {δ e : Exp} {xs : List Exp}
     (hδ : op.stackDepth = some δ) (hδ0 : val A r δ = 0) (hL : op.inputSizes.length = xs.length)
-    (hL2 : xs.length ≤ 2) (h : (forwardNode op inputs p ctx).rule xs = some e) : ∀ t ∈ xs, val A r t ≤ val A r e := by
+    (hL2 : xs.length ≤ 2) (h : (forwardNode op inputs p ctx).rule xs = some e) : ∀ t ∈ xs,
+        val A r t ≤ val A r e := by
   obtain ⟨ts, eff, hrun, -, hm⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
   have key : ∀ t ∈ xs, ∃ u ∈ ts, val A r u = val A r t := by
@@ -668,7 +687,8 @@ omit [MeasurableSpace Ω] in
 /-- A slot reading an input entry (or nothing) is measurable where the inputs are. -/
 theorem measurable_slotVal {m : MeasurableSpace Ω} {ins : Inputs Ω} {N : ℝ} {o : Option (ℕ × ℕ)}
     (ho : ∀ a j, o = some (a, j) → a < ins.dims.length ∧ j < (ins.dims.getD a 0) N)
-    (hx : ∀ a < ins.dims.length, Measurable[m] fun ω (j : Fin ((ins.dims.getD a 0) N)) => (ins.vals.getD a 0) N ω j) :
+    (hx : ∀ a < ins.dims.length, Measurable[m] fun ω (j : Fin ((ins.dims.getD a 0) N)) => (ins.vals.getD a 0) N ω j)
+        :
     Measurable[m] fun ω => slotVal (ins.vals.map (· N ω)) o := by
   rcases o with _ | ⟨a, j⟩
   · exact measurable_const
@@ -678,10 +698,13 @@ theorem measurable_slotVal {m : MeasurableSpace Ω} {ins : Inputs Ω} {N : ℝ} 
 
 omit [MeasurableSpace Ω] in
 /-- A convex read's output is measurable where its weights and its inputs are. -/
-theorem measurable_convexExec {m : MeasurableSpace Ω} {od K : ℝ → ℕ} {slot : ℝ → ℕ → ℕ → Option (ℕ × ℕ)}
-    {wt : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℕ → ℝ} {load : ℕ → ℝ} {ins : Inputs Ω} (hL : SlotLoad od K slot load ins)
+theorem measurable_convexExec {m : MeasurableSpace Ω} {od K : ℝ → ℕ}
+    {slot : ℝ → ℕ → ℕ → Option (ℕ × ℕ)}
+    {wt : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℕ → ℝ} {load : ℕ → ℝ} {ins : Inputs Ω}
+        (hL : SlotLoad od K slot load ins)
     {N : ℝ} (hN : 1 ≤ N) (hW : ∀ i k, Measurable[m] fun ω => wt N ω (ins.vals.map (· N ω)) i k)
-    (hx : ∀ a < ins.dims.length, Measurable[m] fun ω (j : Fin ((ins.dims.getD a 0) N)) => (ins.vals.getD a 0) N ω j) :
+    (hx : ∀ a < ins.dims.length, Measurable[m] fun ω (j : Fin ((ins.dims.getD a 0) N)) => (ins.vals.getD a 0) N ω j)
+        :
     Measurable[m] fun ω (i : Fin (od N)) => convexExec od K slot wt N ω (ins.vals.map (· N ω)) i := by
   refine measurable_pi_iff.mpr fun i => ?_
   simp only [convexExec, i.2, ite_true, Ops.attend_eq]
@@ -705,14 +728,17 @@ theorem concF_getD {μ : Measure Ω} {ins : Inputs Ω} {cs : List Cert} (hlen : 
     and the rule's exponent dominates every loaded input's: E ms(out) ≤ Σ_a load_a E ms(x_a) ≤ (Σ_a load_a hi_a)
     N^(2 val e) beyond the inputs' thresholds (upper only, any joint law); no law fact, the sources the node's own
     draws and its inputs'. -/
-theorem convexRead_localSound {load : ℕ → ℝ} {K : ℝ → ℕ} {slot : ℝ → ℕ → ℕ → Option (ℕ × ℕ)}
-    {wt : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℕ → ℝ} {n : Node Ω} {μ : Measure Ω} {ins : Inputs Ω} {od : ℝ → ℕ}
+theorem convexRead_localSound {load : ℕ → ℝ} {K : ℝ → ℕ}
+    {slot : ℝ → ℕ → ℕ → Option (ℕ × ℕ)}
+    {wt : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℕ → ℝ} {n : Node Ω} {μ : Measure Ω} {ins : Inputs Ω}
+        {od : ℝ → ℕ}
     (hcr : ConvexRead load K slot wt S n ins od)
     (hw : ∀ cs, List.Forall₂ (fun t c => ConcF A r asm S μ t.1 t.2 c) (ins.dims.zip ins.vals) cs →
       n.missingFact cs = none → (∀ c ∈ cs, ∀ s ∈ c.stated, asm s) → ∀ N : ℝ, 1 ≤ N →
       cs.foldr (fun (c : Cert) (t : ℝ) => max c.N0 t) 0 ≤ N → SubProbAt od K wt ins N)
     (hdom : ∀ cs e, List.Forall₂ (fun t c => ConcF A r asm S μ t.1 t.2 c) (ins.dims.zip ins.vals) cs →
-      n.missingFact cs = none → (∀ c ∈ cs, ∀ s ∈ c.stated, asm s) → n.rule.rule (cs.map (·.exp)) = some e →
+      n.missingFact cs = none → (∀ c ∈ cs, ∀ s ∈ c.stated, asm s) →
+          n.rule.rule (cs.map (·.exp)) = some e →
       ∀ a (ha : a < cs.length), load a ≠ 0 → val A r cs[a].exp ≤ val A r e) :
     n.LocalSound A r asm S μ ins od := by
   obtain ⟨-, hlen, hload, hexec, hκ, hlaw, hL, hWsrc, hWm⟩ := hcr
@@ -769,7 +795,8 @@ theorem convexRead_localSound {load : ℕ → ℝ} {K : ℝ → ℕ} {slot : ℝ
       simp [Cert.of, hκ, convexκ] at hl⟩⟩
     simp only [Cert.of, hκ, convexκ] at hN0 ⊢
     calc ems μ od (fun N ω => convexExec od K slot wt N ω (ins.vals.map (· N ω))) N
-        ≤ ∫ ω, ∑ a ∈ Finset.range ins.dims.length, load a * ms ((ins.dims.getD a 0) N) ((ins.vals.getD a 0) N ω) ∂μ :=
+        ≤ ∫ ω, ∑ a ∈ Finset.range ins.dims.length,
+            load a * ms ((ins.dims.getD a 0) N) ((ins.vals.getD a 0) N ω) ∂μ :=
           integral_mono (hint N hN hN0) (hI N hN hN0) (hle N hN hN0)
       _ = ∑ a ∈ Finset.range ins.dims.length, load a * ems μ (ins.dims.getD a 0) (ins.vals.getD a 0) N := by
           rw [integral_finsetSum _ fun a ha => ((hfa hs a (Finset.mem_range.mp ha)).1 N hN hN0).const_mul _]
@@ -808,7 +835,8 @@ theorem convexRead_localSound {load : ℕ → ℝ} {K : ℝ → ℕ} {slot : ℝ
     constant `load_0 hi_x`, any joint law of logits and values. -/
 theorem pool_kindSound (load : ℕ → ℝ) : KindSound "pool" (Pre.poolFixed (Ω := Ω) load) := by
   intro A r hr asm S n μ ins od hk ⟨hng, hload, hz, hκ, hlaw, d, hdims, hvals, hd, hex, b, hb, hb0⟩
-  obtain ⟨K, slot, wt, hcr, hsub⟩ : ∃ K slot wt, ConvexRead load K slot wt S n ins od ∧ SubProb od K wt ins := by
+  obtain ⟨K, slot, wt, hcr, hsub⟩ : ∃ K slot wt, ConvexRead load K slot wt S n ins od ∧ SubProb od K wt ins :=
+      by
     rcases hex with ⟨_, _, _, _, vix, oix, bias, hbm, he⟩ | ⟨_, _, _, _, vix, oix, bias, hbm, he⟩
     · exact pool_convexRead vix oix bias hng hload hκ hlaw hdims hvals hd hbm he
     · exact poolOverlap_convexRead vix oix bias hng hload hκ hlaw hdims hvals hd hbm he
@@ -836,7 +864,8 @@ theorem depthRead_kindSound (load : ℕ → ℝ) : KindSound "depth_read" (Pre.d
 
 omit [MeasurableSpace Ω] in
 /-- Rows summing to 1 over the output's (nonempty) entries have a key. -/
-theorem attend_keys_pos {od K : ℝ → ℕ} {wslot : ℝ → ℕ → ℕ → ℕ} {w : ℝ → Ω → ℕ → ℝ} {N : ℝ} (hod : 0 < od N)
+theorem attend_keys_pos {od K : ℝ → ℕ} {wslot : ℝ → ℕ → ℕ → ℕ} {w : ℝ → Ω → ℕ → ℝ}
+    {N : ℝ} (hod : 0 < od N)
     (hsum : ∀ ω, ∀ i < od N, ∑ k : Fin (K N), w N ω (wslot N i k) = 1) (ω : Ω) : 0 < K N := by
   by_contra h0
   have := hsum ω 0 hod
@@ -845,10 +874,12 @@ theorem attend_keys_pos {od K : ℝ → ℕ} {wslot : ℝ → ℕ → ℕ → �
 omit [MeasurableSpace Ω] in
 /-- The probabilities of `Pre.attendFixed`, rows summing to 1 over `K ≤ CK` keys, each read at most `Cw od / d_w`
     times: `1/CK ≤ Cw ms(w)` every draw. -/
-theorem attend_weights_lower {od K : ℝ → ℕ} {wslot : ℝ → ℕ → ℕ → ℕ} {dw : ℝ → ℕ} {w : ℝ → Ω → ℕ → ℝ} {CK Cw : ℝ}
+theorem attend_weights_lower {od K : ℝ → ℕ} {wslot : ℝ → ℕ → ℕ → ℕ} {dw : ℝ → ℕ}
+    {w : ℝ → Ω → ℕ → ℝ} {CK Cw : ℝ}
     {N : ℝ} (hod : 0 < od N) (hK : (K N : ℝ) ≤ CK)
     (hsum : ∀ ω, ∀ i < od N, ∑ k : Fin (K N), w N ω (wslot N i k) = 1)
-    (hload : ∀ x : ℕ → ℝ, (∑ i : Fin (od N), ∑ k : Fin (K N), x (wslot N i k) ^ 2) / od N ≤ Cw * ms (dw N) x)
+    (hload : ∀ x : ℕ → ℝ,
+        (∑ i : Fin (od N), ∑ k : Fin (K N), x (wslot N i k) ^ 2) / od N ≤ Cw * ms (dw N) x)
     (ω : Ω) : 1 / CK ≤ Cw * ms (dw N) (w N ω) := by
   have hKp : (0 : ℝ) < K N := Nat.cast_pos.mpr (attend_keys_pos hod hsum ω)
   have hrow : ∀ i < od N, 1 / (K N : ℝ) ≤ ∑ k : Fin (K N), w N ω (wslot N i k) ^ 2 := fun i hi => by
@@ -866,7 +897,8 @@ theorem attend_weights_lower {od K : ℝ → ℕ} {wslot : ℝ → ℕ → ℕ �
 
 /-- Probabilities certified row-stochastic as attend reads them (`RowsTie`, `Law.rows`), beyond their threshold:
     each output entry's weights are nonnegative and sum to 1, every draw. -/
-theorem rowsTie_sum {od K : ℝ → ℕ} {wslot : ℝ → ℕ → ℕ → ℕ} {cw : Cert} {cs : List Cert} (hcs : cs.head? = some cw)
+theorem rowsTie_sum {od K : ℝ → ℕ} {wslot : ℝ → ℕ → ℕ → ℕ} {cw : Cert} {cs : List Cert}
+    (hcs : cs.head? = some cw)
     (ht : RowsTie od K wslot cs) {μ : Measure Ω} {d : ℝ → ℕ} {p : ℝ → Ω → ℕ → ℝ} {e : ℝ}
     (hl : LawHolds μ d p e cw.N0 cw.law) {N : ℝ} (hN : 1 ≤ N) (hN0 : cw.N0 ≤ N) (ω : Ω) :
     ∀ i < od N, (∀ k < K N, 0 ≤ p N ω (wslot N i k)) ∧ ∑ k : Fin (K N), p N ω (wslot N i k) = 1 := by
@@ -893,7 +925,8 @@ theorem attend_kindSound (CK : ℝ) : KindSound "attend" (Pre.attendFixed (Ω :=
   -- the probabilities' rows, from their certificate, beyond its threshold
   have hrows : ∀ cs, List.Forall₂ (fun t c => ConcF A r asm S μ t.1 t.2 c) (ins.dims.zip ins.vals) cs →
       n.missingFact cs = none → (∀ c ∈ cs, ∀ s ∈ c.stated, asm s) → ∃ cw cv, cs = [cw, cv] ∧
-        ∀ N : ℝ, 1 ≤ N → cw.N0 ≤ N → ∀ ω, ∀ i < od N, (∀ k < K N, 0 ≤ (ins.vals.getD 0 0) N ω (wslot N i k)) ∧
+        ∀ N : ℝ, 1 ≤ N → cw.N0 ≤ N →
+            ∀ ω, ∀ i < od N, (∀ k < K N, 0 ≤ (ins.vals.getD 0 0) N ω (wslot N i k)) ∧
           ∑ k : Fin (K N), (ins.vals.getD 0 0) N ω (wslot N i k) = 1 := fun cs hcs hm hasm => by
     obtain ⟨hlc, hin⟩ := concF_getD hcr.2.1 hcs
     obtain ⟨cw, cv, rfl⟩ : ∃ cw cv, cs = [cw, cv] := by

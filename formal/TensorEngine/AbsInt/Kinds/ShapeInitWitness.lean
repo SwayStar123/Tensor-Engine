@@ -33,7 +33,8 @@ noncomputable def expandWitness : Node WΩ :=
 theorem expand_witness (asm : String → Prop) :
     Pre.expandRepeat wA (fun _ => 1) asm witnessSrc expandWitness gaussianEntries
         ⟨[fun N => ⌈N⌉₊], [gaussRow 0 fun _ => 1]⟩ (fun N => ⌈N⌉₊ * 2) ∧
-      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => ⌈N⌉₊) (gaussRow 0 fun _ => 1) (gaussRowCert one) ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => ⌈N⌉₊) (gaussRow 0 fun _ => 1)
+          (gaussRowCert one) ∧
       ∃ c, expandWitness.certify [gaussRowCert one] = some c ∧ c.hi = 1 ∧ c.lo = some 1 := by
   refine ⟨⟨_, _, fun _ => 2, fun _ => finProdFinEquiv.symm, rfl, rfl, rfl, fun _ => two_pos, rfl, rfl, rfl⟩,
     gaussOne_conc asm fun N hN => Nat.ceil_pos.mpr (by linarith), ?_⟩
@@ -53,7 +54,8 @@ noncomputable def ropeWitness : Node WΩ :=
     κ := Pre.passκ
     law := Pre.ropeLaw }
 
-/-- **`Pre.ropeRows` is satisfiable, two-sided**: `⌈N⌉` Gaussian rows rotated at the distinct positions `1, 2, …` hold the input's
+/-- **`Pre.ropeRows` is satisfiable, two-sided**: `⌈N⌉` Gaussian rows rotated at the distinct positions `1, 2, …`
+  hold the input's
     constants `(1, 1)`. -/
 theorem rope_witness (asm : String → Prop) :
     Pre.ropeRows wA (fun _ => 1) asm witnessSrc ropeWitness gaussianEntries
@@ -61,7 +63,8 @@ theorem rope_witness (asm : String → Prop) :
       ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => ⌈N⌉₊ * (1 + 1)) (gaussRow 0 fun _ => 1)
         (gaussRowCert one) ∧
       ∃ c, ropeWitness.certify [gaussRowCert one] = some c ∧ c.hi = 1 ∧ c.lo = some 1 := by
-  refine ⟨⟨_, fun N => ⌈N⌉₊, fun _ => 1, fun _ => finProdFinEquiv.symm, fun _ => 10000, fun _ p => p + 1, rfl, rfl, rfl,
+  refine ⟨⟨_, fun N => ⌈N⌉₊, fun _ => 1, fun _ => finProdFinEquiv.symm, fun _ => 10000, fun _ p =>
+      p + 1, rfl, rfl, rfl,
     rfl, rfl, rfl⟩, gaussOne_conc asm fun N hN => Nat.mul_pos (Nat.ceil_pos.mpr (by linarith)) two_pos, ?_⟩
   obtain ⟨m, hrule⟩ := Option.isSome_iff_exists.mp
     (show (ropeWitness.rule.rule [(gaussRowCert one).exp]).isSome = true by decide)
@@ -73,7 +76,8 @@ theorem rope_witness (asm : String → Prop) :
 noncomputable def keymaskWitness : Node WΩ :=
   { op := ⟨{ kind := "keymask" }, [0], none, {}⟩
     exec := fun N _ xs i => if h : i < ⌈N⌉₊ then
-      Ops.reindex (Fin.castAdd ⌈N⌉₊) (fun j : Fin (⌈N⌉₊ + ⌈N⌉₊) => (xs.headD fun _ => 0) j) ⟨i, h⟩ else 0
+      Ops.reindex (Fin.castAdd ⌈N⌉₊) (fun j : Fin (⌈N⌉₊ + ⌈N⌉₊) => (xs.headD fun _ => 0) j)
+          ⟨i, h⟩ else 0
     κ := Pre.keymaskκ 2
     law := Pre.keymaskLaw 2 }
 
@@ -98,19 +102,21 @@ theorem keymask_witness (asm : String → Prop) :
 def zeroWitness : Node WΩ :=
   { op := ⟨{ kind := "zero" }, [0], none, {}⟩, exec := fun _ _ _ _ => 0, κ := Pre.zeroκ, law := Pre.zeroLaw }
 
-/-- **`Pre.zeroTensor` is satisfiable** on `⌈N⌉` iid N(0, N²) entries (width¹): the run certifies the zero output at
-    the rule's exponent (the input's) with upper constant 0, no lower one. -/
+/-- **`Pre.zeroTensor` is satisfiable** on `⌈N⌉` iid N(0, N²) entries (width¹): the run certifies the zero
+    output at the rule's exponent (the input's) with upper constant 0, no lower one. -/
 theorem zero_pre_witness (asm : String → Prop) :
     Pre.zeroTensor wA (fun _ => 1) asm witnessSrc zeroWitness gaussianEntries ⟨[wdim], [gaussRow 0 fun N => N]⟩
         wdim ∧
-      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (gaussRow 0 fun N => N) (gaussRowCert (Mlp2.width 1)) ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (gaussRow 0 fun N => N)
+          (gaussRowCert (Mlp2.width 1)) ∧
       ∃ c, zeroWitness.certify [gaussRowCert (Mlp2.width 1)] = some c ∧ c.exp = Mlp2.width 1 ∧ c.hi = 0 ∧
         c.lo = none := by
   refine ⟨⟨_, _, rfl, rfl, rfl, rfl, rfl⟩, gaussWidth_conc asm fun _ hN => wdim_pos hN, ?_⟩
   have hrule : zeroWitness.rule.rule [(gaussRowCert (Mlp2.width 1)).exp] =
       some (Mlp2.width 1) := by decide +kernel
   have hf : zeroWitness.fresh [gaussRowCert (Mlp2.width 1)] = true := rfl
-  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte, List.map_cons, List.map_nil]; rw [hrule]; rfl, rfl, ?_⟩
+  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte, List.map_cons, List.map_nil]; rw [hrule]; rfl, rfl,
+      ?_⟩
   simp [Cert.of, zeroWitness, Pre.zeroκ]
 
 /-- A zero-initialised linear map `W_h1` (no random part) from width to width, reading tensor 0. -/
@@ -127,12 +133,14 @@ noncomputable def linearZeroWitness : Node WΩ :=
     κ := Pre.zeroκ
     law := Pre.zeroLaw }
 
-/-- **`Pre.linearZero` is satisfiable** on `⌈N⌉` iid N(0, N²) entries (width¹): the run certifies the zero output at
-    the rule's exponent (O(1)) with upper constant 0, no lower one. -/
+/-- **`Pre.linearZero` is satisfiable** on `⌈N⌉` iid N(0, N²) entries (width¹): the run certifies the zero
+    output at the rule's exponent (O(1)) with upper constant 0, no lower one. -/
 theorem linearZero_pre_witness (asm : String → Prop) :
-    Pre.linearZero wA (fun _ => 1) asm witnessSrc linearZeroWitness gaussianEntries ⟨[wdim], [gaussRow 0 fun N => N]⟩
+    Pre.linearZero wA (fun _ => 1) asm witnessSrc linearZeroWitness gaussianEntries
+        ⟨[wdim], [gaussRow 0 fun N => N]⟩
         wdim ∧
-      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (gaussRow 0 fun N => N) (gaussRowCert (Mlp2.width 1)) ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (gaussRow 0 fun N => N)
+          (gaussRowCert (Mlp2.width 1)) ∧
       ∃ c, linearZeroWitness.certify [gaussRowCert (Mlp2.width 1)] = some c ∧ c.exp = one ∧ c.hi = 0 ∧
         c.lo = none := by
   refine ⟨⟨_, _, _, _, _, _, rfl, rfl, rfl, rfl, fun _ _ _ _ => rfl, rfl, rfl⟩,
@@ -140,7 +148,8 @@ theorem linearZero_pre_witness (asm : String → Prop) :
   have hrule : linearZeroWitness.rule.rule [(gaussRowCert (Mlp2.width 1)).exp] =
       some one := by decide +kernel
   have hf : linearZeroWitness.fresh [gaussRowCert (Mlp2.width 1)] = true := rfl
-  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte, List.map_cons, List.map_nil]; rw [hrule]; rfl, rfl, ?_⟩
+  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte, List.map_cons, List.map_nil]; rw [hrule]; rfl, rfl,
+      ?_⟩
   simp [Cert.of, linearZeroWitness, Pre.zeroκ]
 
 /-- The witness `bias` node: a zero-initialised bias whose grown part is O(1). -/
@@ -150,12 +159,13 @@ noncomputable def biasZeroWitness : Node WΩ :=
     κ := Pre.biasZeroκ Exp.one
     law := Pre.passLaw }
 
-/-- **`Pre.biasZero` is satisfiable with the two-sided branch firing**: on `⌈N⌉` iid N(0, N²) entries (width¹, above
-    the grown O(1)) the run certifies the input's exponent and constants, two-sided `(width¹; 1, 1)`. -/
+/-- **`Pre.biasZero` is satisfiable with the two-sided branch firing**: on `⌈N⌉` iid N(0, N²) entries (width¹,
+    above the grown O(1)) the run certifies the input's exponent and constants, two-sided `(width¹; 1, 1)`. -/
 theorem biasZero_witness (asm : String → Prop) :
     Pre.biasZero wA (fun _ => 1) asm witnessSrc biasZeroWitness gaussianEntries ⟨[wdim], [gaussRow 0 fun N => N]⟩
         wdim ∧
-      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (gaussRow 0 fun N => N) (gaussRowCert (Mlp2.width 1)) ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (gaussRow 0 fun N => N)
+          (gaussRowCert (Mlp2.width 1)) ∧
       ∃ c, biasZeroWitness.certify [gaussRowCert (Mlp2.width 1)] = some c ∧ c.exp = Mlp2.width 1 ∧ c.hi = 1 ∧
         c.lo = some 1 := by
   refine ⟨⟨_, _, _, fun _ _ _ => 0, rfl, rfl, rfl, rfl, fun _ _ _ => rfl, rfl, rfl⟩,
@@ -164,7 +174,8 @@ theorem biasZero_witness (asm : String → Prop) :
       some (Mlp2.width 1) := by decide +kernel
   have hf : biasZeroWitness.fresh [gaussRowCert (Mlp2.width 1)] = true := rfl
   have hle : Exp.le Exp.one (Mlp2.width 1) = true := by decide
-  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte, List.map_cons, List.map_nil]; rw [hrule]; rfl, rfl, ?_⟩
+  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte, List.map_cons, List.map_nil]; rw [hrule]; rfl, rfl,
+      ?_⟩
   simp [Cert.of, biasZeroWitness, Pre.biasZeroκ, gaussRowCert, hle]
 
 /-- `⌈N⌉` copies of the input's entries, then `⌈N⌉` pad entries. -/
@@ -184,7 +195,8 @@ theorem spatialσ_card (N : ℝ) (j : Fin ⌈N⌉₊) :
 noncomputable def spatialWitness : Node WΩ :=
   { op := ⟨{ kind := "spatial_transform", insertsConstant := true }, [0], none, {}⟩
     exec := fun N _ xs i => if h : i < ⌈N⌉₊ + ⌈N⌉₊ then
-      Ops.reindex (spatialσ N) (Ops.concat2 (fun t : Fin ⌈N⌉₊ => (xs.headD fun _ => 0) t) fun _ : Fin 1 => 1) ⟨i, h⟩
+      Ops.reindex (spatialσ N) (Ops.concat2 (fun t : Fin ⌈N⌉₊ => (xs.headD fun _ => 0) t) fun _ : Fin 1 => 1)
+          ⟨i, h⟩
       else 0
     κ := Pre.spatialκ (1 / 2) (1 / 2) 1 true
     law := Pre.spatialLaw (1 / 2) 1 }
@@ -198,8 +210,9 @@ theorem spatial_pre (asm : String → Prop) (v : ℝ → WΩ → ℕ → ℝ) :
     fun N hN => ⟨Nat.add_pos_left (wdim_pos hN) _, by push_cast; linarith, by push_cast; linarith⟩⟩
 
 /-- **`Pre.spatialPad` is satisfiable with both lower branches firing**: next to `⌈N⌉` pads, `⌈N⌉` iid N(0, 1)
-    entries take the copy branch, `(1 − π) lo = 1/2`; `⌈N⌉` iid N(0, N⁻²) entries (width⁻¹, below the inserted
-    constant) make the rule's exponent O(1) and take the pad branch, `π c² = 1/2`; both upper `hi + π c² = 3/2`. -/
+    entries take the copy branch, `(1 − π) lo = 1/2`; `⌈N⌉` iid N(0, N⁻²) entries (width⁻¹, below the
+    inserted constant) make the rule's exponent O(1) and take the pad branch, `π c² = 1/2`; both upper
+    `hi + π c² = 3/2`. -/
 theorem spatial_witness (asm : String → Prop) :
     (Pre.spatialPad (1 / 2) (1 / 2) 1 wA (fun _ => 1) asm witnessSrc spatialWitness gaussianEntries
         ⟨[wdim], [gaussRow 0 fun _ => 1]⟩ (fun N => ⌈N⌉₊ + ⌈N⌉₊) ∧
@@ -244,7 +257,8 @@ noncomputable def actOffsetNode {fn : String} (w : ActOffsetMoments fn) : Node W
     κ := actOffsetκ w }
 
 /-- Where the act rule fires on a Θ(1) input, the witness node certifies a unit Gaussian row two-sided. -/
-theorem actOffsetNode_certify {fn : String} (w : ActOffsetMoments fn) (hr : (actOffsetNode w).rule.rule [one] = some one) :
+theorem actOffsetNode_certify {fn : String} (w : ActOffsetMoments fn) (hr : (actOffsetNode w).rule.rule [one]
+    = some one) :
     ∃ c, (actOffsetNode w).certify [gaussRowMixCert one] = some c ∧ c.exp = one ∧ c.hi = w.a + w.b + w.c ∧
       c.lo = some w.lo := by
   have hf : (actOffsetNode w).fresh [gaussRowMixCert one] = true := rfl

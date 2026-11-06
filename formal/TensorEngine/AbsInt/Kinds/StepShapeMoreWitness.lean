@@ -13,7 +13,8 @@ open Rules Exp MeasureTheory
 /-- The witness input's step certificate: order 2, `E Z² = 1`. -/
 abbrev gaussIn (b : Bool) : StepCert := gaussStepCert 2 1 b
 
-theorem gaussIn_conc (asm : String → Prop) (k : ℕ) {d : ℝ → ℕ} (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N) (b : Bool) :
+theorem gaussIn_conc (asm : String → Prop) (k : ℕ) {d : ℝ → ℕ} (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N)
+    (b : Bool) :
     StepConc wA (fun _ => 1) asm witnessSrc gaussianEntries (gaussStep k d b) (.ok (gaussIn b)) :=
   gaussStep_conc asm k hd two_pos gaussian_abs_sq one_pos b
 
@@ -41,7 +42,8 @@ theorem expand_step_witness :
         (fun N => ⌈N⌉₊ * 2) ∧
       StepConc wA (fun _ => 1) asm witnessSrc gaussianEntries (gaussStep 0 wdim true) (.ok (gaussIn true)) ∧
       expandWNode.missing d [gaussIn true] = none ∧
-      ∃ c, expandWNode.certify d [gaussIn true] = some c ∧ c.2.chans = gaussCh ∧ c.2.hi = 1 ∧ c.2.lo = some 1 := by
+      ∃ c, expandWNode.certify d [gaussIn true] = some c ∧ c.2.chans = gaussCh ∧ c.2.hi = 1 ∧ c.2.lo = some 1 :=
+          by
   refine ⟨⟨0, _, rfl, ⟨_, _, fun _ => 2, fun _ => finProdFinEquiv.symm, rfl, rfl, rfl, fun _ => two_pos, rfl, rfl,
     rfl⟩, rfl, rfl, rfl, two_pos⟩, gaussIn_conc asm 0 (fun _ hN => wdim_pos hN) true, by
       simp [StepNode.missing, StepNode.live, gaussStepCert, DCert.changed, expandWNode, expandWitness], ?_⟩
@@ -85,7 +87,8 @@ theorem spatial_step_witness :
       spatialWNode.missing d [gaussIn true] = none ∧
       ∃ c, spatialWNode.certify d [gaussIn true] = some c ∧ c.2.chans = gaussCh ∧ c.2.hi = 1 ∧
         c.2.lo = some (1 / 2) := by
-  refine ⟨⟨0, _, rfl, spatial_pre asm _, rfl, rfl, rfl, two_pos⟩, gaussIn_conc asm 0 (fun _ hN => wdim_pos hN) true, by
+  refine ⟨⟨0, _, rfl, spatial_pre asm _, rfl, rfl, rfl, two_pos⟩,
+      gaussIn_conc asm 0 (fun _ hN => wdim_pos hN) true, by
       simp [StepNode.missing, StepNode.live, gaussStepCert, DCert.changed, spatialWNode, spatialWitness], ?_⟩
   obtain ⟨c, hc, hch, hhi, hlo⟩ := StepNode.certify_of (n := spatialWNode) (d := d) (cs := [gaussIn true])
     (k := (1, some ((1 - 1 / 2) * 1), 1)) (f := Exp.one) (ch := gaussCh) rfl rfl (by decide +kernel)
@@ -107,7 +110,8 @@ theorem keymask_step_witness :
         (.ok (gaussIn true)) ∧
       keymaskWNode.missing d [gaussIn true] = none ∧
       ∃ c, keymaskWNode.certify d [gaussIn true] = some c ∧ c.2.chans = gaussCh ∧ c.2.hi = 2 := by
-  refine ⟨⟨⟨0, _, rfl, ⟨_, _, fun N => Fin.castAdd ⌈N⌉₊, rfl, rfl, rfl, fun _ => Fin.castAdd_injective _ _,
+  refine ⟨⟨⟨0, _, rfl, ⟨_, _, fun N => Fin.castAdd ⌈N⌉₊, rfl, rfl, rfl, fun _ =>
+      Fin.castAdd_injective _ _,
     fun N hN => ⟨wdim_pos hN, by push_cast; linarith⟩, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩,
     gaussStep_changeMeas 0 0 _ true⟩, gaussIn_conc asm 0 (fun _ hN => Nat.add_pos_left (wdim_pos hN) _) true, by
       simp [StepNode.missing, StepNode.live, gaussStepCert, DCert.changed, keymaskWNode, keymaskWitness], ?_⟩
@@ -129,9 +133,11 @@ theorem rope_step_witness :
       StepConc wA (fun _ => 1) asm witnessSrc gaussianEntries (gaussStep 0 (fun N => ⌈N⌉₊ * (1 + 1)) true)
         (.ok (gaussIn true)) ∧
       ropeWNode.missing d [gaussIn true] = none ∧
-      ∃ c, ropeWNode.certify d [gaussIn true] = some c ∧ c.2.chans = gaussCh ∧ c.2.hi = 1 ∧ c.2.lo = some 1 := by
+      ∃ c, ropeWNode.certify d [gaussIn true] = some c ∧ c.2.chans = gaussCh ∧ c.2.hi = 1 ∧ c.2.lo = some 1 :=
+          by
   refine ⟨⟨⟨0, _, rfl, ⟨_, fun N => ⌈N⌉₊, fun _ => 1, fun _ => finProdFinEquiv.symm, fun _ => 10000,
-    fun _ p => p + 1, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩, le_rfl, gaussStep_changeMeas 0 0 _ true⟩,
+    fun _ p => p + 1, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩, le_rfl,
+        gaussStep_changeMeas 0 0 _ true⟩,
     gaussIn_conc asm 0 (fun _ hN => Nat.mul_pos (wdim_pos hN) two_pos) true, by
       simp [StepNode.missing, StepNode.live, gaussStepCert, DCert.changed, ropeWNode, ropeWitness], ?_⟩
   obtain ⟨c, hc, hch, hhi, hlo⟩ := StepNode.certify_of (n := ropeWNode) (d := d) (cs := [gaussIn true])
@@ -169,7 +175,8 @@ noncomputable def concatWNode (k : ℕ) : StepNode WΩ :=
     κΔ := Pre.concatκΔ stepCatParts 3 7 1, orderGap := Pre.concatGap stepCatOp }
 
 /-- `Pre.concatStep` holds for `concatWNode k` at every order `k > 0` (the gap is the transfer's, not a hypothesis). -/
-theorem concat_step_pre {k : ℕ} (hk : 0 < k) (ins : List (ℕ × Tensor WΩ)) (hd : ins.map (·.2.dim) = stepCatParts.map (·.d)) :
+theorem concat_step_pre {k : ℕ} (hk : 0 < k) (ins : List (ℕ × Tensor WΩ)) (hd : ins.map (·.2.dim)
+    = stepCatParts.map (·.d)) :
     Pre.concatStep stepCatParts (Mlp2.width 1) 3 7 1 wA (fun _ => 1) asm witnessSrc d (concatWNode k) gaussianEntries U
       ins (fun N => 3 * ⌈N⌉₊ + 1) := by
   refine ⟨⟨fun N => Fin.cast (stepCatParts_sum N), hd, by simpa using congrArg List.length hd, rfl, stepCatOp_dom,

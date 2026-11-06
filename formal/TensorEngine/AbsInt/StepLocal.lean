@@ -19,7 +19,8 @@ variable {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx}
 theorem changeNode_some {vs : List ChangeVal} {f : Exp} {ch : Option Exp × Option Exp × Option Exp × Option Exp}
     (h : (changeNode op inputs p ctx).rule vs = some (f, ch)) :
     (forwardNode op inputs p ctx).rule (vs.map (·.1)) = some f ∧ ∃ tS tL tP tG de,
-      (deltaChannels op (vs.map (·.1)) (vs.map (·.2.1)) (vs.map (·.2.2.1)) (vs.map (·.2.2.2.1)) (vs.map (·.2.2.2.2))
+      (deltaChannels op (vs.map (·.1)) (vs.map (·.2.1)) (vs.map (·.2.2.1)) (vs.map (·.2.2.2.1))
+          (vs.map (·.2.2.2.2))
         p ctx).run {} = .ok ((tS, tL, tP, tG), de) ∧ ch = (maxList tS, maxList tL, maxList tP, maxList tG) := by
   simp only [changeNode] at h
   cases hf : (forward op (vs.map (·.1)) p ctx).run {} with
@@ -141,7 +142,8 @@ theorem chanSum_shift {c c0 : DCert} (g : Exp → Exp) (s : ℝ) (hg : ∀ e, va
     the new threshold, the channels' scale multiplied by `G N`. -/
 theorem dconc_mul {μ : Measure Ω} {t t' : Tensor Ω} {c0 c : DCert} (F G : ℝ → ℝ) (a b : ℝ)
     (h0 : DConc A r asm μ t c0) (hord : c.order = c0.order) (hst : ∀ s ∈ c0.stated, s ∈ c.stated)
-    (hN0 : c0.N0 ≤ c.N0) (hhi : c.hi = a * c0.hi) (hlo : ∀ l, c.lo = some l → ∃ l0, c0.lo = some l0 ∧ l = b * l0)
+    (hN0 : c0.N0 ≤ c.N0) (hhi : c.hi = a * c0.hi)
+        (hlo : ∀ l, c.lo = some l → ∃ l0, c0.lo = some l0 ∧ l = b * l0)
     (hb : c.lo.isSome → 0 < b) (hdm : ∀ N ω, dmom c0.order t' N ω = F N * dmom c0.order t N ω)
     (hcs : ∀ N : ℝ, 1 ≤ N → chanSum A r c N = G N * chanSum A r c0 N)
     (hF : ∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → 0 ≤ F N ∧ F N ≤ a * G N ∧ (c.lo.isSome → b * G N ≤ F N)) :
@@ -218,9 +220,11 @@ theorem dconc_one {μ : Measure Ω} {t t' : Tensor Ω} {c0 c : DCert} (h0 : DCon
 
 omit [MeasurableSpace Ω] in
 /-- The change channels of a one-input node whose change rule maps each channel by `g`. -/
-theorem step_chans {n : StepNode Ω} {c0 : StepCert} {f : Exp} {ch : Option Exp × Option Exp × Option Exp × Option Exp}
+theorem step_chans {n : StepNode Ω} {c0 : StepCert} {f : Exp}
+    {ch : Option Exp × Option Exp × Option Exp × Option Exp}
     (g : Exp → Exp) (he : n.rule.rule [c0.val] = some (f, ch))
-    (hd : ∀ (a b c e : Option Exp), ∃ de, (deltaChannels n.op.op [c0.1.exp] [a] [b] [c] [e] n.op.p n.op.ctx).run {} =
+    (hd : ∀ (a b c e : Option Exp), ∃ de,
+        (deltaChannels n.op.op [c0.1.exp] [a] [b] [c] [e] n.op.p n.op.ctx).run {} =
       .ok (((a.map g).toList, (b.map g).toList, (c.map g).toList, (e.map g).toList), de)) :
     ch = (c0.2.chans.1.map g, c0.2.chans.2.1.map g, c0.2.chans.2.2.1.map g, c0.2.chans.2.2.2.map g) := by
   obtain ⟨-, tS, tL, tP, tG, de, hdc, rfl⟩ := changeNode_some he
@@ -244,7 +248,8 @@ theorem claimX_chans {n : StepNode Ω} {c0 : StepCert} {f : Exp}
 /-- The change constants `passκΔ`: the input's change certificate holds of a change of the same moments (at every
     order) and the same channels' scale. -/
 theorem dconc_pass {d : UpdateDecl} {μ : Measure Ω} {n : StepNode Ω} {t t' : Tensor Ω} {c0 : StepCert}
-    {ch : Option Exp × Option Exp × Option Exp × Option Exp} {k : ℝ × Option ℝ × ℝ} (hκΔ : n.κΔ = Pre.passκΔ)
+    {ch : Option Exp × Option Exp × Option Exp × Option Exp} {k : ℝ × Option ℝ × ℝ}
+        (hκΔ : n.κΔ = Pre.passκΔ)
     (hk : n.κΔ d [c0] = some k) (hd0 : DConc A r asm μ t c0.2)
     (hord0 : c0.2.changed → c0.2.order = n.needs) (hneeds : n.needs = n.order) (hpos : 0 < n.order)
     (hdm : ∀ k N ω, dmom k t' N ω = dmom k t N ω) (g : Exp → Exp) (hg : ∀ e, val A r (g e) = val A r e)

@@ -67,8 +67,8 @@ theorem zero_kindSound : KindSound "zero" (Pre.zeroTensor (Ω := Ω)) := by
   exact concF_zero (fun N ω i => by simp [hexec]) (by simp [Cert.of, hκ, Pre.zeroκ])
     (by simp [Cert.of, hκ, Pre.zeroκ]) (by simp [Cert.of, hlaw, Pre.zeroLaw])
 
-/-- **A zero-initialised `linear`** (`σ` absent, weights `≡ 0`): the executed `Ops.linear` output is zero, so whatever
-    the rule's exponent (its zero-init branch reads the grown part), it is within upper constant 0. -/
+/-- **A zero-initialised `linear`** (`σ` absent, weights `≡ 0`): the executed `Ops.linear` output is zero, so
+    whatever the rule's exponent (its zero-init branch reads the grown part), it is within upper constant 0. -/
 theorem linearZero_kindSound : KindSound "linear" (Pre.linearZero (Ω := Ω)) := by
   intro A r _ asm S n μ ins od _ ⟨d, v, mu, g, kf, W, hd, hv, _, hexec, hW, hκ, hlaw⟩ cs c hcs _ hc
   obtain ⟨c0, e, -, -, -, rfl⟩ := certify_one hd hv hcs hc
@@ -145,7 +145,8 @@ theorem continuous_rope (base : ℝ) (t h : ℕ) (f : Fin (h + h)) :
   · simp only [Ops.rope_right]
     fun_prop
 
-/-- A rotation of a pair at most doubles its entry fourth moment: `u⁴ + w⁴ ≤ (u² + w²)² = (a² + b²)² ≤ 2 (a⁴ + b⁴)`. -/
+/-- A rotation of a pair at most doubles its entry fourth moment: `u⁴ + w⁴ ≤ (u² + w²)² = (a² + b²)² ≤
+    2 (a⁴ + b⁴)`. -/
 theorem rot_pow_four_le (a b c s : ℝ) (h : c ^ 2 + s ^ 2 = 1) :
     (a * c - b * s) ^ 4 + (a * s + b * c) ^ 4 ≤ 2 * (a ^ 4 + b ^ 4) := by
   have huw : (a * c - b * s) ^ 2 + (a * s + b * c) ^ 2 = a ^ 2 + b ^ 2 := by linear_combination (a ^ 2 + b ^ 2) * h
@@ -168,7 +169,8 @@ theorem sum_rows {od P h : ℕ} (ix : Fin od ≃ Fin P × Fin (h + h)) (F : Fin 
 
 /-- The executed RoPE of the rows of `x` (laid out by `ix`, row `p` at position `t p`): its sum of squares is `x`'s
     and its sum of fourth powers at most twice `x`'s. -/
-theorem rope_sums {od P h : ℕ} (ix : Fin od ≃ Fin P × Fin (h + h)) (base : ℝ) (t : Fin P → ℕ) (x : ℕ → ℝ) :
+theorem rope_sums {od P h : ℕ} (ix : Fin od ≃ Fin P × Fin (h + h)) (base : ℝ) (t : Fin P → ℕ)
+    (x : ℕ → ℝ) :
     let y : ℕ → ℝ := fun i => if hi : i < od then Ops.rope base (t (ix ⟨i, hi⟩).1) h
       (fun f => x (ix.symm ((ix ⟨i, hi⟩).1, f))) (ix ⟨i, hi⟩).2 else 0
     ∑ i ∈ Finset.range od, y i ^ 2 = ∑ i ∈ Finset.range od, x i ^ 2 ∧
@@ -195,7 +197,8 @@ theorem rope_kindSound : KindSound "rope" (Pre.ropeRows (Ω := Ω)) := by
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   have hval := copy_rule_val (A := A) (r := r) (Or.inr (Or.inl hkind)) hng he
   simp only [hv, hexec, List.map_cons, List.map_nil, List.headD_cons]
-  set w : ℝ → Ω → ℕ → ℝ := fun N ω i => if hi : i < od N then Ops.rope (base N) (t N (ix N ⟨i, hi⟩).1) (h N)
+  set w : ℝ → Ω → ℕ → ℝ := fun N ω i =>
+      if hi : i < od N then Ops.rope (base N) (t N (ix N ⟨i, hi⟩).1) (h N)
     (fun f => v N ω ((ix N).symm ((ix N ⟨i, hi⟩).1, f))) (ix N ⟨i, hi⟩).2 else 0 with hw
   have hsums := fun N ω => rope_sums (ix N) (base N) (t N) (v N ω)
   have hms : ∀ N ω, ms (od N) (w N ω) = ms (od N) (v N ω) := fun N ω => by
@@ -267,13 +270,15 @@ theorem keymask_kindSound (a : ℝ) : KindSound "keymask" (Pre.keymaskVisible a 
   have ha : 0 ≤ a := by
     obtain ⟨h1, h2⟩ := hsz 1 le_rfl
     exact nonneg_of_mul_nonneg_left ((Nat.cast_nonneg _).trans h2) (Nat.cast_pos.mpr h1)
-  have hle : ∀ k : ℕ, Even k → ∀ N : ℝ, 1 ≤ N → ∀ ω, (∑ i ∈ Finset.range (od N), w N ω i ^ k) / od N ≤
+  have hle : ∀ k : ℕ, Even k → ∀ N : ℝ, 1 ≤ N →
+      ∀ ω, (∑ i ∈ Finset.range (od N), w N ω i ^ k) / od N ≤
       a * ((∑ j ∈ Finset.range (d N), v N ω j ^ k) / d N) := fun k hk N hN ω => by
     obtain ⟨hod, had⟩ := hsz N hN
     rw [Finset.sum_range]
     simp only [hw, Fin.is_lt, ↓reduceDIte, Fin.eta, Ops.reindex]
     exact avg_inj_le (σ N) (hσ N) hod had (fun j => v N ω j ^ k) fun j => hk.pow_nonneg _
-  have hdom : ∀ {f g : Ω → ℝ}, Integrable g μ → AEStronglyMeasurable f μ → (∀ ω, 0 ≤ f ω) → (∀ ω, f ω ≤ a * g ω) →
+  have hdom : ∀ {f g : Ω → ℝ}, Integrable g μ → AEStronglyMeasurable f μ → (∀ ω, 0 ≤ f ω) →
+      (∀ ω, f ω ≤ a * g ω) →
       Integrable f μ ∧ ∫ ω, f ω ∂μ ≤ a * ∫ ω, g ω ∂μ := fun hg hf h0 hle' =>
     have hI := (hg.const_mul a).mono' hf (Filter.Eventually.of_forall fun ω => by
       rw [Real.norm_of_nonneg (h0 ω)]
@@ -343,7 +348,8 @@ theorem gather_avg {od d K P : ℕ} {S c' : ℝ} (hod : od = K * d + P) (hpos : 
 
 /-- The lower constant of `spatialκ`: `(1 − πhi) lo` where the rule's exponent is the input's, or `πlo c²` where a
     constant is inserted and the input's exponent is nonpositive. -/
-theorem spatialκ_lo {πlo πhi c l : ℝ} {ins : Bool} {c0 : Cert} (h : (Pre.spatialκ πlo πhi c ins [c0]).2.1 = some l) :
+theorem spatialκ_lo {πlo πhi c l : ℝ} {ins : Bool} {c0 : Cert}
+    (h : (Pre.spatialκ πlo πhi c ins [c0]).2.1 = some l) :
     (∃ l0, c0.lo = some l0 ∧ l = (1 - πhi) * l0 ∧ (ins = false ∨ Exp.one.le c0.exp = true)) ∨
       (l = πlo * c ^ 2 ∧ ins = true ∧ c0.exp.le Exp.one = true) := by
   simp only [Pre.spatialκ] at h
@@ -353,11 +359,11 @@ theorem spatialκ_lo {πlo πhi c l : ℝ} {ins : Bool} {c0 : Cert} (h : (Pre.sp
   · exact Or.inr ⟨(Option.some.inj h).symm, by revert h1; cases ins <;> simp, h2⟩
 
 /-- **`spatial_transform`** executed as constant padding and nearest resizing (`Ops.reindex` of the input with the pad
-    constant `c` appended, every entry read `K` times, the copies a fraction `q = K d / od ∈ [1 − πhi, 1 − πlo]`):
-    `E avg_k = q E avg_k(x) + (1 − q) c^k` exactly, so the output holds the rule's exponent (`x`, or `max(x, 0)` when a
-    nonzero constant is inserted) with upper constant `hi + πhi c²`, the lower constant `(1 − πhi) lo` where the rule's
-    exponent is the input's and `πlo c²` where it is 0 (`spatialκ`); its entry fourth moment is at most the input's
-    effective one plus `πhi c⁴`; the sources are the input's. -/
+    constant `c` appended, every entry read `K` times, the copies a fraction `q = K d / od ∈ [1 − πhi, 1 −
+    πlo]`): `E avg_k = q E avg_k(x) + (1 − q) c^k` exactly, so the output holds the rule's exponent (`x`, or
+    `max(x, 0)` when a nonzero constant is inserted) with upper constant `hi + πhi c²`, the lower constant
+    `(1 − πhi) lo` where the rule's exponent is the input's and `πlo c²` where it is 0 (`spatialκ`); its entry
+    fourth moment is at most the input's effective one plus `πhi c⁴`; the sources are the input's. -/
 theorem spatial_kindSound (πlo πhi c : ℝ) :
     KindSound "spatial_transform" (Pre.spatialPad πlo πhi c (Ω := Ω)) := by
   intro A r hr asm S n μ ins od hkind hpre cs c' hcs _ hc
@@ -378,7 +384,8 @@ theorem spatial_kindSound (πlo πhi c : ℝ) :
     obtain ⟨hod, h1, h2⟩ := hsz N hN
     have hp : (0 : ℝ) < od N := Nat.cast_pos.mpr hod
     exact ⟨(le_div_iff₀ hp).mpr h1, (div_le_iff₀ hp).mpr h2⟩
-  have havg : ∀ k : ℕ, 0 < k → ∀ N : ℝ, 1 ≤ N → ∀ ω, (∑ i ∈ Finset.range (od N), w N ω i ^ k) / od N =
+  have havg : ∀ k : ℕ, 0 < k → ∀ N : ℝ, 1 ≤ N →
+      ∀ ω, (∑ i ∈ Finset.range (od N), w N ω i ^ k) / od N =
       q N * ((∑ j ∈ Finset.range (d N), v N ω j ^ k) / d N) + (1 - q N) * c ^ k := fun k hk N hN ω => by
     have hsum := sum_gather (σ N) (hK N)
       fun y => Ops.concat2 (fun t : Fin (d N) => v N ω t) (fun _ : Fin 1 => c) y ^ k
@@ -401,7 +408,8 @@ theorem spatial_kindSound (πlo πhi c : ℝ) :
       Integrable (fun ω => (∑ j ∈ Finset.range (d N), v N ω j ^ k) / d N) μ →
       Integrable (fun ω => (∑ i ∈ Finset.range (od N), w N ω i ^ k) / od N) μ ∧
       ∫ ω, (∑ i ∈ Finset.range (od N), w N ω i ^ k) / od N ∂μ =
-        q N * ∫ ω, (∑ j ∈ Finset.range (d N), v N ω j ^ k) / d N ∂μ + (1 - q N) * c ^ k := fun k hk N hN hI => by
+        q N * ∫ ω, (∑ j ∈ Finset.range (d N), v N ω j ^ k) / d N ∂μ + (1 - q N) * c ^ k :=
+            fun k hk N hN hI => by
     simp only [havg k hk N hN]
     refine ⟨(hI.const_mul _).add (integrable_const _), ?_⟩
     rw [integral_add (hI.const_mul _) (integrable_const _), integral_const_mul, integral_const]
@@ -480,7 +488,8 @@ theorem spatial_kindSound (πlo πhi c : ℝ) :
     have h1 := mul_le_mul_of_nonneg_right (by linarith : q N ≤ 1) h40
     have h2 := mul_le_mul_of_nonneg_right (by linarith : 1 - q N ≤ πhi) (by positivity : (0 : ℝ) ≤ c ^ 4)
     refine ⟨hI, hq4.trans_le ?_⟩
-    calc q N * ∫ ω, ms4 (d N) (v N ω) ∂μ + (1 - q N) * c ^ 4 ≤ M * N ^ (4 * val A r c0.exp) + πhi * c ^ 4 := by
+    calc q N * ∫ ω, ms4 (d N) (v N ω) ∂μ + (1 - q N) * c ^ 4
+          ≤ M * N ^ (4 * val A r c0.exp) + πhi * c ^ 4 := by
           linarith
       _ ≤ (M + πhi * c ^ 4) * N ^ (4 * val A r e) :=
           add_const_le_rpow hN (by linarith) (m4_nonneg hl4 hM) (mul_nonneg hπhi (by positivity))

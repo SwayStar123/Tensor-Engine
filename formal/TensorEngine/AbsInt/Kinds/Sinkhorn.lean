@@ -1,7 +1,7 @@
 /- Local soundness of `sinkhorn` at init under `Pre.sinkhornFixed`: the executed entries lie in (0, 1]
-   (`sinkhorn_exec_defect`); when `2 eps (n + eps) ≤ 1` every column sum of the executed `Ops.sinkhorn` is ≥ 1/2 (its
-   last step normalises columns, and every column sum before it is ≥ eps), so each matrix's squares sum to ≥ 1/4
-   (Cauchy–Schwarz per column) and ms(P) ≥ 1/(4 n²) for every draw and any logits. -/
+   (`sinkhorn_exec_defect`); when `2 eps (n + eps) ≤ 1` every column sum of the executed `Ops.sinkhorn` is ≥ 1/2
+   (its last step normalises columns, and every column sum before it is ≥ eps), so each matrix's squares sum to
+   ≥ 1/4 (Cauchy–Schwarz per column) and ms(P) ≥ 1/(4 n²) for every draw and any logits. -/
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Sinkhorn
 import TensorEngine.OpsReal.SinkhornFacts
@@ -107,7 +107,8 @@ theorem sinkhorn_colsum_half (heps : 0 ≤ eps) (hsmall : 2 * eps * (n + eps) �
   exact (cols_colsum heps hy hyS j).1
 
 /-- With `2 eps (n + eps) ≤ 1` the executed Sinkhorn's squares sum to at least 1/4 (Cauchy–Schwarz per column). -/
-theorem sinkhorn_sum_sq (hn : 1 ≤ n) (heps : 0 ≤ eps) (hsmall : 2 * eps * (n + eps) ≤ 1) (Z : Fin n → Fin n → ℝ) :
+theorem sinkhorn_sum_sq (hn : 1 ≤ n) (heps : 0 ≤ eps) (hsmall : 2 * eps * (n + eps) ≤ 1)
+    (Z : Fin n → Fin n → ℝ) :
     1 / 4 ≤ ∑ i, ∑ j, Ops.sinkhorn iters eps Z i j ^ 2 := by
   have hn0 : (0 : ℝ) < n := by exact_mod_cast hn
   have hcol : ∀ j, 1 / (4 * n) ≤ ∑ i, Ops.sinkhorn iters eps Z i j ^ 2 := fun j => by
@@ -145,7 +146,8 @@ theorem sinkhornExec_ms_le (heps : 0 ≤ eps) (N : ℝ) (ω : Ω) (x : ℕ → �
   have hP : ∀ l ∈ Finset.range (d N), 0 ≤ sinkhornExec n iters eps d B ix N ω [x] l ∧
       sinkhornExec n iters eps d B ix N ω [x] l ≤ 1 := fun l hl => by
     have hl' := Finset.mem_range.mp hl
-    obtain ⟨h0, h1⟩ := sinkhorn_entry_mem (iters := iters) heps (fun i j => x (ix N (((ix N).symm ⟨l, hl'⟩).1, i, j)))
+    obtain ⟨h0, h1⟩ := sinkhorn_entry_mem (iters := iters) heps
+        (fun i j => x (ix N (((ix N).symm ⟨l, hl'⟩).1, i, j)))
       ((ix N).symm ⟨l, hl'⟩).2.1 ((ix N).symm ⟨l, hl'⟩).2.2
     simp only [sinkhornExec, hl', dite_true]
     exact ⟨h0.le, h1⟩
@@ -155,14 +157,16 @@ theorem sinkhornExec_ms_le (heps : 0 ≤ eps) (N : ℝ) (ω : Ω) (x : ℕ → �
       · simp [h0]
       rw [div_le_one (Nat.cast_pos.mpr h0)]
       calc ∑ l ∈ Finset.range (d N), sinkhornExec n iters eps d B ix N ω [x] l ^ k
-          ≤ ∑ _l ∈ Finset.range (d N), (1 : ℝ) := Finset.sum_le_sum fun l hl => pow_le_one₀ (hP l hl).1 (hP l hl).2
+          ≤ ∑ _l ∈ Finset.range (d N), (1 : ℝ) := Finset.sum_le_sum fun l hl =>
+              pow_le_one₀ (hP l hl).1 (hP l hl).2
         _ = d N := by simp
   exact ⟨hc 2, hc 4⟩
 
 omit [MeasurableSpace Ω] in
 /-- With `2 eps (n + eps) ≤ 1` the executed batch has `ms(P) ≥ 1/(4 n²)`, every draw and any logits. -/
 theorem sinkhornExec_ms_lower (hn : 1 ≤ n) (heps : 0 ≤ eps) (hsmall : 2 * eps * (n + eps) ≤ 1) {N : ℝ}
-    (hB : 0 < B N) (ω : Ω) (x : ℕ → ℝ) : 1 / (4 * n ^ 2) ≤ ms (d N) (sinkhornExec n iters eps d B ix N ω [x]) := by
+    (hB : 0 < B N) (ω : Ω) (x : ℕ → ℝ) : 1 / (4 * n ^ 2) ≤ ms (d N)
+        (sinkhornExec n iters eps d B ix N ω [x]) := by
   have hn0 : (0 : ℝ) < n := by exact_mod_cast hn
   have hd : (d N : ℝ) = B N * (n * n) := by
     have := Fintype.card_congr (ix N)
@@ -203,13 +207,15 @@ theorem sinkhorn_kindSound (n iters : ℕ) (eps : ℝ) :
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   have hv0 : val A r e = 0 := by rw [sinkhorn_rule_val hk hng hs he, hs0, neg_zero]
   simp only [hv, hexec, List.map_cons, List.map_nil]
-  have hasm0 : (∀ t ∈ (Cert.of e (nd.κ [c0]) (nd.stated ++ c0.stated).eraseDups (nd.law [c0]) (nd.deps [c0])).stated,
+  have hasm0 : (∀ t ∈ (Cert.of e (nd.κ [c0]) (nd.stated ++ c0.stated).eraseDups (nd.law [c0])
+      (nd.deps [c0])).stated,
       asm t) → ∀ t ∈ c0.stated, asm t := fun hasm t ht => hasm t (stated_sub (List.Subset.refl _) t ht)
   have hle := fun N ω => sinkhornExec_ms_le (iters := iters) (ix := ix) heps N ω (z N ω)
   have hn0 : (0 : ℝ) < n := by exact_mod_cast hn
   refine ⟨fun hasm => ?_, fun hasm => ?_⟩
   · obtain ⟨-, -, hm⟩ := h0.2 (hasm0 hasm)
-    have hint : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (od N) (sinkhornExec n iters eps od B ix N ω [z N ω])) μ :=
+    have hint : ∀ N : ℝ, 1 ≤ N →
+        Integrable (fun ω => ms (od N) (sinkhornExec n iters eps od B ix N ω [z N ω])) μ :=
       fun N hN => (integrable_const (1 : ℝ)).mono'
         (measurable_ms (measurable_sinkhornExec (hm N hN))).aestronglyMeasurable
         (Filter.Eventually.of_forall fun ω => by rw [Real.norm_of_nonneg (ms_nonneg _ _)]; exact (hle N ω).1)
@@ -232,11 +238,13 @@ theorem sinkhorn_kindSound (n iters : ℕ) (eps : ℝ) :
         _ ≤ _ := integral_mono (integrable_const _) (hint N hN) fun ω =>
           sinkhornExec_ms_lower hn heps hsmall (hB N hN) ω (z N ω)
   · obtain ⟨-, dd, hm⟩ := h0.2 (hasm0 hasm)
-    refine ⟨⟨fun M hM N hN _ => ?_, fun T hT => by simp [Cert.of, hlaw] at hT, fun _ h => by simp [Cert.of, hlaw] at h⟩,
+    refine ⟨⟨fun M hM N hN _ => ?_, fun T hT => by simp [Cert.of, hlaw] at hT, fun _ h =>
+        by simp [Cert.of, hlaw] at h⟩,
       nd.facts_of_outMeas (outMeas_one fun N _ hx => measurable_sinkhornExec hx) (.cons ⟨dd, hm⟩ .nil)⟩
     simp only [Cert.of, hlaw, Option.some.injEq] at hM
     subst hM
-    refine ⟨(integrable_const (1 : ℝ)).mono' (measurable_ms4 (measurable_sinkhornExec (hm N hN))).aestronglyMeasurable
+    refine ⟨(integrable_const (1 : ℝ)).mono'
+        (measurable_ms4 (measurable_sinkhornExec (hm N hN))).aestronglyMeasurable
       (Filter.Eventually.of_forall fun ω => by rw [Real.norm_of_nonneg (ms4_nonneg _ _)]; exact (hle N ω).2), ?_⟩
     simp only [Cert.of, hv0, mul_zero, Real.rpow_zero, mul_one]
     calc ∫ ω, ms4 (od N) (sinkhornExec n iters eps od B ix N ω [z N ω]) ∂μ ≤ ∫ _ω, (1 : ℝ) ∂μ :=

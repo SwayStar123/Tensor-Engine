@@ -36,7 +36,8 @@ theorem offset_terms (hk : op.kind = "offset") (hng : pretrainedShape p = false)
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
   exact hmax
 
-/-- The engine's `bias` / `score_bias` exponent (claims.ADD_FORWARD with `b` the random part σ): the max of `x`, `σ`. -/
+/-- The engine's `bias` / `score_bias` exponent (claims.ADD_FORWARD with `b` the random part σ): the max of `x`,
+    `σ`. -/
 theorem bias_terms (hk : op.kind = "bias" ∨ op.kind = "score_bias") {σ : Exp} {mu g : Option Exp}
     (hp : p = some ⟨some σ, mu, g⟩) (hng : pretrainedShape p = false) {x m : Exp}
     (h : (forwardNode op inputs p ctx).rule [x] = some m) : maxList [one.add x, one.add σ] = some m := by
@@ -58,7 +59,8 @@ theorem ems_add_orth {μ : Measure Ω} [IsProbabilityMeasure μ] {d : ℕ} {a b 
     (ha : ∀ j < d, MemLp (fun ω => a ω j) 2 μ) (hb : ∀ j < d, MemLp (fun ω => b ω j) 2 μ)
     (hab : ∀ j < d, ∫ ω, a ω j * b ω j ∂μ = 0) :
     Integrable (fun ω => ms d fun j => Ops.biasAdd (a ω j) (b ω j)) μ ∧
-      ∫ ω, ms d (fun j => Ops.biasAdd (a ω j) (b ω j)) ∂μ = ∫ ω, ms d (a ω) ∂μ + ∫ ω, ms d (b ω) ∂μ := by
+      ∫ ω, ms d (fun j => Ops.biasAdd (a ω j) (b ω j)) ∂μ = ∫ ω, ms d (a ω) ∂μ + ∫ ω,
+          ms d (b ω) ∂μ := by
   let _ : MeasureSpace Ω := ⟨μ⟩
   have : IsProbabilityMeasure (volume : Measure Ω) := (inferInstance : IsProbabilityMeasure μ)
   have hz : ∀ j < d, Integrable (fun ω => Ops.biasAdd (a ω j) (b ω j) ^ 2) μ := fun j hj =>
@@ -102,14 +104,16 @@ theorem add_orth_kindSound : KindSound "add" (Pre.addOrthogonal (Ω := Ω)) := b
   | false =>
     have hc' : ({ n with κ := addκ A r } : Node Ω).certify [ca, cb] = n.certify [ca, cb] := by
       simp [Node.certify, Node.fresh, Node.rule, Node.stated, Node.deps, hκ, addOrthκ, ho]
-    exact add_kindSound A r hr asm S { n with κ := addκ A r } μ ins od hk ⟨va, vb, hdims, hvals, hex, rfl, hlaw, hng⟩
+    exact add_kindSound A r hr asm S { n with κ := addκ A r } μ ins od hk
+        ⟨va, vb, hdims, hvals, hex, rfl, hlaw, hng⟩
       [ca, cb] c hcs hm (hc'.trans hc)
   | true =>
   subst hcdef
   obtain ⟨Da, Db, hDa, hDb, hD, hg⟩ := Cert.orth_spec ho
   have hmax := add_terms hk hng hrule
   have hget : ∀ z, get e z = max (get ca.exp z) (get cb.exp z) := fun z => by simp [maxList_pair hmax z]
-  have hexec : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun N ω j => Ops.biasAdd (va N ω j) (vb N ω j) := by
+  have hexec : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun N ω j => Ops.biasAdd (va N ω j) (vb N ω j) :=
+      by
     funext N ω j
     simp [hex, hvals, addExec]
   rw [hexec]
@@ -121,7 +125,8 @@ theorem add_orth_kindSound : KindSound "add" (Pre.addOrthogonal (Ω := Ω)) := b
     obtain ⟨lb, db, mb⟩ := h2.2 sb
     rw [hDa] at da
     rw [hDb] at db
-    have horth : ∀ N : ℝ, 1 ≤ N → max ca.N0 cb.N0 ≤ N → ∀ j < od N, ∫ ω, va N ω j * vb N ω j ∂μ = 0 := by
+    have horth : ∀ N : ℝ, 1 ≤ N → max ca.N0 cb.N0 ≤ N →
+        ∀ j < od N, ∫ ω, va N ω j * vb N ω j ∂μ = 0 := by
       intro N hN hN0 j hj
       refine integral_mul_eq_zero_of_indep ((indepFun_of_disjoint hS hD (da N hN) (db N hN)).comp
         (measurable_pi_apply (⟨j, hj⟩ : Fin (od N))) (measurable_pi_apply (⟨j, hj⟩ : Fin (od N))))
@@ -239,7 +244,8 @@ theorem fresh_one {n : Node Ω} {p : String} (hsrc : n.op.src = some [p]) {c : C
     lower constants' sum, beyond max(N0_x, N0). No law; sources `p` and the input's. -/
 theorem biasAdd_kindSound {kind : String} (hkind : kind = "bias" ∨ kind = "score_bias") (C : DrawConsts) :
     KindSound kind (Pre.biasRandom C (Ω := Ω)) := by
-  intro A r hr asm S n μ ins od hk ⟨v, σ, mu, g, p, B, hd, hv, hp, hpn, hng, hex, hκ, hlaw, hS, hμ, hsLo, hB, hBm⟩
+  intro A r hr asm S n μ ins od hk
+      ⟨v, σ, mu, g, p, B, hd, hv, hp, hpn, hng, hex, hκ, hlaw, hS, hμ, hsLo, hB, hBm⟩
     cs c hcs _ hc
   have hk' : n.op.op.kind = "bias" ∨ n.op.op.kind = "score_bias" := hk ▸ hkind
   have hsrc : n.op.src = some [p] := by
@@ -247,13 +253,15 @@ theorem biasAdd_kindSound {kind : String} (hkind : kind = "bias" ∨ kind = "sco
   obtain ⟨cx, e, ⟨hcx, hfx⟩, he, hfresh, rfl⟩ := certify_one hd hv hcs hc
   obtain ⟨D, hD, hpD⟩ := fresh_one hsrc hfresh
   have hmax := bias_terms hk' hp hng he
-  have hexec : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun N ω j => Ops.biasAdd (v N ω j) (B N ω j) := by
+  have hexec : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun N ω j => Ops.biasAdd (v N ω j) (B N ω j) :=
+      by
     funext N ω j
     simp [hex, hv, biasExec]
   rw [hexec]
   have hasm0 : (∀ s ∈ (n.stated ++ cx.stated).eraseDups, asm s) → ∀ s ∈ cx.stated, asm s := fun hasm s hs =>
     hasm s (stated_sub (List.Subset.refl _) s hs)
-  have hBl2 : ∀ N : ℝ, 1 ≤ N → ∀ j < od N, MemLp (fun ω => B N ω j) 2 μ := fun N hN j hj => ((hB N hN).2 j hj).1
+  have hBl2 : ∀ N : ℝ, 1 ≤ N → ∀ j < od N, MemLp (fun ω => B N ω j) 2 μ := fun N hN j hj =>
+      ((hB N hN).2 j hj).1
   have hBmeas : ∀ N : ℝ, 1 ≤ N → Measurable fun ω (j : Fin (od N)) => B N ω j := fun N hN =>
     (hB N hN).1.mono ((hS N).1 p) le_rfl
   refine ⟨fun hasm => ?_, fun hasm => ?_⟩

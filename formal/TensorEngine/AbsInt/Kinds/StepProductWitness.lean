@@ -33,7 +33,8 @@ theorem gaussIn4_conc (asm : String → Prop) (k : ℕ) {d : ℝ → ℕ} (hd : 
     StepConc wA (fun _ => 1) asm witnessSrc gaussianEntries (gaussStep k d true) (.ok gaussIn4) :=
   gaussStep_conc asm k hd four_pos gaussian_abs_pow_four three_pos true
 
-theorem gaussStep_aesm (k : ℕ) (d : ℝ → ℕ) {t : ℕ × Tensor WΩ} (ht : t.2 = gaussStep k d true) (N : ℝ) (j : ℕ) :
+theorem gaussStep_aesm (k : ℕ) (d : ℝ → ℕ) {t : ℕ × Tensor WΩ} (ht : t.2 = gaussStep k d true) (N : ℝ)
+    (j : ℕ) :
     AEStronglyMeasurable (fun ω => t.2.vt N ω j) gaussianEntries :=
   ht ▸ (measurable_gaussStep_vt k d true N j).aestronglyMeasurable
 
@@ -42,7 +43,8 @@ def pDecl (p : String) : UpdateDecl :=
   ⟨fun q k => if q = p ∧ k = 4 then some (Mlp2.width (-1), 3) else none, fun _ _ => none⟩
 
 /-- The witness update: `sz N` iid N(0, N⁻²) entries for each parameter (`gaussRow 4`, independent of the inputs). -/
-noncomputable def gUpdate (sz : ℝ → ℕ) : Update WΩ := ⟨fun _ => sz, fun _ => gaussRow 4 fun N => N ^ (-1 : ℝ)⟩
+noncomputable def gUpdate (sz : ℝ → ℕ) : Update WΩ :=
+    ⟨fun _ => sz, fun _ => gaussRow 4 fun N => N ^ (-1 : ℝ)⟩
 
 theorem gUpdate_sat (p : String) {sz : ℝ → ℕ} (hsz : ∀ N : ℝ, 1 ≤ N → 0 < sz N) :
     (pDecl p).MomentSat wA (fun _ => 1) gaussianEntries (gUpdate sz) := by
@@ -62,7 +64,8 @@ theorem gUpdate_sat (p : String) {sz : ℝ → ℕ} (hsz : ∀ N : ℝ, 1 ≤ N 
 
 theorem gUpdate_aesm (sz : ℝ → ℕ) (p : String) (N : ℝ) (j : ℕ) :
     AEStronglyMeasurable (fun ω => (gUpdate sz).val p N ω j) gaussianEntries :=
-  (measurable_pi_iff.mp (measurable_gaussRow 4 (fun N => N ^ (-1 : ℝ)) N (n := j + 1)) ⟨j, j.lt_succ_self⟩).aestronglyMeasurable
+  (measurable_pi_iff.mp (measurable_gaussRow 4 (fun N => N ^ (-1 : ℝ)) N (n := j + 1)) ⟨j,
+      j.lt_succ_self⟩).aestronglyMeasurable
 
 theorem sqrt_nine : √(9 : ℝ) = 3 := by
   rw [show (9 : ℝ) = 3 * 3 by norm_num]
@@ -131,7 +134,8 @@ theorem lerpDet_step_witness (asm : String → Prop) :
     ⟨_, _, Exp.one, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, inferInstance, zero_le_one, fun N _ _ _ _ => by
       simp [val_one]⟩,
     ⟨inferInstance, rfl, rfl, rfl, rfl, fun t ht N j _ => ?_, fun N _ _ => ⟨rfl, gUpdate_aesm _ _ N⟩⟩,
-    fun _ => (mul_one _).symm, rfl, rfl⟩, gUpdate_sat _ fun _ _ => one_pos, gaussIn4_conc asm 0 fun _ hN => wdim_pos hN,
+    fun _ => (mul_one _).symm, rfl, rfl⟩, gUpdate_sat _ fun _ _ => one_pos, gaussIn4_conc asm 0 fun _ hN =>
+        wdim_pos hN,
     gaussIn4_conc asm 2 fun _ hN => wdim_pos hN, ?_, ?_⟩
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
     rcases ht with rfl | rfl
@@ -189,7 +193,8 @@ theorem lerp_step_witness (asm : String → Prop) :
   · simp [StepNode.missing, StepNode.live, lerpWNode, gaussStepCert, DCert.changed, pDecl]
   · obtain ⟨c, hc, hch, hhi, -⟩ := StepNode.certify_of (n := lerpWNode) (d := pDecl "W_h2")
       (cs := [gaussIn4, gaussIn4])
-      (k := (7 * (1 * √3 + 1 * √(3 * 3) + 1 * √(3 * 3) + √(3 * 3) + √(3 * 3) + 1 * √(3 * 3) + 1 * √(3 * 3)), none,
+      (k := (7 * (1 * √3 + 1 * √(3 * 3) + 1 * √(3 * 3) + √(3 * 3) + √(3 * 3) + 1 * √(3 * 3) + 1 *
+          √(3 * 3)), none,
         max (max (max 1 1) (max 1 1)) 1)) (f := Mlp2.width 1) (ch := (some (Mlp2.width (1/2)), none, none, none))
       rfl (by simp [lerpWNode, Pre.lerpκΔ, Cert.m4e, pDecl, gaussStepCert, gaussRowCert, chanCount, chanList])
       (by decide +kernel)
@@ -212,7 +217,8 @@ noncomputable def shortconvWNode : StepNode WΩ :=
     with `hi = 3 · 2² · 3 √(3 · 3) = 108`. -/
 theorem shortconv_step_witness (asm : String → Prop) :
     Pre.shortconvStep ⟨1, 1, 2, 1⟩ 3 1 wA (fun _ => 1) asm witnessSrc (pDecl "W_h1") shortconvWNode gaussianEntries
-        (gUpdate fun N => ⌈N⌉₊ * 2) [(0, gaussStep 0 (fun N => 2 * 2 * ⌈N⌉₊) true)] (fun N => 2 * 2 * ⌈N⌉₊) ∧
+        (gUpdate fun N => ⌈N⌉₊ * 2) [(0, gaussStep 0 (fun N => 2 * 2 * ⌈N⌉₊) true)]
+            (fun N => 2 * 2 * ⌈N⌉₊) ∧
       (pDecl "W_h1").MomentSat wA (fun _ => 1) gaussianEntries (gUpdate fun N => ⌈N⌉₊ * 2) ∧
       StepConc wA (fun _ => 1) asm witnessSrc gaussianEntries (gaussStep 0 (fun N => 2 * 2 * ⌈N⌉₊) true)
         (.ok gaussIn4) ∧
@@ -220,7 +226,8 @@ theorem shortconv_step_witness (asm : String → Prop) :
       ∃ c, shortconvWNode.certify (pDecl "W_h1") [gaussIn4] = some c ∧
         c.2.chans = (some (Mlp2.width (-1)), none, none, none) ∧ c.2.hi = 108 := by
   have h4 : ∀ N : ℝ, 1 ≤ N → 0 < 2 * 2 * ⌈N⌉₊ := fun N hN => Nat.mul_pos (by norm_num) (wdim_pos hN)
-  refine ⟨⟨0, gaussStep 0 (fun N => 2 * 2 * ⌈N⌉₊) true, Mlp2.width (-1/2), Mlp2.width (-1), "W_h1", fun _ => 2,
+  refine ⟨⟨0, gaussStep 0 (fun N => 2 * 2 * ⌈N⌉₊) true, Mlp2.width (-1/2), Mlp2.width (-1), "W_h1", fun _ =>
+      2,
     fun _ => 2, fun N => ⌈N⌉₊, fun _ => 2, seqLayout, scW0, rfl, shortconv_pre asm _,
     ⟨inferInstance, rfl, rfl, rfl, rfl, fun t ht N j _ => by
       rcases List.mem_singleton.mp ht with rfl

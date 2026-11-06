@@ -26,7 +26,8 @@ def maxN0 : List Cert → ℝ
   | _ => 0
 
 /-- The executed `mul` op: entrywise `Ops.mulElem` of its first two inputs (`torch_ops`' `a * b`). -/
-def mulExec : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun _ _ xs j => Ops.mulElem (xs.getD 0 0 j) (xs.getD 1 0 j)
+def mulExec : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun _ _ xs j =>
+    Ops.mulElem (xs.getD 0 0 j) (xs.getD 1 0 j)
 
 /-- The product of two inputs of the output's size, any joint law: no pretrained part, executed as `mulExec`,
     constants upper `√(M_a M_b)` beyond the inputs' thresholds, no law fact, missing without both inputs' `m4e`. -/
@@ -44,10 +45,12 @@ structure ContractConsts where
 /-- `torch_ops.contract` per block: score `ixO (g, q, k)` is `Ops.contract kf` of `a`'s rows `ixA (g, q, ·)` and
     `b`'s rows `ixB (g, k, ·)` (zero past the `od` scores). -/
 def contractScores {G Tq Tk d dA dB od : ℕ} (ixA : Fin G × Fin Tq × Fin d ≃ Fin dA)
-    (ixB : Fin G × Fin Tk × Fin d ≃ Fin dB) (ixO : Fin G × Fin Tq × Fin Tk ≃ Fin od) (kf : ℝ) (a b : ℕ → ℝ) :
+    (ixB : Fin G × Fin Tk × Fin d ≃ Fin dB) (ixO : Fin G × Fin Tq × Fin Tk ≃ Fin od) (kf : ℝ)
+        (a b : ℕ → ℝ) :
     ℕ → ℝ := fun i =>
   if h : i < od then
-    Ops.contract kf (fun q c => a (ixA ((ixO.symm ⟨i, h⟩).1, q, c))) (fun k c => b (ixB ((ixO.symm ⟨i, h⟩).1, k, c)))
+    Ops.contract kf (fun q c => a (ixA ((ixO.symm ⟨i, h⟩).1, q, c)))
+        (fun k c => b (ixB ((ixO.symm ⟨i, h⟩).1, k, c)))
       (ixO.symm ⟨i, h⟩).2.1 (ixO.symm ⟨i, h⟩).2.2
   else 0
 
@@ -65,10 +68,12 @@ def contractExec (G Tq Tk d dA dB od : ℝ → ℕ) (ixA : ∀ N, Fin (G N) × F
     and `C.N0`, no law fact, missing without both inputs' `m4e`. -/
 def contractCoherent (C : ContractConsts) : Precond Ω := fun A r _ _ n _ ins od =>
   ∃ G Tq Tk d dA dB ixA ixB ixO kf va vb o k, ins.dims = [dA, dB] ∧ ins.vals = [va, vb] ∧
-    pretrainedShape n.op.p = false ∧ (n.op.op.sameInputs = true ∨ initCoherent n.op.op n.op.ctx.assumptions = true) ∧
+    pretrainedShape n.op.p = false ∧
+        (n.op.op.sameInputs = true ∨ initCoherent n.op.op n.op.ctx.assumptions = true) ∧
     n.op.op.over = some o ∧ n.op.ctx.factor = some k ∧ n.exec = contractExec G Tq Tk d dA dB od ixA ixB ixO kf ∧
     n.κ = (fun cs => (C.kHi * C.Cd ^ 2 * m4Prod cs, none, max (maxN0 cs) C.N0)) ∧ n.law = (fun _ => {}) ∧
     n.missingFact = needsM4e "contract" ∧
-    ∀ N : ℝ, 1 ≤ N → C.N0 ≤ N → (d N : ℝ) ≤ C.Cd * N ^ Exp.val A r o ∧ kf N ^ 2 ≤ C.kHi * N ^ (2 * Exp.val A r k)
+    ∀ N : ℝ, 1 ≤ N → C.N0 ≤ N → (d N : ℝ) ≤ C.Cd * N ^ Exp.val A r o ∧
+        kf N ^ 2 ≤ C.kHi * N ^ (2 * Exp.val A r k)
 
 end TensorEngine.AbsInt.Pre

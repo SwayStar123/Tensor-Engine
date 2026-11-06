@@ -23,14 +23,17 @@ noncomputable def termsLo (ts : List Term) : Option ℝ :=
   if (termsDom ts).any (·.2.2.isSome) then some ((termsDom ts).map (·.2.2.getD 0)).sum else none
 
 /-- The constants of a sum of terms: the sum of the upper constants, `termsLo`, the threshold `N0`. -/
-noncomputable def termsκ (ts : List Term) (N0 : ℝ) : ℝ × Option ℝ × ℝ := ((ts.map (·.2.1)).sum, termsLo ts, N0)
+noncomputable def termsκ (ts : List Term) (N0 : ℝ) : ℝ × Option ℝ × ℝ :=
+    ((ts.map (·.2.1)).sum, termsLo ts, N0)
 
 
-theorem Within.mono_N0 {hi N0 N0' : ℝ} {lo : Option ℝ} {s q : ℝ → ℝ} (h : Within hi lo N0 s q) (hN : N0 ≤ N0') :
+theorem Within.mono_N0 {hi N0 N0' : ℝ} {lo : Option ℝ} {s q : ℝ → ℝ} (h : Within hi lo N0 s q)
+    (hN : N0 ≤ N0') :
     Within hi lo N0' s q :=
   ⟨h.1, fun N hN1 hN0 => h.2 N hN1 (hN.trans hN0)⟩
 
-theorem forall₂_exists_left {α β : Type*} {R : α → β → Prop} {l₁ : List α} {l₂ : List β} (h : List.Forall₂ R l₁ l₂)
+theorem forall₂_exists_left {α β : Type*} {R : α → β → Prop} {l₁ : List α} {l₂ : List β}
+    (h : List.Forall₂ R l₁ l₂)
     {a : α} (ha : a ∈ l₁) : ∃ b ∈ l₂, R a b := by
   induction h with
   | nil => simp at ha
@@ -44,7 +47,8 @@ theorem forall₂_exists_left {α β : Type*} {R : α → β → Prop} {l₁ : L
     those of the rule's terms `es`, whose max is `m`), nonnegative, summing to `qz` beyond `N0`: `qz` lies within the
     sum of the upper constants and the dominant terms' lower constants at `m`. -/
 theorem within_terms (hr : ∀ a, 0 ≤ r a) {es : List Exp} {m : Exp} (hmax : maxList es = some m) {N0 : ℝ}
-    {qz : ℝ → ℝ} (ts : List (Term × (ℝ → ℝ))) (hes : List.Forall₂ (fun t e => ∀ z, get t.1.1 z = get e z) ts es)
+    {qz : ℝ → ℝ} (ts : List (Term × (ℝ → ℝ)))
+        (hes : List.Forall₂ (fun t e => ∀ z, get t.1.1 z = get e z) ts es)
     (hq : ts.Forall fun t => Within t.1.2.1 t.1.2.2 N0 (fun N => N ^ (2 * val A r t.1.1)) t.2)
     (h0 : ts.Forall fun t => ∀ N : ℝ, 1 ≤ N → N0 ≤ N → 0 ≤ t.2 N)
     (hsum : ∀ N : ℝ, 1 ≤ N → N0 ≤ N → qz N = (ts.map fun t => t.2 N).sum) :
@@ -109,7 +113,8 @@ theorem within_terms (hr : ∀ a, 0 ≤ r a) {es : List Exp} {m : Exp} (hmax : m
   exact hu.trans (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN (by linarith [hup t ht])) hhi)
 
 /-- A weighted average within the weights' bounds. -/
-theorem sum_weighted {d : ℕ} {s β : ℕ → ℝ} {L U : ℝ} (hβ : ∀ j < d, 0 ≤ β j) (hs : ∀ j < d, L ≤ s j ∧ s j ≤ U) :
+theorem sum_weighted {d : ℕ} {s β : ℕ → ℝ} {L U : ℝ} (hβ : ∀ j < d, 0 ≤ β j)
+    (hs : ∀ j < d, L ≤ s j ∧ s j ≤ U) :
     L * ((∑ j ∈ Finset.range d, β j) / d) ≤ (∑ j ∈ Finset.range d, s j * β j) / d ∧
       (∑ j ∈ Finset.range d, s j * β j) / d ≤ U * ((∑ j ∈ Finset.range d, β j) / d) := by
   rw [← mul_div_assoc, ← mul_div_assoc, Finset.mul_sum, Finset.mul_sum]
@@ -181,7 +186,8 @@ theorem le_foldr_max (cs : List Cert) (N0 : ℝ) : N0 ≤ cs.foldr (fun (c : Cer
 
 
 /-- A bound `m ≤ C N^(2v)` with `m > 0` along the ray beyond some threshold forces `v ≥ 0`. -/
-theorem exp_nonneg_of_lower {v C m N0 : ℝ} (hm : 0 < m) (h : ∀ N : ℝ, 1 ≤ N → N0 ≤ N → m ≤ C * N ^ (2 * v)) :
+theorem exp_nonneg_of_lower {v C m N0 : ℝ} (hm : 0 < m)
+    (h : ∀ N : ℝ, 1 ≤ N → N0 ≤ N → m ≤ C * N ^ (2 * v)) :
     0 ≤ v := by
   by_contra hv
   replace hv := not_le.mp hv

@@ -13,7 +13,8 @@ noncomputable def gaussianEntries : Measure (ℕ × ℕ → ℝ) := Measure.infi
 
 instance : IsProbabilityMeasure gaussianEntries := by unfold gaussianEntries; infer_instance
 
-theorem coord_hasLaw (q : ℕ × ℕ) : HasLaw (fun ω : ℕ × ℕ → ℝ => ω q) (gaussianReal 0 1) gaussianEntries :=
+theorem coord_hasLaw (q : ℕ × ℕ) : HasLaw (fun ω : ℕ × ℕ → ℝ => ω q)
+    (gaussianReal 0 1) gaussianEntries :=
   ⟨(measurable_pi_apply q).aemeasurable, Measure.infinitePi_map_eval _ q⟩
 
 theorem coord_iIndep : iIndepFun (fun q (ω : ℕ × ℕ → ℝ) => ω q) gaussianEntries :=
@@ -27,11 +28,13 @@ def coordSigma {ι : Type*} (B : Set ι) : MeasurableSpace (ι → ℝ) :=
 theorem measurable_coordSigma {ι : Type*} {B : Set ι} {q : ι} (hq : q ∈ B) :
     Measurable[coordSigma B] fun ω : ι → ℝ => ω q :=
   (comap_measurable _).mono
-    (le_iSup₂ (f := fun q (_ : q ∈ B) => MeasurableSpace.comap (fun ω : ι → ℝ => ω q) inferInstance) q hq) le_rfl
+    (le_iSup₂ (f := fun q (_ : q ∈ B) => MeasurableSpace.comap (fun ω : ι → ℝ => ω q) inferInstance) q hq)
+        le_rfl
 
 /-- **Disjoint coordinate blocks of independent coordinates are a source model**: source `l` at `N` draws the
     coordinates `B l N`. -/
-theorem sources_of_blocks {ι : Type*} {μ : Measure (ι → ℝ)} (hind : iIndepFun (fun q (ω : ι → ℝ) => ω q) μ)
+theorem sources_of_blocks {ι : Type*} {μ : Measure (ι → ℝ)}
+    (hind : iIndepFun (fun q (ω : ι → ℝ) => ω q) μ)
     (B : String → ℝ → Set ι) (hB : ∀ N l l', l ≠ l' → Disjoint (B l N) (B l' N)) :
     Sources (fun l N => coordSigma (B l N)) μ := by
   have hle : ∀ q, MeasurableSpace.comap (fun ω : ι → ℝ => ω q) inferInstance ≤
@@ -70,8 +73,8 @@ theorem onesCert_conc (asm : String → Prop) (S : String → ℝ → Measurable
   constCert_conc asm S one_pos (fun N hN => ms_const (ceil_ne_zero hN) 1 |>.trans (one_pow 2))
     fun N hN => by simp [ms4, ceil_ne_zero hN]
 
-/-- The witnesses' source blocks: `W_h1` draws the rows below `⌈N⌉`, `W_h2` the next `⌈N⌉`, `input` (a random graph
-    input) the rest; no other source draws. -/
+/-- The witnesses' source blocks: `W_h1` draws the rows below `⌈N⌉`, `W_h2` the next `⌈N⌉`, `input` (a
+    random graph input) the rest; no other source draws. -/
 def witnessBlocks (l : String) (N : ℝ) : Set (ℕ × ℕ) :=
   if l = "W_h1" then {q | q.1 < ⌈N⌉₊} else if l = "W_h2" then {q | ⌈N⌉₊ ≤ q.1 ∧ q.1 < 2 * ⌈N⌉₊}
   else if l = "input" then {q | 2 * ⌈N⌉₊ ≤ q.1} else ∅

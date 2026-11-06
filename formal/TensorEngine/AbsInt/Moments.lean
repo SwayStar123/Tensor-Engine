@@ -9,7 +9,8 @@ open MeasureTheory ProbabilityTheory
 variable {Ω : Type*} [MeasurableSpace Ω]
 
 /-- A sum over `range d` is `d` times its mean. -/
-theorem mul_sum_div (d : ℕ) (f : ℕ → ℝ) : (d : ℝ) * ((∑ j ∈ Finset.range d, f j) / d) = ∑ j ∈ Finset.range d, f j := by
+theorem mul_sum_div (d : ℕ) (f : ℕ → ℝ) : (d : ℝ) *
+    ((∑ j ∈ Finset.range d, f j) / d) = ∑ j ∈ Finset.range d, f j := by
   rcases Nat.eq_zero_or_pos d with rfl | hd
   · simp
   · exact mul_div_cancel₀ _ (by positivity)
@@ -27,7 +28,8 @@ theorem sum_member {G n d : ℕ} (ix : Fin G × Fin n ≃ Fin d) (f : Fin d → 
   rw [← Fintype.sum_prod_type' (f := fun g l => f (ix (g, l))), Equiv.sum_comp ix f]
 
 /-- A Gaussian mixture is centred. -/
-theorem integral_gaussMix_eq_zero {μ : Measure Ω} {X : Ω → ℝ} {ρ : Measure NNReal} (h : HasLaw X (gaussMix ρ) μ) :
+theorem integral_gaussMix_eq_zero {μ : Measure Ω} {X : Ω → ℝ} {ρ : Measure NNReal}
+    (h : HasLaw X (gaussMix ρ) μ) :
     ∫ ω, X ω ∂μ = 0 := by
   have hn := hasLaw_gaussMix_const_mul h (-1)
   have hρ : (ρ.map fun v => ((-1 : ℝ) ^ 2).toNNReal * v) = ρ := by simp
@@ -39,14 +41,17 @@ theorem integral_gaussMix_eq_zero {μ : Measure Ω} {X : Ω → ℝ} {ρ : Measu
 
 /-- Independent entries one of them centred are orthogonal. -/
 theorem integral_mul_eq_zero_of_indep {μ : Measure Ω} {X Y : Ω → ℝ} (h : IndepFun X Y μ)
-    (hX : AEStronglyMeasurable X μ) (hY : AEStronglyMeasurable Y μ) (h0 : ∫ ω, X ω ∂μ = 0 ∨ ∫ ω, Y ω ∂μ = 0) :
+    (hX : AEStronglyMeasurable X μ) (hY : AEStronglyMeasurable Y μ)
+        (h0 : ∫ ω, X ω ∂μ = 0 ∨ ∫ ω, Y ω ∂μ = 0) :
     ∫ ω, X ω * Y ω ∂μ = 0 := by
   rw [h.integral_fun_mul_eq_mul_integral hX hY]
   rcases h0 with h0 | h0 <;> simp [h0]
 
 /-- The expected mean square is the average of the entries' second moments. -/
-theorem ms_integral {μ : Measure Ω} {d : ℕ} {v : Ω → ℕ → ℝ} (h : ∀ j < d, Integrable (fun ω => v ω j ^ 2) μ) :
-    Integrable (fun ω => ms d (v ω)) μ ∧ ∫ ω, ms d (v ω) ∂μ = (∑ j ∈ Finset.range d, ∫ ω, v ω j ^ 2 ∂μ) / d := by
+theorem ms_integral {μ : Measure Ω} {d : ℕ} {v : Ω → ℕ → ℝ}
+    (h : ∀ j < d, Integrable (fun ω => v ω j ^ 2) μ) :
+    Integrable (fun ω => ms d (v ω)) μ ∧
+        ∫ ω, ms d (v ω) ∂μ = (∑ j ∈ Finset.range d, ∫ ω, v ω j ^ 2 ∂μ) / d := by
   have hint : ∀ j ∈ Finset.range d, Integrable (fun ω => v ω j ^ 2) μ := fun j hj => h j (Finset.mem_range.mp hj)
   refine ⟨(integrable_finsetSum _ hint).div_const _, ?_⟩
   simp only [ms]
@@ -60,20 +65,24 @@ theorem measurable_entry {m : MeasurableSpace Ω} {d : ℕ} {v : Ω → ℕ → 
 
 omit [MeasurableSpace Ω] in
 /-- A measurable map applied entrywise to a vector measurable for `m` is measurable for `m`. -/
-theorem measurable_comp_vec {m : MeasurableSpace Ω} {φ : ℝ → ℝ} (hφ : Measurable φ) {d : ℕ} {x : Ω → ℕ → ℝ}
+theorem measurable_comp_vec {m : MeasurableSpace Ω} {φ : ℝ → ℝ} (hφ : Measurable φ) {d : ℕ}
+    {x : Ω → ℕ → ℝ}
     (hm : Measurable[m] fun ω (j : Fin d) => x ω j) : Measurable[m] fun ω (j : Fin d) => φ (x ω j) :=
   measurable_pi_iff.mpr fun j => hφ.comp ((measurable_pi_apply j).comp hm)
 
 /-- Tensors of disjoint sources are independent (`Sources`). -/
 theorem indepFun_of_disjoint {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω} (hS : Sources S μ) {N : ℝ}
-    {Da Db : List String} (hD : ∀ l ∈ Da, l ∉ Db) {β γ : Type*} [MeasurableSpace β] [MeasurableSpace γ] {f : Ω → β}
-    {g : Ω → γ} (hf : Measurable[⨆ l ∈ Da, S l N] f) (hg : Measurable[⨆ l ∈ Db, S l N] g) : IndepFun f g μ := by
+    {Da Db : List String} (hD : ∀ l ∈ Da, l ∉ Db) {β γ : Type*} [MeasurableSpace β] [MeasurableSpace γ]
+        {f : Ω → β}
+    {g : Ω → γ} (hf : Measurable[⨆ l ∈ Da, S l N] f)
+        (hg : Measurable[⨆ l ∈ Db, S l N] g) : IndepFun f g μ := by
   rw [IndepFun_iff_Indep]
   exact indep_of_indep_of_le ((hS N).2 {l | l ∈ Da} {l | l ∈ Db} (Set.disjoint_left.mpr hD)) hf.comap_le hg.comap_le
 
 /-- A function of source `p` and one of the sources `D ∌ p` are independent (`indepFun_of_disjoint`, `[p]`). -/
 theorem indepFun_of_sources {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω} (hS : Sources S μ) {N : ℝ}
-    {p : String} {D : List String} (hp : p ∉ D) {β γ : Type*} [MeasurableSpace β] [MeasurableSpace γ] {f : Ω → β}
+    {p : String} {D : List String} (hp : p ∉ D) {β γ : Type*} [MeasurableSpace β] [MeasurableSpace γ]
+        {f : Ω → β}
     {g : Ω → γ} (hf : Measurable[S p N] f) (hg : Measurable[⨆ l ∈ D, S l N] g) : IndepFun f g μ :=
   indepFun_of_disjoint hS (Da := [p]) (by simpa using hp)
     (hf.mono (le_iSup₂ (f := fun l (_ : l ∈ [p]) => S l N) p (List.mem_singleton_self p)) le_rfl) hg
@@ -142,7 +151,8 @@ theorem integral_mul_sq_le {μ : Measure Ω} {a b : Ω → ℝ} (ha0 : ∀ ω, 0
     (hab.congr (Filter.Eventually.of_forall fun ω => by simp only [Pi.mul_apply, mul_pow, Real.sq_sqrt (ha0 ω)]))
   have h := integral_mul_le_sqrt (fun ω => Real.sqrt_nonneg _) (fun ω => mul_nonneg (Real.sqrt_nonneg _) (hb0 ω))
     hf hg
-  have e1 : ∀ ω, √(a ω) * (√(a ω) * b ω) = a ω * b ω := fun ω => by rw [← mul_assoc, Real.mul_self_sqrt (ha0 ω)]
+  have e1 : ∀ ω, √(a ω) * (√(a ω) * b ω) = a ω * b ω := fun ω =>
+      by rw [← mul_assoc, Real.mul_self_sqrt (ha0 ω)]
   have e2 : ∀ ω, √(a ω) ^ 2 = a ω := fun ω => Real.sq_sqrt (ha0 ω)
   have e3 : ∀ ω, (√(a ω) * b ω) ^ 2 = a ω * b ω ^ 2 := fun ω => by rw [mul_pow, e2]
   simp only [e1, e2, e3] at h
@@ -172,10 +182,12 @@ theorem ms_mul_le (d : ℕ) (a b : ℕ → ℝ) : ms d (fun i => a i * b i) ≤ 
 /-- Cauchy–Schwarz over the draw: `E[√X √Y] ≤ √(E X) √(E Y)`, the product integrable. -/
 theorem integral_sqrt_mul_le {μ : Measure Ω} {X Y : Ω → ℝ} (hX0 : ∀ ω, 0 ≤ X ω) (hY0 : ∀ ω, 0 ≤ Y ω)
     (hX : Integrable X μ) (hY : Integrable Y μ) :
-    Integrable (fun ω => √(X ω) * √(Y ω)) μ ∧ ∫ ω, √(X ω) * √(Y ω) ∂μ ≤ √(∫ ω, X ω ∂μ) * √(∫ ω, Y ω ∂μ) := by
+    Integrable (fun ω => √(X ω) * √(Y ω)) μ ∧
+        ∫ ω, √(X ω) * √(Y ω) ∂μ ≤ √(∫ ω, X ω ∂μ) * √(∫ ω, Y ω ∂μ) := by
   have hm : ∀ {Z : Ω → ℝ}, Integrable Z μ → AEStronglyMeasurable (fun ω => √(Z ω)) μ := fun hZ =>
     Real.continuous_sqrt.comp_aestronglyMeasurable hZ.aestronglyMeasurable
-  have hL : ∀ {Z : Ω → ℝ}, (∀ ω, 0 ≤ Z ω) → Integrable Z μ → MemLp (fun ω => √(Z ω)) 2 μ := fun hZ0 hZ =>
+  have hL : ∀ {Z : Ω → ℝ}, (∀ ω, 0 ≤ Z ω) → Integrable Z μ → MemLp (fun ω => √(Z ω)) 2 μ :=
+      fun hZ0 hZ =>
     (memLp_two_iff_integrable_sq (hm hZ)).mpr (hZ.congr (ae_of_all _ fun ω => (Real.sq_sqrt (hZ0 ω)).symm))
   refine ⟨((hX.add hY).div_const 2).mono' ((hm hX).mul (hm hY)) (ae_of_all _ fun ω => ?_), ?_⟩
   · rw [Real.norm_eq_abs, abs_of_nonneg (by positivity), Pi.add_apply]

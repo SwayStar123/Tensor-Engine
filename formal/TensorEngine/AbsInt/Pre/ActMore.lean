@@ -38,7 +38,8 @@ noncomputable def actOffsetκ {fn : String} (w : ActOffsetMoments fn) : List Cer
     probability law. -/
 def actOffsetExec {fn : String} (w : ActOffsetMoments fn) : Precond Ω := fun _ _ _ _ n μ ins od =>
   ∃ d x, ins.dims = [d] ∧ ins.vals = [x] ∧ pretrainedShape n.op.p = false ∧ n.op.op.fn = fn ∧
-    n.exec = (fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i)) ∧ n.κ = actOffsetκ w ∧ n.law = (fun _ => {}) ∧ od = d ∧
+    n.exec = (fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i)) ∧ n.κ = actOffsetκ w ∧ n.law = (fun _ => {}) ∧
+        od = d ∧
     IsProbabilityMeasure μ ∧ ∀ N : ℝ, 1 ≤ N → 0 < d N
 
 end TensorEngine.AbsInt.Pre

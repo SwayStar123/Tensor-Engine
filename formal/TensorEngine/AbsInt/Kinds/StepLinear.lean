@@ -134,7 +134,8 @@ theorem linear_step_kindSound (C CΔ : LinearConsts) (two : Bool) :
     all_goals simp at h
   have hst0 : ∀ s ∈ c0.1.stated, asm s := fun s hs => hasm s (stated_sub (List.subset_append_left _ _) s hs)
   obtain ⟨hxint, hxhold⟩ := h0.1 hst0
-  have hfr : ∀ N : ℝ, 1 ≤ N → max c0.1.N0 CΔ.N0 ≤ N → FreshRows μ t.dim od t.v0 (updateRows U p t.dim) u N :=
+  have hfr : ∀ N : ℝ, 1 ≤ N → max c0.1.N0 CΔ.N0 ≤ N →
+      FreshRows μ t.dim od t.v0 (updateRows U p t.dim) u N :=
     fun N hN hN0 => ⟨fun l => memLp_entry (hxint N hN ((le_max_left _ _).trans hN0)) ((h0.2 hst0).2.2 N hN) l.2,
       hrows N hN⟩
   simp only [linear_step_dmom]

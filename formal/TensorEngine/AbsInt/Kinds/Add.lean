@@ -59,7 +59,8 @@ theorem addLo_le {ca cb : Cert} {p : ℝ × ℝ} (h : addLo A r ca cb = some p) 
 theorem addLo_holds {qz qx qy : ℝ → ℝ} {ca cb : Cert} {m : Exp} {l n1 : ℝ} (hr : ∀ a, 0 ≤ r a)
     (hca : Holds A r qx ca) (hcb : Holds A r qy cb) (hhi : 0 ≤ cb.hi) (hl : addLo A r ca cb = some (l, n1))
     (hm : ∀ z, get m z = get ca.exp z)
-    (hz : ∀ N : ℝ, 1 ≤ N → max ca.N0 cb.N0 ≤ N → ∀ s t : ℝ, (s - t) * (t * qx N - s * qy N) ≤ s * t * qz N) :
+    (hz : ∀ N : ℝ, 1 ≤ N → max ca.N0 cb.N0 ≤ N →
+        ∀ s t : ℝ, (s - t) * (t * qx N - s * qy N) ≤ s * t * qz N) :
     0 < l ∧ ∀ N : ℝ, 1 ≤ N → max (max ca.N0 cb.N0) n1 ≤ N → l * N ^ (2 * val A r m) ≤ qz N := by
   have hv : val A r m = val A r ca.exp := by simp [val, hm]
   unfold addLo at hl
@@ -138,8 +139,8 @@ theorem measurable_add_vec {m : MeasurableSpace Ω} {d : ℕ} {x y : Ω → ℕ 
 /-- **The executed sum lies within `add`'s certificate.** Inputs `va, vb` of size `d` with measurable entries and
     mean squares integrable beyond their thresholds, holding `ca, cb`; `m` the engine's exponent for them: the sum
     `va + vb` (`Ops.biasAdd`) has a mean square integrable beyond both and holds the certificate of exponent `m` with
-    `add`'s constants (`addκ`): hi = 2(hi_a + hi_b), and when an input dominates (`addLo`) lo = (√lo_a − √hi_b)² or,
-    by an exponent gap, lo_a/4; N0 = max(N0_a, N0_b) and the gap's threshold. -/
+    `add`'s constants (`addκ`): hi = 2(hi_a + hi_b), and when an input dominates (`addLo`) lo = (√lo_a −
+    √hi_b)² or, by an exponent gap, lo_a/4; N0 = max(N0_a, N0_b) and the gap's threshold. -/
 theorem add_local (hr : ∀ a, 0 ≤ r a) {μ : Measure Ω} {d : ℝ → ℕ} {va vb : ℝ → Ω → ℕ → ℝ} {ca cb : Cert}
     {m : Exp} (st : List String) (hget : ∀ z, get m z = max (get ca.exp z) (get cb.exp z))
     (hma : VecMeas (fun _ => ‹_›) d va) (hmb : VecMeas (fun _ => ‹_›) d vb)
@@ -168,7 +169,8 @@ theorem add_local (hr : ∀ a, 0 ≤ r a) {μ : Measure Ω} {d : ℝ → ℕ} {v
   refine ⟨iz, ?_⟩
   have h0 : ∀ (v : ℝ → Ω → ℕ → ℝ) N, 0 ≤ ∫ ω, ms (d N) (v N ω) ∂μ := fun v N =>
     integral_nonneg fun ω => ms_nonneg _ _
-  have hz : ∀ N : ℝ, 1 ≤ N → max ca.N0 cb.N0 ≤ N → ∀ s t : ℝ, (s - t) * (t * qa N - s * qb N) ≤ s * t * qz N := by
+  have hz : ∀ N : ℝ, 1 ≤ N → max ca.N0 cb.N0 ≤ N →
+      ∀ s t : ℝ, (s - t) * (t * qa N - s * qb N) ≤ s * t * qz N := by
     intro N hN hN0 s t
     obtain ⟨ia', ib'⟩ := iab N hN hN0
     simp only [qa, qb, qz]
@@ -176,7 +178,8 @@ theorem add_local (hr : ∀ a, 0 ≤ r a) {μ : Measure Ω} {d : ℝ → ℕ} {v
       ← integral_const_mul, ← integral_const_mul]
     exact integral_mono (((ia'.const_mul _).sub (ib'.const_mul _)).const_mul _)
       ((iz N hN hN0).const_mul _) fun ω => ms_add_ge _ _ _ s t
-  have hza : ∀ N : ℝ, 1 ≤ N → max cb.N0 ca.N0 ≤ N → ∀ s t : ℝ, (s - t) * (t * qb N - s * qa N) ≤ s * t * qz N :=
+  have hza : ∀ N : ℝ, 1 ≤ N → max cb.N0 ca.N0 ≤ N →
+      ∀ s t : ℝ, (s - t) * (t * qb N - s * qa N) ≤ s * t * qz N :=
     fun N hN hN0 s t => by linarith [hz N hN (by rwa [max_comm]) t s]
   have hia := hca.hi_nonneg (h0 va)
   have hib := hcb.hi_nonneg (h0 vb)

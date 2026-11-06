@@ -19,20 +19,23 @@ variable {A : Finset String} {r : String → ℝ} {op : OpInfo} {ctx : Ctx}
 /-- A rule call that succeeds from any state, emitting only to `prop` / `prop_grown`, whose returned and emitted terms
     satisfy `D`. -/
 def Lands (m : RuleM (List Exp)) (D : List Exp → Prop) : Prop :=
-  ∀ s, ∃ L s' E, m.run s = .ok (L, s') ∧ s'.emits = s.emits ++ E ∧ (∀ q ∈ E, q.1 = "prop" ∨ q.1 = "prop_grown") ∧
+  ∀ s, ∃ L s' E, m.run s = .ok (L, s') ∧ s'.emits = s.emits ++ E ∧
+      (∀ q ∈ E, q.1 = "prop" ∨ q.1 = "prop_grown") ∧
     D (L ++ E.map (·.2))
 
 /-- Some term of `l` has scale at least `s + val z`. -/
 def Dom (A : Finset String) (r : String → ℝ) (l : List Exp) (s : ℝ) (z : Exp) : Prop :=
   ∃ y ∈ l, s + val A r z ≤ val A r y
 
-theorem Dom.mono {l l' : List Exp} (h : ∀ y ∈ l, y ∈ l') {s : ℝ} {z : Exp} (hd : Dom A r l s z) : Dom A r l' s z :=
+theorem Dom.mono {l l' : List Exp} (h : ∀ y ∈ l, y ∈ l') {s : ℝ} {z : Exp}
+    (hd : Dom A r l s z) : Dom A r l' s z :=
   let ⟨y, hy, hle⟩ := hd
   ⟨y, h y hy, hle⟩
 
 /-- Each channel's call `Lands` in its `D`: the four channels' terms together satisfy every `D`. -/
 theorem deltaChannels_lands {xs : List Exp} {dS dL dP dG : List (Option Exp)} {p : Option ParamScales}
-    {DS DL DP DG : List Exp → Prop} (hmono : ∀ D ∈ [DS, DL, DP, DG], ∀ l l', (∀ y ∈ l, y ∈ l') → D l → D l')
+    {DS DL DP DG : List Exp → Prop}
+        (hmono : ∀ D ∈ [DS, DL, DP, DG], ∀ l l', (∀ y ∈ l, y ∈ l') → D l → D l')
     (hS : Lands (delta op xs dS p { ctx with channel := "shared" }) DS)
     (hL : Lands (delta op xs dL (p.map fun q => { q with mu := none }) { ctx with channel := "local" }) DL)
     (hP : Lands (delta op xs dP (p.map fun q => { q with mu := none }) { ctx with channel := "prop" }) DP)
@@ -80,7 +83,8 @@ def chanMu (ch : String) (m : Exp) : Option Exp := if ch = "shared" then some m 
     the update on the input `x` (`mu + x`), and on a change `z` the init weights' `σ + z` and the grown weights'
     `m + z`. -/
 def prodD (A : Finset String) (r : String → ℝ) (x σ m : Exp) (mu o : Option Exp) (l : List Exp) : Prop :=
-  (∀ u ∈ mu.toList, Dom A r l (val A r u) x) ∧ ∀ z ∈ o.toList, Dom A r l (val A r σ) z ∧ Dom A r l (val A r m) z
+  (∀ u ∈ mu.toList, Dom A r l (val A r u) x) ∧ ∀ z ∈ o.toList, Dom A r l (val A r σ) z ∧
+      Dom A r l (val A r m) z
 
 theorem prodD_mono {x σ m : Exp} {mu o : Option Exp} {l l' : List Exp} (h : ∀ y ∈ l, y ∈ l')
     (hd : prodD A r x σ m mu o l) : prodD A r x σ m mu o l' :=
@@ -137,7 +141,8 @@ set_option maxHeartbeats 2000000 in
 /-- `lerp`'s change rule (`LERP_DELTA`) in channel `ch`: the update on the inputs `μ + a`, `μ + b` (shared); for a
     change `z` of `a` the terms `z`, `σ + z`, `m + z`, of `b` the terms `σ + z`, `m + z`. -/
 theorem lerp_lands (hk : op.kind = "lerp") {ch : String}
-    (hch : ch = "shared" ∨ ch = "local" ∨ ch = "prop" ∨ ch = "prop_grown") (xa xb σ m : Exp) (oa ob : Option Exp) :
+    (hch : ch = "shared" ∨ ch = "local" ∨ ch = "prop" ∨ ch = "prop_grown") (xa xb σ m : Exp)
+        (oa ob : Option Exp) :
     Lands (delta op [xa, xb] [oa, ob] (some ⟨some σ, chanMu ch m, some m⟩) { ctx with channel := ch })
       (lerpD A r xa xb σ m (chanMu ch m) oa ob) := by
   intro s
@@ -147,7 +152,8 @@ theorem lerp_lands (hk : op.kind = "lerp") {ch : String}
     emitAll, Env.var, emit, Dom]
   all_goals first
     | (refine ⟨_, _, rfl, [], ?_⟩; simp; done)
-    | (refine ⟨_, _, rfl, _, rfl, ?_⟩; simp [or_and_right, exists_or]; try (rintro _ _ (⟨rfl, -⟩ | ⟨rfl, -⟩) <;> simp))
+    | (refine ⟨_, _, rfl, _, rfl, ?_⟩; simp [or_and_right, exists_or]; try
+        (rintro _ _ (⟨rfl, -⟩ | ⟨rfl, -⟩) <;> simp))
 
 set_option maxHeartbeats 2000000 in
 /-- `shortconv`'s change rule (`SHORTCONV_WINDOW` over the taps, `val kz ≥ 0`) in channel `ch`: the update on the
@@ -190,7 +196,8 @@ theorem shortconv_dom (hk : op.kind = "shortconv") {kz : Exp} (hkz : op.kernel =
 /-- `lerp`'s change rule's terms (`lerp_lands`). -/
 theorem lerp_dom (hk : op.kind = "lerp") {xa xb σ m : Exp} {a1 a2 a3 a4 b1 b2 b3 b4 : Option Exp}
     {tS tL tP tG : List Exp} {de : Effects}
-    (h : (deltaChannels op [xa, xb] [a1, b1] [a2, b2] [a3, b3] [a4, b4] (some ⟨some σ, some m, some m⟩) ctx).run {} =
+    (h : (deltaChannels op [xa, xb] [a1, b1] [a2, b2] [a3, b3] [a4, b4] (some ⟨some σ, some m, some m⟩) ctx).run
+        {} =
       .ok ((tS, tL, tP, tG), de)) :
     (Dom A r (tS ++ tL ++ tP ++ tG) (val A r m) xa ∧ Dom A r (tS ++ tL ++ tP ++ tG) (val A r m) xb) ∧
       (∀ z ∈ [a1, a2, a3, a4].filterMap id, Dom A r (tS ++ tL ++ tP ++ tG) 0 z ∧

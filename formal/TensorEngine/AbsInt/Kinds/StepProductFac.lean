@@ -1,7 +1,8 @@
-/- Moment bounds of products of factors at step t (`Kinds/StepProduct.lean`): `E ms(Σ_k a_k b_k) ≤ T Σ_k √E ms4(a_k)
-   √E ms4(b_k)` (Cauchy–Schwarz over the terms, the entries and the draw), each factor's fourth moment from the
-   declared update, the init weights, an input's order-4 change certificate or its `m4e`, the bound against the
-   output's channels, and the short convolution's windows and taps (`shortconvWindowExec`'s layout). -/
+/- Moment bounds of products of factors at step t (`Kinds/StepProduct.lean`):
+    `E ms(Σ_k a_k b_k) ≤ T Σ_k √E ms4(a_k) √E ms4(b_k)` (Cauchy–Schwarz over the terms, the entries and
+    the draw), each factor's fourth moment from the declared update, the init weights, an input's order-4 change
+    certificate or its `m4e`, the bound against the output's channels, and the short convolution's windows and taps
+    (`shortconvWindowExec`'s layout). -/
 import TensorEngine.AbsInt.Kinds.StepProductRule
 import TensorEngine.AbsInt.StepLocal
 import TensorEngine.AbsInt.Moments
@@ -41,7 +42,8 @@ theorem aesm_sum_div {d : ℕ} {f : Ω → ℕ → ℝ} (h : ∀ i < d, AEStrong
 theorem terms_bound {ι : Type*} (s : Finset ι) {d : ℕ} {a b : ι → Ω → ℕ → ℝ} {Fa Fb : ι → ℝ}
     (h : ∀ k ∈ s, Fac μ d (a k) (Fa k) ∧ Fac μ d (b k) (Fb k)) :
     Integrable (fun ω => ms d (fun i => ∑ k ∈ s, a k ω i * b k ω i)) μ ∧
-      ∫ ω, ms d (fun i => ∑ k ∈ s, a k ω i * b k ω i) ∂μ ≤ s.card * ∑ k ∈ s, √(Fa k) * √(Fb k) := by
+      ∫ ω, ms d (fun i => ∑ k ∈ s, a k ω i * b k ω i) ∂μ ≤ s.card * ∑ k ∈ s, √(Fa k) * √(Fb k) :=
+          by
   have hc := fun k (hk : k ∈ s) => integral_sqrt_mul_le (fun ω => ms4_nonneg d (a k ω))
     (fun ω => ms4_nonneg d (b k ω)) (h k hk).1.2.1 (h k hk).2.2.1
   have hR : Integrable (fun ω => s.card * ∑ k ∈ s, √(ms4 d (a k ω)) * √(ms4 d (b k ω))) μ :=
@@ -77,7 +79,8 @@ theorem Fac.neg {d : ℕ} {a : Ω → ℕ → ℝ} {F : ℝ} (h : Fac μ d a F) 
   ⟨fun i hi => (h.1 i hi).neg, by simpa only [ms4_neg] using h.2.1, by simpa only [ms4_neg] using h.2.2⟩
 
 /-- Deterministic weights with every `w_j² ≤ c` (`0 ≤ c`) as a factor of bound `c²`. -/
-theorem fac_det [IsProbabilityMeasure μ] {d : ℕ} {w : ℕ → ℝ} {c : ℝ} (hw : ∀ j < d, w j ^ 2 ≤ c) (hc : 0 ≤ c) :
+theorem fac_det [IsProbabilityMeasure μ] {d : ℕ} {w : ℕ → ℝ} {c : ℝ} (hw : ∀ j < d, w j ^ 2 ≤ c)
+    (hc : 0 ≤ c) :
     Fac μ d (fun _ => w) (c ^ 2) := by
   have hs : ∑ j ∈ Finset.range d, w j ^ 4 ≤ d * c ^ 2 := by
     calc ∑ j ∈ Finset.range d, w j ^ 4 ≤ ∑ _j ∈ Finset.range d, c ^ 2 := Finset.sum_le_sum fun j hj => by
@@ -114,16 +117,19 @@ theorem fac_init {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {c : Cert} (
   obtain ⟨hint, hhold⟩ := h.1 hasm
   obtain ⟨hlaw, -, hmeas⟩ := h.2 hasm
   obtain ⟨hI, hle⟩ := (m4e_sound hint hhold hlaw).1 M hM N hN hN0
-  exact ⟨fun i hi => ((measurable_pi_apply (⟨i, hi⟩ : Fin (d N))).comp (hmeas N hN)).aestronglyMeasurable, hI, hle⟩
+  exact ⟨fun i hi => ((measurable_pi_apply (⟨i, hi⟩ : Fin (d N))).comp (hmeas N hN)).aestronglyMeasurable, hI,
+      hle⟩
 
 omit [MeasurableSpace Ω] in
-theorem dmom_four (t : Tensor Ω) (N : ℝ) (ω : Ω) : dmom 4 t N ω = ms4 (t.dim N) (fun i => t.vt N ω i - t.v0 N ω i) := by
+theorem dmom_four (t : Tensor Ω) (N : ℝ) (ω : Ω) : dmom 4 t N ω = ms4 (t.dim N)
+    (fun i => t.vt N ω i - t.v0 N ω i) := by
   simp only [dmom, ms4, Even.pow_abs (by decide : Even 4)]
 
 /-- An input's change as a factor: its change certificate at order 4 (`hi_Δ Σ_c N^(4 e_c)`), or zero beyond its
     threshold if unchanged. -/
 theorem fac_change {t : Tensor Ω} {c : DCert} (h : DConc A r asm μ t c) (hord : c.changed → c.order = 4)
-    (hasm : ∀ s ∈ c.stated, asm s) {N : ℝ} (hm : ∀ i < t.dim N, AEStronglyMeasurable (fun ω => t.vt N ω i) μ ∧
+    (hasm : ∀ s ∈ c.stated, asm s) {N : ℝ}
+        (hm : ∀ i < t.dim N, AEStronglyMeasurable (fun ω => t.vt N ω i) μ ∧
       AEStronglyMeasurable (fun ω => t.v0 N ω i) μ) (hN : 1 ≤ N) (hN0 : c.N0 ≤ N) :
     Fac μ (t.dim N) (fun ω i => t.vt N ω i - t.v0 N ω i)
       (c.hi * ((chanList c).map fun e => N ^ (4 * val A r e)).sum) := by
@@ -211,7 +217,8 @@ theorem le_chanSum {c : DCert} {e : Exp} (he : e ∈ chanList c) {N : ℝ} (hN :
 /-- A term `y` of the change rule's channels has `N^(2y)` at most the order-2 certificate's channels' scale. -/
 theorem rpow_le_chanSum_out (hr : ∀ a, 0 ≤ r a) {tS tL tP tG : List Exp} {y : Exp} (hy : y ∈ tS ++ tL ++ tP ++ tG)
     {N : ℝ} (hN : 1 ≤ N) (hi : ℝ) (lo : Option ℝ) (N0 : ℝ) (st : List String) :
-    N ^ (2 * val A r y) ≤ chanSum A r ⟨(maxList tS, maxList tL, maxList tP, maxList tG), 2, hi, lo, N0, st⟩ N := by
+    N ^ (2 * val A r y) ≤ chanSum A r ⟨(maxList tS, maxList tL, maxList tP, maxList tG), 2, hi, lo, N0, st⟩ N :=
+        by
   have key : ∀ t : List Exp, y ∈ t → (∀ mx, maxList t = some mx → mx ∈ chanList
       ⟨(maxList tS, maxList tL, maxList tP, maxList tG), 2, hi, lo, N0, st⟩) →
       N ^ (2 * val A r y) ≤ chanSum A r ⟨(maxList tS, maxList tL, maxList tP, maxList tG), 2, hi, lo, N0, st⟩ N :=
@@ -225,7 +232,8 @@ theorem rpow_le_chanSum_out (hr : ∀ a, 0 ≤ r a) {tS tL tP tG : List Exp} {y 
   simp only [List.mem_append] at hy
   rcases hy with ((hy | hy) | hy) | hy <;> refine key _ hy fun mx hmx => ?_ <;> simp [chanList, hmx]
 
-theorem Dom.le (hr : ∀ a, 0 ≤ r a) {tS tL tP tG : List Exp} {s : ℝ} {z : Exp} (hd : Dom A r (tS ++ tL ++ tP ++ tG) s z)
+theorem Dom.le (hr : ∀ a, 0 ≤ r a) {tS tL tP tG : List Exp} {s : ℝ} {z : Exp}
+    (hd : Dom A r (tS ++ tL ++ tP ++ tG) s z)
     {N : ℝ} (hN : 1 ≤ N) (hi : ℝ) (lo : Option ℝ) (N0 : ℝ) (st : List String) :
     N ^ (2 * (s + val A r z)) ≤
       chanSum A r ⟨(maxList tS, maxList tL, maxList tP, maxList tG), 2, hi, lo, N0, st⟩ N :=
@@ -267,11 +275,13 @@ theorem dconc_upper {t : Tensor Ω} {tS tL tP tG : List Exp} {hi N0 : ℝ} {st :
     ⟨(h hasm N hN hN0).2, fun _ hl => by simp at hl⟩⟩
 
 omit [MeasurableSpace Ω] in
-theorem dmom_two (t : Tensor Ω) (N : ℝ) (ω : Ω) : dmom 2 t N ω = ms (t.dim N) (fun i => t.vt N ω i - t.v0 N ω i) := by
+theorem dmom_two (t : Tensor Ω) (N : ℝ) (ω : Ω) : dmom 2 t N ω = ms (t.dim N)
+    (fun i => t.vt N ω i - t.v0 N ω i) := by
   simp only [dmom, ms, sq_abs]
 
 /-- A factor's bound constant `C` in `C N^x` is nonnegative. -/
-theorem Fac.const_nonneg {d : ℕ} {a : Ω → ℕ → ℝ} {C x N : ℝ} (h : Fac μ d a (C * N ^ x)) (hN : 0 < N) : 0 ≤ C :=
+theorem Fac.const_nonneg {d : ℕ} {a : Ω → ℕ → ℝ} {C x N : ℝ} (h : Fac μ d a (C * N ^ x))
+    (hN : 0 < N) : 0 ≤ C :=
   nonneg_of_mul_nonneg_left ((integral_nonneg fun ω => ms4_nonneg d (a ω)).trans h.2.2) (Real.rpow_pos_of_pos hN _)
 
 /-- Cauchy–Schwarz over `K` taps: `Σ_j √a_j ≤ K √F` when `Σ_j a_j ≤ K F`. -/
@@ -281,7 +291,8 @@ theorem sum_sqrt_le {K : ℕ} {a : ℕ → ℝ} (h0 : ∀ j, 0 ≤ a j) {F : ℝ
   simp only [Finset.card_range, Real.sq_sqrt (h0 _)] at hcs
   calc ∑ j ∈ Finset.range K, √(a j) ≤ √(K * ∑ j ∈ Finset.range K, a j) :=
         Real.le_sqrt_of_sq_le hcs
-    _ ≤ √(K * K * F) := Real.sqrt_le_sqrt (by rw [mul_assoc]; exact mul_le_mul_of_nonneg_left hs (Nat.cast_nonneg _))
+    _ ≤ √(K * K * F) := Real.sqrt_le_sqrt
+        (by rw [mul_assoc]; exact mul_le_mul_of_nonneg_left hs (Nat.cast_nonneg _))
     _ = K * √F := by rw [Real.sqrt_mul (by positivity), Real.sqrt_mul_self (Nat.cast_nonneg _)]
 
 end analysis
@@ -304,7 +315,8 @@ theorem sum_ms4_taps_ix (K : ℕ) (w : ℕ → ℝ) :
     ∑ j ∈ Finset.range K, ms4 (d N) (fun i => if h : i < d N then w (((ix N).symm ⟨i, h⟩).2 * K + j) else 0) ≤
       K * ms4 (Ch N * K) w := by
   have hd : d N = B N * T N * Ch N := by simpa [Fintype.card_prod] using (Fintype.card_congr (ix N)).symm
-  have key : ∀ j, ∑ i ∈ Finset.range (d N), (if h : i < d N then w (((ix N).symm ⟨i, h⟩).2 * K + j) else 0) ^ 4 =
+  have key : ∀ j, ∑ i ∈ Finset.range (d N),
+      (if h : i < d N then w (((ix N).symm ⟨i, h⟩).2 * K + j) else 0) ^ 4 =
       (B N * T N : ℕ) * ∑ c ∈ Finset.range (Ch N), w (c * K + j) ^ 4 := fun j => by
     have := sum_range_layout ix N fun q => w (q.2 * K + j) ^ 4
     simp only [apply_dite (· ^ 4), ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow] at this ⊢
@@ -332,26 +344,30 @@ theorem sum_ms4_taps_ix (K : ℕ) (w : ℕ → ℝ) :
 
 /-- Tap `j`'s zero-padded window of `x` has `ms4` at most `x`'s (each position reads a distinct earlier one). -/
 theorem ms4_window_le (j : ℕ) (x : ℕ → ℝ) :
-    ms4 (d N) (fun i => if h : i < d N then shortconvWindow ix N x ((ix N).symm ⟨i, h⟩).1 ((ix N).symm ⟨i, h⟩).2 j
+    ms4 (d N) (fun i => if h : i < d N then shortconvWindow ix N x ((ix N).symm ⟨i, h⟩).1
+        ((ix N).symm ⟨i, h⟩).2 j
       else 0) ≤ ms4 (d N) x := by
   refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg _)
   have hx : ∑ l ∈ Finset.range (d N), x l ^ 4 =
       ∑ i ∈ Finset.range (d N), (if h : i < d N then x (ix N ((ix N).symm ⟨i, h⟩)) ^ 4 else 0) :=
     Finset.sum_congr rfl fun i hi => by simp [Finset.mem_range.mp hi]
   have hpow : ∀ i, (if h : i < d N then shortconvWindow ix N x ((ix N).symm ⟨i, h⟩).1 ((ix N).symm ⟨i, h⟩).2 j
-      else 0) ^ 4 = if h : i < d N then shortconvWindow ix N x ((ix N).symm ⟨i, h⟩).1 ((ix N).symm ⟨i, h⟩).2 j ^ 4
+      else 0) ^ 4 = if h : i < d N then shortconvWindow ix N x ((ix N).symm ⟨i, h⟩).1
+          ((ix N).symm ⟨i, h⟩).2 j ^ 4
       else 0 := fun i => by split_ifs <;> simp
   simp only [hpow]
   rw [hx, sum_range_layout ix N (fun q => shortconvWindow ix N x q.1 q.2 j ^ 4),
     sum_range_layout ix N (fun q => x (ix N q) ^ 4)]
   set φ : (Fin (B N) × Fin (T N)) × Fin (Ch N) → (Fin (B N) × Fin (T N)) × Fin (Ch N) := fun q =>
     ((q.1.1, ⟨q.1.2 - j, lt_of_le_of_lt (Nat.sub_le _ _) q.1.2.2⟩), q.2)
-  have hw : ∀ q, shortconvWindow ix N x q.1 q.2 j ^ 4 = if j ≤ (q.1.2 : ℕ) then x (ix N (φ q)) ^ 4 else 0 := fun q => by
+  have hw : ∀ q, shortconvWindow ix N x q.1 q.2 j ^ 4 = if j ≤ (q.1.2 : ℕ) then x (ix N (φ q)) ^ 4 else 0 :=
+      fun q => by
     simp only [shortconvWindow, φ]
     split_ifs <;> simp
   simp only [hw]
   rw [← Finset.sum_filter]
-  calc _ = ∑ q ∈ (Finset.univ.filter fun q : (Fin (B N) × Fin (T N)) × Fin (Ch N) => j ≤ (q.1.2 : ℕ)).image φ,
+  calc _ = ∑ q ∈ (Finset.univ.filter
+          fun q : (Fin (B N) × Fin (T N)) × Fin (Ch N) => j ≤ (q.1.2 : ℕ)).image φ,
         x (ix N q) ^ 4 := (Finset.sum_image (f := fun q => x (ix N q) ^ 4) fun q hq q' hq' h => by
           simp only [Finset.coe_filter, Finset.mem_univ, true_and, Set.mem_ofPred_eq] at hq hq'
           simp only [φ, Prod.mk.injEq, Fin.mk.injEq] at h

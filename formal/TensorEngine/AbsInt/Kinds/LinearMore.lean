@@ -34,7 +34,8 @@ theorem grouped_ems {μ : Measure Ω} [IsProbabilityMeasure μ] {G O d od fi : �
   set X : Fin (od N) → Fin (fi N) → Ω → ℝ := fun i l ω => v N ω (ix N (((oix N).symm i).1, l))
   set Y : Fin (od N) → Ω → ℝ := fun i ω =>
     Ops.linear (kf N) (fun (i' : Fin (od N)) (l : Fin (fi N)) => W N ω i' l) (fun l => X i l ω) i
-  have hval : ∀ ω, ms (od N) (groupedExec od fi oix ix kf W N ω [v N ω]) = (∑ i, Y i ω ^ 2) / od N := fun ω => by
+  have hval : ∀ ω, ms (od N) (groupedExec od fi oix ix kf W N ω [v N ω]) = (∑ i, Y i ω ^ 2) / od N := fun ω =>
+      by
     rw [ms, Finset.sum_range]
     simp [groupedExec, Y, X]
   have hX : ∀ i l, MemLp (X i l) 2 μ := fun i l => hx _
@@ -47,7 +48,8 @@ theorem grouped_ems {μ : Measure Ω} [IsProbabilityMeasure μ] {G O d od fi : �
     linear_init_forward_identity_holds (od N) (fi N) (kf N) (s N) (fun i' l ω => W N ω i' l) (X i) i
       (hrow i).1 (hX i) (hrow i).2.1 (hrow i).2.2.1 (hrow i).2.2.2
   set F : Fin (G N) → ℝ := fun g => ∑ l, ∫ ω, v N ω (ix N (g, l)) ^ 2 ∂μ
-  have hsum : ∑ i, ∫ ω, Y i ω ^ 2 ∂μ = kf N ^ 2 * s N ^ 2 * (O N * ∑ j : Fin (d N), ∫ ω, v N ω j ^ 2 ∂μ) := by
+  have hsum : ∑ i, ∫ ω,
+      Y i ω ^ 2 ∂μ = kf N ^ 2 * s N ^ 2 * (O N * ∑ j : Fin (d N), ∫ ω, v N ω j ^ 2 ∂μ) := by
     simp only [hY, X]
     rw [← Equiv.sum_comp (oix N) (fun i => kf N ^ 2 * (s N ^ 2 * F ((oix N).symm i).1)), Fintype.sum_prod_type]
     simp only [Equiv.symm_apply_apply, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
@@ -76,7 +78,8 @@ theorem grouped_ems {μ : Measure Ω} [IsProbabilityMeasure μ] {G O d od fi : �
 omit [MeasurableSpace Ω] in
 /-- The batched grouped op's output is measurable where its rows and its input are (any σ-algebra). -/
 theorem measurable_groupedExec {mΩ : MeasurableSpace Ω} {G O d od fi : ℝ → ℕ}
-    {oix : ∀ N, Fin (G N) × Fin (O N) ≃ Fin (od N)} {ix : ∀ N, Fin (G N) × Fin (fi N) ≃ Fin (d N)} {kf : ℝ → ℝ}
+    {oix : ∀ N, Fin (G N) × Fin (O N) ≃ Fin (od N)} {ix : ∀ N, Fin (G N) × Fin (fi N) ≃ Fin (d N)}
+        {kf : ℝ → ℝ}
     {W : ℝ → Ω → ℕ → ℕ → ℝ} {x : ℝ → Ω → ℕ → ℝ} {N : ℝ}
     (hW : ∀ i < od N, Measurable[mΩ] fun ω (l : Fin (fi N)) => W N ω i l)
     (hx : Measurable[mΩ] fun ω (l : Fin (d N)) => x N ω l) :
@@ -160,7 +163,8 @@ theorem grouped_batched_kindSound (C : LinearConsts) : KindSound "grouped" (grou
 /-- The rule's output exponent for a short convolution with random taps at init: σ + kernel/2 + x
     (claims.SHORTCONV_WINDOW's random-taps term). -/
 theorem shortconv_rule_val {op : OpInfo} (hk : op.kind = "shortconv") {kt : Exp} (hkt : op.kernel = some kt)
-    {js : List ℕ} {σ x e : Exp} {mu g : Option Exp} {ctx : Ctx} (hng : pretrainedShape (some ⟨some σ, mu, g⟩) = false)
+    {js : List ℕ} {σ x e : Exp} {mu g : Option Exp} {ctx : Ctx}
+        (hng : pretrainedShape (some ⟨some σ, mu, g⟩) = false)
     (h : (forwardNode op js (some ⟨some σ, mu, g⟩) ctx).rule [x] = some e) :
     val A r e = val A r σ + val A r kt / 2 + val A r x := by
   obtain ⟨ts, eff, hrun, -, hm⟩ := forwardNode_ok h
@@ -185,7 +189,8 @@ theorem window_sum_bounds {T K : ℕ} (hK : 1 ≤ K) (e : ℕ → ℝ) (he : ∀
   refine ⟨Finset.sum_le_sum fun t _ => ?_, ?_⟩
   · simpa using Finset.single_le_sum (fun j _ => hnn t j) (Finset.mem_univ (⟨0, hK⟩ : Fin K))
   rw [Finset.sum_comm]
-  calc ∑ j : Fin K, ∑ t : Fin T, (if (j : ℕ) ≤ t then e (t - j) else 0) ≤ ∑ _j : Fin K, ∑ t : Fin T, e t := by
+  calc ∑ j : Fin K, ∑ t : Fin T, (if (j : ℕ) ≤ t then e (t - j) else 0) ≤ ∑ _j : Fin K, ∑ t : Fin T,
+      e t := by
         refine Finset.sum_le_sum fun j _ => ?_
         rw [Fin.sum_univ_eq_sum_range (fun t => if (j : ℕ) ≤ t then e (t - j) else 0), Fin.sum_univ_eq_sum_range e,
           ← Finset.sum_filter, show (Finset.range T).filter (fun t => (j : ℕ) ≤ t) = Finset.Ico (j : ℕ) T by
@@ -197,8 +202,10 @@ theorem window_sum_bounds {T K : ℕ} (hK : 1 ≤ K) (e : ℕ → ℝ) (he : ∀
 /-- The short convolution's output mean square at `N`: integrable, and `s² E ms(x) ≤ E ms(y) ≤ s² K E ms(x)`
     (`shortconv_window_identity_holds` per output entry, its taps independent of its window; `window_sum_bounds`). -/
 theorem shortconv_ems {μ : Measure Ω} [IsProbabilityMeasure μ] {B T Ch d K : ℝ → ℕ}
-    {ix : ∀ N, (Fin (B N) × Fin (T N)) × Fin (Ch N) ≃ Fin (d N)} {v : ℝ → Ω → ℕ → ℝ} {s : ℝ → ℝ}
-    {W : ℝ → Ω → ℕ → ℕ → ℝ} {N : ℝ} (hK : 1 ≤ K N) (hx : ∀ l : Fin (d N), MemLp (fun ω => v N ω l) 2 μ)
+    {ix : ∀ N, (Fin (B N) × Fin (T N)) × Fin (Ch N) ≃ Fin (d N)} {v : ℝ → Ω → ℕ → ℝ}
+        {s : ℝ → ℝ}
+    {W : ℝ → Ω → ℕ → ℕ → ℝ} {N : ℝ} (hK : 1 ≤ K N)
+        (hx : ∀ l : Fin (d N), MemLp (fun ω => v N ω l) 2 μ)
     (hrow : ∀ c : Fin (Ch N), (∀ j : Fin (K N), MemLp (fun ω => W N ω c j) 2 μ) ∧
       (∀ j j' : Fin (K N), j ≠ j' → ∫ ω, W N ω c j * W N ω c j' ∂μ = 0) ∧
       ∀ j : Fin (K N), ∫ ω, W N ω c j ^ 2 ∂μ = s N ^ 2)
@@ -210,7 +217,8 @@ theorem shortconv_ems {μ : Measure Ω} [IsProbabilityMeasure μ] {B T Ch d K : 
   let _ : MeasureSpace Ω := ⟨μ⟩
   set u : (Fin (B N) × Fin (T N)) × Fin (Ch N) → Fin (K N) → Ω → ℝ := fun tc j ω =>
     shortconvWindow ix N (v N ω) tc.1 tc.2 j
-  set Y : (Fin (B N) × Fin (T N)) × Fin (Ch N) → Ω → ℝ := fun tc ω => ∑ j : Fin (K N), W N ω tc.2 j * u tc j ω
+  set Y : (Fin (B N) × Fin (T N)) × Fin (Ch N) → Ω → ℝ := fun tc ω =>
+      ∑ j : Fin (K N), W N ω tc.2 j * u tc j ω
   have hval : ∀ ω, ms (d N) (shortconvWindowExec K ix W N ω [v N ω]) = (∑ tc, Y tc ω ^ 2) / d N := fun ω => by
     rw [ms, Finset.sum_range, ← Equiv.sum_comp (ix N).symm (fun tc => Y tc ω ^ 2)]
     simp [shortconvWindowExec_apply, Y, u]
@@ -239,19 +247,22 @@ theorem shortconv_ems {μ : Measure Ω} [IsProbabilityMeasure μ] {B T Ch d K : 
     · rfl
     · exact absurd (lt_of_le_of_lt (Nat.sub_le _ _) tc.1.2.2) h'
     · simp
-  have hSx : ∑ j : Fin (d N), ∫ ω, v N ω j ^ 2 ∂μ = ∑ c : Fin (Ch N), ∑ b : Fin (B N), ∑ t : Fin (T N), e c b t := by
+  have hSx : ∑ j : Fin (d N), ∫ ω, v N ω j ^ 2 ∂μ = ∑ c : Fin (Ch N), ∑ b : Fin (B N), ∑ t : Fin (T N),
+      e c b t := by
     rw [← Equiv.sum_comp (ix N) (fun j => ∫ ω, v N ω j ^ 2 ∂μ), Fintype.sum_prod_type, Finset.sum_comm]
     simp [e, Fintype.sum_prod_type]
   have hSy : ∑ tc, ∫ ω, Y tc ω ^ 2 ∂μ = s N ^ 2 * ∑ c : Fin (Ch N), ∑ b : Fin (B N), ∑ t : Fin (T N),
       ∑ j : Fin (K N), (if (j : ℕ) ≤ t then e c b (t - j) else 0) := by
-    have hcomm : ∀ F : Fin (B N) → Fin (T N) → Fin (Ch N) → ℝ, ∑ b, ∑ t, ∑ c, F b t c = ∑ c, ∑ b, ∑ t, F b t c :=
+    have hcomm : ∀ F : Fin (B N) → Fin (T N) → Fin (Ch N) →
+        ℝ, ∑ b, ∑ t, ∑ c, F b t c = ∑ c, ∑ b, ∑ t, F b t c :=
       fun F => (Finset.sum_congr rfl fun b _ => Finset.sum_comm).trans Finset.sum_comm
     simp only [hY, Fintype.sum_prod_type, ← Finset.mul_sum]
     exact congrArg _ (hcomm _)
   have hin : ems μ d v N = (∑ j : Fin (d N), ∫ ω, v N ω j ^ 2 ∂μ) / d N := by
     simp only [ems, ms, Finset.sum_range]
     rw [integral_div, integral_finsetSum _ fun l _ => (hx l).integrable_sq]
-  have hout : ems μ d (fun N ω => shortconvWindowExec K ix W N ω [v N ω]) N = (∑ tc, ∫ ω, Y tc ω ^ 2 ∂μ) / d N := by
+  have hout : ems μ d (fun N ω => shortconvWindowExec K ix W N ω [v N ω]) N =
+      (∑ tc, ∫ ω, Y tc ω ^ 2 ∂μ) / d N := by
     simp only [ems]
     rw [integral_congr_ae (Filter.Eventually.of_forall hval), integral_div,
       integral_finsetSum _ fun i _ => hYint i]
@@ -284,7 +295,8 @@ theorem measurable_shortconvWindow {mΩ : MeasurableSpace Ω} {B T Ch d : ℝ �
 omit [MeasurableSpace Ω] in
 /-- The short convolution's output is measurable where its taps and its input are (any σ-algebra). -/
 theorem measurable_shortconvWindowExec {mΩ : MeasurableSpace Ω} {B T Ch d K : ℝ → ℕ}
-    {ix : ∀ N, (Fin (B N) × Fin (T N)) × Fin (Ch N) ≃ Fin (d N)} {W : ℝ → Ω → ℕ → ℕ → ℝ} {x : ℝ → Ω → ℕ → ℝ} {N : ℝ}
+    {ix : ∀ N, (Fin (B N) × Fin (T N)) × Fin (Ch N) ≃ Fin (d N)} {W : ℝ → Ω → ℕ → ℕ → ℝ}
+        {x : ℝ → Ω → ℕ → ℝ} {N : ℝ}
     (hW : ∀ c < Ch N, Measurable[mΩ] fun ω (j : Fin (K N)) => W N ω c j)
     (hx : Measurable[mΩ] fun ω (l : Fin (d N)) => x N ω l) :
     Measurable[mΩ] fun ω (i : Fin (d N)) => shortconvWindowExec K ix W N ω [x N ω] i := by
@@ -300,7 +312,8 @@ theorem measurable_shortconvWindowExec {mΩ : MeasurableSpace Ω} {B T Ch d K : 
     fact, its sources the taps' and the input's. -/
 theorem shortconv_kindSound (C : ShortconvConsts) : KindSound "shortconv" (shortconvRandomTaps (Ω := Ω) C) := by
   intro A r _ asm S n μ ins od hk hpre cs c hcs _ hc
-  obtain ⟨d, v, σ, kt, mu, g, B, T, Ch, K, ix, s, W, p, hd, hv, hod, hp, hpn, hng, hkt, hkt0, hexec, hκ, hlaw, hS, hμ,
+  obtain ⟨d, v, σ, kt, mu, g, B, T, Ch, K, ix, s, W, p, hd, hv, hod, hp, hpn, hng, hkt, hkt0, hexec, hκ, hlaw, hS,
+      hμ,
     ha, hsr, hb⟩ := hpre
   subst hod
   have := hμ
@@ -322,13 +335,15 @@ theorem shortconv_kindSound (C : ShortconvConsts) : KindSound "shortconv" (short
     obtain ⟨hxint, hxhold⟩ := hcx (hasm0 hasm)
     obtain ⟨-, hxdeps, hxm⟩ := hfx (hasm0 hasm)
     rw [hD] at hxdeps
-  · have hems := fun N (hN : 1 ≤ N) (hN0 : cx.N0 ≤ N) (hK : 1 ≤ K N) => shortconv_ems (μ := μ) (ix := ix) (s := s)
+  · have hems := fun N (hN : 1 ≤ N) (hN0 : cx.N0 ≤ N) (hK : 1 ≤ K N) =>
+      shortconv_ems (μ := μ) (ix := ix) (s := s)
       hK (fun l => memLp_of_ms (hxint N hN hN0) l.2 ((measurable_pi_apply l).comp (hxm N hN)).aestronglyMeasurable)
       (fun c => (hsr N hN c c.2).2) fun bt c => indepFun_of_sources hS hpD (hsr N hN c c.2).1
         (measurable_vec fun j => measurable_shortconvWindow (hxdeps N hN) bt c j)
     refine ⟨fun N hN hN0 => ?_, ?_, fun N hN hN0 => ?_⟩
     · simp only [Cert.of, hκ, shortconvκ] at hN0
-      obtain ⟨hint⟩ : Nonempty (Integrable (fun ω => ms (od N) (shortconvWindowExec K ix W N ω [v N ω])) μ) := by
+      obtain ⟨hint⟩ : Nonempty (Integrable (fun ω => ms (od N) (shortconvWindowExec K ix W N ω [v N ω])) μ) :=
+          by
         rcases Nat.lt_or_ge (K N) 1 with hK | hK
         · refine ⟨(integrable_const 0).congr (Filter.Eventually.of_forall fun ω => ?_)⟩
           simp [ms, shortconvWindowExec_apply, Nat.lt_one_iff.mp hK]
@@ -351,7 +366,8 @@ theorem shortconv_kindSound (C : ShortconvConsts) : KindSound "shortconv" (short
     have hex := ems_nonneg μ od v N
     simp only [Cert.of, hκ, shortconvκ, hsc]
     refine ⟨hup.trans ?_, fun l hl => ?_⟩
-    · calc s N ^ 2 * K N * ems μ od v N ≤ (C.b * N ^ (2 * val A r σ)) * C.CK * (cx.hi * N ^ (2 * val A r cx.exp)) :=
+    · calc s N ^ 2 * K N * ems μ od v N ≤ (C.b * N ^ (2 * val A r σ)) * C.CK *
+        (cx.hi * N ^ (2 * val A r cx.exp)) :=
             mul_le_mul (mul_le_mul hshi hKC (Nat.cast_nonneg _) ((sq_nonneg _).trans hshi)) hxu hex
               (mul_nonneg ((sq_nonneg _).trans hshi) (by linarith [show (1 : ℝ) ≤ K N by exact_mod_cast hK]))
         _ = _ := by ring
@@ -380,8 +396,8 @@ def groupedWitnessOp : FOp :=
    some { sigma := some Exp.one, mu := some (Mlp2.width (-1)), grown := some (Mlp2.width (-1)) },
    { assumptions := Mlp2.assumptions, factor := some Exp.one, exact := some Exp.one }⟩
 
-/-- `groupedWitnessOp` executed with two members of `⌈N⌉` rows on slices of `⌈N⌉` entries, iid N(0, 1) weights from
-    `W_h1`'s block (row `i`, entry `l` at coordinate `(0, i ⌈N⌉ + l)`). -/
+/-- `groupedWitnessOp` executed with two members of `⌈N⌉` rows on slices of `⌈N⌉` entries, iid N(0, 1)
+    weights from `W_h1`'s block (row `i`, entry `l` at coordinate `(0, i ⌈N⌉ + l)`). -/
 noncomputable def groupedWitness : Node (ℕ × ℕ → ℝ) where
   op := groupedWitnessOp
   exec := groupedExec (G := fun _ => 2) (O := fun N => ⌈N⌉₊) (fun N => 2 * ⌈N⌉₊) (fun N => ⌈N⌉₊)
@@ -398,7 +414,8 @@ theorem grouped_batched_witness (asm : String → Prop) :
         (gaussRowCert one) ∧
       ∃ c, groupedWitness.certify [gaussRowCert one] = some c ∧ c.lo = some 1 := by
   refine ⟨⟨_, _, Exp.one, Exp.one, _, _, fun _ => 1, fun _ => 1, _, "W_h1", fun _ => 2, fun N => ⌈N⌉₊,
-    fun N => ⌈N⌉₊, fun _ => finProdFinEquiv, fun _ => finProdFinEquiv, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    fun N => ⌈N⌉₊, fun _ => finProdFinEquiv, fun _ =>
+        finProdFinEquiv, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     rfl, rfl, witnessSrc_sources, inferInstance, one_pos, one_pos, one_pos,
     fun N _ => srcRows_of_gaussRows (gaussRows_coords (fun N i l => (0, i * ⌈N⌉₊ + l))
       (fun i l l' h => Fin.ext (by simp only [Prod.mk.injEq] at h; omega))
@@ -424,13 +441,15 @@ noncomputable def groupedFreshWitness : Node (ℕ × ℕ → ℝ) :=
   { witnessNode with op := { witnessNode.op with op := { witnessNode.op.op with kind := "grouped" } } }
 
 /-- **`freshGaussianLinear` is satisfiable for `grouped`, two-sided**: `groupedFreshWitness` with iid Gaussian weights
-    of variance `N^(-1)` from `W_h1`'s block on `⌈N⌉` iid N(0, N²) input entries (width¹, from the `input` block) is
-    certified at exponent width¹ with constants `(1, 2)`. -/
+    of variance `N^(-1)` from `W_h1`'s block on `⌈N⌉` iid N(0, N²) input entries (width¹, from the `input`
+    block) is certified at exponent width¹ with constants `(1, 2)`. -/
 theorem grouped_fresh_witness (asm : String → Prop) :
     freshGaussianLinear witnessConsts true wA (fun _ => 1) asm witnessSrc groupedFreshWitness gaussianEntries
         ⟨[wdim], [gaussRow 0 fun N => N]⟩ wdim ∧
-      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (gaussRow 0 fun N => N) (gaussRowCert (Mlp2.width 1)) ∧
-      ∃ c, groupedFreshWitness.certify [gaussRowCert (Mlp2.width 1)] = some c ∧ c.exp = Mlp2.width 1 ∧ c.hi = 2 ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (gaussRow 0 fun N => N)
+          (gaussRowCert (Mlp2.width 1)) ∧
+      ∃ c, groupedFreshWitness.certify [gaussRowCert (Mlp2.width 1)] = some c ∧ c.exp = Mlp2.width 1 ∧
+          c.hi = 2 ∧
         c.lo = some 1 := by
   refine ⟨freshGaussianLinear_gaussian (n := groupedFreshWitness) asm witnessBlocks_disjoint
     (fun N i j hi _ => by simp [witnessBlocks, hi]) rfl rfl rfl rfl rfl rfl rfl rfl rfl _,

@@ -27,7 +27,8 @@ noncomputable def normOp (l2 : Bool) {D : ℕ} (eps : ℝ) (g x : Fin D → ℝ)
 /-- The norm over positions (`torch_ops.norm`, kind "rms" or "l2", the gain along the normalised dims): entry
     `ix N (q, j)` of the output is entry `j` of `normOp` of position `q`'s `D N` entries of input 0, the same layout;
     zero past the output. -/
-noncomputable def normExec {P D d : ℝ → ℕ} (l2 : Bool) (ix : ∀ N, Fin (P N) × Fin (D N) ≃ Fin (d N)) (eps : ℝ)
+noncomputable def normExec {P D d : ℝ → ℕ} (l2 : Bool) (ix : ∀ N, Fin (P N) × Fin (D N) ≃ Fin (d N))
+    (eps : ℝ)
     (g : ℝ → ℕ → ℝ) : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun N _ xs i =>
   if h : i < d N then
     normOp l2 eps (fun j => g N j) (fun j => (xs.headD fun _ => 0) (ix N (((ix N).symm ⟨i, h⟩).1, j)))
@@ -60,17 +61,22 @@ noncomputable def normκ (C : NormConsts) (l2 : Bool) (eps : ℝ) (o : Exp) (A :
 /-- RMS (`l2 = false`) or unit-L2 norm at init: one input (size `d`, entries `v`) laid out as `P` positions of `D`
     normalised entries (`ix`), the output in its layout, no pretrained part, the gain exponent `γ` the rule reads (a
     gain parameter's σ, or `Exp.one` without one), `normExec` with `eps ≥ 0` and a deterministic gain `g`; beyond
-    `C.N0` the output is nonempty, the gain's squared entries within `[gLo, gHi] N^(2γ)` (`gLo > 0`) and, l2, `D` within `[cD, CD] N^(val o)` (`cD > 0`), `o` the norm's size;
+    `C.N0` the output is nonempty, the gain's squared entries within `[gLo, gHi] N^(2γ)` (`gLo > 0`) and, l2, `D`
+    within `[cD, CD] N^(val o)` (`cD > 0`), `o` the norm's size;
     constants `normκ C l2 eps o` on the ray, no law fact. It discharges `norm eps dominance`: `normLo` checks eps. -/
 def normEpsDominated (C : NormConsts) (l2 : Bool) : Precond Ω := fun A r _ _ n μ ins od =>
-  n.discharged = ["norm eps dominance"] ∧ ∃ (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (γ o : Exp), ∃ P D : ℝ → ℕ, ∃ ix : ∀ N, Fin (P N) × Fin (D N) ≃ Fin (d N),
-    ∃ (eps : ℝ) (g : ℝ → ℕ → ℝ), ins.dims = [d] ∧ ins.vals = [v] ∧ od = d ∧ pretrainedShape n.op.p = false ∧
+  n.discharged = ["norm eps dominance"] ∧
+      ∃ (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (γ o : Exp), ∃ P D : ℝ → ℕ, ∃ ix : ∀ N,
+      Fin (P N) × Fin (D N) ≃ Fin (d N),
+    ∃ (eps : ℝ) (g : ℝ → ℕ → ℝ), ins.dims = [d] ∧ ins.vals = [v] ∧ od = d ∧
+        pretrainedShape n.op.p = false ∧
     ((n.op.p = none ∧ γ = Exp.one) ∨ ∃ mu gr, n.op.p = some ⟨some γ, mu, gr⟩) ∧
     n.op.op.normKind = (if l2 then "l2" else "rms") ∧ n.op.op.over = some o ∧ n.exec = normExec l2 ix eps g ∧
     n.κ = normκ C l2 eps o A r ∧ n.law = (fun _ => {}) ∧ IsProbabilityMeasure μ ∧ 0 ≤ eps ∧ 0 < C.gLo ∧
     (l2 = true → 0 < C.cD) ∧
     ∀ N : ℝ, 1 ≤ N → C.N0 ≤ N → 0 < d N ∧
-      (∀ j < D N, C.gLo * N ^ (2 * Exp.val A r γ) ≤ g N j ^ 2 ∧ g N j ^ 2 ≤ C.gHi * N ^ (2 * Exp.val A r γ)) ∧
+      (∀ j < D N, C.gLo * N ^ (2 * Exp.val A r γ) ≤ g N j ^ 2 ∧
+        g N j ^ 2 ≤ C.gHi * N ^ (2 * Exp.val A r γ)) ∧
       (l2 = true → C.cD * N ^ Exp.val A r o ≤ D N ∧ (D N : ℝ) ≤ C.CD * N ^ Exp.val A r o)
 
 end TensorEngine.AbsInt.Pre

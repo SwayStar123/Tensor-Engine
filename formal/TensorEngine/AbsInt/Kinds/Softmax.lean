@@ -1,7 +1,7 @@
 /- Local soundness of `softmax` at init under `Pre.softmaxFixed`: every executed row (unmasked or causal) is a
    probability vector for every draw and any scores, so its squares sum to within [1/K, 1] (Cauchy–Schwarz, p ≤ 1)
-   and ms(P) ∈ [1/K², 1/K]; with K ∈ [cK, CK] (keys of value 0, the rule's exponent −keys of value 0) the certificate
-   is two-sided. The output's rows are carried as its law (`Law.rows`). -/
+   and ms(P) ∈ [1/K², 1/K]; with K ∈ [cK, CK] (keys of value 0, the rule's exponent −keys of value 0) the
+   certificate is two-sided. The output's rows are carried as its law (`Law.rows`). -/
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Softmax
@@ -79,7 +79,8 @@ theorem prob_sq_bounds {K : ℕ} {p : Fin K → ℝ} (h0 : ∀ k, 0 ≤ p k) (h1
 
 section exec
 
-variable {R K d : ℝ → ℕ} {ix : ∀ N, Fin (R N) × Fin (K N) ≃ Fin (d N)} {q : ∀ N, Fin (R N) → Option (Fin (K N))}
+variable {R K d : ℝ → ℕ} {ix : ∀ N, Fin (R N) × Fin (K N) ≃ Fin (d N)}
+    {q : ∀ N, Fin (R N) → Option (Fin (K N))}
 
 omit [MeasurableSpace Ω] in
 /-- The executed softmax at entry `ix (ρ, k)`: entry `k` of row `ρ`'s softmax. -/
@@ -94,8 +95,8 @@ theorem sum_range_rows (N : ℝ) (g : ℕ → ℝ) :
   rw [Finset.sum_range, ← (ix N).sum_comp (fun l : Fin (d N) => g l), Fintype.sum_prod_type]
 
 omit [MeasurableSpace Ω] in
-/-- Over `R N ≥ 1` rows of `K N ≥ 1` keys the executed softmax has `ms ∈ [1/K², 1/K]` and `ms4 ≤ ms`, every draw
-    and any scores. -/
+/-- Over `R N ≥ 1` rows of `K N ≥ 1` keys the executed softmax has `ms ∈ [1/K², 1/K]` and `ms4 ≤ ms`, every
+    draw and any scores. -/
 theorem softmaxExec_ms {N : ℝ} (hR : 0 < R N) (hK : 0 < K N) (ω : Ω) (xs : List (ℕ → ℝ)) :
     1 / (K N : ℝ) ^ 2 ≤ ms (d N) (softmaxExec R K d ix q N ω xs) ∧
       ms (d N) (softmaxExec R K d ix q N ω xs) ≤ 1 / K N ∧
@@ -149,7 +150,8 @@ theorem measurable_softmaxExec {m : MeasurableSpace Ω} {N : ℝ} {x : Ω → �
     Measurable[m] fun ω (l : Fin (d N)) => softmaxExec R K d ix q N ω [x ω] l := by
   refine measurable_pi_iff.mpr fun l => ?_
   simp only [softmaxExec, l.2, dite_true, Fin.eta, List.getD_cons_zero]
-  exact measurable_softmaxRowOf (measurable_pi_iff.mpr fun k => (measurable_pi_apply (ix N (((ix N).symm l).1, k))).comp hx)
+  exact measurable_softmaxRowOf (measurable_pi_iff.mpr fun k => (measurable_pi_apply (ix N (((ix N).symm l).1,
+      k))).comp hx)
     _ _
 
 end exec
@@ -158,16 +160,19 @@ end exec
     (claims.SOFTMAX_UNIFORM_INIT, `−keys`, of value 0), two-sided with hi = 1/cK and lo = 1/CK² (every draw, any
     scores, either mask); law: entry fourth moment 1/cK and the rows of the layout; sources the scores'. -/
 theorem softmax_kindSound (cK CK : ℝ) : KindSound "softmax" (Pre.softmaxFixed (Ω := Ω) cK CK) := by
-  intro A r hr asm S nd μ ins od hk ⟨_, z, R, K, ix, q, kx, hd, hv, hng, hkx, hkx0, hcK, hRK, hμ, hexec, hκ, hlaw⟩
+  intro A r hr asm S nd μ ins od hk
+      ⟨_, z, R, K, ix, q, kx, hd, hv, hng, hkx, hkx0, hcK, hRK, hμ, hexec, hκ, hlaw⟩
     cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   have hv0 : val A r e = 0 := by rw [softmax_rule_val hk hng hkx he, hkx0, neg_zero]
   simp only [hv, hexec, List.map_cons, List.map_nil]
-  have hasm0 : (∀ t ∈ (Cert.of e (nd.κ [c0]) (nd.stated ++ c0.stated).eraseDups (nd.law [c0]) (nd.deps [c0])).stated,
+  have hasm0 : (∀ t ∈ (Cert.of e (nd.κ [c0]) (nd.stated ++ c0.stated).eraseDups (nd.law [c0])
+      (nd.deps [c0])).stated,
       asm t) → ∀ t ∈ c0.stated, asm t := fun hasm t ht => hasm t (stated_sub (List.Subset.refl _) t ht)
   have hK : ∀ N : ℝ, 1 ≤ N → 0 < K N := fun N hN => Nat.cast_pos.mp (hcK.trans_le (hRK N hN).2.1)
   have hle := fun N (hN : 1 ≤ N) ω => softmaxExec_ms (ix := ix) (q := q) (hRK N hN).1 (hK N hN) ω [z N ω]
-  have hup : ∀ N : ℝ, 1 ≤ N → ∀ ω, ms (od N) (softmaxExec R K od ix q N ω [z N ω]) ≤ 1 / cK := fun N hN ω =>
+  have hup : ∀ N : ℝ, 1 ≤ N → ∀ ω, ms (od N) (softmaxExec R K od ix q N ω [z N ω]) ≤ 1 / cK :=
+      fun N hN ω =>
     (hle N hN ω).2.1.trans (one_div_le_one_div_of_le hcK (hRK N hN).2.1)
   refine ⟨fun hasm => ?_, fun hasm => ?_⟩
   · obtain ⟨-, -, hm⟩ := h0.2 (hasm0 hasm)

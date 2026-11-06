@@ -355,8 +355,10 @@ theorem Node.facts_of_outMeas (n : Node Ω) {cs : List Cert} {ins : List ((ℝ �
 
 /-- **Facts of a transfer whose output entries are input entries** with the input's entry fourth moments and moment
     facts (`hlaw`), the node's sources. -/
-theorem facts_pass {A : Finset String} {r : String → ℝ} {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω}
-    {μ : Measure Ω} {n : Node Ω} {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ} {c0 c : Cert} (h0 : Facts A r asm S μ d v c0)
+theorem facts_pass {A : Finset String} {r : String → ℝ} {asm : String → Prop}
+    {S : String → ℝ → MeasurableSpace Ω}
+    {μ : Measure Ω} {n : Node Ω} {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ} {c0 c : Cert}
+        (h0 : Facts A r asm S μ d v c0)
     (hm4 : ∀ N ω, ms4 (od N) (w N ω) = ms4 (d N) (v N ω))
     (hent : ∀ N : ℝ, ∀ i < od N, ∃ j < d N, ∀ ω, w N ω i = v N ω j) (hval : val A r c.exp = val A r c0.exp)
     (hN0 : c0.N0 ≤ c.N0) (hlaw : c.law = { c0.law with rows := none }) (hst : ∀ s ∈ c0.stated, s ∈ c.stated)
@@ -417,7 +419,8 @@ theorem certify_one {n : Node Ω} {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ �
   · simp at h
 
 /-- A two-input node's certificate from the inputs' `c1`, `c2` (as `certify_one`). -/
-theorem certify_two {n : Node Ω} {μ : Measure Ω} {d1 d2 : ℝ → ℕ} {v1 v2 : ℝ → Ω → ℕ → ℝ} {ins : Inputs Ω}
+theorem certify_two {n : Node Ω} {μ : Measure Ω} {d1 d2 : ℝ → ℕ} {v1 v2 : ℝ → Ω → ℕ → ℝ}
+    {ins : Inputs Ω}
     (hd : ins.dims = [d1, d2]) (hv : ins.vals = [v1, v2]) {cs : List Cert} {c : Cert}
     (hcs : List.Forall₂ (fun t c => ConcF A r asm S μ t.1 t.2 c) (ins.dims.zip ins.vals) cs)
     (h : n.certify cs = some c) :
@@ -427,7 +430,8 @@ theorem certify_two {n : Node Ω} {μ : Measure Ω} {d1 d2 : ℝ → ℕ} {v1 v2
       c = Cert.of e (n.κ [c1, c2]) (n.stated ++ [c1, c2].flatMap (·.stated)).eraseDups (n.law [c1, c2])
         (n.deps [c1, c2]) := by
   rw [hd, hv] at hcs
-  obtain ⟨c1, c2, h1, h2, rfl⟩ : ∃ c1 c2, ConcF A r asm S μ d1 v1 c1 ∧ ConcF A r asm S μ d2 v2 c2 ∧ cs = [c1, c2] := by
+  obtain ⟨c1, c2, h1, h2, rfl⟩ : ∃ c1 c2, ConcF A r asm S μ d1 v1 c1 ∧ ConcF A r asm S μ d2 v2 c2 ∧
+      cs = [c1, c2] := by
     cases hcs with
     | cons h1 h2 => cases h2 with
       | cons h3 h4 => cases h4; exact ⟨_, _, h1, h3, rfl⟩

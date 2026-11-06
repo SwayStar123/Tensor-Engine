@@ -184,7 +184,8 @@ theorem act_holds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ �
   | none =>
     simp only [actκ, hg]
     refine ⟨fun l hl => by simp at hl, fun N hN hN0 => ⟨?_, fun l hl => by simp at hl⟩⟩
-    calc ems μ d (fun N ω i => w.φ (x N ω i)) N ≤ w.lip * ems μ d x N := (act_ems_lip w (hm N hN) (hint N hN hN0)).2
+    calc ems μ d (fun N ω i => w.φ (x N ω i)) N ≤ w.lip * ems μ d x N :=
+        (act_ems_lip w (hm N hN) (hint N hN hN0)).2
       _ ≤ w.lip * (c.hi * N ^ (2 * val A r c.exp)) := mul_le_mul_of_nonneg_left (hc.2 N hN hN0).1 w.lip_nonneg
       _ = _ := by ring
   | some T =>

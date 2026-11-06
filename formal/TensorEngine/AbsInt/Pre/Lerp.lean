@@ -11,15 +11,17 @@ open Rules Exp MeasureTheory
 variable {Ω : Type*} [MeasurableSpace Ω]
 
 /-- The executed `lerp`: entrywise `Ops.lerpMix` of inputs 0 and 1 by the drawn weights `W` (torch.lerp). -/
-noncomputable def lerpExec (W : ℝ → Ω → ℕ → ℝ) : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun N ω xs j =>
+noncomputable def lerpExec (W : ℝ → Ω → ℕ → ℝ) : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ :=
+    fun N ω xs j =>
   Ops.lerpMix (xs.getD 0 0 j) (xs.getD 1 0 j) (W N ω j)
 
 /-- `lerp`'s terms for a weight of exponent `σ` (LERP_FORWARD): `a`, `σ + b`, `σ + a`. -/
 def lerpTerms (C : DrawConsts) (σ : Exp) (ca cb : Cert) : List Term :=
-  [ca.term, (σ.add cb.exp, C.sHi * cb.hi, cb.lo.map (C.sLo * ·)), (σ.add ca.exp, C.sHi * ca.hi, ca.lo.map (C.sLo * ·))]
+  [ca.term, (σ.add cb.exp, C.sHi * cb.hi, cb.lo.map (C.sLo * ·)),
+      (σ.add ca.exp, C.sHi * ca.hi, ca.lo.map (C.sLo * ·))]
 
-/-- `lerp`'s upper constants for weights `w² ≤ sHi N^(2σ)` (lerp² ≤ 3 (a² + w² b² + w² a²)): three times the sum of
-    LERP_FORWARD's terms' upper constants, no lower, beyond the inputs' thresholds and `N0`. -/
+/-- `lerp`'s upper constants for weights `w² ≤ sHi N^(2σ)` (lerp² ≤ 3 (a² + w² b² + w² a²)): three times
+    the sum of LERP_FORWARD's terms' upper constants, no lower, beyond the inputs' thresholds and `N0`. -/
 def lerpUpκ (sHi N0 : ℝ) : List Cert → ℝ × Option ℝ × ℝ
   | [ca, cb] => (3 * (ca.hi + sHi * cb.hi + sHi * ca.hi), none, max (max ca.N0 cb.N0) N0)
   | _ => (0, none, 0)
@@ -39,7 +41,8 @@ def Pre.lerpOrthogonal (C : DrawConsts) : Precond Ω := fun A r _ S n μ ins od 
   ∃ va vb σ mu g p W, ins.dims = [od, od] ∧ ins.vals = [va, vb] ∧ n.op.p = some ⟨some σ, mu, g⟩ ∧
     n.op.op.paramName = some p ∧ pretrainedShape n.op.p = false ∧ n.exec = lerpExec W ∧ n.κ = lerpκ C σ ∧
     n.law = (fun _ => {}) ∧ Sources S μ ∧ IsProbabilityMeasure μ ∧ 0 < C.sLo ∧ MeanZeroDraw S μ p od W ∧
-    ∀ N : ℝ, 1 ≤ N → C.N0 ≤ N → 0 < od N ∧ ∀ j < od N, C.sLo * N ^ (2 * val A r σ) ≤ ∫ ω, W N ω j ^ 2 ∂μ ∧
+    ∀ N : ℝ, 1 ≤ N → C.N0 ≤ N → 0 < od N ∧
+        ∀ j < od N, C.sLo * N ^ (2 * val A r σ) ≤ ∫ ω, W N ω j ^ 2 ∂μ ∧
       ∫ ω, W N ω j ^ 2 ∂μ ≤ C.sHi * N ^ (2 * val A r σ)
 
 /-- `lerp` by a deterministic weight `w` (the parameter's declared scale σ), every `w_j² ≤ sHi N^(2σ)` beyond `N0`

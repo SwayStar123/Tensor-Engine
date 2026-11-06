@@ -37,13 +37,16 @@ theorem measurable_sinkhorn {m : MeasurableSpace Ω} {F : Ω → Fin n → Fin n
     Measurable[m] fun ω => sinkhorn iters eps (F ω) := by
   have hc : ∀ {G : Ω → Fin n → Fin n → ℝ}, Measurable[m] G → ∀ i j, Measurable[m] fun ω => G ω i j :=
     fun hG i j => (measurable_pi_apply j).comp ((measurable_pi_apply i).comp hG)
-  have hpi : ∀ {G : Ω → Fin n → Fin n → ℝ}, (∀ i j, Measurable[m] fun ω => G ω i j) → Measurable[m] G :=
+  have hpi : ∀ {G : Ω → Fin n → Fin n → ℝ}, (∀ i j, Measurable[m] fun ω => G ω i j) →
+      Measurable[m] G :=
     fun h => measurable_pi_iff.mpr fun i => measurable_pi_iff.mpr fun j => h i j
-  have hrows : ∀ {G : Ω → Fin n → Fin n → ℝ}, Measurable[m] G → Measurable[m] fun ω => sinkhornRows eps (G ω) :=
+  have hrows : ∀ {G : Ω → Fin n → Fin n → ℝ}, Measurable[m] G → Measurable[m] fun ω =>
+      sinkhornRows eps (G ω) :=
     fun hG => hpi fun i j => by
       simp only [sinkhornRows_apply]
       exact (hc hG i j).div ((Finset.measurable_sum _ fun k _ => hc hG i k).add_const _)
-  have hcols : ∀ {G : Ω → Fin n → Fin n → ℝ}, Measurable[m] G → Measurable[m] fun ω => sinkhornCols eps (G ω) :=
+  have hcols : ∀ {G : Ω → Fin n → Fin n → ℝ}, Measurable[m] G → Measurable[m] fun ω =>
+      sinkhornCols eps (G ω) :=
     fun hG => hpi fun i j => by
       simp only [sinkhornCols_apply]
       exact (hc hG i j).div ((Finset.measurable_sum _ fun k _ => hc hG k j).add_const _)

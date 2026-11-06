@@ -208,7 +208,8 @@ variable {A : Finset String} {r : String → ℝ}
     a mean square integrable beyond its threshold, `c.m4e` is an entry fourth moment bound (`m4`, or `3 T hi` from
     `gmix = T`). -/
 theorem m4e_sound {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {c : Cert}
-    (hint : ∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → Integrable (fun ω => ms (d N) (v N ω)) μ) (hc : Holds A r (ems μ d v) c)
+    (hint : ∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → Integrable (fun ω => ms (d N) (v N ω)) μ)
+        (hc : Holds A r (ems μ d v) c)
     (hl : LawHolds μ d v (Exp.val A r c.exp) c.N0 c.law) :
     LawHolds μ d v (Exp.val A r c.exp) c.N0 { m4 := c.m4e } := by
   refine ⟨fun M hM N hN hN0 => ?_, fun T hT => by simp at hT, fun _ h => by simp at h⟩
@@ -225,7 +226,8 @@ theorem m4e_sound {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ �
     have hN' : 0 < N := by linarith
     have hp : 0 ≤ N ^ (2 * Exp.val A r c.exp) := Real.rpow_nonneg hN'.le _
     obtain ⟨hi4, hE4⟩ := ems4_gaussMix_le (mul_nonneg (le_max_right T 0) hp)
-      (fun i hi => ⟨(hρ i hi).1, (hρ i hi).2.1, (hρ i hi).2.2.trans (by gcongr; exact le_max_left _ _)⟩) (hint N hN hN0)
+      (fun i hi => ⟨(hρ i hi).1, (hρ i hi).2.1, (hρ i hi).2.2.trans (by gcongr; exact le_max_left _ _)⟩)
+          (hint N hN hN0)
     refine ⟨hi4, hE4.trans ?_⟩
     have h4 : N ^ (4 * Exp.val A r c.exp) = N ^ (2 * Exp.val A r c.exp) * N ^ (2 * Exp.val A r c.exp) := by
       rw [← Real.rpow_add hN']

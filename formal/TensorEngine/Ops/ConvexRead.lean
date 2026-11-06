@@ -49,7 +49,8 @@ def overlapLast {T r : Nat} (i : Fin (T / r)) : Fin (r + r) :=
     split <;> omega⟩
 
 /-- Slot `s`'s biased logit with overlap (0 at a masked slot). -/
-def overlapLogit [Zero α] [Add α] {T r H : Nat} (z : Fin T → Fin (H + H) → α) (bias : Fin r → Fin (H + H) → α)
+def overlapLogit [Zero α] [Add α] {T r H : Nat} (z : Fin T → Fin (H + H) → α)
+    (bias : Fin r → Fin (H + H) → α)
     (i : Fin (T / r)) (j : Fin H) (s : Fin (r + r)) : α :=
   match overlapSlot i j s with
   | some (t, b, c) => z t c + bias b c
@@ -69,7 +70,8 @@ def poolOverlap [Zero α] [Add α] [Sub α] [Mul α] [Div α] [Max α] [Scalar �
   fun i j => attend (causalSoftmaxRow (overlapLast i) (overlapLogit z bias i j)) (overlapValue v i j)
 
 /-- A depth read's sources (`depth_read.source_values`): the `S` stack entries, then the `P` partial sums. -/
-def depthSources {S P F : Nat} (stack : Fin S → Fin F → α) (part : Fin P → Fin F → α) : Fin (S + P) → Fin F → α :=
+def depthSources {S P F : Nat} (stack : Fin S → Fin F → α) (part : Fin P → Fin F → α) : Fin (S + P) →
+    Fin F → α :=
   fun s => if h : s.val < S then stack ⟨s.val, h⟩ else part ⟨s.val - S, by have := s.isLt; omega⟩
 
 /-- `primitives.depth_read.depth_read` at one position (`P ≤ 1` in torch): out_f = Σ_s softmax_s(dot(rmsnorm eps v_s,

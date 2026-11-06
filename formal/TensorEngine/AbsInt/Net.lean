@@ -94,7 +94,8 @@ variable (A : Finset String) (r : String → ℝ) (asm : String → Prop)
 /-- The tensor lies within `c`: if `c`'s stated assumptions hold (`asm` interprets them), its mean square is
     integrable beyond `c.N0` and its expectation `Holds` `c` (nothing is stated below the threshold). -/
 def Conc (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (c : Cert) : Prop :=
-  (∀ s ∈ c.stated, asm s) → (∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → Integrable (fun ω => ms (d N) (v N ω)) μ) ∧
+  (∀ s ∈ c.stated, asm s) →
+      (∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → Integrable (fun ω => ms (d N) (v N ω)) μ) ∧
     Holds A r (ems μ d v) c
 
 /-- The centred Gaussian scale mixture with mixing law `ρ` on the variance. -/
@@ -119,7 +120,8 @@ def LawHolds (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ
         ∑ k ∈ Finset.range (w.K N), v N ω (w.pos N ρ k) = 1)
 
 /-- UNKNOWN law facts hold. -/
-theorem lawHolds_unknown (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (e N0 : ℝ) : LawHolds μ d v e N0 {} :=
+theorem lawHolds_unknown (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ)
+    (e N0 : ℝ) : LawHolds μ d v e N0 {} :=
   ⟨fun _ h => by simp at h, fun _ h => by simp at h, fun _ h => by simp at h⟩
 
 /-- Law facts without the row fact: the moment facts alone. -/
@@ -129,7 +131,8 @@ theorem LawHolds.noRows {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → 
 
 /-- A transfer whose output entries are input entries and whose entry fourth moment is the input's keeps the input's
     moment facts (the output's threshold at least the input's). -/
-theorem lawHolds_pass {μ : Measure Ω} {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ} {e N0 N0' : ℝ} {L : Law}
+theorem lawHolds_pass {μ : Measure Ω} {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ} {e N0 N0' : ℝ}
+    {L : Law}
     (hm4 : ∀ N ω, ms4 (od N) (w N ω) = ms4 (d N) (v N ω))
     (hent : ∀ N : ℝ, ∀ i < od N, ∃ j < d N, ∀ ω, w N ω i = v N ω j) (hN0 : N0 ≤ N0')
     (h : LawHolds μ d v e N0 L) : LawHolds μ od w e N0' { L with rows := none } := by

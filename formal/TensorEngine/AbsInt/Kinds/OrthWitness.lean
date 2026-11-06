@@ -22,7 +22,8 @@ theorem rowDraw_entry (row : ℝ → ℕ) (N : ℝ) (j : ℕ) :
   rw [integral_const_mul, (coord_hasLaw (row N, j)).integral_eq, integral_id_gaussianReal, mul_zero]
 
 /-- A draw of row `row N` in source `p`'s block is a mean-zero draw of `p`. -/
-theorem rowDraw_meanZero {p : String} {row : ℝ → ℕ} (h : ∀ N : ℝ, 1 ≤ N → ∀ j, (row N, j) ∈ witnessBlocks p N) :
+theorem rowDraw_meanZero {p : String} {row : ℝ → ℕ}
+    (h : ∀ N : ℝ, 1 ≤ N → ∀ j, (row N, j) ∈ witnessBlocks p N) :
     MeanZeroDraw witnessSrc gaussianEntries p wdim (rowDraw row) := fun N hN =>
   ⟨measurable_vec fun l => (measurable_coordSigma (h N hN l)).const_mul _,
     fun j _ => ⟨(rowDraw_entry row N j).1, (rowDraw_entry row N j).2.1⟩⟩
@@ -161,7 +162,8 @@ theorem lerp_witness (asm : String → Prop) :
       ∃ c, lerpWitness.certify [onesCert, linOut] = some c ∧ c.hi = 4 ∧ c.lo = some 2 := by
   intro ins
   refine ⟨⟨_, _, _, _, _, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, witnessSrc_sources, inferInstance, one_pos,
-    rowDraw_meanZero fun N hN j => ceil_row_w2 N hN j, fun N hN _ => ⟨Nat.ceil_pos.mpr (by linarith), fun j _ => ?_⟩⟩,
+    rowDraw_meanZero fun N hN j => ceil_row_w2 N hN j, fun N hN _ =>
+        ⟨Nat.ceil_pos.mpr (by linarith), fun j _ => ?_⟩⟩,
     .cons (onesCert_conc asm witnessSrc) (.cons (linOut_conc asm) .nil), ?_⟩
   · rw [(rowDraw_entry _ N j).2.2, val_wwidth, one_mul, ← Real.rpow_natCast]
     norm_num

@@ -1,8 +1,8 @@
 /- Local soundness at init of `mul` (claims.MUL_FORWARD, exponent a + b) and `contract` on the rule's coherent
    branch (claims.CONTRACT_SELF_DIAGONAL, a + b + over + factor) under `Pre/Product.lean`, any joint law. Per draw
-   ms(out) ≤ K √ms4(a) √ms4(b) (`K = 1`; contract `K = kf² d²`), so `E ms ≤ K √(M_a M_b)` from the inputs' effective
-   entry fourth moments. Without them the transfer is UNKNOWN (`needsM4e`): `a = b = X` with `X` a scaled
-   Student-t(3) entry (`E X² = 1`, `E X⁴ = ∞`) holds `(0; hi 1)` while `X²` has no mean square. -/
+   ms(out) ≤ K √ms4(a) √ms4(b) (`K = 1`; contract `K = kf² d²`), so `E ms ≤ K √(M_a M_b)` from the
+   inputs' effective entry fourth moments. Without them the transfer is UNKNOWN (`needsM4e`): `a = b = X` with `X` a
+   scaled Student-t(3) entry (`E X² = 1`, `E X⁴ = ∞`) holds `(0; hi 1)` while `X²` has no mean square. -/
 import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Product
@@ -60,8 +60,10 @@ theorem le_sqrt_of_amgm {z P Q : ℝ} (hP : 0 ≤ P) (hQ : 0 ≤ Q) (h : ∀ t, 
     z ≤ √(P * Q) := by
   rcases hP.lt_or_eq with hP | rfl
   · rcases hQ.lt_or_eq with hQ | rfl
-    · obtain ⟨a, ha, rfl⟩ : ∃ a, 0 < a ∧ P = a ^ 2 := ⟨√P, Real.sqrt_pos.mpr hP, (Real.sq_sqrt hP.le).symm⟩
-      obtain ⟨b, hb, rfl⟩ : ∃ b, 0 < b ∧ Q = b ^ 2 := ⟨√Q, Real.sqrt_pos.mpr hQ, (Real.sq_sqrt hQ.le).symm⟩
+    · obtain ⟨a, ha, rfl⟩ : ∃ a, 0 < a ∧ P = a ^ 2 :=
+        ⟨√P, Real.sqrt_pos.mpr hP, (Real.sq_sqrt hP.le).symm⟩
+      obtain ⟨b, hb, rfl⟩ : ∃ b, 0 < b ∧ Q = b ^ 2 :=
+          ⟨√Q, Real.sqrt_pos.mpr hQ, (Real.sq_sqrt hQ.le).symm⟩
       refine (h (b / a) (div_pos hb ha)).trans_eq ?_
       rw [← mul_pow, Real.sqrt_sq (by positivity)]
       field_simp
@@ -102,7 +104,8 @@ omit [MeasurableSpace Ω] in
     have `ms(S) ≤ kf² d² (t ms4(a) + ms4(b)/t)/2` for `t > 0` (`dot_sq_amgm` per score, each row of `a` read by `Tk`
     scores and each of `b` by `Tq`). -/
 theorem contract_ms_amgm {G Tq Tk d dA dB od : ℕ} (ixA : Fin G × Fin Tq × Fin d ≃ Fin dA)
-    (ixB : Fin G × Fin Tk × Fin d ≃ Fin dB) (ixO : Fin G × Fin Tq × Fin Tk ≃ Fin od) (kf : ℝ) (a b : ℕ → ℝ)
+    (ixB : Fin G × Fin Tk × Fin d ≃ Fin dB) (ixO : Fin G × Fin Tq × Fin Tk ≃ Fin od) (kf : ℝ)
+        (a b : ℕ → ℝ)
     {t : ℝ} (ht : 0 < t) :
     ms od (contractScores ixA ixB ixO kf a b) ≤ kf ^ 2 * d ^ 2 * (t * ms4 dA a + ms4 dB b / t) / 2 := by
   set A : Fin G × Fin Tq × Fin d → ℝ := fun x => a (ixA x)
@@ -158,7 +161,8 @@ omit [MeasurableSpace Ω] in
 /-- **A contraction's mean square, Cauchy–Schwarz form:** `ms(S) ≤ kf² d² √ms4(a) √ms4(b)` (`contract_ms_amgm`
     at its minimising `t`). -/
 theorem contract_ms_le {G Tq Tk d dA dB od : ℕ} (ixA : Fin G × Fin Tq × Fin d ≃ Fin dA)
-    (ixB : Fin G × Fin Tk × Fin d ≃ Fin dB) (ixO : Fin G × Fin Tq × Fin Tk ≃ Fin od) (kf : ℝ) (a b : ℕ → ℝ) :
+    (ixB : Fin G × Fin Tk × Fin d ≃ Fin dB) (ixO : Fin G × Fin Tq × Fin Tk ≃ Fin od) (kf : ℝ)
+        (a b : ℕ → ℝ) :
     ms od (contractScores ixA ixB ixO kf a b) ≤ kf ^ 2 * d ^ 2 * (√(ms4 dA a) * √(ms4 dB b)) := by
   have hK : 0 ≤ kf ^ 2 * (d : ℝ) ^ 2 := by positivity
   have h := le_sqrt_of_amgm (mul_nonneg hK (ms4_nonneg dA a)) (mul_nonneg hK (ms4_nonneg dB b)) fun t ht =>
@@ -186,10 +190,12 @@ theorem needsM4e_two {k : String} {ca cb : Cert} (h : needsM4e k [ca, cb] = none
     fourth moments `M_a, M_b`, and an output, a measurable function of them, whose mean square is at most
     `K N √ms4(a) √ms4(b)`, `K N ≤ kc N^(2s)` beyond `N0`: the output holds `(e; hi = kc √(M_a M_b), N0)` for
     `val e = val a + val b + s`, no law fact, the node's sources. -/
-theorem product_concF (n : Node Ω) {μ : Measure Ω} {da db od : ℝ → ℕ} {va vb out : ℝ → Ω → ℕ → ℝ} {ca cb : Cert}
+theorem product_concF (n : Node Ω) {μ : Measure Ω} {da db od : ℝ → ℕ} {va vb out : ℝ → Ω → ℕ → ℝ}
+    {ca cb : Cert}
     {Ma Mb kc s N0 hi : ℝ} {K : ℝ → ℝ} {e : Exp} {st : List String}
     (hca : ConcF A r asm S μ da va ca) (hcb : ConcF A r asm S μ db vb cb) (hMa : ca.m4e = some Ma)
-    (hMb : cb.m4e = some Mb) (hst : (∀ s ∈ st, asm s) → (∀ s ∈ ca.stated, asm s) ∧ ∀ s ∈ cb.stated, asm s)
+    (hMb : cb.m4e = some Mb)
+        (hst : (∀ s ∈ st, asm s) → (∀ s ∈ ca.stated, asm s) ∧ ∀ s ∈ cb.stated, asm s)
     (hout : OutMeas [(da, va), (db, vb)] od out) (hK0 : ∀ N, 0 ≤ K N)
     (hpt : ∀ N : ℝ, 1 ≤ N → ∀ ω,
       ms (od N) (out N ω) ≤ K N * (√(ms4 (da N) (va N ω)) * √(ms4 (db N) (vb N ω))))
@@ -197,7 +203,8 @@ theorem product_concF (n : Node Ω) {μ : Measure Ω} {da db od : ℝ → ℕ} {
     (hval : val A r e = val A r ca.exp + val A r cb.exp + s) (ha0 : ca.N0 ≤ N0) (hb0 : cb.N0 ≤ N0)
     (hhi : hi = kc * √(Ma * Mb)) :
     ConcF A r asm S μ od out (Cert.of e (hi, none, N0) st {} (n.deps [ca, cb])) := by
-  have hF : (∀ s ∈ st, asm s) → DepsHold S od out (n.deps [ca, cb]) ∧ VecMeas (fun _ => ‹_›) od out := fun h =>
+  have hF : (∀ s ∈ st, asm s) → DepsHold S od out (n.deps [ca, cb]) ∧ VecMeas (fun _ => ‹_›) od out :=
+      fun h =>
     n.facts_of_outMeas hout (.cons ⟨((hca.2 (hst h).1).2.1), (hca.2 (hst h).1).2.2⟩
       (.cons ⟨(hcb.2 (hst h).2).2.1, (hcb.2 (hst h).2).2.2⟩ .nil))
   refine ⟨fun h => ?_, fun h => ⟨lawHolds_unknown _ _ _ _ _, (hF h).1, (hF h).2⟩⟩
@@ -209,7 +216,8 @@ theorem product_concF (n : Node Ω) {μ : Measure Ω} {da db od : ℝ → ℕ} {
   have E4a := (m4e_sound ia hca1 la).1 Ma hMa
   have E4b := (m4e_sound ib hcb1 lb).1 Mb hMb
   have key : ∀ N : ℝ, 1 ≤ N → N0 ≤ N → Integrable (fun ω => ms (od N) (out N ω)) μ ∧
-      ∫ ω, ms (od N) (out N ω) ∂μ ≤ K N * √((∫ ω, ms4 (da N) (va N ω) ∂μ) * ∫ ω, ms4 (db N) (vb N ω) ∂μ) :=
+      ∫ ω, ms (od N) (out N ω)
+          ∂μ ≤ K N * √((∫ ω, ms4 (da N) (va N ω) ∂μ) * ∫ ω, ms4 (db N) (vb N ω) ∂μ) :=
       fun N hN hN0 => by
     obtain ⟨hi, hle⟩ := integral_sqrt_mul_le (fun ω => ms4_nonneg _ _) (fun ω => ms4_nonneg _ _)
       (E4a N hN (ha0.trans hN0)).1 (E4b N hN (hb0.trans hN0)).1
@@ -234,7 +242,8 @@ theorem product_concF (n : Node Ω) {μ : Measure Ω} {da db od : ℝ → ℕ} {
     rw [← Real.rpow_natCast, ← Real.rpow_mul hNp.le]
     ring_nf
   show ems μ od out N ≤ hi * N ^ (2 * val A r e)
-  calc ems μ od out N ≤ K N * √((∫ ω, ms4 (da N) (va N ω) ∂μ) * ∫ ω, ms4 (db N) (vb N ω) ∂μ) := (key N hN hN0).2
+  calc ems μ od out N ≤ K N * √((∫ ω, ms4 (da N) (va N ω) ∂μ) * ∫ ω, ms4 (db N) (vb N ω) ∂μ) :=
+      (key N hN hN0).2
     _ ≤ kc * N ^ (2 * s) * √(Ma * pa ^ 2 * (Mb * pb ^ 2)) := by
         rw [← h4, ← h4]
         exact mul_le_mul (hK N hN hN0) (Real.sqrt_le_sqrt (mul_le_mul Ea Eb (integral_nonneg fun _ => ms4_nonneg _ _)

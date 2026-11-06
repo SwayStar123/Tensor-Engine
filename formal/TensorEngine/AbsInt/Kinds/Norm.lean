@@ -1,8 +1,8 @@
 /- Local soundness of an RMS or unit-L2 norm at init under `Pre.normEpsDominated`. Per position
-   Σ_j out_j² = Σ_j g_j² x_j² / (T + eps) (T = Σ x², or its mean for rms), so ms(out) ≤ gHi N^(2γ) / c (c = D for
-   l2, else 1) on every draw. Lower bound, from the input's certificate only: t/(t + eps) ≥ t/(2A) − t²/(4A²)
-   (eps ≤ A) at A = c B / E ms(x), B ≥ E ms4(x), gives E ms(out) ≥ gLo N^(2γ) lo² / (4 c M), where the certificate
-   puts eps below c E ms(x) (`normLo`). No law fact. -/
+   Σ_j out_j² = Σ_j g_j² x_j² / (T + eps) (T = Σ x², or its mean for rms), so ms(out) ≤ gHi N^(2γ) / c (c
+   = D for l2, else 1) on every draw. Lower bound, from the input's certificate only: t/(t + eps) ≥ t/(2A) −
+   t²/(4A²) (eps ≤ A) at A = c B / E ms(x), B ≥ E ms4(x), gives E ms(out) ≥ gLo N^(2γ) lo² / (4 c M),
+   where the certificate puts eps below c E ms(x) (`normLo`). No law fact. -/
 import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Norm
@@ -15,7 +15,8 @@ open Rules Exp MeasureTheory ProbabilityTheory Pre
 
 variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ}
 
-/-- The quadratic minorant of the eps factor: `t/(2A) − t²/(4A²) ≤ t/(t + eps)` for `t ≥ 0`, `0 ≤ eps ≤ A`. -/
+/-- The quadratic minorant of the eps factor: `t/(2A) − t²/(4A²) ≤ t/(t + eps)` for `t ≥ 0`,
+    `0 ≤ eps ≤ A`. -/
 theorem eps_factor_lower {t eps a : ℝ} (ht : 0 ≤ t) (he : 0 ≤ eps) (ha : 0 < a) (hea : eps ≤ a) :
     t / (2 * a) - t ^ 2 / (4 * a ^ 2) ≤ t / (t + eps) := by
   rcases eq_or_lt_of_le (add_nonneg ht he) with h0 | hpos
@@ -23,7 +24,8 @@ theorem eps_factor_lower {t eps a : ℝ} (ht : 0 ≤ t) (he : 0 ≤ eps) (ha : 0
     simp
   have key : (2 * a * t - t ^ 2) * (t + eps) ≤ 4 * a ^ 2 * t := by
     rcases le_or_gt t (2 * a) with h2 | h2
-    · nlinarith [mul_nonneg (mul_nonneg ht (sub_nonneg.2 h2)) (sub_nonneg.2 hea), mul_nonneg ht (sq_nonneg (t - a / 2)),
+    · nlinarith [mul_nonneg (mul_nonneg ht (sub_nonneg.2 h2)) (sub_nonneg.2 hea),
+        mul_nonneg ht (sq_nonneg (t - a / 2)),
         mul_nonneg ht (sq_nonneg a)]
     · nlinarith [mul_nonneg (mul_nonneg ht (sub_nonneg.2 h2.le)) (add_nonneg ht he), mul_nonneg ht (sq_nonneg a)]
   rw [le_div_iff₀ hpos, show (t / (2 * a) - t ^ 2 / (4 * a ^ 2)) * (t + eps)
@@ -96,10 +98,11 @@ theorem norm_position_bounds (l2 : Bool) {n : ℕ} (hn : 0 < n) {eps glo ghi a :
 
 omit [MeasurableSpace Ω] in
 /-- **The norm over positions**, the gain's squared entries within `[glo, ghi]`, the output nonempty:
-    `ms(out) ≤ ghi / c` and `glo (ms(x)/(2A) − c ms4(x)/(4A²)) ≤ ms(out)` for `0 ≤ eps ≤ A`, `c = normScale l2 D`
-    (`norm_position_bounds` per position, and `(Σ_j x_qj²)² ≤ D Σ_j x_qj⁴`). -/
+    `ms(out) ≤ ghi / c` and `glo (ms(x)/(2A) − c ms4(x)/(4A²)) ≤ ms(out)` for `0 ≤ eps ≤ A`,
+    `c = normScale l2 D` (`norm_position_bounds` per position, and `(Σ_j x_qj²)² ≤ D Σ_j x_qj⁴`). -/
 theorem norm_ms_bounds (l2 : Bool) {P D d : ℝ → ℕ} {ix : ∀ N, Fin (P N) × Fin (D N) ≃ Fin (d N)} {eps : ℝ}
-    {g : ℝ → ℕ → ℝ} {N : ℝ} {ω : Ω} (x : ℕ → ℝ) (hd : 0 < d N) {glo ghi a : ℝ} (he : 0 ≤ eps) (ha : 0 < a)
+    {g : ℝ → ℕ → ℝ} {N : ℝ} {ω : Ω} (x : ℕ → ℝ) (hd : 0 < d N) {glo ghi a : ℝ} (he : 0 ≤ eps)
+        (ha : 0 < a)
     (hea : eps ≤ a) (hglo : 0 ≤ glo) (hg : ∀ j < D N, glo ≤ g N j ^ 2 ∧ g N j ^ 2 ≤ ghi) :
     ms (d N) (normExec l2 ix eps g N ω [x]) ≤ ghi / normScale l2 (D N) ∧
       glo * (ms (d N) x / (2 * a) - normScale l2 (D N) * ms4 (d N) x / (4 * a ^ 2)) ≤
@@ -123,7 +126,8 @@ theorem norm_ms_bounds (l2 : Bool) {P D d : ℝ → ℕ} {ix : ∀ N, Fin (P N) 
   simp only [ms, ms4]
   rw [hout, hx 2, hx 4]
   constructor
-  · calc (∑ q, ∑ j, normOp l2 eps (fun j => g N j) (y q) j ^ 2) / d N ≤ (∑ _q : Fin (P N), ghi * D N / c) / d N :=
+  · calc (∑ q, ∑ j, normOp l2 eps (fun j => g N j) (y q) j ^ 2) / d N ≤
+      (∑ _q : Fin (P N), ghi * D N / c) / d N :=
           div_le_div_of_nonneg_right (Finset.sum_le_sum fun q _ => (hpos q).1) hd'.le
       _ = ghi / c := by
         rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, ← hPD]
@@ -170,7 +174,8 @@ theorem norm_rule_val {op : OpInfo} (hk : op.kind = "norm") {l2 : Bool}
 omit [MeasurableSpace Ω] in
 /-- The norm's output is measurable where its input is (any σ-algebra). -/
 theorem measurable_normExec {mΩ : MeasurableSpace Ω} (l2 : Bool) {P D d : ℝ → ℕ}
-    {ix : ∀ N, Fin (P N) × Fin (D N) ≃ Fin (d N)} {eps : ℝ} {g : ℝ → ℕ → ℝ} {x : ℝ → Ω → ℕ → ℝ} {N : ℝ}
+    {ix : ∀ N, Fin (P N) × Fin (D N) ≃ Fin (d N)} {eps : ℝ} {g : ℝ → ℕ → ℝ}
+        {x : ℝ → Ω → ℕ → ℝ} {N : ℝ}
     (hx : Measurable[mΩ] fun ω (l : Fin (d N)) => x N ω l) :
     Measurable[mΩ] fun ω (i : Fin (d N)) => normExec l2 ix eps g N ω [x N ω] i := by
   refine measurable_pi_iff.mpr fun i => ?_
@@ -243,7 +248,8 @@ theorem normLo_eq_some {C : NormConsts} {l2 : Bool} {eps : ℝ} {o : Exp} {c : C
     sources the input's. -/
 theorem norm_kindSound (C : NormConsts) (l2 : Bool) : KindSound "norm" (normEpsDominated (Ω := Ω) C l2) := by
   intro A r _ asm S n μ ins od hk hpre cs c hcs _ hc
-  obtain ⟨-, d, v, γ, o, P, D, ix, eps, g, hd, hv, hod, hng, hγ, hl, ho, hexec, hκ, hlaw, hμ, he, hgLo, hcD, hb⟩ :=
+  obtain ⟨-, d, v, γ, o, P, D, ix, eps, g, hd, hv, hod, hng, hγ, hl, ho, hexec, hκ, hlaw, hμ, he, hgLo, hcD, hb⟩
+      :=
     hpre
   subst hod
   have := hμ
@@ -398,7 +404,8 @@ theorem norm_kindSound (C : NormConsts) (l2 : Bool) : KindSound "norm" (normEpsD
   have hL : C.gLo * N ^ (2 * val A r γ) * l ^ 2 / (4 * cc * M) ≤ ems μ od out N := by
     refine le_trans ?_ hML
     rw [h4, div_le_div_iff₀ (by positivity) (by positivity)]
-    have hsq : (l * N ^ (2 * ξ)) ^ 2 ≤ (∫ ω, ms (od N) (v N ω) ∂μ) ^ 2 := pow_le_pow_left₀ (by positivity) hm 2
+    have hsq : (l * N ^ (2 * ξ)) ^ 2 ≤ (∫ ω, ms (od N) (v N ω) ∂μ) ^ 2 :=
+        pow_le_pow_left₀ (by positivity) hm 2
     have hk : 0 ≤ C.gLo * N ^ (2 * val A r γ) * (4 * cc * M) := by positivity
     calc C.gLo * N ^ (2 * val A r γ) * l ^ 2 * (4 * cc * (M * (N ^ (2 * ξ)) ^ 2))
         = C.gLo * N ^ (2 * val A r γ) * (4 * cc * M) * (l * N ^ (2 * ξ)) ^ 2 := by ring

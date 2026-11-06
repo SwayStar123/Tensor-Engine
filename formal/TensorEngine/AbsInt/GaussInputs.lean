@@ -29,7 +29,8 @@ theorem gaussian_abs_pow_four : ∫ z, |z| ^ 4 ∂gaussianReal 0 1 = 3 := by
   norm_num
 
 /-- Row `k` of the `input` source's block scaled by `s N`: entries `s N ω (2⌈N⌉ + k, j)`, iid N(0, s N²). -/
-noncomputable def gaussRow (k : ℕ) (s : ℝ → ℝ) (N : ℝ) (ω : WΩ) (j : ℕ) : ℝ := s N * ω (2 * ⌈N⌉₊ + k, j)
+noncomputable def gaussRow (k : ℕ) (s : ℝ → ℝ) (N : ℝ) (ω : WΩ) (j : ℕ) : ℝ :=
+    s N * ω (2 * ⌈N⌉₊ + k, j)
 
 /-- `gaussRow`'s average `p`-th absolute moment over `d > 0` entries: `|s N|^p E|Z|^p`. -/
 theorem gaussRow_moment (k p : ℕ) (s : ℝ → ℝ) {d : ℕ} (hd : 0 < d) (N : ℝ) :
@@ -78,7 +79,9 @@ theorem gaussRow_conc (asm : String → Prop) (k : ℕ) {s : ℝ → ℝ} {e : E
       simp
   refine ⟨fun _ => ⟨fun N hN _ => (h2 N hN).1, ⟨fun l hl => by cases hl; exact one_pos, fun N hN _ =>
     ⟨by simp [gaussRowCert, hE N hN], fun l hl => by cases hl; simp [gaussRowCert, hE N hN]⟩⟩⟩,
-    fun _ => ⟨⟨fun M hM N hN _ => ?_, fun _ h => by simp [gaussRowCert] at h, fun _ h => by simp [gaussRowCert] at h⟩, fun N _ => ?_,
+    fun _ => ⟨⟨fun M hM N hN _ => ?_, fun _ h => by simp [gaussRowCert] at h, fun _ h =>
+        by simp [gaussRowCert] at h⟩,
+        fun N _ => ?_,
       fun N _ => measurable_gaussRow k s N⟩⟩
   · cases hM
     refine ⟨(h4 N hN).1, le_of_eq ?_⟩

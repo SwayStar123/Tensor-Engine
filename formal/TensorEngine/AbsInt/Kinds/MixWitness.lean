@@ -19,7 +19,8 @@ noncomputable def ix3 (a b c : ℕ) : Fin a × Fin b × Fin c ≃ Fin (a * (b * 
 noncomputable abbrev poolD : ℝ → ℕ := fun N => ⌈N⌉₊ * (4 * (1 + 1))
 
 /-- The pool witness's layouts (row-major) and bias (`s` at slot `s` of a block). -/
-noncomputable def poolVix (N : ℝ) : Fin ⌈N⌉₊ × Fin 4 × Fin (1 + 1) ≃ Fin (poolD N) := ix3 ⌈N⌉₊ 4 (1 + 1)
+noncomputable def poolVix (N : ℝ) : Fin ⌈N⌉₊ × Fin 4 × Fin (1 + 1) ≃ Fin (poolD N) :=
+    ix3 ⌈N⌉₊ 4 (1 + 1)
 
 noncomputable def poolOix (N : ℝ) : Fin ⌈N⌉₊ × Fin (4 / 2) × Fin 1 ≃ Fin (⌈N⌉₊ * 2) :=
   (ix3 ⌈N⌉₊ (4 / 2) 1).trans (finCongr (by norm_num))
@@ -49,7 +50,8 @@ theorem pool_witness (asm : String → Prop) :
   have hpos : ∀ N : ℝ, 1 ≤ N → 0 < poolD N := fun N hN => Nat.mul_pos (wdim_pos hN) (by norm_num)
   refine ⟨⟨rfl, fun a => by dsimp only; split_ifs <;> norm_num, fun a ha => by simp [ha], rfl, rfl, poolD, rfl, rfl,
     fun N _ => by push_cast; linarith, Or.inr ⟨wdim, fun _ => 4, fun _ => 2, fun _ => 1, poolVix, poolOix, poolBias,
-      ⟨fun l hl => by simp [poolWitness, FOp.src, drawOf, drawTable] at hl, fun N m _ _ => @measurable_const _ _ _ m _⟩,
+      ⟨fun l hl => by simp [poolWitness, FOp.src, drawOf, drawTable] at hl, fun N m _ _ =>
+          @measurable_const _ _ _ m _⟩,
       rfl⟩,
     Exp.one, rfl, by simp⟩,
     .cons (gaussRow_conc asm 0 (fun N _ => width_sq N) hpos) (.cons (gaussRow_conc asm 1 (fun N _ => by simp) hpos)
@@ -60,14 +62,15 @@ theorem pool_witness (asm : String → Prop) :
   refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte]; rw [hmap, hrule]; rfl, rfl, ?_⟩
   simp [Cert.of, poolWitness, convexκ, cs, gaussRowCert]
 
-/-- The depth read witness node: `Ops.depthRead` (the shipped eps 10⁻¹²) at `⌈N⌉` positions of one stack entry and one
-    partial sum of one feature, by the query 1; no pseudo-query scale (`p = some ⟨none, none, none⟩`: the coherent
-    branch). -/
+/-- The depth read witness node: `Ops.depthRead` (the shipped eps 10⁻¹²) at `⌈N⌉` positions of one stack
+    entry and one partial sum of one feature, by the query 1; no pseudo-query scale
+    (`p = some ⟨none, none, none⟩`: the coherent branch). -/
 noncomputable def depthReadWitness : Node WΩ :=
   { op := ⟨{ kind := "depth_read", stackDepth := some Exp.one, inputSizes := [Mlp2.width 1, Mlp2.width 1] },
       [0, 1], some ⟨none, none, none⟩, {}⟩
     exec := depthReadExec (1 / 1000000000000) wdim (fun _ => 1) (fun _ => 1) (fun _ => 1) wdim wdim wdim
-      (fun N => (ix3 ⌈N⌉₊ 1 1).trans (finCongr (by simp))) (fun N => (ix3 ⌈N⌉₊ 1 1).trans (finCongr (by simp)))
+      (fun N => (ix3 ⌈N⌉₊ 1 1).trans (finCongr (by simp)))
+          (fun N => (ix3 ⌈N⌉₊ 1 1).trans (finCongr (by simp)))
       (fun _ => Equiv.prodUnique _ _) fun _ _ _ => 1
     κ := convexκ fun a => if a < 2 then 1 else 0 }
 
@@ -126,7 +129,8 @@ theorem softmax_witness (asm : String → Prop) :
       ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => ⌈N⌉₊ * 2) (gaussRow 1 fun _ => 1)
         (gaussRowCert one) ∧
       softmaxWitness.certify [gaussRowCert one] = some probsCert := by
-  refine ⟨⟨rfl, gaussRow 1 fun _ => 1, wdim, fun _ => 2, rowIx, fun _ _ => none, Exp.one, rfl, rfl, rfl, rfl, by simp,
+  refine ⟨⟨rfl, gaussRow 1 fun _ => 1, wdim, fun _ => 2, rowIx, fun _ _ =>
+      none, Exp.one, rfl, rfl, rfl, rfl, by simp,
     by norm_num,
     fun N hN => ⟨wdim_pos hN, by norm_num, by norm_num⟩, inferInstance, rfl, rfl, rfl⟩,
     gaussRow_conc asm 1 (fun N _ => by simp) fun _ hN => Nat.mul_pos (wdim_pos hN) (by norm_num), ?_⟩
@@ -139,7 +143,8 @@ theorem softmax_witness (asm : String → Prop) :
     Node.deps, FOp.deps, FOp.src, drawOf, drawTable, List.lookup, List.eraseDups_cons, List.eraseDups_nil]
 
 /-- The witness probabilities: the softmax witness's output on the logits `gaussRow 1 1`. -/
-noncomputable def attnProbs (N : ℝ) (ω : WΩ) : ℕ → ℝ := softmaxWitness.exec N ω [gaussRow 1 (fun _ => 1) N ω]
+noncomputable def attnProbs (N : ℝ) (ω : WΩ) : ℕ → ℝ :=
+    softmaxWitness.exec N ω [gaussRow 1 (fun _ => 1) N ω]
 
 /-- The attend witness's layouts: `⌈N⌉` lanes of one query over 2 keys and one value channel, the probabilities in
     the softmax witness's rows, the values row-major. -/
@@ -155,7 +160,8 @@ noncomputable def attOix (N : ℝ) : Fin ⌈N⌉₊ × Fin 1 × Fin 1 ≃ Fin �
 /-- The attend witness node: `Ops.attendMap` over `⌈N⌉` lanes (`attPix`, `attVix`, `attOix`). -/
 noncomputable def attendWitness : Node WΩ :=
   { op := ⟨{ kind := "attend", keys := some Exp.one }, [0, 1], none, {}⟩
-    exec := attendExec wdim (fun _ => 1) (fun _ => 2) (fun _ => 1) (fun N => ⌈N⌉₊ * 2) (fun N => ⌈N⌉₊ * 2) wdim attPix
+    exec := attendExec wdim (fun _ => 1) (fun _ => 2) (fun _ => 1) (fun N => ⌈N⌉₊ * 2)
+        (fun N => ⌈N⌉₊ * 2) wdim attPix
       attVix attOix
     κ := convexκ fun a => if a = 1 then 2 else 0
     missingFact := rowsMissing wdim (fun _ => 2) (attendWslot (fun _ => 1) (fun _ => 2) attPix attOix)
@@ -179,7 +185,8 @@ theorem attend_witness (asm : String → Prop) :
   have htie : RowsTie wdim (fun _ => 2) (attendWslot (fun _ => 1) (fun _ => 2) attPix attOix) cs :=
     ⟨probsCert, rowLayout, rfl, rfl, fun N _ => ⟨rfl, fun i hi => ⟨i, hi, fun k hk => by
       have hk1 : ¬1 < k := by simp only at hk; omega
-      simp [attendWslot, rowLayout, ixLayout, attPix, attOix, show i < ⌈N⌉₊ from hi, show k < 2 from hk, hk1]⟩⟩⟩
+      simp [attendWslot, rowLayout, ixLayout, attPix, attOix, show i < ⌈N⌉₊ from hi, show k < 2 from hk,
+          hk1]⟩⟩⟩
   refine ⟨⟨rfl, rfl, rfl, rfl, inferInstance, fun l hl => by simp [attendWitness, FOp.src, drawOf, drawTable] at hl,
     _, _, _, _, _, _, _, _, _, rfl, rfl, rfl, rfl, Exp.one, rfl, by simp, fun N hN => ⟨wdim_pos hN, by norm_num⟩⟩,
     .cons hprobs (.cons (gaussRow_conc asm 0 (fun N _ => width_sq N) fun _ hN => Nat.mul_pos (wdim_pos hN)
@@ -202,9 +209,9 @@ noncomputable def sinkhornWitness : Node WΩ :=
     law := fun _ => { m4 := some 1 } }
 
 /-- **`Pre.sinkhornFixed` is satisfiable at the shipped `eps` with the lower constant firing, on a growing batch**:
-    `⌈N⌉` matrices of iid N(0, 1) logits within their certificate, and the certificate the run computes is two-sided,
-    `(hi, lo) = (1, 1/16)` (exponent `−rows`, of value 0 under the precondition; the rule fails on logits of exponent
-    width¹). -/
+    `⌈N⌉` matrices of iid N(0, 1) logits within their certificate, and the certificate the run computes is
+    two-sided, `(hi, lo) = (1, 1/16)` (exponent `−rows`, of value 0 under the precondition; the rule fails on
+    logits of exponent width¹). -/
 theorem sinkhorn_witness (asm : String → Prop) :
     Pre.sinkhornFixed 2 20 (1 / 1000000) wA (fun _ => 1) asm witnessSrc sinkhornWitness gaussianEntries
         ⟨[fun N => ⌈N⌉₊ * (2 * 2)], [gaussRow 0 fun _ => 1]⟩ (fun N => ⌈N⌉₊ * (2 * 2)) ∧
