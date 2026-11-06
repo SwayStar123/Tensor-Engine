@@ -15,16 +15,6 @@ def mlp_zero_readout() -> Graph:
     return g
 
 
-def mlp_zero_bias() -> Graph:
-    """A zero-init bias after a hidden matrix: the step-1 forward downstream of it is the matrix's alone."""
-    g = Graph()
-    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="h0")
-    h = g.act(g.bias(g.linear(h, n, "W_h1"), "b_h1"), "relu", name="h1")
-    g.loss(g.linear(h, d_out, "W_out"))
-    return g
-
-
 def dense_tanh_mlp(hidden_bias: bool = False) -> Graph:
     """A dense input through odd activations: every matrix reads a derived diffuse law (`capture.Law`). ``hidden_bias``:
     a bias (a growing vector) on the second hidden layer's input to tanh."""

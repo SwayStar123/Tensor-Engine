@@ -347,7 +347,7 @@ class Linear(Primitive):
                 y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
             return y
         if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x
-            coherent = not provenance.odd_product(src, x)
+            coherent = not provenance.odd_product(src, provenance.without_fixed(x, sweep.out))
             reason = f"input shares source {p.name}" if coherent else f"input independent of {p.name}"
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason))
             return {}                                          # an LLN limit is deterministic

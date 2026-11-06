@@ -34,7 +34,7 @@ from tensor_engine.model_zoo.models import deep_transformer, mlp
 from .tp_checks import (GAIN, HI, LO, assert_muon_spectra, flat_failures, growing_rank, limit_vs_finite,
                         linear_cubic, log_slope, participation, record_muon)
 from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_tanh_mlp, executor_features,
-                        mlp_unequal_sides, mlp_zero_bias, mlp_zero_readout, unit)
+                        mlp_unequal_sides, mlp_zero_readout, unit)
 
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
@@ -578,34 +578,6 @@ def test_step_one_changes_are_never_below_the_limit(opt, layers):
     assert [r.name for r in step_one if scalar_exp(ahead.at("delta", r.name, 1)) < r.tp] == []
 
 
-@pytest.mark.parametrize("opt", [SGD, ADAM], ids=["sgd", "adam"])
-def test_step_orders_read_the_forward_at_that_step(opt):
-    """At step 1 a zero-init bias is zero: the readout's input is the hidden matrix's alone (n^-1/2 at a 1/n init), so
-    onset's step-1 readout update is the limit's, below the steady one, and no step-1..3 order is below the limit."""
-    from experiments.tp_engine_check import base_lr
-    from tensor_engine import limit_reference
-    from tensor_engine.onset import orders
-    from tensor_engine.tp.compare import scalar_exp
-
-    g = mlp_zero_bias()
-    d = derive_for(g, opt, init={"W_h1": Mono.of(width=Fraction(-1))})
-    ref = limit_reference(d, MLP_BASE, lr=base_lr(g, opt), steps=3, robust=2, virtual=32, sample=128)
-    ahead = orders(d, opt)
-    params = set(g.params)
-
-    def onset_of(r):
-        k = r.step + 1 if r.quantity == "grad" else r.step
-        quantity = r.quantity if r.quantity != "grad" else "grad" if r.name in params else "tensor_grad"
-        return scalar_exp(ahead.at(quantity, r.name, k))
-
-    readout = next(r for r in ref.rows if (r.quantity, r.name, r.step) == ("update", "W_out", 1))
-    assert onset_of(readout) == readout.tp < scalar_exp(d.scales["W_out"].mu)
-    rows = [r for r in ref.rows if r.quantity != "forward" and r.tp is not None
-            and 1 <= (r.step + 1 if r.quantity == "grad" else r.step) <= 3]
-    assert rows
-    assert [str(r) for r in rows if onset_of(r) is None or onset_of(r) < r.tp] == []
-
-
 @functools.cache
 def _tied_damping():
     return damping(derive_for(deep_transformer(tied=True), ADAM, init_independent_of=("depth",)), ADAM, 1)
@@ -617,10 +589,10 @@ def _null_statistics(monkeypatch) -> dict:
     stats = {}
     resolved = Resolution.resolved
 
-    def spy_resolved(self, name, total, second, terms):
+    def spy_resolved(self, kind, name, total, second, terms):
         z = copy.copy(self).level(total.numel())
         stats.setdefault(name, []).append(total.abs() / second.sqrt() / z)
-        return resolved(self, name, total, second, terms)
+        return resolved(self, kind, name, total, second, terms)
 
     monkeypatch.setattr(Resolution, "resolved", spy_resolved)
     return stats

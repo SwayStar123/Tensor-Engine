@@ -25,7 +25,7 @@ from fractions import Fraction
 import torch
 
 from .series import (Families, Origin, Saturated, Scalar, Series, Term, WINDOW, bilinear as series_bilinear,
-                     derivation_origin, odd_product, par_mul, product_origin,
+                     derivation_origin, par_mul, product_origin,
                      smooth as series_smooth)
 from .nulltest import Resolution
 from .updates import REACH, UNREACHED
@@ -39,6 +39,32 @@ CONDITION = 1e-6    # |sum_c w_c| / sum_c |w_c| below which 1 / S amplifies roun
 ROUNDOFF = 1e-10    # |particle sum| / its root sum of squares at or below which a CLT sum is roundoff of an exact zero
 
 
+def check_regroups(graph: Graph, base: dict) -> None:
+    """Refuse base sizes under which an op that keeps its input's entries (a regroup) changes their number."""
+    from ..primitives import of
+    for op in graph.ops:
+        if op.inputs and of(op).keeps_entries(op):
+            before, after = (math.prod(base[d.name] for d in t.dims) for t in (op.inputs[0], op.output))
+            if not math.isclose(before, after):
+                raise ValueError(f"{op.output.name}: base sizes {({d.name: base[d.name] for d in op.inputs[0].dims})} "
+                                 f"hold {before} entries, but {({d.name: base[d.name] for d in op.output.dims})} "
+                                 f"hold {after}")
+
+
+def _regroup_classes(graph: Graph) -> dict[str, frozenset[str]]:
+    """Each growing dim's class under the regroups (ops keeping their input's entries) that map growing dims onto
+    growing dims: an entry varying along one varies along the others it is carried into."""
+    from ..primitives import of
+    classes = {d.name: frozenset((d.name,)) for d in graph.dims.values() if Layout.grows(d)}
+    for op in graph.ops:
+        if op.inputs and of(op).keeps_entries(op):
+            joined = frozenset().union(*(classes[d.name] for t in (op.inputs[0], op.output) for d in t.dims
+                                         if d.name in classes))
+            for name in joined:
+                classes[name] = joined
+    return classes
+
+
 class Layout:
     """Base and virtual sizes of a graph's dims. ``virtual``: particles per unit of base size of a
     width-growing dim (a virtual width ratio). A growing dim's base size is any positive real (its size is base * r, so
@@ -49,6 +75,7 @@ class Layout:
         self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
         self.derived: dict[str, tuple[str, frozenset[str]]] = {}    # derived key (`collapsed`) -> (its source, dims)
         self._along_masks: dict[frozenset, tuple[int, int]] = {}    # summed dims -> `_masks`
+        self.linked = _regroup_classes(graph)       # growing dim -> the growing dims regroups carry its entries into
         for d in graph.dims.values():
             b = self.base[d.name]
             d.validate_extent(b)
@@ -89,13 +116,17 @@ class Layout:
         along one of them. A source not indexed by the summed dims is one draw shared by every particle of the sum (a
         weight of fixed size, or one indexed by other dims, e.g. a value copied along the summed dim by `expand`): a part
         odd under it has a nonzero mean over those particles for the draw, since its flip zeroes only the mean over
-        draws. (Unregistered keys are kept.)"""
-        names = frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
+        draws. A summed dim stands for every dim a regroup links it to (`linked`: a source of ``heads`` varies along the
+        ``d_model`` a reshape merges it into). (Unregistered keys are kept.)"""
+        names = self._linked(d for d in dims if isinstance(d, Dim) and self.grows(d))
         drop, derived = self._masks(names)
         kept = Parity.of(parity).without(drop)
         if (kept.odd | kept.mixed) & derived:
             self._reject_shared_draws(kept, names)
         return kept
+
+    def _linked(self, dims) -> frozenset[str]:
+        return frozenset(name for d in dims for name in self.linked.get(d.name, (d.name,)))
 
     def _masks(self, names: frozenset[str]) -> tuple[int, int]:
         """(the bits of the sources `along` drops for a sum over ``names``, the bits of every derived key)."""
@@ -193,7 +224,7 @@ class Layout:
         coef, power = 1.0, Fraction(0)
         for d in growing:
             ratio = self.base[d.name] / self.vsize(d)
-            clt = d.name in varying
+            clt = bool(self._linked((d,)) & varying)
             coef *= math.sqrt(ratio) if clt else ratio
             power += sum_power(1, zero_mean=clt)
         return coef, power, bool(varying)
@@ -568,7 +599,7 @@ class Tape:
             out.add_term(exponent + sum_power(power, zero_mean=False), array * coef, parity, origin,
                          dependencies=dependencies)
             return
-        resolved = self.resolution.resolved(name, array, second, terms)
+        resolved = self.resolution.resolved("tensor", name, array, second, terms)
         if bool(resolved.any()):
             out.add_term(exponent + sum_power(power, zero_mean=False), array * resolved * coef, parity, origin,
                          dependencies=dependencies)

@@ -5,18 +5,21 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for, rules
+from experiments.tp_engine_check import base_lr
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for, limit_reference,
+                           rules)
 from tensor_engine.assumptions import BroadcastMean, GradientScale
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, evaluate_resolved
 from tensor_engine.onset import (invariances, linearized_log_growth_factor, linearized_logarithmic_onset, onset,
                                  orders)
-from tensor_engine.provenance import (change_coherence, coherence_disagreements, first_steps, init_coherence,
-                                      init_provenance, broadcast_parameter_means,
-                                      odd_product, par_merge, par_mul, update_structures)
+from tensor_engine import provenance
+from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_disagreements, first_steps,
+                                      init_coherence, init_provenance, broadcast_parameter_means, odd_product,
+                                      par_merge, par_mul, source_mask, update_structures)
 
-from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
+from tensor_engine.model_zoo.models import deep_transformer, mlp, tied_roundtrip, transformer
 from tests.cached import copied
 from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
 
@@ -274,6 +277,79 @@ def test_weight_reuse_makes_init_contractions_coherent():
 
 def test_transpose_after_matrix_is_a_z_dot_site():
     assert init_provenance(mlp_autoencoder_tied()).zdot == ["W_dec"]
+
+
+READS = {    # a code-sized output of the sum over hidden of a, b (target "s")
+    "contract": lambda g, a, b, x, code: g.attend(g.softmax(g.contract(a, b, a.dims, "s"), "probs"),
+                                                  g.linear(x, code, "Vv"), "o"),
+    "mix": lambda g, a, b, x, code: g.expand(g.mix(a, b, a.dims, "s"), (code,), "o"),
+    "delta_rule": lambda g, a, b, x, code: g.delta_rule(a, b, g.linear(x, code, "Vv"), None, None, "s"),
+}
+
+
+def shared_code_sum(read: str, tied: bool = True) -> Graph:
+    """A sum over W's growing side of W^T c1 with W^T c2, c1, c2 fixed-size codes of their own weights."""
+    g = Graph()
+    d_in, n, code = g.dim("in"), g.dim("hidden", width=1), g.dim("code")
+    x = g.input("x", d_in)
+    z = g.linear(g.act(g.linear(x, n, "V0"), "relu", name="h0"), code, "W")
+    a = g.linear(g.linear(x, code, "V1"), n, "Wa", shared="W")
+    b = g.linear(g.linear(x, code, "V2"), n, "Wb", shared="W" if tied else None)
+    g.loss(g.add(z, READS[read](g, a, b, x, code), "logits"))
+    return g
+
+
+@pytest.mark.parametrize("tied", [True, False], ids=["tied", "untied"])
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+@pytest.mark.parametrize("build,target", [(tied_roundtrip, "Wf")] + [
+    (lambda tied, read=read: shared_code_sum(read, tied), "s") for read in READS], ids=["linear", *READS])
+def test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order(build, target, tied, optimizer):
+    """Sums over W's growing side of W^T c's, c fixed-size: given c, sum_i W_ki W_ji c_j has the coherent diagonal
+    n sigma^2 c_k, though c's sources make the whole product odd. The target's init order is the TP limit's (untied: the
+    CLT control)."""
+    d = derive_for(build(tied), optimizer)
+    result = limit_reference(d, {"in": 8, "hidden": 16, "code": 8, "ctx": 4}, lr=base_lr(d.graph, optimizer), steps=1,
+                             robust=0, virtual=32, sample=128)
+    (row,) = [r for r in result.rows if (r.quantity, r.name, r.step) == ("forward", target, 0)]
+    assert (row.kind, row.engine) == ("agree", row.tp)
+
+
+def head_scores(merged: bool) -> Graph:
+    """Scores of q, k from independent maps onto (heads, hd), heads growing: summed over (heads, hd), or over d_model
+    after a reshape merges them (a source of heads read over a dim that does not name it)."""
+    g = Graph()
+    d_in, hd, code = g.dim("in"), g.dim("hd"), g.dim("code")
+    heads, d = g.dim("heads", width=1), g.dim("d_model", width=1)
+    x = g.input("x", d_in)
+    q, k = (g.linear(x, (heads, hd), name) for name in ("Wq", "Wk"))
+    if merged:
+        q, k = g.reshape(q, (d,), "q"), g.reshape(k, (d,), "k")
+    s = g.contract(q, k, (d,) if merged else (heads, hd), "s")
+    g.loss(g.attend(g.softmax(s, "probs"), g.linear(x, code, "Vv"), "o"))
+    return g
+
+
+def test_a_reshape_does_not_change_a_sum_s_coherence(monkeypatch):
+    """Merging the summed dims by a reshape leaves the scores' verdict and order as without it, and both are the TP
+    limit's (whose sums read a source of heads as varying along the d_model a regroup merges it into, `Layout.linked`).
+    Planted mutant: dropping sources by the summed dims' names reads the merged sum coherent."""
+    base = {"in": 8, "heads": 4, "hd": 4, "d_model": 16, "code": 8, "ctx": 4}
+    plain, merged = (derive_for(head_scores(m), SGD) for m in (False, True))
+    for d in (plain, merged):
+        result = limit_reference(d, base, lr=base_lr(d.graph, SGD), steps=1, robust=0, virtual=32, sample=128)
+        (row,) = [r for r in result.rows if (r.quantity, r.name, r.step) == ("forward", "s", 0)]
+        assert (row.kind, row.engine) == ("agree", row.tp)
+    assert merged.forward["s"] == plain.forward["s"]
+
+    def verdict(graph):
+        return [c.coherent for c in init_provenance(graph).contractions if c.op == "s"]
+    expected = verdict(plain.graph)
+    assert verdict(merged.graph) == expected
+    graph = head_scores(True)
+    by_name = source_mask(k for name, p in graph.params.items() if "d_model" not in {d.name for d in p.shape}
+                          for k in (name, name + OWN))
+    monkeypatch.setattr(provenance, "without_fixed", lambda parity, out: Parity.of(parity).without(by_name))
+    assert verdict(graph) != expected
 
 
 def test_muon_hidden_updates_are_finite_rank():

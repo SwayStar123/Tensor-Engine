@@ -55,6 +55,7 @@ from ..primitives import of
 from ..primitives.base import weight_std
 from ..torch_model import AxisRatios, Shape
 from . import BASE_EPS
+from ..parameterization import rule_for
 from .gaussian import GaussianMatrix
 from .claim_bridge import gaussian_weight_power, sum_power
 from ..provenance import source
@@ -273,8 +274,8 @@ class LimitModel:
         geometry = param_geometry(graph)
         self.init: dict[str, Scalar | None] = {}     # effective weight's init scale (multiplier folded in)
         for name, p in graph.params.items():
-            r = rules[name]
-            if not p.trainable:             # frozen: kept at its init, never stepped (`step`)
+            r = rule_for(rules, name, p.trainable)
+            if r.lr is None:                # frozen or untrained: kept at its init, never stepped (`step`)
                 self.hyper[name] = Hyper(None, None, None, to_scalar(r.multiplier, self.ratios), betas)
             else:
                 lr = Scalar(base_lr) * to_scalar(r.lr, self.ratios)
@@ -808,6 +809,7 @@ class LimitModel:
         self.fluctuations = trace.fluctuations
         self.issues = trace.issues
         for t in range(steps + 1):
+            self.resolution.step = t        # the null tests' floors are per training state (`Resolution.floors`)
             try:
                 values = self.forward(tokens, step=t, inputs=inputs)
             except Saturated as e:       # the run left the regime of bounded maps: report it and stop

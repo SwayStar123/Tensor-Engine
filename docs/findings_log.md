@@ -11,7 +11,82 @@ bias → relu → W_out` the readout's input is W_h1's alone at step 1 (n^-1/2),
 where onset said n^-1 (SGD and Adam). Fixed: step k reads the forward at the parameters' grown parts so far; one still
 zero is read as its limit (its grown part shrunk on every axis until the nonzero tensors settle; refused if a forward
 rises, an upper bound where a saturation reads it), a tensor still zero keeps its upper bound. The fixed point is the
-derivation's; orders now match TP on that row and stay ≥ TP on its step-1..3 rows.
+derivation's; orders now match TP on that row and stay ≥ TP on its step-1..3 rows. The same limit is an init-time
+forward reading downstream of a zero-init parameter (the "bound" rows of the entry below).
+
+## 2026-11-06 — The engine's init forward is an upper bound downstream of an exact zero or a grown size
+
+Sweep F1 / F10 (`tp.compare`): exponents have no additive zero, so the engine reads an exactly zero tensor (a `zero`
+op, a zero-init linear) at its source's size and a zero-init parameter at its grown size, and every forward computed
+from them is an upper bound at init (`compare.init_bounds`). TP smaller there at step 0 is a convention at the zero or
+grown op itself; downstream it is an open "bound" row, checked from above only: a too-small init there shows only in
+later gradient / delta / update rows (a planted W_out init r^-1 too small: its forward row is "bound", grad h1 is
+real). The engine has no init-time forward reading downstream; one would close these rows. Step-1 updates that read
+the grown forward (`onset.orders` via `solve.state`) are a separate onset bug. A cancelled parameter's update (b_k,
+softmax shift) is onset only where `EXACT_CANCELLATION` is stated (Adam); under SGD its steady r^0 claim stays real.
+
+## 2026-11-06 — A sum over a growing dim conditions on fixed-size sources: W (Wᵀ c) is coherent
+
+Sweep F2 (zoo `tied_roundtrip`): W (n -> fixed code) applied to Wᵀ c, c = V1 x fixed-size, read forward n^-3/2 where TP
+has n^-1 (logits diverge under SGD). Given c, Σ_i W_ki W_ji c_j has the LLN diagonal n σ² c_k; the coherence verdicts
+read the parity of the whole product, so c's source V1 made it odd (CLT), and "vanishing Z-dot" was stated wrongly.
+Fixed: linear, contract, mix and delta_rule verdicts drop the fixed-size parameters' keys (`provenance.without_fixed`):
+such a draw is shared by every term whatever reshapes follow. No Z-dot machinery is needed for a one-sided matrix: its
+rows are initial vectors and the diagonal is their moment. The same bug hit contract / mix / delta_rule on
+Wᵀc1 · Wᵀc2 (all now agree with TP; derivation golden unchanged). Dropping by the summed dims' names (TP's
+`Layout.along`) is unsafe: a reshape merging growing `heads` into `d_model` makes independent q, k scores read coherent.
+TP had that flaw (r^0 merged, r^-1/2 unmerged); its sums now read a summed dim as every growing dim regroups link it to
+(`Layout.linked`).
+
+## 2026-11-06 — Hyper-connections under Muon (F11): an init copy deviation the transient orders read as trained
+
+Fuzz 28 (embed → expand → stream → W_res → sinkhorn(eps 0) → hyper_residual → mix → W_out): W_res's init gradient TP
+r^-3/2, engine r^-1 at step 1. Not a nondegeneracy (no expectation is small by accident; the deficits are exact orders,
+and `tp.compare` leaves every row real). The first block's W_res gradient is exactly zero (identical copies,
+`first_block_null`); in block 2 the copies differ only by the write weights p = W_pre·stream, a fixed-size readout
+whose mean is exactly zero by W_pre's sign symmetry (r^-1/2), so the centred mixing gradient is r^-1/2 below what the
+transient orders read with the trained copy deviation (`Derivation.deviation`, W_pre@copies 1). After step 1, dL/dp's
+common part needs W_out aligned with x, built through collapse ∝ p: a product of two initially small factors, so the
+deficit may close only after a width-dependent number of steps (not verified). Open: transient orders with step-k copy
+deviations and propagation shares.
+
+## 2026-11-06 — A gate's training-built common part is real but below the limit's particle floor (F3)
+
+Sweep family F3 (TP smaller after step 1: a scalar gate / router / head-shared gain read against a growing vector).
+Minimal case `h + expand(sigmoid(W_gate h)) · W_f h → ln_f → head` (`tests/test_tp_reference.scalar_gate`). The
+gate's gradient is δ_c = g_y,c · f_c (an inner product over width); at init its LLN mean is exactly zero (the head's
+sign symmetry), n^-1/2 (engine and TP agree). After step 1, to first order in the step: δ_c ⊃ g_c·Δf_c with
+Δf_c = -η Σ_b s_b K^h_bc g_b, whose mean has the b = c term ∝ (1 - 1/K) tr(J J^T) > 0; plus Δg_c·f_c through
+Δhead = -η Σ_b e_b z_b^T, where ln_f's radial identity J_c^T z_c = 0 removes exactly the b = c term (only that one). No
+identity cancels the rest: the expectation is nonzero, not a missing precondition. Measured: at finite width (16 seeds)
+the seed-mean of δ at θ1 is 0.020 rms, flat over widths 256..4096, while the seed spread falls ∝ r^-1/2; the limit
+reads r^0 (0.017) at 1024 particles and r^-1/2 at 32. The mean is about 0.04 of the per-coordinate spread at width 16,
+below the 32-particle floor (0.26 sd), so `_split_null` takes the sum as zero-mean. Without ln_f the b = c head term
+survives and the limit resolves it (the controls). Not certifiable by low-dimensional quadrature (a joint law over the
+batch through softmax, norm and sigmoid, data- and lr-dependent): stated per sum on the parameters whose gradient order
+it sets (`solve._copy_stated`), and `tp.compare` marks a TP-smaller row "nondegeneracy" (open, not agreement) where the
+engine's orders with that stated mean zero give the limit's order and the limit tested the sum against zero at that
+step (`onset.common_parts`, `orders(reading=)`; floors are now per training state). The q/k-norm gains are the same
+class through their stated broadcast gradient mean (zoo transformer, Adam: all four non-agree rows become open, floor
+0.81 sd); their mean is open: at finite width (SGD, 8 seeds) a seed-mean above the seed noise shows only at width ratio
+16 (layer 0, step 2: 0.0023 against a spread of 0.0033), too few widths for an exponent. Left real: the step-1
+`delta W_gate` rows (r^0 vs r^-1/2) read the steady propagation share of Δh along W_gate^T, built from a gate gradient
+still at its init scale (`TRANSIENT_PROPAGATION`), not this part.
+
+## 2026-11-06 — Normalised top-1 routing gives the router no gradient; the zoo's top-k MoE had a dead router
+
+TP sweep F9: `topk_moe` (sigmoid gates renormalised over k = 1 selected expert) read its router's gradient exactly zero
+while the engine derived an lr (45 rows). The weight s_e / s_e is the constant 1, so the scores' gradient cancels for
+any N (in floats a rounding residue, `exact cancellation`); k = N > 1 normalised is live (only the scores' scale is
+invisible). `Route.invariance` gives the scores `ALL` where its (projected) k is fixed at 1 (`route.constant_weight`);
+a tensor the loss ignores carries no gradient in onset and the derivation (`onset.loss_ignored`). A parameter the loss
+reads but no gradient reaches (this router, a stop-gradient or detached use: `onset.untrained`) is held at its init
+like a frozen one: init rule, no update variable, no lr. TP then agrees on every row (SGD, Adam, Muon). A reference
+k = 1 with k growing is an issue; where k does not grow on some axis (moe_block's old reference, experts ray) the
+router has no single rule and derive refuses, so moe_block's reference is now `MOE_BASE`'s k = 2. The zoo model now
+weights by the gates themselves (MSSP's, `docs/papers/moe_mss.md`; μP-MoE's top-k of a softmax), with the same router
+rules; Complete-μE renormalises, so its comparison runs at a reference k = 2 (same rules). Left: on the unnormalised
+model, step-1 `delta gate/scores` r^0 vs TP n^-1/2 (transient orders read the steady propagation share).
 
 ## 2026-11-06 — A feature reduction's coherence is per summed dim; the engine reads it for all of them
 
