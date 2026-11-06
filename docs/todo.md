@@ -9,10 +9,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - Seed count pending the user's choice: (a) 4096 as a sixth width, order held at third, (b) more of the 0.05 to the
-    low side, (c) less per-seed noise (CPU counts: llama 214 → 32 / 138 / 55). → PROTOCOL change log 2026-11-06"
+    low side, (c) less per-seed noise (CPU counts: llama 214 → 32 / 138 / 55). → PROTOCOL change log 2026-11-06
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its conformance count needs a pilot
     in more than 15 GB.
-    Also: pilot power (per test, not joint), probe cost, omitted cross terms.
+  - Also open: pilot power (per test, not joint; a count's 90% range ×0.3–8.7), probe cost, omitted cross terms.
 - **Theory-fuzzer bug fixes.** Each is a minimal case where the engine is wrong or silent on some graph; A4/B1 and A12
   refuse real models. → `research/theory_fuzzer.md` "Bug-fix task"
   - engine bugs A2, A3, A4 / B1, A6, A12; the slow-memory K^0 case; positivity refusals; the B^((d+1)/2) case;

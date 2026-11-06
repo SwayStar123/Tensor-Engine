@@ -22,7 +22,7 @@ derived leaves it undetermined; SP's rows resting on violated requirements are r
 (`slurm/coord_chain.sh`); CPU pilots at 128–2048 give Llama 214 (passes) and DeepSeek ≥ 1912 at its pilot's level,
 ≥ 2652 at the gate's ("Mix law").
 - Open (user, 2026-11-04: recorded, nothing changed): (i) the 3-seed pilot's spread, noise and law are plugged in, so
-  the true power is below 0.95 in about half of pilots (a count is uncertain by about ×0.5–2); fix: a larger pilot
+  the true power is below 0.95 in about half of pilots (a count's 90% range is ×0.3–3.6 on a tie, ×0.27–8.7 on a steep tie; 51–55% of pilots undercount); fix: a larger pilot
   or an upper confidence bound; (ii) power is per row, not
   joint (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
 
