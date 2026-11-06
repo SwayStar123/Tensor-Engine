@@ -402,6 +402,12 @@ EXACT_CANCELLATION = Stated(
     "only under an update not linear in the gradient (`Optimizer.gradient_linear`; a normalised manifold step is "
     "not): a gradient-linear one (SGD, or SGD with raw sphere steps) moves it by ~u lr.")
 
+UNREACHED_PARAMETER = Stated(
+    "unreached parameter",
+    "No loss or returned tensor is computed from this parameter, so it has no gradient and no derived rule: it is left "
+    "out of the optimizer (no lr, eps, weight decay or beta clocks), gets no multiplier, and keeps the module's own "
+    "init.")
+
 EXACT_COPIES = Stated(
     "bitwise copies",
     "Tensors computed from identical copies (`copies.computed`) are read as identical copies at every step. Executed, "

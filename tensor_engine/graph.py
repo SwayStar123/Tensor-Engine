@@ -573,6 +573,25 @@ class Graph:
                 op.own_pairs = own._replace(keys=mapped(own.keys), queries=mapped(own.queries))
         return g
 
+    def reaching(self) -> "Graph":
+        """The graph itself, or a copy without the ops (and the parameters only they use) no loss or returned tensor
+        is computed from: they contribute nothing to a derivation."""
+        roots = (*self.loss_inputs, *self.return_inputs)
+        live = {id(op) for op in Graph.upstream_ops(roots)} if roots else {id(op) for op in self.ops}
+        if len(live) == len(self.ops):
+            return self
+        g = copy.deepcopy(self)
+        for original, op in zip(self.ops, g.ops):
+            if id(original) not in live:
+                del g.tensors[op.output.name]
+        g.ops = [op for original, op in zip(self.ops, g.ops) if id(original) in live]
+        used = {op.param.name for op in g.ops if op.param is not None}
+        g.params = {name: p for name, p in g.params.items() if name in used}
+        g.unit_tensors = [t for t in g.unit_tensors if t.name in g.tensors]
+        g.depth_tied &= set(g.params)
+        g.base_uses = {name: uses for name, uses in g.base_uses.items() if name in g.tensors}
+        return g
+
     @property
     def scaling_axes(self) -> set[str]:
         """The scaling axes any scale of the graph (dims, sequence / position / use counts, op attributes, traced input

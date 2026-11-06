@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, Stated
+from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, UNREACHED_PARAMETER, Stated
 from .capture import Capture
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
@@ -65,7 +65,7 @@ class Rule:
     param: str
     shape: str
     multiplier: Mono | Envelope
-    init_std: Mono | Envelope | None               # None: zero init
+    init_std: Mono | Envelope | None               # None: zero init (an unreached parameter: no init)
     lr: Mono | Envelope | Undetermined | None      # None: a frozen parameter, never optimised
     eps: Mono | Envelope | Undetermined | None
     weight_decay: Mono | Envelope | Undetermined | None = ONE
@@ -85,6 +85,11 @@ class Rule:
     # A plain per-parameter step (`Transform.plain_step`, no manifold): what a stock torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
+
+
+def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
+    """`UNREACHED_PARAMETER`, if any of ``rules`` is for such a parameter."""
+    return (UNREACHED_PARAMETER,) if any(UNREACHED_PARAMETER in r.assumes for r in rules.values()) else ()
 
 
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
@@ -108,7 +113,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
     step scale, so ratio = 1 and the claim's arithmetic reproduces the old per-step lr * wd invariant; only "init"
     carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
-    A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None).
+    A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None). A parameter no
+    loss reaches (`Derivation.unreached`) gets those too, no init and no multiplier (`UNREACHED_PARAMETER`).
     A derivation whose sliced parameters' row-block steps are not ``optimizer``'s (`parts.unstepped`) is refused.
     """
     if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
@@ -174,6 +180,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
                            role=roles[name], plain_step=plain and not coupled_l2)
+    for name, param in d.unreached.items():     # init_std None: no init (not zero), `UNREACHED_PARAMETER`
+        rules[name] = Rule(name, " x ".join(dim.name for dim in param.shape), ONE, None, None, None, None, None, None,
+                           assumes=(UNREACHED_PARAMETER,), role=ParamRole(("unreached",)), plain_step=False)
     return rules
 
 
