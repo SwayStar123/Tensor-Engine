@@ -12,7 +12,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
-from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.activations import ACTIVATIONS, resolve
 from tensor_engine.assumptions import (ExactRank, bounded_data, bounded_input_range, positive_input_floor,
                                        subgaussian_input)
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
@@ -5101,6 +5101,22 @@ def test_leaky_relu_traces_as_one_family(fn, kind, slope):
     acts = [o for o in traced.graph.ops if o.kind == "act"]
     assert [(o.attrs["fn"], o.attrs.get("negative_slope")) for o in acts] == ([(kind, slope)] if kind != "identity"
                                                                               else [("identity", None)])
+
+
+@pytest.mark.parametrize("slope", [0.0, 1.0])
+def test_leaky_relu_at_its_ends_executes_as_the_activation_it_traces_to(slope):
+    """F.leaky_relu at s = 0 and s = 1 equals the registry entry its trace names (relu, the identity) in forward and
+    backward, at 0 too (torch takes the slope there: relu'(0) = 0, identity'(0) = 1)."""
+    traced = trace(lambda w: Elementwise(w, lambda x: F.leaky_relu(x, slope)), lambda m: (torch.randn(4, 32),),
+                   (32, 64), {"x": "BF"})
+    (fn,) = [op.attrs["fn"] for op in traced.graph.ops if op.kind == "act"]
+    x = torch.cat((torch.randn(64, dtype=torch.float64), torch.zeros(3, dtype=torch.float64)))
+    ours, theirs = x.clone().requires_grad_(), x.clone().requires_grad_()
+    y, expected = resolve(ACTIVATIONS[fn].torch)(ours), F.leaky_relu(theirs, slope)
+    g = torch.randn_like(x)
+    y.backward(g)
+    expected.backward(g)
+    assert torch.equal(y, expected) and torch.equal(ours.grad, theirs.grad)
 
 
 @pytest.mark.parametrize("slope", [-0.1, 1.5])

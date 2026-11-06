@@ -534,7 +534,8 @@ class Certificate:
     ``stacks`` and ``folded``: each stream's `Stack` and the outputs over them, which
     growth along a depth axis reads, or ``unfolded``: why there are none. ``ranges``: each on-range activation's input
     range M (`Activation.on_range`), its input's max-norm bound: a constant where the graph caps it (1 after a tanh),
-    else an expression in the weight and input symbols."""
+    else an expression in the weight and input symbols, finite only at measured ones and not uniform in size where the
+    derivation reads the input sub-Gaussian (`assumptions.subgaussian_input`), which reads no M."""
     outputs: Mapping[str, Measured]
     tensors: Mapping[str, Measured]
     weights: Mapping[str, tuple]
