@@ -330,14 +330,15 @@ def head_scores(merged: bool) -> Graph:
 
 
 def test_a_reshape_does_not_change_a_sum_s_coherence(monkeypatch):
-    """Merging the summed dims by a reshape leaves the scores' verdict and order as without it, which is the TP
-    limit's. (TP's own `Layout.along` matches base sources by name: on the merged graph it drops Wq, Wk and reads r^0.)
+    """Merging the summed dims by a reshape leaves the scores' verdict and order as without it, and both are the TP
+    limit's (whose sums read a source of heads as varying along the d_model a regroup merges it into, `Layout.linked`).
     Planted mutant: dropping sources by the summed dims' names reads the merged sum coherent."""
     base = {"in": 8, "heads": 4, "hd": 4, "d_model": 16, "code": 8, "ctx": 4}
     plain, merged = (derive_for(head_scores(m), SGD) for m in (False, True))
-    result = limit_reference(plain, base, lr=base_lr(plain.graph, SGD), steps=1, robust=0, virtual=32, sample=128)
-    (row,) = [r for r in result.rows if (r.quantity, r.name, r.step) == ("forward", "s", 0)]
-    assert (row.kind, row.engine) == ("agree", row.tp)
+    for d in (plain, merged):
+        result = limit_reference(d, base, lr=base_lr(d.graph, SGD), steps=1, robust=0, virtual=32, sample=128)
+        (row,) = [r for r in result.rows if (r.quantity, r.name, r.step) == ("forward", "s", 0)]
+        assert (row.kind, row.engine) == ("agree", row.tp)
     assert merged.forward["s"] == plain.forward["s"]
 
     def verdict(graph):
