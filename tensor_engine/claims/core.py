@@ -29,6 +29,25 @@ _SHIFT: ContextVar[Callable | None] = ContextVar("claim_shift", default=None)
 
 
 _GRADIENT_OF: ContextVar[int | None] = ContextVar("gradient_of", default=None)
+_ATTRIBUTION: ContextVar[Any] = ContextVar("claim_attribution", default=None)
+
+
+@contextmanager
+def attributing(recorder):
+    """Inside the block every exponent reading returns ``recorder.exponent(claim, inputs, ((term index, output),
+    ...))`` (the outputs, possibly tagged), every coefficient read is reported as ``recorder.coef(claim name, term
+    index)``, and the rules' helper gains run through ``recorder.helper`` (`rules.gain_helper`): the attribution of
+    `attainment.Symbolic`."""
+    token = _ATTRIBUTION.set(recorder)
+    try:
+        yield
+    finally:
+        _ATTRIBUTION.reset(token)
+
+
+def attribution():
+    """The open `attributing` block's recorder, or None."""
+    return _ATTRIBUTION.get()
 
 
 @contextmanager
@@ -237,10 +256,13 @@ class Claim:
             out = _evaluate(self, inputs)
         if (shift := _SHIFT.get()) is not None:
             out = shift(self, inputs, out)
-        term_log = _TERMS_USED.get()
-        if term_log is not None:
-            indices = self.term_indices or tuple(range(len(out)))
-            term_log.append((self.name, tuple(zip(indices, out))))
+        term_log, recorder = _TERMS_USED.get(), _ATTRIBUTION.get()
+        if term_log is not None or recorder is not None:
+            read = tuple(zip(self.term_indices or tuple(range(len(out))), out))
+            if term_log is not None:
+                term_log.append((self.name, read))
+            if recorder is not None:
+                out = recorder.exponent(self, inputs, read)
         return out
 
     def restricted(self, indices: tuple[int, ...]) -> "Claim":
@@ -249,10 +271,12 @@ class Claim:
 
     def coef(self, term: int, name: str) -> Fraction:
         self._read_regime(None)
-        term_log = _TERMS_USED.get()
+        term_log, recorder = _TERMS_USED.get(), _ATTRIBUTION.get()
+        index = self.term_indices[term] if self.term_indices else term
         if term_log is not None:
-            index = self.term_indices[term] if self.term_indices else term
             term_log.append((self.name, ((index, None),)))    # a read with no evaluated output
+        if recorder is not None:
+            recorder.coef(self.name, index)
         return dict(self.terms[term]).get(name, ZERO)
 
     def _read_regime(self, inputs: Mapping[str, Mono] | None) -> None:

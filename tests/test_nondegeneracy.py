@@ -289,6 +289,10 @@ def test_every_witness_row_is_in_the_positivity_table(results):
                     direction = "forward" if row.init else "delta"
                     assert row.cited and all(key[:2] == (row.op_kind, direction) and key in table
                                              for key in row.cited), (name, row.why, row.cited)
+                    # a factor's alternatives are terms of one value of one claim (a helper gain equal to several of
+                    # its terms); distinct claims are separate factors, all needed
+                    assert all(len({key.source for key in factor}) == 1 for form in row.cites for reading in form
+                               for factor in reading), (name, row.why, row.cites)
                     if row.cls == "init" and status != "attained":
                         upper_at_init.add((row.op_kind, row.fn, row.why))
     # every init row is attained (GELU's too since exact GELU is formalized: act_gelu_lower)

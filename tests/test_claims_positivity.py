@@ -221,26 +221,25 @@ def _calls(op):
 def rule_keys(ops) -> dict:
     """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
     the assumptions resolve on the op's graph."""
-    keys = {}
-    with attainment.Symbolic() as symbolic:
-        for op, graph in ops:
-            assumptions = [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
-            if op.kind in ("linear", "mix"):
-                assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=(op.output,))))
-            for a in assumptions:
-                for params in _param_variants(op):
-                    for direction, channel, sign, present in _calls(op):
-                        p = params
-                        if p is not None and direction == "delta" and channel not in ("shared", "deviation"):
-                            # parameters are live in "shared" only, and per copy in "deviation" (`copies`)
-                            p = rules.ParamScales(p.sigma, None, p.grown)
-                        noisy = channel in rules.NOISE_CHANNELS
-                        found = symbolic.run(op, direction, channel,
-                                             rules.noise_assumptions(a, rules.Channel(channel)) if noisy else a,
-                                             p, present, sign)
-                        for f in found or ():
-                            for source, index in (ref for factor in f.factors for ref in factor):
-                                keys.setdefault((op.kind, direction, source, index, f.role), op.output.name)
+    keys, symbolic = {}, attainment.Symbolic()
+    for op, graph in ops:
+        assumptions = [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
+        if op.kind in ("linear", "mix"):
+            assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=(op.output,))))
+        for a in assumptions:
+            for params in _param_variants(op):
+                for direction, channel, sign, present in _calls(op):
+                    p = params
+                    if p is not None and direction == "delta" and channel not in ("shared", "deviation"):
+                        # parameters are live in "shared" only, and per copy in "deviation" (`copies`)
+                        p = rules.ParamScales(p.sigma, None, p.grown)
+                    noisy = channel in rules.NOISE_CHANNELS
+                    found = symbolic.run(op, direction, channel,
+                                         rules.noise_assumptions(a, rules.Channel(channel)) if noisy else a,
+                                         p, present, sign)
+                    for f in found or ():
+                        for source, index in (ref for factor in f.factors for ref in factor):
+                            keys.setdefault((op.kind, direction, source, index, f.role), op.output.name)
     return keys
 
 

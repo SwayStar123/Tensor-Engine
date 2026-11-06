@@ -2,21 +2,17 @@
 from __future__ import annotations
 
 import re
-import sys
 from collections.abc import Callable
-from contextlib import ExitStack
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import NamedTuple
-from unittest import mock
 
 from .. import primitives, provenance, roles, rules
-from ..exponents import ONE, Affine, Envelope, Mono, Var
+from ..exponents import ONE, Affine, Envelope, Mono, Var, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
-from . import CLAIMS
-from .core import Claim
+from .core import attributing
 from .positivity import READINGS, STRUCTURAL
 
 MATCHES = ("term", "shifted", "coef", "constant")
@@ -284,21 +280,18 @@ def _role_symbols(role: str) -> tuple[str, str, dict[str, Fraction]]:
 
 
 # ----- symbolic attribution: the claim term and role of every term a rule returns --------------------------------
-# A rule runs on symbolic inputs, one fresh axis per input; then
-#   * a term equal to a claim exponent output the rule itself evaluated is that claim term's;
-#   * the helper gains (`HELPERS`) are tagged with a fresh axis of their own and map to the claim term they were built
-#     from (an exponent output, or the coefficient read by `Claim.coef`); a term carrying a gain is listed under the
-#     gain's claim term (and under the outer claim if the gain went into one);
-#   * a componentwise max (`Mono.max`) the rule returns is split into its operands, an envelope into its terms;
-#   * a term built from the inputs alone is a "passthrough" (no claim), e.g. [x], [dx], [g], mu, x + factor.
-# The role is the term's dependence on the inputs, so a claim term the rule uses twice (linear's update action on its
-# input, mu + x0, and on the input's change, grown + dx0) gets two keys (`positivity.ATTAINS`). A term's sources are
-# factors, all of which its attainment needs (the claim output it is and each gain it carries), each a set of claim
-# terms of equal value (alternatives).
+# A rule runs on symbolic inputs, one fresh axis per input, with every claim exponent output it reads and every helper
+# gain (`rules.gain_helper`) tagged by a fresh axis of its own; so a returned term's tags are exactly the claim outputs
+# and gains it was built from (a claim output fed into another claim passes its tag on). Each is a factor its
+# attainment needs: a claim output's claim term; a gain's, the helper outputs it equals (alternatives of one value),
+# else each one it is the max of, else each coefficient it read (`Claim.coef`). A componentwise max (`Mono.max`) the
+# rule returns is split into its operands, an envelope into its terms; a term with no tag is built from the inputs
+# alone, a "passthrough" (e.g. [x], [dx], [g], mu, x + factor). The role is the term's dependence on the inputs, so a
+# claim term the rule uses twice (linear's update action on its input, mu + x0, and on the input's change,
+# grown + dx0) gets two keys (`positivity.ATTAINS`).
 
 SYM = "zz_"
 PASSTHROUGH = (("passthrough", 0),)     # the factor of a term built from the rule's inputs alone
-HELPERS = ("update_gains", "sum_gains", "propagation_gain")
 
 
 def sym(name: str, sign: int = 1) -> Mono:
@@ -312,30 +305,28 @@ class Attributed:
     sources ((claim, term index) alternatives per factor)."""
     slot: str
     role: str
-    term: object
-    returned: object
+    term: Mono
+    returned: Mono | Envelope
     factors: tuple[tuple[tuple[str, int], ...], ...]
 
 
 class _Log:
     def __init__(self):
-        self.outputs = []          # (claim, idx, value) of the claim exponents the rule itself calls
-        self.helper_outputs = []   # the same inside the current helper
+        self.claims = {}           # tag axis -> (claim, term index): the claim outputs the rule itself read
+        self.helper_outputs = []   # (claim, idx, value) of the exponents read inside the current helper
         self.helper_coefs = []     # claim terms whose coefficients the current helper read
-        self.gains = {}            # tag axis -> (gain value, its claim terms)
+        self.gains = {}            # tag axis -> (gain value, its factors)
         self.maxes = []            # (a, b, result) of the rule's own componentwise maxes over symbolic terms
         self.consumed = set()      # maxes the rule passed into a claim (inputs, not returned terms)
         self.depth = 0
 
 
 class _SymbolicContext:
-    deviation_axis = None
-
-    def __init__(self, a, channel):
-        self.assumptions, self.channel, self.emitted = a, channel, []
+    def __init__(self, a, channel, deviation_axis):
+        self.assumptions, self.channel, self.deviation_axis, self.emitted = a, channel, deviation_axis, []
 
     def deviation(self, t, axis):
-        return None
+        return None             # no symbol for an input's deviation: a rule reading one attributes nothing to it
 
     def factor(self, op):
         return sym("factor")
@@ -354,115 +345,103 @@ class _SymbolicContext:
 
 
 class Symbolic:
-    """Runs rules on symbolic inputs and attributes their terms (`run`); the rule helpers, `Claim.exponent` /
-    `Claim.coef` and `Mono.max` are instrumented while the context is open."""
+    """Runs rules on symbolic inputs and attributes their terms (`run`): the claim readings and helper gains report
+    to it through `claims.core.attributing`, the rule's maxes through `exponents.maxes_reported`."""
 
-    def __enter__(self):
+    def __init__(self):
         self.log, self.counter = _Log(), 0
-        self._stack = ExitStack()
-        exponent, coef, mono_max = Claim.exponent, Claim.coef, Mono.max
-        log = lambda: self.log
 
-        def full_index(claim, term):
-            return CLAIMS[claim.name].terms.index(term)     # `rules._present` passes a claim with a subset of the terms
+    def exponent(self, claim, inputs: dict, read: tuple) -> list:
+        """A claim reading's outputs, each tagged with a fresh axis naming its claim term (none inside a helper)."""
+        rec = self.log
+        if rec.depth:
+            rec.helper_outputs += [(claim.name, i, v) for i, v in read]
+            return [v for _, v in read]
+        for n, (_, _, r) in enumerate(rec.maxes):
+            if any(v is r for v in inputs.values()):
+                rec.consumed.add(n)
+        out = []
+        for i, v in read:
+            axis = self._axis("claim")
+            rec.claims[axis] = (claim.name, i)
+            out.append(v + Mono.of(**{axis: 1}))
+        return out
 
-        def rec_exponent(claim, **inputs):
-            out = exponent(claim, **inputs)
-            rec = log()
-            if rec.depth:
-                rec.helper_outputs += [(claim.name, full_index(claim, t), v) for t, v in zip(claim.terms, out)]
-            else:
-                for n, (_, _, r) in enumerate(rec.maxes):
-                    if any(v is r for v in inputs.values()):
-                        rec.consumed.add(n)
-                rec.outputs += [(claim.name, full_index(claim, t), v) for t, v in zip(claim.terms, out)]
+    def _axis(self, kind: str) -> str:
+        self.counter += 1
+        return f"{SYM}{kind}{self.counter}"
+
+    def coef(self, claim: str, index: int) -> None:
+        if self.log.depth:
+            self.log.helper_coefs.append((claim, index))
+
+    def max(self, a, b, out):
+        if self.log.depth or not any(axis.startswith(SYM) for axis in a.axes | b.axes):
             return out
+        # a fresh object (`max` caches: an equal result of another call, or an operand, would be its identity)
+        out = Mono(out.powers) if isinstance(out, Mono) else Envelope(out.groups)
+        self.log.maxes.append((a, b, out))
+        return out
 
-        def rec_coef(claim, term, name):
-            if log().depth:
-                log().helper_coefs.append((claim.name, full_index(claim, claim.terms[term])))
-            return coef(claim, term, name)
+    def helper(self, fn, args, kwargs):
+        rec = self.log
+        if rec.depth:
+            return fn(*args, **kwargs)
+        rec.depth += 1
+        rec.helper_outputs, rec.helper_coefs = [], []
+        try:
+            out = fn(*args, **kwargs)
+        finally:
+            rec.depth -= 1
+        return [self._tag(v) for v in out] if isinstance(out, list) else self._tag(out)
 
-        def rec_max(a, b):
-            out = mono_max(a, b)
-            if not log().depth and any(axis.startswith(SYM) for axis in a.axes | b.axes):
-                # a fresh object (`max` caches: an equal result of another call, or an operand, would be its identity)
-                out = Mono(out.powers) if isinstance(out, Mono) else Envelope(out.groups)
-                log().maxes.append((a, b, out))
-            return out
+    def _tag(self, v):
+        """The gain tagged with a fresh axis, recorded with its factors: the helper output it equals (alternatives of
+        that value), else every one it is the max of (each needed), else every coefficient it read (each needed)."""
+        rec = self.log
+        members = [m for g in v.groups for m in g] if isinstance(v, Envelope) else [v]
+        found = [(c, i, w) for c, i, w in rec.helper_outputs if w == v] or [
+            (c, i, w) for c, i, w in rec.helper_outputs if any(w == m for m in members)
+            or isinstance(w, Mono) and isinstance(v, Mono) and w.le(v)]
+        factors = _by_value(found) or tuple((ref,) for ref in dict.fromkeys(rec.helper_coefs))
+        axis = self._axis("gain")
+        rec.gains[axis] = (v, factors)
+        return v + Mono.of(**{axis: 1})
 
-        patches = [(Claim, "exponent", rec_exponent), (Claim, "coef", rec_coef), (Mono, "max", rec_max)]
-        for name in HELPERS:
-            original = getattr(rules, name)
-            patches += [(module, name, self._helper(original)) for module_name, module in list(sys.modules.items())
-                        if module is not None and module_name.split(".", 1)[0] == "tensor_engine"
-                        and getattr(module, name, None) is original]
-        for owner, attr, value in patches:
-            self._stack.enter_context(mock.patch.object(owner, attr, value))
-        return self
-
-    def __exit__(self, *exc):
-        return self._stack.__exit__(*exc)
-
-    def _helper(self, fn):
-        def wrapped(*args, **kwargs):
-            rec = self.log
-            if rec.depth:
-                return fn(*args, **kwargs)
-            rec.depth += 1
-            rec.helper_outputs, rec.helper_coefs = [], []
-            try:
-                out = fn(*args, **kwargs)
-            finally:
-                rec.depth -= 1
-
-            def tag(v):
-                # a componentwise max of claim terms (`mono_max` of terms growing along different axes, e.g. a
-                # matrix whose fans grow along different axes) comes from every term it dominates
-                claims = (sorted({(c, i) for c, i, w in rec.helper_outputs
-                                  if w == v or isinstance(v, Envelope) and any(w == m for g in v.groups for m in g)})
-                          or sorted({(c, i) for c, i, w in rec.helper_outputs
-                                     if isinstance(w, Mono) and isinstance(v, Mono) and w.le(v)})
-                          or sorted(set(rec.helper_coefs)))
-                axis = f"{SYM}gain{self.counter}"
-                self.counter += 1
-                rec.gains[axis] = (v, tuple(claims))
-                return v + Mono.of(**{axis: 1})
-            return [tag(v) for v in out] if isinstance(out, list) else tag(out)
-        return wrapped
-
-    def run(self, op: Op, direction: str, channel: str | None, a, params, present: tuple, sign: int = 1
-            ) -> list[Attributed] | None:
+    def run(self, op: Op, direction: str, channel: str | None, a, params, present: tuple, sign: int = 1,
+            deviation_axis: str | None = None) -> list[Attributed] | None:
         """The attributed terms of one rule call (None: a configuration the rule refuses). ``params``: symbolic
-        `rules.ParamScales` (`sym`) or None; ``present``: which input changes are live; ``sign``: the changes' power."""
+        `rules.ParamScales` (`sym`) or None; ``present``: which input changes are live; ``sign``: the changes' power;
+        ``deviation_axis``: the copy axis of a deviation call (`copies`)."""
         self.log = _Log()
         n = len(op.inputs)
         xs, g = [sym(f"x{i}") for i in range(n)], sym("g")
         dxs = [sym(f"dx{i}", sign) if present[i] else None for i in range(n)]
-        ctx = _SymbolicContext(a, channel)
-        inputs = xs + [d for d in dxs if d is not None] + [g, sym("factor")]
-        inputs += [v for v in (params.sigma, params.mu, params.grown) if v is not None] if params is not None else []
+        ctx = _SymbolicContext(a, channel, deviation_axis)
         try:
-            if direction == "forward":
-                out = [("", t) for t in rules.forward(op, xs, params, ctx)]
-            elif direction == "delta":
-                out = [("", t) for t in rules.delta(op, xs, dxs, params, ctx)]
-                out += [(f"emit {c}: ", t) for c, t in ctx.emitted]
-            elif direction == "backward":
-                out = [(f"in{i}: ", t) for i, t in enumerate(rules.backward(op, xs, g, params, sym("factor"), a))]
-            else:
-                out = [("", rules.param_activation(op, xs, a, sym("factor")))]
+            with attributing(self), maxes_reported(self.max):
+                if direction == "forward":
+                    out = [("", t) for t in rules.forward(op, xs, params, ctx)]
+                elif direction == "delta":
+                    out = [("", t) for t in rules.delta(op, xs, dxs, params, ctx)]
+                    out += [(f"emit {c}: ", t) for c, t in ctx.emitted]
+                elif direction == "backward":
+                    out = [(f"in{i}: ", t) for i, t in enumerate(rules.backward(op, xs, g, params, sym("factor"), a))]
+                else:
+                    out = [("", rules.param_activation(op, xs, a, sym("factor")))]
         except (NotImplementedError, ValueError):
             return None
         signs = {f"dx{i}": sign for i in range(n)}
         prefix = f"{op.attrs['fn']}: " if op.kind == "act" else ""
         return [Attributed(slot, prefix + slot + self._role(term, signs), term, t, factors)
-                for slot, t in out for factors, term in self._attribute(t, inputs, signs)]
+                for slot, t in out for factors, term in self._attribute(t)]
 
     def _role(self, t: Mono, signs: dict) -> str:
         parts = []
         for axis, p in t.powers:
             if not axis.startswith(SYM):
+                continue
+            if axis in self.log.claims:
                 continue
             if axis in self.log.gains:
                 name = "gain"
@@ -473,41 +452,29 @@ class Symbolic:
             parts.append(f"+{name}" if p == 1 else f"-{name}" if p == -1 else f"{signed}*{name}")
         return "".join(parts).lstrip("+") or "1"
 
-    def _attribute(self, t, inputs: list, signs: dict, used: frozenset = frozenset()) -> list[tuple[tuple, Mono]]:
+    def _attribute(self, t, used: frozenset = frozenset()) -> list[tuple[tuple, Mono]]:
         rec = self.log
         for n, (a, b, r) in enumerate(rec.maxes):
             if n not in used and n not in rec.consumed and r is t and a != b:
-                return self._attribute(a, inputs, signs, used | {n}) + self._attribute(b, inputs, signs, used | {n})
+                return self._attribute(a, used | {n}) + self._attribute(b, used | {n})
         if isinstance(t, Envelope):         # a max (of mins) of terms over different symbols: each term is returned
-            return [x for g in t.groups for m in g for x in self._attribute(m, inputs, signs, used)]
-        tags = [axis for axis, _ in t.powers if axis in rec.gains]
-        found = [(c, i) for c, i, v in rec.outputs
-                 if v == t or isinstance(v, Envelope) and any(m == t for g in v.groups for m in g)]
-        if tags and not found:
-            stripped = t
-            for axis, p in t.powers:
-                if axis in rec.gains:
-                    stripped = stripped - (Mono.of(**{axis: 1}) + rec.gains[axis][0]) * p
-            found = [(c, i) for c, i, v in rec.outputs if v == stripped] or self._near(stripped, signs)
-        factors = tuple(tuple(dict.fromkeys(f)) for f in [found] + [rec.gains[axis][1] for axis in tags] if f)
-        if factors:
-            return [(factors, t)]
-        if any(t == x for x in inputs):
-            return [((PASSTHROUGH,), t)]
-        near = self._near(t)
-        if near:
-            return [((tuple(dict.fromkeys(near)),), t)]
-        if _graph_part(t) == Mono():
-            return [((PASSTHROUGH,), t)]
-        return [(((("UNATTRIBUTED", 0),),), t)]
+            return [x for g in t.groups for m in g for x in self._attribute(m, used)]
+        # every claim output the term is built from, and every gain it carries, is a needed factor
+        factors = []
+        for axis, _ in t.powers:
+            if axis in rec.claims:
+                factors.append((rec.claims[axis],))
+            elif axis in rec.gains:
+                factors += rec.gains[axis][1]
+        return [(tuple(dict.fromkeys(factors)) or (PASSTHROUGH,), t)]
 
 
-    def _near(self, t, signs: dict | None = None) -> list[tuple[str, int]]:
-        """The claim terms ``t`` is plus inputs. With ``signs`` (the changes' powers): only claim terms over the inputs
-        (a constant one is near every term) and only inputs added (positive powers)."""
-        return [(c, i) for c, i, v in self.log.outputs if isinstance(t - v, Mono) and _graph_part(t - v) == Mono()
-                and (signs is None or v != _graph_part(v)
-                     and all(p / signs.get(a[len(SYM):], 1) > 0 for a, p in (t - v).powers))]
+def _by_value(found) -> tuple:
+    """(claim, index, value) triples as factors: one per distinct value, its claim terms the alternatives."""
+    groups: dict = {}
+    for c, i, v in found:
+        groups.setdefault(v, []).append((c, i))
+    return tuple(tuple(dict.fromkeys(refs)) for refs in groups.values())
 
 
 def _graph_part(t: Mono) -> Mono:
@@ -527,7 +494,7 @@ def concrete(term, values: dict[str, object]) -> Affine | None:
     out = Affine(_graph_part(term))
     for axis, p in term.powers:
         name = axis[len(SYM):] if axis.startswith(SYM) else None
-        if name is not None and not name.startswith("gain"):
+        if name is not None and not name.startswith(("gain", "claim")):
             value = values[name]
             out = out + (value if isinstance(value, Affine) else Affine(value)) * p
     return out

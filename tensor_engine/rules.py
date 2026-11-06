@@ -26,6 +26,7 @@ no edit here).
 """
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
@@ -151,6 +152,17 @@ def average_coherence(op: Op, assumptions: Assumptions, otherwise: Coherence | s
     return Coherence.ALIGNED if op.output.name in (assumptions.coherent_averages or ()) else otherwise
 
 
+def gain_helper(fn):
+    """A helper gain (built from claim terms): run through an open `claims.core.attributing` recorder, which tags it
+    with the claim terms it came from (`claims.attainment.Symbolic`)."""
+    @functools.wraps(fn)
+    def wrapped(*args, **kwargs):
+        recorder = claims.core.attribution()
+        return fn(*args, **kwargs) if recorder is None else recorder.helper(fn, args, kwargs)
+    return wrapped
+
+
+@gain_helper
 def sum_gains(size: Mono, how: Coherence | str) -> list[Mono]:
     """A sum of K = `size` terms of size 1, as a list of terms whose max is its size.
 
@@ -255,6 +267,7 @@ def value_change_stated(size: Mono, a: Assumptions) -> tuple[Stated, ...]:
     return (VALUE_CHANGE_COHERENCE,) if beats else ()
 
 
+@gain_helper
 def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE,
                  rank: Mono | ExactRank | None = None, part: str = "whole") -> list[Mono]:
     """RMS-to-RMS gain of an update dW with entries of size 1 on the layer's input (terms of a max).
@@ -306,6 +319,7 @@ def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, route
     return TESTED_USE_NONCANCELLATION, declared_positions(positions), *((ROUTED_SIGN_COHERENCE,) if coherent else ())
 
 
+@gain_helper
 def propagation_gain(fi: Mono, fo: Mono, share: Mono | None, part: str = "whole") -> Mono:
     """RMS-to-RMS gain of a Gaussian W (entry scale 1) acting on a change of its input, relative to the change's size.
 

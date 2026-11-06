@@ -430,6 +430,10 @@ _STATE_READ = ("the previous state and the state gradient are read with their bo
                "adjoint recurrence's contraction): upper bounds; attained for a Theta(1) decay over the memory")
 _WINDOW_CS = ("the aligned window reading (Cauchy-Schwarz), equal to the random-taps term for a fixed kernel; for a "
               "change backpropagated through the taps an operator-norm-like bound")
+_RANDOM_TAPS_CHANGE = ("random taps on the input's change: shortconv_window (1) is exact only for a change independent "
+                       "of the taps (no part built through them), which training breaks (an assumption)")
+_READOUT_ALIGNED = ("the aligned reading of the read's position sum (delta_rule_readout_moment (1), Cauchy-Schwarz): "
+                    "attained only when its terms align")
 _OWN_TAPS = ("a training statement: the taps' own update acting on the window it was built from (aligned over the "
              "taps; for a fixed kernel the same exponent either way)")
 _GROWN_TAPS = "a training statement: the accumulated tap updates aligned with the window (Cauchy-Schwarz bound)"
@@ -496,6 +500,17 @@ ATTAINS_ENTRIES: dict = {
         'upper_only: ' + _WRITE_PATH,
     **{('delta_rule', 'delta', 'delta_rule_state_bound', 0, role): 'upper_only: ' + _STATE_READ
        for role in ('dx1+2*gain+x0+2*x1+x2+2*x3', 'dx3+2*gain+x0+3*x1+x2+x3', 'dx4+gain+x0+x1+x2+x3')},
+    # the read's position sum (a factor of every read term): the aligned bound, or the CLT reading
+    **{('delta_rule', direction, 'delta_rule_readout_moment', term, role):
+       'upper_only: ' + (_READOUT_ALIGNED if term == 0 else _SCORES)
+       for direction, roles in (
+           ('delta', ('dx0+gain+x1+x2+x3', 'dx1+2*gain+x0+2*x1+x2+2*x3', 'dx1+gain+x0+x2+x3', 'dx2+gain+x0+x1+x3',
+                      'dx3+2*gain+x0+3*x1+x2+x3', 'dx3+gain+x0+x1+x2', 'dx4+gain+x0+x1+x2+x3')),
+           ('backward', ('in0: g+gain+x1+x2+x3', 'in1: g+gain+gain+x0+2*x1+x2+2*x3', 'in1: g+gain+x0+x2+x3',
+                         'in2: g+gain+x0+x1+x3', 'in3: g+2*gain+gain+x0+3*x1+x2+x3', 'in3: g+gain+gain+x0+x1+x2',
+                         'in4: g+gain+gain+x0+3*x1+x2+2*x3', 'in4: g+gain+x0+x1+x2+x3')))
+       for term in (0, 1) for role in roles},
+    ('delta_rule', 'forward', 'delta_rule_readout_moment', 1, 'gain+x0+x1+x2+x3'): 'upper_only: ' + _SCORES,
     ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx0+gain+x1+x2+x3'):
         'upper_only: ' + _FIRST_ORDER + '; ' + _ALIGNED,
     ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx1+gain+x0+x2+x3'):
@@ -540,10 +555,6 @@ ATTAINS_ENTRIES: dict = {
         'exact',
     ('shortconv', 'backward', 'shortconv_window', 0, 'in0: g+grown'):
         'upper_only: ' + _GROWN_TAPS,
-    ('shortconv', 'backward', 'shortconv_window', 0, 'in0: g+sigma'):
-        'upper_only: ' + _WINDOW_CS,
-    ('shortconv', 'backward', 'shortconv_window', 1, 'in0: g+grown'):
-        'upper_only: ' + _GROWN_TAPS,
     ('shortconv', 'backward', 'shortconv_window', 1, 'in0: g+sigma'):
         'exact',
     ('shortconv', 'delta', 'shortconv_window', 0, 'dx0+grown'):
@@ -559,16 +570,14 @@ ATTAINS_ENTRIES: dict = {
     ('shortconv', 'delta', 'shortconv_window', 1, 'emit prop_grown: dx0+grown'):
         'upper_only: ' + _GROWN_TAPS,
     ('shortconv', 'delta', 'shortconv_window', 1, 'dx0+sigma'):
-        'exact',
+        'upper_only: ' + _RANDOM_TAPS_CHANGE,
     # the same terms of a grown-map change sent through the random taps to "prop"
     ('shortconv', 'delta', 'shortconv_window', 0, 'emit prop: dx0+sigma'):
         'upper_only: ' + _WINDOW_CS,
     ('shortconv', 'delta', 'shortconv_window', 1, 'emit prop: dx0+sigma'):
-        'exact',
+        'upper_only: ' + _RANDOM_TAPS_CHANGE,
     ('shortconv', 'delta', 'shortconv_window', 1, 'mu+x0'):
         'upper_only: ' + _OWN_TAPS,
-    ('shortconv', 'forward', 'shortconv_window', 0, 'sigma+x0'):
-        'upper_only: ' + _WINDOW_CS,
     ('shortconv', 'forward', 'shortconv_window', 1, 'sigma+x0'):
         'exact',
     ('shortconv', 'param_activation', 'passthrough', 0, 'x0'):

@@ -92,8 +92,8 @@ def test_normalized_residual_init_rows_stay_blocked_without_derived_side_conditi
     a <= ms(x_0), a <= ms(b_l) fail for x_0 = norm(0) = 0)."""
     derivation, _, _, reports = nd.nondegeneracy(lambda: derive_for(graph(), ADAM, init_independent_of=("depth",)))
     assert "init stream/branch orthogonality" not in {s.name for s in derivation.stated}
-    rows = [w for report in reports for ws in report.witness.values() for w in ws
-            if w.row.cls == "init" and ("normalized_residual_forward", 0) in {(key.source, key.index) for key in w.row.cited}]
+    rows = [w for report in reports for ws in report.witness.values() for w in ws if w.row.cls == "init"
+            and ("normalized_residual_forward", 0) in {(key.source, key.index) for key in w.row.cited}]
     assert rows
     for witness in rows:
         assert witness.row.holds == {"constant step"}

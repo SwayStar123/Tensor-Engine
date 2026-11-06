@@ -613,11 +613,10 @@ EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher", "fresh_we
 # Key: (op kind, direction, source, term index, role).
 # * direction: "forward" (scale at init), "delta" (change per step), "backward" (input gradient), "param_activation"
 #   (parameter gradient).
-# * source: the claim whose term the rule returns, or "passthrough" for a term built from the rule's inputs alone (no
-#   claim: [x], [dx], [g], a parameter's own update mu, x + factor). A term built from a helper gain (`update_gains`,
-#   `sum_gains`, `propagation_gain`) is listed under the gain's claim term and under the claim term it carries the
-#   gain on (the outer claim the rule passes the gain into, or the claim term it adds the gain to): a witness row
-#   needs every such factor attained.
+# * source: a claim term the returned term is built from (each one it reads, inner ones fed into an outer claim
+#   included, and those of each helper gain, `rules.gain_helper`: a witness row needs every one attained), or
+#   "passthrough" for a term built from the rule's inputs alone (no claim: [x], [dx], [g], a parameter's own update
+#   mu, x + factor).
 # * role: which of the rule's terms it is, as the exponent's dependence on the rule's inputs: x0, x1 (the inputs'
 #   scales), dx0, dx1 (their changes), g (the output gradient), sigma, mu, grown (the parameter's init / step / grown
 #   scales), factor (the multiplier), gain (a helper gain); "in<i>: " prefixes a backward term with the input it
@@ -746,6 +745,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
     ('concat', 'backward', 'concat_forward', 0, 'in1: g-x0+x1'):
         'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
+    **{('concat', 'backward', 'concat_forward', 0, role):
+       'upper_only: training term (a downstream grown weight adds a part proportional to the activation)'
+       for role in ('in0: g', 'in1: g')},
     ('concat', 'backward', 'reshape_forward', 0, 'in0: g'):
         'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
     ('concat', 'backward', 'reshape_forward', 0, 'in0: g+x0-x1'):
@@ -1125,6 +1127,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ('upper_only: the CLT part of the depth sum is attained for orthogonal block changes '
          "(noncancel_sum), which holds for the 'prop' / 'local' channels at the first step but is not "
          'proved for later steps'),
+    ('residual', 'delta', 'forced_response_near_identity', 0, 'dx0'):
+        'upper_only: the forced response through near-identity steps is bounded above (sqrt(2) exp(K)), not below',
     ('residual', 'delta', 'passthrough', 0, 'dx0'):
         ("upper_only: the stream's own change plus the blocks' changes: ties with the branch terms can "
          'cancel'),
@@ -1133,8 +1137,11 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: through the stream's RMS norm (radial cancellation in training; exact factor at init"
          ' up to 1 - 1/n as in rms_norm_backward_lower_init)'),
     ('residual', 'backward', 'residual_backward', 0, 'in1: factor+g'): 'exact',
-    ('residual', 'param_activation', 'passthrough', 0, 'factor+x0'): 'exact',
-    ('residual', 'param_activation', 'passthrough', 0, 'factor+x1'): 'exact',
+    # the max of the gain gradient's coherent and noise terms: each needed
+    **{('residual', 'param_activation', 'gain_param_gradient', 0, role):
+       'upper_only: the coherent term needs sum_c x_c not to cancel (an assumption: random-sign x over-estimates)'
+       for role in ('factor+x0', 'factor+x1')},
+    **{('residual', 'param_activation', 'gain_param_gradient', 1, role): 'exact' for role in ('factor+x0', 'factor+x1')},
     # ----- rope -----
     ('rope', 'forward', 'rope_rotation', 0, 'x0'): 'exact',
     ('rope', 'delta', 'rope_rotation', 0, 'dx0'): 'exact',

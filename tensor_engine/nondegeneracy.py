@@ -29,10 +29,11 @@ import re
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from fractions import Fraction
+from typing import NamedTuple
 from unittest import mock
 
 from . import primitives, rules, solve
-from .assumptions import GROWN_MAP_ATTAINMENT
+from .assumptions import GROWN_MAP_ATTAINMENT, Assumptions
 from .claims import solver_certificates as sc
 from .claims import attainment
 from .claims.attainment import attains_table, gated
@@ -56,6 +57,11 @@ _STABLE = re.compile(r"^(?:stream (.+?)(?:'s (?:init-map|grown-map) change)? is 
                      r"|(.+) (?:is O\(1\) at init|changes by O\(1\) per step))$")
 
 
+Factor = tuple[attainment.Key, ...]       # alternative keys of one needed factor
+Reading = tuple[Factor, ...]              # a rule term of the row's value: all its factors needed
+Form = tuple[Reading, ...]                # the row's term (or one minimum piece): its readings are alternatives
+
+
 @dataclass
 class RowInfo:
     index: int
@@ -67,10 +73,9 @@ class RowInfo:
     op_kind: str | None
     init: bool                    # an init (forward) row; else a training (per-step change) row
     term: str = ""                # the bounded term, for term rows
-    # the rule terms the row's term is (`attainment.Symbolic`), as ATTAINS keys: per form (each piece of an exact
-    # minimum it reads, `solve._LPContext.minimum`; one form without one; all needed), the readings (rule terms of
-    # that value: alternatives), each a tuple of factors (all needed) of alternative keys
-    cites: tuple[tuple[tuple[tuple[attainment.Key, ...], ...], ...], ...] = ()
+    # the rule terms the row's term is (`attainment.Symbolic`), as ATTAINS keys: one form per piece of an exact
+    # minimum it reads (`solve._LPContext.minimum`; one without one), all needed
+    cites: tuple[Form, ...] = ()
     assumption: str | None = None  # structural assumption the row's attainment rests on
     # the term's dependence on its op's inputs, in `claims.positivity`'s role names (x<i>, dx<i>, sigma, mu,
     # factor; "?<var>" for a variable that is none of them), with coefficients; and an activation's function
@@ -109,11 +114,23 @@ class WitnessSet:
 
 # ----- recording the rows' provenance while the engine builds its LP ----------------------------------------
 
+class _Config(NamedTuple):
+    """What `attainment.Symbolic.run` re-runs of a rule call."""
+    op: Op
+    direction: str
+    channel: str | None
+    assumptions: Assumptions
+    params: tuple[bool, bool, bool] | None      # which of sigma, mu, grown the rule read
+    present: tuple[bool, ...]                   # which input changes are live
+    deviation_axis: str | None
+
+
 @dataclass(frozen=True)
 class _Call:
-    """One call of an op's forward or delta rule while the LP is built: what `attainment.Symbolic.run` re-runs
-    (``config``), and the values (by symbol name) and context that turn its symbolic terms into the LP's."""
-    config: tuple       # (op, direction, channel, assumptions, which of sigma / mu / grown it read, live changes)
+    """One call of an op's forward or delta rule while the LP is built: its configuration, and the values (by symbol
+    name) and context that turn its symbolic terms into the LP's (the context is read after the build: the inputs'
+    exact forms and previous-solve scales it holds are set before the op is reached and never change)."""
+    config: _Config
     values: dict
     ctx: object = field(compare=False)
 
@@ -124,9 +141,10 @@ def _call(op: Op, direction: str, xs: list, dxs: list | None, p, ctx) -> _Call:
     kinds = ("sigma", "mu", "grown")
     if p is not None:
         values |= {kind: getattr(p, kind) for kind in kinds if getattr(p, kind) is not None}
-    config = (op, direction, None if direction == "forward" else str(ctx.channel), ctx.assumptions,
-              None if p is None else tuple(getattr(p, kind) is not None for kind in kinds),
-              tuple(dx is not None for dx in dxs) if dxs is not None else (True,) * len(xs))
+    config = _Config(op, direction, None if direction == "forward" else str(ctx.channel), ctx.assumptions,
+                     None if p is None else tuple(getattr(p, kind) is not None for kind in kinds),
+                     tuple(dx is not None for dx in dxs) if dxs is not None else (True,) * len(xs),
+                     ctx.deviation_axis)
     return _Call(config, values, ctx)
 
 
@@ -187,6 +205,8 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
             stack.enter_context(mock.patch.object(owner, attr, replacement))
         calls = sc.capture(run)
     return calls, rec.builds
+
+
 def _vars(term: Affine) -> list[Var]:
     return [v for v, _ in term.coeffs]
 
@@ -246,7 +266,7 @@ def _pieces(term: Affine, pieces: dict) -> list[Affine]:
 
 
 def _cites(term: Affine, op: Op, targets: list[str], calls: dict, pieces: dict, symbolic: attainment.Symbolic,
-           cache: dict) -> tuple:
+           cache: dict) -> tuple[Form, ...]:
     """The row's term as rule terms (`RowInfo.cites`): every recorded call of the op's rule in a phase that writes the
     row's channel (its own terms, or terms another channel's call emitted there) re-run symbolically; a term whose
     value at the call's values (`_values`) is the row's (or, through each exact minimum it reads, one of its pieces) is
@@ -262,7 +282,7 @@ def _cites(term: Affine, op: Op, targets: list[str], calls: dict, pieces: dict, 
                 for found in _symbolic(call, symbolic, cache):
                     if found.slot not in slots:
                         continue
-                    factors = tuple(tuple(attainment.Key(op.kind, call.config[1], source, index, found.role)
+                    factors = tuple(tuple(attainment.Key(op.kind, call.config.direction, source, index, found.role)
                                           for source, index in factor) for factor in found.factors)
                     if form in _values(found.term, call):
                         readings.append(factors)
@@ -275,10 +295,11 @@ def _cites(term: Affine, op: Op, targets: list[str], calls: dict, pieces: dict, 
 
 def _symbolic(call: _Call, symbolic: attainment.Symbolic, cache: dict) -> list[attainment.Attributed]:
     if call.config not in cache:
-        op, direction, channel, assumptions, live, present = call.config
-        params = None if live is None else rules.ParamScales(
-            *(attainment.sym(kind) if on else None for kind, on in zip(("sigma", "mu", "grown"), live)))
-        cache[call.config] = symbolic.run(op, direction, channel, assumptions, params, present) or []
+        c = call.config
+        params = None if c.params is None else rules.ParamScales(
+            *(attainment.sym(kind) if on else None for kind, on in zip(("sigma", "mu", "grown"), c.params)))
+        cache[c] = symbolic.run(c.op, c.direction, c.channel, c.assumptions, params, c.present,
+                                deviation_axis=c.deviation_axis) or []
     return cache[call.config]
 
 
@@ -287,7 +308,7 @@ def _values(term, call: _Call) -> list[Affine]:
     form, else the variable) or, inside a saturation, the previous solve's scale."""
     values = call.values
     if attainment.SYM + "factor" in term.axes:
-        values = values | {"factor": call.ctx.factor(call.config[0])}
+        values = values | {"factor": call.ctx.factor(call.config.op)}
     value = attainment.concrete(term, values)
     if value is None:
         return []
@@ -384,9 +405,8 @@ def witnesses(run, penalty: dict[str, float] | None = None):
     result = {}
     calls, builds = _capture(lambda: result.setdefault("d", run()))
     init = attainment.InitStructure(result["d"].graph, *zero_at_init(result["d"].graph, _zero(result["d"])))
-    sets, cache = [], {}
-    with attainment.Symbolic() as symbolic:
-        infos_of = [_row_infos(call, builds[id(call.rows)], init, symbolic, cache) for call in calls]
+    sets, cache, symbolic = [], {}, attainment.Symbolic()
+    infos_of = [_row_infos(call, builds[id(call.rows)], init, symbolic, cache) for call in calls]
     for k, (call, infos) in enumerate(zip(calls, infos_of)):
         cert = sc.certify(call, f"lp{k}")
         # the rows after the engine's own: the solver's single-alternative desiderata (`Assumptions.desiderata`)
@@ -419,7 +439,7 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     """(status, basis) of a witness row, from the attainment table (`attains_table`). Status:
     "target":      a stability row (``scale <= 1`` itself; its terms are separate rows);
     "desideratum": a stated requirement of the solver (nondegenerate reads, non-lazy tensors), not a bound of the scales;
-    "requirement": a rule's own bound (e.g. the residual depth sum at init); attained iff the bounded quantity is;
+    "requirement": a rule's own bound (e.g. the residual depth sum at init), not a term of a scale (none cited);
     "definition":  a term of a variable the solver defines as the max of its terms (T: a tensor's trained scale);
     "assumption":  attained only under a named structural assumption (stream rows: grown-map attainment);
     "attained":    every form of the row's term has a reading whose every factor has an exact or lower-bound key (a

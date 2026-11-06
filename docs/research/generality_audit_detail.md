@@ -325,19 +325,22 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: record per desideratum whether the final solve differs from the upstream-first one.
 - **files**: `solve.py`, `desiderata.py`.
 ## A2-7
-- **narrow**: `nondegeneracy.py:29-32, 148-155, 232-243` rebuilds row provenance by nine `mock.patch.object`, a
-  `sys._getframe` walk and regexes.
+- **narrow**: row provenance is still recorded by patching: `nondegeneracy.py:201-206` (`rules.forward` / `delta`,
+  `solve._build`, `_LPContext.le` / `require_le`, in one `ExitStack`) and `solver_certificates.py:61-62`
+  (`solve._solve_axis` / `_solve`), plus the row regexes. The attribution itself (`attainment.Symbolic`) uses hooks:
+  `claims.core.attributing`, `rules.gain_helper`, `exponents.maxes_reported`.
 - **replacement**: the LP context records (claim, term, channel, stated) per row on emission.
-- **files**: `solve.py` (`_LPContext`, `_Channels.emit`), `nondegeneracy.py`.
+- **files**: `solve.py` (`_LPContext`, `_Channels.emit`), `nondegeneracy.py`, `claims/solver_certificates.py`.
 ## L-2b
-- **resolved** (task 92): `attainment.Symbolic` runs a rule on symbolic inputs and attributes each term to factors
-  (the claim output it is or adds inputs to, each helper gain's claim terms: all needed), alternatives within one;
-  `rule_keys` derives ATTAINS from it, and `nondegeneracy` re-runs every recorded rule call of a row's op the same
-  way, matching terms by value at the call's inputs (negative reads as `_LPContext.read_values` gives them), an M
-  row through each piece (all needed). Key derivation now also runs `prop_grown` and `deviation`. Uncited rows over
-  the test's 50 graphs: 3202 -> 0.
-- **open**: `solve.forward_upper_only` still reads `claim_terms_used` records by value and role (it runs inside
-  `derive`; the attribution patches claim / helper / `Mono.max` globals, so moving it there needs those hooks native).
+- **resolved** (task 92): `attainment.Symbolic` runs a rule on symbolic inputs with every claim output and helper gain
+  tagged by a fresh axis (`claims.core.attributing`, `rules.gain_helper`; maxes via `exponents.maxes_reported`), so a
+  returned term's factors are the claim terms it was built from, inner ones included, all needed; a helper gain's
+  are the helper outputs it equals (one value: alternatives) or is the max of (each needed). `rule_keys` derives
+  ATTAINS from it; `nondegeneracy` re-runs every recorded rule call of a row's op and matches terms by value at the
+  call's inputs (negative reads as `_LPContext.read_values` gives them), an M row through each piece (all needed).
+  Key derivation also runs `prop_grown` and `deviation`. Uncited rows over `GRAPHS` (48) plus `dropout_attention` and
+  `transformer`: 3202 -> 0.
+- **open**: `solve.forward_upper_only` still classifies by value and role from `claim_terms_used` records.
 ## F-10
 - **narrow**: `h + buffer` (growing table) is accepted (`add_loaded_table`, `sampling_drift`), `h * buffer` is refused
   (`multiply`, ~`:5290`); an assumption call, the refusal is loud.
