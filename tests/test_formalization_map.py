@@ -66,11 +66,10 @@ def test_a_certified_name_without_a_declared_test_is_reported(monkeypatch):
 
 def test_claims_read_by_rules_are_rule_bridged():
     readers = claim_readers.readers()
-    from tensor_engine.claims import GAUSSIAN_CONDITIONING_ONE_SIDED, LINEAR_INIT_FORWARD, SDE_GRADIENT_NOISE
+    from tensor_engine.claims import GRADIENT_NOISE_SCALE, LINEAR_INIT_FORWARD, SDE_GRADIENT_NOISE
     assert fm.claim_category(LINEAR_INIT_FORWARD, "Linear", readers[LINEAR_INIT_FORWARD.name]) == "rule"
-    # no code reads it and `used_by` names no engine code (a stage of a Tensor Programs proof)
-    assert fm.claim_category(GAUSSIAN_CONDITIONING_ONE_SIDED, "Gaussian",
-                             readers.get(GAUSSIAN_CONDITIONING_ONE_SIDED.name, ())) == "research"
+    noise = readers.get(GRADIENT_NOISE_SCALE.name, ())
+    assert fm.claim_category(GRADIENT_NOISE_SCALE, "Schedules", noise) == "research"
     # no code reads this claim: `used_by` only names `sde.schedule`, which takes the exponent from the arithmetic claims
     assert fm.claim_category(SDE_GRADIENT_NOISE, "Schedules", readers.get(SDE_GRADIENT_NOISE.name, set())) == "cited"
 

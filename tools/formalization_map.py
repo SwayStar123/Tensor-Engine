@@ -583,10 +583,9 @@ def claim_bridge(claim, area: str, readers: tuple[str, ...], model_roots: set[st
 
 
 def _cites_live_code(used_by: str) -> bool:
-    """Whether ``used_by`` starts by naming an attribute of a tensor_engine module that exists (e.g. ``rules.backward``,
-    ``torch_optim.orthogonalise``)."""
-    match = re.match(r"\s*([a-z_]+(?:\.[A-Za-z_][A-Za-z0-9_]*)+)", used_by)
-    return bool(match) and claim_readers.resolves(match.group(1))
+    """Whether ``used_by`` starts by naming engine code that exists (e.g. ``rules.backward``, ``Norm.predict``)."""
+    refs = claim_readers.used_by_references(used_by)
+    return bool(refs) and used_by.lstrip("`( ").startswith(refs[0]) and claim_readers.resolves(refs[0])
 
 
 # ------------------------------------------------------------------------------------------------ Lean side

@@ -157,11 +157,11 @@ def ops : List GOp :=
 
 end Ngpt
 
-/- A hand-written parameterization whose residual stream needs more sweeps (40) than the model's default cap
-   `Rules.MAX_STREAM_ITERATIONS` (the caller's cap overrides it: `solve.MAX_STREAM_ITERATIONS`, `evaluate_sound_cap`)
-   (`tests/models.py`: `slow_stream`; `Proofs/RuleCheck/SweepSlow.lean`): the block narrows the stream (W_a: fan-in
-   width, fan-out width^1/2, whose RMS-to-RMS gain on a change, width^3/4, exceeds its gain on the stream itself,
-   width^1/2), normalises (capping the relative change at O(1)), widens back (W_b) and is added with the multiplier
+/- A hand-written parameterization whose residual stream needs 40 sweeps, more than the model's default cap (the
+   caller's cap overrides it, `evaluate_sound_cap`) (`tests/models.py`: `slow_stream`;
+   `Proofs/RuleCheck/SweepSlow.lean`): the block narrows the stream (W_a: fan-in width, fan-out width^1/2,
+   whose RMS-to-RMS gain on a change, width^3/4, exceeds its gain on the stream itself, width^1/2), normalises
+   (capping the relative change at O(1)), widens back (W_b) and is added with the multiplier
    depth^-1. From the embedding's step width^start each sweep raises the stream's change by width^1/8 until the norm's
    cap, width^-1/8. `sweep_builtin name=slow_stream` is `ops (-5)`. -/
 namespace SlowStream

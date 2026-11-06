@@ -538,9 +538,9 @@ _SUB = (
 
 SUBSTACK_STREAM_BOUND = Claim(
     name="substack_stream_bound",
-    used_by=("the depth recursion of the residual rules (`primitives.base.stream_depth_sums`, solve's stream loop) for a stack whose blocks are "
+    used_by=("the depth recursion of the residual rules (the sweep's stream loop) for a stack whose blocks are "
              "ARBITRARY sublayers (attention, MLP, ...) with the coherent reading of the propagated change over depth "
-             "(the tied reading of the stated `rules.depth_coherence` policy, the worst case, exact at alpha = 1)"),
+             "(the tied reading of the stated depth-coherence policy, the worst case, exact at alpha = 1)"),
     statement=("Deterministic, pointwise (one draw, one width). " + _SUB + "Statement: (1) the stream's change through L sublayers "
                "obeys the discrete Gronwall inequality with the COHERENT depth sums (Cauchy-Schwarz, every channel, no orthogonality): if "
                "every sublayer l < L satisfies its four bounds whenever the stream's changes before it are all at most S0, and "
