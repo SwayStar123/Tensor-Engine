@@ -238,8 +238,8 @@ def _rebased(graph, sizes):
 def test_a_reference_k_of_one_leaves_the_router_untrained_where_k_does_not_grow():
     """moe_block's k grows with granularity only: at its reference k = 2 the renormalised router is trained on every
     ray; at a reference k = 1 it is untrained where only the experts grow (`Graph.along`) and trained where k grows, so
-    no single rule exists and derive refuses; a k growing on every axis from reference 1 derives with the issue that
-    the reference cannot tune the router."""
+    no single rule exists and derive refuses (frozen too: its gradient has no single power law); a k growing on every
+    axis from reference 1 derives with the issue that the reference cannot tune the router."""
     block = moe_block()
     assert not untrained(block) and not untrained(block.along({"experts": F_(1)}))
     assert derive_for(block, ADAM).params["W_router"].mu is not None
@@ -247,6 +247,8 @@ def test_a_reference_k_of_one_leaves_the_router_untrained_where_k_does_not_grow(
     assert untrained(one.along({"experts": F_(1)})) == {"W_router"} and not untrained(one)
     with pytest.raises(DerivationError, match="where only experts grows"):
         derive_for(one, ADAM)
+    with pytest.raises(DerivationError, match=r"\['W_router'\] get an identically zero gradient where only experts"):
+        derive_for(_scores_frozen(one), ADAM)       # frozen: its gradient is still no single power law
     issues = derive_for(topk_moe(True, growing_topk=True, normalize=True), ADAM).issues
     assert any("k = 1 at the reference" in issue for issue in issues)
     assert not any("k = 1 at the reference" in issue
@@ -1365,7 +1367,9 @@ def _down_projection_block(inputs: str) -> Graph:
     shared input drawn from SIGN_UPDATE_COHERENCE's law ("iid": dense i.i.d. Gaussian, positions independent) or of
     one hidden all members share, off that law ("tokens": silu(W_u x) of an embedded token, so tokens repeat and the
     frozen W_u correlates the hidden's coordinates). The scores are a fixed i.i.d. input ("tokens": the router's of
-    the same stream), so the routed change is the members' term."""
+    the same stream), so the routed change is the members' term. Derived at the measured counts (`at_measurement`,
+    reference k = 2): at the declared k = 1 the frozen router's gradient is zero where k does not grow, so it is no
+    single power law and derive refuses ("tokens")."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
@@ -1438,12 +1442,12 @@ def test_granularity_conformance_member_input(inputs, experts):
     if inputs == "private":
         assert _holds(routed, d, "granularity", ratios, data), routed
         with _aligned_members():
-            aligned = derive_for(_down_projection_block(inputs), ADAM, INIT)
+            aligned = derive_for(copy.deepcopy(d.graph), ADAM, INIT)
         assert not _holds(_row(graph, aligned, "granularity", ratios, data, key), aligned, "granularity", ratios, data)
         return
     assert routed.measured <= routed.engine + band, routed
     with _private_inputs():
-        private = derive_for(_down_projection_block(inputs), ADAM, INIT)
+        private = derive_for(copy.deepcopy(d.graph), ADAM, INIT)
     mutant = _row(graph, private, "granularity", ratios, data, key)
     assert mutant.measured > mutant.engine + band, mutant
 

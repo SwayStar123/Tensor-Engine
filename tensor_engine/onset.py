@@ -191,15 +191,20 @@ def loss_read(graph: Graph) -> frozenset[str]:
     return frozenset(op.param.name for op in graph.ops if op.param is not None and op.output.name in upstream)
 
 
-def untrained(graph: Graph) -> frozenset[str]:
-    """Trainable parameters the loss reads (`loss_read`) whose gradient is identically zero at every block (every use
-    passes a stop-gradient or a tensor the loss ignores, `loss_ignored`, or the loss is invariant to the parameter,
-    `invariant_params`; not `first_block_null`'s): never stepped, they keep their init as a frozen one."""
+def gradient_free(graph: Graph) -> frozenset[str]:
+    """Parameters, frozen or not, the loss reads (`loss_read`) whose gradient is identically zero at every block (every
+    use passes a stop-gradient or a tensor the loss ignores, `loss_ignored`, or the loss is invariant to the parameter,
+    `invariant_params`; not `first_block_null`'s)."""
     def compute():
         reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors, False), dict.fromkeys(graph.params, False),
                                      invariant_params(graph), loss_ignored(graph))
-        return frozenset(p for p in loss_read(graph) - reached if graph.params[p].trainable)
-    return rule_memo.once(("untrained", graph), graph, compute)
+        return loss_read(graph) - reached
+    return rule_memo.once(("gradient free", graph), graph, compute)
+
+
+def untrained(graph: Graph) -> frozenset[str]:
+    """The trainable `gradient_free` parameters: never stepped, they keep their init as a frozen one."""
+    return frozenset(p for p in gradient_free(graph) if graph.params[p].trainable)
 
 
 def first_block_null(graph: Graph) -> frozenset[str]:

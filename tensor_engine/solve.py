@@ -2548,7 +2548,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
                                          hold_inits),
             floated=None if hold_inits else lambda d: d.floated_inits, implied=implied)
     with rule_memo.scope():         # one memo for both attempts
-        _check_untrained_rays(graph)
+        _check_gradient_free_rays(graph)
         try:
             return held(False)
         except _UnverifiedInits as error:
@@ -2793,21 +2793,22 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
     return d
 
 
-def _check_untrained_rays(graph: Graph) -> None:
-    """Refuse parameters untrained (`onset.untrained`) where one axis grows alone but trained on the whole graph: their
-    rule is not one power law (e.g. a renormalised route at reference k = 1 whose k grows on other axes only)."""
-    from .onset import loss_ignored, untrained        # cycle: onset imports solve
-    full, ignored = untrained(graph), loss_ignored(graph)
+def _check_gradient_free_rays(graph: Graph) -> None:
+    """Refuse parameters, frozen or not, with an identically zero gradient (`onset.gradient_free`) where one axis grows
+    alone but not on the whole graph: their gradient, and a trainable one's rule, is not one power law (e.g. a
+    renormalised route at reference k = 1 whose k grows on other axes only)."""
+    from .onset import gradient_free, loss_ignored        # cycle: onset imports solve
+    full, ignored = gradient_free(graph), loss_ignored(graph)
     for axis in sorted(graph.scaling_axes):
         along = along_graph(graph, {axis: Fraction(1)})
-        mixed = untrained(along) - full
+        mixed = gradient_free(along) - full
         if mixed:
             newly = loss_ignored(along) - ignored
             ops = sorted({op.output.name for op in along.ops
                           if op.output.name not in newly and any(t.name in newly for t in op.inputs)})
             raise DerivationError(f"parameters {sorted(mixed)} get an identically zero gradient where only {axis} "
                                   f"grows (the loss ignores {sorted(newly)} through {ops} there), but not on the whole "
-                                  "graph: no single rule; change the reference sizes (e.g. a route's reference k)")
+                                  "graph: no single power law; change the reference sizes (e.g. a route's reference k)")
 
 
 def _stepped(graph: Graph, zero) -> frozenset[str]:
