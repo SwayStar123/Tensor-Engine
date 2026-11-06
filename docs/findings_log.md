@@ -5,16 +5,13 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-06 — Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed
 
-Instrumented `validate.fit` and `full_mean_gate` over every test file calling conformance, module_conformance,
-compare or `_checks` (slow included, 4144 passed) on train 11: 427 far-side fits on real graphs (40 tests, 1-268
-seeds) cut a seed 4 times, all in the fuzzer's calibration runs at 8 seeds, slope shift <= 0.013 (MAD on tight
-spreads, not a re-selection jump; the fuzzer reads per-seed slopes itself). Every route / feature_softmax case, the
-granularity tests and the 268-seed full-mean runs cut nothing, and the full-mean gate failed nothing: with nothing
-cut it re-gates the same mean. `HeldSelection` holds every top-k selection across the measured passes, so the jumps
-(~2) the trimming was for (2026-11-05, "Far seeds trimmed where re-selection is stated", and the slow tier's
-bootstrap-t entry) no longer reach a measurement. Removed: `Stated.far_seeds`, `validate.far_reach` / `FAR`, the
-trimmed `fit`, `Check`'s far / raw fields and `full_mean_gate` with its 268-seed runs; `fit` is the plain mean of
-per-seed slopes, gated at ERROR_RATE as before (its calibration and power still tested).
+Instrumented `validate.fit` / `full_mean_gate` over every test calling conformance, module_conformance, compare or
+`_checks` (slow included, 4144 passed): of 427 far-side fits on real graphs (1-268 seeds), 4 cut a seed, all in the
+fuzzer's 8-seed calibration runs, by <= 0.013 (MAD on tight spreads); the MoE cases, granularity tests and 268-seed
+runs cut nothing and the full-mean gate failed nothing. `HeldSelection` keeps re-selection jumps (~2) out of the
+measured passes; a step past the first re-selects only through its earlier steps (the one such MoE run, step 2, cut
+nothing) and is now gated untrimmed, so a jump fails instead of hiding. The release gate's 10-step rows never used
+trimming (coord fits the seed-mean RMS). Supersedes 2026-11-05's far-seed and bootstrap-t entries.
 
 ## 2026-11-06 — The fuzzer's band moved to 0.23 with the AttnRes case's narrowed deviations, not with any measurement
 

@@ -882,7 +882,7 @@ def test_the_gate_holds_its_error_rate_and_sees_half_a_unit():
     rng = np.random.default_rng(1)
     for seeds in (16, 48):
         runs = rng.normal(0.0, 0.05, (4000, seeds))
-        assert 0.04 < _fires(runs, 0.0) < 0.06, seeds
+        assert 0.04 < _fires(runs, 0.0) < 0.06, seeds         # ERROR_RATE +- 2.9 binomial sd at 4000 runs
         assert _fires(runs, validate.SMALL_SIZES, shift=(-0.5, 0.5)) > 0.97, seeds
 
 
