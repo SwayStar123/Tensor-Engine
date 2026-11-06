@@ -113,7 +113,7 @@ def test_each_kind_is_degree_zero_with_its_declared_damping(kind):
     torch.manual_seed(2)
     g = torch.randn(5, 7, dtype=torch.double)
     transform = Dual(kind=kind)
-    damping = 0 if transform.damping is None else transform.damping.grade.gradient
+    damping = 0 if transform.damping is None else transform.damping[0].grade.gradient
     assert transform.output.grade.gradient == 0 and transform.normalises_after_filter
     torch.testing.assert_close(transform.execute(7.0 * g, {}, 1, (0.9, 0.99), 1e-6 * 7.0 ** damping),
                                transform.execute(g, {}, 1, (0.9, 0.99), 1e-6))

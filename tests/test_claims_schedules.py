@@ -56,8 +56,8 @@ FIXED_OUTPUTS = ("lr", "eps", "weight_decay", "weight_decay_decoupled",
 
 def _fixed_data():
     transform = Elementwise(memory_class="fixed")
-    return TransformRuleData(transform, MemoryClass.FIXED, MOMENTUM, State("d", Grade(first=1, second=1)), True, True,
-                             True)
+    damping = (State("d", Grade(first=1, second=1)),)
+    return TransformRuleData(transform, MemoryClass.FIXED, MOMENTUM, damping, True, True, True)
 
 
 def _assert_fixed_outputs(actual, expected):

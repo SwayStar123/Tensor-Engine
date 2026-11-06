@@ -51,7 +51,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError
 from .exponents import ONE, Mono
-from .grades import Either, Expression, Grade, Polynomial, State, norm
+from .grades import Expression, Grade, Norm, Polynomial, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
 from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN, NEWTON_SCHULZ_STEPS
@@ -146,7 +146,7 @@ class Optimizer:
         manifold = self.manifold_for(param, geometry)
         return self.transform_for(param, geometry).linear and (manifold is None or manifold.step == ManifoldStep.RAW)
 
-    def damping_for(self, param, geometry: ParamGeometry) -> Expression | None:
+    def damping_for(self, param, geometry: ParamGeometry) -> tuple[Expression, ...] | None:
         """The quantities this parameter's damping is added to (`Transform.damping`; None: undamped)."""
         return self.transform_for(param, geometry).damping
 
@@ -280,15 +280,14 @@ def _composed_memory_class(owner: str, *parts) -> MemoryClass:
 
 # ----- transforms ------------------------------------------------------------------------------------------
 
-MOMENTUM = State("m", Grade(first=1))           # the filtered gradient (an EMA, heavy ball, Nesterov, Lion's argument)
-SECOND_MOMENT = State("v", Grade(second=2))     # an EMA of g^2, per entry or over a block
+MOMENTUM = State("m", Grade(first=1))     # the filtered gradient (an EMA, heavy ball, Nesterov, Lion's argument)
 
 
 def newton_schulz(seed: Expression) -> Polynomial:
     """`newton_schulz.orthogonalise`'s iteration on ``seed``, recorded literally: x -> a x + b (x x^T) x
     + c (x x^T)^2 x, of odd degrees 1, 3, 5, ``NEWTON_SCHULZ_STEPS`` times. Not homogeneous on a raw seed of nonzero
     grade; on a normalised one, grade 0, which does not make its response nonzero or positive."""
-    return Polynomial(seed, tuple(2 * i + 1 for i in range(len(NEWTON_SCHULZ))), NEWTON_SCHULZ_STEPS)
+    return Polynomial(seed, tuple(2 * i + 1 for i, c in enumerate(NEWTON_SCHULZ) if c), NEWTON_SCHULZ_STEPS)
 
 
 def _bias_correction(state: dict, moment: str, beta: float) -> float:
@@ -334,7 +333,7 @@ class TransformRuleData:
     transform: "Transform"
     memory_class: MemoryClass
     output: Expression
-    damping: Expression | None
+    damping: tuple[Expression, ...] | None
     second_moment_normalised: bool
     centred_response: bool
     entrywise: bool
@@ -394,8 +393,8 @@ class Transform:
     second_moment_normalised = False # denominator is a running root second moment
     memory_class = MemoryClass.SLOW
     linear = False          # the step is a linear map of the gradient history (homogeneity degree 1 is not enough)
-    # the quantities its damping is added to, over its states (`grades`; None: undamped). One eps serves them all
-    damping: Expression | None = None
+    # the quantities its one eps is added to, nodes of its output (`grades`; None: undamped)
+    damping: tuple[Expression, ...] | None = None
     # its fixed-memory response follows the stated centred law, of its output's gradient grade (`sde.schedule`)
     centred_response = False
     # Claims proving the executed step has zero mean under independent sign-symmetric gradient innovations (centring),
@@ -431,8 +430,8 @@ class Transform:
 
     @property
     def gradient_free_step(self) -> bool:
-        """Its step size does not scale with the gradient: its output's gradient grade is 0."""
-        return self.output.grade.gradient == 0
+        """Its step size does not scale with the gradient: its output's gradient grade is 0 in every regime."""
+        return {grade.gradient for grade in self.output.grades} == {0}
 
     def needs_attained_step(self, capture_kept: bool = True) -> bool:
         """Whether its derived step rests on `attained step magnitude`: it is damped (eps enters its step) or its size
@@ -843,13 +842,12 @@ class SecondMoment(Choice):
     COLUMNS = "columns"        # one per column (Adam-mini on a lookup: one per one-hot index)
     BLOCK = "block"            # Adam-mini's partition, read off the parameter (`resolved`)
 
-    @property
     def estimate(self) -> Expression:
-        """V over its states: an EMA of g^2, or the factored R C^T / sum R (R, C: EMAs of g^2's row and column sums)."""
+        """V over new states: an EMA of g^2, or the factored R C^T / sum R (R, C: EMAs of g^2's row and column sums)."""
         if self is not SecondMoment.FACTORED:
-            return SECOND_MOMENT
+            return State("v", Grade(second=2))
         rows = State("r", Grade(second=2))
-        return rows * State("c", Grade(second=2)) / norm(rows, "sum r")
+        return rows * State("c", Grade(second=2)) / Norm(rows, "sum r")
 
     def mean(self, square):
         """The (rows, cols) torch ``square`` averaged over each block of an entry, rows or columns estimator."""
@@ -1023,14 +1021,18 @@ class Elementwise(Transform):
         return (RowBlocks.OWN if self.moment in own else RowBlocks.POOLED if self.moment is SecondMoment.COLUMNS
                 else None)
 
-    @property
+    @functools.cached_property
+    def _estimate(self) -> Expression:
+        return self.moment.estimate()
+
+    @functools.cached_property
     def divisor(self) -> Expression:
         """What its numerator is divided by: sqrt(V) (`moments`), or Lion's |argument| (its sign)."""
         if self.damped:
-            return self.moment.estimate ** Fraction(1, 2)
-        return norm(MOMENTUM, "|b1 m + (1 - b1) g|")
+            return self._estimate ** Fraction(1, 2)
+        return Norm(MOMENTUM, "|b1 m + (1 - b1) g|")
 
-    @property
+    @functools.cached_property
     def output(self):
         return MOMENTUM / self.divisor
 
@@ -1039,7 +1041,7 @@ class Elementwise(Transform):
         # eps on sqrt(V), or (power 2) on g^2 entering V's statistics
         if not self.damped:
             return None
-        return self.divisor if self.power == 1 else self.moment.estimate
+        return (self.divisor if self.power == 1 else self._estimate,)
 
     @property
     def second_moment_normalised(self):
@@ -1747,13 +1749,17 @@ class Orthogonal(Transform):
         """What Newton-Schulz runs on (`filtered`)."""
         return MOMENTUM
 
-    @property
-    def damping(self):
-        return norm(self.orthogonalised, "||M||_F")      # `orthogonalise` divides by ||M||_F + eps
+    @functools.cached_property
+    def _norm(self) -> Expression:
+        return Norm(self.orthogonalised, "||M||_F")      # `orthogonalise` divides by ||M||_F + eps
 
     @property
+    def damping(self):
+        return (self._norm,)
+
+    @functools.cached_property
     def output(self):
-        return newton_schulz(self.orthogonalised / self.damping)
+        return newton_schulz(self.orthogonalised / self._norm)
 
     @property
     def name(self):
@@ -1946,14 +1952,18 @@ class Kronecker(Transform):
         object.__setattr__(self, "memory_class", memory)
         object.__setattr__(self, "rank", _checked_rank("Kronecker", self.rank, self.block))
 
-    @property
-    def output(self):
-        left, right = self.damping.branches
-        return left ** -Fraction(str(self.e_left)) * MOMENTUM * right ** -Fraction(str(self.e_right))
+    @functools.cached_property
+    def _grams(self) -> tuple[Expression, Expression]:
+        return State("L", Grade(second=2)), State("R", Grade(second=2))
 
     @property
     def damping(self):
-        return Either((State("L", Grade(second=2)), State("R", Grade(second=2))))     # (L + eps I), (R + eps I)
+        return self._grams      # (L + eps I), (R + eps I)
+
+    @functools.cached_property
+    def output(self):
+        left, right = self._grams
+        return left ** -Fraction(str(self.e_left)) * MOMENTUM * right ** -Fraction(str(self.e_right))
 
     @property
     def name(self):
@@ -2082,6 +2092,16 @@ class Kronecker(Transform):
         return _linear_map(rows, cols)
 
 
+DEGENERATE_EIGENBASIS = Stated(
+    "degenerate eigenbasis",
+    "eigh returns any orthonormal basis of a repeated eigenvalue's eigenspace (at a refresh on rank-deficient "
+    "statistics, as on every non-square first step, the null space), chosen by roundoff. A gradient reaching that "
+    "space before the next refresh is normalised per coordinate of that arbitrary basis, so the step is no function of L and "
+    "R alone and does not scale exactly with the gradient and eps (tests/test_grades.py). Read as changing no "
+    "exponent: another basis of the space re-mixes the per-coordinate normalisation within it, O(1) entries either "
+    "way.")
+
+
 @dataclass(frozen=True)
 class Rotated(Transform):
     """SOAP: Adam in the eigenbasis of L (``left``) and/or R (``right``). Rotating a rank-one G on a side
@@ -2116,9 +2136,6 @@ class Rotated(Transform):
     memory_class: MemoryClass = MemoryClass.SLOW
     bias_corrected = True
     second_moment_normalised = True
-    damping = SECOND_MOMENT ** Fraction(1, 2)       # sqrt(v) + eps; L + eps I has L's eigenvectors, so not the basis
-    # in the eigenbasis Q of L, R: grade 0 where eigh picks it equivariantly (not in a repeated eigenvalue's space)
-    output = State("Q", Grade()) * MOMENTUM / damping * State("Q", Grade())
 
     def __post_init__(self):
         try:
@@ -2140,6 +2157,20 @@ class Rotated(Transform):
     def spectral(self):
         return self.left and self.right and self.block is None
 
+    @functools.cached_property
+    def _root(self) -> Expression:
+        return State("v", Grade(second=2)) ** Fraction(1, 2)
+
+    @property
+    def damping(self):
+        # sqrt(v) + eps; the eps in eigh(L + eps I) shifts every eigenvalue alike, so it moves no eigenvector
+        return (self._root,)
+
+    @functools.cached_property
+    def output(self):
+        basis = State("Q", Grade())     # the eigenbases of L, R: grade 0 up to `DEGENERATE_EIGENBASIS`
+        return basis * MOMENTUM / self._root * basis
+
     @property
     def name(self):
         return "soap"
@@ -2148,10 +2179,12 @@ class Rotated(Transform):
     def assumes(self):
         if self._flat:
             flat = (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM)
-            return (FULL_RANK_GRADIENT, *flat) if self.cap is None else flat
-        derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
-        own = (DAMPING_ABOVE_ROUNDOFF,) if self._own_eigenbases else ()   # one nonzero rotated coordinate
-        return (RANK_ONE_GRADIENT, *derived, *own)
+            regime = (FULL_RANK_GRADIENT, *flat) if self.cap is None else flat
+        else:
+            derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
+            own = (DAMPING_ABOVE_ROUNDOFF,) if self._own_eigenbases else ()   # one nonzero rotated coordinate
+            regime = (RANK_ONE_GRADIENT, *derived, *own)
+        return (*regime, DEGENERATE_EIGENBASIS)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
         rank = self._read_rank(geometry)
@@ -2325,8 +2358,8 @@ class Grafted(Transform):
 
     @property
     def damping(self):
-        parts = tuple(part.damping for part in (self.norm, self.direction) if part.damping is not None)
-        return Either(parts) if parts else None
+        parts = tuple(q for part in (self.norm, self.direction) if part.damping is not None for q in part.damping)
+        return parts or None
 
     @property
     def keeps_row_space(self):
@@ -2349,11 +2382,11 @@ class Grafted(Transform):
     def executable(self):
         return self.norm.executable and self.direction.executable
 
-    @property
+    @functools.cached_property
     def output(self):
         """||Q1(G)||_F Q2(G) / ||Q2(G)||_F: Q1's grade."""
         direction = self.direction.output
-        return norm(self.norm.output, "||Q1||_F") * direction / norm(direction, "||Q2||_F")
+        return Norm(self.norm.output, "||Q1||_F") * direction / Norm(direction, "||Q2||_F")
 
     @property
     def linear(self):
@@ -2709,7 +2742,7 @@ class Constraint:
         """The executed step over the inner's states (`Transform.output`)."""
         return inner
 
-    def damping(self, inner: Expression | None) -> Expression | None:
+    def damping(self, inner: tuple[Expression, ...] | None) -> tuple[Expression, ...] | None:
         return inner
 
 
@@ -2769,7 +2802,7 @@ class Manifold(Constraint):
         """Raw: the inner's; normalized: lr ||W|| u / ||u|| (the radius's grade); tangent: a unit-ball LMO (grade 0)."""
         if self.step == "raw":
             return inner
-        unit = inner / norm(inner, "||u||")
+        unit = inner / Norm(inner, "||u||")
         return State("||W||", Grade(weight=1)) * unit if self.step == "normalized" else unit
 
     def damping(self, inner):

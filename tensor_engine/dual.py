@@ -15,6 +15,7 @@ every use's ball (the guarantee: `max_norm`). The uses' derived multipliers are 
 from __future__ import annotations
 
 import dataclasses
+import functools
 from dataclasses import dataclass
 
 from . import max_norm
@@ -24,7 +25,7 @@ from .calculus import (MOMENTUM, Chain, Elementwise, MemoryClass, Orthogonal, Tr
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
 from .errors import DerivationError
 from .exponents import ONE, Mono
-from .grades import norm
+from .grades import Norm
 from .param_geometry import ParamGeometry, ParamNorm
 from .unit_ball import UnitBall
 
@@ -81,7 +82,7 @@ class Dual(Transform):
     def keeps_row_space(self):
         return self._matrix or self.kind == "rows"     # a scaled polar factor, or a left diagonal rescaling
 
-    @property
+    @functools.cached_property
     def _orthogonal(self) -> Orthogonal:
         return Orthogonal(rank=self.rank, momentum=self.momentum, memory_class=self.memory_class)
 
@@ -90,15 +91,19 @@ class Dual(Transform):
         # Newton-Schulz's ||M||_F + eps, or each line's norm + eps; the sign is undamped
         if self.kind == "sign":
             return None
-        return self._orthogonal.damping if self._matrix else norm(MOMENTUM, "line norms")
+        return self._orthogonal.damping if self._matrix else (self._lines,)
 
-    @property
+    @functools.cached_property
     def output(self):
         """`direction` over its unit ball's radius (a shape constant); in a max of uses' norms the governing use's
         step rescaled by a ratio of its norms (grade 0)."""
         if self.kind == "sign":
-            return MOMENTUM / norm(MOMENTUM, "|M|")
-        return self._orthogonal.output if self._matrix else MOMENTUM / self.damping
+            return MOMENTUM / Norm(MOMENTUM, "|M|")
+        return self._orthogonal.output if self._matrix else MOMENTUM / self._lines
+
+    @functools.cached_property
+    def _lines(self) -> Norm:
+        return Norm(MOMENTUM, "line norms")
 
     def below_damping_degree(self):
         return None if self.kind == "sign" else 1

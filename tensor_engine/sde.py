@@ -459,8 +459,24 @@ def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono,
     return (None, error) if error else (first + gain, None)
 
 
-def _grades(expression) -> str:
-    return ", ".join(sorted(map(str, expression.grades)))
+SHARED_DAMPING = Stated(
+    "shared damping tracks the smallest quantity",
+    "One eps is added to quantities of different grades (a post-moment's sqrt(V) and its inner's own, "
+    "`update_norms.POST_MOMENT_SHARED_DAMPING`): it tracks the smallest of them, so it damps none above its size.")
+
+
+def _shared_damping(name: str, grades, filter_a: Mono, filter_b: Mono) -> tuple[Mono | Undetermined, Stated | None]:
+    """The eps exponent: the damped quantities' scale, the smallest on every ray where they differ (`SHARED_DAMPING`),
+    undetermined where their scales cross."""
+    scales = {SDE_TRANSFORM_RESPONSE.exponent(first_contribution=grade.first * filter_a,
+                                              second_contribution=grade.second * filter_b)[0] for grade in grades}
+    if len(scales) == 1:
+        return next(iter(scales)), None
+    smallest = [scale for scale in scales if all(scale.le(other) for other in scales)]
+    if not smallest:
+        return Undetermined(f"transform {name}: its one eps is added to quantities whose scales cross "
+                            f"({', '.join(map(str, scales))})"), None
+    return smallest[0], SHARED_DAMPING
 
 
 def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
@@ -543,9 +559,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     damping = data.damping
     output = data.output
     if eps_response is EpsilonResponse.FIXED_DOMINANT and damping is not None:
-        output = output.without(damping.states)     # a fixed dominant eps replaces the quantities it is added to
+        output = output.without(damping)     # a fixed dominant eps replaces the quantities it is added to
     if not output.homogeneous:
-        moment_error = moment_error or f"transform {name}: its step is not homogeneous ({_grades(output)})"
+        moment_error = moment_error or f"transform {name}: its step is {output.spread}"
     if moment_error:
         unknown = Undetermined(moment_error)
         return ScheduleExponents(steps=steps, lr=unknown, update=unknown, gain=unknown,
@@ -566,7 +582,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     degree = grade.gradient if data.centred_response else None
     filter_a, filter_b = _filter_moment_scales(memory, a, b)
     # the executed first moment carries its filter's gain (heavy ball's partial sum), which lr and decay must absorb
-    first_damped = damping is not None and any(g.first for g in damping.grades)
+    damped = frozenset(grade for quantity in damping or () for grade in quantity.grades)
+    first_damped = any(grade.first for grade in damped)
     gain, gain_error = _filter_gain(data, beta1) if grade.first or first_damped else (Mono(), None)
     if gain_error:
         moment_error = moment_error or f"executed first moment: {gain_error}"
@@ -578,11 +595,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         eps = None
     elif eps_response is EpsilonResponse.FIXED_DOMINANT:
         eps = Mono()
-    elif not damping.homogeneous:
-        eps = Undetermined(f"transform {name}: its one eps is added to quantities of grades {_grades(damping)}")
     else:
-        eps = SDE_TRANSFORM_RESPONSE.exponent(first_contribution=damping.grade.first * filter_a,
-                                              second_contribution=damping.grade.second * filter_b)[0]
+        eps, eps_assumption = _shared_damping(name, damped, filter_a, filter_b)
+        if eps_assumption is not None:
+            assumptions.append(eps_assumption)
 
     if memory is MemoryClass.FIXED or declared_response:
         assumptions.append(FIXED_MEMORY_RESPONSE if memory is MemoryClass.FIXED else DECLARED_RESPONSE)

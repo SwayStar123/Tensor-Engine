@@ -3,21 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-06 — Grade records: a dominant eps read Shampoo and Adafactor wrong; NorMuon's shared eps and a degenerate SOAP basis have no grade
+## 2026-11-06 — Grade records: a dominant eps read Shampoo, Adafactor and grafts wrong; NorMuon's eps takes the shared envelope
 
 Per-state grade records (`grades.py`, p15 §3.1) replace the (first, root-second) homogeneity tuples; every executed
-transform's step scales with its derived grade to float64 roundoff (tests/test_grades.py), and the claims' entry / eps
-exponents agree with the grades. Four refinements. (1) `sde.schedule`'s fixed-dominant eps added the damping tuple to
-the output's, right only where the damped quantity enters with power -1 (Adam's sqrt(v) + eps): Shampoo's (L + eps
-I)^-1/4 and Adafactor's eps on g^2 read (1, 1) for (1, 0). The records replace the damped states by constants, so all
-three read m. (2) Muon under a dominant eps runs Newton-Schulz on m / eps, the raw quintic (grades 1, 3, 5, ...): no one
-grade, so the rule is undetermined (it read 1, the small-input term only). (3) NorMuon's one eps is added to ||M||_F
-(grade 1) and to sqrt(V) (grade 0): no scaling of eps keeps the executed step exact, so its batch/duration eps is
-undetermined (it read the outer grade 0; `POST_MOMENT_SHARED_DAMPING`'s min envelope is not carried into `sde`). (4)
-SOAP's basis is grade 0 only where eigh picks it equivariantly: at a refresh on rank-deficient statistics (any
-non-square first step) the null space's basis is chosen by roundoff and the step moves with eps. A clip at an absolute
-threshold over a step of nonzero gradient grade (`Clipped(Identity())`) is recorded inhomogeneous (it read the inner's
-grade). No golden moves.
+transform's step scales with its derived grade to float64 roundoff on a square and a non-square stream
+(tests/test_grades.py), and the claims' entry / eps exponents agree with the grades. Engine changes, none on the
+derivation golden: (1) `sde.schedule`'s fixed-dominant eps added the damping tuple to the output's, right only where the
+damped quantity enters with power -1 (Adam's sqrt(v) + eps): Shampoo's (L + eps I)^-1/4, eps on g^2 and a graft whose
+direction is damped (sgd#adam) read (1, 1) for the numerator's (1, 0). The records replace the damped nodes by
+constants; a Newton-Schulz seed then small leads with its linear term a^K m / eps (Muon unchanged, grade 1). (2)
+NorMuon's one eps is added to ||M||_F (grade 1) and sqrt(V) (grade 0); its batch/duration eps now tracks the smaller on
+every ray (`sde.SHARED_DAMPING`, `POST_MOMENT_SHARED_DAMPING`'s reading), where it read the outer grade 0. Recorded, not
+changed: SOAP's basis is grade 0 only up to eigh's choice within a degenerate eigenspace (the null space at a refresh on
+rank-deficient statistics); a later gradient reaching that space makes the step depend on the choice, so it does not
+scale exactly with eps (`DEGENERATE_EIGENBASIS`, stated). The raw Newton-Schulz quintic has grades 1, 3, 5, ...; the
+shipped normalised seed makes it grade 0, which certifies no nonzero response.
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 

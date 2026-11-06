@@ -39,7 +39,7 @@ From the gpt-6-pro answers P9–P15 (`origin/pro-answers`, unverified until form
 scalar exponents and invariants don't compose; the exact objects are the tangent law (optimizers) and joint-law
 summaries (architectures). The formulation-first follow-ups P14 (architectures) and P15 (optimizers) don't overlap.
 The upgrade, with the fuzzer's optimizer side as the check:
-- per-state-variable grades instead of `output_homogeneity`;
+- per-state-variable grades instead of `output_homogeneity` (done: `grades.py`, task 79);
 - the accumulated-covariance exponent α, so the lr exponent is r = (1+α)/2 − u (K^-1 for sign after a slow EMA,
   measured −1.00);
 - β-clock transfer β_K' = β_K^((K/K')^a), with the memory class from the gap order;

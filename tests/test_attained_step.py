@@ -16,7 +16,7 @@ from tensor_engine.calculus import (ADAM, MOMENTUM, ORTHOGONAL_INPUT_CAPTURE, UN
 from tensor_engine.capture import ROW_SPACE_SHARE, Outcome
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE, Mono
-from tensor_engine.grades import GradeError
+from tensor_engine.grades import Grade
 from tensor_engine.dual import Dual
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -155,7 +155,7 @@ def _check_damped(transform):
             assert torch.equal(_step(transform, scale), scale ** degree * reference)
         return
     assert _eps_enters(transform)
-    if any(grade.gradient > 0 for grade in transform.damping.grades):
+    if any(grade.gradient > 0 for quantity in transform.damping for grade in quantity.grades):
         scale = 2.0 ** -40
         expected = scale ** degree * reference
         assert (_step(transform, scale) - expected).norm() > 1e-2 * expected.norm()
@@ -203,9 +203,8 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
     assert UNCERTIFIED_INPUT_CAPTURE in UnitRMS(columns).assumes and ORTHOGONAL_INPUT_CAPTURE not in columns.assumes
     assert columns.needs_attained_step() and UnitRMS(columns).needs_attained_step()
     mixed = Grafted(Orthogonal(), FIXED_ADAM)
-    assert not mixed.damping.homogeneous      # one eps added to ||M||_F (grade 1) and sqrt(v) (grade 1, second)
-    with pytest.raises(GradeError, match="not homogeneous"):
-        mixed.damping.grade
+    # one eps added to ||M||_F (first-moment grade 1) and sqrt(v) (second-moment grade 1)
+    assert [quantity.grade for quantity in mixed.damping] == [Grade(first=1), Grade(second=1)]
     assert UnitRMS(mixed).needs_attained_step()
     graph = deep_transformer(biases=True)
     kinds = {name: geometry.norm.kind for name, geometry in param_geometry(graph).items()}
@@ -572,7 +571,7 @@ def _unit_rows_at_equal_exponents(transform, geometry) -> bool:
 
 
 MUTATIONS = [
-    (Balanced, "damping", MOMENTUM, lambda: _check_damped(Balanced())),
+    (Balanced, "damping", (MOMENTUM,), lambda: _check_damped(Balanced())),
     (Rotated, "damping", None, lambda: _check_damped(Rotated())),
     (Kronecker, "keeps_row_space", True, lambda: _check_row_space(Kronecker())),
     (SignOrthogonal, "keeps_row_space", True, lambda: _check_row_space(SignOrthogonal())),

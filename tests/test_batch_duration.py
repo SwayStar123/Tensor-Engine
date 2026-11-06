@@ -781,8 +781,8 @@ def test_damping_grade_uses_declared_filter_moment_scales(damping):
     a, b, _, error = scale.moments()
     assert error is None and a != b
     damped = State("d", damping)
-    slow = schedule(transform_rule_data(Elementwise(), memory_class=MemoryClass.SLOW, damping=damped), scale)
-    fixed = schedule(transform_rule_data(Elementwise(), memory_class=MemoryClass.FIXED, damping=damped), scale)
+    slow = schedule(transform_rule_data(Elementwise(), memory_class=MemoryClass.SLOW, damping=(damped,)), scale)
+    fixed = schedule(transform_rule_data(Elementwise(), memory_class=MemoryClass.FIXED, damping=(damped,)), scale)
     assert slow.eps == (a if damping.first else b)
     assert fixed.eps == b
 

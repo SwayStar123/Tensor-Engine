@@ -588,9 +588,9 @@ def test_executed_transforms_come_from_the_transform_classes():
 
 def test_assumptions_follow_the_rank_regime():
     from tensor_engine.dual import Dual
-    from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
-                                        FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_LINEAR_BRANCH,
-                                        RANK_ONE_GRADIENT, orthogonal_saturated_branch)
+    from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS, FLAT_GRADIENT_SPECTRUM,
+                                        FLAT_SPECTRUM, FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE,
+                                        ORTHOGONAL_LINEAR_BRANCH, RANK_ONE_GRADIENT, orthogonal_saturated_branch)
     common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal(rank="one").assumes == Orthogonal(rank=ONE).assumes == (RANK_ONE_GRADIENT, *common)
     assert Orthogonal(rank=ONE).structure == Structure.ALIGNED
@@ -606,13 +606,13 @@ def test_assumptions_follow_the_rank_regime():
                 getattr(unresolved, read)
     assert Kronecker(rank=n(1)).assumes == grown
     assert Kronecker(rank="one").assumes == (RANK_ONE_GRADIENT,)
-    assert Rotated(rank="full").assumes == Rotated().assumes == (*full, FLAT_SPECTRUM)
-    assert Rotated(rank=n(1)).assumes == (*grown, FLAT_SPECTRUM)
-    assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, DAMPING_ABOVE_ROUNDOFF)
-    assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT,)
+    assert Rotated(rank="full").assumes == Rotated().assumes == (*full, FLAT_SPECTRUM, DEGENERATE_EIGENBASIS)
+    assert Rotated(rank=n(1)).assumes == (*grown, FLAT_SPECTRUM, DEGENERATE_EIGENBASIS)
+    assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
+    assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
     # one-sided rotation has only the rank-one model: "auto" reads it where R is the smallest fixed term at the base,
     # any other reading (the fans "full", or a growing R below them: its Mono) is refused; there is no default
-    assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT,)
+    assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
     one_sided = Rotated(True, False, rank="auto")
     few = ParamGeometry(n(1), n(1), base_fan_in=64, base_fan_out=64, base_uses=8)
     many = dataclasses.replace(few, base_uses=1024)

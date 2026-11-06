@@ -13,13 +13,12 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import (ADAM_RESPONSE_SCOPE, MOMENTUM, Chain, Elementwise, Momentum, Orthogonal, ResponseScope, StepForm,
-                       Transform, Wrapper)
+from .calculus import (ADAM_RESPONSE_SCOPE, Chain, Elementwise, Momentum, Orthogonal, ResponseScope, StepForm, Transform,
+                       Wrapper)
 from .claims import (ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_INTEGRATED_COVARIANCE,
                      ADAM_SDE_MIXTURE_COVARIANCE_EFREE, ADAM_SDE_MIXTURE_EFREE, ADAM_SDE_MIXTURE_LINEAR_RESPONSE,
                      ADAM_SDE_MIXTURE_TIE, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SCALED_LINEAR_RESPONSE,
                      ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_SCALED_VAR_M_LOWER, ADAM_SDE_SUSCEPTIBILITY)
-from .grades import Either, Grade, State
 from .linear_filter import Filter
 
 ADEMAMIX_CLOCK = Stated(
@@ -87,10 +86,6 @@ class AdEMAMix(Wrapper):
         mu = t / self.warmup
         start, end = math.log(beta1), math.log(beta3)
         return self.alpha * mu, min(math.exp(start * end / ((1 - mu) * end + mu * start)), beta3)
-
-    @property
-    def output(self):
-        return Either((MOMENTUM, State("m2", Grade(first=1)))) / self.inner.divisor
 
     def unit_ball(self):
         """None: Adam's divisor, a preconditioner, not a norm."""

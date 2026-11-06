@@ -31,9 +31,9 @@ Imported by `calculus` (which the transforms register with); torch-free (the exe
 from __future__ import annotations
 
 import dataclasses
+import functools
 import math
 from dataclasses import dataclass
-from fractions import Fraction
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (MOMENTUM, ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Chain, Elementwise, MemoryClass,
@@ -41,8 +41,9 @@ from .calculus import (MOMENTUM, ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Ch
                        _checked_rank, _entails_attainment, _linear_map, _rank_cap, orthogonal_saturated_branch,
                        read_rank)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
+from .errors import DerivationError
 from .exponents import ONE, Mono, mono_max, mono_min
-from .grades import Either, Expression, State, norm
+from .grades import Expression, Norm
 
 BALANCED_FLAT_SPECTRUM = Stated(
     "balanced_flat_spectrum",
@@ -123,11 +124,11 @@ class UnitRMS(Wrapper):
     def entrywise(self):
         return self.by == "shape" and self.inner.entrywise
 
-    @property
+    @functools.cached_property
     def output(self):
         # gamma / rho: a shape constant, or the step's own RMS
         inner = self.inner.output
-        return inner / norm(inner, "RMS(Q)") if self.by == "actual" else inner
+        return inner / Norm(inner, "RMS(Q)") if self.by == "actual" else inner
 
     @property
     def centred_response(self):
@@ -231,13 +232,6 @@ class Clipped(Wrapper):
     def variants(cls):
         return (cls(),)                 # Adafactor's estimator with its proposed d = 1
 
-    @property
-    def output(self):
-        """Q, or d Q / RMS(Q) where the clip binds. d is absolute (grade 0): where Q's gradient grade is 0 too, whether
-        it binds does not move with the gradient's scale, and the step is Q's (`UPDATE_CLIPPING`); else both."""
-        inner = self.inner.output
-        return inner if inner.grade.gradient == 0 else Either((inner, inner / norm(inner, "RMS(Q)")))
-
     def execute(self, g, state, t, betas, eps, *, weight=None):
         u = self._inner_step(g, state, t, betas, eps, weight)
         return u / (u.pow(2).mean().sqrt() / self.d).clamp_min(1.0)
@@ -306,7 +300,7 @@ class Balanced(Transform):
     side: str = "in"
     executable = True
     normalises_after_filter = True
-    output = MOMENTUM / norm(MOMENTUM, "row and column norms")     # alternating l2 normalisations (`balance`)
+    output = MOMENTUM / Norm(MOMENTUM, "row and column norms")     # alternating l2 normalisations (`balance`)
 
     def below_damping_degree(self):
         return None
@@ -460,9 +454,9 @@ class SignOrthogonal(Orthogonal):
     def name(self):
         return "sign_muon"
 
-    @property
+    @functools.cached_property
     def orthogonalised(self):
-        return MOMENTUM / norm(MOMENTUM, "|M|")      # Sign(M): unit entries, grade 0
+        return MOMENTUM / Norm(MOMENTUM, "|M|")      # Sign(M): unit entries, grade 0
 
     @property
     def assumes(self):
@@ -642,20 +636,18 @@ class PostSecondMoment(Wrapper):
         sign = inner is OneUseDirection.SIGN or (self.block is SecondMoment.ENTRY and inner is not None)
         return OneUseDirection.SIGN if sign else None
 
-    @property
+    @functools.cached_property
     def _root(self) -> Expression:
-        """sqrt(V), V the EMA of the inner's squared output."""
-        return State("V", (self.inner.output ** 2).grade) ** Fraction(1, 2)
+        return Norm(self.inner.output, "sqrt(V)")       # V: the EMA of the inner's squared output
 
-    @property
+    @functools.cached_property
     def output(self):
         return self.inner.output / self._root
 
     @property
     def damping(self):
-        # the group's one eps: sqrt(V)'s and the inner's (`POST_MOMENT_SHARED_DAMPING`)
-        own = self._root
-        return own if self.inner.damping is None else Either((self.inner.damping, own))
+        # the group's one eps: the inner's and sqrt(V)'s (`POST_MOMENT_SHARED_DAMPING`)
+        return (*(self.inner.damping or ()), self._root)
 
     def needs_attained_step(self, capture_kept=True):
         return not _entails_attainment(self.own_assumptions)    # its own eps damps the step whatever the inner
@@ -688,7 +680,10 @@ class PostSecondMoment(Wrapper):
         damped = self.inner.below_damping_degree()
         if damped is not None:
             return damped
-        degree = self.inner.output.grade.gradient
+        output = self.inner.output
+        if not output.homogeneous:
+            raise DerivationError(f"transform {self.name}: below-damping degree of an inner step {output.spread}")
+        degree = output.grade.gradient
         return degree if degree != 0 else None
 
     def first_step(self, law, betas):

@@ -262,7 +262,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - spread attention — conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys); special case proved: `Attention.softmax_uniform_init` (rule). At `assumptions.SPREAD_ATTENTION`, `primitives.attend.SPREAD_ATTENTION`, `primitives.attend.Attend.assumes`, `primitives.sink_softmax.SPREAD_ATTENTION`, `primitives.sink_softmax.SinkSoftmax.assumes`, `primitives.softmax.SPREAD_ATTENTION`, `primitives.softmax.Softmax.assumes`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (192):
+*(c) Explicit assumption, nothing proved* (194):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -310,6 +310,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - declared Sinkhorn iteration growth — declared modelling choice — the iteration count's growth (`assumptions.Assumptions.sinkhorn_defect_decay`) is not checked against the traced count; the defect constants C and rho < 1 are unproved. At `primitives.sinkhorn._copy_defect`
 - declared fixed-memory response exponents — user declaration — the stationary mean response and integrated covariance exponents are inputs. At `sde.schedule`
 - declared transform response — conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived. At `sde.DECLARED_RESPONSE`
+- degenerate eigenbasis — conditional modelling assumption — eigh's basis choice within a degenerate eigenspace re-mixes a per-coordinate normalisation by O(1); the mechanism is tested on an exact basis rotation. At `calculus.DEGENERATE_EIGENBASIS`, `calculus.Rotated.assumes`
 - dense input law — input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived. At `step_constants.StepConstants.stated.input_statement`
 - depth residual-support share — conditional modelling assumption — the residual-tangent projection and its depth-uniform positive share are not derived; `claims.CAPTURE_DESCENT` proves only the per-block descent it is combined with. At `capture.DEPTH_RESIDUAL_SHARE`
 - depth-tied blocks — conditional modelling assumption — tied layers' inputs are read as near-identical, so their sums over depth are coherent (`claims.RESIDUAL_DEPTH_SUMS`' worst case); how near-identical is not derived. At `solve._tied_stated`
@@ -414,6 +415,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - selection fixed over a step — conditional modelling assumption — routing boundaries can change during a finite update. At `primitives.keymask.SELECTION_FIXED`, `primitives.route.FIXED_SELECTION`, `primitives.keymask.Keymask.assumes`, `primitives.route.Route.assumes`
 - sgd sized by its largest gradient — conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention. At `calculus.SGD_PEAK`
 - shared batch mean — conditional modelling assumption — a batch-statistics norm's entries share a per-feature mean, so the sum is aligned (an upper bound for centred entries). At `assumptions.SHARED_BATCH_MEAN`, `primitives.norm.SHARED_BATCH_MEAN`
+- shared damping tracks the smallest quantity — conditional modelling assumption — one eps added to quantities of different grades tracks the smallest, as POST_MOMENT_SHARED_DAMPING reads the width side. At `sde.SHARED_DAMPING`
 - shifted zero weights — conservative reading — a shift added to attention weights that are zero at hidden keys counts every key as visible: exact for a nonzero shift, an upper bound while a bias sits at its zero init. At `assumptions.SHIFTED_ZEROS`, `primitives.base.SHIFTED_ZEROS`
 - sign_correlation_map — approximation, not proved: the Sign-then-Newton-Schulz correlation map by universality. At `update_norms.SIGN_CORRELATION_MAP`
 - sign_full_rank — conditional modelling assumption with a measured scope: flat below n ~ 1e3, rank-capped beyond (modes pinned by a test); open across the crossover. At `update_norms.SIGN_FULL_RANK`
