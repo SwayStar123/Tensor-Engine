@@ -3,17 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-06 — A scan's memory is min(sequence, decay horizon, erasure horizon); its init moments are exact, not capped
+## 2026-11-06 — A scan's memory is min(sequence, decay horizon, erasure horizon); a growing erasing memory fails conformance
 
 GA2-P-2: the delta rule's memory defaulted to fixed even with neither decay nor erasure, where S_t sums every s <= t.
-It is now one structural rule: min(seq, Θ(1) with a decay, dk with erasure), the erasure's horizon being
-dk / (β‖k‖²(2 − β‖k‖²)) at init (measured: flat along seq and width with erasure, slope 1 along seq without). Only
-the undecayed, unerased scan changes: W_v gets seq^-1 n^-1/2 and lr seq^-1 n^-1 (was n^-1/2, n^-1). Refused: a
-declared memory above seq or other than seq with no gate, and min(seq, dk) along different axes (an envelope the
-rules cannot carry). Stated, not derived: the trained scan keeps the init erasure horizon (aligned keys erase faster,
-down to memory 1). GA2-P-7: `predict` capped the decay's RMS at 1. Under independent, i.i.d. keys and gates and a
+It is now one structural rule, min(seq, Θ(1) with a decay, dk with erasure), the erasure's init horizon being
+dk / (β‖k‖²(2 − β‖k‖²)); the init read follows it (measured against `predict`'s exact value, seq = dk² included).
+Prediction change: undecayed, unerased linear attention along seq gets W_v seq^-1 n^-1/2, lr seq^-1 n^-1 (was n^-1/2,
+n^-1). An erasing scan without decay whose memory grows (seq and dk both growing) fails conformance along width (Adam,
+one step): its change terms predict the read's change Θ(1), measured n^-1.8; the write strength's gradient is n^-3.1
+to n^-3.5 for the rule's n^-2.5 (against `WRITE_ERASURE_NONCANCELLATION`). It is refused; why the erasing rules
+miss there is open. GA2-P-7: `predict` capped the decay's RMS at 1. Under independent, i.i.d. keys and gates and a
 fixed key length the init moments are exact, erasure included; a fluctuating key length or an associated decay reads
-low, and a geometrically growing state or an impossible gate law is refused.
+low, a geometrically growing state or an impossible gate law is refused.
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 

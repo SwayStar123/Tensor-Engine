@@ -87,5 +87,5 @@ Effort: S < 1 day, M days, L a week+.
 ## Closed
 - A2-6: a vanishing norm input gets a crossover note (`solve._eps_notes`). S-4: not reproduced. L-4: a work item.
 - Fixed since 2026-11-03: `test_update_norms` hand slope, `test_routing.py:343`.
-- P-2, P-7 (task 91): the delta rule's memory is min(seq, decay and erasure horizons); its init moments are exact under a
-  stated law, a growing state refused.
+- P-2, P-7 (task 91): the delta rule's memory is min(seq, decay and erasure horizons); its init moments are exact
+  under a stated law, a growing state refused.

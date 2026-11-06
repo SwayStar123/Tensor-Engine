@@ -1,6 +1,7 @@
 # Done
-- **Generality audit group 4 (task 91, 2026-11-06).** GA2-P-2: the delta rule's memory is one structural rule,
-  min(sequence, decay horizon, erasure horizon ~ dk). GA2-P-7: its init moments are exact under a stated law, erasure included, refusing a
+- **Generality audit group 4 (task 91, 2026-11-06).** GA2-P-2: the delta rule's memory is one structural
+  rule, min(sequence, decay horizon, erasure horizon ~ dk); a growing memory on an erasing scan without decay is
+  refused (fails conformance). GA2-P-7: its init moments are exact under a stated law, erasure included, refusing a
   geometrically growing state instead of capping the decay.
 - **Generality audit 2 (task 88, 2026-11-06).** Eight areas audited for what is hardcoded, narrower than its theory
   or resting on an avoidable assumption; ranked in `research/generality_audit.md`, with strict xfails

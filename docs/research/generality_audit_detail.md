@@ -30,7 +30,8 @@ in `tests/test_generality_audit_<area>.py`.
 - **covers**: unnormalised causal linear attention, traced (`:526`, frontend never passes memory) and built.
 - **evidence**: `test_undecayed_unerased_scan_memory_is_the_sequence`.
 - **files**: `primitives/delta_rule.py`, `frontend.py`.
-- **closed** (task 91): memory = min(seq, Θ(1) with a decay, dk with erasure); contradicting declarations refused.
+- **closed** (task 91): memory = min(seq, Θ(1) with a decay, dk with erasure), structural without a decay; a
+  growing memory on an erasing scan without decay is refused (fails conformance).
 ## O-2
 - **narrow**: `rank="full"` (`calculus.py:1239`, `:1675` Orthogonal, `:1885/:1918` Kronecker, `:2064/:2102` Rotated,
   `dual.py:48`, `update_norms.py:289`) is never checked against `read_rank` (`:1463`) at declared base counts;
