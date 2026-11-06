@@ -133,9 +133,10 @@ BEYOND_HORIZON_STATE = Stated(
 )
 BETA_CLOCK_KEPT = Stated(
     "beta clock kept",
-    "Each beta transfers keeping its clock: beta' = beta^(r'/r), r the clock monomial (the scaling of -log beta) at the "
-    "new and base sizes (claim sde_beta_clock; pro answer p15 eq. 4.1 for r = (D/B)^-a, and memory kept in examples "
-    "for r = B). This keeps the state's memory on that clock exactly; no identity proves keeping it optimal.",
+    "Each 1 - beta transfers by its clock's factor r'/r (r the clock monomial at the new and base sizes): the clock is "
+    "kept to first order in 1 - beta and heavy ball's gain 1/(1 - beta) exactly; the exact clock-keeping form "
+    "beta^(r'/r) (claim sde_beta_clock; pro answer p15 eq. 4.1, unverified) differs at O(1 - beta). No identity "
+    "proves keeping the clock optimal.",
     consequence=("sde_beta_clock",),
 )
 HYBRID_LIMIT = Stated(

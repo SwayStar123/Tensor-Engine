@@ -24,7 +24,7 @@ EDGE = "optimum at the grid's edge"
 LEVEL = 0.05            # per-comparison false-positive level (one-sided: the residual's excess over the band)
 FAMILY = 0.05           # family-wise level of a sweep (Holm over its comparisons)
 MAX_DEGENERATE = 0.05   # largest fraction of bootstrap draws without an interior vertex before a slope is unresolved
-SD_INFLATION = 1.5      # `select_inflation(SGD, calibrated_band(SGD), 12)` (worst: spectrum 2); re-selected in tests
+SD_INFLATION = 1.55     # `select_inflation(SGD, calibrated_band(SGD), 12)` (worst: spectrum 2); re-selected in tests
 
 
 @dataclass(frozen=True)

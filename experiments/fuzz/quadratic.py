@@ -12,7 +12,6 @@ import torch
 
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.calculus import Chain, MemoryClass
-from tensor_engine.claims import SDE_BETA_CLOCK
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import Innovations, Undetermined
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -194,7 +193,7 @@ def _scaled(group: dict, quantity: str, factor: float) -> dict:
         return {**group, quantity: group[quantity] * factor}
     betas = list(group["betas"])
     for index in BETAS[quantity]:
-        betas[index] = SDE_BETA_CLOCK.evaluate(beta=betas[index], factor=factor)    # as `param_groups` renders
+        betas[index] = 1 - (1 - betas[index]) * factor
     return {**group, "betas": tuple(betas)}
 
 

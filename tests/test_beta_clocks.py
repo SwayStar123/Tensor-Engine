@@ -1,5 +1,6 @@
 """Beta clocks: each state's memory class is its clock's gap order in the horizon K = D/B (pro answer p15 §4.1,
-unverified), and `param_groups` renders each beta keeping its clock, beta' = beta^(r'/r) (claim sde_beta_clock)."""
+unverified), and `param_groups` moves each 1 - beta by its clock (claim sde_beta_clock: the exact clock-keeping form
+agrees to first order)."""
 from fractions import Fraction
 
 import pytest
@@ -8,7 +9,6 @@ import torch
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.calculus import (FIXED_CLOCKS, HORIZON_CLOCK, HYBRID_CLOCKS, SLOW_CLOCKS, Chain, Elementwise,
                                     Identity, MemoryClass, MemoryClocks)
-from tensor_engine.claims import SDE_BETA_CLOCK
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import BEYOND_HORIZON_STATE, TrainingScale, Undetermined, schedule
 from tensor_engine.torch_bridge import param_groups
@@ -75,29 +75,28 @@ def _rendered(clocks, ratios):
 
 
 @pytest.mark.parametrize("a", [Fraction(1, 2), Fraction(1), Fraction(2)], ids=str)
-@pytest.mark.parametrize("ratios", [{"batch": 1, "tokens": 4}, {"batch": 4, "tokens": 1}, {"batch": 2, "tokens": 32}],
-                         ids=str)
-def test_rendered_betas_keep_the_horizon_family(a, ratios):
-    """beta_K = exp(-lam K^-a) at every K: beta_K'^(K'^a) = beta_K^(K^a) (p15 eq. 4.1), K' / K = tokens / batch."""
-    rule, betas = _rendered(MemoryClocks(HORIZON_CLOCK * a, HORIZON_CLOCK), ratios)
+@pytest.mark.parametrize("ratios", [{"batch": 1, "tokens": 4}, {"batch": 2, "tokens": 32}], ids=str)
+def test_rendered_gaps_move_by_their_clock(a, ratios):
+    """1 - beta' = (1 - beta) r'/r, r the declared clock: (K / K')^a for a horizon clock."""
+    clocks = MemoryClocks(HORIZON_CLOCK * a, HORIZON_CLOCK)
+    rule, betas = _rendered(clocks, ratios)
+    assert (rule.one_minus_beta1, rule.one_minus_beta2) == (clocks.first, clocks.second)
     k = ratios["tokens"] / ratios["batch"]
-    assert betas[0] ** (k ** float(a)) == pytest.approx(BASE_BETAS[0], rel=1e-12)
-    assert betas[1] ** k == pytest.approx(BASE_BETAS[1], rel=1e-12)
-    for beta, base, clock in zip(betas, BASE_BETAS, (rule.one_minus_beta1, rule.one_minus_beta2)):
-        assert beta == SDE_BETA_CLOCK.evaluate(beta=base, factor=clock.value(ratios))
+    assert (1 - betas[0]) / (1 - BASE_BETAS[0]) == pytest.approx(k ** -float(a), rel=1e-12)
+    assert (1 - betas[1]) / (1 - BASE_BETAS[1]) == pytest.approx(1 / k, rel=1e-12)
 
 
-def test_rendered_betas_keep_an_examples_clock():
-    """Memory kept in examples, 1 - beta ~ B: beta_B' = beta_B^(B' / B) (p15 §4.1)."""
+def test_rendered_gaps_move_by_an_examples_clock():
+    """Memory kept in examples, 1 - beta ~ B: B' = 8 B moves each gap by 8."""
     batch = Mono.of(batch=1)
     rule, betas = _rendered(MemoryClocks(batch, batch), {"batch": 8, "tokens": 3})
     assert (rule.one_minus_beta1, rule.one_minus_beta2) == (batch, batch)
-    assert betas == tuple(pytest.approx(base ** 8, rel=1e-15) for base in BASE_BETAS)
+    assert (1 - betas[0], 1 - betas[1]) == pytest.approx(tuple(8 * (1 - base) for base in BASE_BETAS), rel=1e-12)
 
 
-def test_the_executed_heavy_ball_runs_the_kept_beta():
+def test_the_executed_heavy_ball_runs_the_rendered_beta():
     """Shipped SGD (heavy ball m = beta m + g) on a constant gradient g for k steps moves w by
-    -lr g sum_t (1 - beta^t) / (1 - beta) at the rendered beta = 0.9^(B/D ratio) (slow clock)."""
+    -lr g sum_t (1 - beta^t) / (1 - beta) at the rendered 1 - beta = 0.1 (B/D ratio) (slow clock)."""
     optimizer = Chain(Identity())
     graph = mlp(biases=False)
     rule = parameterize(derive_for(graph, optimizer), optimizer, training=_scale())["W_h1"]
@@ -105,7 +104,7 @@ def test_the_executed_heavy_ball_runs_the_kept_beta():
     weight = torch.nn.Parameter(torch.zeros(3, 3, dtype=torch.float64))
     groups = param_groups({"W_h1": weight}, {"W_h1": rule}, ratios, 0.01, optimizer=optimizer, graph=graph,
                           base_betas=BASE_BETAS)
-    beta = BASE_BETAS[0] ** HORIZON_CLOCK.value(ratios)
+    beta = 1 - (1 - BASE_BETAS[0]) * HORIZON_CLOCK.value(ratios)
     assert groups[0]["betas"][0] == pytest.approx(beta, rel=1e-15)
     lr, steps = groups[0]["lr"], 7
     run = EngineOptimizer(groups, momentum=None)

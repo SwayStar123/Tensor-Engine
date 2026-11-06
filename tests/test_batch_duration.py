@@ -11,7 +11,6 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
                            NO_JOINT_DRIFT_DIFFUSION_SCALING, SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
 from tensor_engine import calculus
-from tensor_engine.claims import SDE_BETA_CLOCK
 from tensor_engine.calculus import (FIXED_CLOCKS, HYBRID_CLOCKS, SLOW_CLOCKS, Chain, Elementwise, Grafted, Identity,
                                     MemoryClocks, Momentum, Orthogonal, TransformRuleData, executed_transforms, transform_rule_data)
 from tensor_engine.exponents import ONE
@@ -330,8 +329,8 @@ def test_gradient_coupled_l2_reaches_parameterized_rule_and_groups():
 
 
 def test_declared_clocks_reach_the_rendered_betas():
-    """Declared memory clocks are the rule's beta clocks, and `param_groups` renders them keeping each clock: 4x the
-    tokens at a fixed batch (h = 1/4) gives beta' = beta^(h^(1/2)) and beta^(h^2) (claim sde_beta_clock)."""
+    """Declared memory clocks are the rule's beta clocks, and `param_groups` renders them: 4x the tokens at a fixed
+    batch (h = 1/4) gives 1 - beta1 = 0.2 h^(1/2) and 1 - beta2 = 0.4 h^2."""
     h = Mono.of(batch=1, tokens=-1)
     clocks = MemoryClocks(h * Fraction(1, 2), h * 2)
     optimizer = Chain(Elementwise(memory_clocks=clocks))
@@ -343,9 +342,7 @@ def test_declared_clocks_reach_the_rendered_betas():
                           {"width": 1, "batch": 1, "tokens": 4}, 1.0,
                           optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_betas=(0.8, 0.6),
                           base_weight_decay=0.0)
-    ratios = {"batch": 1, "tokens": 4}
-    assert groups[0]["betas"] == pytest.approx((0.8 ** clocks.first.value(ratios), 0.6 ** clocks.second.value(ratios)),
-                                               rel=1e-15)
+    assert groups[0]["betas"] == pytest.approx((0.9, 0.975))
 
 
 def test_gradient_coupled_l2_one_step_is_gauge_invariant():
@@ -1025,39 +1022,25 @@ def _heavy_ball_run(batch, tokens, init, base_weight_decay=None, ungained=False)
     return weight.detach(), groups[0]
 
 
-def _gain_drift(batch, tokens) -> float:
-    """The executed heavy-ball gain 1/(1 - beta1') over the one its lr absorbs, f/(1 - beta1) with f = (B/16)/(D/2048)
-    (the rendered 1 - beta1 factor): beta1' = beta1^f keeps beta1's clock (claim sde_beta_clock) exactly, so this gain
-    is 1 only to first order in 1 - beta1."""
-    factor = (batch / 16) / (tokens / 2048)
-    return 0.1 * factor / (1 - SDE_BETA_CLOCK.evaluate(beta=0.9, factor=factor))
-
-
 @pytest.mark.parametrize("batch, tokens", [(64, 2048), (16, 8192), (16, 32768)])
 def test_heavy_ball_displacement_is_iso_horizon(batch, tokens, one_thread):
     # shipped SGD at the engine's rendered lr and beta1 (`_heavy_ball_run`) moves the weights by O(1) over the run, as
-    # at the base: its lr absorbs the gain 1/(1 - beta1), up to the kept clock's gain drift (`_gain_drift`, 16% at
-    # 1 - beta1' = 0.34). Tolerance 3%: the kept clock makes beta1^k exactly the base's, and 20000 coordinates give
-    # about 0.7% per run
+    # at the base: its lr absorbs the gain 1/(1 - beta1). Tolerance 10%: beta1^k = (1 - 0.1 B/D)^(D/B) is e^-0.1 up to
+    # O(B/D), and 20000 coordinates give about 0.7% per run
     def displacement(b, d):
         return _heavy_ball_run(b, d, 0.0)[0].square().mean().sqrt().item()
 
-    assert displacement(batch, tokens) / displacement(16, 2048) == pytest.approx(_gain_drift(batch, tokens), rel=0.03)
-
-
-def _relaxation(group, batch, tokens):
-    """(equilibrium -m / wd, kept fraction (1 - lr wd)^k) of weights under k steps of decay lr wd and steady heavy-ball
-    drift lr m, m = g / (1 - beta1), g = 0.5 D^-1/2."""
-    lr, decay, beta1 = group["lr"], group["weight_decay"], group["betas"][0]
-    return -0.5 / tokens ** 0.5 / ((1 - beta1) * decay), (1 - lr * decay) ** (tokens // batch)
+    assert displacement(batch, tokens) / displacement(16, 2048) == pytest.approx(1.0, rel=0.1)
 
 
 def _relaxed_mean(weight, group, batch, tokens):
-    """The final mean of weights started at 1 (`_relaxation`), and its error bound: the momentum's warm-up leaves the
-    drift short by at most lr g beta1 / (1 - beta1)^2, plus three standard errors of the mean."""
-    equilibrium, keep = _relaxation(group, batch, tokens)
-    lr, beta1 = group["lr"], group["betas"][0]
-    bound = lr * 0.5 / tokens ** 0.5 * beta1 / (1 - beta1) ** 2 + 3 * weight.std().item() / weight.numel() ** 0.5
+    """The final mean of weights started at 1 under k steps of decay lr wd and steady heavy-ball drift lr g / (1 -
+    beta1), g = 0.5 D^-1/2, and its error bound: the momentum's warm-up leaves the drift short by at most
+    lr g beta1 / (1 - beta1)^2, plus three standard errors of the mean."""
+    lr, decay, beta1 = group["lr"], group["weight_decay"], group["betas"][0]
+    keep, drift = (1 - lr * decay) ** (tokens // batch), 0.5 / tokens ** 0.5
+    equilibrium = -drift / ((1 - beta1) * decay)
+    bound = lr * drift * beta1 / (1 - beta1) ** 2 + 3 * weight.std().item() / weight.numel() ** 0.5
     return equilibrium + (1 - equilibrium) * keep, bound
 
 
@@ -1065,18 +1048,15 @@ def _relaxed_mean(weight, group, batch, tokens):
 def test_heavy_ball_decay_equilibrium_is_iso_horizon(batch, tokens, one_thread):
     """With decoupled decay at base 0.8 (lr wd k = 1.024 at the base), weights started at 1 relax as
     (1 - lr wd)^k toward the equilibrium -m / wd of the drift's first moment m = g / (1 - beta1) (`_relaxed_mean`).
-    Under the rendered wd (heavy ball's gain carried) lr wd k is the base's and m / wd the base's times the kept clock's
-    gain drift (`_gain_drift`), so the final mean weight is the base's relaxation with that equilibrium within 5% (the
-    discrete (1 - lr wd)^k differs from its continuous limit by O(B/D) = 1/32). Without the gain (master's wd D^-1/2)
-    the run follows the same relaxation at lr wd k moved by B/D, so it misses the base for the predicted reason."""
-    runs, groups = {}, {}
+    Under the rendered wd (heavy ball's gain carried) lr wd k and m / wd are the base's, so the final mean weight is the
+    base's within 5% (the discrete (1 - lr wd)^k and beta1^k differ from their continuous limits by O(B/D) = 1/32).
+    Without the gain (master's wd D^-1/2) the run follows the same relaxation at lr wd k moved by B/D, so it misses the
+    base for the predicted reason."""
+    runs = {}
     for b, d, without in ((16, 2048, False), (batch, tokens, False), (batch, tokens, True)):
         weight, group = _heavy_ball_run(b, d, 1.0, 0.8, without)
         predicted, bound = _relaxed_mean(weight, group, b, d)
         assert weight.mean().item() == pytest.approx(predicted, abs=bound), (b, d, without)
-        runs[b, d, without], groups[b, d, without] = weight.mean().item(), group
-    base_equilibrium, base_keep = _relaxation(groups[16, 2048, False], 16, 2048)
-    equilibrium = base_equilibrium * _gain_drift(batch, tokens)
-    iso = equilibrium + (1 - equilibrium) * base_keep
-    assert runs[batch, tokens, False] == pytest.approx(iso, rel=0.05)
-    assert runs[batch, tokens, True] != pytest.approx(iso, rel=0.05)
+        runs[b, d, without] = weight.mean().item()
+    assert runs[batch, tokens, False] / runs[16, 2048, False] == pytest.approx(1.0, rel=0.05)
+    assert runs[batch, tokens, True] / runs[16, 2048, False] != pytest.approx(1.0, rel=0.05)

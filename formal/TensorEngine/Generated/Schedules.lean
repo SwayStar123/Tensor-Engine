@@ -143,8 +143,8 @@ def sde_filter_partial_sum_identity : Prop :=
 def sde_filter_partial_sum_scaling : Prop :=
   ∀ (N c v : ℝ), 0 < N → N ^ c / N ^ v = N ^ ((1 : ℝ) * c + (-1 : ℝ) * v)
 
-/-- A beta whose rate -log beta is lam r for a clock monomial r keeps that clock at another size exactly by beta' = beta^(r' / r): exp(-lam r') = exp(-lam r)^(r' / r). For r = K^-a, K = D/B, this is pro answer p15's eq. 4.1, beta_K' = beta_K^((K / K')^a); for memory kept in examples, r = B, it is beta_B' = beta_B^(B' / B). It agrees with scaling 1 - beta by r' / r to first order in 1 - beta, and stays in (0, 1) for every factor. The identity says which clock is kept, not that keeping it is optimal. Exponent reading: rate = clock.
-    Used by: sde.schedule (each beta's rate exponent is its declared clock, read at the parameter's exposure) and torch_bridge.param_groups (beta' = beta^factor, factor the clock's value at the size ratios).
+/-- A beta whose rate -log beta is lam r for a clock monomial r keeps that clock at another size exactly by beta' = beta^(r' / r): exp(-lam r') = exp(-lam r)^(r' / r). For r = K^-a, K = D/B, this is pro answer p15's eq. 4.1, beta_K' = beta_K^((K / K')^a); for memory kept in examples, r = B, it is beta_B' = beta_B^(B' / B). The shipped rendering (torch_bridge.param_groups) instead scales 1 - beta by r' / r: the clock to first order in 1 - beta, heavy ball's gain 1 / (1 - beta) exactly. The identity says which clock is kept, not that keeping it is optimal. Exponent reading: rate = clock (the exponents of -log beta and of 1 - beta coincide while the gap does not grow).
+    Used by: sde.schedule (each beta's rate exponent is its declared clock, read at the parameter's exposure).
     Read by (generated): sde.schedule. -/
 def sde_beta_clock_identity : Prop :=
   (∀ (lam r r' : ℝ), 0 < r → Real.exp (-lam * r') = Real.exp (-lam * r) ^ (r' / r)) ∧
