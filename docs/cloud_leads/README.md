@@ -82,6 +82,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 85 | moonshots lead 2 (local, Codex-backed): formalise p18 / p20–p22, find the next theory gaps |
 | 86 | routing flips and the router's zero gradient in the MoE rules (p22) |
 | 87 | mHC depth behaviour in the engine: leakage, consensus, depth exponents (p21) |
+| 88 | generality audit 2: hardcoded, narrow or avoidable-assumption spots, ranked, with xfail evidence |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
