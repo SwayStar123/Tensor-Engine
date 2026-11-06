@@ -52,7 +52,7 @@ def test_undecayed_unerased_scan_memory_is_the_sequence():
 
 def test_undecayed_unerased_scan_refuses_a_memory_other_than_the_sequence():
     """Structure fixes the memory of a scan with no decay and no erasure: a contradicting declaration raises."""
-    with pytest.raises(ValueError, match="memory is the sequence"):
+    with pytest.raises(ValueError, match="memory is structural"):
         _linear_attention(Mono())
 
 

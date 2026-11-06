@@ -54,7 +54,8 @@ EFFECTIVE_MEMORY = Stated(
     "unless declared). The decay's horizon is read Theta(1): a decay bounded away from 1, as certified for "
     "``bounded_decay``; a decay -> 0 shortens it, making the rule an over-estimate. The erasure's, at init with random "
     "keys, is ~ dk / (beta ||k||^2 (2 - beta ||k||^2)) (the state's mean square contracts by that per step, "
-    "`DeltaRule.predict`), read Theta(dk) at the required beta ||k||^2 = Theta(1) inside (0, 2). The trained scan is "
+    "`DeltaRule.predict`), read Theta(dk) at beta ||k||^2 bounded away from 0 and 2 (the nondegenerate "
+    "desideratum; at 2 a Householder step forgets nothing; `_contraction` requires only O(1)). The trained scan is "
     "read at the init horizon, taking trained keys to spread over Theta(dk) directions: not derived (aligned keys "
     "erase faster, down to memory 1 for identical keys)",
     consequence=("delta_rule_state_bound",))
@@ -295,40 +296,41 @@ class DeltaRule(Primitive):
                    name: str, memory: Mono | None = None, erase: bool = True) -> Tensor:
         """The gated delta-rule scan over positions (see the module docstring). q, k: (*lead, dk); v: (*lead, dv);
         decay: (*lead, dk) per channel, (*lead,) per head, or None (no decay); beta: (*lead,) or None (beta = 1).
-        ``memory``: how the effective number of past positions the state holds grows, by default min(graph ``seq``,
-        Theta(1) with a decay, dk with erasure) (`EFFECTIVE_MEMORY`); an envelope (an erasing scan without decay whose
-        seq and dk grow along different axes), a declared memory above ``seq``, or one other than ``seq`` with neither
-        decay nor erasure raises. ``erase``: the delta rule's erasure (False: plain gated linear attention)."""
+        ``memory``: how the number of past positions the state holds grows, by default min(graph ``seq``, Theta(1)
+        with a decay, dk with erasure) (`EFFECTIVE_MEMORY`). Raises on an envelope memory, one above ``seq``, or, with
+        no decay (the memory is then structural), one other than the default. ``erase``: False is gated linear
+        attention."""
         if q.dims != k.dims or not q.dims:
-            raise ValueError(f"delta_rule: q {q.dims} and k {k.dims} must have the same, nonempty dims")
+            raise ValueError(f"delta_rule {name}: q {q.dims} and k {k.dims} must have the same, nonempty dims")
         lead = q.dims[:-1]
         if not v.dims or v.dims[:-1] != lead:
-            raise ValueError(f"delta_rule: v {v.dims} must be (*{lead}, dv)")
+            raise ValueError(f"delta_rule {name}: v {v.dims} must be (*{lead}, dv)")
         inputs, slots = [q, k, v], ["q", "k", "v"]
         if beta is not None:
             if beta.dims != lead:
-                raise ValueError(f"delta_rule: beta {beta.dims} must be the lead dims {lead}")
+                raise ValueError(f"delta_rule {name}: beta {beta.dims} must be the lead dims {lead}")
             inputs.append(beta)
             slots.append("beta")
         if decay is not None:
             if decay.dims not in (q.dims, lead):
-                raise ValueError(f"delta_rule: decay {decay.dims} must be {q.dims} (per channel) or {lead} (per head)")
+                raise ValueError(f"delta_rule {name}: decay {decay.dims} must be {q.dims} (per channel) or {lead} "
+                                 "(per head)")
             inputs.append(decay)
             slots.append("decay")
-        if decay is None and not erase and memory is not None and memory != graph.seq:
-            raise ValueError(f"delta_rule: with no decay and no erasure the state sums every past position, so memory "
-                             f"is the sequence {graph.seq}, not {memory}")
-        if memory is not None and not memory.le(graph.seq):
+        # min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`EFFECTIVE_MEMORY`)
+        derived = mono_min([graph.seq] + ([ONE] if decay is not None else []) + ([q.dims[-1].size] if erase else []))
+        if memory is None:
+            memory = derived
+        elif decay is None and memory != derived:
+            raise ValueError(f"delta_rule {name}: with no decay the memory is structural (the sequence, capped by "
+                             f"the erasure horizon ~ dk when erasing), {derived}, not the declared {memory}")
+        if isinstance(memory, Envelope):
+            raise ValueError(f"delta_rule {name}: the memory {memory} is an envelope, but the rules read one monomial "
+                             "memory (with the envelope as the memory derive_for fails certification): give the scan a "
+                             "decay, or grow the sequence and the key dim along one axis")
+        if not memory.le(graph.seq):
             raise ValueError(f"delta_rule {name}: memory {memory} exceeds the sequence {graph.seq} on some ray: a "
                              "state cannot hold more positions than exist")
-        if memory is None:
-            # min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`EFFECTIVE_MEMORY`)
-            memory = mono_min([graph.seq] + [ONE] * (decay is not None) + [q.dims[-1].size] * bool(erase))
-            if isinstance(memory, Envelope):
-                raise ValueError(f"delta_rule {name}: the memory min(sequence, erasure horizon ~ dk) is the envelope "
-                                 f"{memory}, but the rules read one monomial memory (with the envelope as the memory "
-                                 "derive_for fails certification): give the scan a decay, or grow the sequence and the "
-                                 "key dim along one axis")
         return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory,
                          erase=bool(erase), slots=tuple(slots))
 
