@@ -1526,7 +1526,7 @@ def test_router_score_activations(fn):
     assert np.allclose(resolve(a.torch)(x).numpy(), a.numpy(x.numpy()), atol=1e-12)
     assert a.forward_claim == "ACT_SOFTPLUS_FORWARD" and a.lipschitz_claim == "ACT_SOFTPLUS_LIPSCHITZ"
     assert a.backward_claim == "ACT_SOFTPLUS_BACKWARD" and not a.odd and not a.zero_at_zero
-    # Lipschitz constants 1 and 1/2 (claims.ACT_SOFTPLUS_LIPSCHITZ), numerically
+    # derivative bounds 1 and 1/2 (claims.ACT_SOFTPLUS_BACKWARD), numerically
     xs = torch.linspace(-8, 8, 2001, dtype=torch.float64, requires_grad=True)
     (dy,) = torch.autograd.grad(resolve(a.torch)(xs).sum(), xs)
     assert dy.min() > 0 and dy.max() <= (1.0 if fn == "softplus" else 0.5) + 1e-12

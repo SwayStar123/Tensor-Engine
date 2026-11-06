@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — Executed softplus is not Lipschitz: a 2e-9 jump at torch's threshold the delta reading ignores
+
+`F.softplus` (threshold 20) returns x above 20 and log1p(e^x) at 20, a jump of τ = log(1 + e^-20) ≈ 2.06e-9
+(ulp at 20 is 3.6e-15); sqrt_softplus jumps by at most τ / (2√20) ≈ 2.3e-10. So neither executed op is Lipschitz:
+ACT_SOFTPLUS_LIPSCHITZ now proves |f(a) − f(b)| ≤ c|a − b| + τ_f (c = 1, 1/2) and ms(Δ) ≤ 2c² ms(d) + 2τ_f². The
+delta rule's [dx] reading ignores the floor τ_f, which binds only for changes below ~1e-9. The backward maps (ATen's
+softplus_backward, now `Ops.softplusVjp` / `Ops.sqrtSoftplusVjp`) keep |vjp| ≤ |dy|, |dy| / 2 and are the
+derivative off x = 20. In float64 torch, softplus(−745) can underflow to 0 depending on the exp kernel, making
+sqrt_softplus' gradient inf there (the ℝ claims do not see it).
+
 ## 2026-11-06 — Attainment no longer borrows other roles' rows: relu6 / hardswish / hardsigmoid networks derive
 
 `attainment` used to fall back to every ATTAINS row of a claim term when none matched the row's role. With the

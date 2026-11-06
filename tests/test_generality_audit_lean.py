@@ -24,11 +24,11 @@ def _lean_source(path: str) -> str:
 
 def test_link8_act_vjp_arms_are_the_routed_backward_maps():
     """Link8's `actVjp` (what the rule check's backward bound covers) has one arm per activation the act rule routes to
-    ACT_BACKWARD, each the same op as the differential test's `act_vjp` arm."""
+    a backward claim, each the same op as the differential test's `act_vjp` arm."""
     text = _lean_source("TensorEngine/Proofs/RuleCheck/Link8.lean")
     body = text.split("def actVjp ", 1)[1].split("\n\n", 1)[0]
     arms = dict(re.findall(r'\| "(\w+)" => some (.+)$', body, re.M))
-    assert sorted(arms) == sorted(_routed("backward", "ACT_BACKWARD"))
+    assert sorted(arms) == sorted(fn for d, _, fns in _act_routes() if d == "backward" for fn in fns)
     executed = primcheck_dispatch("Elementwise.lean", "activationVjp")
     for fn, term in arms.items():
         head = "id" if term.startswith("fun ") and term.endswith("=> id dy") else term

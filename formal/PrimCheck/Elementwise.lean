@@ -1,13 +1,14 @@
 /- `primcheck_elementwise`: evaluates area Elementwise's executable ops (`TensorEngine/Ops/Elementwise.lean`) on Float,
    for `tests/test_lean_differential_elementwise.py`. Protocol: `PrimCheck/Parse.lean`. Ops (one case per line;
-   `fn` is one of identity relu tanh sigmoid silu gelu relu6 hardsigmoid hardswish gelu_tanh sin bounded_decay (act
-   also softplus sqrt_softplus); every vector has n entries, a matrix is row-major):
+   `fn` is one of identity relu tanh sigmoid silu gelu relu6 hardsigmoid hardswish gelu_tanh sin bounded_decay softplus
+   sqrt_softplus; every vector has n entries, a matrix is row-major):
      act            fn n x[n]                        -> y[n]            (id / relu / tanhAct / sigmoid / silu / gelu /
                                                                          geluTanh / relu6 / hardSigmoid / hardswish /
                                                                          sin / softplus / sqrtSoftplus / boundedDecay)
      act_vjp        fn n dy[n] x[n]                  -> dx[n]           (id dy / reluVjp / tanhVjp / sigmoidVjp /
                                                                          siluVjp / geluVjp / relu6Vjp / hardSigmoidVjp /
                                                                          hardswishVjp / geluTanhVjp / sinVjp /
+                                                                         softplusVjp / sqrtSoftplusVjp /
                                                                          boundedDecayVjp)
      bias           n x[n] b[n]                      -> y[n]            (biasAdd)
      gain           n x[n] w[n]                      -> y[n]            (gainMul; also gainVjpX with x = dy)
@@ -67,6 +68,8 @@ def activationVjp (fn : String) (dy x : Float) : Except String Float :=
   | "hardswish" => pure (hardswishVjp dy x)
   | "gelu_tanh" => pure (geluTanhVjp dy x)
   | "sin" => pure (sinVjp dy x)
+  | "softplus" => pure (softplusVjp dy x)
+  | "sqrt_softplus" => pure (sqrtSoftplusVjp dy x)
   | "bounded_decay" => pure (boundedDecayVjp dy x)
   | _ => throw s!"unknown activation '{fn}'"
 

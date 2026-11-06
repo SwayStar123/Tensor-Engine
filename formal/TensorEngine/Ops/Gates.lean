@@ -4,6 +4,8 @@
 
    * `softplus` = `F.softplus` (beta 1, threshold 20): x for x > 20, else log1p(exp x) (ATen's formula).
    * `sqrtSoftplus` = `activations.sqrt_softplus`: √(softplus x).
+   * `softplusVjp` = ATen's `softplus_backward` (beta 1, threshold 20): dy above 20, else dy z / (z + 1), z = exp x;
+     `sqrtSoftplusVjp` is torch autograd of `sqrt_softplus`: sqrt's dy / (2 result), then `softplusVjp`.
    * `boundedDecay` = `activations.bounded_decay`: min(exp(−5 sigmoid x), 1 − 2^-24) (`DECAY_LOG_FLOOR = −5`, the
      float32 cap `DECAY_FLOAT32_GAP = 2^-24`); `boundedDecayVjp` is torch autograd of it: the min passes dy below
      the cap, 0 above it and dy / 2 at a tie (`torch.minimum`'s backward), then exp, the scalar -5 and sigmoid's
@@ -36,6 +38,17 @@ def softplus [LT α] [DecidableRel (α := α) (· < ·)] [Scalar α] [ScalarLog1
 /-- `activations.sqrt_softplus`: √(softplus x). -/
 def sqrtSoftplus [LT α] [DecidableRel (α := α) (· < ·)] [Scalar α] [ScalarLog1p α] (x : α) : α :=
   Scalar.sqrt (softplus x)
+
+/-- ATen's `softplus_backward` (beta 1, threshold 20): dy above 20, else dy z / (z + 1), z = exp x. -/
+def softplusVjp [One α] [Add α] [Mul α] [Div α] [LT α] [DecidableRel (α := α) (· < ·)] [Scalar α] (dy x : α) : α :=
+  let z := Scalar.exp x
+  if Scalar.ofNat 20 < x then dy else dy * z / (z + 1)
+
+/-- Backward of `sqrtSoftplus` (torch autograd of `activations.sqrt_softplus`): sqrt's dy / (2 result), then
+    `softplusVjp`. -/
+def sqrtSoftplusVjp [One α] [Add α] [Mul α] [Div α] [LT α] [DecidableRel (α := α) (· < ·)] [Scalar α]
+    [ScalarLog1p α] (dy x : α) : α :=
+  softplusVjp (dy / (Scalar.ofNat 2 * sqrtSoftplus x)) x
 
 /-- `activations.bounded_decay`: min(exp(−5 sigmoid x), 1 − 2^-24). -/
 def boundedDecay [One α] [Add α] [Sub α] [Neg α] [Mul α] [Div α] [Min α] [Scalar α] (x : α) : α :=

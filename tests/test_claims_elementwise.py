@@ -352,17 +352,7 @@ def _states(identity: str, term: str) -> bool:
     return re.search(rf"(?<![\w.]){re.escape(term.split()[0])}(?![\w.])", identity) is not None
 
 
-# softplus' delta / backward claims state log(1 + e^x) by formula: torch's threshold 20 makes the executed op jump by
-# ~2e-9 there (not 1-Lipschitz) and its backward has no Lean op / differential arm
-_SOFTPLUS_THRESHOLD = pytest.mark.xfail(strict=True, raises=AssertionError,
-                                        reason="GA2-L-1b: ACT_SOFTPLUS_LIPSCHITZ / _BACKWARD state a formula, not the "
-                                               "executed op")
-
-
-@pytest.mark.parametrize("direction, claim, fns", [
-    pytest.param(*route, marks=_SOFTPLUS_THRESHOLD if route[1] in ("ACT_SOFTPLUS_LIPSCHITZ", "ACT_SOFTPLUS_BACKWARD")
-                 else ())
-    for route in _act_routes()])
+@pytest.mark.parametrize("direction, claim, fns", _act_routes())
 def test_act_claims_state_every_activation_routed_to_them(direction, claim, fns):
     """A claim the act rule reads states each activation routed to it as executed: the forward op for a forward or
     delta claim, the backward map for a gradient claim, as the differential test runs it (`primcheck_dispatch`)."""
