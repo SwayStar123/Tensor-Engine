@@ -1,5 +1,8 @@
 import Mathlib.Analysis.InnerProductSpace.Basic
 import Mathlib.Analysis.SpecialFunctions.Exp
+import Mathlib.Analysis.Calculus.Deriv.MeanValue
+import Mathlib.Analysis.SpecialFunctions.ExpDeriv
+import TensorEngine.Proofs.TrainedStack.AttnOps
 import TensorEngine.Proofs.RouteFlips.Margin
 
 /-!
@@ -62,7 +65,145 @@ theorem norm_sum_sub_le (p q : Fin E → ℝ) (hp : ∀ e, 0 ≤ p e) (hq : ∀ 
     (hp1 : ∑ e, p e = 1) (hq1 : ∑ e, q e = 1) (F : Fin E → V) (D : ℝ)
     (hD : ∀ a b, ‖F a - F b‖ ≤ D) :
     ‖∑ e, (p e - q e) • F e‖ ≤ D / 2 * ∑ e, |p e - q e| := by
-  sorry
+  let c : Fin E → ℝ := fun e => p e - q e
+  let m := ∑ e, max (c e) 0
+  have hc : ∑ e, c e = 0 := by simp only [c, Finset.sum_sub_distrib, hp1, hq1, sub_self]
+  have hm : m = (∑ e, |c e|) / 2 := by
+    have hpoint : ∀ e, |c e| = 2 * max (c e) 0 - c e := fun e => by
+      rcases le_total (c e) 0 with h | h
+      · rw [abs_of_nonpos h, max_eq_right h]
+        ring
+      · rw [abs_of_nonneg h, max_eq_left h]
+        ring
+    simp_rw [hpoint, Finset.sum_sub_distrib, ← Finset.mul_sum, hc, sub_zero, m]
+    ring
+  by_cases hm0 : m = 0
+  · have hc0 : ∀ e, c e = 0 := fun e => by
+      have hle : max (c e) 0 ≤ m := by
+        exact Finset.single_le_sum (fun i _ => le_max_right (c i) 0) (Finset.mem_univ e)
+      have hcp : c e ≤ 0 := by
+        rw [hm0] at hle
+        simpa using hle
+      have hcn : -c e ≤ 0 := by
+        have hsumneg : ∑ i, max (-c i) 0 = m := by
+          have : ∑ i, max (-c i) 0 = ∑ i, (max (c i) 0 - c i) := by
+            apply Finset.sum_congr rfl
+            intro i _
+            rcases le_total (c i) 0 with h | h
+            · rw [max_eq_left (neg_nonneg.2 h), max_eq_right h]
+              ring
+            · rw [max_eq_right (neg_nonpos.2 h), max_eq_left h]
+              ring
+          rw [this, Finset.sum_sub_distrib, hc, sub_zero]
+        have := Finset.single_le_sum (fun i _ => le_max_right (-c i) 0) (Finset.mem_univ e)
+        rw [hsumneg, hm0] at this
+        exact (le_max_left _ _).trans this
+      linarith
+    change ‖∑ e, c e • F e‖ ≤ D / 2 * ∑ e, |c e|
+    simp [hc0, hm, hm0]
+  · have hmpos : 0 < m := lt_of_le_of_ne (Finset.sum_nonneg fun e _ => le_max_right (c e) 0) (Ne.symm hm0)
+    let P : Fin E → ℝ := fun e => max (c e) 0 / m
+    let Q : Fin E → ℝ := fun e => max (-c e) 0 / m
+    have hneg : ∑ e, max (-c e) 0 = m := by
+      have hpoint : ∀ e, max (-c e) 0 = max (c e) 0 - c e := fun e => by
+        rcases le_total (c e) 0 with h | h
+        · simp [h]
+        · simp [h]
+      simp_rw [hpoint, Finset.sum_sub_distrib, hc, sub_zero, m]
+    have hP0 : ∀ e, 0 ≤ P e := fun e => div_nonneg (le_max_right _ _) hmpos.le
+    have hQ0 : ∀ e, 0 ≤ Q e := fun e => div_nonneg (le_max_right _ _) hmpos.le
+    have hP1 : ∑ e, P e = 1 := by
+      rw [show (∑ e, P e) = m / m by simp [P, Finset.sum_div, m]]
+      exact div_self hm0
+    have hQ1 : ∑ e, Q e = 1 := by
+      rw [show (∑ e, Q e) = m / m by rw [show (∑ e, Q e) = (∑ e, max (-c e) 0) / m by simp [Q, Finset.sum_div], hneg]]
+      exact div_self hm0
+    have hcPQ : ∀ e, c e = m * (P e - Q e) := fun e => by
+      dsimp [P, Q]
+      field_simp
+      rcases le_total (c e) 0 with h | h
+      · simp [h]
+      · simp [h]
+    have hdouble : ∑ i, ∑ j, (P i * Q j) • (F i - F j) =
+        (∑ i, P i • F i) - ∑ j, Q j • F j := by
+      simp_rw [smul_sub]
+      simp_rw [Finset.sum_sub_distrib]
+      congr 1
+      · apply Finset.sum_congr rfl
+        intro i _
+        rw [← Finset.sum_smul, ← Finset.mul_sum, hQ1, mul_one]
+      · rw [Finset.sum_comm]
+        apply Finset.sum_congr rfl
+        intro j _
+        rw [← Finset.sum_smul, show (∑ i, P i * Q j) = Q j by
+          simp_rw [mul_comm (P _) (Q j), ← Finset.mul_sum, hP1, mul_one]]
+    have hid : ∑ e, c e • F e = m • (∑ i, ∑ j, (P i * Q j) • (F i - F j)) := by
+      rw [hdouble, smul_sub, Finset.smul_sum, Finset.smul_sum]
+      rw [← Finset.sum_sub_distrib]
+      apply Finset.sum_congr rfl
+      intro e _
+      rw [hcPQ, mul_sub, sub_smul, smul_smul, smul_smul]
+    change ‖∑ e, c e • F e‖ ≤ D / 2 * ∑ e, |c e|
+    rw [hid, norm_smul, Real.norm_eq_abs, abs_of_pos hmpos]
+    calc
+      m * ‖∑ i, ∑ j, (P i * Q j) • (F i - F j)‖
+          ≤ m * ∑ i, ∑ j, ‖(P i * Q j) • (F i - F j)‖ :=
+            mul_le_mul_of_nonneg_left
+              ((norm_sum_le _ _).trans (Finset.sum_le_sum fun i _ => norm_sum_le _ _)) hmpos.le
+      _ ≤ m * ∑ i, ∑ j, (P i * Q j) * D := by
+        refine mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => ?_) hmpos.le
+        rw [norm_smul, Real.norm_eq_abs, abs_of_nonneg (mul_nonneg (hP0 i) (hQ0 j))]
+        exact mul_le_mul_of_nonneg_left (hD i j) (mul_nonneg (hP0 i) (hQ0 j))
+      _ = D / 2 * ∑ e, |c e| := by
+        rw [show (∑ i, ∑ j, P i * Q j * D) = D by
+          simp_rw [← Finset.sum_mul, ← Finset.mul_sum, hQ1, mul_one, hP1, one_mul]]
+        rw [hm]
+        ring
+
+private noncomputable def gateE (A : Finset (Fin E)) (s u : Fin E → ℝ) (t : ℝ) (e : Fin E) : ℝ :=
+  if e ∈ A then Real.exp (s e + t * u e) else 0
+
+private theorem gateE_nonneg (A : Finset (Fin E)) (s u : Fin E → ℝ) (t : ℝ) (e : Fin E) :
+    0 ≤ gateE A s u t e := by
+  unfold gateE
+  split_ifs
+  · positivity
+  · positivity
+
+private theorem gateE_sum_pos (A : Finset (Fin E)) (hA : A.Nonempty) (s u : Fin E → ℝ) (t : ℝ) :
+    0 < ∑ e, gateE A s u t e := by
+  obtain ⟨e, he⟩ := hA
+  have hpos : 0 < gateE A s u t e := by
+    simp [gateE, he]
+    exact Real.exp_pos _
+  exact lt_of_lt_of_le hpos
+    (Finset.single_le_sum (fun i _ => gateE_nonneg A s u t i) (Finset.mem_univ e))
+
+private theorem gate_eq_gateE (A : Finset (Fin E)) (s u : Fin E → ℝ) (t : ℝ) (e : Fin E) :
+    gate A (fun i => s i + t * u i) e = gateE A s u t e / ∑ i, gateE A s u t i := by
+  unfold gate gateE
+  by_cases he : e ∈ A
+  · simp only [he, if_pos]
+    congr 1
+    rw [← sum_subset (subset_univ A)]
+    · apply sum_congr rfl
+      intro i hi
+      simp [hi]
+    · intro i _ hi
+      simp [hi]
+  · simp [he]
+
+private theorem hasDerivAt_gateE (A : Finset (Fin E)) (s u : Fin E → ℝ) (t : ℝ) (e : Fin E) :
+    HasDerivAt (fun t => gateE A s u t e) (u e * gateE A s u t e) t := by
+  unfold gateE
+  by_cases he : e ∈ A
+  · simp only [he, if_pos]
+    have h := (((hasDerivAt_id t).mul_const (u e)).const_add (s e)).exp
+    simp only [id, one_mul] at h
+    convert h using 1
+    · ring
+  · simp only [he, if_false, mul_zero]
+    exact hasDerivAt_const t 0
 
 /-- The restricted softmax moves in `ℓ¹` by at most half the update's oscillation over `A`
 (derivative `p_e (u_e - ū)` along `s + θu`; mean absolute deviation on an interval of length
@@ -70,7 +211,70 @@ theorem norm_sum_sub_le (p q : Fin E → ℝ) (hp : ∀ e, 0 ≤ p e) (hq : ∀ 
 theorem gate_l1_le (A : Finset (Fin E)) (hA : A.Nonempty) (s u : Fin E → ℝ) (lo hi : ℝ)
     (hu : ∀ e ∈ A, lo ≤ u e ∧ u e ≤ hi) :
     ∑ e, |gate A (s + u) e - gate A s e| ≤ (hi - lo) / 2 := by
-  sorry
+  have hlohi : lo ≤ hi := by
+    obtain ⟨e, he⟩ := hA
+    exact (hu e he).1.trans (hu e he).2
+  have hZ : ∀ t, 0 < ∑ e, gateE A s u t e := gateE_sum_pos A hA s u
+  let P : ℝ → Fin E → ℝ := fun t e => gateE A s u t e / ∑ i, gateE A s u t i
+  have h1 : gate A (s + u) = P 1 := by
+    funext e
+    have h := gate_eq_gateE A s u 1 e
+    change gate A (fun i => s i + u i) e = P 1 e
+    simpa only [one_mul] using h
+  have h0 : gate A s = P 0 := by
+    funext e
+    have h := gate_eq_gateE A s u 0 e
+    simpa only [zero_mul, add_zero] using h
+  rw [h1, h0]
+  let σ : Fin E → ℝ := fun e => if 0 ≤ P 1 e - P 0 e then 1 else -1
+  have hσ : ∀ e, σ e * (P 1 e - P 0 e) = |P 1 e - P 0 e| := fun e => by
+    simp only [σ]
+    split_ifs with h
+    · rw [one_mul, abs_of_nonneg h]
+    · rw [abs_of_neg (not_le.1 h)]
+      ring
+  have hσb : ∀ e, |σ e| = 1 := fun e => by
+    simp only [σ]
+    split_ifs
+    · simp
+    · simp
+  let ub : ℝ → ℝ := fun t => ∑ i, P t i * u i
+  have hub : ∀ t, ub t = (∑ i, u i * gateE A s u t i) / ∑ i, gateE A s u t i := fun t => by
+    simp only [ub, P, Finset.sum_div]
+    exact Finset.sum_congr rfl fun i _ => by ring
+  have hPd : ∀ t e, HasDerivAt (fun t => P t e) (P t e * (u e - ub t)) t := fun t e => by
+    have hZd : HasDerivAt (fun t => ∑ i, gateE A s u t i) (∑ i, u i * gateE A s u t i) t :=
+      HasDerivAt.fun_sum fun i _ => hasDerivAt_gateE A s u t i
+    have h := (hasDerivAt_gateE A s u t e).div hZd (hZ t).ne'
+    convert h using 1
+    rw [hub]
+    simp only [P]
+    field_simp [(hZ t).ne']
+  let φ : ℝ → ℝ := fun t => ∑ e, σ e * P t e
+  let φ' : ℝ → ℝ := fun t => ∑ e, σ e * (P t e * (u e - ub t))
+  have hφ : ∀ t, HasDerivAt φ (φ' t) t := fun t =>
+    HasDerivAt.fun_sum fun e _ => (hPd t e).const_mul (σ e)
+  obtain ⟨ξ, -, hξ⟩ := exists_hasDerivAt_eq_slope φ φ' zero_lt_one
+    (fun t _ => (hφ t).continuousAt.continuousWithinAt) (fun t _ => hφ t)
+  have hsum : ∑ e, |P 1 e - P 0 e| = φ 1 - φ 0 := by
+    simp only [φ, ← Finset.sum_sub_distrib, ← hσ]
+    exact Finset.sum_congr rfl fun e _ => by ring
+  rw [hsum, show φ 1 - φ 0 = (φ 1 - φ 0) / (1 - 0) by ring, ← hξ]
+  have hP0 : ∀ e, 0 ≤ P ξ e := fun e => div_nonneg (gateE_nonneg A s u ξ e) (hZ ξ).le
+  have hP1 : ∑ e, P ξ e = 1 := by
+    simp only [P, ← Finset.sum_div]
+    exact div_self (hZ ξ).ne'
+  have hsupp : ∀ e, P ξ e ≠ 0 → lo ≤ u e ∧ u e ≤ hi := fun e he => by
+    by_cases heA : e ∈ A
+    · exact hu e heA
+    · exact absurd (by simp [P, gateE, heA]) he
+  calc
+    φ' ξ ≤ |φ' ξ| := le_abs_self _
+    _ ≤ ∑ e, |σ e * (P ξ e * (u e - ub ξ))| := Finset.abs_sum_le_sum_abs _ _
+    _ = ∑ e, P ξ e * |u e - ub ξ| := Finset.sum_congr rfl fun e _ => by
+      rw [abs_mul, hσb, one_mul, abs_mul, abs_of_nonneg (hP0 e)]
+    _ ≤ (hi - lo) / 2 :=
+      TensorEngine.Rules.TrainedDeep.mad_le_half_osc (P ξ) u hP0 hP1 lo hi hlohi hsupp
 
 /-- Lemma 2: the smooth part is at most the experts' own change plus `D / 4` times the oscillation of
 the score update over the held selection. -/
@@ -78,7 +282,42 @@ theorem smooth_part_le (A : Finset (Fin E)) (hA : A.Nonempty) (s u : Fin E → �
     (D δ lo hi : ℝ) (hD : ∀ a b, ‖F a - F b‖ ≤ D) (hδ : ∀ e, ‖F' e - F e‖ ≤ δ)
     (hu : ∀ e ∈ A, lo ≤ u e ∧ u e ≤ hi) :
     ‖routed A (s + u) F' - routed A s F‖ ≤ δ + D / 4 * (hi - lo) := by
-  sorry
+  let p := gate A (s + u)
+  let q := gate A s
+  have hp0 : ∀ e, 0 ≤ p e := fun e => gate_nonneg A (s + u) e
+  have hq0 : ∀ e, 0 ≤ q e := fun e => gate_nonneg A s e
+  have hp1 : ∑ e, p e = 1 := sum_gate A hA (s + u)
+  have hq1 : ∑ e, q e = 1 := sum_gate A hA s
+  have hgate := gate_l1_le A hA s u lo hi hu
+  have hdiam := norm_sum_sub_le p q hp0 hq0 hp1 hq1 F D hD
+  obtain ⟨e, he⟩ := hA
+  have hD0 : 0 ≤ D := by
+    have := hD e e
+    simpa using this
+  have hδ0 : 0 ≤ δ := (norm_nonneg (F' e - F e)).trans (hδ e)
+  have hexpert : ‖∑ e, p e • (F' e - F e)‖ ≤ δ := by
+    calc
+      ‖∑ e, p e • (F' e - F e)‖ ≤ ∑ e, ‖p e • (F' e - F e)‖ := norm_sum_le _ _
+      _ ≤ ∑ e, p e * δ := Finset.sum_le_sum fun i _ => by
+        rw [norm_smul, Real.norm_eq_abs, abs_of_nonneg (hp0 i)]
+        exact mul_le_mul_of_nonneg_left (hδ i) (hp0 i)
+      _ = δ := by rw [← Finset.sum_mul, hp1, one_mul]
+  have hosc : 0 ≤ hi - lo := by
+    have h := hu e he
+    linarith
+  have hflip : ‖∑ e, (p e - q e) • F e‖ ≤ D / 4 * (hi - lo) := by
+    calc
+      ‖∑ e, (p e - q e) • F e‖ ≤ D / 2 * ∑ e, |p e - q e| := hdiam
+      _ ≤ D / 2 * ((hi - lo) / 2) :=
+        mul_le_mul_of_nonneg_left hgate (div_nonneg hD0 (by norm_num))
+      _ = D / 4 * (hi - lo) := by ring
+  have hsplit : routed A (s + u) F' - routed A s F =
+      (∑ e, p e • (F' e - F e)) + ∑ e, (p e - q e) • F e := by
+    unfold routed
+    simp only [p, q, smul_sub, sub_smul, Finset.sum_add_distrib, Finset.sum_sub_distrib]
+    abel
+  rw [hsplit]
+  exact (norm_add_le _ _).trans (add_le_add hexpert hflip)
 
 /-- Lemma 3 (flip event): with no cutoff ties before or after the step, the selection changes iff
 some selected/unselected pair's update difference exceeds its score difference. -/
