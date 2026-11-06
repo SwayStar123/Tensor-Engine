@@ -355,8 +355,11 @@ ASSUMPTION_DISPOSITIONS = {
                      "Lean proves the keeping bound and the flip-event identity (claims.ROUTE_FLIP), not the margin's "
                      "law (p22 Lemmas 8-9, unverified)"),
     "route crossing": ("conditional modelling assumption, not proved — the flip term's lower side: a step within the "
-                       "margin reverses the cutoff pair with probability bounded below and swapped members differ at "
-                       "their own scale (p22 eqs. 19, 13)"),
+                       "margin reverses the cutoff pair with probability bounded below (p22 eq. 19)"),
+    "expert contrast": ("conditional modelling assumption, not proved — the flip term's lower side: swapped members' "
+                        "outputs differ at their own scale (p22 eq. 13)"),
+    "router's own maximality": ("convention — the router's lr is sized by its scores' own Theta(1) step; the routed "
+                                "output's maximality does not force it (p22 Theorem 13)"),
     "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "
                            "margin (p22 Theorem 14, at init only; Counterexamples A and B)"),
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "

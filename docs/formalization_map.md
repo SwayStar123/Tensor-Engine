@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 7%** (22636 of 318707 lines); **claim-count share: 20%** (199 of 1001 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (45610 of 318707 lines).
+- **single-source (claims the engine reads): 7%** (22636 of 318710 lines); **claim-count share: 20%** (199 of 1001 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (45613 of 318710 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 21%; 22% including TP. Generated Lean is not counted in those hand-written shares: 36391 lines, of which 19828 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -65,7 +65,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 22636 | 7.1% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 0 | 0.0% | claims -> executor (the training code reads the claim) |
-| rule model | 45610 | 14.3% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 45613 | 14.3% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 61 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
@@ -122,7 +122,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | AdamSdeLimit | 1769 | 100% | rule | 3 / 3 | calculus | 59 (0) |
 | StreamMix | 1711 | 96% | rule | 11 / 11 | primitives | 229 (0) |
 | UpdateActions | 1611 | 57% | rule model | 0 / 10 | - | 66 (0) |
-| RuleModel | 1506 | 99% | rule model | - | - | 926 (0) |
+| RuleModel | 1509 | 99% | rule model | - | - | 926 (0) |
 | Limits | 1413 | 40% | rule | 0 / 3 | tp | 44 (0) |
 | Coefficients | 1370 | 0% | cited | 0 / 17 | - | 989 (873) |
 | Calculus | 1322 | 100% | rule | 18 / 18 | calculus, dual, max_norm, tangent | 482 (0) |
@@ -227,7 +227,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 **Stated assumptions** (`assumptions.Stated`: every `Stated(...)` built with a literal name in `tensor_engine`, a name ending in … is an f-string's literal prefix; and the constants and class `assumes` holding one), with their audited disposition, the claims linked to them (`Stated.consequence` / `special_cases`, with each claim's bridge; neither discharges the assumption) and where they are built or held.
 
-*(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (26):
+*(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (27):
 
 - LayerNorm uncorrelated coordinates — conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation and the backward's centring term remain open (P0.10.1); consequence proved: `Sums.centred_mean_square` (rule). At `assumptions.LAYER_NORM_UNCORRELATED`, `primitives.norm.LAYER_NORM_UNCORRELATED`
 - balanced exposure — conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router; consequence proved: `Routing.routed_effective_positions` (rule). At `assumptions.BALANCED_EXPOSURE`, `calculus.BALANCED_EXPOSURE`, `primitives.keymask.BALANCED_EXPOSURE`, `primitives.keymask.Keymask.assumes`, `primitives.route.BALANCED_EXPOSURE`, `primitives.route.Route.assumes`
@@ -237,6 +237,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - depth cone geometry — conditional modelling assumption — conditioning, comparable size, transport and momentum preservation are not derived; the linked consequence uses the conditioning part only; consequence proved: `Capture.depth_cone` (cited). At `capture.DEPTH_CONE_GEOMETRY`
 - dictionary frame gap — conditional modelling assumption — the dictionary's Gram gap at the parameter's input depends on the data and the weights; consequence proved: `Capture.capture_frame` (rule). At `capture.DICTIONARY_GAP`
 - effective memory — conditional modelling assumption — the scan's memory length depends on its gates and input sequence; consequence proved: `Recurrence.delta_rule_state_bound` (rule). At `primitives.delta_rule.EFFECTIVE_MEMORY`, `primitives.delta_rule.DeltaRule.assumes`
+- expert contrast — conditional modelling assumption, not proved — the flip term's lower side: swapped members' outputs differ at their own scale (p22 eq. 13); consequence proved: `Routing.route_flip` (rule). At `assumptions.EXPERT_CONTRAST`, `primitives.route.EXPERT_CONTRAST`
 - feature-reduction trained-change coherence — conditional modelling assumption, not proved: the update rule assumes trained changes add fully coherently (count); the init sum's coherence is derived (`primitives.feature_reduce.FeatureReduce.init_parity`); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions); consequence proved: `Sums.equicorrelated_sum` (rule). At `primitives.feature_reduce.ALIGNED_CHANGES`, `primitives.feature_reduce.FeatureReduce.assumes`
 - flat_gradient_spectrum — conditional modelling assumption — gradient singular values depend on data and training state; consequence proved: `Calculus.flat_singular_value` (rule). At `calculus.FLAT_GRADIENT_SPECTRUM`
 - fresh masks — conditional modelling assumption — mask resampling is an executor/data-stream choice; consequence proved: `Dropout.dropout_forward` (rule), `Dropout.dropout_noise` (rule), `Dropout.dropout_fresh_pair` (research). At `primitives.dropout.MASK_INDEPENDENCE`, `primitives.dropout.Dropout.assumes`
@@ -247,8 +248,8 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - orthogonal_flat_spectrum — conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum; consequence proved: `UpdateActions.muon_operator_norm` (rule), `MuonBatch.muon_rank_cap` (rule), `Updates.newton_schulz_spectral` (rule), `Updates.newton_schulz_band` (rule). At `calculus.FLAT_SPECTRUM`
 - own-frame gap — conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights; consequence proved: `Capture.capture_frame` (rule). At `capture.OWN_FRAME_GAP`
 - position-reduction initialization independence and trained-change coherence — conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count; consequence proved: `Sums.equicorrelated_sum` (rule). At `primitives.position_reduce.INDEPENDENT_POSITIONS`, `primitives.position_reduce.PositionReduce.assumes`
-- route crossing — conditional modelling assumption, not proved — the flip term's lower side: a step within the margin reverses the cutoff pair with probability bounded below and swapped members differ at their own scale (p22 eqs. 19, 13); consequence proved: `Routing.route_flip` (rule). At `assumptions.ROUTE_CROSSING`, `primitives.route.ROUTE_CROSSING`, `primitives.route.Route.assumes`
-- route margin — conditional modelling assumption — the flip fraction's linear modulus at the ranking tensor; Lean proves the keeping bound and the flip-event identity (claims.ROUTE_FLIP), not the margin's law (p22 Lemmas 8-9, unverified); consequence proved: `Routing.route_flip` (rule). At `assumptions.ROUTE_MARGIN`, `primitives.route.ROUTE_MARGIN`, `primitives.route.Route.assumes`
+- route crossing — conditional modelling assumption, not proved — the flip term's lower side: a step within the margin reverses the cutoff pair with probability bounded below (p22 eq. 19); consequence proved: `Routing.route_flip` (rule). At `assumptions.ROUTE_CROSSING`, `primitives.route.ROUTE_CROSSING`
+- route margin — conditional modelling assumption — the flip fraction's linear modulus at the ranking tensor; Lean proves the keeping bound and the flip-event identity (claims.ROUTE_FLIP), not the margin's law (p22 Lemmas 8-9, unverified); consequence proved: `Routing.route_flip` (rule). At `assumptions.ROUTE_MARGIN`, `primitives.route.ROUTE_MARGIN`
 - router's own descent — conditional modelling assumption — the weights' change takes its exponents from the router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence for i.i.d. Gaussian values only; consequence proved: `Routing.route_weights_split` (rule). At `assumptions.ROUTER_OWN_DESCENT`, `primitives.route.ROUTER_OWN_DESCENT`
 - selection bias — conditional modelling approximation — a biased selection's margin is read at the scores' scale; a bias updated between steps re-selects outside the graph; consequence proved: `Routing.route_flip` (rule). At `primitives.route.SELECTION_BIAS`
 - spread pooling — conditional modelling assumption — pooled inputs may remain correlated instead of averaging down; consequence proved: `Compression.convex_mean_plus_noise` (rule). At `primitives.pool.SPREAD_POOLING`, `primitives.pool.Pool.assumes`
@@ -265,7 +266,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - spread attention — conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys); special case proved: `Attention.softmax_uniform_init` (rule). At `assumptions.SPREAD_ATTENTION`, `primitives.attend.SPREAD_ATTENTION`, `primitives.attend.Attend.assumes`, `primitives.sink_softmax.SPREAD_ATTENTION`, `primitives.sink_softmax.SinkSoftmax.assumes`, `primitives.softmax.SPREAD_ATTENTION`, `primitives.softmax.Softmax.assumes`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (193):
+*(c) Explicit assumption, nothing proved* (194):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -409,6 +410,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - relative step weight scale — conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined. At `relative.RELATIVE_WEIGHT_SCALE`
 - rounding position — conditional modelling approximation — the stochastic-rounding position is uniform in the many-ulp limit of a continuous step law. At `precision.rounding.ROUNDING_POSITION`
 - routed sign coherence — conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law. At `assumptions.ROUTED_SIGN_COHERENCE`, `rules.ROUTED_SIGN_COHERENCE`
+- router's own maximality — convention — the router's lr is sized by its scores' own Theta(1) step; the routed output's maximality does not force it (p22 Theorem 13). At `assumptions.ROUTER_MAXIMALITY`, `primitives.route.ROUTER_MAXIMALITY`
 - row-block spectra comparable — conditional modelling assumption, not proved: a row-coupled step over slices of one gradient scale shares itself evenly; unequal slices are bracketed or derived (`parts.row_block_steps`, measured in tests/test_fused_slices.py). At `parts.ROW_BLOCK_SPECTRA`
 - row-block step unchecked — conditional modelling assumption — an unsplit sliced parameter's slice gradients are unknown, so its step is read at the rule for every slice; split ones are checked. At `parts.row_block_steps`
 - row-space share — conditional modelling assumption — a fixed-fraction row space can miss a concentrated input law. At `capture.ROW_SPACE_SHARE`
