@@ -227,10 +227,10 @@ before they are relied on.
   splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31); its
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
 - A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
-  or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04). A tied or
-  gain-1-cycle row sums paths: RMS² is a polynomial in the paths' claim factor with a Gram matrix the initialization
-  does not determine (gpt-6-pro P18, unverified), so the engine derives no weights and gate 1a.1 fits RMS² to the
-  highest order in the dropped-term ratio its widths identify, at least the second (2026-11-06, mix law).
+  or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04). Nearly
+  every reached row is a tie of a claim-free and a claim-reading path, so its RMS² is a polynomial in the paths' claim
+  factor with a Gram matrix the initialization does not determine (gpt-6-pro P18, unverified): the engine derives no
+  weights, and gate 1a.1 fits RMS² to the order its widths identify, at least the second (2026-11-06).
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
 - Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter
@@ -481,7 +481,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Tied and cyclic rows are path mixes: gate 1a.1 fits their squared RMS to third order, and the low side's count does not power slow decay](findings_log.md#2026-11-06--tied-and-cyclic-rows-are-path-mixes-gate-1a1-fits-their-squared-rms-to-third-order-and-the-low-sides-count-does-not-power-slow-decay)
+- [Ties are nearly everywhere: almost every row a crossover reaches mixes a claim-free path with a claim-reading one](findings_log.md#2026-11-06--ties-are-nearly-everywhere-almost-every-row-a-crossover-reaches-mixes-a-claim-free-path-with-a-claim-reading-one)
+- [Gate 1a.1 reads tied and cyclic rows to third order; detecting a −0.3 decay costs ~200 seeds](findings_log.md#2026-11-06--gate-1a1-reads-tied-and-cyclic-rows-to-third-order-detecting-a-03-decay-costs-200-seeds)
 - [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)
 - [Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed](findings_log.md#2026-11-06--under-held-selections-far-seed-trimming-cuts-nothing-it-and-the-full-mean-tier-are-removed)

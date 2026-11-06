@@ -3,23 +3,27 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-06 — Tied and cyclic rows are path mixes: gate 1a.1 fits their squared RMS to third order, and the low side's count does not power slow decay
+## 2026-11-06 — Ties are nearly everywhere: almost every row a crossover reaches mixes a claim-free path with a claim-reading one
 
-Almost every row a crossover reaches in both release models is a tie: the lowered small probe leaves it and the raised
-one moves it (a claim-free path tied with a claim-reading one), so `Reach.law`'s single power was exact for none of
-them; DeepSeek's stream changes are gain-1 cycles. Per gpt-6-pro P18 (unverified): a forward pass of L blocks passes
-a cycle at most L times; RMS² = Σᵢⱼ⟨Vᵢ,Vⱼ⟩z^{i+j} with a path Gram matrix (not nonnegative weights: paths can cancel)
-that the initialization, optimizer and exponents do not determine (Theorem 5), so the engine cannot derive it. The
-gate fits RMS² as a series in u = (n₀/n)^{p·gap} at the asymptote (a = |Σ_k V_k|², the paths' non-cancellation), to
-the highest order the widths identify with one lack-of-fit df (third at 128–2048), at least second. Simulated (0.5%
-noise): second order alone false-failed correct mixes from slope ≈ −0.1, worse with seeds (0.97 at 30 seeds, slope
-−0.23); third order is calibrated to slope ≈ −0.13 on equal ties and −0.31 on decaying cycles at 3 and 10 seeds, and
-exceeds the level outside (equal tie β = 10: 0.047 vs 0.025 at 10 seeds). The truncation's bias on a is unsigned (the
-earlier "toward failing" was wrong, also for unmixed rows' omitted cross terms). Cost: slow decay is caught only by
-the lack-of-fit F (n^−0.3: 0.56 at 3 seeds, 0.997 at 10; llama's real arm with lr ∝ width^−0.3 fires at 30 seeds,
-not 10), while the power rule, which powers only a's t-test, gives llama 4 seeds. CPU checks at 128–2048: llama
-passes (4 seeds; conformance at its derived 15, none failing or underpowered); DeepSeek's Engine and μP arms
-(SP out of memory; no conformance) pass at 5 seeds, the stream rows included.
+Probing every crossover of both release models (engine and μP arms), the lowered small probe leaves almost every reached
+row unmoved while the raised one moves it (down 0, up 1): llama's logit and stream changes, DeepSeek's head, keymask_1
+and mix_5 (engine) and its stream changes, which also sit on a gain-1 cycle. So the rows are not pure powers of the
+claim, and `Reach.law`'s single power was exact for almost none of them. Such a row sums paths: RMS² =
+Σᵢⱼ⟨Vᵢ,Vⱼ⟩z^{i+j}, a polynomial in the paths' claim factor with a Gram matrix (paths can cancel) that the
+initialization, optimizer and exponents do not determine (gpt-6-pro P18, Theorems 3 and 5; unverified). A two-path
+tie with z² = 1 + βu has RMS² = A + B + 2C + (B + C)βu − Cβ²u²/4 + Cβ³u³/8 − 5Cβ⁴u⁴/64 + …: it departs from a pure
+power only through the correlation C, which is free, so a truncation's bias on the leading term has no derived sign.
+
+## 2026-11-06 — Gate 1a.1 reads tied and cyclic rows to third order; detecting a −0.3 decay costs ~200 seeds
+
+Gate 1a.1 fits a mixed row's RMS² as a series in u to the highest order the widths identify (third at 128–2048).
+Simulated (0.5% noise): second order alone false-failed correct mixes from slope −0.1, worse with seeds (0.97 at 30);
+third order is calibrated to slope −0.13 on equal ties and −0.31 on decaying cycles at 3 and 10 seeds. A slow decay
+is caught by the lack-of-fit F alone (1 df): n^−0.3 is detected 0.56 at 3 seeds, and llama's real engine arm with
+lr ∝ width^−0.3 passed at 10 seeds. Powering that F to 0.95 against n^−0.3 at the family's level (1.2·10⁻⁴ over 4
+fits and 204 conformance checks) asks llama 214 seeds (107 even at 0.025 per test; binding row: the engine logits'
+change); DeepSeek's pilot (Engine and μP) asks 2013 (the engine mix_5 change, per-seed spread 15% of a). Llama passes
+its CPU check at 214 seeds (every change row's F ≤ 0.59 against 14.9; conformance at 15, none failing).
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 

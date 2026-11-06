@@ -143,8 +143,8 @@ def main():
         below = "n/a" if e["power_below"] is None else f"{e['power_below']:.3f}"
         print(f"  {e['arm']:6s} {e['quantity']:7s} {e['tensor']:24s} a = {e['a']:.4g}, spread {e['spread']:.2g} "
               f"(a/spread {e['a'] / e['spread']:.2f}): power {e['power']:.3f}, against n^-{DECAY} "
-              f"{e['decay_power']:.3f} at {seeds} seeds, {below} at {seeds - 1}" + ("; FAILS in the pilot (slope check or lack-of-fit F)"
-                                if e["fails_in_pilot"] else ""))
+              f"{e['decay_power']:.3f} at {seeds} seeds, {below} at {seeds - 1}"
+              + ("; FAILS in the pilot (slope check or lack-of-fit F)" if e["fails_in_pilot"] else ""))
     if conformance is None:
         print(f"{pilot['arch']}: the pilot skipped module_conformance: no conformance seed count")
     else:

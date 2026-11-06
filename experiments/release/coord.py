@@ -224,11 +224,12 @@ def low_side(e, power, drops, ratios, seeds):
     r^(power (e - drops_i)) with r the width over the base width, fitted per seed (``seeds``: per seed, the RMS at each
     ratio) by least squares relative to each width's seed mean (seed noise is multiplicative): a's mean, its standard
     error over the seeds and their degrees of freedom; the lack-of-fit F of the law against the seeds' pure error
-    (``noise``: its variance per seed and width) with its degrees of freedom (a decay the law cannot carry, e.g. one slower than its dropped terms but still vanishing,
-    fails it); and the largest cosine between the leading term and another over the ratios (near 1: barely separable,
-    which the standard error carries). Unidentifiable (a reason, not a fit) without more widths than terms (no fit to
-    test) or with fewer than two seeds, or seeds that do not vary. A term the law omits (`law_drops`) biases a with its
-    own sign, which is not derived, and enters F as far as the law cannot carry it."""
+    (``noise``: its variance per seed and width) with its degrees of freedom (a decay the law cannot carry, e.g. one
+    slower than its dropped terms but still vanishing, fails it); and the largest cosine between the leading term and
+    another over the ratios (near 1: barely separable, which the standard error carries). Unidentifiable (a reason, not
+    a fit) without more widths than terms (no fit to test) or with fewer than two seeds, or seeds that do not vary. A
+    term the law omits (`law_drops`) biases a with its own sign, which is not derived, and enters F as far as the law
+    cannot carry it."""
     exponents = [power * e, *(power * (e - drop) for drop in drops)]
     names = ["b"] if len(drops) == 1 else [f"b{i}" for i in range(1, len(drops) + 1)]
     law = f"RMS^{power:g} = a n^{exponents[0] + 0.0:g}" + "".join(f" + {b} n^{x + 0.0:g}"     # + 0.0: no -0

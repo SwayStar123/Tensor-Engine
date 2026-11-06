@@ -158,9 +158,10 @@ PATH_MIX = Stated(
     "u = 0, to the highest order the widths identify with a lack-of-fit df, at least the second, where a mix first "
     "departs from a pure power, within the series' radius (the dropped term below the leading one at the base "
     "width); a = |sum_k V_k|^2 at the asymptote is positive only where the paths do not cancel there, and the slope "
-    "check's side is the probe's: paths cancelling enough to reverse it fail the row. The remainder biases a with its own sign, which is not derived; the lack-of-fit F carries what it can. A tie "
-    "from a hard min or max switching within the measured widths is not such a mix; the probe cannot tell it apart "
-    "(stated, not checked).")
+    "check's side is the probe's: paths cancelling enough to reverse it fail the row. The omitted remainder biases a "
+    "with the sign of the paths' correlation, not derived (a two-path tie with z^2 = 1 + beta u: its u^4 term "
+    "-5 C beta^4 / 64 has -sign C, and C is free); the lack-of-fit F carries what it can. A tie from a hard min or max "
+    "switching within the measured widths is not such a mix; the probe cannot tell it apart (stated, not checked).")
 
 
 @dataclass(frozen=True)

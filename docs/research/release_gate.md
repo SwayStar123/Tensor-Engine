@@ -29,13 +29,15 @@ Module conformance, 273 checks (P0.10.2; task 38, `docs/cloud_leads/38.md`); its
 and pass on CPU (Engine, μP).
 
 ## Mix law (task 78, done)
-Tied and gain-1-cycle rows are fitted as RMS² in the dropped-term ratio u to the highest order the widths identify,
-at least the second (third at 128–2048; PROTOCOL change log 2026-11-06, mix law; findings 2026-11-06). Open:
-- detection of slow decay rests on the lack-of-fit F alone, which the power rule does not power (llama's real arm with
-  lr ∝ width^−0.3 fires at 30 seeds, the rule gives 4): power the F against a stated slowest decay, or accept it;
+Tied and gain-1-cycle rows are fitted as RMS² in u to the highest order the widths identify, at least the second
+(third at 128–2048), and the seed count powers the lack-of-fit F against n^−0.3 (PROTOCOL change log 2026-11-06, mix
+law and decay; findings 2026-11-06). Open:
+- the count (CPU pilots): llama 214, DeepSeek 2013 (its engine mix_5 change's 15% seed spread), from the third-order
+  law's single lack-of-fit df; more widths (more df) or less seed noise would lower it (a 0.025 level alone gives
+  llama 107). coord.py keeps no partial result, so a gate run past the 12 h job limit never finishes on requeue;
 - calibration holds to slopes ≈ −0.13 (equal ties) / −0.31 (decaying cycles); a steeper mixed row can false-fail;
-- the cumulative feedback gain λ (P18 Theorem 11, bounds the cycle's truncation) could be measured on CPU as a labelled
-  gate statistic, never an engine input.
+- λ = Σ‖B_ℓ‖/a_ℓ (P18 Theorem 11, the cycle's truncation bound) as a labelled CPU gate statistic: needs the hc mixers'
+  secant operators A_ℓ, B_ℓ measured from two forward passes per seed (not built).
 
 ## Probe cost
 (PROTOCOL change log 2026-11-05.) DeepSeek's derivations and probes take ≈ 55 min per coord run on 4 CPUs, ≈ 51 of
@@ -43,9 +45,9 @@ them SP's unsettled derivation; open: reuse a probe's unaffected upstream values
 early, and stop an unsettled derivation sooner.
 
 ## Module conformance in 1a.1 (task 78, done)
-`validate.gate` at 0.4 with a χ²-powered count from the pilot, one 0.05 family with the low side (PROTOCOL change log
-2026-11-06, conformance). Llama: 15 seeds on CPU (204 checks). Open: DeepSeek's count (its CPU conformance does not fit
-15 GB); the count is per check, not joint.
+`validate.gate` at 0.4, a χ²-powered count from the pilot, one 0.05 family with the low side (PROTOCOL change log
+2026-11-06, conformance). Llama: 15 seeds on CPU (204 checks). Open: DeepSeek's count, which needs a pilot with
+module conformance in more than 15 GB (a GPU node); power is per check, not joint.
 
 ## Also open
 An unmixed row's joint law omits the cross terms of crossovers acting multiplicatively (stated, unsigned bias); gradient rules'
