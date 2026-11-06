@@ -71,9 +71,8 @@ n = L) instead. (g) Runtime: DeepSeek-V4 `derive_for` 104-134 s per optimizer (t
 **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
 attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
 external/2026-10-16b). The four mHC Sinkhorn reads stay `unknown`: their copied-stream gradient is the defect
-eps C rho^(K-1) (exact zero only at eps = 0; findings 2026-10-23). Open astra target (statement in
-`docs/research/spectral_view.md` 1.5): executed Sinkhorn column-sum sensitivity <= eps C rho^(K-1), rho < 1 from
-the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
+eps C rho^(K-1) (exact zero only at eps = 0; findings 2026-10-23; C, rho < 1 proved n-free:
+claims.SINKHORN_COLUMN_SENSITIVITY).
 
 ## P0.10.2 Conformance on the user's module
 

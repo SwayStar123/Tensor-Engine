@@ -46,20 +46,21 @@ Checked (ε = 0): the sup-norm Jacobian of log M is 3.486–3.489 at K = 1, 3.61
 (a) *One-step contraction (proved, every ε ≥ 0).* At an iterate X with row sums r, the linearised row step is
 W ↦ W − s ⊙ P-row-mean(W), s_i = r_i/(r_i + ε); it multiplies the ‖·‖_X-orthogonal row-constant component by 1 − s_i ∈ [0, 1)
 and fixes its complement (Σ_j X_ij(W_ij − P-mean_i) = 0), so ‖·‖_X does not increase. Column steps likewise.
-(b) *Weight change ((H_osc), proved for 0 < ε < 1).* The next weight is X/(r + ε); with t the mean row sum and
-osc_k := osc(log r), 1/(r_i + ε) ≤ e^{osc_k} t_{k+1}/t_k (t_{k+1} = mean of r/(r + ε)); the mass ratios telescope to
+(b) *Weight change ((H_osc) proved in Lean for 0 < ε < 1; the inequalities here are derived, not in Lean).* The next
+weight is X/(r + ε); with t the mean row sum and osc_k := osc(log(r + ε)), 1/(r_i + ε) ≤ e^{osc_k} t_{k+1}/t_k (t_{k+1} = mean of r/(r + ε)); the mass ratios telescope to
 t_K/t_0 ≤ 1. (H_osc): Σ_k osc_k ≤ D_∞ over all normalised marginals. For ε = 0 this is the Franklin–Lorenz
 Hilbert-metric contraction (per round ≤ tanh²(H)); for 0 < ε < 1 the fixed point of a full round is exactly (1 − ε)·DS(A)
 (constant marginals: (r_i + ε)(c′_j + ε) = 1 forces both constant; for ε ≥ 1 the mass instead decays to 0), and
-`sinkhorn_divisor_osc_summable` (p19) proves D_∞ = 2(1+q)D/δ.
-(c) *Conditional corollary.* Under (a), (b): Σ_ij M_K,ij W_K,ij² ≤ e^{D_∞} Σ_ij A_ij W_0,ij² ≤ 4e^{D_∞} n(1 + nε)‖dZ‖²_∞;
+`sinkhorn_divisor_osc_summable` (p19) proves Σ_k osc_k ≤ D_∞ := 2(1+q)D/δ over the row and column divisors (q = 1 − δ;
+D, δ of `Constants.lean`).
+(c) *Corollary (derived here, not in Lean).* From (a), (b): Σ_ij M_K,ij W_K,ij² ≤ e^{D_∞} Σ_ij A_ij W_0,ij² ≤ 4e^{D_∞} n(1 + nε)‖dZ‖²_∞;
 with the output ceiling 2e^{8H}/n, ‖dM_K‖_F ≤ √(8e^{8H+D_∞}(1 + nε)) ‖dZ‖_∞: a root-mean-square entry of order
 ‖dZ‖_∞/n with a constant uniform in K and n when nε = O(1). This is a Frobenius statement; it permits O(1) entries of
 size ‖dZ‖_∞ and gives no coordinatewise exponent without the sup-norm argument of S2. Checked: ‖dM/dZ‖_{2→2}·n is
 1.652–1.826 at K = 1 (ε ∈ {0, 1e-6}), 1.516–1.670 at ε = 1e-2, and stable after K = 5 (within 1e-4 relative).
 
-**S3 (proved, 0 < ε < 1).** `sinkhorn_log_sensitivity`: |D log M_K[E]| ≤ 2 + 8/δ(ε, H) for |E| ≤ 1, uniformly in K
-and n (claims.SINKHORN_COLUMN_SENSITIVITY). Checked: at ε = 1e-2 the sup-norm Jacobian is 2.961–2.975 at K = 1,
+**S3 (proved, 0 < ε < 1).** `sinkhorn_log_sensitivity`: entrywise |D log M_K[E]| ≤ 2 + 8/δ(ε, H) for |E| ≤ 1 and K ≥ 1,
+uniformly in K and n (claims.SINKHORN_COLUMN_SENSITIVITY). Checked: at ε = 1e-2 the sup-norm Jacobian is 2.961–2.975 at K = 1,
 3.153–3.254 at K = 5 and stable after K = 5.
 
 **S4 (proved; from S1 and an output floor).** If every entry of M_K is ≥ f/n (f = 1/(4e^{8H}) from `sinkhorn_executed`
@@ -72,7 +73,7 @@ E = e_{00} + e_{11} − e_{01} − e_{10} (Δ(E) = 4): n·max|dM| / ((e^{−4H}/
 
 **Engine.** Exponents unchanged (v − size forward and backward). The composed constants C(κ, T) of
 `SINKHORN_STEP_DERIVATIVE` and the 4^{r+1} of `SINKHORN_EXECUTED` could be replaced for ε = 0 past S2's crossover once
-S2 is composed over rounds; S3 and (H_osc) now give the ε > 0 path a K-uniform constant; no rule reads it yet.
+S2 is composed over rounds; S3 and (H_osc) give a K-uniform log-Jacobian constant that no rule reads; the copy rule reads S5b.
 
 **Lean** (`Proofs/StreamMix.lean`, proved; no rule reads them beyond `SINKHORN_STEP_DERIVATIVE`'s identity):
 `sinkhorn_cross_ratio_invariant` (S1 as log M − log A ∈ V: M_ij M_kl A_il A_kj = M_il M_kj A_ij A_kl, every K and ε;
@@ -97,8 +98,8 @@ engine: `Sinkhorn.fixed_sums`, `FIXED_SUM_ANNIHILATION`, `onset.first_block_null
 route): for |Z| ≤ H, |E| ≤ 1 and K ≥ 1, |D c_K[E]| ≤ ε C₁(ε, H) (1 − δ(ε, H+1)/2)^(K−1), C₁ explicit and n-free; for
 ε ≤ ½, C = `sinkC1Bar H` and ρ = 1 − 1/(e^{2(H+1)} + 1)^5 (claims.SINKHORN_COLUMN_SENSITIVITY). The route interpolates a
 K-uniform second-derivative bound on the segment Z + sE (Taylor/Landau), so δ is taken at H + 1 and C₁ carries the
-squared inverse gap: measured/bound ≤ 2e-7 (`tests/test_claims_sinkhorn_sensitivity.py`). The column value
-|c_K − (1 − ε)| ≤ ε D/(h+ε) q^(K−2) is proved too (`sinkhorn_column_value`). Checked (`tests/test_streammix.py`,
+squared inverse gap: measured/bound ≤ 2e-7 (`tests/test_claims_sinkhorn_sensitivity.py`); the ε ≤ ½ form is
+numerically vacuous at practical K (ρ = 1 − 2.5e-6 at H = 0.25), a qualitative n-free statement. Checked (`tests/test_streammix.py`,
 K = 1..5): nonzero and falling by more than 10× per iteration at uniform logits (×ε) and at diagonal logits; the
 measured ρ is ≈ 0.06 at logit scale 0.1, ≈ 0.3 at scale 1, → 1 as the range grows. At the executed K = 20 the replica's
 defect is below fp64 resolution (~1e-22, from K ≈ 5).

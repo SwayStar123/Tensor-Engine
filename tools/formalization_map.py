@@ -441,7 +441,8 @@ ASSUMPTION_DISPOSITIONS = {
     "data law": "data input of the first-step constants — the token and target laws (`assumptions.DataLaw`) are not derivable from the graph",
     "declared Sinkhorn iteration growth": ("declared modelling choice — the iteration count's growth "
                                            "(`assumptions.Assumptions.sinkhorn_defect_decay`) is not checked against "
-                                           "the traced count; the defect constants C and rho < 1 are unproved"),
+                                           "the traced count; C and rho < 1 are proved n-free under bounded logits "
+                                           "(`claims.SINKHORN_COLUMN_SENSITIVITY`, real arithmetic)"),
     "declared P_eff": ("declared modelling input — a sign-like update's effective position count (`rules.update_gains`) "
                        "is the declared positions, not derived from the data; reported with the derivation, nothing "
                        "proves it"),
@@ -459,8 +460,6 @@ ASSUMPTION_DISPOSITIONS = {
     "finite Sinkhorn mixing with eps": ("reading under bounded sinkhorn logits — the eps-tightened column-defect "
                                         "variation from `claims.SINKHORN_EXECUTED`; the constant depends on the fixed "
                                         "iteration count"),
-    "fixed Sinkhorn iteration count": ("conditional modelling assumption — the copy defect eps C rho^(K-1) is read "
-                                       "fixed along every axis (an upper bound); C and rho < 1 are unproved"),
     "Gaussian response not derived": ("conditional transfer regime — a fixed-memory transform's response claims "
                                       "under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests "
                                       "on the stated response law it names"),

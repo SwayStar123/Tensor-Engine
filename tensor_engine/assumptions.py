@@ -865,8 +865,8 @@ class Assumptions:
         (`solve._start_change`); the stream's init scale is unchanged. None (default): derived by `derive` and
         `evaluate` from the parameterization (rule-level calls read none). A tuple overrides it.
     sinkhorn_defect_decay: declared growth of the Sinkhorn iteration count: the copied-stream column-sum defect
-        eps C rho^(K-1) (C n-free, claims.SINKHORN_COLUMN_SENSITIVITY) is at most c eps prod N_axis^(-gamma_axis), a Mono of the
-        gammas > 0 (`Sinkhorn.copy_backward`).
+        eps C rho^(K-1) (C n-free, claims.SINKHORN_COLUMN_SENSITIVITY) is at most c eps prod N_axis^(-gamma_axis), a Mono
+        of the gammas > 0 (`Sinkhorn.copy_backward`).
         Default: fixed K, the defect keeps the gradient's scale. A stated modelling choice, not derived; each axis
         must be a scaling axis of the graph and the graph must have a Sinkhorn with eps > 0 (else `resolve_assumptions`
         raises). On the reachable fixed-size path only whether it is declared matters (the centered part dominates the
