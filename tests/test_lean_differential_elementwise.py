@@ -3,7 +3,8 @@ on Float by `primcheck_elementwise`, helpers: tests/lean_runner.py) against the 
 executes (float64):
 
   * activations: `torch_ops.act` (relu, tanh, sigmoid, silu, exact gelu with a Lean-computed erf, tanh-approximated
-    gelu (forward only), relu6, hardsigmoid; forward only: hardswish, sin, softplus, sqrt_softplus, bounded_decay)
+    gelu (forward only), relu6, hardsigmoid; forward only: hardswish, sin, softplus, sqrt_softplus, bounded_decay,
+    abs, exp)
     and their backward maps against `torch.autograd` of it;
   * `torch_ops.bias`, `torch_ops.gain` (parameter tiled along x's suffix), `torch_ops.residual` (and L of them in a
     row), `torch_ops.normalized_residual`; the `add`, `mul`, `scale`, `offset` ops (GraphModel executes them as
@@ -124,11 +125,11 @@ def test_flat_edged_activations(lean):
 
 
 def test_gate_activations_forward(lean):
-    """hardswish, sin, softplus, sqrt_softplus, bounded_decay (`actOp`'s ops), forward, on the generic inputs and
-    around softplus' threshold 20 (above it torch returns x, which differs from log(1 + e^x) by ~e^-20, far above the
-    tolerance) and bounded_decay's float32 cap (reached for a very negative input)."""
+    """hardswish, sin, softplus, sqrt_softplus, bounded_decay, abs, exp (`actOp`'s ops), forward, on the generic inputs
+    and around softplus' threshold 20 (above it torch returns x, which differs from log(1 + e^x) by ~e^-20, far above
+    the tolerance) and bounded_decay's float32 cap (reached for a very negative input)."""
     gen = torch.Generator().manual_seed(47)
-    fns = ["hardswish", "sin", "softplus", "sqrt_softplus", "bounded_decay"]
+    fns = ["hardswish", "sin", "softplus", "sqrt_softplus", "bounded_decay", "abs", "exp"]
     threshold = torch.tensor([19.0, 20.0, math.nextafter(20.0, math.inf), 20.5, 25.0], dtype=torch.float64)
     xs = [*_inputs(gen), threshold]
     cases = [["act", fn, str(x.numel()), *floats(x)] for fn in fns for x in xs]

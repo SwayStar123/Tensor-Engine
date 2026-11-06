@@ -295,6 +295,17 @@ INIT: tuple[Obligation, ...] = (
           pre="Pre.actOffsetExec", params=("{fn : String}", "(w : Pre.ActOffsetMoments fn)"),
           proved_by="AbsInt.actOffset_kindSound",
           witness="AbsInt.actOffsetExec_witness"),
+    _init("act_range", "act", "ActMore",
+          "fn with a witness w: its executed op φ (`actOp`; exp: Real.exp) with lo ≤ φ(z)² ≤ hi for |z| ≤ M "
+          "(M ≥ 0, lo > 0); the input's entries a.s. in the range |x_i| ≤ M at every N ≥ 1 "
+          "(`assumptions.BOUNDED_INPUT_RANGE`); φ entrywise, the input's size, nonempty at every N ≥ 1; a "
+          "probability law.",
+          "Exponent 0 (the rule requires ξ ≤ 0): exact within [lo, hi] at every N ≥ 1, whatever the input's law; "
+          "N0 = N0_x. Witness: exp on the all-ones input, M = 1, [e^(−2), e²]. No law fact; deps the input's.",
+          "act_exp_forward_identity_holds",
+          pre="Pre.actRangeExec", params=("{fn : String}", "(w : Pre.ActRangeMoments fn)"),
+          proved_by="AbsInt.actRange_kindSound",
+          witness="AbsInt.actRangeExec_witness", needs="as_bound"),
     _init("add_orthogonal", "add", "AddMore",
           "Ops.biasAdd of two inputs of the output's size, any joint law; the sources independent (`Sources`). The "
           "inputs are orthogonal (`Cert.orth`) when their certificates' deps are tracked and disjoint and one has a "

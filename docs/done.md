@@ -17,6 +17,11 @@
   New `scan` primitive over a fixed extent read from the input's physical layout: a prefix sum passes the exponents;
   a prefix product of bounded factors too, an upper bound past row 0 for shrinking factors (stated). A scan over a
   growing extent (positions: maximally correlated rows; width: findings 2026-11-06) or the batch is refused.
+- **exp, abs and integer powers (task 80 A, 2026-11-06).** `exp` and `abs` are registry activations (`exp`:
+  bounded-input, Lipschitz and bounded only on a bounded range, `Activation.on_range` and the stated
+  `BOUNDED_INPUT_RANGE`; `abs`: homogeneous, E|z|² = 1); `x ** k`, `pow`, `square` for a literal integer k ≥ 1 trace
+  as k − 1 `mul`s of x with itself; sqrt, rsqrt and other exponents are refused with the reason. Claims proved in Lean,
+  with an AbsInt init obligation for exp under the a.s. range (`act_range`).
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
   hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
   the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations

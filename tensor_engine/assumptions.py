@@ -479,6 +479,17 @@ PRODUCT_CHANGE_MOMENTS = Stated(
     "operands typically share kept axes (batch), and the mean over them is this assumption.",
 )
 
+BOUNDED_INPUT_RANGE = Stated(
+    "bounded input range",
+    "An activation Lipschitz and bounded only on a bounded input range (exp, `Activation.on_range`) reads an input "
+    "whose entries lie almost surely in |x| <= M with M = O(1) along every scaling axis: e^-M <= exp x <= e^M and "
+    "|exp' x| <= e^M there, so its output is O(1), its change is O(the input's) and its gradient O(the output's) "
+    "(claims ACT_EXP_FORWARD, ACT_EXP_LIPSCHITZ, ACT_EXP_BACKWARD), and its Lipschitz certificate is e^M at the "
+    "input's max-norm bound M. A Gaussian pre-activation has unbounded entries: there the range is an idealisation "
+    "(E e^(2x) = e^(2 v) is finite, but the proved bounds need the range, and a large v is measured to matter).",
+    consequence=("act_exp_forward", "act_exp_lipschitz", "act_exp_backward"),
+)
+
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
     "Every transform with a running second moment keeps its step O(1) when b2 moves with the duration rules and b1 "

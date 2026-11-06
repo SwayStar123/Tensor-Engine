@@ -297,6 +297,9 @@ GATHERED_USE = ("a parameter table read at a fixed index table (e.g. relative-po
                 "only added to attention scores, as a learned score bias")
 GATHERED_MAP = ("an op on a parameter table read at a fixed index table must copy its entries or fill fixed values "
                 "(a layout change, a mask fill)")
+FRACTIONAL_POWER = ("a non-integer power is defined only on a nonnegative input (NaN below 0) and, below 1 (sqrt), "
+                    "its derivative blows up at 0, so an input with density there has a gradient of infinite mean "
+                    "square; a negative power is unbounded near 0")
 # a learned linear map over positions (MLP-Mixer's token mixing) would need its own primitive: positions are implicit
 TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
                 "not have")
@@ -4415,8 +4418,7 @@ class _Builder:
         if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
             return primitive.trace(self, n1, args)
         if t in ACTIVATION_FUNCTIONS:
-            signature = inspect.signature(
-                t if not isinstance(t, type(torch.tanh)) else torch.overrides.get_testing_overrides()[t])
+            signature = inspect.signature(torch.overrides.get_testing_overrides().get(t, t))   # operator.abs: its own
             bound = signature.bind(*n1.args, **n1.kwargs).arguments
             first = next(iter(signature.parameters))
             options = tuple(sorted((key, value) for key, value in bound.items() if key not in (first, "inplace", "out")
@@ -4461,6 +4463,11 @@ class _Builder:
         if t is torch.log or t == "log":
             raise FrontendError(f"{n1.name}: log has no scale rule (unbounded near 0, undefined below it: not an "
                                 "O(1)-preserving map of an O(1) input); not supported")
+        if t in (torch.pow, operator.pow, torch.square) or t in ("pow", "square"):
+            return self.power(n1, args)
+        if t in (torch.sqrt, torch.rsqrt) or t in ("sqrt", "rsqrt"):
+            raise FrontendError(f"{n1.name}: {op_key(n1)} of a computed tensor has no scale rule: {FRACTIONAL_POWER} "
+                                "(a hand-written RMS norm x * rsqrt(mean(x ** 2) + eps) traces as F.rms_norm)")
         if t is torch.lerp:
             return self.lerp(n1, args)
         if t is F.group_norm:
@@ -5541,6 +5548,27 @@ class _Builder:
         if any(x.axes[k].role != "feat" for k in varied):
             raise FrontendError(f"{n.name}: parameter varies along a position axis")
         return varied
+
+    def power(self, n, args) -> Value:
+        """``x ** k`` (``pow``, ``square``) for a literal integer k >= 1: exactly the product of k copies of x, traced
+        as that chain of `mul` ops, whose rules read the correlated operands (no rule of its own)."""
+        x, exponent = args[0], node_argument(n, "exponent", 1)
+        if not isinstance(x, Value) or x.kind != "float":
+            raise FrontendError(f"{n.name}: a power of a literal base (c ** x) is not supported; write it as "
+                                "torch.exp(x * math.log(c))")
+        if isinstance(exponent, fx.Node):
+            raise FrontendError(f"{n.name}: a power with a tensor exponent has no scale rule")
+        ks = (2,) * len(self.records) if op_key(n) == "square" else self.literal(n, 1, "exponent")
+        if len(set(ks)) != 1:
+            raise FrontendError(f"{n.name}: the exponent of pow varies with a scaling axis: {ks}")
+        k = ks[0]
+        if isinstance(k, bool) or not isinstance(k, numbers.Real) or k != int(k) or k < 1:
+            raise FrontendError(f"{n.name}: x ** {k!r} has no scale rule: only literal integer powers k >= 1 (the "
+                                f"product of k copies) are supported; {FRACTIONAL_POWER}")
+        y = x.tensor
+        for i in range(2, int(k) + 1):
+            y = self.g.mul(y, x.tensor, n.name if i == k else f"{n.name}_power{i}")
+        return replace(x, tensor=y)
 
     def lerp(self, n, args) -> Value:
         a, b, w = args[:3]

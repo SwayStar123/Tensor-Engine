@@ -15,6 +15,14 @@ rule derives what does. Closed form under sign updates Δh = η sign(C^T w) (w's
 η ||C^T w||_1 ~ n (each partial sum (C^T w)_j is a random walk of size ((n - j)/n)^1/2), while the aligned reading
 adds those sums coherently, n^3/2: exactly n^-1/2, so -0.60 +- 0.04 against -0.5 is a small-width correction. `scan`
 therefore refuses a cumsum along a growing feature dim (it now rules fixed extents only).
+## 2026-11-06 — exp needs its input's range, not only its RMS: off it the sample mean square grows with width
+
+`exp` gets the bounded-input rule (output O(1), change dx, gradient g) under a stated almost-sure range
+(`BOUNDED_INPUT_RANGE`). The RMS-level O(1) requirement alone is not enough at finite width: in the zoo MLP with
+exp as its activation, the second layer's input is a Gaussian of variance E e^(2z) = e² ≈ 7.4, and the measured
+forward slope of exp(·) along width is +1.05 (engine 0; Adam, widths 64–1024, 4 seeds): the sample mean square of
+e^x is dominated by its largest entries, which grow with the width, although E e^(2x) = e^(2v) is finite. With the
+input in [−1, 1] (exp ∘ tanh) every quantity is the engine's (`test_mlp_width_exp_on_a_bounded_range`, Adam and SGD).
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 

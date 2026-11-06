@@ -6,6 +6,7 @@ from fractions import Fraction
 
 from .. import claims, provenance, rulelang, rules
 from ..activations import ACTIVATIONS
+from ..assumptions import BOUNDED_INPUT_RANGE
 from ..capture import Law
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
@@ -122,6 +123,10 @@ class Act(Primitive):
     def variant(self, op):
         return op.attrs["fn"]
 
+    def stated(self, op, assumptions=None):
+        on_range = ACTIVATIONS[op.attrs["fn"]].on_range is not None
+        return super().stated(op, assumptions) + ((BOUNDED_INPUT_RANGE,) if on_range else ())
+
     def scalar_function(self, op):
         return ACTIVATIONS[op.attrs["fn"]].breakpoints
 
@@ -188,6 +193,10 @@ class Act(Primitive):
     def lipschitz(self, op, xs, weight, ctx):
         act, (x,) = ACTIVATIONS[op.attrs["fn"]], xs
         norm = "max" if x.norm == "max" else "rms"        # an entrywise bound holds in either; l1 is read as rms
+        if act.on_range is not None:
+            # the value-range certificate: on the ball |x| <= M of the input's max-norm bound, |phi| and |phi'| <= c(M)
+            c = act.on_range(x.size_in("max"))
+            return OpBound((norm,), (c,), c, norm, also={"max": c})
         a, b, cap = act.magnitude
 
         def size(n):

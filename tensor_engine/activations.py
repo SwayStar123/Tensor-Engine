@@ -29,6 +29,9 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   E[phi(z)^2] for z ~ N(0, 1), so its unit-scaling constant is exact (`constants.act_rms`; else quadrature).
 * ``lipschitz`` / ``magnitude``: sup |phi'| (rounded up) and (a, b, cap) with |phi(x)| <= min(a + b |x|, cap) (cap None:
   none), what the Lipschitz certificate's rule reads (`lipschitz`; checked on a grid by `tests/test_lipschitz.py`).
+* ``on_range``: for an activation Lipschitz and bounded only on a bounded input range (exp), the map from a bound M on
+  the input's entries to a bound on both |phi| and |phi'| over |x| <= M (a `lipschitz.Bound`), in place of
+  ``lipschitz`` / ``magnitude``; the derivation then states `assumptions.BOUNDED_INPUT_RANGE`.
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which cover the first
   activations (relu, tanh, sigmoid, silu, gelu); an activation they do not mention names its own.
@@ -219,13 +222,15 @@ class Activation:
     preserves_values: bool = False           # the executed activation returns its input unchanged
     strictly_positive: bool = False          # every finite executed output is positive
     gaussian_mean_nonzero: bool | None = None # exact property under a nondegenerate centred Gaussian
-    lipschitz: float | None = None           # sup |phi'|, rounded up (required)
-    magnitude: tuple | None = None           # (a, b, cap): |phi(x)| <= min(a + b |x|, cap) (required)
+    lipschitz: float | None = None           # sup |phi'|, rounded up (required unless on_range)
+    magnitude: tuple | None = None           # (a, b, cap): |phi(x)| <= min(a + b |x|, cap) (required unless on_range)
+    on_range: Callable | None = None         # M -> sup over |x| <= M of |phi| and |phi'| (exp: e^M)
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self):
-        if self.lipschitz is None or self.magnitude is None:
-            raise ValueError("an activation states its Lipschitz constant and magnitude bound")
+        if (self.lipschitz is None or self.magnitude is None) == (self.on_range is None):
+            raise ValueError("an activation states its Lipschitz constant and magnitude bound, or (only) their bound "
+                             "on a range")
         contraction = getattr(self.torch, "float32_contraction", None)
         if contraction is not None and type(self.torch) is not _CertifiedFloat32Contraction:
             raise TypeError("activation contraction certificates must be created by Float32Contraction.wrap")
@@ -295,6 +300,19 @@ ACTIVATIONS: dict[str, Activation] = {
                           zero_at_zero=False,
                           derivative_at_zero=0.25, strictly_positive=True, gaussian_mean_nonzero=True,
                           lipschitz=0.25, magnitude=(0.5, 0.25, 1.0)),
+    # |c z| = c |z| (claims.ACT_ABS_FORWARD): positively homogeneous like relu, E|z|^2 = 1 exactly; even, one-signed and
+    # not monotone; torch's abs'(0) = sgn(0) = 0
+    "abs": Activation("homogeneous", "torch.abs", np.abs, functions=("torch.abs", "torch.absolute", "operator.abs"),
+                      methods=("abs", "absolute"),
+                      one_signed=True, forward_claim="ACT_ABS_FORWARD", flat_at_zero=True, derivative_at_zero=0.0,
+                      second_moment_claim="ACT_ABS_FORWARD", homogeneity_claim="ACT_ABS_FORWARD", breakpoints=(0.0,),
+                      gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, None)),
+    # exp(0) = 1, positive and monotone: O(1) on an O(1) input like sigmoid, but Lipschitz and bounded only on a bounded
+    # input range |x| <= M (e^M; `assumptions.BOUNDED_INPUT_RANGE`), hence its own claims
+    "exp": Activation("bounded_input", "torch.exp", np.exp, functions=("torch.exp",), methods=("exp",), monotone=True,
+                      one_signed=True, forward_claim="ACT_EXP_FORWARD", zero_at_zero=False,
+                      lipschitz_claim="ACT_EXP_LIPSCHITZ", backward_claim="ACT_EXP_BACKWARD", strictly_positive=True,
+                      gaussian_mean_nonzero=True, on_range=lambda m: m.exp()),
     # |sin z| <= min(|z|, 1), |sin z| >= (2/pi)|z| for |z| <= pi/2, |sin'| <= 1: the bounds the bounded-input
     # rules use for tanh (output ~ input for an O(1) input, 1-Lipschitz, derivative O(1)); for a large input it
     # is not even monotone, hence the O(1)-input requirement. Like GELU it has no Lean claim of its own.

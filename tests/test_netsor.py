@@ -96,7 +96,8 @@ def test_every_declared_homogeneity_claim_proves_homogeneity_of_its_activation()
     declared = {fn: a.homogeneity_claim for fn, a in ACTIVATIONS.items() if a.homogeneity_claim}
     assert declared
     for fn, name in declared.items():
-        assert f"Ops.{fn} (c * z) = c * Ops.{fn} z" in getattr(claims, name).lean_identity, (fn, name)
+        homogeneity = "|c * z| = c * |z|" if fn == "abs" else f"Ops.{fn} (c * z) = c * Ops.{fn} z"   # abs: Lean's |.|
+        assert homogeneity in getattr(claims, name).lean_identity, (fn, name)
 
 
 def stream_model(graph, depth, width=1.0):

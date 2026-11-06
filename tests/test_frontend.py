@@ -12,7 +12,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
-from tensor_engine.assumptions import ExactRank
+from tensor_engine.assumptions import BOUNDED_INPUT_RANGE, ExactRank
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
@@ -4761,6 +4761,34 @@ def test_sin_is_a_bounded_activation_and_cos_a_shifted_sin():
         assert all((r[k].init_std, r[k].lr) == (reference[k].init_std, reference[k].lr) for k in reference), fn
     with pytest.raises(FrontendError, match="log"):
         trace(lambda w: Elementwise(w, torch.log), example, (32, 64), {"x": "BF"})
+
+
+def test_exp_abs_and_integer_powers_trace_through_their_rules():
+    """exp and abs trace to their activations, exp's derivation stating its bounded input range; x ** k, pow(x, k) and
+    square for a literal integer k >= 1 trace as the product of k copies (`mul`, x ** 1 as x itself). Each derives."""
+    example = lambda m: (torch.randn(4, 32),)  # noqa: E731
+    cases = ((torch.exp, ["act"]), (lambda x: x.exp(), ["act"]), (torch.abs, ["act"]), (lambda x: x.abs(), ["act"]),
+             (abs, ["act"]), (torch.absolute, ["act"]),
+             (lambda x: x ** 2, ["mul"]), (lambda x: x.pow(3), ["mul", "mul"]), (lambda x: torch.pow(x, 2.0), ["mul"]),
+             (torch.square, ["mul"]), (lambda x: x ** 1, []))
+    for fn, kinds in cases:
+        t = trace(lambda w: Elementwise(w, fn), example, (32, 64), {"x": "BF"})
+        ops = [op for op in t.graph.ops if op.kind in ("act", "mul")]
+        assert [op.kind for op in ops] == kinds, fn
+        assert all(op.inputs[1] is ops[0].inputs[0] for op in ops if op.kind == "mul"), fn
+        d = derive(t.graph)
+        assert d.issues == [], fn
+        fns = {op.attrs["fn"] for op in ops if op.kind == "act"}
+        assert (BOUNDED_INPUT_RANGE in d.stated) == (fns == {"exp"}), fn
+
+
+@pytest.mark.parametrize(("fn", "reason"), (
+    (torch.sqrt, "sqrt of a computed tensor has no scale rule"), (lambda x: x.rsqrt(), "rsqrt"),
+    (lambda x: x ** 0.5, "only literal integer powers"), (lambda x: x ** -1, "only literal integer powers"),
+    (lambda x: x ** x, "tensor exponent"), (lambda x: 2 ** x, "literal base")))
+def test_powers_without_a_scale_rule_are_refused(fn, reason):
+    with pytest.raises(FrontendError, match=reason):
+        trace(lambda w: Elementwise(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
 
 
 class AddsConstants(nn.Module):

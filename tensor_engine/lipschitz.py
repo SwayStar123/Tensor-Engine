@@ -50,9 +50,9 @@ UNIT = Mono()
 @dataclass(frozen=True, eq=False)
 class Bound:
     """A node: "const" (``value``, growing like the monomial ``scale``; a str: why its growth is not derived), "symbol"
-    (``name``), "sum" / "product" / "min" / "max" of ``args``, or "unbounded" (``reasons``). Build with
-    `const`, `extent`, `factor`, `symbol`, `unbounded`, ``+``, ``*``, ``/``, ``**`` (of a constant), `least` and
-    `largest`; they simplify (constants of one scale fold), so a bound is either one unbounded node or has none
+    (``name``), "sum" / "product" / "min" / "max" of ``args``, "exp" of its one arg, or "unbounded" (``reasons``). Build
+    with `const`, `extent`, `factor`, `symbol`, `unbounded`, ``+``, ``*``, ``/``, ``**`` (of a constant), `exp`, `least`
+    and `largest`; they simplify (constants of one scale fold), so a bound is either one unbounded node or has none
     inside."""
     kind: str
     value: float = 0.0
@@ -88,6 +88,14 @@ class Bound:
             return (least if (self.kind == "min") == (k >= 0) else largest)(*(a ** k for a in self.args))
         raise ValueError(f"no power of a {self.kind} bound")
 
+    def exp(self) -> Bound:
+        """e^self, monotone like every node (an activation's bound on its input range, `Activation.on_range`)."""
+        if not self.bounded:
+            return self
+        if self.kind == "const" and self.scale == UNIT:
+            return const(_exp(self.value))
+        return Bound("exp", args=(self,))
+
     @property
     def bounded(self) -> bool:
         return self.kind != "unbounded"
@@ -111,7 +119,8 @@ class Bound:
             args = [out[id(a)] for a in node.args]
             out[id(node)] = {"const": lambda: node.value, "symbol": lambda: float(values[node.name]),
                              "sum": lambda: math.fsum(args), "product": lambda: 0.0 if 0.0 in args else math.prod(args),
-                             "min": lambda: min(args), "max": lambda: max(args), "unbounded": lambda: math.inf}[node.kind]()
+                             "min": lambda: min(args), "max": lambda: max(args), "exp": lambda: _exp(args[0]),
+                             "unbounded": lambda: math.inf}[node.kind]()
         return out[id(self)]
 
     def __repr__(self) -> str:
@@ -143,6 +152,10 @@ def postorder(root: Bound, expanded=lambda node: True) -> list[Bound]:
         if expanded(node):
             stack.extend((a, False) for a in node.args)
     return order
+
+
+def _exp(x: float) -> float:
+    return math.exp(x) if x < 709.0 else math.inf          # beyond float range: no finite bound
 
 
 def _bound(x) -> Bound:
