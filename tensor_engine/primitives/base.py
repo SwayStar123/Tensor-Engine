@@ -290,8 +290,9 @@ class Sums(Enum):
 
 @dataclass(frozen=True)
 class MixingBound:
-    """An executed stream mixing's transport, column defect, per-block contraction gap of the disagreement, and what
-    it states."""
+    """An executed stream mixing's transport, column defect, and per-block contraction gap of the disagreement.
+    ``stated``: the assumptions its bounds rest on (the executed matrix's entry and defect bounds, its init reading,
+    and for a positive column defect its leakage over depth)."""
     stated: tuple[Stated, ...]
     defect: Mono | None
     gap: Mono

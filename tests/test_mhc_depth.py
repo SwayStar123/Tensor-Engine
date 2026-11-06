@@ -5,17 +5,14 @@ from __future__ import annotations
 import pytest
 import torch
 
-from tensor_engine import ADAM, Mono
+from tensor_engine import ADAM, Graph, Mono
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_ops import sinkhorn
 
-GENERATOR = torch.Generator().manual_seed(0)
-
-
 def _logits(n, scale):
-    z = torch.randn(64, n, n, dtype=torch.float64, generator=GENERATOR) * scale
+    z = torch.randn(64, n, n, dtype=torch.float64, generator=torch.Generator().manual_seed(0)) * scale
     sharp = torch.zeros(1, n, n, dtype=torch.float64)
     sharp[..., :, 0] = 40.0
     return torch.cat([z, sharp, 40 * z])
@@ -55,13 +52,33 @@ def test_symmetric_logits_give_the_closed_form(n, eps, iters, d0):
     assert torch.allclose(sinkhorn(z, iters, eps), s * j + r * q, atol=1e-12, rtol=0)
 
 
+def _leakage(iters, depth):
+    g = Graph()
+    n = g.dim("n")
+    op = g.sinkhorn(g.input("z", (n, n), encoding="dense"), n, n, "B", iters=iters, eps=1e-6).producer
+    bound = Sinkhorn().mixing_bound(op, n.name, depth)
+    return next(s.statement for s in bound.stated if s.name == "Sinkhorn leakage over depth")
+
+
 def test_stated_consensus_and_leakage():
-    positive = {s.name: s for s in derive_for(conformance_graph(eps=1e-6), ADAM).stated}
-    assert "stream consensus" in positive
-    assert "eps=1e-06" in positive["Sinkhorn leakage over depth"].statement
+    positive = {s.name: s.statement for s in derive_for(conformance_graph(eps=1e-6), ADAM).stated}
+    assert "stream consensus" in positive and "uniform init mixing" in positive
+    assert "eps=1e-06" in positive["Sinkhorn leakage over depth"]
     exact = {s.name for s in derive_for(conformance_graph(eps=0.0), ADAM).stated}
-    assert "stream consensus" in exact
+    assert {"stream consensus", "exact double stochasticity"} <= exact
     assert "Sinkhorn leakage over depth" not in exact
+
+
+def test_leakage_cap_depends_on_the_iteration_count():
+    many, one = _leakage(20, Mono.of(depth=1)), _leakage(1, Mono.of(depth=1))
+    assert "n/(n+eps) (p21 Lemma 1, unverified)" in many
+    assert "n/(n+eps)" not in one and "and 1 - eps/(n(1+n eps)+eps) (iters=1" in one
+
+
+def test_leakage_transfer_clause_needs_a_composed_depth():
+    composed, plain = _leakage(20, Mono.of(depth=1)), _leakage(20, Mono())
+    assert "eps*L fixed" in composed and "loss grows with L" not in composed
+    assert "eps*L fixed" not in plain and "loss grows with L" in plain
 
 
 def test_builder_rejects_a_vanishing_gap(monkeypatch):

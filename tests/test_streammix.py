@@ -343,7 +343,7 @@ def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration():
     assert not {name for name in names(exact) if "iteration" in name}
     fixed = names(regularised)
     assert "declared Sinkhorn iteration growth" not in fixed
-    assert "K=7" in fixed["fixed Sinkhorn iteration count"] and "unproved" in fixed["fixed Sinkhorn iteration count"]
+    assert "K=7" in fixed["fixed Sinkhorn iteration count"] and "unproved" not in fixed["fixed Sinkhorn iteration count"]
     declared = names(regularised, Assumptions(sinkhorn_defect_decay=Mono.of(width="1/2")))
     assert "fixed Sinkhorn iteration count" not in declared
     assert "width: 1/2" in declared["declared Sinkhorn iteration growth"]
@@ -369,6 +369,15 @@ def test_sinkhorn_defect_bound_reads_the_matrix_size_from_structure():
     assert whole.defect == ONE and "the whole-change bound is used" in whole.stated[0].statement
 
 
+@pytest.mark.parametrize("grows", [False, True])
+def test_mixing_gap_is_the_rows_count_times_the_executed_entry_floor(grows):
+    """The entries are Theta(1/n) (SINKHORN_EXECUTED's size term), so the contraction gap n * (1/n) is O(1)."""
+    g = Graph()
+    n = g.dim("n", width=1) if grows else g.dim("n")
+    op = g.sinkhorn(g.input("z", (n, n), encoding="dense"), n, n, "B", eps=1e-6).producer
+    assert Sinkhorn().mixing_bound(op, n.name, Mono.of(depth=1)).gap == Mono()
+
+
 @pytest.mark.parametrize("bad", [Mono.of(width=-1), "width", None])
 def test_sinkhorn_defect_decay_must_be_positive_exponents(bad):
     with pytest.raises(ValueError, match="sinkhorn_defect_decay"):
@@ -392,6 +401,22 @@ def test_depth_transferred_eps_keeps_the_exact_column_reading_of_the_mixing_grad
     assert scales(1e-6, Mono.of(width="1/2")) == exact
 
 
+@pytest.mark.parametrize("optimizer", [SGD, ADAM])
+def test_eps_without_composed_depth_keeps_the_whole_gradient_reading(optimizer):
+    """Without a composed depth eps stays width-constant (no numeric scale), so the copies' source-constant cotangent
+    is the whole gradient and the mixing's gradient, lr and epsilon read as at eps = 0, declared growth or not."""
+    def scales(eps, decay=Mono()):
+        d = derive_for(conformance_graph(eps=eps, depth=Mono()), optimizer, Assumptions(sinkhorn_defect_decay=decay))
+        r = parameterize(d, optimizer)
+        return {name: (d.params[name].grad_out, r[name].lr, r[name].eps) for name in ("W_res", "S_res")}
+
+    graph = conformance_graph(eps=1e-6, depth=Mono())
+    assert Sinkhorn().numeric_scales(next(op for op in graph.ops if op.kind == "sinkhorn"), graph) == {}
+    exact = scales(0.0)
+    assert scales(1e-6) == exact
+    assert scales(1e-6, Mono.of(width="1/2")) == exact
+
+
 @pytest.mark.parametrize("iters", [1, 2, 4])
 def test_executed_copy_defect_logit_gradient_scales_like_eps(iters):
     """A column-constant cotangent (identical copies) reaches the logits only through the final column step's defect
@@ -405,9 +430,9 @@ def test_executed_copy_defect_logit_gradient_scales_like_eps(iters):
         (sinkhorn(z, iters, eps) * cotangent).sum().backward()
         return z.grad.abs().max().item()
 
-    sizes = [response(eps) for eps in (1e-2, 1e-3, 1e-4)]
+    sizes = [response(eps) for eps in (1e-4, 1e-5, 1e-6)]
     slopes = [math.log10(a / b) for a, b in zip(sizes, sizes[1:])]
-    assert all(abs(slope - 1) < 0.15 for slope in slopes), slopes
+    assert all(abs(slope - 1) < 2e-2 for slope in slopes), slopes
 
 
 def test_sinkhorn_defect_decay_is_refused_where_it_cannot_apply():

@@ -1,8 +1,6 @@
 """Finite DeepSeek Sinkhorn ending in an epsilon-regularised column normalization."""
 from __future__ import annotations
 
-import math
-
 from .. import provenance, rulelang, rules
 from ..capture import Law
 from ..assumptions import Stated
@@ -33,6 +31,17 @@ POSITIVE_EPS_TRANSFER = Stated(
     "retention exp(-Theta(eps L)) stays Theta(1); without a growing composed depth epsilon is width-constant")
 
 
+UNIFORM_INIT_MIXING = Stated(
+    "uniform init mixing",
+    "at vanishing logits (zero bias and a vanishing projection) the executed mixing is s_{eps,K} J, so the streams "
+    "reach consensus after one block (gpt-6-pro p21 Lemma 4, unverified (task 85))")
+
+EXACT_MIXING = Stated(
+    "exact double stochasticity",
+    "for exact double stochasticity (eps = 0, K -> inf) the mixer's parameters drop out of the stream's consensus at "
+    "leading order (gpt-6-pro p21 Theorem 8, unverified (task 85))")
+
+
 def _copy_defect(op, decay) -> tuple[Stated, ...]:
     """What the copy rule assumes about the executed column sums of identical input copies at ``op``: nothing for a
     growing matrix without a declared decay, whose source-constant term the whole gradient bounds
@@ -54,7 +63,7 @@ def _copy_defect(op, decay) -> tuple[Stated, ...]:
                    f"the iteration count K={iters} is fixed along every scaling axis, so on identical input copies "
                    f"SINKHORN_EXECUTED bounds the source-constant logit cotangent by eps (eps={eps:g}, at its "
                    f"numeric-scale exponent) times a 4^K-type constant times the cotangent, without the contraction "
-                   f"rho^(K-1) (an upper bound: executed, the defect is eps C rho^(K-1)); {open_target}"),)
+                   "rho^(K-1) (an upper bound: executed, the defect is eps C rho^(K-1))"),)
 
 
 class Sinkhorn(Primitive):
@@ -173,31 +182,34 @@ class Sinkhorn(Primitive):
                 f"(iters={iters}, eps={eps:g}; {reading}; SINKHORN_EXECUTED)")
         # the contraction gap is the rows' count times the entry floor (claims.HYPER_STREAM_DEVIATION's n delta)
         rows = op.attrs["rows"]
-        gap = rows.size + mono_max(rules._present(SINKHORN_EXECUTED, size=rows.size))
+        size_term = next(i for i, term in enumerate(SINKHORN_EXECUTED.terms) if {name for name, _ in term} == {"size"})
+        gap = rows.size + mono_max(rules._present_terms(SINKHORN_EXECUTED, (size_term,), size=rows.size))
         if scale is None:
             return MixingBound((Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
-                                       "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),),
-                               None, gap)
+                                       "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),
+                                UNIFORM_INIT_MIXING, EXACT_MIXING), None, gap)
         stated = Stated("finite Sinkhorn mixing with eps", text + f"; the numeric eps has scale {scale}")
         defect = mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE])
-        return MixingBound((stated, self._leakage(rows, iters, eps)), defect, gap)
+        return MixingBound((stated, self._leakage(rows, iters, eps, scale), UNIFORM_INIT_MIXING), defect, gap)
 
     @staticmethod
-    def _leakage(rows, iters, eps) -> Stated:
-        """The consensus part's per-block retention under the column eps-defect (p21 Lemma 1 for iters >= 2)."""
+    def _leakage(rows, iters, eps, scale) -> Stated:
+        """The consensus part's per-block retention under the column eps-defect. Proved for every iters: the column
+        sums are at most ``bound`` (iters = 1 is the worst case); for iters >= 2 at most n/(n+eps) (p21 Lemma 1,
+        unverified)."""
         n = rows.base_size
-        top = "" if n is None else f"n={n}; "
-        floor = "1 - eps/(n(1+n eps)+eps)" if n is None else f"{1 - eps / (n * (1 + n * eps) + eps):.12g}"
-        cap = "n/(n+eps)" if iters >= 2 else floor
+        bound = "1 - eps/(n(1+n eps)+eps)" if n is None else f"{1 - eps / (n * (1 + n * eps) + eps):.12g}"
+        cap = bound if iters == 1 else "n/(n+eps) (p21 Lemma 1, unverified)"
         text = (f"each block keeps the stream consensus only up to the column sums' eps-defect: its retention lies "
-                f"between 1 - eps/(m+eps) (m the pre-final column-sum floor) and {cap} (iters={iters}, eps={eps:g}; "
-                f"{top}at most {floor} for every iters), ~ 1 - eps near a doubly stochastic mixing (m ~ 1, the "
-                "uniform init). The L-block leak is negligible (loss <= eta) if L eps/(m+eps) <= eta and only if "
-                "L ln(1+eps/n) <= ln(1/(1-eta))")
-        if n is not None:
-            text += f"; e-folding depth ~ {1 / math.log1p(eps):g} .. {1 / math.log1p(eps / n):g}"
-        return Stated("Sinkhorn leakage over depth", text + "; the transfer keeps eps*L fixed, so the loss is a fixed "
-                      "factor, not vanishing")
+                f"between 1 - eps/(m+eps) (m the pre-final column-sum floor) and {cap} (iters={iters}, eps={eps:g}"
+                f"{'' if n is None else f', n={n}'}; at most {bound} for every iters), ~ 1 - eps near a doubly "
+                "stochastic mixing (m ~ 1, the uniform init). The L-block leak is negligible (loss <= eta) if "
+                "L eps/(m+eps) <= eta and only if cap^L >= 1-eta (cap the upper end above)")
+        if scale.powers:
+            tail = "; the transfer keeps eps*L fixed, so the loss is a fixed factor, not vanishing"
+        else:
+            tail = "; eps does not shrink with depth, so the loss grows with L (strict depth limit zero, p21 Lemma 2)"
+        return Stated("Sinkhorn leakage over depth", text + tail)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """The logits' gradient on copies along the rows is the source-centered reading. Exact column sums (eps = 0)

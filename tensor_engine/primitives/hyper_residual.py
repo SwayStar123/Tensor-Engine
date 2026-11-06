@@ -29,11 +29,9 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
 
 STREAM_CONSENSUS = Stated(
     "stream consensus",
-    "the mixing's contraction gap is depth-independent, so the streams reach consensus within O(1) blocks and the "
-    "disagreement stays at one block's write; the mixing's parameters reach the stream through that contracted "
-    "disagreement and through the column and row sums, so at leading order in depth they act only through those "
-    "defects (zero for exact double stochasticity, p21 Theorem 8); at zero logits the init mixing is s J (p21 Lemma 4), "
-    "one-block consensus: the stream rows are equal after each block up to that block's write deviation")
+    "the mixing's contraction gap is depth-independent, so the streams' disagreement stays within O(one block's write) "
+    "(geometric memory, claims.HYPER_STREAM_DEVIATION), not accumulated over depth; at leading order in depth the "
+    "mixing's parameters reach the stream's consensus only through its column and row sums' defects")
 
 
 STREAM, WRITE, BRANCH = Input(0), Input(2), Input(3)
@@ -422,12 +420,13 @@ class HyperResidual(Primitive):
 COPY_DEFICIT_CAP = 0.4
 
 
-def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0) -> Graph:
+def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0,
+                      depth: Mono = Mono.of(depth=1)) -> Graph:
     """The multi-stream residual conformance graph; exact column sums isolate the supported depth rule."""
     g = Graph()
     vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
     x = g.linear(g.input("tokens", vocab), d, "embed")
-    X = g.stream(g.expand(x, (n, d), "copies"), "stream", depth=Mono.of(depth=1))
+    X = g.stream(g.expand(x, (n, d), "copies"), "stream", depth=depth)
     xh = g.norm(X, "xh", gain=False)
 
     def gate(dims, name):
