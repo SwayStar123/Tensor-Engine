@@ -1,7 +1,5 @@
 """Paired verdicts of the release claims (PROTOCOL "Paired verdicts"): per-seed differences of two arms that share
-their seeds (init and data order), tested against the registered tolerance Δ, and the power rule for their seed count.
-
-Normal per-seed differences are the approximation behind the t quantiles and the power."""
+their seeds (init and data order), tested against the registered tolerance Δ, and the power rule for their seed count."""
 
 from __future__ import annotations
 
@@ -43,12 +41,12 @@ def interval(d, level=LEVEL):
 def non_inferior(losses, reference, delta):
     """``losses`` is shown not worse than ``reference`` by Δ: the paired one-sided t-test rejects mean ≥ Δ at LEVEL. A
     diverged ``losses`` seed fails; a seed where only ``reference`` diverged is dropped (`dropped`), and fewer than 2
-    pairs left pass (the reference diverged at all but one seed)."""
+    pairs left fail (no test)."""
     d = differences(losses, reference)
     if any(not x < math.inf for x in d):    # +inf or nan: ``losses`` diverged
         return False
     finite = [x for x in d if x > -math.inf]
-    return len(finite) < 2 or interval(finite)[1] < delta
+    return len(finite) >= 2 and interval(finite)[1] < delta
 
 
 def dropped(losses, reference):
