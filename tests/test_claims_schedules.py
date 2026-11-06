@@ -153,3 +153,12 @@ def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta
     assert not stated(clocked(-2, -2), betas=(0.9, 0.9))             # equal clocks and base betas
     assert not stated(Elementwise(damped=False))                     # no second moment
     assert not stated(Identity())                                    # no normalising second moment
+
+
+def test_beta_clocks_come_from_the_claim(monkeypatch):
+    from tensor_engine.claims import SDE_BETA_CLOCK
+    scale = TrainingScale.weak_force()
+    horizon = B - D
+    assert schedule(Elementwise(), scale).one_minus_beta1 == horizon
+    patch_claim(monkeypatch, sde, "SDE_BETA_CLOCK", _with_terms(SDE_BETA_CLOCK, ((("clock", F(2)),),)))
+    assert schedule(Elementwise(), scale).one_minus_beta1 == horizon * 2

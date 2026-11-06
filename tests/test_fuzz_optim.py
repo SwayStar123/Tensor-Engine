@@ -43,7 +43,8 @@ def test_sweep_covers_every_transform_class_and_counts_refusals():
     seen = {type(t) for c in found.chains for t in chains.nested(c.transform)}
     assert seen == chains.transform_classes()
     assert {type(t) for t in executed_transforms()} <= chains.transform_classes()
-    assert found.rejections["ValueError: transform sgd cannot use hybrid memory: it has no running second moment"] > 0
+    assert found.rejections["ValueError: transform sgd: a fixed first clock under a moving second clock B D^-1 needs a "
+                            "running second moment, and it has none"] > 0
 
 
 def test_shrink_reaches_a_locally_minimal_failing_chain():

@@ -9,8 +9,8 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import BATCH_COUPLED_STATISTICS, MOVING_BETA_STEP_BOUND, Choice, Stated
-from .calculus import (HORIZON_CLOCK, MemoryClass, Optimizer, ResponseScope, Transform,
-                       TransformRuleData, transform_rule_data)
+from .calculus import (HORIZON_CLOCK, MemoryClass, Optimizer, ResponseScope, Transform, TransformRuleData,
+                       check_hybrid_clocks, transform_rule_data)
 from .claims import (SDE_BETA_CLOCK, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
                      SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
                      SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
@@ -146,6 +146,13 @@ HYBRID_LIMIT = Stated(
 _LIMITS = {(MemoryClass.FIXED, MemoryClass.FIXED): FIXED_MEMORY_RESPONSE,
            (MemoryClass.SLOW, MemoryClass.SLOW): SLOW_MEMORY_RESPONSE,
            (MemoryClass.FIXED, MemoryClass.SLOW): HYBRID_LIMIT}
+# why a state of each other class has no derived limit
+_UNDERIVED = {
+    MemoryClass.FAST: ("a fast state relaxes in K^a << K steps, so it is neither retained on t = k/K (slow) nor an O(1) "
+                       "recurrence (fixed), and its noise averages over K^a steps (p15 Lemma 3)"),
+    MemoryClass.BEYOND: "a state beyond the horizon is set by its init and bias correction, not by a stationary law",
+    MemoryClass.OFF_HORIZON: "an off-horizon clock's memory in steps depends on B and D separately",
+}
 STEP_DIFFUSION_RESPONSE = Stated(
     "linear step-diffusion response",
     "One step's batch noise moves the parameter, over the rest of the run, by lr times the update's response to it "
@@ -495,14 +502,14 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     fixed = limit is FIXED_MEMORY_RESPONSE
     slow = limit is SLOW_MEMORY_RESPONSE
     declared_response = scale.stationary_mean_response is not None or scale.integrated_covariance is not None
-    if limit is HYBRID_LIMIT and not data.second_moment_normalised:
-        raise ValueError(f"second_moment_normalised: transform {name} has no running second moment")
+    check_hybrid_clocks(name, clocks, data.second_moment_normalised)
     batch = B + exposure.scale
     tokens = D + exposure.scale
     horizon = batch - tokens
     # each clock is read at this parameter's effective batch and duration
-    beta1, beta2 = (SDE_BETA_CLOCK.exponent(clock=clock + exposure.scale * (clock.get("batch") + clock.get("tokens")))[0]
-                    for clock in (clocks.first, clocks.second))
+    beta1, beta2 = (
+        SDE_BETA_CLOCK.exponent(clock=clock + exposure.scale * (clock.get("batch") + clock.get("tokens")))[0]
+        for clock in (clocks.first, clocks.second))
     steps = SDE_STEPS.exponent(tokens=tokens, batch=batch)[0]
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
     a, b, dominance, moment_error = scale.moments(
@@ -529,9 +536,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     if eps_response is EpsilonResponse.UNDETERMINED:
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
     if limit is None and not declared_response and not moment_error:
+        why = "; ".join(dict.fromkeys(_UNDERIVED[memory] for memory in classes if memory in _UNDERIVED))
         moment_error = (f"transform {name}: clocks {clocks} (first {classes[0].value}, second {classes[1].value}) have "
-                        "no derived joint limit (derived: both fixed, both slow, or a fixed first over a slow second), "
-                        "so they require a declared response and covariance")
+                        "no derived joint limit (derived: both fixed, both slow, or a fixed first over a slow second"
+                        f"{'; ' + why if why else ''}), so they require a declared response and covariance")
     biased_drift = None
     explicitly_undetermined = fixed and scale.stationary_response is StationaryResponse.UNDETERMINED
     if explicitly_undetermined:

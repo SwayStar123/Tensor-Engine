@@ -293,6 +293,13 @@ SLOW_CLOCKS = MemoryClocks(HORIZON_CLOCK, HORIZON_CLOCK)
 HYBRID_CLOCKS = MemoryClocks(ONE, HORIZON_CLOCK)       # a fixed first moment over a running second moment
 
 
+def check_hybrid_clocks(name: str, clocks: MemoryClocks, second_moment_normalised: bool) -> None:
+    """A fixed first clock over a moving second one reads a running second moment (the hybrid limit)."""
+    if clocks.first == ONE and clocks.second != ONE and not second_moment_normalised:
+        raise ValueError(f"transform {name}: a fixed first clock under a moving second clock {clocks.second} needs a "
+                         "running second moment, and it has none")
+
+
 def _composed_clocks(owner: str, *parts) -> MemoryClocks:
     """The common clocks of the components whose state determines an update."""
     clocks = tuple(dict.fromkeys(part if isinstance(part, MemoryClocks) else part.memory_clocks for part in parts))
@@ -773,6 +780,9 @@ class Identity(Transform):
     memory_clocks: MemoryClocks = SLOW_CLOCKS
     stationary_response_degree = 1
 
+    def __post_init__(self):
+        check_hybrid_clocks(self.name, self.memory_clocks, self.second_moment_normalised)
+
     @property
     def name(self):
         return "sgd"
@@ -996,6 +1006,7 @@ class Elementwise(Transform):
             raise ValueError(f"Elementwise power {self.power}: eps is added to sqrt(V) (1) or to g^2 (2)")
         if not self.damped and (not self.moment.entrywise or self.power != 1):
             raise ValueError("an undamped (sign) step has no second moment to shape and no damping to place")
+        check_hybrid_clocks(self.name, self.memory_clocks, self.second_moment_normalised)
 
     @property
     def entrywise(self):
@@ -1698,6 +1709,7 @@ class Orthogonal(Transform):
     row_blocks = RowBlocks.SPANNED      # p(M M^T) M = M p(M^T M); ||M||_F + eps is D's
 
     def __post_init__(self):
+        check_hybrid_clocks(self.name, self.memory_clocks, self.second_moment_normalised)
         if self.memory_clocks.first != ONE and self.momentum != ORTHOGONAL_MOMENTUM:
             raise ValueError(f"transform {self.name}: momentum {self.momentum} with first-moment clock "
                              f"{self.memory_clocks.first}: it runs the emitted beta1; momentum applies to a fixed clock "

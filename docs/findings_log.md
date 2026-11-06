@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — Keeping a beta's clock keeps its memory exactly, but not heavy ball's gain
+
+`param_groups` now renders beta' = beta^(r'/r) (claim `sde_beta_clock`, p15 eq. 4.1) instead of 1 - beta' =
+(1 - beta) r'/r. The two agree to first order in 1 - beta. The kept clock makes beta^k exactly the base's, but heavy
+ball's lr absorbs the gain 1/(1 - beta), which it keeps only to first order: the gain drifts by
+f(1 - beta)/(1 - beta^f), 1.163 at 4x the batch (1 - beta1 from 0.1 to 0.34). Shipped SGD measures it (seed 0, 20000
+coordinates): displacement ratios 1.161 / 0.955 / 0.947 against the predicted 1.163 / 0.962 / 0.952 at (B, D) =
+(64, 2048), (16, 8192), (16, 32768). The linear rendering kept the gain exactly and the memory only to first order.
+Neither is the finite-K optimum; the fuzzer's heavy-ball calibration moves with the choice.
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never
