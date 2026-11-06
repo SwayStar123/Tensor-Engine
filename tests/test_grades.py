@@ -59,9 +59,10 @@ def test_the_executed_step_scales_with_its_derived_grade(transform):
 
 
 def test_a_degenerate_soap_basis_is_not_equivariant():
-    """SOAP's basis is grade 0 as the eigenvectors of L + eps I, which are L's, only where eigh's choice is: at a refresh
-    on a 4 x 6 gradient R has a 2-dimensional null space whose basis eigh picks by roundoff, so the later steps' rotated
-    second moments, and the step, move with eps (exact at eps = 0, where the scaled R is the same matrix x c^2)."""
+    """SOAP's basis is grade 0 as the eigenvectors of L + eps I, which are L's, only where eigh's choice is: at a
+    refresh on a 4 x 6 gradient R has a 2-dimensional null space whose basis eigh picks by roundoff, so the later
+    steps' rotated second moments, and the step, move with eps (exact at eps = 0, where the scaled R is the same
+    matrix x c^2)."""
     assert _deviation(Rotated(), 1, shape=(4, 6)) > 1e-3
     assert _deviation(Rotated(), 1, eps=0.0, shape=(4, 6)) < 1e-10
 

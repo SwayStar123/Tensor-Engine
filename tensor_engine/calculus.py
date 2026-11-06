@@ -12,9 +12,9 @@ Exponents throughout; ||G||_F = g + (fan_in + fan_out)/2, and Shampoo's eigenval
 Momentum and EMAs change no exponents.
 
 A transform owns everything about its optimizer, so supporting an optimizer is one `Transform` subclass (or a
-`Wrapper` of another): its exponents (above) and the declarations and hooks `Transform` documents (assumptions, vector
-and per-geometry forms, execution, its steps' filter and correlation on Gaussian gradients (`step_correlation`), the
-Tensor Programs limit).
+`Wrapper` of another): its exponents (above), its step and damping over its states (`grades`), and the declarations
+and hooks `Transform` documents (assumptions, vector and per-geometry forms, execution, its steps' filter and
+correlation on Gaussian gradients (`step_correlation`), the Tensor Programs limit).
 
 `Chain` turns a transform into an engine optimizer descriptor; SGD, ADAM, MUON, ... are chains. An
 `Assignment` (data) gives parameters a chain and, optionally, a `Manifold` (a fixed-radius sphere) by predicates on
@@ -285,9 +285,9 @@ SECOND_MOMENT = State("v", Grade(second=2))     # an EMA of g^2, per entry or ov
 
 
 def newton_schulz(seed: Expression) -> Polynomial:
-    """`newton_schulz.orthogonalise`'s iteration on ``seed``, recorded literally: x -> a x + b (x x^T) x + c (x x^T)^2 x,
-    of odd degrees 1, 3, 5, ``NEWTON_SCHULZ_STEPS`` times. Not homogeneous on a raw seed of nonzero grade; on a
-    normalised one, grade 0, which does not make its response nonzero or positive."""
+    """`newton_schulz.orthogonalise`'s iteration on ``seed``, recorded literally: x -> a x + b (x x^T) x
+    + c (x x^T)^2 x, of odd degrees 1, 3, 5, ``NEWTON_SCHULZ_STEPS`` times. Not homogeneous on a raw seed of nonzero
+    grade; on a normalised one, grade 0, which does not make its response nonzero or positive."""
     return Polynomial(seed, tuple(2 * i + 1 for i in range(len(NEWTON_SCHULZ))), NEWTON_SCHULZ_STEPS)
 
 

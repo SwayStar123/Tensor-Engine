@@ -461,8 +461,8 @@ ASSUMPTION_DISPOSITIONS = {
                                    "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
     "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
                                             "parameter (f, f' finite and nonzero there) is read as that parameter"),
-    "transform response degree": ("derived record — the centred response degree read from the executed homogeneity; "
-                                  "it feeds the stated centred fixed-memory response law"),
+    "transform response degree": ("derived record — the centred response degree read from the executed step's grade "
+                                  "(`grades`); it feeds the stated centred fixed-memory response law"),
     "two-moment dominance": ("conditional transfer regime — the first moment's dominance over the noise is compared "
                              "at the corners of stated axis ranges (`sde.TrainingScale.moments`), not between them"),
     "validation-only spectra": "validation input — measured spectra change diagnostic gains only; group constants use unprobed theory",

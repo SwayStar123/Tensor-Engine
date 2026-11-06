@@ -13,8 +13,8 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import (ADAM_RESPONSE_SCOPE, MOMENTUM, Chain, Elementwise, Momentum, Orthogonal, ResponseScope, StepForm, Transform,
-                       Wrapper)
+from .calculus import (ADAM_RESPONSE_SCOPE, MOMENTUM, Chain, Elementwise, Momentum, Orthogonal, ResponseScope, StepForm,
+                       Transform, Wrapper)
 from .claims import (ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_INTEGRATED_COVARIANCE,
                      ADAM_SDE_MIXTURE_COVARIANCE_EFREE, ADAM_SDE_MIXTURE_EFREE, ADAM_SDE_MIXTURE_LINEAR_RESPONSE,
                      ADAM_SDE_MIXTURE_TIE, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SCALED_LINEAR_RESPONSE,

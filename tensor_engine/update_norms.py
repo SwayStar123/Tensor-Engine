@@ -37,8 +37,9 @@ from fractions import Fraction
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (MOMENTUM, ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Chain, Elementwise, MemoryClass,
-                       Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper, _checked_rank,
-                       _entails_attainment, _linear_map, _rank_cap, orthogonal_saturated_branch, read_rank)
+                       Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
+                       _checked_rank, _entails_attainment, _linear_map, _rank_cap, orthogonal_saturated_branch,
+                       read_rank)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max, mono_min
 from .grades import Either, Expression, State, norm
