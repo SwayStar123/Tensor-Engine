@@ -26,7 +26,7 @@ def _rules(build, example, layouts):
 
 
 class LayerScale(nn.Module):
-    """A conv stem, a per-token linear map and a per-channel gain (ConvNeXt's layer scale), in one of several layouts."""
+    """A conv stem, a per-token linear map and a per-channel gain (ConvNeXt's layer scale) in one of several layouts."""
 
     def __init__(self, width, layout):
         super().__init__()
@@ -211,7 +211,7 @@ class Windows(nn.Module):
         q, k, v = qkv.unbind(0) if self.mode == "attend_unbind" else (qkv[0], qkv[1], qkv[2])
         table = F.embedding(self.index, self.bias) if self.mode == "attend_embedding" else self.bias[self.index]
         scores = q @ k.transpose(-1, -2) / math.sqrt(c // self.heads)
-        scores = scores + table.view(WS * WS, WS * WS, -1).permute(2, 0, 1).unsqueeze(0)
+        scores = scores + table.view(s.shape[1], s.shape[1], -1).permute(2, 0, 1).unsqueeze(0)    # runtime extents
         return (scores.softmax(-1) @ v).transpose(1, 2).reshape(n, WS * WS, c)
 
     def forward(self, x):

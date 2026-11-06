@@ -3237,10 +3237,12 @@ class _Builder:
             if isinstance(r1, (tuple, list)) and any(isinstance(x, torch.Tensor) for x in r1):
                 return self.tuple_value(n1)
             return tuple(r[n1.name] for r in self.records)
-        if n1.target is operator.getitem and isinstance(n1.args[1], fx.Node) and self.val(n1.args[1]).kind == "const" \
-                and self.val(n1.args[0]).kind == "param" and not self.records[0][n1.args[1].name].is_floating_point() \
+        table, index = (self.val(arg) if isinstance(arg, fx.Node) else None for arg in n1.args[:2]) \
+            if n1.target is operator.getitem else (None, None)
+        if isinstance(table, Value) and table.kind == "param" and isinstance(index, Value) and index.kind == "const" \
+                and not self.records[0][n1.args[1].name].is_floating_point() \
                 and self.records[0][n1.args[1].name].dtype not in (torch.bool, torch.uint8):
-            table = self.val(n1.args[0])         # a table's rows at a fixed index table: F.embedding(index, table)
+            # a table's rows at a fixed index table: F.embedding(index, table)
             if table.parameter_map is not None or self.params[0][table.param].ndim != 2:
                 raise FrontendError(f"{n1.name}: a fixed index table reads parameter {table.param!r} through a view "
                                     "or with a rank other than two")
@@ -4595,8 +4597,8 @@ class _Builder:
                                         key_count=count), x.axes)
         if n1.op == "call_method" and t in ("view", "reshape") or t in (torch.reshape,):
             return self.reshape(n1, args[0])
-        if n1.op == "call_method" and t in ("transpose", "permute", "t") or t in (torch.transpose, torch.permute, torch.t) \
-                or t is getattr and n1.args[1] in ("T", "mT"):
+        if n1.op == "call_method" and t in ("transpose", "permute", "t") \
+                or t in (torch.transpose, torch.permute, torch.t) or t is getattr and n1.args[1] in ("T", "mT"):
             return self.permute(n1, args)
         if n1.op == "call_method" and t == "flatten" or t is torch.flatten:
             start, end = self.literal(n1, 1, "start_dim", 0)[0], self.literal(n1, 2, "end_dim", -1)[0]
@@ -4922,7 +4924,8 @@ class _Builder:
     def gathered_view(self, n, operand_nodes) -> Value:
         """An op on a gathered table and fixed tables: the read composed with the op, which must copy entries or
         fill fixed values (`gathered_entries`)."""
-        sources = [node for node in operand_nodes if self.val(node).kind == "gathered"]
+        sources = [node for node in operand_nodes
+                   if isinstance(self.val(node), Value) and self.val(node).kind == "gathered"]
         if len(sources) != 1:
             raise FrontendError(f"{n.name}: arithmetic between gathered parameter tables is not modelled")
         source, gathered = sources[0], self.val(sources[0])
