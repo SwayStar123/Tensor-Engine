@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — A norm's eps crossover is carried per row; a change built through a fixed-size update is not built
+
+TP sweep F4 (hf_gemma / hf_gemma3, 1074 rows): the tied embedding's readout init n^-1 with Gemma's sqrt(d) factor
+puts the first RMSNorm's input at n^-1/2, so its eps (1e-6) outgrows the moment; the limit (r -> oo) is eps-dominated
+(ln n^-1/2), the engine's exponents hold below r ~ eps^(1/e) = 1e6 (moment read at 1). Both right in their regime;
+the LP cannot avoid it (the tied readout's stability fixes sigma; nondegeneracy already reports the vanishing read).
+The eps note is now a "below" `Crossover` (claim `norm eps dominance`) at the norm's forward row, closed over the rows
+reading it, through later norms (whose invariance rests on the same assumption); `tp.compare` marks disagreeing rows
+on it "crossover". F7 (copy_sum frozen, 9 rows): not activation alignment (no op reads it) but the built-part
+approximation: a W^T-built gradient summed into a fixed-size tensor (V's update) carries W only through moments (Z-dot
+of a scalar), so W_out's share is now none; W_out's init rises to n^-1/2 and TP agrees on every row.
+
 ## 2026-11-06 — Onset read every step at the grown forward; a zero-init parameter is zero at step 1
 
 Sweep F1: `onset.orders` read every step's forward at the derivation's (each zero-init parameter at its grown size,
