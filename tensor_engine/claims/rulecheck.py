@@ -559,6 +559,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "dominantInputSize_mem", "fwdHyp_concat_of_claim",
     "deltaHyp_add_of_claim", "deltaHyp_bias_of_claim", "deltaHyp_offset_of_claim", "deltaHyp_reshape_of_claim",
     "deltaHyp_rope_of_claim", "deltaHyp_scale_of_claim", "act_change_le", "deltaHyp_act_of_claim",
+    "act_softplus_change_le", "deltaHyp_act_softplus_of_claim",
     "deltaHyp_gain_of_claim", "EQ_softmaxBack_le", "deltaHyp_softmax_of_claim", "ms_add3_le", "EQ_add3_le",
     "linearChange_bounds", "deltaHyp_linear_of_actions", "propAction_of_claim",
     "sqrt_ms_add_le", "sqrt_ms_diff_sq_le", "rmsnorm_change_le", "normChange_bounds", "deltaHyp_normRms_of_lip",

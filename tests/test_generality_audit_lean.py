@@ -78,10 +78,6 @@ def _link_fns(paths: list[str], pattern: str) -> list[list[str]]:
     return out
 
 
-_SOFTPLUS_DELTA = pytest.mark.xfail(strict=True, raises=AssertionError,
-                                   reason="softplus / sqrt_softplus have no delta link yet")
-
-
 @pytest.mark.parametrize("claim, fns", list(_forward_routes().items()))
 def test_lean_forward_links_cover_each_forward_route(claim, fns):
     """Each forward route of the act rule (a claim, or none) is covered by Link3's `fwdHyp_act_*_of_claim` theorems,
@@ -91,17 +87,19 @@ def test_lean_forward_links_cover_each_forward_route(claim, fns):
     assert sorted({fn for link in links for fn in link} & set(fns)) == fns
 
 
-@pytest.mark.parametrize("anchor", ["theorem act_change_le ", "theorem deltaHyp_act_of_claim "])
-def test_lean_delta_links_are_the_lipschitz_routed_set(anchor):
-    """The delta link (`act_change_le`, `deltaHyp_act_of_claim`) admits exactly the activations the act rule routes to
-    ACT_LIPSCHITZ."""
+@pytest.mark.parametrize("anchor, claim", [("theorem act_change_le ", "ACT_LIPSCHITZ"),
+                                           ("theorem deltaHyp_act_of_claim ", "ACT_LIPSCHITZ"),
+                                           ("theorem act_softplus_change_le ", "ACT_SOFTPLUS_LIPSCHITZ"),
+                                           ("theorem deltaHyp_act_softplus_of_claim ", "ACT_SOFTPLUS_LIPSCHITZ")])
+def test_lean_delta_links_are_the_routed_set(anchor, claim):
+    """A delta link (`act_change_le` / `deltaHyp_act_of_claim`, and their softplus forms) admits exactly the
+    activations the act rule routes to its claim."""
     text = _lean_source("TensorEngine/Proofs/RuleCheck/Link5Claims.lean" if "change" in anchor
                         else "TensorEngine/Proofs/RuleCheck/Link5.lean")
-    assert _hf(text, anchor) == sorted(_routed("delta", "ACT_LIPSCHITZ"))
+    assert _hf(text, anchor) == sorted(_routed("delta", claim))
 
 
-@pytest.mark.parametrize("fns", [pytest.param(f, marks=_SOFTPLUS_DELTA if "softplus" in f else ())
-                                 for d, c, f in _act_routes() if d == "delta" and c != "ACT_LIPSCHITZ"])
+@pytest.mark.parametrize("fns", [f for d, c, f in _act_routes() if d == "delta" and c != "ACT_LIPSCHITZ"])
 def test_lean_delta_links_cover_every_delta_route(fns):
     """Every delta route of the act rule has a link; ACT_LIPSCHITZ's is `deltaHyp_act_of_claim`."""
     links = _link_fns([f"TensorEngine/Proofs/RuleCheck/{p}" for p in ("Link5.lean", "Link8.lean")],

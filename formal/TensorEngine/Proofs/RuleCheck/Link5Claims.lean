@@ -1,6 +1,7 @@
 /- The part of `Proofs/RuleCheck/Link5.lean` with the results that use proven claims. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.Routing
 import TensorEngine.Proofs.RuleCheck.Link5Basic
 
 set_option linter.unusedSimpArgs false
@@ -48,5 +49,15 @@ theorem act_change_le (f : String)
   · exact key (by norm_num) (by norm_num) h10
   · exact key (by norm_num) (by norm_num) h11
   · exact key (by norm_num) (by norm_num) h12
+
+/-- An activation claims.ACT_SOFTPLUS_LIPSCHITZ covers: ms(f(x + d) - f(x)) ≤ ms d when no entry straddles torch's
+    threshold 20 (activations.SOFTPLUS_NO_STRADDLE, the hypothesis the engine states). -/
+theorem act_softplus_change_le (f : String) (hf : f = "softplus" ∨ f = "sqrt_softplus") (n : ℕ) (x d : Fin n → ℝ)
+    (hs : ∀ i, (x i ≤ 20 ↔ x i + d i ≤ 20)) :
+    Ops.meanSquare n (fun i => actFn f (x i + d i) - actFn f (x i)) ≤ Ops.meanSquare n d := by
+  obtain ⟨h1, h2⟩ := act_softplus_lipschitz_identity_holds.2.2.2 n x d hs
+  rcases hf with rfl | rfl <;> simp only [actFn, actOp, Option.getD_some]
+  · exact h1
+  · nlinarith [Ops.meanSquare_nonneg n d]
 
 end TensorEngine.Rules
