@@ -249,9 +249,9 @@ ASSUMPTION_DISPOSITIONS = {
     "Gaussian scalar-map sources": "conditional modelling assumption — a scalar map's source is read as Gaussian per entry with one variance at every position (its width limit) and jointly Gaussian across positions, which a lookup's rows are not",
     "operands read given their shared input": "conditional modelling assumption — a contraction's or an attention's operands are read given the fixed-size input both read through its norm; the marginal moments' spread through that norm is not derived",
     "operand coordinates uncorrelated": "conditional modelling assumption — an operand's coordinates along a fixed contracted dim are read as uncorrelated where lineage repeats a source (a rotation keeps them so, a copy does not)",
-    "constant-key rows unconfirmed": "validation record — execution does not confirm a constant key's score class at four queries over four keys (the key slot, the key projection's RMS); stated where the rows have a constant key",
+    "constant-key rows unconfirmed": "validation record — execution does not confirm a constant key's score class at four queries over four keys (the key slot, the key projection's RMS, the key and value projections' step coherence); stated where the rows have a constant key",
     "masked-row effects unconfirmed": "validation record — execution does not confirm a fixed mask's moves of a first-step statistic below the score-row law's error; stated on masked rows",
-    "query cross-row correlation unconfirmed": "validation record — execution does not confirm the query gradient's cross-row correlation on fully visible rows (below the score-row law's error); stated there",
+    "query cross-row correlation unconfirmed": "validation record — execution does not confirm the query gradient's cross-row correlation on fully visible rows at i.i.d. targets (below the score-row law's error); stated there",
     "independent score rows": "conditional modelling assumption — the score-row law (i.i.d. Gaussian scores per row, independent rows, a random readout at the first step) is stated, not proved; checked against executed signals at T = 4 only",
     "inits held on joint rays": (
         "conditional modelling assumption — a non-crossed init keeps the product of its per-axis rules where axes "

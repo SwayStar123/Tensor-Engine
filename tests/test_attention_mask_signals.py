@@ -27,9 +27,9 @@ groups (`_jackknife`). A check is z = (statistic - its limit) / sd against `Z`:
             its sign is the model error's). Calibration classes each null (`_calibration`): resolved at z - limit >=
             `LINE` = norm.ppf(POWER) sqrt(2) (predictive power POWER on an independent block), else contradicted
             (`CONTRADICTED`, pinned), unresolved (`UNRESOLVED`) or equal to the shipped prediction (`EQUAL`); an
-            unresolved or contradicted null's rule must state so where it fires. None is skipped.
-`python -m tests.test_attention_mask_signals` prints every pin and null class from `CALIBRATION_SEEDS`; the dicts
-below are its output.
+            unresolved, contradicted or equal null's rule must state so where it fires. None is skipped.
+`python -m tests.test_attention_mask_signals` prints every pin and null class from `CALIBRATION_SEEDS`; the sets
+and dicts below are equivalent to its output.
 
 False failures on a fresh block (normal tails; findings 2026-11-03), with the 40 zero parts kept checked exact zeros
 (1.0e-7 each, 4.0e-6 together). Per pin, unconditionally (any mean; pin and statistic two independent estimates): 2.0e-7
@@ -619,6 +619,9 @@ def _patched(patch, compute):
         return compute()
 
 
+SLOT_PATCH = (contract, "_score_classes", lambda *args: None)     # the zero slot read as a Gaussian key
+
+
 def _kernel_null(case, name, law, mutant, seeds):
     """The kernels with the mask's structure ignored (same extents), or the identity covariance."""
     field, data = LAWS[LAW_IDS.index(law)]
@@ -636,13 +639,16 @@ def _rms_null(case, name, seeds):
 
 
 def _coherence_null(case, law, mutant, seeds):
-    """The coherence with the mask's structure ignored (same extents), or the formula's at identity covariances."""
+    """The coherence with the mask's structure ignored (same extents), with the zero slot read as a Gaussian key, or the
+    formula's at identity covariances."""
     name, data = COHERENCE_LAWS[COHERENCE_IDS.index(law)]
     shipped = _law(case, data, name).coherence.shared
     if mutant == "identity":
         n = _moments(case, data, seeds)[name][0].shape[-1]
         identity = (np.eye(n), 0.0)
         predicted = _coherence_formula(n)(*identity, *(identity if _mixed(name) else ()))
+    elif mutant == "gaussian_slot":
+        predicted = _patched(SLOT_PATCH, lambda: _law(case, data, name).coherence.shared)
     else:
         predicted = _law(case, data, name, MASK_CASES[case]).coherence.shared
     return (_coherence_excess(predicted, case, name, data, seeds),
@@ -650,7 +656,7 @@ def _coherence_null(case, law, mutant, seeds):
 
 
 def _slot_null(case, target, seeds):
-    mutant = _patched((contract, "_score_classes", lambda *args: None), lambda: _engine_rms(case, target))
+    mutant = _patched(SLOT_PATCH, lambda: _engine_rms(case, target))
     return _rms_null_of(case, target, _engine_rms(case, target), mutant, seeds)
 
 
@@ -678,20 +684,24 @@ NULLS = {
                               and not (m == "mask_ignored" and c in SLOT_CASES)]),
     "rms": (_rms_null, [(c, n) for c in MASK_CASES for n in NAMES]),
     "coherence": (_coherence_null, [(c, law, m) for c in [*MASK_CASES, *SLOT_CASES] for law in COHERENCE_IDS
-                                    for m in ("mask_ignored", "identity") if not (m == "mask_ignored" and c in SLOT_CASES)]),
+                                    for m in (("identity", "gaussian_slot") if c in SLOT_CASES else
+                                              ("mask_ignored", "identity"))]),
     "slot": (_slot_null, [(c, x) for c in SLOT_CASES for x in ("k", "v", *NAMES)]),
     "centring": (_centring_null, [(c, n) for c in CASES for n in ("W_q", "W_k")]),
     "scale": (_scale_null, [(c, p) for c in RECTANGLES for p in ("sqrt", "linear")]),
 }
 # (family, candidate) whose mutant equals the shipped prediction on every statistic it is compared on: no null
-EQUAL = {("coherence", (case, f"W_q-{law}", "identity")) for case in ("cross_4q_6k", *SLOT_CASES)
-         for law in ("skewed", "iid")}
+EQUAL = {*(("coherence", (case, f"W_q-{law}", "identity")) for case in ("cross_4q_6k", *SLOT_CASES)
+           for law in ("skewed", "iid")),
+         *(("coherence", (case, f"W_q-{law}", "gaussian_slot")) for case in SLOT_CASES for law in ("skewed", "iid"))}
 # (family, candidate): the nulls neither resolved nor contradicted on the calibration block
 UNRESOLVED = {("coherence", ("causal_6q_4k", "W_v-skewed", "mask_ignored")),
               *(("coherence", (case, f"W_v-{law}", "mask_ignored")) for case in ("window3_T8", "window3_6q_4k")
                 for law in ("skewed", "iid")),
               *(("kernel", (case, "W_q", "uses-iid", "identity")) for case in ("cross_4q_6k", *SLOT_CASES)),
               ("rms", ("window3_T8", "W_q")),
+              ("coherence", ("zero_slot_T4", "W_k-skewed", "gaussian_slot")),
+              *(("coherence", (case, f"W_v-{law}", "gaussian_slot")) for case in SLOT_CASES for law in ("skewed", "iid")),
               ("slot", ("zero_slot_T4", "k")), ("slot", ("zero_slot_T4", "W_k")), ("slot", ("zero_slot_cross_4q_6k", "W_k"))}
 # (family, candidate) -> (comparison index, `_nearer`): the nulls the calibration block contradicts
 CONTRADICTED = {}
@@ -699,7 +709,8 @@ CONTRADICTED = {}
 
 def _rule_statement(family, candidate):
     """The statement the rule a null mutates makes where it fires (`softmax.ScoreRows.unconfirmed`)."""
-    if family == "slot":
+    # the slot mutants drop the constant key's class, the identity drops the rows' correlation, the rest drop the mask
+    if family == "slot" or candidate[-1] == "gaussian_slot":
         return softmax.CONSTANT_KEY_UNCONFIRMED
     if candidate[-1] == "identity":
         return softmax.QUERY_CORRELATION_UNCONFIRMED
@@ -738,8 +749,8 @@ def _null_cases(family):
 def _assert_null(family, candidate):
     """Calibration decides a null's class (`_calibration`), which must be the declared one. Resolved: it fails a check on
     the test block. Contradicted: the contradicting `_nearer` matches its pin within Z sqrt(2) sd. Unresolved: the test
-    block's z - limit is not above calibration's by Z sqrt(2). Either of the last two: the rule it mutates states it is
-    unconfirmed where it fires (`_rule_statement`). Equal: no comparison on either block."""
+    block's z - limit is not above calibration's by Z sqrt(2). Equal: no comparison on either block. All but resolved: the
+    rule it mutates states it is unconfirmed where it fires (`_rule_statement`)."""
     kind, gates, calibration, contradicting = _calibration(family, candidate)
     key = (family, candidate)
     declared = ("equal" if key in EQUAL else "unresolved" if key in UNRESOLVED else
@@ -756,7 +767,7 @@ def _assert_null(family, candidate):
     else:
         index, pin = CONTRADICTED[key]
         assert index == contradicting and abs(comparisons[index].value - pin) <= Z * np.sqrt(2) * comparisons[index].sd
-    if kind in ("unresolved", "contradicted"):
+    if kind != "resolved":
         assert _rule_statement(family, candidate) in _predict_case(candidate[0]).stated
 
 

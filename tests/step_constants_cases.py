@@ -1078,6 +1078,23 @@ def test_attention_first_step_states_its_score_row_law():
     assert SCORE_ROWS not in predict(mlp(), ADAM, {"in": 8, "hidden": 8, "out": 4}, {"width": 1.0}, 2, 1).stated
 
 
+@pytest.mark.parametrize("case,expected", [
+    ("zero_slot_T4", {"constant", "query"}), ("T4", {"masked"}), ("cross_4q_6k", {"query"}),
+    ("causal_4q_6k", {"masked"}), ("window3_T8", {"masked"}), ("unmasked", {"query"})])
+def test_the_rows_state_what_execution_leaves_unconfirmed_by_their_structure(case, expected):
+    """`ScoreRows.unconfirmed`: the constant-key statement only with a zero slot; the query-correlation statement on rows
+    seeing every key, the masked-row one otherwise, never both; none without score rows (one position, an MLP)."""
+    from tensor_engine.primitives.softmax import (CONSTANT_KEY_UNCONFIRMED, MASKED_ROWS_UNCONFIRMED,
+                                                  QUERY_CORRELATION_UNCONFIRMED)
+    statements = {"constant": CONSTANT_KEY_UNCONFIRMED, "masked": MASKED_ROWS_UNCONFIRMED,
+                  "query": QUERY_CORRELATION_UNCONFIRMED}
+    stated = set(_predict_case(case).stated)
+    assert {label for label, statement in statements.items() if statement in stated} == expected
+    for silent in (predict(_attention_graph(), ADAM, ATTENTION_BASE, {}, 2, 1),
+                   predict(mlp(), ADAM, {"in": 8, "hidden": 8, "out": 4}, {"width": 1.0}, 2, 1)):
+        assert not set(statements.values()) & set(silent.stated)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("data", [SKEWED_TARGETS, None], ids=["skewed", "iid"])
 def test_the_query_gradient_must_not_have_independent_rows(monkeypatch, data):
