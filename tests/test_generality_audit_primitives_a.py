@@ -41,14 +41,19 @@ def _linear_attention(memory) -> Graph:
     return g
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-P-2: a scan with no decay and no erasure keeps every past position, but its default "
-                          "memory is fixed")
 def test_undecayed_unerased_scan_memory_is_the_sequence():
-    """With no decay or erasure S_t sums every s <= t, so the default memory equals the explicit memory=seq one."""
+    """With no decay or erasure S_t sums every s <= t, so the default memory equals the explicit memory=seq one, and
+    `EFFECTIVE_MEMORY` (its premise absent) is not stated."""
     default, explicit = (derive_for(_linear_attention(m), ADAM) for m in (None, Mono.of(seq=1)))
     assert (default.params["W_v"].sigma, default.params["W_v"].mu) == (explicit.params["W_v"].sigma,
                                                                        explicit.params["W_v"].mu)
+    assert "effective memory" not in {s.name for s in default.stated}
+
+
+def test_undecayed_unerased_scan_refuses_a_memory_other_than_the_sequence():
+    """Structure fixes the memory of a scan with no decay and no erasure: a contradicting declaration raises."""
+    with pytest.raises(ValueError, match="memory is structural"):
+        _linear_attention(Mono())
 
 
 def _attention(temperature: bool) -> Graph:
