@@ -14,7 +14,7 @@ from tensor_engine import Mono, crossover
 from tensor_engine.frontend import _symbolic_trace
 from tensor_engine.validate import (STACK_RATIOS, HeldSelection, UnsupportedMeasurementError, _change,
                                     _ModuleRecorder, _node_positions, _ratios, _recorded_values, _rms,
-                                    _structural_position, compare)
+                                    _structural_position, compare, held_reading)
 
 from .arms import TRACE_BATCH, _builders, _engine_key, build, engine_conformance, predicted
 from .config import RunConfig
@@ -310,7 +310,9 @@ def criteria(arm, derivation, widths, rms, steps):
     reported (None only where the RMS is zero). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
     requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
     SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
-    are reported, not gated: they bound nothing about the row. ``passed`` is set by `judge`."""
+    are reported, not gated: they bound nothing about the row. ``passed`` is set by `judge`. `measure` holds the
+    selections, so every row reads the derivation's `held_reading`."""
+    derivation = held_reading(derivation)
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
@@ -463,6 +465,7 @@ def main():
     for arm in ARMS:
         args.log2_lr = -8 if arm == "engine" else -10
         traced, derivation = predicted(_config(args, args.arch, arm, widths[0], 1, widths))
+        derivation = held_reading(derivation)   # as `measure` executes it
         derivation.crossover_reach("width")     # the probes before the measurement: a failing derivation stops here
         issues[arm] = [str(issue) for issue in derivation.issues]    # reported: an arm's issues do not block its exponents
         positions = gated_positions(_config(args, args.arch, arm, widths[0], 1, widths), traced)
