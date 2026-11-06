@@ -16,7 +16,8 @@ Theory (claims in `tensor_engine.claims.recurrence`). Unrolled exactly (claims.D
 o_t = sum_s beta_s (q_t . Phi(t, s) k_s) v_s: a contraction over dk (q . k, like `contract`) followed by an
 unnormalised sum over the effective memory of positions (like `attend` without the softmax normalisation). At init
 both sums are CLT sums (random-sign scores, claims.DELTA_RULE_READOUT_MOMENT), aligned once trained. The memory is the
-op's ``memory``, a given scaling (default fixed: a decay bounded away from 1, or the erasure's), not derived. With
+op's ``memory``: the whole sequence when there is neither decay nor erasure (structure, exact), else a given scaling
+(default fixed: a decay bounded away from 1, or the erasure's), not derived. With
 erasure the transition is a contraction exactly when beta ||k||^2 <= 2 (claims.DELTA_RULE_CONTRACTION): the rule
 requires beta ||k||^2 = O(1) at init and once trained, and reads beta and the key's length Theta(1) (a desideratum:
 an erasure that vanishes is degenerate). The state is at most memory x write (claims.DELTA_RULE_STATE_BOUND); the
@@ -50,10 +51,10 @@ UNCORRELATED_SCORES = Stated(
 
 EFFECTIVE_MEMORY = Stated(
     "effective memory",
-    "the delta rule's state sums over the op's ``memory`` past positions, a given scaling, not derived (default fixed: "
-    "a decay bounded away from 1, as certified for ``bounded_decay``, or an erasure with beta and ||k|| each Theta(1), "
-    "forgetting random keys in ~ dk / (beta ||k||^2) steps). The decay is read as Theta(1); a decay -> 0 shortens the "
-    "memory, making the rule an over-estimate",
+    "a decay or an erasure bounds the delta rule's state to the op's ``memory`` past positions, a given scaling, not "
+    "derived (default fixed: a decay bounded away from 1, as certified for ``bounded_decay``, or an erasure with beta "
+    "and ||k|| each Theta(1), forgetting random keys in ~ dk / (beta ||k||^2) steps). The decay is read as Theta(1); a "
+    "decay -> 0 shortens the memory, making the rule an over-estimate. With neither the memory is the sequence, exact",
     consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
@@ -247,7 +248,9 @@ class DeltaRule(Primitive):
     sums = Sums.DECLARED
 
     def stated(self, op, assumptions=None):
-        return self.assumes + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
+        bounded = op.attrs["erase"] or "decay" in op.attrs["slots"]
+        return (tuple(a for a in self.assumes if bounded or a is not EFFECTIVE_MEMORY)
+                + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ()))
 
     def sum_rule(self, op, d):
         """The state's sum over the memory and the read q . S and erasure k . S over dk, at the rule's own readings
@@ -290,9 +293,10 @@ class DeltaRule(Primitive):
                    name: str, memory: Mono | None = None, erase: bool = True) -> Tensor:
         """The gated delta-rule scan over positions (see the module docstring). q, k: (*lead, dk); v: (*lead, dv);
         decay: (*lead, dk) per channel, (*lead,) per head, or None (no decay); beta: (*lead,) or None (beta = 1).
-        ``memory``: how the effective number of past positions the state holds grows (default fixed; e.g. the
-        graph's ``seq`` for linear attention without decay). ``erase``: the delta rule's erasure (False: plain gated
-        linear attention)."""
+        ``memory``: how the effective number of past positions the state holds grows. Without a decay and without
+        erasure the state sums every past position, so it is the graph's ``seq`` (the default; another value raises);
+        with either it defaults to fixed. ``erase``: the delta rule's erasure (False: plain gated linear
+        attention)."""
         if q.dims != k.dims or not q.dims:
             raise ValueError(f"delta_rule: q {q.dims} and k {k.dims} must have the same, nonempty dims")
         lead = q.dims[:-1]
@@ -309,7 +313,13 @@ class DeltaRule(Primitive):
                 raise ValueError(f"delta_rule: decay {decay.dims} must be {q.dims} (per channel) or {lead} (per head)")
             inputs.append(decay)
             slots.append("decay")
-        return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=ONE if memory is None else memory,
+        unbounded = decay is None and not erase
+        if unbounded and memory is not None and memory != graph.seq:
+            raise ValueError(f"delta_rule: with no decay and no erasure the state sums every past position, so memory "
+                             f"is the sequence {graph.seq}, not {memory}")
+        if memory is None:
+            memory = graph.seq if unbounded else ONE
+        return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory,
                          erase=bool(erase), slots=tuple(slots))
 
     # ----- theory --------------------------------------------------------------------------------------------------

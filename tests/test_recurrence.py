@@ -183,8 +183,8 @@ def test_one_step_gradients_match_autograd():
 # ===== rules ========================================================================================================
 
 def _kda_graph(head_dim_grows=True, memory=None, l2=True, erase=True, free_key_scale=False, decay=True,
-               decay_fn="bounded_decay", decay_transforms=()):
-    g = Graph(seq=Mono.of(seq=1))
+               decay_fn="bounded_decay", decay_transforms=(), seq=Mono.of(seq=1)):
+    g = Graph(seq=seq)
     d_in, d = g.dim("in"), g.dim("d", width=1)
     heads = g.dim("heads", **({} if head_dim_grows else {"width": 1}))
     dk, dv = (g.dim(name, **({"width": 1} if head_dim_grows else {})) for name in ("dk", "dv"))
@@ -238,7 +238,7 @@ def test_memory_is_an_axis():
     gate bounds the memory: declaring it growing with a gate present is inconsistent, and no derivation of that model
     conforms to measurement, with or without the desiderata; the measured models are `_sequence_checks`.)"""
     d = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay=False), ADAM)
-    fixed = derive_for(_kda_graph(erase=False, decay=False), ADAM)
+    fixed = derive_for(_kda_graph(erase=False, decay=False, seq=Mono()), ADAM)      # a fixed sequence: fixed memory
     assert d.issues == []
     assert d.forward["o"] - d.forward["W_v"] == fixed.forward["o"] - fixed.forward["W_v"] + Mono.of(seq=Fraction(1, 2))
     assert d.params["W_v"].sigma.get("seq") == -1        # a 1/T on the values: softmax's normalisation, derived
