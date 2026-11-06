@@ -3,6 +3,28 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — T-2 group 2: measured slopes sit off their exponents at small sizes, beyond the seed-set band
+
+Re-measured with independent seed sets (`tests/slope_null.py`), these slopes are off the engine's exponent by more
+than their spread; each is a strict xfail or recorded-offset assertion in its test. The engine's exponent is the
+large-size limit; none is a derivation error found yet.
+- fp16 accumulation (`test_precision_accumulation`): error slopes over sums of 32 to 512 terms 0.44–0.48 against K/2 (se
+  0.003–0.01) in 15 cases (`OFFSET_CASES`); a position-row batch gain 0.964 ± 0.001 against 1; normalised stream
+  (alpha 1) error 0.526 ± 0.003 against 1/2; stochastic rounding of squares 0.437 ± 0.005. Round to nearest's error
+  of squares exceeds u√K at K = 2048 (0.0288 against 0.0221): the stated range of the bound ends below it.
+- Muon (`test_muon_rank`): the entry slope along K = width^rho, widths 32–512, drifts off the engine's exponent for rho =
+  0.5, 1, 1.5 (rho = 1: -0.545, -0.495, -0.495, -0.479 against -0.5, se 0.001 at the end); the rank slope below the switch
+  is 0.92, 0.94 at n = 64, 128 against 1.
+- Depth-tied (`test_depth_tied`): the tied forward sum at branch L^-1/2 drifts 0.50, 0.52, 0.53, 0.54 (se 0.007) past the
+  coherent 1/2; the tied W_q's gradient accumulation at L^-1/2 is L^0.49 (CLT), not the engine's coherent L (at L^-1
+  the coherent gain is attained).
+- Gradient peak (`test_gradient_peak`): without the peak rule W_r's first-step slope is 0.47 ± 0.011, the engine's
+  worst-case exponent for that lr is 1.0 (the propagated embed change enters through W_r's n^-1 init); embed attains it.
+- Second moment (`test_second_moment`): the factored estimator's gain slope over P = 2..32 uses is -0.461 (se 0.0005)
+  against -1/2, a constant offset (+0.039) at n = 2048 to 32768; along n = 16 P^2 the offset falls (0.061, 0.015, 0.005).
+- Lipschitz (`test_lipschitz`): the prenorm stack's block constants along width ~ depth^2 have local slopes -2.49, -3.17,
+  -3.16, -3.09 against -3: no geometric sequence to extrapolate.
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never

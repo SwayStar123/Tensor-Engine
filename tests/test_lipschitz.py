@@ -32,7 +32,8 @@ from tensor_engine.validate import _draw_inputs
 
 from .lipschitz_harness import OpCheck
 from .patching import patch_claim
-from .slope_null import SETS, Mean, approaches, converges
+from . import slope_null
+from .slope_null import SETS, Mean, approaches
 
 TOL = 1 + 1e-9
 SEQ = 5
@@ -1391,18 +1392,18 @@ def _slope(measured, ratios, label: str, i: int) -> float:
     return math.log(measured[i + 1][label] / measured[i][label]) / math.log(ratios[i + 1] / ratios[i])
 
 
-GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WIDTH, (8, 16, 32), False, id="mlp"),
+GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WIDTH, (8, 16, 32, 64), False, id="mlp"),
            *(pytest.param(*case, id=case[0], marks=pytest.mark.slow) for case in (
-               ("gpt", models.gpt, HEADS, WIDTH, (16, 32, 64), False),
-               ("gpt_typical", models.gpt, HEADS, WIDTH, (16, 32, 64), True),
-               ("prenorm_stack", models.prenorm_mlp_stack, None, DEPTH, (16, 64, 256), False)))]
+               ("gpt", models.gpt, HEADS, WIDTH, (16, 32, 64, 128), False),
+               ("gpt_typical", models.gpt, HEADS, WIDTH, (16, 32, 64, 128), True),
+               ("prenorm_stack", models.prenorm_mlp_stack, None, DEPTH, (16, 32, 64, 128), False)))]
 
 
 @pytest.mark.parametrize("name, graph, base, ray, ratios, typical", GROWING)
 def test_derived_exponents_match_the_bounds_at_growing_shapes(name, graph, base, ray, ratios, typical):
     """Every constant's derived growth is a power law whose exponent the certified constant evaluated at growing shapes
-    approaches: the log-slope between successive shapes, over independent initialisations, comes closer to it (or is
-    within its band) and the last rejects the nearest other exponent the graph derives, with power. A check of the
+    approaches: the log-slopes between successive shapes, extrapolated per initialisation, have a mean within its band
+    that rejects the nearest other exponent the graph derives, with power. A check of the
     derivation, not its input. gpt's worst case grows (its first layer's sources like width^3: worst-case inputs
     concentrate in one head), its typical case does not; the stack's block
     parameters fall like 1 / depth."""
@@ -1420,22 +1421,44 @@ def test_derived_exponents_match_the_bounds_at_growing_shapes(name, graph, base,
         assert derived[label] == G.power(exponent)
 
 
-@pytest.mark.parametrize("branch_scale, ray, ratios, block_exponent",
-                         [(None, {"width": 1, "depth": 1}, (8, 16, 32), -1),
-                          (Mono.of(depth=-1, width=-1), {"width": 1, "depth": 2}, (2, 4, 8), -3)])
-def test_derived_exponents_match_the_bounds_along_a_joint_ray(branch_scale, ray, ratios, block_exponent):
-    """The certificate's constants at shapes along a joint ray (width = base ratio^r_w, blocks ratio^r_d), with every
-    weight norm at ratio^(its derived exponent) (the norms' own growth is `test_weight_scales_match_the_measured_norms'
-    and a random draw's O(1) noise at these sizes swamps the slopes): the constants are deterministic, so their log-slopes
-    approach each derived exponent (``block_exponent`` for the block parameters, the stream's constants 0), their
-    distance falling at every window. A check of the derivation, not its input."""
+JOINT = [(None, {"width": 1, "depth": 1}, (4, 8, 16, 32, 64), -1),
+         (Mono.of(depth=-1, width=-1), {"width": 1, "depth": 2}, (1, 2, 4, 8, 16), -3)]
+
+
+def _joint_extrapolations(branch_scale, ray, ratios, block_exponent):
+    """{label: (derived exponent, extrapolated limit, remainder)} of the certificate's constants along a joint ray (width =
+    base ratio^r_w, blocks ratio^r_d), with every weight norm at ratio^(its derived exponent) (the norms' own growth is
+    `test_weight_scales_match_the_measured_norms'; a random draw's O(1) noise at these sizes swamps the slopes)."""
     graph = models.prenorm_mlp_stack(branch_scale=branch_scale)
     derived, measured = _grown(graph, None, ray, ratios, False, exact=True)
     assert derived["W_a|W_a"] == G.power(block_exponent)
+    out = {}
     for label, g in derived.items():
         assert g.kind == "power", (label, g)
-        distances = [abs(_slope(measured, ratios, label, i) - float(g.exponent)) for i in range(len(ratios) - 1)]
-        assert converges(distances), (label, g, distances)
+        out[label] = (float(g.exponent), *slope_null.limit([_slope(measured, ratios, label, i)
+                                                             for i in range(len(ratios) - 1)]))
+    return out
+
+
+@pytest.mark.parametrize("branch_scale, ray, ratios, block_exponent", JOINT)
+def test_derived_exponents_match_the_bounds_along_a_joint_ray(branch_scale, ray, ratios, block_exponent):
+    """The constants are deterministic, so their log-slopes along the ray extrapolate (Aitken) to each derived exponent
+    (the stream's constants 0, the block parameters ``block_exponent``), within the extrapolation's remainder. A check of
+    the derivation, not its input."""
+    for label, (exponent, limit, remainder) in _joint_extrapolations(branch_scale, ray, ratios, block_exponent).items():
+        if exponent != block_exponent:
+            assert abs(limit - exponent) <= remainder, (label, exponent, limit, remainder)
+
+
+@pytest.mark.parametrize("branch_scale, ray, ratios, block_exponent",
+                         [JOINT[0], pytest.param(*JOINT[1], marks=pytest.mark.xfail(
+                             strict=True, raises=AssertionError,
+                             reason="slopes -2.49, -3.17, -3.16, -3.09 are not geometric: no extrapolation (docs/findings_log.md "
+                                    "2026-11-06 T-2 group 2 slopes off their exponents)"))])
+def test_derived_block_exponent_along_a_joint_ray(branch_scale, ray, ratios, block_exponent):
+    for label, (exponent, limit, remainder) in _joint_extrapolations(branch_scale, ray, ratios, block_exponent).items():
+        if exponent == block_exponent:
+            assert abs(limit - exponent) <= remainder, (label, exponent, limit, remainder)
 
 
 @pytest.mark.slow

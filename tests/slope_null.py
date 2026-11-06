@@ -97,30 +97,42 @@ def lowered(*modules: str, quantities=("forward", "grad", "delta")) -> set[tuple
     return {(q, name) for q in quantities for name in modules}
 
 
-def converges(distances) -> bool:
-    """Whether a deterministic quantity's distances to its limit (a finite-size offset, not a spread) fall at every step
-    (or are exactly zero): the limit the engine states is the one the sequence approaches."""
-    return all(later < earlier or later == earlier == 0 for earlier, later in zip(distances, distances[1:]))
+def extrapolate(values) -> float:
+    """Aitken's delta-squared limit of the last three terms of a sequence converging geometrically (local slopes at
+    growing sizes)."""
+    v = np.asarray(values, dtype=float)
+    assert len(v) >= 3, "an extrapolation needs three or more terms"
+    second = v[-1] - 2 * v[-2] + v[-3]
+    return float(v[-1] if second == 0 else v[-1] - (v[-1] - v[-2]) ** 2 / second)
+
+
+def limit(values) -> tuple[float, float]:
+    """The extrapolated limit of a deterministic sequence and its remainder bound, the change of the estimate over the
+    last step."""
+    v = np.asarray(values, dtype=float)
+    assert len(v) >= 4, "a remainder bound needs four or more terms"
+    return extrapolate(v), abs(extrapolate(v) - extrapolate(v[:-1]))
 
 
 def windows(curves, sizes) -> list[Mean]:
     """The log-log slope between each pair of successive ``sizes``, as a mean over seed sets: ``curves`` has one
-    measured curve (a value per size) per independent seed set."""
+    measured curve (a value per size) per independent seed set (at least two)."""
+    assert len(curves) >= 2, "a spread needs two or more seed sets"
     steps = np.diff(np.log(np.asarray(curves, dtype=float)), axis=1) / np.diff(np.log(np.asarray(sizes, dtype=float)))
     return [Mean.of(steps[:, i]) for i in range(steps.shape[1])]
 
 
-def approaches(curves, sizes, derived: float, other: float | None = None) -> None:
-    """The engine's exponent is the limit of a finite-size measurement: the slope between successive ``sizes`` (`windows`)
-    is within ``derived``'s band or closer to it than the window before (an offset that is not noise must fall), and
-    the last window rejects ``other`` (a competing exponent) with power."""
-    steps = windows(curves, sizes)
-    distance = [abs(w.value - derived) for w in steps]
-    assert all(w.within(derived) or (i > 0 and distance[i] < distance[i - 1]) for i, w in enumerate(steps[1:], 1)), (
-        steps, derived)
-    last = steps[-1]
-    if other is not None and other != derived:
-        if last.se == 0:        # a deterministic curve has no spread to take a band from: the nearer exponent wins
-            assert abs(last.value - derived) < abs(last.value - other), (last, derived, other)
-        else:
-            assert last.rejects(other, at=derived), (last, derived, other)
+def approaches(curves, sizes, derived: float, *others: float) -> None:
+    """The engine's exponent is the limit of a finite-size measurement: each seed set's slopes between successive
+    ``sizes`` are extrapolated (`extrapolate`), and the mean of those limits is within ``derived``'s band and rejects
+    each of ``others`` (competing exponents) with power."""
+    assert len(curves) >= 2, "a spread needs two or more seed sets"
+    slopes = np.diff(np.log(np.asarray(curves, dtype=float)), axis=1) / np.diff(np.log(np.asarray(sizes, dtype=float)))
+    mean = Mean.of([extrapolate(row) for row in slopes])
+    assert mean.within(derived), (mean, derived)
+    for other in others:
+        if other != derived:
+            assert mean.rejects(other, at=derived), (mean, derived, other)
+
+
+SEEDS_PER_SET = 3      # seeds averaged inside one seed set of a curve measured at several sizes

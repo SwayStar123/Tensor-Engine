@@ -7,6 +7,7 @@ So the init-scale gradient can exceed the training-scale one, and an lr sized fr
 SGD step: the one-step change of the projection's output grows like n^1/2 (the same mechanism as Kimi's per-head q / k / v
 projections feeding the delta rule's head-wise RMSNorm, `docs/findings_log.md`). Adam and Muon normalise the step: no change.
 """
+import functools
 import math
 
 import numpy as np
@@ -18,7 +19,7 @@ from tensor_engine.assumptions import GradientScale, Stated
 from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
 from tensor_engine.tp.finite import finite_trace
-from tests.slope_null import SETS, Mean, predicted, shifted
+from tests.slope_null import SEEDS_PER_SET, SETS, Mean, predicted, shifted
 
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -94,7 +95,7 @@ def test_a_regime_read_only_at_init_reaches_the_parameters_whose_sgd_step_compar
     assert probe not in adam.stated and not any(probe in stated for stated in adam.param_stated.values())
 
 
-def first_step_slope(optimizer, quantity, peak=True, ratios=(1, 4, 16, 64), seeds=3, positions=4, first_seed=0) -> float:
+def first_step_slope(optimizer, quantity, peak=True, ratios=(1, 4, 16, 64), seeds=SEEDS_PER_SET, positions=4, first_seed=0) -> float:
     """Log-log slope along the width ratio of the RMS change of ``quantity`` after the first step (mean of ``seeds``)."""
     g = normalised_projection()
     d = derive_for(g, optimizer)
@@ -125,22 +126,38 @@ def sized_by_training_gradient(d) -> dict:
     return scales
 
 
+FINDING = "docs/findings_log.md 2026-11-06 T-2 group 2 slopes off their exponents"
+
+
+@functools.cache
+def _first_step_means(quantity):
+    """{peak rule on: Mean of the first step's slope} over SETS independent seed sets, and the derived exponents."""
+    d = derive_for(normalised_projection(), SGD)
+    key = ("delta", quantity)
+    means = {peaked: Mean.of([first_step_slope(SGD, quantity, peaked, first_seed=SEEDS_PER_SET * k) for k in range(SETS)])
+             for peaked in (True, False)}
+    return means, predicted(d, {})[key], predicted(d, sized_by_training_gradient(d))[key]
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("quantity", ["W_r", "embed"])
 def test_the_first_sgd_step_is_flat_in_width_under_the_peak_rule(quantity):
     """The first step's change has the derived exponent under the peak rule and rejects the exponent derived for the lr
-    sized by the training gradient, with power. Without the peak rule it is not flat (rejects the peak rule's exponent,
-    with power against the training one) and stays within the exponent derived for that lr: the derived exponent bounds
-    a change, which the init-scale gradient's excess may not all reach (W_r's: its input's change enters through its
-    n^-1 init)."""
-    d = derive_for(normalised_projection(), SGD)
-    key = ("delta", quantity)
-    peak, training = predicted(d, {})[key], predicted(d, sized_by_training_gradient(d))[key]
-    sets = {peaked: Mean.of([first_step_slope(SGD, quantity, peaked, first_seed=3 * k) for k in range(SETS)])
-            for peaked in (True, False)}
-    assert sets[True].within(peak) and sets[True].rejects(training, at=peak), (sets[True], peak, training)
-    assert sets[False].rejects(peak, at=training), (sets[False], peak, training)
-    assert sets[False].within(training) or sets[False].value < training, (sets[False], training)
+    sized by the training gradient, with power. Without the peak rule it is not flat: it rejects the peak rule's exponent
+    (with power against the training one) and stays at or below the exponent derived for that lr, an upper bound on a
+    change (the exponents are worst-case readings, `solve.evaluate` without `Assumptions.propagation`)."""
+    means, peak, training = _first_step_means(quantity)
+    assert means[True].within(peak) and means[True].rejects(training, at=peak), (means[True], peak, training)
+    assert means[False].rejects(peak, at=training), (means[False], peak, training)
+    assert means[False].value <= training, (means[False], training)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("quantity", ["embed", pytest.param("W_r", marks=pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason=f"measured 0.47, derived 1.0: the bound is not attained ({FINDING})"))])
+def test_the_unpeaked_first_sgd_step_attains_the_derived_exponent(quantity):
+    means, _, training = _first_step_means(quantity)
+    assert means[False].within(training), (means[False], training)
 
 
 @pytest.mark.slow

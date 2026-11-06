@@ -11,16 +11,19 @@ Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3
 `Assumptions.depth_tied` records the structurally derived selector (the residual ops of tied streams); `residual.py` and
 `solve._tied_gradient_gains` apply the selected stated policy to changes and tied-weight gradients.
 """
+import functools
+from dataclasses import replace
+
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles, solve
-from tensor_engine.solve import DerivationError
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles
+from tensor_engine.solve import DerivationError, evaluate
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
 from tests.patching import patch_depth_coherence
 from tests.cached import copied
 from tests import slope_null
-from tests.slope_null import SETS
+from tests.slope_null import SEEDS_PER_SET, SETS
 
 HALF = Mono.of(depth="-1/2")
 ONE_VECTOR = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, or "
@@ -271,42 +274,81 @@ def test_an_explicit_depth_tied_assumption_overrides_the_derived_one():
 
 # ----- measured on the executor (experiments/tied_blocks.py): the sums the tie makes coherent ------------------------------
 
-def _approaches(measure, depths, derived, other):
-    """``measure(first_seed, seeds)`` over ``depths`` for SETS seed sets approaches ``derived`` (`approaches`)."""
-    slope_null.approaches([measure(3 * k, 3) for k in range(SETS)], depths, derived, other)
+FINDING = "docs/findings_log.md 2026-11-06 T-2 group 2 slopes off their exponents"
 
 
-# finding: the tied stack's sum at branch L^-1/2 (which has no stable parameterization) grows with slope 0.50, 0.52, 0.53,
-# 0.54 between depths 2, 4, 8, 16, 32 (se 0.007): away from the coherent reading's 1/2 as the stream grows
-GROWS_PAST = pytest.mark.xfail(strict=True, reason="slope moves away from the coherent reading's exponent with depth")
+@functools.cache
+def _forward_curves(alpha, tied):
+    from experiments.tied_blocks import forward_sum
+    return [forward_sum(alpha, tied, SEEDS_PER_SET, SEEDS_PER_SET * k) for k in range(SETS)]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("alpha, tied", [("-1", False), ("-1", True), ("-1/2", False), ("-1/2", True)])
+def test_measured_forward_sum_of_tied_branches_rejects_the_other_reading(alpha, tied):
+    """(a) The forward sum of the L branches' writes at init (RMS of final stream - stream input, depth 2 .. 32): its last
+    slope along depth rejects the other coherence reading (random when tied, coherent otherwise, `residual._tied`) with
+    power."""
+    from experiments.tied_blocks import DEPTHS, sum_exponent
+    last = slope_null.windows(_forward_curves(alpha, tied), DEPTHS)[-1]
+    derived, other = sum_exponent(alpha, tied), sum_exponent(alpha, not tied)
+    assert last.rejects(other, at=derived), (last, derived, other)
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("alpha, tied", [("-1", False), ("-1", True), ("-1/2", False),
-                                         pytest.param("-1/2", True, marks=GROWS_PAST)])
-def test_measured_forward_sum_of_tied_branches_is_coherent(alpha, tied):
-    """(a) The forward sum of the L branches' writes at init (RMS of final stream - stream input, depth 2 .. 32): its slope
-    along depth is the derived one (a coherent sum when tied, a random one otherwise, `residual._tied`) and rejects the
-    other reading with power."""
-    from experiments.tied_blocks import DEPTHS, forward_sum, sum_exponent
-    _approaches(lambda first, seeds: forward_sum(alpha, tied, seeds, first), DEPTHS, sum_exponent(alpha, tied),
-                sum_exponent(alpha, not tied))
+                                         pytest.param("-1/2", True, marks=pytest.mark.xfail(
+                                             strict=True, raises=AssertionError,
+                                             reason=f"drifts 0.50 -> 0.54 past the coherent 1/2 ({FINDING})"))])
+def test_measured_forward_sum_of_tied_branches_is_the_derived_exponent(alpha, tied):
+    """The last slope along depth is within the band of the derived exponent (coherent when tied, random otherwise)."""
+    from experiments.tied_blocks import DEPTHS, sum_exponent
+    last = slope_null.windows(_forward_curves(alpha, tied), DEPTHS)[-1]
+    assert last.within(sum_exponent(alpha, tied)), last
+
+
+@functools.cache
+def _gradient_curves(alpha):
+    from experiments.tied_blocks import gradient_accumulation
+    return [gradient_accumulation(alpha, SEEDS_PER_SET, first_seed=SEEDS_PER_SET * k) for k in range(SETS)]
+
+
+def _coherent_gradient_gain(alpha):
+    """The engine's gain of the tied W_q's gradient over one layer's: the derivation of the tied stack evaluated with its
+    blocks read as one vector, over the same at the independent reading."""
+    graph = M.deep_transformer(branch_scale=Mono.of(depth=alpha), tied_depth=True)
+    d = derive_for(M.deep_transformer(branch_scale=Mono.of(depth=alpha)), ADAM, init_independent_of=("depth",))
+
+    def grad(tied):
+        e = evaluate(graph, d.scales, replace(d.assumptions, depth_tied=tied), d.evaluated_factors)
+        return e.params["W_q"].grad
+    return float((grad(tuple(roles.depth_tied_residuals(graph))) - grad(())).get("depth"))
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("alpha", ["-1", "-1/2"])
-def test_measured_tied_gradient_accumulation(alpha):
-    """(b) The tied W_q's gradient over one untied layer's (depth 2 .. 32): its slope along depth is the engine's gain
-    (`solve._tied_gradient_gains`, coherent for the tied stack it derives). Where the layers' inputs are near-identical
-    (branch L^-1: the stream is dominated by what precedes the writes) the coherent reading holds; where the writes dominate
-    (L^-1/2) the accumulation is the CLT sum the engine's coherent reading over-states: stated
-    (`Derivation.stated`), not derived."""
-    from experiments.tied_blocks import DEPTHS, gradient_accumulation
-    graph = M.deep_transformer(branch_scale=Mono.of(depth=alpha), tied_depth=True)
-    gain = {how: float(solve._tied_gradient_gains(graph, Assumptions(depth_tied=residuals))["W_q"].get("depth"))
-            for how, residuals in (("coherent", tuple(roles.depth_tied_residuals(graph))), ("independent", ()))}
-    measure = lambda first, seeds: gradient_accumulation(alpha, seeds, first_seed=first)    # noqa: E731
-    if alpha == "-1":
-        _approaches(measure, DEPTHS, gain["coherent"], gain["independent"])
-    else:
-        _approaches(measure, DEPTHS, gain["independent"], gain["coherent"])
+def test_measured_tied_gradient_accumulation_is_bounded_by_the_coherent_gain(alpha):
+    """(b) The tied W_q's gradient over one untied layer's (depth 2 .. 32): the engine's coherent gain bounds its last slope
+    along depth from above (the tied stack is read as one vector, stated in `Derivation.stated`), and the slope is above 0.
+    At branch L^-1 the layers' inputs are near-identical and the bound is attained; where the writes dominate (L^-1/2) it
+    is the CLT sum, below the bound (finding)."""
+    from experiments.tied_blocks import DEPTHS
+    last = slope_null.windows(_gradient_curves(alpha), DEPTHS)[-1]
+    coherent = _coherent_gradient_gain(alpha)
+    assert last.rejects(0.0, at=coherent), (last, coherent)
+    assert last.value <= coherent or last.within(coherent), (last, coherent)
+
+
+@pytest.mark.slow
+def test_measured_tied_gradient_accumulation_attains_the_coherent_gain_at_inverse_depth():
+    from experiments.tied_blocks import DEPTHS
+    last = slope_null.windows(_gradient_curves("-1"), DEPTHS)[-1]
+    assert last.within(_coherent_gradient_gain("-1")), last
+
+
+@pytest.mark.slow
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"CLT, not coherent: L^0.49 ({FINDING})")
+def test_measured_tied_gradient_accumulation_is_not_coherent_at_inverse_sqrt_depth():
+    from experiments.tied_blocks import DEPTHS
+    last = slope_null.windows(_gradient_curves("-1/2"), DEPTHS)[-1]
+    assert last.within(_coherent_gradient_gain("-1/2")), last

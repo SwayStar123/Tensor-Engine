@@ -52,7 +52,7 @@ from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
 from tensor_engine.validate import SMALL_SIZES, compare, expected_quantities, gate, measure, powered_seeds
 from tests import references as ref
-from tests.slope_null import converges
+from tests import slope_null
 from tests.cached import cache, copied
 
 F_ = Fraction
@@ -350,17 +350,17 @@ def test_routed_member_effective_positions_has_the_conditional_single_token_regi
 ])
 def test_engine_effective_positions_follow_the_exact_conditional_law_asymptotically(rates):
     """The engine's max(0, p + k - n) exponent is the large-T slope of the exact effective count 2/pi / E^2: the exact
-    law's log-slope over each factor-4 window approaches it, its distance falling at every window (or zero: the law is exactly a power there)."""
+    law's log-slope over successive factor-4 windows extrapolates (Aitken) to it, within the extrapolation's remainder."""
     op = _op_of(_minimal_routed_positions().along(rates), "expert")
     engine = float(_positions(op).get("t"))
-    distance, scales = [], (16.0, 64.0, 256.0, 1024.0, 4096.0)
     exact = []
-    for t in scales:
+    for t in (16.0, 64.0, 256.0, 1024.0, 4096.0):
         positions, k = round(op.attrs["positions"].value({"t": t})), op.attrs["support"].value({"t": t})
         n = op.attrs["support_over"].size.value({"t": t})
         exact.append(2 / math.pi / _signed_mean(positions, k / n) ** 2)
-    distance = [abs(math.log(b / a) / math.log(4) - engine) for a, b in zip(exact, exact[1:])]
-    assert converges(distance), (engine, distance)
+    slopes = [math.log(b / a) / math.log(4) for a, b in zip(exact, exact[1:])]
+    limit, remainder = slope_null.limit(slopes)
+    assert abs(limit - engine) <= remainder, (engine, slopes, limit, remainder)
 
 
 @pytest.mark.parametrize("positions", [Mono.of(positions=1), Mono()], ids=["growing_positions", "fixed_positions"])

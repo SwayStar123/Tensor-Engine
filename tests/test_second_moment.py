@@ -7,8 +7,8 @@ import pytest
 import torch
 
 from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, Assignment, Chain, Mono, derive_for, parameterize
-from tensor_engine.assumptions import Coherence
-from tensor_engine.rules import aligned_gain
+from tensor_engine.assumptions import Structure
+from tensor_engine.rules import update_gains
 from tensor_engine.calculus import (BLOCK_SECOND_MOMENT, FACTORED_SECOND_MOMENT, Elementwise, SecondMoment,
                                     executed_transforms)
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -19,7 +19,7 @@ from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.relative import Relative, started_matrices
 from tensor_engine.update_norms import UPDATE_CLIPPING, Clipped
-from tests.slope_null import SETS, approaches
+from tests.slope_null import SEEDS_PER_SET, SETS, approaches
 
 BETAS = (0.9, 0.99)
 FACTORED = Elementwise(power=2, moment="factored")
@@ -139,14 +139,19 @@ def test_unresolved_blocks_do_not_execute():
 USES = (2, 8, 32, 64)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("transform", [FACTORED, Elementwise(moment="rows"), Elementwise()], ids=lambda t: t.moment)
 def test_normalised_sum_over_uses_is_diluted_like_a_sign_step(transform):
-    """The "sign" structure's gain law max(n - P/2, n/2) (exponents) for each estimator, measured on the executed first
-    step: G = sum over P independent uses of delta_u x_u^T with n = 16 P^2 inputs (n^2 / P >> n, the offsets falling
-    with P), and the RMS gain of the step on a use's own input, over the n inputs it sums, falls like P^-1/2: the slope
-    between successive P over independent seed sets approaches the sum's independent gain (`rules.sum_gains`: the step
-    is normalised by the sum's size) and rejects the aligned one with power."""
-    rows, seeds = 128, 4
+    """The sign structure's gain law (`rules.update_gains`, claims.SIGN_UPDATE_COHERENCE) for each estimator, measured on
+    the executed first step: G = sum over P independent uses of delta_u x_u^T, n inputs, the RMS gain of the step on the
+    uses' inputs along P. The law is max(n - P/2, n/2) in exponents, a coherent part n / P^(1/2) beside an O(sqrt n)
+    fluctuation, which is the larger only when n >> P: along n = 16 P^2 (n^2 / P >> n, the fluctuation's share 1 / (4 P^(1/2))
+    falling with P) the exponent is 3/2 against the aligned structure's 2. The slope between successive P, over independent
+    seed sets, is within the law's band and rejects the aligned one with power."""
+    rows, seeds = 128, SEEDS_PER_SET
+    ray = {"t": 1}
+    exponent = {how: max(float(g.at(ray)) for g in update_gains(Mono.of(t=2), Mono.of(t=1), how, positions=Mono.of(t=1)))
+                for how in (transform.structure, Structure.ALIGNED)}
 
     def gains(first):
         gen = torch.Generator().manual_seed(first)
@@ -158,11 +163,10 @@ def test_normalised_sum_over_uses_is_diluted_like_a_sign_step(transform):
                 x = torch.randn(p, n, generator=gen, dtype=torch.double)
                 step = transform.execute(delta.T @ x, {}, 1, (0.0, 0.99), 1e-300)
                 squares.append(((step @ x.T).pow(2).mean() / x.pow(2).mean()).item())
-            out.append(math.sqrt(sum(squares) / seeds) / n)
+            out.append(math.sqrt(sum(squares) / seeds))
         return out
 
-    gain = {how: -float(aligned_gain(Mono.of(uses=1), how).get("uses")) for how in Coherence}
-    approaches([gains(5 + k) for k in range(SETS)], USES, gain[Coherence.INDEPENDENT], gain[Coherence.ALIGNED])
+    approaches([gains(5 + k) for k in range(SETS)], USES, exponent[transform.structure], exponent[Structure.ALIGNED])
 
 
 @pytest.mark.parametrize("vocab", [64, 256, 1024])

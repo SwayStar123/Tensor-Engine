@@ -12,9 +12,8 @@ import pytest
 from experiments.propagation_pair import READINGS, slopes
 from tensor_engine import ADAM, SGD
 from tensor_engine.model_zoo import models as M
-from tensor_engine.rules import Channel
 from tests import slope_null
-from tests.slope_null import SETS
+from tests.slope_null import SEEDS_PER_SET, SETS
 
 pytestmark = pytest.mark.slow
 
@@ -90,10 +89,7 @@ def test_tied_blocks_add_their_propagated_changes_coherently_and_independent_one
     sum `sum_exponent`: at branch L^-1/2 the independent stack stays O(1) and the tied stack grows like L^1/2: the stated
     policy selects a coherent prop sum (`rules.depth_coherence`) from the structurally derived tie
     (`roles.depth_tied_streams`) and says the tied alpha = 1/2 stack has no stable parameterization
-    (`tests/test_depth_tied.py`). Its slope approaches the derived exponent as the depth grows."""
-    from experiments.tied_blocks import DEPTHS, response, sum_exponent
-
-    def exponent(tied):
-        return max(0.0, sum_exponent(alpha, tied, Channel.PROP))
-    slope_null.approaches([response(alpha, tied, 2, first_seed=2 * k) for k in range(SETS)], DEPTHS, exponent(tied),
-                          exponent(not tied))
+    (`tests/test_depth_tied.py`). Its slope along depth, extrapolated, is the derived exponent."""
+    from experiments.tied_blocks import DEPTHS, response, response_exponent
+    curves = [response(alpha, tied, SEEDS_PER_SET, first_seed=SEEDS_PER_SET * k) for k in range(SETS)]
+    slope_null.approaches(curves, DEPTHS, response_exponent(alpha, tied), response_exponent(alpha, not tied))

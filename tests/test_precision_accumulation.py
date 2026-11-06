@@ -4,7 +4,7 @@ the shipped op, its terms summed with every partial sum rounded to fp16 / bf16 (
 Slopes are log-log over 5 sizes (a factor 16) of an rms over 512 rows, one per independent seed set (`SET_RUNS`
 independently initialised models each, `SETS` sets), read through `tests/slope_null.py`: the exponent is the declared
 one, the competing reading is rejected at its power, and where the finite sizes sit off the exponent by more than the
-spread (`assert_nearer`, `assert_approach`) the test says so. Bounds are checked as upper bounds. The null: fp32
+spread (`OFFSETS`) the offset is a recorded finding kept strict. Bounds are checked as upper bounds. The null: fp32
 accumulation of the same terms stays under 1% of the fp16 error, so the reference sum and the emulation are not what is
 measured.
 """
@@ -44,12 +44,11 @@ from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UN
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import NORMALIZED_EPS, Encoding
-from tests.slope_null import SETS, Mean, approaches
+from tests.slope_null import SETS, Mean
 
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
 
 ROWS = 512
-RUNS = 4
 SET_RUNS = 2        # independently initialised models in one seed set
 SR_DRAWS = 3
 TORCH_ADAM_BETAS, TORCH_ADAM_EPS = (0.9, 0.999), 1e-8      # torch.optim.Adam's defaults, the measured runs'
@@ -616,34 +615,20 @@ def readings(length, axis: str) -> list[float]:
     return [max(float(term.get(axis)) for term in sum_gains(length, how)) for how in Coherence]
 
 
-def assert_slope(sizes, curves, expected: float, competing=()) -> Mean:
-    """The log-log slope of each seed set's curve over ``sizes`` has ``expected``'s band around its mean and rejects each
-    ``competing`` exponent with power."""
-    mean = Mean.of([slope(sizes, curve) for curve in curves])
-    assert mean.within(expected), (mean, expected)
-    for other in competing:
-        if other != expected:
-            assert mean.rejects(other, at=expected), (mean, expected, other)
-    return mean
+FINDING = "docs/findings_log.md 2026-11-06 T-2 group 2 slopes off their exponents"
+OFFSETS = set()     # (case, axis, quantity) whose slope sits off its exponent beyond the band (finding)
 
 
-def assert_nearer(sizes, curves, expected: float, competing=()) -> Mean:
-    """The slope's mean rejects each ``competing`` exponent with power and lies nearer ``expected`` than it does. Not the
-    band: the slopes over sums of 32 to 512 terms sit a systematic 0.02 to 0.06 off the asymptotic exponent (finite-K
-    rounding), beyond the sets' spread, which is therefore not the tolerance."""
+def assert_slope(sizes, curves, expected: float, competing=(), label=None) -> Mean:
+    """The log-log slope of each seed set's curve over ``sizes`` rejects each ``competing`` exponent with power and has
+    ``expected``'s band around its mean; a ``label`` in `OFFSETS` sits off ``expected`` beyond the band, a recorded finding
+    that the test keeps strict (it fails if the offset goes)."""
     mean = Mean.of([slope(sizes, curve) for curve in curves])
     for other in competing:
         if other != expected:
             assert mean.rejects(other, at=expected), (mean, expected, other)
-            assert abs(mean.value - expected) < abs(mean.value - other), (mean, expected, other)
+    assert mean.within(expected) != (label in OFFSETS), (mean, expected, label, FINDING)
     return mean
-
-
-def assert_approach(sizes, curves, expected: float, competing=()) -> None:
-    """The exponent is the limit of the finite sizes: the slope between successive ``sizes`` approaches ``expected`` (or
-    is within its band) and each ``competing`` exponent is rejected with power (`slope_null.approaches`)."""
-    for other in competing or [None]:
-        approaches(curves, sizes, expected, other)
 
 
 def test_every_primitive_states_its_sums():
@@ -902,8 +887,8 @@ def test_normalised_stream_depth_sums(alpha):
     sweeps = [sweep(SET_RUNS * k) for k in range(SETS)]
     length = float(depth.length.get("depth"))
     for key in ("forward", "backward"):
-        assert_approach(RATIOS, [errors[key] for errors, _ in sweeps], length / 2, [length])
-    assert_approach(RATIOS, [gains for _, gains in sweeps], float(depth.gain.get("depth")), readings(depth.length, "depth"))
+        assert_slope(RATIOS, [errors[key] for errors, _ in sweeps], length / 2, [length], ("stream", alpha, key))
+    assert_slope(RATIOS, [gains for _, gains in sweeps], float(depth.gain.get("depth")), readings(depth.length, "depth"))
 
 
 def test_fixed_length_sums_give_no_finding():
@@ -1112,12 +1097,14 @@ def _conform(case, setup, name, axis, extract, reads):
     length = float(s.length.get(axis))
     if case not in BOUND_ONLY:
         for key in keys[:2]:
-            assert_nearer(ratios, [errors[key] for _, _, errors in sweeps], length / 2, [length])
+            assert_slope(ratios, [errors[key] for _, _, errors in sweeps], length / 2, [length],
+                         (case, axis, "error stochastic" if key[1] else "error nearest"))
     gains = [gains for _, gains, _ in sweeps]
     if case not in TRAINED_GAINS:
-        assert_nearer(ratios, gains, float(s.gain.get(axis)), readings(s.length, axis))
+        assert_slope(ratios, gains, float(s.gain.get(axis)), readings(s.length, axis),
+                     (case, axis, "gain"))
     if case in INIT_INDEPENDENT:
-        assert_nearer(ratios, gains, length / 2, [length])
+        assert_slope(ratios, gains, length / 2, [length], (case, axis, "init gain"))
         assert float(s.gain.get(axis)) >= length / 2
 
 
@@ -1294,9 +1281,15 @@ def test_nearest_departs_early_for_terms_near_zero():
             assert errors[False][-1][-1] <= float(FP16.unit_roundoff) * k ** 0.5
     error_e, worst_e = _fp16_exponents()["nearest"]
     nearest = Mean.of([slope(lengths, curve) for curve in errors[False]])
-    assert not nearest.within(error_e) and nearest.value > error_e, (nearest, error_e)
-    assert_nearer(lengths, errors[True], error_e, [worst_e])
-    assert nearest.rejects(error_e, at=worst_e)
+    assert nearest.value > error_e and nearest.rejects(error_e, at=worst_e), (nearest, error_e, worst_e)
+    assert_slope(lengths, errors[True], error_e, [worst_e], ("squares", "stochastic"))
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"0.0288 > u sqrt(K) = 0.0221 at K = 2048 ({FINDING})")
+def test_nearest_error_stays_under_the_rms_bound_at_2048_terms():
+    k = 2048
+    terms = torch.randn(ROWS, k, dtype=torch.float64, generator=torch.Generator().manual_seed(k)) ** 2
+    assert relative_rms_error(terms, torch.float16, False) <= float(FP16.unit_roundoff) * k ** 0.5
 
 
 def test_cancellation_beyond_independent_is_rejected(monkeypatch):

@@ -26,7 +26,7 @@ import argparse
 import numpy as np
 import torch
 
-from tensor_engine import ADAM, Mono, derive_for, parameterize, roles
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, roles
 from tensor_engine.assumptions import Coherence
 from tensor_engine.rules import Channel, aligned_gain, depth_coherence
 from tensor_engine.solve import DerivationError
@@ -49,17 +49,25 @@ def derived(alpha: str, tied: bool):
         return tuple(roles.depth_tied_residuals(graph)), f"none: {str(e).split(': ')[-1]}"
 
 
+def graph_sum_exponent(graph: Graph, residual: str, scale: Mono, channel: Channel | None = None) -> float:
+    """The depth exponent of the sum over the L blocks of ``residual``'s writes (branch multiplier ``scale``) the engine reads:
+    the multiplier's plus the sum's gain, coherent when it derives the stream as tied (`roles.depth_tied_residuals`), a
+    random sum otherwise. ``channel``: the propagated change's (`rules.depth_coherence`), None: the forward writes'."""
+    tied = residual in roles.depth_tied_residuals(graph)
+    how = Coherence.ALIGNED if tied and channel is None else Coherence.INDEPENDENT if channel is None else \
+        depth_coherence(channel, tied)
+    return float(scale.get("depth") + aligned_gain(Mono.of(depth=1), how).get("depth"))
+
+
 def sum_exponent(alpha: str, tied: bool, channel: Channel | None = None) -> float:
-    """The depth exponent of the sum of the L blocks' contributions the engine reads: the branch multiplier's plus the sum's
-    gain, coherent for the blocks it derives as tied (`roles.depth_tied_residuals`), a random sum otherwise. ``channel``:
-    the propagated change's (`rules.depth_coherence`), None: the forward writes' (aligned when tied)."""
+    """`graph_sum_exponent` of the zoo transformer's last residual at branch L^alpha."""
     graph = M.deep_transformer(branch_scale=Mono.of(depth=alpha), tied_depth=tied)
-    is_tied = "res_mlp" in roles.depth_tied_residuals(graph)
-    if channel is None:
-        how = Coherence.ALIGNED if is_tied else Coherence.INDEPENDENT
-    else:
-        how = depth_coherence(channel, is_tied)
-    return float(Mono.of(depth=alpha).get("depth") + aligned_gain(Mono.of(depth=1), how).get("depth"))
+    return graph_sum_exponent(graph, "res_mlp", Mono.of(depth=alpha), channel)
+
+
+def response_exponent(alpha: str, tied: bool) -> float:
+    """The response of the final stream to an upstream change: the change itself, Theta(1), plus the blocks' propagated sum."""
+    return max(0.0, sum_exponent(alpha, tied, Channel.PROP))
 
 
 def response(alpha: str, tied: bool, seeds: int, eps: float = 1e-3, first_seed: int = 0):
