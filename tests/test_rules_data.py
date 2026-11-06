@@ -134,8 +134,8 @@ def test_derivation_diagnostics_reach_the_export():
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
     data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
-    assert data["diagnostics"] == ["parameter W_unused does not affect the loss"]
-    assert load_rules(data).diagnostics == ("parameter W_unused does not affect the loss",)
+    assert data["diagnostics"] == ["parameter W_unused does not reach the loss"]
+    assert load_rules(data).diagnostics == ("parameter W_unused does not reach the loss",)
 
 
 @pytest.mark.parametrize("optimizer,training,field,expected", [

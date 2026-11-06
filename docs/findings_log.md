@@ -55,12 +55,15 @@ still at its init scale (`TRANSIENT_PROPAGATION`), not this part.
 TP sweep F9: `topk_moe` (sigmoid gates renormalised over k = 1 selected expert) read its router's gradient exactly zero
 while the engine derived an lr (45 rows). The weight s_e / s_e is the constant 1, so the scores' gradient cancels for
 any N (in floats a rounding residue, `exact cancellation`); k = N > 1 normalised is live (only the scores' scale is
-invisible). `Route.invariance` now gives the scores `ALL` when k is fixed at base 1 (`route.constant_weight`), and a
-tensor the loss ignores carries no gradient in onset and in the derivation (`onset.loss_ignored`): the router gets no
-rule ("does not affect the loss", as behind a stop-gradient) and the executors refuse it. The zoo model now weights
-by the gates themselves (MSSP's, `docs/papers/moe_mss.md`; μP-MoE's top-k of a softmax is unnormalised too); its router
-rules, hence the paper comparisons, are unchanged. Left on it: step-1 `delta gate/scores` r^0 vs TP n^-1/2 (the
-transient orders read the steady propagation share), and a no-gradient parameter keeps an LP update variable.
+invisible). `Route.invariance` gives the scores `ALL` where its (projected) k is fixed at 1 (`route.constant_weight`);
+a tensor the loss ignores carries no gradient in onset and the derivation (`onset.loss_ignored`). A parameter the loss
+reads but no gradient reaches (this router, a stop-gradient or detached use: `onset.untrained`) is held at its init
+like a frozen one: init rule, no update variable, no lr. TP then agrees on every row (SGD, Adam, Muon). A reference
+k = 1 with k growing is an issue; where k does not grow on some axis (moe_block's old reference, experts ray) the
+router has no single rule and derive refuses, so moe_block's reference is now `MOE_BASE`'s k = 2. The zoo model now
+weights by the gates themselves (MSSP's, `docs/papers/moe_mss.md`; μP-MoE's top-k of a softmax), with the same router
+rules; Complete-μE renormalises, so its comparison runs at a reference k = 2 (same rules). Left: on the unnormalised
+model, step-1 `delta gate/scores` r^0 vs TP n^-1/2 (transient orders read the steady propagation share).
 
 ## 2026-11-06 — A feature reduction's coherence is per summed dim; the engine reads it for all of them
 

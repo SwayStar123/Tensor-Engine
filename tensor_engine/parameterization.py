@@ -134,7 +134,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     exposures = parameter_exposures(d.graph)
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
-               if r.param.trainable and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
+               if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
     for name, r in coupled.items():
         if training is None:
             raise ValueError(f"{name}: gradient-coupled L2 requires batch/duration training assumptions")
@@ -146,7 +146,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         alpha = gauge.multiplier(r)
         shape = " x ".join(dim.name for dim in r.param.shape)
         init = None if r.sigma is None else r.sigma - alpha
-        if not r.param.trainable:
+        if r.mu is None:                    # frozen, or untrained (`onset.untrained`): its init only
             rules[name] = Rule(name, shape, alpha, init, None, None, None, None, None,
                                exposure=exposures[name], role=roles[name], plain_step=False)
             continue

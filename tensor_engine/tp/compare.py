@@ -611,7 +611,7 @@ def init_gradient_shifts(graph, derivation, init_derivation, optimizer) -> dict:
     from .limits import Linear
     geometry, out = param_geometry(graph), {}
     for name, p in graph.params.items():
-        if not p.trainable or name not in derivation.params or name not in init_derivation.params:
+        if name not in derivation.params or name not in init_derivation.params or derivation.params[name].mu is None:
             continue
         if not isinstance(optimizer.transform_for(p, geometry[name]).limit_rule(), Linear):
             continue

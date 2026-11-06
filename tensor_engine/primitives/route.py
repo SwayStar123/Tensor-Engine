@@ -75,6 +75,11 @@ def top_base(op: Op) -> Fraction:
     return op.attrs["exposure_constant"] * op.inputs[0].dims[0].base_size
 
 
+def constant_weight(op: Op) -> bool:
+    """A normalised route over k = 1 at every size of its (projected) graph: its weight s_e / s_e is the constant 1."""
+    return op.attrs["normalize"] and op.attrs["top"] == ONE and top_base(op) == 1
+
+
 def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
     """What the route's reading of the trained uses upstream rests on, by their update structure (`rules.update_gains`
     splits only a sign update into coherent and own parts; an aligned one is coherent by assumption): a routed
@@ -265,13 +270,18 @@ class Route(Primitive):
                 missing.append(over.name)
             raise ValueError(f"route {name}: exact reference size is required for dimensions {', '.join(missing)}")
         exposure = _exposure(name, k, over, support_base)
-        # a normalised weight over k = 1 at every size (fixed, base 1; held on a projection `Graph.along`) is 1
         out = graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
-                        normalize=normalize, constant_weight=normalize and k == ONE and support_base == 1,
-                        factor=scale, base_scale=base_scale, free_axes=free_axes,
+                        normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes,
                         exposure_scale=exposure.scale, exposure_constant=exposure.constant)
         refresh_routed_support(graph)
         return out
+
+    def issues(self, op):
+        if op.attrs["normalize"] and op.attrs["top"] != ONE and top_base(op) == 1:
+            return (f"route {op.output.name}: k = 1 at the reference renormalises the weight to 1, so the router gets "
+                    "no gradient there (nor along any axis k does not grow with) and its base constants cannot be "
+                    "tuned at the reference; declare a reference k >= 2",)
+        return ()
 
     def local_along(self, op, dim, index):
         return dim != op.inputs[0].dims[0]          # sums over its group's members
@@ -294,7 +304,7 @@ class Route(Primitive):
         # a small change keeps the selection: a per-position factor on the scores leaves normalised weights
         # s_e / sum s unchanged and scales unnormalised ones (so the output), one on the values scales the output; a
         # single selected member's normalised weight s_e / s_e is the constant 1, so the scores pass no gradient
-        if op.attrs["constant_weight"]:
+        if constant_weight(op):
             return [ALL, passes(out, {SCALE})]
         return [passes(out, {SCALE}) | ({SCALE} if op.attrs["normalize"] else set()), passes(out, {SCALE})]
 
@@ -314,7 +324,7 @@ class Route(Primitive):
         return [z[1], not op.attrs["normalize"] and z[0]], None
 
     def changes(self, op, d, z0, z1, dp, pz0):
-        return (d[0] and not z1[1] and not op.attrs["constant_weight"]) or d[1]     # dw v1 + w0 dv
+        return (d[0] and not z1[1] and not constant_weight(op)) or d[1]     # dw v1 + w0 dv
 
     def init_parity(self, op, xs, sweep):
         # the selection and the weights are a generic (non-odd) function of the scores
@@ -676,9 +686,10 @@ def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool
     g = Graph(positions=positions)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
-    # base sizes 1: the exact exposure constant k/N is for the unit reference point
-    experts = g.dim("experts", base_size=1, experts=1, granularity=1)
-    topk = g.dim("topk", base_size=1, granularity=1)
+    # the reference point is `MOE_BASE`'s: exposure constant k / N = 2 / 4, and k >= 2 so the renormalised router
+    # has a gradient there (`Route.issues`)
+    experts = g.dim("experts", base_size=MOE_BASE["experts"], experts=1, granularity=1)
+    topk = g.dim("topk", base_size=MOE_BASE["topk"], granularity=1)
     shared_ff = g.dim("shared_ff", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")
