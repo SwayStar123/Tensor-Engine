@@ -6,6 +6,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-06)
 
+An EMA of gap (B/D)^a sets lr ∝ (B/D)^((1+a)/2) for sign-like readouts (measured −0.785 vs −3/4 at a = 1/2), (B/D)^1/2 for a normalised linear one (Adam) and B^1/2 (B/D)^(1/2+a) for heavy ball; Lion's class follows its readout (fixed β1, slow β2: (B/D)^1/2) ([findings log](findings_log.md#2026-11-06--an-ema-clock-between-fixed-and-slow-sets-the-lr-through-its-accumulated-covariance-lions-β1-decides-its-class)).
+
 SCG (arXiv 2603.21191) agrees with the engine's slow class on lr·wd ∝ 1/steps and fixed wd (at the paper's own fixed-memory point the engine refuses, A10); its momentum clock B·D^-2/3 is a worst-case-bound choice for a fixed problem, the engine's slow B/D a trajectory-matching one; on frozen quadratics the engine's clock is consistent with the measured optimum in its weak-force family (B = 1) and neither is in a fixed problem (≈ B^1/2 K^-1/2 at B = 1, T^0.18 on the paper's BS ∝ T^2/3 ray), with Lion's estimator bias measured ([findings log](findings_log.md#2026-11-05--scgs-batch-rules-against-the-engine-decay-and-lr-powers-agree-the-momentum-clock-does-not)).
 
 The theory fuzzer (2026-11-04) finds learned position tables' gradients at seq^-1 (engine seq^0), slow-memory lr rules
@@ -483,6 +485,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [The shipped quintic Newton-Schulz is not monotone; the exact polar factor is](findings_log.md#2026-11-06--the-shipped-quintic-newton-schulz-is-not-monotone-the-exact-polar-factor-is)
+- [An EMA clock between fixed and slow sets the lr through its accumulated covariance; Lion's β1 decides its class](findings_log.md#2026-11-06--an-ema-clock-between-fixed-and-slow-sets-the-lr-through-its-accumulated-covariance-lions-β1-decides-its-class)
 - [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)
 - [Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed](findings_log.md#2026-11-06--under-held-selections-far-seed-trimming-cuts-nothing-it-and-the-full-mean-tier-are-removed)

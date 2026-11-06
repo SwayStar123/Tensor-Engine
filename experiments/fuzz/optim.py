@@ -12,7 +12,7 @@ after K steps fitted by a parabola in log c around its argmin, with a seed boots
 along the path, so the slope of log c* is the residual (`Slope.residual`), tested against a band selected on
 heavy-ball SGD's closed form (`closed_form`, `calibration`).
 
-Run: python -m experiments.fuzz.optim {fuzz,cases,power,calibrate,held-out} (JSON to --out).
+Run: python -m experiments.fuzz.optim {fuzz,cases,grades,power,calibrate,held-out} (JSON to --out).
 """
 from __future__ import annotations
 
@@ -20,15 +20,19 @@ import argparse
 import json
 from collections import Counter
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 
-from experiments.fuzz.calibration import (ONE_STEP_FACTORS, ONE_STEP_SEEDS, calibrated_band, held_out_rates,
-                                          power_curve, select_inflation)
+from experiments.fuzz.calibration import (CALIBRATION, ONE_STEP_FACTORS, ONE_STEP_SEEDS, calibrated_band,
+                                          held_out_rates, power_curve, select_inflation)
 from experiments.fuzz.chains import build, describe, refusal, shrink_chain, sweep
+from experiments.fuzz.closed_form import exact_residuals
 from experiments.fuzz.graphs import OPTIMIZERS
 from experiments.fuzz.optimum import FAMILY, FUZZ_STEPS, SCALE_UP, SEEDS, Band, compare, holm, slope
-from experiments.fuzz.quadratic import Condition, Quadratic, engine_exponent
-from tensor_engine.calculus import Chain, Elementwise, Orthogonal
+from experiments.fuzz.quadratic import Condition, Quadratic, engine_exponent, path_exponent
+from tensor_engine import Mono
+from tensor_engine.calculus import Chain, Elementwise, Identity, MemoryClocks, Orthogonal
+from tensor_engine.sde import H
 
 
 @dataclass(frozen=True)
@@ -43,6 +47,9 @@ class Case:
     claimed: float | None           # its exponent along the path's variable
     factors: tuple[int, ...] = (1, 2, 4)
     seeds: int = SEEDS
+    betas: tuple[float, float] | None = None    # base betas (None: the memory class's, `class_betas`)
+    planted: dict[str, Mono] | None = None      # betas' planted exponents along the path (the engine has no rule)
+    rivals: tuple[float, ...] = ()              # other classes' exponents the measurement must reject
 
 
 def named_cases() -> tuple[Case, ...]:
@@ -69,10 +76,72 @@ def named_cases() -> tuple[Case, ...]:
     )
 
 
+EMA_GAP = Fraction(1, 2)       # a in 1 - beta ~ (B/D)^a: between fixed memory (0) and slow (1)
+SLOW_MEMORY = 8                # a slow beta2's 1 / (1 - beta2) is the base run's steps over this
+
+
+def lemma4_lr(alpha: Fraction, u: Fraction, noise_power: int) -> Mono:
+    """p15 Lemma 4 (4.6), unverified: lr = s_B^-1 h^r with r = (1 + alpha)/2 - u, h = B/D, alpha the accumulated
+    covariance exponent, u the update's fluctuation grade in h and s_B = B^(-noise_power/2) its batch-noise scale.
+    Provisional: typed per case until `sde.schedule` derives alpha from the executed filter."""
+    return Mono.of(batch=Fraction(noise_power, 2)) + H * ((1 + alpha) / 2 - u)
+
+
+def _clocked(a: Fraction, steps: int) -> tuple[MemoryClocks, tuple[float, float], dict[str, Mono]]:
+    """Both betas on the clock (B/D)^a from 1 - beta = steps^-a: the chain's declared clocks, base betas, planted path."""
+    beta = 1 - steps ** -float(a)
+    return MemoryClocks(H * a, H * a), (beta, beta), {"one_minus_betas": H * a}
+
+
+def grade_cases(a: Fraction = EMA_GAP, steps: int = SCALE_UP * FUZZ_STEPS, seeds: int = SEEDS) -> tuple[Case, ...]:
+    """An EMA of gap 1 - beta ~ (B/D)^a (alpha = a, docs/research/optimizer_calculus.md): sign after it (u = 0),
+    Adam's numerator over a concentrated sqrt(v) (linear, u = a/2) and heavy ball (linear with gain (1 - beta)^-1:
+    u = -a/2, noise power 1), each also judged against its rivals; the chain declares the clock, so the engine
+    refuses. Lion with beta1 = 1/2 fixed and beta2 slow: its argument's alpha = min(2 a1, a2) = 0 (p15 (7.20)).
+    """
+    clocks, betas, planted = _clocked(a, steps)
+    zero, one = Fraction(0), Fraction(1)
+    # (name, transform, u, noise power, rival (alpha, u)s: the fixed and slow classes', or the sign rule for Adam)
+    readouts = (("sign", Elementwise(damped=False, memory_class="slow"), zero, 0, ((zero, zero), (one, zero))),
+                ("adam", Elementwise(memory_class="slow"), a / 2, 0, ((a, zero),)),
+                ("heavy-ball sgd", Identity(memory_class="slow"), -a / 2, 1, ((zero, zero), (one, -one / 2))))
+    kinds = ("fixed_batch", "fixed_tokens")
+    clocked = tuple(
+        Case(f"ema gap (B/D)^{a}, {name}", Chain(transform, f"{name}_ema", memory_clocks=clocks), Quadratic(), kind,
+             steps, f"p15 (4.6) with alpha = {a}, u = {u}: lr ~ {lemma4_lr(a, u, power)}",
+             float(path_exponent(lemma4_lr(a, u, power), kind)), seeds=seeds, betas=betas, planted=planted,
+             rivals=tuple(float(path_exponent(lemma4_lr(alpha, v, power), kind)) for alpha, v in rivals))
+        for name, transform, u, power, rivals in readouts for kind in kinds)
+    lion = tuple(
+        Case("lion, beta1 fixed, beta2 slow", OPTIMIZERS["lion"], Quadratic(), kind, steps,
+             f"p15 (4.6), (7.20) with alpha = 0: lr ~ {lemma4_lr(Fraction(0), Fraction(0), 0)}",
+             float(path_exponent(lemma4_lr(Fraction(0), Fraction(0), 0), kind)), seeds=seeds,
+             betas=(0.5, 1 - SLOW_MEMORY / steps), planted={"one_minus_beta2": H},
+             rivals=(float(path_exponent(lemma4_lr(Fraction(1), Fraction(0), 0), kind)),))
+        for kind in kinds)
+    return clocked + lion
+
+
+def grade_null(a: Fraction = EMA_GAP, steps: int = SCALE_UP * FUZZ_STEPS) -> tuple[Band, list[dict]]:
+    """The detector's band at the planted clock (`calibrated_band`'s null moved there): the largest |estimator limit -
+    (4.6)| of heavy ball's closed form over `CALIBRATION` and both paths, with the exact optima's slopes."""
+    clocks, betas, planted = _clocked(a, steps)
+    chain = Chain(Identity(memory_class="slow"), "heavy_ball_ema", memory_clocks=clocks)
+    rows = []
+    for quad in CALIBRATION:
+        for kind in ("fixed_tokens", "fixed_batch"):
+            exact = exact_residuals(chain, quad, kind, Condition(1, steps), mutant=planted, base_betas=betas)
+            predicted = float(path_exponent(lemma4_lr(a, -a / 2, 1), kind))
+            rows.append({"quad": repr(quad), "path": kind, "predicted": predicted, "exact": exact.exact,
+                         "estimate": exact.estimate})
+    return Band(((steps, max(abs(r["estimate"] - r["predicted"]) for r in rows)),)), rows
+
+
 def run_case(case: Case, band: Band) -> dict:
     """A case's measurement judged against the engine's exponent (under both input readings) and the claim."""
     base = Condition(1, case.steps)
-    found = slope(case.chain, case.quad, case.kind, base, seeds=case.seeds, factors=case.factors)
+    found = slope(case.chain, case.quad, case.kind, base, seeds=case.seeds, factors=case.factors, mutant=case.planted,
+                  base_betas=case.betas)
     relative, relative_reason = engine_exponent(case.chain, case.quad, case.kind, base, factors=case.factors,
                                                 base_relative=True)
 
@@ -89,7 +158,8 @@ def run_case(case: Case, band: Band) -> dict:
             "engine_base_relative_reason": relative_reason, "boundary": found.boundary,
             "degenerate": found.degenerate, "claim": case.claim, "measured": found.measured,
             "ci": (lo + shift, hi + shift), "engine_verdict": judge(found.predicted),
-            "engine_base_relative_verdict": judge(relative), "claim_verdict": judge(case.claimed)}
+            "engine_base_relative_verdict": judge(relative), "claim_verdict": judge(case.claimed),
+            "rival_verdicts": [judge(r) for r in case.rivals]}
 
 
 def fuzz(seed: int, attempts: int, band: Band, *, steps: int = FUZZ_STEPS, seeds: int = SEEDS,
@@ -147,12 +217,16 @@ def _write(out: Path, name: str, data) -> None:
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("fuzz", "cases", "power", "calibrate", "held-out"):
+    for name in ("fuzz", "cases", "grades", "power", "calibrate", "held-out"):
         command = sub.add_parser(name)
         command.add_argument("--out", type=Path, default=Path("results/fuzz/optim"))
         if name == "fuzz":
             command.add_argument("--seed", type=int, required=True)
             command.add_argument("--attempts", type=int, required=True)
+        if name == "grades":
+            command.add_argument("--gap", type=Fraction, default=EMA_GAP)
+            command.add_argument("--steps", type=int, default=SCALE_UP * FUZZ_STEPS)
+            command.add_argument("--seeds", type=int, default=SEEDS)
         if name in ("calibrate", "held-out"):
             command.add_argument("--repeats", type=int, default=12 if name == "calibrate" else 3)
     args = parser.parse_args(argv)
@@ -161,6 +235,11 @@ def main(argv=None) -> None:
         _write(args.out, f"fuzz_{args.seed}", fuzz(args.seed, args.attempts, band))
     elif args.command == "cases":
         _write(args.out, "cases", [run_case(c, band) for c in named_cases()])
+    elif args.command == "grades":
+        null, exact = grade_null(args.gap, args.steps)
+        rows = [run_case(c, null) for c in grade_cases(args.gap, args.steps, args.seeds)]
+        name = f"grades_{args.gap.numerator}-{args.gap.denominator}_{args.steps}_{args.seeds}"
+        _write(args.out, name, {"band": null.by_steps, "heavy_ball_exact": exact, "rows": rows})
     elif args.command == "power":
         _write(args.out, "power", power_curve(sgd, band))
     elif args.command == "calibrate":

@@ -14,6 +14,20 @@ cubic step, with an increasing scalar map, has <M, J M> = −21/800 (p9 Lemma 11
 have a negative symmetric Jacobian eigenvalue at random 3x3 points; no normalised Newton-Schulz polynomial is offered as
 monotone. `Orthogonal(orthogonaliser="exact_polar")` runs the SVD polar factor; `Transform.monotonicity` records each.
 
+## 2026-11-06 — An EMA clock between fixed and slow sets the lr through its accumulated covariance; Lion's β1 decides its class
+
+p15 Lemma 4's balance r = (1+α)/2 − u (unverified answer; the balance checked by hand), α the readout filter's
+accumulated-covariance exponent, measured through the shipped `EngineOptimizer` on the frozen quadratic (`python -m
+experiments.fuzz.optim grades`, 16 seeds, K0 = 128, null moved to the planted clock on heavy ball's closed form). At
+1 − β ∝ (B/D)^1/2: sign K^−0.785 [−0.855, −0.715] (predicted −3/4; the fixed −1/2 and slow −1 rejected), Adam K^−0.530
+(−1/2: a normalised linear readout ignores α; the sign rule rejected), heavy ball K^−1.030 (−1); along B +0.79, +0.48,
++1.52 (0.75, 0.5, 1.5). Lion with β1 = 0.5 fixed and β2 slow measures (B/D)^1/2 (K^−0.545), not the slow class's B/D:
+its argument is dominated by the fresh gradient, α = min(2a1, a2) = 0. a = 1/4 and 3/4 agree but separate only one
+rival each. At K0 = 512 with 64 seeds sign keeps an excess (+0.06 along B, a mismatch against the 0.023 band) that
+Adam, heavy ball and Lion do not show; open. The engine refuses every intermediate clock and has no class for that
+Lion. p15 §7's certificates prove ODE limits (lr ∝ 1/K at fixed force), not the weak-force diffusion limit the
+fixed-memory rule needs; that stays stated. Note: `docs/research/optimizer_calculus.md` (task 79).
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never
