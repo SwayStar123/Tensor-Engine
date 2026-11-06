@@ -1,11 +1,8 @@
 import Mathlib.MeasureTheory.Function.ConvergenceInMeasure
 import Mathlib.MeasureTheory.Function.ConditionalExpectation.Basic
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-<<<<<<< ours
 import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
-=======
 import Mathlib.MeasureTheory.Function.UniformIntegrable
->>>>>>> theirs
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import TensorEngine.Proofs.Readouts.UniformLimits
 
