@@ -28,8 +28,8 @@ SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of e
 # crossover law has no leading term, and the rate at which they fail one whose law holds (each split equally between
 # the models' runs, then over a run's fits: `judge`)
 ERROR_RATE = 0.05
-# PROTOCOL 1a.1, both models: five, so a mixed row's second-order law (`law_drops`) keeps two lack-of-fit df; other
-# widths, or a CPU run: a CPU check, not the gate
+# PROTOCOL 1a.1, both models: five, so a mixed row of one gap reads to third order with one lack-of-fit df
+# (`law_drops`); other widths, or a CPU run: a CPU check, not the gate
 WIDTHS = (128, 256, 512, 1024, 2048)
 STEPS = 10    # PROTOCOL 1a.1
 PILOT_SEEDS = range(101, 104)    # PROTOCOL 1a.1: the pilot's seeds, disjoint from the gate's 1..count
@@ -238,8 +238,8 @@ def low_side(e, power, drops, ratios, seeds):
     its degrees of freedom (a decay the law cannot carry, e.g. one slower than its dropped terms but still vanishing,
     fails it); and the largest cosine between the leading term and another over the ratios (near 1: barely separable,
     which the standard error carries). Unidentifiable (a reason, not a fit) without more widths than terms (no fit to
-    test) or with fewer than two seeds, or seeds that do not vary. A term the law omits (`law_drops`) that it cannot
-    carry raises F and biases a, so toward failing."""
+    test) or with fewer than two seeds, or seeds that do not vary. A term the law omits (`law_drops`) biases a with its
+    own sign, which is not derived, and enters F as far as the law cannot carry it."""
     exponents = [power * e, *(power * (e - drop) for drop in drops)]
     names = ["b"] if len(drops) == 1 else [f"b{i}" for i in range(1, len(drops) + 1)]
     law = f"RMS^{power:g} = a n^{exponents[0] + 0.0:g}" + "".join(f" + {b} n^{x + 0.0:g}"     # + 0.0: no -0
@@ -274,9 +274,10 @@ def row_law(reached):
     or (None, None, (), why it is undetermined, False). No crossover: direction None (two-sided). All lowering it:
     "lowers" (the slope is one-sided above the derived exponent), all raising it: "raises" (one-sided below); the law
     is their `Reach.law` terms joined, each a power-q sum, which they must share; ``mixed``: some reach is tied or a
-    gain-1 cycle (`Reach.mixed`), so the row's law is read to second order (`law_drops`, `crossover.PATH_MIX`). A
-    crossover of a claim that is not an identity, one moving it both ways, one whose coefficient is not derived (each
-    with its `Reach.why`), both directions, or laws of different powers leave it undetermined."""
+    gain-1 cycle (`Reach.mixed`), so the row's law is read to the order its widths identify (`law_drops`,
+    `crossover.PATH_MIX`). A crossover of a claim that is not an identity, one moving it both ways, one whose
+    coefficient is not derived (each with its `Reach.why`), both directions, or laws of different powers leave it
+    undetermined."""
     if not reached:
         return None, None, (), None, False
     not_identity = [str(r.crossover) for r in reached if r.crossover.kind != "identity"]
@@ -305,16 +306,25 @@ def row_law(reached):
 
 
 def law_drops(gaps, mixed, widths):
-    """(the drops of a row's `low_side` law, its order): ``gaps`` (`row_law`), the first order; for a ``mixed`` row
-    (`crossover.PATH_MIX`) also every second-order drop g_i + g_j not among them, the smallest first, as many as leave
-    one lack-of-fit df at ``widths`` widths. Order 2 where every second-order drop is kept, else 1. Approximation: a
-    row not mixed omits the cross terms g_i + g_j of crossovers acting on it multiplicatively (each decays faster than
-    its factors' terms); an omitted term biases toward failing (`low_side`)."""
+    """(the drops of a row's `low_side` law, its order, why it is undetermined or None): ``gaps`` (`row_law`), order 1;
+    for a ``mixed`` row (`crossover.PATH_MIX`) the nonnegative integer combinations of the gaps of orders 1..K, by order
+    then value, K the highest order whose whole term set leaves one lack-of-fit df at ``widths`` widths; K < 2 is
+    undetermined. Approximation: a row not mixed omits the cross terms g_i + g_j of crossovers acting on it
+    multiplicatively; an omitted term biases a with its own sign, which is not derived (`low_side`)."""
     if not mixed:
-        return tuple(gaps), 1
-    second = sorted({g + h for i, g in enumerate(gaps) for h in gaps[i:]} - set(gaps))
-    kept = second[:max(widths - 2 - len(gaps), 0)]
-    return tuple(sorted((*gaps, *kept))), 2 if len(kept) == len(second) else 1
+        return tuple(gaps), 1, None
+    drops, layer, order = [], {0}, 0
+    while True:
+        layer = {d + g for d in layer for g in gaps}
+        new = sorted(layer - set(drops))
+        if len(drops) + len(new) + 2 > widths:
+            break
+        drops += new
+        order += 1
+    if order < 2:
+        return (), order, (f"its {widths} widths do not identify the second order of its path mix, where a mix first "
+                           "departs from a pure power (`crossover.PATH_MIX`)")
+    return tuple(drops), order, None
 
 
 def slope_holds(direction, measured, derived, tolerance):
@@ -334,11 +344,11 @@ def criteria(arm, derivation, widths, rms, steps):
     within SLOPE_TOLERANCE of e; lowering it, at most SLOPE_TOLERANCE above e and, below, their law fitted
     (`low_side`, to the order `law_drops` reads, recorded as the fit's ``order``) with its leading coefficient
     significantly positive (`judge`); raising it, the mirror (at least SLOPE_TOLERANCE below e; the law's power is
-    negative). A quantity without a single derived exponent (missing, an
-    Envelope, Undetermined, not finitely evaluable, resting on a rule requirement violated along width,
-    `Derivation.unsound_along`), measured across a crossover of its exponent (`Derivation.crossed_along`: past a
-    "below" one, the rank reading's, or before an "above" one of alternatives), whose crossovers leave it undetermined
-    (`row_law`), or whose law is unidentifiable, is undetermined: it does not pass, and its measured slope is still
+    negative). A quantity without a single derived exponent (missing, an Envelope, Undetermined, not finitely
+    evaluable, resting on a rule requirement violated along width, `Derivation.unsound_along`), measured across a
+    crossover of its exponent (`Derivation.crossed_along`: past a "below" one, the rank reading's, or before an "above"
+    one of alternatives), whose crossovers leave it undetermined (`row_law`), whose mix its widths do not identify
+    (`law_drops`), or whose law is unidentifiable, is undetermined: it does not pass, and its measured slope is still
     reported (None only where the RMS is zero). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
     requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
     SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
@@ -390,7 +400,8 @@ def criteria(arm, derivation, widths, rms, steps):
         measured = float(np.polyfit(np.log(ratios), np.log(ys), 1)[0]) if all(y > 0 for y in ys) else None
         direction, power, gaps, _, mixed = laws[key]
         reached = reach.get(key, ())
-        drops, order = law_drops(gaps, mixed, len(widths))
+        drops, order, unidentified = law_drops(gaps, mixed, len(widths))
+        reason = reason or unidentified
         fits = [] if reason or direction is None else [
             {**low_side(check.engine, float(power), [float(g) for g in drops], ratios,
                         [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))]),

@@ -152,9 +152,12 @@ CYCLE_RATE = Stated(
 PATH_MIX = Stated(
     "crossover path mix",
     "A tied or cyclic row (`Reach.mixed`) is a mix of paths reading the claim with coefficients 0, kappa, 2 kappa, ... "
-    "and nonnegative weights not derived. It is read through RMS^q (q = p / kappa) to second order in the dropped "
-    "term's ratio, the first order at which a mix departs from a pure power; the third-order remainder and, at fewer "
-    "widths, the truncated second order are omitted: they enter the lack-of-fit F (biased toward failing).")
+    "and weights not derived, taken to be analytic in the dropped term's ratio u (a cycle's path weights must decay so "
+    "that their series converges). It is read through RMS^q (q = p / kappa) as a series in u to the highest order the "
+    "widths identify with a lack-of-fit df, at least the second, where a mix first departs from a pure power; the "
+    "remainder biases a with its own sign, which is not derived, and the lack-of-fit F carries what it can. A tie from "
+    "a hard min or max switching within the measured widths is not such a mix; the probe cannot tell it apart (stated, "
+    "not checked).")
 
 
 @dataclass(frozen=True)
@@ -223,8 +226,9 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
     down / up by `PROBE` of its gap and ``far`` with it lowered by the whole gap (each None: no row): None where none
     moves it (`CROSSOVER_PROBE`). The coefficient is the side that moves (a tie moves on one side only: ``tied``,
     `PATH_MIX`); where both move by different amounts (a breakpoint: the row carries both sides' terms, which one law
-    does not describe), it is not derived. ``diverging``: the raised sweep did not settle (`solve.PROBE_SWEEPS`) nor its hops grow
-    periodically (`CYCLE_RATE`): ``raised`` gives only the sign of the response, and the coefficient is not derived."""
+    does not describe), it is not derived. ``diverging``: the raised sweep did not settle (`solve.PROBE_SWEEPS`) nor
+    its hops grow periodically (`CYCLE_RATE`): ``raised`` gives only the sign of the response, and the coefficient is
+    not derived."""
     if base is None or None in (lowered, raised, far):
         if (base, lowered, raised, far) == (None,) * 4:
             return None
