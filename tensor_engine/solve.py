@@ -74,7 +74,8 @@ from .claims.core import claim_reads, claim_terms_used, claims_used, shifted
 from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
                           STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, Propagation,
-                          Stated, Structure, attained_divisors, previous_solve_fixed_point, readout_coherence)
+                          Stated, Structure, TRAINING_GRADIENT_LR, attained_divisors, previous_solve_fixed_point,
+                          readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -2250,7 +2251,9 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
                 if r.param.trainable and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
-                    read = d.param_stated.get(name, ()) + init_regimes.get(name, ())
+                    # a training gradient above the init one on some ray sizes the lr there: its reading is assumed
+                    lifted = () if r.grad.le(r.grad_init) else (TRAINING_GRADIENT_LR,)
+                    read = d.param_stated.get(name, ()) + init_regimes.get(name, ()) + lifted
                     d.param_stated[name] = tuple(dict.fromkeys(read))
     from .onset import cancelled, onset
     zero = [name for name, value in (init or {}).items() if value == "zero"]     # with the graph's (`onset.zero_params`)

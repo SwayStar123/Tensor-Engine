@@ -328,6 +328,11 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "of the noise of the vector it multiplies; in training the two are correlated, which the aligned (training) "
     "reading takes as complete alignment")
 
+TRAINING_GRADIENT_LR = Stated(
+    "gradient-linear lr at the training gradient",
+    "an update linear in the gradient is sized by the training-scale gradient, above the init-scale one; "
+    "until training aligns the sum it sits below maximal by grad_init / grad")
+
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",
     "the values' gradient sum_k w_k g_k over a growing number of output gradients (a mix's targets, attention's "
