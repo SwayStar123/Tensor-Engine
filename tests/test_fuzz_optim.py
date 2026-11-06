@@ -192,6 +192,20 @@ def test_named_cases_run_end_to_end(band):
 
 
 @pytest.mark.slow
+def test_an_ema_clock_between_fixed_and_slow_follows_p15_lemma_4():
+    """p15 (4.6) at the readout's alpha (docs/research/optimizer_calculus.md), judged on heavy ball's closed-form null at
+    the planted clock: the engine has no rule, the measured exponent is (4.6)'s and the fixed and slow classes' are
+    rejected. The exponents come from `optim.lemma4_lr` with alpha typed per case: provisional until `sde.schedule`
+    derives alpha from the executed filter, which then replaces them."""
+    band, _ = optim.grade_null()
+    for case in optim.grade_cases():
+        row = optim.run_case(case, band)
+        assert row["engine"] is None, row
+        assert row["claim_verdict"] == "consistent", row
+        assert row["rival_verdicts"] and set(row["rival_verdicts"]) == {"mismatch"}, row
+
+
+@pytest.mark.slow
 def test_the_sd_inflation_is_the_one_calibration_selects(band):
     assert calibration.select_inflation(SGD, band, 12) == optimum.SD_INFLATION
 
