@@ -118,17 +118,14 @@ def test_a_gather_at_indices_computed_from_the_input_is_refused():
      "index_add_ accumulates into a tensor that is not a fresh table of zeros"),
     (lambda self, h: _segments(self, h).scatter_add(0, self.varying, h[self.edges[0]]),
      "the index table differs along an axis besides 0"),
-    (lambda self, h: torch.zeros_like(h).index_add_(0, self.edges[1], h[self.edges[0]]),
-     "accumulates into zeros whose extent along axis 0 reads a runtime position extent"),
     (lambda self, h: h.new_zeros(NODES, 2 * h.shape[-1]).scatter_add(
         0, self.edges[1][:, None].expand(-1, h.shape[-1]), h[self.edges[0]])[:, :h.shape[-1]],
      "scatter_add into zeros whose shape off axis 0 is not its source's"),
     (lambda self, h: (self.adjacency - 0.1) @ h, "a position table needs finite nonnegative entries"),
 ])
 def test_maps_outside_the_fixed_table_rule_are_refused(body, message):
-    """A segment sum accumulates into fresh zeros of a fixed row count (zeros as long as a runtime extent would make
-    the model's rows follow it), of the source's extent off the summed axis, at one index per source position; a
-    signed table may cancel a coherent change."""
+    """A segment sum accumulates into fresh zeros of the source's extent off the summed axis, at one index per source
+    position; a signed table may cancel a coherent change."""
     class Refused(MessagePassing):
         def __init__(self, width):
             super().__init__(width)
@@ -139,6 +136,104 @@ def test_maps_outside_the_fixed_table_rule_are_refused(body, message):
 
     with pytest.raises(FrontendError, match=message):
         trace(Refused, EXAMPLES["TF"], (8, 16), {"x": "TF"})
+
+
+LIKE_NODES = {
+    "index_add": lambda h, edges: torch.zeros_like(h).index_add_(0, edges[1], h[edges[0]]),
+    "scatter_add": lambda h, edges: torch.zeros_like(h).scatter_add(
+        0, edges[1][:, None].expand(-1, h.shape[-1]), h[edges[0]]),
+}
+
+
+class LikeNodes(MessagePassing):
+    """A GCN as usually written: the segment sum's zeros take the node count from the runtime input."""
+
+    def __init__(self, width, aggregate):
+        super().__init__(width)
+        self.like = LIKE_NODES[aggregate]
+
+    def forward(self, x):
+        h = F.relu(self.lin(x))
+        return self.head(F.relu(self.lin2(self.like(h, self.edges))))
+
+
+@pytest.mark.parametrize("aggregate", LIKE_NODES)
+def test_zeros_sized_by_the_runtime_node_count_are_checked_at_execution(aggregate):
+    """The table has the traced node count of rows and the model the runtime one: the trace is the fixed-count
+    model's (same rules), and execution checks the two counts agree, failing loudly at another node count."""
+    traced = trace(lambda width: LikeNodes(width, aggregate), EXAMPLES["TF"], (8, 16), {"x": "TF"})
+    (table,) = [op for op in traced.graph.ops if op.kind == "position_reduce"]
+    assert table.attrs["rows_extent"] is not None and len(table.attrs["table"]) == NODES
+    fixed = _graph_trace("index_add")
+    for optimizer in (ADAM, MUON):
+        assert format_table(parameterize(derive_for(traced.graph, optimizer), optimizer)) == \
+            format_table(parameterize(derive_for(fixed.graph, optimizer), optimizer))
+    _check_at(LikeNodes(8, aggregate), (torch.randn(NODES, 4),), traced)
+    with pytest.raises(FrontendError, match=f"follow a runtime extent of {NODES + 2}, but the fixed table has {NODES} "
+                                            "rows"):
+        _check_at(LikeNodes(8, aggregate), (torch.randn(NODES + 2, 4),), traced)
+
+
+def _late_mask(x):
+    mask = torch.zeros(x.shape[1])
+    mask[6:] = 1.0      # past the traced 4 positions: a no-op as traced
+    return mask
+
+
+def _filled_mask(x):
+    mask = torch.zeros(x.shape[1])
+    mask.masked_fill_(torch.arange(x.shape[1]) >= 6, 1.0)
+    return mask
+
+
+def _added_mask(x):
+    mask = torch.zeros(x.shape[1])
+    mask.add_((torch.arange(x.shape[1]) >= 6).float())
+    return mask
+
+
+class Overwritten(nn.Module):
+    def __init__(self, width, body):
+        super().__init__()
+        self.body = body
+        self.inp = nn.Linear(3, width, bias=False)
+        self.out = nn.Linear(width, 5, bias=False)
+        self.act = nn.ReLU(inplace=True)
+        self.register_buffer("index", torch.tensor([0, 2, 1]))
+
+    def forward(self, x):
+        return self.out(self.body(self, x, self.inp(x)))
+
+
+def _overwritten_index(self, x, h):
+    index = self.index.clone()
+    index[0] = x.shape[1] - 1
+    return h[:, index]
+
+
+@pytest.mark.parametrize("body, writer", [
+    (lambda self, x, h: h + _late_mask(x)[None, :, None] * h, "setitem"),
+    (lambda self, x, h: h + _filled_mask(x)[None, :, None] * h, "masked_fill_"),
+    (lambda self, x, h: h + _added_mask(x)[None, :, None] * h, "add_"),
+    (_overwritten_index, "__setitem__"),
+    (lambda self, x, h: self.act(h) + h, "act"),      # nn.ReLU(inplace=True) also rewrites the residual
+])
+def test_a_value_written_in_place_while_read_elsewhere_is_refused(body, writer):
+    """FX records an in-place write as a node of its own, so other readers' edges carry the old value: a mask set past
+    the traced extent would be lowered as zero, an index table overwritten from the extent frozen as traced."""
+    with pytest.raises(FrontendError, match=rf"\({writer}\) writes in place while another node reads it"):
+        trace(lambda width: Overwritten(width, body), TOKENS, (8, 16), {"x": "BTF"})
+
+
+def test_an_in_place_write_no_other_node_reads_traces():
+    """A write to a fresh value no other node reads (the write's own result carries it on) is the out-of-place op."""
+    def written(self, x, h):
+        return self.act(h * 2.0)
+
+    plain = trace(lambda width: Overwritten(width, lambda self, x, h: F.relu(h * 2.0)), TOKENS, (8, 16), {"x": "BTF"})
+    traced = trace(lambda width: Overwritten(width, written), TOKENS, (8, 16), {"x": "BTF"})
+    assert [(op.kind, op.attrs) for op in traced.graph.ops] == [(op.kind, op.attrs) for op in plain.graph.ops]
+    _check_at(Overwritten(8, written), (torch.randn(2, 6, 3),), traced)
 
 
 def _table_op(table, axis=1):

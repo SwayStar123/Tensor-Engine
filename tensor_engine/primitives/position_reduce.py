@@ -6,11 +6,13 @@ import math
 from ..assumptions import Stated
 from ..capture import averaged
 from ..exponents import Mono, ONE
+from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
 from .base import POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled
 from ..rulelang import Attr, Need, linear_reduction
 from ..rulelang import semantics
 from .feature_reduce import reduction_sum
+from .offset import runtime_leaf
 
 SIZE = Need(Attr("size"), "attrs[size]")       # the reduced positions
 
@@ -172,6 +174,11 @@ class PositionReduce(Primitive):
 
     def run(self, op, xs, w, ctx):
         if op.attrs["operation"] == "table":
+            rows = op.attrs.get("rows_extent")      # a runtime extent the model sizes its output rows by
+            if rows is not None and count_value(rows, runtime_leaf(ctx)) != len(op.attrs["table"]):
+                raise ValueError(f"{op.output.name}: the model's output rows follow a runtime extent of "
+                                 f"{count_value(rows, runtime_leaf(ctx))}, but the fixed table has "
+                                 f"{len(op.attrs['table'])} rows (the traced count)")
             return _tabled(op, xs[0])
         fn = getattr(xs[0], op.attrs["operation"])
         return fn(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
