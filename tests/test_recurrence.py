@@ -22,6 +22,7 @@ from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, para
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
 from tensor_engine.errors import FrontendError
+from tensor_engine.exponents import mono_min
 from tensor_engine.solve import ORDER_SELECTION
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
@@ -432,10 +433,26 @@ def test_an_erasing_scan_whose_sequence_and_key_dim_grow_apart_is_refused():
     """No decay, erasure, seq and dk along different axes: the memory min(seq, dk) is an envelope, which one monomial
     memory cannot carry; a decay bounds it to Theta(1) and makes it a monomial again."""
     seq, key = Mono.of(seq=1), Mono.of(width=1)
-    with pytest.raises(ValueError, match="envelope .* one monomial memory"):
+    with pytest.raises(ValueError, match="an envelope.* one monomial memory"):
         _bare_scan(seq, key)
     assert _bare_scan(seq, key, decay=True).producer.attrs["memory"] == Mono()
     assert _bare_scan(seq, key, erase=False).producer.attrs["memory"] == seq
+    with pytest.raises(ValueError, match="an envelope.* one monomial memory"):       # declared, next to a decay
+        _bare_scan(seq, key, decay=True, memory=mono_min([seq, key]))
+
+
+@pytest.mark.parametrize("erase", [True, False])
+def test_without_a_decay_only_the_derived_memory_may_be_declared(erase):
+    """No decay: the memory is structural (the sequence, capped by the erasure horizon dk), so a declaration must be
+    the derived memory; next to a decay one may be declared (the decay -> 1 regime, `DeltaRule.issues`)."""
+    seq, key = n(2), n(1)
+    derived = _bare_scan(seq, key, erase=erase).producer.attrs["memory"]
+    assert derived == (key if erase else seq)
+    assert _bare_scan(seq, key, erase=erase, memory=derived).producer.attrs["memory"] == derived
+    for other in {Mono(), key, seq} - {derived}:
+        with pytest.raises(ValueError, match="memory is structural"):
+            _bare_scan(seq, key, erase=erase, memory=other)
+        assert _bare_scan(seq, key, erase=erase, decay=True, memory=other).producer.attrs["memory"] == other
 
 
 def test_a_declared_memory_above_the_sequence_is_refused():
@@ -988,34 +1005,46 @@ def test_init_moments_refuse_a_law_outside_their_premise():
     assert of(op).predict(op, xs, replace(ctx, seq_len=1)) == pytest.approx((math.sqrt(4) * 0.5, 0.2 * 0.5 * 0.3 * 0.5))
 
 
-# the measured slopes' finite-size gap to the memory exponent (stated): the geometric tail g^T of the erasure's
-# horizon, ~0.01 at the sizes below, and the band's resolution
-MEMORY_SIZES, MEMORY_RESOLUTION = 0.05, 0.05
+def _read_mean_squares(erase, T, n, runs, N, gen):
+    """Per run of N sequences, the output's mean square over every position: random unit keys, Gaussian q and v, beta
+    = 1, no decay (one batched scan)."""
+    k = F.normalize(torch.randn(runs * N, T, n, generator=gen, dtype=DT), dim=-1)
+    q, v = torch.randn(runs * N, T, n, generator=gen, dtype=DT), torch.randn(runs * N, T, 4, generator=gen, dtype=DT)
+    return (delta_rule(q, k, v, erase=erase) ** 2).reshape(runs, -1).mean(1).tolist()
 
 
-def _last_read_slope(erase, small, grown, ratio=4, runs=12, N=1000, seed=0):
-    """Per run, log_ratio of the last position's output mean square from (T, dk) ``small`` to ``grown`` (one of them
-    ``ratio``-fold). Random unit keys, Gaussian q and v, beta = 1, no decay."""
-    gen = torch.Generator().manual_seed(seed)
-
-    def mean_square(t, n):
-        k = F.normalize(torch.randn(N, t, n, generator=gen, dtype=DT), dim=-1)
-        q, v = torch.randn(N, t, n, generator=gen, dtype=DT), torch.randn(N, t, 4, generator=gen, dtype=DT)
-        return (delta_rule(q, k, v, erase=erase)[:, -1] ** 2).mean().item()
-    return [math.log(mean_square(*grown) / mean_square(*small), ratio) for _ in range(runs)]
+def _exact_mean_square(op, ctx, T, n):
+    """`DeltaRule.predict`'s mean square at the inputs of `_read_mean_squares` (exact for them): sum_t sum_(d < t) psi^d
+    / T."""
+    ctx = replace(ctx, seq_len=T, size=lambda dim, size=ctx.size: n if dim.name == "dk" else size(dim))
+    law = {"q": (1.0, 0.0), "k": (n ** -0.5, 0.0), "v": (1.0, 0.0), "beta": (1.0, 1.0), "decay": (1.0, 1.0)}
+    return of(op).predict(op, [law[slot] for slot in op.attrs["slots"]], ctx)[0] ** 2
 
 
-@pytest.mark.parametrize("axis, erase", [("seq", True), ("seq", False), ("width", True)])
-def test_the_derived_memory_is_the_measured_read_growth(axis, erase):
-    """The last position's read at init has mean square beta^2 sum_d g^d over the memory: along the sequence at a fixed
-    dk (T >> dk / (beta ||k||^2 (2 - beta ||k||^2)) = 4) an erasing scan saturates (memory fixed) and a non-erasing one
-    grows like T; at a fixed T << dk it does not grow with dk. The derived memory's exponent along the axis is the
-    measured slope within its band, and the other reading (exponent 1 - it) lies outside it (the check can fire)."""
-    grows = Mono.of(**{axis: 1})
-    memory = _bare_scan(grows if axis == "seq" else Mono(), Mono() if axis == "seq" else grows, erase=erase)
-    exponent = float(memory.producer.attrs["memory"].get(axis))
-    slopes = _last_read_slope(erase, (16, 4), (64, 4)) if axis == "seq" else _last_read_slope(erase, (4, 64), (4, 256))
-    mean, band = _mean_band(slopes, 1)
-    assert band < MEMORY_RESOLUTION, band
-    assert abs(mean - exponent) < MEMORY_SIZES + band, (mean, exponent, band)
-    assert abs(mean - (1 - exponent)) > MEMORY_SIZES + band, (mean, exponent, band)
+@pytest.mark.parametrize("axis, seq, key, erase, small, N", [
+    ("seq", Mono.of(seq=1), Mono(), True, (16, 4), 1000),         # saturates at the erasure horizon
+    ("seq", Mono.of(seq=1), Mono(), False, (16, 4), 1000),        # sums every position
+    ("width", Mono(), Mono.of(width=1), True, (4, 64), 1000),     # T << dk: the sequence bounds it
+    ("width", n(2), n(1), True, (64, 8), 50)],                    # seq = dk^2: the erasure horizon dk bounds it
+    ids=["erase-seq", "sum-seq", "erase-dk", "erase-seq-dk^2"])
+def test_the_derived_memory_is_the_measured_read_growth(axis, seq, key, erase, small, N):
+    """The read's mean square at init is the mean over positions of sum_(d < t) psi^d (`DeltaRule.predict`, exact
+    here), measured at (T, dk) ``small`` and grown 4-fold along ``axis`` within the Student-t band. The derived memory's
+    exponent is the one the exact slope approaches along the ray (its gap to the slope shrinks below the measured
+    band within three more 4-fold steps), and the measured slope excludes every other reading: fixed, the sequence's,
+    the erasure horizon's."""
+    exponent = float(_bare_scan(seq, key, erase=erase).producer.attrs["memory"].get(axis))
+    step = tuple(4 ** float(m.get(axis)) for m in (seq, key))
+    grow = lambda size, k=1: tuple(round(s * f ** k) for s, f in zip(size, step))  # noqa: E731
+    op, ctx = _delta_op(erase, 4, 4)
+    exact = lambda size: _exact_mean_square(op, ctx, *size)  # noqa: E731
+    gen = torch.Generator().manual_seed(0)
+    measured = [_read_mean_squares(erase, *size, 12, N, gen) for size in (small, grow(small))]
+    for size, values in zip((small, grow(small)), measured):
+        mean, band = _mean_band(values, 3)
+        assert abs(mean - exact(size)) < band, (size, mean, exact(size), band)
+    slope, band = _mean_band([math.log(b / a, 4) for a, b in zip(*measured)], 3)
+    gaps = [abs(math.log(exact(grow(small, k + 1)) / exact(grow(small, k)), 4) - exponent) for k in range(4)]
+    assert all(b < a for a, b in zip(gaps, gaps[1:])) and gaps[-1] < band, (gaps, band)    # gaps[0]: measured sizes'
+    others = {0.0, float(seq.get(axis))} | ({float(key.get(axis))} if erase else set())
+    assert all(abs(slope - other) > band for other in others - {exponent}), (slope, exponent, band)
