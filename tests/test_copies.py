@@ -293,8 +293,9 @@ def test_sinkhorn_copy_backward_centers_only_the_source_axis(distinct_axes):
 
 
 @pytest.mark.parametrize("eps_scale", [Mono.of(width=-1), Mono.of(width=-2)])
-def test_positive_epsilon_sinkhorn_copy_backward_keeps_source_constant_cotangent(eps_scale):
-    """A finite positive-eps column step only suppresses, rather than annihilates, this cotangent."""
+def test_positive_epsilon_sinkhorn_copy_backward_scales_source_constant_cotangent_by_eps(eps_scale):
+    """A finite positive-eps column step only suppresses, rather than annihilates, this cotangent: at fixed size its
+    logit gradient is the eps scale times the cotangent (claims.SINKHORN_EXECUTED), not the whole gradient."""
     graph = Graph()
     streams = graph.dim("streams")
     projected = graph.sinkhorn(graph.input("logits", (streams, streams), encoding="dense"),
@@ -309,7 +310,7 @@ def test_positive_epsilon_sinkhorn_copy_backward_keeps_source_constant_cotangent
         op, [ONE], ONE, None, None, solve.Assumptions(),
         {("projected", "eps"): eps_scale}, sym)
 
-    assert grads[0] == ONE
+    assert grads[0] == eps_scale
     assert centered[0][streams.name] == eps_scale
 
 

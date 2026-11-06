@@ -2,7 +2,7 @@
 - **GA2 L-2b (2026-11-06).** Witness rows and the solver's forward classification cite ATTAINS keys by dataflow through
   one symbolic attribution (`attainment.Symbolic`); uncited rows 3202 -> 0.
 - **GA2 L-1b (2026-11-06).** Softplus' delta / backward claims state the executed ops: Lipschitz bound plus the
-  threshold's 2e-9 jump, no-straddle hypothesis for [dx], `Ops.softplusVjp` / `sqrtSoftplusVjp`, Link8 forward / delta /
+  threshold's 2e-9 jump, no-straddle hypothesis for [dx], `Ops.softplusVjp` / `sqrtSoftplusVjp`, Lean forward / delta /
   backward links; ms(softplus x) bound proved once, read by AbsInt.
 - **GA2 L-2 / L-3 / L-5 (2026-11-06).** Attainment rows no longer borrow other roles' entries; relu6, gelu_tanh,
   hardswish and sin forward cite new lower-moment claims (`Proofs/ActLower/Moments`) read by AbsInt. Pre-norm relu6 /
@@ -11,11 +11,30 @@
   resolver test for `used_by` references; stale sweep-cap and claim prose fixed.
 - **GA2 L-1 (2026-11-06).** Every claim the act rule reads states each routed activation's executed op (12 backward /
   Lipschitz conjuncts, relu6 / hardswish forward, `Ops.boundedDecay`, `Ops.softplus`).
+- **mHC depth against p21 (task 87, 2026-11-06).** Rules agree; depth-transferred Sinkhorn ε reads as ε = 0 (SGD
+  mixer lr L, Adam ε L^-1); Sinkhorn leakage and stream consensus stated.
+- **Generality audit group 4 (task 91, 2026-11-06).** GA2-P-2: the delta rule's memory is one structural rule,
+  min(sequence, decay horizon, erasure horizon ~ dk); a growing memory on an erasing scan is refused (fails
+  conformance). GA2-P-7: its init moments are exact under a stated law, erasure included, refusing a geometrically
+  growing state instead of capping the decay.
 - **Generality audit 2 (task 88, 2026-11-06).** Eight areas audited for what is hardcoded, narrower than its theory
   or resting on an avoidable assumption; ranked in `research/generality_audit.md`, with strict xfails
   (`tests/test_generality_audit_*.py`) for every reproducible rank 1–2 item.
   Decided (S-5): in the unit gauge every stored tensor is Θ(1) at all times; a weight with no init scale takes its
   multiplier from its trained scale (audit group 9 implements it).
+- **Accumulated covariance α and fixed-β certificates (task 79 items 2 and 4, 2026-11-06).** At the weak force
+  `sde.schedule` reads α off the readout's executed filter evaluated at symbolic betas (`symbolic_betas`; lr =
+  (B/D)^((1+α)/2) for sign); fixed Lion, sign, unit-line `Dual`, exact-polar Muon and intermediate clocks derive under
+  a stated certificate; the quintic stays Undetermined.
+- **Monotone orthogonaliser option (task 79 item 5, 2026-11-06).** `Orthogonal(orthogonaliser=...)`: the shipped quintic
+  (not monotone, witness) or the exact polar factor (monotone); every Muon hook and the TP limit read it.
+- **Per-state grade records (task 79 item 1, 2026-11-06).** `output_homogeneity` / `damping_homogeneity` replaced by
+  each transform's step and damped quantities over its states (`grades.py`); `sde` derives its moment split and the
+  dominant-eps reading from them, Newton-Schulz recorded literally.
+- **Beta clocks (task 79 item 3, 2026-11-06).** A declared clock's gap order in D/B (`GapOrder`: fixed, fast, slow,
+  beyond, off horizon) is reported beside the declared memory class; a gap growing along the run is rejected, and a
+  clock outlasting the run is refused only on an uncorrected running second moment. The rendering stays linear in
+  1 - beta, a stated convention (claim `sde_beta_clock`: -log beta within 1/beta of 1 - beta; findings 2026-11-06).
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
   hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
   the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations

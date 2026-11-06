@@ -121,7 +121,7 @@ def _op(g, kind):
 
 
 def test_memory_sum_reads_the_readout_claim(monkeypatch):
-    op = _op(_graph(memory=Mono.of(seq=1)), "delta_rule")
+    op = _op(_graph(memory=Mono.of(seq=1), erase=False), "delta_rule")
     xs = [W("-1/2"), W("-1/2"), Mono(), Mono(), Mono()]
     (before,) = rules.forward(op, xs, None, _Ctx())
     third = _with_terms(DELTA_RULE_READOUT_MOMENT, (DELTA_RULE_READOUT_MOMENT.terms[0],

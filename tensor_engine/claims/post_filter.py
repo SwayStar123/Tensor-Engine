@@ -70,7 +70,8 @@ RESPONSE_EXPONENT_ALGEBRA = Claim(
 
 SIGN_RESPONSE = Claim(
     name="post_filter_sign_response",
-    used_by="not yet consumed by the engine; analytic response identities only",
+    used_by=("cited by `sde.SIGN_SUSCEPTIBILITY` (the sign readout's closed-form susceptibility in the fixed-memory "
+             "certificate); no rule computes from it"),
     statement=("The Gaussian-CDF analytic response has derivative sqrt(2/pi)/s at zero. The explicit "
                "two-point average of sign(f+s) and sign(f-s) is zero for |f|<s and has derivative zero."),
     terms=(),

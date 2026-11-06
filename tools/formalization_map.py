@@ -138,7 +138,8 @@ ASSUMPTION_DISPOSITIONS = {
                               "step stays O(1) as b2 moves (false for a spike after zeros); proved for b1 = b2",
     "product change moments": "conditional modelling assumption, not proved: a product's change terms have ms "
                               "within constant factors of the factors' (no magnitude conspiracy)",
-    "post_moment_shared_damping": "conditional modelling assumption: one group eps serves the inner damping and the normaliser (min envelope); executed homogeneity checked",
+    "degenerate eigenbasis": "conditional modelling assumption — eigh's basis choice within a degenerate eigenspace re-mixes a per-coordinate normalisation by O(1); the mechanism is tested on an exact basis rotation",
+    "shared damping tracks the smallest quantity": "conditional modelling assumption — one group eps serves quantities of different scales (a post-moment's and its inner's, a graft's parts') and tracks the smallest (min envelope, on the width and the batch/duration sides); executed homogeneity checked",
     "relative step weight scale": "conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined",
     "second-moment blocks are dense": "conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested)",
     "sign_correlation_map": "approximation, not proved: the Sign-then-Newton-Schulz correlation map by universality",
@@ -185,12 +186,37 @@ ASSUMPTION_DISPOSITIONS = {
     "write/erasure path noncancellation": "conditional modelling assumption — the two gradient paths are bounded "
     "separately (dk^2 <= 2 (write^2 + erase^2)); their noncancellation is not derived",
     "loss reads every output entry": "diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
-    "centred fixed-memory response law": ("conditional transfer regime — the degree-q fixed-memory response and "
-                                          "matching laws are stated, not proved; `claims.SDE_FIXED_MEAN_RESPONSE`, "
+    "centred fixed-memory response law": ("conditional transfer regime — the readout's response and matching laws "
+                                          "(grades p_a, p_b, its filter's gain and squared-weight ratio) are "
+                                          "stated, not proved; `claims.SDE_FIXED_MEAN_RESPONSE`, "
                                           "`claims.SDE_FIXED_INTEGRATED_COVARIANCE` and `claims.SDE_FIXED_MATCHING` "
                                           "prove only their exponent arithmetic"),
     "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",
+    "fast-state diffusion limit": ("conditional transfer regime — a readout of a filter faster than the run converges "
+                                   "jointly with the parameters to a diffusion; pro answer p15 proves ODE limits at a "
+                                   "fixed force only, p16 the nondegenerate limit for sign and the exact polar factor "
+                                   "on a noisy quadratic only (both unverified)"),
+    "nondegenerate Gaussian innovations": ("conditional modelling assumption — iid Gaussian innovations with "
+                                           "lambda_min(Sigma) > 0 and a Lipschitz mean gradient, read by the "
+                                           "fixed-memory readout certificate"),
+    "sign susceptibility closed form": ("partly proved: `claims.SIGN_RESPONSE` proves only d/df [2 Phi(f/s) - 1] = "
+                                        "sqrt(2/pi)/s at 0; E sign(mu + R) = 2 Phi(mu/s) - 1 and the diagonal "
+                                        "Jacobian are stated, not formalised"),
+    "norm-gradient susceptibility": ("derived on paper, unreviewed (docs/research/optimizer_calculus.md); for the "
+                                     "exact polar factor pro answers p9 Theorem 10 and p16 Lemma 1.1, unverified; not "
+                                     "formalised"),
+    "Mehler covariance sandwich": ("derived on paper, unreviewed (docs/research/optimizer_calculus.md); the sign's "
+                                   "arcsine covariance is pro answer p16 (9.1), unverified; not formalised"),
+    "nonzero long-run covariance": ("conditional transfer regime — a fixed readout filter with a negative tap at the "
+                                    "executed betas (MARS-Lion's), or taps unchecked for want of them, loses Mehler's "
+                                    "lower bound, so its long-run covariance is stated nonzero"),
+    "sign monotone": ("proved on paper (an l1-norm subgradient), not formalised; read as data by the fixed-memory "
+                      "certificate"),
+    "unit lines monotone": ("proved on paper (the gradient of a convex smoothing of the line norms), not formalised; "
+                            "read as data by the fixed-memory certificate"),
     "coupled L2 force balance": "conditional modelling assumption, not proved: gradient-coupled L2 balances the mean force at the init parameter scale, assumed independent of batch and duration (slow and hybrid memory)",
+    "beta clock kept": ("transfer convention — each 1 - beta moves by its declared clock factor, -log beta within "
+                        "1/beta of it (claim sde_beta_clock); neither it nor beta^f is proved optimal"),
     "declared transform response": "conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived",
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
@@ -325,6 +351,13 @@ ASSUMPTION_DISPOSITIONS = {
                           "no RMS; the transform does not execute, so nothing checks the reading"),
     "orthogonal linear Newton-Schulz branch": ("conditional modelling assumption — a flat spectrum reaches the "
                                                "quintic's linear branch only at counted ranks far above a^(2K)"),
+    "exact polar unit spectrum": ("exact by linear algebra for the SVD polar factor (unit singular values on the "
+                                  "input's rank above the float rank cut), not formalised; no Lean op executes it"),
+    "exact polar factor monotone": ("proved on paper (a nuclear-norm subgradient; the executed rank cut's slack "
+                                    "bounded), not formalised; read as data by the fixed-memory certificate"),
+    "newton-schulz quintic not monotone": ("a refutation, not an assumption: an exact-rational witness and an "
+                                           "executed pair (tests/test_orthogonaliser.py); it says why no "
+                                           "monotone-map certificate covers the quintic"),
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
     "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",
@@ -388,6 +421,9 @@ ASSUMPTION_DISPOSITIONS = {
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
     "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
                           "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),
+    "one-sided gradient coefficients": ("conditional modelling assumption — the coefficients read from a gradient "
+                                        "no attained backward path reaches (an unattained claim or a zero-init "
+                                        "weight, `solve.unattained_gradients`) are one-sided"),
     "previous-solve fixed point": ("solver approximation, not proved — the final solve's `solve.Frozen` rows read "
                                    "saturation divisors and trained scales at the previous solve's value; the fixed "
                                    "point is self-consistent, not shown maximal or start-independent (todo P0.10 (b))"),
@@ -431,8 +467,19 @@ ASSUMPTION_DISPOSITIONS = {
     "finite Sinkhorn mixing with eps": ("reading under bounded sinkhorn logits — the eps-tightened column-defect "
                                         "variation from `claims.SINKHORN_EXECUTED`; the constant depends on the fixed "
                                         "iteration count"),
-    "fixed Sinkhorn iteration count": ("conditional modelling assumption — the copy defect eps C rho^(K-1) is read "
-                                       "fixed along every axis (an upper bound); C and rho < 1 are unproved"),
+    "fixed Sinkhorn iteration count": ("reading under bounded sinkhorn logits — at fixed K the copies' "
+                                       "source-constant logit cotangent is eps times a 4^K-type constant "
+                                       "(`claims.SINKHORN_EXECUTED`); K fixed along every axis is the assumption; "
+                                       "the executed contraction rho^(K-1) is unproved"),
+    "Sinkhorn leakage over depth": ("conditional transfer regime — per-block consensus retention from "
+                                    "`claims.SINKHORN_EXECUTED`'s column-sum bound; the K >= 2 cap n/(n+eps) "
+                                    "follows from its eps/(T+eps) defect floor with T < n after a row step; exact "
+                                    "for a copy-constant stream, leading order with disagreement"),
+    "uniform init mixing": ("conditional modelling assumption, not proved — the vanishing-logit mixing s J is "
+                            "gpt-6-pro p21 Lemma 4 (tested numerically on the executed op)"),
+    "stream consensus": ("conditional modelling assumption — the bounded gap's geometric memory is "
+                         "`claims.HYPER_STREAM_DEVIATION`; the leading-order reach of the mixer through the sums' "
+                         "defects is gpt-6-pro p21 Theorem 8, unproved (task 85)"),
     "Gaussian response not derived": ("conditional transfer regime — a fixed-memory transform's response claims "
                                       "under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests "
                                       "on the stated response law it names"),
@@ -466,8 +513,8 @@ ASSUMPTION_DISPOSITIONS = {
                                    "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
     "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
                                             "parameter (f, f' finite and nonzero there) is read as that parameter"),
-    "transform response degree": ("derived record — the centred response degree read from the executed homogeneity; "
-                                  "it feeds the stated centred fixed-memory response law"),
+    "transform response degree": ("derived record — the centred response degree read from the executed step's grade "
+                                  "(`grades.Expression`); it feeds the stated centred fixed-memory response law"),
     "two-moment dominance": ("conditional transfer regime — the first moment's dominance over the noise is compared "
                              "at the corners of stated axis ranges (`sde.TrainingScale.moments`), not between them"),
     "validation-only spectra": "validation input — measured spectra change diagnostic gains only; group constants use unprobed theory",
