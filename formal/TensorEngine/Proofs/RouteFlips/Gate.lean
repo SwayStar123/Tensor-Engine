@@ -469,17 +469,60 @@ theorem boundary_jump (C : Finset (Fin E)) (a b : Fin E) (ha : a ∉ C) (hb : b 
     (F : Fin E → V) (z : ℝ) (hsa : s a = z) (hsb : s b = z) :
     routed (insert b C) s F - routed (insert a C) s F =
       (Real.exp z / (∑ c ∈ C, Real.exp (s c) + Real.exp z)) • (F b - F a) := by
-  sorry
+  unfold routed
+  rw [← sum_subset (subset_univ (insert b C)), ← sum_subset (subset_univ (insert a C))]
+  · rw [sum_insert hb, sum_insert ha]
+    have hcommon : ∑ x ∈ C, gate (insert b C) s x • F x =
+        ∑ x ∈ C, gate (insert a C) s x • F x := by
+      apply sum_congr rfl
+      intro x hx
+      simp [gate, hx, ha, hb, hsa, hsb, sum_insert, add_comm]
+    rw [hcommon]
+    simp [gate, ha, hb, hsa, hsb, sum_insert, add_comm, smul_sub]
+  · intro e _ he
+    simp [gate, he]
+  · intro e _ he
+    simp [gate, he]
 
 /-- Lemma 5 (weight bounds): `0 < w ≤ 1/k` when every common score is at least `z`, and
 `e^{-B0}/k ≤ w` when the common scores exceed `z` by at most `B0 ≥ 0`. -/
 theorem boundary_weight_bounds (k : ℕ) (C : Finset (Fin E)) (hC : C.card + 1 = k) (s : Fin E → ℝ)
-    (z B0 : ℝ) (hB0 : 0 ≤ B0) :
+    (z B0 : ℝ) :
     0 < Real.exp z / (∑ c ∈ C, Real.exp (s c) + Real.exp z) ∧
       ((∀ c ∈ C, z ≤ s c) → Real.exp z / (∑ c ∈ C, Real.exp (s c) + Real.exp z) ≤ 1 / k) ∧
-      ((∀ c ∈ C, s c - z ≤ B0) →
+      ((0 ≤ B0 ∧ ∀ c ∈ C, s c - z ≤ B0) →
         Real.exp (-B0) / k ≤ Real.exp z / (∑ c ∈ C, Real.exp (s c) + Real.exp z)) := by
-  sorry
+  have hden : 0 < ∑ c ∈ C, Real.exp (s c) + Real.exp z :=
+    add_pos_of_nonneg_of_pos (sum_nonneg fun _ _ => (Real.exp_pos _).le) (Real.exp_pos _)
+  constructor
+  · exact div_pos (Real.exp_pos _) hden
+  constructor
+  · intro hge
+    have hsum : C.card * Real.exp z ≤ ∑ c ∈ C, Real.exp (s c) := by
+      simpa using sum_le_sum fun c hc => Real.exp_le_exp.mpr (hge c hc)
+    have hk : (k : ℝ) = C.card + 1 := by exact_mod_cast hC.symm
+    have hkpos : (0 : ℝ) < k := by rw [hk]; positivity
+    apply (div_le_div_iff₀ hden hkpos).2
+    rw [hk]
+    nlinarith [Real.exp_pos z]
+  · rintro ⟨hB0, hle⟩
+    have hkpos : (0 : ℝ) < k := by
+      rw [← hC]
+      positivity
+    have hsum : ∑ c ∈ C, Real.exp (s c) ≤ C.card * (Real.exp B0 * Real.exp z) := by
+      calc
+        _ ≤ ∑ c ∈ C, Real.exp (B0 + z) := sum_le_sum fun c hc =>
+          Real.exp_le_exp.mpr (by linarith [hle c hc])
+        _ = C.card * Real.exp (B0 + z) := by simp
+        _ = _ := by rw [Real.exp_add]
+    apply (div_le_div_iff₀ hkpos hden).2
+    rw [Real.exp_neg]
+    rw [inv_mul_eq_div]
+    apply (div_le_iff₀ (Real.exp_pos B0)).2
+    have hk : (k : ℝ) = C.card + 1 := by exact_mod_cast hC.symm
+    rw [hk]
+    have heB : 1 ≤ Real.exp B0 := by simpa using Real.exp_le_exp.mpr hB0
+    nlinarith [Real.exp_pos z, Real.exp_pos B0]
 
 /-- p22 (8): the exact finite-step single-swap flip, around the common experts' gate-weighted mean. -/
 theorem single_swap (C : Finset (Fin E)) (hC : C.Nonempty) (a b : Fin E) (ha : a ∉ C) (hb : b ∉ C)
@@ -489,7 +532,63 @@ theorem single_swap (C : Finset (Fin E)) (hC : C.Nonempty) (a b : Fin E) (ha : a
     routed (insert b C) s' F' - routed (insert a C) s' F' =
       (Real.exp (s' b) / (Z + Real.exp (s' b))) • (F' b - Fbar) -
         (Real.exp (s' a) / (Z + Real.exp (s' a))) • (F' a - Fbar) := by
-  sorry
+  dsimp
+  have hZpos : 0 < ∑ c ∈ C, Real.exp (s' c) :=
+    sum_pos (fun c _ => Real.exp_pos (s' c)) hC
+  have hZ : (∑ c ∈ C, Real.exp (s' c)) ≠ 0 := hZpos.ne'
+  unfold routed
+  rw [← sum_subset (subset_univ (insert b C)), ← sum_subset (subset_univ (insert a C))]
+  · rw [sum_insert hb, sum_insert ha]
+    simp only [gate, mem_insert, true_or, if_true, sum_insert, hb, ha, not_false_eq_true]
+    have hsimp (x : Fin E) :
+        ∑ c ∈ C, (if c = x ∨ c ∈ C then
+            Real.exp (s' c) / (Real.exp (s' x) + ∑ j ∈ C, Real.exp (s' j)) else 0) • F' c =
+          ∑ c ∈ C, (Real.exp (s' c) /
+            (Real.exp (s' x) + ∑ j ∈ C, Real.exp (s' j))) • F' c := by
+      apply sum_congr rfl
+      intro c hc
+      rw [if_pos (Or.inr hc)]
+    have hsum (x : Fin E) :
+        ∑ c ∈ C, (Real.exp (s' c) / (Real.exp (s' x) + ∑ j ∈ C, Real.exp (s' j))) • F' c =
+          (Real.exp (s' x) + ∑ j ∈ C, Real.exp (s' j))⁻¹ •
+            ∑ c ∈ C, Real.exp (s' c) • F' c := by
+      rw [Finset.smul_sum]
+      apply sum_congr rfl
+      intro c hc
+      rw [smul_smul]
+      congr 1
+      simp [div_eq_mul_inv, mul_comm]
+    rw [hsimp b, hsimp a, hsum b, hsum a]
+    have hbranch (x : Fin E) :
+        (Real.exp (s' x) / (Real.exp (s' x) + ∑ j ∈ C, Real.exp (s' j))) • F' x +
+            (Real.exp (s' x) + ∑ j ∈ C, Real.exp (s' j))⁻¹ •
+              ∑ c ∈ C, Real.exp (s' c) • F' c =
+          (Real.exp (s' x) / (∑ j ∈ C, Real.exp (s' j) + Real.exp (s' x))) •
+              (F' x - (∑ j ∈ C, Real.exp (s' j))⁻¹ •
+                ∑ c ∈ C, Real.exp (s' c) • F' c) +
+            (∑ j ∈ C, Real.exp (s' j))⁻¹ •
+              ∑ c ∈ C, Real.exp (s' c) • F' c := by
+      rw [smul_sub, smul_smul]
+      have hden : Real.exp (s' x) + ∑ j ∈ C, Real.exp (s' j) ≠ 0 :=
+        (add_pos (Real.exp_pos _) hZpos).ne'
+      have hratio : Real.exp (s' x) / (∑ j ∈ C, Real.exp (s' j) + Real.exp (s' x)) =
+          Real.exp (s' x) / (Real.exp (s' x) + ∑ j ∈ C, Real.exp (s' j)) := by
+        rw [add_comm]
+      rw [hratio]
+      have hcoef : (Real.exp (s' x) + ∑ j ∈ C, Real.exp (s' j))⁻¹ =
+          -(Real.exp (s' x) / (Real.exp (s' x) + ∑ j ∈ C, Real.exp (s' j)) *
+              (∑ j ∈ C, Real.exp (s' j))⁻¹) +
+            (∑ j ∈ C, Real.exp (s' j))⁻¹ := by
+        field_simp
+        ring
+      rw [hcoef]
+      module
+    rw [hbranch b, hbranch a]
+    abel
+  · intro e _ he
+    simp [gate, he]
+  · intro e _ he
+    simp [gate, he]
 
 /-- p22 (8), `k = 1`: the flip replaces one expert's output by the other's. -/
 theorem single_swap_top1 (a b : Fin E) (s' : Fin E → ℝ) (F' : Fin E → V) :
@@ -501,6 +600,16 @@ theorem flip_witness :
     StrictTopK 1 ({0} : Finset (Fin 2)) ![1, 0] ∧ StrictTopK 1 ({1} : Finset (Fin 2)) (![1, 0] + ![0, 2]) ∧
       routed ({1} : Finset (Fin 2)) (![1, 0] + ![0, 2]) (fun e : Fin 2 => ((e : ℕ) : ℝ)) -
         routed ({0} : Finset (Fin 2)) (![1, 0] + ![0, 2]) (fun e : Fin 2 => ((e : ℕ) : ℝ)) = 1 := by
-  sorry
+  constructor
+  · constructor
+    · simp
+    · intro i hi j hj
+      fin_cases i <;> fin_cases j <;> simp_all
+  constructor
+  · constructor
+    · simp
+    · intro i hi j hj
+      fin_cases i <;> fin_cases j <;> simp_all
+  · simp [routed, gate, Real.exp_ne_zero]
 
 end TensorEngine.RouteFlips
