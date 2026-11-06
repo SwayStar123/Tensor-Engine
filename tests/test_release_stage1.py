@@ -1164,8 +1164,9 @@ def test_coord_gates_a_conformance_measurement_error(tmp_path, error):
 
 
 def test_coord_resumes_a_killed_run_exactly(tmp_path):
-    """A run killed after N measurements leaves a checkpoint with N samples and no output; the rerun measures only
-    the rest, writes the uninterrupted run's criteria, and removes the checkpoint."""
+    """A run killed after N measurements leaves a checkpoint with N samples and no output; with its last line cut
+    short, the rerun measures the rest and that sample, writes the uninterrupted run's criteria, and removes the
+    checkpoint."""
     seeding = ["--seeds", "2", "--skip-conformance"]
     real, calls, kill_after = coord.measure, [], 3
 
@@ -1183,11 +1184,13 @@ def test_coord_resumes_a_killed_run_exactly(tmp_path):
     with pytest.raises(KeyboardInterrupt):
         _invoke_coord(tmp_path / "resumed", "128,256", 1, seeding, measure=killed, **patches)
     out = tmp_path / "resumed" / "coord.json"
-    partial = out.with_name("coord.json.partial.json")
-    assert len(json.loads(partial.read_text())["samples"]) == kill_after and not out.exists()
+    partial = out.with_name("coord.json.partial.jsonl")
+    lines = partial.read_text().splitlines()
+    assert len(lines) == 1 + kill_after and not out.exists()    # the run line, then a line per sample
+    partial.write_text("\n".join(lines)[:-20])    # the kill cut the last line mid-way
     calls.clear()
     _invoke_coord(tmp_path / "resumed", "128,256", 1, seeding, measure=counted, **patches)
-    assert len(calls) == 2 * 2 * len(coord.ARMS) - kill_after and not partial.exists()    # widths x seeds x arms
+    assert len(calls) == 2 * 2 * len(coord.ARMS) - kill_after + 1 and not partial.exists()    # widths x seeds x arms
     assert json.loads(out.read_text())["criteria"] == json.loads(whole.read_text())["criteria"]
 
 

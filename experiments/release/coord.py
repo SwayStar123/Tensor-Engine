@@ -470,24 +470,30 @@ def on_gpu(device):
 
 
 def load_checkpoint(path, run, parser):
-    """The samples {(arm, width, seed): {(quantity, tensor): RMS}} a killed run left in ``path`` (none if absent):
-    refused if they belong to another ``run``; a corrupt file raises."""
+    """The samples {(arm, width, seed): {(quantity, tensor): RMS}} a killed run left in ``path`` (a JSONL: ``run``,
+    then one line per sample), starting the file if absent. Refused if they belong to another run; a corrupt line
+    raises."""
     if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(run) + "\n")
         return {}
-    saved = json.loads(path.read_text())
-    if saved["run"] != run:
-        parser.error(f"{path} holds the run {saved['run']}, not this run's {run}: delete it to start over")
+    *lines, tail = path.read_text().split("\n")    # tail: a final line the kill cut short (dropped, re-measured)
+    if tail:
+        path.write_text("".join(line + "\n" for line in lines))
+    if not lines:
+        raise ValueError(f"{path} has no run line")
+    if json.loads(lines[0]) != run:
+        parser.error(f"{path} holds the run {json.loads(lines[0])}, not this run's {run}: delete it to start over")
     return {(arm, width, seed): {(quantity, tensor): value for quantity, tensor, value in sample}
-            for arm, width, seed, sample in saved["samples"]}
+            for arm, width, seed, sample in map(json.loads, lines[1:])}
 
 
-def save_checkpoint(path, run, done):
-    """Write ``run`` and its samples ``done`` to ``path`` atomically."""
-    samples = [[*key, [[*item, value] for item, value in sample.items()]] for key, sample in done.items()]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(json.dumps({"run": run, "samples": samples}))
-    os.replace(temporary, path)
+def append_sample(path, key, sample):
+    """Append the ``sample`` of ``key`` to the checkpoint ``path``, durably."""
+    with path.open("a") as file:
+        file.write(json.dumps([*key, [[*item, value] for item, value in sample.items()]]) + "\n")
+        file.flush()
+        os.fsync(file.fileno())
 
 
 def main():
@@ -531,7 +537,7 @@ def main():
         parser.error("module_conformance needs a standard error, so at least two seeds: " + (
             f"--seeds {args.seeds}" if args.seeds is not None
             else f"{args.count} has no conformance_seeds (its pilot skipped module_conformance)"))
-    checkpoint = output.with_name(output.name + ".partial.json")
+    checkpoint = output.with_name(output.name + ".partial.jsonl")
     identity = {"arch": args.arch, "widths": widths, "steps": args.steps, "seeds": list(seeds), "kind": kind,
                 "device": args.device, "skip_conformance": args.skip_conformance}
     done = load_checkpoint(checkpoint, identity, parser)
@@ -559,8 +565,7 @@ def main():
                     0, cfg.vocab, (cfg.batch_seqs, cfg.seq + 1), generator=generator, device=args.device
                 )
                 samples.append(measure(model, groups, tokens, args.steps, traced.stacks, positions))
-                done[arm, width, seed] = samples[-1]
-                save_checkpoint(checkpoint, identity, done)
+                append_sample(checkpoint, (arm, width, seed), samples[-1])
                 del model, groups    # freed before the next seed's build: one model in memory at a time
             rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
         rows += criteria(arm, derivation, widths, rms, args.steps)

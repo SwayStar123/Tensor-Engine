@@ -4,7 +4,7 @@
 # Writes DIR/ARCH.pilot.json, DIR/ARCH.count.json and DIR/ARCH.json; a rerun skips the coord runs whose output exists
 # (after a code change, delete DIR/ARCH.*.json and DIR/ARCH.json first). Stops after the count when the pilot supports
 # none. pack.sbatch's USR1 (time limit) exits 3: a requeue; a coord run killed mid-measurement resumes from its
-# OUT.partial.json checkpoint.
+# OUT.partial.jsonl checkpoint.
 set -euo pipefail
 trap 'exit 3' USR1
 usage="usage: coord_chain.sh ARCH DIR PYTHON..."
