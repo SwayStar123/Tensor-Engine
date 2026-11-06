@@ -402,9 +402,9 @@ ASSUMPTION_DISPOSITIONS = {
     "broadcast gradient mean at " + PREFIX_MARK: ("loss/data statistic — a broadcast parameter's summed-gradient mean "
                                                   "the graph does not force (`provenance.broadcast_parameter_means`)"),
     "centred stationary response": "user declaration — the fixed-memory stationary response is centred (`sde.StationaryResponse.CENTRED`)",
-    "common part of copy sums": ("conditional modelling assumption — a structural, necessary but not sufficient "
-                                 "criterion (`provenance.copy_common`) reads a sum over copies as coherent; the common "
-                                 "part's size is not derived"),
+    "common part of copy sum at " + PREFIX_MARK: ("conditional modelling assumption — a structural, necessary but "
+                                                  "not sufficient criterion (`provenance.copy_common`) reads a sum "
+                                                  "over copies as coherent; the common part's size is not derived"),
     "data law": "data input of the first-step constants — the token and target laws (`assumptions.DataLaw`) are not derivable from the graph",
     "declared Sinkhorn iteration growth": ("declared modelling choice — the iteration count's growth "
                                            "(`assumptions.Assumptions.sinkhorn_defect_decay`) is not checked against "

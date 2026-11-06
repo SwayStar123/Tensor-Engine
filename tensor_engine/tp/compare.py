@@ -20,6 +20,9 @@ order of the width series (the largest exponent with a nonzero term) and its coe
                too small to resolve at this N), from ``robust`` independent replica seeds at N and `FEWER_SEEDS` times
                as many at N / `FEWER` (particles and coordinate sample; `particle_noise`, `nulltest`); the row keeps
                its verdict after the prefix; only with ``robust``;
+* nondegeneracy: TP smaller where the engine's order rests on a stated training-built mean (`onset.common_parts`) and
+               the limit's sums there were tested against zero at its particle count: below that floor the run
+               cannot tell the mean from zero (`_nondegeneracy`);
 * unresolved:  a full-count replica seed leads the row at a larger order than this run (seeds disagree on the order);
                that order is still judged against the engine's, so a "TP LARGER" it shows stays reported.
 
@@ -39,7 +42,7 @@ from ..assumptions import Structure
 from ..calculus import RANK_ONE_GRADIENT, counted_rank
 from ..copies import deviation_dependencies, flows, stream_updates
 from ..exponents import mono_max
-from ..onset import orders
+from ..onset import Orders, common_parts, orders
 from ..primitives import of
 from . import BASE_EPS
 from .nulltest import particle_dominated, particle_t, particle_threshold
@@ -66,7 +69,7 @@ class Row:
     t: float | None = None       # its particle-noise statistic (`nulltest.particle_t`), where `particle_noise` ran it
     tested: int | None = None    # the particle-noise summary row: the rows its t test ran on (`particle_noise`)
     family: int | None = None    # the particle-noise summary row: its Bonferroni family (rows larger than the engine's)
-    kind: str = "agree"          # agree, real, noise, unresolved or onset (TP smaller before the engine's onset step)
+    kind: str = "agree"          # agree, real, noise, unresolved, onset or nondegeneracy (module docstring)
 
     def __str__(self) -> str:
         e = "-" if self.engine is None else str(self.engine)
@@ -412,6 +415,31 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None) -> list[Row
     return rows
 
 
+def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors: dict,
+                   ratios: dict | None = None) -> list[Row]:
+    """Kind "nondegeneracy" for each real row smaller than the engine's order that the engine itself predicts at this
+    step once one stated training-built mean is zero (`onset.common_parts`: the order rests on that mean being nonzero,
+    which nothing derives), where the limit's sums reading the mean were tested against zero (a resolution floor, not a
+    parity zero): this run cannot tell the stated mean from zero below its floor."""
+    alternatives: dict[str, Orders] = {}
+    for r in rows:
+        if r.kind != "real" or r.quantity not in STEP_QUANTITIES or not r.verdict.startswith("TP smaller"):
+            continue
+        quantity, shift = STEP_QUANTITIES[r.quantity]
+        for part in common_parts(derivation):
+            floor = max((f for node, f in floors.items()
+                         if {node.rsplit("@", 1)[0], node.rsplit("__", 1)[0]} & set(part.summed)), default=None)
+            if floor is None:
+                continue
+            if part.stated not in alternatives:
+                alternatives[part.stated] = orders(derivation, optimizer, damping, reading=part.without)
+            if scalar_exp(alternatives[part.stated].at(quantity, r.name, r.step - shift), ratios) == r.tp:
+                r.kind = "nondegeneracy"
+                _add_note(r, f"rests on '{part.stated}': the limit's sums there resolve means above {floor:.2g} sd")
+                break
+    return rows
+
+
 def limit_rows(graph, derivation, rules, optimizer, base, base_depth, ratios, *, tokens, targets, steps, inputs, noise,
                **limit_kwargs) -> tuple[LimitModel, Trace, list]:
     """The mean-field limit, its trace and its `tp_orders` rows, with the fresh-mask `noise_rows` of a second,
@@ -492,6 +520,8 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         for r in out:       # the floor of the sums that built a tensor's gradient
             r.floor = max((f for node, f in floors.items() if node.rsplit("@", 1)[0] == r.name), default=None) \
                 if r.quantity == "grad" else None
+        out = _nondegeneracy(out, derivation, optimizer, limit_kwargs.get("base_eps", BASE_EPS) is not None, floors,
+                             ratios)
     if robust:
         out.append(flagged.summary())
     if trace.crossover is not None:

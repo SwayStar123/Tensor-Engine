@@ -22,13 +22,13 @@ import math
 from typing import Callable, Iterable
 
 from . import provenance
-from .assumptions import ZERO_PRODUCTS, GradientScale, Propagation, Stated
+from .assumptions import ZERO_PRODUCTS, Assumptions, GradientScale, Propagation, Stated
 from .exponents import Mono, mono_max, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import ANY
-from .solve import DerivationError, state
+from .solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, DerivationError, state
 
 
 class DegenerateInit(DerivationError):
@@ -346,6 +346,33 @@ class Orders:
             k -= 1
         return k
 
+
+@dataclass(frozen=True)
+class CommonPart:
+    """A training-built mean the derivation reads as nonzero though nothing derives its size (a coherent copy sum,
+    `solve._copy_stated`; a broadcast parameter's gradient mean): its statement's name, the tensors or parameter its
+    sum's gradient lands on, and the derivation's assumptions with that mean zero (`orders`' ``reading``)."""
+    stated: str
+    summed: tuple[str, ...]
+    without: Assumptions
+
+
+def common_parts(derivation) -> tuple[CommonPart, ...]:
+    """Every `CommonPart` of the derivation."""
+    a = derivation.assumptions
+    ops = {op.output.name: op for op in derivation.graph.ops}
+    copies = tuple(a.copy_common or ())
+    parts = [CommonPart(f"{COPY_COMMON_PREFIX}{site}", tuple(t.name for t in ops[site].inputs),
+                        replace(a, copy_common=tuple(s for s in copies if s != site))) for site in copies]
+    means = dict(a.broadcast_means or ())
+    for site, mean in means.items():
+        if mean.statistic is not None and mean.exponent is not None:
+            zero = tuple(sorted({**means, site: replace(mean, exponent=None)}.items()))
+            parts.append(CommonPart(f"{BROADCAST_MEAN_PREFIX}{site}", (ops[site].param.name,),
+                                    replace(a, broadcast_means=zero)))
+    return tuple(parts)
+
+
 def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: Mono, peak: Mono,
                 damping: bool) -> Mono | None:
     if g is None:
@@ -358,19 +385,22 @@ def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: 
     return mu + (g - peak) * degree
 
 
-def orders(derivation, optimizer, damping: bool = True) -> Orders:
-    """Stepwise orders through the fixed point; ``damping`` places eps at the training gradient's scale."""
+def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
+    """Stepwise orders through the fixed point; ``damping`` places eps at the training gradient's scale. ``reading``:
+    the assumptions the steps' gradients and changes are read under (default the derivation's; `CommonPart.without`),
+    the rules' reference scales staying the derivation's."""
     graph = derivation.graph
     geometry = param_geometry(graph)
     trained = [p for p, r in derivation.params.items() if r.param.trainable]      # not those the loss ignores
     on = onset(graph, [p for p in trained if derivation.params[p].sigma is None], strict=False)
     scales, a = derivation.scales, derivation.assumptions
-    prop = a.propagation or Propagation()
+    read = reading or a
+    prop = read.propagation or Propagation()
 
     def built_by(k: int, scale: GradientScale):
         """The assumptions for the changes made by steps 1 .. k."""
         dead = [(t, None) for t, j in on.grad.items() if j is None or j > k]
-        return replace(a, gradient_scale=scale, propagation=Propagation((*prop.shares, *dead), prop.default))
+        return replace(read, gradient_scale=scale, propagation=Propagation((*prop.shares, *dead), prop.default))
 
     change, tensor_grad, training = state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING))
     at_init = state(derivation, scales, replace(a, gradient_scale=GradientScale.INIT))[2]

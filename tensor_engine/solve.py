@@ -2265,7 +2265,8 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     for name, assumptions in _primitive_param_stated(graph).items():
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
-    for name, assumptions in _broadcast_param_stated(graph, d.assumptions).items():
+    for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
+                              *_copy_param_stated(d).items()):
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name, regimes in d.param_stated.items():            # its gradient's readings and held rules (`derive`)
@@ -4095,7 +4096,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                       factors=factors,
                       numeric_scales=ctx.numeric_records,
                       stated=_stated(graph, assumptions, change) + _tied_stated(graph, assumptions)
-                      + _copy_stated(assumptions) + _grown_starts_stated(assumptions)
+                      + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
                       + crossover.stated(c for cs in crossovers.values() for c in cs),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
@@ -4235,16 +4236,39 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
     return tuple(stated)
 
 
-def _copy_stated(a: Assumptions) -> tuple:
-    """What the derivation reads for the sums over copies it takes as having a common part, stated (never silently)."""
-    if not a.copy_common:
-        return ()
-    return (Stated("common part of copy sums", f"{', '.join(a.copy_common)}: a trainable weight on or after the copies' consumers "
-                   "(`provenance.copy_common`) is taken to build a part of the copies' gradients that they share, so the sum "
-                   "is read as coherent at the training gradient scale. The criterion is structural and necessary, not "
-                   "sufficient: it holds for per-copy nonlinear consumers with a trained readout (measured, and the Tensor "
-                   "Programs limit agrees) but the limit's SGD runs of a shared K / V attended by growing heads give "
-                   "gradients and updates smaller than this reading; the part's size is not derived"),)
+COPY_COMMON_PREFIX = "common part of copy sum at "
+
+
+def _copy_stated(site: str) -> Stated:
+    """The training-built mean a sum over copies read as coherent rests on (`provenance.copy_common`), per sum."""
+    return Stated(f"{COPY_COMMON_PREFIX}{site}",
+                  "the training-time mean over the copies of their gradients (exactly zero at init: each copy's "
+                  "gradient is odd in independent per-copy factors) is taken nonzero once a trainable weight on or after "
+                  "the copies' consumers has moved (`provenance.copy_common`), so the sum is read as coherent at the "
+                  "training gradient scale. The criterion is structural and necessary, not sufficient: the mean's size "
+                  "is not derived and can be far below the copies' spread (a scalar gate read through a final norm), "
+                  "where the Tensor Programs limit tells it from zero only above its particle floor (`tp.compare` "
+                  "nondegeneracy rows)")
+
+
+def _copies_stated(a: Assumptions) -> tuple:
+    """`_copy_stated` for each sum over copies the derivation reads as coherent (never silently)."""
+    return tuple(_copy_stated(site) for site in a.copy_common or ())
+
+
+def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
+    """`_copy_stated` for each trained parameter whose training-scale gradient the coherent reading of a copy sum sets:
+    its gradient's order changes when that sum alone is read as independent (CLT)."""
+    a = d.assumptions
+    result: dict[str, tuple[Stated, ...]] = {}
+    if a.gradient_scale == GradientScale.INIT:
+        return result
+    for site in a.copy_common:
+        alone = replace(a, copy_common=tuple(s for s in a.copy_common if s != site))
+        without = evaluate_resolved(d.graph, d.scales, alone, d.evaluated_factors).params
+        for name in sorted(n for n, r in d.params.items() if n in without and without[n].grad != r.grad):
+            result[name] = result.get(name, ()) + (_copy_stated(site),)
+    return result
 
 
 def _check_averages(graph: Graph, assumptions: Assumptions) -> None:

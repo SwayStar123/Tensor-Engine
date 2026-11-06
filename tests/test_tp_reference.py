@@ -7,12 +7,14 @@ from types import SimpleNamespace
 import pytest
 
 from experiments.tp_engine_check import GRAPHS, TRANSFORMER_BASE, base_lr
-from tensor_engine import (ADAM, LION, MUON, SGD, Mono, derive, derive_for, derive_in_limit_regime, limit_reference,
-                           parameterize)
+from tensor_engine import (ADAM, LION, MUON, SGD, Graph, Mono, derive, derive_for, derive_in_limit_regime,
+                           limit_reference, parameterize)
 from tensor_engine.model_zoo.models import mlp, transformer
 from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
 from tensor_engine.tp import BASE_EPS
-from tensor_engine.tp.compare import ParticleNoise, Row, _first_steps, compare, rank_regime_mismatches, verdicts
+from tensor_engine.solve import COPY_COMMON_PREFIX
+from tensor_engine.tp.compare import (ParticleNoise, Row, _first_steps, _nondegeneracy, compare, rank_regime_mismatches,
+                                      verdicts)
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
 
 CHEAP = {"steps": 1, "robust": 0, "virtual": 32, "sample": 128}
@@ -157,6 +159,59 @@ def test_verdicts_set_each_rows_kind():
     assert first_steps(Mono.of(width=Fraction(-1, 2)), 2) == "real"     # the engine predicts another order here
     assert first_steps(Mono.of(width=-1), None) == "onset"             # its order at no fixed step
     assert first_steps(Mono.of(width=-1), 3) == "onset"                # its order from step 3
+
+
+def scalar_gate(broadcast: bool = True) -> Graph:
+    """h + sigmoid(W_gate h) W_f h read through a final norm: one gate copied over the features (``broadcast``) or one
+    per feature."""
+    g = Graph()
+    d_in, d, one, out = g.dim("in"), g.dim("d", width=1), g.dim("one"), g.dim("out")
+    h = g.linear(g.input("x", d_in), d, "embed")
+    gate = g.act(g.linear(h, one if broadcast else d, "W_gate"), "sigmoid", name="gate")
+    if broadcast:
+        gate = g.expand(g.reshape(gate, (), "scalar"), (d,), "gate_d")
+    g.loss(g.linear(g.norm(g.add(h, g.mul(gate, g.linear(h, d, "W_f"), "gated"), "res"), "ln_f"), out, "head"))
+    return g
+
+
+GATE_BASE = {"in": 8, "d": 16, "one": 1, "out": 8}
+
+
+def test_a_copy_sums_common_part_is_stated_on_the_parameters_it_sets():
+    """`solve._copy_param_stated`: the scalar gate's weight, whose training-scale gradient is coherent only through the
+    common part of the gate's copies, rests on it; no other parameter does, and a per-feature gate has no copy sum."""
+    def resting(d):
+        return {name for name, items in d.param_stated.items()
+                if any(s.name == f"{COPY_COMMON_PREFIX}gate_d" for s in items)}
+    assert resting(derive_for(scalar_gate(), SGD)) == {"W_gate"}
+    assert resting(derive_for(scalar_gate(broadcast=False), SGD)) == set()
+
+
+def test_nondegeneracy_needs_a_tested_sum_and_the_engines_order_without_the_part():
+    """`_nondegeneracy` on one TP-smaller row of the scalar gate's gradient after step 1: a nondegeneracy row only at the
+    order the engine predicts with the gate's common part zero (n^-1/2, `onset.orders` ``reading``) and only where the
+    limit tested the sum against zero (a resolution floor; a parity zero has none)."""
+    d = derive_for(scalar_gate(), SGD)
+
+    def kind(tp, floors):
+        row = Row("grad", "scalar", 1, Fraction(0), tp, 1.0, "TP smaller", kind="real")
+        return _nondegeneracy([row], d, SGD, True, floors)[0].kind
+    assert kind(Fraction(-1, 2), {"scalar@0": 0.26}) == "nondegeneracy"
+    assert kind(Fraction(-1, 2), {}) == "real"
+    assert kind(Fraction(-1), {"scalar@0": 0.26}) == "real"
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer):
+    """At 32 particles the limit cannot tell the scalar gate's common part from zero (its mean is about 0.04 of the
+    per-coordinate spread at width 16; the limit resolves it at 1024 particles and agrees, findings 2026-11-06): its
+    gradient rows after the first step are nondegeneracy rows resting on the stated part, not real ones."""
+    d = derive_for(scalar_gate(), optimizer)
+    rows = reference_rows(d, GATE_BASE, steps=3, robust=0, virtual=32, sample=128)
+    found = {(r.quantity, r.name, r.step) for r in rows if r.kind == "nondegeneracy"}
+    assert {("grad", name, step) for name in ("scalar", "gate", "W_gate") for step in (1, 2)} <= found
+    assert all(f"'{COPY_COMMON_PREFIX}gate_d'" in r.note for r in rows if r.kind == "nondegeneracy")
+    assert not [r for r in rows if r.kind == "real" and r.quantity == "grad"]
 
 
 def test_saturation_is_a_real_row(monkeypatch):
