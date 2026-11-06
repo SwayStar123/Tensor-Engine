@@ -2,12 +2,13 @@
 count records the pilot's device: one from a CPU pilot serves a CPU check only (coord refuses it for the gate)."""
 
 import argparse
+import itertools
 import json
 import math
 from pathlib import Path
 from scipy import stats
 
-from .coord import PILOT_SEEDS, POWER, TOLERANCE, fit_level, on_gpu
+from .coord import PILOT_SEEDS, POWER, TOLERANCE, n_fits, on_gpu, test_level
 
 
 def power(a, spread, seeds, level):
@@ -18,24 +19,31 @@ def power(a, spread, seeds, level):
     return float(stats.nct.sf(stats.t.isf(level, df), df, math.sqrt(seeds) * a / spread))
 
 
-def seed_count(rows):
+def margin_power(spread, seeds, level, one_sided):
+    """The probability that a check's k se (k the Student-t quantile at ``level``, `Check.margin`) is within TOLERANCE
+    at ``seeds`` seeds, when the per-seed slope has standard deviation ``spread``: se^2 = spread^2 chi^2_{seeds-1} /
+    (seeds - 1) / seeds (the pilot's spread plugged in, normality the approximation)."""
+    df = seeds - 1
+    k = stats.t.ppf(1 - level / (1 if one_sided else 2), df)
+    return 1.0 if spread == 0 else float(stats.chi2.cdf(df * seeds * (TOLERANCE / (k * spread)) ** 2, df))
+
+
+def seed_count(rows, level):
     """(the smallest seed count >= 2 at which every low-side fit of the pilot's ``rows`` (`coord.criteria`, judged)
-    reaches POWER, with each fit's a and spread; None, with the reasons, where the pilot cannot support it). The effect
-    and spread are the pilot's a and its per-seed standard deviation; the level is the gate's (`coord.fit_level`) over
-    the pilot's fits, which are the gate's. A pilot row undetermined other than as reported, or with a <= 0 or a
-    non-finite a or spread, leaves the count undetermined. Each effect records whether its row failed in the pilot
-    on what more seeds do not fix (the slope check, the lack-of-fit F)."""
+    reaches POWER at ``level``, with each fit's a and spread; None, with the reasons, where the pilot cannot support
+    it). The effect and spread are the pilot's a and its per-seed standard deviation. A pilot row undetermined other
+    than as reported, or with a <= 0 or a non-finite a or spread, leaves the count undetermined. Each effect records
+    whether its row failed in the pilot (the slope check, the lack-of-fit F)."""
     reasons = [f"{row['arm']} {row['quantity']} {row['tensor']}: undetermined: {row['undetermined']}"
                for row in rows if row["undetermined"] and not row["reported"]]
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
     effects = [{"arm": row["arm"], "quantity": row["quantity"], "tensor": row["tensor"], "law": fit["law"],
                 "a": fit["a"], "spread": fit["se"] * math.sqrt(fit["df"] + 1),
-                "fails_regardless": not row["slope_holds"] or fit["F"] > fit["F_threshold"]} for row, fit in fits]
+                "fails_in_pilot": not row["slope_holds"] or fit["F"] > fit["F_threshold"]} for row, fit in fits]
     reasons += [f"{e['arm']} {e['quantity']} {e['tensor']}: a = {e['a']:.4g}, spread {e['spread']:.4g}"
                 for e in effects if not (e["a"] > 0 and 0 < e["spread"] < math.inf and e["a"] < math.inf)]
     if reasons or not fits:
         return None, reasons or ["the pilot has no low-side fit"]
-    level = fit_level(len(fits))
 
     def enough(seeds):
         return min(power(e["a"], e["spread"], seeds, level) for e in effects) >= POWER
@@ -54,22 +62,28 @@ def seed_count(rows):
     return seeds, effects
 
 
-def conformance_count(record):
-    """(the seed count of the pilot's module_conformance ``record`` (`coord.conformance_record`): the most seeds the
-    power rule asks of any check, each with its pilot slope and spread; None, with the reasons, where the pilot cannot
-    support one: a measurement error or a check without a finite standard error). A check outside its band in the pilot
-    fails at any count (recorded ``fails_regardless``), so it asks for none."""
+def conformance_count(record, level):
+    """(the smallest seed count >= the pilot's at which every check of the pilot's module_conformance ``record``
+    (`coord.conformance_record`) reaches POWER at ``level`` (`margin_power`), each check with its pilot slope, spread
+    and power; None, with the reasons, where the pilot cannot support one: a measurement error, no checks, or a check
+    without a finite standard error)."""
     checks = record["checks"]
     if record["error"] is not None:
         return None, [f"module_conformance: {record['error']}"]
+    if not checks:
+        return None, ["module_conformance: the pilot ran no checks"]
     reasons = [f"module_conformance {c['quantity']} {c['name']}: standard error {c['se']}"
                for c in checks if not math.isfinite(c["se"])]
     if reasons:
         return None, reasons
-    # A powered check asks for the pilot's own seeds, not fewer (its se is measured there, not extrapolated down);
-    # a model without checks has nothing to power: the two seeds a standard error needs.
-    needed = [c["seeds_needed"] or c["seeds"] for c in checks if c["failure"] is None]
-    return max(needed, default=2), [{**c, "fails_regardless": c["failure"] is not None} for c in checks]
+    spreads = [c["se"] * math.sqrt(c["seeds"]) for c in checks]
+
+    def powers(seeds):
+        return [margin_power(spread, seeds, level, c["one_sided"]) for c, spread in zip(checks, spreads)]
+
+    seeds = next(n for n in itertools.count(min(c["seeds"] for c in checks)) if min(powers(n)) >= POWER)
+    return seeds, [{**c, "spread": spread, "power": power, "fails_in_pilot": c["failure"] is not None}
+                   for c, spread, power in zip(checks, spreads, powers(seeds))]
 
 
 def main():
@@ -84,10 +98,12 @@ def main():
     elif pilot["missing"] or not all(pilot["gated"].values()):
         seeds, effects = None, [f"gated rows missing from the pilot: {pilot['missing']}; gated {pilot['gated']}"]
     else:
-        seeds, effects = seed_count(pilot["criteria"])
+        record = pilot["conformance"]
+        level = test_level(n_fits(pilot["criteria"]) + (0 if record is None else len(record["checks"])))
+        seeds, effects = seed_count(pilot["criteria"], level)
     conformance, checks = None, []      # None: no count, or the pilot skipped module_conformance
-    if seeds is not None and pilot["conformance"] is not None:
-        conformance, checks = conformance_count(pilot["conformance"])
+    if seeds is not None and record is not None:
+        conformance, checks = conformance_count(record, level)
         if conformance is None:
             seeds, effects = None, checks
     count = {"arch": pilot["arch"], "widths": pilot["widths"], "steps": pilot["steps"], "pilot": str(args.pilot),
@@ -100,22 +116,22 @@ def main():
             print(f"pilot cannot support the power rule: {reason}")
         return 1
     print(f"{pilot['arch']}: pilot seeds {pilot['seeds']}, widths {pilot['widths']}, level "
-          f"{fit_level(len(effects)):.2g} per fit, power >= {POWER}")
+          f"{level:.2g} per test, power >= {POWER}")
     for e in effects:
         below = "n/a" if e["power_below"] is None else f"{e['power_below']:.3f}"
         print(f"  {e['arm']:6s} {e['quantity']:7s} {e['tensor']:24s} a = {e['a']:.4g}, spread {e['spread']:.2g} "
               f"(a/spread {e['a'] / e['spread']:.2f}): power {e['power']:.3f} at {seeds} seeds, {below} at "
-              f"{seeds - 1}" + ("; FAILS in the pilot at any seed count (slope check or lack-of-fit F)"
-                                if e["fails_regardless"] else ""))
+              f"{seeds - 1}" + ("; FAILS in the pilot (slope check or lack-of-fit F)"
+                                if e["fails_in_pilot"] else ""))
     if conformance is None:
         print(f"{pilot['arch']}: the pilot skipped module_conformance: no conformance seed count")
     else:
-        print(f"{pilot['arch']}: module_conformance seed count {conformance} (every powered check's k se <= "
-              f"{TOLERANCE} at level {pilot['conformance']['level']:.2g}), {len(checks)} checks; the most demanding:")
-        for c in sorted(checks, key=lambda c: (c["failure"] is None, -(c["seeds_needed"] or 0), -c["se"]))[:5]:
+        print(f"{pilot['arch']}: module_conformance seed count {conformance} (every check's k se <= {TOLERANCE} "
+              f"with power >= {POWER} at level {level:.2g}), {len(checks)} checks; the most demanding:")
+        for c in sorted(checks, key=lambda c: -c["spread"])[:5]:
             print(f"  {c['quantity']:7s} {c['name']:24s} measured {c['measured']:+.2f} engine {c['engine']:+.2f} "
-                  f"se {c['se']:.3f}, needs {c['seeds_needed'] or c['seeds']} seeds"
-                  + (f"; FAILS in the pilot at any seed count: {c['failure']}" if c["failure"] else ""))
+                  f"se {c['se']:.3f}, spread {c['spread']:.3f}: power {c['power']:.3f} at {conformance} seeds"
+                  + (f"; FAILS in the pilot: {c['failure']}" if c["failure"] else ""))
     gpu = count["device"] is not None and on_gpu(count["device"])
     print(f"{pilot['arch']}: seed count {seeds} at widths {pilot['widths']}, {pilot['steps']} steps"
           + ("" if gpu else f" (pilot on {count['device']}: a CPU check count, refused for the gate)"))

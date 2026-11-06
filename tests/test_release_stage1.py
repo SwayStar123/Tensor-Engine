@@ -176,6 +176,9 @@ def test_coord_conformance_checks_are_the_engine_arms_named_by_axis(monkeypatch)
     assert all(min(ratios) * traced.bases[axis] >= 2 for axis, ratios in seen["ratios"].items())
 
 
+_CHECKS = {"width": [Check("forward", "ok", 0.0, 0.0, 0.001, 2)]}    # one powered check within the band
+
+
 def _conformance_gate(tmp_path, checks, seeds=2):
     """A gate run whose module_conformance returns ``checks``, at ``seeds`` conformance seeds; (exit code, JSON)."""
     return _run_coord(tmp_path, "128,256", 1, count=_count_file(tmp_path, conformance_seeds=seeds), WIDTHS=(128, 256),
@@ -184,11 +187,11 @@ def _conformance_gate(tmp_path, checks, seeds=2):
 
 
 def _margin(check, checks):
-    return check.margin(coord.CONFORMANCE_RATE / len(checks))
+    return check.margin(coord.test_level(len(checks)))
 
 
 def test_coord_gate_fails_a_conformance_check_outside_the_allowance_plus_its_margin(tmp_path, capsys):
-    """The allowance (TOLERANCE) plus the check's k se (k at the run's share of CONFORMANCE_RATE over its checks), not
+    """The allowance (TOLERANCE) plus the check's k se (k at the run's `coord.test_level` over its checks), not
     the bare allowance: an error beyond TOLERANCE but inside the margin passes, one beyond both fails."""
     inside = Check("forward", "inside", 0.0, coord.TOLERANCE + 0.1, 0.002, 2)
     beyond = Check("grad", "beyond", 0.0, coord.TOLERANCE + 0.5, 0.002, 2)
@@ -209,7 +212,7 @@ def test_coord_gate_fails_an_underpowered_conformance_check(tmp_path, capsys):
     noisy = Check("forward", "noisy", 0.0, 0.0, 0.5, 2)
     quiet = Check("grad", "quiet", 0.0, 0.0, 0.001, 2)
     checks = [noisy, quiet]
-    level = coord.conformance_level(len(checks))
+    level = coord.test_level(len(checks))
     assert _margin(noisy, checks) > coord.TOLERANCE >= _margin(quiet, checks)
     code, result = _conformance_gate(tmp_path, checks)
     assert result["conformance_failures"] == []
@@ -226,9 +229,23 @@ def test_coord_gate_passes_powered_conformance_checks_within_the_band(tmp_path):
     assert result["passed"] is True and code == 0
 
 
+def test_coord_gate_fails_a_conformance_run_without_checks(tmp_path, capsys):
+    """No check is no evidence: a run whose module_conformance returns none fails the gate, not passes vacuously."""
+    code, result = _conformance_gate(tmp_path, [])
+    assert result["conformance_failures"] == ["ran no checks"]
+    assert result["passed"] is False and code == 1
+    assert "conformance FAIL ran no checks" in capsys.readouterr().out
+
+
+def test_coord_judges_the_low_side_fits_in_one_family_with_the_conformance_checks(coord_run):
+    """One family per model run: the fits' level is `coord.test_level` over the fits and the conformance checks."""
+    fits = [fit for row in coord_run[1]["criteria"] for fit in row["low_side"]]
+    assert fits and {fit["level"] for fit in fits} == {coord.test_level(len(fits) + len(_CHECKS["width"]))}
+
+
 def test_coord_runs_the_gates_conformance_at_the_counts_seeds_and_a_diagnostic_at_its_own(tmp_path):
     seen = []
-    patches = {**_ALL_PASS, "engine_conformance": lambda cfg, **options: seen.append(options) or {}}
+    patches = {**_ALL_PASS, "engine_conformance": lambda cfg, **options: seen.append(options) or _CHECKS}
     _invoke_coord(tmp_path / "count", "128,256", 1, ["--count", str(_count_file(tmp_path, conformance_seeds=4))],
                   WIDTHS=(128, 256), STEPS=1, **patches)
     _invoke_coord(tmp_path / "diagnostic", "128,256", 1, ["--seeds", "3"], WIDTHS=(128, 256), STEPS=1, **patches)
@@ -256,10 +273,11 @@ def _invoke_coord(tmp_path, widths, steps, seeding, **patches):
         return coord.main(), out
 
 
-def _run_coord(tmp_path, widths, steps, seeds=1, pilot=False, count=None, **patches):
-    """_invoke_coord as a pilot, at the seed count in the JSON file ``count``, or as a diagnostic at 1..seeds; (exit
-    code, JSON)."""
+def _run_coord(tmp_path, widths, steps, seeds=1, pilot=False, count=None, skip_conformance=False, **patches):
+    """_invoke_coord as a pilot, at the seed count in the JSON file ``count``, or as a diagnostic at 1..seeds, with
+    module_conformance skipped if ``skip_conformance``; (exit code, JSON)."""
     seeding = ["--pilot"] if pilot else ["--count", str(count)] if count else ["--seeds", str(seeds)]
+    seeding += ["--skip-conformance"] * skip_conformance
     code, out = _invoke_coord(tmp_path, widths, steps, seeding, **patches)
     return code, json.loads(out.read_text())
 
@@ -267,7 +285,7 @@ def _run_coord(tmp_path, widths, steps, seeds=1, pilot=False, count=None, **patc
 @pytest.fixture(scope="module")
 def coord_run(tmp_path_factory):
     return _run_coord(tmp_path_factory.mktemp("coord"), "128,256,512", 2, 3,
-                      engine_conformance=lambda cfg, **options: {})
+                      engine_conformance=lambda cfg, **options: _CHECKS)
 
 
 def _row(result, arm, quantity, tensor):
@@ -323,11 +341,11 @@ def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_with_width(tmp
         return model, groups, info
 
     code, result = _run_coord(tmp_path, ",".join(map(str, GATE_WIDTHS)), 2, 3, ARMS=("engine",), build=vanishing,
-                              engine_conformance=lambda cfg, **options: {})
+                              skip_conformance=True)    # rows only: the fits are the run's whole family
     changes = [row for row in result["criteria"] if row["quantity"] == "delta"]
     assert changes and all(row["slope_holds"] and row["low_side"] for row in changes)
     assert all(not fit["passed"] for row in changes for fit in row["low_side"])
-    assert result["checks_passed"] is False and code == 1
+    assert not any(row["passed"] for row in changes)
 
 
 def test_coord_fails_an_undetermined_prediction(tmp_path):
@@ -339,7 +357,7 @@ def test_coord_fails_an_undetermined_prediction(tmp_path):
         return traced, derivation
 
     code, result = _run_coord(tmp_path, "128,256", 1, 3, predicted=without_logit_change,
-                              engine_conformance=lambda cfg, **options: {})
+                              engine_conformance=lambda cfg, **options: _CHECKS)
     row = _row(result, "mup", "delta", "out.weight")
     assert row["undetermined"] == "the derivation's delta exponent is None" and row["predicted"] is None
     assert math.isfinite(row["measured"])    # only the comparison is impossible
@@ -357,7 +375,7 @@ KEYS = [(quantity, name) for quantity in ("forward", "delta") for name in ("bloc
 def _judged(arm, derivation, widths, rms):
     """{(quantity, tensor): row} of coord.criteria, judged (``rms``: width -> key -> RMS per seed)."""
     return {(row["quantity"], row["tensor"]): row
-            for row in coord.judge(coord.criteria(arm, derivation, list(widths), rms, coord.STEPS))}
+            for row in coord.judge(coord.criteria(arm, derivation, list(widths), rms, coord.STEPS), 0)}
 
 
 def _seeds(value, rng):
@@ -531,7 +549,7 @@ def test_a_diverging_raised_probe_names_its_cause_in_the_gate_and_the_seed_count
     assert found and all(r.coefficient is None and "do not grow periodically" in r.why for r in found)
     row = _slope_criteria("mup", derivation, key, 1.0)
     assert all(f"{r.crossover} ({r.why})" in row["undetermined"] for r in found)
-    _, reasons = seed_count([{**row, "arm": "mup", "reported": False}])
+    _, reasons = seed_count([{**row, "arm": "mup", "reported": False}], coord.test_level(0))
     assert any(row["undetermined"] in reason for reason in reasons)
 
 
@@ -600,7 +618,7 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
     kept = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, 3, rng)
     assert kept["passed"] is True and kept["measured"] < -coord.SLOPE_TOLERANCE
     (fit,) = kept["low_side"]
-    assert fit["level"] == coord.ERROR_RATE / (len(coord.ARCHS) * 2) and fit["df"] == 2 and fit["F_df"] == [2, 10]
+    assert fit["level"] == coord.test_level(2) and fit["df"] == 2 and fit["F_df"] == [2, 10]
     assert fit["threshold"] == pytest.approx(stats.t.isf(fit["level"], 2)) and fit["t"] >= fit["threshold"]
     assert fit["F_threshold"] == pytest.approx(stats.f.isf(fit["level"], 2, 10)) and fit["F"] <= fit["F_threshold"]
     assert fit["law"] == "RMS^2 = a n^0 + b1 n^-1 + b2 n^-2" and fit["order"] == 2
@@ -639,7 +657,7 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix_to_second_order():
     assert fit["law"] == "RMS^2 = a n^0 + b1 n^-1 + b2 n^-2" and fit["order"] == 2 and fit["F_df"] == [2, 10]
     assert row["passed"] is True and row["undetermined"] is None
     assert {crossover.CYCLE_RATE.name, crossover.PATH_MIX.name} <= set(row["stated"])
-    count, _ = seed_count([{**row, "arm": "mup", "reported": False}])
+    count, _ = seed_count([{**row, "arm": "mup", "reported": False}], coord.test_level(1))
     assert count is not None
 
 
@@ -670,7 +688,7 @@ def _mixed_rates(rms, seeds, draws, rng):
     for _ in range(draws):
         noisy = mean * (1 + 0.005 * rng.standard_normal((seeds, len(ratios))))
         (row,) = coord.judge([{"slope_holds": True,
-                               "low_side": [coord.low_side(0.0, 2, [float(x) for x in drops], ratios, noisy)]}])
+                               "low_side": [coord.low_side(0.0, 2, [float(x) for x in drops], ratios, noisy)]}], 0)
         failed += not row["passed"]
     return failed / draws
 
@@ -689,7 +707,7 @@ def test_coord_mixed_low_side_errs_at_most_at_its_level_on_mixes_it_holds_for(rm
     plus four binomial standard errors (at beta = 10 a tie's slope -0.23 fails ~15%, a cycle's beta >= 0.5 more: the
     omitted third order)."""
     draws = 20000
-    level = coord.ERROR_RATE / len(coord.ARCHS)
+    level = coord.test_level(1)
     assert _mixed_rates(rms, 3, draws, np.random.default_rng(2)) <= level + 4 * math.sqrt(level * (1 - level) / draws)
 
 
@@ -702,7 +720,7 @@ def test_coord_mixed_low_side_fails_an_update_vanishing_with_width(rms, seeds):
     3 seeds); RMS ~ n^-0.5 and RMS^2 ~ n^-2 are the law's own terms with a = 0, so the t-test fails them at 1 - level
     (measured 0.976-0.98): within four binomial standard errors of it, or above."""
     draws = 2000
-    level = coord.ERROR_RATE / len(coord.ARCHS)
+    level = coord.test_level(1)
     rate = _mixed_rates(rms, seeds, draws, np.random.default_rng(3))
     assert rate >= 1 - level - 4 * math.sqrt(level * (1 - level) / draws)
 
@@ -719,9 +737,9 @@ def test_coord_low_side_errs_at_its_level(widths, mean_square, error):
     for _ in range(draws):
         seeds = [[math.sqrt(mean_square(r)) * (1 + 0.005 * rng.standard_normal()) for r in ratios] for _ in range(3)]
         (row,) = coord.judge([{"slope_holds": True,
-                              "low_side": [coord.low_side(0.0, 2, [0.5], ratios, seeds)]}])
+                              "low_side": [coord.low_side(0.0, 2, [0.5], ratios, seeds)]}], 0)
         errors += row["passed"] is (error == "pass")
-    level = coord.ERROR_RATE / len(coord.ARCHS)
+    level = coord.test_level(1)
     assert abs(errors / draws - level) <= 4 * math.sqrt(level * (1 - level) / draws)
 
 
@@ -819,7 +837,7 @@ def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
                 if (arm, row["quantity"]) != ("engine", "delta")]
 
     code, result = _run_coord(tmp_path, "128,256", 1, 3, criteria=without_engine_delta,
-                              engine_conformance=lambda cfg, **options: {})
+                              engine_conformance=lambda cfg, **options: _CHECKS)
     assert result["criteria"] and all(row["passed"] for row in result["criteria"])
     assert result["checks_passed"] is False and code == 1
 
@@ -839,7 +857,7 @@ def _count_file(tmp_path, widths=(128, 256), steps=1, arch="llama", seeds=2, dev
     return path
 
 
-_ALL_PASS = dict(ARMS=("engine",), criteria=_all_pass, engine_conformance=lambda cfg, **options: {})
+_ALL_PASS = dict(ARMS=("engine",), criteria=_all_pass, engine_conformance=lambda cfg, **options: _CHECKS)
 
 
 def test_coord_at_a_count_and_the_registered_widths_on_a_gpu_is_the_gate(tmp_path, capsys):
@@ -904,7 +922,7 @@ def test_coord_skips_conformance_in_a_cpu_check_and_has_no_result(tmp_path, caps
     """A run with --skip-conformance never runs module conformance, so it has no check result (exit 1, `checks_passed`
     None) and says so; its lines carry the run's kind unless it is the gate. Without the flag conformance runs."""
     ran = []
-    patches = {**_ALL_PASS, "engine_conformance": lambda cfg, **options: ran.append(cfg) or {}}
+    patches = {**_ALL_PASS, "engine_conformance": lambda cfg, **options: ran.append(cfg) or _CHECKS}
     _invoke_coord(tmp_path / "full", "128,256", 1, ["--seeds", "2"], WIDTHS=(128, 256), STEPS=1, **patches)
     assert ran and "NOT run" not in capsys.readouterr().out
     ran.clear()
@@ -957,15 +975,13 @@ def test_coord_pilot_runs_the_pilot_seeds_and_records_conformance_without_a_verd
     assert result["passed"] is None and result["checks_passed"] is None and code == 0
     assert [(o["seeds"], o["first_seed"]) for o in seen] == [(len(coord.PILOT_SEEDS), coord.PILOT_SEEDS.start)]
     assert result["conformance_failures"] is None and result["conformance_underpowered"] is None
-    level = coord.conformance_level(len(checks))
+    level = coord.test_level(coord.n_fits(result["criteria"]) + len(checks))
     record = result["conformance"]
-    assert record["error"] is None and record["level"] == level
+    assert record["error"] is None
     for row, check in zip(record["checks"], [replace(c, name=f"width:{c.name}") for c in checks]):
         assert row == {"quantity": check.quantity, "name": check.name, "engine": check.engine,
                        "measured": check.measured, "se": check.se, "seeds": check.seeds,
-                       "failure": check.failure(coord.TOLERANCE, level),
-                       "seeds_needed": check.seeds_needed(coord.TOLERANCE, level)}
-    assert [row["seeds_needed"] is None for row in record["checks"]] == [True, False, True]
+                       "one_sided": check.side is not None, "failure": check.failure(coord.TOLERANCE, level)}
     assert [row["failure"] is None for row in record["checks"]] == [True, True, False]
 
 
@@ -975,14 +991,13 @@ def test_coord_pilot_records_a_conformance_measurement_error(tmp_path):
 
     code, result = _run_coord(tmp_path, "128,256", 1, None, ARMS=("engine",), pilot=True, engine_conformance=failing)
     assert code == 0 and result["conformance"] == {
-        "error": "RuntimeError: held top-k selection was not recorded", "level": coord.conformance_level(0),
-        "checks": []}
+        "error": "RuntimeError: held top-k selection was not recorded", "checks": []}
 
 
 def test_coord_pilot_can_skip_conformance(tmp_path):
     ran = []
     _invoke_coord(tmp_path / "skipped", "128,256", 1, ["--pilot", "--skip-conformance"], ARMS=("engine",),
-                  engine_conformance=lambda cfg, **options: ran.append(cfg) or {})
+                  engine_conformance=lambda cfg, **options: ran.append(cfg) or _CHECKS)
     skipped = json.loads((tmp_path / "skipped" / "coord.json").read_text())
     assert not ran and skipped["conformance"] is None and skipped["conformance_seeds"] is None
 
@@ -1015,8 +1030,8 @@ def test_coord_criteria_fail_a_slope_off_the_derived_exponent():
     widths = [128, 256, 512]
     off = {width: {("forward", "out.weight"): [float(width)]} for width in widths}         # slope +1, derived -1/2
     on = {width: {("forward", "out.weight"): [width ** -0.5]} for width in widths}
-    (failed,) = coord.judge(coord.criteria("engine", derivation, widths, off, coord.STEPS))
-    (passed,) = coord.judge(coord.criteria("engine", derivation, widths, on, coord.STEPS))
+    (failed,) = coord.judge(coord.criteria("engine", derivation, widths, off, coord.STEPS), 0)
+    (passed,) = coord.judge(coord.criteria("engine", derivation, widths, on, coord.STEPS), 0)
     assert failed["predicted"] == pytest.approx(-0.5) and failed["measured"] == pytest.approx(1.0)
     assert failed["passed"] is False and failed["undetermined"] is None
     assert passed["measured"] == pytest.approx(-0.5) and passed["passed"] is True

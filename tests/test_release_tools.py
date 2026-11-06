@@ -347,8 +347,8 @@ def _coord_result(arms=("sp", "mup", "engine")):
             for arm in arms for quantity in ("forward", "delta") for tensor in ("blocks.stream", "out.weight")]
     return {"arch": "llama", "widths": [128, 256], "steps": 10, "criteria": rows, "issues": {},
             "gated": {arm: ["blocks.stream", "out.weight"] for arm in ("sp", "mup", "engine")},
-            "conformance_failures": [], "conformance_underpowered": [], "kind": "gate", "device": "cuda", "checks_passed": True,
-            "passed": True, "seeds": [1, 2]}
+            "conformance_failures": [], "conformance_underpowered": [], "kind": "gate", "device": "cuda",
+            "checks_passed": True, "passed": True, "seeds": [1, 2]}
 
 
 def _write_coord(root, arch, result, count=2):

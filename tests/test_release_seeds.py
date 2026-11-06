@@ -25,7 +25,12 @@ def _rows(rng, count, quantities=("x", "y")):
     rows = [{"arm": "engine", "quantity": "forward", "tensor": q, "undetermined": None, "reported": False,
              "slope_holds": True, "low_side": [coord.low_side(0.0, 2, [1.0], RATIOS, _rms(rng, count))]}
             for q in quantities]
-    return coord.judge(rows)
+    return coord.judge(rows, 0)
+
+
+def _count(rows):
+    """`seeds.seed_count` of a pilot's ``rows`` at the level `coord.test_level` gives its fits (no conformance)."""
+    return seeds.seed_count(rows, coord.test_level(coord.n_fits(rows)))
 
 
 def _bound(p, trials):
@@ -47,10 +52,10 @@ def test_power_matches_monte_carlo_of_the_t_test(effect, n, level):
 def test_seed_count_predicts_the_gates_pass_rate():
     rng = np.random.default_rng(1)
     pilot = _rows(rng, 2000)
-    n, effects = seeds.seed_count(pilot)
+    n, effects = _count(pilot)
     assert 5 <= n <= 10
     true = coord.low_side(0.0, 2, [1.0], RATIOS, _rms(rng, 20000))
-    level = coord.fit_level(len(effects))
+    level = coord.test_level(len(effects))
     for count in (n, n - 1):
         runs = 1500
         passes = [fit["t"] >= fit["threshold"] for _ in range(runs) for row in _rows(rng, count)
@@ -65,9 +70,9 @@ def test_seed_count_is_minimal_and_uses_the_gates_level():
     rows = _rows(rng, 30)
     hard = coord.low_side(0.0, 2, [1.0], RATIOS, _rms(rng, 30, 0.08))
     rows[1]["low_side"] = [hard]
-    coord.judge(rows)
-    n, effects = seeds.seed_count(rows)
-    level = coord.fit_level(2)
+    coord.judge(rows, 0)
+    level = coord.test_level(2)
+    n, effects = seeds.seed_count(rows, level)
     assert n > 2
     def lowest(count):
         return min(seeds.power(f["a"], f["se"] * math.sqrt(f["df"] + 1), count, level)
@@ -82,7 +87,7 @@ def test_refuses_a_nonpositive_effect_naming_the_row():
     rng = np.random.default_rng(3)
     rows = _rows(rng, 30)
     rows[1]["low_side"][0]["a"] = -0.5
-    n, reasons = seeds.seed_count(rows)
+    n, reasons = _count(rows)
     assert n is None
     assert len(reasons) == 1 and "engine forward y" in reasons[0] and "a = -0.5" in reasons[0]
 
@@ -90,7 +95,7 @@ def test_refuses_a_nonpositive_effect_naming_the_row():
 def test_refuses_a_nonfinite_effect_naming_the_row():
     rows = _rows(np.random.default_rng(3), 30)
     rows[0]["low_side"][0]["a"] = math.inf
-    n, reasons = seeds.seed_count(rows)
+    n, reasons = _count(rows)
     assert n is None
     assert len(reasons) == 1 and "engine forward x" in reasons[0] and "a = inf" in reasons[0]
 
@@ -99,8 +104,8 @@ def test_a_tiny_effect_gets_a_large_minimal_count_quickly():
     rows = _rows(np.random.default_rng(3), 30)
     fit = rows[0]["low_side"][0]
     fit["a"] = 1e-3 * fit["se"] * math.sqrt(fit["df"] + 1)
-    n, effects = seeds.seed_count(rows)
-    level = coord.fit_level(2)
+    level = coord.test_level(2)
+    n, effects = seeds.seed_count(rows, level)
     assert n > 1e6
     def lowest(count):
         return min(seeds.power(e["a"], e["spread"], count, level) for e in effects)
@@ -113,23 +118,23 @@ def test_refuses_an_undetermined_row_but_ignores_a_reported_one():
     unidentifiable = coord.low_side(0.0, 2, [1.0], RATIOS[:2], _rms(rng, 30))["unidentifiable"]
     bad = {"arm": "engine", "quantity": "delta", "tensor": "z", "undetermined": unidentifiable, "reported": False,
            "low_side": []}
-    n, reasons = seeds.seed_count(rows + [bad])
+    n, reasons = _count(rows + [bad])
     assert n is None
     assert len(reasons) == 1 and "engine delta z" in reasons[0] and unidentifiable in reasons[0]
     reported = dict(bad, reported=True)
-    assert seeds.seed_count(rows + [reported])[0] == seeds.seed_count(rows)[0] is not None
+    assert _count(rows + [reported])[0] == _count(rows)[0] is not None
 
 
-def test_fails_regardless_marks_a_slope_failure_and_a_lack_of_fit():
+def test_fails_in_pilot_marks_a_slope_failure_and_a_lack_of_fit():
     rows = _rows(np.random.default_rng(7), 30)
-    assert not any(e["fails_regardless"] for e in seeds.seed_count(rows)[1])
+    assert not any(e["fails_in_pilot"] for e in _count(rows)[1])
     rows[0]["slope_holds"] = False
     fit = rows[1]["low_side"][0]
     fit["F"] = fit["F_threshold"] + 1
-    marked = {e["tensor"]: e["fails_regardless"] for e in seeds.seed_count(rows)[1]}
+    marked = {e["tensor"]: e["fails_in_pilot"] for e in _count(rows)[1]}
     assert marked == {"x": True, "y": True}
     rows[0]["slope_holds"] = True
-    assert {e["tensor"]: e["fails_regardless"] for e in seeds.seed_count(rows)[1]} == {"x": False, "y": True}
+    assert {e["tensor"]: e["fails_in_pilot"] for e in _count(rows)[1]} == {"x": False, "y": True}
 
 
 def _pilot(path, rows, **changes):
@@ -149,7 +154,7 @@ def _main(monkeypatch, path):
 
 def test_main_writes_the_seed_count(tmp_path, capsys, monkeypatch):
     rows = _rows(np.random.default_rng(5), 30)
-    n, effects = seeds.seed_count(rows)
+    n, effects = _count(rows)
     path = _pilot(tmp_path / "p.json", rows)
     code, count = _main(monkeypatch, path)
     assert code == 0
@@ -165,11 +170,11 @@ def test_main_labels_a_cpu_pilots_count(tmp_path, capsys, monkeypatch):
     """A CPU pilot's count is written with its device, for a CPU check, and says it is refused for the gate."""
     rows = _rows(np.random.default_rng(5), 30)
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, device="cpu"))
-    assert code == 0 and count["device"] == "cpu" and count["seeds"] == seeds.seed_count(rows)[0]
+    assert code == 0 and count["device"] == "cpu" and count["seeds"] == _count(rows)[0]
     assert "(pilot on cpu: a CPU check count, refused for the gate)" in capsys.readouterr().out
 
 
-def test_main_prints_the_fails_note_for_a_fails_regardless_effect(tmp_path, capsys, monkeypatch):
+def test_main_prints_the_fails_note_for_an_effect_failing_in_the_pilot(tmp_path, capsys, monkeypatch):
     rows = _rows(np.random.default_rng(5), 30)
     rows[1]["slope_holds"] = False
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows))
@@ -224,79 +229,116 @@ def test_main_refuses_a_pilot_missing_gated_rows(tmp_path, capsys, monkeypatch, 
     assert "gated rows missing from the pilot" in out and "seed count" not in out
 
 
-def _smallest_powered(se, seeds, n_checks, one_sided=False, start=None):
-    """The smallest n >= ``start`` (the pilot's seeds) with k(n) se sqrt(seeds / n) <= TOLERANCE, k the Student-t
-    quantile at the gate's level over ``n_checks`` (computed here, not by `Check`)."""
-    level = coord.conformance_level(n_checks)
-    for n in range(start or seeds, 10000):
-        k = stats.t.ppf(1 - level / (1 if one_sided else 2), n - 1)
-        if k * se * math.sqrt(seeds / n) <= coord.TOLERANCE:
-            return n
+PILOT = len(coord.PILOT_SEEDS)
 
 
-def _record(checks, error=None):
-    """A pilot's conformance record, JSON-roundtripped as the pilot writes it."""
-    return json.loads(json.dumps(coord.conformance_record(checks, error), allow_nan=True))
+def _record(checks, error=None, fits=0):
+    """A pilot's conformance record with ``fits`` low-side fits beside it, JSON-roundtripped as the pilot writes it."""
+    level = coord.test_level(fits + len(checks))
+    return json.loads(json.dumps(coord.conformance_record(checks, error, level), allow_nan=True))
+
+
+def _pilot_check(name, spread, **options):
+    """A pilot check at slope 0 whose per-seed slope has standard deviation ``spread``."""
+    return Check("forward", name, 0.0, 0.0, spread / math.sqrt(PILOT), PILOT, **options)
+
+
+def _powered_rate(rng, spread, seeds, level, trials, **options):
+    """The rate at which a run at ``seeds`` seeds (per-seed slopes normal, sd ``spread``; the standard error measured
+    there) finds the check powered: not reported underpowered by `validate.gate` (`Check.seeds_needed`)."""
+    slopes = rng.normal(0.0, spread, (trials, seeds))
+    ses = slopes.std(axis=1, ddof=1) / math.sqrt(seeds)
+    checks = [Check("forward", "x", 0.0, m, se, seeds, **options) for m, se in zip(slopes.mean(axis=1), ses)]
+    return float(np.mean([c.seeds_needed(coord.TOLERANCE, level) is None for c in checks]))
+
+
+@pytest.mark.parametrize("spread, n, one_sided", [(0.5, 12, False), (0.4, 8, True), (1.0, 40, False)])
+def test_margin_power_matches_monte_carlo_of_the_checks_margin(spread, n, one_sided):
+    rng = np.random.default_rng(0)
+    level, trials = 0.0125, 20000
+    options = {"bound": Bound(UPPER, "a derived upper bound")} if one_sided else {}
+    p = seeds.margin_power(spread, n, level, one_sided)
+    assert 0.1 < p < 0.9
+    assert abs(_powered_rate(rng, spread, n, level, trials, **options) - p) <= _bound(p, trials)
 
 
 def test_conformance_count_is_the_smallest_count_at_which_every_check_is_powered():
-    pilot = len(coord.PILOT_SEEDS)
-    checks = [Check("forward", "easy", 0.0, 0.1, 0.002, pilot), Check("grad", "hard", 0.0, 0.0, 0.06, pilot),
-              Check("delta", "mid", 0.0, -0.1, 0.03, pilot)]
-    count, rows = seeds.conformance_count(_record(checks))
-    expected = max(_smallest_powered(c.se, pilot, len(checks)) for c in checks)
-    assert count == expected and count > pilot
-    assert not any(row["fails_regardless"] for row in rows)
-    level = coord.conformance_level(len(checks))
-    assert all(c.margin(level, count) <= coord.TOLERANCE for c in checks)
-    assert any(c.margin(level, count - 1) > coord.TOLERANCE for c in checks)
+    checks = [_pilot_check("easy", 0.003), _pilot_check("hard", 0.12), _pilot_check("mid", 0.05)]
+    level = coord.test_level(len(checks))
+    count, rows = seeds.conformance_count(_record(checks), level)
+    assert count > PILOT and not any(row["fails_in_pilot"] for row in rows)
+
+    def lowest(n):
+        return min(seeds.margin_power(row["spread"], n, level, row["one_sided"]) for row in rows)
+
+    assert lowest(count) >= coord.POWER > lowest(count - 1)
+    assert [row["power"] for row in rows] == [seeds.margin_power(row["spread"], count, level, False) for row in rows]
+    assert max(rows, key=lambda row: row["spread"])["name"] == "hard"
+
+
+def test_conformance_count_powers_the_simulated_gate_where_the_point_rule_does_not():
+    """Simulating the gate (normal per-seed slopes, the pilot's spread): at the derived count the binding check is found
+    powered at least POWER minus four binomial standard errors of the time; at the seeds `Check.seeds_needed` asks of
+    the pilot's standard error taken as exact (the old count) it is not."""
+    spread, trials = 0.5, 4000
+    binding, easy = _pilot_check("binding", spread), _pilot_check("easy", 0.003)
+    level = coord.test_level(2)
+    count, _ = seeds.conformance_count(_record([binding, easy]), level)
+    point = binding.seeds_needed(coord.TOLERANCE, level)
+    assert point < count
+    floor = coord.POWER - _bound(coord.POWER, trials)
+    rng = np.random.default_rng(1)
+    assert _powered_rate(rng, spread, count, level, trials) >= floor
+    assert _powered_rate(rng, spread, point, level, trials) < floor
 
 
 def test_conformance_count_for_one_sided_checks_uses_the_one_sided_quantile():
-    pilot = len(coord.PILOT_SEEDS)
-    check = Check("forward", "bounded", 0.0, 0.0, 0.08, pilot, bound=Bound(UPPER, "a derived upper bound"))
-    count, _ = seeds.conformance_count(_record([check]))
-    assert count == _smallest_powered(check.se, pilot, 1, one_sided=True)
-    assert count < _smallest_powered(check.se, pilot, 1)
+    bounded = _pilot_check("bounded", 0.2, bound=Bound(UPPER, "a derived upper bound"))
+    two_sided = _pilot_check("two", 0.2)
+    level = coord.test_level(1)
+    count, _ = seeds.conformance_count(_record([bounded]), level)
+    assert count < seeds.conformance_count(_record([two_sided]), level)[0]
 
 
-def test_conformance_count_asks_a_powered_check_for_the_pilots_seeds_and_no_checks_for_two():
-    pilot = len(coord.PILOT_SEEDS)
-    powered = Check("forward", "easy", 0.0, 0.1, 1e-4, pilot)
-    assert seeds.conformance_count(_record([powered]))[0] == pilot
-    assert seeds.conformance_count(_record([]))[0] == 2
+def test_conformance_count_asks_a_powered_check_for_the_pilots_seeds():
+    count, _ = seeds.conformance_count(_record([_pilot_check("easy", 1e-4)]), coord.test_level(1))
+    assert count == PILOT
 
 
-def test_conformance_count_records_a_check_failing_in_the_pilot_without_asking_seeds_of_it():
-    pilot = len(coord.PILOT_SEEDS)
-    off = Check("grad", "off", 0.0, 3.0, 0.1, pilot)    # beyond the band and its margin, and not yet powered: more seeds do not rescue it
-    easy = Check("forward", "easy", 0.0, 0.1, 0.002, pilot)
-    level = coord.conformance_level(2)
-    assert off.failure(coord.TOLERANCE, level) is not None and off.seeds_needed(coord.TOLERANCE, level) > _smallest_powered(0.002, pilot, 2)
-    count, rows = seeds.conformance_count(_record([off, easy]))
-    assert count == _smallest_powered(easy.se, pilot, 2)
-    assert {row["name"]: row["fails_regardless"] for row in rows} == {"off": True, "easy": False}
+def test_conformance_count_records_a_check_failing_in_the_pilot_and_still_powers_it():
+    off = Check("grad", "off", 0.0, 3.0, 0.1, PILOT)    # beyond the band and its margin
+    easy = _pilot_check("easy", 0.003)
+    level = coord.test_level(2)
+    assert off.failure(coord.TOLERANCE, level) is not None
+    count, rows = seeds.conformance_count(_record([off, easy]), level)
+    assert {row["name"]: row["fails_in_pilot"] for row in rows} == {"off": True, "easy": False}
+    assert count >= seeds.conformance_count(_record([easy, easy]), level)[0]
+    assert all(row["power"] >= coord.POWER for row in rows)
 
 
-def test_conformance_count_refuses_a_measurement_error_and_a_nonfinite_standard_error():
-    count, reasons = seeds.conformance_count(_record([], "RuntimeError: held top-k selection was not recorded"))
+def test_conformance_count_refuses_an_empty_record_a_measurement_error_and_a_nonfinite_standard_error():
+    level = coord.test_level(1)
+    count, reasons = seeds.conformance_count(_record([]), level)
+    assert count is None and len(reasons) == 1 and "ran no checks" in reasons[0]
+    count, reasons = seeds.conformance_count(_record([], "RuntimeError: held top-k selection was not recorded"), level)
     assert count is None and len(reasons) == 1 and "held top-k selection was not recorded" in reasons[0]
-    pilot = len(coord.PILOT_SEEDS)
     count, reasons = seeds.conformance_count(
-        _record([Check("grad", "nan", 0.0, 0.0, math.nan, pilot), Check("forward", "ok", 0.0, 0.0, 0.01, pilot)]))
+        _record([Check("grad", "nan", 0.0, 0.0, math.nan, PILOT), _pilot_check("ok", 0.01)]), level)
     assert count is None and len(reasons) == 1 and "grad" in reasons[0] and "nan" in reasons[0]
 
 
 def test_main_writes_the_conformance_count_and_prints_the_worst_checks(tmp_path, capsys, monkeypatch):
-    pilot = len(coord.PILOT_SEEDS)
-    checks = [Check("forward", "easy", 0.0, 0.1, 0.002, pilot), Check("grad", "hard", 0.0, 0.0, 0.06, pilot)]
+    checks = [_pilot_check("easy", 0.003), _pilot_check("hard", 0.12)]
     rows = _rows(np.random.default_rng(5), 30)
-    code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, conformance=_record(checks)))
-    expected = max(_smallest_powered(c.se, pilot, 2) for c in checks)
-    assert code == 0 and count["conformance_seeds"] == expected and count["seeds"] == seeds.seed_count(rows)[0]
+    record = _record(checks, fits=coord.n_fits(rows))
+    code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, conformance=record))
+    level = coord.test_level(coord.n_fits(rows) + len(checks))    # one family: the fits and the checks together
+    expected = seeds.conformance_count(record, level)[0]
+    assert code == 0 and count["conformance_seeds"] == expected and count["seeds"] == seeds.seed_count(rows, level)[0]
     assert [c["name"] for c in count["conformance"]] == ["easy", "hard"]
     out = capsys.readouterr().out
-    assert f"module_conformance seed count {expected}" in out and "hard" in out.split("module_conformance seed count")[1]
+    assert f"module_conformance seed count {expected}" in out
+    assert "hard" in out.split("module_conformance seed count")[1]
 
 
 def test_main_refuses_a_pilot_whose_conformance_measurement_failed(tmp_path, capsys, monkeypatch):
@@ -306,6 +348,12 @@ def test_main_refuses_a_pilot_whose_conformance_measurement_failed(tmp_path, cap
     assert code == 1 and count["seeds"] is None and count["conformance_seeds"] is None
     assert len(count["reasons"]) == 1 and "delta keymask" in count["reasons"][0]
     assert "pilot cannot support the power rule" in capsys.readouterr().out
+
+
+def test_main_refuses_a_pilot_whose_conformance_ran_no_checks(tmp_path, capsys, monkeypatch):
+    rows = _rows(np.random.default_rng(5), 30)
+    code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, conformance=_record([])))
+    assert code == 1 and count["seeds"] is None and "ran no checks" in count["reasons"][0]
 
 
 def test_main_has_no_conformance_count_for_a_pilot_that_skipped_it(tmp_path, capsys, monkeypatch):

@@ -1161,9 +1161,9 @@ def _band(check, seeds: int, ratios) -> float:
 def _judged(check, derivation, axis: str, ratios, data):
     """(why the crossovers along ``axis`` leave a forward or change row undetermined, else None; its slope check; its
     judged low-side fit, None where no crossover moves it) by the gate's rule (`coord.row_law`, `coord.slope_holds`,
-    `coord.law_drops`, `coord.low_side`, `coord.fit_passes`) at TOL plus the slope's margin and LEVEL: two-sided where no crossover moves
-    it (`Derivation.crossover_reach`), else one-sided below (above) where they lower (raise) it, with their joint law
-    fitted per seed."""
+    `coord.law_drops`, `coord.low_side`, `coord.fit_passes`) at TOL plus the slope's margin and LEVEL: two-sided where
+    no crossover moves it (`Derivation.crossover_reach`), else one-sided below (above) where they lower (raise) it,
+    with their joint law fitted per seed."""
     direction, power, gaps, undetermined, mixed = row_law(
         derivation.crossover_reach(axis).get((check.quantity, check.name), ()))
     if undetermined:

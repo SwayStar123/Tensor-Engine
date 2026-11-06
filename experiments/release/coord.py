@@ -24,9 +24,9 @@ from .train import training_loss
 
 TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
 SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of every gated quantity
-# PROTOCOL 1a.1: the rate at which the gate's low-side checks, all together over both models, pass an arm whose
-# crossover law has no leading term, and the rate at which they fail one whose law holds (each split equally between
-# the models' runs, then over a run's fits: `judge`)
+# PROTOCOL 1a.1: the rate at which the gate's tests, all together over both models, fail a correct engine (low-side fits
+# of an arm whose law holds, module_conformance checks) and pass an arm whose crossover law has no leading term (each
+# split equally between the models' runs, then over a run's tests: `test_level`)
 ERROR_RATE = 0.05
 # PROTOCOL 1a.1, both models: five, so a mixed row's second-order law (`law_drops`) keeps two lack-of-fit df; other
 # widths, or a CPU run: a CPU check, not the gate
@@ -36,8 +36,6 @@ PILOT_SEEDS = range(101, 104)    # PROTOCOL 1a.1: the pilot's seeds, disjoint fr
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side t-test must reach at the seed count its pilot derives
 ARMS = ("sp", "mup", "engine")
 ARCHS = ("llama", "deepseek")
-# PROTOCOL 1a.1: the rate at which a model's module_conformance checks, all together, fail a correct engine (`gate`)
-CONFORMANCE_RATE = ERROR_RATE / len(ARCHS)
 # PROTOCOL 1a.1: arms outside the theory's domain, whose rows resting on violated requirements are reported, not gated
 UNSOUND_REPORTED = ("sp",)
 QUANTITIES = ("forward", "delta")
@@ -120,24 +118,13 @@ def conformance_checks(args, widths, seeds):
             for check in axis_checks], None
 
 
-def conformance_level(checks):
-    """Each module_conformance check's level in a model run with ``checks`` checks (`gate`)."""
-    return CONFORMANCE_RATE / max(checks, 1)
-
-
-def conformance_record(checks, error):
-    """The pilot's module_conformance record for `seeds.py`: each check's slope and spread, whether it fails at TOLERANCE
-    plus its margin whatever the seeds (`Check.failure`), and the seeds the power rule needs (`Check.seeds_needed`;
-    None: powered at the pilot's seeds, or no finite standard error)."""
-    level = conformance_level(len(checks))
-    rows = []
-    for check in checks:
-        finite = math.isfinite(check.se)
-        rows.append({"quantity": check.quantity, "name": check.name, "engine": check.engine,
-                     "measured": check.measured, "se": check.se, "seeds": check.seeds,
-                     "failure": check.failure(TOLERANCE, level) if finite else None,
-                     "seeds_needed": check.seeds_needed(TOLERANCE, level) if finite else None})
-    return {"error": error, "level": level, "checks": rows}
+def conformance_record(checks, error, level):
+    """The pilot's module_conformance record for `seeds.py`: each check's slope, spread and side, and whether it fails
+    at TOLERANCE plus its margin at ``level`` (`Check.failure`) in the pilot."""
+    rows = [{"quantity": check.quantity, "name": check.name, "engine": check.engine, "measured": check.measured,
+             "se": check.se, "seeds": check.seeds, "one_sided": check.side is not None,
+             "failure": check.failure(TOLERANCE, level) if math.isfinite(check.se) else None} for check in checks]
+    return {"error": error, "checks": rows}
 
 
 def gated_positions(cfg, traced):
@@ -424,9 +411,14 @@ def criteria(arm, derivation, widths, rms, steps):
     return rows
 
 
-def fit_level(fits):
-    """Each low-side test's level in a model run with ``fits`` low-side fits."""
-    return ERROR_RATE / (len(ARCHS) * max(fits, 1))
+def test_level(n_tests):
+    """Each test's level in a model run of ``n_tests`` tests, its low-side fits and conformance checks together."""
+    return ERROR_RATE / (len(ARCHS) * max(n_tests, 1))
+
+
+def n_fits(rows):
+    """The low-side fits of a model run's ``rows``."""
+    return sum(len(row["low_side"]) for row in rows)
 
 
 def fit_passes(fit, level):
@@ -440,13 +432,13 @@ def fit_passes(fit, level):
     return fit["passed"]
 
 
-def judge(rows):
-    """Set each row's ``passed`` (``rows``: one model's run): its slope check holds and every low-side fit passes
-    (`fit_passes`) at this run's share of ERROR_RATE (1 / len(ARCHS)) over its fits."""
-    fits = [fit for row in rows for fit in row["low_side"]]
-    level = fit_level(len(fits))
-    for fit in fits:
-        fit_passes(fit, level)
+def judge(rows, n_checks):
+    """Set each row's ``passed`` (``rows``: one model's run, which also ran ``n_checks`` conformance checks): its slope
+    check holds and every low-side fit passes (`fit_passes`) at the run's `test_level`."""
+    level = test_level(n_fits(rows) + n_checks)
+    for row in rows:
+        for fit in row["low_side"]:
+            fit_passes(fit, level)
     for row in rows:
         row["passed"] = row["slope_holds"] and all(fit["passed"] for fit in row["low_side"])
     return rows
@@ -522,15 +514,18 @@ def main():
                 del model, groups    # freed before the next seed's build: one model in memory at a time
             rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
         rows += criteria(arm, derivation, widths, rms, args.steps)
-    judge(rows)
     record = failures = underpowered = None        # None: not run, or (failures) not judged by a pilot
+    checks = []
     if not args.skip_conformance:
         checks, error = conformance_checks(args, widths, conformance_seeds)
+    judge(rows, len(checks))
+    level = test_level(n_fits(rows) + len(checks))
+    if not args.skip_conformance:
         if args.pilot:
-            record = conformance_record(checks, error)
+            record = conformance_record(checks, error, level)
         else:
-            failing, underpowered = gate(checks, TOLERANCE, CONFORMANCE_RATE)
-            failures = ([] if error is None else [error]) + failing
+            failing, underpowered = gate(checks, TOLERANCE, level)
+            failures = ([] if error is None else [error]) + ([] if checks or error else ["ran no checks"]) + failing
     tag = "" if kind == "gate" else f"[{kind}] "     # a line read out of context still says it is not the gate
     for failure in failures or []:
         print(f"{tag}conformance FAIL {failure}")

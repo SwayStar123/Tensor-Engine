@@ -240,13 +240,13 @@ class Check:
                 f"se {self.se:.3f}{side}")
 
 
-def gate(checks: Sequence[Check], allowance: float, rate: float = ERROR_RATE) -> tuple[list[str], list[str]]:
+def gate(checks: Sequence[Check], allowance: float, level: float | None = None) -> tuple[list[str], list[str]]:
     """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not), and, of the others, the
     underpowered ones (k se above the allowance: their noise would hide a deviation it admits) with the seeds the power
-    rule needs; k from ``rate`` split over the checks (`Check.margin`). An upper bound's floor is a second one-sided
-    test at the same share on the other side, so a run fails some correct check at most at ``rate`` (1 + its share
-    of floored checks)."""
-    level = rate / max(len(checks), 1)
+    rule needs; k from ``level`` (default ERROR_RATE split over the checks, `Check.margin`). An upper bound's floor is a
+    second one-sided test at the same level on the other side, so a run fails some correct check at most at the rate
+    its level adds up to (1 + the share of floored checks)."""
+    level = ERROR_RATE / max(len(checks), 1) if level is None else level
     failing, underpowered = [], []
     for c in checks:
         if (f := c.failure(allowance, level)) is not None:
@@ -257,9 +257,9 @@ def gate(checks: Sequence[Check], allowance: float, rate: float = ERROR_RATE) ->
     return failing, underpowered
 
 
-def off(checks: Sequence[Check], allowance: float, rate: float = ERROR_RATE) -> list[str]:
+def off(checks: Sequence[Check], allowance: float) -> list[str]:
     """Every check `gate` fails, underpowered ones included."""
-    failing, underpowered = gate(checks, allowance, rate)
+    failing, underpowered = gate(checks, allowance)
     return failing + underpowered
 
 
