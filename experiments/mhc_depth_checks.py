@@ -1,5 +1,6 @@
 """mHC depth checks on the shipped engine: consensus leakage of the executed Sinkhorn mixing (fixed eps vs the
-engine's eps * L), one-block consensus, and one Adam step per parameter group (mixing-only, branch-only, all).
+engine's eps * L), one-block consensus (over depth, and over width at fixed depth), and one Adam step per parameter
+group (mixing-only, branch-only, all), each slope printed next to the engine's derived exponent, seed SE and t.
 
     python -m experiments.mhc_depth_checks --out results/mhc_depth_checks.json
 """
@@ -19,6 +20,8 @@ from tensor_engine.validate import _draw_inputs, _model_and_inputs, _ratios, _re
 
 BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
 L0, BATCH, SEQ, ETA, ITERS = 4, 2, 4, 1e-4, 20
+WIDTH_L, WIDTH_RATIOS = 8, (1, 4, 16)
+MIXER = ("W_res", "S_res")
 GROUPS = {"mixing": {"W_res", "S_res"}, "branch": {"W_up", "W_down"}, "all": None}
 _derived = {}
 
@@ -31,15 +34,30 @@ def derived(eps):
     return _derived[eps]
 
 
+def engine_exponent(eps, axis, tensor, mixer_only=False):
+    """The derivation's exponent along ``axis`` of ``tensor``'s change per step relative to its init scale. With
+    ``mixer_only`` every parameter but the mixer's is frozen (needs random biases: frozen zero biases are refused)."""
+    if mixer_only:
+        graph = conformance_graph(eps=eps, random_biases=True)
+        for name, param in graph.params.items():
+            param.trainable = name in MIXER
+        d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    else:
+        d = derived(eps)[1]
+    return float((d.delta[tensor] - d.forward[tensor]).get(axis))
+
+
 def rms(x):
     return x.pow(2).mean().sqrt().item()
 
 
-def init_forward(eps, L, seed, fixed):
+def init_forward(eps, L, seed, fixed, width=1):
     """Model at depth L and its recording; ``fixed``: the graph's eps is raised by L / L0 so the engine's scale
     leaves ``eps`` at every depth, otherwise the engine's own transfer applies (eps_L = eps * L0 / L)."""
     graph, d, rules = derived(eps * L / L0 if fixed else eps)
-    shape = Shape(BASE, _ratios("depth", L / L0), {"stream": L0})
+    ratios = _ratios("depth", L / L0)
+    ratios["width"] = float(width)
+    shape = Shape(BASE, ratios, {"stream": L0})
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, shape).double()
     with torch.no_grad():
@@ -59,8 +77,9 @@ def leakage(eps, L, seed, fixed):
     return {"retention": rms(y.mean(-2)) / rms(start), "s_pow_L": s ** L, "column_sum_product": float(np.prod(column))}
 
 
-def one_block(eps, L, seed):
-    model, rec = init_forward(eps, L, seed, False)
+def one_block(eps, L, seed, width=1):
+    """Mean and last disagreement ratio, and the init RMS of the Sinkhorn's input (S_res) and of W_res."""
+    model, rec = init_forward(eps, L, seed, False, width)
     factor = model.factors["res"]
     prev, ratios = rec["copies"][0], []
     for l, (B, C, b, X) in enumerate(zip(rec["B"], rec["C"], rec["W_down"], rec["res"])):
@@ -69,7 +88,9 @@ def one_block(eps, L, seed):
         if l:
             ratios.append(rms(X - X.mean(-2, keepdim=True)) / rms(write))
         prev = X
-    return {"mean": float(np.mean(ratios)), "last": ratios[-1]}
+    return {"mean": float(np.mean(ratios)), "last": ratios[-1],
+            "S_res_rms": float(np.mean([rms(t) for t in rec["S_res"]])),
+            "W_res_rms": float(np.mean([rms(t) for t in rec["W_res"]]))}
 
 
 def step_change(eps, L, seed, active):
@@ -94,10 +115,15 @@ def slope(depths, values):
     return float(np.polyfit(np.log(depths), np.log(values), 1)[0])
 
 
-def spread(depths, table, key):
-    """Per-seed log-log slope of ``table[L][seed][key]`` over depth: (mean, std over seeds)."""
-    per_seed = [slope(depths, [table[L][s][key] for L in depths]) for s in range(len(table[depths[0]]))]
-    return float(np.mean(per_seed)), float(np.std(per_seed, ddof=1))
+def spread(xs, table, key, f=lambda v: v):
+    """Per-seed log-log slope of ``f(table[x][seed][key])`` over ``xs``: (mean, standard error over seeds)."""
+    n = len(table[xs[0]])
+    per_seed = [slope(xs, [f(table[x][s][key]) for x in xs]) for s in range(n)]
+    return float(np.mean(per_seed)), float(np.std(per_seed, ddof=1) / np.sqrt(n))
+
+
+def report(label, m, se, predicted, note=""):
+    print(f"  slope {label:24s} {m:+.3f} +- {se:.3f} (SE)  engine {predicted:+.3f}{note}  t = {(m - predicted) / se:+.2f}")
 
 
 def main():
@@ -127,6 +153,24 @@ def main():
               f"{np.mean([r['last'] for r in table[L]]):.4f}")
     out["one_block"] = table
 
+    print(f"(b') width sweep at L = {WIDTH_L}, d = {BASE['d']} * ratio, batch {BATCH}, seq {SEQ}, transferred eps")
+    ratios = list(WIDTH_RATIOS)
+    wtable = {r: [one_block(args.eps, WIDTH_L, s, r) for s in seeds] for r in ratios}
+    for r in ratios:
+        mean = {k: np.mean([x[k] for x in wtable[r]]) for k in wtable[r][0]}
+        print(f"  d={BASE['d'] * r:4d} (ratio-1) mean {mean['mean'] - 1:.5f}  last {mean['last'] - 1:.5f}  "
+              f"init RMS S_res {mean['S_res_rms']:.4f}  W_res {mean['W_res_rms']:.4f}")
+    d = derived(args.eps)[1]
+    s_pred, w_pred = (float(d.forward[t].get("width")) for t in ("S_res", "W_res"))
+    print(f"  engine forward width exponent: S_res (the Sinkhorn's input) {s_pred:+.3f}, W_res {w_pred:+.3f}")
+    for label, key, f, pred in (("(ratio-1) mean vs S_res", "mean", lambda v: v - 1, s_pred),
+                                ("(ratio-1) mean vs W_res", "mean", lambda v: v - 1, w_pred),
+                                ("init RMS S_res", "S_res_rms", lambda v: v, s_pred),
+                                ("init RMS W_res", "W_res_rms", lambda v: v, w_pred)):
+        m, se = spread(ratios, wtable, key, f)
+        report(label, m, se, pred)
+    out["width_sweep"] = wtable
+
     for eps in (0.0, 1e-6):
         table = {L: [{f"{group}_{q}": v for group, active in GROUPS.items()
                       for q, v in step_change(eps, L, s, active).items()} for s in seeds] for L in depths}
@@ -136,8 +180,11 @@ def main():
             print(f"  L={L:3d} " + "  ".join(f"{k}={v:.3e}" for k, v in mean.items()) +
                   f"  mixing/branch logits={mean['mixing_logits'] / mean['branch_logits']:.3e}")
         for k in table[depths[0]][0]:
-            m, sd = spread(depths, table, k)
-            print(f"  slope {k:16s} {m:+.3f} +- {sd:.3f}")
+            group, q = k.split("_")
+            mixer = group == "mixing"
+            m, se = spread(depths, table, k)
+            report(k, m, se, engine_exponent(eps, "depth", "head" if q == "logits" else "res", mixer),
+                   " (proved upper bound, mixer-only derivation)" if mixer else "")
         out[f"steps_eps_{eps:g}"] = table
 
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
