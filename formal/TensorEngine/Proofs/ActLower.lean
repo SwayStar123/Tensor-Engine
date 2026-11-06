@@ -3,12 +3,14 @@
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/ActLower.lean` checks they use no
    `sorry`. The analysis is in `Proofs/ActLower/*.lean`: pointwise inequalities (`Pointwise`), their Gaussian and
    moment-only integrals (`Gaussian`), the rational bracket checks and their soundness (`Check`, `Brackets`), the
-   independence factorisation of the backward maps and the kernel positivity (`Compose`). -/
+   independence factorisation of the backward maps and the kernel positivity (`Compose`), the relu6 / gelu_tanh /
+   hardswish / sin moments (`Moments`). -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.ActLower
 import TensorEngine.Proofs.ActLower.AbsMean
 import TensorEngine.Proofs.ActLower.Brackets
+import TensorEngine.Proofs.ActLower.Moments
 import TensorEngine.Proofs.Gelu.CdfSeries
 
 open MeasureTheory ProbabilityTheory
@@ -140,6 +142,57 @@ theorem act_gelu_backward_lower_scaling_holds : act_gelu_backward_lower_scaling 
   have h := (Gelu.gauss_geluVjp_sq ((N ^ ξ) ^ 2).toNNReal).1
   have := mul_le_mul_of_nonneg_left h (sq_nonneg (N ^ γ))
   linarith
+
+/-! ### act_relu6_lower, act_gelu_tanh_lower, act_hardswish_lower, act_sin_lower (`Proofs/ActLower/Moments.lean`) -/
+
+theorem act_relu6_lower_identity_holds : act_relu6_lower_identity :=
+  ⟨fun l _ hl1 v => ActLower.gauss_relu6_quad l hl1 v, ActLower.gauss_relu6_le⟩
+
+theorem act_relu6_lower_scaling_holds : act_relu6_lower_scaling := by
+  intro N ξ hN hξ
+  rw [one_mul]
+  have hw0 : (0 : ℝ) ≤ (N ^ ξ) ^ 2 := sq_nonneg _
+  have hw1 := ActLower.rpow_sq_le_one hN hξ
+  have hlo := act_relu6_lower_identity_holds.1 1 zero_le_one le_rfl ((N ^ ξ) ^ 2).toNNReal
+  have hup := act_relu6_lower_identity_holds.2 ((N ^ ξ) ^ 2).toNNReal
+  rw [Real.coe_toNNReal _ hw0] at hlo hup
+  refine ⟨?_, hup⟩
+  nlinarith [mul_le_mul_of_nonneg_left hw1 hw0]
+
+theorem act_gelu_tanh_lower_identity_holds : act_gelu_tanh_lower_identity := fun v => by
+  obtain ⟨h1, h2⟩ := ActLower.gauss_pair_sq ActLower.measurable_geluTanh (fun z => (ActLower.geluTanh_pair z).1)
+    (fun z => (ActLower.geluTanh_pair z).2) v
+  constructor <;> linarith
+
+theorem act_gelu_tanh_lower_scaling_holds : act_gelu_tanh_lower_scaling := by
+  intro N ξ _
+  rw [one_mul]
+  have h := act_gelu_tanh_lower_identity_holds ((N ^ ξ) ^ 2).toNNReal
+  rwa [Real.coe_toNNReal _ (sq_nonneg _)] at h
+
+theorem act_hardswish_lower_identity_holds : act_hardswish_lower_identity := fun v => by
+  obtain ⟨h1, h2⟩ := ActLower.gauss_pair_sq ActLower.measurable_hardswish (fun z => (ActLower.hardswish_pair z).1)
+    (fun z => (ActLower.hardswish_pair z).2) v
+  constructor <;> linarith
+
+theorem act_hardswish_lower_scaling_holds : act_hardswish_lower_scaling := by
+  intro N ξ _
+  rw [one_mul]
+  have h := act_hardswish_lower_identity_holds ((N ^ ξ) ^ 2).toNNReal
+  rwa [Real.coe_toNNReal _ (sq_nonneg _)] at h
+
+theorem act_sin_lower_identity_holds : act_sin_lower_identity := ActLower.gauss_sin_sq
+
+theorem act_sin_lower_scaling_holds : act_sin_lower_scaling := by
+  intro N ξ hN hξ
+  have hw0 : (0 : ℝ) ≤ (N ^ ξ) ^ 2 := sq_nonneg _
+  have hw1 := ActLower.rpow_sq_le_one hN hξ
+  rw [one_mul, act_sin_lower_identity_holds, Real.coe_toNNReal _ hw0]
+  set w := (N ^ ξ) ^ 2
+  have h1 : Real.exp (-2 * w) ≤ Real.exp (-w) := Real.exp_le_exp.mpr (by linarith)
+  have h2 := ActLower.exp_neg_le_quad hw0
+  have h3 := Real.add_one_le_exp (-2 * w)
+  constructor <;> nlinarith [mul_le_mul_of_nonneg_left hw1 hw0]
 
 /-! ### act_abs_mean -/
 
