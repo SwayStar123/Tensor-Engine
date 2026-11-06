@@ -1284,6 +1284,9 @@ def test_a_readout_without_a_positive_susceptibility_is_refused(data, refutation
     assert data.monotonicity.why in rule.assumes and data.monotonicity.why.name == refutation
 
 
-def test_the_susceptibility_certificate_needs_gaussian_innovations():
-    rule = schedule(LION.transform, replace(WEAK, innovations="sign_symmetric"))
-    assert isinstance(rule.lr, Undetermined) and "needs Gaussian innovations" in rule.lr.reason
+@pytest.mark.parametrize("law, why", [("sign_symmetric", "only a sign-symmetric law is stated"),
+                                      (None, "no law is declared")])
+def test_the_susceptibility_certificate_needs_declared_gaussian_innovations(law, why):
+    rule = schedule(LION.transform, replace(WEAK, innovations=law))
+    assert isinstance(rule.lr, Undetermined) and f"needs Gaussian innovations, and {why}" in rule.lr.reason
+    assert all("Gaussian" not in item.name for item in rule.assumes)

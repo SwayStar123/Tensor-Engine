@@ -10,6 +10,7 @@ division by zero at roundoff (``clamp_min(tiny)``) are not recorded.
 """
 from __future__ import annotations
 
+import functools
 import itertools
 from dataclasses import dataclass
 from fractions import Fraction
@@ -81,7 +82,7 @@ class Expression:
             raise GradeError(f"damped {', '.join(map(str, missing))} not a node of the step {self}")
         return self._without(damped)
 
-    @property
+    @functools.cached_property
     def grades(self) -> frozenset[Grade]:
         polynomials = list({id(node): node for node in self._nodes() if isinstance(node, Polynomial)}.values())
         return frozenset(self._grade({id(node): pick for node, pick in zip(polynomials, picks)})
@@ -177,7 +178,7 @@ class Polynomial(Expression):
     degrees: tuple[int, ...]
     steps: int
 
-    @property
+    @functools.cached_property
     def powers(self) -> tuple[int, ...]:
         """The powers of the seed a regime can pick: products of ``steps`` degrees, one per iteration. The extremes,
         which lead as the seed vanishes or grows, are exact; between them the expansion's mixed powers (7 = 1 + 3 + 3)
