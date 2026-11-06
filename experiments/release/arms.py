@@ -29,7 +29,7 @@ from tensor_engine import (
 from tensor_engine.exponents import ONE
 from tensor_engine.frontend import original_parameter_name
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.roles import stream_sides
+from tensor_engine.roles import stream_contacts
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures
 from tensor_engine.solve import _for, evaluate    # _for: the optimizer's update structure, as derive_for reads it
@@ -388,7 +388,7 @@ def engine_training(traced):
 
 def engine_roles(traced):
     """Classify parameters by graph structure only: width dims, matrix shape and the residual stream side."""
-    sides = stream_sides(traced.graph)
+    contacts = stream_contacts(traced.graph)
     roles = {}
     for name, parameter in traced.graph.params.items():
         fan_in = parameter.fan_in.get("width") > 0
@@ -403,7 +403,9 @@ def engine_roles(traced):
         elif fan_in and not fan_out:
             role = "out"
         elif fan_in and fan_out:
-            role = "write" if sides[name] == "out" else "hidden"
+            if contacts[name] == {"in", "out"}:
+                raise ValueError(f"{name}: ambiguous role because it both reads and writes the residual stream")
+            role = "write" if contacts[name] == {"out"} else "hidden"
         else:
             raise ValueError(f"{name}: ambiguous role from graph dimensions")
         roles[name] = role

@@ -4,8 +4,7 @@ Markers only select tests, except ``torch_threads(n)`` (run with n torch threads
   * ``lean``: the test runs Lean (`lake`). Derived from `tests.lean_runner.requires_lean`, which every Lean test
     carries, so `-m "not lean"` drops them all.
   * ``slow``: the test takes more than ~10 s (measured; the list is `SLOW` below).
-  * ``corpus``: the test imports a package of `tests/requirements-corpus.txt`. Selecting one without that package
-    installed aborts the run (`pytest_collection_finish`), never skips it.
+  * ``corpus``: needs `tests/requirements-corpus.txt`; selecting one with a package missing aborts the run.
   * ``full_replica``: the test asserts the full frontier replicas' exact configuration (op names that depend on the
     layer count, exposure constants, the frozen snapshot); skipped under ``--replicas reduced``.
 
@@ -30,11 +29,10 @@ last, while the build runs in the background.
 Lean tests need `lake` on PATH, otherwise they skip.
 """
 import ctypes
-import importlib.util
+import importlib.metadata
 import json
 import os
 import platform
-import re
 import statistics
 import subprocess
 import sys
@@ -50,6 +48,7 @@ if "PYTEST_XDIST_WORKER" in os.environ:
 
 import pytest
 import torch
+from packaging.requirements import Requirement
 
 from tests import cached, disk_cache, prebuild
 from tests.prebuild import READERS, Prebuild, cache_root, file_of, shared_build
@@ -59,6 +58,7 @@ from tools import test_select
 ROOT = Path(__file__).parent.parent
 CHANGED_SELECTION = pytest.StashKey[list]()     # --changed-since: the test files to collect
 FILE_TIMES = Path(__file__).with_name("file_times.json")
+CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 
 # tests that take more than ~10 s, measured under `-n 4 --dist loadfile` on 4 cores in the full run and in the run
 # without them (a cached derivation is paid by whichever test asks first); the Lean tests are `lean`, not listed here.
@@ -608,14 +608,22 @@ def is_slow(nodeid):
     return nodeid in SLOW or nodeid.split("[", 1)[0] in SLOW
 
 
+def missing_corpus_packages():
+    """The distributions of `requirements-corpus.txt` that are not installed."""
+    with open(CORPUS_REQUIREMENTS) as lines:
+        names = [Requirement(line).name for line in map(str.strip, lines) if line and not line.startswith("#")]
+    missing = []
+    for name in names:
+        try:
+            importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            missing.append(name)
+    return missing
+
+
 def pytest_collection_finish(session):
-    """Abort the run when a selected ``corpus`` test lacks a package of `requirements-corpus.txt` (no silent skip)."""
-    if not any(item.get_closest_marker("corpus") for item in session.items):
-        return
-    with open(ROOT / "tests" / "requirements-corpus.txt") as lines:
-        names = [re.split("[=<>]", line.strip())[0] for line in lines if line.strip() and not line.startswith("#")]
-    missing = [name for name in names if importlib.util.find_spec(name) is None]
-    if missing:
+    """Abort the run (never skip) when a selected ``corpus`` test lacks a package of `requirements-corpus.txt`."""
+    if any(item.get_closest_marker("corpus") for item in session.items) and (missing := missing_corpus_packages()):
         raise pytest.UsageError(f"corpus tests are selected but {missing} are not installed: "
                                 "pip install -r tests/requirements-corpus.txt")
 

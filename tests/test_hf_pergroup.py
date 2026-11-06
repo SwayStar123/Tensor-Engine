@@ -15,6 +15,7 @@ import experiments.hf_transfer as h
 from tests.test_hf_transfer import TOY, InlinePool, fill, synthetic_source
 
 INF = math.inf
+pytestmark = pytest.mark.corpus
 P = h.Protocol(**h.FOLLOWUP)
 TOY_P = dataclasses.replace(TOY, **{**h.FOLLOWUP, "widths": TOY.widths})
 WIDTHS = (128, 512)
@@ -54,13 +55,13 @@ def expected_role(model, name):
     return "vector"
 
 
-@pytest.fixture(params=[pytest.param("vit", marks=pytest.mark.corpus), pytest.param("llama", marks=pytest.mark.corpus)])
+@pytest.fixture(params=["vit", "llama"])
 def model(request):
     return request.param
 
 
 def test_engine_roles_are_the_release_protocol_roles(model):
-    traced, _, _ = h.engine(model, TOY)
+    traced = h.engine(model, TOY)[0]
     from experiments.release.arms import engine_roles
     found = engine_roles(traced)
     _, optimizer = h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1)
@@ -1387,7 +1388,6 @@ def interaction_names(out):
     return sorted(f.name for f in (out / "runs").glob("llama_w512_interaction_*.json"))
 
 
-@pytest.mark.corpus
 def test_the_nine_points_are_llama_vector_d512_at_0_4_8_with_out_at_phase_bs_d512_fit(llama_world):
     base, phase_b, out = llama_world
     runs_b = hp.load_runs(phase_b, "llama", BASE_K)
@@ -1444,7 +1444,6 @@ def test_the_registered_label_of_no_vector_gain_in_follow_up_2():
         "no vector gain at 2^4 or 2^8 beyond the floor with out at its optimum: an interaction with out")
 
 
-@pytest.mark.corpus
 def test_the_interaction_runs_a_rerun_runs_nothing_and_phase_bs_files_are_never_written(llama_world, monkeypatch):
     base, phase_b, out = llama_world
     before = {d: snapshot(d) for d in (base, phase_b)}
@@ -1470,7 +1469,6 @@ def test_the_interaction_runs_a_rerun_runs_nothing_and_phase_bs_files_are_never_
     assert {d: snapshot(d) for d in (base, phase_b)} == before
 
 
-@pytest.mark.corpus
 def test_analyze_prints_follow_up_2_under_its_own_heading_after_follow_up_1(llama_world, monkeypatch):
     base, phase_b, out = llama_world
     llama_follow_up(llama_world, monkeypatch)
@@ -1498,7 +1496,6 @@ def test_analyze_prints_follow_up_2_under_its_own_heading_after_follow_up_1(llam
     assert sum("Follow-up 2" in line for line in lines) == 1
 
 
-@pytest.mark.corpus
 def test_before_the_nine_runs_analyze_says_follow_up_2_has_not_run(llama_world, monkeypatch):
     base, phase_b, out = llama_world
     llama_follow_up(llama_world, monkeypatch)
@@ -1514,7 +1511,6 @@ def test_before_the_nine_runs_analyze_says_follow_up_2_has_not_run(llama_world, 
 
 # ---------------------------------------------------------------- toy end to end, and the one CLI rule
 
-@pytest.mark.corpus
 @pytest.mark.parametrize("model_name", ["vit", "llama"])
 def test_toy_run_resume_and_analyze_with_real_training(model_name, tmp_path, monkeypatch):
     monkeypatch.setattr(hp, "GRID", {"radius": 1, "extend_by": 1, "max_extensions": 0, "max_shifts": 0})

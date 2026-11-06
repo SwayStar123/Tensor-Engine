@@ -27,6 +27,7 @@ TOY = h.Protocol(steps=3, head_dim=16, seq=16, llama_batch=2, vit_batch=4, eval_
 MATCHED = dataclasses.replace(TOY, matched_policies=True)
 FOLLOWUP_P = h.Protocol(**h.FOLLOWUP)
 INF = math.inf
+pytestmark = pytest.mark.corpus     # the arms build HF / timm models and plot with matplotlib
 
 
 def play(landscape, centre=-18, p=P, seeds=h.SEEDS):
@@ -320,7 +321,7 @@ def synthetic_source(model, root):
     return str(folder)
 
 
-@pytest.fixture(params=[pytest.param("llama", marks=pytest.mark.corpus), pytest.param("vit", marks=pytest.mark.corpus)])
+@pytest.fixture(params=["llama", "vit"])
 def model(request):
     return request.param
 
@@ -343,20 +344,26 @@ def test_mup_arm_init_and_lr_are_the_derived_rules_at_a_non_proxy_width(model):
     mup, optimizer = h.make_arm(TOY, model, "mup", 96, 2, -9.0, 1)
     sp_params, mup_params = dict(sp.named_parameters()), dict(mup.named_parameters())
     groups = {name: group for group, name in zip(optimizer.param_groups, mup_params)}
+    init_factors, lr_factors = set(), set()
     for name in mup_params:
         rule = rules[traced.engine_name(name)]
-        init_factor = 1.0 if rule.init_std is None else at_width_ratio(rule.init_std, 3)    # None: zero init
         lr_factor = at_width_ratio(rule.lr, 3)
-        assert torch.allclose(mup_params[name], sp_params[name] * init_factor), name
-        if init_factor != 1.0:
-            std_ratio = float(mup_params[name].detach().std() / sp_params[name].detach().std())
-            assert std_ratio == pytest.approx(init_factor, rel=1e-5), name
+        lr_factors.add(lr_factor)
+        if rule.init_std is None:
+            assert not mup_params[name].any() and not sp_params[name].any(), name
+        else:
+            init_factor = at_width_ratio(rule.init_std, 3)
+            init_factors.add(init_factor)
+            assert torch.allclose(mup_params[name], sp_params[name] * init_factor), name
+            if init_factor != 1.0:
+                std_ratio = float(mup_params[name].detach().std() / sp_params[name].detach().std())
+                assert std_ratio == pytest.approx(init_factor, rel=1e-5), name
         assert groups[name]["lr"] == pytest.approx(2.0 ** -9 * lr_factor), name
         assert groups[name]["weight_decay"] == (h.WEIGHT_DECAY if mup_params[name].ndim >= 2 else 0.0), name
     assert all(group["betas"] == h.BETAS and group["eps"] == h.EPS for group in optimizer.param_groups)
+    assert init_factors > {1.0} and lr_factors > {1.0}      # the comparison scales something: not all factors are 1
 
 
-@pytest.mark.corpus
 def test_llama_mup_ntilde_is_exact_for_the_kv_projection_and_the_mlp_down_projection():
     roles = h.width_roles("llama", 2, TOY)
     traced, _, rules = h.engine("llama", TOY)
@@ -381,7 +388,6 @@ def test_sp_arm_uses_one_lr_and_decays_only_matrices(model):
         assert group["weight_decay"] == (h.WEIGHT_DECAY if parameter.ndim >= 2 else 0.0)
 
 
-@pytest.mark.corpus
 def test_unexpected_width_shape_ratio_raises():
     with pytest.raises(ValueError, match="shape ratios"):
         h.width_roles("llama", 2, h.Protocol(head_dim=16, proxy=(48, 2)))   # kv heads 1 -> 3: ratio 3
@@ -511,7 +517,6 @@ def test_sp_records_a_real_clipped_fraction(model, tmp_path):
 
 
 @pytest.mark.parametrize("val, test, diverged", [(1.5, math.nan, False), (math.nan, 2.5, True)])
-@pytest.mark.corpus
 def test_a_non_finite_test_loss_does_not_void_a_finite_val_loss(monkeypatch, tmp_path, val, test, diverged):
     source = synthetic_source("llama", tmp_path)
     data = h.load_data("llama", source, TOY)
@@ -604,7 +609,6 @@ def test_toy_followup_runs_unclipped_with_three_seeds_for_every_arm(model, toy_e
     assert all(path.stat().st_size > 0 for path in h.plot(tmp_path))
 
 
-@pytest.mark.corpus
 def test_run_sweep_runs_the_schedule_on_a_spawn_pool(tmp_path):
     source = synthetic_source("vit", tmp_path)
     p = dataclasses.replace(TOY, widths=(32,), sweeps=("W",))
@@ -1067,7 +1071,6 @@ def test_diagnostic_arm_has_sp_eps_and_matrix_decay_and_everything_else_the_matc
                for g in reference_optimizer.param_groups)
 
 
-@pytest.mark.corpus
 def test_diagnostic_runs_exactly_its_three_points_and_resumes(tmp_path, monkeypatch):
     seen = []
 
