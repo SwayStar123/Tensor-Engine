@@ -2,7 +2,7 @@
    the sup-norm contraction of the executed `Ops.hyperUpdate` stack it drives, and consensus and feedback bounds for
    abstract, exactly doubly stochastic mixers (which the executed Sinkhorn with `eps > 0` is not). -/
 import TensorEngine.Generated.HyperDepth
-import TensorEngine.Proofs.HyperDepth.Collapse
+import TensorEngine.Proofs.HyperDepth.StackSup
 
 namespace TensorEngine
 

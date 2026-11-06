@@ -73,7 +73,7 @@ def test_one_iteration_can_exceed_the_bound():
 
 @pytest.mark.parametrize("n,d,L,iters,eps,scale", [(2, 3, 40, 2, 0.1, 1.0), (4, 5, 60, 3, 0.01, 10.0),
                                                    (16, 2, 30, 20, 1.0, 100.0)])
-def test_executed_sinkhorn_stack_obeys_the_sup_bound(n, d, L, iters, eps, scale):
+def test_executed_sinkhorn_stack_sup_norm_upper_bound(n, d, L, iters, eps, scale):
     g = torch.Generator().manual_seed(n * L)
     sigma = 0.3
     q = n / (n + eps)

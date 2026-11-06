@@ -265,10 +265,10 @@ theorem stack_depth_bounds (L : ℕ) (hL : 1 ≤ L) (X : ℕ → Fin n → Fin d
   exact ⟨hd, hf⟩
 
 /-- Lazy uniform mixing `(1 - h) I + (h/2) J` of two streams. -/
-noncomputable def lazyMix (h : ℝ) : Fin 2 → Fin 2 → ℝ := fun i j => (1 - h) * (if i = j then 1 else 0) + h / 2
+private noncomputable def lazyMix (h : ℝ) : Fin 2 → Fin 2 → ℝ := fun i j => (1 - h) * (if i = j then 1 else 0) + h / 2
 
 /-- The zero-column-sum mixer derivative `h [[1, -1], [-1, 1]]`. -/
-def swapDeriv (h : ℝ) : Fin 2 → Fin 2 → ℝ := fun i j => h * (if i = j then 1 else -1)
+private def swapDeriv (h : ℝ) : Fin 2 → Fin 2 → ℝ := fun i j => h * (if i = j then 1 else -1)
 
 /-- Two streams with an alternating (centred, nonzero) write, depth-scaled mixing `h = L^-β`, write factor
 `L^-γ` and derivative `swapDeriv h` realize the hypotheses of `stack_disagreement`, `stack_feedback` and
