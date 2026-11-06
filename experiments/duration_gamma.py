@@ -2,7 +2,8 @@
 
 Sweep: per (preset, width, schedule, T, seed) a half-octave grid of log2 peak lrs, placed at ``center - slope *
 log2(T / 1000)`` and extended until every seed's best point has two grid points on each side (one json line per run,
-resumable). ``--report``: paired per-seed optima, slopes, bend test and the p23 predictions (experiments/duration_stats.py).
+resumable). ``--report``: median-curve optima with seed-bootstrap slopes, bend test and p23 predictions (primary), then the paired
+per-seed report (secondary), experiments/duration_stats.py.
 
     python -m experiments.duration_gamma --steps 1000,2000,4000 --schedules cosine,linear,constant
     python -m experiments.duration_gamma --report --summary-out results/duration_gamma_summary.json
@@ -21,8 +22,8 @@ from collections import defaultdict
 import numpy as np
 import torch
 
-from experiments.duration_stats import (MIN_SEEDS, bend_rejects, bend_report, gamma_constant, gamma_linear, mapped_interval, q_of_gamma,
-                                        schedule, slope_report)
+from experiments.duration_stats import (MIN_SEEDS, MODE_MARGIN, bend_rejects, bend_report, gamma_constant, gamma_linear, mapped_interval,
+                                        mapped_percentiles, median_report, q_of_gamma, schedule, slope_report)
 from experiments.reporting import quadratic_optimum
 from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
@@ -220,10 +221,110 @@ def seed_optima(rows):
     return out, cell_seeds
 
 
+def median_curves(rows):
+    """{(preset, width, schedule): ({T: (grid, seeds x grid vals)}, {T: reason excluded})}. A T is excluded whole when it has
+    fewer than MIN_SEEDS seeds, lacks a seed another T of its cell has, or its seeds do not share one grid."""
+    runs = defaultdict(lambda: defaultdict(dict))
+    for r in rows:
+        runs[(r["preset"], r["width"], r["schedule"], r["steps"])][r["seed"]][r["log2_peak"]] = r["val"]
+    cell_seeds = defaultdict(set)
+    for (p, w, sch, T), per_seed in runs.items():
+        cell_seeds[(p, w, sch)] |= set(per_seed)
+    out = defaultdict(lambda: ({}, {}))
+    for (p, w, sch, T), per_seed in sorted(runs.items()):
+        curves, excluded = out[(p, w, sch)]
+        seeds, grids = sorted(per_seed), {tuple(sorted(g)) for g in per_seed.values()}
+        why = []
+        if len(seeds) < MIN_SEEDS:
+            why.append(f"{len(seeds)} seeds < {MIN_SEEDS}")
+        if set(seeds) != cell_seeds[(p, w, sch)]:
+            why.append(f"seeds {sorted(cell_seeds[(p, w, sch)] - set(seeds))} absent")
+        if len(grids) > 1:
+            why.append("seeds differ in grid")
+        if why:
+            excluded[T] = "; ".join(why)
+        else:
+            grid = grids.pop()
+            curves[T] = (np.array(grid), np.array([[per_seed[s][g] for g in grid] for s in seeds]))
+    return out
+
+
+WARN_FALLBACK = 0.05
+
+
+def report_median(args, rows):
+    """Primary report: median-curve optimum per T, seed-bootstrap slopes and bend test, mode counts, p23 prediction."""
+    summary, full, bends = {}, {}, {}
+    for (p, w, sch), (curves, excluded) in sorted(median_curves(rows).items()):
+        print(f"\n{p} width {w:g} {sch}:")
+        for T, reason in excluded.items():
+            print(f"  T {T:6d}: EXCLUDED, {reason}")
+        Ts = sorted(curves)
+        entry = summary[f"{p}|{w:g}|{sch}"] = {"excluded": excluded}
+        if len(Ts) < 3:
+            print(f"  only {len(Ts)} usable T (< 3): slope statistics need at least 3, none reported")
+            continue
+        x = np.log2(Ts)
+        m = median_report([curves[T] for T in Ts], x, args.draws)
+        n = len(curves[Ts[0]][1])
+        for T, o, pf, fb, (grid, V), modes in zip(Ts, m["optima"], m["point_fallback"], m["fallback"], (curves[T] for T in Ts), m["modes"]):
+            print(f"  T {T:6d}: median-curve log2 eta* {o:+.2f} ({n} seeds, bootstrap fallback to grid best {fb:.1%}{', POINT ESTIMATE FELL BACK' if pf else ''})")
+            print(f"           slow-mode runs (> {MODE_MARGIN} above seed-median) by log2 lr: " + " ".join(f"{g:g}:{c}" for g, c in zip(grid, modes)))
+            if fb > WARN_FALLBACK:
+                print(f"  WARNING T {T}: {fb:.1%} of bootstrap draws (> {WARN_FALLBACK:.0%}) had an unusable median-curve optimum and used the grid best")
+        for s in m["slopes"]:
+            print(f"  gamma {s['label']:>11s}: {s['value']:+.3f} boot[{s['ci'][0]:+.3f},{s['ci'][1]:+.3f}] "
+                  f"{'excludes' if s['excludes_0'] else 'includes'} 0, {'excludes' if s['excludes_half'] else 'includes'} 1/2")
+        if "bend" in m:
+            b = m["bend"]
+            print(f"  bend (cap vs power law gamma {b['gamma_power']:.3f}, break T {b['break_T']:.0f}): dSS {b['delta_ss']:+.4f} p {b['p_delta_ss']:.3f}; "
+                  f"trend {b['trend']:+.3f} p {b['p_trend']:.3f} -> {'power law REJECTED' if b['rejects'] else 'power law not rejected'}")
+            bends[(p, w, sch)] = b["rejects"]
+        else:
+            print(f"  bend: {len(Ts)} usable Ts (< 4), cap against power law not tested")
+        full[(p, w, sch)] = next(s for s in m["slopes"] if s["label"] == "full")
+        entry.update({"Ts": Ts, **{k: v for k, v in m.items() if k != "slopes"},
+                      "slopes": [{k: v for k, v in s.items() if k != "draws"} for s in m["slopes"]]})
+    return print_predictions(summary, full, bends, lambda g, f: mapped_percentiles(g["value"], g["draws"], f))
+
+
+def print_predictions(summary, full, bends, mapper):
+    """The p23 block per (preset, width) from the cosine full-range gamma; mapper(entry, f) = (value, lo, hi[, undefined fraction])."""
+    for (p, w) in sorted({(p, w) for p, w, _ in full}):
+        if (p, w, "cosine") not in full:
+            continue
+        g = full[(p, w, "cosine")]
+        pred = {k: mapper(g, lambda x, f=f: f(q_of_gamma(x)) if x < 1 else float("nan"))
+                for k, f in {"q": lambda q: q, "linear": gamma_linear, "constant": gamma_constant}.items()}
+        verdict = {True: "bend test REJECTS the power law: the full-range gamma is not one exponent, read the prediction with that caveat",
+                   False: "bend test does not reject the power law", None: "bend not tested"}[bends.get((p, w, "cosine"))]
+        print(f"\n{p} width {w:g} p23 spectrum endpoint (conditional hypothesis) from full-range cosine gamma {g['value']:.3f}; {verdict}")
+        print(f"  q {pred['q'][0]:.3f} [{pred['q'][1]:.3f},{pred['q'][2]:.3f}] (value at the point gamma; interval over resampled gammas)")
+        for sch in ("linear", "constant"):
+            m = full.get((p, w, sch))
+            print(f"  gamma_{sch}: predicted {pred[sch][0]:.3f} [{pred[sch][1]:.3f},{pred[sch][2]:.3f}]  measured "
+                  + (f"{m['value']:.3f} [{m['ci'][0]:.3f},{m['ci'][1]:.3f}]" if m else "n/a"))
+        summary[f"{p}|{w:g}|prediction"] = {"verdict": verdict, **{k: list(v) for k, v in pred.items()}}
+    return summary
+
+
 def report(args):
-    cells, _ = seed_optima(load(args.sweep_out))
-    if not cells:
+    rows = load(args.sweep_out)
+    if not rows:
         print(f"no rows in {args.sweep_out}")
+    print("PRIMARY: optimum of the seed-median loss curve, seed bootstrap (whole seeds, jointly across T), "
+          f"{args.draws} draws, {100 * (1 - 0.05):.0f}% percentile intervals")
+    primary = report_median(args, rows)
+    print("\nSECONDARY: paired per-seed optima. WARNING: not robust to a seed landing in a slow optimisation mode at some lrs "
+          "(per-seed optima and their t intervals are unreliable for such seeds); read the primary report.")
+    secondary = report_paired(args, rows)
+    if args.summary_out:
+        with open(args.summary_out, "w") as f:
+            json.dump({"median": primary, "paired": secondary}, f, indent=1)
+
+
+def report_paired(args, rows):
+    cells, _ = seed_optima(rows)
     summary, full, bends = {}, {}, {}
     for (p, w, sch), (optima, excluded) in sorted(cells.items()):
         print(f"\n{p} width {w:g} {sch}:")
@@ -244,7 +345,7 @@ def report(args):
             print(f"  gamma {s['label']:>11s}: {s['value']:+.3f} t[{s['ci_t'][0]:+.3f},{s['ci_t'][1]:+.3f}]"
                   f" | t band +-{s['null_t'][1]:.3f} {'OUT' if s['outside_t'] else 'in'}"
                   f" | seed-null band [{s['null_flip'][0]:+.3f},{s['null_flip'][1]:+.3f}] p {s['p_flip']:.4f} {'OUT' if s['outside_flip'] else 'in'}")
-        full[(p, w, sch)] = next(s for s in slopes if s["label"] == "full")
+        full[(p, w, sch)] = next({**s, "ci": s["ci_t"]} for s in slopes if s["label"] == "full")
         if len(Ts) < 4:
             print(f"  bend: {len(Ts)} usable Ts (< 4), cap against power law not tested")
             continue
@@ -253,24 +354,7 @@ def report(args):
         print(f"  bend (cap vs power law gamma {b['gamma_power']:.3f}): dSS {b['delta_ss']:+.3f} (mean trajectory {b['delta_ss_mean_trajectory']:+.3f}, break T {b['break_T']:.0f})"
               f" paired-t p {b['p_t_delta_ss']:.3f} boot p {b['p_boot_delta_ss']:.3f}; trend {b['trend']:+.3f} paired-t p {b['p_t_trend']:.3f} boot p {b['p_boot_trend']:.3f}"
               f" -> {'power law REJECTED' if bends[(p, w, sch)] else 'power law not rejected'}")
-    for (p, w) in sorted({(p, w) for p, w, _ in full}):
-        if (p, w, "cosine") not in full:
-            continue
-        g = full[(p, w, "cosine")]
-        pred = {k: mapped_interval(g["per_seed"], g["value"], lambda x, f=f: f(q_of_gamma(x)) if x < 1 else float("nan"))
-                for k, f in {"q": lambda q: q, "linear": gamma_linear, "constant": gamma_constant}.items()}
-        verdict = {True: "bend test REJECTS the power law: the full-range gamma is not one exponent, read the prediction with that caveat",
-                   False: "bend test does not reject the power law", None: "bend not tested"}[bends.get((p, w, "cosine"))]
-        print(f"\n{p} width {w:g} p23 spectrum endpoint (conditional hypothesis) from full-range cosine gamma {g['value']:.3f}; {verdict}")
-        print(f"  q {pred['q'][0]:.3f} [{pred['q'][1]:.3f},{pred['q'][2]:.3f}] (value at the mean-trajectory gamma; interval: t over per-seed mapped values)")
-        for sch in ("linear", "constant"):
-            m = full.get((p, w, sch))
-            print(f"  gamma_{sch}: predicted {pred[sch][0]:.3f} [{pred[sch][1]:.3f},{pred[sch][2]:.3f}]  measured "
-                  + (f"{m['value']:.3f} [{m['ci_t'][0]:.3f},{m['ci_t'][1]:.3f}]" if m else "n/a"))
-        summary[f"{p}|{w:g}|prediction"] = {"verdict": verdict, **pred}
-    if args.summary_out:
-        with open(args.summary_out, "w") as f:
-            json.dump(summary, f, indent=1)
+    return print_predictions(summary, full, bends, lambda g, f: mapped_interval(g["per_seed"], g["value"], f))
 
 
 def parser():

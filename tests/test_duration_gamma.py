@@ -10,8 +10,10 @@ import pytest
 from scipy.stats import binom, nct, t as student
 
 from experiments import duration_gamma as dg
-from experiments.duration_stats import (LEVEL, bend_rejects, bend_report, contrasts, fits, gamma_constant, gamma_linear,
-                                        mapped_interval, q_of_gamma, schedule, slope_report)
+from experiments.duration_stats import (LEVEL, MODE_MARGIN, bend_rejects, bend_report, contrasts, fits, gamma_constant, gamma_linear,
+                                        mapped_interval, mapped_percentiles, median_report, mode_counts, parabola_optima, q_of_gamma, schedule,
+                                        slope_report)
+from experiments.reporting import quadratic_optimum
 
 X = np.log2(1000 * 2 ** np.arange(6))
 SD_T = np.linspace(0.1, 0.4, 6)       # heteroscedastic across T
@@ -220,3 +222,109 @@ def test_bend_tests_calibrated_under_power_law_and_fire_on_cap_data():
     expected_dss = expected_power((ss_p - ss_c).mean(), (ss_p - ss_c).std(), two_sided=False)
     assert_rate_at_least(np.mean([b["p_t_trend"] < LEVEL for b in cap]), expected_trend, reps)
     assert_rate_at_least(np.mean([b["p_t_delta_ss"] < LEVEL for b in cap]), expected_dss, reps)
+
+
+# Median-curve statistics on synthetic sweeps: 5 seeds x 5 Ts, quadratic-in-log-lr losses around a power-law optimum, run noise,
+# and a slow mode (+0.1) that hits a (seed, T) with a probability growing in T, as a block of the low-lr end of the grid.
+GRID_X = np.log2(1000 * 2 ** np.arange(5))
+SLOW_P = np.linspace(0, 0.2, 5)
+BOOT_DRAWS, REPS = 300, 400           # fewer bootstrap draws than the report's 2000 and 400 sweeps per rate keep the file under 60 s
+
+
+def slow_sweep(rng, optimum, slow=True, n=5):
+    """[(grid, seeds x grid)] per T; returns also the fraction of runs hit by the slow mode."""
+    curves, hit = [], 0
+    for t, x in enumerate(GRID_X):
+        grid = np.round(optimum(x) / 0.5) * 0.5 + 0.5 * np.arange(-4, 5)
+        V = 0.02 * (grid - optimum(x)) ** 2 + rng.normal(0, 0.003, (n, 9))
+        for s in np.flatnonzero(slow & (rng.random(n) < SLOW_P[t])):
+            cut = rng.integers(4, 9)
+            V[s, :cut + 1] += 0.1
+            hit += cut + 1
+        curves.append((grid, V))
+    return curves, hit / (len(GRID_X) * n * 9)
+
+
+def test_parabola_optima_is_quadratic_optimum_vectorised_and_flags_unusable_rows():
+    rng = np.random.default_rng(0)
+    grid = np.arange(-4, 5) * 0.5
+    M = 0.3 * (grid - rng.uniform(-2.5, 2.5, (200, 1))) ** 2 + rng.normal(0, 0.02, (200, 9))
+    opt, ok = parabola_optima(grid, M)
+    for row, o, k in zip(M, opt, ok):
+        ref = quadratic_optimum(list(grid), list(row))
+        assert k == (ref.flag == "" and ref.fit is not None) and o == pytest.approx(ref.fit if k else ref.grid)
+    assert (~ok).any() and ok.any()
+    opt, ok = parabola_optima(grid, grid[None] ** 2 + grid[None])     # interior vertex
+    assert ok[0] and opt[0] == pytest.approx(-0.5)
+    opt, ok = parabola_optima(grid, grid[None] + 0.0)                 # monotone: best at the left edge
+    assert not ok[0] and opt[0] == grid[0]
+    assert not parabola_optima(grid, np.where(np.arange(9) == 4, np.inf, grid ** 2)[None])[1][0]    # non-finite neighbour: unusable
+
+
+def test_mode_counts_count_runs_above_the_seed_median_margin():
+    V = 1 + np.array([[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 1.2 * MODE_MARGIN, 1.2 * MODE_MARGIN], [0, 0.8 * MODE_MARGIN, 2 * MODE_MARGIN]])
+    assert mode_counts(V).tolist() == [0, 1, 2]
+
+
+def test_slow_sweep_hits_about_a_tenth_of_the_runs():
+    rng = np.random.default_rng(0)
+    hit = np.mean([slow_sweep(rng, lambda x: -4 - 0.3 * (x - 10))[1] for _ in range(300)])
+    assert hit == pytest.approx(0.08, abs=0.01)
+
+
+def test_median_gamma_ci_covers_and_the_paired_per_seed_estimator_is_biased_by_the_slow_mode():
+    gamma = 0.3
+    optimum = lambda x: -4 - gamma * (x - 10)
+    rng = np.random.default_rng(0)
+    lo, hi = null_interval(REPS)
+    cover, median_err, paired_err = {}, [], []
+    for slow in (False, True):
+        covered = []
+        for i in range(REPS):
+            curves, _ = slow_sweep(rng, optimum, slow)
+            full = next(s for s in median_report(curves, GRID_X, BOOT_DRAWS, seed=i)["slopes"] if s["label"] == "full")
+            covered.append(full["ci"][0] <= gamma <= full["ci"][1])
+            if slow:
+                Y = np.array([[parabola_optima(g, V[s][None])[0][0] for g, V in curves] for s in range(5)])
+                median_err.append(full["value"] - gamma)
+                paired_err.append(next(s for s in slope_report(Y, GRID_X, 20) if s["label"] == "full")["value"] - gamma)
+        cover[slow] = np.mean(covered)
+        assert 1 - hi <= cover[slow] <= 1 - lo, cover                 # nominal 95% within the 99% binomial band
+    z = lambda e: abs(np.mean(e)) / (np.std(e, ddof=1) / np.sqrt(len(e)))
+    assert z(paired_err) > 5 and abs(np.mean(paired_err)) > 2 * abs(np.mean(median_err)), (np.mean(paired_err), np.mean(median_err))
+
+
+def test_median_bend_test_is_not_anticonservative_under_power_law_and_fires_on_cap():
+    hi = null_interval(REPS)[1]
+    rng = np.random.default_rng(3)
+    cases = {"power": lambda x: -4 - 0.3 * (x - 10), "cap": lambda x: min(-4.0, -4 - 0.5 * (x - 12.5))}
+    rate = {}
+    for name, optimum in cases.items():
+        b = [median_report(slow_sweep(rng, optimum)[0], GRID_X, BOOT_DRAWS, seed=i)["bend"] for i in range(REPS)]
+        rate[name] = np.array([[v["p_delta_ss"] < LEVEL, v["p_trend"] < LEVEL, v["rejects"]] for v in b]).mean(0)
+    assert (rate["power"] <= hi).all(), rate
+    assert rate["power"][2] <= hi                      # conservative, never anti-conservative, under the slow mode
+    assert (rate["cap"][:2] > hi).all(), rate
+
+
+def test_mapped_percentiles_handle_undefined_draws():
+    value, lo, hi, undefined = mapped_percentiles(0.5, [0.2, 0.4, 0.6, 1.2], lambda g: q_of_gamma(g) if g < 1 else float("nan"))
+    assert value == q_of_gamma(0.5) and lo == pytest.approx(q_of_gamma(0.2), rel=0.2) and undefined == 0.25
+
+
+def test_report_prints_primary_then_secondary_and_warns_on_fallback(tmp_path, capsys):
+    rng = np.random.default_rng(0)
+    rows = []
+    for T, x in zip((1000, 2000, 4000, 8000), GRID_X):
+        for s in range(3):
+            for g in -3 + 0.5 * np.arange(7):                      # optimum -6 is below the grid: every median curve is monotone
+                rows.append({"preset": "mup", "width": 0.5, "depth": 0.5, "seq": 32, "batch": 16, "schedule": "cosine", "steps": T,
+                             "seed": s, "log2_peak": float(g), "val": float(0.1 * (g + 6) ** 2 + rng.normal(0, 0.001))})
+    path = tmp_path / "sweep.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    dg.report(dg.parser().parse_args(["--report", "--sweep-out", str(path), "--draws", "200", "--summary-out", str(tmp_path / "s.json")]))
+    out = capsys.readouterr().out
+    assert out.index("PRIMARY") < out.index("SECONDARY") and "not robust" in out
+    assert out.count("WARNING T") == 4 and "POINT ESTIMATE FELL BACK" in out
+    summary = json.loads((tmp_path / "s.json").read_text())
+    assert set(summary) == {"median", "paired"} and summary["median"]["mup|0.5|cosine"]["fallback"] == [1.0] * 4

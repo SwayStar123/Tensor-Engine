@@ -1,5 +1,7 @@
-"""Paired-seed statistics for the duration exponent. Seed s shares its init and batch stream at every T, so each seed has
-its own trajectory log2 eta*_s(T); every statistic is computed per seed and inferred over seeds (t, n - 1 df)."""
+"""Statistics for the duration exponent. Primary: the optimum of the seed-median loss curve at each T, with a seed bootstrap
+(whole seed indices, shared across Ts) for every slope and the bend test; robust to a seed landing in a slow optimisation mode
+at some lrs. Secondary: seed s shares its init and batch stream at every T, so each seed has its own trajectory
+log2 eta*_s(T); statistics are computed per seed and inferred over seeds (t, n - 1 df), not robust to that mode."""
 from __future__ import annotations
 
 import numpy as np
@@ -140,3 +142,79 @@ def mapped_interval(per_seed, mean_value, f):
     the interval of the mapped statistic; nan where any seed leaves f's domain)."""
     m, h = t_interval([f(g) for g in per_seed])
     return f(mean_value), m - h, m + h
+
+
+MODE_MARGIN = 0.05     # nats above the seed-median for a run to count as slow-mode
+
+
+def mode_counts(V, margin=MODE_MARGIN):
+    """Per grid point (columns of V = seeds x grid) the number of runs more than margin above the seed-median."""
+    return (np.asarray(V) - np.median(V, axis=0) > margin).sum(0)
+
+
+def parabola_optima(grid, M):
+    """Vertex of the parabola through the grid best of each row of M (curves over the sorted grid) and its two neighbours
+    (reporting.quadratic_optimum's fit, vectorised) and a mask of rows where it is usable: finite points, convex, not a
+    grid edge, vertex inside the grid. Unusable rows return the grid best."""
+    grid, M = np.asarray(grid, float), np.asarray(M, float)
+    best = M.argmin(1)
+    start = np.clip(best - 1, 0, len(grid) - 3)
+    xs = grid[start[:, None] + np.arange(3)] - grid[start + 1][:, None]
+    ys = np.take_along_axis(M, start[:, None] + np.arange(3), 1)
+    with np.errstate(all="ignore"):
+        a, b, _ = np.linalg.solve(xs[:, :, None] ** np.array([2, 1, 0]), ys[:, :, None])[..., 0].T
+        vertex = grid[start + 1] - b / (2 * a)
+        ok = np.isfinite(ys).all(1) & (a > 0) & (best > 0) & (best < len(grid) - 1) & (vertex >= grid[0]) & (vertex <= grid[-1])
+    return np.where(ok, vertex, grid[best]), ok
+
+
+def percentile_ci(draws):
+    return [float(v) for v in np.nanpercentile(draws, [100 * LEVEL / 2, 100 * (1 - LEVEL / 2)], axis=0)]
+
+
+def median_report(curves, x, draws=2000, seed=0):
+    """Median-curve optima log2 eta*(T) of curves = [(grid, V)] per T (V = seeds x grid, the same seeds at every T) over
+    log2 T = x, with a seed bootstrap (indices resampled jointly across Ts) of every contrast of contrasts(x), and the bend
+    test (cap vs power law) on the optima with its null from the power law fitted to them and the bootstrap
+    covariance (p = (1 + k) / (1 + draws)). A point or draw whose median-curve optimum is unusable uses the grid best;
+    fallback = its fraction per T (point flags it too)."""
+    x = np.asarray(x, float)
+    n = len(curves[0][1])
+    if n < MIN_SEEDS:
+        raise ValueError(f"{n} seeds: bootstrap needs at least {MIN_SEEDS}")
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n, (draws, n))
+    point, point_ok, boot, boot_ok = [], [], [], []
+    for grid, V in curves:
+        o, ok = parabola_optima(grid, np.median(V, 0)[None])
+        point.append(o[0]), point_ok.append(bool(ok[0]))
+        o, ok = parabola_optima(grid, np.median(np.asarray(V)[idx], axis=1))
+        boot.append(o), boot_ok.append(ok)
+    point, O = np.array(point), np.array(boot).T
+    labels, L = contrasts(x)
+    values, G = L @ point, O @ L.T
+    slopes = []
+    for j, lab in enumerate(labels):
+        ci = percentile_ci(G[:, j])
+        slopes.append({"label": lab, "value": float(values[j]), "ci": ci, "draws": G[:, j], "excludes_0": not ci[0] <= 0 <= ci[1],
+                       "excludes_half": not ci[0] <= CAP_SLOPE <= ci[1]})
+    out = {"optima": point.tolist(), "point_fallback": [not k for k in point_ok], "fallback": (1 - np.array(boot_ok).mean(1)).tolist(),
+           "slopes": slopes, "modes": [mode_counts(V).tolist() for _, V in curves]}
+    if len(x) >= 4:
+        trend_row = contrasts(x)[1][-1]
+        gamma, ss_p, ss_c, brk = (v[0] for v in fits(point, x))
+        observed = (ss_p - ss_c, trend_row @ point)
+        S = (point.mean() - gamma * (x - x.mean())) + rng.multivariate_normal(np.zeros(len(x)), np.cov(O.T), draws)
+        _, a, b, _ = fits(S, x)
+        sims = (a - b, S @ trend_row)
+        p = [float((1 + np.sum(s >= o)) / (1 + draws)) for s, o in zip(sims, observed)]
+        out["bend"] = {"gamma_power": float(gamma), "break_T": float(2 ** brk), "delta_ss": float(observed[0]), "trend": float(observed[1]),
+                       "p_delta_ss": p[0], "p_trend": p[1], "rejects": all(v < LEVEL for v in p)}
+    return out
+
+
+def mapped_percentiles(value, draws, f):
+    """f at the point value, and the percentile interval of f over bootstrap draws (nan where a draw leaves f's domain)
+    with the fraction of draws that did."""
+    mapped = np.array([f(g) for g in draws], float)
+    return f(value), *percentile_ci(mapped), float(np.isnan(mapped).mean())
