@@ -506,33 +506,46 @@ class DeltaRule(Primitive):
         return out
 
     def predict(self, op, xs, ctx):
-        """Init moments, exact when q, k, v, beta and the decay are independent, the gates and keys also across
-        positions (a nonnegative gate's mean is then rho^1/2 rms), sources' scores uncorrelated
-        (`UNCORRELATED_SCORES`), key channels exchangeable and sign-symmetric, and the key's length fixed (an L2
-        norm). With E[S_t S_t^T] = sigma_t I a step maps sigma by E[alpha^2] psi plus the write E[beta^2] k^2 v^2,
-        the erasure's psi = 1 - 2 E[beta] k^2 + E[beta^2] dk k^4, and E[S_u | S_t] = (E[alpha] phi)^(u - t) S_t,
-        phi = 1 - E[beta] k^2 (psi = phi = 1 without erasure); E[o_t o_u] = rho_q^[t != u] dk q^2 sigma_min(t, u)
-        (E[alpha] phi)^|u - t|. A fluctuating key length raises psi and a decay positively associated across
-        positions raises E[prod alpha^2] without erasure: lower readings of the RMS."""
+        """Init moments. Exact when q, k, v, beta and the decay are independent, keys and gates i.i.d. across
+        positions, key channels exchangeable and sign-symmetric, and ||k|| fixed (an L2 norm). A gate's mean is read
+        as rho^1/2 rms (a nonnegative i.i.d. gate; a positively associated one reads it high). Sources'
+        correlation (rho_k, rho_v cross terms; q, k of one input, `UNCORRELATED_SCORES`) is read as 0: the rho is a
+        lower reading. E[S_t S_t^T] = sigma_t I with sigma_t = g sigma_(t-1) + E[beta^2] k^2 v^2, g = E[alpha^2]
+        psi, and E[S_u | S_t] = (E[alpha] phi)^(u - t) S_t; erasure gives psi = 1 - 2 E[beta] k^2 + E[beta^2] dk
+        k^4, phi = 1 - E[beta] k^2 (else 1). A fluctuating ||k|| (larger psi) or a positively associated decay
+        (larger E[prod alpha^2], no erasure) makes the RMS a lower reading. g > 1, a state growing geometrically
+        with T, is refused."""
         s = dict(zip(op.attrs["slots"], xs))
         dk = ctx.numel(op.inputs[0].dims[-1:])
-        (q, rho_q), (k, _), (v, _) = s["q"], s["k"], s["v"]
+        (q, rho_q), (k, rho_k), (v, rho_v) = s["q"], s["k"], s["v"]
         beta, rho_beta = s.get("beta", (1.0, 1.0))
         alpha, rho_alpha = s.get("decay", (1.0, 1.0))
-        if min(rho_beta, rho_alpha) < 0:
-            raise NotImplementedError(f"{op.output.name}: a gate anticorrelated across positions is not independent "
-                                      "across them, which the delta rule's init moments read")
+        for name, (rms, rho) in (("beta", (beta, rho_beta)), ("decay", (alpha, rho_alpha))):
+            if rho < 0 or (rho == 0 and rms > 0):
+                raise NotImplementedError(f"{op.output.name}: the {name} gate's rho {rho:g} at RMS {rms:g} is not a "
+                                          "nonnegative gate i.i.d. across positions, which the init moments read")
         mean_beta = math.sqrt(rho_beta) * beta
         psi, phi = ((1 - 2 * mean_beta * k ** 2 + beta ** 2 * dk * k ** 4, 1 - mean_beta * k ** 2)
                     if op.attrs["erase"] else (1.0, 1.0))
         T = ctx.seq_len
-        sigma = [sum((alpha ** 2 * psi) ** d for d in range(t + 1)) for t in range(T)]
+        if T == 1:          # o = beta (q . k) v: independent factors (as `mul`), e.g. step_constants' two sequences
+            return q * k * v * beta * math.sqrt(dk), rho_beta * rho_q * rho_k * rho_v
+        growth = alpha ** 2 * psi
+        if growth > 1:
+            raise NotImplementedError(f"{op.output.name}: E[alpha^2] psi = {growth:g} > 1, a state growing "
+                                      "geometrically with the sequence (no contraction), which the scan's rules do "
+                                      "not read")
+        sigma, total = [], 0.0
+        for _ in range(T):
+            total = growth * total + 1
+            sigma.append(total)
         carry = math.sqrt(rho_alpha) * alpha * phi
+        across, tail = 0.0, 0.0         # tail: sum_{u > t} carry^(u - t)
+        for t in reversed(range(T)):
+            across += 2 * sigma[t] * tail
+            tail = carry * (1 + tail)
         power = sum(sigma) / T
-        across = sum(2 * sigma[t] * carry ** (u - t) for t in range(T) for u in range(t + 1, T))
-        # one position has no pair (two sequences, step_constants' T = 1 reading, share no source)
-        rho = rho_q * across / (T * (T - 1) * power) if T > 1 else 0.0
-        return q * k * v * beta * math.sqrt(dk * power), rho
+        return q * k * v * beta * math.sqrt(dk * power), rho_q * across / (T * (T - 1) * power)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

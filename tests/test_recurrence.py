@@ -15,6 +15,7 @@ from fractions import Fraction
 import pytest
 import torch
 import torch.nn.functional as F
+from scipy import stats
 from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize
@@ -833,31 +834,37 @@ def test_init_rms_prediction_needs_the_sequence_length(primitive):
     d = derive_for(g, ADAM)
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(sizes, {"width": 1.0}, {}))
     op = next(op for op in g.ops if op.kind == primitive)
-    xs = [(1.0, 0.0)] * len(op.inputs)
+    gates = {"k": (0.5, 0.0), "beta": (0.5, 1.0), "decay": (0.5, 1.0)}     # a unit key; constant gates
+    xs = [gates.get(slot, (1.0, 0.0)) for slot in op.attrs.get("slots", ("x",))]
     assert of(op).predict(op, xs, replace(model.ctx, seq_len=4))[0] > 0
     with pytest.raises(TypeError):
         of(op).predict(op, xs, replace(model.ctx, seq_len=None))
 
 
-def _predicted_and_sampled(erase, lo, hi, l2=True, associated=False, T=6, dk=8, runs=24, N=20000, seed=0):
-    """`DeltaRule.predict` from the inputs' law and, per run of N sequences, the output's mean square and mean
-    cross-position covariance: queries rho_q-correlated across positions, values and keys independent, a write
-    strength and a per-channel decay uniform on [0, 3/2] and [lo, hi], i.i.d. per position unless ``associated`` (half
-    the decay's uniform then shared by the positions)."""
+def _delta_op(erase, dk, T):
     g = _sequence_graph(None, erase)
     d = derive_for(g, ADAM)
     sizes = {"in": 4, "d": 4, "heads": 1, "dk": dk, "dv": 4, "hv": 4, "out": 4}
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(sizes, {"width": 1.0}, {}))
-    op = next(op for op in g.ops if op.kind == "delta_rule")
-    rho_q, length = 0.4, 0.9
+    return next(op for op in g.ops if op.kind == "delta_rule"), replace(model.ctx, seq_len=T)
 
-    def gate(a, b, shared):
-        """(RMS, rho) of a + (b - a) u, u uniform, or with ``shared`` the mean of two uniforms, one shared."""
-        mean, var = (a + b) / 2, (b - a) ** 2 / (24 if shared else 12)
-        return math.sqrt(mean ** 2 + var), (mean ** 2 + (var / 2 if shared else 0.0)) / (mean ** 2 + var)
-    law = {"q": (1.0, rho_q), "k": (length / math.sqrt(dk), 0.0), "v": (1.0, 0.0), "decay": gate(lo, hi, associated),
-           "beta": gate(0.0, 1.5, False)}
-    predicted = of(op).predict(op, [law[slot] for slot in op.attrs["slots"]], replace(model.ctx, seq_len=T))
+
+def _gate(a, b, shared):
+    """(RMS, rho) of a + (b - a) u, u uniform, or with ``shared`` the mean of two uniforms, one shared."""
+    mean, var = (a + b) / 2, (b - a) ** 2 / (24 if shared else 12)
+    return math.sqrt(mean ** 2 + var), (mean ** 2 + (var / 2 if shared else 0.0)) / (mean ** 2 + var)
+
+
+def _predicted_and_sampled(erase, lo, hi, l2=True, associated=False, T=6, dk=8, runs=24, N=4000, seed=0):
+    """`DeltaRule.predict` from the inputs' law and, per run of N sequences, the output's mean square and mean
+    cross-position covariance: queries rho_q-correlated across positions, values and keys independent, a write
+    strength and a per-channel decay uniform on [0, 3/2] and [lo, hi], i.i.d. per position unless ``associated`` (half
+    the decay's uniform then shared by the positions)."""
+    op, ctx = _delta_op(erase, dk, T)
+    rho_q, length = 0.4, 0.9
+    law = {"q": (1.0, rho_q), "k": (length / math.sqrt(dk), 0.0), "v": (1.0, 0.0), "decay": _gate(lo, hi, associated),
+           "beta": _gate(0.0, 1.5, False)}
+    predicted = of(op).predict(op, [law[slot] for slot in op.attrs["slots"]], ctx)
     gen = torch.Generator().manual_seed(seed)
     ms, cov = [], []
     for _ in range(runs):
@@ -878,21 +885,25 @@ def _predicted_and_sampled(erase, lo, hi, l2=True, associated=False, T=6, dk=8, 
 
 def _mean_band(values, comparisons):
     """The mean and its two-sided Student-t half-width at `validate.ERROR_RATE` split over ``comparisons``."""
-    from scipy import stats
     x = torch.tensor(values, dtype=DT)
     k = stats.t.ppf(1 - ERROR_RATE / (2 * comparisons), len(x) - 1)
     return x.mean().item(), k * (x.std() / len(x) ** 0.5).item()
 
 
+# the relative error the mean square's band must resolve (stated): below the few-percent misses of a dropped erasure,
+# decay or gate-mean term at these laws
+POWER_RESOLUTION = 0.01
+
+
 @pytest.mark.parametrize("erase", [True, False])
-@pytest.mark.parametrize("lo, hi", [(0.6, 1.0), (0.9, 1.5)])        # the second: decay RMS above 1, a growing state
+@pytest.mark.parametrize("lo, hi", [(0.6, 1.0), (0.8, 1.15)])        # the second: decay RMS ~0.98, a long memory
 def test_init_moments_are_exact_under_their_stated_law(erase, lo, hi):
-    """Fixed-length keys and gates independent across positions: the predicted mean square and cross-position
-    covariance (rho times it) are the sampled ones within their sampling bands, a decay RMS above 1 included."""
+    """Fixed-length keys and gates i.i.d. across positions: the predicted mean square and cross-position covariance
+    (rho times it) are the sampled ones within their sampling bands."""
     (rms, rho), ms, cov = _predicted_and_sampled(erase, lo, hi)
-    for sampled, predicted in ((ms, rms ** 2), (cov, rho * rms ** 2)):
+    for sampled, predicted, resolution in ((ms, rms ** 2, POWER_RESOLUTION), (cov, rho * rms ** 2, 0.05)):
         mean, band = _mean_band(sampled, 2)
-        assert band < 0.05 * predicted and abs(mean - predicted) < band, (mean, predicted, band)
+        assert band < resolution * predicted and abs(mean - predicted) < band, (mean, predicted, band)
 
 
 @pytest.mark.parametrize("erase, l2, associated", [(True, False, False), (False, True, True)])
@@ -904,12 +915,40 @@ def test_init_rms_is_a_lower_reading_for_a_fluctuating_key_length_or_an_associat
     assert mean - band > rms ** 2, (mean, rms ** 2, band)
 
 
-def test_init_moments_refuse_a_gate_anticorrelated_across_positions():
-    g = _sequence_graph(None, True)
-    d = derive_for(g, ADAM)
-    model = GraphModel(g, d, parameterize(d, ADAM), Shape({"in": 4, "d": 4, "heads": 1, "dk": 4, "dv": 4, "hv": 4,
-                                                           "out": 4}, {"width": 1.0}, {}))
-    op = next(op for op in g.ops if op.kind == "delta_rule")
-    xs = [(1.0, -0.1) if slot == "beta" else (1.0, 0.0) for slot in op.attrs["slots"]]
-    with pytest.raises(NotImplementedError, match="anticorrelated"):
-        of(op).predict(op, xs, replace(model.ctx, seq_len=4))
+def test_one_position_correlation_between_sequences_is_the_inputs_product():
+    """At T = 1 (step_constants' between-sequence reading) o = beta (q . k) v: two sequences whose inputs share a
+    part correlate by the product of the inputs' correlations, sampled within its band."""
+    dk, N, runs, shared = 8, 20000, 24, 0.5
+    op, ctx = _delta_op(True, dk, 1)
+    law = {"q": (1.0, shared), "k": (1.0, shared), "v": (1.0, shared), "decay": _gate(0.6, 1.0, True),
+           "beta": _gate(0.0, 1.5, True)}
+    rho = of(op).predict(op, [law[slot] for slot in op.attrs["slots"]], ctx)[1]
+    gen = torch.Generator().manual_seed(1)
+
+    def pair(*shape):
+        common = torch.randn(N, 1, *shape, generator=gen, dtype=DT)
+        return math.sqrt(shared) * common + math.sqrt(1 - shared) * torch.randn(N, 2, *shape, generator=gen, dtype=DT)
+    ratios = []
+    for _ in range(runs):
+        beta = 1.5 * (torch.rand(N, 1, generator=gen, dtype=DT) + torch.rand(N, 2, generator=gen, dtype=DT)) / 2
+        decay = 0.6 + 0.4 * (torch.rand(N, 1, dk, generator=gen, dtype=DT) + torch.rand(N, 2, dk, generator=gen,
+                                                                                         dtype=DT)) / 2
+        # the two sequences as two batch rows of one position each
+        o = delta_rule(*(x.reshape(2 * N, 1, -1) for x in (pair(dk), pair(dk), pair(4), decay)),
+                       beta.reshape(2 * N, 1)).reshape(N, 2, 4)
+        ratios.append(((o[:, 0] * o[:, 1]).mean() / (o ** 2).mean()).item())
+    mean, band = _mean_band(ratios, 1)
+    assert band < 0.05 * rho and abs(mean - rho) < band, (mean, rho, band)
+
+
+def test_init_moments_refuse_a_law_outside_their_premise():
+    """A gate anticorrelated across positions, a gate of rho 0 (a nonnegative i.i.d. gate of mean 0 is 0: unit
+    scaling's unit inputs), and a growing state (E[alpha^2] psi > 1, here at T = 4096 with no overflow)."""
+    op, ctx = _delta_op(False, 4, 4096)
+    unit_key = (0.5, 0.0)
+    for gates, match in (({"beta": (1.0, -0.1), "decay": (0.9, 1.0)}, "rho -0.1"),
+                         ({"beta": (1.0, 0.0), "decay": (0.9, 1.0)}, "rho 0"),
+                         ({"beta": (1.0, 1.0), "decay": (1.2, 1.0)}, "growing geometrically")):
+        xs = [gates.get(slot, unit_key if slot == "k" else (1.0, 0.0)) for slot in op.attrs["slots"]]
+        with pytest.raises(NotImplementedError, match=match):
+            of(op).predict(op, xs, ctx)
