@@ -25,4 +25,5 @@ PR #115.
 From #115: compile rule trees to closures (~300–400 s), reuse one HiGHS model across the case split (~300–500 s), cut
 the re-sweeps. Task 52 follow-up: the rulecheck branch-coverage tests that failed in the combined fast tier were
 diagnosed as corpus-build timeouts (> 900 s under load), not isolation; #87's once-per-session parallel corpus should
-fix them: confirm on a fast tier.
+fix them: confirm on a fast tier. Task 66's brief named the remaining targets as per-stage exact duals,
+`test_lipschitz` and tp jvp / vjp.

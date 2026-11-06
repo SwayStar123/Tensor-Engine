@@ -212,7 +212,8 @@ W_q at 0.83-0.85 dense and under a key bias, pinned) are not resolved at 1,800 s
 upstream attention are read at their mean; plain forward `predict` reads zero positions as Gaussian keys and does
 not centre the score RMS (no per-position energies; position concat weights its parts alike), and `attend_out`
 reads the rows' correlation as their mean cosine, not the covariance ratio its consumers read (causal T = 63,
-independent values 0.300 / 0.232; the sink case at value rho 1 is an xfail in `test_score_row_law.py`);
+independent values 0.300 / 0.232; the sink case at value rho 1 is an xfail in `test_score_row_law.py`; switch it in a train that regenerates the
+Windows golden);
 `use_kernels.coherence`'s formula is checked only on executed covariances, not against measured first-step gains
 of these projections; Muon's single-draw step constants are noise-dominated at small K (mlp, T = 3, skewed law:
 W_h1's gain 2.42 or 3.55 with another fixed-seed stream of `use_kernels.draw`), so they need several draws or a

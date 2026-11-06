@@ -108,7 +108,7 @@ The pass itself is done (2026-10-04, `docs/done.md` "P0.9 Maintenance pass"). Ea
     Programs/Adam/Congr, and CloseBase/CloseInd repeat: one consistency lemma parameterised by the event layout would
     remove them;
   - LC2: the remaining duplicates are small, and sharing them adds imports to widely imported files.
-  - (UD5, `frontend.multiplier` along depth axes, stays under "Open, mHC" below.)
+  - (UD5, `frontend.multiplier` along depth axes, stays under "mHC" in `frontier_primitives.md`.)
 - Generality (UD10): loss as a registry primitive. `validate` and `torch_model` assume cross-entropy over one class dim.
   Parked 2026-10-11 after ~20 review rounds (branch `w-ud10`, not merged): primitive-owned mean CE/MSE needs executed
   position metadata through every primitive, which kept surfacing new layout bugs. Missing first: one canonical

@@ -1,6 +1,6 @@
 # Release gate 1a.1 and the run harness: open work (todo 27)
 
-Open items of todo 27 (listed under todo's P3 section; cited as "todo 27" from findings_log 2026-11-06). What gate
+Open items of todo 27 (todo's "Now" tier; cited as "todo 27" from findings_log 2026-11-06). What gate
 1a.1 is and every decision already made live in `experiments/release/PROTOCOL.md` (the 1a.1 row and its change log
 2026-11-03 crossovers, 2026-11-04 law / power rule / SP's unsound rows / crossover direction, 2026-11-05 coefficient /
 probe cost / module conformance, 2026-11-06 gain-1 cycle) and in findings_log 2026-11-03 "Adam's finite-width terms
@@ -15,7 +15,10 @@ mechanics and training outcomes remain unverified. Open: the engine trace's memo
 measured first by the 1b environment job.
 
 ## Gate 1a.1: seed counts
-Seed counts come from the power rule on a GPU pilot at the registered widths (`slurm/coord_chain.sh`); the CPU check
+The rule (findings 2026-11-03, 2026-11-04): a row is one-sided in the direction its crossovers move it
+(`Derivation.crossover_reach`, probed) and gated beyond by their joint fitted law (fits, a > 0); a coefficient not
+derived leaves it undetermined; SP's rows resting on violated requirements are reported (PROTOCOL change log
+2026-11-04, 2026-11-05). Seed counts come from the power rule on a GPU pilot at the registered widths (`slurm/coord_chain.sh`); the CPU check
 gives Llama 3; DeepSeek none (its stream rows are undetermined).
 - Open (user, 2026-11-04: recorded, nothing changed): (i) the 3-seed pilot's spread reads low, so the true power is
   below 0.95 in about half of pilots; fix: a larger pilot or an upper confidence bound; (ii) power is per row, not

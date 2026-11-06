@@ -11,10 +11,10 @@ None besides task 76's.
 
 ## Queued (agreed; dispatch once task 76 lands, since all of them edit todo)
 In `docs/todo.md`'s "Now" order; each is one task file:
-- the gate 1a.1 items (todo 27): fit the weighted mix of derived path terms for every tied row, widths to 2048 registered
-  in PROTOCOL first; module conformance in 1a.1 on the calibrated gate with a power-ruled seed count;
+- the gate 1a.1 items (todo 27): fit the weighted mix of derived path terms for every tied row, widths to 2048
+  registered in PROTOCOL first; module conformance in 1a.1 on the calibrated gate with a power-ruled seed count;
 - the fuzzer bug fixes (the theory-fuzzer item);
-- reach (P0.10.3), after #113 and #115 (both merged in train 11);
+- reach (P0.10.3);
 - the optimizer-calculus upgrade from p9 / p15;
 - the TP limit as the reference;
 - engine speed (P0.12);
@@ -27,7 +27,8 @@ In `docs/todo.md`'s "Now" order; each is one task file:
 - **License,** before any PyPI release or public push.
 - **"Beat Modula" release-protocol arms** (not approved): a Modula arm, a one-tune every-axis grid, AdamW at zero
   overhead, the MoE exposure test, an HF drop-in demo, fine-tuning / LoRA, and a public verification table.
-- **JUPITER Stage 1a / 1b:** the user submits them from `experiments/release/`.
+- **JUPITER Stage 1a / 1b:** the user submits them from `experiments/release/`; the HDiT bundle
+  (`experiments/hdit_jupiter/`) likewise.
 
 ## Merged (history is in `git log`)
 Train 1 #27; train 2 #33; train 3 #43; train 4 #54; train 5a #73; speed bundle #72; train 6 #85; train 5b #100;

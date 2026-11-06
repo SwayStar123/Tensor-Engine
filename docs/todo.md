@@ -1,7 +1,8 @@
 # Todo
 
 Open work only, prioritised; one line of "why" per item, detail where the arrow points (done work: `docs/done.md`;
-beliefs: `docs/findings.md`). Items replace special cases, never add them (CLAUDE.md "Design principles"). Item
+beliefs: `docs/findings.md`). The generality rule is CLAUDE.md "Design principles": items replace special cases,
+never add them. Item
 numbers are stable because code and docs cite them: cite as P0.7, P1.7, P2.12, "todo 27" (numbers 7 and 8 occur in
 P0 and P1). An item that changes predictions lands with tests and a findings entry.
 
@@ -28,10 +29,11 @@ P0 and P1). An item that changes predictions lands with tests and a findings ent
     the module, randomness in forward; width-dependent tables; liveness / lint reach; the task 68 rule suspects.
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.
   → `research/library.md` "P0.10.2"
-- **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals).
+- **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
+  architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
-- **Generality audit, overstated or silent.** Twelve places where the engine states rather than detects, or caps
-  instead of bounding. → `research/generality_audit.md` "2."
+- **Generality audit, overstated or silent.** Places where the engine states rather than detects, or caps instead
+  of bounding. → `research/generality_audit.md` "2."
 - **Optimizer-calculus upgrade (p9 / p15).** Per-state grades, the accumulated-covariance exponent, β-clock transfer,
   fixed-β certificates, a monotone orthogonaliser, typed claims; it would derive rules the engine refuses today.
   → `research/optimizer_calculus.md` "The upgrade"; SCG items → `research/scg_batch.md` "Open (todo, 2026-11-05)"
@@ -55,9 +57,11 @@ P0 and P1). An item that changes predictions lands with tests and a findings ent
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
   → `research/tp_calculator.md`
-- **P0.6 Cross-architecture validation.** HyperP's negative lr drift on vision (−0.18 to −0.28 octaves per doubling,
-  findings 2026-10-03); packaged for JUPITER (`experiments/p06_jupiter.py`), not run. Runs: P2.17a-b.
-- **P0.11 Reference-audit follow-ups.** Post-filter SDE transfer validation, the SDE limit after a momentum filter.
+- **P0.6 Cross-architecture validation.** Explain HyperP's small systematic negative lr drift on every vision task
+  (−0.18 to −0.28 octaves per doubling, width and depth; findings 2026-10-03) using the sphere-step rank probe;
+  packaged for JUPITER (`experiments/p06_jupiter.py`), not run. Runs: P2.17a-b.
+- **P0.11 Reference-audit follow-ups.** 11.1 paper references, 11.3 gain lr, post-filter SDE transfer validation,
+  11.6 Adam feature learning, the Power Lines decay conflict, the SDE limit after a momentum filter.
   → `research/reference_audit.md`
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
@@ -78,8 +82,8 @@ P0 and P1). An item that changes predictions lands with tests and a findings ent
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **P0.2 Rule-level verification.** Audit leftovers, the composition theorem's 62 open obligations (tasks 70–72).
-- **P0.3 Nondegeneracy.** Nine attention coefficients (`mu[W_q]`, `mu[W_k]`, …) uncertified; GELU / SiLU readouts for
-  every lr.
+- **P0.3 Nondegeneracy.** 16 of 121 coefficients uncertified (eight per transformer: `mu[W_q]`, `mu[W_k]`, …);
+  GELU / SiLU readouts for every lr.
 - **P0.4 Master Theorem.** Almost-sure beyond `StableLipAt`, engine soundness beyond one step (task 43), Adam ε → 0
   at T ≥ 2, ReLU batches, `ZdotMom`, universality, finite-width rates, VarDim moment feedback, statement length.
 - **P0.7.1–7.6 General gaps.** Propagation, blocks (MoE, GQA, rectangular Ż), reuse, depth (task 57: Adam at a
@@ -96,7 +100,8 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **P0.9 Maintenance** (seeded score_clip test, Lean module merges, G6 / UD3 / LC2, UD10 loss as a primitive) and the
   **primitive hook review.** → `research/generality_audit.md`
 - **P0.10.5 PyPI release.** Needs the license (user decision). → `research/library.md`
-- **26 Platform-sensitive execution golden.** Cloud workers can't validate it; consider tolerance-based float rows.
+- **26 Platform-sensitive execution golden.** Float round-off on another OS / torch changes thousands of rows, so
+  cloud workers can't validate it; consider tolerance-based comparison for float rows.
 
 ## Open questions (not tasks yet)
 

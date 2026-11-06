@@ -2173,7 +2173,7 @@ items above. Rounds 4-6 are done (`docs/done.md`). Open:
 - **Batch pivots**, now structural facts only: nonzero for sign-distinct tanh inputs (`adam_batch_tanh_dependent`),
   zero for a cancelling class (`adam_batch_cancel_pivot_zero`), nonzero for a non-cancelling inconsistent class when
   the aggregated ℓ' avoids 0 at every f*_(t,u) (witnessed for every T at small η). Open: that avoidance in general.
-- **ReLU batches** (SGD; no pivot condition: `batch_relu_mlp_t_steps`, piecewise frozen route). `KinksOK` is discharged
+- **ReLU batches** (no pivot condition: `batch_relu_mlp_t_steps`, piecewise frozen route). `KinksOK` is discharged
   under nonzero inputs plus FwdFresh and BwdFresh, pivot-like conditions on the limit Cholesky factor, sufficient only
   (`batch_relu_kinks_ok`, `batch_relu_mlp_t_steps_fresh`, `batch_relu_network_law_fresh`); at T = 1 it holds iff every
   input is nonzero (`batch_relu_kinks_ok_one_step`, `_one_step` limits and network law). Freshness is witnessed for
@@ -2210,7 +2210,7 @@ items above. Rounds 4-6 are done (`docs/done.md`). Open:
   Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its
   cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter
   stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under
-  todo P0.5.24.
+  todo P0.5.24 (a number with no item; its validation is in findings 2026-10-12, as done.md says).
 - **NETSOR⊤+ without rank stability** (task 40, `claims/no_rank.py`): for jointly PL programs every degree ⇔ `MomBdd`
   (G-vars and inputs), and `ZdotMom` ⇒ `MomBdd`; both proved under `RankStableOpp` (every program using each matrix in
   one orientation, every rank-stable one) and for one μP SGD step (`netsor_mlp_sgd_step_all_degrees`). Open:
@@ -2284,7 +2284,7 @@ items above. Rounds 4-6 are done (`docs/done.md`). Open:
 Started from a dispute about GQA-μP's rules; each gap affects the whole engine, GQA is one test case. Each item lands
 with an engine change where it changes a rule, plus a differential test, so the proofs check the shipped code.
 **Pre-register:** record the engine's current prediction before the proof exists; a rule an item changes is then a dated
-finding, not a quiet patch. (There is no P0.7.5 in this list; the P0.7.5 cited elsewhere is another item.)
+finding, not a quiet patch.
 
 ### P0.7.1 Derive the propagation reading instead of choosing it
 
@@ -2302,7 +2302,7 @@ T9"). Open:
   (including cross-entropy) instead of stating them (a bias constant along a non-last keys axis is conservatively not
   seen as invariant);
 - the share's constants (coherent coefficient b ~ 1e-3 .. 1e-2 in GQA's K / V and tied heads) are not predicted: only
-  the exponent is derived (item 6);
+  the exponent is derived (P0.7.6);
 - rectangular Z-dot: `propagation_zdot` (fixed-ratio case of `propagation_split`'s coherent term, never above the CLT
   term) is read by no rule; fans growing at different rates rest on `propagation_split` (operator norm), which
   `rules.propagation_gain` reads; beyond exact ratios: P0.7.2 item 4;
