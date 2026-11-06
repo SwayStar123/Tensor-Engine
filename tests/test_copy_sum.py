@@ -16,6 +16,8 @@ import torch
 
 from experiments.copy_gradient import mean_fractions
 from tensor_engine import ADAM, SGD, Assumptions, derive_for, parameterize, provenance
+from tensor_engine.exponents import mono_max
+from tensor_engine.rules import sum_gains
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.model_zoo import models as M
@@ -36,8 +38,9 @@ def _grads(trainable: bool, optimizer, **assumptions):
                  .params["V"].grad for scale in ("training", "init"))
 
 
-# a coherent sum over the r copies against a CLT one: r^1/2 (`rules.sum_gains`)
-COHERENT_GAIN = M.copy_sum().dims["heads"].size * Fraction(1, 2)
+# a coherent sum over the copies against a CLT one, read from the engine's sum rule (`rules.sum_gains`)
+COPIES = M.copy_sum().dims["heads"].size
+COHERENT_GAIN = mono_max(sum_gains(COPIES, "aligned")) - mono_max(sum_gains(COPIES, "independent"))
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)

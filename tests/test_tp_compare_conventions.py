@@ -1,5 +1,5 @@
-"""`tp.compare` reads the engine's exponent as what it claims at that step (`init_bounds`: conventions at an exact
-zero or a grown size, "bound" rows downstream; `_first_steps`: onset in the width order); a planted fault stays real."""
+"""`tp.compare` reads the engine's exponent as what it claims at that step (step-0 forward rows: `onset.init_forward`,
+"bound" rows only where it refuses; `_first_steps`: onset in the width order); a planted fault stays real."""
 from dataclasses import replace
 from fractions import Fraction
 
@@ -8,8 +8,8 @@ import pytest
 from experiments.tp_engine_check import base_lr
 from experiments.tp_reference import zoo
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, limit_reference, parameterize
-from tensor_engine.onset import untrained
-from tensor_engine.tp.compare import DOWNSTREAM, EXACT, GROWN, init_bounds
+from tensor_engine.onset import init_forward, untrained
+from tensor_engine.tp.compare import Row, _bound_rows, init_bounds
 
 CHEAP = {"steps": 2, "robust": 0, "virtual": 32, "sample": 128}
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
@@ -68,13 +68,14 @@ def kinds(result) -> dict:
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
-def test_forward_downstream_of_a_zero_init_bias_is_checked_from_above(optimizer):
+def test_forward_downstream_of_a_zero_init_bias_is_judged_at_init(optimizer):
+    """`Derivation.forward` reads b_h1 at its grown size, an upper bound at init downstream; the init-time forward (b_h1
+    zero) is the limit's on every forward row."""
     d = derive_for(bias_mlp(), optimizer, init=W_H1_INIT)
-    assert init_bounds(d) == {"b_h1": GROWN, "h1": DOWNSTREAM, "W_out": DOWNSTREAM}
+    init = init_forward(d)
+    assert all(init[name] != d.forward[name] for name in ("b_h1", "h1", "W_out"))
     rows = kinds(reference(d, MLP_BASE))
-    # TP reads b_h1 below its grown size (a convention), h1 and W_out below the engine's bound (open)
-    assert ("forward", "b_h1", 0) not in rows
-    assert rows[("forward", "h1", 0)] == rows[("forward", "W_out", 0)] == "bound"
+    assert {kind for (quantity, name, _), kind in rows.items() if quantity == "forward" and name != "x"} == {"agree"}
     # step 1's W_out update reads the forward at init (`onset.orders`), b_h1 still zero: nothing real
     assert [key for key, kind in rows.items() if kind == "real"] == []
 
@@ -99,7 +100,8 @@ def test_step_orders_read_the_forward_at_that_step(opt):
 
     readout = next(r for r in ref.rows if (r.quantity, r.name, r.step) == ("update", "W_out", 1))
     assert onset_of(readout) == readout.tp < scalar_exp(d.scales["W_out"].mu)
-    rows = [r for r in ref.rows if r.quantity in STEP_QUANTITIES and r.tp is not None and 1 <= step(r) <= 3]
+    rows = [r for r in ref.rows if r.kind != "convention" and r.quantity in STEP_QUANTITIES and r.tp is not None
+            and 1 <= step(r) <= 3]
     assert rows
     assert [str(r) for r in rows if onset_of(r) is None or onset_of(r) < r.tp] == []
 
@@ -111,19 +113,27 @@ def test_a_wrong_init_beside_a_zero_init_bias_stays_real(planted, row):
     assert kinds(reference(d, MLP_BASE, planted=planted))[row] == "real"
 
 
-def test_a_too_small_init_below_a_bound_is_open_and_shows_in_the_gradients():
+def test_a_too_small_init_downstream_of_a_zero_init_bias_is_real():
     d = derive_for(bias_mlp(), SGD, init=W_H1_INIT)
-    rows = kinds(reference(d, MLP_BASE, planted={"W_out": -1}))
-    assert rows[("forward", "W_out", 0)] == "bound"
-    assert rows[("grad", "h1", 0)] == "real"
+    assert kinds(reference(d, MLP_BASE, planted={"W_out": -1}))[("forward", "W_out", 0)] == "real"
+
+
+def test_where_the_init_forward_is_refused_a_bounded_row_is_open():
+    """Without an init forward (`onset.init_forward` refused) a row below `Derivation.forward`'s upper bound is "bound";
+    one outside `init_bounds`, or larger, stays real."""
+    d = derive_for(bias_mlp(), SGD, init=W_H1_INIT)
+    assert init_bounds(d) == {"b_h1", "h1", "W_out"}
+    rows = [Row("forward", name, 0, Fraction(0), Fraction(-1), 1.0, verdict, kind="real")
+            for name, verdict in (("h1", "TP smaller"), ("h0", "TP smaller"), ("W_out", "TP LARGER"))]
+    assert [r.kind for r in _bound_rows(rows, d, "refused")] == ["bound", "real", "real"]
 
 
 def test_a_zero_op_is_exactly_zero_at_init_as_the_engine_predicts():
     d = derive_for(zeroed_branch(), ADAM)
-    assert init_bounds(d) == {"zeroed": EXACT, "plus": DOWNSTREAM, "W": DOWNSTREAM, "W_out": DOWNSTREAM}
+    assert init_forward(d)["zeroed"] is None
     base = {"vocab": 8, "d": 16, "f": 16, "out": 8}
     rows = kinds(reference(d, base))
-    assert {name for quantity, name, _ in rows if quantity == "forward"} == {"embed", "plus", "W", "W_out"}
+    assert ("forward", "zeroed", 0) not in rows     # both exactly zero
     assert [key for key, kind in rows.items() if kind == "real"] == []
     planted = kinds(reference(d, base, planted={"W": Fraction(1, 2)}))
     assert planted[("forward", "W", 0)] == "real"
@@ -142,6 +152,14 @@ def test_a_cancelled_key_bias_is_held_at_its_init_and_the_limit_agrees(optimizer
     assert [key for key, kind in rows.items() if kind == "real"] == []
     planted = kinds(reference(d, base, lr=lr, planted={"W_v": Fraction(1, 2)}))
     assert planted[("forward", "W_v", 0)] == "real"
+
+
+@pytest.mark.parametrize("param", ["W_o", "head"])
+def test_a_too_small_init_downstream_of_an_untrained_zero_bias_is_real(param):
+    """b_k stays zero (untrained): no stand-in growth bounds the rows after it."""
+    d = derive_for(key_bias(), ADAM)
+    rows = kinds(reference(d, {"vocab": 8, "d": 128, "heads": 16, "head_dim": 8}, lr=0.02, planted={param: -1}))
+    assert rows[("forward", param, 0)] == "real"
 
 
 def test_saturation_at_step_zero_is_a_real_row():

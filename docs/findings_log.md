@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — Step-0 forward rows are judged against the init-time forward
+
+`Derivation.forward` reads a zero-init parameter at its grown size, an upper bound at init downstream. `tp.compare` now
+judges step-0 forward rows against `onset.init_forward` (`_forward_at` with every zero-init parameter zero, an untrained
+one included: it stays zero, no stand-in growth, also in `onset.orders`); a too-small init downstream of a zero-init bias
+is real again (it was an open "bound" row). "bound" remains only where the zeta limit refuses.
+
 ## 2026-11-06 — A norm's eps crossover is carried per row; a change built through a fixed-size update is not built
 
 TP sweep F4 (hf_gemma / hf_gemma3, 1074 rows): the tied embedding's readout init n^-1 with Gemma's sqrt(d) factor

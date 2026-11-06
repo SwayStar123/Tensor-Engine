@@ -16,8 +16,8 @@ from tensor_engine.parameterization import rule_for
 from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.solve import COPY_COMMON_PREFIX
-from tensor_engine.tp.compare import (ParticleNoise, Row, _first_steps, _nondegeneracy, compare, rank_regime_mismatches,
-                                      verdicts)
+from tensor_engine.tp.compare import (ParticleNoise, Row, _first_steps, _nondegeneracy, _past_crossovers, compare,
+                                      rank_regime_mismatches, verdicts)
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
 
 CHEAP = {"steps": 1, "robust": 0, "virtual": 32, "sample": 128}
@@ -41,7 +41,7 @@ def assert_rows_are_compares(result, expected_rows):
     assert result.applicable, result.out_of_reach
     assert expected_rows
     assert [(str(r), r.kind) for r in result.rows] == [(str(r), r.kind) for r in expected_rows]
-    assert result.agreement == {(r.quantity, r.name): {s.step: s.kind for s in expected_rows
+    assert result.kinds == {(r.quantity, r.name): {s.step: s.kind for s in expected_rows
                                                       if (s.quantity, s.name) == (r.quantity, r.name)}
                                 for r in expected_rows}
     assert [str(r) for r in result.real] == [str(r) for r in expected_rows if r.kind == "real"]
@@ -87,7 +87,7 @@ def test_the_callers_derivation_is_the_one_compared(optimizer):
         result = run(d, base, base_depth=base_depth, **CHEAP)
         assert_rows_are_compares(result, reference_rows(d, base, base_depth, **CHEAP))
         (row,) = [r for r in result.rows if (r.quantity, r.name) == key]
-        assert row.engine == d.forward["W_h1"].get("width") and result.agreement[key] == {0: "agree"}
+        assert row.engine == d.forward["W_h1"].get("width") and result.kinds[key] == {0: "agree"}
         rows.append(row)
     assert rows[0].tp != rows[1].tp
 
@@ -143,16 +143,21 @@ def test_every_op_and_parameter_out_of_reach_is_listed(monkeypatch):
 def test_verdicts_set_each_rows_kind():
     """`verdicts` and `_first_steps` set the kind with the verdict: one row of each of their branches."""
     engine = {("update", name): Fraction(claim) if claim is not None else None
-              for name, claim in (("larger", 0), ("none", None), ("agree", 0), ("smaller", 0), ("zero", 0))}
-    tp = {"larger": 1, "none": 1, "agree": 0, "smaller": -1, "zero": None}
+              for name, claim in (("larger", 0), ("none", None), ("agree", 0), ("smaller", 0), ("zero", 0),
+                                  ("tied", 0))}
+    tp = {"larger": 1, "none": 1, "agree": 0, "smaller": -1, "zero": None, "tied": -1}
     raw = [("update", name, 1, None if e is None else Fraction(e), 1.0) for name, e in tp.items()]
     assert {r.name: r.kind for r in verdicts(raw, engine)} == {
-        "larger": "real", "none": "real", "agree": "agree", "smaller": "real", "zero": "real"}
-    # flagged: particle noise; seen at a larger order by a replica: real above the engine's order, else unresolved
+        "larger": "real", "none": "real", "agree": "agree", "smaller": "real", "zero": "real", "tied": "real"}
+    # flagged: particle noise; seen at a larger order by a replica: real above the engine's order, unresolved at it,
+    # judged at the replica's order below it (every seed is below the engine's: still TP smaller)
     noisy = ParticleNoise(seeds=2, family=1, flagged={("update", "larger", 1)},
-                          larger={("update", "smaller", 1): -1, ("update", "none", 1): 2})
-    assert {r.name: r.kind for r in verdicts(raw, engine, noisy)} == {
-        "larger": "noise", "none": "real", "agree": "agree", "smaller": "unresolved", "zero": "real"}
+                          larger={("update", "smaller", 1): Fraction(-1, 2), ("update", "none", 1): 2,
+                                  ("update", "tied", 1): 0})
+    judged = {r.name: r for r in verdicts(raw, engine, noisy)}
+    assert {name: r.kind for name, r in judged.items()} == {
+        "larger": "noise", "none": "real", "agree": "agree", "smaller": "real", "zero": "real", "tied": "unresolved"}
+    assert judged["smaller"].tp == Fraction(-1, 2) and judged["smaller"].verdict == "TP smaller"
 
     def first_steps(steps, tp=Fraction(-1), stated=()):
         """The kind `_first_steps` gives a step-1 row read at ``tp`` where the engine's update orders are ``steps``
@@ -289,7 +294,7 @@ def test_planted_init_fault_is_a_tp_larger_row():
     caught = run(d, base, base_depth=base_depth, rules=planted, steps=1)
     layer_output = next(op.output.name for op in graph.ops if op.param is not None and op.param.name == "W_h1")
     assert any(r.verdict.startswith("TP LARGER") and r.name == layer_output for r in caught.real)
-    assert caught.agreement[("forward", layer_output)] == {0: "real"}
+    assert caught.kinds[("forward", layer_output)] == {0: "real"}
 
 
 def test_planted_fault_that_grows_logits_is_a_real_disagreement():
@@ -365,6 +370,29 @@ def test_a_norm_eps_crossover_is_carried_per_row_and_the_limit_judges_its_rows(e
     assert all(own in d.crossovers[key] for key in (("forward", "W"), ("forward", "y"), ("delta", "head")))
     result = run(d, {"vocab": 16, "d": 16}, **CHEAP)
     assert [r.kind for r in result.rows if r.kind in ("real", "crossover")] == []
+
+
+def test_only_rows_recorded_past_an_unheld_crossover_are_crossover_rows():
+    """With the norm's eps not held, W's forward (recorded on ln's eps crossover, `Derivation.crossovers`) reads past
+    it: "crossover". The embedding's rows (upstream: its gradient reads the norm, but none is recorded) stay real, as
+    every row does where the run held the eps."""
+    d = _tied_norm(1e-6)
+
+    def kinds(held):
+        rows = [Row(quantity, name, step, Fraction(0), Fraction(-1), 1.0, "TP smaller", kind="real")
+                for quantity, name, step in (("forward", "W", 0), ("forward", "embed", 0), ("grad", "embed", 0),
+                                             ("update", "embed", 1))]
+        return [r.kind for r in _past_crossovers(rows, d, held)]
+    assert kinds(set()) == ["crossover", "real", "real", "real"]
+    assert kinds({"ln"}) == ["real"] * 4
+
+
+def test_a_callers_bad_robust_is_an_error_not_out_of_reach():
+    build, base, base_depth = GRAPHS["mlp"]
+    d = derive_for(build(), SGD)
+    for kwargs in ({"robust": 1}, {"robust": 2, "virtual": 30}):
+        with pytest.raises(ValueError, match="robust"):
+            run(d, base, base_depth=base_depth, **{**CHEAP, **kwargs})
 
 
 @pytest.mark.parametrize("param", ["embed", "W"])

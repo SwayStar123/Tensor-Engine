@@ -20,7 +20,7 @@ from ..solve import derive_for
 from ..torch_ops import ENCODINGS
 from ..validate import at_measurement
 from . import BASE_EPS
-from .compare import OPEN_KINDS, Row, compare, rank_regime_mismatches
+from .compare import OPEN_KINDS, Row, check_robust, compare, rank_regime_mismatches
 from .program import transform_of
 from .tape import check_regroups
 
@@ -50,7 +50,7 @@ class Reference:
         return not self.out_of_reach
 
     @property
-    def agreement(self) -> dict[tuple[str, str], dict[int, str]]:
+    def kinds(self) -> dict[tuple[str, str], dict[int, str]]:
         """{(quantity, name): {step: its row's kind}}."""
         out: dict[tuple[str, str], dict[int, str]] = {}
         for r in self.rows:
@@ -130,6 +130,7 @@ def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | Non
     if derivation.row_steps is None:
         raise ValueError("limit_reference: a derivation without an optimizer (`derive`): the limit trains under the "
                          "one its rules were derived for (`derive_for`)")
+    check_robust(robust, {"virtual": virtual, "sample": sample})     # a caller's error, not a limit refusal
     optimizer, graph = derivation.row_steps[0], derivation.graph
     check_regroups(graph, base)
     gaps = declared_gaps(graph, optimizer) + rank_gaps(derivation, compare_kwargs.get("ratios"))

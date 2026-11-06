@@ -466,6 +466,26 @@ def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str]) -> dic
     return out
 
 
+def zero_init_params(derivation) -> frozenset[str]:
+    """The parameters exactly zero at init: zero-init (no sigma), trained or not (an untrained one stays zero: its
+    scales' grown part is a stand-in), but no pretrained one (its grown part is its init)."""
+    graph = derivation.graph
+    return frozenset(p for p, s in derivation.scales.items() if s.sigma is None and not graph.params[p].pretrained)
+
+
+def init_forward(derivation) -> dict[str, Scale | None]:
+    """The forward at init (`_forward_at` with every `zero_init_params` one zero); None where a tensor is exactly zero
+    there (`zero_at_init`). Raises `DerivationError` where the zeta limit has none."""
+    graph = derivation.graph
+    zero = zero_init_params(derivation)
+    trained = {p for p, r in derivation.params.items() if r.mu is not None}
+    _, exact = zero_at_init(graph, zero)
+    now = {p: replace(s, mu=None, grown=None) if p in trained else s for p, s in derivation.scales.items()}
+    a = replace(derivation.assumptions, gradient_scale=GradientScale.INIT)
+    forward = _forward_at(derivation, now, a, set(zero), {t for t, z in exact.items() if not z})
+    return {t: None if exact[t] else v for t, v in forward.items()}
+
+
 def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
     """Stepwise orders through the fixed point; ``damping`` places eps at the training gradient's scale. ``reading``:
     the assumptions the steps' gradients and changes are read under (default the derivation's; `CommonPart.without`),
@@ -473,7 +493,9 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
     graph = derivation.graph
     geometry = param_geometry(graph)
     trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
-    on = onset(graph, [p for p in trained if derivation.params[p].sigma is None], strict=False)
+    zero = zero_init_params(derivation)
+    dormant = zero - set(trained)       # untrained zero-init: zero for good, never read at its stand-in growth
+    on = onset(graph, zero, strict=False)
     scales, a = derivation.scales, derivation.assumptions
     read = reading if reading is not None else a
     prop = read.propagation or Propagation()
@@ -493,7 +515,7 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
     round_limit = len(graph.tensors) + len(trained)
     grown: dict[str, Mono | None] = {p: None for p in trained}
     k = 1
-    zero_init = [p for p in trained if scales[p].sigma is None]
+    zero_init = [p for p in trained if p in zero]
     while True:
         now = {p: replace(s, mu=grown[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
         scale = GradientScale.INIT if k == 1 else GradientScale.TRAINING
@@ -502,8 +524,8 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
         # ``reading`` too: it changes how changes and gradients are read, not the forward)
         still_zero = {p for p in zero_init if grown[p] is None}
         nonzero = {t for t in graph.tensors if on.nonzero[t] is not None and on.nonzero[t] < k}
-        forward = (derivation.forward if all(grown[p] == scales[p].grown for p in zero_init) else
-                   _forward_at(derivation, now, before, still_zero, nonzero))
+        forward = (derivation.forward if not dormant and all(grown[p] == scales[p].grown for p in zero_init) else
+                   _forward_at(derivation, now, before, still_zero | dormant, nonzero))
         _, tensor_grad, grads = state(derivation, now, before, forward)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         update = {p: _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, grads[p], training[p],

@@ -50,7 +50,7 @@ def test_refusal_keeps_the_v5_rows_out(monkeypatch):
     d, one = _derive(graph, MUON), _derive(graph, MUON.with_settings(rank="one"))
     expected = _assert_refused(graph, d, MUON)
     monkeypatch.setattr(C, "rank_regime_mismatches", lambda derivation, ratios=None: {})
-    bad = [r for r in _compare(graph, d, MUON) if r.verdict != "agree"]
+    bad = [r for r in _compare(graph, d, MUON) if r.verdict != "agree" and r.kind != "convention"]
     assert {(r.quantity, r.name, r.step, r.engine, r.tp) for r in bad} == {
         ("update", name, t, C.scalar_exp(d.params[name].mu), C.scalar_exp(one.params[name].mu))
         for name in expected for t in (1, 2)}

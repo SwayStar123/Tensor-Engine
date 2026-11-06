@@ -46,26 +46,25 @@ import torch
 import torch.nn.functional as F
 
 from .. import roles
-from ..assumptions import NORM_EPS_DOMINANCE
-from ..param_geometry import param_geometry
 from .. import torch_ops as ops
-from ..assumptions import Stated
+from ..assumptions import NORM_EPS_DOMINANCE, Stated
 from ..calculus import Transform, with_settings
 from ..exponents import Envelope
 from ..graph import Dim, Graph, Op, Tensor
+from ..param_geometry import param_geometry
+from ..parameterization import rule_for
 from ..primitives import of
 from ..primitives.base import weight_std
+from ..provenance import source
+from ..sde import Undetermined
 from ..torch_model import AxisRatios, Shape
 from . import BASE_EPS
-from ..parameterization import rule_for
-from .gaussian import GaussianMatrix
 from .claim_bridge import gaussian_weight_power, sum_power
-from ..provenance import source
-from .series import Saturated, Scalar, Series, Term, par_generic, par_mul
+from .gaussian import GaussianMatrix
 from .nulltest import Resolution
+from .series import Saturated, Scalar, Series, Term, par_generic, par_mul
 from .tape import Layout, Node, Tape
 from .updates import Hyper, take_unreached
-from ..sde import Undetermined
 
 
 INDEPENDENT_COORDINATES = Stated(

@@ -770,12 +770,12 @@ def test_tied_head_through_a_projection_is_clt_at_init():
     assert d.assumptions.init_coherent == () and d.forward["unembed"] == Mono.of(width=Fraction(-1, 2))
     rows = compare(g, d, parameterize(d, ADAM), ADAM, {"vocab": 16, "d_model": 16}, tokens, targets, 2,
                    base_lr=0.02, virtual=64, sample=256)
-    assert [str(r) for r in rows if r.verdict != "agree"] == []
+    assert [str(r) for r in rows if r.verdict != "agree" and r.kind != "convention"] == []
     (logits,) = [r for r in rows if r.name == "unembed" and r.quantity.startswith("forward")]
     assert logits.tp == Fraction(-1, 2)
     lln = compare(g, d, parameterize(d, ADAM), ADAM, {"vocab": 16, "d_model": 16}, tokens, targets, 2,
                   base_lr=0.02, virtual=64, sample=256, fluctuations=False)
-    assert [str(r) for r in lln if r.verdict != "agree"] == []
+    assert [str(r) for r in lln if r.verdict != "agree" and r.kind != "convention"] == []
     (logits,) = [r for r in lln if r.name == "unembed" and r.quantity.startswith("forward")]
     assert logits.quantity == "forward*" and logits.tp == Fraction(-1, 2)      # from `Trace.fluctuations`
 
