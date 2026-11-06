@@ -1,9 +1,10 @@
 # Done
-- **Calibrated transfer verdicts (task 84, 2026-11-06).** The range rules (|mean gap| ≤ larger seed range: more seeds
-  passed more easily; gate 2.1's range / slope thresholds) are replaced by `experiments/verdicts.py`: paired
-  non-inferiority / TOST at Δ = κ_lcb h²/8 (κ's bound from sequential P seeds), power-ruled seed counts behind an
-  `ACCEPT_SEEDS` stop, and TOST on the drift slope within h/(2D); release gates 2.1–2.4, the claim, exploratory step 5,
-  hf_transfer and the HDiT bundle. Calibrated on CPU (`experiments/paired_power.py`, `optimum_power.py`).
+- **Calibrated transfer verdicts (task 84, 2026-11-06).** The range rules (more seeds passed more easily; gate 2.1's
+  range / slope thresholds) are replaced by `experiments/verdicts.py`: paired non-inferiority / TOST at Δ = κ_lcb h²/8
+  (κ's bound from sequential P seeds, per-seed second differences), power-ruled counts behind an `ACCEPT_SEEDS` stop,
+  compared seeds 2..n + 1 (the chooser seed never enters), and a weighted TOST on the drift slope within h/(2D); release
+  gates 2.1-2.4, exploratory step 5, hf_transfer and the HDiT bundle. Calibrated on CPU (`experiments/paired_power.py`,
+  `optimum_power.py`), also under per-seed tilt and heteroscedastic noise.
 - **Generality audit 2 (task 88, 2026-11-06).** Eight areas audited for what is hardcoded, narrower than its theory
   or resting on an avoidable assumption; ranked in `research/generality_audit.md`, with strict xfails
   (`tests/test_generality_audit_*.py`) for every reproducible rank 1–2 item.
