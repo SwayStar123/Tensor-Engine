@@ -63,9 +63,11 @@ def schedule(kind, t, T):
     return min(1.0, (t + 1) / warm) * decay
 
 
-def adam_metric(opt, ratios):
-    """(params, diagonal of A per param, beta1, names of groups left out): A is the frozen step metric of plain Adam
-    groups (lr ratio / (sqrt(v_hat) + eps), v_hat bias-corrected as the last step did); other groups are excluded."""
+def adam_metric(opt, ratios, fold=None):
+    """(params, diagonal of A per param, beta1, names of groups left out) of the plain Adam groups (other groups are
+    excluded): A = lr ratio / (sqrt(v_hat) + eps), v_hat bias-corrected as the last step did, or with ``fold`` (a
+    gradient per param) folded in as the next step would. A = 0 where v_hat = 0: a coordinate whose gradient has
+    always been exactly 0 has never moved, and its first step is a sign step, not the frozen metric's."""
     params, diag, beta1, excluded = [], [], set(), []
     for group, ratio in zip(opt.param_groups, ratios):
         plain = (group["transform"].step_form is StepForm.ADAM and not group["sphere"] and group["step"] == "raw"
@@ -73,14 +75,19 @@ def adam_metric(opt, ratios):
         if not plain:
             excluded.append(group.get("name", "?"))
             continue
+        b2 = group["betas"][1]
         for p in group["params"]:
             state = opt.state[p]
             members = state.get("members", [state])
             if not all("v" in m for m in members):
                 raise ValueError(f"group {group.get('name')!r} has taken no step: Adam's metric is undefined")
-            root = torch.stack([(m["v"] / (1 - m["v_beta_product"])).sqrt() for m in members])
+            (product,) = {m["v_beta_product"] for m in members}
+            v = torch.stack([m["v"] for m in members]).reshape(p.shape)
+            if fold is not None:
+                v, product = b2 * v + (1 - b2) * fold[len(params)] ** 2, b2 * product
+            root = (v / (1 - product)).sqrt()
             params.append(p)
-            diag.append((ratio / (root + group["eps"])).reshape(p.shape))
+            diag.append(torch.where(v > 0, ratio / (root + group["eps"]), 0.0))
         beta1.add(group["betas"][0])
     if len(beta1) != 1:
         raise ValueError(f"Adam groups with beta1 {sorted(beta1)}: no single heavy-ball edge")
@@ -253,17 +260,24 @@ def edge(args):
         start = time.time()
         held = held or draw(split[True], args.heldout, args.seq, np.random.default_rng(456))
         params, diag, beta1, excluded = adam_metric(opt, ratios)
-        apply, _ = curvature(lambda: model(held[0])[0][0], held[1], params, diag, "hessian")
-        top, bottom = extremes(apply, sum(p.numel() for p in params), args.lanczos)
-        raw, _ = curvature(lambda: model(held[0])[0][0], held[1], params, [torch.ones_like(a) for a in diag], "hessian")
+        loss = loss_fn(model(held[0])[0], held[1])
+        grads = torch.autograd.grad(loss, params)
+        diag_next = adam_metric(opt, ratios, fold=grads)[1]
+        n = sum(p.numel() for p in params)
+
+        def S(d):
+            return extremes(curvature(lambda: model(held[0])[0][0], held[1], params, d, "hessian")[0], n, args.lanczos)
+
+        (top, bottom), (top_next, bottom_next) = S(diag), S(diag_next)
         b = 2 * (1 + beta1) / (1 - beta1)
-        with torch.no_grad():
-            loss = loss_fn(model(held[0])[0], held[1]).item()
         emit(args, {"probe": "edge", "preset": args.preset, "width": args.width, "depth": args.depth, "seed": args.seed,
                     "schedule": args.schedule, "steps": T, "log2_peak": args.log2_peak, "step": t, "eta": eta,
-                    "heldout_loss": loss, "S_pre_max": top, "S_pre_min": bottom,
-                    "lambda_max_raw": extremes(raw, sum(p.numel() for p in params), args.lanczos)[0],
-                    "b": b, "r": eta * top / b, "separation": eta * top / (1 - beta1),
+                    "heldout_loss": loss.item(), "S_pre_max": top, "S_pre_min": bottom,
+                    "S_pre_next_max": top_next, "S_pre_next_min": bottom_next,
+                    "lambda_max_raw": S([torch.ones_like(a) for a in diag])[0],
+                    "b": b, "r": eta * top / b, "r_next": eta * top_next / b, "separation": eta * top / (1 - beta1),
+                    "unmoved": int(sum((a == 0).sum() for a in diag)),
+                    "unmoved_touched": int(sum(((a == 0) & (g != 0)).sum() for a, g in zip(diag, grads))),
                     "excluded_groups": excluded, "seconds": round(time.time() - start, 2)})
 
     train(args, peak, checkpoints, measure)
