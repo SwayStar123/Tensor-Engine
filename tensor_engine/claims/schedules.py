@@ -247,9 +247,9 @@ SDE_FILTER_PARTIAL_SUM = Claim(
 
 GRADIENT_NOISE_SCALE = Claim(
     name="gradient_noise_scale",
-    used_by=("sde.TrainingScale (the noise / signal regime boundary from a measured batch B and gradient noise scale "
+    used_by=("no rule reads it: the noise / signal regime boundary from a measured batch B and gradient noise scale "
              "B_noise: the noise regime is where the batch-reading term of the denominator max(1, B_noise / B) "
-             "dominates, i.e. B < B_noise; probes.gradient_noise_scale measures B_noise)"),
+             "dominates, i.e. B < B_noise; probes.gradient_noise_scale measures B_noise"),
     statement=("McCandlish et al. (2018), the quadratic model "
                "of one SGD step, proved for the executed step on the "
                "model. ASSUMPTIONS: (i) local quadratic: around theta0 the loss is EXACTLY L(theta) = L0 + G^T "

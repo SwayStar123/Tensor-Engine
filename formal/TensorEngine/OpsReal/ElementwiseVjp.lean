@@ -2,8 +2,6 @@
 import Mathlib.Basic.Real.Sign
 import TensorEngine.Ops.ElementwiseVjp
 import TensorEngine.OpsReal.Elementwise
-import TensorEngine.OpsReal.Gates
-import TensorEngine.OpsReal.GeluTanh
 
 namespace TensorEngine.Ops
 

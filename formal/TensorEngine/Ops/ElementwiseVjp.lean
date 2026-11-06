@@ -3,7 +3,7 @@
    (slope s), `sqrtAct`, and the backward maps of identity, abs, exp, hardswish, tanh GELU, sin, the decay gate,
    leaky ReLU and sqrt. Kept apart from `Ops/Elementwise.lean` so the claims and checks reading them rebuild only
    their own importers. -/
-import TensorEngine.Ops.Gates
+import TensorEngine.Ops.Elementwise
 import TensorEngine.Ops.GeluTanh
 
 namespace TensorEngine.Ops

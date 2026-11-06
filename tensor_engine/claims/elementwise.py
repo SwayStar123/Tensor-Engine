@@ -11,12 +11,11 @@ from ..activations import ACTIVATIONS
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Elementwise"
-# Lean modules the generated statements import: the area's executable ops (`Ops/Elementwise.lean`; hardswish, leaky
-# ReLU, sqrt and the remaining backward maps: `Ops/ElementwiseVjp.lean`; exact GELU: `OpsReal/Gelu.lean`)
+# Lean modules the generated statements import: the area's executable ops (`Ops/ElementwiseVjp.lean`, which imports
+# `Ops/Elementwise.lean` and tanh GELU; exact GELU: `OpsReal/Gelu.lean`)
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Basic.Real.Sign", "Mathlib.Probability.CDF",
-                                 "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Elementwise",
-                                 "TensorEngine.Ops.ElementwiseVjp", "TensorEngine.OpsReal.Gelu",
-                                 "TensorEngine.Ops.GeluTanh")
+                                 "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.ElementwiseVjp",
+                                 "TensorEngine.OpsReal.Gelu")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- activations ---------------------------------------------------------------------------------------

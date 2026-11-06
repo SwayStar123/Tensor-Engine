@@ -9,8 +9,8 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "ActMoments"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.OpsReal.ElementwiseVjp",
-                                 "TensorEngine.Ops.GeluTanh")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.ElementwiseVjp",
+                                 "TensorEngine.OpsReal.Elementwise")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _PAIR = ("for z ~ N(0, v): phi(z) = z s(z) with s(z) + s(-z) = 1 and s in [0, 1], so z^2 / 2 <= phi(z)^2 + phi(-z)^2 "

@@ -487,7 +487,7 @@ def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         f"{op} is {fn}, an activation Lipschitz and bounded only on a bounded input range (`Activation.on_range`). Its "
         "input's producers bound every entry (`primitives.base.entry_tail`: e.g. a capped activation upstream, a "
         "recorded fixed table, a one-hot input), so |x| <= M almost surely with M = O(1) along every scaling axis. M is "
-        "the input's max-norm bound in the Lipschitz certificate (`lipschitz.Certificate.ranges`, at a shape): a "
+        "the input's max-norm bound in the Lipschitz certificate (`lipschitz.certify`, its `ranges`, at a shape): a "
         "constant where caps bound the input (1 after a tanh), else in the weights' and data's magnitudes; the "
         "derivation does not read its value. There |phi| and |phi'| are at most on_range(M) = O(1) (exp: e^M, and at "
         "least e^-M), "
