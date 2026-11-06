@@ -370,6 +370,30 @@ Already closed-form (follow-ups, not questions):
     deviation.
   - It is unexplained in theory; it joins Q2's depth question in todo.
 
+## Rerun after task 77 (2026-11-07)
+
+Same CLIs on the task 77 head, against origin/master where noted; arch sweep at shrink budget 0 on 19 of the 40
+seeds (0–4, 6, 8, 9, 11, 14, 15, 19, 23, 25, 26, 30, 31, 36, 37; chosen for A2 / A13 / seq content), not the full set.
+
+| Finding | master | task 77 |
+|---|---|---|
+| A2 | position-table grad seq^0 (measured −1.02) | seq^-1 at both gradient scales; no seq row near −1 in the sweep |
+| A3, p11, K^0 | slow / hybrid lr returned (SGD ½, Adam 0) | Undetermined, `NO_ISO_HORIZON_FAMILY` (named cases and fixed-force probes) |
+| A4 / B1 | 7 of 40 recipes refused; hardswish / relu6 / hardsigmoid before a norm raise | 0 of 19 refused; every builder configuration derives |
+| A6 | gain before a norm gets lr 1, wd 1 | unstepped, `LOSS_INVARIANT_PARAMETER` + the norm's eps dominance |
+| A12 | KeyError | derives; dead parameters unstepped |
+| A8 | `sgd_clipped` mismatch | Undetermined where the clip may bind (also under wrappers) |
+| A1, A7, A13, C2 | silent | read or stated (`RANK_READING` / `FULL_RANK_GRADIENT`, `ROUTED_SELECTION`, `TRAINING_GRADIENT_LR`, `UNIT_LOSS_GRADIENT`) |
+| A5 | offset quadratic −3/2 vs −2 | unchanged; Δ = Θ(1) now stated in `ISO_HORIZON` |
+| A9 | input reading mismatch | Undetermined (no family); the reading documented |
+| M9 | slow `Dual(sign)` derived | refused |
+| A10, A11 | open | open (fixed-memory Lion / Muon Undetermined; depth-read seeds 4, 8, 9 fire `delta` + depth) |
+
+Sweep verdicts (19 seeds, 4 optimizers, every recipe derived): agree 13799, mismatch 1180, unresolved 3041,
+unobservable 512. The groups left are the known ones: SGD `delta` − width (A13 and finite size at base widths 2–16),
+`delta` / `param` / `grad` + depth on zero-init depth reads (A11), the uncalibrated seq systematic (param ≈ −½), and the
+α = 1 stream decay along depth (seeds 0, 6, 11). No new group; no crash.
+
 ## Limits of this run
 
 - **Power:** ±¼ deviations are detected at 0.89 (attention backward / delta rules weakest); smaller ones are
