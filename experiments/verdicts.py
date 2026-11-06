@@ -34,7 +34,7 @@ def curvature_bound(table, level):
     df = 2 * (seeds - 1)
     noise = math.sqrt(sum((row[i] - means[i] - shift) ** 2 for row, shift in zip(table, shifts) for i in range(3)) / df)
     error = math.sqrt(6 / seeds) * noise / STEP**2
-    return (means[0] - 2 * means[1] + means[2]) / STEP**2 - stats.t.isf(level, df) * error
+    return (means[0] - 2 * means[1] + means[2]) / STEP**2 - float(stats.t.isf(level, df)) * error
 
 
 def drift_tolerance(doublings):
@@ -55,8 +55,8 @@ def drift_bounds(axis, optima, level=LEVEL):
     sxx = sum((x - mean_x) ** 2 for x in axis)
     slope = sum((x - mean_x) * (y - mean_y) for x, y in zip(axis, optima)) / sxx
     residual = sum((y - mean_y - slope * (x - mean_x)) ** 2 for x, y in zip(axis, optima))
-    half = stats.t.isf(level, k - 2) * math.sqrt(residual / (k - 2) / sxx)
-    return slope - half, slope + half
+    half = float(stats.t.isf(level, k - 2)) * math.sqrt(residual / (k - 2) / sxx)
+    return float(slope - half), float(slope + half)
 
 
 def drift_fixed(axis, optima, tolerance):
@@ -85,8 +85,8 @@ def interval(d, level=LEVEL):
     """The two one-sided (1 − level) confidence bounds on the mean of the finite differences ``d``."""
     n = len(d)
     mean = sum(d) / n
-    half = stats.t.isf(level, n - 1) * math.sqrt(sum((x - mean) ** 2 for x in d) / (n - 1) / n)
-    return mean - half, mean + half
+    half = float(stats.t.isf(level, n - 1)) * math.sqrt(sum((x - mean) ** 2 for x in d) / (n - 1) / n)
+    return float(mean - half), float(mean + half)
 
 
 def non_inferior(losses, reference, delta):
@@ -119,7 +119,7 @@ def equivalence_power(delta, spread, seeds, level=LEVEL):
     """P(`equivalent`) at a true mean difference 0, per-seed differences N(0, spread²): the mean's normal law integrated
     over the sample variance's χ² law. It bounds `non_inferior`'s power at 0 from below."""
     df = seeds - 1
-    quantile = stats.t.isf(level, df)
+    quantile = float(stats.t.isf(level, df))
     top = stats.chi2.cdf(df * (delta * math.sqrt(seeds) / (quantile * spread)) ** 2, df)    # past it the interval exceeds ±Δ
 
     def passing(u):    # u: the χ² law's quantile, so the integrand stays on its bulk at any df

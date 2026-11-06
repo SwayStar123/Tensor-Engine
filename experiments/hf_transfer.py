@@ -288,8 +288,8 @@ def arm_stats(axis: list[float], fits: list[Fit], tolerance: float) -> dict:
            "tolerance": tolerance, "bounds": None, "fixed": False, "negative": False, "drifts": False}
     if len(xs) >= MIN_SLOPE_POINTS:
         low, high = verdicts.drift_bounds(xs, ys)
-        out.update(bounds=[float(low), float(high)], fixed=bool(verdicts.drift_fixed(xs, ys, tolerance)),
-                   negative=bool(verdicts.drift_negative(xs, ys)), drifts=bool(low > tolerance or high < -tolerance))
+        out.update(bounds=[low, high], fixed=verdicts.drift_fixed(xs, ys, tolerance),
+                   negative=verdicts.drift_negative(xs, ys), drifts=low > tolerance or high < -tolerance)
     return out
 
 
@@ -397,8 +397,8 @@ def claim(a: dict | None, b: dict | None, delta: float | None) -> dict | None:
         out.update(gap=mean(finite), interval=[float(x) for x in verdicts.interval(finite)])
     if delta is None:
         return {**out, "why": "Δ undetermined"}
-    return {**out, "matches": bool(verdicts.equivalent(ours, theirs, delta)),
-            "not_worse": bool(verdicts.non_inferior(ours, theirs, delta))}
+    return {**out, "matches": verdicts.equivalent(ours, theirs, delta),
+            "not_worse": verdicts.non_inferior(ours, theirs, delta)}
 
 
 def losses(runs: Runs, arm: str, cond: tuple, field: str = "val") -> dict[tuple, float]:
