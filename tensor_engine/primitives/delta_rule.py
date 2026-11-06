@@ -496,16 +496,33 @@ class DeltaRule(Primitive):
         return out
 
     def predict(self, op, xs, ctx):
-        """Init RMS under the CLT reading with every gate at its RMS (an approximation: the decay and beta are read as
-        constants, the erasure is ignored, so this is an upper estimate): E[o^2] = dk q^2 k^2 v^2 beta^2 times the
-        average over positions of sum_{d <= t} alpha^(2 d)."""
+        """Init moments, exact when q, k, v, beta and the decay are independent, the gates and keys also across
+        positions (a nonnegative gate's mean is then rho^1/2 rms), sources' scores uncorrelated
+        (`UNCORRELATED_SCORES`), key channels exchangeable and sign-symmetric, and the key's length fixed (an L2
+        norm). With E[S_t S_t^T] = sigma_t I a step maps sigma by E[alpha^2] psi plus the write E[beta^2] k^2 v^2,
+        the erasure's psi = 1 - 2 E[beta] k^2 + E[beta^2] dk k^4, and E[S_u | S_t] = (E[alpha] phi)^(u - t) S_t,
+        phi = 1 - E[beta] k^2 (psi = phi = 1 without erasure); E[o_t o_u] = rho_q^[t != u] dk q^2 sigma_min(t, u)
+        (E[alpha] phi)^|u - t|. A fluctuating key length raises psi and a decay positively associated across
+        positions raises E[prod alpha^2] without erasure: lower readings of the RMS."""
         s = dict(zip(op.attrs["slots"], xs))
         dk = ctx.numel(op.inputs[0].dims[-1:])
-        beta = s["beta"][0] if "beta" in s else 1.0
-        alpha = min(s["decay"][0], 1.0) if "decay" in s else 1.0
+        (q, rho_q), (k, _), (v, _) = s["q"], s["k"], s["v"]
+        beta, rho_beta = s.get("beta", (1.0, 1.0))
+        alpha, rho_alpha = s.get("decay", (1.0, 1.0))
+        if min(rho_beta, rho_alpha) < 0:
+            raise NotImplementedError(f"{op.output.name}: a gate anticorrelated across positions is not independent "
+                                      "across them, which the delta rule's init moments read")
+        mean_beta = math.sqrt(rho_beta) * beta
+        psi, phi = ((1 - 2 * mean_beta * k ** 2 + beta ** 2 * dk * k ** 4, 1 - mean_beta * k ** 2)
+                    if op.attrs["erase"] else (1.0, 1.0))
         T = ctx.seq_len
-        memory = sum(sum(alpha ** (2 * d) for d in range(t + 1)) for t in range(T)) / T
-        return s["q"][0] * s["k"][0] * s["v"][0] * beta * math.sqrt(dk * memory), 0.0
+        sigma = [sum((alpha ** 2 * psi) ** d for d in range(t + 1)) for t in range(T)]
+        carry = math.sqrt(rho_alpha) * alpha * phi
+        power = sum(sigma) / T
+        across = sum(2 * sigma[t] * carry ** (u - t) for t in range(T) for u in range(t + 1, T))
+        # one position has no pair (two sequences, step_constants' T = 1 reading, share no source)
+        rho = rho_q * across / (T * (T - 1) * power) if T > 1 else 0.0
+        return q * k * v * beta * math.sqrt(dk * power), rho
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

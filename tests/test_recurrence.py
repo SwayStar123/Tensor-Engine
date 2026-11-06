@@ -837,3 +837,79 @@ def test_init_rms_prediction_needs_the_sequence_length(primitive):
     assert of(op).predict(op, xs, replace(model.ctx, seq_len=4))[0] > 0
     with pytest.raises(TypeError):
         of(op).predict(op, xs, replace(model.ctx, seq_len=None))
+
+
+def _predicted_and_sampled(erase, lo, hi, l2=True, associated=False, T=6, dk=8, runs=24, N=20000, seed=0):
+    """`DeltaRule.predict` from the inputs' law and, per run of N sequences, the output's mean square and mean
+    cross-position covariance: queries rho_q-correlated across positions, values and keys independent, a write
+    strength and a per-channel decay uniform on [0, 3/2] and [lo, hi], i.i.d. per position unless ``associated`` (half
+    the decay's uniform then shared by the positions)."""
+    g = _sequence_graph(None, erase)
+    d = derive_for(g, ADAM)
+    sizes = {"in": 4, "d": 4, "heads": 1, "dk": dk, "dv": 4, "hv": 4, "out": 4}
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(sizes, {"width": 1.0}, {}))
+    op = next(op for op in g.ops if op.kind == "delta_rule")
+    rho_q, length = 0.4, 0.9
+
+    def gate(a, b, shared):
+        """(RMS, rho) of a + (b - a) u, u uniform, or with ``shared`` the mean of two uniforms, one shared."""
+        mean, var = (a + b) / 2, (b - a) ** 2 / (24 if shared else 12)
+        return math.sqrt(mean ** 2 + var), (mean ** 2 + (var / 2 if shared else 0.0)) / (mean ** 2 + var)
+    law = {"q": (1.0, rho_q), "k": (length / math.sqrt(dk), 0.0), "v": (1.0, 0.0), "decay": gate(lo, hi, associated),
+           "beta": gate(0.0, 1.5, False)}
+    predicted = of(op).predict(op, [law[slot] for slot in op.attrs["slots"]], replace(model.ctx, seq_len=T))
+    gen = torch.Generator().manual_seed(seed)
+    ms, cov = [], []
+    for _ in range(runs):
+        q = math.sqrt(rho_q) * torch.randn(N, 1, dk, generator=gen, dtype=DT) + math.sqrt(1 - rho_q) * torch.randn(
+            N, T, dk, generator=gen, dtype=DT)
+        k = torch.randn(N, T, dk, generator=gen, dtype=DT)
+        k = length * F.normalize(k, dim=-1) if l2 else length / math.sqrt(dk) * k
+        u = torch.rand(N, T, dk, generator=gen, dtype=DT)
+        if associated:
+            u = (u + torch.rand(N, 1, dk, generator=gen, dtype=DT)) / 2
+        o = delta_rule(q, k, torch.randn(N, T, 4, generator=gen, dtype=DT), lo + (hi - lo) * u,
+                       1.5 * torch.rand(N, T, generator=gen, dtype=DT), erase=erase)
+        gram = torch.einsum("ntv,nuv->tu", o, o) / (N * o.shape[-1])
+        ms.append(gram.trace().item() / T)
+        cov.append((gram.sum() - gram.trace()).item() / (T * (T - 1)))
+    return predicted, ms, cov
+
+
+def _mean_band(values, comparisons):
+    """The mean and its two-sided Student-t half-width at `validate.ERROR_RATE` split over ``comparisons``."""
+    from scipy import stats
+    x = torch.tensor(values, dtype=DT)
+    k = stats.t.ppf(1 - ERROR_RATE / (2 * comparisons), len(x) - 1)
+    return x.mean().item(), k * (x.std() / len(x) ** 0.5).item()
+
+
+@pytest.mark.parametrize("erase", [True, False])
+@pytest.mark.parametrize("lo, hi", [(0.6, 1.0), (0.9, 1.5)])        # the second: decay RMS above 1, a growing state
+def test_init_moments_are_exact_under_their_stated_law(erase, lo, hi):
+    """Fixed-length keys and gates independent across positions: the predicted mean square and cross-position
+    covariance (rho times it) are the sampled ones within their sampling bands, a decay RMS above 1 included."""
+    (rms, rho), ms, cov = _predicted_and_sampled(erase, lo, hi)
+    for sampled, predicted in ((ms, rms ** 2), (cov, rho * rms ** 2)):
+        mean, band = _mean_band(sampled, 2)
+        assert band < 0.05 * predicted and abs(mean - predicted) < band, (mean, predicted, band)
+
+
+@pytest.mark.parametrize("erase, l2, associated", [(True, False, False), (False, True, True)])
+def test_init_rms_is_a_lower_reading_for_a_fluctuating_key_length_or_an_associated_decay(erase, l2, associated):
+    """Gaussian keys under erasure (a larger E||k||^4) and a decay positively associated across positions without
+    erasure (a larger E[prod alpha^2]) put the sampled mean square above the prediction, beyond its band."""
+    (rms, _), ms, _ = _predicted_and_sampled(erase, 0.6, 1.0, l2=l2, associated=associated)
+    mean, band = _mean_band(ms, 1)
+    assert mean - band > rms ** 2, (mean, rms ** 2, band)
+
+
+def test_init_moments_refuse_a_gate_anticorrelated_across_positions():
+    g = _sequence_graph(None, True)
+    d = derive_for(g, ADAM)
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape({"in": 4, "d": 4, "heads": 1, "dk": 4, "dv": 4, "hv": 4,
+                                                           "out": 4}, {"width": 1.0}, {}))
+    op = next(op for op in g.ops if op.kind == "delta_rule")
+    xs = [(1.0, -0.1) if slot == "beta" else (1.0, 0.0) for slot in op.attrs["slots"]]
+    with pytest.raises(NotImplementedError, match="anticorrelated"):
+        of(op).predict(op, xs, replace(model.ctx, seq_len=4))
