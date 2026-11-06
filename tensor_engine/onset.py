@@ -23,13 +23,12 @@ from typing import Callable, Iterable
 
 from . import provenance, rule_memo
 from .assumptions import ZERO_PRODUCTS, Assumptions, GradientScale, Propagation, Stated
-from .exponents import Mono, mono_max, ray_label, witness
+from .exponents import Envelope, Mono, Scale, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import ANY
-from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, MAX_STREAM_ITERATIONS, DerivationError, forward_scales,
-                    state)
+from .solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, DerivationError, forward_scales, state
 
 
 class DegenerateInit(DerivationError):
@@ -39,8 +38,8 @@ class DegenerateInit(DerivationError):
 TRANSIENT_PROPAGATION = Stated(
     "steady-state transient propagation",
     "Transient orders approximate each nonzero gradient path's propagation share by its steady-state share; "
-    "structural zeros are computed exactly. A tensor zero at a step keeps its forward rule's finite upper bound; "
-    "a nonzero one reads a parameter still zero as its limit to zero, an upper bound where a saturation reads it.",
+    "structural zeros are computed exactly. A tensor still zero at a step keeps the finite upper bound the steady "
+    "forward reads it at (exponents have no zero); a nonzero one reads each parameter still zero as its limit to zero.",
 )
 
 @dataclass(frozen=True)
@@ -427,30 +426,44 @@ def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: 
     return mu + (g - peak) * degree
 
 
-def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str]) -> dict[str, Mono]:
-    """Forward scales at a state: each parameter at ``now``, those in ``zero`` exactly zero. A forward scale has no
-    additive zero, so a zero parameter is read as its limit: its grown part shrunk step by step on every axis until the
-    ``live`` tensors (nonzero at the state) stop moving; the rest keep the upper bound at the steady grown part."""
-    if not zero:
-        return forward_scales(derivation, now, a)
-    steady = {p: derivation.scales[p].grown for p in zero}
-    axes = derivation.graph.scaling_axes.union(*(v.axes for v in (*derivation.forward.values(), *steady.values())))
-    shrink = Mono.from_dict(dict.fromkeys(axes, -1))
-    bound = previous = None
-    for j in range(MAX_STREAM_ITERATIONS):
-        at = {p: replace(s, grown=steady[p] + shrink * j) if p in zero else s for p, s in now.items()}
-        fwd = forward_scales(derivation, at, a)
-        bound = bound or fwd
-        if previous is not None:
-            rising = [t for t in live if not fwd[t].le(previous[t])]
-            if rising:
-                raise DerivationError(f"onset: forward of {rising} grows as the zero parameters {sorted(zero)} shrink "
-                                      "(it divides by them): no limit")
-            if all(fwd[t] == previous[t] for t in live):
-                return {t: fwd[t] if t in live else bound[t] for t in fwd}
-        previous = fwd
-    raise RuntimeError(f"onset: forward with {sorted(zero)} shrinking did not settle within {MAX_STREAM_ITERATIONS} "
-                       "steps")
+def _vanishing(v: Scale, zetas: set[str]) -> tuple[Scale | None, Scale]:
+    """(``v``'s limit as every axis in ``zetas`` grows faster than every other, None where it vanishes; ``v`` with those
+    axes at rate 0). A max of mins: a min group vanishes with any monomial falling in some zeta and loses its monomials
+    rising in one; a group of rising monomials alone, or a monomial falling in one zeta and rising in another, has no
+    limit (refused)."""
+    groups, terms = [], v.groups if isinstance(v, Envelope) else ((v,),)
+    for g in terms:
+        signs = [{z: m.get(z) for z in zetas if m.get(z)} for m in g]
+        if any(min(e.values()) < 0 < max(e.values()) for e in signs if e):
+            raise DerivationError(f"onset: {v} divides one parameter still zero by another: no limit")
+        if any(e and min(e.values()) < 0 for e in signs):
+            continue
+        kept = [m for m, e in zip(g, signs) if not e]
+        if not kept:
+            raise DerivationError(f"onset: {v} grows as a parameter still zero vanishes (it divides by it): no limit")
+        groups.append(kept)
+    at_zero = normal([[Mono.from_dict({a: q for a, q in m.powers if a not in zetas}) for m in g]
+                      for g in terms])
+    return (normal(groups) if groups else None), at_zero
+
+
+def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str]) -> dict[str, Scale]:
+    """Forward scales at a state: each parameter at ``now``, those in ``zero`` exactly zero, which no exponent is: each
+    is read at its steady grown part times zeta^-1 on a fresh axis of its own, and every ``live`` tensor (nonzero at the
+    state) is the limit zeta -> infinity of its forward (`_vanishing`; a rule's comparison is read on every ray, the
+    zetas' included). A tensor still zero keeps its forward at the steady grown parts (zeta at rate 0), the bound the
+    steady forward reads it at: its own gradient and change rows are masked by its onset; a rule multiplying by it
+    over-reads the step (orders stay above); one dividing by it (a norm of a zero input) is `Onset.eps_dominated`."""
+    zetas = {p: f"zero[{p}]" for p in zero}
+    at = {p: replace(s, grown=derivation.scales[p].grown - Mono.from_dict({zetas[p]: 1})) if p in zero else s
+          for p, s in now.items()}
+    out = {}
+    for t, v in forward_scales(derivation, at, a).items():
+        limit, bound = _vanishing(v, set(zetas.values()))
+        if t in live and limit is None:
+            raise DerivationError(f"onset: {t} is nonzero at the state but its forward vanishes with {sorted(zero)}")
+        out[t] = limit if t in live else bound
+    return out
 
 
 def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
@@ -485,10 +498,12 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
         now = {p: replace(s, mu=grown[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
         scale = GradientScale.INIT if k == 1 else GradientScale.TRAINING
         before = built_by(k - 1, scale)
-        # the forward at theta_{k-1}, which reads a zero-init parameter's grown part only: what it grew so far
+        # the forward at theta_{k-1}, which reads a zero-init parameter's grown part only: what it grew so far (under
+        # ``reading`` too: it changes how changes and gradients are read, not the forward)
+        still_zero = {p for p in zero_init if grown[p] is None}
+        nonzero = {t for t in graph.tensors if on.nonzero[t] is not None and on.nonzero[t] < k}
         forward = (derivation.forward if all(grown[p] == scales[p].grown for p in zero_init) else
-                   _forward_at(derivation, now, before, {p for p in zero_init if grown[p] is None},
-                               {t for t in graph.tensors if on.nonzero[t] is not None and on.nonzero[t] < k}))
+                   _forward_at(derivation, now, before, still_zero, nonzero))
         _, tensor_grad, grads = state(derivation, now, before, forward)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         update = {p: _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, grads[p], training[p],

@@ -21,8 +21,8 @@ Sweep F1: `onset.orders` read every step's forward at the derivation's (each zer
 `LINEAR_ZERO_INIT_GROWN`), but at step k the forward is theta_(k-1)'s. On `x → W_in → relu → W_h1 (1/n init) → zero
 bias → relu → W_out` the readout's input is W_h1's alone at step 1 (n^-1/2), so TP's step-1 readout update is n^-3/2
 where onset said n^-1 (SGD and Adam). Fixed: step k reads the forward at the parameters' grown parts so far; one still
-zero is read as its limit (its grown part shrunk on every axis until the nonzero tensors settle; refused if a forward
-rises, an upper bound where a saturation reads it), a tensor still zero keeps its upper bound. The fixed point is the
+zero is read as its limit (its grown part times ζ^-1 on a fresh axis, one forward pass, then ζ → ∞ faster than every
+axis; refused where a forward rises), a tensor still zero keeps its upper bound. The fixed point is the
 derivation's; orders now match TP on that row and stay ≥ TP on its step-1..3 rows. The same limit is an init-time
 forward reading downstream of a zero-init parameter (the "bound" rows of the entry below).
 
