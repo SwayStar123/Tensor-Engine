@@ -81,4 +81,12 @@ Task 60's leftovers, triaged by task 85 (2026-11-06): all closed.
 - p7b's polynomial-moment theorem: closed; superseded by p7c's uniform moments for the whole pseudo-Lipschitz class
   (rounds A–D, done).
 - p7c round E (NETSOR⊤+ by freezing): closed; done as `netsor_plus_master_vardim_real_pl`. Freezing with
-  non-concentrating readouts is the random-readout composition (area Readouts), whose in-law form is open there.
+  non-concentrating readouts is the random-readout composition (next section).
+
+## Random-readout composition (p20)
+Relates to: area Readouts (`tensor_engine/claims/readouts.py`); p20 on `pro-answers` (unverified). Proved: Theorem 3.1's
+(3.3) in law for fields in separable seminormed groups, Lemma 4.1's qualitative part, steps of Lemma 4.2 and (7.5),
+(7.6). No rule or assumption cites them yet. Open:
+- Theorem 3.1: (3.5), (3.6), and drift fields on a non-compact frozen-input domain (locally uniform topology).
+- Lemma 4.2: the interpolation operators, the chaining edge count and the limiting Gaussian field; Corollary 4.3.
+- Theorem 7.1: (7.1), (7.2), (7.4).

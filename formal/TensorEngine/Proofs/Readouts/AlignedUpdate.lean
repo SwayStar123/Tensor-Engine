@@ -5,7 +5,7 @@ import TensorEngine.OpsReal.Updates
 # Exact scaling laws for aligned readouts and Adam updates
 
 This file proves the algebraic width factor for an aligned readout change, two exact scaling identities
-for the executed Adam operation, and a pure damped-ratio approximation bound.
+for the executed Adam operation, and its linearisation when the gradients are small against eps.
 -/
 
 open scoped BigOperators
@@ -65,8 +65,7 @@ theorem adamStep_scale (b1 b2 epsBar etaBar c : ℝ) (hc : 0 < c)
   rw [mul_div_cancel_right₀ epsBar hc.ne']
   ring
 
-/-- A damped ratio differs from its linearisation by a quadratic term (informative when `c √v < eps`). -/
-theorem damped_ratio_linear_error {m v eps c : ℝ} (heps : 0 < eps) (hc : 0 < c) :
+private theorem damped_ratio_linear_error {m v eps c : ℝ} (heps : 0 < eps) (hc : 0 < c) :
     |m / (Real.sqrt v + eps / c) - (c / eps) * m| ≤
       (c ^ 2 / eps ^ 2) * |m| * Real.sqrt v := by
   have hden : 0 < Real.sqrt v + eps / c := add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) (div_pos heps hc)
@@ -91,5 +90,15 @@ theorem damped_ratio_linear_error {m v eps c : ℝ} (heps : 0 < eps) (hc : 0 < c
           exact mul_le_mul_of_nonneg_left hscaled (abs_nonneg m)
     _ = (c ^ 2 / eps ^ 2) * |m| * Real.sqrt v := by
       field_simp
+
+/-- With eps fixed, the executed update on gradients `c g` is `(c / eps) m` up to `(c / eps)² |m| √v`,
+`m`, `v` the bias-corrected moments of `g` (informative when `c √v < eps`). -/
+theorem adamUpdate_small_gradient (b1 b2 eps c : ℝ) (heps : 0 < eps) (hc : 0 < c) (a : ℕ → ℝ) (t : ℕ) :
+    |TensorEngine.Ops.adamUpdate b1 b2 eps (fun k => c * a k) t -
+        (c / eps) * ∑ k : Fin t, TensorEngine.Ops.emaWeights b1 t k * a (k + 1)| ≤
+      (c ^ 2 / eps ^ 2) * |∑ k : Fin t, TensorEngine.Ops.emaWeights b1 t k * a (k + 1)| *
+        Real.sqrt (∑ k : Fin t, TensorEngine.Ops.emaWeights b2 t k * a (k + 1) ^ 2) := by
+  rw [adamUpdate_scale_damping b1 b2 eps c hc, TensorEngine.Ops.adamUpdate_eq]
+  exact damped_ratio_linear_error heps hc
 
 end TensorEngine.Readouts

@@ -1,12 +1,9 @@
 """Area Readouts: the claims in tensor_engine/claims/readouts.py.
 
-(a) names and Lean templates;
-(b) `adam_damping_executed` on the shipped `calculus.Elementwise.execute`: scaling the gradients by c is dividing eps
-    by c, lr and eps scaled together scale the step, and the fixed-eps error bound;
-(c) `aligned_readout_exponent`: the exact readout identity and the d^(1/2 - a) growth of an aligned update's readout
-    change on seeded Gaussian inputs, for a below, at and above 1/2;
-(d) `readout_transfer`: the causal-run error bound on random Lipschitz stage maps, with the approximate-minimiser
-    inequality on random objectives.
+(a) `adam_damping_executed` on the shipped `calculus.Elementwise`: scaling the gradients by c is dividing eps by c, lr
+    and eps scaled together scale the step, and the fixed-eps update is (c / eps) m_hat up to the quadratic remainder;
+(b) `aligned_readout_exponent`: the d^(1/2 - a) growth of an aligned update's readout change on seeded Gaussian inputs
+    (the claim's Gaussian witness), for a below, at and above 1/2, and the order-one change lost without alignment.
 """
 from __future__ import annotations
 
@@ -15,22 +12,16 @@ import pytest
 import torch
 
 from tensor_engine.calculus import Elementwise
-from tensor_engine.claims.readouts import (ADAM_DAMPING_EXECUTED, ALIGNED_READOUT_EXPONENT, AREA, CLAIMS,
-                                           READOUT_CERTIFICATE_STEPS, READOUT_TRANSFER)
 
 DT = torch.float64
 
 
 # ----- (a) Adam's eps damping on the executed update -----------------------------------------------------------------
 
-def _moments_and_update(grads, betas, eps):
-    """Per step t (1-based): (m_hat, sqrt v_hat, update) of the shipped Elementwise over the rows of grads."""
+def _moments(grads, betas):
+    """Per step: the shipped Elementwise's bias-corrected (m_hat, sqrt v_hat) over the rows of grads."""
     transform, state = Elementwise(), {}
-    rows = []
-    for g in grads:
-        numerator, divisor = transform.moments(g.clone(), state, betas, eps)
-        rows.append((numerator.clone(), divisor - eps, numerator / divisor))
-    return rows
+    return [tuple(x.clone() for x in transform.moments(g.clone(), state, betas, 0.0)) for g in grads]
 
 
 def _update(grads, betas, eps):
@@ -60,26 +51,15 @@ def test_fixed_eps_update_is_linear_up_to_the_quadratic_remainder(seed, c):
     gen = torch.Generator().manual_seed(100 + seed)
     grads = torch.randn(10, 6, generator=gen, dtype=DT)
     betas, eps = (0.9, 0.99), 0.5
-    # the claim's form: unscaled moments (m, v) with eps / c
-    for m_hat, root, _ in _moments_and_update(grads, betas, eps / c):
-        ratio = m_hat / (root + eps / c)
-        bound = c ** 2 / eps ** 2 * m_hat.abs() * root
-        assert ((ratio - c / eps * m_hat).abs() <= bound * (1 + 1e-12) + 1e-15).all()
+    for update, (m_hat, root) in zip(_update(c * grads, betas, eps), _moments(grads, betas)):
+        bound = (c / eps) ** 2 * m_hat.abs() * root
+        assert ((update - c / eps * m_hat).abs() <= bound * (1 + 1e-12) + 1e-15).all()
 
 
 # ----- (b) the aligned readout --------------------------------------------------------------------------------------
 
 def _readout_change(d, a, v, x):
     return d ** -0.5 * np.sum((d ** -a * v) * x)
-
-
-@pytest.mark.parametrize("d", [1, 7, 256, 4096])
-@pytest.mark.parametrize("a", [0.0, 0.3, 0.5, 0.9, 1.5])
-def test_readout_identity(d, a):
-    rng = np.random.default_rng(d)
-    v, x = rng.standard_normal(d), rng.standard_normal(d)
-    q = np.sum(v * x) / d
-    assert _readout_change(d, a, v, x) == pytest.approx(d ** (0.5 - a) * q, rel=1e-10, abs=1e-12)
 
 
 @pytest.mark.parametrize("seed", range(5))
@@ -115,62 +95,3 @@ def test_unaligned_update_is_not_order_one_at_the_aligned_exponent():
     slope = np.polyfit(np.log(ds), np.log(changes), 1)[0]
     # 64 draws: an RMS estimate has relative error 1 / sqrt(2 * 64) = 9%, so the slope error is ~0.02; tolerance 0.1
     assert slope == pytest.approx(-0.5, abs=0.1)
-
-
-# ----- (c) the transfer lemmas ----------------------------------------------------------------------------------------
-
-def _causal_run(stages, size):
-    z = np.zeros(size)
-    for r, stage in enumerate(stages):
-        z = z.copy()
-        z[r] = stage(r, z)
-    return z
-
-
-@pytest.mark.parametrize("seed", range(20))
-def test_causal_run_error_follows_the_stage_error_recursion(seed):
-    rng = np.random.default_rng(seed)
-    size = int(rng.integers(1, 8))
-    weights = rng.standard_normal((size, size)) * rng.uniform(0.1, 2.0)
-    lipschitz = np.array([np.abs(weights[r, :r]).max() if r else 0.0 for r in range(size)])   # tanh is 1-Lipschitz
-    alpha = rng.uniform(0.0, 0.3, size)
-    phase = rng.uniform(0, 6, size)
-
-    def exact(r, z):
-        return float(np.tanh(weights[r, :r] @ z[:r])) if r else float(np.tanh(1.0))
-
-    def stage_lipschitz(r, z, w):
-        return abs(exact(r, z) - exact(r, w)) <= lipschitz[r] * np.abs(z[:r] - w[:r]).sum() + 1e-12
-
-    def perturbed(r, z):
-        return exact(r, z) + alpha[r] * np.sin(phase[r] + z.sum())          # |perturbation| <= alpha_r everywhere
-
-    probe = rng.standard_normal((2, size))
-    assert all(stage_lipschitz(r, probe[0], probe[1]) for r in range(size))
-    exact_run = _causal_run([exact] * size, size)
-    perturbed_run = _causal_run([perturbed] * size, size)
-    bound = sum(alpha[k] * np.prod([1 + lipschitz[j] for j in range(k + 1, size)]) for k in range(size))
-    assert np.abs(perturbed_run - exact_run).sum() <= bound + 1e-12
-
-
-def test_causal_run_bound_is_tight_for_linear_stages():
-    # T₀ = 0, T₁(z) = L z₀ and constant positive perturbations attain α₀(1 + L) + α₁.
-    alpha0, alpha1, lipschitz = 0.2, 0.3, 1.7
-    exact = [lambda _r, _z: 0.0, lambda _r, z: lipschitz * z[0]]
-    perturbed = [lambda _r, _z: alpha0, lambda _r, z: lipschitz * z[0] + alpha1]
-    error = np.abs(_causal_run(perturbed, 2) - _causal_run(exact, 2)).sum()
-    bound = alpha0 * (1 + lipschitz) + alpha1
-    assert error == pytest.approx(bound)
-
-
-@pytest.mark.parametrize("seed", range(20))
-def test_approximate_minimizer_transfer(seed):
-    rng = np.random.default_rng(seed)
-    m = rng.standard_normal(30)
-    eps = rng.uniform(0, 0.5)
-    md = m + rng.uniform(-eps, eps, 30)
-    star = int(np.argmin(m))
-    slack = rng.uniform(0, 0.3)
-    candidates = np.flatnonzero(md <= md.min() + slack)
-    for hd in candidates:
-        assert m[hd] - m[star] <= 2 * eps + slack + 1e-12

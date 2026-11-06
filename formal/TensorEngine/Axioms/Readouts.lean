@@ -8,7 +8,7 @@ namespace TensorEngine
 
 #print axioms aligned_readout_exponent_identity_holds
 #print axioms adam_damping_executed_identity_holds
-#print axioms readout_transfer_identity_holds
-#print axioms readout_certificate_steps_identity_holds
+#print axioms readout_transfer_lemmas_identity_holds
+#print axioms gaussian_readout_lemmas_identity_holds
 
 end TensorEngine

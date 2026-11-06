@@ -1,5 +1,5 @@
 import Mathlib.MeasureTheory.Function.ConvergenceInMeasure
-import Mathlib.MeasureTheory.Function.ConditionalExpectation.Basic
+import Mathlib.MeasureTheory.Function.ConditionalExpectation.Real
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
 import Mathlib.MeasureTheory.Function.UniformIntegrable
@@ -23,7 +23,6 @@ variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasu
 /-- The limiting field is `L`-Lipschitz and the convergence is uniform in probability. -/
 theorem uniform_limit_in_probability {X : Type*} [MetricSpace X] [CompactSpace X]
     (B : ℕ → Ω → X → ℝ) (b : X → ℝ) (K : ℕ → Ω → ℝ) (L q : ℝ) (hq : 1 ≤ q) (hL : 0 ≤ L)
-    (hBm : ∀ d x, Measurable fun ω => B d ω x) (hKm : ∀ d, Measurable (K d))
     (hK0 : ∀ d ω, 0 ≤ K d ω) (hKi : ∀ d, Integrable (fun ω => K d ω ^ q) μ)
     (hKq : ∀ d, ∫ ω, K d ω ^ q ∂μ ≤ L ^ q)
     (hlip : ∀ d ω x y, |B d ω x - B d ω y| ≤ K d ω * dist x y)
@@ -219,17 +218,17 @@ theorem uniform_limit_in_probability {X : Type*} [MetricSpace X] [CompactSpace X
   exact hu.trans_lt (hadd.trans_lt hsumlt)
 
 /-- For finite-dimensional laws, if `Y_d` is conditionally centred Gaussian given `𝓑_d` with
-covariance `K_d` (so `hKd_psd` holds because every covariance is positive semidefinite; its conditional characteristic function is `exp(-½ tᵀ K_d t)`) and `K_d → K` in
+covariance `K_d` (its conditional characteristic function is `exp(-½ tᵀ K_d t)`) and `K_d → K` in
 probability entrywise, the characteristic functions converge to `exp(-½ tᵀ K t)`. -/
 theorem charFun_tendsto_of_conditional_gaussian {k : ℕ} (𝓑 : ℕ → MeasurableSpace Ω)
     (h𝓑 : ∀ d, 𝓑 d ≤ ‹MeasurableSpace Ω›) (Y : ℕ → Ω → Fin k → ℝ)
     (Kd : ℕ → Ω → Fin k → Fin k → ℝ) (K : Fin k → Fin k → ℝ)
-    (hY : ∀ d, Measurable (Y d)) (hKd : ∀ d i j, Measurable fun ω => Kd d ω i j)
+    (hKd : ∀ d i j, Measurable fun ω => Kd d ω i j)
     (hcond : ∀ d (t : Fin k → ℝ),
       μ[fun ω => Complex.exp (Complex.I * ∑ i, t i * Y d ω i) | 𝓑 d] =ᵐ[μ]
         fun ω => Complex.exp (-(∑ i, ∑ j, t i * Kd d ω i j * t j : ℝ) / 2))
     (hK : ∀ i j, TendstoInMeasure μ (fun d ω => Kd d ω i j) atTop (fun _ => K i j))
-    (hKd_psd : ∀ d ω (u : Fin k → ℝ), 0 ≤ ∑ i, ∑ j, u i * Kd d ω i j * u j) (t : Fin k → ℝ) :
+    (t : Fin k → ℝ) :
     Tendsto (fun d => ∫ ω, Complex.exp (Complex.I * ∑ i, t i * Y d ω i) ∂μ) atTop
       (𝓝 (Complex.exp (-(∑ i, ∑ j, t i * K i j * t j : ℝ) / 2))) := by
   let Qd : ℕ → Ω → ℝ := fun d ω => ∑ i, ∑ j, t i * Kd d ω i j * t j
@@ -331,10 +330,11 @@ theorem charFun_tendsto_of_conditional_gaussian {k : ℕ} (𝓑 : ℕ → Measur
     fun_prop
   have hbound : ∀ d, (fun ω => ‖E (Qd d ω)‖) ≤ᵐ[μ] fun _ => (1 : ℝ) := by
     intro d
-    filter_upwards [] with ω
-    simp only [E, Complex.norm_exp]
-    norm_num
-    exact div_nonpos_of_nonpos_of_nonneg (neg_nonpos.mpr (hKd_psd d ω t)) (by norm_num)
+    have hunit : ∀ᵐ ω ∂μ, ‖Complex.exp (Complex.I * ∑ i, t i * Y d ω i)‖ ≤ 1 :=
+      ae_of_all _ fun ω => by simp [Complex.norm_exp]
+    filter_upwards [hcond d t, ae_bdd_norm_condExp_of_ae_bdd_norm (m := 𝓑 d) hunit] with ω hc hb
+    rw [hc] at hb
+    simpa [E, Qd] using hb
   have hui : UnifIntegrable (fun d ω => E (Qd d ω)) 1 μ := by
     have hcui : UnifIntegrable (fun _ : ℕ => fun _ : Ω => (1 : ℂ)) 1 μ :=
       unifIntegrable_const le_rfl ENNReal.one_ne_top

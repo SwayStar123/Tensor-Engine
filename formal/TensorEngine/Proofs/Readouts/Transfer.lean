@@ -1,13 +1,15 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Topology.Algebra.Order.LiminfLimsup
 import Mathlib.Analysis.ODE.DiscreteGronwall
+import TensorEngine.Proofs.Readouts.Composition
 
 /-!
 # Width transfer of the expected loss and of near-optimal hyperparameters
 
 Bounded-Lipschitz closeness of two loss laws plus a uniform `p`-th moment bound gives closeness of the
 means (clip at `±M`); a uniformly close objective transfers approximate minimisers; and a causal chain
-of readout maps propagates per-stage errors with the explicit product of `(1 + Lipschitz)` factors.
+of readout maps (`causalRun`, the scalar instance of `causalExecution`) propagates per-stage errors with
+the explicit product of `(1 + Lipschitz)` factors.
 -/
 
 namespace TensorEngine.Readouts
@@ -332,5 +334,29 @@ theorem causalRun_sum_dist_le {R : ℕ} (T T' : Fin R → (Fin R → ℝ) → �
         · intro i hi
           have hiR := (Finset.mem_Ico.mp hi).2
           simp [c, hiR]
+
+/-- Scalar stage `n < R` as a state field over a one-point hyperparameter space: it writes coordinate `n`. -/
+noncomputable def scalarStage {R : ℕ} (T : Fin R → C(Fin R → ℝ, ℝ)) (n : ℕ) :
+    C(Unit × (Fin R → ℝ), Fin R → ℝ) :=
+  if hn : n < R then
+    ⟨fun p => Function.update p.2 ⟨n, hn⟩ (T ⟨n, hn⟩ p.2),
+      continuous_snd.update _ ((T ⟨n, hn⟩).continuous.comp continuous_snd)⟩
+  else ContinuousMap.snd
+
+/-- `causalRun` of continuous scalar stages is `causalExecution` of their state fields from the zero state. -/
+theorem causalRun_eq_causalExecution {R : ℕ} (T : Fin R → C(Fin R → ℝ, ℝ)) :
+    causalRun (fun r => T r) = causalExecution (scalarStage T) (ContinuousMap.const Unit 0) R () := by
+  have h : ∀ n ≤ R, causalExecution (scalarStage T) (ContinuousMap.const Unit 0) n () =
+      causalPrefix (fun r => T r) n := by
+    intro n
+    induction n with
+    | zero => intro _; simp [causalExecution, causalPrefix]
+    | succ n ih =>
+        intro hn
+        have hlt : n < R := by omega
+        rw [causalPrefix_succ _ n hlt, ← ih hlt.le]
+        simp [causalExecution, evaluateAlong, scalarStage, hlt]
+  rw [h R le_rfl]
+  simp [causalPrefix, causalRun, List.take_of_length_le]
 
 end TensorEngine.Readouts

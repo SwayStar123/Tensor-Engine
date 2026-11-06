@@ -1,5 +1,5 @@
 """Readout claims (`Proofs/Readouts/`): the aligned-update exponent at a readout, Adam's eps damping on the executed
-update, and the transfer lemmas a readout-feedback assumption would cite."""
+update, and research lemmas toward p20's random-readout composition; no rule or assumption cites them yet."""
 from __future__ import annotations
 
 from .core import Claim, claim_exports
@@ -7,10 +7,11 @@ from .core import Claim, claim_exports
 AREA = "Readouts"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Readouts.AlignedUpdate",
                                  "TensorEngine.Proofs.Readouts.AlignedAsymptotics",
-                                 "TensorEngine.Proofs.Readouts.CompositionProb",
+                                 "TensorEngine.Proofs.Readouts.GaussianAlignment",
+                                 "TensorEngine.Proofs.Readouts.CompositionLaw",
                                  "TensorEngine.Proofs.Readouts.Transfer",
                                  "TensorEngine.Proofs.Readouts.Certificate",
-                                 "TensorEngine.Proofs.Readouts.GaussianField")
+                                 "TensorEngine.Proofs.Readouts.GeometricChaining")
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -21,7 +22,9 @@ ALIGNED_READOUT_EXPONENT = Claim(
                "(1/d) v^T x the empirical alignment. Assuming Q_d tight, the change vanishes in probability for "
                "a > 1/2. Assuming Q_d converges in law to M with P(M != 0) > 0, it is not tight for a < 1/2, and "
                "diverges if |M| >= c > 0 almost surely. So a = 1/2 (effective weight change d^-1) is the only "
-               "order-one exponent under tight alignment with a nonzero limit; the alignment law is an assumption."),
+               "order-one exponent under tight alignment with a nonzero limit; the alignment law is an assumption. "
+               "It is satisfiable: for v = x with i.i.d. standard Gaussian coordinates, Q_d = mean(x_i^2) is "
+               "tight and converges in law to M = 1 (strong law)."),
     terms=(),
     lean_identity="""
 (∀ {d : ℕ}, 1 ≤ d → ∀ (a : ℝ) (v x : Fin d → ℝ),
@@ -41,7 +44,16 @@ ALIGNED_READOUT_EXPONENT = Claim(
     (hlaw : Tendsto (fun d => ProbabilityMeasure.map (⟨μ, inferInstance⟩ : ProbabilityMeasure Ω) (Q d)) atTop
       (𝓝 (ProbabilityMeasure.map (⟨μ, inferInstance⟩ : ProbabilityMeasure Ω) M)))
     (c : ℝ) (hc : 0 < c) (hMc : ∀ᵐ ω ∂μ, c ≤ |M ω|) (a : ℝ), a < 1 / 2 → ∀ A : ℝ,
-      Tendsto (fun (d : ℕ) => μ {ω | A < |(d : ℝ) ^ (1 / 2 - a) * Q d ω|}) atTop (𝓝 1))
+      Tendsto (fun (d : ℕ) => μ {ω | A < |(d : ℝ) ^ (1 / 2 - a) * Q d ω|}) atTop (𝓝 1)) ∧
+  ((∀ d, Measurable fun ω : ℕ → ℝ => Readouts.Q d (fun i => ω i) (fun i => ω i)) ∧
+    Readouts.BoundedInProb (Measure.infinitePi fun _ : ℕ => ProbabilityTheory.gaussianReal 0 1)
+      (fun d ω => Readouts.Q d (fun i => ω i) (fun i => ω i)) ∧
+    Tendsto (fun d => ProbabilityMeasure.map
+        (⟨Measure.infinitePi fun _ : ℕ => ProbabilityTheory.gaussianReal 0 1, inferInstance⟩ :
+          ProbabilityMeasure (ℕ → ℝ)) fun ω => Readouts.Q d (fun i => ω i) (fun i => ω i)) atTop
+      (𝓝 (ProbabilityMeasure.map
+        (⟨Measure.infinitePi fun _ : ℕ => ProbabilityTheory.gaussianReal 0 1, inferInstance⟩ :
+          ProbabilityMeasure (ℕ → ℝ)) fun _ => (1 : ℝ))))
 """,
 )
 
@@ -50,8 +62,9 @@ ADAM_DAMPING_EXECUTED = Claim(
     used_by="calculus.Elementwise.eps (eps tracks the gradient), cf. `adam_damping`",
     statement=("On the executed Adam update (`Ops.adamUpdate`, `calculus.Elementwise.execute`), scaling every "
                "gradient by c > 0 is dividing eps by c; scaling lr and eps with c scales the step exactly; with "
-               "eps fixed a pure damped ratio m / (sqrt v + eps / c) is (c / eps) m up to (c^2 / eps^2) |m| sqrt v "
-               "when c sqrt(v) / eps < 1 (the regime where the estimate is informative). The first two identities verify the engine computation; the pure inequality does not by itself prescribe eps scaling."),
+               "eps fixed the update on gradients c g is (c / eps) m up to (c / eps)^2 |m| sqrt v, m and v the "
+               "bias-corrected moments of g (informative when c sqrt v < eps: small gradients make Adam "
+               "momentum SGD with lr / eps)."),
     terms=(),
     lean_identity="""
 (∀ (b1 b2 eps c : ℝ), 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
@@ -59,36 +72,42 @@ ADAM_DAMPING_EXECUTED = Claim(
   (∀ (b1 b2 epsBar etaBar c : ℝ), 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
     (etaBar * c) * Ops.adamUpdate b1 b2 (epsBar * c) (fun k => c * a k) t =
       c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)) ∧
-  (∀ {m v eps c : ℝ}, 0 < eps → 0 < c →
-    |m / (Real.sqrt v + eps / c) - (c / eps) * m| ≤ (c ^ 2 / eps ^ 2) * |m| * Real.sqrt v)
+  (∀ (b1 b2 eps c : ℝ), 0 < eps → 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
+    |Ops.adamUpdate b1 b2 eps (fun k => c * a k) t - (c / eps) * ∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| ≤
+      (c ^ 2 / eps ^ 2) * |∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| *
+        Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2))
 """,
 )
 
-READOUT_TRANSFER = Claim(
-    name="readout_transfer",
-    used_by=("no rule yet: the lemmas a stated readout-feedback assumption for stream-computed scalars "
+READOUT_TRANSFER_LEMMAS = Claim(
+    name="readout_transfer_lemmas",
+    used_by=("no rule yet: lemmas a stated readout-feedback assumption for stream-computed scalars "
              "(hyper_residual mixing, route scores) would cite"),
-    statement=("Deterministic and in-probability research lemmas. On one probability space, causal substitution of readout fields (`causalExecution`) preserves convergence in probability to a random limit, for random fields converging locally uniformly on locally compact domains. A Gaussian fluctuation limit supplies only convergence in law; the corresponding in-law composition remains open. If bounded-Lipschitz tests separate two laws by at most d "
-               "and both have p-th moment at most C (p > 1), their means differ by at most M d + 2 C M^(1-p). "
-               "The minimizer result assumes uniform closeness over all of H: a uniform objective error eps moves an eps'-approximate minimiser to a (2 eps + eps')-approximate "
-               "one. Scalar causal stages assume uniform closeness over all of R^R; per-stage errors alpha_k and Lipschitz constants L_k propagate to a sum "
-               "error at most sum_k alpha_k prod_(j>k) (1 + L_j). NOT proved: the in-law composition with a "
-               "functional Gaussian fluctuation limit (the limiting field's construction) and the training closure."),
+    statement=("Research lemmas toward p20 Theorem 3.1 and Theorem 7.1. In-law composition (p20 (3.3)): if the "
+               "causal stage fields and initial field are a continuous function of a fluctuation converging in law "
+               "and a part converging in probability to a constant, both in separable seminormed groups (e.g. "
+               "fields on a compact domain, uniform norm), every causal execution converges in law. If "
+               "bounded-Lipschitz tests separate two laws by at most d and both have p-th moment at most C "
+               "(p > 1), their means differ by at most M d + 2 C M^(1-p) (the clipping step of (7.5)). A uniform objective error eps over all "
+               "of H moves an eps'-approximate minimiser to a (2 eps + eps')-approximate one ((7.6)). Scalar causal "
+               "stages (`causalRun`, which is `causalExecution` over a one-point hyperparameter space) with "
+               "per-stage errors alpha_k uniform over all of R^R and Lipschitz constants L_k have sum error at "
+               "most sum_k alpha_k prod_(j>k) (1 + L_j). NOT proved: (3.5)/(3.6), drift fields on a non-compact "
+               "domain, and Theorem 7.1's (7.1), (7.2), (7.4)."),
     terms=(),
     lean_identity="""
-(∀ {Ω H V : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [TopologicalSpace H] [TopologicalSpace V]
-    [LocallyCompactSpace H] [LocallyCompactSpace V] [TopologicalSpace.PseudoMetrizableSpace C(H × V, V)]
-    [TopologicalSpace.PseudoMetrizableSpace C(H, V)] [IsFiniteMeasure μ],
-    letI : PseudoMetricSpace C(H × V, V) := TopologicalSpace.pseudoMetrizableSpacePseudoMetric C(H × V, V)
-    letI : PseudoMetricSpace C(H, V) := TopologicalSpace.pseudoMetrizableSpacePseudoMetric C(H, V)
-    ∀ (T : ℕ → Ω → ℕ → C(H × V, V)) (Tl : Ω → ℕ → C(H × V, V))
-      (Z₀ : ℕ → Ω → C(H, V)) (Zl : Ω → C(H, V))
-      (hTm : ∀ r n, AEStronglyMeasurable (fun ω ↦ T n ω r) μ)
-      (hZ₀m : ∀ n, AEStronglyMeasurable (Z₀ n) μ)
-      (hp : ∀ r, TendstoInMeasure μ (fun n ω ↦ T n ω r) atTop (fun ω ↦ Tl ω r))
-      (hZ₀ : TendstoInMeasure μ Z₀ atTop Zl) (r : ℕ),
-      TendstoInMeasure μ (fun n ω ↦ Readouts.causalExecution (T n ω) (Z₀ n ω) r) atTop
-        (fun ω ↦ Readouts.causalExecution (Tl ω) (Zl ω) r)) ∧
+(∀ {Ω Ω' E E' H V : Type*} [MeasurableSpace Ω] [MeasurableSpace Ω'] {μ : Measure Ω} {μ' : Measure Ω'}
+    [IsProbabilityMeasure μ] [IsProbabilityMeasure μ'] [SeminormedAddCommGroup E] [SecondCountableTopology E]
+    [MeasurableSpace E] [BorelSpace E] [SeminormedAddCommGroup E'] [SecondCountableTopology E']
+    [MeasurableSpace E'] [BorelSpace E'] [TopologicalSpace H] [TopologicalSpace V] [LocallyCompactSpace H]
+    [LocallyCompactSpace V] [MeasurableSpace C(H, V)] [BorelSpace C(H, V)]
+    (stages : E × E' → (ℕ → C(H × V, V)) × C(H, V)), Continuous stages →
+    ∀ (F : ℕ → Ω → E) (Fl : Ω' → E) (B : ℕ → Ω → E') (b : E'),
+      TendstoInDistribution F atTop Fl (fun _ ↦ μ) μ' → TendstoInMeasure μ B atTop (fun _ ↦ b) →
+      (∀ n, AEMeasurable (B n) μ) → ∀ r : ℕ,
+      TendstoInDistribution
+        (fun n ω ↦ Readouts.causalExecution (stages (F n ω, B n ω)).1 (stages (F n ω, B n ω)).2 r) atTop
+        (fun ω ↦ Readouts.causalExecution (stages (Fl ω, b)).1 (stages (Fl ω, b)).2 r) (fun _ ↦ μ) μ') ∧
   (∀ {Ω Ω' : Type*} [MeasurableSpace Ω] [MeasurableSpace Ω']
     (μ : Measure Ω) (ν : Measure Ω') [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
     (X : Ω → ℝ) (Y : Ω' → ℝ) (hX : Measurable X) (hY : Measurable Y) (p C δ M : ℝ) (hp : 1 < p)
@@ -106,25 +125,29 @@ READOUT_TRANSFER = Claim(
       |T r z - T r w| ≤ L r * ∑ j ∈ Finset.univ.filter (· < r), |z j - w j|)
     (happrox : ∀ r z, |T' r z - T r z| ≤ α r),
     ∑ r, |Readouts.causalRun T' r - Readouts.causalRun T r| ≤
-      ∑ k, α k * ∏ j ∈ Finset.univ.filter (k < ·), (1 + L j))
+      ∑ k, α k * ∏ j ∈ Finset.univ.filter (k < ·), (1 + L j)) ∧
+  (∀ {R : ℕ} (T : Fin R → C(Fin R → ℝ, ℝ)),
+    Readouts.causalRun (fun r => T r) =
+      Readouts.causalExecution (Readouts.scalarStage T) (ContinuousMap.const Unit 0) R ())
 """,
 )
 
-READOUT_CERTIFICATE_STEPS = Claim(
-    name="readout_certificate_steps",
-    used_by="no rule yet: the steps a limiting-Gaussian-field readout assumption would cite, with `readout_transfer`",
-    statement=("Steps toward a Gaussian limit of a width-d random readout field. On a compact metric space, pointwise "
-               "limits in probability plus Lipschitz constants with q-th moment at most L^q (q >= 1) give an "
-               "L-Lipschitz limit and uniform convergence in probability. A conditionally centred Gaussian vector "
-               "whose conditional covariance converges in probability entrywise has the Gaussian limiting "
-               "characteristic function. E max of N nonnegative variables is at most N^(1/q) times their largest L^q norm. Interpolations with geometric steps A r^j converging to f satisfy A r^(J+1) / (1 - r). NOT proved: the construction of the interpolation operators, the "
-               "edge-counting estimate and the identification of the limiting field."),
+GAUSSIAN_READOUT_LEMMAS = Claim(
+    name="gaussian_readout_lemmas",
+    used_by="no rule yet: steps toward p20 Lemma 4.2 (a Gaussian limit of a width-d random readout field)",
+    statement=("p20 Lemma 4.1 (qualitative part) and steps toward Lemma 4.2. On a compact metric space, pointwise "
+               "limits in probability plus Lipschitz constants with q-th moment at most L^q (q >= 1) give an L-Lipschitz "
+               "limit and uniform convergence in probability. A conditionally centred Gaussian vector whose "
+               "conditional covariance converges in probability entrywise has the Gaussian limiting "
+               "characteristic function. E max of N nonnegative variables is at most N^(1/q) times their "
+               "largest L^q norm. Interpolations with geometric steps A r^j converging to f are within "
+               "A r^(J+1) / (1 - r) of f at level J. NOT proved: the interpolation operators, the edge-counting "
+               "estimate, the identification of the limiting field (Lemma 4.2) and Corollary 4.3."),
     terms=(),
     lean_identity="""
 (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
     {X : Type*} [MetricSpace X] [CompactSpace X]
     (B : ℕ → Ω → X → ℝ) (b : X → ℝ) (K : ℕ → Ω → ℝ) (L q : ℝ) (hq : 1 ≤ q) (hL : 0 ≤ L)
-    (hBm : ∀ d x, Measurable fun ω => B d ω x) (hKm : ∀ d, Measurable (K d))
     (hK0 : ∀ d ω, 0 ≤ K d ω) (hKi : ∀ d, Integrable (fun ω => K d ω ^ q) μ)
     (hKq : ∀ d, ∫ ω, K d ω ^ q ∂μ ≤ L ^ q)
     (hlip : ∀ d ω x y, |B d ω x - B d ω y| ≤ K d ω * dist x y)
@@ -135,12 +158,12 @@ READOUT_CERTIFICATE_STEPS = Claim(
     {k : ℕ} (𝓑 : ℕ → MeasurableSpace Ω)
     (h𝓑 : ∀ d, 𝓑 d ≤ ‹MeasurableSpace Ω›) (Y : ℕ → Ω → Fin k → ℝ)
     (Kd : ℕ → Ω → Fin k → Fin k → ℝ) (K : Fin k → Fin k → ℝ)
-    (hY : ∀ d, Measurable (Y d)) (hKd : ∀ d i j, Measurable fun ω => Kd d ω i j)
+    (hKd : ∀ d i j, Measurable fun ω => Kd d ω i j)
     (hcond : ∀ d (t : Fin k → ℝ),
       μ[fun ω => Complex.exp (Complex.I * ∑ i, t i * Y d ω i) | 𝓑 d] =ᵐ[μ]
         fun ω => Complex.exp (-(∑ i, ∑ j, t i * Kd d ω i j * t j : ℝ) / 2))
     (hK : ∀ i j, TendstoInMeasure μ (fun d ω => Kd d ω i j) atTop (fun _ => K i j))
-    (hKd_psd : ∀ d ω (u : Fin k → ℝ), 0 ≤ ∑ i, ∑ j, u i * Kd d ω i j * u j) (t : Fin k → ℝ),
+    (t : Fin k → ℝ),
     Tendsto (fun d => ∫ ω, Complex.exp (Complex.I * ∑ i, t i * Y d ω i) ∂μ) atTop
       (𝓝 (Complex.exp (-(∑ i, ∑ j, t i * K i j * t j : ℝ) / 2)))) ∧
   (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
@@ -156,6 +179,6 @@ READOUT_CERTIFICATE_STEPS = Claim(
 """,
 )
 
-CLAIMS = (ALIGNED_READOUT_EXPONENT, ADAM_DAMPING_EXECUTED, READOUT_TRANSFER, READOUT_CERTIFICATE_STEPS)
+CLAIMS = (ALIGNED_READOUT_EXPONENT, ADAM_DAMPING_EXECUTED, READOUT_TRANSFER_LEMMAS, GAUSSIAN_READOUT_LEMMAS)
 
 __all__ = claim_exports(globals())
