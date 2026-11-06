@@ -22,7 +22,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.validate import Check
 
-GATE_WIDTHS = (128, 256, 512, 1024)      # PROTOCOL 1a.1's registered llama widths
+GATE_WIDTHS = coord.WIDTHS      # PROTOCOL 1a.1's registered widths
 
 
 def _load_generated(tmp_path, config):
@@ -517,10 +517,10 @@ def _law_row(derivation, key, mean_square, seeds, rng, noise=0.005):
 
 
 def test_coord_low_side_requires_the_crossover_laws_leading_term():
-    """Below a one-sided row's derived exponent, the law its crossovers declare (the logits' change: RMS^2 = a + b/n)
-    must hold over the seeds with a leading term significantly positive: a change measured as that law, far below
-    the derived 0, passes; one vanishing with width fails, fast (RMS^2 ~ 1/n^2: a < 0) or slowly (RMS ~ n^-0.3: the
-    law does not fit), each passing the upper check. A single seed, or seeds that do not vary, give no standard
+    """Below a one-sided row's derived exponent, the law its crossovers declare (the logits' change, a tie mixing paths:
+    RMS^2 = a + b1/n + b2/n^2, `crossover.PATH_MIX`) must hold over the seeds with a leading term significantly
+    positive: a change measured as that law, far below the derived 0, passes; one vanishing with width fails, fast
+    (RMS^2 ~ 1/n^2: a = 0, the t-test) or slowly (RMS ~ n^-0.6: the law does not fit), each passing the upper check. A single seed, or seeds that do not vary, give no standard
     error: undetermined. The level is this model's share of ERROR_RATE over its low-side fits (here two: the
     stream's and the logits' change)."""
     derivation = _derivation("mup")[1]
@@ -529,11 +529,13 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
     kept = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, 3, rng)
     assert kept["passed"] is True and kept["measured"] < -coord.SLOPE_TOLERANCE
     (fit,) = kept["low_side"]
-    assert fit["level"] == coord.ERROR_RATE / (len(coord.ARCHS) * 2) and fit["df"] == 2 and fit["F_df"] == [2, 8]
+    assert fit["level"] == coord.ERROR_RATE / (len(coord.ARCHS) * 2) and fit["df"] == 2 and fit["F_df"] == [2, 10]
     assert fit["threshold"] == pytest.approx(stats.t.isf(fit["level"], 2)) and fit["t"] >= fit["threshold"]
-    assert fit["F_threshold"] == pytest.approx(stats.f.isf(fit["level"], 2, 8)) and fit["F"] <= fit["F_threshold"]
+    assert fit["F_threshold"] == pytest.approx(stats.f.isf(fit["level"], 2, 10)) and fit["F"] <= fit["F_threshold"]
+    assert fit["law"] == "RMS^2 = a n^0 + b1 n^-1 + b2 n^-2" and fit["order"] == 2
     fast = _law_row(derivation, key, lambda r: 0.2 / r ** 2, 3, rng)
-    assert fast["slope_holds"] is True and fast["passed"] is False and fast["low_side"][0]["a"] < 0
+    (fit,) = fast["low_side"]
+    assert fast["slope_holds"] is True and fast["passed"] is False and fit["t"] < fit["threshold"]
     slow = _law_row(derivation, key, lambda r: 0.2 * r ** -0.6, 3, rng)
     (fit,) = slow["low_side"]
     assert slow["slope_holds"] is True and slow["passed"] is False and fit["t"] >= fit["threshold"]
@@ -543,24 +545,95 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
         assert row["passed"] is False and row["low_side"] == [] and "no standard error" in row["undetermined"]
 
 
-def test_coord_reads_a_row_on_a_gain_one_cycle_as_undetermined():
-    """A row on a gain-1 cycle sums paths through it with weights not derived (`crossover.CYCLE_RATE`): no power law is
-    derived for it, so it is undetermined, naming the cycle and stating the convention, whatever its data."""
+def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix_to_second_order():
+    """A row on a gain-1 cycle sums the paths through it k times, path k reading the claim with coefficient k mu (mu
+    the growth per hop, `crossover.CYCLE_RATE`), with weights not derived: a mix (`crossover.PATH_MIX`) read through
+    RMS^(p / mu) to second order. The mHC stream's changes (mu = 1 on claims of power 2 and gap 1/2) get the derived
+    power 2 and drops 1/2 and 1: at the registered widths RMS^2 = a + b1/n + b2/n^2. A row whose only mix is a cycle
+    is fitted with that law, stating both, and its pilot supports a seed count."""
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
     for key in (("delta", "res"), ("delta", "collapse")):
         reached = d.crossover_reach("width")[key]
-        assert any(r.cycle for r in reached)
-        direction, power, gaps, why = coord.row_law(reached)
-        assert (direction, power, gaps) == (None, None, ()) and "gain-1 cycles" in why and "CYCLE_RATE" in why
+        cycles = [r for r in reached if r.cycle]
+        direction, power, gaps, why, mixed = coord.row_law(reached)
+        assert cycles and why is None and direction == crossover.LOWERS and mixed
+        assert {r.law() for r in cycles} == {(power, gaps[0])} == {(2, Fraction(1, 2))} and len(gaps) == 1
+        assert coord.law_drops(gaps, mixed, len(GATE_WIDTHS)) == ((Fraction(1, 2), Fraction(1)), 2)
     key = ("delta", "out.weight")
     derivation = _derivation("mup")[1]
     (first, *rest) = derivation.crossover_reach("width")[key]
-    row = _law_row(_reached(derivation, key, replace(first, cycle=True), *rest), key, lambda r: 0.05 + 0.15 / r, 3,
-                   np.random.default_rng(0))
-    assert row["passed"] is False and "gain-1 cycles" in row["undetermined"]
-    assert crossover.CYCLE_RATE.name in row["stated"]
-    count, reasons = seed_count([{**row, "arm": "mup", "reported": False}])
-    assert count is None and any(row["undetermined"] in reason and "gain-1 cycles" in reason for reason in reasons)
+    reaches = (replace(first, tied=False, cycle=True), *(replace(r, tied=False) for r in rest))
+    row = _law_row(_reached(derivation, key, *reaches), key, lambda r: 0.05 + 0.15 / r, 3, np.random.default_rng(0))
+    (fit,) = row["low_side"]
+    assert fit["law"] == "RMS^2 = a n^0 + b1 n^-1 + b2 n^-2" and fit["order"] == 2 and fit["F_df"] == [2, 10]
+    assert row["passed"] is True and row["undetermined"] is None
+    assert {crossover.CYCLE_RATE.name, crossover.PATH_MIX.name} <= set(row["stated"])
+    count, _ = seed_count([{**row, "arm": "mup", "reported": False}])
+    assert count is not None
+
+
+def test_coord_reads_a_row_without_a_mix_to_first_order():
+    """A row no tied or cyclic reach mixes keeps the first-order law, without `crossover.PATH_MIX`; a mixed one at
+    three widths truncates to it (order 1)."""
+    key = ("delta", "out.weight")
+    derivation = _derivation("mup")[1]
+    found = derivation.crossover_reach("width")[key]
+    assert all(r.tied and not r.cycle for r in found)
+    row = _law_row(_reached(derivation, key, *(replace(r, tied=False) for r in found)), key,
+                   lambda r: 0.05 + 0.15 / r, 3, np.random.default_rng(0))
+    (fit,) = row["low_side"]
+    assert fit["law"] == "RMS^2 = a n^0 + b n^-1" and fit["order"] == 1 and row["passed"] is True
+    assert crossover.PATH_MIX.name not in row["stated"]
+    assert coord.law_drops((Fraction(1, 2),), True, 3) == ((Fraction(1, 2),), 1)
+
+
+def _mixed_rates(rms, seeds, draws, rng):
+    """The rate at which ``rms`` (of the width ratio), measured at the registered widths with 0.5% multiplicative seed
+    noise, fails the low side of a mixed row of power 2 and gap 1/2 (`coord.law_drops`) at the level `judge` gives
+    one fit."""
+    ratios = [width / GATE_WIDTHS[0] for width in GATE_WIDTHS]
+    drops, order = coord.law_drops((Fraction(1, 2),), True, len(ratios))
+    assert order == 2
+    mean = np.array([rms(r) for r in ratios])
+    failed = 0
+    for _ in range(draws):
+        noisy = mean * (1 + 0.005 * rng.standard_normal((seeds, len(ratios))))
+        (row,) = coord.judge([{"slope_holds": True,
+                               "low_side": [coord.low_side(0.0, 2, [float(x) for x in drops], ratios, noisy)]}])
+        failed += not row["passed"]
+    return failed / draws
+
+
+@pytest.mark.parametrize("rms", [
+    lambda r: math.sqrt(0.05 + 0.15 / r),                                    # a pure power: first order exact
+    lambda r: 1 + math.sqrt(1 + 1 / r),                                      # a tie adding in RMS (slope -0.06)
+    lambda r: 0.2 + math.sqrt(1 + 0.3 / r),                                  # (slope -0.04)
+    lambda r: sum((1 + 0.1 / r) ** (k / 2) for k in range(5)),               # four passes of a cycle (slope -0.03)
+    lambda r: sum((k * k + 0.1) * (1 + 0.1 / r) ** (k / 2) for k in range(5))],  # weighted to the far ones (-0.05)
+    ids=["pure", "tie", "light tie", "cycle", "far cycle"])
+def test_coord_mixed_low_side_errs_at_most_at_its_level_on_mixes_it_holds_for(rms):
+    """`crossover.PATH_MIX` calibrated on its null at the registered widths, 3 seeds, 0.5% seed noise: rows mixing
+    paths of claim coefficients 0, 1, 2, ... (p = 2, gap 1/2: s^2 = 1 + beta/n) adding in RMS, with beta as small as
+    the measured stream slopes (-0.03 to -0.06), fail the second-order law at most at the level `judge` gives one fit
+    plus four binomial standard errors (at beta = 10 a tie's slope -0.23 fails ~15%, a cycle's beta >= 0.5 more: the
+    omitted third order)."""
+    draws = 20000
+    level = coord.ERROR_RATE / len(coord.ARCHS)
+    assert _mixed_rates(rms, 3, draws, np.random.default_rng(2)) <= level + 4 * math.sqrt(level * (1 - level) / draws)
+
+
+@pytest.mark.parametrize("rms", [lambda r: r ** -0.3, lambda r: r ** -0.5, lambda r: 0.4 / r],
+                         ids=["n^-0.3", "n^-0.5", "fast"])
+@pytest.mark.parametrize("seeds", [3, 8])
+def test_coord_mixed_low_side_fails_an_update_vanishing_with_width(rms, seeds):
+    """A change vanishing with width fails the mixed row's second-order law at the registered widths, at 3 and 8 seeds:
+    RMS ~ n^-0.3 (RMS^2 ~ n^-0.6, which the law cannot carry: the F) always (measured 1.000; n^-0.1 too, n^-0.05 89% at
+    3 seeds); RMS ~ n^-0.5 and RMS^2 ~ n^-2 are the law's own terms with a = 0, so the t-test fails them at 1 - level
+    (measured 0.976-0.98): within four binomial standard errors of it, or above."""
+    draws = 2000
+    level = coord.ERROR_RATE / len(coord.ARCHS)
+    rate = _mixed_rates(rms, seeds, draws, np.random.default_rng(3))
+    assert rate >= 1 - level - 4 * math.sqrt(level * (1 - level) / draws)
 
 
 @pytest.mark.parametrize("widths", [GATE_WIDTHS, GATE_WIDTHS[:3]])
@@ -631,8 +704,8 @@ def test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_min
 def test_coord_config_reads_every_gated_change_one_sided(arch):
     """At the registered config no crossover along width moves the engine and mu-P arms' gated init scales (two-sided)
     and every gated change is lowered by some, all from identity claims of known base (one-sided; PROTOCOL 1a.1).
-    DeepSeek's streams' hyper-connection mixer crossovers sit on a gain-1 cycle, so those two rows' law is not derived
-    (`crossover.CYCLE_RATE`): undetermined."""
+    DeepSeek's streams' hyper-connection mixer crossovers sit on a gain-1 cycle (`crossover.CYCLE_RATE`), so those two
+    rows mix paths (`crossover.PATH_MIX`) and read their law to second order."""
     for arm in ("engine", "mup"):
         args = _coord_args(log2_lr=-8 if arm == "engine" else -10)
         cfg = coord._config(args, arch, arm, GATE_WIDTHS[0], 1, list(GATE_WIDTHS))
@@ -641,12 +714,11 @@ def test_coord_config_reads_every_gated_change_one_sided(arch):
         on_cycle = set()
         for name in coord.gated_positions(cfg, traced):
             assert ("forward", name) not in reach, (arm, name)
-            direction, _, _, why = coord.row_law(reach[("delta", name)])
+            direction, _, _, why, mixed = coord.row_law(reach[("delta", name)])
+            assert why is None and direction == crossover.LOWERS, (arm, name, why)
             if any(r.cycle for r in reach[("delta", name)]):
                 on_cycle.add(name)
-                assert "gain-1 cycles" in why, why
-            else:
-                assert why is None and direction == crossover.LOWERS, (arm, name, why)
+                assert mixed, (arm, name)
             for r in reach[("delta", name)]:
                 assert r.direction == crossover.LOWERS and r.coefficient is not None, (arm, name, str(r.crossover))
                 assert r.crossover.kind == "identity" and r.crossover.crossover is not None, (arm, name, str(r))

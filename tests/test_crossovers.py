@@ -196,7 +196,7 @@ def test_reach_reads_the_direction_off_the_probes():
     step = PROBE * (c.leading - c.dropped)
     assert reach(c, 0, -step, step, -1) == Reach(c, LOWERS, 1)
     assert reach(c, 0, step / 2, -step / 2, 1) == Reach(c, RAISES, Fraction(-1, 2))
-    assert reach(c, 0, 0, step, 0) == Reach(c, LOWERS, 1)        # a tie: lowering one branch keeps the max
+    assert reach(c, 0, 0, step, 0) == Reach(c, LOWERS, 1, tied=True)    # a tie: lowering one branch keeps the max
     assert reach(c, 0, 0, 0, 0) is None and reach(c, None, None, None, None) is None
     assert reach(c, 0, -step, -step, -1) == Reach(      # lowered and raised both lower it
         c, MIXED, None, "the probes disagree in direction: per unit of the claim it falls by 1 when the claim is "
@@ -206,6 +206,24 @@ def test_reach_reads_the_direction_off_the_probes():
                                                           "probes give no direction or coefficient")
     assert reach(c, 0, None, step, 0) == Reach(c, MIXED, None, "it changes under some probes of the claim and not "
                                                                "under others")
+
+
+def test_reach_marks_a_tie_where_only_one_small_probe_moves_the_row():
+    """Only one small probe moving the row is a tie (`PATH_MIX`): a part not reading the claim ties with one reading
+    it, and the coefficient is the moving side's. Equal sides that both move are no tie, and neither is a reach without
+    a coefficient; a tie always has one."""
+    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    step = PROBE * (c.leading - c.dropped)
+    up = reach(c, 0, 0, 3 * step, 0)
+    assert up == Reach(c, LOWERS, 3, tied=True) and up.mixed
+    assert up.law() == (Fraction(c.power, 3), 3 * (c.leading - c.dropped))
+    assert reach(c, 0, -step, 0, -1) == Reach(c, LOWERS, 1, tied=True)      # only the lowered probe moves it
+    assert reach(c, 0, step / 2, 0, 1) == Reach(c, RAISES, Fraction(-1, 2), tied=True)
+    both = reach(c, 0, -step, step, -1)
+    assert both == Reach(c, LOWERS, 1) and not both.tied and not both.mixed
+    assert not reach(c, 0, 0, 5 * step, 0, diverging=True).tied
+    with pytest.raises(ValueError, match="a tie's reach"):
+        Reach(c, LOWERS, None, "a test", tied=True)
 
 
 def test_reach_derives_no_coefficient_where_the_probes_sides_differ():
@@ -276,8 +294,8 @@ def _stream_derivation():
 
 def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     """The raised claim lifts a cycle of gain 1, so the raised sweep has no fixed point; the row's coefficient is the
-    growth per hop, a stated convention (`crossover.CYCLE_RATE`), marked as a cycle's: a cycle's reach without one is
-    refused and it has no law. Each hop adds the raised mixing change once:
+    growth per hop, one pass's claim coefficient (`crossover.CYCLE_RATE`), marked as a cycle's (mixed: `PATH_MIX`): a
+    cycle's reach without one is refused, and its law is one pass's. Each hop adds the raised mixing change once:
     hyper_residual's change rule reads the mixing's change acting on the stream's own change
     (`FIXED_SUM_ANNIHILATION`), so the per-hop rise is 1."""
     d, reached = _stream_derivation()
@@ -298,11 +316,10 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     assert own and all(r.cycle for r in own)
     assert rows["delta", "res"] == base["delta", "res"] + PROBE * (c.leading - c.dropped)
     cycles = [r for key in (("delta", "res"), ("delta", "collapse")) for r in reached[key] if r.cycle]
-    assert cycles and all(r.coefficient == 1 for r in cycles)
+    assert cycles and all(r.coefficient == 1 and r.mixed for r in cycles)
     with pytest.raises(ValueError, match="growth per hop"):
         Reach(cycles[0].crossover, MIXED, None, "a test", cycle=True)
-    with pytest.raises(ValueError, match="convention, not a law"):
-        cycles[0].law()
+    assert cycles[0].law() == (Fraction(c.power), c.leading - c.dropped)
 
 
 def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
