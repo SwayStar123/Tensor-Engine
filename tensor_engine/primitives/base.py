@@ -60,7 +60,7 @@ from enum import Enum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
-from .. import lineage, provenance, rules
+from .. import lineage, rules
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
                            Coherence, GradientScale, Stated)
@@ -190,7 +190,7 @@ class UnsupportedFirstStepError(NotImplementedError):
 
 
 # Transformations of a tensor the loss can be invariant to (`Primitive.invariance`, `onset.invariant_params`)
-ANY = "any"                # every change: the loss does not depend on the tensor (contains all the others)
+ANY = "any"                # every small change: the tensor's gradient is identically zero (contains the others)
 SCALE = "scale"            # a rescaling of all features by one positive factor per position: a normalisation's input
 POSITION = "position"      # adding a vector the same at every position (a bias)
 KEYS = "keys"              # adding a value constant along the key axis of a (query, key) tensor: softmax's invariance
@@ -793,8 +793,9 @@ class Primitive:
 
     def invariances(self, op: Op, out: frozenset, copies: list[frozenset[str]]) -> list[frozenset]:
         """`invariance` with what `rescaling` implies where the loss ignores the output's `SCALE`: a `SCALE` of an
-        input the op is homogeneous in, position by position, is one of the output, and every change of a one-entry
-        parameter it is homogeneous in (nonzero at init) rescales the whole output, so the loss ignores it."""
+        input the op is homogeneous in, position by position, is one of the output, and a small change of a one-entry
+        parameter it is homogeneous in (of nonzero degree) rescales the whole output by a positive factor wherever the
+        parameter is nonzero, so its gradient is identically zero there (`ALL`)."""
         kinds = self.invariance(op, out, copies)
         if SCALE not in out:
             return kinds
@@ -803,8 +804,7 @@ class Primitive:
         wise = self.position_map(op) == POSITION_WISE
         derived = [k | {SCALE} if i in free and wise else k for i, k in enumerate(kinds[:len(op.inputs)])]
         if op.param is not None:
-            scalar = PARAM in free and not op.param.shape and not provenance.zero_at_init(op.param)
-            derived.append(ALL if scalar else kinds[-1])
+            derived.append(ALL if PARAM in free and not op.param.shape else kinds[-1])
         return derived
 
     def copy_backward(self, op: Op, xs: list, g, p, factor, a, numeric_scales, sym) -> tuple[list, list]:

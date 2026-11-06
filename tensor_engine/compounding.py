@@ -232,9 +232,9 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
     schedules = {} if training is None else parameter_schedules(d, optimizer, training)
     out = {}
     for name, rule in rules.items():
-        r = d.params[name]
         if rule.lr is None:
             continue
+        r = d.params[name]
         gradient = _sum(r.grad, _exponent(rule.multiplier, f"{name}: multiplier"))
         assumes = [GAUSSIAN_WEIGHTS, STRUCTURED_STEP, *rule.assumes]
         gain = schedules[name].gain if name in schedules else Mono()

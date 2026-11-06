@@ -144,15 +144,29 @@ def test_zero_products_are_stated_on_no_zoo_parameter_without_a_delayed_first_up
 # ----- (b) cancellations --------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_a_cancelled_gradient_is_a_rounding_residue_the_engine_does_not_step(seed):
-    """The key bias of gpt (softmax shift invariance): onset says it never moves, and its executed gradient is a rounding
-    residue (relative to a live bias's, ~u in fp32 and in fp64: it scales with the format), which Adam with eps below
-    the residue, or Lion, would make a full-size step: the engine's rules leave it out of the optimizer, so it stays."""
+def test_a_cancelled_gradient_is_a_rounding_residue_that_adam_makes_a_full_step(seed):
+    """The key bias of gpt (softmax shift invariance): onset says it never moves, but its executed gradient is a rounding
+    residue (relative to a live bias's, ~u in fp32 and in fp64: it scales with the format), and stepped like the live
+    bias, Adam with eps below the residue, or Lion, moves it by a step the size of the live bias's; eps above the residue
+    keeps it still. Hence the engine does not step it (`test_the_engine_gives_a_cancelled_parameter_no_group`)."""
     assert {"b_k0", "b_k1"} <= cancelled(gpt(2)) and onset(gpt(2)).update["b_k0"] is None
     grad32, step32 = key_bias_step(torch.float32, seed, 1e-30, ADAM)
     grad64, _ = key_bias_step(torch.float64, seed, 1e-30, ADAM)
     assert 0 < grad32 < 2 ** 8 * U[torch.float32] and 0 < grad64 < 2 ** 8 * U[torch.float64]
-    assert step32 == 0 and key_bias_step(torch.float32, seed, 1e-30, LION)[1] == 0
+    assert step32 > 0.5
+    assert key_bias_step(torch.float32, seed, 1e-30, LION)[1] == pytest.approx(1, rel=1e-3)
+    assert key_bias_step(torch.float32, seed, 1e-3, ADAM)[1] < 1e-3
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, LION], ids=["adam", "lion"])
+def test_the_engine_gives_a_cancelled_parameter_no_group(optimizer):
+    """gpt's key biases are not stepped by the derivation (`Derivation.unstepped`), so no optimizer group holds them."""
+    graph, d = derived("gpt", optimizer)
+    assert set(d.unstepped) == {"b_k0", "b_k1"} and not set(d.unstepped) & set(d.params)
+    model = GraphModel(graph, d, parameterize(d, optimizer), Shape(
+        {"vocab": 16, "ctx": 8, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"width": 1.0}, {}))
+    names = [group["name"] for group in param_groups(model, 1e-2, 1e-8, optimizer=optimizer, base_betas=BETAS)]
+    assert "b_q0__0" in names and not {"b_k0__0", "b_k1__0"} & set(names)
 
 
 @pytest.mark.parametrize("seed", SEEDS)

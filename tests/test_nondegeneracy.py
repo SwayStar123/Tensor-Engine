@@ -463,8 +463,9 @@ GAIN_PLACEMENTS = {
     ("direct", False, False), ("through_relu_linear", False, False), ("one_summand", True, False)])
 def test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients(placement, scalar, invariant):
     """A one-entry gain whose every path to the loss rescales a norm's whole input (through position-wise homogeneous
-    ops) has an identically zero gradient (the executed graph agrees): no lr, eps or weight decay, stated. A per-feature
-    gain, or one on one summand of a sum, is not invariant and keeps its rule."""
+    ops) has an identically zero gradient wherever it is nonzero (the executed graph agrees): the derivation does not
+    step it (no update) and its rule has no lr, eps or weight decay, stated. A per-feature gain, or one on one summand
+    of a sum, is not invariant and keeps its rule."""
     import torch
 
     from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
@@ -474,6 +475,7 @@ def test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients(pla
     graph = _gain_before_norm(GAIN_PLACEMENTS[placement])(lambda d: () if scalar else (d,))
     assert ("s" in nd.onset(graph).unused) is invariant
     d = derive_for(graph, ADAM)
+    assert (d.params["s"].mu is None and set(d.unstepped) == {"s"}) is invariant
     rules = parameterize(d, ADAM)
     s = rules["s"]
     coefficients = (s.lr, s.eps, s.weight_decay, s.one_minus_beta1, s.one_minus_beta2)
@@ -482,7 +484,7 @@ def test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients(pla
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape({"vocab": 8, "d": 16}, {"width": 1.0}, {})).double()
     with torch.no_grad():
-        model.params["s__0"].fill_(1.7)                 # away from its init: the invariance holds at every value
+        model.params["s__0"].fill_(1.7)                 # away from its init: zero gradient at every nonzero value
     (logits,), _ = model(None, inputs={"tokens": torch.eye(8, dtype=torch.float64)})
     torch.nn.functional.cross_entropy(logits, torch.arange(8)).backward()
     grads = {key.split("__")[0]: p.grad.norm().item() for key, p in model.params.items()}
@@ -492,10 +494,37 @@ def test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients(pla
     assert ("s__0" in [g["name"] for g in groups]) is not invariant
 
 
-def test_a_zero_init_scalar_gain_before_a_norm_is_trained():
-    """At zero the norm's input is zero, its eps sets the output and the gain's gradient is not zero: no invariance."""
+def test_a_zero_init_scalar_gain_before_a_norm_is_not_invariant():
+    """At zero the norm's input is zero, its eps sets the output and the gain's gradient is not zero: no invariance
+    (onset only: the gain's rules need a random init, so a zero-init gain is not derived)."""
     graph = _gain_before_norm(GAIN_PLACEMENTS["direct"])(lambda d: ())
     assert "s" in nd.onset(graph).unused and "s" not in nd.onset(graph, zero=["s"]).unused
+
+
+def test_a_scalar_gain_before_an_eps_dominated_norm_is_trained():
+    """A zero-init matrix before the gain makes the norm's input zero at init, so its eps sets the output and its scale
+    invariance does not hold: the gain's gradient is not zero (the executed graph agrees, the matrix small) and it
+    keeps its rule."""
+    import torch
+
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    w = g.linear(g.linear(g.input("tokens", vocab), d, "embed"), d, "W", zero_init=True)
+    g.loss(g.linear(g.norm(g.gain(w, "s", ()), "ln", eps=1e-5), vocab, "head"))
+    on = nd.onset(g)
+    assert on.eps_dominated == ["ln"] and "s" not in on.unused
+    derivation = derive_for(g, ADAM)
+    rules = parameterize(derivation, ADAM)
+    assert derivation.unstepped == {} and rules["s"].lr is not None and rules["s"].weight_decay is not None
+    torch.manual_seed(0)
+    model = GraphModel(g, derivation, rules, Shape({"vocab": 8, "d": 16}, {"width": 1.0}, {})).double()
+    with torch.no_grad():
+        model.params["W__0"].normal_(0.0, 1e-4)
+    (logits,), _ = model(None, inputs={"tokens": torch.eye(8, dtype=torch.float64)})
+    torch.nn.functional.cross_entropy(logits, torch.arange(8)).backward()
+    assert model.params["s__0"].grad.norm() > 1e-6 * model.params["embed__0"].grad.norm()
 
 
 def _attention(keys):

@@ -12,15 +12,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from .assumptions import DECAY_EQUILIBRIUM, LOSS_INVARIANT_PARAMETER, PER_TOKEN_POSITIONS, Stated
+from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, Stated
 from .capture import Capture
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
 from .sde import (B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
-from .onset import invariant_params
 from .parts import unstepped
-from .provenance import memoized
 from .solve import Derivation, ParamResult, steps_grow_with_gradient
 from .roles import ParamRole, parameter_roles
 
@@ -111,7 +109,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     step scale, so ratio = 1 and the claim's arithmetic reproduces the old per-step lr * wd invariant; only "init"
     carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
     A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None); so does one the
-    loss is invariant to (`LOSS_INVARIANT_PARAMETER`), which states why.
+    derivation does not step (`Derivation.unstepped`), stating why; one it dropped is zero (no init).
     A derivation whose sliced parameters' row-block steps are not ``optimizer``'s (`parts.unstepped`) is refused.
     """
     if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
@@ -137,15 +135,16 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             raise ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
     schedules = {} if training is None else parameter_schedules(
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
-    with memoized(d.derived_with[1] if d.derived_with else {}):     # the derivation's zero set
-        ignored = invariant_params(d.graph)
+    for name, reason in d.unstepped.items():
+        if name not in d.params:
+            rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
+                               assumes=(reason,), role=None, plain_step=False)
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
-        shape = " x ".join(dim.name for dim in r.param.shape)
         init = None if r.sigma is None else r.sigma - alpha
-        if not r.param.trainable or name in ignored:
-            rules[name] = Rule(name, shape, alpha, init, None, None, None, None, None,
-                               assumes=(LOSS_INVARIANT_PARAMETER,) if r.param.trainable else (),
+        if not r.param.trainable:
+            reason = (d.unstepped[name],) if name in d.unstepped else ()
+            rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None, assumes=reason,
                                exposure=exposures[name], role=roles[name], plain_step=False)
             continue
         extra = schedules.get(name)
@@ -169,7 +168,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         stated = d.param_stated.get(name, ())
         scheduled = () if extra is None else extra.assumes + per_token
         decay = (DECAY_EQUILIBRIUM,) if decayed else ()
-        rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta1, beta2,
+        rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated + decay)),
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
@@ -180,7 +179,11 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
                            role=roles[name], plain_step=plain and not coupled_l2)
-    return rules
+    return {name: rules[name] for name in d.source.params if name in rules}
+
+
+def _shape(param) -> str:
+    return " x ".join(dim.name for dim in param.shape)
 
 
 def format_table(rules: dict[str, Rule]) -> str:

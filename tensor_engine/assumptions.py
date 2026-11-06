@@ -399,10 +399,11 @@ EXACT_CANCELLATION = Stated(
 
 LOSS_INVARIANT_PARAMETER = Stated(
     "loss-invariant parameter",
-    "The loss is invariant to every change of this parameter (`onset.invariant_params`: a key bias before a softmax, "
-    "a one-entry gain before a normaliser), so its gradient is zero up to rounding and the normaliser's eps: it is "
-    "left out of the optimizer (no lr, eps, weight decay or beta clocks; decay would shrink it until the eps binds, "
-    "a scale-invariant step would amplify the residue).")
+    "The parameter's gradient is identically zero wherever it is defined (`onset.invariant_params`: a key bias before "
+    "a softmax; a one-entry gain before a normaliser, wherever it is nonzero and the normaliser's moment dominates its "
+    "eps), up to rounding: the derivation does not step it (no update, lr, eps, weight decay or beta clocks; one zero "
+    "at init stays zero and its op is dropped). Decay would shrink it until the eps binds, and a scale-invariant step "
+    "would make the rounding residue a full-size step (`exact cancellation`).")
 
 EXACT_COPIES = Stated(
     "bitwise copies",
