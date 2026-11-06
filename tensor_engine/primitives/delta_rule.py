@@ -16,7 +16,8 @@ Theory (claims in `tensor_engine.claims.recurrence`). Unrolled exactly (claims.D
 o_t = sum_s beta_s (q_t . Phi(t, s) k_s) v_s: a contraction over dk (q . k, like `contract`) followed by an
 unnormalised sum over the effective memory of positions (like `attend` without the softmax normalisation). At init
 both sums are CLT sums (random-sign scores, claims.DELTA_RULE_READOUT_MOMENT), aligned once trained. The memory is the
-op's ``memory``, by default min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`EFFECTIVE_MEMORY`).
+op's ``memory``, by default min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`EFFECTIVE_MEMORY`);
+an erasing scan without decay whose memory grows is refused (its change rules are not validated there).
 With erasure the transition is a contraction exactly when beta ||k||^2 <= 2 (claims.DELTA_RULE_CONTRACTION): the rule
 requires beta ||k||^2 = O(1) at init and once trained, and reads beta and the key's length Theta(1) (a desideratum:
 an erasure that vanishes is degenerate). The state is at most memory x write (claims.DELTA_RULE_STATE_BOUND); the
@@ -31,7 +32,7 @@ from .. import provenance, rulelang, rules
 from ..assumptions import TRAINED_GAIN_READING, Coherence, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from .. import claims as claim_registry
 from ..capture import Law, averaged
-from ..exponents import ONE, Envelope, Mono, mono_max, mono_min
+from ..exponents import ONE, Envelope, Mono, Scale, mono_max, mono_min
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
@@ -66,6 +67,15 @@ FIRST_ORDER_CHANGE = Stated(
     "others' values); products of two or more input changes are dropped, which is exact up to constants while each "
     "input changes by at most its own scale (dx <= x), as for its bounded or normalised inputs (sigmoid beta, a bounded "
     "decay, L2-normalised q and k) under maximal updates")
+
+# measured with `validate.conformance` along width, Adam, one step (seq ~ dk ~ n at T = dk and 4 dk; seq ~ n^1/2)
+UNVALIDATED_ERASING_MEMORY = (
+    "and an erasing scan's rules are not validated at a growing memory without a decay: the erasure's change terms (a "
+    "key or write-strength change times the state, memory x write by claims.DELTA_RULE_STATE_BOUND, memory^2 over the "
+    "read) predict the read's change Theta(1) at a value init memory^-1 below the plain sum's, but the measured change "
+    "after one step stays near the value term's (n^-1.8 for the engine's n^0 at seq ~ dk ~ n), and the write "
+    "strength's gradient falls below its rule (n^-3.1 to n^-3.5 for n^-2.5, at odds with "
+    "`WRITE_ERASURE_NONCANCELLATION`). Give the scan a decay, or keep its sequence or key dim fixed")
 
 GRADIENT_INDEPENDENCE = Stated(
     "scan gradient independence",
@@ -296,10 +306,10 @@ class DeltaRule(Primitive):
                    name: str, memory: Mono | None = None, erase: bool = True) -> Tensor:
         """The gated delta-rule scan over positions (see the module docstring). q, k: (*lead, dk); v: (*lead, dv);
         decay: (*lead, dk) per channel, (*lead,) per head, or None (no decay); beta: (*lead,) or None (beta = 1).
-        ``memory``: how the number of past positions the state holds grows, by default min(graph ``seq``, Theta(1)
-        with a decay, dk with erasure) (`EFFECTIVE_MEMORY`). Raises on an envelope memory, one above ``seq``, or, with
-        no decay (the memory is then structural), one other than the default. ``erase``: False is gated linear
-        attention."""
+        ``memory``: how the number of past positions the state holds grows, by default `effective_memory`. Raises on
+        an envelope memory, one above ``seq``, with no decay (the memory is then structural) one other than the
+        default, and on an erasing scan without decay whose memory grows (`UNVALIDATED_ERASING_MEMORY`). ``erase``:
+        False is gated linear attention."""
         if q.dims != k.dims or not q.dims:
             raise ValueError(f"delta_rule {name}: q {q.dims} and k {k.dims} must have the same, nonempty dims")
         lead = q.dims[:-1]
@@ -317,8 +327,9 @@ class DeltaRule(Primitive):
                                  "(per head)")
             inputs.append(decay)
             slots.append("decay")
-        # min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`EFFECTIVE_MEMORY`)
-        derived = mono_min([graph.seq] + ([ONE] if decay is not None else []) + ([q.dims[-1].size] if erase else []))
+        derived = DeltaRule.effective_memory(graph.seq, q.dims[-1].size, decay is not None, erase)
+        if decay is None and erase and not derived.le(ONE):
+            raise ValueError(f"delta_rule {name}: the memory {derived} grows, {UNVALIDATED_ERASING_MEMORY}")
         if memory is None:
             memory = derived
         elif decay is None and memory != derived:
@@ -326,13 +337,17 @@ class DeltaRule(Primitive):
                              f"the erasure horizon ~ dk when erasing), {derived}, not the declared {memory}")
         if isinstance(memory, Envelope):
             raise ValueError(f"delta_rule {name}: the memory {memory} is an envelope, but the rules read one monomial "
-                             "memory (with the envelope as the memory derive_for fails certification): give the scan a "
-                             "decay, or grow the sequence and the key dim along one axis")
+                             "memory (with the envelope as the memory derive_for fails certification)")
         if not memory.le(graph.seq):
             raise ValueError(f"delta_rule {name}: memory {memory} exceeds the sequence {graph.seq} on some ray: a "
                              "state cannot hold more positions than exist")
         return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory,
                          erase=bool(erase), slots=tuple(slots))
+
+    @staticmethod
+    def effective_memory(seq: Mono, key: Mono, decay: bool, erase: bool) -> Scale:
+        """min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`EFFECTIVE_MEMORY`)."""
+        return mono_min([seq] + ([ONE] if decay else []) + ([key] if erase else []))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet("delta_rule", forward=FORWARD, delta=DELTA, backward=Each(GRADIENT))

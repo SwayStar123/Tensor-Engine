@@ -29,10 +29,11 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
+from tensor_engine.primitives.delta_rule import DeltaRule
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
-from tensor_engine.validate import (ERROR_RATE, Deviation, engine_slope, conformance, expect, expected_quantities,
-                                    fired, measure, measured, off, stale)
+from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Deviation, engine_slope, conformance, expect,
+                                    expected_quantities, fired, measure, measured, off, stale)
 
 from .slope_checks import slope_check
 
@@ -429,30 +430,74 @@ def _bare_scan(seq: Mono, key: Mono, erase: bool = True, decay: bool = False, me
     return g.delta_rule(q, q, v, gate, None, "o", memory=memory, erase=erase)
 
 
-def test_an_erasing_scan_whose_sequence_and_key_dim_grow_apart_is_refused():
-    """No decay, erasure, seq and dk along different axes: the memory min(seq, dk) is an envelope, which one monomial
-    memory cannot carry; a decay bounds it to Theta(1) and makes it a monomial again."""
-    seq, key = Mono.of(seq=1), Mono.of(width=1)
-    with pytest.raises(ValueError, match="an envelope.* one monomial memory"):
-        _bare_scan(seq, key)
+@pytest.mark.parametrize("seq, key", [(n(1), n(1)), (n(2), n(1)), (n(Fraction(1, 2)), n(1)), (Mono.of(seq=1), n(1))],
+                         ids=["seq=dk", "seq=dk^2", "seq=dk^1/2", "apart"])
+def test_an_erasing_scan_without_a_decay_and_a_growing_memory_is_refused(seq, key):
+    """Its memory min(seq, dk) grows (an envelope when they grow apart), where the erasure's change rules miss the
+    measurement (`UNVALIDATED_ERASING_MEMORY`, `test_a_growing_erasing_memory_does_not_conform`), default or declared;
+    a fixed sequence or key dim, a decay, or no erasure keeps it built."""
+    memory = DeltaRule.effective_memory(seq, key, False, True)
+    assert not memory.le(Mono())
+    for declared in (None, memory):
+        with pytest.raises(ValueError, match="rules are not validated at a growing memory"):
+            _bare_scan(seq, key, memory=declared)
+    assert _bare_scan(seq, Mono()).producer.attrs["memory"] == Mono()
+    assert _bare_scan(Mono(), key).producer.attrs["memory"] == Mono()
     assert _bare_scan(seq, key, decay=True).producer.attrs["memory"] == Mono()
     assert _bare_scan(seq, key, erase=False).producer.attrs["memory"] == seq
-    with pytest.raises(ValueError, match="an envelope.* one monomial memory"):       # declared, next to a decay
+
+
+def test_a_declared_envelope_memory_is_refused():
+    seq, key = Mono.of(seq=1), n(1)
+    with pytest.raises(ValueError, match="an envelope.* one monomial memory"):
         _bare_scan(seq, key, decay=True, memory=mono_min([seq, key]))
 
 
-@pytest.mark.parametrize("erase", [True, False])
-def test_without_a_decay_only_the_derived_memory_may_be_declared(erase):
+@pytest.mark.parametrize("seq, key, erase", [(n(2), n(1), False), (Mono.of(seq=1), Mono(), True)])
+def test_without_a_decay_only_the_derived_memory_may_be_declared(seq, key, erase):
     """No decay: the memory is structural (the sequence, capped by the erasure horizon dk), so a declaration must be
     the derived memory; next to a decay one may be declared (the decay -> 1 regime, `DeltaRule.issues`)."""
-    seq, key = n(2), n(1)
     derived = _bare_scan(seq, key, erase=erase).producer.attrs["memory"]
-    assert derived == (key if erase else seq)
+    assert derived == DeltaRule.effective_memory(seq, key, False, erase)
     assert _bare_scan(seq, key, erase=erase, memory=derived).producer.attrs["memory"] == derived
     for other in {Mono(), key, seq} - {derived}:
         with pytest.raises(ValueError, match="memory is structural"):
             _bare_scan(seq, key, erase=erase, memory=other)
         assert _bare_scan(seq, key, erase=erase, decay=True, memory=other).producer.attrs["memory"] == other
+
+
+def _growing_erasing_scan() -> Graph:
+    """`_kda_graph(decay=False)` along width with the sequence growing as the key dim (memory n, refused by the
+    builder): the scan op built directly, at its derived memory, to measure what the refusal rests on."""
+    g = Graph(seq=n(1))
+    heads, (d, dk, dv, hv) = g.dim("heads"), (g.dim(name, width=1) for name in ("d", "dk", "dv", "hv"))
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "h")
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}"), f"W_{c}_l2", gain=False, over=(dk,), kind="l2") for c in "qk")
+    v = g.linear(h, (heads, dv), "W_v")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    memory = DeltaRule.effective_memory(g.seq, dk.size, False, True)
+    o = g._op(DeltaRule.kind, (q, k, v, beta), v.dims, "o", memory=memory, erase=True, slots=("q", "k", "v", "beta"))
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), g.dim("out"), "W_out"))
+    return g
+
+
+GROWING_ERASING_SEEDS = 6     # seeds giving every forward check k se within the allowance (`validate.off`'s power rule)
+
+
+def test_a_growing_erasing_memory_does_not_conform():
+    """What `UNVALIDATED_ERASING_MEMORY` rests on, measured with seq ~ dk ~ n (T = dk = 16..256): the forward scales
+    (the memory's init read among them) conform, but the read's change after one step and the write strength's gradient
+    fall below the engine's (the erasure's change terms, read memory^2, and its gradient path)."""
+    graph = _growing_erasing_scan()
+    checks = conformance(graph, ADAM, "width", ratios=(1, 4, 16), seq=16, positions=n(1), batch=1,
+                         base={"in": 16, "d": 64, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},
+                         seeds=GROWING_ERASING_SEEDS, gradient_scale="init")
+    assert measured(checks) == expected_quantities(graph)
+    by = {(c.quantity, c.name): c for c in checks}
+    assert off([c for c in checks if c.quantity == "forward"], SMALL_SIZES) == []
+    failing = fired(checks, SMALL_SIZES)
+    for key in (("delta", "o"), ("grad", "beta")):
+        assert str(by[key]) in failing and by[key].measured < by[key].engine, by[key]
 
 
 def test_a_declared_memory_above_the_sequence_is_refused():
@@ -1030,10 +1075,11 @@ def _exact_mean_square(op, ctx, T, n):
 def test_the_derived_memory_is_the_measured_read_growth(axis, seq, key, erase, small, N):
     """The read's mean square at init is the mean over positions of sum_(d < t) psi^d (`DeltaRule.predict`, exact
     here), measured at (T, dk) ``small`` and grown 4-fold along ``axis`` within the Student-t band. The derived memory's
-    exponent is the one the exact slope approaches along the ray (its gap to the slope shrinks below the measured
-    band within three more 4-fold steps), and the measured slope excludes every other reading: fixed, the sequence's,
-    the erasure horizon's."""
-    exponent = float(_bare_scan(seq, key, erase=erase).producer.attrs["memory"].get(axis))
+    exponent (`DeltaRule.effective_memory`; the builder refuses a growing one on an erasing scan without decay, whose
+    change rules miss: `test_a_growing_erasing_memory_does_not_conform`) is the one the exact slope approaches along
+    the ray (its gap to the slope shrinks below the measured band within three more 4-fold steps), and the measured
+    slope excludes every other reading: fixed, the sequence's, the erasure horizon's."""
+    exponent = float(DeltaRule.effective_memory(seq, key, False, erase).get(axis))
     step = tuple(4 ** float(m.get(axis)) for m in (seq, key))
     grow = lambda size, k=1: tuple(round(s * f ** k) for s, f in zip(size, step))  # noqa: E731
     op, ctx = _delta_op(erase, 4, 4)
