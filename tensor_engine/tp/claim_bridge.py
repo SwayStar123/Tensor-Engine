@@ -38,6 +38,8 @@ NOT_BRIDGED = (
     "unproved; checked against the executed gradient)",
     "updates.py:AdamRunning.push - optimizer damping-series asymptotics (unclaimed; unproved)",
     "updates.py:newton_schulz_core - finite-rank polynomial update algebra (unclaimed; unproved)",
+    "updates.py:polar_core - finite-rank polar factor algebra (unclaimed; unproved; checked against the full polar "
+    "factor)",
     "updates.py:AdamPairs.apply - entrywise-update integral limit (unclaimed; unproved)",
 )
 

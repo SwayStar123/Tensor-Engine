@@ -12,6 +12,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
 from tensor_engine.linear_filter import Filter
+from tensor_engine.newton_schulz import Orthogonaliser
 from tensor_engine.onset import orders
 from tensor_engine.tp.compare import STEP_QUANTITIES, compare, width_exp
 from tensor_engine.tp.finite import finite_trace, rms
@@ -181,7 +182,8 @@ def test_subleading_truncation_retains_the_whole_represented_prefix():
 
 def test_clt_provenance_crosses_explicit_optimizer_transforms():
     gradient = Series.of(torch.tensor([[2.0]]), Fraction(-1, 2), origin=Origin.CLT)
-    transform = SimpleNamespace(momentum_filter=lambda betas: Filter((1.0,)))
+    transform = SimpleNamespace(momentum_filter=lambda betas: Filter((1.0,)),
+                                orthogonaliser=Orthogonaliser.NEWTON_SCHULZ)
     hyper = SimpleNamespace(transform=transform, betas=(0.0, 0.0), eps=None,
                             lr=SimpleNamespace(coef=1.0, exp=Fraction(0)),
                             mult=SimpleNamespace(coef=1.0, exp=Fraction(0)))

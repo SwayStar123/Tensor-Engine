@@ -30,6 +30,7 @@ namespace TensorEngine
 #print axioms sde_step_diffusion_scaling_holds
 #print axioms sde_filter_partial_sum_identity_holds
 #print axioms sde_filter_partial_sum_scaling_holds
+#print axioms sde_beta_clock_identity_holds
 #print axioms gradient_noise_scale_identity_holds
 #print axioms gradient_noise_scale_scaling_holds
 #print axioms weight_decay_equilibrium_identity_holds

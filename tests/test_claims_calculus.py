@@ -14,7 +14,7 @@ import torch
 
 from tensor_engine import Mono, calculus
 from tensor_engine.assumptions import Structure
-from tensor_engine.exponents import Envelope
+from tensor_engine.exponents import Envelope, mono_min
 from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated
 from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, DUAL_STEP, FLAT_SINGULAR_VALUE, GRAFT_NORM,
                                   GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
@@ -161,16 +161,16 @@ def test_rotated_and_grafted_entries_and_eps(g, fans):
     assert Rotated(True, True, rank="one").entry(g, fi, fo) == _scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=ONE,
                                                                        fan_in=fi, fan_out=fo)
     assert Rotated(True, True, rank="full").entry(g, fi, fo) == Orthogonal().entry(g, fi, fo)
-    for norm, direction in ((Elementwise(), Kronecker()), (Identity(), Orthogonal()), (Elementwise(), Rotated())):
+    for norm, direction in ((Elementwise(), Kronecker()), (Identity(), Orthogonal()), (Elementwise(), Rotated()),
+                            (Elementwise(), Orthogonal())):
         graft = Grafted(norm, direction)
         assert graft.entry(g, fi, fo) == _scalar(GRAFT_NORM, norm_entry=norm.entry(g, fi, fo))
         norm_eps = norm.eps(g, fi, fo)
         direction_eps = direction.eps(g, fi, fo)
-        if norm_eps is None or direction_eps is None or norm_eps == direction_eps:
+        if norm_eps is None or direction_eps is None:
             assert graft.eps(g, fi, fo) == (norm_eps if norm_eps is not None else direction_eps)
-        else:
-            with pytest.raises(ValueError, match="incompatible damping exponents"):
-                graft.eps(g, fi, fo)
+        else:       # one eps: the smaller damped quantity's on every ray (`SHARED_DAMPING`)
+            assert graft.eps(g, fi, fo) == mono_min((norm_eps, direction_eps))
     graft = Grafted(Elementwise(), Elementwise())
     assert graft.eps(g, fi, fo) == Elementwise().eps(g, fi, fo)
 
