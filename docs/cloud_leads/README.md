@@ -76,6 +76,9 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 79 | optimizer-calculus upgrade: per-state grades, accumulated covariance, beta clocks, fixed-beta averaging |
 | 80 | reach R1: elementwise ops, non-token layouts, fixed-index gather |
 | 81 | the Tensor Programs limit as the reference for local exponent rules |
+| 82 | verify and land Codex's Sinkhorn lemmas (cross-ratio, ε-step derivative, round oscillation, weighted contraction) |
+| 83 | formalise Sinkhorn's column sensitivity (S5b, S3, H_osc) on the executed op |
+| 84 | calibrated paired verdicts for the release claims (replace the range rule) |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
@@ -132,6 +135,9 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - tests that test what they claim;
   - code quality and bloat, including overlong docs.
   Fix every must-fix item and re-review. Discard items whose only concern is breakage or compatibility.
+- **Local Codex-backed leads** run headless: background-task notifications never reach them. After launching Codex
+  Cloud tasks, wait in the foreground (a `codex cloud status <id> < /dev/null` loop, 120 s sleeps) and never end a
+  turn waiting for a notification.
 - **New Lean theorems** also get the adversarial statement review (`docs/cloud_tasks.md`, "Statement quality bar").
 - **Never regenerate `tests/golden/execution.txt`.** It is regenerated on the Windows reference machine. If your change
   alters it, say so in the PR and list which lines change and why.
