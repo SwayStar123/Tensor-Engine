@@ -40,7 +40,8 @@ class Dual(Transform):
     in a max of uses' norms, solve the step by ADMM where C > 1 (`max_norm.certified`, one SVD per operator use per
     iteration) instead of rescaling the governing use's, certified to ``gap``, the relative duality gap it stops at,
     with one damping factor on the whole step where the own step damps per line (`max_norm._damping`); where C <= 1
-    the governing use's own step runs (Newton-Schulz's for an operator norm: not steepest)."""
+    the governing use's own step runs (Newton-Schulz's for an operator norm: not steepest). Its spectral direction is
+    always the shipped quintic: it has no ``orthogonaliser``, so ``with_settings(orthogonaliser=...)`` leaves it as is."""
     kind: str = "auto"
     fan_in: Mono | None = None
     fan_out: Mono | None = None
