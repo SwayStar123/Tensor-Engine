@@ -61,9 +61,12 @@ def test_the_schedule_shrinks_the_score_step_over_a_fixed_gap():
     _check(FIT, table["gap"], gap)
 
 
-def test_the_held_part_follows_the_engines_change():
+def test_the_held_part_is_linear_in_the_step():
+    """H, the change at the selection held, is the routed sum times the step over the margin (claims.
+    ROUTE_WEIGHT_CHANGE), below the engine's change, which the flips set."""
     r, gap, routed = _duration_exponents()
-    _check(FIT, duration()[1]["held"], routed, competitor=(r - gap) / 2)
+    held = _along(duration()[0][0]["route"], "tokens") + r - gap
+    _check(FIT, duration()[1]["held"], held, competitor=routed)
 
 
 def test_flips_follow_p22_along_duration():
@@ -73,12 +76,12 @@ def test_flips_follow_p22_along_duration():
     _check(FIT, table["flips"], (r - gap) / 2, competitor=routed)
 
 
-@pytest.mark.xfail(strict=True, reason="route.FIXED_SELECTION: the route's change counts the held part only, so along "
-                   "a vanishing score step over a fixed gap it reads the step's exponent; the flips give half of it "
-                   "(p22). Fixed when the route's delta rule adds the flips' part J")
 def test_routed_change_follows_the_engine_along_duration():
+    """The flips' part J (claims.ROUTE_FLIP) dominates the held one along a vanishing step over a fixed margin: the
+    routed change reads half the step's exponent, not the held reading's (the step's)."""
     r, gap, routed = _duration_exponents()
-    _check(FIT, duration()[1]["delta"], routed, competitor=(r - gap) / 2)
+    assert routed == (r - gap) / 2
+    _check(FIT, duration()[1]["delta"], routed, competitor=r - gap)
 
 
 def test_width_rules_set_the_gap_the_step_and_the_routed_change():
