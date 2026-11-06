@@ -482,6 +482,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A sum over a growing dim conditions on fixed-size sources: W (Wᵀ c) is coherent](findings_log.md#2026-11-06--a-sum-over-a-growing-dim-conditions-on-fixed-size-sources-w-wᵀ-c-is-coherent)
 - [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)
 - [Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed](findings_log.md#2026-11-06--under-held-selections-far-seed-trimming-cuts-nothing-it-and-the-full-mean-tier-are-removed)

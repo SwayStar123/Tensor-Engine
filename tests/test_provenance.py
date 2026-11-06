@@ -5,7 +5,9 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for, rules
+from experiments.tp_engine_check import base_lr
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for, limit_reference,
+                           rules)
 from tensor_engine.assumptions import BroadcastMean, GradientScale
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
@@ -16,7 +18,7 @@ from tensor_engine.provenance import (change_coherence, coherence_disagreements,
                                       init_provenance, broadcast_parameter_means,
                                       odd_product, par_merge, par_mul, update_structures)
 
-from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
+from tensor_engine.model_zoo.models import deep_transformer, mlp, tied_roundtrip, transformer
 from tests.cached import copied
 from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
 
@@ -274,6 +276,41 @@ def test_weight_reuse_makes_init_contractions_coherent():
 
 def test_transpose_after_matrix_is_a_z_dot_site():
     assert init_provenance(mlp_autoencoder_tied()).zdot == ["W_dec"]
+
+
+READS = {    # a code-sized output of the sum over hidden of a, b (target "s")
+    "contract": lambda g, a, b, x, code: g.attend(g.softmax(g.contract(a, b, a.dims, "s"), "probs"),
+                                                  g.linear(x, code, "Vv"), "o"),
+    "mix": lambda g, a, b, x, code: g.expand(g.mix(a, b, a.dims, "s"), (code,), "o"),
+    "delta_rule": lambda g, a, b, x, code: g.delta_rule(a, b, g.linear(x, code, "Vv"), None, None, "s"),
+}
+
+
+def shared_code_sum(read: str, tied: bool = True) -> Graph:
+    """A sum over W's growing side of W^T c1 with W^T c2, c1, c2 fixed-size codes of their own weights."""
+    g = Graph()
+    d_in, n, code = g.dim("in"), g.dim("hidden", width=1), g.dim("code")
+    x = g.input("x", d_in)
+    z = g.linear(g.act(g.linear(x, n, "V0"), "relu", name="h0"), code, "W")
+    a = g.linear(g.linear(x, code, "V1"), n, "Wa", shared="W")
+    b = g.linear(g.linear(x, code, "V2"), n, "Wb", shared="W" if tied else None)
+    g.loss(g.add(z, READS[read](g, a, b, x, code), "logits"))
+    return g
+
+
+@pytest.mark.parametrize("tied", [True, False], ids=["tied", "untied"])
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+@pytest.mark.parametrize("build,target", [(tied_roundtrip, "Wf")] + [
+    (lambda tied, read=read: shared_code_sum(read, tied), "s") for read in READS], ids=["linear", *READS])
+def test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order(build, target, tied, optimizer):
+    """Sums over W's growing side of W^T c's, c fixed-size: given c, sum_i W_ki W_ji c_j has the coherent diagonal
+    n sigma^2 c_k, though c's sources make the whole product odd. The target's init order is the TP limit's (untied: the
+    CLT control)."""
+    d = derive_for(build(tied), optimizer)
+    result = limit_reference(d, {"in": 8, "hidden": 16, "code": 8, "ctx": 4}, lr=base_lr(d.graph, optimizer), steps=1,
+                             robust=0, virtual=32, sample=128)
+    (row,) = [r for r in result.rows if (r.quantity, r.name, r.step) == ("forward", target, 0)]
+    assert (row.kind, row.engine) == ("agree", row.tp)
 
 
 def test_muon_hidden_updates_are_finite_rank():

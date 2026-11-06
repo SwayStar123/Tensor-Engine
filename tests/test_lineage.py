@@ -974,8 +974,8 @@ def test_a_packed_projection_s_query_and_key_rows_contract_as_a_clt_sum():
 def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     """CompleteP's ReLU^2; the tied head on a stream holding its own columns (coherent); the depth-tied stacks'
     branches, which the stream already carries; the multi-stream graphs' reads and mixings over copied streams; the
-    roundtrips' two maps of one W^T c, which share c's norm (a fixed code). Every other shipped graph and torch model:
-    nothing found; RoPE's rotated q, k (the zoo's and the torch llama's) state their head_dim coordinates
+    roundtrips' two maps of one W^T c, which share c's norm (a fixed code), and the tied one's W on W^T c (coherent).
+    Every other shipped graph and torch model: nothing found; RoPE's rotated q, k (the zoo's and the torch llama's) state their head_dim coordinates
     uncorrelated."""
     from tools.desiderata_scan import MODEL_ZOO, _frontend_graph
     found = {name: {c.op for c in correlated_operands(build())[0]} for name, build in MODEL_ZOO.items()}
@@ -984,7 +984,7 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
                 "deep_transformer_tied_depth": {"res_attn", "res_mlp"},
                 "deep_transformer_modern_tied_depth": {"res_attn", "res_mlp"},
                 "multi_stream": copies, "multi_stream_sigmoid": copies,
-                "tied_roundtrip": {"logits"}, "untied_roundtrip": {"logits"}}
+                "tied_roundtrip": {"Wf", "logits"}, "untied_roundtrip": {"logits"}}
     assert found == {name: expected.get(name, set()) for name in found}
     stated = {name: [s.name for s in correlated_operands(build())[1]] for name, build in MODEL_ZOO.items()
               if name not in expected}
@@ -1673,7 +1673,7 @@ def test_two_fixed_size_readouts_of_one_fixed_code_s_transpose_reject_their_sum_
     LLN limit's (`Linear.init_parity`), which records no flip: it rejects too (conservative; todo 10.1)."""
     from tensor_engine.model_zoo.models import tied_roundtrip
     graph = tied_roundtrip(tied)
-    (found,) = correlated_operands(graph)[0]
+    (found,) = [c for c in correlated_operands(graph)[0] if c.op == "logits"]
     assert str(found) == _correlated("logits", "add", "s12", "R", "V1") and not found.uncorrelated
     derivation = derive_for(graph, ADAM)
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM),

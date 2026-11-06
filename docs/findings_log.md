@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — A sum over a growing dim conditions on fixed-size sources: W (Wᵀ c) is coherent
+
+Sweep F2 (zoo `tied_roundtrip`): W (n -> fixed code) applied to Wᵀ c, c = V1 x fixed-size, read forward n^-3/2 where TP
+has n^-1 (logits diverge under SGD). Given c, Σ_i W_ki W_ji c_j has the LLN diagonal n σ² c_k; the coherence verdicts
+read the parity of the whole product, so c's source V1 made it odd (CLT), and "vanishing Z-dot" was stated wrongly.
+Fixed as the TP limit does (`Layout.along`): linear, contract, mix and delta_rule verdicts drop sources not varying
+along the summed growing dims (`provenance.along`): a fixed-size draw is shared by every term. No Z-dot machinery is
+needed for a one-sided matrix: its rows are initial vectors and the diagonal is their moment. The same bug hit
+contract / mix / delta_rule on Wᵀc1 · Wᵀc2 (all now agree with TP; derivation golden unchanged).
+
 ## 2026-11-06 — A feature reduction's coherence is per summed dim; the engine reads it for all of them
 
 Fuzz V3: the TP limit of `feature_reduce` mapped the particles (no count factor, a centred sum's Monte Carlo residue
