@@ -18,7 +18,7 @@ def _scalar_gain_before_map_before_norm() -> Graph:
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-P-1: SCALE invariance is not passed through degree-one ops (linear), so a scalar gain "
+                   reason="GA2-P-1 (rank 3, merged with Q-4): SCALE invariance is not passed through degree-one ops (linear), so a scalar gain "
                           "two ops before a norm keeps an lr")
 def test_scalar_gain_behind_a_linear_before_a_norm_has_zero_gradient():
     """norm(W2 (g W1 x)) does not depend on g > 0, so g's gradient is identically zero (a fix of A6 that only reads
@@ -40,7 +40,7 @@ def _homogeneous_ops() -> dict:
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-P-1: per-primitive invariance omits the per-position SCALE its own `rescaling` (degree "
+                   reason="GA2-P-1 (rank 3, merged with Q-4): per-primitive invariance omits the per-position SCALE its own `rescaling` (degree "
                           "one, position-wise) implies")
 @pytest.mark.parametrize("name", ["linear", "relu", "vector_gain", "mean", "expand"])
 def test_degree_one_position_wise_ops_pass_scale(name):
@@ -86,7 +86,7 @@ def _attention(temperature: bool) -> Graph:
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-P-3: attend finds its score contraction as its softmax's direct producer, so an "
+                   reason="GA2-P-3a (rank 2, dropped stated assumption): attend finds its score contraction as its softmax's direct producer, so an "
                           "exact-factor scale in between drops `uniform head scores`")
 def test_uniform_head_scores_stated_through_a_score_scale():
     """Heads grow at a fixed head dim: the derivation states `uniform head scores` (it does without the scale), and a
@@ -107,7 +107,7 @@ def _score_bias(temperature: bool) -> Graph:
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-P-3: bias reads `bilinear_score` off its direct producer, so a per-head score shift "
+                   reason="GA2-P-3b (rank 3, zero-gradient parameter gets an lr): bias reads `bilinear_score` off its direct producer, so a per-head score shift "
                           "behind a scale is not seen as constant along the keys")
 def test_per_head_score_bias_behind_a_scale_is_invariant():
     """A per-head bias is constant along the keys, which the softmax ignores (claims.KEY_POSITION_NULL), whether or not

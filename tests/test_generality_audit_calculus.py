@@ -32,7 +32,7 @@ def _executed_state(optimizer, d, name):
     return state.get("inner", state)
 
 
-@pytest.mark.xfail(strict=True, reason="GA2-O-1: a step that executes a running second moment v is reported without "
+@pytest.mark.xfail(strict=True, reason="GA2-O-1a (rank 1, range report only): a step that executes a running second moment v is reported without "
                                        "one on a fixed-radius manifold or under a weight-relative normalisation")
 @pytest.mark.parametrize("optimizer", [Sphere(ADAM, step="raw"), Sphere(ADAM), LAMB], ids=lambda o: o.name)
 def test_range_lists_the_executed_second_moment(optimizer):
@@ -43,7 +43,7 @@ def test_range_lists_the_executed_second_moment(optimizer):
     assert ("second moment", "W_h1") in {(t.kind.value, t.name) for t in rows}
 
 
-@pytest.mark.xfail(strict=True, reason="GA2-O-1: a raw sphere step is Adam's step, yet its schedule drops "
+@pytest.mark.xfail(strict=True, reason="GA2-O-1b (rank 2): a raw sphere step is Adam's step, yet its schedule drops "
                                        "MOVING_BETA_STEP_BOUND")
 def test_raw_sphere_adam_schedule_states_the_moving_beta_bound():
     """A raw step is the transform's own (Manifold docstring), so it rests on what unconstrained Adam's schedule does."""
@@ -55,7 +55,7 @@ def test_raw_sphere_adam_schedule_states_the_moving_beta_bound():
 
 
 @pytest.mark.xfail(strict=True, raises=ValueError,
-                   reason="GA2-O-1: hybrid Adam on a raw sphere is refused as having 'no running second moment'")
+                   reason="GA2-O-1c (rank 3): hybrid Adam on a raw sphere is refused as having 'no running second moment'")
 def test_hybrid_adam_on_a_raw_sphere_is_scheduled_like_hybrid_adam():
     """A raw sphere keeps the inner's noise powers and memory class, so its schedule is the inner's."""
     sphere = Sphere(HYBRID_ADAM, step="raw")
@@ -75,7 +75,8 @@ def test_full_rank_default_is_checked_against_declared_counts():
     expected = parameterize(derive_for(graph, reading), reading)["W_h1"]
     try:
         got = parameterize(derive_for(graph, SHAMPOO2), SHAMPOO2)["W_h1"]
-    except (ValueError, DerivationError):
+    except (ValueError, DerivationError) as refusal:
+        assert "rank" in str(refusal), refusal
         return
     assert (got.lr, got.eps) == (expected.lr, expected.eps)
 
@@ -83,8 +84,8 @@ def test_full_rank_default_is_checked_against_declared_counts():
 @pytest.mark.xfail(strict=True, reason="GA2-O-3: a slow-memory Orthogonal's lag response reads the fixed momentum "
                                        "0.95, not the beta1 it executes")
 def test_slow_orthogonal_lag_response_is_not_the_fixed_momentum():
-    """Slow memory executes the emitted beta1 (`Orthogonal._mu`), which the slow clock moves, so its per-lag response
-    cannot be the fixed momentum's: it is either undetermined (None) or depends on the executed beta1."""
+    """Only the crossover validity range (RankReading.bounds) reads this, no emitted coefficient.
+    Slow memory executes the emitted beta1 (`Orthogonal._mu`), which the slow clock moves, so its per-lag response cannot be the fixed momentum's: it is either undetermined (None) or depends on the executed beta1."""
     fixed = Orthogonal(rank="auto").lag_response(16, 64.0)
     slow = Orthogonal(rank="auto", memory_class="slow").lag_response(16, 64.0)
     assert slow is None or not np.allclose(slow, fixed)
@@ -93,8 +94,8 @@ def test_slow_orthogonal_lag_response_is_not_the_fixed_momentum():
 @pytest.mark.xfail(strict=True, raises=ValueError,
                    reason="GA2-O-4: a step normalised after a slow filter is refused by imposed fixed memory")
 def test_slow_lamb_is_derived_like_slow_lion():
-    """Normalised after a slow filter (u = 0, accumulated covariance alpha = 1): lr ~ (B/D)^1 (p15 eq. 4.6 / 4.9),
-    the exponent the engine derives for slow Lion."""
+    """Expected value is unverified p15 theory (gpt-6-pro, task 79), not an engine derivation: normalised after a slow
+    filter (u = 0, alpha = 1) gives lr ~ B/D (p15 eq. 4.6 / 4.9), the exponent the engine derives for slow Lion."""
     lion = schedule(Elementwise(damped=False, memory_class="slow"), TrainingScale.weak_force())
     lamb = schedule(Relative(Elementwise()), TrainingScale.weak_force())
     assert lamb.lr == lion.lr

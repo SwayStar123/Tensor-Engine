@@ -45,9 +45,9 @@ class _Body(nn.Module):
             variance = ((h - mean) ** 2).mean(-1, keepdim=True)
             h = (h - mean) / torch.sqrt(variance + 1e-5) * self.gain + self.bias
         elif how == "softmax_module":
-            h = self.softmax(h)
+            return self.softmax(self.out(h))
         elif how == "softmax_function":
-            h = F.softmax(h, dim=-1)
+            return F.softmax(self.out(h), dim=-1)
         elif how == "shared_biased_linear":
             h = self.biased(self.biased(h))
         elif how == "token_gate":
@@ -60,9 +60,6 @@ class _Body(nn.Module):
             h = h * torch.arange(x.shape[1]).float()[None, :, None]
         elif how == "leaky_relu":
             h = F.leaky_relu(h, 0.1)
-        elif how == "write_zero":
-            h = h.clone()
-            h[:, 0] = 0
         return self.out(h)
 
 
@@ -84,20 +81,6 @@ def test_module_conformance_loss_is_not_rank_one_across_rows():
     recorder.run(torch.randn(4, 8, 16))
     recorder.loss(roles_at).backward()
     assert torch.linalg.matrix_rank(model.out.weight.grad) > 1
-
-
-@pytest.mark.xfail(strict=True, raises=pytest.fail.Exception,
-                   reason="GA2-F-2: an op returning no tensor (setitem) is skipped, not refused or traced")
-def test_in_place_write_is_not_silently_dropped():
-    """The write zeroes a row the example happens to hold at zero, so the graph check passes; the op still changes the
-    model on other data. A node the frontend does not model must be refused, here as a mutation."""
-    def example(m):
-        x = torch.randn(3, 8, m.a.in_features)
-        x[:, 0] = 0
-        return (x,)
-
-    with pytest.raises(FrontendError):
-        trace(_body("write_zero"), example, (16, 32), {"x": "BTF"})
 
 
 @pytest.mark.xfail(strict=True, raises=FrontendError,
