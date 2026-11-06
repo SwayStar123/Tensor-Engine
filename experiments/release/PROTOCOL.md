@@ -56,14 +56,15 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
 ## Stages of evidence
 
 Batch B is counted in sequences of 1024 tokens. A "grid" is 7 half-octave lr points, extended by 2 points when the
-minimum is at an edge. Seeds: seed 1 runs the full grid; seeds 2 and 3 run the best point and its two neighbours.
+minimum is at an edge. Seeds: seed 1 runs the full grid; seeds 2 and 3 run the best point and its two neighbours. P's
+Engine arm adds seeds at its anchor (seed 1's best ± 1) in looks until κ's lower bound is positive ("Paired verdicts").
 
 | stage | Llama | DeepSeek | arms | shows |
 |---|---|---|---|---|
 | **W** width | d ∈ {256, 512, 1024, 2048}, L 8 | d ∈ {256, 512, 1024, 2048}, L 2 | all | (a) landscapes vs width |
 | **L** depth | L ∈ {4, 8, 16, 32} at d_L | L ∈ {1, 2, 4, 8} at d_L | all | (a) landscapes vs depth |
 | **D** duration | proxy at ¼, 1 and 4 × its tokens | — | SP, Engine | duration rule check |
-| **P** proxy | d 512, L 8, 20 tok/param, B 128; grid of 9 points × 3 seeds | d 512, L 2, same | SP (= μP at the proxy), Engine | the only tuning of SP-transfer, μP and Engine |
+| **P** proxy | d 512, L 8, 20 tok/param, B 128; grid of 9 points × 3 seeds (Engine: more seeds at its anchor) | d 512, L 2, same | SP (= μP at the proxy), Engine | the only tuning of SP-transfer, μP and Engine |
 | **T** target | see the budget table; 20 tok/param, B 256 / 512 | see the budget table | all | (b) final loss, (c) tuning compute |
 
 - **W and L** use a fixed B = 256 and fixed tokens D_W per variant, so they test pure width / depth transfer.
@@ -106,26 +107,32 @@ minimum is at an edge. Seeds: seed 1 runs the full grid; seeds 2 and 3 run the b
 - **Δ = κ_lcb h²/8** per architecture. The half-octave grid leaves a grid-tuned point up to h/2 from its optimum,
   costing up to κh²/8 ("Noise floor and power"). A gap below that is one two perfectly tuned arms can show by grid
   placement alone, so no smaller Δ is meaningful; a larger one would be a choice, not derived. κ_lcb is a one-sided
-  95% lower confidence bound on κ from P's Engine curve (μP gauge, val loss). Seed 1 chooses the anchor (its argmin,
-  ± 1: the three lrs where seeds 1..3 all ran), so its loss at the centre is biased low and it is left out of κ̂:
-  κ̂ = (ȳ₋ − 2ȳ₀ + ȳ₊)/h² from seeds 2..s's per-lr means, SE = √(6/s')·σ̂_res/h² (s' = s − 1 seeds; σ̂_res the two-way
-  seed × lr residual sd over the three points, 2(s' − 1) df: the seed shift cancels in the second difference),
-  κ_lcb = κ̂ − t·SE; fewer than 2 such seeds leave Δ undetermined. Measured in Stage 2 before any target run. Why a
-  bound: independent of the selection, κ_lcb ≤ κ with probability ≥ 0.95 by construction (normal noise), so
-  Δ_lcb ≤ Δ then, and each test's rate under its null at the true Δ is ≤ 0.05: the unconditional rate is ≤ 0.10,
-  derived. n is planned at the plug-in Δ_lcb and σ̂, so the realised power is not exactly 0.95.
-  `experiments/paired_power.py` checks the chain through `analyze`.
+  lower confidence bound on κ from P's Engine curve (μP gauge, val loss), found sequentially. Seed 1 chooses the anchor
+  (its argmin, ± 1: the three lrs where the other seeds run), so its loss at the centre is biased low and it is left
+  out of κ̂: κ̂ = (ȳ₋ − 2ȳ₀ + ȳ₊)/h² from the per-lr means of seeds 2..1+s, SE = √(6/s)·σ̂_res/h² (σ̂_res the two-way
+  seed × lr residual sd over the three points, 2(s − 1) df: the seed shift cancels in the second difference),
+  κ_lcb = κ̂ − t·SE (`verdicts.curvature_bound`).
+  - **Looks (registered).** s ∈ `verdicts.LOOKS` = (2, 4, 8, 16, 32), each look's bound one-sided at
+    `LOOK_LEVEL` = 0.05/5 = 0.01. Seeds 2 and 3 are P's seeds phase (look 1). While no look so far is positive, the
+    ladder's `kappa-seeds` phase (P's Engine arm only, both architectures) runs the next look's new seeds at the anchor's
+    three lrs, and reruns until a look is positive or the last is not. The first look whose bound is positive fixes
+    Δ = κ_lcb h²/8 from that look's bound, not a later one. Measured in Stage 2 before any target run.
+  - **Why a bound.** Bonferroni over the registered looks: P(some look's κ_lcb > κ) ≤ 0.05 (normal noise), however
+    the looks are correlated, so P(Δ_lcb > Δ) ≤ 0.05 whichever look stops. Each test's rate under its null at the true
+    Δ is then ≤ 0.05 and the unconditional rate ≤ 0.10, derived. n is planned at the plug-in Δ_lcb and σ̂, so the
+    realised power is not exactly 0.95. `experiments/paired_power.py` checks the chain through `analyze`.
 - **Seed count n** per architecture: the smallest n ≥ 2 at which TOST has power ≥ 0.95 at a true difference 0 (the
   same rule and power as gate 1a.1's; it bounds non-inferiority's power at 0 from below), with spread
-  σ̂_d = √2·max(σ̂_E, σ̂_SP). σ̂² per arm: the across-seed sample variance pooled over P's best ± 1 lrs (seeds 1..3 at
-  each), seed shift included (paired differences share it only partly) and seed 1's selection too (a few percent on
+  σ̂_d = √2·max(σ̂_E, σ̂_SP). σ̂² per arm: the across-seed sample variance pooled over P's best ± 1 lrs (the SP arm's
+  seeds 1..3 at each; the Engine arm's seeds 1..1+s of the stopping look, all its seeds there: more df), seed shift included (paired differences share it only partly) and seed 1's selection too (a few percent on
   σ̂²; n is a plug-in); √2 assumes no pairing correlation, conservative when it is ≥ 0.
 - **Proxy to target (assumption, stated):** Δ and n come from P's val loss; the target verdicts use test loss at T.
   κ carrying over is an assumption (transfer fixes the optimum's location, not the curvature at another scale and
   duration); σ does for SP, and shrinks with width for the Engine (σ_init), so n is conservative there. One Δ per
   architecture serves both exploratory gauges (from the μP gauge's curve).
-- **Undetermined:** no positive κ_lcb (or no interior minimum) gives no Δ, and a zero or non-finite spread no n; the
-  verdicts needing them FAIL and the target phase is not generated.
+- **Undetermined:** no positive κ_lcb after the last look (the noise is then too large for the protocol to resolve its
+  own grid), or no interior minimum, gives no Δ, and a zero or non-finite spread no n; the verdicts needing them FAIL
+  and the target phase is not generated. Until the next look's runs are in, Δ is pending, not undetermined.
 - **Divergence** (loss ∞): a diverged seed of the tested arm fails both tests; a seed where only the reference
   diverged is dropped from non-inferiority (the remaining finite pairs are tested; fewer than 2 fail: no test is
   possible, so a control diverged at all but one seed FLAGs gate 2.4 and tuned SP diverged at all but one seed fails
@@ -186,33 +193,49 @@ tilt, which is a real per-seed optimum shift). r = σ/(κh²) is the noise over 
   runs, now 5 + (n − 1) + n + n + 2 = 3n + 6 (the same n for both architectures; T figures 160 / 2118 / 8310 incl.
   β control, no contingency). The exploratory extra is 3 arms × 2 gauges × (n − 3) P-shape runs at ≈ 0.63 GPU-h per P run.
   **At r ≳ 0.25 the target budget grows by an order of magnitude or more.** That is the price of resolving the grid's
-  own resolution κh²/8. Accepting it, or registering a wider Δ with a source, is the user's decision, taken through
-  `ACCEPT_SEEDS` before the target phase. n is driven by TOST (the "matches" report); non-inferiority alone would
-  need about 20% fewer. The Compute table's totals still assume 3 seeds.
-- **Realised counts** (`python -m experiments.paired_power`: synthetic P curves with a per-seed shift and independent
-  run noise; Δ_lcb from `arch_tolerance` (κ from seeds 2 and 3, 2 df), n from the power rule at Δ_lcb and the 3-seed σ̂).
-  Δ's rows use 3000 draws per r (±0.008 at 0.95):
+  own resolution κh²/8. n is driven by TOST (the "matches" report); non-inferiority alone would need about 20% fewer.
+  The Compute table's totals still assume 3 seeds.
+- **The decision (the user's).** r is measured from Stage 2's P runs first; `ACCEPT_SEEDS` stays the gate before the
+  target phase; the budget decision is the user's then. Accepting the counts, or registering a wider Δ with a source
+  before any stage, is that decision. The realised table below is what the user decides from.
+- **Realised counts** (`python -m experiments.paired_power`, ≈ 3.5 min: synthetic P curves with a per-seed shift and
+  independent run noise; the Engine arm's seeds 2..33 at its anchor, the analysis reading only up to the stopping look;
+  Δ_lcb from `arch_tolerance` through the looks (2, 4, 8, 16, 32 seeds at level 0.01), n from the power rule at Δ_lcb
+  and the Engine's pooled σ̂ (all its seeds to the stopping look) and the SP arm's 3-seed σ̂). Look rows: 2000 draws per
+  r (±0.010 at 0.95); verdict rows: 60 draws per r (±0.076 at a rate of 0.1, 95% binomial), the verdict drawn from the
+  sample mean and variance's laws since n reaches 10⁵ (`non_inferior_passes`, checked against `non_inferior`).
 
   | r | 0.1 | 0.25 | 0.5 | 1 |
   |---|---|---|---|---|
-  | P(Δ undetermined): gates 2.3 / 2.4 FAIL by κ noise | 0.001 | 0.33 | 0.71 | 0.86 |
-  | median Δ_lcb / Δ, given determined | 0.69 | 0.43 | 0.47 | 0.68 |
-  | P(Δ_lcb ≤ Δ given determined) | 0.950 | 0.926 | 0.844 | 0.672 |
-  | coverage P(Δ_lcb ≤ Δ or undetermined) (≥ 0.95) | 0.950 | 0.950 | 0.955 | 0.955 |
+  | P(Δ undetermined after all looks): gates 2.3 / 2.4 FAIL | 0.000 | 0.000 | 0.000 | 0.16 (0.18 in the 60-draw chain) |
+  | stopping look, 2 / 4 / 8 / 16 / 32 seeds (%) | 74 / 26 / 0 / 0 / 0 | 19 / 69 / 11 / 0 / 0 | 7 / 25 / 42 / 24 / 2 | 3 / 7 / 14 / 27 / 33 |
+  | extra P Engine runs per architecture beyond seeds 2..3, median (mean), given determined | 0 (1.2) | 6 (5.1) | 18 (24) | 42 (48) |
+  | median Δ_lcb / Δ, given determined | 0.53 | 0.36 | 0.27 | 0.23 |
+  | coverage P(Δ_lcb ≤ Δ or undetermined) (≥ 0.95) | 0.990 | 0.992 | 0.990 | 0.983 |
+  | n, median (quartiles) | 73 (40, 157) | 1135 (438, 3268) | 6396 (2792, 30192) | 31791 (10404, 106558) |
+  | non-inferiority rejects at gap = Δ (unconditional, ≤ 0.10) | 0.00 | 0.00 | 0.00 | 0.00 |
+  | fails at gap = 2Δ (unconditional) | 1.00 | 1.00 | 1.00 | 1.00 |
 
-  The verdict rows are expensive (n up to thousands): 100 draws per r, so a rate near 0.3 is ±0.09 (95% binomial):
+  Target cost at the realised median n, by the same arithmetic ((3n + 6)/13 × the T column; one n for both
+  architectures; no contingency) and the extra P cost per architecture (the looks' 3 lrs × (s − 2) seeds × 0.63 GPU-h per
+  P run: 3.8 / 11 / 26 / 57 GPU-h at the 4 / 8 / 16 / 32-seed look; 57 if every look runs and none is positive):
 
-  | r | 0.1 | 0.25 | 0.5 |
-  |---|---|---|---|
-  | P(Δ undetermined) | 0.00 | 0.29 | 0.76 |
-  | n, median (quartiles) | 40 (24, 72) | 408 (204, 1760) | 1024 (450, 3438) |
-  | non-inferiority rejects at gap = Δ (unconditional, ≤ 0.10) | 0.01 | 0.03 | 0.01 |
-  | fails at gap = 2Δ | 1.00 | 1.00 | 1.00 |
+  | r | 0.1 | 0.25 | 0.5 | 1 |
+  |---|---|---|---|---|
+  | n (median) | 73 | 1135 | 6396 | 31791 |
+  | T multiplier | 17.3 | 262 | 1476 | 7337 |
+  | T GPU-h small / medium | 2.8k / 37k | 42k / 556k | 236k / 3.1M | 1.2M / 15.5M |
+  | T GPU-h large | 144k | 2.2M | 12.3M | 61M |
+  | extra P GPU-h per architecture, median (mean) | 0 (0.8) | 3.8 (3.2) | 11 (15) | 26 (30) |
 
-  Conditioning on "determined" keeps the draws with large κ̂, so the conditional rate falls below 0.95; the unconditional
-  coverage is what the guarantee is about (an undetermined Δ fails the gates). Two seeds bound κ loosely (2 df), so a
-  third of pilots at r = 0.25 and most at r ≳ 0.5 leave Δ undetermined; n is 2.1× / 3.8× / 2.4× the table's at
-  r = 0.1 / 0.25 / 0.5. The tests stay conservative at the true boundary and fire on the 2Δ mutant. More P seeds would tighten κ_lcb; that is a protocol choice, not made here.
+  The sequential design replaces "Δ undetermined → the gates FAIL" (33 / 71 / 86% of pilots at r = 0.25 / 0.5 / 1 with
+  3 seeds) by more P seeds: Δ is determined in all 2000 draws at r ≤ 0.5 and in 84% at r = 1, where 32 seeds besides
+  seed 1 still leave a sixth of pilots without a positive bound (the noise is then too large for the protocol to
+  resolve its own grid; those cost the full 57 GPU-h per architecture and FAIL). The price is the realised n: a
+  bound that is only barely positive gives a tiny Δ_lcb and an astronomical n, so n is heavy-tailed (quartile ratio 4-11) and
+  is 4-19× the true-Δ count: the budget at r ≳ 0.25 is far beyond what the ladder carries (Compute), which is why it is
+  the user's decision after r is measured. The tests stay conservative at the true boundary (Δ_lcb ≈ ¼-½ Δ) and fire
+  on the 2Δ mutant. Coverage 0.98-0.99 (≥ 0.95) is the Bonferroni conservatism of the five looks.
 - **Blur of a measured optimum in loss.** Excess loss κ·E(x̂ − x*)²/2 = σ·SE²/(2rh²): ≈ 0.18 σ·r at s = 3, so
   misplacing the lr by its own noise costs < σ for r ≤ 1. The Engine target uses P's seed-1 grid argmin
   (`sweep.proxy_lr`), not the fitted optimum: quantisation alone costs ≤ κh²/8 = σ/(8r).
@@ -530,8 +553,10 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    (for a failed run, one whose `final.json` is neither finished nor diverged, delete `$RELEASE_ROOT/runs/<name>`;
    a run without `final.json` resumes from its checkpoint), `bash experiments/release/slurm/stage2.sh --retry`
    (`stage3.sh --retry`) resubmits the phase's missing runs.
-   The ladder also stops before the target phase until the derived seed counts ("Paired verdicts") are accepted: the
-   reason line names them; after reviewing the budget ("Noise floor and power"), write them, one line per
+   P's Engine arm first runs the κ looks the data need (`kappa-1` ... `kappa-4` in the plan; a look no data need is
+   skipped). The ladder also stops before the target phase until the derived seed counts ("Paired verdicts") are
+   accepted: r is measured from Stage 2's P runs first; `ACCEPT_SEEDS` stays the gate before the target phase; the
+   budget decision is the user's then. The reason line names the counts; after reviewing the budget ("Noise floor and power"), write them, one line per
    architecture, and rerun `stage2.sh --retry`. A count that later changes no longer matches and stops it again:
 
    ```bash
@@ -768,3 +793,9 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   paired seed failed at 3 seeds, but two more seeds with the same differences widened the ranges and flipped it to
   "match"; the rule was not calibrated against its null. Gate 2.1's range ≤ 0.75 / |slope| ≤ 0.25 / SP slope < 0 on point estimates
   (false-fails 14–36 % at r ≥ 0.75, a drifting engine passing half the time at the boundary) is replaced by TOST on the drift slope within ±τ = h/(2D) and a one-sided test of SP's falling ("Noise floor and power": size, and low power at 4 widths); arm (d) already uses standard-error rules.
+  Added the same day (still before any stage): κ_lcb is sequential. P's Engine arm adds seeds at the seed-1 anchor's
+  three lrs at looks of 2, 4, 8, 16, 32 seeds (besides seed 1), each at level 0.05/5 (Bonferroni: P(Δ_lcb > Δ) ≤ 0.05
+  whichever look stops); the first positive bound fixes Δ, and one that is not positive after the last look leaves Δ
+  undetermined (gates FAIL). Reason: with 2 seeds, Δ was undetermined in 33-71% of pilots at r ≥ 0.25. Cost: ≤ 57 GPU-h
+  per architecture of extra P runs; the realised n grows (table in "Noise floor and power"), and the budget decision
+  stays the user's after r is measured.

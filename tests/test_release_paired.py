@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from scipy import stats
 
-from experiments.paired_power import binomial_interval, draws, rate, ratio_delta
+from experiments.paired_power import binomial_interval, draws, non_inferior_passes, rate, ratio_delta
 from experiments.verdicts import (LEVEL, POWER, STEP, dropped, drift_bounds, drift_fixed, drift_negative, drift_tolerance,
                                   equivalence_power, equivalent, non_inferior, seed_count, tolerance)
 
@@ -188,3 +188,15 @@ def test_drift_negative_size_and_power():
     expected = 1 - stats.nct.cdf(stats.t.isf(LEVEL, 2), 2, 0.5 / (noise / math.sqrt(SXX)))    # slope −0.5
     low, high = binomial_interval(expected, DRAWS)
     assert low <= pass_rate(drift_negative, optima(rng, -0.5, noise)) <= high
+
+
+def test_the_sufficient_statistic_draw_passes_at_the_rate_of_non_inferior():
+    """`paired_power` draws the non-inferiority test from the sample mean and variance's laws when n is too large to
+    materialise: two independent estimates of one rate differ by more than 4 binomial sds with probability ~6e-5."""
+    rng = np.random.default_rng(3)
+    n, gap, bound = 20, 0.5, 0.9
+    exact = rate(non_inferior, draws(rng, "normal", n, DRAWS), gap, bound)
+    drawn = sum(non_inferior_passes(rng, n, gap, 1.0, bound) for _ in range(DRAWS)) / DRAWS
+    pooled = (exact + drawn) / 2
+    assert 0.1 < pooled < 0.9    # a rate the comparison can resolve
+    assert abs(exact - drawn) < 4 * math.sqrt(2 * pooled * (1 - pooled) / DRAWS)

@@ -1,9 +1,11 @@
 import json
+import random
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from experiments import verdicts
 from experiments.release import advance, analyze, sweep
 from tests.release_fixtures import write_run
 
@@ -465,3 +467,74 @@ def test_xtarget_is_judged_only_once_every_earlier_phase_is_complete(tmp_path, m
     monkeypatch.setattr(advance, "expected", lambda due, variant, root: real(due, variant, root) if due.key == "xtarget" else [])
     state, due, reason, _ = advance.decide(tmp_path, "small")    # every earlier phase complete: xtarget is judged, and named
     assert (state, due) == ("failed", None) and reason.startswith("xtarget: deepseek has no seed count"), reason
+
+
+def _noisy_p(root, configs, noise):
+    """P runs on the planted parabola (κ = 0.4 at h = 0.5, seed 1 exact), the other seeds ``noise`` off by a fixed draw."""
+    for config in configs:
+        centre = sweep.PROTOCOL["centres"][config["arch"]][config["arm"]]
+        jitter = noise * random.Random(config["name"]).gauss(0, 1) if config["seed"] > 1 else 0.0
+        write_run(root, config, finished=True, val_loss=0.2 * (config["log2_lr"] - centre) ** 2 + jitter, test_loss=1.0, gpu_seconds=3600.0)
+
+
+def _p_through_seeds(root, noise):
+    for phase in ("grid", "seeds"):
+        _noisy_p(root, sweep.generate("small", "P", phase, root / "runs"), noise)
+
+
+def _kappa_only(monkeypatch):
+    """Every phase before the kappa looks complete, and the ones after them judged only at the target."""
+    real = advance.expected
+    monkeypatch.setattr(advance, "expected", lambda due, variant, root: real(due, variant, root) if due.key.startswith("kappa-") or due.key == "target" else [])
+
+
+def test_the_kappa_looks_sit_between_seeds_and_the_target():
+    keys = [due.key for due in advance.BASE]
+    assert keys[keys.index("seeds") + 1 : keys.index("target")] == [f"kappa-{look}" for look in range(1, len(verdicts.LOOKS))]
+
+
+@pytest.mark.parametrize("noise", [0.0, 0.04, 5.0])
+def test_the_kappa_looks_run_in_order_until_the_bound_is_positive(tmp_path, monkeypatch, noise):
+    _p_through_seeds(tmp_path, noise)
+    _kappa_only(monkeypatch)
+    visited = []
+    while True:
+        state, due, reason, _ = advance.decide(tmp_path, "small")
+        if due is None or due.key == "target":
+            break
+        assert state == "submit", reason
+        assert due.key not in visited
+        visited.append(due.key)
+        look = int(due.key.removeprefix("kappa-"))
+        configs = advance.expected(due, "small", tmp_path)
+        rows = sweep._results(tmp_path / "runs")
+        # the archs whose first unresolved look is this one, each with the look's new seeds at its seed-1 anchor
+        waiting = [arch for arch in ("llama", "deepseek") if analyze.kappa_looks(rows, arch)[2] == look]
+        assert waiting
+        assert sorted((c["stage"], c["arch"], c["arm"], c["seed"], c["log2_lr"]) for c in configs) == sorted(
+            ("P", arch, "engine", seed, lr) for arch in waiting for seed in analyze.new_seeds(look) for lr in analyze.anchor(rows, arch, "engine")[0]
+        )
+        _noisy_p(tmp_path, configs, noise)
+    rows = sweep._results(tmp_path / "runs")
+    final = {arch: analyze.kappa_looks(rows, arch) for arch in ("llama", "deepseek")}
+    assert all(due is None for _, _, due in final.values())
+    reached = [len(verdicts.LOOKS) - 1 if stop is None else stop for stop, _, _ in final.values()]
+    assert visited == [f"kappa-{look}" for look in range(1, max(reached) + 1)]    # one key per look reached, in order
+    assert sweep.generate("small", "P", "kappa-seeds", tmp_path / "runs") == []    # determined or past the last look: nothing due
+    state, due, reason, _ = advance.decide(tmp_path, "small")
+    assert due.key == "target"
+    if noise == 5.0:    # noise far above what κ resolves: every look negative, so the target phase fails on the tolerance
+        assert all(stop is None for stop, _, _ in final.values())
+        assert state == "failed" and "has no tolerance" in reason
+    else:
+        assert all(stop is not None for stop, _, _ in final.values())
+    if noise == 0.04:
+        assert max(reached) > 0    # the sequence was exercised
+
+
+def test_the_first_look_is_the_seeds_phase_and_later_looks_name_new_runs(tmp_path):
+    _p_through_seeds(tmp_path, 0.04)
+    names = {row["name"] for row in sweep._results(tmp_path / "runs")}
+    assert {c["name"] for c in sweep.generate("small", "P", "seeds", tmp_path / "runs")} <= names
+    looks = sweep.generate("small", "P", "kappa-seeds", tmp_path / "runs")
+    assert looks and not {c["name"] for c in looks} & names    # new seeds, new names

@@ -1,6 +1,7 @@
 """Calibration of the release protocol's paired verdicts (experiments/verdicts.py), Monte Carlo through the shipped
 functions: size at the null boundary, power against a worse arm, the power rule, the removed range rule's flip, and the
-whole chain (synthetic P curves -> Δ from the curvature's lower bound and n through `analyze` -> the paired verdict).
+whole chain (synthetic P curves -> the sequential κ looks, Δ from the stopping look's lower bound and n through `analyze`
+-> the paired verdict).
 Validation only; nothing here feeds the protocol.
 
     python -m experiments.paired_power     # a few minutes
@@ -17,10 +18,10 @@ from experiments.release import analyze, sweep
 from experiments.verdicts import LEVEL, equivalence_power, equivalent, non_inferior, seed_count
 
 DRAWS = 4000
-CHAIN_DRAWS = 100    # per r for the verdict rows (about 1 min each at the largest n): a rate near 0.3 is ±0.09 (95% binomial)
-TOLERANCE_DRAWS = 3000    # per r for Δ's rows, from `arch_tolerance` alone
+CHAIN_DRAWS = 60    # per r for the verdict rows (the largest n take ~1 s a draw): a rate of 0.1 is ±0.08 (95% binomial)
+TOLERANCE_DRAWS = 2000    # per r for the look rows, from the sequential design alone
 TOLERANCE_RATIOS = (0.1, 0.25, 0.5, 1.0)
-CHAIN_RATIOS = (0.1, 0.25, 0.5)
+CHAIN_RATIOS = TOLERANCE_RATIOS
 KAPPA = 1.0    # the chain's curvature (nats per octave²)
 FIXED_COUNTS = (2, 3, 5, 10, 20)
 RATIOS = (0.05, 0.1, 0.25, 0.5, 0.75, 1.0)
@@ -42,6 +43,15 @@ def rate(test, noise, mean, delta):
     """Fraction of draws on which ``test`` passes when the true mean difference is ``mean``."""
     reference = {seed: 0.0 for seed in range(noise.shape[1])}
     return sum(test({seed: float(x) for seed, x in enumerate(row + mean)}, reference, delta) for row in noise) / len(noise)
+
+
+def non_inferior_passes(rng, count, gap, spread, bound):
+    """One draw of `non_inferior` on ``count`` paired differences N(gap, spread²) against Δ = ``bound``, from the sample mean
+    and variance's laws (normal, spread² χ²/df): the same law without materialising ``count`` seeds, which a barely
+    positive κ bound makes astronomical. `test_release_paired` checks it against `non_inferior`."""
+    mean = rng.normal(gap, spread / math.sqrt(count))
+    variance = spread**2 * rng.chisquare(count - 1) / (count - 1)
+    return mean + stats.t.isf(LEVEL, count - 1) * math.sqrt(variance / count) < bound
 
 
 def binomial_interval(p, trials, level=0.999):
@@ -107,13 +117,15 @@ def flip_example():
 def proxy_rows(rng, r, offset):
     """Synthetic P rows of the Engine and SP arms at r = σ/(κh²): L(x) = κ(x − x*)²/2 plus a per-seed shift (common to
     its lrs) and independent per-run noise, each of sd σ/√2 so a run's across-seed sd is σ; x* is ``offset`` from the
-    arm's registered grid centre; seed 1 on the 9-point grid, seeds 2 and 3 at its best ± 1."""
+    arm's registered grid centre; seed 1 on the 9-point grid, then the anchor's three lrs (best ± 1) for the seeds 2..3 of
+    both arms and, for the Engine arm, every seed of the looks (the analysis reads only up to its stopping look)."""
     sigma = r * KAPPA * verdicts.STEP**2
+    top = 1 + verdicts.LOOKS[-1]
     rows = []
-    for arm in ("engine", "sp"):
+    for arm, last in (("engine", top), ("sp", 3)):
         centre = sweep.PROTOCOL["centres"]["llama"][arm]
         optimum = centre + offset
-        shift = rng.normal(0, sigma / math.sqrt(2), 4)
+        shift = rng.normal(0, sigma / math.sqrt(2), top + 1)
         draw = lambda seed, x: KAPPA * (x - optimum) ** 2 / 2 + shift[seed] + rng.normal(0, sigma / math.sqrt(2))
 
         def row(seed, x):
@@ -122,25 +134,39 @@ def proxy_rows(rng, r, offset):
 
         rows += [row(1, x) for x in sweep.half_grid(centre, 9)]
         best = analyze.best_lr(rows[-9:])
-        rows += [row(seed, best + step) for seed in (2, 3) for step in (-verdicts.STEP, 0, verdicts.STEP)]
+        rows += [row(seed, best + step) for seed in range(2, last + 1) for step in (-verdicts.STEP, 0, verdicts.STEP)]
     return rows
 
 
-def tolerance_table(rng, r):
-    """`arch_tolerance` alone over synthetic P curves: how often Δ is undetermined, its lower bound against the true Δ, and
-    the coverage P(Δ_lcb <= Δ) by construction (expected >= 0.95)."""
+def sequential_draws(rng, r, count):
+    """Per draw: (stopping look or None, Δ_lcb/Δ or None, the rows) of `arch_tolerance` over synthetic P curves."""
     delta = KAPPA * verdicts.STEP**2 / 8
-    undetermined, ratios = 0, []
-    for _ in range(TOLERANCE_DRAWS):
+    for _ in range(count):
         rows = proxy_rows(rng, r, rng.uniform(-verdicts.STEP / 2, verdicts.STEP / 2))
-        try:
-            ratios.append(analyze.arch_tolerance(rows, "llama") / delta)
-        except ValueError:
-            undetermined += 1
+        stop, bound, _ = analyze.kappa_looks(rows, "llama")
+        yield stop, None if stop is None else verdicts.tolerance(bound) / delta, rows
+
+
+def look_distribution(stops):
+    """'look: share' over the registered looks (None: undetermined after the last), with the extra Engine seeds."""
+    shares = {look: sum(stop == look for stop in stops) / len(stops) for look in (*range(len(verdicts.LOOKS)), None)}
+    return ", ".join(f"{'undetermined' if look is None else f'look {look} ({verdicts.LOOKS[look]} seeds)'} {share:.3f}"
+                     for look, share in shares.items() if share)
+
+
+def tolerance_table(rng, r):
+    """The sequential κ design alone over synthetic P curves: how often Δ is undetermined after all looks, where it
+    stops, its lower bound against the true Δ and the coverage P(Δ_lcb <= Δ) by construction (expected >= 0.95)."""
+    stops, ratios = [], []
+    for stop, ratio, _ in sequential_draws(rng, r, TOLERANCE_DRAWS):
+        stops.append(stop)
+        if ratio is not None:
+            ratios.append(ratio)
     below = sum(x <= 1 for x in ratios)
+    undetermined = len(stops) - len(ratios)
     half = 1.96 * math.sqrt(0.05 * 0.95 / TOLERANCE_DRAWS)
-    print(f"  r={r}: P(undetermined) {undetermined / TOLERANCE_DRAWS:.3f}, median Δ_lcb/Δ {np.median(ratios) if ratios else math.nan:.3f}, "
-          f"P(Δ_lcb <= Δ | determined) {below / max(len(ratios), 1):.3f}, coverage unconditional "
+    print(f"  r={r}: P(undetermined) {undetermined / TOLERANCE_DRAWS:.3f}; stops: {look_distribution(stops)}; "
+          f"median Δ_lcb/Δ {np.median(ratios) if ratios else math.nan:.3f}; coverage P(Δ_lcb <= Δ) unconditional "
           f"{(below + undetermined) / TOLERANCE_DRAWS:.3f} (expected >= 0.95; {TOLERANCE_DRAWS} draws, ±{half:.3f} at 0.95)")
 
 
@@ -149,27 +175,25 @@ def chain_table(rng, r):
     gap is the true Δ (the null boundary) and 2Δ (a mutant); Engine − tuned SP per-seed differences have sd √2σ. An
     undetermined Δ or n is no rejection (gates 2.3 / 2.4 would FAIL on it)."""
     delta, sigma = KAPPA * verdicts.STEP**2 / 8, r * KAPPA * verdicts.STEP**2
-    undetermined, ratios, counts, lcb_below, rejects, mutant_fails = 0, [], [], 0, 0, 0
-    for _ in range(CHAIN_DRAWS):
-        rows = proxy_rows(rng, r, rng.uniform(-verdicts.STEP / 2, verdicts.STEP / 2))
-        try:
-            bound, count = analyze.arch_tolerance(rows, "llama"), analyze.arch_seed_count(rows, "llama")
-        except ValueError:
-            undetermined += 1
+    stops, counts, rejects, mutant_fails = [], [], 0, 0
+    for stop, ratio, rows in sequential_draws(rng, r, CHAIN_DRAWS):
+        stops.append(stop)
+        if stop is None:
             continue
-        ratios.append(bound / delta)
+        bound, count = analyze.arch_tolerance(rows, "llama"), analyze.arch_seed_count(rows, "llama")
         counts.append(count)
-        lcb_below += bound <= delta
-        reference = {seed: 0.0 for seed in range(1, count + 1)}
-        gap = lambda factor: {seed: factor * delta + math.sqrt(2) * sigma * rng.standard_normal() for seed in reference}
-        rejects += non_inferior(gap(1), reference, bound)
-        mutant_fails += not non_inferior(gap(2), reference, bound)
+        rejects += non_inferior_passes(rng, count, delta, math.sqrt(2) * sigma, bound)
+        mutant_fails += not non_inferior_passes(rng, count, 2 * delta, math.sqrt(2) * sigma, bound)
     done = len(counts)
     q1, median, q3 = np.percentile(counts, [25, 50, 75]) if done else (math.nan,) * 3
-    print(f"  r={r}: P(undetermined) {undetermined / CHAIN_DRAWS:.3f}, median Δ_lcb/Δ {np.median(ratios) if done else math.nan:.3f}, "
-          f"n median {median:.0f} (quartiles {q1:.0f}, {q3:.0f}), P(Δ_lcb <= Δ | determined) {lcb_below / max(done, 1):.3f}")
-    print(f"    NI rejects at the true boundary (gap = Δ): {rejects / CHAIN_DRAWS:.4f} unconditional   (expected <= 0.10)")
-    print(f"    fails on the 2Δ mutant: {(mutant_fails + undetermined) / CHAIN_DRAWS:.4f} unconditional "
+    extra = [3 * (verdicts.LOOKS[stop] - verdicts.LOOKS[0]) for stop in stops if stop is not None]
+    half = 1.96 * math.sqrt(0.1 * 0.9 / CHAIN_DRAWS)
+    print(f"  r={r}: P(undetermined) {(CHAIN_DRAWS - done) / CHAIN_DRAWS:.3f}; stops: {look_distribution(stops)}; "
+          f"extra P Engine runs beyond seeds 2..3 (median {np.median(extra) if extra else math.nan:.0f}, mean {np.mean(extra) if extra else math.nan:.1f}); "
+          f"n median {median:.0f} (quartiles {q1:.0f}, {q3:.0f})")
+    print(f"    NI rejects at the true boundary (gap = Δ): {rejects / CHAIN_DRAWS:.4f} unconditional "
+          f"(expected <= 0.10; {CHAIN_DRAWS} draws, ±{half:.3f} at 0.95)")
+    print(f"    fails on the 2Δ mutant: {(mutant_fails + CHAIN_DRAWS - done) / CHAIN_DRAWS:.4f} unconditional "
           f"({mutant_fails / max(done, 1):.4f} given determined)")
 
 
@@ -185,7 +209,7 @@ def main():
     power_table(rng, ((3, 2.0), (5, 1.0), (10, 0.8), (20, 0.6)))
     print("Seed-count table")
     count_table()
-    print("Δ from `arch_tolerance` over synthetic P curves (κ from seeds 2..3; seed 1 chose the anchor)")
+    print(f"Sequential κ looks over synthetic P curves (looks at {verdicts.LOOKS} seeds besides seed 1, each at level {verdicts.LOOK_LEVEL})")
     for r in TOLERANCE_RATIOS:
         tolerance_table(rng, r)
     print(f"Whole chain through analyze (Δ from κ_lcb, n from the power rule, then the paired verdict; {CHAIN_DRAWS} draws per r)")

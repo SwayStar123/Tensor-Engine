@@ -9,7 +9,6 @@ import json
 import math
 from pathlib import Path
 import numpy as np
-from scipy import stats
 
 from experiments import verdicts
 from . import sweep
@@ -179,10 +178,8 @@ class Pending(ValueError):
     """P runs a derived quantity needs are not all in yet (any other ValueError: the data leave it undetermined)."""
 
 
-def anchor_losses(rows, arch, arm):
-    """P's val losses of one arm at its seed-1 best lr and the two neighbours: one list per lr, over the registered seeds,
-    all finite."""
-    seeds = sweep.PROTOCOL["seeds"]
+def anchor(rows, arch, arm):
+    """P's seed-1 best lr and its two neighbours (the anchor) and {log2 lr: {seed: loss}} of the arm's runs."""
     curve = {}
     for row in rows:
         if row.get("stage") == "P" and row.get("arch") == arch and row.get("arm") == arm:
@@ -195,43 +192,71 @@ def anchor_losses(rows, arch, arm):
     if not all(x in first for x in grid):
         raise Pending(f"{name}: P's seed-1 grid is incomplete")
     runs = [row for row in rows if row.get("stage") == "P" and row.get("arch") == arch and row.get("arm") == arm]
-    anchor = best_lr(runs)
-    index = first.index(anchor)
+    index = first.index(best_lr(runs))
     if not 0 < index < len(first) - 1:
         if not all(x in first for x in sweep.extension_lrs("P", arch, arm, [row for row in runs if row["seed"] == 1])):
             raise Pending(f"{name}: P's seed-1 best point is a grid edge and its extension has not run")
         raise ValueError(f"{name}: P's seed-1 best point is a grid edge")
+    return first[index - 1 : index + 2], curve
+
+
+def anchor_losses(rows, arch, arm, seeds):
+    """P's val losses of one arm at its anchor: one list per lr over ``seeds``, all finite; Pending while one is absent."""
+    lrs, curve = anchor(rows, arch, arm)
     points = []
-    for x in first[index - 1 : index + 2]:
+    for x in lrs:
         if not all(seed in curve[x] for seed in seeds):
-            raise Pending(f"{name}: P at log2 lr {x} lacks seeds {sorted(seeds)}")
+            raise Pending(f"{arch} {arm}: P at log2 lr {x} lacks seeds {sorted(seeds)}")
         points.append([curve[x][seed] for seed in seeds])
         if not all(math.isfinite(loss) for loss in points[-1]):
-            raise ValueError(f"{name}: P at log2 lr {x} has a diverged seed")
+            raise ValueError(f"{arch} {arm}: P at log2 lr {x} has a diverged seed")
     return points
 
 
-def arm_spread(rows, arch, arm):
-    """σ̂: the across-seed sd of P's val loss (seed shift included), pooled over the seed-1 best point and its neighbours
+def look_seeds(look):
+    """The seeds κ's bound at ``look`` uses: 2.. of the registered looks (seed 1 chose the anchor)."""
+    return range(2, 2 + verdicts.LOOKS[look])
+
+
+def new_seeds(look):
+    """The seeds ``look`` adds to the previous look's."""
+    return range(2 + verdicts.LOOKS[look - 1], 2 + verdicts.LOOKS[look])
+
+
+def kappa_looks(rows, arch):
+    """P's Engine arm walks the registered looks at the anchor: (stop, bound, due). ``stop`` is the first look whose κ lower
+    bound at LOOK_LEVEL is positive, with that look's ``bound``. Else ``due`` is the first look whose seeds are not all in
+    (the sequential phase runs them) or None once every look is in and none was positive."""
+    for look in range(len(verdicts.LOOKS)):
+        try:
+            table = np.array(anchor_losses(rows, arch, "engine", look_seeds(look))).T
+        except Pending:
+            if look == 0:
+                raise
+            return None, None, look
+        bound = verdicts.curvature_bound(table, verdicts.LOOK_LEVEL)
+        if bound > 0:
+            return look, bound, None
+    return None, None, None
+
+
+def arm_spread(rows, arch, arm, seeds):
+    """σ̂: the across-seed sd of P's val loss (seed shift included) over ``seeds``, pooled over the anchor's three lrs
     (seed 1's selection inflates σ̂² by a few percent; n is a plug-in)."""
-    return math.sqrt(float(np.mean([np.var(losses, ddof=1) for losses in anchor_losses(rows, arch, arm)])))
+    return math.sqrt(float(np.mean([np.var(losses, ddof=1) for losses in anchor_losses(rows, arch, arm, seeds)])))
 
 
 def arch_tolerance(rows, arch):
-    """The architecture's Δ = κ_lcb h²/8; ValueError when P's Engine curve leaves it undetermined."""
+    """The architecture's Δ = κ_lcb h²/8 at the first look with a positive bound (Bonferroni over the looks keeps
+    P(Δ_lcb > Δ) ≤ LEVEL whichever look stops); Pending while the due look's runs are absent, ValueError when every look
+    leaves it undetermined."""
     try:
-        points = anchor_losses(rows, arch, "engine")
-        table = np.array(points).T[1:]    # seeds 2.. × lrs (PROTOCOL seeds start at 1): seed 1 chose the anchor, so κ̂ uses the rest
-        if len(table) < 2:
-            raise ValueError("κ needs at least 2 seeds besides seed 1, which chose the anchor")
-        h = verdicts.STEP
-        means = table.mean(0)
-        kappa_hat = (means[0] - 2 * means[1] + means[2]) / h**2
-        residual = table - means - table.mean(1, keepdims=True) + table.mean()    # the seed shift cancels in the second difference
-        df = 2 * (len(table) - 1)
-        error = math.sqrt(6 / len(table)) * math.sqrt(float(np.sum(residual**2)) / df) / h**2
-        # κ_lcb ≤ κ with probability ≥ 0.95, independent of the selection: PROTOCOL "Paired verdicts" (rate ≤ 0.10)
-        return verdicts.tolerance(kappa_hat - stats.t.isf(verdicts.LEVEL, df) * error)
+        stop, bound, due = kappa_looks(rows, arch)
+        if due is not None:
+            raise Pending(f"P's Engine arm lacks seeds {list(new_seeds(due))} at its anchor (look {due} of {len(verdicts.LOOKS)})")
+        if stop is None:
+            raise ValueError(f"the curvature bound is not positive after the last look ({verdicts.LOOKS[-1]} seeds besides seed 1)")
+        return verdicts.tolerance(bound)
     except Pending as error:
         raise Pending(f"{arch} has no tolerance yet: {error}") from error
     except ValueError as error:
@@ -242,7 +267,9 @@ def arch_seed_count(rows, arch):
     """The power rule's seed count of the architecture's paired comparisons; ValueError when it has none."""
     delta = arch_tolerance(rows, arch)
     try:
-        spread = math.sqrt(2) * max(arm_spread(rows, arch, arm) for arm in ("engine", "sp"))    # the per-seed difference's sd
+        engine_seeds = [1, *look_seeds(kappa_looks(rows, arch)[0])]    # every Engine seed at the anchor up to the stopping look
+        spreads = (arm_spread(rows, arch, "engine", engine_seeds), arm_spread(rows, arch, "sp", sweep.PROTOCOL["seeds"]))
+        spread = math.sqrt(2) * max(spreads)    # the per-seed difference's sd
         return verdicts.seed_count(delta, spread)
     except Pending as error:
         raise Pending(f"{arch} has no seed count yet: {error}") from error
