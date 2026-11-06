@@ -27,6 +27,7 @@ input's coherent part). Why the erasing change rules miss is open; their memory 
 GA2-P-7: `predict` capped the decay's RMS at 1. Under independent, i.i.d. keys and gates and a fixed key length the
 init moments are exact, erasure included; a fluctuating key length or an associated decay reads low, a geometrically
 growing state or an impossible gate law is refused.
+
 ## 2026-11-06 — Sign's K0 = 512 excess is attributed to finite memory; fixed Lion and Muon are consistent on heavy ball's fixed-class null
 
 The sign rule lr ∝ (B/D)^((1+a)/2) is p16's λ = hK → ∞ limit (h = 1 − β; unverified answer). For Gaussian innovations
