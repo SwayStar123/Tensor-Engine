@@ -52,6 +52,25 @@ bounds nothing, not a test of the engine's exponent; none is derived.
   (-0.047 to -0.058 against 0; strict xfail). Along width ~ depth^2 under L^-1 n^-1 the slopes are not geometric at
   ratios 1..16 (block -2.49, -3.17, -3.16, -3.09 against -3; others -0.32, -0.32, -0.18, -0.09 against 0; strict
   xfail); each last slope is nearer its exponent than any other (live).
+## 2026-11-06 — A wrong rule of a primitive's own fails its case except in seven directions, one of which hints at an engine error
+
+`test_primitive_case_fires_on_a_mutated_own_rule` shifts each rule (forward, delta, backward, parameter gradient) of each
+case's primitive by n^±1/2 along the case's axes and requires a refusal, a failing gate in some run, or an explained
+silence (equivalent mutant, only identically zero outputs changed, or a derived bound open on the side moved to, in the
+baseline too). Seven directions stay silent unexplained (strict xfails, `UNSEEN_MUTATIONS`):
+- sinkhorn delta up: the raised rule re-derives a self-consistent init (forward W_logits engine = measured), so the case
+  cannot tell the shipped rule from √n larger. `claims.SINKHORN_STEP_DERIVATIVE`, the rule's source, is an upper bound
+  (`Sinkhorn.first_step_excluded`), but no derived bound (`bounds`) covers that check.
+- depth_stack backward, both signs: the case's declared deviation on the embedding's gradient (open above, measured
+  about 0.5 above the engine) is the size of the +1/2 shift, and also hides the -1/2 one. A deviation of this size on a
+  one-line identity-like backward may be an engine error in depth_stack's backward; it needs a theory-first look, no
+  resolution is claimed here.
+- feature_reduce backward down (W_in's gradient) and sink_softmax parameter gradient down: the shifted exponent stays
+  within the allowance plus the margin, so those cases are underpowered at n^1/2. A 1/2 shift clears the allowance
+  (0.30, 0.25) only by what the baseline error and the margin leave: feature_reduce (error 0.18, margin 0.17 at 10 seeds)
+  needs the margin below 0.02, of the order of 400 seeds; sink_softmax (error 0.05, margin 0.22 at 44) about 55.
+- score_bias delta down and depth_read delta down: the derivation changes (depth_read: its own-change exponents) but no
+  checked exponent does.
 
 ## 2026-11-06 — Attention-mask nulls: 213 of 240 powered, 17 unresolved and stated by their rules, none contradicted
 

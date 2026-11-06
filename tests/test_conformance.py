@@ -6,10 +6,12 @@ errors). Exponents the derivation marks as bounds are checked one-sided (`bounds
 are listed one-sided with the reason (`validate.Deviation`) and must be seen; anything else fails, so a wrong rule, a
 missing sum, or drift between the rules and the executor shows up here.
 """
+import dataclasses
 import math
 import re
 from dataclasses import replace
 from fractions import Fraction
+from functools import partial
 
 import numpy as np
 import pytest
@@ -23,11 +25,13 @@ from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, SGD, Assignment, Chain, Manifold, Stiefel, executed_transforms
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound
-from tensor_engine.primitives import of
+from tensor_engine import primitives
+from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
+from tensor_engine.errors import DerivationError
 from tensor_engine.graph import Count
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.solve import evaluate, evaluate_resolved
@@ -36,6 +40,8 @@ from tensor_engine.model_zoo.models import attention_block, deep_transformer, ml
 from tensor_engine.rules import Assumptions
 from tensor_engine.solve import derive_for
 from tests.cached import cache, copied
+from tests.conftest import is_slow
+from tests.slope_null import SETS, Mean
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 # finite-size allowances (`validate.off`): how far a slope at these sizes may sit from its asymptotic exponent
@@ -66,52 +72,70 @@ def _reduction(operation):
     return graph, op, of(op)
 
 
-def _slope(measure, counts=(8, 32, 128)):
-    values = [measure(count) for count in counts]
+def _slope(measure, counts=(8, 32, 128), seed_set=0):
+    """One seed set's log-log slope of ``measure(count, seed)``."""
+    values = [measure(count, 1000 * seed_set + count) for count in counts]
     return float(np.polyfit(np.log(counts), np.log(values), 1)[0])
 
 
-@pytest.mark.parametrize(("operation", "forward_gain"), [("mean", -0.5), ("sum", 0.5)])
-def test_growing_position_reduction_forward_conformance(operation, forward_gain):
+def _slope_mean(measure) -> Mean:
+    """The slope over `slope_null.SETS` independent seed sets, as a calibrated mean (`slope_null.Mean`)."""
+    return Mean.of([_slope(measure, seed_set=k) for k in range(SETS)])
+
+
+def _seq_exponent(terms) -> float:
+    (term,) = terms
+    return float(term.get("seq"))
+
+
+@pytest.mark.parametrize("operation", ["mean", "sum"])
+def test_growing_position_reduction_forward_conformance(operation):
     """The registered forward rule (and, where the solver is feasible, the derivation) against the executed reduction
-    of positions that are independent at initialization."""
+    of positions that are independent at initialization: the slope is inside the null band of the rule's exponent and
+    outside that of the other reduction's (power POWER)."""
     from tensor_engine import rules
 
     graph, op, primitive = _reduction(operation)
+    other = _reduction("sum" if operation == "mean" else "mean")[1]
+    forward = _seq_exponent(rules.forward(op, [Mono()], None, _FixedFactor()))
+    competing = _seq_exponent(rules.forward(other, [Mono()], None, _FixedFactor()))
 
-    def measure(count):
-        torch.manual_seed(count)
+    def measure(count, seed):
+        torch.manual_seed(seed)
         inputs = torch.randn(4096, count, 4)
         return primitive.run(op, [inputs], None, None).square().mean().sqrt().item()
 
-    assert rules.forward(op, [Mono()], None, _FixedFactor()) == [Mono.of(seq=forward_gain)]
-    assert _slope(measure) == pytest.approx(forward_gain, abs=0.03)
+    slope = _slope_mean(measure)
+    assert not slope.rejects(forward, at=competing)
+    assert slope.rejects(competing, at=forward)
     if operation == "mean":     # the sum has no stable parameterization to derive without a free scale
         graph.loss(graph.norm(op.output, "normalized", gain=False))
-        assert derive(graph).forward[op.output.name] == Mono.of(seq=forward_gain)
+        assert derive(graph).forward[op.output.name] == Mono.of(seq=forward)
 
 
-@pytest.mark.parametrize(("operation", "delta_gain"), [("mean", 0.0), ("sum", 1.0)])
-def test_growing_position_reduction_coherent_change_conformance(operation, delta_gain):
+@pytest.mark.parametrize("operation", ["mean", "sum"])
+def test_growing_position_reduction_coherent_change_conformance(operation):
     """The registered trained-change rule against a perturbation that is the same at every position (the stated
     coherent alignment): the sum's change grows like the count (LLN) and the mean's is order one, while a perturbation
-    independent across positions follows the CLT slopes instead."""
+    independent across positions follows the CLT slopes (the forward rule's) instead."""
     from tensor_engine import rules
 
     _, op, primitive = _reduction(operation)
+    coherent = _seq_exponent(rules.delta(op, [Mono()], [Mono()], None, _FixedFactor()))
+    clt = _seq_exponent(rules.forward(op, [Mono()], None, _FixedFactor()))
 
-    def change(count, coherent):
-        torch.manual_seed(count)
+    def change(count, seed, coherent_step):
+        torch.manual_seed(seed)
         base = torch.randn(256, count, 4)
-        step = torch.randn(256, 1, 4) if coherent else torch.randn(256, count, 4)
+        step = torch.randn(256, 1, 4) if coherent_step else torch.randn(256, count, 4)
         step = step.expand(-1, count, -1) * 1e-3
         moved = primitive.run(op, [base + step], None, None) - primitive.run(op, [base], None, None)
         return moved.square().mean().sqrt().item()
 
-    assert rules.delta(op, [Mono()], [Mono()], None, _FixedFactor()) == [Mono.of(seq=delta_gain)]
-    assert _slope(lambda count: change(count, True)) == pytest.approx(delta_gain, abs=0.03)
-    clt_gain = 0.5 if operation == "sum" else -0.5
-    assert _slope(lambda count: change(count, False)) == pytest.approx(clt_gain, abs=0.05)
+    aligned = _slope_mean(lambda count, seed: change(count, seed, True))
+    independent = _slope_mean(lambda count, seed: change(count, seed, False))
+    assert not aligned.rejects(coherent, at=clt) and aligned.rejects(clt, at=coherent)
+    assert not independent.rejects(clt, at=coherent) and independent.rejects(coherent, at=clt)
 
 
 @pytest.mark.parametrize(("operation", "factor"), [("mean", lambda count: 1 / count), ("sum", lambda count: 1)])
@@ -1044,19 +1068,26 @@ def _case_derivation(build, opt, counts, arguments, options):
 
 
 @cache
-def _case_checks(kind, axis, opt):
-    """One run of a case (`ConformanceCase.measure`), its derivation shared across the case's runs."""
+def _case_run(kind, axis, opt):
+    """One run of a case (`ConformanceCase.measure`): its checks and its derivation, shared across the case's runs."""
     def shared(graph, optimizer, *arguments, **options):
         assert optimizer is _optimizer(opt)
         assert _structure(graph) == _structure(_at_measurement(case.graph, _counts(case))), \
             "the cache key does not stand for the graph run built"
-        return _case_derivation(case.graph, opt, _counts(case), arguments, tuple(sorted(options.items())))
+        derived.append(_case_derivation(case.graph, opt, _counts(case), arguments, tuple(sorted(options.items()))))
+        return derived[-1]
 
-    case = _cases()[kind]
+    case, derived = _cases()[kind], []
     assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(validate, "derive_for", shared)
-        return tuple(case.measure(axis, _optimizer(opt)))
+        checks = tuple(case.measure(axis, _optimizer(opt)))
+    (derivation,) = derived
+    return checks, derivation
+
+
+def _case_checks(kind, axis, opt):
+    return _case_run(kind, axis, opt)[0]
 
 
 @pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
@@ -1139,9 +1170,6 @@ def test_every_case_graph_is_rebuilt_identically():
     ((), (("init_independent_of", ()),)),
 ])
 def test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument(arguments, options):
-    def observed(d):
-        return repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.assumptions))
-
     case = _cases()["pool"]
 
     def fresh(opt):
@@ -1149,9 +1177,9 @@ def test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument(ar
 
     first = _case_derivation(case.graph, "adam", _counts(case), arguments, options)
     assert first is not _case_derivation(case.graph, "adam", _counts(case), arguments, options)
-    assert observed(first) == observed(fresh("adam"))
-    assert (observed(_case_derivation(case.graph, "muon", _counts(case), arguments, options)) == observed(fresh("muon"))
-            != observed(first))
+    assert _observed(first) == _observed(fresh("adam"))
+    muon = _case_derivation(case.graph, "muon", _counts(case), arguments, options)
+    assert _observed(muon) == _observed(fresh("muon")) != _observed(first)
 
 
 # Kinds without an optimizer conformance case. Position reduction instead has direct forward, coherent-change and
@@ -1168,6 +1196,246 @@ def test_every_new_primitive_has_a_conformance_case():
     from tensor_engine.primitives import KINDS, conformance_cases
     missing = sorted(KINDS - WITHOUT_OWN_CASE - set(conformance_cases()))
     assert not missing, f"primitives without a conformance case (`Primitive.conformance_case`): {missing}"
+
+
+# ----- negative controls: a wrong rule of a primitive's own must fail its conformance run -----------------------
+
+RULES = ("forward", "delta", "backward", "param_activation")
+CERTIFIED_FORWARD = frozenset(kind for kind, _ in forward_homogeneity_certificates())
+
+
+def _rules_of(kind, graph):
+    """The rules of ``kind`` a run of ``graph`` evaluates: its parameter's gradient rule only with a parameter."""
+    has_param = any(op.param is not None for op in graph.ops if op.kind == kind)
+    return [rule for rule in RULES if rule != "param_activation" or (has_param and PRIMITIVES[kind].defines(rule))]
+
+
+def _shifted_rule(patch, primitive, rule, shift):
+    """Monkeypatch ``primitive`` (the registry's instance: its class keeps `Primitive.runs_rule_set`) so its ``rule``
+    returns every term raised by ``shift``; terms a rule sends to another channel with ``ctx.emit`` are not shifted."""
+    original = getattr(primitive, rule)
+
+    def shifted(*args, **kwargs):
+        terms = original(*args, **kwargs)
+        if isinstance(terms, list):
+            return [None if term is None else term + shift for term in terms]
+        return terms + shift
+
+    patch.setattr(primitive, rule, shifted)
+
+
+def _observed(d):
+    """What a derivation says (exponents, rules, assumptions), for comparing two derivations."""
+    return repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.assumptions))
+
+
+def _recorded(measure):
+    """The checks ``measure()`` returns and the derivation they ran on."""
+    derived, real = [], validate.derive_for
+
+    def record(*args, **kwargs):
+        derived.append(real(*args, **kwargs))
+        return derived[-1]
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(validate, "derive_for", record)
+        checks = measure()
+    (derivation,) = derived
+    return tuple(checks), derivation
+
+
+def _zero_outputs(graph) -> set[str]:
+    """The tensors of ``graph`` that are identically zero (`Primitive.forward_zero`, the inputs and parameter live)."""
+    return {op.output.name for op in graph.ops
+            if PRIMITIVES[op.kind].forward_zero(op, [False] * len(op.inputs), None if op.param is None else False)}
+
+
+# Fields recording how the solve reached its answers (proof certificates, solver steps, pruning, finite-size
+# factors), not the answers: a shifted rule that leaves every answer alone still changes them.
+EVIDENCE = ("certificates", "row_steps", "pruning", "rises")
+
+
+def _differences(base_d, d) -> list[tuple[str, object]]:
+    """(field, key) of every difference between two derivations, over all their fields but the graph, `derived_with`,
+    the `EVIDENCE` fields and closures: key is the entry of a dict field that differs, None for another field."""
+    out = []
+    for f in dataclasses.fields(d):
+        before, after = getattr(base_d, f.name), getattr(d, f.name)
+        if f.name in ("graph", "derived_with", *EVIDENCE) or callable(after):
+            continue
+        if isinstance(after, dict) and isinstance(before, dict):
+            out += [(f.name, k) for k in before.keys() | after.keys() if repr(before.get(k)) != repr(after.get(k))]
+        elif repr(before) != repr(after):
+            out.append((f.name, None))
+    return out
+
+
+def _unexplained(label, baseline, base_d, checks, d, allowance) -> str | None:
+    """Why a silent mutated run (``checks``, ``d``) is not explained, None if it is: the mutant is equivalent (no field
+    of the derivation and no check's exponent, bound, floor or status differs), only forward, change or gradient
+    entries of identically zero outputs differ, or every exponent it moved is a derived bound open on the side it
+    moved to, in the baseline as well. A changed derivation moving no checked exponent is a coverage gap."""
+    base = {(c.quantity, c.name): c for c in baseline}
+    moved = {(c.quantity, c.name): c for c in checks if c.engine != base[c.quantity, c.name].engine}
+    shape = lambda c: (c.engine, c.bound, c.floor, c.undetermined)
+    differences = _differences(base_d, d)
+    if not differences:
+        same = all(shape(c) == shape(base[c.quantity, c.name]) for c in checks)
+        return None if same else f"{label}: derivation unchanged, yet a check's exponent or bound differs"
+    zero = _zero_outputs(d.graph)
+    if all(field in ("forward", "delta", "grad") and key in zero for field, key in differences):
+        return None                 # only identically zero outputs differ: no measurement sees them
+    if not moved:
+        return f"{label}: the derivation changed (fields {sorted({f for f, _ in differences})}) but no checked " \
+               "exponent moved: a coverage gap of the case"
+    level = validate.ERROR_RATE / len(checks)
+    for key, c in moved.items():
+        side = UPPER if c.engine > base[key].engine else LOWER
+        if not all(x.bound is not None and x.bound.side == side for x in (c, base[key])):
+            margin = c.margin(level) if c.seeds >= 2 else math.nan
+            return (f"{label}: silent on {c}, not a derived bound open on the {side} side "
+                    f"(error {c.error:+.2f}, allowance {allowance}, margin {margin:.2f})")
+    return None
+
+
+def _assert_mutation_seen(kind, rule, sign, runs):
+    """The primitive ``kind``'s ``rule`` shifted by n^``sign``/2 along a run's axis fails the case in some of ``runs``
+    (each (axis, allowance, baseline, measure), ``baseline()`` the unmutated run's checks and derivation): refused
+    (`DerivationError`) or failing the gate. Otherwise every run's silence must be explained (`_unexplained`). A
+    certified forward rule (`forward_homogeneity_certificates`) is refused statically
+    (`test_a_certified_forward_rule_refuses_a_shifted_term`), so its guard is bypassed here to run the detector."""
+    label, silent = f"{kind} {rule} {sign:+d}/2", []
+    for axis, allowance, baseline, measure in runs:
+        base_checks, base_d = baseline()
+        with pytest.MonkeyPatch.context() as patch:
+            _shifted_rule(patch, PRIMITIVES[kind], rule, Mono.of(**{axis: Fraction(sign, 2)}))
+            if rule == "forward" and kind in CERTIFIED_FORWARD:
+                patch.setattr(primitives, "check_forward_homogeneity", lambda *args: None)
+            try:
+                checks, d = _recorded(measure)
+            except DerivationError:
+                return
+        assert measured(checks) == measured(base_checks)
+        if validate.fired(checks, allowance):
+            return
+        silent.append(_unexplained(label, base_checks, base_d, checks, d, allowance))
+    assert not any(silent), "; ".join(filter(None, silent))
+
+
+# Mutations left silent and unexplained, each a finding (docs/findings.md): strict, so a case that gains the power
+# fails here until its entry is removed.
+UNSEEN_MUTATIONS = {
+    ("depth_stack", "backward", 1): "the case's declared deviation on the embedding's gradient absorbs the shift",
+    ("depth_stack", "backward", -1): "the case's declared deviation on the embedding's gradient absorbs the shift",
+    ("feature_reduce", "backward", -1): "the shifted gradient exponent stays within the allowance and margin: the "
+                                        "case needs of the order of 400 seeds (10 now) to tell n^1/2 on it",
+    ("score_bias", "delta", -1): "the derivation changes but no checked exponent moves",
+    ("depth_read", "delta", -1): "the derivation changes (its own-change exponents) but no checked exponent moves",
+    ("sink_softmax", "param_activation", -1): "the shifted parameter-gradient exponent stays within the allowance "
+                                              "and margin: the case needs about 55 seeds (44 now) to tell n^1/2",
+    ("sinkhorn", "delta", 1): "the raised change rule re-derives a self-consistent init: the case cannot tell the "
+                              "shipped rule from n^1/2 larger",
+}
+
+
+def _mutation_id(kind, rule, sign):
+    return f"{kind}-{rule}-{'up' if sign > 0 else 'down'}"
+
+
+def _mutation_ids():
+    """Every rule of every case's primitive, both signs, over all the case's runs (all slow)."""
+    def marks(kind, rule, sign):
+        reason = UNSEEN_MUTATIONS.get((kind, rule, sign))
+        return [pytest.mark.slow] + (
+            [pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)] if reason else [])
+
+    return [pytest.param(kind, rule, sign, id=_mutation_id(kind, rule, sign), marks=marks(kind, rule, sign))
+            for kind, case in sorted(_cases().items())
+            for rule in _rules_of(kind, case.graph()) for sign in (1, -1)]
+
+
+def _case_runs(kind, runs):
+    case = _cases()[kind]
+    return [(axis, case.allowance, partial(_case_run, kind, axis, opt), partial(case.measure, axis, _optimizer(opt)))
+            for axis, opt in runs]
+
+
+@pytest.mark.parametrize("kind,rule,sign", _mutation_ids())
+def test_primitive_case_fires_on_a_mutated_own_rule(kind, rule, sign):
+    """Negative control of `test_primitive_case`: see `_assert_mutation_seen`."""
+    _assert_mutation_seen(kind, rule, sign, _case_runs(kind, _runs(_cases()[kind])))
+
+
+def _observable(kind, rule, graph) -> bool:
+    """Whether a shifted ``rule`` of ``kind`` can move an exponent a run checks, from the primitive's structure: not
+    for an identically zero output, a cut gradient (`backward_zero`), or the change of a stream's start (the stream's
+    accumulated change is one solver variable, `Primitive.stream_role`)."""
+    primitive = PRIMITIVES[kind]
+    ops = [op for op in graph.ops if op.kind == kind]
+    live = [([False] * len(op.inputs), None if op.param is None else False) for op in ops]
+    if all(primitive.forward_zero(op, z, pz) for op, (z, pz) in zip(ops, live)):
+        return False
+    if rule == "backward":
+        return not all(all(primitive.backward_zero(op, z, pz)[0]) for op, (z, pz) in zip(ops, live))
+    return not (rule == "delta" and primitive.stream_role == "start")
+
+
+def _run_is_slow(kind, run) -> bool:
+    """Whether the case's unmutated run is listed slow (`tests.conftest.SLOW`): a mutated one costs at least as much."""
+    return is_slow(f"tests/test_conformance.py::test_primitive_case[{kind}-{run[0]}-{run[1]}]")
+
+
+def _cheapest_run(kind):
+    """The case's first run whose own run is not slow, else its first."""
+    runs = _runs(_cases()[kind])
+    return next((run for run in runs if not _run_is_slow(kind, run)), runs[0])
+
+
+def _fast_ids():
+    """One mutation per case kind: its first observable rule, up, in the cheapest run."""
+    out = []
+    for kind, case in sorted(_cases().items()):
+        rule = next((r for r in _rules_of(kind, case.graph()) if _observable(kind, r, case.graph())), None)
+        if rule is not None:
+            out.append(pytest.param(kind, rule, id=_mutation_id(kind, rule, 1)))
+    return out
+
+
+@pytest.mark.parametrize("kind,rule", _fast_ids())
+def test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run(kind, rule):
+    """The structural subset of the negative control: see `_assert_mutation_seen`, judged in the cheapest run only."""
+    _assert_mutation_seen(kind, rule, 1, _case_runs(kind, [_cheapest_run(kind)]))
+
+
+@pytest.mark.parametrize("kind", sorted(CERTIFIED_FORWARD))
+def test_a_certified_forward_rule_refuses_a_shifted_term(kind):
+    """A forward rule with a Lean homogeneity theorem is the identity on its input's scale: a term shifted by n^1/2 is
+    refused by the shape check (`primitives.check_forward_homogeneity`); the shipped rule returns its input's scale."""
+    graphs = [case.graph() for case in _cases().values()] + [deep_transformer()]
+    op = next(op for graph in graphs for op in graph.ops if op.kind == kind)
+    from tensor_engine import rules
+    scale = Mono.of(width=1)
+    assert rules.forward(op, [scale], None, _FixedFactor()) == [scale]
+    with pytest.raises(RuntimeError, match="inconsistent with"):
+        primitives.check_forward_homogeneity(op, [scale], [scale + Mono.of(width=Fraction(1, 2))])
+
+
+MLP_KINDS = sorted(WITHOUT_OWN_CASE & {op.kind for op in mlp().ops})
+
+
+@cache
+def _mlp_run():
+    return _recorded(lambda: conformance(mlp(), ADAM, "width", **MLP_KWARGS))
+
+
+@pytest.mark.parametrize("kind,rule,sign", [pytest.param(kind, rule, sign, id=_mutation_id(kind, rule, sign))
+                                            for kind in MLP_KINDS for rule in _rules_of(kind, mlp())
+                                            for sign in (1, -1)])
+def test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp(kind, rule, sign):
+    """The same negative control for the primitives without a case that the MLP's width run (`test_mlp_width`)
+    covers."""
+    runs = [("width", MLP_SIZES, _mlp_run, lambda: conformance(mlp(), ADAM, "width", **MLP_KWARGS))]
+    _assert_mutation_seen(kind, rule, sign, runs)
 
 
 @pytest.mark.parametrize("detached", [False, True], ids=["frozen", "stop-gradient"])

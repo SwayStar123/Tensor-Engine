@@ -489,6 +489,7 @@ before they are relied on.
 
 - [At branch L^-1/2 the engine's init forward and its depth sum disagree on a tied stack](findings_log.md#2026-11-06--at-branch-l-12-the-engines-init-forward-and-its-depth-sum-disagree-on-a-tied-stack)
 - [T-2 group 2: slopes of the tied-block, Muon, precision, gradient-peak and second-moment tests sit off their exponents](findings_log.md#2026-11-06--t-2-group-2-slopes-of-the-tied-block-muon-precision-gradient-peak-and-second-moment-tests-sit-off-their-exponents)
+- [A wrong rule of a primitive's own fails its case except in seven directions, one of which hints at an engine error](findings_log.md#2026-11-06--a-wrong-rule-of-a-primitives-own-fails-its-case-except-in-seven-directions-one-of-which-hints-at-an-engine-error)
 - [Attention-mask nulls: 213 of 240 powered, 17 unresolved and stated by their rules, none contradicted](findings_log.md#2026-11-06--attention-mask-nulls-213-of-240-powered-17-unresolved-and-stated-by-their-rules-none-contradicted)
 - [The release "write" role was gauge-dependent: under unit scaling the lr-sign rule called residual writes "hidden"](findings_log.md#2026-11-06--the-release-write-role-was-gauge-dependent-under-unit-scaling-the-lr-sign-rule-called-residual-writes-hidden)
 - [Measured slopes sit off their exponents at small sizes beyond the seed-set band](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)
