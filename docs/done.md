@@ -1,4 +1,8 @@
 # Done
+- **Gate 1a.1 mix law and calibrated conformance (task 78, 2026-11-06).** Tied and gain-1-cycle rows
+  (`Reach.tied` / `mixed`, `crossover.PATH_MIX`) are fitted as RMS² in the dropped-term ratio to the highest order the
+  widths identify (third at the registered 128–2048), undetermined below second. Module conformance is gated by
+  `validate.gate` with a χ²-powered seed count from the pilot; low side and conformance share one 0.05 family.
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
   hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
   the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations

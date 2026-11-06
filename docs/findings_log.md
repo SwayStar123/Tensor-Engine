@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — Tied and cyclic rows are path mixes: gate 1a.1 fits their squared RMS to third order, and the low side's count does not power slow decay
+
+Almost every row a crossover reaches in both release models is a tie: the lowered small probe leaves it and the raised
+one moves it (a claim-free path tied with a claim-reading one), so `Reach.law`'s single power was exact for none of
+them; DeepSeek's stream changes are gain-1 cycles. Per gpt-6-pro P18 (unverified): a forward pass of L blocks passes
+a cycle at most L times; RMS² = Σᵢⱼ⟨Vᵢ,Vⱼ⟩z^{i+j} with a path Gram matrix (not nonnegative weights: paths can cancel)
+that the initialization, optimizer and exponents do not determine (Theorem 5), so the engine cannot derive it. The
+gate fits RMS² as a series in u = (n₀/n)^{p·gap} at the asymptote (a = |Σ_k V_k|², the paths' non-cancellation), to
+the highest order the widths identify with one lack-of-fit df (third at 128–2048), at least second. Simulated (0.5%
+noise): second order alone false-failed correct mixes from slope ≈ −0.1, worse with seeds (0.97 at 30 seeds, slope
+−0.23); third order is calibrated to slope ≈ −0.13 on equal ties and −0.31 on decaying cycles at 3 and 10 seeds, and
+exceeds the level outside (equal tie β = 10: 0.047 vs 0.025 at 10 seeds). The truncation's bias on a is unsigned (the
+earlier "toward failing" was wrong, also for unmixed rows' omitted cross terms). Cost: slow decay is caught only by
+the lack-of-fit F (n^−0.3: 0.56 at 3 seeds, 0.997 at 10; llama's real arm with lr ∝ width^−0.3 fires at 30 seeds,
+not 10), while the power rule, which powers only a's t-test, gives llama 4 seeds. Llama passes its CPU check at
+128–2048 (4 seeds; conformance at its derived 15).
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never
