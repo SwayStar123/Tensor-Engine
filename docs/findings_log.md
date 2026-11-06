@@ -11,6 +11,24 @@ hyper-residual blocks is exactly Σ_k z^k V_k (V_k: k mixer-feedback passes), so
 an upper bound (RMS ≤ Σ_k |z|^k ‖V_k‖), equal to RMS with w_k = ‖V_k‖ only when the V_k lie on a common ray; and z is
 not identified with y^(μ/p). The conclusion (law undetermined, fit the tied row directly) stands.
 
+## 2026-11-06 — mHC depth rules match p21; mixing-only gradients are upper bounds; Sinkhorn ε reads at depth scale
+
+Against gpt-6-pro p21 (unverified), on the mHC conformance graph and DeepSeek-V4 (reduced):
+- Writes L^-1 (coherent); gate α, mixer projection and bias: init and Adam / Muon lr L^0, SGD lr L (p21 Lemma 15).
+- Fixed: for ε > 0 the Sinkhorn copy rule kept the logits' whole gradient. SINKHORN_EXECUTED bounds the copies'
+  source-constant logit cotangent at fixed n, K by ε times a 4^K-type constant, so a depth-transferred ε ~ L^-1 reads
+  as ε = 0: W_res / S_res (V4 `hc.alpha_res` / `base_res`) SGD lr 1 → L, Adam ε 1 → L^-1; the mHC `fn` slice
+  gradients bracketing Muon go [L^-2, L^-1, 1] → [L^-2, L^-1, L^-1].
+- The mixing contracts the streams' disagreement, so parameters whose every path to the loss enters it act on the
+  output through the sums' defects only. One Adam step of these alone, each arm on `conformance_graph(random_biases)`
+  with its own derivation: output slope −0.93 ± 0.17, stream −0.94 ± 0.09 in L = 4..32 (3 seeds; permutation null
+  ±0.63; engine 0); branch-only and all-parameter arms inside their nulls. Their gradient is already an upper bound
+  (`SINKHORN_STEP_DERIVATIVE.unattained`), so SGD's lr and ε for them are bounds, now stated on their rules
+  ("one-sided gradient coefficients"); Adam / Muon lr are pinned by the logits' bounded change.
+- Leak: per block the consensus keeps ≤ n/(n+ε) (K ≥ 2), ~1 − ε near double stochasticity; loss ≤ 4e^(8H)·L·ε.
+  L·ε/n ≪ 1 is only necessary. Exact for identical copies, leading order with disagreement.
+`experiments/mhc_depth_checks.py` (CPU).
+
 ## 2026-11-06 — One-step changes along a sequence tied to width fall below the engine, even at fixed memory (open)
 
 A decayed delta-rule scan (memory 1) with its sequence growing with width, Adam, one step: every change measures below

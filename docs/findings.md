@@ -84,8 +84,15 @@ shifts that role's optimum by a predicted amount
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn reads stay `unknown`
 (neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1), exactly zero only at
-`eps = 0`, and the engine states the formula (gradient scale as the bound) unless the iteration growth is declared
-([findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
+`eps = 0`. At fixed matrix size and iteration count it is bounded by eps times the cotangent (no contraction needed), so
+a depth-transferred eps ~ L^-1 reads as `eps = 0`; a width-constant eps keeps the gradient scale unless the iteration
+growth is declared
+([findings_log](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale); [findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
+
+mHC's depth rules agree with gpt-6-pro p21. Parameters whose every path to the loss enters the Sinkhorn mixing act on
+the output only through its sums' defects (measured ~L^-0.93): their gradient is an upper bound, so their SGD lr and ε
+are bounds, stated on their rules. The Sinkhorn leak is ~ε per block near double stochasticity (loss ≤ 4e^(8H)·L·ε)
+([findings_log](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale)).
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
 masks without a derivable visibility law reject (todo P0.7.6 item 5). First-step constants read the visible-key matrix
@@ -488,6 +495,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [The gain-1 cycle's mixture is an alignment case of a signed Gram polynomial](findings_log.md#2026-11-06--the-gain-1-cycles-mixture-is-an-alignment-case-of-a-signed-gram-polynomial)
+- [mHC depth rules match p21; mixing-only gradients are upper bounds; Sinkhorn ε reads at depth scale](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale)
 - [One-step changes along a sequence tied to width fall below the engine, even at fixed memory (open)](findings_log.md#2026-11-06--one-step-changes-along-a-sequence-tied-to-width-fall-below-the-engine-even-at-fixed-memory-open)
 - [A scan's memory is min(sequence, decay horizon, erasure horizon); an erasing scan's growing memory is refused](findings_log.md#2026-11-06--a-scans-memory-is-minsequence-decay-horizon-erasure-horizon-an-erasing-scans-growing-memory-is-refused)
 - [Sign's K0 = 512 excess is attributed to finite memory; fixed Lion and Muon are consistent on heavy ball's fixed-class null](findings_log.md#2026-11-06--signs-k0--512-excess-is-attributed-to-finite-memory-fixed-lion-and-muon-are-consistent-on-heavy-balls-fixed-class-null)
