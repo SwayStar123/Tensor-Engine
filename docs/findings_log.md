@@ -62,6 +62,12 @@ test of the engine's exponent. Source: subleading terms at the sizes run, unless
   (-0.047 to -0.058 against 0; strict xfail). Along width ~ depth^2 under L^-1 n^-1 the slopes are not geometric at
   ratios 1..16 (block -2.49, -3.17, -3.16, -3.09 against -3; others -0.32, -0.32, -0.18, -0.09 against 0; strict
   xfail); each last slope is nearer its exponent than any other (live).
+- Init norms at widths 16→32 (`test_lipschitz` `test_weight_scales_match_the_measured_norms`, 86 / 191 initialisations
+  planned by a pilot): against `weight_scales`' 0, mlp W_in -0.028, W_out -0.075; gpt wte -0.039, wpe -0.029, head
+  -0.073, the hidden matrices +0.008 to +0.016. The first Adam step's norms sit off 0 by its eps / |g| part only
+  (embeddings -1.1e-6 / -1.3e-6, gains -1.5e-8 to -4.1e-8, norm biases -1.9e-6 / -3.9e-6). Tripwires that bound
+  nothing (`NORM_OFFSETS`); six rows at the band's edge are strict xfails (`NORM_EDGE`). The norm gains' init norms
+  do not vary (nothing drawn) and are checked exactly, to float64 rounding.
 
 Not finite-size, and not gated at the allowance:
 - Gradient peak (`test_gradient_peak`): without the peak rule W_r's first-step slope is 0.47 ± 0.011; the engine's
