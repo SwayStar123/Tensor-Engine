@@ -16,7 +16,10 @@ Theory (claims in `claims/routing.py`):
   over the k selected members aligned (`Assumptions.activation_alignment`), except, on member-private values
   (`member_values`), the members' own changes (claims.ROUTE_FORWARD) and, at the init reading, the weights' part off the
   output gradient (claims.ROUTE_WEIGHTS_SPLIT), which add as sqrt(k); a normalised weight's change is (score change) / S
-  (claims.ROUTE_WEIGHT_CHANGE); the selected set is held fixed over a step (stated);
+  (claims.ROUTE_WEIGHT_CHANGE); a re-selection adds the flip term (claims.ROUTE_FLIP): the routed sum over the
+  members that swap, times the root of the fraction that do, min(1, step / margin), the step and margin read at the
+  ranking tensor (`rules.ranking_tensor`: the selection and that ratio are invariant under the order-preserving maps
+  between it and the scores; the margin is its forward scale, stated: `route margin`);
 * backward: the values' gradient is c w_e g for the selected members and 0 for the others, so its RMS over the
   members carries their exposure k / N (claims.ROUTE_BACKWARD_VALUES): this is where each member's data exposure
   B k / N enters the members' parameter gradients, Adam's eps and SGD's lr; a sign-like update sums over the positions
@@ -35,17 +38,19 @@ import math
 from fractions import Fraction
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (BALANCED_EXPOSURE, COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDEPENDENCE,
-                           PRODUCT_CHANGE_MOMENTS, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTED_UPDATE,
-                           UNSPLIT_ROUTER_UPDATE, GradientScale, JointLaw, Stated, Structure)
+from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
+                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_CROSSING, ROUTE_MARGIN,
+                           ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
+                           GradientScale, JointLaw, Stated, Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import routed_share
-from ..rulelang import (COHERENT_AVERAGE, DX, G, K, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input, Need,
-                        Not, Str, Sub, Sum, SumGains, Under, Var, aligned_gain, claim, present, present_, str_eq)
+from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
+                        Need, Not, Saturate, Str, Sub, Sum, SumGains, Under, Var, aligned_gain, claim, present, present_,
+                        str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
 from .base import (POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums, backward_sum, derived_factor,
@@ -122,15 +127,6 @@ UNCORRELATED_OWN_CHANGES = Stated(
     "as sqrt(k)",
     consequence=("route_forward", "route_weights_split"))
 
-FIXED_SELECTION = Stated(
-    "selection fixed over a step",
-    "the change rules hold the selected set fixed over a step: members entering or leaving the top-k change the "
-    "output by their weight times the members' output difference at the positions whose k-th and (k+1)-th biased "
-    "scores cross, which the rules do not count (a vanishing fraction of positions for a small step); the selection "
-    "has no gradient (as executed), and a balancing bias moves the selection only. Conformance's measured passes hold "
-    "the selection (`validate.HeldSelection`), so a measured seed re-selects only through the steps before the "
-    "measured one")
-
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
 MEMBERS = Var("input_size")         # inputs[0] has the one dim `over` (checked in `Graph.route`)
 NORMALIZE = Flag("normalize")
@@ -153,7 +149,16 @@ WEIGHTS = If(And(MEMBER_VALUES, Not(TRAINING)),
 # a member-private use's own changes (its local channel, `linear.SPLIT_DELTA`) are uncorrelated across the members
 OWN = And(MEMBER_VALUES, And(str_eq(Str("channel"), "local"), present_(DVALUES)))
 MEMBERS_CHANGE = If(OWN, claim("ROUTE_FORWARD", scale=ONE_, weight=WEIGHT, top=TOP, value=DVALUES), Sum(A_DB, GAIN))
-DELTA = Sum(Cat(WEIGHTS, MEMBERS_CHANGE, Sum(DA_DB, GAIN)), K)
+# the routed sum at init: the selected members' outputs uncorrelated (claims.ROUTE_FORWARD), or aligned where the
+# average is coherent (the Cauchy-Schwarz bound over the top k, `rules.average_coherence`)
+FORWARD = If(COHERENT_AVERAGE, claim("WEIGHTED_SUM_COHERENT", size=TOP, weight=WEIGHT, x=VALUES, factor=K),
+             claim("ROUTE_FORWARD", scale=K, weight=WEIGHT, top=TOP, value=VALUES))
+# a re-selection (claims.ROUTE_FLIP): the routed sum over the members that swap (the forward's when all do) times the
+# root of the fraction that do, min(1, step / margin) at the ranking tensor (operand 2: `rules.operands`)
+RANKING, STEP = Input(2), Change(2)
+FLIP = If(present_(STEP), claim("ROUTE_FLIP", jump=FORWARD, excess=Saturate(Sub(STEP, RANKING), ONE_)), NOTHING)
+HELD = Sum(Cat(WEIGHTS, MEMBERS_CHANGE, Sum(DA_DB, GAIN)), K)      # the change at the selection held
+DELTA = Cat(HELD, FLIP)
 # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
 SUMMED = SumGains(Var("output_size"), Str("gradient_coherence"))
 PER_MEMBER = Sum(K, G, VALUES, SUMMED)
@@ -170,15 +175,15 @@ class Route(Primitive):
         "parameters are used at batch x seq x top / experts positions, not the uniform batch x seq of "
         "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
-    assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, FIXED_SELECTION, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
+    assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, ROUTE_MARGIN, ROUTE_CROSSING, EXPERT_CONTRAST, BOUNDARY_AVOIDANCE,
+               BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
 
     rule_set = rulelang.RuleSet(
         "route",
-        # weights meeting the members' outputs: the Cauchy-Schwarz bound over the top k (`rules.average_coherence`)
-        forward=If(COHERENT_AVERAGE, claim("WEIGHTED_SUM_COHERENT", size=TOP, weight=WEIGHT, x=VALUES, factor=K),
-                   claim("ROUTE_FORWARD", scale=K, weight=WEIGHT, top=TOP, value=VALUES)),
+        forward=FORWARD,
         delta=DELTA,
-        backward=(D_SCORES, D_VALUES))
+        backward=(D_SCORES, D_VALUES),
+        ranks=0)
     claims = rule_set.claims()
 
     builders = ("route",)

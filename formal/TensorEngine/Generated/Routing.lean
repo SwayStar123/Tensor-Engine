@@ -94,6 +94,36 @@ def route_weights_split_scaling : Prop :=
     (N ^ τ) ^ 2 * ((N ^ t) ^ 2 / N ^ σ + N ^ t)
       = (N ^ ((1 : ℝ) * τ + (1 : ℝ) * t + ((-1 : ℝ) / 2) * σ)) ^ 2 + (N ^ ((1 : ℝ) * τ + ((1 : ℝ) / 2) * t)) ^ 2
 
+/-- A step moves the scores s to s' = s + u and the members' outputs F to F'; A, B are the selections before and after. Exactly dy = H + J with H = R_A(s', F') - R_A(s, F) (selection held) and J = R_B(s', F') - R_A(s', F') (p22 Lemma 1). For positive scores with weights s_e / sum_{A} s, B selected at s' (sum_A s' <= sum_B s') and members within D of each other: |J| <= 2 D sum_{B \ A} s'_e / sum_B s' <= 2 D 1[A != B] (Lemma 4 up to its factor 2): J = 0 unless the selection changes, and it is at most the entering members' weight times the members' diameter. A re-selection needs a selected member and an unselected one whose order the step reverses, so with margin G (every selected score at least G above every unselected one) and |u_e| <= r for all e, 2 r < G keeps the selection (Lemma 3); hence P(flip) <= P(G <= 2 r) + P(max_e |u_e| > r). For a quantity Q vanishing off the flip event S (|J|^2 per position), E Q = E[Q 1_S], and lo <= Q <= hi on S gives lo P(S) <= E Q <= hi P(S): the flip RMS is sqrt(P(flip)) times the jump's (Theorem 6). Exponent reading: the jump is the routed sum over the members that swap (the routed output's own scale N^jump when all k do, `route_forward`), the excess min(0, step - gap) the log of the fraction of the selection a step of scale N^step re-selects at a margin of scale N^gap, read as min(1, r / sigma) under the route margin (stated: a linear modulus, beta = 1): jump + excess / 2. The margin's law, the crossing and the members' contrast are not part of the Lean statement.
+    Used by: the route primitive's change: the part a re-selection adds over a step (the flip term), beside the change at the selection held.
+    Read by (generated): primitives.route.Route.rule_set.delta. -/
+def route_flip_identity : Prop :=
+  (
+  ∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (n : ℕ) (A B : Finset (Fin n)) (s : Fin n → ℝ)
+      (F : Fin n → E) (D : ℝ),
+    (∀ e, 0 < s e) → A.Nonempty → ∑ e ∈ A, s e ≤ ∑ e ∈ B, s e → (∀ a b, ‖F a - F b‖ ≤ D) →
+    ‖(∑ e ∈ B, (s e / ∑ j ∈ B, s j) • F e) - ∑ e ∈ A, (s e / ∑ j ∈ A, s j) • F e‖
+        ≤ 2 * D * ∑ e ∈ B \ A, s e / ∑ j ∈ B, s j ∧
+      ∑ e ∈ B \ A, s e / ∑ j ∈ B, s j ≤ if A = B then 0 else 1) ∧
+  (∀ (n : ℕ) (A : Finset (Fin n)) (s u : Fin n → ℝ) (G r : ℝ),
+    (∀ i ∈ A, ∀ j ∉ A, G ≤ s i - s j) → (∀ e, |u e| ≤ r) → 2 * r < G →
+    ∀ i ∈ A, ∀ j ∉ A, s j + u j < s i + u i) ∧
+  (∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (n : ℕ) (A : Ω → Finset (Fin n)) (s u : Ω → Fin n → ℝ)
+      (G : Ω → ℝ) (r : ℝ),
+    (∀ ω, ∀ i ∈ A ω, ∀ j ∉ A ω, G ω ≤ s ω i - s ω j) →
+    μ {ω | ∃ i ∈ A ω, ∃ j ∉ A ω, s ω i + u ω i ≤ s ω j + u ω j}
+      ≤ μ {ω | G ω ≤ 2 * r} + μ {ω | ∃ e, r < |u ω e|}) ∧
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (Q : Ω → ℝ) (S : Set Ω) (lo hi : ℝ),
+    MeasurableSet S → Integrable Q → (∀ ω ∉ S, Q ω = 0) → (∀ ω ∈ S, lo ≤ Q ω ∧ Q ω ≤ hi) →
+    ∫ ω, Q ω = ∫ ω in S, Q ω ∧
+      lo * (volume S).toReal ≤ ∫ ω, Q ω ∧ ∫ ω, Q ω ≤ hi * (volume S).toReal)
+
+/-- Exponent reading of `route_flip_identity` (coefficients generated from the engine).
+    Conditional: a route's flip term reads the selection's margin where the scores' ranking is formed (`rules.ranking_tensor`: order-preserving maps change neither the selection nor the step-to-margin ratio), its scale sigma the forward scale there (no part common to the members, as for a mean-zero random linear map at init), with a linear modulus: a step of scale r there re-selects a fraction ~ min(1, r / sigma) of the k selected members (beta = 1; Gaussian scores at init, p22 Lemmas 8-9 for fixed N and k; at growing k the count, the members within r of the cutoff, ~ k r / sigma up to log N, is not proved). A density alone gives no power, and a slower modulus means more flips than read -/
+def route_flip_scaling : Prop :=
+  ∀ (N j x : ℝ), 0 < N → (N ^ j) ^ 2 * N ^ x = (N ^ ((1 : ℝ) * j + ((1 : ℝ) / 2) * x)) ^ 2
+
 /-- A vector a in R^n whose entries vanish outside a set T of k coordinates: its mean square is (1/n) sum_{i in T} a_i^2 = (k / n) ms_T(a), ms_T the mean square over T, exactly. Deterministic. Exponent reading with an RMS over T of N^x, k = N^active, n = N^total: x + active / 2 - total / 2.
     Used by: the route primitive's backward to the scores (nonzero for the k selected of the N members) and the grouped primitive's broadcast backward (the RMS over the active members of a gradient that vanishes on the others).
     Read by (generated): primitives.route.Route.rule_set.backward. -/

@@ -16,7 +16,7 @@ import torch
 
 from tensor_engine import Assumptions, Graph, Mono, rules
 from tensor_engine.claims.routing import (ACT_SOFTPLUS_BACKWARD, ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, AREA,
-                                          CLAIMS, ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER,
+                                          CLAIMS, ROUTE_BACKWARD_VALUES, ROUTE_FLIP, ROUTE_FORWARD, ROUTE_NORMALIZER,
                                           ROUTE_WEIGHT_CHANGE, ROUTE_WEIGHTS_SPLIT, SPARSE_ALIGNED_SUM, SPARSE_RMS)
 from tests.patching import patch_claim
 
@@ -33,7 +33,7 @@ def _with_terms(claim, terms):
 def test_area_and_claim_names():
     assert AREA == "Routing"
     assert [c.name for c in CLAIMS] == ["route_normalizer", "route_forward", "route_backward_values",
-                                        "route_weight_change", "route_weights_split", "sparse_rms",
+                                        "route_weight_change", "route_weights_split", "route_flip", "sparse_rms",
                                         "sparse_aligned_sum",
                                         "routed_effective_positions", "act_softplus_forward", "act_softplus_lipschitz", "act_softplus_backward"]
 
@@ -46,6 +46,7 @@ def test_readings():
     assert ROUTE_BACKWARD_VALUES.exponent(scale=S, weight=-top, g=G, top=top, over=over) == [S + G - (top + over) / 2]
     assert ROUTE_WEIGHT_CHANGE.exponent(dscore=G, normalizer=top + score) == [G - top - score]
     assert ROUTE_WEIGHTS_SPLIT.exponent(term=G, top=top, size=V) == [G + top - V / 2, G + top / 2]
+    assert ROUTE_FLIP.exponent(jump=V, excess=-score) == [V - score / 2]
     assert SPARSE_RMS.exponent(x=G, active=top, total=over) == [G + (top - over) / 2]
     assert SPARSE_ALIGNED_SUM.exponent(active=top, total=over, x=G) == [G + (top + over) / 2]
     # a dense aligned sum (active = total) is the law of large numbers
@@ -82,6 +83,9 @@ class _Ctx:
 
     def emit(self, *args):
         pass
+
+    def saturate(self, op, x, cap):
+        return x.min(cap)
 
 
 def test_route_forward_reads_its_claims(monkeypatch):
@@ -120,11 +124,33 @@ def test_route_delta_reads_the_weight_change(monkeypatch):
     op = _route_op()
     top = op.attrs["top"]
     dscore = Mono.of(ds=1)
-    terms = rules.delta(op, [W, V], [dscore, None], None, _Ctx())
+    assert rules.operands(op) == (*op.inputs, op.inputs[0])          # the scores are where their ranking forms
+    terms = rules.delta(op, [W, V, W], [dscore, None, None], None, _Ctx())
     assert terms == [dscore - top - W + V + top + S]                  # aligned over the k selected
     patch_claim(monkeypatch, rules, "ROUTE_WEIGHT_CHANGE", _with_terms(ROUTE_WEIGHT_CHANGE, (
         (("dscore", F(1)), ("normalizer", F(-1, 2))),)))
-    assert rules.delta(op, [W, V], [dscore, None], None, _Ctx()) == [dscore - (top + W) / 2 + V + top + S]
+    assert rules.delta(op, [W, V, W], [dscore, None, None], None, _Ctx()) == [dscore - (top + W) / 2 + V + top + S]
+
+
+def test_route_delta_reads_the_flip(monkeypatch):
+    op = _route_op()
+    top, step = op.attrs["top"], Mono.of(ds=1)
+    forward = S - top / 2 + V
+    # a re-selection: the routed sum times the root of min(1, step / margin) at the ranking operand
+    assert rules.delta(op, [W, V, W], [None, None, step], None, _Ctx()) == [forward + (step - W).min(Mono()) / 2]
+    patch_claim(monkeypatch, rules, "ROUTE_FLIP", _with_terms(ROUTE_FLIP, (
+        (("jump", F(1)), ("excess", F(1, 3))),)))
+    assert rules.delta(op, [W, V, W], [None, None, step], None, _Ctx()) == [forward + (step - W).min(Mono()) / 3]
+
+
+def test_ranking_passes_order_preserving_maps():
+    g = Graph()
+    e, d = g.dim("experts", base_size=1, experts=1), g.dim("d", width=1)
+    logits = g.linear(g.input("x", d, encoding="dense"), e, "W_router")
+    for scores in (g.act(logits, "sigmoid", "sig"), g.feature_softmax(logits, e, "soft"),
+                   g.act(g.act(logits, "softplus", "sp"), "tanh", "th")):
+        assert rules.ranking_tensor(scores) is logits
+    assert rules.ranking_tensor(g.act(logits, "relu", "relu")).name == "relu"     # ties below zero: not strict
 
 
 def test_grouped_backward_reads_the_sparse_sum(monkeypatch):
@@ -190,6 +216,28 @@ def test_weight_change_identity():
         lhs = sum(x / sum(s2) * y for x, y in zip(s2, v)) - u
         rhs = sum((b - a) * (y - u) for a, b, y in zip(s, s2, v)) / sum(s2)
         assert math.isclose(lhs, rhs, abs_tol=1e-12)
+
+
+def test_flip_identity():
+    rng = random.Random(3)
+    for _ in range(200):
+        n, dim = rng.randint(2, 6), rng.randint(1, 4)
+        s = [rng.uniform(0.1, 2) for _ in range(n)]
+        F_ = torch.randn(n, dim, dtype=torch.float64)
+        k = rng.randint(1, n - 1)
+        order = sorted(range(n), key=lambda e: -s[e])
+        B = set(order[:k])                                   # the top k at s
+        A = set(rng.sample(range(n), k))                     # any other k: sum_A s <= sum_B s
+        avg = lambda T: sum(s[e] * F_[e] for e in T) / sum(s[e] for e in T)    # noqa: E731
+        D = max(float(torch.linalg.norm(F_[a] - F_[b])) for a in range(n) for b in range(n))
+        entering = sum(s[e] for e in B - A) / sum(s[e] for e in B)
+        assert float(torch.linalg.norm(avg(B) - avg(A))) <= 2 * D * entering + 1e-12
+        assert entering <= (0 if A == B else 1)
+        # Lemma 3: a step below half the margin keeps the selection
+        G = s[order[k - 1]] - s[order[k]]
+        u = [rng.uniform(-1, 1) * 0.49 * G for _ in range(n)]
+        moved = sorted(range(n), key=lambda e: -(s[e] + u[e]))
+        assert set(moved[:k]) == B
 
 
 def test_weights_split_identity_and_reading():

@@ -677,8 +677,8 @@ def test_derived_route_scale(normalize, alignment, scale):
 def test_moe_block_derives_and_states_its_assumptions(opt):
     d, _ = _moe_derived("sqrt_softplus", opt)
     names = {s.name for s in d.stated}
-    assert {"spread routing weights", "uncorrelated selected members", "selection fixed over a step",
-            "balanced exposure", "aligned members"} <= names
+    assert {"spread routing weights", "uncorrelated selected members", "route margin", "route crossing",
+            "expert contrast", "boundary avoidance", "balanced exposure", "aligned members"} <= names
 
 
 # ----- executor ----------------------------------------------------------------------------------------------------
@@ -1370,13 +1370,18 @@ def test_granularity_conformance_member_input(inputs, experts):
 
 
 @pytest.mark.parametrize("normalize", [True, False])
-def test_routed_weights_change_along_width_and_granularity(normalize):
+def test_routed_weights_change_along_width_and_granularity(normalize, monkeypatch):
     """Only the router trains (members, shared expert, embedding and norm frozen), so the routed change is the weights'
     change sum_e dw_e (v_e - u). At the init reading its part along the output gradient is D^-1/2 of a member's term
     and the rest adds as sqrt(k) (claims.ROUTE_WEIGHTS_SPLIT): normalised, along width x granularity (D and k grow
     together) the change conforms and the training reading's aligned one (the derivation under
     `gradient_scale="training"`) fails; unnormalised weights grow with k, the router's lr follows and both readings
-    agree (12 seeds: the t margin separates the two readings). SGD and Muon: the next test."""
+    agree (12 seeds: the t margin separates the two readings). SGD and Muon: the next test. The measured passes hold the
+    selection (`validate.HeldSelection`), so the rows are the route's change at the selection held (`route.HELD`): its
+    flip term sits at its kink here (the router's step at its margin), where the crossover moves it by a different
+    amount."""
+    from tensor_engine.primitives.route import HELD, Route
+    monkeypatch.setattr(Route, "rule_set", replace(Route.rule_set, delta=HELD))
     ratios = (1, 2, 4)
     d, data, checks = _router_only_measured(ADAM, normalize, seeds=12)
     routed = checks["delta", "routed"]

@@ -201,7 +201,8 @@ def deviation_pass(graph: Graph, flow: Flow, scale: dict, scales: dict, updates:
         if op.output.name not in flow.tensors:
             continue
         p = scales.get(op.param.name) if op.param else None
-        value = deviation_of(op, scale[op.output], [scale[t] for t in op.inputs], [dev.get(t) for t in op.inputs],
+        operands = rules.operands(op)
+        value = deviation_of(op, scale[op.output], [scale[t] for t in operands], [dev.get(t) for t in operands],
                              p, updates.get(op.param.name) if op.param else None, ctx, flow)
         values = [v for v in (value, *(previous.get(r) for r in starts.get(op.output.name, ()))) if v is not None]
         dev[op.output] = mono_max(values) if values else None

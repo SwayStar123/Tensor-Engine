@@ -79,6 +79,7 @@ import TensorEngine.Rules.Claims.RmsNormBackward
 import TensorEngine.Rules.Claims.RmsNormOutput
 import TensorEngine.Rules.Claims.RopeRotation
 import TensorEngine.Rules.Claims.RouteBackwardValues
+import TensorEngine.Rules.Claims.RouteFlip
 import TensorEngine.Rules.Claims.RouteForward
 import TensorEngine.Rules.Claims.RouteNormalizer
 import TensorEngine.Rules.Claims.RouteWeightChange
@@ -420,9 +421,21 @@ def routeWeights : Expr :=
 def routeMembersChange : Expr :=
   (.ite (.and (.flag .memberValues) (.and (.strIn (.var .channel) ["local"]) (.not (.absent (.change 1))))) (.claim Claims.ROUTE_FORWARD (.cons "scale" .unit (.cons "weight" routeWeight (.cons "top" routeTop (.cons "value" (.change 1) .nil)))) false) (.sum routeADb routeGain))
 
+/-- `primitives.route.FORWARD` -/
+def routeForward : Expr :=
+  (.ite (.flag .coherentAverage) (.claim Claims.WEIGHTED_SUM_COHERENT (.cons "size" routeTop (.cons "weight" routeWeight (.cons "x" (.input 1) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.ROUTE_FORWARD (.cons "scale" (.var .factor) (.cons "weight" routeWeight (.cons "top" routeTop (.cons "value" (.input 1) .nil)))) false))
+
+/-- `primitives.route.FLIP` -/
+def routeFlip : Expr :=
+  (.ite (.not (.absent (.change 2))) (.claim Claims.ROUTE_FLIP (.cons "jump" routeForward (.cons "excess" (.saturate (.sub (.change 2) (.input 2)) .unit) .nil)) false) .none)
+
+/-- `primitives.route.HELD` -/
+def routeHeld : Expr :=
+  (.sum (.cat (.cat routeWeights routeMembersChange) (.sum routeDaDb routeGain)) (.var .factor))
+
 /-- `primitives.route.DELTA` -/
 def routeDelta : Expr :=
-  (.sum (.cat (.cat routeWeights routeMembersChange) (.sum routeDaDb routeGain)) (.var .factor))
+  (.cat routeHeld routeFlip)
 
 /-- `primitives.route.SUMMED` -/
 def routeSummed : Expr :=
@@ -669,7 +682,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `route` -/
 @[simp] def route : RuleSet where
-  forward := (.ite (.flag .coherentAverage) (.claim Claims.WEIGHTED_SUM_COHERENT (.cons "size" routeTop (.cons "weight" routeWeight (.cons "x" (.input 1) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.ROUTE_FORWARD (.cons "scale" (.var .factor) (.cons "weight" routeWeight (.cons "top" routeTop (.cons "value" (.input 1) .nil)))) false))
+  forward := routeForward
   delta := routeDelta
   backward := .inputs [routeDScores, routeDValues]
   paramActivation := none

@@ -14,7 +14,7 @@ from .claims.core import (claim_reads, claim_terms_used, claims_used, log_claim_
                           shifting)
 from .exponents import Envelope, Mono, exact_key
 from .rulelang import semantics
-from .rules import CHANGE_CHANNELS
+from .rules import CHANGE_CHANNELS, operands
 
 _MEMO: ContextVar[dict | None] = ContextVar("rule_memo", default=None)
 _POOL: ContextVar[dict | None] = ContextVar("rule_memo_pool", default=None)
@@ -293,7 +293,7 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
     # the rule's arguments; what else it reads of ``ctx`` is checked per entry (`_Entry.holds`)
     held = token(ctx.assumptions)
     key = (op, id(held), ctx.deviation_axis, exact_key(xs),
-           tuple(exact_key(change[t][c]) for t in op.inputs for c in CHANGE_CHANNELS),
+           tuple(exact_key(change[t][c]) for t in operands(op) for c in CHANGE_CHANNELS),
            param_key(live), param_key(frozen))
     replayed, terms = _call(key, held, ctx, lambda view: compute(op, xs, change, live, frozen, view), _frozen, True)
     return terms if replayed is None else {c: list(by) for c, by in replayed}

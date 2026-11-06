@@ -67,8 +67,8 @@ class Unobservable:
 
 class HeldSelection:
     """While active, the i-th top-k selection (`torch_ops.select`: keymask, route) of a pass reuses the one the first
-    pass drew for it (call order), so the measured passes hold selections fixed as `keymask.SELECTION_FIXED` and
-    `route.FIXED_SELECTION` assume. `rewind` ends a pass,
+    pass drew for it (call order), so the measured passes hold selections fixed as `keymask.SELECTION_FIXED` assumes
+    (a route's measured change omits its flip term, claims.ROUTE_FLIP). `rewind` ends a pass,
     as does leaving the block; a pass whose call count differs from the first pass's (data-dependent control flow,
     recomputation) raises."""
 

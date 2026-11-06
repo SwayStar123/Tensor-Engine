@@ -557,6 +557,39 @@ ROUTER_OWN_DESCENT = Stated(
     "update`)",
     consequence=("route_weights_split",), entails=(COEFFICIENT_GRADIENT_INDEPENDENCE,))
 
+ROUTE_MARGIN = Stated(
+    "route margin",
+    "a route's flip term reads the selection's margin where the scores' ranking is formed (`rules.ranking_tensor`: "
+    "order-preserving maps change neither the selection nor the step-to-margin ratio), its scale sigma the forward "
+    "scale there (no part common to the members, as for a mean-zero random linear map at init), with a linear "
+    "modulus: a step of scale r there re-selects a fraction ~ min(1, r / sigma) of the k selected members (beta = 1; "
+    "Gaussian scores at init, p22 Lemmas 8-9 for fixed N and k; at growing k the count, the members within r of the "
+    "cutoff, ~ k r / sigma up to log N, is not proved). A density alone gives no power, and a slower modulus means "
+    "more flips than read",
+    consequence=("route_flip",))
+
+ROUTE_CROSSING = Stated(
+    "route crossing",
+    "the flip term's lower side: where the margin is within the step, the step reverses the cutoff pair's order with "
+    "probability bounded below (p22 eq. 19); a step that moves the members' scores in common, or away from the "
+    "boundary, flips less (p22 section 1: equal gap and step laws can flip always or never)",
+    consequence=("route_flip",))
+
+EXPERT_CONTRAST = Stated(
+    "expert contrast",
+    "the flip term's lower side: the swapped members' outputs differ by their own scale (their Gram matrix "
+    "nondegenerate off the common direction, p22 eq. 13); identical or aligned members make a re-selection's jump "
+    "smaller (zero for identical ones)",
+    consequence=("route_flip",))
+
+BOUNDARY_AVOIDANCE = Stated(
+    "boundary avoidance",
+    "the trained scores keep a positive selection margin almost surely, so finite-step width limits pass through the "
+    "selection (p22 Theorem 14). Gaussian init gives it at init only: training can collapse the scores onto a "
+    "boundary (p22 Counterexample A). Where the margin's scale vanishes along an axis at init (e.g. router logits of "
+    "scale d^-1/2), the width limit is singular at lr -> 0: the initial ranking must be kept, and the limits in width "
+    "and lr do not commute (Counterexample B)")
+
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",
     "a router (a trained parameter the route's scores are computed from) with a sign or aligned update: the init "

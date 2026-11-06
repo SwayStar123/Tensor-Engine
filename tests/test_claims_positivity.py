@@ -379,16 +379,16 @@ def _presence(n):
 
 def _calls(op):
     """(direction, channel, dx sign, which changes are present) to run for an op."""
-    n = len(op.inputs)
+    n, m = len(op.inputs), len(rules.operands(op))     # a delta reads its operands (`rules.operands`)
     out = [("forward", None, 1, (True,) * n), ("backward", None, 1, (True,) * n)]
     if op.param is not None:
         out.append(("param_activation", None, 1, (True,) * n))
     # a negative change exercises the branches that compare the change with the input (the norm's relative change)
-    out += [("delta", c, s, pr) for c in ("shared", "local", "prop") for s in (1, -1) for pr in _presence(n)]
+    out += [("delta", c, s, pr) for c in ("shared", "local", "prop") for s in (1, -1) for pr in _presence(m)]
     # the noise channels (a fresh-per-step mask's noise, `rules.NOISE_CHANNELS`): the change rules under the channel's
     # own assumptions (`rules.noise_assumptions`), with the parameters frozen
     out += [("delta", c, s, pr) for c in (str(c) for c in rules.NOISE_CHANNELS) for s in (1, -1)
-            for pr in _presence(n)]
+            for pr in _presence(m)]
     return out
 
 
@@ -397,28 +397,29 @@ def rule_keys(ops) -> dict:
     the assumptions resolve on the op's graph."""
     keys = {}
     for op, graph in ops:
-        n = len(op.inputs)
-        xs, g = [_sym(f"x{i}") for i in range(n)], _sym("g")
+        n, m = len(op.inputs), len(rules.operands(op))
+        operand_xs, g = [_sym(f"x{i}") for i in range(m)], _sym("g")
+        xs = operand_xs[:n]
         assumptions = [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
         if op.kind in ("linear", "mix"):
             assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=(op.output,))))
         for a in assumptions:
             for params in _param_variants(op):
                 for direction, channel, sign, present in _calls(op):
-                    dxs = [_sym(f"dx{i}", sign) if present[i] else None for i in range(n)]
+                    dxs = [_sym(f"dx{i}", sign) if present[i] else None for i in range(len(present))]
                     p = params
                     if p is not None and direction == "delta" and channel != "shared":
                         p = rules.ParamScales(p.sigma, None, p.grown)      # parameters are live in "shared" only
                     ctx = _SymCtx(rules.noise_assumptions(a, rules.Channel(channel))
                                   if channel in rules.NOISE_CHANNELS else a, channel)
-                    inputs = xs + [d for d in dxs if d is not None] + [g, _sym("factor")]
+                    inputs = operand_xs + [d for d in dxs if d is not None] + [g, _sym("factor")]
                     inputs += [v for v in (p.sigma, p.mu, p.grown) if v is not None] if p is not None else []
                     with _instrument() as rec:
                         try:
                             if direction == "forward":
                                 out = [("", t) for t in rules.forward(op, xs, p, ctx)]
                             elif direction == "delta":
-                                out = [("", t) for t in rules.delta(op, xs, dxs, p, ctx)]
+                                out = [("", t) for t in rules.delta(op, operand_xs, dxs, p, ctx)]
                                 out += [(f"emit {c}: ", t) for c, t in ctx.emitted]
                             elif direction == "backward":
                                 out = [(f"in{i}: ", t) for i, t in
@@ -429,7 +430,7 @@ def rule_keys(ops) -> dict:
                             continue
                         for slot, t in out:
                             for source, idx, term in _attribute(t, inputs, rec):
-                                role = slot + _role(term, {f"dx{i}": sign for i in range(n)}, rec)
+                                role = slot + _role(term, {f"dx{i}": sign for i in range(m)}, rec)
                                 if op.kind == "act":
                                     role = f"{op.attrs['fn']}: {role}"
                                 keys.setdefault((op.kind, direction, source, idx, role), op.output.name)
