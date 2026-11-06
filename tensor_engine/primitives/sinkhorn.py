@@ -141,7 +141,7 @@ class Sinkhorn(Primitive):
                  Do(Require(DX, BOUNDED_CHANGE), claim("SINKHORN_STEP_DERIVATIVE", v=DX, size=ROWS))),
         # the adjoint of the change map: the same bound
         backward=(claim("SINKHORN_STEP_DERIVATIVE", v=G, size=ROWS),))
-    claims = rule_set.claims()
+    claims = rule_set.claims() + ("SINKHORN_COLUMN_SENSITIVITY",)     # the copy rule reads its fact
 
     def fixed_sums(self, op):
         # the final column step makes the sums over the row axis s / (s + eps): exactly one only for eps = 0
