@@ -620,10 +620,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             m = gamma = None
             response_source = "underived"
             monotonicity = data.transform.monotonicity
-            refuted = "" if monotonicity is None or monotonicity.monotone else (
-                f"; not monotone: `{monotonicity.why.name}`")
+            if monotonicity is not None and not monotonicity.monotone:
+                assumptions.append(monotonicity.why)        # why no monotone-map certificate can derive it
             moment_error = moment_error or (f"transform {name} fixed-beta stationary response and integrated "
-                                            f"covariance are underived{refuted}")
+                                            "covariance are underived")
         if not moment_error and not _has_joint_scaling(m, gamma, horizon):
             moment_error = NO_JOINT_DRIFT_DIFFUSION_SCALING
         lr = SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=m)[0] if not moment_error else Mono()

@@ -9,10 +9,12 @@ Monotonicity, <O(A) − O(B), A − B> ≥ 0, makes Muon's mean response under a
 polar factor is monotone (a subgradient of the nuclear norm; pro answer p9 Theorem 9, proof checked). The executed
 quintic (5 steps) is not: p'(1/160) < 0 exactly, and diag(1, 1/200), diag(1, 1/125) give <NS(A) − NS(B), A − B> =
 −1.24e-3 through `orthogonalise` (1/200 maps to 1.154, 1/125 to 0.741). So the 2x2 susceptibility sign change of
-2026-10-31 belongs to the quintic, not to orthogonalisation. Normalisation alone also breaks it: one Frobenius-normalised
-cubic step, with an increasing scalar map, has <M, J M> = −21/800 (p9 Lemma 11, checked numerically), and 5 cubic steps
-have a negative symmetric Jacobian eigenvalue at random 3x3 points; no normalised Newton-Schulz polynomial is offered as
-monotone. `Orthogonal(orthogonaliser="exact_polar")` runs the SVD polar factor; `Transform.monotonicity` records each.
+2026-10-31 belongs to the quintic, not to orthogonalisation. A monotone scale-invariant map is the gradient of a convex
+1-homogeneous spectral function; a Frobenius-normalised Newton-Schulz polynomial need not be one even with an
+increasing scalar map (one cubic step: <M, J M> = −21/800, p9 Lemma 11, checked numerically), so none is offered.
+`Orthogonal(orthogonaliser="exact_polar")` runs the SVD polar factor, whose float rank cut (τ = max(m, n)·u·s_max)
+can break monotonicity by at most 2·min(m, n)·|τ_A − τ_B|; it cites none of the `Ops.orthogonalise` claims (capture and
+first-step certificates do not apply). `Transform.monotonicity` records each; AdaMuon's P(Sign(G)) declares none.
 
 ## 2026-11-06 — An EMA clock between fixed and slow sets the lr through its accumulated covariance; Lion's β1 decides its class
 

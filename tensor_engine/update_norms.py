@@ -35,7 +35,7 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
-from .calculus import (ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Chain, Elementwise, MemoryClass, Momentum,
+from .calculus import (RANK_ONE_GRADIENT, Chain, Elementwise, MemoryClass, Momentum,
                        OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper, _checked_rank,
                        _entails_attainment, _linear_map, _rank_cap, read_rank)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
@@ -433,6 +433,7 @@ class SignOrthogonal(Orthogonal):
     damping_homogeneity = (0, 0)
     keeps_row_space = False         # Newton-Schulz's input is Sign(M)
     step_form = None
+    monotonicity = None             # G -> O(Sign(G)) is not monotone even for the exact polar factor (tests)
     one_use_direction = OneUseDirection.SIGN      # Sign(G) of a rank-one G is the sign outer product
     row_blocks = RowBlocks.EQUAL    # Sign(M)'s slices have unit entries; comparable spectra (`parts.ROW_BLOCK_SPECTRA`)
 
@@ -452,7 +453,7 @@ class SignOrthogonal(Orthogonal):
     @property
     def assumes(self):
         regime = (RANK_ONE_GRADIENT,) if self.cap == ONE else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
-        return (SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, self.spectrum_assumption, ORTHOGONAL_INPUT_CAPTURE)
+        return (SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, self.spectrum_assumption, *self.capture_assumptions)
 
     def resolved(self, geometry):
         if not self.unresolved_rank:
@@ -500,7 +501,7 @@ class SignOrthogonal(Orthogonal):
         if law.uses > 1:
             return drawn_step(law, self, betas)
         nonzero = law.nonzero()
-        p = float(self.orthogonaliser.singular_value_map(1.0)) if nonzero > 0 else 0.0
+        p = float(self.orthogonaliser.rules.singular_value_map(1.0)) if nonzero > 0 else 0.0
         return StepResponse(p * law.grad_l1() / math.sqrt(nonzero) if nonzero > 0 else 0.0, p)
 
     def action_ratio(self, law, betas):

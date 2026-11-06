@@ -28,14 +28,14 @@ import torch
 
 from tensor_engine import Graph, Mono, MultiplierFree, derive_for, format_table, parameterize
 from tensor_engine.assumptions import NOMINAL_SHAPE_RMS, ExactRank
-from tensor_engine.calculus import (LAG_LIFT, MUON, ORTHOGONAL_LINEAR_BRANCH, RANK_READING, Chain, Elementwise,
-                                    Grafted, Identity, Kronecker, MemoryClass, MemoryClocks, Orthogonal, Rotated,
-                                    orthogonal_saturated_branch, read_rank)
+from tensor_engine.calculus import (LAG_LIFT, MUON, RANK_READING, Chain, Elementwise, Grafted, Identity, Kronecker,
+                                    MemoryClass, MemoryClocks, Orthogonal, Rotated, read_rank)
 from tensor_engine.capture import Law
 from tensor_engine.claims import MUON_RANK_CAP
 from tensor_engine.exponents import ONE
 from tensor_engine.errors import DerivationError
-from tensor_engine.newton_schulz import NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise, spectrum_status
+from tensor_engine.newton_schulz import (NEWTON_SCHULZ_STEPS, ORTHOGONAL_LINEAR_BRANCH, newton_schulz_polynomial,
+                                         orthogonal_saturated_branch, orthogonalise, spectrum_status)
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import TrainingScale
 from tensor_engine.update_norms import UnitRMS

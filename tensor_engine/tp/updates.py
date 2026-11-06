@@ -169,7 +169,9 @@ def newton_schulz_core(k: torch.Tensor, a: torch.Tensor, b: torch.Tensor, eps: f
 
 
 def _psd_roots(a: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """A^(1/2) and its pseudo-inverse of a PSD Gram matrix, eigenvalues below the float rank tolerance read as 0."""
+    """A^(1/2) and its pseudo-inverse of a PSD Gram matrix. Eigenvalues at or below n u lambda_max read as 0: the
+    Gram's own rounding (its eigenvalues carry errors ~ u lambda_max, i.e. sqrt(u) in singular values), not `polar`'s
+    singular-value cut."""
     w, v = torch.linalg.eigh(a)
     keep = w > w.abs().max() * a.shape[0] * torch.finfo(a.dtype).eps
     root = w.clamp_min(0).sqrt() * keep
@@ -177,13 +179,16 @@ def _psd_roots(a: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     return v * root @ v.T, v * inverse @ v.T
 
 
-def polar_core(k: torch.Tensor, a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+def polar_core(k: torch.Tensor, a: torch.Tensor, b: torch.Tensor, eps: float = 0.0) -> torch.Tensor:
     """The exact polar factor of Y = D K X^T in the span of the factors, A = D^T D, B = X^T X: with D = Q_D A^(1/2) and
     X = Q_X B^(1/2) (Q_D, Q_X partial isometries), P(Y) = Q_D P(A^(1/2) K B^(1/2)) Q_X^T = D R X^T,
-    R = A^(+1/2) P(A^(1/2) K B^(1/2)) B^(+1/2)."""
+    R = A^(+1/2) P(A^(1/2) K B^(1/2)) B^(+1/2); ``eps`` is inert."""
     root_a, inverse_a = _psd_roots(a)
     root_b, inverse_b = _psd_roots(b)
     return inverse_a @ polar(root_a @ k @ root_b) @ inverse_b
+
+
+SPAN_CORES = {Orthogonaliser.NEWTON_SCHULZ: newton_schulz_core, Orthogonaliser.EXACT_POLAR: polar_core}   # D K X^T
 
 
 def muon_core(d: torch.Tensor, x: torch.Tensor, e_d: Fraction, e_x: Fraction, coefs: torch.Tensor,
@@ -197,16 +202,14 @@ def muon_core(d: torch.Tensor, x: torch.Tensor, e_d: Fraction, e_x: Fraction, co
     # ||G||_F is the square root of the sum of its squared entries.
     e_norm = e_d + e_x + sum_power(grow_in + grow_out, zero_mean=False) / 2
     core = torch.diag(coefs)
-    if orthogonaliser is Orthogonaliser.EXACT_POLAR:
-        return [(-e_norm, polar_core(core, a, b))]
-    if eps is not None and eps.exp > e_norm and eps.coef > 0:
+    if eps is not None and eps.exp > e_norm and eps.coef > 0 and not orthogonaliser.rules.eps_inert:
         norm = torch.trace(core.T @ a @ core @ b).clamp_min(0).sqrt().item()       # the gradient norm's coefficient
         crossover = (norm / eps.coef) ** (1 / float(eps.exp - e_norm)) if norm > 0 else 0.0
         if crossover > REACH:
             UNREACHED.append(crossover)
         return _damped_muon_core(core, a, b, norm, e_norm, eps)
     eps_c = eps.coef if eps is not None and eps.exp == e_norm else 0.0
-    return [(-e_norm, newton_schulz_core(core, a, b, eps_c))]
+    return [(-e_norm, SPAN_CORES[orthogonaliser](core, a, b, eps_c))]
 
 
 def _damped_muon_core(core: torch.Tensor, a: torch.Tensor, b: torch.Tensor, norm: float, e_norm: Fraction,

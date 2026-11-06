@@ -406,8 +406,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     from tensor_engine import Sphere
     from tensor_engine.calculus import (FACTORED_SECOND_MOMENT, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
                                         FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, POST_FILTER_NORMALISATION_MEMORY,
-                                        RANK_ONE_GRADIENT, UNCERTIFIED_INPUT_CAPTURE, Elementwise, Grafted,
-                                        orthogonal_saturated_branch)
+                                        RANK_ONE_GRADIENT, UNCERTIFIED_INPUT_CAPTURE, Elementwise, Grafted)
+    from tensor_engine.newton_schulz import orthogonal_saturated_branch
     orthogonal = (FLAT_SPECTRUM, orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
     assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE)
@@ -589,8 +589,8 @@ def test_executed_transforms_come_from_the_transform_classes():
 def test_assumptions_follow_the_rank_regime():
     from tensor_engine.dual import Dual
     from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
-                                        FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_LINEAR_BRANCH,
-                                        RANK_ONE_GRADIENT, orthogonal_saturated_branch)
+                                        FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT)
+    from tensor_engine.newton_schulz import ORTHOGONAL_LINEAR_BRANCH, orthogonal_saturated_branch
     common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal(rank="one").assumes == Orthogonal(rank=ONE).assumes == (RANK_ONE_GRADIENT, *common)
     assert Orthogonal(rank=ONE).structure == Structure.ALIGNED
@@ -633,7 +633,8 @@ def test_assumptions_follow_the_rank_regime():
 
 @pytest.mark.parametrize("graph", [mlp(), deep_transformer()])
 def test_orthogonal_assumptions_follow_each_executed_parameter_transform(graph):
-    from tensor_engine.calculus import Elementwise, ORTHOGONAL_INPUT_CAPTURE, orthogonal_saturated_branch
+    from tensor_engine.calculus import Elementwise, ORTHOGONAL_INPUT_CAPTURE
+    from tensor_engine.newton_schulz import orthogonal_saturated_branch
     saturated = orthogonal_saturated_branch()
     geometry = param_geometry(graph)
     derivation = derive_for(graph, MUON, init_independent_of=("depth",))

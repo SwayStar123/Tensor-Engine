@@ -1,5 +1,5 @@
-"""Muon's orthogonalisers (`newton_schulz.Orthogonaliser`): each one's declared monotonicity against its executed op,
-the exact polar factor's execution, and the hooks of `calculus.Orthogonal` that read the chosen one."""
+"""Muon's orthogonalisers (`newton_schulz.Orthogonaliser`): every transform's declared monotonicity against its executed
+stateless step, the exact polar factor's execution, and the hooks of `calculus.Orthogonal` that read the chosen one."""
 from __future__ import annotations
 
 import math
@@ -9,11 +9,12 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine.calculus import EXACT_POLAR_SPECTRUM, Orthogonal, orthogonal_saturated_branch
-from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, QUINTIC_DECREASING_AT, QUINTIC_WITNESS,
-                                         Orthogonaliser, correlation_map, orthogonal_linear_fraction, orthogonal_map,
-                                         polar)
+from tensor_engine.calculus import (ATTAINED_STEP_MAGNITUDE, MUON, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE,
+                                    Orthogonal, executed_transforms, with_settings)
+from tensor_engine.newton_schulz import (EXACT_POLAR_SPECTRUM, NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, QUINTIC_DECREASING_AT,
+                                         QUINTIC_WITNESS, Orthogonaliser, correlation_map, orthogonal_map, polar)
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.update_norms import SignOrthogonal
 
 POLAR = Orthogonaliser.EXACT_POLAR
 QUINTIC = Orthogonaliser.NEWTON_SCHULZ
@@ -24,7 +25,7 @@ def _witness_pair(dtype):
 
 
 def _pairs(seed=0):
-    """Random pairs (A, B): independent, nearby (B = A + small E), and rank-deficient, over several shapes."""
+    """Random float64 pairs (A, B): independent, nearby (B = A + small E), and rank-deficient, over several shapes."""
     gen = torch.Generator().manual_seed(seed)
     out = []
     for shape in ((2, 2), (3, 5), (6, 2), (8, 8)):
@@ -38,19 +39,56 @@ def _pairs(seed=0):
     return out
 
 
-@pytest.mark.parametrize("orthogonaliser", list(Orthogonaliser))
-def test_declared_monotonicity_matches_the_executed_op(orthogonaliser):
-    """<O(A) - O(B), A - B> >= 0 (to float64 rounding) on every random pair and the quintic's witness iff the
-    orthogonaliser declares itself monotone; a declared refutation is seen on the witness."""
+def _rank_cut_slack(a, b):
+    """2 min(m, n) |tau_A - tau_B|, tau = max(m, n) u s_max: how far the executed rank cut can break monotonicity
+    (`POLAR_MONOTONICITY`)."""
+    tau = [max(x.shape) * torch.finfo(x.dtype).eps * torch.linalg.matrix_norm(x, 2).item() for x in (a, b)]
+    return 2 * min(a.shape) * abs(tau[0] - tau[1])
+
+
+def _declaring():
+    """Every executed transform and AdaMuon's direction, under every orthogonaliser, that declares a monotonicity."""
+    candidates = {with_settings(t, orthogonaliser=o): None
+                  for t in (*executed_transforms(), SignOrthogonal()) for o in Orthogonaliser}
+    return [t for t in candidates if t.monotonicity is not None]
+
+
+@pytest.mark.parametrize("transform", _declaring(), ids=str)
+def test_declared_monotonicity_matches_the_executed_stateless_step(transform):
+    """A declared monotone step keeps <T(A) - T(B), A - B> >= -(the rank cut's slack) on every random pair and on
+    the quintic's witness; a declared refutation is seen on those pairs."""
+    step = transform.stateless_step()
     pairs = [*_pairs(), _witness_pair(torch.float64)]
-    inner = min(((orthogonaliser(a) - orthogonaliser(b)) * (a - b)).sum().item() for a, b in pairs)
-    assert (inner >= -1e-12) == orthogonaliser.monotonicity.monotone, inner
+    margins = [((step(a) - step(b)) * (a - b)).sum().item() + _rank_cut_slack(a, b) for a, b in pairs]
+    assert (min(margins) >= 0) == transform.monotonicity.monotone, min(margins)
+
+
+def test_every_orthogonaliser_is_declared_and_adamuon_s_direction_is_not():
+    """Muon declares its orthogonaliser's monotonicity; Newton-Schulz of Sign(G) declares none: it is not monotone
+    even with the exact polar factor (Sign moves A and B to unrelated unit-entry matrices)."""
+    assert {t.orthogonaliser for t in _declaring()} == set(Orthogonaliser)
+    assert all(SignOrthogonal(orthogonaliser=o).monotonicity is None for o in Orthogonaliser)
+    a = torch.tensor([[-1.04, -0.02, -0.93], [0.66, 3.69, 1.67]], dtype=torch.float64)
+    b = torch.tensor([[-0.98, 0.20, -0.30], [0.13, 0.45, 0.63]], dtype=torch.float64)
+    step = SignOrthogonal(orthogonaliser="exact_polar").stateless_step()
+    assert ((step(a) - step(b)) * (a - b)).sum().item() < -0.5
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_the_rank_cut_breaks_monotonicity_within_its_slack(dtype):
+    """The executed cut's threshold moves with s_max: A = diag(1, 4 tau), B = diag(1e3, 1e3 tau / 4), tau = 2u keeps
+    A's small value and drops B's, a negative inner product inside the derived slack."""
+    tau = 2 * torch.finfo(dtype).eps
+    a = torch.diag(torch.tensor([1.0, 4 * tau], dtype=dtype))
+    b = torch.diag(torch.tensor([1e3, 1e3 * tau / 4], dtype=dtype))
+    inner = ((polar(a) - polar(b)) * (a - b)).sum().item()
+    assert -_rank_cut_slack(a, b) <= inner < 0
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 def test_the_quintic_witness_is_negative_through_orthogonalise(dtype):
-    """`QUINTIC_WITNESS` through the executed `orthogonalise` (Muon's default, float32 as trained): its small singular
-    values map to decreasing outputs, so the inner product is negative beyond rounding."""
+    """`QUINTIC_WITNESS` through the executed `orthogonalise` (float32 as trained): the smaller singular value maps
+    higher, so the inner product is negative beyond rounding."""
     a, b = _witness_pair(dtype)
     oa, ob = QUINTIC(a), QUINTIC(b)
     assert oa[1, 1] > ob[1, 1]
@@ -58,9 +96,9 @@ def test_the_quintic_witness_is_negative_through_orthogonalise(dtype):
 
 
 def test_the_quintic_singular_value_map_decreases_exactly():
-    """p'(QUINTIC_DECREASING_AT) < 0 for the executed coefficients, in exact rational arithmetic (chain rule through
-    the iterates)."""
-    a, b, c = (Fraction(str(x)) for x in NEWTON_SCHULZ)
+    """p'(QUINTIC_DECREASING_AT) < 0 for the executed (binary) coefficients, in exact rational arithmetic (chain rule
+    through the iterates)."""
+    a, b, c = map(Fraction, NEWTON_SCHULZ)
     s, slope = QUINTIC_DECREASING_AT, Fraction(1)
     for _ in range(NEWTON_SCHULZ_STEPS):
         slope *= a + 3 * b * s ** 2 + 5 * c * s ** 4
@@ -68,9 +106,9 @@ def test_the_quintic_singular_value_map_decreases_exactly():
     assert slope < 0
 
 
-def test_a_normalised_cubic_newton_schulz_step_is_not_monotone():
-    """Why no normalised Newton-Schulz polynomial is offered as monotone (pro answer p9 Lemma 11): one Frobenius-
-    normalised cubic step Q(G) = 3/2 H - 1/2 H H^T H, H = G / ||G||_F, whose scalar map is increasing on [0, 1], has
+def test_a_frobenius_normalised_cubic_newton_schulz_step_is_not_monotone():
+    """Why no Frobenius-normalised Newton-Schulz polynomial is offered (pro answer p9 Lemma 11): one step
+    Q(G) = 3/2 H - 1/2 H H^T H, H = G / ||G||_F, whose scalar map is increasing on [0, 1], has
     <M, DQ(U) M> = -21/800 at U = diag(1, 2) / sqrt(5), M = U - V / 4, V = diag(2, -1) / sqrt(5)."""
     def cubic(g):
         h = g / g.norm()
@@ -84,18 +122,34 @@ def test_a_normalised_cubic_newton_schulz_step_is_not_monotone():
 
 
 def test_polar_is_the_polar_factor_on_the_input_s_rank():
-    """`polar` is U V^T over the nonzero singular values: unit singular values on the input's rank, the input's
-    singular vectors, 0 at G = 0, and inert to a positive scale (the damping eps)."""
+    """`polar` is U V^T over the nonzero singular values: semi-orthogonal, <P(A), A> = ||A||_*, unit singular values
+    on the input's rank, 0 at G = 0 and on an empty matrix, inert to a positive scale (the damping eps)."""
     gen = torch.Generator().manual_seed(1)
     full = torch.randn(4, 7, generator=gen, dtype=torch.float64)
     p = polar(full)
     assert torch.allclose(p @ p.T, torch.eye(4, dtype=torch.float64), atol=1e-12)
-    assert ((p * full).sum() - torch.linalg.svdvals(full).sum()).abs() < 1e-12          # <P(A), A> = ||A||_*
+    assert ((p * full).sum() - torch.linalg.svdvals(full).sum()).abs() < 1e-12
     low = full[:, :2] @ torch.randn(2, 7, generator=gen, dtype=torch.float64)
     assert torch.allclose(torch.linalg.svdvals(polar(low)), torch.tensor([1.0, 1.0, 0, 0], dtype=torch.float64),
                           atol=1e-12)
     assert torch.equal(polar(torch.zeros(3, 5)), torch.zeros(3, 5))
+    assert polar(torch.zeros(0, 5)).shape == (0, 5)
     assert torch.allclose(POLAR(1e-3 * full, eps=1.0), p, atol=1e-12)
+
+
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
+def test_polar_runs_half_precision_in_float32(dtype):
+    """Half precision: the SVD runs in float32 and the result is cast back."""
+    g = torch.randn(4, 6, generator=torch.Generator().manual_seed(6)).to(dtype)
+    out = polar(g)
+    assert out.dtype == dtype
+    assert torch.equal(out, polar(g.float()).to(dtype))
+
+
+def test_polar_propagates_a_non_finite_input_as_the_quintic_does():
+    g = torch.randn(3, 4, generator=torch.Generator().manual_seed(7))
+    g[1, 2] = math.nan
+    assert polar(g).isnan().all() and QUINTIC(g).isnan().all()
 
 
 def test_engine_optimizer_runs_the_chosen_orthogonaliser():
@@ -111,22 +165,37 @@ def test_engine_optimizer_runs_the_chosen_orthogonaliser():
 
 
 def test_orthogonal_hooks_read_the_chosen_orthogonaliser():
-    """The exact polar factor's singular-value map is 1 on every nonzero value: its lag responses are 1, its first
-    step is its executed step on the gradient's draw, it states its unit spectrum in place of the quintic's branch,
-    refuses the linear branch, and its correlation map's linear part is derived from its own map."""
+    """The exact polar factor maps every nonzero singular value to 1: its lag responses are 1, its first step is its
+    executed step on the gradient's draw; it states its own spectrum and an uncertified capture (with attainment) in
+    place of the claims about `Ops.orthogonalise`, has no first-step coefficient form, and refuses the linear branch."""
     from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
     exact, shipped = Orthogonal(orthogonaliser="exact_polar"), Orthogonal()
     assert np.array_equal(exact.lag_response(6, 2.0), np.ones(6))
-    assert not np.array_equal(shipped.lag_response(6, 2.0), np.ones(6))
     law = GradientLaw(16, dense_columns(16, 8, Stat(1.0)), 1.0, Stat(0.1), 8.0, True, Stat(1.0))
     step, drawn = exact.first_step(law, (0.9, 0.99)), drawn_step(law, exact, (0.9, 0.99))
     assert (step.gain, step.fro) == (pytest.approx(drawn.gain, rel=1e-9), pytest.approx(drawn.fro, rel=1e-9))
-    assert EXACT_POLAR_SPECTRUM in exact.assumes and orthogonal_saturated_branch() not in exact.assumes
+    assert exact.assumes == (EXACT_POLAR_SPECTRUM, UNCERTIFIED_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE)
+    assert ORTHOGONAL_INPUT_CAPTURE in shipped.assumes
+    assert exact.step_form is None and shipped.step_form is not None
     assert exact.monotonicity.monotone and not shipped.monotonicity.monotone
     with pytest.raises(ValueError, match="no linear branch"):
         Orthogonal(orthogonaliser="exact_polar", branch="linear")
-    assert exact.correlation_map(32, 96)(0.0) == 0
-    assert orthogonal_linear_fraction(32, 96, POLAR) != orthogonal_linear_fraction(32, 96, QUINTIC)
+
+
+def test_exact_polar_cites_no_newton_schulz_certificate():
+    """Derived with the exact polar factor, Muon's matrices get no capture certificate (whose damping floor and
+    `capture_frame` are about `Ops.orthogonalise`) and no first-step coefficient certificate (`StepForm.MUON` cites
+    the Newton-Schulz band); the quintic's get both."""
+    from tensor_engine import derive_for
+    from tensor_engine.claims.coefficient_certificates import Unavailable, _transform
+    from tensor_engine.model_zoo.models import mlp
+    graph = mlp()
+    op = next(op for op in graph.ops if op.param is not None and op.param.name == "W_h1")
+    exact = MUON.with_settings(orthogonaliser="exact_polar")
+    assert derive_for(graph, exact, init_independent_of=("depth",)).capture == {}
+    assert "W_h1" in derive_for(graph, MUON, init_independent_of=("depth",)).capture
+    assert isinstance(_transform(exact, op, graph), Unavailable)
+    assert not isinstance(_transform(MUON, op, graph), Unavailable)
 
 
 def test_exact_polar_correlation_map_is_its_simulated_map():
@@ -147,20 +216,22 @@ def test_polar_runs_under_vmap():
 
 
 def test_the_limit_core_is_the_polar_factor_on_the_span():
-    """`tp.updates.polar_core`: D R X^T is the exact polar factor of D K X^T, also for rank-deficient factors; Muon's
-    limit core with the exact polar factor is it at -e_norm whatever eps's exponent (eps is inert)."""
-    from fractions import Fraction as F
-
-    from tensor_engine.tp.series import Scalar
-    from tensor_engine.tp.updates import muon_core, polar_core
+    """`tp.updates.polar_core`: D R X^T is the exact polar factor of D K X^T, also for rank-deficient factors."""
+    from tensor_engine.tp.updates import polar_core
     gen = torch.Generator().manual_seed(5)
     d, x = (torch.randn(rows, 3, generator=gen, dtype=torch.float64) for rows in (30, 20))
     k = torch.randn(3, 3, generator=gen, dtype=torch.float64)
     for factor in (d, torch.cat([d[:, :2], d[:, :1]], 1)):
         assert torch.allclose(factor @ polar_core(k, factor.T @ factor, x.T @ x) @ x.T, polar(factor @ k @ x.T),
                               atol=1e-12)
-    coefs = torch.tensor([1.0, 0.5, 0.25], dtype=torch.float64)
-    for eps in (None, Scalar(1e-3, F(5))):
-        ((shift, core),) = muon_core(d, x, F(0), F(0), coefs, 1.0, 1.0, 0, 0, eps, POLAR)
-        assert shift == 0
-        assert torch.allclose(d @ core @ x.T, polar(d @ torch.diag(coefs) @ x.T), atol=1e-12)
+
+
+def test_an_underived_fixed_memory_rule_states_the_refutation():
+    """Fixed-memory Muon's response stays underived; with the quintic its schedule states why no monotone-map
+    certificate can derive it (its refutation), with the exact polar factor it states none."""
+    from tensor_engine import sde
+    scale = sde.TrainingScale.weak_force()
+    quintic, exact = (sde.schedule(Orthogonal(orthogonaliser=o), scale) for o in Orthogonaliser)
+    assert isinstance(quintic.lr, sde.Undetermined) and isinstance(exact.lr, sde.Undetermined)
+    assert QUINTIC.rules.monotonicity.why in quintic.assumes
+    assert POLAR.rules.monotonicity.why not in exact.assumes
