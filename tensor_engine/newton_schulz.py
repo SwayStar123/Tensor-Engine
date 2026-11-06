@@ -38,6 +38,7 @@ import numpy as np
 
 from .assumptions import Choice, Monotonicity, Stated
 from .claims.updates import NEWTON_SCHULZ_BAND
+from .grades import Expression, Polynomial
 
 NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic: s -> a s + b s^3 + c s^5 per singular value
 NEWTON_SCHULZ_STEPS = 5
@@ -163,7 +164,19 @@ EXACT_POLAR_SPECTRUM = Stated(
     "The exact polar factor (`newton_schulz.polar`) has unit singular values on every direction of its input above "
     "the float rank tolerance: ||P(G)||_F^2 = rank G and <G, P(G)> = ||G||_*, exactly, with no flat-spectrum or "
     "saturation premise and no linear branch; the counted rank r = min(R, fan_in, fan_out) is G's rank. The damping "
-    "eps is inert (P(c G) = P(G) for c > 0), so its derived exponent sets nothing the step reads.")
+    "eps is inert (P(c G) = P(G) for c > 0): undamped, no eps is derived.")
+
+
+def _quintic_record(seed: Expression) -> Polynomial:
+    """`orthogonalise`'s iteration on ``seed``, recorded literally (`grades`): x -> a x + b (x x^T) x + c (x x^T)^2 x,
+    of odd degrees 1, 3, 5, ``NEWTON_SCHULZ_STEPS`` times. Not homogeneous on a raw seed of nonzero grade; on a
+    normalised one, grade 0, which does not make its response nonzero or positive."""
+    return Polynomial(seed, tuple(2 * i + 1 for i, c in enumerate(NEWTON_SCHULZ) if c), NEWTON_SCHULZ_STEPS)
+
+
+def _polar_record(seed: Expression) -> Expression:
+    """P(x) = P(x / ||x||): the normalised seed's grade, 0 whatever the input, undamped."""
+    return seed
 
 
 def _quintic_first_step(law):
@@ -184,6 +197,7 @@ class OrthogonaliserRules:
     monotonicity: Monotonicity
     higher_chaos: tuple             # its tabulated normalised higher-chaos part h (`correlation_map`)
     first_step: Callable            # law -> its first step (`calculus.Transform.first_step`)
+    record: Callable                # normalised seed -> its step's grade record (`grades`, `calculus.Transform.output`)
     # the claims about the Lean `Ops.orthogonalise` (Newton-Schulz band and spectral claims, capture certificate,
     # first-step coefficient certificates) are about its op
     proved_op: bool
@@ -216,10 +230,10 @@ class Orthogonaliser(Choice):
 RULES = {
     Orthogonaliser.NEWTON_SCHULZ: OrthogonaliserRules(
         lambda g, eps: orthogonalise(g, eps=eps), newton_schulz_polynomial, QUINTIC_MONOTONICITY, ORTHOGONAL_HIGHER,
-        _quintic_first_step, proved_op=True, linear_branch=True, eps_inert=False),
+        _quintic_first_step, _quintic_record, proved_op=True, linear_branch=True, eps_inert=False),
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
         lambda g, eps: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY, POLAR_HIGHER,
-        _polar_first_step, proved_op=False, linear_branch=False, eps_inert=True),
+        _polar_first_step, _polar_record, proved_op=False, linear_branch=False, eps_inert=True),
 }
 
 

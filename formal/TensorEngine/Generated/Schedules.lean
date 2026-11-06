@@ -43,7 +43,7 @@ def sde_moment_candidate_scaling : Prop :=
 
 /-- A transform's declared homogeneity is evaluated by adding its already-multiplied first- and second-moment contributions. Exponent reading: response = first_contribution + second_contribution. Passing the products as inputs keeps this claim linear in exponents.
     Used by: sde.schedule (u = p_a a + p_b b and co-scaled damping = q_a a + q_b b, with a the executed first moment's scale: times its filter's gain, heavy ball's partial sum, `sde._filter_gain`).
-    Read by (generated): sde.schedule. -/
+    Read by (generated): sde._shared_damping, sde.schedule. -/
 def sde_transform_response_identity : Prop :=
   ∀ (x y : ℝ), Real.exp (x + y) = Real.exp x * Real.exp y
 

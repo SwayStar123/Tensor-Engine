@@ -11,10 +11,11 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
                            NO_JOINT_DRIFT_DIFFUSION_SCALING, SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
 from tensor_engine import calculus
-from tensor_engine.calculus import (Chain, Elementwise, Grafted, Identity, MemoryClass, MemoryClocks, Momentum,
-                                    Orthogonal, TransformRuleData, executed_transforms, transform_rule_data)
+from tensor_engine.calculus import (MOMENTUM, Chain, Elementwise, Grafted, Identity, MemoryClass, MemoryClocks,
+                                    Momentum, Orthogonal, TransformRuleData, executed_transforms, transform_rule_data)
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
+from tensor_engine.grades import CONSTANT, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FILTERED_RMS,
@@ -221,8 +222,7 @@ def test_declared_post_filter_response_gives_middle_memory_closed_form():
     mean_response = (h - delta) * Fraction(1, 2)
     covariance = -delta
     base = Identity()
-    data = TransformRuleData(base, MemoryClass.SLOW, (0, 0), None, False, 0, False,
-                             MemoryClocks(delta, delta))
+    data = TransformRuleData(base, MemoryClass.SLOW, CONSTANT, None, False, True, False, MemoryClocks(delta, delta))
     result = schedule(data, ranged(stationary_mean_response=mean_response,
                                    integrated_covariance=covariance))
     assert result.lr == (h + delta) * Fraction(1, 2)
@@ -277,8 +277,7 @@ def test_declared_clocks_scale_only_with_batch_and_tokens():
 def test_declared_clocks_must_match_memory_class(memory, clocks):
     h = Mono.of(batch=1, tokens=-1)
     base = Elementwise()
-    data = TransformRuleData(base, memory, base.output_homogeneity, base.damping_homogeneity, True,
-                             base.stationary_response_degree, True, clocks(h))
+    data = TransformRuleData(base, memory, base.output, base.damping, True, base.centred_response, True, clocks(h))
     with pytest.raises(ValueError, match="contradicts"):
         schedule(data, ranged(stationary_mean_response=Mono(), integrated_covariance=Mono()))
 
@@ -776,18 +775,16 @@ def test_offset_certificate_inputs_are_nonnegative(field):
     TrainingScale(innovations=None, **{field: 0})
 
 
-@pytest.mark.parametrize("damping", [(1, 0), (0, 1)])
-def test_damping_homogeneity_uses_declared_filter_moment_scales(damping):
+@pytest.mark.parametrize("damping", [Grade(first=1), Grade(second=1)], ids=str)
+def test_damping_grade_uses_declared_filter_moment_scales(damping):
     scale = ranged(Mono.of(tokens="-1/2"))
     a, b, _, error = scale.moments()
     assert error is None and a != b
-    base = Elementwise()
-    common = dict(transform=base, output_homogeneity=base.output_homogeneity,
-                  damping_homogeneity=damping, second_moment_normalised=True,
-                  stationary_response_degree=base.stationary_response_degree, entrywise=True)
-    slow = schedule(TransformRuleData(memory_class=MemoryClass.SLOW, **common), scale)
-    fixed = schedule(TransformRuleData(memory_class=MemoryClass.FIXED, **common), scale)
-    assert slow.eps == (a if damping == (1, 0) else b)
+    damped = State("d", damping)
+    records = dict(output=MOMENTUM / damped, damping=(damped,))     # m over the damped quantity
+    slow = schedule(transform_rule_data(Elementwise(), memory_class=MemoryClass.SLOW, **records), scale)
+    fixed = schedule(transform_rule_data(Elementwise(), memory_class=MemoryClass.FIXED, **records), scale)
+    assert slow.eps == (a if damping.first else b)
     assert fixed.eps == b
 
 
@@ -920,7 +917,7 @@ def _geometric(transform) -> bool:
 
 # every executed transform whose step scales with one geometric first-moment filter (the flag sets `sde._filter_gain`),
 # plus grafts, whose scale is the norm's (a mixture's flag is its inner's: docs/todo.md)
-SCALED = [t for t in executed_transforms() if t.output_homogeneity[0] and _geometric(t)] + [
+SCALED = [t for t in executed_transforms() if t.output.grade.first and _geometric(t)] + [
     Grafted(Elementwise(), Elementwise()), Grafted(Identity(), Elementwise())]
 
 
