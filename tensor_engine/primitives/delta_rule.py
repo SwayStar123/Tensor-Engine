@@ -54,7 +54,7 @@ EFFECTIVE_MEMORY = Stated(
     "a decay or an erasure bounds the delta rule's state to the op's ``memory`` past positions, a given scaling, not "
     "derived (default fixed: a decay bounded away from 1, as certified for ``bounded_decay``, or an erasure with beta "
     "and ||k|| each Theta(1), forgetting random keys in ~ dk / (beta ||k||^2) steps). The decay is read as Theta(1); a "
-    "decay -> 0 shortens the memory, making the rule an over-estimate. With neither the memory is the sequence, exact",
+    "decay -> 0 shortens the memory, making the rule an over-estimate",
     consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(

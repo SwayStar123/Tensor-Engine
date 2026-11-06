@@ -51,6 +51,7 @@ def test_undecayed_unerased_scan_memory_is_the_sequence():
     default, explicit = (derive_for(_linear_attention(m), ADAM) for m in (None, Mono.of(seq=1)))
     assert (default.params["W_v"].sigma, default.params["W_v"].mu) == (explicit.params["W_v"].sigma,
                                                                        explicit.params["W_v"].mu)
+    assert "effective memory" not in {s.name for s in default.stated}
 
 
 def test_undecayed_unerased_scan_refuses_a_memory_other_than_the_sequence():
