@@ -68,28 +68,56 @@ minimum is at an edge. Seeds: seed 1 runs the full grid; seeds 2 and 3 run the b
 
 - **W and L** use a fixed B = 256 and fixed tokens D_W per variant, so they test pure width / depth transfer.
 - **T:** the engine transfers width, depth, batch and duration at once from P.
-- **Target runs:**
-  - Engine: 3 seeds at the P optimum.
+- **Target runs** (n per architecture: the power rule of "Paired verdicts"):
+  - Engine: seeds 1..n at the P optimum.
   - Tuned SP: 5 grid points × 1 seed, centred on the extrapolation of the SP optima in W (a linear fit of log₂ lr*
-    vs log₂ non-embedding params), then 2 more seeds at its best point.
+    vs log₂ non-embedding params), then seeds 2..n at its best point.
   - SP-transfer (P's SP optimum): 1 seed.
   - μP-transfer: 1 seed.
-- **β control (pre-registered):** one Engine run at the target, seed 1, identical to the headline Engine run except
-  that every group's betas are held at the proxy values (0.9, 0.95). The headline Engine arm keeps the derived
-  betas whatever this control shows. The control is reported next to it.
+- **β control (pre-registered):** Engine runs at the target, seeds 1..n (paired with the Engine's), identical to the
+  headline Engine runs except that every group's betas are held at the proxy values (0.9, 0.95). The headline Engine
+  arm keeps the derived betas whatever this control shows. The control is reported next to it.
 
 ## Deliverables and analysis
 
 - **(a)** Val loss vs log₂ lr per width / depth / duration for each arm.
   - Optimum location: a parabola fit in log₂ lr over the best point ± 1 (seeds averaged).
   - Drift slope per arm: the least-squares slope of the optimum location vs log₂ width (or log₂ depth).
-- **(b)** Test loss at the target: Engine (3-seed mean and range) vs tuned SP (3 seeds), SP-transfer, μP-transfer and
-  the β control.
+- **(b)** Test loss at the target: Engine (n-seed mean) vs tuned SP, SP-transfer, μP-transfer and the β control;
+  against tuned SP and the β control, the paired mean gap with its two one-sided 95% bounds and the verdict.
 - **(c)** Tuning GPU-hours per arm. For the transfer arms this is the P sweep; for tuned SP it is the target sweep.
   Landscapes are evidence, not tuning, and are counted for no arm.
-- **Claim rule:** "Engine matches tuned SP" iff the gap between the 3-seed means is within the larger of the two
-  3-seed ranges. Otherwise the sign and size of the gap are reported.
+- **Claim rule:** "Engine matches tuned SP" iff the TOST of "Paired verdicts" shows the Engine's test loss
+  equivalent to tuned SP's within Δ, at seeds 1..n. Otherwise the sign and size of the paired gap are reported.
 - A diverged run counts as loss = ∞.
+
+### Paired verdicts
+
+`paired.py`. Every verdict comparing two arms runs on their per-seed differences, at a registered tolerance Δ.
+- **Pairing.** Every release arm seeds its init (`torch.manual_seed`) and data order (`Order`) from the run's seed, so
+  two arms' runs with the same seed share the data order exactly. The init pairing is approximate: different arms
+  draw from the same RNG stream at different scales. bf16 non-determinism makes even a rerun of one seed a nearly
+  independent draw ("Where σ comes from", σ_prec), so the pairing correlation may be small. Compared arms must have the
+  same seeds.
+- **Tests,** each at 0.05: non-inferiority (one-sided paired t: mean difference ≥ Δ rejected) for the one-sided uses;
+  TOST (both one-sided tests: the 90% interval inside (−Δ, Δ)) for "matches". Normal differences are assumed.
+- **Δ = κ̂_E h²/8** per architecture. The half-octave grid leaves a grid-tuned point up to h/2 from its optimum, costing
+  up to κh²/8 ("Noise floor and power"). A gap below that is one two perfectly tuned arms can show by grid placement
+  alone, so no smaller Δ is meaningful; a larger one would be a choice, not derived. κ̂_E = 2a of the seed-averaged
+  parabola over the best ± 1 of P's Engine curve (μP gauge, val loss), measured in Stage 2 before any target run.
+- **Seed count n** per architecture: the smallest n ≥ 2 at which TOST has power ≥ 0.95 at a true difference 0 (the same
+  rule and power as gate 1a.1's; it bounds non-inferiority's power at 0 from below), with spread σ̂_d = √2·max(σ̂_E,
+  σ̂_SP). σ̂² per arm: the across-seed sample variance pooled over P's best ± 1 lrs (seeds 1..3 at each), seed shift
+  included; √2 assumes no pairing correlation, conservative when it is ≥ 0.
+- **Proxy to target (assumption, stated):** Δ and n come from P's val loss; the target verdicts use test loss at T.
+  κ carries over by the transfer assumption itself; σ does for SP, and shrinks with width for the Engine (σ_init), so
+  n is conservative there. One Δ per architecture serves both exploratory gauges (from the μP gauge's curve).
+- **Undetermined:** no positive κ̂_E (or no interior minimum) gives no Δ, and a zero or non-finite spread no n; the
+  verdicts needing them FAIL and the target phase is not generated.
+- **Divergence** (loss ∞): a diverged seed of the tested arm fails both tests; a seed where only the reference
+  diverged passes non-inferiority and fails TOST.
+- **Winner's curse:** tuned SP's seed 1 at its best point is the minimum of its grid, biased toward SP; conservative
+  for both tests.
 
 ## Noise floor and power (derived; changes no arm, gate, grid or seed count)
 
@@ -113,10 +141,26 @@ tilt, which is a real per-seed optimum shift). r = σ/(κh²) is the noise over 
   r = 0.25 / 0.5 / 0.75 / 1: P(range > 0.75) = 0 / 1–4 % / 14–19 % / 33–36 %, P(|slope| > 0.25) =
   0 / 0.3 % / 3 % / 8 %. **At r ≳ 0.75 the 3 pre-registered seeds make gate 2.1 fail by noise alone** in about
   1 of 3 pilots (two architectures); the decision is the user's.
-- **Claim rule** (gate 2.3 is its one-sided form): "match" iff |mean gap| ≤ larger 3-seed range, E[range₃] = 1.69σ.
-  P(match) at a true gap δ = 0 / 1 / 2 / 3 / 4 σ: 0.95 / 0.85 / 0.55 / 0.24 / 0.06 (s = 3);
-  1.00 / 1.00 / 0.98 / 0.73 / 0.27 (s = 10). The rule cannot resolve δ ≲ 3σ, and **more seeds make it more
-  lenient** (E[range_s] grows with s), so no seed count fixes it; a standard-error rule would. Decision for the user.
+- **Former claim rule:** "match" iff |mean gap| ≤ larger 3-seed range. P(match) at a true gap δ = 0 / 1 / 2 / 3 /
+  4 σ: 0.95 / 0.85 / 0.55 / 0.24 / 0.06 (s = 3); 1.00 / 1.00 / 0.98 / 0.73 / 0.27 (s = 10): more seeds made it more
+  lenient. Replaced by "Paired verdicts" (change log 2026-11-06).
+- **Seed count of the paired verdicts.** With σ_d = √2σ, Δ/σ_d = 1/(8√2 r), and the power rule (`paired.seed_count`)
+  gives:
+
+  | r | 0.05 | 0.1 | 0.25 | 0.5 | 0.75 | 1 |
+  |---|---|---|---|---|---|---|
+  | n | 6 | 19 | 106 | 418 | 937 | 1665 |
+  | T multiplier (3n + 6)/13 | 1.85 | 4.85 | 24.9 | 96.9 | 217 | 385 |
+  | T GPU-h small / medium | 295 / 3.9k | 775 / 10k | 4.0k / 53k | 16k / 205k | 35k / 459k | 62k / 815k |
+  | T GPU-h large | 15k | 40k | 207k | 805k | 1.8M | 3.2M |
+  | DeepSeek exploratory extra GPU-h | 11 | 60 | 389 | 1.6k | 3.5k | 6.3k |
+
+  Per architecture the T column counts 5 SP grid + 2 SP seeds + 3 Engine + 1 β control + 2 transfer = 13 equal-cost
+  runs, now 5 + (n − 1) + n + n + 2 = 3n + 6 (the same n for both architectures; T figures 160 / 2118 / 8310 incl.
+  β control, no contingency). The exploratory extra is 3 arms × 2 gauges × (n − 3) P-shape runs at 68/108 GPU-h each.
+  **At r ≳ 0.25 the target budget grows by an order of magnitude or more.** That is the price of resolving the grid's
+  own resolution κh²/8. Accepting it, or registering a wider Δ with a source, is the user's decision, taken through
+  `ACCEPT_SEEDS` before the target phase. The Compute table's totals still assume 3 seeds.
 - **Blur of a measured optimum in loss.** Excess loss κ·E(x̂ − x*)²/2 = σ·SE²/(2rh²): ≈ 0.18 σ·r at s = 3, so
   misplacing the lr by its own noise costs < σ for r ≤ 1. The Engine target uses P's seed-1 grid argmin
   (`sweep.proxy_lr`), not the fitted optimum: quantisation alone costs ≤ κh²/8 = σ/(8r).
@@ -153,13 +197,13 @@ data, tokenizer and tokens per parameter.
 **Theory status.** The engine does not imply this. It fixes exponents only.
 - Each group's O(1) constant depends on the model and the data. These generally differ between architectures, and
   some DeepSeek groups have no Llama counterpart.
-- Pre-registered expectation (H0): the transferred constants lose to DeepSeek's own by more than seed noise, and at
+- Pre-registered expectation (H0): the transferred constants lose to DeepSeek's own by more than Δ, and at
   least one role's optimum shifts by ≥ 1 octave.
 - Stated hypothesis (H1, the u-μP intuition): under the unit-scaling gauge (`UnitInit`), the per-role optima are
   closer across the two architectures than under the μP gauge.
 
 Each outcome is informative:
-- (b) or (c) within seed noise of (a) is evidence that this pair of tasks shares its constants.
+- (b) or (c) non-inferior to (a) within Δ is evidence that this pair of tasks shares its constants.
 - A gap measures how far constants are architecture-specific, and how much of that one scalar absorbs.
 
 **Roles** come from the traced engine graph, never from names. A parameter's role is read from its engine dims and
@@ -185,20 +229,20 @@ in the unit gauge.
 2. Per-role scans per architecture, at its own global optimum: one coordinate pass over roles in the fixed order in,
    hidden, write, out, vector. Each pass is m_r ∈ {¼, ½, 1, 2, 4}, seed 1, with the roles already scanned held at
    their fitted optima (parabola over the best point ± 1, rounded to half-octaves). The resulting vector m*, plus
-   the global optimum, is that architecture's constants. Runs at m* use 3 seeds.
+   the global optimum, is that architecture's constants. Runs at m* use 3 seeds (DeepSeek's: n_ds, below).
 3. Arms on DeepSeek P:
    - (a) DeepSeek's own constants.
    - (b) Llama's global base lr and Llama's m*, applied zero-shot to the matched roles.
-   - (c) Llama's m* with the global base lr re-tuned on DeepSeek: a 7-point grid, then seeds 2 and 3 at its best.
-   - (a), (b) and the best of (c) use 3 seeds.
+   - (c) Llama's m* with the global base lr re-tuned on DeepSeek: a 7-point grid, then seeds 2..n_ds at its best.
+   - (a), (b) and the best of (c) use seeds 1..n_ds, n_ds DeepSeek's count ("Paired verdicts").
    - (d) Theory-converted constants: the recipe of `docs/research/cross_arch_conversion.md` §6, μP gauge only,
      specified below. It is pre-registered here before any exploratory run.
 4. Report:
-   - the gaps (b − a) and (c − a), with the 3-seed ranges;
+   - the paired gaps (b − a) and (c − a) in val loss, with their TOST verdicts at DeepSeek's Δ;
    - per role, the optimum shift log₂(m*_DeepSeek / m*_Llama) in octaves;
    - the H1 comparison: the sum over roles of |shift| in each gauge.
-5. If (b) or (c) is within the larger 3-seed range of (a), in either gauge, run one DeepSeek target-scale run (T
-   shape, seed 1) with the transferred constants, next to the Engine DeepSeek target run. This runs in Stage 3 for
+5. If (b) or (c) is non-inferior to (a) within DeepSeek's Δ in val loss, seeds 1..n_ds, in either gauge, run one
+   DeepSeek target-scale run (T shape, seed 1) with the transferred constants, next to the Engine DeepSeek target run. This runs in Stage 3 for
    MEDIUM.
 
 **Arm (d): theory-converted constants** (`docs/research/cross_arch_conversion.md` §2 and §6; its JUPITER statements
@@ -298,8 +342,8 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 |---|---|---|---|
 | 2.1 engine optimum fixed | Engine's fitted optimum over W widths 256 to 2048 (Llama and DeepSeek): range ≤ 0.75 octaves, and the drift slope magnitude ≤ 0.25 octaves per width doubling. SP's drift slope < 0 (lr* falls with width). | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
 | 2.2 parity | SP Llama with d 768, L 12, B 512, lr 6e-4, warmup 715 steps, 10B tokens (build-nanogpt's GPT-2-124M settings) reaches a test loss below the OpenAI GPT-2 124M checkpoint's loss on our test split. build-nanogpt's 124M run passes that checkpoint within 10B FineWeb-Edu tokens; the margin is unpublished, so only the inequality is used. | `gpt2` checkpoint evaluated by `gpt2_reference.py` | stop; audit data / loss / loop |
-| 2.3 transfer | Engine's 3-seed mean test loss at the pilot target ≤ tuned SP's 3-seed mean + the larger of the two 3-seed ranges, for each architecture; FAIL if tuned SP diverged at every seed-1 target grid point (no baseline) | tuned SP | stop and diagnose before MEDIUM |
-| 2.4 β control | report the control − Engine gap. If the control is better by more than the Engine's seed range, flag it to the user before MEDIUM. The headline arm stays as pre-registered. | Engine headline run | decision for the user |
+| 2.3 transfer | per architecture, Engine's test loss at the pilot target non-inferior to tuned SP's within Δ, seeds 1..n ("Paired verdicts"); FAIL without Δ or n, or if tuned SP diverged at every seed-1 target grid point (no baseline) | tuned SP | stop and diagnose before MEDIUM |
+| 2.4 β control | report the paired control − Engine gap. FLAG to the user before MEDIUM unless the Engine is non-inferior to the control within Δ, seeds 1..n. The headline arm stays as pre-registered. | Engine headline runs | decision for the user |
 | 2.5 stability | no divergence at the best grid point or its neighbours in any seed, and every curve, exploratory (X) ones included, has an interior minimum after at most one 2-point extension (both its seed-1 best and its seed-averaged minimum) | — | widen / shift the grid for MEDIUM (logged) |
 
 Analysis and plots must run end to end on the pilot data.
@@ -320,6 +364,7 @@ Starts only after every Stage 2 gate passes and the user gives go.
 - **Tokens** = 20 × total params, embeddings and all experts included.
 - **Contingency:** +15% for grid extensions and failed or requeued jobs.
 - **Exploratory arm:** about 125 GPU-h in Stage 2 (including arm (d)) (pilot) for every variant, plus at most one DeepSeek T run in Stage 3. It is not in the totals below.
+- **Seeds:** the totals assume 3 target seeds; the paired verdicts' counts and their cost are in "Noise floor and power".
 
 | variant | D_W | d_L (Llama / DeepSeek) | T Llama | T DeepSeek | W | L | D | P | T (incl. β control) | total (+15%) | days on 32 GPUs |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -433,6 +478,13 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    (for a failed run, one whose `final.json` is neither finished nor diverged, delete `$RELEASE_ROOT/runs/<name>`;
    a run without `final.json` resumes from its checkpoint), `bash experiments/release/slurm/stage2.sh --retry`
    (`stage3.sh --retry`) resubmits the phase's missing runs.
+   The ladder also stops before the target phase until the derived seed counts ("Paired verdicts") are accepted: the
+   reason line names them; after reviewing the budget ("Noise floor and power"), write them, one line per
+   architecture, and rerun `stage2.sh --retry`. A count that later changes no longer matches and stops it again:
+
+   ```bash
+   printf 'llama <n>\ndeepseek <n>\n' > "$RELEASE_ROOT/ACCEPT_SEEDS"
+   ```
 
    ```bash
    bash experiments/release/slurm/stage2.sh
@@ -443,8 +495,8 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    ```
 
 9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 4000 GPU-h; ≥ 5.2 days on 32
-   GPUs, the Llama target ≈ 9 h per run on 4 nodes). Gate 2.4 reads FLAG when the β control beats the Engine by more
-   than its seed range; after reviewing it, record the row you accepted (a re-collect that changes it voids that):
+   GPUs, the Llama target ≈ 9 h per run on 4 nodes). Gate 2.4 reads FLAG unless the Engine is non-inferior to the β
+   control within Δ; after reviewing it, record the row you accepted (a re-collect that changes it voids that):
 
    ```bash
    grep '^| 2\.4 ' "$RELEASE_ROOT/collect/2/summary.md" > "$RELEASE_ROOT/ACCEPT_2.4"
@@ -657,3 +709,10 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   power: it is undetermined. Copy deviations that run out of sweeps unsettle the derivation (they capped silently at
   200). `coord.py --skip-conformance` runs a CPU check without module_conformance (refused for the gate): no check
   result, exit 1, its lines tagged with the run's kind. Arms, widths, levels and thresholds unchanged.
+- 2026-11-06, before any stage ran: the range rule ("match" iff |mean gap| ≤ the larger seed range; gates 2.3, 2.4,
+  exploratory step 5) is replaced by the paired tests of "Paired verdicts" at Δ = κ̂_E h²/8, with seed counts from
+  gate 1a.1's power rule, accepted by the user through `ACCEPT_SEEDS` before the target phase. Reason (external
+  review): an Engine worse by exactly 3 on every paired seed failed at 3 seeds, but two more seeds with the same
+  differences widened the ranges and flipped it to "match"; the rule was not calibrated against its null. Remains:
+  gate 2.1's range ≤ 0.75 octaves is a threshold on fitted optima across widths, not seed noise (uncalibrated, as
+  stated); arm (d) already uses standard-error rules.
