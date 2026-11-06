@@ -20,12 +20,19 @@ def _rms(rng, count, noise=NOISE):
     return (mean * np.exp(noise * rng.standard_normal((count, len(RATIOS))))).tolist()
 
 
+WIDTHS = [round(100 * r) for r in RATIOS]
+
+
+def _row(quantity, seeds):
+    """A gate row of the RMS ``seeds`` (per seed, at each of WIDTHS) with the gate's own low-side fit."""
+    return {"arm": "engine", "quantity": "forward", "tensor": quantity, "undetermined": None, "reported": False,
+            "slope_holds": True, "rms": {str(w): [s[i] for s in seeds] for i, w in enumerate(WIDTHS)},
+            "low_side": [coord.low_side(0.0, 2, [1.0], RATIOS, seeds)]}
+
+
 def _rows(rng, count, quantities=("x", "y")):
-    """A judged gate run at ``count`` seeds: one row per quantity, each with the gate's own low-side fit."""
-    rows = [{"arm": "engine", "quantity": "forward", "tensor": q, "undetermined": None, "reported": False,
-             "slope_holds": True, "low_side": [coord.low_side(0.0, 2, [1.0], RATIOS, _rms(rng, count))]}
-            for q in quantities]
-    return coord.judge(rows, 0)
+    """A judged gate run at ``count`` seeds: one row per quantity."""
+    return coord.judge([_row(q, _rms(rng, count)) for q in quantities], 0)
 
 
 def _count(rows):
@@ -49,38 +56,71 @@ def test_power_matches_monte_carlo_of_the_t_test(effect, n, level):
     assert abs(empirical - p) <= _bound(p, trials)
 
 
+def _t_count(a, spread, level):
+    """The smallest count >= 2 at which the t-test alone reaches POWER."""
+    return next(n for n in range(2, 10000) if seeds.power(a, spread, n, level) >= coord.POWER)
+
+
 def test_seed_count_predicts_the_gates_pass_rate():
     rng = np.random.default_rng(1)
     pilot = _rows(rng, 2000)
     n, effects = _count(pilot)
-    assert 5 <= n <= 10
     true = coord.low_side(0.0, 2, [1.0], RATIOS, _rms(rng, 20000))
     level = coord.test_level(len(effects))
-    for count in (n, n - 1):
+    spread = true["se"] * math.sqrt(true["df"] + 1)
+    t_count = _t_count(true["a"], spread, level)
+    assert 5 <= t_count <= n
+    for count in (t_count, t_count - 1):
         runs = 1500
         passes = [fit["t"] >= fit["threshold"] for _ in range(runs) for row in _rows(rng, count)
                   for fit in row["low_side"]]
-        p = seeds.power(true["a"], true["se"] * math.sqrt(true["df"] + 1), count, level)
+        p = seeds.power(true["a"], spread, count, level)
         assert abs(np.mean(passes) - p) <= _bound(p, len(passes))
-    assert seeds.power(true["a"], true["se"] * math.sqrt(true["df"] + 1), n, level) >= coord.POWER
 
 
-def test_seed_count_is_minimal_and_uses_the_gates_level():
+@pytest.mark.parametrize("count", [3, 6])
+def test_decay_power_matches_monte_carlo_of_the_lack_of_fit_f(count):
+    """`seeds.decay_power` predicts how often the gate's lack-of-fit F fails a row on its law times n^-DECAY, at the
+    pilot's noise (wide ratios, so the decay shows; drop 1/2: RMS^2 = a + b / r, the data's law)."""
+    rng = np.random.default_rng(4)
+    ratios = (1.0, 2.0, 4.0, 8.0)
+    law = np.sqrt(LAW_A + LAW_B / np.asarray(ratios))
+
+    def runs(n, decay):
+        return (law * np.asarray(ratios) ** -decay * np.exp(0.03 * rng.standard_normal((n, len(ratios))))).tolist()
+
+    pilot = runs(2000, 0.0)
+    fit = coord.low_side(0.0, 2, [0.5], ratios, pilot)
+    rms = {str(round(100 * r)): [s[i] for s in pilot] for i, r in enumerate(ratios)}
+    level = 0.01
+    p = seeds.decay_power(fit, rms, count, level)
+    assert 0.1 < p < 0.95
+    trials = 4000
+    fails = 0
+    for _ in range(trials):
+        f = coord.low_side(0.0, 2, [0.5], ratios, runs(count, coord.DECAY))
+        coord.fit_passes(f, level)
+        fails += f["F"] > f["F_threshold"]
+    assert abs(fails / trials - p) <= _bound(p, trials)
+
+
+def test_seed_count_is_minimal_in_both_powers_and_uses_the_gates_level():
     rng = np.random.default_rng(2)
     rows = _rows(rng, 30)
-    hard = coord.low_side(0.0, 2, [1.0], RATIOS, _rms(rng, 30, 0.08))
-    rows[1]["low_side"] = [hard]
+    rows[1] = _row("y", _rms(rng, 30, 0.08))
     coord.judge(rows, 0)
     level = coord.test_level(2)
     n, effects = seeds.seed_count(rows, level)
     assert n > 2
-    def lowest(count):
-        return min(seeds.power(f["a"], f["se"] * math.sqrt(f["df"] + 1), count, level)
-                   for row in rows for f in row["low_side"])
-    assert lowest(n) >= coord.POWER > lowest(n - 1)
-    assert [e["power"] for e in effects] == [seeds.power(e["a"], e["spread"], n, level) for e in effects]
-    assert [e["power_below"] for e in effects] == [seeds.power(e["a"], e["spread"], n - 1, level) for e in effects]
-    assert max(effects, key=lambda e: e["spread"] / e["a"])["tensor"] == "y"
+
+    def both(row, count):
+        f = row["low_side"][0]
+        return seeds.power(f["a"], f["se"] * math.sqrt(f["df"] + 1), count, level), seeds.decay_power(
+            f, row["rms"], count, level)
+
+    assert min(min(both(row, n)) for row in rows) >= coord.POWER > min(min(both(row, n - 1)) for row in rows)
+    assert [(e["power"], e["decay_power"]) for e in effects] == [both(row, n) for row in rows]
+    assert [e["power_below"] for e in effects] == [min(both(row, n - 1)) for row in rows]
 
 
 def test_refuses_a_nonpositive_effect_naming_the_row():

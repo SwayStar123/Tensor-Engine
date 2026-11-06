@@ -34,6 +34,8 @@ WIDTHS = (128, 256, 512, 1024, 2048)
 STEPS = 10    # PROTOCOL 1a.1
 PILOT_SEEDS = range(101, 104)    # PROTOCOL 1a.1: the pilot's seeds, disjoint from the gate's 1..count
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side t-test must reach at the seed count its pilot derives
+# PROTOCOL 1a.1: the slowest vanishing the low side must detect at that count, RMS ~ its law times n^-DECAY
+DECAY = 0.3
 ARMS = ("sp", "mup", "engine")
 ARCHS = ("llama", "deepseek")
 # PROTOCOL 1a.1: arms outside the theory's domain, whose rows resting on violated requirements are reported, not gated
@@ -221,8 +223,8 @@ def low_side(e, power, drops, ratios, seeds):
     """The law a row's crossovers declare (`row_law`, `law_drops`), RMS^power = a r^(power e) + sum_i b_i
     r^(power (e - drops_i)) with r the width over the base width, fitted per seed (``seeds``: per seed, the RMS at each
     ratio) by least squares relative to each width's seed mean (seed noise is multiplicative): a's mean, its standard
-    error over the seeds and their degrees of freedom; the lack-of-fit F of the law against the seeds' pure error with
-    its degrees of freedom (a decay the law cannot carry, e.g. one slower than its dropped terms but still vanishing,
+    error over the seeds and their degrees of freedom; the lack-of-fit F of the law against the seeds' pure error
+    (``noise``: its variance per seed and width) with its degrees of freedom (a decay the law cannot carry, e.g. one slower than its dropped terms but still vanishing,
     fails it); and the largest cosine between the leading term and another over the ratios (near 1: barely separable,
     which the standard error carries). Unidentifiable (a reason, not a fit) without more widths than terms (no fit to
     test) or with fewer than two seeds, or seeds that do not vary. A term the law omits (`law_drops`) biases a with its
@@ -251,7 +253,8 @@ def low_side(e, power, drops, ratios, seeds):
     fitted = terms @ np.linalg.lstsq(terms, np.ones(len(r)), rcond=None)[0]
     df_fit, df_pure = len(r) - len(exponents), ys.size - len(r)
     unit = terms / np.linalg.norm(terms, axis=0)
-    return {"law": law, "a": float(a.mean()), "se": se, "df": len(a) - 1,
+    return {"law": law, "power": power, "exponents": exponents, "a": float(a.mean()), "se": se, "df": len(a) - 1,
+            "noise": pure / df_pure,
             "F": float(len(a) * ((1 - fitted) ** 2).sum() / df_fit / (pure / df_pure)), "F_df": [df_fit, df_pure],
             "cosine": float(max(unit[:, 0] @ unit[:, i] for i in range(1, len(exponents))))}
 

@@ -6,9 +6,10 @@ import itertools
 import json
 import math
 from pathlib import Path
+import numpy as np
 from scipy import stats
 
-from .coord import PILOT_SEEDS, POWER, TOLERANCE, n_fits, on_gpu, test_level
+from .coord import DECAY, PILOT_SEEDS, POWER, TOLERANCE, n_fits, on_gpu, test_level
 
 
 def power(a, spread, seeds, level):
@@ -17,6 +18,21 @@ def power(a, spread, seeds, level):
     standard deviation ``spread``: the noncentral t's tail (normality is the approximation)."""
     df = seeds - 1
     return float(stats.nct.sf(stats.t.isf(level, df), df, math.sqrt(seeds) * a / spread))
+
+
+def decay_power(fit, rms, seeds, level):
+    """The probability that the low-side lack-of-fit F (`coord.low_side`) fails at ``seeds`` seeds a row on its pilot
+    law times n^-DECAY (``rms``: width -> the pilot's per-seed RMS; ``fit``: its pilot fit): the noncentral F with
+    noncentrality seeds |e|^2 / noise, e the residual of that curve's shape off the law, noise the pilot's (plugged in,
+    normality the approximation). The t-test on a may fire too, so this is a lower bound on detection."""
+    widths = sorted(rms, key=int)
+    r = np.array([int(w) for w in widths], dtype=float) / int(widths[0])
+    terms = r[:, None] ** np.array(fit["exponents"])
+    law = terms @ np.linalg.lstsq(terms, [np.mean(np.asarray(rms[w]) ** fit["power"]) for w in widths], rcond=None)[0]
+    shape = terms / (law * r ** (-DECAY * fit["power"]))[:, None]
+    e = 1 - shape @ np.linalg.lstsq(shape, np.ones(len(r)), rcond=None)[0]
+    df_fit, df_pure = fit["F_df"][0], (seeds - 1) * len(r)
+    return float(stats.ncf.sf(stats.f.isf(level, df_fit, df_pure), df_fit, df_pure, seeds * (e @ e) / fit["noise"]))
 
 
 def margin_power(spread, seeds, level, one_sided):
@@ -30,23 +46,27 @@ def margin_power(spread, seeds, level, one_sided):
 
 def seed_count(rows, level):
     """(the smallest seed count >= 2 at which every low-side fit of the pilot's ``rows`` (`coord.criteria`, judged)
-    reaches POWER at ``level``, with each fit's a and spread; None, with the reasons, where the pilot cannot support
-    it). The effect and spread are the pilot's a and its per-seed standard deviation. A pilot row undetermined other
+    reaches POWER at ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`), with each
+    fit's a, spread and powers; None, with the reasons, where the pilot cannot support it). The effect and spread are
+    the pilot's a and its per-seed standard deviation. A pilot row undetermined other
     than as reported, or with a <= 0 or a non-finite a or spread, leaves the count undetermined. Each effect records
     whether its row failed in the pilot (the slope check, the lack-of-fit F)."""
     reasons = [f"{row['arm']} {row['quantity']} {row['tensor']}: undetermined: {row['undetermined']}"
                for row in rows if row["undetermined"] and not row["reported"]]
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
     effects = [{"arm": row["arm"], "quantity": row["quantity"], "tensor": row["tensor"], "law": fit["law"],
-                "a": fit["a"], "spread": fit["se"] * math.sqrt(fit["df"] + 1),
+                "a": fit["a"], "spread": fit["se"] * math.sqrt(fit["df"] + 1), "fit": fit, "rms": row["rms"],
                 "fails_in_pilot": not row["slope_holds"] or fit["F"] > fit["F_threshold"]} for row, fit in fits]
     reasons += [f"{e['arm']} {e['quantity']} {e['tensor']}: a = {e['a']:.4g}, spread {e['spread']:.4g}"
                 for e in effects if not (e["a"] > 0 and 0 < e["spread"] < math.inf and e["a"] < math.inf)]
     if reasons or not fits:
         return None, reasons or ["the pilot has no low-side fit"]
 
+    def powers(e, seeds):
+        return power(e["a"], e["spread"], seeds, level), decay_power(e["fit"], e["rms"], seeds, level)
+
     def enough(seeds):
-        return min(power(e["a"], e["spread"], seeds, level) for e in effects) >= POWER
+        return min(min(powers(e, seeds)) for e in effects) >= POWER
 
     high = 2    # power rises with the seed count at a > 0: double, then bisect to the smallest
     while not enough(high):
@@ -57,8 +77,9 @@ def seed_count(rows, level):
         low, high = (low, middle) if enough(middle) else (middle, high)
     seeds = high
     for e in effects:
-        e["power"] = power(e["a"], e["spread"], seeds, level)
-        e["power_below"] = power(e["a"], e["spread"], seeds - 1, level) if seeds > 2 else None
+        e["power"], e["decay_power"] = powers(e, seeds)
+        e["power_below"] = min(powers(e, seeds - 1)) if seeds > 2 else None
+        del e["fit"], e["rms"]
     return seeds, effects
 
 
@@ -121,8 +142,8 @@ def main():
     for e in effects:
         below = "n/a" if e["power_below"] is None else f"{e['power_below']:.3f}"
         print(f"  {e['arm']:6s} {e['quantity']:7s} {e['tensor']:24s} a = {e['a']:.4g}, spread {e['spread']:.2g} "
-              f"(a/spread {e['a'] / e['spread']:.2f}): power {e['power']:.3f} at {seeds} seeds, {below} at "
-              f"{seeds - 1}" + ("; FAILS in the pilot (slope check or lack-of-fit F)"
+              f"(a/spread {e['a'] / e['spread']:.2f}): power {e['power']:.3f}, against n^-{DECAY} "
+              f"{e['decay_power']:.3f} at {seeds} seeds, {below} at {seeds - 1}" + ("; FAILS in the pilot (slope check or lack-of-fit F)"
                                 if e["fails_in_pilot"] else ""))
     if conformance is None:
         print(f"{pilot['arch']}: the pilot skipped module_conformance: no conformance seed count")
