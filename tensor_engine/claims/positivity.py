@@ -615,16 +615,18 @@ EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher", "fresh_we
 #   (parameter gradient).
 # * source: the claim whose term the rule returns, or "passthrough" for a term built from the rule's inputs alone (no
 #   claim: [x], [dx], [g], a parameter's own update mu, x + factor). A term built from a helper gain (`update_gains`,
-#   `sum_gains`, `propagation_gain`) is listed under the gain's claim term (and also under the outer claim, if the
-#   rule passes the gain into one).
+#   `sum_gains`, `propagation_gain`) is listed under the gain's claim term and under the claim term it carries the
+#   gain on (the outer claim the rule passes the gain into, or the claim term it adds the gain to): a witness row
+#   needs every such factor attained.
 # * role: which of the rule's terms it is, as the exponent's dependence on the rule's inputs: x0, x1 (the inputs'
 #   scales), dx0, dx1 (their changes), g (the output gradient), sigma, mu, grown (the parameter's init / step / grown
 #   scales), factor (the multiplier), gain (a helper gain); "in<i>: " prefixes a backward term with the input it
-#   flows to, "emit local: " a delta term a linear op sends to the local channel, "<fn>: " an activation's function;
+#   flows to, "emit <channel>: " a delta term a call sends to another channel, "<fn>: " an activation's function;
 #   "1" is a term with no input dependence. Roles separate terms one claim serves twice (e.g. linear's update action
 #   on its input, mu + x0, and on the input's change, grown + dx0).
-# tests/test_claims_positivity.py derives the keys by running every rule on symbolic inputs (one fresh axis per
-# input) over many graphs and assumption sets, and checks ATTAINS has exactly those keys.
+# tests/test_claims_positivity.py derives the keys by running every rule on symbolic inputs (`attainment.Symbolic`,
+# also what `nondegeneracy` cites rows with) over many graphs and assumption sets, and checks ATTAINS has exactly
+# those keys.
 # Value: "exact" (the claim's identity is exact and the term is one of its nonnegative summands, so it is attained
 # under the identity's stated hypotheses), "lower: <claim>" (attained by that lower-bound claim, under its side
 # conditions; those in STRUCTURAL are checked per op), or "upper_only: <reason>" (no lower bound: cancellation, an
@@ -770,6 +772,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('contract', 'delta', 'equicorrelated_sum', 1, 'dx0+dx1+factor+gain'): 'exact',
     ('contract', 'delta', 'equicorrelated_sum', 1, 'dx0+factor+gain+x1'): 'exact',
     ('contract', 'delta', 'equicorrelated_sum', 1, 'dx1+factor+gain+x0'): 'exact',
+    # the summand: the product's change (mul_delta) under the sum's gain
+    ('contract', 'delta', 'mul_delta', 0, 'dx0+factor+gain+x1'): 'upper_only: ' + _TIES,
+    ('contract', 'delta', 'mul_delta', 1, 'dx1+factor+gain+x0'): 'upper_only: ' + _TIES,
+    ('contract', 'delta', 'mul_delta', 2, 'dx0+dx1+factor+gain'): 'upper_only: second-order term; ' + _TIES,
     ('contract', 'backward', 'contract_backward_keys', 0, 'in0: factor+g+x1'):
         ('upper_only: the mean term needs dS aligned with the keys (training alignment / '
          'value_independence)'),
@@ -855,6 +861,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          + _TIES),
     ('lerp', 'delta', 'lerp_delta', 1, 'dx1+sigma'): 'upper_only: degenerate at w = 0; ' + _TIES,
     ('lerp', 'delta', 'lerp_delta', 2, 'dx0+sigma'): 'upper_only: artefact of (1 - w) da = da - w da (R4)',
+    # the same terms of a grown-map change sent through the weight's random part to "prop"
+    ('lerp', 'delta', 'lerp_delta', 1, 'emit prop: dx1+sigma'): 'upper_only: degenerate at w = 0; ' + _TIES,
+    ('lerp', 'delta', 'lerp_delta', 2, 'emit prop: dx0+sigma'): 'upper_only: artefact of (1 - w) da = da - w da (R4)',
     ('lerp', 'delta', 'lerp_delta', 3, 'mu+x0'): 'upper_only: dw (b - a) cancels for b = a; the update itself: ' + _OWN,
     ('lerp', 'delta', 'lerp_delta', 4, 'mu+x1'): 'upper_only: dw (b - a) cancels for b = a; the update itself: ' + _OWN,
     ('lerp', 'delta', 'lerp_delta', 5, 'dx1+grown'): 'upper_only: second-order grown term (training)',
@@ -1166,6 +1175,8 @@ _UPDATES = (("aligned_update_action", 0), ("equicorrelated_sum", 0), ("flat_upda
 LINEAR_EMITTED = {
     "emit shared: dx0+factor+gain+grown": _UPDATES + (("sign_update_coherence", 1),),
     "emit shared: dx0+factor+gain+sigma": (("propagation_split", 0),),
+    "emit prop: dx0+factor+gain+sigma": (("linear_init_forward", 0), ("propagation_split", 0),
+                                         ("propagation_split", 1)),
 }
 GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sign_update_coherence", 1),),
                    "emit local: factor+gain+mu+x0": (("sign_update_coherence", 1),)}

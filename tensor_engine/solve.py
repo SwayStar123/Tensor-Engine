@@ -540,18 +540,24 @@ class _LPContext(_Channels):
         """``expr`` with every forward scale it reads negatively at its exact affine form or, where it has none, its
         variable (held at one of its terms; without ``hold``, the previous solve's), and every trained scale at the
         previous solve's forward scale."""
+        exact, held, known = self.read_values(expr, hold)
+        self.held.update(dict.fromkeys(held))
+        self.used_known = self.used_known or bool(known)
+        self.known_reads.update(dict.fromkeys(known))
+        self.divided |= {v.owner for v, c in expr.coeffs if c < 0 and _bound(v) and v.kind == "F"}
+        return _substitute(expr, {**exact, **known})
+
+    def read_values(self, expr: Affine, hold: bool = True) -> tuple[dict, list, dict]:
+        """`_known_reads`' values of ``expr``'s negative reads, without its effects: (exact affine forms, the held
+        variables, the previous solve's scales)."""
         negative = [v for v, c in expr.coeffs if c < 0 and _bound(v)]
         wrong = [v for v in negative if v.kind not in ("F", "T")]
         if wrong:
             raise DerivationError(f"a rule reads the change {wrong[0]} negatively; the LP has no lower bound for it")
         exact = {v: self.divisors[v.owner] for v in negative if v.kind == "F" and v.owner in self.divisors}
         held = [v for v in negative if v.kind == "F" and v not in exact] if hold else []
-        self.held.update(dict.fromkeys(held))
         known = {v: self.known.get(v.owner, ONE) for v in negative if v not in exact and v not in held}
-        self.used_known = self.used_known or bool(known)
-        self.known_reads.update(dict.fromkeys(known))
-        self.divided |= {v.owner for v in negative if v.kind == "F"}
-        return _substitute(expr, {**exact, **known})
+        return exact, held, known
 
     def saturate(self, op: Op, x, cap):
         """min(x, cap), which is not linear: x where every feasible point has x <= cap (their difference is a

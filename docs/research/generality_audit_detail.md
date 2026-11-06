@@ -336,15 +336,14 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: the LP context records (claim, term, channel, stated) per row on emission.
 - **files**: `solve.py` (`_LPContext`, `_Channels.emit`), `nondegeneracy.py`.
 ## L-2b
-- **narrow**: with L-2's fallback gone, rows whose role no ATTAINS key names are uncited: nondegeneracy cites the inner
-  claim a rule passes into an outer one (contract / mix / route `mul_delta`, `gain_delta` prop_grown, depth_read and a
-  pretrained linear's update claims) where the key derivation attributes the outer claim; norm changes bounded by
-  `solve.minimum`'s M variable; passthrough rows of kinds with no passthrough key.
-- **replacement**: one attribution shared by `rule_keys` and `nondegeneracy._claim_refs`; M rows read through their
-  pieces.
-- **evidence**: `test_every_witness_row_reads_an_attains_role`.
-- **files**: `nondegeneracy.py`, `claims/attainment.py` (and `forward_upper_only`, the solver's reader),
-  `tests/test_claims_positivity.py`.
+- **resolved** (task 92): `attainment.Symbolic` runs a rule on symbolic inputs and attributes each term to factors
+  (the claim output it is or adds inputs to, each helper gain's claim terms: all needed), alternatives within one;
+  `rule_keys` derives ATTAINS from it, and `nondegeneracy` re-runs every recorded rule call of a row's op the same
+  way, matching terms by value at the call's inputs (negative reads as `_LPContext.read_values` gives them), an M
+  row through each piece (all needed). Key derivation now also runs `prop_grown` and `deviation`. Uncited rows over
+  the test's 50 graphs: 3202 -> 0.
+- **open**: `solve.forward_upper_only` still reads `claim_terms_used` records by value and role (it runs inside
+  `derive`; the attribution patches claim / helper / `Mono.max` globals, so moving it there needs those hooks native).
 ## F-10
 - **narrow**: `h + buffer` (growing table) is accepted (`add_loaded_table`, `sampling_drift`), `h * buffer` is refused
   (`multiply`, ~`:5290`); an assumption call, the refusal is loud.

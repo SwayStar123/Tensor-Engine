@@ -494,6 +494,8 @@ ATTAINS_ENTRIES: dict = {
         'upper_only: ' + _ERASURE,
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in4: g+gain+x0+x1+x2+x3'):
         'upper_only: ' + _WRITE_PATH,
+    **{('delta_rule', 'delta', 'delta_rule_state_bound', 0, role): 'upper_only: ' + _STATE_READ
+       for role in ('dx1+2*gain+x0+2*x1+x2+2*x3', 'dx3+2*gain+x0+3*x1+x2+x3', 'dx4+gain+x0+x1+x2+x3')},
     ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx0+gain+x1+x2+x3'):
         'upper_only: ' + _FIRST_ORDER + '; ' + _ALIGNED,
     ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx1+gain+x0+x2+x3'):
@@ -557,6 +559,11 @@ ATTAINS_ENTRIES: dict = {
     ('shortconv', 'delta', 'shortconv_window', 1, 'emit prop_grown: dx0+grown'):
         'upper_only: ' + _GROWN_TAPS,
     ('shortconv', 'delta', 'shortconv_window', 1, 'dx0+sigma'):
+        'exact',
+    # the same terms of a grown-map change sent through the random taps to "prop"
+    ('shortconv', 'delta', 'shortconv_window', 0, 'emit prop: dx0+sigma'):
+        'upper_only: ' + _WINDOW_CS,
+    ('shortconv', 'delta', 'shortconv_window', 1, 'emit prop: dx0+sigma'):
         'exact',
     ('shortconv', 'delta', 'shortconv_window', 1, 'mu+x0'):
         'upper_only: ' + _OWN_TAPS,

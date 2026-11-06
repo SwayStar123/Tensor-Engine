@@ -19,8 +19,8 @@ Effort: S < 1 day, M days, L a week+.
 - **P-3a** a score scale drops stated `uniform head scores` (`attend.py:49`). xfail primitives_a. S.
 - **L-1b** softplus Lipschitz / backward claims state log(1 + e^x), not the executed op (torch's threshold
   20); no Lean VJP. xfail `claims_elementwise`. S.
-- **L-2b** witness rows no ATTAINS role names are uncited (flagged), not attained: inner claims passed into an
-  outer one, `solve.minimum`'s M terms, passthroughs without a key (`nondegeneracy.py`). xfail lean. M.
+- **L-2b** resolved (task 92): witness rows cite through the key derivation's own attribution
+  (`attainment.Symbolic`); `test_every_witness_row_reads_an_attains_role` passes.
 
 ## 3. Missed coverage
 - **Q-4 / P-1** SCALE invariance not derived from `rescaling` (`base.py:784`; A6, task 77). xfail primitives_a, _b. S-M.

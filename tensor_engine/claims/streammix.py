@@ -450,6 +450,9 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
     **{("mix", "delta", "equicorrelated_sum", 1, role): "exact"
        for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
+    # the summand: the product's change (mul_delta) under the sum's gain
+    **{("mix", "delta", "mul_delta", term, role): "upper_only: " + ("second-order term; " if term == 2 else "") + _TIES
+       for term, role in ((0, "dx0+factor+gain+x1"), (1, "dx1+factor+gain+x0"), (2, "dx0+dx1+factor+gain"))},
     ("mix", "backward", "coefficient_gradient", 0, "in0: factor+g+x1"):
         "upper_only: the mean term needs g aligned with the values (training alignment)",
     ("mix", "backward", "coefficient_gradient", 1, "in0: factor+g+x1"): "exact",
@@ -480,6 +483,8 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     **{("hyper_residual", "delta", "equicorrelated_sum", term, "emit prop_grown: " + role):
        (_DEPTH_COHERENT if term == 0 else _DEPTH_CLT)
        for term in (0, 1) for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
+    **{("hyper_residual", "delta", "mul_delta", term, role): "upper_only: " + _HYPER_DELTA[role] + _TIES
+       for term, role in ((0, "dx2+factor+gain+x3"), (1, "dx3+factor+gain+x2"), (2, "dx2+dx3+factor+gain"))},
     ("hyper_residual", "backward", "column_substochastic_transport", 0, "in0: g"):
         "upper_only: the transport does not expand the gradient (sum over streams); no lower order is proved",
     ("hyper_residual", "backward", "coefficient_gradient", 0, "in1: g+x0"):

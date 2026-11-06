@@ -364,8 +364,10 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for fn in ("softplus", "sqrt_softplus")},
     # ----- linear: a routed fan-out (the router) -----
     ("linear", "backward", "aligned_update_action", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
+    ("linear", "backward", "sparse_aligned_sum", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
     # ----- grouped: per member the linear map's terms (copied below); its own member sum -----
     ("grouped", "backward", "aligned_update_action", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
+    ("grouped", "backward", "sparse_aligned_sum", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
     # ----- route -----
     ("route", "forward", "route_forward", 0, "factor+x1"): "exact",
     ("route", "forward", "route_forward", 0, "factor+x0+x1"): "exact",
@@ -388,6 +390,15 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     **{("route", "delta", "route_forward", 0, role): _TIES for role in ("dx0+factor-x0+x1", "dx0+factor+x1")},
     **{("route", "delta", "equicorrelated_sum", 1, role): _TIES
        for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
+    # the summands: the product's change (mul_delta: the weights' change on the values, the weights on the values'
+    # change, both changes), the weights' change itself an upper bound (route_weight_change: the deviation v - u is at
+    # most the values' scale)
+    **{("route", "delta", "mul_delta", term, role): _TIES for term, roles in (
+        (0, ("dx0+factor+gain-x0+x1", "dx0+factor+gain+x1")), (1, ("dx1+factor+gain", "dx1+factor+gain+x0")),
+        (2, ("dx0+dx1+factor+gain-x0", "dx0+dx1+factor+gain"))) for role in roles},
+    **{("route", "delta", "route_weight_change", 0, role):
+       "upper_only: the weights' change times the members' deviation from the mean, at most the values' scale"
+       for role in ("dx0+factor+gain-x0+x1", "dx0+dx1+factor+gain-x0")},
     # unnormalised weights (the score itself): the same terms without the normaliser's -x0
     ("route", "backward", "route_backward_values", 0, "in1: factor+g+x0"): "exact",
     ("route", "backward", "equicorrelated_sum", 0, "in0: factor+g+gain+x1"):

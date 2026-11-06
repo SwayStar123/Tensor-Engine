@@ -198,20 +198,20 @@ def test_mup_readout_witnesses(results):
     # init-forward rows up to the readout's input, its own update, its stability row
     assert [r.cls for r in mu] == ["init"] * 6 + ["update", "stability"]
     assert mu[-2].why == "term of Dshared[W_out]"
-    assert [(c.claim, c.term) for c in mu[-2].cited] == [("sign_update_coherence", 0)]
+    assert [(c.source, c.index) for c in mu[-2].cited] == [("sign_update_coherence", 0)]
     sigma = _path(ws, "sigma[W_out]")
     # sigma = -1 binds through W_out's random part acting on a feature change built through W_out^T (the propagation
     # split's coherent term: a readout's input change is all built through its own transpose)
     local = [r for r in sigma if r.cls == "local"]
     assert [r.why for r in local] == ["term of Dlocal[W_out]"]
-    assert [(c.claim, c.term) for c in local[0].cited] == [("propagation_split", 0)]
+    assert [(c.source, c.index) for c in local[0].cited] == [("propagation_split", 0)]
 
 
 @pytest.mark.parametrize("name, claim", [("MlpSgd", "aligned_update_action"), ("MlpMuon", "flat_update_action")])
 def test_own_update_rows_cite_the_update_action(results, name, claim):
     _, (ws,) = results[name]
     row = next(r for r in _path(ws, "mu[W_h1]") if r.cls == "update")
-    assert [(c.claim, c.term) for c in row.cited] == [(claim, 0)]
+    assert [(c.source, c.index) for c in row.cited] == [(claim, 0)]
 
 
 def test_residual_multiplier_binds_through_depth_coherence(results):
@@ -237,8 +237,8 @@ def test_grown_propagation_rows_retain_delta_claim_and_input_role():
 
     assert row.cls == "prop"
     assert row.symbols == (("dx0", Fraction(1)),)
-    assert [(ref.claim, ref.term, ref.how) for ref in row.cited] == [("act_lipschitz", 0, "term")]
-    assert attainment.role_matches(row, "relu: dx0")
+    assert [(ref.source, ref.index) for ref in row.cited] == [("act_lipschitz", 0)]
+    assert [key.role for key in row.cited] == ["relu: dx0"]
 
 
 def test_capture_does_not_change_the_derivation(results):
@@ -254,24 +254,26 @@ def test_capture_does_not_change_the_derivation(results):
 def test_row_status_reads_the_attains_table(results):
     _, (ws,) = results["MlpAdam"]
     mu = _path(ws, "mu[W_out]")
-    table = {("linear", "forward", "linear_init_forward", 0): ("exact", ""),
-             ("act", "forward", "act_relu_forward", 0): ("lower", "some_lower_claim"),
-             ("linear", "delta", "sign_update_coherence", 0): ("upper_only", "P_eff assumption")}
+    values = {("linear", "forward", "linear_init_forward", 0): ("exact", ""),
+              ("act", "forward", "act_relu_forward", 0): ("lower", "some_lower_claim"),
+              ("linear", "delta", "sign_update_coherence", 0): ("upper_only", "P_eff assumption")}
+    table = {key: values[key[:4]] for r in mu for key in r.cited if key[:4] in values}
     status = {r.why: nd.row_status(r, table) for r in mu}
     assert status["term of F[W_h1]"] == ("attained", ["linear_init_forward"])
     assert status["term of F[h1]"] == ("attained", ["some_lower_claim"])
     assert status["term of Dshared[W_out]"] == ("upper_only", ["sign_update_coherence#0: P_eff assumption"])
     assert status["W_out changes by O(1) per step"] == ("target", [])
-    assert status["term of F[b_h1]"] == ("uncited", [])
+    bias = next(r for r in mu if r.why == "term of F[b_h1]")       # a key the table lacks: flagged, by name
+    assert nd.row_status(bias, table) == ("uncited", [str(tuple(key)) for key in bias.cited])
     # a norm gain's own update enters its change as is: the pseudo-source of the table
     _, sets = results["DeepTransformerAdam"]
     row = next(r for r in _path(sets[0], "mu[ln_attn]") if r.cls == "update")
-    assert [(c.claim, c.term) for c in row.cited] == [("passthrough", 0)]
+    assert [(c.source, c.index) for c in row.cited] == [("passthrough", 0)]
 
 
 def test_every_witness_row_is_in_the_positivity_table(results):
-    """Integration with `claims.positivity.ATTAINS`: every claim term a witness path relies on has an entry, and the
-    row's term picks exactly one role of it (its dependence on the op's inputs)."""
+    """Integration with `claims.positivity.ATTAINS`: every key a witness path relies on is the row's own op kind and
+    direction and has an entry."""
     table = attainment.attains_table()
     assert table
     upper_at_init = set()
@@ -285,42 +287,25 @@ def test_every_witness_row_is_in_the_positivity_table(results):
                     if row.cls in ("stability", "requirement"):
                         continue
                     direction = "forward" if row.init else "delta"
-                    for ref in row.cited:
-                        roles = [k[4] for k in table if k[:4] == (row.op_kind, direction, ref.claim, ref.term)]
-                        assert len([x for x in roles if attainment.role_matches(row, x)]) == 1, (name, row.why, roles)
+                    assert row.cited and all(key[:2] == (row.op_kind, direction) and key in table
+                                             for key in row.cited), (name, row.why, row.cited)
                     if row.cls == "init" and status != "attained":
                         upper_at_init.add((row.op_kind, row.fn, row.why))
     # every init row is attained (GELU's too since exact GELU is formalized: act_gelu_lower)
     assert upper_at_init == set()
 
 
-def test_grown_refs_take_out_the_pinned_grown_scale():
-    """A forward term carrying a pinned grown scale (coefficient c) cites the update gain it equals once c * grown is
-    taken out; a term carrying none, or one no gain then matches, keeps its own citation (None)."""
-    from tensor_engine.exponents import Affine, Var
-    x = Affine.var(Var("F", "x"))
-    grown, gain = Affine(Mono.of(width=-1)), Mono.of(width=1)
-    records = [("update_action", None, [(0, gain), (1, Mono.of(width=Fraction(1, 2)))], True),
-               ("init_forward", None, [(0, x + Affine.var(Var("sigma", "W")))], False)]
-    term = x + grown * 2 + gain
-    refs, coefficient = nd._grown_refs(term, records, [(term, Fraction(2), grown)])
-    assert coefficient == 2 and [(r.claim, r.term, r.how) for r in refs if r.how in nd.MATCHES] == [
-        ("update_action", 0, "constant")]
-    assert nd._grown_refs(term, records, [(x, Fraction(2), grown)]) is None            # the term carries no grown
-    assert nd._grown_refs(x + grown * 2 + Mono.of(width=3), records, [(x + grown * 2 + Mono.of(width=3),
-                                                                     Fraction(2), grown)]) is None   # no gain matches
-
-
-def test_role_matching():
-    row = nd.RowInfo(0, "term of Dshared[W]", "update", "Dshared", "W", "W", "linear", False,
-                     symbols=(("mu", 1), ("x0", 1)))
-    assert attainment.role_matches(row, "factor+gain+mu+x0")
-    assert not attainment.role_matches(row, "dx0+factor+gain+grown")
+def test_forward_role_matching():
+    """`attainment.role_matches` (the solver's forward classification) reads a forward row's roles: its inputs, the
+    parameter scales (grown as an update), an activation's function; never a gradient or an emitted change."""
+    from types import SimpleNamespace
+    row = SimpleNamespace(op_kind="linear", symbols=(("sigma", 1), ("x0", 1)), fn=None)
+    assert attainment.role_matches(row, "factor+sigma+x0")
+    assert not attainment.role_matches(row, "factor+gain+grown+x0")
     assert not attainment.role_matches(row, "emit local: dx0+factor+gain+sigma")
-    norm = nd.RowInfo(0, "term of Dshared[n]", "update", "Dshared", "n", "n", "norm", False,
-                      symbols=(("dx0", 1), ("sigma", 1)))
-    assert attainment.role_matches(norm, "dx0+sigma-x0")     # the exactly known input scale is a constant in the LP
-    act = nd.RowInfo(0, "term of F[h]", "init", "F", "h", "h", "act", True, symbols=(("x0", 1),), fn="relu")
+    grown = SimpleNamespace(op_kind="linear", symbols=(("grown", 1), ("x0", 1)), fn=None)
+    assert attainment.role_matches(grown, "factor+gain+mu+x0")
+    act = SimpleNamespace(op_kind="act", symbols=(("x0", 1),), fn="relu")
     assert attainment.role_matches(act, "relu: x0") and not attainment.role_matches(act, "tanh: x0")
     assert not attainment.role_matches(act, "relu: in0: g")
 
@@ -403,7 +388,7 @@ def test_noise_rows_of_dropout_graphs_are_classified_and_cite_their_claims(graph
     derivation, on, sets, reports = nd.nondegeneracy(lambda: derive_for(g, ADAM, init_independent_of=("depth",)))
     rows = [r for s in sets for r in s.rows if r.channel is not None and r.channel.startswith("N")]
     assert rows and {r.cls for r in rows} == {"noise"}
-    injected = [r for r in rows if any(c.claim == "dropout_noise" and c.how == "term" for c in r.claims)]
+    injected = [r for r in rows if any(key.source == "dropout_noise" for key in r.cited)]
     assert injected and all(nd.row_status(r)[0] == "attained" for r in injected)
     sources = {r.owner for r in injected}
     assert sources == {op.output.name for op in g.ops if op.kind == "dropout"}
@@ -536,7 +521,8 @@ def test_a_grown_map_on_the_local_change_is_the_local_calls_own_term():
     (a sign update's coherence), not none."""
     _, sets = nd.witnesses(lambda: derive_for(mlp(), ADAM))
     rows = [r for s in sets for r in s.rows if r.why == "term of Dlocal[W_out]" and dict(r.symbols).get("mu")]
-    assert rows and not any(r.emitted for r in rows)
+    assert rows and all(r.cited and not any(key.role.startswith("emit") for key in r.cited) for r in rows)
+    assert {key.source for r in rows for key in r.cited} >= {"sign_update_coherence"}
     assert {nd.row_status(r)[0] for r in rows} == {"upper_only"}
 
 

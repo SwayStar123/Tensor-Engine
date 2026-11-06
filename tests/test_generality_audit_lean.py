@@ -80,9 +80,6 @@ def test_gelu_tanh_forward_attainment_reads_the_proved_lower_moment():
 
 
 @pytest.mark.slow
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-L-2b: rows whose role no ATTAINS entry names (inner claims passed into an outer one, "
-                          "solve.minimum's M terms, passthroughs without a key) are uncited")
 def test_every_witness_row_reads_an_attains_role():
     """Every term row of a derivation (not a trained-scale definition) has an ATTAINS entry for its own role, over the
     positivity key-derivation graphs, a dropout attention block and a transformer: a table gap is never silent."""
@@ -92,6 +89,6 @@ def test_every_witness_row_reads_an_attains_role():
     gaps = set()
     for make in GRAPHS + [dropout_attention, transformer]:
         _, sets = nd.witnesses(lambda: derive_for(make(), ADAM))
-        gaps |= {(r.op_kind, r.channel, r.symbols, tuple((c.claim, c.term) for c in r.cited))
+        gaps |= {(r.op_kind, r.channel, r.symbols, r.cited)
                  for s in sets for r in s.rows if nd.row_status(r, table)[0] == "uncited"}
     assert not gaps, sorted(gaps, key=str)[:20]

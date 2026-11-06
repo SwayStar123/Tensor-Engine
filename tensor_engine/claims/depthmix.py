@@ -165,9 +165,10 @@ ATTAINS_ENTRIES = {
     **{('depth_read', 'delta', claim, term, role): _RANDOM_QUERY
        for claim, term in (('equicorrelated_sum', 0), ('equicorrelated_sum', 1),
                            ('linear_init_forward', 0), ('propagation_split', 0))
-       for role in ('gain+gain+sigma+x0',)},
-    **{('depth_read', 'delta', claim, 0, 'gain+sigma+x1'): _RANDOM_QUERY
-       for claim in ('linear_init_forward', 'propagation_split')},
+       for role in ('gain+gain+sigma+x0', 'emit prop: gain+gain+sigma+x0')},
+    **{('depth_read', 'delta', claim, 0, role): _RANDOM_QUERY
+       for claim in ('linear_init_forward', 'propagation_split')
+       for role in ('gain+sigma+x1', 'emit prop: gain+sigma+x1')},
     ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in0: g'): 'exact',
     ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in1: g'): 'exact',
     ('depth_read', 'param_activation', 'equicorrelated_sum', 0, 'gain+gain+x0'):
