@@ -558,8 +558,8 @@ def _readout_response(mean: Mono, b: Mono, gain: Mono, v: Mono, grade) -> tuple[
 
 def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: bool, scale: TrainingScale,
                          betas: tuple[float, float]) -> tuple[tuple[Stated, ...], str | None]:
-    """What a readout nonlinear in its filtered state, on a filter faster than the run, declaring its monotonicity,
-    rests on, and why it is refused if it is: a bounded (degree-0) readout, a monotone map that is its unit ball's LMO (the gradient of the dual
+    """What a readout nonlinear in its filtered state, on a filter faster than the run, declared monotone, rests on, and
+    why it is refused if it is: a bounded (degree-0) readout, its unit ball's LMO (the gradient of the dual
     norm: a positive definite mean susceptibility under nondegenerate Gaussian noise, so the drift J_1 T is nonzero),
     and nonnegative filter taps for Mehler's covariance sandwich, read at the base ``betas`` (on a fixed clock a
     nonzero long-run covariance is stated instead)."""
@@ -567,12 +567,9 @@ def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: 
     if scale.innovations is Innovations.SIGN_SYMMETRIC:
         return (), (f"transform {name}: its readout's susceptibility certificate needs Gaussian innovations, and only "
                     "a sign-symmetric law is stated")
-    if grade.gradient or grade.first:
+    if grade.first or grade.second:
         return (), f"transform {name}: its readout of grade {grade} is not bounded (degree 0)"
     monotonicity = data.monotonicity
-    if not monotonicity.monotone:
-        return (monotonicity.why,), (f"transform {name}: its readout is not monotone ({monotonicity.why.name}), so "
-                                     "its mean susceptibility can be indefinite")
     try:
         ball = data.transform.unit_ball()
     except (NotImplementedError, DerivationError):
@@ -801,7 +798,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                 assumptions.append(_gaussian_response_assumption(data, scope, betas))
             else:
                 assumptions.extend((CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY))
-        elif grade.first != 1 and v is not None and data.monotonicity is not None:
+        elif grade.first != 1 and v is not None and data.monotonicity is not None and data.monotonicity.monotone:
             certificate, refusal = _readout_certificate(data, grade, v, negative_tap, scale, betas or DEFAULT_BETAS)
             assumptions.extend(certificate)
             if refusal:

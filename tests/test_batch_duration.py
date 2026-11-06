@@ -1188,18 +1188,21 @@ def test_a_negative_tap_is_stated_on_a_fixed_clock_and_refused_between_fixed_and
     assert slow.lr == DRIFT      # the run's filter: no certificate needed
 
 
-@pytest.mark.parametrize("data, reason", [
+@pytest.mark.parametrize("data, refutation", [
     # the shipped quintic Newton-Schulz is not monotone (`newton_schulz.QUINTIC_MONOTONICITY`, a witness)
-    (transform_rule_data(Orthogonal()), "is not monotone (newton-schulz quintic not monotone)"),
+    (transform_rule_data(Orthogonal()), "newton-schulz quintic not monotone"),
     # an even readout (|m| / ||m||: J_1 T = 0, no drift), declared not monotone
     (dataclasses.replace(transform_rule_data(Elementwise(damped=False)), monotonicity=Monotonicity(False, Stated(
         "even readout", "T(-m) = T(m), so E[T(R) R] = 0: J_1 T = 0 and the mean response has no linear part."))),
-     "is not monotone (even readout)"),
+     "even readout"),
 ], ids=["quintic", "even"])
-def test_a_readout_without_a_positive_susceptibility_is_refused(data, reason):
+def test_a_readout_without_a_positive_susceptibility_is_refused(data, refutation):
+    """Refused as underived, its refutation (`Monotonicity.why`) stated."""
     rule = schedule(data, WEAK)
-    assert isinstance(rule.lr, Undetermined) and reason in rule.lr.reason
+    assert isinstance(rule.lr, Undetermined) and "stationary response and integrated covariance are underived" in \
+        rule.lr.reason
     assert rule.response_source == "underived"
+    assert data.monotonicity.why in rule.assumes and data.monotonicity.why.name == refutation
 
 
 def test_the_susceptibility_certificate_needs_gaussian_innovations():

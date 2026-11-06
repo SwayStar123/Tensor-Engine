@@ -150,7 +150,7 @@ def test_adam_and_sign_after_a_slow_ema_match_their_schedules(band):
 def test_an_undetermined_rule_is_recorded_with_its_reason():
     muon = optimum.compare(MUON, Quadratic(), "fixed_tokens", K0, PLUMBING_BAND)
     assert muon.verdict == "undetermined"
-    assert "is not monotone (newton-schulz quintic not monotone)" in muon.large.reason
+    assert "fixed-beta stationary response and integrated covariance are underived" in muon.large.reason
 
 
 @pytest.mark.slow
