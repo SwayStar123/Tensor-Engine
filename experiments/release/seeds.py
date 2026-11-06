@@ -57,10 +57,11 @@ def seed_count(rows, level):
     reaches POWER at ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`), with each
     fit's a, spread and powers; None, with the reasons, where the pilot cannot support it). The effect and spread are
     the pilot's a and its per-seed standard deviation. A pilot row undetermined other than as reported, with a <= 0
-    or a non-finite a or spread, or whose law the decay cannot be told from (`decay_shift` not positive and finite, or
-    its |e|^2 within the stated remainder bound |b|^2, `coord.mix_remainder`: both noncentralities grow with the
-    seeds, so no count reaches POWER) leaves the count undetermined. Each effect records whether its row failed in
-    the pilot (the slope check, the lack-of-fit F)."""
+    or a non-finite a or spread, or whose law the decay cannot be told from (`decay_shift` not positive and finite)
+    leaves the count undetermined. A row whose |e|^2 is within its stated remainder bound |b|^2 (`coord.mix_remainder`:
+    both noncentralities grow with the seeds, so no count reaches POWER) cannot be shown free of a slow decay: it keeps
+    its tests but sets no decay power (``decay_unpowered``, with both numbers). Each effect records whether its row
+    failed in the pilot (the slope check, the lack-of-fit F)."""
     reasons = [f"{row['arm']} {row['quantity']} {row['tensor']}: undetermined: {row['undetermined']}"
                for row in rows if row["undetermined"] and not row["reported"]]
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
@@ -72,18 +73,19 @@ def seed_count(rows, level):
     reasons += [f"{e['arm']} {e['quantity']} {e['tensor']}: its law curve or n^-{DECAY} decay gives the lack-of-fit F "
                 f"no shift ({shift}): the F cannot see the decay" for e in effects
                 if not ((shift := decay_shift(e["fit"])) is not None and 0 < shift < math.inf)]
-    reasons += [f"{e['arm']} {e['quantity']} {e['tensor']}: the stated remainder bound hides the n^-{DECAY} decay: "
-                f"|e|^2 = {seen:.3g} <= |b|^2 = {e['fit']['remainder']:.3g}" for e in effects
-                if (shift := decay_shift(e["fit"])) and 0 < shift < math.inf
-                and (seen := shift * e["fit"]["noise"]) <= e["fit"]["remainder"]]
     if reasons or not fits:
         return None, reasons or ["the pilot has no low-side fit"]
+    for e in effects:
+        seen = decay_shift(e["fit"]) * e["fit"]["noise"]
+        e["decay_unpowered"] = ({"residual": seen, "bound": e["fit"]["remainder"]}
+                                if seen <= e["fit"]["remainder"] else None)
 
     def powers(e, seeds):
-        return power(e["a"], e["spread"], seeds, level), decay_power(e["fit"], seeds, level)
+        decay = math.nan if e["decay_unpowered"] else decay_power(e["fit"], seeds, level)
+        return power(e["a"], e["spread"], seeds, level), decay
 
     def enough(seeds):
-        return min(min(powers(e, seeds)) for e in effects) >= POWER
+        return all(p >= POWER for e in effects for p in powers(e, seeds) if not math.isnan(p))
 
     high = 2    # power rises with the seed count at a > 0: double, then bisect to the smallest
     while not enough(high):
@@ -94,8 +96,9 @@ def seed_count(rows, level):
         low, high = (low, middle) if enough(middle) else (middle, high)
     seeds = high
     for e in effects:
-        e["power"], e["decay_power"] = powers(e, seeds)
-        e["power_below"] = min(powers(e, seeds - 1)) if seeds > 2 else None
+        e["power"], decay = powers(e, seeds)
+        e["decay_power"] = None if e["decay_unpowered"] else decay
+        e["power_below"] = min(p for p in powers(e, seeds - 1) if not math.isnan(p)) if seeds > 2 else None
         del e["fit"]
     return seeds, effects
 
@@ -162,7 +165,9 @@ def main():
         below = "n/a" if e["power_below"] is None else f"{e['power_below']:.3f}"
         print(f"  {e['arm']:6s} {e['quantity']:7s} {e['tensor']:24s} a = {e['a']:.4g}, spread {e['spread']:.2g} "
               f"(a/spread {e['a'] / e['spread']:.2f}): power {e['power']:.3f}, against n^-{DECAY} "
-              f"{e['decay_power']:.3f} at {seeds} seeds, {below} at {seeds - 1}"
+              + ("not powered (|e|^2 {residual:.3g} <= its stated remainder bound |b|^2 {bound:.3g})".format(
+                  **e["decay_unpowered"]) if e["decay_unpowered"] else f"{e['decay_power']:.3f}")
+              + f" at {seeds} seeds, {below} at {seeds - 1}"
               + ("; FAILS in the pilot (slope check or lack-of-fit F)" if e["fails_in_pilot"] else ""))
     if conformance is None:
         print(f"{pilot['arch']}: the pilot skipped module_conformance: no conformance seed count")

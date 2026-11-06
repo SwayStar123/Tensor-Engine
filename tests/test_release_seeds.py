@@ -138,17 +138,27 @@ def test_refuses_a_law_curve_not_positive_or_one_the_decay_lies_in():
     assert n is None and len(reasons) == 1 and "engine forward y" in reasons[0] and "(0.0)" in reasons[0]
 
 
-def test_refuses_a_row_whose_remainder_bound_hides_the_decay():
-    """A row whose stated remainder bound |b|^2 (`coord.mix_remainder`) reaches the decay's |e|^2 has no count (both
-    noncentralities grow with the seeds), naming the row and both; below it, a count larger than without the bound."""
+def test_a_row_whose_remainder_bound_hides_the_decay_sets_no_decay_power():
+    """A row whose stated remainder bound |b|^2 (`coord.mix_remainder`) reaches the decay's |e|^2 cannot be shown free
+    of a slow decay (both noncentralities grow with the seeds): it is flagged with both numbers and sets no decay power,
+    while its t-test still sets the count; the count is the other rows' and its own t-test's. Below the bound, a count
+    larger than without it."""
     rows = _rows(np.random.default_rng(3), 30)
     fit = rows[0]["low_side"][0]
     seen = seeds.decay_shift(fit) * fit["noise"]
     free, _ = _count(rows)
     fit["remainder"] = seen
-    n, reasons = _count(rows)
-    assert n is None and len(reasons) == 1 and "engine forward x" in reasons[0]
-    assert f"hides the n^-{coord.DECAY} decay: |e|^2 = {seen:.3g} <= |b|^2 = {seen:.3g}" in reasons[0]
+    n, effects = _count(rows)
+    flagged, other = effects
+    assert flagged["decay_unpowered"] == {"residual": seen, "bound": seen} and flagged["decay_power"] is None
+    assert other["decay_unpowered"] is None and other["decay_power"] >= coord.POWER
+    level = coord.test_level(2)
+
+    def met(k):
+        return min(seeds.power(flagged["a"], flagged["spread"], k, level), seeds.power(other["a"], other["spread"], k,
+                   level), seeds.decay_power(rows[1]["low_side"][0], k, level)) >= coord.POWER
+
+    assert met(n) and not met(n - 1)
     fit["remainder"] = seen / 2
     bounded, _ = _count(rows)
     assert bounded > free

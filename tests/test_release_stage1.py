@@ -675,8 +675,8 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix():
     the growth per hop, `crossover.CYCLE_RATE`), with a path Gram matrix not derived: a mix (`crossover.PATH_MIX`) read
     through RMS^2 to the order its widths identify. The mHC stream's changes (mu = 1 on claims of power 2 and gap 1/2)
     get the derived power 2 and, at the registered widths, drops 1/2, 1 and 3/2: RMS^2 = a + b1/n + b2/n^2 + b3/n^3.
-    A row whose only mix is a cycle is fitted with that law, stating both; its pilot supports a seed count exactly
-    where its n^-DECAY shift exceeds the stated remainder bound (`seeds.seed_count`)."""
+    A row whose only mix is a cycle is fitted with that law, stating both; its pilot supports a seed count, its decay
+    power flagged unpowered exactly where its n^-DECAY shift is within the stated remainder bound (`seeds.seed_count`)."""
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
     for key in (("delta", "res"), ("delta", "collapse")):
         reached = d.crossover_reach("width")[key]
@@ -696,9 +696,9 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix():
     assert fit["F_df"] == [1, 10]
     assert row["passed"] is True and row["undetermined"] is None
     assert {crossover.CYCLE_RATE.name, crossover.PATH_MIX.name} <= set(row["stated"])
-    count, reasons = seed_count([{**row, "arm": "mup", "reported": False}], coord.test_level(1))
+    count, (effect,) = seed_count([{**row, "arm": "mup", "reported": False}], coord.test_level(1))
     hidden = seeds.decay_shift(fit) * fit["noise"] <= fit["remainder"] > 0
-    assert (count is None) is hidden and (not hidden or "remainder bound hides" in reasons[0])
+    assert count is not None and (effect["decay_unpowered"] is not None) is hidden
 
 
 def test_coord_reads_a_mixed_row_through_its_rms_squared_whatever_its_coefficients():
