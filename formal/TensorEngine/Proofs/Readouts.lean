@@ -11,7 +11,6 @@ namespace TensorEngine
 
 open MeasureTheory Filter Topology
 
-
 theorem aligned_readout_exponent_identity_holds : aligned_readout_exponent_identity :=
   ⟨Readouts.aligned_readout_identity, Readouts.aligned_change_vanishes, Readouts.aligned_change_not_tight,
     Readouts.aligned_change_diverges⟩

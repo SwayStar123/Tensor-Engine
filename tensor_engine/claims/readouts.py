@@ -59,7 +59,7 @@ ADAM_DAMPING_EXECUTED = Claim(
   (∀ (b1 b2 epsBar etaBar c : ℝ), 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
     (etaBar * c) * Ops.adamUpdate b1 b2 (epsBar * c) (fun k => c * a k) t =
       c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)) ∧
-  (∀ {m v eps c : ℝ}, 0 ≤ v → 0 < eps → 0 < c → c * Real.sqrt v / eps < 1 →
+  (∀ {m v eps c : ℝ}, 0 < eps → 0 < c →
     |m / (Real.sqrt v + eps / c) - (c / eps) * m| ≤ (c ^ 2 / eps ^ 2) * |m| * Real.sqrt v)
 """,
 )

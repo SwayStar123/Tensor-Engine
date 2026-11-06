@@ -21,15 +21,13 @@ from tensor_engine.claims.readouts import (ADAM_DAMPING_EXECUTED, ALIGNED_READOU
 DT = torch.float64
 
 
-# ----- (a) names and templates ---------------------------------------------------------------------------------------
-
-# ----- (b) Adam's eps damping on the executed update -----------------------------------------------------------------
+# ----- (a) Adam's eps damping on the executed update -----------------------------------------------------------------
 
 def _moments_and_update(grads, betas, eps):
     """Per step t (1-based): (m_hat, sqrt v_hat, update) of the shipped Elementwise over the rows of grads."""
     transform, state = Elementwise(), {}
     rows = []
-    for t, g in enumerate(grads, 1):
+    for g in grads:
         numerator, divisor = transform.moments(g.clone(), state, betas, eps)
         rows.append((numerator.clone(), divisor - eps, numerator / divisor))
     return rows
@@ -69,7 +67,7 @@ def test_fixed_eps_update_is_linear_up_to_the_quadratic_remainder(seed, c):
         assert ((ratio - c / eps * m_hat).abs() <= bound * (1 + 1e-12) + 1e-15).all()
 
 
-# ----- (c) the aligned readout --------------------------------------------------------------------------------------
+# ----- (b) the aligned readout --------------------------------------------------------------------------------------
 
 def _readout_change(d, a, v, x):
     return d ** -0.5 * np.sum((d ** -a * v) * x)
@@ -87,9 +85,6 @@ def test_readout_identity(d, a):
 @pytest.mark.parametrize("seed", range(5))
 @pytest.mark.parametrize("a", [0.0, 0.25, 0.5, 0.75, 1.0])
 def test_aligned_change_grows_like_d_to_the_half_minus_a(seed, a):
-    # aligned update v = x on standard normal x: Q_d = mean(x^2) -> 1 with standard deviation sqrt(2 / d). The log-slope
-    # over d = 256 .. 65536 is 1/2 - a plus (log Q_65536 - log Q_256) / log 256, whose standard deviation is
-    # sqrt(2 / 256) / log 256 = 0.016: tolerance 0.1 is six of them and well below the 0.25 spacing of the exponents
     ds = [256, 4096, 65536]
     changes = []
     for d in ds:
@@ -105,7 +100,8 @@ def test_aligned_change_grows_like_d_to_the_half_minus_a(seed, a):
     elif a > 0.5:
         assert changes[0] > changes[1] > changes[2]
     else:
-        assert max(changes) / min(changes) < 1.5
+        # at a = 1/2 the change is Q_d itself: within six standard deviations sqrt(2 / d) of 1 at the smallest width
+        assert max(abs(c - 1) for c in changes) <= 6 * np.sqrt(2 / ds[0])
 
 
 def test_unaligned_update_is_not_order_one_at_the_aligned_exponent():
@@ -121,7 +117,7 @@ def test_unaligned_update_is_not_order_one_at_the_aligned_exponent():
     assert slope == pytest.approx(-0.5, abs=0.1)
 
 
-# ----- (d) the transfer lemmas ----------------------------------------------------------------------------------------
+# ----- (c) the transfer lemmas ----------------------------------------------------------------------------------------
 
 def _causal_run(stages, size):
     z = np.zeros(size)

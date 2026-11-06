@@ -42,7 +42,7 @@ def adam_damping_executed_identity : Prop :=
     (∀ (b1 b2 epsBar etaBar c : ℝ), 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
       (etaBar * c) * Ops.adamUpdate b1 b2 (epsBar * c) (fun k => c * a k) t =
         c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)) ∧
-    (∀ {m v eps c : ℝ}, 0 ≤ v → 0 < eps → 0 < c → c * Real.sqrt v / eps < 1 →
+    (∀ {m v eps c : ℝ}, 0 < eps → 0 < c →
       |m / (Real.sqrt v + eps / c) - (c / eps) * m| ≤ (c ^ 2 / eps ^ 2) * |m| * Real.sqrt v)
 
 /-- Deterministic and in-probability research lemmas. On one probability space, causal substitution of readout fields (`causalExecution`) preserves convergence in probability to a random limit, for random fields converging locally uniformly on locally compact domains. A Gaussian fluctuation limit supplies only convergence in law; the corresponding in-law composition remains open. If bounded-Lipschitz tests separate two laws by at most d and both have p-th moment at most C (p > 1), their means differ by at most M d + 2 C M^(1-p). The minimizer result assumes uniform closeness over all of H: a uniform objective error eps moves an eps'-approximate minimiser to a (2 eps + eps')-approximate one. Scalar causal stages assume uniform closeness over all of R^R; per-stage errors alpha_k and Lipschitz constants L_k propagate to a sum error at most sum_k alpha_k prod_(j>k) (1 + L_j). NOT proved: the in-law composition with a functional Gaussian fluctuation limit (the limiting field's construction) and the training closure.

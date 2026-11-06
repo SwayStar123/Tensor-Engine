@@ -65,9 +65,8 @@ theorem adamStep_scale (b1 b2 epsBar etaBar c : ℝ) (hc : 0 < c)
   rw [mul_div_cancel_right₀ epsBar hc.ne']
   ring
 
-/-- In the damping-dominated regime, a pure damped ratio has a quadratic linearization error. -/
-theorem damped_ratio_linear_error {m v eps c : ℝ} (_hv : 0 ≤ v) (heps : 0 < eps)
-    (hc : 0 < c) (_hreg : c * Real.sqrt v / eps < 1) :
+/-- A damped ratio differs from its linearisation by a quadratic term (informative when `c √v < eps`). -/
+theorem damped_ratio_linear_error {m v eps c : ℝ} (heps : 0 < eps) (hc : 0 < c) :
     |m / (Real.sqrt v + eps / c) - (c / eps) * m| ≤
       (c ^ 2 / eps ^ 2) * |m| * Real.sqrt v := by
   have hden : 0 < Real.sqrt v + eps / c := add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) (div_pos heps hc)

@@ -14,7 +14,6 @@ namespace TensorEngine.Readouts
 
 open Filter Topology MeasureTheory
 
-
 variable {Ω H V : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
 
 /-- A continuous map preserves convergence in probability. -/
@@ -88,7 +87,6 @@ theorem tendstoInMeasure_causalExecution
       exact tendstoInMeasure_continuous hPairm hPair
         (fun p ↦ evaluateAlong p.1 p.2) continuous_evaluateAlong
         (fun n ↦ continuous_evaluateAlong.comp_aestronglyMeasurable (hPairm n))
-
 
 end
 
