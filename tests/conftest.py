@@ -224,6 +224,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_release_train.py::test_real_trainer_steps_every_arm_and_parameter",
     "test_release_train.py::test_release_dims_trace_derives_and_sparse_execution_matches",
     "test_release_train.py::test_two_process_cpu_stop_and_resume_is_bit_exact",
+    "test_recurrence.py::test_a_growing_memory_along_width",
     "test_routing.py::test_granularity_conformance",
     "test_routing.py::test_granularity_conformance_member_input",
     "test_routing.py::test_granularity_conformance_muon",
