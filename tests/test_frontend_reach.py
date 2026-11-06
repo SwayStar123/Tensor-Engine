@@ -4,6 +4,7 @@ modules and input feature maps. Every trace runs the graph-equals-model check.""
 import math
 import operator
 import random
+import re
 from fractions import Fraction
 
 import numpy
@@ -1380,7 +1381,7 @@ def test_top_level_frequency_buffer_serves_every_block():
 def test_einsum_with_a_summed_label_of_size_above_one_is_not_rope():
     """``ik,jk->ij`` sums k over 5 positions of the first factor: 5 t f, not a product of the two."""
     angles = lambda positions, frequencies: torch.einsum(  # noqa: E731
-        "ik,jk->ij", positions[:, None].float().expand(-1, 5), frequencies[:, None])
+        "ik,jk->ij", positions[:, None].float().expand(-1, 5), frequencies[:, None].expand(-1, 5))
     with pytest.raises(FrontendError, match="its angle table is not cat.f, f. over the last axis"):
         trace(lambda width: _Rotary(width, angles=angles), TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
 
@@ -1844,3 +1845,83 @@ def test_a_pretrained_frozen_lookup_table_summed_into_a_normalised_stream_derive
     rules = parameterize(derive(traced.graph), ADAM)
     assert set(rules) == set(traced.graph.params)
     assert rules["table"].lr is None
+
+
+
+class _Spelled(nn.Module):
+    """Attention scores, values and a parameter readout spelled with einsum, or with matmul / F.linear."""
+
+    def __init__(self, width, spelling):
+        super().__init__()
+        self.width, self.spelling = width, spelling
+        self.qkv = nn.Linear(width, 3 * width, bias=False)
+        self.readout = nn.Parameter(torch.randn(3, width) / width)
+
+    def forward(self, x):
+        b, t, c = x.shape
+        q, k, v = self.qkv(x).view(b, t, 3, 2, c // 2).permute(2, 0, 3, 1, 4)
+        einsum = self.spelling == "einsum"
+        scores = torch.einsum("bhqd,bhkd->bhqk", q, k) if einsum else q @ k.transpose(-2, -1)
+        probs = (scores / math.sqrt(c // 2)).softmax(-1)
+        o = (torch.einsum("bhqk,bhkd->bqhd", probs, v) if einsum else (probs @ v).transpose(1, 2)).reshape(b, t, c)
+        if einsum:
+            return torch.einsum("btf,of->bto", o, self.readout)
+        return o @ self.readout.t() if self.spelling == "matmul" else F.linear(o, self.readout)
+
+
+class _InBatch(nn.Module):
+    """CLIP's in-batch logits."""
+
+    def __init__(self, width, spelling):
+        super().__init__()
+        self.width, self.spelling = width, spelling
+        self.image, self.text = nn.Linear(6, width), nn.Linear(5, width)
+
+    def forward(self, image, text):
+        i, t = F.normalize(self.image(image), dim=-1), F.normalize(self.text(text), dim=-1)
+        return torch.einsum("bf,cf->bc", i, t) if self.spelling == "einsum" else i @ t.t()
+
+
+def _exponent_table(graph, optimizer):
+    from tensor_engine import derive_for, parameterize
+    return {name: (rule.multiplier, rule.init_std, rule.lr, rule.eps, rule.weight_decay)
+            for name, rule in parameterize(derive_for(graph, optimizer), optimizer).items()}
+
+
+@pytest.mark.parametrize("model, example, layouts, spellings", [
+    (_Spelled, TOKENS, {"x": "BTF"}, ("matmul", "linear")),
+    (_InBatch, lambda m: (torch.randn(4, 6), torch.randn(4, 5)), {"image": "BF", "text": "BF"}, ("matmul",)),
+], ids=["attention_and_readout", "in_batch_logits"])
+def test_einsum_derives_as_its_matmul_spelling(model, example, layouts, spellings):
+    """``einsum`` is its definition, a batched matmul between permutations; a parameter readout ``x @ W.t()`` is
+    ``F.linear(x, W)``."""
+    from tensor_engine import ADAM, MUON
+    graphs = {s: trace(lambda width: model(width, s), example, (8, 16), layouts).graph
+              for s in ("einsum", *spellings)}
+    assert all([op.kind for op in graphs[s].ops] == [op.kind for op in graphs["einsum"].ops] for s in spellings)
+    for optimizer in (ADAM, MUON):
+        tables = {s: _exponent_table(graph, optimizer) for s, graph in graphs.items()}
+        assert all(tables[s] == tables["einsum"] for s in spellings)
+
+
+@pytest.mark.parametrize("equation, reason", [
+    ("btf,of->bt", "sums label 'o' of one operand alone"),
+    ("btf,tf->b", "lowered to one matmul: one contracted label"),
+    ("btf,tf->bt", "lowered to one matmul: one contracted label"),
+    ("...f,of->...o", "needs an explicit output and no ellipsis"),
+    ("btt,of->bto", "repeats a label in one operand"),
+    ("btf,of->btfo", "an einsum with no contracted label (an outer product) is modelled only as rope's angle table"),
+], ids=["reduction", "two_contracted", "matrix_vector", "ellipsis", "diagonal", "outer"])
+def test_einsum_outside_one_batched_matmul_is_refused(equation, reason):
+    class Einsum(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width, self.proj = width, nn.Linear(width, width, bias=False)
+            self.other = nn.Parameter(torch.randn(4, width))
+
+        def forward(self, x):
+            h = self.proj(x)
+            return torch.einsum(equation, h, self.other if ",of" in equation else h[0])
+
+    with pytest.raises(FrontendError, match=re.escape(reason)):
+        trace(Einsum, TOKENS, (8, 16), {"x": "BTF"})

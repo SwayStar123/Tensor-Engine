@@ -320,9 +320,8 @@ def dropout(x: torch.Tensor, p: float, per_example: bool = False) -> torch.Tenso
         return x
     if not per_example:
         return torch.nn.functional.dropout(x, p, training=True)
-    shape = (x.shape[0],) + (1,) * (x.dim() - 1) if per_example else x.shape
-    keep = (torch.rand(shape, device=x.device) >= p).to(x.dtype)
-    return x * keep / (1 - p)
+    # drawn as timm's drop_path and torchvision's stochastic_depth draw it, so a module using them replays exactly
+    return x * x.new_empty((x.shape[0],) + (1,) * (x.dim() - 1)).bernoulli_(1 - p).div_(1 - p)
 
 
 def rope(x: torch.Tensor, lead: int, base: float = ROPE_BASE, inverse: bool = False,

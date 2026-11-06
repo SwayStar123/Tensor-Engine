@@ -4,6 +4,13 @@
   fixed index table is a softmax over fixed groups (`Graph.group_softmax`, feature_softmax's rules at fixed N). Entry
   tails pass a position selection, a constant gain, and a feature sum over a growing count of sub-Gaussian entries.
   Liveness reads a parameter through its view. GAT traces, derives, lints and conforms along width at init scale.
+- **Swin end to end, einsum, feature pads (task 80 Z, 2026-11-06).** `torch.einsum` is its batched matmul
+  (`_einsums_as_matmul`); `x @ W.t()` / `x @ W` of a parameter is `F.linear`. A feature pad by a fixed fraction of the
+  width is a `concat` with `zero` blocks. Positions of fixed extent flattened into features (Swin's patch merging)
+  are an executed regrouping; crops slice several position axes; `reshape(b, -1, c)` of runtime axes keeps their
+  product. A traced single window merged into the batch is refused (trace larger). The executed drop-path draws its
+  mask as timm / torchvision do, so the graph check replays it. A fixed additive score table (Swin's shifted-window
+  mask) stays refused: the softmax has no rule for it on any layout.
 - **Task 80 fourth review fixes (2026-11-06).** A graph input has an origin (`INPUT_ORIGINS`): only data is read
   bounded under `bounded_data`; a fixed projection `x @ B` derives no tail, a feature map through a capped activation
   is bounded. A `max_norm` lookup's own renormalisation is not an in-place write; `x *= c` on an input is refused.

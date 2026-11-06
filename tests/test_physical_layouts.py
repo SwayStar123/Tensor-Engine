@@ -264,6 +264,105 @@ def test_window_attention_reads_an_integer_feature_index_and_an_indexed_bias_tab
         _rules(lambda w: Windows(w, mode), IMAGES, {"x": "BCHW"})
 
 
+def test_one_traced_window_merged_into_the_batch_is_refused():
+    """At 4 x 4 images the 2 x 2 grid is one window: its count, 1 at the traced size, would be merged away."""
+    with pytest.raises(FrontendError, match="a position axis of traced extent 1 that its runtime extent can grow"):
+        trace(lambda w: Windows(w, "partition"), lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"})
+
+
+class Merged(nn.Module):
+    """Swin's patch merging: each 2 x 2 block of positions folded into the features (``fold``) or gathered by F.unfold,
+    then a linear map of the 4 C features; or (``rows``) the grid flattened into one position axis by ``reshape(b, -1,
+    c)``; or (``crop``) the grid padded to even extents at runtime and cropped back by a slice of both axes."""
+
+    def __init__(self, width, mode):
+        super().__init__()
+        self.mode = mode
+        self.patch = nn.Conv2d(3, width, 2, stride=2, bias=False)
+        self.reduction = nn.Linear(4 * width if mode in ("fold", "unfold") else width, 2 * width, bias=False)
+        self.head = nn.Linear(2 * width, 4, bias=False)
+
+    def forward(self, x):
+        h = self.patch(x)
+        b, c, hh, ww = h.shape
+        if self.mode == "unfold":
+            return self.head(self.reduction(F.unfold(h, 2, stride=2).transpose(1, 2)).mean(1))
+        h = h.permute(0, 2, 3, 1)
+        if self.mode == "fold":
+            h = h.reshape(b, hh // 2, 2, ww // 2, 2, c).permute(0, 1, 3, 2, 4, 5).flatten(3)
+        elif self.mode == "rows":
+            return self.head(self.reduction(h.reshape(b, -1, c)).mean(1))
+        elif self.mode == "crop":
+            h = F.pad(h, (0, 0, 0, ww % 2, 0, hh % 2))[:, :hh, :ww]
+        return self.head(self.reduction(h).mean((1, 2)))
+
+
+def test_positions_folded_into_the_features_derive_as_an_unfold():
+    """Unfold's taps are channel-major, the fold's channel-minor: a fixed permutation of the reduction's fan-in."""
+    assert _rules(lambda w: Merged(w, "fold"), IMAGES, {"x": "BCHW"}) == \
+        _rules(lambda w: Merged(w, "unfold"), IMAGES, {"x": "BCHW"})
+
+
+@pytest.mark.parametrize("mode", ["rows", "crop"])
+def test_runtime_extents_of_merged_and_cropped_grids_execute_at_other_extents(mode):
+    """``reshape(b, -1, c)`` of the grid has the product of both runtime extents; the crop replays both bounds."""
+    from tests.test_frontend_reach import _check_at
+    traced = trace(lambda w: Merged(w, mode), IMAGES, (8, 16), {"x": "BCHW"})
+    assert _rules(lambda w: Merged(w, mode), IMAGES, {"x": "BCHW"}) == \
+        _rules(lambda w: Merged(w, "plain"), IMAGES, {"x": "BCHW"})
+    for size in (10, 12):
+        _check_at(Merged(8, mode), (torch.randn(2, 3, size, size),), traced)
+
+
+class MaskedWindows(Windows):
+    """Window attention with a fixed -100 / 0 table over (window, query, key) added to the scores (Swin's shifted-window
+    mask), or (``shared``) one table for every window."""
+
+    def __init__(self, width, shared=False):
+        super().__init__(width, "attend")
+        mask = torch.zeros(4, WS * WS, WS * WS)
+        mask[1:, 0, 1:] = -100.0
+        self.register_buffer("mask", mask[1:2] if shared else mask)
+
+    def attend(self, s):
+        n, c = s.shape[0], s.shape[-1]
+        q, k, v = self.fc(s).view(n, WS * WS, 3, self.heads, c // self.heads).permute(2, 0, 3, 1, 4)
+        scores = (q @ k.transpose(-1, -2)).view(n // 4, 4, self.heads, WS * WS, WS * WS) + self.mask.unsqueeze(1)
+        probs = scores.view(n, self.heads, WS * WS, WS * WS).softmax(-1)
+        return (probs @ v).transpose(1, 2).reshape(n, WS * WS, c)
+
+
+class MaskedTokens(nn.Module):
+    """The token-layout control: a fixed -100 / 0 table over (query, key) added to the scores."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.embed, self.qkv, self.head = nn.Embedding(16, width), nn.Linear(width, 3 * width), nn.Linear(width, 4)
+        mask = torch.zeros(4, 4)
+        mask[0, 1:] = -100.0
+        self.register_buffer("mask", mask)
+
+    def forward(self, tokens):
+        q, k, v = self.qkv(self.embed(tokens)).chunk(3, -1)
+        return self.head(((q @ k.transpose(-1, -2)) + self.mask).softmax(-1) @ v)
+
+
+SCORE_TABLE = r"softmax of scores with a fixed table '\w+' added \(an additive mask or position bias\) is not modelled"
+
+
+@pytest.mark.parametrize("build, example, layouts, reason", [
+    (MaskedWindows, IMAGES, {"x": "BCHW"}, "a fixed table that varies along a batch axis gives each traced row its "
+                                           "own entries"),
+    (lambda w: MaskedWindows(w, shared=True), IMAGES, {"x": "BCHW"}, SCORE_TABLE),
+    (MaskedTokens, TOKENS, {"tokens": "BT"}, SCORE_TABLE),
+], ids=["per_window", "shared_by_windows", "token_control"])
+def test_a_fixed_additive_score_table_is_refused_on_every_layout(build, example, layouts, reason):
+    """A table over windows split back out of the batch varies along a batch axis; one shared by the windows, as on the
+    token layout, reaches the softmax, which has no rule for an added fixed table."""
+    with pytest.raises(FrontendError, match=reason):
+        trace(build, example, (8, 16), layouts)
+
+
 @pytest.mark.parametrize("select", [lambda h: h[:, 0], lambda h: h[..., 0], lambda h: h.unbind(1)[0]])
 def test_one_coordinate_of_a_width_scaling_axis_is_refused(select):
     """Selecting 1 of n width-scaling coordinates has no rule, however it is spelled."""
