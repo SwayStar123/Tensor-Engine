@@ -1,19 +1,19 @@
 """Probes for the duration exponent of the tuned peak lr (todo P1.7; gpt-6-pro p23). (validation)
 
-``edge``: along one run through the shipped path (`GraphModel`, `param_groups`, `EngineOptimizer`), the curvature in the
-Adam update metric A = diag(lr ratio / (sqrt(v_hat) + eps)) (p23 Lemma 9), S = top and bottom eigenvalue of A^½ H A^½,
-the raw lambda_max(H), the heavy-ball edge ratio r = eta_t S / b with b = 2 (1 + beta1) / (1 - beta1) (Theorem 2) and the
-separation parameter eta_t S / (1 - beta1) (Lemma 8.1), on a fixed held-out batch; also S in the next step's metric (the held-out gradient folded into v), which
-stays bounded where v_hat is far below the incoming gradient's square (rare bytes) and the frozen metric is not the step.
-``spectrum``: the exponent q of the residual-loss-weighted spectral measure mu([0, x]) ~ x^q in that metric (Lemma 5.1).
-(a) ``lanczos``: Lanczos on H~ = A^½ H A^½ (GGN and Hessian) from g~ = A^½ g gives Gauss nodes / weights of g~'s
-spectral measure. R(t) = int exp(-2 lambda t) mu(d lambda) needs H~^-1 g~, which Gauss quadrature resolves poorly near 0,
-so q comes from the frozen flow's squared gradient G(t) = g~' exp(-2 H~ t) g~ = -dR/dt ~ t^-(q+1), at
-t = eta_peak I_s T over the given horizons; it converges once the steps exceed ~2 sqrt(2 lambda_top t_max) (reported, with
-the half-steps q as a check). Gradient noise is removed by splitting each held-out batch in halves: G(g) - G((g1 - g2) / 2)
-is unbiased for the population gradient's G at fixed H. Assumes a frozen metric (Lemma 6.4).
-(b) ``dynamics``: L(t) = L_inf + C t^-q fitted to the held-out loss of a large-batch, small constant-lr run, t = sum of
-lrs: the nonlinear flow with a moving metric, not the frozen quadratic.
+``edge``: along one run of the shipped path (`GraphModel`, `param_groups`, `EngineOptimizer`), on a fixed held-out
+batch: S = top / bottom eigenvalue of A^½ H A^½ in the Adam step metric A = diag(lr ratio / (sqrt(v_hat) + eps))
+(Lemma 9), raw lambda_max(H), the edge ratio r = eta_t S / b, b = 2 (1 + beta1) / (1 - beta1) (Theorem 2), and
+eta_t S / (1 - beta1) (Lemma 8.1); also S in the next step's metric (held-out gradient folded into v), bounded where
+v_hat is far below an incoming gradient's square (rare bytes), where the frozen metric is not the step.
+``spectrum``: q of the residual-loss-weighted measure mu([0, x]) ~ x^q in that metric (Lemma 5.1).
+(a) ``lanczos``: Gauss quadrature of g~ = A^½ g's spectral measure under H~ = A^½ C A^½ (C: GGN and Hessian).
+R(t) = int exp(-2 lambda t) mu(d lambda) needs H~^-1 g~, which quadrature resolves poorly near 0, so q comes from the
+frozen flow's G(t) = g~' exp(-2 H~ t) g~ = -dR/dt ~ t^-(q+1) at t = eta_peak I_s T over the horizons; it converges
+once the steps exceed ~2 sqrt(2 lambda_top t_max) (reported, with the half-steps q as a check). Noise: with g1, g2 the
+held-out halves' gradients, G(g) - G((g1 - g2) / 2) is unbiased for the population gradient's G at fixed H.
+Assumes a frozen metric (Lemma 6.4).
+(b) ``dynamics``: L = L_inf + C t^-q fitted to the held-out loss of a large-batch, small constant-lr run (t: summed
+lr): the nonlinear flow with a moving metric, not the frozen quadratic.
 
     python -m experiments.duration_gamma_probes edge --steps 1000 --log2-peak -7
     python -m experiments.duration_gamma_probes spectrum --steps 1000 --log2-peak -7 --horizons 1000:-7,4000:-7.5
@@ -185,7 +185,7 @@ def spectral_q(apply, g, noise, ts, k):
     steps = lanczos(apply, g, k)
     G, negative = gradient_decay(*gauss(*steps), float(g @ g), ts)
     G_half = gradient_decay(*gauss(*steps, len(steps[0]) // 2), float(g @ g), ts)[0]
-    G_noise = gradient_decay(*gauss(*lanczos(apply, noise, k)), float(noise @ noise), ts)[0]
+    G_noise = gradient_decay(*gauss(*lanczos(apply, noise, k)), float(noise @ noise), ts)[0] if noise.any() else 0 * G
     q, local = slope_q(ts, G)
     q_clean, local_clean = slope_q(ts, G - G_noise)
     top = float(gauss(*steps)[0][-1])
@@ -220,19 +220,19 @@ def mean_ci(values):
 
 def train(args, peak, checkpoints, measure, batch=None, kind=None):
     """Run the shipped optimizer for args.steps steps of the schedule; call measure(step, model, opt, ratios, eta_next,
-    lr_time) after the given numbers of steps."""
+    lr_time, split) after the given numbers of steps."""
     split = splits(((False, 0.9), (True, 1.0)))
     model, groups = setup(args.preset, args.width, args.depth, args.seed, args.seq)
     ratios = [g["lr"] for g in groups]
     opt = EngineOptimizer(groups)
-    rng, lr_time, out = np.random.default_rng(args.seed), 0.0, []
+    rng, lr_time = np.random.default_rng(args.seed), 0.0
     kind = kind or args.schedule
     for t in range(args.steps + 1):
         eta = peak * schedule(kind, t, args.steps)
         if t in checkpoints:
-            out.append(measure(t, model, opt, ratios, eta, lr_time, split))
+            measure(t, model, opt, ratios, eta, lr_time, split)
         if t == args.steps:
-            return out
+            return
         for g, r in zip(opt.param_groups, ratios):
             g["lr"] = eta * r
         x, y = draw(split[False], batch or args.batch, args.seq, rng)
@@ -245,8 +245,9 @@ def train(args, peak, checkpoints, measure, batch=None, kind=None):
         lr_time += eta
 
 
-def emit(args, record):
-    line = json.dumps(record)
+def emit(args, probe, record):
+    keys = ("preset", "width", "depth", "seed", "schedule", "steps", "log2_peak")
+    line = json.dumps({"probe": probe, **{k: getattr(args, k) for k in keys}, **record})
     print(line, flush=True)
     if args.out:
         with open(args.out, "a") as f:
@@ -273,15 +274,14 @@ def edge(args):
 
         (top, bottom), (top_next, bottom_next) = S(diag), S(diag_next)
         b = 2 * (1 + beta1) / (1 - beta1)
-        emit(args, {"probe": "edge", "preset": args.preset, "width": args.width, "depth": args.depth, "seed": args.seed,
-                    "schedule": args.schedule, "steps": T, "log2_peak": args.log2_peak, "step": t, "eta": eta,
-                    "heldout_loss": loss.item(), "S_pre_max": top, "S_pre_min": bottom,
-                    "S_pre_next_max": top_next, "S_pre_next_min": bottom_next,
-                    "lambda_max_raw": S([torch.ones_like(a) for a in diag])[0],
-                    "b": b, "r": eta * top / b, "r_next": eta * top_next / b, "separation": eta * top / (1 - beta1),
-                    "unmoved": int(sum((a == 0).sum() for a in diag)),
-                    "unmoved_touched": int(sum(((a == 0) & (g != 0)).sum() for a, g in zip(diag, grads))),
-                    "excluded_groups": excluded, "seconds": round(time.time() - start, 2)})
+        emit(args, "edge", {
+            "step": t, "eta": eta, "heldout_loss": loss.item(), "S_pre_max": top, "S_pre_min": bottom,
+            "S_pre_next_max": top_next, "S_pre_next_min": bottom_next,
+            "lambda_max_raw": S([torch.ones_like(a) for a in diag])[0],
+            "b": b, "r": eta * top / b, "r_next": eta * top_next / b, "separation": eta * top / (1 - beta1),
+            "unmoved": int(sum((a == 0).sum() for a in diag)),
+            "unmoved_touched": int(sum(((a == 0) & (g != 0)).sum() for a, g in zip(diag, grads))),
+            "excluded_groups": excluded, "seconds": round(time.time() - start, 2)})
 
     train(args, peak, checkpoints, measure)
 
@@ -307,13 +307,10 @@ def spectrum_lanczos(args):
                 h = args.heldout // 2
                 halves = [scaled_grad(model(x[s])[0][0], y[s], params, diag) for s in (slice(0, h), slice(h, None))]
                 per_batch.append(spectral_q(apply, g, (halves[0] - halves[1]) / 2, ts, args.lanczos))
-            emit(args, {"probe": "spectrum_lanczos", "curvature": kind, "preset": args.preset, "width": args.width,
-                        "depth": args.depth, "seed": args.seed, "schedule": args.schedule, "steps": args.steps,
-                        "log2_peak": args.log2_peak, "step": t, "t": ts.tolist(),
-                        "q": mean_ci([b["q"] for b in per_batch]),
-                        "q_debiased": mean_ci([b["q_debiased"] for b in per_batch]),
-                        "batches": per_batch, "excluded_groups": excluded,
-                        "seconds": round(time.time() - start, 2)})
+            emit(args, "spectrum_lanczos", {
+                "curvature": kind, "step": t, "t": ts.tolist(), "q": mean_ci([b["q"] for b in per_batch]),
+                "q_debiased": mean_ci([b["q_debiased"] for b in per_batch]), "batches": per_batch,
+                "excluded_groups": excluded, "seconds": round(time.time() - start, 2)})
 
     train(args, 2 ** args.log2_peak, checkpoints, measure)
 
@@ -329,15 +326,14 @@ def spectrum_dynamics(args):
             records.append((lr_time, loss_fn(model(held[0])[0], held[1]).item()))
 
     start = time.time()
-    train(args, peak, {int(round(s)) for s in np.geomspace(1, args.steps, 48)}, measure,
+    train(args, peak, {int(round(s)) for s in np.geomspace(1, args.steps, 128)}, measure,
           batch=args.batch * args.batch_factor, kind="constant")
     t, L = np.array(records).T
     window = (t >= ts[0]) & (t <= ts[-1])
-    emit(args, {"probe": "spectrum_dynamics", "preset": args.preset, "width": args.width, "depth": args.depth,
-                "seed": args.seed, "lr": peak, "batch": args.batch * args.batch_factor, "steps": args.steps,
-                "window": [float(ts[0]), float(ts[-1])], "covered": [float(t.min()), float(t.max())],
-                "fit_window": fit_power(t[window], L[window]) if window.sum() >= 4 else None,
-                "fit_all": fit_power(t[1:], L[1:]), "trajectory": records, "seconds": round(time.time() - start, 1)})
+    emit(args, "spectrum_dynamics", {
+        "run": "constant", "lr": peak, "batch": args.batch * args.batch_factor, "window": [float(ts[0]), float(ts[-1])],
+        "covered": [float(t.min()), float(t.max())], "fit": fit_power(t[window], L[window]) if window.sum() >= 4 else None,
+        "trajectory": records, "seconds": round(time.time() - start, 1)})
 
 
 def main():

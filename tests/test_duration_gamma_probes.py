@@ -1,6 +1,7 @@
 """The duration-exponent probes (experiments/duration_gamma_probes.py): the metric operator, the Adam metric against the
 executed step, and both q estimators on a quadratic of known q."""
 import numpy as np
+import pytest
 import torch
 import torch.nn.functional as F
 from torch.func import functional_call
@@ -10,6 +11,15 @@ from experiments.duration_gamma_probes import (adam_metric, curvature, extremes,
 from tensor_engine.calculus import StepForm
 from tensor_engine.torch_model import loss_fn
 from tensor_engine.torch_optim import EngineOptimizer
+
+@pytest.fixture(autouse=True)
+def one_thread():
+    """Intra-op threads spin on a shared CPU (HVPs ~100x slower at 4 threads under load)."""
+    threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    yield
+    torch.set_num_threads(threads)
+
 
 Q = 1.2
 LAM = np.geomspace(1e-7, 1, 3000)
@@ -31,7 +41,8 @@ def test_operator_matches_dense_metric_curvature():
 
     flat = torch.cat([p.detach().reshape(-1) for p in params])
     root = torch.cat([a.reshape(-1) for a in diag]).sqrt()
-    hessian = torch.autograd.functional.hessian(lambda w: F.cross_entropy(logits(w).reshape(-1, 4), y.reshape(-1)), flat)
+    loss = lambda w: F.cross_entropy(logits(w).reshape(-1, 4), y.reshape(-1))     # noqa: E731
+    hessian = torch.autograd.functional.hessian(loss, flat)
     jac = torch.autograd.functional.jacobian(logits, flat).reshape(-1, 4, flat.numel())
     probs = logits(flat).reshape(-1, 4).softmax(-1).detach()
     out = (torch.diag_embed(probs) - probs[:, :, None] * probs[:, None, :]) / probs.shape[0]
@@ -52,6 +63,7 @@ def test_adam_metric_is_the_executed_step():
     """beta1 = 0 (m_hat = g): the shipped step is exactly -eta A g in the metric read after it, and the metric folded
     from the step's gradient beforehand is that metric."""
     model, groups = setup("mup", 0.5, 0.5, 0, 8, betas=(0.0, 0.99))
+    model.double()                                      # float64: the comparison is not of float32 rounding
     ratios, eta = [g["lr"] for g in groups], 1e-3
     opt = EngineOptimizer(groups)
     for g, r in zip(opt.param_groups, ratios):
@@ -69,8 +81,8 @@ def test_adam_metric_is_the_executed_step():
     assert beta1 == 0.0 and not excluded
     after = adam_metric(opt, ratios)[1]
     for p, a, b, f in zip(params, after, before, folded):
-        torch.testing.assert_close(p.detach() - b, -eta * a * p.grad, rtol=1e-4, atol=1e-9)
-        torch.testing.assert_close(f, a, rtol=1e-5, atol=0)
+        torch.testing.assert_close(p.detach() - b, -eta * a * p.grad, rtol=1e-8, atol=1e-15)
+        torch.testing.assert_close(f, a, rtol=1e-12, atol=0)
 
 
 def test_non_adam_groups_are_excluded():
