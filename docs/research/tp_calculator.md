@@ -21,7 +21,8 @@ the zoo, the corpus and the fuzz graphs (`results/tp_reference/REPORT.md`). Open
 - engine follow-ups the sweep exposed: a feature reduction's coherence per summed dim (one flag reads a copied centred
   sum LLN over all dims: an upper bound); constant output at extent 1 for softmax / norms (generalising the route's
   untrained-ray refusal); rules that read an absent zero-init parameter as nothing (an untrained one keeps a stand-in
-  update variable).
+  update variable); audit the remaining `param.trainable` reads meaning "takes a step" (primitives, provenance,
+  roles, torch_model) for untrained parameters.
 
 ## Rank regime
 Every `rank="auto"` reads r = min(R_base, b_in, b_out) at the base counts (`calculus.read_rank`, task 64, `done.md`
