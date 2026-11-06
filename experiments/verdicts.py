@@ -10,8 +10,9 @@ from scipy import integrate, stats
 LEVEL = 0.05    # each one-sided test's rate under its null
 POWER = 0.95    # the power rule's target, at a true difference of 0 (as gate 1a.1's)
 STEP = 0.5      # the lr grid step h, in octaves
-LOOKS = (2, 4, 8, 16, 32)       # seeds besides the anchor's chooser at the curvature bound's sequential looks
-LOOK_LEVEL = LEVEL / len(LOOKS)  # each look's level: whichever look stops, the bound holds at ≥ 1 − LEVEL (Bonferroni)
+LOOKS = (2, 4, 8, 16, 32, 64)    # seeds besides the anchor's chooser at the curvature bound's sequential looks
+LOOK_LEVEL = LEVEL / len(LOOKS)  # every look's bound holds at once with probability ≥ 1 − LEVEL (Bonferroni)
+PRECISION = 1 / math.sqrt(2)     # a look stops once its bound is this close to its estimate: n ∝ Δ⁻², within 2× of plug-in
 
 
 def tolerance(curvature):
@@ -23,9 +24,9 @@ def tolerance(curvature):
 
 
 def curvature_bound(table, level):
-    """κ's one-sided (1 − level) lower bound from ``table``: seeds × the anchor's three lrs (best ± 1), without the seed
-    that chose the anchor. The second difference of the seed means; its SE from the two-way residual, where the
-    per-seed shift cancels (df = 2(s − 1))."""
+    """(κ̂, κ's one-sided (1 − level) lower bound) from ``table``: seeds × the anchor's three lrs (best ± 1), without the
+    seed that chose the anchor. κ̂ is the second difference of the seed means; its SE comes from the two-way residual,
+    where the per-seed shift cancels (df = 2(s − 1))."""
     seeds = len(table)
     if seeds < 2:
         raise ValueError(f"κ needs at least 2 seeds besides the one that chose the anchor, got {seeds}")
@@ -33,8 +34,22 @@ def curvature_bound(table, level):
     shifts = [sum(row) / 3 - sum(means) / 3 for row in table]
     df = 2 * (seeds - 1)
     noise = math.sqrt(sum((row[i] - means[i] - shift) ** 2 for row, shift in zip(table, shifts) for i in range(3)) / df)
-    error = math.sqrt(6 / seeds) * noise / STEP**2
-    return (means[0] - 2 * means[1] + means[2]) / STEP**2 - float(stats.t.isf(level, df)) * error
+    estimate = (means[0] - 2 * means[1] + means[2]) / STEP**2
+    return estimate, estimate - float(stats.t.isf(level, df)) * math.sqrt(6 / seeds) * noise / STEP**2
+
+
+def sequential_curvature(tables):
+    """(κ's bound or None, done) over the looks' ``tables`` in order (look j: seeds 2..1 + LOOKS[j]). Every look's bound
+    holds at once, so the bound is the largest positive one walked; done once a look's bound is within PRECISION of its
+    estimate or every look is in (None then: undetermined)."""
+    best = None
+    for table in tables:
+        estimate, bound = curvature_bound(table, LOOK_LEVEL)
+        if bound > 0:
+            best = bound if best is None else max(best, bound)
+            if bound >= PRECISION * estimate:
+                return best, True
+    return best, len(tables) == len(LOOKS)
 
 
 def drift_tolerance(doublings):
