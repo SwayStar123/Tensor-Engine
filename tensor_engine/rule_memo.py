@@ -25,7 +25,6 @@ MAX_KEYS = 1 << 16
 # Entries before `once` empties its memo (performance only; `docs/research/engine_speed.md` P0.12 has the measured sizes)
 MAX_ONCE = 256
 # `_TOKENS` stays unbounded per scope (it holds the ids the keys rely on): 8 to 170 entries (deep, HDiT, MoE)
-
 _TOKENS: ContextVar[tuple[dict, dict] | None] = ContextVar("rule_memo_tokens", default=None)
 
 

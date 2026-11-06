@@ -210,14 +210,14 @@ def test_no_mutable_container_of_a_derivation_sits_below_what_own_copy_copies():
             for item in value.values() if isinstance(value, dict) else value:
                 walk(item, depth + 1, f"{where}[]")
         elif isinstance(value, (tuple, frozenset)):
-            for item in value:
-                walk(item, depth, f"{where}()")
+            for item in value:          # `_own_copy` copies no tuple: what is inside is shared
+                walk(item, solve._OWN_DEPTH, f"{where}()")
         elif dataclasses.is_dataclass(value) and not isinstance(value, shared):
             own = isinstance(value, solve.ParamResult)
             assert own and depth < solve._OWN_DEPTH or value.__dataclass_params__.frozen, \
                 f"{where}: a mutable {type(value).__name__} below the copied depth"
             for field in dataclasses.fields(value):
-                walk(getattr(value, field.name), solve._OWN_DEPTH if own else depth, f"{where}.{field.name}")
+                walk(getattr(value, field.name), solve._OWN_DEPTH, f"{where}.{field.name}")
     for field in dataclasses.fields(solve.Derivation):
         walk(getattr(derivation, field.name), 0, field.name)
 
