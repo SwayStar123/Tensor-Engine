@@ -218,7 +218,7 @@ ASSUMPTION_DISPOSITIONS = {
     "aligned members": "conditional modelling assumption — the members' or routed blocks' update directions depend on training data and state; `claims.SPARSE_ALIGNED_SUM`'s regime, carried by the parameters upstream (`provenance.backward_regimes`)",
     "per-block grown action": "conditional modelling assumption — a grown part's top singular directions need not spread over its row blocks; read by `primitives.linear.routed_grown`, carried by the parameters upstream (`provenance.backward_regimes`)",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
-    "routed member selected every step": "conditional modelling assumption — where P k / N falls below one is read off its exponents (a crossover), at a unit constant, not derived",
+    "routed member selected every step": "conditional modelling assumption — balanced exposure bounds the selection probability, c / (1 + c) to 2 c / (1 + c), c = P k / N; the crossover reads the lower bound",
     "dense rank-one factor": "conditional modelling assumption — a sparse factor along the last-normalised side or a masked row of the other dilutes the balanced rank-one step by sqrt(n_b / n) or sqrt(kept / m)",
     "balanced_flat_spectrum": "conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient",
     "built gradients are first order": "generic-operating-point assumption; structurally vanishing primitive paths are undetermined",

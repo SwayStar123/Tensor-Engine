@@ -497,10 +497,10 @@ def support_stated(op: Op) -> tuple[Stated, ...]:
 
 
 def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
-    """Where the positions per step selecting a member coordinate of parameter use ``op`` (its output gradient carries
-    a route's selection: a member's matrix, the router's column), P k / N, fall below one (`ROUTED_SELECTION`): a
-    "below" crossover of its change along each axis P k / N shrinks along, at the ratio where it is 1 (unknown without
-    its base count); none for an unrecorded exposure (its growth unknown: stated only)."""
+    """Where the members a parameter use's output gradient carries a route's selection for (a member's matrix, the
+    router's column) go unselected at some steps (`ROUTED_SELECTION`): along each axis c = P k / N shrinks along, a
+    "below" crossover of its change at c = 1, of the terms 1 and c of P(selected) ~ (1 + 1 / c)^-1 (an identity of
+    power -1, unit constants); none for an unrecorded exposure (its growth unknown: stated only)."""
     if op.param is None or "support_over" not in op.attrs:
         return ()
     share = Share(op.attrs.get("exposure_scale"), op.attrs.get("exposure_constant"))
@@ -511,9 +511,9 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
     size, base = terms
     count = BaseCount("selected", f"positions per step selecting a member of {op.attrs['support_over'].name} "
                       "(P k / N)", size, base)
-    return tuple(Crossover(op.output.name, "delta", axis, ROUTED_SELECTION.name, "alternatives", size.get(axis),
-                           Fraction(0), (count,), None if base is None else base ** (-1 / float(size.get(axis))), 1,
-                           None, (), False, (ROUTED_SELECTION,), "below")
+    return tuple(Crossover(op.output.name, "delta", axis, ROUTED_SELECTION.name, "identity", Fraction(0),
+                           size.get(axis), (count,), None if base is None else base ** (-1 / float(size.get(axis))),
+                           -1, 1.0, (), False, (ROUTED_SELECTION,), "below")
                  for axis in sorted(size.axes) if size.get(axis) < 0)
 
 

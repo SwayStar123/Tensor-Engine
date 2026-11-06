@@ -194,13 +194,10 @@ class UnitRMS(Wrapper):
 
 UPDATE_CLIPPING = Stated(
     "update clipping changes no exponent",
-    "U / max(1, RMS(U) / d) is read as U: the clip is inactive at the base (RMS(U) <= d there, which no input "
-    "gives; exactly so for a rank-one gradient's factored or sign step at its first update with d >= 1), and stays so "
-    "where the derived RMS(U) does not grow (one binding at the base lets go where it falls: a finite-size bias). "
-    "A gradient-free inner (Adam, sign, Muon) is bounded: its RMS(U) rises at most to a constant, which d meets or not "
-    "(this premise). One growing with the gradient (SGD) is refused where RMS(U) grows along an axis (`Chain.lr`: the "
-    "inner's entry; `sde.schedule`: the step RMS over lr, e.g. heavy-ball SGD's filter gain on slow memory): there "
-    "the clip binds, the step is RMS-normalised after its filter, and that response is not derived.")
+    "U / max(1, RMS(U) / d) is read as U: the clip is inactive at the base (RMS(U) <= d there, a constant the engine "
+    "is not given) and stays so. A gradient-free inner (Adam, sign, Muon) is bounded, so this is that constant. One "
+    "growing with the gradient (SGD) is refused where RMS(U) grows along an axis (`Chain.lr`, `sde.schedule`): there "
+    "the clip binds, and the step normalised after its filter has no derived response.")
 
 
 @dataclass(frozen=True)

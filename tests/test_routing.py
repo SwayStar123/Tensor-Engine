@@ -695,21 +695,29 @@ def test_a_routed_members_selection_ends_where_p_k_over_n_falls_below_one():
     """A7 (results/fuzz/REPORT.md): along the experts at a fixed number of tokens per step each member is selected by
     P k / N positions, which falls with N; below one a member goes unselected at some steps, which `balanced exposure`
     (conditioned on a selected position) does not read. Each member use states it and its change, and what reads it,
-    is crossed where P k / N = 1: N / N_base = P k / N_base (B T k / N at the case's counts), along the experts only.
-    The router's columns carry the selection too (its gradient for member e sums over the positions selecting e)."""
+    leaves its exponent 0 for -1 at c = P k / N = 1 (B T k / N at the case's counts), along the experts only, and is
+    crossed where c's share of P(selected) moves the slope by the tolerance compared at. The router's columns carry the
+    selection too (its gradient for member e sums over the positions selecting e)."""
+    from tensor_engine import validate
     from tensor_engine.assumptions import ROUTED_SELECTION
     d, kwargs = _route_case_derivation(ADAM)
     selected = kwargs["batch"] * kwargs["seq"] * MOE_BASE["topk"] / MOE_BASE["experts"]
     assert selected > 1
     for name in ("W_router", "W_gate", "W_up", "W_down"):      # the router's column e is selected as member e is
         assert ROUTED_SELECTION in d.param_stated[name]
-        (found,) = {(c.axis, c.holds, c.crossover) for c in d.crossovers[("delta", name)]
+        (found,) = {(c.axis, c.holds, c.leading, c.dropped, c.crossover) for c in d.crossovers[("delta", name)]
                     if c.claim == ROUTED_SELECTION.name}
-        assert found == ("experts", "below", pytest.approx(selected))
-    crossed = d.crossed_along("experts", (selected / 2, 2 * selected), step=1)
-    assert {("delta", "W_gate"), ("delta", "routed"), ("delta", "res")} <= set(crossed)
-    assert not any(c.claim == ROUTED_SELECTION.name for found in d.crossed_along("experts", (1, 2, 4), step=1).values()
-                   for c in found)
+        assert found == ("experts", "below", 0, -1, pytest.approx(selected))
+    # P(selected) ~ c / (1 + c) has local slope -1 / (1 + c) along the experts: it reaches a tolerance t at
+    # c = 1 / t - 1, i.e. the ratio selected * t / (1 - t)
+    t = validate.SMALL_SIZES
+    last = selected * t / (1 - t)
+
+    def crossing(ratios):
+        return {key for key, found in d.crossed_along("experts", ratios, step=1, tolerance=t).items()
+                if any(c.claim == ROUTED_SELECTION.name for c in found)}
+    assert {("delta", "W_gate"), ("delta", "routed"), ("delta", "res")} <= crossing((1, 2 * last))
+    assert not crossing((1, last)) and last > 4          # the case's own ratios (1, 2, 4) stay compared
     assert not any(c.claim == ROUTED_SELECTION.name for found in d.crossovers.values() for c in found
                    if c.axis != "experts")
 

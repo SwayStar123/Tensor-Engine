@@ -535,12 +535,11 @@ BALANCED_EXPOSURE = Stated(
 
 ROUTED_SELECTION = Stated(
     "routed member selected every step",
-    "Each member of a top-k route is selected by Theta(P k / N) >= Theta(1) of the P positions per step "
-    "(P k / N >~ 1), so `balanced exposure`'s reading given a selected position is every step's. Where P k / N falls "
-    "below one (its exponent negative along an axis: the experts at a fixed number of tokens per step) a member goes "
-    "unselected at a share ~ exp(-P k / N) of the steps and its expected change falls with P k / N, which no rule "
-    "reads: its change rows are undetermined past the ratio where P k / N = 1 (`route.selection_crossovers`, a unit "
-    "constant).")
+    "Each member of a top-k route is selected at every step, so `balanced exposure`'s reading given a selected "
+    "position is every step's. Under it a member is selected with probability 1 - (1 - k / N)^P, between c / (1 + c) "
+    "and 2 c / (1 + c), c = P k / N: where c falls along an axis (the experts at a fixed number of tokens per step) "
+    "its expected change falls with it, which no rule reads. Its change rows are crossed where c's share of that "
+    "factor moves the slope by the tolerance compared at (`route.selection_crossovers`, `Crossover.max_ratio`).")
 
 ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",

@@ -371,13 +371,13 @@ class Derivation(DesiderataReport):
                  for key, found in self.crossovers.items()}
         return {key: found for key, found in along.items() if found}
 
-    def crossed_along(self, axis: str, ratios: Sequence[float], *,
-                      step: int) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+    def crossed_along(self, axis: str, ratios: Sequence[float], *, step: int,
+                      tolerance: float | None = None) -> dict[tuple[str, str], tuple[Crossover, ...]]:
         """The crossovers along ``axis`` a measurement of optimizer step ``step`` over ``ratios`` crosses
-        (`crossovers_along`, `Crossover.crossed_by`): there the row's derived exponent does not hold, so it bounds
-        nothing over them."""
+        (`crossovers_along`, `Crossover.crossed_by` at slope ``tolerance``): there the row's derived exponent does not
+        hold, so it bounds nothing over them."""
         lowest, widest = min(ratios), max(ratios)
-        along = {key: tuple(c for c in found if c.crossed_by(lowest, widest))
+        along = {key: tuple(c for c in found if c.crossed_by(lowest, widest, tolerance))
                  for key, found in self.crossovers_along(axis, step=step).items()}
         return {key: found for key, found in along.items() if found}
 

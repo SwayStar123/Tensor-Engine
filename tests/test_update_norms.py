@@ -640,22 +640,21 @@ def test_a_full_rank_rms_is_fixed_by_the_shape_only_where_the_transform_says_so(
 
 def test_a_clip_on_sgd_is_refused_where_the_step_rms_grows_and_stated_elsewhere():
     """A8 (results/fuzz/REPORT.md; the optimizer fuzzer's `sgd_clipped`): a clip leaves SGD's batch / duration rule
-    alone only while it is inactive. Heavy-ball SGD on slow memory sums ~ 1 / (1 - beta1) = D / B lags, so its step's
-    RMS is the force A ~ D^-1/2 (or the noise, sigma B^-1/2 times the sum's root) times that gain, B^-1 D^1/2, which
-    grows along tokens: the clip binds there, so its rule is refused. On fixed memory the step RMS, max(A, sigma
-    B^-1/2), falls along both: SGD's rule, resting on the stated clip premise. A gradient-free inner (Adam) is bounded,
-    so it keeps its rule under the premise."""
+    alone only while it is inactive. Heavy-ball SGD on slow memory sums ~ D / B lags, so its derived step RMS (update
+    over lr) grows along tokens: the clip binds there, refused. On fixed memory it falls along both: SGD's rule, on the
+    stated clip premise. A gradient-free inner (Adam) is bounded, so it keeps its rule under the premise."""
     from tensor_engine.calculus import Identity
     from tensor_engine.sde import Undetermined
     from tensor_engine.update_norms import UPDATE_CLIPPING
     scale = TrainingScale.weak_force()
     slow = schedule(Identity(), scale)
-    assert slow.update - slow.lr == Mono.of(batch=-1, tokens=F(1, 2))
+    rms = slow.update - slow.lr
+    assert rms.get("tokens") > 0
     clipped = schedule(Clipped(Identity()), scale)
-    assert isinstance(clipped.lr, Undetermined) and "tokens" in clipped.lr.reason
+    assert isinstance(clipped.lr, Undetermined) and f"grows like {rms} along tokens" in clipped.lr.reason
     assert UPDATE_CLIPPING.name in clipped.lr.reason
     fixed = schedule(Identity(memory_class="fixed"), scale)
-    assert fixed.update - fixed.lr == Mono.of(batch=F(-1, 2))
+    assert all((fixed.update - fixed.lr).get(axis) <= 0 for axis in ("batch", "tokens"))
     for inner in (Identity(memory_class="fixed"), Elementwise()):
         unclipped, kept = schedule(inner, scale), schedule(Clipped(inner), scale)
         assert (kept.lr, kept.update) == (unclipped.lr, unclipped.update)

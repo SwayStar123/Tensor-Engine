@@ -720,12 +720,46 @@ def test_a_normalised_sphere_step_checks_the_full_rank_premise_against_the_vocab
         derive_for(_grouped_at(wide), HYPERP)
 
 
+def _cap_graph(fan_in: int, fan_out: int, vocab: int | None = 64):
+    """tokens (``vocab``) -> embed -> norm -> W (``fan_in`` -> ``fan_out``, both growing like width) -> head; a vocab
+    of None leaves its base unknown."""
+    g = Graph(uses=Mono.of(batch=1))
+    tokens = g.dim("vocab", base_size=vocab)
+    d_in, d_out = g.dim("in", width=1, base_size=fan_in), g.dim("out", width=1, base_size=fan_out)
+    x = g.norm(g.linear(g.input("tokens", tokens), d_in, "embed", base_uses=1024), "ln")
+    g.loss(g.linear(g.linear(x, d_out, "W", base_uses=1024), g.dim("classes", base_size=8), "head", base_uses=1024))
+    return g
+
+
+@pytest.mark.parametrize("fans", [(48, 32), (32, 48)])
+def test_the_full_rank_check_crosses_where_the_cap_passes_both_fans_in_either_order(fans):
+    """The cap V = 64 falls below both growing fans past V / min(fans) = 2, whichever fan is the smaller (a fan that
+    V is already below at the base does not end the regime); with V's base unknown the crossing is still there,
+    at an unknown ratio (V fixed, both fans growing)."""
+    from tensor_engine.calculus import full_rank_reading
+    reading = full_rank_reading(param_geometry(_cap_graph(*fans))["W"])
+    assert [(c.axis, c.holds, c.ratio) for c in reading.crossings] == [("width", "below", 64 / min(fans))]
+    unknown = full_rank_reading(param_geometry(_cap_graph(*fans, vocab=None))["W"])
+    assert [(c.axis, c.holds, c.ratio) for c in unknown.crossings] == [("width", "below", None)]
+
+
+def test_shampoo_at_full_rank_is_checked_against_the_vocabulary():
+    """Shampoo's lr reads the counted rank (its singular-value map), so its "full" premise is checked like MuonH's:
+    on the grouped case the same crossings at V over the smaller base fan."""
+    from tensor_engine.calculus import FULL_RANK_GRADIENT
+    from tensor_engine.primitives.grouped import GROUPED_BASE as base
+    graph = _grouped_at(base)
+    geometry, d = param_geometry(graph), derive_for(graph, Chain(Kronecker()))
+    for name in HIDDEN:
+        ratio = base["vocab"] / min(geometry[name].base_read_fan_in, geometry[name].base_fan_out)
+        assert {(c.axis, c.crossover) for c in d.crossovers[("delta", name)]
+                if c.claim == FULL_RANK_GRADIENT.name and c.tensor == name} == {("width", ratio)}
+
+
 @pytest.mark.slow
 def test_a_normalised_sphere_steps_change_leaves_its_full_rank_rule_past_the_vocabulary():
-    """A1's measurement, the grouped case under HyperP (which its own case leaves out for this): past the ratio where
-    the vocabulary caps the rank the hidden changes grow with width (the normalised step's spectral norm ~ 1 / sqrt(r)
-    at a fixed r), so the crossed rows are undetermined there and measured above the allowance; every row the
-    derivation still determines conforms, and along groups (d_model fixed: the cap never binds) every row does."""
+    """A1 measured: past the vocabulary's cap (2x) HyperP's hidden changes grow with width (a normalised step's
+    spectral norm ~ 1 / sqrt(r) at a fixed r): those rows are undetermined and above the allowance; the rest conform."""
     from tensor_engine import validate
     from tensor_engine.calculus import FULL_RANK_GRADIENT
     from tensor_engine.geometry import HYPERP
@@ -737,5 +771,16 @@ def test_a_normalised_sphere_steps_change_leaves_its_full_rank_rule_past_the_voc
     assert all(FULL_RANK_GRADIENT.name in c.undetermined for c in crossed.values())
     assert crossed["W_o"].measured > case.allowance
     assert validate.off([c for c in checks if c.undetermined is None], case.allowance) == []
-    groups = validate.conformance(case.graph(), HYPERP, "groups", **dict(case.kwargs))
-    assert validate.off(validate.expect(groups, case.deviations(), "groups"), case.allowance) == []
+
+
+def test_hyperp_on_the_grouped_case_conforms_along_groups():
+    """HyperP's fast-tier run of the grouped case, which leaves HyperP out for its width run (`grouped.py`): along
+    groups d_model is fixed, so the vocabulary's cap never binds and every row is determined and conforms."""
+    from tensor_engine import validate
+    from tensor_engine.geometry import HYPERP
+    from tensor_engine.primitives import conformance_cases
+    case = conformance_cases()["grouped"]
+    checks = validate.expect(validate.conformance(case.graph(), HYPERP, "groups", **dict(case.kwargs)),
+                             case.deviations(), "groups")
+    assert all(c.undetermined is None for c in checks)
+    assert validate.off(checks, case.allowance) == []

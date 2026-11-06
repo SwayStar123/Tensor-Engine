@@ -378,8 +378,9 @@ class Transform:
     plain_step = False
     normalises_after_filter = False  # the direction is normalised after its momentum filter
     weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
-    # the premise under which an absolute cap on the step's RMS stays inactive (a clip, `update_norms.Clipped`): its
-    # rules are the uncapped step's, refused where that step's RMS grows (`Chain.lr`, `sde.schedule`); None: no cap
+    # the premise under which an absolute cap on its step's RMS stays inactive (`update_norms.Clipped`): its rules are
+    # the uncapped step's, refused where a gradient-growing step's RMS grows (`Chain.lr`, `sde.schedule`); None: no
+    # cap. Read on the outermost transform only: a wrapper's rescale (`UnitRMS`, `Relative`) may undo the cap's effect
     step_cap: Stated | None = None
     second_moment_normalised = False # denominator is a running root second moment
     memory_class = MemoryClass.SLOW
@@ -622,7 +623,6 @@ class Wrapper(Transform):
     bias_corrected = _inner("bias_corrected")
     normalises_after_filter = _inner("normalises_after_filter")
     weight_relative = _inner("weight_relative")
-    step_cap = _inner("step_cap")
     second_moment_normalised = _inner("second_moment_normalised")
     output_homogeneity = _inner("output_homogeneity")
     damping_homogeneity = _inner("damping_homogeneity")
@@ -1244,8 +1244,9 @@ FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
     "Each step's gradient has rank R >= every fan: per-step batch x positions at least both fans, and inputs and "
     "backward signals spanning them (a fixed-size input set such as vocab < width, or few output classes, caps R). "
-    "The graph's distinct-input cap is checked (`full_rank_reading`): refused below a fan at the base, a crossover "
-    "where it falls below both.")
+    "The graph's distinct-input cap, a fact of the model, is checked (`full_rank_reading`): refused below both fans "
+    "at the base, a crossover where it falls below both. The uses per step are not: a traced example's batch is not "
+    "the training one.")
 RANK_ONE_GRADIENT = Stated(
     "rank_one_gradient",
     "Each step's gradient has rank Θ(1): a fixed number of examples and positions per step as the fans grow (Qiu et "
@@ -1307,14 +1308,14 @@ class RankCrossing:
 
 @dataclass(frozen=True)
 class RankReading:
-    """`read_rank`'s (or `full_rank_reading`'s) result: ``rank`` "full", "one" or an `ExactRank`; ``base``: r at the
-    base build; ``chosen``: the term r is there; ``crossings``: where its exponents stop holding at step one;
-    ``premises``: what the reading rests on (`stated`); ``lifted_by``: the transform whose `lag_response` lifts R past
-    step one (`LAG_LIFT`; None: R is declared, not a term); ``terms``: the min's terms (R first, if read);
-    ``derived``: the rank exponent along each axis; ``drifting``: whether the input-set term's inputs depend on
-    trained parameters (`INPUT_SET_DRIFT`)."""
+    """`read_rank`'s or `full_rank_reading`'s result: ``rank`` "full", "one" or an `ExactRank`; ``base``: r at the
+    base build (None: unknown); ``chosen``: the term r is there; ``crossings``: where its exponents stop holding at
+    step one; ``premises``: what it rests on (`stated`); ``lifted_by``: the transform whose `lag_response` lifts R past
+    step one (`LAG_LIFT`; None: R declared); ``terms``: the min's terms (R first, if read); ``derived``: the rank
+    exponent along each axis; ``drifting``: the input-set term's inputs depend on trained parameters
+    (`INPUT_SET_DRIFT`)."""
     rank: str | ExactRank
-    base: int
+    base: int | None
     chosen: BaseCount
     crossings: tuple[RankCrossing, ...]
     premises: tuple[Stated, ...]
@@ -1504,16 +1505,18 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
 
 
 def full_rank_reading(geometry: ParamGeometry) -> RankReading | None:
-    """`FULL_RANK_GRADIENT` checked against the graph's distinct-input cap V (R's uses per step are what it declares):
-    refused where V is below a fan at the base; else r = min(fans) holds along each axis until V falls below both
-    fans. None where there is no cap or a base is unknown (the premise is then only stated)."""
+    """`FULL_RANK_GRADIENT` checked against the graph's distinct-input cap V, a fact of the model (R's uses per step
+    are what "full" declares: a traced example's batch is not the training one). Refused where V is below both fans at
+    the base; else r = min(fans) holds along each axis until V falls below both (`_cap_below_fans`; at an unknown
+    ratio where a base is unknown and V grows slower than both). None without a cap."""
+    if geometry.input_set is None:
+        return None
     fans = (BaseCount("fan_in", "read fan-in", geometry.read_fan_in, geometry.base_read_fan_in),
             BaseCount("fan_out", "fan-out", geometry.fan_out, geometry.base_fan_out))
-    if geometry.input_set is None or None in (geometry.input_set[1], *(fan.base for fan in fans)):
-        return None
     cap = BaseCount("input_set", "distinct inputs per step (summed over its uses)", *geometry.input_set)
-    smaller = min(fans, key=lambda fan: fan.base)
-    if cap.base < smaller.base:
+    known = None not in (cap.base, *(fan.base for fan in fans))
+    smaller = min(fans, key=lambda fan: fan.base) if known else fans[0]
+    if known and cap.base < smaller.base:
         raise ValueError(f"rank 'full' ({FULL_RANK_GRADIENT.name}): the {cap.what} cap the gradient's rank at "
                          f"{cap.base}, below its {smaller.what} {smaller.base} at the base; give rank='auto' (read off "
                          "the graph) or the rank")
@@ -1521,19 +1524,33 @@ def full_rank_reading(geometry: ParamGeometry) -> RankReading | None:
     axes = sorted({axis for count in (*fans, cap) for axis in count.size.axes})
     crossings = []
     for axis in axes:
-        start, end, last = 1.0, math.inf, smaller
-        for fan in fans:        # V < fan on a half-line of ratios (log-linear): intersect them
-            grows, below = fan.size.get(axis) - cap.size.get(axis), cap.base < fan.base
-            if grows > 0 and not below and (meet := _meeting(fan, cap, axis)) >= start:
-                start, last = meet, fan
-            elif grows < 0:
-                end = min(end, _meeting(fan, cap, axis) if below else 1.0)
-            elif not below:
-                end = 1.0
-        if start < end:         # the first ratio where V < min(fans)
-            crossings.append(RankCrossing(axis, "below", r.get(axis), cap.size.get(axis), start, (last, cap)))
+        if known:
+            found = _cap_below_fans(cap, fans, axis)
+        else:
+            found = (None, fans[0]) if all(cap.size.get(axis) < fan.size.get(axis) for fan in fans) else None
+        if found is not None:
+            ratio, last = found
+            crossings.append(RankCrossing(axis, "below", r.get(axis), cap.size.get(axis), ratio, (last, cap)))
     return RankReading("full", smaller.base, smaller, tuple(crossings), (FULL_RANK_GRADIENT,), None,
                        (*fans, cap), tuple((axis, r.get(axis)) for axis in axes), geometry.input_drifts)
+
+
+def _cap_below_fans(cap: BaseCount, fans, axis: str) -> tuple[float, BaseCount] | None:
+    """The first ratio (>= 1) along ``axis`` from which ``cap`` is below every fan, with the fan it passes last; None
+    if it never is. In log ratio s each fan's {s >= 0 : cap < fan} is a half-line or empty: their intersection."""
+    low, high, last = 0.0, math.inf, fans[0]
+    for fan in fans:
+        slope, gap = float(fan.size.get(axis) - cap.size.get(axis)), math.log(fan.base / cap.base)
+        if slope > 0:
+            start, end = max(0.0, -gap / slope), math.inf
+        elif slope < 0:
+            start, end = 0.0, -gap / slope
+        else:
+            start, end = (0.0, math.inf) if gap > 0 else (0.0, 0.0)
+        if start >= low:
+            low, last = start, fan
+        high = min(high, end)
+    return (math.exp(low), last) if low < high else None
 
 
 @functools.lru_cache(maxsize=1 << 14)       # ~50 `_lifted_crossings` grids of R (<= 321 values at e_r = 1)
@@ -2627,7 +2644,7 @@ class Chain(Optimizer):
         transform = self._for(r.param, r.geometry)
         step = transform.entry(*self._stored(r, alpha, self.step_gradient(r)))
         grows = [axis for axis in step.axes if step.get(axis) > 0]
-        # a gradient-free step is bounded: its cap meets it or not by a constant (stated)
+        # a gradient-free step is bounded: its RMS rises at most to a constant, which the cap meets or not (stated)
         if transform.step_cap is not None and not transform.gradient_free_step and grows:
             raise DerivationError(f"{r.param.name}: {transform.name}'s step RMS grows like {step} along "
                                   f"{', '.join(grows)}, so its cap binds there (`{transform.step_cap.name}`)")
@@ -2702,7 +2719,7 @@ class Constraint:
     # -(<W, U> / r^2) W to first order (Stiefel: -W sym(W^T U) / s^2), a binding clip changes the singular values
     keeps_row_space = False
     undamped = False            # its step drops the transform's damping (eps None): nothing to attain
-    assumes: tuple = ()
+    assumes: tuple = ()         # what it rests on whatever the inner step (`stated_for` adds what depends on it)
 
     @staticmethod
     def holds(param) -> bool:
