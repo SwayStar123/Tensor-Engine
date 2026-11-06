@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Callable
 import numpy as np
 
 from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
-                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, ExactRank, Stated, Structure)
+                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, ExactRank, Monotonicity, Stated, Structure)
 from .capture import Law
 from .crossover import BaseCount, Crossover
 from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
@@ -340,6 +340,7 @@ class TransformRuleData:
     centring_claims: tuple = ()
     response_claims: tuple = ()
     response_scope: ResponseScope | None = None
+    monotonicity: Monotonicity | None = None     # its step's map's (`Transform.monotonicity`); None: not the transform's
 
     def __post_init__(self):
         if self.damping is not None:
@@ -375,6 +376,7 @@ def transform_rule_data(transform: "Transform", *, memory_class=None, output=Non
         centring_claims=transform.centring_claims,
         response_claims=transform.response_claims,
         response_scope=transform.response_scope,
+        monotonicity=transform.monotonicity,
     )
 
 
@@ -400,6 +402,10 @@ class Transform:
     damping: tuple[Expression, ...] | None = None
     # its fixed-memory response follows the stated centred law, of its output's gradient grade (`sde.schedule`)
     centred_response = False
+    # whether its stateless direction map is monotone (`assumptions.Monotonicity`), which a positive semidefinite mean
+    # response under noise needs (`sde.schedule` states a refutation where the fixed-memory response is underived);
+    # None: not declared
+    monotonicity = None
     # Claims proving the executed step has zero mean under independent sign-symmetric gradient innovations (centring),
     # and the pieces of its fixed-memory response under iid Gaussian ones with a frozen parameter: derivative,
     # remainder, covariance bounds and the tie to the executed op; `response_scope` says what they leave open. Empty:
@@ -979,6 +985,18 @@ ADAM_RESPONSE_SCOPE = ResponseScope(
     window_holds=_second_moment_memory_positive)
 
 
+SIGN_MONOTONICITY = Monotonicity(True, Stated(
+    "sign monotone",
+    "Sign(A) is a subgradient of the l1 norm (|Sign(A)|_inf <= 1, <Sign(A), A> = |A|_1), so by the l1 / l-infinity "
+    "duality |B|_1 >= <Sign(A), B> = |A|_1 + <Sign(A), B - A>; exchanging A and B and adding gives "
+    "<Sign(A) - Sign(B), A - B> >= 0."))
+LINE_MONOTONICITY = Monotonicity(True, Stated(
+    "unit lines monotone",
+    "Each line u / (|u| + eps) is the gradient of the convex phi(u) = |u| - eps log(1 + |u| / eps) (at eps = 0 a "
+    "subgradient of the sum of line norms, the dual of the largest line norm), so a step of unit lines is the gradient "
+    "of a convex function: monotone."))
+
+
 @dataclass(frozen=True)
 class Elementwise(Transform):
     """The Adam family: Q(G) = m_hat / (sqrt(V_hat) + eps), every entry normalised by a running second moment, so
@@ -1023,6 +1041,10 @@ class Elementwise(Transform):
     @property
     def entrywise(self):
         return self.moment.entrywise
+
+    @property
+    def monotonicity(self):
+        return None if self.damped else SIGN_MONOTONICITY     # the Adam family's is not declared
 
     @property
     def row_blocks(self):
@@ -2965,7 +2987,7 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         if manifold is not None and manifold.normalises_after_filter(False):
             return dataclasses.replace(data, centred_response=False, entrywise=False,
-                                       centring_claims=(), response_claims=(), response_scope=None)
+                                       centring_claims=(), response_claims=(), response_scope=None, monotonicity=None)
         return data
 
     def below_damping_degree(self, param, geometry):

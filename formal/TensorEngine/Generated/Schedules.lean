@@ -43,7 +43,7 @@ def sde_moment_candidate_scaling : Prop :=
 
 /-- A transform's declared homogeneity is evaluated by adding its already-multiplied first- and second-moment contributions. Exponent reading: response = first_contribution + second_contribution. Passing the products as inputs keeps this claim linear in exponents.
     Used by: sde.schedule (u = p_a a + p_b b and co-scaled damping = q_a a + q_b b, with a the executed first moment's scale: times its filter's gain, heavy ball's partial sum, `sde._filter_gain`).
-    Read by (generated): sde.schedule. -/
+    Read by (generated): sde._readout_response, sde._shared_damping, sde.schedule. -/
 def sde_transform_response_identity : Prop :=
   ∀ (x y : ℝ), Real.exp (x + y) = Real.exp x * Real.exp y
 
@@ -51,25 +51,27 @@ def sde_transform_response_identity : Prop :=
 def sde_transform_response_scaling : Prop :=
   ∀ (N x y : ℝ), 0 < N → N ^ x * N ^ y = N ^ ((1 : ℝ) * x + (1 : ℝ) * y)
 
-/-- Algebra of the stated centred linear-response law supplies the stationary mean-response exponent by adding the mean-gradient exponent A to the already-multiplied correction (q - 1)b. Exponent reading: m = mean_gradient + response_adjustment.
-    Used by: sde.schedule (m = A + (q - 1) b for a centred fixed-memory response).
-    Read by (generated): sde.schedule. -/
+/-- Algebra of the stated linear-response law: the mean A passes the filter (its DC gain, exponent gamma) and meets the readout's slope f^(p_a - 1) b^(p_b), f the filtered state's scale (b + gamma + v/2 where the noise dominates it, v the exponent of its filter's squared-weight ratio, sde_filtered_noise). The readout's scale r = p_a f + p_b b (sde_transform_response) is passed already multiplied. Exponent reading: m = mean_gradient + gain - filtered + readout; at gamma = v = 0 (fixed memory) f = b and it is A + (q - 1) b, q = p_a + p_b.
+    Used by: sde._readout_response (m = A + gamma + (p_a - 1) f + p_b b: a readout of grade p_a in one filtered state of scale f, of DC-gain exponent gamma, and p_b in states concentrated at b).
+    Read by (generated): sde._readout_response. -/
 def sde_fixed_mean_response_identity : Prop :=
-  ∀ (A b q : ℝ), A + (q - 1) * b = A + q * b - b
+  ∀ (A γ f b pa pb : ℝ), A + γ + (pa - 1) * f + pb * b = A + γ - f + (pa * f + pb * b)
 
 /-- Exponent reading of `sde_fixed_mean_response_identity` (coefficients generated from the engine). -/
 def sde_fixed_mean_response_scaling : Prop :=
-  ∀ (N A r : ℝ), 0 < N → N ^ A * N ^ r = N ^ ((1 : ℝ) * A + (1 : ℝ) * r)
+  ∀ (N A g r f : ℝ), 0 < N →
+    N ^ A * (N ^ g * N ^ r) / N ^ f =
+      N ^ ((1 : ℝ) * A + (1 : ℝ) * g + (1 : ℝ) * r + (-1 : ℝ) * f)
 
-/-- Algebra of the stated centred response law supplies integrated-covariance exponent Gamma = 2 q b. The product q b is passed as degree_root so the exponent reading remains linear.
-    Used by: sde.schedule (Gamma = 2 q b for a centred fixed-memory response).
-    Read by (generated): sde.schedule. -/
+/-- Algebra of the stated covariance law: the readout's per-step covariance (its scale r = p_a f + p_b b, squared) summed over its filter's correlation length, which the squared-weight ratio of exponent v shortens: Gamma = 2 r - v. For p_a = 1 it is exact (the DC gain squared: 2 r - v = 2 (1 + p_b) b + 2 gamma); for a nonlinear readout of Gaussian states Mehler's sandwich gives it for nonnegative taps (stated, not proved here). The product r is passed already multiplied; at v = 0 it is 2 q b.
+    Used by: sde._readout_response (Gamma = 2 r - v, v the exponent of the readout filter's squared-weight ratio, `sde._squared_weight_ratio`).
+    Read by (generated): sde._readout_response. -/
 def sde_fixed_integrated_covariance_identity : Prop :=
-  ∀ (q b : ℝ), 2 * (q * b) = q * b + q * b
+  ∀ (r v : ℝ), 2 * r - v = r + r - v
 
 /-- Exponent reading of `sde_fixed_integrated_covariance_identity` (coefficients generated from the engine). -/
 def sde_fixed_integrated_covariance_scaling : Prop :=
-  ∀ (N x : ℝ), 0 < N → (N ^ x) ^ 2 = N ^ ((2 : ℝ) * x)
+  ∀ (N r v : ℝ), 0 < N → (N ^ r) ^ 2 / N ^ v = N ^ ((2 : ℝ) * r + (-1 : ℝ) * v)
 
 /-- Algebra of the stated fixed-memory matching condition compares twice the stationary mean-response exponent minus the integrated-covariance exponent equals the horizon exponent h. Exponent reading computes its left side.
     Used by: sde.schedule (the fixed-memory matching condition 2 m - Gamma = h).
@@ -96,8 +98,8 @@ def sde_horizon_response_scaling : Prop :=
   ∀ (N h r : ℝ), 0 < N → N ^ h / N ^ r = N ^ ((1 : ℝ) * h + (-1 : ℝ) * r)
 
 /-- Lean: the bias-corrected EMA weights w_j = (1 - beta) beta^j / (1 - beta^k) over k steps sum to 1 and their squares sum to between max(1/k, (1 - beta)/2) and 2 max(1/k, 1 - beta), i.e. Theta(max(1/k, 1 - beta)). Stated, not proved: independent per-step noise of variance s2 (s^2 / B, sde_gradient_noise) makes the filtered variance s2 times that sum; RMS^2 = mean^2 + variance and the dominance pick; the clock's constant c (1 - beta = c N^p) and the factor 1/(1 + beta) are dropped when the clock is compared with 1/k = B/D. Exponent reading: filtered = noise + averaging / 2, averaging = max(clock, -steps).
-    Used by: sde._filter_rms (the bias-corrected first moment's noise: noise + averaging / 2).
-    Read by (generated): sde._filter_rms. -/
+    Used by: sde._filter_rms (the bias-corrected first moment's noise: noise + averaging / 2) and sde._filtered_state (the readout's filtered state, averaging = its filter's squared-weight ratio exponent, `sde._squared_weight_ratio`; the Lean statement covers the EMA's).
+    Read by (generated): sde._filter_rms, sde._filtered_state. -/
 def sde_filtered_noise_identity : Prop :=
   ∀ (β : ℝ) (k : ℕ), 0 ≤ β → β < 1 → 0 < k →
     ∑ j ∈ Finset.range k, (1 - β) * β ^ j / (1 - β ^ k) = 1 ∧

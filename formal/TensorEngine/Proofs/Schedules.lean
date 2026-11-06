@@ -71,22 +71,24 @@ theorem sde_transform_response_scaling_holds : sde_transform_response_scaling :=
   ring
 
 theorem sde_fixed_mean_response_identity_holds : sde_fixed_mean_response_identity := by
-  intro A b q
+  intro A γ f b pa pb
   ring
 
 theorem sde_fixed_mean_response_scaling_holds : sde_fixed_mean_response_scaling := by
-  intro N A r hN
-  rw [← Real.rpow_add hN]
+  intro N A g r f hN
+  rw [← Real.rpow_add hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
   congr 1
   ring
 
 theorem sde_fixed_integrated_covariance_identity_holds : sde_fixed_integrated_covariance_identity := by
-  intro q b
+  intro r v
   ring
 
 theorem sde_fixed_integrated_covariance_scaling_holds : sde_fixed_integrated_covariance_scaling := by
-  intro N x hN
-  rw [rpow_sq_eq hN]
+  intro N r v hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_sub hN]
+  congr 1
+  ring
 
 theorem sde_fixed_matching_identity_holds : sde_fixed_matching_identity := by
   unfold sde_fixed_matching_identity

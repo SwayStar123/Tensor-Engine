@@ -20,7 +20,8 @@ from dataclasses import dataclass
 
 from . import max_norm
 from .assumptions import Structure
-from .calculus import (MOMENTUM, Chain, Elementwise, MemoryClass, Orthogonal, Transform, _frobenius, _linear_map,
+from .calculus import (LINE_MONOTONICITY, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise, MemoryClass, Orthogonal,
+                       Transform, _frobenius, _linear_map,
                        _spectral_entry, counted_rank)
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
 from .errors import DerivationError
@@ -107,6 +108,14 @@ class Dual(Transform):
 
     def below_damping_degree(self):
         return None if self.kind == "sign" else 1
+
+    @property
+    def monotonicity(self):
+        """A spectral block's orthogonaliser's; the sign and unit lines are their balls' LMOs (subgradients of the dual
+        norms; damped lines, of its convex smoothing): monotone."""
+        if self._matrix:
+            return self._orthogonal.monotonicity
+        return SIGN_MONOTONICITY if self.kind == "sign" else LINE_MONOTONICITY
 
     @property
     def cap(self) -> Mono | None:

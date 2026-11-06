@@ -186,11 +186,33 @@ ASSUMPTION_DISPOSITIONS = {
     "write/erasure path noncancellation": "conditional modelling assumption — the two gradient paths are bounded "
     "separately (dk^2 <= 2 (write^2 + erase^2)); their noncancellation is not derived",
     "loss reads every output entry": "diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
-    "centred fixed-memory response law": ("conditional transfer regime — the degree-q fixed-memory response and "
-                                          "matching laws are stated, not proved; `claims.SDE_FIXED_MEAN_RESPONSE`, "
+    "centred fixed-memory response law": ("conditional transfer regime — the readout's response and matching laws "
+                                          "(grades p_a, p_b, its filter's gain and squared-weight ratio) are "
+                                          "stated, not proved; `claims.SDE_FIXED_MEAN_RESPONSE`, "
                                           "`claims.SDE_FIXED_INTEGRATED_COVARIANCE` and `claims.SDE_FIXED_MATCHING` "
                                           "prove only their exponent arithmetic"),
     "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",
+    "fast-state diffusion limit": ("conditional transfer regime — a readout of a filter faster than the run converges "
+                                   "jointly with the parameters to a diffusion; pro answer p15 proves ODE limits at a "
+                                   "fixed force only, p16 the nondegenerate limit for sign and the exact polar factor "
+                                   "on a noisy quadratic only (both unverified)"),
+    "nondegenerate Gaussian innovations": ("conditional modelling assumption — iid Gaussian innovations with "
+                                           "lambda_min(Sigma) > 0 and a Lipschitz mean gradient, read by the "
+                                           "fixed-memory readout certificate"),
+    "sign susceptibility closed form": ("proved per coordinate (`claims.SIGN_RESPONSE`); the l1 gradient's Jacobian "
+                                        "under a Gaussian state is diagonal, so the per-coordinate form is the whole"),
+    "norm-gradient susceptibility": ("derived on paper, unreviewed (docs/research/optimizer_calculus.md); for the "
+                                     "exact polar factor pro answers p9 Theorem 10 and p16 Lemma 1.1, unverified; not "
+                                     "formalised"),
+    "Mehler covariance sandwich": ("derived on paper, unreviewed (docs/research/optimizer_calculus.md); the sign's "
+                                   "arcsine covariance is pro answer p16 (9.1), unverified; not formalised"),
+    "nonzero long-run covariance": ("conditional transfer regime — a fixed-clock readout filter with a negative tap "
+                                    "(MARS-Lion's) loses Mehler's lower bound, so its long-run covariance is stated "
+                                    "nonzero"),
+    "sign monotone": ("proved on paper (an l1-norm subgradient), not formalised; read as data by the fixed-memory "
+                      "certificate"),
+    "unit lines monotone": ("proved on paper (the gradient of a convex smoothing of the line norms), not formalised; "
+                            "read as data by the fixed-memory certificate"),
     "coupled L2 force balance": "conditional modelling assumption, not proved: gradient-coupled L2 balances the mean force at the init parameter scale, assumed independent of batch and duration (slow and hybrid memory)",
     "declared transform response": "conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived",
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",

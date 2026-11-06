@@ -230,18 +230,21 @@ def test_declared_post_filter_response_gives_middle_memory_closed_form():
     assert result.one_minus_beta1 == delta
 
 
-def test_nonstandard_clocks_need_a_declared_response():
+def test_nonstandard_clocks_derive_where_noise_dominates_and_need_a_declared_response_elsewhere():
     h = Mono.of(batch=1, tokens=-1)
     delta = h * 2
     base = Elementwise()
     data = _clock_data(base, MemoryClass.SLOW, MemoryClocks(delta, delta))
-    missing = schedule(data, ranged(Mono.of(tokens="-1/2")))
-    assert missing.one_minus_beta1 == delta
+    weak = ranged(Mono.of(tokens="-1/2"))
+    # a clock slower than the run averages only the run's steps (v = B/D): the default clocks' rule
+    slower = schedule(data, weak)
+    assert slower.one_minus_beta1 == delta
+    assert slower.lr == schedule(base, weak).lr
+    missing = schedule(data, ranged())      # the mean dominates: the joint drift-diffusion law does not apply
     assert isinstance(missing.lr, Undetermined)
-    assert base.name in missing.lr.reason
+    assert base.name in missing.lr.reason and "off the weak force" in missing.lr.reason
     m = h * Fraction(1, 4)
-    declared = schedule(data, ranged(Mono.of(tokens="-1/2"), stationary_mean_response=m,
-                                     integrated_covariance=m * 2 - h))
+    declared = schedule(data, ranged(stationary_mean_response=m, integrated_covariance=m * 2 - h))
     assert declared.lr == h - m
     assert declared.one_minus_beta2 == delta
 

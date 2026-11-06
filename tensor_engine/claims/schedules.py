@@ -92,30 +92,40 @@ SDE_TRANSFORM_RESPONSE = Claim(
 
 SDE_FIXED_MEAN_RESPONSE = Claim(
     name="sde_fixed_mean_response",
-    used_by="sde.schedule (m = A + (q - 1) b for a centred fixed-memory response)",
-    statement=("Algebra of the stated centred linear-response law supplies the stationary mean-response exponent by adding the "
-               "mean-gradient exponent A to the already-multiplied correction (q - 1)b. Exponent reading: "
-               "m = mean_gradient + response_adjustment."),
-    terms=((("mean_gradient", F(1)), ("response_adjustment", F(1))),),
+    used_by=("sde._readout_response (m = A + gamma + (p_a - 1) f + p_b b: a readout of grade p_a in one filtered state "
+             "of scale f, of DC-gain exponent gamma, and p_b in states concentrated at b)"),
+    statement=("Algebra of the stated linear-response law: the mean A passes the filter (its DC gain, exponent gamma) "
+               "and meets the readout's slope f^(p_a - 1) b^(p_b), f the filtered state's scale (b + gamma + v/2 where "
+               "the noise dominates it, v the exponent of its filter's squared-weight ratio, sde_filtered_noise). The "
+               "readout's scale r = p_a f + p_b b (sde_transform_response) is passed already multiplied. Exponent "
+               "reading: m = mean_gradient + gain - filtered + readout; at gamma = v = 0 (fixed memory) f = b and it "
+               "is A + (q - 1) b, q = p_a + p_b."),
+    terms=((("mean_gradient", F(1)), ("gain", F(1)), ("filtered", F(-1)), ("readout", F(1))),),
     lean_identity="""
-∀ (A b q : ℝ), A + (q - 1) * b = A + q * b - b
+∀ (A γ f b pa pb : ℝ), A + γ + (pa - 1) * f + pb * b = A + γ - f + (pa * f + pb * b)
 """,
     lean_scaling="""
-∀ (N A r : ℝ), 0 < N → N ^ A * N ^ r = N ^ ({c0_mean_gradient} * A + {c0_response_adjustment} * r)
+∀ (N A g r f : ℝ), 0 < N →
+  N ^ A * (N ^ g * N ^ r) / N ^ f =
+    N ^ ({c0_mean_gradient} * A + {c0_gain} * g + {c0_readout} * r + {c0_filtered} * f)
 """,
 )
 
 SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
     name="sde_fixed_integrated_covariance",
-    used_by="sde.schedule (Gamma = 2 q b for a centred fixed-memory response)",
-    statement=("Algebra of the stated centred response law supplies integrated-covariance exponent Gamma = 2 q b. The product "
-               "q b is passed as degree_root so the exponent reading remains linear."),
-    terms=((("degree_root", F(2)),),),
+    used_by=("sde._readout_response (Gamma = 2 r - v, v the exponent of the readout filter's squared-weight ratio, "
+             "`sde._squared_weight_ratio`)"),
+    statement=("Algebra of the stated covariance law: the readout's per-step covariance (its scale r = p_a f + p_b b, "
+               "squared) summed over its filter's correlation length, which the squared-weight ratio of exponent v "
+               "shortens: Gamma = 2 r - v. For p_a = 1 it is exact (the DC gain squared: 2 r - v = 2 (1 + p_b) b + "
+               "2 gamma); for a nonlinear readout of Gaussian states Mehler's sandwich gives it for nonnegative taps "
+               "(stated, not proved here). The product r is passed already multiplied; at v = 0 it is 2 q b."),
+    terms=((("readout", F(2)), ("averaging", F(-1))),),
     lean_identity="""
-∀ (q b : ℝ), 2 * (q * b) = q * b + q * b
+∀ (r v : ℝ), 2 * r - v = r + r - v
 """,
     lean_scaling="""
-∀ (N x : ℝ), 0 < N → (N ^ x) ^ 2 = N ^ ({c0_degree_root} * x)
+∀ (N r v : ℝ), 0 < N → (N ^ r) ^ 2 / N ^ v = N ^ ({c0_readout} * r + {c0_averaging} * v)
 """,
 )
 
@@ -156,7 +166,9 @@ SDE_HORIZON_RESPONSE = Claim(
 
 SDE_FILTERED_NOISE = Claim(
     name="sde_filtered_noise",
-    used_by="sde._filter_rms (the bias-corrected first moment's noise: noise + averaging / 2)",
+    used_by=("sde._filter_rms (the bias-corrected first moment's noise: noise + averaging / 2) and "
+             "sde._filtered_state (the readout's filtered state, averaging = its filter's squared-weight ratio "
+             "exponent, `sde._squared_weight_ratio`; the Lean statement covers the EMA's)"),
     statement=("Lean: the bias-corrected EMA weights w_j = (1 - beta) beta^j / (1 - beta^k) over k steps sum to 1 and "
                "their squares sum to between max(1/k, (1 - beta)/2) and 2 max(1/k, 1 - beta), i.e. "
                "Theta(max(1/k, 1 - beta)). Stated, not proved: independent per-step noise of variance s2 (s^2 / B, "

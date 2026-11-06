@@ -169,6 +169,14 @@ class Stated:
     rank_one_lift: bool = field(default=False, compare=False, repr=False)
 
 
+@dataclass(frozen=True)
+class Monotonicity:
+    """Whether a direction map T is monotone, <T(A) - T(B), A - B> >= 0 for all A, B (its mean response under any
+    noise is then positive semidefinite), with the proof or witness ``why`` states."""
+    monotone: bool
+    why: Stated
+
+
 class ParamIssue(str):
     """A `Derivation.issues` entry carrying the parameters it concerns (`lint` reports it by its type)."""
 

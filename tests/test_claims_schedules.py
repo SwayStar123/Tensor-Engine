@@ -9,7 +9,8 @@ import pytest
 
 from tensor_engine import Mono, sde
 from tensor_engine.calculus import Elementwise, Identity, MemoryClass, TransformRuleData
-from tensor_engine.claims import (SDE_FILTER_PARTIAL_SUM, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
+from tensor_engine.claims import (SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
+                                  SDE_FIXED_MATCHING,
                                   SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                                   SDE_MOMENT_CANDIDATE, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from tensor_engine.grades import Grade, State
@@ -69,6 +70,7 @@ def _assert_fixed_outputs(actual, expected):
 FIXED_CLAIM_COORDINATES = [
     (name, claim, coordinate)
     for name, claim in (("SDE_TRANSFORM_RESPONSE", SDE_TRANSFORM_RESPONSE),
+                        ("SDE_FILTERED_NOISE", SDE_FILTERED_NOISE),
                         ("SDE_FIXED_MEAN_RESPONSE", SDE_FIXED_MEAN_RESPONSE),
                         ("SDE_FIXED_INTEGRATED_COVARIANCE", SDE_FIXED_INTEGRATED_COVARIANCE),
                         ("SDE_FIXED_MATCHING", SDE_FIXED_MATCHING),
@@ -85,20 +87,27 @@ def _mutate_coordinate(claim, coordinate):
 
 def _expected_fixed(claims, source):
     b = Mono.of(batch="-1/2", tokens="-1/2")
-    eps = claims["SDE_TRANSFORM_RESPONSE"].exponent(
-        first_contribution=b, second_contribution=b)[0]
+    grade = _fixed_data().output.grade
     if source == "underived":
         unknown = sde.Undetermined("root second moment b: A/sigma at the base point is not stated")
         return (unknown, unknown, unknown, unknown, Mono(), Mono(), "moment dominance")
     if source == "derived":
-        m = claims["SDE_FIXED_MEAN_RESPONSE"].exponent(
-            mean_gradient=-D, response_adjustment=Mono())[0]
-        gamma = claims["SDE_FIXED_INTEGRATED_COVARIANCE"].exponent(degree_root=b)[0]
+        # the weak force (A = sigma D^-1/2): the joint law reads the fixed EMA, whose DC gain is Theta(1) (gain 0) and
+        # whose squared weights sum to Theta(1) (v = 0)
+        gain = v = Mono()
+        first = claims["SDE_FILTERED_NOISE"].exponent(noise=b, averaging=v)[0] + gain
+        readout = claims["SDE_TRANSFORM_RESPONSE"].exponent(first_contribution=first * grade.first,
+                                                            second_contribution=b * grade.second)[0]
+        m = claims["SDE_FIXED_MEAN_RESPONSE"].exponent(mean_gradient=-D, gain=gain, filtered=first,
+                                                        readout=readout)[0]
+        gamma = claims["SDE_FIXED_INTEGRATED_COVARIANCE"].exponent(readout=readout, averaging=v)[0]
         response_source = "transform_declared"
     else:
+        first = b
         m = Mono.of(batch="1/2", tokens="-1/2")
         gamma = Mono()
         response_source = "stated"
+    eps = claims["SDE_TRANSFORM_RESPONSE"].exponent(first_contribution=first, second_contribution=b)[0]
     matching = claims["SDE_FIXED_MATCHING"].exponent(
         mean_response=m, integrated_covariance=gamma)[0]
     if matching != B - D:
