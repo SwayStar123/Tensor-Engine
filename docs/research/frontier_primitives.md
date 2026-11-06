@@ -20,8 +20,7 @@ contraction queries.
 - **Frontend lowering of routing selection and state.** Frozen-table hash, Quantile Balancing and aux-free bias routing;
   configured eager routes reject until the graph represents them exactly.
 - **Hash routing in the frontier replicas.** Selection by a frozen token table.
-- **Route flips (task 86).** Derived (claims.ROUTE_FLIP); open: the growing-k count (stated, unproved), boundary
-  avoidance after training and `keymask`'s held selection.
+- **Route flips (task 86).** Derived (claims.ROUTE_FLIP); open items in todo ("Frontier primitives").
 - **Not derived, findings 2026-10-30.** Muon's change of a softmax router's logits along experts
   (`route.ROUTER_RANK`), and the router's parameter gradient above its Gaussian-law slope.
 - **`norm` over a routed group.** It is not local along it (an RMS norm mixes it only through `SCALE` when the group is

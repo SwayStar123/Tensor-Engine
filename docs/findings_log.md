@@ -5,26 +5,18 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-06 — Top-k flips set the routed change where the score step vanishes over a fixed margin
 
-Task 86 (p22, unverified until task 85 formalises it). A step through top-k routing is H (the selection held) plus J
-(re-selection). Measured through the public API (`experiments/route_flips.py`, sigmoid router, 8 experts, top-2,
-5 seeds, 95% seed intervals):
-- along tokens, the engine's duration schedule shrinks the router's step r as D^-1/2 (-0.490) over a fixed logit margin
-  G (-0.001). H follows r (-0.482), the flip fraction p follows r / G (-0.474), J follows its root (-0.235), and the
-  routed change follows J (-0.244), not the held reading's -1/2;
-- along width, the engine's router (init n^-1) has G ~ n^-1/2 (-0.463) against a Θ(1) step, so p grows toward
-  saturation (+0.255, 0.15 to 0.25) and J / H = 1.5 to 2.6: the exponent 0 holds, but the old `FIXED_SELECTION`'s
-  "vanishing fraction" was false at the engine's own operating point;
-- p / (r / G) ≈ 0.21 in every case; per-seed β in (0.75, 1.5): a linear margin modulus (Gaussian, β = 1) fits.
-The route's change now adds J (claims.ROUTE_FLIP: the decomposition, J ≤ 2D·1[A ≠ B], the margin bound and the √p
-sandwich in Lean), reading the step over the margin at the tensor where the ranking is formed (the logits, through
-order-preserving maps), β = 1 stated (`route margin`), its lower side under `route crossing` and `expert contrast`;
-none where k = N at every size. Conformance's held passes compare their change rows with the held reading
-(`Assumptions.held_selection`, `validate.held_reading`); the gradient rows stay the free derivation's.
-Only the routed change along tokens moves (D^-1/2 to D^-1/4), and the router's lr does not, since it is set by its
-own logits' step. Boundary avoidance after training is stated, not established, and the engine's own router (initial
-margin n^-1/2) is in p22's singular regime at lr -> 0. A normalised route whose k is 1 at every size gives the router
-an identically zero gradient (float64 max 5.7e-20 against 1.0e-3 at k = 2): it is invariant only locally (`LOCAL`: a
-finite step re-selects), the gradient class task 77 leaves unstepped; until then the route reports the lr it still gets.
+Task 86 (p22). A top-k step is H (selection held) plus J (re-selection). Measured through the public API
+(`experiments/route_flips.py`: sigmoid router, 8 experts, top-2, 5 seeds, 95% seed intervals):
+- tokens: the duration schedule shrinks the router's step r as D^-1/2 (-0.490) over a fixed margin G (-0.001); H
+  follows r (-0.482), p follows r / G (-0.474), J its root (-0.235), and the routed change J (-0.244), not -1/2;
+- width: the engine's router (init n^-1) has G ~ n^-1/2 (-0.463) against a Θ(1) step, so p rises toward saturation
+  (+0.255) and J / H = 1.5-2.6: the exponent 0 held, but `FIXED_SELECTION`'s "vanishing fraction" was false;
+- p / (r / G) ≈ 0.21 in every case, per-seed β in (0.75, 1.5): a linear margin modulus fits.
+The route's change now adds J (claims.ROUTE_FLIP over #131's executed-route claims), step over margin read where the
+ranking forms, β = 1 stated; held measurements compare with the held reading. Only the routed change along tokens moves;
+the router's lr is set by its own logits' step. An init ranking identically zero is refused; a margin vanishing at init
+(the engine's own router: n^-1/2, p22 Counterexample B) is a lint diagnostic. A normalised one-member route gives its
+router an identically zero gradient (float64 5.7e-20 vs 1.0e-3 at k = 2), reported NotDerived until task 77 unsteps it.
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
