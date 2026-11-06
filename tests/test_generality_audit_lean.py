@@ -32,7 +32,7 @@ def _executed_ops() -> dict[str, str]:
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="GA2-L-1: ACT_BOUNDED_FORWARD's Lean identity covers tanh/silu/gelu only, "
-                                       "but the act rule routes relu6 and hardswish to it")
+                   "but the act rule routes relu6 and hardswish to it")
 def test_act_bounded_forward_covers_every_activation_the_rule_routes_to_it():
     """A claim read for an activation states that activation's executed op (as ACT_LIPSCHITZ does for its delta)."""
     ops = _executed_ops()
@@ -44,7 +44,7 @@ def test_act_bounded_forward_covers_every_activation_the_rule_routes_to_it():
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="GA2-L-1: ACT_BACKWARD's Lean identity bounds relu/tanh/sigmoid/silu/gelu "
-                                       "VJPs only, but the act rule routes 12 activations to it")
+                   "VJPs only, but the act rule routes 12 activations to it")
 def test_act_backward_covers_every_activation_the_rule_routes_to_it():
     """As ACT_LIPSCHITZ: one constant per routed activation, a Lean conjunct, at least its declared sup |phi'|."""
     constants = dict(ACT_BACKWARD.constants)
@@ -58,7 +58,7 @@ def test_act_backward_covers_every_activation_the_rule_routes_to_it():
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="GA2-L-2: attainment.entries falls back to every activation's row when none "
-                                       "matches, so relu6 is reported attained by gelu/silu/identity entries")
+                   "matches, so relu6 is reported attained by gelu/silu/identity entries")
 def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
     """A relu6 row's status rests only on relu6 entries: no other activation's lower claim, and its change (a
     Lipschitz bound, ACT_LIPSCHITZ) upper-only as for every non-identity activation."""
@@ -76,7 +76,7 @@ def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="GA2-L-3: AbsInt proves gelu_tanh's Gaussian-mixture lower moment "
-                                       "(geluTanhMoments, m = 1/4), but ATTAINS still classes its forward upper-only")
+                   "(geluTanhMoments, m = 1/4), but ATTAINS still classes its forward upper-only")
 def test_gelu_tanh_forward_attainment_reads_the_proved_lower_moment():
     """phi(z) - phi(-z) = z gives phi(z)^2 + phi(-z)^2 >= z^2 / 2, so E phi(Z)^2 >= E Z^2 / 4 for symmetric Z."""
     how, detail = attainment.attains_table()[("act", "forward", "passthrough", 0, "gelu_tanh: x0")]
