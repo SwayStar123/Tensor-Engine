@@ -24,7 +24,7 @@ def BoundedInProb (μ : Measure Ω) (Q : ℕ → Ω → ℝ) : Prop :=
   ∀ ε > 0, ∃ M : ℝ, ∀ d, μ {ω | M < |Q d ω|} ≤ ENNReal.ofReal ε
 
 /-- `a > 1/2`: a tight alignment times `d^{1/2-a}` tends to zero in probability. -/
-theorem aligned_change_vanishes (Q : ℕ → Ω → ℝ) (hQ : ∀ d, Measurable (Q d)) (htight : BoundedInProb μ Q)
+theorem aligned_change_vanishes (Q : ℕ → Ω → ℝ) (htight : BoundedInProb μ Q)
     (a : ℝ) (ha : 1 / 2 < a) :
     TendstoInMeasure μ (fun (d : ℕ) ω => (d : ℝ) ^ (1 / 2 - a) * Q d ω) atTop (fun _ => 0) := by
   rw [tendstoInMeasure_iff_norm]

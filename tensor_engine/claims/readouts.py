@@ -31,7 +31,7 @@ ALIGNED_READOUT_EXPONENT = Claim(
     (d : ℝ)⁻¹ ^ (1 / 2 : ℝ) * ∑ i, ((d : ℝ) ^ (-a) * v i) * x i =
       (d : ℝ) ^ (1 / 2 - a) * Readouts.Q d v x) ∧
   (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
-    (Q : ℕ → Ω → ℝ), (∀ d, Measurable (Q d)) → Readouts.BoundedInProb μ Q → ∀ a : ℝ, 1 / 2 < a →
+    (Q : ℕ → Ω → ℝ), Readouts.BoundedInProb μ Q → ∀ a : ℝ, 1 / 2 < a →
       TendstoInMeasure μ (fun (d : ℕ) ω => (d : ℝ) ^ (1 / 2 - a) * Q d ω) atTop (fun _ => 0)) ∧
   (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
     (Q : ℕ → Ω → ℝ) (hQ : ∀ d, Measurable (Q d)) (M : Ω → ℝ) (hM : Measurable M)
@@ -86,10 +86,12 @@ READOUT_TRANSFER_LEMMAS = Claim(
     statement=("Research lemmas toward p20 Theorem 3.1 and Theorem 7.1. In-law composition (p20 (3.3)): if the "
                "causal stage fields and initial field are a continuous function of a fluctuation converging in law "
                "and a part converging in probability to a constant, both in separable seminormed groups (e.g. "
-               "fields on a compact domain, uniform norm), every causal execution converges in law. If "
+               "fields on a compact domain, uniform norm), every causal execution converges in law; the "
+               "drift/remainder limit must be deterministic (a constant), so random drifts are not covered. If "
                "bounded-Lipschitz tests separate two laws by at most d and both have p-th moment at most C "
-               "(p > 1), their means differ by at most M d + 2 C M^(1-p) (the clipping step of (7.5)). A uniform objective error eps over all "
-               "of H moves an eps'-approximate minimiser to a (2 eps + eps')-approximate one ((7.6)). Scalar causal "
+               "(p > 1), their means differ by at most M d + 2 C M^(1-p) (the clipping step of (7.5)). "
+               "A uniform objective error eps over all of H moves an eps'-approximate minimiser to a "
+               "(2 eps + eps')-approximate one ((7.6)). Scalar causal "
                "stages (`causalRun`, which is `causalExecution` over a one-point hyperparameter space) with "
                "per-stage errors alpha_k uniform over all of R^R and Lipschitz constants L_k have sum error at "
                "most sum_k alpha_k prod_(j>k) (1 + L_j). NOT proved: (3.5)/(3.6), drift fields on a non-compact "
