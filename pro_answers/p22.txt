@@ -1,0 +1,1801 @@
+## Result
+
+**Proved.** The unconditional target is false: the stated assumptions do not determine a flip fraction, a nonzero flip contribution, a unique maximal-output learning-rate exponent, or continuity of the limiting trained loss.
+
+There is, however, an exact replacement theorem. Its essential quantities are:
+
+\[
+\boxed{
+\begin{aligned}
+p_d
+&=\Pr\!\left(\operatorname{top}_k(s_d+\Delta s_d)
+                 \ne \operatorname{top}_k(s_d)\right),\\[2mm]
+\mathbb E\|J_d\|_{\mathrm{RMS}}^2
+&=p_d\,\mathbb E\!\left[\|J_d\|_{\mathrm{RMS}}^2
+                       \mid \text{flip}\right].
+\end{aligned}}
+\]
+
+Here \(J_d\) is the flip contribution defined below. Under a power-law margin condition, a condition ensuring that updates cross the boundary, and nonvanishing expert contrasts,
+
+\[
+\boxed{
+p_d\asymp \left(\frac{\text{score-step scale}}
+                         {\text{score-gap scale}}\right)^\beta,
+\qquad
+\|J_d\|_{L^2(\mathrm{RMS})}\asymp \sqrt{p_d}
+}
+\]
+
+in the small-relative-step regime. For the Gaussian case proved below, \(\beta=1\).
+
+Consequently:
+
+- Order-one scores and order-one score updates can give order-one flip contributions.
+- Vanishing scores can undergo order-one routing changes under **vanishing** score updates.
+- With order-one gaps and a small score step \(r\), flips can contribute \(\Theta(\sqrt r)\) in population RMS while the smooth router contribution is only \(O(r)\).
+- Finite-step width transfer survives discontinuous routing if the limiting training trajectory avoids the relevant boundaries almost surely. Gaussian initialization establishes this initially, but does not establish its preservation by training.
+
+All mathematical results below are **proved under their displayed hypotheses**. No heuristic or numerical conclusions are used.
+
+---
+
+# 1. Definitions and the exact flip calculation
+
+Take \(1\le k<E\). The case \(k=E\) has no selection flips.
+
+Use the RMS Hilbert norm
+
+\[
+\|v\|_d=\left(\frac1d\sum_{i=1}^d v_i^2\right)^{1/2}.
+\]
+
+Everything in this section works in any real Hilbert space.
+
+For a nonempty expert set \(A\), define
+
+\[
+p_A(s)_e
+=
+\frac{\mathbf 1_{\{e\in A\}}e^{s_e}}
+     {\sum_{j\in A}e^{s_j}},
+\qquad
+R_A(s,F)=\sum_e p_A(s)_eF_e.
+\]
+
+This is exactly your “softmax, restrict, renormalize” gate.
+
+Suppress the token index. Write
+
+\[
+s'=s+u,\qquad
+A=\operatorname{top}_k(s),\qquad
+B=\operatorname{top}_k(s'),
+\]
+
+and let \(F_e,F'_e\) include both expert-parameter changes and changes to the expert’s input.
+
+## Lemma 1 — Exact smooth/flip decomposition
+
+**Proved.** Define
+
+\[
+H=R_A(s',F')-R_A(s,F),
+\]
+
+\[
+J=R_B(s',F')-R_A(s',F').
+\]
+
+Then
+
+\[
+\boxed{\Delta y=H+J,}
+\qquad
+\boxed{J=0\quad\text{when }A=B.}
+\]
+
+**Proof.** Add and subtract \(R_A(s',F')\). ∎
+
+Thus \(H\) is the update obtained by keeping the original selection, and \(J\) is the additional effect of changing the selection.
+
+## Lemma 2 — Smooth-part bound
+
+**Proved.** Let
+
+\[
+D(F)=\max_{a,b}\|F_a-F_b\|_d,
+\qquad
+\operatorname{osc}_A(u)=\max_{e\in A}u_e-\min_{e\in A}u_e.
+\]
+
+Then
+
+\[
+\boxed{
+\|H\|_d
+\le
+\max_e\|F'_e-F_e\|_d
++\frac{D(F)}4\operatorname{osc}_A(u).
+}
+\tag{1}
+\]
+
+In particular,
+
+\[
+\|H\|_d
+\le
+\max_e\|\Delta F_e\|_d+\frac{D(F)}2\|u\|_\infty.
+\]
+
+**Proof.** Split
+
+\[
+H
+=
+\sum_e p_A(s')_e(F'_e-F_e)
++
+\sum_e\bigl(p_A(s')_e-p_A(s)_e\bigr)F_e.
+\]
+
+The first term is bounded by \(\max_e\|\Delta F_e\|_d\).
+
+For the second, along \(p(\theta)=p_A(s+\theta u)\),
+
+\[
+p'_e(\theta)=p_e(\theta)\bigl(u_e-\bar u_\theta\bigr),
+\qquad
+\bar u_\theta=\sum_e p_e(\theta)u_e.
+\]
+
+A random variable supported in an interval of length \(a\) has mean absolute deviation at most \(a/2\). Indeed, its variance is at most \(a^2/4\), since
+
+\[
+\operatorname{Var}(X)
+\le (\max X-\mathbb EX)(\mathbb EX-\min X)\le a^2/4,
+\]
+
+and Cauchy–Schwarz bounds mean absolute deviation by standard deviation. Therefore
+
+\[
+\|p_A(s')-p_A(s)\|_1
+\le \operatorname{osc}_A(u)/2.
+\]
+
+For probability vectors \(p,q\),
+
+\[
+\left\|\sum_e(p_e-q_e)F_e\right\|_d
+\le \frac{D(F)}2\|p-q\|_1.
+\]
+
+To see this, normalize the positive and negative parts of \(p-q\): they give two convex combinations whose distance is at most \(D(F)\). Combining the inequalities proves (1). ∎
+
+Notice that a common score shift has \(\operatorname{osc}(u)=0\). Its magnitude is irrelevant to both routing and gates.
+
+## Lemma 3 — Exact flip event and margin bound
+
+**Proved.** Let
+
+\[
+G(s)=s_{(k)}-s_{(k+1)}
+\]
+
+with decreasing order statistics. Assume no initial or final cutoff ties. Then
+
+\[
+\boxed{
+\{B\ne A\}
+=
+\left\{
+\exists i\in A,\ j\notin A:
+u_j-u_i>s_i-s_j
+\right\}.
+}
+\tag{2}
+\]
+
+Consequently,
+
+\[
+\boxed{
+B\ne A\implies G(s)\le \operatorname{osc}(u)
+                    \le 2\|u\|_\infty.
+}
+\tag{3}
+\]
+
+For every deterministic \(r>0\),
+
+\[
+\boxed{
+p_{\mathrm{flip}}
+\le
+\Pr(G(s)\le 2r)+\Pr(\|u\|_\infty>r).
+}
+\tag{4}
+\]
+
+**Proof.** The old selected set remains top-\(k\) exactly when every old selected score remains above every old unselected score. Every initial inside–outside difference is at least \(G(s)\), and its reduction is at most \(\operatorname{osc}(u)\). Equation (4) follows by splitting on \(\|u\|_\infty\le r\). ∎
+
+The exact answer as a function of the joint law \(\mu\) is therefore
+
+\[
+p_{\mathrm{flip}}
+=
+\int
+\mathbf 1_{\{
+\exists i\in S(s),\,j\notin S(s):
+u_j-u_i>s_i-s_j
+\}}
+\,d\mu(s,u).
+\tag{5}
+\]
+
+### Counterexample — Gap and step magnitude do not determine the fraction
+
+**Proved.** This remains false even if both score/increment pairs have full-dimensional densities.
+
+Take \(E=2,k=1\), with independent
+
+\[
+C\sim N(0,1),\quad D\sim\operatorname{Unif}(0,1),
+\quad A_0,B_0\sim\operatorname{Unif}(1,2),
+\]
+
+and set
+
+\[
+s=(C+D/2,C-D/2).
+\]
+
+Compare
+
+\[
+u^{+}=(A_0,-B_0),
+\qquad
+u^{-}=(-B_0,A_0).
+\]
+
+They have the same joint law of
+
+\[
+\left(G(s),\|u\|_\infty,\operatorname{osc}(u)\right)
+=
+\left(D,\max(A_0,B_0),A_0+B_0\right).
+\]
+
+But
+
+\[
+D+A_0+B_0>0,\qquad D-A_0-B_0<0,
+\]
+
+so the first update never flips and the second always flips. The transformations defining \((s,u^\pm)\) are invertible linear transformations of variables with densities. ∎
+
+Thus a lower bound requires information about the **direction** of the score update.
+
+---
+
+# 2. The size of a flip
+
+## Lemma 4 — Finite-step flip bound
+
+**Proved.** Let \(C_{\rm in}=B\setminus A\). Then
+
+\[
+\boxed{
+\|J\|_d
+\le
+D(F')\sum_{e\in C_{\rm in}}p_B(s')_e
+\le
+D(F')\mathbf 1_{\{A\ne B\}}.
+}
+\tag{6}
+\]
+
+**Proof.** Since \(B\) is top-\(k\) at \(s'\),
+
+\[
+Z_B:=\sum_{e\in B}e^{s'_e}
+\ge
+Z_A:=\sum_{e\in A}e^{s'_e}.
+\]
+
+For \(a=p_B(s')-p_A(s')\), the positive coordinates are precisely the entering coordinates \(B\setminus A\). Thus
+
+\[
+\frac12\|a\|_1=\sum_{e\in B\setminus A}p_B(s')_e.
+\]
+
+Apply the convex-combination diameter bound used in Lemma 2. ∎
+
+This is also why a flip among experts with tiny selected weights can have a tiny effect.
+
+## Lemma 5 — The jump at a simple boundary
+
+**Proved.** Suppose adjacent selections are \(C\cup\{a\}\) and \(C\cup\{b\}\), where \(|C|=k-1\), and at the crossing
+
+\[
+s_a=s_b=z.
+\]
+
+The difference of their branch limits is exactly
+
+\[
+\boxed{
+J_{\partial}
+=
+w(F_b-F_a),
+\qquad
+w=\frac{e^z}{\sum_{c\in C}e^{s_c}+e^z}.
+}
+\tag{7}
+\]
+
+Moreover,
+
+\[
+0<w\le \frac1k.
+\]
+
+If \(\max_{c\in C}s_c-z\le B_0\), then
+
+\[
+\boxed{\frac{e^{-B_0}}k\le w\le\frac1k.}
+\]
+
+**Proof.** At the boundary the two denominators coincide, and all common terms cancel. Each common selected score is at least \(z\), proving the upper bound. The denominator is at most \(ke^{z+B_0}\), proving the lower bound. ∎
+
+The formula \(w(F_b-F_a)\) is exact **at the boundary**. For a finite step, even a single swap changes the common experts’ normalized weights.
+
+Indeed, writing
+
+\[
+\bar F_C=
+\frac{\sum_{c\in C}e^{s'_c}F'_c}
+     {\sum_{c\in C}e^{s'_c}},
+\qquad
+w_e=\frac{e^{s'_e}}
+          {\sum_{c\in C}e^{s'_c}+e^{s'_e}},
+\]
+
+the exact finite-step expression for \(k>1\) is
+
+\[
+\boxed{
+J=w_b(F'_b-\bar F_C)-w_a(F'_a-\bar F_C).
+}
+\tag{8}
+\]
+
+For \(k=1\), it is \(F'_b-F'_a\).
+
+## Theorem 6 — Population and token RMS
+
+**Proved.** For a token with flip probability \(p\),
+
+\[
+\boxed{
+\mathbb E\|J\|_d^2
+=
+p\,\mathbb E[\|J\|_d^2\mid\text{flip}].
+}
+\tag{9}
+\]
+
+If
+
+\[
+j_-^2\le
+\mathbb E[\|J\|_d^2\mid\text{flip}]
+\le j_+^2,
+\]
+
+then
+
+\[
+\boxed{
+j_-\sqrt p\le \|J\|_{L^2(\|\cdot\|_d)}
+                  \le j_+\sqrt p.
+}
+\tag{10}
+\]
+
+For \(T\) tokens, define
+
+\[
+\widehat p_T=\frac1T\sum_t\mathbf1_{\{\text{token }t\text{ flips}\}},
+\qquad
+\mathcal R_J=
+\left(\frac1T\sum_t\|J_t\|_d^2\right)^{1/2}.
+\]
+
+If the pointwise jump bounds \(j_-\le\|J_t\|_d\le j_+\) hold whenever token \(t\) flips, then
+
+\[
+\boxed{j_-\sqrt{\widehat p_T}\le\mathcal R_J
+                               \le j_+\sqrt{\widehat p_T}.}
+\tag{11}
+\]
+
+Without token independence, one still has
+
+\[
+\mathbb E\mathcal R_J^2
+=
+\frac1T\sum_t
+p_t\,\mathbb E[\|J_t\|_d^2\mid\text{token }t\text{ flips}].
+\tag{12}
+\]
+
+**Proof.** \(J\) vanishes outside the flip event. Condition on that event, or sum the pointwise inequalities over tokens. ∎
+
+### An explicit sufficient expert-contrast hypothesis
+
+**Proved.** Let
+
+\[
+Q_{ab}=\langle F'_a,F'_b\rangle_d.
+\]
+
+Assume, for every \(v\perp\mathbf1\),
+
+\[
+\lambda\|v\|_2^2\le v^\top Qv\le\Lambda\|v\|_2^2,
+\qquad \lambda>0,
+\tag{13}
+\]
+
+and assume the post-step score span is at most \(B_0\). Then
+
+\[
+\boxed{
+\frac{2\lambda e^{-2B_0}}{k^2}p
+\le
+\mathbb E\|J\|_d^2
+\le
+2\Lambda p.
+}
+\tag{14}
+\]
+
+The same statement holds using the conditional expected Gram matrix given \((s,s')\).
+
+**Proof.** With \(a=p_B(s')-p_A(s')\),
+
+\[
+\mathbf1^\top a=0,\qquad \|J\|_d^2=a^\top Qa.
+\]
+
+On a flip, at least one entering and one leaving coordinate have magnitude at least \(e^{-B_0}/k\). Hence
+
+\[
+\|a\|_2^2\ge 2e^{-2B_0}/k^2.
+\]
+
+Always \(\|p-q\|_2^2\le2\) for probability vectors. Apply (13). ∎
+
+The hypothesis that every expert output has \(\Theta(1)\) RMS does **not** imply (13): all experts may be identical, giving \(J=0\) for every flip.
+
+### Moment qualification
+
+**Proved.** If the diameter \(D=D(F')\) is random, then for \(q>2\),
+
+\[
+\boxed{
+\|J\|_{L^2}\le \|D\|_{L^q}\,p^{1/2-1/q}.
+}
+\tag{15}
+\]
+
+More generally,
+
+\[
+\boxed{
+\mathbb E\|J\|_d^2
+\le R^2p+\mathbb E[D^2\mathbf1_{\{D>R\}}].
+}
+\tag{16}
+\]
+
+**Proof.** Apply Hölder to \(\mathbb E[D^2\mathbf1_{\rm flip}]\), or split at \(D=R\). ∎
+
+Thus the exact \(\sqrt p\) law needs bounded conditional jump energy. Convergence in probability of expert RMS alone is insufficient for an \(L^2\) conclusion.
+
+### Comparison with the smooth part
+
+**Proved.** Suppose the score step has size \(r\), expert changes are negligible, the smooth contribution is \(\Theta(r)\), and the flip probability is \(\Theta(r^\beta)\) with nonvanishing bounded jump energy. Then
+
+\[
+\|H\|_{L^2}=\Theta(r),
+\qquad
+\|J\|_{L^2}=\Theta(r^{\beta/2}).
+\]
+
+Therefore flips dominate for \(\beta<2\), are comparable for \(\beta=2\), and are negligible for \(\beta>2\).
+
+If the experts themselves make a nondegenerate order-one smooth update, a vanishing flip contribution is negligible relative to that update.
+
+These comparisons concern the separate terms. Comparable terms can cancel in \(\Delta y=H+J\); a lower bound on the total needs an additional noncancellation condition. When one term is asymptotically larger, the triangle and reverse-triangle inequalities suffice.
+
+---
+
+# 3. Margin exponents and explicit Gaussian constants
+
+## Theorem 7 — A conditional flip-exponent theorem
+
+**Proved.** Let \(\tau_d>0\) be the gap scale and \(r_d>0\) the step scale. Suppose, for \(0<x\le x_0\),
+
+\[
+c_-x^\beta
+\le
+\Pr(G(s_d)\le\tau_dx)
+\le
+c_+x^\beta,
+\qquad \beta>0.
+\tag{17}
+\]
+
+Assume
+
+\[
+\operatorname{osc}(u_d)\le C r_d
+\tag{18}
+\]
+
+almost surely.
+
+Let \(i(s_d)\) and \(j(s_d)\) be the original \(k\)-th and \((k+1)\)-st experts. Assume, whenever \(G(s_d)\le ar_d/2\),
+
+\[
+\Pr\!\left(
+u_{d,j(s_d)}-u_{d,i(s_d)}\ge ar_d
+\mid s_d
+\right)\ge q
+\tag{19}
+\]
+
+for constants \(a,q>0\).
+
+If
+
+\[
+\max(C,a/2)\frac{r_d}{\tau_d}\le x_0,
+\]
+
+then
+
+\[
+\boxed{
+q c_-\left(\frac{ar_d}{2\tau_d}\right)^\beta
+\le p_d
+\le
+c_+\left(\frac{Cr_d}{\tau_d}\right)^\beta.
+}
+\tag{20}
+\]
+
+**Proof.** The upper bound is Lemma 3. For the lower bound, on
+
+\[
+G(s_d)\le ar_d/2,\qquad
+u_{d,j}-u_{d,i}\ge ar_d,
+\]
+
+the old \((k+1)\)-st expert strictly overtakes the old \(k\)-th expert. Condition on \(s_d\) and apply (17) and (19). ∎
+
+In particular, if
+
+\[
+\tau_d=d^\nu,\qquad r_d=d^\zeta,\qquad \zeta<\nu,
+\]
+
+then
+
+\[
+\boxed{
+p_d=\Theta\!\left(d^{\beta(\zeta-\nu)}\right).
+}
+\tag{21}
+\]
+
+The displayed constants apply for every integer
+
+\[
+d\ge
+\left\lceil
+\max\left\{
+1,\left(\frac{\max(C,a/2)}{x_0}\right)^{1/(\nu-\zeta)}
+\right\}
+\right\rceil.
+\]
+
+If conditional jump RMS has scale \(d^\chi\), the flip exponent is
+
+\[
+\boxed{
+\|J_d\|_{L^2}
+=
+\Theta\!\left(
+d^{\,\chi+\frac{\beta}{2}(\zeta-\nu)}
+\right).
+}
+\tag{22}
+\]
+
+This isolates three independent inputs: margin exponent, crossing direction, and jump size.
+
+## Lemma 8 — Gaussian gap bounds
+
+**Proved.** Let \(s_1,\dots,s_E\) be iid \(N(0,\sigma^2)\), \(\sigma>0\). Define
+
+\[
+C_E=\frac{E(E-1)}{2\sqrt\pi},
+\]
+
+\[
+b_0=\frac{e^{-2}}{\sqrt{2\pi}},
+\qquad
+c_E=\frac{e^{-1}}{2\pi}b_0^{E-2}.
+\]
+
+For all \(x\ge0\),
+
+\[
+\boxed{
+\Pr(G(s)\le x)\le \min\{1,C_Ex/\sigma\}.
+}
+\tag{23}
+\]
+
+For \(0<x\le\sigma\),
+
+\[
+\boxed{
+\Pr(G(s)\le x)\ge c_Ex/\sigma.
+}
+\tag{24}
+\]
+
+**Upper-bound proof.** A cutoff gap at most \(x\) supplies a pair with absolute difference at most \(x\). Each difference is \(N(0,2\sigma^2)\), whose density is at most \(1/(2\sigma\sqrt\pi)\). Hence
+
+\[
+\Pr(|s_i-s_j|\le x)\le x/(\sigma\sqrt\pi).
+\]
+
+Union-bound over \(\binom E2\) pairs.
+
+**Lower-bound proof.** Fix labels for \(k-1\) scores above \(\sigma\), \(E-k-1\) below \(-\sigma\), and two middle scores satisfying
+
+\[
+z\in[0,\sigma],\qquad w\in[z-x,z].
+\]
+
+Each prescribed tail has probability at least
+
+\[
+\int_1^2\frac{e^{-v^2/2}}{\sqrt{2\pi}}\,dv\ge b_0.
+\]
+
+Both middle scores lie in \([-\sigma,\sigma]\), so their joint density is at least \(e^{-1}/(2\pi\sigma^2)\). Their admissible region has area \(\sigma x\). On this event they are exactly the two cutoff scores. Multiply these bounds. ∎
+
+For a general Gaussian score vector, it suffices for the upper bound that every difference \(s_i-s_j\) have standard deviation at least \(v_*>0\):
+
+\[
+\boxed{
+\Pr(G(s)\le x)
+\le \frac{E(E-1)}{\sqrt{2\pi}\,v_*}x.
+}
+\tag{25}
+\]
+
+Thus full covariance nonsingularity is unnecessary; nondegenerate contrasts suffice.
+
+## Lemma 9 — Gaussian perturbations give a complete flip scaling
+
+**Proved.** Suppose \(u=rU\), where \(U\sim N(0,I_E)\) is independent of the preceding iid Gaussian scores. Define
+
+\[
+q_0=\frac{e^{-1}}{2\sqrt\pi}.
+\]
+
+Then, for every \(r>0\),
+
+\[
+\boxed{
+q_0c_E\min(r/\sigma,1)
+\le p_{\rm flip}
+\le
+\min\left\{
+1,\frac{E(E-1)\sqrt E}{\sqrt\pi}\frac r\sigma
+\right\}.
+}
+\tag{26}
+\]
+
+**Proof.** Conditional on the scores, the perturbation difference of the two cutoff experts is \(N(0,2)\), and
+
+\[
+\Pr(U_j-U_i>1)
+\ge
+\int_1^2\frac{e^{-v^2/4}}{2\sqrt\pi}\,dv
+\ge q_0.
+\]
+
+Combine this with (24) at \(x=\min(r,\sigma)\) for the lower bound.
+
+For the upper bound, independence and (23) give
+
+\[
+p_{\rm flip}
+\le \mathbb E\Pr(G(s)\le2r\|U\|_\infty\mid U)
+\le 2C_E(r/\sigma)\mathbb E\|U\|_\infty.
+\]
+
+Finally,
+
+\[
+\mathbb E\|U\|_\infty
+\le\sqrt{\mathbb E\|U\|_2^2}=\sqrt E.
+\]
+∎
+
+Equation (26) is an explicit example in which \(p\asymp\min(r/\sigma,1)\). An SGD or Adam increment need not satisfy its independence assumption; Theorem 7 is the appropriate replacement for correlated increments.
+
+### Density alone does not imply a power exponent
+
+**Proved.** Let a positive gap have density
+
+\[
+f(g)=\frac1{g(\log(1/g))^2},
+\qquad 0<g<e^{-1}.
+\]
+
+It integrates to one, and
+
+\[
+\Pr(G\le r)=\frac1{\log(1/r)}
+\qquad(0<r\le e^{-1}).
+\]
+
+Taking \(s=(C+G/2,C-G/2)\) with an independent continuously distributed \(C\) gives a score vector with a density. Its small-gap probability decreases more slowly than every positive power of \(r\). ∎
+
+A scaling engine therefore needs a margin modulus or a proved margin exponent, not merely a “has density” flag.
+
+---
+
+# 4. Router initialization and learning-rate exponents
+
+Write the router as
+
+\[
+s_t=d^{-b}Wh_t,
+\qquad
+W_{ei}^{(0)}\stackrel{\mathrm{iid}}{\sim}
+N(0,\sigma_W^2d^{-2a}),
+\qquad
+\eta_d=\eta_0d^\lambda.
+\]
+
+Assume initial \(W\) is independent of the hidden vectors and
+
+\[
+0<q_-\le q_t:=\|h_t\|_d^2\le q_+<\infty.
+\]
+
+## Lemma 10 — Initialization exponent
+
+**Proved.** Conditional on \(h_t\),
+
+\[
+s_{t,e}^{(0)}
+\sim N\!\left(0,\sigma_W^2q_t d^{1-2a-2b}\right)
+\]
+
+independently across experts. Hence the initial score scale is
+
+\[
+\boxed{\tau_d\asymp d^\nu,\qquad \nu=\frac12-a-b.}
+\tag{27}
+\]
+
+**Proof.** Sum the variances of \(d^{-b}W_{ei}h_{t,i}\). ∎
+
+## Lemma 11 — Exact SGD exponent
+
+**Proved.** Suppose the loss is averaged over tokens. Let \(\delta_u\) be the derivative of the unaveraged token loss with respect to its scores, and define
+
+\[
+K_{ut}=\frac{\langle h_u,h_t\rangle}{d}.
+\]
+
+Holding the inputs fixed for the direct router contribution,
+
+\[
+\boxed{
+\Delta_Ws_t
+=
+-\eta_0d^{\lambda+1-2b}
+\frac1T\sum_{u=1}^T K_{ut}\delta_u.
+}
+\tag{28}
+\]
+
+If \(\delta_u=d^\gamma\bar\delta_u\), and the relevant contrast of
+
+\[
+\frac1T\sum_uK_{ut}\bar\delta_u
+\]
+
+has norm between explicit constants \(c>0\) and \(C<\infty\), then its score-step exponent is
+
+\[
+\boxed{\zeta_{\rm SGD}=\lambda+1-2b+\gamma.}
+\tag{29}
+\]
+
+**Proof.**
+
+\[
+\nabla_W\mathcal L=d^{-b}\frac1T\sum_u\delta_uh_u^\top.
+\]
+
+Multiply \(-\eta_d\nabla_W\mathcal L\) by \(d^{-b}h_t\), and insert \(\langle h_u,h_t\rangle=dK_{ut}\). ∎
+
+For order-one score derivatives and nonzero contraction, \(\gamma=0\), and a maximal **score** update requires
+
+\[
+\boxed{\lambda_{\rm SGD}=2b-1.}
+\]
+
+## Lemma 12 — Exact Adam accounting
+
+**Proved.** Use Adam with denominator \(\sqrt{\widehat v}+\epsilon_d\). Suppose the raw router gradients have the form
+
+\[
+G_d=d^{\gamma-b}\Gamma_d.
+\]
+
+For fixed betas and consistently scaled initial moments,
+
+\[
+\widehat m_d=d^{\gamma-b}\widehat m_{\Gamma,d},
+\qquad
+\widehat v_d=d^{2(\gamma-b)}\widehat v_{\Gamma,d}.
+\]
+
+Thus the update direction is
+
+\[
+A_d=
+\frac{\widehat m_{\Gamma,d}}
+{\sqrt{\widehat v_{\Gamma,d}}+\epsilon_dd^{b-\gamma}},
+\]
+
+and
+
+\[
+\boxed{
+\Delta_Ws_t
+=
+-\eta_0d^{\lambda+1-b}
+\left(\frac1dA_dh_t\right).
+}
+\tag{30}
+\]
+
+If \(\epsilon_dd^{b-\gamma}\) remains bounded and the contraction \(d^{-1}A_dh_t\) has nonvanishing order-one contrast, then
+
+\[
+\boxed{\zeta_{\rm Adam}=\lambda+1-b.}
+\tag{31}
+\]
+
+**Proof.** The moment identities follow directly from linearity of the first-moment average and quadratic homogeneity of the second-moment average. Equation (30) is matrix multiplication. ∎
+
+The alignment condition is essential. For example, \(h=\sqrt d\,e_1\) has RMS one, but a sign update contracts with it like \(\sqrt d\), rather than \(d\).
+
+**Proved — damping qualification.** For \(\gamma=0\), fixed positive \(\epsilon\) eventually dominates gradients of scale \(d^{-b}\). Under nonzero alignment of the rescaled first moment, Adam then has
+
+\[
+\zeta=\lambda+1-2b,
+\]
+
+the SGD width exponent. The usual normalized-Adam table below requires, for example,
+
+\[
+\epsilon_d=\bar\epsilon d^{-b}
+\]
+
+with fixed \(\bar\epsilon>0\), or a separately justified negligible-damping regime.
+
+### Maximal-score-update table
+
+**Proved**, under the nonzero contraction/alignment hypotheses above:
+
+| Router multiplier | Initial entry SD | Initial score scale | SGD LR for \(\Delta_Ws=\Theta(1)\) | Normalized Adam LR |
+|---|---:|---:|---:|---:|
+| \(d^{-1/2}\) | \(1\) | \(1\) | \(1\) | \(d^{-1/2}\) |
+| \(d^{-1}\) | \(1\) | \(d^{-1/2}\) | \(d\) | \(1\) |
+| \(d^{-1}\) | \(d^{1/2}\) | \(1\) | \(d\) | \(1\) |
+
+The first and third rows are router reparametrizations of one another: replace \(W\) by \(\sqrt d\,W\), with the corresponding learning-rate and Adam-\(\epsilon\) changes.
+
+### A necessary exception: your normalized top-1 router
+
+**Proved.** For \(k=1\), on each strict-selection region,
+
+\[
+g_{\operatorname{argmax}s}=1,
+\qquad
+\frac{\partial y}{\partial s}=0.
+\]
+
+If \(W\) enters only through this router, the task-loss router gradient is exactly zero. With zero initial optimizer moments, SGD and Adam cannot produce a router update from that gradient, whatever the learning rate.
+
+An auxiliary objective, a different gate definition, a surrogate derivative, existing optimizer momentum, or input motion can change this conclusion.
+
+This exception follows from your renormalization. For comparison, Switch retains the selected expert’s full-softmax probability as a multiplicative gate, providing a different differentiable path. [jmlr.org](https://www.jmlr.org/papers/volume23/21-0998/21-0998.pdf?utm_source=chatgpt.com)
+
+## Theorem 13 — Relative-scale classification
+
+**Proved.** Suppose
+
+\[
+s_d=\tau_d Z_d,\qquad u_d=r_dV_d,
+\qquad (Z_d,V_d)\Rightarrow(Z,V),
+\]
+
+and assume the indicated limiting cutoff margins are positive almost surely. Put \(\rho_d=r_d/\tau_d\).
+
+Then:
+
+| Relative scale | Limiting flip probability |
+|---|---|
+| \(\rho_d\to0\) | \(0\) |
+| \(\rho_d\to\rho\in(0,\infty)\) | \(\Pr(S(Z)\ne S(Z+\rho V))\) |
+| \(\rho_d\to\infty\) | \(\Pr(S(Z)\ne S(V))\) |
+
+**Proof.** Positive scaling preserves top-\(k\), so
+
+\[
+S(s_d)=S(Z_d),\qquad S(s_d+u_d)=S(Z_d+\rho_dV_d).
+\]
+
+For the last row, divide the second argument by \(\rho_d\). At a positive cutoff margin, the selection is locally constant, so convergence of the arguments gives convergence of the selections. ∎
+
+The last two probabilities can be zero. Their positivity is a crossing property, not a consequence of their scale.
+
+### What this means for the two main parametrizations
+
+**Proved, conditional on the margin, crossing, and jump hypotheses.**
+
+For \(d^{-1/2}W h\) with \(W_{ei}^{(0)}=O(1)\):
+
+- A score step \(r_d=\Theta(1)\) can give \(p_d=\Theta(1)\) and flip RMS \(\Theta(1)\).
+- A score step \(r_d=d^\zeta\), \(\zeta<0\), gives
+  \[
+  p_d=\Theta(d^{\beta\zeta}),\qquad
+  \|J_d\|_{L^2}=\Theta(d^{\beta\zeta/2}).
+  \]
+- With Gaussian margins, the flip RMS exponent is half the score-step exponent.
+
+For \(d^{-1}Wh\) with \(W_{ei}^{(0)}=O(1)\), the initial gap scale is \(d^{-1/2}\):
+
+| Score-step scale | SGD LR | Normalized Adam LR | Routing consequence, when limiting crossing probability is positive |
+|---|---:|---:|---|
+| \(d^\zeta,\ \zeta<-1/2\) | \(d^{1+\zeta}\) | \(d^\zeta\) | Flip RMS \(\Theta(d^{\frac\beta2(\zeta+1/2)})\) |
+| \(d^{-1/2}\) | \(d^{1/2}\) | \(d^{-1/2}\) | Order-one flips; limiting selected weights \(1/k\) |
+| \(d^\zeta,\ -1/2<\zeta<0\) | \(d^{1+\zeta}\) | \(d^\zeta\) | Order-one flips despite vanishing score changes; weights \(1/k\) |
+| \(1\) | \(d\) | \(1\) | Order-one flips; post-step gates can be nonuniform |
+
+This proves that **maximal output movement through hard routing does not uniquely force maximal score movement**. Your stipulated \(\Delta s=\Theta(1)\) convention selects the last row, but output maximality alone also permits the middle rows.
+
+If expert norms are uniformly bounded, no learning-rate choice makes the flip contribution diverge: it is a difference of two convex combinations. Oversized score steps can destroy a finite-score limit or saturate the gates, while the output remains bounded.
+
+### Input motion must be accounted for separately
+
+**Proved.** The full increment is
+
+\[
+\boxed{
+\Delta s
+=
+d^{-b}\Delta W\,h
++d^{-b}W\,\Delta h
++d^{-b}\Delta W\,\Delta h.
+}
+\tag{32}
+\]
+
+The table controls its first term. Applying it to the full step requires control of the other two terms and exclusion of leading cancellation.
+
+RMS bounds alone do not provide that control. For example, if \(W_{1i}\sim N(0,d^{-2a})\), take
+
+\[
+\Delta h=d^aW_1^\top.
+\]
+
+Then \(\|\Delta h\|_d\to1\), but
+
+\[
+d^{-b}W_1\Delta h
+=d^{a-b}\|W_1\|_2^2
+\asymp d^{1-a-b}.
+\]
+
+For \(a=0,b=1/2\), an RMS-one input update can cause a score change of order \(\sqrt d\). This follows quantitatively from the variance \(2/d\) of \(d^{2a-1}\|W_1\|_2^2\). ∎
+
+---
+
+# 5. Width limits and continuity after finitely many training steps
+
+There are two issues in the supplied width-limit assumption.
+
+First, a vanishing initial score vector cannot have a nondegenerate unscaled density limit:
+
+\[
+s_d=d^{-1/2}Z_d\Rightarrow0.
+\]
+
+That regime must retain \(Z_d\), or an equivalent initial ranking variable.
+
+Second, coordinatewise convergence of expert outputs is insufficient for their RMS changes. The required input theorem must also supply the relevant normalized Gram matrices or a conditional law of large numbers that implies their convergence.
+
+## Exact width-limit input
+
+For a fixed number \(N\) of training steps and fixed \(T,E,k\), use the following supplied continuous-program result:
+
+1. Freeze every possible finite selection history.
+2. For all those histories jointly, the scores, optimizer statistics, required expert Gram matrices, and terminal scalar loss statistics converge in distribution.
+3. Within a frozen history, the limiting computation is continuous in its continuous inputs and in the router learning-rate parameter.
+
+There are finitely many histories. Thus a continuous-program theorem that allows finitely many outputs can establish their joint limit by running the frozen histories together with shared randomness.
+
+Any other discontinuity, such as an undamped normalization at zero, must either be excluded by its own hypothesis or included among the boundaries.
+
+## Theorem 14 — Finite-history extension through hard selection
+
+**Proved, conditional on the preceding width-limit input.** Suppose every routing query visited by the limiting program has positive cutoff margin almost surely. Then the actual finite-width selection history, routed observables, and terminal loss converge jointly in distribution to those of the limiting hard-routing program.
+
+Only the actually visited limiting nodes must avoid ties.
+
+**Proof.** Collect all frozen-history outputs into a finite random vector \(V_d\), with limit \(V\). The map that executes the actual history from this array is continuous at every array whose visited scores have positive cutoff margins: a sufficiently small perturbation preserves the first choice, then the second choice at the same node, and so on.
+
+For an explicit probability bound, use a coupling on which \(V_d\to V\) in probability. Let \(q_d(\epsilon,a)\) be the probability that some score-array error exceeds \(\epsilon\) or some terminal loss-array error exceeds \(a\). If the limiting visited margins are \(\Gamma_0,\ldots,\Gamma_{J-1}\), then
+
+\[
+\boxed{
+\Pr(|L_d-L|>a)
+\le
+q_d(\epsilon,a)
++\sum_{j=0}^{J-1}\Pr(\Gamma_j\le2\epsilon).
+}
+\tag{33}
+\]
+
+Outside these events, induction preserves the entire history and the terminal losses differ by at most \(a\). Take \(d\to\infty\), then \(\epsilon\downarrow0\). The latter probabilities converge to \(\Pr(\Gamma_j=0)=0\). This proves convergence on the coupling and hence convergence in distribution. Equivalently, apply the almost-surely-continuous mapping theorem to \(V_d\Rightarrow V\). ∎
+
+### Expected loss needs uniform integrability
+
+**Proved.** If, for some \(\alpha>0\),
+
+\[
+\sup_d\mathbb E|L_d|^{1+\alpha}\le M,
+\qquad
+\mathbb E|L|^{1+\alpha}\le M,
+\]
+
+then on the preceding coupling, for every \(a,R>0\),
+
+\[
+\boxed{
+\mathbb E|L_d-L|
+\le
+a+2R\Pr(|L_d-L|>a)+2MR^{-\alpha}.
+}
+\tag{34}
+\]
+
+Hence expected losses converge.
+
+**Proof.** Clip both variables to \([-R,R]\). Their clipped difference has expectation at most \(a+2R\Pr(|L_d-L|>a)\). Each clipping tail is at most \(MR^{-\alpha}\). ∎
+
+A counterexample without this hypothesis is
+
+\[
+Y_d=1+d\,\mathbf1_{\{U\le d^{-2}\}},
+\qquad U\sim\operatorname{Unif}(0,1).
+\]
+
+Then \(Y_d\to1\) almost surely but \(\mathbb EY_d^2\to2\). Thus apparently stable typical activations need not yield convergence of expected squared loss.
+
+## Theorem 15 — Quantitative continuity in router learning rate
+
+**Proved.** Let \(\eta\) denote the width-scaled router learning-rate parameter. In the limiting program, suppose branch states satisfy
+
+\[
+X_{j+1}(\eta)=F_{j,a_j(\eta)}(X_j(\eta),\eta),
+\]
+
+with score maps \(Q_j\), and assume
+
+\[
+\|X_0(\eta)-X_0(\eta_0)\|\le K_0|\eta-\eta_0|,
+\]
+
+\[
+\|F_{j,a}(x,\eta)-F_{j,a}(x',\eta')\|
+\le A\|x-x'\|+B|\eta-\eta'|,
+\]
+
+\[
+\|Q_j(x,\eta)-Q_j(x',\eta')\|_\infty
+\le C\|x-x'\|+D|\eta-\eta'|.
+\]
+
+Define
+
+\[
+K_j=A^jK_0+B\sum_{i=0}^{j-1}A^i,
+\qquad R_j=CK_j+D.
+\]
+
+Suppose the visited margins at \(\eta_0\) obey
+
+\[
+\Pr(\Gamma_j(\eta_0)\le u)\le M_j u^{\beta_j}
+\quad(0\le u\le u_j).
+\]
+
+For \(\delta=|\eta-\eta_0|\) satisfying \(2R_j\delta\le u_j\),
+
+\[
+\boxed{
+\Pr(\text{some selection history differs})
+\le
+q(\delta):=
+\min\left\{1,\sum_jM_j(2R_j\delta)^{\beta_j}\right\}.
+}
+\tag{35}
+\]
+
+If the terminal loss is bounded by \(H_0\) in absolute value and changes by at most \(K_L\delta\) along any fixed history, then
+
+\[
+\boxed{
+\mathbb E|L(\eta)-L(\eta_0)|
+\le K_L\delta+2H_0q(\delta),
+}
+\tag{36}
+\]
+
+\[
+\boxed{
+\mathbb E|L(\eta)-L(\eta_0)|^2
+\le K_L^2\delta^2+4H_0^2q(\delta).
+}
+\tag{37}
+\]
+
+**Proof.** Until the first differing selection, induction gives
+
+\[
+\|X_j(\eta)-X_j(\eta_0)\|\le K_j\delta.
+\]
+
+A first disagreement at query \(j\) requires
+
+\[
+\Gamma_j(\eta_0)\le2R_j\delta
+\]
+
+by Lemma 3. Union-bound over the possible first disagreement. Split the loss difference according to this event. ∎
+
+For qualitative continuity, the power-law assumption can be weakened to
+
+\[
+\boxed{\Pr(\Gamma_j(\eta_0)=0)=0\quad\text{for every visited query}.}
+\tag{38}
+\]
+
+Continuous branch maps then give continuity at the fixed parameter \(\eta_0\) almost surely, and locally uniform integrability gives continuity of expected loss.
+
+A linear margin bound gives a locally Lipschitz **expected bounded loss**, even though the output or loss may have only a \(1/2\)-Hölder \(L^2\) modulus.
+
+### What the density assumption establishes
+
+**Proved.** If \((s,u)\) has joint density \(f(s,u)\), then \(s'=s+u\) has density
+
+\[
+f_+(z)=\int_{\mathbb R^E}f(s,z-s)\,ds.
+\tag{39}
+\]
+
+This follows from the invertible change of variables \((s,u)\mapsto(s,s+u)\) and Fubini.
+
+Therefore, **if your joint-density assumption is maintained at every relevant training step**, it excludes atoms on cutoff boundaries there. Together with the finite-history continuity and moment hypotheses, this proves finite-step transfer.
+
+The weaker condition actually needed is (38); full joint density is unnecessary.
+
+---
+
+# 6. Two failures of learning-rate continuity
+
+## Counterexample A — Gaussian initialization can collapse onto a boundary
+
+**Proved.** Let \(E=2,k=1\),
+
+\[
+h=\mathbf1_d,\qquad s=d^{-1/2}Wh,
+\qquad W_{ei}\stackrel{\rm iid}{\sim}N(0,1),
+\]
+
+and take constant expert outputs
+
+\[
+F_1=2\mathbf1_d,\qquad F_2=\mathbf1_d.
+\]
+
+Train the router by SGD on
+
+\[
+\mathcal L(s)=\frac12\|s\|_2^2+\|y(s)\|_d^2.
+\]
+
+The task term has zero router derivative away from ties. Since \(\|h\|_d=1\), a router learning rate \(\eta\) gives exactly
+
+\[
+s'=(1-\eta)s.
+\]
+
+Let ties select expert \(1\). For \(\eta\ne1\), symmetry makes the expected task loss \(5/2\). For \(\eta=1\), every score ties and the task loss is \(4\). Therefore
+
+\[
+\boxed{
+\mathbb E\mathcal L(s')
+=
+\begin{cases}
+(1-\eta)^2+\frac52,&\eta\ne1,\\[1mm]
+4,&\eta=1.
+\end{cases}
+}
+\tag{40}
+\]
+
+This is discontinuous at \(\eta=1\). ∎
+
+This counterexample violates maintained boundary avoidance at the collapse. It proves that Gaussian initialization alone does not establish that property after training.
+
+Softmax saturation itself does not imply boundary collapse. A dominant winning probability can correspond to increasing score gaps. For \(k>1\), lower-ranked cutoff gaps can collapse while their gate weights vanish; Lemma 4 then permits the output jump to vanish as well. The decisive object is the discontinuity of the full routed computation.
+
+## Counterexample B — Pure task-loss SGD with vanishing initialization
+
+This example uses \(k=2\), so it does not rely on the zero-gradient top-1 exception.
+
+**Proved.** Take
+
+\[
+T=1,\quad E=3,\quad k=2,\quad
+h=\mathbf1_d,\quad F_e=e\mathbf1_d,
+\]
+
+\[
+s=d^{-1}Wh,\qquad W_{ei}\stackrel{\rm iid}{\sim}N(0,1),
+\]
+
+and task loss
+
+\[
+\mathcal L=\frac12\|y\|_d^2.
+\]
+
+Hold experts and inputs fixed, and use router SGD learning rate \(d\eta\).
+
+Couple the initial scores as
+
+\[
+s_d=Z/\sqrt d,\qquad Z\sim N(0,I_3).
+\]
+
+The initial selected pair is uniform over the three pairs. For a realized pair with numerical expert values \(a<b\), let \(c\) be the excluded expert. Write \(y_d=ag_a+bg_b\). Then
+
+\[
+\delta_a=-A_d,\qquad \delta_b=A_d,\qquad\delta_c=0,
+\]
+
+where
+
+\[
+A_d=y_dg_ag_b(b-a)\longrightarrow
+A=\frac{b^2-a^2}{8}>0.
+\]
+
+This follows from
+
+\[
+\delta_e=y_dg_e(e-y_d),
+\qquad g_a,g_b\to\frac12.
+\]
+
+Equation (28) gives the exact update
+
+\[
+s'_d=s_d-\eta\delta_d.
+\]
+
+For every fixed \(\eta>0\), its limit has scores
+
+\[
+s'_a=\eta A,\qquad s'_b=-\eta A,\qquad s'_c=0.
+\]
+
+Thus the final pair is \(\{a,c\}\), and
+
+\[
+y_\eta(a,b;c)=\frac{ae^{\eta A}+c}{e^{\eta A}+1}.
+\]
+
+At \(\eta=0\), the limiting initial outputs are
+
+\[
+\frac32,\quad2,\quad\frac52,
+\]
+
+so the limiting expected loss is
+
+\[
+R(0)=\frac13\cdot\frac12
+\left[\left(\frac32\right)^2+2^2+\left(\frac52\right)^2\right]
+=\frac{25}{12}.
+\]
+
+Taking \(\eta\downarrow0\) after the width limit gives outputs
+
+\[
+2,\quad\frac32,\quad\frac32,
+\]
+
+and hence
+
+\[
+\boxed{
+\lim_{\eta\downarrow0}R(\eta)=\frac{17}{12}
+\ne R(0)=\frac{25}{12}.
+}
+\tag{41}
+\]
+
+The jump is exactly \(2/3\).
+
+Every finite-width expected loss is continuous at \(\eta=0\): each sample has a positive initial margin, so sufficiently small \(\eta\) preserves its selection. Also \(1\le y\le3\), permitting dominated convergence. Thus the two limits fail to commute. ∎
+
+The unscaled initial score limit here is an atom, which is unavoidable for this initialization. One must retain the normalized initial scores.
+
+The failure also survives imposing a density on the normalized score/increment pair. To verify this explicitly, add
+
+\[
+\frac12\|s-\sigma R\|_2^2,
+\qquad R\sim N(0,I_3),\qquad \sigma=1/100.
+\]
+
+The limiting post-step scores become
+
+\[
+\eta[-\delta_0(S_0)+\sigma R],
+\]
+
+which have a density for every \(\eta>0\). Their ranking agrees with the preceding example whenever \(\sigma\|R\|_\infty<3/32\), because \(A\ge3/8\). Moreover,
+
+\[
+\Pr(\sigma\|R\|_\infty\ge3/32)
+\le \frac{1024}{30000}.
+\]
+
+The limiting uniform-pair task losses have range \(2\), so the downward jump in expected total loss remains at least
+
+\[
+\boxed{
+\frac23-\frac{2048}{30000}
+=\frac{374}{625}>\frac12.
+}
+\]
+
+The auxiliary loss has the same limit \(3\sigma^2/2\) on both sides. This proves that post-update density does not repair the singular initialization at learning rate zero.
+
+### Interpretation of “continuous limiting loss”
+
+**Proved.** For fixed \(T\), the limiting loss may be random. Boundary avoidance at every fixed deterministic \(\eta_0\) does not imply that a sample’s entire loss curve is continuous at all learning rates simultaneously.
+
+For example, with two top-1 experts and
+
+\[
+s'(\eta)=(1-\eta)S+\eta V,
+\qquad S,V\stackrel{\rm iid}{\sim}N(0,I_2),
+\]
+
+every fixed \(\eta\in[0,1]\) has a nondegenerate Gaussian score law. Nevertheless, when the initial and final score contrasts have opposite signs—probability \(1/2\)—the route changes at the random point
+
+\[
+\eta_*=
+\frac{S_1-S_2}{(S_1-S_2)-(V_1-V_2)}.
+\]
+
+Distinct constant expert outputs then give a sample-path jump. This is compatible with continuity of expected loss and continuity in probability at every fixed parameter.
+
+---
+
+# 7. General piecewise-constant selection maps
+
+## Theorem 16 — Boundary-modulus formulation
+
+**Proved.** Let
+
+\[
+\mathcal S:\mathbb R^m\to\mathcal A
+\]
+
+be finite-valued, and let \(B\) be a closed set such that \(\mathcal S\) is locally constant outside \(B\). Define
+
+\[
+\omega_\mu(r)=\Pr(\operatorname{dist}(X,B)\le r).
+\]
+
+Then
+
+\[
+\boxed{
+\mathcal S(X+U)\ne\mathcal S(X)
+\implies
+\operatorname{dist}(X,B)\le\|U\|,
+}
+\tag{42}
+\]
+
+and for every \(r>0\),
+
+\[
+\boxed{
+p_{\mathrm{flip}}\le\omega_\mu(r)+\Pr(\|U\|>r).
+}
+\tag{43}
+\]
+
+If \(\mu(B)=0\), then \(\omega_\mu(r)\to0\) as \(r\downarrow0\). Consequently \(U_d\to0\) in probability implies \(p_{\mathrm{flip},d}\to0\), for a fixed score law.
+
+**Proof.** If \(\operatorname{dist}(X,B)>\|U\|\), the segment from \(X\) to \(X+U\) avoids \(B\). A locally constant finite-valued map is constant on this connected segment. The probability bound follows by splitting on \(\|U\|\le r\). Closedness gives \(\{\operatorname{dist}(X,B)=0\}=\{X\in B\}\), so continuity from above proves the final assertion. ∎
+
+Absolute continuity of the score law and a Lebesgue-null boundary imply qualitative boundary avoidance. They do not imply a polynomial modulus, as the logarithmic-gap example showed.
+
+A sufficient geometric rate condition is
+
+\[
+f_X\le C_\mu,\qquad
+\operatorname{Leb}(B_r\cap\operatorname{supp}\mu)\le C_Br^\beta.
+\]
+
+Then
+
+\[
+\omega_\mu(r)\le C_\mu C_Br^\beta
+\]
+
+by integration.
+
+All decomposition, RMS, finite-history, and learning-rate continuity results extend by replacing the top-\(k\) margin with this boundary modulus.
+
+The sharp logical condition is avoidance of the discontinuity set of the **full branch computation**. If adjacent branches agree, selection can change without causing an output or loss discontinuity.
+
+## Examples of the boundary geometry
+
+**Proved.**
+
+- **Argmax and top-\(k\):** boundaries are contained in score-equality hyperplanes.
+- **Ranking permutations:** use the union of all \(s_i=s_j\). Sorting the values themselves is continuous; returning the ranking permutation is the discontinuous operation.
+- **Hard thresholds:** use the threshold hyperplanes.
+- **Top-\(p\):** in addition to ranking hyperplanes, use cumulative-probability threshold surfaces.
+
+For ordinary top-\(p\), \(0<p<1\), those extra surfaces are contained in
+
+\[
+H_A(s)
+=
+\log\sum_{i\in A}e^{s_i}
+-
+\log\sum_{j\notin A}e^{s_j}
+=
+\log\frac p{1-p}
+\tag{44}
+\]
+
+for nonempty proper subsets \(A\).
+
+They are closed and Lebesgue null: shifting every coordinate in \(A\) by \(v\) increases \(H_A\) by exactly \(v\), so each such line intersects a level set once. Fubini after a linear change of coordinates proves nullity.
+
+### Explicit Gaussian top-\(p\) modulus
+
+**Proved.** For iid \(N(0,\sigma^2)\) scores and \(m=|A|\), decompose each group into its mean and centered residuals. Gaussian independence gives
+
+\[
+H_A=G+R,
+\]
+
+where
+
+\[
+G\sim N\!\left(0,\sigma^2\left(\frac1m+\frac1{E-m}\right)\right)
+\]
+
+is independent of \(R\). Therefore \(H_A\) has density bounded by
+
+\[
+\frac1{\sigma\sqrt{2\pi(1/m+1/(E-m))}}.
+\]
+
+Each log-sum-exp is \(1\)-Lipschitz in \(\ell^\infty\), so \(H_A\) is \(2\)-Lipschitz. Thus
+
+\[
+\Pr\!\left(
+\operatorname{dist}_\infty(s,\{H_A=c\})\le r
+\right)
+\le
+\frac{4r}
+{\sigma\sqrt{2\pi(1/m+1/(E-m))}}.
+\]
+
+Adding these and the pair-hyperplane bounds gives the explicit, possibly loose, estimate
+
+\[
+\boxed{
+\omega_{\rm top\text{-}p}(r)
+\le
+\min\left\{
+1,\frac r\sigma
+\left[
+\frac{E(E-1)}{\sqrt\pi}
++
+\sqrt{\frac{2E}{\pi}}\,(2^E-2)
+\right]
+\right\}.
+}
+\tag{45}
+\]
+
+At a top-\(p\) cardinality transition \(A\leftrightarrow A\cup\{b\}\), the branch jump is
+
+\[
+\boxed{
+\frac{e^{s_b}}{\sum_{e\in A}e^{s_e}+e^{s_b}}
+\bigl(F_b-R_A(s,F)\bigr).
+}
+\tag{46}
+\]
+
+Thus the boundary geometry determines flip frequency, while the adjacent branch formulas determine jump size.
+
+---
+
+# 8. Expert loads and growing \(T\)
+
+Define the unweighted and weighted loads
+
+\[
+\widehat\ell_e=\frac1T\sum_t\mathbf1_{\{e\in S_t\}},
+\qquad
+\widehat w_e=\frac1T\sum_tg_{t,e}.
+\]
+
+## Lemma 17 — Load expectations and changes
+
+**Proved.** Under expert-label exchangeability and zero tie probability,
+
+\[
+\boxed{
+\mathbb E\widehat\ell_e=\frac{k}{E},
+\qquad
+\mathbb E\widehat w_e=\frac1E.
+}
+\tag{47}
+\]
+
+**Proof.** The expectations are equal across labels, while the sums over labels are respectively \(k\) and \(1\). ∎
+
+After training, the conclusion continues to hold if the full initialization, data law, architecture, and update rule preserve expert-label symmetry. It does not guarantee balanced realized loads.
+
+For a single-token old/new route,
+
+\[
+\boxed{
+|\Pr(e\in S')-\Pr(e\in S)|\le p_{\rm flip},
+}
+\]
+
+and
+
+\[
+\boxed{
+\sum_e|\Pr(e\in S')-\Pr(e\in S)|
+\le2\min(k,E-k)p_{\rm flip}.
+}
+\tag{48}
+\]
+
+**Proof.** An expert’s membership changes only on a flip. The symmetric difference of two \(k\)-subsets has size at most \(2\min(k,E-k)\). ∎
+
+## Lemma 18 — Concentration requires token-dependence control
+
+**Proved.** For flip indicators \(I_t\), let
+
+\[
+\widehat p_T=\frac1T\sum_tI_t,
+\qquad
+\bar p_T=\frac1T\sum_t\mathbb EI_t.
+\]
+
+Then
+
+\[
+\boxed{
+\Pr(|\widehat p_T-\bar p_T|\ge\epsilon)
+\le
+\frac{
+\frac1{4T}
++
+T^{-2}\sum_{t\ne u}|\operatorname{Cov}(I_t,I_u)|
+}{\epsilon^2}.
+}
+\tag{49}
+\]
+
+**Proof.** Expand the variance of the sum, use \(\operatorname{Var}(I_t)\le1/4\), then apply Markov to the squared deviation. ∎
+
+The same inequality holds for expert-membership indicators.
+
+If tokens are conditionally independent given shared randomness \(U\), the empirical fraction concentrates around its conditional mean:
+
+\[
+\Pr\left(
+\left|\widehat p_T-\frac1T\sum_tp_t(U)\right|\ge\epsilon
+\right)
+\le\frac1{4T\epsilon^2}.
+\tag{50}
+\]
+
+The limiting fraction can therefore be random.
+
+A direct counterexample is to make all hidden vectors identical. All tokens can then share the same scores and route, giving
+
+\[
+\widehat\ell_e\in\{0,1\}
+\]
+
+for arbitrarily large \(T\), despite Gaussian marginal scores and expected load \(k/E\).
+
+## Lemma 19 — The rare-flip threshold is \(Tp\)
+
+**Proved.** If each token flips with probability \(p\), then without independence
+
+\[
+\boxed{\Pr(\text{any flip})\le Tp.}
+\tag{51}
+\]
+
+For independent indicators,
+
+\[
+\boxed{\Pr(\text{no flips})=(1-p)^T\le e^{-Tp},}
+\]
+
+and, for \(p>0\),
+
+\[
+\boxed{
+\Pr\left(\left|\frac{\widehat p_T}{p}-1\right|\ge\epsilon\right)
+\le\frac1{\epsilon^2Tp}.
+}
+\tag{52}
+\]
+
+**Proof.** Use the union bound, \(1-p\le e^{-p}\), and \(\operatorname{Var}(\widehat p_T)\le p/T\). ∎
+
+Therefore:
+
+- If \(Tp\to0\), the empirical flip RMS is exactly zero with probability tending to one.
+- If \(Tp\to\infty\) and independence or suitable relative covariance control holds, the empirical fraction concentrates and the \(\sqrt p\) RMS rule becomes observable.
+- For fixed \(T\) and \(p\to0\), \(\mathbb E\mathcal R_J^2=\Theta(p)\) can coexist with \(\mathcal R_J=0\) with high probability.
+
+For example, if \(p_d=\Theta(d^{-c})\) and \(T_d=\Theta(d^\theta)\), the threshold is \(\theta=c\).
+
+## Growing-token width limits require uniformity
+
+**Proved.** Fixed-token convergence does not imply convergence of an average over \(T(d)\) tokens. The first \(\lfloor\sqrt d\rfloor\) tokens can obey one law and the remaining tokens another, with \(T(d)=d\): every fixed index eventually sees the first law, while its fraction tends to zero.
+
+A useful sufficient condition is a uniform coupling bound
+
+\[
+\Pr(\|s_{d,t}-s_t\|_\infty>\epsilon_d)\le r_d
+\]
+
+and uniform margin control
+
+\[
+\Pr(G(s_t)\le2\epsilon_d)\le M(2\epsilon_d)^\beta
+\]
+
+for every \(t\le T(d)\). Put
+
+\[
+b_d=r_d+M(2\epsilon_d)^\beta.
+\]
+
+Then
+
+\[
+\boxed{
+\mathbb E\left[
+\frac{\#\{\text{routing mismatches}\}}{T(d)}
+\right]\le b_d,
+}
+\tag{53}
+\]
+
+\[
+\boxed{
+\Pr(\text{any routing mismatch})\le T(d)b_d.
+}
+\tag{54}
+\]
+
+These follow from Lemma 3, expectation, and the union bound. Thus convergence of an empirical fraction needs \(b_d\to0\); agreement of the entire routing array needs the stronger \(T(d)b_d\to0\).
+
+For trained states, these must be uniform approximations of the actual trained score processes; a fixed-\(T\) theorem does not supply them automatically.
+
+Finally, growing \(T\) can change the learning-rate exponent itself through (28). With an averaged loss and orthogonal token vectors, \(K=I\), so the direct score update contains a factor \(1/T\). For identical tokens with identical score derivatives, it does not. A universal \(T\)-scaling law requires assumptions on the token Gram contraction.
+
+---
+
+# 9. What the scaling engine can conclude
+
+**Proved — compositional conclusion.** A discontinuous routing primitive can be added to the supplied continuous width-limit calculus using the following information:
+
+| Required information | What it determines |
+|---|---|
+| Score and score-step scales \(\tau_d,r_d\) | Relative movement toward selection boundaries |
+| Margin modulus \(\Pr(G\le x)\), or a general boundary-tube modulus | Upper flip probability |
+| Conditional crossing condition | Lower flip probability |
+| Expert contrast Gram matrix and selected gate masses | Jump magnitude |
+| Joint convergence of frozen histories | Finite-step width limit |
+| Boundary avoidance along the trained limiting trajectory | Continuity through selection |
+| Loss moment control | Expected-loss convergence |
+| Token covariance or conditional independence | Empirical flip/load concentration |
+
+For the usual nonvanishing Gaussian-score router, the direct maximal-score rules are
+
+\[
+\boxed{
+\begin{array}{c|cc}
+&\text{SGD}&\text{normalized Adam}\\ \hline
+d^{-1/2}Wh&\eta_d\asymp1&\eta_d\asymp d^{-1/2}\\
+d^{-1}Wh&\eta_d\asymp d&\eta_d\asymp1
+\end{array}}
+\]
+
+subject to the explicitly stated gradient, alignment, damping, and input-motion hypotheses.
+
+With \(d^{-1}Wh\) and order-one initial weight entries, these rules produce a singular first-step limit: initial rankings must be retained separately, and continuity at zero learning rate can fail by the exact SGD counterexample above. A score step of order \(d^{-1/2}\) instead yields a possible nontrivial limit with uniform selected weights.
+
+Finally, convergence to a continuous expected-loss curve is not itself a theorem that the optimal learning rate transfers. If
+
+\[
+\sup_{\eta\in I}|R_d(\eta)-R(\eta)|\le e_d\to0
+\]
+
+on a compact interval and \(\eta_d\) is \(r_d\)-approximately optimal for \(R_d\), then
+
+\[
+R(\eta_d)\le \min_I R+2e_d+r_d.
+\]
+
+Hence the chosen rates approach the minimizer set whenever it is separated from worse rates. This follows directly from the displayed inequality and compactness. **Uniform loss convergence and minimizer separation are the extra conditions for transferring an optimizer’s preferred learning rate; the boundary theorems above establish when discontinuous routing is compatible with that program.**

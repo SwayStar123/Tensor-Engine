@@ -1,0 +1,1513 @@
+## 1. Verdict
+
+**PROVED — The target is false for the stated program language.** It remains false even if:
+
+- every readout has uniformly bounded moments of every fixed order;
+- its variance stays bounded above and away from zero;
+- the nonlinearities are globally Lipschitz or pseudo-Lipschitz;
+- all ordinary empirical averages have their expected deterministic limits.
+
+The obstruction is that a \(d^{-1/2}\)-scale perturbation, invisible to the ordinary Tensor Programs law of large numbers, can change a readout by order one. Consequently, an ordinary TP master theorem cannot identify these readouts merely by substituting deterministic limits for averaged scalars.
+
+A valid replacement needs **two levels of information**:
+
+1. ordinary empirical limits for the wide computation with scalar feedback frozen;
+2. a joint *functional fluctuation limit* for the readouts, retaining their dependence on the frozen scalar parameters.
+
+I give a complete composition theorem below, and prove its fluctuation hypothesis for Gaussian projections whose directions become independent of the Gaussian probes after freezing scalar feedback. This permits adaptive reuse of a probe and singular covariance kernels. I also give a sufficient certificate for some trained readouts, the exact SGD and Adam scaling calculations, quantitative bounds, and counterexamples to the unrestricted extensions.
+
+All results below are **proved**. No numerical or heuristic claims are used.
+
+### Normalization convention
+
+Write
+\[
+Q_d(v,w):=\frac1d v^\top w,\qquad Q_d(v):=Q_d(v,v).
+\]
+
+For the nondegenerate initialization statement in your question, the **raw reader** must satisfy
+\[
+u_i\sim N(0,\sigma_u^2),
+\qquad
+z_d=\frac1{\sqrt d}u^\top x.
+\]
+Equivalently, the physical readout weights \(w=u/\sqrt d\) have variance \(\sigma_u^2/d\).
+
+If \(u_i\) itself has variance \(\sigma_u^2/d\), then, conditionally on an independent \(x\),
+\[
+\operatorname{Var}(z_d\mid x)=\frac{\sigma_u^2}{d}Q_d(x),
+\]
+so the readout vanishes when \(Q_d(x)\) stays bounded.
+
+I take the ordinary TP results as granted. For bibliographic precision, the adaptive-optimizer extension relevant to Adam is TP IVb, which introduces NEXORT; TP IV supplies the SGD feature-learning framework. [proceedings.mlr.press](https://proceedings.mlr.press/v139/yang21c.html?utm_source=chatgpt.com)
+
+---
+
+# 2. Counterexamples to the unrestricted theorem
+
+## Lemma 2.1 — An arbitrary readout need not be at CLT scale
+
+**PROVED.** Let \(U_i\) be independent standard Gaussians and set \(u=x=U\). Then
+\[
+z_d=\frac1{\sqrt d}\sum_{i=1}^dU_i^2,
+\qquad
+\frac{z_d}{\sqrt d}=Q_d(U)\longrightarrow1
+\quad\text{almost surely}.
+\]
+Thus \(z_d\) diverges.
+
+**Proof.** Apply the strong law to \(U_i^2\). ∎
+
+This already excludes a theorem for arbitrary program vectors \(u,x\). The next example shows that simply adding tightness and moment hypotheses does not repair it.
+
+## Lemma 2.2 — A bounded, nondegenerate readout law can oscillate with width
+
+**PROVED.** There is a fixed program with a Gaussian reader, globally Lipschitz scalar operations, stable wide empirical moments, and
+\[
+2\le \operatorname{Var}(z_d)\le28,
+\]
+such that \(\mathcal L(z_d)\) does not converge.
+
+### Construction
+
+Let \(U_i,V_i\) be independent standard Gaussians. Define
+\[
+a_d=\frac1d\sum_iV_i,\qquad Q_d=\frac1d\sum_iU_i^2,
+\]
+and
+\[
+f(s)=
+\begin{cases}
+s\left[2+\sin\!\left(\frac1{10}\log|s|\right)\right],&s\ne0,\\
+0,&s=0.
+\end{cases}
+\]
+Set
+\[
+u_i=U_i,\qquad x_i=1+f(a_d)U_i,
+\qquad
+z_d=\frac1{\sqrt d}\sum_i u_ix_i.
+\]
+
+The function \(f\) is globally \(31/10\)-Lipschitz. Away from zero,
+\[
+f'(s)
+=
+2+\sin\!\left(\tfrac1{10}\log|s|\right)
++\tfrac1{10}\cos\!\left(\tfrac1{10}\log|s|\right),
+\]
+whose absolute value is at most \(31/10\). Also \(|f(s)|\le3|s|\), which handles intervals crossing zero. The operation \((a,u)\mapsto1+f(a)u\) is pseudo-Lipschitz.
+
+Write
+\[
+H_d=\frac1{\sqrt d}\sum_iU_i,\qquad
+G_d=\frac1{\sqrt d}\sum_iV_i.
+\]
+These are independent standard Gaussians at every width. Exactly,
+\[
+z_d
+=
+H_d+Q_dG_d
+\left[
+2+\sin\!\left(
+\frac1{10}\log|G_d|-\frac1{20}\log d
+\right)
+\right].
+\tag{2.1}
+\]
+
+### Stability and moment bounds
+
+The ordinary empirical limit is
+\[
+Q_d(x)
+=
+1+\frac{2f(a_d)H_d}{\sqrt d}+f(a_d)^2Q_d
+\longrightarrow1
+\quad\text{almost surely}.
+\]
+
+For every integer \(p\ge1\), with \(m_p=\mathbb E|G|^p\),
+\[
+\mathbb E|z_d|^p
+\le
+2^{p-1}m_p\left(1+3^p m_{2p}\right).
+\tag{2.2}
+\]
+Indeed, \(|z_d|\le |H_d|+3Q_d|G_d|\), \(G_d\) is independent of \(Q_d\), and Jensen gives
+\[
+\mathbb E Q_d^p\le \mathbb E|U_1|^{2p}.
+\]
+
+The second term in (2.1) has mean zero and zero covariance with \(H_d\). Since its multiplier of \(G_d\) lies in \([1,3]\),
+\[
+1+(1+2/d)
+\le \operatorname{Var}(z_d)
+\le1+9(1+2/d).
+\]
+
+### Two different subsequential limits
+
+Along
+\[
+d_m=\left\lfloor e^{40\pi m+30\pi}\right\rfloor,
+\]
+equation (2.1) converges in law to
+\[
+Z_+
+=
+H+G\left[2+\cos\!\left(\tfrac1{10}\log|G|\right)\right].
+\]
+Along
+\[
+e_m=\left\lfloor e^{40\pi m+10\pi}\right\rfloor,
+\]
+it converges to
+\[
+Z_-
+=
+H+G\left[2-\cos\!\left(\tfrac1{10}\log|G|\right)\right].
+\]
+Here \(H,G\) are independent standard Gaussians.
+
+To justify this, \(Q_d\to1\) in probability, \((H_d,G_d)\) has the same law at every width, and the displayed functions of \(G\) extend continuously to \(G=0\).
+
+The two limiting laws differ. Their means are zero, and
+\[
+\operatorname{Var}(Z_+)-\operatorname{Var}(Z_-)
+=
+8\,\mathbb E\!\left[
+G^2\cos\!\left(\tfrac1{10}\log|G|\right)
+\right].
+\]
+Using \(\cos t\ge1-|t|\),
+\[
+\mathbb E\!\left[G^2\cos\!\left(\tfrac1{10}\log|G|\right)\right]
+\ge
+1-\frac1{10}\mathbb E[G^2|\log|G||].
+\]
+For \(0<r\le1\), \(r^2|\log r|\le1/2\); for \(r\ge1\), \(r^2\log r\le r^4\). Therefore
+\[
+\mathbb E[G^2|\log|G||]\le\frac12+3=\frac72,
+\]
+and hence
+\[
+\boxed{
+\operatorname{Var}(Z_+)-\operatorname{Var}(Z_-)\ge\frac{26}{5}.
+}
+\]
+Thus the readout law does not converge. ∎
+
+The failure occurs already at initialization. Fixed training time cannot repair the general statement.
+
+## Lemma 2.3 — First-order empirical equivalence does not determine a readout
+
+**PROVED.** With \(U_i\sim N(0,1)\), let
+\[
+x_i=1+\frac{U_i}{\sqrt d}.
+\]
+Then
+\[
+Q_d(x-\mathbf1)=\frac{Q_d(U)}d\longrightarrow0,
+\]
+but
+\[
+\frac1{\sqrt d}U^\top x
+=
+\frac1{\sqrt d}\sum_iU_i+Q_d(U)
+\Rightarrow G+1.
+\]
+Replacing \(x\) by its first-order equivalent \(\mathbf1\) would give \(G\), losing the order-one drift.
+
+More generally, Cauchy–Schwarz gives
+\[
+\left|\frac1{\sqrt d}u^\top e\right|
+\le
+\sqrt d\,\sqrt{Q_d(u)Q_d(e)}.
+\tag{2.3}
+\]
+Thus, without cancellation or independence, \(Q_d(e)=o_{\mathbb P}(d^{-1})\) is a sufficient error scale when \(Q_d(u)=O_{\mathbb P}(1)\). Merely knowing \(Q_d(e)=o_{\mathbb P}(1)\) is insufficient. ∎
+
+---
+
+# 3. The general replacement: a functional composition theorem
+
+The correct object is the **entire readout field as a function of frozen scalar feedback**. Evaluating that field adaptively can produce a non-Gaussian law even when the field itself is Gaussian.
+
+## Definitions
+
+Let \(H\subset\mathbb R^p\) be compact. Couple executions at different \(h\in H\) using the same underlying standard Gaussian draws, putting hyperparameter-dependent scales into the computation. This does not change any individual training law.
+
+Unroll the finite computation, including the fixed number of training steps, into a causal list of \(R\) readouts. Freeze their scalar inputs. Write the frozen readout maps as
+\[
+T_{r,d}(h,s_{<r})
+=
+b_{r,d}(h,s_{<r})
++
+F_{r,d}(h,s_{<r})
++
+e_{r,d}(h,s_{<r}).
+\tag{3.1}
+\]
+The executed readouts satisfy
+\[
+Z_{r,d}(h)=T_{r,d}(h,Z_{<r,d}(h)).
+\tag{3.2}
+\]
+
+For each averaged observable, let
+\[
+A_{j,d}(h,s)
+\]
+be its frozen version. Its executed value is
+\[
+\widehat A_{j,d}(h)=A_{j,d}(h,Z_d(h)).
+\]
+
+All these maps are assumed continuous. “Locally uniform” below means uniform on each compact set of frozen scalar parameters and hyperparameters.
+
+## Theorem 3.1 — Functional random-readout composition
+
+**PROVED.** Suppose:
+
+1. **Frozen empirical convergence**
+   \[
+   b_{r,d}\longrightarrow b_r,\qquad
+   A_{j,d}\longrightarrow a_j
+   \]
+   locally uniformly in probability, where \(b_r,a_j\) are deterministic continuous functions.
+
+2. **Joint functional fluctuation convergence**
+   \[
+   (F_{1,d},\ldots,F_{R,d})
+   \Rightarrow
+   (F_1,\ldots,F_R)
+   \]
+   in the topology of locally uniform convergence, where the limiting fields have continuous sample paths.
+
+3. **Negligible readout remainders**
+   \[
+   e_{r,d}\longrightarrow0
+   \]
+   locally uniformly in probability.
+
+Then
+\[
+Z_d(\cdot)\Rightarrow Z(\cdot)
+\quad\text{in }C(H;\mathbb R^R),
+\tag{3.3}
+\]
+where the explicit limiting recursion is
+\[
+\boxed{
+Z_r(h)
+=
+b_r(h,Z_{<r}(h))
++
+F_r(h,Z_{<r}(h)).
+}
+\tag{3.4}
+\]
+
+Moreover,
+\[
+\sup_{h\in H}
+\left|
+\widehat A_{j,d}(h)-a_j(h,Z_d(h))
+\right|
+\longrightarrow0
+\quad\text{in probability},
+\tag{3.5}
+\]
+and jointly,
+\[
+\boxed{
+\bigl(Z_d,\widehat A_{1,d},\ldots,\widehat A_{J,d}\bigr)
+\Rightarrow
+\bigl(Z,a_1(\cdot,Z),\ldots,a_J(\cdot,Z)\bigr)
+}
+\tag{3.6}
+\]
+in the corresponding continuous-function space.
+
+The theorem does not require the limiting fields \(F_r\) to be Gaussian.
+
+### Proof
+
+First establish continuity of causal substitution.
+
+Suppose deterministic continuous maps \(T_{r,n}\to T_r\) locally uniformly. Define their causal executions \(z_n,z\). Induct on \(r\). The assertion is immediate for \(r=1\). If \(z_{<r,n}\to z_{<r}\) uniformly on \(H\), their graphs eventually lie in one compact set \(C\). Therefore
+\[
+\begin{aligned}
+&\sup_{h\in H}
+|T_{r,n}(h,z_{<r,n}(h))-T_r(h,z_{<r}(h))|\\
+&\le
+\sup_C|T_{r,n}-T_r|
++
+\omega_{T_r,C}
+\left(
+\sup_h|z_{<r,n}(h)-z_{<r}(h)|
+\right),
+\end{aligned}
+\]
+where \(\omega_{T_r,C}\) is a modulus of continuity. Both terms vanish.
+
+Hypotheses 1–3, Slutsky’s theorem, and this continuous substitution map prove (3.3).
+
+For (3.5), for every \(M,\eta>0\),
+\[
+\begin{aligned}
+&\Pr\!\left(
+\sup_h|\widehat A_{j,d}(h)-a_j(h,Z_d(h))|>\eta
+\right)\\
+&\le
+\Pr(\|Z_d\|_\infty>M)
++
+\Pr\!\left(
+\sup_{\substack{h\in H\\|s|\le M}}
+|A_{j,d}(h,s)-a_j(h,s)|>\eta
+\right).
+\end{aligned}
+\]
+The second term tends to zero. Tightness from (3.3) makes the first uniformly small as \(M\to\infty\). Finally apply continuous substitution to \(a_j\) and use (3.5). ∎
+
+**What this theorem adds to ordinary TP:** hypothesis 2 is fluctuation information. It cannot be deduced from an LLN, as Lemma 2.2 proves. The next section gives a concrete, noncircular way to verify it.
+
+---
+
+# 4. A Gaussian-projection certificate derived from ordinary TP limits
+
+## 4.1 Explicit certificate
+
+Let \(P\) be fixed. At width \(d\), let
+\[
+U_d^1,\ldots,U_d^P\sim N(0,I_d)
+\]
+be independent Gaussian probes. Let \(\mathcal B_d\) contain the remaining base randomness and be independent of these probes.
+
+Suppose
+\[
+F_{r,d}(v)
+=
+\frac1{\sqrt d}
+\sum_{a=1}^P \sigma_a
+\left\langle U_d^a,x_{r,a,d}(v)\right\rangle,
+\tag{4.1}
+\]
+where \(v\) denotes frozen hyperparameters and scalar feedback, and every \(x_{r,a,d}(v)\) is \(\mathcal B_d\)-measurable.
+
+The key requirement is **independence after freezing feedback**. Executed directions
+\[
+x_{r,a,d}(h,Z_{<r,d}(h))
+\]
+may depend on the probes through earlier readouts.
+
+The drift fields \(b_{r,d}\) and averaged outputs \(A_{j,d}\) may depend on the probes. They need their stated uniform deterministic empirical limits.
+
+Define the covariance kernels
+\[
+K^d_{rt}(v,w)
+=
+\sum_{a=1}^P
+\sigma_a^2 Q_d(x_{r,a,d}(v),x_{t,a,d}(w)).
+\tag{4.2}
+\]
+
+Assume the following on each compact parameter box.
+
+- **Covariance LLNs:** at every finite collection of frozen parameters,
+  \[
+  K^d_{rt}(v,w)\longrightarrow K_{rt}(v,w)
+  \quad\text{in probability},
+  \tag{4.3}
+  \]
+  with deterministic limits.
+
+- **Direction regularity:** after rescaling the box to \([0,1]^m\), there is an even integer \(q>m\) and a finite constant \(L\), independent of \(d\), such that
+  \[
+  \mathbb E\!\left[
+  \left(
+  \sum_a\frac{\sigma_a^2}{d}
+  \|x_{r,a,d}(v)-x_{r,a,d}(w)\|_2^2
+  \right)^{q/2}
+  \right]
+  \le L^q\|v-w\|_\infty^q.
+  \tag{4.4}
+  \]
+
+The kernels in (4.2) are ordinary averaged scalars. Their limits are obtained by running finitely many frozen programs jointly, with shared weights. Thus (4.3) is supplied by the granted TP theorem whenever those frozen programs are admissible.
+
+Condition (4.4) is an additional uniform regularity estimate. It is not supplied automatically by a qualitative master theorem.
+
+## Lemma 4.1 — Uniform empirical limits from a moment bound on Lipschitz constants
+
+**PROVED.** Let \(B_d:[0,1]^m\to\mathbb R\) be continuous random functions. Suppose
+\[
+B_d(v)\to b(v)
+\quad\text{in probability for every fixed }v,
+\]
+and
+\[
+\mathbb E[\operatorname{Lip}(B_d)^q]\le L^q
+\]
+for some \(q\ge1\). Then \(b\) is \(L\)-Lipschitz and
+\[
+\|B_d-b\|_\infty\to0
+\quad\text{in probability}.
+\]
+
+For every \(B>0,\eta>0\), choose an integer \(J\ge0\) satisfying
+\[
+2^{-J}(B+L)\le\eta/2.
+\tag{4.5}
+\]
+If \(\Gamma_J\) is the dyadic grid of mesh \(2^{-J}\), then
+\[
+\boxed{
+\Pr(\|B_d-b\|_\infty>\eta)
+\le
+(L/B)^q
++
+\sum_{v\in\Gamma_J}
+\Pr(|B_d(v)-b(v)|>\eta/2).
+}
+\tag{4.6}
+\]
+
+**Proof.** For fixed \(v,w\), take an almost surely convergent subsequence of the pair of evaluations. Fatou gives
+\[
+|b(v)-b(w)|^q
+\le L^q\|v-w\|_\infty^q.
+\]
+On the event \(\operatorname{Lip}(B_d)\le B\), approximating any point by a grid point gives (4.6); Markov bounds the complementary event. First let \(d\to\infty\), then \(B\to\infty\). ∎
+
+This verifies hypothesis 1 of Theorem 3.1 from pointwise TP limits and explicit regularity envelopes.
+
+## Lemma 4.2 — Functional Gaussian convergence, with an explicit interpolation estimate
+
+**PROVED.** Under (4.1)–(4.4),
+\[
+(F_{1,d},\ldots,F_{R,d})
+\Rightarrow(F_1,\ldots,F_R)
+\]
+locally uniformly in distribution, where the limit is a jointly centered Gaussian field with covariance \(K\) and continuous sample paths.
+
+No positive lower bound on covariance eigenvalues is required.
+
+### Proof: finite-dimensional laws
+
+Conditionally on \(\mathcal B_d\), every finite collection of field evaluations is jointly Gaussian with covariance given by (4.2). Therefore its conditional characteristic function is
+\[
+\exp\!\left(-\frac12 t^\top K_d t\right).
+\]
+Convergence of \(K_d\) in probability and boundedness of this expression imply convergence of the unconditional characteristic functions to
+\[
+\exp\!\left(-\frac12 t^\top Kt\right).
+\]
+
+### Proof: uniform control
+
+Let
+\[
+\gamma_q=(q-1)!!,\qquad
+C=\gamma_q^{1/q}L,\qquad
+\beta=1-\frac mq>0.
+\]
+Conditional Gaussian moments and (4.4) give
+\[
+\mathbb E|F_{r,d}(v)-F_{r,d}(w)|^q
+\le C^q\|v-w\|_\infty^q.
+\tag{4.7}
+\]
+
+At dyadic level \(j\), let \(D_{j,d}\) be the largest increment over all \(R\) fields between grid vertices whose \(\ell^\infty\) distance is at most \(2^{-j}\). There are at most
+\[
+R6^m2^{jm}
+\]
+such directed pairs. Hence
+\[
+\mathbb E D_{j,d}
+\le
+C(R6^m)^{1/q}2^{-j\beta}.
+\tag{4.8}
+\]
+
+Let \(I_JF_d\) be multilinear interpolation from the level-\(J\) grid. At a level-\((j+1)\) vertex, every coarse vertex with nonzero interpolation weight is a neighboring fine-grid vertex. Consequently
+\[
+\|I_{j+1}F_d-I_jF_d\|_\infty\le D_{j+1,d}.
+\]
+Continuity of the finite-width fields and summation yield the explicit bound
+\[
+\boxed{
+\mathbb E\|F_d-I_JF_d\|_\infty
+\le
+\frac{C(R6^m)^{1/q}}
+     {1-2^{-\beta}}
+\,2^{-J\beta}.
+}
+\tag{4.9}
+\]
+
+The limiting finite-grid Gaussian laws are consistent. Construct their joint Gaussian law on the countable union of grids. Their increments satisfy (4.7), by the finite-dimensional convergence and Fatou. Equation (4.8) therefore implies
+\[
+\sum_jD_j<\infty
+\quad\text{almost surely}.
+\]
+The interpolations converge uniformly to a continuous field with the required covariance.
+
+For a bounded \(1\)-Lipschitz functional \(\Phi\),
+\[
+\begin{aligned}
+|\mathbb E\Phi(F_d)-\mathbb E\Phi(F)|
+&\le
+\mathbb E\|F_d-I_JF_d\|_\infty\\
+&\quad+
+|\mathbb E\Phi(I_JF_d)-\mathbb E\Phi(I_JF)|\\
+&\quad+
+\mathbb E\|F-I_JF\|_\infty.
+\end{aligned}
+\]
+At fixed \(J\), the middle term tends to zero by finite-dimensional convergence. Equation (4.9) controls the other two terms. This proves convergence on the box. Applying the construction on increasing boxes gives local uniform convergence. ∎
+
+## Corollary 4.3 — A master theorem for Gaussian readouts with scalar feedback
+
+**PROVED.** Conditions (4.1)–(4.4), the uniform empirical convergence of the drift and output fields, and locally uniform negligible remainders imply every conclusion of Theorem 3.1, with
+\[
+\boxed{
+Z_r(h)
+=
+b_r(h,Z_{<r}(h))
++
+F_r(h,Z_{<r}(h)),
+\qquad
+\operatorname{Cov}(F_r(v),F_t(w))=K_{rt}(v,w).
+}
+\tag{4.10}
+\]
+
+**Proof.** Lemma 4.2 supplies hypothesis 2 of Theorem 3.1. Lemma 4.1 is one sufficient way to supply hypothesis 1. Apply Theorem 3.1. ∎
+
+This includes repeated use of the same Gaussian reader. It does not replace a reused reader by a fresh independent Gaussian at each occurrence.
+
+---
+
+# 5. What conditioning means
+
+## Lemma 5.1 — Conditional collapse of empirical observables
+
+**PROVED.** Fix \(h\). Under Theorem 3.1,
+\[
+\widehat A_d-a(h,Z_d)\to0
+\quad\text{in probability}.
+\]
+Let \(d_{\mathrm{BL}}\) use test functions bounded by \(1\) and with Lipschitz constant at most \(1\). Then
+\[
+\boxed{
+\mathbb E\!\left[
+d_{\mathrm{BL}}\!\left(
+\mathcal L(\widehat A_d\mid Z_d),
+\delta_{a(h,Z_d)}
+\right)
+\right]
+\le
+\mathbb E\min\{2,|\widehat A_d-a(h,Z_d)|\}
+\longrightarrow0.
+}
+\tag{5.1}
+\]
+
+Equivalently, for every \(\eta,\delta>0\),
+\[
+\Pr\!\left(
+\Pr(|\widehat A_d-a(h,Z_d)|>\eta\mid Z_d)>\delta
+\right)
+\le
+\delta^{-1}
+\Pr(|\widehat A_d-a(h,Z_d)|>\eta).
+\tag{5.2}
+\]
+
+The limiting pair obeys
+\[
+\boxed{
+\mathcal L(A\mid Z)=\delta_{a(h,Z)}
+\quad\text{almost surely}.
+}
+\tag{5.3}
+\]
+
+**Proof.** For every admissible test function,
+\[
+|f(\widehat A_d)-f(a(h,Z_d))|
+\le\min\{2,|\widehat A_d-a(h,Z_d)|\}.
+\]
+Condition, take the supremum, and then expectation. Bounded convergence in probability proves the limit. Equation (5.2) is Markov’s inequality applied to the conditional probability. The joint limit from Theorem 3.1 identifies (5.3). ∎
+
+This does **not** assert convergence of conditional laws at every fixed numerical value \(z\). Regular conditional distributions are defined only almost everywhere, and the estimate controls typical \(Z_d\).
+
+## Lemma 5.2 — Exact adaptive Gaussian conditioning
+
+**PROVED.** Let \(U\sim N(0,I_N)\), independently of a base sigma-field \(\mathcal B\). Suppose
+\[
+v_r=v_r(\mathcal B,y_{<r}),\qquad
+y_r=v_r^\top U.
+\]
+Put
+\[
+V=[v_1,\ldots,v_m],\qquad Q=V^\top V,\qquad
+y=(y_1,\ldots,y_m).
+\]
+Then
+\[
+\boxed{
+\mathcal L(U\mid\mathcal B,y)
+=
+N\!\left(VQ^\dagger y,\ I-VQ^\dagger V^\top\right).
+}
+\tag{5.4}
+\]
+
+For a next adaptive direction \(v\), let \(k=V^\top v\), \(q=\|v\|^2\). Then
+\[
+\boxed{
+v^\top U\mid\mathcal B,y
+\sim
+N\!\left(k^\top Q^\dagger y,\ q-k^\top Q^\dagger k\right).
+}
+\tag{5.5}
+\]
+
+These statements include singular \(Q\).
+
+### Proof
+
+Induct on the observations. Suppose the conditional mean is \(m\in\operatorname{span}V\), and the conditional covariance is the orthogonal projection \(P\) onto \(\operatorname{span}(V)^\perp\). Given the past, \(v\) is fixed. Put \(w=Pv\).
+
+If \(w=0\), the new observation equals \(v^\top m\) and provides no new information.
+
+If \(w\ne0\), split the Gaussian residual into its \(w\)-direction and orthogonal complement. The components are independent because their cross-covariance is zero. Conditioning gives
+\[
+m'
+=
+m+w\frac{y_{\rm next}-v^\top m}{\|w\|^2},
+\qquad
+P'
+=
+P-\frac{ww^\top}{\|w\|^2}.
+\]
+The new mean is the minimum-norm solution of the augmented measurement equations; the new covariance is the projection onto their nullspace. These are precisely the pseudoinverse formulas in (5.4). Taking the linear functional \(v^\top U\) gives (5.5). ∎
+
+A scalar drift measurable from \(\mathcal B\) and previous observations can be subtracted before applying this lemma.
+
+### Scope of the conditioning argument
+
+**PROVED.** The independence requirement in Section 4 handles shared wide matrices as follows: include those matrices in \(\mathcal B_d\). They may be reused arbitrarily within the frozen ordinary TP, subject to its hypotheses. The Gaussian probes remain independent of that base.
+
+If a reader reuses Gaussian coordinates already exposed *coordinatewise* in the wide computation, the probe-independence certificate is not automatic. One must first derive an affine residual-Gaussian representation with controlled drift and remainder.
+
+Joint Gaussian initialization alone is insufficient: conditioning a scalar \(U\sim N(0,1)\) on \(U^2\) gives a two-point conditional distribution, not a Gaussian distribution.
+
+The functional-field proof also has an advantage over a direct inverse-covariance proof: it needs no continuity of \(Q^\dagger\) and no uniform lower eigenvalue bound.
+
+---
+
+# 6. Training: the exact split and the correct exponent
+
+## Lemma 6.1 — Aligned update scaling
+
+**PROVED.** Suppose
+\[
+\Delta u_d=d^{-a}v_d,\qquad
+Q_d(v_d,x_d)\Rightarrow M.
+\]
+Then exactly
+\[
+\boxed{
+\frac1{\sqrt d}(\Delta u_d)^\top x_d
+=
+d^{1/2-a}Q_d(v_d,x_d).
+}
+\tag{6.1}
+\]
+
+Consequently:
+
+- If \(a>1/2\), the direct readout change tends to zero in probability.
+- If \(a=1/2\), it converges in law to \(M\).
+- If \(a<1/2\) and \(\Pr(M\ne0)>0\), the sequence is not tight.
+- If \(a<1/2\) and \(|M|\ge c>0\) almost surely, its absolute value diverges in probability.
+
+**Proof.** The identity is algebraic. The first two conclusions follow from tightness. For the third, for every \(A,\delta>0\), eventually
+\[
+\Pr\!\left(d^{1/2-a}|Q_d(v_d,x_d)|>A\right)
+\ge
+\Pr(|Q_d(v_d,x_d)|>\delta).
+\]
+Portmanteau and then \(\delta\downarrow0\) give a lower limit at least \(\Pr(M\ne0)\), for every \(A\). This contradicts tightness. The last claim follows by the same argument. ∎
+
+Thus the aligned order-one update is
+\[
+\boxed{\Delta u=d^{-1/2}v.}
+\]
+For effective readout weights \(w=u/\sqrt d\), this becomes
+\[
+\boxed{\Delta w=d^{-1}v.}
+\]
+This is the usual fan-in LLN update rule.
+
+The nonzero-alignment hypothesis matters. For example, an order-one rescaling of \(u\) can change an existing CLT-scale readout by order one even though the corresponding empirical alignment tends to zero.
+
+## Lemma 6.2 — Exact SGD readout formula
+
+**PROVED.** Suppose a shared vector \(u\) enters a finite differentiable computation graph only through readout occurrences
+\[
+z_r=d^{-1/2}u^\top x_r.
+\]
+Let \(\lambda_r\) be the reverse-mode adjoint at occurrence \(z_r\), including all downstream paths. Then
+\[
+\nabla_u L
+=
+d^{-1/2}\sum_r\lambda_r x_r.
+\tag{6.2}
+\]
+
+After \(t\) SGD steps,
+\[
+u_t
+=
+u_0-d^{-1/2}
+\sum_{s<t}\eta_s\sum_r\lambda_{s,r}x_{s,r}.
+\]
+For current features \(x_{t,a}\),
+\[
+\boxed{
+z_{t,a}
+=
+\frac1{\sqrt d}u_0^\top x_{t,a}
+-
+\sum_{s<t}\eta_s\sum_r
+\lambda_{s,r}Q_d(x_{s,r},x_{t,a}).
+}
+\tag{6.3}
+\]
+
+**Proof.** The local derivative of a readout with respect to its direct \(u\)-argument is \(x_r/\sqrt d\). Reverse mode sums these contributions over all occurrences of the shared parameter. Dependence through earlier features is accounted for by the adjoints of the earlier occurrences. Summing the SGD updates and taking the current inner product proves (6.3). ∎
+
+If the terms in (6.3) converge jointly, their limit is
+\[
+\boxed{
+Z_{t,a}
+=
+C_{t,a}
+-
+\sum_{s<t}\eta_s\sum_r
+\Lambda_{s,r}\,q_{s,r;t,a}.
+}
+\tag{6.4}
+\]
+
+The second term is deterministic **as a function of the limiting scalar environment**. It is generally random before conditioning on that environment.
+
+The first term \(C_{t,a}\) is not automatically Gaussian.
+
+## Lemma 6.3 — A reused Gaussian reader can produce a non-Gaussian limit
+
+**PROVED.** Let
+\[
+z_1=\frac1{\sqrt d}\sum_iU_i,\qquad x_i=z_1.
+\]
+Then a second readout with the unchanged reader gives
+\[
+z_2=\frac1{\sqrt d}\sum_iU_ix_i=z_1^2.
+\]
+Thus \(z_2\sim\chi_1^2\), exactly at every width.
+
+Similarly, with fixed \(x_i=1\) and loss \(\ell(z)=z^4/4\), one SGD step of raw learning rate \(\eta\) gives
+\[
+\Delta u_i=-\frac{\eta z^3}{\sqrt d},
+\qquad
+z_{\rm new}=z-\eta z^3.
+\tag{6.5}
+\]
+The “LLN part” is the random quantity \(-\eta G^3\).
+
+For \(\eta>0\), the resulting distribution is not Gaussian: for sufficiently large \(|g|\),
+\[
+|g-\eta g^3|\ge \frac{\eta}{2}|g|^3,
+\]
+so
+\[
+\mathbb E e^{c(G-\eta G^3)^2}=\infty
+\quad\text{for every }c>0.
+\]
+A Gaussian has a finite quadratic exponential moment for sufficiently small positive \(c\). ∎
+
+## Lemma 6.4 — Feature training contributes another order-one drift
+
+**PROVED.** Let \(u,x\) be independent standard Gaussian vectors, set \(z=u^\top x/\sqrt d\), and let \(\gamma=\ell'\) be continuous. Train both vectors:
+\[
+u'=u-\eta_u\gamma(z)x/\sqrt d,
+\qquad
+x'=x-\eta_x\gamma(z)u/\sqrt d.
+\]
+Then
+\[
+\boxed{
+z'
+=
+z-\gamma(z)\bigl(\eta_uQ_d(x)+\eta_xQ_d(u)\bigr)
++\frac{\eta_u\eta_x}{d}\gamma(z)^2z.
+}
+\tag{6.6}
+\]
+Consequently,
+\[
+z'\Rightarrow G-(\eta_u+\eta_x)\gamma(G).
+\tag{6.7}
+\]
+In particular,
+\[
+\frac1{\sqrt d}u^\top x'
+\Rightarrow G-\eta_x\gamma(G),
+\tag{6.8}
+\]
+so even the original-reader term acquires a drift.
+
+**Proof.** Expand the inner product to obtain (6.6). Conditionally on \(u\), \(z\) is Gaussian with variance \(Q_d(u)\), so \(z\Rightarrow G\). Both empirical squared norms tend to one in probability, hence jointly
+\[
+(z,Q_d(u),Q_d(x))\Rightarrow(G,1,1).
+\]
+Continuity of \(\gamma\) gives tightness of \(\gamma(z)^2z\), so its division by \(d\) vanishes. This proves (6.7) and (6.8). ∎
+
+## Lemma 6.5 — A sufficient trained-readout certificate
+
+**PROVED.** Suppose, after freezing scalar feedback,
+\[
+u=U+d^{-1/2}w,\qquad
+x=x^0+d^{-1/2}y,
+\]
+where \(x^0\) is independent of the raw Gaussian probe \(U\). Then
+\[
+\boxed{
+\frac1{\sqrt d}u^\top x
+=
+\frac1{\sqrt d}U^\top x^0
++
+Q_d(U,y)
++
+Q_d(w,x^0)
++
+e_d,
+}
+\tag{6.9}
+\]
+with
+\[
+\boxed{
+|e_d|
+\le
+d^{-1/2}\sqrt{Q_d(w)Q_d(y)}.
+}
+\tag{6.10}
+\]
+
+If the two drift averages have locally uniform deterministic TP limits and the empirical second moments are locally uniformly bounded in probability, (6.9) verifies the readout decomposition required by Theorem 3.1.
+
+**Proof.** Expand the product. The remaining cross term is \(d^{-1/2}Q_d(w,y)\), bounded by Cauchy–Schwarz. ∎
+
+This certificate explicitly retains the order-one effect of a \(d^{-1/2}\) coordinate contamination. A proof that such a contamination is negligible in ordinary empirical norm would not suffice.
+
+## Lemma 6.6 — Adam scaling depends on damping
+
+**PROVED.** Use
+\[
+\Delta u
+=
+-\eta_d\frac{\widehat m}{\sqrt{\widehat v}+\varepsilon_d},
+\]
+with fixed \(\beta_1,\beta_2\in[0,1)\), zero initial moments, and fixed training time. If
+\[
+g_s=d^{-1/2}a_s,
+\]
+then exactly
+\[
+\widehat m=d^{-1/2}\widehat{\bar m},
+\qquad
+\widehat v=d^{-1}\widehat{\bar v},
+\]
+and hence
+\[
+\boxed{
+\Delta u
+=
+-\eta_d
+\frac{\widehat{\bar m}}
+{\sqrt{\widehat{\bar v}}+\sqrt d\,\varepsilon_d}.
+}
+\tag{6.11}
+\]
+
+Therefore:
+
+1. If
+   \[
+   \varepsilon_d=\bar\varepsilon/\sqrt d,\qquad
+   \eta_d=\bar\eta/\sqrt d,\qquad \bar\varepsilon>0,
+   \]
+   then \(\Delta u=d^{-1/2}v\) exactly, with
+   \[
+   v=-\bar\eta
+   \frac{\widehat{\bar m}}
+   {\sqrt{\widehat{\bar v}}+\bar\varepsilon}.
+   \]
+
+2. If \(\varepsilon_d=\varepsilon>0\) is fixed and \(\eta_d=\bar\eta\), then
+   \[
+   \Delta u=d^{-1/2}v_d,
+   \]
+   and
+   \[
+   \left|
+   v_d+\frac{\bar\eta}{\varepsilon}\widehat{\bar m}
+   \right|
+   \le
+   \frac{\bar\eta}{\varepsilon^2\sqrt d}
+   |\widehat{\bar m}|\sqrt{\widehat{\bar v}}.
+   \tag{6.12}
+   \]
+
+**Proof.** The moment recursions are linear in \(g_s\) and \(g_s^2\), respectively, so their scaling follows by induction; bias correction does not change it. Substitute into the update. Equation (6.12) follows by subtracting the two reciprocals. ∎
+
+Thus the aligned **update** exponent is universal under the stated alignment hypothesis; the raw learning-rate exponent is optimizer- and damping-dependent.
+
+For an application to training, the backward program must also satisfy the required moment and regularity conditions. Forward stability alone does not establish tightness of the adjoints.
+
+---
+
+# 7. Width transfer and continuity of expected loss
+
+## Theorem 7.1 — Uniform distributional and expected-loss transfer
+
+**PROVED.** Suppose the complete unrolled training computation satisfies Theorem 3.1 and the loss is a continuous function of its readouts and averaged observables. Then
+\[
+L_d(\cdot)\Rightarrow L(\cdot)
+\quad\text{in }C(H).
+\tag{7.1}
+\]
+In particular,
+\[
+\delta_d:=
+\sup_{h\in H}
+d_{\mathrm{BL}}\bigl(
+\mathcal L(L_d(h)),\mathcal L(L(h))
+\bigr)\longrightarrow0.
+\tag{7.2}
+\]
+
+Assume additionally that, for some \(p>1\) and \(C<\infty\),
+\[
+\boxed{
+\sup_{d,h\in H}\mathbb E|L_d(h)|^p\le C.
+}
+\tag{7.3}
+\]
+Then
+\[
+\sup_{h\in H}
+|\mathbb E L_d(h)-\mathbb E L(h)|\longrightarrow0,
+\tag{7.4}
+\]
+and \(h\mapsto\mathbb E L(h)\) is continuous.
+
+For every truncation level \(M\ge1\),
+\[
+\boxed{
+\sup_{h\in H}
+|\mathbb E L_d(h)-\mathbb E L(h)|
+\le M\delta_d+2CM^{1-p}.
+}
+\tag{7.5}
+\]
+
+### Proof
+
+Continuous substitution proves (7.1). Evaluation at any \(h\) is a \(1\)-Lipschitz map from \(C(H)\) with its supremum norm to \(\mathbb R\). Therefore the marginal bounded-Lipschitz distances are bounded uniformly by the distance between the process laws, proving (7.2).
+
+Portmanteau gives
+\[
+\sup_h\mathbb E|L(h)|^p\le C.
+\]
+Clip both losses to \([-M,M]\). Dividing the clipped identity function by \(M\) gives an admissible bounded-Lipschitz test, so the difference of clipped means is at most \(M\delta_d\). Each clipping error is bounded by
+\[
+\mathbb E[|L|\mathbf1_{\{|L|>M\}}]\le CM^{1-p}.
+\]
+This proves (7.5), and then (7.4).
+
+For mean continuity, clipped expectations are continuous by bounded convergence and the continuous sample paths of \(L\). The same uniform tail estimate shows that the unclipped mean is their uniform limit. ∎
+
+The limiting loss is generally random. It is deterministic precisely when the final function of the limiting random environment is almost surely constant.
+
+### Expected-optimal hyperparameters
+
+**PROVED.** Let
+\[
+m_d(h)=\mathbb E L_d(h),\qquad m(h)=\mathbb E L(h),
+\]
+and suppose
+\[
+\|m_d-m\|_\infty\le\epsilon_d.
+\]
+If \(h_d\) is an \(\epsilon_d'\)-approximate minimizer of \(m_d\), then
+\[
+\boxed{
+m(h_d)-\min_Hm\le2\epsilon_d+\epsilon_d'.
+}
+\tag{7.6}
+\]
+
+**Proof.** Compare \(m(h_d)\) to \(m_d(h_d)\), use approximate optimality, then compare \(m_d\) to \(m\) at a minimizer of \(m\). ∎
+
+This gives transfer of expected performance and, under a separation gap, convergence to the limiting optimal set. It does not guarantee a unique optimum.
+
+---
+
+# 8. Failure modes and the exact hypotheses they violate
+
+## 8.1 Continuity in a scalar parameter needs a uniform integrability envelope
+
+**PROVED.** Pointwise pseudo-Lipschitzness in the coordinate variable and smooth dependence on a scalar do not by themselves imply continuity of the averaged limit.
+
+Define
+\[
+\psi(x;z)=
+\begin{cases}
+\sqrt3\exp\!\left(-(x-1/z)^2+\frac1{3z^2}\right),&z>0,\\
+0,&z\le0.
+\end{cases}
+\tag{8.1}
+\]
+For each fixed \(z\), this is bounded and globally Lipschitz in \(x\). It is jointly smooth at every finite \((x,z)\): near \(z=0^+\), the exponent equals
+\[
+-x^2+\frac{2x}{z}-\frac{2}{3z^2},
+\]
+which drives every derivative to zero locally uniformly in \(x\).
+
+But for \(G\sim N(0,1)\), direct Gaussian integration gives
+\[
+\mathbb E\psi(G;z)=\mathbf1_{\{z>0\}},
+\tag{8.2}
+\]
+and, for \(z>0\),
+\[
+\mathbb E\psi(G;z)^2
+=
+\frac3{\sqrt5}\exp\!\left(\frac4{15z^2}\right).
+\tag{8.3}
+\]
+
+Let \(Z_d\sim N(0,1)\) be a fresh Gaussian readout independent of iid \(G_i\), and put
+\[
+A_d=\frac1d\sum_i\psi(G_i;Z_d).
+\]
+Conditionally on \(Z_d=z\), Chebyshev gives
+\[
+\Pr(|A_d-\mathbf1_{\{z>0\}}|>\eta\mid Z_d=z)
+\le
+\min\!\left\{
+1,\frac{\operatorname{Var}(\psi(G;z))}{d\eta^2}
+\right\}.
+\]
+For each fixed \(z\), this tends to zero. Integrating against the fixed Gaussian law and applying dominated convergence proves
+\[
+(Z_d,A_d)\Rightarrow(Z,\mathbf1_{\{Z>0\}}).
+\tag{8.4}
+\]
+No continuous function equals \(\mathbf1_{\{z>0\}}\) Gaussian-almost everywhere.
+
+The same example disproves compact-uniform convergence: for \(h\in[0,1]\),
+\[
+A_d(h)=\frac1d\sum_i\psi(G_i;h)
+\]
+has pointwise limit \(a(h)=\mathbf1_{\{h>0\}}\), while every finite-sample \(A_d\) is continuous and tends to zero as \(h\downarrow0\). Hence
+\[
+\sup_{h\in[0,1]}|A_d(h)-a(h)|\ge1
+\]
+for every \(d\).
+
+**Excluded by:** the locally uniform empirical convergence or regularity-envelope hypotheses. If “pseudo-Lipschitz” is required jointly with a locally uniform polynomial envelope in the scalar parameters, this particular example is excluded.
+
+## 8.2 Discontinuous gates can reveal fluctuations lost by the limiting readout
+
+**PROVED.** Let
+\[
+z_d=\frac1d\sum_iU_i\sim N(0,1/d),
+\qquad
+y_i=\mathbf1_{\{z_d>0\}}.
+\]
+Then
+\[
+\left(z_d,\frac1d\sum_i y_i\right)
+\Rightarrow (0,B),
+\qquad B\sim\operatorname{Bernoulli}(1/2).
+\]
+The limiting average is not a function of the limiting readout \(0\).
+
+**Proof.** The sign is an unbiased Bernoulli variable at every width, whereas \(z_d\to0\) in probability. ∎
+
+For a fixed hyperparameter, a discontinuous map can still be admitted when its discontinuity set has limiting probability zero. For argmax or top-\(k\), a sufficient condition is absence of limiting ties; then the selected indices are locally constant at the realized limiting score vector.
+
+Uniformity over hyperparameters needs additional uniform control near those boundaries. Pointwise absence of ties is insufficient to guarantee continuous sample paths over an entire hyperparameter set.
+
+## 8.3 Vanishing or exploding variance
+
+**PROVED.**
+
+- Vanishing variance does not break the continuous-field theorem. It gives a degenerate Gaussian component.
+- It does invalidate a claim of a nondegenerate \(\Theta(1)\) readout.
+- Exploding conditional variance generally destroys tightness.
+
+For the last claim, if
+\[
+z_d\mid\mathcal B_d\sim N(0,q_d),\qquad q_d\to\infty
+\]
+in probability, then for every \(M,T>0\),
+\[
+\Pr(|z_d|\le M)
+\le
+\Pr(q_d<T)+\sqrt{\frac2\pi}\frac{M}{\sqrt T}.
+\]
+First let \(d\to\infty\), then \(T\to\infty\).
+
+**Excluded by:** finite covariance limits and functional tightness. A positive covariance lower bound is needed only when a nondegenerate scale or a quantitative bound requiring it is claimed.
+
+## 8.4 Feedback into the reader
+
+**PROVED.** Start with
+\[
+z_1=d^{-1/2}\sum_iU_i,
+\qquad u'_i=U_i+z_1.
+\]
+Then
+\[
+z_2=d^{-1/2}\sum_i u'_i=(1+\sqrt d)z_1,
+\]
+which is not tight.
+
+Scalar feedback into a reader is nevertheless permissible when it preserves a certified form. Examples include:
+
+- a scalar multiple of a Gaussian probe, with that scalar frozen as part of the environment;
+- a balanced update \(u=U+d^{-1/2}w\) whose induced empirical drift has a uniform limit;
+- the two-sided contamination certificate in Lemma 6.5.
+
+**Excluded by:** failure of the Gaussian-projection-plus-controlled-drift decomposition, or failure of its drift and remainder bounds.
+
+---
+
+# 9. Rates: what is and is not available
+
+## Lemma 9.1 — No universal \(d^{-1/2}\) rate, even with \(C^1\) operations
+
+**PROVED.** Define
+\[
+f(s)=
+\begin{cases}
+|s|/\log(e+1/|s|),&s\ne0,\\
+0,&s=0.
+\end{cases}
+\]
+This is \(C^1\), with \(f'(0)=0\), and globally \(2\)-Lipschitz. Indeed, for \(r>0\), writing \(L=\log(e+1/r)\),
+\[
+\frac{d}{dr}\frac rL
+=
+\frac1L+\frac1{(er+1)L^2}\le2,
+\]
+and the derivative tends to zero at zero.
+
+Take independent standard Gaussian vectors \(u,h,k\), and set
+\[
+a_d=\frac1d\sum_i k_i,\qquad
+x_i=h_i+f(a_d)u_i.
+\]
+Then \(Q_d(u),Q_d(x)\to1\), and
+\[
+z_d=\frac1{\sqrt d}u^\top x\Rightarrow N(0,1).
+\]
+However,
+\[
+\boxed{
+W_1(\mathcal L(z_d),N(0,1))
+\ge
+\frac{\sqrt{2/\pi}\,e^{-2}}
+     {\log(e+\sqrt d)}.
+}
+\tag{9.1}
+\]
+
+**Proof.** Let \(Q_d=Q_d(u)\). Gaussian conditioning gives the exact representation in law
+\[
+z_d=\sqrt{Q_d}H+Q_dY_d,
+\qquad
+Y_d=\frac{|G|}{\log(e+\sqrt d/|G|)},
+\]
+where \(Q_d,H,G\) are independent and \(H,G\) are standard normal. Thus \(Q_d\to1\) and \(Y_d\to0\) imply the claimed limit.
+
+Also
+\[
+\mathbb E z_d=\mathbb E Y_d.
+\]
+On \(1\le|G|\le2\),
+\[
+Y_d\ge\frac1{\log(e+\sqrt d)}.
+\]
+This event has probability at least \(2\varphi(2)=\sqrt{2/\pi}e^{-2}\). The difference of means is a lower bound on \(W_1\), proving (9.1). ∎
+
+So a rate requires quantitative hypotheses beyond the qualitative TP theorem and \(C^1\) regularity.
+
+## Lemma 9.2 — Explicit Gaussian readout bound from a Gram bound
+
+**PROVED.** Suppose
+\[
+Y_d\mid\mathcal B_d\sim N(0,Q_d),
+\]
+where \(Q_d\) is a positive semidefinite \(R\times R\) matrix. Let \(Q\) be deterministic with
+\[
+Q\succeq\kappa I,\qquad \kappa>0.
+\]
+Then
+\[
+\boxed{
+W_2(\mathcal L(Y_d),N(0,Q))
+\le
+\frac1{\sqrt\kappa}
+\left(\mathbb E\|Q_d-Q\|_F^2\right)^{1/2}.
+}
+\tag{9.2}
+\]
+
+### Proof
+
+Couple
+\[
+Y_d=Q_d^{1/2}\xi,\qquad Y=Q^{1/2}\xi
+\]
+using a standard Gaussian \(\xi\) independent of \(Q_d\).
+
+Put \(A=Q_d^{1/2}\), \(B=Q^{1/2}\), \(X=A-B\). Then
+\[
+Q_d-Q=AX+XB.
+\]
+Taking the Frobenius inner product with \(X\),
+\[
+\langle X,Q_d-Q\rangle_F
+=
+\operatorname{tr}(X^\top AX)
++
+\operatorname{tr}(X^\top XB)
+\ge\sqrt\kappa\,\|X\|_F^2.
+\]
+Cauchy–Schwarz implies
+\[
+\|Q_d^{1/2}-Q^{1/2}\|_F
+\le\kappa^{-1/2}\|Q_d-Q\|_F.
+\]
+Finally,
+\[
+\mathbb E\|Y_d-Y\|^2
+=
+\mathbb E\|Q_d^{1/2}-Q^{1/2}\|_F^2.
+\]
+Take square roots. ∎
+
+In particular, if \(X_i\in\mathbb R^R\) are iid, independent of the Gaussian reader, and
+\[
+Q_d=\frac1d\sum_iX_iX_i^\top,\qquad
+Q=\mathbb E X_1X_1^\top\succeq\kappa I,
+\]
+then
+\[
+\boxed{
+W_2(\mathcal L(Y_d),N(0,Q))
+\le
+\sqrt{
+\frac{\mathbb E\|X_1\|^4-\|Q\|_F^2}
+{\kappa d}
+}.
+}
+\tag{9.3}
+\]
+The identity behind this bound is
+\[
+\mathbb E\|Q_d-Q\|_F^2
+=
+\frac1d
+\mathbb E\|X_1X_1^\top-Q\|_F^2,
+\]
+obtained by expanding the square and using independence to eliminate cross terms.
+
+## Lemma 9.3 — Quantitative propagation through feedback
+
+**PROVED.** Suppose a coupling gives
+\[
+Z_{d,r}=T_{d,r}(Z_{d,<r}),\qquad
+Z_r=T_r(Z_{<r}),
+\]
+and
+\[
+|T_r(s)-T_r(t)|
+\le L_r\sum_{j<r}|s_j-t_j|.
+\]
+Let
+\[
+\alpha_{d,r}:=\sup_s|T_{d,r}(s)-T_r(s)|.
+\]
+Then pathwise,
+\[
+\boxed{
+\sum_{r=1}^R|Z_{d,r}-Z_r|
+\le
+\sum_{k=1}^R
+\alpha_{d,k}
+\prod_{j=k+1}^R(1+L_j).
+}
+\tag{9.4}
+\]
+If \(\mathbb E\alpha_{d,k}\le C_k/\sqrt d\), then, for transportation cost given by the sum norm,
+\[
+\boxed{
+W_1(\mathcal L(Z_d),\mathcal L(Z))
+\le
+\frac1{\sqrt d}
+\sum_{k=1}^R C_k
+\prod_{j=k+1}^R(1+L_j).
+}
+\tag{9.5}
+\]
+
+**Proof.** Let \(S_r=\sum_{j\le r}|Z_{d,j}-Z_j|\). Adding and subtracting \(T_r(Z_{d,<r})\) gives
+\[
+S_r\le(1+L_r)S_{r-1}+\alpha_{d,r}.
+\]
+Induction proves (9.4); expectation proves (9.5). ∎
+
+For a common random Lipschitz bound \(\Lambda\), the same pathwise argument and Cauchy–Schwarz give
+\[
+\mathbb E S_R
+\le
+\left[\mathbb E(1+\Lambda)^{2(R-1)}\right]^{1/2}
+\sum_k\|\alpha_{d,k}\|_{L^2}.
+\tag{9.6}
+\]
+
+These bounds accommodate correlated and reused fields. The required *uniform field approximation* rates are additional inputs; pointwise covariance rates alone do not establish them.
+
+---
+
+# 10. When the number of readouts grows
+
+## 10.1 A concrete growing-dimensional Gaussian bound
+
+**PROVED.** Equation (9.3) remains valid with \(R=R_d\) varying with \(d\).
+
+For example, if \(X_i\sim N(0,I_{R_d})\), then
+\[
+\mathbb E\|X_i\|^4=R_d(R_d+2),
+\]
+so
+\[
+\boxed{
+W_2(\mathcal L(Y_d),N(0,I_{R_d}))
+\le
+\sqrt{\frac{R_d(R_d+1)}d}.
+}
+\tag{10.1}
+\]
+
+Thus \(R_d=o(\sqrt d)\) is a sufficient condition for this particular unnormalized \(W_2\) bound to vanish. This is a sufficient estimate, not a claimed sharp threshold for all readout models.
+
+## 10.2 Fixed-\(R\) feedback errors can accumulate
+
+**PROVED.** For \(d=2^m\), take Hadamard vectors \(h_r\in\{\pm1\}^d\) satisfying
+\[
+h_r^\top h_s=d\delta_{rs}.
+\]
+With \(U\sim N(0,I_d)\), define
+\[
+z_r=d^{-1/2}h_r^\top U.
+\]
+These are independent standard Gaussians. Feed back
+\[
+x=d^{-1/2}\sum_{r=1}^{R_d}z_rh_r.
+\]
+Then the next readout is
+\[
+\boxed{
+d^{-1/2}U^\top x
+=
+d^{-1/2}\sum_{r=1}^{R_d}z_r^2.
+}
+\tag{10.2}
+\]
+Its mean and variance are
+\[
+\frac{R_d}{\sqrt d},
+\qquad
+\frac{2R_d}{d}.
+\]
+
+Therefore:
+
+- for fixed \(R\), it tends to zero;
+- for \(R_d=\lfloor\sqrt d\rfloor\), it tends to one in \(L^2\);
+- if \(R_d/\sqrt d\to\infty\), it diverges in probability.
+
+**Proof.** Orthogonality gives independence and (10.2). The first two conclusions follow from the displayed mean and variance. For the third, divide by \(R_d/\sqrt d\); the resulting average of \(z_r^2\) has variance \(2/R_d\) and tends to one. ∎
+
+A growing-readout theorem therefore needs both a specified notion of joint approximation and explicit dependence on \(R_d\). The fixed-program result has no automatic extension to a network whose number of feedback variables grows.
+
+---
+
+# 11. Consequence for hyper-connection mixers
+
+## Corollary 11.1 — What a scaling engine can certify
+
+**PROVED.** For a fixed number of streams, inputs, blocks, and training steps, the random-readout extension is valid if the engine verifies:
+
+1. **A complete scalar environment:** all order-one random scalar quantities that can affect later computation are retained.
+2. **Frozen ordinary TP limits:** the drift, covariance, and averaged-output computations are admissible frozen tensor programs.
+3. **Uniform regularity:** the finite-net and Gaussian-field bounds hold on compact scalar and hyperparameter sets.
+4. **A readout fluctuation certificate:** each readout is a jointly controlled Gaussian projection field plus an LLN drift and negligible remainder, or has another proved joint functional fluctuation limit.
+5. **Training closure:** the backward and optimizer programs preserve those certificates, including effects of the original reader on the trained features.
+6. **A moment bound for mean transfer:** for example, (7.3).
+
+Under these hypotheses, the mixer and training loss have width-independent limiting laws, uniformly on compact hyperparameter sets; the expected limiting loss is continuous.
+
+**Proof.** Apply Corollary 4.3 or Theorem 3.1 to the unrolled computation, then Theorem 7.1. ∎
+
+At initialization, a head whose Gaussian parameter vector enters the wide computation only through its scalar readouts fits the frozen-probe construction. A smooth finite-dimensional map
+\[
+M=S(\alpha Z+b)
+\]
+can then be composed with the limiting readouts. For the mixing-only operation \(X'_k=\sum_jM_{jk}X_j\), the empirical stream Gram matrix satisfies the exact identity
+\[
+Q'_d=M_d^\top Q_dM_d,
+\]
+so its conditional limiting value is
+\[
+Q'=M^\top QM.
+\]
+
+After training, the required extra work is the fluctuation certificate for the trained features and readers. Equations (6.3) and (6.9) identify the terms that must be retained. Calling the parametrization “maximal update” does not supply these estimates.
+
+The decisive distinction for formalization is therefore:
+
+\[
+\boxed{
+\text{ordinary TP empirical limits}
+\;+\;
+\text{a joint functional readout limit}
+\;+\;
+\text{uniform composition bounds}.
+}
+\]
+
+The first item alone cannot support the requested theorem; Lemma 2.2 disproves that implication even for a fixed, stable, globally Lipschitz program.

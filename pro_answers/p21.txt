@@ -1,0 +1,1925 @@
+## 1. The requested theorem is false for the executed map
+
+**Proved.** With fixed \(\varepsilon=10^{-6}\) and \(K=20\), the executed Sinkhorn map has a uniform loss of mass. Consequently:
+
+1. **R2 is impossible as stated:** no choice of logits, diagonal bias, or \(\alpha\) makes the executed mixer converge to \(I\) as \(L\to\infty\).
+2. Under a uniform moment bound on the unscaled writes, **every scaling \(\gamma>0\) makes the entire stream converge to zero at positive macroscopic depth**, including its mean.
+3. Even after removing that obstruction, the assumptions do not determine a unique write exponent, gate exponent, or learning-rate exponent. Depth correlations, derivatives of the readout coupling, and the optimizer matter.
+
+There are useful, complete replacement theorems:
+
+| Model, with the additional hypotheses stated below | Write scaling | Mixing scaling | Surviving depth dynamics |
+|---|---:|---:|---|
+| Exact doubly stochastic, fixed spectral gap, coherent writes | \(L^{-1}\) | Order-one mixing | Consensus ODE; pure residual-mixer influence disappears |
+| Mixer approaching identity in \(C^1\), coherent writes | \(L^{-1}\) | \(I+L^{-1}G\) | ODE with leading mixer feedback |
+| Mixer approaching identity in \(C^1\), centred independent residual innovations | \(L^{-1/2}\) | \(I+L^{-1}G\) | SDE; snapshot changes generally satisfy an SDE |
+| Your executed map, fixed \(\varepsilon,K\), uniformly bounded unscaled writes | Any \(L^{-\gamma}\), \(\gamma>0\) | Any logits or biases | Zero stream at every \(\tau>0\) |
+
+All entries in this table are **proved under the hypotheses below**. Decimal evaluations later are labelled **numerical**. No heuristic result is used.
+
+Throughout, write
+\[
+h=L^{-1},\qquad
+J=\frac1n\mathbf1\mathbf1^\top,\qquad Q=I-J.
+\]
+The infinity norm is used for the executed-map obstruction; Euclidean norms are used for the exact doubly stochastic decomposition. Since \(n\) is fixed, this choice does not change any depth exponent.
+
+---
+
+# 2. What fixed Sinkhorn regularisation actually does
+
+## Lemma 1 — Uniform substochastic contraction  
+**Proved.**
+
+Let
+\[
+M=S_{\varepsilon,K}(Z),\qquad \varepsilon>0,\quad K\ge2,
+\]
+for arbitrary finite logits \(Z\). Define
+\[
+q_\varepsilon=\frac{n}{n+\varepsilon}<1.
+\]
+Then
+\[
+\boxed{\|M^\top\|_{\infty\to\infty}\le q_\varepsilon}
+\]
+and
+\[
+\boxed{\|M^\top-I\|_{\infty\to\infty}
+\ge \frac{\varepsilon}{n+\varepsilon}.}
+\]
+
+### Proof
+
+Immediately before the final column normalisation, the matrix \(Y\) has undergone a row normalisation with denominator regularisation. Every row sum of \(Y\) is strictly less than one.
+
+Therefore every column sum
+\[
+s_j=\sum_iY_{ij}
+\]
+is less than \(n\). Its sum after the final column normalisation is
+\[
+\frac{s_j}{s_j+\varepsilon}
+\le\frac{n}{n+\varepsilon}.
+\]
+
+The matrix is nonnegative, so the induced infinity norm of \(M^\top\) is its maximum row sum, which is the maximum column sum of \(M\). This proves the first assertion.
+
+For the second,
+\[
+\|(M^\top-I)\mathbf1\|_\infty
+=\max_j\left|\,\sum_iM_{ij}-1\,\right|
+\ge1-q_\varepsilon.
+\]
+Since \(\|\mathbf1\|_\infty=1\), the operator-norm assertion follows. ∎
+
+**Proved consequence.** An expansion
+\[
+M_L=I+L^{-\beta}G_L+o(L^{-\beta}),
+\qquad \beta>0,\quad \sup_L\|G_L\|<\infty,
+\]
+is impossible for your fixed executed map. This remains true if \(b_L\to+\infty\) on the diagonal.
+
+The obstruction is independent of \(\alpha\), Gaussianity, input dependence, and training.
+
+---
+
+## Lemma 2 — Forced collapse of the complete stream  
+**Proved.**
+
+Consider
+\[
+X_{\ell+1}=M_\ell^\top X_\ell+L^{-\gamma}W_\ell,
+\qquad W_\ell=c_\ell F_\ell(a^\top X_\ell),
+\]
+with every \(M_\ell\) produced by the executed map.
+
+Pathwise,
+\[
+\boxed{
+\|X_\ell\|_\infty
+\le q_\varepsilon^\ell\|X_0\|_\infty+
+L^{-\gamma}\sum_{j<\ell}
+q_\varepsilon^{\ell-1-j}\|W_j\|_\infty.
+}
+\tag{2.1}
+\]
+
+Suppose, for some \(p\ge1\),
+\[
+\sup_L\big\|\|X_0\|_\infty\big\|_{L^p}\le C_0,
+\qquad
+\sup_{L,\ell}\big\|\|W_\ell\|_\infty\big\|_{L^p}\le C_W.
+\tag{2.2}
+\]
+Then
+\[
+\boxed{
+\big\|\|X_\ell\|_\infty\big\|_{L^p}
+\le q_\varepsilon^\ell C_0+
+\frac{C_WL^{-\gamma}}{1-q_\varepsilon}.
+}
+\tag{2.3}
+\]
+In particular, for \(r>0\),
+\[
+\boxed{
+\Pr(\|X_\ell\|_\infty>r)
+\le r^{-p}
+\left(
+q_\varepsilon^\ell C_0+
+\frac{C_WL^{-\gamma}}{1-q_\varepsilon}
+\right)^p.
+}
+\tag{2.4}
+\]
+
+### Proof
+
+Lemma 1 gives
+\[
+\|X_{\ell+1}\|_\infty
+\le q_\varepsilon\|X_\ell\|_\infty+
+L^{-\gamma}\|W_\ell\|_\infty.
+\]
+Induction proves (2.1). Minkowski’s inequality and the geometric-series bound prove (2.3). Markov’s inequality proves (2.4). ∎
+
+Thus, for every \(\tau>0\) and every \(\gamma>0\),
+\[
+\boxed{
+X_{\lfloor\tau L\rfloor}\longrightarrow0
+\quad\text{in }L^p\text{ and probability}.
+}
+\tag{2.5}
+\]
+
+No independence assumption is needed.
+
+The uniform upper bound in (2.2) is the precise version of the relevant part of “the write is \(\Theta(1)\).” A pointwise statement about individual layers, without uniform moment or tail control, would not suffice.
+
+### Explicit threshold
+
+If the writes and initial state are bounded pathwise by \(C_W,C_0\), then
+\[
+\|X_{\lfloor\tau L\rfloor}\|_\infty\le r
+\]
+is guaranteed by
+\[
+L^\gamma\ge\frac{2C_W}{(1-q_\varepsilon)r}
+\]
+and
+\[
+\lfloor\tau L\rfloor
+\ge\frac{\log(2C_0/r)}{-\log q_\varepsilon},
+\]
+with a negative right-hand side replaced by zero.
+
+---
+
+## Lemma 3 — Small P18 forcing cannot accumulate through fixed leakage  
+**Proved.**
+
+Suppose the P18 recursion satisfies
+\[
+\Delta_{\ell+1}=(A_\ell+B_\ell)\Delta_\ell+f_\ell,
+\]
+with
+\[
+\|A_\ell\|_\infty\le q<1,\qquad
+\sum_{\ell<L}\|B_\ell\|_\infty\le\Lambda,\qquad
+\|f_\ell\|_\infty\le C_f/L.
+\]
+Then
+\[
+\boxed{
+\|\Delta_L\|_\infty
+\le e^{\Lambda/q}
+\left(
+q^L\|\Delta_0\|_\infty+
+\frac{C_f}{L(1-q)}
+\right).
+}
+\tag{2.6}
+\]
+
+### Proof
+
+For any interval containing \(m\) layers,
+\[
+\prod_\ell\|A_\ell+B_\ell\|
+\le\prod_\ell(q+\|B_\ell\|)
+\le q^m
+\exp\!\left(\frac1q\sum_\ell\|B_\ell\|\right).
+\]
+Apply this to the unrolled recursion and sum the geometric series. ∎
+
+For the executed map, take \(q=q_\varepsilon\). If the **full P18 source** \(f_\ell\) is \(O(1/L)\), bounded feedback implies a vanishing terminal change.
+
+There is a distinction here: a block’s direct parameter update can be \(O(1/L)\) while its complete source term in a two-snapshot recursion also contains changes induced by the incoming state. The bound above explicitly concerns the full \(f_\ell\).
+
+### Why this is not an impossibility theorem for every conceivable \(\gamma=0\) construction
+
+**Proved counterexample.** Let a fixed mixer act by multiplication by \(s<1\) on consensus states. Set
+\[
+F_L(x)=(1-s)x+h.
+\]
+With unscaled writes, \(\gamma=0\),
+\[
+x_{\ell+1}=s x_\ell+F_L(x_\ell)=x_\ell+h.
+\]
+This has the nontrivial limit \(x(\tau)=x_0+\tau\).
+
+The residual branch has been chosen to cancel the mixer’s leakage. Such constructions are permitted by the broad assumptions. They show why one cannot classify all \(\gamma=0\) networks from the mixer alone.
+
+---
+
+# 3. The published choice and the actual mixing times
+
+**Proved — documentary check.** The paper specifies \(0.01\) as the **initial value** of a learnable gate. An expanded paper appendix also supplies pseudocode with residual bias
+\[
+b^{\mathrm{res}}=6I-3\mathbf1\mathbf1^\top
+\]
+and a zero-initialised projection. Thus, in that pseudocode, the initial residual logit gap is \(6\), and the initial mixer is independent of the input. This is additional information beyond the model in your question; it does not establish what the trained gate or mixer does. [openreview.net](https://openreview.net/pdf/811d668d0b7ed5dedef963df7082f41b8d888a88.pdf?utm_source=chatgpt.com)
+
+The following calculation treats that frozen initial mixer exactly.
+
+## Lemma 4 — Exact symmetric-bias mixer  
+**Proved.**
+
+Suppose the diagonal/off-diagonal logit gap is \(d_0\):
+\[
+Z_{ii}=d_0,\qquad Z_{ij}=0\quad(i\ne j).
+\]
+Let
+\[
+P_{d_0,ii}=\frac{e^{d_0}}{e^{d_0}+n-1},
+\qquad
+P_{d_0,ij}=\frac1{e^{d_0}+n-1}.
+\]
+
+Define
+\[
+s_{\varepsilon,K}
+=
+\frac{1-\varepsilon}
+{1-\dfrac{(n+1)\varepsilon^{2K}}{1+n\varepsilon}},
+\tag{3.1}
+\]
+and
+\[
+r_{\varepsilon,K,d_0}
+=
+\frac{s_{\varepsilon,K}(e^{d_0}-1)}
+{(1+n\varepsilon)(e^{d_0}+n-1)}.
+\tag{3.2}
+\]
+Then
+\[
+\boxed{
+M=s_{\varepsilon,K}J+
+r_{\varepsilon,K,d_0}Q.
+}
+\tag{3.3}
+\]
+
+### Proof
+
+The initial matrix
+\[
+A=P_{d_0}+\varepsilon\mathbf1\mathbf1^\top
+\]
+has common row and column sum \(t_0=1+n\varepsilon\).
+
+Every normalisation preserves equal marginals and changes their common value according to
+\[
+t_{j+1}=\frac{t_j}{t_j+\varepsilon}.
+\]
+There are \(2K-1\) normalisations. Taking reciprocals,
+\[
+t_{j+1}^{-1}=1+\varepsilon t_j^{-1}.
+\]
+Solving this geometric recurrence gives (3.1).
+
+Every normalisation multiplies the entire matrix by a scalar, so
+\[
+M=\frac{s_{\varepsilon,K}}{1+n\varepsilon}
+\left(P_{d_0}+\varepsilon\mathbf1\mathbf1^\top\right).
+\]
+The eigenvalues on consensus and disagreement are precisely (3.1) and (3.2). ∎
+
+For a frozen mixer without writes,
+\[
+X_\ell
+=s_{\varepsilon,K}^{\,\ell}JX_0+
+r_{\varepsilon,K,d_0}^{\,\ell}QX_0.
+\tag{3.4}
+\]
+
+### Consequences
+
+**Proved.**
+
+- At \(b=0\), \(d_0=0\), so disagreement disappears in **one block**.
+- The mean still decays by \(s_{\varepsilon,K}\) per block.
+- As \(d_0\to\infty\),
+  \[
+  r_{\varepsilon,K,d_0}\to
+  \frac{s_{\varepsilon,K}}{1+n\varepsilon}<1.
+  \]
+  Increasing the diagonal bias indefinitely does not remove the entry-floor mixing.
+- Increasing \(K\) makes
+  \[
+  s_{\varepsilon,K}\to1-\varepsilon.
+  \]
+  It does not eliminate the leading mass deficit.
+
+### Frozen-initialisation values
+
+**Numerical**, evaluated from the exact formulas for
+\[
+n=4,\quad d_0=6,\quad \varepsilon=10^{-6},\quad K=20:
+\]
+
+| Quantity | Value |
+|---|---:|
+| Mean retention per block \(s\) | \(\approx0.999999\) |
+| Disagreement retention per block \(r\) | \(\approx0.9901532268\) |
+| Disagreement e-folding depth \(1/(-\log r)\) | \(\approx101.06\) blocks |
+| Depth retaining at most \(1\%\) of initial disagreement | \(466\) blocks |
+| Mean e-folding depth \(1/(-\log s)\) | \(\approx10^6\) blocks |
+
+These are attenuation scales for the frozen mixer. They are not predictions of trained-model quality or a training-independent collapse depth.
+
+**Proved answer to the published-choice question.**
+
+- With small writes, \(\gamma>0\), and the uniform bound of Lemma 2, the strict limit is zero.
+- With an exact stochastic idealisation and a uniform spectral gap, the limit is consensus.
+- With the published unscaled residual write, the supplied assumptions give **no universal depth-limit classification**. Constant forcing can produce an equilibrium; fresh order-one forcing can prevent a continuous depth limit; specially chosen forcing can cancel the mixer.
+- The number \(\alpha=0.01\) by itself determines none of these outcomes.
+
+For example, the scalar recursion
+\[
+x_{\ell+1}=s x_\ell+\xi_{\ell+1},
+\qquad \xi_\ell\stackrel{\mathrm{iid}}{\sim}N(0,1),
+\]
+has order-one random increments even between adjacent times separated by \(1/L\). Conditional on \(x_\ell\),
+\[
+\Pr(|x_{\ell+1}-x_\ell|>r)
+\ge\Pr(|N(0,1)|>r)>0.
+\]
+Hence these interpolated processes cannot converge to a continuous ODE or SDE path on the \(\tau\)-scale.
+
+---
+
+# 4. Why the remaining assumptions cannot select universal exponents
+
+## Lemma 5 — Write magnitude does not determine write scaling  
+**Proved by counterexamples.**
+
+Consider an identity mixer, or the consensus coordinate of an exact doubly stochastic mixer.
+
+For coherent writes \(W_\ell=v\ne0\),
+\[
+X_L-X_0=L^{1-\gamma}v.
+\]
+A finite, nonzero accumulated drift requires
+\[
+\boxed{\gamma=1.}
+\]
+
+For independent Gaussian writes \(W_\ell=\xi_\ell v\),
+\[
+X_L-X_0\overset d=
+L^{1/2-\gamma}Nv,
+\qquad N\sim N(0,1).
+\]
+A nondegenerate Gaussian accumulation requires
+\[
+\boxed{\gamma=\tfrac12.}
+\]
+
+Indeed, if \(\gamma>\tfrac12\),
+\[
+\mathbb E\|X_L-X_0\|^2
+=\|v\|^2L^{1-2\gamma}\to0.
+\]
+If \(\gamma<\tfrac12\), then
+\[
+\Pr\!\left(
+|\widehat v^\top(X_L-X_0)|\le R
+\right)
+\le
+\sqrt{\frac2\pi}
+\frac{R}{\|v\|L^{1/2-\gamma}}
+\to0.
+\]
+
+Finally, if every \(\xi_\ell\) is the same Gaussian \(N\), each layer has the same marginal law as before, but the required exponent becomes \(\gamma=1\).
+
+Thus one-layer laws do not determine depth accumulation. ∎
+
+---
+
+## Lemma 6 — Gaussian covariance continuity does not control feedback  
+**Proved by counterexample.**
+
+Let \(U,V\) be independent standard Gaussians, fresh relative to a scalar state summary \(s\), and define
+\[
+Z_L(s)=U\cos(L^p s)+V\sin(L^p s).
+\]
+For every fixed \(s\),
+\[
+Z_L(s)\sim N(0,1).
+\]
+Its covariance is the constant, continuous function \(1\). However,
+\[
+\partial_sZ_L(s)
+=L^p[-U\sin(L^p s)+V\cos(L^p s)]
+\sim N(0,L^{2p}).
+\]
+
+The coupling \(Z_L(s)=U\) has exactly the same one-state marginal law and zero derivative.
+
+Therefore the stated covariance information supplies no bound on the same-randomness readout change between states or parameter snapshots. ∎
+
+A depth-feedback theorem must assume or prove a bound on that coupling, such as
+\[
+\|D_xZ_{L,\ell}\|\le D_Z
+\]
+on the relevant state region. Continuity of its covariance is insufficient.
+
+---
+
+# 5. R1: the complete exact-stochastic replacement
+
+The next theorem describes what survives after removing the fixed-\(\varepsilon\) leakage.
+
+The functions below may depend on a random environment. The theorem then applies pathwise whenever its bounds hold. Writing them as functions of the state also requires a specified coupling and closure for the scalar summaries; knowing only a Gaussian covariance does not supply that closure.
+
+## Theorem 7 — Fast mixing, consensus limit, and bounded feedback  
+**Proved.**
+
+Suppose, for every relevant \(L,\ell,x\):
+
+1. \(M_{L,\ell}(x)\) is nonnegative and doubly stochastic.
+2. For \(g>0\), \(\beta\ge0\), and \(gh^\beta\le1\),
+   \[
+   \|QM_{L,\ell}(x)^\top Q\|_2
+   \le1-gh^\beta.
+   \tag{5.1}
+   \]
+3. The unscaled write has norm at most \(W_0\).
+4. The recursion is
+   \[
+   X_{\ell+1}
+   =M_{L,\ell}(X_\ell)^\top X_\ell+
+   h^\gamma W_{L,\ell}(X_\ell).
+   \tag{5.2}
+   \]
+
+Put
+\[
+m_\ell=\frac1n\mathbf1^\top X_\ell,\qquad
+y_\ell=QX_\ell,\qquad Y=\|QX_0\|.
+\]
+Then
+\[
+\boxed{
+\|y_\ell\|
+\le
+(1-gh^\beta)^\ell Y+
+\frac{W_0}{g}h^{\gamma-\beta}.
+}
+\tag{5.3}
+\]
+Also,
+\[
+\boxed{
+h^\beta\sum_{\ell<L}\|y_\ell\|
+\le
+\frac{Y+W_0L^{1-\gamma}}g.
+}
+\tag{5.4}
+\]
+
+If additionally
+\[
+\|D_xM_{L,\ell}(x)\|\le D_M\alpha_Lh^\beta,
+\tag{5.5}
+\]
+then the mixer feedback
+\[
+B_\ell[v]
+=(D_xM_{L,\ell}(X_\ell)[v])^\top X_\ell
+\]
+satisfies
+\[
+\boxed{
+\lambda_L=\sum_{\ell<L}\|B_\ell\|
+\le
+\frac{D_M\alpha_L}{g}
+\left(Y+W_0L^{1-\gamma}\right).
+}
+\tag{5.6}
+\]
+
+### Proof
+
+Double stochasticity gives
+\[
+M^\top J=J,\qquad JM^\top=J.
+\]
+Thus
+\[
+y_{\ell+1}
+=QM_{L,\ell}^\top Qy_\ell+
+h^\gamma QW_{L,\ell},
+\]
+and
+\[
+\|y_{\ell+1}\|
+\le(1-gh^\beta)\|y_\ell\|+h^\gamma W_0.
+\]
+Iterating this scalar inequality proves (5.3); summing its geometric-series form proves (5.4).
+
+Differentiate \(M(x)^\top\mathbf1=\mathbf1\):
+\[
+(D_xM(x)[v])^\top\mathbf1=0.
+\]
+Consequently
+\[
+B_\ell[v]
+=(D_xM_{L,\ell}(X_\ell)[v])^\top y_\ell.
+\]
+Apply (5.5), sum, and use (5.4). ∎
+
+### The gate exponent in R1
+
+**Proved conditional consequence.**
+
+For coherent writes, \(\gamma=1\), constant \(\alpha_L\) is sufficient for bounded feedback:
+\[
+\lambda_L\le\frac{D_M\alpha_L}{g}(Y+W_0).
+\]
+
+Thus **R1 does not generally require \(\alpha\propto L^{-1}\)**. The stream disagreement can supply the missing small factor.
+
+For \(\gamma=\tfrac12\), the same worst-case bound gives
+\[
+\lambda_L
+\le\frac{D_M\alpha_L}{g}(Y+W_0\sqrt L).
+\]
+Therefore \(\alpha_L=O(L^{-1/2})\) is sufficient under these norm hypotheses. It is not a necessary conclusion for every network: feedback may vanish through additional structure.
+
+---
+
+## Theorem 8 — The surviving consensus ODE, with an explicit error  
+**Proved.**
+
+Take \(\gamma=1\), \(0\le\beta<1\), and
+\[
+W_{L,\ell}(x)=W(\ell h,x).
+\]
+Assume
+\[
+\|W(t,x)\|\le W_0,
+\]
+\[
+\|W(t,x)-W(t,z)\|\le K_W\|x-z\|,
+\]
+\[
+\|W(t,x)-W(s,x)\|\le T_W|t-s|.
+\]
+Define
+\[
+\overline W(t,x)=\frac1n\mathbf1^\top W(t,x).
+\]
+
+Let \(m\) solve
+\[
+\boxed{
+m'(\tau)=\overline W(\tau,m(\tau)\mathbf1),
+\qquad
+m(0)=\frac1n\mathbf1^\top X_0.
+}
+\tag{5.7}
+\]
+Then
+\[
+\boxed{
+\max_{\ell\le L}|m_\ell-m(\ell h)|
+\le
+\frac{e^{K_W}}{\sqrt n}
+\left[
+\frac{K_W(Y+W_0)}g h^{1-\beta}
++\frac{T_W+K_WW_0}{2}h
+\right].
+}
+\tag{5.8}
+\]
+
+Together with (5.3), this proves convergence of the full stream to
+\[
+X(\tau)=m(\tau)\mathbf1
+\]
+uniformly on every \([\tau_0,1]\), \(\tau_0>0\).
+
+### Proof
+
+The exact mean recursion is
+\[
+m_{\ell+1}
+=m_\ell+h\overline W(\ell h,X_\ell).
+\]
+Its difference from the consensus-restricted drift is at most
+\[
+\left|
+\overline W(\ell h,X_\ell)
+-\overline W(\ell h,m_\ell\mathbf1)
+\right|
+\le\frac{K_W}{\sqrt n}\|y_\ell\|.
+\]
+
+The scalar drift in (5.7) has spatial Lipschitz constant \(K_W\), temporal Lipschitz constant \(T_W/\sqrt n\), and magnitude at most \(W_0/\sqrt n\). Its one-step Euler error is at most
+\[
+\frac{h^2}{2\sqrt n}(T_W+K_WW_0).
+\]
+
+Apply the discrete inequality
+\[
+e_{\ell+1}\le(1+hK_W)e_\ell+
+\frac{hK_W}{\sqrt n}\|y_\ell\|+
+\frac{h^2}{2\sqrt n}(T_W+K_WW_0),
+\]
+use \((1+hK_W)^L\le e^{K_W}\), and insert (5.4). This proves (5.8).
+
+Finally,
+\[
+(1-gh^\beta)^{\lfloor\tau_0L\rfloor}
+\le e^{-g\lfloor\tau_0L\rfloor L^{-\beta}}\to0,
+\]
+and \(h^{1-\beta}\to0\). ∎
+
+### What survives, and what disappears
+
+**Proved.**
+
+- R1 is the case \(\beta=0\), \(g=1-q\).
+- The initial disagreement is lost in a boundary layer.
+- The consensus coordinate carries a residual ODE.
+- Pure residual-mixer parameters—parameters entering \(M\) but not \(W\)—disappear from that ODE.
+- Mixer feedback can have a bounded, nonzero absolute sum and still have zero leading effect on the surviving dynamics.
+
+The last assertion follows both from (5.7) and from
+\[
+JB_\ell=0,
+\]
+which follows by differentiating the other stochasticity identity \(M\mathbf1=\mathbf1\).
+
+If the initial streams disagree, convergence cannot be continuous on all of \([0,1]\) while retaining the original \(X_0\). The positive-time limit starts on consensus.
+
+### When does disagreement become negligible?
+
+**Proved.** In fixed-gap R1,
+\[
+\|y_\ell\|\le q^\ell Y+\frac{W_0}{L(1-q)}.
+\]
+Thus the inherited disagreement is at most \(\eta\) after
+\[
+\ell\ge
+\left\lceil\frac{\log(Y/\eta)}{-\log q}\right\rceil.
+\]
+The ongoing residual writes leave a floor \(W_0/[L(1-q)]\).
+
+There is no depth independent of \(q,Y,W_0,\eta\). A trained gate’s initial value does not determine these quantities.
+
+---
+
+# 6. R2: a complete ODE theorem with active feedback
+
+## Theorem 9 — Near-identity depth limit  
+**Proved.**
+
+Assume
+\[
+M_{L,\ell}(x)
+=I+hG(\ell h,x)+R^M_{L,\ell}(x),
+\tag{6.1}
+\]
+and
+\[
+X_{\ell+1}
+=M_{L,\ell}(X_\ell)^\top X_\ell+
+hW(\ell h,X_\ell)+R^W_{L,\ell}(X_\ell).
+\tag{6.2}
+\]
+
+For some \(\nu>0\), suppose globally
+\[
+\|G\|\le A,\qquad \|W\|\le W_0,
+\]
+\[
+\|R^M\|\le C_Mh^{1+\nu},
+\qquad
+\|R^W\|\le C_Wh^{1+\nu},
+\qquad
+\|X_0\|\le R_0.
+\]
+Set
+\[
+R=(R_0+W_0+C_W)e^{A+C_M}.
+\tag{6.3}
+\]
+
+On the radius-\(R\) ball, assume the vector field
+\[
+v(t,x)=G(t,x)^\top x+W(t,x)
+\]
+is spatially \(C\)-Lipschitz, temporally \(T\)-Lipschitz, and bounded by \(V\).
+
+Then the ODE
+\[
+\boxed{
+x'=G(\tau,x)^\top x+W(\tau,x),\qquad x(0)=X_0
+}
+\tag{6.4}
+\]
+has a unique solution on \([0,1]\), and
+\[
+\boxed{
+\max_{\ell\le L}\|X_\ell-x(\ell h)\|
+\le
+e^C\left[
+(C_MR+C_W)h^\nu+
+\frac{T+CV}{2}h
+\right].
+}
+\tag{6.5}
+\]
+
+For example, derivative bounds
+\[
+\|D_xG\|\le D_G,\quad
+\|D_xW\|\le D_W,\quad
+\operatorname{Lip}_t(G)\le T_G,\quad
+\operatorname{Lip}_t(W)\le T_W
+\]
+give explicit choices
+\[
+C=A+RD_G+D_W,\qquad
+T=RT_G+T_W,\qquad
+V=AR+W_0.
+\tag{6.6}
+\]
+
+### Proof
+
+The discrete recursion gives
+\[
+\|X_{\ell+1}\|
+\le[1+h(A+C_M)]\|X_\ell\|+h(W_0+C_W).
+\]
+Iteration and \((1+ha)^L\le e^a\) prove \(\|X_\ell\|\le R\).
+
+The ODE has linear growth
+\[
+\|v(t,x)\|\le A\|x\|+W_0.
+\]
+Local existence and uniqueness follow from Picard iteration on intervals where the iteration is a contraction; intervals of length at most \(1/(2C)\) suffice on the relevant ball. The growth estimate
+\[
+\|x(t)\|\le(R_0+W_0)e^A\le R
+\]
+prevents finite-time escape and allows continuation to time one.
+
+The ODE’s one-step truncation error satisfies
+\[
+\begin{aligned}
+&\|x(t+h)-x(t)-hv(t,x(t))\|\\
+&\quad\le
+\int_0^h
+\left(Ts+C\|x(t+s)-x(t)\|\right)\,ds\\
+&\quad\le\frac{T+CV}{2}h^2.
+\end{aligned}
+\]
+Thus
+\[
+e_{\ell+1}\le(1+hC)e_\ell+
+(C_MR+C_W)h^{1+\nu}+
+\frac{T+CV}{2}h^2.
+\]
+Iteration proves (6.5). ∎
+
+### The depth exponents
+
+**Proved conditional classification.**
+
+For coherent, nonvanishing drift contributions:
+
+- \(\gamma=1\) makes residual writes act on the \(\tau\)-scale.
+- \(\beta=1\) makes a nonzero mixing generator act on that scale.
+- \(\beta>1\) makes a bounded generator’s cumulative contribution vanish as \(L^{1-\beta}\).
+- \(\beta<1\) is a singular fast-mixing regime when the generator has a dissipative gap; Theorems 7–8 give its consensus limit.
+
+These are statements about active contributions. A network can still have a nontrivial residual ODE when its mixing contribution vanishes.
+
+---
+
+## Lemma 10 — \(C^1\) control is necessary for the feedback conclusion  
+**Proved by counterexample.**
+
+Let \(n=2\), \(H=J-I\), and \(m(x)=\tfrac12(x_1+x_2)\). Set
+\[
+M_L(x)
+=I+\left[h+h^2\sin(h^{-3}m(x))\right]H.
+\tag{6.7}
+\]
+For \(L\ge2\), this is a nonnegative doubly stochastic matrix and
+\[
+\sup_x\|M_L(x)-I-hH\|\le h^2\|H\|.
+\]
+Nevertheless,
+\[
+D_xM_L(x)[u]
+=h^{-1}\cos(h^{-3}m(x))m(u)H.
+\tag{6.8}
+\]
+
+Take \(X_0=(1,-1)\) and no writes. Its mean stays zero, and
+\[
+X_\ell=(1-h)^\ell X_0.
+\]
+The feedback norm is
+\[
+\|B_\ell\|=L(1-h)^\ell.
+\]
+Therefore
+\[
+\boxed{
+\lambda_L
+=L^2\left[1-(1-1/L)^L\right]
+\ge(1-e^{-1})L^2.
+}
+\tag{6.9}
+\]
+
+The forward recursion converges to \(x'=Hx\), while its absolute feedback gain diverges quadratically. ∎
+
+Thus the expansion in R2 must hold in \(C^1\), or be supplemented by a separate derivative bound.
+
+---
+
+## Corollary 11 — Uniform P18 expansion in the regular R2 regime  
+**Proved.**
+
+Add to Theorem 9
+\[
+\|D_xR^M\|\le C_Dh^{1+\nu},
+\qquad \|D_xG\|\le D_G.
+\]
+Then
+\[
+\boxed{
+\lambda_L\le R(D_G+C_D)=:\Lambda.
+}
+\tag{6.10}
+\]
+Also,
+\[
+P_L\le e^{A+C_M}.
+\tag{6.11}
+\]
+
+If the two-snapshot source satisfies
+\[
+\|\Delta_0\|\le D_0,\qquad \|f_\ell\|\le F_0h,
+\]
+then \(S_L\le D_0+F_0\), and P18 gives the uniform tail bound
+\[
+\boxed{
+\mathrm{Tail}_r
+\le
+(D_0+F_0)e^{A+C_M+\Lambda}
+\frac{\Lambda^{r+1}}{(r+1)!}.
+}
+\tag{6.12}
+\]
+
+### Proof
+
+For a derivative or secant feedback operator,
+\[
+\|B_\ell\|
+\le R(hD_G+C_Dh^{1+\nu}).
+\]
+Summing proves (6.10). Similarly,
+\[
+\|M_{L,\ell}^\top\|
+\le1+hA+C_Mh^{1+\nu},
+\]
+so the product defining \(P_L\) is at most \(e^{A+C_M}\). Insert these bounds and the source bound into P18. ∎
+
+An explicit truncation threshold follows from \(m!\ge(m/e)^m\). If \(m=r+1\) satisfies
+\[
+m\ge2e\Lambda
+\]
+and
+\[
+m\ge
+\log_2\!\left(
+\frac{(D_0+F_0)e^{A+C_M+\Lambda}}{\eta}
+\right),
+\]
+then \(\mathrm{Tail}_r\le\eta\).
+
+This identifies all three requirements for this use of P18: bounded \(\lambda_L\), bounded \(P_L\), and bounded \(S_L\).
+
+---
+
+# 7. How to obtain a genuine R2 mixer
+
+## Construction A — Add an explicit identity interpolation  
+**Proved.**
+
+Keep the executed Sinkhorn map exactly as specified, but define
+\[
+\boxed{
+\widetilde M_L(x)
+=(1-\omega h)I+
+\omega h\,S(\alpha Z(x)+b),
+\qquad L\ge\lceil\omega\rceil,
+}
+\tag{7.1}
+\]
+where \(\omega>0\) is fixed.
+
+Then
+\[
+\widetilde M_L=I+hG,\qquad
+G=\omega\bigl(S(\alpha Z+b)-I\bigr).
+\]
+If
+\[
+\|D S\|\le C_S,\qquad \|D_xZ\|\le D_Z,
+\]
+then
+\[
+\|D_x\widetilde M_L\|
+\le h\omega C_S|\alpha|D_Z.
+\]
+
+Thus constant \(\alpha=O(1)\) is compatible with leading-order feedback and bounded \(\lambda\). The ODE is
+\[
+\boxed{
+x'=\omega\bigl(S(\alpha Z(x)+b)^\top-I\bigr)x+W(x).
+}
+\tag{7.2}
+\]
+
+Fixed \(\varepsilon,K\) now produce a finite killing term inside the generator. They no longer produce an order-one loss at each of \(L\) layers.
+
+This is an architectural change: the outer identity interpolation supplies the depth scale. Shrinking the logit gate \(\alpha\) alone does not do this.
+
+---
+
+## Construction B — Scale the diagonal bias and remove the fixed floor  
+**Proved.**
+
+Let
+\[
+d_L=\beta\log L+d_0,\qquad
+t_L=e^{-d_0}L^{-\beta},
+\]
+and now allow \(\varepsilon=\varepsilon_L\to0\). Put
+\[
+E=\mathbf1\mathbf1^\top,\qquad H=E-nI,
+\qquad
+u_L=\frac{t_L}{1+(n-1)t_L}.
+\]
+Let \(s_L\) be (3.1) with \(\varepsilon_L\), and set
+\[
+a_L=\frac{s_L}{1+n\varepsilon_L}.
+\]
+The symmetric-bias mixer satisfies the exact identity
+\[
+\boxed{
+M_L=s_LI+a_L(u_L+\varepsilon_L)H.
+}
+\tag{7.3}
+\]
+
+For \(0<\varepsilon_L\le\tfrac12\),
+\[
+\begin{aligned}
+&\|M_L-I-t_LH-\varepsilon_L(H-I)\|_\infty\\
+&\quad\le
+2(n+1)\varepsilon_L^{2K}\\
+&\qquad+
+2(n-1)\left[
+(n-1)t_L^2+
+(n+1)\varepsilon_Lt_L+
+(n+1)\varepsilon_L^2
+\right].
+\end{aligned}
+\tag{7.4}
+\]
+
+### Proof
+
+Equation (7.3) follows by substituting the symmetric softmax into Lemma 4. The scalar formulas give
+\[
+0\le s_L-(1-\varepsilon_L)
+\le2(n+1)\varepsilon_L^{2K},
+\]
+\[
+0\le1-a_L\le(n+1)\varepsilon_L,
+\qquad
+0\le t_L-u_L\le(n-1)t_L^2.
+\]
+Also,
+\[
+\|H\|_\infty=2(n-1).
+\]
+Subtract the first-order terms in (7.3), apply these inequalities, and use
+\[
+0\le(t_L+\varepsilon_L)-a_L(u_L+\varepsilon_L)
+\le(n-1)t_L^2+(n+1)\varepsilon_L(t_L+\varepsilon_L).
+\]
+This proves (7.4). ∎
+
+Consequently:
+
+- If \(\beta=1\) and \(\varepsilon_L=o(L^{-1})\),
+  \[
+  L(M_L-I)\to e^{-d_0}H.
+  \]
+- If \(\beta=1\) and \(\varepsilon_L=e/L+o(L^{-1})\),
+  \[
+  L(M_L-I)\to e^{-d_0}H+e(H-I).
+  \]
+  The second term has column sums \(-e\).
+- If \(L\varepsilon_L\to\infty\), the homogeneous consensus mode is killed in this family.
+
+---
+
+## Lemma 12 — Fixed \(K\) need not give a doubly stochastic generator  
+**Proved.**
+
+This issue persists after the \(\varepsilon\) obstruction is removed.
+
+Let \(A(h)\) be a differentiable curve through \(I\), with
+\[
+A'(0)=R,\qquad R\mathbf1=0.
+\]
+Use exact row and column normalisation, \(\varepsilon=0\), and any fixed number \(K\) of rounds ending in a column step.
+
+Let
+\[
+c^\top=\mathbf1^\top R.
+\]
+Then the derivative of the output at \(h=0\) is
+\[
+\boxed{G=R-\operatorname{diag}(c).}
+\tag{7.5}
+\]
+It has zero column sums, but generally nonzero row sums.
+
+### Proof
+
+The derivatives of column and row normalisation at \(I\) are
+\[
+D C_I[H]=H-\operatorname{diag}(\mathbf1^\top H),
+\]
+\[
+D R_I[H]=H-\operatorname{diag}(H\mathbf1).
+\]
+The first column step sends \(R\) to \(G\). Since \(G\mathbf1=-c\), the next row step sends \(G\) back to \(R\). The following column step returns \(G\). Induction proves the assertion for every fixed \(K\). ∎
+
+For instance,
+\[
+R=\begin{pmatrix}-a&a\\ b&-b\end{pmatrix}
+\quad\Longrightarrow\quad
+G=\begin{pmatrix}-b&a\\ b&-a\end{pmatrix}.
+\]
+Unless \(a=b\), the limiting transpose generator preserves consensus but not the arithmetic mean.
+
+Hence near-identity bias scaling and \(K=20\) do not, by themselves, justify a doubly stochastic limiting generator.
+
+---
+
+# 8. Feedback in the limiting equation
+
+## Theorem 13 — Exact finite-snapshot change equation  
+**Proved.**
+
+Let two ODE limits be
+\[
+x'=G(t,x)^\top x+W(t,x),
+\]
+\[
+\widetilde x'
+=\widetilde G(t,\widetilde x)^\top\widetilde x+
+\widetilde W(t,\widetilde x).
+\]
+Assume the coefficients are \(C^1\) in the state on a convex region containing both trajectories.
+
+Put \(\Delta=\widetilde x-x\). Define
+\[
+A(t)=\widetilde G(t,\widetilde x(t))^\top,
+\]
+\[
+B(t)[v]
+=
+\int_0^1
+\bigl(D_x\widetilde G(t,x+s\Delta)[v]\bigr)^\top x\,ds,
+\]
+\[
+C(t)=\int_0^1D_x\widetilde W(t,x+s\Delta)\,ds,
+\]
+and
+\[
+f(t)=
+\bigl(\widetilde G(t,x)-G(t,x)\bigr)^\top x+
+\widetilde W(t,x)-W(t,x).
+\]
+Then
+\[
+\boxed{
+\Delta'=(A+B+C)\Delta+f.
+}
+\tag{8.1}
+\]
+
+### Proof
+
+Expand
+\[
+\begin{aligned}
+\widetilde G(\widetilde x)^\top\widetilde x-G(x)^\top x
+={}&\widetilde G(\widetilde x)^\top\Delta\\
+&+[\widetilde G(\widetilde x)-\widetilde G(x)]^\top x\\
+&+[\widetilde G(x)-G(x)]^\top x.
+\end{aligned}
+\]
+Apply the fundamental theorem of calculus along \(x+s\Delta\) to the middle term and to
+\(\widetilde W(\widetilde x)-\widetilde W(x)\). ∎
+
+This is an exact linear representation once its coefficients are evaluated along the two trajectories. Those coefficients themselves depend on the trajectories. A finite snapshot change is not generally governed by the Jacobian evaluated only at the old trajectory.
+
+For an infinitesimal parameter perturbation, the corresponding variational equation is
+\[
+\boxed{
+u'=
+\left[G^\top+B_G+D_xW\right]u+f_\theta,
+\qquad
+B_G[v]=(D_xG[v])^\top x.
+}
+\tag{8.2}
+\]
+
+### Feedback can survive at leading order
+
+**Proved example.** Let
+\[
+G(x)=
+\begin{pmatrix}
+-k(y)&k(y)\\
+k(y)&-k(y)
+\end{pmatrix},
+\qquad
+y=\frac{x_1-x_2}{2},
+\]
+where
+\[
+k(y)=k_0+\kappa\tanh y,\qquad k_0>|\kappa|>0.
+\]
+For a transverse write \((w,-w)\),
+\[
+y'=-2k(y)y+w.
+\]
+The variation coefficient is
+\[
+-2k(y)-2yk'(y).
+\]
+The second term is mixer feedback, and it is generally nonzero.
+
+The discrete mixer \(I+hG(x)\) is nonnegative and doubly stochastic whenever
+\[
+L\ge k_0+|\kappa|.
+\]
+
+### Is the response fixed by initialisation?
+
+**Proved: no.** Equation (8.1) depends on the trained coefficients and both trained trajectories. Initial moments alone do not determine them.
+
+Uniform bounds give an upper bound:
+\[
+\|\Delta(1)\|
+\le
+e^{\int_0^1\|A+B+C\|\,dt}
+\left(\|\Delta(0)\|+\int_0^1\|f(t)\|\,dt\right).
+\tag{8.3}
+\]
+They do not determine the actual response or give a positive lower bound.
+
+For a precise noncancellation certificate, let \(\Phi\) be the fundamental solution of \(A+B+C\), assume \(\Delta(0)=0\), and suppose a unit linear functional \(v^\top\) satisfies
+\[
+v^\top\Phi(1,s)f(s)\ge c>0
+\quad\text{for almost every }s.
+\]
+Then variation of constants gives
+\[
+\|\Delta(1)\|\ge v^\top\Delta(1)\ge c.
+\]
+That is an explicit sufficient hypothesis for a \(\Theta(1)\) total update.
+
+---
+
+# 9. Learning rates: what can actually be proved
+
+## Lemma 14 — Local update size does not imply total update size  
+**Proved.**
+
+In
+\[
+x_{\ell+1}=x_\ell+\frac{\theta_\ell}{L},
+\]
+take \(\Delta\theta_\ell=(-1)^\ell\). Every block’s direct output change has magnitude \(1/L\), but for even \(L\),
+\[
+\Delta x_L=0.
+\]
+Taking every \(\Delta\theta_\ell=1\) gives \(\Delta x_L=1\). ∎
+
+A lower bound on total change therefore needs transport and alignment information.
+
+---
+
+## Lemma 15 — Conditional learning-rate exponent  
+**Proved.**
+
+Suppose a parameter’s local output sensitivity has scale \(L^{-s}\).
+
+The exact scalar example
+\[
+y_L(\theta)=L^{-s}\theta,\qquad \mathcal L(y)=y
+\]
+gives:
+
+| Update rule | Local output change | Learning rate giving magnitude \(L^{-1}\) |
+|---|---:|---:|
+| Raw SGD | \(\eta_LL^{-2s}\) | \(\boxed{\eta_L=L^{2s-1}}\) |
+| Order-one normalised parameter direction | \(\eta_LL^{-s}\) | \(\boxed{\eta_L=L^{s-1}}\) |
+
+### Proof
+
+For SGD,
+\[
+\nabla_\theta\mathcal L=L^{-s},
+\qquad
+\Delta y_L=-\eta_LL^{-2s}.
+\]
+For a unit normalised direction,
+\[
+\Delta\theta=-\eta_L,\qquad
+\Delta y_L=-\eta_LL^{-s}.
+\]
+Solve for \(|\Delta y_L|=L^{-1}\). ∎
+
+For nonlinear blocks these powers remain valid **provided**:
+
+- the relevant directional Jacobian has matching upper and lower bounds;
+- the backpropagated adjoint and alignment have the stated scales;
+- the optimiser produces the assumed update;
+- a finite-secant or Taylor-remainder bound holds over the actual step.
+
+These conditions are essential. At \(s=1\), the indicated parameter displacement can be order one, so a differential calculation alone is not a finite-step proof.
+
+### Application to the projection
+
+**Proved conditional accounting.** Write
+\[
+\alpha_L=L^{-a}.
+\]
+Under nonvanishing directional derivatives, the local sensitivity exponents are:
+
+| Parameter path | Sensitivity exponent \(s\) |
+|---|---:|
+| Ordinary residual branch with multiplier \(L^{-\gamma}\) | \(\gamma\) |
+| R2 identity-interpolated mixer, with an outer \(L^{-\beta}\) | \(\beta+a\) |
+| R1 exact-stochastic mixer in the bulk, with disagreement \(\Theta(L^{-\gamma})\) | \(a+\gamma\) |
+| Unsaturated order-one mixer acting on order-one disagreement | \(a\) |
+
+For the regular coherent R2 choice
+\[
+\beta=\gamma=1,\qquad a=0,
+\]
+this gives, conditionally,
+\[
+\boxed{\eta_{\mathrm{projection}}^{\mathrm{SGD}}\asymp L,}
+\qquad
+\boxed{\eta_{\mathrm{projection}}^{\mathrm{normalised}}\asymp1.}
+\tag{9.1}
+\]
+
+These are learning rates in the specified raw parameter coordinates. Reparameterising the projection changes its coordinate learning rate.
+
+In R1, the bulk and the initial boundary layer can have different sensitivities. A single layer-independent learning rate need not give a \(\Theta(1/L)\) mixer update in every block.
+
+### The trainable gate itself
+
+**Proved.** Differentiating with respect to the projection produces a factor \(\alpha_L\); differentiating with respect to the physical gate \(\alpha_L\) does not:
+\[
+\partial_\alpha S(\alpha Z+b)=DS(\alpha Z+b)[Z].
+\]
+Therefore the gate and projection need not have the same depth learning-rate exponent.
+
+If a prescribed gate power is to survive a fixed number of training steps, a direct way to enforce it is
+\[
+\alpha_L=L^{-a}\bar\alpha
+\]
+with a bounded-update parameter \(\bar\alpha\). Initialising the physical gate at \(L^{-a}\) does not by itself ensure it remains on that scale.
+
+Width maximal-update parametrisation supplies none of the missing depth alignment, optimiser, or finite-step certificates.
+
+---
+
+# 10. SDE limits and the absolute-feedback requirement
+
+## Theorem 16 — A complete centred-noise depth limit  
+**Proved.**
+
+Let \(b:\mathbb R^n\to\mathbb R^n\) and
+\(\sigma:\mathbb R^n\to\mathbb R^{n\times m}\) satisfy
+\[
+\|b(x)\|\le B,\qquad \|\sigma(x)\|_F\le S,
+\]
+and both be globally \(K_0\)-Lipschitz.
+
+On one Brownian probability space, define continuous Euler interpolation
+\[
+Y_t=x_0+
+\int_0^t b(Y_{\eta(s)})\,ds+
+\int_0^t\sigma(Y_{\eta(s)})\,dW_s,
+\qquad
+\eta(s)=h\lfloor s/h\rfloor.
+\]
+At grid times,
+\[
+Y_{(\ell+1)h}
+=Y_{\ell h}+hb(Y_{\ell h})
++\sqrt h\,\sigma(Y_{\ell h})\xi_{\ell+1},
+\]
+where the \(\xi_\ell\) are independent standard Gaussians.
+
+There is a unique solution
+\[
+dX_t=b(X_t)\,dt+\sigma(X_t)\,dW_t,
+\]
+and
+\[
+\boxed{
+\mathbb E\sup_{t\le1}\|X_t-Y_t\|^2
+\le
+\frac{(B^2+S^2)(e^{20K_0^2}-1)}L.
+}
+\tag{10.1}
+\]
+
+### Proof of existence and uniqueness
+
+Define Picard iterates
+\[
+X^{r+1}_t=x_0+
+\int_0^t b(X^r_s)\,ds+
+\int_0^t\sigma(X^r_s)\,dW_s,
+\qquad X^0_t=x_0.
+\]
+Set
+\[
+d_r(t)=\mathbb E\sup_{u\le t}\|X^{r+1}_u-X^r_u\|^2.
+\]
+Cauchy–Schwarz, Itô isometry, and the \(L^2\) Doob inequality give
+\[
+d_0(t)\le(2B^2+8S^2)t,
+\]
+\[
+d_r(t)\le10K_0^2\int_0^t d_{r-1}(s)\,ds.
+\]
+Hence
+\[
+d_r(t)\le
+(2B^2+8S^2)(10K_0^2)^r
+\frac{t^{r+1}}{(r+1)!}.
+\]
+The square roots are summable: their successive ratio is at most \(1/2\) once \(r+2\ge40K_0^2\). The iterates converge in \(L^2(\Omega;C[0,1])\), and the same inequalities pass both integrals to the limit. Applied to two solutions, the integral inequality and Gronwall prove uniqueness.
+
+### Proof of the error bound
+
+Frozen coefficients and independent Brownian increments give
+\[
+\mathbb E\|Y_s-Y_{\eta(s)}\|^2
+\le B^2h^2+S^2h
+\le(B^2+S^2)h.
+\]
+Let
+\[
+D(t)=\mathbb E\sup_{u\le t}\|X_u-Y_u\|^2.
+\]
+The same inequalities give
+\[
+D(t)
+\le10K_0^2\int_0^t
+\mathbb E\|X_s-Y_{\eta(s)}\|^2\,ds
+\]
+and therefore
+\[
+D(t)\le20K_0^2\int_0^tD(s)\,ds+
+20K_0^2(B^2+S^2)ht.
+\]
+Adding \((B^2+S^2)h\) and applying Gronwall proves (10.1). ∎
+
+In particular,
+\[
+\Pr\!\left(
+\max_{\ell\le L}\|X_{\ell h}-Y_{\ell h}\|>r
+\right)
+\le
+\frac{(B^2+S^2)(e^{20K_0^2}-1)}{Lr^2}.
+\]
+
+This proves the \(\gamma=\tfrac12\) centred-residual regime. The mixing drift still has \(\beta=1\).
+
+### Why positive mixer noise does not ordinarily supply a centred \(\beta=\tfrac12\) term
+
+**Proved.** If
+\[
+M_h=I+h^\beta G+o(h^\beta)
+\]
+is nonnegative and column stochastic, then
+\[
+G_{ij}\ge0\quad(i\ne j),\qquad \mathbf1^\top G=0.
+\]
+If \(G\) is integrable and \(\mathbb EG=0\), all nonnegative off-diagonal entries have zero expectation and vanish almost surely. Column conservation then makes the diagonal vanish.
+
+Thus a nonzero positive generator cannot be centred entrywise. A Brownian-scale positive mixer perturbation normally brings a fast mixing drift, rather than a centred first-order matrix diffusion.
+
+---
+
+## Lemma 17 — An SDE change is generally not an ODE  
+**Proved.**
+
+For two snapshots coupled to the same Brownian motion, the finite-snapshot equation becomes
+\[
+\boxed{
+d\Delta=(A+B+C)\Delta\,dt+f\,dt
++\sum_a(K^a\Delta+g^a)\,dW^a,
+}
+\tag{10.2}
+\]
+where
+\[
+K^a=\int_0^1
+D_x\widetilde\sigma^a(t,x+s\Delta)\,ds,
+\qquad
+g^a=\widetilde\sigma^a(t,x)-\sigma^a(t,x).
+\]
+
+### Proof
+
+Subtract the two SDE integral equations. Apply the same segmentwise fundamental theorem of calculus used in Theorem 13 to each diffusion column. ∎
+
+Even the example
+\[
+dX=\theta\,dW
+\]
+gives
+\[
+\Delta=(\widetilde\theta-\theta)W.
+\]
+This cannot satisfy a finite-variation ODE.
+
+An ODE for the change is valid when there is no diffusion, or when the diffusion is identical, additive, and hence cancels between snapshots.
+
+---
+
+## Lemma 18 — A valid stochastic limit can violate bounded absolute feedback  
+**Proved.**
+
+Consider a residual gate
+\[
+X_{\ell+1}
+=X_\ell+\sqrt h\,\sigma_{\mathrm{sig}}(X_\ell)\xi_{\ell+1},
+\qquad X_0=0.
+\]
+Here \(\sigma_{\mathrm{sig}}\) is the logistic sigmoid. Its derivative is bounded by \(1/4\), so Theorem 16 gives a valid SDE limit.
+
+Its tangent gate feedback is
+\[
+B_\ell=\sqrt h\,\sigma_{\mathrm{sig}}'(X_\ell)\xi_{\ell+1}.
+\]
+
+Let
+\[
+c_R=\frac1{2+e^R+e^{-R}},\qquad m=\sqrt{2/\pi}.
+\]
+Doob’s inequality gives
+\[
+\Pr\!\left(\max_{\ell\le L}|X_\ell|>R\right)\le4/R^2.
+\]
+On the complementary event, \(\sigma_{\mathrm{sig}}'(X_\ell)\ge c_R\).
+
+Also, since
+\[
+\mathbb E|\xi|=m,\qquad
+\operatorname{Var}|\xi|=1-2/\pi,
+\]
+Chebyshev gives
+\[
+\Pr\!\left(\sum_{\ell=1}^L|\xi_\ell|<mL/2\right)
+\le\frac{2\pi-4}{L}.
+\]
+Therefore, for
+\[
+L>\left(\frac{2A}{c_Rm}\right)^2,
+\]
+\[
+\boxed{
+\Pr(\lambda_L\le A)
+\le\frac4{R^2}+\frac{2\pi-4}{L}.
+}
+\]
+First send \(L\to\infty\), then \(R\to\infty\). This proves
+\[
+\lambda_L\to\infty\quad\text{in probability}.
+\]
+
+Thus bounded absolute feedback is a sufficient condition for the supplied P18 estimate, not a necessary condition for an SDE limit.
+
+There is a second issue: if \(f_\ell=\sqrt h\,\xi_\ell\), then
+\[
+S_L=\sqrt h\sum_\ell|\xi_\ell|
+\]
+has mean \(\sqrt{2/\pi}\sqrt L\) and variance \(1-2/\pi\). Bounded \(\lambda_L\) and \(P_L\) alone would not make P18’s stated absolute-source bound uniform. A stochastic expansion needs cancellation-sensitive estimates.
+
+---
+
+# 11. General smooth mixers: the correct compositional certificates
+
+## Proposition 19 — General feedback budget  
+**Proved.**
+
+Let
+\[
+M_L(x)=S_L(\alpha_LZ_L(x)+b_L),
+\]
+and suppose, on the visited set,
+\[
+\|D S_L\|\le C_Sh^\kappa,\qquad
+|\alpha_L|\le A_\alpha h^a,\qquad
+\|D_xZ_L\|\le D_Z,\qquad
+\|x\|\le R.
+\]
+Then
+\[
+\boxed{
+\lambda_L
+\le RC_SA_\alpha D_Z\,L^{1-\kappa-a}.
+}
+\tag{11.1}
+\]
+
+### Proof
+
+The chain rule gives
+\[
+\|B_\ell\|
+\le\|D_xM_L\|\,\|x_\ell\|
+\le RC_SA_\alpha D_Zh^{\kappa+a}.
+\]
+Sum over \(L\) layers. ∎
+
+Hence \(\kappa+a\ge1\) is sufficient for bounded feedback on order-one states. If the relevant stochasticity identities replace \(x\) by disagreement of size \(h^\delta\), the corresponding bulk budget is
+\[
+\kappa+a+\delta\ge1.
+\]
+
+These are upper-bound certificates. Necessity requires lower directional bounds and absence of cancellation.
+
+### Exactly where P19 enters
+
+**Proved.** Write \(x=m\mathbf1+y\). A compatible-norm form of P19 gives
+\[
+\boxed{
+\|B_\ell\|
+\le
+|\alpha_L|D_Z
+\left[
+C_S\|y_\ell\|+
+\varepsilon C_1\rho^{K-1}|m_\ell|
+\right].
+}
+\tag{11.2}
+\]
+
+This follows from
+\[
+(DM)^\top x=(DM)^\top y+m(DM)^\top\mathbf1
+\]
+and
+\[
+(DM)^\top\mathbf1=D(\text{column sums}).
+\]
+
+The roles are distinct:
+
+- **Column-sum sensitivity** controls feedback acting on consensus.
+- **Absolute column-sum deficit** controls loss of consensus itself.
+- **The entry floor** prevents convergence to a permutation or identity at fixed \(\varepsilon\).
+- **\(K\)** can reduce marginal sensitivity without removing the fixed mass deficit.
+- **The logit range \(H\)** and floor parameter in P19 control its derivative constants.
+
+For example, with fixed \(H,\rho<1\), ensuring
+\[
+\varepsilon C_1\rho^{K-1}\le C/L
+\]
+is achieved by
+\[
+K\ge
+1+\frac{\log(L\varepsilon C_1/C)}{-\log\rho},
+\]
+when the numerator is positive. This does not fix the mass leakage of Lemma 1.
+
+Also, a uniform \(H\) is an extra condition. If each readout entry has variance at most \(\sigma_Z^2\), a Gaussian tail bound and union bound give, for \(0<\delta<1\),
+\[
+\Pr\!\left(
+\max_{\ell,i,j}|\alpha Z_{\ell,ij}+b_{ij}|
+>
+\|b\|_\infty+
+|\alpha|\sigma_Z
+\sqrt{2\log(2n^2L/\delta)}
+\right)
+\le\delta.
+\]
+Thus constants depending on \(H\) cannot automatically be treated as depth-independent.
+
+### A simple uniform entry-floor certificate
+
+**Proved.** For the executed map, every output entry is at least
+\[
+\boxed{
+m_{\varepsilon,K}
+=
+\frac{\varepsilon}
+{[n(1+\varepsilon)+\varepsilon](n+\varepsilon)^{2K-2}}.
+}
+\tag{11.3}
+\]
+The first column step has numerator at least \(\varepsilon\) and denominator at most \(n(1+\varepsilon)+\varepsilon\). Thereafter each entry is below one, so every normalisation denominator is at most \(n+\varepsilon\). There are \(2K-2\) remaining normalisations. This proves (11.3).
+
+The bound is coarse, but positive uniformly over all logits. It independently obstructs a near-identity limit.
+
+### Column stochasticity versus double stochasticity
+
+**Proved.** Column stochasticity gives
+\[
+M^\top\mathbf1=\mathbf1,
+\]
+so consensus vectors are invariant. Arithmetic-mean preservation additionally requires
+\[
+M\mathbf1=\mathbf1.
+\]
+
+For a fixed primitive row-stochastic transport \(T=M^\top\), the surviving projection is \(\mathbf1\pi^\top\), where \(\pi^\top T=\pi^\top\). The R1 proof extends with this projection if all transports share it and contract its complement.
+
+For general input-dependent column-stochastic matrices, those stationary weights can change. The arithmetic-mean R1 theorem does not apply without a common-projection or averaging hypothesis.
+
+---
+
+# 12. Joint width–depth limits
+
+## Theorem 20 — Quantitative transfer of a width approximation through depth  
+**Proved.**
+
+Suppose a coupling of finite-width and infinite-width states gives errors
+\[
+e_{\ell+1}=e_\ell+h d_\ell+\eta_{\ell+1},
+\qquad
+\|d_\ell\|\le A\|e_\ell\|.
+\tag{12.1}
+\]
+
+Then
+\[
+\boxed{
+\max_{\ell\le L}\|e_\ell\|
+\le e^A\left(\|e_0\|+\sum_{\ell=1}^L\|\eta_\ell\|\right).
+}
+\tag{12.2}
+\]
+
+If instead \(\eta_\ell\) are martingale differences with
+\[
+\mathbb E\|\eta_\ell\|^2\le\sigma^2/d,
+\]
+then
+\[
+\boxed{
+\mathbb E\max_{\ell\le L}\|e_\ell\|^2
+\le
+2e^{2A}\mathbb E\|e_0\|^2+
+8e^{2A}\sigma^2L/d.
+}
+\tag{12.3}
+\]
+When \(e_0=0\), the second constant improves from \(8\) to \(4\).
+
+### Proof
+
+For (12.2), sum the recursion, take norms, and apply discrete Gronwall.
+
+For the martingale bound, let
+\[
+N_k=\sum_{j\le k}\eta_j,\qquad
+R_N=\|e_0\|+\max_{k\le N}\|N_k\|.
+\]
+For every \(k\le N\),
+\[
+\|e_k\|\le R_N+Ah\sum_{j<k}\|e_j\|.
+\]
+Pathwise induction gives
+\[
+\max_{k\le N}\|e_k\|\le e^AR_N.
+\]
+Martingale orthogonality and Doob’s inequality give
+\[
+\mathbb E\max_{k\le L}\|N_k\|^2
+\le4\mathbb E\|N_L\|^2
+\le4\sigma^2L/d.
+\]
+Use \((a+b)^2\le2a^2+2b^2\); if \(e_0=0\), that extra factor two is unnecessary. ∎
+
+### Explicit sufficient joint scalings
+
+**Proved conditional consequences.**
+
+| Uniform width-error certificate per layer | Sufficient joint scaling |
+|---|---|
+| \(\|\eta_\ell\|\le C/\sqrt d\) | \(L/\sqrt d\to0\), equivalently \(d\gg L^2\) |
+| \(\|\eta_\ell\|\le C/(L\sqrt d)\) | \(d\to\infty\) |
+| Martingale differences with variance \(\le C^2/d\) | \(d\gg L\) |
+
+The first order is sharp under its hypothesis: \(\eta_\ell=v/\sqrt d\) accumulates to \(Lv/\sqrt d\).
+
+Unconditional mean zero is insufficient for the third row. Taking one shared centred Gaussian \(G\) and \(\eta_\ell=Gv/\sqrt d\) produces variance of order \(L^2/d\).
+
+Therefore a fixed-depth width-limit theorem supplies no universal joint width–depth exponent. The needed uniform coupling or martingale estimate must come from the width theorem.
+
+---
+
+# 13. Replacing the mixer with a highway gate
+
+There are two materially different cases.
+
+## Theorem 21 — Gate on a residual write  
+**Proved.**
+
+For
+\[
+x_{\ell+1}
+=x_\ell+h\,g(\ell h,x_\ell)F(\ell h,x_\ell),
+\]
+bounded Lipschitz coefficients give, by Theorem 9,
+\[
+\boxed{x'=g(t,x)F(t,x).}
+\tag{13.1}
+\]
+
+If \(g,F\) are \(C^1\), the gate-feedback matrix is
+\[
+B_\ell=h\,F\otimes D_xg.
+\]
+Thus
+\[
+\sum_{\ell<L}\|B_\ell\|
+\le
+\sup\|F\|\,\sup\|D_xg\|.
+\]
+Its leading contribution to the variation equation is
+\[
+\boxed{
+u'=\bigl[gD_xF+F\otimes D_xg\bigr]u+f_\theta.
+}
+\tag{13.2}
+\]
+
+A constant logit multiplier \(\alpha\) inside \(g\) is compatible with this limit. The outer \(h\) controls depth accumulation.
+
+More generally, if
+\[
+x_{\ell+1}=x_\ell+h^\gamma g_LF,\qquad
+g_L=h^a\bar g
+\]
+in \(C^1\), the coherent exponent is
+\[
+\gamma+a=1.
+\]
+For centred innovations it is \(\gamma+a=\tfrac12\), subject to the stochastic qualifications in Section 10.
+
+---
+
+## Theorem 22 — Classical carry/transform highway  
+**Proved.**
+
+Consider
+\[
+x_{\ell+1}
+=(1-g_L(x_\ell))x_\ell+g_L(x_\ell)F(x_\ell).
+\]
+Take
+\[
+g_L(x)=\operatorname{sigmoid}(q(x)-\log L)
+=\frac{he^{q(x)}}{1+he^{q(x)}}.
+\]
+If \(|q|\le H\), then
+\[
+|g_L-he^q|\le h^2e^{2H},
+\qquad
+\|D_xg_L\|\le he^H\|D_xq\|.
+\]
+Therefore
+\[
+\boxed{x'=e^{q(x)}(F(x)-x).}
+\tag{13.3}
+\]
+Its Jacobian is
+\[
+\boxed{
+e^q(DF-I)+e^q(F-x)\otimes Dq.
+}
+\tag{13.4}
+\]
+
+### Proof
+
+The displayed bounds follow directly from
+\[
+\frac{he^q}{1+he^q}-he^q
+=-\frac{h^2e^{2q}}{1+he^q}
+\]
+and differentiation. Insert them into Theorem 9. Differentiate the limiting vector field to obtain (13.4). ∎
+
+For an explicit error bound, assume
+\[
+\|x_0\|\le R,\quad \|F\|\le R,\quad
+\|D_xF\|\le L_F,\quad \|D_xq\|\le D,
+\]
+with temporal Lipschitz constants \(T_F,T_q\). The discrete state stays in the radius-\(R\) ball by convexity. Define
+\[
+V_0=2Re^H,
+\]
+\[
+C=e^H(L_F+1+2RD),\qquad
+T=e^H(T_F+2RT_q).
+\]
+Then
+\[
+\boxed{
+\max_{\ell\le L}\|x_\ell-x(\ell/L)\|
+\le
+\frac{e^C}{L}
+\left[
+2Re^{2H}+\frac{T+CV_0}{2}
+\right].
+}
+\tag{13.5}
+\]
+
+For comparison, a constant gate \(g_0\in(0,1)\) and constant transform \(F=v\) give exactly
+\[
+x_\ell=v+(1-g_0)^\ell(x_0-v).
+\]
+The positive-time depth limit is the equilibrium \(v\), with an initial boundary layer.
+
+Shrinking a multiplier inside a sigmoid does not shrink the sigmoid’s output:
+\[
+\operatorname{sigmoid}(L^{-a}Z+b)\to\operatorname{sigmoid}(b).
+\]
+The \(-\log L\) bias in Theorem 22 is what supplies the required gate magnitude.
+
+---
+
+## What the scaling engine can certify
+
+**Proved consequence of the preceding results.** A sound depth-transfer theorem needs the following as explicit inputs:
+
+1. A uniform coupling and derivative bound for state-dependent readouts.
+2. A coherent-drift or martingale-innovation certificate for residual accumulation.
+3. The rate of the mixer’s **absolute stochasticity defect**, separately from its derivative.
+4. A \(C^1\) near-identity expansion, or a fast-mixing contraction with a common invariant projection.
+5. An optimiser-specific parameter-update rule, finite-step sensitivity bounds, and a noncancellation certificate for a \(\Theta(1)\) terminal response.
+6. A width approximation uniform enough in depth for any claimed joint limit.
+
+For your literal executed map, the engine should report the fixed-\(\varepsilon\) obstruction before assigning R2 exponents. For exact fast mixing it can certify a consensus limit, while flagging that pure residual-mixer learning disappears from that limit. For a regular near-identity mixer, it can certify the coherent choice
+\[
+\boxed{\beta=\gamma=1}
+\]
+with a constant inner gate, leading feedback, and uniform P18 control—provided the displayed \(C^1\), source, and optimiser hypotheses are supplied.
