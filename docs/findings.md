@@ -169,6 +169,7 @@ The 2026-10-05 frontier-replica table is stale. The trace fix of 2026-10-08 and 
 rows: a fixed norm ε the limit resolves and the engine assumed away (now reported per op), plus 14 first-step Adam-ε
 rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)).
 A feature reduction is LLN or CLT per summed dim (TP fixed); the engine's single coherence flag reads a copied centred sum as LLN over all its dims (n^0 vs n^-1/2, an upper bound) and an exactly centred one as CLT ([log](findings_log.md#2026-11-06--a-feature-reductions-coherence-is-per-summed-dim-the-engine-reads-it-for-all-of-them)).
+Onset reads step k at theta_(k-1)'s forward (a zero-init parameter zero at step 1 as its limit), not the grown one ([log](findings_log.md#2026-11-06--onset-read-every-step-at-the-grown-forward-a-zero-init-parameter-is-zero-at-step-1)).
 Onset over-predicts layer 0's step-1 attention-score change (r^0 vs TP n^-1/2) but not layer 1's; no derived condition isolates it, so the aligned upper reading stays ([log](findings_log.md#2026-11-06--onsets-step-1-attention-score-change-a-layer-0-deficit-no-derived-condition-isolates)).
 Replica runs report `Trace.fill`, but no bound yet connects it to verdict error
 ([log](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)).
@@ -482,6 +483,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Onset read every step at the grown forward; a zero-init parameter is zero at step 1](findings_log.md#2026-11-06--onset-read-every-step-at-the-grown-forward-a-zero-init-parameter-is-zero-at-step-1)
 - [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)
 - [Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed](findings_log.md#2026-11-06--under-held-selections-far-seed-trimming-cuts-nothing-it-and-the-full-mean-tier-are-removed)

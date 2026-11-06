@@ -28,7 +28,7 @@ from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import ANY
-from .solve import DerivationError, state
+from .solve import MAX_STREAM_ITERATIONS, DerivationError, forward_scales, state
 
 
 class DegenerateInit(DerivationError):
@@ -38,7 +38,8 @@ class DegenerateInit(DerivationError):
 TRANSIENT_PROPAGATION = Stated(
     "steady-state transient propagation",
     "Transient orders approximate each nonzero gradient path's propagation share by its steady-state share; "
-    "structural zeros are computed exactly.",
+    "structural zeros are computed exactly. A tensor zero at a step keeps its forward rule's finite upper bound; "
+    "a nonzero one reads a parameter still zero as its limit to zero, an upper bound where a saturation reads it.",
 )
 
 @dataclass(frozen=True)
@@ -358,6 +359,32 @@ def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: 
     return mu + (g - peak) * degree
 
 
+def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str]) -> dict[str, Mono]:
+    """Forward scales at a state: each parameter at ``now``, those in ``zero`` exactly zero. A forward scale has no
+    additive zero, so a zero parameter is read as its limit: its grown part shrunk step by step on every axis until the
+    ``live`` tensors (nonzero at the state) stop moving; the rest keep the upper bound at the steady grown part."""
+    if not zero:
+        return forward_scales(derivation, now, a)
+    steady = {p: derivation.scales[p].grown for p in zero}
+    axes = derivation.graph.scaling_axes.union(*(v.axes for v in (*derivation.forward.values(), *steady.values())))
+    shrink = Mono.from_dict(dict.fromkeys(axes, -1))
+    bound = previous = None
+    for j in range(MAX_STREAM_ITERATIONS):
+        at = {p: replace(s, grown=steady[p] + shrink * j) if p in zero else s for p, s in now.items()}
+        fwd = forward_scales(derivation, at, a)
+        bound = bound or fwd
+        if previous is not None:
+            rising = [t for t in live if not fwd[t].le(previous[t])]
+            if rising:
+                raise DerivationError(f"onset: forward of {rising} grows as the zero parameters {sorted(zero)} shrink "
+                                      "(it divides by them): no limit")
+            if all(fwd[t] == previous[t] for t in live):
+                return {t: fwd[t] if t in live else bound[t] for t in fwd}
+        previous = fwd
+    raise RuntimeError(f"onset: forward with {sorted(zero)} shrinking did not settle within {MAX_STREAM_ITERATIONS} "
+                       "steps")
+
+
 def orders(derivation, optimizer, damping: bool = True) -> Orders:
     """Stepwise orders through the fixed point; ``damping`` places eps at the training gradient's scale."""
     graph = derivation.graph
@@ -382,15 +409,21 @@ def orders(derivation, optimizer, damping: bool = True) -> Orders:
     round_limit = len(graph.tensors) + len(trained)
     grown: dict[str, Mono | None] = {p: None for p in trained}
     k = 1
+    zero_init = [p for p in trained if scales[p].sigma is None]
     while True:
         now = {p: replace(s, mu=grown[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
         scale = GradientScale.INIT if k == 1 else GradientScale.TRAINING
-        _, tensor_grad, grads = state(derivation, now, built_by(k - 1, scale))
+        before = built_by(k - 1, scale)
+        # the forward at theta_{k-1}, which reads a zero-init parameter's grown part only: what it grew so far
+        forward = (derivation.forward if all(grown[p] == scales[p].grown for p in zero_init) else
+                   _forward_at(derivation, now, before, {p for p in zero_init if grown[p] is None},
+                               {t for t in graph.tensors if on.nonzero[t] is not None and on.nonzero[t] < k}))
+        _, tensor_grad, grads = state(derivation, now, before, forward)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         update = {p: _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, grads[p], training[p],
                                  training[p].max(at_init[p]), damping) for p in trained}
         step = {p: replace(s, mu=update[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
-        change = state(derivation, step, built_by(k, GradientScale.TRAINING))[0]
+        change = state(derivation, step, built_by(k, GradientScale.TRAINING), forward)[0]
         out.grad.append(grads)
         out.update.append(update)
         out.tensor_grad.append({t: v if on.grad[t] is not None and on.grad[t] <= k else None

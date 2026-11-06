@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — Onset read every step at the grown forward; a zero-init parameter is zero at step 1
+
+Sweep F1: `onset.orders` read every step's forward at the derivation's (each zero-init parameter at its grown size,
+`LINEAR_ZERO_INIT_GROWN`), but at step k the forward is theta_(k-1)'s. On `x → W_in → relu → W_h1 (1/n init) → zero
+bias → relu → W_out` the readout's input is W_h1's alone at step 1 (n^-1/2), so TP's step-1 readout update is n^-3/2
+where onset said n^-1 (SGD and Adam). Fixed: step k reads the forward at the parameters' grown parts so far; one still
+zero is read as its limit (its grown part shrunk on every axis until the nonzero tensors settle; refused if a forward
+rises, an upper bound where a saturation reads it), a tensor still zero keeps its upper bound. The fixed point is the
+derivation's; orders now match TP on that row and stay ≥ TP on its step-1..3 rows.
+
 ## 2026-11-06 — A feature reduction's coherence is per summed dim; the engine reads it for all of them
 
 Fuzz V3: the TP limit of `feature_reduce` mapped the particles (no count factor, a centred sum's Monte Carlo residue

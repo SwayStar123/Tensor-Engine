@@ -4153,11 +4153,14 @@ def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext) -> dic
     return {name: mono_max(values) for name, values in uses.items()}
 
 
-def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions) -> tuple[dict, dict, dict]:
+def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions,
+          forward: dict[str, Mono] | None = None) -> tuple[dict, dict, dict]:
     """(change, tensor gradient, parameter gradient) scales by name of a training state of ``d``'s parameterization
     under ``a``. ``scales``: each parameter's accumulated update as its grown part, the update being taken as mu (None:
-    none; a zero-init parameter with neither is exactly zero). The init forward scales are ``d``'s (`onset.orders`)."""
-    ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=d.forward)
+    none; a zero-init parameter with neither is exactly zero). ``forward``: the state's forward scales (default
+    ``d``'s; `onset.orders` passes each step's, `forward_scales`)."""
+    forward = d.forward if forward is None else forward
+    ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=forward)
     acts = _activations(a, fwd, change)
     grad, _ = _backward(d.graph, acts, scales, ctx)
     param_grads = _param_grads(d.graph, grad, acts, ctx)
@@ -4165,6 +4168,15 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions) -> tupl
         raise DerivationError("invalid training state: " + "; ".join(ctx.issues))
     return ({t.name: mono_max(v for v in change[t].values() if v is not None) for t in d.graph.tensors.values()},
             {t.name: v for t, v in grad.items()}, param_grads)
+
+
+def forward_scales(d: Derivation, scales: dict[str, ParamScales], a: Assumptions) -> dict[str, Mono]:
+    """Forward scales by name of ``d``'s graph with its parameters at ``scales`` (a zero-init one read at its grown part,
+    `claims.LINEAR_ZERO_INIT_GROWN`), propagated by the forward rules."""
+    ctx, fwd, _, _ = _sweep(d.graph, scales, a, d.evaluated_factors)
+    if ctx.issues:
+        raise DerivationError("invalid forward state: " + "; ".join(ctx.issues))
+    return {t.name: v for t, v in fwd.items()}
 
 
 def path_change(d: Derivation, name: str, path: list[tuple[Op, int]]) -> dict[str, Mono]:
