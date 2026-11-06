@@ -179,7 +179,8 @@ H = D^{−1/2}H0, and clocks h = h_K ∈ [1/K, 1] with hK → λ ∈ [1, ∞]. I
 nondegenerate if it is tight in D([0, 1]; V) and every subsequential limit X has finite first moments and E X_t ≠ x0 and Cov X_t ≠ 0 for some
 t. Prove: (i) η = c(h/K)^{1/2} gives a nondegenerate sequence; (ii) η = c(h/K)^{1/2}·r_K gives X^K → x0 in law when
 r_K → 0, and non-tight laws when r_K → ∞. Hence lr ∝ (h·B/D)^{1/2} uniquely. Or
-refute (a counterexample λ, H0 or sequence h_K).
+refute (a counterexample λ, H0 or sequence h_K). *Answered: p16 (unverified) proves (i)–(ii), with B cancelling
+exactly; for hK → ∞ the limit SDE depends on the subsequential limit of h.*
 
 **Q2 (is the paper's momentum clock necessary?).** Fix d, a norm ‖·‖ on ℝ^d with dual ‖y‖_* = sup_{‖x‖≤1}⟨y, x⟩, and
 L, μ, R, Δ, σ*, ρ > 0 with ‖x‖_* ≤ ρ‖x‖₂ for all x. Class 𝓕_B: pairs (f, oracle) with f differentiable on ℝ^d,
@@ -193,7 +194,9 @@ d_{k+1} any element of argmin_{‖d‖≤1}⟨m_{k+1}, d⟩ (the sup below inclu
 B = T^b with 0 < b < 2/3, K = T/B (rounded), α = min{1, T^a} with a ≤ 0. (𝓕_B always holds the constant f; §8's ascent from x_0 = 0, path length R, gives every
 member g(0) = f(0) − f* with g(0)(e^{μR} − 1) ≤ √(2L·g(0))R + LR²/2.) Let E_T(a) = inf_{β ∈ (0, 1), η ∈ (0, R]} sup_{𝓕_B}
 E[f(x_K) − f*] and e(a) = liminf_T −log E_T(a)/log T. Determine e; is it maximised exactly at a = b − 2/3? (Context:
-the paper's bound does not apply here, since it needs μη ≳ log T, §8.)
+the paper's bound does not apply here, since it needs μη ≳ log T, §8.) *Answered: p17 (unverified) shows the question is
+ill-posed: the class admits a minimiser outside the ball, so e(a) = 0 for every a; SCG's α ~ T^(b−2/3) has no
+lower-bound support.*
 
 **Q3 (loss-optimal clock at fixed force, §7).** Q1′'s sign iteration with H = H0 fixed, η = c/K and the entries of
 x0 − x* iid from a law with a positive continuous density at |·| = c: show the final-loss-optimal h is
