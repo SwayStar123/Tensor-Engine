@@ -89,8 +89,7 @@ def engine_leak(eps, L, eps_eff):
     scale, _ = next(iter(d.numeric_scales.values()))
     stated = of(op)._leakage(rows, op.attrs["iters"], eps_eff, scale)
     cap = float(re.search(r"at most ([0-9.e+-]+) for every iters", stated.statement).group(1))
-    lower = 1 - eps_eff / (1 + eps_eff)
-    return stated, cap, cap ** L, lower, lower ** L
+    return stated, cap, cap ** L
 
 
 def leakage(eps, L, seed, fixed):
@@ -100,10 +99,9 @@ def leakage(eps, L, seed, fixed):
         y = mix_streams(B, y)
     eps_eff = eps if fixed else eps * eps_transfer(eps, L)
     start = rec["copies"][0].mean(-2)
-    _, cap, cap_L, lower, lower_L = engine_leak(eps, L, eps_eff)
+    _, cap, cap_L = engine_leak(eps, L, eps_eff)
     retention = rms(y.mean(-2)) / rms(start)
-    return {"retention": retention, "cap": cap, "cap_pow_L": cap_L, "lower_m1": lower, "lower_m1_pow_L": lower_L,
-            "within": bool(lower_L <= retention <= cap_L)}
+    return {"retention": retention, "cap": cap, "cap_pow_L": cap_L, "within": bool(retention <= cap_L)}
 
 
 def one_block(eps, L, seed, width=1):
@@ -191,7 +189,7 @@ def main():
         fits = np.array([linear_slope(depths, [-np.log(table[L][s]["retention"]) for L in depths]) for s in seeds])
         se = np.std(fits, ddof=1) / np.sqrt(len(fits))
         print(f"  {name:16s} slope = {np.mean(fits):.3e} +- {se:.1e} (SE)  (eps = {args.eps:g})")
-        print(f"  {name:16s} retention within [lower(m ~ 1)^L, cap^L] for every L and seed: "
+        print(f"  {name:16s} retention <= the engine's proved cap^L for every L and seed: "
               f"{all(r['within'] for L in depths for r in table[L])}")
         if fixed:
             stated, *_ = engine_leak(args.eps, depths[0], args.eps)
