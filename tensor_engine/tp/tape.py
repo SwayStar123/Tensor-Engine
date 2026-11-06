@@ -39,6 +39,18 @@ CONDITION = 1e-6    # |sum_c w_c| / sum_c |w_c| below which 1 / S amplifies roun
 ROUNDOFF = 1e-10    # |particle sum| / its root sum of squares at or below which a CLT sum is roundoff of an exact zero
 
 
+def check_regroups(graph: Graph, base: dict) -> None:
+    """Refuse base sizes under which an op that keeps its input's entries (a regroup) changes their number."""
+    from ..primitives import of
+    for op in graph.ops:
+        if op.inputs and of(op).keeps_entries(op):
+            before, after = (math.prod(base[d.name] for d in t.dims) for t in (op.inputs[0], op.output))
+            if not math.isclose(before, after):
+                raise ValueError(f"{op.output.name}: base sizes {({d.name: base[d.name] for d in op.inputs[0].dims})} "
+                                 f"hold {before} entries, but {({d.name: base[d.name] for d in op.output.dims})} "
+                                 f"hold {after}")
+
+
 class Layout:
     """Base and virtual sizes of a graph's dims. ``virtual``: particles per unit of base size of a
     width-growing dim (a virtual width ratio). A growing dim's base size is any positive real (its size is base * r, so
@@ -46,6 +58,7 @@ class Layout:
 
     def __init__(self, graph: Graph, base: dict, virtual: int):
         self.graph, self.base, self.virtual = graph, dict(base), virtual
+        check_regroups(graph, self.base)
         self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
         self.derived: dict[str, tuple[str, frozenset[str]]] = {}    # derived key (`collapsed`) -> (its source, dims)
         self._along_masks: dict[frozenset, tuple[int, int]] = {}    # summed dims -> `_masks`
