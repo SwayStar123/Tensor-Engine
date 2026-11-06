@@ -34,8 +34,12 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      its floor is master's 0.95).
    - Capped deviations are regression tripwires at held-out measured sizes, not bounds: MoE routed change
      (`route.ROUTED_POSITIONS`: its crossovers raise and lower it, so no side is derived), member change and the
-     router's Muon rank (`route.ROUTER_RANK`: `calculus.read_rank` reads the full fan-out N there and refuses the MoE
-     block), the copy deficit. The AttnRes first-step transient has one coarse cap (1.3) for every changing tensor
+     router's Muon rank (`route.ROUTER_RANK`), the copy deficit. `read_rank` would need two things to derive
+     ROUTER_RANK: (i) accept a count that shrinks along an axis, a routed member's k / N share of the uses per step
+     (it refuses the block on W_gate: "terms per step experts^-1 ... shrink along an axis"), with its floor at one
+     term; (ii) a spectral share: at the router r = min(R, b_in, b_out) = N already, the rank the engine reads, and the
+     +0.26 to +0.28 comes from where the gradient's singular values sit when R, d_model and N are comparable (Muon's
+     executed share of r, findings 2026-11-04), which no count gives. The AttnRes first-step transient has one coarse cap (1.3) for every changing tensor
      (measured +0.5 to +1.27), so its open side is barely gated. `Stated.rank_one_lift` is declared, not derived.
    - `validate.bounds` does not read train 10's derived crossover direction (`Derivation.crossover_reach`;
      tests/test_routing.py attaches it, `_crossover_bounded`). Tried at train 11 and backed out: (i) a crossover
@@ -1732,9 +1736,9 @@ IDs and minimal cases are in `results/fuzz/REPORT.md`; each line is one follow-u
     - Probe cost (PROTOCOL change log 2026-11-05): DeepSeek's derivations and probes take ≈ 55 min per coord run on 4
       CPUs, ≈ 51 of them SP's unsettled derivation; open: reuse a probe's unaffected upstream values (≈ 34%), cut a
       diverging raised sweep early, and stop an unsettled derivation sooner.
-    - Module conformance in 1a.1 keeps train 10's |error| ≤ 0.4 at 3 seeds (`coord.conformance_failures`), not
-      #113's calibrated `validate.off`: at 3 seeds its k se (t with 2 df, Bonferroni over ~270 checks) leaves every
-      check underpowered. Open: a power-ruled seed count for it (a PROTOCOL change, the user's).
+    - Module conformance in 1a.1 moves to the calibrated gate (`validate.off`, allowance 0.4) with its seed count
+      from the registered power rule at the 0.05 rate, as the low side's (decided by the user 2026-11-06; a follow-up
+      task after train 11). Until then it keeps |error| ≤ 0.4 at 3 seeds on the untrimmed slope.
     - Also open: the joint law omits the cross terms of crossovers acting multiplicatively (stated, `coord.low_side`);
       gradient rules' claim readings are not recorded as crossovers; `BaseCount` matches a claim argument by name and
       exponent.

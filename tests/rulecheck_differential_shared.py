@@ -1313,6 +1313,14 @@ def _exact_rank_unit(queries: dict) -> None:
         args = _final_evaluation(graph, Chain(Orthogonal(rank="auto")), Assumptions())
         assert any(isinstance(m, ExactRank) for _, m in args[2].update_ranks), args[2].update_ranks
         _record(args, queries)
+    # a routed linear's split delta (`linear.SPLIT_DELTA`: coherent and own update parts) at an exact rank, per channel
+    graph = routed_linear_graph()
+    scales = rules.ParamScales(Mono.of(width=Fraction(-1, 2)), Mono.of(batch=Fraction(-1, 3)), Mono())
+    for rank in (ExactRank(Mono.of(width=1)), ExactRank(Mono())):
+        a = Assumptions(update_alignment="flat", update_ranks=(("W", rank),))
+        for channel in ("shared", "local"):
+            queries.update(_direct_query(graph, "linear", "delta", [Mono.of(width=Fraction(-1, 4))], dxs=[None],
+                                         p=scales, assumptions=a, channel=channel))
 
 
 def _frontier_mix_unit(queries: dict) -> None:
