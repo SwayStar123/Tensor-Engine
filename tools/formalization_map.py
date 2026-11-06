@@ -481,6 +481,7 @@ ASSUMPTION_DISPOSITIONS = {
     "readout entries": "conditional modelling approximation, known to fail — the Gaussian entry law applied to readout tensors (softmax minus one-hot); stated so fractions there are flagged",
     "rounding position": "conditional modelling approximation — the stochastic-rounding position is uniform in the many-ulp limit of a continuous step law",
     "batch-coupled statistics": "conditional modelling assumption — a statistic over the batch couples the examples; neither the backward's shared parts nor the per-example reading of the batch rules (cross-example covariances O(1/B)) is proved",
+    "in-batch scores": "conditional modelling assumption — a contraction across the batch read as one sequence of the batch's examples at the traced batch size; width and depth rules only, batch and duration rules refused (`sde.parameter_schedules`)",
     "slice maximality unchecked": "conditional modelling assumption — a sliced parameter that cannot be split is read as maximal for every row slice; only its binding slice is certified",
     "row-block spectra comparable": "conditional modelling assumption, not proved: a row-coupled step over slices of one gradient scale shares itself evenly; unequal slices are bracketed or derived (`parts.row_block_steps`, measured in tests/test_fused_slices.py)",
     "row-block step unchecked": "conditional modelling assumption — an unsplit sliced parameter's slice gradients are unknown, so its step is read at the rule for every slice; split ones are checked",

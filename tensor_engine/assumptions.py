@@ -705,6 +705,13 @@ BATCH_COUPLED_STATISTICS = Stated(
     "per-example gradients, at leading order in B only (O(1/B) cross-example covariances, an O(1/(B positions)) shift "
     "of the loss)")
 
+IN_BATCH_SCORES = Stated(
+    "in-batch scores",
+    "a contraction across the batch (e.g. CLIP's in-batch logits) reads the batch's examples as the positions of one "
+    "sequence, at the traced batch size: width and depth rules hold at a fixed batch. Each example's scores read every "
+    "other example at O(1), so batch and duration rules, which read the step as a mean of independent per-example "
+    "gradients, are not derived")
+
 
 # stated by `precision.accumulation`
 MEAN_INDEPENDENT_ROUNDING = Stated(

@@ -1,4 +1,10 @@
 # Done
+- **Non-token physical layouts (task 80 C, 2026-11-06).** A per-channel gain on NHWC / NCHW (ConvNeXt's layer scale,
+  timm's `.mul(gamma.reshape(1, -1, 1, 1))`) executes on its channel axis; `torch.stack` is `cat` of unsqueezes; a
+  product with a zero table (`zeros_like` state) is an exact zero; `.t()` / `.T` / transpose plus matmul of two
+  (batch, F) towers are in-batch scores (`IN_BATCH_SCORES`: the batch read as one sequence at its traced size, batch
+  rules refused); Swin's window partition / reverse executes the rows it merges into the batch; `x[..., k]` on a
+  feature axis is `unbind`; `table[index]` is a gathered lookup.
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
   hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
   the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations
