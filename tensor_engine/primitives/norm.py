@@ -246,10 +246,15 @@ class Norm(Primitive):
 
     def eps_moment(self, op, ins):
         # a clamp at eps binds where ||x||^2 ~ eps^2: the same exponent test as an added eps (both are constants)
-        if not op.attrs.get("default_eps") and op.attrs.get("eps", 1e-12) == 0:
+        eps = op.attrs["eps"]               # the traced dtype's machine eps where it is the default
+        if not op.attrs.get("default_eps") and eps == 0:
             return None
-        moment = ins[0] * 2                 # the second moment; an L2 norm sums it over its dims
-        return moment + op.attrs["over"].size if op.attrs.get("norm_kind", "rms") == "l2" else moment
+        eps = eps * eps if op.attrs.get("clamp") else eps
+        moment, over = ins[0] * 2, op.attrs["over"]       # the second moment; an L2 norm sums it over its dims
+        if op.attrs.get("norm_kind", "rms") != "l2":
+            return moment, eps
+        sizes = [e.base_size if isinstance(e, Dim) else None for e in over.extents]
+        return moment + over.size, None if None in sizes else eps * over.groups / math.prod(sizes)
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; gains are deterministic
