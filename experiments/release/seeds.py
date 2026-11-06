@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from .coord import DECAY, PILOT_SEEDS, POWER, TOLERANCE, n_fits, on_gpu, test_level
+from .coord import DECAY, PILOT_SEEDS, POWER, TOLERANCE, lack_of_fit_threshold, n_fits, on_gpu, test_level
 
 
 def power(a, spread, seeds, level):
@@ -35,10 +35,12 @@ def decay_shift(fit):
 
 def decay_power(fit, seeds, level):
     """The probability that the low-side lack-of-fit F fails at ``seeds`` seeds a row on its pilot law times n^-DECAY:
-    the noncentral F of noncentrality seeds `decay_shift` (the pilot's law and noise plugged in, normality the
-    approximation). The t-test on a may fire too, so detection is at least this."""
-    df_fit, df_pure = fit["F_df"][0], (seeds - 1) * len(fit["ratios"])
-    return float(stats.ncf.sf(stats.f.isf(level, df_fit, df_pure), df_fit, df_pure, seeds * decay_shift(fit)))
+    the noncentral F of noncentrality seeds `decay_shift` past `coord.lack_of_fit_threshold` at the null's seeds
+    |b|^2 / noise (the pilot's law, noise and remainder plugged in, normality the approximation). The t-test on a may
+    fire too, so detection is at least this."""
+    df = fit["F_df"][0], (seeds - 1) * len(fit["ratios"])
+    threshold = lack_of_fit_threshold(level, df, seeds * fit["remainder"] / fit["noise"])
+    return float(stats.ncf.sf(threshold, *df, seeds * decay_shift(fit)))
 
 
 def margin_power(spread, seeds, level, one_sided):
@@ -55,9 +57,10 @@ def seed_count(rows, level):
     reaches POWER at ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`), with each
     fit's a, spread and powers; None, with the reasons, where the pilot cannot support it). The effect and spread are
     the pilot's a and its per-seed standard deviation. A pilot row undetermined other than as reported, with a <= 0
-    or a non-finite a or spread, or whose law the decay cannot be told from (`decay_shift` not positive and finite)
-    leaves the count undetermined. Each effect records whether its row failed in the pilot (the slope check, the
-    lack-of-fit F)."""
+    or a non-finite a or spread, or whose law the decay cannot be told from (`decay_shift` not positive and finite, or
+    its |e|^2 within the stated remainder bound |b|^2, `coord.mix_remainder`: both noncentralities grow with the
+    seeds, so no count reaches POWER) leaves the count undetermined. Each effect records whether its row failed in
+    the pilot (the slope check, the lack-of-fit F)."""
     reasons = [f"{row['arm']} {row['quantity']} {row['tensor']}: undetermined: {row['undetermined']}"
                for row in rows if row["undetermined"] and not row["reported"]]
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
@@ -69,6 +72,10 @@ def seed_count(rows, level):
     reasons += [f"{e['arm']} {e['quantity']} {e['tensor']}: its law curve or n^-{DECAY} decay gives the lack-of-fit F "
                 f"no shift ({shift}): the F cannot see the decay" for e in effects
                 if not ((shift := decay_shift(e["fit"])) is not None and 0 < shift < math.inf)]
+    reasons += [f"{e['arm']} {e['quantity']} {e['tensor']}: the stated remainder bound hides the n^-{DECAY} decay: "
+                f"|e|^2 = {seen:.3g} <= |b|^2 = {e['fit']['remainder']:.3g}" for e in effects
+                if (shift := decay_shift(e["fit"])) and 0 < shift < math.inf
+                and (seen := shift * e["fit"]["noise"]) <= e["fit"]["remainder"]]
     if reasons or not fits:
         return None, reasons or ["the pilot has no low-side fit"]
 
