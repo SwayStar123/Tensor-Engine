@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from .assumptions import BATCH_COUPLED_STATISTICS, MOVING_BETA_STEP_BOUND, Choice, Stated
 from .calculus import (SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer, ResponseScope, Transform,
                        TransformRuleData, transform_rule_data)
-from .claims import (SDE_BETA_CLOCK, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
+from .claims import (SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
                      SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
                      SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .exponents import Mono
@@ -126,10 +126,9 @@ CENTRED_RESPONSE_LAW = Stated(
 )
 BETA_CLOCK_KEPT = Stated(
     "beta clock kept",
-    "Each 1 - beta transfers by its clock's factor r'/r (r the clock monomial at the new and base sizes): the clock is "
-    "kept to first order in 1 - beta and heavy ball's gain 1/(1 - beta) exactly; the exact clock-keeping form "
-    "beta^(r'/r) (claim sde_beta_clock; pro answer p15 eq. 4.1, unverified) differs at O(1 - beta). No identity "
-    "proves keeping the clock optimal.",
+    "Convention: each 1 - beta transfers by its clock's factor r'/r, keeping heavy ball's gain 1/(1 - beta) exactly "
+    "and the memory rate -log beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) (pro answer p15 "
+    "eq. 4.1, unverified) would keep the rate exactly instead. No identity proves either optimal.",
     consequence=("sde_beta_clock",),
 )
 HYBRID_LIMIT = Stated(
@@ -512,9 +511,6 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         if (declared == Mono()) != (default == Mono()):
             raise ValueError(f"memory_clocks: {moment}-moment clock {declared} contradicts {memory.value} memory "
                              f"(a fixed clock is exactly O(1), a slow or hybrid one scales)")
-        if declared == H * declared.get("batch") and declared.get("batch") < 0:
-            raise ValueError(f"memory_clocks: {moment}-moment clock {declared} has a gap growing with the horizon, "
-                             "which saturates at 1 - beta = O(1) instead of following its power")
     orders = clocks.orders
     if memory is MemoryClass.HYBRID and not data.second_moment_normalised:
         raise ValueError(f"second_moment_normalised: transform {name} has no running second moment")
@@ -522,20 +518,21 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     tokens = D + exposure.scale
     horizon = batch - tokens
     # each clock is read at this parameter's effective batch and duration
-    beta1, beta2 = (
-        SDE_BETA_CLOCK.exponent(clock=clock + exposure.scale * (clock.get("batch") + clock.get("tokens")))[0]
-        for clock in (clocks.first, clocks.second))
+    beta1, beta2 = (clock + exposure.scale * (clock.get("batch") + clock.get("tokens"))
+                    for clock in (clocks.first, clocks.second))
     steps = SDE_STEPS.exponent(tokens=tokens, batch=batch)[0]
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
     a, b, dominance, moment_error = scale.moments(
         batch=batch, tokens=tokens, require_first=memory is not MemoryClass.FIXED)
-    assumptions = [ISO_HORIZON, dominance, BETA_CLOCK_KEPT,
+    assumptions = [ISO_HORIZON, dominance,
                    Stated("optimizer memory class",
                           f"The transform declares {memory.value} memory; its clocks' gap orders in D/B are first "
                           f"{orders[0].value}, second {orders[1].value} (pro answer p15 §4.1, unverified).")]
     if scale.regime_change:
         assumptions.append(FORGETTING_CONDITION)
     second_moves = beta2 != Mono()
+    if beta1 != Mono() or second_moves:
+        assumptions.append(BETA_CLOCK_KEPT)
     equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1]
     if data.second_moment_normalised and second_moves and not equal_betas:
         assumptions.append(MOVING_BETA_STEP_BOUND)      # the O(1) step with a moving b2 is proved for b1 = b2 only
@@ -547,14 +544,14 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                                               fixed=memory is MemoryClass.FIXED)
     if eps_response is EpsilonResponse.UNDETERMINED:
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
-    beyond = [moment for moment, order in zip(("first", "second"), orders) if order is GapOrder.BEYOND]
-    if beyond and not moment_error:
-        moment_error = (f"transform {name}: the {' and '.join(beyond)}-moment clock outlasts the run (gap order above 1 "
-                        "in D/B), so init and bias correction decide its state, not the declared memory's limit (pro "
-                        "answer p15 §4.1, Lemma 3, unverified)")
+    # a clock outlasting the run averages the run's steps (`_averaging`); only an uncorrected running second moment
+    # (whichever beta it runs on) is then set by its zero init, V ~ (D/B)^(1-a) E g^2, which b does not read
+    uncorrected = data.second_moment_normalised and not data.second_moment_bias_corrected
+    if uncorrected and GapOrder.BEYOND in orders and not moment_error:
+        moment_error = (f"transform {name}: its uncorrected running second moment under a clock outlasting the run "
+                        "(gap order above 1 in D/B) is set by its zero init (pro answer p15 Lemma 3, unverified)")
     if custom_clocks and not declared_response and not moment_error:
-        moment_error = (f"transform {name}: nonstandard memory clocks (first {orders[0].value}, second "
-                        f"{orders[1].value}) require a declared response and covariance")
+        moment_error = f"transform {name}: nonstandard memory clocks require a declared response and covariance"
     biased_drift = None
     explicitly_undetermined = (memory is MemoryClass.FIXED and
                                scale.stationary_response is StationaryResponse.UNDETERMINED)

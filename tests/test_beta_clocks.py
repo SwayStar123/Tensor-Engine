@@ -1,16 +1,19 @@
 """Beta clocks: a declared clock's gap order in the horizon K = D/B (pro answer p15 §4.1, unverified) classifies it;
-the memory class stays the declared choice, and a clock outlasting the run is refused."""
+the memory class stays the declared choice. A clock outlasting the run is refused only on an uncorrected running
+second moment."""
 from fractions import Fraction
 
 import pytest
 import torch
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.calculus import Chain, Elementwise, GapOrder, Identity, MemoryClass, MemoryClocks, transform_rule_data
+from tensor_engine.calculus import (Chain, Elementwise, GapOrder, Identity, MemoryClass, MemoryClocks, Orthogonal,
+                                    gap_order, transform_rule_data)
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import TrainingScale, Undetermined, schedule
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.update_norms import PostSecondMoment
 
 H = Mono.of(batch=1, tokens=-1)
 RANGES = (("batch", 16, 64), ("tokens", 4096, 16384))
@@ -45,24 +48,48 @@ def test_the_declared_class_is_reported_with_the_clocks_gap_orders():
     assert not isinstance(result.lr, Undetermined)      # a fast clock derives under a declared response
 
 
-@pytest.mark.parametrize("clocks, moments", [(MemoryClocks(H * 2, H), "first"), (MemoryClocks(H, H * Fraction(3, 2)),
-                                                                                  "second")], ids=str)
-def test_a_clock_outlasting_the_run_is_refused_with_its_reason(clocks, moments):
-    result = schedule(transform_rule_data(Elementwise(), memory_clocks=clocks), _scale(**DECLARED))
+@pytest.mark.parametrize("clocks", [MemoryClocks(H * 2, H), MemoryClocks(H, H * Fraction(3, 2))], ids=str)
+def test_a_clock_outlasting_the_run_derives_as_the_slow_clock_when_bias_corrected(clocks):
+    """p15 Lemma 3 (unverified): a > 1 has a = 1's grade; bias correction reads the state."""
+    data = transform_rule_data(Elementwise(), memory_clocks=clocks)
+    assert data.second_moment_bias_corrected
+    result = schedule(data, _scale(**DECLARED))
+    slow = schedule(transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(H, H)), _scale(**DECLARED))
+    assert (result.lr, result.update) == (slow.lr, slow.update)
+    assert GapOrder.BEYOND.value in next(item for item in result.assumes if item.name == "optimizer memory class").statement
+
+
+@pytest.mark.parametrize("clocks", [MemoryClocks(H * 2, H), MemoryClocks(H, H * 2)], ids=str)
+def test_an_uncorrected_second_moment_under_a_clock_outlasting_the_run_is_refused(clocks):
+    """AdaMuon's V runs on beta1, uncorrected: either clock beyond the horizon leaves it set by its zero init."""
+    transform = PostSecondMoment(inner=Orthogonal(memory_class="slow"), beta=None)
+    assert transform.second_moment_normalised and not transform.second_moment_bias_corrected
+    result = schedule(transform_rule_data(transform, memory_clocks=clocks), _scale(**DECLARED))
     assert isinstance(result.lr, Undetermined)
-    assert f"{moments}-moment clock outlasts the run" in result.lr.reason
-    assert "init and bias correction" in result.lr.reason
+    assert "uncorrected running second moment under a clock outlasting the run" in result.lr.reason
     assert (result.one_minus_beta1, result.one_minus_beta2) == (clocks.first, clocks.second)
+    derived = schedule(transform_rule_data(transform, memory_clocks=MemoryClocks(H, H)), _scale(**DECLARED))
+    assert not isinstance(derived.lr, Undetermined)
 
 
-def test_a_gap_growing_with_the_horizon_is_refused():
-    with pytest.raises(ValueError, match="gap growing with the horizon"):
-        schedule(transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(H * -1, H)), _scale(**DECLARED))
+@pytest.mark.parametrize("clock", [H * -1, Mono.of(batch=-2, tokens=2)], ids=str)
+def test_a_gap_growing_along_the_run_is_refused(clock):
+    with pytest.raises(ValueError, match="a gap must not grow along the run's path"):
+        gap_order(clock)
+    with pytest.raises(ValueError, match="a gap must not grow along the run's path"):
+        schedule(transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(clock, H)), _scale(**DECLARED))
+
+
+def test_the_beta_clock_convention_is_stated_only_where_a_clock_moves():
+    def kept(transform):
+        return "beta clock kept" in {item.name for item in schedule(transform, _scale(**DECLARED)).assumes}
+    assert kept(Elementwise())
+    assert not kept(Elementwise(memory_class="fixed"))
 
 
 def test_an_examples_clock_moves_each_gap_by_the_batch_ratio():
-    """Memory kept in examples, 1 - beta ~ B (p15 §4.1): B' = 8 B moves each gap by 8 (to first order in 1 - beta,
-    claim sde_beta_clock: the exact form is beta^8)."""
+    """Memory kept in examples, 1 - beta ~ B (p15 §4.1): B' = 8 B moves each gap by 8 (the linear convention, not
+    beta^8)."""
     batch = Mono.of(batch=1)
     optimizer = Chain(Elementwise(), memory_clocks=MemoryClocks(batch, batch))
     graph = mlp(biases=False)

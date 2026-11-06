@@ -574,6 +574,7 @@ class PostSecondMoment(Wrapper):
     inner_unit_rows: bool = False   # set by `resolved`: the inner's rows have fixed norms (`Transform.unit_rows`)
     normalises_after_filter = True
     second_moment_normalised = True
+    second_moment_bias_corrected = False    # uncorrected, as published
     centred_response = False
     weight_relative = False         # the division removes a weight-relative inner's scale
     spectral = False                # D Q is not U f(S) V^T

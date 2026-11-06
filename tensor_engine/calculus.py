@@ -263,14 +263,17 @@ class GapOrder(Choice):
     FIXED = "fixed"                             # a = 0: O(1) steps
     FAST = "fast relative to the horizon"       # 0 < a < 1: K^a steps
     SLOW = "slow"                               # a = 1: K steps, retained in the t = k/K limit
-    BEYOND = "beyond the horizon"               # a > 1: longer than the run; init and bias correction decide the state
-    OFF_HORIZON = "off the horizon"             # no power of K (memory kept in examples, B^p): no gap order
+    BEYOND = "beyond the horizon"               # a > 1: longer than the run; init and bias correction set its state
+    OFF_HORIZON = "off the horizon"             # not a power of D/B (e.g. memory kept in examples, B^p)
 
 
 def gap_order(clock: Mono) -> GapOrder:
     a = clock.get("batch")
     if clock != Mono.of(batch=1, tokens=-1) * a:
         return GapOrder.OFF_HORIZON
+    if a < 0:
+        raise ValueError(f"memory_clocks: clock {clock} grows its gap 1 - beta along the run's path D/B, so the gap "
+                         "saturates at O(1) instead of following its power (a gap must not grow along the run's path)")
     return GapOrder.FIXED if a == 0 else GapOrder.FAST if a < 1 else GapOrder.SLOW if a == 1 else GapOrder.BEYOND
 
 
@@ -369,6 +372,10 @@ class TransformRuleData:
     def bias_corrected(self) -> bool:
         return self.transform.bias_corrected
 
+    @property
+    def second_moment_bias_corrected(self) -> bool:
+        return self.transform.second_moment_bias_corrected
+
     def __str__(self):
         return str(self.transform)
 
@@ -402,6 +409,7 @@ class Transform:
     uses = ()               # (ParamNorm, ...): the uses' norms a step in their max is taken in (`dual.Dual`)
     entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
     bias_corrected = False  # the executed first moment is divided by its filter's partial sum (`momentum_filter`)
+    second_moment_bias_corrected = False    # its running second moment, if any, is divided by 1 - beta^t
     # a stock torch optimizer given the param group's lr, eps, betas and weight decay reproduces the step (SGD, Adam,
     # Lion: `Rule.plain_step`, codegen); not one with settings or state of its own (AdEMAMix, MARS, Muon, ...)
     plain_step = False
@@ -653,6 +661,7 @@ class Wrapper(Transform):
     executable = _inner("executable")
     entrywise = _inner("entrywise")
     bias_corrected = _inner("bias_corrected")
+    second_moment_bias_corrected = _inner("second_moment_bias_corrected")
     normalises_after_filter = _inner("normalises_after_filter")
     weight_relative = _inner("weight_relative")
     second_moment_normalised = _inner("second_moment_normalised")
@@ -1074,6 +1083,10 @@ class Elementwise(Transform):
 
     @property
     def second_moment_normalised(self):
+        return self.damped
+
+    @property
+    def second_moment_bias_corrected(self):
         return self.damped
 
     @property
@@ -1976,6 +1989,7 @@ class Kronecker(Transform):
 
     spectral = True
     second_moment_normalised = True
+    second_moment_bias_corrected = True
     keeps_sign = True       # each block's G times its own (lambda + eps)^-(e_left + e_right) > 0
 
     def __post_init__(self):
@@ -2170,6 +2184,7 @@ class Rotated(Transform):
     memory_class: MemoryClass = MemoryClass.SLOW
     bias_corrected = True
     second_moment_normalised = True
+    second_moment_bias_corrected = True
 
     def __post_init__(self):
         try:
@@ -2389,6 +2404,11 @@ class Grafted(Transform):
     @property
     def second_moment_normalised(self):
         return self.norm.second_moment_normalised or self.direction.second_moment_normalised
+
+    @property
+    def second_moment_bias_corrected(self):
+        return all(part.second_moment_bias_corrected for part in (self.norm, self.direction)
+                   if part.second_moment_normalised)
 
     @property
     def damping(self):

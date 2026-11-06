@@ -232,13 +232,13 @@ def test_declared_post_filter_response_gives_middle_memory_closed_form():
 
 def test_nonstandard_clocks_need_a_declared_response():
     h = Mono.of(batch=1, tokens=-1)
-    delta = h * Fraction(1, 2)
+    delta = h * 2
     base = Elementwise()
     data = _clock_data(base, MemoryClass.SLOW, MemoryClocks(delta, delta))
     missing = schedule(data, ranged(Mono.of(tokens="-1/2")))
     assert missing.one_minus_beta1 == delta
     assert isinstance(missing.lr, Undetermined)
-    assert base.name in missing.lr.reason and "fast relative to the horizon" in missing.lr.reason
+    assert base.name in missing.lr.reason
     m = h * Fraction(1, 4)
     declared = schedule(data, ranged(Mono.of(tokens="-1/2"), stationary_mean_response=m,
                                      integrated_covariance=m * 2 - h))
@@ -343,9 +343,9 @@ def test_gradient_coupled_l2_reaches_parameterized_rule_and_groups():
 
 def test_declared_clocks_reach_the_rendered_betas():
     """Declared memory clocks are the rule's beta clocks, and `param_groups` renders them: 4x the tokens at a fixed
-    batch (h = 1/4) gives 1 - beta1 = 0.2 h^(1/2) and 1 - beta2 = 0.4 h^(3/4)."""
+    batch (h = 1/4) gives 1 - beta1 = 0.2 h^(1/2) and 1 - beta2 = 0.4 h^2."""
     h = Mono.of(batch=1, tokens=-1)
-    clocks = MemoryClocks(h * Fraction(1, 2), h * Fraction(3, 4))
+    clocks = MemoryClocks(h * Fraction(1, 2), h * 2)
     optimizer = Chain(Elementwise(), memory_clocks=clocks)
     graph = mlp(biases=False)
     training = ranged(Mono.of(tokens=-1), stationary_mean_response=Mono(), integrated_covariance=-h)
@@ -355,7 +355,7 @@ def test_declared_clocks_reach_the_rendered_betas():
                           {"width": 1, "batch": 1, "tokens": 4}, 1.0,
                           optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_betas=(0.8, 0.6),
                           base_weight_decay=0.0)
-    assert groups[0]["betas"] == pytest.approx((0.9, 1 - 0.4 * 0.25 ** 0.75))
+    assert groups[0]["betas"] == pytest.approx((0.9, 0.975))
 
 
 def test_gradient_coupled_l2_one_step_is_gauge_invariant():
@@ -890,19 +890,18 @@ def test_step_rms_undetermined():
     # no fixed-memory matching with the mean dominant: lr and step both undetermined, with the same reason
     exps = schedule(Elementwise(memory_class="fixed"), MEAN)
     assert isinstance(exps.update, Undetermined) and exps.update == exps.lr
-    # a first clock (B/D)^2 outlasts the run: init and bias correction decide its state, so it is refused even with a
-    # declared response
+    # the bias-corrected first moment averages max(1 - beta, 1/steps): a first clock (B/D)^2, slower than the run,
+    # still averages only the run's D/B steps, so its noise is -B/2 + (B - D)/2 = -D/2 (as the default clock B/D)
     declared = dict(stationary_mean_response=HALF, integrated_covariance=Mono())
     slow = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT * 2, DRIFT))
     slow_scale = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges, mean_noise_ratio=0.5, **declared)
     exps = schedule(slow, slow_scale)
-    assert isinstance(exps.lr, Undetermined) and "first-moment clock outlasts the run" in exps.lr.reason
+    assert (exps.lr, exps.update) == (HALF, DRIFT)
+    assert FILTERED_RMS in exps.assumes        # the step RMS rests on its stated model where it is derived
     # a clock (B/D)^(1/2), faster than the run: noise -B/2 + (B - D)/4 = -B/4 - D/4, above the mean D^-1/2 at the
     # base, so step = lr - B/4 - D/4 + B/2
     fast = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT / 2, DRIFT))
-    exps = schedule(fast, slow_scale)
-    assert exps.update == Mono.of(batch="3/4", tokens="-3/4")
-    assert FILTERED_RMS in exps.assumes        # the step RMS rests on its stated model where it is derived
+    assert schedule(fast, slow_scale).update == Mono.of(batch="3/4", tokens="-3/4")
     # a clock 1/B is not a power of B/D: with constants dropped it compares with 1/steps only up to Theta(1)
     other = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(batch=-1), DRIFT))
     exps = schedule(other, slow_scale)
@@ -983,8 +982,9 @@ DECLARED = dict(stationary_mean_response=HALF, integrated_covariance=Mono())
     (Elementwise(memory_class="hybrid"), {}, 0, 100.0),       # the mean branch (fixed first clock): output 0
     (transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT / 2, DRIFT)), DECLARED, Fraction(1, 2), 0.01),
     (Elementwise(), {}, 1, 0.01),
+    (transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT * 2, DRIFT)), DECLARED, 2, 0.01),
     (Identity(), {}, 1, 0.01),          # heavy ball: the filter's partial sum, output B^-1 D^1/2
-], ids=["adam_fixed", "adam_hybrid_mean", "adam_faster", "adam_slow", "heavy_ball_slow"])
+], ids=["adam_fixed", "adam_hybrid_mean", "adam_faster", "adam_slow", "adam_slower", "heavy_ball_slow"])
 def test_first_moment_step_rms_executed(data, extra, power, mean, one_thread):
     # the shipped `execute` of the transform, run for the k = D/B steps of each (B, D) on gradients of mean `mean` D^-1/2 plus
     # noise of variance 1/B, first clock 1 - beta1 = (B/D)^power (0.1 when fixed). Its last step over lr is the

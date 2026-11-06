@@ -247,22 +247,13 @@ SDE_FILTER_PARTIAL_SUM = Claim(
 
 SDE_BETA_CLOCK = Claim(
     name="sde_beta_clock",
-    used_by="sde.schedule (each beta's rate exponent is its declared clock, read at the parameter's exposure)",
-    statement=("A beta whose rate -log beta is lam r for a clock monomial r keeps that clock at another size exactly "
-               "by beta' = beta^(r' / r): exp(-lam r') = exp(-lam r)^(r' / r). For r = K^-a, K = D/B, this is pro "
-               "answer p15's eq. 4.1, beta_K' = beta_K^((K / K')^a); for memory kept in examples, r = B, it is "
-               "beta_B' = beta_B^(B' / B). The shipped rendering (torch_bridge.param_groups) instead scales 1 - beta "
-               "by r' / r: the clock to first order in 1 - beta, heavy ball's gain 1 / (1 - beta) exactly. The "
-               "identity says which clock is kept, not that keeping it is optimal. Exponent reading: rate = clock "
-               "(the exponents of -log beta and of 1 - beta coincide while the gap does not grow)."),
-    terms=((("clock", F(1)),),),
+    used_by=("sde.BETA_CLOCK_KEPT (a beta's memory rate -log beta follows its clock 1 - beta, which "
+             "torch_bridge.param_groups transfers)"),
+    statement=("Lean: for 0 < beta < 1, 1 - beta <= -log beta <= (1 - beta) / beta, so the rate -log beta and the "
+               "clock 1 - beta agree within a factor 1/beta."),
+    terms=(),
     lean_identity="""
-(∀ (lam r r' : ℝ), 0 < r → Real.exp (-lam * r') = Real.exp (-lam * r) ^ (r' / r)) ∧
-(∀ (lam a K K' : ℝ), 0 < K → 0 < K' →
-  Real.exp (-lam * K' ^ (-a)) = Real.exp (-lam * K ^ (-a)) ^ ((K / K') ^ a))
-""",
-    lean_scaling="""
-∀ (N c : ℝ), 0 < N → N ^ c = N ^ ({c0_clock} * c)
+∀ (β : ℝ), 0 < β → β < 1 → 1 - β ≤ -Real.log β ∧ -Real.log β ≤ (1 - β) / β
 """,
 )
 

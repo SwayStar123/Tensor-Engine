@@ -235,19 +235,13 @@ theorem sde_filter_partial_sum_scaling_holds : sde_filter_partial_sum_scaling :=
   ring
 
 theorem sde_beta_clock_identity_holds : sde_beta_clock_identity := by
-  refine ⟨fun lam r r' hr => ?_, fun lam a K K' hK hK' => ?_⟩
-  · rw [← Real.exp_mul]
-    congr 1
-    field_simp
-  · have h1 : 0 < K ^ a := Real.rpow_pos_of_pos hK a
-    have h2 : 0 < K' ^ a := Real.rpow_pos_of_pos hK' a
-    rw [← Real.exp_mul, Real.div_rpow hK.le hK'.le, Real.rpow_neg hK.le, Real.rpow_neg hK'.le]
-    congr 1
-    field_simp
-
-theorem sde_beta_clock_scaling_holds : sde_beta_clock_scaling := by
-  intro N c _
-  rw [one_mul]
+  intro β h0 h1
+  have hdiv : (1 - β) / β = β⁻¹ - 1 := by
+    rw [sub_div, div_self h0.ne', one_div]
+  refine ⟨?_, ?_⟩
+  · linarith [Real.log_le_sub_one_of_pos h0]
+  · rw [hdiv]
+    linarith [Real.one_sub_inv_le_log_of_pos h0]
 
 theorem sde_filtered_noise_identity_holds : sde_filtered_noise_identity := by
   intro β k h0 h1 hk

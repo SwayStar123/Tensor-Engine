@@ -5,8 +5,9 @@
   each transform's step and damped quantities over its states (`grades.py`); `sde` derives its moment split and the
   dominant-eps reading from them, Newton-Schulz recorded literally.
 - **Beta clocks (task 79 item 3, 2026-11-06).** A declared clock's gap order in D/B (`GapOrder`: fixed, fast, slow,
-  beyond, off horizon) is reported beside the declared memory class; a clock outlasting the run is refused. Claim
-  `sde_beta_clock` (p15 eq. 4.1, proved in Lean); the rendering stays linear in 1 - beta (findings 2026-11-06).
+  beyond, off horizon) is reported beside the declared memory class; a gap growing along the run is rejected, and a
+  clock outlasting the run is refused only on an uncorrected running second moment. The rendering stays linear in
+  1 - beta, a stated convention (claim `sde_beta_clock`: -log beta within 1/beta of 1 - beta; findings 2026-11-06).
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
   hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
   the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations
