@@ -113,7 +113,8 @@ contraction queries.
 ## All new primitives
 
 - **Tensor Programs limits.** Done (T12, every registered primitive has one; `tests/test_tp_primitives.py`).
-- **Lean rule-model constructors.** And the rulecheck differential for the new kinds.
+- **Lean rule-model constructors.** Done for the new kinds (done.md "P0.8.1 (2026-10-10/11)"); open: their soundness
+  proofs (above) and an executable `Ops` for route (`docs/formalization.md` "L2 — frontier primitives").
 - **Isolated numerical cases.** For the kinds in `tests/test_conformance.py::WITHOUT_OWN_CASE`; each variant must
   contain one target op, vary every rule-read branch (including linear initialization/reuse, all norm kinds and
   reshape slices), retain target input gradients by graph edge, and beat an empirical null without expected-failure

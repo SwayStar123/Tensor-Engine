@@ -451,10 +451,13 @@ three. By area:
 - **UpdateNorms:** the RMS of a full-rank orthogonal matrix; the Sinkhorn-balanced update's unit rows, diagonal
   form and rank-one sign; QK-Clip's exact bound.
 
-Not done:
-- executable `Ops` / `OpsReal` for the new kinds, and Lean-vs-torch differential tests;
-- rule-model constructors in `Rules/`, so the rulecheck differential covers the new kinds;
-- the new kinds' Tensor Programs limits.
+Since done (`docs/done.md`):
+- executable `Ops` with Lean-vs-torch differentials for the delta-rule scan, Sinkhorn projection and hyper-residual
+  mixing ("P0.8.1 frontier executable ops", 2026-10-11), and for pool and depth_read (`Ops/ConvexRead.lean`,
+  `tests/test_lean_differential_attention.py`, task 72); route has no executable `Ops` yet;
+- rule-model constructors for the new kinds ("P0.8.1 (2026-10-10/11)", "P0.8.1 partial (2026-10-08)"); their soundness
+  proofs remain open (todo P0.8.1);
+- every primitive's Tensor Programs limit (T12, "Tensor Programs limits for every primitive").
 
 ## L1 — solver
 - [x] Desiderata pruning: generated certificates replay every indexed rewrite against separately supplied generated
