@@ -10,6 +10,7 @@ import shutil
 import tarfile
 
 from . import analyze
+from . import paired
 from . import sweep
 from .coord import ARMS, QUANTITIES, UNSOUND_REPORTED, on_gpu
 from .data import Order
@@ -228,6 +229,58 @@ def _parity(parity_rows, reference):
     return ("PASS" if analyze.measured_loss(parity_rows[0], "test_loss") < reference["test_loss"] else "FAIL"), ""
 
 
+def _combine(statuses, bad):
+    """One gate from its per-architecture statuses: FAIL beats MISSING beats ``bad`` beats PASS."""
+    for status in ("FAIL", "MISSING", bad):
+        if status in statuses:
+            return status
+    return "PASS"
+
+
+def _target_gates(runs, targets):
+    """Gates 2.3 and 2.4 as ((status, detail), (status, detail)): the paired tests at each architecture's Δ and seed
+    count n, on seeds 1..n. An architecture without Δ or n fails both; one without P runs, or with a compared arm's
+    seeds absent, is missing."""
+    sp_diverged = any(    # every seed-1 point of tuned SP's target grid reported, all diverged: no baseline (FAIL, not a vacuous pass)
+        not targets[arch]["tuned sp"]
+        and len({
+            row["log2_lr"] for row in runs
+            if row.get("stage") == "T" and row["arch"] == arch and row["seed"] == 1
+            and analyze.target_arm(row) == "tuned sp" and row.get("diverged") is not None
+        }) == sweep.TARGET_SP_POINTS
+        for arch in targets
+    )
+    transfer, beta = [], []
+    details = {"transfer": [], "beta": []}
+    for arch, arms in targets.items():
+        if not any(row.get("stage") == "P" and row.get("arch") == arch for row in runs):
+            transfer.append("MISSING")
+            beta.append("MISSING")
+            continue
+        try:
+            delta, count = analyze.arch_tolerance(runs, arch), analyze.arch_seed_count(runs, arch)
+        except ValueError as error:
+            transfer.append("FAIL")
+            beta.append("FAIL")
+            for notes in details.values():
+                notes.append(str(error))
+            continue
+        engine, sp, control = (analyze.first_seeds(arms[label], count) for label in ("engine", "tuned sp", "beta control"))
+        for gate, statuses, reference, name, failure in (
+            ("transfer", transfer, sp, "tuned SP", "FAIL"), ("beta", beta, control, "β control", "FLAG")
+        ):
+            if engine is None or reference is None:
+                statuses.append("MISSING")
+                continue
+            statuses.append("PASS" if paired.non_inferior(engine, reference, delta) else failure)
+            details[gate].append(f"{arch} Engine vs {name}, seeds 1..{count}: {analyze.paired_report(engine, reference, delta)}")
+    notes = {gate: "".join(f"; {note}" for note in items) for gate, items in details.items()}
+    return (
+        ("FAIL" if sp_diverged else _combine(transfer, "FAIL"), notes["transfer"]),
+        (_combine(beta, "FLAG"), notes["beta"]),
+    )
+
+
 def _stage2(runs, root):
     duplicate = len(runs) != len(
         {
@@ -343,28 +396,7 @@ def _stage2(runs, root):
             )
         )
     targets = {arch: analyze.target_losses(runs, arch) for arch in ("llama", "deepseek")}
-    transfer = "MISSING"
-    sp_diverged = any(    # every seed-1 point of tuned SP's target grid reported, all diverged: no baseline (FAIL, not a vacuous pass)
-        not targets[arch]["tuned sp"]
-        and len({
-            row["log2_lr"] for row in runs
-            if row.get("stage") == "T" and row["arch"] == arch and row["seed"] == 1
-            and analyze.target_arm(row) == "tuned sp" and row.get("diverged") is not None
-        }) == sweep.TARGET_SP_POINTS
-        for arch in targets
-    )
-    if sp_diverged:
-        transfer = "FAIL"
-    elif all(len(arms["engine"]) == len(arms["tuned sp"]) == 3 for arms in targets.values()):
-        passed = all(analyze.within_seed_noise(arms["engine"], arms["tuned sp"], one_sided=True) for arms in targets.values())
-        transfer = "PASS" if passed else "FAIL"
-    beta, beta_detail = "MISSING", ""
-    if all(len(arms["engine"]) == 3 and arms["beta control"] for arms in targets.values()):
-        gaps = {arch: analyze.beta_control_gap(arms["engine"], arms["beta control"]) for arch, arms in targets.items()}
-        beta = "FLAG" if any(flagged for _, _, flagged in gaps.values()) else "PASS"
-        beta_detail = ": " + "; ".join(
-            f"{arch} control - engine {gap:+.4g} (engine range {spread:.4g})" for arch, (gap, spread, _) in gaps.items()
-        )
+    (transfer, transfer_detail), (beta, beta_detail) = _target_gates(runs, targets)
     parity_rows = [row for row in runs if row.get("stage") == "parity"]
     reference = root / "gpt2_reference.json"
     parity, parity_detail = "MISSING", ""
@@ -417,10 +449,16 @@ def _stage2(runs, root):
             gate21,
         ),
         ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),
-        ("2.3 transfer", "Engine within larger three-seed range", transfer),
+        (
+            "2.3 transfer",
+            "Engine not worse than tuned SP by Δ (paired one-sided t at 0.05, seeds 1..n); Δ and n per architecture from P"
+            + transfer_detail,
+            transfer,
+        ),
         (
             "2.4 beta control",
-            "control better than the engine by more than its seed range is flagged to the user before MEDIUM" + beta_detail,
+            "the β control better than the Engine (Engine not non-inferior to it by Δ) is flagged to the user before MEDIUM"
+            + beta_detail,
             beta,
         ),
         ("2.5 stability", "finite neighbour seeds and interior minima", stability),

@@ -35,6 +35,9 @@ TAIL = (
 )
 
 
+STAGE_SCRIPT = {"small": "stage2.sh", "medium": "stage3.sh"}
+
+
 def load_rows(root: Path) -> list[dict]:
     rows = []
     for path in (root / "runs").glob("*/final.json"):
@@ -72,6 +75,21 @@ def expected(due: Due, variant: str, root: Path) -> list[dict]:
         if rows[0].get("scan_role") != role:
             return []
     return rows
+
+
+def unaccepted_counts(root: Path, variant: str):
+    """The stop reason while ``root/ACCEPT_SEEDS`` does not hold exactly the derived seed counts, else None: the target
+    phase's runs and budget follow them, and they can be large."""
+    counts = sweep.seed_counts(variant, root / "runs")
+    wanted = "".join(f"{arch} {count}\n" for arch, count in counts.items())
+    path = root / "ACCEPT_SEEDS"
+    if path.exists() and path.read_text().split() == wanted.split():
+        return None
+    accept = f"printf '{wanted}' > {path}".replace("\n", "\\n")
+    return (
+        f"target: the derived paired seed counts ({', '.join(f'{arch} {count}' for arch, count in counts.items())}) set its runs "
+        f"and the budget and need your approval: accept them with: {accept}, then rerun {STAGE_SCRIPT[variant]} --retry"
+    )
 
 
 def phases(variant: str, rows: list[dict]):
@@ -131,6 +149,8 @@ def decide(root: Path, variant: str, active_jobs=(), retry=False) -> tuple[str, 
                     f"{due.key}: missing run {missing[0]} after submitted arrays ended (fix the cause, then advance.sh --retry)",
                     [],
                 )
+        if due.key == "target" and (unaccepted := unaccepted_counts(root, variant)):
+            return "failed", due, unaccepted, []
         return "submit", due, f"{due.key}: {len(missing)} runs due", []
     return "complete", None, "all phases complete", []
 

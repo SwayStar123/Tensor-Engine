@@ -19,7 +19,7 @@ from experiments.release import (
 )
 from experiments.release.data import Order
 from experiments.release.train import digest, main as train_main
-from tests.release_fixtures import write_planted
+from tests.release_fixtures import planted_optimum, write_planted
 from tests.test_release_train import _tiny_config, _write_data
 
 pytestmark = pytest.mark.usefixtures("one_thread")    # tiny models: intra-op threads only add contention
@@ -261,28 +261,16 @@ def test_identity_requires_embedded_fields_and_distinguishes_beta_control():
         analyze.ExperimentIdentity.from_row({**config, "gauge": "unit", "config": config})
 
 
-def test_analysis_math_and_claim():
+def test_analysis_math():
     assert analyze.parabola_optimum([-1, 0, 1], [4, 1, 2]) == pytest.approx(0.25)
     for ys in ([1, 2, 3], [3, 2, 1], [4, 1, math.inf], [math.inf, 1, 2]):    # an edge minimum or a diverged neighbour
         with pytest.raises(ValueError, match="lacks a finite interior minimum"):
             analyze.parabola_optimum([-1, 0, 1], ys)
     assert analyze.drift_slope([2, 4, 8], [1, 1.5, 2]) == pytest.approx(0.5)
-    assert analyze.claim_verdict([1, 1.2, 1.1], [1.1, 1.2, 1.15])["matches"]
-    assert not analyze.claim_verdict([2, 2.1, 2.05], [1, 1.1, 1.05])["matches"]
-    assert not analyze.claim_verdict([0.5, 0.5, 0.5], [1, 1.1, 1.05])["matches"]    # the claim is two-sided
-
-
-@pytest.mark.parametrize("engine, sp, one_sided, two_sided", [
-    ([1.0, 1.1, 1.2], [1.05, 1.1, 1.15], True, True),
-    ([0.5, 0.5, 0.5], [1.0, 1.1, 1.2], True, False),    # far better: only the one-sided bound holds
-    ([2.0, 2.1, 2.2], [1.0, 1.1, 1.2], False, False),
-    ([math.inf, 0.5, 0.5], [3.0, 3.1, 3.2], False, False),    # one diverged Engine seed: inf - finite
-    ([3.0, 3.1, 3.2], [math.inf, 0.5, 0.5], True, False),    # one diverged SP seed: finite - inf
-    ([math.inf, 0.5, 0.5], [math.inf, 0.5, 0.5], False, False),    # inf - inf is undefined
-])
-def test_within_seed_noise_sidedness_and_divergence(engine, sp, one_sided, two_sided):
-    assert analyze.within_seed_noise(engine, sp, one_sided=True) is one_sided
-    assert analyze.within_seed_noise(engine, sp, one_sided=False) is two_sided
+    assert analyze.curvature([-1, 0, 1], [4, 1, 2]) == pytest.approx(4)    # 2a of 2x² - x + 1
+    assert analyze.curvature([-3, -1, 0, 1, 3], [9, 4, 1, 2, 9]) == pytest.approx(4)    # only best ± 1 is fitted
+    with pytest.raises(ValueError, match="lacks a finite interior minimum"):
+        analyze.curvature([-1, 0, 1], [1, 2, 3])
 
 
 def test_gpt2_zero_checkpoint_loss():
@@ -847,10 +835,13 @@ def test_exact_llama_grid_and_target_matrices(tmp_path, variant, dw, target):
                         "finished": True,
                     }
                 )
-        for arm, lr in (("sp", -10), ("mup", -10), ("engine", -8)):
-            config = sweep.base_config(variant, "P", arch, arm, 512, depth, lr, 1)
-            config["name"] = sweep.run_name(config)
-            results.append({**config, "val_loss": 1, "finished": True})
+        for arm, best in (("sp", -10), ("mup", -10), ("engine", -8)):
+            for lr in (best - 0.5, best, best + 0.5):    # P at its best ± 1 with the seeds' spread (the seed count's input)
+                for seed in (1, 2, 3):
+                    config = sweep.base_config(variant, "P", arch, arm, 512, depth, lr, seed)
+                    config["name"] = sweep.run_name(config)
+                    loss = 1 + 0.2 * (lr - best) ** 2 + 0.004 * (seed - 2)
+                    results.append({**config, "val_loss": loss, "finished": True})
     for row in results:
         _write_run(tmp_path, row)
     target_rows = [
@@ -881,8 +872,10 @@ def test_exact_llama_grid_and_target_matrices(tmp_path, variant, dw, target):
         ("T", "llama", "sp", *target, target_tokens, center + offset, 1)
         for offset in (-1, -0.5, 0, 0.5, 1)
     }
+    count = sweep.seed_counts(variant, tmp_path / "runs")["llama"]
+    assert count >= 2
     expected_target |= {
-        ("T", "llama", "engine", *target, target_tokens, -8, seed) for seed in (1, 2, 3)
+        ("T", "llama", "engine", *target, target_tokens, -8, seed) for seed in range(1, count + 1)
     }
     expected_target |= {
         ("T", "llama", "sp", *target, target_tokens, -10, 1),
@@ -919,16 +912,27 @@ def _run_dir(root, **fields):
     return match
 
 
+def _counts(root):
+    return sweep.seed_counts("small", root / "runs")
+
+
 def _rewrite_target(root, label, seed, **fields):
-    """Overwrite one target run per architecture; tuned SP's are the seeds at its best seed-1 grid point."""
+    """Overwrite one target run per architecture (where it exists); tuned SP's are the seeds at its best seed-1 grid
+    point."""
     for arch in ("llama", "deepseek"):
         rows = [row for row in analyze.load_runs(root) if row["stage"] == "T" and row["arch"] == arch]
         arm = [row for row in rows if analyze.target_arm(row) == label]
         if label == "tuned sp":
             arm = analyze.best_point(arm)
-        (row,) = [row for row in arm if row["seed"] == seed]
-        path = row["path"] / "final.json"
-        path.write_text(json.dumps({**json.loads(path.read_text()), **fields}))
+        for row in [row for row in arm if row["seed"] == seed]:
+            path = row["path"] / "final.json"
+            path.write_text(json.dumps({**json.loads(path.read_text()), **fields}))
+
+
+def _rewrite_arm(root, label, loss):
+    """Every seed of one target arm: test loss ``loss(seed)``."""
+    for seed in range(1, max(_counts(root).values()) + 1):
+        _rewrite_target(root, label, seed, test_loss=loss(seed))
 
 
 DIVERGED = {"test_loss": None, "val_loss": None, "diverged": 40, "finished": False}    # as train.py writes it
@@ -967,42 +971,105 @@ def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path):
     assert any(r.get("name") == row["name"] for r in analyze.load_runs(tmp_path))
 
 
-def test_gate_2_3_compares_engine_with_tuned_sps_best_point_seeds(tmp_path):
+def _sp(seed):
+    """Tuned SP's test loss: a seed spread of 0.05 per seed (init and data order), shared by every paired arm."""
+    return 1.0 + 0.05 * seed
+
+
+def _delta(root):
+    rows = analyze.load_runs(root)
+    return min(analyze.arch_tolerance(rows, arch) for arch in ("llama", "deepseek"))
+
+
+def test_gate_2_3_compares_engine_with_tuned_sps_best_point_seeds_at_the_derived_count(tmp_path):
     _stage2_fixture(tmp_path)
-    for arch in ("llama", "deepseek"):
+    for arch, count in _counts(tmp_path).items():
         rows = [row for row in analyze.load_runs(tmp_path) if row["stage"] == "T" and row["arch"] == arch]
         assert sorted(analyze.target_arm(row) for row in rows) == sorted(
-            ["engine"] * 3 + ["tuned sp"] * 7 + ["beta control", "sp-transfer", "mup-transfer"]
+            ["engine"] * count + ["beta control"] * count + ["tuned sp"] * (sweep.TARGET_SP_POINTS + count - 1)
+            + ["sp-transfer", "mup-transfer"]
         )
         assert all(row["transfer_source"] in ("", "proxy") for row in rows)
-    for seed, loss in zip((1, 2, 3), (1.0, 1.01, 1.02)):
-        _rewrite_target(tmp_path, "engine", seed, test_loss=loss + 0.01)    # worse, but within the 0.02 range
-        _rewrite_target(tmp_path, "tuned sp", seed, test_loss=loss)
+    delta = _delta(tmp_path)
+    _rewrite_arm(tmp_path, "tuned sp", _sp)
+    _rewrite_arm(tmp_path, "engine", lambda seed: _sp(seed) + delta / 2)    # worse, but by less than Δ on every seed
     assert _gate_status("2", tmp_path, "2.3") == "PASS"
-    assert _gate_status("2", tmp_path, "2.4") == "PASS"
-    for seed in (1, 2, 3):
-        _rewrite_target(tmp_path, "engine", seed, test_loss=1.05)
-    assert _gate_status("2", tmp_path, "2.3") == "FAIL"
-    for seed in (1, 2, 3):
-        _rewrite_target(tmp_path, "engine", seed, test_loss=0.5)    # far better than SP: passes the one-sided criterion
+    _rewrite_arm(tmp_path, "engine", lambda seed: _sp(seed) + 2 * delta)    # worse by 2Δ on every seed
+    assert _gate_status("2", tmp_path, "2.3") == "FAIL"    # whatever the seed spread: it is shared, the differences are exact
+    _rewrite_arm(tmp_path, "engine", lambda seed: _sp(seed) + delta / 2 + (-1) ** seed * 2 * delta)
+    assert _gate_status("2", tmp_path, "2.3") == "FAIL"    # the same mean gap, noisy differences: its upper bound passes Δ
+    _rewrite_arm(tmp_path, "engine", lambda seed: _sp(seed) - 1.0)    # far better than SP
     assert _gate_status("2", tmp_path, "2.3") == "PASS"
+    summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
+    for arch, count in _counts(tmp_path).items():
+        assert f"{arch} Engine vs tuned SP, seeds 1..{count}: gap -1" in summary
 
 
-def test_gate_2_4_flags_a_control_better_than_the_engine_by_more_than_its_seed_range(tmp_path):
+def test_gate_2_4_flags_a_control_better_than_the_engine_by_delta(tmp_path):
     _stage2_fixture(tmp_path)
-    for seed, loss in zip((1, 2, 3), (1.0, 1.01, 1.02)):
-        _rewrite_target(tmp_path, "engine", seed, test_loss=loss)    # mean 1.01, range 0.02
-    _rewrite_target(tmp_path, "beta control", 1, test_loss=0.995)    # better by 0.015: within the range
+    delta = _delta(tmp_path)
+    _rewrite_arm(tmp_path, "engine", _sp)
+    _rewrite_arm(tmp_path, "beta control", lambda seed: _sp(seed) - delta / 2)    # better by less than Δ
     assert _gate_status("2", tmp_path, "2.4") == "PASS"
-    _rewrite_target(tmp_path, "beta control", 1, test_loss=0.985)    # better by 0.025
+    _rewrite_arm(tmp_path, "beta control", lambda seed: _sp(seed) - 2 * delta)    # better by 2Δ
     assert _gate_status("2", tmp_path, "2.4") == "FLAG"
-    detail = (collect.collect("2", tmp_path) / "summary.md").read_text()
-    assert "llama control - engine -0.025 (engine range 0.02)" in detail
-    _rewrite_target(tmp_path, "beta control", 1, test_loss=2.0)    # a worse control is never flagged
+    summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
+    llama = _counts(tmp_path)["llama"]
+    assert f"llama Engine vs β control, seeds 1..{llama}: gap +0.0" in summary
+    _rewrite_arm(tmp_path, "beta control", lambda seed: _sp(seed) + 1.0)    # a worse control is never flagged
     assert _gate_status("2", tmp_path, "2.4") == "PASS"
-    _rewrite_target(tmp_path, "engine", 3, **DIVERGED)    # an engine seed that diverged: any finite control is better
-    _rewrite_target(tmp_path, "beta control", 1, test_loss=2.0)
+    _rewrite_target(tmp_path, "engine", 3, **DIVERGED)    # an engine seed that diverged: flagged whatever the control does
     assert _gate_status("2", tmp_path, "2.4") == "FLAG"
+    _rewrite_target(tmp_path, "beta control", 3, **DIVERGED)    # both diverged: undefined, so not shown non-inferior
+    assert _gate_status("2", tmp_path, "2.4") == "FLAG"
+
+
+def test_gate_2_4_does_not_flag_a_control_that_diverged_at_a_seed(tmp_path):
+    _stage2_fixture(tmp_path)
+    delta = _delta(tmp_path)
+    _rewrite_arm(tmp_path, "engine", _sp)
+    _rewrite_arm(tmp_path, "beta control", lambda seed: _sp(seed) - 2 * delta)
+    assert _gate_status("2", tmp_path, "2.4") == "FLAG"
+    _rewrite_target(tmp_path, "beta control", 3, **DIVERGED)    # the engine trained where the control did not
+    assert _gate_status("2", tmp_path, "2.4") == "PASS"
+
+
+def test_gates_2_3_and_2_4_wait_for_every_seed_of_each_compared_arm(tmp_path):
+    _stage2_fixture(tmp_path)
+    count = _counts(tmp_path)["llama"]
+    shape = {"stage": "T", "arch": "llama", "seed": count, "engine_hold_betas": True}
+    control = _run_dir(tmp_path, **shape, arm="engine") / "final.json"
+    saved = control.read_text()
+    control.unlink()
+    assert _gate_status("2", tmp_path, "2.4") == "MISSING"
+    assert _gate_status("2", tmp_path, "2.3") == "PASS"    # the control is not compared by 2.3
+    control.write_text(saved)
+    engine = _run_dir(tmp_path, stage="T", arch="llama", arm="engine", seed=count, engine_hold_betas=False) / "final.json"
+    engine.unlink()
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["MISSING", "MISSING"]
+
+
+def test_gates_2_3_and_2_4_fail_naming_the_reason_when_delta_or_the_seed_count_is_undetermined(tmp_path):
+    _stage2_fixture(tmp_path)
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["PASS", "PASS"]
+    _set_val_loss(    # no seed spread at P's llama curves: no count
+        tmp_path,
+        lambda row: row["stage"] == "P" and row["arch"] == "llama",
+        lambda row: 1 + 0.2 * (row["log2_lr"] - planted_optimum(row)) ** 2,
+    )
+    summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["FAIL", "FAIL"]
+    assert "llama has no seed count" in summary
+    _set_val_loss(    # Engine's P minimum at a grid edge: no κ̂, so no Δ
+        tmp_path,
+        lambda row: row["stage"] == "P" and row["arch"] == "llama" and row["arm"] == "engine",
+        lambda row: row["log2_lr"],
+    )
+    summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["FAIL", "FAIL"]
+    assert "llama has no tolerance" in summary
+    with pytest.raises(ValueError, match="llama has no tolerance"):
+        sweep.generate("small", "T", "target", tmp_path / "runs")    # and no target phase
 
 
 def test_gate_2_3_fails_when_tuned_sp_diverged_at_every_seed_1_grid_point(tmp_path):
@@ -1067,26 +1134,23 @@ def test_gate_2_5_also_requires_the_seed_averaged_minimum_to_be_interior(tmp_pat
     assert _gate_status("2", tmp_path, "2.5") == "FAIL"    # the seed-1 anchor is interior, the averaged minimum is the edge
 
 
-def test_beta_control_gap_with_infinite_losses():
-    inf = math.inf
-    assert analyze.beta_control_gap([1.0, 1.0, inf], [5.0])[2]
-    assert not analyze.beta_control_gap([1.0, 1.1, 1.2], [inf])[2]
-    assert not analyze.beta_control_gap([inf, inf, inf], [inf])[2]
-
-
 def test_gate_2_3_counts_a_diverged_seed_as_infinite(tmp_path):
     _stage2_fixture(tmp_path)
-    for seed in (1, 2, 3):
-        _rewrite_target(tmp_path, "engine", seed, test_loss=0.5)
-        _rewrite_target(tmp_path, "tuned sp", seed, test_loss=3.0 + seed / 10)
+    count = _counts(tmp_path)["llama"]
+    _rewrite_arm(tmp_path, "engine", lambda seed: 0.5)
+    _rewrite_arm(tmp_path, "tuned sp", lambda seed: 3.0 + seed / 10)
     _rewrite_target(tmp_path, "engine", 1, **DIVERGED)
     assert _gate_status("2", tmp_path, "2.3") == "FAIL"    # not MISSING: a diverged seed is a result
     collect.collect("2", tmp_path)
     summary = (tmp_path / "collect" / "2" / "summary.md").read_text()
     assert "- `T-llama-engine-" in summary.split("## Diverged runs")[1]
     assert "## Failed runs" not in summary
+    assert f"llama Engine vs tuned SP, seeds 1..{count}: a diverged seed" in summary
     _rewrite_target(tmp_path, "tuned sp", 2, **DIVERGED)
-    assert _gate_status("2", tmp_path, "2.3") == "FAIL"    # both diverged: inf - inf
+    assert _gate_status("2", tmp_path, "2.3") == "FAIL"    # both diverged (different seeds, or the same: nan)
+    _rewrite_target(tmp_path, "engine", 2, **DIVERGED)
+    assert _gate_status("2", tmp_path, "2.3") == "FAIL"
+    _rewrite_target(tmp_path, "engine", 2, test_loss=0.5, val_loss=1.0, diverged=None, finished=True)
     _rewrite_target(tmp_path, "engine", 1, test_loss=0.5, val_loss=1.0, diverged=None, finished=True)
     assert _gate_status("2", tmp_path, "2.3") == "PASS"    # only SP diverged
 
@@ -1184,6 +1248,10 @@ def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots):
     analysis = tmp_path / "analysis" / "small"
     tuning = (analysis / "gates.md").read_text().split("Tuning GPU-hours:")[1]
     assert float(next(line for line in tuning.splitlines() if line.startswith("- llama engine")).split(": ")[1]) > 0
+    results = (analysis / "gates.md").read_text().split("Tuning GPU-hours:")[0]
+    for arch, count in sweep.seed_counts("small", tmp_path / "runs").items():
+        line = next(line for line in results.splitlines() if line.startswith(f"- {arch} Engine vs tuned SP"))
+        assert f"seeds 1..{count}: gap " in line and "90% interval [" in line and line.endswith("not worse by Δ: yes.")
     assert (analysis / "transfer.md").read_text().startswith("# Transfer")
     assert (analysis / "exploratory.md").read_text().startswith("# Exploratory")
     for arch in ("llama", "deepseek"):

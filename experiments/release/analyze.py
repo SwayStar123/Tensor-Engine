@@ -10,6 +10,7 @@ import math
 from pathlib import Path
 import numpy as np
 
+from . import paired
 from . import sweep
 
 
@@ -102,14 +103,20 @@ def target_arm(row):
     raise ValueError(f"unexpected target run {row['name']}")
 
 
+def seed_losses(rows, field="val_loss"):
+    """{seed: loss} of one arm's runs, one run per seed."""
+    return {row["seed"]: measured_loss(row, field) for row in rows}
+
+
 def target_losses(rows, arch):
-    """Test losses per PROTOCOL target arm of the finished or diverged runs; tuned SP is its best point's seeds."""
+    """Test losses {seed: loss} per PROTOCOL target arm of the finished or diverged runs; tuned SP is its best point's
+    seeds."""
     arms = {label: [] for label in ("engine", "tuned sp", "sp-transfer", "mup-transfer", "beta control")}
     for row in rows:
         if row.get("stage") == "T" and row.get("arch") == arch and (row.get("finished") is True or row.get("diverged") is not None):
             arms[target_arm(row)].append(row)
     arms["tuned sp"] = best_point(arms["tuned sp"])    # none when its grid diverged everywhere (collect: 2.3 FAIL)
-    return {label: [measured_loss(row, "test_loss") for row in values] for label, values in arms.items()}
+    return {label: seed_losses(values, "test_loss") for label, values in arms.items()}
 
 
 def plot_landscapes(rows, output):
@@ -148,42 +155,100 @@ def interior_minimum(ys):
     return i
 
 
-def parabola_optimum(xs, ys):
+def parabola_fit(xs, ys):
+    """The best ± 1 parabola ax² + bx + c of a curve: its minimum's index, a and b."""
     i = interior_minimum(ys)
     if i is None:
         raise ValueError("the curve lacks a finite interior minimum")
     a, b, _ = np.polyfit(np.asarray(xs[i - 1 : i + 2]), np.asarray(ys[i - 1 : i + 2]), 2)
-    return float(-b / (2 * a)) if a > 0 else float(xs[i])    # a flat top: the grid point
+    return i, float(a), float(b)
+
+
+def parabola_optimum(xs, ys):
+    i, a, b = parabola_fit(xs, ys)
+    return -b / (2 * a) if a > 0 else float(xs[i])    # a flat top: the grid point
+
+
+def curvature(xs, ys):
+    """κ = 2a of the best ± 1 parabola: the loss curvature in nats per octave²."""
+    return 2 * parabola_fit(xs, ys)[1]
 
 
 def drift_slope(sizes, optima):
     return float(np.polyfit(np.log2(sizes), optima, 1)[0])
 
 
-def within_seed_noise(losses, reference, one_sided):
-    """The 3-seed mean gap to ``reference`` is within the larger of the two 3-seed ranges; one-sided bounds only a
-    worse ``losses``. A diverged seed is inf: inf - finite fails, finite - inf passes one-sided, inf - inf fails."""
-    gap = sum(losses) / len(losses) - sum(reference) / len(reference)
-    spread = max(max(values) - min(values) for values in (losses, reference))
-    if one_sided:
-        return gap == -math.inf or (math.isfinite(gap) and gap <= spread)
-    return math.isfinite(gap) and abs(gap) <= spread
+def proxy_curve(rows, arch, arm):
+    """P's val loss {log2 lr: {seed: loss}} of one arm (μP gauge)."""
+    curve = {}
+    for row in rows:
+        if row.get("stage") == "P" and row.get("arch") == arch and row.get("arm") == arm:
+            curve.setdefault(row["log2_lr"], {})[row["seed"]] = measured_loss(row)
+    if not curve:
+        raise ValueError(f"no P runs of {arch} {arm}")
+    return curve
 
 
-def beta_control_gap(engine, control):
-    """Control minus the engine's 3-seed mean, the engine's seed range, and whether the control is better by more than it."""
-    gap = sum(control) / len(control) - sum(engine) / len(engine)
-    spread = max(engine) - min(engine)
-    return gap, spread, gap == -math.inf or (math.isfinite(gap) and -gap > spread)
+def first_seeds(losses, count):
+    """``losses`` at seeds 1..count (the registered seeds of a comparison), None while one is missing."""
+    seeds = range(1, count + 1)
+    return {seed: losses[seed] for seed in seeds} if all(seed in losses for seed in seeds) else None
 
 
-def claim_verdict(engine, sp):
-    return {
-        "gap": float(np.mean(engine) - np.mean(sp)),
-        "matches": within_seed_noise(engine, sp, one_sided=False),
-        "engine_range": float(np.ptp(engine)),
-        "sp_range": float(np.ptp(sp)),
-    }
+def arch_tolerance(rows, arch):
+    """The architecture's Δ = κ̂h²/8, κ̂ from the seed-averaged curve of P's Engine; ValueError when it has none."""
+    curve = proxy_curve(rows, arch, "engine")
+    xs = sorted(curve)
+    try:
+        kappa = curvature(xs, [float(np.mean(list(curve[x].values()))) for x in xs])
+    except ValueError as error:
+        raise ValueError(f"{arch} has no tolerance: P's Engine curve {error}") from error
+    delta = paired.tolerance(kappa)
+    if delta is None:
+        raise ValueError(f"{arch} has no tolerance: P's Engine curvature is {kappa:.4g} (not positive)")
+    return delta
+
+
+def arm_spread(rows, arch, arm):
+    """σ̂: the across-seed sd of P's val loss, pooled over the seed-1 best point and its two neighbours."""
+    curve = proxy_curve(rows, arch, arm)
+    xs = sorted(curve)
+    anchor = best_lr([row for row in rows if row.get("stage") == "P" and row.get("arch") == arch and row.get("arm") == arm])
+    if anchor is None:
+        raise ValueError(f"{arch} {arm}: no seed-1 P run")
+    index = xs.index(anchor)
+    if not 0 < index < len(xs) - 1:
+        raise ValueError(f"{arch} {arm}: P's seed-1 best point is a grid edge")
+    seeds = set(sweep.PROTOCOL["seeds"])
+    variances = []
+    for x in xs[index - 1 : index + 2]:
+        if set(curve[x]) < seeds or not all(math.isfinite(loss) for loss in curve[x].values()):
+            raise ValueError(f"{arch} {arm}: P at log2 lr {x} lacks finite losses of seeds {sorted(seeds)}")
+        variances.append(float(np.var(list(curve[x].values()), ddof=1)))
+    return math.sqrt(sum(variances) / len(variances))
+
+
+def arch_seed_count(rows, arch):
+    """The power rule's seed count of the architecture's paired comparisons; ValueError when it has none."""
+    delta = arch_tolerance(rows, arch)
+    spread = math.sqrt(2) * max(arm_spread(rows, arch, arm) for arm in ("engine", "sp"))    # the per-seed difference's sd
+    try:
+        return paired.seed_count(delta, spread)
+    except ValueError as error:
+        raise ValueError(f"{arch} has no seed count: {error}") from error
+
+
+def paired_report(losses, reference, delta):
+    """One line: the paired mean gap, its 90% interval, Δ and the two verdicts."""
+    d = paired.differences(losses, reference)
+    gap = (
+        "a diverged seed" if not all(math.isfinite(x) for x in d)
+        else "gap {:+.4g}, 90% interval [{:.4g}, {:.4g}]".format(sum(d) / len(d), *paired.interval(d))
+    )
+    return (
+        f"{gap}; Δ {delta:.4g}; matches: {'yes' if paired.equivalent(losses, reference, delta) else 'no'}; "
+        f"not worse by Δ: {'yes' if paired.non_inferior(losses, reference, delta) else 'no'}"
+    )
 
 
 def tuning_gpu_hours(rows):
@@ -241,16 +306,20 @@ def main(argv=None):
     lines = ["# Transfer", ""]
     for arch, arms in targets.items():
         lines.extend(
-            f"- {arch} {label}: {np.mean(values):.6g} [{min(values):.6g}, {max(values):.6g}]"
+            f"- {arch} {label}: mean {np.mean(list(values.values())):.6g} over {len(values)} seeds"
             for label, values in arms.items() if values
         )
     (out / "transfer.md").write_text("\n".join(lines) + "\n")
     target_lines = ["# Gates", "", "## Target results", ""]
     for arch, arms in targets.items():
-        engine, sp = arms["engine"], arms["tuned sp"]
-        if len(engine) == len(sp) == 3:
-            verdict = claim_verdict(engine, sp)
-            target_lines.append(f"- {arch}: Engine mean {np.mean(engine):.6g}, range {np.ptp(engine):.6g}; tuned SP mean {np.mean(sp):.6g}, range {np.ptp(sp):.6g}; gap {verdict['gap']:.6g}; decision {'match' if verdict['matches'] else 'does not match'}.")
+        try:
+            delta, count = arch_tolerance(rows, arch), arch_seed_count(rows, arch)
+        except ValueError as error:
+            target_lines.append(f"- {arch}: undetermined: {error}.")
+            continue
+        engine, sp = first_seeds(arms["engine"], count), first_seeds(arms["tuned sp"], count)
+        if engine and sp:
+            target_lines.append(f"- {arch} Engine vs tuned SP, seeds 1..{count}: {paired_report(engine, sp, delta)}.")
     target_lines += ["", "Tuning GPU-hours:"]
     target_lines += [
         f"- {arch} {arm}: {hours:.6g}" for (arch, arm), hours in sorted(tuning_gpu_hours(rows).items())
@@ -271,13 +340,18 @@ def main(argv=None):
             if shifts:
                 lines.append(f"- {gauge} role shifts (octaves): " + ", ".join(f"{role}={value:.6g}" for role, value in sorted(shifts.items())))
                 lines.append(f"- {gauge} H1 sum: {sum(abs(value) for value in shifts.values()):.6g}")
-        for gauge in ("mup", "unit"):
-            own = [measured_loss(r, "test_loss") for r in exploratory if r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == "own"]
-            for source in ("llama-zero", "llama-retuned"):
-                runs = [r for r in exploratory if r.get("stage") == "X" and r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == source]
-                transferred = [measured_loss(r, "test_loss") for r in best_point(runs)]
-                if len(own) == len(transferred) == 3:
-                    lines.append(f"- {gauge} {source}: gap {np.mean(transferred) - np.mean(own):.6g}; own range {np.ptp(own):.6g}; transfer range {np.ptp(transferred):.6g}.")
+        try:
+            delta, count = arch_tolerance(rows, "deepseek"), arch_seed_count(rows, "deepseek")
+        except ValueError as error:
+            lines.append(f"- transfer gaps undetermined: {error}.")
+        else:
+            for gauge in ("mup", "unit"):
+                own = first_seeds(seed_losses([r for r in exploratory if r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == "own"], "test_loss"), count)
+                for source in ("llama-zero", "llama-retuned"):
+                    runs = [r for r in exploratory if r.get("stage") == "X" and r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == source]
+                    transferred = first_seeds(seed_losses(best_point(runs), "test_loss"), count)
+                    if own and transferred:
+                        lines.append(f"- {gauge} {source} vs own, seeds 1..{count}: {paired_report(transferred, own, delta)}.")
         lines.append(f"- Exploratory GPU-hours: {sum(float(r['gpu_seconds']) for r in exploratory) / 3600:.6g}.")
     (out / "exploratory.md").write_text("\n".join(lines) + "\n")
     if a.bench:

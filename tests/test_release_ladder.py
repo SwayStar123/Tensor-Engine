@@ -1,6 +1,7 @@
 """The release ladder end to end as bookkeeping: advance decides, sweep generates, synthetic runs finish, collect gates."""
 
 import json
+import subprocess
 
 from experiments.release import advance, analyze, collect, sweep
 from tests.release_fixtures import planted_optimum, planted_result, write_run
@@ -19,13 +20,20 @@ def _finish(root, config):
     write_run(root, config, events, **result)
 
 
-def _climb(root, variant, planned):
-    """Run the ladder until it completes; the number of runs each phase submitted."""
+def _climb(root, variant, planned, stops):
+    """Run the ladder until it completes; the number of runs each phase submitted. The target phase stops until the
+    user accepts the derived seed counts: ``stops`` records each stop, and the printed command is run as the user would."""
     submitted = {}
     while True:
         state, due, reason, _ = advance.decide(root, variant)
         if state == "complete":
             return submitted
+        if state == "failed" and due.key == "target" and "ACCEPT_SEEDS" in reason:
+            counts = sweep.seed_counts(variant, root / "runs")
+            assert all(f"{arch} {count}" in reason for arch, count in counts.items()), reason
+            stops.append(variant)
+            subprocess.run(["bash", "-c", reason.split("accept them with: ")[1].split(", then rerun")[0]], check=True)
+            continue
         assert state == "submit", reason
         assert due.key not in submitted, f"{due.key} was due twice"
         configs = advance.expected(due, variant, root)
@@ -51,26 +59,36 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))    # no calibration: the estimated micro-batches
     monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)    # gating does not read the plots
     (tmp_path / "gpt2_reference.json").write_text(json.dumps({"test_loss": 5.0, "tokens": PARITY_TOKENS}))
-    planned = {}
-    small = _climb(tmp_path, "small", planned)
-    medium = _climb(tmp_path, "medium", planned)
+    planned, stops = {}, []
+    small = _climb(tmp_path, "small", planned, stops)
+    medium = _climb(tmp_path, "medium", planned, stops)
+    assert stops == ["small"]    # MEDIUM shares P, so its counts are the accepted ones
 
     rows = [json.loads(path.read_text()) for path in (tmp_path / "runs").glob("*/final.json")]
+    # the target phase's runs follow the power rule's counts n per architecture (P's seed spread; the fixture keeps it
+    # small, so n is small) and the X phases DeepSeek's n_ds
+    counts = sweep.seed_counts("small", tmp_path / "runs")
+    assert sweep.seed_counts("medium", tmp_path / "runs") == counts
+    assert all(count > 2 for count in counts.values())
+    ds = counts["deepseek"]
+    target = {
+        "target": sum(sweep.TARGET_SP_POINTS + 2 * count + 2 for count in counts.values()),    # tuned SP grid, Engine + β control, transfers
+        "target-seeds": sum(count - 1 for count in counts.values()),
+    }
     # curves: W 2 archs x 3 arms x 4 widths, L 2 x 3 x 4 depths, D 2 x 2 arms x 3 durations, P 2 x 3; each gets
     # seeds 2 and 3 at three points. Edge minima extend by two points: μP (planted at -8, grid centre -10) on W, L and
     # P, and SP at d2048 on W (planted at -11.5, the grid's low end).
     assert list(small) == [due.key for due in advance.BASE + advance.ROLES + advance.TAIL] + ["xtarget"]
     assert small == {
         "grid": 168 + 168 + 84 + 54, "extend": 2 * (2 * 5 + 2 * 4 + 2), "seeds": 6 * (24 + 24 + 12 + 6),
-        "target": 2 * (5 + 3 + 1 + 2), "target-seeds": 4, "parity": 1, "xglobal": 18, "xglobal-seeds": 4,
+        **target, "parity": 1, "xglobal": 18, "xglobal-seeds": 4,
         **{f"xroles-{role}": 20 for role in ("in", "hidden", "write", "out", "vector")},
-        "xfinal": 12, "xtransfer": 20, "xtransfer-seeds": 4, "xtarget": 1,
+        "xfinal": 2 * (3 + ds), "xtransfer": 2 * (ds + 7), "xtransfer-seeds": 2 * (ds - 1), "xtarget": 1,
     }
     # MEDIUM trains its own W and L (other tokens; Llama's L at d1024), targets and DeepSeek transfer target (the planted
     # transfer qualifies), and shares P, D and X with the pilot
     assert medium == {
-        "grid": 168 + 168, "extend": 2 * (2 * 5 + 2 * 4), "seeds": 6 * (24 + 24),
-        "target": 2 * (5 + 3 + 1 + 2), "target-seeds": 4, "xtarget": 1,
+        "grid": 168 + 168, "extend": 2 * (2 * 5 + 2 * 4), "seeds": 6 * (24 + 24), **target, "xtarget": 1,
     }
     tokens = {variant: spec["D_W"] for variant, spec in sweep.PROTOCOL["variants"].items()}
     for variant in ("small", "medium"):

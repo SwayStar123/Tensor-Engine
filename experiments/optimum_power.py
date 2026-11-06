@@ -3,7 +3,7 @@
 Runs the protocol's own estimator on a synthetic quadratic landscape L = κ(x − x*)²/2 in log2 lr (κ = 1, x* = d)
 with independent per-run loss noise σ = r·κh² and a per-seed common loss shift of std offset·σ: a 7-point half-octave
 grid (2-point edge extension), seed 1 on the full grid, the other seeds at seed 1's best point ± 1, seeds averaged,
-`analyze.parabola_optimum`; gate 2.1 through `analyze.drift_slope`; the claim rule through `analyze.claim_verdict`.
+`analyze.parabola_optimum`; gate 2.1 through `analyze.drift_slope`.
 Validation of the derived formulas only; nothing here feeds the protocol.
 
     python -m experiments.optimum_power     # ~3 min
@@ -14,7 +14,7 @@ import math
 
 import numpy as np
 
-from experiments.release.analyze import claim_verdict, drift_slope, parabola_optimum
+from experiments.release.analyze import drift_slope, parabola_optimum
 
 H = 0.5
 WIDTHS = (256, 512, 1024, 2048)
@@ -100,14 +100,6 @@ def main():
                 optima = [estimate(rng, r, d, 3, 1.0) for _ in WIDTHS]
                 fails += [max(optima) - min(optima) > 0.75, abs(drift_slope(WIDTHS, optima)) > 0.25]
             print(f"  r={r:<5} d={d:<5} range {fails[0] / 4000:.3f}  slope {fails[1] / 4000:.3f}")
-
-    print("Claim rule ('matches' iff |mean gap| <= larger range): P(matches) vs true gap δ/σ (20000)")
-    for seeds in (3, 5, 10):
-        cells = []
-        for gap in (0, 1, 2, 3, 4):
-            hits = [claim_verdict(gap + rng.standard_normal(seeds), rng.standard_normal(seeds))["matches"] for _ in range(20000)]
-            cells.append(f"δ={gap}σ: {np.mean(hits):.3f}")
-        print(f"  s={seeds:<3} " + "  ".join(cells))
 
 
 if __name__ == "__main__":
