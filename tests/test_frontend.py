@@ -4935,20 +4935,25 @@ class Scaled(nn.Module):
 
 
 @pytest.mark.parametrize(("init", "bounded", "tail"), (
-    (torch.ones, False, SUBGAUSSIAN), (torch.randn, True, SUBGAUSSIAN), (torch.randn, False, None)))
+    (torch.ones, False, SUBGAUSSIAN), (torch.randn, True, SUBGAUSSIAN), (torch.randn, False, None),
+    (torch.ones, True, None)))
 def test_a_gain_keeps_a_sub_gaussian_tail_only_under_its_init_law(init, bounded, tail):
     """x * w at init: a sub-Gaussian x times a constant w, or a bounded x times Gaussian entries, is sub-Gaussian; a
-    sub-Gaussian x times a Gaussian draw is sub-exponential only, so exp of it is refused."""
-    traced = trace(lambda w: Scaled(w, init, bounded), lambda m: (torch.randn(4, 6, 16),), (32, 64), {"x": "BTF"})
-    (gain,) = [op for op in traced.graph.ops if op.kind == "gain"]
-    assert gain.param.init_law == traced.base_init["g"][0]
-    assert entry_tail(gain.output) == tail
+    sub-Gaussian x times a Gaussian draw is sub-exponential only, and a bounded x times a constant of derived (possibly
+    growing) scale keeps no bounded range (`derived_scale_tail`), so exp of either is refused at trace (the gain's init
+    law is known when the exp is built)."""
+    def traced():
+        return trace(lambda w: Scaled(w, init, bounded), lambda m: (torch.randn(4, 6, 16),), (32, 64), {"x": "BTF"})
     if tail is None:
-        with pytest.raises(DerivationError, match="nor a sub-Gaussian law at init for its input"):
-            derive(traced.graph)
-    else:
-        (name,) = [op.output.name for op in traced.graph.ops if op.attrs.get("fn") == "exp"]
-        assert subgaussian_input(name, "exp", EXP_CLAIMS) in derive(traced.graph).stated
+        with pytest.raises(FrontendError, match="exp is Lipschitz and bounded only .* nor a sub-Gaussian law at init"):
+            traced()
+        return
+    graph = traced().graph
+    (gain,) = [op for op in graph.ops if op.kind == "gain"]
+    assert gain.param.init_law == ("const" if init is torch.ones else "normal")
+    assert entry_tail(gain.output) == tail
+    (name,) = [op.output.name for op in graph.ops if op.attrs.get("fn") == "exp"]
+    assert subgaussian_input(name, "exp", EXP_CLAIMS) in derive(graph).stated
 
 
 GATES = {
@@ -5033,6 +5038,37 @@ def test_sqrt_of_a_floored_input_traces(fn):
     (op,) = [o for o in traced.graph.ops if o.kind == "act" and o.attrs["fn"] == "sqrt"]
     assert positive_input_floor(op.output.name, "sqrt", ACTIVATIONS["sqrt"].range_claims()) in derive(
         traced.graph).stated
+
+
+class BiasedGate(nn.Module):
+    """sqrt of a sigmoid of tanh(h) plus a trained bias: bounded at init (a zero bias), not at every step."""
+    def __init__(self, width: int):
+        super().__init__()
+        self.fc, self.head, self.b = nn.Linear(32, width), nn.Linear(width, 10), nn.Parameter(torch.zeros(width))
+
+    def forward(self, x):
+        return self.head(torch.sqrt(torch.sigmoid(torch.tanh(self.fc(x)) + self.b)))
+
+
+def test_a_sigmoid_floors_only_an_input_capped_at_every_step():
+    """sigmoid(x) >= sigmoid(-M) needs |x| <= M at every step: a tanh's output is (its cap), tanh(h) + a trained bias
+    is not (the bias drifts), so sqrt of its sigmoid is refused."""
+    with pytest.raises(FrontendError, match="no positive floor for its input sigmoid"):
+        trace(BiasedGate, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
+@pytest.mark.parametrize("negated", [False, True])
+def test_a_one_signed_activation_floors_only_as_declared_nonnegative(monkeypatch, negated):
+    """relu is declared nonnegative, so relu(h) + c is floored at c; -relu is one-signed but nonpositive, so
+    -relu(h) + c has no floor (it reaches below 0)."""
+    flipped = replace(ACTIVATIONS["relu"], torch=lambda x: -torch.relu(x), numpy=lambda x: -np.maximum(x, 0.0),
+                      nonnegative=False)
+    monkeypatch.setitem(ACTIVATIONS, "relu", flipped if negated else ACTIVATIONS["relu"])
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W")
+    shifted = g.offset(g.act(h, "relu", name="r"), "shifted", value=1.0)
+    assert ACTIVATIONS["relu"].one_signed
+    assert entry_floor(shifted) == (None if negated else POSITIVE)
 
 
 def test_a_reduction_keeps_a_floor_only_under_a_fixed_multiplier():

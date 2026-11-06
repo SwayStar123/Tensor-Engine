@@ -504,7 +504,8 @@ def positive_input_floor(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         f"{op} is {fn}, an activation Lipschitz and bounded below only on inputs at least a positive constant m "
         "(`Activation.floored`: sqrt's derivative 1 / (2 sqrt x) blows up at 0). Its input's producers floor every "
         "entry at every size and step (`primitives.base.entry_floor`: e.g. a nonnegative value plus a recorded "
-        "positive constant, var + eps, or a strictly positive activation of a bounded input), so x >= m almost surely "
+        "positive constant, var + eps, a mean or sum of such entries, or a strictly positive activation of a capped "
+        "activation's output, bounded at every step), so x >= m almost surely "
         "with m > 0 fixed by the graph (its value is not derived: the Lipschitz certificate leaves sqrt unbounded). "
         f"There its output, change and gradient are as its claims state ({', '.join(claims)}).",
         consequence=claims)

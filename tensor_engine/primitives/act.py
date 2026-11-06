@@ -43,12 +43,24 @@ def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
     return (premise, *map(bounded_data, data_premises(x)))
 
 
+def _capped(x: Tensor) -> bool:
+    """Whether an activation with a cap (`Activation.magnitude`) produces ``x``: its entries are bounded at every size
+    and step, whatever its input's training does (a bounded range at init, `entry_tail`, may drift)."""
+    op = x.producer
+    return op is not None and op.kind == Act.kind and _cap(op.attrs["fn"]) is not None
+
+
+def _cap(fn: str) -> float | None:
+    magnitude = ACTIVATIONS[fn].magnitude
+    return None if magnitude is None else magnitude[2]
+
+
 def _unranged(name: str, fn: str, x: Tensor) -> str:
     if ACTIVATIONS[fn].floored:
         return (f"{name}: {fn} is Lipschitz only on inputs at least a positive constant (its derivative blows up at "
                 f"0), and the graph derives no positive floor for its input {x.name}: floor it, e.g. var + eps (a "
-                "nonnegative value plus a positive constant) or a strictly positive activation of a bounded input "
-                "(`primitives.base.entry_floor`)")
+                "nonnegative value plus a positive constant) or a strictly positive activation of a capped "
+                "activation's output, e.g. sigmoid(tanh(x)) (`primitives.base.entry_floor`)")
     return (f"{name}: {fn} is Lipschitz and bounded only on a bounded input range, and the graph derives neither a "
             f"bounded range nor a sub-Gaussian law at init for its input {x.name} (e.g. exp of an exp, of a linear map "
             "of a sub-Gaussian input over a fixed fan-in, of a product of two unbounded factors, of a loaded buffer or "
@@ -180,20 +192,20 @@ class Act(Primitive):
         return super().stated(op, assumptions) + premises
 
     def entry_floor(self, op, floors):
-        # a one-signed activation is nonnegative (all of the registry's are); at least a positive constant as its
-        # `Activation.positive_floor` says (sigmoid(-M), e^-M on a bounded input); sqrt keeps its input's floor (sqrt m)
+        # at least a positive constant as its `Activation.positive_floor` says (sigmoid(-M), e^-M on an input a capped
+        # activation bounds by M at every step, `_capped`), else nonnegative as declared; sqrt keeps its input's floor
         a = ACTIVATIONS[op.attrs["fn"]]
         if a.floored:
             return floors[0]
-        if a.positive_floor == "always" or a.positive_floor == "bounded_input" and entry_tail(op.inputs[0]) == BOUNDED:
+        if a.positive_floor == "always" or a.positive_floor == "bounded_input" and _capped(op.inputs[0]):
             return POSITIVE
-        return NONNEGATIVE if a.one_signed else None
+        return NONNEGATIVE if a.nonnegative else None
 
     def entry_tail(self, op, tails):
         # |phi(x)| <= cap is bounded; |phi(x)| <= a + b |x| keeps the input's tail; an on-range phi keeps only a
         # bounded range (exp of a sub-Gaussian entry is lognormal-like)
         a = ACTIVATIONS[op.attrs["fn"]]
-        if a.magnitude is not None and a.magnitude[2] is not None:
+        if _cap(op.attrs["fn"]) is not None:
             return BOUNDED
         if a.on_range is not None:
             return BOUNDED if tails[0] == BOUNDED else None

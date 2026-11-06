@@ -1081,9 +1081,6 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                        _rotary_candidates(gms, models, exact_records), redraw, pretrained)
     builder.result.build_axes = tuple(base)
     builder.run()
-    for name, (kind, _) in builder.result.base_init.items():
-        if name in builder.g.params:
-            builder.g.params[name].init_law = kind
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
     builder.g.stated.extend(structural_depth(a) for a in sorted(set(stacks.values())))
     if probe_loss is not None:
@@ -3247,7 +3244,11 @@ class _Builder:
         if r is None or r.shape != p.shape:
             found = "no such parameter" if r is None else f"shape {tuple(r.shape)}, not {tuple(p.shape)}"
             raise FrontendError(f"{name}: the base build under another seed has {found}: the build is not reproducible")
-        self.traced.base_init[name] = base_law(p, r)
+        law = base_law(p, r)
+        self.traced.base_init[name] = law
+        self.g.init_laws[name] = law[0]         # read at build time (`Gain.entry_tail`)
+        if name in self.g.params:
+            self.g.params[name].init_law = law[0]
 
     def parameter_use(self, tensor: Tensor, value: Value) -> Tensor:
         op = tensor.producer
