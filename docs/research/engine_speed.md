@@ -5,15 +5,24 @@ Lean differential at 0.5 min (`docs/done.md` "Test runtime, part 2"). CPU-bound;
 PR #115.
 
 ## P0.12 Open work
-- Rule evaluation in `derive` (14 % of suite CPU): ~200k tree evaluations per derivation; compile rules to closures.
-- The desiderata case split: a fresh `Highs` model and row forms per branch; reuse one, prune known-infeasible sets.
-- `_couplings` (`parametric_explore`, `_components`): not yet profiled finely.
-- Propagation re-sweeps (measured on the derivation golden): every `_sweep` settles its deviations in one round,
-  2159 of 6982 need a second stream pass, and repeated passes cost ~5 s of ~290 CPU-s even with every rule a memo hit. The
-  redundancy was the solver re-evaluating unchanged solutions (2.9k of 5.7k evaluations, ~29 s): `_evaluated` now
-  runs once per key within a `rule_memo` scope. A per-op dirty set over the passes could save at most the ~5 s.
+Task 89 profiled the derivation golden (`tools/behaviour_dump.py derivation`, 4.6 min serial): `_couplings` 54 %
+inclusive (`parametric_explore` 19 %, `certified` 21 %), the desiderata split 17 %, `_sweep` 16 %, rule evaluation 15 %.
+- `_couplings`: the largest derive cost, not yet profiled finely.
+- Rule closures: measured and not merged. Compiling the trees saved ~1 % (dispatch is ~6 % of runtime; the 15 % is the
+  `Mono` / claim arithmetic the rules call). #115's 300–400 s estimate counted that leaf work.
+- Case split: one-shot solves share a per-thread `Highs` (~3 %). A model per `enforce` with cold solves saves ~1 %;
+  warm starts may return another optimal vertex, which steers the split. Superset pruning never fires (0 of 8075 nodes).
+- Propagation re-sweeps: every `_sweep` settles its deviations in one round, and repeated stream passes cost ~5 s of
+  ~290 CPU-s even with every rule a memo hit. The redundancy was the solver re-evaluating unchanged solutions (2.9k of
+  5.7k evaluations, ~29 s): `_evaluated` now runs once per key within a `rule_memo` scope.
 - `rule_memo.MAX_ONCE`: the largest once-memo is 47 entries (reduced DeepSeek-v4 / Kimi-k3 replicas), 22 (HDiT); the
   `_evaluated` memo adds 2-7 MB peak RSS there. `_TOKENS` holds 8 to 170 entries.
+- DeepSeek's SP arm (`experiments/release/arms.predicted`, coord's CPU config): 61 min, peak 5.1 GB (the trace).
+  `rule_memo.MAX_KEYS` stopped the memory growth: every pass keyed new stream exponents. The time is the SP
+  `evaluate`'s stream. Its change gains n^1 per sweep and never settles, so each of the two `evaluate_resolved` calls runs
+  200 rounds × 200 sweeps (~40k passes, ~30 min). A design choice is open. Stopping at a provably divergent cycle (a
+  constant exponent increment) would change the issue's "last state" text, and an exact extrapolation of the 200th
+  iterate needs the increment proved constant.
 - Derivation memo: unsound as a library cache (tests patch engine rules; `derive` writes ContextVars); a dozen
   test call sites could share via `tests.cached.copied` (~515 CPU-s).
 - The rulecheck corpus build (~900-1000 CPU-s) and `helper_only[contains]` (a witness search that can't succeed).
