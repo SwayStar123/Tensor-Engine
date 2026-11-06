@@ -3,12 +3,15 @@
 ``edge``: along one run through the shipped path (`GraphModel`, `param_groups`, `EngineOptimizer`), the curvature in the
 Adam update metric A = diag(lr ratio / (sqrt(v_hat) + eps)) (p23 Lemma 9), S = top and bottom eigenvalue of A^½ H A^½,
 the raw lambda_max(H), the heavy-ball edge ratio r = eta_t S / b with b = 2 (1 + beta1) / (1 - beta1) (Theorem 2) and the
-separation parameter eta_t S / (1 - beta1) (Lemma 8.1), on a fixed held-out batch.
+separation parameter eta_t S / (1 - beta1) (Lemma 8.1), on a fixed held-out batch; also S in the next step's metric (the held-out gradient folded into v), which
+stays bounded where v_hat is far below the incoming gradient's square (rare bytes) and the frozen metric is not the step.
 ``spectrum``: the exponent q of the residual-loss-weighted spectral measure mu([0, x]) ~ x^q in that metric (Lemma 5.1).
-(a) ``lanczos``: Lanczos on H~ = A^½ H A^½ (GGN and Hessian) from g~ = A^½ g gives Gauss nodes / weights; with
-mu = sum_j |g~|^2 w_j / (2 lambda_j) delta_j, q = -d log R / d log t of R(t) = sum_j mu_j exp(-2 lambda_j t) at
-t = eta_peak I_s T over the given horizons. Gradient noise is removed by splitting each held-out batch in halves:
-R(g) - R((g1 - g2) / 2) is unbiased for the population gradient's R at fixed H. Assumes a frozen metric (Lemma 6.4).
+(a) ``lanczos``: Lanczos on H~ = A^½ H A^½ (GGN and Hessian) from g~ = A^½ g gives Gauss nodes / weights of g~'s
+spectral measure. R(t) = int exp(-2 lambda t) mu(d lambda) needs H~^-1 g~, which Gauss quadrature resolves poorly near 0,
+so q comes from the frozen flow's squared gradient G(t) = g~' exp(-2 H~ t) g~ = -dR/dt ~ t^-(q+1), at
+t = eta_peak I_s T over the given horizons; it converges once the steps exceed ~2 sqrt(2 lambda_top t_max) (reported, with
+the half-steps q as a check). Gradient noise is removed by splitting each held-out batch in halves: G(g) - G((g1 - g2) / 2)
+is unbiased for the population gradient's G at fixed H. Assumes a frozen metric (Lemma 6.4).
 (b) ``dynamics``: L(t) = L_inf + C t^-q fitted to the held-out loss of a large-batch, small constant-lr run, t = sum of
 lrs: the nonlinear flow with a moving metric, not the frozen quadratic.
 
