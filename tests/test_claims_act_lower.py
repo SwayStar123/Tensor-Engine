@@ -162,43 +162,41 @@ def test_claim_constants():
     assert ACT_GELU_BACKWARD_LOWER.value("gelu_coef") == F(1, 4)
 
 
-@pytest.mark.parametrize("v", VARIANCES)
-def test_relu6_lower_constants(v):
-    """act_relu6_lower: the quartic minorant family and the upper bound at every variance; the exponent reading's
-    constant 23/48 = 1/2 - 1/48 (l = 1, v <= 1) below the moment for v <= 1."""
-    v = float(v)
-    half, quartic = (float(ACT_RELU6_LOWER.value(k)) for k in ("upper_coef", "quartic_coef"))
-    m = _grid_forward("relu6", v)
-    for l in (0.0, 0.25, 0.5, 1.0):
-        assert l * half * v <= m + l ** 2 * quartic * v ** 2
-    assert m <= half * v * (1 + 1e-12)      # equal up to P(z > 6) for small v: quadrature rounding only
-    assert ACT_RELU6_LOWER.value("lower_coef") == ACT_RELU6_LOWER.value("upper_coef") - ACT_RELU6_LOWER.value(
-        "quartic_coef")
-    if v <= 1:
-        assert float(ACT_RELU6_LOWER.value("lower_coef")) * v <= m
+MOMENT_LOWER = [("relu6", ACT_RELU6_LOWER), ("gelu_tanh", ACT_GELU_TANH_LOWER), ("hardswish", ACT_HARDSWISH_LOWER),
+                ("sin", ACT_SIN_LOWER)]
 
 
 @pytest.mark.parametrize("v", VARIANCES + ("100", "1e4"))
-@pytest.mark.parametrize("fn,claim", [("gelu_tanh", ACT_GELU_TANH_LOWER), ("hardswish", ACT_HARDSWISH_LOWER)])
-def test_pair_lower_constants(fn, claim, v):
-    """act_gelu_tanh_lower / act_hardswish_lower: v/4 <= E phi(z)^2 <= v/2 at every scale, from
-    z^2/2 <= phi(z)^2 + phi(-z)^2 <= z^2 (checked pointwise on the executed numpy function)."""
+@pytest.mark.parametrize("fn,claim", MOMENT_LOWER)
+def test_moment_lower_constants(fn, claim, v):
+    """act_{relu6,gelu_tanh,hardswish,sin}_lower: the minorant family l a v <= E phi^2 + l^2 b v^2 and E phi^2 <= hi v
+    at every variance; the reading's constant is max over l in [0, 1] of l a - l^2 b, below the moment at every v
+    when b = 0, else for v <= 1."""
+    a, b, hi, lower = (claim.value(k) for k in ("linear_coef", "quartic_coef", "upper_coef", "lower_coef"))
     v = float(v)
     m = _grid_forward(fn, v)
-    assert float(claim.value("lower_coef")) * v <= m <= float(claim.value("upper_coef")) * v
+    for l in np.linspace(0.0, 1.0, 11):
+        assert l * float(a) * v <= m + l ** 2 * float(b) * v ** 2
+    assert m <= float(hi) * v * (1 + 1e-12)      # relu6: equal up to P(z > 6) for small v, quadrature rounding only
+    grid = [F(k, 1000) for k in range(1001)]
+    assert lower == max(l * a - l * l * b for l in grid)
+    if b == 0 or v <= 1:
+        assert float(lower) * v <= m
+
+
+@pytest.mark.parametrize("fn", ["gelu_tanh", "hardswish"])
+def test_pair_minorant(fn):
+    """gelu_tanh / hardswish's derivation: z^2/2 <= phi(z)^2 + phi(-z)^2 <= z^2 on the executed numpy function."""
     z = np.linspace(-50.0, 50.0, 100001)
     pair = constants.ACTIVATIONS[fn](z) ** 2 + constants.ACTIVATIONS[fn](-z) ** 2
     assert np.all(z ** 2 / 2 <= pair * (1 + 1e-12)) and np.all(pair <= z ** 2 * (1 + 1e-12))
 
 
 @pytest.mark.parametrize("v", VARIANCES)
-def test_sin_lower_closed_form(v):
-    """act_sin_lower: E sin(z)^2 = (1 - e^(-2v))/2, and the reading's v/4 <= E sin^2 <= v for v <= 1."""
+def test_sin_closed_form(v):
+    """sin's derivation (`ActLower.gauss_sin_sq`): E sin(z)^2 = (1 - e^(-2v))/2."""
     v = float(v)
-    m = _grid_forward("sin", v)
-    assert m == pytest.approx((1 - math.exp(-2 * v)) / 2, rel=1e-9, abs=1e-12)
-    if v <= 1:
-        assert float(ACT_SIN_LOWER.value("lower_coef")) * v <= m <= v
+    assert _grid_forward("sin", v) == pytest.approx((1 - math.exp(-2 * v)) / 2, rel=1e-9, abs=1e-12)
 
 
 # ----- (b) quadrature constants lie inside the brackets -------------------------------------------------------------

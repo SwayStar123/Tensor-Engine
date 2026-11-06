@@ -2,8 +2,7 @@
    bounded_decay): the rule's exponent is 0 and it requires ξ ≤ 0, the upper constant from
    `φ² ≤ a + b|z| + c z²`, the lower one from the symmetry of Gaussian-mixture entries. Further
    `Pre.ActMoments` witnesses for `Pre.actExec` from the proved claims (act_relu6_lower, act_gelu_tanh_lower,
-   act_hardswish_lower, act_sin_lower): quadratic minorants on mixing laws (`quadMoments`: relu6, sin) and
-   `v/4 ≤ E φ(Z)² ≤ v/2` (`pairMoments`: gelu_tanh, hardswish). -/
+   act_hardswish_lower, act_sin_lower), one constructor (`quadMoments`) from their shared quadratic-minorant form. -/
 import TensorEngine.AbsInt.Kinds.Act
 import TensorEngine.AbsInt.Pre.ActMore
 
@@ -432,88 +431,58 @@ theorem mix_lower_quadLo {f : NNReal → ℝ} {a b T : ℝ} (ha : 0 < a) (hb : 0
   · rw [max_eq_left h]
     exact mix_lower_quad hb hT (fun v => by simpa using hf 1 zero_le_one le_rfl v) hmix hfin
 
-/-! ### ReLU6: a two-sided witness -/
+/-! ### Two-sided witnesses from the act_*_lower claims -/
 
-/-- A two-sided witness for a bounded activation from `φ² ≤ z²`, `E φ(Z)² ≤ hi v` and a family of quadratic
-    minorants `λ a v ≤ E φ(Z_v)² + λ² b v²` (`λ ∈ [0, 1]`): lower moment `quadLo a b`. -/
-noncomputable def quadMoments {fn : String} (hfn : fn ∈ actBoundedFns) {φ : ℝ → ℝ} (exec : actOp fn = some φ)
-    (meas : Measurable φ) (sq_le : ∀ z, φ z ^ 2 ≤ 1 * z ^ 2) {hi : ℝ}
-    (hup : ∀ v : NNReal, ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ hi * v) {a b : ℝ} (ha : 0 < a) (hb : 0 ≤ b)
-    (hquad : ∀ l : ℝ, 0 ≤ l → l ≤ 1 → ∀ v : NNReal,
-      l * a * v ≤ ∫ z, φ z ^ 2 ∂gaussianReal 0 v + l ^ 2 * b * (v : ℝ) ^ 2) : ActMoments fn where
+/-- A two-sided witness from `φ² ≤ z²` and a proved `E φ(Z)² ≤ hi v` with quadratic minorants
+    `λ a v ≤ E φ(Z_v)² + λ² b v²` (`λ ∈ [0, 1]`): lower moment `quadLo a b`, on any mixing law when `b = 0`. -/
+noncomputable def quadMoments {fn : String} {φ : ℝ → ℝ} (exec : actOp fn = some φ) (meas : Measurable φ)
+    (sq_le : ∀ z, φ z ^ 2 ≤ 1 * z ^ 2) {a b hi : ℝ}
+    (h : (∀ l : ℝ, 0 ≤ l → l ≤ 1 → ∀ v : NNReal,
+        l * a * v ≤ ∫ z, φ z ^ 2 ∂gaussianReal 0 v + l ^ 2 * b * (v : ℝ) ^ 2) ∧
+      ∀ v : NNReal, ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ hi * v)
+    (ha : 0 < a) (hb : 0 ≤ b) (hfn : b ≠ 0 → fn ∈ actBoundedFns) : ActMoments fn where
   φ := φ
   exec := exec
   meas := meas
   hi := hi
-  upper v := ⟨(ActLower.gauss_sq_le meas sq_le v).1, hup v⟩
+  upper v := ⟨(ActLower.gauss_sq_le meas sq_le v).1, h.2 v⟩
   lip := 1
   lip_nonneg := zero_le_one
   lip_sq := sq_le
   lo := some (quadLo a b)
   lower m hm T hT := by
     cases hm
-    exact ⟨quadLo_pos ha hb hT, fun ρ hfin hmix => mix_lower_quadLo ha hb hT hquad (hmix hfn) hfin⟩
+    refine ⟨quadLo_pos ha hb hT, fun ρ hfin hmix => ?_⟩
+    rcases eq_or_ne b 0 with rfl | hb0
+    · have e : quadLo a 0 T = a := by
+        simp only [quadLo, zero_mul, sub_zero, add_zero]
+        rw [show a ^ 3 / a ^ 2 = a by rw [div_eq_iff (pow_ne_zero 2 ha.ne')]; ring, max_self]
+      rw [e]
+      exact lower_of_pointwise ha.le (fun v => by simpa using h.1 1 zero_le_one le_rfl v) ρ
+    · exact mix_lower_quadLo ha hb hT h.1 (hmix (hfn hb0)) hfin
 
 /-- ReLU6: `E relu6(Z)² ≤ v/2` on any input, `≥ quadLo(1/2, 1/48, T) E_ρ v` on mixing laws with `MixRatio T`
     (claims.ACT_RELU6_LOWER): `≥ (1/2 − T/48) E_ρ v`, positive at every `T`. -/
 noncomputable def relu6Moments : ActMoments "relu6" :=
-  quadMoments (by simp [actBoundedFns, Gen.act]) (by simp) ActLower.measurable_relu6 ActLower.relu6_sq_le
-    act_relu6_lower_identity_holds.2 (by norm_num) (by norm_num) act_relu6_lower_identity_holds.1
-
-/-! ### `z s(z)` activations with `s(z) + s(−z) = 1`, `s ∈ [0, 1]` -/
-
-/-- A two-sided witness from `φ² ≤ z²` and a proved `v/4 ≤ E φ(Z)² ≤ v/2` on `N(0, v)`, the lower one on any
-    mixing law. -/
-noncomputable def pairMoments {fn : String} {φ : ℝ → ℝ} (exec : actOp fn = some φ) (meas : Measurable φ)
-    (sq_le : ∀ z, φ z ^ 2 ≤ 1 * z ^ 2)
-    (gauss : ∀ v : NNReal, (1 : ℝ) / 4 * v ≤ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ∧
-      ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ (1 : ℝ) / 2 * v) : ActMoments fn where
-  φ := φ
-  exec := exec
-  meas := meas
-  hi := 1 / 2
-  upper v := ⟨(ActLower.gauss_sq_le meas sq_le v).1, (gauss v).2⟩
-  lip := 1
-  lip_nonneg := zero_le_one
-  lip_sq := sq_le
-  lo := some fun _ => 1 / 4
-  lower m hm _ _ := by
-    cases hm
-    exact ⟨by norm_num, fun ρ _ _ => lower_of_pointwise (by norm_num) (fun v => (gauss v).1) ρ⟩
+  quadMoments (by simp) ActLower.measurable_relu6 ActLower.relu6_sq_le act_relu6_lower_identity_holds
+    (by norm_num) (by norm_num) fun _ => by simp [actBoundedFns, Gen.act]
 
 /-- tanh-approximated GELU: `v/4 ≤ E geluTanh(Z)² ≤ v/2` on any mixing law (claims.ACT_GELU_TANH_LOWER). -/
 noncomputable def geluTanhMoments : ActMoments "gelu_tanh" :=
-  pairMoments rfl ActLower.measurable_geluTanh
+  quadMoments rfl ActLower.measurable_geluTanh
     (fun z => by nlinarith [(ActLower.geluTanh_pair z).2, sq_nonneg (Ops.geluTanh (-z))])
-    act_gelu_tanh_lower_identity_holds
+    act_gelu_tanh_lower_identity_holds (by norm_num) le_rfl fun h => absurd rfl h
 
 /-- Hardswish: `v/4 ≤ E hardswish(Z)² ≤ v/2` on any mixing law (claims.ACT_HARDSWISH_LOWER). -/
 noncomputable def hardswishMoments : ActMoments "hardswish" :=
-  pairMoments rfl measurable_hardswish
+  quadMoments rfl measurable_hardswish
     (fun z => by nlinarith [(ActLower.hardswish_pair z).2, sq_nonneg (Ops.hardswish (-z))])
-    act_hardswish_lower_identity_holds
-
-/-! ### sin: `E sin(Z)² = (1 − e^(−2v))/2` (claims.ACT_SIN_LOWER) -/
-
-/-- sin on `N(0, v)`: `λ v ≤ E sin(Z)² + λ² v²` for `λ ∈ [0, 1]` (`e^(−2v) ≤ e^(−2λv) ≤ 1 −
-    2λv + 2λ²v²`). -/
-theorem gauss_sin_quad (l : ℝ) (hl0 : 0 ≤ l) (hl1 : l ≤ 1) (v : NNReal) :
-    l * 1 * v ≤ ∫ z, Real.sin z ^ 2 ∂gaussianReal 0 v + l ^ 2 * 1 * (v : ℝ) ^ 2 := by
-  have hs : ∫ z, Real.sin z ^ 2 ∂gaussianReal 0 v = (1 - Real.exp (-2 * v)) / 2 := act_sin_lower_identity_holds v
-  rw [hs]
-  have hv : (0 : ℝ) ≤ v := v.2
-  have h1 : Real.exp (-2 * v) ≤ Real.exp (-(2 * l * v)) := Real.exp_le_exp.mpr (by nlinarith)
-  have h2 := ActLower.exp_neg_le_quad (by positivity : 0 ≤ 2 * l * (v : ℝ))
-  nlinarith
-
-theorem sin_sq_le (z : ℝ) : Real.sin z ^ 2 ≤ 1 * z ^ 2 := by
-  rw [one_mul]
-  exact Real.sin_sq_le_sq
+    act_hardswish_lower_identity_holds (by norm_num) le_rfl fun h => absurd rfl h
 
 /-- sin: `E sin(Z)² ≤ v` on any input, `≥ quadLo(1, 1, T) E_ρ v = max(1 − T, 1/(1 + T)²) E_ρ v` on mixing laws
-    with `MixRatio T` (`gauss_sin_quad`). -/
+    with `MixRatio T` (claims.ACT_SIN_LOWER). -/
 noncomputable def sinMoments : ActMoments "sin" :=
-  quadMoments (φ := Real.sin) (by simp [actBoundedFns, Gen.act]) rfl Real.measurable_sin sin_sq_le
-    (fun v => (ActLower.gauss_sq_le Real.measurable_sin sin_sq_le v).2) one_pos zero_le_one gauss_sin_quad
+  quadMoments (φ := Real.sin) rfl Real.measurable_sin ActLower.sin_sq_le act_sin_lower_identity_holds one_pos
+    zero_le_one fun _ => by simp [actBoundedFns, Gen.act]
 
 end TensorEngine.AbsInt
