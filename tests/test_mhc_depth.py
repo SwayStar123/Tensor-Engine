@@ -73,7 +73,8 @@ def test_stated_consensus_and_leakage():
 def test_leakage_cap_depends_on_the_iteration_count():
     many, one = _leakage(20, Mono.of(depth=1)), _leakage(1, Mono.of(depth=1))
     assert "n/(n+eps) (gpt-6-pro p21 Lemma 1, unverified, task 85)" in many
-    assert "n/(n+eps)" not in one and "and 1 - eps/(n(1+n eps)+eps) (iters=1" in one
+    assert "n/(n+eps)" not in one and "and 1 - eps/(n(1+n eps)+eps) (m >=" in one
+    assert all("loss is <= eta if 4 exp(8H) L eps <= eta" in text for text in (many, one))
 
 
 def test_leakage_transfer_clause_needs_a_composed_depth():

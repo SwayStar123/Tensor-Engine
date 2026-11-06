@@ -194,15 +194,16 @@ class Sinkhorn(Primitive):
         n = rows.base_size
         bound = "1 - eps/(n(1+n eps)+eps)" if n is None else f"{1 - eps / (n * (1 + n * eps) + eps):.12g}"
         cap = bound if iters == 1 else "n/(n+eps) (gpt-6-pro p21 Lemma 1, unverified, task 85)"
-        text = (f"each block keeps the stream consensus only up to the column sums' eps-defect: its retention lies "
-                f"between 1 - eps/(m+eps) (m the pre-final column-sum floor) and {cap} (iters={iters}, eps={eps:g}"
-                f"{'' if n is None else f', n={n}'}{'' if iters == 1 else f'; at most {bound} for every iters'}), ~ 1 - eps near a doubly "
-                "stochastic mixing (m ~ 1, the uniform init). The L-block leak is negligible (loss <= eta) if "
-                "L eps/(m+eps) <= eta and only if cap^L >= 1-eta (cap the upper end above)")
+        bounds = "" if iters == 1 else f"; at most {bound} for every iters"
+        size = "" if n is None else f", n={n}"
+        text = (f"per block the stream consensus keeps between 1 - eps/(m+eps) and {cap} (m >= 1/(4 exp(8H)) the "
+                f"pre-final column-sum floor, SINKHORN_EXECUTED; iters={iters}, eps={eps:g}{size}{bounds}), ~ 1 - eps "
+                "near a doubly stochastic mixing (m ~ 1). Over L blocks the loss is <= eta if 4 exp(8H) L eps <= eta "
+                "(L eps <= eta at m ~ 1) and only if cap^L >= 1 - eta")
         if scale.powers:
-            tail = "; the transfer keeps eps times the composed depth fixed, so the loss is a fixed factor, not vanishing"
+            tail = "; the transfer keeps eps times the composed depth fixed: the loss is a fixed factor, not vanishing"
         else:
-            tail = "; eps does not shrink with depth, so the loss grows with L (strict depth limit zero, p21 Lemma 2)"
+            tail = "; eps does not shrink with depth: the loss grows with L (depth limit zero, gpt-6-pro p21 Lemma 2)"
         return Stated("Sinkhorn leakage over depth", text + tail)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
