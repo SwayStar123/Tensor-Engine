@@ -2108,10 +2108,10 @@ def test_gpt_matrix_gains_match_the_measured_first_step_for_adam():
 @pytest.mark.slow
 def test_gpt_matrix_gains_match_the_measured_first_step_for_sgd():
     """SGD's gain is E ||G||_F^2 itself (no normalisation): the 30% budget of the MLP SGD test. The key biases' gradient is
-    exactly zero (softmax shift invariance), so their gain is exactly 0, not a rounding below it."""
+    exactly zero (softmax shift invariance, `onset.untrained`), so they take no step and have no gain."""
     graph, base = gpt(2), {"vocab": 64, "ctx": 16, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
     sc = predict(graph, SGD, base, {"width": 1.0}, 8, 16)
-    assert sc.params[("b_k0", 0)].gain == 0.0 and sc.params[("b_k1", 0)].gain == 0.0
+    assert {"b_k0", "b_k1"} <= untrained(graph) and not {"b_k0", "b_k1"} & {name for name, _ in sc.params}
     check(sc, measure(graph, SGD, base, {"width": 1.0}, 8, 16, seeds=8), GPT_MATRICES, 0.30)
 
 
