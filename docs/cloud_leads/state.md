@@ -4,7 +4,7 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 `docs/todo.md`. A snapshot: check it against `gh pr list` and `git log origin/master`.
 
 ## Open PRs
-None.
+#124 (78), #125 (84), #126 (88), #127 (87), #128 (79): each in its self-check round, then review.
 
 ## Running
 - Tasks 77–81 (task 76 has landed; they apply their PR-body todo changes after merging master):
@@ -14,7 +14,6 @@ None.
     fixed-β averaging);
   - 80 (`cl-reach-r1`): reach R1 (elementwise ops, non-token layouts, fixed-index gather);
   - 81 (`cl-tp-reference`): the TP limit as the reference for local exponent rules.
-- 82 (`cl-codex-sinkhorn`): verify and land Codex's four Sinkhorn lemmas.
 - 83 (`cl-sinkhorn-sensitivity`, local Codex-backed lead): formalise p19 (S5b, S3, H_osc) on `Ops.sinkhorn`.
 - 84 (`cl-paired-verdicts`): paired, calibrated release verdicts in place of `within_seed_noise`'s range rule.
 - 85 (local, `cl-moon-*`): moonshots lead 2 on p18 / p20–p22. 86 (`cl-route-flips`): p22 in the MoE rules.
@@ -27,6 +26,9 @@ None.
   - p18: the mHC cycle weights are not init-determined, and RMS² is a Gram polynomial in z of degree ≤ 2L; sent to
     task 78;
   - p19: S5b holds for 0 < ε ≤ ½, n-free; task 83.
+
+- 90–92: generality audit 2 (#126) groups 8, 4 and 6. Groups 1, 2, 3, 5, 7 and 9 wait for tasks 77, 79,
+  80, 86, 87 and 89, whose files they share.
 
 ## Queued (agreed; they edit frontend / primitives broadly)
 In `docs/todo.md`'s "Now" order:
@@ -47,4 +49,4 @@ In `docs/todo.md`'s "Now" order:
 ## Merged (history is in `git log`)
 Train 1 #27; train 2 #33; train 3 #43; train 4 #54; train 5a #73; speed bundle #72; train 6 #85; train 5b #100;
 lr-free removal #58; task 52 #87; train 7 #106; train 9 #108; train 8 #109; #104; #112; #116; train 10 #117;
-#118; #119; #120; train 11 #121; #122. The Windows execution golden was checked before each.
+#118; #119; #120; train 11 #121; #122; #123. The Windows execution golden was checked before each.
