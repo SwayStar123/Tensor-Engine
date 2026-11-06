@@ -1,5 +1,7 @@
-"""Generality audit 2, Lean and claims, ids GA2-L-n: strict xfails asserting the general behaviour."""
+"""Generality audit 2, Lean and claims area (GA2-L-*). Each test asserts the general behaviour; a strict xfail marks an
+open finding (its reason names it)."""
 import re
+from fractions import Fraction
 
 import pytest
 
@@ -8,6 +10,7 @@ from tensor_engine import nondegeneracy as nd
 from tensor_engine.claims import ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ, attainment
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.primitives.act import Act
+from tests.lean_runner import FORMAL, primcheck_dispatch
 
 
 def _routed(direction: str, claim: str) -> list[str]:
@@ -28,28 +31,74 @@ def _executed_ops() -> dict[str, str]:
     return out
 
 
-def _fails(reason):
-    return pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
-
-
-@pytest.mark.parametrize("direction, name, claim, required, op_pattern", [
-    pytest.param("forward", "ACT_BOUNDED_FORWARD", ACT_BOUNDED_FORWARD, {"tanh", "silu", "gelu"}, lambda fn: re.escape(_executed_ops()[fn]),
-                 marks=_fails("GA2-L-1: ACT_BOUNDED_FORWARD's identity omits relu6 and hardswish, which the rule routes to it")),
-    pytest.param("backward", "ACT_BACKWARD", ACT_BACKWARD, {"relu", "tanh", "sigmoid", "silu", "gelu"}, lambda fn: rf"Ops\.{fn}Vjp",
-                 marks=_fails("GA2-L-1: ACT_BACKWARD's identity omits 7 routed activations (no executed VJP op named)")),
-])
-def test_act_claim_covers_every_activation_the_rule_routes_to_it(direction, name, claim, required, op_pattern):
-    """A claim read for an activation names that activation's executed op (forward: as ACT_LIPSCHITZ does; backward: its VJP)."""
-    routed = _routed(direction, name)
-    assert set(routed) >= required
-    missing = [fn for fn in routed if not re.search(op_pattern(fn) + r"\b", claim.lean_identity)]
+def test_act_bounded_forward_covers_every_activation_the_rule_routes_to_it():
+    """A claim read for an activation states that activation's executed op (as ACT_LIPSCHITZ does for its delta)."""
+    ops = _executed_ops()
+    routed = _routed("forward", "ACT_BOUNDED_FORWARD")
+    assert set(routed) >= {"tanh", "silu", "gelu"}
+    missing = [fn for fn in routed if not re.search(re.escape(ops[fn]) + r"\b", ACT_BOUNDED_FORWARD.lean_identity)]
     assert missing == []
+
+
+def test_act_backward_covers_every_activation_the_rule_routes_to_it():
+    """As the forward test, for each routed activation's executed backward map: the `act_vjp` arm of
+    `PrimCheck/Elementwise.lean` (compared with torch autograd of the activation by the differential test), whose
+    `act` arm runs the op ACT_LIPSCHITZ names for it, is bounded in the conjunct carrying `{k_backward_<fn>}`."""
+    ops = _executed_ops()
+    forward = primcheck_dispatch("Elementwise.lean", "activation")
+    backward = primcheck_dispatch("Elementwise.lean", "activationVjp")
+    routed = _routed("backward", "ACT_BACKWARD")
+    assert set(routed) >= {"relu", "tanh", "sigmoid", "silu", "gelu"}
+    conjuncts = ACT_BACKWARD.lean_identity.split("∧\n")
+    missing = []
+    for fn in routed:
+        assert forward[fn].startswith(ops[fn] + " "), (fn, forward[fn], ops[fn])
+        if not any(f"{{k_backward_{fn}}}" in c and fn in backward and backward[fn] in c for c in conjuncts):
+            missing.append(fn)
+    assert missing == []
+
+
+def _lean_source(path: str) -> str:
+    return (FORMAL / path).read_text(encoding="utf-8")
+
+
+def test_link8_act_vjp_arms_are_the_routed_backward_maps():
+    """Link8's `actVjp` (what the rule check's backward bound covers) has one arm per activation the act rule routes to
+    ACT_BACKWARD, each the same op as the differential test's `act_vjp` arm."""
+    text = _lean_source("TensorEngine/Proofs/RuleCheck/Link8.lean")
+    body = text.split("def actVjp ", 1)[1].split("\n\n", 1)[0]
+    arms = dict(re.findall(r'\| "(\w+)" => some (.+)$', body, re.M))
+    assert sorted(arms) == sorted(_routed("backward", "ACT_BACKWARD"))
+    executed = primcheck_dispatch("Elementwise.lean", "activationVjp")
+    for fn, term in arms.items():
+        head = "id" if term.startswith("fun ") and term.endswith("=> id dy") else term
+        assert executed[fn].split()[0] == head, (fn, term, executed[fn])
+
+
+def test_link8_uniform_backward_bound_covers_every_constant():
+    """`act_vjp_le`'s one bound (7/4 in Lean) is at least every `k_backward_<fn>` of ACT_BACKWARD."""
+    text = _lean_source("TensorEngine/Proofs/RuleCheck/Link8.lean")
+    num, den = re.search(r"theorem act_vjp_le .*?≤ \((\d+) / (\d+)\) \^ 2", text, re.S).groups()
+    assert max(value for _, value in ACT_BACKWARD.constants) <= Fraction(int(num), int(den))
+
+
+@pytest.mark.parametrize("path, anchor", [("TensorEngine/Proofs/RuleCheck/BridgeRule.lean", "| actBounded "),
+                                          ("TensorEngine/Proofs/RuleCheck/Forward2.lean",
+                                           "theorem forward_act_bounded_sound "),
+                                          ("TensorEngine/Proofs/RuleCheck/ConcreteDeep.lean",
+                                           "theorem nodeHyp_actBounded ")])
+def test_lean_act_bounded_names_are_the_routed_set(path, anchor):
+    """The activations the rule check's bounded-forward case admits (`hf : op.fn = ... ∨ ...`) are the ones the act
+    rule routes to ACT_BOUNDED_FORWARD."""
+    hf = re.search(r"\(hf : (op\.fn = .+?)\)", _lean_source(path).split(anchor, 1)[1], re.S).group(1)
+    assert sorted(re.findall(r'op\.fn = "(\w+)"', hf)) == sorted(_routed("forward", "ACT_BOUNDED_FORWARD"))
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="GA2-L-2: attainment.entries falls back to every activation's row, so relu6 borrows gelu/silu/tanh")
 def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
-    """A relu6 row rests on relu6 entries only (no other activation's lower claim), its change upper-only (ACT_LIPSCHITZ)."""
+    """A relu6 row's status rests only on relu6 entries: no other activation's lower claim, and its change (a
+    Lipschitz bound, ACT_LIPSCHITZ) upper-only as for every non-identity activation."""
     table = attainment.attains_table()
     _, sets = nd.witnesses(lambda: derive_for(mlp(act="relu6"), ADAM))
     rows = [r for ws in sets for r in ws.rows if r.op_kind == "act" and r.why.startswith("term of ")]

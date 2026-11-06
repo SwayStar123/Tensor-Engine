@@ -685,7 +685,6 @@ lemma exec_softplus_bounds (z : ℝ) :
 
 theorem act_softplus_forward_identity_holds : act_softplus_forward_identity := by
   unfold act_softplus_forward_identity
-  simp only [← Ops.softplus_real, ← Ops.sqrtSoftplus_real]
   refine ⟨fun z => ⟨Ops.softplus_pos z, exec_softplus_bounds z⟩, ?_⟩
   intro n R x hn hx
   have hb : ∀ i, Real.log (1 + Real.exp (-R)) ≤ Ops.softplus (x i) ∧

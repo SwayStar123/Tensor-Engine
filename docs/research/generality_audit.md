@@ -17,7 +17,8 @@ Effort: S < 1 day, M days, L a week+.
 - **O-3** slow Orthogonal's lag lift uses momentum 0.95, not beta1 (`calculus.py:1781`). xfail calculus. S.
 - **S-2** sampled multi-axis rules never state it (`solve.py:3496`). xfail solver. S.
 - **P-3a** a score scale drops stated `uniform head scores` (`attend.py:49`). xfail primitives_a. S.
-- **L-1** act claims cited for activations outside their Lean statements (`act.py:43`). xfail lean. M.
+- **L-1b** softplus Lipschitz / backward claims state log(1 + e^x), not the executed op (torch's threshold
+  20); no Lean VJP. xfail `claims_elementwise`. S.
 - **L-2** attainment borrows other activations' rows (`claims/attainment.py:94`). xfail lean. S.
 
 ## 3. Missed coverage
@@ -66,9 +67,6 @@ Effort: S < 1 day, M days, L a week+.
 - **A2-5** desiderata stated when applicable, not binding (`solve.py:2728`). S-M.
 - **A2-7** row provenance rebuilt by `mock.patch` (`nondegeneracy.py`). M.
 - **L-5** wrong comment on sin's attainment (`positivity.py:662`). S.
-- **L-6** stale "20" sweep-cap prose (`ExamplesMore.lean:160`). S.
-- **L-7** claim prose drift (`claims/elementwise.py:113`). S.
-- **L-8** "Read by" from a hand module list (`claim_readers.py:50`). S.
 - **F-10** growing table accepted added, refused multiplied. xfail frontend. S.
 - **F-11** raw `AttributeError`s (`frontend.py:3686`). xfail frontend. S.
 - **F-13** hand op lists and encoding strings in the frontend (`frontend.py:3068`). S.

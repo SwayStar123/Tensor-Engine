@@ -14,8 +14,8 @@ executes (float64):
 
 The claims in Generated/Elementwise.lean are proved about these Lean definitions at ℝ, so this test ties them to
 the computation torch runs. Tolerance as in tests/test_lean_differential.py (summation-order rounding); cases
-include saturating inputs, the kinks of relu, relu6, hardsigmoid and hardswish, bounded_decay's float32 cap, both branches of torch.lerp's formula, and tiny
-normalised-residual inputs where eps matters at O(1).
+include saturating inputs, the kinks of relu, relu6, hardsigmoid and hardswish, bounded_decay's float32 cap, both
+branches of torch.lerp's formula, and tiny normalised-residual inputs where eps matters at O(1).
 """
 import math
 
@@ -124,12 +124,10 @@ def test_flat_edged_activations(lean):
 
 
 def test_edge_activations_backward(lean):
-    """identity, hardswish, gelu_tanh, sin, bounded_decay: forward and autograd backward on the generic inputs, around
-    hardswish's kinks (torch: 0 at -3, dy at 3) and at bounded_decay's float32 cap 1 - 2^-24, where `torch.minimum`
-    passes 0 above it and dy / 2 at a tie: exp(-5 sigmoid(x)) rounds to the cap exactly on a float64 interval of width
-    ~2e-9 around TIE[1] (bisection), above it at TIE[0] and below it at TIE[2]. Lean's libm exp and torch's differ by
-    an ulp near the interval's ends (Lean's starts ~1e-11 later), which flips the branch there, so the points sit well
-    inside and outside it."""
+    """identity, hardswish, gelu_tanh, sin, bounded_decay: forward and backward on generic inputs, at hardswish's kinks
+    and around bounded_decay's float32 cap 1 - 2^-24 (`torch.minimum`: 0 above, dy / 2 at the tie, dy below). The tie
+    is a ~2e-9 wide interval whose ends Lean's and torch's exp place an ulp apart, so the points sit well clear of
+    them."""
     gen = torch.Generator().manual_seed(48)
     tie = (-18.2449703, -18.2449702042, -18.2449701)
     cap = 1 - 2.0 ** -24

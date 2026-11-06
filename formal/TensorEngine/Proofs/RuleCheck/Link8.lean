@@ -175,8 +175,8 @@ theorem bwdHyp_lerp_of_claim {op : OpInfo} (hk : op.kind = "lerp") {a : Assumpti
   | "bounded_decay" => some Ops.boundedDecayVjp
   | _ => none
 
-/-- A covered activation's executed backward map, from claims.ACT_BACKWARD: ms(VJP) ≤ L² ms dy with L = 7/4, the
-    largest of the claim's constants. -/
+/-- A covered activation's executed backward map, from claims.ACT_BACKWARD: ms(VJP) ≤ (7/4)² ms dy, one uniform
+    bound at least every `k_backward_<fn>` (checked per arm). -/
 theorem act_vjp_le {f : String} {v : ℝ → ℝ → ℝ} (hf : actVjp f = some v) (n : ℕ) (dy x : Fin n → ℝ) :
     Ops.meanSquare n (fun i => v (dy i) (x i)) ≤ (7 / 4) ^ 2 * Ops.meanSquare n dy := by
   have h0 := Ops.meanSquare_nonneg n dy

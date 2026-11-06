@@ -1,4 +1,7 @@
 # Done
+- **GA2 L-1 (2026-11-06).** Every claim the act rule reads states each routed activation's executed op (12 backward /
+  Lipschitz conjuncts, relu6 / hardswish forward, the capped `Ops.boundedDecay`, `Ops.softplus`); softplus' delta /
+  backward stay open (L-1b).
 - **Generality audit 2 (task 88, 2026-11-06).** Eight areas audited for what is hardcoded, narrower than its theory
   or resting on an avoidable assumption; ranked in `research/generality_audit.md`, with strict xfails
   (`tests/test_generality_audit_*.py`) for every reproducible rank 1–2 item.

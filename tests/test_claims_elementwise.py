@@ -7,6 +7,7 @@ read ``rules.<CLAIM_NAME>``; see the integration snippets in the worker report).
 (sigmoid's O(1) output; the second-order terms of the gain / lerp deltas; concat's size weighting) and sanity-check a few claims numerically.
 """
 import math
+import re
 from dataclasses import replace
 from fractions import Fraction
 
@@ -14,7 +15,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, claims, rules
-from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.activations import ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR
 from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.exponents import mono_max
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
@@ -27,7 +28,7 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.primitives.act import Act
-from tests.lean_runner import primcheck_dispatch
+from tests.lean_runner import FORMAL, primcheck_dispatch
 from tests.patching import patch_claim
 from tests.rule_quantities import l2_shift as _l2_shift
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph, mlp, transformer
@@ -337,31 +338,47 @@ def test_shared_act_claims_bound_every_activation_routed_to_them(claim, prefix, 
 
 
 def _act_routes() -> list[tuple[str, str, tuple[str, ...]]]:
-    """(direction, claim, activations) for every claim the generated act rule reads for two or more activations."""
+    """(direction, claim, activations) for every claim the generated act rule reads."""
     out = []
     for direction in ("forward", "delta", "backward"):
         case = getattr(Act().rule_set, direction)
         case = case[0] if isinstance(case, tuple) else case.then
-        out += [(direction, body.name, fns) for fns, body in case.cases
-                if len(fns) > 1 and getattr(body, "name", None) is not None]
+        out += [(direction, body.name, fns) for fns, body in case.cases if getattr(body, "name", None) is not None]
     return out
 
 
-# the softplus claims state log(1 + e^x) by formula, not the executed op (torch's threshold 20 is missing from the
-# delta and backward ones); found by this test, not fixed here
-_SOFTPLUS_FORMULA = pytest.mark.xfail(strict=True, raises=AssertionError,
-                                      reason="ACT_SOFTPLUS_* state a formula, not Ops.softplus / Ops.sqrtSoftplus")
+def _states(identity: str, term: str) -> bool:
+    """`identity` applies the op heading ``term`` (`Ops.relu (x i)` -> `Ops.relu`, not `Ops.relu6`)."""
+    return re.search(rf"(?<![\w.]){re.escape(term.split()[0])}(?![\w.])", identity) is not None
+
+
+# softplus' delta / backward claims state log(1 + e^x) by formula: torch's threshold 20 makes the executed op jump by
+# ~2e-9 there (not 1-Lipschitz) and its backward has no Lean op / differential arm
+_SOFTPLUS_THRESHOLD = pytest.mark.xfail(strict=True, raises=AssertionError,
+                                        reason="GA2-L-1b: ACT_SOFTPLUS_LIPSCHITZ / _BACKWARD state a formula, not the "
+                                               "executed op")
 
 
 @pytest.mark.parametrize("direction, claim, fns", [
-    pytest.param(*route, marks=_SOFTPLUS_FORMULA if route[1].startswith("ACT_SOFTPLUS") else ())
+    pytest.param(*route, marks=_SOFTPLUS_THRESHOLD if route[1] in ("ACT_SOFTPLUS_LIPSCHITZ", "ACT_SOFTPLUS_BACKWARD")
+                 else ())
     for route in _act_routes()])
 def test_act_claims_state_every_activation_routed_to_them(direction, claim, fns):
-    """A claim the act rule reads for several activations states each one's executed op: the forward op for a forward
-    or delta claim, the backward map for a gradient claim, as the differential test runs it (`primcheck_dispatch`)."""
+    """A claim the act rule reads states each activation routed to it as executed: the forward op for a forward or
+    delta claim, the backward map for a gradient claim, as the differential test runs it (`primcheck_dispatch`)."""
     executed = primcheck_dispatch("Elementwise.lean", "activationVjp" if direction == "backward" else "activation")
     identity = getattr(claims, claim).lean_identity
-    assert [fn for fn in fns if fn not in executed or executed[fn] not in identity] == []
+    assert [fn for fn in fns if fn not in executed or not _states(identity, executed[fn])] == []
+
+
+def test_bounded_decay_lean_constants_are_the_registry_ones():
+    """Ops/Gates.lean's `boundedDecay` and `boundedDecayVjp` (exp and its chain rule) use the registry's log floor and
+    float32 gap."""
+    text = (FORMAL / "TensorEngine" / "Ops" / "Gates.lean").read_text(encoding="utf-8")
+    for name in ("boundedDecay", "boundedDecayVjp"):
+        body = text.split(f"\ndef {name} ", 1)[1].split("\n\n", 1)[0]
+        assert {-float(k) for k in re.findall(r"-Scalar\.ofNat (\d+)", body)} == {DECAY_LOG_FLOOR}
+        assert [1 / int(k) for k in re.findall(r"1 - 1 / Scalar\.ofNat (\d+)", body)] == [DECAY_FLOAT32_GAP]
 
 
 # needs rule integration
