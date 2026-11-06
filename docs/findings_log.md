@@ -29,6 +29,71 @@ added and the order held at third, 59 (measured pilot). DeepSeek's decoder strea
 up to 25) has a bound (0.03–0.13) far above its decay residual (≤ 3·10⁻⁴) under every option, so no count exists
 without a narrower stated family. Pilot plug-ins give a count a 90% range of about ×0.3–8.7.
 
+## 2026-11-06 — Sign's K0 = 512 excess is attributed to finite memory; fixed Lion and Muon are consistent on heavy ball's fixed-class null
+
+The sign rule lr ∝ (B/D)^((1+a)/2) is p16's λ = hK → ∞ limit (h = 1 − β; unverified answer). For Gaussian innovations
+B cancels exactly (p16 §2), so the fuzzer's B path at K0 is its K path over K0/4..K0 (+0.790 [0.763, 0.817] vs
++0.795 [0.769, 0.821]). The excess is consistent with an O(H~²/λ) finite-memory effect (H~ = H√D/σ; the CIs overlap and no SDE variant fits every row): the EMA's mean-to-noise ratio
+(0.5–0.9 at K0 = 512, a = 1/2) saturates the readout. An SDE keeping only the drift's saturation
+(`experiments/fuzz/sign_sde.py`) reproduces the λ ≥ 11 slopes, but same-order corrections (covariance saturation,
+EMA lag, zero start) are dropped and move the prediction by up to ~0.08 (0.15 at the strongest force). The evidence
+the rule stands is the measured trend at fixed H~ = 2.26: K slope −0.795 → −0.773 → −0.765, K0 = 2048's CI covering
+−3/4; heavy ball's band does not cover this term (now stated in `FAST_STATE_DIFFUSION_LIMIT`). Fixed β = 0.5 on heavy
+ball's fixed-class null (band 0.0066; slow-class SD inflation; no held-out FPR for this null), 64 seeds: Lion
+K^−0.509 / B^+0.514, exact-polar Muon K^−0.482 / B^+0.520, consistent to ±0.04 (B cancels, so the B columns repeat the K path over K0/4..K0, not a second check); A10's K^−0.57 was within 16-seed noise.
+Tables and commands: `docs/research/optimizer_calculus.md`.
+
+## 2026-11-06 — The shipped quintic Newton-Schulz is not monotone; the exact polar factor is
+
+Monotonicity, <O(A) − O(B), A − B> ≥ 0, makes Muon's mean response under any noise positive semidefinite. The exact
+polar factor is monotone (a subgradient of the nuclear norm; pro answer p9 Theorem 9, proof checked). The executed
+quintic (5 steps) is not: p'(1/160) < 0 exactly, and diag(1, 1/200), diag(1, 1/125) give <NS(A) − NS(B), A − B> =
+−1.24e-3 through `orthogonalise` (1/200 maps to 1.154, 1/125 to 0.741). So the 2x2 susceptibility sign change of
+2026-10-31 belongs to the quintic, not to orthogonalisation. A monotone scale-invariant map is the gradient of a convex
+1-homogeneous spectral function; a Frobenius-normalised Newton-Schulz polynomial need not be one even with an
+increasing scalar map (one cubic step: <M, J M> = −21/800, p9 Lemma 11, checked numerically), so none is offered.
+`Orthogonal(orthogonaliser="exact_polar")` runs the SVD polar factor, whose float rank cut (τ = max(m, n)·u·s_max)
+can break monotonicity by at most 2·min(m, n)·|τ_A − τ_B|; it cites none of the `Ops.orthogonalise` claims (capture and
+first-step certificates do not apply). `Transform.monotonicity` records each; AdaMuon's P(Sign(G)) declares none.
+
+## 2026-11-06 — Grade records: a dominant eps read Shampoo, Adafactor and grafts wrong; one shared-damping rule for NorMuon and grafts
+
+Per-state grade records (`grades.py`, p15 §3.1) replace the (first, root-second) homogeneity tuples; every executed
+step scales with its derived grade to float64 roundoff (tests/test_grades.py). (1) A fixed dominant eps added the
+damping tuple to the output's, right only where the damped quantity enters with power −1 (Adam's sqrt(v) + eps):
+Shampoo's (L + eps I)^−1/4, eps on g^2 and a damped graft direction (sgd#adam) read (1, 1) for (1, 0); the records
+replace damped nodes by constants, and the step and its damped nodes come off one resolved transform
+(`Optimizer.records_for`). (2) One eps added to quantities of different scales tracks the smallest
+(`calculus.SHARED_DAMPING`): NorMuon's eps takes the smaller of ||M||_F's and sqrt(V)'s scales, and adam#shampoo,
+adam#muon derive where they were refused. No derivation-golden change. Stated, not changed: SOAP's basis is grade 0
+only up to eigh's choice in a degenerate eigenspace (`DEGENERATE_EIGENBASIS`). The raw quintic has grades 1, 3, 5;
+the normalised seed makes it grade 0, which certifies no nonzero response.
+
+## 2026-11-06 — An EMA clock between fixed and slow sets the lr through its accumulated covariance; Lion's β1 decides its class
+
+p15 Lemma 4's balance r = (1+α)/2 − u (unverified answer; the balance checked by hand), α the readout filter's
+accumulated-covariance exponent, measured through the shipped `EngineOptimizer` on the frozen quadratic (`python -m
+experiments.fuzz.optim grades`, 16 seeds, K0 = 128, null moved to the planted clock on heavy ball's closed form). At
+1 − β ∝ (B/D)^1/2: sign K^−0.785 [−0.855, −0.715] (predicted −3/4; the fixed −1/2 and slow −1 rejected), Adam K^−0.530
+(−1/2: a normalised linear readout ignores α; the sign rule rejected), heavy ball K^−1.030 (−1); along B +0.79, +0.48,
++1.52 (0.75, 0.5, 1.5). Lion with β1 = 0.5 fixed and β2 slow measures (B/D)^1/2 (K^−0.545), not the slow class's B/D:
+its argument is dominated by the fresh gradient, α = min(2a1, a2) = 0. a = 1/4 and 3/4 agree but separate only one
+rival each. At K0 = 512 with 64 seeds sign keeps an excess (+0.06 along B, a mismatch against the 0.023 band) that
+Adam, heavy ball and Lion do not show; open. The engine derives intermediate clocks (task 79); Lion with β1 fixed and
+β2 slow still cannot be declared. p15 §7's certificates prove ODE limits (lr ∝ 1/K at fixed force), not the weak-force diffusion limit the
+fixed-memory rule needs; that stays stated. Note: `docs/research/optimizer_calculus.md` (task 79).
+
+## 2026-11-06 — Keeping a beta's clock exactly would drop heavy ball's gain; the linear rendering stays a convention
+
+Rendering beta' = beta^f (f = r'/r, p15 eq. 4.1, unverified) in place of 1 - beta' = f (1 - beta): they agree to first
+order in 1 - beta. The power form keeps the memory beta^k exactly, but heavy ball's lr absorbs the gain 1/(1 - beta),
+which it keeps only to first order: the gain drifts by f(1 - beta)/(1 - beta^f) (1.16 at f = 4, 1 - beta1 = 0.1). The
+linear form keeps the gain exactly and the rate -log beta within 1/beta (claim `sde_beta_clock`), but leaves (0, 1) at
+large f (f (1 - beta) > 1: `param_groups` raises), which the power form never does. Tried, the power form also moved
+fuzzer tests (the SCG paper states its alpha as 1 - beta). So the linear rendering stays, a stated convention
+("beta clock kept"); neither form is the finite-K optimum. A clock beyond the horizon (a > 1) has a = 1's grade (p15
+Lemma 3, unverified) and derives; only an uncorrected running second moment under it is refused.
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never

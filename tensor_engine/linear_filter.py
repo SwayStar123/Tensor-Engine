@@ -14,24 +14,38 @@ from __future__ import annotations
 
 import itertools
 import math
+import numbers
 from dataclasses import dataclass
 
 import numpy as np
 
+from .symbolic_betas import Gaps
+
+
+def _value(x):
+    """A real coefficient as a float; a symbolic one (`symbolic_betas.Gaps`, exact betas) as it is."""
+    if isinstance(x, Gaps):
+        return x
+    if not isinstance(x, numbers.Real):
+        raise TypeError(f"a filter coefficient {x!r} is neither real nor a gap function")
+    return float(x)
+
 
 @dataclass(frozen=True)
 class Filter:
-    """h_k as above; ``tails`` are (c_i, r_i) pairs with |r_i| < 1 (a tail with c = 0 or r = 0 is dropped)."""
+    """h_k as above; ``tails`` are (c_i, r_i) pairs with |r_i| < 1 (a tail with c = 0 or r = 0 is dropped). The
+    coefficients are floats, or exact functions of symbolic betas (`symbolic_betas`), on which only its construction
+    (sums, scaling, `convolved`) runs."""
     taps: tuple[float, ...]
     tails: tuple[tuple[float, float], ...] = ()
 
     def __post_init__(self):
         if not self.taps:
             raise ValueError("a filter has at least its leading tap h_0")
-        tails = tuple((float(c), float(r)) for c, r in self.tails if c != 0 and r != 0)
-        if any(abs(r) >= 1 for _, r in tails):
+        tails = tuple((_value(c), _value(r)) for c, r in self.tails if c != 0 and r != 0)
+        if any(isinstance(r, float) and abs(r) >= 1 for _, r in tails):
             raise ValueError(f"filter {self}: a geometric tail with |r| >= 1 is not summable")
-        taps = tuple(float(x) for x in self.taps)
+        taps = tuple(_value(x) for x in self.taps)
         while len(taps) > 1 and taps[-1] == 0:
             taps = taps[:-1]
         object.__setattr__(self, "taps", taps)
@@ -135,16 +149,18 @@ class Filter:
         return out
 
     def power_sum(self, p: int) -> float:
-        """sum_k |h_k|^p. Past the taps, tails of one sign with positive ratios keep h_k of one sign, so the sum is
-        closed form: sum over p-tuples of tails of prod |c| (prod r)^L / (1 - prod r), L = len(taps). Otherwise it is
-        summed until the tails fall below float resolution."""
+        """sum_k |h_k|^p. Past the taps, |h_k|^p is h_k^p for an even p, and tails of one sign with positive ratios
+        keep h_k of one sign, so the sum is closed form: sum over p-tuples of tails of prod c (prod r)^L / (1 - prod
+        r), L = len(taps), with |c| for the one-sign tails. Otherwise it is summed until the tails fall below float
+        resolution."""
         start = len(self.taps)
-        if self.tails and all(r > 0 for _, r in self.tails) and len({c > 0 for c, _ in self.tails}) == 1:
+        even = p % 2 == 0
+        if self.tails and (even or all(r > 0 for _, r in self.tails) and len({c > 0 for c, _ in self.tails}) == 1):
             head = sum(abs(self(k)) ** p for k in range(start))
             tail = 0.0
             for combo in itertools.product(self.tails, repeat=p):
                 ratio = math.prod(r for _, r in combo)
-                tail += math.prod(abs(c) for c, _ in combo) * ratio ** start / (1 - ratio)
+                tail += math.prod(c if even else abs(c) for c, _ in combo) * ratio ** start / (1 - ratio)
             return head + tail
         r = self.slowest
         n = len(self.taps) + (0 if r == 0 else math.ceil(math.log(np.finfo(float).eps) / (p * math.log(r))))
