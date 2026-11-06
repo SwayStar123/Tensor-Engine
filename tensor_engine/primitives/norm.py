@@ -50,11 +50,12 @@ L2_LENGTH = Sub(ONE_, L2_SHIFT)
 OUTPUT = Sum(Term(claim("RMS_NORM_OUTPUT", gain=GAIN), 0, 1), L2_SHIFT)
 
 
-def _eps(op, ctx):
-    if op.attrs.get("default_eps"):
+def _eps(op, ctx=None) -> float:
+    """The executed eps: the dtype's machine eps where it is the default (the traced dtype's without ``ctx``)."""
+    if op.attrs.get("default_eps") and ctx is not None:
         import torch
         return torch.finfo(ctx.dtype).eps
-    return op.attrs.get("eps", 1e-12)
+    return op.attrs["eps"]
 
 
 class Norm(Primitive):
@@ -246,7 +247,7 @@ class Norm(Primitive):
 
     def eps_moment(self, op, ins):
         # a clamp at eps binds where ||x||^2 ~ eps^2: the same exponent test as an added eps (both are constants)
-        eps = op.attrs["eps"]               # the traced dtype's machine eps where it is the default
+        eps = _eps(op)
         if not op.attrs.get("default_eps") and eps == 0:
             return None
         eps = eps * eps if op.attrs.get("clamp") else eps
@@ -398,27 +399,44 @@ class Norm(Primitive):
 
         def normalise(a):
             return _normalise(op, a, None, model.ctx, 0.0 if clamp else None)
-        if op.attrs.get("norm_kind", "rms") == "l2" and grows:     # eps against the particles' sum, not the true one
+        held = model.eps_moments.get(op.output.name)
+        dims = tuple(range(len(axes) - len(over), len(axes)))
+        if held is not None and lead is not None and op.attrs.get("norm_kind", "rms") != "l2":
+            out = _held_eps(op, model, xs[0], axes, dims, name, held)
+        elif op.attrs.get("norm_kind", "rms") == "l2" and grows:     # eps against the particles' sum, not the true one
             out = model.smooth(lambda a: normalise(a) / math.sqrt(coef), op, xs[0], axes, name,
                                shift=Fraction(-power, 2))
         else:       # its exact input gradient (`Tape.smooth`'s radial; none for a clamp, which needs lead > 0)
-            dims = tuple(range(len(axes) - len(over), len(axes)))
             out = model.smooth(normalise, op, xs[0], axes, name,
-                               radial=None if clamp else (lambda a: radial_share(op, a, model.ctx), dims))
+                               radial=None if clamp else (lambda a: radial_share(op, a, _eps(op, model.ctx)), dims))
         if op.param is not None:
             from .. import torch_ops
             out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)
         return out
 
 
-def radial_share(op, x, ctx):
+def _held_eps(op, model, x, axes, dims, name, held):
+    """The norm with its eps held at its moment's derived scale r^held (`LimitModel.eps_moments`: the derivation's
+    regime, eps a fixed fraction of the moment at every width). The input is read at its own lead (eps negligible past
+    the held scale, eps itself at it); an input below the held scale (a run off the derivation) is read at it, where
+    eps dominates."""
+    lead = x.value.lead
+    shift = -lead if 2 * lead >= held else -held / 2
+    eps = _eps(op, model.ctx) if 2 * lead <= held else 0.0
+    model.held.add(op.output.name)
+    scaled = model.tape.smooth(lambda a: a, [x], [1], axes, shift=shift, odd=True, name=f"{name} held eps")
+    return model.tape.smooth(lambda a: _normalise(op, a, None, model.ctx, eps), [scaled],
+                             [0 if 2 * lead >= held else None], axes, odd=True, name=name,
+                             radial=(lambda a: radial_share(op, a, eps), dims))
+
+
+def radial_share(op, x, eps):
     """share = eps / (ms + eps), kept over the normalised dims: x . J^T g = share f(x) . g (J x = share f(x))."""
     dims = tuple(range(x.dim() - len(op.attrs["over"].extents), x.dim()))
     kind = op.attrs.get("norm_kind", "rms")
     if kind == "layer":
         x = x - x.mean(dims, keepdim=True)
     ms = x.pow(2).sum(dims, keepdim=True) if kind == "l2" else x.pow(2).mean(dims, keepdim=True)
-    eps = _eps(op, ctx)
     return eps / (ms + eps)
 
 

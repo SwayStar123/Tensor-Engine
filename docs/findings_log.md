@@ -9,9 +9,13 @@ TP sweep F4 (hf_gemma / hf_gemma3, 1074 rows): the tied embedding's readout init
 puts the first RMSNorm's input at n^-1/2, so its eps (1e-6) outgrows the moment; the limit (r -> oo) is eps-dominated
 (ln n^-1/2), the engine's exponents hold below r ~ eps^(1/e) = 1e6 (moment read at 1). Both right in their regime;
 the LP cannot avoid it (the tied readout's stability fixes sigma; nondegeneracy already reports the vanishing read).
-The eps note is now a "below" `Crossover` (claim `norm eps dominance`) at the norm's forward row, closed over the rows
-reading it, through later norms (whose invariance rests on the same assumption); `tp.compare` marks disagreeing rows
-on it "crossover". F7 (copy_sum frozen, 9 rows): not activation alignment (no op reads it) but the built-part
+The eps note is now a "below" `Crossover` (claim `norm eps dominance`, magnitude only: the moment's base value is read
+at 1) at the norm's forward row, closed over the rows reading it. The reference limit runs in the derivation's regime:
+a norm's eps is held at its derived moment's scale (`LimitModel.eps_moments`), so those rows are judged (hf_gemma: 319
+agree / 1 real under SGD), and planted faults on either side of the norm stay real; "crossover" is left for below
+crossovers no limit rule holds. Exposed: hf_gemma's init `logits` (engine r^0, TP r^-1/2), open. TP side, open: the
+limit's regime choice for a fixed eps is `program.symmetry`'s homogeneity probe (rtol 1e-9, so any eps above ~1e-9 of
+the moment dominates), not `REACH`. F7 (copy_sum frozen, 9 rows): not activation alignment (no op reads it) but the built-part
 approximation: a W^T-built gradient summed into a fixed-size tensor (V's update) carries W only through moments (Z-dot
 of a scalar), so W_out's share is now none; W_out's init rises to n^-1/2 and TP agrees on every row.
 
