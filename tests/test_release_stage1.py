@@ -167,7 +167,7 @@ def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
 
     monkeypatch.setattr(coord, "engine_conformance", conformance)
     failures = coord.conformance_failures(_coord_args(), [128, 256, 512])
-    assert len(failures) == 1 and failures[0].startswith("width: ") and "off" in failures[0]
+    assert [f.split()[2] for f in failures] == ["off"] and all(f.startswith("width: ") for f in failures)
     assert seen["arm"] == "engine" and seen["seeds"] == coord.CONFORMANCE_SEEDS
     traced, _ = predicted(coord._config(_coord_args(), "llama", "engine", 128, 1, [128, 256, 512]))
     assert set(seen["ratios"]) == set(traced.stacks.values()) and traced.stacks    # every stack axis, from 2 blocks
@@ -218,9 +218,12 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
             assert row["undetermined"] and row["predicted"] is None and row["passed"] is False and row["reported"]
             continue
         assert row["undetermined"] is None and math.isfinite(row["predicted"]) and row["reported"] is False
-        found = derivations[row["arm"]].crossover_reach("width").get((row["quantity"], row["tensor"]), ())
+        d = derivations[row["arm"]]
+        key = (row["quantity"], row["tensor"])
+        found = tuple(r for r in d.crossover_reach("width").get(key, ()) if r.crossover.applies(coord.STEPS))
+        below = [str(c) for c in d.crossovers_along("width", step=coord.STEPS).get(key, ()) if c.holds == "below"]
         assert row["direction"] == coord.row_law(found)[0] and row["crossovers"] == [
-            f"{r.crossover} ({r.direction})" for r in found]
+            f"{r.crossover} ({r.direction})" for r in found] + below
         assert len(row["low_side"]) == bool(found)
         if row["arm"] != "sp":      # the engine and μP arms pass, the low side included
             assert row["passed"] is True, row
@@ -283,7 +286,7 @@ KEYS = [(quantity, name) for quantity in ("forward", "delta") for name in ("bloc
 def _judged(arm, derivation, widths, rms):
     """{(quantity, tensor): row} of coord.criteria, judged (``rms``: width -> key -> RMS per seed)."""
     return {(row["quantity"], row["tensor"]): row
-            for row in coord.judge(coord.criteria(arm, derivation, list(widths), rms))}
+            for row in coord.judge(coord.criteria(arm, derivation, list(widths), rms, coord.STEPS))}
 
 
 def _seeds(value, rng):
@@ -590,6 +593,28 @@ def test_coord_reads_a_row_resting_on_a_crossover_of_a_claim_not_an_identity_as_
     assert row["passed"] is False and row["predicted"] is None and str(changed.crossover) in row["undetermined"]
 
 
+@pytest.mark.parametrize("crossover", [1.5, 8.0, None])
+def test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined(crossover):
+    """A crossover below which the exponent holds (the rank reading's) bounds the measured widths (128-512 here):
+    measured past it, or with it unknown, the row is undetermined, naming it; within it, the row is compared as if
+    it rested on nothing (two-sided: the exponent holds exactly there) and still reports it."""
+    derivation = _derivation("mup")[1]
+    key = ("forward", "out.weight")
+    assert key not in derivation.crossovers_along("width", step=coord.STEPS)
+    (first, *_) = derivation.crossovers[("delta", "out.weight")]
+    below = replace(first, quantity="delta", holds="below", crossover=crossover)
+    derivation.crossovers[key] = (below,)
+    row = _slope_criteria("mup", derivation, key, -0.5)
+    assert row["local_min_widths"] == []
+    assert row["local_max_widths"] == [None if crossover is None else crossover * 128]
+    if crossover is not None and crossover >= 512 / 128:
+        assert row["undetermined"] is None and row["direction"] is None and row["crossovers"] == [str(below)]
+        assert row["passed"] is True
+    else:
+        assert row["passed"] is False and row["predicted"] is None
+        assert "measured across a crossover" in row["undetermined"] and str(below) in row["undetermined"]
+
+
 def test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_minimum_width():
     """The one-sided argument does not depend on where the crossover is."""
     derivation = _derivation("mup")[1]
@@ -645,9 +670,9 @@ def test_coord_reads_an_exponent_without_a_finite_value_as_undetermined():
 def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
     criteria = coord.criteria
 
-    def without_engine_delta(arm, derivation, widths, rms):    # every row it keeps passes
+    def without_engine_delta(arm, derivation, widths, rms, steps):    # every row it keeps passes
         return [{**row, "undetermined": None, "reported": False, "slope_holds": True, "low_side": []}
-                for row in criteria(arm, derivation, widths, rms)
+                for row in criteria(arm, derivation, widths, rms, steps)
                 if (arm, row["quantity"]) != ("engine", "delta")]
 
     code, result = _run_coord(tmp_path, "128,256", 1, 3, criteria=without_engine_delta,
@@ -659,9 +684,9 @@ def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
 _CRITERIA = coord.criteria    # `_all_pass` replaces coord.criteria
 
 
-def _all_pass(arm, derivation, widths, rms):
+def _all_pass(arm, derivation, widths, rms, steps):
     return [{**row, "undetermined": None, "reported": False, "slope_holds": True, "low_side": []}
-            for row in _CRITERIA(arm, derivation, widths, rms)]
+            for row in _CRITERIA(arm, derivation, widths, rms, steps)]
 
 
 def _count_file(tmp_path, widths=(128, 256), steps=1, arch="llama", seeds=2, device="cuda"):
@@ -714,8 +739,8 @@ def test_coord_refuses_a_cpu_pilots_count_for_the_gate_but_runs_it_as_a_cpu_chec
 
 
 def test_coord_at_a_count_fails_when_a_check_fails(tmp_path):
-    def failing(arm, derivation, widths, rms):
-        return [{**row, "slope_holds": False} for row in _all_pass(arm, derivation, widths, rms)]
+    def failing(arm, derivation, widths, rms, steps):
+        return [{**row, "slope_holds": False} for row in _all_pass(arm, derivation, widths, rms, steps)]
 
     code, result = _run_coord(tmp_path, "128,256", 1, count=_count_file(tmp_path), WIDTHS=(128, 256), STEPS=1,
                               on_gpu=lambda device: True, **{**_ALL_PASS, "criteria": failing})
@@ -811,8 +836,8 @@ def test_coord_criteria_fail_a_slope_off_the_derived_exponent():
     widths = [128, 256, 512]
     off = {width: {("forward", "out.weight"): [float(width)]} for width in widths}         # slope +1, derived -1/2
     on = {width: {("forward", "out.weight"): [width ** -0.5]} for width in widths}
-    (failed,) = coord.judge(coord.criteria("engine", derivation, widths, off))
-    (passed,) = coord.judge(coord.criteria("engine", derivation, widths, on))
+    (failed,) = coord.judge(coord.criteria("engine", derivation, widths, off, coord.STEPS))
+    (passed,) = coord.judge(coord.criteria("engine", derivation, widths, on, coord.STEPS))
     assert failed["predicted"] == pytest.approx(-0.5) and failed["measured"] == pytest.approx(1.0)
     assert failed["passed"] is False and failed["undetermined"] is None
     assert passed["measured"] == pytest.approx(-0.5) and passed["passed"] is True

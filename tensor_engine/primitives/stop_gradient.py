@@ -16,7 +16,7 @@ from .. import rulelang
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, X
-from .base import KEPT, Dependence, Primitive, Sums, own_first
+from .base import KEPT, POSITION_WISE, Dependence, Primitive, Sums, own_first
 
 
 class StopGradient(Primitive):
@@ -28,6 +28,9 @@ class StopGradient(Primitive):
     builders = ("stop_gradient",)
 
     sums = Sums.NONE  # the identity forward, no backward
+
+    def position_map(self, op):
+        return POSITION_WISE
 
     @staticmethod
     def stop_gradient(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
@@ -113,9 +116,10 @@ class StopGradient(Primitive):
 
     # ----- validation ------------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import ConformanceCase
+        from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
         base = {"feats": 16, "d": 32, "probe": 8, "classes": 8}
-        return ConformanceCase(conformance_graph, kwargs=(("base", base), ("seq", 8), ("batch", 2)))
+        return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
+                               kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", powered_seeds(12))))
 
 
 def conformance_graph() -> Graph:

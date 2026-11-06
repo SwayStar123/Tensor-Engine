@@ -17,6 +17,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, lint
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE
+from tensor_engine.exponents import ONE
 from tensor_engine.calculus import Sphere
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.geometry import HYPERP
@@ -44,15 +45,15 @@ def readout(read: str = "norm"):
     return g
 
 
-def attention(query: str = "identity", bias: str | None = None):
+def attention(query: str = "identity", bias: str | None = None, scale: Mono | None = None):
     """Single-head attention on a dense input; ``query``: the activation on the queries; ``bias``: "q" or "k", a bias on
-    the queries or the keys; the readout starts at zero."""
+    the queries or the keys; ``scale``: the scores' multiplier (None: derived); the readout starts at zero."""
     g = Graph()
     d, hd = g.dim("d", width=1), g.dim("hd", width=1)
     h = g.input("x", d, encoding="dense")
     q, k = g.act(g.linear(h, hd, "W_q"), query), g.linear(h, hd, "W_k")
     q, k = (g.bias(x, f"b_{name}") if bias == name else x for x, name in ((q, "q"), (k, "k")))
-    probs = g.softmax(g.contract(q, k, over=hd, name="scores"), "probs")
+    probs = g.softmax(g.contract(q, k, over=hd, name="scores", scale=scale), "probs")
     g.loss(g.linear(g.attend(probs, g.linear(h, d, "W_v"), "att"), g.dim("out"), "W_out", zero_init=True))
     return g
 
@@ -100,6 +101,17 @@ def test_bilinear_score_and_value_output_gauges():
                           "gradient flow), restored by nothing: it drifts with the steps, each moving it by "
                           "O(n^(-1/2)) relative to the init scale")
     assert vo.scaling.endswith("; W_out starts at zero: no init scale to measure it against")
+
+
+def test_a_fixed_score_multiplier_adds_only_its_placement():
+    """q . k at multiplier 1 (derived: 1/head dim): the same loss gauges, and one more finding, the placement W_q and
+    W_k carry, half each (their exchange split equally; `rescaling.placements`)."""
+    derived = {(f.params, f.reason) for f in gauges(attention())}
+    found = gauges(attention(scale=ONE))
+    extra = [f for f in found if (f.params, f.reason) not in derived]
+    assert len(found) == len(derived) + 1 and [f.params for f in extra] == [("W_k", "W_q")]
+    assert extra[0].reason.startswith("fixed multipliers 'scores' = 1 (derived n^-1) carried by W_q by n^(-1/2), W_k "
+                                      "by n^(-1/2)")
 
 
 def test_a_nonhomogeneous_query_or_hypersphere_breaks_the_score_gauge():

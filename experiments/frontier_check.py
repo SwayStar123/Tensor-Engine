@@ -30,7 +30,7 @@ import torch.nn.functional as F
 from tensor_engine import ADAM, MUON, derive_for
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.torch_optim import EngineOptimizer
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"

@@ -19,7 +19,7 @@ from dataclasses import replace
 import torch
 
 from tensor_engine import Mono, derive_for, roles
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.geometry import PRESETS
 from tensor_engine.exponents import Envelope
 from tensor_engine.tp.finite import finite_trace

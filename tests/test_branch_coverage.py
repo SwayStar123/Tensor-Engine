@@ -129,3 +129,19 @@ def test_only_the_window_counts_and_helpers_count_once_entered():
 
 def unlisted(x):
     return 1 if x else 2
+
+
+def test_the_parse_shared_between_recorders_is_a_fresh_parse_of_the_same_source(monkeypatch):
+    """Recorders of one source share its parse (`_collected`); the shared one reports what a fresh one does, and
+    another source (or file name) is parsed again."""
+    from tests import branch_coverage
+    cached = branch_coverage._collected
+    source = Path(__file__).read_text(encoding="utf-8")
+    assert cached(FILE, source) is cached(FILE, source)
+    edited = source.replace("if z == 99:", "if z == 98:")
+    assert cached(FILE, edited) is not cached(FILE, source)
+    assert any(cond.arm_true.test == "z == 98" for cond in cached(FILE, edited).conds["chain"])
+    assert cached("other.py", source) is not cached(FILE, source)
+    shared = _record(lambda: chain(-10), lambda: guarded(0))
+    monkeypatch.setattr(branch_coverage, "_collected", cached.__wrapped__)
+    assert _record(lambda: chain(-10), lambda: guarded(0)) == shared

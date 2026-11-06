@@ -11,7 +11,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Regime, Require, Var, claim, present
-from .base import Dependence, MixingBound, Primitive
+from .base import POSITION_WISE, Dependence, MixingBound, Primitive
 
 ROWS = Var("rows_size")
 
@@ -70,6 +70,9 @@ class Sinkhorn(Primitive):
     # one the diagonal scalings annihilate: those sums tend to zero, cancelling beyond independent terms,
     # by a per-sweep factor no rule derives (not `BOUNDED_PARTIAL_SUMS`)
     sums = "its backward normalisation sums (no gain from structure)"
+
+    def position_map(self, op):
+        return POSITION_WISE  # projects one position's (rows, cols) logits
 
     def capture_law(self, op, laws, scales):
         return Law.MEAN
@@ -264,10 +267,11 @@ class Sinkhorn(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import ConformanceCase
-        return ConformanceCase(graph=_conformance_graph, axes=("width",), optimizers=("adam", "muon"),
+        from ..validate import SMALL_SIZES, ConformanceCase
+        return ConformanceCase(graph=_conformance_graph, allowance=SMALL_SIZES, axes=("width",),
+                               optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "m": 32}), ("ratios", (1, 2, 4, 8)),
-                                       ("batch", 2), ("seq", 4), ("seeds", 3), ("gradient_scale", "init")))
+                                       ("batch", 2), ("seq", 4), ("seeds", 8), ("gradient_scale", "init")))
 
 
 def _conformance_graph() -> Graph:

@@ -6,7 +6,7 @@ from experiments.precision_lint import check_range, check_stagnation, measure
 from tensor_engine import ADAM
 from tensor_engine.formats import BF16
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.parameterize import MultiplierFree
+from tensor_engine.parameterization import MultiplierFree
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 

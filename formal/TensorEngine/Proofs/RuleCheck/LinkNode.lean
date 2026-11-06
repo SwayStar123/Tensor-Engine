@@ -38,7 +38,7 @@ end LinLayer
     decomposition with the propagation from claims.LINEAR_INIT_FORWARD and the update / grown actions). The model's
     side conditions (structure, update gains, propagation gain pg ≥ fan_in/2) are computed values. -/
 theorem nodeHyp_linear_real {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : Ctx} {st : String}
-    {rk : Option Exp} {gs : List Exp} {m nn : ℝ → ℕ} (hk : op.kind = "linear") (hf : ctx.factor = some k)
+    {rk : Option RankSetting} {gs : List Exp} {m nn : ℝ → ℕ} (hk : op.kind = "linear") (hf : ctx.factor = some k)
     (hcoh : initCoherent op ctx.assumptions = false) (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs)

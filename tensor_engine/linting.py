@@ -6,8 +6,11 @@ reads), desiderata that stability makes infeasible (`Derivation.desiderata_confl
 (`Derivation.regimes`: the degenerate reads and the diagnostic ones, e.g. head collapse), per stream update, blocks
 whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
 (`Derivation.lazy`), symmetric factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`),
-parameters whose data exposure vanishes with scale (`starved`: routed experts), rescalings of parameters the loss is
-invariant to, which nothing restores (`rescaling.gauges`), and coefficients the theory leaves undetermined
+parameters whose data exposure vanishes with scale (`starved`: routed experts), row slices of a parameter its one rule
+holds below their own maximum (`parts`, carried as `NotMaximal`), rescalings of parameters the loss is invariant to,
+which nothing restores (`rescaling.gauges`), fixed multipliers whose difference from the derived ones the rules carry in
+other parameters (`rescaling.placements`), the order choices the derivation states (`_order_choices`: a selection among
+orders no rescaling or automorphism relates, an order not checked), and coefficients the theory leaves undetermined
 (`parameterize`; the structures it does not derive, which `Derivation.issues` carries as `NotDerived`: a norm ball
 against a weight manifold or a binding radius, a tied use the step overdrives); then, given a run's number formats, the
 precision analyses' findings (`precision.lint`).
@@ -17,14 +20,14 @@ from __future__ import annotations
 from dataclasses import fields, replace
 
 from . import solve
-from .assumptions import Assumptions, NotDerived
+from .assumptions import Assumptions, NotDerived, NotMaximal
 from .calculus import ADAM
 from .exponents import ONE, mono_max, ray_label, witness
 from .findings import KINDS, Finding, nearest_params
 from .graph import Graph
 from .precision.lint import Precision, precision_findings
 from .primitives import of
-from .rescaling import LAYER, STREAM, gauges
+from .rescaling import LAYER, STREAM, NoPlacement, gauges, placements
 from .roles import blocks
 from .sde import Undetermined
 
@@ -37,7 +40,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     small executed sizes (`liveness.executed`: a trace's base sizes, else every dim 4, ``sizes`` per-dim overrides,
     which a hand-built graph with reshapes needs; ``seq`` positions; two blocks per stream); its dead findings hold at
     those sizes. ``precision``: the run's number formats, checked against the exponents (`precision.lint`)."""
-    from .parameterize import parameterize
+    from .parameterization import parameterize
     from .solve import derive_for
     graph = model if isinstance(model, Graph) else model.graph
     if derivation is None:
@@ -48,7 +51,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     found, whole = dead(model, optimizer, rules, sizes, seq)
     found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
               *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules), *_starved(graph, rules, training),
-              *_gauges(graph, optimizer, derivation, rules, whole), *_undetermined(rules),
+              *_not_maximal(derivation), *_gauges(graph, optimizer, derivation, rules, whole),
+              *_placements(derivation, optimizer, whole), *_order_choices(derivation), *_undetermined(rules),
               *_not_derived(derivation)]
     # a parameter dead whole is reported as dead, and named by no other finding; one naming only such is dropped
     live = [(f, f if f.kind == "dead" else replace(f, params=tuple(p for p in f.params if p not in whole)))
@@ -244,6 +248,28 @@ def _gauges(graph, optimizer, derivation, rules, dead: set[str]) -> list[Finding
                     _gauge_fix(gauge, rules)) for gauge in gauges(graph, optimizer, ignored=dead)]
 
 
+def _placements(derivation, optimizer, dead: set[str]) -> list[Finding]:
+    """Fixed multipliers whose difference from the derived ones the rules carry (`rescaling.placements`); where the
+    analysis cannot tell, an unchecked finding (also for the held-use choices it could not decide beside placements
+    found)."""
+    found = placements(derivation, optimizer, ignored=dead)
+    refused = [Finding("unchecked", (), f"multiplier placements: {no.reason}", "placements not checked",
+                       "none in the model") for no in ([found] if isinstance(found, NoPlacement) else found.undecided)
+               if not no.decided]
+    if isinstance(found, NoPlacement):
+        return refused
+    return refused + [Finding(
+        "gauge", tuple(sorted(placement.moved)),
+        "fixed multipliers " + ", ".join(f"{name!r} = {fixed} (derived {derived})"
+                                         for name, (fixed, derived) in placement.sites.items())
+        + " carried by " + ", ".join(f"{p} by {m}" for p, m in placement.moved.items()) + ", rules included",
+        "an exact rescaling: the derived multipliers' dynamics" + "".join(
+            f"; returned {t!r} rescaled by {m}" for t, m in placement.returned.items()),
+        "none needed; or derive the multipliers (`free=` on a tied use; else pass the derived multiplier as the op's "
+        "own scale)", placement.stated)
+        for placement in found.placements]
+
+
 SCOPES = {LAYER: " [in each layer]", STREAM: " [moves the stream]", None: ""}     # `rescaling.Gauge.scopes`
 
 
@@ -345,6 +371,25 @@ def _escape(scaling) -> str:
             f"unit roundoff); assumes {', '.join(item.name for item in scaling.stated)}")
 
 
+def _order_choices(derivation) -> list[Finding]:
+    """The tie-break statements of `solve._order_choices`: a selection (its own kind) or an order not checked, each
+    naming the parameters it rests on. A symmetric point is omitted: the automorphism makes the equal rules the
+    canonical choice, not a model defect; an exchange midpoint is an exact rescaling, so nothing is chosen."""
+    kinds = {solve.ORDER_SELECTION: "selection", solve.ORDER_UNCHECKED: "unchecked"}
+    scaling = {solve.ORDER_SELECTION: "the rules hold at the walk's order; another order gives other rules",
+               solve.ORDER_UNCHECKED: "whether the order changes the rules is not checked"}
+    fix = {solve.ORDER_SELECTION: "break the tie in the structure (distinct depths or scales for the members), or "
+                                  "accept the stated selection",
+           solve.ORDER_UNCHECKED: "none in the model; raise the budget (`solve.MAX_ORDERS`) or accept it"}
+    by_statement: dict = {}
+    for name, items in derivation.param_stated.items():
+        for item in items:
+            if item.name in kinds:
+                by_statement.setdefault(item, []).append(name)
+    return [Finding(kinds[item.name], tuple(sorted(names)), f"{item.name}: {item.statement}", scaling[item.name],
+                    fix[item.name], (item,)) for item, names in by_statement.items()]
+
+
 def _undetermined(rules) -> list[Finding]:
     by_reason: dict[tuple[str, str], list[str]] = {}
     for name, rule in rules.items():
@@ -355,6 +400,13 @@ def _undetermined(rules) -> list[Finding]:
     return [Finding("undetermined", tuple(sorted(names)), f"{coefficient}: {reason}", "not determined by the theory",
                     "state the assumption the reason names (`Assumptions`, `TrainingScale`)")
             for (coefficient, reason), names in by_reason.items()]
+
+
+def _not_maximal(derivation) -> list[Finding]:
+    return [Finding("not_maximal", issue.params, str(issue),
+                    "the slices held below their maximum change less, at init or per step, than the theory allows",
+                    f"split {', '.join(issue.params)} into one parameter per slice (separate modules)")
+            for issue in derivation.issues if isinstance(issue, NotMaximal)]
 
 
 def _not_derived(derivation) -> list[Finding]:

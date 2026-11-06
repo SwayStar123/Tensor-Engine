@@ -10,7 +10,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, derive, derive_for, parameterize
+from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine import topk_dispatch
 from tensor_engine.dual import DUAL
 from tensor_engine.errors import FrontendError
@@ -129,7 +129,7 @@ def test_topk_dispatch_traces_as_a_route_over_grouped_members(dispatch, k, norma
     assert routed.attrs["normalize"] is normalize and routed.attrs["top_dim"].base_size == k
     assert routed.inputs[0].producer.kind == "act" and routed.inputs[1] is grouped[1].output
     assert any(op.kind == "mul" for op in ops) is gated
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     assert set(rules) == set(traced.graph.params) == {"embed.weight", "router.weight", "up", "down", "head.weight"}
 
 
@@ -141,7 +141,7 @@ def test_softmax_router_dispatch_traces_as_a_route(dispatch, normalize):
     (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
     assert routed.inputs[0].producer.kind == "feature_softmax"
     assert routed.attrs["normalize"] is normalize and routed.attrs["top_dim"].base_size == 2
-    assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params) == \
+    assert set(parameterize(derive_for(traced.graph, ADAM), ADAM)) == set(traced.graph.params) == \
         {"embed.weight", "router.weight", "up", "down", "head.weight"}
 
 
@@ -183,7 +183,7 @@ def test_grouped_matmul_dispatch_rejects_at_an_op_of_unknown_semantics():
 def test_routed_members_get_their_exposure_along_the_member_count():
     traced = trace(lambda width, members: _MoE(width, members), TOKENS, None, {"tokens": "BT"},
                    axes={"width": (8, 16), "members": (4, 8)})
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     assert rules["down"].eps.get("members") == rules["up"].eps.get("members") == -0.5    # exposure k / N
 
 
@@ -231,7 +231,7 @@ def test_transformers_batched_mm_dispatch_traces(normalize, softmax):
     assert routed.inputs[0].producer.kind == ("feature_softmax" if softmax else "act")
     assert [op.param.name for op in traced.graph.ops if op.kind == "grouped"] == \
         ["experts.gate_up_proj", "experts.down_proj"]
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     assert set(rules) == set(traced.graph.params) == {"embed.weight", "router.weight", "experts.gate_up_proj",
                                                       "experts.down_proj", "head.weight"}
 
@@ -296,7 +296,7 @@ def test_selection_over_unflattened_scores_traces():
     traced = _trace(variant="unflattened")
     (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
     assert routed.attrs["top_dim"].base_size == 2 and routed.attrs["normalize"] is True
-    assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params)
+    assert set(parameterize(derive_for(traced.graph, ADAM), ADAM)) == set(traced.graph.params)
 
 
 @pytest.mark.parametrize("normalize", [True, False])
@@ -354,7 +354,7 @@ def test_every_member_selected_traces():
     traced = _trace(k=4)
     (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
     assert routed.attrs["top_dim"].base_size == 4
-    assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params)
+    assert set(parameterize(derive_for(traced.graph, ADAM), ADAM)) == set(traced.graph.params)
 
 
 class _SharedExpert(_MoE):
@@ -369,7 +369,7 @@ class _SharedExpert(_MoE):
 def test_shared_dense_expert_beside_the_routed_ones_traces():
     traced = trace(_SharedExpert, TOKENS, (8, 16), {"tokens": "BT"})
     assert [op.kind for op in traced.graph.ops].count("route") == 1
-    assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params) == \
+    assert set(parameterize(derive_for(traced.graph, ADAM), ADAM)) == set(traced.graph.params) == \
         {"embed.weight", "router.weight", "up", "down", "shared.weight", "head.weight"}
 
 
@@ -602,7 +602,7 @@ def test_stacked_dispatches_each_trace_as_their_route(ks, residual):
     traced = trace(lambda width: _Stack(width, ks, residual), TOKENS, (8, 16), {"tokens": "BT"})
     routes = [op for op in traced.graph.ops if op.kind == "route"]
     assert [op.attrs["top_dim"].base_size for op in routes] == list(ks)
-    assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params)
+    assert set(parameterize(derive_for(traced.graph, ADAM), ADAM)) == set(traced.graph.params)
 
 
 def test_slice_locality_along_a_dim():

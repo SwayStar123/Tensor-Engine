@@ -11,7 +11,7 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from .graph import Graph, Param
-from .parameterize import Rule
+from .parameterization import Rule
 from .sde import Undetermined
 from .param_geometry import ParamGeometry, param_geometry
 from .roles import stream_sides

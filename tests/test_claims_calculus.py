@@ -528,8 +528,9 @@ def test_rotated_and_grafted_come_from_their_claims(monkeypatch):
 
 # ---------------------------------------------------------------- SOAP's damping (`rotated_damping`)
 
-ROTATIONS = (Rotated(True, True, rank="one"), Rotated(True, False), Rotated(False, True),
-             Rotated(True, True, rank="one", spread=(F(3, 4), F(1, 5))), Rotated(True, False, spread=F(1, 2)),
+ROTATIONS = (Rotated(True, True, rank="one"), Rotated(True, False, rank="one"), Rotated(False, True, rank="one"),
+             Rotated(True, True, rank="one", spread=(F(3, 4), F(1, 5))),
+             Rotated(True, False, rank="one", spread=F(1, 2)),
              Rotated(True, True, block=(Mono.of(width=F(1, 2)), ONE), rank="one"))
 
 
@@ -593,9 +594,9 @@ def test_rotated_eps_comes_from_its_claim(monkeypatch):
     patch_claim(monkeypatch, calculus, "ROTATED_DAMPING", changed)
     assert Rotated(True, True, rank="one").eps(g, fi, fo) == g + fo + fi / 4
     assert Rotated(True, True, rank="one").entry(g, fi, fo) == -(fo + fi / 4)
-    assert Rotated(True, False).eps(g, fi, fo) == g + fo
-    assert Rotated(True, False).entry(g, fi, fo) == -fo
-    assert Rotated(False, True, spread=F(1, 2)).eps(g, fi, fo) == g + fi / 8
+    assert Rotated(True, False, rank="one").eps(g, fi, fo) == g + fo
+    assert Rotated(True, False, rank="one").entry(g, fi, fo) == -fo
+    assert Rotated(False, True, rank="one", spread=F(1, 2)).eps(g, fi, fo) == g + fi / 8
 
 
 

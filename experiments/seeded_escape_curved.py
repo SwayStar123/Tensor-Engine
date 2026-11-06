@@ -32,7 +32,7 @@ from experiments.exact_arithmetic import stochastic_round
 from experiments.seeded_escape_shipped import LOG_ABS_NORMAL, mean, shuffled_reductions
 from tensor_engine import SGD, Graph, derive_for
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.seeded import (blocks, escape_steps, momentum_log_growth, reduction_seed,
                                   stochastic_rounding_seed)
 from tensor_engine.torch_model import GraphModel, Shape, param_groups

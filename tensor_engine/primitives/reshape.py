@@ -13,11 +13,35 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MOVES_COORDINATES, POSITION, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first,
-                   passes, rescaled)
+from .base import (KEPT, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums,
+                   UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
+
+
+def _positions_kept(before, after) -> bool:
+    """Whether two physical layouts are one prefix of position axes (no feature `Dim`) followed by feature dims only."""
+    if before is None or after is None:
+        return False
+    starts = [next((k for k, axis in enumerate(layout) if isinstance(axis, Dim)), len(layout))
+              for layout in (before, after)]
+    return before[:starts[0]] == after[:starts[1]] and all(
+        isinstance(axis, Dim) for layout, start in zip((before, after), starts) for axis in layout[start:])
+
+
+def _keeps_positions(op) -> bool:
+    """Whether the output at each position regroups the input's entries at that position only."""
+    x, attrs = op.inputs[0], op.attrs
+    if attrs.get("physical_identity"):
+        return True
+    if {"position_index", "physical_index"} & set(attrs) or (attrs.get("slice") and not attrs.get("select")):
+        return False                        # may select positions
+    layout = x.physical_layout
+    if "order" in attrs and (layout is None or len(attrs["order"]) != len(layout) or any(
+            attrs["order"][k] != k for k, axis in enumerate(layout) if not isinstance(axis, Dim))):
+        return False                        # moves a position axis
+    return "physical_shape" not in attrs or _positions_kept(layout, op.output.physical_layout)
 
 
 class Reshape(Gather, Primitive):
@@ -27,6 +51,15 @@ class Reshape(Gather, Primitive):
     builders = ("reshape", "slice")
 
     sums = Sums.NONE  # regroups entries
+
+    def position_map(self, op):
+        if _keeps_positions(op):
+            return POSITION_WISE
+        # a position selection, a feature unbind, or an axis order over a known layout (its slot axes stay the input's
+        # slot axes): each output slot holds entries of one input slot
+        attrs, layout = op.attrs, op.inputs[0].physical_layout
+        ordered = "order" in attrs and layout is not None and len(attrs["order"]) == len(layout)
+        return PositionMap(gathers=bool({"position_index", "physical_index"} & set(attrs)) or ordered, changes=True)
 
     def output_layout(self, op):
         x = op.inputs[0]
@@ -241,9 +274,10 @@ class Reshape(Gather, Primitive):
         if select:
             # Feature indices are recorded in the original executor layout; slice them before an integer
             # position selector can remove an axis and shift those indices.
+            lead = value.dim() - len(op.inputs[0].dims)       # batch and position axes in front of the features
             kept = [slice(round(select[k][0] * n), round(select[k][1] * n)) if k in select else slice(None)
-                    for k, n in enumerate(value.shape[2:])]
-            value = value[(slice(None), slice(None), *kept)]
+                    for k, n in enumerate(value.shape[lead:])]
+            value = value[(*[slice(None)] * lead, *kept)]
         if "position_index" in op.attrs:
             axis, index = op.attrs["position_index"]
             kept = [slice(None)] * value.ndim
@@ -255,11 +289,12 @@ class Reshape(Gather, Primitive):
                 raise ValueError(f"{op.output.name}: sliced feature reshape requires {shape}, "
                                  f"but the input has {value.numel()} elements")
             return value.reshape(*shape)
-        if op.attrs.get("slice") and math.prod(sizes) != math.prod(xs[0].shape[2:]):
+        prefix_rank = xs[0].dim() - len(op.inputs[0].dims)
+        features = math.prod(xs[0].shape[prefix_rank:])
+        if op.attrs.get("slice") and math.prod(sizes) != features:
             # which features it keeps (or which positions it folds in) is not recorded
             raise NotImplementedError(f"slice {op.output.name} changes the number of features "
-                                      f"({math.prod(xs[0].shape[2:])} -> {math.prod(sizes)}): not executed")
-        prefix_rank = xs[0].dim() - len(op.inputs[0].dims)
+                                      f"({features} -> {math.prod(sizes)}): not executed")
         return xs[0].reshape(*xs[0].shape[:prefix_rank], *sizes)
 
     def predict(self, op, xs, ctx):

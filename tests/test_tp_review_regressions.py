@@ -412,7 +412,8 @@ def test_depth_tied_parameters_share_one_update_state():
         assert model.param(op, 0) is model.param(op, 2)
         assert f"{name}__1" not in model.state
     trace = model.train(torch.zeros(2, 1, dtype=torch.long), torch.zeros(2, 1, dtype=torch.long), 1,
-                        inputs={"x": torch.randn(2, 1, 4, dtype=torch.float64)})
+                        inputs={"x": torch.randn(2, 1, 4, generator=torch.Generator().manual_seed(0),
+                                                 dtype=torch.float64)})
     assert set(trace.updates[0]) == set(model.params)
     assert all(f"{name}__0" in trace.updates[0] for name in graph.depth_tied)
     for name in ("W_a", "W_b"):

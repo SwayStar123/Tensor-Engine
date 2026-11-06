@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from .assumptions import Stated
 from .primitives import of
 
-KINDS = ("unchecked", "dead", "conflict", "vanishing", "fading", "lazy", "seeded", "starved", "gauge", "undetermined",
-         "stagnation", "range", "accumulation", "rounding", "precision unchecked")      # by severity
+KINDS = ("unchecked", "dead", "conflict", "vanishing", "fading", "lazy", "seeded", "starved", "not_maximal", "selection", "gauge",
+         "undetermined", "stagnation", "range", "accumulation", "rounding", "precision unchecked")      # by severity
 # "unchecked" may hide dead parameters, so first; "precision unchecked" notes analyses not run, not model defects: last
 
 

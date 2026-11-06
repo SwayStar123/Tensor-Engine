@@ -137,7 +137,7 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
 
   /-- The linear map's four channels (`deltaChannels_linear_sound`), for a use not under a route (`Plain`). -/
   | linear {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ}
-      {qz : ChangeQ} {st : String} {rk : Option Exp} {gs : List Exp} {pg k : Exp} {qmu qG s2 kk Gq P : ℝ → ℝ}
+      {qz : ChangeQ} {st : String} {rk : Option RankSetting} {gs : List Exp} {pg k : Exp} {qmu qG s2 kk Gq P : ℝ → ℝ}
       (hk : op.kind = "linear") (hst : structureOf op ctx.assumptions = pure st)
       (hrank : rankOf op ctx.assumptions = pure rk)
       (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)

@@ -68,7 +68,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 71 | done (#116) |
 | 72 | prove the 35 local AbsInt obligations in Lean |
 | 73 | conditional-gradient batch / duration rules (arXiv 2603.21191) against the engine: references, comparison, the β-clock check |
-| 74 | integration train 11: #111, #110, #113, #114, #115 |
+| 74 | done (train 11, #121) |
 | 75 | derive DeepSeek's undetermined stream-row coefficient for gate 1a.1 |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.

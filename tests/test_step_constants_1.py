@@ -1,9 +1,12 @@
+import pytest
+
 from tests.step_constants_cases import (
     test_measure_first_step_draws_each_input_at_its_traced_position_extent,
     test_source_position_index_uses_its_own_extent_for_correlation_and_lookup_columns,
     test_repeated_position_selection_accumulates_independent_and_correlated_gradients,
     test_position_selection_scatters_the_signals_and_their_loss_kernel,
     test_selected_signals_keep_their_scatter_through_an_entrywise_map,
+    test_the_gain_gate_fires_beyond_its_margin_and_refuses_an_unresolved_one,
     test_concat_exclusion_states_each_axis_missing_law,
     test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions,
     test_topk_rejects_and_a_fixed_window_has_first_step_constants,
@@ -54,9 +57,12 @@ from tests.step_constants_cases import (
     test_a_random_bias_adds_its_shared_part_to_the_first_step_statistics,
     test_gains_are_positive_and_finite_at_two_widths,
     test_group_constants_equalise_the_group_gains,
+    test_step_constants_requires_betas_and_states_them,
     test_gpt_residual_merge_retains_the_loss_kernel_for_value_projection,
     test_gpt_matrix_gains_match_the_measured_first_step_for_adam,
     test_gpt_matrix_gains_match_the_measured_first_step_for_sgd,
     test_hyperp_head_and_embedding_gains_on_the_sphere,
 
 )
+
+pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention

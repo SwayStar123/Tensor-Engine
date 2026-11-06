@@ -12,7 +12,7 @@ import numpy as np
 import torch
 
 from tensor_engine import ADAM, MUON, derive_for, parameterize
-from tensor_engine.damping import damping
+from tensor_engine.step_damping import damping
 from tensor_engine.tp.compare import width_exp
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer

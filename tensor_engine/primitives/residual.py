@@ -17,8 +17,9 @@ from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
-from .base import (POSITION, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums, backward_sum,
-                   derived_factor, equal, mix, passes, rescaled, stream_depth_sums, undeclared, weight_gradient)
+from .base import (POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums,
+                   backward_sum, derived_factor, equal, mix, passes, rescaled, stream_depth_sums, undeclared,
+                   weight_gradient)
 
 
 UNCORRELATED_WRITES = Stated(
@@ -94,6 +95,9 @@ class Residual(Primitive):
     claims = rule_set.claims()
 
     builders = ("residual",)
+
+    def position_map(self, op):
+        return POSITION_WISE
 
     def sum_rule(self, op, d):
         """Over the depth (`stream_depth_sums`). A normalised stream h = (1 - c) x + c b (c = factor x step): with

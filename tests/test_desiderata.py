@@ -15,7 +15,7 @@ from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for,
 from tensor_engine import desiderata as desiderata_module
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
-from tensor_engine.exponents import Affine, Var
+from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
@@ -304,8 +304,8 @@ def test_an_unbounded_desiderata_solve_is_not_reported_as_infeasible(monkeypatch
 def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth=F(-1, 2)))
     derived = derive_for(graph, ADAM)
-    assert derived.params["q_norm"].sigma == Mono.of()
-    assert derived.params["k_norm"].sigma == Mono.of(depth=F(-1, 2))
+    # q_norm c, k_norm / c is exact: their exchange is split equally (the order once gave q_norm 1, k_norm L^-1/2)
+    assert derived.params["q_norm"].sigma == derived.params["k_norm"].sigma == Mono.of(depth=F(-1, 4))
     assert derived.forward["scores"] == Mono.of(depth=F(-1, 2))
     rules = parameterize(derived, ADAM)
     assert [(derived.params[name].mu, rules[name].eps) for name in ("W_q", "W_k")] == [
@@ -335,7 +335,7 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     depth = next(c for c in derived.certificates if c.label == "depth" and c.point)
     q_sigma, k_sigma = (depth.names.index(f"sigma[{name}_norm]") for name in "qk")
     q_mu, k_mu = (depth.names.index(f"mu[{name}_norm]") for name in "qk")
-    assert [depth.point[i] for i in (q_sigma, q_mu, k_sigma, k_mu)] == [F(0), F(0), F(-1, 2), F(-1, 2)]
+    assert [depth.point[i] for i in (q_sigma, q_mu, k_sigma, k_mu)] == [F(-1, 4)] * 4     # the exchange's midpoint
     assert [depth.objectives.index(i) for i in (q_sigma, q_mu, k_sigma, k_mu)] == [8, 9, 10, 11]
 
     rejected = next(c for c in derived.certificates if c.label == "depth" and not c.point)
@@ -390,6 +390,42 @@ def test_term_splits_record_which_rest_on_frozen_term_rows():
     assert set(built.frozen_splits) < set(built.splits)
 
 
+def test_a_split_on_frozen_terms_is_ordered_last():
+    """A split on a variable whose term rows read the previous solve's scales (`Frozen`) is recorded and ordered
+    last."""
+    u, v = Var("F", "u"), Var("F", "v")
+    wanted = solve.Desideratum("nondegenerate", (_alt({u: -1}), _alt({v: -1})), "u or v is Theta(1)")
+    terms = {u: [_alt({A: 1})], v: [_alt({A: 1}), _alt({B: 1})]}
+    splits = solve._term_splits((wanted,), terms, frozenset({u}), {})
+    assert [(split.why, split.frozen) for split in splits] == [("F[v] attains one of its terms", False),
+                                                               ("F[u] attains one of its terms", True)]
+    assert solve._term_splits((wanted,), terms, frozenset({u}), {}, frozenset({u})) == splits[:1]   # held: skipped
+
+
+@pytest.mark.parametrize("arity", [1, 2])
+def test_a_held_split_on_frozen_term_rows_stays_frozen(arity):
+    """A forward scale read negatively without an exact affine form is held at one of its terms: where those term rows
+    read the previous solve's scales, the split is marked ``frozen`` whatever its arity (one term: a `Frozen` row in
+    `_build`; more: a stability split), so `_frozen_note` qualifies a conflict on it and the desiderata do not split
+    it again."""
+    ctx = solve._LPContext(Assumptions(), {})
+    x, change = Var("F", "x"), Affine.var(Var("Dshared", "y"))
+    ctx.frozen = True                                       # x's terms read the previous solve's scales
+    solve._bound_var(ctx, [_alt({A: 1}), _alt({B: 1})][:arity], x, "x is O(1) at init")
+    ctx.frozen = False
+    ctx.le(ctx.sound(change - Affine.var(x)), ONE, "y changes by at most x")
+    assert solve._binding_reads(ctx) == [x]
+    held, holding = solve._held_at_terms(solve._binding_reads(ctx), ctx.terms, frozenset(ctx.frozen_terms), ctx.pieces)
+    (split,) = held
+    assert split.frozen and len(split.alternatives) == arity and x in holding
+    wanted = solve.Desideratum("nondegenerate", (_alt({x: -1}),), "x is Theta(1)")
+    assert solve._term_splits((wanted,), ctx.terms, frozenset(ctx.frozen_terms), ctx.pieces, holding) == ()
+    error, requested, marked = _frozen_case(frozen=True)
+    assert marked.frozen and marked in error.conflict.desiderata
+    frozen = tuple(item for item in requested if item.frozen)
+    assert solve._frozen_note(error, requested, frozen) == solve.FROZEN_CONFLICT
+
+
 T = Var("Dshared", "t")
 
 
@@ -397,11 +433,11 @@ def _named_row(coefs, bound, why):
     return _row(coefs, bound)[0], why
 
 
-def _frozen_case(*extra):
+def _frozen_case(*extra, frozen=False):
     """The split t <= a - 1 against a <= t: infeasible only with the split."""
     rows = [_named_row({A: 1, T: -1}, 0, "a <= t"), _named_row({T: 1}, 0, "t <= 0"), _named_row({A: 1}, 0, "a <= 0")]
     wanted = solve.Desideratum("nondegenerate", (_alt({T: -1}),), "t >= 0")
-    split = solve.Desideratum("stability", (_alt({T: 1, A: -1}, -1),), "t attains one of its terms")
+    split = solve.Desideratum("stability", (_alt({T: 1, A: -1}, -1),), "t attains one of its terms", frozen)
     requested = (wanted, *extra, split)
     with pytest.raises(solve.Infeasible) as raised:
         solve._solve_axis(rows, [A, T], [A], "width", {}, requested)
@@ -465,10 +501,10 @@ def _search_leaves(node):
 @pytest.mark.parametrize("stream,qk_norm,decisive", [
     ("normalized", True, NORMALIZED_DECISIVE),
     ("normalized", False, NORMALIZED_DECISIVE),
-    ("prenorm", True, {
+    ("prenorm", True, {     # the attention branch's instance (its q / k norms at their exchange midpoint)
         "stream stream's grown-map change is O(1) per step",
-        "residual op 'res_mlp' has imposed scale on input 1 (parameters 'W_down', 'W_up', 'ln_mlp')",
-        "ln_mlp's own change is not below its init scale",
+        "residual op 'res_attn' has imposed scale on input 1 (parameters 'W_o', 'W_v', 'ln_attn')",
+        "ln_attn's own change is not below its init scale",
     }),
 ])
 def test_half_depth_attention_tradeoff_is_structural(stream, qk_norm, decisive):
@@ -793,7 +829,9 @@ def test_an_imposed_alpha_below_one_is_not_absorbed_by_block_init(alpha):
 
 
 def test_no_desideratum_is_imposed_through_an_unattained_gradient():
-    """An unattained Sinkhorn update cannot impose a nondegeneracy lower bound; copy-deviation scaling remains L^-1."""
+    """An unattained Sinkhorn update cannot impose a nondegeneracy lower bound; copy-deviation scaling remains L^-1. Its
+    gradient rests on two unattained claims (the Sinkhorn's and the mixing's own, `COEFFICIENT_GRADIENT`): with both
+    attained the read is enforced."""
     from dataclasses import replace
     from tensor_engine import claims
     from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -802,8 +840,8 @@ def test_no_desideratum_is_imposed_through_an_unattained_gradient():
     assert not read.attained and not read.enforced and d.regimes()[read] == "unknown"
     assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
     assert d.lazy() == {} and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
-    attained = replace(claims.SINKHORN_STEP_DERIVATIVE, unattained="")
-    with mock.patch.object(claims, "SINKHORN_STEP_DERIVATIVE", attained):
+    with (mock.patch.object(claims, "SINKHORN_STEP_DERIVATIVE", replace(claims.SINKHORN_STEP_DERIVATIVE, unattained="")),
+          mock.patch.object(claims, "COEFFICIENT_GRADIENT", replace(claims.COEFFICIENT_GRADIENT, unattained=""))):
         forced = derive_for(conformance_graph(), ADAM)
     (forced_read,) = [read for read in forced.reads if read.kind == "sinkhorn"]
     assert forced_read.attained and forced_read.enforced
@@ -811,12 +849,13 @@ def test_no_desideratum_is_imposed_through_an_unattained_gradient():
 
 
 def test_attainment_is_read_from_claims_not_from_primitives():
-    """No primitive carries it: only claims (here one) say their bound is not attained, and the solver reads that off the
-    claims a rule evaluates."""
+    """No primitive carries it: only claims (here two) say their bound is not attained, and the solver reads that off
+    the claims a rule evaluates."""
     from tensor_engine import claims
     from tensor_engine.primitives import base
-    unattained = [name for name, c in vars(claims).items() if isinstance(c, claims.Claim) and c.unattained]
-    assert unattained == ["SINKHORN_STEP_DERIVATIVE"] and not hasattr(base.Primitive, "bounds_attained")
+    unattained = {name for name, c in vars(claims).items() if isinstance(c, claims.Claim) and c.unattained}
+    assert unattained == {"COEFFICIENT_GRADIENT", "SINKHORN_STEP_DERIVATIVE"}
+    assert not hasattr(base.Primitive, "bounds_attained")
 
 
 @pytest.mark.parametrize("alignment, exponent", [(Coherence.ALIGNED, F(-1)), (Coherence.INDEPENDENT, F(-1, 2))])

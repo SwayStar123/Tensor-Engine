@@ -15,7 +15,7 @@ from experiments.frontier_check import DEVICE, text
 from tensor_engine import derive_for
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import MOONLIGHT, PRESETS
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.torch_optim import EngineOptimizer
 
 EPS = 1e-8

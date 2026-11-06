@@ -14,13 +14,14 @@ import torch
 from experiments.precision_emulation import FORMAT_OF
 from experiments.exact_arithmetic import (SIZES, U, derived, first_block_ratios, kernel_case, key_bias_step,
                                           shuffled_matmul, stochastic_round)
+from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAM, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES, ZERO_PRODUCTS
 from tensor_engine.calculus import ManifoldStep, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.onset import DegenerateInit, cancelled, onset
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -59,8 +60,8 @@ def test_zero_init_deadlock_is_not_seeded_by_rounding(kind, mode):
     g = torch.Generator().manual_seed(7)
     W1 = torch.zeros(6, 5, dtype=dtype, requires_grad=True)
     W2 = torch.zeros(3, 6, dtype=dtype, requires_grad=True)
-    optimizer = EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01, "betas": BETAS}
-                                 for W in (W1, W2)], eps=1e-30)
+    optimizer = EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01, "betas": BETAS, "eps": 1e-30}
+                                 for W in (W1, W2)])
     for _ in range(4):
         x = torch.randn(8, 5, generator=g).to(dtype)
         y = torch_ops.linear(torch.relu(torch_ops.linear(x, W1, 1, 1, factor=0.5)), W2, 1, 1, factor=2.0)
@@ -83,7 +84,8 @@ def test_a_weight_relative_step_refuses_a_zero_init(kind):
     W = torch.zeros(6, 5, requires_grad=True)
     W.grad = torch.zeros_like(W)
     with pytest.raises(ValueError, match="zero weight at its first step has no scale to step relative to"):
-        EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "betas": BETAS}]).step()
+        EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "betas": BETAS,
+                         "eps": DEFAULT_EPS}]).step()
 
 
 @pytest.mark.parametrize("kind", [kind for kind in KINDS if kind not in EIGH + RELATIVE])
@@ -95,8 +97,7 @@ def test_a_vanishing_eps_turns_the_zero_init_deadlock_into_nan(kind):
     for dtype in (torch.float16, torch.float32):
         W = torch.zeros(6, 5, dtype=dtype, requires_grad=True)
         W.grad = torch.zeros_like(W)
-        EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01, "betas": BETAS}],
-                        eps=1e-8).step()
+        EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01, "betas": BETAS, "eps": 1e-8}]).step()
         assert torch.isnan(W).any().item() == (dtype == torch.float16 and kind in DIVIDES), (kind, dtype)
         assert dtype == torch.float16 and kind in DIVIDES or (W == 0).all()
 

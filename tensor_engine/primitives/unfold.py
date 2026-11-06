@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import provenance, rulelang
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
-from .base import Dependence, Primitive, Sums, passes
+from .base import Dependence, PositionMap, Primitive, Sums, passes
 from .reshape import Reshape
 from .spatial_pool import _pair
 
@@ -19,6 +19,10 @@ class Unfold(Reshape):
     lineage = Primitive.lineage             # taps gather channels across positions: spread, not a regrouping
 
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
+
+    def position_map(self, op):
+        # not Reshape's True for a regrouping: windows over positions
+        return PositionMap()
 
     @staticmethod
     def unfold(graph, x, dims, name, config):
@@ -102,9 +106,10 @@ class Unfold(Reshape):
             f"{op.output.name}: unfold fluctuation requires sliding-window position covariance statistics")
 
     def conformance_case(self):
-        from ..validate import ConformanceCase
-        return ConformanceCase(conformance_graph, kwargs=(("base", {"in": 12, "width": 24, "taps": 4, "out": 8}),
-                                                          ("seq", 4), ("batch", 2)))
+        from ..validate import SMALL_SIZES, ConformanceCase
+        return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
+                               kwargs=(("base", {"in": 12, "width": 24, "taps": 4, "out": 8}),
+                                                          ("seq", 4), ("batch", 2), ("seeds", 12)))
 
 
 def conformance_graph():

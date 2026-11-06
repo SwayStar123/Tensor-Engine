@@ -6,8 +6,8 @@ from ..assumptions import PRODUCT_CHANGE_MOMENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from .base import (KEPT, PARAM, POSITION, ZERO, Dependence, OwnGains, Primitive, Sums, init_value, mapped_parameter,
-                   passes, rescaled, weight_gradient)
+from .base import (KEPT, PARAM, POSITION, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, init_value,
+                   mapped_parameter, passes, rescaled, weight_gradient)
 from .dependence import param_copies, pointwise
 
 
@@ -35,6 +35,9 @@ class Gain(Primitive):
     constant_param = True                   # starts at ones
 
     builders = ("gain",)
+
+    def position_map(self, op):
+        return POSITION_WISE
 
     @staticmethod
     def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None) -> Tensor:

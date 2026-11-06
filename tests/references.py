@@ -408,6 +408,10 @@ ADAFACTOR_HP = {(role, quantity): ONE for role in ("input", "hidden", "output")
 # 1 - beta2_t = t^-0.8 [main:488], at a run's last step (D / B)^-4/5; the clip threshold d = 1 [main:486] on U_t.
 ADAFACTOR_BOX = {"one_minus_beta1": ONE, "one_minus_beta2_last_step": Mono.of(batch="4/5", tokens="-4/5"),
                  "clip_threshold": ONE}
+# Qiu et al.'s grafting (`docs/papers/precond_transfer.md`, Table `tab:mup` [L:301, L:307]; [L:428, L:1127-1131]):
+# Q1#Q2 takes Q1's lr, given both parts' stable ranks Theta(1) [L:1127] (ratio Theta(1) [L:428]). Recorded: the hidden
+# lr over Q1's at rank one, inside that premise; at full rank it is outside it.
+GRAFTING_LR = {"hidden_over_q1_rank_one": ONE}
 
 KNOWN_DISAGREEMENTS.update({
     ("ADAMUON_LR", "hidden_over_adam_vectors"): (
@@ -449,6 +453,30 @@ KNOWN_DISAGREEMENTS.update({
         "for every parameter is a constant choice at the paper's one width, which states no width rule."),
 })
 
+# Unverified external claims from the `origin/pro-answers` branch (pro-model answers, not papers: no `docs/papers`
+# source, so outside `PAPER_CLAIM_RECORDS` and its source check). Measured values:
+# `python -m experiments.fuzz.optim cases`.
+PRO_ANSWER_CLAIMS = {
+    # p9 Thm 14: sign of a slow EMA (beta = 1 - 1/K) of zero-force Gaussian noise has a nontrivial limit only at
+    # lr ~ K^-1 (fixed B; K^-1/2 is not tight). Engine agrees. A related check, not the theorem: the fuzzer's
+    # loss-optimal lr of the undamped sign step with slow memory, beta1 = beta2, on a frozen quadratic with force,
+    # measures K^-1.002.
+    "P9_SIGN_SLOW_EMA": {"lr_along_steps": Mono.of(tokens=-1)},
+    # p11 Thm 5.1, one-step optimal lr for B <= B_max(delta): B^((d+1)/2) for Gaussian noise, an odd update
+    # homogeneous of degree d in the gradient, finite second moments and a nonzero first response. d = 1 for SGD,
+    # 0 for Adam / Lion (sign) and Muon (polar).
+    "P11_ONE_STEP_LR": {update: Mono.of(batch=Fraction(d + 1, 2))
+                        for update, d in (("sgd", 1), ("adam", 0), ("lion", 0), ("muon", 0))},
+}
+KNOWN_DISAGREEMENTS[("P11_ONE_STEP_LR", "batch")] = (
+    "Unverified p11 Thm 5.1. The fuzzer (`python -m experiments.fuzz.optim cases`) measures B^1.008 (SGD), "
+    "0.507 (Adam, Lion) and 0.518 (Muon); the engine gives B^1/2, B^0, Undetermined, Undetermined "
+    "(slow-memory transforms; SGD is heavy ball) at a `TrainingScale` with no iso-horizon family, because the slow "
+    "branch of `sde.py` skips the "
+    "joint-scaling check (finding A3). We believe the claim: the engine is wrong there, though inside the weak-force "
+    "family it is right at K = 1 (B^1/2). Checked by tests/test_fuzz_optim.py."
+)
+
 # Record fields the engine computes no coefficient for, each with why: compared with nothing, never with a stand-in.
 NOT_ENGINE_COEFFICIENTS = {
     ("ADEMAMIX_CLOCKS", "warmup"): (
@@ -476,7 +504,7 @@ PAPER_CLAIM_RECORDS = {
         "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
         "MOONLIGHT_MUON", "JORDAN_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS",
         "ADAM_MINI_OVER_ADAMW", "ADAMUON_LR", "NORMUON_LR", "LAMB_BATCH", "LARS_BATCH", "ADEMAMIX_CLOCKS",
-        "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX",
+        "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX", "GRAFTING_LR",
     )
 }
 
@@ -530,6 +558,7 @@ _LARS = "docs/papers/lars.md"
 _ADEMAMIX = "docs/papers/ademamix.md"
 _MARS = "docs/papers/mars.md"
 _ADAFACTOR = "docs/papers/adafactor.md"
+_PRECOND = "docs/papers/precond_transfer.md"
 _STEPS = Mono.of(tokens=1, batch=-1)  # a run's steps D / B
 
 # CompleteP Table 1 rows (three TeX lines each, first line given); cell 3 is the alpha column.
@@ -800,5 +829,9 @@ PAPER_CLAIM_EVIDENCE = {
         "one_minus_beta1": Source(_ADAFACTOR, "main:223", term=r"\beta_1=0"),
         "one_minus_beta2_last_step": Source(_ADAFACTOR, "main:488", term="t^{-0.8}", bind=(("t", _STEPS),)),
         "clip_threshold": Source(_ADAFACTOR, "main:486", term="d = 1"),
+    },
+    # The table's grafting cell: the lr is eta_{Q_1}, read as a constant times it
+    "GRAFTING_LR": {
+        field: Source(_PRECOND, "L:303-307", cell=4, bind=((r"\eta_{Q_1}", None),)) for field in GRAFTING_LR
     },
 }

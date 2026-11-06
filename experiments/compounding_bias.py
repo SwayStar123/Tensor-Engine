@@ -50,7 +50,8 @@ def f32(x: float) -> Fraction:
 
 def adam(p, path: str, beta2: float = BETAS[1], lr: float = 1e-3, eps: float = 1e-8):
     if path == "engine":
-        return EngineOptimizer([dict(params=[p], direction="adam", lr=lr, betas=(BETAS[0], beta2))], eps=eps)
+        return EngineOptimizer([dict(params=[p], direction="adam", lr=lr, betas=(BETAS[0], beta2),
+                                     eps=eps)])
     return torch.optim.Adam([p], lr=lr, betas=(BETAS[0], beta2), eps=eps, foreach=path == "foreach",
                             fused=True if path == "fused" else None)
 

@@ -354,7 +354,7 @@ def resolve(ref: Callable | str) -> Any:
     if not isinstance(ref, str):
         return ref
     module, _, attr = ref.rpartition(".")
-    return getattr(importlib.import_module(module), attr)
+    return getattr(importlib.import_module(module), attr)  # test-select: torch, or this module
 
 
 @lru_cache(maxsize=None)

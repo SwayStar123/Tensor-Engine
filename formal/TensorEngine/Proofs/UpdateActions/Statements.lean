@@ -147,7 +147,7 @@ theorem signCoherentActionsStatement_holds : SignCoherentActionsStatement := by
 /-- The engine's update gains (`updateGains`) cover the scales the actions are derived with: the aligned gain
     (n²), the sign gain (n² when the positions are bounded; n²/P + n in general) and the flat gain (n²/rank). -/
 def GainsCoverStatement : Prop :=
-  ∀ (A : Finset String) (r : String → ℝ) (nn : ℝ → ℕ) (fi fo pos : Exp) (rk : Option Exp) (gs : List Exp),
+  ∀ (A : Finset String) (r : String → ℝ) (nn : ℝ → ℕ) (fi fo pos : Exp) (rk : Option RankSetting) (gs : List Exp),
     SizeUpper A r nn fi →
     (updateGains fi fo "aligned" pos rk = pure gs → UpperSum A r (fun N => (nn N : ℝ) ^ 2) gs) ∧
     (∀ P : ℝ → ℝ, (∀ a, 0 ≤ r a) → (∀ N : ℝ, 1 ≤ N → P N = N ^ val A r pos) →

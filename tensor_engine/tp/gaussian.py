@@ -308,9 +308,10 @@ class GaussianMatrix:
         g[odd] = 0                                 # the other family's leaves of odd product with x (controls: never)
         sampled = live & ~odd
         if bool(sampled.any()):
-            products = reg.cols.value[:, sampled, None] * x[:, None, :]
-            standard_errors = (products.var(0, unbiased=True).sqrt() / x.shape[0] ** 0.5
-                               if self.iid_coordinates and x.shape[0] >= 2 else None)
+            standard_errors = None
+            if self.iid_coordinates and x.shape[0] >= 2:
+                products = reg.cols.value[:, sampled, None] * x[:, None, :]
+                standard_errors = products.var(0, unbiased=True).sqrt() / x.shape[0] ** 0.5
             self.zdot_raw_moment_standard_errors.append(RawMomentSEM(
                 direction, application, sampled.nonzero().flatten(), g[sampled].clone(), standard_errors))
         if not bool(torch.any(g[live] != 0)):

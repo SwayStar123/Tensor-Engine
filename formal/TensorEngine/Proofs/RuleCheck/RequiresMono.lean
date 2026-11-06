@@ -161,15 +161,15 @@ theorem kr_rankOf (op : OpInfo) (a : Assumptions) : KR (rankOf op a) := by unfol
 theorem kr_broadcastMeanOf (op : OpInfo) (a : Assumptions) : KR (broadcastMeanOf op a) := by
   unfold broadcastMeanOf; kr_tac
 
-theorem kr_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Option Exp) :
+theorem kr_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Option RankSetting) :
     KR (updateGains fi fo how positions rank) := by
   have := kr_sumGains
-  unfold updateGains; kr_tac
+  unfold updateGains flatCapped; kr_tac
 
 theorem kr_propagationGain (fi fo : Exp) (s : Option Exp) : KR (propagationGain fi fo s) := by
   unfold propagationGain; kr_tac
 
-theorem kr_updateGainsPart (fi fo : Exp) (how : String) (positions : Exp) (rank : Option Exp) (part : String) :
+theorem kr_updateGainsPart (fi fo : Exp) (how : String) (positions : Exp) (rank : Option RankSetting) (part : String) :
     KR (updateGainsPart fi fo how positions rank part) := by
   have := kr_updateGains fi fo how positions rank
   unfold updateGainsPart; kr_tac
