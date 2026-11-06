@@ -221,8 +221,8 @@ def conv_net():
 
 
 def acts_graph():
-    """Every activation through one act op, summed; the input one-hot, so exp reads a lookup (sub-Gaussian at init, where
-    a fixed fan-in map of dense data is not: `primitives.base.entry_tail`)."""
+    """Every activation through one act op, summed; the input one-hot, so exp reads a lookup (sub-Gaussian at init,
+    where a fixed fan-in map of dense data is not: `primitives.base.entry_tail`)."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("in")), d, "W_in")

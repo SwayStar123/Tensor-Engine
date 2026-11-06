@@ -18,9 +18,9 @@ from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
-from .base import (BOUNDED, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive, Sums,
-                   derived_factor, gradient_formed, passes, rescaled, sequence_uses, stored_std, weight_gradient,
-                   weight_std)
+from .base import (BOUNDED, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
+                   Primitive, Sums, derived_factor, gradient_formed, passes, rescaled, sequence_uses, stored_std,
+                   weight_gradient, weight_std)
 from .route import support_stated
 
 
