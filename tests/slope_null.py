@@ -1,5 +1,5 @@
-"""Measured slopes on the user's module (`validate.module_conformance`) with tolerances from a calibrated null: the
-spread of each slope over independent seed sets at the same widths, read through Student's t."""
+"""Measured slopes with tolerances from a calibrated null: the spread of each slope over independent seed sets at the
+same sizes, read through Student's t (`Mean`); on the user's module through `validate.module_conformance` (`slopes`)."""
 import math
 from dataclasses import dataclass, replace
 
@@ -7,11 +7,16 @@ import numpy as np
 from scipy import integrate, stats
 
 from tensor_engine.solve import evaluate
-from tensor_engine.validate import module_conformance
+from tensor_engine.validate import Check, module_conformance
 
 SETS = 8        # independent seed sets per null: enough for every detector here to reach POWER (`Mean.rejects`)
 LEVEL = 0.997   # two-sided coverage of the null band
 POWER = 0.99    # the least chance a detector has of firing at its competing exponent
+
+
+def log_slope(xs, ys) -> float:
+    """Least-squares slope of log ``ys`` against log ``xs``: one seed set's measured exponent."""
+    return float(np.polyfit(np.log(xs), np.log(ys), 1)[0])
 
 
 def slopes(build, example, traced, derivation, rules, optimizer, *, sets=SETS, seeds=2, ratios=(1, 2, 4), **kwargs):
@@ -67,6 +72,11 @@ class Mean:
 
         return 1 - integrate.quad(inside, 0, math.inf)[0]
 
+    def check(self, quantity: str, name: str, engine: float) -> Check:
+        """As a `validate.Check` of ``engine``'s exponent: for `validate.gate` at a stated finite-size allowance, where
+        subleading terms bias a slope at small sizes beyond the seed-set band."""
+        return Check(quantity, name, engine, self.value, self.se, self.df + 1)
+
     def rejects(self, exponent: float, *, at: float) -> bool:
         """Outside ``exponent``'s band, from a test with at least POWER against a slope at ``at`` (the competing
         exponent): an underpowered detector fails loudly rather than pass or fail by chance."""
@@ -76,10 +86,11 @@ class Mean:
         return not self.within(exponent)
 
 
-def predicted(derivation, scales: dict, axis: str = "width") -> dict:
+def predicted(derivation, scales: dict, axis: str = "width", **assumptions) -> dict:
     """{(quantity, tensor): exponent along ``axis``} of the derivation's graph with ``scales`` replacing some
-    parameters' (sigma, mu): what the engine predicts for a deliberately wrong rule (`solve.evaluate`)."""
-    a = replace(derivation.assumptions, propagation=None, grown_starts=None)
+    parameters' (sigma, mu) and ``assumptions`` some of its assumptions: what the engine predicts for a deliberately
+    wrong rule or a competing reading (`solve.evaluate`)."""
+    a = replace(derivation.assumptions, propagation=None, grown_starts=None, **assumptions)
     e = evaluate(derivation.graph, {**derivation.scales, **scales}, a, derivation.evaluated_factors)
     return {**{("forward", name): float(m.get(axis)) for name, m in e.forward.items() if m is not None},
             **{("delta", name): float(m.get(axis)) for name, m in e.delta.items() if m is not None}}
