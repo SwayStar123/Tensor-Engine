@@ -1085,7 +1085,7 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
         assert not d.issues, (opt.name, d.issues)
     # HyperP's sphere steps rest on a full rank, which the trace's counts read: a member's k / N of its 16 uses per
     # step shrinks along the experts, below its fans past some size, so it is refused there
-    with pytest.raises(ValueError, match="parameter w_gate: .* a routed member's terms per step .* shrink"):
+    with pytest.raises(ValueError, match="parameter w_gate: .* a routed member's terms per step .* shrink along experts,"):
         derive_for(t.graph, HYPERP)
     rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
     assert rules_["w_down"].eps.get("experts") == F_(-1, 2)

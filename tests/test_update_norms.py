@@ -661,6 +661,34 @@ def test_a_clip_on_sgd_is_refused_where_the_step_rms_grows_and_stated_elsewhere(
         assert UPDATE_CLIPPING in kept.assumes and UPDATE_CLIPPING not in unclipped.assumes
 
 
+def test_a_wrapper_over_a_clip_keeps_its_cap_unless_it_renormalises_the_step():
+    """A8: the cap is read through a wrapper that leaves the step's RMS alone (`Corrected`), refused
+    on `schedule` and in `Chain.lr` exactly as the bare clip; a wrapper that divides the step's RMS out declares none."""
+    from tensor_engine.calculus import SGD, Identity
+    from tensor_engine.filter_transforms import Corrected
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.model_zoo.models import mlp
+    from tensor_engine.relative import Relative
+    from tensor_engine.sde import Undetermined
+    from tensor_engine.update_norms import UPDATE_CLIPPING
+    scale = TrainingScale.weak_force()
+    bare = schedule(Clipped(Identity()), scale)
+    assert isinstance(bare.lr, Undetermined)
+    d = derive_for(mlp(), SGD)
+    r = next(r for r in d.params.values() if r.param.is_matrix)
+    grown = replace(r, grad_out=n - r.activation, grad_init=None)
+    for wrapper in (Corrected(Clipped(Identity())),):
+        assert wrapper.step_cap == UPDATE_CLIPPING
+        assert isinstance(schedule(wrapper, scale).lr, Undetermined), wrapper
+        with pytest.raises(DerivationError, match="its cap binds there"):
+            Chain(wrapper).lr(grown, Mono())
+    fixed = Clipped(Identity(memory_class="fixed"))
+    for wrapper in (UnitRMS(Clipped(Identity())), UnitRMS(fixed, by="actual"), Relative(fixed),
+                    PostSecondMoment(fixed)):
+        assert wrapper.step_cap is None, wrapper
+    assert Relative(Clipped(Identity()), normalised=False).step_cap == UPDATE_CLIPPING
+
+
 def test_a_clip_on_sgd_is_refused_where_its_width_step_grows():
     """A8 along the derivation's axes: SGD's step is its gradient, so the clip binds where that grows along an axis
     (refused, naming it); where it falls the rule is SGD's. The derivation of an MLP has none growing; one is made by

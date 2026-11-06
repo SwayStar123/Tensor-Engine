@@ -79,6 +79,7 @@ class UnitRMS(Wrapper):
     gamma: float = 0.2
     by: str = "shape"
     scalar_multiple = True
+    step_cap = None             # the rescale to a target RMS sets the step's size, as the cap would
 
     def lag_response(self, t, uses):
         """The inner's for "shape" (a fixed per-shape rescale); none for "actual" (each step renormalised)."""
@@ -581,6 +582,7 @@ class PostSecondMoment(Wrapper):
     output_homogeneity = (0, 0)
     stationary_response_degree = None
     weight_relative = False         # the division removes a weight-relative inner's scale
+    step_cap = None                 # and renormalises a capped step
     spectral = False                # D Q is not U f(S) V^T
 
     def __post_init__(self):

@@ -278,8 +278,10 @@ class TrainingScale:
         b, error_b = self._dominant("root second moment b", noise_b)
         ranges = ", ".join(f"{n} in [{lo:g},{hi:g}]" for n, lo, hi in self.axis_ranges) or "no axis range"
         relative = "unstated" if self.mean_noise_ratio is None else f"{self.mean_noise_ratio:g}"
-        assumption = Stated("two-moment dominance", f"A/sigma={relative} at the base point stays on one side of 1 over "
-                            f"the corners of {ranges} (log-space tolerance {LOG_RATIO_BOUNDARY_TOL:g}), A scaling as "
+        assumption = Stated("two-moment dominance", f"A/sigma = {relative} where every scaled axis equals 1 (absolute "
+                            f"units) stays on one side of 1 over the corners of {ranges} (log-space tolerance "
+                            f"{LOG_RATIO_BOUNDARY_TOL:g}; near A = sigma neither regime's exponent holds, and the log D "
+                            f"forgetting time of a regime change is stated only under regime_change), A scaling as "
                             f"{self.mean_gradient} and one use's gradient noise sigma as {self.token_noise}; the "
                             "step's noise sigma / sqrt(P_noise) is read as sigma B^-1/2, so P_noise / B is fixed along the "
                             "scaled axes (not derived along width and depth).")
@@ -357,7 +359,7 @@ def _memory_error(data: TransformRuleData, clocks: MemoryClocks) -> str | None:
     """Why the executed first moment's memory does not move with the declared first clock: every geometric tail of its
     filters must decay on that clock (`_tail_clock`); a filter without a tail has fixed memory."""
     if clocks.first == Mono() and clocks.second == Mono():
-        return None         # every executed memory is fixed
+        return None         # fixed clocks: betas are held constant, so any executed tail (whatever it reads) is O(1) memory
     name = data.transform.name
     try:
         filters = [[getattr(data, kind)(betas) for betas in MEMORY_PROBES]

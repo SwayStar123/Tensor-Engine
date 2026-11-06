@@ -54,6 +54,10 @@ class Relative(Wrapper):
                              "twice")
 
     @property
+    def step_cap(self):
+        return None if self.normalised else self.inner.step_cap     # normalised: the step's RMS is divided out
+
+    @property
     def name(self):
         return f"{self.inner.name}_{'trust' if self.normalised else 'relative'}"
 
