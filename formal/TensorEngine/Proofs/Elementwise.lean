@@ -2,6 +2,7 @@
    from `tensor_engine/claims/elementwise.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds`
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Elementwise.lean` checks they use no
    `sorry`. -/
+import Mathlib.Analysis.Calculus.Deriv.Abs
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
@@ -412,8 +413,9 @@ theorem act_exp_backward_scaling_holds : act_exp_backward_scaling := by
   simp
 
 theorem act_exp_backward_identity_holds : act_exp_backward_identity := by
-  refine ⟨Real.hasDerivAt_exp, fun n R dy x hx => ⟨(meanSquare_mul_bounds _ _ dy _).1 fun i => ?_,
-    (meanSquare_mul_bounds _ _ dy _).2 fun i => ?_⟩⟩
+  refine ⟨Real.hasDerivAt_exp, fun n R dy x hx =>
+    ⟨(meanSquare_mul_bounds (Real.exp (-R) ^ 2) 0 dy fun i => Real.exp (x i)).1 fun i => ?_,
+      (meanSquare_mul_bounds 0 (Real.exp R ^ 2) dy fun i => Real.exp (x i)).2 fun i => ?_⟩⟩
   · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (neg_le_of_abs_le (hx i))) 2
   · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (le_of_abs_le (hx i))) 2
 
