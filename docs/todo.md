@@ -53,6 +53,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 
 ## Next: engine theory and correctness
 
+- **Bound SCORE_ROWS's error.** Derive a bound on the score-row law's error (`softmax.SCORE_ROWS`); replaces
+  `UNVERIFIED_SIGNAL_BUDGET` / `UNVERIFIED_RMS_BUDGET` (`tests/step_constants_cases.py`). → `research/library.md` "P0.10.3"
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.

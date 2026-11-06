@@ -34,7 +34,27 @@ SCORE_ROWS = Stated(
     "first-step softmax rows (`RowLaw`, `ScoreRows`): per query row, i.i.d. Gaussian scores over its visible nonzero "
     "keys at their key-centred RMS (`centred_share`) and score 0 at zero keys, rows independent; score and output "
     "gradients independent of what they multiply; the values' shared part uncentred on the query side, position powers "
-    "at their mean (findings 2026-10-24, 2026-10-31)")
+    "at their mean (findings 2026-10-24, 2026-10-31); its error has no derived bound; a rule's effect below it is "
+    "unverified")
+# what execution leaves unconfirmed on the rows, stated where the rows have the structure (findings 2026-11-06)
+CONSTANT_KEY_UNCONFIRMED = Stated(
+    "constant-key rows unconfirmed",
+    "a constant (zero) key's score class, measured at T = 4 (findings 2026-11-06): the executed key-slot gradient lies "
+    "midway between this rule and a Gaussian-key reading, and the rule's effects on the key projection's gradient RMS "
+    "and on the key and value projections' step coherence are not confirmed (the value projection's is nearer the "
+    "Gaussian-key reading); the query projection's step coherence does not depend on it")
+MASKED_ROWS_UNCONFIRMED = Stated(
+    "masked-row effects unconfirmed",
+    "a fixed mask's visible-key matrix: where it moves a first-step statistic by less than the score-row law's error, "
+    "execution does not confirm the move (measured at T = 4 to 8: the value projection's step coherence under a causal "
+    "or sliding-window mask, the query projection's gradient RMS under a window over eight keys; findings 2026-11-06). "
+    "A blanket flag: the engine does not know which statistics fall below that error")
+QUERY_CORRELATION_UNCONFIRMED = Stated(
+    "query cross-row correlation unconfirmed",
+    "with every key visible to every query and no shared loss gradient (i.i.d. targets), the query gradient's "
+    "predicted cross-row correlation (0.7-1.2%, measured at T = 4; findings 2026-11-06) is below the score-row law's "
+    "error, and execution does not confirm it over uncorrelated rows; on these rows the query projection's step "
+    "coherence reads none of that correlation")
 
 
 class Softmax(Primitive):
@@ -485,6 +505,12 @@ class ScoreRows:
     @property
     def visible(self) -> np.ndarray:
         return self.law.visible
+
+    @property
+    def unconfirmed(self) -> tuple:
+        """The rules on these rows execution does not confirm, by the rows' structure."""
+        constant = (CONSTANT_KEY_UNCONFIRMED,) if self.classes is not None and self.classes.constant.any() else ()
+        return constant + ((QUERY_CORRELATION_UNCONFIRMED,) if self.visible.all() else (MASKED_ROWS_UNCONFIRMED,))
 
     @cached_property
     def energy(self) -> float:
