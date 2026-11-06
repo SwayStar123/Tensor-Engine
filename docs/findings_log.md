@@ -19,9 +19,11 @@ therefore refuses a cumsum along a growing feature dim (it now rules fixed exten
 ## 2026-11-06 — exp of an unbounded input is Theta(1) in expectation, its typical value only past width ~e^(2v)
 
 `exp`'s rules (output O(1), change dx, gradient g) are proved on a bounded input range. The derivation states that
-range per exp op only where the graph bounds the input (`bounded_input_range`: e.g. exp ∘ tanh), else the input's
-exponential moments (`exponential_input_moments`). For a Gaussian input of variance v, E e^(2x) = e^(2v) is Θ(1): the
-exponent 0 holds in expectation. The typical value lags: the mean square over N entries is a sum of N lognormals of
+range per exp op only where the graph bounds the input (`bounded_input_range`: e.g. exp ∘ tanh), else, where it
+derives the input sub-Gaussian at init (a linear map's output through sums, shifts and bounded factors), that law
+(`subgaussian_input`); a heavier input is refused (exp of an exp: E e^(2e^h) = ∞; of h·h: E e^(2h²) = ∞ once
+v ≥ 1/4; of a buffer loaded per width). For a Gaussian input of variance v, E e^(2x) = e^(2v) is Θ(1): the exponent 0
+holds in expectation. The typical value lags: the mean square over N entries is a sum of N lognormals of
 log-variance 4v, which obeys the law of large numbers only for log N > 2v (the random-energy-model threshold for sums
 of exponentials of Gaussians); below N ≈ e^(2v) it is ≈ e^(2√(2v log N)) / N, local slope √(2v / log N) − 1 in log N.
 In the zoo MLP with exp as its activation (batch 1, so N = width) the second exp reads v ≈ e² ≈ 7.4 (crossover

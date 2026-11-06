@@ -1,4 +1,9 @@
 # Done
+- **Task 80 second review fixes (2026-11-06).** A value written in place (setitem, `*_` methods, `out=`,
+  `inplace=True`) while another node reads it is refused (fx's edges carry the old value). Zeros sized by the runtime
+  node count (`zeros_like(h).index_add_`) trace, with the table's row count checked at execution. Entry tails
+  (`entry_tail`: bounded / sub-Gaussian) replace `bounded_range`; loaded buffers bound nothing. `nn.Softmax` is
+  softmax at its dim. abs's and exp's VJPs are `Ops.absVjp` / `Ops.expVjp` in the claims and `primcheck_elementwise`.
 - **Non-token physical layouts (task 80 C, 2026-11-06).** A per-channel gain on NHWC / NCHW (ConvNeXt's layer scale,
   timm's `.mul(gamma.reshape(1, -1, 1, 1))`) executes on its channel axis; `torch.stack` is `cat` of unsqueezes; a
   product with a zero table (`zeros_like` state) is an exact zero; `.t()` / `.T` / transpose plus matmul of two
@@ -19,13 +24,13 @@
   growing extent (positions: maximally correlated rows; width: findings 2026-11-06) or the batch is refused.
 - **exp, abs and integer powers (task 80 A, 2026-11-06).** `exp` and `abs` are registry activations (`exp`:
   bounded-input, Lipschitz and bounded only on a bounded range, `Activation.on_range`; per op the derivation states
-  `bounded_input_range` where the graph bounds its input, `primitives.base.bounded_range`, else
-  `exponential_input_moments`; `abs`: homogeneous, E|z|² = v); `x ** k`, `pow`, `square` for a literal integer k ≥ 1
+  `bounded_input_range` where the graph bounds its input, `primitives.base.entry_tail`, else `subgaussian_input` where
+  it derives the input sub-Gaussian at init, and refuses any other input; `abs`: homogeneous, E|z|² = v); `x ** k`, `pow`, `square` for a literal integer k ≥ 1
   trace as k − 1 `mul`s of x with itself (an even power's capture law a mean); sqrt, rsqrt and other exponents are
   refused with the reason. Claims proved in Lean (exp's growth in the certificate: `GROWTH_ALGEBRA`), with an AbsInt
   init obligation for exp under the a.s. range (`act_range`).
 - **Task 80 C / D review fixes (2026-11-06).** Refused at trace time: a zero table multiplier read from runtime
-  extents or input values, a segment sum into zeros sized by a runtime extent or wider than its source, a runtime pad
+  extents or input values, a segment sum into zeros wider than its source, a runtime pad
   of an axis without a runtime extent, one coordinate of a width-scaling axis (`x[..., k]`, now Ellipsis-expanded, or
   `unbind`); crops are checked per build and at runtime (crossed bounds); one guarded parameter-row lookup.
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is

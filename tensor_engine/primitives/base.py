@@ -80,6 +80,7 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys: masked logits, zero weights
 HELD = {MASKED: "masked logits at -inf", ZERO: "zero weights at 0"}
 KEPT, RELEASED = "kept", "released"     # what an op does to a key restriction (`Primitive.hidden_after`)
+BOUNDED, SUBGAUSSIAN = "bounded", "subgaussian"      # entry tails at init, lighter first (`entry_tail`)
 
 
 class PairCounts(NamedTuple):
@@ -607,11 +608,12 @@ class Primitive:
         a fixed table added upstream)."""
         return False
 
-    def bounds_range(self, op: Op, bounded: list[bool]) -> bool:
-        """Whether every output entry lies in an O(1) range at every size, almost surely, given which inputs' entries do
-        (``bounded``; `bounded_range`). Default: an op keeping its inputs' entries up to fixed O(1) offsets and a fixed
-        factor of exponent <= 0 (`keeps_entries`) keeps their range; any other derives none."""
-        return self.keeps_entries(op) and fixed_factor_bounded(op) and all(bounded)
+    def entry_tail(self, op: Op, tails: list[str | None]) -> str | None:
+        """The tail of every output entry at init at every size given its inputs' (`entry_tail`): BOUNDED (an O(1) range
+        almost surely), SUBGAUSSIAN (sub-Gaussian of an O(1) variance proxy) or None (none derived). Default: an op
+        keeping its inputs' entries up to fixed O(1) offsets and a multiplier (`keeps_entries`) keeps the heaviest as
+        the multiplier allows (`scaled_tail`); any other derives none."""
+        return scaled_tail(op, heavier(*tails)) if self.keeps_entries(op) else None
 
     def exact_quantities(self, op: Op) -> tuple[str, ...]:
         """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry
@@ -1138,6 +1140,12 @@ def loaded_table_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
     return (LOADED_TABLE_ENTRIES,) if "buffer" in op.attrs else ()
 
 
+def loaded_table_tail(self, op: Op, tails) -> str | None:
+    """`Primitive.entry_tail` of an op that may read a module buffer loaded at each scale: such a table grows with the
+    scale (`LOADED_TABLE_ENTRIES` bounds its RMS, not its largest entry), so no tail is derived; a recorded one is fixed."""
+    return None if "buffer" in op.attrs else Primitive.entry_tail(self, op, tails)
+
+
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
 
 
@@ -1168,17 +1176,26 @@ def visible_keys(t) -> KeyRestriction | None:
     return memo[id(t.producer)]
 
 
-def fixed_factor_bounded(op: Op) -> bool:
-    """The op has no fused multiplier or a fixed one of exponent <= 0 on every axis (O(1) at every size)."""
-    return not op.has_factor or (op.factor is not None and op.factor.le(ONE))
+def heavier(*tails: str | None) -> str | None:
+    """The heaviest of entry tails (`entry_tail`; None, no tail derived, is the heaviest)."""
+    return None if None in tails else SUBGAUSSIAN if SUBGAUSSIAN in tails else BOUNDED
 
 
-def bounded_range(t) -> bool:
-    """Whether ``t``'s entries lie in an O(1) range at every size, almost surely, from the graph's structure: each
-    upstream producer's `Primitive.bounds_range`, evaluated once, inputs first (a graph input has no range)."""
+def scaled_tail(op: Op, tail: str | None) -> str | None:
+    """The tail of ``op``'s output entries of tail ``tail`` times its fused multiplier: none or a fixed one of exponent
+    <= 0 (O(1) at every size) keeps it; any other (growing, or derived) keeps only a sub-Gaussian one (its variance
+    proxy scales with its mean square), not a bounded range."""
+    if not op.has_factor or (op.factor is not None and op.factor.le(ONE)):
+        return tail
+    return tail if tail == SUBGAUSSIAN else None
+
+
+def entry_tail(t) -> str | None:
+    """The tail of ``t``'s entries at init at every size, from the graph's structure (BOUNDED, SUBGAUSSIAN or None):
+    each upstream producer's `Primitive.entry_tail`, evaluated once, inputs first (a graph input has none derived)."""
     from . import of
     if t.producer is None:
-        return False
+        return None
     out, order, seen, stack = {}, [], set(), [(t.producer, False)]
     while stack:
         op, expanded = stack.pop()
@@ -1189,7 +1206,7 @@ def bounded_range(t) -> bool:
             stack.append((op, True))
             stack.extend((x.producer, False) for x in op.inputs if x.producer is not None)
     for op in order:
-        out[id(op)] = of(op).bounds_range(op, [x.producer is not None and out[id(x.producer)] for x in op.inputs])
+        out[id(op)] = of(op).entry_tail(op, [None if x.producer is None else out[id(x.producer)] for x in op.inputs])
     return out[id(t.producer)]
 
 

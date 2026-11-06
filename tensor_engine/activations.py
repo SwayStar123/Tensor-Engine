@@ -30,9 +30,11 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``lipschitz`` / ``magnitude``: sup |phi'| (rounded up) and (a, b, cap) with |phi(x)| <= min(a + b |x|, cap) (cap None:
   none), what the Lipschitz certificate's rule reads (`lipschitz`; checked on a grid by `tests/test_lipschitz.py`).
 * ``on_range``: for an activation Lipschitz and bounded only on a bounded input range (exp), the map from a bound M on
-  the input's entries to a bound on both |phi| and |phi'| over |x| <= M (a `lipschitz.Bound`), in place of
-  ``lipschitz`` / ``magnitude``; the derivation then states `assumptions.bounded_input_range` where the graph bounds
-  the input's entries, else `assumptions.exponential_input_moments`.
+  the input's entries to a bound on both |phi| and |phi'| over |x| <= M (a `lipschitz.Bound`, growing at most
+  exponentially in M), in place of ``lipschitz`` / ``magnitude``; the derivation then states
+  `assumptions.bounded_input_range` where the graph bounds the input's entries, `assumptions.subgaussian_input` where
+  it derives them sub-Gaussian at init (`primitives.base.entry_tail`), and refuses any other input. Those premises
+  cite exp's claims, so exp is the one on-range activation (`__post_init__` refuses another).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which cover the first
   activations (relu, tanh, sigmoid, silu, gelu); an activation they do not mention names its own.
@@ -233,6 +235,10 @@ class Activation:
                 or (self.lipschitz is None) != (self.magnitude is None):
             raise ValueError("an activation states its Lipschitz constant and magnitude bound, or (only) their bound "
                              "on a range")
+        if self.on_range is not None and (self.forward_claim, self.lipschitz_claim, self.backward_claim) != (
+                "ACT_EXP_FORWARD", "ACT_EXP_LIPSCHITZ", "ACT_EXP_BACKWARD"):
+            raise ValueError("an on-range activation's input premises (`assumptions.bounded_input_range`, "
+                             "`subgaussian_input`) cite exp's claims; another needs premises citing its own")
         contraction = getattr(self.torch, "float32_contraction", None)
         if contraction is not None and type(self.torch) is not _CertifiedFloat32Contraction:
             raise TypeError("activation contraction certificates must be created by Float32Contraction.wrap")
@@ -310,7 +316,7 @@ ACTIVATIONS: dict[str, Activation] = {
                       second_moment_claim="ACT_ABS_FORWARD", homogeneity_claim="ACT_ABS_FORWARD", breakpoints=(0.0,),
                       gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     # exp(0) = 1, positive and monotone: O(1) on an O(1) input like sigmoid, but Lipschitz and bounded only on a bounded
-    # input range |x| <= M (e^M; `assumptions.bounded_input_range`, else `exponential_input_moments`), hence its own
+    # input range |x| <= M (e^M; `assumptions.bounded_input_range`, else `subgaussian_input`), hence its own
     # claims
     "exp": Activation("bounded_input", "torch.exp", np.exp, functions=("torch.exp",), methods=("exp",), monotone=True,
                       one_signed=True, forward_claim="ACT_EXP_FORWARD", zero_at_zero=False,

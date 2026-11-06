@@ -479,32 +479,41 @@ PRODUCT_CHANGE_MOMENTS = Stated(
     "operands typically share kept axes (batch), and the mean over them is this assumption.",
 )
 
-def bounded_input_range(op: str) -> Stated:
-    """An on-range activation's input whose entries the graph bounds (`primitives.base.bounded_range`)."""
+def bounded_input_range(op: str, fn: str) -> Stated:
+    """An on-range activation's input whose entries the graph bounds (`primitives.base.entry_tail`)."""
     return Stated(
         f"bounded input range at {op}",
-        f"{op} is an activation Lipschitz and bounded only on a bounded input range (exp, `Activation.on_range`). Its "
-        "input's producers bound every entry (`primitives.base.bounded_range`: e.g. a capped activation upstream), so "
-        "|x| <= M almost surely with M = O(1) along every scaling axis (M's value is not derived). There e^-M <= exp x "
-        "<= e^M and e^-M <= exp' x <= e^M: its output is Theta(1), its change Theta(the input's) and its gradient "
-        "Theta(the output gradient's) (claims ACT_EXP_FORWARD, ACT_EXP_LIPSCHITZ, ACT_EXP_BACKWARD), and its "
-        "Lipschitz certificate is e^M at the input's max-norm bound.",
+        f"{op} is {fn}, an activation Lipschitz and bounded only on a bounded input range (`Activation.on_range`). Its "
+        "input's producers bound every entry (`primitives.base.entry_tail`: e.g. a capped activation upstream, a "
+        "recorded fixed table), so |x| <= M almost surely with M = O(1) along every scaling axis (M's value is not "
+        "derived). There |phi| and |phi'| are at most on_range(M) = O(1) (exp: e^M, and at least e^-M), so its output, "
+        "change and gradient are as its claims state on that range (act_exp_forward, act_exp_lipschitz, "
+        "act_exp_backward: exp is the one on-range activation, `Activation.__post_init__`), and its Lipschitz "
+        "certificate is on_range(M) at the input's max-norm bound.",
         consequence=("act_exp_forward", "act_exp_lipschitz", "act_exp_backward"))
 
 
-def exponential_input_moments(op: str) -> Stated:
-    """An on-range activation's input with no range the graph derives: its rules read in expectation."""
+def subgaussian_input(op: str, fn: str) -> Stated:
+    """An on-range activation's input the graph derives sub-Gaussian at init but does not bound: its rules read in
+    expectation."""
     return Stated(
-        f"exponential input moments at {op}",
-        f"{op} is exp of an input whose entries the graph does not bound (`primitives.base.bounded_range`), so the "
-        "proved range claims do not apply. Its rules are read in expectation under the input's law at init, taken "
-        "Gaussian of Theta(1) variance v: E e^(2x) = e^(2v) is Theta(1), so the output's exponent is 0, its change "
-        "the input's and its gradient the output gradient's (e^x read as an O(1) weight; not proved). Typical values "
-        "reach that expectation only past a width crossover: the mean square over N entries is a sum of lognormals "
-        "of log-variance 4v, which obeys the law of large numbers only for log N > 2v (sums of exponentials of "
-        "Gaussians); below N ~ e^(2v) it is set by its largest entries, about e^(2 sqrt(2 v log N)) / N, which grows "
-        "with N. v is a base constant, so the crossover width is not derived; measured slopes below it exceed the "
-        "rule (docs/findings_log.md, 2026-11-06).")
+        f"sub-Gaussian input at {op}",
+        f"{op} is {fn}, an activation Lipschitz and bounded only on a bounded input range (`Activation.on_range`), of an "
+        "input whose entries the graph does not bound but derives sub-Gaussian at init (`primitives.base.entry_tail`): "
+        "a linear map's output (given its input x, (W x)_i sums independent zero-mean init entries times x: Gaussian "
+        "for a Gaussian init, sub-Gaussian for a uniform or orthogonal one, of variance proxy v = Theta(its mean "
+        "square), taken at x's typical norm, which concentrates over a growing fan-in), shifted by fixed or init "
+        "entries, scaled, summed, multiplied by bounded entries or passed through an activation with "
+        "|phi(x)| <= a + b |x|; v is taken Theta(1) (the input's scale exponent 0). The proved range claims "
+        "(act_exp_forward, act_exp_lipschitz, act_exp_backward) do not apply; its rules are "
+        "read in expectation under that law, where E on_range(|x|)^2 is Theta(1) for an on_range growing at most "
+        "exponentially (exp: E e^(2x) <= e^(2v)), so the output's exponent is 0, its change the input's and its "
+        "gradient the output gradient's (not proved). Typical values reach that expectation only past a width "
+        "crossover (exp of a Gaussian: the mean square over N entries is a sum of lognormals of log-variance 4v, which "
+        "obeys the law of large numbers only for log N > 2v; below N ~ e^(2v) it is set by its largest entries, about "
+        "e^(2 sqrt(2 v log N)) / N, which grows with N). v is a base constant, so the crossover width is not derived; "
+        "measured slopes below it exceed the rule (docs/findings_log.md, 2026-11-06). An input of heavier tails (exp "
+        "of an exp, of a product of two unbounded factors, of a loaded buffer) gets no rule.")
 
 
 MOVING_BETA_STEP_BOUND = Stated(

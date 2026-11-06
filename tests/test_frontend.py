@@ -12,7 +12,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
-from tensor_engine.assumptions import ExactRank, bounded_input_range, exponential_input_moments
+from tensor_engine.assumptions import ExactRank, bounded_input_range, subgaussian_input
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
@@ -4633,6 +4633,35 @@ def test_traced_softmax_is_unmasked_and_added_masks_are_refused():
         trace(lambda w: ManualAttention(w, "infinite"), TOKENS, (32, 64), {"idx": "BT"})
 
 
+class ModuleSoftmaxAttention(ManualAttention):
+    """ManualAttention with its softmax an nn.Softmax module (timm's Swin, many vision attentions)."""
+
+    def __init__(self, width: int):
+        super().__init__(width)
+        self.softmax = nn.Softmax(dim=-1)
+
+    def forward(self, idx):
+        q, k, v = self.qkv(self.emb(idx)).chunk(3, dim=-1)
+        return self.head(self.softmax(q @ k.transpose(-2, -1) / math.sqrt(q.shape[-1])) @ v)
+
+
+@pytest.mark.parametrize(("functional", "module", "example", "layout"), (
+    (ManualAttention, ModuleSoftmaxAttention, TOKENS, {"idx": "BT"}),
+    (lambda w: Elementwise(w, lambda h: F.softmax(h, dim=-1)), lambda w: Elementwise(w, nn.Softmax(dim=-1)),
+     lambda m: (torch.randn(4, 32),), {"x": "BF"})))
+def test_an_nn_softmax_module_traces_as_the_softmax_at_its_dim(functional, module, example, layout):
+    """nn.Softmax(dim) is F.softmax at that dim: over keys (attention) or over features, the same ops and rules."""
+    traced = [trace(build, example, (32, 64), layout) for build in (functional, module)]
+    assert [(op.kind, op.attrs) for op in traced[0].graph.ops] == [(op.kind, op.attrs) for op in traced[1].graph.ops]
+    assert format_table(parameterize(derive(traced[0].graph), ADAM)) == \
+        format_table(parameterize(derive(traced[1].graph), ADAM))
+
+
+def test_an_nn_softmax_module_without_a_dim_is_refused():
+    with pytest.raises(FrontendError, match="softmax without an explicit dim"):
+        trace(lambda w: Elementwise(w, nn.Softmax()), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
 class ScaledOutput(nn.Module):
     """A width-dependent literal: 1 / self.width is a python float in each build's trace."""
 
@@ -4727,13 +4756,13 @@ def test_sin_is_a_bounded_activation_and_cos_a_shifted_sin():
 
 def _ranges(d) -> set:
     """The on-range activations' stated input premises in ``d``."""
-    return {s for s in d.stated if s.name.startswith(("bounded input range", "exponential input moments"))}
+    return {s for s in d.stated if s.name.startswith(("bounded input range", "sub-Gaussian input"))}
 
 
 def test_exp_abs_and_integer_powers_trace_through_their_rules():
     """exp and abs trace to their activations; x ** k, pow(x, k) and square for a literal integer k >= 1 trace as the
     product of k copies (`mul`, x ** 1 as x itself). Each derives. exp reads a linear map's output, whose entries the
-    graph does not bound: its derivation states the input's exponential moments at that op, not a bounded range."""
+    graph does not bound but derives sub-Gaussian at init: its derivation states that law at the op, not a range."""
     example = lambda m: (torch.randn(4, 32),)  # noqa: E731
     cases = ((torch.exp, ["act"]), (lambda x: x.exp(), ["act"]), (torch.abs, ["act"]), (lambda x: x.abs(), ["act"]),
              (abs, ["act"]), (torch.absolute, ["act"]),
@@ -4747,7 +4776,7 @@ def test_exp_abs_and_integer_powers_trace_through_their_rules():
         d = derive(t.graph)
         assert d.issues == [], fn
         exps = [op.output.name for op in ops if op.kind == "act" and op.attrs["fn"] == "exp"]
-        assert _ranges(d) == {exponential_input_moments(name) for name in exps}, fn
+        assert _ranges(d) == {subgaussian_input(name, "exp") for name in exps}, fn
 
 
 class Bounded(nn.Module):
@@ -4765,15 +4794,35 @@ class Bounded(nn.Module):
     (lambda h, t: torch.exp(torch.exp(t)), True), (lambda h, t: torch.exp(h), False),
     (lambda h, t: torch.exp(t + h), False), (lambda h, t: torch.exp(t * h), False)))
 def test_exp_states_a_bounded_range_only_where_the_graph_bounds_its_input(fn, bounded):
-    """Per exp op, from the graph's structure (`primitives.base.bounded_range`): where every path into its input passes a
+    """Per exp op, from the graph's structure (`primitives.base.entry_tail`): where every path into its input passes a
     capped activation (tanh, sigmoid) through products and sums, its derivation states the bounded input range at that
-    op; where one reads an unbounded entry (a linear map's output), the input's exponential moments instead."""
+    op; where one reads a linear map's output (sub-Gaussian at init), through a sum or a bounded factor, that law."""
     t = trace(lambda w: Bounded(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
     d = derive(t.graph)
     assert d.issues == []
     exps = [op.output.name for op in t.graph.ops if op.kind == "act" and op.attrs["fn"] == "exp"]
-    assert exps and _ranges(d) == {(bounded_input_range if bounded else exponential_input_moments)(name)
+    assert exps and _ranges(d) == {(bounded_input_range if bounded else subgaussian_input)(name, "exp")
                                    for name in exps}
+
+
+class Loaded(Bounded):
+    def __init__(self, width: int, fn):
+        super().__init__(width, fn)
+        self.register_buffer("noise", torch.randn(width))
+
+    def forward(self, x):
+        h = self.fc(x)
+        return self.head(self.mid(self.fn(self, h, torch.tanh(h))))
+
+
+@pytest.mark.parametrize("fn", (lambda m, h, t: torch.exp(torch.exp(h)), lambda m, h, t: torch.exp(h * h),
+                                lambda m, h, t: torch.exp(t + m.noise)))
+def test_exp_of_an_input_neither_bounded_nor_sub_gaussian_is_refused(fn):
+    """exp of a lognormal-like entry (E e^(2 e^h) is infinite), of a product of two Gaussian ones (E e^(2 h^2) is
+    infinite once Var h >= 1/4) or of a buffer loaded per width (its largest entry grows with it) has no premise its
+    rules hold under: refused, never given one the graph contradicts."""
+    with pytest.raises(FrontendError, match="derives neither a bounded range nor a sub-Gaussian law at init"):
+        trace(lambda w: Loaded(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
 
 
 @pytest.mark.parametrize(("fn", "reason"), (

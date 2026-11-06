@@ -18,7 +18,7 @@ from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
-from .base import (PARAM, POSITION, POSITION_WISE, Accumulation, Dependence, PositionMap, Primitive, Sums,
+from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive, Sums,
                    derived_factor, gradient_formed, passes, rescaled, sequence_uses, stored_std, weight_gradient,
                    weight_std)
 from .route import support_stated
@@ -252,6 +252,11 @@ class Linear(Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]  # W x carries its input's frame or mean (iid W at init)
+
+    def entry_tail(self, op, tails):
+        # given x, (W x)_i sums independent zero-mean init entries times x (`assumptions.subgaussian_input`); a
+        # pretrained W has no init law
+        return SUBGAUSSIAN if op.param.pretrained is None else None
 
     # ----- structure -----------------------------------------------------------------------------------------------
     def param_roles(self, op):

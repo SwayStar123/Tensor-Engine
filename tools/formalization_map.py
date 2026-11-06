@@ -136,12 +136,13 @@ ASSUMPTION_DISPOSITIONS = {
     "mars approximate correction": "conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
     "moving-beta step bound": "conditional modelling assumption, not proved for b1 != b2: a second-moment-normalised "
                               "step stays O(1) as b2 moves (false for a spike after zeros); proved for b1 = b2",
-    "bounded input range at " + PREFIX_MARK: ("structural, derived from the graph (`primitives.base.bounded_range`): "
-                                              "exp's input lies a.s. in an O(1) range, M not derived (the exp claims "
-                                              "and AbsInt's act_range are proved under it)"),
-    "exponential input moments at " + PREFIX_MARK: ("conditional modelling assumption, not proved: exp of an input the "
-                                                    "graph does not bound read in expectation under a Gaussian law; "
-                                                    "typical values reach it only past width ~e^(2v), measured"),
+    "bounded input range at " + PREFIX_MARK: ("structural, derived from the graph (`primitives.base.entry_tail`): an "
+                                              "on-range activation's input lies a.s. in an O(1) range, M not derived "
+                                              "(its claims and AbsInt's act_range are proved under it)"),
+    "sub-Gaussian input at " + PREFIX_MARK: ("conditional modelling assumption, not proved: an on-range activation of "
+                                             "an input the graph derives sub-Gaussian at init but does not bound, read "
+                                             "in expectation; typical values reach it only past width ~e^(2v), "
+                                             "measured"),
     "product change moments": "conditional modelling assumption, not proved: a product's change terms have ms "
                               "within constant factors of the factors' (no magnitude conspiracy)",
     "post_moment_shared_damping": "conditional modelling assumption: one group eps serves the inner damping and the normaliser (min envelope); executed homogeneity checked",

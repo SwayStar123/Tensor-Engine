@@ -9,7 +9,7 @@ from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..rulelang import DX, G, ONE_, X, claim, present
 from .base import (KEPT, MASKED, RELEASED, Dependence, PositionMap, Primitive, Sums, every_entry, loaded_table_stated,
-                   own_first)
+                   loaded_table_tail, own_first)
 from .dependence import pointwise
 
 
@@ -47,13 +47,13 @@ class Offset(Primitive):
     claims = rule_set.claims()
 
     stated = loaded_table_stated
+    entry_tail = loaded_table_tail
 
     def equivariant_at(self, op):
         return "table" not in op.attrs      # a table may differ between slices
 
     def keeps_entries(self, op):
         return True
-
     def hidden_after(self, op, hidden):
         value = self.recorded(op)
         if every_entry(value, lambda c: c == 0):
