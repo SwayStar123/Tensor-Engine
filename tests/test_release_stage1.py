@@ -1161,3 +1161,49 @@ def test_coord_gates_a_conformance_measurement_error(tmp_path, error):
     assert all(row["passed"] for row in result["criteria"])
     assert result["conformance_failures"] == [f"{type(error).__name__}: {error}"]
     assert result["kind"] == "gate" and result["passed"] is False and code == 1
+
+
+def test_coord_resumes_a_killed_run_exactly(tmp_path):
+    """A run killed after N measurements leaves a checkpoint with N samples and no output; the rerun measures only
+    the rest, writes the uninterrupted run's criteria, and removes the checkpoint."""
+    seeding = ["--seeds", "2", "--skip-conformance"]
+    real, calls, kill_after = coord.measure, [], 3
+
+    def killed(*args):
+        if len(calls) == kill_after:
+            raise KeyboardInterrupt
+        return counted(*args)
+
+    def counted(*args):
+        calls.append(1)
+        return real(*args)
+
+    patches = {"WIDTHS": (128, 256), "STEPS": 1}
+    _, whole = _invoke_coord(tmp_path / "whole", "128,256", 1, seeding, **patches)
+    with pytest.raises(KeyboardInterrupt):
+        _invoke_coord(tmp_path / "resumed", "128,256", 1, seeding, measure=killed, **patches)
+    out = tmp_path / "resumed" / "coord.json"
+    partial = out.with_name("coord.json.partial.json")
+    assert len(json.loads(partial.read_text())["samples"]) == kill_after and not out.exists()
+    calls.clear()
+    _invoke_coord(tmp_path / "resumed", "128,256", 1, seeding, measure=counted, **patches)
+    assert len(calls) == 2 * 2 * len(coord.ARMS) - kill_after and not partial.exists()    # widths x seeds x arms
+    assert json.loads(out.read_text())["criteria"] == json.loads(whole.read_text())["criteria"]
+
+
+def test_coord_refuses_a_checkpoint_of_another_run(tmp_path, capsys):
+    seeding = ["--skip-conformance"]
+    real, calls = coord.measure, []
+
+    def killed(*args):
+        if calls:
+            raise KeyboardInterrupt
+        calls.append(1)
+        return real(*args)
+
+    with pytest.raises(KeyboardInterrupt):
+        _invoke_coord(tmp_path, "128,256", 1, ["--seeds", "2", *seeding], measure=killed)
+    with pytest.raises(SystemExit):
+        _invoke_coord(tmp_path, "128,256", 1, ["--seeds", "3", *seeding])
+    err = capsys.readouterr().err
+    assert "'seeds': [1, 2]" in err and "'seeds': [1, 2, 3]" in err

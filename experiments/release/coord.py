@@ -6,6 +6,7 @@ from dataclasses import replace
 from fractions import Fraction
 import json
 import math
+import os
 from pathlib import Path
 import numpy as np
 from scipy import stats
@@ -468,6 +469,27 @@ def on_gpu(device):
     return torch.device(device).type == "cuda"
 
 
+def load_checkpoint(path, run, parser):
+    """The samples {(arm, width, seed): {(quantity, tensor): RMS}} a killed run left in ``path`` (none if absent):
+    refused if they belong to another ``run``; a corrupt file raises."""
+    if not path.exists():
+        return {}
+    saved = json.loads(path.read_text())
+    if saved["run"] != run:
+        parser.error(f"{path} holds the run {saved['run']}, not this run's {run}: delete it to start over")
+    return {(arm, width, seed): {(quantity, tensor): value for quantity, tensor, value in sample}
+            for arm, width, seed, sample in saved["samples"]}
+
+
+def save_checkpoint(path, run, done):
+    """Write ``run`` and its samples ``done`` to ``path`` atomically."""
+    samples = [[*key, [[*item, value] for item, value in sample.items()]] for key, sample in done.items()]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps({"run": run, "samples": samples}))
+    os.replace(temporary, path)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--arch", choices=ARCHS, required=True)
@@ -509,6 +531,10 @@ def main():
         parser.error("module_conformance needs a standard error, so at least two seeds: " + (
             f"--seeds {args.seeds}" if args.seeds is not None
             else f"{args.count} has no conformance_seeds (its pilot skipped module_conformance)"))
+    checkpoint = output.with_name(output.name + ".partial.json")
+    identity = {"arch": args.arch, "widths": widths, "steps": args.steps, "seeds": list(seeds), "kind": kind,
+                "device": args.device, "skip_conformance": args.skip_conformance}
+    done = load_checkpoint(checkpoint, identity, parser)
     rows, issues, gated = [], {}, {}
     for arm in ARMS:
         args.log2_lr = -8 if arm == "engine" else -10
@@ -521,6 +547,9 @@ def main():
         for width in widths:
             samples = []
             for seed in seeds:
+                if (arm, width, seed) in done:
+                    samples.append(done[arm, width, seed])
+                    continue
                 cfg = _config(args, args.arch, arm, width, seed, widths)
                 # the traced dense MoE (train checks sparse equals it), with the indexer loss train.py builds
                 model, groups, _ = build(cfg, sparse_moe=False, indexer_loss=cfg.arch == "deepseek")
@@ -530,9 +559,12 @@ def main():
                     0, cfg.vocab, (cfg.batch_seqs, cfg.seq + 1), generator=generator, device=args.device
                 )
                 samples.append(measure(model, groups, tokens, args.steps, traced.stacks, positions))
+                done[arm, width, seed] = samples[-1]
+                save_checkpoint(checkpoint, identity, done)
                 del model, groups    # freed before the next seed's build: one model in memory at a time
             rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
         rows += criteria(arm, derivation, widths, rms, args.steps)
+    # module_conformance reruns on resume: one call, its checks are not trivially serialisable
     record = failures = underpowered = None        # None: not run, or (failures) not judged by a pilot
     checks = []
     if not args.skip_conformance:
@@ -605,6 +637,7 @@ def main():
         )
         + "\n"
     )
+    checkpoint.unlink()
     return 0 if args.pilot else int(not checks_passed)    # a run without module_conformance exits 1
 
 
