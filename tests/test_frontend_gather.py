@@ -1,6 +1,8 @@
 """Fixed maps over a position axis (a graph's gather, segment sum and dense adjacency: `PositionReduce`'s table), and
 position pads and crops whose amounts are computed from runtime extents. Every trace runs the graph-equals-model
 check."""
+from fractions import Fraction
+
 import pytest
 import torch
 import torch.nn.functional as F
@@ -472,10 +474,67 @@ def test_a_zero_pad_of_the_features_is_the_identity():
     assert pad.attrs["transform"] == ("pad", (0, 0, 1, 0), None)
 
 
-def test_a_pad_of_the_features_is_refused():
-    class FeaturePad(Padded):
-        def forward(self, x):
-            return F.pad(self.inp(x), (0, 2))
+class FeaturePad(Padded):
+    """``F.pad`` of the trailing features by ``amounts(width)`` = (before, after), or by their own count (``shape``)."""
 
-    with pytest.raises(FrontendError, match="F.pad of a feature axis appends zero features"):
-        trace(FeaturePad, TOKENS, (8, 16), {"x": "BTF"})
+    def __init__(self, width, amounts=lambda w: (0, w), value=None, shape=False):
+        super().__init__(width)
+        self.amounts, self.value, self.shape = amounts(width), value, shape
+        self.out = nn.Linear(width + sum(self.amounts), 5, bias=False)
+
+    def forward(self, x):
+        h = self.inp(x)
+        return self.out(F.pad(h, (0, h.shape[-1]) if self.shape else self.amounts, value=self.value))
+
+
+def _concat_with_zeros(before: Fraction, after: Fraction) -> Graph:
+    """The definition: the features joined with zero blocks of ``before`` and ``after`` times their count."""
+    g = Graph()
+    width = g.dim("width", width=1, base_size=8)
+    h = g.linear(g.input("x", g.dim("in", base_size=3), encoding="dense"), width, "inp.weight")
+    parts = []
+    for side, c in (("before", before), ("after", after)):
+        zeros = [g.zero(h, f"{side}{k}") for k in range(c.numerator // c.denominator)]
+        if c % 1:
+            rest = g.dim(f"{side}_rest", width=1, base_size=int(8 * (c % 1)))
+            zeros.append(g.slice(g.zero(h, f"{side}_full"), (rest,), f"{side}_rest", {0: (Fraction(0), c % 1)}))
+        parts.append(zeros)
+    joined = g.concat(parts[0] + [h] + parts[1], (g.dim("joined", width=1, base_size=int(8 * (1 + before + after))),),
+                      "joined")
+    g.loss(g.linear(joined, g.dim("out", base_size=5), "out.weight"))
+    return g
+
+
+def _table(graph, optimizer):
+    """Each parameter's derived exponents."""
+    return {name: (rule.multiplier, rule.init_std, rule.lr, rule.eps, rule.weight_decay, rule.one_minus_beta1,
+                   rule.one_minus_beta2) for name, rule in parameterize(derive_for(graph, optimizer), optimizer).items()}
+
+
+@pytest.mark.parametrize("model, before, after", [
+    (lambda width: FeaturePad(width, shape=True), Fraction(0), Fraction(1)),
+    (FeaturePad, Fraction(0), Fraction(1)),
+    (lambda width: FeaturePad(width, lambda w: (w // 2, 2 * w)), Fraction(1, 2), Fraction(2)),
+], ids=["shape", "literal", "both_sides"])
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_a_pad_proportional_to_the_width_derives_as_a_concat_with_zero_features(model, before, after, optimizer):
+    """The trace's graph check executes the concatenation against the module; its exponents are the definition's."""
+    traced = trace(model, TOKENS, (8, 16), {"x": "BTF"})
+    expected = _concat_with_zeros(before, after)
+    (joined,), (concat,) = ([op for op in g.ops if op.kind == "concat"] for g in (traced.graph, expected))
+    assert joined.output.dims[0].base_size == concat.output.dims[0].base_size
+    assert [x.producer.kind for x in joined.inputs] == [x.producer.kind for x in concat.inputs]
+    assert _table(traced.graph, optimizer) == _table(expected, optimizer)
+
+
+def test_a_fixed_pad_of_a_growing_feature_axis_is_refused():
+    with pytest.raises(FrontendError, match=r"a pad that is not a fixed fraction of the axis makes an extent "
+                                            r"\(width \+ pad\) that is no power law"):
+        trace(lambda width: FeaturePad(width, lambda w: (0, 2)), TOKENS, (8, 16), {"x": "BTF"})
+
+
+def test_a_pad_of_the_features_by_a_nonzero_value_is_refused():
+    with pytest.raises(FrontendError, match="appends constant features, which no rule models"):
+        trace(lambda width: FeaturePad(width, value=1.0), TOKENS, (8, 16), {"x": "BTF"})
+
+

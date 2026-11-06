@@ -7042,11 +7042,12 @@ def test_physical_reshape_split_runtime_position_axis_checks_traced_extent_at_ex
     recorder = _Recorder(gm)
     recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values)
-    with pytest.raises(FrontendError, match=r"reshape: input has 32 elements, but traced reshape requires 16"):
+    with pytest.raises(FrontendError, match=r"input has 32 elements, but traced reshape requires 16"):
         _check_graph(traced, model, (torch.randn(2, 4, 3),), gm, recorder.values)
 
 
-def test_physical_reshape_split_spatial_position_axis_checks_traced_extent_at_execution():
+def test_physical_reshape_split_spatial_position_axis_replays_its_runtime_extent():
+    """``height // 2``, traced as 1, is a runtime extent: the split executes at other heights."""
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -7064,8 +7065,7 @@ def test_physical_reshape_split_spatial_position_axis_checks_traced_extent_at_ex
     recorder = _Recorder(gm)
     recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values)
-    with pytest.raises(FrontendError, match=r"reshape: input has 240 elements, but traced reshape requires 80"):
-        _check_graph(traced, model, (torch.randn(2, 3, 6, 5),), gm, recorder.values)
+    _check_graph(traced, model, (torch.randn(2, 3, 6, 5),), gm, recorder.values)
 
 
 @pytest.mark.parametrize("form", ["operator", "torch", "method"])

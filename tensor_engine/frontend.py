@@ -1049,6 +1049,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     for gm, model in zip(gms, models):
         _refold_convolutions(gm, model)
         _canonical_addmm(gm)
+        _parameter_matmuls_as_linear(gm)
         _canonical_activations(gm)
     for gm in gms:
         for node in gm.graph.nodes:
@@ -1703,6 +1704,12 @@ def _out_of_place_augmented(gm: fx.GraphModule, record: Mapping[str, Any]) -> bo
 
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                     leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
+    """FX trace (`_fx_trace`) with einsums lowered to matmuls."""
+    return _einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules))
+
+
+def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
+              leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it."""
     class ModuleTracer(fx.Tracer):
         def is_leaf_module(self, module, path):
@@ -1801,6 +1808,82 @@ def _stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
         name = node.name
         gm.graph.erase_node(node)
         joined._rename(name)
+    gm.recompile()
+    return gm
+
+
+def _einsum_plan(name: str, equation: str, count: int) -> tuple | None:
+    """How ``torch.einsum(equation)`` of ``count`` operands is a batched matmul: each operand's permutation (batch labels,
+    then its free labels, the one contracted label inner) and the output's; None for two operands with no contracted
+    label (an outer product, read by `_product_factors`)."""
+    equation = equation.replace(" ", "")
+    if "->" not in equation or "." in equation:
+        raise FrontendError(f"{name}: einsum {equation!r} needs an explicit output and no ellipsis")
+    inputs, output = equation.split("->")
+    terms = inputs.split(",")
+    if len(terms) != count or count not in (1, 2):
+        raise FrontendError(f"{name}: einsum {equation!r} is lowered for one or two operands")
+    if any(len(set(term)) != len(term) for term in (*terms, output)) or set(output) - set(inputs):
+        raise FrontendError(f"{name}: einsum {equation!r} repeats a label in one operand (a diagonal) or outputs a "
+                            "label no operand has")
+    alone = [label for k, term in enumerate(terms) for label in term
+             if label not in output and all(label not in other for other in terms[:k] + terms[k + 1:])]
+    if alone:
+        raise FrontendError(f"{name}: einsum {equation!r} sums label {alone[0]!r} of one operand alone (a reduction, "
+                            "not a contraction); write the sum")
+    if count == 1:
+        return ((tuple(terms[0].index(label) for label in output),), None)
+    a, b = terms
+    contracted = [label for label in a if label in b and label not in output]
+    if not contracted:
+        return None
+    batch = [label for label in a if label in b and label in output]
+    left, right = [label for label in a if label not in b], [label for label in b if label not in a]
+    if len(contracted) > 1 or len(right) != 1 or not left or len(left) > 1 and batch:
+        raise FrontendError(f"{name}: einsum {equation!r} is lowered to one matmul: one contracted label, one free "
+                            "label of the second operand and free labels of the first (several only without batch "
+                            "labels); merge or add labels with a reshape first")
+    result = batch + left + right
+    return ((tuple(a.index(label) for label in batch + left + contracted),
+             tuple(b.index(label) for label in batch + contracted + right)),
+            tuple(result.index(label) for label in output))
+
+
+def _einsums_as_matmul(gm: fx.GraphModule) -> fx.GraphModule:
+    """Rewrite ``torch.einsum`` to its definition: operands permuted for one batched ``matmul`` (`_einsum_plan`), then the
+    output permuted, keeping the einsum's name; a one-operand einsum is its permutation."""
+    def permuted(x, order, created):
+        if order == tuple(range(len(order))):
+            return x
+        swap = order == (*range(len(order) - 2), len(order) - 1, len(order) - 2)
+        created.append(gm.graph.call_method("transpose", (x, -2, -1)) if swap else
+                       gm.graph.call_method("permute", (x, *order)))
+        return created[-1]
+
+    for node in list(gm.graph.nodes):
+        if node.op != "call_function" or node.target is not torch.einsum:
+            continue
+        equation, *operands = node.args
+        if len(operands) == 1 and isinstance(operands[0], (tuple, list)):
+            operands = list(operands[0])
+        if node.kwargs or not isinstance(equation, str):
+            raise FrontendError(f"{node.name}: einsum needs a literal equation and no keyword arguments")
+        plan = _einsum_plan(node.name, equation, len(operands))
+        if plan is None:
+            continue
+        orders, output = plan
+        created = []
+        with gm.graph.inserting_before(node):
+            parts = [permuted(operand, order, created) for operand, order in zip(operands, orders)]
+            if len(parts) == 2:
+                created.append(gm.graph.call_function(operator.matmul, tuple(parts)))
+            last = permuted(created[-1] if created else parts[0], output or (), created)
+        for new in created:
+            new.meta = dict(node.meta)
+        node.replace_all_uses_with(last)
+        gm.graph.erase_node(node)
+        if created:
+            last._rename(node.name)
     gm.recompile()
     return gm
 
@@ -1955,6 +2038,50 @@ def _canonical_addmm(gm: fx.GraphModule) -> None:
             linear = gm.graph.call_function(F.linear, (x, transposed, bias))
         node.replace_all_uses_with(linear)
         gm.graph.erase_node(node)
+    gm.recompile()
+
+
+def _parameter_matmuls_as_linear(gm: fx.GraphModule) -> None:
+    """Rewrite ``x @ W.t()`` (``.transpose``, ``.permute(1, 0)``, ``.T``) and ``x @ W`` for a 2-D parameter attribute W to
+    the identical ``F.linear(x, W)`` and ``F.linear(x, W.t())`` (e.g. a lowered einsum ``btf,of->bto``)."""
+    def parameter(node):
+        if not isinstance(node, fx.Node) or node.op != "get_attr":
+            return False
+        value = gm
+        for atom in node.target.split("."):
+            value = getattr(value, atom)
+        return isinstance(value, nn.Parameter) and value.ndim == 2
+
+    def transposed(node):
+        if not isinstance(node, fx.Node) or len(node.args) < 1 or not parameter(node.args[0]):
+            return False
+        rest = node.args[1:]
+        return (node.op == "call_method" and (node.target == "t" and not rest or node.target == "transpose"
+                                               and {d % 2 for d in rest} == {0, 1} and len(rest) == 2
+                                               or node.target == "permute" and tuple(rest) in ((1, 0), ((1, 0),)))
+                or node.op == "call_function" and node.target is getattr and tuple(rest) in (("T",), ("mT",)))
+
+    for node in list(gm.graph.nodes):
+        if op_key(node) != "matmul" or len(node.args) != 2 or node.kwargs:
+            continue
+        x, weight = node.args
+        view = weight if transposed(weight) else None
+        if view is not None:
+            weight = view.args[0]
+        elif parameter(weight):
+            with gm.graph.inserting_before(node):
+                weight = gm.graph.call_method("t", (weight,))
+        else:
+            continue
+        with gm.graph.inserting_before(node):
+            linear = gm.graph.call_function(F.linear, (x, weight))
+        linear.meta = dict(node.meta)
+        node.replace_all_uses_with(linear)
+        name = node.name
+        gm.graph.erase_node(node)
+        linear._rename(name)
+        if view is not None and not view.users:
+            gm.graph.erase_node(view)
     gm.recompile()
 
 
@@ -2116,14 +2243,8 @@ def _product_factors(node, record) -> tuple | None:
         return args
     if key in ("matmul", "bmm") and len(args) == 2 and all(isinstance(arg, fx.Node) for arg in args):
         return args if record[args[0].name].shape[-1] == 1 else None
-    if key == "einsum" and len(args) == 3 and isinstance(args[0], str) and "." not in args[0] and "->" in args[0]:
-        inputs, output = args[0].replace(" ", "").split("->")
-        terms = inputs.split(",")
-        if len(terms) != 2 or not all(isinstance(arg, fx.Node) for arg in args[1:]):
-            return None
-        summed = set(inputs) - set(output) - {","}
-        return args[1:] if all(record[arg.name].shape[k] == 1 for term, arg in zip(terms, args[1:])
-                               for k, letter in enumerate(term) if letter in summed) else None
+    if key == "einsum" and len(args) == 3 and all(isinstance(arg, fx.Node) for arg in args[1:]):
+        return args[1:]                 # an outer product: `_einsums_as_matmul` made the others matmuls
     return None
 
 
@@ -3255,9 +3376,9 @@ class _Builder:
         if n1.target in TRANSPOSED_CONVOLUTION_FUNCTIONS or n1.op == "call_module" and isinstance(
                 self.modules[0][n1.target], nn.modules.conv._ConvTransposeNd):
             raise FrontendError(f"{n1.name}: {TRANSPOSED_CONVOLUTION_UNSUPPORTED}")
-        physical = []
-        fx.map_arg((n1.args, n1.kwargs), lambda node: physical.append(self.values.get(node.name)))
-        tensors = [value for value in physical if isinstance(value, Value) and value.kind == "float"]
+        operands = []
+        fx.map_arg((n1.args, n1.kwargs), lambda node: operands.append(self.values.get(node.name)))
+        tensors = [value for value in operands if isinstance(value, Value) and value.kind == "float"]
         physical = [value for value in tensors if value.physical_axes is not None]
         target = getattr(n1.target, "__name__", str(n1.target))
         allowed = {"reshape", "view", "flatten", "unsqueeze", "mean", "sum", "amax", "getitem", "softmax", "permute", "transpose", "movedim", "size",
@@ -3296,6 +3417,8 @@ class _Builder:
                 "chunk", "split", "tensor_split", "unbind"}
         handles_layout = handles_layout or op_key(n1) == "add" and len(tensors) == 2 and physical and all(
             value.axes == physical[0].axes for value in tensors)
+        handles_layout = handles_layout or op_key(n1) == "add" and any(       # a fixed table added (`add_table`)
+            isinstance(value, Value) and value.kind == "const" for value in operands)
         if target == "cat" and physical:
             dim = node_argument(n1, "dim", 1, 0) % len(physical[0].axes)
             if physical[0].axes[dim].role == "feat":
@@ -4862,6 +4985,9 @@ class _Builder:
             raise FrontendError(f"unsupported op {t!r} at {n1.name}: a hand-written random mask. Dropout traces as "
                                 "nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / "
                                 "StochasticDepth and tensor_engine.primitives.dropout.drop_path; write the mask with one of them")
+        if t is torch.einsum:           # the others are matmuls (`_einsums_as_matmul`)
+            raise FrontendError(f"{n1.name}: an einsum with no contracted label (an outer product) is modelled only as "
+                                "rope's angle table")
         raise FrontendError(f"unsupported op {t!r} at {n1.name}")
 
     def spatial_pad(self, n, x: Value) -> Value:
@@ -4875,19 +5001,60 @@ class _Builder:
         if mode != "constant":
             raise FrontendError(f"{n.name}: F.pad supports only constant mode, not {mode!r}")
         amounts = node_argument(n, "pad", 1)
-        if not isinstance(amounts, (tuple, list)):         # one traced tuple
-            pads = self.literal(n, 1, "pad")
-            if len({tuple(pad) for pad in pads}) != 1:
+        literal = not isinstance(amounts, (tuple, list))         # one traced tuple
+        if literal:
+            traced = [tuple(pad) for pad in self.literal(n, 1, "pad")]
+        else:
+            builds = [tuple(node_argument(node, "pad", 1)) for node in self.groups[n.name]]
+            traced = [tuple(record[amount.name] if isinstance(amount, fx.Node) else amount for amount in build)
+                      for build, record in zip(builds, self.records)]
+        rank = len(x.axes)
+        if any(j < 2 * rank and x.axes[rank - 1 - j // 2].role == "feat" and amount
+               for build in traced for j, amount in enumerate(build)):
+            return self.feature_pad(n, x, traced, value)
+        if literal:
+            if len(set(traced)) != 1:
                 raise FrontendError(f"{n.name}: padding literals differ between builds")
-            return self.pad_positions(n, x, [tuple(pad) for pad in pads], tuple(pads[0]), value)
-        builds = [tuple(node_argument(node, "pad", 1)) for node in self.groups[n.name]]
+            return self.pad_positions(n, x, traced, traced[0], value)
         if any(len(build) != len(amounts) or any(not isinstance(amount, fx.Node) and other != amount
                                                  for amount, other in zip(amounts, build)) for build in builds):
             raise FrontendError(f"{n.name}: padding literals differ between builds")
         expressions = tuple(self.extent_expression(n, amount, "padding") for amount in amounts)
-        traced = [tuple(record[amount.name] if isinstance(amount, fx.Node) else amount for amount in build)
-                  for build, record in zip(builds, self.records)]
         return self.pad_positions(n, x, traced, expressions, value)
+
+    def feature_pad(self, n, x: Value, pads: list[tuple], value) -> Value:
+        """F.pad of the trailing feature axis by zeros, a fixed fraction c of it in every build (e.g. ``(0,
+        x.shape[-1])``): the concatenation with a zero block of c times its features (`concat`, `zero`)."""
+        k = len(x.axes) - 1
+        if value not in (None, 0):
+            raise FrontendError(f"{n.name}: F.pad of a feature axis by the nonzero value {value} appends constant "
+                                "features, which no rule models; only zero features are")
+        roles = [axis.role for axis in x.axes]
+        if any(amount for build in pads for amount in build[2:]) or "feat" not in roles \
+                or set(roles[roles.index("feat"):]) != {"feat"} or x.physical_axes not in (None, roles):
+            raise FrontendError(f"{n.name}: F.pad of features is modelled on the trailing, executed-last feature "
+                                "axis only, every other axis unpadded")
+        sizes = self.sizes(n.args[0], k)
+        parts, executor_axis = [], len(self.feat_dims(x.axes)) - 1
+        for side in (0, 1):
+            fractions = {Fraction(build[side], size) for build, size in zip(pads, sizes)}
+            if len(fractions) != 1:
+                raise FrontendError(f"{n.name}: F.pad of a feature axis by {[build[side] for build in pads]} while it "
+                                    f"has {sizes} features: a pad that is not a fixed fraction of the axis makes an "
+                                    "extent (width + pad) that is no power law; pad a fixed fraction of the width")
+            c = fractions.pop()
+            if c < 0:
+                raise FrontendError(f"{n.name}: F.pad cropping a feature axis is not modelled")
+            zeros = [self.g.zero(x.tensor, f"{n.name}_zeros{side}_{j}") for j in range(math.floor(c))]
+            if c % 1:
+                part = self.g.zero(x.tensor, f"{n.name}_zeros{side}_rest")
+                kept = self.dim(*(int(size * (c % 1)) for size in sizes))
+                dims = self.feat_dims(x.axes)[:-1] + (kept,)
+                zeros.append(self.g.slice(part, dims, f"{n.name}_zeros{side}", {executor_axis: (Fraction(0), c % 1)}))
+            parts.append(zeros)
+        axes = x.axes[:k] + [Axis("feat", self.dim(*self.sizes(n, k)))]
+        output = self.g.concat(parts[0] + [x.tensor] + parts[1], self.feat_dims(axes), n.name)
+        return replace(x, tensor=output, axes=axes)
 
     def pad_positions(self, n, x: Value, pads: list[tuple], expressions: tuple, value) -> Value:
         """F.pad of ``x`` by ``pads`` (each build's amounts; ``expressions``: as the executor computes each amount)."""
@@ -4908,12 +5075,6 @@ class _Builder:
         replayed = {k: at(k, expressions) for k in padded}
         if any(x.axes[k].role == "batch" and amount != (0, 0) for k, amount in replayed.items()):
             raise FrontendError(f"{n.name}: F.pad of the batch axis is not modelled")
-        if any(x.axes[k].role == "feat" and amount != (0, 0) for k, amount in replayed.items()):
-            raise FrontendError(f"{n.name}: F.pad of a feature axis appends zero features, which the next map's fan-in "
-                                "counts: a pad proportional to the width keeps a power law but needs a zero-feature "
-                                "rule the engine does not have, and a fixed pad of a growing axis makes an extent "
-                                "(width + pad) that is no power law; pad positions, or zero-pad features with a "
-                                "linear map")
         affected = [k for k in amounts if x.axes[k].role == "pos"]      # zero pads of other axes are the identity
         if not affected:
             return x
@@ -5536,6 +5697,15 @@ class _Builder:
             raise FrontendError(f"{n.name}: adding a fixed table with non-finite entries (e.g. an additive -inf mask)")
         if all(not torch.any(r[source.name] != 0) for r in self.records):
             return x
+        table = self.records[0][table_node.name]
+        lead = len(x.axes) - table.dim()
+        if any(x.axes[lead + k].role == "batch" and not torch.equal(table, table.narrow(k, 0, 1).expand_as(table))
+               for k in range(table.dim())):
+            raise FrontendError(f"{n.name}: a fixed table that varies along a batch axis gives each traced row its own "
+                                "entries (e.g. a shifted-window attention mask over windows split back out of the "
+                                "batch, which the layout no longer reads as positions); added to scores before a softmax "
+                                "it is also a fixed additive score table, which the softmax has no rule for on any "
+                                "layout (its init-moment law reads i.i.d. score rows)")
         shapes = [tuple(r[source.name].shape) for r in self.records]
         if len(set(shapes)) != 1:
             return self.add_loaded_table(n, x, x_node, table_node, shapes)
@@ -6023,9 +6193,15 @@ class _Builder:
         axes, i, j, flattened = [], 0, 0, False
         while i < len(ins) or j < len(outs):
             if i < len(ins) and ins[i] == one and (j >= len(outs) or outs[j] != one):
+                if isinstance(x.axes[i].runtime_position, tuple):
+                    raise FrontendError(f"{n.name}: a position axis of traced extent 1 that its runtime extent can grow "
+                                        "(e.g. one window at the traced size) is merged away; trace at an input size "
+                                        "where it exceeds 1")
                 i += 1
                 continue
-            if j < len(outs) and outs[j] == one and (i >= len(ins) or ins[i] != one):
+            # a traced size-1 output is a new axis unless its extent reads a runtime extent (a split, e.g. one window)
+            if j < len(outs) and outs[j] == one and (i >= len(ins) or ins[i] != one) and (
+                    i >= len(ins) or j >= len(runtime_shape) or runtime_shape[j] is None):
                 axes.append(Axis("pos"))
                 j += 1
                 continue
@@ -6064,7 +6240,11 @@ class _Builder:
             inferred_outputs = [k for k in group_out
                                 if isinstance(shape_args[k], int) and shape_args[k] == -1]
             if runtime_inputs and not runtime_outputs and len(inferred_outputs) == 1:
-                runtime_outputs = {inferred_outputs[0]: x.axes[runtime_inputs[0]].runtime_position}
+                # the inferred extent: the merged inputs' over the other outputs'
+                extents = [x.axes[k].runtime_position or ins[k][0] for k in group_in]
+                extent = extents[0] if len(extents) == 1 else ("mul", *extents)
+                others = math.prod(outs[k][0] for k in group_out if k != inferred_outputs[0])
+                runtime_outputs = {inferred_outputs[0]: extent if others == 1 else ("floordiv", extent, others)}
             elif x.kind == "ids":
                 runtime_outputs = {}
             elif (runtime_inputs and not runtime_outputs
@@ -6208,10 +6388,29 @@ class _Builder:
                                 + [Axis("pos", runtime_position=runtime_position, keys=keys)]
                                 + after)
         sizes_in = self.shapes(n.args[0])[0]
-        if any(a.role != "feat" and sizes_in[start + k] != 1 for k, a in enumerate(group)):
-            raise FrontendError(f"{n.name}: flattening positions into features is not supported")
         axes = x.axes[:start] + [Axis("feat", self.dim(*self.sizes(n, start)))] + after
+        if any(a.role != "feat" and sizes_in[start + k] != 1 for k, a in enumerate(group)):
+            return self.fold_positions(n, x, range(start, end + 1), axes)
         return self.regroup(n, x, axes)
+
+    def fold_positions(self, n, x: Value, group: range, axes: list[Axis]) -> Value:
+        """Position axes of fixed extent flattened with features (``group``: the flattened axes; a space-to-depth, e.g.
+        Swin's patch merging): an executed regrouping, each output entry one input entry; the positions shrink by a fixed
+        factor."""
+        if any(x.axes[k].role != "feat" and (x.axes[k].role != "pos" or x.axes[k].runtime_position is not None
+                                             or len(set(self.sizes(n.args[0], k))) != 1) for k in group):
+            raise FrontendError(f"{n.name}: flattening into features a batch axis or a position axis whose extent "
+                                "grows or is read at runtime is not modelled (only a fixed block of positions folds)")
+        x = self.position_layout(n, x, n.args[0])
+        if x.physical_axes is None:
+            x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
+        output = self.g.reshape(x.tensor, self.feat_dims(axes), n.name)
+        output.producer.attrs.update(source_batch_axis=x.physical_axes.index("batch"),
+                                     physical_shape=tuple(self.physical_shape(n, axes)))
+        result = Value(output, axes)
+        if not self.standard_layout(result):
+            result.physical_axes = [axis.role for axis in axes]
+        return result
 
     def reduction(self, n, args, operation: str) -> Value:
         x = self.position_layout(n, args[0], n.args[0])
@@ -6606,15 +6805,16 @@ class _Builder:
         per_build = [_index_items(resolve(node.args[1], record), rank)
                      for node, record in zip(self.groups[n.name], self.records)]
         raw_items = _index_items(n.args[1], rank)
-        # one position axis sliced, the rest whole: a crop where the bounds read runtime extents or the axis is not
-        # a token layout's (the selection below needs one)
+        # position axes sliced, the rest whole: a crop where the bounds read runtime extents, several axes are cut or
+        # the axis is not a token layout's (the selection below needs one)
         cut = [j for j, item in enumerate(raw_items) if item != slice(None)]
         runtime = any(isinstance(item, slice) and self.depends_on_runtime_extent(item) for item in raw_items)
-        if len(cut) == 1 and isinstance(raw_items[cut[0]], slice) and len(raw_items) <= rank \
-                and x.axes[cut[0]].role == "pos" and (runtime or cut[0] != 1 or not self.standard_layout(x)):
-            return self.position_crop(n, x, cut[0], raw_items[cut[0]], [build[cut[0]] for build in per_build])
+        if cut and len(raw_items) <= rank and all(isinstance(raw_items[j], slice) and x.axes[j].role == "pos"
+                                                  for j in cut) \
+                and (runtime or cut != [1] or not self.standard_layout(x)):
+            return self.position_crop(n, x, {j: (raw_items[j], [build[j] for build in per_build]) for j in cut})
         if runtime:
-            raise FrontendError(f"{n.name}: a slice by runtime position extents is modelled on one position axis, "
+            raise FrontendError(f"{n.name}: a slice by runtime position extents is modelled on position axes, "
                                 "every other axis taken whole")
         items = per_build[0]
         axes, i, select, position_index = [], 0, {}, None
@@ -6733,32 +6933,40 @@ class _Builder:
             result.physical_axes = result.physical_axes[:dim] + result.physical_axes[dim + 1:]
         return result
 
-    def position_crop(self, n, x: Value, k: int, bounds: slice, traced: list) -> Value:
-        """``x[..., start:stop]`` on position axis ``k`` (``traced``: each build's slice): a crop, F.pad by minus the cut
-        amounts, bounds computed from runtime extents replayed at the runtime extents (`pad_positions`)."""
-        sizes = self.sizes(n.args[0], k)
-        if bounds.step not in (None, 1):
-            raise FrontendError(f"{n.name}: a strided slice of a position axis outside a token layout is not modelled")
-        if any(not 0 <= (cut.start or 0) <= (size if cut.stop is None else cut.stop) <= size
-               for cut, size in zip(traced, sizes)):
-            raise FrontendError(f"{n.name}: a position slice whose bounds leave the axis (negative, or clamped by "
-                                "Python) in a build is not modelled as a crop")
-        extent = x.axes[k].runtime_position
-        if extent is None:
-            if len(set(sizes)) != 1:
-                raise FrontendError(f"{n.name}: a position slice of an axis that grows with a scaling axis and has no "
-                                    "runtime extent")
-            extent = sizes[0]
-        start = 0 if bounds.start is None else self.extent_expression(n, bounds.start, "slice")
-        stop = extent if bounds.stop is None else self.extent_expression(n, bounds.stop, "slice")
-
+    def position_crop(self, n, x: Value, cuts: dict) -> Value:
+        """``x[..., start:stop, ...]`` on position axes (``cuts``: axis -> its slice and each build's): a crop, F.pad by
+        minus the cut amounts, bounds computed from runtime extents replayed at the runtime extents (`pad_positions`)."""
         def difference(a, b):
             return a - b if type(a) is type(b) is int else ("add", a, ("mul", b, -1))
 
-        lead = (0, 0) * (len(x.axes) - 1 - k)
-        builds = [lead + (-(cut.start or 0), (size if cut.stop is None else cut.stop) - size)
-                  for cut, size in zip(traced, sizes)]
-        output = self.pad_positions(n, x, builds, lead + (difference(0, start), difference(stop, extent)), None)
+        rank, last = len(x.axes), min(cuts)
+        builds, expressions = [()] * len(self.records), ()
+        for k in range(rank - 1, last - 1, -1):          # F.pad's order: the last axis first
+            if k not in cuts:
+                builds = [build + (0, 0) for build in builds]
+                expressions += (0, 0)
+                continue
+            bounds, traced = cuts[k]
+            sizes = self.sizes(n.args[0], k)
+            if bounds.step not in (None, 1):
+                raise FrontendError(f"{n.name}: a strided slice of a position axis outside a token layout is not "
+                                    "modelled")
+            if any(not 0 <= (cut.start or 0) <= (size if cut.stop is None else cut.stop) <= size
+                   for cut, size in zip(traced, sizes)):
+                raise FrontendError(f"{n.name}: a position slice whose bounds leave the axis (negative, or clamped by "
+                                    "Python) in a build is not modelled as a crop")
+            extent = x.axes[k].runtime_position
+            if extent is None:
+                if len(set(sizes)) != 1:
+                    raise FrontendError(f"{n.name}: a position slice of an axis that grows with a scaling axis and "
+                                        "has no runtime extent")
+                extent = sizes[0]
+            start = 0 if bounds.start is None else self.extent_expression(n, bounds.start, "slice")
+            stop = extent if bounds.stop is None else self.extent_expression(n, bounds.stop, "slice")
+            builds = [build + (-(cut.start or 0), (size if cut.stop is None else cut.stop) - size)
+                      for build, cut, size in zip(builds, traced, sizes)]
+            expressions += (difference(0, start), difference(stop, extent))
+        output = self.pad_positions(n, x, builds, expressions, None)
         output.tensor.producer.attrs["crop"] = True
         return output
 
