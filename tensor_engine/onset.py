@@ -21,14 +21,14 @@ from dataclasses import dataclass, field, replace
 import math
 from typing import Callable, Iterable
 
-from . import provenance
-from .assumptions import ZERO_PRODUCTS, GradientScale, Propagation, Stated
-from .exponents import Mono, mono_max, ray_label, witness
+from . import provenance, rule_memo
+from .assumptions import ZERO_PRODUCTS, Assumptions, GradientScale, Propagation, Stated
+from .exponents import Envelope, Mono, Scale, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import ANY
-from .solve import DerivationError, state
+from .solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, DerivationError, forward_scales, state
 
 
 class DegenerateInit(DerivationError):
@@ -38,7 +38,8 @@ class DegenerateInit(DerivationError):
 TRANSIENT_PROPAGATION = Stated(
     "steady-state transient propagation",
     "Transient orders approximate each nonzero gradient path's propagation share by its steady-state share; "
-    "structural zeros are computed exactly.",
+    "structural zeros are computed exactly. A tensor still zero at a step keeps the finite upper bound the steady "
+    "forward reads it at (exponents have no zero); a nonzero one reads each parameter still zero as its limit to zero.",
 )
 
 @dataclass(frozen=True)
@@ -174,6 +175,33 @@ def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None
     return kinds_of, null, frozenset(null_uses)
 
 
+def loss_ignored(graph: Graph) -> frozenset[str]:
+    """Tensors the loss is invariant to whatever their values (`invariances`: `ANY`): their gradient is identically
+    zero, by a cancellation (`cancelled`)."""
+    return rule_memo.once(("loss ignored", graph), graph, lambda: frozenset(
+        t for t, kinds in invariances(graph)[0].items() if ANY in kinds))
+
+
+def loss_read(graph: Graph) -> frozenset[str]:
+    """Parameters some forward path carries to the loss."""
+    upstream = {t.name for t in graph.loss_inputs}
+    for op in reversed(graph.ops):
+        if op.output.name in upstream:
+            upstream.update(t.name for t in op.inputs)
+    return frozenset(op.param.name for op in graph.ops if op.param is not None and op.output.name in upstream)
+
+
+def untrained(graph: Graph) -> frozenset[str]:
+    """Trainable parameters the loss reads (`loss_read`) whose gradient is identically zero at every block (every use
+    passes a stop-gradient or a tensor the loss ignores, `loss_ignored`, or the loss is invariant to the parameter,
+    `invariant_params`; not `first_block_null`'s): never stepped, they keep their init as a frozen one."""
+    def compute():
+        reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors, False), dict.fromkeys(graph.params, False),
+                                     invariant_params(graph), loss_ignored(graph))
+        return frozenset(p for p in loss_read(graph) - reached if graph.params[p].trainable)
+    return rule_memo.once(("untrained", graph), graph, compute)
+
+
 def first_block_null(graph: Graph) -> frozenset[str]:
     """Parameters whose gradient is identically zero in the first block of their stream (and not in every block) by copy
     symmetry: the stream starts as identical copies, a normalising consumer ignores a weighted read's scalar, so the
@@ -188,22 +216,26 @@ def cancelled(graph: Graph) -> frozenset[str]:
     return invariant_params(graph, _copies(graph))
 
 
-def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool],
-                    null: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
+def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool], null: frozenset[str] = frozenset(),
+                    ignored: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
     """Parameters whose loss gradient is not identically zero (a shared parameter: any use; not a ``null`` one, whose
-    gradient is zero by invariance), and the zero flags of every tensor's loss gradient."""
+    gradient is zero by invariance), and the zero flags of every tensor's loss gradient (an ``ignored`` tensor's, one
+    the loss is invariant to, is zero)."""
     gzero = {t: True for t in graph.tensors}
     for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
         gzero[t.name] = False
     live = set()
     for op in reversed(graph.ops):
+        if op.output.name in ignored:
+            gzero[op.output.name] = True
         if gzero[op.output.name]:
             continue
         flags, param_zero = of(op).backward_zero(op, [z[t.name] for t in op.inputs],
                                                  pzero[op.param.name] if op.param else None)
         for t, flag in zip(op.inputs, flags):
             gzero[t.name] = gzero[t.name] and flag
-        if op.param is not None and param_zero is False and op.param.name not in null:
+        if (op.param is not None and param_zero is False and op.param.name not in null
+                and not op.attrs.get("parameter_detached")):        # a detached use passes the parameter no gradient
             live.add(op.param.name)
     return live, gzero
 
@@ -270,7 +302,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
-    null = invariant_params(graph)
+    null, ignored = invariant_params(graph), loss_ignored(graph)
     states = []                                     # (param zero flags, tensor zero flags) at theta_j
     j = 0
     while True:
@@ -278,7 +310,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
         z = _zeros(graph, pzero)
         states.append((pzero, z))
         new = False
-        live, gzero = _live_gradients(graph, z, pzero, null)
+        live, gzero = _live_gradients(graph, z, pzero, null, ignored)
         for t, is_zero in gzero.items():
             if not is_zero and grad[t] is None:
                 grad[t] = j + 1
@@ -308,7 +340,8 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
         for t, flag in flags.items():
             if flag and change[t] is None:
                 change[t] = k
-    used, _ = _live_gradients(graph, {t: False for t in graph.tensors}, {p: False for p in graph.params}, null)
+    used, _ = _live_gradients(graph, {t: False for t in graph.tensors}, {p: False for p in graph.params}, null,
+                              ignored)
     init_zero = states[0][1]
     eps_dominated = [op.output.name for op in graph.ops
                      if of(op).eps_dominated(op, [init_zero[t.name] for t in op.inputs])]
@@ -335,16 +368,51 @@ class Orders:
             raise ValueError(f"no step {k} of {quantity} {name}")
         return steps[min(k, len(steps)) - 1][name]
 
-    def first(self, quantity: str, name: str) -> int | None:
-        """The first step from which ``quantity`` of ``name`` has its steady order; None: at no fixed step (exactly zero
-        for good, or a deficit that closes only after a number of steps growing with the width)."""
-        steps, claim = getattr(self, quantity), self.steady[quantity][name]
-        if steps[-1][name] != claim:
+    def first(self, quantity: str, name: str, read=lambda order: order) -> int | None:
+        """The first step from which ``quantity`` of ``name`` has its steady order, compared through ``read``; None: at
+        no fixed step (exactly zero for good, or a deficit that closes only after a number of steps growing with the
+        width)."""
+        steps, claim = getattr(self, quantity), read(self.steady[quantity][name])
+        if read(steps[-1][name]) != claim:
             return None
         k = len(steps)
-        while k > 1 and steps[k - 2][name] == claim:
+        while k > 1 and read(steps[k - 2][name]) == claim:
             k -= 1
         return k
+
+
+@dataclass(frozen=True)
+class CommonPart:
+    """A training-built mean the derivation states on its parameters (a coherent copy sum, `solve._copy_stated`; a
+    broadcast parameter's gradient mean) though nothing derives its size: the statement's name, the parameters it is
+    stated on, the tensors or parameters whose gradient sum reads it, and the assumptions with that mean zero (`orders`'
+    ``reading``)."""
+    stated: str
+    params: tuple[str, ...]
+    tensors: tuple[str, ...]
+    params_summed: tuple[str, ...]
+    without: Assumptions
+
+
+def common_parts(derivation) -> tuple[CommonPart, ...]:
+    """Every `CommonPart` the derivation states on some parameter (`Derivation.param_stated`)."""
+    a = derivation.assumptions
+    ops = {op.output.name: op for op in derivation.graph.ops}
+
+    def on(stated: str) -> tuple[str, ...]:
+        return tuple(n for n, items in derivation.param_stated.items() if any(s.name == stated for s in items))
+    copies = tuple(a.copy_common or ())
+    parts = [CommonPart(f"{COPY_COMMON_PREFIX}{site}", on(f"{COPY_COMMON_PREFIX}{site}"),
+                        tuple(t.name for t in ops[site].inputs), (),
+                        replace(a, copy_common=tuple(s for s in copies if s != site))) for site in copies]
+    means = dict(a.broadcast_means or ())
+    for site, mean in means.items():
+        if mean.statistic is not None and mean.exponent is not None:
+            zero = tuple(sorted({**means, site: replace(mean, exponent=None)}.items()))
+            parts.append(CommonPart(f"{BROADCAST_MEAN_PREFIX}{site}", on(f"{BROADCAST_MEAN_PREFIX}{site}"), (),
+                                    (ops[site].param.name,), replace(a, broadcast_means=zero)))
+    return tuple(p for p in parts if p.params)
+
 
 def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: Mono, peak: Mono,
                 damping: bool) -> Mono | None:
@@ -358,19 +426,84 @@ def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: 
     return mu + (g - peak) * degree
 
 
-def orders(derivation, optimizer, damping: bool = True) -> Orders:
-    """Stepwise orders through the fixed point; ``damping`` places eps at the training gradient's scale."""
+def _vanishing(v: Scale, zetas: set[str]) -> tuple[Scale | None, Scale]:
+    """(``v``'s limit as every axis in ``zetas`` grows faster than every other, None where it vanishes; ``v`` with those
+    axes at rate 0). A max of mins: a min group vanishes with any monomial falling in some zeta and loses its monomials
+    rising in one; a group of rising monomials alone, or a monomial falling in one zeta and rising in another, has no
+    limit (refused)."""
+    groups, terms = [], v.groups if isinstance(v, Envelope) else ((v,),)
+    for g in terms:
+        signs = [{z: m.get(z) for z in zetas if m.get(z)} for m in g]
+        if any(min(e.values()) < 0 < max(e.values()) for e in signs if e):
+            raise DerivationError(f"onset: {v} divides one parameter still zero by another: no limit")
+        if any(e and min(e.values()) < 0 for e in signs):
+            continue
+        kept = [m for m, e in zip(g, signs) if not e]
+        if not kept:
+            raise DerivationError(f"onset: {v} grows as a parameter still zero vanishes (it divides by it): no limit")
+        groups.append(kept)
+    at_zero = normal([[Mono.from_dict({a: q for a, q in m.powers if a not in zetas}) for m in g]
+                      for g in terms])
+    return (normal(groups) if groups else None), at_zero
+
+
+def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str]) -> dict[str, Scale]:
+    """Forward scales at a state: each parameter at ``now``, those in ``zero`` exactly zero, which no exponent is: each
+    is read at its steady grown part times zeta^-1 on a fresh axis of its own, and every ``live`` tensor (nonzero at the
+    state) is the limit zeta -> infinity of its forward (`_vanishing`; a rule's comparison is read on every ray, the
+    zetas' included). A tensor still zero keeps its forward at the steady grown parts (zeta at rate 0), the bound the
+    steady forward reads it at: its own gradient and change rows are masked by its onset; a rule multiplying by it
+    over-reads the step (orders stay above); one dividing by it (a norm of a zero input) is `Onset.eps_dominated`."""
+    zetas = {p: f"zero[{p}]" for p in zero}
+    at = {p: replace(s, grown=derivation.scales[p].grown - Mono.from_dict({zetas[p]: 1})) if p in zero else s
+          for p, s in now.items()}
+    out = {}
+    for t, v in forward_scales(derivation, at, a).items():
+        limit, bound = _vanishing(v, set(zetas.values()))
+        if t in live and limit is None:
+            raise DerivationError(f"onset: {t} is nonzero at the state but its forward vanishes with {sorted(zero)}")
+        out[t] = limit if t in live else bound
+    return out
+
+
+def zero_init_params(derivation) -> frozenset[str]:
+    """The parameters exactly zero at init: zero-init (no sigma), trained or not (an untrained one stays zero: its
+    scales' grown part is a stand-in), but no pretrained one (its grown part is its init)."""
+    graph = derivation.graph
+    return frozenset(p for p, s in derivation.scales.items() if s.sigma is None and not graph.params[p].pretrained)
+
+
+def init_forward(derivation) -> dict[str, Scale | None]:
+    """The forward at init (`_forward_at` with every `zero_init_params` one zero); None where a tensor is exactly zero
+    there (`zero_at_init`). Raises `DerivationError` where the zeta limit has none."""
+    graph = derivation.graph
+    zero = zero_init_params(derivation)
+    trained = {p for p, r in derivation.params.items() if r.mu is not None}
+    _, exact = zero_at_init(graph, zero)
+    now = {p: replace(s, mu=None, grown=None) if p in trained else s for p, s in derivation.scales.items()}
+    a = replace(derivation.assumptions, gradient_scale=GradientScale.INIT)
+    forward = _forward_at(derivation, now, a, set(zero), {t for t, z in exact.items() if not z})
+    return {t: None if exact[t] else v for t, v in forward.items()}
+
+
+def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
+    """Stepwise orders through the fixed point; ``damping`` places eps at the training gradient's scale. ``reading``:
+    the assumptions the steps' gradients and changes are read under (default the derivation's; `CommonPart.without`),
+    the rules' reference scales staying the derivation's."""
     graph = derivation.graph
     geometry = param_geometry(graph)
-    trained = [p for p, r in derivation.params.items() if r.param.trainable]      # not those the loss ignores
-    on = onset(graph, [p for p in trained if derivation.params[p].sigma is None], strict=False)
+    trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
+    zero = zero_init_params(derivation)
+    dormant = zero - set(trained)       # untrained zero-init: zero for good, never read at its stand-in growth
+    on = onset(graph, zero, strict=False)
     scales, a = derivation.scales, derivation.assumptions
-    prop = a.propagation or Propagation()
+    read = reading if reading is not None else a
+    prop = read.propagation or Propagation()
 
     def built_by(k: int, scale: GradientScale):
         """The assumptions for the changes made by steps 1 .. k."""
         dead = [(t, None) for t, j in on.grad.items() if j is None or j > k]
-        return replace(a, gradient_scale=scale, propagation=Propagation((*prop.shares, *dead), prop.default))
+        return replace(read, gradient_scale=scale, propagation=Propagation((*prop.shares, *dead), prop.default))
 
     change, tensor_grad, training = state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING))
     at_init = state(derivation, scales, replace(a, gradient_scale=GradientScale.INIT))[2]
@@ -382,15 +515,23 @@ def orders(derivation, optimizer, damping: bool = True) -> Orders:
     round_limit = len(graph.tensors) + len(trained)
     grown: dict[str, Mono | None] = {p: None for p in trained}
     k = 1
+    zero_init = [p for p in trained if p in zero]
     while True:
         now = {p: replace(s, mu=grown[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
         scale = GradientScale.INIT if k == 1 else GradientScale.TRAINING
-        _, tensor_grad, grads = state(derivation, now, built_by(k - 1, scale))
+        before = built_by(k - 1, scale)
+        # the forward at theta_{k-1}, which reads a zero-init parameter's grown part only: what it grew so far (under
+        # ``reading`` too: it changes how changes and gradients are read, not the forward)
+        still_zero = {p for p in zero_init if grown[p] is None}
+        nonzero = {t for t in graph.tensors if on.nonzero[t] is not None and on.nonzero[t] < k}
+        forward = (derivation.forward if not dormant and all(grown[p] == scales[p].grown for p in zero_init) else
+                   _forward_at(derivation, now, before, still_zero | dormant, nonzero))
+        _, tensor_grad, grads = state(derivation, now, before, forward)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         update = {p: _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, grads[p], training[p],
                                  training[p].max(at_init[p]), damping) for p in trained}
         step = {p: replace(s, mu=update[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
-        change = state(derivation, step, built_by(k, GradientScale.TRAINING))[0]
+        change = state(derivation, step, built_by(k, GradientScale.TRAINING), forward)[0]
         out.grad.append(grads)
         out.update.append(update)
         out.tensor_grad.append({t: v if on.grad[t] is not None and on.grad[t] <= k else None

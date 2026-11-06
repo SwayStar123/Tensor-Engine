@@ -5,18 +5,23 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for, rules
+from experiments.tp_engine_check import base_lr
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for, limit_reference,
+                           rules)
 from tensor_engine.assumptions import BroadcastMean, GradientScale
+from tensor_engine.exponents import ONE
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
+from tensor_engine.tp.tape import Layout
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, evaluate_resolved
 from tensor_engine.onset import (invariances, linearized_log_growth_factor, linearized_logarithmic_onset, onset,
                                  orders)
-from tensor_engine.provenance import (change_coherence, coherence_disagreements, first_steps, init_coherence,
-                                      init_provenance, broadcast_parameter_means,
-                                      odd_product, par_merge, par_mul, update_structures)
+from tensor_engine import provenance
+from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_disagreements, first_steps,
+                                      init_coherence, init_provenance, broadcast_parameter_means, odd_product,
+                                      par_merge, par_mul, source_mask, update_structures)
 
-from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
+from tensor_engine.model_zoo.models import deep_transformer, mlp, tied_roundtrip, transformer
 from tests.cached import copied
 from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
 
@@ -276,6 +281,107 @@ def test_transpose_after_matrix_is_a_z_dot_site():
     assert init_provenance(mlp_autoencoder_tied()).zdot == ["W_dec"]
 
 
+READS = {    # a code-sized output of the sum over hidden of a, b (target "s")
+    "contract": lambda g, a, b, x, code: g.attend(g.softmax(g.contract(a, b, a.dims, "s"), "probs"),
+                                                  g.linear(x, code, "Vv"), "o"),
+    "mix": lambda g, a, b, x, code: g.expand(g.mix(a, b, a.dims, "s"), (code,), "o"),
+    "delta_rule": lambda g, a, b, x, code: g.delta_rule(a, b, g.linear(x, code, "Vv"), None, None, "s"),
+}
+
+
+def shared_code_sum(read: str, tied: bool = True) -> Graph:
+    """A sum over W's growing side of W^T c1 with W^T c2, c1, c2 fixed-size codes of their own weights."""
+    g = Graph()
+    d_in, n, code = g.dim("in"), g.dim("hidden", width=1), g.dim("code")
+    x = g.input("x", d_in)
+    z = g.linear(g.act(g.linear(x, n, "V0"), "relu", name="h0"), code, "W")
+    a = g.linear(g.linear(x, code, "V1"), n, "Wa", shared="W")
+    b = g.linear(g.linear(x, code, "V2"), n, "Wb", shared="W" if tied else None)
+    g.loss(g.add(z, READS[read](g, a, b, x, code), "logits"))
+    return g
+
+
+@pytest.mark.parametrize("tied", [True, False], ids=["tied", "untied"])
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+@pytest.mark.parametrize("build,target", [(tied_roundtrip, "Wf")] + [
+    (lambda tied, read=read: shared_code_sum(read, tied), "s") for read in READS], ids=["linear", *READS])
+def test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order(build, target, tied, optimizer):
+    """Sums over W's growing side of W^T c's, c fixed-size: given c, sum_i W_ki W_ji c_j has the coherent diagonal
+    n sigma^2 c_k, though c's sources make the whole product odd. The target's init order is the TP limit's (untied: the
+    CLT control)."""
+    d = derive_for(build(tied), optimizer)
+    result = limit_reference(d, {"in": 8, "hidden": 16, "code": 8, "ctx": 4}, lr=base_lr(d.graph, optimizer), steps=1,
+                             robust=0, virtual=32, sample=128)
+    (row,) = [r for r in result.rows if (r.quantity, r.name, r.step) == ("forward", target, 0)]
+    assert (row.kind, row.engine) == ("agree", row.tp)
+
+
+def head_scores(merged: bool) -> Graph:
+    """Scores of q, k from independent maps onto (heads, hd), heads growing: summed over (heads, hd), or over d_model
+    after a reshape merges them (a source of heads read over a dim that does not name it)."""
+    g = Graph()
+    d_in, hd, code = g.dim("in"), g.dim("hd"), g.dim("code")
+    heads, d = g.dim("heads", width=1), g.dim("d_model", width=1)
+    x = g.input("x", d_in)
+    q, k = (g.linear(x, (heads, hd), name) for name in ("Wq", "Wk"))
+    if merged:
+        q, k = g.reshape(q, (d,), "q"), g.reshape(k, (d,), "k")
+    s = g.contract(q, k, (d,) if merged else (heads, hd), "s")
+    g.loss(g.attend(g.softmax(s, "probs"), g.linear(x, code, "Vv"), "o"))
+    return g
+
+
+def test_a_reshape_does_not_change_a_sum_s_coherence(monkeypatch):
+    """Merging the summed dims by a reshape leaves the scores' verdict and order as without it, and both are the TP
+    limit's (whose sums read a source of heads as varying along the d_model a regroup merges it into, `Layout.linked`).
+    Planted mutant: dropping sources by the summed dims' names reads the merged sum coherent."""
+    base = {"in": 8, "heads": 4, "hd": 4, "d_model": 16, "code": 8, "ctx": 4}
+    plain, merged = (derive_for(head_scores(m), SGD) for m in (False, True))
+    for d in (plain, merged):
+        result = limit_reference(d, base, lr=base_lr(d.graph, SGD), steps=1, robust=0, virtual=32, sample=128)
+        (row,) = [r for r in result.rows if (r.quantity, r.name, r.step) == ("forward", "s", 0)]
+        assert (row.kind, row.engine) == ("agree", row.tp)
+    assert merged.forward["s"] == plain.forward["s"]
+
+    def verdict(graph):
+        return [c.coherent for c in init_provenance(graph).contractions if c.op == "s"]
+    expected = verdict(plain.graph)
+    assert verdict(merged.graph) == expected
+    graph = head_scores(True)
+    by_name = source_mask(k for name, p in graph.params.items() if "d_model" not in {d.name for d in p.shape}
+                          for k in (name, name + OWN))
+    monkeypatch.setattr(provenance, "without_fixed", lambda parity, out: Parity.of(parity).without(by_name))
+    assert verdict(graph) != expected
+
+
+@pytest.mark.parametrize("op", ["scale", "permute"])
+def test_an_op_keeping_its_input_s_dims_links_none_of_them(op):
+    """A constant scale (or a permutation) of an (a, b) tensor maps no dim onto another: a sum over b of a part odd
+    only in a source of a reads as without it (LLN), while a reshape merging (h, f) into d reads one of h as varying
+    along d, as a sum over h does."""
+    def layout(op):
+        g = Graph()
+        d_in, a, b = g.dim("in"), g.dim("a", width=1), g.dim("b", width=1)
+        h, f, d = g.dim("h", width=1), g.dim("f"), g.dim("d", width=1)
+        x = g.input("x", d_in)
+        y = g.linear(x, (a, b), "W")
+        if op == "scale":
+            y = g.scale(y, Mono.of(), "y")
+        elif op == "permute":
+            y = g.reshape(y, (b, a), "y", order=(1, 0))
+        z = g.reshape(g.linear(x, (h, f), "Q"), (d,), "z")
+        g.loss(g.add(g.linear(y, d_in, "head"), g.linear(z, d_in, "h2"), "l"))
+        out = Layout(g, {"in": 4, "a": 2, "b": 2, "h": 4, "f": 4, "d": 16}, 8)
+        out.add_source("V", [g.dims["a"]])
+        out.add_source("U", [g.dims["h"]])
+        return g, out
+    g, linked = layout(op)
+    _, plain = layout(None)
+    b, d, h = (g.dims[name] for name in "bdh")
+    assert linked.sum_of({"V": -1}, [b]) == plain.sum_of({"V": -1}, [b])
+    assert linked.sum_of({"U": -1}, [d])[1:] == linked.sum_of({"U": -1}, [h])[1:]
+
+
 def test_muon_hidden_updates_are_finite_rank():
     rows = {u.param: u for u in update_structures(mlp(depth=2), MUON)}
     assert not rows["W_h1"].agrees               # configured flat (rank ~ n); TP: rank B*P
@@ -342,10 +448,10 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
         replace(derivation.assumptions, gradient_scale=GradientScale.INIT))[2]
     calls = 0
 
-    def deficient_state(derived, scales, assumptions):
+    def deficient_state(derived, scales, assumptions, forward=None):
         nonlocal calls
         calls += 1
-        change, tensor_grad, grads = real_state(derived, scales, assumptions)
+        change, tensor_grad, grads = real_state(derived, scales, assumptions, forward)
         if calls > 2:
             for param in training:
                 update = derivation.scales[param].mu - n(width=1)
@@ -545,6 +651,46 @@ def test_orders_read_zero_inits_from_the_derivation():
     assert (o.first("update", "W_out"), o.first("update", "W_h1"), o.at("update", "W_h1", 1)) == (1, 2, None)
 
 
+def _bias_after(bias: bool) -> Graph:
+    """x -> W_in -> relu -> W_h1 [-> + zero-init b_h1] -> relu -> W_out, W_h1 summing over a dim growing in width and
+    depth."""
+    g = Graph()
+    d_in, m, h_dim, d_out = g.dim("in"), g.dim("mid", width=1, depth=1), g.dim("hidden", width=1), g.dim("out")
+    h = g.linear(g.act(g.linear(g.input("x", d_in), m, "W_in"), "relu", name="h0"), h_dim, "W_h1")
+    h = g.bias(h, "b_h1") if bias else h
+    g.loss(g.linear(g.act(h, "relu", name="h1"), d_out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("opt", [SGD, ADAM], ids=["sgd", "adam"])
+def test_step_one_reads_a_zero_bias_on_every_axis(opt):
+    """At step 1 the zero-init bias is zero, so the readout's input is the bias-free graph's (width and depth), and the
+    readout's step-1 gradient falls below its steady one by exactly that."""
+    init = {"W_h1": n(width=-1, depth=-1)}
+    d = derive_for(_bias_after(True), opt, init=init)
+    twin = derive_for(_bias_after(False), opt, init=init)
+    shift = twin.forward["h1"] - d.forward["h1"]
+    assert shift.get("depth") < 0 and shift.get("width") < 0
+    o = orders(d, opt)
+    assert o.at("grad", "W_out", 1) == o.steady["grad"]["W_out"] + shift
+
+
+def test_a_zero_parameter_limit_drops_vanishing_groups_and_refuses_rising_ones():
+    """`onset._vanishing`, zeta -> infinity faster than every axis: a min group with a falling monomial vanishes, a
+    rising monomial leaves its group, and a forward rising alone (a division by the zero parameter) or falling in one
+    zeta while rising in another has no limit."""
+    from tensor_engine.exponents import mono_max, mono_min
+    from tensor_engine.onset import _vanishing
+
+    z, w = {"z"}, {"z", "w"}
+    assert _vanishing(mono_max([n(width=-1), n(z=-1)]), z) == (n(width=-1), ONE)
+    assert _vanishing(mono_min([n(width=1), n(z=1, width=-2)]), z) == (n(width=1), mono_min([n(width=1), n(width=-2)]))
+    assert _vanishing(n(z=-1, width=2), z) == (None, n(width=2))
+    for rising in (n(z=1), n(z=-1, w=1)):
+        with pytest.raises(DerivationError, match="no limit"):
+            _vanishing(rising, w)
+
+
 def test_orders_follow_structural_onset_past_sixteen_steps():
     g = Graph()
     d = g.dim("d")
@@ -569,11 +715,11 @@ def test_orders_reject_an_increasing_order_recurrence(monkeypatch):
     at_init = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT))[2]
     calls = 0
 
-    def increasing_state(derivation, scales, assumptions):
+    def increasing_state(derivation, scales, assumptions, forward=None):
         nonlocal calls
         calls += 1
         assert calls < 1000, "orders did not terminate on a strictly increasing recurrence"
-        change, tensor_grad, grads = real_state(derivation, scales, assumptions)
+        change, tensor_grad, grads = real_state(derivation, scales, assumptions, forward)
         if calls <= 2:
             return change, tensor_grad, grads
         for p in training:

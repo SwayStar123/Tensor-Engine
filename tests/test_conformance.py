@@ -399,19 +399,21 @@ def test_measurement_keeps_a_fixed_dims_exact_extent():
 
 
 def test_measurement_rederives_the_route_exposure():
-    """A route's exposure k / N is fixed at build from its dims' base sizes (`moe_block`: 1 / 1); measured at
-    `MOE_BASE` the members read the measurement's k / N (`sde.parameter_exposures`, `Linear.base_counts`'s "top")."""
+    """A route's exposure k / N is fixed at build from its dims' base sizes (`moe_block`: `MOE_BASE`'s 2 / 4); measured
+    at another base the members read the measurement's k / N (`sde.parameter_exposures`, `Linear.base_counts`'s
+    "top")."""
     from tensor_engine.primitives import of
     from tensor_engine.primitives.route import MOE_BASE, moe_block
     from tensor_engine.sde import parameter_exposures
     g = moe_block()
-    k, n = MOE_BASE["topk"], MOE_BASE["experts"]
+    base = {**MOE_BASE, "experts": 2 * MOE_BASE["experts"]}
+    k, n = base["topk"], base["experts"]
     members = {op.param.name for op in g.ops if "support_over" in op.attrs}
     assert {"W_gate", "W_up", "W_down"} <= members
     built = parameter_exposures(g)
     declared = Fraction(g.dims["topk"].base_size, g.dims["experts"].base_size)
     assert {built[name].constant for name in members} == {declared}
-    measured_graph = validate.at_measurement(g, MOE_BASE, {}, batch=2, seq=16)
+    measured_graph = validate.at_measurement(g, base, {}, batch=2, seq=16)
     assert {op.param.name for op in measured_graph.ops if "support_over" in op.attrs} == members
     exposures = parameter_exposures(measured_graph)
     assert {exposures[name].constant for name in members} == {Fraction(k, n)} != {declared}

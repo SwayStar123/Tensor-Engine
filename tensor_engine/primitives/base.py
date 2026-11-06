@@ -396,8 +396,9 @@ class Primitive:
         count none of them is has an unknown base value."""
         return ()
 
-    def eps_moment(self, op: Op, ins: list[Mono]) -> Mono | None:
-        """The scale of the quantity this op adds a fixed epsilon to, from its inputs' scales (None: no epsilon)."""
+    def eps_moment(self, op: Op, ins: list[Mono]) -> tuple[Mono, float | None] | None:
+        """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales; that epsilon over the
+        quantity's base value with every base constant at 1, None: unknown), None: no epsilon."""
         return None
 
     def renormalises_output(self, op: Op) -> bool:

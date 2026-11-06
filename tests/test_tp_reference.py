@@ -1,0 +1,416 @@
+"""`limit_reference`: the caller's derivation against the Tensor Programs limit, its rows those of `tp.compare`, what is
+out of its reach, and a planted fault it must catch."""
+import math
+from dataclasses import replace
+from fractions import Fraction
+
+import pytest
+
+from experiments.tp_engine_check import GRAPHS, TRANSFORMER_BASE, base_lr
+from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, derive_in_limit_regime,
+                           limit_reference, parameterize)
+from tensor_engine.assumptions import EXACT_CANCELLATION
+from tensor_engine.model_zoo.models import attention_block, copy_sum, mlp, transformer
+from tensor_engine.onset import Orders
+from tensor_engine.parameterization import rule_for
+from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
+from tensor_engine.tp import BASE_EPS
+from tensor_engine.solve import COPY_COMMON_PREFIX
+from tensor_engine.tp.compare import (ParticleNoise, Row, _first_steps, _nondegeneracy, _past_crossovers, compare,
+                                      rank_regime_mismatches, verdicts)
+from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
+
+CHEAP = {"steps": 1, "robust": 0, "virtual": 32, "sample": 128}
+
+
+def reference_rows(d, base, base_depth=None, rules=None, **kwargs):
+    """`compare` called directly on the reference's inputs."""
+    optimizer = d.row_steps[0]
+    tokens, targets, inputs = limit_data(d.graph, base)
+    rules = parameterize(d, optimizer) if rules is None else rules
+    return compare(d.graph, d, rules, optimizer, base, tokens, targets, base_depth=base_depth, inputs=inputs,
+                   base_lr=base_lr(d.graph, optimizer), base_eps=BASE_EPS, **kwargs)
+
+
+def run(d, base, **kwargs):
+    return limit_reference(d, base, lr=base_lr(d.graph, d.row_steps[0]), **kwargs)
+
+
+def assert_rows_are_compares(result, expected_rows):
+    """The reference ran, saw the rows (not none) `compare` gives on the same inputs, and reads their kinds."""
+    assert result.applicable, result.out_of_reach
+    assert expected_rows
+    assert [(str(r), r.kind) for r in result.rows] == [(str(r), r.kind) for r in expected_rows]
+    assert result.kinds == {(r.quantity, r.name): {s.step: s.kind for s in expected_rows
+                                                      if (s.quantity, s.name) == (r.quantity, r.name)}
+                                for r in expected_rows}
+    assert [str(r) for r in result.real] == [str(r) for r in expected_rows if r.kind == "real"]
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_mlp_rows_are_compares_at_a_small_limit(optimizer):
+    """Plumbing at one step and 32 virtual particles; no claim about the rows."""
+    build, base, base_depth = GRAPHS["mlp"]
+    d = derive_for(build(), optimizer)
+    assert_rows_are_compares(run(d, base, base_depth=base_depth, **CHEAP), reference_rows(d, base, base_depth, **CHEAP))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_mlp_rows_are_compares(optimizer):
+    build, base, base_depth = GRAPHS["mlp"]
+    d = derive_for(build(), optimizer, init_independent_of=("depth",))
+    result = run(d, base, base_depth=base_depth)
+    assert_rows_are_compares(result, reference_rows(d, base, base_depth, steps=3, robust=2, virtual=128, sample=512))
+    assert result.real == []
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_transformer_rows_are_compares(optimizer):
+    """One step on one layer (more steps cost minutes in the limit)."""
+    d = derive_for(transformer(n_layers=1), optimizer)
+    assert_rows_are_compares(run(d, TRANSFORMER_BASE, **CHEAP), reference_rows(d, TRANSFORMER_BASE, **CHEAP))
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_the_callers_derivation_is_the_one_compared(optimizer):
+    """A given init for W_h1 moves the engine's order of its output, and the limit, run under that derivation's rules,
+    agrees with the moved order."""
+    build, base, base_depth = GRAPHS["mlp"]
+    graph, key = build(), ("forward", "W_h1")
+    default = derive_for(graph, optimizer)
+    given = derive_for(graph, optimizer, init={"W_h1": Mono.of(width=Fraction(-1))})
+    assert default.forward["W_h1"] != given.forward["W_h1"]
+    rows = []
+    for d in (default, given):
+        result = run(d, base, base_depth=base_depth, **CHEAP)
+        assert_rows_are_compares(result, reference_rows(d, base, base_depth, **CHEAP))
+        (row,) = [r for r in result.rows if (r.quantity, r.name) == key]
+        assert row.engine == d.forward["W_h1"].get("width") and result.kinds[key] == {0: "agree"}
+        rows.append(row)
+    assert rows[0].tp != rows[1].tp
+
+
+def test_a_derivation_without_an_optimizer_is_refused():
+    build, base, _ = GRAPHS["mlp"]
+    with pytest.raises(ValueError, match="without an optimizer"):
+        limit_reference(derive(build()), base, lr=0.02)
+
+
+def test_a_full_rank_derivation_is_out_of_reach_and_the_limit_regime_one_runs():
+    """Muon derived at rank "full" reads a counted rank growing with width the fixed-batch limit does not realise: every
+    such parameter (`rank_regime_mismatches`) is out of reach, naming the helper; the limit-regime derivation runs."""
+    build, base, base_depth = GRAPHS["mlp"]
+    full = derive_for(build(), MUON)
+    mismatched = rank_regime_mismatches(full)
+    assert mismatched
+    result = run(full, base, base_depth=base_depth, **CHEAP)
+    assert [(g.name, g.category, g.triage) for g in result.out_of_reach] == [
+        (name, "rank regime", DERIVABLE) for name in mismatched]
+    assert all("derive_in_limit_regime" in g.reason for g in result.out_of_reach) and result.rows == []
+    d = derive_in_limit_regime(build(), MUON, base, base_depth)
+    assert rank_regime_mismatches(d) == {}
+    result = run(d, base, base_depth=base_depth, **CHEAP)
+    assert result.applicable and result.rows
+
+
+def test_optimizer_without_a_limit_rule_lists_every_parameter():
+    graph = mlp(depth=1)
+    result = run(derive_for(graph, LION), GRAPHS["mlp"][1])
+    assert not result.applicable and result.rows == []
+    assert [(g.name, g.category) for g in result.out_of_reach] == [
+        (n, "transform") for n, p in graph.params.items() if p.trainable]
+    assert all(g.reason and g.triage == UNSUPPORTED for g in result.out_of_reach)
+
+
+def test_every_op_and_parameter_out_of_reach_is_listed(monkeypatch):
+    """The score_bias case under Lion, with a planted second kind without a limit rule (softmax): every op of both
+    kinds and every trained parameter is listed."""
+    case = conformance_cases()["score_bias"]
+    d = derive_for(case.graph(), LION)
+    monkeypatch.setattr(type(PRIMITIVES["softmax"]), "limit", Primitive.limit)
+    missing = [op for op in d.graph.ops if not has_limit_rule(op.kind)]
+    assert {"score_bias", "softmax"} <= {op.kind for op in missing}
+    gaps = run(d, dict(case.kwargs)["base"]).out_of_reach
+    assert [(g.name, g.category, g.kind) for g in gaps[:len(missing)]] == [
+        (op.output.name, "op", op.kind) for op in missing]
+    assert [(g.name, g.category) for g in gaps[len(missing):]] == [
+        (n, "transform") for n, p in d.graph.params.items() if p.trainable]
+    assert all(g.triage == UNSUPPORTED for g in gaps)
+
+
+def test_verdicts_set_each_rows_kind():
+    """`verdicts` and `_first_steps` set the kind with the verdict: one row of each of their branches."""
+    engine = {("update", name): Fraction(claim) if claim is not None else None
+              for name, claim in (("larger", 0), ("none", None), ("agree", 0), ("smaller", 0), ("zero", 0),
+                                  ("tied", 0))}
+    tp = {"larger": 1, "none": 1, "agree": 0, "smaller": -1, "zero": None, "tied": -1}
+    raw = [("update", name, 1, None if e is None else Fraction(e), 1.0) for name, e in tp.items()]
+    assert {r.name: r.kind for r in verdicts(raw, engine)} == {
+        "larger": "real", "none": "real", "agree": "agree", "smaller": "real", "zero": "real", "tied": "real"}
+    # flagged: particle noise; seen at a larger order by a replica: real above the engine's order, unresolved at it,
+    # judged at the replica's order below it (every seed is below the engine's: still TP smaller)
+    noisy = ParticleNoise(seeds=2, family=1, flagged={("update", "larger", 1)},
+                          larger={("update", "smaller", 1): Fraction(-1, 2), ("update", "none", 1): 2,
+                                  ("update", "tied", 1): 0})
+    judged = {r.name: r for r in verdicts(raw, engine, noisy)}
+    assert {name: r.kind for name, r in judged.items()} == {
+        "larger": "noise", "none": "real", "agree": "agree", "smaller": "real", "zero": "real", "tied": "unresolved"}
+    assert judged["smaller"].tp == Fraction(-1, 2) and judged["smaller"].verdict == "TP smaller"
+
+    def first_steps(steps, tp=Fraction(-1), stated=()):
+        """The kind `_first_steps` gives a step-1 row read at ``tp`` where the engine's update orders are ``steps``
+        (the last one held), its steady order r^0, its parameter stating ``stated``."""
+        ahead = Orders([], [{"x": m} for m in steps], [], [], {"update": {"x": Mono.of(width=0)}}, ())
+        (row,) = _first_steps([Row("update", "x", 1, Fraction(0), tp, 1.0, "TP smaller", kind="real")], ahead,
+                              {"depth": 2.0}, {"x": stated})
+        return row.kind
+    assert first_steps([Mono.of(width=Fraction(-1, 2))]) == "real"         # the engine predicts another order here
+    assert first_steps([Mono.of(width=-1)]) == "onset"                     # its order at no fixed step
+    assert first_steps([Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=0)]) == "onset"     # from step 3
+    # exactly zero at every step against the steady r^0: onset only under the stated cancellation
+    assert first_steps([None], tp=None, stated=(EXACT_CANCELLATION,)) == "onset"
+    assert first_steps([None], tp=None) == "real"
+    # zero at step 1, then the steady width order with another depth order: reached from step 2 in what rows compare
+    assert first_steps([None, Mono.of(width=0, depth=-1)], tp=None) == "onset"
+    assert first_steps([Mono.of(width=0)], tp=None) == "real"              # the engine predicts r^0 here
+
+
+def scalar_gate(broadcast: bool = True) -> Graph:
+    """h + sigmoid(W_gate h) W_f h read through a final norm: one gate copied over the features (``broadcast``) or one
+    per feature."""
+    g = Graph()
+    d_in, d, one, out = g.dim("in"), g.dim("d", width=1), g.dim("one"), g.dim("out")
+    h = g.linear(g.input("x", d_in), d, "embed")
+    gate = g.act(g.linear(h, one if broadcast else d, "W_gate"), "sigmoid", name="gate")
+    if broadcast:
+        gate = g.expand(g.reshape(gate, (), "scalar"), (d,), "gate_d")
+    g.loss(g.linear(g.norm(g.add(h, g.mul(gate, g.linear(h, d, "W_f"), "gated"), "res"), "ln_f"), out, "head"))
+    return g
+
+
+GATE_BASE = {"in": 8, "d": 16, "one": 1, "out": 8}
+
+
+def test_a_copy_sums_common_part_is_stated_on_the_parameters_it_sets():
+    """`solve._copy_param_stated`: the scalar gate's weight, whose training-scale gradient is coherent only through the
+    common part of the gate's copies, rests on it; no other parameter does, and a per-feature gate has no copy sum."""
+    def resting(d):
+        return {name for name, items in d.param_stated.items()
+                if any(s.name == f"{COPY_COMMON_PREFIX}gate_d" for s in items)}
+    assert resting(derive_for(scalar_gate(), SGD)) == {"W_gate"}
+    assert resting(derive_for(scalar_gate(broadcast=False), SGD)) == set()
+
+
+def test_nondegeneracy_needs_a_stated_part_a_test_at_that_step_and_the_engines_order_without_it():
+    """`_nondegeneracy` on one TP-smaller row of the scalar gate's gradient at theta_1: open ("nondegeneracy") only at
+    the order the engine predicts with the gate's common part zero (n^-1/2, `onset.orders` ``reading``), only where the
+    limit tested the gate's sum against zero at theta_1 (a parity zero, an unrelated tensor or another step does not
+    count), and only where the engine states the part on a parameter."""
+    d = derive_for(scalar_gate(), SGD)
+
+    def judged(tp, floors, derivation=d):
+        row = Row("grad", "scalar", 1, Fraction(0), tp, 1.0, "TP smaller", kind="real")
+        return _nondegeneracy([row], derivation, SGD, True, floors)[0]
+    tested = {("tensor", "scalar@0", 1): 0.26}
+    assert judged(Fraction(-1, 2), tested).kind == "nondegeneracy"
+    assert judged(Fraction(-1, 2), tested).note == (f"open: rests on '{COPY_COMMON_PREFIX}gate_d'; the limit does not "
+                                                     "tell its mean from zero below 0.26 sd at this step")
+    assert "cannot resolve any mean" in judged(Fraction(-1, 2), {("tensor", "scalar@0", 1): math.inf}).note
+    assert judged(Fraction(-1, 2), {}).kind == "real"
+    assert judged(Fraction(-1, 2), {("tensor", "gate@0", 1): 0.26}).kind == "real"
+    assert judged(Fraction(-1, 2), {("tensor", "scalar@0", 0): 0.26, ("tensor", "scalar@0", 2): 0.26}).kind == "real"
+    assert judged(Fraction(-1), tested).kind == "real"
+    assert judged(Fraction(-1, 2), {("tensor", "scalar@0", 0): 0.26, ("tensor", "scalar@0", 2): 0.26}).kind == "real"
+    unstated = derive_for(scalar_gate(), SGD, Assumptions(copy_common=()))
+    assert judged(Fraction(-1, 2), tested, unstated).kind == "real"
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer):
+    """At 32 particles the limit cannot tell the scalar gate's common part from zero (its mean is about 0.04 of the
+    per-coordinate spread at width 16; the limit resolves it at 1024 particles and agrees, findings 2026-11-06): its
+    gradient rows after the first step are nondegeneracy rows resting on the stated part, not real ones."""
+    d = derive_for(scalar_gate(), optimizer)
+    rows = reference_rows(d, GATE_BASE, steps=3, robust=0, virtual=32, sample=128)
+    found = {(r.quantity, r.name, r.step) for r in rows if r.kind == "nondegeneracy"}
+    assert {("grad", name, step) for name in ("scalar", "gate", "W_gate") for step in (1, 2)} <= found
+    assert all(f"open: rests on '{COPY_COMMON_PREFIX}gate_d'" in r.note for r in rows if r.kind == "nondegeneracy")
+    assert not [r for r in rows if r.kind == "real" and r.quantity == "grad"]
+
+
+def test_saturation_is_a_real_row(monkeypatch):
+    """The "LIMIT SATURATES" row, made by `compare` from a trace whose run it marks saturated."""
+    import tensor_engine.tp.compare as module
+    real = module.limit_rows
+
+    def saturating(*args, **kwargs):
+        model, trace, rows = real(*args, **kwargs)
+        trace.saturated = 1
+        trace.issues.append("planted growth")
+        return model, trace, rows
+    monkeypatch.setattr(module, "limit_rows", saturating)
+    build, base, base_depth = GRAPHS["mlp"]
+    rows = reference_rows(derive_for(build(), SGD), base, base_depth, **CHEAP)
+    assert [(r.name, r.kind) for r in rows if r.quantity == "limit" and r.kind != "agree"] == [("saturation", "real")]
+
+
+@pytest.mark.parametrize("error, triage", [(NotImplementedError("declared gap"), UNSUPPORTED),
+                                           (ValueError("bad"), UNSUPPORTED_OR_ERROR)])
+def test_refusals_are_out_of_reach_with_their_triage(monkeypatch, error, triage):
+    monkeypatch.setattr("tensor_engine.tp.reference.compare", lambda *_, **__: (_ for _ in ()).throw(error))
+    build, base, base_depth = GRAPHS["mlp"]
+    result = run(derive_for(build(), SGD), base, base_depth=base_depth)
+    (gap,) = result.out_of_reach
+    assert not result.applicable and result.rows == []
+    assert (gap.name, gap.category, gap.kind, gap.reason, gap.triage) == (
+        "run", "run refusal", type(error).__name__, str(error), triage)
+    assert gap.where.startswith("test_tp_reference.py:")
+
+
+def test_other_runtime_errors_propagate(monkeypatch):
+    def fail(*_, **__):
+        raise RuntimeError("other")
+    monkeypatch.setattr("tensor_engine.tp.reference.compare", fail)
+    build, base, base_depth = GRAPHS["mlp"]
+    with pytest.raises(RuntimeError, match="other"):
+        run(derive_for(build(), SGD), base, base_depth=base_depth)
+
+
+def _planted(graph):
+    """SGD's derivation and rules, and the rules with W_h1's init raised by r^1/2."""
+    d = derive_for(graph, SGD, init_independent_of=("depth",))
+    rules = parameterize(d, SGD)
+    return d, rules, {**rules, "W_h1": replace(rules["W_h1"], init_std=rules["W_h1"].init_std + Mono.of(
+        width=Fraction(1, 2)))}
+
+
+def test_planted_init_fault_is_a_tp_larger_row():
+    build, base, base_depth = GRAPHS["mlp"]
+    graph = build()
+    d, rules, planted = _planted(graph)
+    assert run(d, base, base_depth=base_depth, rules=rules, steps=1).real == []
+    caught = run(d, base, base_depth=base_depth, rules=planted, steps=1)
+    layer_output = next(op.output.name for op in graph.ops if op.param is not None and op.param.name == "W_h1")
+    assert any(r.verdict.startswith("TP LARGER") and r.name == layer_output for r in caught.real)
+    assert caught.kinds[("forward", layer_output)] == {0: "real"}
+
+
+def test_planted_fault_that_grows_logits_is_a_real_disagreement():
+    build, base, base_depth = GRAPHS["mlp"]
+    d, _, planted = _planted(build())
+    caught = run(d, base, base_depth=base_depth, rules=planted, steps=2)
+    assert [r.verdict.split(":")[0] for r in caught.real] == ["LIMIT DIVERGES"]
+
+
+def _refusal(d, base):
+    """The one run refusal of the reference on ``d``."""
+    result = limit_reference(d, base, lr=base_lr(d.graph, d.row_steps[0]), **CHEAP)
+    assert not result.rows
+    (refusal,) = result.out_of_reach
+    return refusal
+
+
+def test_a_rope_with_a_module_buffer_is_refused_naming_the_buffer():
+    """The limit has no module to load a frequency buffer at its virtual size: a refusal, not a crash."""
+    g = Graph(positions=Mono.of(positions=1))
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.rope(g.linear(g.input("x", d_in), n, "W_in"), "rotated", over=n, buffer="inv_freq")
+    g.loss(g.linear(h, d_out, "W_out"))
+    refusal = _refusal(derive_for(g, ADAM), {"in": 8, "hidden": 16, "out": 8})
+    assert (refusal.kind, refusal.triage) == ("NotImplementedError", UNSUPPORTED)
+    assert "inv_freq" in refusal.reason
+
+
+def test_inconsistent_merge_bases_are_refused_up_front_naming_the_dims():
+    """A merge of (heads, head_dim) into d_model at bases whose entry counts differ would reshape wrongly."""
+    d = derive_for(attention_block(grow="heads"), ADAM)
+    base = {"vocab": 8, "d_model": 16, "heads": 4, "head_dim": 8}
+    with pytest.raises(ValueError, match=r"heads.*head_dim.*d_model"):
+        limit_reference(d, base, lr=0.02, **CHEAP)
+    assert limit_reference(d, {**base, "d_model": 32}, lr=0.02, **CHEAP).applicable
+
+
+def test_a_parameter_that_does_not_reach_the_loss_is_refused_naming_it():
+    """The derivation gives it no rule (an issue); the limit refuses it (`rule_for`), not with a KeyError."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu")
+    g.linear(h, n, "W_dead")
+    g.loss(g.linear(h, d_out, "W_out"))
+    d = derive_for(g, ADAM)
+    assert "parameter W_dead does not reach the loss" in d.issues
+    refusal = _refusal(d, {"in": 8, "hidden": 16, "out": 8})
+    assert (refusal.kind, refusal.triage) == ("ValueError", UNSUPPORTED_OR_ERROR)
+    with pytest.raises(ValueError) as shared:       # the one check `GraphModel` and the torch bridge share
+        rule_for(parameterize(d, ADAM), "W_dead", True)
+    assert refusal.reason == str(shared.value)
+
+
+def _tied_norm(eps: float):
+    """Gemma's shape: a tied embedding with a sqrt(d) input factor into a fixed-eps RMSNorm, at the tied readout's init
+    n^-1, so the norm reads an n^-1/2 input; ADAM's derivation."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed", scale=Mono.of(width=Fraction(1, 2)))
+    y = g.act(g.linear(g.norm(h, "ln", gain=False, eps=eps), d, "W"), "relu", name="y")
+    g.loss(g.linear(g.norm(y, "ln_f", gain=False, eps=eps), vocab, "head", shared="embed", scale=None,
+                    free_axes=("width",)))
+    return derive_for(g, ADAM, init={"embed": Mono.of(width=-1)})
+
+
+@pytest.mark.parametrize("eps", [1e-6, 1e-12])
+def test_a_norm_eps_crossover_is_carried_per_row_and_the_limit_judges_its_rows(eps):
+    """The norm's eps outgrows its input's moment along width: its forward row and the rows reading it hold only below
+    a crossover. The limit holds eps at the derived moment's scale (the derivation's regime), so every row is judged
+    and agrees, whatever eps."""
+    d = _tied_norm(eps)
+    (own,) = [c for c in d.crossovers[("forward", "ln")] if c.holds == "below"]
+    assert all(own in d.crossovers[key] for key in (("forward", "W"), ("forward", "y"), ("delta", "head")))
+    result = run(d, {"vocab": 16, "d": 16}, **CHEAP)
+    assert [r.kind for r in result.rows if r.kind in ("real", "crossover")] == []
+
+
+def test_only_rows_recorded_past_an_unheld_crossover_are_crossover_rows():
+    """With the norm's eps not held, W's forward (recorded on ln's eps crossover, `Derivation.crossovers`) reads past
+    it: "crossover". The embedding's rows (upstream: its gradient reads the norm, but none is recorded) stay real, as
+    every row does where the run held the eps."""
+    d = _tied_norm(1e-6)
+
+    def kinds(held):
+        rows = [Row(quantity, name, step, Fraction(0), Fraction(-1), 1.0, "TP smaller", kind="real")
+                for quantity, name, step in (("forward", "W", 0), ("forward", "embed", 0), ("grad", "embed", 0),
+                                             ("update", "embed", 1))]
+        return [r.kind for r in _past_crossovers(rows, d, held)]
+    assert kinds(set()) == ["crossover", "real", "real", "real"]
+    assert kinds({"ln"}) == ["real"] * 4
+
+
+def test_a_callers_bad_robust_is_an_error_not_out_of_reach():
+    build, base, base_depth = GRAPHS["mlp"]
+    d = derive_for(build(), SGD)
+    for kwargs in ({"robust": 1}, {"robust": 2, "virtual": 30}):
+        with pytest.raises(ValueError, match="robust"):
+            run(d, base, base_depth=base_depth, **{**CHEAP, **kwargs})
+
+
+@pytest.mark.parametrize("param", ["embed", "W"])
+def test_a_planted_fault_on_either_side_of_the_held_eps_stays_real(param):
+    """An init raised by r^1/2 upstream of the norm (the embedding) or downstream of it (W, whose rows rest on its eps
+    crossover): the run in the derivation's regime still catches it."""
+    d = _tied_norm(1e-6)
+    rules = parameterize(d, ADAM)
+    planted = {**rules, param: replace(rules[param], init_std=rules[param].init_std + Mono.of(width=Fraction(1, 2)))}
+    assert run(d, {"vocab": 16, "d": 16}, rules=planted, **CHEAP).real
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_a_change_built_through_a_fixed_size_tensor_is_independent_of_the_weight(optimizer):
+    """copy_sum with its copies' map and readout frozen: the change the readout W_out reads is W_c applied to V's update,
+    built from finitely many sums over growing coordinates (V's output is fixed-size), so in the limit it does not
+    depend on W_out (no built share) and the limit agrees on every row; trained copies build it through W_c's update."""
+    d = derive_for(copy_sum(trainable=False), optimizer)
+    assert d.assumptions.propagation.share("W_out") is None
+    assert derive_for(copy_sum(), optimizer).assumptions.propagation.share("W_out") is not None
+    assert run(d, {dim: 16 for dim in d.graph.dims}, **{**CHEAP, "steps": 2}).real == []

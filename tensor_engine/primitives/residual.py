@@ -242,7 +242,8 @@ class Residual(Primitive):
         return (0, 1) if _normalized(op) else (1,)
 
     def eps_moment(self, op, ins):
-        return ins[0] * 2 if _normalized(op) else None      # the renormalisation divides by sqrt(ms + eps)
+        from ..torch_ops import NORMALIZED_EPS
+        return (ins[0] * 2, NORMALIZED_EPS) if _normalized(op) else None     # it divides by sqrt(ms + eps)
 
     def renormalises_output(self, op):
         return _normalized(op)

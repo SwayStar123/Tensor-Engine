@@ -16,6 +16,8 @@ import torch
 
 from experiments.copy_gradient import mean_fractions
 from tensor_engine import ADAM, SGD, Assumptions, derive_for, parameterize, provenance
+from tensor_engine.exponents import mono_max
+from tensor_engine.rules import sum_gains
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.model_zoo import models as M
@@ -30,17 +32,28 @@ def test_copy_common_is_derived_from_which_weights_train():
     assert provenance.copy_common(M.deep_transformer()) == []                                       # no expand at all
 
 
+def _grads(trainable: bool, optimizer, **assumptions):
+    """The shared value's gradient at the training scale and at init (where every sum is CLT)."""
+    return tuple(derive_for(M.copy_sum(trainable), optimizer, Assumptions(gradient_scale=scale, **assumptions))
+                 .params["V"].grad for scale in ("training", "init"))
+
+
+# a coherent sum over the copies against a CLT one, read from the engine's sum rule (`rules.sum_gains`)
+COPIES = M.copy_sum().dims["heads"].size
+COHERENT_GAIN = mono_max(sum_gains(COPIES, "aligned")) - mono_max(sum_gains(COPIES, "independent"))
+
+
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
 def test_the_coherent_sum_enters_the_gradient_exponent_only_where_it_is_derived(optimizer):
-    trainable = derive_for(M.copy_sum(), optimizer)
-    frozen = derive_for(M.copy_sum(trainable=False), optimizer)
+    """The copies' sum is coherent (r^1/2 above the CLT one at init) only where it is derived (trainable consumers) or
+    given; the frozen graph's gradient stays at its CLT init scale (whose exponent its derived inits set: W_out's
+    reads the copies' change with the CLT gain, `provenance.built_parts`)."""
+    trainable, frozen = derive_for(M.copy_sum(), optimizer), derive_for(M.copy_sum(trainable=False), optimizer)
     assert trainable.assumptions.copy_common == ("v_rep",) and frozen.assumptions.copy_common == ()
-    assert str(trainable.params["V"].grad) == "1"
-    assert str(frozen.params["V"].grad) == "n^(-1/2)"
-    init = derive_for(M.copy_sum(), optimizer, Assumptions(gradient_scale="init"))
-    assert str(init.params["V"].grad) == "n^(-1/2)"             # at init every sum is CLT, trainable consumers or not
-    given = derive_for(M.copy_sum(trainable=False), optimizer, Assumptions(copy_common=("v_rep",)))
-    assert str(given.params["V"].grad) == "1"                   # a given assumption is not re-derived
+    (trained, at_init), (held, held_init) = _grads(True, optimizer), _grads(False, optimizer)
+    assert trained == at_init + COHERENT_GAIN and held == held_init
+    given, given_init = _grads(False, optimizer, copy_common=("v_rep",))      # a given assumption is not re-derived
+    assert given == given_init + COHERENT_GAIN
 
 
 # ----- (1) the Tensor Programs limit ---------------------------------------------------------------------------------
@@ -76,25 +89,25 @@ def _rms(series, e):
 @pytest.mark.slow
 @pytest.mark.parametrize("optimizer, lr, virtual", [(SGD, 0.5, 128), (ADAM, 0.02, 512)], ids=["sgd", "adam"])
 def test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train(optimizer, lr, virtual):
-    """After one step the shared value's gradient has a width-independent part (an r^0 term of the limit: a law of
-    large numbers over the copies) when the consumers train (the trained weights build a part the copies share), and
-    none when they are frozen; besides it, in both, the CLT sum of the copies' independent Gaussian parts (Z-hat of W_c,
-    a fresh Gaussian per copy: r^-1/2, the same size as at step 0). So the trained case's RMS is r^0 plus an r^-1/2
-    correction (not flat to 1% between ratios 16 and 64: 0.055 / 0.050 SGD, 0.029 / 0.023 Adam; finite width
-    0.043 / 0.043 and 0.023 / 0.020), the frozen one exactly r^-1/2. Step 0 is CLT in both."""
+    """After one step the shared value's gradient has a part r^1/2 above its CLT init order (a law of large numbers
+    over the copies) when the consumers train (the trained weights build a part the copies share), and none when they
+    are frozen; besides it, in both, the CLT sum of the copies' independent Gaussian parts (Z-hat of W_c, a fresh
+    Gaussian per copy, at the init order). So the trained case's RMS is its coherent order plus a correction r^-1/2
+    below it (not flat to 1% between ratios 16 and 64), the frozen one exactly its CLT order. The orders are the
+    engine's (`_grads`)."""
     trained, tests = _series(True, optimizer, lr, virtual)
     frozen, _ = _series(False, optimizer, lr, virtual)
-    assert trained.lead == 0 and _rms(trained, 0) > 0.01
-    assert frozen.lead == Fraction(-1, 2) and _rms(frozen, 0) == 0.0
+    (coherent, clt), (_, frozen_clt) = ((g.get("width") for g in _grads(t, optimizer)) for t in (True, False))
+    assert trained.lead == coherent == clt + Fraction(1, 2) and _rms(trained, coherent) > 0.01
+    assert frozen.lead == frozen_clt and _rms(frozen, frozen_clt + Fraction(1, 2)) == 0.0
     # the copies' common part is a sum of identical terms and their Gaussian parts an exact CLT sum (`GaussianMatrix.parts`):
     # no entry is left to the null test's resolution
     assert tests.unresolved == 0
     trainable, frozen = _limit(True, optimizer, lr, virtual), _limit(False, optimizer, lr, virtual)
-    assert trainable["fin"][64] == pytest.approx(trainable["fin"][16], rel=0.2)
+    assert trainable["fin"][64] == pytest.approx(4.0 ** float(coherent) * trainable["fin"][16], rel=0.2)
     assert trainable["fin"][64] == pytest.approx(trainable["lim"][64], rel=0.3)
-    assert frozen["fin"][64] < 0.65 * frozen["fin"][16]
-    assert frozen["lim"][64] == pytest.approx(0.5 * frozen["lim"][16], rel=0.01)       # exactly r^-1/2
-    assert frozen["fin"][64] < 0.6 * trainable["fin"][64]
+    assert frozen["lim"][64] == pytest.approx(4.0 ** float(frozen_clt) * frozen["lim"][16], rel=0.01)   # exactly CLT
+    assert frozen["fin"][64] == pytest.approx(frozen["lim"][64], rel=0.3)
 
 
 @pytest.mark.slow
@@ -154,9 +167,10 @@ def test_growing_slot_step_one_relu_mask_is_pre_asymptotic():
 @pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
 def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_consumers_train(optimizer):
-    """The shared value's gradient (RMS at its output) along r = heads (3 seeds): CLT at init (slope -0.54, mean fraction x
-    sqrt(r) flat at ~1) for both graphs; after two steps flat with a mean fraction growing like sqrt(r) when the consumers
-    train (Adam / SGD: slope -0.02 / -0.01), still CLT when they are frozen (-0.53 / -0.55)."""
+    """The shared value's gradient (RMS at its output) along r = heads (3 seeds): at the engine's init (CLT) slope, mean
+    fraction x sqrt(r) flat at ~1, for both graphs; after two steps at the engine's training slope with a mean fraction
+    growing like sqrt(r) when the consumers train (Adam / SGD: x 5.2 / 4.4 over r = 4 .. 128), still CLT (flat) when they
+    are frozen."""
     ratios = (1, 2, 4, 8, 16, 32)
     x = np.log(ratios)
     r = np.array([4 * k for k in ratios], dtype=float)         # heads at base width 32
@@ -166,10 +180,10 @@ def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_co
     def run(case, steps):
         grads, fractions = mean_fractions(case, optimizer, steps, lr, 32, ratios, 3)
         return np.polyfit(x, np.log(grads), 1)[0], np.array(fractions) * np.sqrt(r)
-    for case in ("copy_sum", "copy_sum_frozen"):
+    for case, trainable in (("copy_sum", True), ("copy_sum_frozen", False)):
+        training, init = (float(g.get("width")) for g in _grads(trainable, optimizer))
         slope, fraction = run(case, 0)
-        assert -0.65 < slope < -0.45 and fraction[-1] < 1.5 * fraction[0]
-    slope, fraction = run("copy_sum", 2)
-    assert slope > -0.2 and fraction[-1] > 3 * fraction[0]
-    slope, fraction = run("copy_sum_frozen", 2)
-    assert slope < -0.4 and fraction[-1] < 1.5 * fraction[0]
+        assert slope == pytest.approx(init, abs=0.1) and fraction[-1] < 1.5 * fraction[0]
+        slope, fraction = run(case, 2)
+        assert slope == pytest.approx(training, abs=0.1)
+        assert fraction[-1] > 3 * fraction[0] if trainable else fraction[-1] < 1.5 * fraction[0]

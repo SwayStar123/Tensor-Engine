@@ -278,6 +278,9 @@ ASSUMPTION_DISPOSITIONS = {
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
     "values-gradient independence": "conditional modelling assumption — the output gradients can correlate with the weights (a mix's, attention's probabilities) at init and need not be completely aligned with them in training; carried by the parameters upstream of the values (`provenance.backward_regimes`)",
+    "independent reduced coordinates": ("limit-calculator approximation, not a derivation rule — with fluctuations "
+                                        "off, the limit carries a zero-LLN feature reduction's RMS fluctuation as a sum "
+                                        "of independent centred coordinates, not derived from their covariance"),
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
     "non-lazy tensors": ("solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: "
                          "`desiderata.DesiderataReport.unmet`)"),
@@ -402,9 +405,9 @@ ASSUMPTION_DISPOSITIONS = {
     "broadcast gradient mean at " + PREFIX_MARK: ("loss/data statistic — a broadcast parameter's summed-gradient mean "
                                                   "the graph does not force (`provenance.broadcast_parameter_means`)"),
     "centred stationary response": "user declaration — the fixed-memory stationary response is centred (`sde.StationaryResponse.CENTRED`)",
-    "common part of copy sums": ("conditional modelling assumption — a structural, necessary but not sufficient "
-                                 "criterion (`provenance.copy_common`) reads a sum over copies as coherent; the common "
-                                 "part's size is not derived"),
+    "common part of copy sum at " + PREFIX_MARK: ("conditional modelling assumption — a structural, necessary but "
+                                                  "not sufficient criterion (`provenance.copy_common`) reads a sum "
+                                                  "over copies as coherent; the common part's size is not derived"),
     "data law": "data input of the first-step constants — the token and target laws (`assumptions.DataLaw`) are not derivable from the graph",
     "declared Sinkhorn iteration growth": ("declared modelling choice — the iteration count's growth "
                                            "(`assumptions.Assumptions.sinkhorn_defect_decay`) is not checked against "
@@ -496,7 +499,7 @@ ASSUMPTION_DISPOSITIONS = {
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
-    "validation-only spectra", "non-lazy tensors", "nondegenerate reads"})
+    "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent reduced coordinates"})
 
 RESEARCH_AREA_REASONS = {
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",

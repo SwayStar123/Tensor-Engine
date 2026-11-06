@@ -13,7 +13,7 @@ import pytest
 import torch
 
 from tensor_engine.graph import Graph
-from tensor_engine.provenance import OWN, source
+from tensor_engine.provenance import OWN, odd_product, source
 from tensor_engine.tp.series import Series, Term, bilinear, par_merge
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
 from tensor_engine.tp.tape import Layout, Node, Tape
@@ -27,6 +27,11 @@ def inner(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     return (a * b).mean(0, keepdim=True)
 
 
+def mean(parity) -> tuple:
+    """`series.bilinear`'s moment reading of the particles' mean: the mean itself, a CLT sum (exactly zero) where odd."""
+    return 1.0, Fraction(0), odd_product(parity, {})
+
+
 def test_parts_of_different_parity_stay_apart_and_each_moment_is_exactly_zero():
     """g = g_U + g_W, odd in U and in W respectively, against x even in both: E[g x] = E[g_U x] + E[g_W x] = 0. One merged
     parity (mixed in U and W) cannot say so and samples the mean (about N^-1/2 of the rms); kept apart, the moment is empty."""
@@ -35,9 +40,9 @@ def test_parts_of_different_parity_stay_apart_and_each_moment_is_exactly_zero():
     series = Series.of(g_u, 0, source("U")) + Series.of(g_w, 0, source("W"))
     term = series.terms[Fraction(0)]
     assert len(term.parts()) == 2 and torch.equal(term.coef, g_u + g_w)
-    assert bilinear(inner, series, Series.of(x, 0), moment=True).is_zero
+    assert bilinear(inner, series, Series.of(x, 0), moment=mean).is_zero
     merged = Series({Fraction(0): Term(g_u + g_w, {"U": 0, "W": 0})})           # what one merged parity would carry
-    sampled = bilinear(inner, merged, Series.of(x, 0), moment=True)
+    sampled = bilinear(inner, merged, Series.of(x, 0), moment=mean)
     assert not sampled.is_zero and sampled.terms[Fraction(0)].coef.abs().item() > 0
 
 
@@ -56,12 +61,12 @@ def test_a_clt_fluctuation_is_a_global_constant_for_a_later_coordinatewise_momen
     coordinates: sum_j G h_j = G sum_j h_j, zero exactly when h is odd under a source, whatever G depends on."""
     n = 128
     a, b, h = particles(n, 1), particles(n, 2), particles(n, 3)
-    fluct = bilinear(lambda u, v: (u * v).sum(0, keepdim=True), Series.of(a, 0, source("S")), Series.of(b, 0), moment=True,
-                     fluctuation=(Fraction(1, 2), 1.0))
+    fluct = bilinear(lambda u, v: (u * v).sum(0, keepdim=True), Series.of(a, 0, source("S")), Series.of(b, 0),
+                     moment=lambda parity: (1.0, Fraction(1, 2), odd_product(parity, {})), fluctuations=True)
     assert fluct.terms[Fraction(1, 2)].parity == {}
     later = bilinear(lambda g, x: g * x, fluct, Series.of(h, 0, source("T")))
     assert later.terms[Fraction(1, 2)].parity == source("T")
-    assert bilinear(inner, later, Series.of(particles(n, 4), 0), moment=True).is_zero
+    assert bilinear(inner, later, Series.of(particles(n, 4), 0), moment=mean).is_zero
 
 
 def _two_axes(virtual: int):
@@ -270,12 +275,12 @@ def test_epochs_hold_the_false_alarm_rate_for_any_number_of_tests():
     (5.9 to 6.6 around 1e6 tests), and a tensor's floor is that of its weakest family (fewest terms)."""
     resolution = Resolution()
     total, second = torch.zeros(1000, dtype=torch.float64), torch.ones(1000, dtype=torch.float64)
-    resolution.resolved("a", total, second, 400)
+    resolution.resolved("tensor", "a", total, second, 400)
     first = resolution.z_max
     for _ in range(99):
-        resolution.resolved("b", total, second, 100)
+        resolution.resolved("tensor", "b", total, second, 100)
     assert resolution.families == 100 and resolution.z_max > first and resolution.z_min == first
-    assert resolution.epoch >= 1 and resolution.floors["a"] < resolution.floors["b"]
+    assert resolution.epoch >= 1 and resolution.floors["tensor", "a", 0] < resolution.floors["tensor", "b", 0]
     assert resolution.unresolved == resolution.tested == 100 * 1000
     big = Resolution()
     big.level(10 ** 6)

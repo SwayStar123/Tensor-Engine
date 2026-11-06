@@ -26,11 +26,14 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from experiments.tp_engine_check import base_lr
+from tensor_engine import derive_in_limit_regime, limit_reference
 from tensor_engine.primitives import KINDS
+from tensor_engine.tp.compare import OPEN_KINDS, rank_regime_mismatches
 
-from . import gate, tp_check
-from .graphs import (OPTIMIZERS, SWEEP_OPTIMIZERS, Recipe, axes, build, check, failure, measure_kwargs, random_recipe,
-                     refusal_family)
+from . import gate
+from .graphs import (INIT_INDEPENDENT_OF, OPTIMIZERS, SWEEP_OPTIMIZERS, Recipe, axes, build, check, failure,
+                     measure_kwargs, random_recipe, refusal_family)
 from .shrink import describe, shrink_recipe
 
 # The ratios of the gate's calibrated operating point (`gate.case_runs`' default ones, `gate.extended`)
@@ -119,22 +122,32 @@ def _time_cap(seconds: int):
 
 
 def tp_entry(recipe: Recipe, graph, optimizer, kinds: dict) -> dict:
-    """`tp_check.limit_rows` at cheap settings, or why it was skipped or failed."""
+    """`limit_reference` at cheap settings on the derivation the gate judged (`gate.judged`), or, where that one reads
+    a rank regime the limit does not realise, on one derived in the limit's (``rederived``: the parameters that
+    differed); or why it was skipped or failed."""
     mk = measure_kwargs(recipe)
+    entry = {"optimizer": optimizer.name}
     try:
         with _time_cap(TP_SECONDS):
-            result = tp_check.limit_rows(graph, optimizer, mk["base"], base_depth=mk["base_depth"], **TP_SETTINGS)
+            _, derivation = gate.judged(graph, optimizer, **mk)
+            mismatched = rank_regime_mismatches(derivation)
+            if mismatched:
+                entry["rederived"] = sorted(mismatched)
+                derivation = derive_in_limit_regime(graph, optimizer, mk["base"], mk["base_depth"],
+                                                    init_independent_of=INIT_INDEPENDENT_OF)
+            result = limit_reference(derivation, mk["base"], base_depth=mk["base_depth"],
+                                     lr=base_lr(derivation.graph, optimizer), **TP_SETTINGS)
     except _Overtime:
-        return {"optimizer": optimizer.name, "status": "skipped", "reason": f"over the {TP_SECONDS} s cost cap"}
-    except Exception as e:      # the adapter or the limit failing outside its declared refusals: rejected or crashed
-        return {"optimizer": optimizer.name, **failure_record(e)}
+        return {**entry, "status": "skipped", "reason": f"over the {TP_SECONDS} s cost cap"}
+    except Exception as e:      # the limit failing outside its declared refusals: rejected or crashed
+        return {**entry, **failure_record(e)}
     if not result.applicable:
-        return {"optimizer": optimizer.name, "status": "not_applicable", "reason": result.reason[:2000],
-                "triage": result.triage, "error_type": result.error_type, "where": result.where}
+        return {**entry, "status": "not_applicable", "reason": "; ".join(g.reason for g in result.out_of_reach)[:2000],
+                "out_of_reach": [asdict(g) for g in result.out_of_reach]}
     rows = [{"quantity": r.quantity, "name": r.name, "step": r.step, "op_kind": kinds.get(r.name),
              "engine": None if r.engine is None else str(r.engine), "tp": None if r.tp is None else str(r.tp),
-             "kind": tp_check.kind_of(r), "verdict": r.verdict[:300]} for r in result.rows]
-    return {"optimizer": optimizer.name, "status": "ran", "rows": rows}
+             "kind": r.kind, "verdict": r.verdict[:300], "note": r.note[:300]} for r in result.rows]
+    return {**entry, "status": "ran", "rows": rows}
 
 
 def run_config(optimizers, only_axes=None) -> dict:
@@ -404,7 +417,8 @@ def _tp_match(record: dict, optimizer: str, v: gate.Verdict) -> str:
     row = next((r for r in entry["rows"] if (r["quantity"], r["name"], r["step"]) == _tp_key(v)), None)
     if row is None:
         return "no TP row for {} {} step {}".format(*_tp_key(v))
-    return f"TP {row['tp']} engine {row['engine']}: {row['kind'] or 'agree'}"
+    rederived = f" (limit-regime derivation: {', '.join(entry['rederived'])})" if "rederived" in entry else ""
+    return f"TP {row['tp']} engine {row['engine']}: {row['kind']}{rederived}"
 
 
 def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -> dict:
@@ -452,16 +466,20 @@ def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -
                                         "half_width": v.half_width, "reason": v.reason, "tp": tp})
     mismatches = {k: {"occurrences": g, "shrunk": shrunk.get(json.dumps(["mismatch", *k]))} for k, g in groups.items()}
     tp_status = Counter((t["optimizer"], t["status"]) for r in records for t in r["tp"])
-    tp_rows = Counter((t["optimizer"], row["kind"] or "agree") for r in records for t in r["tp"]
+    tp_rows = Counter((t["optimizer"], row["kind"]) for r in records for t in r["tp"]
                       for row in t.get("rows", []))
     tp_no_width = Counter(o["optimizer"] for r in records if "width" not in r["axes"]
                           for o in r["outcomes"] if o["status"] == "derived")
     tp_reasons = Counter((t["status"], refusal_family(t.get("reason") or t.get("message", "")))
                          for r in records for t in r["tp"] if t["status"] != "ran")
-    tp_real = defaultdict(list)
+    tp_real, tp_open = defaultdict(list), []
     for r in records:
         for t in r["tp"]:
             for row in t.get("rows", []):
+                if row["kind"] in OPEN_KINDS:
+                    tp_open.append({"seed": r["seed"], "optimizer": t["optimizer"], "quantity": row["quantity"],
+                                    "name": row["name"], "step": row["step"], "engine": row["engine"],
+                                    "tp": row["tp"], "note": row["note"]})
                 if row["kind"] == "real":
                     tp_real[(row["quantity"], row["op_kind"], t["optimizer"])].append(
                         {"seed": r["seed"], "name": row["name"], "step": row["step"], "engine": row["engine"],
@@ -481,7 +499,7 @@ def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -
         "uncalibrated": {v: uncalibrated[v] for v in VERDICTS},
         "mismatches": mismatches, "findings": findings(mismatches), "clusters": clusters(mismatches),
         "tp_status": dict(tp_status), "tp_rows": dict(tp_rows), "tp_no_width": dict(tp_no_width),
-        "tp_not_run": dict(tp_reasons), "tp_real": dict(tp_real),
+        "tp_not_run": dict(tp_reasons), "tp_real": dict(tp_real), "tp_open": tp_open,
     }
 
 
@@ -558,6 +576,10 @@ def _tp_text(s: dict) -> list[str]:
         lines.append(f"  {key}: x{len(rows)} in seeds {sorted({r['seed'] for r in rows})}")
         lines += [f"    seed {r['seed']} {r['name']} step {r['step']}: {r['verdict'][:160]}; gate {r['gate']}"
                   for r in rows[:2]]
+    lines.append(f"TP open rows (a stated mean below the limit's floor; an init forward checked from above only): "
+                 f"{len(s['tp_open'])}")
+    lines += [f"  seed {r['seed']} {r['optimizer']} {r['quantity']} {r['name']} step {r['step']} engine {r['engine']} "
+              f"TP {r['tp']}: {r['note']}" for r in s["tp_open"]]
     return lines
 
 
