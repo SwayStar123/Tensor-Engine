@@ -2252,9 +2252,10 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
                 if r.param.trainable and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
                     read = d.param_stated.get(name, ()) + init_regimes.get(name, ())
                     d.param_stated[name] = tuple(dict.fromkeys(read))
-    from .onset import cancelled, onset
+    from .onset import onset
     zero = [name for name, value in (init or {}).items() if value == "zero"]     # with the graph's (`onset.zero_params`)
-    updates, cancels = onset(graph, zero).update, cancelled(graph)
+    on = onset(graph, zero)
+    updates, cancels = on.update, on.first_block_null     # one ignored at every step is not stepped (`parameterize`)
     # a residue ~u acts only through an update not linear in the gradient (`Optimizer.gradient_linear`); SGD moves it ~u lr
     # the steps before a zero-init's dependents first move (`updates[name] > 1`) are the exact-zero claim; a stopped
     # onset is `DegenerateInit`, raised above

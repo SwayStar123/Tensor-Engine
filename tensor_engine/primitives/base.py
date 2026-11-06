@@ -60,7 +60,7 @@ from enum import Enum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
-from .. import lineage, rules
+from .. import lineage, provenance, rules
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
                            Coherence, GradientScale, Stated)
@@ -790,6 +790,22 @@ class Primitive:
         means every change of that kind to it changes the output by an o-change (at out=∅: not at all), and the rule at
         ``out`` is the union of the rules at each single kind of it."""
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
+
+    def invariances(self, op: Op, out: frozenset, copies: list[frozenset[str]]) -> list[frozenset]:
+        """`invariance` with what `rescaling` implies where the loss ignores the output's `SCALE`: a `SCALE` of an
+        input the op is homogeneous in, position by position, is one of the output, and every change of a one-entry
+        parameter it is homogeneous in (nonzero at init) rescales the whole output, so the loss ignores it."""
+        kinds = self.invariance(op, out, copies)
+        if SCALE not in out:
+            return kinds
+        r = self.rescaling(op)
+        free = {s for s, a in r.degrees.items() if a and s not in r.stated and not any(t.get(s) for t in r.ties)}
+        wise = self.position_map(op) == POSITION_WISE
+        derived = [k | {SCALE} if i in free and wise else k for i, k in enumerate(kinds[:len(op.inputs)])]
+        if op.param is not None:
+            scalar = PARAM in free and not op.param.shape and not provenance.zero_at_init(op.param)
+            derived.append(ALL if scalar else kinds[-1])
+        return derived
 
     def copy_backward(self, op: Op, xs: list, g, p, factor, a, numeric_scales, sym) -> tuple[list, list]:
         """The gradients of the inputs (`backward`) and their centered parts along the inputs' copy axes, given the

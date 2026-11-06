@@ -54,7 +54,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         name = engine_name(key)
         rule = rules[name]
         if rule.lr is None:
-            continue        # a frozen engine parameter: no lr
+            continue        # a frozen engine parameter, or one the loss ignores: no lr
         for coefficient in ("lr", "eps", "weight_decay"):
             value = getattr(rule, coefficient)
             if isinstance(value, Undetermined):

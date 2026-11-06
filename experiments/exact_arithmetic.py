@@ -101,7 +101,7 @@ def derived(model_name: str, optimizer):
 
 def key_bias_step(dtype, seed: int, eps: float, optimizer) -> tuple[float, float]:
     """One step of gpt(2) under the engine's rules for ``optimizer`` (base lr 1e-2, base ``eps``): the key bias's (a
-    cancelled gradient) largest gradient and step entry relative to the live query bias's."""
+    cancelled gradient, so no optimizer group) largest gradient and step entry relative to the live query bias's."""
     from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_ops import ENCODINGS

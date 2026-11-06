@@ -12,13 +12,15 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, Stated
+from .assumptions import DECAY_EQUILIBRIUM, LOSS_INVARIANT_PARAMETER, PER_TOKEN_POSITIONS, Stated
 from .capture import Capture
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
 from .sde import (B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
+from .onset import invariant_params
 from .parts import unstepped
+from .provenance import memoized
 from .solve import Derivation, ParamResult, steps_grow_with_gradient
 from .roles import ParamRole, parameter_roles
 
@@ -108,7 +110,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
     step scale, so ratio = 1 and the claim's arithmetic reproduces the old per-step lr * wd invariant; only "init"
     carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
-    A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None).
+    A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None); so does one the
+    loss is invariant to (`LOSS_INVARIANT_PARAMETER`), which states why.
     A derivation whose sliced parameters' row-block steps are not ``optimizer``'s (`parts.unstepped`) is refused.
     """
     if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
@@ -134,12 +137,15 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             raise ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
     schedules = {} if training is None else parameter_schedules(
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
+    with memoized(d.derived_with[1] if d.derived_with else {}):     # the derivation's zero set
+        ignored = invariant_params(d.graph)
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         shape = " x ".join(dim.name for dim in r.param.shape)
         init = None if r.sigma is None else r.sigma - alpha
-        if not r.param.trainable:
+        if not r.param.trainable or name in ignored:
             rules[name] = Rule(name, shape, alpha, init, None, None, None, None, None,
+                               assumes=(LOSS_INVARIANT_PARAMETER,) if r.param.trainable else (),
                                exposure=exposures[name], role=roles[name], plain_step=False)
             continue
         extra = schedules.get(name)

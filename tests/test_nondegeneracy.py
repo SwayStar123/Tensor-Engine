@@ -4,7 +4,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, primitives, rules, solve
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, parameterize, primitives, rules, solve
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.activations import at_zero
 from tensor_engine.claims import attainment
@@ -437,6 +437,65 @@ def test_a_key_bias_is_invariant_through_the_softmax():
     norms = {key.split("__")[0]: p.grad.norm().item() for key, p in model.params.items() if p.grad is not None}
     assert norms["b_k0"] < 1e-12 and norms["b_k1"] < 1e-12
     assert min(norms[n] for n in ("b_q0", "b_v0", "b_q1", "b_v1")) > 1e-6
+
+
+def _gain_before_norm(where):
+    """tokens -> embed -> a gain ``s`` placed by ``where(graph, h, s_dims) -> norm input`` -> RMSNorm (eps 0, so the
+    invariance is exact up to rounding) -> head."""
+    def build(dims):
+        g = Graph()
+        vocab, d = g.dim("vocab"), g.dim("d", width=1)
+        h = g.linear(g.input("tokens", vocab), d, "embed")
+        g.loss(g.linear(g.norm(where(g, h, dims(d)), "ln", eps=0.0), vocab, "head"))
+        return g
+    return build
+
+
+GAIN_PLACEMENTS = {
+    "direct": lambda g, h, dims: g.gain(h, "s", dims),                                     # the fuzzer's norm(gain(x))
+    "through_relu_linear": lambda g, h, dims: g.linear(g.act(g.gain(h, "s", dims), "relu", name="a"), h.dims[-1], "W"),
+    "one_summand": lambda g, h, dims: g.add(g.gain(h, "s", dims), g.linear(h, h.dims[-1], "W"), "sum"),
+}
+
+
+@pytest.mark.parametrize("placement, scalar, invariant", [
+    ("direct", True, True), ("through_relu_linear", True, True),
+    ("direct", False, False), ("through_relu_linear", False, False), ("one_summand", True, False)])
+def test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients(placement, scalar, invariant):
+    """A one-entry gain whose every path to the loss rescales a norm's whole input (through position-wise homogeneous
+    ops) has an identically zero gradient (the executed graph agrees): no lr, eps or weight decay, stated. A per-feature
+    gain, or one on one summand of a sum, is not invariant and keeps its rule."""
+    import torch
+
+    from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
+    from tensor_engine.torch_bridge import param_groups
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = _gain_before_norm(GAIN_PLACEMENTS[placement])(lambda d: () if scalar else (d,))
+    assert ("s" in nd.onset(graph).unused) is invariant
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM)
+    s = rules["s"]
+    coefficients = (s.lr, s.eps, s.weight_decay, s.one_minus_beta1, s.one_minus_beta2)
+    assert (coefficients == (None,) * 5 and s.assumes == (LOSS_INVARIANT_PARAMETER,)) is invariant
+    assert all(c is not None for c in coefficients) is not invariant
+    torch.manual_seed(0)
+    model = GraphModel(graph, d, rules, Shape({"vocab": 8, "d": 16}, {"width": 1.0}, {})).double()
+    with torch.no_grad():
+        model.params["s__0"].fill_(1.7)                 # away from its init: the invariance holds at every value
+    (logits,), _ = model(None, inputs={"tokens": torch.eye(8, dtype=torch.float64)})
+    torch.nn.functional.cross_entropy(logits, torch.arange(8)).backward()
+    grads = {key.split("__")[0]: p.grad.norm().item() for key, p in model.params.items()}
+    assert (grads["s"] < 1e-12 * grads["embed"]) is invariant
+    groups = param_groups(model.params, rules, {"width": 1.0}, 1e-3, 1e-8, engine_name=lambda k: k.rsplit("__", 1)[0],
+                          base_betas=(0.9, 0.99), base_weight_decay=0.1)
+    assert ("s__0" in [g["name"] for g in groups]) is not invariant
+
+
+def test_a_zero_init_scalar_gain_before_a_norm_is_trained():
+    """At zero the norm's input is zero, its eps sets the output and the gain's gradient is not zero: no invariance."""
+    graph = _gain_before_norm(GAIN_PLACEMENTS["direct"])(lambda d: ())
+    assert "s" in nd.onset(graph).unused and "s" not in nd.onset(graph, zero=["s"]).unused
 
 
 def _attention(keys):
