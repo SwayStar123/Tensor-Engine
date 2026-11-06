@@ -66,7 +66,8 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
     ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); each carries
     `BATCH_COUPLED_STATISTICS` where the derivation states it."""
     if IN_BATCH_SCORES in d.stated:
-        raise ValueError(f"batch and duration rules are not derived: {IN_BATCH_SCORES.statement}")
+        raise ValueError("batch and duration rules are not derived, even at the identity TrainingScale (its "
+                         f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
     exposures = parameter_exposures(d.graph)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
     result = {}

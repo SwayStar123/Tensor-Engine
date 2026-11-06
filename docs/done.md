@@ -12,6 +12,10 @@
   (timm Swin's relative bias). Zero pads of feature axes are the identity. Pad amounts and position-slice bounds
   computed from runtime extents (`+ - * // %`) are count expressions replayed at the runtime extents, checked at every
   build; a position slice off a token layout is a crop.
+- **Task 80 C / D review fixes (2026-11-06).** Refused at trace time: a zero table multiplier read from runtime
+  extents or input values, a segment sum into zeros sized by a runtime extent or wider than its source, a runtime pad
+  of an axis without a runtime extent, one coordinate of a width-scaling axis (`x[..., k]`, now Ellipsis-expanded, or
+  `unbind`); crops are checked per build and at runtime (crossed bounds); one guarded parameter-row lookup.
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
   hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
   the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations

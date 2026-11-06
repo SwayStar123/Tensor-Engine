@@ -75,7 +75,7 @@ class SpatialTransform(Gather, Primitive):
         transform, shape = op.attrs["transform"], op.attrs["input_shape"]
         if not shape or feature_axes(op.inputs[0]) != (1 - len(shape),):
             return no_rule(op, "no bound derived: no layout places its input's channels before the spatial axes")
-        if transform[0] == "pad" and len(transform[1]) > 2 * (len(shape) - 2):
+        if transform[0] == "pad" and any(amount != 0 for amount in transform[1][2 * (len(shape) - 2):]):
             return no_rule(op, "no bound derived: it pads the channel axis")
         # each output slot copies an input slot (a nearest resize, a crop) or holds the pad constant in every channel
         x = xs[0]
@@ -92,9 +92,11 @@ class SpatialTransform(Gather, Primitive):
             _, pad, value = transform
             if any(type(amount) is not int for amount in pad):     # amounts of runtime extents (`count_value`)
                 pad = tuple(count_value(amount, runtime_leaf(ctx)) for amount in pad)
-                if op.attrs.get("crop") and max(pad) > 0:
-                    raise ValueError(f"{op.output.name}: at these runtime extents the slice's bound leaves the axis, "
-                                     "which Python clamps and a crop would pad")
+                if op.attrs.get("crop") and any(not 0 <= -before <= size + after <= size for size, before, after
+                                                in zip(xs[0].shape[::-1], pad[::2], pad[1::2])):
+                    raise ValueError(f"{op.output.name}: at these runtime extents the slice's bounds leave the axis "
+                                     "or cross (start > stop), which Python clamps, wraps or empties and a crop would "
+                                     "pad or fail on")
             return F.pad(xs[0], pad, mode="constant", value=value)
         if transform[0] == "interpolate":
             return F.interpolate(xs[0], scale_factor=transform[1], mode="nearest")

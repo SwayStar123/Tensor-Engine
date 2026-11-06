@@ -129,6 +129,28 @@ def test_a_zero_table_that_broadcasts_the_tensor_is_refused():
         trace(ZeroBroadcast, lambda m: (torch.randn(2, 4),), (8, 16), {"x": "BF"})
 
 
+class LateMask(nn.Module):
+    """h + m h for a mask of the positions from 6 on: zero at the traced 4 positions, not at 8."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(3, width, bias=False)
+        self.head = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        h = self.fc(x)
+        return self.head(h + (torch.arange(x.shape[1]) >= 6).float()[None, :, None] * h)
+
+
+def test_a_zero_table_computed_from_a_runtime_extent_is_refused():
+    late = LateMask(8)
+    x = torch.randn(2, 8, 3)
+    h = late.fc(x)
+    assert not torch.equal(late(x), late.head(h))       # the mask is not zero at 8 positions
+    with pytest.raises(FrontendError, match="zero as traced, is computed from the input's values or runtime position"):
+        trace(LateMask, lambda m: (torch.randn(2, 4, 3),), (8, 16), {"x": "BTF"})
+
+
 class Contrastive(nn.Module):
     """Two towers' normalised embeddings and their (B, B) in-batch logits (CLIP at a fixed temperature: a learned
     log-temperature's own rule is not this lowering's), the loss left outside."""
@@ -159,8 +181,9 @@ def test_in_batch_scores_state_the_coupling_and_refuse_batch_rules():
     d = derive_for(traced.graph, ADAM)
     assert IN_BATCH_SCORES in d.stated
     assert list(traced.loss_roles.values()) == [("batch", "key")]
-    with pytest.raises(ValueError, match="batch and duration rules are not derived"):
-        parameterize(d, ADAM, training=TrainingScale.weak_force())
+    for training in (TrainingScale(), TrainingScale.weak_force()):
+        with pytest.raises(ValueError, match="batch and duration rules are not derived, even at the identity"):
+            parameterize(d, ADAM, training=training)
 
 
 def _contrastive_checks(edit=lambda rules: rules):
@@ -209,6 +232,9 @@ class Windows(nn.Module):
         n, c = s.shape[0], s.shape[-1]
         qkv = self.fc(s).view(n, WS * WS, 3, self.heads, c // self.heads).permute(2, 0, 3, 1, 4)
         q, k, v = qkv.unbind(0) if self.mode == "attend_unbind" else (qkv[0], qkv[1], qkv[2])
+        if self.mode == "attend_ellipsis":              # the (q, k, v) axis last, indexed through an Ellipsis
+            last = self.fc(s).view(n, WS * WS, self.heads, c // self.heads, 3).permute(0, 2, 1, 3, 4)
+            q, k, v = (last[..., j] for j in range(3))
         table = F.embedding(self.index, self.bias) if self.mode == "attend_embedding" else self.bias[self.index]
         scores = q @ k.transpose(-1, -2) / math.sqrt(c // self.heads)
         scores = scores + table.view(s.shape[1], s.shape[1], -1).permute(2, 0, 1).unsqueeze(0)    # runtime extents
@@ -230,8 +256,53 @@ def test_window_partition_and_reverse_around_a_per_token_map_derive_its_rules():
         _rules(lambda w: Windows(w, "tokens"), IMAGES, {"x": "BCHW"})
 
 
-@pytest.mark.parametrize("mode", ["attend_unbind", "attend_embedding"])
+@pytest.mark.parametrize("mode", ["attend_unbind", "attend_ellipsis", "attend_embedding"])
 def test_window_attention_reads_an_integer_feature_index_and_an_indexed_bias_table_alike(mode):
-    """qkv[0] is qkv.unbind(0)[0]; bias[index] is F.embedding(index, bias)."""
+    """qkv[0] is qkv.unbind(0)[0] and, with the (q, k, v) axis last, qkv[..., 0]; bias[index] is
+    F.embedding(index, bias)."""
     assert _rules(lambda w: Windows(w, "attend"), IMAGES, {"x": "BCHW"}) == \
         _rules(lambda w: Windows(w, mode), IMAGES, {"x": "BCHW"})
+
+
+@pytest.mark.parametrize("select", [lambda h: h[:, 0], lambda h: h[..., 0], lambda h: h.unbind(1)[0]])
+def test_one_coordinate_of_a_width_scaling_axis_is_refused(select):
+    """Selecting 1 of n width-scaling coordinates has no rule, however it is spelled."""
+    class Coordinate(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc = nn.Linear(3, width, bias=False)
+            self.head = nn.Linear(1, 5, bias=False)
+
+        def forward(self, x):
+            return self.head(select(self.fc(x))[:, None])
+
+    with pytest.raises(FrontendError, match="selecting 1 of n width-scaling coordinates has no rule"):
+        trace(Coordinate, lambda m: (torch.randn(2, 3),), (8, 16), {"x": "BF"})
+
+
+class ParameterRows(nn.Module):
+    """A parameter read at a fixed table: through a view (its transpose) at integer rows, or at a bool mask."""
+
+    def __init__(self, width, read):
+        super().__init__()
+        self.read = read
+        self.fc = nn.Linear(3, width, bias=False)
+        self.head = nn.Linear(width, 5, bias=False)
+        self.table = nn.Parameter(torch.randn(width, 4) if read == "view" else torch.randn(6, width))
+        self.register_buffer("index", torch.tensor([0, 2, 1, 3]))
+        self.register_buffer("mask", torch.tensor([True, False, True, True, False, True]))
+
+    def forward(self, x):
+        rows = self.table.t()[self.index] if self.read == "view" else self.table[self.mask]
+        return self.head(self.fc(x) + rows)
+
+
+@pytest.mark.parametrize("read, message", [
+    ("view", "a fixed index table reads parameter 'table' through a view"),
+    ("mask", "getitem on parameter 'table' is not an elementwise map"),
+])
+def test_a_parameter_read_at_a_fixed_table_is_a_row_lookup_only_at_integer_rows_of_the_parameter(read, message):
+    """One guarded path reads a parameter's rows at a fixed integer table; a view's rows are not the parameter's and a
+    bool mask is no index table."""
+    with pytest.raises(FrontendError, match=message):
+        trace(lambda width: ParameterRows(width, read), lambda m: (torch.randn(2, 4, 3),), (8, 16), {"x": "BTF"})

@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — One coordinate of a width-scaling axis is a readout, not a hidden coordinate: refused
+
+`h.unbind(-1)[k]` (or `h[..., k]`) of a width-n axis traced since 2026-10-22 (the injective scatter backward gives
+the right gradient RMS, n^-1/2) and derived `mid` in `y = (mid relu(up x))[k]` as a hidden matrix: init n^-1/2, Adam
+lr n^-1, and `up` at lr 1. But only row k of `mid` reads into y, so it is a readout of fan-in n, and `up`'s update
+is aligned with that row: Δy = mid[k]·Δh ~ n^-1/2·n = √n under the derived rules. The per-tensor exponent cannot say
+that one row of a parameter is a readout. Selecting 1 of n width-scaling coordinates is now refused at trace time;
+a fixed-extent axis (q / k / v) and a fixed fraction (slice, split) stay supported.
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never
