@@ -482,6 +482,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [mHC depth exponents match p21; the Sinkhorn leak is ~ε per block, and mixer parameters are sub-leading](findings_log.md#2026-11-06--mhc-depth-exponents-match-p21-the-sinkhorn-leak-is-ε-per-block-and-mixer-parameters-are-sub-leading)
 - [A depth-transferred Sinkhorn epsilon reads as exact column sums](findings_log.md#2026-11-06--a-depth-transferred-sinkhorn-epsilon-reads-as-exact-column-sums)
 - [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)

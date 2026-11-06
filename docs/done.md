@@ -1,4 +1,7 @@
 # Done
+- **mHC depth against p21 (task 87, 2026-11-06).** Exponents agree (writes L^-1, gates / mixer / bias L^0 Adam, L
+  SGD after the ε > 0 logit-gradient fix); Sinkhorn leakage and stream consensus stated from the derived mixing
+  gap; CPU depth checks (`experiments/mhc_depth_checks.py`).
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
   hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
   the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations
