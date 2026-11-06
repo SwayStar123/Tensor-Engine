@@ -1453,7 +1453,6 @@ def test_derived_exponents_at_growing_shapes_are_powers(name):
 # a constant's last slope off its exponent beyond the band, measured on held-out initialisations (seeds HELD_OUT on;
 # regression tripwires, not tests of the exponent: `slope_null.FINDING`)
 HELD_OUT = 1000
-GROWING_OFFSETS = {}        # none: the held-out initialisations put every last slope within its band
 # at the band's edge: the gated initialisations put these mlp constants' last slopes beyond their band (-0.047 to
 # -0.058), the held-out ones within (-0.010 to -0.034): gated apart
 GROWING_EDGE = {("mlp", label) for label in ("size", "input:x", "W_h1|W_h1", "b_h1|b_h1", "W_h2|W_h2", "b_h2|b_h2")}
@@ -1471,16 +1470,15 @@ def _last_slope(name, label, g, nearest, runs):
 @pytest.mark.parametrize("name", GROWING_NAMES)
 def test_measured_constants_last_slope(name):
     """A constant the draw enters: over the fresh initialisations its last log-slope rejects the nearest other exponent
-    the graph derives with power and is the derived one in its band, or at its recorded offset (`GROWING_OFFSETS`);
+    the graph derives with power and is the derived one in its band (held-out initialisations need no recorded offset);
     `GROWING_EDGE` apart."""
     derived, nearest, runs = _growing(name)
     for label, g in derived.items():
         key = (name, label)
         if _noisy(runs, label):
             last = _last_slope(name, label, g, nearest[label], runs)
-            offsets = [slope_null.deviation(key, GROWING_OFFSETS[key], slope_null.FINDING)] if key in GROWING_OFFSETS else []
             if key not in GROWING_EDGE:
-                assert not slope_null.misses({key: last}, {key: float(g.exponent)}, offsets), (label, last)
+                assert not slope_null.misses({key: last}, {key: float(g.exponent)}, []), (label, last)
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"offsets at the band's edge ({slope_null.FINDING})")
