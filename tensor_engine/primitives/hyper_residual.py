@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Coherence, Stated
+from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Coherence, NotDerived, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
@@ -183,6 +183,22 @@ class HyperResidual(Primitive):
 
     def stated(self, op, assumptions=None):
         return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
+
+    def issues(self, op):
+        """The parameters reaching the stream only through the mixing (`STREAM_CONSENSUS`: the builder bounds the gap
+        below): `DEPTH_DELTA` bounds their leverage over depth by Theta(1), its attainment resting on underived
+        constants."""
+        from ..solve import upstream_params
+        stream, mixing, write, branch = op.inputs
+        params = upstream_params([mixing]) - upstream_params([stream, write, branch])
+        if not params:
+            return ()
+        names = tuple(sorted(params))
+        return (NotDerived(
+            f"coefficients not derived: {', '.join(names)} reach stream {op.attrs['stream']} only through its mixing, "
+            "whose disagreement contracts (gap bounded below): their leverage over depth is the disagreement's (one "
+            "block's write) plus the mixing's column and row sums' change, which the engine bounds by Theta(1) but "
+            "whose constants (the eps-defect, the rows' Sinkhorn defect) are not derived", names),)
 
     def sum_rule(self, op, d):
         """Over the depth, one write c b per block (`stream_depth_sums`: under `FIXED_MIXING` as the forward rule's

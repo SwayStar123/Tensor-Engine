@@ -1,15 +1,17 @@
 """mHC depth transfer: the executed Sinkhorn's column sums and consensus form (p21 Lemma 1, 4), the engine's stated
-consensus and leakage, and the builder's gap check."""
+consensus and leakage, the builder's gap check, and the mixing-only parameters' undetermined depth transfer."""
 from __future__ import annotations
 
 import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, Mono
+from tensor_engine.assumptions import NotDerived
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_ops import sinkhorn
+from tests.mhc_shared import mixing_only_params
 
 
 def _logits(n, scale):
@@ -93,3 +95,33 @@ def test_builder_rejects_a_vanishing_gap(monkeypatch):
     monkeypatch.setattr(Sinkhorn, "mixing_bound", vanishing)
     with pytest.raises(ValueError, match="gap"):
         conformance_graph(eps=1e-6)
+
+
+def _mixing_issues(d):
+    return [issue for issue in d.issues if isinstance(issue, NotDerived) and "only through its mixing" in issue]
+
+
+def test_mixing_only_parameters_are_not_derived():
+    """Exactly the parameters upstream of the Sinkhorn's logits alone (not of the stream, write or branch)."""
+    d = derive_for(conformance_graph(random_biases=True), ADAM)
+    assert mixing_only_params(d.graph) == [("S_res", "W_res")]
+    assert [issue.params for issue in _mixing_issues(d)] == mixing_only_params(d.graph)
+    assert not {"W_pre", "W_post", "W_up", "W_down"} & {p for issue in d.issues for p in issue.params}
+
+
+def test_a_mixing_parameter_feeding_the_write_is_not_listed():
+    """The write gate sliced from the mixing's logits: their linear also reaches the stream through the write."""
+    g = Graph()
+    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
+    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies"), "stream",
+                 depth=Mono.of(depth=1))
+    xh = g.norm(X, "xh", gain=False)
+    logits = g.bias(g.linear(xh, (n, n), "W_res"), "S_res")
+    write = g.act(g.slice(logits, (n,), "write_logits"), "sigmoid", name="C")
+    read = g.act(g.bias(g.linear(xh, (n,), "W_pre"), "S_pre"), "sigmoid", name="A")
+    h = g.norm(g.mix(read, X, n, "read"), "ln")
+    branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
+    X = g.hyper_residual(X, g.sinkhorn(logits, n, n, "B"), write, branch, "res")
+    g.loss(g.linear(g.norm(g.mix(read, X, n, "collapse"), "ln_f"), vocab, "head"))
+    assert mixing_only_params(g) == []
+    assert _mixing_issues(derive_for(g, ADAM)) == []
