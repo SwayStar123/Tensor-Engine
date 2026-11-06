@@ -130,7 +130,8 @@ def test_the_sign_sde_solver_is_the_linear_ou_closed_form_where_the_drift_is_lin
     """At theta -> 0 (lambda huge) the drift is p16 (9.3)'s, sqrt(2 (2 - h) / pi) H~ c X: an OU process."""
     c, h, lam, force, starts = 0.4, 0.3, 1e8, 2.0, np.array([-1.0, 0.5, 1.5])
     rate = c * np.sqrt(2 * (2 - h) / np.pi) * force
-    ou = starts ** 2 * np.exp(-2 * rate) + c * c * sign_sde.integrated_covariance(h) * (1 - np.exp(-2 * rate)) / (2 * rate)
+    noise = c * c * sign_sde.integrated_covariance(h) * (1 - np.exp(-2 * rate)) / (2 * rate)
+    ou = starts ** 2 * np.exp(-2 * rate) + noise
     assert np.allclose(sign_sde.final_second_moment(c, h, lam, force, starts), ou, rtol=1e-2)
 
 

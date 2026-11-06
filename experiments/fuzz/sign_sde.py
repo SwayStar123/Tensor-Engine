@@ -10,7 +10,8 @@ the drift being E sign(m) for the EMA's stationary law N(H x, h sigma^2 / (B (2 
 covariance (p16 (9.1); both pro answer p16, unverified). As lambda -> oo at fixed H~ the drift linearises to (9.3) and
 c* is fixed: lr ~ (h / K)^1/2. At finite lambda, theta (the EMA's mean-to-noise ratio) saturates the drift; its
 correction is O(theta^2) = O(H~^2 / (h K)). Dropped: the EMA's lag and zero-initialised layer (both O(1 / lambda)) and
-the per-step discreteness. E X(1)^2 comes from the backward Kolmogorov equation (Crank-Nicolson, Il'in-fitted central differences).
+the per-step discreteness. E X(1)^2 comes from the backward Kolmogorov equation (Crank-Nicolson, Il'in-fitted central
+differences).
 """
 from __future__ import annotations
 
