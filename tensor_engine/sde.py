@@ -102,12 +102,11 @@ ISO_HORIZON = Stated(
 )
 OPTIMUM_TRANSFER = Stated(
     "uniform terminal-risk transfer",
-    "A tuned optimum moves with the matched exponents along batch and duration only if, at each K = D/B, the terminal "
-    "risk is R_K(eta0 z) = c_K + a_K Psi(z) + e_K(z) with |e_K| <= a_K eps_K on a domain holding the minimiser and "
-    "Psi(z) - Psi(1) >= m |log z|^2 (z: the swept constants over the rule's). Then |log eta*/eta0| <= sqrt(2 eps_K/m). "
-    "Certificate: eps_K <= m log(1+delta)^2 / 2 at K1 < K2 bounds the optimum's exponent error by "
-    "2 log(1+delta)/log(K2/K1); a small sharpness ratio does not certify it. External derivation (pro answer p23, "
-    "Theorem 7), unverified until formalised.",
+    "The tuned optimum follows the matched lr eta0(K) = A K^-alpha (K = D/B) if, at each K, R_K(eta0 z) = c_K + "
+    "a_K Psi(z) + e_K(z), a_K > 0, |e_K| <= a_K eps_K on a domain holding the minimiser, Psi(z) - Psi(1) >= m (log z)^2; "
+    "then |log eta*/eta0| <= sqrt(2 eps_K/m), and the optimum's slope between K1 < K2 is within "
+    "(d1 + d2)/log(K2/K1), d_i = sqrt(2 eps_Ki/m), of alpha. A sharpness ratio does not certify it. "
+    "Pro answer p23 Theorem 7, unverified until formalised.",
 )
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
