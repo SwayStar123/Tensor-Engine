@@ -19,27 +19,30 @@ The rule (findings 2026-11-03, 2026-11-04): a row is one-sided in the direction 
 (`Derivation.crossover_reach`, probed) and gated beyond by their joint fitted law (fits, a > 0); a coefficient not
 derived leaves it undetermined; SP's rows resting on violated requirements are reported (PROTOCOL change log
 2026-11-04, 2026-11-05). Seed counts come from the power rule on a GPU pilot at the registered widths
-(`slurm/coord_chain.sh`); CPU pilots at 128–2048 give Llama 214 (passes) and DeepSeek ≥ 1912 at its pilot's level,
-≥ 2652 at the gate's ("Mix law").
+(`slurm/coord_chain.sh`); CPU pilots at 128–2048: Llama passes its check at 214 seeds; the counts under the
+remainder null are in "Mix law".
 - Open (user, 2026-11-04: recorded, nothing changed): (i) the 3-seed pilot's spread, noise and law are plugged in, so
-  the true power is below 0.95 in about half of pilots (a count's 90% range is ×0.3–3.6 on a tie, ×0.27–8.7 on a steep tie; 51–55% of pilots undercount); fix: a larger pilot
-  or an upper confidence bound; (ii) power is per row, not
-  joint (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
+  the true power is below 0.95 in about half of pilots (a count's 90% range is ×0.3–3.6 on a tie, ×0.27–8.7 on a steep
+  tie; 51–55% of pilots undercount); fix: a larger pilot or an upper confidence bound; (ii) power is per row, not joint
+  (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
 
 ## DeepSeek is not release-ready
 Module conformance, 273 checks (P0.10.2; task 38, `docs/cloud_leads/38.md`); its stream rows now read as path mixes
 and pass on CPU (Engine, μP).
 
 ## Mix law (task 78, done)
-Tied and gain-1-cycle rows are fitted as RMS² in u to the highest order the widths identify, at least the second
-(third at 128–2048), and the seed count powers the lack-of-fit F against n^−0.3 (PROTOCOL change log 2026-11-06, mix
-law and decay; findings 2026-11-06). Open:
-- the seed count, pending the user's choice among (a) 4096 as a sixth width with the order held at third, (b) more of
-  the 0.05 to the low side, (c) less per-seed noise: counts and costs in PROTOCOL change log 2026-11-06 (seed-count
-  options). (a) needs its 2-df calibration simulated and DeepSeek measured at 4096; (c) has no derived means yet;
-- calibration holds to slopes ≈ −0.13 (equal ties) / −0.31 (decaying cycles); a steeper mixed row can false-fail;
-- λ = Σ‖B_ℓ‖/a_ℓ (P18 Theorem 11, the cycle's truncation bound) as a labelled CPU gate statistic: needs the hc mixers'
-  secant operators A_ℓ, B_ℓ measured from two forward passes per seed (not built).
+Tied and gain-1-cycle rows are fitted as RMS² in u to the highest order the widths identify (third at 128–2048), the
+lack-of-fit F tested against its stated remainder bound (calibrated at any seed count within `crossover.PATH_MIX`'s
+family), and the seed count powers that F against n^−0.3 (PROTOCOL change log 2026-11-06, mix law, remainder, decay;
+findings 2026-11-06). Open:
+- the seed count, pending the user's choice (PROTOCOL change log 2026-11-06, seed-count options): only (a), 4096 with
+  the order held at third, gives Llama a feasible count (59); DeepSeek's decoder stream has none under any option
+  (its remainder bound exceeds its decay residual) without a narrower stated family; (a) needs DeepSeek at 4096 and
+  (c) a derived means of cutting the noise;
+- outside the stated family (cancelling paths with correlation below about −0.5, β above the crossover's reading) the
+  F can false-fail; nothing measured detects it;
+- λ = Σ‖B_ℓ‖/a_ℓ (P18 Theorem 11) as a labelled CPU gate statistic: needs the hc mixers' secant operators A_ℓ, B_ℓ
+  measured from two forward passes per seed (not built).
 
 ## Probe cost
 (PROTOCOL change log 2026-11-05.) DeepSeek's derivations and probes take ≈ 55 min per coord run on 4 CPUs, ≈ 51 of

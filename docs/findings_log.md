@@ -14,19 +14,20 @@ initialization, optimizer and exponents do not determine (gpt-6-pro P18, Theorem
 tie with z² = 1 + βu has RMS² = A + B + 2C + (B + C)βu − Cβ²u²/4 + Cβ³u³/8 − 5Cβ⁴u⁴/64 + …: it departs from a pure
 power only through the correlation C, which is free, so a truncation's bias on the leading term has no derived sign.
 
-## 2026-11-06 — Gate 1a.1 reads mixed rows to third order; seeing a −0.3 decay costs 214 to 1912 seeds
+## 2026-11-06 — Gate 1a.1's mixed-row null must carry its law's remainder: Llama needs a sixth width, DeepSeek's decoder stream gets no count
 
-Gate 1a.1 fits a mixed row's RMS² as a series in u to the highest order the widths identify (third at 128–2048).
-Simulated (0.5% noise): second order alone false-failed correct mixes from slope −0.1, worse with seeds (0.97 at 30);
-third order is calibrated to slope −0.13 on equal ties and −0.31 on decaying cycles at 3 and 10 seeds. A slow decay
-is caught by the lack-of-fit F alone (1 df): n^−0.3 is detected 0.56 at 3 seeds, and llama's real engine arm with
-lr ∝ width^−0.3 passed at 10 seeds. Powering that F to 0.95 against n^−0.3 at the family's level (1.2·10⁻⁴ over 4
-fits and 204 conformance checks) asks llama 214 seeds (107 even at 0.025 per test; binding row: the engine logits'
-change); DeepSeek's pilot (Engine and μP) asks ≥ 1912 (the engine mix_5 change's law nearly absorbs the decay: |e|²
-6.3·10⁻⁵ against noise 5.6·10⁻³). Pilot plug-ins give a count a 90% range of about ×0.3–8.7 (51–55% of pilots undercount). Llama passes
-its CPU check at 214 seeds (every change row's F ≤ 0.59 against 14.9; conformance at 15, none failing). A sixth width
-(4096) helps only with the order held at third (2 df): llama's measured count falls to 32, while letting the order rise
-to fourth raises it to 278.
+Gate 1a.1 fits a mixed row's RMS² as a series in u to the highest order the widths identify (third at 128–2048) and
+derives its seed count so the lack-of-fit F sees an n^−0.3 decay. The truncation remainder is a fixed misfit whose F
+noncentrality grows with the seeds just as the decay's does, so at the derived counts the F failed correct mixes (an
+independent review: 19× the level at 1912 seeds). No measured quantity bounds the remainder (paths can cancel), and a
+pilot-estimated bound would absorb a real decay, so the null now rests on a stated family: nonnegative path
+correlations and β at most the crossover's own reading, ratio^(p·gap). The tighter β ≤ 1 (the series' radius) is
+contradicted by Llama's logit slopes (−0.17, −0.23 against a family maximum of −0.11). Within the family the F is
+tested at the noncentral quantile of its remainder bound, calibrated at any seed count. The cost: at 128–2048 the μP
+logit change's decay residual barely exceeds the bound (2.5 vs 2.3·10⁻⁵), so Llama needs 108 258 seeds; with 4096
+added and the order held at third, 59 (measured pilot). DeepSeek's decoder stream (a 4-mixer cycle, crossover ratios
+up to 25) has a bound (0.03–0.13) far above its decay residual (≤ 3·10⁻⁴) under every option, so no count exists
+without a narrower stated family. Pilot plug-ins give a count a 90% range of about ×0.3–8.7.
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
