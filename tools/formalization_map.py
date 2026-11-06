@@ -161,9 +161,9 @@ ASSUMPTION_DISPOSITIONS = {
     "crossover probe": ("diagnostic convention, not proved — a crossover's direction and coefficient on a row are read "
                         "off the sweep probed by 1/1024 of the gap, taking the response monotone and linear between "
                         "the probes; it decides how gate 1a.1 compares a slope, not the exponent"),
-    "crossover cycle rate": ("diagnostic convention, not proved — on a gain-1 cycle a row's coefficient on a "
-                             "crossover is not identified at first order and is read as its growth per hop; it sets "
-                             "the law's power gate 1a.1 fits, not the exponent"),
+    "crossover cycle rate": ("diagnostic convention, not proved — a raised probe on a gain-1 cycle records a row's "
+                             "growth per hop as its coefficient; the row's law is a mixture of powers not derived, so "
+                             "gate 1a.1 reads it undetermined"),
     "unit crossover constant": "diagnostic convention, not proved — a crossover's terms with no fixed constants are read equal where their exponent readings are (counts at base, other arguments at 1); it locates where an exponent is measurable, not the exponent",
     "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
     "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer is read "
