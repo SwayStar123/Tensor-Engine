@@ -420,6 +420,31 @@ def test_builder_validates_dims():
     assert o.dims == (heads, dv) and o.producer.attrs["slots"] == ("q", "k", "v", "decay")
 
 
+def _bare_scan(seq: Mono, key: Mono, erase: bool = True, decay: bool = False, memory: Mono | None = None):
+    g = Graph(seq=seq)
+    heads, dk, dv = g.dim("heads"), g.dim("dk", **dict(key.powers)), g.dim("dv")
+    q, v = g.input("q", (heads, dk), encoding="dense"), g.input("v", (heads, dv), encoding="dense")
+    gate = g.input("decay", (heads,), encoding="dense") if decay else None
+    return g.delta_rule(q, q, v, gate, None, "o", memory=memory, erase=erase)
+
+
+def test_an_erasing_scan_whose_sequence_and_key_dim_grow_apart_is_refused():
+    """No decay, erasure, seq and dk along different axes: the memory min(seq, dk) is an envelope, which one monomial
+    memory cannot carry; a decay bounds it to Theta(1) and makes it a monomial again."""
+    seq, key = Mono.of(seq=1), Mono.of(width=1)
+    with pytest.raises(ValueError, match="envelope .* one monomial memory"):
+        _bare_scan(seq, key)
+    assert _bare_scan(seq, key, decay=True).producer.attrs["memory"] == Mono()
+    assert _bare_scan(seq, key, erase=False).producer.attrs["memory"] == seq
+
+
+def test_a_declared_memory_above_the_sequence_is_refused():
+    with pytest.raises(ValueError, match="exceeds the sequence"):
+        _bare_scan(Mono.of(seq=1), Mono(), decay=True, memory=Mono.of(width=1))
+    assert _bare_scan(Mono.of(seq=1), Mono(), decay=True, memory=Mono.of(seq=1)).producer.attrs["memory"] == \
+        Mono.of(seq=1)
+
+
 # ===== conformance beyond the primitive's own case ==================================================================
 
 # Finite-size allowance (`validate.off`): d 64-1024 with heads 4-64 at a fixed head dim, the scan's subleading terms
@@ -960,3 +985,36 @@ def test_init_moments_refuse_a_law_outside_their_premise():
         of(erasing).predict(erasing, xs, ctx)
     xs = [{"k": unit_key, "beta": (1.0, 0.0), "decay": (0.9, 0.0)}.get(slot, (1.0, 0.5)) for slot in op.attrs["slots"]]
     assert of(op).predict(op, xs, replace(ctx, seq_len=1)) == (math.sqrt(4) * 0.5 * 1.0, 0.0)
+
+
+# the measured slopes' finite-size gap to the memory exponent (stated): the geometric tail g^T of the erasure's
+# horizon, ~0.01 at the sizes below, and the band's resolution
+MEMORY_SIZES, MEMORY_RESOLUTION = 0.05, 0.05
+
+
+def _last_read_slope(erase, small, grown, ratio=4, runs=12, N=1000, seed=0):
+    """Per run, log_ratio of the last position's output mean square from (T, dk) ``small`` to ``grown`` (one of them
+    ``ratio``-fold). Random unit keys, Gaussian q and v, beta = 1, no decay."""
+    gen = torch.Generator().manual_seed(seed)
+
+    def mean_square(t, n):
+        k = F.normalize(torch.randn(N, t, n, generator=gen, dtype=DT), dim=-1)
+        q, v = torch.randn(N, t, n, generator=gen, dtype=DT), torch.randn(N, t, 4, generator=gen, dtype=DT)
+        return (delta_rule(q, k, v, erase=erase)[:, -1] ** 2).mean().item()
+    return [math.log(mean_square(*grown) / mean_square(*small), ratio) for _ in range(runs)]
+
+
+@pytest.mark.parametrize("axis, erase", [("seq", True), ("seq", False), ("width", True)])
+def test_the_derived_memory_is_the_measured_read_growth(axis, erase):
+    """The last position's read at init has mean square beta^2 sum_d g^d over the memory: along the sequence at a fixed
+    dk (T >> dk / (beta ||k||^2 (2 - beta ||k||^2)) = 4) an erasing scan saturates (memory fixed) and a non-erasing one
+    grows like T; at a fixed T << dk it does not grow with dk. The derived memory's exponent along the axis is the
+    measured slope within its band, and the other reading (exponent 1 - it) lies outside it (the check can fire)."""
+    grows = Mono.of(**{axis: 1})
+    memory = _bare_scan(grows if axis == "seq" else Mono(), Mono() if axis == "seq" else grows, erase=erase)
+    exponent = float(memory.producer.attrs["memory"].get(axis))
+    slopes = _last_read_slope(erase, (16, 4), (64, 4)) if axis == "seq" else _last_read_slope(erase, (4, 64), (4, 256))
+    mean, band = _mean_band(slopes, 1)
+    assert band < MEMORY_RESOLUTION, band
+    assert abs(mean - exponent) < MEMORY_SIZES + band, (mean, exponent, band)
+    assert abs(mean - (1 - exponent)) > MEMORY_SIZES + band, (mean, exponent, band)

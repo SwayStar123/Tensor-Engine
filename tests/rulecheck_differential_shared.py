@@ -357,7 +357,7 @@ def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: b
                        gap: bool = False, transform: str | None = None, beta: bool = True) -> Graph:
     """A small scan graph for structural branches the end-to-end conformance case does not select."""
     unbounded = decay == "absent" and not erase       # no decay, no erasure: the memory is the sequence (derived)
-    g = Graph(seq=Mono.of(seq=1) if unbounded else Mono())
+    g = Graph(seq=Mono.of(seq=1) if unbounded else Mono.of(width=1))     # memory <= seq
     heads, key, value = g.dim("heads"), g.dim("key", width=1), g.dim("value", width=1)
     q = g.input("q", (heads, key), encoding="dense")
     k = q if same_qk else g.input("k", (heads, key), encoding="dense")
