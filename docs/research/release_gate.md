@@ -19,7 +19,7 @@ The rule (findings 2026-11-03, 2026-11-04): a row is one-sided in the direction 
 (`Derivation.crossover_reach`, probed) and gated beyond by their joint fitted law (fits, a > 0); a coefficient not
 derived leaves it undetermined; SP's rows resting on violated requirements are reported (PROTOCOL change log
 2026-11-04, 2026-11-05). Seed counts come from the power rule on a GPU pilot at the registered widths
-(`slurm/coord_chain.sh`); CPU pilots at 128–2048 give Llama 214 (passes) and DeepSeek ≥ 1912 ("Mix law").
+(`slurm/coord_chain.sh`); CPU pilots at 128–2048 give Llama 214 (passes) and DeepSeek ≥ 1912 at its pilot's level, ≥ 2652 at the gate's ("Mix law").
 - Open (user, 2026-11-04: recorded, nothing changed): (i) the 3-seed pilot's spread, noise and law are plugged in, so
   the true power is below 0.95 in about half of pilots (a count is uncertain by about ×0.5–2); fix: a larger pilot
   or an upper confidence bound; (ii) power is per row, not
@@ -33,10 +33,9 @@ and pass on CPU (Engine, μP).
 Tied and gain-1-cycle rows are fitted as RMS² in u to the highest order the widths identify, at least the second
 (third at 128–2048), and the seed count powers the lack-of-fit F against n^−0.3 (PROTOCOL change log 2026-11-06, mix
 law and decay; findings 2026-11-06). Open:
-- the count (CPU pilots): llama 214, DeepSeek ≥ 1912 (Engine and μP only; its engine mix_5 change's third-order law
-  nearly absorbs the decay: |e|² 6.3·10⁻⁵ against noise 5.6·10⁻³), from the law's single lack-of-fit df; more widths
-  (more df) or less seed noise would lower it (a 0.025 level alone gives llama 107). coord.py keeps no partial result,
-  so a gate run past the 12 h job limit never finishes on requeue;
+- the seed count, pending the user's choice among (a) 4096 as a sixth width with the order held at third, (b) more of
+  the 0.05 to the low side, (c) less per-seed noise: counts and costs in PROTOCOL change log 2026-11-06 (seed-count
+  options). (a) needs its 2-df calibration simulated and DeepSeek measured at 4096; (c) has no derived means yet;
 - calibration holds to slopes ≈ −0.13 (equal ties) / −0.31 (decaying cycles); a steeper mixed row can false-fail;
 - λ = Σ‖B_ℓ‖/a_ℓ (P18 Theorem 11, the cycle's truncation bound) as a labelled CPU gate statistic: needs the hc mixers'
   secant operators A_ℓ, B_ℓ measured from two forward passes per seed (not built).

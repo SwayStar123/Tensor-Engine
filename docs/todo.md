@@ -8,8 +8,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 ## Now: the library path and the release
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - The low side's n^-0.3 power asks 214 (llama) / ≥ 1912 (DeepSeek) seeds on CPU pilots; coord.py cannot resume
-    a run past 12 h. → `research/release_gate.md` "Mix law"
+  - Seed count pending the user's choice: (a) 4096 as a sixth width, order held at third, (b) more of the 0.05 to the
+    low side, (c) less per-seed noise (CPU counts: llama 214 → 32 / 138 / 55). → PROTOCOL change log 2026-11-06"
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its conformance count needs a pilot
     in more than 15 GB.
     Also: pilot power (per test, not joint), probe cost, omitted cross terms.

@@ -24,7 +24,9 @@ lr ∝ width^−0.3 passed at 10 seeds. Powering that F to 0.95 against n^−0.3
 fits and 204 conformance checks) asks llama 214 seeds (107 even at 0.025 per test; binding row: the engine logits'
 change); DeepSeek's pilot (Engine and μP) asks ≥ 1912 (the engine mix_5 change's law nearly absorbs the decay: |e|²
 6.3·10⁻⁵ against noise 5.6·10⁻³). Pilot plug-ins make a count uncertain by about ×0.5–2. Llama passes
-its CPU check at 214 seeds (every change row's F ≤ 0.59 against 14.9; conformance at 15, none failing).
+its CPU check at 214 seeds (every change row's F ≤ 0.59 against 14.9; conformance at 15, none failing). A sixth width
+(4096) helps only with the order held at third (2 df): llama's measured count falls to 32, while letting the order rise
+to fourth raises it to 278.
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
