@@ -354,14 +354,14 @@ def routed_linear_graph(*, transpose: bool = False) -> Graph:
 
 
 def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: bool = False,
-                       gap: bool = False, transform: str | None = None) -> Graph:
+                       gap: bool = False, transform: str | None = None, beta: bool = True) -> Graph:
     """A small scan graph for structural branches the end-to-end conformance case does not select."""
     g = Graph()
     heads, key, value = g.dim("heads"), g.dim("key", width=1), g.dim("value", width=1)
     q = g.input("q", (heads, key), encoding="dense")
     k = q if same_qk else g.input("k", (heads, key), encoding="dense")
     v = g.input("v", (heads, value), encoding="dense")
-    beta = g.input("beta", heads, encoding="dense")
+    beta = g.input("beta", heads, encoding="dense") if beta else None
     gate = None
     if decay != "absent":
         dims = heads if decay == "scalar" else (heads, key)
@@ -2011,6 +2011,7 @@ def _frontier_variant_queries() -> dict:
         (delta_rule_variant(gap=True), Assumptions()),
         (delta_rule_variant(transform="identity"), Assumptions()),
         (delta_rule_variant(transform="relu"), Assumptions()),
+        (delta_rule_variant(beta=False), Assumptions()),        # erasure without a write strength
     )
     for graph, assumptions in delta_cases:
         op = next(op for op in graph.ops if op.kind == "delta_rule")
