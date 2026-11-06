@@ -17,17 +17,32 @@ open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- A matrix weight's gradient: dW_ij = k g_i x_j, so its mean square is ≤ K qg qx kk. -/
+/-- A matrix weight's gradient: dW_ij = k g_i x_j, so its mean square is ≤ K qg qx kk. A lookup's row (`selects`) is read
+    by a share qs of the uses the mean loss averages over (`linear.row_share`): ≤ K qg qx kk qs. -/
 theorem param_activation_linear_sound (op : OpInfo) (hk : op.kind = "linear" ∨ op.kind = "grouped")
     (a : Assumptions) (x k g : Exp)
     (xr : List Exp) (s : Effects) (m : Exp) (s' : Effects) (h : (paramActivation op (x :: xr) a k).run s = .ok (m, s'))
-    (q qg qx kk : ℝ → ℝ) (hg : Upper A r qg g) (hx : Upper A r qx x) (hkk : Upper A r kk k)
-    (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg kk) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * qx N * kk N)) :
+    (q qg qx kk qs : ℝ → ℝ) (hg : Upper A r qg g) (hx : Upper A r qx x) (hkk : Upper A r kk k)
+    (hs : ∀ sh, op.rowShare = some sh → Upper A r qs sh) (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg kk ∧ Nonneg qs) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * qx N * kk N * if op.selects then qs N else 1)) :
     Upper A r q (g.add m) := by
-  rcases hk with hk | hk <;> simp [paramActivation, hk, nth] at h
-  all_goals obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-  all_goals exact upper_of_val_eq (upper_of_single (upper_mul (upper_mul hg hx h0.1 h0.2.1) hkk (nonneg_mul h0.1 h0.2.1) h0.2.2) K
-    hid (nonneg_mul (nonneg_mul h0.1 h0.2.1) h0.2.2)) (by simp; ring)
+  have hu := upper_mul (upper_mul hg hx h0.1 h0.2.1) hkk (nonneg_mul h0.1 h0.2.1) h0.2.2.1
+  have hn := nonneg_mul (nonneg_mul h0.1 h0.2.1) h0.2.2.1
+  cases hsel : op.selects
+  · simp only [hsel, Bool.false_eq_true, if_false, mul_one] at hid
+    rcases hk with hk | hk <;> simp [paramActivation, hk, nth, hsel, need, holds, Env.flag, Env.var] at h
+    all_goals obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    all_goals exact upper_of_val_eq (upper_of_single hu K hid hn) (by simp; ring)
+  · simp only [hsel, if_true] at hid
+    cases hrs : op.rowShare with
+    | none =>      -- no row share: the rule errors
+      rcases hk with hk | hk <;> simp [paramActivation, hk, nth, hsel, hrs, need, holds, Env.flag, Env.var, oneTerm] at h
+      all_goals cases h
+    | some sh =>
+      rcases hk with hk | hk <;> simp [paramActivation, hk, nth, hsel, hrs, need, holds, Env.flag, Env.var] at h
+      all_goals obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+      all_goals exact upper_of_val_eq (upper_of_single (upper_mul hu (hs sh hrs) hn h0.2.2.2) K hid
+        (nonneg_mul hn h0.2.2.2)) (by simp; ring)
 
 /-- A short convolution tap's gradient is the output gradient times the corresponding input-window entry. -/
 theorem param_activation_shortconv_sound (op : OpInfo) (hk : op.kind = "shortconv") (a : Assumptions) (x : Exp) (xr : List Exp) (g f : Exp) (s : Effects) (m : Exp)

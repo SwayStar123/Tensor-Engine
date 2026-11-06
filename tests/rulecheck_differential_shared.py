@@ -591,6 +591,7 @@ def _op_fields(op) -> dict:
     f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
     f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](SimpleNamespace(op=op)))
+    f["row_share"] = _o(vocabulary.VARS["row_share"](SimpleNamespace(op=op)) if op.inputs else None)
     f["targets"] = _m(total_size(at["targets"])) if at.get("targets") else "_"
     f["kernel"] = _m(at["kernel"].size) if "kernel" in at else "_"
     f["group"] = _o(p.group if p else None)

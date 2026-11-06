@@ -19,7 +19,7 @@ namespace TensorEngine.Rules
 inductive Var
   | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize | kernelSize
   | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean | dominantInputSize
-  | stackDepth | blockSize | rowsSize | copyAxisSize | targetsSize
+  | stackDepth | blockSize | rowsSize | copyAxisSize | targetsSize | rowShare
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
@@ -181,6 +181,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .rowsSize => do return [← need env.op.rows "attrs[rows].size"]
   | .copyAxisSize => do return [← need env.op.copyAxisSize "attrs[copy_axis].size"]
   | .targetsSize => pure [env.op.targets.getD Exp.one]
+  | .rowShare => pure env.op.rowShare.toList
 
 /-- `Context.deviation(inputs[input], attrs[axis])` as the protocol carries it (`Rules/Protocol.lean`): the context's
     copy deviation of each input along the op's recorded `copy_axis` (`OpInfo.copyAxis`) in every channel; `none`

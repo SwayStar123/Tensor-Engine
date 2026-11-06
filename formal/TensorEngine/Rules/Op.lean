@@ -80,6 +80,7 @@ structure OpInfo where
   outputName : String := ""          -- op.output.name
   per : String := "coordinate"       -- attrs["per"]
   selects : Bool := false            -- op.inputs[0] is a one-hot graph input (a linear map of it: a column lookup)
+  rowShare : Option Exp := none      -- a lookup: the share of its uses holding one id (`linear.row_share`)
   slots : List String := []          -- attrs["slots"], in input order
   memory : Option Exp := none        -- attrs.get("memory")
   erase : Bool := false              -- attrs.get("erase")

@@ -116,7 +116,9 @@ DELTA = If(And(StrIn(Str("channel"), ("shared", "local")), present_(Var("support
                                  If(SHARED, NOTHING, Ref("random")),
                                  Sum(GROWN, Ref("updates"), DX)),                  # grown part of W @ dx: aligned
                              init=(1,), grown=(2,), decorrelates=True)))))
-PARAM_ACTIVATION = Sum(X, K)        # a fused multiplier scales this use's gradient contribution
+# a fused multiplier scales this use's gradient contribution; a lookup row's mean-loss gradient reads only the uses
+# holding its id, a share of them (`row_share`)
+PARAM_ACTIVATION = If(Flag("selects"), Sum(X, K, Var("row_share")), Sum(X, K))
 
 def read_fans(op) -> tuple:
     """(fan_in, fan_out) a use reads: `FAN_IN`, `FAN_OUT`."""
@@ -578,13 +580,20 @@ def _product(op, model, x, layer: int, name: str):
     return node
 
 
-def _row_gradient(op, d) -> Accumulation:
-    """A lookup's weight gradient: the one-hot contraction gives id t's row the output gradients at the positions
-    holding t (the other positions add exact zeros): `weight_gradient` over the share of an example's uses one id
-    holds, its encoding's law (`torch_ops.Encoding.row_share`: a position index once per sequence, a token id 1 /
-    size of them under `UNIFORM_IDS`)."""
+def row_share(op) -> Mono | None:
+    """The share of an example's uses that hold one id of a lookup's input, its encoding's law
+    (`torch_ops.Encoding.row_share`: a position index once per sequence, a token id 1 / size of them under
+    `UNIFORM_IDS`); None for an input that is not a lookup."""
+    if not _selects(op):
+        return None
     from ..torch_ops import ENCODINGS
     x = op.inputs[0]
-    encoding = ENCODINGS[x.encoding]
-    s = weight_gradient(op, d, semantics.quantity(POSITIONS, op), encoding.row_share(x.size, sequence_uses(op)))
-    return replace(s, what="row gradient", assumes=s.assumes + encoding.row_stated)
+    return ENCODINGS[x.encoding].row_share(x.size, sequence_uses(op))
+
+
+def _row_gradient(op, d) -> Accumulation:
+    """A lookup's weight gradient: the one-hot contraction gives id t's row the output gradients at the positions
+    holding t (the other positions add exact zeros): `weight_gradient` over their `row_share`."""
+    from ..torch_ops import ENCODINGS
+    s = weight_gradient(op, d, semantics.quantity(POSITIONS, op), row_share(op))
+    return replace(s, what="row gradient", assumes=s.assumes + ENCODINGS[op.inputs[0].encoding].row_stated)

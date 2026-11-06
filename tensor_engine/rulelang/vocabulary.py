@@ -55,6 +55,11 @@ def _required(value, what):
     return value
 
 
+def _row_share(env):
+    from ..primitives.linear import row_share
+    return row_share(env.op)
+
+
 def _inserts_constant(env):
     from ..primitives.spatial_transform import inserts_constant
     return inserts_constant(env.op.attrs["transform"])
@@ -144,6 +149,8 @@ VARS: dict[str, Callable] = {
     "rank": lambda env: rules.update_rank(env.op, env.a),
     "share": lambda env: rules.built_share(env.a, env.op),
     "broadcast_mean": lambda env: rules.broadcast_mean(env.a, env.op),
+    # a lookup: the share of an example's uses holding one id (absent for another input)
+    "row_share": _row_share,
 }
 ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",
          "memory", "defect")
