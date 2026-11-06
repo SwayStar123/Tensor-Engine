@@ -297,9 +297,9 @@ GATHERED_USE = ("a parameter table read at a fixed index table (e.g. relative-po
                 "only added to attention scores, as a learned score bias")
 GATHERED_MAP = ("an op on a parameter table read at a fixed index table must copy its entries or fill fixed values "
                 "(a layout change, a mask fill)")
-FRACTIONAL_POWER = ("a non-integer power is defined only on a nonnegative input (NaN below 0) and, below 1 (sqrt), "
-                    "its derivative blows up at 0, so an input with density there has a gradient of infinite mean "
-                    "square; a negative power is unbounded near 0")
+FRACTIONAL_POWER = ("a non-integer or negative power is finite and Lipschitz only on an input bounded away from 0 (a "
+                    "non-integer one is NaN below 0, sqrt's derivative blows up at 0, a negative power is unbounded "
+                    "near it), and the engine derives no input's sign or distance from 0 (not even sqrt(x * x + 1)'s)")
 # a learned linear map over positions (MLP-Mixer's token mixing) would need its own primitive: positions are implicit
 TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
                 "not have")
@@ -1550,6 +1550,12 @@ def _compare_check_tensor(module_value: torch.Tensor, graph_value: torch.Tensor,
         shapes = "" if module_value.shape == graph_value.shape else \
             f"; module shape {tuple(module_value.shape)}, graph shape {tuple(graph_value.shape)}"
         raise FrontendError(f"graph check {what} differs (max abs difference {difference:.3g}{shapes})")
+
+
+@functools.cache
+def _testing_overrides() -> dict:
+    """torch's signature stand-ins of its builtins (`torch.overrides.get_testing_overrides`, rebuilt on every call)."""
+    return torch.overrides.get_testing_overrides()
 
 
 def _leaf_functions() -> dict:
@@ -4418,7 +4424,7 @@ class _Builder:
         if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
             return primitive.trace(self, n1, args)
         if t in ACTIVATION_FUNCTIONS:
-            signature = inspect.signature(torch.overrides.get_testing_overrides().get(t, t))   # operator.abs: its own
+            signature = inspect.signature(_testing_overrides().get(t, t))   # operator.abs: its own
             bound = signature.bind(*n1.args, **n1.kwargs).arguments
             first = next(iter(signature.parameters))
             options = tuple(sorted((key, value) for key, value in bound.items() if key not in (first, "inplace", "out")
@@ -5552,15 +5558,19 @@ class _Builder:
     def power(self, n, args) -> Value:
         """``x ** k`` (``pow``, ``square``) for a literal integer k >= 1: exactly the product of k copies of x, traced
         as that chain of `mul` ops, whose rules read the correlated operands (no rule of its own)."""
-        x, exponent = args[0], node_argument(n, "exponent", 1)
-        if not isinstance(x, Value) or x.kind != "float":
+        x, exponent = args[0], self.val(node_argument(n, "exponent", 1))
+        if not isinstance(x, Value):
             raise FrontendError(f"{n.name}: a power of a literal base (c ** x) is not supported; write it as "
                                 "torch.exp(x * math.log(c))")
-        if isinstance(exponent, fx.Node):
+        if x.kind != "float":
+            raise FrontendError(f"{n.name}: a power of a value of kind {x.kind!r} (not a computed activation) has no "
+                                "traced rule: integer powers trace as products of computed activations only")
+        if isinstance(exponent, Value):
             raise FrontendError(f"{n.name}: a power with a tensor exponent has no scale rule")
         ks = (2,) * len(self.records) if op_key(n) == "square" else self.literal(n, 1, "exponent")
         if len(set(ks)) != 1:
-            raise FrontendError(f"{n.name}: the exponent of pow varies with a scaling axis: {ks}")
+            raise FrontendError(f"{n.name}: the exponent of pow varies with a scaling axis (read from a shape or the "
+                                f"configuration): {ks}")
         k = ks[0]
         if isinstance(k, bool) or not isinstance(k, numbers.Real) or k != int(k) or k < 1:
             raise FrontendError(f"{n.name}: x ** {k!r} has no scale rule: only literal integer powers k >= 1 (the "

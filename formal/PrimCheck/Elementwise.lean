@@ -1,13 +1,14 @@
 /- `primcheck_elementwise`: evaluates area Elementwise's executable ops (`TensorEngine/Ops/Elementwise.lean`) on Float,
    for `tests/test_lean_differential_elementwise.py`. Protocol: `PrimCheck/Parse.lean`. Ops (one case per line;
-   `fn` is one of relu tanh sigmoid silu gelu relu6 hardsigmoid (act also gelu_tanh hardswish sin softplus
-   sqrt_softplus bounded_decay abs exp); every vector has n entries, a matrix is row-major):
+   `fn` is one of relu tanh sigmoid silu gelu relu6 hardsigmoid abs exp (act also gelu_tanh hardswish sin softplus
+   sqrt_softplus bounded_decay); every vector has n entries, a matrix is row-major):
      act            fn n x[n]                        -> y[n]            (relu / tanhAct / sigmoid / silu / gelu / geluTanh /
                                                                          relu6 / hardSigmoid / x hardSigmoid / sin /
                                                                          softplus / sqrtSoftplus / boundedDecay /
                                                                          |x| / exp)
      act_vjp        fn n dy[n] x[n]                  -> dx[n]           (reluVjp / tanhVjp / sigmoidVjp / siluVjp /
-                                                                         geluVjp / relu6Vjp / hardSigmoidVjp)
+                                                                         geluVjp / relu6Vjp / hardSigmoidVjp /
+                                                                         dy sgn x, sgn 0 = 0 / dy exp x)
      bias           n x[n] b[n]                      -> y[n]            (biasAdd)
      gain           n x[n] w[n]                      -> y[n]            (gainMul; also gainVjpX with x = dy)
      scale          n k x[n]                         -> y[n]            (scaleBy)
@@ -63,6 +64,8 @@ def activationVjp (fn : String) (dy x : Float) : Except String Float :=
   | "gelu" => pure (geluVjp dy x)
   | "relu6" => pure (relu6Vjp dy x)
   | "hardsigmoid" => pure (hardSigmoidVjp dy x)
+  | "abs" => pure (if 0 < x then dy else if x < 0 then -dy else 0)
+  | "exp" => pure (dy * Scalar.exp x)
   | _ => throw s!"unknown activation '{fn}'"
 
 def run : String → Parser (List Float)

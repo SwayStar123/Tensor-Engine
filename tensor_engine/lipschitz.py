@@ -554,13 +554,17 @@ class Certificate:
                 for s in sorted(names)}
 
     def explain(self, bound: Bound, values: Mapping[str, float]) -> list[str]:
-        """Why ``bound`` is infinite at ``values``: its reasons if it is unbounded, else the floors left at inf."""
+        """Why ``bound`` is infinite at ``values``: its reasons if it is unbounded, else the floors left at inf and the
+        exps of a finite argument past float range."""
         if not bound.bounded:
             return sorted(bound.reasons)
         if bound.evaluate(values) < math.inf:
             return []
+        overflows = [f"e^{x:.6g} overflows float range (an on-range activation's input bound)"
+                     for node in postorder(bound) if node.kind == "exp"
+                     if (x := node.args[0].evaluate(values)) < math.inf and _exp(x) == math.inf]
         return [f"premise {s} not stated: {self.premises[s]}" for s in sorted(bound.symbols())
-                if s.startswith(FLOOR) and values[s] == math.inf]
+                if s.startswith(FLOOR) and values[s] == math.inf] + overflows
 
     def input_lipschitz(self, output: str) -> dict[str, Bound]:
         return {k[len("input:"):]: v for k, v in self.outputs[output].sources.items() if k.startswith("input:")}

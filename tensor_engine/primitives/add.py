@@ -7,8 +7,9 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (KEPT, MASKED, POSITION_WISE, RELEASED, SHIFTS, ZERO, Dependence, Primitive, Sums, equal, mix,
-                   own_sum, passes, released_zeros_stated, rescaled, union_restrictions, visible_keys)
+from .base import (KEPT, MASKED, POSITION_WISE, RELEASED, SHIFTS, ZERO, Dependence, Primitive, Sums, equal,
+                   fixed_factor_bounded, mix, own_sum, passes, released_zeros_stated, rescaled, union_restrictions,
+                   visible_keys)
 from .dependence import pointwise
 
 
@@ -34,6 +35,9 @@ class Add(Primitive):
     def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
         graph._same(a, b)
         return graph._op(Add.kind, (a, b), a.dims, name or f"{a.name}+{b.name}")
+
+    def bounds_range(self, op, bounded):
+        return fixed_factor_bounded(op) and all(bounded)
 
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])

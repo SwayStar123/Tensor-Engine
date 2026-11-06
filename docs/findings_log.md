@@ -15,14 +15,20 @@ rule derives what does. Closed form under sign updates Δh = η sign(C^T w) (w's
 η ||C^T w||_1 ~ n (each partial sum (C^T w)_j is a random walk of size ((n - j)/n)^1/2), while the aligned reading
 adds those sums coherently, n^3/2: exactly n^-1/2, so -0.60 +- 0.04 against -0.5 is a small-width correction. `scan`
 therefore refuses a cumsum along a growing feature dim (it now rules fixed extents only).
-## 2026-11-06 — exp needs its input's range, not only its RMS: off it the sample mean square grows with width
 
-`exp` gets the bounded-input rule (output O(1), change dx, gradient g) under a stated almost-sure range
-(`BOUNDED_INPUT_RANGE`). The RMS-level O(1) requirement alone is not enough at finite width: in the zoo MLP with
-exp as its activation, the second layer's input is a Gaussian of variance E e^(2z) = e² ≈ 7.4, and the measured
-forward slope of exp(·) along width is +1.05 (engine 0; Adam, widths 64–1024, 4 seeds): the sample mean square of
-e^x is dominated by its largest entries, which grow with the width, although E e^(2x) = e^(2v) is finite. With the
-input in [−1, 1] (exp ∘ tanh) every quantity is the engine's (`test_mlp_width_exp_on_a_bounded_range`, Adam and SGD).
+## 2026-11-06 — exp of an unbounded input is Theta(1) in expectation, its typical value only past width ~e^(2v)
+
+`exp`'s rules (output O(1), change dx, gradient g) are proved on a bounded input range. The derivation states that
+range per exp op only where the graph bounds the input (`bounded_input_range`: e.g. exp ∘ tanh), else the input's
+exponential moments (`exponential_input_moments`). For a Gaussian input of variance v, E e^(2x) = e^(2v) is Θ(1): the
+exponent 0 holds in expectation. The typical value lags: the mean square over N entries is a sum of N lognormals of
+log-variance 4v, which obeys the law of large numbers only for log N > 2v (the random-energy-model threshold for sums
+of exponentials of Gaussians); below N ≈ e^(2v) it is ≈ e^(2√(2v log N)) / N, local slope √(2v / log N) − 1 in log N.
+In the zoo MLP with exp as its activation (batch 1, so N = width) the second exp reads v ≈ e² ≈ 7.4 (crossover
+N ≈ e^14.8 ≈ 3·10^6). Its measured forward slope over widths 64–1024 is +0.76 ± 0.13 (Adam, 14 seeds; engine 0).
+A simulation of that layer gives +0.69 (64→256) and +0.47 (256→1024), with v itself still rising (5.5 → 6.9). With
+exp ∘ tanh every quantity is the engine's (`test_mlp_width_exp_on_a_bounded_range`, Adam and SGD). The crossover
+width is not derived (v is a base constant), so it is stated, not a `Derivation.crossovers` entry.
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 

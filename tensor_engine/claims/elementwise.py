@@ -150,7 +150,7 @@ Ops.hardSigmoid (0 : ℝ) = 1 / 2 ∧
 
 ACT_ABS_FORWARD = Claim(
     name="act_abs_forward",
-    used_by="rules.forward / rules.delta (act, abs: output scale = input scale), constants.act_rms (abs)",
+    used_by="rules.forward (act, abs: output scale = input scale), constants.act_rms (abs)",
     statement=("abs as executed (`|x|`; `torch_ops.act(x, 'abs')`). (1) It is positively homogeneous, |c z| = c |z| "
                "for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the "
                "input's distribution: exponent x (deterministic). (2) |z|^2 = z^2, so for a Gaussian pre-activation "
@@ -172,7 +172,7 @@ ACT_EXP_FORWARD = Claim(
     used_by="rules.forward (act, exp: a nonzero output on a bounded input range has exponent zero)",
     statement=("exp as executed (`Real.exp`; torch.exp) is positive with exp 0 = 1 and, per entry, e^-R <= exp z <= "
                "e^R for |z| <= R; so for a vector with every entry bounded by R (n > 0): e^(-2R) <= ms(exp x) <= "
-               "e^(2R). On a bounded input range (`assumptions.BOUNDED_INPUT_RANGE`, the BOUNDED_INPUT requirement) "
+               "e^(2R). On a bounded input range (`assumptions.bounded_input_range`, the BOUNDED_INPUT requirement) "
                "the output's scale is therefore O(1), exponent 0, also for a shrinking input (exp x -> 1). "
                "Deterministic."),
     terms=((),),
@@ -191,14 +191,15 @@ ACT_EXP_LIPSCHITZ = Claim(
     name="act_exp_lipschitz",
     used_by="rules.delta (act, exp: the output's change is bounded by the input's on a bounded range)",
     statement=("exp is e^R-Lipschitz on [-R, R]: |exp a - exp b| <= e^R |a - b| for |a|, |b| <= R (the mean value "
-               "theorem, exp' = exp <= e^R there). Hence for a change d keeping every entry in the range: "
-               "ms(exp(x + d) - exp x) <= e^(2R) ms(d). Deterministic. exp is not Lipschitz on the reals, so the "
-               "delta rule's [dx] rests on the range (`assumptions.BOUNDED_INPUT_RANGE`); it is attained there "
-               "(exp' >= e^-R)."),
+               "theorem, exp' = exp <= e^R there), and |exp a - exp b| >= e^-R |a - b| (exp' >= e^-R). Hence for a "
+               "change d keeping every entry in the range: e^(-2R) ms(d) <= ms(exp(x + d) - exp x) <= e^(2R) ms(d), "
+               "attained within e^(4R). Deterministic. exp is not Lipschitz on the reals, so the delta rule's [dx] "
+               "rests on the range (`assumptions.bounded_input_range`)."),
     terms=((("dx", F(1)),),),
     lean_identity="""
 ∀ (n : ℕ) (R : ℝ) (x d : Fin n → ℝ), (∀ i, |x i| ≤ R ∧ |x i + d i| ≤ R) →
-  Ops.meanSquare n (fun i => Real.exp (x i + d i) - Real.exp (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n d
+  Real.exp (-R) ^ 2 * Ops.meanSquare n d ≤ Ops.meanSquare n (fun i => Real.exp (x i + d i) - Real.exp (x i)) ∧
+    Ops.meanSquare n (fun i => Real.exp (x i + d i) - Real.exp (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n d
 """,
     lean_scaling="""
 ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ({c0_dx} * δ)) ^ 2
@@ -209,13 +210,14 @@ ACT_EXP_BACKWARD = Claim(
     name="act_exp_backward",
     used_by="rules.backward (act, exp: the input's gradient is the output's times exp of the input)",
     statement=("The derivative of exp is exp (HasDerivAt; torch's backward is dy * exp(x)), at most e^R on |x| <= R. "
-               "So for every entry of x in the range: ms(dy * exp x) <= e^(2R) ms(dy). Deterministic. The rule's [g] "
-               "rests on the range (`assumptions.BOUNDED_INPUT_RANGE`) and is attained there (exp >= e^-R)."),
+               "So for every entry of x in the range: e^(-2R) ms(dy) <= ms(dy * exp x) <= e^(2R) ms(dy), attained "
+               "within e^(4R). Deterministic. The rule's [g] rests on the range (`assumptions.bounded_input_range`)."),
     terms=((("g", F(1)),),),
     lean_identity="""
 (∀ z : ℝ, HasDerivAt Real.exp (Real.exp z) z) ∧
   ∀ (n : ℕ) (R : ℝ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
-    Ops.meanSquare n (fun i => dy i * Real.exp (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
+    Real.exp (-R) ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => dy i * Real.exp (x i)) ∧
+      Ops.meanSquare n (fun i => dy i * Real.exp (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
 """,
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
@@ -228,8 +230,9 @@ ACT_BACKWARD_ADJOINT = Claim(
     statement=("`Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp` and `Ops.reluVjp` are the "
                "vector-Jacobian products of the executed activations (they are what torch autograd of `torch_ops.act` computes, checked "
                "by tests/test_lean_differential_elementwise.py): for every direction v, the derivative at t = 0 of "
-               "t -> sum_i dy_i act(x_i + t v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt). ReLU needs x_i != 0 "
-               "(at the kink torch's subgradient is 0, which is not a derivative). Deterministic. "
+               "t -> sum_i dy_i act(x_i + t v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt); so is abs's dy sgn(x) "
+               "(`Real.sign`). ReLU and abs need x_i != 0 (at the kink torch's subgradient is 0, which is not a "
+               "derivative). Deterministic. "
                "No exponent reading."),
     terms=(),
     lean_identity="""
@@ -244,7 +247,9 @@ ACT_BACKWARD_ADJOINT = Claim(
       (∑ i, Ops.geluVjp (dy i) (x i) * v i) 0 ∧
     ((∀ i, x i ≠ 0) →
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.relu (x i + t * v i))
-        (∑ i, Ops.reluVjp (dy i) (x i) * v i) 0)
+        (∑ i, Ops.reluVjp (dy i) (x i) * v i) 0) ∧
+    ((∀ i, x i ≠ 0) →
+      HasDerivAt (fun t : ℝ => ∑ i, dy i * |x i + t * v i|) (∑ i, dy i * Real.sign (x i) * v i) 0)
 """,
 )
 

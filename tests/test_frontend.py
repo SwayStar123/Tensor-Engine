@@ -12,7 +12,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
-from tensor_engine.assumptions import BOUNDED_INPUT_RANGE, ExactRank
+from tensor_engine.assumptions import ExactRank, bounded_input_range, exponential_input_moments
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
@@ -4763,9 +4763,15 @@ def test_sin_is_a_bounded_activation_and_cos_a_shifted_sin():
         trace(lambda w: Elementwise(w, torch.log), example, (32, 64), {"x": "BF"})
 
 
+def _ranges(d) -> set:
+    """The on-range activations' stated input premises in ``d``."""
+    return {s for s in d.stated if s.name.startswith(("bounded input range", "exponential input moments"))}
+
+
 def test_exp_abs_and_integer_powers_trace_through_their_rules():
-    """exp and abs trace to their activations, exp's derivation stating its bounded input range; x ** k, pow(x, k) and
-    square for a literal integer k >= 1 trace as the product of k copies (`mul`, x ** 1 as x itself). Each derives."""
+    """exp and abs trace to their activations; x ** k, pow(x, k) and square for a literal integer k >= 1 trace as the
+    product of k copies (`mul`, x ** 1 as x itself). Each derives. exp reads a linear map's output, whose entries the
+    graph does not bound: its derivation states the input's exponential moments at that op, not a bounded range."""
     example = lambda m: (torch.randn(4, 32),)  # noqa: E731
     cases = ((torch.exp, ["act"]), (lambda x: x.exp(), ["act"]), (torch.abs, ["act"]), (lambda x: x.abs(), ["act"]),
              (abs, ["act"]), (torch.absolute, ["act"]),
@@ -4778,17 +4784,69 @@ def test_exp_abs_and_integer_powers_trace_through_their_rules():
         assert all(op.inputs[1] is ops[0].inputs[0] for op in ops if op.kind == "mul"), fn
         d = derive(t.graph)
         assert d.issues == [], fn
-        fns = {op.attrs["fn"] for op in ops if op.kind == "act"}
-        assert (BOUNDED_INPUT_RANGE in d.stated) == (fns == {"exp"}), fn
+        exps = [op.output.name for op in ops if op.kind == "act" and op.attrs["fn"] == "exp"]
+        assert _ranges(d) == {exponential_input_moments(name) for name in exps}, fn
+
+
+class Bounded(nn.Module):
+    def __init__(self, width: int, fn):
+        super().__init__()
+        self.fn, self.fc, self.mid, self.head = fn, nn.Linear(32, width), nn.Linear(width, width), nn.Linear(width, 10)
+
+    def forward(self, x):
+        h = self.fc(x)
+        return self.head(self.mid(self.fn(h, torch.tanh(h))))
+
+
+@pytest.mark.parametrize(("fn", "bounded"), (
+    (lambda h, t: torch.exp(t), True), (lambda h, t: torch.exp(t * t + torch.sigmoid(h) + 1), True),
+    (lambda h, t: torch.exp(torch.exp(t)), True), (lambda h, t: torch.exp(h), False),
+    (lambda h, t: torch.exp(t + h), False), (lambda h, t: torch.exp(t * h), False)))
+def test_exp_states_a_bounded_range_only_where_the_graph_bounds_its_input(fn, bounded):
+    """Per exp op, from the graph's structure (`primitives.base.bounded_range`): where every path into its input passes a
+    capped activation (tanh, sigmoid) through products and sums, its derivation states the bounded input range at that
+    op; where one reads an unbounded entry (a linear map's output), the input's exponential moments instead."""
+    t = trace(lambda w: Bounded(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    d = derive(t.graph)
+    assert d.issues == []
+    exps = [op.output.name for op in t.graph.ops if op.kind == "act" and op.attrs["fn"] == "exp"]
+    assert exps and _ranges(d) == {(bounded_input_range if bounded else exponential_input_moments)(name)
+                                   for name in exps}
 
 
 @pytest.mark.parametrize(("fn", "reason"), (
     (torch.sqrt, "sqrt of a computed tensor has no scale rule"), (lambda x: x.rsqrt(), "rsqrt"),
     (lambda x: x ** 0.5, "only literal integer powers"), (lambda x: x ** -1, "only literal integer powers"),
-    (lambda x: x ** x, "tensor exponent"), (lambda x: 2 ** x, "literal base")))
+    (lambda x: x ** x, "tensor exponent"), (lambda x: 2 ** x, "literal base"),
+    (lambda x: x ** x.shape[-1], r"varies with a scaling axis \(read from a shape"),
+    (lambda x: torch.sqrt(x * x + 1), r"no input's sign or distance from 0 \(not even sqrt\(x \* x \+ 1\)'s\)")))
 def test_powers_without_a_scale_rule_are_refused(fn, reason):
     with pytest.raises(FrontendError, match=reason):
         trace(lambda w: Elementwise(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
+class IdsPower(nn.Module):
+    def __init__(self, width: int):
+        super().__init__()
+        self.emb, self.head = nn.Embedding(64, width), nn.Linear(width, 10)
+
+    def forward(self, idx):
+        return self.head(self.emb(idx ** 2 % 64))
+
+
+def test_a_power_of_a_non_activation_is_refused_by_its_kind():
+    """A parameter, buffer or position table's power is folded with it (a parameter map, a fixed table); one of
+    integer ids reaches the power rule, which refuses it naming the kind."""
+    with pytest.raises(FrontendError, match="a power of a value of kind 'ids' \\(not a computed activation\\)"):
+        trace(IdsPower, lambda m: (torch.randint(0, 8, (2, 16)),), (32, 64), {"idx": "BT"})
+
+
+def test_a_shape_derived_constant_exponent_traces_as_a_product():
+    """x ** x.shape[0] at a fixed batch of 2 is x ** 2 at every build: one `mul` of x with itself."""
+    t = trace(lambda w: Elementwise(w, lambda x: x ** x.shape[0]), lambda m: (torch.randn(2, 32),), (32, 64),
+              {"x": "BF"})
+    (mul,) = [op for op in t.graph.ops if op.kind == "mul"]
+    assert mul.inputs[0] is mul.inputs[1]
 
 
 class AddsConstants(nn.Module):

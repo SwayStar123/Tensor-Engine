@@ -322,6 +322,22 @@ noncomputable def expRange : ActRangeMoments "exp" where
   range z hz := ⟨pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (neg_le_of_abs_le hz)) 2,
     pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (le_of_abs_le hz)) 2⟩
 
+/-- abs, exact: `E |Z|² = v` (claims.ACT_ABS_FORWARD). -/
+noncomputable def absMoments : ActMoments "abs" where
+  φ := fun z => |z|
+  exec := by simp
+  meas := continuous_abs.measurable
+  hi := 1
+  upper := gauss_sq_le continuous_abs.measurable fun z => by simp [sq_abs]
+  lip := 1
+  lip_nonneg := zero_le_one
+  lip_sq z := by simp [sq_abs]
+  lo := some fun _ => 1
+  lower m hm _ _ := by
+    cases hm
+    exact ⟨one_pos, fun ρ _ _ => lower_of_pointwise zero_le_one
+      (fun v => by simp [sq_abs, integral_sq_gaussianReal_zero]) ρ⟩
+
 /-! ### Witnesses nonzero at 0 -/
 
 /-- `s² + (1 − s)² ≥ 1/2`. -/

@@ -82,7 +82,7 @@ def act_hardsigmoid_forward_scaling : Prop :=
   ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 
 /-- abs as executed (`|x|`; `torch_ops.act(x, 'abs')`). (1) It is positively homogeneous, |c z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) |z|^2 = z^2, so for a Gaussian pre-activation z ~ N(0, v): E[|z|^2] = v exactly; the output's RMS is the input's, constant 1.
-    Used by: rules.forward / rules.delta (act, abs: output scale = input scale), constants.act_rms (abs).
+    Used by: rules.forward (act, abs: output scale = input scale), constants.act_rms (abs).
     Read by (generated): primitives.act.Act.rule_set.forward. -/
 def act_abs_forward_identity : Prop :=
   (∀ (c z : ℝ), 0 ≤ c → |c * z| = c * |z|) ∧
@@ -93,7 +93,7 @@ def act_abs_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 * (1 : ℝ) = (N ^ ((1 : ℝ) * ξ)) ^ 2 * (1 : ℝ)
 
-/-- exp as executed (`Real.exp`; torch.exp) is positive with exp 0 = 1 and, per entry, e^-R <= exp z <= e^R for |z| <= R; so for a vector with every entry bounded by R (n > 0): e^(-2R) <= ms(exp x) <= e^(2R). On a bounded input range (`assumptions.BOUNDED_INPUT_RANGE`, the BOUNDED_INPUT requirement) the output's scale is therefore O(1), exponent 0, also for a shrinking input (exp x -> 1). Deterministic.
+/-- exp as executed (`Real.exp`; torch.exp) is positive with exp 0 = 1 and, per entry, e^-R <= exp z <= e^R for |z| <= R; so for a vector with every entry bounded by R (n > 0): e^(-2R) <= ms(exp x) <= e^(2R). On a bounded input range (`assumptions.bounded_input_range`, the BOUNDED_INPUT requirement) the output's scale is therefore O(1), exponent 0, also for a shrinking input (exp x -> 1). Deterministic.
     Used by: rules.forward (act, exp: a nonzero output on a bounded input range has exponent zero).
     Read by (generated): primitives.act.Act.rule_set.forward. -/
 def act_exp_forward_identity : Prop :=
@@ -106,24 +106,26 @@ def act_exp_forward_identity : Prop :=
 def act_exp_forward_scaling : Prop :=
   ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 
-/-- exp is e^R-Lipschitz on [-R, R]: |exp a - exp b| <= e^R |a - b| for |a|, |b| <= R (the mean value theorem, exp' = exp <= e^R there). Hence for a change d keeping every entry in the range: ms(exp(x + d) - exp x) <= e^(2R) ms(d). Deterministic. exp is not Lipschitz on the reals, so the delta rule's [dx] rests on the range (`assumptions.BOUNDED_INPUT_RANGE`); it is attained there (exp' >= e^-R).
+/-- exp is e^R-Lipschitz on [-R, R]: |exp a - exp b| <= e^R |a - b| for |a|, |b| <= R (the mean value theorem, exp' = exp <= e^R there), and |exp a - exp b| >= e^-R |a - b| (exp' >= e^-R). Hence for a change d keeping every entry in the range: e^(-2R) ms(d) <= ms(exp(x + d) - exp x) <= e^(2R) ms(d), attained within e^(4R). Deterministic. exp is not Lipschitz on the reals, so the delta rule's [dx] rests on the range (`assumptions.bounded_input_range`).
     Used by: rules.delta (act, exp: the output's change is bounded by the input's on a bounded range).
     Read by (generated): primitives.act.Act.rule_set.delta. -/
 def act_exp_lipschitz_identity : Prop :=
   ∀ (n : ℕ) (R : ℝ) (x d : Fin n → ℝ), (∀ i, |x i| ≤ R ∧ |x i + d i| ≤ R) →
-    Ops.meanSquare n (fun i => Real.exp (x i + d i) - Real.exp (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n d
+    Real.exp (-R) ^ 2 * Ops.meanSquare n d ≤ Ops.meanSquare n (fun i => Real.exp (x i + d i) - Real.exp (x i)) ∧
+      Ops.meanSquare n (fun i => Real.exp (x i + d i) - Real.exp (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n d
 
 /-- Exponent reading of `act_exp_lipschitz_identity` (coefficients generated from the engine). -/
 def act_exp_lipschitz_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
 
-/-- The derivative of exp is exp (HasDerivAt; torch's backward is dy * exp(x)), at most e^R on |x| <= R. So for every entry of x in the range: ms(dy * exp x) <= e^(2R) ms(dy). Deterministic. The rule's [g] rests on the range (`assumptions.BOUNDED_INPUT_RANGE`) and is attained there (exp >= e^-R).
+/-- The derivative of exp is exp (HasDerivAt; torch's backward is dy * exp(x)), at most e^R on |x| <= R. So for every entry of x in the range: e^(-2R) ms(dy) <= ms(dy * exp x) <= e^(2R) ms(dy), attained within e^(4R). Deterministic. The rule's [g] rests on the range (`assumptions.bounded_input_range`).
     Used by: rules.backward (act, exp: the input's gradient is the output's times exp of the input).
     Read by (generated): primitives.act.Act.rule_set.backward. -/
 def act_exp_backward_identity : Prop :=
   (∀ z : ℝ, HasDerivAt Real.exp (Real.exp z) z) ∧
     ∀ (n : ℕ) (R : ℝ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
-      Ops.meanSquare n (fun i => dy i * Real.exp (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
+      Real.exp (-R) ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => dy i * Real.exp (x i)) ∧
+        Ops.meanSquare n (fun i => dy i * Real.exp (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
 
 /-- Exponent reading of `act_exp_backward_identity` (coefficients generated from the engine). -/
 def act_exp_backward_scaling : Prop :=
@@ -173,7 +175,7 @@ def act_lipschitz_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N →
     (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
 
-/-- `Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp` and `Ops.reluVjp` are the vector-Jacobian products of the executed activations (they are what torch autograd of `torch_ops.act` computes, checked by tests/test_lean_differential_elementwise.py): for every direction v, the derivative at t = 0 of t -> sum_i dy_i act(x_i + t v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt). ReLU needs x_i != 0 (at the kink torch's subgradient is 0, which is not a derivative). Deterministic. No exponent reading.
+/-- `Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp` and `Ops.reluVjp` are the vector-Jacobian products of the executed activations (they are what torch autograd of `torch_ops.act` computes, checked by tests/test_lean_differential_elementwise.py): for every direction v, the derivative at t = 0 of t -> sum_i dy_i act(x_i + t v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt); so is abs's dy sgn(x) (`Real.sign`). ReLU and abs need x_i != 0 (at the kink torch's subgradient is 0, which is not a derivative). Deterministic. No exponent reading.
     Used by: rules.backward (act: the executed backward maps are the vector-Jacobian products of the activations). -/
 def act_backward_adjoint_identity : Prop :=
   ∀ (n : ℕ) (dy x v : Fin n → ℝ),
@@ -187,7 +189,9 @@ def act_backward_adjoint_identity : Prop :=
         (∑ i, Ops.geluVjp (dy i) (x i) * v i) 0 ∧
       ((∀ i, x i ≠ 0) →
         HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.relu (x i + t * v i))
-          (∑ i, Ops.reluVjp (dy i) (x i) * v i) 0)
+          (∑ i, Ops.reluVjp (dy i) (x i) * v i) 0) ∧
+      ((∀ i, x i ≠ 0) →
+        HasDerivAt (fun t : ℝ => ∑ i, dy i * |x i + t * v i|) (∑ i, dy i * Real.sign (x i) * v i) 0)
 
 /-- The backward maps of the activations as executed (`Ops.reluVjp`, `Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp`, and abs's dy sgn(x), torch's with sgn 0 = 0) multiply the incoming gradient entrywise by act'(x_i), a number bounded independent of x: |act'| <= 1 (relu, tanh), <= 1/4 (sigmoid), <= 3/2 (silu; the true supremum is about 1.1), <= 5/4 (exact gelu, gelu' = Phi + x phi with |x| phi(x) <= 1/4; the true supremum is about 1.13, `act_gelu_exact`), <= 1 (abs). Hence for every dy and x, ms(vjp) <= c^2 ms(dy) with c = 1, 1, 1/4, 3/2, 5/4, 1 respectively. Deterministic. The rule's gradient exponent g is therefore an upper bound; it is attained when act' is O(1) on a non-vanishing fraction of the entries (an O(1) input; for a saturated tanh / sigmoid the gradient is smaller).
     Used by: rules.backward (act: gradient scale = the output gradient's).

@@ -89,15 +89,28 @@ def test_act_carries_its_homogeneity_claim():
     assert relu.homogeneity == "ACT_RELU_FORWARD" and tanh.homogeneity is None
 
 
+def _applied(phi: str, arg: str) -> str:
+    """The Lean term ``phi`` (a function name or ``fun z => body``) applied to ``arg``, as a statement writes it."""
+    if phi.startswith("fun z => "):
+        return phi.removeprefix("fun z => ").replace("z", arg)
+    return f"{phi} {arg if ' ' not in arg else f'({arg})'}"
+
+
 def test_every_declared_homogeneity_claim_proves_homogeneity_of_its_activation():
-    """The claim an activation names states phi(c z) = c phi(z) of its own executed `Ops` function."""
+    """The claim an activation names states phi(c z) = c phi(z) of the executed function the Lean rule model reads for
+    it (`Rules.actOp`)."""
+    import re
+    from pathlib import Path
     from tensor_engine import claims
     from tensor_engine.activations import ACTIVATIONS
+    source = Path(__file__).parents[1] / "formal/TensorEngine/Proofs/RuleCheck/Link5Basic.lean"
+    executed = dict(re.findall(r'^  \| "(\w+)" => some (.+)$', source.read_text(), re.M))
     declared = {fn: a.homogeneity_claim for fn, a in ACTIVATIONS.items() if a.homogeneity_claim}
     assert declared
     for fn, name in declared.items():
-        homogeneity = "|c * z| = c * |z|" if fn == "abs" else f"Ops.{fn} (c * z) = c * Ops.{fn} z"   # abs: Lean's |.|
-        assert homogeneity in getattr(claims, name).lean_identity, (fn, name)
+        phi = executed[fn]
+        homogeneity = f"{_applied(phi, 'c * z')} = c * {_applied(phi, 'z')}"
+        assert homogeneity in getattr(claims, name).lean_identity, (fn, name, homogeneity)
 
 
 def stream_model(graph, depth, width=1.0):

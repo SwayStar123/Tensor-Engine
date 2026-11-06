@@ -56,6 +56,20 @@ def test_bounds_simplify_and_evaluate():
         L.const(-1.0)
 
 
+def test_exp_bounds_fold_evaluate_and_overflow():
+    """`Bound.exp`: a unit constant folds, any other bound is an "exp" node evaluated as e^(its argument), unbounded
+    stays unbounded; past float range it is infinite and `Certificate.explain` says the exp overflowed."""
+    a = L.symbol("a")
+    assert L.const(1.0).exp().kind == "const" and L.const(1.0).exp().value == math.e
+    assert a.exp().kind == "exp" and a.exp().evaluate({"a": 2.0}) == math.exp(2.0)
+    assert L.const(2.0, Mono.of(width=1)).exp().kind == "exp" and not L.unbounded("why").exp().bounded
+    assert L.const(708.0).exp().value == math.exp(708.0) and L.const(710.0).exp().kind == "unbounded"
+    assert (a.exp() * 2).evaluate({"a": 800.0}) == math.inf
+    (why,) = L.Certificate({}, {}, {}).explain(a.exp() * 2, {"a": 800.0})
+    assert why.startswith("e^800 overflows float range")
+    assert L.Certificate({}, {}, {}).explain(a.exp(), {"a": 1.0}) == []
+
+
 def test_deep_bounds_evaluate_without_recursion():
     x = L.symbol("x")
     for _ in range(20000):
@@ -1103,6 +1117,59 @@ def test_growth_composes_by_the_exponent_algebra():
     assert (n * 3 + n).kind == "const" and (n * 3 + n).value == 32 and g(n * 3 + n) == G.power(1)   # one scale folds
     assert (n + 1).kind == "sum" and g(n + 1) == G.power(1)                                 # two scales stay apart
     assert G.growth(n, DEPTH, leaves.__getitem__) == G.power(0)
+
+
+def test_exp_growth_by_its_argument():
+    """e^b (`claims.GROWTH_ALGEBRA`'s exp clauses): bounded where b is at most a constant by its constants (a min with
+    one included) or of exponent below 0; faster than every power where b's exponent is above 0; open at exponent 0
+    resting on a symbol (b = c log n gives n^c), and b's own kind where it is open, faster or infinite."""
+    n = L.const(8.0, Mono.of(width=1))
+    leaves = {"w": G.power(0), "u": G.power(Fraction(-1, 2)), "fast": G.Growth("faster", why="fast"),
+              "premise": G.Growth("infinite", why="unstated")}
+    w, u, fast, premise = (L.symbol(name) for name in leaves)
+
+    def g(bound):
+        return G.growth(bound, WIDTH, leaves.__getitem__)
+    assert g((n ** -0.5).exp()) == G.power(0) and g(L.least(w * n, 3.0).exp()) == G.power(0)
+    assert g(u.exp()) == G.power(0) and g((n ** -0.5 + 1).exp()) == G.power(0)
+    assert g(w.exp()).kind == "open" and g((w * n).exp()).kind == "faster" and g(n.exp()).kind == "faster"
+    assert g(fast.exp()).kind == "faster" and g(premise.exp()).kind == "infinite"
+    assert g(L.const(2.0, "a table").exp()).kind == "open"
+    assert G.growth(n.exp(), DEPTH, leaves.__getitem__) == G.power(0)
+
+
+def _exp_mlp(bounded: bool) -> Graph:
+    """x -> W_in -> tanh -> exp (its input in [-1, 1]) -> W_out, or with a hidden map W_h before the exp."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "tanh", name="t")
+    h = h if bounded else g.linear(h, d, "W_h")
+    g.loss(g.linear(g.act(h, "exp", name="e"), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("bounded", [True, False], ids=["exp_tanh", "exp_linear"])
+def test_exp_certificate_holds_and_grows_by_its_input_range(bounded):
+    """exp's rule is e^M at its input's max-norm bound M (`Activation.on_range`). Through tanh M <= 1, so every
+    constant is Theta(1); after a hidden map M grows like width^(1/2) and every constant faster than every power.
+    Either way the certified input-Lipschitz constant and output magnitude bound the measured ones."""
+    graph = _exp_mlp(bounded)
+    d = derive(graph)
+    model = build(graph, derivation=d)
+    certificate = L.certify(model, SEQ)
+    ((name, out),) = certificate.outputs.items()
+    ((_, rows),) = G.exponents(certificate, G.weight_scales(certificate, d)).outputs.items()
+    assert {label: g["width"] if bounded else g["width"].kind for label, g in rows.items()} == \
+        dict.fromkeys(rows, G.power(0) if bounded else "faster")
+    torch.manual_seed(1)
+    inputs = _draw_inputs(model, 2, SEQ)
+    norms, y = L.weight_norms(certificate, model), _logits(model, inputs)
+    for trial in range(6):
+        moved = inputs | {"x": inputs["x"] + 10.0 ** (-3 + trial / 2) * torch.randn_like(inputs["x"])}
+        values = norms | {"|x|": max(L.measure(inputs["x"], "rms", 1), L.measure(moved["x"], "rms", 1))}
+        allowed = certificate.input_lipschitz(name)["x"].evaluate(values) * L.measure(moved["x"] - inputs["x"], "rms", 1)
+        assert 0 < L.measure(_logits(model, moved) - y, "rms", 1) <= allowed * TOL
+        assert L.measure(y, "rms", 1) <= out.size.evaluate(values) * TOL
 
 
 def test_growth_reads_the_claims(monkeypatch):

@@ -607,6 +607,12 @@ class Primitive:
         a fixed table added upstream)."""
         return False
 
+    def bounds_range(self, op: Op, bounded: list[bool]) -> bool:
+        """Whether every output entry lies in an O(1) range at every size, almost surely, given which inputs' entries do
+        (``bounded``; `bounded_range`). Default: an op keeping its inputs' entries up to fixed O(1) offsets and a fixed
+        factor of exponent <= 0 (`keeps_entries`) keeps their range; any other derives none."""
+        return self.keeps_entries(op) and fixed_factor_bounded(op) and all(bounded)
+
     def exact_quantities(self, op: Op) -> tuple[str, ...]:
         """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry
         (a layout step the frontend measures through that node); default: none."""
@@ -1160,6 +1166,31 @@ def visible_keys(t) -> KeyRestriction | None:
     finally:
         _VISIBLE.reset(token)
     return memo[id(t.producer)]
+
+
+def fixed_factor_bounded(op: Op) -> bool:
+    """The op has no fused multiplier or a fixed one of exponent <= 0 on every axis (O(1) at every size)."""
+    return not op.has_factor or (op.factor is not None and op.factor.le(ONE))
+
+
+def bounded_range(t) -> bool:
+    """Whether ``t``'s entries lie in an O(1) range at every size, almost surely, from the graph's structure: each
+    upstream producer's `Primitive.bounds_range`, evaluated once, inputs first (a graph input has no range)."""
+    from . import of
+    if t.producer is None:
+        return False
+    out, order, seen, stack = {}, [], set(), [(t.producer, False)]
+    while stack:
+        op, expanded = stack.pop()
+        if expanded:
+            order.append(op)
+        elif id(op) not in seen:
+            seen.add(id(op))
+            stack.append((op, True))
+            stack.extend((x.producer, False) for x in op.inputs if x.producer is not None)
+    for op in order:
+        out[id(op)] = of(op).bounds_range(op, [x.producer is not None and out[id(x.producer)] for x in op.inputs])
+    return out[id(t.producer)]
 
 
 def visible_counts(t, hidden: str) -> PairCounts | None:

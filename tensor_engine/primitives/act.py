@@ -6,14 +6,15 @@ from fractions import Fraction
 
 from .. import claims, provenance, rulelang, rules
 from ..activations import ACTIVATIONS
-from ..assumptions import BOUNDED_INPUT_RANGE
+from ..assumptions import bounded_input_range, exponential_input_moments
 from ..capture import Law
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
 from ..netsor import Nonlin, Outside
 from ..rulelang import Case, Input, Str, Var, claim, present
-from .base import ALL, KEPT, POSITION_WISE, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import (ALL, KEPT, POSITION_WISE, ZERO, Dependence, Primitive, Sums, bounded_range, own_first, passes,
+                   rescaled)
 from .dependence import pointwise
 
 FN = Str("fn")
@@ -124,8 +125,15 @@ class Act(Primitive):
         return op.attrs["fn"]
 
     def stated(self, op, assumptions=None):
-        on_range = ACTIVATIONS[op.attrs["fn"]].on_range is not None
-        return super().stated(op, assumptions) + ((BOUNDED_INPUT_RANGE,) if on_range else ())
+        if ACTIVATIONS[op.attrs["fn"]].on_range is None:
+            return super().stated(op, assumptions)
+        ranged = bounded_input_range if bounded_range(op.inputs[0]) else exponential_input_moments
+        return super().stated(op, assumptions) + (ranged(op.output.name),)
+
+    def bounds_range(self, op, bounded):
+        # |phi(x)| <= cap, or phi continuous on the input's range (a + b |x|; on_range's bound)
+        magnitude = ACTIVATIONS[op.attrs["fn"]].magnitude
+        return magnitude is not None and magnitude[2] is not None or bounded[0]
 
     def scalar_function(self, op):
         return ACTIVATIONS[op.attrs["fn"]].breakpoints
@@ -196,7 +204,7 @@ class Act(Primitive):
         if act.on_range is not None:
             # the value-range certificate: on the ball |x| <= M of the input's max-norm bound, |phi| and |phi'| <= c(M)
             c = act.on_range(x.size_in("max"))
-            return OpBound((norm,), (c,), c, norm, also={"max": c})
+            return OpBound((norm,), (c,), c, norm, also={} if norm == "max" else {"max": c})
         a, b, cap = act.magnitude
 
         def size(n):

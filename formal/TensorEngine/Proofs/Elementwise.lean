@@ -96,7 +96,7 @@ theorem act_relu_forward_scaling_holds : act_relu_forward_scaling := by
 
 theorem act_backward_adjoint_identity_holds : act_backward_adjoint_identity := by
   intro n dy x v
-  refine ⟨?_, ?_, ?_, Gelu.backward_adjoint n dy x v, ?_⟩
+  refine ⟨?_, ?_, ?_, Gelu.backward_adjoint n dy x v, ?_, ?_⟩
   · have := hasDerivAt_pairing dy x v Real.tanh (fun y => 1 - Real.tanh y ^ 2) hasDerivAt_tanh'
     simp only [tanhAct_real, tanhVjp_real]
     refine this.congr_deriv (Finset.sum_congr rfl fun i _ => by ring)
@@ -112,6 +112,16 @@ theorem act_backward_adjoint_identity_holds : act_backward_adjoint_identity := b
   · intro hx
     simp only [relu_real]
     exact HasDerivAt.fun_sum (u := Finset.univ) fun i _ => hasDerivAt_relu_term (dy i) (x i) (v i) (hx i)
+  · intro hx
+    refine HasDerivAt.fun_sum (u := Finset.univ) fun i _ => ?_
+    have hin : HasDerivAt (fun t : ℝ => x i + t * v i) (v i) 0 := by
+      simpa using ((hasDerivAt_id (0 : ℝ)).mul_const (v i)).const_add (x i)
+    have habs : HasDerivAt (fun y : ℝ => |y|) (Real.sign (x i)) (x i + 0 * v i) := by
+      rw [zero_mul, add_zero]
+      rcases lt_or_gt_of_ne (hx i) with h | h
+      · simpa [Real.sign_of_neg h, sign_neg h] using hasDerivAt_abs (hx i)
+      · simpa [Real.sign_of_pos h, sign_pos h] using hasDerivAt_abs (hx i)
+    simpa [mul_assoc] using (habs.comp (0 : ℝ) hin).const_mul (dy i)
 
 theorem act_backward_scaling_holds : act_backward_scaling := by
   intro N γ hN
@@ -342,6 +352,20 @@ private lemma exp_sub_one_le_mul_exp (t : ℝ) : Real.exp t - 1 ≤ t * Real.exp
   have e : Real.exp (-t) * Real.exp t = 1 := by rw [← Real.exp_add, neg_add_cancel, Real.exp_zero]
   nlinarith [Real.exp_pos t]
 
+/-- exp grows at least like `e^(−R)` on `[−R, R]`: `exp' ≥ e^(−R)` there. -/
+lemma exp_neg_mul_abs_sub_le {R a b : ℝ} (ha : |a| ≤ R) (hb : |b| ≤ R) :
+    Real.exp (-R) * |a - b| ≤ |Real.exp a - Real.exp b| := by
+  wlog hab : b ≤ a generalizing a b
+  · rw [abs_sub_comm a b, abs_sub_comm (Real.exp a) (Real.exp b)]
+    exact this hb ha (le_of_not_ge hab)
+  have hd := Real.add_one_le_exp (a - b)
+  have e : Real.exp a - Real.exp b = Real.exp b * (Real.exp (a - b) - 1) := by
+    rw [mul_sub, ← Real.exp_add, add_sub_cancel, mul_one]
+  have hlo : Real.exp (-R) ≤ Real.exp b := Real.exp_le_exp.mpr (neg_le_of_abs_le hb)
+  rw [abs_of_nonneg (sub_nonneg.mpr (Real.exp_le_exp.mpr hab)), abs_of_nonneg (sub_nonneg.mpr hab), e]
+  calc Real.exp (-R) * (a - b) ≤ Real.exp b * (a - b) := mul_le_mul_of_nonneg_right hlo (sub_nonneg.mpr hab)
+    _ ≤ Real.exp b * (Real.exp (a - b) - 1) := mul_le_mul_of_nonneg_left (by linarith) (Real.exp_pos b).le
+
 /-- exp is `e^R`-Lipschitz on `[−R, R]`. -/
 lemma abs_exp_sub_exp_le {R a b : ℝ} (ha : |a| ≤ R) (hb : |b| ≤ R) :
     |Real.exp a - Real.exp b| ≤ Real.exp R * |a - b| := by
@@ -377,18 +401,21 @@ theorem act_exp_lipschitz_scaling_holds : act_exp_lipschitz_scaling := by
 
 theorem act_exp_lipschitz_identity_holds : act_exp_lipschitz_identity := by
   intro n R x d hx
-  refine meanSquare_le_mul _ d (Real.exp R ^ 2) fun i => abs_sub_sq_le ?_
-  simpa using abs_exp_sub_exp_le (hx i).2 (hx i).1
+  refine ⟨mul_meanSquare_le _ d _ fun i => ?_, meanSquare_le_mul _ d (Real.exp R ^ 2) fun i => abs_sub_sq_le ?_⟩
+  · have h := pow_le_pow_left₀ (mul_nonneg (Real.exp_pos _).le (abs_nonneg _))
+      (exp_neg_mul_abs_sub_le (hx i).2 (hx i).1) 2
+    rwa [mul_pow, sq_abs, sq_abs, add_sub_cancel_left] at h
+  · simpa using abs_exp_sub_exp_le (hx i).2 (hx i).1
 
 theorem act_exp_backward_scaling_holds : act_exp_backward_scaling := by
   intro N γ hN
   simp
 
 theorem act_exp_backward_identity_holds : act_exp_backward_identity := by
-  refine ⟨Real.hasDerivAt_exp, fun n R dy x hx => meanSquare_le_mul _ dy (Real.exp R ^ 2) fun i => ?_⟩
-  have h := pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (le_of_abs_le (hx i))) 2
-  calc (dy i * Real.exp (x i)) ^ 2 = Real.exp (x i) ^ 2 * dy i ^ 2 := by ring
-    _ ≤ Real.exp R ^ 2 * dy i ^ 2 := mul_le_mul_of_nonneg_right h (sq_nonneg _)
+  refine ⟨Real.hasDerivAt_exp, fun n R dy x hx => ⟨(meanSquare_mul_bounds _ _ dy _).1 fun i => ?_,
+    (meanSquare_mul_bounds _ _ dy _).2 fun i => ?_⟩⟩
+  · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (neg_le_of_abs_le (hx i))) 2
+  · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (le_of_abs_le (hx i))) 2
 
 /-! ### mul -/
 

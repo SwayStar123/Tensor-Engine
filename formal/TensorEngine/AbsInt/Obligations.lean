@@ -116,7 +116,7 @@ def obl_act_offset : Prop :=
 
 /-- `act_range`: Hypotheses: fn with a witness w: its executed op φ (`actOp`; exp: Real.exp) with lo ≤ φ(z)² ≤ hi
     for |z| ≤ M (M ≥ 0, lo > 0); the input's entries a.s. in the range |x_i| ≤ M at every N ≥ 1
-    (`assumptions.BOUNDED_INPUT_RANGE`); φ entrywise, the input's size, nonempty at every N ≥ 1; a probability
+    (`assumptions.bounded_input_range`); φ entrywise, the input's size, nonempty at every N ≥ 1; a probability
     law. Conclusion: Exponent 0 (the rule requires ξ ≤ 0): exact within [lo, hi] at every N ≥ 1, whatever the
     input's law; N0 = N0_x. Witness: exp on the all-ones input, M = 1, [e^(−2), e²]. No law fact; deps the
     input's. Needs: as_bound: an almost-sure bound on an input (a conditional variance, a range, a norm window,

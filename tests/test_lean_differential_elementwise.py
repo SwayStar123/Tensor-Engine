@@ -3,9 +3,8 @@ on Float by `primcheck_elementwise`, helpers: tests/lean_runner.py) against the 
 executes (float64):
 
   * activations: `torch_ops.act` (relu, tanh, sigmoid, silu, exact gelu with a Lean-computed erf, tanh-approximated
-    gelu (forward only), relu6, hardsigmoid; forward only: hardswish, sin, softplus, sqrt_softplus, bounded_decay,
-    abs, exp)
-    and their backward maps against `torch.autograd` of it;
+    gelu (forward only), relu6, hardsigmoid, abs, exp; forward only: hardswish, sin, softplus, sqrt_softplus,
+    bounded_decay) and their backward maps against `torch.autograd` of it;
   * `torch_ops.bias`, `torch_ops.gain` (parameter tiled along x's suffix), `torch_ops.residual` (and L of them in a
     row), `torch_ops.normalized_residual`; the `add`, `mul`, `scale`, `offset` ops (GraphModel executes them as
     the torch expressions `a + b`, `a * b`, `x * factor`; there is no torch_ops function for them), and the mul
@@ -98,6 +97,22 @@ def test_activation_backward(lean):
     (zero,) = lean([["act_vjp", "relu", "3", *floats(torch.ones(3, dtype=torch.float64)),
                      *floats(torch.tensor([0.0, 1.0, -1.0], dtype=torch.float64))]])
     assert zero.tolist() == [0.0, 1.0, 0.0]
+
+
+def test_abs_and_exp_backward(lean):
+    """abs's and exp's backward maps (dy sgn(x), with torch's sgn 0 = 0; dy exp(x)) against torch autograd of
+    `torch_ops.act`, on the generic inputs (exactly 0 among them) and at 0 exactly: abs's is 0 there."""
+    gen = torch.Generator().manual_seed(48)
+    cases, refs = [], []
+    for fn in ("abs", "exp"):
+        for x in _inputs(gen):
+            dy = _randn(gen, x.numel())
+            cases.append(["act_vjp", fn, str(x.numel()), *floats(dy), *floats(x)])
+            refs.append(_grad(lambda t: torch_ops.act(t, fn), [x], dy, [0])[0])
+    _check(lean(cases), refs, "abs / exp backward")
+    (zero,) = lean([["act_vjp", "abs", "3", *floats(torch.ones(3, dtype=torch.float64)),
+                     *floats(torch.tensor([0.0, 2.0, -2.0], dtype=torch.float64))]])
+    assert zero.tolist() == [0.0, 1.0, -1.0]
 
 
 def test_flat_edged_activations(lean):
