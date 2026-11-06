@@ -144,12 +144,12 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     for name, reason in d.unstepped.items():
         if name not in d.params:
             rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
-                               assumes=(reason,), role=ParamRole(("unstepped",)), plain_step=False)
+                               assumes=reason, role=ParamRole(("unstepped",)), plain_step=False)
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         init = None if r.sigma is None else r.sigma - alpha
         if not r.param.trainable:
-            reason = (d.unstepped[name],) if name in d.unstepped else ()
+            reason = d.unstepped.get(name, ())
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None, assumes=reason,
                                exposure=exposures[name], role=roles[name], plain_step=False)
             continue

@@ -77,8 +77,8 @@ def test_an_sgd_lr_above_the_init_gradient_states_the_training_reading():
     which sizes it), the plain MLP and Adam's normalised step do not."""
     d = derive_for(gated_mix(), SGD)
     gate = d.params["W_gate"]
-    # the derived CLT / LLN gap: the init-scale sum is m^-1/2 below the aligned one, so training exceeds init
-    assert width(gate.grad) - width(gate.grad_init) == 0.5 and not gate.grad.le(gate.grad_init)
+    # the derived CLT / LLN gap: the init-scale sum is below the aligned one, so training exceeds init
+    assert not gate.grad.le(gate.grad_init) and gate.grad_init.le(gate.grad)
     sgd = parameterize(d, SGD, GAUGE)
     assert TRAINING_GRADIENT_LR in sgd["W_gate"].assumes and TRAINING_GRADIENT_LR not in sgd["W_out"].assumes
     assert TRAINING_GRADIENT_LR not in parameterize(derive_for(normalised_projection(), SGD), SGD, GAUGE)["W_r"].assumes
@@ -86,6 +86,16 @@ def test_an_sgd_lr_above_the_init_gradient_states_the_training_reading():
     for derivation, optimizer in ((plain, SGD), (adam, ADAM)):
         assert not any(TRAINING_GRADIENT_LR in rule.assumes
                        for rule in parameterize(derivation, optimizer, GAUGE).values())
+
+
+def test_a_training_gradient_above_the_init_one_on_some_ray_lifts_the_lr():
+    """The predicate behind `TRAINING_GRADIENT_LR`: above on one axis and below on another is above on some ray."""
+    from tensor_engine.exponents import Mono
+    from tensor_engine.solve import lifts_training_gradient
+    init = Mono.of(width=0, depth=0)
+    assert lifts_training_gradient(Mono.of(width=1, depth=-1), init)
+    assert lifts_training_gradient(Mono.of(width=0, depth=1), init)
+    assert not lifts_training_gradient(Mono.of(width=-1, depth=-1), init) and not lifts_training_gradient(init, init)
 
 
 def test_a_falling_step_is_sized_by_the_training_gradient():

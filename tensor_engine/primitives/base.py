@@ -791,11 +791,9 @@ class Primitive:
         ``out`` is the union of the rules at each single kind of it."""
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
-    def invariances(self, op: Op, out: frozenset, copies: list[frozenset[str]]) -> list[frozenset]:
-        """`invariance` with what `rescaling` implies where the loss ignores the output's `SCALE`: a `SCALE` of an
-        input the op is homogeneous in, position by position, is one of the output, and a small change of a one-entry
-        parameter it is homogeneous in (of nonzero degree) rescales the whole output by a positive factor wherever the
-        parameter is nonzero, so its gradient is identically zero there (`ALL`)."""
+    def derived_invariance(self, op: Op, out: frozenset, copies: list[frozenset[str]]) -> list[frozenset]:
+        """`invariance` plus what `rescaling` implies: where the loss ignores the output's `SCALE`, a homogeneous input
+        passes it, and a homogeneous one-entry parameter (nonzero degree) is `ALL` (zero gradient wherever nonzero)."""
         kinds = self.invariance(op, out, copies)
         if SCALE not in out:
             return kinds

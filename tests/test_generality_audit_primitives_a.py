@@ -25,7 +25,7 @@ def test_degree_one_position_wise_ops_pass_scale(name):
     """A position-keeping op of degree one in input 0 (its `Rescaling`) passes a per-position rescaling (SCALE) through."""
     op = _homogeneous_ops()[name]
     assert of(op).rescaling(op).degrees.get(0) == 1
-    assert SCALE in of(op).invariances(op, frozenset({SCALE}), [frozenset()] * len(op.inputs))[0]
+    assert SCALE in of(op).derived_invariance(op, frozenset({SCALE}), [frozenset()] * len(op.inputs))[0]
 
 
 def _linear_attention(memory) -> Graph:
