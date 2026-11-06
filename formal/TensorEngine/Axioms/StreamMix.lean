@@ -32,6 +32,9 @@ namespace TensorEngine
 #print axioms sinkhorn_cross_ratio_invariant
 #print axioms sinkhorn_eps_step_hasDerivAt
 #print axioms sinkhorn_round_osc
+#print axioms sinkhorn_round_kernels_executed
+#print axioms sinkhorn_round_osc_executed
+#print axioms sinkhorn_round_osc_invariant
 #print axioms sinkhorn_step_weighted_contraction
 
 end TensorEngine

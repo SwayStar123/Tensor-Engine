@@ -2,6 +2,24 @@
 - **Sinkhorn's column sensitivity proved (task 83, 2026-11-06).** gpt-6-pro's p19, in Lean on `Ops.sinkhorn`: the
   column sums' logit derivative is ≤ ε C ρ^(K−1) with C and ρ < 1 independent of n and K. claims.SINKHORN_COLUMN_SENSITIVITY
   closes the copy rule's open hypothesis (bounded logits remain stated).
+- **Generality audit 2 (task 88, 2026-11-06).** Eight areas audited for what is hardcoded, narrower than its theory
+  or resting on an avoidable assumption; ranked in `research/generality_audit.md`, with strict xfails
+  (`tests/test_generality_audit_*.py`) for every reproducible rank 1–2 item.
+  Decided (S-5): in the unit gauge every stored tensor is Θ(1) at all times; a weight with no init scale takes its
+  multiplier from its trained scale (audit group 9 implements it).
+- **Accumulated covariance α and fixed-β certificates (task 79 items 2 and 4, 2026-11-06).** At the weak force
+  `sde.schedule` reads α off the readout's executed filter evaluated at symbolic betas (`symbolic_betas`; lr =
+  (B/D)^((1+α)/2) for sign); fixed Lion, sign, unit-line `Dual`, exact-polar Muon and intermediate clocks derive under
+  a stated certificate; the quintic stays Undetermined.
+- **Monotone orthogonaliser option (task 79 item 5, 2026-11-06).** `Orthogonal(orthogonaliser=...)`: the shipped quintic
+  (not monotone, witness) or the exact polar factor (monotone); every Muon hook and the TP limit read it.
+- **Per-state grade records (task 79 item 1, 2026-11-06).** `output_homogeneity` / `damping_homogeneity` replaced by
+  each transform's step and damped quantities over its states (`grades.py`); `sde` derives its moment split and the
+  dominant-eps reading from them, Newton-Schulz recorded literally.
+- **Beta clocks (task 79 item 3, 2026-11-06).** A declared clock's gap order in D/B (`GapOrder`: fixed, fast, slow,
+  beyond, off horizon) is reported beside the declared memory class; a gap growing along the run is rejected, and a
+  clock outlasting the run is refused only on an uncorrected running second moment. The rendering stays linear in
+  1 - beta, a stated convention (claim `sde_beta_clock`: -log beta within 1/beta of 1 - beta; findings 2026-11-06).
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
   hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
   the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations
