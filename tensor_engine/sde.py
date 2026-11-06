@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from .assumptions import BATCH_COUPLED_STATISTICS, MOVING_BETA_STEP_BOUND, Choice, Stated
+from .assumptions import BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND, Choice, Stated
 from .calculus import (MemoryClass, MemoryClocks, Optimizer, ResponseScope, Transform, TransformRuleData,
                        transform_rule_data)
 from .claims import (SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
@@ -65,6 +65,8 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
     """Each trainable parameter's `schedule` at its exposure, under ``training`` (one scale, or one per parameter);
     ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); each carries
     `BATCH_COUPLED_STATISTICS` where the derivation states it."""
+    if IN_BATCH_SCORES in d.stated:
+        raise ValueError(f"batch and duration rules are not derived: {IN_BATCH_SCORES.statement}")
     exposures = parameter_exposures(d.graph)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
     result = {}

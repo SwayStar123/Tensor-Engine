@@ -126,10 +126,10 @@ class Gain(Primitive):
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        if "channel_axis" in op.attrs:
+        if "channel_axis" in op.attrs:            # one feature axis, at that executed axis
             shape = [1] * xs[0].dim()
             shape[op.attrs["channel_axis"]] = w.numel()
-            w = w.reshape(shape)
+            return torch_ops.gain(xs[0], w.reshape(shape))
         return torch_ops.gain(xs[0], aligned(op, w))
 
     def predict(self, op, xs, ctx):
