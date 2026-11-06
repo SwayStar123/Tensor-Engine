@@ -275,7 +275,7 @@ class LimitModel:
         self.init: dict[str, Scalar | None] = {}     # effective weight's init scale (multiplier folded in)
         for name, p in graph.params.items():
             r = rule_for(rules, name, p.trainable)
-            if not p.trainable:             # frozen: kept at its init, never stepped (`step`)
+            if r.lr is None:                # frozen or untrained: kept at its init, never stepped (`step`)
                 self.hyper[name] = Hyper(None, None, None, to_scalar(r.multiplier, self.ratios), betas)
             else:
                 lr = Scalar(base_lr) * to_scalar(r.lr, self.ratios)

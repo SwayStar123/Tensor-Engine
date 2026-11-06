@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 import math
 from typing import Callable, Iterable
 
-from . import provenance
+from . import provenance, rule_memo
 from .assumptions import ZERO_PRODUCTS, Assumptions, GradientScale, Propagation, Stated
 from .exponents import Mono, mono_max, ray_label, witness
 from .graph import Graph, Op
@@ -177,7 +177,27 @@ def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None
 def loss_ignored(graph: Graph) -> frozenset[str]:
     """Tensors the loss is invariant to whatever their values (`invariances`: `ANY`): their gradient is identically
     zero, by a cancellation (`cancelled`)."""
-    return frozenset(t for t, kinds in invariances(graph)[0].items() if ANY in kinds)
+    return rule_memo.once(("loss ignored", graph), graph, lambda: frozenset(
+        t for t, kinds in invariances(graph)[0].items() if ANY in kinds))
+
+
+def loss_read(graph: Graph) -> frozenset[str]:
+    """Parameters some forward path carries to the loss."""
+    upstream = {t.name for t in graph.loss_inputs}
+    for op in reversed(graph.ops):
+        if op.output.name in upstream:
+            upstream.update(t.name for t in op.inputs)
+    return frozenset(op.param.name for op in graph.ops if op.param is not None and op.output.name in upstream)
+
+
+def untrained(graph: Graph) -> frozenset[str]:
+    """Trainable parameters the loss reads (`loss_read`) whose every use gets no gradient (it passes a stop-gradient or
+    a tensor the loss ignores, `loss_ignored`): never stepped, they keep their init as a frozen one."""
+    def compute():
+        reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors, False), dict.fromkeys(graph.params, False),
+                                     ignored=loss_ignored(graph))
+        return frozenset(p for p in loss_read(graph) - reached if graph.params[p].trainable)
+    return rule_memo.once(("untrained", graph), graph, compute)
 
 
 def first_block_null(graph: Graph) -> frozenset[str]:
@@ -212,7 +232,8 @@ def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool], nu
                                                  pzero[op.param.name] if op.param else None)
         for t, flag in zip(op.inputs, flags):
             gzero[t.name] = gzero[t.name] and flag
-        if op.param is not None and param_zero is False and op.param.name not in null:
+        if (op.param is not None and param_zero is False and op.param.name not in null
+                and not op.attrs.get("parameter_detached")):        # a detached use passes the parameter no gradient
             live.add(op.param.name)
     return live, gzero
 
@@ -401,7 +422,7 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
     the rules' reference scales staying the derivation's."""
     graph = derivation.graph
     geometry = param_geometry(graph)
-    trained = [p for p, r in derivation.params.items() if r.param.trainable]      # not those the loss ignores
+    trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
     on = onset(graph, [p for p in trained if derivation.params[p].sigma is None], strict=False)
     scales, a = derivation.scales, derivation.assumptions
     read = reading or a

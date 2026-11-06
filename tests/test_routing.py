@@ -39,13 +39,14 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import UnitInit, parameterize
 from tensor_engine.assumptions import EXACT_CANCELLATION
 from tensor_engine.graph import Count, Reduction
-from tensor_engine.onset import cancelled, loss_ignored, onset, orders
+from tensor_engine.errors import DerivationError
+from tensor_engine.onset import cancelled, loss_ignored, onset, orders, untrained
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, moe_block,
-                                            route)
+                                            rebase_routes, route)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import crossover, torch_ops
 from experiments.release.coord import ERROR_RATE, fit_passes, low_side, row_law, slope_holds
@@ -168,8 +169,11 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
                   "adam_lr": adam["gate"].lr, "adam_eps": adam["gate"].eps, "sgd_lr": sgd["gate"].lr}
         assert engine == table
 
-    # Complete-μE disagrees when experts are fixed, but agrees on init/LR when they grow with width.
-    for adam, disagreements in ((fixed_adam, {"init_std"}), (fixed_topk_adam, set())):
+    # Complete-μE (weights renormalised over the active experts, `docs/papers/complete_mue.md`, its reference k >= 2)
+    # disagrees when experts are fixed, but agrees on init/LR when they grow with width.
+    _, normalised_adam = _derive(topk_moe(False, normalize=True, top=2), ADAM)
+    _, normalised_growing_adam = _derive(topk_moe(True, normalize=True, top=2), ADAM)
+    for adam, disagreements in ((normalised_adam, {"init_std"}), (normalised_growing_adam, set())):
         engine = {"init_std": adam["gate"].init_std, "multiplier": adam["gate"].multiplier, "adam_lr": adam["gate"].lr}
         assert engine.keys() == ref.COMPLETE_MUE_ROUTER.keys()
         for quantity, expected in ref.COMPLETE_MUE_ROUTER.items():
@@ -203,21 +207,50 @@ def _executed_score_gradient(experts: int, k: int, normalize: bool) -> float:
 def test_a_normalised_single_selection_gives_the_router_no_gradient(growing_experts, normalize, growing_topk):
     """One selected member at every size (k fixed at base 1) with weights renormalised over the selection: the weight
     s_e / s_e is the constant 1, so the router's gradient cancels exactly (executed: a rounding residue, `exact
-    cancellation`), for any number of experts; onset, the transient orders and the derivation agree, and the router gets
-    no rule. Unnormalised gates, or k growing, keep it trained."""
+    cancellation`), for any number of experts; onset, the transient orders and the derivation agree, and the router is
+    held at its init like a frozen parameter (it still selects). Unnormalised gates, or k growing, keep it trained."""
     graph = topk_moe(growing_experts, growing_topk=growing_topk, normalize=normalize)
     dead = normalize and not growing_topk
-    k = 2 if growing_topk else 1        # executed above the base: a growing k exceeds 1
-    for experts in (k, 4):              # k = N included: normalised weights over every member still vary
-        assert (_executed_score_gradient(experts, k, normalize) < 1e-12) is dead
+    top = 2 if growing_topk else 1      # executed above the base: a growing k exceeds 1
+    for experts in (top, 4):            # k = N included: normalised weights over every member still vary
+        assert (_executed_score_gradient(experts, top, normalize) < 1e-12) is dead
     on = onset(graph)
     assert ("gate" in on.unused) is dead and (on.update["gate"] is None) is dead
     assert ("gate" in cancelled(graph)) is dead and ({"gate", "scores"} <= loss_ignored(graph)) is dead
+    assert untrained(graph) == ({"gate"} if dead else set())
     d = derive_for(graph, ADAM)
-    assert ("gate" not in d.params) is dead and (d.grad["scores"] is None) is dead
-    assert ("parameter gate does not affect the loss" in d.issues) is dead
+    assert (d.params["gate"].mu is None) is dead and (d.params["gate"].grad is None) is dead
+    assert (d.grad["scores"] is None) is dead
+    assert ("parameter gate gets an identically zero gradient: held at its init (no step)" in d.issues) is dead
     assert (EXACT_CANCELLATION in d.param_stated["gate"]) is dead
-    assert all((orders(d, ADAM).at("tensor_grad", "scores", k) is None) is dead for k in (1, 2, 3))
+    assert all((orders(d, ADAM).at("tensor_grad", "scores", step) is None) is dead for step in (1, 2, 3))
+    rule = parameterize(d, ADAM)["gate"]
+    assert rule.init_std is not None and (rule.lr is None) is dead and (rule.eps is None) is dead
+
+
+def _rebased(graph, sizes):
+    """``graph`` with these reference sizes (by dim name) and its routes' exposures re-derived at them."""
+    g = copy.deepcopy(graph, {id(d): replace(d, base_size=sizes[n]) for n, d in graph.dims.items() if n in sizes})
+    rebase_routes(g, {})
+    return g
+
+
+def test_a_reference_k_of_one_leaves_the_router_untrained_where_k_does_not_grow():
+    """moe_block's k grows with granularity only: at its reference k = 2 the renormalised router is trained on every
+    ray; at a reference k = 1 it is untrained where only the experts grow (`Graph.along`) and trained where k grows, so
+    no single rule exists and derive refuses; a k growing on every axis from reference 1 derives with the issue that
+    the reference cannot tune the router."""
+    block = moe_block()
+    assert not untrained(block) and not untrained(block.along({"experts": F_(1)}))
+    assert derive_for(block, ADAM).params["W_router"].mu is not None
+    one = _rebased(block, {"experts": 1, "topk": 1})
+    assert untrained(one.along({"experts": F_(1)})) == {"W_router"} and not untrained(one)
+    with pytest.raises(DerivationError, match="where only experts grows"):
+        derive_for(one, ADAM)
+    issues = derive_for(topk_moe(True, growing_topk=True, normalize=True), ADAM).issues
+    assert any("k = 1 at the reference" in issue for issue in issues)
+    assert not any("k = 1 at the reference" in issue
+                   for issue in derive_for(topk_moe(True, growing_topk=True, normalize=True, top=2), ADAM).issues)
 
 
 def test_broadcast_backward_sums_the_members_at_init():
@@ -693,8 +726,8 @@ def test_derived_route_scale(normalize, alignment, scale):
     the scale must grow like k^(1/2) (HyperP's SqrtGate, DeepSeek's route_scale ~ sqrt(k) are this choice)."""
     g = Graph()
     vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
-    experts = g.dim("experts", base_size=1, topk=1, experts=1)
-    topk = g.dim("topk", base_size=1, topk=1)
+    experts = g.dim("experts", base_size=2, topk=1, experts=1)
+    topk = g.dim("topk", base_size=2, topk=1)    # reference k >= 2: a renormalised k = 1 has no router gradient
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")
     s = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
@@ -1038,9 +1071,9 @@ class MoE(nn.Module):
         return self.head(self.norm_f(h + out))
 
 
-def _trace(router, normalize=True):
+def _trace(router, normalize=True, k=2):
     from tensor_engine.frontend import trace
-    return trace(lambda width, experts: MoE(width, experts, router=router, normalize=normalize),
+    return trace(lambda width, experts: MoE(width, experts, k, router=router, normalize=normalize),
                  lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
                  axes={"width": (32, 64), "experts": (4, 8)})
 
@@ -1086,6 +1119,19 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
     d = derive_for(t.graph, ADAM)
     assert _along(d.forward[route_op.output.name], "experts") == (0 if normalize else -1)
     assert parameterize(d, ADAM)["w_down"].eps.get("experts") == (F_(-1, 2) if normalize else F_(-3, 2))
+
+
+@pytest.mark.parametrize("normalize", [True, False])
+def test_a_softmax_router_renormalised_at_top_one_is_held_at_its_init(normalize):
+    """Mixtral-style softmax then renormalised top-1: the weight is 1, so the router's gradient is identically zero;
+    the library path keeps it at its derived init with no optimizer group (it still selects, against the balancing
+    bias). Read raw (Switch), it trains."""
+    t = _trace("softmax", normalize, k=1)
+    rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
+    assert rules_["router.weight"].init_std is not None and (rules_["router.weight"].lr is None) is normalize
+    groups = t.param_groups(MoE(32, 4, 1, router="softmax", normalize=normalize), rules_, {"width": 32, "experts": 4},
+                            1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99))
+    assert ("router.weight" in {g["name"] for g in groups}) is not normalize
 
 
 def test_traced_param_groups_step_each_member():

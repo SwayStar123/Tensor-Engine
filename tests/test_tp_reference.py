@@ -307,7 +307,7 @@ def test_inconsistent_merge_bases_are_refused_up_front_naming_the_dims():
     assert limit_reference(d, {**base, "d_model": 32}, lr=0.02, **CHEAP).applicable
 
 
-def test_a_parameter_that_does_not_affect_the_loss_is_refused_naming_it():
+def test_a_parameter_that_does_not_reach_the_loss_is_refused_naming_it():
     """The derivation gives it no rule (an issue); the limit refuses it (`rule_for`), not with a KeyError."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
@@ -315,7 +315,7 @@ def test_a_parameter_that_does_not_affect_the_loss_is_refused_naming_it():
     g.linear(h, n, "W_dead")
     g.loss(g.linear(h, d_out, "W_out"))
     d = derive_for(g, ADAM)
-    assert "parameter W_dead does not affect the loss" in d.issues
+    assert "parameter W_dead does not reach the loss" in d.issues
     refusal = _refusal(d, {"in": 8, "hidden": 16, "out": 8})
     assert (refusal.kind, refusal.triage) == ("ValueError", UNSUPPORTED_OR_ERROR)
     with pytest.raises(ValueError) as shared:       # the one check `GraphModel` and the torch bridge share
