@@ -11,17 +11,6 @@ in `tests/test_generality_audit_<area>.py`.
 - **covers**: compressors (CSA / HCA), token merging, strided or set pooling; fuzzer A2 (task 77); Q-2.
 - **evidence**: `test_pool_upstream_gradient_does_not_shrink_with_the_block` (asserts the gradient exponent only).
 - **files**: `primitives/pool.py`, IR lineage.
-## A2-3
-- **narrow**: z = Wᵀ(W c) through a shared W, gainless norm, readout. c a graph input: SGD lr 1, wd 1, forward["Wt"] =
-  1. c = V1 x (V1 trained): lr n^-1/2, wd n^1/2, forward["Wt"] = n^-1/2. Torch check at the engine's init: z and ∇W
-  Θ(1), the executed output moves Θ(1) at lr 1 (lr n^-1/2 shrinks W's feature update as n^-1/2). Both graphs state
-  `vanishing Z-dot` and `own-row readout`; the trained one adds `random backward independence`, `backward alignment`.
-- **replacement**: undetermined cause; candidates (a) own-row (Gram) reading applied only when c is a graph input, (b)
-  the added backward-independence / alignment readings, (c) Z-dot not decided from provenance (`transposes`, `zdot`).
-  Group 2 decides.
-- **covers**: any trained-input weight reused transposed (tied embedding-style round trips, tied autoencoders).
-- **evidence**: `test_gram_roundtrip_on_a_trained_input_keeps_ws_rule`.
-- **files**: `primitives/linear.py:193`, `provenance.py:231-235`, `assumptions.py` (`VANISHING_Z_DOT`).
 ## P-2
 - **narrow**: `delta_rule.py:312` defaults `memory=ONE` (fixed); with no decay and `erase=False` (unnormalised causal
   linear attention) S_t sums every s <= t, so the memory is the sequence. W_v loses seq^-1 (gets n^-1/2 not seq^-1
