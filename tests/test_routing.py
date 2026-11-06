@@ -428,15 +428,17 @@ def test_locally_constant_selection_weights_give_the_router_a_zero_gradient(top,
                                                                             executed):
     """Normalised weights over a fixed selection vary on a (k - 1)-simplex: where k is one member at every size they
     are locally constant, the scores' gradient is identically zero and the router is invariant
-    (`onset.invariant_params`), only locally (a finite change re-selects: not ``finite``); the derivation still sizes
-    its lr and the route says so (an issue). Executed, its gradient is 0 up to rounding (float64: ~1e-16 of its
+    (`onset.invariant_params`), only locally (a finite change re-selects: not ``finite``); its coefficients are reported
+    not derived. Executed, its gradient is 0 up to rounding (float64: ~1e-16 of its
     terms) exactly where the structure says so, and not elsewhere."""
     from tensor_engine.onset import invariant_params
     graph = _top_router(top, normalize, readout)
     assert ("router" in invariant_params(graph)) == ignored
     assert "router" not in invariant_params(graph, finite=True)
-    # the route's own structure: an auxiliary readout reaches the router otherwise
-    assert any("identically zero" in issue for issue in derive_for(graph, ADAM).issues) == (ignored or readout)
+    # the parameter's own: not derived (lint reports it), until the derivation stops stepping it (task 77)
+    from tensor_engine.assumptions import NotDerived
+    flagged = [i.params for i in derive_for(graph, ADAM).issues if isinstance(i, NotDerived) and "identically" in i]
+    assert flagged == ([("router",)] if ignored else [])
     torch.manual_seed(0)
     x, router = torch.randn(64, 16, dtype=torch.float64), torch.randn(16, 8, dtype=torch.float64, requires_grad=True)
     values = torch.einsum("pd,edf->pef", x, torch.randn(8, 16, 16, dtype=torch.float64))

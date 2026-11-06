@@ -319,14 +319,6 @@ class Route(Primitive):
     def rescaling(self, op):
         return rescaled(op, {1: 1})        # linear in the values; the scores pinned (a balancing bias may select)
 
-    def issues(self, op):
-        if not (op.attrs["normalize"] and selection_constant(op)):
-            return ()
-        return (f"{op.output.name}: normalised weights over one selected member are 1, so no gradient reaches its "
-                "scores through it (identically zero); a parameter the loss reaches only so (`onset.invariant_params`) "
-                "still gets a derived lr and weight decay: no gradient drives it, but decoupled weight decay still "
-                "shrinks it, a finite change that can re-select",)
-
     def invariance(self, op, out, copies):
         # a small change keeps the selection: a per-position factor on the scores leaves normalised weights
         # s_e / sum s unchanged and scales unnormalised ones (so the output), one on the values scales the output.
