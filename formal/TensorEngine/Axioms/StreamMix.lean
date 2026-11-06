@@ -29,5 +29,9 @@ namespace TensorEngine
 #print axioms hyper_depth_bound_scaling_holds
 #print axioms hyper_depth_sum_coherent_identity_holds
 #print axioms hyper_depth_sum_coherent_scaling_holds
+#print axioms sinkhorn_cross_ratio_invariant
+#print axioms sinkhorn_eps_step_hasDerivAt
+#print axioms sinkhorn_round_osc
+#print axioms sinkhorn_step_weighted_contraction
 
 end TensorEngine
