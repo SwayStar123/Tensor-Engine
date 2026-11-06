@@ -9,27 +9,34 @@ from tensor_engine.model_zoo.models import deep_transformer
 from tests import references as ref
 from .patching import patch_depth_coherence
 
-# Table 1's unembedding cells are in CompleteP's output-multiplier gauge, the engine's multiplier-free one: they agree
-# once the multiplier is folded into the cell (`GAUGE_SIGN`: init and lr scale with it, eps against it).
-GAUGE_SIGN = {"init_std": 1, "lr": 1, "eps": -1}
+BIASES = ("b_q", "b_k", "b_v", "b_o", "b_up", "b_down")
 
 
-def check(d, claims):
-    """Adam's rules against the paper's cells (`references.COMPLETEP_ALPHA_*`); a cell the paper has none for (norm and
-    bias epsilons, QK norms, the final norm's epsilon, bias init) is the derivation's own: lr from the update scale mu,
-    eps from the gradient scale it tracks, init from the derived weight scale (None: zero init)."""
+def regression_pins(alpha):
+    """Cells no paper states, fixed by theory: biases start at zero; QK norms are hidden norms (init 1, lr L^(alpha-1):
+    Complete(d)P has an eps row for them but no lr row)."""
+    pins = {(name, "init_std"): None for name in BIASES}
+    for name in ("q_norm", "k_norm"):
+        pins[(name, "init_std")] = Mono()
+        pins[(name, "lr")] = Mono.of(depth=alpha - 1)
+    return pins
+
+
+def check(d, alpha, completep, vector_eps):
+    """Adam's rules against CompleteP's cells (an unembedding in the claim's multiplier gauge) and Complete(d)P's vector
+    eps cells (a recorded disagreement at its pinned engine value); every other cell is a regression pin."""
     rules = parameterize(d, ADAM)
-    for name, r in rules.items():
-        for quantity, sign in GAUGE_SIGN.items():
-            got = getattr(r, quantity)
-            if (name, quantity) not in claims:
-                own = {"init_std": d.params[name].sigma, "lr": d.params[name].mu, "eps": d.params[name].grad}[quantity]
-                assert got == own, f"{name}/{quantity}: engine {got}, derived {own}"
-            elif name == "unembed":
-                shift = sign * claims[(name, "multiplier")]
-                assert got + sign * r.multiplier == claims[(name, quantity)] + shift, quantity
+    claims = {**completep, **getattr(ref, vector_eps)}
+    pins = regression_pins(alpha)
+    for name, rule in rules.items():
+        for quantity in ref.GAUGE_SIGN:
+            key = (name, quantity)
+            if key in claims and (name, "multiplier") in claims:
+                got, expected = ref.in_claim_gauge(rule, claims, name, quantity), claims[key]
             else:
-                assert got == claims[(name, quantity)], f"{name}/{quantity}: engine {got}, paper {claims[(name, quantity)]}"
+                got = getattr(rule, quantity)
+                expected = ref.DISAGREEMENT_ENGINE_VALUES.get((vector_eps, *key), claims.get(key, pins.get(key)))
+            assert got == expected, f"{name}/{quantity}: engine {got}, expected {expected}"
 
 
 def test_free_branch_scale_derives_complete_p():
@@ -37,14 +44,14 @@ def test_free_branch_scale_derives_complete_p():
     d = derive(deep_transformer(biases=True), init_independent_of=("depth",))
     assert d.issues == [] and d.lazy() == {}
     assert d.factors["res_attn"] == d.factors["res_mlp"] == ref.COMPLETEP_BRANCH_SCALE[Fraction(1)]
-    check(d, ref.COMPLETEP_ALPHA_ONE)
+    check(d, Fraction(1), ref.COMPLETEP_ALPHA_ONE, "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE")
 
 
 def test_imposed_alpha_half_gives_depth_mup_and_lazy_blocks():
     """alpha = 1/2 is stable and matches Complete(d)P's alpha=1/2 rules, but every block is lazy (CompleteP D3)."""
     d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), init_independent_of=("depth",))
     assert d.issues == []
-    check(d, ref.COMPLETEP_ALPHA_HALF)
+    check(d, Fraction(1, 2), ref.COMPLETEP_ALPHA_HALF, "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF")
     lazy = d.lazy()
     assert set(lazy) >= {"W_q", "W_up", "act", "W_down", "attn"}
     assert all(v == Mono.of(depth="-1/2") for v in lazy.values())

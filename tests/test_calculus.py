@@ -79,12 +79,15 @@ def test_every_damped_transform_states_its_below_damping_degree():
 
 
 def test_soap_spread_interpolates_from_the_rank_one_rule_to_adams():
-    """spread 0: Qiu et al.'s SOAP; spread 1: Adam's rules exactly; in between the hidden lr is the linear blend of the
-    two papers' cells in the exponent (`QIU_WIDTH`); per-side spreads act through their mean."""
+    """Endpoints from the paper (`QIU_WIDTH`): spread 0 its SOAP cell, spread 1 Adam's. In between, the linear blend of
+    the two cells and per-side spreads acting through their mean are the engine's own behaviour."""
     graph = mlp(biases=False)
     adam = parameterize(derive_for(graph, ADAM), ADAM)
     soap, adam_claim = (ref.QIU_WIDTH[name][("hidden", "lr")] for name in ("SOAP_BOTH", "ADAM"))
-    blend = lambda spread: soap * (1 - spread) + adam_claim * spread  # noqa: E731
+
+    def blend(spread):
+        return soap * (1 - spread) + adam_claim * spread
+
     for spread in (Fraction(0), Fraction(2, 3), Fraction(1)):
         opt = Chain(Rotated(True, True, rank="one", spread=spread), "soap")
         rules = parameterize(derive_for(graph, opt), opt)
@@ -135,8 +138,7 @@ QIU_OPTIMIZERS = {
 
 @pytest.mark.parametrize("name", sorted(ref.QIU_WIDTH))
 def test_width_rules_match_qiu_et_al_table(name):
-    """Qiu et al. 2025's lr and eps per layer (`references.QIU_WIDTH`, unblocked and fixed-size blocks); a damping eps
-    the paper gives none for (SGD) is absent."""
+    """Qiu et al.'s lr and eps per layer (`QIU_WIDTH`); SGD has no eps."""
     opt = QIU_OPTIMIZERS[name]
     rules = parameterize(derive_for(mlp(biases=False), opt), opt)
     claims = ref.QIU_WIDTH[name]
@@ -146,7 +148,7 @@ def test_width_rules_match_qiu_et_al_table(name):
 
 
 def test_depth_rules_match_qiu_et_al_appendix_c():
-    """Blocks' gradients ~ 1/L (`references.QIU_DEPTH`): the depth part of the lr and eps of every block weight."""
+    """The depth part of lr and eps of every block weight (`QIU_DEPTH`)."""
     graph = deep_transformer()
     for name in dict.fromkeys(optimizer for optimizer, _ in ref.QIU_DEPTH):
         opt = QIU_OPTIMIZERS[name]
@@ -158,9 +160,8 @@ def test_depth_rules_match_qiu_et_al_appendix_c():
 
 
 def test_optimizers_outside_the_paper_follow_their_transform_against_adam():
-    """Lion, Adam-mini and Adafactor have no cell in Qiu et al.'s table: each is Adam's lr; eps is Adam's for Adam-mini
-    (the block's root mean square), none for the undamped Lion, and Adam's times the power of g that Adafactor's eps1 is
-    added to (g^2)."""
+    """No paper cell: all three have Adam's lr; eps is Adam's (Adam-mini), none (undamped Lion), or Adam's times the
+    power of g it is added to (Adafactor, g^2)."""
     graph = mlp(biases=False)
     adam, lion, mini, adafactor = (parameterize(derive_for(graph, o), o) for o in (ADAM, LION, ADAM_MINI, ADAFACTOR))
     for w in MATRICES:

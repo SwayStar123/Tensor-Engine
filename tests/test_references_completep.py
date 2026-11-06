@@ -111,12 +111,18 @@ def concrete_completep_rules(alpha):
     return traced, derivation, parameterize(derivation, ADAM)
 
 
-def check_claim(reference_name, name, quantity, got, claimed):
-    """The engine's value is the paper's, or differs from it with a stated reason (`KNOWN_DISAGREEMENTS`)."""
+def check_claim(reference_name, name, quantity, rules, claims):
+    """The engine's cell is the paper's (an unembedding cell in the multiplier gauge), or a recorded disagreement
+    with its reason that pins the engine's value: lr * wd constant for a decay, else `DISAGREEMENT_ENGINE_VALUES`."""
     key = (reference_name, name, quantity)
-    if key in ref.KNOWN_DISAGREEMENTS:
+    rule, claimed = rules[name], claims[(name, quantity)]
+    got = getattr(rule, quantity)
+    if quantity in ref.GAUGE_SIGN and (name, "multiplier") in claims:
+        assert ref.in_claim_gauge(rule, claims, name, quantity) == claimed, key
+    elif key in ref.KNOWN_DISAGREEMENTS:
         assert got != claimed, f"{key} now agrees; remove its disagreement"
         assert ref.KNOWN_DISAGREEMENTS[key].strip(), f"{key}: no stated reason"
+        assert got == (-rule.lr if quantity == "weight_decay" else ref.DISAGREEMENT_ENGINE_VALUES[key]), key
     else:
         assert got == claimed, f"{key}: engine {got}, paper {claimed}"
 
@@ -141,8 +147,8 @@ def test_completep_adam_columns(alpha, branch_scale, reference_name):
     }
     assert residual_scales["res_attn"] == ref.COMPLETEP_BRANCH_SCALE[alpha]
     assert residual_scales["res_mlp"] == ref.COMPLETEP_BRANCH_SCALE[alpha]
-    for (name, quantity), claimed in claims.items():
-        check_claim(reference_name, name, quantity, getattr(rules[name], quantity), claimed)
+    for name, quantity in claims:
+        check_claim(reference_name, name, quantity, rules, claims)
 
     # CompleteP has no QK-norm cells and makes no norm/bias epsilon or non-hidden decay claim.
     for name in ("q_norm", "k_norm"):
@@ -191,8 +197,9 @@ def test_traced_concrete_completep_matches_table_one_with_recorded_disagreements
         assert scale is not None and scale.kind == "scale"
         assert scale.attrs["factor"] == ref.COMPLETEP_BRANCH_SCALE[alpha]
 
-    for (name, quantity), claimed in claims.items():
-        check_claim(reference_name, name, quantity, getattr(rules[CONCRETE_NAMES[name]], quantity), claimed)
+    concrete = {name: rules[concrete_name] for name, concrete_name in CONCRETE_NAMES.items()}
+    for name, quantity in claims:
+        check_claim(reference_name, name, quantity, concrete, claims)
 
 
 def completep_graph():

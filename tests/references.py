@@ -10,6 +10,7 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from tensor_engine import Mono, Undetermined
+from tensor_engine.exponents import mono_min
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 ONE = Mono()
@@ -216,6 +217,45 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
     "after its Jan 2026 epsilon fix) gives ln_f eps/m_N, agreeing with the engine; Complete(d)P's "
     "code is not public. Likely a table error in Complete(d)P."
 )
+
+
+# Complete(d)P Table 1 (`docs/papers/complete_d_p.md`, [tab:47-50]), eps of the hidden biases and norms (width and depth),
+# the QK norms (depth only) and the final norm ("output weights/biases/norms", width-free), on the transformer zoo's names.
+_HIDDEN_VECTORS = ("b_q", "b_k", "b_v", "b_o", "b_up", "b_down", "ln_attn", "ln_mlp")
+
+
+def _complete_d_p_vector_eps(alpha):
+    claims = {(name, "eps"): n(-1) + Mono.of(depth=-alpha) for name in _HIDDEN_VECTORS}
+    claims.update({(name, "eps"): Mono.of(depth=-alpha) for name in ("q_norm", "k_norm")})
+    claims[("ln_f", "eps")] = ONE
+    return claims
+
+
+COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF = _complete_d_p_vector_eps(Fraction(1, 2))
+COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE = _complete_d_p_vector_eps(Fraction(1))
+for _reference in ("COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE"):
+    KNOWN_DISAGREEMENTS[(_reference, "ln_f", "eps")] = KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")]
+
+# The engine's value at each CompleteP disagreement that is not a gauge fold (an unembedding cell agrees once the
+# multiplier is folded in) or lr * wd constant (a weight decay): pinned with the reason, so a disagreement pins both sides.
+DISAGREEMENT_ENGINE_VALUES = {
+    **{(reference, "unembed", "multiplier"): ONE for reference in ("COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE")},
+    **{(reference, name, "eps"): Mono.of(depth=depth, width=-2)
+       for reference, depth in (("COMPLETEP_ALPHA_HALF", "-1/2"), ("COMPLETEP_ALPHA_ONE", -1)) for name in ("W_q", "W_k")},
+    **{("COMPLETEP_ALPHA_HALF", name, "lr"): mono_min((Mono.of(depth="-1/2"), n(-1))) for name in ("W_q", "W_k")},
+    **{("COMPLETEP_ALPHA_HALF", name, "lr"): mono_min((Mono.of(depth="-1/2", width=1), ONE)) for name in ("b_q", "b_k")},
+    **{(reference, "ln_f", "eps"): n(-1)
+       for reference in ("COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE")},
+}
+
+# CompleteP states the unembedding in an output-multiplier gauge, the engine's is multiplier-free: a cell agrees once the
+# multiplier is folded in (init and lr scale with it, eps against it).
+GAUGE_SIGN = {"init_std": 1, "lr": 1, "eps": -1}
+
+
+def in_claim_gauge(rule, claims, name, quantity):
+    """The engine's value of `quantity` moved into the gauge of `name`'s multiplier cell in `claims`."""
+    return getattr(rule, quantity) + GAUGE_SIGN[quantity] * (rule.multiplier - claims[(name, "multiplier")])
 
 # Complete(d)P Table 1 (`docs/papers/complete_d_p.md`, §4.1, [tab:39-44]), batch-size (m_B) and token (m_D)
 # factors applied to every AdamW group. SGD's linear rule is prior work (Krizhevsky 2014;
@@ -434,10 +474,9 @@ def _cells(lr, eps=None):
             for role, value in zip(roles, values)}
 
 
-# Qiu et al. (`docs/papers/precond_transfer.md`, Table `tab:mup-eps` [L:760-771]; SGD [L:830]): lr and damping eps per
-# layer, width only (L = 1 outside residual blocks, batch one). Adam is the SOAP column at e_L = e_R = 0 (the caption's
-# 0-1 indicators). Unblocked: b = d, n_blk = 1; blocked at b = 1: n_blk = d_in d_out. Exponents over the roles' fans
-# (input d_in = 1, output d_out = 1).
+# Qiu et al. (`docs/papers/precond_transfer.md`, `tab:mup-eps` [L:760-771], SGD [L:830]): lr and eps per layer, width
+# only. Adam is the SOAP column at e_L = e_R = 0 (the caption's 0-1 indicators). Unblocked: b = d, n_blk = 1; blocked:
+# b = 1, n_blk = d_in d_out. Input d_in = 1, output d_out = 1.
 QIU_WIDTH = {
     "SGD": _cells((n(1), ONE, n(-1))),
     "ADAM": _cells((ONE, n(-1), n(-1)), (n(-1), n(-1), ONE)),
@@ -450,7 +489,7 @@ QIU_WIDTH = {
     "SHAMPOO_HALF_BLOCKED": _cells((n(-1), n(-2), n(-1)), (n(-2), n(-2), ONE)),
     "SOAP_BOTH_BLOCKED": _cells((ONE, n(-1), n(-1)), (n(-1), n(-1), ONE)),
 }
-# The depth part of the same cells with L the block count (Appendix C [L:1586-1671]).
+# The depth part of the same cells, L the block count (`tab:mup-eps` [L:760-771]; Appendix C [L:1586-1671]).
 QIU_DEPTH = {
     (optimizer, quantity): Mono.of(depth=exponent)
     for optimizer, lr, eps in (("ADAM", 0, -1), ("MUON", 0, -1), ("SOAP_BOTH", 0, -1), ("SHAMPOO_QUARTER", 0, -2),
@@ -602,7 +641,7 @@ PAPER_CLAIM_RECORDS = {
     name: globals()[name] for name in (
         "TP5_TABLE3", "COMPLETE_D_P_EPS", "COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE",
         "COMPLETEP_BRANCH_SCALE", "U_MUP", "MUON_SPECTRAL", "COMPLETE_D_P_TRANSFORMER",
-        "COMPLETE_D_P_SCHEDULE", "SCG_BATCH", "POWER_LINES_ADAMW", "MUP_MOE_ROUTER_FIXED",
+        "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE", "COMPLETE_D_P_SCHEDULE", "SCG_BATCH", "POWER_LINES_ADAMW", "MUP_MOE_ROUTER_FIXED",
         "COMPLETE_MUE_ROUTER", "MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III",
         "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
         "MOONLIGHT_MUON", "JORDAN_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS",
@@ -675,7 +714,7 @@ _CP_ROWS = {
 # Complete(d)P table lines; cell 2 is mu-P, 3 Complete(d)P, 4 the batch/token factor.
 _CDP_ROWS = {
     "emb_init": 33, "hidden_init": 34, "unemb_init": 37, "emb_lr": 40, "hidden_lr": 41, "norm_lr": 42,
-    "unemb_ln_lr": 43, "unemb_lr": 44, "hidden_eps": 47, "emb_eps": 49, "out_eps": 50, "wd": 53, "beta1": 58,
+    "unemb_ln_lr": 43, "unemb_lr": 44, "hidden_eps": 47, "qk_eps": 48, "emb_eps": 49, "out_eps": 50, "wd": 53, "beta1": 58,
     "beta2": 59, "steps": 61,
 }
 # TP5 Table 3 rows and the column of each role in them.
@@ -741,6 +780,13 @@ def _complete_d_p_transformer_sources():
     return sources
 
 
+def _complete_d_p_vector_eps_sources(alpha):
+    bind = ((r"\alpha", alpha),)
+    rows = {name: "hidden_eps" for name in _HIDDEN_VECTORS}
+    rows.update({"q_norm": "qk_eps", "k_norm": "qk_eps", "ln_f": "out_eps"})
+    return {(name, "eps"): Source(_CDP, f"tab:{_CDP_ROWS[row]}", 3, bind=bind) for name, row in rows.items()}
+
+
 def _mssp_sources(column, bind, init_term=None):
     # bind maps M and L onto recorded axes.
     return {
@@ -771,7 +817,7 @@ _NGPT_TERMS = {
 }
 
 
-# Table `tab:mup-eps` columns (cell of the joined row: 1 Shampoo, 2 SOAP, 3 Muon) with the (e_L, e_R) each record reads at.
+# `tab:mup-eps` cell of each record (1 Shampoo, 2 SOAP, 3 Muon; column 2 at e = 0 is Adam) and its (e_L, e_R).
 _QIU_COLUMNS = {
     "ADAM": (2, 0, 0), "MUON": (3, 0, 0), "SHAMPOO_QUARTER": (1, "1/4", "1/4"), "SHAMPOO_HALF": (1, "1/2", "1/2"),
     "SOAP_BOTH": (2, 1, 1), "SOAP_LEFT": (2, 1, 0), "SHAMPOO_QUARTER_BLOCKED": (1, "1/4", "1/4"),
@@ -864,6 +910,8 @@ PAPER_CLAIM_EVIDENCE = {
         # QK norms: no mu-P cell (NA); the depth-only Complete(d)P cell, read at fixed m_L (alpha then does not matter)
         ("q_norm0", "adam_eps"): Source(_CDP, "tab:48", 3, bind=(("m_L", None), (r"\alpha", Fraction(1)))),
     },
+    "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF": _complete_d_p_vector_eps_sources(Fraction(1, 2)),
+    "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE": _complete_d_p_vector_eps_sources(Fraction(1)),
     "COMPLETE_D_P_SCHEDULE": {
         "lr": _cdp("emb_lr", 4),
         "weight_decay": _cdp("wd", 4),
