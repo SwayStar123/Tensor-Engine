@@ -3828,8 +3828,6 @@ def _reach(d: Derivation, axis: str) -> dict:
             if hopped is not None:
                 raised, grown = hopped
                 diverging = False
-                if grown:
-                    d.stated = tuple(dict.fromkeys(d.stated + (crossover.CYCLE_RATE,)))
         for key, slope in base.items():
             if failed:
                 reached = (crossover.Reach(c, crossover.MIXED, None, "; ".join(failed))
@@ -3838,6 +3836,7 @@ def _reach(d: Derivation, axis: str) -> dict:
                 reached = crossover.reach(c, slope, lowered[key], raised[key], far[key], diverging)
                 if reached is not None and reached.coefficient is not None and key in grown:
                     reached = replace(reached, cycle=True)
+                    d.stated = tuple(dict.fromkeys(d.stated + (crossover.CYCLE_RATE,)))
             if reached is not None:
                 out.setdefault(key, []).append(reached)
     return {key: tuple(found) for key, found in out.items()}

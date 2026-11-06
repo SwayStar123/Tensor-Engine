@@ -386,6 +386,6 @@ def test_periodic_rates_find_no_period_for_irregular_rows():
     assert solve._periodic_rates(flipping, {"a": 0}) is None
     no_base = solve._periodic_rates([{"a": n} for n in range(14)], {"a": None})
     assert no_base == ({"a": 13}, {"a"})
-    target = _stream_derivation()[1]["delta", "res"][0].crossover
+    target = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     reached = reach(target, None, None, no_base[0]["a"], None)
     assert reached.direction == MIXED and "under some probes of the claim and not under others" in reached.why

@@ -646,7 +646,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   convention but make the verdict independent of it): a raised probe that lifts a cycle of gain 1 at the derived fixed
   point (DeepSeek's hc mixers: the mixing's change acting on the stream's own change) has no fixed point; it is hopped
   from the derived one and records a row's growth per hop (`crossover.CYCLE_RATE`, a labelled convention). Such a row
-  sums the paths through the cycle k = 0, 1, ... times, path k reading the claim with coefficient k mu, with weights
+  sums the paths through the cycle k = 0, 1, ... times, path k reading the claim with coefficient kμ, with weights
   (the cycle's O(1) constant) not derived, so no single power law describes it and no structure bounds its effective
   power: it is undetermined. Copy deviations that run out of sweeps unsettle the derivation (they capped silently at
   200). `coord.py --skip-conformance` runs a CPU check without module_conformance (refused for the gate): no check

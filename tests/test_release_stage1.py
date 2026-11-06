@@ -556,8 +556,8 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_undetermined():
                    np.random.default_rng(0))
     assert row["passed"] is False and "gain-1 cycles" in row["undetermined"]
     assert crossover.CYCLE_RATE.name in row["stated"]
-    _, reasons = seed_count([{**row, "arm": "mup", "reported": False}])
-    assert any(row["undetermined"] in reason and "gain-1 cycles" in reason for reason in reasons)
+    count, reasons = seed_count([{**row, "arm": "mup", "reported": False}])
+    assert count is None and any(row["undetermined"] in reason and "gain-1 cycles" in reason for reason in reasons)
 
 
 @pytest.mark.parametrize("widths", [GATE_WIDTHS, GATE_WIDTHS[:3]])
