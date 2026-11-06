@@ -8,12 +8,8 @@ import Mathlib.Topology.CompactOpen
 /-!
 # Functional random-readout composition
 
-This file proves the deterministic continuous-mapping core of Theorem 3.1.  The requested
-in-law theorem is not included: Mathlib currently has no Slutsky theorem for random elements
-of compact-open function spaces, and developing the required probability-measure machinery is
-substantially beyond this leaf result.  Instead, `tendsto_causalExecution` is the strongest
-topological (hence directly usable by any future continuous-mapping theorem) version: a finite
-causal chain of locally-uniformly convergent readout fields converges locally uniformly.
+This file proves the deterministic continuous-mapping core of Theorem 3.1.  Its probabilistic
+consequences are proved in `CompositionProb`.
 
 The state `V` contains all readouts already produced.  Thus stage `r` can only inspect the state
 handed to it by stages `< r`; `causalExecution` makes that ordering explicit.  Taking
@@ -61,12 +57,5 @@ theorem tendsto_causalExecution {ι : Type*} {l : Filter ι}
   | zero => exact hZ₀
   | succ r ihr =>
       exact continuous_evaluateAlong.continuousAt.tendsto.comp ((hT r).prodMk_nhds ihr)
-
-omit [LocallyCompactSpace H] [LocallyCompactSpace V] in
-/-- A one-stage constant chain witnesses that the convergence hypotheses are inhabited. -/
-theorem causalExecution_constant_witness (T : ℕ → C(H × V, V)) (Z₀ : C(H, V)) (r : ℕ) :
-    Tendsto (fun _ : ℕ ↦ causalExecution T Z₀ r) atTop
-      (𝓝 (causalExecution T Z₀ r)) := by
-  exact tendsto_const_nhds
 
 end TensorEngine.Readouts
