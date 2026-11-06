@@ -580,7 +580,7 @@ class Tape:
             out.add_term(exponent + sum_power(power, zero_mean=False), array * coef, parity, origin,
                          dependencies=dependencies)
             return
-        resolved = self.resolution.resolved(name, array, second, terms)
+        resolved = self.resolution.resolved("tensor", name, array, second, terms)
         if bool(resolved.any()):
             out.add_term(exponent + sum_power(power, zero_mean=False), array * resolved * coef, parity, origin,
                          dependencies=dependencies)

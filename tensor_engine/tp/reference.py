@@ -20,7 +20,7 @@ from ..solve import derive_for
 from ..torch_ops import ENCODINGS
 from ..validate import at_measurement
 from . import BASE_EPS
-from .compare import Row, compare, rank_regime_mismatches
+from .compare import OPEN_KINDS, Row, compare, rank_regime_mismatches
 from .program import transform_of
 from .tape import check_regroups
 
@@ -62,9 +62,9 @@ class Reference:
         return [r for r in self.rows if r.kind == "real"]
 
     @property
-    def nondegenerate(self) -> list[Row]:
-        """Open rows: TP smaller where the engine states a mean the run cannot resolve (`compare._nondegeneracy`)."""
-        return [r for r in self.rows if r.kind == "nondegeneracy"]
+    def open(self) -> list[Row]:
+        """Rows neither confirmed nor refuted (`compare.OPEN_KINDS`)."""
+        return [r for r in self.rows if r.kind in OPEN_KINDS]
 
 
 def has_limit_rule(kind: str) -> bool:

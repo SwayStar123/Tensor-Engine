@@ -129,7 +129,7 @@ def test_clt_derivation_survives_reverse_and_sum_paths():
 
     class Resolved:
         @staticmethod
-        def resolved(name, total, second, terms):
+        def resolved(kind, name, total, second, terms):
             return torch.ones_like(total, dtype=torch.bool)
 
     scalar = Node(Series.of(torch.tensor(1.0, dtype=torch.float64)), (), (), "scalar")
@@ -140,7 +140,7 @@ def test_clt_derivation_survives_reverse_and_sum_paths():
 
     class Unresolved:
         @staticmethod
-        def resolved(name, total, second, terms):
+        def resolved(kind, name, total, second, terms):
             return torch.zeros_like(total, dtype=torch.bool)
 
     tape = Tape(layout, resolution=Unresolved())

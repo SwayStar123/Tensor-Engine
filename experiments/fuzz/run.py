@@ -29,7 +29,7 @@ import torch
 from experiments.tp_engine_check import base_lr
 from tensor_engine import derive_in_limit_regime, limit_reference
 from tensor_engine.primitives import KINDS
-from tensor_engine.tp.compare import rank_regime_mismatches
+from tensor_engine.tp.compare import OPEN_KINDS, rank_regime_mismatches
 
 from . import gate
 from .graphs import (INIT_INDEPENDENT_OF, OPTIMIZERS, SWEEP_OPTIMIZERS, Recipe, axes, build, check, failure,
@@ -476,7 +476,7 @@ def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -
     for r in records:
         for t in r["tp"]:
             for row in t.get("rows", []):
-                if row["kind"] == "nondegeneracy":
+                if row["kind"] in OPEN_KINDS:
                     tp_open.append({"seed": r["seed"], "optimizer": t["optimizer"], "quantity": row["quantity"],
                                     "name": row["name"], "step": row["step"], "engine": row["engine"],
                                     "tp": row["tp"], "note": row["note"]})
@@ -576,7 +576,8 @@ def _tp_text(s: dict) -> list[str]:
         lines.append(f"  {key}: x{len(rows)} in seeds {sorted({r['seed'] for r in rows})}")
         lines += [f"    seed {r['seed']} {r['name']} step {r['step']}: {r['verdict'][:160]}; gate {r['gate']}"
                   for r in rows[:2]]
-    lines.append(f"TP open nondegeneracy rows (a stated mean below the limit's floor): {len(s['tp_open'])}")
+    lines.append(f"TP open rows (a stated mean below the limit's floor; an init forward checked from above only): "
+                 f"{len(s['tp_open'])}")
     lines += [f"  seed {r['seed']} {r['optimizer']} {r['quantity']} {r['name']} step {r['step']} engine {r['engine']} "
               f"TP {r['tp']}: {r['note']}" for r in s["tp_open"]]
     return lines
