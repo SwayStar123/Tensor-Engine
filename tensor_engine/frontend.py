@@ -51,6 +51,7 @@ import torch.nn.functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.nn.modules.batchnorm import _BatchNorm
 from torch.nn.utils import parametrize
+from torch.utils._python_dispatch import TorchDispatchMode
 
 
 @dataclass(frozen=True)
@@ -72,7 +73,7 @@ from .errors import FrontendError
 from .exponents import ONE, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, IN_PLACE_OPERATORS,
-                     VALUE_FREE, identity_root, node_argument, op_key, overwritten, size_read)
+                     VALUE_FREE, identity_root, node_argument, op_key, overwritten, size_read, storages)
 from .graph import Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
@@ -84,7 +85,6 @@ from .primitives.offset import selected_table, slot_rows, table_axes
 from .primitives.rope import ROPE_BASE
 from .primitives.stop_gradient import StopGradient
 from .sde import B
-from .stale_reads import refuse_stale_reads
 from .topk_dispatch import canonical_routes
 from .torch_bridge import param_groups
 
@@ -426,13 +426,31 @@ def _validate_gqa_heads(name: str, query: int, key: int, value: int) -> None:
                             f"key/value heads, got {query} and {key}")
 
 
+class _Written(TorchDispatchMode):
+    """The storages the aten ops run under it write in place (schema arguments marked ``a!``: ``add_``'s self,
+    ``out=``)."""
+
+    def __init__(self):
+        super().__init__()
+        self.storages = set()
+
+    def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+        kwargs = kwargs or {}
+        for i, argument in enumerate(func._schema.arguments):
+            if argument.alias_info is not None and argument.alias_info.is_write:
+                self.storages |= storages(args[i] if i < len(args) else kwargs.get(argument.name))
+        return func(*args, **kwargs)
+
+
 class _Recorder(fx.Interpreter):
-    """Runs a traced module and keeps every node's output, and (until `restore`) each table an embedding lookup with
-    ``max_norm`` renormalises in place as it was before the run."""
+    """Runs a traced module and keeps every node's output, notes in each node's ``meta["writes"]`` the storages of
+    earlier nodes' values it writes in place (`fx_ops.overwritten`), and keeps (until `restore`) each table an embedding
+    lookup with ``max_norm`` renormalises in place as it was before the run."""
 
     def __init__(self, gm):
         super().__init__(gm)
         self.values: dict[str, Any] = {}
+        self.held: set = set()      # the storages of the values so far
         self.tables: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
 
     def renormalised_table(self, n) -> torch.Tensor | None:
@@ -460,11 +478,15 @@ class _Recorder(fx.Interpreter):
             enable_gqa = kwargs.get("enable_gqa", args[7] if len(args) > 7 else False)
             if enable_gqa:
                 _validate_gqa_heads(n.name, *(value.shape[-3] for value in args[:3]))
+        written = _Written()
         try:
-            out = super().run_node(n)
+            with written:
+                out = super().run_node(n)
         except RuntimeError as exc:
             target = getattr(n.target, "__name__", str(n.target))
             raise FrontendError(f"{n.name}: operation {target} failed: {exc}") from exc
+        n.meta["writes"] = frozenset(written.storages & self.held)
+        self.held |= storages(out)
         self.values[n.name] = out
         return out
 
@@ -1010,7 +1032,6 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                        _rotary_candidates(gms, models, exact_records), redraw, pretrained)
     builder.result.build_axes = tuple(base)
     builder.run()
-    _eager_writes_checked(models[0], examples[0])
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
     builder.g.stated.extend(structural_depth(a) for a in sorted(set(stacks.values())))
     if probe_loss is not None:
@@ -1600,16 +1621,6 @@ def _data_dependent_branch(error: Exception) -> str | None:
             "made (trace with the branch off, e.g. in eval mode, or write it without Python control flow)")
 
 
-def _eager_writes_checked(model: nn.Module, inputs: tuple) -> None:
-    """`stale_reads.refuse_stale_reads` on the eager forward, every global generator's state kept."""
-    generators = _global_generators()
-    states = [get() for get, _ in generators]
-    with torch.random.fork_rng(devices=list(range(torch.cuda.device_count()))):
-        refuse_stale_reads(model, inputs)
-    for (_, restore), state in zip(generators, states):
-        restore(state)
-
-
 def _global_generators() -> list[tuple[Callable, Callable]]:
     """The (get, set) state functions of the global generators a forward may draw from: torch's CPU generator, Python's
     ``random`` and numpy's if imported."""
@@ -1635,12 +1646,11 @@ for _name in IN_PLACE_OPERATORS:
 
 
 def _out_of_place_augmented(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
-    """Rewrite each augmented assignment no other node sees (on a number, or on a fresh value read by nothing else up
-    its alias chain: `fx_ops.overwritten`) to its out-of-place operator; any other is left for `_Builder.run` to
-    refuse. Returns whether it rewrote."""
+    """Rewrite each augmented assignment no other node sees (on a number, or on a value no other node reads:
+    `fx_ops.overwritten`) to its out-of-place operator; any other is left for `_Builder.run` to refuse. Returns whether
+    it rewrote."""
     nodes = list(gm.graph.nodes)
-    seen = set(overwritten(nodes, dict(gm.named_modules()),
-                           lambda m: isinstance(record.get(m.name), torch.Tensor)).values())
+    seen = set(overwritten(nodes, record).values())
     augmented = [n for n in nodes if n.op == "call_function" and op_key(n) in IN_PLACE_OPERATORS and n not in seen]
     for n in augmented:
         n.target = getattr(operator, f"__{op_key(n)[1:]}__")
@@ -3036,8 +3046,7 @@ class _Builder:
             raise FrontendError("the builds trace to different graphs")
         self.find_stream_inputs(nodes[0])
         self.reject_runtime_masks(nodes[0])
-        writes = overwritten(nodes[0], self.modules[0],
-                             lambda m: isinstance(self.records[0].get(m.name), torch.Tensor))
+        writes = overwritten(nodes[0], self.records[0])
         creator = {}            # engine tensor -> the node whose lowering made it
         for group in zip(*nodes):
             n1 = group[0]

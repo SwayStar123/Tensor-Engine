@@ -3,8 +3,8 @@
   or of a sub-Gaussian one over a growing fan-in; one-hot inputs are bounded, dense ones sub-Gaussian under a stated
   data premise (`subgaussian_data`); exp of anything heavier is refused (the zoo `mlp(act="exp")`, the probe VAE). The
   range premises cite the activation's own claims. Augmented assignment traces as its in-place operator
-  (`_AugmentedProxy`), out of place where nothing else sees the write; `.data` is an alias; the eager forward refuses
-  a read after a write through any other alias (`stale_reads`).
+  (`_AugmentedProxy`), out of place where nothing else sees the write. In-place writes are read from the recording
+  run (aten schemas, by storage), so a write through any alias (`.data`, `.detach()`, any view) is seen.
 - **Task 80 second review fixes (2026-11-06).** A value written in place (setitem, `*_` methods, `out=`,
   `inplace=True`) while another node reads it is refused (fx's edges carry the old value). Zeros sized by the runtime
   node count (`zeros_like(h).index_add_`) trace, with the table's row count checked at execution. Entry tails

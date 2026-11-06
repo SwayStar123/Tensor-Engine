@@ -266,14 +266,14 @@ def test_a_value_written_in_place_while_read_elsewhere_is_refused(body, writer):
 
 @pytest.mark.parametrize("alias", [lambda m: m.ravel(), lambda m: m.moveaxis(0, 0),
                                    lambda m: torch.broadcast_to(m, m.shape), torch.atleast_1d])
-def test_a_read_after_a_write_through_any_alias_is_refused(alias):
-    """The eager forward's writes (`stale_reads`) catch an alias the graph's alias analysis does not name: a read of a
-    tensor after another alias of its storage was written."""
+def test_a_write_through_any_alias_is_refused(alias):
+    """The recording run's writes (`frontend._Recorder`) are storages, so a write through an alias any op makes (here
+    ones returning a view or their input itself) is seen by every node holding that storage."""
     def body(self, x, h):
         mask = torch.zeros(x.shape[1])
         alias(mask)[6:] = 1.0
         return h + mask[None, :, None] * h
-    with pytest.raises(FrontendError, match="wrote in place through another alias after the tensor was made"):
+    with pytest.raises(FrontendError, match=r"reads mask, which setitem \(setitem\) writes in place while another"):
         trace(lambda width: Overwritten(width, body), TOKENS, (8, 16), {"x": "BTF"})
 
 
