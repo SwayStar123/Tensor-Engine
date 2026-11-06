@@ -2930,9 +2930,9 @@ def _encoding_witness(key, args, owner, values, fields):
         field = fields.get(attr, attr) if owner is op else UPSTREAM_FIELDS.get(attr)
         encoded = []
         for value in pair:
-            if field == "fixed_sums":
+            if field in ("fixed_sums", "read_share"):         # fields the encoder computes from the attribute
                 owner.attrs[attr] = value
-                encoded.append(_op_fields(op)["fixed_sums"])
+                encoded.append(_op_fields(op)[field])
             elif attr in {"over", "kernel", "block", "rows", "support_over", "targets", "copy_axis"}:
                 if isinstance(value, tuple):
                     size = total_size(value)
@@ -2972,7 +2972,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
     # the direct queries (`_hyper_residual_queries`) and the sweep carry (`test_copy_axis_name_is_encoded`)
     fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant",
-              "copy_axis": "copy_axis_size"}
+              "copy_axis": "copy_axis_size", "uses": "read_share"}
     witnesses = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):

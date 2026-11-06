@@ -585,13 +585,10 @@ def _encoding(op):
     return ENCODINGS[op.inputs[0].encoding]
 
 
-def read_share(op) -> Scale | None:
-    """The mean-loss gradient of a lookup row read in a step over one use's: the share of an example's uses holding
-    its id (`torch_ops.Encoding.row_share`), at least the one use reading it, max(1 / size, 1 / uses) for a token id
-    (`UNIFORM_IDS`; an envelope where the two grow along different axes) and 1 / uses for a position index; None for
-    an input that is not a lookup."""
-    if not _selects(op):
-        return None
+def read_share(op) -> Scale:
+    """The mean-loss gradient of a lookup use's row read in a step over one use's: the share of an example's uses
+    holding its id (`torch_ops.Encoding.row_share`), at least the one use reading it, max(1 / size, 1 / uses) for a
+    token id (`UNIFORM_IDS`; an envelope where the two grow along different axes) and 1 / uses for a position index."""
     uses = sequence_uses(op)
     return mono_max([_encoding(op).row_share(op.inputs[0].size, uses), -uses])
 

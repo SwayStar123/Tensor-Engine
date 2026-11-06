@@ -149,7 +149,7 @@ VARS: dict[str, Callable] = {
     "rank": lambda env: rules.update_rank(env.op, env.a),
     "share": lambda env: rules.built_share(env.a, env.op),
     "broadcast_mean": lambda env: rules.broadcast_mean(env.a, env.op),
-    # a lookup's `linear.read_share` (absent for another input)
+    # a lookup use's `linear.read_share` (read under `selects` only)
     "read_share": _read_share,
 }
 ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",
