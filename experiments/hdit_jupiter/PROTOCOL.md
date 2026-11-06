@@ -45,14 +45,15 @@ change log, 2026-11-06). Schedule and analysis are the CPU code (`stage.py` call
   so two arms' same-seed runs see the same batches; their init draws differ in scale, so the pairing is partial.
   "Matches": TOST (`equivalent`); "not worse": non-inferiority (`non_inferior`); both at Δ.
 - **Δ** = κ_lcb h²/8 from the Engine's proxy val curve at seed 1's best grid point ± 1, without seed 1 (the chooser).
-  κ's lower bound is taken at 2, 4, 8, 16, 32 seeds besides seed 1, each look at 0.05 / 5 (Bonferroni); the first
-  positive bound stops. Seeds 4.. run at those three lrs in the "looks" phase, after the sweeps. No positive bound by
-  the last look: Δ undetermined, the claims untested, no transfer phase.
+  κ's lower bound is taken at 2, 4, 8, 16, 32, 64 seeds besides seed 1, each look at 0.05 / 6 (Bonferroni), until a
+  bound is positive and within 1/√2 of its estimate or the last is in; Δ uses the largest positive bound walked
+  (`verdicts.sequential_curvature`). Seeds 4.. run at those three lrs in the "looks" phase, after the sweeps. No
+  positive bound after the last look: Δ undetermined, the claims untested, no transfer phase.
 - **n:** the power rule (`seed_count`: TOST power ≥ 0.95 at a true difference 0) at the spread √2·max(σ̂_Engine,
   σ̂_SP), σ̂ the across-seed sd at each arm's proxy anchor over seeds 1-3. Every claim's two points (transfer and tuned
   rows) run seeds 1..n in the transfer phase. Fits and optima keep seeds 1-3.
-- **Cost:** the budget table counts 2-3 transfer runs per arm and no looks. The looks add at most 90 Engine proxy runs
-  (7.4 GPU-h at 294 s). n can be large (release PROTOCOL, "Noise floor and power"), so the driver stops before the
+- **Cost:** the budget table counts 2-3 transfer runs per arm and no looks. The looks add at most 186 Engine proxy runs
+  (15.2 GPU-h at 294 s). n can be large (release PROTOCOL, "Noise floor and power"), so the driver stops before the
   transfer phase until `$HDIT_OUT/ACCEPT_SEEDS` holds n; the stop reason gives n, the runs and their GPU-hours.
 
 ## Stages

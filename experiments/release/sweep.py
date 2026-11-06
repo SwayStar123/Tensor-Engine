@@ -564,7 +564,7 @@ def generate(variant, stage, phase, results):
                     config = base_config(variant, stage, *key[:2], key[2], key[3], lr, seed)
                     config.update(tokens=key[4], duration_factor=key[5], reference=json.loads(key[6]))
                     configs.append(config)
-    elif phase == "kappa-seeds":    # P's Engine arm: the next look's seeds at the seed-1 anchor, while κ's bound is not positive
+    elif phase == "kappa-seeds":    # P's Engine arm: the next look's seeds at the seed-1 anchor, while the walk is not done
         for arch in ("llama", "deepseek"):
             due = analyze.kappa_looks(rows, arch)[2]
             lrs = [] if due is None else analyze.anchor(rows, arch, "engine")[0]

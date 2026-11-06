@@ -265,7 +265,7 @@ def test_delta_and_the_seed_count_come_from_the_proxys_anchor_without_seed_1():
     design = h.proxy_design(proxy_runs(engine, sp), P)
     ks = [-19, -18, -17]                                    # seed 1's optima -9.1 and -9.2: best grid point -18
     table = [[engine(k, s) for k in ks] for s in (2, 3)]
-    assert design["delta"] == pytest.approx(verdicts.tolerance(verdicts.curvature_bound(table, verdicts.LEVEL)))
+    assert design["delta"] == pytest.approx(verdicts.tolerance(verdicts.curvature_bound(table, verdicts.LEVEL)[1]))
     sd = max(math.sqrt(sum(statistics.variance([f(k, s) for s in h.SEEDS]) for k in ks) / 3) for f in (engine, sp))
     assert design["spread"] == pytest.approx(math.sqrt(2) * sd)
     assert design["seeds"] == verdicts.seed_count(design["delta"], design["spread"]) and design["why"] is None
@@ -282,23 +282,31 @@ def test_an_undetermined_delta_says_why():
     assert flat["delta"] is None and "not positive" in flat["why"]
 
 
-def test_sequential_looks_ask_for_seeds_until_the_bound_is_positive():
+def test_sequential_looks_ask_for_seeds_until_the_bound_is_precise():
     ks = [-19, -18, -17]                                     # seed 1's best grid point -18 (-9.0) and neighbours
-    noise = {(-18, 2): 0.01, (-18, 3): -0.01}                 # seeds 2 and 3 disagree at the centre; 4 and 5 do not
+    noise = {(-18, 2): 0.01, (-18, 3): -0.01}                 # seeds 2 and 3 disagree at the centre; the rest do not
     engine = lambda k, s: bowl(-9.0, curvature=0.05)(k, s) + noise.get((k, s), 0.0)  # noqa: E731
-    first = verdicts.curvature_bound([[engine(k, s) for k in ks] for s in (2, 3)], verdicts.LOOK_LEVEL)
-    second = verdicts.curvature_bound([[engine(k, s) for k in ks] for s in range(2, 6)], verdicts.LOOK_LEVEL)
-    assert first <= 0 < second                               # the first look cannot stop, the second can
-    val = {(k, 1): engine(k, 1) for k in range(-21, -14)} | {(k, s): engine(k, s) for k in ks for s in (2, 3)}
-    sp = {(k, 1): bowl(-9.0)(k, 1) for k in range(-21, -14)} | {(k, s): 1.0 + 0.001 * s for k in ks for s in (2, 3)}
-    looks = (2, 4)
-    pending = h.paired_design(val, sp, -18, P, looks)
-    assert pending["delta"] is None and sorted(pending["pending"]) == sorted((k, s) for k in ks for s in (4, 5))
-    assert pending["why"] == "the look at 4 seeds besides seed 1 is pending"
-    val |= {(k, s): engine(k, s) for k in ks for s in (4, 5)}
-    done = h.paired_design(val, sp, -18, P, looks)
-    assert done["delta"] == pytest.approx(verdicts.tolerance(second)) and done["pending"] == [] and done["seeds"]
-    assert h.paired_design(val, sp, -18, P, (2,))["why"].endswith("is not positive")    # one look: undetermined
+    walk = [verdicts.curvature_bound([[engine(k, s) for k in ks] for s in range(2, 2 + n)], verdicts.LOOK_LEVEL)
+            for n in verdicts.LOOKS[:3]]
+    assert walk[0][1] <= 0 < walk[1][1] < verdicts.PRECISION * walk[1][0]    # look 2 is positive but imprecise
+    assert walk[2][1] >= verdicts.PRECISION * walk[2][0]                     # look 3 is precise
+    val = {(k, 1): engine(k, 1) for k in range(-21, -14)} | {(k, s): engine(k, s) for k in ks for s in range(2, 6)}
+    sp = {(k, 1): bowl(-9.0)(k, 1) for k in range(-21, -14)} | {(k, s): 1.0 + 0.001 * s for k in ks for s in range(2, 10)}
+    pending = h.paired_design(val, sp, -18, P, verdicts.LOOKS)
+    assert pending["delta"] is None and sorted(pending["pending"]) == sorted((k, s) for k in ks for s in range(6, 10))
+    assert pending["why"] == "the look at 8 seeds besides seed 1 is pending"    # a positive, imprecise bound does not stop
+    val |= {(k, s): engine(k, s) for k in ks for s in range(6, 10)}
+    done = h.paired_design(val, sp, -18, P, verdicts.LOOKS)
+    assert done["delta"] == pytest.approx(verdicts.tolerance(walk[2][1])) and done["pending"] == [] and done["seeds"]
+
+
+def test_sequential_looks_leave_a_flat_curve_undetermined_after_the_last_look():
+    ks = [-19, -18, -17]
+    seeds = range(1, 2 + verdicts.LOOKS[-1])
+    flat = {(k, s): bowl(-9.0)(k, 1) if s == 1 else 1.0 + 0.01 * math.sin(3 * k + 5 * s) for k in range(-21, -14) for s in seeds}
+    design = h.paired_design(flat, flat, -18, P, verdicts.LOOKS)
+    assert design["delta"] is None and design["pending"] == []
+    assert design["why"] == "the curvature bound is not positive after the last look"
 
 
 def test_vit_run_requires_the_cifar_folder(capsys):

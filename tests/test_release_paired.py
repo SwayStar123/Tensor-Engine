@@ -9,6 +9,7 @@ from scipy import stats
 from experiments.paired_power import binomial_interval, draws, non_inferior_passes, rate, ratio_delta
 from experiments.verdicts import (LEVEL, POWER, STEP, dropped, drift_bounds, drift_fixed, drift_negative, drift_tolerance,
                                   equivalence_power, equivalent, non_inferior, seed_count, tolerance)
+from experiments import verdicts
 
 DRAWS = 3000
 INF = math.inf
@@ -111,6 +112,61 @@ def test_tolerance():
     for kappa in (0.0, -1.0, math.nan):
         with pytest.raises(ValueError, match="no tolerance"):
             tolerance(kappa)
+
+
+def curvature_table(seeds, ratio, estimate=0.5):
+    """A seeds x 3 table whose κ̂ is ``estimate`` and whose bound at LOOK_LEVEL is ``ratio`` times it: the curve's second
+    difference, plus a ± residual of opposite signs on alternate seeds (seed means and shifts untouched), scaled to fit."""
+    base = [estimate * STEP**2 / 2, 0.0, estimate * STEP**2 / 2]
+    pattern = [[(-1) ** j, -(-1) ** j, 0.0] for j in range(seeds)]
+    table = lambda amp: [[b + amp * e for b, e in zip(base, row)] for row in pattern]    # noqa: E731
+    low, bound = verdicts.curvature_bound(table(1.0), verdicts.LOOK_LEVEL)
+    assert low == pytest.approx(estimate)
+    return table((1 - ratio) * estimate / (low - bound))
+
+
+def walk(*looks):
+    """sequential_curvature over tables of the registered looks' seed counts: ``looks`` are (ratio, estimate) pairs."""
+    return verdicts.sequential_curvature([curvature_table(n, *look) for n, look in zip(verdicts.LOOKS, looks)])
+
+
+def test_curvature_table_has_the_requested_bound():
+    for ratio, estimate in ((0.5, 0.5), (-2.0, 1.0), (0.9, 0.2)):
+        got, bound = verdicts.curvature_bound(curvature_table(8, ratio, estimate), verdicts.LOOK_LEVEL)
+        assert (got, bound) == (pytest.approx(estimate), pytest.approx(ratio * estimate))
+
+
+def test_a_positive_but_imprecise_bound_does_not_stop_the_looks():
+    best, done = walk((0.5, 1.0))
+    assert best == pytest.approx(0.5) and not done    # positive: held, but the next look is due
+
+
+def test_the_largest_positive_bound_walked_is_used_not_the_last():
+    best, done = walk((0.6, 2.0), (-1.0, 1.0), (0.3, 1.0), (0.8, 1.0))    # bounds 1.2, <0, 0.3, 0.8 (precise: 0.8 ≥ PRECISION · 1)
+    assert best == pytest.approx(1.2) and done
+
+
+def test_the_walk_stops_at_the_first_precise_look():
+    best, done = walk((0.5, 1.0), (0.9, 1.0))
+    assert best == pytest.approx(0.9) and done
+    assert walk((0.5, 1.0), (0.9, 1.0), (0.99, 100.0)) == (best, done)    # a later, larger look is never consulted
+
+
+def test_a_walk_with_no_positive_bound_is_undetermined_only_after_the_last_look():
+    negative = [(-0.5, 1.0)] * len(verdicts.LOOKS)
+    assert walk(*negative[:-1]) == (None, False)    # a look is still due
+    assert walk(*negative) == (None, True)          # every look in: undetermined
+
+
+def test_the_walk_is_done_after_the_last_look_with_an_imprecise_positive_bound():
+    best, done = walk(*[(0.4, 1.0)] * len(verdicts.LOOKS))
+    assert best == pytest.approx(0.4) and done
+
+
+@pytest.mark.parametrize("margin, stops", [(1 + 1e-9, True), (1 - 1e-9, False)])
+def test_the_precision_boundary(margin, stops):
+    best, done = walk((verdicts.PRECISION * margin, 1.0))
+    assert done == stops and best == pytest.approx(verdicts.PRECISION)
 
 
 AXIS = [8.0, 9.0, 10.0, 11.0]    # log2 of the gate's four widths

@@ -494,7 +494,7 @@ def test_the_kappa_looks_sit_between_seeds_and_the_target():
 
 
 @pytest.mark.parametrize("noise", [0.0, 0.04, 5.0])
-def test_the_kappa_looks_run_in_order_until_the_bound_is_positive(tmp_path, monkeypatch, noise):
+def test_the_kappa_looks_run_in_order_until_the_bound_is_precise(tmp_path, monkeypatch, noise):
     _p_through_seeds(tmp_path, noise)
     _kappa_only(monkeypatch)
     visited = []
@@ -518,16 +518,16 @@ def test_the_kappa_looks_run_in_order_until_the_bound_is_positive(tmp_path, monk
     rows = sweep._results(tmp_path / "runs")
     final = {arch: analyze.kappa_looks(rows, arch) for arch in ("llama", "deepseek")}
     assert all(due is None for _, _, due in final.values())
-    reached = [len(verdicts.LOOKS) - 1 if stop is None else stop for stop, _, _ in final.values()]
+    reached = [last for _, last, _ in final.values()]
     assert visited == [f"kappa-{look}" for look in range(1, max(reached) + 1)]    # one key per look reached, in order
-    assert sweep.generate("small", "P", "kappa-seeds", tmp_path / "runs") == []    # determined or past the last look: nothing due
+    assert sweep.generate("small", "P", "kappa-seeds", tmp_path / "runs") == []    # done: nothing due
     state, due, reason, _ = advance.decide(tmp_path, "small")
     assert due.key == "target"
     if noise == 5.0:    # noise far above what κ resolves: every look negative, so the target phase fails on the tolerance
-        assert all(stop is None for stop, _, _ in final.values())
+        assert all(bound is None for bound, _, _ in final.values())
         assert state == "failed" and "has no tolerance" in reason
     else:
-        assert all(stop is not None for stop, _, _ in final.values())
+        assert all(bound is not None for bound, _, _ in final.values())
     if noise == 0.04:
         assert max(reached) > 0    # the sequence was exercised
 

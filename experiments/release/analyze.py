@@ -224,20 +224,21 @@ def new_seeds(look):
 
 
 def kappa_looks(rows, arch):
-    """P's Engine arm walks the registered looks at the anchor: (stop, bound, due). ``stop`` is the first look whose κ lower
-    bound at LOOK_LEVEL is positive, with that look's ``bound``. Else ``due`` is the first look whose seeds are not all in
-    (the sequential phase runs them) or None once every look is in and none was positive."""
+    """P's Engine arm walks the registered looks at the anchor (`verdicts.sequential_curvature`): (bound, last, due).
+    ``last`` is the last look walked; ``due`` is the next look when its seeds are absent and the walk is not done, else
+    None; ``bound`` is None when done without a positive one."""
+    tables = []
     for look in range(len(verdicts.LOOKS)):
         try:
-            table = np.array(anchor_losses(rows, arch, "engine", look_seeds(look))).T
+            tables.append(np.array(anchor_losses(rows, arch, "engine", look_seeds(look))).T)
         except Pending:
             if look == 0:
                 raise
-            return None, None, look
-        bound = verdicts.curvature_bound(table, verdicts.LOOK_LEVEL)
-        if bound > 0:
-            return look, bound, None
-    return None, None, None
+            return bound, look - 1, look
+        bound, done = verdicts.sequential_curvature(tables)
+        if done:
+            break
+    return bound, look, None
 
 
 def arm_spread(rows, arch, arm, seeds):
@@ -247,14 +248,13 @@ def arm_spread(rows, arch, arm, seeds):
 
 
 def arch_tolerance(rows, arch):
-    """The architecture's Δ = κ_lcb h²/8 at the first look with a positive bound (Bonferroni over the looks keeps
-    P(Δ_lcb > Δ) ≤ LEVEL whichever look stops); Pending while the due look's runs are absent, ValueError when every look
-    leaves it undetermined."""
+    """The architecture's Δ = κ_lcb h²/8 at the largest positive bound the looks walk (Bonferroni over the looks keeps
+    P(Δ_lcb > Δ) ≤ LEVEL); Pending while the due look's runs are absent, ValueError when the walk ends without one."""
     try:
-        stop, bound, due = kappa_looks(rows, arch)
+        bound, _, due = kappa_looks(rows, arch)
         if due is not None:
             raise Pending(f"P's Engine arm lacks seeds {list(new_seeds(due))} at its anchor (look {due} of {len(verdicts.LOOKS)})")
-        if stop is None:
+        if bound is None:
             raise ValueError(f"the curvature bound is not positive after the last look ({verdicts.LOOKS[-1]} seeds besides seed 1)")
         return verdicts.tolerance(bound)
     except Pending as error:
@@ -267,7 +267,7 @@ def arch_seed_count(rows, arch):
     """The power rule's seed count of the architecture's paired comparisons; ValueError when it has none."""
     delta = arch_tolerance(rows, arch)
     try:
-        engine_seeds = [1, *look_seeds(kappa_looks(rows, arch)[0])]    # every Engine seed at the anchor up to the stopping look
+        engine_seeds = [1, *look_seeds(kappa_looks(rows, arch)[1])]    # every Engine seed at the anchor up to the last look walked
         spreads = (arm_spread(rows, arch, "engine", engine_seeds), arm_spread(rows, arch, "sp", sweep.PROTOCOL["seeds"]))
         spread = math.sqrt(2) * max(spreads)    # the per-seed difference's sd
         return verdicts.seed_count(delta, spread)

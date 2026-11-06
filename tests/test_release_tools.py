@@ -298,30 +298,31 @@ def _p(arm="engine", seed_one=range(9), seed_rest=(3, 4, 5), offsets=(-0.01, 0.0
     ]
 
 
-def test_tolerance_is_the_lower_confidence_bound_of_the_curvature_at_the_first_look_from_seeds_2_and_3():
-    rows = _p(noise=0.4) + _p("sp")
-    ys = [[0.4 * (0.5 * (i - 4)) ** 2 / 2 + o + 0.4 * NOISE[k][i - 3] for k, o in ((1, 0.0), (2, 0.02))] for i in (3, 4, 5)]    # seed 1 chose the anchor: out
+def test_tolerance_is_the_lower_confidence_bound_of_the_curvature_at_a_precise_first_look_from_seeds_2_and_3():
+    rows = _p(noise=0.2) + _p("sp")
+    ys = [[0.4 * (0.5 * (i - 4)) ** 2 / 2 + o + 0.2 * NOISE[k][i - 3] for k, o in ((1, 0.0), (2, 0.02))] for i in (3, 4, 5)]    # seed 1 chose the anchor: out
     means = [sum(y) / 2 for y in ys]
     kappa = (means[0] - 2 * means[1] + means[2]) / 0.25
     seed_means = [sum(ys[j][k] for j in range(3)) / 3 for k in range(2)]
     grand = sum(means) / 3
     residual = sum((ys[j][k] - means[j] - seed_means[k] + grand) ** 2 for j in range(3) for k in range(2)) / 2    # 2(s' − 1) df, s' = 2
     lcb = kappa - stats.t.isf(verdicts.LOOK_LEVEL, 2) * math.sqrt(6 / 2) * math.sqrt(residual) / 0.25    # each look at LEVEL / looks
-    assert 0 < lcb < kappa
-    assert analyze.kappa_looks(rows, "llama")[0] == 0
+    assert verdicts.PRECISION * kappa <= lcb < kappa    # precise: the first look is the last one walked
+    bound, last, due = analyze.kappa_looks(rows, "llama")
+    assert (bound, last, due) == (pytest.approx(lcb), 0, None)
     assert analyze.arch_tolerance(rows, "llama") == pytest.approx(lcb * 0.25 / 8)
     assert analyze.arch_seed_count(rows, "llama") >= 2
 
 
 def test_seed_ones_values_at_the_anchor_do_not_enter_the_curvature_bound():
-    base = analyze.arch_tolerance(_p(noise=0.4), "llama")
+    base = analyze.arch_tolerance(_p(noise=0.2), "llama")
     moved = [{**row, "val_loss": row["val_loss"] - 5.0} if row["seed"] == 1 and row["log2_lr"] == sweep.PROTOCOL["centres"]["llama"]["engine"] else row
-             for row in _p(noise=0.4)]    # seed 1 at the anchor (index 4) drops: its argmin stays
+             for row in _p(noise=0.2)]    # seed 1 at the anchor (index 4) drops: its argmin stays
     assert analyze.arch_tolerance(moved, "llama") == pytest.approx(base)
 
 
 def test_a_per_seed_shift_does_not_widen_the_curvature_bound():
-    shifted, unshifted = _p(offsets=(-0.3, 0.0, 0.3), noise=0.4), _p(offsets=(0.0, 0.0, 0.0), noise=0.4)
+    shifted, unshifted = _p(offsets=(-0.3, 0.0, 0.3), noise=0.2), _p(offsets=(0.0, 0.0, 0.0), noise=0.2)
     assert analyze.arch_tolerance(shifted, "llama") == pytest.approx(analyze.arch_tolerance(unshifted, "llama"))    # κ̂'s seed shift cancels
 
 
@@ -344,65 +345,64 @@ def _bound(rows, look, arch="llama"):
     centre = sweep.PROTOCOL["centres"][arch]["engine"]
     loss = {(row["seed"], row["log2_lr"]): row["val_loss"] for row in rows if row["arm"] == "engine"}
     table = [[loss[seed, centre + 0.5 * (i - 4)] for i in (3, 4, 5)] for seed in range(2, 2 + verdicts.LOOKS[look])]
-    return verdicts.curvature_bound(table, verdicts.LOOK_LEVEL)
+    return verdicts.curvature_bound(table, verdicts.LOOK_LEVEL)    # (estimate, bound)
 
 
 LAST = 1 + verdicts.LOOKS[-1]
-SCALES = (0.0, 0.05, 0.1, 0.15, 0.2, 0.3, 1.0)    # P's noise, from none to far above what κ = 0.4 resolves
+LAST_LOOK = {0.0: 0, 0.01: 2, 0.02: 4, 0.05: 5, 0.12: 5, 0.3: 5, 1.0: 5}    # P's noise (none to far above what κ = 0.4 resolves) -> last look walked
 
 
-def test_the_sequential_design_stops_at_the_first_look_with_a_positive_bound_and_fixes_delta_there():
-    stops = []
-    for noise in SCALES:
+def test_the_sequential_design_stops_at_the_first_precise_look_and_fixes_delta_at_the_largest_bound():
+    for noise, last in LAST_LOOK.items():
         rows = _looks(LAST, noise)
-        bounds = [_bound(rows, look) for look in range(len(verdicts.LOOKS))]
-        positive = [look for look, bound in enumerate(bounds) if bound > 0]
-        stop, bound, due = analyze.kappa_looks(rows, "llama")
-        assert (stop, due) == (positive[0] if positive else None, None), noise
-        stops.append(stop)
-        if positive:    # that look's bound, not a later one
-            assert bound == pytest.approx(bounds[stop])
-            assert analyze.arch_tolerance(rows, "llama") == pytest.approx(verdicts.tolerance(bounds[stop]))
-    assert 0 in stops and None in stops and any(stop not in (0, None) for stop in stops)    # the scales exercise every outcome
+        walk = [_bound(rows, look) for look in range(len(verdicts.LOOKS))]
+        precise = [look for look, (estimate, bound) in enumerate(walk) if bound > 0 and bound >= verdicts.PRECISION * estimate]
+        assert last == (precise[0] if precise else len(verdicts.LOOKS) - 1), noise    # no look before it is precise
+        positive = [bound for _, bound in walk[: last + 1] if bound > 0]
+        bound, walked, due = analyze.kappa_looks(rows, "llama")
+        assert (walked, due) == (last, None), noise
+        assert bound == (pytest.approx(max(positive)) if positive else None), noise
+        if positive:
+            assert analyze.arch_tolerance(rows, "llama") == pytest.approx(verdicts.tolerance(max(positive)))
+    looks = [_bound(_looks(LAST, 0.01), look) for look in range(3)]    # a positive, imprecise bound (look 0) does not stop
+    assert 0 < looks[0][1] < verdicts.PRECISION * looks[0][0] and looks[2][1] >= verdicts.PRECISION * looks[2][0]
+    assert analyze.kappa_looks(_looks(LAST, 0.12), "llama")[0] == pytest.approx(_bound(_looks(LAST, 0.12), 5)[1])    # past the last look
+    assert analyze.kappa_looks(_looks(LAST, 0.3), "llama")[0] is None    # undetermined: no positive bound in any look
 
 
 def test_a_look_uses_the_seeds_2_to_1_plus_its_count_and_none_of_the_later_ones():
-    noise = next(noise for noise in SCALES if analyze.kappa_looks(_looks(LAST, noise), "llama")[0] not in (0, None))
-    rows = _looks(LAST, noise)
-    stop = analyze.kappa_looks(rows, "llama")[0]
+    rows = _looks(LAST, 0.02)
+    last = analyze.kappa_looks(rows, "llama")[1]
+    assert 0 < last < len(verdicts.LOOKS) - 1
     base = analyze.arch_tolerance(rows, "llama")
     centre = sweep.PROTOCOL["centres"]["llama"]["engine"]    # one lr only: a shift common to a seed's lrs cancels
     shift = lambda keep: [{**row, "val_loss": row["val_loss"] - 0.01} if row["arm"] == "engine" and row["log2_lr"] == centre and keep(row["seed"])
                           else row for row in rows]
-    assert analyze.arch_tolerance(shift(lambda seed: seed > 1 + verdicts.LOOKS[stop]), "llama") == pytest.approx(base)    # later seeds
+    assert analyze.arch_tolerance(shift(lambda seed: seed > 1 + verdicts.LOOKS[last]), "llama") == pytest.approx(base)    # later seeds
     assert analyze.arch_tolerance(shift(lambda seed: seed == 2), "llama") != pytest.approx(base)    # a seed of the look
     assert analyze.arch_tolerance(shift(lambda seed: seed == 1), "llama") == pytest.approx(base)    # seed 1 chose the anchor
 
 
 def test_the_next_look_is_pending_while_its_runs_are_absent_and_undetermined_after_the_last():
-    noise = next(noise for noise in SCALES if _bound(_looks(LAST, noise), 0) <= 0)
-    for look in range(1, len(verdicts.LOOKS)):
-        rows = _looks(1 + verdicts.LOOKS[look - 1], noise)    # every earlier look in, this one's seeds absent
-        if analyze.kappa_looks(rows, "llama")[2] is None:
-            continue    # an earlier look stopped at this noise
+    for look in range(1, len(verdicts.LOOKS)):    # noise 0.05: every look before the last is negative or positive but imprecise
+        rows = _looks(1 + verdicts.LOOKS[look - 1], 0.05)    # every earlier look in, this one's seeds absent
         assert analyze.kappa_looks(rows, "llama")[2] == look
         with pytest.raises(analyze.Pending, match=re.escape(f"seeds {list(analyze.new_seeds(look))} at its anchor")):
             analyze.arch_tolerance(rows, "llama")
         with pytest.raises(analyze.Pending):
             analyze.arch_seed_count(rows, "llama")
     rows = _looks(LAST, 1.0)    # noise far above what κ resolves, every look in
-    assert analyze.kappa_looks(rows, "llama") == (None, None, None)
+    assert analyze.kappa_looks(rows, "llama") == (None, len(verdicts.LOOKS) - 1, None)
     with pytest.raises(ValueError, match="llama has no tolerance: .*after the last look") as error:
         analyze.arch_tolerance(rows, "llama")
     assert not isinstance(error.value, analyze.Pending)
 
 
-def test_the_seed_spread_pools_every_engine_seed_up_to_the_stopping_look():
-    noisy = _looks(LAST, 0.05)
-    stop = analyze.kappa_looks(noisy, "llama")[0]
-    assert stop is not None
-    seeds = [1, *analyze.look_seeds(stop)]
-    assert seeds == list(range(1, 2 + verdicts.LOOKS[stop]))
+def test_the_seed_spread_pools_every_engine_seed_up_to_the_last_look_walked():
+    noisy = _looks(LAST, 0.02)
+    last = analyze.kappa_looks(noisy, "llama")[1]
+    seeds = [1, *analyze.look_seeds(last)]
+    assert seeds == list(range(1, 2 + verdicts.LOOKS[last])) and last < len(verdicts.LOOKS) - 1
     lrs = analyze.anchor(noisy, "llama", "engine")[0]
     by_name = {(row["seed"], row["log2_lr"]): row["val_loss"] for row in noisy if row["arm"] == "engine"}
     expected = math.sqrt(sum(statistics.variance([by_name[seed, lr] for seed in seeds]) for lr in lrs) / 3)
@@ -1072,6 +1072,8 @@ def _stage2_fixture(root):
     for stage in ("W", "P"):
         for phase in ("grid", "extend", "seeds"):    # exact W optima: gate 2.1 tests their slope, not the seed noise
             write_planted(root, sweep.generate("small", stage, phase, root / "runs"), noise=stage != "W")
+    while looks := sweep.generate("small", "P", "kappa-seeds", root / "runs"):    # P's κ looks until the walk is done
+        write_planted(root, looks)
     for phase in ("target", "target-seeds"):
         write_planted(root, sweep.generate("small", "T", phase, root / "runs"))
     _passing_parity(root)
@@ -1390,6 +1392,8 @@ def _synthetic_small_run(root, engine_drift=0.0, noise=True):
     for stage in ("W", "L", "D", "P"):
         for phase in ("grid", "extend", "seeds"):
             save(stage, phase)
+    while save("P", "kappa-seeds"):    # P's κ looks until the walk is done
+        pass
     for stage, phase in (
         ("T", "target"), ("T", "target-seeds"), ("T", "parity"), ("X", "xglobal"), ("X", "xglobal-seeds"),
     ):

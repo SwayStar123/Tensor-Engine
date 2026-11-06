@@ -356,20 +356,26 @@ def spread(val, ks, seeds) -> float:
 def paired_design(engine_val, sp_val, centre: int, p, looks: tuple = ()) -> dict:
     """Δ = tolerance(κ's lower bound) from the Engine's proxy curve at seed 1's anchor without seed 1, which chose it,
     and the power rule's seed count n at the spread √2 max(σ̂_Engine, σ̂_SP) over seeds SEEDS. Without ``looks`` κ is
-    bounded once at LEVEL from SEEDS[1:]; with them, at each look (that many seeds 2..) at LOOK_LEVEL until a bound is
-    positive, and ``pending`` lists the Engine's proxy points (k, seed) the next look needs. Undetermined: None, `why`."""
+    bounded once at LEVEL from SEEDS[1:]; with them (verdicts.LOOKS) by `verdicts.sequential_curvature` over that many seeds
+    2.., and ``pending`` lists the Engine's proxy points (k, seed) the next look needs. Undetermined: None, `why`."""
     out = {"delta": None, "spread": None, "seeds": None, "pending": [], "why": None}
     try:
         ks = anchor(engine_val, centre, p)
         if not looks:
-            bound = verdicts.curvature_bound(anchor_table(engine_val, ks, SEEDS[1:]), verdicts.LEVEL)
-        for count in looks:
-            seeds = range(2, count + 2)
-            if pending := missing_at(engine_val, ks, seeds):
-                return {**out, "pending": pending, "why": f"the look at {count} seeds besides seed 1 is pending"}
-            if (bound := verdicts.curvature_bound(anchor_table(engine_val, ks, seeds), verdicts.LOOK_LEVEL)) > 0:
-                break
-        out["delta"] = float(verdicts.tolerance(bound))    # ValueError unless the (last) bound is positive
+            bound = verdicts.curvature_bound(anchor_table(engine_val, ks, SEEDS[1:]), verdicts.LEVEL)[1]
+        else:
+            tables = []
+            for count in looks:
+                seeds = range(2, count + 2)
+                if pending := missing_at(engine_val, ks, seeds):
+                    return {**out, "pending": pending, "why": f"the look at {count} seeds besides seed 1 is pending"}
+                tables.append(anchor_table(engine_val, ks, seeds))
+                bound, done = verdicts.sequential_curvature(tables)
+                if done:
+                    break
+            if bound is None:
+                raise ValueError("the curvature bound is not positive after the last look")
+        out["delta"] = float(verdicts.tolerance(bound))    # ValueError unless the bound is positive
         sp_ks = anchor(sp_val, centre, p)
         out["spread"] = math.sqrt(2) * max(spread(engine_val, ks, SEEDS), spread(sp_val, sp_ks, SEEDS))
         out["seeds"] = verdicts.seed_count(out["delta"], out["spread"])

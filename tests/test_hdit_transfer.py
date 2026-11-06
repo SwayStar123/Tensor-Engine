@@ -201,8 +201,9 @@ def test_a_sequential_design_runs_kappas_looks_then_n_seeds_at_every_claim_point
     engine, ks = runs[("engine", *PROXY)], [-19, -18, -17]                # the proxy's anchor: seed 1's -9.0 +- 1
     assert {s for k, s in engine if k in ks} == {1, 2, 3, 4, 5} and {s for k, s in engine if k not in ks} == {1}
     table = lambda seeds: [[engine[(k, s)]["val"] for k in ks] for s in seeds]  # noqa: E731
-    bound = verdicts.curvature_bound(table(range(2, 6)), verdicts.LOOK_LEVEL)
-    assert verdicts.curvature_bound(table((2, 3)), verdicts.LOOK_LEVEL) <= 0 < bound     # look 2 stopped, not look 1
+    first, second = (verdicts.curvature_bound(table(range(2, 2 + n)), verdicts.LOOK_LEVEL) for n in p.looks)
+    bound = second[1]
+    assert first[1] <= 0 < bound < verdicts.PRECISION * second[0]           # look 2: positive, imprecise, the last look
     d = ht.design(runs, p)
     assert d["delta"] == pytest.approx(verdicts.tolerance(bound)) and d["pending"] == []
     sd = math.sqrt(sum(statistics.variance(engine[(k, s)]["val"] for s in (1, 2, 3)) for k in ks) / 3)
