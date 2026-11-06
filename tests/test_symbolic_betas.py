@@ -104,6 +104,14 @@ def _truncated_ratio(filt, gaps, steps):
     return squares / total ** 2
 
 
+def _exact_exponent(filt, betas, powers):
+    """The exponent of max(sum f^2 / (sum f)^2, B/D) between the two probes, f at gaps (1 - betas) (B/D)^powers."""
+    base = [mpmath.mpf(1) - mpmath.mpf(b) for b in betas]
+    logs = [mpmath.log(max(_truncated_ratio(filt, [c * t ** float(p) for c, p in zip(base, powers)], int(1 / t)), t))
+            for t in PROBES]
+    return (logs[0] - logs[1]) / (mpmath.log(PROBES[0]) - mpmath.log(PROBES[1]))
+
+
 # why the reader may refuse a clock pair: a fixed-momentum filter on a moving first clock, or (betas not given) a tie
 # whose sign the base betas set (MARS's second weight at a1 = a2)
 FIXED_MOMENTUM, OPEN_TIE = "its executed filter does not follow its declared first-moment clock", "may cancel"
@@ -129,10 +137,33 @@ def test_the_read_alpha_is_the_exact_truncated_ratios_exponent(transform):
                 assert FIXED_MOMENTUM in error or (OPEN_TIE in error and betas is None), error
                 continue
             derived += 1
-            filt = data.momentum_filter(Gaps.betas())
-            base = [mpmath.mpf(1) - mpmath.mpf(b) for b in (betas or (0.9, 0.99))]
-            logs = [mpmath.log(max(_truncated_ratio(filt, [c * t ** float(p) for c, p in zip(base, (a1, a2))],
-                                                    int(1 / t)), t)) for t in PROBES]
-            exact = (logs[0] - logs[1]) / (mpmath.log(PROBES[0]) - mpmath.log(PROBES[1]))
+            exact = _exact_exponent(data.momentum_filter(Gaps.betas()), betas or (0.9, 0.99), (a1, a2))
             assert abs(exact - v.get("batch")) < 1e-3, (a1, a2, betas, v, exact)
     assert derived
+
+
+def test_a_sum_of_squares_set_only_by_squares_of_open_sign_terms_is_refused():
+    """Heads g1 - g2 and g2 - g1 + g1^2 (both of open sign on equal clocks a) and a tail g2^2 b2^k: sum f ~ g2 is
+    certain, sum f^2 reads 2a from the open heads' squares alone, which vanish together at b1 = b2, where the tail's
+    g2^3 sets it: the exact exponent there is a, not 2a - 2a."""
+    momentum_filter = lambda b: Filter(((1 - b[0]) - (1 - b[1]), (1 - b[1]) - (1 - b[0]) + (1 - b[0]) ** 2),
+                                       (((1 - b[1]) ** 2, b[1]),))
+    a = Fraction(1, 2)
+    data = transform_rule_data(_constructed(momentum_filter), memory_clocks=MemoryClocks(H * a, H * a))
+    v, _, error = _squared_weight_ratio(data, (H * a, H * a), None)
+    assert v is None and "only a lower bound" in error
+    with mpmath.workdps(DIGITS):
+        assert abs(_exact_exponent(data.momentum_filter(Gaps.betas()), (0.9, 0.9), (a, a)) - a) < 1e-3
+
+
+@pytest.mark.parametrize("a", [x for x in GRID if x])
+def test_mars_lions_open_sign_head_ties_a_certain_square_so_its_alpha_holds_at_equal_betas(a):
+    """MARS-Lion's second head c2 - c1 is of open sign on equal clocks (zero at b1 = b2), but its first head's square
+    ties it at the least order, so the read alpha holds there too (the differential reads unequal betas only)."""
+    transform = with_settings(next(t for t in executed_transforms() if t.name == "mars_lion"), memory_class="slow")
+    data = transform_rule_data(transform, memory_clocks=MemoryClocks(H * a, H * a))
+    v, _, error = _squared_weight_ratio(data, (H * a, H * a), None)
+    assert error is None
+    with mpmath.workdps(DIGITS):
+        exact = _exact_exponent(data.momentum_filter(Gaps.betas()), (0.9, 0.9), (a, a))
+    assert abs(exact - v.get("batch")) < 1e-3, (a, v, exact)

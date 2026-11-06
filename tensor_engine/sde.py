@@ -160,14 +160,10 @@ FILTERED_RMS = Stated(
 FAST_STATE_DIFFUSION_LIMIT = Stated(
     "fast-state diffusion limit",
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly "
-    "with the parameters to a diffusion: its filtered state's martingale part has a Brownian limit and the correction "
-    "drift eta^2 K E[D_x u T] vanishes (O((B/D)^1/2) for a constant covariance; a sketch, not proved). Pro answer "
-    "p15's averaging theorems (Theorem 7, 7.3, Corollaries 7.1, 7.2) prove ODE limits at a fixed force only; p16 "
-    "(sections 2-10) proves the nondegenerate limit, at lr ~ ((B/D) (1 - beta))^1/2, for sign and the exact polar "
-    "factor after an EMA on a noisy quadratic only (both unverified). The rule is that limit's: at finite K a "
-    "nonlinear readout sees its filtered mean-to-noise ratio, about (A / (sigma B^-1/2)) (2 / (1 - beta))^1/2, which "
-    "vanishes only as (B/D)^((1 - a)/2) on a clock (B/D)^a; its square, of the order of 1 / (K (1 - beta)), moves the "
-    "optimal lr at finite K (measured on sign: findings 2026-11-06).",
+    "with the parameters to a diffusion whose correction drift vanishes (a sketch; pro answer p16 sections 2-10, "
+    "unverified, proves it for sign and the exact polar factor after an EMA on a noisy quadratic only). At finite K "
+    "the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, moves the "
+    "optimal lr (measured on sign: findings 2026-11-06).",
 )
 NONDEGENERATE_INNOVATIONS = Stated(
     "nondegenerate Gaussian innovations",
@@ -177,19 +173,16 @@ NONDEGENERATE_INNOVATIONS = Stated(
 )
 SIGN_SUSCEPTIBILITY = Stated(
     "sign susceptibility closed form",
-    "The readout is the sign, the l-infinity ball's LMO (the gradient of the l1 norm). For a Gaussian state of "
-    "marginal sd s_i, E sign(mu_i + R_i) = 2 Phi(mu_i / s_i) - 1 (the Gaussian CDF, stated, not proved here), whose "
-    "derivative at mu = 0 is sqrt(2/pi) / s_i = 2 phi(0) / s_i (claim post_filter_sign_response proves this "
-    "derivative of 2 Phi(f / s) - 1 only); a coordinate's sign depends on its own state alone, so the mean "
-    "susceptibility is diag(2 phi(0) / s_i), positive definite.",
+    "The readout is the sign, the l-infinity ball's LMO. For a Gaussian state of marginal sd s_i, E sign(mu_i + R_i) = "
+    "2 Phi(mu_i / s_i) - 1 (stated; claim post_filter_sign_response proves only its derivative 2 phi(0) / s_i at "
+    "mu = 0); each coordinate reads its own state, so the mean susceptibility diag(2 phi(0) / s_i) is positive definite.",
 )
 NORM_GRADIENT_SUSCEPTIBILITY = Stated(
     "norm-gradient susceptibility",
-    "The readout is its unit ball's LMO, the gradient of the dual norm N (convex and 1-homogeneous; a damped line "
-    "norm its convex smoothing), so its mean susceptibility chi = E Hess N(R) is positive semidefinite, and positive "
-    "definite under a nondegenerate Gaussian R: t -> E N(R + t w) smooths N's slope jump from -N(w) to N(w) on every "
-    "line (derived here, unreviewed: docs/research/optimizer_calculus.md). For the exact polar factor, a finite "
-    "positive Gaussian susceptibility is pro answer p9 Theorem 10 and p16 Lemma 1.1 (unverified).",
+    "The readout is its unit ball's LMO, the gradient of the convex dual norm N (a damped line norm: its convex "
+    "smoothing), so its mean susceptibility E Hess N(R) is positive definite under a nondegenerate Gaussian R (derived "
+    "here, unreviewed: docs/research/optimizer_calculus.md; for the exact polar factor pro answers p9 Theorem 10 and "
+    "p16 Lemma 1.1, unverified).",
 )
 FORGETTING_CONDITION = Stated(
     "first-moment forgetting condition",
@@ -568,9 +561,9 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
     betas not given), or why it is not derived. f is evaluated at symbolic betas (`symbolic_betas`): each weight's and
     tail's leading order and sign are exact (`_filter_parts`, base constants from ``betas`` where a sign needs them),
     sum f is the heads plus the tails' sums over the run, sum f^2 the heads squared plus each tail pair's
-    c_j c_l (r_j r_l)^L / (1 - r_j r_l) over the run (`_run_sum`). EMA and heavy ball on (B/D)^p: v = min(p, 1) h;
-    Lion's argument on (p1, p2 <= 1): min(2 p1, p2) h (pro answer p15 (7.20), unverified), its tail truncated by the
-    run beyond it."""
+    c_j c_l (r_j r_l)^L / (1 - r_j r_l) over the run (`_run_sum`), its order read only where a square of a term of
+    certain sign sets it. EMA and heavy ball on (B/D)^p: v = min(p, 1) h; Lion's argument on (p1, p2 <= 1):
+    min(2 p1, p2) h (pro answer p15 (7.20), unverified), its tail truncated by the run beyond it."""
     name = data.transform.name
     powers, error = _clock_powers(clocks)
     if error:
@@ -602,10 +595,18 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
                            1 if j == l else None if None in (first.sign, second.sign) else first.sign * second.sign),
                       min(decay, other))
              for j, (first, decay) in enumerate(tails) for l, (second, other) in enumerate(tails)]
-    squares = _leading([Lead(2 * head.order, 1) for head in heads] + pairs, "its sum of squares")
+    # a square's order is exact only where its term's leading part cannot vanish (its sign certified or read at betas)
+    exact = [head.sign is not None for head in heads] + [j != l or first.sign is not None
+                                                         for j, (first, _) in enumerate(tails) for l in range(len(tails))]
+    terms = [Lead(2 * head.order, 1) for head in heads] + pairs
+    squares = _leading(terms, "its sum of squares")
     for found in (total, squares):
         if isinstance(found, str):
             return None, None, f"transform {name}: {found}"
+    if not any(certain and term.order == squares.order for certain, term in zip(exact, terms)):
+        return None, None, (f"transform {name}: its sum of squares at order (B/D)^{squares.order} is only a lower "
+                            "bound: every square there is of a term whose leading part may vanish at base betas not "
+                            "given")
     exponent = squares.order - 2 * total.order
     if exponent < 0:
         return None, None, f"transform {name}: its squared-weight ratio grows with the run"
@@ -636,9 +637,9 @@ def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: 
     and nonnegative filter taps (checked as ``taps`` says; None: unchecked) for Mehler's covariance sandwich (on a fixed
     filter a nonzero long-run covariance is stated instead)."""
     name = data.transform.name
-    if scale.innovations is Innovations.SIGN_SYMMETRIC:
-        return (), (f"transform {name}: its readout's susceptibility certificate needs Gaussian innovations, and only "
-                    "a sign-symmetric law is stated")
+    if scale.innovations is not Innovations.GAUSSIAN:
+        law = "no law is declared" if scale.innovations is None else "only a sign-symmetric law is stated"
+        return (), f"transform {name}: its readout's susceptibility certificate needs Gaussian innovations, and {law}"
     if grade.first or grade.second:
         return (), f"transform {name}: its readout of grade {grade} is not bounded (degree 0)"
     monotonicity = data.monotonicity
@@ -663,11 +664,10 @@ def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: 
 def _mehler_covariance(taps: str) -> Stated:
     return Stated(
         "Mehler covariance sandwich",
-        f"For a non-constant readout T of a Gaussian filtered state whose filter taps are nonnegative (checked {taps}; "
-        "lag correlations rho_j in [0, 1]), rho_j^k0 ||J_k0 T||^2 <= Cov(T(R_0), T(R_j)) <= rho_j Var T, k0 its lowest "
-        "nonzero chaos, so its accumulated covariance has its filter's exponent (derived here, unreviewed: "
-        "docs/research/optimizer_calculus.md; for sign the arcsine law Gamma(rho) = (2/pi) arcsin rho, pro answer p16 "
-        "(9.1), unverified).")
+        f"For a non-constant readout T of a Gaussian filtered state with nonnegative filter taps (checked {taps}), "
+        "rho_j^k0 ||J_k0 T||^2 <= Cov(T(R_0), T(R_j)) <= rho_j Var T (k0 its lowest nonzero chaos), so its accumulated "
+        "covariance has its filter's exponent (derived here, unreviewed: docs/research/optimizer_calculus.md; sign's "
+        "arcsine law: pro answer p16 (9.1), unverified).")
 
 
 def _long_run_covariance(taps: str | None) -> Stated:

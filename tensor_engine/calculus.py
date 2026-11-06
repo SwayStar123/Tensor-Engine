@@ -2166,12 +2166,10 @@ class Kronecker(Transform):
 
 DEGENERATE_EIGENBASIS = Stated(
     "degenerate eigenbasis",
-    "eigh returns any orthonormal basis of a repeated eigenvalue's eigenspace (at a refresh on rank-deficient "
-    "statistics, as on every non-square first step, the null space), chosen by roundoff. A gradient reaching that "
-    "space before the next refresh is normalised per coordinate of that arbitrary basis, so the step is no function "
-    "of L and R alone and does not scale exactly with the gradient and eps (tests/test_grades.py). Read as changing no "
-    "exponent: another basis of the space re-mixes the per-coordinate normalisation within it, O(1) entries either "
-    "way.")
+    "eigh picks any orthonormal basis of a repeated eigenvalue's eigenspace (on rank-deficient statistics, as on every "
+    "non-square first step, the null space) by roundoff, so a gradient reaching it is normalised per coordinate of an "
+    "arbitrary basis and the step is no exact function of L, R, the gradient and eps (tests/test_grades.py). Read as "
+    "changing no exponent: another basis re-mixes O(1) entries within the space.")
 
 
 @dataclass(frozen=True)

@@ -139,17 +139,15 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
     "newton-schulz quintic not monotone",
     f"The executed quintic ({NEWTON_SCHULZ_STEPS} steps) is not monotone: its singular-value map p has "
     f"p'({QUINTIC_DECREASING_AT}) < 0, and A = diag(1, {QUINTIC_WITNESS[0]}), B = diag(1, {QUINTIC_WITNESS[1]}) give "
-    "<NS(A) - NS(B), A - B>_F < 0 (their small singular values map to {:.3f} and {:.3f}). Its mean response under noise "
-    "can be indefinite (the 2x2 sign change near condition number 1e4, findings 2026-10-31), so no monotone-map "
-    "certificate covers it.".format(*_witness_values())))
+    "<NS(A) - NS(B), A - B>_F < 0 (their small singular values map to {:.3f} and {:.3f}); its mean response under "
+    "noise can be indefinite (findings 2026-10-31).".format(*_witness_values())))
 POLAR_MONOTONICITY = Monotonicity(True, Stated(
     "exact polar factor monotone",
-    "P(A) = U V^T over A's nonzero singular values (P(0) = 0) is a subgradient of the nuclear norm (||P(A)||_op <= 1, "
-    "<P(A), A> = ||A||_*, so ||B||_* >= <P(A), B> = ||A||_* + <P(A), B - A>; exchanging A and B and adding), so "
-    "<P(A) - P(B), A - B>_F >= 0 in exact arithmetic and its mean response under any noise is "
-    "positive semidefinite (positive definite under nondegenerate Gaussian noise: pro answer p9 Theorem 10, "
-    "unverified). The executed rank cut (`polar`) is a subgradient of sum_i max(s_i - tau, 0) at the input's own tau, "
-    "so it violates monotonicity by at most 2 min(m, n) |tau_A - tau_B|, besides the SVD's rounding."),
+    "P(A) = U V^T over A's nonzero singular values is a subgradient of the nuclear norm (||P(A)||_op <= 1, "
+    "<P(A), A> = ||A||_*), so adding its subgradient inequalities at A and B gives <P(A) - P(B), A - B>_F >= 0 (a "
+    "positive definite mean response under nondegenerate Gaussian noise: pro answer p9 Theorem 10, unverified). The "
+    "executed rank cut (`polar`), a subgradient of sum_i max(s_i - tau, 0) at its input's own tau, violates it by at "
+    "most 2 min(m, n) |tau_A - tau_B|, besides the SVD's rounding."),
     violation=_rank_cut_violation)
 
 
