@@ -7,8 +7,12 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 A decayed delta-rule scan (memory 1) with its sequence growing with width, Adam, one step: every change measures below
 the engine's exponent, by 0.36–0.47 per tensor at seq ~ n (o −0.64, W_out −1.11) and 0.21–0.27 at seq ~ n^1/2. Neither
-the CLT reading nor `Graph(positions=seq)` removes it. Likely the many-positions-per-step regime outside the
-Tensor Programs limit; not derived. Gated as stated deviations (`test_a_growing_memory_along_width`).
+the CLT reading nor `Graph(positions=seq)` removes it, and it is not Adam's ε: at ε = 1e-16 ~0.35 remains (ε reaches
+only the β / decay input chains at the largest width, ≤ 0.12). The input layers' miss tracks the fixed input dim (ε
+1e-16, seq ~ n): −0.07 / −0.35 / −0.47 at in = 16 / 256 / 2048, as if Adam's sign-like step of a gradient summed over
+T ~ n positions aligned with each position's input like T^-1/2 down to an input-dim floor, a crossover the engine
+does not model; o and W_out keep a further part (−0.43, −0.93 at in = 16). Open. Gated as stated deviations with caps
+from held-out seeds (`test_a_growing_memory_along_width`).
 
 ## 2026-11-06 — A scan's memory is min(sequence, decay horizon, erasure horizon); an erasing scan's growing memory is refused
 

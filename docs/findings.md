@@ -17,7 +17,8 @@ One exponent per fused parameter is maximal for every slice only where an exchan
 an output projection); otherwise a slice below its maximum is reported, and Muon / Shampoo over unequal slices are
 bracketed, not derived. The delta rule's v is a q↔v gauge point; its erasure is derived Θ(1); its memory is
 min(sequence, decay horizon, erasure horizon ~ dk); an erasing scan whose memory grows is refused (its change rules
-fail conformance). One-step changes along a sequence tied to width fall ~0.4 below the engine even at fixed memory (open). A tied head's n^-1 in
+fail conformance). One-step changes along a sequence tied to width fall ~0.4 below the engine even at fixed memory, not
+by Adam's ε (open). A tied head's n^-1 in
 the final norm gain is a placement lint reports; derivations follow a structural op order, and a tie only the
 operand walk ranks is split at its exchange's midpoint, or stated where no rescaling relates the orders. A
 value-mapped parameter keeps its traced constant. BatchNorm's batch rules hold at leading order in B (stated).
