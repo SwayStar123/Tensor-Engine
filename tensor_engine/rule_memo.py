@@ -42,6 +42,17 @@ def scope(fresh: bool = False):
             var.reset(reset)
 
 
+@contextlib.contextmanager
+def suspended():
+    """No memo for the evaluations inside (`solve._constant_growth`'s sweep at swept scales, which no other repeats)."""
+    tokens = [(var, var.set(None)) for var in (_MEMO, _POOL, _ONCE, _TOKENS)]
+    try:
+        yield
+    finally:
+        for var, reset in reversed(tokens):
+            var.reset(reset)
+
+
 def _pooled(key, value):
     """The scope's one ``value`` for an exact ``key`` (thousands of entries repeat a few hundred logs and terms)."""
     pool = _POOL.get()

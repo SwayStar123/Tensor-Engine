@@ -5,6 +5,9 @@ rays; arithmetic and comparisons preserve that representation.
 """
 from __future__ import annotations
 
+import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache, reduce
@@ -27,11 +30,68 @@ def frac(x: Number) -> Fraction:
     return x if isinstance(x, Fraction) else Fraction(x)
 
 
+_SWEPT: ContextVar[frozenset[str]] = ContextVar("swept_axes", default=frozenset())
+
+
+class NotUniform(Exception):
+    """A read of a scale carrying a swept axis (`swept`) whose answer can differ between the axis's slices."""
+
+
+@contextmanager
+def swept(axes: Iterable[str]):
+    """Reads of scales carrying one of ``axes`` (or an enclosing call's) checked to answer alike on every slice of
+    them (`_read`; comparisons, axes, powers, float values, hashes), and envelopes formed from such scales refused
+    (`_unswept`): a slice is the ray (r, t g(r)) of the extended axes for a ray r of the others, t >= 0 and a monomial
+    g >= 0 on every ray."""
+    token = _SWEPT.set(_SWEPT.get() | frozenset(axes))
+    try:
+        yield
+    finally:
+        _SWEPT.reset(token)
+
+
+def sweeping() -> frozenset[str]:
+    """The axes swept here (`swept`)."""
+    return _SWEPT.get()
+
+
+def _read(answer, *operands, by_difference: bool = True):
+    """``answer`` of a read of ``operands`` while axes are swept. From outside this module (whose arithmetic is exact on
+    every ray of the swept axes too) a read of a scale carrying a swept axis raises `NotUniform` unless the answer is
+    the same on every slice: True (it holds on every ray, so on every slice), or, ``by_difference`` (a comparison of
+    values on rays), two operands differing by a scale free of the swept axes (their slices differ by it alone)."""
+    if sys._getframe(2).f_globals is globals():
+        return answer
+    axes = _SWEPT.get()
+    if not any(isinstance(x, (Mono, Envelope)) and axes & x.axes for x in operands):
+        return answer
+    if answer is True:
+        return answer
+    if by_difference and len(operands) == 2 and all(isinstance(x, (Mono, Envelope)) for x in operands) and not (
+            axes & (operands[0] - operands[1]).axes):
+        return answer
+    raise NotUniform(f"a read of {', '.join(map(str, operands))} along the swept axes {sorted(axes)}")
+
+
+def same_on_axes(x: "Scale", y: "Scale") -> bool:
+    """Whether ``x`` and ``y`` agree along each axis alone. Where they carry a swept axis (`swept`) it is read off their
+    difference, which must be free of the swept axes (then it is alike on every slice; else `NotUniform`)."""
+    axes = _SWEPT.get() & (x.axes | y.axes)
+    if axes:
+        difference = x - y
+        if axes & difference.axes:
+            raise NotUniform(f"{x} and {y} differ along the swept axes {sorted(axes)}")
+        return all(difference.get(a) == 0 for a in difference.axes)
+    return all(x.get(a) == y.get(a) for a in x.axes | y.axes)
+
+
 def _cached_hash(cls):
     """Compute the hash once per instance (frozen values never change); the cache stays out of copies and pickles."""
     compute = cls.__hash__
 
     def __hash__(self):
+        if _SWEPT.get():
+            _read(None, self)       # a container's keys can coincide on a slice of the swept axes and not elsewhere
         try:
             return self._hash
         except AttributeError:
@@ -48,7 +108,7 @@ def _cached_hash(cls):
 class Mono:
     """A monomial in the scaling axes, e.g. width^(1/2). Zero exponents are dropped."""
 
-    powers: tuple[tuple[str, Fraction], ...] = ()
+    _powers: tuple[tuple[str, Fraction], ...] = ()
 
     @staticmethod
     def of(**powers: Number) -> "Mono":
@@ -59,16 +119,29 @@ class Mono:
         items = ((axis, frac(p)) for axis, p in powers.items())
         return Mono(tuple(sorted((a, p) for a, p in items if p != 0)))
 
+    def __eq__(self, other):
+        if other.__class__ is not Mono:
+            return NotImplemented
+        equal = self._powers == other._powers
+        return _read(equal, self, other) if _SWEPT.get() else equal
+
+    @property
+    def powers(self) -> tuple[tuple[str, Fraction], ...]:
+        return _read(self._powers, self) if _SWEPT.get() else self._powers
+
     def get(self, axis: str) -> Fraction:
-        return next((p for a, p in self.powers if a == axis), ZERO)
+        power = next((p for a, p in self._powers if a == axis), ZERO)
+        return _read(power, self) if _SWEPT.get() else power
 
     def at(self, rates: Mapping[str, Fraction]) -> Fraction:
         """The exponent along the ray on which each given axis's log-size grows at its rate (the others fixed)."""
-        return sum((p * rates[a] for a, p in self.powers if a in rates), ZERO)
+        exponent = sum((p * rates[a] for a, p in self._powers if a in rates), ZERO)
+        return _read(exponent, self) if _SWEPT.get() else exponent
 
     @property
     def axes(self) -> set[str]:
-        return {a for a, _ in self.powers}
+        axes = {a for a, _ in self._powers}
+        return _read(axes, self) if _SWEPT.get() else axes
 
     def __add__(self, other):
         if isinstance(other, Mono):
@@ -84,9 +157,8 @@ class Mono:
             return -other + self
         return NotImplemented
 
-    @lru_cache(maxsize=1 << 16)        # pure in the immutable monomial
     def __neg__(self) -> "Mono":
-        return Mono(tuple((a, -p) for a, p in self.powers))
+        return _negated(self)
 
     def __mul__(self, k: Number) -> "Mono":
         k = frac(k)
@@ -107,28 +179,31 @@ class Mono:
     def le(self, other: "Scale") -> bool:
         """At most ``other`` on every ray."""
         if isinstance(other, Envelope):
-            return _violation(_groups(self), other.groups) is None
-        mine, theirs = dict(self.powers), dict(other.powers)
-        return all(mine.get(a, ZERO) <= theirs.get(a, ZERO) for a in mine.keys() | theirs.keys())
+            below = _violation(_groups(self), other.groups) is None
+        else:
+            mine, theirs = dict(self._powers), dict(other._powers)
+            below = all(mine.get(a, ZERO) <= theirs.get(a, ZERO) for a in mine.keys() | theirs.keys())
+        return _read(below, self, other) if _SWEPT.get() else below
 
     def strictly_below(self, other: "Mono") -> bool:
         """Grows strictly slower than ``other`` along every axis either grows on (and one does): the literal comparison
         holds once those sizes have grown past the constants. Equal exponents leave it to sizes no exponent reads."""
         axes = self.axes | other.axes
-        return bool(axes) and all(self.get(axis) < other.get(axis) for axis in axes)
+        below = bool(axes) and all(self.get(axis) < other.get(axis) for axis in axes)
+        return _read(below, self, other, by_difference=False) if _SWEPT.get() else below
 
     def value(self, ratios: Mapping[str, float]) -> float:
         """Numerical factor for concrete axis ratios, e.g. ``{"width": 4096 / 256}``."""
         result = 1.0
-        for axis, p in self.powers:
+        for axis, p in self._powers:
             result *= ratios[axis] ** float(p)
-        return result
+        return _read(result, self) if _SWEPT.get() else result
 
     def __str__(self) -> str:
-        if not self.powers:
+        if not self._powers:
             return "1"
         parts = []
-        for axis, p in self.powers:
+        for axis, p in self._powers:
             sym = AXIS_SYMBOLS.get(axis, axis)
             parts.append(sym if p == 1 else f"{sym}^{p}" if p.denominator == 1 else f"{sym}^({p})")
         return " ".join(parts)
@@ -137,13 +212,13 @@ class Mono:
 
 
 ONE = Mono()
-_POWERS = attrgetter("powers")
+_POWERS = attrgetter("_powers")
 
 
 @lru_cache(maxsize=1 << 16)            # pure in the immutable operands and the sign
 def _combine(x: Mono, y: Mono, sign: int) -> Mono:
     """``x + sign * y`` per axis: a merge of the two sorted power lists."""
-    a, b = x.powers, y.powers
+    a, b = x._powers, y._powers
     out = []
     i = j = 0
     while i < len(a) and j < len(b):
@@ -165,9 +240,14 @@ def _combine(x: Mono, y: Mono, sign: int) -> Mono:
     return Mono(tuple(out))
 
 
+@lru_cache(maxsize=1 << 16)            # pure in the immutable monomial
+def _negated(x: Mono) -> Mono:
+    return Mono(tuple((a, -p) for a, p in x._powers))
+
+
 @lru_cache(maxsize=1 << 16)            # pure in the immutable monomial and the (nonzero) factor
 def _scaled(x: Mono, k: Fraction) -> Mono:
-    return Mono(tuple((a, p * k) for a, p in x.powers))
+    return Mono(tuple((a, p * k) for a, p in x._powers))
 
 
 @_cached_hash
@@ -178,19 +258,24 @@ class Envelope:
     groups: tuple[tuple[Mono, ...], ...]
 
     def at(self, rates: Mapping[str, Fraction]) -> Fraction:
-        return max(min(m.at(rates) for m in g) for g in self.groups)
+        exponent = max(min(m.at(rates) for m in g) for g in self.groups)
+        return _read(exponent, self) if _SWEPT.get() else exponent
 
     def get(self, axis: str) -> Fraction:
         """The exponent along ``axis`` alone."""
-        return self.at({axis: Fraction(1)})
+        exponent = self.at({axis: Fraction(1)})
+        return _read(exponent, self) if _SWEPT.get() else exponent
 
     @property
     def axes(self) -> set[str]:
-        return {a for g in self.groups for m in g for a in m.axes}
+        axes = {a for g in self.groups for m in g for a in m.axes}
+        return _read(axes, self) if _SWEPT.get() else axes
 
     @property
     def kind(self) -> str:
         """"min" or "max" for a min or a max of monomials (`terms`); other envelopes have neither."""
+        if _SWEPT.get():
+            _read(None, self)
         if len(self.groups) == 1:
             return "min"
         if all(len(g) == 1 for g in self.groups):
@@ -199,10 +284,13 @@ class Envelope:
 
     @property
     def terms(self) -> tuple[Mono, ...]:
-        return self.groups[0] if self.kind == "min" else tuple(g[0] for g in self.groups)
+        terms = self.groups[0] if self.kind == "min" else tuple(g[0] for g in self.groups)
+        return _read(terms, self) if _SWEPT.get() else terms
 
     def __add__(self, other):
         if isinstance(other, Mono):
+            if _SWEPT.get():
+                _unswept(((other,),))
             return Envelope(_sorted([[m + other for m in g] for g in self.groups]))
         if isinstance(other, Envelope):
             return normal([[a + b for a in g for b in h] for g, h in _summands(self.groups, other.groups)])
@@ -239,17 +327,20 @@ class Envelope:
         return mono_min((self, other))
 
     def le(self, other: "Scale") -> bool:
-        return _violation(self.groups, _groups(other)) is None
+        below = _violation(self.groups, _groups(other)) is None
+        return _read(below, self, other) if _SWEPT.get() else below
 
     def __eq__(self, other) -> bool:
-        return isinstance(other, Envelope) and (self.groups == other.groups or self.le(other) and other.le(self))
+        equal = isinstance(other, Envelope) and (self.groups == other.groups or self.le(other) and other.le(self))
+        return _read(equal, self, other) if _SWEPT.get() else equal
 
     def __hash__(self) -> int:
         # the nonzero values on the coordinate rays: a zero one's axis can be absent from an equal envelope
         return hash(tuple(sorted((a, v) for a in self.axes if (v := self.get(a)) != 0)))
 
     def value(self, ratios: Mapping[str, float]) -> float:
-        return max(min(m.value(ratios) for m in g) for g in self.groups)
+        result = max(min(m.value(ratios) for m in g) for g in self.groups)
+        return _read(result, self) if _SWEPT.get() else result
 
     def __str__(self) -> str:
         if len(self.groups) == 1:
@@ -285,7 +376,8 @@ def leading(sizes: list[Mono], what: str) -> Mono:
     """Leading order of sum_i N^size_i: the largest size on every ray, which must be one of them (sizes growing along
     different axes have no single leading one: their sum is an envelope, which one dim cannot carry)."""
     largest = mono_max(sizes)
-    if largest not in sizes:
+    found = largest in sizes
+    if not (_read(found, *sizes) if _SWEPT.get() else found):
         raise ValueError(f"{what}: no part dominates the size ({', '.join(map(str, sizes))})")
     return largest
 
@@ -312,6 +404,8 @@ def ray_label(rates: Mapping[str, Fraction]) -> str:
 def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None:
     """A ray on which ``x`` exceeds ``y`` (None: x <= y on every ray)."""
     ray = _violation(_groups(x), _groups(y))
+    if _SWEPT.get():
+        _read(ray is None, x, y, by_difference=False)      # the ray itself can carry the swept axes
     return None if ray is None else dict(ray)
 
 
@@ -321,7 +415,7 @@ def _groups(x: Scale) -> tuple[tuple[Mono, ...], ...]:
 
 def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
     """Each group's distinct monomials sorted, and the distinct groups sorted: a form independent of input order."""
-    return tuple(sorted({tuple(sorted(set(g), key=_POWERS)) for g in groups}, key=lambda g: [m.powers for m in g]))
+    return tuple(sorted({tuple(sorted(set(g), key=_POWERS)) for g in groups}, key=lambda g: [m._powers for m in g]))
 
 
 # Every derivation of the behaviour dump, routed blocks and frontier replicas needs at most 10 monomials.
@@ -330,7 +424,19 @@ MAX_MONOMIALS = 32
 
 def normal(groups) -> Scale:
     """The max over ``groups`` of their mins, without redundant monomials or groups, as a `Mono` where it is one."""
-    return _reduced(_sorted(groups))
+    groups = _sorted(groups)
+    result = _reduced(groups)
+    if _SWEPT.get() and isinstance(result, Envelope):
+        _unswept(groups)
+    return result
+
+
+def _unswept(groups) -> None:
+    """Refuse (`NotUniform`) an envelope formed from monomials carrying a swept axis: on a slice it can be a monomial, or
+    an envelope of another representation, so a read of its form (a type test, `Envelope.terms`) could differ."""
+    axes = _SWEPT.get()
+    if any(axes.intersection(a for a, _ in m._powers) for g in groups for m in g):
+        raise NotUniform(f"an envelope formed along the swept axes {sorted(axes)}")
 
 
 @lru_cache(maxsize=1 << 16)
@@ -452,13 +558,13 @@ def _choose(options, rows: tuple[Mono, ...], ray) -> dict[str, Fraction] | None:
 @lru_cache(maxsize=1 << 14)
 def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
     """Return a nonnegative ray positive on every row, or None."""
-    if any(not r.powers for r in rows):
+    if any(not r._powers for r in rows):
         return None
     if not rows:
         return {}
     axes = sorted({a for r in rows for a in r.axes})
     n, m = len(axes), len(rows)
-    scale = lcm(*(p.denominator for r in rows for _, p in r.powers))
+    scale = lcm(*(p.denominator for r in rows for _, p in r._powers))
     ints = [[int(r.get(a) * scale) for a in axes] for r in rows]
     shift = max(1, 1 - min(map(min, ints)))
     table = [[ints[i][j] + shift for i in range(m)] + [int(k == j) for k in range(n)] + [1] for j in range(n)]

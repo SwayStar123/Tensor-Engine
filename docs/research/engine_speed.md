@@ -17,12 +17,11 @@ inclusive (`parametric_explore` 19 %, `certified` 21 %), the desiderata split 17
   5.7k evaluations, ~29 s): `_evaluated` now runs once per key within a `rule_memo` scope.
 - `rule_memo.MAX_ONCE`: the largest once-memo is 47 entries (reduced DeepSeek-v4 / Kimi-k3 replicas), 22 (HDiT); the
   `_evaluated` memo adds 2-7 MB peak RSS there. `_TOKENS` holds 8 to 170 entries.
-- DeepSeek's SP arm (`experiments/release/arms.predicted`, coord's CPU config): 61 min, peak 5.1 GB (the trace).
-  `rule_memo.MAX_KEYS` stopped the memory growth: every pass keyed new stream exponents. The time is the SP
-  `evaluate`'s stream. Its change gains n^1 per sweep and never settles, so each of the two `evaluate_resolved` calls runs
-  200 rounds × 200 sweeps (~40k passes, ~30 min). A design choice is open. Stopping at a provably divergent cycle (a
-  constant exponent increment) would change the issue's "last state" text, and an exact extrapolation of the 200th
-  iterate needs the increment proved constant.
+- DeepSeek's SP arm (`experiments/release/arms.predicted`, coord's CPU config): 98 s (was 61 min), peak 4.8 GB (was
+  5.1). Its stream change gains n per sweep, its copy deviations n^598 per round:
+  `solve._jump` proves each growth constant (`_constant_growth`: the step at a swept state) and runs only the cap's last
+  step, at the exactly extrapolated input (~316 passes, was ~80k). Left: `copies.deviations`' own capped sweeps (a
+  proof there would drop the skipped sweeps' issues) and the gradient / noise stream loops.
 - Derivation memo: unsound as a library cache (tests patch engine rules; `derive` writes ContextVars); a dozen
   test call sites could share via `tests.cached.copied` (~515 CPU-s).
 - The rulecheck corpus build (~900-1000 CPU-s) and `helper_only[contains]` (a witness search that can't succeed).

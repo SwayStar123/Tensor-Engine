@@ -990,20 +990,22 @@ def _pinned(args):
 
 
 def _propagate_calls(args) -> list:
-    """Every call of `solve._propagate` in the evaluation ``args``: (scales, ctx, streams in, its output)."""
+    """Every call of `solve._propagate` in the evaluation ``args``: (scales, ctx, streams in, its output). The Lean
+    model sweeps to its cap, so solve's proved early stop (`_constant_growth`, its result the capped run's:
+    tests/test_stream_sweeps.py) is off."""
     captured = []
-    real = solve._propagate
+    real, proof = solve._propagate, solve._constant_growth
 
     def spy(g, scales, ctx, streams, *rest):
         out = real(g, scales, ctx, streams, *rest)
         captured.append((scales, ctx, dict(streams), out))
         return out
 
-    solve._propagate = spy
+    solve._propagate, solve._constant_growth = spy, lambda step, before, after: None
     try:
         solve._evaluated(*args)
     finally:
-        solve._propagate = real
+        solve._propagate, solve._constant_growth = real, proof
     return captured
 
 

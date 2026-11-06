@@ -1,7 +1,14 @@
-"""`solve.evaluate`'s stream loop: a slowly converging stream is reported as unconverged, not as divergent."""
+"""`solve.evaluate`'s stream loop: a slowly converging stream is reported as unconverged, not as divergent; a growth
+proved constant (`solve._constant_growth`) is reported and extrapolated to the cap exactly."""
+from types import SimpleNamespace
+
+import pytest
+
 from tensor_engine import Assumptions, Graph, Mono, Propagation
 from tensor_engine import solve
-from tensor_engine.rules import ParamScales
+from tensor_engine.exponents import ONE, Envelope, NotUniform, mono_max, mono_min, same_on_axes, swept
+from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.rules import Channel, ParamScales
 
 n = Mono.of
 WHOLE_CHANGE_BUILT = Assumptions(propagation=Propagation())
@@ -46,4 +53,197 @@ def test_a_slow_stream_is_reported_unconverged_not_divergent(monkeypatch):
     d = solve.evaluate(g, scales, WHOLE_CHANGE_BUILT)
     message = [i for i in d.issues if "fixed point" in i]
     assert message and "within 20 sweeps" in message[0]
-    assert not any("without bound" in i for i in d.issues)
+    assert not any("diverge" in i for i in d.issues)
+
+
+def diverging_stream() -> tuple[Graph, dict]:
+    """A stream with one block W (n -> n) at O(1) entries: its random part multiplies the stream's change by n^(1/2)
+    each sweep, and nothing caps it."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono())
+    g.loss(g.linear(g.residual(h, g.linear(h, d, "W"), "res", scale=Mono()), vocab, "head"))
+
+    def scales(sigma, mu):
+        return ParamScales(n(width=sigma), n(width=mu), n(width=mu))
+    return g, {"embed": scales(0, 0), "W": scales(0, -1), "head": scales(-1, -1)}
+
+
+def _tried(monkeypatch) -> list:
+    """(observed growth, `_constant_growth`'s answer) of each try."""
+    tries = []
+    proof = solve._constant_growth
+
+    def spy(step, before, after):
+        old, new = solve._leaves(before), solve._leaves(after)
+        observed = {k: v - old[k] for k, v in new.items() if v is not None and old.get(k) is not None}
+        tries.append((observed, proof(step, before, after)))
+        return tries[-1][1]
+    monkeypatch.setattr(solve, "_constant_growth", spy)
+    return tries
+
+
+def _sweeps(monkeypatch) -> list:
+    """The streams each `_pass` returns."""
+    states = []
+    sweep = solve._pass
+
+    def recorded(*args, **kwargs):
+        result = sweep(*args, **kwargs)
+        states.append(result[3])
+        return result
+    monkeypatch.setattr(solve, "_pass", recorded)
+    return states
+
+
+def test_a_constant_growth_that_ends_is_not_proved(monkeypatch):
+    """The slow stream grows by n^(1/8) a sweep, the same at every try, until its norm saturates: the proof fails at
+    each (the swept sweep saturates), so it settles as before."""
+    tries = _tried(monkeypatch)
+    d = solve.evaluate(*slow_stream(), WHOLE_CHANGE_BUILT)
+    assert d.settled and d.delta["stream"] == n(width="-1/8")
+    assert len(tries) >= 4 and all(proved is None for _, proved in tries)
+    assert all(observed == {("stream", Channel.PROP): n(width="1/8"), ("stream", Channel.PROP_GROWN): ONE}
+               for observed, _ in tries)
+
+
+def test_the_reported_growth_is_the_capped_runs(monkeypatch):
+    """The proved growth is the full run's last per-sweep growth at the cap, and the early stop returns that run's
+    result: only the issue naming the growth differs."""
+    tries = _tried(monkeypatch)
+    proved = solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT)
+    growth = next(found for _, found in tries if found is not None)
+    assert growth == {("stream", Channel.PROP): n(width="1/2"), ("stream", Channel.PROP_GROWN): n(width="1/2")}
+    monkeypatch.setattr(solve, "_constant_growth", lambda step, before, after: None)
+    states = _sweeps(monkeypatch)
+    capped = solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT)
+    assert {("stream", c): v - states[-2]["stream"][c] for c, v in states[-1]["stream"].items()} == growth
+    (reported,) = [i for i in proved.issues if "diverge" in i]
+    assert ("from sweep 2 on, each sweep multiplies stream prop by n^(1/2); stream prop_grown by n^(1/2)" in reported
+            and reported.endswith(f"cap: {capped.streams}"))
+    (unconverged,) = [i for i in capped.issues if "did not reach a fixed point" in i]
+    assert [unconverged if i == reported else i for i in proved.issues] == capped.issues
+    assert (proved.forward, proved.delta, proved.streams, proved.settled) == (
+        capped.forward, capped.delta, capped.streams, capped.settled)
+
+
+def test_the_proof_stops_the_sweep_early(monkeypatch):
+    """Proved at its second sweep, the diverging stream takes two sweeps, the swept one and the cap's last, not the
+    cap's."""
+    states = _sweeps(monkeypatch)
+    solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT)
+    proved = len(states)
+    monkeypatch.setattr(solve, "_constant_growth", lambda step, before, after: None)
+    solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT)
+    assert proved <= 4 < solve.MAX_STREAM_ITERATIONS <= len(states) - proved
+
+
+CAP = n(width=10)
+GROWTH = n(width=1)
+
+
+def _streams(x):
+    return {"s": {"c": x}}
+
+
+def test_the_proof_refuses_a_branch_on_the_grown_scale():
+    """A step that grows by n while below n^10, read by a comparison: the swept state compares false on some slices
+    only (`exponents.swept` refuses the read), and the growth indeed stops at the cap."""
+    def step(state):
+        x = state["s"]["c"]
+        return _streams(x if CAP.le(x) else x + GROWTH)
+    assert solve._constant_growth(step, _streams(ONE), _streams(GROWTH)) is None
+    x = ONE
+    for _ in range(11):
+        x = step(_streams(x))["s"]["c"]
+    assert x == CAP
+
+
+@pytest.mark.parametrize("below_cap", [
+    lambda x: isinstance(mono_max([x, n(width=10, depth=-1)]), Envelope),     # a type test: a monomial at the cap
+    lambda x: len({x, CAP}) == 2,                                             # a hash: the keys coincide at the cap
+    lambda x: dict(x.powers).get("width", 0) < 10,                            # the representation
+], ids=["type", "hash", "powers"])
+def test_the_proof_refuses_a_branch_on_the_form_of_a_grown_scale(below_cap):
+    """Steps growing by n while below n^10, read off the swept state's form, not a comparison: the proof refuses them
+    (they would prove a growth the cap ends)."""
+    def step(state):
+        x = state["s"]["c"]
+        return _streams(x + GROWTH if below_cap(x) else x)
+    assert solve._constant_growth(step, _streams(ONE), _streams(GROWTH)) is None
+    x = ONE
+    for _ in range(11):
+        x = step(_streams(x))["s"]["c"]
+    assert x == CAP
+
+
+def test_the_proof_sees_a_cap_and_proves_a_free_growth():
+    """min(x + n, n^10) grows by n until its cap: the swept step is capped, not grown. x + n is proved."""
+    assert solve._constant_growth(lambda state: _streams(mono_min([state["s"]["c"] + GROWTH, CAP])), _streams(ONE),
+                                  _streams(GROWTH)) is None
+    assert solve._constant_growth(lambda state: _streams(state["s"]["c"] + GROWTH), _streams(ONE),
+                                  _streams(GROWTH)) == {("s", "c"): GROWTH}
+
+
+def test_within_an_enclosing_proof_only_reads_alike_on_its_slices_pass():
+    """Inside a swept step (`exponents.swept`): axis comparisons of swept scales read their difference, refused where it
+    carries the swept axis, and a proof that fails is refused (it might hold on some slices)."""
+    swept_axis = Mono.of(s=1)
+    with swept(["s"]):
+        assert same_on_axes(swept_axis + GROWTH, swept_axis + GROWTH)
+        assert not same_on_axes(swept_axis + GROWTH, swept_axis)
+        with pytest.raises(NotUniform):
+            same_on_axes(swept_axis, ONE)
+        with pytest.raises(NotUniform):
+            solve._constant_growth(lambda state: _streams(mono_min([state["s"]["c"] + GROWTH, CAP])), _streams(ONE),
+                                   _streams(GROWTH))
+
+
+def _rounds(monkeypatch, grow) -> list:
+    """`solve._sweep` on the multi-stream graph with each round's deviations ``grow`` of the last (of 1 where none; no
+    stream changes); the deviations each round starts from."""
+    starts = []
+
+    def round_changes(graph, scales, assumptions, factors, injected, deviations, *rest):
+        starts.append(deviations)
+        return SimpleNamespace(settled=True, issues=[], deviations=deviations), {}, {}, {}
+    monkeypatch.setattr(solve, "_sweep_changes", round_changes)
+    monkeypatch.setattr(solve, "_trained_deviations", lambda graph, flows, fwd, change, scales, ctx, sweeps:
+                        {k: grow(ONE if v is None else v) for k, v in ctx.deviations.items()})
+    return starts
+
+
+def _swept_rounds(monkeypatch, grow, graph=None):
+    """The context `solve._sweep` returns for `_rounds` on ``graph`` (default: a new multi-stream graph), and the
+    rounds' starts."""
+    starts = _rounds(monkeypatch, grow)
+    return solve._sweep(graph or conformance_graph(), {}, Assumptions(), {})[0], starts
+
+
+def test_a_round_growth_that_ends_is_not_proved(monkeypatch):
+    """Deviations growing by n a round up to n^10 grow alike for 9 rounds: the proof fails at each try (the swept round
+    is capped), and the rounds settle at the cap."""
+    tries = _tried(monkeypatch)
+    ctx, _ = _swept_rounds(monkeypatch, lambda v: mono_min([v + GROWTH, CAP]))
+    assert ctx.settled and ctx.issues == []
+    assert set(ctx.deviations.values()) == {CAP}
+    assert len(tries) >= 3 and all(proved is None and set(observed.values()) == {GROWTH} for observed, proved in tries)
+
+
+def test_the_reported_round_growth_is_the_capped_runs(monkeypatch):
+    """The proved growth per round is the full run's last at the cap, and the early stop returns that run's context
+    and state: only the issue naming the growth differs."""
+    tries = _tried(monkeypatch)
+    graph = conformance_graph()
+    proved, early = _swept_rounds(monkeypatch, lambda v: v + GROWTH, graph)
+    growth = next(found for _, found in tries if found is not None)
+    assert set(growth.values()) == {GROWTH}
+    monkeypatch.setattr(solve, "_constant_growth", lambda step, before, after: None)
+    capped, starts = _swept_rounds(monkeypatch, lambda v: v + GROWTH, graph)
+    last = {(k,): v - starts[-2][k] for k, v in starts[-1].items()}
+    assert last == growth and proved.deviations == capped.deviations == starts[-1]
+    (reported,) = proved.issues
+    (unconverged,) = capped.issues
+    assert reported.startswith("copy deviations diverge: from round 2 on, each round multiplies ") and "by n" in reported
+    assert reported.split("state after the 200-round cap: ")[1] == unconverged.split("last state: ")[1]
+    assert len(early) <= 4 < solve.MAX_STREAM_ITERATIONS == len(starts)
