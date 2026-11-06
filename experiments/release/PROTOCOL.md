@@ -394,7 +394,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    dominated (compile, engine trace): budget ≤ 1 h per element apart from the coordinate chains (two coord runs each,
    change log 2026-11-04; each run's derivations and crossover probes on the node's CPU, measured on a 4-CPU box:
    Llama ≈ 5 s, DeepSeek ≈ 55 min, of which the SP arm's unsettled derivation ≈ 51 min, change log 2026-11-05;
-   module conformance at its derived seed count: change log 2026-11-06, conformance),
+   the derived seed counts (Llama 214, DeepSeek ≈ 2000 on CPU pilots): change log 2026-11-06, decay),
    ≤ 140 GPU-h).
 
    ```bash
