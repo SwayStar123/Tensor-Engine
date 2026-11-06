@@ -204,6 +204,15 @@ def paired(losses, reference, delta=None):
     return record
 
 
+def gap_text(record):
+    """A `paired` record's gap in words: a diverged seed, too few finite pairs, or the gap and its 90% interval."""
+    if record["diverged"]:
+        return "a diverged seed"
+    if record["gap"] is None:
+        return "fewer than 2 finite pairs"
+    return "gap {:+.4g}, 90% interval [{:.4g}, {:.4g}]".format(record["gap"], *record["interval"])
+
+
 def equivalence_power(delta, spread, seeds, level=LEVEL):
     """P(`equivalent`) at a true mean difference 0, per-seed differences N(0, spread²): the mean's normal law integrated
     over the sample variance's χ² law. It bounds `non_inferior`'s power at 0 from below."""

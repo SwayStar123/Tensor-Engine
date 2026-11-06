@@ -176,5 +176,6 @@ engine coefficients (part of the treatment, not confounds); this asks whether th
   optimum determined and `drift_fixed` within τ = h/(2D) (D = 2 for both sweeps: τ = 0.125 octave per doubling); SP's
   criterion `drift_negative`. Claims: paired by seed (a seed sets init and data order), TOST / non-inferiority at
   Δ = κ_lcb h²/8 from the proxy's Engine curve, κ from seeds 2-3. The default protocol's one-seed μP rows are unpaired,
-  so their claims are untested. Reports change with the helpers; the CPU results in findings were judged under the
+  so their claims are untested. An engine failure that is only unshown reads "unshown", not the registered "engine
+  finding" (that reading needs a failure the data show). Reports change with the helpers; the CPU results in findings were judged under the
   range rule.

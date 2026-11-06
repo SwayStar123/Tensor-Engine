@@ -872,9 +872,9 @@ def test_followup_report_rows_claims_and_shifts_on_a_landscape_with_known_answer
     text = h.format_summary(h.analyze(tmp_path))
     assert "Gate" not in text and "Transfers along width" not in text
     delta = h.fmt(w["design"]["delta"], 4)
-    assert (f"Engine vs tuned SP: does not match (gap +0.1000, 90% interval [0.1000, 0.1000], Δ {delta}, "
+    assert (f"Engine vs tuned SP: does not match (gap +0.1, 90% interval [0.1, 0.1], Δ {delta}, "
             "not worse by Δ: no, seeds [1, 2, 3])") in text
-    assert (f"Tuned engine vs tuned muP: matches (gap -0.0010, 90% interval [-0.0010, -0.0010], Δ {delta}, "
+    assert (f"Tuned engine vs tuned muP: matches (gap -0.001, 90% interval [-0.001, -0.001], Δ {delta}, "
             "not worse by Δ: yes, seeds [1, 2, 3])") in text
     assert "Engine vs tuned SP: seed 1 +0.1000, seed 2 +0.1000, seed 3 +0.1000" in text
     assert "Tuned engine vs tuned muP: seed 1 -0.0010, seed 2 -0.0010, seed 3 -0.0010" in text

@@ -262,7 +262,8 @@ proxy's 53 s.
   - Engine verdict: optimum determined everywhere and `drift_fixed` (TOST on the drift slope, residual SE, each side
     at 0.05) within τ = h/(2D), D the doublings from the proxy to the sweep's target along each grown axis (2 for
     every sweep: τ = 0.125). Range, per-seed ranges and slopes, and the noise-limited rule are gone.
-  - Informative: SP's `drift_negative`. Gate 2.1's reading: engine finding if μP passes the engine verdict,
+  - Informative: SP's `drift_negative`. Gate 2.1's reading: an engine failure that is only unshown (not shown
+    fixed, not shown drifting) reads "unshown", no finding; otherwise engine finding if μP passes the engine verdict,
     finite-size first if μP's slope is shown past ±τ, else none.
   - Claims: paired by seed (a seed sets the init draw and the data generator's key, so same-seed runs see the same
     batches; the init pairing is partial). TOST ("matches") and non-inferiority ("not worse") at Δ = κ_lcb h²/8

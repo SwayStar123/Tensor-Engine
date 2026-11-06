@@ -258,7 +258,8 @@ def _target_gates(runs):
     details = {"transfer": [], "beta": []}
     for arch, arms in targets.items():
         try:
-            delta, count = analyze.arch_tolerance(runs, arch), analyze.arch_seed_count(runs, arch)
+            design = analyze.arch_design(runs, arch)
+            delta, count = design["delta"], design["seeds"]
         except analyze.Pending as error:
             transfer.append("MISSING")
             beta.append("MISSING")

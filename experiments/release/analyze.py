@@ -233,7 +233,7 @@ def arch_tolerance(rows, arch):
 def arch_design(rows, arch):
     """What the architecture's seed count rests on, from one walk of the looks: Δ, n (the power rule's seed count), σ̂
     (the Engine's, pooled over every seed up to the last look), σ̂_d (the difference's sd), κ̂ (of the look whose bound
-    gave Δ) and r̂ = σ̂/(κ̂h²) (None: κ̂ ≤ 0). Pending / ValueError as `arch_tolerance`, and for the SP anchor."""
+    gave Δ; positive, as its bound is) and r̂ = σ̂/(κ̂h²). Pending / ValueError as `arch_tolerance`, and for the SP anchor."""
     delta, walked = _tolerance(rows, arch)
     try:
         engine = anchor_losses(rows, arch, "engine", [1, *verdicts.look_seeds(walked.last)])
@@ -246,7 +246,7 @@ def arch_design(rows, arch):
         raise ValueError(f"{arch} has no seed count: {error}") from error
     sigma = verdicts.pooled_spread(engine)
     return {"delta": delta, "seeds": count, "sigma": sigma, "kappa": walked.kappa, "spread": spread,
-            "r": sigma / (walked.kappa * verdicts.STEP**2) if walked.kappa > 0 else None}
+            "r": sigma / (walked.kappa * verdicts.STEP**2)}
 
 
 def arch_seed_count(rows, arch):
@@ -255,8 +255,7 @@ def arch_seed_count(rows, arch):
 
 def design_line(arch, design, cost):
     """One architecture's seed-count design with the T target GPU-hours at its n (``cost``: GPU-hours of one T run)."""
-    r = "undetermined" if design["r"] is None else f"{design['r']:.3g}"
-    return (f"{arch}: r̂ = σ̂/(κ̂h²) = {r} (σ̂ {design['sigma']:.4g}, κ̂ {design['kappa']:.4g}), Δ {design['delta']:.4g}, "
+    return (f"{arch}: r̂ = σ̂/(κ̂h²) = {design['r']:.3g} (σ̂ {design['sigma']:.4g}, κ̂ {design['kappa']:.4g}), Δ {design['delta']:.4g}, "
             f"σ̂_d {design['spread']:.4g}, n {design['seeds']}, T {sweep.target_runs(design['seeds']) * cost:.4g} GPU-h")
 
 
@@ -269,12 +268,7 @@ def first_seeds(losses, count):
 def paired_report(losses, reference, delta):
     """One line: the paired mean gap, its 90% interval, Δ, the seeds the non-inferiority test drops and the verdicts."""
     record = verdicts.paired(losses, reference, delta)
-    if record["diverged"]:
-        gap = "a diverged seed"
-    elif record["gap"] is None:
-        gap = "fewer than 2 finite pairs"
-    else:
-        gap = "gap {:+.4g}, 90% interval [{:.4g}, {:.4g}]".format(record["gap"], *record["interval"])
+    gap = verdicts.gap_text(record)
     if record["dropped"]:
         gap += f" (reference diverged at seeds {record['dropped']}: dropped from the non-inferiority test)"
     return (
@@ -389,7 +383,8 @@ def main(argv=None):
                 lines.append(f"- {gauge} role shifts (octaves): " + ", ".join(f"{role}={value:.6g}" for role, value in sorted(shifts.items())))
                 lines.append(f"- {gauge} H1 sum: {sum(abs(value) for value in shifts.values()):.6g}")
         try:
-            delta, count = arch_tolerance(rows, "deepseek"), arch_seed_count(rows, "deepseek")
+            design = arch_design(rows, "deepseek")
+            delta, count = design["delta"], design["seeds"]
         except Pending as error:
             lines.append(f"- transfer gaps pending: {error}.")
         except ValueError as error:

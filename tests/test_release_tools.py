@@ -382,12 +382,6 @@ def test_the_design_reads_one_walk_and_reports_the_curvature_of_the_look_that_ga
         assert design["seeds"] == analyze.arch_seed_count(rows, "llama")
 
 
-def test_the_design_line_reads_an_undetermined_r():
-    design = {"r": None, "sigma": 0.1, "kappa": -0.2, "delta": 0.01, "spread": 0.2, "seeds": 5}
-    assert "r̂ = σ̂/(κ̂h²) = undetermined" in analyze.design_line("llama", design, 2.0)
-    assert f"T {sweep.target_runs(5) * 2.0:.4g} GPU-h" in analyze.design_line("llama", design, 2.0)
-
-
 def test_a_look_uses_the_seeds_2_to_1_plus_its_count_and_none_of_the_later_ones():
     rows = _looks(LAST, 0.02)
     last = analyze.kappa_walk(rows, "llama").last

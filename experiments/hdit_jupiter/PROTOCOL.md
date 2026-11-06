@@ -53,8 +53,8 @@ change log, 2026-11-06). Schedule and analysis are the CPU code (`stage.py` call
   | power, slope 0, 3 / 4 conditions | 0.28 / 0.75 | 0.09 / 0.20 | 0.02 / 0.04 |
   | mutant, slope 2τ, 3 / 4 conditions | 0.001 / 0.000 | 0.005 / 0.001 | 0.015 / 0.005 |
 
-  The null's edge is at or below 0.05 except r = 0.25, where it reads 0.053-0.062; a 4000-draw rate within about 2
-  binomial SE (0.007) of 0.05 is not distinguishable from it (0.062 is not within), and no cause is claimed. At
+  The null's edge is within about 2 binomial SE (0.007, 4000 draws) of 0.05 or below it, except 0.062 at r = 0.25 with
+  4 conditions; no cause is claimed. At
   realistic noise most sweeps end unshown, not drifts: the test is calibrated but underpowered here. The decision is
   the user's (more conditions per sweep, or a pooled SE across sweeps).
 - **Informative:** SP's slope shown negative (`drift_negative`, 0.05). **Gate 2.1:** the engine verdict and SP

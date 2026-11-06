@@ -448,7 +448,8 @@ def qualifying_transfers(rows):
     in val loss (val selects every constant), paired by seed at DeepSeek's seed count."""
     if not any(row.get("stage") == "X" and row.get("arch") == "deepseek" for row in rows):
         return []    # Δ and n are asked of P once exploratory runs exist
-    delta, count = analyze.arch_tolerance(rows, "deepseek"), analyze.arch_seed_count(rows, "deepseek")
+    design = analyze.arch_design(rows, "deepseek")
+    delta, count = design["delta"], design["seeds"]
     qualifying = []
     for gauge in ("mup", "unit"):
         runs = [row for row in rows if row.get("stage") == "X" and row.get("arch") == "deepseek" and row.get("gauge") == gauge]

@@ -1131,12 +1131,7 @@ def claim_line(name: str, c: dict | None) -> str:
     if c is None:
         return f"{name}: not available"
     verdict = f"untested ({c['why']})" if c["equivalent"] is None else "matches" if c["equivalent"] else "does not match"
-    if c["diverged"]:
-        gap = "a diverged seed"
-    elif c["gap"] is None:
-        gap = "fewer than 2 finite pairs" if c["diffs"] else "gap n/a"
-    else:
-        gap = f"gap {c['gap']:+.4f}, 90% interval {interval_text(c['interval'], 4)}"
+    gap = verdicts.gap_text(c) if c["diffs"] else "gap n/a"
     dropped = f", reference diverged at seeds {c['dropped']}" if c["dropped"] else ""
     return (f"{name}: {verdict} ({gap}, Δ {fmt(c['delta'], 4)}, not worse by Δ: {yes(c['non_inferior'])}, "
             f"seeds {c['seeds']}{dropped})")
