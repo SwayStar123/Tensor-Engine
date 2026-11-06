@@ -1,0 +1,348 @@
+"""Probes for the duration exponent of the tuned peak lr (todo P1.7; gpt-6-pro p23). (validation)
+
+``edge``: along one run through the shipped path (`GraphModel`, `param_groups`, `EngineOptimizer`), the curvature in the
+Adam update metric A = diag(lr ratio / (sqrt(v_hat) + eps)) (p23 Lemma 9), S = top and bottom eigenvalue of A^½ H A^½,
+the raw lambda_max(H), the heavy-ball edge ratio r = eta_t S / b with b = 2 (1 + beta1) / (1 - beta1) (Theorem 2) and the
+separation parameter eta_t S / (1 - beta1) (Lemma 8.1), on a fixed held-out batch.
+``spectrum``: the exponent q of the residual-loss-weighted spectral measure mu([0, x]) ~ x^q in that metric (Lemma 5.1).
+(a) ``lanczos``: Lanczos on H~ = A^½ H A^½ (GGN and Hessian) from g~ = A^½ g gives Gauss nodes / weights; with
+mu = sum_j |g~|^2 w_j / (2 lambda_j) delta_j, q = -d log R / d log t of R(t) = sum_j mu_j exp(-2 lambda_j t) at
+t = eta_peak I_s T over the given horizons. Gradient noise is removed by splitting each held-out batch in halves:
+R(g) - R((g1 - g2) / 2) is unbiased for the population gradient's R at fixed H. Assumes a frozen metric (Lemma 6.4).
+(b) ``dynamics``: L(t) = L_inf + C t^-q fitted to the held-out loss of a large-batch, small constant-lr run, t = sum of
+lrs: the nonlinear flow with a moving metric, not the frozen quadratic.
+
+    python -m experiments.duration_gamma_probes edge --steps 1000 --log2-peak -7
+    python -m experiments.duration_gamma_probes spectrum --steps 1000 --log2-peak -7 --horizons 1000:-7,4000:-7.5
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import time
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from scipy import stats
+
+from tensor_engine import derive_for, parameterize
+from tensor_engine.calculus import StepForm
+from tensor_engine.geometry import PRESETS
+from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
+from experiments.geometry_presets import BASE, BASE_DEPTH
+from experiments.tinystories import splits, windows
+
+WARMUP = 0.05
+
+
+def setup(preset, width, depth, seed, seq, betas=(0.9, 0.99)):
+    """The shipped model and its engine groups (base lr 1: each group's lr is its ratio to the peak)."""
+    geometry = PRESETS[preset]
+    graph = deep_transformer(stream=geometry.stream, modern=True)
+    d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
+    rules = parameterize(d, geometry.optimizer, geometry.gauge)
+    torch.manual_seed(seed)
+    model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": depth}, BASE_DEPTH), unit=geometry.unit,
+                       seq_len=seq if geometry.unit else None)
+    return model, param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer, base_betas=betas)
+
+
+def draw(split, n, seq, rng):
+    s = windows(split, n, seq, rng, device="cpu")
+    return s[:, :-1], s[:, 1:]
+
+
+def schedule(kind, t, T):
+    warm = max(1, round(WARMUP * T))
+    u = max(0, t - warm) / max(1, T - warm)
+    decay = {"cosine": 0.5 * (1 + math.cos(math.pi * u)), "linear": 1 - u, "constant": 1.0}[kind]
+    return min(1.0, (t + 1) / warm) * decay
+
+
+def adam_metric(opt, ratios):
+    """(params, diagonal of A per param, beta1, names of groups left out): A is the frozen step metric of plain Adam
+    groups (lr ratio / (sqrt(v_hat) + eps), v_hat bias-corrected as the last step did); other groups are excluded."""
+    params, diag, beta1, excluded = [], [], set(), []
+    for group, ratio in zip(opt.param_groups, ratios):
+        plain = (group["transform"].step_form is StepForm.ADAM and not group["sphere"] and group["step"] == "raw"
+                 and group["constraint"] is None and not group["weight_decay"])
+        if not plain:
+            excluded.append(group.get("name", "?"))
+            continue
+        for p in group["params"]:
+            state = opt.state[p]
+            members = state.get("members", [state])
+            if not all("v" in m for m in members):
+                raise ValueError(f"group {group.get('name')!r} has taken no step: Adam's metric is undefined")
+            root = torch.stack([(m["v"] / (1 - m["v_beta_product"])).sqrt() for m in members])
+            params.append(p)
+            diag.append((ratio / (root + group["eps"])).reshape(p.shape))
+        beta1.add(group["betas"][0])
+    if len(beta1) != 1:
+        raise ValueError(f"Adam groups with beta1 {sorted(beta1)}: no single heavy-ball edge")
+    return params, diag, beta1.pop(), excluded
+
+
+def curvature(logits_fn, targets, params, diag, kind):
+    """(v -> A^½ C A^½ v on flat vectors, flat A^½ g) for C the Hessian or the GGN of the mean cross-entropy."""
+    logits = logits_fn()
+    flat_logits = logits.reshape(-1, logits.shape[-1])
+    loss = F.cross_entropy(flat_logits, targets.reshape(-1))
+    grads = torch.autograd.grad(loss, params, create_graph=True)
+    root = torch.cat([a.reshape(-1) for a in diag]).sqrt()
+    shapes = [p.shape for p in params]
+
+    def split(v):
+        return [c.reshape(s) for c, s in zip(torch.split(v, [math.prod(s) for s in shapes]), shapes)]
+
+    if kind == "ggn":
+        probs = flat_logits.softmax(-1).detach()
+        dummy = torch.zeros_like(logits, requires_grad=True)
+        transposed = torch.autograd.grad(logits, params, dummy, create_graph=True)
+
+    def apply(v):
+        vs = split(root * v.to(root.dtype))
+        if kind == "hessian":
+            out = torch.autograd.grad(grads, params, vs, retain_graph=True)
+        else:
+            jv = torch.autograd.grad(transposed, dummy, vs, retain_graph=True)[0].reshape(probs.shape)
+            hjv = (probs * jv - probs * (probs * jv).sum(-1, keepdim=True)) / probs.shape[0]
+            out = torch.autograd.grad(logits, params, hjv.reshape(logits.shape), retain_graph=True)
+        return root * torch.cat([o.reshape(-1) for o in out]).detach()
+
+    return apply, root * torch.cat([g.reshape(-1) for g in grads]).detach()
+
+
+def scaled_grad(logits, targets, params, diag):
+    """Flat A^½ g of the mean cross-entropy."""
+    grads = torch.autograd.grad(loss_fn([logits], targets), params)
+    return torch.cat([(a.sqrt() * g).reshape(-1) for a, g in zip(diag, grads)])
+
+
+def lanczos(apply, start, k):
+    """Gauss quadrature (nodes, weights summing to 1) of the spectral measure of ``start`` under the symmetric operator,
+    from k Lanczos steps with full reorthogonalisation (fewer at an invariant subspace)."""
+    q = (start / start.norm()).double()
+    basis, alphas, betas = [q], [], []
+    for _ in range(k):
+        w = apply(basis[-1]).double()
+        alphas.append(float(w @ basis[-1]))
+        stack = torch.stack(basis)
+        w = w - stack.T @ (stack @ w)
+        w = w - stack.T @ (stack @ w)
+        beta = float(w.norm())
+        if len(alphas) == k or beta < 1e-10 * max(1.0, max(abs(a) for a in alphas)):
+            break
+        betas.append(beta)
+        basis.append(w / beta)
+    nodes, vectors = np.linalg.eigh(np.diag(alphas) + np.diag(betas, 1) + np.diag(betas, -1))
+    return nodes, vectors[0] ** 2
+
+
+def extremes(apply, n, k, seed=0):
+    """(top, bottom) eigenvalue of the operator from Lanczos with a random start."""
+    nodes, _ = lanczos(apply, torch.randn(n, generator=torch.Generator().manual_seed(seed), dtype=torch.float64), k)
+    return float(nodes[-1]), float(nodes[0])
+
+
+def laplace(nodes, weights, norm2, ts):
+    """R(t) over ``ts`` from the positive nodes; the gradient-energy share on nodes <= 1e-6 * the top one, which have
+    no decaying bias mass, is reported (not used); ``frozen``: R's share at ts[-1] from nodes with 2 lambda t < 1."""
+    keep = nodes > 1e-6 * nodes.max()
+    mass = norm2 * weights[keep] / (2 * nodes[keep])
+    decay = np.exp(-2 * np.outer(ts, nodes[keep]))
+    R = decay @ mass
+    frozen = float((decay[-1] * mass)[2 * nodes[keep] * ts[-1] < 1].sum() / R[-1])
+    return R, float(weights[~keep].sum()), frozen
+
+
+def slope_q(ts, R):
+    """(q from the least-squares slope of log R on log t, local q between consecutive horizons); None where R <= 0."""
+    if np.any(R <= 0):
+        return None, None
+    x, y = np.log(ts), np.log(R)
+    return float(-np.polyfit(x, y, 1)[0]), [float(v) for v in -np.diff(y) / np.diff(x)]
+
+
+def fit_power(t, L, grid=np.arange(0.05, 4.0, 0.002)):
+    """Fit L = L_inf + C t^-q (C > 0) by profiling q: (q, L_inf, C, 95% profile interval, assuming iid residuals)."""
+    t, L = np.asarray(t, float), np.asarray(L, float)
+    fits = []
+    for q in grid:
+        X = np.stack([np.ones_like(t), t ** -q], 1)
+        coef, *_ = np.linalg.lstsq(X, L, rcond=None)
+        fits.append((float(((X @ coef - L) ** 2).sum()) if coef[1] > 0 else np.inf, q, *coef))
+    sse = np.array([f[0] for f in fits])
+    best = fits[int(sse.argmin())]
+    inside = grid[len(t) * np.log(sse / best[0]) <= stats.chi2.ppf(0.95, 1)]
+    return {"q": float(best[1]), "L_inf": float(best[2]), "C": float(best[3]),
+            "ci95": [float(inside.min()), float(inside.max())], "edge_of_grid": bool(best[1] in (grid[0], grid[-1]))}
+
+
+def mean_ci(values):
+    v = np.asarray([x for x in values if x is not None], float)
+    if len(v) < 2:
+        return {"mean": float(v.mean()) if len(v) else None, "ci95": None, "n": len(v)}
+    half = stats.t.ppf(0.975, len(v) - 1) * v.std(ddof=1) / math.sqrt(len(v))
+    return {"mean": float(v.mean()), "ci95": [float(v.mean() - half), float(v.mean() + half)], "n": len(v)}
+
+
+def train(args, peak, checkpoints, measure, batch=None, kind=None):
+    """Run the shipped optimizer for args.steps steps of the schedule; call measure(step, model, opt, ratios, eta_next,
+    lr_time) after the given numbers of steps."""
+    split = splits(((False, 0.9), (True, 1.0)))
+    model, groups = setup(args.preset, args.width, args.depth, args.seed, args.seq)
+    ratios = [g["lr"] for g in groups]
+    opt = EngineOptimizer(groups)
+    rng, lr_time, out = np.random.default_rng(args.seed), 0.0, []
+    kind = kind or args.schedule
+    for t in range(args.steps + 1):
+        eta = peak * schedule(kind, t, args.steps)
+        if t in checkpoints:
+            out.append(measure(t, model, opt, ratios, eta, lr_time, split))
+        if t == args.steps:
+            return out
+        for g, r in zip(opt.param_groups, ratios):
+            g["lr"] = eta * r
+        x, y = draw(split[False], batch or args.batch, args.seq, rng)
+        loss = loss_fn(model(x)[0], y)
+        if not torch.isfinite(loss):
+            raise FloatingPointError(f"loss {loss.item()} at step {t}")
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+        lr_time += eta
+
+
+def emit(args, record):
+    line = json.dumps(record)
+    print(line, flush=True)
+    if args.out:
+        with open(args.out, "a") as f:
+            f.write(line + "\n")
+
+
+def edge(args):
+    T, peak = args.steps, 2 ** args.log2_peak
+    checkpoints = {int(round(s)) for s in np.geomspace(1, T, 16)} | {T * i // 16 for i in range(1, 17)}
+    held = None
+
+    def measure(t, model, opt, ratios, eta, lr_time, split):
+        nonlocal held
+        start = time.time()
+        held = held or draw(split[True], args.heldout, args.seq, np.random.default_rng(456))
+        params, diag, beta1, excluded = adam_metric(opt, ratios)
+        apply, _ = curvature(lambda: model(held[0])[0], held[1], params, diag, "hessian")
+        top, bottom = extremes(apply, sum(p.numel() for p in params), args.lanczos)
+        raw, _ = curvature(lambda: model(held[0])[0], held[1], params, [torch.ones_like(a) for a in diag], "hessian")
+        b = 2 * (1 + beta1) / (1 - beta1)
+        with torch.no_grad():
+            loss = loss_fn(model(held[0])[0], held[1]).item()
+        emit(args, {"probe": "edge", "preset": args.preset, "width": args.width, "depth": args.depth, "seed": args.seed,
+                    "schedule": args.schedule, "steps": T, "log2_peak": args.log2_peak, "step": t, "eta": eta,
+                    "heldout_loss": loss, "S_pre_max": top, "S_pre_min": bottom,
+                    "lambda_max_raw": extremes(raw, sum(p.numel() for p in params), args.lanczos)[0],
+                    "b": b, "r": eta * top / b, "separation": eta * top / (1 - beta1),
+                    "excluded_groups": excluded, "seconds": round(time.time() - start, 2)})
+
+    train(args, peak, checkpoints, measure)
+
+
+def horizons(text, kind):
+    """t = eta_peak I_s T for each 'T:log2_peak' (I_s: the schedule's mean over T steps)."""
+    pairs = [(int(a), float(b)) for a, b in (h.split(":") for h in text.split(","))]
+    return np.array([2 ** k * T * np.mean([schedule(kind, s, T) for s in range(T)]) for T, k in sorted(pairs)])
+
+
+def spectrum_lanczos(args):
+    ts = horizons(args.horizons, args.schedule)
+    checkpoints = {int(c) for c in args.checkpoints.split(",")}
+
+    def measure(t, model, opt, ratios, eta, lr_time, split):
+        params, diag, _, excluded = adam_metric(opt, ratios)
+        rng = np.random.default_rng(789)
+        for kind in ("ggn", "hessian"):
+            start, per_batch = time.time(), []
+            for _ in range(args.samples):
+                x, y = draw(split[True], args.heldout, args.seq, rng)
+                apply, g = curvature(lambda: model(x)[0], y, params, diag, kind)
+                h = args.heldout // 2
+                halves = [scaled_grad(model(x[s])[0], y[s], params, diag) for s in (slice(0, h), slice(h, None))]
+                noise = (halves[0] - halves[1]) / 2
+                full = lanczos(apply, g, args.lanczos)
+                R, negative, frozen = laplace(*full, float(g @ g), ts)
+                R_noise = laplace(*lanczos(apply, noise, args.lanczos), float(noise @ noise), ts)[0]
+                q, local = slope_q(ts, R)
+                q_clean, local_clean = slope_q(ts, R - R_noise)
+                per_batch.append({"q": q, "q_debiased": q_clean, "local_q": local, "local_q_debiased": local_clean,
+                                  "R": R.tolist(), "R_noise": R_noise.tolist(), "negative_share": negative,
+                                  "frozen_share": frozen, "nodes_min_max": [float(full[0][0]), float(full[0][-1])]})
+            emit(args, {"probe": "spectrum_lanczos", "curvature": kind, "preset": args.preset, "width": args.width,
+                        "depth": args.depth, "seed": args.seed, "schedule": args.schedule, "steps": args.steps,
+                        "log2_peak": args.log2_peak, "step": t, "t": ts.tolist(),
+                        "q": mean_ci([b["q"] for b in per_batch]),
+                        "q_debiased": mean_ci([b["q_debiased"] for b in per_batch]),
+                        "batches": per_batch, "excluded_groups": excluded,
+                        "seconds": round(time.time() - start, 2)})
+
+    train(args, 2 ** args.log2_peak, checkpoints, measure)
+
+
+def spectrum_dynamics(args):
+    ts = horizons(args.horizons, args.schedule)
+    peak = 2 ** args.log2_peak * args.lr_factor
+    records, held = [], draw(splits(((False, 0.9), (True, 1.0)))[True], args.heldout, args.seq,
+                             np.random.default_rng(456))
+
+    def measure(t, model, opt, ratios, eta, lr_time, split):
+        with torch.no_grad():
+            records.append((lr_time, loss_fn(model(held[0])[0], held[1]).item()))
+
+    start = time.time()
+    train(args, peak, {int(round(s)) for s in np.geomspace(1, args.steps, 48)}, measure,
+          batch=args.batch * args.batch_factor, kind="constant")
+    t, L = np.array(records).T
+    window = (t >= ts[0]) & (t <= ts[-1])
+    emit(args, {"probe": "spectrum_dynamics", "preset": args.preset, "width": args.width, "depth": args.depth,
+                "seed": args.seed, "lr": peak, "batch": args.batch * args.batch_factor, "steps": args.steps,
+                "window": [float(ts[0]), float(ts[-1])], "covered": [float(t.min()), float(t.max())],
+                "fit_window": fit_power(t[window], L[window]) if window.sum() >= 4 else None,
+                "fit_all": fit_power(t[1:], L[1:]), "trajectory": records, "seconds": round(time.time() - start, 1)})
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("probe", choices=("edge", "spectrum"))
+    ap.add_argument("--preset", default="mup")
+    ap.add_argument("--width", type=float, default=0.5)
+    ap.add_argument("--depth", type=float, default=0.5)
+    ap.add_argument("--seq", type=int, default=32)
+    ap.add_argument("--batch", type=int, default=16)
+    ap.add_argument("--schedule", default="cosine", choices=("cosine", "linear", "constant"))
+    ap.add_argument("--steps", type=int, default=1000)
+    ap.add_argument("--log2-peak", type=float, default=-7.0)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--heldout", type=int, default=64)
+    ap.add_argument("--lanczos", type=int, default=32, help="Lanczos steps (spectrum: use 64-128)")
+    ap.add_argument("--estimator", default="both", choices=("lanczos", "dynamics", "both"))
+    ap.add_argument("--checkpoints", default="1,50,100", help="spectrum: steps at which to measure")
+    ap.add_argument("--horizons", default="1000:-7", help="spectrum: T:log2_tuned_peak,... (the q window)")
+    ap.add_argument("--samples", type=int, default=4, help="spectrum: held-out batches per checkpoint")
+    ap.add_argument("--lr-factor", type=float, default=1 / 8, help="dynamics: constant lr / peak")
+    ap.add_argument("--batch-factor", type=int, default=16, help="dynamics: batch / --batch")
+    ap.add_argument("--out", default=None, help="append json lines here")
+    args = ap.parse_args()
+    if args.probe == "edge":
+        edge(args)
+    if args.probe == "spectrum" and args.estimator != "dynamics":
+        spectrum_lanczos(args)
+    if args.probe == "spectrum" and args.estimator != "lanczos":
+        spectrum_dynamics(args)
+
+
+if __name__ == "__main__":
+    main()

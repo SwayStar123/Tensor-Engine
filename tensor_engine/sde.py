@@ -100,6 +100,15 @@ ISO_HORIZON = Stated(
     "relaxation clocks and decay are fixed in normalised time. The constant decay horizon is a trajectory-matching "
     "choice; it is not by itself a claim of final-loss optimality.",
 )
+OPTIMUM_TRANSFER = Stated(
+    "uniform terminal-risk transfer",
+    "A tuned optimum moves with the matched exponents along batch and duration only if, at each K = D/B, the terminal "
+    "risk is R_K(eta0 z) = c_K + a_K Psi(z) + e_K(z) with |e_K| <= a_K eps_K on a domain holding the minimiser and "
+    "Psi(z) - Psi(1) >= m |log z|^2 (z: the swept constants over the rule's). Then |log eta*/eta0| <= sqrt(2 eps_K/m). "
+    "Certificate: eps_K <= m log(1+delta)^2 / 2 at K1 < K2 bounds the optimum's exponent error by "
+    "2 log(1+delta)/log(K2/K1); a small sharpness ratio does not certify it. External derivation (pro answer p23, "
+    "Theorem 7), unverified until formalised.",
+)
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
     "At each scale the transform has a stationary averaged response and integrated covariance under its fixed memory recurrence.",
