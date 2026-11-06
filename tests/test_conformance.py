@@ -20,7 +20,8 @@ from torch import nn
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine import validate
-from tensor_engine.calculus import ADAM, MUON, SGD, Assignment, Chain, Manifold, Stiefel, executed_transforms
+from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
+                                    executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.primitives import of
@@ -160,6 +161,8 @@ def _seen_above(checks, allowance) -> set[tuple[str, str]]:
 
 @pytest.mark.parametrize("opt, init_law", [(_reading(Chain(t)), "gaussian") for t in executed_transforms()]
                          + [(_reading(DUAL), "gaussian"), (ADAM, "orthogonal"), (_reading(MUON), "orthogonal"),
+                            (_reading(Chain(Orthogonal(orthogonaliser="exact_polar"), "muon_exact_polar")),
+                             "gaussian"),
                             (ADAM, "uniform"), (SGD, "uniform")],
                          ids=lambda v: getattr(v, "name", v))
 def test_mlp_width(opt, init_law):

@@ -712,7 +712,7 @@ def test_every_configuration_with_a_downstream_divisor_derives(name):
     if name.startswith("delta_rule-"):
         assert "attained divisors" in stated           # the unrolled read is an upper bound (CONTRACTED, SCORES)
         uncertified = "linear_channel" in name
-        assert any("fixed memory (EFFECTIVE_MEMORY) is unresolved" in i for i in d.issues) == uncertified, d.issues
+        assert any("(`EFFECTIVE_MEMORY`) is not certified" in i for i in d.issues) == uncertified, d.issues
         if uncertified:      # reported, not refused: the decay's own coefficients are still derived
             assert d.params["W_decay"].sigma is not None and d.params["W_decay"].mu is not None
 

@@ -43,7 +43,7 @@ def sde_moment_candidate_scaling : Prop :=
 
 /-- A transform's declared homogeneity is evaluated by adding its already-multiplied first- and second-moment contributions. Exponent reading: response = first_contribution + second_contribution. Passing the products as inputs keeps this claim linear in exponents.
     Used by: sde.schedule (u = p_a a + p_b b and co-scaled damping = q_a a + q_b b, with a the executed first moment's scale: times its filter's gain, heavy ball's partial sum, `sde._filter_gain`).
-    Read by (generated): sde.schedule. -/
+    Read by (generated): sde._readout_response, sde._shared_damping, sde.schedule. -/
 def sde_transform_response_identity : Prop :=
   ∀ (x y : ℝ), Real.exp (x + y) = Real.exp x * Real.exp y
 
@@ -51,25 +51,31 @@ def sde_transform_response_identity : Prop :=
 def sde_transform_response_scaling : Prop :=
   ∀ (N x y : ℝ), 0 < N → N ^ x * N ^ y = N ^ ((1 : ℝ) * x + (1 : ℝ) * y)
 
-/-- Algebra of the stated centred linear-response law supplies the stationary mean-response exponent by adding the mean-gradient exponent A to the already-multiplied correction (q - 1)b. Exponent reading: m = mean_gradient + response_adjustment.
-    Used by: sde.schedule (m = A + (q - 1) b for a centred fixed-memory response).
-    Read by (generated): sde.schedule. -/
+/-- Algebra of the stated linear-response law: the mean A passes the filter (its DC gain, exponent gamma) and meets the readout's slope f^(p_a - 1) b^(p_b), f the filtered state's scale (b + gamma + v/2 where the noise dominates it, v the exponent of its filter's squared-weight ratio, sde_filtered_noise). The readout's scale r = p_a f + p_b b (sde_transform_response) is passed already multiplied. Exponent reading: m = mean_gradient + gain - filtered + readout; at gamma = v = 0 (fixed memory) f = b and it is A + (q - 1) b, q = p_a + p_b. Lean checks only that these coefficients compute the law's m; the law is stated (sde.CENTRED_RESPONSE_LAW).
+    Used by: sde._readout_response (m = A + gamma + (p_a - 1) f + p_b b: a readout of grade p_a in one filtered state of scale f, of DC-gain exponent gamma, and p_b in states concentrated at b).
+    Read by (generated): sde._readout_response. -/
 def sde_fixed_mean_response_identity : Prop :=
-  ∀ (A b q : ℝ), A + (q - 1) * b = A + q * b - b
+  ∀ (A γ f b pa pb : ℝ), A + γ + (pa - 1) * f + pb * b =
+    (1 : ℝ) * A + (1 : ℝ) * γ + (-1 : ℝ) * f + (1 : ℝ) * (pa * f + pb * b)
 
 /-- Exponent reading of `sde_fixed_mean_response_identity` (coefficients generated from the engine). -/
 def sde_fixed_mean_response_scaling : Prop :=
-  ∀ (N A r : ℝ), 0 < N → N ^ A * N ^ r = N ^ ((1 : ℝ) * A + (1 : ℝ) * r)
+  ∀ (N A g r f : ℝ), 0 < N →
+    N ^ A * (N ^ g * N ^ r) / N ^ f =
+      N ^ ((1 : ℝ) * A + (1 : ℝ) * g + (1 : ℝ) * r + (-1 : ℝ) * f)
 
-/-- Algebra of the stated centred response law supplies integrated-covariance exponent Gamma = 2 q b. The product q b is passed as degree_root so the exponent reading remains linear.
-    Used by: sde.schedule (Gamma = 2 q b for a centred fixed-memory response).
-    Read by (generated): sde.schedule. -/
+/-- Algebra of the stated covariance law: the readout's per-step covariance (its scale r = p_a f + p_b b, squared) summed over its filter's correlation length, which the squared-weight ratio of exponent v shortens: Gamma = 2 r - v. For p_a = 1 it is a linear filter's integrated covariance, the DC gain squared times the per-step covariance; for a nonlinear readout of Gaussian states Mehler's sandwich gives it for nonnegative taps (both stated, not proved here). The product r is passed already multiplied; at v = 0 it is 2 q b. Lean checks the coefficients compute 2 r - v and, at p_a = 1 with f = b + v/2 + gamma (sde_filtered_noise's coefficients, its constants here, plus the gain as sde._filtered_state adds it), 2 (1 + p_b) b + 2 gamma: v cancels.
+    Used by: sde._readout_response (Gamma = 2 r - v, v the exponent of the readout filter's squared-weight ratio, `sde._squared_weight_ratio`).
+    Read by (generated): sde._readout_response. -/
 def sde_fixed_integrated_covariance_identity : Prop :=
-  ∀ (q b : ℝ), 2 * (q * b) = q * b + q * b
+  (∀ (r v : ℝ), (2 : ℝ) * r + (-1 : ℝ) * v = 2 * r - v) ∧
+  ∀ (γ b v pb : ℝ),
+    (2 : ℝ) * (((1 : ℝ) * b + ((1 : ℝ) / 2) * v + γ) + pb * b) + (-1 : ℝ) * v =
+      2 * ((1 + pb) * b + γ)
 
 /-- Exponent reading of `sde_fixed_integrated_covariance_identity` (coefficients generated from the engine). -/
 def sde_fixed_integrated_covariance_scaling : Prop :=
-  ∀ (N x : ℝ), 0 < N → (N ^ x) ^ 2 = N ^ ((2 : ℝ) * x)
+  ∀ (N r v : ℝ), 0 < N → (N ^ r) ^ 2 / N ^ v = N ^ ((2 : ℝ) * r + (-1 : ℝ) * v)
 
 /-- Algebra of the stated fixed-memory matching condition compares twice the stationary mean-response exponent minus the integrated-covariance exponent equals the horizon exponent h. Exponent reading computes its left side.
     Used by: sde.schedule (the fixed-memory matching condition 2 m - Gamma = h, and on slow and hybrid memory the iso-horizon family's: the mean gradient and its per-step covariance).
@@ -96,8 +102,8 @@ def sde_horizon_response_scaling : Prop :=
   ∀ (N h r : ℝ), 0 < N → N ^ h / N ^ r = N ^ ((1 : ℝ) * h + (-1 : ℝ) * r)
 
 /-- Lean: the bias-corrected EMA weights w_j = (1 - beta) beta^j / (1 - beta^k) over k steps sum to 1 and their squares sum to between max(1/k, (1 - beta)/2) and 2 max(1/k, 1 - beta), i.e. Theta(max(1/k, 1 - beta)). Stated, not proved: independent per-step noise of variance s2 (s^2 / B, sde_gradient_noise) makes the filtered variance s2 times that sum; RMS^2 = mean^2 + variance and the dominance pick; the clock's constant c (1 - beta = c N^p) and the factor 1/(1 + beta) are dropped when the clock is compared with 1/k = B/D. Exponent reading: filtered = noise + averaging / 2, averaging = max(clock, -steps).
-    Used by: sde._filter_rms (the bias-corrected first moment's noise: noise + averaging / 2).
-    Read by (generated): sde._filter_rms. -/
+    Used by: sde._filter_rms (the bias-corrected first moment's noise: noise + averaging / 2) and sde._filtered_state (the readout's filtered state, averaging = its filter's squared-weight ratio exponent, `sde._squared_weight_ratio`; the Lean statement covers the EMA's).
+    Read by (generated): sde._filter_rms, sde._filtered_state. -/
 def sde_filtered_noise_identity : Prop :=
   ∀ (β : ℝ) (k : ℕ), 0 ≤ β → β < 1 → 0 < k →
     ∑ j ∈ Finset.range k, (1 - β) * β ^ j / (1 - β ^ k) = 1 ∧
@@ -131,9 +137,9 @@ def sde_step_diffusion_identity : Prop :=
 def sde_step_diffusion_scaling : Prop :=
   ∀ (N l r g : ℝ), 0 < N → N ^ l * N ^ r * N ^ g = N ^ ((1 : ℝ) * l + (1 : ℝ) * r + (1 : ℝ) * g)
 
-/-- Lean: a filter h_0 = a, h_j = c r^j (a, c >= 0, 0 <= r < 1) sums over its first k >= 1 taps to between min(a, c) min(k, 1/(1 - r)) / 2 and max(a, c) min(k, 1/(1 - r)). Checked at two beta probes, not proved (sde._filter_gain): a, c > 0 share one exponent, the coefficient (1 for heavy ball, the clock 1 - beta for an EMA). Stated: the clock's constant is dropped when 1 - r is compared with 1/k = B/D (as sde_filtered_noise). Exponent reading: gain = coefficient - averaging, averaging = max(clock, -steps).
-    Used by: sde._filter_gain (the executed first moment's weight over the run when it is not bias-corrected).
-    Read by (generated): sde._filter_gain. -/
+/-- Lean: a filter h_0 = a, h_j = c r^j (a, c >= 0, 0 <= r < 1) sums over its first k >= 1 taps to between min(a, c) min(k, 1/(1 - r)) / 2 and max(a, c) min(k, 1/(1 - r)). The engine applies it to each tail, its coefficient's and 1 - r's leading orders read exactly at symbolic betas (tensor_engine.symbolic_betas). Stated: the clock's constant is dropped when 1 - r is compared with 1/k = B/D (as sde_filtered_noise). Exponent reading: gain = coefficient - averaging, averaging = max(clock, -steps).
+    Used by: sde._run_sum (each geometric tail's sum over the run: the executed first moment's weight in sde._filter_gain, the readout's sums in sde._squared_weight_ratio).
+    Read by (generated): sde._run_sum. -/
 def sde_filter_partial_sum_identity : Prop :=
   ∀ (a c r : ℝ) (k : ℕ), 0 ≤ a → 0 ≤ c → 0 ≤ r → r < 1 → 0 < k →
     min a c * min (k : ℝ) (1 / (1 - r)) / 2 ≤ a + ∑ j ∈ Finset.range (k - 1), c * r ^ (j + 1) ∧
@@ -142,6 +148,22 @@ def sde_filter_partial_sum_identity : Prop :=
 /-- Exponent reading of `sde_filter_partial_sum_identity` (coefficients generated from the engine). -/
 def sde_filter_partial_sum_scaling : Prop :=
   ∀ (N c v : ℝ), 0 < N → N ^ c / N ^ v = N ^ ((1 : ℝ) * c + (-1 : ℝ) * v)
+
+/-- Lean: (1) for beta > 0, 1 - beta <= -log beta <= (1 - beta) / beta. (2) Rate = clock in exponents: for betas beta_K in (0, 1) with 1 - beta_K = Theta(K^-a), -log beta_K = Theta(K^-a) when a > 0 (then beta_K -> 1) or beta_K stays above some beta0 > 0. (3) At a = 0 the bound is exact: -log beta_K = Theta(1) iff beta_K stays above some beta0 > 0; (4) it can fail: beta_K = exp(-(K + 1)) has 1 - beta_K = Theta(1) but -log beta_K = K + 1 unbounded. A fixed clock's beta is a fixed number in (0, 1); at beta = 0 (no memory) the rate has no clock.
+    Used by: sde.BETA_CLOCK_KEPT (a beta's memory rate -log beta follows its clock 1 - beta, which torch_bridge.param_groups transfers). -/
+def sde_beta_clock_identity : Prop :=
+  (∀ (β : ℝ), 0 < β → 1 - β ≤ -Real.log β ∧ -Real.log β ≤ (1 - β) / β) ∧
+  (∀ (β : ℕ → ℝ) (a : ℝ), (∀ᶠ K in Filter.atTop, 0 < β K ∧ β K < 1) →
+    (0 < a ∨ ∃ β₀ : ℝ, 0 < β₀ ∧ ∀ᶠ K in Filter.atTop, β₀ ≤ β K) →
+    (fun K => 1 - β K) =Θ[Filter.atTop] (fun K : ℕ => (K : ℝ) ^ (-a)) →
+    (fun K => -Real.log (β K)) =Θ[Filter.atTop] (fun K : ℕ => (K : ℝ) ^ (-a))) ∧
+  (∀ (β : ℕ → ℝ), (∀ᶠ K in Filter.atTop, 0 < β K ∧ β K < 1) →
+    (fun K => 1 - β K) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) →
+    ((fun K => -Real.log (β K)) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) ↔
+      ∃ β₀ : ℝ, 0 < β₀ ∧ ∀ᶠ K in Filter.atTop, β₀ ≤ β K)) ∧
+  (∃ β : ℕ → ℝ, (∀ K, 0 < β K ∧ β K < 1) ∧
+    (fun K => 1 - β K) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) ∧
+    ¬ (fun K => -Real.log (β K)) =O[Filter.atTop] (fun _ : ℕ => (1 : ℝ)))
 
 /-- McCandlish et al. (2018), the quadratic model of one SGD step, proved for the executed step on the model. ASSUMPTIONS: (i) local quadratic: around theta0 the loss is EXACTLY L(theta) = L0 + G^T (theta - theta0) + (1/2) (theta - theta0)^T H (theta - theta0) (a Taylor model; real losses match it only to second order in the step); (ii) SGD: theta1 = theta0 - eps g with the minibatch gradient g = (1/B) sum_b (G + xi_b), B >= 1 per-sample noises xi_b that are independent (as a family of R^d-valued variables), mean zero, coordinates in L^2, with the same covariance E[xi_b xi_b^T] = Sigma (only these moments are used; no Gaussianity, no identical law). (a) EXACTLY E[L(theta1)] - L(theta0) = -eps |G|^2 + (eps^2 / 2) (G^T H G + tr(H Sigma) / B). (b) If the curvature along G is positive, G^T H G > 0, and tr(H Sigma) >= 0 (e.g. H positive semidefinite): the expected change is uniquely minimised over eps at eps* = eps_max / (1 + B_noise / B), with eps_max = |G|^2 / (G^T H G) and the gradient noise scale B_noise = tr(H Sigma) / (G^T H G), and its minimum is Delta L* = Delta L_max / (1 + B_noise / B), Delta L_max = -|G|^4 / (2 G^T H G) (every other eps gives a strictly larger expected loss). (c) Steps / examples trade-off: (iii) B_noise and the best step's expected progress p_max = -Delta L_max are constant over the run, and the number of steps is a real number (an engine sufficient condition for McCandlish et al.'s full-run trade-off). Then S(B) = Delta / (p_max / (1 + B_noise / B)) steps make expected progress Delta, E(B) = B S(B) examples; with S_min = Delta / p_max and E_min = B_noise S_min, exactly (S / S_min - 1)(E / E_min - 1) = 1 for every B > 0, S > S_min and E > E_min, S -> S_min as B -> infinity and E -> E_min as B -> 0+ (so S_min and E_min are the infima). B_noise varies during real training (it grows as the loss falls), so (c) holds piecewise at best; the per-transform (Adam / sign / Muon) version is not claimed. Exponent reading: the denominator 1 + B_noise / B is within a factor 2 of max(1, B_noise / B) = N^max(0, noise_scale - batch); the regime is NOISE where the batch-reading term dominates (eps* ~ B^1: the SDE rule's SGD learning rate at fixed tokens, `sde_learning_rate`) and SIGNAL where the constant term does (eps* ~ B^0: the stability limit), with the boundary at B = B_noise.
     Used by: sde.regime (the noise / signal regime boundary from a measured batch B and gradient noise scale B_noise: the noise regime is where the batch-reading term of the denominator max(1, B_noise / B) dominates, i.e. B < B_noise; sde.TrainingScale.measured builds a TrainingScale from it). -/

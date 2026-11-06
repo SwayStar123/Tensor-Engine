@@ -1,16 +1,18 @@
 """The calculus optimizers' paper records (`tests/references.py`) against the engine's derivation: each field agrees, or
 its mismatch is a `KNOWN_DISAGREEMENTS` entry."""
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, LION, MARS, MUON, NORMUON,
                            Elementwise, Mono, Orthogonal, TrainingScale, Undetermined, derive_for, parameterize)
-from tensor_engine.calculus import Chain, Grafted, Kronecker, MemoryClass, transform_rule_data, with_settings
+from tensor_engine.calculus import (Chain, Grafted, Kronecker, MemoryClass, MemoryClocks, transform_rule_data,
+                                    with_settings)
 from tensor_engine.dual import Dual
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.relative import Relative
-from tensor_engine.sde import schedule
+from tensor_engine.sde import H, schedule
 from tensor_engine.update_norms import NORMUON_STEP
 from tests import references as ref
 from tests.cached import copied
@@ -206,6 +208,22 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
         slow_muon = _scg_engine(schedule(transform_rule_data(transform), SCALE))
         assert slow_muon == slow_sign                 # the executed beta1 filter is accepted: derived like sign's
         _compare("SCG_BATCH", slow_muon)
+
+
+P16_READOUTS = {"sign": Elementwise(damped=False), "polar": Orthogonal(orthogonaliser="exact_polar")}
+
+
+def test_normalised_ema_lr_against_p16():
+    """p16's lr ~ ((1 - beta) B / D)^1/2 after an EMA of each clock (B/D)^gamma, at its mean ~ D^-1/2 (the weak force):
+    the engine reads the readout's alpha off the executed filter, fixed memory at gamma = 0, the slow class else."""
+    engine = {}
+    for readout, gamma in ref.PRO_ANSWER_CLAIMS["P16_NORMALISED_EMA_LR"]:
+        clock = H * gamma
+        memory = MemoryClass.FIXED if gamma == 0 else MemoryClass.SLOW
+        data = transform_rule_data(replace(P16_READOUTS[readout], memory_class=memory),
+                                   memory_clocks=MemoryClocks(clock, clock))
+        engine[(readout, gamma)] = schedule(data, TrainingScale.weak_force()).lr
+    _compare("P16_NORMALISED_EMA_LR", engine)
 
 
 def test_shared_default_rules_equal_fresh_ones_and_follow_the_optimizer():

@@ -92,30 +92,24 @@ SDE_TRANSFORM_RESPONSE = Claim(
 
 SDE_FIXED_MEAN_RESPONSE = Claim(
     name="sde_fixed_mean_response",
-    used_by="sde.schedule (m = A + (q - 1) b for a centred fixed-memory response)",
-    statement=("Algebra of the stated centred linear-response law supplies the stationary mean-response exponent by adding the "
-               "mean-gradient exponent A to the already-multiplied correction (q - 1)b. Exponent reading: "
-               "m = mean_gradient + response_adjustment."),
-    terms=((("mean_gradient", F(1)), ("response_adjustment", F(1))),),
+    used_by=("sde._readout_response (m = A + gamma + (p_a - 1) f + p_b b: a readout of grade p_a in one filtered state "
+             "of scale f, of DC-gain exponent gamma, and p_b in states concentrated at b)"),
+    statement=("Algebra of the stated linear-response law: the mean A passes the filter (its DC gain, exponent gamma) "
+               "and meets the readout's slope f^(p_a - 1) b^(p_b), f the filtered state's scale (b + gamma + v/2 where "
+               "the noise dominates it, v the exponent of its filter's squared-weight ratio, sde_filtered_noise). The "
+               "readout's scale r = p_a f + p_b b (sde_transform_response) is passed already multiplied. Exponent "
+               "reading: m = mean_gradient + gain - filtered + readout; at gamma = v = 0 (fixed memory) f = b and it "
+               "is A + (q - 1) b, q = p_a + p_b. Lean checks only that these coefficients compute the law's m; the "
+               "law is stated (sde.CENTRED_RESPONSE_LAW)."),
+    terms=((("mean_gradient", F(1)), ("gain", F(1)), ("filtered", F(-1)), ("readout", F(1))),),
     lean_identity="""
-∀ (A b q : ℝ), A + (q - 1) * b = A + q * b - b
+∀ (A γ f b pa pb : ℝ), A + γ + (pa - 1) * f + pb * b =
+  {c0_mean_gradient} * A + {c0_gain} * γ + {c0_filtered} * f + {c0_readout} * (pa * f + pb * b)
 """,
     lean_scaling="""
-∀ (N A r : ℝ), 0 < N → N ^ A * N ^ r = N ^ ({c0_mean_gradient} * A + {c0_response_adjustment} * r)
-""",
-)
-
-SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
-    name="sde_fixed_integrated_covariance",
-    used_by="sde.schedule (Gamma = 2 q b for a centred fixed-memory response)",
-    statement=("Algebra of the stated centred response law supplies integrated-covariance exponent Gamma = 2 q b. The product "
-               "q b is passed as degree_root so the exponent reading remains linear."),
-    terms=((("degree_root", F(2)),),),
-    lean_identity="""
-∀ (q b : ℝ), 2 * (q * b) = q * b + q * b
-""",
-    lean_scaling="""
-∀ (N x : ℝ), 0 < N → (N ^ x) ^ 2 = N ^ ({c0_degree_root} * x)
+∀ (N A g r f : ℝ), 0 < N →
+  N ^ A * (N ^ g * N ^ r) / N ^ f =
+    N ^ ({c0_mean_gradient} * A + {c0_gain} * g + {c0_readout} * r + {c0_filtered} * f)
 """,
 )
 
@@ -157,7 +151,9 @@ SDE_HORIZON_RESPONSE = Claim(
 
 SDE_FILTERED_NOISE = Claim(
     name="sde_filtered_noise",
-    used_by="sde._filter_rms (the bias-corrected first moment's noise: noise + averaging / 2)",
+    used_by=("sde._filter_rms (the bias-corrected first moment's noise: noise + averaging / 2) and "
+             "sde._filtered_state (the readout's filtered state, averaging = its filter's squared-weight ratio "
+             "exponent, `sde._squared_weight_ratio`; the Lean statement covers the EMA's)"),
     statement=("Lean: the bias-corrected EMA weights w_j = (1 - beta) beta^j / (1 - beta^k) over k steps sum to 1 and "
                "their squares sum to between max(1/k, (1 - beta)/2) and 2 max(1/k, 1 - beta), i.e. "
                "Theta(max(1/k, 1 - beta)). Stated, not proved: independent per-step noise of variance s2 (s^2 / B, "
@@ -174,6 +170,32 @@ SDE_FILTERED_NOISE = Claim(
 """,
     lean_scaling="""
 ∀ (N n v : ℝ), 0 < N → Real.sqrt (N ^ v * (N ^ n) ^ 2) = N ^ ({c0_noise} * n + {c0_averaging} * v)
+""",
+)
+
+SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
+    name="sde_fixed_integrated_covariance",
+    used_by=("sde._readout_response (Gamma = 2 r - v, v the exponent of the readout filter's squared-weight ratio, "
+             "`sde._squared_weight_ratio`)"),
+    statement=("Algebra of the stated covariance law: the readout's per-step covariance (its scale r = p_a f + p_b b, "
+               "squared) summed over its filter's correlation length, which the squared-weight ratio of exponent v "
+               "shortens: Gamma = 2 r - v. For p_a = 1 it is a linear filter's integrated covariance, the DC gain "
+               "squared times the per-step covariance; for a nonlinear readout of Gaussian states Mehler's sandwich "
+               "gives it for nonnegative taps (both stated, not proved here). The product r is passed already "
+               "multiplied; at v = 0 it is 2 q b. Lean checks the coefficients compute 2 r - v and, at p_a = 1 with "
+               "f = b + v/2 + gamma (sde_filtered_noise's coefficients, its constants here, plus the gain as "
+               "sde._filtered_state adds it), 2 (1 + p_b) b + 2 gamma: v cancels."),
+    terms=((("readout", F(2)), ("averaging", F(-1))),),
+    constants=(("filtered_noise", dict(SDE_FILTERED_NOISE.terms[0])["noise"]),
+               ("filtered_averaging", dict(SDE_FILTERED_NOISE.terms[0])["averaging"])),
+    lean_identity="""
+(∀ (r v : ℝ), {c0_readout} * r + {c0_averaging} * v = 2 * r - v) ∧
+∀ (γ b v pb : ℝ),
+  {c0_readout} * (({k_filtered_noise} * b + {k_filtered_averaging} * v + γ) + pb * b) + {c0_averaging} * v =
+    2 * ((1 + pb) * b + γ)
+""",
+    lean_scaling="""
+∀ (N r v : ℝ), 0 < N → (N ^ r) ^ 2 / N ^ v = N ^ ({c0_readout} * r + {c0_averaging} * v)
 """,
 )
 
@@ -228,11 +250,12 @@ SDE_STEP_DIFFUSION = Claim(
 
 SDE_FILTER_PARTIAL_SUM = Claim(
     name="sde_filter_partial_sum",
-    used_by="sde._filter_gain (the executed first moment's weight over the run when it is not bias-corrected)",
+    used_by=("sde._run_sum (each geometric tail's sum over the run: the executed first moment's weight in "
+             "sde._filter_gain, the readout's sums in sde._squared_weight_ratio)"),
     statement=("Lean: a filter h_0 = a, h_j = c r^j (a, c >= 0, 0 <= r < 1) sums over its first k >= 1 taps to "
-               "between min(a, c) min(k, 1/(1 - r)) / 2 and max(a, c) min(k, 1/(1 - r)). Checked at two beta probes, "
-               "not proved (sde._filter_gain): a, c > 0 share one exponent, the coefficient (1 for heavy ball, the "
-               "clock 1 - beta for an EMA). Stated: the clock's constant is dropped when 1 - r is compared with "
+               "between min(a, c) min(k, 1/(1 - r)) / 2 and max(a, c) min(k, 1/(1 - r)). The engine applies it to "
+               "each tail, its coefficient's and 1 - r's leading orders read exactly at symbolic betas "
+               "(tensor_engine.symbolic_betas). Stated: the clock's constant is dropped when 1 - r is compared with "
                "1/k = B/D (as sde_filtered_noise). Exponent reading: gain = coefficient - averaging, averaging = "
                "max(clock, -steps)."),
     terms=((("coefficient", F(1)), ("averaging", F(-1))),),
@@ -243,6 +266,33 @@ SDE_FILTER_PARTIAL_SUM = Claim(
 """,
     lean_scaling="""
 ∀ (N c v : ℝ), 0 < N → N ^ c / N ^ v = N ^ ({c0_coefficient} * c + {c0_averaging} * v)
+""",
+)
+
+SDE_BETA_CLOCK = Claim(
+    name="sde_beta_clock",
+    used_by=("sde.BETA_CLOCK_KEPT (a beta's memory rate -log beta follows its clock 1 - beta, which "
+             "torch_bridge.param_groups transfers)"),
+    statement=("Lean: (1) for beta > 0, 1 - beta <= -log beta <= (1 - beta) / beta. (2) Rate = clock in exponents: "
+               "for betas beta_K in (0, 1) with 1 - beta_K = Theta(K^-a), -log beta_K = Theta(K^-a) when a > 0 (then "
+               "beta_K -> 1) or beta_K stays above some beta0 > 0. (3) At a = 0 the bound is exact: -log beta_K = "
+               "Theta(1) iff beta_K stays above some beta0 > 0; (4) it can fail: beta_K = exp(-(K + 1)) has "
+               "1 - beta_K = Theta(1) but -log beta_K = K + 1 unbounded. A fixed clock's "
+               "beta is a fixed number in (0, 1); at beta = 0 (no memory) the rate has no clock."),
+    terms=(),
+    lean_identity="""
+(∀ (β : ℝ), 0 < β → 1 - β ≤ -Real.log β ∧ -Real.log β ≤ (1 - β) / β) ∧
+(∀ (β : ℕ → ℝ) (a : ℝ), (∀ᶠ K in Filter.atTop, 0 < β K ∧ β K < 1) →
+  (0 < a ∨ ∃ β₀ : ℝ, 0 < β₀ ∧ ∀ᶠ K in Filter.atTop, β₀ ≤ β K) →
+  (fun K => 1 - β K) =Θ[Filter.atTop] (fun K : ℕ => (K : ℝ) ^ (-a)) →
+  (fun K => -Real.log (β K)) =Θ[Filter.atTop] (fun K : ℕ => (K : ℝ) ^ (-a))) ∧
+(∀ (β : ℕ → ℝ), (∀ᶠ K in Filter.atTop, 0 < β K ∧ β K < 1) →
+  (fun K => 1 - β K) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) →
+  ((fun K => -Real.log (β K)) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) ↔
+    ∃ β₀ : ℝ, 0 < β₀ ∧ ∀ᶠ K in Filter.atTop, β₀ ≤ β K)) ∧
+(∃ β : ℕ → ℝ, (∀ K, 0 < β K ∧ β K < 1) ∧
+  (fun K => 1 - β K) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) ∧
+  ¬ (fun K => -Real.log (β K)) =O[Filter.atTop] (fun _ : ℕ => (1 : ℝ)))
 """,
 )
 
@@ -405,7 +455,7 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
 CLAIMS: tuple[Claim, ...] = (
     SDE_STEPS, SDE_GRADIENT_NOISE, SDE_MOMENT_CANDIDATE, SDE_TRANSFORM_RESPONSE,
     SDE_FIXED_MEAN_RESPONSE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
-    SDE_HORIZON_RESPONSE, SDE_FILTERED_NOISE, SDE_STEP_RMS, SDE_STEP_DIFFUSION, SDE_FILTER_PARTIAL_SUM,
+    SDE_HORIZON_RESPONSE, SDE_FILTERED_NOISE, SDE_STEP_RMS, SDE_STEP_DIFFUSION, SDE_FILTER_PARTIAL_SUM, SDE_BETA_CLOCK,
     GRADIENT_NOISE_SCALE,
     WEIGHT_DECAY_EQUILIBRIUM,
 )

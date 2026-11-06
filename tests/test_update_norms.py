@@ -13,8 +13,9 @@ import torch
 
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions, Structure
-from tensor_engine.calculus import (ADAM, MUON, RANK_ONE_GRADIENT, Chain, Elementwise, OneUseDirection, Orthogonal,
-                                    executed_transforms, transform_named, transform_rule_data, with_settings)
+from tensor_engine.calculus import (ADAM, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise, OneUseDirection,
+                                    Orthogonal, executed_transforms, transform_named, transform_rule_data,
+                                    with_settings)
 from tensor_engine.claims import update_norms as update_norm_claims
 from tensor_engine.claims.update_norms import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
@@ -26,7 +27,7 @@ from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.update_norms import (ADAMUON, BALANCED_FLAT_SPECTRUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
                                         DENSE_RANK_ONE_FACTOR, ENTRY_MOMENTS_SPREAD, ENTRY_REWEIGHT_ALIGNED, NORMUON,
-                                        NORMUON_STEP, POST_MOMENT_SHARED_DAMPING, SIGN_FULL_RANK, SIGN_RANK_ONE_STEP,
+                                        NORMUON_STEP, SIGN_FULL_RANK, SIGN_RANK_ONE_STEP,
                                         SIGN_SHARED_INPUT, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS,
                                         clip_factor, score_clip_factors)
 from tests.patching import patch_claim, with_constants, without_facts
@@ -527,7 +528,7 @@ def test_post_moment_entries_are_order_one_and_its_damped_quantity_is_the_inner_
 
 @pytest.mark.parametrize("inner", [Orthogonal(), Orthogonal(rank="one"), SignOrthogonal()], ids=str)
 def test_post_moment_shared_eps_exceeds_neither_damped_quantity(inner):
-    """`POST_MOMENT_SHARED_DAMPING`: on every ray the shared eps is at most the root second moment (the inner's entry
+    """`SHARED_DAMPING`: on every ray the shared eps is at most the root second moment (the inner's entry
     scale) and at most the inner's damped quantity, and equals the smaller (no smaller guard than needed). The
     gradient of a residual-branch hidden matrix, n^-1 L^-1, makes Muon's ||M||_F the smaller along depth."""
     t = PostSecondMoment(inner, "rows")
@@ -612,13 +613,13 @@ def test_post_moment_rules_and_settings():
     full = PostSecondMoment(SignOrthogonal())
     assert SIGN_FULL_RANK in full.assumes and ENTRY_MOMENTS_SPREAD in full.assumes
     assert BLOCK_MOMENTS_COMPARABLE in PostSecondMoment(block="rows").assumes
-    assert POST_MOMENT_SHARED_DAMPING in NORMUON.transform.assumes
+    assert SHARED_DAMPING in NORMUON.transform.assumes
     aligned = PostSecondMoment(Orthogonal(rank="one")).assumes
     assert ENTRY_MOMENTS_SPREAD not in aligned and ENTRY_REWEIGHT_ALIGNED in aligned
     assert SignOrthogonal().below_damping_degree() is None and Orthogonal().below_damping_degree() == 1
     assert PostSecondMoment(SignOrthogonal()).below_damping_degree() is None
     assert PostSecondMoment(Orthogonal()).below_damping_degree() == 1
-    assert SignOrthogonal().damping_homogeneity == (0, 0) and not SignOrthogonal().spectral
+    assert SignOrthogonal().damping[0].grade.gradient == 0 and not SignOrthogonal().spectral
     assert Orthogonal(form="heavy_ball").momentum_filter(None) == Filter.geometric(1.0, 1.0, 0.95)
     assert Orthogonal(form="ema").momentum_filter(None) == Filter.ema(0.95)
 

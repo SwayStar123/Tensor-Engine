@@ -23,6 +23,7 @@ BASE_EPS = 1e-8            # far below the noise's root second moment (1 / sqrt(
 ACTIVE_EPS = 1.0           # the base eps whose optimum is searched: the base point's root second moment
 GRAPH = mlp(depth=0, zero_bias=False)   # one matrix W_out (out x in) and one vector b_out, both nonzero at init
 SKEWED_LAW = "skewed"
+WARM_MEMORIES = 10         # a warmed state's steps at the start point, in memories 1 / (1 - beta) of its slowest beta
 BETAS = {"one_minus_beta1": (0,), "one_minus_beta2": (1,), "one_minus_betas": (0, 1)}  # quantity -> betas it scales
 
 
@@ -84,6 +85,7 @@ class Quadratic:
     ratio: float = 0.1          # base-point RMS mean gradient over one sample's noise RMS
     scaling: str = "force"      # "force", "offset" or "fixed" (module docstring)
     vector: bool = False
+    warm: bool = False          # the optimizer's state warmed at the start point (lr 0, `warm_steps`) before the run
 
     def __post_init__(self):
         if self.law not in ("gaussian", SKEWED_LAW) or self.scaling not in ("force", "offset", "fixed"):
@@ -142,6 +144,11 @@ class Quadratic:
                        for axis in ("batch", "tokens"))
         return TrainingScale(mean, axis_ranges=ranges, mean_noise_ratio=self.ratio / mean.value(point(base)),
                              innovations=Innovations.GAUSSIAN if self.law == "gaussian" else None)
+
+
+def warm_steps(quad: Quadratic, betas) -> int:
+    """Steps at lr 0 before a ``quad.warm`` run: `WARM_MEMORIES` memories of the slowest beta (none when cold)."""
+    return math.ceil(WARM_MEMORIES / (1 - max(betas))) if quad.warm else 0
 
 
 def ratios(condition: Condition, base: Condition) -> dict[str, float]:
@@ -248,6 +255,9 @@ def losses(rendered: Rendered, quad: Quadratic, condition: Condition, base: Cond
         params.append(p)
         groups.append({**group, "params": [p], **layout(transform.entrywise, quad, seeds)})
     optimizer = EngineOptimizer(groups) if groups else None
+    if optimizer is not None:
+        _warm(optimizer, quad, h, star, seeds, condition.batch, stream_seed(seed, "warm", condition.batch,
+                                                                            condition.steps))
     generator = torch.Generator().manual_seed(stream_seed(seed, condition.batch, condition.steps))
     for _ in range(condition.steps):
         xi = quad.noise(generator, seeds, condition.batch)
@@ -263,6 +273,24 @@ def losses(rendered: Rendered, quad: Quadratic, condition: Condition, base: Cond
             final = (h * delta ** 2).flatten(1).sum(1).numpy() / 2 / initial
             result[i] = np.where(np.isfinite(final), final, np.inf)
     return result
+
+
+def _warm(optimizer: EngineOptimizer, quad: Quadratic, h: torch.Tensor, star: torch.Tensor, seeds: int, batch: int,
+          seed: int) -> None:
+    """The most `warm_steps` of any group, shipped at lr 0 on gradients at the start point from their own stream (the
+    run's noise stays the cold run's)."""
+    lrs = [group["lr"] for group in optimizer.param_groups]
+    for group in optimizer.param_groups:
+        group["lr"] = 0.0
+    generator = torch.Generator().manual_seed(seed)
+    for _ in range(max(warm_steps(quad, group["betas"]) for group in optimizer.param_groups)):
+        xi = quad.noise(generator, seeds, batch)
+        for group in optimizer.param_groups:
+            for p in group["params"]:
+                p.grad = h * (p.detach() - star) + xi
+        optimizer.step()
+    for group, lr in zip(optimizer.param_groups, lrs):
+        group["lr"] = lr
 
 
 def layout(entrywise: bool, quad: Quadratic, seeds: int) -> dict:

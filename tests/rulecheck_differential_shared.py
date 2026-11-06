@@ -356,7 +356,8 @@ def routed_linear_graph(*, transpose: bool = False) -> Graph:
 def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: bool = False,
                        gap: bool = False, transform: str | None = None, beta: bool = True) -> Graph:
     """A small scan graph for structural branches the end-to-end conformance case does not select."""
-    g = Graph()
+    unbounded = decay == "absent" and not erase       # no decay, no erasure: the memory is the sequence (derived)
+    g = Graph(seq=Mono.of(seq=1) if unbounded else Mono.of(width=1))     # memory <= seq
     heads, key, value = g.dim("heads"), g.dim("key", width=1), g.dim("value", width=1)
     q = g.input("q", (heads, key), encoding="dense")
     k = q if same_qk else g.input("k", (heads, key), encoding="dense")
@@ -369,7 +370,9 @@ def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: b
         gate = g.act(raw, "bounded_decay", "decay") if gap else raw
         if transform is not None:
             gate = g.act(gate, transform, "decay_transform")
-    out = g.delta_rule(q, k, v, gate, beta, "scan", memory=Mono.of(width=1), erase=erase)
+    # memory n next to a decay (its decay -> 1 regime); an erasing scan's growing memory is refused: its default
+    out = g.delta_rule(q, k, v, gate, beta, "scan", memory=None if unbounded or erase else Mono.of(width=1),
+                      erase=erase)
     g.loss(out)
     return g
 
