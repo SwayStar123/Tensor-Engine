@@ -41,17 +41,26 @@ change log, 2026-11-06). Schedule and analysis are the CPU code (`stage.py` call
   six of the nine sweeps have 3. A failure reads **drifts** (the slope shown past ±τ) or **unshown** (determined, but
   neither shown fixed nor shown drifting: no evidence either way) or undetermined; the overall rule (all nine pass)
   is False on any of them, and its report lists the unshown sweeps apart.
-- **Expected power** (`python -m experiments.optimum_power`, `hdit_power`: the sweeps' coordinates, τ = 0.125, each
-  optimum the vertex of the seed-averaged trio at 3 seeds, a per-seed shift of 1σ, 4000 draws; r = σ/(κh²) as in the
-  release PROTOCOL): P(`drift_fixed` passes) for a truly fixed engine (slope 0) is 0.24 / 0.06 / 0.02 at r = 0.25 / 0.5
-  / 1 with 3 conditions and 0.62 / 0.12 / 0.02 with 4. Size at the null's edge (slope ±τ) is 0.044–0.045 / 0.026–0.030 /
-  0.011–0.012 (3 conditions) and 0.056–0.059 / 0.033–0.035 / 0.011–0.013 (4; slightly above 0.05 at r = 0.25, the
-  vertex's non-normal law, as in the release PROTOCOL), and a drifting engine (2τ) passes in at most 0.006. So at
+- **Expected power** (`python -m experiments.optimum_power`, `hdit_power`: the shipped `hf_transfer` path (grid centred
+  on the previous condition, shifts, extensions, edge = undetermined, `arm_stats`, `engine_verdict`) on synthetic
+  per-condition losses at the sweeps' coordinates, τ = 0.125, 3 seeds, a per-seed shift of 1σ, 4000 draws; r = σ/(κh²)
+  as in the release PROTOCOL): P(pass) at r = 0.25 / 0.5 / 1, with 3 conditions (1 df) and 4 (2 df):
+
+  | | r = 0.25 | r = 0.5 | r = 1 |
+  |---|---|---|---|
+  | size, slope +τ / −τ, 3 conditions | 0.057 / 0.053 | 0.044 / 0.044 | 0.021 / 0.024 |
+  | size, slope +τ / −τ, 4 conditions | 0.062 / 0.054 | 0.051 / 0.045 | 0.026 / 0.026 |
+  | power, slope 0, 3 / 4 conditions | 0.28 / 0.75 | 0.09 / 0.20 | 0.02 / 0.04 |
+  | mutant, slope 2τ, 3 / 4 conditions | 0.001 / 0.000 | 0.005 / 0.001 | 0.015 / 0.005 |
+
+  The null's edge is at or below 0.05 except r = 0.25, where it reads 0.053-0.062; a 4000-draw rate within about 2
+  binomial SE (0.007) of 0.05 is not distinguishable from it (0.062 is not within), and no cause is claimed. At
   realistic noise most sweeps end unshown, not drifts: the test is calibrated but underpowered here. The decision is
   the user's (more conditions per sweep, or a pooled SE across sweeps).
 - **Informative:** SP's slope shown negative (`drift_negative`, 0.05). **Gate 2.1:** the engine verdict and SP
-  informative. An engine failure reads as an engine finding if μP passes the engine verdict, finite-size first if μP's
-  slope is shown past ±τ, else unread.
+  informative. A drifts or undetermined engine failure reads as an engine finding if μP passes the engine verdict, finite-size
+  first if μP's slope is shown past ±τ, else unread; an unshown failure reads unshown (no evidence, not a finding: the
+  registered "μP passes and the engine fails" needs a failure the data show).
 - **Claims** (test loss at the target): runs paired by seed. A seed sets the init draw and the data generator's key,
   so two arms' same-seed runs see the same batches; their init draws differ in scale, so the pairing is partial.
   "Matches": TOST (`equivalent`); "not worse": non-inferiority (`non_inferior`); both at Δ.

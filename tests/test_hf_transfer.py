@@ -195,7 +195,9 @@ def test_width_gate_pass_fail_and_readings():
     assert h.gate("W", {"engine": drifting, "sp": sp_down, "mup": flat})["reading"] == "engine finding"
     assert h.gate("W", {"engine": drifting, "sp": sp_down, "mup": noisy})["reading"] is None      # μP inconclusive
     assert h.gate("W", {"engine": flat, "sp": sp_down, "mup": drifting})["reading"] is None
-    assert not h.gate("W", {"engine": noisy, "sp": sp_down, "mup": flat})["pass"]
+    for mup in (flat, drifting):    # unshown is no finding, whatever μP shows
+        unshown = h.gate("W", {"engine": noisy, "sp": sp_down, "mup": mup})
+        assert not unshown["pass"] and unshown["failure"] == "unshown" and unshown["reading"] == "unshown"
     undetermined = stats_for([-9.0, None, -9.0])
     assert h.gate("W", {"engine": undetermined, "sp": sp_down, "mup": flat})["pass"] is False
 
@@ -284,7 +286,7 @@ def test_an_undetermined_delta_says_why():
     assert edge["delta"] is None and "no interior grid point" in edge["why"]
     assert "incomplete" in h.proxy_design({}, P)["why"]
     diverged = h.proxy_design(proxy_runs(lambda k, s: INF if (k, s) == (-17, 2) else bowl(-9.2)(k, s)), P)
-    assert diverged["why"] == "a seed diverged at the anchor"
+    assert diverged["why"] == "the Engine's proxy: a diverged seed at its anchor"
     flat = h.proxy_design(proxy_runs(lambda k, s: bowl(-9.2)(k, s) if s == 1 else 1.0 + 0.01 * (s == 3) * (k == -18)),
                           P)
     assert flat["delta"] is None and "not positive" in flat["why"]
@@ -303,7 +305,7 @@ def test_sequential_looks_ask_for_seeds_until_the_bound_is_precise():
     sp = {(k, 1): bowl(-9.0)(k, 1) for k in range(-21, -14)} | {(k, s): 1.0 + 0.001 * s for k in ks for s in range(2, 10)}
     pending = h.paired_design(val, sp, -18, P, True)
     assert pending["delta"] is None and sorted(pending["pending"]) == sorted((k, s) for k in ks for s in range(6, 10))
-    assert pending["why"] == "the look at 8 seeds besides seed 1 is pending"    # a positive, imprecise bound does not stop
+    assert pending["why"].startswith("the Engine's proxy lacks runs")    # a positive, imprecise bound does not stop
     val |= {(k, s): engine(k, s) for k in ks for s in range(6, 10)}
     done = h.paired_design(val, sp, -18, P, True)
     assert done["delta"] == pytest.approx(verdicts.tolerance(walk[2][1])) and done["pending"] == [] and done["seeds"]

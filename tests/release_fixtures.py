@@ -13,17 +13,13 @@ QUIET = 0.1    # the noise scale of the other stages: P's spread sets the seed c
 CURVATURE = 0.4    # the planted κ of every landscape, in nats per octave²
 
 
-def seed_noise_bound(config):
-    """The most `seed_noise` offsets a run's loss."""
-    return (1.0 if config["stage"] in LANDSCAPES else QUIET) * (0.01 if config["seed"] == 1 else 0.08)
-
-
 def seed_noise(config):
-    """A deterministic per-run loss offset, uniform within ±`seed_noise_bound`. Landscapes: small for seed 1, large
-    enough for seeds 2 and 3 to move the seed-averaged best point off the seed-1 best (where the ladder ran them).
+    """A deterministic per-run loss offset, uniform within a bound. Landscapes: 0.01 for seed 1, 0.08
+    for seeds 2 and 3, enough to move the seed-averaged best point off the seed-1 best (where the ladder ran them).
     Other stages: QUIET times that, a nonzero spread (the power rule needs one) well below Δ = κh²/8 = 0.0125 (planted
     κ = 0.4)."""
-    return seed_noise_bound(config) * random.Random(config["name"]).uniform(-1, 1)
+    bound = (1.0 if config["stage"] in LANDSCAPES else QUIET) * (0.01 if config["seed"] == 1 else 0.08)
+    return bound * random.Random(config["name"]).uniform(-1, 1)
 
 
 @functools.cache

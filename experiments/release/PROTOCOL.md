@@ -137,8 +137,9 @@ tolerance Δ.
 - **Undetermined:** no positive κ_lcb in any look walked (the noise is then too large for the protocol to resolve its
   own grid), or no interior minimum, gives no Δ, and a zero or non-finite spread no n; the verdicts needing them FAIL
   and the target phase is not generated. While the next look's runs are absent and the walk is not done, Δ is pending,
-  not undetermined. A diverged Engine seed at P's anchor leaves κ, hence Δ, undetermined (its table has a non-finite
-  loss) and the Engine's σ̂ too, so gates 2.3 and 2.4 fail (and 2.5, stability, which sees the divergence); the ladder
+  not undetermined. A diverged Engine seed 2.. at P's anchor leaves κ, hence Δ, undetermined (its table has a non-finite
+  loss); a diverged seed 1 (not in κ's table) or SP seed leaves Δ determined and only σ̂ and n undetermined. Either way
+  gates 2.3 and 2.4 fail (and 2.5, stability, which sees the divergence); the ladder
   stops before the target phase with that reason (`kappa-seeds` or `target` fails with "diverged seed at its anchor"),
   so parity and X wait until it is fixed.
 - **Divergence** (loss ∞): a diverged seed of the tested arm fails both tests; a seed where only the reference
@@ -565,8 +566,8 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    j's new seeds; a look no data need is skipped). The ladder also stops before the target phase until the derived seed
    counts ("Paired verdicts") are accepted: r is measured from Stage 2's P runs first; `ACCEPT_SEEDS` stays the gate
    before the target phase; the budget decision is the user's then. The reason line (and `gates.md`) gives per
-   architecture r̂ = σ̂/(κ̂h²) (κ̂ the last look walked's estimate, σ̂ the Engine's pooled sd), Δ, σ̂_d, n and the T GPU-h at
-   n ((3n + 6) runs at the Compute table's per-run estimate); after reviewing the budget ("Noise floor and power"), write
+   architecture r̂ = σ̂/(κ̂h²) (κ̂ of the look whose bound gave Δ, r̂ undetermined if κ̂ ≤ 0; σ̂ the Engine's pooled sd), Δ, σ̂_d, n and the T GPU-h at
+   n (`sweep.target_runs`: 5 SP grid + (n − 1) SP seeds + n Engine + n β control + 2 transfers = 3n + 6 runs, at the Compute table's per-run estimate); after reviewing the budget ("Noise floor and power"), write
    the counts, one line per architecture, and rerun `stage2.sh --retry`. A count
    that later changes no longer matches and stops it again:
 

@@ -73,9 +73,10 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     assert all(count > 2 for count in counts.values())
     ds = counts["deepseek"]
     target = {
-        "target": sum(sweep.TARGET_SP_POINTS + 2 * count + 2 for count in counts.values()),    # tuned SP grid, Engine + β control, transfers
+        "target": sum(sweep.TARGET_SP_POINTS + 2 * count + len(sweep.TARGET_TRANSFER_ARMS) for count in counts.values()),
         "target-seeds": sum(count - 1 for count in counts.values()),
     }
+    assert sum(target.values()) == sum(sweep.target_runs(count) for count in counts.values())    # the GPU-hours formula counts them
     # curves: W 2 archs x 3 arms x 4 widths, L 2 x 3 x 4 depths, D 2 x 2 arms x 3 durations, P 2 x 3; each gets
     # seeds 2 and 3 at three points. Edge minima extend by two points: μP (planted at -8, grid centre -10) on W, L and
     # P, and SP at d2048 on W (planted at -11.5, the grid's low end).

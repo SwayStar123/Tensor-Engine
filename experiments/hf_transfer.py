@@ -314,14 +314,14 @@ def engine_verdict(stats: dict) -> dict:
 
 def gate(sweep: str, arms: dict) -> dict:
     """Gate verdict of one model and sweep; W adds SP's falling optimum (`verdicts.drift_negative`) and the reading of
-    an engine failure: an engine finding if μP passes the engine's verdict, finite-size first if μP is shown to drift
-    past ±τ."""
+    an engine failure. "unshown" (no evidence either way) is no finding, whatever μP does. A shown or undetermined failure
+    is an engine finding if μP passes the engine's verdict, finite-size first if μP is shown to drift past ±τ."""
     out = engine_verdict(arms["engine"])
     if sweep == "W":
         out["checks"]["sp_drift"] = arms["sp"]["negative"]
         mup = arms["mup"]
-        out["reading"] = None if out["pass"] else ("engine finding" if engine_verdict(mup)["pass"] else (
-            "finite-size first" if mup["drifts"] else None))
+        out["reading"] = (None if out["pass"] else "unshown" if out["failure"] == "unshown"
+                          else "engine finding" if engine_verdict(mup)["pass"] else "finite-size first" if mup["drifts"] else None)
         out["pass"] = all(out["checks"].values())
     return out
 
@@ -338,20 +338,6 @@ def anchor(val, centre: int, p) -> list[int]:
     return [best - 1, best, best + 1]
 
 
-def missing_at(val, ks, seeds) -> list[tuple]:
-    return [(k, s) for s in seeds for k in ks if (k, s) not in val]
-
-
-def anchor_table(val, ks, seeds) -> list[list[float]]:
-    """Val losses at the anchor ``ks``, one row per seed; ValueError when a run is missing or diverged."""
-    if missing := missing_at(val, ks, seeds):
-        raise ValueError(f"the anchor lacks {missing}")
-    table = [[val[(k, s)] for k in ks] for s in seeds]
-    if not all(math.isfinite(v) for row in table for v in row):
-        raise ValueError("a seed diverged at the anchor")
-    return table
-
-
 def paired_design(engine_val, sp_val, centre: int, p, sequential: bool = False) -> dict:
     """Δ = tolerance(κ's lower bound) from the Engine's proxy curve at seed 1's anchor without seed 1, which chose it,
     and the power rule's seed count n at the spread √2 max(σ̂_Engine, σ̂_SP): the SP arm's seeds SEEDS, the Engine's every
@@ -361,9 +347,7 @@ def paired_design(engine_val, sp_val, centre: int, p, sequential: bool = False) 
     out = {"delta": None, "spread": None, "seeds": None, "pending": [], "why": None}
 
     def table_at(seeds):
-        if pending := missing_at(engine_val, ks, seeds):
-            raise verdicts.Pending(f"the look at {len(seeds)} seeds besides seed 1 is pending", pending)
-        return anchor_table(engine_val, ks, seeds)
+        return verdicts.anchor_table(engine_val, ks, seeds, "the Engine's proxy")
 
     try:
         ks = anchor(engine_val, centre, p)
@@ -376,10 +360,10 @@ def paired_design(engine_val, sp_val, centre: int, p, sequential: bool = False) 
             if bound is None:
                 raise ValueError("the curvature bound is not positive after the last look")
         else:
-            bound = verdicts.curvature_bound(anchor_table(engine_val, ks, SEEDS[1:]), verdicts.LEVEL)[1]
+            bound = verdicts.curvature_bound(table_at(SEEDS[1:]), verdicts.LEVEL)[1]
         out["delta"] = float(verdicts.tolerance(bound))    # ValueError unless the bound is positive
-        sp_table = anchor_table(sp_val, anchor(sp_val, centre, p), SEEDS)
-        out["spread"] = verdicts.difference_spread(anchor_table(engine_val, ks, engine_seeds), sp_table)
+        sp_table = verdicts.anchor_table(sp_val, anchor(sp_val, centre, p), SEEDS, "SP's proxy")
+        out["spread"] = verdicts.difference_spread(table_at(engine_seeds), sp_table)
         out["seeds"] = verdicts.seed_count(out["delta"], out["spread"])
     except ValueError as error:
         out["why"] = str(error)
@@ -392,7 +376,7 @@ def claim(a: dict | None, b: dict | None, delta: float | None) -> dict | None:
     2, or Δ is undetermined."""
     if not (a and b):
         return None
-    out = {"seeds": [a["seed_ids"], b["seed_ids"]], "delta": delta, "diffs": None, "dropped": [], "finite": [],
+    out = {"seeds": [a["seed_ids"], b["seed_ids"]], "delta": delta, "diffs": None, "diverged": [], "dropped": [], "finite": [],
            "gap": None, "interval": None, "equivalent": None, "non_inferior": None, "why": None}
     if a["seed_ids"] != b["seed_ids"] or len(a["seed_ids"]) < 2:
         return {**out, "why": f"not paired: seeds {a['seed_ids']} vs {b['seed_ids']}"}
@@ -417,15 +401,19 @@ def sweep_points(runs: Runs, p: Protocol, sweep: str) -> list[Point]:
     return points
 
 
+def arm_fits(conds: list, starts: dict, dead: set, val_of: Callable, p: Protocol, seeds: tuple) -> list[Fit]:
+    """One arm's fits over ``conds`` (`grid_centres`' ``starts`` and ``dead``); a condition with no centre is
+    undetermined."""
+    return [Fit([], None, None, "no centre", [None] * len(seeds)) if c in dead
+            else fit_condition(val_of(c), starts[c], p, seeds) for c in conds]
+
+
 def sweep_fits(runs: Runs, p: Protocol, sweep: str) -> dict[str, list[Fit]]:
     """Each arm's fits, in `conditions` order; a condition with no centre (see `centres`) is undetermined."""
-    conds = conditions(p, sweep)
     out = {}
     for arm in ARMS[sweep]:
         starts, dead = centres(runs, p, sweep, arm)
-        seeds = arm_seeds(p, arm)
-        out[arm] = [Fit([], None, None, "no centre", [None] * len(seeds)) if c in dead
-                    else fit_condition(losses(runs, arm, c), starts[c], p, seeds) for c in conds]
+        out[arm] = arm_fits(conditions(p, sweep), starts, dead, lambda c: losses(runs, arm, c), p, arm_seeds(p, arm))
     return out
 
 
@@ -1143,9 +1131,14 @@ def claim_line(name: str, c: dict | None) -> str:
     if c is None:
         return f"{name}: not available"
     verdict = f"untested ({c['why']})" if c["equivalent"] is None else "matches" if c["equivalent"] else "does not match"
-    gap = "n/a" if c["gap"] is None else f"{c['gap']:+.4f}, 90% interval {interval_text(c['interval'], 4)}"
+    if c["diverged"]:
+        gap = "a diverged seed"
+    elif c["gap"] is None:
+        gap = "fewer than 2 finite pairs" if c["diffs"] else "gap n/a"
+    else:
+        gap = f"gap {c['gap']:+.4f}, 90% interval {interval_text(c['interval'], 4)}"
     dropped = f", reference diverged at seeds {c['dropped']}" if c["dropped"] else ""
-    return (f"{name}: {verdict} (gap {gap}, Δ {fmt(c['delta'], 4)}, not worse by Δ: {yes(c['non_inferior'])}, "
+    return (f"{name}: {verdict} ({gap}, Δ {fmt(c['delta'], 4)}, not worse by Δ: {yes(c['non_inferior'])}, "
             f"seeds {c['seeds']}{dropped})")
 
 

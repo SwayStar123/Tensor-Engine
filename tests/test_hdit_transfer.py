@@ -12,6 +12,7 @@ import statistics
 import types
 from pathlib import Path
 
+import numpy as np
 import pytest
 import torch
 from torch import nn
@@ -1129,3 +1130,14 @@ def test_the_real_engine_groups_equal_the_base_values_at_the_proxy_and_the_rules
                 assert group["weight_decay"] == pytest.approx(0.0 if vector else hf.WEIGHT_DECAY)
         if cond != PROXY:
             assert any(g["lr"] != pytest.approx(base_lr) for g in optimizer.param_groups)
+
+
+@pytest.mark.parametrize("xs", [(0, 1, 2), (-1, 0, 1, 2)])
+def test_the_power_study_runs_the_shipped_verdict_on_its_synthetic_sweeps(xs):
+    from experiments.optimum_power import hdit_passes
+
+    rng = np.random.default_rng(0)
+    tau = verdicts.drift_tolerance(max(xs))
+    assert hdit_passes(rng, 0.0, xs, 0.0, tau)              # noise-free, fixed optimum: shown fixed
+    assert hdit_passes(rng, 0.0, xs, 0.9 * tau, tau)        # exact slope inside ±τ
+    assert not hdit_passes(rng, 0.0, xs, 1.1 * tau, tau)    # exact slope outside ±τ

@@ -26,7 +26,7 @@ from experiments.release import (
 from experiments.release.data import Order
 from experiments.release.train import digest, main as train_main
 from tests import release_fixtures
-from tests.release_fixtures import CURVATURE, planted_optimum, seed_noise_bound, write_planted
+from tests.release_fixtures import planted_optimum, write_planted
 from tests.test_release_train import _tiny_config, _write_data
 
 pytestmark = pytest.mark.usefixtures("one_thread")    # tiny models: intra-op threads only add contention
@@ -308,7 +308,7 @@ def test_tolerance_is_the_lower_confidence_bound_of_the_curvature_at_a_precise_f
     residual = sum((ys[j][k] - means[j] - seed_means[k] + grand) ** 2 for j in range(3) for k in range(2)) / 2    # 2(s' − 1) df, s' = 2
     lcb = kappa - stats.t.isf(verdicts.LOOK_LEVEL, 2) * math.sqrt(6 / 2) * math.sqrt(residual) / 0.25    # each look at LEVEL / looks
     assert verdicts.PRECISION * kappa <= lcb < kappa    # precise: the first look is the last one walked
-    bound, last, due, _ = analyze.kappa_walk(rows, "llama")
+    bound, _, last, due, _ = analyze.kappa_walk(rows, "llama")
     assert (bound, last, due) == (pytest.approx(lcb), 1, None)
     assert analyze.arch_tolerance(rows, "llama") == pytest.approx(lcb * 0.25 / 8)
     assert analyze.arch_seed_count(rows, "llama") >= 2
@@ -359,7 +359,7 @@ def test_the_sequential_design_stops_at_the_first_precise_look_and_fixes_delta_a
         precise = [look for look, (estimate, bound) in enumerate(walk, 1) if bound > 0 and bound >= verdicts.PRECISION * estimate]
         assert last == (precise[0] if precise else len(verdicts.LOOKS)), noise    # no look before it is precise
         positive = [bound for _, bound in walk[:last] if bound > 0]
-        bound, walked, due, _ = analyze.kappa_walk(rows, "llama")
+        bound, _, walked, due, _ = analyze.kappa_walk(rows, "llama")
         assert (walked, due) == (last, None), noise
         assert bound == (pytest.approx(max(positive)) if positive else None), noise
         if positive:
@@ -368,6 +368,24 @@ def test_the_sequential_design_stops_at_the_first_precise_look_and_fixes_delta_a
     assert 0 < looks[0][1] < verdicts.PRECISION * looks[0][0] and looks[2][1] >= verdicts.PRECISION * looks[2][0]
     assert analyze.kappa_walk(_looks(LAST, 0.12), "llama").bound == pytest.approx(_bound(_looks(LAST, 0.12), 6)[1])    # past the last look
     assert analyze.kappa_walk(_looks(LAST, 0.3), "llama").bound is None    # undetermined: no positive bound in any look
+
+
+def test_the_design_reads_one_walk_and_reports_the_curvature_of_the_look_that_gave_delta():
+    for noise in (0.0, 0.01, 0.02, 0.05, 0.12):
+        rows = _looks(LAST, noise)
+        walk = [_bound(rows, look) for look in range(1, len(verdicts.LOOKS) + 1)]
+        last = analyze.kappa_walk(rows, "llama").last
+        estimate, bound = max(walk[:last], key=lambda pair: pair[1])    # the look whose bound is the largest walked
+        design = analyze.arch_design(rows, "llama")
+        assert design["kappa"] == pytest.approx(estimate) and design["delta"] == pytest.approx(verdicts.tolerance(bound))
+        assert design["r"] == pytest.approx(design["sigma"] / (estimate * verdicts.STEP**2))
+        assert design["seeds"] == analyze.arch_seed_count(rows, "llama")
+
+
+def test_the_design_line_reads_an_undetermined_r():
+    design = {"r": None, "sigma": 0.1, "kappa": -0.2, "delta": 0.01, "spread": 0.2, "seeds": 5}
+    assert "r̂ = σ̂/(κ̂h²) = undetermined" in analyze.design_line("llama", design, 2.0)
+    assert f"T {sweep.target_runs(5) * 2.0:.4g} GPU-h" in analyze.design_line("llama", design, 2.0)
 
 
 def test_a_look_uses_the_seeds_2_to_1_plus_its_count_and_none_of_the_later_ones():
@@ -387,13 +405,15 @@ def test_the_next_look_is_pending_while_its_runs_are_absent_and_undetermined_aft
     for look in range(2, len(verdicts.LOOKS) + 1):    # noise 0.05: every look before the last is negative or positive but imprecise
         rows = _looks(1 + verdicts.LOOKS[look - 2], 0.05)    # every earlier look in, this one's seeds absent
         assert analyze.kappa_walk(rows, "llama").due == look
-        with pytest.raises(analyze.Pending, match=re.escape(f"seeds {list(verdicts.new_seeds(look))}")) as error:
+        lrs = analyze.anchor(rows, "llama", "engine")[0]
+        with pytest.raises(analyze.Pending) as error:
             analyze.arch_tolerance(rows, "llama")
+        assert error.value.missing == [(lr, seed) for seed in verdicts.new_seeds(look) for lr in lrs]
         assert f"(look {look} of {len(verdicts.LOOKS)})" in str(error.value)
         with pytest.raises(analyze.Pending):
             analyze.arch_seed_count(rows, "llama")
     rows = _looks(LAST, 1.0)    # noise far above what κ resolves, every look in
-    assert analyze.kappa_walk(rows, "llama") == (None, len(verdicts.LOOKS), None, None)
+    assert analyze.kappa_walk(rows, "llama") == (None, None, len(verdicts.LOOKS), None, None)
     with pytest.raises(ValueError, match="llama has no tolerance: .*after the last look") as error:
         analyze.arch_tolerance(rows, "llama")
     assert not isinstance(error.value, analyze.Pending)
@@ -407,7 +427,7 @@ def test_the_seed_spread_pools_every_engine_seed_up_to_the_last_look_walked():
     lrs = analyze.anchor(noisy, "llama", "engine")[0]
     by_name = {(row["seed"], row["log2_lr"]): row["val_loss"] for row in noisy if row["arm"] == "engine"}
     expected = math.sqrt(sum(statistics.variance([by_name[seed, lr] for seed in seeds]) for lr in lrs) / 3)
-    assert analyze.spreads(noisy, "llama")[0] == pytest.approx(expected)
+    assert analyze.arch_design(noisy, "llama")["sigma"] == pytest.approx(expected)
 
 
 def test_p_runs_not_in_yet_are_pending_and_p_data_that_cannot_decide_are_not():
@@ -1442,24 +1462,17 @@ def _averaged_best_moved(rows):
 
 
 def _check_fitted_optima_match_the_planted(root):
-    """Every W curve's seed-averaged parabola optimum (gate 2.1's input) is within z standard errors of the planted
-    optimum, the SE from the fixture's noise by the vertex's linear propagation (PROTOCOL "Noise floor and power":
-    δx̂ = [(1 − a)ε₋ + 2aε₀ − (1 + a)ε₊]/(2κh), a = 2d/h for the planted optimum d off the fit's centre), z at 0.001 over the curves."""
+    """Every W curve's seed-averaged parabola optimum (gate 2.1's input) is the planted optimum: on the noise-free
+    landscapes the loss is an exact quadratic, so the three-point fit recovers its vertex to float precision."""
     curves = {}
     for row in analyze.load_runs(root):
         if row["stage"] == "W":
             curves.setdefault((row["arch"], row["arm"], row["width"]), {}).setdefault(row["log2_lr"], []).append(row)
-    z = stats.norm.isf(0.001 / 2 / len(curves))
+    assert curves
     for rows_by_lr in curves.values():
         xs = sorted(rows_by_lr)
         ys = [sum(map(analyze.measured_loss, rows_by_lr[x])) / len(rows_by_lr[x]) for x in xs]
-        centre = analyze.interior_minimum(ys)
-        h = xs[1] - xs[0]
-        truth = planted_optimum(rows_by_lr[xs[0]][0])
-        a = 2 * (truth - xs[centre]) / h
-        variances = [sum(seed_noise_bound(row) ** 2 / 3 for row in rows_by_lr[x]) / len(rows_by_lr[x]) ** 2 for x in xs[centre - 1 : centre + 2]]    # uniform: sd = bound / √3
-        sd = math.sqrt(sum(c * c * v for c, v in zip((1 - a, 2 * a, -1 - a), variances))) / (2 * CURVATURE * h)
-        assert abs(analyze.parabola_optimum(xs, ys) - truth) <= z * sd
+        assert analyze.parabola_optimum(xs, ys) == pytest.approx(planted_optimum(rows_by_lr[xs[0]][0]), abs=1e-9)
 
 
 def _anchored_statuses(root):
@@ -1475,7 +1488,6 @@ def test_gates_are_anchored_on_the_seed_1_best_point_where_the_seeds_ran(tmp_pat
     _passing_parity(tmp_path)
     assert _averaged_best_moved(analyze.load_runs(tmp_path))    # the fixture's seed noise exercises the anchor
     assert _anchored_statuses(tmp_path) == ["PASS"] * 4
-    _check_fitted_optima_match_the_planted(tmp_path)    # gate 2.1's inputs
     for seed in (2, 3):    # seed-1 best -8; seeds 2 and 3 make -7.5 the averaged best, whose neighbour -7 has seed 1 only
         shape = {"stage": "W", "arch": "llama", "arm": "engine", "width": 256, "log2_lr": -7.5, "seed": seed}
         path = _run_dir(tmp_path, **shape) / "final.json"
@@ -1485,6 +1497,7 @@ def test_gates_are_anchored_on_the_seed_1_best_point_where_the_seeds_ran(tmp_pat
 
 def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots):
     _synthetic_small_run(tmp_path, noise=False)    # the planted optima are exact only without seed noise
+    _check_fitted_optima_match_the_planted(tmp_path)    # gate 2.1's inputs
     analyze.main(["--root", str(tmp_path), "--variant", "small"])
     output = collect.collect("2", tmp_path)
     assert _gate_status("2", tmp_path, "2.1") == "PASS"

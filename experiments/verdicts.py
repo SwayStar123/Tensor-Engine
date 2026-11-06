@@ -50,8 +50,20 @@ class Pending(ValueError):
         self.missing = list(missing)
 
 
+def anchor_table(losses, lrs, seeds, what):
+    """A seeds × lrs table (`curvature_bound`'s, `pooled_spread`'s) from ``losses``, {(lr, seed): loss}; `Pending` while a
+    run is absent (``missing``: its (lr, seed) pairs), ValueError when one diverged. ``what`` names the runs."""
+    if missing := [(lr, seed) for seed in seeds for lr in lrs if (lr, seed) not in losses]:
+        raise Pending(f"{what} lacks runs (lr, seed) {missing}", missing)
+    table = [[losses[lr, seed] for lr in lrs] for seed in seeds]
+    if not all(math.isfinite(loss) for row in table for loss in row):
+        raise ValueError(f"{what}: a diverged seed at its anchor")
+    return table
+
+
 class Walk(NamedTuple):
     bound: float | None    # the largest positive bound walked; None: none positive
+    kappa: float | None    # κ̂ of the look that gave ``bound``
     last: int              # the last look walked (1-based; 0: none)
     due: int | None        # the next look when its runs are absent (``wait`` says which) and the walk is not done
     wait: Pending | None
@@ -71,18 +83,19 @@ def walk(table_at):
     """The sequential looks of κ's bound: ``table_at(seeds)`` is a look's table (`curvature_bound`) or raises `Pending`.
     Every look's bound holds at once, so the bound is the largest positive one walked; the walk is done once a look's
     bound is within PRECISION of its estimate or every look is in (bound None then: undetermined)."""
-    best = None
+    best = kappa = None
     for look in range(1, len(LOOKS) + 1):
         try:
             table = table_at(look_seeds(look))
         except Pending as wait:
-            return Walk(best, look - 1, look, wait)
+            return Walk(best, kappa, look - 1, look, wait)
         estimate, bound = curvature_bound(table, LOOK_LEVEL)
         if bound > 0:
-            best = bound if best is None else max(best, bound)
+            if best is None or bound > best:
+                best, kappa = bound, estimate
             if bound >= PRECISION * estimate:
-                return Walk(best, look, None, None)
-    return Walk(best, len(LOOKS), None, None)
+                return Walk(best, kappa, look, None, None)
+    return Walk(best, kappa, len(LOOKS), None, None)
 
 
 def pooled_spread(table):
@@ -176,13 +189,15 @@ def equivalent(losses, reference, delta):
 
 def paired(losses, reference, delta=None):
     """The paired comparison of ``losses`` with ``reference`` as one record: the per-seed differences (`differences`), the
-    seeds `non_inferior` drops, the finite differences, their mean gap and `interval` (with at least 2), and, given Δ,
-    the verdicts `equivalent` and `non_inferior`."""
+    seeds where ``losses`` diverged, the seeds `non_inferior` drops, the finite differences, their mean gap and `interval`
+    (with at least 2, and none of ``losses`` diverged: the gap of the finite pairs alone would misreport it) and, given
+    Δ, the verdicts `equivalent` and `non_inferior`."""
     d = differences(losses, reference)
     finite = [x for x in d if math.isfinite(x)]
-    record = {"diffs": d, "dropped": dropped(losses, reference), "finite": finite, "gap": None, "interval": None,
-              "equivalent": None, "non_inferior": None}
-    if len(finite) >= 2:
+    diverged = [seed for seed in sorted(losses) if not math.isfinite(losses[seed])]
+    record = {"diffs": d, "diverged": diverged, "dropped": dropped(losses, reference), "finite": finite, "gap": None,
+              "interval": None, "equivalent": None, "non_inferior": None}
+    if len(finite) >= 2 and not diverged:
         record.update(gap=sum(finite) / len(finite), interval=list(interval(finite)))
     if delta is not None:
         record.update(equivalent=equivalent(losses, reference, delta), non_inferior=non_inferior(losses, reference, delta))

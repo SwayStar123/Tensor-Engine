@@ -116,6 +116,13 @@ def _calibration():
 
 
 TARGET_SP_POINTS = 5    # tuned SP's target grid; collect's gate 2.3 waits for every seed-1 point of it
+TARGET_TRANSFER_ARMS = ("sp", "mup")    # the arms that train once at the proxy's lr (seed 1)
+
+
+def target_runs(count):
+    """The T runs at ``count`` seeds (phases target and target-seeds): tuned SP's grid and its other seeds, the Engine and
+    its β control at every seed, one transfer per arm."""
+    return TARGET_SP_POINTS + (count - 1) + 2 * count + len(TARGET_TRANSFER_ARMS)
 
 
 def half_grid(center: float, points: int) -> list[float]:
@@ -600,7 +607,7 @@ def generate(variant, stage, phase, results):
                 beta = base_config(variant, "T", arch, "engine", w, d, engine_lr, seed)
                 beta["engine_hold_betas"] = True
                 configs.append(beta)
-            for arm in ("sp", "mup"):
+            for arm in TARGET_TRANSFER_ARMS:
                 transfer = base_config(
                     variant, "T", arch, arm, w, d, proxy_lr(rows, arch, arm), 1
                 )

@@ -20,7 +20,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   = 0.1 / 0.25 / 0.5 / 1 (true-Δ n: 19 / 106 / 418 / 1665): r is measured from Stage 2's P runs first, `ACCEPT_SEEDS`
   gates the target phase, and the budget decision is the user's then. Gate 2.1's TOST is calibrated but has low power at
   4 widths (user decision: more widths, more seeds, or a wider τ with a source); HDiT's six 3-condition sweeps have 1 df
-  (power 0.24 / 0.06 / 0.02 at r = 0.25 / 0.5 / 1; decision: more conditions or a pooled SE).
+  (shipped-path power 0.28 / 0.09 / 0.02 at r = 0.25 / 0.5 / 1, 0.75 / 0.20 / 0.04 with 4; decision: more conditions or a
+  pooled SE).
   `experiments/hf_pergroup.py` keeps its own range / noise-limited rules, outside task 84's release / HDiT scope. →
   PROTOCOL "Paired verdicts"
 - **Theory-fuzzer bug fixes.** Each is a minimal case where the engine is wrong or silent on some graph; A4/B1 and A12

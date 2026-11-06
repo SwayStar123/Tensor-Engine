@@ -54,6 +54,14 @@ def test_fewer_than_two_finite_pairs_fail_non_inferiority():
     assert not non_inferior({1: -100.0, 2: -100.0, 3: -100.0}, {1: 1.0, 2: INF, 3: INF}, 1.0)    # no test is possible
 
 
+def test_a_diverged_tested_seed_reports_no_gap_but_a_diverged_reference_seed_does_not():
+    record = verdicts.paired({1: INF, 2: 1.0, 3: 1.1, 4: 0.9}, {1: 1.0, 2: 1.0, 3: 1.0, 4: 1.0}, 1.0)
+    assert record["diverged"] == [1] and record["gap"] is None and record["interval"] is None    # not the finite pairs' gap
+    assert record["equivalent"] is False and record["non_inferior"] is False
+    record = verdicts.paired({1: 1.0, 2: 1.0, 3: 1.1, 4: 0.9}, {1: INF, 2: 1.0, 3: 1.0, 4: 1.0}, 1.0)
+    assert record["diverged"] == [] and record["dropped"] == [1] and record["gap"] == pytest.approx(0.0)
+
+
 @pytest.mark.parametrize("test", TESTS)
 def test_unpaired_or_single_seed_raises(test):
     with pytest.raises(ValueError, match="unpaired"):
@@ -152,8 +160,8 @@ def test_curvature_table_has_the_requested_bound():
 def test_the_walk_reports_the_last_look_walked_and_the_next_due_one_from_one():
     result = walked((0.5, 1.0))
     assert (result.last, result.due) == (1, 2) and isinstance(result.wait, verdicts.Pending)
-    assert walked((0.5, 1.0), (0.9, 1.0))[1:3] == (2, None)    # precise at look 2
-    assert walked()[1:3] == (0, 1)
+    assert walked((0.5, 1.0), (0.9, 1.0))[2:4] == (2, None)    # precise at look 2
+    assert walked()[2:4] == (0, 1)
     assert [list(verdicts.look_seeds(look)) for look in (1, 2)] == [[2, 3], [2, 3, 4, 5]]
     assert [list(verdicts.new_seeds(look)) for look in (1, 2, 3)] == [[2, 3], [4, 5], list(range(6, 10))]
 

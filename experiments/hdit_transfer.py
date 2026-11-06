@@ -30,7 +30,7 @@ from experiments.hdit_diffusion import (BASES, CIFAR_FILES, Images, build_hdit, 
                                         load_cifar, loss_fn, step_batch, trace_hdit)
 from experiments import verdicts
 from experiments.hf_transfer import (BETAS, COLORS, DRIFT_COLUMNS, EPS, LOG2_STEP, MARKERS, SEEDS, TEST_SEED,
-                                     VAL_SEED, WEIGHT_DECAY, Fit, arm_stats, check_adamw_executable, claim,
+                                     VAL_SEED, WEIGHT_DECAY, Fit, arm_fits, arm_stats, check_adamw_executable, claim,
                                      claim_line, code_version, design_line, doublings, drift_cells, drive,
                                      engine_verdict, finite, fit_condition, fmt, gate, grid_centres, grid_index,
                                      interval_text, json_safe, losses, loss_row, lr_factor, mean, optimum_shift,
@@ -93,7 +93,8 @@ class Protocol:
     sweeps: tuple = tuple(SWEEPS)
     device: str = "cpu"                     # data, model and optimizer state live here (batches are drawn on the CPU)
     matmul: str = "highest"                 # torch.set_float32_matmul_precision for the run ("high" = TF32 on GPU)
-    sequential: bool = False                # κ's sequential looks (`verdicts.walk`) and n seeds per claim point; else the fixed 3 seeds
+    # κ's sequential looks (`verdicts.walk`) and n seeds per claim point; else the fixed 3 seeds
+    sequential: bool = False
 
 
 @dataclass(frozen=True)
@@ -196,9 +197,7 @@ def sweep_fits(runs: Runs, p: Protocol, b: Budget, sweep: str) -> dict[str, list
     out = {}
     for arm in SWEEPS[sweep].arms:
         starts, dead = centres(runs, p, sweep, arm)
-        seeds = arm_seeds(b, arm)
-        out[arm] = [Fit([], None, None, "no centre", [None] * len(seeds)) if c in dead
-                    else fit_condition(losses(runs, arm, c), starts[c], p, seeds) for c in conditions(p, sweep)]
+        out[arm] = arm_fits(conditions(p, sweep), starts, dead, lambda c: losses(runs, arm, c), p, arm_seeds(b, arm))
     return out
 
 
