@@ -13,7 +13,7 @@ from scipy import stats
 import torch
 
 from experiments.models.deepseek import DeepSeekV41, Dims, MoE, STREAMS
-from experiments.release import arms, check_env, collect, coord, sweep
+from experiments.release import arms, check_env, collect, coord, seeds, sweep
 from experiments.release.arms import predicted
 from experiments.release.config import RunConfig
 from experiments.release.seeds import seed_count
@@ -659,7 +659,8 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix():
     the growth per hop, `crossover.CYCLE_RATE`), with a path Gram matrix not derived: a mix (`crossover.PATH_MIX`) read
     through RMS^2 to the order its widths identify. The mHC stream's changes (mu = 1 on claims of power 2 and gap 1/2)
     get the derived power 2 and, at the registered widths, drops 1/2, 1 and 3/2: RMS^2 = a + b1/n + b2/n^2 + b3/n^3.
-    A row whose only mix is a cycle is fitted with that law, stating both, and its pilot supports a seed count."""
+    A row whose only mix is a cycle is fitted with that law, stating both; its pilot supports a seed count exactly
+    where its n^-DECAY shift exceeds the stated remainder bound (`seeds.seed_count`)."""
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
     for key in (("delta", "res"), ("delta", "collapse")):
         reached = d.crossover_reach("width")[key]
@@ -679,8 +680,9 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix():
     assert fit["F_df"] == [1, 10]
     assert row["passed"] is True and row["undetermined"] is None
     assert {crossover.CYCLE_RATE.name, crossover.PATH_MIX.name} <= set(row["stated"])
-    count, _ = seed_count([{**row, "arm": "mup", "reported": False}], coord.test_level(1))
-    assert count is not None
+    count, reasons = seed_count([{**row, "arm": "mup", "reported": False}], coord.test_level(1))
+    hidden = seeds.decay_shift(fit) * fit["noise"] <= fit["remainder"] > 0
+    assert (count is None) is hidden and (not hidden or "remainder bound hides" in reasons[0])
 
 
 def test_coord_reads_a_mixed_row_through_its_rms_squared_whatever_its_coefficients():
@@ -731,12 +733,15 @@ def test_coord_reads_a_mixed_row_of_several_gaps_as_undetermined():
         "(`crossover.PATH_MIX`)")
 
 
+MIX_CROSSOVER = 4.0     # the claim's crossover ratio: `crossover.PATH_MIX`'s family has beta <= 4 (power 2, gap 1/2)
+
+
 def _mix_reaches(paths):
-    """The reaches of a mix of ``paths`` paths on one claim of power 2 and gap 1/2 (u = 1/r), kappa 1: a tie for two
-    paths, else a gain-1 cycle through ``paths`` - 1 distinct mixers (`coord.mix_remainder`'s M)."""
+    """The reaches of a mix of ``paths`` paths on one claim of power 2 and gap 1/2 (u = 1/r), kappa 1, crossing over
+    at MIX_CROSSOVER: a tie for two paths, else a gain-1 cycle through ``paths`` - 1 distinct mixers (M)."""
     def reach(tensor):
-        found = crossover.Crossover(tensor, "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (), 1.0,
-                                    2, None, (), True)
+        found = crossover.Crossover(tensor, "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (),
+                                    MIX_CROSSOVER, 2, None, (), True)
         return crossover.Reach(found, crossover.LOWERS, Fraction(1), tied=paths == 2, cycle=paths > 2)
     return tuple(reach(f"mixer{k}") for k in range(max(1, paths - 1)))
 
@@ -777,7 +782,7 @@ def _paths(weights):
 
 
 FIVE = np.ones(5)
-MIXES = {    # inside `crossover.PATH_MIX`'s family: G >= 0, beta <= 1 (a tie: two paths; a cycle: five, four mixers)
+MIXES = {    # inside `crossover.PATH_MIX`'s family: G >= 0, beta <= 4 (a tie: two paths; a cycle: five, four mixers)
     "pure": ([[0, 0], [0, 0.1]], 1.0),                    # RMS^2 = 0.1 + 0.1 / r: exact at first order
     "tie": (_paths([1, 1]), 1.0),                         # slope -0.06
     "light tie": (_paths([0.2, 1]), 0.3),                 # -0.04
@@ -786,11 +791,12 @@ MIXES = {    # inside `crossover.PATH_MIX`'s family: G >= 0, beta <= 1 (a tie: t
     "far cycle": (_paths(np.arange(5) ** 2 + 0.1), 0.1),  # far-weighted: -0.05
     "steep cycle": (_paths(FIVE), 1.0),                   # -0.26
     "halving cycle": (_paths(0.5 ** np.arange(5)), 1.0),
+    "steep tie": (_paths([1, 1]), 3.0),                   # -0.13
+    "steepest tie": (_paths([0, 1]), 4.0),                # the family's steepest: -0.27
 }
 OUTSIDE = {    # outside it: a larger beta, or paths cancelling in part
-    "steep tie": (_paths([1, 1]), 3.0),                   # slope -0.13
     "wide tie": (_paths([1, 1]), 10.0),                   # -0.23
-    "cancelling tie": ([[1, -0.3], [-0.3, 1]], 3.0),
+    "cancelling tie": ([[1, -0.8], [-0.8, 1]], 3.0),        # correlation -0.8 (-0.3 and -0.5 stay within the bound)
 }
 GATE_SEEDS = (214, 1912, 2652)      # the derived counts (PROTOCOL 1a.1, change log 2026-11-06, seed-count options)
 GATE_LEVELS = (1.2e-4, 0.0025)      # DeepSeek's and Llama's per-test levels at those counts
@@ -824,8 +830,8 @@ def test_coord_mixed_low_side_errs_at_most_at_its_level_on_its_stated_family(mix
 
 @pytest.mark.parametrize("mix", OUTSIDE)
 def test_coord_mixed_low_side_exceeds_its_level_outside_its_stated_family(mix):
-    """The family's boundary is real: a tie past the series' radius at the base width (beta 3, 10) or with paths
-    cancelling in part fails beyond the gate's level at 1912 seeds."""
+    """The family's boundary is real: a tie past its beta bound (10 > 4) or with paths cancelling in part fails beyond
+    the gate's level at 1912 seeds."""
     rate, true, null = _exact_false_fail(OUTSIDE[mix], 1912, GATE_LEVELS[0])
     assert true > null and rate > GATE_LEVELS[0], (rate, true, null)
 
@@ -921,14 +927,19 @@ def test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined(cross
 
 
 def test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_minimum_width():
-    """The one-sided argument does not depend on where the crossover is."""
+    """The one-sided argument does not depend on where the crossover is; a path mix's remainder bound does
+    (`coord.mix_remainder`), so a mixed row reached by an unknown crossover is undetermined."""
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     first, *rest = derivation.crossover_reach("width")[key]
-    _reached(derivation, key, replace(first, crossover=replace(first.crossover, crossover=None)), *rest)
+    unknown = replace(first, crossover=replace(first.crossover, crossover=None))
+    _reached(derivation, key, replace(unknown, tied=False), *(replace(r, tied=False) for r in rest))
     row = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, 3, np.random.default_rng(0))
     assert row["undetermined"] is None and row["direction"] == crossover.LOWERS and row["passed"] is True
     assert row["local_min_widths"][0] is None
+    _reached(derivation, key, unknown, *rest)
+    row = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, 3, np.random.default_rng(0))
+    assert "ratio is unknown" in row["undetermined"] and row["passed"] is False
 
 
 @pytest.mark.slow

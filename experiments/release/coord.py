@@ -38,7 +38,7 @@ PILOT_SEEDS = range(101, 104)    # PROTOCOL 1a.1: the pilot's seeds, disjoint fr
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side t-test must reach at the seed count its pilot derives
 # PROTOCOL 1a.1: the slowest vanishing the low side must detect at that count, RMS ~ its law times n^-DECAY
 DECAY = 0.3
-BETAS = np.linspace(1 / 64, 1, 64)    # `crossover.PATH_MIX`'s beta in (0, 1], 1 included: `mix_remainder`'s grid
+BETAS = np.linspace(1 / 64, 1, 64)    # `mix_remainder`'s grid of beta over its bound, the bound included
 ARMS = ("sp", "mup", "engine")
 ARCHS = ("llama", "deepseek")
 # PROTOCOL 1a.1: arms outside the theory's domain, whose rows resting on violated requirements are reported, not gated
@@ -332,15 +332,20 @@ def mix_remainder(reached, drops, ratios):
     `law_drops`) at ``ratios`` under `crossover.PATH_MIX`'s family: b(u) the largest relative residual of a factor
     g = (1 + beta u)^(s kappa / p) off its own `low_side` fit, over the ``reached`` crossovers (u = r^(-p (leading -
     dropped)), kappa the reach's coefficient), s = 1..2 max(1, M) (M: the distinct tensors of its cycle reaches) and
-    beta on BETAS. A row's RMS^2 is a nonnegative sum of such g, so its residual is pointwise within b."""
+    beta on BETAS times its bound, the crossover's ratio^(p (leading - dropped)) (where the unit-constant crossover
+    puts the dropped term equal to the leading one). A row's RMS^2 is a nonnegative sum of such g, so its residual is
+    pointwise within b. None where a reaching crossover is unknown (no beta bound)."""
+    if any(r.crossover.crossover is None for r in reached):
+        return None
     passes = max(1, len({r.crossover.tensor for r in reached if r.cycle}))
     r = np.asarray(ratios, dtype=float)
     law = np.stack([r ** (-2.0 * d) for d in (0, *drops)], axis=1)
-    factors = {(Fraction(c.power) * (c.leading - c.dropped), s * reach.coefficient / c.power)
+    factors = {(Fraction(c.power) * (c.leading - c.dropped), s * reach.coefficient / c.power,
+                c.crossover ** float(Fraction(c.power) * (c.leading - c.dropped)))
                for reach in reached for c in (reach.crossover,) for s in range(1, 2 * passes + 1)}
     worst = np.zeros(len(r))
-    for rate, exponent in factors:
-        for g in ((1 + r[:, None] ** -float(rate) * BETAS) ** float(exponent)).T:
+    for rate, exponent, bound in factors:
+        for g in ((1 + r[:, None] ** -float(rate) * bound * BETAS) ** float(exponent)).T:
             shape = law / g[:, None]
             worst = np.maximum(worst, np.abs(1 - shape @ np.linalg.lstsq(shape, np.ones(len(r)), rcond=None)[0]))
     return float(worst @ worst)
@@ -421,14 +426,16 @@ def criteria(arm, derivation, widths, rms, steps):
         direction, power, gaps, _, mixed = laws[key]
         reached = reach.get(key, ())
         drops, order, unidentified = law_drops(gaps, mixed, len(widths))
+        remainder = mix_remainder(reached, drops, ratios) if mixed and not unidentified else 0.0
         reason = reason or unidentified or (
             "its path mix has several gaps; the remainder bound its lack-of-fit null rests on is derived for one gap "
-            "(`crossover.PATH_MIX`)" if mixed and len(gaps) > 1 else None)
+            "(`crossover.PATH_MIX`)" if mixed and len(gaps) > 1 else
+            "a reaching crossover's ratio is unknown, so its path mix's remainder has no bound (`crossover.PATH_MIX`)"
+            if remainder is None else None)
         fits = [] if reason or direction is None else [
             {**low_side(check.engine, float(power), [float(g) for g in drops], ratios,
                         [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))],
-                        mix_remainder(reached, drops, ratios) if mixed else 0.0),
-             "order": order}]
+                        remainder), "order": order}]
         unidentifiable = [fit["unidentifiable"] for fit in fits if "unidentifiable" in fit]
         if unidentifiable:
             reason = "the low-side law is unidentifiable at the measured widths and seeds: " + "; ".join(unidentifiable)
