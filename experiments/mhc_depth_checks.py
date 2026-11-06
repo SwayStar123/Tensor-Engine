@@ -51,10 +51,16 @@ def rms(x):
     return x.pow(2).mean().sqrt().item()
 
 
+def eps_transfer(eps, L):
+    """The derivation's eps scale at depth L: eps_L = eps * (L / L0)^power, power read from its numeric record."""
+    (scale, _), = (v for (_, attribute), v in derived(eps)[1].numeric_scales.items() if attribute == "eps")
+    return (L / L0) ** float(scale.get("depth"))
+
+
 def init_forward(eps, L, seed, fixed, width=1):
-    """Model at depth L and its recording; ``fixed``: the graph's eps is raised by L / L0 so the engine's scale
-    leaves ``eps`` at every depth, otherwise the engine's own transfer applies (eps_L = eps * L0 / L)."""
-    graph, d, rules = derived(eps * L / L0 if fixed else eps)
+    """Model at depth L and its recording; ``fixed``: the graph's eps is divided by the engine's own scale so the
+    executed eps is ``eps`` at every depth, otherwise the engine's transfer applies."""
+    graph, d, rules = derived(eps / eps_transfer(eps, L) if fixed else eps)
     ratios = _ratios("depth", L / L0)
     ratios["width"] = float(width)
     shape = Shape(BASE, ratios, {"stream": L0})
@@ -70,7 +76,7 @@ def leakage(eps, L, seed, fixed):
     y = rec["copies"][0]
     for B in rec["B"]:
         y = mix_streams(B, y)
-    eps_eff = eps if fixed else eps * L0 / L
+    eps_eff = eps if fixed else eps * eps_transfer(eps, L)
     s = (1 - eps_eff) / (1 - (BASE["n"] + 1) * eps_eff ** (2 * ITERS) / (1 + BASE["n"] * eps_eff))
     start = rec["copies"][0].mean(-2)
     column = [B.sum(-2).mean().item() for B in rec["B"]]
@@ -78,7 +84,8 @@ def leakage(eps, L, seed, fixed):
 
 
 def one_block(eps, L, seed, width=1):
-    """Mean and last disagreement ratio, the mean contraction r of the previous disagreement by the executed B, and the init RMS of the Sinkhorn's input (S_res) and of W_res."""
+    """Mean and last disagreement ratio, the mean contraction r of the previous disagreement by the executed B,
+    and the init RMS of the Sinkhorn's input (S_res) and of W_res."""
     model, rec = init_forward(eps, L, seed, False, width)
     factor = model.factors["res"]
     prev, ratios, contraction = rec["copies"][0], [], []
@@ -114,6 +121,10 @@ def step_change(eps, L, seed, active):
     return {"logits": rms(after - before) / rms(before), "stream": rms(rec2["res"][-1] - stream) / rms(stream)}
 
 
+def linear_slope(xs, values):
+    return float(np.polyfit(xs, values, 1)[0])
+
+
 def slope(depths, values):
     return float(np.polyfit(np.log(depths), np.log(values), 1)[0])
 
@@ -126,7 +137,8 @@ def spread(xs, table, key, f=lambda v: v):
 
 
 def report(label, m, se, predicted, note=""):
-    print(f"  slope {label:24s} {m:+.3f} +- {se:.3f} (SE)  engine {predicted:+.3f}{note}  t = {(m - predicted) / se:+.2f}")
+    print(f"  slope {label:24s} {m:+.3f} +- {se:.3f} (SE)  engine {predicted:+.3f}{note}  "
+          f"t = {(m - predicted) / se:+.2f}")
 
 
 def main():
@@ -139,15 +151,27 @@ def main():
     depths, seeds = args.depths, range(args.seeds)
     out = {}
 
-    print("(a) consensus retention, mean over seeds   [slope: -log(retention) vs L, mean +- seed std]")
+    print("(a) consensus retention, mean over seeds   [slope: -log(retention) vs L, mean +- SE over seeds]")
     for fixed in (True, False):
         table = {L: [leakage(args.eps, L, s, fixed) for s in seeds] for L in depths}
         name = "fixed eps" if fixed else "transferred eps"
         for L in depths:
-            print(f"  {name:16s} L={L:3d} " + "  ".join(f"{k}={np.mean([r[k] for r in table[L]]):.5f}" for k in table[L][0]))
-        fits = [np.polyfit(depths, [-np.log(table[L][s]["retention"]) for L in depths], 1)[0] for s in seeds]
-        print(f"  {name:16s} slope = {np.mean(fits):.3e} +- {np.std(fits, ddof=1):.1e}  (eps = {args.eps:g})")
-        out[f"leakage_{'fixed' if fixed else 'transferred'}"] = {"table": table, "slope": fits}
+            print(f"  {name:16s} L={L:3d} "
+                  + "  ".join(f"{k}={np.mean([r[k] for r in table[L]]):.5f}" for k in table[L][0]))
+        fits = np.array([linear_slope(depths, [-np.log(table[L][s]["retention"]) for L in depths]) for s in seeds])
+        se = np.std(fits, ddof=1) / np.sqrt(len(fits))
+        print(f"  {name:16s} slope = {np.mean(fits):.3e} +- {se:.1e} (SE)  (eps = {args.eps:g})")
+        band = np.array([linear_slope(depths, [-np.log(table[L][s]["column_sum_product"]) for L in depths])
+                         for s in seeds])
+        print(f"  predicted from executed column sums {np.mean(band):.3e}, max |difference| "
+              f"{np.max(np.abs(fits - band)):.1e} (the seeds' retention is deterministic: no seed null)")
+        if fixed:
+            n, e = BASE["n"], args.eps
+            lemma = -np.log((1 - e) / (1 - (n + 1) * e ** (2 * ITERS) / (1 + n * e)))
+            print(f"  p21 Lemma 4 (symmetric logits) -log(s) = {lemma:.3e}")
+        else:
+            print("  engine: flat (eps * depth fixed by its numeric scale), to O(eps^2 L)")
+        out[f"leakage_{'fixed' if fixed else 'transferred'}"] = {"table": table, "slope": fits.tolist()}
 
     print("(b) disagreement after a block / that block's write deviation (transferred eps)")
     table = {L: [one_block(args.eps, L, s) for s in seeds] for L in depths}
@@ -161,8 +185,8 @@ def main():
     wtable = {r: [one_block(args.eps, WIDTH_L, s, r) for s in seeds] for r in ratios}
     for r in ratios:
         mean = {k: np.mean([x[k] for x in wtable[r]]) for k in wtable[r][0]}
-        print(f"  d={BASE['d'] * r:4d} (ratio-1) mean {mean['mean'] - 1:.5f}  last {mean['last'] - 1:.5f}  r {mean['r']:.5f}  "
-              f"init RMS S_res {mean['S_res_rms']:.4f}  W_res {mean['W_res_rms']:.4f}")
+        print(f"  d={BASE['d'] * r:4d} (ratio-1) mean {mean['mean'] - 1:.5f}  last {mean['last'] - 1:.5f}  "
+              f"r {mean['r']:.5f}  init RMS S_res {mean['S_res_rms']:.4f}  W_res {mean['W_res_rms']:.4f}")
     d = derived(args.eps)[1]
     s_pred, w_pred = (float(d.forward[t].get("width")) for t in ("S_res", "W_res"))
     print(f"  engine forward width exponent: S_res (the Sinkhorn's input) {s_pred:+.3f}, W_res {w_pred:+.3f}")
@@ -172,20 +196,21 @@ def main():
                                 ("init RMS S_res", "S_res_rms", lambda v: v, s_pred)):
         m, se = spread(ratios, wtable, key, f)
         report(label, m, se, pred)
-    print("  predictions: W_res = the W_res projection output's forward width power (the init logits); 2x = quadrature "
-          "of independent parts; S_res reads its trained scale (zero-init bias), not its init")
+    print("  predictions: W_res = the W_res projection output's forward width power (the init logits); "
+          "2x = quadrature of independent parts; S_res reads its trained scale (zero-init bias), not its init")
     out["width_sweep"] = wtable
 
-    first = None
+    reference = None
     for eps in (0.0, 1e-6):
         table = {L: [{f"{group}_{q}": v for group, active in GROUPS.items()
                       for q, v in step_change(eps, L, s, active).items()} for s in seeds] for L in depths}
-        if first:
-            gap = max(abs(table[L][s][k] / first[L][s][k] - 1) for L in depths for s in seeds for k in first[L][s])
+        out[f"steps_eps_{eps:g}"] = table
+        if reference:
+            gap = max(abs(table[L][s][k] / reference[L][s][k] - 1)
+                      for L in depths for s in seeds for k in reference[L][s])
             print(f"(c, d) eps = {eps:g}: every value matches eps = 0 to a relative {gap:.1e}")
-            out[f"steps_eps_{eps:g}"] = table
             continue
-        first = first or table
+        reference = table
         print(f"(c, d) one Adam step (eta {ETA:g}), relative RMS change, eps = {eps:g}")
         for L in depths:
             mean = {k: np.mean([r[k] for r in table[L]]) for k in table[L][0]}
@@ -196,8 +221,7 @@ def main():
             mixer = group == "mixing"
             m, se = spread(depths, table, k)
             report(k, m, se, engine_exponent(eps, "depth", "head" if q == "logits" else "res", mixer),
-                   " (proved upper bound, mixer-only derivation)" if mixer else "")
-        out[f"steps_eps_{eps:g}"] = table
+                   " (proved upper bound, not attained)" if mixer else "")
 
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(out, indent=1))
