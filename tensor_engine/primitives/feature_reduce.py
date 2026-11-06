@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter
 import math
 
+from typing import Literal, get_args
 from .. import lineage, provenance
 from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..exponents import ONE
@@ -30,6 +31,10 @@ def reduction_sum(op, d, size, assumes: tuple[Stated, ...]) -> Accumulation:
 
 
 SIZE = Var("over_size")
+
+
+Operation = Literal["mean", "sum"]
+OPERATIONS = get_args(Operation)
 
 
 class FeatureReduce(Primitive):
@@ -69,11 +74,11 @@ class FeatureReduce(Primitive):
         return tuple(result)
 
     @staticmethod
-    def feature_reduce(graph: Graph, x: Tensor, over, out, name: str, operation: str,
+    def feature_reduce(graph: Graph, x: Tensor, over, out, name: str, operation: Operation,
                        axes: tuple[int, ...], keepdim: bool) -> Tensor:
         over = as_dims(over)
         out = as_dims(out)
-        if operation not in ("mean", "sum"):
+        if operation not in OPERATIONS:
             raise ValueError(f"{name}: unsupported feature reduction {operation}")
         if any(dim not in x.dims for dim in over):
             raise ValueError(f"{name}: reduced dimensions {over} are not all in {x.dims}")

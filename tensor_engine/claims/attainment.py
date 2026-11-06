@@ -68,9 +68,9 @@ def symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
     names = input_names(op)
     for var, coefficient in term.coeffs:
         index = _input_of(op, var) if var.kind in (
-            "F", "Dshared", "Dlocal", "Dprop", "Dprop_grown", "S", "Sprop") else None
+            "F", "T", "Dshared", "Dlocal", "Dprop", "Dprop_grown", "S", "Sprop") else None
         if index is not None:
-            name = f"x{names[index]}" if var.kind == "F" else f"dx{names[index]}"
+            name = f"x{names[index]}" if var.kind in ("F", "T") else f"dx{names[index]}"
         elif var.kind in ("sigma", "mu", "grown") and op.param is not None and var.owner == op.param.name:
             name = var.kind
         elif var.kind == "alpha" and var.owner == op.output.name:
@@ -107,9 +107,8 @@ def role_matches(row, role: str, folded_inputs: bool = True) -> bool:
 def entries(table: dict, row, direction: str, ref: ClaimRef) -> list[tuple[str, str]]:
     """Return the table entries for one cited claim term that match its row role."""
     prefix = (row.op_kind, direction, ref.claim, ref.term)
-    keys = [key for key in table if key[:4] == prefix]
-    matching = [key for key in keys if len(key) < 5 or role_matches(row, key[4])]
-    return [gated(key, table[key], lambda: row.holds) for key in (matching or keys)]
+    matching = [key for key in table if key[:4] == prefix and (len(key) < 5 or role_matches(row, key[4]))]
+    return [gated(key, table[key], lambda: row.holds) for key in matching]
 
 
 def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]]) -> tuple[str, str]:

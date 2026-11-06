@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from typing import Literal, get_args
 from .. import provenance, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
@@ -39,7 +40,8 @@ from ..rulelang import DX, G, X, claim, present
 from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
                    visible_counts)
 
-MODES = ("window", "blocks", "topk")
+Mode = Literal["window", "blocks", "topk"]
+MODES = get_args(Mode)
 
 SELECTION_FIXED = Stated(
     "selection fixed over a step",
@@ -83,7 +85,7 @@ class Keymask(Primitive):
         return (0,)
 
     @staticmethod
-    def keymask(graph: Graph, scores: Tensor, name: str, mode: str, keys: Mono | None = None,
+    def keymask(graph: Graph, scores: Tensor, name: str, mode: Mode, keys: Mono | None = None,
                 queries: Mono | None = None, selector: Tensor | None = None, count: int | Dim | None = None,
                 block: Dim | None = None) -> Tensor:
         """Restrict the keys each query of ``scores`` (a pairwise tensor, e.g. a `Graph.contract`) sees. ``mode``:
