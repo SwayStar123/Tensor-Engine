@@ -315,7 +315,7 @@ class Scalar:
 # ----- products and smooth maps -----------------------------------------------------------------
 
 def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=None, fluctuations: bool = False,
-             collapse=None) -> Series:
+             collapse=None, nonzero=None, dropped=None) -> Series:
     """``fn`` bilinear: sum over pairs of orders, r^(e_a + e_b + shift) rescale * fn(A, B).
 
     ``moment``: fn sums over width-growing dims (an inner product), and ``moment(parity)`` is (coefficient, power of r,
@@ -323,7 +323,8 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
     source varying along the summed dims (CLT) vanishes exactly in the LLN limit.
 
     ``fluctuations``, only with ``moment``: such a pair is then not dropped but kept as its CLT-order particle
-    contraction.
+    contraction, without the entries ``nonzero(sum, sum of squares)`` reads as roundoff of an exact zero; ``dropped()``
+    is called when a nonzero one is dropped.
     Every use of the same sum sees the same sample and retains its cross-input correlations. For a fresh Gaussian
     readout this is conditionally Gaussian with a scaled empirical feature Gram as covariance. This Monte Carlo
     covariance converges under the fresh-readout theorem's assumptions as the particle count grows; its finite-sample
@@ -360,9 +361,17 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
                     if not clt:
                         out.add_term(ea + eb + shift + power, fn(ca, cb) * rescale * coef, parity,
                                      derivation_origin((ea, a, ta), (eb, b, tb)), dependencies=da | db)
-                    elif fluctuations:
-                        out.add_term(ea + eb + shift + power, fn(ca, cb) * rescale * coef, collapse(parity),
-                                     Origin.CLT, dependencies=da | db)
+                        continue
+                    total = fn(ca, cb)
+                    if nonzero is not None:
+                        total = total * nonzero(total, fn(ca * ca, cb * cb))
+                    if not bool(total.any()):
+                        continue
+                    if fluctuations:
+                        out.add_term(ea + eb + shift + power, total * rescale * coef, collapse(parity), Origin.CLT,
+                                     dependencies=da | db)
+                    elif dropped is not None:
+                        dropped()
     return out.prune()
 
 

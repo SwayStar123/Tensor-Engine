@@ -359,11 +359,8 @@ class Mix(Primitive):
         node = model.tape.bilinear(fn, weights, values, axes, moment=grows, name=name,
                                    weighted=None if grows or pairs else 0)     # a weighted sum over fixed dims
         f = model.factor(op)
-        if grows and model.at_init and node.value.is_zero:
-            best = model.moment_fluctuation(fn, weights.value, values.value, grows)
-            if best is not None:
-                model.fluctuations[name] = (best[0] + f.exp, best[1] * abs(f.coef))
-        return model.tape.scale(node, f, name) if (f.coef, f.exp) != (1.0, 0) else node
+        model.record_fluctuation(name, fn, weights.value, values.value, grows, f)
+        return model.tape.scale(node, f, name)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

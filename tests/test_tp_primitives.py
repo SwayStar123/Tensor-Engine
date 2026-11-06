@@ -905,7 +905,7 @@ def test_feature_reduce_without_fluctuations_records_its_growing_clt_sum_and_car
     through the op (`limit_fluctuation`, the independent-coordinates reading, exact for W x across width) gives the
     same."""
     from tensor_engine.primitives import of
-    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.program import INDEPENDENT_COORDINATES, LimitModel
 
     g = _feature_reduce_graph(None)
     tokens, _, inputs = data(batch=8, positions=4, dense=8)
@@ -928,13 +928,38 @@ def test_feature_reduce_without_fluctuations_records_its_growing_clt_sum_and_car
         carried = of(op).limit_fluctuation(op, lln, 0, hidden.lead, hidden.rms()[hidden.lead])
         assert carried[0] == exponent
         assert carried[1] == pytest.approx(coef, rel=1e-9)
-    assert any("independent reduced coordinates" in issue or "independent centred coordinates" in issue
-               for issue in lln.issues)
+    assert sorted(lln.issues) == sorted(f"{name}: {INDEPENDENT_COORDINATES.statement}"
+                                        for name in ("mean@0", "sum@0", "mean", "sum"))
+
+
+def test_feature_reduce_carries_a_zero_limit_input_fluctuation_as_an_independent_sum():
+    """Without fluctuations in the series, a mean over the fixed logits of a muP readout (zero LLN limit) carries their
+    recorded fluctuation as a mean of independent coordinates: the order and RMS (over seeds) the full limit gives it."""
+    from tensor_engine.tp.program import INDEPENDENT_COORDINATES, LimitModel
+
+    g = Graph()
+    width = g.dim("width", width=1)
+    logits = g.linear(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), g.dim("out"), "W_out")
+    g.loss(g.feature_reduce(logits, logits.dims[0], g.dim("one", base_size=1), "mean", "mean", (2,), True))
+    tokens, _, inputs = data(positions=3, dense=8)
+    d = derive_for(g, SGD)
+
+    def model(fluctuations, seed=0):
+        return LimitModel(g, d, parameterize(d, SGD), SGD, {"in": 16, "width": 16, "out": 8, "one": 1}, virtual=32,
+                          seed=seed, fluctuations=fluctuations)
+    carried = model(False)
+    assert carried.forward(tokens, inputs=inputs)[("mean", 0)].value.is_zero
+    exponent, coef = carried.fluctuations["mean@0"]
+    assert f"mean: {INDEPENDENT_COORDINATES.statement}" in carried.issues
+    full = [model(True, seed).forward(tokens, inputs=inputs)[("mean", 0)].value for seed in range(8)]
+    assert {value.lead for value in full} == {exponent}
+    rms = (sum(value.rms()[exponent] ** 2 for value in full) / len(full)) ** 0.5
+    assert coef == pytest.approx(rms, rel=0.2)
 
 
 def test_feature_reduce_of_a_centred_normalised_tensor_is_exactly_zero():
-    """A layer norm's output has mean zero over its features exactly: the limit reads it as zero, not as the roundoff
-    of a CLT sum."""
+    """A layer norm's output has mean zero over its features exactly: the limit reads it as zero (every entry counted as
+    roundoff), not as a CLT sum, and records no init fluctuation for it, with or without fluctuations."""
     from tensor_engine.tp.program import LimitModel
 
     g = Graph()
@@ -944,10 +969,14 @@ def test_feature_reduce_of_a_centred_normalised_tensor_is_exactly_zero():
     g.loss(g.linear(g.feature_reduce(hidden, width, one, "mean", "mean", (2,), True), g.dim("out"), "W_out"))
     tokens, _, inputs = data(positions=3, dense=8)
     d = derive_for(g, SGD)
-    model = LimitModel(g, d, parameterize(d, SGD), SGD, {"in": 16, "width": 16, "one": 1, "out": 8}, virtual=32)
-    values = model.forward(tokens, inputs=inputs)
-    assert not values[("ln", 0)].value.is_zero
-    assert values[("mean", 0)].value.is_zero
+    for fluctuations in (True, False):
+        model = LimitModel(g, d, parameterize(d, SGD), SGD, {"in": 16, "width": 16, "one": 1, "out": 8}, virtual=32,
+                           fluctuations=fluctuations)
+        values = model.forward(tokens, inputs=inputs)
+        assert not values[("ln", 0)].value.is_zero
+        assert values[("mean", 0)].value.is_zero
+        assert "mean@0" not in model.fluctuations and model.issues == []
+        assert model.resolution.roundoff["mean@0"] == values[("mean", 0)].shape[0] * values[("mean", 0)].shape[1]
 
 
 @pytest.mark.parametrize("axis", [0, 1])
