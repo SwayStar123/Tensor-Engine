@@ -76,8 +76,8 @@ shifts that role's optimum by a predicted amount
 ([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn reads stay `unknown`
-(neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1), exactly zero only at
-`eps = 0`, and the engine states the formula (gradient scale as the bound) unless the iteration growth is declared
+(neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1) (C, rho < 1 n-free, proved: claims.SINKHORN_COLUMN_SENSITIVITY),
+exactly zero only at `eps = 0`, and the engine states the formula (gradient scale as the bound) unless the iteration growth is declared
 ([findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
@@ -480,6 +480,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Executed Sinkhorn's column sums converge to 1 − ε, with proved n-free sensitivity ε C ρ^(K−1)](findings_log.md#2026-11-06--executed-sinkhorns-column-sums-converge-to-1--ε-with-proved-n-free-sensitivity-ε-c-ρk1)
 - [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)
 - [Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed](findings_log.md#2026-11-06--under-held-selections-far-seed-trimming-cuts-nothing-it-and-the-full-mean-tier-are-removed)

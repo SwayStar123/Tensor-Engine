@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — Executed Sinkhorn's column sums converge to 1 − ε, with proved n-free sensitivity ε C ρ^(K−1)
+
+gpt-6-pro's p19, formalised on `Ops.sinkhorn` (claims.SINKHORN_COLUMN_SENSITIVITY, task 83), says three things.
+- The executed column sums tend to 1 − ε, not 1: the defect from one tends to ε. This lies inside SINKHORN_EXECUTED's
+  defect band [ε/(T+ε), ε/(m+ε)], since m ≤ 1 − ε ≤ T, and refines it: |c_K − (1 − ε)| ≤ ε D/(h+ε) q^(K−2).
+- The column sums' logit Jacobian is ≤ ε C ρ^(K−1), with C, ρ < 1 independent of n and K, and of ε on ε ≤ 1/2. So the
+  copy rule's "C and ρ < 1 are unproved" hypothesis is now a theorem, under bounded logits.
+- The derivative is nonzero at every finite K, even at uniform logits (p19's closed form, checked against autograd but
+  not formalised): the defect is small, not zero.
+
+The proof route differs from p19's. The rate is proved at H + 1 by Taylor interpolation of a K-uniform second-derivative
+bound, not at H through the fixed point's derivative. Real arithmetic: float rounding is not covered.
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never

@@ -1,4 +1,8 @@
 # Done
+- **Sinkhorn's column sensitivity proved on the executed op (task 83, 2026-11-06).** gpt-6-pro's p19, in Lean on
+  `Ops.sinkhorn`: S3 (|D log M_K| ≤ 2 + 8/δ), the column sums' distance to 1 − ε, H_osc, and S5b (ε C ρ^(K−1), C and
+  ρ < 1 n-free, ε-uniform on ε ≤ 1/2; route via a uniform Hessian bound, rate at H + 1). claims.SINKHORN_COLUMN_SENSITIVITY
+  replaces the copy rule's open hypothesis.
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
   hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
   the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations
