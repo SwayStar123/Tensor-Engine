@@ -41,8 +41,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
-- **Generality audit, overstated or silent.** Places where the engine states rather than detects, or caps instead
-  of bounding. → `research/generality_audit.md` "2."
+- **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, a refuted vanishing
+  Z-dot, delta-rule memory, unchecked rank "full", BatchNorm SCALE, unstated sampled rules, claims cited outside their
+  domain; each has a strict xfail. → `research/generality_audit.md` "1.", "2."
 - **Optimizer-calculus upgrade (p9 / p15).** Per-state grades, the accumulated-covariance exponent, β-clock transfer,
   fixed-β certificates, a monotone orthogonaliser, typed claims; it would derive rules the engine refuses today.
   → `research/optimizer_calculus.md` "The upgrade"; SCG items → `research/scg_batch.md` "Open (todo, 2026-11-05)"
@@ -84,8 +85,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/probe_inputs.md`
 - **P2.13–15a, P2.17, P3.24 Open rule findings.** → `research/rule_findings_open.md`
 - **Precision (tasks 16, 17).** → `research/precision.md`
-- **Generality audit, code smell.** String / class dispatch, cross-primitive reaches, hand lists, hand-valued tests,
-  silent caps, dead code. → `research/generality_audit.md` "3."
+- **Generality audit 2, coverage and smell.** Derived invariances, frontend reach, hand-tolerance tests, string
+  dispatch, hook growth. → `research/generality_audit.md` "3.", "4."
 
 ## Verification (Lean)
 
@@ -106,8 +107,8 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **P1.7 Duration exponent γ.** → `research/adam_clock_rule.md` "Open work (from todo P1.7)"
 - **P1.8, P2.16, P2.17a-b GPU validation runs** (pre-fix reruns, wd transfer, frontier rules, larger / longer runs).
   → `research/gpu_validation_queue.md`
-- **P0.9 Maintenance** (seeded score_clip test, Lean module merges, G6 / UD3 / LC2, UD10 loss as a primitive) and the
-  **primitive hook review.** → `research/generality_audit.md`
+- **P0.9 Maintenance** (seeded score_clip test, Lean module merges, G6 / UD3 / LC2; UD10 is F-1, the hook review
+  P-8). → `research/generality_audit.md`
 - **P0.10.5 PyPI release.** Needs the license (user decision). → `research/library.md`
 - **26 Platform-sensitive execution golden.** Float round-off on another OS / torch changes thousands of rows, so
   cloud workers can't validate it; consider tolerance-based comparison for float rows.
