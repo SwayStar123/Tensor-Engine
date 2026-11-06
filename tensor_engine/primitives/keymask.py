@@ -44,9 +44,9 @@ MODES = ("window", "blocks", "topk")
 SELECTION_FIXED = Stated(
     "selection fixed over a step",
     "a top-k key mask's selected set is held fixed over an optimizer step: the change of the masked scores is the "
-    "visible scores' change; keys entering or leaving the selection (a discrete change, which moves the attention "
-    "output by the weights of the swapped keys, ~ 1/keys each) are not modelled. The selector itself receives no "
-    "gradient through the selection (exact: the selection is piecewise constant in it)")
+    "visible scores' change. The omitted re-selection term (a route's `route_flip`: the swapped keys' weights times "
+    "the root of the swapped fraction, min(1, step / margin)) dominates where the selector's step vanishes over a "
+    "fixed margin. The selector receives no gradient through the selection (exact: it is piecewise constant)")
 
 
 def _within(count: Mono, bound: Mono, name: str) -> Mono:

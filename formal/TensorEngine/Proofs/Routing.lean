@@ -662,7 +662,8 @@ end RoutingProofs.Flip
 
 theorem route_flip_identity_holds : route_flip_identity := by
   refine ⟨fun n A B s F D hs hA hAB hD => ⟨RoutingProofs.Flip.jump_bound A B s F D hs hA hAB hD,
-      RoutingProofs.Flip.entering_le A B s hs hA hAB⟩, fun _ => RoutingProofs.Flip.kept, ?_, ?_⟩
+      RoutingProofs.Flip.entering_le A B s hs hA hAB⟩, fun _ => RoutingProofs.Flip.kept, ?_, ?_,
+      fun _ _ _ _ _ => Finset.sum_sdiff_sub_sum_sdiff.symm⟩
   · intro Ω _ μ n A s u G r hG
     refine (measure_mono fun ω hω => ?_).trans (measure_union_le _ _)
     obtain ⟨i, hi, j, hj, hle⟩ := hω

@@ -129,11 +129,11 @@ def test_a_componentwise_max_is_exact_only_on_the_axes():
 
 def _routing() -> Graph:
     g = Graph()
-    experts, d = g.dim("experts", base_size=1), g.dim("fixed")
+    experts, d = g.dim("experts", base_size=3), g.dim("fixed")
     x = g.input("x", experts)
     scores = g.add(g.scale(x, -N, "small_width"), g.scale(x, -L, "small_depth"), "scores")
     g.loss(g.route(g.bias(scores, "b"), g.input("values", (experts, d)), experts, ONE, "routed",
-                   top_base_size=1))
+                   top_base_size=2))
     return g
 
 

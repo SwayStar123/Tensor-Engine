@@ -475,11 +475,13 @@ def ranking_tensor(t: Tensor) -> Tensor:
 
 def operands(op: Op) -> tuple:
     """The tensors op's change rule reads (`delta`'s ``xs`` and ``dxs``): its inputs, then for a rule set that ranks an
-    input (`rulelang.RuleSet.ranks`) that input's `ranking_tensor`."""
+    input (`rulelang.RuleSet.ranks`) that input's `ranking_tensor`, or the input itself where a selection bias offsets
+    the ranking (``selection_bias``)."""
     rs = primitives.of(op).rule_set
     if rs is None or rs.ranks is None:
         return tuple(op.inputs)
-    return (*op.inputs, ranking_tensor(op.inputs[rs.ranks]))
+    ranked = op.inputs[rs.ranks]
+    return (*op.inputs, ranked if op.attrs.get("selection_bias") else ranking_tensor(ranked))
 
 
 def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> list:

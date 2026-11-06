@@ -187,21 +187,16 @@ ROUTE_FLIP = Claim(
     used_by=("the route primitive's change: the part a re-selection adds over a step (the flip term), beside the "
              "change at the selection held"),
     statement=("A step moves the scores s to s' = s + u and the members' outputs F to F'; A, B are the selections "
-               "before and after. Exactly dy = H + J with H = R_A(s', F') - R_A(s, F) (selection held) and "
-               "J = R_B(s', F') - R_A(s', F') (p22 Lemma 1). For positive scores with weights s_e / sum_{A} s, B "
-               "selected at s' (sum_A s' <= sum_B s') and members within D of each other: |J| <= 2 D sum_{B \\ A} "
-               "s'_e / sum_B s' <= 2 D 1[A != B] (Lemma 4 up to its factor 2): J = 0 unless the selection changes, "
-               "and it is at most the entering members' weight times the members' diameter. A re-selection needs a "
-               "selected member and an unselected one whose order the step reverses, so with margin G (every "
-               "selected score at least G above every unselected one) and |u_e| <= r for all e, 2 r < G keeps the "
-               "selection (Lemma 3); hence P(flip) <= P(G <= 2 r) + P(max_e |u_e| > r). For a quantity Q vanishing "
-               "off the flip event S (|J|^2 per position), E Q = E[Q 1_S], and lo <= Q <= hi on S gives "
-               "lo P(S) <= E Q <= hi P(S): the flip RMS is sqrt(P(flip)) times the jump's (Theorem 6). Exponent "
-               "reading: the jump is the routed sum over the members that swap (the routed output's own scale "
-               "N^jump when all k do, `route_forward`), the excess min(0, step - gap) the log of the fraction "
-               "of the selection a step of scale N^step re-selects at a margin of scale N^gap, read as "
-               "min(1, r / sigma) under the route margin (stated: a linear modulus, beta = 1): jump + excess / 2. "
-               "The margin's law, the crossing and the members' contrast are not part of the Lean statement."),
+               "before and after. Exactly dy = H + J, H = R_A(s', F') - R_A(s, F) (selection held), J = R_B(s', F') - "
+               "R_A(s', F') (p22 Lemma 1). Unnormalised weights: J = sum_{B \\ A} s' F' - sum_{A \\ B} s' F', the "
+               "swapped members' weighted outputs. Normalised positive weights, members within D of each other: |J| <= "
+               "2 D sum_{B \\ A} s' / sum_B s' <= 2 D 1[A != B] (Lemma 4 up to its factor 2). With margin G and "
+               "|u_e| <= r, 2 r < G keeps the selection (Lemma 3), so P(flip) <= P(G <= 2 r) + P(max |u_e| > r). "
+               "For Q vanishing off the flip event S, lo <= Q <= hi on S gives lo P(S) <= E Q <= hi P(S) (Theorem "
+               "6). Exponent reading: jump + excess / 2, the jump the routed sum over the swapped members "
+               "(route_forward's when all k swap, adding as sqrt of their count: `uncorrelated selected members`), "
+               "the excess min(0, step - gap) the log of the swapped fraction (`route margin`). Lean proves these at "
+               "fixed k; the margin's law, the crossing, the members' contrast and the sqrt sum are stated."),
     terms=((("jump", F(1)), ("excess", F(1, 2))),),
     regime=ROUTE_MARGIN,
     lean_identity="""(
@@ -223,7 +218,11 @@ ROUTE_FLIP = Claim(
   (Q : Ω → ℝ) (S : Set Ω) (lo hi : ℝ),
   MeasurableSet S → Integrable Q → (∀ ω ∉ S, Q ω = 0) → (∀ ω ∈ S, lo ≤ Q ω ∧ Q ω ≤ hi) →
   ∫ ω, Q ω = ∫ ω in S, Q ω ∧
-    lo * (volume S).toReal ≤ ∫ ω, Q ω ∧ ∫ ω, Q ω ≤ hi * (volume S).toReal)
+    lo * (volume S).toReal ≤ ∫ ω, Q ω ∧ ∫ ω, Q ω ≤ hi * (volume S).toReal) ∧
+(∀ {E : Type*} [AddCommGroup E] [Module ℝ E] (n : ℕ) (A B : Finset (Fin n)) (s : Fin n → ℝ)
+    (F : Fin n → E),
+  (∑ e ∈ B, s e • F e) - ∑ e ∈ A, s e • F e
+    = (∑ e ∈ B \\ A, s e • F e) - ∑ e ∈ A \\ B, s e • F e)
 """,
     lean_scaling="""
 ∀ (N j x : ℝ), 0 < N → (N ^ j) ^ 2 * N ^ x = (N ^ ({c0_jump} * j + {c0_excess} * x)) ^ 2
@@ -403,8 +402,7 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
                   "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
 _TIES = "upper_only: product terms of a change can cancel (ties)"
 _OWN = "exact: given uncorrelated members' own changes"
-_FLIP = ("upper_only: a re-selection's part, attained only under the route's crossing and expert-contrast hypotheses "
-         "(stated: `route crossing`, `expert contrast`); a measured pass holds the selection (`validate.HeldSelection`)")
+_FLIP = "exact: given route crossing"
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- act: softplus, sqrt_softplus -----
     **{("act", "forward", "act_softplus_forward", 0, f"{fn}: 1"): "lower: act_softplus_forward"

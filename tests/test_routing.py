@@ -50,7 +50,8 @@ from experiments.release.coord import ERROR_RATE, fit_passes, low_side, row_law,
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
-from tensor_engine.validate import SMALL_SIZES, compare, expected_quantities, gate, measure, powered_seeds
+from tensor_engine.validate import (SMALL_SIZES, compare, expected_quantities, gate, held_reading, measure,
+                                     powered_seeds)
 from tests import references as ref
 from tests.cached import cache, copied
 
@@ -425,12 +426,16 @@ def _top_router(top, normalize=True, readout=False):
 def test_locally_constant_selection_weights_give_the_router_a_zero_gradient(top, normalize, readout, ignored,
                                                                             executed):
     """Normalised weights over a fixed selection vary on a (k - 1)-simplex: where k is one member at every size they
-    are locally constant, the scores' gradient is identically zero, and the router is loss-invariant
-    (`onset.invariant_params`, the zero-gradient class the derivation does not step); executed, its gradient is 0
-    up to rounding (float64: ~1e-16 of its terms) exactly where the structure says so, and not elsewhere."""
+    are locally constant, the scores' gradient is identically zero and the router is invariant
+    (`onset.invariant_params`), only locally (a finite change re-selects: not ``finite``); the derivation still sizes
+    its lr and the route says so (an issue). Executed, its gradient is 0 up to rounding (float64: ~1e-16 of its
+    terms) exactly where the structure says so, and not elsewhere."""
     from tensor_engine.onset import invariant_params
     graph = _top_router(top, normalize, readout)
     assert ("router" in invariant_params(graph)) == ignored
+    assert "router" not in invariant_params(graph, finite=True)
+    # the route's own structure: an auxiliary readout reaches the router otherwise
+    assert any("identically zero" in issue for issue in derive_for(graph, ADAM).issues) == (ignored or readout)
     torch.manual_seed(0)
     x, router = torch.randn(64, 16, dtype=torch.float64), torch.randn(16, 8, dtype=torch.float64, requires_grad=True)
     values = torch.einsum("pd,edf->pef", x, torch.randn(8, 16, 16, dtype=torch.float64))
@@ -438,8 +443,26 @@ def test_locally_constant_selection_weights_give_the_router_a_zero_gradient(top,
     if readout:
         out = out + torch.sigmoid(x @ router) @ torch.randn(8, 16, dtype=torch.float64)
     out.square().mean().backward()
-    assert router.grad.abs().max().item() < (1e-12 if ignored else float("inf"))
-    assert router.grad.abs().max().item() > (0.0 if ignored else 1e-3)
+    largest = router.grad.abs().max().item()
+    assert largest < 1e-12 if ignored else largest > 1e-3
+
+
+@pytest.mark.parametrize("bias", [False, True])
+def test_a_locally_invariant_router_keeps_its_gauge(bias):
+    """A top-1 router before its selection is invariant only locally, so `rescaling` keeps it in the gauge it carries
+    (W1 c, router and expert 1 / c): projected out, W1's rescaling would move the logits xW + b off their ranking."""
+    from tensor_engine.calculus import ADAM as adam
+    from tensor_engine.rescaling import gauges
+    g = Graph()
+    d, experts = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W1")
+    logits = g.linear(h, experts, "router")
+    if bias:
+        logits = g.bias(logits, "router_bias", zero_init=False)
+    g.loss(g.route(g.act(logits, "sigmoid", "scores"), g.grouped(h, experts, d, "expert"), experts,
+                   g.dim("top", base_size=1), "routed"))
+    (gauge,) = gauges(g, adam)
+    assert gauge.basis == ({"W1": 1, "expert": -1, "router": -1},)
 
 
 def test_member_vectors_and_detached_reads_keep_routed_support():
@@ -718,7 +741,7 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
     d, _ = _moe_derived("sqrt_softplus", opt)
     names = {s.name for s in d.stated}
     assert {"spread routing weights", "uncorrelated selected members", "route margin", "route crossing",
-            "expert contrast", "boundary avoidance", "balanced exposure", "aligned members"} <= names
+            "boundary avoidance", "balanced exposure", "aligned members"} <= names
 
 
 # ----- executor ----------------------------------------------------------------------------------------------------
@@ -1060,9 +1083,12 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
     route_op = next(op for op in t.graph.ops if op.kind == "route")
     assert route_op.attrs["base_scale"] == 1.5 and route_op.inputs[0].dims[0].size == Mono.of(experts=1)
     assert any(op.kind == "act" and op.attrs["fn"] == router for op in t.graph.ops)
+    # it selects on scores + its balancing buffer: the flip term reads the margin at the scores, stated
+    assert route_op.attrs["selection_bias"] and rules.operands(route_op)[2] is route_op.inputs[0]
     for opt in (ADAM, MUON, HYPERP):
         d = derive_for(t.graph, opt)
         assert not d.issues, (opt.name, d.issues)
+        assert "selection bias" in {s.name for s in d.stated}
     rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
     assert rules_["w_down"].eps.get("experts") == F_(-1, 2)
 
@@ -1203,9 +1229,10 @@ def _judged(check, derivation, axis: str, ratios, data):
     judged low-side fit, None where no crossover moves it) by the gate's rule (`coord.row_law`, `coord.slope_holds`,
     `coord.low_side`, `coord.fit_passes`) at TOL plus the slope's margin and LEVEL: two-sided where no crossover moves
     it (`Derivation.crossover_reach`), else one-sided below (above) where they lower (raise) it, with their joint law
-    fitted per seed."""
-    direction, power, gaps, undetermined = row_law(derivation.crossover_reach(axis).get((check.quantity, check.name),
-                                                                                         ()))
+    fitted per seed. The measured passes hold the selections, so the rows are ``derivation``'s held reading
+    (`validate.held_reading`)."""
+    reach = held_reading(derivation).crossover_reach(axis)
+    direction, power, gaps, undetermined = row_law(reach.get((check.quantity, check.name), ()))
     if undetermined:
         return undetermined, False, None
     seeds = [list(s) for s in zip(*(data[r][check.quantity, check.name] for r in ratios))]
@@ -1410,18 +1437,14 @@ def test_granularity_conformance_member_input(inputs, experts):
 
 
 @pytest.mark.parametrize("normalize", [True, False])
-def test_routed_weights_change_along_width_and_granularity(normalize, monkeypatch):
+def test_routed_weights_change_along_width_and_granularity(normalize):
     """Only the router trains (members, shared expert, embedding and norm frozen), so the routed change is the weights'
     change sum_e dw_e (v_e - u). At the init reading its part along the output gradient is D^-1/2 of a member's term
     and the rest adds as sqrt(k) (claims.ROUTE_WEIGHTS_SPLIT): normalised, along width x granularity (D and k grow
     together) the change conforms and the training reading's aligned one (the derivation under
     `gradient_scale="training"`) fails; unnormalised weights grow with k, the router's lr follows and both readings
     agree (12 seeds: the t margin separates the two readings). SGD and Muon: the next test. The measured passes hold the
-    selection (`validate.HeldSelection`), so the rows are the route's change at the selection held (`route.HELD`): its
-    flip term sits at its kink here (the router's step at its margin), where the crossover moves it by a different
-    amount."""
-    from tensor_engine.primitives.route import HELD, Route
-    monkeypatch.setattr(Route, "rule_set", replace(Route.rule_set, delta=HELD))
+    selection, so the rows are the derivation's held reading (`validate.held_reading`)."""
     ratios = (1, 2, 4)
     d, data, checks = _router_only_measured(ADAM, normalize, seeds=12)
     routed = checks["delta", "routed"]
