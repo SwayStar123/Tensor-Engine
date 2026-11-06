@@ -39,6 +39,19 @@ private theorem gapLe_exists_ne (k : ℕ) (x : ℝ) (s : Fin E → ℝ) (h : Gap
     · exact hij
     · linarith [hA.2 i hiA j hjA]
 
+private theorem diff_law (v : ℝ≥0) (s : Ω → Fin E → ℝ)
+    (hmeas : ∀ i, Measurable fun ω => s ω i) (hind : iIndepFun (fun i ω => s ω i) μ)
+    (hlaw : ∀ i, μ.map (fun ω => s ω i) = gaussianReal 0 v) (i j : Fin E) (hij : i ≠ j) :
+    μ.map (fun ω => s ω i - s ω j) = gaussianReal 0 (2 * v) := by
+  have hi : HasLaw (fun ω => s ω i) (gaussianReal 0 v) μ := ⟨(hmeas i).aemeasurable, hlaw i⟩
+  have hj : HasLaw (fun ω => -s ω j) (gaussianReal 0 v) μ := by
+    refine ⟨(hmeas j).neg.aemeasurable, ?_⟩
+    change μ.map ((fun x : ℝ => -x) ∘ fun ω => s ω j) = _
+    rw [← Measure.map_map measurable_neg (hmeas j), hlaw j, gaussianReal_map_neg, neg_zero]
+  have hinde := (hind.indepFun hij).comp measurable_id measurable_neg
+  change μ.map ((fun ω => s ω i) + ((fun x : ℝ => -x) ∘ fun ω => s ω j)) = _
+  simpa [two_mul] using gaussianReal_add_gaussianReal_of_indepFun hinde hi hj
+
 /-- Lemma 8, upper bound: `P(G ≤ x) ≤ E(E-1)/(2√π) · x/σ` (union bound over pairs; each difference is
 `N(0, 2σ²)` with density at most `1/(2σ√π)`). -/
 theorem gap_prob_le (k : ℕ) (v : ℝ≥0) (hv : 0 < v) (x : ℝ) (hx : 0 ≤ x) (s : Ω → Fin E → ℝ)
