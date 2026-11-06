@@ -80,9 +80,8 @@ theorem sde_fixed_mean_response_scaling_holds : sde_fixed_mean_response_scaling 
   congr 1
   ring
 
-theorem sde_fixed_integrated_covariance_identity_holds : sde_fixed_integrated_covariance_identity := by
-  intro r v
-  ring
+theorem sde_fixed_integrated_covariance_identity_holds : sde_fixed_integrated_covariance_identity :=
+  ⟨fun _ _ _ _ _ => by ring, fun _ _ _ _ => by ring⟩
 
 theorem sde_fixed_integrated_covariance_scaling_holds : sde_fixed_integrated_covariance_scaling := by
   intro N r v hN
@@ -236,14 +235,73 @@ theorem sde_filter_partial_sum_scaling_holds : sde_filter_partial_sum_scaling :=
   congr 1
   ring
 
-theorem sde_beta_clock_identity_holds : sde_beta_clock_identity := by
-  intro β h0 h1
+theorem beta_rate_bounds {β : ℝ} (h0 : 0 < β) :
+    1 - β ≤ -Real.log β ∧ -Real.log β ≤ (1 - β) / β := by
   have hdiv : (1 - β) / β = β⁻¹ - 1 := by
     rw [sub_div, div_self h0.ne', one_div]
   refine ⟨?_, ?_⟩
   · linarith [Real.log_le_sub_one_of_pos h0]
   · rw [hdiv]
     linarith [Real.one_sub_inv_le_log_of_pos h0]
+
+/-- Bounded away from 0, the rate -log beta and the clock 1 - beta are Theta of each other. -/
+theorem beta_rate_theta {β : ℕ → ℝ} {β₀ : ℝ} (hβ₀ : 0 < β₀)
+    (h : ∀ᶠ K in Filter.atTop, 0 < β K ∧ β K < 1) (hb : ∀ᶠ K in Filter.atTop, β₀ ≤ β K) :
+    (fun K => -Real.log (β K)) =Θ[Filter.atTop] (fun K => 1 - β K) := by
+  refine ⟨Asymptotics.IsBigO.of_bound β₀⁻¹ ?_, Asymptotics.IsBigO.of_bound 1 ?_⟩
+  · filter_upwards [h, hb] with K ⟨h0, h1⟩ hK
+    obtain ⟨lo, hi⟩ := beta_rate_bounds h0
+    rw [Real.norm_of_nonneg (by linarith), Real.norm_of_nonneg (by linarith)]
+    calc -Real.log (β K) ≤ (1 - β K) / β K := hi
+      _ ≤ (1 - β K) / β₀ := div_le_div_of_nonneg_left (by linarith) hβ₀ hK
+      _ = β₀⁻¹ * (1 - β K) := by rw [div_eq_inv_mul]
+  · filter_upwards [h] with K ⟨h0, h1⟩
+    obtain ⟨lo, -⟩ := beta_rate_bounds h0
+    rw [Real.norm_of_nonneg (by linarith), Real.norm_of_nonneg (by linarith), one_mul]
+    exact lo
+
+theorem sde_beta_clock_identity_holds : sde_beta_clock_identity := by
+  refine ⟨fun β h0 => beta_rate_bounds h0, ?_, ?_⟩
+  · intro β a h hpos hθ
+    obtain ⟨β₀, hβ₀, hb⟩ : ∃ β₀ : ℝ, 0 < β₀ ∧ ∀ᶠ K in Filter.atTop, β₀ ≤ β K := by
+      rcases hpos with ha | hb
+      · -- a > 0: 1 - beta_K = O(K^-a) -> 0, so eventually beta_K >= 1/2
+        have hlim : Filter.Tendsto (fun K => 1 - β K) Filter.atTop (nhds 0) :=
+          hθ.isBigO.trans_tendsto ((tendsto_rpow_neg_atTop ha).comp tendsto_natCast_atTop_atTop)
+        refine ⟨1 / 2, by norm_num, ?_⟩
+        filter_upwards [(tendsto_order.1 hlim).2 (1 / 2) (by norm_num)] with K hK
+        linarith
+      · exact hb
+    exact (beta_rate_theta hβ₀ h hb).trans hθ
+  · have he : 2 < Real.exp 1 := by
+      have := Real.add_one_lt_exp (x := 1) one_ne_zero
+      linarith
+    have hsmall : ∀ K : ℕ, Real.exp (-((K : ℝ) + 1)) < 1 / 2 := by
+      intro K
+      have h1 : Real.exp (-((K : ℝ) + 1)) ≤ Real.exp (-1) :=
+        Real.exp_le_exp.2 (by have := K.cast_nonneg (α := ℝ); linarith)
+      have h2 : Real.exp (-1) < 1 / 2 := by
+        rw [Real.exp_neg, inv_lt_comm₀ (Real.exp_pos 1) (by norm_num)]
+        norm_num
+        linarith
+      linarith
+    refine ⟨fun K => Real.exp (-((K : ℝ) + 1)), fun K => ⟨Real.exp_pos _, by linarith [hsmall K]⟩,
+      ⟨Asymptotics.IsBigO.of_bound 1 ?_, Asymptotics.IsBigO.of_bound 2 ?_⟩, ?_⟩
+    · refine Filter.Eventually.of_forall fun K => ?_
+      have := Real.exp_pos (-((K : ℝ) + 1))
+      rw [Real.norm_of_nonneg (by linarith [hsmall K]), norm_one, one_mul]
+      linarith
+    · refine Filter.Eventually.of_forall fun K => ?_
+      show ‖(1 : ℝ)‖ ≤ 2 * ‖1 - Real.exp (-((K : ℝ) + 1))‖
+      rw [norm_one, Real.norm_of_nonneg (by linarith [hsmall K])]
+      linarith [hsmall K]
+    · intro hO
+      obtain ⟨c, hc⟩ := hO.bound
+      obtain ⟨K, hK, hKc⟩ := (hc.and (Filter.eventually_gt_atTop ⌈c⌉₊)).exists
+      simp only [Real.log_exp, neg_neg, norm_one, mul_one] at hK
+      rw [Real.norm_of_nonneg (by positivity)] at hK
+      have : c < K := lt_of_le_of_lt (Nat.le_ceil c) (by exact_mod_cast hKc)
+      linarith
 
 theorem sde_filtered_noise_identity_holds : sde_filtered_noise_identity := by
   intro β k h0 h1 hk
