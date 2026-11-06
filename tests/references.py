@@ -469,6 +469,16 @@ KNOWN_DISAGREEMENTS.update({
 # Unverified external claims: the `origin/pro-answers` branch (pro-model answers) and a reader's derivation (not
 # papers: no `docs/papers` source, so outside `PAPER_CLAIM_RECORDS` and its source check). Measured values:
 # `python -m experiments.fuzz.optim cases`.
+
+
+def P16_LR(gamma: Fraction) -> Mono:
+    """p16 section 10 (unverified): sign or the exact polar factor after an EMA of memory h = 1 - beta on a noisy
+    quadratic with mean gradient ~ D^-1/2 has nondegenerate path laws iff lr / sqrt(h / K) stays bounded above and away
+    from 0: lr = Theta(sqrt(h B / D)), B cancelling exactly besides; h ~ (B/D)^gamma gives (B/D)^((1 + gamma)/2)."""
+    half = (1 + Fraction(gamma)) / 2
+    return Mono.of(batch=half, tokens=-half)
+
+
 PRO_ANSWER_CLAIMS = {
     # p9 Thm 14: sign of a slow EMA (beta = 1 - 1/K) of zero-force Gaussian noise has a nontrivial limit only at
     # lr ~ K^-1 (fixed B; K^-1/2 is not tight). Engine agrees. A related check, not the theorem: the fuzzer's
@@ -480,6 +490,11 @@ PRO_ANSWER_CLAIMS = {
     # 0 for Adam / Lion (sign) and Muon (polar).
     "P11_ONE_STEP_LR": {update: Mono.of(batch=Fraction(d + 1, 2))
                         for update, d in (("sgd", 1), ("adam", 0), ("lion", 0), ("muon", 0))},
+    # p16 section 10 (`P16_LR`), the reference for the accumulated-covariance exponent r = (1 + alpha)/2 at the readout's
+    # alpha = gamma: K^-1/2 on a fixed clock (gamma = 0), K^-1 on the slow one (measured K^-1.00, findings
+    # 2026-11-04), keyed (readout, gamma); the exact polar factor's once `Orthogonal` offers it.
+    "P16_NORMALISED_EMA_LR": {("sign", gamma): P16_LR(gamma)
+                              for gamma in (Fraction(0), Fraction(1, 4), Fraction(1, 2), Fraction(3, 4), Fraction(1))},
     # Reader's derivation (docs/cloud_leads/73.md), unverified. B ~ T^b with 0 <= b <= 2/3 (alpha is capped at 1 for
     # b > 2/3), so steps ~ T^(1-b), alpha ~ T^(b-2/3), lr ~ 1/steps ~ T^(b-1), wd ~ T^-w; recorded
     # per axis, B and T as separate exponents. w = 0 is the reader's claim. The full theorem (main:1454-1473) admits

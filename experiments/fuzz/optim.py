@@ -19,7 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
 
@@ -33,6 +33,7 @@ from experiments.fuzz.quadratic import Condition, Quadratic, engine_exponent, pa
 from tensor_engine import Mono
 from tensor_engine.calculus import Chain, Elementwise, Identity, MemoryClocks, Orthogonal
 from tensor_engine.sde import H
+from tests.references import P16_LR
 
 
 @dataclass(frozen=True)
@@ -80,61 +81,66 @@ EMA_GAP = Fraction(1, 2)       # a in 1 - beta ~ (B/D)^a: between fixed memory (
 SLOW_MEMORY = 8                # a slow beta2's 1 / (1 - beta2) is the base run's steps over this
 
 
-def lemma4_lr(alpha: Fraction, u: Fraction, noise_power: int) -> Mono:
-    """p15 Lemma 4 (4.6), unverified: lr = s_B^-1 h^r with r = (1 + alpha)/2 - u, h = B/D, alpha the accumulated
-    covariance exponent, u the update's fluctuation grade in h and s_B = B^(-noise_power/2) its batch-noise scale.
-    Provisional: typed per case until `sde.schedule` derives alpha from the executed filter."""
-    return Mono.of(batch=Fraction(noise_power, 2)) + H * ((1 + alpha) / 2 - u)
-
-
-def _clocked(a: Fraction, steps: int) -> tuple[MemoryClocks, tuple[float, float], dict[str, Mono]]:
-    """Both betas on the clock (B/D)^a from 1 - beta = steps^-a: the chain's declared clocks, base betas, planted path."""
+def _clocked(a: Fraction, steps: int) -> tuple[MemoryClocks, tuple[float, float]]:
+    """Both betas on the clock (B/D)^a from 1 - beta = steps^-a: the chain's declared clocks and base betas."""
     beta = 1 - steps ** -float(a)
-    return MemoryClocks(H * a, H * a), (beta, beta), {"one_minus_betas": H * a}
+    return MemoryClocks(H * a, H * a), (beta, beta)
+
+
+def _engine_lr(chain: Chain, kind: str, steps: int) -> float:
+    """The engine's lr exponent along ``kind`` (`sde.schedule` through `parameterize`), which it must derive."""
+    exponent, reason = engine_exponent(chain, Quadratic(), kind, Condition(1, steps))
+    if exponent is None:
+        raise ValueError(f"{chain.name}: the engine derives no lr ({reason})")
+    return float(exponent)
 
 
 def grade_cases(a: Fraction = EMA_GAP, steps: int = SCALE_UP * FUZZ_STEPS, seeds: int = SEEDS) -> tuple[Case, ...]:
-    """An EMA of gap 1 - beta ~ (B/D)^a (alpha = a, docs/research/optimizer_calculus.md): sign after it (u = 0),
-    Adam's numerator over a concentrated sqrt(v) (linear, u = a/2) and heavy ball (linear with gain (1 - beta)^-1:
-    u = -a/2, noise power 1), each also judged against its rivals; the chain declares the clock, so the engine
-    refuses. Lion with beta1 = 1/2 fixed and beta2 slow: its argument's alpha = min(2 a1, a2) = 0 (p15 (7.20)).
-    """
-    clocks, betas, planted = _clocked(a, steps)
-    zero, one = Fraction(0), Fraction(1)
-    # (name, transform, u, noise power, rival (alpha, u)s: the fixed and slow classes', or the sign rule for Adam)
-    readouts = (("sign", Elementwise(damped=False, memory_class="slow"), zero, 0, ((zero, zero), (one, zero))),
-                ("adam", Elementwise(memory_class="slow"), a / 2, 0, ((a, zero),)),
-                ("heavy-ball sgd", Identity(memory_class="slow"), -a / 2, 1, ((zero, zero), (one, -one / 2))))
+    """An EMA of gap 1 - beta ~ (B/D)^a (alpha = a, docs/research/optimizer_calculus.md): sign after it, Adam's
+    numerator over a concentrated sqrt(v) and heavy ball, the chain declaring the clock; the engine derives each
+    (`sde._squared_weight_ratio` reads alpha off the executed filter) and each is judged against its rivals, the
+    engine's rules at the fixed and slow clocks (the sign rule at this clock for Adam). Lion with beta1 = 1/2 fixed and
+    beta2 slow, planted: its argument's alpha = min(2 a1, a2) = 0 (p15 (7.20)), the engine's fixed-memory rule. Sign's
+    claim is pro answer p16's lr ~ (h B / D)^1/2 (`tests/references.py`, `P16_NORMALISED_EMA_LR`)."""
+    clocks, betas = _clocked(a, steps)
+    sign, adam, sgd = (Elementwise(damped=False, memory_class="slow"), Elementwise(memory_class="slow"),
+                       Identity(memory_class="slow"))
+
+    def classes(transform):
+        return tuple(Chain(replace(transform, memory_class=memory)) for memory in ("fixed", "slow"))
+
+    # (name, transform, claim along fixed batch / fixed tokens (sign's p16), rival chains)
+    readouts = (("sign", sign, classes(sign)), ("adam", adam, (Chain(sign, "sign_ema", memory_clocks=clocks),)),
+                ("heavy-ball sgd", sgd, classes(sgd)))
     kinds = ("fixed_batch", "fixed_tokens")
     clocked = tuple(
         Case(f"ema gap (B/D)^{a}, {name}", Chain(transform, f"{name}_ema", memory_clocks=clocks), Quadratic(), kind,
-             steps, f"p15 (4.6) with alpha = {a}, u = {u}: lr ~ {lemma4_lr(a, u, power)}",
-             float(path_exponent(lemma4_lr(a, u, power), kind)), seeds=seeds, betas=betas, planted=planted,
-             rivals=tuple(float(path_exponent(lemma4_lr(alpha, v, power), kind)) for alpha, v in rivals))
-        for name, transform, u, power, rivals in readouts for kind in kinds)
+             steps, "p16 section 10: lr ~ ((1 - beta) B / D)^1/2" if transform is sign else "the engine's rule",
+             float(path_exponent(P16_LR(a), kind)) if transform is sign else None, seeds=seeds, betas=betas,
+             rivals=tuple(_engine_lr(rival, kind, steps) for rival in rivals))
+        for name, transform, rivals in readouts for kind in kinds)
     lion = tuple(
         Case("lion, beta1 fixed, beta2 slow", OPTIMIZERS["lion"], Quadratic(), kind, steps,
-             f"p15 (4.6), (7.20) with alpha = 0: lr ~ {lemma4_lr(Fraction(0), Fraction(0), 0)}",
-             float(path_exponent(lemma4_lr(Fraction(0), Fraction(0), 0), kind)), seeds=seeds,
+             "the engine's fixed-memory rule: alpha = min(2 a1, a2) = 0 (p15 (7.20))", None, seeds=seeds,
              betas=(0.5, 1 - SLOW_MEMORY / steps), planted={"one_minus_beta2": H},
-             rivals=(float(path_exponent(lemma4_lr(Fraction(1), Fraction(0), 0), kind)),))
+             rivals=(_engine_lr(Chain(Elementwise(damped=False, memory_class="slow")), kind, steps),))
         for kind in kinds)
     return clocked + lion
 
 
 def grade_null(a: Fraction = EMA_GAP, steps: int = SCALE_UP * FUZZ_STEPS) -> tuple[Band, list[dict]]:
-    """The detector's band at the planted clock (`calibrated_band`'s null moved there): the largest |estimator limit -
-    (4.6)| of heavy ball's closed form over `CALIBRATION` and both paths, with the exact optima's slopes."""
-    clocks, betas, planted = _clocked(a, steps)
+    """The detector's band at the declared clock (`calibrated_band`'s null moved there): the largest |estimator limit -
+    engine| of heavy ball's closed form over `CALIBRATION` and both paths (the residuals against the engine's
+    exponent, `Exact`), with the exact optima's."""
+    clocks, betas = _clocked(a, steps)
     chain = Chain(Identity(memory_class="slow"), "heavy_ball_ema", memory_clocks=clocks)
     rows = []
     for quad in CALIBRATION:
         for kind in ("fixed_tokens", "fixed_batch"):
-            exact = exact_residuals(chain, quad, kind, Condition(1, steps), mutant=planted, base_betas=betas)
-            predicted = float(path_exponent(lemma4_lr(a, -a / 2, 1), kind))
-            rows.append({"quad": repr(quad), "path": kind, "predicted": predicted, "exact": exact.exact,
+            exact = exact_residuals(chain, quad, kind, Condition(1, steps), base_betas=betas)
+            rows.append({"quad": repr(quad), "path": kind, "predicted": float(exact.predicted), "exact": exact.exact,
                          "estimate": exact.estimate})
-    return Band(((steps, max(abs(r["estimate"] - r["predicted"]) for r in rows)),)), rows
+    return Band(((steps, max(abs(r["estimate"]) for r in rows)),)), rows
 
 
 def run_case(case: Case, band: Band) -> dict:

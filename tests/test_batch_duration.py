@@ -1,5 +1,6 @@
 """Two-moment batch/duration rule."""
 
+import dataclasses
 from dataclasses import replace
 from fractions import Fraction
 from unittest import mock
@@ -11,17 +12,24 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
                            NO_JOINT_DRIFT_DIFFUSION_SCALING, SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
 from tensor_engine import calculus
-from tensor_engine.calculus import (MOMENTUM, Chain, Elementwise, Grafted, Identity, MemoryClass, MemoryClocks,
-                                    Momentum, Orthogonal, TransformRuleData, executed_transforms, transform_rule_data)
+from tensor_engine.assumptions import Monotonicity, Stated
+from tensor_engine.calculus import (MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise, Grafted, Identity, MemoryClass,
+                                    MemoryClocks, Momentum, Orthogonal, TransformRuleData, executed_transforms,
+                                    transform_rule_data)
+from tensor_engine.claims import JOINT_CLOCK_ALGEBRA
+from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE
-from tensor_engine.filter_transforms import AdEMAMix
+from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.grades import CONSTANT, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FILTERED_RMS,
-                               FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Innovations, Undetermined,
-                               _filter_gain, momentum_filter_tau, schedule)
+from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FAST_STATE_DIFFUSION_LIMIT,
+                               FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON,
+                               NONDEGENERATE_INNOVATIONS, NONZERO_LONG_RUN_COVARIANCE, NORM_GRADIENT_SUSCEPTIBILITY,
+                               SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain, _squared_weight_ratio,
+                               momentum_filter_tau, schedule)
 from tensor_engine.torch_bridge import param_groups
+from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import references as ref
 
@@ -1073,3 +1081,125 @@ def test_heavy_ball_decay_equilibrium_is_iso_horizon(batch, tokens, one_thread):
         runs[b, d, without] = weight.mean().item()
     assert runs[batch, tokens, False] / runs[16, 2048, False] == pytest.approx(1.0, rel=0.05)
     assert runs[batch, tokens, True] / runs[16, 2048, False] != pytest.approx(1.0, rel=0.05)
+
+
+# ----- the readout's accumulated covariance alpha at the weak force (docs/research/optimizer_calculus.md) -----
+
+def _clocked(transform, first, second=None):
+    """``transform`` in the class its clocks (B/D)^first, (B/D)^second need, declaring them."""
+    second = first if second is None else second
+    memory = MemoryClass.FIXED if first == second == 0 else MemoryClass.SLOW
+    return transform_rule_data(replace(transform, memory_class=memory),
+                               memory_clocks=MemoryClocks(DRIFT * first, DRIFT * second))
+
+
+QUARTERS = [Fraction(1, 4), Fraction(1, 2), Fraction(3, 4), Fraction(1), Fraction(2)]
+
+
+@pytest.mark.parametrize("a1, a2", [(a, a) for a in QUARTERS] + [(Fraction(1, 4), Fraction(1)),
+                                                                   (Fraction(1, 2), Fraction(1, 4))])
+@pytest.mark.parametrize("transform, alpha", [
+    # an EMA and heavy ball: sum f^2 / (sum f)^2 = (1 - beta)/(1 + beta), alpha = a1
+    (Elementwise(), lambda a1, a2: a1),
+    (Identity(), lambda a1, a2: a1),
+    # Lion's argument b1 m + (1 - b1) g: (1 - b1)^2 + b1^2 (1 - b2)/(1 + b2), alpha = min(2 a1, a2) (p15 (7.20))
+    (Elementwise(damped=False), lambda a1, a2: min(2 * a1, a2)),
+], ids=["ema", "heavy_ball", "lion_argument"])
+def test_the_squared_weight_ratio_reads_each_filters_alpha(transform, alpha, a1, a2):
+    """v = alpha B/D, capped at the run (B/D), from the executed filter's closed-form ratio (docstring per case)."""
+    v, negative, error = _squared_weight_ratio(_clocked(transform, a1, a2), (DRIFT * a1, DRIFT * a2), (0.9, 0.99))
+    assert error is None and not negative
+    assert v == DRIFT * min(alpha(a1, a2), 1)
+
+
+def test_a_fixed_clock_has_no_accumulated_covariance():
+    for transform in (Elementwise(), Elementwise(damped=False), Orthogonal(), Identity()):
+        assert _squared_weight_ratio(_clocked(transform, 0), (Mono(), Mono()), (0.9, 0.99)) == (Mono(), False, None)
+
+
+def test_a_filter_that_ignores_its_declared_clock_is_refused():
+    # Muon's fixed momentum under a slow override: the executed filter does not move with 1 - beta1 = B/D
+    data = transform_rule_data(Orthogonal(), memory_class="slow")
+    v, _, error = _squared_weight_ratio(data, (DRIFT, DRIFT), (0.9, 0.99))
+    assert v is None and "does not follow its declared first-moment clock" in error
+
+
+DEGREE_ZERO = [Elementwise(damped=False), Dual(kind="sign"), Dual(kind="rows"), Dual(kind="columns")]
+
+
+@pytest.mark.parametrize("a", [Fraction(0)] + QUARTERS, ids=str)
+@pytest.mark.parametrize("transform", DEGREE_ZERO, ids=lambda t: getattr(t, "kind", t.name))
+def test_a_degree_zero_readout_follows_the_joint_clock_algebra(transform, a):
+    """lr = (1 + alpha)/2 in B/D (claim post_filter_joint_clock_algebra at kappa = alpha), alpha = min(a, 1) for the
+    EMA-type filters of sign, Lion and Muon's Nesterov momentum; p16 section 10 for sign (unverified)."""
+    rule = schedule(_clocked(transform, a), WEAK)
+    kappa = DRIFT * min(a, 1)
+    assert rule.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=kappa, unit=DRIFT)[0]
+    assert rule.weight_decay == DRIFT - rule.lr
+
+
+@pytest.mark.parametrize("a", QUARTERS, ids=str)
+def test_a_linear_readout_reads_its_gain_not_its_alpha(a):
+    """p_a = 1: Gamma is the DC gain squared, so alpha drops out. Adam over a concentrated sqrt(v): lr = (B/D)^1/2 at
+    every clock; heavy ball (gain (1 - beta)^-1 = (D/B)^min(a, 1), noise B^-1/2): p15 (4.6) with u = -alpha/2,
+    lr = B^1/2 (B/D)^((1 + alpha)/2 + alpha/2)."""
+    alpha = min(a, 1)
+    assert schedule(_clocked(Elementwise(), a), WEAK).lr == HALF
+    assert schedule(_clocked(Identity(), a), WEAK).lr == Mono.of(batch="1/2") + DRIFT * ((1 + alpha) / 2 + alpha / 2)
+
+
+@pytest.mark.parametrize("transform", [PostSecondMoment(Orthogonal(), block="rows", beta=None),
+                                       PostSecondMoment(SignOrthogonal(), beta=None)], ids=str)
+def test_a_degree_zero_hybrid_readout_has_a_fixed_first_moment(transform):
+    """NorMuon / AdaMuon at a hybrid override: the readout's fast first moment has alpha = 0, so lr is the joint clock
+    algebra's at kappa = 0, (B/D)^1/2 (not the slow rule's B/D)."""
+    rule = schedule(transform_rule_data(transform, memory_class="hybrid"), WEAK)
+    assert rule.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=Mono(), unit=DRIFT)[0]
+    assert HYBRID_LIMIT in rule.assumes and FAST_STATE_DIFFUSION_LIMIT not in rule.assumes
+
+
+def test_a_fixed_memory_sign_rests_on_its_certificate():
+    rule = schedule(LION.transform, WEAK)
+    assert rule.response_source == "transform_declared"
+    names = {s.name for s in rule.assumes}
+    assert {FAST_STATE_DIFFUSION_LIMIT, NONDEGENERATE_INNOVATIONS, SIGN_SUSCEPTIBILITY,
+            SIGN_MONOTONICITY.why} <= set(rule.assumes)
+    assert "Mehler covariance sandwich" in names and "fixed-memory offset condition" in names
+    lines = schedule(Dual(kind="rows"), WEAK)
+    assert NORM_GRADIENT_SUSCEPTIBILITY in lines.assumes and SIGN_SUSCEPTIBILITY not in lines.assumes
+
+
+def test_a_negative_tap_is_stated_on_a_fixed_clock_and_refused_between_fixed_and_the_run():
+    # MARS-Lion's corrected argument at base betas (0.9, 0.99): its second tap is negative
+    mars = Corrected(Elementwise(damped=False))
+    assert min(mars.momentum_filter((0.9, 0.99)).taps) < 0
+    fixed = schedule(mars, WEAK, betas=(0.9, 0.99))
+    assert fixed.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=Mono(), unit=DRIFT)[0]
+    assert NONZERO_LONG_RUN_COVARIANCE in fixed.assumes
+    slow_mars = replace(mars, inner=Elementwise(damped=False, memory_class="slow"))
+    clock = DRIFT / 2
+    between = schedule(transform_rule_data(slow_mars, memory_clocks=MemoryClocks(clock, clock)), WEAK,
+                       betas=(0.9, 0.99))
+    assert isinstance(between.lr, Undetermined) and "negative tap" in between.lr.reason
+    assert between.response_source == "underived"
+    slow = schedule(slow_mars, WEAK, betas=(0.9, 0.99))
+    assert slow.lr == DRIFT      # the run's filter: no certificate needed
+
+
+@pytest.mark.parametrize("data, reason", [
+    # the shipped quintic Newton-Schulz declares no monotone map (cl-cg-polar: a refutation)
+    (transform_rule_data(Orthogonal()), "fixed-beta stationary response and integrated covariance are underived"),
+    # an even readout (|m| / ||m||: J_1 T = 0, no drift), declared not monotone
+    (dataclasses.replace(transform_rule_data(Elementwise(damped=False)), monotonicity=Monotonicity(False, Stated(
+        "even readout", "T(-m) = T(m), so E[T(R) R] = 0: J_1 T = 0 and the mean response has no linear part."))),
+     "is not monotone (even readout)"),
+], ids=["quintic", "even"])
+def test_a_readout_without_a_positive_susceptibility_is_refused(data, reason):
+    rule = schedule(data, WEAK)
+    assert isinstance(rule.lr, Undetermined) and reason in rule.lr.reason
+    assert rule.response_source == "underived"
+
+
+def test_the_susceptibility_certificate_needs_gaussian_innovations():
+    rule = schedule(LION.transform, replace(WEAK, innovations="sign_symmetric"))
+    assert isinstance(rule.lr, Undetermined) and "needs Gaussian innovations" in rule.lr.reason

@@ -9,8 +9,9 @@ from scipy.stats import binomtest
 from experiments.fuzz import calibration, chains, closed_form, optim, optimum, quadratic
 from experiments.fuzz.optimum import Band, Comparison, Slope
 from experiments.fuzz.quadratic import Condition, Quadratic
-from tensor_engine import ADAM, LION, SGD, Chain, Mono
+from tensor_engine import ADAM, MUON, SGD, Chain, Mono
 from tensor_engine.calculus import Elementwise, executed_transforms
+from tests.references import P16_LR
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -147,9 +148,9 @@ def test_adam_and_sign_after_a_slow_ema_match_their_schedules(band):
 
 
 def test_an_undetermined_rule_is_recorded_with_its_reason():
-    lion = optimum.compare(LION, Quadratic(), "fixed_tokens", K0, PLUMBING_BAND)
-    assert lion.verdict == "undetermined"
-    assert "fixed-beta stationary response and integrated covariance are underived" in lion.large.reason
+    muon = optimum.compare(MUON, Quadratic(), "fixed_tokens", K0, PLUMBING_BAND)
+    assert muon.verdict == "undetermined"
+    assert "fixed-beta stationary response and integrated covariance are underived" in muon.large.reason
 
 
 @pytest.mark.slow
@@ -188,20 +189,20 @@ def test_named_cases_run_end_to_end(band):
     assert rows["p11 one step, sgd (d=1) fixed_steps"]["claim_verdict"] == "consistent"
     # pins finding A3 of results/fuzz/REPORT.md: this should fail, and be updated, when A3 is fixed
     assert rows["p11 one step, sgd (d=1) fixed_steps"]["engine_verdict"] == "mismatch"
-    assert rows["fixed-beta lion fixed_tokens"]["engine"] is None
+    # fixed Lion is derived now: alpha = 0, p16's rule at gamma = 0 (its verdict needs a calibrated fixed-memory null)
+    assert rows["fixed-beta lion fixed_tokens"]["engine"] == str(quadratic.path_exponent(P16_LR(0), "fixed_tokens"))
 
 
 @pytest.mark.slow
-def test_an_ema_clock_between_fixed_and_slow_follows_p15_lemma_4():
-    """p15 (4.6) at the readout's alpha (docs/research/optimizer_calculus.md), judged on heavy ball's closed-form null at
-    the planted clock: the engine has no rule, the measured exponent is (4.6)'s and the fixed and slow classes' are
-    rejected. The exponents come from `optim.lemma4_lr` with alpha typed per case: provisional until `sde.schedule`
-    derives alpha from the executed filter, which then replaces them."""
+def test_an_ema_clock_between_fixed_and_slow_follows_the_engines_alpha():
+    """The engine's rule at the readout's alpha (`sde._squared_weight_ratio`, docs/research/optimizer_calculus.md),
+    judged on heavy ball's closed-form null at the declared clock: the measured exponent is the engine's, its rivals'
+    (the engine's fixed and slow rules; the sign rule for Adam) are rejected, and sign meets p16's claim."""
     band, _ = optim.grade_null()
     for case in optim.grade_cases():
         row = optim.run_case(case, band)
-        assert row["engine"] is None, row
-        assert row["claim_verdict"] == "consistent", row
+        assert row["engine_verdict"] == "consistent", row
+        assert case.claimed is None or row["claim_verdict"] == "consistent", row
         assert row["rival_verdicts"] and set(row["rival_verdicts"]) == {"mismatch"}, row
 
 
