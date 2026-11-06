@@ -10,6 +10,7 @@ from experiments.tp_engine_check import GRAPHS, TRANSFORMER_BASE, base_lr
 from tensor_engine import (ADAM, LION, MUON, SGD, Graph, Mono, derive, derive_for, derive_in_limit_regime,
                            limit_reference, parameterize)
 from tensor_engine.model_zoo.models import attention_block, mlp, transformer
+from tensor_engine.parameterization import rule_for
 from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.solve import COPY_COMMON_PREFIX
@@ -307,7 +308,7 @@ def test_inconsistent_merge_bases_are_refused_up_front_naming_the_dims():
 
 
 def test_a_parameter_that_does_not_affect_the_loss_is_refused_naming_it():
-    """The derivation gives it no rule (an issue); the limit refuses it as `GraphModel` does, not with a KeyError."""
+    """The derivation gives it no rule (an issue); the limit refuses it (`rule_for`), not with a KeyError."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu")
@@ -317,4 +318,6 @@ def test_a_parameter_that_does_not_affect_the_loss_is_refused_naming_it():
     assert "parameter W_dead does not affect the loss" in d.issues
     refusal = _refusal(d, {"in": 8, "hidden": 16, "out": 8})
     assert (refusal.kind, refusal.triage) == ("ValueError", UNSUPPORTED_OR_ERROR)
-    assert "'W_dead'" in refusal.reason
+    with pytest.raises(ValueError) as shared:       # the one check `GraphModel` and the torch bridge share
+        rule_for(parameterize(d, ADAM), "W_dead", True)
+    assert refusal.reason == str(shared.value)

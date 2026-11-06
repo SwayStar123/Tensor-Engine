@@ -55,6 +55,7 @@ from ..primitives import of
 from ..primitives.base import weight_std
 from ..torch_model import AxisRatios, Shape
 from . import BASE_EPS
+from ..parameterization import rule_for
 from .gaussian import GaussianMatrix
 from .claim_bridge import gaussian_weight_power, sum_power
 from ..provenance import source
@@ -273,10 +274,7 @@ class LimitModel:
         geometry = param_geometry(graph)
         self.init: dict[str, Scalar | None] = {}     # effective weight's init scale (multiplier folded in)
         for name, p in graph.params.items():
-            r = rules.get(name)
-            if r is None:
-                raise ValueError(f"missing rule for parameter {name!r} (a parameter that does not affect the loss "
-                                 "gets none: `Derivation.issues`)")
+            r = rule_for(rules, name, p.trainable)
             if not p.trainable:             # frozen: kept at its init, never stepped (`step`)
                 self.hyper[name] = Hyper(None, None, None, to_scalar(r.multiplier, self.ratios), betas)
             else:

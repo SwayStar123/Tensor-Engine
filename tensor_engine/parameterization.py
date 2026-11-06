@@ -87,6 +87,14 @@ class Rule:
     plain_step: bool = field(kw_only=True)
 
 
+def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
+    """The rule of parameter ``name``; a parameter the derivation gave none (see `Derivation.issues`) is refused."""
+    if name not in rules:
+        raise ValueError(f"missing rule for {'trainable' if trainable else 'frozen'} parameter {name!r}: "
+                         "the derivation gave it none (`Derivation.issues`)")
+    return rules[name]
+
+
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE) -> dict[str, Rule]:

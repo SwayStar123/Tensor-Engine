@@ -58,7 +58,6 @@ class Layout:
 
     def __init__(self, graph: Graph, base: dict, virtual: int):
         self.graph, self.base, self.virtual = graph, dict(base), virtual
-        check_regroups(graph, self.base)
         self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
         self.derived: dict[str, tuple[str, frozenset[str]]] = {}    # derived key (`collapsed`) -> (its source, dims)
         self._along_masks: dict[frozenset, tuple[int, int]] = {}    # summed dims -> `_masks`
