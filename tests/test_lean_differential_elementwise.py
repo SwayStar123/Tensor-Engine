@@ -3,8 +3,8 @@ on Float by `primcheck_elementwise`, helpers: tests/lean_runner.py) against the 
 executes (float64):
 
   * activations: `torch_ops.act` (identity, relu, tanh, sigmoid, silu, exact gelu with a Lean-computed erf,
-    tanh-approximated gelu, relu6, hardsigmoid, hardswish, sin, bounded_decay; forward only: softplus, sqrt_softplus)
-    and their backward maps against `torch.autograd` of it;
+    tanh-approximated gelu, relu6, hardsigmoid, hardswish, sin, bounded_decay, softplus, sqrt_softplus) and their
+    backward maps against `torch.autograd` of it;
   * `torch_ops.bias`, `torch_ops.gain` (parameter tiled along x's suffix), `torch_ops.residual` (and L of them in a
     row), `torch_ops.normalized_residual`; the `add`, `mul`, `scale`, `offset` ops (GraphModel executes them as
     the torch expressions `a + b`, `a * b`, `x * factor`; there is no torch_ops function for them), and the mul
@@ -175,6 +175,28 @@ def test_gate_activations_forward(lean):
     sp, cap = lean([["act", "softplus", "1", *floats(threshold[3:4])],
                     ["act", "bounded_decay", "1", *floats(torch.tensor([-40.0], dtype=torch.float64))]])
     assert sp.item() == 20.5 and cap.item() == 1 - 2.0 ** -24
+
+
+def test_gate_activations_backward(lean):
+    """softplus, sqrt_softplus backward (ATen's softplus_backward: dy above 20, else dy e^x / (e^x + 1); sqrt's
+    dy / (2 result) before it) on the generic inputs, around the threshold 20 and at very negative inputs; the branch
+    itself: exactly dy just above 20 (sqrt: dy / (2 sqrt x)), the sigmoid factor at 20."""
+    gen = torch.Generator().manual_seed(49)
+    fns = ["softplus", "sqrt_softplus"]
+    above = math.nextafter(20.0, math.inf)
+    edges = torch.tensor([19.0, math.nextafter(20.0, -math.inf), 20.0, above, 20.5, 25.0, -40.0, -700.0, -745.0],
+                         dtype=torch.float64)
+    cases, refs = [], []
+    for fn in fns:
+        for x in [*_inputs(gen), edges]:
+            dy = _randn(gen, x.numel())
+            cases.append(["act_vjp", fn, str(x.numel()), *floats(dy), *floats(x)])
+            refs.append(_grad(lambda t: torch_ops.act(t, fn), [x], dy, [0])[0])
+    _check(lean(cases), refs, "gate activations backward")
+    at = torch.tensor([20.0, above], dtype=torch.float64)
+    sp, sq = lean([["act_vjp", fn, "2", *floats(torch.ones(2, dtype=torch.float64)), *floats(at)] for fn in fns])
+    assert sp[1].item() == 1.0 and sp[0].item() < 1.0
+    assert sq[1].item() == 1.0 / (2.0 * math.sqrt(above))
 
 
 def test_gelu_dense(lean):

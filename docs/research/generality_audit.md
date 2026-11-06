@@ -17,8 +17,6 @@ Effort: S < 1 day, M days, L a week+.
 - **O-3** slow Orthogonal's lag lift uses momentum 0.95, not beta1 (`calculus.py:1781`). xfail calculus. S.
 - **S-2** sampled multi-axis rules never state it (`solve.py:3496`). xfail solver. S.
 - **P-3a** a score scale drops stated `uniform head scores` (`attend.py:49`). xfail primitives_a. S.
-- **L-1b** softplus Lipschitz / backward claims state log(1 + e^x), not the executed op (torch's threshold
-  20); no Lean VJP. xfail `claims_elementwise`. S.
 - **L-2b** witness rows no ATTAINS role names are uncited (flagged), not attained: inner claims passed into an
   outer one, `solve.minimum`'s M terms, passthroughs without a key (`nondegeneracy.py`). xfail lean. M.
 

@@ -5,6 +5,7 @@
    act_hardswish_lower, act_sin_lower), one constructor (`quadMoments`) from their shared quadratic-minorant form. -/
 import TensorEngine.AbsInt.Kinds.Act
 import TensorEngine.AbsInt.Pre.ActMore
+import TensorEngine.Proofs.Routing
 
 namespace TensorEngine.AbsInt
 
@@ -232,18 +233,6 @@ theorem actOffset_kindSound {fn : String} (w : ActOffsetMoments fn) : KindSound 
 theorem half_le_sq_add_one_sub_sq (s : ℝ) : 2 * (1 / 4) ≤ s ^ 2 + (1 - s) ^ 2 := by
   nlinarith [sq_nonneg (2 * s - 1)]
 
-/-- softplus `≤ log 2 + |z|` (`1 + e^z ≤ 2 e^|z|`; above torch's threshold `z ≤ log 2 + |z|`). -/
-theorem softplus_le (z : ℝ) : Ops.softplus z ≤ Real.log 2 + |z| := by
-  have hl : 0 ≤ Real.log 2 := Real.log_nonneg one_le_two
-  rw [Ops.softplus_real]
-  split_ifs
-  · linarith [le_abs_self z]
-  rw [← Real.log_exp |z|, ← Real.log_mul two_ne_zero (Real.exp_pos _).ne']
-  refine Real.log_le_log (by positivity) ?_
-  have h1 : 1 ≤ Real.exp |z| := Real.one_le_exp (abs_nonneg z)
-  have h2 : Real.exp z ≤ Real.exp |z| := Real.exp_le_exp.mpr (le_abs_self z)
-  linarith
-
 /-- softplus(z) + softplus(−z) ≥ 2 log 2: below the threshold `log(2 + e^z + e^−z)`; above it
     `z > 20 > 2 log 2`. -/
 theorem softplus_add_neg (z : ℝ) : 2 * Real.log 2 ≤ Ops.softplus z + Ops.softplus (-z) := by
@@ -317,7 +306,7 @@ noncomputable def softplusOffset : ActOffsetMoments "softplus" where
   c_nonneg := zero_le_two
   sq_le z := by
     have h0 := (Ops.softplus_pos z).le
-    have h1 := softplus_le z
+    have h1 := RoutingProofs.exec_softplus_le z
     have hl : 0 ≤ Real.log 2 := Real.log_nonneg one_le_two
     nlinarith [sq_nonneg (Real.log 2 - |z|), sq_abs z, abs_nonneg z]
   lo := Real.log 2 ^ 2
@@ -340,7 +329,7 @@ noncomputable def sqrtSoftplusOffset : ActOffsetMoments "sqrt_softplus" where
   c_nonneg := le_rfl
   sq_le z := by
     rw [Ops.sqrtSoftplus_real, Real.sq_sqrt (Ops.softplus_pos z).le]
-    linarith [softplus_le z]
+    linarith [RoutingProofs.exec_softplus_le z]
   lo := Real.log 2
   lo_pos := Real.log_pos one_lt_two
   pair z := by

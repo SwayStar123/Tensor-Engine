@@ -267,15 +267,22 @@ ACT_SOFTPLUS_FORWARD = Claim(
     used_by="rules.forward (act: softplus, sqrt_softplus)",
     statement=("softplus as executed (`Ops.softplus`, torch's threshold 20: z above 20, else log(1 + e^z)) and "
                "sqrt_softplus z = sqrt(softplus z) (`Ops.sqrtSoftplus`). Per entry: "
-               "softplus z > 0 and log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|). Hence for a vector of n > 0 "
-               "entries bounded by R: log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and "
+               "softplus z > 0, log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|) and softplus z <= log 2 + |z|. "
+               "Hence for every vector x: ms(softplus x) <= 2 (log 2)^2 + 2 ms(x) and ms(sqrt_softplus x) <= "
+               "log 2 + (1 + ms(x)) / 2 (|z| <= (1 + z^2) / 2), so an input with O(1) mean square (Gaussian "
+               "entries included) has an O(1) output; for n > 0 entries bounded by R: "
+               "log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and "
                "log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). For an O(1) input (the rule requires it: "
                "softplus grows like a large input) the output's scale is O(1) (exponent 0); like the sigmoid's it "
                "does not shrink with a small input: softplus 0 = log 2. Deterministic."),
     terms=((),),
     lean_identity="""
 (∀ z : ℝ, 0 < Ops.softplus z ∧
-    Real.log (1 + Real.exp (-|z|)) ≤ Ops.softplus z ∧ Ops.softplus z ≤ Real.log (1 + Real.exp |z|)) ∧
+    Real.log (1 + Real.exp (-|z|)) ≤ Ops.softplus z ∧ Ops.softplus z ≤ Real.log (1 + Real.exp |z|) ∧
+    Ops.softplus z ≤ Real.log 2 + |z|) ∧
+  (∀ (n : ℕ) (x : Fin n → ℝ),
+    Ops.meanSquare n (fun i => Ops.softplus (x i)) ≤ 2 * Real.log 2 ^ 2 + 2 * Ops.meanSquare n x ∧
+    Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i)) ≤ Real.log 2 + (1 + Ops.meanSquare n x) / 2) ∧
   ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, |x i| ≤ R) →
     Real.log (1 + Real.exp (-R)) ^ 2 ≤ (∑ i, Ops.softplus (x i) ^ 2) / n ∧
     (∑ i, Ops.softplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R) ^ 2 ∧
@@ -290,18 +297,27 @@ ACT_SOFTPLUS_FORWARD = Claim(
 ACT_SOFTPLUS_LIPSCHITZ = Claim(
     name="act_softplus_lipschitz",
     used_by="rules.delta (act: softplus, sqrt_softplus: the output's change is bounded by the input's)",
-    statement=("softplus is 1-Lipschitz (its derivative is the sigmoid, in (0, 1)) and sqrt_softplus is "
-               "1/2-Lipschitz (its derivative sigmoid z / (2 sqrt(softplus z)) is at most sqrt(sigmoid z) / 2 <= 1/2, "
-               "because softplus z >= sigmoid z: log(1 + u) >= u / (1 + u)). Hence for every x and change d: "
-               "sum_i (softplus(x_i + d_i) - softplus x_i)^2 <= sum_i d_i^2 and the same with (1/2)^2 for "
-               "sqrt_softplus. Deterministic. The delta rule's [dx] is an upper bound, attained where the derivative "
-               "is bounded below on the input's range (an O(1) input)."),
+    statement=("softplus and sqrt_softplus as executed (`Ops.softplus`, `Ops.sqrtSoftplus`: torch's threshold 20) are "
+               "not Lipschitz: softplus jumps by tau = log(1 + e^-20) ~ 2.06e-9 at 20 (softplus 20 = 20 + tau, "
+               "softplus z = z above), sqrt_softplus by at most tau_s = tau / (2 sqrt 20) ~ 2.3e-10. Each is within "
+               "[0, tau] (resp. [0, tau_s]) below the ideal log(1 + e^z) (resp. its root), which is 1-Lipschitz "
+               "(derivative the sigmoid) resp. 1/2-Lipschitz (sigmoid z <= softplus z: log(1 + u) >= u / (1 + u)). "
+               "Hence per entry |f(a) - f(b)| <= c |a - b| + tau_f (c = 1, 1/2) and, for every x and change d, "
+               "ms(f(x + d) - f(x)) <= 2 c^2 ms(d) + 2 tau_f^2. Deterministic. The delta rule's [dx] reading "
+               "ignores the absolute floor tau_f, an artefact of the executed threshold that binds only for changes "
+               "below ~1e-9; above it the reading is an upper bound, attained where the derivative is bounded below "
+               "on the input's range (an O(1) input)."),
     terms=((("dx", F(1)),),),
     lean_identity="""
-∀ (n : ℕ) (x d : Fin n → ℝ),
-  ∑ i, (Real.log (1 + Real.exp (x i + d i)) - Real.log (1 + Real.exp (x i))) ^ 2 ≤ ∑ i, d i ^ 2 ∧
-  ∑ i, (Real.sqrt (Real.log (1 + Real.exp (x i + d i))) - Real.sqrt (Real.log (1 + Real.exp (x i)))) ^ 2
-    ≤ (1 / 2) ^ 2 * ∑ i, d i ^ 2
+(Ops.softplus 20 = 20 + Real.log (1 + Real.exp (-20)) ∧ ∀ z : ℝ, 20 < z → Ops.softplus z = z) ∧
+  (∀ a b : ℝ, |Ops.softplus a - Ops.softplus b| ≤ |a - b| + Real.log (1 + Real.exp (-20)) ∧
+    |Ops.sqrtSoftplus a - Ops.sqrtSoftplus b|
+      ≤ 1 / 2 * |a - b| + Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20)) ∧
+  ∀ (n : ℕ) (x d : Fin n → ℝ),
+    Ops.meanSquare n (fun i => Ops.softplus (x i + d i) - Ops.softplus (x i))
+      ≤ 2 * Ops.meanSquare n d + 2 * Real.log (1 + Real.exp (-20)) ^ 2 ∧
+    Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i + d i) - Ops.sqrtSoftplus (x i))
+      ≤ 2 * (1 / 2) ^ 2 * Ops.meanSquare n d + 2 * (Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20)) ^ 2
 """,
     lean_scaling="""
 ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ({c0_dx} * δ)) ^ 2
@@ -311,22 +327,21 @@ ACT_SOFTPLUS_LIPSCHITZ = Claim(
 ACT_SOFTPLUS_BACKWARD = Claim(
     name="act_softplus_backward",
     used_by="rules.backward (act: softplus, sqrt_softplus: the input's gradient is the output's times the derivative)",
-    statement=("The derivatives as executed: softplus' z = 1 / (1 + e^-z) in (0, 1] and sqrt_softplus' z = "
-               "softplus' z / (2 sqrt(softplus z)) in (0, 1/2] (HasDerivAt). So the backward map dy -> dy f'(x) obeys "
-               "sum_i (dy_i f'(x_i))^2 <= c^2 sum_i dy_i^2 with c = 1, 1/2. Deterministic. The rule's [g] is an "
-               "upper bound, attained where f' is bounded below on the input's range (an O(1) input)."),
+    statement=("The backward maps as executed: `Ops.softplusVjp` (ATen's softplus_backward: dy above 20, else "
+               "dy z / (z + 1), z = e^x) and `Ops.sqrtSoftplusVjp` (torch autograd of sqrt_softplus: sqrt's "
+               "dy / (2 sqrt_softplus x), then softplusVjp). Off the threshold (x != 20) each is the executed op's "
+               "derivative times dy (HasDerivAt); |softplusVjp dy x| <= |dy| and |sqrtSoftplusVjp dy x| <= |dy| / 2 "
+               "(on the log1p branch softplus x >= sigmoid x, above 20 1 / (2 sqrt x) < 1/2). Hence "
+               "ms(vjp) <= c^2 ms(dy) with c = 1, 1/2 for every dy and x. Deterministic. The rule's [g] is an upper "
+               "bound, attained where the derivative is bounded below on the input's range (an O(1) input)."),
     terms=((("g", F(1)),),),
     lean_identity="""
-(∀ z : ℝ, HasDerivAt (fun t => Real.log (1 + Real.exp t)) (1 / (1 + Real.exp (-z))) z ∧
-    0 < 1 / (1 + Real.exp (-z)) ∧ 1 / (1 + Real.exp (-z)) ≤ 1) ∧
-  (∀ z : ℝ, HasDerivAt (fun t => Real.sqrt (Real.log (1 + Real.exp t)))
-      (1 / (1 + Real.exp (-z)) / (2 * Real.sqrt (Real.log (1 + Real.exp z)))) z ∧
-    0 < 1 / (1 + Real.exp (-z)) / (2 * Real.sqrt (Real.log (1 + Real.exp z))) ∧
-    1 / (1 + Real.exp (-z)) / (2 * Real.sqrt (Real.log (1 + Real.exp z))) ≤ 1 / 2) ∧
+(∀ x : ℝ, x ≠ 20 → HasDerivAt (fun t => Ops.softplus t) (Ops.softplusVjp 1 x) x ∧
+    HasDerivAt (fun t => Ops.sqrtSoftplus t) (Ops.sqrtSoftplusVjp 1 x) x) ∧
+  (∀ dy x : ℝ, |Ops.softplusVjp dy x| ≤ |dy| ∧ |Ops.sqrtSoftplusVjp dy x| ≤ |dy| / 2) ∧
   ∀ (n : ℕ) (dy x : Fin n → ℝ),
-    ∑ i, (dy i * (1 / (1 + Real.exp (-x i)))) ^ 2 ≤ ∑ i, dy i ^ 2 ∧
-    ∑ i, (dy i * (1 / (1 + Real.exp (-x i)) / (2 * Real.sqrt (Real.log (1 + Real.exp (x i)))))) ^ 2
-      ≤ (1 / 2) ^ 2 * ∑ i, dy i ^ 2
+    Ops.meanSquare n (fun i => Ops.softplusVjp (dy i) (x i)) ≤ Ops.meanSquare n dy ∧
+    Ops.meanSquare n (fun i => Ops.sqrtSoftplusVjp (dy i) (x i)) ≤ (1 / 2) ^ 2 * Ops.meanSquare n dy
 """,
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
@@ -342,7 +357,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 
 # the attainment bookkeeping of the terms the grouped / route rules and the softplus activations return
 # (`positivity.ATTAINS`, merged by `claims/__init__.py`)
-_LIPSCHITZ = "upper_only: Lipschitz bound; attained where the derivative is bounded below on the input's range"
+_LIPSCHITZ = ("upper_only: Lipschitz bound (softplus: up to its threshold floor, ignored by the reading); "
+              "attained where the derivative is bounded below on the input's range")
 _DERIVATIVE = "upper_only: derivative bound; attained where the derivative is bounded below on the input's range"
 _SPARSE_GROWN = ("upper_only: grown part acting on a gradient supported on the routed members: the aligned sum over "
                  "the active members (sparse_aligned_sum, attained by equal entries) is a training statement "

@@ -258,8 +258,8 @@ STEP: tuple[Open, ...] = (
           "Upper (softplus, sqrt_softplus: ACT_SOFTPLUS_LIPSCHITZ; the others ACT_LIPSCHITZ): |φ(x + Δ) − φ(x)| ≤ "
           "c|Δ| entrywise with c = 1 (identity, relu, relu6, tanh, sin, softplus), 1/6 (hardsigmoid), 3/2 "
           "(hardswish, silu), 5/4 (gelu), |g_min|/4 (bounded_decay; 5/4 at the shipped g_min = −5), 7/4 "
-          "(gelu_tanh), 1/4 (sigmoid), 1/2 (sqrt_softplus), so E dmom_k(Δout) ≤ c^k E dmom_k(Δ): (c^k hi_Δ, "
-          "N0_Δ). Lower under the floor: lo = ℓ^k lo_Δ; else none (relu annihilates a change on its zero side).",
+          "(gelu_tanh), 1/4 (sigmoid), 1/2 (sqrt_softplus) (softplus, sqrt_softplus: plus the executed threshold's "
+          "floor τ ≤ 2.1e-9), so E dmom_k(Δout) ≤ c^k E dmom_k(Δ) (+ the floor's terms): (c^k hi_Δ, N0_Δ). Lower under the floor: lo = ℓ^k lo_Δ; else none (relu annihilates a change on its zero side).",
           "ACT_LIPSCHITZ ACT_SOFTPLUS_LIPSCHITZ", needs="as_bound"),
     _step("keymask_step_lower", "keymask",
           f"{STEP_INPUT}; the visible set V the same at init and at step t; the change's per-entry moments equal "
