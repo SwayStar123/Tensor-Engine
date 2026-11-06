@@ -134,8 +134,14 @@ def _range_claims() -> tuple[str, ...]:
     return tuple(dict.fromkeys(c for a in ACTIVATIONS.values() if a.on_range is not None for c in a.range_claims()))
 
 
+def _floor_claims() -> tuple[str, ...]:
+    """The claims of every floored activation, which its input premise cites (`Activation.range_claims`)."""
+    from tensor_engine.activations import ACTIVATIONS
+    return tuple(dict.fromkeys(c for a in ACTIVATIONS.values() if a.floored for c in a.range_claims()))
+
+
 # `Stated(...)` sites whose linked claims the call computes: site -> the claims it can link, read from the registry
-COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims}
+COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions.positive_input_floor": _floor_claims}
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
@@ -150,7 +156,12 @@ ASSUMPTION_DISPOSITIONS = {
                               "step stays O(1) as b2 moves (false for a spike after zeros); proved for b1 = b2",
     "bounded input range at " + PREFIX_MARK: ("structural, derived from the graph (`primitives.base.entry_tail`): an "
                                               "on-range activation's input lies a.s. in an O(1) range, M not derived "
-                                              "(its claims and AbsInt's act_range are proved under it)"),
+                                              "by the derivation (the Lipschitz certificate reports it, "
+                                              "`lipschitz.certify`; its claims and AbsInt's act_range are proved "
+                                              "under it)"),
+    "positive input floor at " + PREFIX_MARK: ("structural, derived from the graph (`primitives.base.entry_floor`): a "
+                                               "floored activation's input is a.s. at least a positive constant m, m "
+                                               "not derived (its claims are proved on [m, inf))"),
     "sub-Gaussian input at " + PREFIX_MARK: ("conditional modelling assumption, not proved: an on-range activation of "
                                              "an input the graph derives sub-Gaussian at init but does not bound, read "
                                              "in expectation; typical values reach it only past width ~e^(2v), "
@@ -534,6 +545,7 @@ RESEARCH_AREA_REASONS = {
     "AdamNet": "Tensor Programs limits of Adam-trained networks (generic IR), not a shipped rule",
     "TransformerAdam": "the pre-norm transformer's limit and feature learning at the engine's exponents, not a shipped rule",
     "Positivity": "nondegeneracy research, not an exponent computation",
+    "ActMoments": "the AbsInt witnesses' Gaussian lower moments, which ATTAINS cites (nondegeneracy, not an exponent computation)",
     "PositionPairing": "first-step pairing research for gradients summed over positions; not yet consumed by the certificates (P0.3)",
     "ShiftExp": "coefficient-certificate expectation lemmas; certificate-to-runtime attribution is tracked in P0.8.4(c)",
     "Pairing": "update-pairing research, not a shipped rule",

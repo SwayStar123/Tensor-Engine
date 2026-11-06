@@ -21,7 +21,7 @@ def rms_norm_output_scaling : Prop :=
     (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
 /-- RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) with an arbitrary, non-uniform gain g and any input x with ms = mean_j x_j^2 > 0: mean_i out_i^2 = (sum_i g_i^2 w_i) ms / (ms + eps) with the convex weights w_i = x_i^2 / sum_j x_j^2 (they sum to 1). Hence lo ms/(ms+eps) <= mean_i out_i^2 <= hi ms/(ms+eps) whenever lo <= g_i^2 <= hi for all i. Deterministic. Reading for the rule, which uses the gain's entry scale (its exponent) as the output's scale: exact when the gain entries share one scale (all g_i^2 within constants of N^(2 gain): the output's mean square is then within the same constants of N^(2 gain)), an upper bound by the largest entry otherwise, and a mean over the entries weighted by x_i^2 (not the plain RMS of g) when the gain is non-uniform and x is not flat: a gain with a few large entries on small-|x_i| coordinates has output RMS far below its own RMS. The uniform case is `rms_norm_output`. The exponent reading is conditional on ms >> eps, as there.
-    Used by: rules._norm_output (norm with a learned gain: the rule reads the gain's entry scale). -/
+    Used by: primitives.norm.Norm (norm with a learned gain: the rule reads the gain's entry scale). -/
 def rms_norm_output_nonuniform_identity : Prop :=
   ∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x →
     Ops.meanSquare n (Ops.rmsnormGain eps g x)

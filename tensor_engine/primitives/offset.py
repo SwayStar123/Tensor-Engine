@@ -8,8 +8,8 @@ from ..capture import shifted
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..rulelang import DX, G, ONE_, X, claim, present
-from .base import (KEPT, MASKED, RELEASED, Dependence, PositionMap, Primitive, Sums, every_entry, loaded_table_stated,
-                   loaded_table_tail, own_first)
+from .base import (KEPT, MASKED, POSITIVE, RELEASED, Dependence, PositionMap, Primitive, Sums, every_entry,
+                   loaded_table_stated, loaded_table_tail, own_first)
 from .dependence import pointwise
 
 
@@ -48,6 +48,12 @@ class Offset(Primitive):
 
     stated = loaded_table_stated
     entry_tail = loaded_table_tail
+
+    def entry_floor(self, op, floors):
+        # x + c >= c > 0 for a nonnegative x and a recorded positive constant c (var + eps)
+        value = op.attrs.get("value")
+        positive = isinstance(value, (int, float)) and value > 0 and not op.has_factor
+        return POSITIVE if positive and floors[0] is not None else None
 
     def equivariant_at(self, op):
         return "table" not in op.attrs      # a table may differ between slices

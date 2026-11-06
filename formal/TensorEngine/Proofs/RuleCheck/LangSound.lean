@@ -520,7 +520,7 @@ def actForwardCases : Cases :=
 theorem actForwardCases_alts : Cases.All ActAlt actForwardCases := by
   simp [actForwardCases, Gen.act, Cases.All, ActAlt, Claims.BOUNDED_DECAY_FORWARD, Claims.ACT_BOUNDED_FORWARD,
     Claims.ACT_HARDSIGMOID_FORWARD, Claims.ACT_RELU_FORWARD, Claims.ACT_SIGMOID_FORWARD, Claims.ACT_SOFTPLUS_FORWARD,
-    Claims.ACT_ABS_FORWARD, Claims.ACT_EXP_FORWARD]
+    Claims.ACT_ABS_FORWARD, Claims.ACT_EXP_FORWARD, Claims.ACT_LEAKY_RELU_FORWARD, Claims.ACT_SQRT_FORWARD]
 
 theorem act_forward_shape : Gen.act.forward
     = .seq (.ite (.strIn (.var .fn) actBoundedFns) (.regime (.input 0) .unit true) .none) (.case (.var .fn) actForwardCases) :=

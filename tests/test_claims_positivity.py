@@ -33,6 +33,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              OFFSET_LOWER,
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.graph import total_size
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
@@ -456,6 +457,13 @@ def _structural() -> Graph:
     return g
 
 
+def _behind(fn: str, first: str) -> Graph:
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W"), first, "t")
+    g.loss(g.linear(g.act(h, fn, "f"), g.dim("out"), "Wout"))
+    return g
+
+
 def _l2_gained() -> Graph:
     g = Graph()
     d = g.dim("d", width=1)
@@ -482,6 +490,10 @@ GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised 
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
 GRAPHS.append(lambda: pretrained(score_bias_graph(), {"embed"}))          # a pretrained score bias
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
+# every registry activation (an on-range one behind a tanh, a floored one behind the decay gate)
+GRAPHS += [lambda fn=fn: M.mlp(2, fn) for fn, a in ACTIVATIONS.items() if a.on_range is None and not a.floored]
+GRAPHS += [lambda fn=fn: _behind(fn, "tanh") for fn, a in ACTIVATIONS.items() if a.on_range is not None]
+GRAPHS += [lambda fn=fn: _behind(fn, "bounded_decay") for fn, a in ACTIVATIONS.items() if a.floored]
 
 
 @pytest.mark.slow

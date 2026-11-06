@@ -113,6 +113,13 @@ def test_activation_constants_hold_on_a_grid(name):
     """sup |phi'| (by divided differences on a fine grid) is at most the declared constant and within 1e-4 of it; the
     magnitude bound holds. An activation bounded only on a range: both on several ranges |x| <= m, within 1e-3."""
     act, phi = ACTIVATIONS[name], numpy_functions()[name]
+    if act.floored:          # on x >= m: slope at most 1 / (2 sqrt m), attained at m; value at least sqrt m
+        for m in (0.5, 1.0, 3.0):
+            x = np.linspace(m, 40, 800001)
+            slopes = np.abs(np.diff(phi(x)) / np.diff(x))
+            assert 1 / (2 * math.sqrt(m)) * (1 - 1e-3) <= slopes.max() <= 1 / (2 * math.sqrt(m)) * TOL
+            assert phi(x).min() >= math.sqrt(m)
+        return
     x = np.linspace(-40, 40, 800001)
     y = phi(x)
     slopes = np.abs(np.diff(y) / np.diff(x))
@@ -222,12 +229,13 @@ def conv_net():
 
 
 def acts_graph():
-    """Every activation through one act op, summed."""
+    """Every activation with a Lipschitz rule (not a floored one: `test_floored_sqrt_has_no_certificate`) through one
+    act op, summed."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
     y = h
-    for fn in ACTIVATIONS:
+    for fn in (fn for fn, a in ACTIVATIONS.items() if not a.floored):
         y = g.add(y, g.act(h, fn, f"act_{fn}"), f"sum_{fn}")
     g.loss(g.linear(y, g.dim("out"), "W_out"))
     return g
@@ -238,6 +246,31 @@ def test_acts_graph_exp_rests_on_bounded_data():
     premises = {s for s in derive(acts_graph()).stated
                 if s.name.startswith(("bounded input range", "sub-Gaussian input", "bounded data"))}
     assert premises == {subgaussian_input("act_exp", "exp", ACTIVATIONS["exp"].range_claims()), bounded_data("x")}
+
+
+def test_floored_sqrt_has_no_certificate():
+    """sqrt's Lipschitz constant 1 / (2 sqrt m) needs its input's floor m, which the certificate does not track: its
+    certificate is unbounded, with that reason."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    s = g.act(g.offset(g.mul(h, h, "sq"), "one", value=1.0), "sqrt", "s")
+    g.loss(g.linear(s, g.dim("out"), "W_out"))
+    ((_, out),) = L.certify(build(g), SEQ).outputs.items()
+    assert not out.size.bounded and any("sqrt's constant 1 / (2 sqrt m)" in r for r in out.size.reasons)
+
+
+def test_exp_input_range_is_derived_from_the_certificate():
+    """exp's range M (`Certificate.ranges`) is its input's max-norm bound: exactly tanh's cap 1 behind a tanh, whatever
+    the weights (every symbol infinite), and in the weight and data symbols behind a linear map of dense data."""
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in"), "tanh", "t")
+    g.loss(g.linear(g.act(h, "exp", "e"), g.dim("out"), "W_out"))
+    capped = L.certify(build(g), SEQ)
+    behind_data = L.certify(build(acts_graph()), SEQ)
+    assert set(capped.ranges) == {"e"} and set(behind_data.ranges) == {"act_exp"}
+    every_symbol = dict.fromkeys(capped.ranges["e"].symbols() | behind_data.ranges["act_exp"].symbols(), math.inf)
+    assert capped.ranges["e"].evaluate(every_symbol) == 1.0
+    assert behind_data.ranges["act_exp"].evaluate(every_symbol) == math.inf
 
 
 def position_reductions():
@@ -640,7 +673,8 @@ def _delta(op, ctx):
 # branch. The branches with an unbounded rule (route k < N or normalised weights, top-k key masks, batch statistics, a
 # grouped convolution, ...) are in UNBOUNDED.
 VARIANTS = {
-    "act": (lambda op, ctx: op.attrs["fn"], set(ACTIVATIONS)),
+    # a floored activation (sqrt) has no finite rule: `test_floored_sqrt_has_no_certificate`
+    "act": (lambda op, ctx: op.attrs["fn"], {fn for fn, a in ACTIVATIONS.items() if not a.floored}),
     "bias": (_flags("channel_axis", "param_slice"), {"plain", "channel_axis", "param_slice"}),
     "concat": (lambda op, ctx: op.attrs["along"], {"features", "positions"}),
     "delta_rule": (_delta, {"beta+decay erase=True", " erase=True", "beta erase=False", "+decay erase=False",

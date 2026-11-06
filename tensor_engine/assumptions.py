@@ -486,10 +486,27 @@ def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         f"bounded input range at {op}",
         f"{op} is {fn}, an activation Lipschitz and bounded only on a bounded input range (`Activation.on_range`). Its "
         "input's producers bound every entry (`primitives.base.entry_tail`: e.g. a capped activation upstream, a "
-        "recorded fixed table, a one-hot input), so |x| <= M almost surely with M = O(1) along every scaling axis (M's "
-        "value is not derived). There |phi| and |phi'| are at most on_range(M) = O(1) (exp: e^M, and at least e^-M), "
+        "recorded fixed table, a one-hot input), so |x| <= M almost surely with M = O(1) along every scaling axis. M is "
+        "the input's max-norm bound in the Lipschitz certificate (`lipschitz.certify`, its `ranges`, at a shape): a "
+        "constant where caps bound the input (1 after a tanh), else in the weights' and data's magnitudes; the "
+        "derivation does not read its value. There |phi| and |phi'| are at most on_range(M) = O(1) (exp: e^M, and at "
+        "least e^-M), "
         f"so its output, change and gradient are as its claims state on that range ({', '.join(claims)}), and its "
         "Lipschitz certificate is on_range(M) at the input's max-norm bound.",
+        consequence=claims)
+
+
+def positive_input_floor(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
+    """A floored activation's input (`Activation.floored`) whose entries the graph bounds below by a positive constant
+    (`primitives.base.entry_floor`); ``claims``: its forward, Lipschitz and backward claims."""
+    return Stated(
+        f"positive input floor at {op}",
+        f"{op} is {fn}, an activation Lipschitz and bounded below only on inputs at least a positive constant m "
+        "(`Activation.floored`: sqrt's derivative 1 / (2 sqrt x) blows up at 0). Its input's producers floor every "
+        "entry at every size and step (`primitives.base.entry_floor`: e.g. a nonnegative value plus a recorded "
+        "positive constant, var + eps, or a strictly positive activation of a bounded input), so x >= m almost surely "
+        "with m > 0 fixed by the graph (its value is not derived: the Lipschitz certificate leaves sqrt unbounded). "
+        f"There its output, change and gradient are as its claims state ({', '.join(claims)}).",
         consequence=claims)
 
 

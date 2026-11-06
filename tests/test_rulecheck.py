@@ -61,8 +61,9 @@ NOT_EXPONENT_READS = {
 # The registered activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md P0.8.1),
 # not a silent one; a new primitive must be added to the model, a new activation to the model or this list
 # (test_every_kind_is_modelled).
-MODELLED_ACTIVATIONS = {"abs", "bounded_decay", "exp", "gelu", "hardsigmoid", "hardswish", "identity", "relu", "relu6",
-                        "gelu_tanh", "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"}
+MODELLED_ACTIVATIONS = {"abs", "bounded_decay", "exp", "gelu", "hardsigmoid", "hardswish", "identity", "leaky_relu",
+                        "relu", "relu6", "gelu_tanh", "sigmoid", "silu", "sin", "softplus", "sqrt", "sqrt_softplus",
+                        "tanh"}
 NOT_YET_MODELLED_ACTIVATIONS = set()
 
 # Frontier optimizer-calculus features checked before their outputs enter the rule-model corpus. ScoreClip is an

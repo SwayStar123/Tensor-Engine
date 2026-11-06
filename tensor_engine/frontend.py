@@ -67,7 +67,7 @@ class ProbedEffectivePositions:
     cross_use_gradient_energy: tuple[float, ...]
 
 from . import torch_ops as ops
-from .activations import ACTIVATIONS, resolve, traced_formulas, traced_modules, traced_shifted
+from .activations import ACTIVATIONS, member, resolve, traced_formulas, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
 from .errors import FrontendError
 from .exponents import ONE, Mono
@@ -299,8 +299,8 @@ GATHERED_USE = ("a parameter table read at a fixed index table (e.g. relative-po
 GATHERED_MAP = ("an op on a parameter table read at a fixed index table must copy its entries or fill fixed values "
                 "(a layout change, a mask fill)")
 FRACTIONAL_POWER = ("a non-integer or negative power is finite and Lipschitz only on an input bounded away from 0 (a "
-                    "non-integer one is NaN below 0, sqrt's derivative blows up at 0, a negative power is unbounded "
-                    "near it), and the engine derives no input's sign or distance from 0 (not even sqrt(x * x + 1)'s)")
+                    "non-integer one is NaN below 0, a negative power is unbounded near it); only sqrt has a rule (on "
+                    "a floored input, `activations.ACTIVATIONS['sqrt']`): write x ** 0.5 as torch.sqrt(x)")
 # a learned linear map over positions (MLP-Mixer's token mixing) would need its own primitive: positions are implicit
 TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
                 "not have")
@@ -2140,12 +2140,18 @@ def _parameter_matmuls_as_linear(gm: fx.GraphModule) -> None:
     gm.recompile()
 
 
-def _activation(node, names: Mapping[tuple, str], options: tuple) -> str:
-    """The registry activation a call with these non-default options (``inplace`` aside) executes: another option
+def _activation(node, names: Mapping[tuple, str], options: tuple) -> tuple[str, dict]:
+    """(registry activation, parameter values) a call with these non-default options (``inplace`` aside) executes: a
+    family's parameter (leaky_relu's ``negative_slope``) selects its member (`activations.member`); another option
     (softplus's beta) is a different function than any registry entry."""
-    if options not in names:
+    parameters = {p.option for p in (ACTIVATIONS[name].parameter for name in names.values()) if p is not None}
+    rest = tuple(o for o in options if o[0] not in parameters)
+    if rest not in names:
         raise FrontendError(f"{node.name}: activation options {dict(options)} select no registry activation")
-    return names[options]
+    try:
+        return member(names[rest], dict(o for o in options if o[0] in parameters))
+    except ValueError as e:
+        raise FrontendError(f"{node.name}: {e}") from None
 
 
 def _rms_statistic(node, record):
@@ -4284,8 +4290,8 @@ class _Builder:
             default = vars(type(mod)())
             options = tuple(sorted((key, value) for key, value in vars(mod).items() if not key.startswith("_")
                                    and key not in ("training", "inplace") and value != default[key]))
-            return replace(x, tensor=self.g.act(x.tensor, _activation(n, ACTIVATION_MODULES[type(mod)], options),
-                                                n.name))
+            fn, params = _activation(n, ACTIVATION_MODULES[type(mod)], options)
+            return replace(x, tensor=self.g.act(x.tensor, fn, n.name, **params))
         if isinstance(mod, nn.Dropout):
             rates = [m[path].p for m in self.modules]
             return PRIMITIVES["dropout"].dropped(self, n, x, rates, [m[path].training for m in self.modules],
@@ -4791,7 +4797,8 @@ class _Builder:
             options = tuple(sorted((key, value) for key, value in bound.items() if key not in (first, "inplace", "out")
                                    and value != signature.parameters[key].default))
             x = self.val(bound[first])
-            return replace(x, tensor=self.g.act(x.tensor, _activation(n1, ACTIVATION_FUNCTIONS[t], options), n1.name))
+            fn, params = _activation(n1, ACTIVATION_FUNCTIONS[t], options)
+            return replace(x, tensor=self.g.act(x.tensor, fn, n1.name, **params))
         if n1.op == "call_method" and t in ACTIVATION_METHODS:
             return replace(args[0], tensor=self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name))
         if n1.op == "call_method" and t in IDENTITY_METHODS:
@@ -4832,8 +4839,8 @@ class _Builder:
                                 "O(1)-preserving map of an O(1) input); not supported")
         if t in (torch.pow, operator.pow, torch.square) or t in ("pow", "square"):
             return self.power(n1, args)
-        if t in (torch.sqrt, torch.rsqrt) or t in ("sqrt", "rsqrt"):
-            raise FrontendError(f"{n1.name}: {op_key(n1)} of a computed tensor has no scale rule: {FRACTIONAL_POWER} "
+        if t is torch.rsqrt or t == "rsqrt":
+            raise FrontendError(f"{n1.name}: rsqrt of a computed tensor has no scale rule: {FRACTIONAL_POWER} "
                                 "(a hand-written RMS norm x * rsqrt(mean(x ** 2) + eps) traces as F.rms_norm)")
         if t is torch.lerp:
             return self.lerp(n1, args)

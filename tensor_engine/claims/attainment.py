@@ -87,11 +87,11 @@ def role_matches(row, role: str, folded_inputs: bool = True) -> bool:
 
 
 def entries(table: dict, row, direction: str, ref: ClaimRef) -> list[tuple[str, str]]:
-    """Return the table entries for one cited claim term that match its row role."""
+    """The table entries for one cited claim term that match its row role (none matching: the row is uncited)."""
     prefix = (row.op_kind, direction, ref.claim, ref.term)
     keys = [key for key in table if key[:4] == prefix]
     matching = [key for key in keys if len(key) < 5 or role_matches(row, key[4])]
-    return [gated(key, table[key], lambda: row.holds) for key in (matching or keys)]
+    return [gated(key, table[key], lambda: row.holds) for key in matching]
 
 
 def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]]) -> tuple[str, str]:

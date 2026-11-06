@@ -96,8 +96,7 @@ def _fails(reason):
     ("token_gate", "mul"),
     pytest.param("buffer_product", "mul",
                  marks=_fails("GA2-F-10 (rank 4): a growing fixed table is accepted added but refused multiplied")),
-    pytest.param("leaky_relu", "act",
-                 marks=_fails("GA2-F-12 (overlaps task 80): an elementwise map is recognised only if listed")),
+    ("leaky_relu", "act"),        # GA2-F-12's demonstration: leaky_relu is a registry family (task 80)
 ])
 def test_variation_traces_to_its_op(how, kind):
     """Each variation of the hidden state traces to its op kind (values come from the graph-equals-model check)."""

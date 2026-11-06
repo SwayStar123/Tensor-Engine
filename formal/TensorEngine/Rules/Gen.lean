@@ -9,12 +9,16 @@ import TensorEngine.Rules.Claims.ActExpBackward
 import TensorEngine.Rules.Claims.ActExpForward
 import TensorEngine.Rules.Claims.ActExpLipschitz
 import TensorEngine.Rules.Claims.ActHardsigmoidForward
+import TensorEngine.Rules.Claims.ActLeakyReluForward
 import TensorEngine.Rules.Claims.ActLipschitz
 import TensorEngine.Rules.Claims.ActReluForward
 import TensorEngine.Rules.Claims.ActSigmoidForward
 import TensorEngine.Rules.Claims.ActSoftplusBackward
 import TensorEngine.Rules.Claims.ActSoftplusForward
 import TensorEngine.Rules.Claims.ActSoftplusLipschitz
+import TensorEngine.Rules.Claims.ActSqrtBackward
+import TensorEngine.Rules.Claims.ActSqrtForward
+import TensorEngine.Rules.Claims.ActSqrtLipschitz
 import TensorEngine.Rules.Claims.AddBackward
 import TensorEngine.Rules.Claims.AddBound
 import TensorEngine.Rules.Claims.AddForward
@@ -470,9 +474,9 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `act` -/
 @[simp] def act : RuleSet where
-  forward := (.seq (.ite (.strIn (.var .fn) ["bounded_decay", "exp", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"]) (.regime (.input 0) .unit true) .none) (.case (.var .fn) (.cons ["abs"] (.claim Claims.ACT_ABS_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["bounded_decay"] (.claim Claims.BOUNDED_DECAY_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["exp"] (.claim Claims.ACT_EXP_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["gelu", "hardswish", "relu6", "silu", "tanh"] (.claim Claims.ACT_BOUNDED_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["gelu_tanh", "identity", "sin"] (.input 0) (.cons ["hardsigmoid"] (.claim Claims.ACT_HARDSIGMOID_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["relu"] (.claim Claims.ACT_RELU_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["sigmoid"] (.claim Claims.ACT_SIGMOID_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_FORWARD (.cons "x" (.input 0) .nil) false) .nil)))))))))))
-  delta := (.seq (.ite (.strIn (.var .fn) ["bounded_decay", "exp", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"]) (.ite (.absent (.change 0)) .none (.require (.change 0) .unit)) .none) (.case (.var .fn) (.cons ["abs", "bounded_decay", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "identity", "relu", "relu6", "sigmoid", "silu", "sin", "tanh"] (.claim Claims.ACT_LIPSCHITZ (.cons "dx" (.change 0) .nil) true) (.cons ["exp"] (.claim Claims.ACT_EXP_LIPSCHITZ (.cons "dx" (.change 0) .nil) true) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_LIPSCHITZ (.cons "dx" (.change 0) .nil) true) .nil)))))
-  backward := .inputs [(.case (.var .fn) (.cons ["abs", "bounded_decay", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "identity", "relu", "relu6", "sigmoid", "silu", "sin", "tanh"] (.claim Claims.ACT_BACKWARD (.cons "g" (.var .grad) .nil) false) (.cons ["exp"] (.claim Claims.ACT_EXP_BACKWARD (.cons "g" (.var .grad) .nil) false) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_BACKWARD (.cons "g" (.var .grad) .nil) false) .nil))))]
+  forward := (.seq (.ite (.strIn (.var .fn) ["bounded_decay", "exp", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt", "sqrt_softplus", "tanh"]) (.regime (.input 0) .unit true) .none) (.case (.var .fn) (.cons ["abs"] (.claim Claims.ACT_ABS_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["bounded_decay"] (.claim Claims.BOUNDED_DECAY_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["exp"] (.claim Claims.ACT_EXP_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["gelu", "hardswish", "relu6", "silu", "tanh"] (.claim Claims.ACT_BOUNDED_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["gelu_tanh", "identity", "sin"] (.input 0) (.cons ["hardsigmoid"] (.claim Claims.ACT_HARDSIGMOID_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["leaky_relu"] (.claim Claims.ACT_LEAKY_RELU_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["relu"] (.claim Claims.ACT_RELU_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["sigmoid"] (.claim Claims.ACT_SIGMOID_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["sqrt"] (.claim Claims.ACT_SQRT_FORWARD (.cons "x" (.input 0) .nil) false) .nil)))))))))))))
+  delta := (.seq (.ite (.strIn (.var .fn) ["bounded_decay", "exp", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt", "sqrt_softplus", "tanh"]) (.ite (.absent (.change 0)) .none (.require (.change 0) .unit)) .none) (.case (.var .fn) (.cons ["abs", "bounded_decay", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "identity", "leaky_relu", "relu", "relu6", "sigmoid", "silu", "sin", "tanh"] (.claim Claims.ACT_LIPSCHITZ (.cons "dx" (.change 0) .nil) true) (.cons ["exp"] (.claim Claims.ACT_EXP_LIPSCHITZ (.cons "dx" (.change 0) .nil) true) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_LIPSCHITZ (.cons "dx" (.change 0) .nil) true) (.cons ["sqrt"] (.claim Claims.ACT_SQRT_LIPSCHITZ (.cons "dx" (.change 0) .nil) true) .nil))))))
+  backward := .inputs [(.case (.var .fn) (.cons ["abs", "bounded_decay", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "identity", "leaky_relu", "relu", "relu6", "sigmoid", "silu", "sin", "tanh"] (.claim Claims.ACT_BACKWARD (.cons "g" (.var .grad) .nil) false) (.cons ["exp"] (.claim Claims.ACT_EXP_BACKWARD (.cons "g" (.var .grad) .nil) false) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_BACKWARD (.cons "g" (.var .grad) .nil) false) (.cons ["sqrt"] (.claim Claims.ACT_SQRT_BACKWARD (.cons "g" (.var .grad) .nil) false) .nil)))))]
   paramActivation := none
 
 /-- `add` -/

@@ -8,7 +8,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.OpsReal.ElementwiseVjp
+import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.OpsReal.GeluTanh
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseClaims
@@ -130,43 +130,6 @@ theorem act_backward_scaling_holds : act_backward_scaling := by
   simp only [rpow_sq_eq hN]
   congr 2; ring
 
-theorem act_backward_identity_holds : act_backward_identity := by
-  intro n dy x
-  refine ⟨?_, ?_, ?_, ?_, Gelu.backward n dy x, ?_⟩
-  · simpa using meanSquare_le_mul (fun i => Ops.reluVjp (dy i) (x i)) dy 1 fun i => by
-      simp only [reluVjp_real]
-      split_ifs <;> nlinarith [sq_nonneg (dy i)]
-  · simpa using meanSquare_le_mul (fun i => Ops.tanhVjp (dy i) (x i)) dy 1 fun i => by
-      simp only [tanhVjp_real]
-      have h := Real.tanh_sq_lt_one (x i)   -- tanh^2 < 1
-      have h0 := sq_nonneg (Real.tanh (x i))
-      nlinarith [sq_nonneg (dy i), mul_nonneg (sq_nonneg (dy i)) h0, mul_nonneg (sq_nonneg (dy i)) (sq_nonneg (Real.tanh (x i) ^ 2))]
-  · refine meanSquare_le_mul (fun i => Ops.sigmoidVjp (dy i) (x i)) dy ((1 / 4) ^ 2) fun i => ?_
-    simp only [sigmoidVjp_real]
-    have h0 := Real.sigmoid_pos (x i)
-    have h1 := Real.sigmoid_lt_one (x i)
-    have hq0 : 0 ≤ (1 - Real.sigmoid (x i)) * Real.sigmoid (x i) := by nlinarith
-    have hq1 : (1 - Real.sigmoid (x i)) * Real.sigmoid (x i) ≤ 1 / 4 := by
-      nlinarith [sq_nonneg (Real.sigmoid (x i) - 1 / 2)]
-    have hsq : ((1 - Real.sigmoid (x i)) * Real.sigmoid (x i)) ^ 2 ≤ (1 / 4) ^ 2 :=
-      pow_le_pow_left₀ hq0 hq1 2
-    calc (dy i * (1 - Real.sigmoid (x i)) * Real.sigmoid (x i)) ^ 2
-        = dy i ^ 2 * ((1 - Real.sigmoid (x i)) * Real.sigmoid (x i)) ^ 2 := by ring
-      _ ≤ dy i ^ 2 * (1 / 4) ^ 2 := mul_le_mul_of_nonneg_left hsq (sq_nonneg _)
-      _ = (1 / 4) ^ 2 * dy i ^ 2 := by ring
-  · refine meanSquare_le_mul (fun i => Ops.siluVjp (dy i) (x i)) dy ((3 / 2) ^ 2) fun i => ?_
-    simp only [siluVjp_real]
-    have hsq : (Real.sigmoid (x i) * (1 + x i * (1 - Real.sigmoid (x i)))) ^ 2 ≤ (3 / 2) ^ 2 := by
-      have := pow_le_pow_left₀ (abs_nonneg _) (silu_deriv_abs_le (x i)) 2
-      rwa [sq_abs] at this
-    calc (dy i * Real.sigmoid (x i) * (1 + x i * (1 - Real.sigmoid (x i)))) ^ 2
-        = dy i ^ 2 * (Real.sigmoid (x i) * (1 + x i * (1 - Real.sigmoid (x i)))) ^ 2 := by ring
-      _ ≤ dy i ^ 2 * (3 / 2) ^ 2 := mul_le_mul_of_nonneg_left hsq (sq_nonneg _)
-      _ = (3 / 2) ^ 2 * dy i ^ 2 := by ring
-  · simpa using meanSquare_le_mul (fun i => Ops.absVjp (dy i) (x i)) dy 1 fun i => by
-      rcases Real.sign_apply_eq (x i) with h | h | h <;> simp [absVjp_real, h]
-      positivity
-
 /-! ### Lipschitz bounds of the activations (the forward change) -/
 
 theorem act_lipschitz_scaling_holds : act_lipschitz_scaling := by
@@ -237,8 +200,40 @@ private lemma abs_mul_one_sub_tanh_sq_le (u : ℝ) : |u| * (1 - Real.tanh u ^ 2)
   rw [hsq, mul_one_div, div_le_iff₀ (by positivity)]
   nlinarith [sq_abs u, sq_abs (Real.sinh u), abs_nonneg u, sq_nonneg (|u| - 1), mul_self_le_mul_self (abs_nonneg u) hs]
 
-/-- tanh-approximated GELU is 7/4-Lipschitz: with u = beta (y + kappa y³), f' = (1 + tanh u) / 2 + (y/2)(1 - tanh² u)
-    beta (1 + 3 kappa y²), and |y| beta (1 + 3 kappa y²) <= 3 |u|, |u| (1 - tanh² u) <= 1/2. -/
+/-- The tanh GELU's derivative (1 + tanh u) / 2 + (y/2)(1 - tanh² u) c (1 + 3 k y²), u = c (y + k y³), c, k > 0, is at
+    most 7/4: |y| c (1 + 3 k y²) <= 3 |u| and |u| (1 - tanh² u) <= 1/2. -/
+private lemma geluTanh_deriv_abs_le {c k : ℝ} (hc0 : 0 < c) (hk0 : 0 < k) (y : ℝ) :
+    |(1 + Real.tanh (c * (y + k * (y * y * y)))) / 2 +
+      y / 2 * ((1 - Real.tanh (c * (y + k * (y * y * y))) ^ 2) * (c * (1 + k * (3 * y ^ 2))))| ≤ 7 / 4 := by
+  set u := c * (y + k * (y * y * y)) with hu
+  have hT := abs_mul_one_sub_tanh_sq_le u
+  have hT1 := Real.tanh_sq_lt_one u
+  have hT0 := sq_nonneg (Real.tanh u)
+  have htb : |1 + Real.tanh u| ≤ 2 := by
+    rw [abs_le]; constructor <;> nlinarith [abs_le.1 (Real.abs_tanh_lt_one u).le]
+  have hy : |y| * (c * (1 + k * (3 * y ^ 2))) ≤ 3 * |u| := by
+    have : |u| = |y| * (c * (1 + k * y ^ 2)) := by
+      have e : u = y * (c * (1 + k * y ^ 2)) := by rw [hu]; ring
+      rw [e, abs_mul, abs_of_pos (by positivity : 0 < c * (1 + k * y ^ 2))]
+    rw [this]
+    nlinarith [mul_nonneg (abs_nonneg y) hc0.le]
+  have h2 : |y / 2 * ((1 - Real.tanh u ^ 2) * (c * (1 + k * (3 * y ^ 2))))| ≤ 3 / 4 := by
+    rw [abs_mul, abs_mul, abs_of_nonneg (by linarith : 0 ≤ 1 - Real.tanh u ^ 2), abs_div,
+      abs_of_pos (by norm_num : (0 : ℝ) < 2), abs_of_pos (by positivity : 0 < c * (1 + k * (3 * y ^ 2)))]
+    have := mul_le_mul_of_nonneg_left hy (by linarith : 0 ≤ 1 - Real.tanh u ^ 2)
+    calc |y| / 2 * ((1 - Real.tanh u ^ 2) * (c * (1 + k * (3 * y ^ 2))))
+        = 1 / 2 * ((1 - Real.tanh u ^ 2) * (|y| * (c * (1 + k * (3 * y ^ 2))))) := by ring
+      _ ≤ 1 / 2 * ((1 - Real.tanh u ^ 2) * (3 * |u|)) := mul_le_mul_of_nonneg_left this (by norm_num)
+      _ = 3 / 2 * (|u| * (1 - Real.tanh u ^ 2)) := by ring
+      _ ≤ 3 / 4 := by linarith
+  calc _ ≤ |(1 + Real.tanh u) / 2| + _ := abs_add_le _ _
+    _ ≤ 1 + 3 / 4 := by
+      gcongr
+      rw [abs_div, abs_of_pos (by norm_num : (0 : ℝ) < 2)]
+      linarith
+    _ = 7 / 4 := by norm_num
+
+/-- tanh-approximated GELU is 7/4-Lipschitz (`geluTanh_deriv_abs_le`). -/
 private lemma geluTanh_lipschitz (a b : ℝ) : |Ops.geluTanh a - Ops.geluTanh b| ≤ 7 / 4 * |a - b| := by
   simp only [geluTanh_real]
   set c : ℝ := 7978845608028654 / 10000000000000000 with hc
@@ -248,7 +243,7 @@ private lemma geluTanh_lipschitz (a b : ℝ) : |Ops.geluTanh a - Ops.geluTanh b|
   refine abs_sub_le_of_deriv (f := fun y => y / 2 * (1 + Real.tanh (c * (y + k * (y * y * y)))))
     (f' := fun y => (1 + Real.tanh (c * (y + k * (y * y * y)))) / 2 +
       y / 2 * ((1 - Real.tanh (c * (y + k * (y * y * y))) ^ 2) * (c * (1 + k * (3 * y ^ 2))))) (fun y => ?_)
-    (fun y => ?_) a b
+    (geluTanh_deriv_abs_le hc0 hk0) a b
   · have hin : HasDerivAt (fun y : ℝ => c * (y + k * (y * y * y))) (c * (1 + k * (3 * y ^ 2))) y := by
       have h3 : HasDerivAt (fun y : ℝ => y * y * y) (3 * y ^ 2) y := by
         convert hasDerivAt_pow 3 y using 1
@@ -259,34 +254,6 @@ private lemma geluTanh_lipschitz (a b : ℝ) : |Ops.geluTanh a - Ops.geluTanh b|
     refine this.congr_deriv ?_
     simp only [Function.comp_def]
     ring
-  · set u := c * (y + k * (y * y * y)) with hu
-    have hT := abs_mul_one_sub_tanh_sq_le u
-    have hT1 := Real.tanh_sq_lt_one u
-    have hT0 := sq_nonneg (Real.tanh u)
-    have htb : |1 + Real.tanh u| ≤ 2 := by
-      rw [abs_le]; constructor <;> nlinarith [abs_le.1 (Real.abs_tanh_lt_one u).le]
-    have hy : |y| * (c * (1 + k * (3 * y ^ 2))) ≤ 3 * |u| := by
-      have : |u| = |y| * (c * (1 + k * y ^ 2)) := by
-        have e : u = y * (c * (1 + k * y ^ 2)) := by rw [hu]; ring
-        rw [e, abs_mul, abs_of_pos (by positivity : 0 < c * (1 + k * y ^ 2))]
-      rw [this]
-      nlinarith [mul_nonneg (abs_nonneg y) hc0.le]
-    have h2 : |y / 2 * ((1 - Real.tanh u ^ 2) * (c * (1 + k * (3 * y ^ 2))))| ≤ 3 / 4 := by
-      rw [abs_mul, abs_mul, abs_of_nonneg (by linarith : 0 ≤ 1 - Real.tanh u ^ 2), abs_div,
-        abs_of_pos (by norm_num : (0 : ℝ) < 2), abs_of_pos (by positivity : 0 < c * (1 + k * (3 * y ^ 2)))]
-      have := mul_le_mul_of_nonneg_left hy (by linarith : 0 ≤ 1 - Real.tanh u ^ 2)
-      calc |y| / 2 * ((1 - Real.tanh u ^ 2) * (c * (1 + k * (3 * y ^ 2))))
-          = 1 / 2 * ((1 - Real.tanh u ^ 2) * (|y| * (c * (1 + k * (3 * y ^ 2))))) := by ring
-        _ ≤ 1 / 2 * ((1 - Real.tanh u ^ 2) * (3 * |u|)) := mul_le_mul_of_nonneg_left this (by norm_num)
-        _ = 3 / 2 * (|u| * (1 - Real.tanh u ^ 2)) := by ring
-        _ ≤ 3 / 4 := by linarith
-    calc _ ≤ |(1 + Real.tanh u) / 2| + _ := abs_add_le _ _
-      _ ≤ 1 + 3 / 4 := by
-        gcongr
-        rw [abs_div, abs_of_pos (by norm_num : (0 : ℝ) < 2)]
-        linarith
-      _ = 7 / 4 := by norm_num
-
 /-- A Lipschitz constant c of an entrywise map gives ms(f(x + d) - f(x)) <= c^2 ms d. -/
 private lemma meanSquare_change_le {f : ℝ → ℝ} {c : ℝ} (h : ∀ a b, |f a - f b| ≤ c * |a - b|) (n : ℕ)
     (x d : Fin n → ℝ) : Ops.meanSquare n (fun i => f (x i + d i) - f (x i)) ≤ c ^ 2 * Ops.meanSquare n d :=
@@ -294,6 +261,22 @@ private lemma meanSquare_change_le {f : ℝ → ℝ} {c : ℝ} (h : ∀ a b, |f 
     have := h (x i + d i) (x i)
     rw [add_sub_cancel_left] at this
     exact abs_sub_sq_le this
+
+/-- Leaky ReLU at a slope s in [0, 1] is 1-Lipschitz (its slope is 1 or s). -/
+private lemma leakyRelu_lipschitz {s : ℝ} (h0 : 0 ≤ s) (h1 : s ≤ 1) (a b : ℝ) :
+    |Ops.leakyRelu s a - Ops.leakyRelu s b| ≤ 1 * |a - b| := by
+  have key : ∀ a b : ℝ, b ≤ a → 0 ≤ Ops.leakyRelu s a - Ops.leakyRelu s b ∧
+      Ops.leakyRelu s a - Ops.leakyRelu s b ≤ a - b := fun a b hab => by
+    simp only [leakyRelu_real]
+    split_ifs with ha hb hb <;> constructor <;> nlinarith
+  rw [one_mul]
+  rcases le_total b a with h | h
+  · obtain ⟨l, u⟩ := key a b h
+    rw [abs_of_nonneg l, abs_of_nonneg (by linarith)]
+    exact u
+  · obtain ⟨l, u⟩ := key b a h
+    rw [abs_sub_comm, abs_of_nonneg l, abs_sub_comm, abs_of_nonneg (by linarith)]
+    exact u
 
 theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
   intro n x d
@@ -339,12 +322,98 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
     by simpa using Gelu.lipschitz n x d,
     meanSquare_change_le (f := id) hid n x d, meanSquare_change_le (f := Ops.relu6) hrelu6 n x d,
     meanSquare_change_le (f := Ops.hardSigmoid) hhs n x d,
-    meanSquare_change_le (f := fun a => a * Ops.hardSigmoid a) hardswish_lipschitz n x d,
+    meanSquare_change_le (f := Ops.hardSwish) (fun a b => by simpa only [hardSwish_real] using hardswish_lipschitz a b)
+      n x d,
     meanSquare_change_le (f := Ops.geluTanh) geluTanh_lipschitz n x d,
     meanSquare_change_le (f := Ops.Scalar.sin) hsin n x d,
     meanSquare_change_le
       (f := fun a => min (Real.exp (-5 * Ops.sigmoid a)) (1 - (1 : ℝ) / 16777216)) hdecay n x d,
-    meanSquare_change_le (f := fun a => |a|) (fun a b => by simpa using abs_abs_sub_abs_le_abs_sub a b) n x d⟩
+    meanSquare_change_le (f := fun a => |a|) (fun a b => by simpa using abs_abs_sub_abs_le_abs_sub a b) n x d,
+    fun s h0 h1 => meanSquare_change_le (f := Ops.leakyRelu s) (leakyRelu_lipschitz h0 h1) n x d⟩
+
+/-! ### Backward maps: one pointwise derivative bound each -/
+
+/-- A pointwise bound vjp(dy, x)^2 <= c^2 dy^2 gives ms(vjp(dy, x)) <= c^2 ms(dy). -/
+private lemma vjp_meanSquare_le {f : ℝ → ℝ → ℝ} {c : ℝ} (h : ∀ dy x, f dy x ^ 2 ≤ c ^ 2 * dy ^ 2) (n : ℕ)
+    (dy x : Fin n → ℝ) : Ops.meanSquare n (fun i => f (dy i) (x i)) ≤ c ^ 2 * Ops.meanSquare n dy :=
+  meanSquare_le_mul _ dy (c ^ 2) fun i => h (dy i) (x i)
+
+/-- (dy a)^2 <= c^2 dy^2 from |a| <= c. -/
+private lemma mul_sq_le {dy a c : ℝ} (h : |a| ≤ c) : (dy * a) ^ 2 ≤ c ^ 2 * dy ^ 2 := by
+  rw [mul_pow, mul_comm]
+  rw [← sq_abs a]
+  exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (abs_nonneg a) h 2) (sq_nonneg dy)
+
+theorem act_backward_identity_holds : act_backward_identity := by
+  intro n dy x
+  refine ⟨vjp_meanSquare_le (fun dy x => by simp [identityVjp_real]) n dy x,
+    vjp_meanSquare_le (fun dy x => by simp only [reluVjp_real]; split_ifs <;> nlinarith [sq_nonneg dy]) n dy x,
+    vjp_meanSquare_le (fun dy x => by simp only [relu6Vjp_real]; split_ifs <;> nlinarith [sq_nonneg dy]) n dy x,
+    vjp_meanSquare_le (fun dy x => by
+      simp only [hardSigmoidVjp_real]
+      split_ifs
+      · exact mul_sq_le (by norm_num)
+      · nlinarith [sq_nonneg dy]) n dy x,
+    vjp_meanSquare_le (fun dy x => by
+      simp only [hardSwishVjp_real]
+      split_ifs with h1 h2
+      · exact mul_sq_le (abs_le.mpr ⟨by linarith, by linarith⟩)
+      · nlinarith [sq_nonneg dy]
+      · nlinarith [sq_nonneg dy]) n dy x,
+    vjp_meanSquare_le (fun dy x => by
+      simp only [tanhVjp_real]
+      exact mul_sq_le (abs_le.mpr ⟨by nlinarith [Real.tanh_sq_lt_one x], by nlinarith [sq_nonneg (Real.tanh x)]⟩))
+      n dy x,
+    Gelu.backward n dy x,
+    vjp_meanSquare_le (fun dy x => by
+      rw [geluTanhVjp_real]
+      refine mul_sq_le ((congrArg abs ?_).trans_le (geluTanh_deriv_abs_le (c := 7978845608028654 / 10000000000000000)
+        (k := 44715 / 1000000) (by norm_num) (by norm_num) x))
+      ring) n dy x,
+    vjp_meanSquare_le (fun dy x => by
+      rw [siluVjp_real, mul_assoc]
+      exact mul_sq_le (silu_deriv_abs_le x)) n dy x,
+    vjp_meanSquare_le (fun dy x => by
+      rw [sigmoidVjp_real, mul_assoc]
+      have h0 := Real.sigmoid_pos x
+      have h1 := Real.sigmoid_lt_one x
+      exact mul_sq_le (abs_le.mpr ⟨by nlinarith, by nlinarith [sq_nonneg (Real.sigmoid x - 1 / 2)]⟩)) n dy x,
+    vjp_meanSquare_le (fun dy x => by
+      rw [absVjp_real]
+      exact mul_sq_le (by rcases Real.sign_apply_eq x with h | h | h <;> simp [h])) n dy x,
+    vjp_meanSquare_le (fun dy x => by
+      rw [sinVjp_real]
+      exact mul_sq_le (Real.abs_cos_le_one x)) n dy x,
+    vjp_meanSquare_le (fun dy x => by
+      rw [boundedDecayVjp_real]
+      set g := if Real.exp (-5 * Real.sigmoid x) < 1 - 1 / 16777216 then dy
+        else if 1 - 1 / 16777216 < Real.exp (-5 * Real.sigmoid x) then 0 else dy / 2
+      have hg : g ^ 2 ≤ 1 ^ 2 * dy ^ 2 := by
+        simp only [g]
+        split_ifs <;> nlinarith [sq_nonneg dy]
+      have h0 := Real.sigmoid_pos x
+      have h1 := Real.sigmoid_lt_one x
+      have he0 := Real.exp_pos (-5 * Real.sigmoid x)
+      have he1 : Real.exp (-5 * Real.sigmoid x) ≤ 1 := Real.exp_le_one_iff.2 (by linarith)
+      have hq : |Real.exp (-5 * Real.sigmoid x) * -5 * (1 - Real.sigmoid x) * Real.sigmoid x| ≤ 5 / 4 := by
+        rw [show Real.exp (-5 * Real.sigmoid x) * -5 * (1 - Real.sigmoid x) * Real.sigmoid x =
+          -(5 * (Real.exp (-5 * Real.sigmoid x) * ((1 - Real.sigmoid x) * Real.sigmoid x))) by ring, abs_neg,
+          abs_of_nonneg (by positivity)]
+        have hs : (1 - Real.sigmoid x) * Real.sigmoid x ≤ 1 / 4 := by nlinarith [sq_nonneg (Real.sigmoid x - 1 / 2)]
+        have hs0 : 0 ≤ (1 - Real.sigmoid x) * Real.sigmoid x := by nlinarith
+        nlinarith [mul_le_mul he1 hs hs0 zero_le_one]
+      calc (g * Real.exp (-5 * Real.sigmoid x) * -5 * (1 - Real.sigmoid x) * Real.sigmoid x) ^ 2
+          = g ^ 2 * (Real.exp (-5 * Real.sigmoid x) * -5 * (1 - Real.sigmoid x) * Real.sigmoid x) ^ 2 := by ring
+        _ ≤ (1 ^ 2 * dy ^ 2) * (5 / 4) ^ 2 :=
+          mul_le_mul hg (by
+            rw [← sq_abs]
+            exact pow_le_pow_left₀ (abs_nonneg _) hq 2) (sq_nonneg _) (by positivity)
+        _ = (5 / 4) ^ 2 * dy ^ 2 := by ring) n dy x,
+    fun s h0 h1 => vjp_meanSquare_le (fun dy x => by
+      simp only [leakyReluVjp_real]
+      split_ifs
+      · nlinarith [sq_nonneg dy]
+      · exact mul_sq_le (abs_le.mpr ⟨by linarith, by linarith⟩)) n dy x⟩
 
 /-! ### exp on a bounded range -/
 
@@ -420,6 +489,62 @@ theorem act_exp_backward_identity_holds : act_exp_backward_identity := by
     (meanSquare_mul_bounds 0 (Real.exp R ^ 2) dy fun i => Real.exp (x i)).2 fun i => ?_⟩
   · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (neg_le_of_abs_le (hx i))) 2
   · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (le_of_abs_le (hx i))) 2
+
+/-! ### sqrt on an input floored at m > 0 -/
+
+theorem act_sqrt_forward_identity_holds : act_sqrt_forward_identity := by
+  refine ⟨fun z hz => by rw [sqrtAct_real, Real.sq_sqrt hz], fun n m x hn hm hx => ⟨?_, ?_⟩⟩
+  · exact le_meanSquare _ m hn fun i => by rw [sqrtAct_real, Real.sq_sqrt (hm.le.trans (hx i))]; exact hx i
+  · have hsq : ∀ i, Ops.sqrtAct (x i) ^ 2 = x i := fun i => by rw [sqrtAct_real, Real.sq_sqrt (hm.le.trans (hx i))]
+    have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+    rw [meanSquare_eq, meanSquare_eq]
+    simp only [hsq]
+    rw [div_pow, div_le_div_iff₀ (by positivity) hn', pow_two (n : ℝ), ← mul_assoc]
+    have := sq_sum_le_card_mul_sum_sq (s := Finset.univ) (f := x)
+    simp only [Finset.card_univ, Fintype.card_fin] at this
+    nlinarith
+
+theorem act_sqrt_forward_scaling_holds : act_sqrt_forward_scaling := by
+  intro N hN
+  simp
+
+/-- `(√a − √b)² ≤ (a − b)² / (4m)` for `a, b ≥ m > 0`: `√a + √b ≥ 2√m`. -/
+private lemma sqrt_sub_sq_le {m a b : ℝ} (hm : 0 < m) (ha : m ≤ a) (hb : m ≤ b) :
+    (Real.sqrt a - Real.sqrt b) ^ 2 ≤ 1 / (4 * m) * (a - b) ^ 2 := by
+  have hsm := Real.sqrt_pos.mpr hm
+  have hsa := Real.sqrt_le_sqrt ha
+  have hsb := Real.sqrt_le_sqrt hb
+  have hprod : (Real.sqrt a - Real.sqrt b) * (Real.sqrt a + Real.sqrt b) = a - b := by
+    linear_combination Real.sq_sqrt (hm.le.trans ha) - Real.sq_sqrt (hm.le.trans hb)
+  have hs : 4 * m ≤ (Real.sqrt a + Real.sqrt b) ^ 2 := by nlinarith [Real.sq_sqrt hm.le]
+  rw [← hprod, mul_pow, one_div_mul_eq_div, le_div_iff₀ (by positivity)]
+  exact mul_le_mul_of_nonneg_left hs (sq_nonneg _)
+
+theorem act_sqrt_lipschitz_identity_holds : act_sqrt_lipschitz_identity := by
+  intro n m x d hm hx
+  refine meanSquare_le_mul _ d _ fun i => ?_
+  simp only [sqrtAct_real]
+  have := sqrt_sub_sq_le hm (hx i).2 (hx i).1
+  rwa [add_sub_cancel_left] at this
+
+theorem act_sqrt_lipschitz_scaling_holds : act_sqrt_lipschitz_scaling := by
+  intro N δ hN
+  simp only [rpow_sq_eq hN]
+  congr 2; ring
+
+theorem act_sqrt_backward_identity_holds : act_sqrt_backward_identity := by
+  refine ⟨fun z hz => by simpa [sqrtVjp_real] using Real.hasDerivAt_sqrt hz.ne', fun n m dy x hm hx => ?_⟩
+  refine meanSquare_le_mul _ dy _ fun i => ?_
+  have hxi : 0 < x i := hm.trans_le (hx i)
+  rw [sqrtVjp_real, div_pow, mul_pow, Real.sq_sqrt hxi.le, div_le_iff₀ (by positivity)]
+  have : 1 / (4 * m) * dy i ^ 2 * (2 ^ 2 * x i) = dy i ^ 2 * (x i / m) := by field_simp; ring
+  rw [this]
+  exact le_mul_of_one_le_right (sq_nonneg _) ((one_le_div hm).mpr (hx i))
+
+theorem act_sqrt_backward_scaling_holds : act_sqrt_backward_scaling := by
+  intro N γ hN
+  simp only [rpow_sq_eq hN]
+  congr 2; ring
 
 /-! ### mul -/
 

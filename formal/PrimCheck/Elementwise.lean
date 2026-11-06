@@ -1,14 +1,17 @@
 /- `primcheck_elementwise`: evaluates area Elementwise's executable ops (`TensorEngine/Ops/Elementwise.lean`) on Float,
    for `tests/test_lean_differential_elementwise.py`. Protocol: `PrimCheck/Parse.lean`. Ops (one case per line;
-   `fn` is one of relu tanh sigmoid silu gelu relu6 hardsigmoid abs exp (act also gelu_tanh hardswish sin softplus
-   sqrt_softplus bounded_decay); every vector has n entries, a matrix is row-major):
+   `fn` is a registry activation (`activations.ACTIVATIONS`; act_vjp: those with a Lean backward map, all but softplus
+   and sqrt_softplus); every vector has n entries, a matrix is row-major):
      act            fn n x[n]                        -> y[n]            (relu / tanhAct / sigmoid / silu / gelu / geluTanh /
-                                                                         relu6 / hardSigmoid / x hardSigmoid / sin /
+                                                                         relu6 / hardSigmoid / hardSwish / sin /
                                                                          softplus / sqrtSoftplus / boundedDecay /
-                                                                         |x| / exp)
-     act_vjp        fn n dy[n] x[n]                  -> dx[n]           (reluVjp / tanhVjp / sigmoidVjp / siluVjp /
-                                                                         geluVjp / relu6Vjp / hardSigmoidVjp /
-                                                                         absVjp / expVjp)
+                                                                         |x| / exp / id / sqrtAct)
+     act_vjp        fn n dy[n] x[n]                  -> dx[n]           (identityVjp / reluVjp / tanhVjp / sigmoidVjp /
+                                                                         siluVjp / geluVjp / geluTanhVjp / relu6Vjp /
+                                                                         hardSigmoidVjp / hardSwishVjp / sinVjp /
+                                                                         boundedDecayVjp / absVjp / expVjp / sqrtVjp)
+     leaky_relu     s n x[n]                         -> y[n]            (leakyRelu s)
+     leaky_relu_vjp s n dy[n] x[n]                   -> dx[n]           (leakyReluVjp s)
      bias           n x[n] b[n]                      -> y[n]            (biasAdd)
      gain           n x[n] w[n]                      -> y[n]            (gainMul; also gainVjpX with x = dy)
      scale          n k x[n]                         -> y[n]            (scaleBy)
@@ -47,13 +50,15 @@ def activation (fn : String) (x : Float) : Except String Float :=
   | "relu6" => pure (relu6 x)
   | "gelu_tanh" => pure (geluTanh x)
   | "hardsigmoid" => pure (hardSigmoid x)
-  | "hardswish" => pure (x * hardSigmoid x)
+  | "hardswish" => pure (hardSwish x)
   | "sin" => pure (Scalar.sin x)
   | "softplus" => pure (softplus x)
   | "sqrt_softplus" => pure (sqrtSoftplus x)
   | "bounded_decay" => pure (boundedDecay x)
   | "abs" => pure (Float.abs x)
   | "exp" => pure (Scalar.exp x)
+  | "identity" => pure x
+  | "sqrt" => pure (sqrtAct x)
   | _ => throw s!"unknown activation '{fn}'"
 
 def activationVjp (fn : String) (dy x : Float) : Except String Float :=
@@ -67,6 +72,12 @@ def activationVjp (fn : String) (dy x : Float) : Except String Float :=
   | "hardsigmoid" => pure (hardSigmoidVjp dy x)
   | "abs" => pure (absVjp dy x)
   | "exp" => pure (expVjp dy x)
+  | "identity" => pure (identityVjp dy x)
+  | "hardswish" => pure (hardSwishVjp dy x)
+  | "gelu_tanh" => pure (geluTanhVjp dy x)
+  | "sin" => pure (sinVjp dy x)
+  | "bounded_decay" => pure (boundedDecayVjp dy x)
+  | "sqrt" => pure (sqrtVjp dy x)
   | _ => throw s!"unknown activation '{fn}'"
 
 def run : String → Parser (List Float)
@@ -78,6 +89,12 @@ def run : String → Parser (List Float)
     let fn ← token; let n ← nat; let dy ← vector n; let x ← vector n
     let ys ← (List.finRange n).mapM fun i => (activationVjp fn (dy i) (x i) : Except String Float)
     pure ys
+  | "leaky_relu" => do
+    let s ← float; let n ← nat; let x ← vector n
+    pure (values fun i => leakyRelu s (x i))
+  | "leaky_relu_vjp" => do
+    let s ← float; let n ← nat; let dy ← vector n; let x ← vector n
+    pure (values fun i => leakyReluVjp s (dy i) (x i))
   | "bias" => do
     let n ← nat; let x ← vector n; let b ← vector n
     pure (values fun i => biasAdd (x i) (b i))

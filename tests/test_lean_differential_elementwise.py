@@ -24,6 +24,7 @@ import pytest
 import torch
 
 from tensor_engine import torch_ops
+from tensor_engine.activations import ACTIVATIONS, key
 from tests.lean_runner import TOL, floats, requires_lean, runner
 from tests.lean_runner import check as _check
 from tests.lean_runner import randn as _randn
@@ -113,6 +114,55 @@ def test_abs_and_exp_backward(lean):
     (zero,) = lean([["act_vjp", "abs", "3", *floats(torch.ones(3, dtype=torch.float64)),
                      *floats(torch.tensor([0.0, 2.0, -2.0], dtype=torch.float64))]])
     assert zero.tolist() == [0.0, 1.0, -1.0]
+
+
+def _registry_inputs(gen, fn):
+    """The generic inputs, plus the activation's kinks (`Activation.breakpoints`) and their float neighbours; for a
+    floored activation (sqrt) their magnitudes plus a positive floor 1e-3 (tiny, ordinary and large entries)."""
+    edges = ACTIVATIONS[fn].breakpoints
+    near = [x for e in edges for x in (math.nextafter(e, -math.inf), e, math.nextafter(e, math.inf))]
+    xs = [*_inputs(gen), *([torch.tensor(near, dtype=torch.float64)] if near else [])]
+    return [x.abs() + 1e-3 for x in xs] if ACTIVATIONS[fn].floored else xs
+
+
+def test_every_registry_backward_map(lean):
+    """Every registry activation with a Lean backward map (`Activation.lean_vjp`, the op its backward claim names)
+    against torch autograd of `torch_ops.act`, at its kinks too: the bound ACT_BACKWARD proves is about the backward
+    torch runs. hardswish's forward is `Ops.hardSwish` (ATen's x min(max(x + 3, 0), 6) / 6)."""
+    gen = torch.Generator().manual_seed(49)
+    fns = [fn for fn, a in ACTIVATIONS.items() if a.lean_vjp is not None and a.parameter is None]
+    assert {"identity", "hardswish", "gelu_tanh", "sin", "bounded_decay", "sqrt"} <= set(fns)
+    cases, refs = [], []
+    for fn in fns:
+        for x in _registry_inputs(gen, fn):
+            dy = _randn(gen, x.numel())
+            cases += [["act", fn, str(x.numel()), *floats(x)], ["act_vjp", fn, str(x.numel()), *floats(dy), *floats(x)]]
+            refs += [torch_ops.act(x, fn), _grad(lambda t: torch_ops.act(t, fn), [x], dy, [0])[0]]
+    _check(lean(cases), refs, "registry activations, forward and backward")
+    # torch's hardswish slope is 0 at -3 and 1 at 3 (the open interval (-3, 3) takes x / 3 + 1/2); the decay gate's
+    # backward is 0 where the float32 cap binds (a very negative input)
+    ones = floats(torch.ones(3, dtype=torch.float64))
+    hs, cap = lean([["act_vjp", "hardswish", "3", *ones, *floats(torch.tensor([-3.0, 0.0, 3.0], dtype=torch.float64))],
+                    ["act_vjp", "bounded_decay", "3", *ones, *floats(torch.tensor([-40.0, 0.0, 1.0],
+                                                                                 dtype=torch.float64))]])
+    assert hs.tolist() == [0.0, 0.5, 1.0] and cap[0].item() == 0.0 and cap[1].item() != 0.0
+
+
+@pytest.mark.parametrize("slope", [0.01, 0.2, 0.5, 0.999])
+def test_leaky_relu_family(lean, slope):
+    """`Ops.leakyRelu s` and `Ops.leakyReluVjp s` (the family's one statement, every s in [0, 1]) against
+    F.leaky_relu at negative_slope s and its autograd, with torch's slope s at exactly 0."""
+    gen = torch.Generator().manual_seed(50)
+    fn = key("leaky_relu", {"negative_slope": slope})
+    cases, refs = [], []
+    for x in _inputs(gen):
+        dy = _randn(gen, x.numel())
+        cases += [["leaky_relu", *floats(slope), str(x.numel()), *floats(x)],
+                  ["leaky_relu_vjp", *floats(slope), str(x.numel()), *floats(dy), *floats(x)]]
+        refs += [torch_ops.act(x, fn), _grad(lambda t: torch_ops.act(t, fn), [x], dy, [0])[0]]
+    _check(lean(cases), refs, f"leaky_relu at {slope}")
+    (zero,) = lean([["leaky_relu_vjp", *floats(slope), "1", *floats(1.0), *floats(0.0)]])
+    assert zero.item() == slope
 
 
 def test_flat_edged_activations(lean):

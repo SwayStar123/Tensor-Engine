@@ -3,10 +3,8 @@
 import Mathlib.Basic.Real.Sign
 import Mathlib.Probability.CDF
 import Mathlib.Probability.Distributions.Gaussian.Real
-import TensorEngine.Ops.Elementwise
 import TensorEngine.Ops.ElementwiseVjp
 import TensorEngine.OpsReal.Gelu
-import TensorEngine.Ops.GeluTanh
 open MeasureTheory
 open ProbabilityTheory
 
@@ -36,13 +34,16 @@ def act_relu_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 * ((1 : ℝ) / 2) = (N ^ ((1 : ℝ) * ξ)) ^ 2 * ((1 : ℝ) / 2)
 
-/-- tanh, SiLU and exact GELU as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`). Per entry, deterministic: |tanh z| <= |z|, |tanh z| <= 1, |tanh z| >= |z| / (1 + |z|); |silu z| <= |z|, |silu z| >= |z| / (1 + exp|z|); |gelu z| <= |z|, |gelu z| >= |z| Phi(-|z|). Hence for a vector with every entry bounded by R: ms(x) / (1 + R)^2 <= ms(tanh x) <= min(ms(x), 1), ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x) and Phi(-R)^2 ms(x) <= ms(gelu x) <= ms(x) (ms = mean square). So for an O(1)-bounded input the output's scale is the input's up to constants (exponent x: the rule's [x]); for a large input tanh saturates at 1 (so [x] is only right for x <= 0, which is the BOUNDED_INPUT requirement). The two-sided bound needs |x_i| <= R for every entry; a Gaussian input has unbounded entries, which this claim does not cover (it needs a tail bound; for a Gaussian input see act_silu_lower / act_gelu_lower).
-    Used by: rules.forward / rules.delta (act: tanh, silu, gelu; the BOUNDED_INPUT requirement that the input be O(1)).
+/-- tanh, SiLU, exact GELU, ReLU6 and hardswish as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`; `Ops.relu6`, `Ops.hardSwish`). Per entry, deterministic: |tanh z| <= |z|, |tanh z| <= 1, |tanh z| >= |z| / (1 + |z|); |silu z| <= |z|, |silu z| >= |z| / (1 + exp|z|); |gelu z| <= |z|, |gelu z| >= |z| Phi(-|z|). Hence for a vector with every entry bounded by R: ms(x) / (1 + R)^2 <= ms(tanh x) <= min(ms(x), 1), ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x) and Phi(-R)^2 ms(x) <= ms(gelu x) <= ms(x) (ms = mean square). relu6 and hardswish: |phi z| <= |z| and ms(phi x) <= ms(x); relu6 z^2 + relu6(-z)^2 = min(z^2, 36) and z^2 / 2 <= hardswish(z)^2 + hardswish(-z)^2 <= z^2, the pairings a symmetric law turns into lower moments (`act_relu6_lower`, `act_hardswish_lower`). So for an O(1)-bounded input the output's scale is the input's up to constants (exponent x: the rule's [x]); for a large input tanh saturates at 1 (so [x] is only right for x <= 0, which is the BOUNDED_INPUT requirement). The two-sided bound needs |x_i| <= R for every entry; a Gaussian input has unbounded entries, which this claim does not cover (it needs a tail bound; for a Gaussian input see act_silu_lower / act_gelu_lower).
+    Used by: rules.forward / rules.delta (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that the input be O(1)).
     Read by (generated): primitives.act.Act.rule_set.forward. -/
 def act_bounded_forward_identity : Prop :=
   (∀ z : ℝ, |Ops.tanhAct z| ≤ |z| ∧ |Ops.tanhAct z| ≤ 1 ∧ |z| / (1 + |z|) ≤ |Ops.tanhAct z|) ∧
     (∀ z : ℝ, |Ops.silu z| ≤ |z| ∧ |z| / (1 + Real.exp |z|) ≤ |Ops.silu z|) ∧
     (∀ z : ℝ, |Ops.gelu z| ≤ |z| ∧ |z| * cdf (gaussianReal 0 1) (-|z|) ≤ |Ops.gelu z|) ∧
+    (∀ z : ℝ, |Ops.relu6 z| ≤ |z| ∧ Ops.relu6 z ^ 2 + Ops.relu6 (-z) ^ 2 = min (z ^ 2) 36) ∧
+    (∀ z : ℝ, |Ops.hardSwish z| ≤ |z| ∧ z ^ 2 / 2 ≤ Ops.hardSwish z ^ 2 + Ops.hardSwish (-z) ^ 2 ∧
+      Ops.hardSwish z ^ 2 + Ops.hardSwish (-z) ^ 2 ≤ z ^ 2) ∧
     ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
       Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ≤ Ops.meanSquare n x ∧
       Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ≤ 1 ∧
@@ -50,15 +51,17 @@ def act_bounded_forward_identity : Prop :=
       Ops.meanSquare n (fun i => Ops.silu (x i)) ≤ Ops.meanSquare n x ∧
       Ops.meanSquare n x / (1 + Real.exp R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.silu (x i)) ∧
       Ops.meanSquare n (fun i => Ops.gelu (x i)) ≤ Ops.meanSquare n x ∧
-      cdf (gaussianReal 0 1) (-R) ^ 2 * Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.gelu (x i))
+      cdf (gaussianReal 0 1) (-R) ^ 2 * Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.gelu (x i)) ∧
+      Ops.meanSquare n (fun i => Ops.relu6 (x i)) ≤ Ops.meanSquare n x ∧
+      Ops.meanSquare n (fun i => Ops.hardSwish (x i)) ≤ Ops.meanSquare n x
 
 /-- Exponent reading of `act_bounded_forward_identity` (coefficients generated from the engine). -/
 def act_bounded_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
-/-- The sigmoid as executed (`Ops.sigmoid`: 1 / (1 + exp(-x))) is strictly between 0 and 1 and, per entry, sigmoid(z) >= 1 / (1 + exp|z|); so for a vector with every entry bounded by R (and n > 0): 1 / (1 + exp R)^2 <= ms(sigmoid x) <= 1. The output's scale is therefore O(1) (exponent 0) whatever the input's scale: sigmoid(0) = 1/2, it does NOT shrink with a small input (the rule forward [x] for sigmoid is only right at x = 0 exactly, and under-estimates the scale for x < 0; for the change dsigmoid ~ dx / 4 the delta rule's [dx] is right). Deterministic.
-    Used by: rules.forward (act, sigmoid: ENGINE DISCREPANCY, see statement).
+/-- The sigmoid as executed (`Ops.sigmoid`: 1 / (1 + exp(-x))) is strictly between 0 and 1 and, per entry, sigmoid(z) >= 1 / (1 + exp|z|); so for a vector with every entry bounded by R (and n > 0): 1 / (1 + exp R)^2 <= ms(sigmoid x) <= 1. The output's scale is therefore O(1) (exponent 0) whatever the input's scale: sigmoid(0) = 1/2, it does not shrink with a small input (its change dsigmoid ~ dx / 4 is the delta rule's [dx]). Deterministic.
+    Used by: rules.forward (act, sigmoid: a nonzero bounded output has exponent zero).
     Read by (generated): primitives.act.Act.rule_set.forward. -/
 def act_sigmoid_forward_identity : Prop :=
   (∀ z : ℝ, 0 < Ops.sigmoid z ∧ Ops.sigmoid z < 1 ∧ 1 / (1 + Real.exp |z|) ≤ Ops.sigmoid z) ∧
@@ -93,6 +96,17 @@ def act_abs_forward_identity : Prop :=
 def act_abs_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 * (1 : ℝ) = (N ^ ((1 : ℝ) * ξ)) ^ 2 * (1 : ℝ)
+
+/-- Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for c >= 0, so scaling the input by N^x scales the output by exactly that factor whatever its distribution: exponent x (deterministic); (2) phi(z)^2 + phi(-z)^2 = (1 + s^2) z^2, so for a Gaussian pre-activation z ~ N(0, v): E[phi(z)^2] = (1 + s^2) v / 2 exactly (s = 0: relu's 1/2).
+    Used by: rules.forward (act, leaky_relu: output scale = input scale), at every negative slope s the engine runs (activations.Parameter).
+    Read by (generated): primitives.act.Act.rule_set.forward. -/
+def act_leaky_relu_forward_identity : Prop :=
+  ∀ s : ℝ, (∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
+    ∀ (v : NNReal), ∫ z, (Ops.leakyRelu s z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * ((1 + s ^ 2) / 2)
+
+/-- Exponent reading of `act_leaky_relu_forward_identity` (coefficients generated from the engine). -/
+def act_leaky_relu_forward_scaling : Prop :=
+  ∀ (N ξ : ℝ), 0 < N → (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
 /-- exp as executed (`Real.exp`; torch.exp) is positive with exp 0 = 1 and, per entry, e^-R <= exp z <= e^R for |z| <= R; so for a vector with every entry bounded by R (n > 0): e^(-2R) <= ms(exp x) <= e^(2R). On a bounded input range (`assumptions.bounded_input_range`, the BOUNDED_INPUT requirement) the output's scale is therefore O(1), exponent 0, also for a shrinking input (exp x -> 1). Deterministic.
     Used by: rules.forward (act, exp: a nonzero output on a bounded input range has exponent zero).
@@ -132,6 +146,42 @@ def act_exp_backward_identity : Prop :=
 def act_exp_backward_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
+/-- sqrt as executed (`Ops.sqrtAct`: torch.sqrt) squares back to its nonnegative input, so ms(sqrt x) = mean(x); for a vector with every entry at least m > 0 (n > 0): m <= ms(sqrt x) and ms(sqrt x)^2 = mean(x)^2 <= ms(x). On an O(1) input floored at a positive constant (`assumptions.positive_input_floor`, the BOUNDED_INPUT requirement) the output's scale is therefore O(1), exponent 0. Deterministic.
+    Used by: rules.forward (act, sqrt: a nonzero output of an input floored at m > 0 has exponent zero).
+    Read by (generated): primitives.act.Act.rule_set.forward. -/
+def act_sqrt_forward_identity : Prop :=
+  (∀ z : ℝ, 0 ≤ z → Ops.sqrtAct z ^ 2 = z) ∧
+    ∀ (n : ℕ) (m : ℝ) (x : Fin n → ℝ), 0 < n → 0 < m → (∀ i, m ≤ x i) →
+      m ≤ Ops.meanSquare n (fun i => Ops.sqrtAct (x i)) ∧
+      Ops.meanSquare n (fun i => Ops.sqrtAct (x i)) ^ 2 ≤ Ops.meanSquare n x
+
+/-- Exponent reading of `act_sqrt_forward_identity` (coefficients generated from the engine). -/
+def act_sqrt_forward_scaling : Prop :=
+  ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+
+/-- sqrt is 1 / (2 sqrt m)-Lipschitz on [m, inf), m > 0: |sqrt a - sqrt b| = |a - b| / (sqrt a + sqrt b) <= |a - b| / (2 sqrt m). Hence for a change d keeping every entry at least m: ms(sqrt(x + d) - sqrt x) <= ms(d) / (4 m). Deterministic; an upper bound (sqrt' >= 1 / (2 sqrt M) only on a bounded range [m, M]). sqrt is not Lipschitz at 0, so the delta rule's [dx] rests on the floor (`assumptions.positive_input_floor`).
+    Used by: rules.delta (act, sqrt: the output's change is bounded by the input's on an input floored at m > 0).
+    Read by (generated): primitives.act.Act.rule_set.delta. -/
+def act_sqrt_lipschitz_identity : Prop :=
+  ∀ (n : ℕ) (m : ℝ) (x d : Fin n → ℝ), 0 < m → (∀ i, m ≤ x i ∧ m ≤ x i + d i) →
+    Ops.meanSquare n (fun i => Ops.sqrtAct (x i + d i) - Ops.sqrtAct (x i)) ≤ 1 / (4 * m) * Ops.meanSquare n d
+
+/-- Exponent reading of `act_sqrt_lipschitz_identity` (coefficients generated from the engine). -/
+def act_sqrt_lipschitz_scaling : Prop :=
+  ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
+
+/-- The derivative of sqrt at x > 0 is 1 / (2 sqrt x) (HasDerivAt), which its executed backward `Ops.sqrtVjp` (torch's dy / (2 sqrt x)) multiplies the gradient by, at most 1 / (2 sqrt m) on [m, inf). So for every entry of x at least m > 0: ms(sqrtVjp(dy, x)) <= ms(dy) / (4 m). Deterministic; the rule's [g] rests on the floor (`assumptions.positive_input_floor`).
+    Used by: rules.backward (act, sqrt: the input's gradient is the output's over 2 sqrt x, on an input floored at m).
+    Read by (generated): primitives.act.Act.rule_set.backward. -/
+def act_sqrt_backward_identity : Prop :=
+  (∀ z : ℝ, 0 < z → HasDerivAt Real.sqrt (Ops.sqrtVjp 1 z) z) ∧
+    ∀ (n : ℕ) (m : ℝ) (dy x : Fin n → ℝ), 0 < m → (∀ i, m ≤ x i) →
+      Ops.meanSquare n (fun i => Ops.sqrtVjp (dy i) (x i)) ≤ 1 / (4 * m) * Ops.meanSquare n dy
+
+/-- Exponent reading of `act_sqrt_backward_identity` (coefficients generated from the engine). -/
+def act_sqrt_backward_scaling : Prop :=
+  ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
+
 /-- For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py) and the activations as executed: E[tanh(z)^2] <= min(v, 1); E[silu(z)^2] <= v and E[gelu(z)^2] <= v (|act z| <= |z|, `act_bounded_forward`); and sigmoid(z) = 1/2 + tanh(z/2)/2, so E[sigmoid(z)^2] = 1/4 + E[tanh(z/2)^2] / 4 (the cross term is the mean of an odd function under a symmetric law), which lies in [1/4, 1]. These are brackets, not the constants: tanh, silu and gelu have no closed-form E[act^2] (it is a Gaussian integral that constants.py evaluates by quadrature); the brackets make that quadrature checkable (tests/test_claims_elementwise.py). Only relu's constant is exact: `act_relu_forward` (two-sided Gaussian brackets for silu and gelu: `act_silu_lower`, `act_gelu_lower`). No exponent reading.
     Used by: constants.act_rms (unit-scaling constants of tanh / silu / sigmoid / gelu: provable brackets for the quadrature). -/
 def act_gaussian_moments_identity : Prop :=
@@ -144,7 +194,7 @@ def act_gaussian_moments_identity : Prop :=
     1 / 4 ≤ ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v) ∧
     ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v) ≤ 1
 
-/-- The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants `lipschitz_<activation>` (identity, `Ops.relu`, `Ops.relu6`, `Ops.hardSigmoid`, hardswish = x `Ops.hardSigmoid` x, `Ops.tanhAct`, `Ops.gelu`, `Ops.geluTanh`, `Ops.silu`, `Ops.sigmoid`, `Ops.Scalar.sin`, abs, and the decay gate min(exp(g_min `Ops.sigmoid`), 1 - gap) at the shipped g_min = -5 and its float32 cap 1 - gap, gap = 2^-24: a min with a constant is 1-Lipschitz). silu's, gelu's and gelu_tanh's are bounds on the true values 1.1, 1.13 and 1.13 (the first two as the derivative bounds of `act_backward`; gelu_tanh's is 1 + (3/2)(1/2), from |u| sech^2 u <= 1/2 for the tanh argument u). The constants proved here are these Lean ones; the engine's quantitative bound (`primitives.act`, `OpBound`) uses the smaller declared `Activation.lipschitz` (gelu, gelu_tanh, silu, bounded_decay), which are grid-checked (tests/test_lipschitz.py), not proved. Hardswish is stated as x `Ops.hardSigmoid` x (there is no `Ops.hardSwish`; its equality with torch's hardswish is not differentially tested). Hence the change of an activation's output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the size of d (a large change saturates tanh / sigmoid and is smaller). The delta rule's [dx] is therefore an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries.
+/-- The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants `lipschitz_<activation>` (identity, `Ops.relu`, `Ops.relu6`, `Ops.hardSigmoid`, `Ops.hardSwish`, `Ops.tanhAct`, `Ops.gelu`, `Ops.geluTanh`, `Ops.silu`, `Ops.sigmoid`, `Ops.Scalar.sin`, abs, `Ops.leakyRelu s` at every slope s in [0, 1], and the decay gate min(exp(g_min `Ops.sigmoid`), 1 - gap) at the shipped g_min = -5 and its float32 cap 1 - gap, gap = 2^-24: a min with a constant is 1-Lipschitz). silu's, gelu's and gelu_tanh's are bounds on the true values 1.1, 1.13 and 1.13 (the first two as the derivative bounds of `act_backward`; gelu_tanh's is 1 + (3/2)(1/2), from |u| sech^2 u <= 1/2 for the tanh argument u). The constants proved here are these Lean ones; the engine's quantitative bound (`primitives.act`, `OpBound`) uses the smaller declared `Activation.lipschitz` (gelu, gelu_tanh, silu, bounded_decay), which are grid-checked (tests/test_lipschitz.py), not proved. Hence the change of an activation's output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the size of d (a large change saturates tanh / sigmoid and is smaller). The delta rule's [dx] is therefore an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries.
     Used by: rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the Lipschitz constant L that min_width gives mlp_init_rate).
     Read by (generated): primitives.act.Act.rule_set.delta. -/
 def act_lipschitz_identity : Prop :=
@@ -160,7 +210,7 @@ def act_lipschitz_identity : Prop :=
     Ops.meanSquare n (fun i => Ops.relu6 (x i + d i) - Ops.relu6 (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
     Ops.meanSquare n (fun i => Ops.hardSigmoid (x i + d i) - Ops.hardSigmoid (x i))
       ≤ ((1 : ℝ) / 6) ^ 2 * Ops.meanSquare n d ∧
-    Ops.meanSquare n (fun i => (x i + d i) * Ops.hardSigmoid (x i + d i) - x i * Ops.hardSigmoid (x i))
+    Ops.meanSquare n (fun i => Ops.hardSwish (x i + d i) - Ops.hardSwish (x i))
       ≤ ((3 : ℝ) / 2) ^ 2 * Ops.meanSquare n d ∧
     Ops.meanSquare n (fun i => Ops.geluTanh (x i + d i) - Ops.geluTanh (x i))
       ≤ ((7 : ℝ) / 4) ^ 2 * Ops.meanSquare n d ∧
@@ -169,7 +219,9 @@ def act_lipschitz_identity : Prop :=
     Ops.meanSquare n (fun i => min (Real.exp ((-5 : ℝ) * Ops.sigmoid (x i + d i))) (1 - ((1 : ℝ) / 16777216))
         - min (Real.exp ((-5 : ℝ) * Ops.sigmoid (x i))) (1 - ((1 : ℝ) / 16777216)))
       ≤ ((5 : ℝ) / 4) ^ 2 * Ops.meanSquare n d ∧
-    Ops.meanSquare n (fun i => |x i + d i| - |x i|) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d
+    Ops.meanSquare n (fun i => |x i + d i| - |x i|) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
+    ∀ s : ℝ, 0 ≤ s → s ≤ 1 → Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
+      ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d
 
 /-- Exponent reading of `act_lipschitz_identity` (coefficients generated from the engine). -/
 def act_lipschitz_scaling : Prop :=
@@ -194,17 +246,25 @@ def act_backward_adjoint_identity : Prop :=
       ((∀ i, x i ≠ 0) →
         HasDerivAt (fun t : ℝ => ∑ i, dy i * |x i + t * v i|) (∑ i, Ops.absVjp (dy i) (x i) * v i) 0)
 
-/-- The backward maps of the activations as executed (`Ops.reluVjp`, `Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp`, and `Ops.absVjp`, dy sgn(x) with torch's sgn 0 = 0) multiply the incoming gradient entrywise by act'(x_i), a number bounded independent of x: |act'| <= 1 (relu, tanh), <= 1/4 (sigmoid), <= 3/2 (silu; the true supremum is about 1.1), <= 5/4 (exact gelu, gelu' = Phi + x phi with |x| phi(x) <= 1/4; the true supremum is about 1.13, `act_gelu_exact`), <= 1 (abs). Hence for every dy and x, ms(vjp) <= c^2 ms(dy) with c = 1, 1, 1/4, 3/2, 5/4, 1 respectively. Deterministic. The rule's gradient exponent g is therefore an upper bound; it is attained when act' is O(1) on a non-vanishing fraction of the entries (an O(1) input; for a saturated tanh / sigmoid the gradient is smaller).
+/-- The backward map of each activation as executed (its `Activation.lean_vjp`: `Ops.identityVjp`, `Ops.reluVjp`, `Ops.relu6Vjp`, `Ops.hardSigmoidVjp`, `Ops.hardSwishVjp`, `Ops.tanhVjp`, `Ops.geluVjp`, `Ops.geluTanhVjp`, `Ops.siluVjp`, `Ops.sigmoidVjp`, `Ops.absVjp` (dy sgn(x), torch's sgn 0 = 0), `Ops.sinVjp`, `Ops.boundedDecayVjp` and `Ops.leakyReluVjp s` at every slope s in [0, 1], each differential-tested against torch autograd) multiplies the incoming gradient entrywise by a number bounded independent of x by the constant `backward_<activation>` (sup |act'|, or a bound on it: silu 3/2, exact gelu 5/4 (`act_gelu_exact`), tanh gelu 7/4, the decay gate 5/4; hardsigmoid's is ATen's float32 1/6). Hence for every dy and x, ms(vjp) <= c^2 ms(dy). Deterministic. The rule's gradient exponent g is therefore an upper bound; it is attained when act' is O(1) on a non-vanishing fraction of the entries (an O(1) input; for a saturated tanh / sigmoid the gradient is smaller).
     Used by: rules.backward (act: gradient scale = the output gradient's).
     Read by (generated): primitives.act.Act.rule_set.backward. -/
 def act_backward_identity : Prop :=
   ∀ (n : ℕ) (dy x : Fin n → ℝ),
-    Ops.meanSquare n (fun i => Ops.reluVjp (dy i) (x i)) ≤ Ops.meanSquare n dy ∧
-    Ops.meanSquare n (fun i => Ops.tanhVjp (dy i) (x i)) ≤ Ops.meanSquare n dy ∧
-    Ops.meanSquare n (fun i => Ops.sigmoidVjp (dy i) (x i)) ≤ (1 / 4) ^ 2 * Ops.meanSquare n dy ∧
-    Ops.meanSquare n (fun i => Ops.siluVjp (dy i) (x i)) ≤ (3 / 2) ^ 2 * Ops.meanSquare n dy ∧
-    Ops.meanSquare n (fun i => Ops.geluVjp (dy i) (x i)) ≤ (5 / 4) ^ 2 * Ops.meanSquare n dy ∧
-    Ops.meanSquare n (fun i => Ops.absVjp (dy i) (x i)) ≤ Ops.meanSquare n dy
+    Ops.meanSquare n (fun i => Ops.identityVjp (dy i) (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n dy ∧
+    Ops.meanSquare n (fun i => Ops.reluVjp (dy i) (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n dy ∧
+    Ops.meanSquare n (fun i => Ops.relu6Vjp (dy i) (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n dy ∧
+    Ops.meanSquare n (fun i => Ops.hardSigmoidVjp (dy i) (x i)) ≤ ((11184811 : ℝ) / 67108864) ^ 2 * Ops.meanSquare n dy ∧
+    Ops.meanSquare n (fun i => Ops.hardSwishVjp (dy i) (x i)) ≤ ((3 : ℝ) / 2) ^ 2 * Ops.meanSquare n dy ∧
+    Ops.meanSquare n (fun i => Ops.tanhVjp (dy i) (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n dy ∧
+    Ops.meanSquare n (fun i => Ops.geluVjp (dy i) (x i)) ≤ ((5 : ℝ) / 4) ^ 2 * Ops.meanSquare n dy ∧
+    Ops.meanSquare n (fun i => Ops.geluTanhVjp (dy i) (x i)) ≤ ((7 : ℝ) / 4) ^ 2 * Ops.meanSquare n dy ∧
+    Ops.meanSquare n (fun i => Ops.siluVjp (dy i) (x i)) ≤ ((3 : ℝ) / 2) ^ 2 * Ops.meanSquare n dy ∧
+    Ops.meanSquare n (fun i => Ops.sigmoidVjp (dy i) (x i)) ≤ ((1 : ℝ) / 4) ^ 2 * Ops.meanSquare n dy ∧
+    Ops.meanSquare n (fun i => Ops.absVjp (dy i) (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n dy ∧
+    Ops.meanSquare n (fun i => Ops.sinVjp (dy i) (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n dy ∧
+    Ops.meanSquare n (fun i => Ops.boundedDecayVjp (dy i) (x i)) ≤ ((5 : ℝ) / 4) ^ 2 * Ops.meanSquare n dy ∧
+    (∀ s : ℝ, 0 ≤ s → s ≤ 1 → Ops.meanSquare n (fun i => Ops.leakyReluVjp s (dy i) (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n dy)
 
 /-- Exponent reading of `act_backward_identity` (coefficients generated from the engine). -/
 def act_backward_scaling : Prop :=

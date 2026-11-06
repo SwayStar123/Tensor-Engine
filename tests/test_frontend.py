@@ -13,7 +13,8 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.assumptions import ExactRank, bounded_data, bounded_input_range, subgaussian_input
+from tensor_engine.assumptions import (ExactRank, bounded_data, bounded_input_range, positive_input_floor,
+                                       subgaussian_input)
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
@@ -5004,14 +5005,49 @@ def test_linear_entry_tails():
 
 
 @pytest.mark.parametrize(("fn", "reason"), (
-    (torch.sqrt, "sqrt of a computed tensor has no scale rule"), (lambda x: x.rsqrt(), "rsqrt"),
-    (lambda x: x ** 0.5, "only literal integer powers"), (lambda x: x ** -1, "only literal integer powers"),
+    (torch.sqrt, "sqrt is Lipschitz only on inputs at least a positive constant .* no positive floor for its input"),
+    (lambda x: (x * x).sqrt(), "no positive floor"), (lambda x: torch.sqrt(torch.sigmoid(x)), "no positive floor"),
+    (lambda x: x.rsqrt(), "rsqrt"),
+    (lambda x: x ** 0.5, "only literal integer powers.*write x \\*\\* 0.5 as torch.sqrt"),
+    (lambda x: x ** -1, "only literal integer powers"),
     (lambda x: x ** x, "tensor exponent"), (lambda x: 2 ** x, "literal base"),
-    (lambda x: x ** x.shape[-1], r"varies with a scaling axis \(read from a shape"),
-    (lambda x: torch.sqrt(x * x + 1), r"no input's sign or distance from 0 \(not even sqrt\(x \* x \+ 1\)'s\)")))
+    (lambda x: x ** x.shape[-1], r"varies with a scaling axis \(read from a shape")))
 def test_powers_without_a_scale_rule_are_refused(fn, reason):
+    """A power with no rule, and sqrt of an input the graph does not floor at a positive constant (h * h is only
+    nonnegative; a sigmoid of an unbounded input approaches 0), are refused with the reason."""
     with pytest.raises(FrontendError, match=reason):
         trace(lambda w: Elementwise(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
+@pytest.mark.parametrize("fn", [lambda x: torch.sqrt(x * x + 1), lambda x: (x.square() + 0.5).sqrt(),
+                                lambda x: torch.sqrt(torch.sigmoid(torch.tanh(x)))])
+def test_sqrt_of_a_floored_input_traces(fn):
+    """sqrt of h * h + c (a nonnegative value plus a positive constant) or of a sigmoid of a bounded input: an act
+    whose derivation states its input's positive floor (`assumptions.positive_input_floor`)."""
+    traced = trace(lambda w: Elementwise(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    (op,) = [o for o in traced.graph.ops if o.kind == "act" and o.attrs["fn"] == "sqrt"]
+    assert positive_input_floor(op.output.name, "sqrt", ACTIVATIONS["sqrt"].range_claims()) in derive(
+        traced.graph).stated
+
+
+@pytest.mark.parametrize(("fn", "kind", "slope"), [
+    (lambda x: F.leaky_relu(x), "leaky_relu", None), (lambda x: F.leaky_relu(x, 0.2), "leaky_relu", 0.2),
+    (lambda x: F.leaky_relu(x, negative_slope=0.01), "leaky_relu", None), (nn.LeakyReLU(0.3), "leaky_relu", 0.3),
+    (lambda x: F.leaky_relu(x, 0.0), "relu", None), (nn.LeakyReLU(1.0), "identity", None)])
+def test_leaky_relu_traces_as_one_family(fn, kind, slope):
+    """F.leaky_relu and nn.LeakyReLU at a negative slope s trace to the leaky_relu family's member at s (the default
+    0.01 is the registry entry itself); s = 0 is relu and s = 1 the identity exactly."""
+    traced = trace(lambda w: Elementwise(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    acts = [o for o in traced.graph.ops if o.kind == "act"]
+    assert [(o.attrs["fn"], o.attrs.get("negative_slope")) for o in acts] == ([(kind, slope)] if kind != "identity"
+                                                                              else [("identity", None)])
+
+
+@pytest.mark.parametrize("slope", [-0.1, 1.5])
+def test_leaky_relu_outside_its_claims_is_refused(slope):
+    with pytest.raises(FrontendError, match=f"negative_slope={slope}: its claims hold for negative_slope in"):
+        trace(lambda w: Elementwise(w, lambda x: F.leaky_relu(x, slope)), lambda m: (torch.randn(4, 32),), (32, 64),
+              {"x": "BF"})
 
 
 class IdsPower(nn.Module):

@@ -37,6 +37,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Mapping
 
+from .activations import ACTIVATIONS
 from .claims import LIPSCHITZ_COMPOSITION
 from .norm_ball import applies_ball
 from .exponents import Mono
@@ -531,7 +532,9 @@ class Certificate:
     the last layer); ``weights``: symbol -> (parameter key, op, layer) of every parameter use, for `weight_norms`;
     ``axes``: the graph's scaling axes, ``fixed`` those that grow the positions (which ``seq_len`` fixes here);
     ``stacks`` and ``folded``: each stream's `Stack` and the outputs over them, which
-    growth along a depth axis reads, or ``unfolded``: why there are none."""
+    growth along a depth axis reads, or ``unfolded``: why there are none. ``ranges``: each on-range activation's input
+    range M (`Activation.on_range`), its input's max-norm bound: a constant where the graph caps it (1 after a tanh),
+    else an expression in the weight and input symbols."""
     outputs: Mapping[str, Measured]
     tensors: Mapping[str, Measured]
     weights: Mapping[str, tuple]
@@ -540,6 +543,7 @@ class Certificate:
     stacks: Mapping[str, Stack] = field(default_factory=dict)
     folded: Mapping[str, Measured] = field(default_factory=dict)
     unfolded: str = ""
+    ranges: Mapping[str, Bound] = field(default_factory=dict)
 
     @property
     def premises(self) -> dict[str, str]:
@@ -644,8 +648,10 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> C
     model._walk(runner(states), states)
     collapsed = entry()
     stacks, unfolded = _collapse(model, runner(collapsed), collapsed)
+    ranges = {op.output.name: states[op.inputs[0]].size_in("max") for op in model.graph.ops
+              if op.kind == "act" and ACTIVATIONS[op.attrs["fn"]].on_range is not None}
     return Certificate(_losses(model, states), {t.name: m for t, m in states.items()}, weights, *_axes(model.graph),
-                       stacks, {} if unfolded else _losses(model, collapsed), unfolded)
+                       stacks, {} if unfolded else _losses(model, collapsed), unfolded, ranges)
 
 
 def certify_module(traced, model, scale: Mapping[str, float], seq_len: int,
