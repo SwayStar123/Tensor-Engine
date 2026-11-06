@@ -10,6 +10,10 @@ namespace TensorEngine
 #print axioms act_tanh_lower_scaling_holds
 #print axioms act_silu_lower_identity_holds
 #print axioms act_silu_lower_scaling_holds
+#print axioms act_relu6_lower_identity_holds
+#print axioms act_relu6_lower_scaling_holds
+#print axioms act_hardswish_lower_identity_holds
+#print axioms act_hardswish_lower_scaling_holds
 #print axioms act_backward_lower_identity_holds
 #print axioms act_backward_lower_scaling_holds
 #print axioms act_gelu_lower_identity_holds
@@ -43,5 +47,7 @@ namespace TensorEngine
 #print axioms Gelu.kernel_pos_gelu
 #print axioms ActLower.alt_bound
 #print axioms ActLower.integral_bounds
+#print axioms ActLower.gauss_relu6_sq
+#print axioms ActLower.gauss_hardswish_sq
 
 end TensorEngine

@@ -688,6 +688,12 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
     "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`)")
 
+SYMMETRIC_ACT_INPUT = Stated(
+    "symmetric activation input",
+    "an activation's pre-activation is read at init as a centred Gaussian (the width limit): the lower bounds of "
+    "silu, gelu, relu6, hardswish and hardsigmoid (`act_silu_lower`, ...) pair phi(z) with phi(-z), so a skewed or "
+    "shifted input law (a bias, a mean) can put their output below the bound")
+
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
     "a LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation "

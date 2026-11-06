@@ -10,8 +10,16 @@ namespace TensorEngine
 open Ops
 
 theorem act_bounded_forward_identity_holds : act_bounded_forward_identity := by
-  refine ⟨fun z => ?_, fun z => abs_silu_facts z, Gelu.bounded_forward.1, ?_⟩
+  refine ⟨fun z => ?_, fun z => abs_silu_facts z, Gelu.bounded_forward.1, fun z => ⟨?_, ?_⟩, ?_⟩
   · simpa only [tanhAct_real] using abs_tanh_facts z
+  · simp only [relu6_real]
+    rcases le_total 0 z with h | h
+    · rw [max_eq_left h, abs_of_nonneg (le_min h (by norm_num)), abs_of_nonneg h]; exact min_le_left _ _
+    · rw [max_eq_right h, min_eq_left (by norm_num : (0 : ℝ) ≤ 6), abs_zero]; exact abs_nonneg z
+  · simp only [hardSigmoid_real]
+    rw [abs_mul, abs_of_nonneg (show (0 : ℝ) ≤ min (max (z / 6 + 1 / 2) 0) 1 from
+      le_min (le_max_right _ _) zero_le_one)]
+    exact mul_le_of_le_one_right (abs_nonneg z) (min_le_right _ _)
   intro n R x hx
   obtain ⟨hg1, hg2⟩ := Gelu.bounded_forward.2 n R x hx
   have hT : ∀ i, |Ops.tanhAct (x i)| ≤ |x i| ∧ |Ops.tanhAct (x i)| ≤ 1 ∧

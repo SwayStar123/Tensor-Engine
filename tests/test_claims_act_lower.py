@@ -22,8 +22,8 @@ from tensor_engine.gaussian_quadrature import normal_nodes
 
 from tensor_engine import Mono, constants, rules, torch_ops
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_LOWER, ACT_BOUNDED_FORWARD, ACT_GAUSSIAN_BRACKETS,
-                                  ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_KERNEL_POS, ACT_SILU_LOWER,
-                                  ACT_TANH_LOWER)
+                                  ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_HARDSWISH_LOWER, ACT_KERNEL_POS,
+                                  ACT_RELU6_LOWER, ACT_SILU_LOWER, ACT_TANH_LOWER)
 from tensor_engine.claims.act_lower import LEAN_MOMENT, MOMENTS, bracket_ok, gaussian_bracket
 from tests.lean_runner import failure, lean_file, requires_lean
 from tensor_engine.model_zoo.models import mlp
@@ -124,13 +124,16 @@ def _act(fn):
 def test_claims_share_the_rule_terms():
     assert ACT_TANH_LOWER.terms is ACT_BOUNDED_FORWARD.terms
     assert ACT_SILU_LOWER.terms is ACT_BOUNDED_FORWARD.terms
+    assert ACT_RELU6_LOWER.terms is ACT_BOUNDED_FORWARD.terms
+    assert ACT_HARDSWISH_LOWER.terms is ACT_BOUNDED_FORWARD.terms
     assert ACT_BACKWARD_LOWER.terms is ACT_BACKWARD.terms
     assert ACT_GELU_LOWER.terms is ACT_BOUNDED_FORWARD.terms
     assert ACT_GELU_BACKWARD_LOWER.terms is ACT_BACKWARD.terms
     assert ACT_GAUSSIAN_BRACKETS.terms == () and ACT_KERNEL_POS.terms == ()
 
 
-@pytest.mark.parametrize("fn,claim", [("tanh", ACT_TANH_LOWER), ("silu", ACT_SILU_LOWER), ("gelu", ACT_GELU_LOWER)])
+@pytest.mark.parametrize("fn,claim", [("tanh", ACT_TANH_LOWER), ("silu", ACT_SILU_LOWER), ("gelu", ACT_GELU_LOWER),
+                                     ("relu6", ACT_RELU6_LOWER), ("hardswish", ACT_HARDSWISH_LOWER)])
 def test_forward_rule_returns_the_attained_exponent(fn, claim):
     """rules.forward for a bounded activation returns exactly the exponent whose attainment the claim proves."""
     assert rules.forward(_act(fn), [X_SMALL], None, _Ctx()) == claim.exponent(x=X_SMALL)
@@ -332,6 +335,18 @@ def test_finding_silu_forward_scale_needs_no_bounded_input():
         m = _grid_forward("silu", v)
         assert v / 4 <= m <= v / 2
     assert _grid_forward("tanh", 1e4) < 1.0                                  # tanh: Theta(1), not v
+
+
+@pytest.mark.parametrize("v", [1e-4, 0.1, 0.5, 1.0, 4.0, 1e2])
+def test_piecewise_linear_gaussian_bounds_hold(v):
+    """act_relu6_lower: (v - v^2/12)/2 <= E relu6(z)^2 <= v/2 (and >= v/4 for v <= 1, the scaling's constant);
+    act_hardswish_lower: v/4 <= E hardswish(z)^2 <= v/2 at every v."""
+    relu6, hardswish = _grid_forward("relu6", v), _grid_forward("hardswish", v)
+    # relu6's upper bound is relu's exact v/2, attained up to rounding while 6 is many standard deviations out
+    assert (v - v ** 2 / 12) / 2 <= relu6 <= v / 2 * (1 + 1e-12)
+    assert v > 1 or float(ACT_RELU6_LOWER.value("lower_coef")) * v <= relu6
+    assert (float(ACT_HARDSWISH_LOWER.value("lower_coef")) * v <= hardswish
+            <= float(ACT_HARDSWISH_LOWER.value("upper_coef")) * v)
 
 
 def test_gelu_lower_bounds_are_sharp_where_claimed():

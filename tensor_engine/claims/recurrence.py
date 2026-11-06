@@ -443,95 +443,188 @@ ATTAINS_ENTRIES: dict = {
         _DECAY_GATE_CHANGE,
     ('act', 'forward', 'bounded_decay_forward', 0, 'bounded_decay: 1'):
         'lower: bounded_decay_forward',
-    ('delta_rule', 'backward', 'delta_rule_backward_beta', 0, 'in3: g+gain+gain+x0+x1+x2'):
+    ('delta_rule', 'backward', 'delta_rule_backward_beta', 0, 'in_beta: g+gain+gain+x_k+x_q+x_v'):
         'upper_only: ' + _WRITE_PATH,
-    ('delta_rule', 'backward', 'delta_rule_backward_beta', 1, 'in3: g+2*gain+gain+x0+3*x1+x2+x3'):
+    ('delta_rule', 'backward', 'delta_rule_backward_beta', 1, 'in_beta: g+2*gain+gain+x_beta+3*x_k+x_q+x_v'):
         'upper_only: ' + _ERASURE,
-    ('delta_rule', 'backward', 'delta_rule_backward_decay', 0, 'in4: g+gain+x0+x1+x2+x3'):
+    ('delta_rule', 'backward', 'delta_rule_backward_decay', 0, 'in_decay: g+gain+x_beta+x_k+x_q+x_v'):
         'upper_only: ' + _WRITE_PATH,
-    ('delta_rule', 'backward', 'delta_rule_backward_decay', 1, 'in4: g+gain+gain+x0+3*x1+x2+2*x3'):
+    ('delta_rule', 'backward', 'delta_rule_backward_decay', 1, 'in_decay: g+gain+gain+2*x_beta+3*x_k+x_q+x_v'):
         'upper_only: ' + _ERASURE,
-    ('delta_rule', 'backward', 'delta_rule_backward_key', 0, 'in1: g+gain+x0+x2+x3'):
+    ('delta_rule', 'backward', 'delta_rule_backward_key', 0, 'in_k: g+gain+x_beta+x_q+x_v'):
         'upper_only: ' + _WRITE_PATH,
-    ('delta_rule', 'backward', 'delta_rule_backward_key', 1, 'in1: g+gain+gain+x0+2*x1+x2+2*x3'):
+    ('delta_rule', 'backward', 'delta_rule_backward_key', 1, 'in_k: g+gain+gain+2*x_beta+2*x_k+x_q+x_v'):
         'upper_only: ' + _ERASURE,
-    ('delta_rule', 'backward', 'delta_rule_backward_query', 0, 'in0: g+gain+x1+x2+x3'):
+    ('delta_rule', 'backward', 'delta_rule_backward_query', 0, 'in_q: g+gain+x_beta+x_k+x_v'):
         'upper_only: ' + _CONTRACTED,
-    ('delta_rule', 'backward', 'delta_rule_backward_value', 0, 'in2: g+gain+x0+x1+x3'):
+    ('delta_rule', 'backward', 'delta_rule_backward_value', 0, 'in_v: g+gain+x_beta+x_k+x_q'):
         'upper_only: ' + _CONTRACTED,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in0: g+gain+x1+x2+x3'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_q: g+gain+x_beta+x_k+x_v'):
         'upper_only: ' + _TRAINING_SUMS,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in1: g+gain+gain+x0+2*x1+x2+2*x3'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_k: g+gain+gain+2*x_beta+2*x_k+x_q+x_v'):
         'upper_only: ' + _TRAINING_SUMS,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in1: g+gain+x0+x2+x3'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_k: g+gain+x_beta+x_q+x_v'):
         'upper_only: ' + _TRAINING_SUMS,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in2: g+gain+x0+x1+x3'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_v: g+gain+x_beta+x_k+x_q'):
         'upper_only: ' + _TRAINING_SUMS,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in3: g+2*gain+gain+x0+3*x1+x2+x3'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_beta: g+2*gain+gain+x_beta+3*x_k+x_q+x_v'):
         'upper_only: ' + _TRAINING_SUMS,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in3: g+gain+gain+x0+x1+x2'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_beta: g+gain+gain+x_k+x_q+x_v'):
         'upper_only: ' + _TRAINING_SUMS,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in4: g+gain+gain+x0+3*x1+x2+2*x3'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_decay: g+gain+gain+2*x_beta+3*x_k+x_q+x_v'):
         'upper_only: ' + _TRAINING_SUMS,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in4: g+gain+x0+x1+x2+x3'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_decay: g+gain+x_beta+x_k+x_q+x_v'):
         'upper_only: ' + _TRAINING_SUMS,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in0: g+gain+x1+x2+x3'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_q: g+gain+x_beta+x_k+x_v'):
         'exact',
-    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in1: g+gain+gain+x0+2*x1+x2+2*x3'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_k: g+gain+gain+2*x_beta+2*x_k+x_q+x_v'):
         'upper_only: ' + _ERASURE,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in1: g+gain+x0+x2+x3'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_k: g+gain+x_beta+x_q+x_v'):
         'upper_only: ' + _WRITE_PATH,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in2: g+gain+x0+x1+x3'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_v: g+gain+x_beta+x_k+x_q'):
         'exact',
-    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in3: g+2*gain+gain+x0+3*x1+x2+x3'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_beta: g+2*gain+gain+x_beta+3*x_k+x_q+x_v'):
         'upper_only: ' + _ERASURE,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in3: g+gain+gain+x0+x1+x2'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_beta: g+gain+gain+x_k+x_q+x_v'):
         'upper_only: ' + _WRITE_PATH,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in4: g+gain+gain+x0+3*x1+x2+2*x3'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+gain+gain+2*x_beta+3*x_k+x_q+x_v'):
         'upper_only: ' + _ERASURE,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in4: g+gain+x0+x1+x2+x3'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+gain+x_beta+x_k+x_q+x_v'):
         'upper_only: ' + _WRITE_PATH,
-    ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx0+gain+x1+x2+x3'):
+    ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx_q+gain+x_beta+x_k+x_v'):
         'upper_only: ' + _FIRST_ORDER + '; ' + _ALIGNED,
-    ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx1+gain+x0+x2+x3'):
+    ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx_k+gain+x_beta+x_q+x_v'):
         'upper_only: ' + _FIRST_ORDER + '; ' + _ALIGNED,
-    ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx2+gain+x0+x1+x3'):
+    ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx_v+gain+x_beta+x_k+x_q'):
         'upper_only: ' + _FIRST_ORDER + '; ' + _ALIGNED,
-    ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx3+gain+x0+x1+x2'):
+    ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx_beta+gain+x_k+x_q+x_v'):
         'upper_only: ' + _FIRST_ORDER + '; ' + _ALIGNED,
-    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+x1+x2+x3'):
+    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_q+gain+x_beta+x_k+x_v'):
         'upper_only: ' + _ALIGNED,
-    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx1+2*gain+x0+2*x1+x2+2*x3'):
+    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_k+2*gain+2*x_beta+2*x_k+x_q+x_v'):
         'upper_only: ' + _ALIGNED,
-    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx1+gain+x0+x2+x3'):
+    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_k+gain+x_beta+x_q+x_v'):
         'upper_only: ' + _ALIGNED,
-    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx2+gain+x0+x1+x3'):
+    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_v+gain+x_beta+x_k+x_q'):
         'upper_only: ' + _ALIGNED,
-    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx3+2*gain+x0+3*x1+x2+x3'):
+    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_beta+2*gain+x_beta+3*x_k+x_q+x_v'):
         'upper_only: ' + _ALIGNED,
-    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx3+gain+x0+x1+x2'):
+    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_beta+gain+x_k+x_q+x_v'):
         'upper_only: ' + _ALIGNED,
-    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx4+gain+x0+x1+x2+x3'):
+    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_decay+gain+x_beta+x_k+x_q+x_v'):
         'upper_only: ' + _ALIGNED,
-    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx0+gain+x1+x2+x3'):
+    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_q+gain+x_beta+x_k+x_v'):
         'exact',
-    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx1+2*gain+x0+2*x1+x2+2*x3'):
+    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_k+2*gain+2*x_beta+2*x_k+x_q+x_v'):
         'upper_only: ' + _ERASURE,
-    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx1+gain+x0+x2+x3'):
+    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_k+gain+x_beta+x_q+x_v'):
         'exact',
-    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx2+gain+x0+x1+x3'):
+    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_v+gain+x_beta+x_k+x_q'):
         'exact',
-    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx3+2*gain+x0+3*x1+x2+x3'):
+    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_beta+2*gain+x_beta+3*x_k+x_q+x_v'):
         'upper_only: ' + _ERASURE,
-    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx3+gain+x0+x1+x2'):
+    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_beta+gain+x_k+x_q+x_v'):
         'exact',
-    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx4+gain+x0+x1+x2+x3'):
+    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_decay+gain+x_beta+x_k+x_q+x_v'):
         'upper_only: ' + _DECAY_CHANGE,
-    ('delta_rule', 'forward', 'delta_rule_unroll', 0, 'gain+x0+x1+x2+x3'):
+    ('delta_rule', 'forward', 'delta_rule_unroll', 0, 'gain+x_beta+x_k+x_q+x_v'):
         'upper_only: ' + _CONTRACTED + '; ' + _SCORES,
-    ('delta_rule', 'forward', 'equicorrelated_sum', 0, 'gain+x0+x1+x2+x3'):
+    ('delta_rule', 'forward', 'equicorrelated_sum', 0, 'gain+x_beta+x_k+x_q+x_v'):
         'upper_only: ' + _COHERENT_KEYS,
-    ('delta_rule', 'forward', 'equicorrelated_sum', 1, 'gain+x0+x1+x2+x3'):
+    ('delta_rule', 'forward', 'equicorrelated_sum', 1, 'gain+x_beta+x_k+x_q+x_v'):
+        'exact',
+    # without beta (beta = 1), or with a per-head decay: the same readings
+    ('delta_rule', 'backward', 'delta_rule_backward_decay', 0, 'in_decay: g+gain+gain+x_beta+x_k+x_q+x_v'):
+        'upper_only: ' + _WRITE_PATH,
+    ('delta_rule', 'backward', 'delta_rule_backward_decay', 0, 'in_decay: g+gain+gain+x_k+x_q+x_v'):
+        'upper_only: ' + _WRITE_PATH,
+    ('delta_rule', 'backward', 'delta_rule_backward_decay', 0, 'in_decay: g+gain+x_k+x_q+x_v'):
+        'upper_only: ' + _WRITE_PATH,
+    ('delta_rule', 'backward', 'delta_rule_backward_decay', 1, 'in_decay: g+2*gain+gain+2*x_beta+3*x_k+x_q+x_v'):
+        'upper_only: ' + _ERASURE,
+    ('delta_rule', 'backward', 'delta_rule_backward_decay', 1, 'in_decay: g+2*gain+gain+3*x_k+x_q+x_v'):
+        'upper_only: ' + _ERASURE,
+    ('delta_rule', 'backward', 'delta_rule_backward_decay', 1, 'in_decay: g+gain+gain+3*x_k+x_q+x_v'):
+        'upper_only: ' + _ERASURE,
+    ('delta_rule', 'backward', 'delta_rule_backward_key', 0, 'in_k: g+gain+x_q+x_v'):
+        'upper_only: ' + _WRITE_PATH,
+    ('delta_rule', 'backward', 'delta_rule_backward_key', 1, 'in_k: g+gain+gain+2*x_k+x_q+x_v'):
+        'upper_only: ' + _ERASURE,
+    ('delta_rule', 'backward', 'delta_rule_backward_query', 0, 'in_q: g+gain+x_k+x_v'):
+        'upper_only: ' + _CONTRACTED,
+    ('delta_rule', 'backward', 'delta_rule_backward_value', 0, 'in_v: g+gain+x_k+x_q'):
+        'upper_only: ' + _CONTRACTED,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_decay: g+2*gain+gain+2*x_beta+3*x_k+x_q+x_v'):
+        'upper_only: ' + _TRAINING_SUMS,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_decay: g+2*gain+gain+3*x_k+x_q+x_v'):
+        'upper_only: ' + _TRAINING_SUMS,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_decay: g+gain+gain+3*x_k+x_q+x_v'):
+        'upper_only: ' + _TRAINING_SUMS,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_decay: g+gain+gain+x_beta+x_k+x_q+x_v'):
+        'upper_only: ' + _TRAINING_SUMS,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_decay: g+gain+gain+x_k+x_q+x_v'):
+        'upper_only: ' + _TRAINING_SUMS,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_decay: g+gain+x_k+x_q+x_v'):
+        'upper_only: ' + _TRAINING_SUMS,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_k: g+gain+gain+2*x_k+x_q+x_v'):
+        'upper_only: ' + _TRAINING_SUMS,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_k: g+gain+x_q+x_v'):
+        'upper_only: ' + _TRAINING_SUMS,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_q: g+gain+x_k+x_v'):
+        'upper_only: ' + _TRAINING_SUMS,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_v: g+gain+x_k+x_q'):
+        'upper_only: ' + _TRAINING_SUMS,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+2*gain+gain+2*x_beta+3*x_k+x_q+x_v'):
+        'upper_only: ' + _ERASURE,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+2*gain+gain+3*x_k+x_q+x_v'):
+        'upper_only: ' + _ERASURE,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+gain+gain+3*x_k+x_q+x_v'):
+        'upper_only: ' + _ERASURE,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+gain+gain+x_beta+x_k+x_q+x_v'):
+        'upper_only: ' + _WRITE_PATH,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+gain+gain+x_k+x_q+x_v'):
+        'upper_only: ' + _WRITE_PATH,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+gain+x_k+x_q+x_v'):
+        'upper_only: ' + _WRITE_PATH,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_k: g+gain+gain+2*x_k+x_q+x_v'):
+        'upper_only: ' + _ERASURE,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_k: g+gain+x_q+x_v'):
+        'upper_only: ' + _WRITE_PATH,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_q: g+gain+x_k+x_v'):
+        'exact',
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_v: g+gain+x_k+x_q'):
+        'exact',
+    ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx_k+gain+x_q+x_v'):
+        'upper_only: ' + _FIRST_ORDER + '; ' + _ALIGNED,
+    ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx_q+gain+x_k+x_v'):
+        'upper_only: ' + _FIRST_ORDER + '; ' + _ALIGNED,
+    ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx_v+gain+x_k+x_q'):
+        'upper_only: ' + _FIRST_ORDER + '; ' + _ALIGNED,
+    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_decay+gain+x_k+x_q+x_v'):
+        'upper_only: ' + _ALIGNED,
+    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_k+2*gain+2*x_k+x_q+x_v'):
+        'upper_only: ' + _ALIGNED,
+    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_k+gain+x_q+x_v'):
+        'upper_only: ' + _ALIGNED,
+    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_q+gain+x_k+x_v'):
+        'upper_only: ' + _ALIGNED,
+    ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_v+gain+x_k+x_q'):
+        'upper_only: ' + _ALIGNED,
+    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_decay+gain+x_k+x_q+x_v'):
+        'upper_only: ' + _DECAY_CHANGE,
+    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_k+2*gain+2*x_k+x_q+x_v'):
+        'upper_only: ' + _ERASURE,
+    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_k+gain+x_q+x_v'):
+        'exact',
+    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_q+gain+x_k+x_v'):
+        'exact',
+    ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_v+gain+x_k+x_q'):
+        'exact',
+    ('delta_rule', 'forward', 'delta_rule_unroll', 0, 'gain+x_k+x_q+x_v'):
+        'upper_only: ' + _CONTRACTED + '; ' + _SCORES,
+    ('delta_rule', 'forward', 'equicorrelated_sum', 0, 'gain+x_k+x_q+x_v'):
+        'upper_only: ' + _COHERENT_KEYS,
+    ('delta_rule', 'forward', 'equicorrelated_sum', 1, 'gain+x_k+x_q+x_v'):
         'exact',
     ('shortconv', 'backward', 'shortconv_window', 0, 'in0: g+grown'):
         'upper_only: ' + _GROWN_TAPS,
@@ -557,6 +650,11 @@ ATTAINS_ENTRIES: dict = {
         'exact',
     ('shortconv', 'delta', 'shortconv_window', 1, 'mu+x0'):
         'upper_only: ' + _OWN_TAPS,
+    # zero-init taps: the forward is their grown part alone
+    ('shortconv', 'forward', 'shortconv_window', 0, 'grown+x0'):
+        'upper_only: ' + _GROWN_TAPS,
+    ('shortconv', 'forward', 'shortconv_window', 1, 'grown+x0'):
+        'upper_only: ' + _GROWN_TAPS,
     ('shortconv', 'forward', 'shortconv_window', 0, 'sigma+x0'):
         'upper_only: ' + _WINDOW_CS,
     ('shortconv', 'forward', 'shortconv_window', 1, 'sigma+x0'):
