@@ -9,7 +9,7 @@ from tensor_engine import ADAM, Exposure, Mono, TrainingScale, derive_for, expor
 from tensor_engine.frontend import trace
 from tensor_engine.parameterization import parameterize
 from tensor_engine.roles import parameter_roles
-from tensor_engine.sde import parameter_exposures, schedule
+from tensor_engine.sde import schedule
 from tensor_engine.model_zoo.torch_models import Llama
 
 from experiments.models import deepseek
@@ -33,19 +33,18 @@ def _key(*, side, fan_in, fan_out, tail, paths=("",)):
 
 def test_deepseek_v41_rules_export_the_exposure_the_clocks_use(replica_tier):
     derivation = rules("deepseek_v41", "adam", replica_tier)[0]
-    routed = Exposure(Mono.of(experts=-1), Fraction(1, 2))
-    dense = TrainingScale.weak_force("experts")
+    training = TrainingScale(Mono.of(tokens="-1/2"),      # each parameter's family at its own tokens D E
+                             axis_ranges=(("batch", 1, 1), ("tokens", 1, 1), ("experts", 1, 4)), mean_noise_ratio=0.5)
     plain = parameterize(derivation, ADAM)
-    rendered = parameterize(derivation, ADAM, training={      # each on the family at its own tokens D E
-        name: TrainingScale.weak_force("experts", exposure=exposure)
-        for name, exposure in parameter_exposures(derivation.graph).items()})
+    rendered = parameterize(derivation, ADAM, training=training)
+    routed = Exposure(Mono.of(experts=-1), Fraction(1, 2))
     routed_names = {f"{block}.0.moe.body.{leaf}" for block in ("enc", "dec")
                     for leaf in ("router.weight", "w_gate", "w_up", "w_down")}
     assert routed_names == {name for name, rule in rendered.items() if rule.exposure != Exposure()}
     for name, rule in rendered.items():
         assert rule.exposure == (routed if name in routed_names else Exposure()), name
         unit = schedule(ADAM.rule_data_for(derivation.params[name].param, derivation.params[name].geometry),
-                        dense, exposure=Exposure())
+                        training, exposure=Exposure())
         assert rule.eps - plain[name].eps == unit.eps + (Mono.of(experts="1/2") if name in routed_names else Mono()), name
         assert rule.lr - plain[name].lr == unit.lr, name  # Adam lr ~ sqrt(B/D) is degree 0 under B,D -> B+e, D+e
 

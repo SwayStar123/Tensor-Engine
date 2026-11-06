@@ -33,7 +33,7 @@ def ranged(A=Mono(), sigma=Mono(), **kwargs):
 
 def test_schedule_uses_parameter_exposure_scaling():
     exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
-    scale = TrainingScale(Mono.of(tokens="-1/2", experts="1/2"),       # the family at the expert's D e
+    scale = TrainingScale(Mono.of(tokens="-1/2"),       # read at the expert's D e: its family
                           axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)),
                           mean_noise_ratio=1)
     result = schedule(Elementwise(), scale, exposure=exposure)
@@ -42,15 +42,15 @@ def test_schedule_uses_parameter_exposure_scaling():
 
 
 def test_exposure_moves_sgd_lr_and_decay_but_not_the_betas():
-    # the first moment a ~ (D e)^-1/2 is not degree 0 under (B, D) -> (B + e, D + e), e = experts^-1: lr and decay
-    # shift by e^(1/2) and e^(-1/2); the horizon B/D and the steps D/B cancel e, so the beta clocks stay put
-    # each on its own iso-horizon family: A ~ (D e)^-1/2
-    ranges = (("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4))
+    # the first moment a ~ (D e)^-1/2 (A read at the expert's tokens) is not degree 0 under (B, D) -> (B + e, D + e),
+    # e = experts^-1: lr and decay shift by e^(1/2) and e^(-1/2); the horizon B/D and the steps D/B cancel e, so the
+    # beta clocks stay put
+    scale = TrainingScale(Mono.of(tokens="-1/2"),
+                          axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)),
+                          mean_noise_ratio=1)
     exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
-    unit = schedule(Identity(), TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=ranges, mean_noise_ratio=1),
-                    exposure=Exposure())
-    result = schedule(Identity(), TrainingScale(Mono.of(tokens="-1/2", experts="1/2"), axis_ranges=ranges,
-                                                mean_noise_ratio=1), exposure=exposure)
+    unit = schedule(Identity(), scale, exposure=Exposure())
+    result = schedule(Identity(), scale, exposure=exposure)
     assert result.lr == unit.lr + Mono.of(experts="-1/2")
     assert result.weight_decay == unit.weight_decay + Mono.of(experts="1/2")
     assert result.weight_decay_decoupled == unit.weight_decay_decoupled
@@ -458,9 +458,7 @@ FIXED_ADAM = Elementwise(memory_class="fixed")
 EXPERT_EXPOSURE = Exposure(Mono.of(experts=-1), Fraction(1, 4))
 DETERMINED_SCALES = [  # (scale, exposure) with a determined fixed-memory schedule
     (TrainingScale.weak_force(), Exposure()), (ranged(Mono.of(tokens="-1/2")), Exposure()),
-    (TrainingScale(Mono.of(tokens="-1/2", experts="1/2"), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1),
-                                                                         ("experts", 1, 1)),
-                   mean_noise_ratio=0.5), EXPERT_EXPOSURE)]
+    (TrainingScale.weak_force("experts"), EXPERT_EXPOSURE)]     # A read at the expert's own tokens
 
 
 NO_CLAIMS = [LION.transform, Elementwise(power=2), Elementwise(damped=False), Identity(), MUON.transform,
@@ -862,6 +860,8 @@ WEAK = TrainingScale.weak_force()      # A ~ D^-1/2, noise dominant at the base:
 MEAN = TrainingScale(Mono(), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)), mean_noise_ratio=4)    # a = b = A = 0
 HALF = Mono.of(batch="1/2", tokens="-1/2")
 DRIFT = Mono.of(batch=1, tokens=-1)
+SIGNAL = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                       mean_noise_ratio=100)
 
 
 @pytest.mark.parametrize("transform, scale, lr, update", [
@@ -873,6 +873,11 @@ DRIFT = Mono.of(batch=1, tokens=-1)
     # hybrid Adam: the drift reads a (lr = h - (a - b)) but its fixed first moment's RMS is b: update = lr + b - b,
     # where drift and noise exponents differ the step RMS is not the mean response
     (Elementwise(memory_class="hybrid"), WEAK, HALF, HALF),
+    # mean-dominated on the family (A / sigma_step = 100 (B/D)^1/2 >= 3.1 over SIGNAL's range): a = b = A = -D/2,
+    # so lr = h - (a - b) = h; slow Adam's first moment is A (its filtered noise has A's exponent), hybrid's is A over
+    # sigma_step: update = lr + a - b = h
+    (Elementwise(memory_class="hybrid"), SIGNAL, DRIFT, DRIFT),
+    (Elementwise(), SIGNAL, DRIFT, DRIFT),
     # fixed Adam, centred: lr = h - (A - b) = B/2 - D/2; both states at b: update = lr
     (Elementwise(memory_class="fixed"), TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges,
                                                       mean_noise_ratio=0.5, stationary_response="centred"),
@@ -1080,8 +1085,8 @@ FAMILY_TRANSFORMS = [Identity(), Elementwise(), Elementwise(memory_class="hybrid
 
 
 def _family_mean(scale: TrainingScale) -> Mono:
-    """The mean gradient of the iso-horizon family: drift K A and diffusion K sigma^2 / B both Theta(1), so A scales as
-    the step noise sigma B^-1/2 times K^-1/2 = (B/D)^1/2."""
+    """The mean gradient of the iso-horizon family, restated independently of the engine: drift K A and diffusion
+    K sigma^2 / B both Theta(1), so A scales as the step noise sigma B^-1/2 times K^-1/2 = (B/D)^1/2."""
     B, D = Mono.of(batch=1), Mono.of(tokens=1)
     return scale.token_noise + B * Fraction(-1, 2) + (B - D) * Fraction(1, 2)
 
@@ -1133,12 +1138,12 @@ def test_slow_lion_memory_follows_its_beta2_clock():
     assert "has memory clock B^2 D^-2, not the declared slow first-moment clock B D^-1" in result.lr.reason
 
 
-def test_weak_force_states_the_family_at_the_parameter_exposure():
-    """An expert seeing D E tokens is on its iso-horizon family only when A ~ (D E)^-1/2: the global-D convention
-    is refused at a moving exposure, the exposure's weak force derives."""
+def test_weak_force_is_each_parameter_family_at_its_exposure():
+    """`schedule` reads the stated A at the parameter's own tokens D E: one weak force puts an expert on its family
+    A ~ (D E)^-1/2 = its step noise (B E)^-1/2 times (B/D)^1/2, where slow Adam's lr is h - (a - b) = h / 2."""
     exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
-    scale = TrainingScale.weak_force("experts", exposure=exposure)
-    assert scale.mean_gradient == _family_mean(scale) + exposure.scale * Fraction(-1, 2)
-    assert schedule(Elementwise(), TrainingScale.weak_force("experts"), exposure=exposure).lr == Undetermined(
-        NO_ISO_HORIZON_FAMILY)
-    assert not isinstance(schedule(Elementwise(), scale, exposure=exposure).lr, Undetermined)
+    weak = TrainingScale.weak_force("experts")
+    routed = schedule(Elementwise(), weak, exposure=exposure)
+    assert routed.lr == Mono.of(batch=1, tokens=-1) * Fraction(1, 2)
+    stated = TrainingScale(Mono.of(tokens="-1/2", experts="1/2"), axis_ranges=weak.axis_ranges, mean_noise_ratio=0.5)
+    assert schedule(Elementwise(), stated, exposure=exposure).lr == Undetermined(NO_ISO_HORIZON_FAMILY)

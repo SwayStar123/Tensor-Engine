@@ -2026,8 +2026,7 @@ class Kronecker(Transform):
         return spectral_response(law, 1.0 - 2.0 * (self.e_left + self.e_right))
 
     def momentum_filter(self, betas):
-        self._executed()
-        return Filter.ema(betas[0])
+        return Filter.ema(betas[0])     # declared for every variant: the duration rule reads it
 
     def correlation_map(self, rows, cols):
         self._executed()
@@ -2232,8 +2231,7 @@ class Rotated(Transform):
         return spectral_response(law, 0.0)
 
     def momentum_filter(self, betas):
-        self._executed()
-        return Filter.ema(betas[0])
+        return Filter.ema(betas[0])     # declared for every variant: the duration rule reads it
 
     def correlation_map(self, rows, cols):
         self._executed()

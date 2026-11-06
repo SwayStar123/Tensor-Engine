@@ -493,11 +493,8 @@ PRO_ANSWER_CLAIMS = {
     },
 }
 KNOWN_DISAGREEMENTS[("P11_ONE_STEP_LR", "batch")] = (
-    "Unverified p11 Thm 5.1. The fuzzer (`python -m experiments.fuzz.optim cases`) measures B^1.008 (SGD), "
-    "0.507 (Adam, Lion) and 0.518 (Muon); the engine refuses every one (SGD, Adam: one step at a fixed A has no "
-    "iso-horizon family, finding A3; Lion, Muon: fixed-memory response underived), and the claim is a loss optimum, which depends on the displacement the engine does not "
-    "read. We believe the claim; inside the weak-force family the engine gives B^1/2 at K = 1. Checked by "
-    "tests/test_fuzz_optim.py."
+    "Unverified p11 Thm 5.1, measured B^1.008 (SGD), 0.507 (Adam, Lion), 0.518 (Muon) by the fuzzer. The engine "
+    "refuses all four: a fixed A has no iso-horizon family (A3), and Lion / Muon's fixed memory is underived."
 )
 
 KNOWN_DISAGREEMENTS.update({
