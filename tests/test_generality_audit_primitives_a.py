@@ -114,3 +114,33 @@ def test_per_head_score_bias_behind_a_scale_is_invariant():
     an exact factor sits between the contraction and the bias."""
     assert invariant_params(_score_bias(False)) == {"score_shift"}
     assert invariant_params(_score_bias(True)) == {"score_shift"}
+
+
+def _routed_bias() -> Graph:
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
+    experts, topk = g.dim("experts", base_size=1, experts=1), g.dim("topk", base_size=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
+    y = g.grouped(g.act(g.grouped(x, experts, ff, "W_up"), "silu", "a"), experts, d, "W_down")
+    routed = g.route(scores, g.bias(y, "b_down", dims=(experts, d)), experts, topk, "routed")
+    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "unembed"))
+    return g
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="GA2-P-4: route marks every member use (support_over), but only linear / grouped read the "
+                          "k / N share: a per-expert bias counts all B terms of its weight gradient")
+def test_routed_bias_weight_gradient_counts_its_members_share():
+    """b_down[e] and W_down[e] read the same output gradient, nonzero at the k / N of the positions routing to e, so
+    their weight gradients sum the same number of nonzero terms (`base.weight_gradient`'s ``share``)."""
+    graph = _routed_bias()
+    d = derive_for(graph, ADAM)
+    ops = {op.output.name: op for op in graph.ops}
+
+    def length(name):
+        op = ops[name]
+        (gradient,) = [a for a in of(op).accumulations(op, d) if a.what == "weight gradient"]
+        return gradient.length
+    assert length("b_down") == length("W_down")

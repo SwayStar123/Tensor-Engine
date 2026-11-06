@@ -13,7 +13,7 @@ from tensor_engine.onset import cancelled
 DT = torch.float64
 
 
-@pytest.mark.xfail(strict=True, reason="GA2-Q-1: a parameter before a pool has its gradient read r^-1 too small along "
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="GA2-Q-1: a parameter before a pool has its gradient read r^-1 too small along "
                                        "compression (the loss's T / r positions are not carried)")
 def test_pool_upstream_gradient_does_not_shrink_with_the_block():
     """Theory: with a mean loss over the T / r pooled outputs, dL/dout = (r / T) g and each value entry gets the weight
@@ -33,8 +33,12 @@ def test_pool_upstream_gradient_does_not_shrink_with_the_block():
     ratios = (1, 2, 4, 8)
     slope = np.polyfit(np.log(ratios), np.log([gradient_rms(r) for r in ratios]), 1)[0]
     assert abs(slope) < 0.1                                     # the executed gradient: compression^0
-    d = derive_for(conformance_graph(), ADAM)
-    assert d.params["W_v"].grad == Mono.of(width=-1)            # today: compression^-1 width^-1
+    control = Graph()                                           # the same chain without the pool
+    d = control.dim("d", width=1)
+    h = control.linear(control.input("x", control.dim("feats"), encoding="dense"), d, "W_in")
+    control.loss(control.linear(control.linear(h, d, "W_v"), control.dim("classes"), "W_out"))
+    expected = derive_for(control, ADAM).params["W_v"].grad
+    assert derive_for(conformance_graph(), ADAM).params["W_v"].grad == expected   # today: times compression^-1
 
 
 @pytest.mark.xfail(strict=True, raises=ValueError,
@@ -51,14 +55,13 @@ def test_a_mean_pooled_readout_over_a_growing_sequence_derives():
 
 def _mixed(batch_statistics: bool, doubled: bool) -> Graph:
     """Weights w = x W_w mixing n identical copies of v = x W_v (`expand`): mix = (sum_i w_i) v, a per-position factor;
-    optionally times a fixed 2 (`scale`), then a LayerNorm per position or over (batch, positions) (BatchNorm)."""
+    optionally times a fixed O(1) multiplier (`scale`; executed as 2), then a LayerNorm per position or over (batch, positions) (BatchNorm)."""
     g = Graph(seq=Mono.of(seq=1))
     n, d = g.dim("n", base_size=2), g.dim("d", width=1)
     x = g.input("x", g.dim("in"), encoding="dense")
     m = g.mix(g.linear(x, n, "W_w"), g.expand(g.linear(x, d, "W_v"), (n, d), "copies"), n, "mixed")
     if doubled:
         m = g.scale(m, Mono(), "doubled")
-        m.producer.attrs["base_factor"] = 2.0
     over = (Reduction.of(g, (Count(Mono.of(batch=1), "batch"), Count(g.seq)), "nrm", ((0, 1), 3))
             if batch_statistics else None)
     g.loss(g.linear(g.norm(m, "nrm", kind="layer", over=over), g.dim("out"), "W_out"))
@@ -80,22 +83,20 @@ def _executed_w_w_gradient(batch_statistics: bool) -> float:
     return torch.autograd.grad(loss, w_w)[0].abs().max().item()
 
 
-@pytest.mark.xfail(strict=True, reason="GA2-Q-3: Norm declares per-position SCALE invariance also for statistics over "
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="GA2-Q-3: Norm declares per-position SCALE invariance also for statistics over "
                                        "batch / positions (BatchNorm), so W_w is read as gradient-free")
 def test_batch_statistics_are_not_per_position_scale_invariant():
     """Theory: BatchNorm's statistic spans positions, so a per-position factor (sum_i w_i) does not cancel and W_w's
-    gradient is not zero (the executed one is O(1)); per position (LayerNorm) it cancels exactly."""
+    gradient is not zero (the executed one is O(1)); per position (LayerNorm) it cancels exactly. Checks `cancelled` only."""
     assert _executed_w_w_gradient(batch_statistics=False) < 1e-6
     assert _executed_w_w_gradient(batch_statistics=True) > 1e-2
-    assert "W_w" in cancelled(_mixed(batch_statistics=False, doubled=False))
+    assert "W_w" in cancelled(_mixed(batch_statistics=False, doubled=False))   # per position: cancels
     assert "W_w" not in cancelled(_mixed(batch_statistics=True, doubled=False))
 
 
-@pytest.mark.xfail(strict=True, reason="GA2-Q-4: SCALE invariance does not pass through a degree-1 position-wise op "
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="GA2-Q-4: SCALE invariance does not pass through a degree-1 position-wise op "
                                        "(here a fixed multiplier), so a gradient-free W_w gets an lr silently")
 def test_scale_invariance_passes_through_a_fixed_multiplier():
     """Theory: 2 (sum_i w_i) v before a per-position LayerNorm is still a per-position rescaling, so W_w's gradient is
-    identically zero (executed: < 1e-6), as without the multiplier."""
-    assert _executed_w_w_gradient(batch_statistics=False) < 1e-6
-    assert "W_w" in cancelled(_mixed(batch_statistics=False, doubled=False))
+    identically zero, as without the multiplier (the executed gradient < 1e-6 is asserted in the Q-3 test)."""
     assert "W_w" in cancelled(_mixed(batch_statistics=False, doubled=True))
