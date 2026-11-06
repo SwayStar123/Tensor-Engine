@@ -167,7 +167,9 @@ def test_a_claim_read_with_a_negative_coefficient_raises_the_rows_it_reaches():
     assert routed[("routed_effective_positions", "W_down")] == (RAISES, Fraction(-1, 2))
     assert routed[("propagation_split", "W_router")] == (LOWERS, 1)
     (gate,) = d.crossover_reach("experts")["delta", "gate"]
-    assert gate.law() == (-2, Fraction(-1, 2))     # RMS^-2 = a + b / N: RMS^2 ~ 1 / P_eff
+    assert gate.tied and gate.mixed      # a path mix (`PATH_MIX`): no single power law
+    with pytest.raises(ValueError, match="path mix"):
+        gate.law()
 
 
 def test_a_crossover_reaches_only_the_rows_it_moves():
@@ -216,7 +218,8 @@ def test_reach_marks_a_tie_where_only_one_small_probe_moves_the_row():
     step = PROBE * (c.leading - c.dropped)
     up = reach(c, 0, 0, 3 * step, 0)
     assert up == Reach(c, LOWERS, 3, tied=True) and up.mixed
-    assert up.law() == (Fraction(c.power, 3), 3 * (c.leading - c.dropped))
+    with pytest.raises(ValueError, match="path mix"):
+        up.law()
     assert reach(c, 0, -step, 0, -1) == Reach(c, LOWERS, 1, tied=True)      # only the lowered probe moves it
     assert reach(c, 0, step / 2, 0, 1) == Reach(c, RAISES, Fraction(-1, 2), tied=True)
     both = reach(c, 0, -step, step, -1)
@@ -319,7 +322,8 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     assert cycles and all(r.coefficient == 1 and r.mixed for r in cycles)
     with pytest.raises(ValueError, match="growth per hop"):
         Reach(cycles[0].crossover, MIXED, None, "a test", cycle=True)
-    assert cycles[0].law() == (Fraction(c.power), c.leading - c.dropped)
+    with pytest.raises(ValueError, match="path mix"):
+        cycles[0].law()
 
 
 def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):

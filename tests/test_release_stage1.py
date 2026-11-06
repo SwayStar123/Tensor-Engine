@@ -660,7 +660,7 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix():
         cycles = [r for r in reached if r.cycle]
         direction, power, gaps, why, mixed = coord.row_law(reached)
         assert cycles and why is None and direction == crossover.LOWERS and mixed
-        assert {r.law() for r in cycles} == {(power, gaps[0])} == {(2, Fraction(1, 2))} and len(gaps) == 1
+        assert (power, gaps) == (2, (Fraction(1, 2),))
         assert coord.law_drops(gaps, mixed, len(GATE_WIDTHS)) == ((Fraction(1, 2), Fraction(1), Fraction(3, 2)), 3,
                                                                   None)
     key = ("delta", "out.weight")
@@ -734,6 +734,9 @@ MIXES = {    # s^2 = 1 + beta / n read by paths of claim coefficients 0, 1, 2, .
     "far cycle": lambda r: sum((k * k + 0.1) * (1 + 0.1 / r) ** (k / 2) for k in range(5)),   # far-weighted: -0.05
     "steep cycle": lambda r: sum((1 + 1 / r) ** (k / 2) for k in range(5)),      # -0.26
     "halving cycle": lambda r: sum(0.5 ** k * (1 + 3 / r) ** (k / 2) for k in range(5)),      # -0.31
+    # Gram mixes (RMS^2 = sum_ij G_ij z^(i+j), z = s): orthogonal paths, and paths cancelling in part
+    "orthogonal tie": lambda r: math.sqrt(1 + (1 + 3 / r)),
+    "cancelling tie": lambda r: math.sqrt(1 - 0.6 * math.sqrt(1 + 3 / r) + (1 + 3 / r)),
 }
 
 
@@ -852,8 +855,9 @@ def test_coord_config_reads_every_gated_change_one_sided(arch):
         on_cycle = set()
         for name in coord.gated_positions(cfg, traced):
             assert ("forward", name) not in reach, (arm, name)
-            direction, _, _, why, mixed = coord.row_law(reach[("delta", name)])
+            direction, _, gaps, why, mixed = coord.row_law(reach[("delta", name)])
             assert why is None and direction == crossover.LOWERS, (arm, name, why)
+            assert coord.law_drops(gaps, mixed, len(coord.WIDTHS))[2] is None, (arm, name, gaps)
             if any(r.cycle for r in reach[("delta", name)]):
                 on_cycle.add(name)
                 assert mixed, (arm, name)

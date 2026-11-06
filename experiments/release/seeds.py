@@ -92,6 +92,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True, help="the count for coord.py --count, or why there is none")
     args = parser.parse_args()
     pilot = json.loads(args.pilot.read_text())
+    record = None
     if not (pilot.get("kind") == "pilot" and pilot["seeds"] == list(PILOT_SEEDS)):
         seeds, effects = None, [f"not a pilot run (coord.py --pilot, seeds {list(PILOT_SEEDS)}): {pilot.get('kind')}, "
                                 f"seeds {pilot['seeds']}"]

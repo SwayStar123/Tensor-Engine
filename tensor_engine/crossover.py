@@ -147,8 +147,8 @@ CROSSOVER_PROBE = Stated(
 CYCLE_RATE = Stated(
     "crossover cycle rate",
     "A raised probe lifting a cycle of gain 1 has no fixed point; hopped from the derived one, a row on the cycle "
-    "grows by mu per hop: mu is the claim coefficient of one pass through the cycle, and path k through it k times "
-    "reads the claim with coefficient k mu. The row sums the passes with weights not derived (`PATH_MIX`).")
+    "grows by mu per hop, recorded by convention as its coefficient. The row sums its passes through the cycle "
+    "(`PATH_MIX`), whose law reads the gaps, not mu.")
 PATH_MIX = Stated(
     "crossover path mix",
     "A tied or cyclic row (`Reach.mixed`) sums paths V_k reading the claim with coefficients 0, kappa, 2 kappa, ... (a "
@@ -156,8 +156,9 @@ PATH_MIX = Stated(
     "the claim's power-p value over its leading term, with a path Gram matrix not derived (it depends on more than the "
     "initialization). It is read as RMS^2 = a + sum_j c_j u^j in the dropped term's ratio u = n^(-p gap), analytic at "
     "u = 0, to the highest order the widths identify with a lack-of-fit df, at least the second, where a mix first "
-    "departs from a pure power; a = |sum_k V_k|^2 at the asymptote is positive only where the paths do not cancel "
-    "there. The remainder biases a with its own sign, which is not derived; the lack-of-fit F carries what it can. A tie "
+    "departs from a pure power, within the series' radius (the dropped term below the leading one at the base "
+    "width); a = |sum_k V_k|^2 at the asymptote is positive only where the paths do not cancel there, and the slope "
+    "check's side is the probe's: paths cancelling enough to reverse it fail the row. The remainder biases a with its own sign, which is not derived; the lack-of-fit F carries what it can. A tie "
     "from a hard min or max switching within the measured widths is not such a mix; the probe cannot tell it apart "
     "(stated, not checked).")
 
@@ -193,8 +194,10 @@ class Reach:
     def law(self) -> tuple[Fraction, Fraction]:
         """(q, g) of the row's two-term law RMS^q = a r^(q e) + b r^(q (e - g)): the claim's power-p sum of terms
         ``gap`` apart read through the row's power law RMS ~ value^coefficient (q = p / coefficient, g = coefficient
-        gap; q < 0 where the dropped term raises the row). For a mixed row it is the first order (`PATH_MIX`; a
-        cycle's coefficient is one pass's)."""
+        gap; q < 0 where the dropped term raises the row). A mixed reach has none: its row is a path mix
+        (`PATH_MIX`)."""
+        if self.mixed:
+            raise ValueError(f"a tied or cyclic reach's row is a path mix, not one power law (PATH_MIX): {self}")
         c = self.crossover
         return Fraction(c.power) / self.coefficient, self.coefficient * (c.leading - c.dropped)
 
