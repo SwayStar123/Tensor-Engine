@@ -15,7 +15,6 @@ def routeIndices [Zero α] [Add α] [LT α] [DecidableLT α] {N : Nat} (scores :
   let key i := scores i + match bias with | some b => b i | none => 0
   ((List.finRange N).mergeSort fun i j => decide (¬ key i < key j)).take k
 
-
 /-- The score used as a routed weight, optionally normalised over selected experts. -/
 def routeWeight [Zero α] [Add α] [Div α] [LT α] [DecidableLT α] {N : Nat}
     (scores : Fin N → α) (k : Nat) (normalize : Bool)

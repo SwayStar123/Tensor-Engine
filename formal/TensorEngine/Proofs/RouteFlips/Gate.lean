@@ -595,7 +595,8 @@ theorem single_swap_top1 (a b : Fin E) (s' : Fin E → ℝ) (F' : Fin E → V) :
     routed {b} s' F' - routed {a} s' F' = F' b - F' a := by
   simp [routed, gate, Real.exp_ne_zero]
 
-/-- Tightness of the crude bound: two experts, top-1, scores crossing, the flip part is a full expert difference. -/
+/-- Non-degeneracy witness: a genuine flip (strict top-1 moves from expert 0 to 1) with nonzero flip part, a full
+expert difference. -/
 theorem flip_witness :
     StrictTopK 1 ({0} : Finset (Fin 2)) ![1, 0] ∧ StrictTopK 1 ({1} : Finset (Fin 2)) (![1, 0] + ![0, 2]) ∧
       routed ({1} : Finset (Fin 2)) (![1, 0] + ![0, 2]) (fun e : Fin 2 => ((e : ℕ) : ℝ)) -

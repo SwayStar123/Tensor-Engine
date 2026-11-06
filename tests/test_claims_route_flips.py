@@ -83,25 +83,31 @@ def test_change_splits_exactly_and_the_executed_route_selects_the_top_k(seed):
     assert (A == B) == (norm(flip) == 0.0)
 
 
-@pytest.mark.parametrize("seed", range(40))
-def test_held_part_bound(seed):
-    s, u, F, F2, k = case(seed)
-    A = top(s, k)
-    smooth = routed(s + u, F2, A) - routed(s, F, A)
-    delta, D = max(norm(a - b) for a, b in zip(F2, F)), diameter(F)
-    assert norm(smooth) <= delta + D / 4 * float(u[A].max() - u[A].min()) + 1e-12
+def test_held_part_bound():
+    flips = 0
+    for seed in range(40):
+        s, u, F, F2, k = case(seed)
+        A = top(s, k)
+        flips += A != top(s + u, k)
+        smooth = routed(s + u, F2, A) - routed(s, F, A)
+        delta, D = max(norm(a - b) for a, b in zip(F2, F)), diameter(F)
+        assert norm(smooth) <= delta + D / 4 * float(u[A].max() - u[A].min()) + 1e-12
+    assert flips > 0                                                         # the bound was checked across flips
 
 
-@pytest.mark.parametrize("seed", range(60))
-def test_flip_part_is_at_most_diameter_times_entering_gate_mass(seed):
-    s, u, F, F2, k = case(seed, step=1.5)
-    A, B = top(s, k), top(s + u, k)
-    s2 = s + u
-    flip = routed(s2, F2, B) - routed(s2, F2, A)
-    mass = float(gate(s2, B)[[i for i, e in enumerate(B) if e not in A]].sum())
-    D = diameter(F2)
-    assert norm(flip) <= D * mass + 1e-12
-    assert norm(flip) <= (0.0 if A == B else D) + 1e-12
+def test_flip_part_is_at_most_diameter_times_entering_gate_mass():
+    flips = 0
+    for seed in range(60):
+        s, u, F, F2, k = case(seed, step=1.5)
+        A, B = top(s, k), top(s + u, k)
+        flips += A != B
+        s2 = s + u
+        flip = routed(s2, F2, B) - routed(s2, F2, A)
+        mass = float(gate(s2, B)[[i for i, e in enumerate(B) if e not in A]].sum())
+        D = diameter(F2)
+        assert norm(flip) <= D * mass + 1e-12
+        assert norm(flip) <= (0.0 if A == B else D) + 1e-12
+    assert 0 < flips < 60
 
 
 def test_flip_bound_is_tight_for_two_experts_top_one():
@@ -131,8 +137,8 @@ def test_boundary_jump_and_weight_bounds(seed, k):
     assert w >= float(torch.exp(torch.tensor(-B0, dtype=DT))) / k * (1 - 1e-14)
     executed = torch_ops.route(torch.exp(s), F, k, normalize=True)
     branch_a, branch_b = routed(s, F, common + [a]), routed(s, F, common + [b])
-    assert torch.allclose(executed, branch_a, rtol=1e-12, atol=1e-14) or torch.allclose(
-        executed, branch_b, rtol=1e-12, atol=1e-14)
+    assert not torch.allclose(branch_a, branch_b, rtol=1e-12, atol=1e-14)
+    assert torch.allclose(executed, branch_a, rtol=1e-12, atol=1e-14)         # topk breaks the tie to index a
 
 
 @pytest.mark.parametrize("seed", range(20))
@@ -151,17 +157,20 @@ def test_single_swap_formula(seed):
 
 # ----- (c) the flip event and its margin ---------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("seed", range(100))
-def test_flip_iff_a_pair_crosses_and_the_gap_is_below_twice_the_update(seed):
-    s, u, _, _, k = case(seed, step=1.0)
-    A, B = top(s, k), top(s + u, k)
-    out = [j for j in range(len(s)) if j not in A]
-    crossing = any(float(s[i] - s[j]) < float(u[j] - u[i]) for i in A for j in out)
-    assert (A != B) == crossing
-    M = float(u.abs().max())
-    if A != B:
-        assert min(float(s[i] - s[j]) for i in A for j in out) < 2 * M       # the cutoff gap G
-    assert all(float(u[j] - u[i]) <= 2 * M for i in range(len(s)) for j in range(len(s)))
+def test_flip_iff_a_pair_crosses_and_the_gap_is_below_twice_the_update():
+    flips = 0
+    for seed in range(100):
+        s, u, _, _, k = case(seed, step=1.0)
+        A, B = top(s, k), top(s + u, k)
+        out = [j for j in range(len(s)) if j not in A]
+        crossing = any(float(s[i] - s[j]) < float(u[j] - u[i]) for i in A for j in out)
+        assert (A != B) == crossing
+        M = float(u.abs().max())
+        if A != B:
+            flips += 1
+            assert min(float(s[i] - s[j]) for i in A for j in out) < 2 * M   # the cutoff gap G
+        assert all(float(u[j] - u[i]) <= 2 * M for i in range(len(s)) for j in range(len(s)))
+    assert 0 < flips < 100
 
 
 # ----- (d) the flip RMS on a token sample ----------------------------------------------------------------------------------
