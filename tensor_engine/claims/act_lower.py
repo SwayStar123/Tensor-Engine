@@ -15,8 +15,8 @@ proves every enclosure it accepts. The quadrature constants of `tensor_engine/co
 brackets (tests/test_claims_act_lower.py).
 
 Lean: statements generated into `formal/TensorEngine/Generated/ActLower.lean`; proofs in
-`formal/TensorEngine/Proofs/ActLower.lean` (helpers in `Proofs/ActLower/{Pointwise,Gaussian,Check,Brackets,
-Compose}.lean`; GELU: `Proofs/Gelu/{Cdf,Pointwise,Gaussian}.lean`)."""
+`formal/TensorEngine/Proofs/ActLower.lean` (helpers in `Proofs/ActLower/{Pointwise,Gaussian,Piecewise,Check,
+Brackets,Compose}.lean`; GELU: `Proofs/Gelu/{Cdf,Pointwise,Gaussian}.lean`)."""
 from __future__ import annotations
 
 import functools
@@ -94,6 +94,52 @@ ACT_SILU_LOWER = Claim(
 ∀ (N ξ : ℝ), 0 < N →
   {k_lower_coef} * (N ^ ({c0_x} * ξ)) ^ 2 ≤ ∫ z, (Ops.silu z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
     ∫ z, (Ops.silu z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ {k_upper_coef} * (N ^ ξ) ^ 2
+""",
+)
+
+ACT_RELU6_LOWER = Claim(
+    name="act_relu6_lower",
+    used_by="ATTAINS (act forward, relu6: the [x] term of `act_bounded_forward` is attained for x <= 0)",
+    statement=("relu6 as executed (`Ops.relu6` = min(max(z, 0), 6)). Gaussian z ~ N(0, v), every v >= 0: "
+               "(v - v^2/12)/2 <= E[relu6(z)^2] <= v/2, from the symmetry of the law: relu6(z)^2 + relu6(-z)^2 = "
+               "min(|z|, 6)^2, which lies between z^2 - z^4/36 and z^2, and E[z^4] = 3 v^2. Exponent reading: for an "
+               "input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) the output's mean "
+               "square is between (11/24) N^(2x) >= (1/4) N^(2x) and N^(2x)/2: the rule's [x] is attained with "
+               "constant 1/4. For x > 0 relu6 saturates at 6, which the requirement excludes."),
+    terms=ACT_BOUNDED_FORWARD.terms,
+    constants=(("lower_coef", F(1, 4)), ("upper_coef", F(1, 2))),
+    lean_identity="""∀ (v : NNReal),
+  ((v : ℝ) - (v : ℝ) ^ 2 / 12) / 2 ≤ ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 v) ∧
+    ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 v) ≤ {k_upper_coef} * (v : ℝ)
+""",
+    lean_scaling="""
+∀ (N ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
+  {k_lower_coef} * (N ^ ({c0_x} * ξ)) ^ 2 ≤ ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+    ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ {k_upper_coef} * (N ^ ξ) ^ 2
+""",
+)
+
+ACT_HARDSWISH_LOWER = Claim(
+    name="act_hardswish_lower",
+    used_by=("ATTAINS (act forward, hardswish: the [x] term of `act_bounded_forward` is attained, at every input "
+             "scale for a symmetric input)"),
+    statement=("hardswish as executed (z `Ops.hardSigmoid` z, as `lipschitz_hardswish` states it). Gaussian z ~ "
+               "N(0, v), every v >= 0: v/4 <= E[hardswish(z)^2] <= v/2, from the symmetry of the law as for silu: "
+               "hardsigmoid(z) + hardsigmoid(-z) = 1, so hardswish(z)^2 + hardswish(-z)^2 = z^2 (h^2 + (1 - h)^2) "
+               "with 1/2 <= h^2 + (1 - h)^2 <= 1. Exponent reading: for a Gaussian (symmetric) input of ANY "
+               "exponent x the output's mean square is between N^(2x)/4 and N^(2x)/2: the rule's [x] is attained "
+               "with constant 1/4."),
+    terms=ACT_BOUNDED_FORWARD.terms,
+    constants=(("lower_coef", F(1, 4)), ("upper_coef", F(1, 2))),
+    lean_identity="""∀ (v : NNReal),
+  {k_lower_coef} * (v : ℝ) ≤ ∫ z, (z * Ops.hardSigmoid z) ^ 2 ∂(gaussianReal 0 v) ∧
+    ∫ z, (z * Ops.hardSigmoid z) ^ 2 ∂(gaussianReal 0 v) ≤ {k_upper_coef} * (v : ℝ)
+""",
+    lean_scaling="""
+∀ (N ξ : ℝ), 0 < N →
+  {k_lower_coef} * (N ^ ({c0_x} * ξ)) ^ 2
+      ≤ ∫ z, (z * Ops.hardSigmoid z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+    ∫ z, (z * Ops.hardSigmoid z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ {k_upper_coef} * (N ^ ξ) ^ 2
 """,
 )
 
@@ -320,8 +366,8 @@ ACT_KERNEL_POS = Claim(
 """,
 )
 
-CLAIMS: tuple[Claim, ...] = (ACT_TANH_LOWER, ACT_SILU_LOWER, ACT_BACKWARD_LOWER, ACT_GELU_LOWER,
-                             ACT_GELU_BACKWARD_LOWER, ACT_ABS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
+CLAIMS: tuple[Claim, ...] = (ACT_TANH_LOWER, ACT_SILU_LOWER, ACT_RELU6_LOWER, ACT_HARDSWISH_LOWER,
+                             ACT_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_ABS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
                              ACT_KERNEL_POS)
 
 # further Lean theorems whose axioms the tests check: the closed-form brackets, the moment-only lower bounds, the
@@ -333,7 +379,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "ActLower.gauss_sigmoidVjp_sq", "ActLower.gauss_siluVjp_sq", "ActLower.integral_exp_neg_mul_sq",
     "ActLower.bracketOk_sound", "ActLower.vjp_sq_indep", "ActLower.kernel_pos",
     "Gelu.gauss_gelu_sq", "Gelu.gauss_geluVjp_sq", "Gelu.gelu_sq_lower_moments", "Gelu.geluVjp_sq_indep",
-    "Gelu.kernel_pos_gelu", "ActLower.alt_bound", "ActLower.integral_bounds")
+    "Gelu.kernel_pos_gelu", "ActLower.alt_bound", "ActLower.integral_bounds", "ActLower.gauss_relu6_sq",
+    "ActLower.gauss_hardswish_sq")
 
 # ======================================================================================================================
 # Rational brackets (exact Fraction arithmetic). `bracket_ok` is Lean's `ActLower.bracketOk`, test by test;

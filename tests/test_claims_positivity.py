@@ -12,6 +12,7 @@ rule routing for this area.
 """
 from __future__ import annotations
 
+import inspect
 from contextlib import contextmanager
 from fractions import Fraction
 
@@ -23,6 +24,7 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
                                   L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD,
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
                                   positivity)
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.claims import attainment
 from tensor_engine.onset import zero_at_init
 from tensor_engine.claims.core import Claim
@@ -356,12 +358,17 @@ SYM_ASSUMPTIONS = ([Assumptions(), Assumptions(gradient_scale="init", propagatio
                       for gs in ("training", "init")])
 
 
+def _zero_initialisable(op) -> bool:
+    """The op's builder can zero-initialise its parameter (it takes ``zero_init``)."""
+    return any("zero_init" in inspect.signature(getattr(Graph, b)).parameters for b in primitives.of(op).builders)
+
+
 def _param_variants(op):
     if op.param is None:
         return [None]
     s, m, gr = _sym("sigma"), _sym("mu"), _sym("grown")
     variants = [rules.ParamScales(s, m, gr), rules.ParamScales(s, m, None)]
-    if op.kind in ("linear", "bias", "score_bias") or op.param.zero_init:
+    if _zero_initialisable(op):
         variants.append(rules.ParamScales(None, m, gr))       # zero init
     if op.param.pretrained:
         variants.append(rules.ParamScales(s, None, gr))       # frozen after training: its grown part acts as an update
@@ -397,15 +404,15 @@ def rule_keys(ops) -> dict:
     the assumptions resolve on the op's graph."""
     keys = {}
     for op, graph in ops:
-        n = len(op.inputs)
-        xs, g = [_sym(f"x{i}") for i in range(n)], _sym("g")
+        n, names = len(op.inputs), attainment.input_names(op)
+        xs, g = [_sym(f"x{name}") for name in names], _sym("g")
         assumptions = [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
         if op.kind in ("linear", "mix"):
             assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=(op.output,))))
         for a in assumptions:
             for params in _param_variants(op):
                 for direction, channel, sign, present in _calls(op):
-                    dxs = [_sym(f"dx{i}", sign) if present[i] else None for i in range(n)]
+                    dxs = [_sym(f"dx{name}", sign) if present[i] else None for i, name in enumerate(names)]
                     p = params
                     if p is not None and direction == "delta" and channel != "shared":
                         p = rules.ParamScales(p.sigma, None, p.grown)      # parameters are live in "shared" only
@@ -421,15 +428,15 @@ def rule_keys(ops) -> dict:
                                 out = [("", t) for t in rules.delta(op, xs, dxs, p, ctx)]
                                 out += [(f"emit {c}: ", t) for c, t in ctx.emitted]
                             elif direction == "backward":
-                                out = [(f"in{i}: ", t) for i, t in
-                                       enumerate(rules.backward(op, xs, g, p, _sym("factor"), a))]
+                                out = [(f"in{name}: ", t) for name, t in
+                                       zip(names, rules.backward(op, xs, g, p, _sym("factor"), a), strict=True)]
                             else:
                                 out = [("", rules.param_activation(op, xs, a, _sym("factor")))]
                         except (NotImplementedError, ValueError):    # a configuration the rule refuses
                             continue
                         for slot, t in out:
                             for source, idx, term in _attribute(t, inputs, rec):
-                                role = slot + _role(term, {f"dx{i}": sign for i in range(n)}, rec)
+                                role = slot + _role(term, {f"dx{name}": sign for name in names}, rec)
                                 if op.kind == "act":
                                     role = f"{op.attrs['fn']}: {role}"
                                 keys.setdefault((op.kind, direction, source, idx, role), op.output.name)
@@ -463,6 +470,59 @@ def _l2_gained() -> Graph:
     return g
 
 
+# ----- the builders' configuration space -------------------------------------------------------------------------
+#
+# Each configuration is an op between a width-sized linear input and a norm: the norm divides by the op's forward scale,
+# so derivation reads the attainment of every forward term (`solve.forward_upper_only`) and refuses an unclassified one.
+
+def _divided(build) -> Graph:
+    """``build(g, h)``'s output, h a width-sized linear map of the input, read through a norm and a readout."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    y = build(g, h)
+    g.loss(g.linear(g.norm(g.reshape(y, (g.dim("flat", width=1),), "flat"), "divisor"), g.dim("out"), "W_out"))
+    return g
+
+
+def _act(fn: str) -> Graph:
+    return _divided(lambda g, h: g.act(h, fn, "act"))
+
+
+def _delta_rule(beta: bool, decay: str, shared: bool, erase: bool) -> Graph:
+    """Every optional slot (beta; decay per channel, per head or absent, from a bounded gate or a plain linear map), q
+    the same tensor as k or not, with or without erasure."""
+    def build(g, h):
+        heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
+        k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+        q = k if shared else g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+        b = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta") if beta else None
+        gate = None if decay == "none" else g.linear(h, (heads, dk) if "channel" in decay else (heads,), "W_decay")
+        if decay.startswith("bounded"):
+            gate = g.act(gate, "bounded_decay", "decay")
+        return g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), gate, b, "scan", erase=erase)
+    return _divided(build)
+
+
+def _shortconv(zero_init: bool) -> Graph:
+    return _divided(lambda g, h: g.shortconv(h, g.dim("kernel"), "conv", zero_init=zero_init))
+
+
+CONFIGURATIONS = (
+    {f"act-{fn}": (lambda fn=fn: _act(fn)) for fn in ACTIVATIONS}
+    | {f"delta_rule-beta{beta}-{decay}-shared{shared}-erase{erase}":
+       (lambda beta=beta, decay=decay, shared=shared, erase=erase: _delta_rule(beta, decay, shared, erase))
+       for beta in (True, False) for decay in ("none", "bounded_channel", "bounded_head", "linear_channel")
+       for shared in (False, True) for erase in (True, False)}
+    | {f"shortconv-zero_init{zero}": (lambda zero=zero: _shortconv(zero)) for zero in (False, True)})
+
+
+@pytest.mark.parametrize("name", sorted(CONFIGURATIONS))
+def test_every_configuration_with_a_downstream_divisor_derives(name):
+    """No builder configuration is refused for an unclassified forward term (fuzz A4: hardswish / relu6 /
+    hardsigmoid, a delta rule without beta or with q = k, a zero-init shortconv)."""
+    derive_for(CONFIGURATIONS[name](), ADAM)
+
+
 GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.mlp(2, zero_bias=False),
           lambda: M.mlp(2, "gelu_tanh"),
           lambda: M.transformer(scale_heads=True, qk_norm=True, glu=True),
@@ -481,6 +541,7 @@ GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised 
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
 GRAPHS.append(lambda: pretrained(score_bias_graph(), {"embed"}))          # a pretrained score bias
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
+GRAPHS += list(CONFIGURATIONS.values())
 
 
 @pytest.mark.slow
