@@ -469,6 +469,20 @@ def _delta_terms(op: Op, xs: list, change: dict, live, frozen, ctx) -> dict[str,
     return {c: [ctx.sound(t) for t in terms[c] + ctx.emitted[c]] for c in CHANNELS}
 
 
+def _aligned_terms(op: Op, xs: list, change: dict, built: dict, live, frozen, ctx) -> dict[str, list]:
+    """`_delta_terms` where ``built`` holds the part of each input's change built through op's own backward
+    (`provenance.aligned_parts`): only that part is read with the activation alignment (dq ~ sum_k dS k carries k), the
+    whole change as independent of the other inputs (CLT). A channel absent from ``change`` is absent from the part."""
+    independent = _EvalContext(ctx.graph, replace(ctx.assumptions, activation_alignment=Coherence.INDEPENDENT),
+                               ctx.factors, like=ctx)
+    independent.deviations = ctx.deviations
+    whole = rule_memo.delta_terms(_delta_terms, op, xs, change, live, frozen, independent)
+    ctx.issues.extend(independent.issues)
+    present = {t: {c: None if v is None else built[t][c] for c, v in change[t].items()} for t in op.inputs}
+    part = rule_memo.delta_terms(_delta_terms, op, xs, present, live, frozen, ctx)
+    return {c: whole[c] + part[c] for c in CHANNELS}
+
+
 class _LPContext(_Channels):
     def __init__(self, assumptions: Assumptions, known: dict[str, Mono]):
         self.assumptions = assumptions
@@ -3937,13 +3951,13 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
 def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
            injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None, like=None,
-           sweeps: int | None = None):
+           sweeps: int | None = None, aligned: dict[str, dict] | None = None):
     """Forward scales and changes of a parameterization, the residual streams' accumulated changes iterated to their fixed
     point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
     read where a fixed-sum mixing acts on them), iterated from exact copies up. ``injected``: changes entering at given
     tensors besides the parameters' updates (`provenance.built_parts`). ``forward``: init scales to read instead of
     propagating them (`state`). ``like``: see `_EvalContext`. ``sweeps``: the most rounds and sweeps per round (default
-    `MAX_STREAM_ITERATIONS`, read at the call). Returns
+    `MAX_STREAM_ITERATIONS`, read at the call). ``aligned``: see `_aligned_terms`. Returns
     the evaluation context (with its issues and deviations), forward scales, changes per channel and the streams'
     changes."""
     sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
@@ -3952,7 +3966,7 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
                   for f in flows for t in graph.tensors.values() if t.name in f.tensors}
     for _ in range(sweeps):
         ctx, fwd, change, streams = _sweep_changes(graph, scales, assumptions, factors, injected, deviations, forward,
-                                                   like, sweeps)
+                                                   like, sweeps, aligned)
         like = ctx
         found = _trained_deviations(graph, flows, fwd, change, scales, ctx, sweeps=sweeps)
         if found == deviations:
@@ -3966,7 +3980,7 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
 
 def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
                    injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None,
-                   like=None, sweeps: int | None = None):
+                   like=None, sweeps: int | None = None, aligned: dict[str, dict] | None = None):
     """`_sweep` at fixed copy deviations: the streams' changes from none up to their fixed point."""
     sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
     streams: dict = {}
@@ -3974,7 +3988,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     weak = unattained_gradients(graph, assumptions, {n for n, p in graph.params.items() if p.zero_init})[0]
     for _ in range(sweeps):
         ctx, fwd, change, updated = _pass(graph, scales, assumptions, factors, injected, deviations, forward, like,
-                                          streams, weak)
+                                          streams, weak, aligned)
         like = ctx
         if updated == streams:
             break
@@ -3996,12 +4010,13 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
 
 
 def _pass(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-          injected, deviations: dict, forward, like, streams: dict, weak: set[str]):
+          injected, deviations: dict, forward, like, streams: dict, weak: set[str],
+          aligned: dict[str, dict] | None = None):
     """One sweep of `_sweep_changes`: (its context, forward scales, changes, the updated streams)."""
     ctx = _EvalContext(graph, assumptions, factors, like)
     ctx.deviations = deviations
     ctx.weak_params = weak
-    return (ctx, *_propagate(graph, scales, ctx, streams, injected, forward))
+    return (ctx, *_propagate(graph, scales, ctx, streams, injected, forward, aligned))
 
 
 def _trained_deviations(graph: Graph, flows, fwd: dict, change: dict, scales: dict[str, ParamScales], ctx,
@@ -4153,11 +4168,13 @@ def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext) -> dic
     return {name: mono_max(values) for name, values in uses.items()}
 
 
-def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions) -> tuple[dict, dict, dict]:
+def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions,
+          aligned: dict[str, dict] | None = None) -> tuple[dict, dict, dict]:
     """(change, tensor gradient, parameter gradient) scales by name of a training state of ``d``'s parameterization
     under ``a``. ``scales``: each parameter's accumulated update as its grown part, the update being taken as mu (None:
-    none; a zero-init parameter with neither is exactly zero). The init forward scales are ``d``'s (`onset.orders`)."""
-    ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=d.forward)
+    none; a zero-init parameter with neither is exactly zero). The init forward scales are ``d``'s (`onset.orders`).
+    ``aligned``: see `_aligned_terms` (None: every change read with the activation alignment, the steady reading)."""
+    ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=d.forward, aligned=aligned)
     acts = _activations(a, fwd, change)
     grad, _ = _backward(d.graph, acts, scales, ctx)
     param_grads = _param_grads(d.graph, grad, acts, ctx)
@@ -4661,10 +4678,16 @@ def _in_stream(op: Op) -> bool:
 
 
 def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, streams: dict[str, Mono],
-               injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None):
+               injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None,
+               aligned: dict[str, dict] | None = None):
     """One forward sweep. Returns scales per tensor and the updated stream changes. ``injected``: a change entering at a
     tensor (a random rotation of an upstream change: the "local" channel) besides the parameters' updates. ``forward``:
-    the init scales, by tensor name, read instead of propagated."""
+    the init scales, by tensor name, read instead of propagated. ``aligned``: see `_aligned_terms`."""
+    def terms_of(op, xs, inputs, live, frozen, ctx):
+        if aligned and op.output.name in aligned:
+            return _aligned_terms(op, xs, inputs, aligned[op.output.name], live, frozen, ctx)
+        return rule_memo.delta_terms(_delta_terms, op, xs, inputs, live, frozen, ctx)
+
     frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
     fwd: dict[Tensor, Mono] = {}
     change: dict[Tensor, dict] = {}
@@ -4693,7 +4716,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         if out in graph.unit_tensors and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
         with claims_used() as used, ctx.rule(op, "delta"):
-            terms = rule_memo.delta_terms(_delta_terms, op, xs, change, scales.get(name), frozen.get(name), ctx)
+            terms = terms_of(op, xs, change, scales.get(name), frozen.get(name), ctx)
         claims_ok = not _unattained_inputs(graph, op, used)
         update_ok = name not in ctx.weak_params
         whole = claims_ok and update_ok and not any(t in partial for t in op.inputs)
@@ -4726,9 +4749,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                     inputs = {t: NO_CHANGE if t in partial else change[t] for t in op.inputs}
                     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
                     scratch.deviations = ctx.deviations
-                    again = rule_memo.delta_terms(_delta_terms, op, xs, inputs,
-                                                  scales.get(name) if update_ok else frozen.get(name), frozen.get(name),
-                                                  scratch)
+                    again = terms_of(op, xs, inputs, scales.get(name) if update_ok else frozen.get(name),
+                                     frozen.get(name), scratch)
                     attained = {c: mono_max(again[c]) for c in CHANNELS}
         values = [v for v in attained.values() if v is not None]
         ctx.attained_change[out.name] = mono_max(values) if values else None

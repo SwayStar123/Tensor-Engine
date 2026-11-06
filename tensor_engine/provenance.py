@@ -1017,12 +1017,7 @@ def built_parts(d) -> list[BuiltPart]:
                     seeds.setdefault(v.inputs[0], []).append(gx)
         ctx.settled = True
         through, _ = solve._backward(graph, acts, scales, ctx, seeds)
-        scaled = {}
-        for name, s in scales.items():
-            built = mono_max((through[o.output] - grad[o.output]).min(ONE) for o in graph.ops
-                             if o.param is graph.params[name] and through[o.output] is not None
-                             and grad[o.output] is not None)
-            scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
+        scaled = _built_updates(graph, scales, grad, through)
         key = tuple((name, rule_memo.param_key(s)) for name, s in scaled.items())
         if key in swept and not regimes_active():       # (a replay would skip the regimes read inside `regimes_read`)
             swept[key][2].replay()
@@ -1068,6 +1063,54 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
     off = {name: replace(s, mu=None, grown=None) for name, s in scales.items()}
     swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected, like=ctx)
     return _size(via_forward[use.inputs[0]]), swept.settled
+
+
+def _built_updates(graph: Graph, scales: dict, grad: dict, through: dict) -> dict:
+    """``scales`` with every update scaled by the share of its gradient that came by ``through`` (`built_parts`; a
+    parameter with no part of it there has none)."""
+    scaled = {}
+    for name, s in scales.items():
+        built = mono_max((through[o.output] - grad[o.output]).min(ONE) for o in graph.ops
+                         if o.param is graph.params[name] and through[o.output] is not None
+                         and grad[o.output] is not None)
+        scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
+    return scaled
+
+
+def aligned_parts(d, scales: dict, a, step: dict, step_assumptions) -> dict[str, dict]:
+    """By op output name, the part of each input's change built through the op's own backward (dq ~ sum_k dS k carries
+    the other operand k): the changes of a step whose updates ``step`` were made from the gradients of the state
+    (``scales``, ``a``), each scaled by the share of its gradient that came through the op (as `built_parts` does for a
+    weight's transpose), read under ``step_assumptions``. Only the ops where that part is not the whole change are
+    listed: those `solve.state` reads with the activation alignment on that part alone (`solve._aligned_terms`)."""
+    from . import rules, solve
+    graph, factors = d.graph, d.evaluated_factors
+    ctx, fwd, change, _ = solve._sweep(graph, scales, a, factors, forward=d.forward)
+    acts = solve._activations(a, fwd, change)
+    grad, _ = solve._backward(graph, acts, scales, ctx)
+    whole = solve._sweep(graph, step, step_assumptions, factors, forward=d.forward)[2]
+    swept: dict = {}
+    out = {}
+    for op in graph.ops:
+        if grad[op.output] is None:
+            continue
+        factor = ctx.factor(op) if op.has_factor else None
+        p = scales[op.param.name] if op.param else None
+        seeds = {}
+        for t, g in zip(op.inputs, rules.backward(op, [acts[t] for t in op.inputs], grad[op.output], p, factor, a)):
+            if g is not None:
+                seeds.setdefault(t, []).append(g)
+        if not seeds:
+            continue
+        through, _ = solve._backward(graph, acts, scales, ctx, seeds)
+        scaled = _built_updates(graph, step, grad, through)
+        key = tuple((name, rule_memo.param_key(s)) for name, s in scaled.items())
+        if key not in swept:
+            swept[key] = solve._sweep(graph, scaled, step_assumptions, factors, forward=d.forward)[2]
+        built = {t: swept[key][t] for t in op.inputs}
+        if any(built[t] != whole[t] for t in op.inputs):
+            out[op.output.name] = built
+    return out
 
 
 def derive_propagation(d) -> Propagation:
