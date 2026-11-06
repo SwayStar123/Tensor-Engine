@@ -1,10 +1,11 @@
 """The release protocol's paired verdicts (experiments/verdicts.py): the flip regression, divergence handling, size
 and power against Monte Carlo through the shipped functions, the power rule, and the tolerance."""
 import math
+import warnings
 
 import numpy as np
 import pytest
-from scipy import stats
+from scipy import integrate, stats
 
 from experiments.paired_power import (KAPPA, VARIANTS, anchor_tables, binomial_interval, draws, non_inferior_passes, rate,
                                       ratio_delta)
@@ -203,9 +204,10 @@ def test_the_curvature_bound_exceeds_the_true_curvature_at_its_level(seeds, vari
     assert low <= np.mean([verdicts.curvature_bound(table, LEVEL)[1] > KAPPA for table in tables.tolist()]) <= high
 
 
-WALKS = 1000
+WALKS = 20000    # the one-sided 0.999 bound below then sits ≈ 0.005 above LEVEL
 
 
+@pytest.mark.slow    # 20000 walks per variant, ≈ 35 s each
 @pytest.mark.parametrize("variant", VARIANTS)
 def test_the_walks_bound_exceeds_the_true_curvature_with_probability_at_most_the_level(variant, monkeypatch):
     """Simultaneous coverage through `verdicts.walk` over every registered look, at a noise where the walk goes to its last
@@ -218,7 +220,7 @@ def test_the_walks_bound_exceeds_the_true_curvature_with_probability_at_most_the
         assert np.mean([walk.last for walk in walks]) > 4.5    # almost every walk consults every look
         return np.mean([walk.bound is not None and walk.bound > KAPPA for walk in walks])
 
-    high = binomial_interval(LEVEL, WALKS)[1]
+    high = stats.binom.ppf(0.999, WALKS, LEVEL) / WALKS    # one-sided: flags coverage below ≈ 0.945
     assert exceeds() <= high
     monkeypatch.setattr(verdicts, "LOOK_LEVEL", LEVEL)
     assert exceeds() > high
@@ -405,3 +407,12 @@ def test_pooled_fixed_is_drift_fixed_for_one_fit_and_pools_df_over_fits():
     assert pooled_fixed([fit, fit], [edge * 1.0001] * 2) == [True, True]
     assert pooled_fixed([fit, fit], [edge * 0.9999] * 2) == [False, False]
     assert pooled_fixed([fit, None], [edge * 1.0001] * 2) == [drift_fixed(*fit, edge * 1.0001), False]
+
+
+def test_an_inaccurate_power_integral_raises_instead_of_steering_the_seed_count(monkeypatch):
+    def warns(*args, **kwargs):
+        warnings.warn("roundoff", integrate.IntegrationWarning)
+        return 0.5, 0.0
+    monkeypatch.setattr(verdicts.integrate, "quad", warns)
+    with pytest.raises(integrate.IntegrationWarning):
+        verdicts.equivalence_power(0.1, 1.0, 100)

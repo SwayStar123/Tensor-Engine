@@ -360,8 +360,8 @@ def options_report(rng):
                   + f" | {out[pooled, 0][-1]:.2g} |")
 
 
-def main():
-    rng = np.random.default_rng(0)
+def main(seed=0):
+    rng = np.random.default_rng(seed)
     print("Vertex SE (octaves), fixed window, s = 3: small-noise formula vs MC robust sd (20000 draws)")
     for r in (0.05, 0.1, 0.25, 0.5):
         cells = []
@@ -388,7 +388,9 @@ def main():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--options", action="store_true", help="the power options report instead of the default run")
-    if parser.parse_args().options:
-        options_report(np.random.default_rng(0))
+    parser.add_argument("--seed", type=int, default=0, help="the default run's seed (an independent rerun)")
+    args = parser.parse_args()
+    if args.options:
+        options_report(np.random.default_rng(args.seed))
     else:
-        main()
+        main(args.seed)

@@ -183,14 +183,15 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
   | 0.25 | 0.052 / 0.052 | 0.043 / 0.043 | 0.059 / 0.057 |
   | 0.5 | 0.041 / 0.043 | 0.033 / 0.033 | 0.038 / 0.040 |
 
-  Unweighted, size reaches 0.077 at r ≤ 0.1. With true weights size is ≤ 0.057 (within 2 SE of 0.05): estimating the
-  weights from the fit itself costs ≈ 0.005-0.01 at r ≤ 0.1 (an outward vertex error lowers its own weight, shrinking
-  the weighted residual) and is conservative with true weights from r = 0.25. The small remaining excess at r ≤ 0.1 is
-  within Monte Carlo noise and its cause is not established (the first table's vertex-SE formula agrees with its
-  Monte Carlo within 5 % there), so the level is registered as an approximation, unchanged; size is conservative from
-  r = 0.5 on. `vertex_weight` assumes every fitted point carries the same seeds (the shift then cancels); where the
-  seed-averaged minimum's fit mixes in seed-1-only
-  points it is an approximation. **Power is low:** four widths leave 2 df, so a truly fixed engine passes 20-31% of
+  Unweighted, size reaches 0.077 at r ≤ 0.1. Estimating the weights from the fit itself (an outward vertex error lowers
+  its own weight, shrinking the weighted residual) costs shipped − true 0.001-0.002 at r ≤ 0.05, 0.004 / 0.007 at
+  r = 0.1 and 0.009 at r = 0.25, where true weights would be conservative (0.043); the cost peaks around r ≈ 0.25.
+  With true weights this run shows 0.053 / 0.052 / 0.057 at r ≤ 0.1 on the −τ edge; an independent rerun
+  (`python -m experiments.optimum_power --seed 1`) shows 0.047 / 0.050 / 0.049 there, and both runs pooled over both
+  edges at r ≤ 0.1 give 0.0496: no excess beyond Monte Carlo noise is established. Gate 2.1's level is nominal 0.05,
+  measured ≤ 0.064 (this run; ≤ 0.059 in the rerun), registered as an approximation; size is
+  conservative from r = 0.5 on. `vertex_weight` assumes every fitted point carries the same seeds (the shift then
+  cancels); where the seed-averaged minimum's fit mixes in seed-1-only points it is an approximation. **Power is low:** four widths leave 2 df, so a truly fixed engine passes 20-31% of
   pilots at r = 0.5 and 3-6% at r = 1 (gate 2.1 FAILs for lack of evidence, not drift; the user decides: more widths,
   more seeds, or a wider τ with a source; `python -m experiments.optimum_power --options` gives each option's power,
   size and added GPU-h). A drifting engine (2τ) almost never passes; SP's fall is shown at 0.65-1.00.
@@ -408,7 +409,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference / null | on failure |
 |---|---|---|---|
-| 2.1 engine optimum fixed | Engine's fitted optimum over W widths 256 to 2048 (Llama and DeepSeek), per architecture: the weighted least-squares drift slope is shown within ±τ octaves per doubling (`verdicts.drift_fixed`, TOST at 0.05, SE from the weighted residuals, 2 df, so wandering widens it), τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width) read from the sweep's shapes (Llama 2048/512: τ = 0.125; DeepSeek 1536/512: τ ≈ 0.158): the transferred optimum misses MEDIUM's by \|β\|D, costing κ(βD)²/2 ≤ the grid's Δ = κh²/8 iff \|β\|D ≤ h/2. SP's slope is shown negative (`verdicts.drift_negative`, one-sided 0.05). | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
+| 2.1 engine optimum fixed | Engine's fitted optimum over W widths 256 to 2048 (Llama and DeepSeek), per architecture: the weighted least-squares drift slope is shown within ±τ octaves per doubling (`verdicts.drift_fixed`, TOST at nominal 0.05, measured ≤ 0.064, an approximation; SE from the weighted residuals, 2 df, so wandering widens it), τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width) read from the sweep's shapes (Llama 2048/512: τ = 0.125; DeepSeek 1536/512: τ ≈ 0.158): the transferred optimum misses MEDIUM's by \|β\|D, costing κ(βD)²/2 ≤ the grid's Δ = κh²/8 iff \|β\|D ≤ h/2. SP's slope is shown negative (`verdicts.drift_negative`, one-sided 0.05). | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
 | 2.2 parity | SP Llama with d 768, L 12, B 512, lr 6e-4, warmup 715 steps, 10B tokens (build-nanogpt's GPT-2-124M settings) reaches a test loss below the OpenAI GPT-2 124M checkpoint's loss on our test split. build-nanogpt's 124M run passes that checkpoint within 10B FineWeb-Edu tokens; the margin is unpublished, so only the inequality is used. | `gpt2` checkpoint evaluated by `gpt2_reference.py` | stop; audit data / loss / loop |
 | 2.3 transfer | per architecture, Engine's test loss at the pilot target non-inferior to tuned SP's within Δ, seeds 2..n + 1 ("Paired verdicts"; unconditional level ≤ 0.10); FAIL without Δ or n, or if tuned SP diverged at every seed-1 target grid point (no baseline) | tuned SP | stop and diagnose before MEDIUM |
 | 2.4 β control | report the paired Engine − control gap. FLAG to the user before MEDIUM unless the Engine is non-inferior to the control within Δ, seeds 2..n + 1. The headline arm stays as pre-registered. | Engine headline runs | decision for the user |

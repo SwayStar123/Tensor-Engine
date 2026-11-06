@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 import statistics
+import warnings
 from typing import NamedTuple
 
 from scipy import integrate, stats
@@ -261,7 +262,9 @@ def equivalence_power(delta, spread, seeds, level=LEVEL):
         margin = (delta - quantile * spread * math.sqrt(stats.chi2.ppf(u, df) / df / seeds)) * math.sqrt(seeds) / spread
         return 2 * stats.norm.cdf(margin) - 1
 
-    return float(integrate.quad(passing, 0, top, limit=200)[0])
+    with warnings.catch_warnings():    # an inaccurate integral must not steer `seed_count`'s bisection
+        warnings.simplefilter("error", integrate.IntegrationWarning)
+        return float(integrate.quad(passing, 0, top, limit=200)[0])
 
 
 def seed_count(delta, spread):

@@ -457,7 +457,8 @@ def _stage2(runs, root):
     return [
         (
             "2.1 engine optimum fixed",
-            "Engine's optimum slope within ±τ per doubling (TOST), SP's below 0 (one-sided), each at 0.05 (weighted fit)",
+            "Engine's optimum slope within ±τ per doubling (TOST, nominal 0.05, measured ≤ 0.064: an approximation), "
+            "SP's below 0 (one-sided 0.05; weighted fit)",
             gate21,
         ),
         ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),

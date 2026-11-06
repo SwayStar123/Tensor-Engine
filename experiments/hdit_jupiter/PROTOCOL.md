@@ -50,14 +50,15 @@ change log, 2026-11-06). Schedule and analysis are the CPU code (`stage.py` call
 
   | | r = 0.25 | r = 0.5 | r = 1 |
   |---|---|---|---|
-  | size, slope +τ / −τ, 3 conditions | 0.045 / 0.049 | 0.038 / 0.041 | 0.026 / 0.022 |
-  | size, slope +τ / −τ, 4 conditions | 0.056 / 0.052 | 0.050 / 0.052 | 0.032 / 0.027 |
+  | size, slope +τ / −τ, 3 conditions | 0.053 / 0.055 | 0.041 / 0.043 | 0.028 / 0.021 |
+  | size, slope +τ / −τ, 4 conditions | 0.058 / 0.047 | 0.048 / 0.052 | 0.032 / 0.031 |
   | power, slope 0, 3 / 4 conditions | 0.29 / 0.82 | 0.08 / 0.24 | 0.03 / 0.05 |
-  | mutant, slope 2τ, 3 / 4 conditions | 0.001 / 0.000 | 0.010 / 0.001 | 0.011 / 0.005 |
+  | mutant, slope 2τ, 3 / 4 conditions | 0.000 / 0.000 | 0.007 / 0.000 | 0.011 / 0.004 |
 
-  The size is at or below 0.05 within the binomial SE (0.003-0.004 at 4000 draws; 0.056 is 1.8 SE). P(all nine sweeps
+  (Seed 0, the default run; `--seed 1` reruns it independently: worst size 0.059.) The worst size is 0.058, ≈ 2.4
+  binomial SE (0.0034 at 4000 draws) above 0.05, at r = 0.25 with 4 conditions. P(all nine sweeps
   pass | engine fixed), the per-sweep power rates multiplied (six sweeps have 3 conditions, three have 4; independent
-  draws, whereas the real sweeps share the proxy's runs): 3e-4 at r = 0.25, 5e-9 at r = 0.5, 1e-13 at r = 1. The
+  draws, whereas the real sweeps share the proxy's runs): 3e-4 at r = 0.25, 4e-9 at r = 0.5, 6e-14 at r = 1. The
   overall rule is calibrated but almost never passes at these noise levels, and most single sweeps end unshown, not
   drifts. The decision is the user's (more conditions per sweep, or a pooled SE across sweeps).
 - **Informative:** SP's slope shown negative (`drift_negative`, 0.05). **Gate 2.1:** the engine verdict and SP
@@ -66,7 +67,8 @@ change log, 2026-11-06). Schedule and analysis are the CPU code (`stage.py` call
   registered "μP passes and the engine fails" needs a failure the data show).
 - **Claims** (test loss at the target): runs paired by seed. A seed sets the init draw and the data generator's key,
   so two arms' same-seed runs see the same batches; their init draws differ in scale, so the pairing is partial.
-  "Matches": TOST (`equivalent`); "not worse": non-inferiority (`non_inferior`); both at Δ.
+  "Matches": TOST (`equivalent`); "not worse": non-inferiority (`non_inferior`); both at Δ. Level: 0.05 given Δ;
+  ≤ 0.10 overall (Δ's bound holds at 0.95). The drift verdict's level: nominal 0.05, measured ≤ 0.059 (above).
 - **Δ** = κ_lcb h²/8 from the Engine's proxy val curve at seed 1's best grid point ± 1, without seed 1 (the chooser).
   κ is the mean of the seeds' second differences (a per-seed shift or tilt cancels in each), its lower bound their t
   interval, taken at looks 1-5 of 4, 8, 16, 32, 64 seeds besides seed 1 (look 1 = seeds 2-5), each look at
@@ -211,7 +213,7 @@ directory and the results directory (their `protocol.json` refuses the new proto
   this bundle is registered with the calibrated tests before any run. The engine verdict's failures read drifts or
   unshown, and the test's expected power at these sweeps is stated (low at 3 conditions).
 - Before any stage ran (2026-11-06, task 84): the drift fit is weighted by each vertex's offset from its parabola's
-  centre point (equal weights had made the TOST anti-conservative: size 0.062 at r = 0.25, 4 conditions, now 0.056);
+  centre point (equal weights had made the TOST anti-conservative: size 0.062 at r = 0.25, 4 conditions, now ≤ 0.059);
   κ comes from per-seed second differences (df s − 1) at looks of 4, 8, 16, 32, 64 seeds (2 seeds: df 1); tuned
   claim points and, sequentially, every claim point run seeds 2..n+1, not seed 1. The expected-power table is
   recalibrated.
