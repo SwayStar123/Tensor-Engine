@@ -392,11 +392,13 @@ def test_sphere_vectors_follow_the_inner_optimizers_vector_rule():
 
 def test_executability_is_the_transforms_own_answer():
     from tensor_engine.calculus import Elementwise, Grafted, Rotated
+    from tensor_engine.linear_filter import Filter
     one = Mono()
     assert Elementwise(power=2, moment="factored").executable and not Kronecker(block=(one, one)).executable
     assert not Rotated(True, False, rank="one").executable and Grafted(Elementwise(), Kronecker()).executable
     with pytest.raises(NotImplementedError, match="no torch execution"):
-        Kronecker(block=(one, one)).momentum_filter((0.9, 0.99))
+        Kronecker(block=(one, one)).correlation_map(2, 2)
+    assert Kronecker(block=(one, one)).momentum_filter((0.9, 0.99)) == Filter.ema(0.9)     # declared: sde reads it
     assert Kronecker(0.5, 0.25).transposed() == Kronecker(0.25, 0.5)
 
 

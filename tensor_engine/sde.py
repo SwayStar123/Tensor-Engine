@@ -93,12 +93,18 @@ LOG_RATIO_BOUNDARY_TOL = 1e-12
 NO_JOINT_DRIFT_DIFFUSION_SCALING = (
     "fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens"
 )
+NO_ISO_HORIZON_FAMILY = (
+    "no iso-horizon family: the mean gradient and the step's gradient noise violate 2 * mean_gradient - "
+    "2 * step_noise = batch/tokens, so the run's drift and diffusion do not both stay Theta(1)"
+)
 
 ISO_HORIZON = Stated(
     "iso-horizon training dynamics",
     "The normalised force, joint noise covariance and second-moment forcing converge on the visited states; "
-    "relaxation clocks and decay are fixed in normalised time. The constant decay horizon is a trajectory-matching "
-    "choice; it is not by itself a claim of final-loss optimality.",
+    "relaxation clocks and decay are fixed in normalised time. This needs a family: the mean gradient A, read at the "
+    "parameter's own batch and tokens, scales as the step's noise times (B/D)^1/2, and the displacement to travel is "
+    "Theta(1); off it (a fixed force, a single step) the loss-optimal lr depends on the displacement and is refused. "
+    "The constant decay horizon is a trajectory-matching choice; it is not by itself a claim of final-loss optimality.",
 )
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
@@ -202,14 +208,15 @@ class TrainingScale:
     corrector_status: CorrectorStatus = CorrectorStatus.NOT_CERTIFIED
     eps_bias: float | None = None
     rho3: float | None = None
-    mean_noise_ratio: float | None = None
+    mean_noise_ratio: float | None = None   # A / sigma where every scaled axis is 1 (absolute units): a convention
     innovations: Innovations | None = Innovations.GAUSSIAN      # None: no law, every read law stated instead
 
     @classmethod
     def weak_force(cls, *axes: str) -> "TrainingScale":
-        """The execution convention sigma fixed, A ~ sigma D^-1/2, with noise dominant at the base point (a convention
-        asserted there, not derived) of batch, tokens and ``axes``: the axes a parameter's exposure moves its effective
-        batch along (`parameter_exposures`)."""
+        """The execution convention sigma fixed, A ~ sigma D^-1/2 (`schedule` reads D at the parameter's own tokens, so
+        this is each parameter's iso-horizon family), with noise dominant at the base point (a convention asserted there,
+        not derived) of batch, tokens and ``axes``: the axes a parameter's exposure moves its effective batch along
+        (`parameter_exposures`)."""
         return cls(Mono.of(tokens="-1/2"), axis_ranges=tuple((axis, 1, 1) for axis in ("batch", "tokens", *axes)),
                    mean_noise_ratio=0.5)
 
@@ -328,6 +335,48 @@ def _has_joint_scaling(m: Mono, gamma: Mono, horizon: Mono) -> bool:
     return SDE_FIXED_MATCHING.exponent(mean_response=m, integrated_covariance=gamma)[0] == horizon
 
 
+MEMORY_PROBES = ((0.99, 0.9999), (0.999, 0.9999), (0.99, 0.99999))     # base, beta1 moved, beta2 moved
+
+
+def _beta_power(at_base: float, at_moved: float, index: int) -> int | None:
+    """The integer exponent of a positive quantity in 1 - beta_(index + 1), read between ``MEMORY_PROBES``' base and the
+    probe moving that beta (None: no integer within 0.02; the shipped forms sit O(1 - beta) <= 0.004 off one)."""
+    span = math.log((1 - MEMORY_PROBES[0][index]) / (1 - MEMORY_PROBES[1 + index][index]))
+    power = math.log(at_base / at_moved) / span
+    return round(power) if abs(power - round(power)) <= 0.02 else None
+
+
+def _tail_clock(ratios: list[float], clocks: MemoryClocks) -> Mono | None:
+    """The clock of a tail decaying at r (memory 1 / (1 - |r|)): 1 - |r| ~ (1 - beta1)^p1 (1 - beta2)^p2 at
+    ``MEMORY_PROBES``, so (1 - beta1) / 400 counts as beta1's clock."""
+    p1, p2 = (_beta_power(1 - abs(ratios[0]), 1 - abs(ratios[1 + index]), index) for index in (0, 1))
+    return None if p1 is None or p2 is None else clocks.first * p1 + clocks.second * p2
+
+
+def _memory_error(data: TransformRuleData, clocks: MemoryClocks) -> str | None:
+    """Why the executed first moment's memory does not move with the declared first clock: every geometric tail of its
+    filters must decay on that clock (`_tail_clock`); a filter without a tail has fixed memory."""
+    if clocks.first == Mono() and clocks.second == Mono():
+        return None         # every executed memory is fixed
+    name = data.transform.name
+    try:
+        filters = [[getattr(data, kind)(betas) for betas in MEMORY_PROBES]
+                   for kind in ("momentum_filter", "step_scale_filter")]
+    except NotImplementedError:
+        return f"transform {name} declares no executed momentum filter, so its memory is unchecked"
+    for probed in filters:
+        if len({(len(f.taps), len(f.tails)) for f in probed}) != 1:
+            return f"transform {name}: first-moment filter {probed[0]} changes its taps or tails with the betas"
+        tails = [_tail_clock([f.tails[index][1] for f in probed], clocks) for index in range(len(probed[0].tails))]
+        if None in tails:
+            return f"transform {name}: first-moment filter {probed[0]} decays at no integer power of 1 - beta1, 1 - beta2"
+        for clock in tails or [Mono()]:
+            if clock != clocks.first:
+                return (f"transform {name}: first-moment filter {probed[0]} has memory clock {clock}, not the declared "
+                        f"{data.memory_class.value} first-moment clock {clocks.first}")
+    return None
+
+
 def _response_stays_stated(scale: TrainingScale, scope: ResponseScope, betas, eps_response, *,
                            declared_response: bool, fixed: bool) -> str | None:
     """Why a stated innovation law leaves a response with claims stated (None: the law derives it)."""
@@ -421,7 +470,7 @@ def _filter_gain(data: TransformRuleData, clock: Mono) -> tuple[Mono | None, str
     p is read from the declared filter at two beta1 probes; any other filter is refused."""
     if data.bias_corrected or clock == Mono():
         return Mono(), None
-    probes = ((0.99, 0.9999), (0.999, 0.9999))
+    probes = MEMORY_PROBES[:2]
     try:
         filters = [data.step_scale_filter(betas) for betas in probes]
     except NotImplementedError:
@@ -433,14 +482,11 @@ def _filter_gain(data: TransformRuleData, clock: Mono) -> tuple[Mono | None, str
     coefficients = [(f.taps[0], f.tails[0][0]) for f in filters]
     if not all(a > 0 and c > 0 for a, c in coefficients):
         return None, f"transform {data.transform.name}: first-moment filter {filters[0]} has a coefficient <= 0"
-    # each coefficient's exponent in 1 - beta1 between the probes: the shipped forms (1 + beta, beta (1 - beta), ...)
-    # sit O(1 - beta1) <= 0.004 off an integer
-    span = math.log((1 - probes[0][0]) / (1 - probes[1][0]))
-    powers = [math.log(first / last) / span for first, last in zip(*coefficients)]
-    power = round(powers[1])
-    if power not in (0, 1) or any(abs(p - power) > 0.02 for p in powers):
+    powers = {_beta_power(base, moved, 0) for base, moved in zip(*coefficients)}
+    if len(powers) != 1 or not powers <= {0, 1}:
         return None, (f"transform {data.transform.name}: first-moment filter {filters[0]} has coefficients a, c not "
                       "both Theta(1) or both Theta(1 - beta1)")
+    (power,) = powers
     averaging, error = _averaging(clock)
     if error:
         return None, error
@@ -465,7 +511,7 @@ def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
     return transform_rule_data(transform)
 
 
-def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = TrainingScale(), *,
+def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
              betas: tuple[float, float] | None = None, exposure: Exposure = Exposure(),
              parameter_scale: Mono | None = None) -> ScheduleExponents:
     """Derive one schedule from declared response and memory data.
@@ -495,9 +541,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     batch = B + exposure.scale
     tokens = D + exposure.scale
     horizon = batch - tokens
-    # each clock is read at this parameter's effective batch and duration
+    # each clock, and the stated mean gradient, is read at this parameter's effective batch and duration
     beta1, beta2 = (clock + exposure.scale * (clock.get("batch") + clock.get("tokens"))
                     for clock in (clocks.first, clocks.second))
+    scale = replace(scale, mean_gradient=scale.mean_gradient + exposure.scale * (
+        scale.mean_gradient.get("batch") + scale.mean_gradient.get("tokens")))
     steps = SDE_STEPS.exponent(tokens=tokens, batch=batch)[0]
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
     a, b, dominance, moment_error = scale.moments(
@@ -520,6 +568,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
     if custom_clocks and not declared_response and not moment_error:
         moment_error = f"transform {name}: nonstandard memory clocks require a declared response and covariance"
+    moment_error = moment_error or _memory_error(data, clocks)
     biased_drift = None
     explicitly_undetermined = (memory is MemoryClass.FIXED and
                                scale.stationary_response is StationaryResponse.UNDETERMINED)
@@ -628,6 +677,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         response = gamma / 2 if not moment_error else Mono()
     else:
         assumptions.append(SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT)
+        # the gradient's own drift A and per-step covariance sigma^2/B: every response's 2m - Gamma reduces to it
+        if not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon):
+            moment_error = moment_error or NO_ISO_HORIZON_FAMILY
         if scope is not None and scale.innovations is not None and stays_stated is None:
             assumptions.append(_gaussian_response_assumption(
                 data, scope, betas, f" The {memory.value}-memory limit stated above (the joint, moving-parameter "

@@ -18,8 +18,8 @@ from tests.cached import copied
 HIDDEN = ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")
 VECTORS = ("ln_attn", "ln_mlp", "q_norm", "k_norm", "ln_f")
 ROLES = {"input": "embed", "hidden": "W_q", "output": "unembed"}
-SCALE = TrainingScale(Mono.of(tokens=-1), Mono(), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
-                      mean_noise_ratio=1)
+SCALE = TrainingScale(Mono.of(tokens="-1/2"), Mono(), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                      mean_noise_ratio=1)      # the iso-horizon family
 QUANTITIES = ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 
 
