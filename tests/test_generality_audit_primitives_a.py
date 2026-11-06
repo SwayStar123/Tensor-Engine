@@ -1,0 +1,138 @@
+"""Generality audit 2, primitives (base .. linear), ids GA2-P-n: strict xfails asserting the general behaviour."""
+import pytest
+
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.onset import invariant_params
+from tensor_engine.primitives import of
+from tensor_engine.primitives.base import SCALE
+
+
+def _homogeneous_ops() -> dict:
+    g = Graph()
+    d, d2, one, copies = g.dim("d", width=1), g.dim("d2", width=1), g.dim("one", base_size=1), g.dim("copies")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "linear")
+    r = g.act(h, "relu", "relu")
+    v = g.gain(r, "vector_gain", dims=(d,))
+    m = g.feature_reduce(v, d, one, "mean", "mean", (2,), True)
+    e = g.expand(v, (copies, d), "expand")
+    g.loss(g.linear(m, d2, "W_m"))
+    g.loss(g.linear(g.reshape(e, (g.dim("flat", width=1),), "flat"), d2, "W_e"))
+    return {op.output.name: op for op in g.ops}
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="GA2-P-1/Q-4: SCALE invariance is not passed through degree-one position-wise ops")
+@pytest.mark.parametrize("name", ["linear", "relu", "vector_gain", "mean", "expand"])
+def test_degree_one_position_wise_ops_pass_scale(name):
+    """A position-keeping op of degree one in input 0 (its `Rescaling`) passes a per-position rescaling (SCALE) through."""
+    op = _homogeneous_ops()[name]
+    assert of(op).rescaling(op).degrees.get(0) == 1
+    assert SCALE in of(op).invariance(op, frozenset({SCALE}), [frozenset()] * len(op.inputs))[0]
+
+
+def _linear_attention(memory) -> Graph:
+    g = Graph(seq=Mono.of(seq=1))
+    d, heads, dk, dv, hv = (g.dim("d", width=1), g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1),
+                            g.dim("hv", width=1))
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "h")
+    q, k = (g.norm(g.linear(h, (heads, dk), n), f"{n}_l2", gain=False, over=(dk,), kind="l2") for n in ("W_q", "W_k"))
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o", memory=memory, erase=False)
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="GA2-P-2: a scan with no decay and no erasure keeps every past position, but its default "
+                          "memory is fixed")
+def test_undecayed_unerased_scan_memory_is_the_sequence():
+    """With no decay or erasure S_t sums every s <= t, so the default memory equals the explicit memory=seq one."""
+    default, explicit = (derive_for(_linear_attention(m), ADAM) for m in (None, Mono.of(seq=1)))
+    assert (default.params["W_v"].sigma, default.params["W_v"].mu) == (explicit.params["W_v"].sigma,
+                                                                       explicit.params["W_v"].mu)
+
+
+def _attention(temperature: bool) -> Graph:
+    g = Graph(seq=Mono.of(seq=1))
+    d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("hd")
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "h")
+    q, k, v = (g.linear(h, (heads, hd), n) for n in ("W_q", "W_k", "W_v"))
+    s = g.contract(q, k, over=hd, name="scores")
+    if temperature:
+        s = g.scale(s, Mono(), "temperature")
+    g.loss(g.linear(g.attend(g.softmax(s, "probs", mask="causal"), v, "attn"), g.dim("out"), "W_o"))
+    return g
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="GA2-P-3a (rank 2): a score scale before the softmax drops `uniform head scores`")
+def test_uniform_head_scores_stated_through_a_score_scale():
+    """A fixed factor 1 between the contraction and the softmax changes no scale, so the statement survives it."""
+    assert "uniform head scores" in [s.name for s in derive_for(_attention(False), ADAM).stated]
+    assert "uniform head scores" in [s.name for s in derive_for(_attention(True), ADAM).stated]
+
+
+def _score_bias(temperature: bool) -> Graph:
+    g = Graph()
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    hidden = g.linear(g.input("x", g.dim("features"), encoding="dense"), (heads, head_dim), "hidden")
+    s = g.contract(hidden, hidden, over=head_dim, name="scores")
+    if temperature:
+        s = g.scale(s, Mono(), "temperature")
+    g.loss(g.softmax(g.bias(s, "score_shift", dims=(heads,)), "probabilities", mask="causal"))
+    return g
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="GA2-P-3b (rank 3): a per-head score bias behind a scale is not seen as key-constant")
+def test_per_head_score_bias_behind_a_scale_is_invariant():
+    """A per-head bias is key-constant (claims.KEY_POSITION_NULL), with or without a factor before it."""
+    assert invariant_params(_score_bias(False)) == {"score_shift"}
+    assert invariant_params(_score_bias(True)) == {"score_shift"}
+
+
+def _routed_bias() -> Graph:
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
+    experts, topk = g.dim("experts", base_size=1, experts=1), g.dim("topk", base_size=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
+    y = g.grouped(g.act(g.grouped(x, experts, ff, "W_up"), "silu", "a"), experts, d, "W_down")
+    routed = g.route(scores, g.bias(y, "b_down", dims=(experts, d)), experts, topk, "routed")
+    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "unembed"))
+    return g
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="GA2-P-4: a routed per-expert bias counts all B gradient terms, not the k / N share")
+def test_routed_bias_weight_gradient_counts_its_members_share():
+    """b_down[e] and W_down[e] read one output gradient (nonzero at k / N of positions), so their gradients sum equally many terms."""
+    graph = _routed_bias()
+    d = derive_for(graph, ADAM)
+    ops = {op.output.name: op for op in graph.ops}
+
+    def length(name):
+        op = ops[name]
+        (gradient,) = [a for a in of(op).accumulations(op, d) if a.what == "weight gradient"]
+        return gradient.length
+    assert length("b_down") == length("W_down")
+
+
+def _gram_roundtrip(trained_input: bool) -> Graph:
+    """z = W^T (W c) through one shared W (code -> n), then a norm and a readout; c a graph input or a trained V1 x."""
+    g = Graph()
+    code, n = g.dim("code"), g.dim("hidden", width=1)
+    c = (g.linear(g.input("x", g.dim("in"), encoding="dense"), code, "V1") if trained_input
+         else g.input("x", code, encoding="dense"))
+    z = g.linear(g.linear(c, n, "W"), code, "Wt", shared="W")
+    g.loss(g.linear(g.norm(z, "nrm", gain=False), g.dim("out"), "U"))
+    return g
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="GA2-A2-3 (rank 1): a trained c moves W's SGD lr / wd in W^T (W c) to n^-1/2, n^1/2; cause open")
+def test_gram_roundtrip_on_a_trained_input_keeps_ws_rule():
+    """E W^T W = n sigma^2 I whatever produced c, so a trained c changes no rule of W (control: c a graph input).
+    Both state `vanishing Z-dot`; the cause is open (detail: docs/research/generality_audit_detail.md)."""
+    control, trained = (parameterize(derive_for(_gram_roundtrip(t), SGD), SGD)["W"] for t in (False, True))
+    assert (trained.lr, trained.weight_decay) == (control.lr, control.weight_decay)
