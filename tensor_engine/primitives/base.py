@@ -614,7 +614,7 @@ class Primitive:
         almost surely), SUBGAUSSIAN (sub-Gaussian of an O(1) variance proxy) or None (none derived). Default: an op
         keeping its inputs' entries up to fixed O(1) offsets and a multiplier (`keeps_entries`) keeps the heaviest as
         the multiplier allows (`scaled_tail`); any other derives none."""
-        # a copy or broadcast of entries would break the independence a SUBGAUSSIAN tail needs (`Linear.entry_tail`)
+        # a copy or broadcast of entries breaks the independence a SUBGAUSSIAN tail needs (`assumptions.subgaussian_input`)
         return scaled_tail(op, heavier(*tails)) if self.keeps_entries(op) else None
 
     def exact_quantities(self, op: Op) -> tuple[str, ...]:

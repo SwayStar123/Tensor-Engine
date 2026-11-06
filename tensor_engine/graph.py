@@ -371,7 +371,7 @@ class Graph:
         return d
 
     def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = "one_hot", origin: str = "data") -> Tensor:
-        """A data input with O(1) entries. ``encoding`` says what the data is: "one_hot" (ids, e.g. tokens,
+        """A graph input with O(1) entries. ``encoding`` says what the data is: "one_hot" (ids, e.g. tokens,
         one-hot over the input dim), "position_index" (each position's own index, one-hot: e.g. the input
         of a learned position embedding) or "dense" (features); ``origin`` where it comes from (`INPUT_ORIGINS`). The
         derivation only needs O(1) entries; the executor (`GraphModel`) builds the input and its base constants from

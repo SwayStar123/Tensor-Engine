@@ -14,7 +14,7 @@ from torch import nn
 
 from tensor_engine import Mono, derive
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.assumptions import LOADED_COMPARISON_SDS, subgaussian_input
+from tensor_engine.assumptions import LOADED_COMPARISON_SDS, bounded_data, subgaussian_input
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
 from tensor_engine.graph import Count, Dim
@@ -398,6 +398,21 @@ def test_exp_of_a_capped_feature_map_needs_no_data_premise():
     d = derive(_scalar_trace(_sin_cos, _ExpMap).graph)
     premises = {s for s in d.stated if s.name.startswith(("bounded input range", "sub-Gaussian input", "bounded data"))}
     assert premises == {subgaussian_input("exp", "exp", ACTIVATIONS["exp"].range_claims())}
+
+
+def test_exp_of_a_per_sample_scalar_input_rests_on_bounded_data():
+    """A per-sample scalar input used as features through a view is the caller's data (`frontend._placeholder_view`):
+    exp of a linear map of it reads a sub-Gaussian input resting on its bounded data premise."""
+    class OneFeature(_ExpMap):
+        def __init__(self, width, feature):
+            super().__init__(width, feature)
+            self.embed = nn.Linear(1, width)
+
+    t = _scalar_trace(lambda self, sig: sig[:, None], OneFeature)
+    (data,) = [x for op in t.graph.ops for x in op.inputs if x.producer is None and x.encoding == "dense"
+               and x.origin == "data" and x.name != "x"]
+    premises = {s for s in derive(t.graph).stated if s.name.startswith(("sub-Gaussian input", "bounded data"))}
+    assert premises == {subgaussian_input("exp", "exp", ACTIVATIONS["exp"].range_claims()), bounded_data(data.name)}
 
 
 def test_exp_of_an_uncapped_feature_map_is_refused():

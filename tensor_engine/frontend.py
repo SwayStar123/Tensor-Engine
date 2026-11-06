@@ -487,7 +487,7 @@ class _Recorder(fx.Interpreter):
             target = getattr(n.target, "__name__", str(n.target))
             raise FrontendError(f"{n.name}: operation {target} failed: {exc}") from exc
         modelled = set() if table is None else storages(table)        # the lookup's renormalisation is a NormBall
-        n.meta["writes"] = frozenset(written.storages & self.held - modelled)
+        n.meta["writes"] = frozenset(written.storages & (self.held - modelled))
         self.held |= storages(out)
         self.values[n.name] = out
         return out
@@ -519,6 +519,18 @@ def _capped(node, modules: dict) -> bool:
         return False
     first = node.args[0]
     return all(_capped(m, modules) for m in first) if isinstance(first, (list, tuple)) else _capped(first, modules)
+
+
+def _placeholder_view(node) -> bool:
+    """Whether fx ``node``'s value is the caller's data itself: a view, cast, sign flip or join of placeholders only."""
+    if not isinstance(node, fx.Node):
+        return False
+    if node.op == "placeholder":
+        return True
+    if op_key(node) not in CAP_KEEPING or not node.args:
+        return False
+    first = node.args[0]
+    return all(map(_placeholder_view, first)) if isinstance(first, (list, tuple)) else _placeholder_view(first)
 
 
 def _storage_blocks(extents: Sequence[int], stored: Sequence[int]) -> list[tuple[list[int], list[int]]] | None:
@@ -3074,6 +3086,9 @@ class _Builder:
         nodes = [list(gm.graph.nodes) for gm in self.gms]
         if len({len(ns) for ns in nodes}) != 1:
             raise FrontendError("the builds trace to different graphs")
+        for group in zip(*nodes):
+            if any((n.op, n.target, n.name) != (group[0].op, group[0].target, group[0].name) for n in group):
+                raise FrontendError(f"the builds trace differently at {group[0].name}")
         self.find_stream_inputs(nodes[0])
         self.reject_runtime_masks(nodes[0])
         writes = {}     # a base-build node -> a write that changes it while another node reads it, in any build
@@ -3084,8 +3099,6 @@ class _Builder:
         creator = {}            # engine tensor -> the node whose lowering made it
         for group in zip(*nodes):
             n1 = group[0]
-            if any((n.op, n.target, n.name) != (n1.op, n1.target, n1.name) for n in group):
-                raise FrontendError(f"the builds trace differently at {n1.name}")
             read = next((m for m in _value_inputs(n1) if writes.get(m, n1) is not n1), None)
             if read is not None:
                 writer = writes[read]
@@ -3650,7 +3663,8 @@ class _Builder:
             raise FrontendError(f"{node.name}: the input feature map's RMS changes with {axis} {rms} on one draw "
                                 "of its inputs; its entries are stated Θ(1)")
         features = self.dim(*self.sizes(node, 1))
-        origin = "capped_map" if _capped(node, self.modules[0]) else "fixed_map"
+        origin = ("data" if _placeholder_view(node) else "capped_map" if _capped(node, self.modules[0])
+                  else "fixed_map")
         return Value(self.g.input(node.name, (features,), encoding="dense", origin=origin),
                      [Axis("batch"), Axis("feat", features)])
 

@@ -498,18 +498,23 @@ def _fixed_multiple(g: Graph, x, c: float, name: str):
     return y
 
 
-def test_mlp_width_exp_of_a_sub_gaussian_input_below_its_crossover_is_detected():
-    """3 times a lookup (entries of variance ~1) is sub-Gaussian of variance proxy v ~ 9 (`assumptions.
-    subgaussian_input`): past its crossover N ~ e^(2v) ~ 10^8 exp's mean square reaches its Theta(1) expectation, but
-    at widths 64-1024 it is set by the largest entries and grows with the width, and the gate fires on it. The output
-    is shrunk by e^-9 (~ 1 / its RMS) so the readout's cross-entropy does not saturate; it fires from 40 seeds."""
+@pytest.mark.parametrize("factor", (1.0, 3.0))
+def test_mlp_width_exp_of_a_sub_gaussian_input_at_v_9_is_detected(factor):
+    """``factor`` times a lookup (entries of variance ~1) is sub-Gaussian of variance proxy v ~ factor^2
+    (`assumptions.subgaussian_input`). At v ~ 9 (crossover N ~ e^(2v) ~ 10^8) exp's mean square at widths 64-1024 is set
+    by its largest entries and grows with the width: the gate fires. At v ~ 1 (the null, same graph, shrink and seeds)
+    it is clean. The output is shrunk by e^-9 so the readout's cross-entropy does not saturate at v ~ 9. 50 seeds: the
+    firing count measured here (it fires from ~30), not the power rule's."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    h = g.act(_fixed_multiple(g, g.linear(g.input("x", d_in), n, "W_in"), 3.0, "tripled"), "exp", name="h0")
+    h = g.act(_fixed_multiple(g, g.linear(g.input("x", d_in), n, "W_in"), factor, "scaled"), "exp", name="h0")
     g.loss(g.linear(_fixed_multiple(g, h, math.exp(-9.0), "shrunk"), d_out, "W_out"))
     assert _exp_premises(g) == {subgaussian_input("h0", "exp", ACTIVATIONS["exp"].range_claims())}
-    checks = conformance(g, ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(40)})
-    assert _fired(checks, MLP_SIZES, "forward h0")
+    checks = conformance(g, ADAM, "width", **{**MLP_KWARGS, "seeds": 50})
+    if factor == 1.0:
+        assert off(checks, MLP_SIZES) == []
+    else:
+        assert _fired(checks, MLP_SIZES, "forward h0")
 
 
 def test_exp_of_an_exp_is_refused():
