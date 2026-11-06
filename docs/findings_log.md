@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — The engine's init forward is an upper bound downstream of an exact zero or a grown size
+
+Sweep F1 / F10 (`tp.compare`): exponents have no additive zero, so the engine reads an exactly zero tensor (a `zero`
+op, a zero-init linear) at its source's size and a zero-init parameter at its grown size, and every forward computed
+from them is an upper bound at init (`compare.init_bounds`). TP smaller there at step 0 is a convention at the zero or
+grown op itself; downstream it is an open "bound" row, checked from above only: a too-small init there shows only in
+later gradient / delta / update rows (a planted W_out init r^-1 too small: its forward row is "bound", grad h1 is
+real). The engine has no init-time forward reading downstream; one would close these rows. Step-1 updates that read
+the grown forward (`onset.orders` via `solve.state`) are a separate onset bug. A cancelled parameter's update (b_k,
+softmax shift) is onset only where `EXACT_CANCELLATION` is stated (Adam); under SGD its steady r^0 claim stays real.
+
 ## 2026-11-06 — A sum over a growing dim conditions on fixed-size sources: W (Wᵀ c) is coherent
 
 Sweep F2 (zoo `tied_roundtrip`): W (n -> fixed code) applied to Wᵀ c, c = V1 x fixed-size, read forward n^-3/2 where TP

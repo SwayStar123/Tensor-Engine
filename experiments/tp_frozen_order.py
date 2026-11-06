@@ -146,8 +146,8 @@ def run(graph: str, opt_name: str, seed: int, steps: int, pre_steps: int) -> dic
         rules = parameterize(d, opt)
         model = limit_model(d, rules, opt, base, base_depth, seed, LR[opt_name], tokens, pre_targets, pre_steps)
         trace = model.train(tokens, targets, steps)
-        convention = conventions(d)
-        rows = [r for r in verdicts(tp_orders(trace, steps), engine_orders(d)) if not convention(r)]
+        is_convention = conventions(d)
+        rows = [r for r in verdicts(tp_orders(trace, steps), engine_orders(d)) if not is_convention(r)]
         out[label] = {"issues": d.issues,
                       "rows": [(r.quantity, r.name, r.step, None if r.engine is None else str(r.engine),
                                 None if r.tp is None else str(r.tp), r.coef, r.verdict) for r in rows],

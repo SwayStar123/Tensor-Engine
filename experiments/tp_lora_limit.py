@@ -103,17 +103,17 @@ def run(opt_name: str, seed: int, steps: int, pre_steps: int, pairs: int) -> dic
     for label, d in arms(opt).items():
         info = {"issues": [str(i) for i in d.issues], "lazy": {k: str(v) for k, v in d.lazy().items()},
                 "params": {k: (str(r.sigma), str(r.mu)) for k, r in d.params.items() if r.mu is not None}}
-        convention = conventions(d)
+        is_convention = conventions(d)
         try:
             replica = functools.partial(trace_orders, d, opt, opt_name, steps, pre_steps)
             traced = replica(seed)
             family = {(r.quantity, r.name, r.step) for r in verdicts(traced, engine_orders(d))
-                      if r.verdict.startswith(("TP LARGER", "TP larger")) and not convention(r)}
+                      if r.verdict.startswith(("TP LARGER", "TP larger")) and not is_convention(r)}
             noise = particle_noise(traced, replica, seed, pairs, family)
         except (Saturated, RuntimeError) as e:     # a tensor outgrows what the limit can hold (a bounded map, the logits)
             out[label] = {**info, "rows": [], "blew_up": str(e)}
             continue
-        rows = [r for r in verdicts(traced, engine_orders(d), noise) if not convention(r)
+        rows = [r for r in verdicts(traced, engine_orders(d), noise) if not is_convention(r)
                 and r.name != "stream"]
         out[label] = {**info, "rows": [(r.quantity, r.name, r.step, None if r.engine is None else str(r.engine),
                                         None if r.tp is None else str(r.tp), r.coef, r.verdict) for r in rows]}

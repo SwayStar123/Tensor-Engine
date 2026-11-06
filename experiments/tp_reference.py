@@ -23,6 +23,7 @@ from pathlib import Path
 from tensor_engine import ADAM, MUON, SGD, derive_for, derive_in_limit_regime, limit_reference
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
+from tensor_engine.tp.compare import OPEN_KINDS
 from tensor_engine.tp.reference import POSITIONS
 
 from .fuzz.graphs import build, measure_kwargs, random_recipe, refusal_family
@@ -183,8 +184,8 @@ def verdict_family(verdict: str) -> str:
 
 def summary(records: list[dict]) -> dict:
     """Run statuses and row kinds per (source, optimizer); out-of-reach entries and failures by (status, kind,
-    reason family); real rows by (quantity, op kind, verdict family) with where they occur; the open nondegeneracy rows
-    one by one with the stated mean they rest on and the limit's floor (their note)."""
+    reason family); real rows by (quantity, op kind, verdict family) with where they occur; the open rows one by one
+    with their note (`compare.OPEN_KINDS`)."""
     status, kinds = Counter(), Counter()
     reach, real, open_rows = Counter(), defaultdict(list), []
     for r in records:
@@ -200,7 +201,7 @@ def summary(records: list[dict]) -> dict:
                 real[(row["quantity"], row["op_kind"], verdict_family(row["verdict"]))].append(
                     f"{r['source']}/{r['graph']}/{r['optimizer']}: {row['name']} step {row['step']} "
                     f"engine {row['engine']} TP {row['tp']}")
-            if row["kind"] == "nondegeneracy":
+            if row["kind"] in OPEN_KINDS:
                 open_rows.append(f"{r['source']}/{r['graph']}/{r['optimizer']}: {row['quantity']} {row['name']} step "
                                  f"{row['step']} engine {row['engine']} TP {row['tp']}: {row['note']}")
     return {"status": status, "kinds": kinds, "reach": reach, "real": real, "open": open_rows}
@@ -217,7 +218,8 @@ def format_summary(s: dict) -> str:
     for k, where in sorted(s["real"].items(), key=lambda kv: -len(kv[1])):
         lines.append(f"  x{len(where)} {k}")
         lines += [f"    {w}" for w in where]
-    lines.append(f"open nondegeneracy rows (a stated mean below the limit's floor): {len(s['open'])}")
+    lines.append(f"open rows (a stated mean below the limit's floor; an init forward checked from above only): "
+                 f"{len(s['open'])}")
     lines += [f"  {w}" for w in s["open"]]
     return "\n".join(lines)
 

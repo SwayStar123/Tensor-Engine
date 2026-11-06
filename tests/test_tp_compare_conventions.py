@@ -1,6 +1,5 @@
-"""`tp.compare` reads the engine's exponent as what it claims at that step: an init forward below an upper bound
-(`init_bounds`: a zero-init parameter at its grown size, a `zero` op at its source's) is a convention, a step before the
-engine's onset in the width order the rows compare is onset (`_first_steps`); a planted fault stays real."""
+"""`tp.compare` reads the engine's exponent as what it claims at that step (`init_bounds`: conventions at an exact
+zero or a grown size, "bound" rows downstream; `_first_steps`: onset in the width order); a planted fault stays real."""
 from dataclasses import replace
 from fractions import Fraction
 
@@ -10,7 +9,7 @@ from experiments.tp_engine_check import base_lr
 from experiments.tp_reference import zoo
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, limit_reference, parameterize
 from tensor_engine.onset import cancelled, onset
-from tensor_engine.tp.compare import init_bounds
+from tensor_engine.tp.compare import DOWNSTREAM, EXACT, GROWN, init_bounds
 
 CHEAP = {"steps": 2, "robust": 0, "virtual": 32, "sample": 128}
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
@@ -69,12 +68,13 @@ def kinds(result) -> dict:
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
-def test_forward_downstream_of_a_zero_init_bias_is_within_the_engines_bound(optimizer):
+def test_forward_downstream_of_a_zero_init_bias_is_checked_from_above(optimizer):
     d = derive_for(bias_mlp(), optimizer, init=W_H1_INIT)
-    assert init_bounds(d) == {"b_h1": False, "h1": False, "W_out": False}
+    assert init_bounds(d) == {"b_h1": GROWN, "h1": DOWNSTREAM, "W_out": DOWNSTREAM}
     rows = kinds(reference(d, MLP_BASE))
-    # TP reads b_h1, h1 and W_out at their init scale, below the engine's bound (b_h1 at its grown size)
-    assert {name for quantity, name, _ in rows if quantity == "forward"} == {"W_in", "h0", "W_h1"}
+    # TP reads b_h1 below its grown size (a convention), h1 and W_out below the engine's bound (open)
+    assert ("forward", "b_h1", 0) not in rows
+    assert rows[("forward", "h1", 0)] == rows[("forward", "W_out", 0)] == "bound"
     # still real: step 1's W_out update, predicted by `onset.orders` from the grown forward (`solve.state`)
     assert {key for key, kind in rows.items() if kind == "real"} == {("update", "W_out", 1)}
 
@@ -86,9 +86,16 @@ def test_a_wrong_init_beside_a_zero_init_bias_stays_real(planted, row):
     assert kinds(reference(d, MLP_BASE, planted=planted))[row] == "real"
 
 
+def test_a_too_small_init_below_a_bound_is_open_and_shows_in_the_gradients():
+    d = derive_for(bias_mlp(), SGD, init=W_H1_INIT)
+    rows = kinds(reference(d, MLP_BASE, planted={"W_out": -1}))
+    assert rows[("forward", "W_out", 0)] == "bound"
+    assert rows[("grad", "h1", 0)] == "real"
+
+
 def test_a_zero_op_is_exactly_zero_at_init_as_the_engine_predicts():
     d = derive_for(zeroed_branch(), ADAM)
-    assert init_bounds(d) == {"zeroed": True, "plus": False, "W": False, "W_out": False}
+    assert init_bounds(d) == {"zeroed": EXACT, "plus": DOWNSTREAM, "W": DOWNSTREAM, "W_out": DOWNSTREAM}
     base = {"vocab": 8, "d": 16, "f": 16, "out": 8}
     rows = kinds(reference(d, base))
     assert {name for quantity, name, _ in rows if quantity == "forward"} == {"embed", "plus", "W", "W_out"}
@@ -109,11 +116,28 @@ def test_a_cancelled_key_bias_is_zero_at_every_step_as_the_engine_predicts():
     assert planted[("forward", "W_v", 0)] == "real"
 
 
+def test_a_cancelled_key_bias_without_a_stated_cancellation_stays_real():
+    """SGD's update is linear in the gradient, so no cancellation is stated (`solve`): the steady r^0 is a claim."""
+    d = derive_for(key_bias(), SGD)
+    rows = kinds(reference(d, {"vocab": 8, "d": 128, "heads": 16, "head_dim": 8}, lr=0.5))
+    assert rows[("update", "b_k", 1)] == "real"
+
+
+def test_saturation_at_step_zero_is_a_real_row():
+    """Queries planted r^1/2 too large saturate the softmax at init: no state, one "LIMIT SATURATES" row."""
+    d = derive_for(key_bias(), ADAM)
+    rows = reference(d, {"vocab": 8, "d": 128, "heads": 16, "head_dim": 8}, lr=0.02,
+                     planted={"W_q": Fraction(1, 2)}).rows
+    assert [(r.quantity, r.name, r.step) for r in rows if r.kind == "real"] == [("limit", "saturation", 0)]
+    assert rows[-1].verdict.startswith("LIMIT SATURATES")
+
+
 @pytest.mark.parametrize(("name", "late"), [("readout_into_stack", "mid.up"), ("two_stage_stack", "b.up")])
 def test_an_update_before_its_width_onset_is_onset(name, late):
     """The update's first step is exactly zero; from step 2 it has its steady width order (another depth order)."""
     build, base, base_depth = zoo()[name]
     d = derive_for(build(), SGD)
+    assert late not in init_bounds(d)       # the zero-init block output is at most the stream: no bound on its start
     rows = kinds(reference(d, base, base_depth=base_depth, lr=0.5))
     assert rows[("update", late, 1)] == "onset"
     assert [key for key, kind in rows.items() if kind == "real"] == []

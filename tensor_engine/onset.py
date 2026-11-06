@@ -345,14 +345,15 @@ class Orders:
             raise ValueError(f"no step {k} of {quantity} {name}")
         return steps[min(k, len(steps)) - 1][name]
 
-    def first(self, quantity: str, name: str) -> int | None:
-        """The first step from which ``quantity`` of ``name`` has its steady order; None: at no fixed step (exactly zero
-        for good, or a deficit that closes only after a number of steps growing with the width)."""
-        steps, claim = getattr(self, quantity), self.steady[quantity][name]
-        if steps[-1][name] != claim:
+    def first(self, quantity: str, name: str, read=lambda order: order) -> int | None:
+        """The first step from which ``quantity`` of ``name`` has its steady order, compared through ``read``; None: at
+        no fixed step (exactly zero for good, or a deficit that closes only after a number of steps growing with the
+        width)."""
+        steps, claim = getattr(self, quantity), read(self.steady[quantity][name])
+        if read(steps[-1][name]) != claim:
             return None
         k = len(steps)
-        while k > 1 and steps[k - 2][name] == claim:
+        while k > 1 and read(steps[k - 2][name]) == claim:
             k -= 1
         return k
 

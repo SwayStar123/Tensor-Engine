@@ -9,6 +9,7 @@ import pytest
 from experiments.tp_engine_check import GRAPHS, TRANSFORMER_BASE, base_lr
 from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, derive_in_limit_regime,
                            limit_reference, parameterize)
+from tensor_engine.assumptions import EXACT_CANCELLATION
 from tensor_engine.model_zoo.models import attention_block, mlp, transformer
 from tensor_engine.onset import Orders
 from tensor_engine.parameterization import rule_for
@@ -153,17 +154,19 @@ def test_verdicts_set_each_rows_kind():
     assert {r.name: r.kind for r in verdicts(raw, engine, noisy)} == {
         "larger": "noise", "none": "real", "agree": "agree", "smaller": "unresolved", "zero": "real"}
 
-    def first_steps(steps, tp=Fraction(-1)):
+    def first_steps(steps, tp=Fraction(-1), stated=()):
         """The kind `_first_steps` gives a step-1 row read at ``tp`` where the engine's update orders are ``steps``
-        (the last one held), its steady order r^0."""
+        (the last one held), its steady order r^0, its parameter stating ``stated``."""
         ahead = Orders([], [{"x": m} for m in steps], [], [], {"update": {"x": Mono.of(width=0)}}, ())
         (row,) = _first_steps([Row("update", "x", 1, Fraction(0), tp, 1.0, "TP smaller", kind="real")], ahead,
-                              {"depth": 2.0})
+                              {"depth": 2.0}, {"x": stated})
         return row.kind
     assert first_steps([Mono.of(width=Fraction(-1, 2))]) == "real"         # the engine predicts another order here
     assert first_steps([Mono.of(width=-1)]) == "onset"                     # its order at no fixed step
     assert first_steps([Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=0)]) == "onset"     # from step 3
-    assert first_steps([None], tp=None) == "onset"                         # exactly zero at every step, as predicted
+    # exactly zero at every step against the steady r^0: onset only under the stated cancellation
+    assert first_steps([None], tp=None, stated=(EXACT_CANCELLATION,)) == "onset"
+    assert first_steps([None], tp=None) == "real"
     # zero at step 1, then the steady width order with another depth order: reached from step 2 in what rows compare
     assert first_steps([None, Mono.of(width=0, depth=-1)], tp=None) == "onset"
     assert first_steps([Mono.of(width=0)], tp=None) == "real"              # the engine predicts r^0 here
@@ -205,15 +208,16 @@ def test_nondegeneracy_needs_a_stated_part_a_test_at_that_step_and_the_engines_o
     def judged(tp, floors, derivation=d):
         row = Row("grad", "scalar", 1, Fraction(0), tp, 1.0, "TP smaller", kind="real")
         return _nondegeneracy([row], derivation, SGD, True, floors)[0]
-    tested = {("scalar@0", 1): 0.26}
+    tested = {("tensor", "scalar@0", 1): 0.26}
     assert judged(Fraction(-1, 2), tested).kind == "nondegeneracy"
     assert judged(Fraction(-1, 2), tested).note == (f"open: rests on '{COPY_COMMON_PREFIX}gate_d'; the limit does not "
                                                      "tell its mean from zero below 0.26 sd at this step")
-    assert "cannot resolve any mean" in judged(Fraction(-1, 2), {("scalar@0", 1): math.inf}).note
+    assert "cannot resolve any mean" in judged(Fraction(-1, 2), {("tensor", "scalar@0", 1): math.inf}).note
     assert judged(Fraction(-1, 2), {}).kind == "real"
-    assert judged(Fraction(-1, 2), {("gate@0", 1): 0.26}).kind == "real"
-    assert judged(Fraction(-1, 2), {("scalar@0", 0): 0.26, ("scalar@0", 2): 0.26}).kind == "real"
+    assert judged(Fraction(-1, 2), {("tensor", "gate@0", 1): 0.26}).kind == "real"
+    assert judged(Fraction(-1, 2), {("tensor", "scalar@0", 0): 0.26, ("tensor", "scalar@0", 2): 0.26}).kind == "real"
     assert judged(Fraction(-1), tested).kind == "real"
+    assert judged(Fraction(-1, 2), {("tensor", "scalar@0", 0): 0.26, ("tensor", "scalar@0", 2): 0.26}).kind == "real"
     unstated = derive_for(scalar_gate(), SGD, Assumptions(copy_common=()))
     assert judged(Fraction(-1, 2), tested, unstated).kind == "real"
 

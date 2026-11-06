@@ -11,9 +11,8 @@ order of the width series (the largest exponent with a nonzero term) and its coe
                engine's own prediction for that step (`onset.orders`: an exact zero forced by structure, as a
                zero-init readout's first step, or a gradient still below its training scale): from which step
                the engine's order is reached, that it is reached at no fixed step, or the order it predicts
-               when the limit's differs. An init forward below an engine order that is an upper bound there
-               (`init_bounds`: an exact zero, a zero-init parameter at its grown size, what is computed from them) is a
-               convention (`conventions`);
+               when the limit's differs. An init forward below an exact zero or a zero-init parameter's grown size,
+               which the engine reads at a finite size, is a convention (`init_bounds`, `conventions`);
 * saturation:  the run leaves the domain of a bounded map (a sigmoid whose input grows with the width): the rows up to
                that step are reported, then one row "LIMIT SATURATES" with the op and the growth (the engine's rules
                take the network out of the regime the limit describes);
@@ -26,6 +25,9 @@ order of the width series (the largest exponent with a nonzero term) and its coe
                (`onset.common_parts`) and the limit's sums there were tested against zero at that step: below the
                floor the run cannot tell the mean from zero (`_nondegeneracy`). Such a mean's size is not derived; it
                can be far below the copies' spread (a scalar gate read through a final norm);
+* bound:       open, not agreement: an init forward smaller than the engine's computed from an exact zero or a
+               zero-init parameter's grown size, which the engine's exponent only bounds (`_bound_rows`); a too-small
+               init there shows in later delta, gradient and update rows;
 * unresolved:  a full-count replica seed leads the row at a larger order than this run (seeds disagree on the order);
                that order is still judged against the engine's, so a "TP LARGER" it shows stays reported.
 
@@ -41,7 +43,7 @@ from fractions import Fraction
 
 import numpy
 
-from ..assumptions import Structure
+from ..assumptions import EXACT_CANCELLATION, Structure
 from ..calculus import RANK_ONE_GRADIENT, counted_rank
 from ..copies import deviation_dependencies, flows, stream_updates
 from ..exponents import mono_max
@@ -72,7 +74,7 @@ class Row:
     t: float | None = None       # its particle-noise statistic (`nulltest.particle_t`), where `particle_noise` ran it
     tested: int | None = None    # the particle-noise summary row: the rows its t test ran on (`particle_noise`)
     family: int | None = None    # the particle-noise summary row: its Bonferroni family (rows larger than the engine's)
-    kind: str = "agree"          # agree, real, noise, unresolved, onset or nondegeneracy (module docstring)
+    kind: str = "agree"          # agree, real, noise, unresolved, onset, nondegeneracy or bound (module docstring)
 
     def __str__(self) -> str:
         e = "-" if self.engine is None else str(self.engine)
@@ -111,6 +113,8 @@ def by_tensor(d: dict) -> dict[str, list]:
 
 def tp_orders(trace: Trace, steps: int) -> list[tuple[str, str, int, Fraction | None, float]]:
     """(quantity, name, step, leading exponent or None for zero, coefficient) for everything recorded."""
+    if not trace.values:        # saturated at step 0: no state recorded
+        return []
     rows = []
     fluct = {}
     for key, (e, c) in trace.fluctuations.items():
@@ -156,6 +160,8 @@ def tp_orders(trace: Trace, steps: int) -> list[tuple[str, str, int, Fraction | 
 
 def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | None = None) -> list[Row]:
     """Compare each centered TP series once its producing dependencies reach their fixed points."""
+    if not trace.values:        # saturated at step 0: no state recorded
+        return []
     rows = []
     last = len(trace.values) - 1
     copy_flows, residuals = flows(graph), stream_updates(graph)
@@ -393,25 +399,16 @@ def _transient(ahead) -> str:
     return "; ".join(s.name for s in ahead.stated)
 
 
-def _width_first(ahead, quantity: str, name: str, ratios: dict | None) -> int | None:
-    """`onset.Orders.first` on the width exponent (other axes at their ``ratios``), the order the rows compare."""
-    steps = len(getattr(ahead, quantity))
-    claim = scalar_exp(ahead.steady[quantity][name], ratios)
-    reached = [scalar_exp(ahead.at(quantity, name, k), ratios) == claim for k in range(1, steps + 1)]
-    if not reached[-1]:
-        return None
-    k = steps
-    while k > 1 and reached[k - 2]:
-        k -= 1
-    return k
+OPEN_KINDS = ("nondegeneracy", "bound")     # rows neither agreement nor a disagreement (module docstring)
+EXACT, GROWN, DOWNSTREAM = "exact", "grown", "downstream"      # `init_bounds`' readings
 
 
-def init_bounds(derivation) -> dict[str, bool]:
-    """{tensor: whether it is exactly zero at init} for the tensors whose init forward the engine reads at a finite
-    upper bound, exponents having no additive zero: an exact zero (`Primitive.forward_zero`, e.g. a `zero` op keeping
-    its source's bound), the output of an op reading a zero-init parameter at the size it grows to (`rules.forward`),
-    and every tensor computed from one; a stream start (its input plus the blocks' outputs) only through a block output
-    not at most its input."""
+def init_bounds(derivation) -> dict[str, str]:
+    """{tensor: why} for the tensors whose init forward the engine reads at a finite upper bound, exponents having no
+    additive zero: `EXACT`, exactly zero (`Primitive.forward_zero`, e.g. a `zero` op keeping its source's bound);
+    `GROWN`, the output of an op reading a zero-init parameter at the size it grows to (`rules.forward`); `DOWNSTREAM`,
+    computed from one of those. A stream start (its input plus the blocks' outputs) is bounded only through a block
+    output above its input: one at most its input does not set the start's max."""
     graph, forward = derivation.graph, derivation.forward
     zero, exact = zero_at_init(graph, [p for p, s in derivation.scales.items() if s.sigma is None and s.mu is not None])
 
@@ -423,25 +420,47 @@ def init_bounds(derivation) -> dict[str, bool]:
         stream = forward[start.inputs[0].name]
         return x or any(previous[r.output.name] and not forward[r.output.name].le(stream) for r in ops)
     bounded = forward_sweep(graph, rule, lambda name: False, combine)
-    return {name: exact[name] for name, flag in bounded.items() if flag}
+    owners = {op.output.name for op in graph.ops if op.param is not None and op.param.name in zero}
+    return {name: EXACT if exact[name] else GROWN if name in owners else DOWNSTREAM
+            for name, flag in bounded.items() if flag}
 
 
-def _first_steps(rows: list[Row], ahead, ratios: dict | None = None) -> list[Row]:
+def _bound_rows(rows: list[Row], derivation) -> list[Row]:
+    """Kind "bound" (open, not agreement) for each init forward row smaller than the engine's order downstream of an
+    upper bound (`init_bounds`): checked from above only; a too-small init there shows in the later delta, gradient and
+    update rows."""
+    bounds = init_bounds(derivation)
+    for r in rows:
+        downstream = bounds.get(r.name) == DOWNSTREAM
+        if r.kind == "real" and r.quantity.startswith("forward") and downstream and r.verdict.startswith("TP smaller"):
+            r.kind = "bound"
+            _add_note(r, "checked from above only: the engine's forward here is an upper bound at init (`init_bounds`)")
+    return rows
+
+
+def _first_steps(rows: list[Row], ahead, ratios: dict | None = None, param_stated: dict | None = None) -> list[Row]:
     """Annotate the rows smaller than the engine's order with the engine's own prediction for that step
-    (`onset.orders`): "engine's order from step k" where the limit has the predicted order and the engine predicts
-    its order from step k, else what the engine predicts at this step."""
+    (`onset.orders`, compared on the width exponent): "engine's order from step k" where the limit has the predicted
+    order and the engine predicts its order from step k, else what the engine predicts at this step. An update the
+    engine predicts exactly zero at every step against a nonzero steady order is onset only where its parameter states
+    the cancellation (``param_stated``, `EXACT_CANCELLATION`)."""
     for r in rows:
         if r.quantity not in STEP_QUANTITIES or not r.verdict.startswith("TP smaller"):
             continue
         quantity, shift = STEP_QUANTITIES[r.quantity]
         predicted = scalar_exp(ahead.at(quantity, r.name, r.step - shift), ratios)
-        first = _width_first(ahead, quantity, r.name, ratios)
+        first = ahead.first(quantity, r.name, lambda order: scalar_exp(order, ratios))
         if predicted != r.tp:
             order = "exactly zero" if predicted is None else f"r^{predicted}"
             r.verdict += f"; the engine predicts {order} at this step"
+        elif first is None and predicted is None:
+            if r.quantity == "update" and EXACT_CANCELLATION in (param_stated or {}).get(r.name, ()):
+                r.verdict += f"; as the engine predicts (exactly zero at every step: {EXACT_CANCELLATION.name})"
+                r.kind = "onset"
+            else:
+                r.verdict += "; the engine predicts exactly zero at every step, against its steady order"
         elif first is None:
-            at = "exactly zero at every step" if predicted is None else "its order at no fixed step"
-            r.verdict += f"; as the engine predicts at this step ({at})"
+            r.verdict += "; as the engine predicts at this step (its order at no fixed step)"
             r.kind = "onset"
         else:
             r.verdict += f"; engine's order from step {first + shift}"
@@ -450,12 +469,15 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None) -> list[Row
     return rows
 
 
+NODES = {"tensor": "@", "param": "__"}      # a null-tested node's kind -> its layer separator (`Resolution.resolved`)
+
+
 def _floor(floors: dict, step: int, tensors=(), params=()) -> float | None:
-    """The weakest mean the run's null tests at training state ``step`` resolve in the sums of these tensors' (tape
-    nodes ``name@layer``) or parameters' (``name__layer``) gradients; None: none of them was tested there."""
-    def read(node: str) -> bool:
-        return node.rsplit("@", 1)[0] in tensors or node.rsplit("__", 1)[0] in params
-    return max((f for (node, s), f in floors.items() if s == step and read(node)), default=None)
+    """The weakest mean the run's null tests at training state ``step`` resolve in the sums of these tensors' or
+    parameters' gradients; None: none of them was tested there."""
+    names = {"tensor": tensors, "param": params}
+    return max((f for (kind, node, s), f in floors.items()
+                if s == step and node.rsplit(NODES[kind], 1)[0] in names[kind]), default=None)
 
 
 def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors: dict,
@@ -533,10 +555,10 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     init_engine = {} if init_derivation is None else {("grad", name): scalar_exp(m, ratios)
                                                       for name, m in init_derivation.grad.items()}
     shifts = init_gradient_shifts(graph, derivation, init_derivation, optimizer)
-    convention = conventions(derivation)
+    is_convention = conventions(derivation)
 
     def judged(noise: ParticleNoise | None) -> tuple[list[Row], list[Row]]:
-        return tuple([r for r in judged_rows if not convention(r)] for judged_rows in
+        return tuple([r for r in judged_rows if not is_convention(r)] for judged_rows in
                      (verdicts(later, engine, noise, shifts), verdicts(at_init, init_engine, noise)))
     flagged = None
     if robust:
@@ -552,7 +574,7 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         flagged = particle_noise(rows, run, limit_kwargs.get("seed", 0), robust, family)
     out, init_rows = judged(flagged)
     out += [r for r in copy_deviation_rows(graph, trace, derivation, ahead, ratios)
-            if r.verdict == "unavailable" or not convention(r)]
+            if r.verdict == "unavailable" or not is_convention(r)]
     if at_init:
         out += init_rows
         for r in out:     # a later step's gradient still at the init scale: the training scale needs alignment
@@ -561,7 +583,7 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
                 r.verdict, r.kind = "agree", "agree"
                 _add_note(r, "at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs "
                           "alignment")
-    out = _first_steps(out, ahead, ratios)
+    out = _bound_rows(_first_steps(out, ahead, ratios, derivation.param_stated), derivation)
     if trace.resolution is not None and trace.resolution.tested:
         out.append(Row("limit", "resolution", 0, None, None, 0.0, "agree", f"{trace.resolution} (`nulltest`)"))
         floors = trace.resolution.floors
@@ -627,18 +649,21 @@ def init_gradient_shifts(graph, derivation, init_derivation, optimizer) -> dict:
 def conventions(derivation):
     """The predicate of the rows that are engine conventions, not claims about values: graph inputs (their gradients
     are not used), the noise of a stream's start (the engine's stands for the stream at a typical layer, the limit's is
-    the first layer's), and an init forward smaller than the engine's where that is a finite upper bound
-    (`init_bounds`), except an exact zero the limit reads nonzero."""
+    the first layer's), an init forward smaller than an exact zero's or a zero-init parameter's grown size where the
+    engine reads it (`init_bounds` `EXACT`, `GROWN`), except an exact zero the limit reads nonzero."""
     graph, bounds = derivation.graph, init_bounds(derivation)
 
-    def convention(row: Row) -> bool:
+    def is_convention(row: Row) -> bool:
         name = row.name.rsplit("@", 1)[0] if row.quantity == "deviation" else row.name
         t = graph.tensors.get(name)
         if t is None:
             return False
         if t.producer is None:
             return True
-        if row.quantity.startswith("forward") and name in bounds and row.verdict.startswith("TP smaller"):
-            return not bounds[name] or row.tp is None
+        bound = bounds.get(name)
+        if row.quantity.startswith("forward") and bound is not None and row.verdict.startswith("TP smaller"):
+            if bound == EXACT:
+                return row.tp is None       # exactly zero, as `onset.zero_at_init` says; nonzero: a disagreement
+            return bound == GROWN           # a DOWNSTREAM row is kind "bound" (`_bound_rows`), not a convention
         return row.quantity in ("noise", "deviation") and of(t.producer).stream_role == "start"
-    return convention
+    return is_convention

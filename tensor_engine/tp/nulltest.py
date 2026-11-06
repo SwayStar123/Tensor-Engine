@@ -98,7 +98,7 @@ class Resolution:
         self.families = self.tested = self.unresolved = 0
         self.z_min, self.z_max = math.inf, 0.0
         self.step = 0
-        self.floors: dict[tuple[str, int], float] = {}
+        self.floors: dict[tuple[str, str, int], float] = {}
 
     def level(self, entries: int) -> float:
         """The threshold of a family of ``entries`` tests, which the current epoch holds (a later one if it is full)."""
@@ -107,9 +107,9 @@ class Resolution:
         self.used += entries
         return threshold(self.budget, self.alpha / 2 ** (self.epoch + 1))
 
-    def resolved(self, name: str, total, second, terms: int):
+    def resolved(self, kind: str, name: str, total, second, terms: int):
         """The mask of entries of ``total`` (sums of ``terms`` terms, ``second`` the sums of their squares) told from
-        zero, as one family of the run (tensors of ``name``). The advertised false-alarm bound requires independent
+        zero, as one family of the run (``kind`` "tensor": a tape node ``name@layer``; "param": ``name__layer``). The advertised false-alarm bound requires independent
         symmetric null terms; this method does not verify those assumptions for the caller's integrand."""
         z = self.level(total.numel())
         mask = total.abs() >= z * second.clamp_min(0).sqrt()
@@ -117,7 +117,7 @@ class Resolution:
         self.tested += mask.numel()
         self.unresolved += int((~mask).sum())
         self.z_min, self.z_max = min(self.z_min, z), max(self.z_max, z)
-        key = (name, self.step)
+        key = (kind, name, self.step)
         self.floors[key] = max(self.floors.get(key, 0.0), resolution_floor(z, terms))
         return mask
 
