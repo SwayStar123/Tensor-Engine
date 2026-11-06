@@ -51,7 +51,7 @@ def post_filter_response_exponent_algebra_scaling : Prop :=
   ∀ (m unit : ℝ), (-1 : ℝ) * m + (1 : ℝ) * unit = unit - m
 
 /-- The Gaussian-CDF analytic response has derivative sqrt(2/pi)/s at zero. The explicit two-point average of sign(f+s) and sign(f-s) is zero for |f|<s and has derivative zero.
-    Used by: not yet consumed by the engine; analytic response identities only. -/
+    Used by: cited by `sde.SIGN_SUSCEPTIBILITY` (the sign readout's closed-form susceptibility in the fixed-memory certificate); no rule computes from it. -/
 def post_filter_sign_response_identity : Prop :=
   ∀ (s : ℝ), 0 < s →
     HasDerivAt (fun f => 2 * Ops.normCdf (f / s) - 1) (Real.sqrt (2 / Real.pi) / s) 0 ∧
