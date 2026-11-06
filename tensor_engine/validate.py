@@ -111,9 +111,10 @@ class ModuleConformance(dict):
 
 # Finite-size allowance (`off`): how far a slope at a case's small sizes may sit from its exponent (subleading terms).
 SMALL_SIZES = 0.25
-# A conformance run's rate of failing a check whose slope is the engine's, split Bonferroni over the run's checks
-# (`gate`); per run, so a suite of runs fails some correct check more often. A deviation's "seen" is a powered point
-# estimate beyond the allowance (`stale`), not a test at this rate.
+# Bounds the rate of failing a correct engine through a test rejecting: split Bonferroni over a run's tests (`n_tests`,
+# `gate`); per run, so a suite of runs fails some correct check more often. It does not cover failing to reject (power,
+# 1 - POWER per test) or a check failing as underpowered. A deviation's "seen" is a powered point estimate beyond the
+# allowance (`stale`), not a test at this rate.
 ERROR_RATE = 0.05
 
 
@@ -240,13 +241,17 @@ class Check:
                 f"se {self.se:.3f}{side}")
 
 
+def n_tests(checks: Sequence[Check]) -> int:
+    """The tests ``checks`` run: one each, two for a floored check (its floor is a second test)."""
+    return sum(1 if c.floor is None else 2 for c in checks)
+
+
 def gate(checks: Sequence[Check], allowance: float, level: float | None = None) -> tuple[list[str], list[str]]:
     """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not), and, of the others, the
     underpowered ones (k se above the allowance: their noise would hide a deviation it admits) with the seeds the power
-    rule needs; k from ``level`` (default ERROR_RATE split over the checks, `Check.margin`). An upper bound's floor is a
-    second one-sided test at the same level on the other side, so a run fails some correct check at most at the rate
-    its level adds up to (1 + the share of floored checks)."""
-    level = ERROR_RATE / max(len(checks), 1) if level is None else level
+    rule needs; k from ``level`` (default ERROR_RATE split over the tests, `n_tests`, `Check.margin`). An upper bound's
+    floor is a second one-sided test at the same level, so it counts in that split."""
+    level = ERROR_RATE / max(n_tests(checks), 1) if level is None else level
     failing, underpowered = [], []
     for c in checks:
         if (f := c.failure(allowance, level)) is not None:
@@ -291,7 +296,7 @@ def stale(runs: Sequence[Sequence[Check]], deviations: Sequence[Deviation], allo
     """The deviations seen (`Check.seen`, at each run's `gate` level) in none of ``runs`` (checks with the deviations
     attached, `expect`)."""
     seen = {c.expected for checks in runs for c in checks
-            if c.expected is not None and c.seen(allowance, ERROR_RATE / max(len(checks), 1))}
+            if c.expected is not None and c.seen(allowance, ERROR_RATE / max(n_tests(checks), 1))}
     return [dev for dev in deviations if dev not in seen]
 
 

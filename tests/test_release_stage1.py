@@ -20,7 +20,7 @@ from experiments.release.seeds import seed_count
 from tensor_engine import ADAM, SGD, Mono, crossover, derive_for, solve
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.validate import Check
+from tensor_engine.validate import Check, n_tests
 
 GATE_WIDTHS = coord.WIDTHS      # PROTOCOL 1a.1's registered widths
 
@@ -241,7 +241,7 @@ def test_coord_gate_fails_a_conformance_run_without_checks(tmp_path, capsys):
 def test_coord_judges_the_low_side_fits_in_one_family_with_the_conformance_checks(coord_run):
     """One family per model run: the fits' level is `coord.test_level` over the fits and the conformance checks."""
     fits = [fit for row in coord_run[1]["criteria"] for fit in row["low_side"]]
-    assert fits and {fit["level"] for fit in fits} == {coord.test_level(len(fits) + len(_CHECKS["width"]))}
+    assert fits and {fit["level"] for fit in fits} == {coord.test_level(len(fits) + n_tests(_CHECKS["width"]))}
 
 
 def test_coord_runs_the_gates_conformance_at_the_counts_seeds_and_a_diagnostic_at_its_own(tmp_path):
@@ -1029,7 +1029,7 @@ def test_coord_pilot_runs_the_pilot_seeds_and_records_conformance_without_a_verd
     assert result["passed"] is None and result["checks_passed"] is None and code == 0
     assert [(o["seeds"], o["first_seed"]) for o in seen] == [(len(coord.PILOT_SEEDS), coord.PILOT_SEEDS.start)]
     assert result["conformance_failures"] is None and result["conformance_underpowered"] is None
-    level = coord.test_level(coord.n_fits(result["criteria"]) + len(checks))
+    level = coord.test_level(coord.n_fits(result["criteria"]) + n_tests(checks))
     record = result["conformance"]
     assert record["error"] is None
     for row, check in zip(record["checks"], [replace(c, name=f"width:{c.name}") for c in checks]):
@@ -1045,7 +1045,7 @@ def test_coord_pilot_records_a_conformance_measurement_error(tmp_path):
 
     code, result = _run_coord(tmp_path, "128,256", 1, None, ARMS=("engine",), pilot=True, engine_conformance=failing)
     assert code == 0 and result["conformance"] == {
-        "error": "RuntimeError: held top-k selection was not recorded", "checks": []}
+        "error": "RuntimeError: held top-k selection was not recorded", "checks": [], "tests": 0}
 
 
 def test_coord_pilot_can_skip_conformance(tmp_path):
@@ -1192,6 +1192,46 @@ def test_coord_resumes_a_killed_run_exactly(tmp_path):
     _invoke_coord(tmp_path / "resumed", "128,256", 1, seeding, measure=counted, **patches)
     assert len(calls) == 2 * 2 * len(coord.ARMS) - kill_after + 1 and not partial.exists()    # widths x seeds x arms
     assert json.loads(out.read_text())["criteria"] == json.loads(whole.read_text())["criteria"]
+
+
+def test_coord_refuses_a_checkpoint_of_another_commit(tmp_path, capsys, monkeypatch):
+    real, calls = coord.measure, []
+
+    def killed(*args):
+        if calls:
+            raise KeyboardInterrupt
+        calls.append(1)
+        return real(*args)
+
+    monkeypatch.setattr(coord, "git_commit", lambda: "aaaa111")
+    with pytest.raises(KeyboardInterrupt):
+        _invoke_coord(tmp_path, "128,256", 1, ["--seeds", "2", "--skip-conformance"], measure=killed)
+    monkeypatch.setattr(coord, "git_commit", lambda: "bbbb222")
+    with pytest.raises(SystemExit):
+        _invoke_coord(tmp_path, "128,256", 1, ["--seeds", "2", "--skip-conformance"])
+    err = capsys.readouterr().err
+    assert "'commit': 'aaaa111'" in err and "'commit': 'bbbb222'" in err
+
+
+@pytest.mark.parametrize("header", ["", '{"arch": "ll'], ids=["empty", "cut-off"])
+def test_load_checkpoint_starts_over_from_a_file_without_a_complete_run_line(tmp_path, header):
+    path, run = tmp_path / "out.partial.jsonl", {"arch": "llama", "commit": "c"}
+    path.write_text(header)
+    assert coord.load_checkpoint(path, run, None) == {}
+    assert path.read_text() == json.dumps(run) + "\n" and not list(tmp_path.glob("*.tmp"))
+
+
+def test_load_checkpoint_writes_through_the_durable_writer_and_replaces_a_cut_tail_atomically(tmp_path, monkeypatch):
+    path, run = tmp_path / "out.partial.jsonl", {"arch": "llama"}
+    written, real = [], coord._write_durable
+    monkeypatch.setattr(coord, "_write_durable", lambda target, text: (written.append(target), real(target, text)))
+    tmp = path.with_name(path.name + ".tmp")
+    assert coord.load_checkpoint(path, run, None) == {} and written == [tmp]      # the header, fsynced, then replaced
+    sample = json.dumps(["sp", 128, 1, [["forward", "x", 0.5]]])
+    path.write_text(json.dumps(run) + "\n" + sample + "\n" + sample[:9])
+    written.clear()
+    assert coord.load_checkpoint(path, run, None) == {("sp", 128, 1): {("forward", "x"): 0.5}} and written == [tmp]
+    assert path.read_text() == json.dumps(run) + "\n" + sample + "\n" and not tmp.exists()
 
 
 def test_coord_refuses_a_checkpoint_of_another_run(tmp_path, capsys):

@@ -16,18 +16,19 @@ from tensor_engine import Mono, crossover
 from tensor_engine.frontend import _symbolic_trace
 from tensor_engine.validate import (STACK_RATIOS, HeldSelection, UnsupportedMeasurementError, _change,
                                     _ModuleRecorder, _node_positions, _ratios, _recorded_values, _rms,
-                                    _structural_position, compare, gate)
+                                    _structural_position, compare, gate, n_tests)
 
 from .arms import TRACE_BATCH, _builders, _engine_key, build, engine_conformance, predicted
 from .config import RunConfig
-from .train import training_loss
+from .train import _sync, _write_durable, git_commit, training_loss
 
 
 TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
 SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of every gated quantity
-# PROTOCOL 1a.1: the rate at which the gate's tests, all together over both models, fail a correct engine (low-side fits
-# of an arm whose law holds, module_conformance checks) and pass an arm whose crossover law has no leading term (each
-# split equally between the models' runs, then over a run's tests: `test_level`)
+# PROTOCOL 1a.1: bounds the rate of failing a correct engine through a test rejecting (low-side fits of an arm whose law
+# holds, module_conformance checks, floors included), all tests over both models, split equally between the models'
+# runs, then over a run's tests (`test_level`). It does not cover failing to reject (power, 1 - POWER per test) or a
+# check failing as underpowered.
 ERROR_RATE = 0.05
 # PROTOCOL 1a.1, both models: five, so a mixed row of one gap reads to third order with one lack-of-fit df
 # (`law_drops`); other widths, or a CPU run: a CPU check, not the gate
@@ -123,11 +124,11 @@ def conformance_checks(args, widths, seeds):
 
 def conformance_record(checks, error, level):
     """The pilot's module_conformance record for `seeds.py`: each check's slope, spread and side, and whether it fails
-    at TOLERANCE plus its margin at ``level`` (`Check.failure`) in the pilot."""
+    at TOLERANCE plus its margin at ``level`` (`Check.failure`) in the pilot, and the tests they run (`n_tests`)."""
     rows = [{"quantity": check.quantity, "name": check.name, "engine": check.engine, "measured": check.measured,
              "se": check.se, "seeds": check.seeds, "one_sided": check.side is not None,
              "failure": check.failure(TOLERANCE, level) if math.isfinite(check.se) else None} for check in checks]
-    return {"error": error, "checks": rows}
+    return {"error": error, "checks": rows, "tests": n_tests(checks)}
 
 
 def gated_positions(cfg, traced):
@@ -431,9 +432,9 @@ def criteria(arm, derivation, widths, rms, steps):
     return rows
 
 
-def test_level(n_tests):
-    """Each test's level in a model run of ``n_tests`` tests, its low-side fits and conformance checks together."""
-    return ERROR_RATE / (len(ARCHS) * max(n_tests, 1))
+def test_level(tests):
+    """Each test's level in a model run of ``tests`` tests: its low-side fits and its conformance tests (`n_tests`)."""
+    return ERROR_RATE / (len(ARCHS) * max(tests, 1))
 
 
 def n_fits(rows):
@@ -452,10 +453,10 @@ def fit_passes(fit, level):
     return fit["passed"]
 
 
-def judge(rows, n_checks):
-    """Set each row's ``passed`` (``rows``: one model's run, which also ran ``n_checks`` conformance checks): its slope
+def judge(rows, check_tests):
+    """Set each row's ``passed`` (``rows``: one model's run, which also ran ``check_tests`` conformance tests): its slope
     check holds and every low-side fit passes (`fit_passes`) at the run's `test_level`."""
-    level = test_level(n_fits(rows) + n_checks)
+    level = test_level(n_fits(rows) + check_tests)
     for row in rows:
         for fit in row["low_side"]:
             fit_passes(fit, level)
@@ -469,19 +470,25 @@ def on_gpu(device):
     return torch.device(device).type == "cuda"
 
 
+def _publish(path, text):
+    """Replace the file ``path`` by ``text`` atomically and durably."""
+    partial = path.with_name(path.name + ".tmp")
+    _write_durable(partial, text)
+    os.replace(partial, path)
+    _sync(path.parent)
+
+
 def load_checkpoint(path, run, parser):
     """The samples {(arm, width, seed): {(quantity, tensor): RMS}} a killed run left in ``path`` (a JSONL: ``run``,
-    then one line per sample), starting the file if absent. Refused if they belong to another run; a corrupt line
-    raises."""
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(run) + "\n")
-        return {}
-    *lines, tail = path.read_text().split("\n")    # tail: a final line the kill cut short (dropped, re-measured)
-    if tail:
-        path.write_text("".join(line + "\n" for line in lines))
+    then one line per sample), starting the file if absent or cut off before its run line is complete. Refused if
+    they belong to another run; a corrupt line raises."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    *lines, tail = path.read_text().split("\n") if path.exists() else [""]    # tail: a line the kill cut short
     if not lines:
-        raise ValueError(f"{path} has no run line")
+        _publish(path, json.dumps(run) + "\n")
+        return {}
+    if tail:
+        _publish(path, "".join(line + "\n" for line in lines))
     if json.loads(lines[0]) != run:
         parser.error(f"{path} holds the run {json.loads(lines[0])}, not this run's {run}: delete it to start over")
     return {(arm, width, seed): {(quantity, tensor): value for quantity, tensor, value in sample}
@@ -539,7 +546,7 @@ def main():
             else f"{args.count} has no conformance_seeds (its pilot skipped module_conformance)"))
     checkpoint = output.with_name(output.name + ".partial.jsonl")
     identity = {"arch": args.arch, "widths": widths, "steps": args.steps, "seeds": list(seeds), "kind": kind,
-                "device": args.device, "skip_conformance": args.skip_conformance}
+                "device": args.device, "skip_conformance": args.skip_conformance, "commit": git_commit()}
     done = load_checkpoint(checkpoint, identity, parser)
     rows, issues, gated = [], {}, {}
     for arm in ARMS:
@@ -574,8 +581,8 @@ def main():
     checks = []
     if not args.skip_conformance:
         checks, error = conformance_checks(args, widths, conformance_seeds)
-    judge(rows, len(checks))
-    level = test_level(n_fits(rows) + len(checks))
+    judge(rows, n_tests(checks))
+    level = test_level(n_fits(rows) + n_tests(checks))
     if not args.skip_conformance:
         if args.pilot:
             record = conformance_record(checks, error, level)

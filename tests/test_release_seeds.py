@@ -7,7 +7,7 @@ from scipy import stats
 
 from experiments.release import coord, seeds
 from tensor_engine.bounds import UPPER, Bound
-from tensor_engine.validate import Check
+from tensor_engine.validate import Check, n_tests
 
 RATIOS = (1.0, 1.1, 1.2, 1.3)    # close widths, small noise: the per-seed a is near normal, `seeds.power`'s premise
 LAW_A, LAW_B = 1.0, 2.0
@@ -289,7 +289,7 @@ PILOT = len(coord.PILOT_SEEDS)
 
 def _record(checks, error=None, fits=0):
     """A pilot's conformance record with ``fits`` low-side fits beside it, JSON-roundtripped as the pilot writes it."""
-    level = coord.test_level(fits + len(checks))
+    level = coord.test_level(fits + n_tests(checks))
     return json.loads(json.dumps(coord.conformance_record(checks, error, level), allow_nan=True))
 
 
@@ -382,12 +382,24 @@ def test_conformance_count_refuses_an_empty_record_a_measurement_error_and_a_non
     assert count is None and len(reasons) == 1 and "grad" in reasons[0] and "nan" in reasons[0]
 
 
+def test_conformance_count_refuses_a_check_without_seed_variation():
+    level = coord.test_level(2)
+    count, reasons = seeds.conformance_count(_record([_pilot_check("flat", 0.0), _pilot_check("ok", 0.01)]), level)
+    assert count is None and len(reasons) == 1 and "flat" in reasons[0] and "no seed variation" in reasons[0]
+
+
+def test_the_conformance_record_counts_a_floored_check_as_two_tests():
+    floored = _pilot_check("floored", 0.01, bound=Bound(UPPER, "a derived upper bound"), floor=-0.5)
+    record = _record([floored, _pilot_check("plain", 0.01)])
+    assert record["tests"] == 3 and len(record["checks"]) == 2
+
+
 def test_main_writes_the_conformance_count_and_prints_the_worst_checks(tmp_path, capsys, monkeypatch):
     checks = [_pilot_check("easy", 0.003), _pilot_check("hard", 0.12)]
     rows = _rows(np.random.default_rng(5), 30)
     record = _record(checks, fits=coord.n_fits(rows))
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, conformance=record))
-    level = coord.test_level(coord.n_fits(rows) + len(checks))    # one family: the fits and the checks together
+    level = coord.test_level(coord.n_fits(rows) + n_tests(checks))    # one family: the fits and the checks together
     expected = seeds.conformance_count(record, level)[0]
     assert code == 0 and count["conformance_seeds"] == expected and count["seeds"] == seeds.seed_count(rows, level)[0]
     assert [c["name"] for c in count["conformance"]] == ["easy", "hard"]

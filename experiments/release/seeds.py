@@ -97,7 +97,7 @@ def conformance_count(record, level):
     """(the smallest seed count >= the pilot's at which every check of the pilot's module_conformance ``record``
     (`coord.conformance_record`) reaches POWER at ``level`` (`margin_power`), each check with its pilot slope, spread
     and power; None, with the reasons, where the pilot cannot support one: a measurement error, no checks, or a check
-    without a finite standard error)."""
+    without a finite, positive standard error)."""
     checks = record["checks"]
     if record["error"] is not None:
         return None, [f"module_conformance: {record['error']}"]
@@ -105,6 +105,8 @@ def conformance_count(record, level):
         return None, ["module_conformance: the pilot ran no checks"]
     reasons = [f"module_conformance {c['quantity']} {c['name']}: standard error {c['se']}"
                for c in checks if not math.isfinite(c["se"])]
+    reasons += [f"module_conformance {c['quantity']} {c['name']}: no seed variation (standard error 0)"
+                for c in checks if c["se"] == 0]
     if reasons:
         return None, reasons
     spreads = [c["se"] * math.sqrt(c["seeds"]) for c in checks]
@@ -131,7 +133,7 @@ def main():
         seeds, effects = None, [f"gated rows missing from the pilot: {pilot['missing']}; gated {pilot['gated']}"]
     else:
         record = pilot["conformance"]
-        level = test_level(n_fits(pilot["criteria"]) + (0 if record is None else len(record["checks"])))
+        level = test_level(n_fits(pilot["criteria"]) + (0 if record is None else record["tests"]))
         seeds, effects = seed_count(pilot["criteria"], level)
     conformance, checks = None, []      # None: no count, or the pilot skipped module_conformance
     if seeds is not None and record is not None:

@@ -93,6 +93,14 @@ def _write_durable(path, text):
         os.fsync(stream.fileno())
 
 
+def git_commit():
+    """The checkout's HEAD commit, None where git cannot tell."""
+    try:
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
 def _log(path, record):
     with path.open("a") as stream:
         stream.write(json.dumps(record, sort_keys=True) + "\n")
@@ -453,12 +461,6 @@ def main(path):
 
     total_params, nonembedding = arms.parameter_counts(model)
     if rank == 0:
-        try:
-            commit = subprocess.check_output(
-                ["git", "rev-parse", "HEAD"], text=True
-            ).strip()
-        except (OSError, subprocess.CalledProcessError):
-            commit = None
         _log(
             log_path,
             {
@@ -467,7 +469,7 @@ def main(path):
                 "flops_per_token": arms.flops_per_token(cfg, model),
                 "params": total_params,
                 "nonembedding_params": nonembedding,
-                "git_commit": commit,
+                "git_commit": git_commit(),
                 "torch": torch.__version__,
                 "cuda": torch.version.cuda,
                 "device": str(device),
