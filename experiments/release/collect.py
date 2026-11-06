@@ -520,15 +520,7 @@ def gate_rows(stage, root, runs, output):
                     for item in row.get("criteria", [])
                     if item.get("undetermined")
                 )
-                + "".join(f"; {row['reason']}" for row in coords if row is not None and "reason" in row)
-                + "; resting on the stated crossover.CYCLE_RATE convention (verdict invariant over its paths' "
-                "powers, else undetermined): " + "; ".join(
-                    f"{row['arch']} {item['arm']} {item['quantity']} {item['tensor']} {item['cycle_powers']}"
-                    for row in coords
-                    if row is not None
-                    for item in row.get("criteria", [])
-                    if item.get("cycle_powers")
-                ),
+                + "".join(f"; {row['reason']}" for row in coords if row is not None and "reason" in row),
                 coord_status,
             ),
             (

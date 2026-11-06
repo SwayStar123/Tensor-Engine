@@ -3,22 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-06 — A gain-1 cycle leaves a row's law power bounded, not derived: DeepSeek's stream rows pass at every allowed power
+## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never
 settled. Cause: hyper_residual's change rule reads the mixing's change acting on the stream's own change
 (FIXED_SUM_ANNIHILATION), exponent gain 0 at the derived point; the raised claim lifts it, so the cycle has no
 fixed point. Hopped from the derived fixed point (one sweep of every loop per hop), the streams rise by exactly one
-probe step per hop after 1–2 hops (both arms; the small mHC graph alike). The row sums the paths through the cycle
-k times, path k reading the claim with coefficient kμ (μ = 1); which paths dominate rests on the cycle's O(1)
-constant (∝ the mHC gate α), so the law's power is bounded, p/(Kμ) to p/μ, K the stream updates a path passes at
-the base build (enc 2, dec 4), not derived. No theory-only bound narrows it: a doubly stochastic mixing's change has
-operator norm ≤ 2, an upper bound on the deep paths only; α → 0 removes the cycle, so no lower bound exists. The
-convention reads κ = μ (`crossover.CYCLE_RATE`); the gate requires the same verdict at every path's power, else
-undetermined. At the operating widths the power is not a second-order matter: the CPU check's rows refit at
-κ = 1/16 … 8 flip for most rows, including rows without a cycle (the widths sit below crossovers at 3–25×
-the base width), so the power matters and only the cycle's own range is admissible. CPU check (128–512, module conformance not run): the stream
-rows pass at every allowed power on both arms (numbers in PR #120).
+probe step per hop after 1–2 hops (both arms; the small mHC graph alike), recorded as the coefficient by convention
+(`crossover.CYCLE_RATE`). That is not the row's law. The row sums the paths through the cycle k = 0, 1, … times,
+path k reading the claim with coefficient kμ, weighted by the cycle's O(1) constant (∝ the mHC gate α, not derived).
+The mixture's best-fit power for RMS^q = a + b/n (p = 2, μ = 1, widths 1–8×): 0.41 with all weight on paths 0 and 4,
+2.6 for paths 0 and 1 equal, 8.4 at 10:1, → ∞ as the claim-free path dominates, so neither [p/(Kμ), p/μ] nor any
+range from structure bounds it. No theory-only bound narrows it: the mixing's change has operator norm ≤ 2 (an upper
+bound on deep paths only), and α → 0 removes the cycle. Refitting the CPU check's stream rows at κ = 1/16 … 8: they
+pass at κ ≥ 1/4 and fail at 1/16 (both arms), so the verdict is not invariant: undetermined. The same mixture applies
+to any tie of a claim-free part with a claim-reading one (a finite tie, not only a cycle): there `Reach.law`'s power
+is exact only for a row that is a pure power of the claim (open).
 
 ## 2026-11-06 — Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient
 

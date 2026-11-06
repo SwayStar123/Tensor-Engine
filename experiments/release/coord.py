@@ -280,21 +280,11 @@ def row_law(reached):
     if len(powers) > 1:
         return None, None, (), "its crossovers' laws are sums of different powers: " + "; ".join(
             f"{r.crossover} (power {r.law()[0]})" for r in reached)
-    unbounded = [str(r.crossover) for r in reached if r.coefficients() is None]
-    if unbounded:
-        return None, None, (), ("it rests on gain-1 cycles whose paths' traversals are unbounded at the base build, so "
-                                "the powers their law may have are (crossover.CYCLE_RATE): " + "; ".join(unbounded))
+    cycles = [str(r.crossover) for r in reached if r.cycle]
+    if cycles:
+        return None, None, (), ("it rests on gain-1 cycles, whose paths mix powers of the claim with weights not derived, "
+                                "so no power law is derived for it (crossover.CYCLE_RATE): " + "; ".join(cycles))
     return directions.pop(), powers.pop(), tuple(sorted(dict.fromkeys(g for _, g in laws))), None
-
-
-def cycle_powers(reached, power, gaps):
-    """The (power, gaps) of the law `row_law` gives (``power``, ``gaps``) at each power a gain-1 cycle's paths allow
-    (`Reach.coefficients`, crossover.CYCLE_RATE: p / k mu), the primary first; every term's decay power x gap kept, so
-    the laws agree to first order and differ only in their power. Empty where no cycle reaches the row."""
-    allowed = {Fraction(r.crossover.power) / k for r in reached if r.cycle for k in r.coefficients()}
-    if not allowed:
-        return []
-    return [(q, tuple(power * g / q for g in gaps)) for q in [power, *sorted(allowed - {power}, reverse=True)]]
 
 
 def slope_holds(direction, measured, derived, tolerance):
@@ -358,11 +348,9 @@ def criteria(arm, derivation, widths, rms):
                     else float(np.polyfit(np.log(ratios), np.log(ys), 1)[0]) if all(y > 0 for y in ys) else None)
         direction, power, gaps, _ = laws[key]
         reached = reach.get(key, ())
-        cycle = [] if direction is None else cycle_powers(reached, power, gaps)
         fits = [] if reason or direction is None else [
-            low_side(check.engine, float(q), [float(g) for g in gs], ratios,
-                     [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))])
-            for q, gs in cycle or [(power, gaps)]]
+            low_side(check.engine, float(power), [float(g) for g in gaps], ratios,
+                     [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))])]
         unidentifiable = [fit["unidentifiable"] for fit in fits if "unidentifiable" in fit]
         if unidentifiable:
             reason = "the low-side law is unidentifiable at the measured widths and seeds: " + "; ".join(unidentifiable)
@@ -377,8 +365,7 @@ def criteria(arm, derivation, widths, rms):
             "crossovers": [f"{r.crossover} ({r.direction})" for r in reached],
             "stated": [s.name for s in crossover.stated(r.crossover for r in reached)]
                       + ([crossover.CROSSOVER_PROBE.name] if reached else [])
-                      + ([crossover.CYCLE_RATE.name] if cycle else []),
-            "cycle_powers": [float(q) for q, _ in cycle],
+                      + ([crossover.CYCLE_RATE.name] if any(r.cycle for r in reached) else []),
             "local_min_widths": [None if (low := r.crossover.min_ratio(SLOPE_TOLERANCE)) is None else low * widths[0]
                                  for r in reached],
             "low_side": [] if reason else fits,
@@ -414,11 +401,7 @@ def judge(rows):
     for fit in fits:
         fit_passes(fit, level)
     for row in rows:
-        verdicts = {fit["passed"] for fit in row["low_side"]}
-        if row["cycle_powers"] and len(verdicts) > 1:
-            row["undetermined"] = ("its low-side verdict differs across the powers its gain-1 cycle's paths allow "
-                                   f"{row['cycle_powers']} (crossover.CYCLE_RATE)")
-        row["passed"] = row["undetermined"] is None and row["slope_holds"] and all(verdicts)
+        row["passed"] = row["slope_holds"] and all(fit["passed"] for fit in row["low_side"])
     return rows
 
 
@@ -505,11 +488,6 @@ def main():
                   f"vs ≥ {fit['threshold']:.2f} (df {fit['df']}); fit F = {fit['F']:.2f} "
                   f"vs ≤ {fit['F_threshold']:.2f} (df {fit['F_df'][0]}, {fit['F_df'][1]}); level {fit['level']:.2g}, "
                   f"term cosine {fit['cosine']:.3f}: {'PASS' if fit['passed'] else 'FAIL'}")
-        if row["cycle_powers"]:
-            verdicts = {fit["passed"] for fit in row["low_side"]}
-            print(f"       rests on the stated crossover.CYCLE_RATE convention: verdict "
-                  f"{'invariant' if len(verdicts) == 1 else 'NOT invariant'} over the powers its cycle's paths allow "
-                  f"{[round(q, 4) for q in row['cycle_powers']]}")
     missing = sorted({(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated[arm]}
                      - {(row["arm"], row["quantity"], row["tensor"]) for row in rows})
     for arm, quantity, tensor in missing:

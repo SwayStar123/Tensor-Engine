@@ -1612,14 +1612,18 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
       (`Derivation.crossover_reach`, probed) and gated beyond by their joint fitted law (fits, a > 0); a coefficient
       not derived leaves it undetermined; SP's rows resting on violated requirements are reported (PROTOCOL change log
       2026-11-04, 2026-11-05). Seed counts come from the power rule on a GPU pilot at the registered widths
-      (`slurm/coord_chain.sh`); the CPU check gives Llama 3, DeepSeek 7 (at 128–512).
+      (`slurm/coord_chain.sh`); the CPU check gives Llama 3; DeepSeek none (its stream rows are undetermined).
     - Open (user, 2026-11-04: recorded, nothing changed): (i) the 3-seed pilot's spread reads low, so the true power
       is below 0.95 in about half of pilots; fix: a larger pilot or an upper confidence bound; (ii) power is per row,
       not joint (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
-    - DeepSeek is not release-ready: module conformance, 273 checks (P0.10.2; task 38). Its stream rows rest on a
-      gain-1 cycle whose law power is only bounded (findings 2026-11-06, `crossover.CYCLE_RATE`); the CPU check (128–512,
-      module conformance not run) gives 7 seeds and passes every 1a.1 row at every allowed power. Open: a derived
-      power (needs the cycle's O(1) constant, not derivable from structure).
+    - DeepSeek is not release-ready: (i) its enc / dec stream changes (Engine, μP) are undetermined: the hc mixers'
+      crossovers sit on a gain-1 cycle, and the row mixes powers of the claim with weights not derived (findings
+      2026-11-06), so the pilot supports no count. Next step (user's decision): a low-side test that needs no law
+      power, e.g. the nonnegative mixture over the paths' powers fitted directly (needs more widths than its terms),
+      or a lower bound on the leading term from monotone convex extrapolation; (ii) module conformance, 273 checks
+      (P0.10.2; task 38).
+    - Open (2026-11-06): a finite tie of a claim-free part with a claim-reading one is the same mixture, so
+      `Reach.law`'s power is exact only for a row that is a pure power of the claim; not stated by the gate.
     - Probe cost (PROTOCOL change log 2026-11-05): DeepSeek's derivations and probes take ≈ 55 min per coord run on 4
       CPUs, ≈ 51 of them SP's unsettled derivation; open: reuse a probe's unaffected upstream values (≈ 34%), cut a
       diverging raised sweep early, and stop an unsettled derivation sooner.

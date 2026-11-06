@@ -221,8 +221,8 @@ before they are relied on.
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
 - A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
   or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04); on a gain-1
-  cycle (no raised fixed point) the law's power is only bounded by the paths through it; the gate needs one verdict
-  over that range (2026-11-06).
+  cycle (no raised fixed point) the row mixes powers of the claim with weights not derived: its law is undetermined
+  (2026-11-06).
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
 - Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter
@@ -466,7 +466,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [A gain-1 cycle leaves a row's law power bounded, not derived: DeepSeek's stream rows pass at every allowed power](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-power-bounded-not-derived-deepseeks-stream-rows-pass-at-every-allowed-power)
+- [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)
 - [The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence](findings_log.md#2026-11-05--the-absint-law-and-sources-components-entry-fourth-moments-false-convexity-bounds-and-lineage-is-not-dependence)
 - [The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share](findings_log.md#2026-11-04--the-composition-theorems-per-tensor-reading-depth_stacks-and-depth_pushs-change-rules-certify-the-read-share)

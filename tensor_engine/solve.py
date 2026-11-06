@@ -3837,7 +3837,7 @@ def _reach(d: Derivation, axis: str) -> dict:
             else:
                 reached = crossover.reach(c, slope, lowered[key], raised[key], far[key], diverging)
                 if reached is not None and reached.coefficient is not None and key in grown:
-                    reached = replace(reached, cycle=True, hops=_traversals(d.graph, key[1]))
+                    reached = replace(reached, cycle=True)
             if reached is not None:
                 out.setdefault(key, []).append(reached)
     return {key: tuple(found) for key, found in out.items()}
@@ -3865,7 +3865,7 @@ def _hop(along, state: tuple, like):
     return streams, deviations, ctx, _rows(fwd, change)
 
 
-def _hop_rates(along, start: tuple, probe: tuple[dict, Fraction]) -> tuple[dict, bool] | None:
+def _hop_rates(along, start: tuple, probe: tuple[dict, Fraction]) -> tuple[dict, set] | None:
     """A raised probe whose sweep does not settle, hopped `PROBE_HOPS` times from the fixed point ``start``
     (`_fixed_point`; `crossover.CYCLE_RATE`): `_periodic_rates`, None where none is periodic."""
     streams, deviations, ctx, base = start
@@ -3898,25 +3898,6 @@ def _periodic_rates(trail: list[dict], base: dict) -> tuple[dict, set] | None:
                      for key, rise in growth[0].items()}
             return rates, {key for key, rise in growth[0].items() if rise}
     return None
-
-
-def _traversals(graph: Graph, name: str) -> int | None:
-    """The most stream updates a path to tensor ``name`` passes at the base build: per stream it reads (its start
-    ``name`` or upstream of it), the updates of one block times its base depth (`Graph.base_depths`); None where one is
-    unknown."""
-    seen, pending, starts = set(), [graph.tensors[name]], set()
-    while pending:
-        t = pending.pop()
-        if t.name in seen or t.producer is None:
-            continue
-        seen.add(t.name)
-        if primitives.of(t.producer).stream_role in ("start", "update"):
-            starts.add(Graph.stream_of(t).name)
-        pending.extend(t.producer.inputs)
-    updates = copies.stream_updates(graph)
-    if any(graph.base_depths.get(s) is None for s in starts):
-        return None
-    return sum(graph.base_depths[s] * len(updates.get(s, ())) for s in starts)
 
 
 def _rows(fwd: dict, change: dict) -> dict:

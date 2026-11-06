@@ -1,8 +1,8 @@
 # Done
-- **DeepSeek's stream rows (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is hopped from
-  the derived fixed point; its paths bound the row's law power and gate 1a.1 needs one low-side verdict over that
-  range (`crossover.CYCLE_RATE`, `coord.cycle_powers`). Copy deviations that run out of sweeps unsettle the
-  derivation (they capped silently). `coord.py --skip-conformance` for CPU checks.
+- **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
+  hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
+  the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations
+  that run out of sweeps unsettle the derivation (they capped silently). `coord.py --skip-conformance` for CPU checks.
 - **Law and sources in the AbsInt certificate (task 71, 2026-11-05).** Certificates carry an entry fourth moment, a
   Gaussian-scale-mixture ratio, entry measurability and source sets, propagated by per-kind rules; own draws come
   from a table generated from the primitives, must be fresh, and are checked against the engine's lineage on the

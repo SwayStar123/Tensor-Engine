@@ -540,54 +540,22 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
         assert row["passed"] is False and row["low_side"] == [] and "no standard error" in row["undetermined"]
 
 
-def _cycle_row(derivation, key, hops):
-    """``derivation`` with ``key`` reached by its first crossover (coefficient 1, power 2) as a gain-1 cycle of ``hops``."""
-    (first, *_) = derivation.crossover_reach("width")[key]
-    assert first.coefficient == 1 and first.crossover.power == 2
-    return _reached(derivation, key, replace(first, cycle=True, hops=hops))
-
-
-def test_the_stream_rows_of_a_graph_without_base_depths_are_undetermined_as_unbounded():
-    """The conformance graph has no base depths: its stream rows' cycle reaches are unbounded, so `coord.row_law` of them
-    is undetermined."""
+def test_coord_reads_a_row_on_a_gain_one_cycle_as_undetermined():
+    """A row on a gain-1 cycle sums paths through it with weights not derived (`crossover.CYCLE_RATE`): no power law is
+    derived for it, so it is undetermined, naming the cycle and stating the convention, whatever its data."""
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
     for key in (("delta", "res"), ("delta", "collapse")):
         reached = d.crossover_reach("width")[key]
-        assert any(r.cycle and r.hops is None and r.coefficients() is None for r in reached)
-        _, _, _, why = coord.row_law(reached)
-        assert "unbounded" in why
-
-
-def test_cycle_powers_rescale_the_gaps_to_keep_each_terms_decay():
-    """A cycle of 3 hops allows the laws' powers p / (k mu) for k = 1..3, the primary first, every power x gap kept (the
-    crossover's own power is 2: 2, 1, 2/3); none without a cycle."""
-    derivation = _cycle_row(_derivation("mup")[1], ("delta", "out.weight"), 3)
-    reached = derivation.crossover_reach("width")[("delta", "out.weight")]
-    gaps = (Fraction(1, 2),)
-    assert coord.cycle_powers(reached, Fraction(2), gaps) == [
-        (Fraction(2), (Fraction(1, 2),)), (Fraction(1), (Fraction(1),)), (Fraction(2, 3), (Fraction(3, 2),))]
-    assert coord.cycle_powers([replace(reached[0], cycle=False, hops=None)], Fraction(2), gaps) == []
-    assert coord.cycle_powers([], Fraction(2), gaps) == []
-
-
-@pytest.mark.parametrize("mean_square, passes, differ", [
-    (lambda r: 0.05 + 0.15 / r, False, True),
-    (lambda r: (1 + 0.2 / r) ** 2, True, False)])
-def test_coord_judges_a_cycle_row_over_every_power_its_paths_allow(mean_square, passes, differ):
-    """A row on a 2-hop gain-1 cycle is fitted at the crossover's power 2 and at 1 (`coord.cycle_powers`), stating the
-    convention. A law holding at 2 (MS = 0.05 + 0.15/r) but not at 1 leaves the row undetermined, naming the cycle rate,
-    not passed; one holding at both (RMS = 1 + 0.2/r) passes."""
+        assert any(r.cycle for r in reached)
+        direction, power, gaps, why = coord.row_law(reached)
+        assert (direction, power, gaps) == (None, None, ()) and "gain-1 cycles" in why and "CYCLE_RATE" in why
     key = ("delta", "out.weight")
-    derivation = _cycle_row(_derivation("mup")[1], key, 2)
-    row = _law_row(derivation, key, mean_square, 3, np.random.default_rng(0))
-    assert row["cycle_powers"] == [2.0, 1.0] and crossover.CYCLE_RATE.name in row["stated"]
-    assert [fit["law"].split(" ")[0] for fit in row["low_side"]] == ["RMS^2", "RMS^1"]
-    assert row["passed"] is passes
-    if differ:
-        assert {fit["passed"] for fit in row["low_side"]} == {True, False}
-        assert "CYCLE_RATE" in row["undetermined"]
-    else:
-        assert all(fit["passed"] for fit in row["low_side"]) and row["undetermined"] is None
+    derivation = _derivation("mup")[1]
+    (first, *rest) = derivation.crossover_reach("width")[key]
+    row = _law_row(_reached(derivation, key, replace(first, cycle=True), *rest), key, lambda r: 0.05 + 0.15 / r, 3,
+                   np.random.default_rng(0))
+    assert row["passed"] is False and "gain-1 cycles" in row["undetermined"]
+    assert crossover.CYCLE_RATE.name in row["stated"]
 
 
 @pytest.mark.parametrize("widths", [GATE_WIDTHS, GATE_WIDTHS[:3]])
@@ -601,7 +569,7 @@ def test_coord_low_side_errs_at_its_level(widths, mean_square, error):
     draws, errors = 20000, 0
     for _ in range(draws):
         seeds = [[math.sqrt(mean_square(r)) * (1 + 0.005 * rng.standard_normal()) for r in ratios] for _ in range(3)]
-        (row,) = coord.judge([{"slope_holds": True, "undetermined": None, "cycle_powers": [],
+        (row,) = coord.judge([{"slope_holds": True,
                               "low_side": [coord.low_side(0.0, 2, [0.5], ratios, seeds)]}])
         errors += row["passed"] is (error == "pass")
     level = coord.ERROR_RATE / len(coord.ARCHS)
@@ -636,20 +604,26 @@ def test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_min
 def test_coord_config_reads_every_gated_change_one_sided(arch):
     """At the registered config no crossover along width moves the engine and mu-P arms' gated init scales (two-sided)
     and every gated change is lowered by some, all from identity claims of known base (one-sided; PROTOCOL 1a.1).
-    DeepSeek's streams' hyper-connection mixer crossovers sit on a gain-1 cycle: their coefficient is read per hop
-    (`crossover.CYCLE_RATE`)."""
+    DeepSeek's streams' hyper-connection mixer crossovers sit on a gain-1 cycle, so those two rows' law is not derived
+    (`crossover.CYCLE_RATE`): undetermined."""
     for arm in ("engine", "mup"):
         args = _coord_args(log2_lr=-8 if arm == "engine" else -10)
         cfg = coord._config(args, arch, arm, GATE_WIDTHS[0], 1, list(GATE_WIDTHS))
         traced, derivation = predicted(cfg)
         reach = derivation.crossover_reach("width")
+        on_cycle = set()
         for name in coord.gated_positions(cfg, traced):
             assert ("forward", name) not in reach, (arm, name)
             direction, _, _, why = coord.row_law(reach[("delta", name)])
-            assert why is None and direction == crossover.LOWERS, (arm, name, why)
+            if any(r.cycle for r in reach[("delta", name)]):
+                on_cycle.add(name)
+                assert "gain-1 cycles" in why, why
+            else:
+                assert why is None and direction == crossover.LOWERS, (arm, name, why)
             for r in reach[("delta", name)]:
-                assert r.direction == crossover.LOWERS, (arm, name, str(r.crossover))
+                assert r.direction == crossover.LOWERS and r.coefficient is not None, (arm, name, str(r.crossover))
                 assert r.crossover.kind == "identity" and r.crossover.crossover is not None, (arm, name, str(r))
+        assert on_cycle == ({"enc.stream", "dec.stream"} if arch == "deepseek" else set()), (arm, on_cycle)
 
 
 def test_coord_reads_an_exponent_without_a_finite_value_as_undetermined():

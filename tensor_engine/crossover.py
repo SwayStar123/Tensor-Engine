@@ -102,12 +102,11 @@ CROSSOVER_PROBE = Stated(
 CYCLE_RATE = Stated(
     "crossover cycle rate",
     "A raised probe lifting a cycle of gain 1 at the derived fixed point (e.g. a mixing's change acting on its stream's "
-    "own change) has no fixed point. Its row sums the paths through the cycle k times, path k reading the claim with "
-    "coefficient k mu (mu: the row's growth per hop from the derived fixed point, one sweep of every fixed-point loop, "
-    "a hop taken to traverse the cycle once and the growth to be eventually periodic). Which paths dominate rests on "
-    "the cycle's O(1) constant, not derived, so the row's law power is only bounded: between path 1's and path K's, K "
-    "the stream updates a path passes at the base build. The coefficient is read as mu by convention; the gate checks "
-    "its verdict is the same at every path's power (`coord.cycle_powers`), else the row is undetermined.")
+    "own change) has no fixed point: hopped from the derived one (one sweep of every fixed-point loop), a row on the "
+    "cycle grows by mu per hop, recorded as its coefficient by convention. The row sums the paths through the cycle "
+    "k = 0, 1, ... times, path k reading the claim with coefficient k mu, weighted by the cycle's O(1) constant (not "
+    "derived): a mixture of powers whose effective power no structure bounds, so its law, and the gate's verdict on "
+    "it, are undetermined (`coord.row_law`).")
 
 
 @dataclass(frozen=True)
@@ -116,18 +115,18 @@ class Reach:
     the row's local slope along the crossover's axis, or moves it both ways ("mixed": no one-sided reading).
     ``coefficient``: d(row exponent) / d(claim's value exponent) along the axis, on the side that moves it (None:
     mixed, or not derived, `reach`). ``why``: the cause, where it is mixed or its coefficient is not derived.
-    ``cycle``: the coefficient is a gain-1 cycle's growth per hop (`CYCLE_RATE`), whose paths pass it 1 to ``hops``
-    times at the base build (None: unbounded there, `solve._traversals`)."""
+    ``cycle``: the coefficient is a gain-1 cycle's growth per hop (`CYCLE_RATE`), a convention, not the row's law."""
     crossover: Crossover
     direction: str
     coefficient: Fraction | None
     why: str | None = None
     cycle: bool = False
-    hops: int | None = None
 
     def __post_init__(self):
         if (self.direction == MIXED or self.coefficient is None) != (self.why is not None):
             raise ValueError(f"a reach states why exactly where it is mixed or has no coefficient: {self}")
+        if self.cycle and self.coefficient is None:
+            raise ValueError(f"a cycle's reach has its growth per hop: {self}")
 
     def law(self) -> tuple[Fraction, Fraction]:
         """(q, g) of the row's two-term law RMS^q = a r^(q e) + b r^(q (e - g)): the claim's power-p sum of terms
@@ -136,12 +135,6 @@ class Reach:
         c = self.crossover
         return Fraction(c.power) / self.coefficient, self.coefficient * (c.leading - c.dropped)
 
-    def coefficients(self) -> tuple[Fraction, ...] | None:
-        """The coefficients the row's law may have: its own, or on a cycle each path's, k times the growth per hop for
-        k = 1..``hops`` (None: unbounded)."""
-        if not self.cycle:
-            return (self.coefficient,)
-        return None if self.hops is None else tuple(k * self.coefficient for k in range(1, self.hops + 1))
 
 
 def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tuple[BaseCount, ...],
