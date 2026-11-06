@@ -1,9 +1,7 @@
 """The formalization map (`docs/formalization_map.md`, todo P0.8.4): for every Lean area, what engine computation or stated
 assumption it verifies, and through which bridge. Derived mechanically:
 
-* **Who reads a claim** (Python side): every function or method of every `tensor_engine` module (outside the claims
-  package) whose code names the claim, found by parsing it (`claim_readers.module_functions`), the same scan that
-  prints the "Read by" lines, run over all modules instead of the registries only.
+* **Who reads a claim** (Python side): `claim_readers.readers`, the scan that prints the "Read by" lines.
 * **Which Lean proves what** (Lean side): `tools/lean_decl_deps.lean` walks, for every root, the project declarations
   its type and proof use, transitively (one search per bridge, from all its roots), and reports each declaration's
   source lines. The roots are every claim's
@@ -61,6 +59,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import NamedTuple
 
+from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_stem
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -551,34 +550,11 @@ RESEARCH_AREA_REASONS = {
 
 # ------------------------------------------------------------------------------------------------ Python side
 
-def claim_readers() -> dict[str, set[str]]:
-    """Claim (Lean name) -> labels of the engine functions that read it, over every tensor_engine module."""
-    import tensor_engine
-    from tensor_engine import claims
-    from tensor_engine.claim_readers import claim_names, function_names, module_functions, readers
-    names = claim_names()
-    found: dict[str, set[str]] = defaultdict(set)
-    for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
-        if info.name.startswith(("tensor_engine.claims", "tensor_engine.claim_readers")):
-            continue
-        module = importlib.import_module(info.name)
-        for label, fn in module_functions(module):
-            try:
-                used = function_names(fn) & names
-            except (OSError, TypeError, SyntaxError):
-                continue
-            for name in used:
-                found[getattr(claims, name).name].add(label)
-    for claim, labels in readers().items():         # rule sets name their claims as data (`rulelang`)
-        found[claim].update(label for label in labels if ".rule_set." in label)
-    return found
-
-
 def _top(label: str) -> str:
     return label.split(".")[0]
 
 
-def claim_category(claim, area: str, readers: set[str]) -> str:
+def claim_category(claim, area: str, readers: tuple[str, ...]) -> str:
     tops = {_top(r) for r in readers}
     executor = tops & set(EXECUTOR_MODULES)
     validation = tops & set(VALIDATION_MODULES)
@@ -593,7 +569,7 @@ def claim_category(claim, area: str, readers: set[str]) -> str:
     return "research"
 
 
-def claim_bridge(claim, area: str, readers: set[str], model_roots: set[str], uses: Uses | None = None) \
+def claim_bridge(claim, area: str, readers: tuple[str, ...], model_roots: set[str], uses: Uses | None = None) \
         -> tuple[str, bool]:
     """(bridge, credited via use). Directly: `claim_category`, upgraded to the rule model when a `_holds` theorem's
     statement is about the model (Lean's `model-root` evidence). Via use (`use_category` over the dump's ``uses``): a
@@ -610,23 +586,7 @@ def _cites_live_code(used_by: str) -> bool:
     """Whether ``used_by`` starts by naming an attribute of a tensor_engine module that exists (e.g. ``rules.backward``,
     ``torch_optim.orthogonalise``)."""
     match = re.match(r"\s*([a-z_]+(?:\.[A-Za-z_][A-Za-z0-9_]*)+)", used_by)
-    return bool(match) and resolves(match.group(1))
-
-
-def resolves(dotted: str) -> bool:
-    """Whether ``dotted`` (``module.attr...``, relative to tensor_engine) names an existing object."""
-    parts = dotted.split(".")
-    for cut in range(len(parts) - 1, 0, -1):
-        try:
-            obj = importlib.import_module("tensor_engine." + ".".join(parts[:cut]))
-        except ImportError:
-            continue
-        for attr in parts[cut:]:
-            if not hasattr(obj, attr):
-                return False
-            obj = getattr(obj, attr)
-        return True
-    return False
+    return bool(match) and claim_readers.resolves(match.group(1))
 
 
 # ------------------------------------------------------------------------------------------------ Lean side
@@ -684,11 +644,11 @@ def certificate_modules() -> set[str]:
 
 def roots() -> list[tuple[str, str, str]]:
     """(Lean root, category, area) for every root: claim theorems, extra theorems, differential-test modules."""
-    readers = claim_readers()
+    readers = claim_readers.readers()
     out = []
     for area, module in AREAS.items():
         for claim in module.CLAIMS:
-            category = claim_category(claim, area, readers.get(claim.name, set()))
+            category = claim_category(claim, area, readers.get(claim.name, ()))
             out += [(f"TensorEngine.{t}", category, area) for t in claim.theorems()]
         out += [(f"TensorEngine.{t}", "extra", area) for t in module.EXTRA_THEOREMS]
     out += [(f"module:{m}", category, "-") for m, category in DIFFERENTIAL_MODULES.items()]
@@ -889,7 +849,7 @@ def report(deps_file: Path | None = None) -> str:
     model_roots = read_model_roots(deps_file)
     lines = line_categories(deps)
     areas = file_areas()
-    readers = claim_readers()
+    readers = claim_readers.readers()
 
     table: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     generated: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
@@ -911,14 +871,14 @@ def report(deps_file: Path | None = None) -> str:
     generated_certificates = sum(v["certificate"] for v in generated.values())
     claims = [c for module in AREAS.values() for c in module.CLAIMS]
     uses = read_uses(deps_file, areas)
-    credits = {c.name: claim_bridge(c, area, readers.get(c.name, set()), model_roots, uses)
+    credits = {c.name: claim_bridge(c, area, readers.get(c.name, ()), model_roots, uses)
                for area, module in AREAS.items() for c in module.CLAIMS}
 
     def bridge(area, c):
         return credits[c.name][0]
 
     def read(area, c):          # read by the engine itself, not credited via a use
-        return claim_category(c, area, readers.get(c.name, set())) in ("rule", "executor")
+        return claim_category(c, area, readers.get(c.name, ())) in ("rule", "executor")
 
     read_claims = [c for area, module in AREAS.items() for c in module.CLAIMS if read(area, c)]
     out = ["**Headlines (hand-written declaration lines reachable from the corresponding roots):**",
@@ -954,7 +914,7 @@ def report(deps_file: Path | None = None) -> str:
         module = AREAS.get(area)
         if module is not None:
             claims_read = f"{sum(read(area, c) for c in module.CLAIMS)} / {len(module.CLAIMS)}"
-            tops = sorted({_top(r) for c in module.CLAIMS for r in readers.get(c.name, set())})
+            tops = sorted({_top(r) for c in module.CLAIMS for r in readers.get(c.name, ())})
             reader_text = ", ".join(tops) if tops else "-"
         else:
             claims_read, reader_text = "-", "-"
@@ -1138,28 +1098,23 @@ def rule_gaps() -> dict[str, str]:
     """Primitive kind or transform name -> its label, for every primitive / transform whose rule code reads no
     claim."""
     from tensor_engine import calculus
-    from tensor_engine.claim_readers import claim_names, function_names, functions
     from tensor_engine.primitives import PRIMITIVES
-    names = claim_names()
+    labels = {label for found in claim_readers.readers().values() for label in found}
 
-    def reads(fns) -> bool:
-        used = set()
-        for _, fn in fns:
-            try:
-                used |= function_names(fn) & names
-            except (OSError, TypeError, SyntaxError):
-                pass
-        return bool(used)
+    def reads(prefix: str, cls: type, module_level: bool) -> bool:
+        return any(label.startswith(f"{prefix}.{cls.__name__}.") or module_level and label.rpartition(".")[0] == prefix
+                   for label in labels)
 
     out = {}
     for kind, primitive in sorted(PRIMITIVES.items()):
         cls = type(primitive)
-        if not reads(functions(cls) + functions(importlib.import_module(cls.__module__))) \
-                and not getattr(cls, "claims", ()):
-            out[kind] = f"primitive `{kind}` ({cls.__module__.removeprefix('tensor_engine.')})"
+        prefix = cls.__module__.removeprefix("tensor_engine.")
+        if not reads(prefix, cls, True) and not getattr(cls, "claims", ()):
+            out[kind] = f"primitive `{kind}` ({prefix})"
     for cls in calculus._TRANSFORMS:
-        if not reads(functions(cls)):
-            out[cls.__name__] = f"transform `{cls.__name__}` ({cls.__module__.removeprefix('tensor_engine.')})"
+        prefix = cls.__module__.removeprefix("tensor_engine.")
+        if not reads(prefix, cls, False):
+            out[cls.__name__] = f"transform `{cls.__name__}` ({prefix})"
     return out
 
 

@@ -157,7 +157,8 @@ def ops : List GOp :=
 
 end Ngpt
 
-/- A hand-written parameterization whose residual stream needs more than `MAX_STREAM_ITERATIONS` = 20 sweeps
+/- A hand-written parameterization whose residual stream needs more sweeps (40) than the model's default cap
+   `Rules.MAX_STREAM_ITERATIONS` (the caller's cap overrides it: `solve.MAX_STREAM_ITERATIONS`, `evaluate_sound_cap`)
    (`tests/models.py`: `slow_stream`; `Proofs/RuleCheck/SweepSlow.lean`): the block narrows the stream (W_a: fan-in
    width, fan-out width^1/2, whose RMS-to-RMS gain on a change, width^3/4, exceeds its gain on the stream itself,
    width^1/2), normalises (capping the relative change at O(1)), widens back (W_b) and is added with the multiplier

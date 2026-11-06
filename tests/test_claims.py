@@ -451,3 +451,15 @@ def test_every_lean_file_is_reachable_from_a_lake_root():
     assert {"TensorEngine", "TensorEngine.Axioms.Sums", "TensorEngine.Rules.Protocol"} <= reachable   # the walk works
     orphans = files - reachable
     assert not orphans, f"Lean files nothing imports (lake never compiles them): {sorted(orphans)}"
+
+
+def test_every_dotted_engine_reference_in_a_used_by_resolves_to_live_code():
+    """``used_by`` prints into the claim's Lean file and backs the formalization map's `cited` bridge: each dotted
+    reference (`claim_readers.used_by_references`: a lower-case `tensor_engine` module followed by attributes) names an
+    existing object."""
+    from tensor_engine.claim_readers import resolves, used_by_references
+    dead = {(claim.name, ref) for claim in CLAIMS.values() for ref in used_by_references(claim.used_by)
+            if not resolves(ref)}
+    assert not dead, sorted(dead)
+    assert used_by_references("rules.forward (act, e.g. Ops.sigmoid; math.sqrt, sde.regime)") == \
+        ["rules.forward", "sde.regime"]

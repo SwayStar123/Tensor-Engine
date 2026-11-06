@@ -24,7 +24,7 @@ def act_gelu_exact_identity : Prop :=
 
 /-- ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). (1) It is positively homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py): E[relu(z)^2] = v / 2, exactly (relu(z)^2 + relu(-z)^2 = z^2 and z is symmetric); so the output's RMS is the input's times sqrt(1/2), a pure constant. The 1/2 is exact; Gauss-Hermite quadrature on the kink is not.
     Used by: rules.forward / rules.delta (act, relu: output scale = input scale), constants.act_rms (relu).
-    Read by (generated): primitives.act.Act.rule_set.forward. -/
+    Read by (generated): constants.act_rms, min_width._approximations, primitives.act._rule_set, primitives.act.Act.netsor, primitives.act.Act.rule_set.forward. -/
 def act_relu_forward_identity : Prop :=
   (∀ (c z : ℝ), 0 ≤ c → Ops.relu (c * z) = c * Ops.relu z) ∧
     ∀ (v : NNReal), ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * ((1 : ℝ) / 2)
@@ -36,7 +36,7 @@ def act_relu_forward_scaling : Prop :=
 
 /-- tanh, SiLU and exact GELU as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`). Per entry, deterministic: |tanh z| <= |z|, |tanh z| <= 1, |tanh z| >= |z| / (1 + |z|); |silu z| <= |z|, |silu z| >= |z| / (1 + exp|z|); |gelu z| <= |z|, |gelu z| >= |z| Phi(-|z|). Hence for a vector with every entry bounded by R: ms(x) / (1 + R)^2 <= ms(tanh x) <= min(ms(x), 1), ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x) and Phi(-R)^2 ms(x) <= ms(gelu x) <= ms(x) (ms = mean square). So for an O(1)-bounded input the output's scale is the input's up to constants (exponent x: the rule's [x]); for a large input tanh saturates at 1 (so [x] is only right for x <= 0, which is the BOUNDED_INPUT requirement). The two-sided bound needs |x_i| <= R for every entry; a Gaussian input has unbounded entries, which this claim does not cover (it needs a tail bound; for a Gaussian input see act_silu_lower / act_gelu_lower).
     Used by: rules.forward / rules.delta (act: tanh, silu, gelu; the BOUNDED_INPUT requirement that the input be O(1)).
-    Read by (generated): primitives.act.Act.rule_set.forward. -/
+    Read by (generated): primitives.act._rule_set, primitives.act.Act.rule_set.forward. -/
 def act_bounded_forward_identity : Prop :=
   (∀ z : ℝ, |Ops.tanhAct z| ≤ |z| ∧ |Ops.tanhAct z| ≤ 1 ∧ |z| / (1 + |z|) ≤ |Ops.tanhAct z|) ∧
     (∀ z : ℝ, |Ops.silu z| ≤ |z| ∧ |z| / (1 + Real.exp |z|) ≤ |Ops.silu z|) ∧
@@ -55,9 +55,9 @@ def act_bounded_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
-/-- The sigmoid as executed (`Ops.sigmoid`: 1 / (1 + exp(-x))) is strictly between 0 and 1 and, per entry, sigmoid(z) >= 1 / (1 + exp|z|); so for a vector with every entry bounded by R (and n > 0): 1 / (1 + exp R)^2 <= ms(sigmoid x) <= 1. The output's scale is therefore O(1) (exponent 0) whatever the input's scale: sigmoid(0) = 1/2, it does NOT shrink with a small input (the rule forward [x] for sigmoid is only right at x = 0 exactly, and under-estimates the scale for x < 0; for the change dsigmoid ~ dx / 4 the delta rule's [dx] is right). Deterministic.
-    Used by: rules.forward (act, sigmoid: ENGINE DISCREPANCY, see statement).
-    Read by (generated): primitives.act.Act.rule_set.forward. -/
+/-- The sigmoid as executed (`Ops.sigmoid`: 1 / (1 + exp(-x))) is strictly between 0 and 1 and, per entry, sigmoid(z) >= 1 / (1 + exp|z|); so for a vector with every entry bounded by R (and n > 0): 1 / (1 + exp R)^2 <= ms(sigmoid x) <= 1. The output's scale is therefore O(1) (exponent 0) whatever the input's scale: sigmoid(0) = 1/2, it does NOT shrink with a small input (the forward rule reads this exponent 0; for the change dsigmoid ~ dx / 4 the delta rule's [dx] is right). Deterministic.
+    Used by: primitives.act.Act.rule_set (the forward rule of sigmoid, `Activation.forward_claim`).
+    Read by (generated): primitives.act._rule_set, primitives.act.Act.rule_set.forward. -/
 def act_sigmoid_forward_identity : Prop :=
   (∀ z : ℝ, 0 < Ops.sigmoid z ∧ Ops.sigmoid z < 1 ∧ 1 / (1 + Real.exp |z|) ≤ Ops.sigmoid z) ∧
     ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, |x i| ≤ R) →
@@ -70,7 +70,7 @@ def act_sigmoid_forward_scaling : Prop :=
 
 /-- Hard-sigmoid as executed (`Ops.hardSigmoid`) is clamp(x / 6 + 1/2, 0, 1), and its value at zero is 1/2. Under the explicit unit-scaling input law z ~ N(0, v), symmetry and boundedness give 1/4 <= E[hardsigmoid(z)^2] <= 1. Thus even the degenerate shrinking-input witness v = 0 has nonzero second moment 1/4, so the forward exponent is zero.
     Used by: rules.forward (act, hardsigmoid: a nonzero bounded output has exponent zero).
-    Read by (generated): primitives.act.Act.rule_set.forward. -/
+    Read by (generated): primitives.act._rule_set, primitives.act.Act.rule_set.forward. -/
 def act_hardsigmoid_forward_identity : Prop :=
   Ops.hardSigmoid (0 : ℝ) = 1 / 2 ∧
     ∀ (v : NNReal), 1 / 4 ≤ ∫ z, (Ops.hardSigmoid z) ^ 2 ∂(gaussianReal 0 v) ∧

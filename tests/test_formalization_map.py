@@ -1,6 +1,7 @@
 """The formalization map's generator (`tools/formalization_map.py`, `docs/formalization_map.md`): the parts that need
 no Lean run. The roots cover every claim, a line counts for the best bridge of the roots that use it, and every Lean
 file of the project is attributed to an area."""
+from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS
 from tests.lean_runner import failure, lake, requires_lean
 from tools import formalization_map as fm
@@ -64,10 +65,12 @@ def test_a_certified_name_without_a_declared_test_is_reported(monkeypatch):
 
 
 def test_claims_read_by_rules_are_rule_bridged():
-    readers = fm.claim_readers()
-    from tensor_engine.claims import GRADIENT_NOISE_SCALE, LINEAR_INIT_FORWARD, SDE_GRADIENT_NOISE
+    readers = claim_readers.readers()
+    from tensor_engine.claims import GAUSSIAN_CONDITIONING_ONE_SIDED, LINEAR_INIT_FORWARD, SDE_GRADIENT_NOISE
     assert fm.claim_category(LINEAR_INIT_FORWARD, "Linear", readers[LINEAR_INIT_FORWARD.name]) == "rule"
-    assert fm.claim_category(GRADIENT_NOISE_SCALE, "Schedules", readers[GRADIENT_NOISE_SCALE.name]) == "research"
+    # no code reads it and `used_by` names no engine code (a stage of a Tensor Programs proof)
+    assert fm.claim_category(GAUSSIAN_CONDITIONING_ONE_SIDED, "Gaussian",
+                             readers.get(GAUSSIAN_CONDITIONING_ONE_SIDED.name, ())) == "research"
     # no code reads this claim: `used_by` only names `sde.schedule`, which takes the exponent from the arithmetic claims
     assert fm.claim_category(SDE_GRADIENT_NOISE, "Schedules", readers.get(SDE_GRADIENT_NOISE.name, set())) == "cited"
 
@@ -114,7 +117,7 @@ def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_b
     assert fm.claim_bridge(claim, "Schedules", set(), about_model) == ("rule model", False)
     # evidence never downgrades a better bridge
     from tensor_engine.claims import LINEAR_INIT_FORWARD
-    readers = fm.claim_readers()[LINEAR_INIT_FORWARD.name]
+    readers = claim_readers.readers()[LINEAR_INIT_FORWARD.name]
     all_roots = {f"TensorEngine.{t}" for t in LINEAR_INIT_FORWARD.theorems()}
     assert fm.claim_bridge(LINEAR_INIT_FORWARD, "Linear", readers, all_roots) == ("rule", False)
 
@@ -221,7 +224,7 @@ def test_stated_links_name_claims():
 def test_every_symbol_a_disposition_names_exists():
     import re
     named = {s for text in fm.ASSUMPTION_DISPOSITIONS.values() for s in re.findall(r"`([^`]+)`", text)}
-    assert named and [s for s in named if not fm.resolves(s)] == []
+    assert named and [s for s in named if not claim_readers.resolves(s)] == []
 
 
 _NAME = "TensorEngine.Rules.{}".format

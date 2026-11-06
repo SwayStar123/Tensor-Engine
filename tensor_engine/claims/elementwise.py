@@ -110,13 +110,13 @@ ACT_BOUNDED_FORWARD = Claim(
 
 ACT_SIGMOID_FORWARD = Claim(
     name="act_sigmoid_forward",
-    used_by="rules.forward (act, sigmoid: ENGINE DISCREPANCY, see statement)",
+    used_by="primitives.act.Act.rule_set (the forward rule of sigmoid, `Activation.forward_claim`)",
     statement=("The sigmoid as executed (`Ops.sigmoid`: 1 / (1 + exp(-x))) is strictly between 0 and 1 and, per "
                "entry, sigmoid(z) >= 1 / (1 + exp|z|); so for a vector with every entry bounded by R (and "
                "n > 0): 1 / (1 + exp R)^2 <= ms(sigmoid x) <= 1. The output's scale is therefore O(1) "
                "(exponent 0) whatever the input's scale: sigmoid(0) = 1/2, it does NOT shrink with a small "
-               "input (the rule forward [x] for sigmoid is only right at x = 0 exactly, and under-estimates "
-               "the scale for x < 0; for the change dsigmoid ~ dx / 4 the delta rule's [dx] is right). "
+               "input (the forward rule reads this exponent 0; for the change dsigmoid ~ dx / 4 the delta "
+               "rule's [dx] is right). "
                "Deterministic."),
     terms=((),),
     lean_identity="""

@@ -538,7 +538,7 @@ _SUB = (
 
 SUBSTACK_STREAM_BOUND = Claim(
     name="substack_stream_bound",
-    used_by=("the depth recursion of the residual rules (`rules._residual_delta`, solve's stream loop) for a stack whose blocks are "
+    used_by=("the depth recursion of the residual rules (`primitives.base.stream_depth_sums`, solve's stream loop) for a stack whose blocks are "
              "ARBITRARY sublayers (attention, MLP, ...) with the coherent reading of the propagated change over depth "
              "(the tied reading of the stated `rules.depth_coherence` policy, the worst case, exact at alpha = 1)"),
     statement=("Deterministic, pointwise (one draw, one width). " + _SUB + "Statement: (1) the stream's change through L sublayers "
