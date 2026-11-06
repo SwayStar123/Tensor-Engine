@@ -17,14 +17,10 @@ ROWS = Var("rows_size")
 
 BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
-    "the logits satisfy |Z_ij| <= H with H bounded independently of the scaling axes, and positive epsilon satisfies "
-    "4 exp(8 H) eps <= 1; then every executed entry is Theta(1/n) uniformly in the iteration count "
-    "(claims.SINKHORN_EXECUTED). The step derivative's constant (claims.SINKHORN_STEP_DERIVATIVE, proved for pure "
-    "normalisations; an executed eps > 0 step changes an entry's relative size by at most a factor of two per "
-    "normalisation) is O(1) for a fixed iteration count, 4^iters-type, not iteration-uniform; the column-sum "
-    "defect's sensitivity is eps C rho^(K-1) with C independent of n and K, uniform in eps only for eps <= 1/2 and "
-    "with the rate at H + 1 (claims.SINKHORN_COLUMN_SENSITIVITY; real arithmetic, float rounding is not covered); "
-    "logits whose range grows (a sharpening assignment) make the entries and the derivative rules under-estimates",
+    "|Z_ij| <= H with H bounded independently of the scaling axes and 4 exp(8 H) eps <= 1: entries are Theta(1/n) "
+    "uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's constant is 4^iters-type; the "
+    "column-sum defect follows claims.SINKHORN_COLUMN_SENSITIVITY (eps <= 1/2, real arithmetic); a growing logit "
+    "range (sharpening) makes these rules under-estimates",
     consequence=("sinkhorn_executed", "sinkhorn_column_sensitivity"))
 
 POSITIVE_EPS_TRANSFER = Stated(

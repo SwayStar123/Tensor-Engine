@@ -23,10 +23,11 @@ from tensor_engine.torch_ops import sinkhorn
 from tests.patching import patch_claim, without_facts
 
 DT = torch.float64
-CASES = [(1e-6, 20)] + [(0.3, k) for k in (1, 2, 5, 20)]
-# float64 autograd at the shipped eps = 1e-6 loses about u n K / eps relative accuracy on these derivatives (1.3e-9 at
-# n = 4, K = 20, against an exact-rational evaluation of the closed form), so p19's form is compared there at K = 1
-# and at larger K for eps = 1e-3 and 0.3
+# small H, where the value and log-sensitivity bounds are within a factor 10-30 of the measured values (K >= 20 puts
+# the value bound below float64 rounding)
+CASES = [(eps, k) for eps in (1e-6, 0.1, 0.3) for k in (1, 2, 5)]
+HS = [0.25, 0.5]
+# float64 autograd at eps = 1e-6 loses about u n K / eps accuracy: p19's form is compared there at K = 1 only
 P19_CASES = [(1e-6, 1)] + [(eps, k) for eps in (1e-3, 0.3) for k in (1, 2, 5, 20)]
 
 
@@ -61,7 +62,7 @@ def test_lean_template_fills_and_names_the_executed_op():
 # ----- (b) the explicit parts ----------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("n", [2, 4, 16])
-@pytest.mark.parametrize("H", [1.0, 2.0])
+@pytest.mark.parametrize("H", HS)
 @pytest.mark.parametrize("eps,K", CASES)
 def test_column_sum_value_and_log_sensitivity_bounds(n, H, eps, K):
     c = constants(eps, H)
@@ -76,9 +77,11 @@ def test_column_sum_value_and_log_sensitivity_bounds(n, H, eps, K):
 
 
 @pytest.mark.parametrize("n", [2, 4, 16])
-@pytest.mark.parametrize("H", [1.0, 2.0])
+@pytest.mark.parametrize("H", HS)
 @pytest.mark.parametrize("eps,K", CASES)
 def test_column_sum_sensitivity_bounds_with_explicit_constants(n, H, eps, K):
+    """A consistency check: the explicit S5b constants are inherently loose (measured / bound from 1e-26 to 2e-7 over
+    these cases: sinkC1 carries the squared inverse gap), so only a gross error fails it."""
     wide = constants(eps, H + 1)
     bound = eps * column_prefactor(eps, H) * (1 - wide.gap / 2) ** (K - 1)
     uniform = eps * uniform_prefactor(H) * uniform_rate(H) ** (K - 1)
@@ -88,6 +91,17 @@ def test_column_sum_sensitivity_bounds_with_explicit_constants(n, H, eps, K):
         size = d.abs().max().item()
         assert size <= bound
         assert size <= uniform
+
+
+def test_value_and_log_sensitivity_bounds_are_tight_within_two_orders():
+    """Teeth: at small H the measured column-sum defect and log-derivative reach 1/100 of their bounds."""
+    z, e = _sample(16, 0.25, 0)
+    c = constants(0.3, 0.25)
+    defect = (sinkhorn(z, 2, 0.3).sum(-2) - 0.7).abs().max().item()
+    assert defect >= 0.01 * 0.3 * c.D / (c.floor + 0.3)
+    c = constants(1e-6, 0.25)
+    _, dlog = _jvp(lambda x: sinkhorn(x, 1, 1e-6).log(), z, e)
+    assert dlog.abs().max().item() >= 0.01 * (2 + 8 / c.gap)
 
 
 @pytest.mark.parametrize("H", [0.0, 0.5, 1.0, 2.0])
