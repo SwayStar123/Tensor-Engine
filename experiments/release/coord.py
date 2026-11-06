@@ -254,8 +254,8 @@ def row_law(reached):
     (None, None, (), why it is undetermined). No crossover: direction None (two-sided). All lowering it: "lowers" (the
     slope is one-sided above the derived exponent), all raising it: "raises" (one-sided below); the law is their
     `Reach.law` terms joined, each a power-q sum, which they must share. A crossover of a claim that is not an identity,
-    a mixed one, one whose coefficient is not derived (each with its `Reach.why`), both directions, or laws of
-    different powers leave it undetermined."""
+    a mixed one, one whose coefficient is not derived (each with its `Reach.why`), both directions, a gain-1 cycle
+    (`crossover.CYCLE_RATE`), or laws of different powers leave it undetermined."""
     if not reached:
         return None, None, (), None
     not_identity = [str(r.crossover) for r in reached if r.crossover.kind != "identity"]
@@ -273,6 +273,11 @@ def row_law(reached):
     if len(directions) > 1:
         return None, None, (), ("its crossovers lower and raise its slope: " + "; ".join(
             f"{r.crossover} ({r.direction})" for r in reached))
+    cycles = [str(r.crossover) for r in reached if r.cycle]
+    if cycles:
+        return None, None, (), ("it rests on gain-1 cycles, whose paths mix powers of the claim with weights not "
+                                "derived, so no power law is derived for it (crossover.CYCLE_RATE): "
+                                + "; ".join(cycles))
     laws = dict.fromkeys(r.law() for r in reached)
     powers = {q for q, _ in laws}
     if len(powers) > 1:
@@ -369,7 +374,8 @@ def criteria(arm, derivation, widths, rms, steps):
             "rms": {str(width): rms[width][key] for width in widths},
             "crossovers": [f"{r.crossover} ({r.direction})" for r in reached] + [str(c) for c in below.get(key, ())],
             "stated": [s.name for s in crossover.stated([r.crossover for r in reached] + list(below.get(key, ())))]
-                      + ([crossover.CROSSOVER_PROBE.name] if reached else []),
+                      + ([crossover.CROSSOVER_PROBE.name] if reached else [])
+                      + ([crossover.CYCLE_RATE.name] if any(r.cycle for r in reached) else []),
             "local_min_widths": [None if (low := r.crossover.min_ratio(SLOPE_TOLERANCE)) is None else low * widths[0]
                                  for r in reached],
             "local_max_widths": [None if (high := c.max_ratio()) is None else high * widths[0]
@@ -425,6 +431,8 @@ def main():
     seeding.add_argument("--count", type=Path, help="the seed count `seeds.py` derived from this run's pilot")
     seeding.add_argument("--seeds", type=int, help="a diagnostic at seeds 1..N: no gate verdict")
     parser.add_argument("--steps", type=int, default=STEPS)
+    parser.add_argument("--skip-conformance", action="store_true",
+                        help="a CPU check without module_conformance (it outgrows a small box): never the gate")
     parser.add_argument("--out", required=True)
     parser.add_argument(
         "--device", default="cuda" if torch.cuda.is_available() else "cpu"
@@ -444,6 +452,10 @@ def main():
                          f"{(count['arch'], count['widths'], count['steps'])}, not this run's {run}")
     kind = ("pilot" if args.pilot else "diagnostic" if args.seeds is not None
             else "gate" if (tuple(widths), args.steps) == (WIDTHS, STEPS) and on_gpu(args.device) else "CPU check")
+    if args.pilot and args.skip_conformance:
+        parser.error("a pilot never runs module_conformance: --skip-conformance is for a CPU check")
+    if kind == "gate" and args.skip_conformance:
+        parser.error("the gate runs module_conformance: --skip-conformance is for a CPU check only")
     if kind == "gate" and (count.get("device") is None or not on_gpu(count["device"])):
         parser.error(f"{args.count} was derived from a pilot on {count.get('device')}: a CPU count supports no gate")
     seeds = PILOT_SEEDS if args.pilot else range(1, (args.seeds if args.seeds is not None else count["seeds"]) + 1)
@@ -472,9 +484,10 @@ def main():
             rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
         rows += criteria(arm, derivation, widths, rms, args.steps)
     judge(rows)
-    failures = None if args.pilot else conformance_failures(args, widths)    # None: not run
+    failures = None if args.pilot or args.skip_conformance else conformance_failures(args, widths)  # None: not run
+    tag = "" if kind == "gate" else f"[{kind}] "     # a line read out of context still says it is not the gate
     for failure in failures or []:
-        print(f"conformance FAIL {failure}")
+        print(f"{tag}conformance FAIL {failure}")
     for row in rows:
         verdict = ("PASS" if row["passed"] else f"REPORTED ({row['undetermined']})" if row["reported"]
                    else f"UNDETERMINED ({row['undetermined']})" if row["undetermined"] else "FAIL")
@@ -483,20 +496,25 @@ def main():
         predicted_slope = ("n/a" if row["predicted"] is None
                            else f"{row['predicted']:+.3f}" + bound.get(row["direction"], ""))
         measured_slope = "n/a" if row["measured"] is None else f"{row['measured']:+.3f}"
-        print(f"{row['arm']:6s} {row['quantity']:7s} {row['tensor']:24s} derived {predicted_slope} "
+        print(f"{tag}{row['arm']:6s} {row['quantity']:7s} {row['tensor']:24s} derived {predicted_slope} "
               f"measured {measured_slope} {verdict}")
         for fit in row["low_side"]:
-            print(f"       low side {fit['law']}: a = {fit['a']:.4g} ± {fit['se']:.2g}, t = {fit['t']:.2f} "
+            print(f"{tag}       low side {fit['law']}: a = {fit['a']:.4g} ± {fit['se']:.2g}, t = {fit['t']:.2f} "
                   f"vs ≥ {fit['threshold']:.2f} (df {fit['df']}); fit F = {fit['F']:.2f} "
                   f"vs ≤ {fit['F_threshold']:.2f} (df {fit['F_df'][0]}, {fit['F_df'][1]}); level {fit['level']:.2g}, "
                   f"term cosine {fit['cosine']:.3f}: {'PASS' if fit['passed'] else 'FAIL'}")
     missing = sorted({(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated[arm]}
                      - {(row["arm"], row["quantity"], row["tensor"]) for row in rows})
     for arm, quantity, tensor in missing:
-        print(f"{arm:6s} {quantity:7s} {tensor:24s} MISSING")
-    checks_passed = (all(gated.values()) and not missing and all(row["passed"] or row["reported"] for row in rows)
-                     and not failures)
-    if not args.pilot:
+        print(f"{tag}{arm:6s} {quantity:7s} {tensor:24s} MISSING")
+    rows_passed = all(gated.values()) and not missing and all(row["passed"] or row["reported"] for row in rows)
+    # without module_conformance a run has no check result, only its rows'
+    checks_passed = None if args.pilot or args.skip_conformance else rows_passed and not failures
+    if args.skip_conformance:
+        print(f"{kind}: NO RESULT, module conformance NOT run (--skip-conformance); the slope and low-side rows "
+              f"{'all pass' if rows_passed else 'do not all pass'} at seeds 1..{len(seeds)}, widths {widths}, "
+              f"{args.steps} steps (not the registered gate: no verdict)")
+    elif not args.pilot:
         print(f"{kind}: {'PASS' if checks_passed else 'FAIL'} at seeds 1..{len(seeds)}, widths {widths}, "
               f"{args.steps} steps" + ("" if kind == "gate" else " (not the registered gate: no verdict)"))
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -514,14 +532,15 @@ def main():
                 "criteria": rows,
                 "issues": issues,
                 "conformance_failures": failures,
-                "checks_passed": None if args.pilot else checks_passed,
+                "skip_conformance": args.skip_conformance,
+                "checks_passed": checks_passed,
                 "passed": checks_passed if kind == "gate" else None,
             },
             indent=2,
         )
         + "\n"
     )
-    return 0 if args.pilot else int(not checks_passed)
+    return 0 if args.pilot else int(not checks_passed)    # a run without module_conformance exits 1
 
 
 if __name__ == "__main__":

@@ -3,6 +3,29 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
+
+DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never
+settled. Cause: hyper_residual's change rule reads the mixing's change acting on the stream's own change
+(FIXED_SUM_ANNIHILATION), exponent gain 0 at the derived point; the raised claim lifts it, so the cycle has no fixed
+point. Hopped from the derived fixed point (one sweep of every loop per hop), the streams rise by exactly one probe
+step per hop after 1–2 hops (both arms; the small mHC graph alike), recorded as the coefficient by convention
+(`crossover.CYCLE_RATE`). That is not the row's law. With y = claim^p (the claim's two-term power-p sum), the row is
+RMS = Σ_k w_k y^(kμ/p), path k passing the cycle k times, w_k ≥ 0 set by the cycle's O(1) constant (∝ the mHC gate
+α), not derived. A sum of distinct powers of y is no single power of y, so no law RMS^q = a + b n^(−p·gap) is exact
+for it, and its best-fit q moves with the weights without bound (→ ∞ as w_0 dominates). No theory-only bound fixes
+the weights: the mixing's change has operator norm ≤ 2 (an upper bound on deep paths only), and α → 0 removes the
+cycle. So the row's law and its 1a.1 verdict are undetermined. The same mixture holds for any tie of a claim-free part
+with a claim-reading one (not only a cycle): `Reach.law`'s power is exact only for a row that is a pure power of the
+claim. Decided (user): fit the mixture directly, for every tied row (todo 27).
+
+## 2026-11-06 — Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient
+
+`copies.deviations` iterated a stream's copy deviation (it feeds its own blocks) up to `MAX_STREAM_ITERATIONS` and,
+on running out, only appended an issue: the derivation stayed "settled". A raised crossover probe lifting a gain-1
+cycle through it rose by one probe step per iteration, so the cap read as a coefficient: 198 on the mHC conformance
+graph's W_res deviation crossover, and DeepSeek's "~200 probe-steps per sweep". Non-convergence now unsettles the
+derivation. No golden derivation hit the cap.
 ## 2026-11-06 — Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed
 
 Instrumented `validate.fit` / `full_mean_gate` over every test calling conformance, module_conformance, compare or

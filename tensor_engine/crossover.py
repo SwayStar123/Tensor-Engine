@@ -141,8 +141,14 @@ CROSSOVER_PROBE = Stated(
     "A crossover's reach (`Derivation.crossover_reach`) is read off the derivation's sweep with the claim's value "
     "probed down and up by 1/1024 of its gap and down by the whole gap: a row's response is taken monotone between "
     "the probes and linear over the small ones, so their signs give its direction and their common slope its "
-    "coefficient; a raised sweep that does not settle (it iterates monotonically up) is read for its sign only. Where "
-    "the two small probes move a row by different amounts (a breakpoint), the coefficient is not derived.")
+    "coefficient; a raised sweep that does not settle is hopped (`CYCLE_RATE`), or, where its rows do not grow "
+    "periodically, read for its sign only. Where the two small probes move a row by different amounts (a breakpoint), "
+    "the coefficient is not derived.")
+CYCLE_RATE = Stated(
+    "crossover cycle rate",
+    "A raised probe lifting a cycle of gain 1 has no fixed point; hopped from the derived one, a row on the cycle "
+    "grows by mu per hop, recorded by convention. The row mixes paths through the cycle k = 0, 1, ... times (path k "
+    "reading the claim with coefficient k mu) with weights not derived, so no single power law describes it.")
 
 
 @dataclass(frozen=True)
@@ -150,20 +156,26 @@ class Reach:
     """A crossover reaching a row (`Derivation.crossover_reach`): its dropped term ``direction`` "lowers" or "raises"
     the row's local slope along the crossover's axis, or moves it both ways ("mixed": no one-sided reading).
     ``coefficient``: d(row exponent) / d(claim's value exponent) along the axis, on the side that moves it (None:
-    mixed, or not derived, `reach`). ``why``: the cause, where it is mixed or its coefficient is not derived."""
+    mixed, or not derived, `reach`). ``why``: the cause, where it is mixed or its coefficient is not derived.
+    ``cycle``: the coefficient is a gain-1 cycle's growth per hop (`CYCLE_RATE`), a convention, not the row's law."""
     crossover: Crossover
     direction: str
     coefficient: Fraction | None
     why: str | None = None
+    cycle: bool = False
 
     def __post_init__(self):
         if (self.direction == MIXED or self.coefficient is None) != (self.why is not None):
             raise ValueError(f"a reach states why exactly where it is mixed or has no coefficient: {self}")
+        if self.cycle and self.coefficient is None:
+            raise ValueError(f"a cycle's reach has its growth per hop: {self}")
 
     def law(self) -> tuple[Fraction, Fraction]:
         """(q, g) of the row's two-term law RMS^q = a r^(q e) + b r^(q (e - g)): the claim's power-p sum of terms
         ``gap`` apart read through the row's power law RMS ~ value^coefficient (q = p / coefficient, g = coefficient
         gap; q < 0 where the dropped term raises the row)."""
+        if self.cycle:
+            raise ValueError(f"a gain-1 cycle's growth per hop is a convention, not a law (CYCLE_RATE): {self}")
         c = self.crossover
         return Fraction(c.power) / self.coefficient, self.coefficient * (c.leading - c.dropped)
 
@@ -197,8 +209,8 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
     down / up by `PROBE` of its gap and ``far`` with it lowered by the whole gap (each None: no row): None where none
     moves it (`CROSSOVER_PROBE`). The coefficient is the side that moves (a tie moves on one side only); where both
     move by different amounts (a breakpoint: the row carries both sides' terms, which one law does not describe), it
-    is not derived. ``diverging``: the raised sweep did not settle (`solve.PROBE_SWEEPS`), so ``raised`` gives only the
-    sign of the response and the coefficient is not derived."""
+    is not derived. ``diverging``: the raised sweep did not settle (`solve.PROBE_SWEEPS`) nor its hops grow
+    periodically (`CYCLE_RATE`): ``raised`` gives only the sign of the response, and the coefficient is not derived."""
     if base is None or None in (lowered, raised, far):
         if (base, lowered, raised, far) == (None,) * 4:
             return None
@@ -207,8 +219,8 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
     down, up = (base - lowered) / step, (raised - base) / step
     if down == up == far - base == 0:
         return None
-    why = (f"the raised probe's sweep does not settle within its sweeps, so its response {up} there gives the "
-           "sign only" if diverging
+    why = (f"the raised probe's sweep does not settle and its hops do not grow periodically, so its response {up} "
+           "gives the sign only" if diverging
            else f"a breakpoint: the probes move it by {down} lowered and {up} raised per unit of the claim"
            if down and up and down != up else None)
     coefficient = None if why else down or up

@@ -1749,15 +1749,19 @@ From `docs/research/scg_batch.md` (§4) and the β-clock check (findings 2026-11
       (`Derivation.crossover_reach`, probed) and gated beyond by their joint fitted law (fits, a > 0); a coefficient
       not derived leaves it undetermined; SP's rows resting on violated requirements are reported (PROTOCOL change log
       2026-11-04, 2026-11-05). Seed counts come from the power rule on a GPU pilot at the registered widths
-      (`slurm/coord_chain.sh`); the CPU check gives Llama 3, DeepSeek 8 (at 128–512).
+      (`slurm/coord_chain.sh`); the CPU check gives Llama 3; DeepSeek none (its stream rows are undetermined).
     - Open (user, 2026-11-04: recorded, nothing changed): (i) the 3-seed pilot's spread reads low, so the true power
       is below 0.95 in about half of pilots; fix: a larger pilot or an upper confidence bound; (ii) power is per row,
       not joint (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
-    - DeepSeek is not release-ready for two reasons: (i) its enc.stream / dec.stream change rows are undetermined
-      (Engine, μP), so the pilot supports no count and 1a.1 fails: the hc mixers' crossovers sit tied in a stream's
-      grown channel (a gain-1 fixed point, where the raised probe diverges, ~200 probe-steps per sweep), so their
-      coefficient and law are not derived. Decided (user, 2026-11-05): derive the coefficient from the fixed point's
-      closed form, in a dedicated task right after train 10. (ii) module conformance, 273 checks (P0.10.2; task 38).
+    - DeepSeek is not release-ready: (i) its enc / dec stream changes (Engine, μP) are undetermined: the hc mixers'
+      crossovers sit on a gain-1 cycle, and the row mixes powers of the claim with weights not derived (findings
+      2026-11-06), so the pilot supports no count; (ii) module conformance, 273 checks (P0.10.2; task 38).
+    - Decided (user, 2026-11-06): fit the weighted mix of path terms directly (the derived law with several terms,
+      as the low side already fits the derived law), for every tied row, not only cycles: a finite tie of a
+      claim-free part with a claim-reading one is the same mix, so `Reach.law`'s single power is exact only for a row
+      that is a pure power of the claim. A dedicated follow-up task, general across rows; the extra widths (to 2048)
+      registered in PROTOCOL before any stage. It needs each path's coefficient kμ: the hops (`solve._hop_rates`) give
+      μ, at ≈ 9 s of a DeepSeek arm's 61 s probe (8 crossovers × 32 hops, measured 2026-11-06).
     - Probe cost (PROTOCOL change log 2026-11-05): DeepSeek's derivations and probes take ≈ 55 min per coord run on 4
       CPUs, ≈ 51 of them SP's unsettled derivation; open: reuse a probe's unaffected upstream values (≈ 34%), cut a
       diverging raised sweep early, and stop an unsettled derivation sooner.

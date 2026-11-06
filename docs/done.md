@@ -1,4 +1,8 @@
 # Done
+- **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
+  hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
+  the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations
+  that run out of sweeps unsettle the derivation (they capped silently). `coord.py --skip-conformance` for CPU checks.
 - **Integration train 11 (2026-11-05, task 74): #111, #110, #113, #114, #115.** One slope estimator (#113's `fit`;
   train 10's `_slope_se` gone), #111's crossed rows and step filter on train 10's derived crossover reach, gate 1a.1's
   conformance on the mean per-seed slope (PROTOCOL 2026-11-05), MoE deviations re-measured under held

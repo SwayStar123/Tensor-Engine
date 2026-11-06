@@ -17,8 +17,9 @@ from experiments.release import arms, check_env, collect, coord, sweep
 from experiments.release.arms import predicted
 from experiments.release.config import RunConfig
 from experiments.release.seeds import seed_count
-from tensor_engine import ADAM, SGD, Mono, crossover, solve
+from tensor_engine import ADAM, SGD, Mono, crossover, derive_for, solve
 from tensor_engine.errors import DerivationError
+from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.validate import Check
 
 GATE_WIDTHS = (128, 256, 512, 1024)      # PROTOCOL 1a.1's registered llama widths
@@ -417,8 +418,8 @@ def test_coord_compares_a_row_its_crossovers_raise_one_sided_below():
     ("both", "lower and raise"),
     ("breakpoint", "not derived, so neither is its law: {} (a breakpoint: the probes move it by 1 lowered and 2 raised "
                    "per unit of the claim)"),
-    ("diverging", "not derived, so neither is its law: {} (the raised probe's sweep does not settle within its sweeps, so "
-                  "its response 5 there gives the sign only)")])
+    ("diverging", "not derived, so neither is its law: {} (the raised probe's sweep does not settle and its hops do "
+                  "not grow periodically, so its response 5 gives the sign only)")])
 def test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined(case, reason):
     """A crossover moving the row's slope both ways (`crossover.MIXED`), crossovers lowering and raising it, or one
     whose coefficient is not derived (a breakpoint, a diverging raised sweep) give no one-sided reading or law:
@@ -437,24 +438,41 @@ def test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined(case,
     assert reason.format(c) in row["undetermined"]
 
 
-def test_a_diverging_raised_probe_names_its_cause_in_the_gate_and_the_seed_count(monkeypatch):
-    """The probe as run: a raised sweep that does not settle (`solve.PROBE_SWEEPS`) leaves the logits' change
-    without a coefficient; coord's row and seeds.py's refusal name the crossovers and the cause."""
+def _unsettled_raise(monkeypatch):
+    """Report every raised probe's sweep (`solve._probed_rows`) as not settling, as a gain-1 cycle's does."""
     probed = solve._probed_rows
 
-    def unsettled_raise(along, probe, sweeps=None):
+    def unsettled(along, probe, sweeps=None):
         rows, settled = probed(along, probe, sweeps)
         return rows, settled and (probe is None or probe[1] > 0)
 
-    monkeypatch.setattr(solve, "_probed_rows", unsettled_raise)
+    monkeypatch.setattr(solve, "_probed_rows", unsettled)
+
+
+def test_a_diverging_raised_probe_names_its_cause_in_the_gate_and_the_seed_count(monkeypatch):
+    """A raised sweep that does not settle (`solve.PROBE_SWEEPS`) and whose hops do not grow periodically leaves the
+    logits' change without a coefficient; coord's row and seeds.py's refusal name the crossovers and the cause."""
+    _unsettled_raise(monkeypatch)
+    monkeypatch.setattr(solve, "_hop_rates", lambda *args: None)
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     found = derivation.crossover_reach("width")[key]
-    assert found and all(r.coefficient is None and "does not settle" in r.why for r in found)
+    assert found and all(r.coefficient is None and "do not grow periodically" in r.why for r in found)
     row = _slope_criteria("mup", derivation, key, 1.0)
     assert all(f"{r.crossover} ({r.why})" in row["undetermined"] for r in found)
     _, reasons = seed_count([{**row, "arm": "mup", "reported": False}])
     assert any(row["undetermined"] in reason for reason in reasons)
+
+
+def test_a_raised_sweep_reported_unsettled_whose_hops_settle_derives_the_same_coefficients(monkeypatch):
+    """Llama's raised probes settle: read hop by hop (`solve._hop_rates`) they rise by nothing, so the coefficients
+    are those of the settled sweeps."""
+    expected = _derivation("mup")[1].crossover_reach("width")
+    _unsettled_raise(monkeypatch)
+    derivation = _derivation("mup")[1]
+    assert derivation.crossover_reach("width") == expected
+    assert any(r.coefficient is not None for rs in expected.values() for r in rs)
+    assert crossover.CYCLE_RATE not in derivation.stated
 
 
 @pytest.mark.parametrize("failure", ["fails", "does not settle"])
@@ -525,6 +543,26 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
         assert row["passed"] is False and row["low_side"] == [] and "no standard error" in row["undetermined"]
 
 
+def test_coord_reads_a_row_on_a_gain_one_cycle_as_undetermined():
+    """A row on a gain-1 cycle sums paths through it with weights not derived (`crossover.CYCLE_RATE`): no power law is
+    derived for it, so it is undetermined, naming the cycle and stating the convention, whatever its data."""
+    d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
+    for key in (("delta", "res"), ("delta", "collapse")):
+        reached = d.crossover_reach("width")[key]
+        assert any(r.cycle for r in reached)
+        direction, power, gaps, why = coord.row_law(reached)
+        assert (direction, power, gaps) == (None, None, ()) and "gain-1 cycles" in why and "CYCLE_RATE" in why
+    key = ("delta", "out.weight")
+    derivation = _derivation("mup")[1]
+    (first, *rest) = derivation.crossover_reach("width")[key]
+    row = _law_row(_reached(derivation, key, replace(first, cycle=True), *rest), key, lambda r: 0.05 + 0.15 / r, 3,
+                   np.random.default_rng(0))
+    assert row["passed"] is False and "gain-1 cycles" in row["undetermined"]
+    assert crossover.CYCLE_RATE.name in row["stated"]
+    count, reasons = seed_count([{**row, "arm": "mup", "reported": False}])
+    assert count is None and any(row["undetermined"] in reason and "gain-1 cycles" in reason for reason in reasons)
+
+
 @pytest.mark.parametrize("widths", [GATE_WIDTHS, GATE_WIDTHS[:3]])
 @pytest.mark.parametrize("mean_square, error", [(lambda r: 0.2 / r, "pass"), (lambda r: 0.05 + 0.15 / r, "fail")])
 def test_coord_low_side_errs_at_its_level(widths, mean_square, error):
@@ -536,7 +574,8 @@ def test_coord_low_side_errs_at_its_level(widths, mean_square, error):
     draws, errors = 20000, 0
     for _ in range(draws):
         seeds = [[math.sqrt(mean_square(r)) * (1 + 0.005 * rng.standard_normal()) for r in ratios] for _ in range(3)]
-        (row,) = coord.judge([{"slope_holds": True, "low_side": [coord.low_side(0.0, 2, [0.5], ratios, seeds)]}])
+        (row,) = coord.judge([{"slope_holds": True,
+                              "low_side": [coord.low_side(0.0, 2, [0.5], ratios, seeds)]}])
         errors += row["passed"] is (error == "pass")
     level = coord.ERROR_RATE / len(coord.ARCHS)
     assert abs(errors / draws - level) <= 4 * math.sqrt(level * (1 - level) / draws)
@@ -592,26 +631,26 @@ def test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_min
 def test_coord_config_reads_every_gated_change_one_sided(arch):
     """At the registered config no crossover along width moves the engine and mu-P arms' gated init scales (two-sided)
     and every gated change is lowered by some, all from identity claims of known base (one-sided; PROTOCOL 1a.1).
-    DeepSeek's two streams' changes are undetermined: the hyper-connection mixers' crossovers lower them, but tied in
-    the streams' grown channel, so their coefficient, and the law, is not derived (`crossover.reach`, ``diverging``)."""
+    DeepSeek's streams' hyper-connection mixer crossovers sit on a gain-1 cycle, so those two rows' law is not derived
+    (`crossover.CYCLE_RATE`): undetermined."""
     for arm in ("engine", "mup"):
         args = _coord_args(log2_lr=-8 if arm == "engine" else -10)
         cfg = coord._config(args, arch, arm, GATE_WIDTHS[0], 1, list(GATE_WIDTHS))
         traced, derivation = predicted(cfg)
         reach = derivation.crossover_reach("width")
-        underived = set()
+        on_cycle = set()
         for name in coord.gated_positions(cfg, traced):
             assert ("forward", name) not in reach, (arm, name)
             direction, _, _, why = coord.row_law(reach[("delta", name)])
-            if why:
-                underived.add(name)
-                assert "is not derived" in why, why
+            if any(r.cycle for r in reach[("delta", name)]):
+                on_cycle.add(name)
+                assert "gain-1 cycles" in why, why
             else:
-                assert direction == crossover.LOWERS, (arm, name)
+                assert why is None and direction == crossover.LOWERS, (arm, name, why)
             for r in reach[("delta", name)]:
-                assert r.direction == crossover.LOWERS, (arm, name, str(r.crossover))
+                assert r.direction == crossover.LOWERS and r.coefficient is not None, (arm, name, str(r.crossover))
                 assert r.crossover.kind == "identity" and r.crossover.crossover is not None, (arm, name, str(r))
-        assert underived == ({"enc.stream", "dec.stream"} if arch == "deepseek" else set()), (arm, underived)
+        assert on_cycle == ({"enc.stream", "dec.stream"} if arch == "deepseek" else set()), (arm, on_cycle)
 
 
 def test_coord_reads_an_exponent_without_a_finite_value_as_undetermined():
@@ -706,6 +745,40 @@ def test_coord_at_a_count_fails_when_a_check_fails(tmp_path):
     code, result = _run_coord(tmp_path, "128,256", 1, count=_count_file(tmp_path), WIDTHS=(128, 256), STEPS=1,
                               on_gpu=lambda device: True, **{**_ALL_PASS, "criteria": failing})
     assert result["kind"] == "gate" and result["checks_passed"] is False and result["passed"] is False and code == 1
+
+
+def test_coord_refuses_to_skip_conformance_for_the_gate(tmp_path, capsys):
+    """--skip-conformance is for a CPU check: a gate run (a count at the registered widths and steps on a GPU, patched)
+    with it is refused before anything runs."""
+    with pytest.raises(SystemExit) as exit_info:
+        _invoke_coord(tmp_path, "128,256", 1, ["--count", str(_count_file(tmp_path)), "--skip-conformance"],
+                      WIDTHS=(128, 256), STEPS=1, on_gpu=lambda device: True, **_ALL_PASS)
+    assert exit_info.value.code == 2 and "--skip-conformance is for a CPU check only" in capsys.readouterr().err
+    assert not (tmp_path / "coord.json").exists()
+
+
+def test_coord_skips_conformance_in_a_cpu_check_and_has_no_result(tmp_path, capsys):
+    """A run with --skip-conformance never runs module conformance, so it has no check result (exit 1, `checks_passed`
+    None) and says so; its lines carry the run's kind unless it is the gate. Without the flag conformance runs."""
+    ran = []
+    patches = {**_ALL_PASS, "engine_conformance": lambda cfg, **options: ran.append(cfg) or {}}
+    _invoke_coord(tmp_path / "full", "128,256", 1, ["--seeds", "2"], WIDTHS=(128, 256), STEPS=1, **patches)
+    assert ran and "NOT run" not in capsys.readouterr().out
+    ran.clear()
+    count = _count_file(tmp_path)
+    code, out = _invoke_coord(tmp_path / "skipped", "128,256", 1, ["--count", str(count), "--skip-conformance"],
+                              WIDTHS=(128, 256, 512), STEPS=1, **patches)
+    result = json.loads(out.read_text())
+    assert code == 1 and not ran and result["kind"] == "CPU check"
+    assert result["skip_conformance"] is True and result["checks_passed"] is None
+    assert result["conformance_failures"] is None
+    lines = capsys.readouterr().out.splitlines()
+    assert any("CPU check: NO RESULT, module conformance NOT run (--skip-conformance)" in line for line in lines)
+    rows = [line for line in lines if " derived " in line]
+    assert rows and all(line.startswith("[CPU check] ") for line in rows)
+    _invoke_coord(tmp_path / "diagnostic", "128,256", 1, ["--seeds", "2", "--skip-conformance"], WIDTHS=(128, 256),
+                  STEPS=1, **patches)
+    assert "[diagnostic] engine " in capsys.readouterr().out
 
 
 def test_coord_diagnostic_is_no_verdict_even_at_the_registered_widths(tmp_path, capsys):
