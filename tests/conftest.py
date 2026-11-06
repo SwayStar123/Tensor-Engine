@@ -216,6 +216,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_routing.py::test_granularity_conformance",
     "test_routing.py::test_granularity_conformance_member_input",
     "test_routing.py::test_granularity_conformance_muon",
+    "test_recurrence.py::test_a_growing_memory_along_width",
     "test_routing.py::test_muon_router_change_exceeds_its_rises",
     "test_routing.py::test_moe_block_derives_and_states_its_assumptions[hyperp]",
     "test_routing.py::test_moe_block_derives_and_states_its_assumptions[muon]",
