@@ -11,7 +11,6 @@ from tensor_engine import Mono, TrainingScale
 from tensor_engine.calculus import Elementwise
 from tensor_engine.sde import schedule
 from tests import references
-from tests.slope_null import Mean
 
 LOG_DECAY_BOUNDS = (-14.0, 0.0)
 LOGIT_RATE_BOUNDS = (-7.0, 7.0)
@@ -258,13 +257,19 @@ def slope(x, y):
     return np.polyfit(np.log(x), np.log(y), 1)[0]
 
 
-def fitted_slope(x, y):
-    """The log-log slope as a `Mean`: its standard error from the line's residuals (n - 2 df), the departure from a
-    power law over the durations (the series is deterministic: an approximation, not a seed spread)."""
-    log_x, log_y = np.log(x), np.log(y)
-    fit, (rss, *_) = np.polynomial.polynomial.polyfit(log_x, log_y, 1, full=True)
-    spread = ((log_x - log_x.mean()) ** 2).sum()
-    return Mean(float(fit[1]), float(np.sqrt(rss[0] / (len(x) - 2) / spread)), len(x) - 2)
+def bend(x, y):
+    """The finite-duration bend of a deterministic series: the range of its slopes over consecutive durations. The
+    series has no sampling noise, so this drift is the only departure of its log-log line from a power law."""
+    return float(np.ptp(np.diff(np.log(y)) / np.diff(np.log(x))))
+
+
+def agrees(x, y, expected, competing=None):
+    """Whether the log-log slope is within its bend of ``expected``. A ``competing`` exponent of the same quantity must
+    lie outside that bend, else the series cannot tell the two apart (raises)."""
+    width = bend(x, y)
+    if competing is not None and abs(competing - expected) <= width:
+        raise AssertionError(f"underpowered: bend {width:.3g} does not separate {expected} from {competing}")
+    return bool(abs(slope(x, y) - expected) <= width)
 
 
 def engine_horizon_exponent():
@@ -274,7 +279,7 @@ def engine_horizon_exponent():
 
 
 def power_lines_exponent():
-    """The tokens exponent of Power Lines' fitted timescale (`tests/references.py`: the paper's claim, not the engine's)."""
+    """The tokens exponent of Power Lines' fitted timescale (`tests/references.py`: the paper's claim)."""
     return float(references.POWER_LINES_ADAMW["timescale_tpp"].get("tokens"))
 
 
@@ -294,11 +299,12 @@ def main():
     if np.any(np.diff(growing_u) <= 0):
         raise AssertionError("growing-exposure finite-duration trend reversed")
     engine, paper = engine_horizon_exponent(), power_lines_exponent()
-    if fitted_slope(matched_d, matched_u).rejects(engine, at=paper):
+    # no competing value is derived for the matched exposure, so only the bend bounds it
+    if not agrees(matched_d, matched_u, engine):
         raise AssertionError("matched finite-duration exposure slope disagrees with the engine's horizon exponent")
     if np.any(np.diff(shrinking_u) >= 0):
         raise AssertionError("shrinking-exposure finite-duration trend reversed")
-    if fitted_slope(fixed_d, fixed_tau).rejects(paper, at=engine):
+    if not agrees(fixed_d, fixed_tau, paper, competing=engine):
         raise AssertionError(f"fixed-eta horizon slope disagrees with Power Lines' fit {paper}")
 
 

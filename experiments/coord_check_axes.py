@@ -12,12 +12,15 @@ rules) and ``standard`` (the model's own init, one lr). Every module's RMS outpu
 RMS output at init are recorded; ``analyze`` fits their exponents over the ratios. The trace is built with
 ``check=False`` (``hdit_diffusion.TRACE_CHECK``), so a mistrace is not excluded.
 
-Criterion (engine arm, per module, on the seed-mean): |measured slope - predicted slope| <= ``FINITE_SIZE`` plus the
-slope's margin (`validate.Check`: the Student-t quantile times the standard error of the per-seed slopes, at
+Criterion (engine arm, per module): |mean per-seed slope - predicted slope| <= ``FINITE_SIZE`` plus the slope's
+margin (`validate.Check`: the Student-t quantile times the standard error of the same per-seed slopes, at
 `validate.ERROR_RATE` split over the quantity's checks), the slope being the exponent p of change ~ ratio^p. The
 prediction is the exponent of ``Derivation.delta`` of the module's output tensor on the condition's joint ray (every
-grown axis at rate 1). A module whose margin exceeds ``FINITE_SIZE`` is underpowered (reported noise-limited, not
-passed: `validate.gate`). Modules that are exactly zero get a zero check; the standard arm gets no verdict.
+grown axis at rate 1). ``FINITE_SIZE`` is a stated, hand-set, uncalibrated allowance; its only check is the measured
+bend: a module whose per-doubling slopes (`Fit.steps`) drift by more than it is unconverged and fails. A module whose
+margin exceeds ``FINITE_SIZE`` is underpowered (reported noise-limited with the seeds it needs, not passed:
+`validate.gate`), so ``run`` needs ``--seeds``: take it from the seeds `analyze` reports a pilot needs. Modules that are
+exactly zero get a zero check; the standard arm gets no verdict.
 It replaced the pre-baseline criterion (|slope| <= 0.2 for every module) after the baseline run; that verdict is
 reproducible from commit e1ccd29e7. `conformance` checks the engine's per-quantity predictions along each single axis.
 
@@ -45,7 +48,8 @@ from experiments.hdit_diffusion import (BASES, TRACE_CHECK, build_hdit, eval_bat
                                         load_cifar, loss_fn, train_batch)
 from experiments.hf_transfer import code_version, tree_hash, write_atomic
 
-# Finite-size allowance of a slope (`validate.gate`'s ``allowance``) over RATIOS: subleading terms bend the fits.
+# Finite-size allowance of a slope (`validate.gate`'s ``allowance``) over RATIOS: subleading terms bend the fits. Hand
+# set, not derived (a module's measured bend must stay within it: `Fit.bend`).
 FINITE_SIZE = 0.2
 # Finite-size allowance (`validate.off`) at the conformance ratios: subleading 1/sqrt(n) terms bend the fits.
 CONFORMANCE_SIZES = 0.4
@@ -53,7 +57,7 @@ AXES = tuple(BASES)
 CONDITIONS = [(a,) for a in AXES] + list(itertools.combinations(AXES, 2))
 RATIOS = (1, 2, 4, 8)
 ARMS = ("engine", "standard")
-STEPS, LR, BATCH, SEEDS = 10, 2 ** -8, 32, 3
+STEPS, LR, BATCH = 10, 2 ** -8, 32
 PROBE_BATCH, PROBE_SEED = 8, 7
 BETAS, EPS = (0.9, 0.99), 1e-12
 FOCUS = ("merge.proj", "split.proj", "split")
@@ -215,7 +219,7 @@ def load_records(out):
     return [read_record(path) for path in sorted(Path(out).glob("*.json"))]
 
 
-def run_sweep(images, out, engine, conditions=CONDITIONS, ratios=RATIOS, seeds=SEEDS, arms=ARMS, log=print, **options):
+def run_sweep(images, out, engine, conditions=CONDITIONS, ratios=RATIOS, *, seeds, arms=ARMS, log=print, **options):
     """Run every missing (arm, condition, ratio, seed); returns how many runs were executed. An existing record of
     other settings or another engine tree is refused, not skipped."""
     settings, done = settings_of(ratios=ratios, **options), 0
@@ -302,7 +306,7 @@ def slope(ratios, values):
 @dataclass
 class Fit:
     status: str                       # fit | structural_zero | zero_in_some_runs | non_finite
-    slope: float | None = None        # on the seed-mean
+    slope: float | None = None        # the mean of the per-seed slopes (the estimator its standard error belongs to)
     seed_slopes: tuple = ()
     steps: tuple = ()                 # slope over each consecutive pair of ratios, on the seed-mean
 
@@ -310,25 +314,39 @@ class Fit:
     def last(self):
         return self.steps[-1]
 
+    @property
+    def bend(self):
+        """The range of the per-doubling slopes: how far the finite-size drift moves the local exponent."""
+        return float(np.ptp(self.steps))
+
     def check(self, name, predicted):
         """The slope against ``predicted`` as a `validate.Check`, its standard error that of the per-seed slopes."""
-        se = float(np.std(self.seed_slopes, ddof=1) / math.sqrt(len(self.seed_slopes)))
-        return validate.Check("delta", name, predicted, self.slope, se, len(self.seed_slopes))
+        n = len(self.seed_slopes)
+        se = float(np.std(self.seed_slopes, ddof=1) / math.sqrt(n))
+        return validate.Check("delta", name, predicted, self.slope, se, n)
 
 
-PASS, FAIL, UNDERPOWERED = "pass", "fail", "underpowered"
+PASS, FAIL, UNDERPOWERED, UNCONVERGED = "pass", "fail", "underpowered", "unconverged"
 
 
 def verdicts(fits, exponents):
-    """{module: PASS, FAIL or UNDERPOWERED} of the fitted modules (`validate.gate` per check, at ERROR_RATE split over
-    the modules the engine predicts a change for); a module not fitted, or without a prediction (None: the engine
-    predicts no change), fails."""
+    """{module: (PASS, FAIL, UNDERPOWERED or UNCONVERGED, the seeds an underpowered one needs else None)} of the modules
+    (`validate.gate` per check, at ERROR_RATE split over the modules the engine predicts a change for). A module not
+    fitted, or without a prediction (None: the engine predicts no change), fails; one bending by more than FINITE_SIZE
+    is unconverged."""
     checks = {n: f.check(n, exponents[n]) for n, f in fits.items() if f.status == "fit" and exponents[n] is not None}
     level = validate.ERROR_RATE / max(len(checks), 1)
-    result = {n: FAIL for n in fits}
+    result = {n: (FAIL, None) for n in fits}
     for n, check in checks.items():
-        result[n] = (FAIL if check.failure(FINITE_SIZE, level) is not None
-                     else PASS if check.seeds_needed(FINITE_SIZE, level) is None else UNDERPOWERED)
+        needed = check.seeds_needed(FINITE_SIZE, level)
+        if check.failure(FINITE_SIZE, level) is not None:
+            result[n] = (FAIL, None)
+        elif fits[n].bend > FINITE_SIZE:
+            result[n] = (UNCONVERGED, None)
+        elif needed is not None:
+            result[n] = (UNDERPOWERED, needed)
+        else:
+            result[n] = (PASS, None)
     return result
 
 
@@ -343,7 +361,8 @@ def fit_module(by_ratio):
     if (values == 0).any():
         return Fit("zero_in_some_runs")
     mean = values.mean(axis=1)
-    return Fit("fit", slope(ratios, mean), tuple(slope(ratios, values[:, s]) for s in range(values.shape[1])),
+    seed_slopes = tuple(slope(ratios, values[:, s]) for s in range(values.shape[1]))
+    return Fit("fit", float(np.mean(seed_slopes)), seed_slopes,
                tuple(slope(ratios[i:i + 2], mean[i:i + 2]) for i in range(len(ratios) - 1)))
 
 
@@ -398,14 +417,19 @@ def slope_failures(fits, exponents):
     failures = {}
     judged = verdicts(fits, exponents)
     for name, fit in fits.items():
-        if fit.status == "structural_zero" or judged[name] == PASS:
+        verdict, needed = judged[name]
+        if fit.status == "structural_zero" or verdict == PASS:
             continue
         if fit.status != "fit":
             failures[name] = fit.status.replace("_", " ")
         elif exponents[name] is None:
             failures[name] = f"slope {fit.slope:+.2f} where the engine predicts no change"
-        elif judged[name] == UNDERPOWERED:
-            failures[name] = f"slope {fit.slope:+.2f} vs predicted {exponents[name]:+.2f}, underpowered"
+        elif verdict == UNDERPOWERED:
+            failures[name] = (f"slope {fit.slope:+.2f} vs predicted {exponents[name]:+.2f}, underpowered: needs "
+                              f"~{needed} seeds, has {len(fit.seed_slopes)}")
+        elif verdict == UNCONVERGED:
+            failures[name] = (f"slope {fit.slope:+.2f} vs predicted {exponents[name]:+.2f}, unconverged: per-doubling "
+                              f"slopes drift by {fit.bend:.2f} > {FINITE_SIZE}")
         else:
             failures[name] = f"slope {fit.slope:+.2f} vs predicted {exponents[name]:+.2f}"
     return failures
@@ -420,7 +444,7 @@ def describe(name, fit, predicted, verdict=None):
     if fit.status != "fit":
         return f"{name} {fit.status} (predicted {pred})"
     seeds = f"[{min(fit.seed_slopes):+.2f},{max(fit.seed_slopes):+.2f}]"
-    tag = " noise-limited" if verdict == UNDERPOWERED else ""
+    tag = {UNDERPOWERED: " noise-limited", UNCONVERGED: " unconverged"}.get(verdict, "")
     return f"{name} {fit.slope:+.2f} (predicted {pred}) seeds {seeds} last {fit.last:+.2f}{tag}"
 
 
@@ -448,7 +472,7 @@ def quantity_lines(arm, label, fits, exponents, zeros, standard_zero):
     """The report lines of one quantity of one (arm, condition) and the failures that count toward its verdict."""
     fitted = {n: f for n, f in fits.items() if f.status == "fit"}
     judged = verdicts(fits, exponents)
-    off = [n for n, f in fits.items() if f.status != "structural_zero" and judged[n] != PASS]
+    off = [n for n, f in fits.items() if f.status != "structural_zero" and judged[n][0] != PASS]
     zero = sorted(n for n, f in fits.items() if f.status == "structural_zero")
     errors = [fitted[n].slope - exponents[n] for n in fitted if exponents[n] is not None]
     line = (f"  {label}: {len(fits)} modules, {len(zero)} structurally zero, {len(fitted)} fitted, "
@@ -457,7 +481,7 @@ def quantity_lines(arm, label, fits, exponents, zeros, standard_zero):
         line += f", median |slope - predicted| {np.median(np.abs(errors)):.2f}"
     lines = [line, "    zero: " + ("; ".join(zero) or "none")]
     worst = sorted(fitted, key=lambda n: -distance(fitted[n], exponents[n]))[:4]
-    lines.append("    worst: " + "; ".join(describe(n, fitted[n], exponents[n], judged[n]) for n in worst))
+    lines.append("    worst: " + "; ".join(describe(n, fitted[n], exponents[n], judged[n][0]) for n in worst))
     failures = zero_failures(fits, zeros, standard_zero) if arm == "engine" else {}
     return lines, failures
 
@@ -492,11 +516,13 @@ def condition_lines(arm, condition, records, prediction, standard=None):
             if arm == "engine":
                 failing.update({f"{label}: {n}": why for n, why in slope_fail.items()})
                 lines.append(f"    failing: {len(slope_fail)} "
-                             f"({sum(judged_slopes[n] == UNDERPOWERED for n in slope_fail)} noise-limited): "
-                             + ("; ".join(describe(n, fits[n], exponents[n], judged_slopes[n]) for n in slope_fail)
+                             f"({sum(judged_slopes[n][0] == UNDERPOWERED for n in slope_fail)} noise-limited): "
+                             + ("; ".join(describe(n, fits[n], exponents[n], judged_slopes[n][0]) for n in slope_fail)
                                 or "none"))
             lines.append("    focus: " + "; ".join(
-                describe(n, fits[n], exponents[n], judged_slopes[n]) if n in fits else f"{n} absent" for n in FOCUS))
+                describe(n, fits[n], exponents[n], judged_slopes[n][0]) if n in fits else f"{n} absent" for n in FOCUS))
+            needed = [seeds for _, seeds in judged_slopes.values() if seeds is not None]
+            lines.append(f"    seeds needed to power every module: {max(needed, default=0) or 'none more'}")
             if len(ratios) > LONG_AXIS:
                 lines.append(doubling_line(ratios, fits, exponents))
     if arm == "engine":
@@ -513,7 +539,8 @@ def analysis_text(records, engine):
     tensors = module_tensors(traced, build_hdit(**BASES))
     expected = validate.expected_quantities(derivation.graph)
     commits = sorted({(r["code"]["commit"][:9], r["code"]["dirty"]) for r in records})
-    lines = [f"finite-size allowance {FINITE_SIZE} plus the slope's margin; slopes are exponents of change ~ ratio^p over ratios {ratios}, "
+    lines = [f"finite-size allowance {FINITE_SIZE} plus the slope's margin; slopes are exponents of change ~ ratio^p "
+             f"over ratios {ratios}, "
              f"judged against the engine's exponent along each condition's joint ray",
              f"settings {json.dumps(records[0]['settings'])}",
              f"code: commits {', '.join(c + (' (dirty)' if dirty else '') for c, dirty in commits)}; "
@@ -581,7 +608,7 @@ def build_parser():
     parser.add_argument("--out", default="results/coord_check_axes")
     parser.add_argument("--steps", type=int, default=STEPS)
     parser.add_argument("--lr", type=float, default=LR, help="run: the base lr")
-    parser.add_argument("--seeds", type=int, default=SEEDS)
+    parser.add_argument("--seeds", type=int, help="run: seeds per cell")
     parser.add_argument("--conditions", type=parse_conditions, default=CONDITIONS,
                         help="run: comma-separated conditions, axes joined by + (default all)")
     parser.add_argument("--ratios", type=parse_ratios, default=RATIOS, help="run: comma-separated ratios")
@@ -595,6 +622,8 @@ def main():
     if args.command == "run":
         if args.data is None:
             parser.error("run needs --data (the CIFAR-10 python batches folder)")
+        if args.seeds is None:
+            parser.error("run needs --seeds (the count a pilot's `analyze` reports as powering every module)")
         run_sweep(load_cifar(args.data), args.out, hdit_engine(), conditions=args.conditions, ratios=args.ratios,
                   seeds=args.seeds, steps=args.steps, lr=args.lr)
         return

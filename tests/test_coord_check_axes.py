@@ -33,7 +33,7 @@ def by_ratio(function, seeds=3, ratios=c.RATIOS):
 
 
 def verdict(fit, predicted):
-    return c.verdicts({"m": fit}, {"m": predicted})["m"]
+    return c.verdicts({"m": fit}, {"m": predicted})["m"][0]
 
 
 def curve(log2_values):
@@ -94,10 +94,11 @@ def test_flattening_transient_fails_on_the_mean_but_its_last_doubling_is_flat():
 
 
 def test_seeds_too_noisy_to_resolve_the_allowance_are_underpowered():
-    # seed slopes 0, 0, 0.6: the seed-mean slope is 0.29, inside neither the allowance nor a powered test's reach
+    # seed slopes 0, 0, 0.6: the mean slope is 0.2, within the allowance but not resolved by 3 seeds
     fit = c.fit_module(by_ratio(lambda r, s: r ** (0.6 if s == 2 else 0.0)))
-    assert fit.slope == pytest.approx(0.290, abs=0.005)
+    assert fit.slope == pytest.approx(0.2)
     assert verdict(fit, 0.0) == c.UNDERPOWERED
+    assert c.verdicts({"m": fit}, {"m": 0.0})["m"][1] > len(fit.seed_slopes)
     assert (min(fit.seed_slopes), max(fit.seed_slopes)) == pytest.approx((0.0, 0.6))
     assert verdict(c.fit_module(by_ratio(lambda r, s: r ** 0.5)), 0.0) == c.FAIL
     assert verdict(c.fit_module(by_ratio(lambda r, s: r ** (0.05 * s))), 0.0) == c.PASS
@@ -117,6 +118,12 @@ def test_the_slope_band_is_the_allowance_plus_the_t_margin_of_the_seed_spread():
     assert [verdict(at(m), 0.0) for m in (edge - 0.03, -edge + 0.03, edge + 0.03, -edge - 0.03)] == [
         c.PASS, c.PASS, c.FAIL, c.FAIL]
     assert verdict(at(0.5), 0.5) == c.PASS and verdict(at(0.5), 0.0) == c.FAIL
+
+
+def test_a_module_bending_by_more_than_the_allowance_is_unconverged_even_on_the_prediction():
+    transient = c.fit_module(by_ratio(curve([0.0, 0.9, 1.2, 1.2])))
+    assert transient.bend == pytest.approx(0.9) and verdict(transient, transient.slope) == c.UNCONVERGED
+    assert verdict(c.fit_module(by_ratio(lambda r, s: r ** 0.3)), 0.3) == c.PASS
 
 
 def test_zero_and_non_finite_modules_are_not_fitted():
@@ -220,8 +227,8 @@ def test_report_lists_noise_limited_modules_diverged_runs_and_absent_focus_modul
     delta = {"merge.proj": lambda r, s: r ** (0.6 if s == 2 else 0.0)}
     text = lines_of("engine", delta, prediction_of({"merge.proj": 0.0}), losses=(1.0, math.nan))
     assert "diverged runs (non-finite loss): r1 s0, r1 s1, r1 s2, r2 s0" in text and "r8 s2" in text
-    assert "failing: 1 (1 noise-limited): merge.proj +0.29 (predicted +0.00) seeds [+0.00,+0.60] last +0.35" in text
-    assert "focus: merge.proj +0.29 (predicted +0.00) seeds [+0.00,+0.60] last +0.35 noise-limited; " \
+    assert "failing: 1 (1 noise-limited): merge.proj +0.20 (predicted +0.00) seeds [+0.00,+0.60] last +0.35" in text
+    assert "focus: merge.proj +0.20 (predicted +0.00) seeds [+0.00,+0.60] last +0.35 noise-limited; " \
            "split.proj absent; split absent" in text
     healthy = lines_of("engine", delta, prediction_of({"merge.proj": 0.0}))
     assert "diverged runs (non-finite loss): none" in healthy
