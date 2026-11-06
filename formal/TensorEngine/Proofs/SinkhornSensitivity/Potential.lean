@@ -2,8 +2,10 @@ import TensorEngine.Proofs.SinkhornSensitivity.Defs
 import TensorEngine.Proofs.StreamMix
 import TensorEngine.OpsReal.SinkhornFacts
 
+
 open scoped BigOperators
 open Finset
+/-! Potential representation of executed Sinkhorn iteration. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
@@ -293,21 +295,5 @@ theorem pot_interval_invariant (ε : ℝ) (B : Fin n → Fin n → ℝ) (hε : 0
     rw [pot, Function.iterate_succ_apply']
     exact (interval_invariant ε B hε _ zstar a b hab hfix hhalf ih.1 ih.2).1
 
-#print axioms scaled_initPot
-#print axioms scaled_rowPot
-#print axioms scaled_colPot
-#print axioms scaled_sweep
-#print axioms sinkhorn_eq_scaled
-#print axioms rowPot_shift
-#print axioms colPot_shift
-#print axioms sweep_shift
-#print axioms rowPot_mono
-#print axioms colPot_mono
-#print axioms sweep_mono
-#print axioms rowPot_fixed
-#print axioms sweep_fixed
-#print axioms row_interval_invariant
-#print axioms interval_invariant
-#print axioms pot_interval_invariant
 
 end TensorEngine.SinkhornSensitivity

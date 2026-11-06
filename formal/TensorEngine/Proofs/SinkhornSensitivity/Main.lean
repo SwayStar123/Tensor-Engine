@@ -1,22 +1,14 @@
-/- Column-sum sensitivity of the executed Sinkhorn iteration. -/
 import TensorEngine.Proofs.SinkhornSensitivity.FirstColumn
 import TensorEngine.Proofs.SinkhornSensitivity.Taylor
 import TensorEngine.Proofs.SinkhornSensitivity.HessianUniform
-import TensorEngine.Proofs.SinkhornSensitivity.LineChoice
-import TensorEngine.Proofs.SinkhornSensitivity.Iterates2
+import TensorEngine.Proofs.SinkhornSensitivity.Iterates
+import TensorEngine.Proofs.SinkhornSensitivity.SweepHessian
+import TensorEngine.Proofs.SinkhornSensitivity.Uniform
+/-! S5b is proved by a Taylor/Landau interpolation of a K-uniform second-derivative bound on the segment Z + sE, s ∈ [0, 1]. It does not use p19's fixed-point derivative, so the rate is 1 − δ(ε, H+1)/2, with δ at H + 1. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
 open scoped BigOperators
-
-/-- The second-derivative constant used in the column sensitivity estimate. -/
-noncomputable def sinkM (ε H : ℝ) : ℝ :=
-  sinkV ε (H + 1) + 2 * sinkSecondForce ε (H + 1)
-
-/-- The prefactor in the column sensitivity estimate. -/
-noncomputable def sinkC1 (ε H : ℝ) : ℝ :=
-  max (2 * sinkR H) ((2 * sinkD ε (H + 1) + sinkM ε H / 2) /
-    ((sinkFloor ε H + ε) * (1 - sinkGap ε (H + 1) / 2)))
 
 /-- Column sums have exponentially decaying directional sensitivity. -/
 theorem sinkhorn_column_sensitivity {n : ℕ} {ε H : ℝ}
@@ -46,7 +38,7 @@ theorem sinkhorn_column_sensitivity {n : ℕ} {ε H : ℝ}
         HasDerivAt (fun r => (potDeriv ε Bs B1 (k + 1) r).2 j) v' t ∧
         |v' - v| ≤ sinkM ε H := by
       intro t ht
-      letI : Nonempty (Fin n) := Fin.pos_iff_nonempty.mp hn
+      haveI : Nonempty (Fin n) := Fin.pos_iff_nonempty.mp hn
       have hzt : ∀ i j, |Z i j + t * E i j| ≤ H + 1 := by
         intro i j
         calc
@@ -104,6 +96,5 @@ theorem sinkhorn_column_sensitivity {n : ℕ} {ε H : ℝ}
       _ = ε * sinkC1 ε H * (1 - sinkGap ε (H + 1) / 2) ^ (k + 2 - 1) := by
         simp [ρ]
 
-#print axioms sinkhorn_column_sensitivity
 
 end TensorEngine.SinkhornSensitivity

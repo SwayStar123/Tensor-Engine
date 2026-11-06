@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.SinkhornSensitivity.Oscillation
-
 /-! Oscillation estimate for the two-block Jacobian. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -28,7 +27,7 @@ theorem block_jacobian_osc {n : ℕ} (τ a d : ℝ) (P Q : Fin n → Fin n → �
          ((1 - (1 - a) ^ 2 * (1 - τ)) * d) := by
   classical
   by_cases hn : Nonempty (Fin n)
-  · letI : Nonempty (Fin n) := hn
+  · haveI : Nonempty (Fin n) := hn
     let z : Fin n ⊕ Fin n → ℝ := Sum.elim vx vy
     obtain ⟨s, -, hs⟩ := Finset.exists_min_image Finset.univ z Finset.univ_nonempty
     let m := z s
@@ -152,6 +151,5 @@ theorem block_jacobian_osc {n : ℕ} (τ a d : ℝ) (P Q : Fin n → Fin n → �
   · simp only [not_nonempty_iff] at hn
     simp_all [OscLe]
 
-#print axioms block_jacobian_osc
 
 end TensorEngine.SinkhornSensitivity

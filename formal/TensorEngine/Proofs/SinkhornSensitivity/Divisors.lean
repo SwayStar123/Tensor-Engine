@@ -1,9 +1,10 @@
-/- Summability of the oscillations of the executed Sinkhorn divisors. -/
 import TensorEngine.Proofs.SinkhornSensitivity.Contraction
 import TensorEngine.Proofs.SinkhornSensitivity.Uniform
 
+
 open scoped BigOperators
 open Finset
+/-! Summability of the oscillations of the executed Sinkhorn divisors. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
@@ -76,7 +77,7 @@ theorem sinkhorn_divisor_osc_summable (hn : 1 ≤ n) (hε0 : 0 < ε) (hε1 : ε 
   let q := sinkQ ε H
   let C := (1 + q) * sinkD ε H
   have hi : Nonempty (Fin n) := ⟨⟨0, hn⟩⟩
-  letI : Nonempty (Fin n) := hi
+  haveI : Nonempty (Fin n) := hi
   have hH : 0 ≤ H := by
     exact le_trans (abs_nonneg (Z ⟨0, hn⟩ ⟨0, hn⟩)) (hZ _ _)
   obtain ⟨zstar, a, b, _hab, ha0, hb0, habD, hfix, hrowfix, hinit, hpots,
@@ -167,8 +168,5 @@ theorem sinkhorn_divisor_osc_summable (hn : 1 ≤ n) (hε0 : 0 < ε) (hε1 : ε 
       dsimp [C, q]
       ring
 
-#print axioms log_row_divisor
-#print axioms log_col_divisor
-#print axioms sinkhorn_divisor_osc_summable
 
 end TensorEngine.SinkhornSensitivity

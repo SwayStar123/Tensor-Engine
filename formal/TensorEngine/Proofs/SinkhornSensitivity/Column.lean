@@ -1,7 +1,10 @@
 import TensorEngine.Proofs.SinkhornSensitivity.Executed
 import TensorEngine.Proofs.StreamMix
 
+
 open scoped BigOperators
+/-! Bounds for the initial executed Sinkhorn column divisor. -/
+
 namespace TensorEngine.SinkhornSensitivity
 variable {n : ℕ}
 
@@ -64,5 +67,4 @@ theorem sinkhorn_initial_divisor_osc (hn : 1 ≤ n) (ε H : ℝ)
     have hd : Real.log dj - Real.log dl ≤ 2 * H := sub_le_iff_le_add.mpr hlog
     simpa [dj, dl] using hd
 
-#print axioms sinkhorn_initial_divisor_osc
 end TensorEngine.SinkhornSensitivity

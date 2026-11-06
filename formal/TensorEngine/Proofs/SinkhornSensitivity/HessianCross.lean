@@ -1,6 +1,7 @@
-import TensorEngine.Proofs.SinkhornSensitivity.Iterates2
+import TensorEngine.Proofs.SinkhornSensitivity.Iterates
+import TensorEngine.Proofs.SinkhornSensitivity.SweepHessian
+import TensorEngine.Proofs.SinkhornSensitivity.Uniform
 import TensorEngine.Proofs.SinkhornSensitivity.HessianBlock
-
 /-! The cross estimate between a new row potential and an old column potential. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -94,6 +95,5 @@ theorem potDeriv_cross [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε)
       add_le_add (add_le_add havg (hforce i)) (hB1 s i j)
     _ = sinkSecondSpan ε H := by rw [sinkSecondSpan]; ring
 
-#print axioms potDeriv_cross
 
 end TensorEngine.SinkhornSensitivity

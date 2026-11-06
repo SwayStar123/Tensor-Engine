@@ -2,7 +2,6 @@ import TensorEngine.Proofs.SinkhornSensitivity.Executed
 import TensorEngine.Proofs.SinkhornSensitivity.SweepJacobian
 import TensorEngine.Proofs.SinkhornSensitivity.BlockForced
 import TensorEngine.Proofs.SinkhornSensitivity.Segment
-
 /-! Coordinate readout bounds for one executed Sinkhorn sweep. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -133,6 +132,5 @@ theorem readout_bound [Nonempty (Fin n)] (ε : ℝ) (B : Fin n → Fin n → ℝ
     have hy1 : y 1 j = z.2 j := congrArg (fun w : State n => w.2 j) hxy
     simpa only [g, hg0, sub_zero, hxy, hy1] using hm
 
-#print axioms readout_bound
 
 end TensorEngine.SinkhornSensitivity

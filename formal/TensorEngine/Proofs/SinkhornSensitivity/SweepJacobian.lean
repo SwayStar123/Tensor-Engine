@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.SinkhornSensitivity.SweepDeriv
 import TensorEngine.Proofs.SinkhornSensitivity.Potential
-
 /-! The componentwise Jacobian of one potential sweep. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -222,8 +221,5 @@ theorem sweep_state_osc [Nonempty (Fin n)] (ε : ℝ) (hε : 0 ≤ ε) (t : ℝ)
   · simpa only [mul_zero, Finset.sum_const_zero, add_zero] using H.1
   · simpa only [mul_zero, Finset.sum_const_zero, add_zero, neg_zero] using H.2.1
 
-#print axioms colWeights_conditional
-#print axioms sweep_hasDerivAt
-#print axioms sweep_state_osc
 
 end TensorEngine.SinkhornSensitivity

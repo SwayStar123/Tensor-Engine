@@ -1,7 +1,6 @@
 import TensorEngine.Proofs.SinkhornSensitivity.HessianBase
 import TensorEngine.Proofs.SinkhornSensitivity.HessianStep
 import TensorEngine.Proofs.SinkhornSensitivity.HessianCross
-
 /-! Uniform second-derivative bounds for all executed Sinkhorn potential iterates. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -101,6 +100,5 @@ theorem potDeriv_second_uniform [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε)
   exact ⟨v, v', by simpa [Bs] using hvx, by simpa [Bs] using hvy,
     by simpa [Bs] using hvx', by simpa [Bs] using hvy', hvosc, hdiff⟩
 
-#print axioms potDeriv_second_uniform
 
 end TensorEngine.SinkhornSensitivity

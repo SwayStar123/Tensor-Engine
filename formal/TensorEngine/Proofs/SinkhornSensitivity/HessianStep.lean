@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.SinkhornSensitivity.HessianRow
 import TensorEngine.Proofs.SinkhornSensitivity.HessianCol
-
 /-! A uniform second-derivative estimate for one complete Sinkhorn sweep. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -140,6 +139,5 @@ theorem potDeriv_second_step [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε)
       (by rw [sinkSecondForce]; positivity) hfx hfy
     simpa [v', x2, y2] using havg.1
 
-#print axioms potDeriv_second_step
 
 end TensorEngine.SinkhornSensitivity

@@ -3,7 +3,9 @@ import TensorEngine.Proofs.SinkhornSensitivity.FixedRatios
 import TensorEngine.Proofs.SinkhornSensitivity.Interval
 import TensorEngine.Proofs.SinkhornSensitivity.Balanced
 
+
 open scoped BigOperators
+/-! Invariant-interval facts for executed Sinkhorn iterates. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
@@ -201,8 +203,5 @@ theorem interval_convex (zstar : State n) (a b : ℝ) (z z' : State n)
       have h2 := mul_le_mul_of_nonneg_left (hz.2 j).2 hs0
       nlinarith
 
-#print axioms fixedStar_ratio
-#print axioms executed_interval
-#print axioms interval_convex
 
 end TensorEngine.SinkhornSensitivity

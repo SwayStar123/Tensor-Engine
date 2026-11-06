@@ -1,5 +1,5 @@
-/- Derivative formulae for one executed Sinkhorn sweep. -/
 import TensorEngine.Proofs.SinkhornSensitivity.LogSumExp
+/-! Derivative formulae for one executed Sinkhorn sweep. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
@@ -162,9 +162,5 @@ theorem colPot_hasDerivAt [Nonempty (Fin n)] (ε : ℝ) (hε : 0 ≤ ε) (t : �
     intro i _
     ring
 
-#print axioms rowWeights_facts
-#print axioms colWeights_facts
-#print axioms rowPot_hasDerivAt
-#print axioms colPot_hasDerivAt
 
 end TensorEngine.SinkhornSensitivity

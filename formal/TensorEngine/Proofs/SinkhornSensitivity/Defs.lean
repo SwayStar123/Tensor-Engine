@@ -1,6 +1,5 @@
-/- Signed potentials of the executed Sinkhorn (`Ops.sinkhorn`, gpt-6-pro p19 §3.2): a state z = (x, y) stands for the
-   matrix exp (B i j - x i + y j), with B the log of the softmax-plus-eps input. -/
 import TensorEngine.OpsReal.Sinkhorn
+/-! Signed potentials of the executed Sinkhorn (`Ops.sinkhorn`, gpt-6-pro p19 §3.2): a state z = (x, y) stands for the matrix exp (B i j - x i + y j), with B the log of the softmax-plus-eps input. -/
 
 namespace TensorEngine.SinkhornSensitivity
 

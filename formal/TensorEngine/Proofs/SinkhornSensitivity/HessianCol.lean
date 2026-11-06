@@ -1,6 +1,7 @@
-import TensorEngine.Proofs.SinkhornSensitivity.Iterates2
+import TensorEngine.Proofs.SinkhornSensitivity.Iterates
+import TensorEngine.Proofs.SinkhornSensitivity.SweepHessian
+import TensorEngine.Proofs.SinkhornSensitivity.Uniform
 import TensorEngine.Proofs.SinkhornSensitivity.HessianBlock
-
 /-! The column half of the second-derivative estimate for potential iterates. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -109,6 +110,5 @@ theorem potDeriv_second_col [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε) (hε
     · rw [heq]
       ring
 
-#print axioms potDeriv_second_col
 
 end TensorEngine.SinkhornSensitivity

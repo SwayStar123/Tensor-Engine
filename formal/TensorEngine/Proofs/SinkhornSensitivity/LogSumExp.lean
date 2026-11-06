@@ -1,9 +1,11 @@
 import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 import Mathlib.Analysis.Real.Sqrt
 
+
 /- Derivatives and quantitative bounds for finite log-sum-exp expressions. -/
 import TensorEngine.Proofs.SinkhornSensitivity.Defs
 import TensorEngine.OpsReal.SinkhornFacts
+/-! Derivative and variance estimates for log-sum-exp. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
@@ -196,26 +198,6 @@ theorem variance_le_osc_sq (p a : ι → ℝ) (d : ℝ) (hp0 : ∀ l, 0 ≤ p l)
     rw [hid]
     exact (sub_le_self _ (sq_nonneg _)).trans hsquares
 
-/-- A weighted mean differs from every entry by at most the oscillation. -/
-theorem mean_sub_le_osc (p a : ι → ℝ) (d : ℝ) (hp0 : ∀ l, 0 ≤ p l)
-    (hp1 : ∑ l, p l = 1) (ha : ∀ l m, |a l - a m| ≤ d) :
-    ∀ m, |∑ l, p l * a l - a m| ≤ d := by
-  intro m
-  have hid : ∑ l, p l * a l - a m = ∑ l, p l * (a l - a m) := by
-    rw [show (∑ l, p l * (a l - a m)) = ∑ l, (p l * a l - p l * a m) by
-      apply Finset.sum_congr rfl
-      intro l _
-      ring]
-    rw [Finset.sum_sub_distrib, ← Finset.sum_mul, hp1]
-    ring
-  rw [hid]
-  calc
-    |∑ l, p l * (a l - a m)| ≤ ∑ l, |p l * (a l - a m)| := Finset.abs_sum_le_sum_abs _ _
-    _ ≤ ∑ l, p l * d := Finset.sum_le_sum fun l _ => by
-      rw [abs_mul, abs_of_nonneg (hp0 l)]
-      exact mul_le_mul_of_nonneg_left (ha l m) (hp0 l)
-    _ = d := by rw [← Finset.sum_mul, hp1, one_mul]
-
 /-- Along an affine line, every log softmax-plus-floor entry has controlled first two derivatives. -/
 theorem logInput_line {n : ℕ} (ε e : ℝ) (hε : 0 ≤ ε)
     (Z E : Fin n → Fin n → ℝ) (hE : ∀ i j, |E i j| ≤ e) (i j : Fin n) :
@@ -322,12 +304,22 @@ theorem logInput_line {n : ℕ} (ε e : ℝ) (hε : 0 ≤ ε)
     rw [abs_le]
     constructor <;> nlinarith
 
-#print axioms lseWeights_prob
-#print axioms lse_hasDerivAt
-#print axioms lse_mean_hasDerivAt
-#print axioms variance_le_osc_sq
-#print axioms mean_sub_le_osc
-#print axioms logInput_line
+
+
+
+/-- Choose the controlled derivatives of every log-input entry simultaneously. -/
+theorem logInput_line_choice {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε)
+    (Z E : Fin n → Fin n → ℝ) (hE : ∀ i j, |E i j| ≤ 1) :
+    ∃ B1 B2 : ℝ → Fin n → Fin n → ℝ, ∀ t i j,
+      HasDerivAt (fun s => logInput ε (fun a b => Z a b + s * E a b) i j) (B1 t i j) t ∧
+      HasDerivAt (fun s => B1 s i j) (B2 t i j) t ∧
+      |B1 t i j| ≤ 2 ∧ |B2 t i j| ≤ 2 := by
+  classical
+  have hline (i j : Fin n) := logInput_line ε 1 hε Z E hE i j
+  choose b1 b2 hb using hline
+  refine ⟨fun t i j => b1 i j t, fun t i j => b2 i j t, ?_⟩
+  intro t i j
+  simpa using hb i j t
 
 end TensorEngine.SinkhornSensitivity
 

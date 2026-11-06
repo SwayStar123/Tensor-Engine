@@ -4,6 +4,7 @@ import TensorEngine.Proofs.SinkhornSensitivity.SweepJacobian
 import TensorEngine.Proofs.SinkhornSensitivity.BlockOsc
 import TensorEngine.Proofs.SinkhornSensitivity.Segment
 import TensorEngine.Proofs.SinkhornSensitivity.Constants
+/-! Contraction estimates for executed Sinkhorn sweeps. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
@@ -58,7 +59,7 @@ theorem sweep_contract (hn : 1 ≤ n) (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
   let A := ε / (h + ε)
   let τ := sinkTau H
   have hi : Nonempty (Fin n) := ⟨⟨0, hn⟩⟩
-  letI : Nonempty (Fin n) := hi
+  haveI : Nonempty (Fin n) := hi
   have hH : 0 ≤ H := by
     have hz := hZ ⟨0, hn⟩ ⟨0, hn⟩
     exact le_trans (abs_nonneg _) hz
@@ -235,7 +236,5 @@ theorem pot_contract (hn : 1 ≤ n) (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
     (sinkD ε H * sinkQ ε H ^ (k + 1)) (sinkD ε H * sinkQ ε H ^ k) hnext hneg
   convert ht using 1 <;> simp [pow_succ] <;> ring
 
-#print axioms sweep_contract
-#print axioms pot_contract
 
 end TensorEngine.SinkhornSensitivity

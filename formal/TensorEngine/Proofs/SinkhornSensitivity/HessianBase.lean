@@ -1,5 +1,5 @@
-/- The second derivative of the initial Sinkhorn potential derivative. -/
 import TensorEngine.Proofs.SinkhornSensitivity.Iterates
+/-! The second derivative of the initial Sinkhorn potential derivative. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
@@ -104,6 +104,5 @@ theorem potDeriv_zero_second [Nonempty (Fin n)] (ε : ℝ) (hε : 0 ≤ ε)
         nlinarith [sq_nonneg (2 - |N j / D j|), abs_nonneg (N j / D j)]
       _ = 10 := by norm_num
 
-#print axioms potDeriv_zero_second
 
 end TensorEngine.SinkhornSensitivity

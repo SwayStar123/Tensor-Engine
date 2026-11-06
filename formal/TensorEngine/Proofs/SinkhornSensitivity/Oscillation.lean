@@ -1,6 +1,5 @@
 import Mathlib
 import TensorEngine.Proofs.SinkhornSensitivity.Defs
-
 /-! Abstract total-variation estimates used by the Sinkhorn sensitivity proof. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -24,7 +23,7 @@ private lemma expectation_tv {κ : Type*} [Fintype κ] (p q : κ → ℝ) (t D :
     |∑ j, p j * v j - ∑ j, q j * v j| ≤ t * D := by
   classical
   by_cases hκ : Nonempty κ
-  · letI : Nonempty κ := hκ
+  · haveI : Nonempty κ := hκ
     obtain ⟨l, -, hl⟩ := Finset.exists_min_image Finset.univ v Finset.univ_nonempty
     have hD : 0 ≤ D := le_trans (abs_nonneg (v l - v l)) (hv l l)
     let w := fun j ↦ v j - v l
@@ -189,9 +188,5 @@ theorem dobrushin_osc {ι κ : Type*} [Fintype ι] [Fintype κ]
   exact expectation_tv _ _ τ D (hP0 i) (hP0 k) (hP1 i) (hP1 k) (htv i k) v hv
 
 
-#print axioms crossRatio_tv
-#print axioms rowConditional_tv
-#print axioms colConditional_tv
-#print axioms dobrushin_osc
 
 end TensorEngine.SinkhornSensitivity

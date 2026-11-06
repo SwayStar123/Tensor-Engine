@@ -1,6 +1,6 @@
-/- Abstract mean-value and oscillation lemmas used by the Sinkhorn sensitivity proof. -/
 import TensorEngine.Proofs.SinkhornSensitivity.Defs
 import Mathlib.Analysis.Calculus.MeanValue
+/-! Abstract mean-value and oscillation lemmas used by the Sinkhorn sensitivity proof. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
@@ -55,8 +55,5 @@ theorem oscLe_of_pairs (z z' : State n) (d : ℝ) :
     rw [← helim, ← helim]
     exact h a b
 
-#print axioms pair_mvt
-#print axioms coord_mvt
-#print axioms oscLe_of_pairs
 
 end TensorEngine.SinkhornSensitivity

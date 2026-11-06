@@ -2,6 +2,7 @@ import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 import Mathlib.Analysis.Calculus.LocalExtr.Basic
 import Mathlib.Topology.MetricSpace.Bounded
 import Mathlib.Tactic
+/-! Balanced scaling for the Sinkhorn fixed point. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
@@ -238,6 +239,5 @@ theorem balanced_scaling {n : ℕ} (hn : 1 ≤ n) (A : Fin n → Fin n → ℝ)
     dsimp [q]
     field_simp [hc.ne', (sum_pos A hA x j).ne']
 
-#print axioms balanced_scaling
 
 end TensorEngine.SinkhornSensitivity

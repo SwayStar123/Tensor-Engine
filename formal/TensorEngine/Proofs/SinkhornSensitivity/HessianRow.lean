@@ -1,6 +1,7 @@
-import TensorEngine.Proofs.SinkhornSensitivity.Iterates2
+import TensorEngine.Proofs.SinkhornSensitivity.Iterates
+import TensorEngine.Proofs.SinkhornSensitivity.SweepHessian
+import TensorEngine.Proofs.SinkhornSensitivity.Uniform
 import TensorEngine.Proofs.SinkhornSensitivity.HessianBlock
-
 /-! The row half of the second-derivative estimate for potential iteration. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -123,6 +124,5 @@ theorem potDeriv_second_row [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε)
     have hd' := hderiv i
     simpa [potDeriv, z, X, α, P, fx, add_assoc, heq] using hd'
 
-#print axioms potDeriv_second_row
 
 end TensorEngine.SinkhornSensitivity

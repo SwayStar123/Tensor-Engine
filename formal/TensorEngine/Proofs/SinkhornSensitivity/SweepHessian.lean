@@ -1,5 +1,5 @@
-/- Second derivatives and variance bounds for one Sinkhorn sweep. -/
 import TensorEngine.Proofs.SinkhornSensitivity.SweepDeriv
+/-! Second derivatives and variance bounds for one Sinkhorn sweep. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
@@ -133,7 +133,5 @@ theorem colPot_second [Nonempty (Fin n)] (ε : ℝ) (hε : 0 ≤ ε) (t d : ℝ)
     rw [haeq]
     ring
 
-#print axioms rowPot_second
-#print axioms colPot_second
 
 end TensorEngine.SinkhornSensitivity

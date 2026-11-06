@@ -1,28 +1,10 @@
-/- Epsilon-independent constants for column-sum sensitivity. -/
 import TensorEngine.Proofs.SinkhornSensitivity.Main
 import TensorEngine.Proofs.SinkhornSensitivity.Uniform
+/-! Epsilon-independent constants for column-sum sensitivity. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
 open scoped BigOperators
-
-/-- Uniform upper bound for the second-derivative span. -/
-noncomputable def sinkSpanBar (H : ℝ) : ℝ :=
-  4 + 8 / (2 / (sinkR (H + 1) + 1) ^ 5)
-
-/-- Uniform upper bound for the second-derivative forcing. -/
-noncomputable def sinkForceBar (H : ℝ) : ℝ := 2 + sinkSpanBar H ^ 2 / 4
-
-/-- Uniform upper bound for the second-potential oscillation. -/
-noncomputable def sinkVBar (H : ℝ) : ℝ :=
-  4 * sinkForceBar H / (2 / (sinkR (H + 1) + 1) ^ 5)
-
-/-- Epsilon-independent prefactor for column sensitivity. -/
-noncomputable def sinkC1Bar (H : ℝ) : ℝ :=
-  max (2 * sinkR H)
-    ((2 * Real.log (sinkR (H + 1) * (sinkR (H + 1) + 2)) +
-      (sinkVBar H + 2 * sinkForceBar H) / 2) *
-      (4 * sinkR H * (sinkR H + 2)))
 
 /-- The epsilon-dependent sensitivity prefactor is uniformly bounded. -/
 theorem sinkC1_le_bar {ε H : ℝ} (hH : 0 ≤ H) (hε : 0 < ε) (hε2 : ε ≤ 1 / 2) :
@@ -115,7 +97,5 @@ theorem sinkhorn_column_sensitivity_uniform :
   exact mul_le_mul (mul_le_mul_of_nonneg_left hc hε.le) hpow
     (pow_nonneg hleft _) (mul_nonneg hε.le hC0)
 
-#print axioms sinkC1_le_bar
-#print axioms sinkhorn_column_sensitivity_uniform
 
 end TensorEngine.SinkhornSensitivity

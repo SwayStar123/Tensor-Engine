@@ -1,7 +1,7 @@
-/- The one-column-normalisation case of Sinkhorn column-sum sensitivity. -/
 import TensorEngine.Proofs.SinkhornSensitivity.LogSumExp
 import TensorEngine.Proofs.SinkhornSensitivity.FixedRatios
 import TensorEngine.Proofs.SinkhornSensitivity.Constants
+/-! The one-column-normalisation case of Sinkhorn column-sum sensitivity. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
@@ -82,6 +82,5 @@ theorem sinkhorn_one_column_sensitivity (hn : 1 ≤ n) (hε0 : 0 < ε) (hε1 : �
     _ = 2 * ε * (S 0 / (S 0 + ε) ^ 2) := by ring
     _ ≤ 2 * ε * sinkR H := mul_le_mul_of_nonneg_left hratio (by positivity)
 
-#print axioms sinkhorn_one_column_sensitivity
 
 end TensorEngine.SinkhornSensitivity

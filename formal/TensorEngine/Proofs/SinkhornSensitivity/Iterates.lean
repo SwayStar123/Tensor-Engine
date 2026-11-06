@@ -1,4 +1,3 @@
-/- First derivatives of the executed Sinkhorn potentials. -/
 import TensorEngine.Proofs.SinkhornSensitivity.Executed
 import TensorEngine.Proofs.SinkhornSensitivity.Conditional
 import TensorEngine.Proofs.SinkhornSensitivity.SweepJacobian
@@ -8,6 +7,7 @@ import TensorEngine.Proofs.SinkhornSensitivity.LogSumExp
 import TensorEngine.Proofs.SinkhornSensitivity.Constants
 import TensorEngine.Proofs.SinkhornSensitivity.Scalar
 import TensorEngine.Proofs.SinkhornSensitivity.SweepDeriv
+/-! First derivatives of the executed Sinkhorn potentials. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
@@ -81,7 +81,6 @@ theorem pot_hasDerivAt [Nonempty (Fin n)] (ε : ℝ) (hε : 0 ≤ ε)
           (B1 s) vx v.2 (hB s) hx hk.2 j
         simpa [pot, Function.iterate_succ_apply', sweep, potDeriv, z, v, vx] using hy
 
-#print axioms pot_hasDerivAt
 
 /-- The derivatives of every potential iterate have uniformly bounded oscillation. -/
 theorem potDeriv_osc [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε) (hε1 : ε < 1)
@@ -292,7 +291,7 @@ theorem sinkhorn_log_sensitivity (hn : 1 ≤ n) (ε H : ℝ) (hε0 : 0 < ε)
   let k := K - 1
   have hK' : K = k + 1 := by omega
   let v := potDeriv ε B D k 0
-  letI : Nonempty (Fin n) := ⟨i⟩
+  haveI : Nonempty (Fin n) := ⟨i⟩
   have hp := pot_hasDerivAt ε hε0.le B D hBd k 0
   have ho := potDeriv_osc ε H hε0 hε1 Z E hE D hBd hDb 0 (by simpa using hZ) k
   let d := D 0 i j - v.1 i + v.2 j
@@ -315,7 +314,5 @@ theorem sinkhorn_log_sensitivity (hn : 1 ≤ n) (ε H : ℝ) (hε0 : 0 < ε)
               ((potDeriv ε B D k 0).2 j - (potDeriv ε B D k 0).1 i) using 1 <;> ring
       _ ≤ 2 + 8 / sinkGap ε H := add_le_add (hDb 0 i j) hov
 
-#print axioms potDeriv_osc
-#print axioms sinkhorn_log_sensitivity
 
 end TensorEngine.SinkhornSensitivity

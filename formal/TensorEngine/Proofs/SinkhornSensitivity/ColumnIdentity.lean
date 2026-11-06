@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.SinkhornSensitivity.SweepJacobian
-
 /-! Column-sum identities and an elementary exponential estimate. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -79,7 +78,5 @@ theorem exp_sub_one_le (g m : ℝ) (hm0 : 0 < m) (hm1 : m ≤ 1)
         nlinarith
 
 
-#print axioms column_sum_readout
-#print axioms exp_sub_one_le
 
 end TensorEngine.SinkhornSensitivity

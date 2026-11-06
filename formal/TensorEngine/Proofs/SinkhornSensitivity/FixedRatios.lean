@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.SinkhornSensitivity.Defs
 import TensorEngine.Proofs.StreamMix
+/-! Ratio bounds for the balanced Sinkhorn fixed point. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
@@ -197,11 +198,6 @@ theorem softmax_col_floor {n : ℕ} (hn : 1 ≤ n) (ε H : ℝ) (Z : Fin n → F
   rw [div_le_iff₀ (Real.exp_pos _)]
   nlinarith
 
-#print axioms fixed_q_ratio
-#print axioms fixed_p_ratio
-#print axioms fixed_regauge
-#print axioms fixed_q_bounds
-#print axioms softmax_col_floor
 
 end TensorEngine.SinkhornSensitivity
 

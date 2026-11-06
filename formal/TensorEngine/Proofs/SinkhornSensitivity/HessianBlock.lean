@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.SinkhornSensitivity.SweepJacobian
-
 /-! Algebraic block form of the weighted derivative expressions. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -175,9 +174,5 @@ theorem block_weights_facts [Nonempty (Fin n)] (ε : ℝ) (hε : 0 ≤ ε)
     · exact div_nonneg hε (by linarith [ys j])
     · exact (div_le_one (by linarith [ys j])).2 (by linarith [ys j])
 
-#print axioms row_expr_block
-#print axioms col_expr_block
-#print axioms weighted_abs_le
-#print axioms block_weights_facts
 
 end TensorEngine.SinkhornSensitivity

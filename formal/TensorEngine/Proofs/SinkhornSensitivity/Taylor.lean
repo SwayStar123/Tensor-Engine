@@ -4,7 +4,6 @@ import TensorEngine.Proofs.SinkhornSensitivity.Contraction
 import TensorEngine.Proofs.SinkhornSensitivity.Readout
 import TensorEngine.Proofs.SinkhornSensitivity.Iterates
 import TensorEngine.Proofs.SinkhornSensitivity.Uniform
-
 /-! Taylor interpolation bound for column-sum sensitivity. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -157,6 +156,5 @@ theorem column_sensitivity_taylor (hn : 1 ≤ n) (hε0 : 0 < ε) (hε1 : ε < 1)
           (abs_nonneg _) (mul_nonneg hε0.le (one_div_nonneg.mpr (by linarith [hf.1])))
     _ = ε / (sinkFloor ε H + ε) * (2 * sinkD ε H1 + M / 2) * T := by ring
 
-#print axioms column_sensitivity_taylor
 
 end TensorEngine.SinkhornSensitivity

@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.SinkhornSensitivity.BlockOsc
-
 /-! Forced estimates for the two-block Jacobian. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -210,9 +209,6 @@ theorem forced_avg {n : ℕ} (d e : ℝ) (P Q : Fin n → Fin n → ℝ)
       (bx i - vx i) + fx i by dsimp [bx]; ring]
     exact le_trans (abs_add_le _ _) (add_le_add hb (hfx i))
 
-#print axioms block_avg
-#print axioms block_forced_osc
-#print axioms forced_avg
 
 end TensorEngine.SinkhornSensitivity
 

@@ -2,7 +2,6 @@ import TensorEngine.Proofs.SinkhornSensitivity.ColumnIdentity
 import TensorEngine.Proofs.SinkhornSensitivity.Contraction
 import TensorEngine.Proofs.SinkhornSensitivity.Readout
 import TensorEngine.Proofs.SinkhornSensitivity.Uniform
-
 /-! Column-value error for the executed Sinkhorn operation. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -71,6 +70,5 @@ theorem sinkhorn_column_value (hn : 1 ≤ n) (hε0 : 0 < ε) (hε1 : ε < 1)
       simp
       ring
 
-#print axioms sinkhorn_column_value
 
 end TensorEngine.SinkhornSensitivity

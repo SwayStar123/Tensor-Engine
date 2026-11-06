@@ -1,71 +1,11 @@
-/- Scalar estimates and the post-row floor bridge for Sinkhorn sensitivity. -/
 import Mathlib.Analysis.Calculus.Taylor
 import TensorEngine.Proofs.SinkhornSensitivity.Defs
 import TensorEngine.Proofs.StreamMix
+/-! Scalar estimates and the post-row floor bridge for Sinkhorn sensitivity. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
 open Set
-
-/-- A stable affine recurrence stays below its fixed point. -/
-theorem affine_recurrence (e : ℕ → ℝ) (q c : ℝ) (hq0 : 0 ≤ q) (hq1 : q < 1)
-    (hc : 0 ≤ c) (h0 : e 0 ≤ c / (1 - q))
-    (hstep : ∀ k, e (k + 1) ≤ q * e k + c) : ∀ k, e k ≤ c / (1 - q) := by
-  intro k
-  induction k with
-  | zero => exact h0
-  | succ k ih =>
-      calc
-        e (k + 1) ≤ q * e k + c := hstep k
-        _ ≤ q * (c / (1 - q)) + c := by gcongr
-        _ = c / (1 - q) := by
-          field_simp [ne_of_gt (sub_pos.mpr hq1)]
-          ring
-
-/-- An affine recurrence with geometrically decaying forcing has the explicit bound. -/
-theorem geometric_recurrence (e : ℕ → ℝ) (q c : ℝ) (hq0 : 0 ≤ q) (hc : 0 ≤ c)
-    (hstep : ∀ k, e (k + 1) ≤ q * e k + c * q ^ k) :
-    ∀ k, e k ≤ e 0 * q ^ k + c * k * q ^ (k - 1) := by
-  intro k
-  induction k with
-  | zero => simp
-  | succ k ih =>
-      calc
-        e (k + 1) ≤ q * e k + c * q ^ k := hstep k
-        _ ≤ q * (e 0 * q ^ k + c * k * q ^ (k - 1)) + c * q ^ k := by gcongr
-        _ = e 0 * q ^ (k + 1) + c * (k + 1) * q ^ ((k + 1) - 1) := by
-          rcases k with _ | k
-          · simp [mul_comm]
-          · simp only [Nat.cast_add, Nat.cast_one, Nat.succ_sub_one, pow_succ]
-            ring
-        _ = e 0 * q ^ (k + 1) + c * (↑(k + 1) : ℝ) * q ^ ((k + 1) - 1) := by
-          norm_num
-
-/-- A polynomial prefactor can be absorbed by a slightly larger geometric rate. -/
-theorem polynomial_absorption (q δ : ℝ) (hδ0 : 0 < δ) (hq0 : 0 ≤ q) :
-    ∀ k : ℕ, k * q ^ (k - 1) ≤ 2 / δ * (q + δ / 2) ^ k := by
-  have hd : 0 < δ / 2 := by positivity
-  have hqr : q ≤ q + δ / 2 := by linarith
-  have hmain : ∀ k : ℕ, (k : ℝ) * q ^ (k - 1) * (δ / 2) ≤ (q + δ / 2) ^ k := by
-    intro k
-    induction k with
-    | zero => simp
-    | succ k ih =>
-        rcases k with _ | k
-        · simp; linarith
-        · have hp : q ^ (k + 1) ≤ (q + δ / 2) ^ (k + 1) := pow_le_pow_left₀ hq0 hqr _
-          calc
-            ((k + 2 : ℕ) : ℝ) * q ^ (k + 1) * (δ / 2) =
-                q * (((k + 1 : ℕ) : ℝ) * q ^ k * (δ / 2)) + (δ / 2) * q ^ (k + 1) := by push_cast; ring
-            _ ≤ q * (q + δ / 2) ^ (k + 1) + (δ / 2) * (q + δ / 2) ^ (k + 1) := by
-              gcongr
-              simpa using ih
-            _ = (q + δ / 2) ^ (k + 2) := by ring
-  intro k
-  have hm := hmain k
-  calc
-    (k : ℝ) * q ^ (k - 1) = (2 / δ) * (((k : ℝ) * q ^ (k - 1)) * (δ / 2)) := by field_simp
-    _ ≤ (2 / δ) * (q + δ / 2) ^ k := by gcongr
 
 /-- The square root of `1 - δ` lies below its elementary affine majorant. -/
 theorem sqrt_one_sub_le (δ : ℝ) (h0 : 0 ≤ δ) (h1 : δ ≤ 1) :
@@ -231,12 +171,5 @@ theorem sinkhorn_rows_floor {n : ℕ} (iters : ℕ) (ε H : ℝ) (Z : Fin n → 
         field_simp
         nlinarith [Real.exp_pos (8 * H)]
 
-#print axioms affine_recurrence
-#print axioms geometric_recurrence
-#print axioms polynomial_absorption
-#print axioms sqrt_one_sub_le
-#print axioms deriv_le_of_taylor
-#print axioms rows_floor_bridge
-#print axioms sinkhorn_rows_floor
 
 end TensorEngine.SinkhornSensitivity

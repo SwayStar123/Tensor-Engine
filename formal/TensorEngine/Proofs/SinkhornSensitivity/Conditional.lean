@@ -1,7 +1,6 @@
 import TensorEngine.Proofs.SinkhornSensitivity.Oscillation
 import TensorEngine.Proofs.SinkhornSensitivity.Potential
 import TensorEngine.Proofs.StreamMix
-
 /-! Cross ratios and conditional total-variation bounds for potential states. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -90,46 +89,5 @@ theorem state_row_tv (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
             (scaled (logInput ε Z) z i l * scaled (logInput ε Z) z k j) *
               (Real.exp (logInput ε Z i l) * Real.exp (logInput ε Z k j)) := by ring
     · exact hc
-
-/-- Every potential state's column conditionals obey the input TV bound. -/
-theorem state_col_tv (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
-    (hn : 1 ≤ n) (hε : 0 ≤ ε) (hZ : ∀ i j, |Z i j| ≤ H) (z : State n) :
-    let B := logInput ε Z
-    let R := Real.exp (2 * H)
-    let X := scaled B z
-    ∀ j k, ∑ i, max (X i j / ∑ l, X l j - X i k / ∑ l, X l k) 0 ≤
-      (R - 1) / (R + 1) := by
-  dsimp only
-  apply colConditional_tv
-  · intro i j
-    exact Real.exp_pos _
-  · have i : Fin n := ⟨0, hn⟩
-    have hH : 0 ≤ H := (abs_nonneg (Z i i)).trans (hZ i i)
-    exact Real.one_le_exp (by linarith)
-  · intro i k j l
-    have hcancel := scaled_cross_ratio (logInput ε Z) z i k j l
-    have hbase := logInput_cross_ratio ε H Z hn hε hZ i k j l
-    have hc : 0 < Real.exp (logInput ε Z i l) * Real.exp (logInput ε Z k j) :=
-      mul_pos (Real.exp_pos _) (Real.exp_pos _)
-    apply le_of_mul_le_mul_right
-    · calc
-      scaled (logInput ε Z) z i j * scaled (logInput ε Z) z k l *
-          (Real.exp (logInput ε Z i l) * Real.exp (logInput ε Z k j)) =
-          scaled (logInput ε Z) z i l * scaled (logInput ε Z) z k j *
-            (Real.exp (logInput ε Z i j) * Real.exp (logInput ε Z k l)) := hcancel
-      _ ≤ scaled (logInput ε Z) z i l * scaled (logInput ε Z) z k j *
-            (Real.exp (2 * H) ^ 2 *
-              (Real.exp (logInput ε Z i l) * Real.exp (logInput ε Z k j))) :=
-        mul_le_mul_of_nonneg_left hbase
-          (mul_nonneg (Real.exp_pos _).le (Real.exp_pos _).le)
-      _ = Real.exp (2 * H) ^ 2 *
-            (scaled (logInput ε Z) z i l * scaled (logInput ε Z) z k j) *
-              (Real.exp (logInput ε Z i l) * Real.exp (logInput ε Z k j)) := by ring
-    · exact hc
-
-#print axioms scaled_cross_ratio
-#print axioms logInput_cross_ratio
-#print axioms state_row_tv
-#print axioms state_col_tv
 
 end TensorEngine.SinkhornSensitivity

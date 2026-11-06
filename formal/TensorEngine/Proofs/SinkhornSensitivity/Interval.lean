@@ -1,8 +1,10 @@
 import TensorEngine.Proofs.SinkhornSensitivity.Defs
 import TensorEngine.Proofs.SinkhornSensitivity.Potential
 
+
 open scoped BigOperators
 open Finset
+/-! Invariant order intervals for Sinkhorn potentials. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
@@ -184,9 +186,5 @@ theorem interval_entry_bounds (hn : 1 ≤ n) (ε : ℝ) (_hε1 : ε < 1)
       _ ≤ Real.exp D * ((1 - ε) * R ^ 2 / n) := mul_le_mul_of_nonneg_left huppstar (Real.exp_pos _).le
       _ = (1 - ε) * Real.exp D * R ^ 2 / n := by ring
 
-#print axioms initial_interval
-#print axioms interval_entries
-#print axioms interval_marginals
-#print axioms interval_entry_bounds
 
 end TensorEngine.SinkhornSensitivity

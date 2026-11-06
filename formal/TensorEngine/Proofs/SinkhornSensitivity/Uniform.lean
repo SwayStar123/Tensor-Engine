@@ -1,6 +1,6 @@
-/- Uniform estimates for the constants used in Sinkhorn sensitivity. -/
 import TensorEngine.Proofs.SinkhornSensitivity.Constants
 import Mathlib
+/-! Uniform estimates for the constants used in Sinkhorn sensitivity. -/
 
 namespace TensorEngine.SinkhornSensitivity
 
@@ -161,23 +161,5 @@ theorem sinkGap_ge {ε H : ℝ} (hH : 0 ≤ H) (hε : 0 < ε) (hε2 : ε ≤ 1 /
       _ ≤ (sinkFloor ε H / (sinkFloor ε H + ε)) ^ 2 * (2 / (sinkR H + 1)) :=
         mul_le_mul_of_nonneg_right (by simpa [pow_two] using hs) (by positivity)
   · simpa only [sinkGap, ht.2.2] using hg.2
-
-/-- The uniform gap also gives uniform bounds for the contraction factor. -/
-theorem sinkQ_uniform {ε H : ℝ} (hH : 0 ≤ H) (hε : 0 < ε) (hε2 : ε ≤ 1 / 2) :
-    0 ≤ sinkQ ε H ∧ sinkQ ε H ≤ 1 - 2 / (sinkR H + 1) ^ 5 := by
-  have hg := sinkGap_ge hH hε hε2
-  rw [sinkQ]
-  constructor <;> linarith
-
-#print axioms sinkR_ge_one
-#print axioms sinkTau_bounds
-#print axioms sinkD_le
-#print axioms sinkFloor_ge
-#print axioms sinkGap_ge
-#print axioms sinkQ_uniform
-#print axioms sinkFloor_general
-#print axioms sinkGap_general
-#print axioms sinkQ_general
-#print axioms sinkD_general
 
 end TensorEngine.SinkhornSensitivity
