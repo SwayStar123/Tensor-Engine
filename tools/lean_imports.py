@@ -225,6 +225,21 @@ class External:
                       if ".lake" not in p.relative_to(pkg).parts}
         self._imports: dict[str, list[str]] = {}
         self._closures: dict[str, frozenset[str]] = {}
+        self._core: set[str] | None = None
+
+    @property
+    def core(self) -> set[str]:
+        """The namespaces the toolchain's own `Init`, `Std` and `Lean` sources declare: always imported, so never
+        dead whatever the removed imports declare."""
+        if self._core is None:
+            prefix = subprocess.run(["lean", "--print-prefix"], cwd=FORMAL, check=True, capture_output=True,
+                                    text=True).stdout.strip()
+            sources = Path(prefix) / "src" / "lean"
+            files = [f for root in ("Init", "Std", "Lean") for f in (sources / root).rglob("*.lean")]
+            if not files:
+                raise FileNotFoundError(f"no Lean core sources under {sources}: cannot tell which namespaces are core")
+            self._core = set().union(*(namespaces(f.read_text(encoding="utf-8")) for f in files))
+        return self._core
 
     def imports(self, m: str) -> list[str]:
         if m not in self._imports:
@@ -292,8 +307,7 @@ def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[st
         decl_spaces[m] |= {".".join(parts[:i]) for i in range(1, len(parts))}
 
     def declared(mods, external_mods) -> set[str]:
-        """The namespaces declared by the project modules `mods` (with their imports) and external ones. Lean core's
-        are declared by no module read here, so they are never reported (and never dropped)."""
+        """The namespaces declared by the project modules `mods` (with their imports) and external ones."""
         spaces = set()
         for x in external.closure(external_mods + project_external(mods)):
             spaces |= external.namespaces(x)
@@ -337,9 +351,10 @@ def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[st
             block += [f"import {x}" for x in lost]
             block += [original.get(x, f"import {x}") for x in keep]
             lines[at[0]:at[-1] + 1] = block
-            # an `open` of a namespace only the removed imports declared would be unknown
+            # an `open` of a namespace only the removed imports declare (and core does not) would be unknown
             own_spaces = namespaces(text) | decl_spaces[m]
-            lines = drop_dead_opens(lines, declared(graph[m], own) - declared(keep, own + lost) - own_spaces)
+            dead = declared(graph[m], own) - declared(keep, own + lost) - own_spaces - external.core
+            lines = drop_dead_opens(lines, dead)
             p.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return wrong
 

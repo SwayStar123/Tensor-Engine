@@ -82,6 +82,7 @@ class _FixtureExternal:
         return self._imports.get(module, [])
 
     _namespaces = {"Mathlib.A": {"Ext", "Ext.Sub"}}
+    core: set[str] = set()
 
     def namespaces(self, module):
         return self._namespaces.get(module, set())
@@ -244,6 +245,21 @@ def test_write_drops_open_of_namespace_only_removed_imports_declare(tmp_path: Pa
     lean_imports.check(uses, write=True)
     assert (tmp_path / "A.lean").read_text(encoding="utf-8") == (
         "import Mathlib.A\nimport TensorEngine.B\nopen Rules Ext\ndef a := 1\n")
+
+
+def test_write_keeps_open_of_core_namespace_removed_imports_also_declare(tmp_path: Path, monkeypatch):
+    class Shared(_FixtureExternal):
+        _namespaces = {"Mathlib.A": {"Nat", "List", "Ext"}}
+        core = {"Nat", "List"}
+
+    uses = _fixture(tmp_path, monkeypatch, {
+        "A": "import TensorEngine.B\nimport TensorEngine.C\nopen Nat List Ext Pre\ndef a := 1\n",
+        "B": "def b := 1\n", "C": "import Mathlib.A\nnamespace Pre\ndef c := 1\nend Pre\n",
+    }, [_decl("a", "A", "b"), _decl("b", "B"), _decl("Pre.c", "C")])
+    monkeypatch.setattr(lean_imports, "External", Shared)
+    lean_imports.check(uses, write=True)
+    assert (tmp_path / "A.lean").read_text(encoding="utf-8") == (
+        "import TensorEngine.B\nopen Nat List\ndef a := 1\n")
 
 
 @pytest.mark.parametrize("opens, rewritten", [
