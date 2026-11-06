@@ -42,11 +42,11 @@ Engine: `schedule(transform_rule_data(T, memory_class=m), TrainingScale.weak_for
 | Muon `Orthogonal` | fixed (default) | `undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)` | at b = 2/3 this is the paper's class: lr ~ K^{−1} | fuzzer A10: (B/D)^{1/2}, B^{+0.51}, K^{−0.56} (μ = 0.5) [REPORT.md:241, 302] |
 | | slow | `B D^-1` / `1` (executes and declares β1) | — | — |
 | | hybrid | `ValueError: second_moment_normalised: transform muon has no running second moment` (the constructor `Orthogonal(memory_class="hybrid")` refuses earlier, calculus.py:1317) | — | — |
-| `Dual` spectral / columns / rows | fixed (default) | as Muon fixed (`transform dual ...`) | as Muon | — |
+| `Dual` spectral / columns / rows | fixed (default) | as Muon fixed (`transform dual ...`); task 79: columns / rows `B^(1/2) D^(-1/2)` / `B^(1/2) D^(-1/2)` | as Muon | — |
 | | slow (`memory_class="slow"`) | as Muon slow | — | — |
-| `Dual` sign | fixed | as Muon fixed | as Muon | — |
+| `Dual` sign | fixed | as Muon fixed; task 79: `B^(1/2) D^(-1/2)` / `B^(1/2) D^(-1/2)` | as Muon | — |
 | | slow | `B D^-1` / `1` (executes β1; the β1 check still skips it, M9) | — | — |
-| Lion / sign `Elementwise(damped=False)` | fixed (default) | `undetermined (transform lion fixed-beta ...)` | at b = 2/3: lr ~ K^{−1} | A10: B^{+0.48}, K^{−0.57} |
+| Lion / sign `Elementwise(damped=False)` | fixed (default) | `undetermined (transform lion fixed-beta ...)`; task 79: `B^(1/2) D^(-1/2)` / `B^(1/2) D^(-1/2)` under stated certificates | at b = 2/3: lr ~ K^{−1} | A10: B^{+0.48}, K^{−0.57} |
 | | slow | `B D^-1` / `1` | — | p9 Thm 14: K^{−1} the unique nontrivial exponent at zero force [p9:758-796]; fuzzer −1.002 [REPORT.md:281] |
 | | hybrid | refused (no second moment) | — | — |
 | Adam `Elementwise` | slow / hybrid / fixed | `B^(1/2) D^(-1/2)` / `B^(1/2) D^(-1/2)` (all three) | not an LMO: not covered | fixed 0.50 / −0.53 [REPORT.md:283] |
@@ -80,9 +80,9 @@ filter and unchecked otherwise, as slow Lion's, which tails at β2 (M9).
 |---|---|---|---|
 | M1 | 1 − β1: engine slow B/D vs paper B·D^{−2/3} (const at b = 2/3) | differing assumption | different family and question (§3). In the paper's family a slow clock (α = 1/K, β = c/K) leaves the momentum lag 8Lβη e^{3c/2}/(αμ) = 8cLη e^{3c/2}/μ ~ (L/μ²)·log(1/ε) in the bound [main:1514], so it cannot reach ε → 0 (the noise term 2βηρσ/α = 2cηρσ*(BS)^{−1/2} vanishes for b > 0). In the engine's the paper's clock gives a different trajectory |
 | M2 | lr: paper K^{−1}·log(1/ε) at its clock B·D^{−2/3}; engine K^{−1} only at the slow clock B/D | differing assumption | same power, different clocks. The paper never prescribes a slow EMA; its K^{−1} holds at its own clock because a fixed force saturates the normalised response (p15 (4.7) [p15:437-438]: η ≍ s_B^{−1}K^{−(1−u)} for a fixed nonzero normalised mean; its u = 0 case is K^{−1} at fixed B). The engine's K^{−1} needs the slow clock under weak force (p9 Thm 14); at a faster clock it gives (h1·B/D)^{1/2} (heuristic, §7). The log is the paper's convergence factor |
-| M3 | lr at the paper's own point (α const = fixed memory): paper K^{−1}, engine Undetermined, fuzzer (B/D)^{1/2} | engine gap (A10) + differing assumption | the engine refuses; the heuristic §7 gives K^{−1/2} under weak force, against the paper's fixed-force K^{−1} |
-| M5 | lr·wd = β ~ 1/K vs engine `weight_decay_decoupled` B/D | agree, slow class only | both fix the decay horizon in t (p15 (4.10) [p15:515], p9 (50) [p9:1430]). At the paper's own point (fixed memory, b = 2/3) the engine refuses (A10): an engine gap |
-| M6 | wd: paper 1/η ~ 1/log T; engine slow sign, slow Muon and slow `Dual` `1` | agree up to the log, slow class only | §5; fixed memory refuses (A10), as M5 |
+| M3 | lr at the paper's own point (α const = fixed memory): paper K^{−1}, engine Undetermined (task 79: (B/D)^{1/2} for sign, Lion, `Dual` lines and exact-polar Muon; quintic Muon still Undetermined), fuzzer (B/D)^{1/2} | engine gap (A10) + differing assumption | the engine refused; the heuristic §7 gives K^{−1/2} under weak force, against the paper's fixed-force K^{−1} |
+| M5 | lr·wd = β ~ 1/K vs engine `weight_decay_decoupled` B/D | agree, slow class only | both fix the decay horizon in t (p15 (4.10) [p15:515], p9 (50) [p9:1430]). At the paper's own point (fixed memory, b = 2/3) the engine refused (A10): an engine gap, closed by task 79 except quintic Muon (M3) |
+| M6 | wd: paper 1/η ~ 1/log T; engine slow sign, slow Muon and slow `Dual` `1` | agree up to the log, slow class only | §5; fixed memory as M5 |
 | M7 | optimal batch T^{2/3} (T^{1/2} nonconvex) vs none | differing question, no gap | the paper's T^{2/3} is the upper edge of the flat regime 2 of its bound, [(μρσ*/L)², (Tμρσ*/L)^{2/3}] [main:330], chosen for "balancing final performance and hardware efficiency" [main:335-348]; the nonconvex T^{1/2} is the same construction on uSCG's stationarity bound [main:1646-1670]. Both need L, μ, ρ, σ* (constant estimation, out of scope). Batch is an input axis; the engine's only batch thresholds are validity conditions (B vs √D skew regime, sde.py:159; offset certificate, sde.py:390), a coincidence of exponent with T^{1/2} |
 | M8 | A1 + A3 | paper error | §8 |
 
@@ -111,7 +111,7 @@ Claim (external, unverified): bsz ~ T^b, steps ~ T^{1−b}, α ~ T^{b−2/3}, lr
   and the bound grows with it [tr:365-370], so his corollary's radius D = ‖x*‖ (η = βD [tr:393]) is the bound's best:
   w = 0 there too.
 - Engine: slow sign, slow Muon and slow `Dual` give lr ∝ B/D, lr·wd ∝ B/D, so wd fixed: w = 0, from `ISO_HORIZON`, not
-  from either paper. Fixed memory, the paper's own point, refuses (A10).
+  from either paper. Fixed memory, the paper's own point: as M3.
 
 ## 6. Manifold-constrained variant
 
@@ -208,12 +208,15 @@ one value below c.
 For the optimizer-calculus upgrade; sources: §4 above and the β-clock check (findings 2026-11-05).
 
 - Extend Q1 (A10): lr ∝ (h1·B/D)^1/2 for a step normalised after a filter of first clock h1 ∈ [B/D, 1] (heuristic,
-  §7); gate on Q1′ (§9; prompt `results/pro_prompts/P16_normalised_step_any_clock.md`).
+  §7); gate on Q1′ (§9; prompt `results/pro_prompts/P16_normalised_step_any_clock.md`). Done (task 79, p16 unverified):
+  `docs/research/optimizer_calculus.md`.
 - Fuzzer-bug-fix task: `schedule` runs the β1 check (`_filter_gain`) only when output[0] or damping[0] is nonzero
   (sde.py:558). Repro: `_filter_gain(transform_rule_data(Elementwise(damped=False, memory_class="slow")), Mono.of(batch=1,
   tokens=-1))` returns "first-moment filter ... is not geometric in beta1" (Lion's tail rate is β2), yet `schedule` derives
   slow Lion. Checking every non-fixed class refuses slow Lion, so the check needs a per-transform statement of which beta
-  its first-moment filter follows (a new declaration on the filter), not a gate change.
+  its first-moment filter follows (a new declaration on the filter), not a gate change. Task 79: at the weak force
+  every readout's filter is checked against its declared first clock (`sde._squared_weight_ratio`; slow Lion's follows
+  β1); off it the gap stays.
 - Sphere: derive slow normalised sphere steps (as slow Lion is) or refuse with the real reason
   (`Assignment.memory_class_for` forces fixed).
 - Emit `weight_decay_decoupled` = B/D also when lr is Undetermined (the shrinkage clock does not use the response).
