@@ -3,28 +3,30 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-06 — mHC depth exponents match p21; the Sinkhorn leak is ~ε per block, and mixer parameters are sub-leading
+## 2026-11-06 — mHC depth exponents match p21 except the mixer's leverage, now undetermined; the leak is ~ε per block
 
 gpt-6-pro p21 (unverified; task 85 formalises Lemma 1 / Theorem 7) against the engine on the mHC conformance graph and
 the DeepSeek-V4 replica (reduced):
-- **Writes:** L^-1, coherent (traced V4: `wo_b` init / Adam lr L^-1) = p21's coherent row. A fixed L^-1/2 multiplier
-  moves the other L^-1/2 into `W_down`: the engine never enters p21's independent-innovation (γ = ½) regime, where p21
-  needs α = O(L^-1/2) for bounded feedback (sufficient only, its Lemma 18).
-- **Gate α, mixer projection, bias** (`alpha_res`, `fn` / `W_res`, `base_res` / `S_res`): init and Adam / Muon lr L^0,
-  SGD lr L = p21 Lemma 15 in R1 (s = a + γ = 1). SGD at ε > 0 had dropped to L^0: fixed (entry above).
-- **Leak:** the task's L·ε/n ≪ 1 is only necessary (p21 Lemma 1, ‖Mᵀ‖∞ ≤ n/(n+ε) for K ≥ 2; the engine's Lean bound
-  1 − ε/(n(1+nε)+ε) holds for every K, and K = 1 exceeds n/(n+ε)). Near a doubly stochastic mixing the pre-final column
-  sums are ~1, so each block keeps ~1 − ε (Lemma 4, exact at symmetric logits): negligible needs L·ε ≪ 1. Stated per op
-  ("Sinkhorn leakage over depth"); the engine's ε·L-fixed transfer avoids Lemma 2's collapse.
-- **Degeneracy:** the gap n·δ from Sinkhorn's entry floor is depth-independent (`MixingBound.gap`, derived), so R1 holds
-  ("stream consensus" stated; a vanishing gap is refused). Mixer parameters reach the consensus only through the column
-  ε-defect and the rows' Sinkhorn defect (≤ C ρ^(K−1)): exponent unchanged, so their derived rule (the mixing's own
-  non-laziness) stands, not undetermined; for exact double stochasticity they drop out (Theorem 8).
-CPU checks (`experiments/mhc_depth_checks.py`, Adam, L = 4..32, 3 seeds, float64): fixed ε = 1e-3 retention = s^L to 5
-digits, −log slope 1.001e-3 per block; transferred ε flat (0.99601 at every L). One step of the mixer only moves the
-logits with slope −0.86 ± 0.16 in L (branch only +0.03 ± 0.06, all +0.003 ± 0.05): sub-leading, ~L^-1. At b = 0 the
-disagreement after a block is 1.08–1.12× that block's write deviation: not exactly one-block consensus, because the
-width-32 projection's logits are not small (entries 0.009–0.79); Lemma 4's s·J needs vanishing logits.
+- **Writes:** L^-1, coherent = p21's coherent row. A fixed L^-1/2 multiplier moves the other L^-1/2 into `W_down`: the
+  engine never enters p21's γ = ½ regime (its α = O(L^-1/2) is sufficient only, Lemma 18).
+- **Gate α, mixer projection, bias:** init and Adam / Muon lr L^0, SGD lr L = p21 Lemma 15 in R1 (s = a + γ = 1). SGD at
+  ε > 0 had dropped to L^0 (entry below).
+- **Leak:** L·ε/n ≪ 1 is only necessary (p21 Lemma 1, n/(n+ε), K ≥ 2; the Lean bound 1 − ε/(n(1+nε)+ε) holds for every K,
+  and K = 1 exceeds n/(n+ε)). The proved sufficient condition is 4e^(8H)·L·ε ≤ η (column-sum floor m ≥ 1/(4e^(8H)));
+  near a doubly stochastic mixing m ~ 1, each block keeps ~1 − ε (Lemma 4, exact at symmetric logits): L·ε ≪ 1.
+- **Mixer leverage contradicts the derivation.** One Adam step of the mixer alone (`W_res`, `S_res`) moves the output
+  with slope −0.86 ± 0.09 (SE, 3 seeds) in L = 4..32, t = −9.3 against the engine's 0 (its proved bound: the sums'
+  change summed over depth); branch only +0.03 ± 0.03, all +0.003 ± 0.03. The gap from Sinkhorn's entry floor is
+  depth-independent (`MixingBound.gap`), so the disagreement contracts (R1); the mixer reaches the consensus only
+  through the column ε-defect (εL fixed) and the rows' Sinkhorn defect (C ρ^(K−1), unproved), both Θ(1) in exponent
+  with constants the theory does not bound. Parameters reaching a stream only through its mixing (`alpha_res`,
+  `base_res` on V4; not `fn`, which feeds the gates) are now `NotDerived`: their depth transfer is undetermined.
+- **b = 0:** the disagreement after a block is 1.08× that block's write deviation at d = 32, not 1: the init logits
+  (W_res, n^-1/2) are not small there. Width sweep (L = 8): the executed contraction r = 0.36 / 0.20 / 0.11 at
+  d = 32 / 128 / 512, slope −0.41 ± 0.02 against the logits' −0.50 (t = 3.7; logits' RMS −0.498 ± 0.009): a
+  finite-width effect that vanishes, slightly slower than the logit scale (not explained).
+CPU checks: `experiments/mhc_depth_checks.py` (Adam, 3 seeds, float64); fixed ε = 1e-3 retention = s^L to 5 digits,
+transferred ε flat.
 
 ## 2026-11-06 — A depth-transferred Sinkhorn epsilon reads as exact column sums
 

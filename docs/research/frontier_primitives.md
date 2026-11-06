@@ -30,11 +30,13 @@ contraction queries.
 
 ## mHC
 
-- **p21 open (findings 2026-11-06 "mHC depth exponents match p21").** A near-identity mixer (p21 R2,
-  M = I + L^-1 G in C¹) is out of reach of the executed map (fixed entry floor); an identity interpolation or
-  log L diagonal bias with ε ∝ L^-1 would give it (Constructions A / B) and needs its own rule. The γ = ½
-  feedback budget (α = O(L^-1/2)) and the rows' defect C ρ^(K−1) as the mixer's leading-order leverage are
-  stated, not derived.
+- **p21 open (findings 2026-11-06 "mHC depth exponents match p21 except the mixer's leverage").**
+  - Mixing-only parameters are `NotDerived`: deriving their leverage needs a lower and upper bound on the rows'
+    Sinkhorn defect sensitivity (C ρ^(K−1), the open S5b-type target) and the ε-defect constant; with those, or a
+    declared iteration growth, their rule could read the disagreement's L^-γ (measured ~L^-0.86).
+  - A near-identity mixer (p21 R2, M = I + L^-1 G in C¹) is out of reach of the executed map (fixed entry floor);
+    Constructions A / B (identity interpolation, log L diagonal bias with ε ∝ L^-1) would need their own rule.
+  - The b = 0 contraction r falls as d^-0.41 against the logits' d^-0.50 (L = 8, d ≤ 512): unexplained.
 - **Grown-coherence measurement.** Run the finite-checked `experiments/mhc_grown_coherence.py` measurement over depth.
 - **Mixing near the identity.** When the depth-audit routing of parameter changes (`decorrelates=True` for
   `HyperResidual`, branch of the depth-audit lead) lands: a mixing initialised near the identity (Sinkhorn of

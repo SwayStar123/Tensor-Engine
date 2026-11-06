@@ -195,9 +195,9 @@ class HyperResidual(Primitive):
             return ()
         names = tuple(sorted(params))
         return (NotDerived(
-            f"coefficients not derived: {', '.join(names)} reach stream {op.attrs['stream']} only through its mixing, "
-            "whose disagreement contracts (gap bounded below): their leverage over depth is the disagreement's (one "
-            "block's write) plus the mixing's column and row sums' change, which the engine bounds by Theta(1) but "
+            f"coefficients not derived: {', '.join(names)} reach stream {op.attrs['stream']!r} only through its "
+            "mixing, whose disagreement contracts (gap bounded below): their leverage over depth is the "
+            "disagreement's (one block's write) plus the mixing's column and row sums' change, which the engine bounds by Theta(1) but "
             "whose constants (the eps-defect, the rows' Sinkhorn defect) are not derived", names),)
 
     def sum_rule(self, op, d):
