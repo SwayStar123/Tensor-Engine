@@ -1,6 +1,7 @@
 name = "TensorEngine"
 defaultTargets = ["TensorEngine", "primcheck", "primcheck_norm", "primcheck_attention", "primcheck_elementwise",
-                  "primcheck_updates", "primcheck_recurrence", "primcheck_sinkhorn", "primcheck_hyper_residual", "primcheck_route",
+                  "primcheck_updates", "primcheck_recurrence", "primcheck_sinkhorn", "primcheck_hyper_residual",
+                  "primcheck_route",
                   "rulecheck"]
 
 [[require]]

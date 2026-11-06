@@ -26,6 +26,8 @@ def test_route(lean):
                 bias = randn(g, n) + ladder if with_bias else None
                 if bias is None:
                     scores = scores + ladder
+                if normalize:
+                    scores = scores.abs() + 0.25
                 keys = scores if bias is None else scores + bias
                 assert torch.unique(keys).numel() == n
                 values = randn(g, n, d)

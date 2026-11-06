@@ -91,6 +91,35 @@ theorem flip_moment_le (j D : Ω → ℝ) (Φ : Set Ω) (hΦ : MeasurableSet Φ)
         integral_indicator (measurableSet_lt measurable_const hD)]
       simp [Measure.real]
 
+
+/-- The generic truncated-moment bound applied to the routed flip and its expert diameter. -/
+theorem routed_flip_moment_le {E : ℕ} {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V]
+    (k : ℕ) (A B : Ω → Finset (Fin E)) (s' : Ω → Fin E → ℝ) (F' : Ω → Fin E → V)
+    (D : Ω → ℝ) (hk : 0 < k) (hAk : ∀ ω, (A ω).card = k)
+    (hB : ∀ ω, TopK k (B ω) (s' ω)) (hdiam : ∀ ω a b, ‖F' ω a - F' ω b‖ ≤ D ω)
+    (hΦ : MeasurableSet {ω | B ω ≠ A ω}) (hD : Measurable D)
+    (hD2 : Integrable (fun ω => D ω ^ 2) μ)
+    (hj : AEStronglyMeasurable (fun ω => ‖routed (B ω) (s' ω) (F' ω) - routed (A ω) (s' ω) (F' ω)‖) μ)
+    (R : ℝ) (hR : 0 ≤ R) :
+    ∫ ω, ‖routed (B ω) (s' ω) (F' ω) - routed (A ω) (s' ω) (F' ω)‖ ^ 2 ∂μ ≤
+      R ^ 2 * (μ {ω | B ω ≠ A ω}).toReal + ∫ ω in {ω | R < D ω}, D ω ^ 2 ∂μ := by
+  apply flip_moment_le _ D {ω | B ω ≠ A ω} hΦ hD hD2 hj
+  · intro ω
+    rw [abs_of_nonneg (norm_nonneg _)]
+    by_cases h : A ω = B ω
+    · have hne : (A ω).Nonempty := Finset.card_pos.mp ((hAk ω).symm ▸ hk)
+      obtain ⟨e, he⟩ := hne
+      have hD0 : 0 ≤ D ω := by simpa using hdiam ω e e
+      rw [h]
+      simpa using hD0
+    · simpa [h] using flip_part_le_diam k (A ω) (B ω) (s' ω) (F' ω) (D ω) hk
+        (hAk ω) (hB ω) (hdiam ω)
+  · intro ω hω
+    simp only [Set.mem_setOf_eq, not_not] at hω
+    rw [hω]
+    simp
+  · exact hR
+
 variable {E : ℕ} {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V]
 
 private lemma gate_lower_of_span (k : ℕ) (hk : 0 < k) (A : Finset (Fin E))
@@ -124,12 +153,12 @@ private lemma gate_le_one (A : Finset (Fin E)) (hA : A.Nonempty) (s : Fin E → 
     _ = 1 := hsum
 
 /-- Pointwise: if the post-step experts' Gram form is two-sided bounded on zero-sum weight
-vectors (`λ‖x‖² ≤ ‖Σ x_e F' e‖² ≤ Λ‖x‖²` for `Σ x = 0`) and the post-step scores of the old and new
+vectors supported on `A ∪ B` (`λ‖x‖² ≤ ‖Σ x_e F' e‖² ≤ Λ‖x‖²` for `Σ x = 0`) and the post-step scores of the old and new
 selections span at most `B0`, a flip's part satisfies `2λ e^{-2B0}/k² ≤ ‖J‖² ≤ 2Λ`. -/
 theorem flip_part_sq_bounds (k : ℕ) (hk : 0 < k) (A B : Finset (Fin E)) (s' : Fin E → ℝ)
     (F' : Fin E → V) (lam Lam B0 : ℝ) (hAk : A.card = k) (hB : TopK k B s') (hflip : A ≠ B)
     (hspan : ∀ i ∈ A ∪ B, ∀ j ∈ A ∪ B, s' i - s' j ≤ B0)
-    (hgram : ∀ x : Fin E → ℝ, ∑ e, x e = 0 →
+    (hgram : ∀ x : Fin E → ℝ, (∀ e ∉ A ∪ B, x e = 0) → ∑ e, x e = 0 →
       lam * ∑ e, x e ^ 2 ≤ ‖∑ e, x e • F' e‖ ^ 2 ∧ ‖∑ e, x e • F' e‖ ^ 2 ≤ Lam * ∑ e, x e ^ 2) :
     2 * lam * Real.exp (-2 * B0) / k ^ 2 ≤ ‖routed B s' F' - routed A s' F'‖ ^ 2 ∧
       ‖routed B s' F' - routed A s' F'‖ ^ 2 ≤ 2 * Lam := by
@@ -187,7 +216,13 @@ theorem flip_part_sq_bounds (k : ℕ) (hk : 0 < k) (A B : Finset (Fin E)) (s' : 
         nlinarith [sq_nonneg (gate B s' e - gate A s' e)]
       _ = 2 := by rw [Finset.sum_add_distrib, sum_gate B hBne, sum_gate A hAne]; norm_num
   rw [hjump]
-  obtain ⟨hgl, hgu⟩ := hgram x hxsum
+  have hxsupp : ∀ e ∉ A ∪ B, x e = 0 := by
+    intro e he
+    simp only [x]
+    have heA : e ∉ A := fun h => he (Finset.mem_union_left B h)
+    have heB : e ∉ B := fun h => he (Finset.mem_union_right A h)
+    simp [gate, heA, heB]
+  obtain ⟨hgl, hgu⟩ := hgram x hxsupp hxsum
   constructor
   · have hid : 2 * lam * Real.exp (-2 * B0) / (k : ℝ) ^ 2 =
         lam * (2 * (Real.exp (-B0) / k) ^ 2) := by

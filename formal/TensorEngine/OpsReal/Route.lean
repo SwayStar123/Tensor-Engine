@@ -13,6 +13,11 @@ noncomputable def routeSel {N : Nat} (scores : Fin N → ℝ) (k : Nat)
     (bias : Option (Fin N → ℝ) := none) : Finset (Fin N) :=
   (routeIndices scores k bias).toFinset
 
+/-- Route indices never repeat because they come from the finite index enumeration. -/
+theorem routeIndices_nodup {N : Nat} (scores : Fin N → ℝ) (k : Nat)
+    (bias : Option (Fin N → ℝ) := none) : (routeIndices scores k bias).Nodup := by
+  exact ((List.nodup_finRange N).mergeSort).take
+
 /-- A duplicate-free index fold is the corresponding finset sum. -/
 theorem route_foldl_sum {β : Type} [AddCommMonoid β] (xs : List (Fin N)) (f : Fin N → β)
     (hxs : xs.Nodup) :
@@ -31,13 +36,12 @@ theorem route_apply {N D : Nat} (scores : Fin N → ℝ) (values : Fin N → Fin
     route scores values k normalize scale bias c =
       scale * ∑ e ∈ routeSel scores k bias, routeWeight scores k normalize bias e * values e c := by
   rw [route, routeSel, route_foldl_sum]
-  exact ((List.nodup_finRange N).mergeSort).take
+  exact routeIndices_nodup scores k bias
 
 /-- Top-k selects exactly `min k N` experts. -/
 theorem routeSel_card {N : Nat} (scores : Fin N → ℝ) (k : Nat)
     (bias : Option (Fin N → ℝ)) : (routeSel scores k bias).card = min k N := by
-  have hn : (routeIndices scores k bias).Nodup := by
-    exact ((List.nodup_finRange N).mergeSort).take
+  have hn := routeIndices_nodup scores k bias
   rw [routeSel, List.toFinset_card_of_nodup hn]
   simp [routeIndices]
 

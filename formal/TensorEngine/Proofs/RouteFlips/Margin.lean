@@ -25,7 +25,7 @@ theorem oscillation_le_two_mul_maxAbs {E : ℕ} (u : Fin E → ℝ) (M : ℝ)
 theorem conditional_flip_exponent
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsFiniteMeasure μ]
     (smallGap : ℝ → Set Ω) (flip favorable : Set Ω) (τ r x0 C a q cMinus cPlus β : ℝ)
-    (hτ : 0 < τ) (hr : 0 < r) (hC : 0 < C) (ha : 0 < a) (_hβ : 0 < β)
+    (hτ : 0 < τ) (hr : 0 < r) (hC : 0 < C) (ha : 0 < a)
     (hq : 0 ≤ q)
     (hscale : max C (a / 2) * r / τ ≤ x0)
     (hgapLower : ∀ x, 0 < x → x ≤ x0 →
@@ -59,5 +59,12 @@ theorem conditional_flip_exponent
     have := mul_le_mul_of_nonneg_left hlower hq
     nlinarith
   · exact hmuFlip.trans (hgapUpper _ (by positivity) hCScale)
+
+
+/-- A score vector has a selected-to-unselected gap below the supplied threshold. -/
+def CutoffSmallGap {E : ℕ} (A : Finset (Fin E)) (s : Fin E → ℝ) (g : ℝ) : Prop :=
+  ∃ i ∈ A, ∃ j ∉ A, s i - s j < g
+
+
 
 end TensorEngine.RouteFlips

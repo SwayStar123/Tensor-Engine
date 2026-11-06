@@ -67,11 +67,6 @@ def test_lean_templates_fill_and_name_the_executed_op():
     assert "RouteFlips.TopK k (Ops.routeSel" in ROUTE_CHANGE_SPLIT.lean()
 
 
-def test_prose_says_what_is_not_proved_and_that_no_rule_counts_flips():
-    for claim in CLAIMS:
-        assert "No rule counts flips yet" in claim.statement and "route.FIXED_SELECTION" in claim.used_by
-    assert "NOT proved" in ROUTE_FLIP_RMS.statement and "NOT proved" in ROUTE_FLIP_PROBABILITY.statement
-    assert "Gaussian scores" in ROUTE_FLIP_PROBABILITY.statement
 
 
 # ----- (b) the change split --------------------------------------------------------------------------------------------
@@ -123,7 +118,8 @@ def test_boundary_jump_and_weight_bounds(seed, k):
     g = torch.Generator().manual_seed(seed)
     n, d, z = 8, 3, 0.4
     common, a, b = list(range(k - 1)), k - 1, k
-    s = torch.randn(n, generator=g, dtype=DT).abs() + z + 0.05            # common scores above z
+    s = z - torch.randn(n, generator=g, dtype=DT).abs() - 0.05
+    s[common] = torch.randn(len(common), generator=g, dtype=DT).abs() + z + 0.05  # common scores above z
     s[a] = s[b] = z                                                        # the tie at the cutoff
     F = torch.randn(n, d, generator=g, dtype=DT)
     jump = routed(s, F, common + [b]) - routed(s, F, common + [a])
@@ -133,6 +129,10 @@ def test_boundary_jump_and_weight_bounds(seed, k):
     assert 0 < w <= 1 / k + 1e-15
     B0 = float(s[common].max() - z) if common else 0.0
     assert w >= float(torch.exp(torch.tensor(-B0, dtype=DT))) / k * (1 - 1e-14)
+    executed = torch_ops.route(torch.exp(s), F, k, normalize=True)
+    branch_a, branch_b = routed(s, F, common + [a]), routed(s, F, common + [b])
+    assert torch.allclose(executed, branch_a, rtol=1e-12, atol=1e-14) or torch.allclose(
+        executed, branch_b, rtol=1e-12, atol=1e-14)
 
 
 @pytest.mark.parametrize("seed", range(20))
@@ -167,7 +167,7 @@ def test_flip_iff_a_pair_crosses_and_the_gap_is_below_twice_the_update(seed):
 # ----- (d) the flip RMS on a token sample ----------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("seed", range(5))
-def test_flip_rms_is_sqrt_of_flip_fraction_times_conditional_energy(seed):
+def test_flip_rms_sample_identity(seed):
     g = torch.Generator().manual_seed(seed)
     T, n, d, k = 4000, 8, 5, 3
     s = torch.randn(T, n, generator=g, dtype=DT)

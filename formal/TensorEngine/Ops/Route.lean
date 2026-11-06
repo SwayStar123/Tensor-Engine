@@ -1,6 +1,7 @@
-/- Executable top-k routing, mirroring `tensor_engine.torch_ops.route`.
+/- Executable top-k routing, mirroring `tensor_engine.torch_ops.route` when `k ≤ N` and keys are distinct.
 
-   The stable sort breaks equal routing keys by the original `finRange` order, hence by lower index.
+Lean takes `min k N` experts while torch raises for `k > N`; Lean's stable sort breaks ties toward the lower index
+while torch leaves ties unspecified.
 -/
 import TensorEngine.Ops
 
@@ -13,6 +14,7 @@ def routeIndices [Zero α] [Add α] [LT α] [DecidableLT α] {N : Nat} (scores :
     (bias : Option (Fin N → α) := none) : List (Fin N) :=
   let key i := scores i + match bias with | some b => b i | none => 0
   ((List.finRange N).mergeSort fun i j => decide (¬ key i < key j)).take k
+
 
 /-- The score used as a routed weight, optionally normalised over selected experts. -/
 def routeWeight [Zero α] [Add α] [Div α] [LT α] [DecidableLT α] {N : Nat}
