@@ -100,11 +100,30 @@ def polar(g):
     import torch
     if not g.numel():
         return g.clone()
-    x = g.float() if torch.finfo(g.dtype).bits < 32 else g
+    x = _working(g)
     finite = x.isfinite().all()
     u, s, vh = torch.linalg.svd(torch.where(finite, x, torch.zeros_like(x)), full_matrices=False)
-    keep = s > s.max() * max(x.shape) * torch.finfo(x.dtype).eps
+    keep = s > _rank_tolerance(x, s)
     return torch.where(finite, (u * keep) @ vh, torch.full_like(x, math.nan)).to(g.dtype)
+
+
+def _working(g):
+    """``g`` in `polar`'s working precision: half precision runs in float32."""
+    import torch
+    return g.float() if torch.finfo(g.dtype).bits < 32 else g
+
+
+def _rank_tolerance(x, s):
+    """`polar`'s cut tau = max(m, n) u s_max, ``s`` the singular values of ``x`` (in its working precision u)."""
+    import torch
+    return s.max() * max(x.shape) * torch.finfo(x.dtype).eps
+
+
+def _rank_cut_violation(a, b) -> float:
+    """2 min(m, n) |tau_A - tau_B|, each tau `polar`'s own (`POLAR_MONOTONICITY`)."""
+    import torch
+    taus = [_rank_tolerance(x, torch.linalg.svd(x, full_matrices=False).S).item() for x in map(_working, (a, b))]
+    return 2 * min(a.shape) * abs(taus[0] - taus[1])
 
 
 QUINTIC_DECREASING_AT = Fraction(1, 160)            # p'(1/160) < 0 for the executed quintic p (exact arithmetic)
@@ -130,7 +149,8 @@ POLAR_MONOTONICITY = Monotonicity(True, Stated(
     "<P(A) - P(B), A - B>_F >= 0 in exact arithmetic and its mean response under any noise is "
     "positive semidefinite (positive definite under nondegenerate Gaussian noise: pro answer p9 Theorem 10, "
     "unverified). The executed rank cut (`polar`) is a subgradient of sum_i max(s_i - tau, 0) at the input's own tau, "
-    "so it violates monotonicity by at most 2 min(m, n) |tau_A - tau_B|, besides the SVD's rounding."))
+    "so it violates monotonicity by at most 2 min(m, n) |tau_A - tau_B|, besides the SVD's rounding."),
+    violation=_rank_cut_violation)
 
 
 def orthogonal_saturated_branch() -> Stated:

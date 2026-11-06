@@ -16,7 +16,7 @@ from tensor_engine.newton_schulz import (EXACT_POLAR_SPECTRUM, NEWTON_SCHULZ, PO
                                          QUINTIC_WITNESS, Orthogonaliser, correlation_map, orthogonal_map, polar)
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall
-from tensor_engine.dual import DUAL
+from tensor_engine.dual import DUAL, Dual
 from tensor_engine.update_norms import SignOrthogonal
 
 POLAR = Orthogonaliser.EXACT_POLAR
@@ -42,28 +42,25 @@ def _pairs(seed=0):
     return out
 
 
-def _rank_cut_slack(a, b):
-    """2 min(m, n) |tau_A - tau_B|, tau = max(m, n) u s_max: how far the executed rank cut can break monotonicity
-    (`POLAR_MONOTONICITY`)."""
-    tau = [max(x.shape) * torch.finfo(x.dtype).eps * torch.linalg.matrix_norm(x, 2).item() for x in (a, b)]
-    return 2 * min(a.shape) * abs(tau[0] - tau[1])
-
-
 def _declaring():
-    """Every executed transform and AdaMuon's direction, under every orthogonaliser, that declares a monotonicity."""
+    """Every executed transform, AdaMuon's direction and each `Dual` kind, under every orthogonaliser, that declares a
+    monotonicity."""
+    duals = (Dual(kind=kind) for kind in ("spectral", "rows", "columns", "sign"))
     candidates = {with_settings(t, orthogonaliser=o): None
-                  for t in (*executed_transforms(), SignOrthogonal()) for o in Orthogonaliser}
+                  for t in (*executed_transforms(), SignOrthogonal(), *duals) for o in Orthogonaliser}
     return [t for t in candidates if t.monotonicity is not None]
 
 
 @pytest.mark.parametrize("transform", _declaring(), ids=str)
 def test_declared_monotonicity_matches_the_executed_stateless_step(transform):
-    """A declared monotone step keeps <T(A) - T(B), A - B> >= -(the rank cut's slack) on every random pair and on
-    the quintic's witness; a declared refutation is seen on those pairs. The step is its stateless form, or (where it
-    declares none: the sign, whose stated map is exact) its executed first step with no momentum, betas (0, 0)."""
+    """A declared monotone step keeps <T(A) - T(B), A - B> >= -(its declared violation: the rank cut's, else 0) on
+    every random pair and on the quintic's witness; a declared refutation is seen on those pairs. The step is its
+    stateless form, or (where it declares none: the sign, whose stated map is exact) its executed first step with no
+    momentum, betas (0, 0)."""
     step = transform.stateless_step() or (lambda g: transform.execute(g, {}, 1, (0.0, 0.0), 0.0))
+    violation = transform.monotonicity.violation or (lambda a, b: 0.0)
     pairs = [*_pairs(), _witness_pair(torch.float64)]
-    margins = [((step(a) - step(b)) * (a - b)).sum().item() + _rank_cut_slack(a, b) for a, b in pairs]
+    margins = [((step(a) - step(b)) * (a - b)).sum().item() + violation(a, b) for a, b in pairs]
     assert (min(margins) >= 0) == transform.monotonicity.monotone, min(margins)
 
 
@@ -81,12 +78,12 @@ def test_every_orthogonaliser_is_declared_and_adamuon_s_direction_is_not():
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 def test_the_rank_cut_breaks_monotonicity_within_its_slack(dtype):
     """The executed cut's threshold moves with s_max: A = diag(1, 4 tau), B = diag(1e3, 1e3 tau / 4), tau = 2u keeps
-    A's small value and drops B's, a negative inner product inside the derived slack."""
+    A's small value and drops B's, a negative inner product inside the declared violation."""
     tau = 2 * torch.finfo(dtype).eps
     a = torch.diag(torch.tensor([1.0, 4 * tau], dtype=dtype))
     b = torch.diag(torch.tensor([1e3, 1e3 * tau / 4], dtype=dtype))
     inner = ((polar(a) - polar(b)) * (a - b)).sum().item()
-    assert -_rank_cut_slack(a, b) <= inner < 0
+    assert -POLAR_MONOTONICITY.violation(a, b) <= inner < 0
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
@@ -194,7 +191,9 @@ def test_dual_s_spectral_step_follows_its_orthogonaliser():
     g = torch.randn(6, 4, generator=torch.Generator().manual_seed(5), dtype=torch.float64)
     radius = UnitBall.of("spectral", False).r(*g.shape)
     assert torch.allclose(resolved.direction(g), polar(g) * radius, atol=1e-12)
-    assert resolved.monotonicity is POLAR_MONOTONICITY and resolved.damping is None
+    assert resolved.monotonicity == POLAR_MONOTONICITY and resolved.damping is None
+    b = torch.randn(6, 4, generator=torch.Generator().manual_seed(6), dtype=torch.float64)
+    assert resolved.monotonicity.violation(g, b) == radius * POLAR_MONOTONICITY.violation(g, b)
     assert resolved.below_damping_degree() is None and resolved.eps(None, None, None) is None
     assert EXACT_POLAR_SPECTRUM in resolved.assumes
 

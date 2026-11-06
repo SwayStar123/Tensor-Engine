@@ -172,9 +172,11 @@ class Stated:
 @dataclass(frozen=True)
 class Monotonicity:
     """Whether a direction map T is monotone, <T(A) - T(B), A - B> >= 0 for all A, B (its mean response under any
-    noise is then positive semidefinite), with the proof or witness ``why`` states."""
+    noise is then positive semidefinite), with the proof or witness ``why`` states. ``violation``: (A, B) -> how far
+    the executed map's <T(A) - T(B), A - B> can fall below 0 (a float rank cut's), rounding aside; None: not at all."""
     monotone: bool
     why: Stated
+    violation: Callable | None = field(default=None, compare=False, repr=False)
 
 
 class ParamIssue(str):
