@@ -13,7 +13,7 @@ from scipy import integrate, stats
 LEVEL = 0.05    # each one-sided test's rate under its null
 POWER = 0.95    # the power rule's target, at a true difference of 0 (as gate 1a.1's)
 STEP = 0.5      # the lr grid step h, in octaves
-LOOKS = (2, 4, 8, 16, 32, 64)    # seeds besides the anchor's chooser at the curvature bound's sequential looks
+LOOKS = (4, 8, 16, 32, 64)    # seeds besides the anchor's chooser at the curvature bound's looks (2 seeds: df 1, no power)
 LOOK_LEVEL = LEVEL / len(LOOKS)  # every look's bound holds at once with probability ≥ 1 − LEVEL (Bonferroni)
 PRECISION = 1 / math.sqrt(2)     # a look stops once its bound is this close to its estimate: n ∝ Δ⁻², within 2× of plug-in
 
@@ -28,17 +28,14 @@ def tolerance(curvature):
 
 def curvature_bound(table, level):
     """(κ̂, κ's one-sided (1 − level) lower bound) from ``table``: seeds × the anchor's three lrs (best ± 1), without the
-    seed that chose the anchor. κ̂ is the second difference of the seed means; its SE comes from the two-way residual,
-    where the per-seed shift cancels (df = 2(s − 1))."""
+    seed that chose the anchor. Each seed's second difference is one draw of κ (a per-seed shift or tilt cancels in it,
+    and it needs no equal noise across the lrs); the bound is their t interval (df = s − 1)."""
     seeds = len(table)
     if seeds < 2:
         raise ValueError(f"κ needs at least 2 seeds besides the one that chose the anchor, got {seeds}")
-    means = [sum(row[i] for row in table) / seeds for i in range(3)]
-    shifts = [sum(row) / 3 - sum(means) / 3 for row in table]
-    df = 2 * (seeds - 1)
-    noise = math.sqrt(sum((row[i] - means[i] - shift) ** 2 for row, shift in zip(table, shifts) for i in range(3)) / df)
-    estimate = (means[0] - 2 * means[1] + means[2]) / STEP**2
-    return estimate, estimate - float(stats.t.isf(level, df)) * math.sqrt(6 / seeds) * noise / STEP**2
+    draws = [(row[0] - 2 * row[1] + row[2]) / STEP**2 for row in table]
+    estimate = statistics.fmean(draws)
+    return estimate, estimate - float(stats.t.isf(level, seeds - 1)) * statistics.stdev(draws) / math.sqrt(seeds)
 
 
 class Pending(ValueError):
@@ -117,29 +114,39 @@ def drift_tolerance(doublings):
     return STEP / (2 * doublings)
 
 
-def drift_bounds(axis, optima, level=LEVEL):
-    """The least-squares slope of ``optima`` (octaves) against ``axis`` (log₂ size) and its two one-sided (1 − level)
-    bounds, the SE from the fit's residuals (df = k − 2): a curve that wanders off the line widens them."""
+def vertex_weight(offset):
+    """A fitted vertex's inverse relative variance, 1/(1 + 12d²/h²), at ``offset`` d from its fit's centre point: the
+    parabola's vertex SE grows with d (PROTOCOL "Noise floor and power")."""
+    return 1 / (1 + 12 * offset**2 / STEP**2)
+
+
+def drift_bounds(axis, optima, offsets, level=LEVEL):
+    """The weighted least-squares slope of ``optima`` (octaves) against ``axis`` (log₂ size), each weighted by
+    `vertex_weight` of its offset from its fit's centre, and the slope's two one-sided (1 − level) bounds, the SE from
+    the weighted residuals (df = k − 2): a curve that wanders off the line widens them."""
     k = len(axis)
     if k < 3:
         raise ValueError(f"a drift test needs at least 3 conditions, got {k}")
-    mean_x, mean_y = sum(axis) / k, sum(optima) / k
-    sxx = sum((x - mean_x) ** 2 for x in axis)
-    slope = sum((x - mean_x) * (y - mean_y) for x, y in zip(axis, optima)) / sxx
-    residual = sum((y - mean_y - slope * (x - mean_x)) ** 2 for x, y in zip(axis, optima))
+    weights = [vertex_weight(d) for d in offsets]
+    total = sum(weights)
+    mean_x = sum(w * x for w, x in zip(weights, axis)) / total
+    mean_y = sum(w * y for w, y in zip(weights, optima)) / total
+    sxx = sum(w * (x - mean_x) ** 2 for w, x in zip(weights, axis))
+    slope = sum(w * (x - mean_x) * (y - mean_y) for w, x, y in zip(weights, axis, optima)) / sxx
+    residual = sum(w * (y - mean_y - slope * (x - mean_x)) ** 2 for w, x, y in zip(weights, axis, optima))
     half = float(stats.t.isf(level, k - 2)) * math.sqrt(residual / (k - 2) / sxx)
     return float(slope - half), float(slope + half)
 
 
-def drift_fixed(axis, optima, tolerance):
+def drift_fixed(axis, optima, offsets, tolerance):
     """The optimum is shown fixed within ±τ per doubling: both one-sided tests (TOST) at LEVEL."""
-    low, high = drift_bounds(axis, optima)
+    low, high = drift_bounds(axis, optima, offsets)
     return -tolerance < low and high < tolerance
 
 
-def drift_negative(axis, optima):
+def drift_negative(axis, optima, offsets):
     """The optimum is shown to fall with size: the one-sided test of slope ≥ 0 at LEVEL."""
-    return drift_bounds(axis, optima)[1] < 0
+    return drift_bounds(axis, optima, offsets)[1] < 0
 
 
 def differences(losses, reference):
