@@ -184,9 +184,11 @@ theorem flip_part_sq_bounds (k : ℕ) (hk : 0 < k) (A B : Finset (Fin E)) (s' : 
   obtain ⟨eb, hebB, hebA⟩ := hAB
   obtain ⟨ea, heaA, heaB⟩ := hBA
   have hgb : Real.exp (-B0) / k ≤ gate B s' eb :=
-    gate_lower_of_span k hk B hBk s' B0 eb hebB fun i hi => hspan i (Finset.mem_union_right A hi) eb (Finset.mem_union_right A hebB)
+    gate_lower_of_span k hk B hBk s' B0 eb hebB fun i hi =>
+      hspan i (Finset.mem_union_right A hi) eb (Finset.mem_union_right A hebB)
   have hga : Real.exp (-B0) / k ≤ gate A s' ea :=
-    gate_lower_of_span k hk A hAk s' B0 ea heaA fun i hi => hspan i (Finset.mem_union_left B hi) ea (Finset.mem_union_left B heaA)
+    gate_lower_of_span k hk A hAk s' B0 ea heaA fun i hi =>
+      hspan i (Finset.mem_union_left B hi) ea (Finset.mem_union_left B heaA)
   have hxeb : x eb = gate B s' eb := by simp [x, gate, hebA]
   have hxea : x ea = -gate A s' ea := by simp [x, gate, heaB]
   have hpair : x eb ^ 2 + x ea ^ 2 ≤ ∑ e, x e ^ 2 := by
