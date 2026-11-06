@@ -23,7 +23,7 @@ from tensor_engine.validate import measure_noise, measure_noise_layers
 
 from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
 from tests.cached import copied
-from tests.slope_null import SETS, Mean, misses
+from tests.slope_null import SETS, SMALL_SIZES_FINDING, Mean, deviation, misses
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -187,10 +187,10 @@ def test_measure_noise_matches_its_definition():
     assert model.training                                              # the flag is restored
 
 
-# biased: slopes off the engine's beyond their band at widths 64-512 (findings 2026-11-06 'Measured slopes sit off...')
-@pytest.mark.parametrize("per, biased", [("coordinate", {("init", "W_h1")}), ("example", set())],
+# recorded offsets: slopes off the engine's beyond their band at widths 64-512 (`SMALL_SIZES_FINDING`)
+@pytest.mark.parametrize("per, offsets", [("coordinate", {("init", "W_h1"): 0.023}), ("example", {})],
                          ids=["coordinate", "example"])
-def test_mlp_width_noise_conformance(per, biased):
+def test_mlp_width_noise_conformance(per, offsets):
     """Measured noise / signal slope vs width, at init and after a few Adam steps through the shipped path, against
     the engine's `Derivation.noise_ratio` (noise minus the trained scale). At init that is the measured quantity only
     where the trained scale is the init scale: the logits' trained scale is their change, which init does not have
@@ -216,13 +216,14 @@ def test_mlp_width_noise_conformance(per, biased):
     keys = [(phase, n) for phase in runs for n in (at_init if phase == "init" else names)]
     measured = {(phase, n): fitted(widths, [[(m[n][0], m[n][1]) for m in run] for run in runs[phase]])
                 for phase, n in keys}
-    assert not misses(measured, {(phase, n): engine[phase][n] for phase, n in keys}, biased), per
+    deviations = [deviation(key, offset, SMALL_SIZES_FINDING) for key, offset in offsets.items()]
+    assert not misses(measured, {(phase, n): engine[phase][n] for phase, n in keys}, deviations), per
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("alpha, biased", [(HALF, {"trained"}), (Fraction(1), {"init", "trained"})],
+@pytest.mark.parametrize("alpha, offsets", [(HALF, {"trained": -0.116}), (Fraction(1), {"init": 0.118, "trained": 0.088})],
                          ids=["alpha-half", "alpha-one"])
-def test_stack_depth_noise_conformance(alpha, biased):
+def test_stack_depth_noise_conformance(alpha, offsets):
     """The final stream's noise / signal slope vs depth: L^(1/2 - alpha) (engine), at init and after a few steps.
     Depths 2-16 bias it beyond the band (4 seeds): alpha 1/2 trained -0.116 +- 0.006 against 0; alpha 1 init
     -0.382 +- 0.004 and trained -0.412 +- 0.005 against -1/2 (findings 2026-11-06 'Measured slopes sit off...'). Slow: a
@@ -245,7 +246,8 @@ def test_stack_depth_noise_conformance(alpha, biased):
         for phase in runs:
             runs[phase].append(per_l[phase])
     measured = {phase: fitted(depths, runs[phase]) for phase in runs}
-    assert not misses(measured, dict.fromkeys(runs, expected), biased), alpha
+    deviations = [deviation(key, offset, SMALL_SIZES_FINDING) for key, offset in offsets.items()]
+    assert not misses(measured, dict.fromkeys(runs, expected), deviations), alpha
 
 
 def test_backward_includes_the_ratio_term_for_a_growing_ratio():

@@ -3,29 +3,48 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-06 — T-2 group 2: slopes of the tied-block, Muon, precision, gradient-peak and second-moment tests sit off their exponents (sibling of the entry below)
+## 2026-11-06 — At branch L^-1/2 the tied weight's gradient cannot tell the tie's two readings apart
 
-Re-measured with independent seed sets (`tests/slope_null.py`), these slopes are off the engine's exponent by more
-than their spread; each is a strict xfail or recorded-offset assertion in its test. The engine's exponent is the
-large-size limit; none is a derivation error found yet.
-- fp16 accumulation (`test_precision_accumulation`): error slopes over sums of 32 to 512 terms 0.44–0.48 against K/2 (se
-  0.003–0.01) in 15 cases (`OFFSET_CASES`); a position-row batch gain 0.964 ± 0.001 against 1; normalised stream
-  (alpha 1) error 0.526 ± 0.003 against 1/2; stochastic rounding of squares 0.437 ± 0.005. Round to nearest's error
-  of squares exceeds u√K at K = 2048 (0.0288 against 0.0221): the stated range of the bound ends below it.
-- Muon (`test_muon_rank`): the entry slope along K = width^rho, widths 32–512, drifts off the engine's exponent for rho =
-  0.5, 1, 1.5 (rho = 1: -0.545, -0.495, -0.495, -0.479 against -0.5, se 0.001 at the end); the rank slope below the switch
-  is 0.92, 0.94 at n = 64, 128 against 1.
-- Depth-tied (`test_depth_tied`): the tied forward sum drifts off the coherent exponent: +0.005 (se 0.0005) at branch L^-1,
-  0.50, 0.52, 0.53, 0.54 (se 0.007) at L^-1/2 (no stable parameterization). The tied W_q's gradient accumulation matches
-  the engine's evaluated gain (1 at L^-1, 1/2 at L^-1/2: L^0.49 measured): no finding.
-- Tied-block response (`test_propagation_measured`): untied at branch L^-1 the final stream's response to an upstream change
-  has slope -0.23 over L = 2..32 against 0 (the decaying sum is still being added).
+`solve._tied_gradient_gains` reads the L layers' contributions to a depth-tied weight's gradient as a coherent sum
+(L) at every branch scale, and `evaluate` applies it; the earlier "CLT finding" (L^0.49 at L^-1/2) read the measured
+tied/untied ratio as the accumulation alone. At L^-1/2 the coherent reading also makes the forward stream grow like
+L^1/2 (measured 0.546), which shrinks the gradient reaching W_q through the final norm by L^-1/2: the coherent
+evaluation gives tied W_q n^-1, the independent one (CLT stream, CLT accumulation) n^-1 too, so the ratio (L^1/2,
+measured 0.49) saturates and cannot separate them. Under the measured coherent stream a CLT accumulation would give
+L^0, which the measurement rejects with power; at L^-1 (measured 0.90) the coherent 1 rejects the CLT 1/2. Whether
+the near-identical-inputs premise (`Derivation.stated` "depth-tied blocks") holds once the writes dominate the stream
+is not measured by this ratio; open (`tests/test_depth_tied.py`). No engine change.
+
+## 2026-11-06 — T-2 group 2: slopes of the tied-block, Muon, precision, gradient-peak and second-moment tests sit off their exponents
+
+Re-measured over independent seed sets (`tests/slope_null.py`). Each offset is a `slope_null.deviation` measured on
+held-out seed sets, gated around engine + offset at its own band and failing when stale; none is derived.
+- Depth-tied forward sum, L = 16..32 (`test_depth_tied`): tied +0.0063 at branch L^-1, +0.046 at L^-1/2 (no stable
+  parameterization). Hyper input-written tied sum (`test_hyper_depth_tied`): -0.00034 at both.
+- Tied-block response (`test_propagation_measured`): untied at L^-1, -0.094 at L = 16..32 (the decaying sum is still
+  being added).
+- Muon (`test_muon_rank`): entry slope along K = width^rho, widths 256..512: rho 0 -4.2e-11 (the normalisation's eps),
+  rho 1 +0.019, rho 1.5 +0.052; rank slope over K = 4..128 at n = 256: -0.050.
+- Second moment (`test_second_moment`): the sign estimator follows claims.SIGN_UPDATE_COHERENCE's exact finite-P law
+  (E gain^2 = n^2 mu^2 + n (1 - mu^2), slope 1.4989 at P = 32..64 against 3/2) window by window; the factored one
+  falls geometrically onto 3/2 (+0.08 to +0.004, extrapolated); the row-normalised one -0.0005 at P = 32..64.
+- Precision (`test_precision_accumulation`): the error slopes' offsets from K/2 (0.44–0.48 before) are not the
+  format's: the standard rounding-error model (each partial sum rounded with relative error u, independent: error^2 ~
+  u^2 sum_i E S_i^2) evaluated on the same terms' exact partial sums predicts each fp16 and fp32 slope (paired per
+  seed set, within the band), except stochastic rounding of positive sums (softmax / pool denominators +0.017: the
+  u K stagnation regime) and the route normaliser in every format (+0.03 to +0.04, open). The model's own slope sits
+  off K/2 in 20 cases (-0.094 to +0.019: the terms' partial sums do not grow like an exchangeable sum's at these
+  sizes); gains off theirs: norm mean square -0.037, softmax / pool / depth-read denominators -0.032 / -0.053 /
+  -0.036; normalised stream (alpha 1) errors +0.024 / +0.025; stochastic rounding of squares -0.071. In 12 cases an
+  offset of 0.01–0.04 sits at the band's edge (held-out and gated seed sets disagree on it): strict xfails
+  (`BAND_EDGE`), underpowered at 8 seed sets. Round to nearest's error of squares exceeds u√K at K = 2048 (0.0288
+  against 0.0221): the stated range of the bound ends below it.
 - Gradient peak (`test_gradient_peak`): without the peak rule W_r's first-step slope is 0.47 ± 0.011, the engine's
   worst-case exponent for that lr is 1.0 (the propagated embed change enters through W_r's n^-1 init); embed attains it.
-- Second moment (`test_second_moment`): the factored estimator's gain slope over P = 2..32 uses is -0.461 (se 0.0005)
-  against -1/2, a constant offset (+0.039) at n = 2048 to 32768; along n = 16 P^2 the offset falls (0.061, 0.015, 0.005).
-- Lipschitz (`test_lipschitz`): the prenorm stack's block constants along width ~ depth^2 have local slopes -2.49, -3.17,
-  -3.16, -3.09 against -3: no geometric sequence to extrapolate.
+- Lipschitz (`test_lipschitz`): certified constants at measured init norms have noise-dominated local slopes with no
+  geometric trend at widths (depths) 8..128 (mlp's last -0.053 ± 0.008 against 0), so they cannot be extrapolated;
+  along width ~ depth^2 under L^-1 n^-1 the slopes are not geometric at ratios 1..16 (block -2.49, -3.17, -3.16, -3.09
+  against -3; others -0.32, -0.32, -0.18, -0.09 against 0). Strict xfails.
 
 ## 2026-11-06 — Attention-mask nulls: 213 of 240 powered, 17 unresolved and stated by their rules, none contradicted
 
@@ -66,8 +85,9 @@ run).
 ## 2026-11-06 — Measured slopes sit off their exponents at small sizes beyond the seed-set band
 
 Gated by the calibrated seed-set band (`tests/slope_null.py`), these slopes miss the engine's exponent by more than
-seed noise (mean +- se over seed sets); the tests gate them at the finite-size allowance (`validate.SMALL_SIZES`)
-instead. Source: subleading terms at the sizes run, unless named; none is derived.
+seed noise (mean +- se over seed sets); each is a recorded offset (`slope_null.deviation`: gated around engine +
+offset at its own band, failing when stale), measured on the seeds it gates. Source: subleading terms at the sizes
+run, unless named; none is derived.
 - Depth-mixing reads at init, L = 2..32 (test_depthmix): tied read_attn0 / read_out +0.176 +- 0.016 / +0.147 +- 0.010
   against L^0; untied -0.394 +- 0.016 / -0.360 +- 0.019 against L^-1/2. Tied reads reach the entries' scale by L = 256.
 - Dropout stack noise ratio, L = 2..16: alpha 1 init -0.382 +- 0.004, trained -0.412 +- 0.005 against -1/2;

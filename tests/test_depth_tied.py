@@ -5,8 +5,10 @@ Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3
   response of the final stream to an upstream change: branch L^-1: -0.23 untied, +0.01 tied; branch L^-1/2: 0.00 untied, +0.51
     tied (where the stated-policy reading finds no stable parameterization);
   (a) forward sum of the branches: L^-1: -0.52 untied, +0.01 tied; L^-1/2: 0.00 untied, +0.53 tied (coherent);
-  (b) the tied weight's gradient accumulation (tied W_q / one untied layer's): L^-1: +0.90 (the engine's 1); L^-1/2: +0.49
-    (the engine's 1/2: the branch multiplier takes the other half).
+  (b) the tied weight's gradient accumulation (tied W_q / one untied layer's): L^-1: +0.90 (the engine's coherent 1);
+    L^-1/2: +0.49 (the engine's 1/2: the coherent forward sum's L^1/2 shrinks the gradient through the final norm, so
+    `evaluate`'s coherent and independent readings coincide there: findings 2026-11-06 'At branch L^-1/2 the tied
+    weight's gradient cannot tell the tie's two readings apart').
 `Assumptions.depth_tied` records the structurally derived selector (the residual ops of tied streams); `residual.py` and
 `solve._tied_gradient_gains` apply the selected stated policy to changes and tied-weight gradients.
 """
@@ -15,7 +17,9 @@ from dataclasses import replace
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles, rules
+from tensor_engine.assumptions import Coherence
+from tensor_engine.exponents import mono_max
 from tensor_engine.solve import DerivationError, evaluate
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
@@ -273,7 +277,10 @@ def test_an_explicit_depth_tied_assumption_overrides_the_derived_one():
 
 # ----- measured on the executor (experiments/tied_blocks.py): the sums the tie makes coherent ------------------------------
 
-FINDING = "docs/findings_log.md 2026-11-06 T-2 group 2: slopes of the tied-block, Muon, precision, gradient-peak and second-moment tests"
+def _graphs(alpha):
+    """{tied: the zoo transformer at branch L^alpha}, and the untied graph's derivation both run at."""
+    graphs = {tied: M.deep_transformer(branch_scale=Mono.of(depth=alpha), tied_depth=tied) for tied in (False, True)}
+    return graphs, derive_for(graphs[False], ADAM, init_independent_of=("depth",))
 
 
 @functools.cache
@@ -282,28 +289,25 @@ def _forward_curves(alpha, tied):
     return [forward_sum(alpha, tied, SEEDS_PER_SET, SEEDS_PER_SET * k) for k in range(SETS)]
 
 
+# the tied stack's last slope (L = 16 .. 32) off its exponent beyond the band, measured on held-out seed sets
+# (`slope_null.FINDING`)
+FORWARD_OFFSETS = {("-1", True): 0.0063, ("-1/2", True): 0.046}
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("alpha, tied", [("-1", False), ("-1", True), ("-1/2", False), ("-1/2", True)])
-def test_measured_forward_sum_of_tied_branches_rejects_the_other_reading(alpha, tied):
+def test_measured_forward_sum_of_tied_branches(alpha, tied):
     """(a) The forward sum of the L branches' writes at init (RMS of final stream - stream input, depth 2 .. 32): its last
-    slope along depth rejects the other coherence reading (random when tied, coherent otherwise, `residual._tied`) with
-    power."""
-    from experiments.tied_blocks import DEPTHS, sum_exponent
+    slope along depth is the engine's (`slope_null.stream_sum`: coherent when tied, a CLT sum otherwise), the tied
+    stack's at its recorded offset (`FORWARD_OFFSETS`), and rejects the other graph's reading with power."""
+    from experiments.tied_blocks import DEPTHS
+    graphs, d = _graphs(alpha)
     last = slope_null.windows(_forward_curves(alpha, tied), DEPTHS)[-1]
-    derived, other = sum_exponent(alpha, tied), sum_exponent(alpha, not tied)
+    derived, other = (slope_null.stream_sum(d, graphs[t]) for t in (tied, not tied))
     assert last.rejects(other, at=derived), (last, derived, other)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("alpha, tied", [("-1", False), ("-1", True), ("-1/2", False), ("-1/2", True)])
-def test_measured_forward_sum_of_tied_branches_is_the_derived_exponent(alpha, tied):
-    """The last slope along depth is the derived exponent (coherent when tied, random otherwise) in the seed-set band; the
-    tied stack is off it beyond the band (0.005 at L^-1; at L^-1/2, which has no stable parameterization, 0.50 -> 0.54: `FINDING`): gated at the stated
-    finite-size allowance."""
-    from experiments.tied_blocks import DEPTHS, sum_exponent
-    last = slope_null.windows(_forward_curves(alpha, tied), DEPTHS)[-1]
-    biased = {"sum"} if tied else set()
-    assert not slope_null.misses({"sum": last}, {"sum": sum_exponent(alpha, tied)}, biased=biased)
+    offsets = [slope_null.deviation("sum", FORWARD_OFFSETS[alpha, tied], slope_null.FINDING)] \
+        if (alpha, tied) in FORWARD_OFFSETS else []
+    assert not slope_null.misses({"sum": last}, {"sum": derived}, offsets)
 
 
 @functools.cache
@@ -312,24 +316,30 @@ def _gradient_curves(alpha):
     return [gradient_accumulation(alpha, SEEDS_PER_SET, first_seed=SEEDS_PER_SET * k) for k in range(SETS)]
 
 
-def _coherent_gradient_gain(alpha):
-    """The engine's gain of the tied W_q's gradient over one layer's: the tied stack (its blocks read as one vector)
-    evaluated at the untied stack's derived point, over the untied stack's own W_q gradient."""
-    tied = M.deep_transformer(branch_scale=Mono.of(depth=alpha), tied_depth=True)
-    d = derive_for(M.deep_transformer(branch_scale=Mono.of(depth=alpha)), ADAM, init_independent_of=("depth",))
-    coherent = evaluate(tied, d.scales, replace(d.assumptions, depth_tied=tuple(roles.depth_tied_residuals(tied))),
-                        d.evaluated_factors)
-    return float((coherent.params["W_q"].grad - d.params["W_q"].grad).get("depth"))
+def _tied_gradient_gains(alpha):
+    """The engine's gain of the tied W_q's gradient over one untied layer's (the tied stack evaluated at the untied
+    stack's derived point, over the untied stack's own W_q gradient), with the tied weight's accumulation over the
+    layers read coherently (L: `solve._tied_gradient_gains`, what the derivation applies) and, the competing reading,
+    as a CLT sum (L^1/2) in the same coherent evaluation."""
+    graphs, d = _graphs(alpha)
+    tied = replace(d.assumptions, depth_tied=tuple(roles.depth_tied_residuals(graphs[True])))
+    coherent = evaluate(graphs[True], d.scales, tied, d.evaluated_factors)
+    gain = float((coherent.params["W_q"].grad - d.params["W_q"].grad).get("depth"))
+    aligned, independent = (float(mono_max(rules.sum_gains(Mono.of(depth=1), how)).get("depth"))
+                            for how in (Coherence.ALIGNED, Coherence.INDEPENDENT))
+    return gain, gain - aligned + independent
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("alpha", ["-1", "-1/2"])
-def test_measured_tied_gradient_accumulation_is_the_engines_gain(alpha):
-    """(b) The tied W_q's gradient over one untied layer's (depth 2 .. 32): the last slope along depth is the engine's gain
-    (the tied stack evaluated with its blocks read as one vector, over the untied layer's: 1 at branch L^-1, 1/2 at
-    L^-1/2 where the branch multiplier takes the other 1/2) and rejects 0 with power."""
+def test_measured_tied_gradient_accumulation_is_coherent(alpha):
+    """(b) The tied W_q's gradient over one untied layer's (depth 2 .. 32): the last slope along depth is the engine's
+    coherent gain (1 at branch L^-1; 1/2 at L^-1/2, where the coherent forward sum's L^1/2 shrinks the gradient through
+    the final norm) and rejects the CLT accumulation (1/2; 0) with power. At L^-1/2 `evaluate`'s independent reading
+    also gives 1/2 (findings 2026-11-06 'At branch L^-1/2 the tied weight's gradient...'), so only the CLT
+    accumulation under the coherent stream competes there."""
     from experiments.tied_blocks import DEPTHS
     last = slope_null.windows(_gradient_curves(alpha), DEPTHS)[-1]
-    coherent = _coherent_gradient_gain(alpha)
-    assert last.rejects(0.0, at=coherent), (last, coherent)
-    assert last.conforms(coherent), (last, coherent)
+    coherent, clt = _tied_gradient_gains(alpha)
+    assert last.rejects(clt, at=coherent), (last, coherent, clt)
+    assert not slope_null.misses({"gain": last}, {"gain": coherent}), (last, coherent)

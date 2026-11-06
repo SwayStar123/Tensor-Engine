@@ -11,7 +11,7 @@ from tensor_engine.assumptions import Propagation
 from tensor_engine.graph import total_size
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tests.slope_null import Mean, alone, log_slope, misses, predicted, shifted
+from tests.slope_null import SMALL_SIZES_FINDING, Mean, alone, deviation, fresh, log_slope, misses, predicted, shifted
 
 WIDTHS = (64, 128, 256, 512)
 EXPLOSION = Fraction(1, 2)      # width exponent of the growing readout component `_draw` adds orthogonally
@@ -152,10 +152,11 @@ def _assert_orthogonal_amplitude(ratio):
     assert 0.45 < ratio < 1.55
 
 
-def _assert_conforms(slopes, names, expected, biased=()):
-    """Each quantity's slope over the draws at the engine's exponent (`slope_null.misses`; ``biased``: recorded
-    finite-width biases beyond the band, findings 2026-11-06 'Measured slopes sit off...')."""
-    assert not misses({name: Mean.of(slopes[name]) for name in names}, expected, biased)
+def _assert_conforms(slopes, names, expected, offsets=None):
+    """Each quantity's slope over the draws at the engine's exponent (`slope_null.misses`; ``offsets``: recorded
+    finite-width offsets beyond the band, `SMALL_SIZES_FINDING`)."""
+    deviations = [deviation(name, offset, SMALL_SIZES_FINDING) for name, offset in (offsets or {}).items()]
+    assert not misses({name: Mean.of(slopes[name]) for name in names}, expected, deviations)
 
 
 def _pooled(draws, name, size):
@@ -337,7 +338,7 @@ def test_shipped_gain_step_has_predicted_signal_and_null_scaling():
     slopes = {name: np.array([row[0][name] for row in draws]) for name in draws[0][0]}
     expected = _exponents()
     _assert_conforms(slopes, ("rms", "orthogonal", "aligned", "linearization", "logit_norm", "null_aligned",
-                              "null_linearization"), expected, {"logit_norm"})     # -0.026 +- 0.007
+                              "null_linearization"), expected, {"logit_norm": -0.026})     # +- 0.007
     for name in ("aligned", "linearization"):
         null = expected[f"null_{name}"]
         assert Mean.of(slopes[name]).rejects(null, at=expected[name]), name
@@ -359,12 +360,9 @@ ATTENUATION = Fraction(-1, 2)       # the gain lr's width exponent in the negati
 def _assert_attenuation_detected(train_steps):
     """Attenuating the diagnostic gain lr by width^ATTENUATION moves the linearization to the engine's exponent for it,
     away from the shipped one: the param-group coefficient and the optimizer step themselves change."""
-    slopes = [_cross_entropy_draw(seed, train_steps=train_steps, gain_lr_power=float(ATTENUATION))[0]["linearization"]
-              for seed in range(32)]
     shipped, moved = (_exponents(lr)["linearization"] for lr in (Mono(), Mono.of(width=ATTENUATION)))
-    slopes += [_cross_entropy_draw(seed, train_steps=train_steps, gain_lr_power=float(ATTENUATION))[0]["linearization"]
-               for seed in range(len(slopes), Mean.of(slopes).sets_needed(shipped, moved))]
-    attenuated = Mean.of(slopes)
+    attenuated = fresh(lambda seed: _cross_entropy_draw(seed, train_steps=train_steps, gain_lr_power=float(ATTENUATION))[0][
+        "linearization"], shipped, moved, pilot=32)
     assert not misses({"linearization": attenuated}, {"linearization": moved})
     assert attenuated.rejects(shipped, at=moved), attenuated
 
@@ -398,7 +396,7 @@ def test_cross_entropy_gain_step_after_shipped_path_training():
     """Finite-width evidence after three shipped-path steps."""
     results = [_cross_entropy_draw(seed, train_steps=3) for seed in range(40)]
     slopes = {name: np.array([result[0][name] for result in results]) for name in results[0][0]}
-    # orthogonal -0.041 +- 0.008, aligned +0.530 +- 0.009 (40 draws)
+    # orthogonal -0.041 +- 0.008, aligned +0.530 +- 0.009 against 1/2 (40 draws)
     _assert_conforms(slopes, ("logits", "orthogonal", "linearization", "aligned"), _exponents(),
-                     {"orthogonal", "aligned"})
+                     {"orthogonal": -0.041, "aligned": 0.030})
     _assert_attenuation_detected(3)

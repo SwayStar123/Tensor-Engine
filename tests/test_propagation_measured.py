@@ -10,11 +10,9 @@ Slopes are log-log along width 32 .. 512 at float32 on CPU, 4 seeds: a stable qu
 import pytest
 
 from experiments.propagation_pair import READINGS, slopes
-from tensor_engine import ADAM, SGD
+from tensor_engine import ADAM, SGD, Mono, derive_for
 from tensor_engine.model_zoo import models as M
 from tests import slope_null
-
-FINDING = "docs/findings_log.md 2026-11-06 T-2 group 2: slopes of the tied-block, Muon, precision, gradient-peak and second-moment tests"
 from tests.slope_null import SEEDS_PER_SET, SETS
 
 pytestmark = pytest.mark.slow
@@ -83,21 +81,29 @@ def test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_
     assert b_tied["W"] > 10 * abs(b_untied["W"])
 
 
+# untied at L^-1 the decaying sum is still being added to the change at L = 16 .. 32, measured on held-out seed sets
+# (`slope_null.FINDING`)
+RESPONSE_OFFSETS = {("-1", False): -0.094}
+
+
 @pytest.mark.parametrize("alpha", ["-1", "-1/2"])
 @pytest.mark.parametrize("tied", [False, True])
 def test_tied_blocks_add_their_propagated_changes_coherently_and_independent_ones_do_not(alpha, tied):
     """Engine finding 8, measured (`experiments/tied_blocks.py`): the response of the final stream to an upstream change,
-    along depth 2 .. 32, over independent seed sets. The stream's own change is Theta(1) and the blocks add the propagated
-    sum `sum_exponent`: at branch L^-1/2 the independent stack stays O(1) and the tied stack grows like L^1/2: the stated
-    policy selects a coherent prop sum (`rules.depth_coherence`) from the structurally derived tie
-    (`roles.depth_tied_streams`) and says the tied alpha = 1/2 stack has no stable parameterization
-    (`tests/test_depth_tied.py`). Its last slope along depth is the derived exponent."""
-    from experiments.tied_blocks import DEPTHS, response, response_exponent
+    along depth 2 .. 32, over independent seed sets, both graphs at the untied graph's parameterization. At branch
+    L^-1/2 the independent stack stays O(1) and the tied stack grows like L^1/2: the stated policy selects a coherent
+    prop sum (`rules.depth_coherence`) from the structurally derived tie (`roles.depth_tied_streams`) and says the tied
+    alpha = 1/2 stack has no stable parameterization (`tests/test_depth_tied.py`). Its last slope along depth is the
+    engine's (`slope_null.stream_response`), at its recorded offset where one is (`RESPONSE_OFFSETS`), and rejects the
+    other graph's where they differ."""
+    from experiments.tied_blocks import DEPTHS, response
+    graphs = {t: M.deep_transformer(branch_scale=Mono.of(depth=alpha), tied_depth=t) for t in (False, True)}
+    d = derive_for(graphs[False], ADAM, init_independent_of=("depth",))
+    derived, other = (slope_null.stream_response(d, graphs[t]) for t in (tied, not tied))
     curves = [response(alpha, tied, SEEDS_PER_SET, first_seed=SEEDS_PER_SET * k) for k in range(SETS)]
     last = slope_null.windows(curves, DEPTHS)[-1]
-    derived, other = response_exponent(alpha, tied), response_exponent(alpha, not tied)
     if other != derived:
         assert last.rejects(other, at=derived), (last, derived, other)
-    # untied at L^-1 the decaying sum is still being added to the change: -0.23 over L = 2 .. 32 (`FINDING`)
-    biased = {"response"} if (alpha, tied) == ("-1", False) else set()
-    assert not slope_null.misses({"response": last}, {"response": derived}, biased=biased)
+    offsets = [slope_null.deviation("response", RESPONSE_OFFSETS[alpha, tied], slope_null.FINDING)] \
+        if (alpha, tied) in RESPONSE_OFFSETS else []
+    assert not slope_null.misses({"response": last}, {"response": derived}, offsets)

@@ -350,7 +350,8 @@ def test_routed_member_effective_positions_has_the_conditional_single_token_regi
 ])
 def test_engine_effective_positions_follow_the_exact_conditional_law_asymptotically(rates):
     """The engine's max(0, p + k - n) exponent is the large-T slope of the exact effective count 2/pi / E^2: the exact
-    law's log-slope over successive factor-4 windows extrapolates (Aitken) to it, within the extrapolation's remainder."""
+    law's log-slopes over successive factor-4 windows converge geometrically to it (`slope_null.converges`), away from
+    the other regime's exponent (0 or p + k - n)."""
     op = _op_of(_minimal_routed_positions().along(rates), "expert")
     engine = float(_positions(op).get("t"))
     exact = []
@@ -359,8 +360,7 @@ def test_engine_effective_positions_follow_the_exact_conditional_law_asymptotica
         n = op.attrs["support_over"].size.value({"t": t})
         exact.append(2 / math.pi / _signed_mean(positions, k / n) ** 2)
     slopes = [math.log(b / a) / math.log(4) for a, b in zip(exact, exact[1:])]
-    limit, remainder = slope_null.limit(slopes)
-    assert abs(limit - engine) <= remainder, (engine, slopes, limit, remainder)
+    slope_null.converges(slopes, engine, 0.0, float(rates["positions"] + rates["top"] - rates["experts"]))
 
 
 @pytest.mark.parametrize("positions", [Mono.of(positions=1), Mono()], ids=["growing_positions", "fixed_positions"])

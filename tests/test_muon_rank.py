@@ -44,7 +44,7 @@ from tensor_engine.model_zoo import models as M
 from .rank_counts import with_base_counts
 from . import slope_null
 from .slope_null import SETS, Mean
-from .tp_checks import GAIN, linear_cubic
+from .tp_checks import GAIN, linear_cubic, linear_quintic
 from .tp_models import dense_tanh_mlp
 
 D = torch.float64
@@ -219,9 +219,6 @@ def test_effective_rank_is_min_of_uses_and_width_with_a_switch_at_k_equals_n(n):
     assert 0.5 <= kstar / n <= 1.0 + 1e-9, (kstar, n)                      # the switch: where K reaches the width
 
 
-FINDING = "docs/findings_log.md 2026-11-06 T-2 group 2: slopes of the tied-block, Muon, precision, gradient-peak and second-moment tests"
-
-
 @functools.cache
 def _k_slopes(n):
     lo = [k for k in (4, 8, 16, 32, 64, 128) if k <= n // 2]
@@ -235,22 +232,18 @@ def _branches():
     return [2 * float(next(t for t in entry.terms if cond(t.get("k"))).get("k")) for cond in (lambda e: e > 0, lambda e: e == 0)]
 
 
-@pytest.mark.slow
-def test_rank_grows_with_k_below_the_switch_and_not_above_it():
+# the slope over K = 4 .. n / 2 below the engine's unsaturated exponent beyond the band, measured on held-out seed sets
+# (K = n / 2 is within the switch; `slope_null.FINDING`)
+K_OFFSET = -0.050
+
+
+def test_rank_grows_like_the_unsaturated_branch_below_the_switch():
     """Below the switch the rank grows with K, not like the saturated branch: the slope over K = 4 .. n / 2 rejects the
-    saturated exponent with power, and sits below the engine's unsaturated one (K = n / 2 is within the switch)."""
+    saturated exponent with power, and is the engine's unsaturated one at its recorded offset (`K_OFFSET`)."""
     below, above = _branches()
     mean = _k_slopes(256)
     assert mean.rejects(above, at=below), (mean, above, below)
-    assert mean.value <= below, (mean, below)
-
-
-@pytest.mark.slow
-def test_rank_slope_below_the_switch_is_the_engines_unsaturated_exponent():
-    """At n = 256 the slope is off the exponent beyond the seed-set band (0.92, 0.94 at n = 64, 128; `FINDING`): gated at the
-    stated finite-size allowance."""
-    below, _ = _branches()
-    assert not slope_null.misses({"K": _k_slopes(256)}, {"K": below}, biased={"K"})
+    assert not slope_null.misses({"K": mean}, {"K": below}, [slope_null.deviation("K", K_OFFSET, slope_null.FINDING)])
 
 
 def _entry(orthogonal):
@@ -273,25 +266,23 @@ def _ray_exponents(rho):
     return engine, min(others, key=lambda e: abs(e - engine)) if others else None
 
 
-@pytest.mark.slow
+# the last slope (widths 256 .. 512) off the engine's exponent beyond the band, measured on held-out seed sets
+# (`slope_null.FINDING`): at rho = 0 by the normalisation's eps (a rank-one G's direction is p(|G| / (|G| + eps)),
+# |G| ~ n), at rho >= 1 by the rank's finite-K terms
+RAY_OFFSETS = {0.0: -4.2e-11, 1.0: 0.019, 1.5: 0.052}
+
+
 @pytest.mark.parametrize("rho", [0.0, 0.5, 1.0, 1.5])
-def test_entry_slope_along_rays_rejects_the_other_rank_regimes(rho):
+def test_entry_slope_along_rays_is_the_engines_entry_exponent(rho):
     """RMS entry of the executed direction ~ width^(min(rho,1)/2 - 1) along K = width^rho: its last slope over widths 32 ..
-    512, over independent seeds, rejects the nearest other rank regime (one, the full width) with power."""
+    512, over independent seeds, rejects the nearest other rank regime (one, the full width) with power and is the
+    engine's exponent at its recorded offset (`RAY_OFFSETS`)."""
     engine, other = _ray_exponents(rho)
     last = slope_null.windows(_ray_curves(rho), WIDTHS)[-1]
     if other is not None:
         assert last.rejects(other, at=engine), (last, engine, other)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("rho", [0.0, 0.5, 1.0, 1.5])
-def test_entry_slope_along_rays_is_the_engines_entry_exponent(rho):
-    """The last slope over widths 32 .. 512 is off the engine's exponent beyond the seed-set band (rho = 0 by 4e-11, the
-    normalisation's eps; the others by 0.02 to 0.08, `FINDING`): gated at the stated finite-size allowance."""
-    engine, _ = _ray_exponents(rho)
-    last = slope_null.windows(_ray_curves(rho), WIDTHS)[-1]
-    assert not slope_null.misses({rho: last}, {rho: engine}, biased={rho})
+    offsets = [slope_null.deviation(rho, RAY_OFFSETS[rho], slope_null.FINDING)] if rho in RAY_OFFSETS else []
+    assert not slope_null.misses({rho: last}, {rho: engine}, offsets)
 
 
 # ----- the fixed-depth Newton-Schulz branches ------------------------------------------------------------------------
@@ -311,16 +302,14 @@ def test_flat_spectrum_is_polar_below_and_linear_above_the_absolute_crossover():
     s = ranks ** -0.5
     p = newton_schulz_polynomial(s)
     assert not any(spectrum_status([x], [1.0]).polar_like for x in s)
-    # the linear branch multiplies the spectrum by a^K, so p has s's own exponent in the rank: the local slope extrapolates
-    # to it (Aitken), within the extrapolation's remainder
+    # the linear branch multiplies the spectrum by a^K, so p has s's own exponent in the rank (`slope_null.converges`),
+    # not the polar branch's flat one
     local = lambda values: np.diff(np.log(values)) / np.diff(np.log(ranks))     # noqa: E731
-    limit, bound = slope_null.limit(local(p))
-    assert abs(limit - local(s)[0]) <= bound, (limit, bound)
-    # p / (a^K s) - 1 is the derived cubic term, with an O(a^(2K) / r) relative remainder (at most KNEE / r: unit constant)
-    remainder = np.abs((p / (GAIN * s) - 1) / (linear_cubic() * s * s) - 1)
-    assert remainder[0] <= KNEE / ranks[0], (remainder[0], KNEE / ranks[0])
-    limit, bound = slope_null.limit(local(remainder))
-    assert abs(limit + 1) <= bound, (limit, bound)
+    slope_null.converges(local(p), local(s)[0], 0.0)
+    # p / (a^K s) - 1 is the derived cubic term; the relative remainder is the quintic's over it, e / c s^2 = e / (c r)
+    # (`linear_quintic`), up to O(1 / r^2): its ratio to that converges to 1
+    remainder = (p / (GAIN * s) - 1) / (linear_cubic() * s * s) - 1
+    slope_null.converges(remainder * ranks * linear_cubic() / linear_quintic(), 1.0)
 
 
 def test_dense_orthogonalise_is_the_quintic_on_singular_values_down_to_the_linear_branch():

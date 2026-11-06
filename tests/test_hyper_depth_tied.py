@@ -6,8 +6,8 @@ import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, roles
 from tensor_engine.solve import DerivationError
-from experiments.tied_blocks import graph_sum_exponent
-from tests.slope_null import SEEDS_PER_SET, SETS, approaches
+from tests import slope_null
+from tests.slope_null import SEEDS_PER_SET, SETS
 
 DEPTHS = (2, 4, 8, 16, 32)
 BASE = {"vocab": 32, "d": 32, "n": 3, "d_ff": 64}
@@ -72,15 +72,22 @@ def _write_sum(alpha, tied, first_seed, seeds=SEEDS_PER_SET):
     return out
 
 
+# the tied sum's last slope (L = 16 .. 32) below its exponent beyond the band, measured on held-out seed sets
+# (`slope_null.FINDING`)
+TIED_OFFSET = -0.00034
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("alpha", ["-1", "-1/2"])
 @pytest.mark.parametrize("tied", [False, True])
 def test_measured_sum_of_input_written_hyper_blocks_is_coherent_when_tied(alpha, tied):
-    """Executor at init (depths 2 .. 32, SETS seed sets; both graphs run the untied graph's parameterization): the slope of
-    RMS(final stream - start) / RMS(start) along depth, extrapolated, is the derived sum exponent (tied: coherent, untied:
-    random) and rejects the other reading with power."""
-    curves = [_write_sum(alpha, tied, SEEDS_PER_SET * k) for k in range(SETS)]
+    """Executor at init (depths 2 .. 32, SETS seed sets; both graphs run the untied graph's parameterization): the last
+    slope of RMS(final stream - start) / RMS(start) along depth is the engine's sum (`slope_null.stream_sum`: tied
+    coherent, at its recorded offset `TIED_OFFSET`; untied a CLT sum) and rejects the other graph's with power."""
     scale = Mono.of(depth=alpha)
-    derived = graph_sum_exponent(input_written_graph(scale, tied), "res", scale)
-    other = graph_sum_exponent(input_written_graph(scale, not tied), "res", scale)
-    approaches(curves, DEPTHS, derived, other)
+    d = derive_for(input_written_graph(scale, False), ADAM, init_independent_of=("depth",))
+    derived, other = (slope_null.stream_sum(d, input_written_graph(scale, t)) for t in (tied, not tied))
+    last = slope_null.windows([_write_sum(alpha, tied, SEEDS_PER_SET * k) for k in range(SETS)], DEPTHS)[-1]
+    assert last.rejects(other, at=derived), (last, derived, other)
+    offsets = [slope_null.deviation("sum", TIED_OFFSET, slope_null.FINDING)] if tied else []
+    assert not slope_null.misses({"sum": last}, {"sum": derived}, offsets), (last, derived)

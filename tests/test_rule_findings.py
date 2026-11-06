@@ -31,7 +31,7 @@ from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.validate import conformance, fired, off
 from tests import references as ref
 from tests.cached import copied
-from tests.slope_null import LEVEL, SETS, Mean, alone, log_slope, misses, predicted
+from tests.slope_null import LEVEL, SETS, SMALL_SIZES_FINDING, Mean, alone, deviation, fresh, log_slope, misses, predicted
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -238,10 +238,9 @@ def _regime(optimizer, gap: float, monkeypatch, seeds: int) -> np.ndarray:
 _TS = [32, 64, 128, 256, 512, 1024]
 
 
-# biased: spread slopes off the engine's beyond their band at T = 32..1024 (findings 2026-11-06 'Measured slopes sit
-# off...')
-@pytest.mark.parametrize("optimizer, biased", [(ADAM, {"W_q", "W_k"}), (SGD, set())], ids=["adam", "sgd"])
-def test_sharp_attention_keeps_the_score_lrs(optimizer, biased, monkeypatch):
+# recorded offsets: spread slopes off the engine's beyond their band at T = 32..1024 (`SMALL_SIZES_FINDING`)
+@pytest.mark.parametrize("optimizer, offsets", [(ADAM, {"W_q": -0.089, "W_k": -0.077}), (SGD, {})], ids=["adam", "sgd"])
+def test_sharp_attention_keeps_the_score_lrs(optimizer, offsets, monkeypatch):
     """Score offsets of 0, 1, 3 ln T on key 0 (spread; sharp; saturated). Delta out_i = Cov_p(Delta s_i, v)
     <= (Var_p Delta s_i Var_p v)^1/2, and a row's gradient mass sum_k |dL/ds_ik| = E_p|g_i . (v_k - out_i)| does not
     grow with sharpness, so neither W_q's nor W_k's step (key 0's self term q_i q_i^T included) exceeds the aligned
@@ -268,7 +267,8 @@ def test_sharp_attention_keeps_the_score_lrs(optimizer, biased, monkeypatch):
         assert ratio.rejects(alternative, at=same), (name, ratio, alternative)
         assert log_slope(_TS, saturated_i[:, 1] / mean_spread[:, 1]) < -1.25, name
         spread_slope = Mean.of([log_slope(_TS, spread_i[:, s, 1]) for s in range(spread_i.shape[1])])
-        assert not misses({name: spread_slope}, {name: engine}, biased)
+        deviations = [deviation(name, offsets[name], SMALL_SIZES_FINDING)] if name in offsets else []
+        assert not misses({name: spread_slope}, {name: engine}, deviations)
 
 
 # ----- 2. contract backward at init -----------------------------------------------------------------------------------
@@ -945,10 +945,10 @@ def test_sgd_lr_holds_for_the_use_mean_step():
     incoherent = _incoherent_step(attention, "W_q", SGD, "seq")["delta", "attn"]
     Ts = [64, 256, 1024]
 
-    def measured(targets, sets):
-        return Mean.of([log_slope(Ts, [_sgd_positions_step(T, T + s, targets) for T in Ts]) for s in range(sets)])
-    teacher, noise = measured("teacher", SETS), measured("noise", SETS)
-    teacher = measured("teacher", max(SETS, teacher.sets_needed(incoherent, engine)))      # a superset of the sets
+    def measured(targets):
+        return lambda s: log_slope(Ts, [_sgd_positions_step(T, T + s, targets) for T in Ts])
+    noise = Mean.of([measured("noise")(s) for s in range(SETS)])
+    teacher = fresh(measured("teacher"), incoherent, engine)
     assert teacher.conforms(engine), teacher
     assert teacher.rejects(incoherent, at=engine), teacher
     assert noise.value < engine and not noise.within(engine), noise

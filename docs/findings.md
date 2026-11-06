@@ -6,7 +6,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-06)
 
-Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band (fp16 accumulation 0.02–0.06, Muon rho 0.5/1/1.5, tied forward sum 0.50→0.54, SGD W_r 0.47 vs 1.0), all strict xfails or recorded offsets ([findings log](findings_log.md#2026-11-06--t-2-group-2-measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)).
+Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band (fp16 accumulation, Muon rho 1/1.5, tied forward sums, SGD W_r 0.47 vs 1.0; Lipschitz constants with no geometric trend), all recorded offsets or strict xfails ([findings log](findings_log.md#2026-11-06--t-2-group-2-slopes-of-the-tied-block-muon-precision-gradient-peak-and-second-moment-tests-sit-off-their-exponents)). At branch L^-1/2 a depth-tied weight's gradient cannot tell the tie's coherent and CLT readings apart: the coherent stream's L^1/2 growth cancels the accumulation's extra L^1/2 ([findings log](findings_log.md#2026-11-06--at-branch-l-12-the-tied-weights-gradient-cannot-tell-the-ties-two-readings-apart)).
 
 SCG (arXiv 2603.21191) agrees with the engine's slow class on lr·wd ∝ 1/steps and fixed wd (at the paper's own fixed-memory point the engine refuses, A10); its momentum clock B·D^-2/3 is a worst-case-bound choice for a fixed problem, the engine's slow B/D a trajectory-matching one; on frozen quadratics the engine's clock is consistent with the measured optimum in its weak-force family (B = 1) and neither is in a fixed problem (≈ B^1/2 K^-1/2 at B = 1, T^0.18 on the paper's BS ∝ T^2/3 ray), with Lion's estimator bias measured ([findings log](findings_log.md#2026-11-05--scgs-batch-rules-against-the-engine-decay-and-lr-powers-agree-the-momentum-clock-does-not)).
 
@@ -487,6 +487,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [At branch L^-1/2 the tied weight's gradient cannot tell the tie's two readings apart](findings_log.md#2026-11-06--at-branch-l-12-the-tied-weights-gradient-cannot-tell-the-ties-two-readings-apart)
+- [T-2 group 2: slopes of the tied-block, Muon, precision, gradient-peak and second-moment tests sit off their exponents](findings_log.md#2026-11-06--t-2-group-2-slopes-of-the-tied-block-muon-precision-gradient-peak-and-second-moment-tests-sit-off-their-exponents)
 - [Attention-mask nulls: 213 of 240 powered, 17 unresolved and stated by their rules, none contradicted](findings_log.md#2026-11-06--attention-mask-nulls-213-of-240-powered-17-unresolved-and-stated-by-their-rules-none-contradicted)
 - [The release "write" role was gauge-dependent: under unit scaling the lr-sign rule called residual writes "hidden"](findings_log.md#2026-11-06--the-release-write-role-was-gauge-dependent-under-unit-scaling-the-lr-sign-rule-called-residual-writes-hidden)
 - [Measured slopes sit off their exponents at small sizes beyond the seed-set band](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)

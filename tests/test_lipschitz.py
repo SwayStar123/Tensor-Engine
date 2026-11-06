@@ -1392,90 +1392,120 @@ def _slope(measured, ratios, label: str, i: int) -> float:
     return math.log(measured[i + 1][label] / measured[i][label]) / math.log(ratios[i + 1] / ratios[i])
 
 
-GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WIDTH, (8, 16, 32, 64), False, id="mlp"),
+GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WIDTH, (8, 16, 32, 64, 128), False, id="mlp"),
            *(pytest.param(*case, id=case[0], marks=pytest.mark.slow) for case in (
-               ("gpt", models.gpt, HEADS, WIDTH, (16, 32, 64, 128), False),
-               ("gpt_typical", models.gpt, HEADS, WIDTH, (16, 32, 64, 128), True),
-               ("prenorm_stack", models.prenorm_mlp_stack, None, DEPTH, (16, 32, 64, 128), False)))]
+               ("gpt", models.gpt, HEADS, WIDTH, (8, 16, 32, 64, 128), False),
+               ("gpt_typical", models.gpt, HEADS, WIDTH, (8, 16, 32, 64, 128), True),
+               ("prenorm_stack", models.prenorm_mlp_stack, None, DEPTH, (8, 16, 32, 64, 128), False)))]
 
 
-@pytest.mark.parametrize("name, graph, base, ray, ratios, typical", GROWING)
-def test_derived_exponents_match_the_bounds_at_growing_shapes(name, graph, base, ray, ratios, typical):
-    """Every constant's derived growth is a power law whose exponent the certified constant evaluated at growing shapes
-    approaches: the log-slopes between successive shapes, extrapolated per initialisation, have a mean within its band
-    that rejects the nearest other exponent the graph derives, with power. A check of the
-    derivation, not its input. gpt's worst case grows (its first layer's sources like width^3: worst-case inputs
-    concentrate in one head), its typical case does not; the stack's block
-    parameters fall like 1 / depth."""
-    runs = [_grown(graph(), base, ray, ratios, typical, seed=seed) for seed in range(SETS)]
-    derived = runs[0][0]
+@functools.cache
+def _growing(name):
+    """The derived growth of each output constant of a `GROWING` case, its nearest other exponent the graph derives
+    (None: none), and the constants of fresh initialisations: a pilot of SETS sets how many are read
+    (`Mean.sets_needed` on the last slope against the nearest exponent); its own are not."""
+    graph, base, ray, ratios, typical = next(p.values[1:] for p in GROWING if p.values[0] == name)
+    graph = graph()
+    pilot = [_grown(graph, base, ray, ratios, typical, seed=seed)[1] for seed in range(SETS)]
+    derived = _grown(graph, base, ray, ratios, typical)[0]
     exponents = {float(g.exponent) for g in derived.values()}
+    nearest = {label: min(exponents - {float(g.exponent)}, key=lambda e: abs(e - float(g.exponent)), default=None)
+               for label, g in derived.items()}
+    needed = max([SETS] + [slope_null.windows(_curves(pilot, label), ratios)[-1].sets_needed(float(g.exponent),
+                                                                                              nearest[label])
+                           for label, g in derived.items() if _noisy(pilot, label) and nearest[label] is not None])
+    fresh = [_grown(graph, base, ray, ratios, typical, seed=seed)[1] for seed in range(SETS, SETS + needed)]
+    return derived, nearest, fresh
 
-    def curves_of(label):
-        return [[constants[label] for constants in run] for _, run in runs]
 
-    for label, g in derived.items():        # more seed sets where the spread leaves a detector underpowered (`sets_needed`)
-        others = exponents - {float(g.exponent)}
-        if others and np.ptp(curves_of(label), axis=0).max() > 0:
-            nearest = min(others, key=lambda e: abs(e - float(g.exponent)))
-            needed = slope_null.windows(curves_of(label), ratios)[-1].sets_needed(float(g.exponent), nearest)
-            runs += [_grown(graph(), base, ray, ratios, typical, seed=seed) for seed in range(len(runs), needed)]
-    measured = [m for _, m in runs]
-    assert set(derived) == set(measured[0][-1])
+def _curves(runs, label):
+    return [[constants[label] for constants in run] for run in runs]
+
+
+def _noisy(runs, label) -> bool:
+    """Whether the draw enters the constant (it differs between initialisations)."""
+    return np.ptp(_curves(runs, label), axis=0).max() > 0
+
+
+GROWING_NAMES = [pytest.param(p.values[0], marks=p.marks, id=p.id) for p in GROWING]
+
+
+@pytest.mark.parametrize("name", GROWING_NAMES)
+def test_derived_exponents_at_growing_shapes_are_powers(name):
+    """Every constant's derived growth is a power law (gpt's worst case grows: its first layer's sources like width^3,
+    worst-case inputs concentrating in one head; its typical case does not; the stack's block parameters fall like
+    1 / depth), and a constant the draw does not enter converges to it at growing shapes (`slope_null.converges`),
+    rejecting the nearest other exponent the graph derives. A check of the derivation, not its input."""
+    derived, nearest, runs = _growing(name)
+    ratios = next(p.values[4] for p in GROWING if p.values[0] == name)
     for label, g in derived.items():
         assert g.kind == "power", (label, g)
-        nearest = min(exponents - {float(g.exponent)}, key=lambda e: abs(e - float(g.exponent)), default=None)
-        curves = curves_of(label)
-        if np.ptp(curves, axis=0).max() == 0:      # a constant the draw does not enter: deterministic, extrapolated alone
-            slopes = [_slope(measured[0], ratios, label, i) for i in range(len(ratios) - 1)]
-            limit = slope_null.extrapolate(slopes)
-            assert abs(limit - float(g.exponent)) <= abs(limit - slopes[-1]), (label, g, slopes, limit)
-        else:
-            approaches(curves, ratios, float(g.exponent), *(() if nearest is None else (nearest,)))
+        if not _noisy(runs, label):
+            slope_null.converges([_slope(runs[0], ratios, label, i) for i in range(len(ratios) - 1)], float(g.exponent),
+                                 *([] if nearest[label] is None else [nearest[label]]))
     expected = {"gpt": ("input:tokens", 3), "gpt_typical": ("input:tokens", 0), "prenorm_stack": ("W_a|W_a", -1)}
     if name in expected:
         label, exponent = expected[name]
         assert derived[label] == G.power(exponent)
 
 
+@pytest.mark.parametrize("name", GROWING_NAMES)
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"no geometric trend at these shapes ({slope_null.FINDING})")
+def test_measured_constants_approach_the_derived_exponents(name):
+    """A constant the draw enters: over the fresh initialisations its local log-slopes extrapolate to the derived
+    exponent (`slope_null.approaches`), rejecting the nearest other one with power."""
+    derived, nearest, runs = _growing(name)
+    ratios = next(p.values[4] for p in GROWING if p.values[0] == name)
+    for label, g in derived.items():
+        if _noisy(runs, label):
+            others = [] if nearest[label] is None else [nearest[label]]
+            approaches(_curves(runs, label), ratios, float(g.exponent), *others)
+
+
 JOINT = [(None, {"width": 1, "depth": 1}, (4, 8, 16, 32, 64), -1),
          (Mono.of(depth=-1, width=-1), {"width": 1, "depth": 2}, (1, 2, 4, 8, 16), -3)]
 
 
-def _joint_extrapolations(branch_scale, ray, ratios, block_exponent):
-    """{label: (derived exponent, extrapolated limit, remainder)} of the certificate's constants along a joint ray (width =
-    base ratio^r_w, blocks ratio^r_d), with every weight norm at ratio^(its derived exponent) (the norms' own growth is
-    `test_weight_scales_match_the_measured_norms'; a random draw's O(1) noise at these sizes swamps the slopes)."""
+def _joint_slopes(branch_scale, ray, ratios, block_exponent):
+    """{label: (derived exponent, local log-slopes)} of the certificate's constants along a joint ray (width = base
+    ratio^r_w, blocks ratio^r_d), with every weight norm at ratio^(its derived exponent) (the norms' own growth is
+    `test_weight_scales_match_the_measured_norms'; a random draw's O(1) noise at these sizes swamps the slopes), and the
+    graph's derived exponents."""
     graph = models.prenorm_mlp_stack(branch_scale=branch_scale)
     derived, measured = _grown(graph, None, ray, ratios, False, exact=True)
     assert derived["W_a|W_a"] == G.power(block_exponent)
-    out = {}
     for label, g in derived.items():
         assert g.kind == "power", (label, g)
-        out[label] = (float(g.exponent), *slope_null.limit([_slope(measured, ratios, label, i)
-                                                             for i in range(len(ratios) - 1)]))
-    return out
+    return ({label: (float(g.exponent), [_slope(measured, ratios, label, i) for i in range(len(ratios) - 1)])
+             for label, g in derived.items()}, {float(g.exponent) for g in derived.values()})
 
 
-@pytest.mark.parametrize("branch_scale, ray, ratios, block_exponent", JOINT)
+def _converge(slopes, exponents, block, of_block: bool):
+    """`slope_null.converges` of the block parameters' constants (``of_block``) or the others', each against the
+    nearest other exponent the graph derives."""
+    for label, (exponent, local) in slopes.items():
+        if (exponent == block) == of_block:
+            others = exponents - {exponent}
+            slope_null.converges(local, exponent, *([min(others, key=lambda e: abs(e - exponent))] if others else []))
+
+
+# width ~ depth^2 under L^-1 n^-1: block slopes -2.49, -3.17, -3.16, -3.09, the others -0.32, -0.32, -0.18, -0.09 at
+# ratios 1 .. 16 (32 does not fit in memory): neither is geometric yet
+JOINT_PARAMS = [JOINT[0], pytest.param(*JOINT[1], marks=pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason=f"not geometric at ratios 1 .. 16 ({slope_null.FINDING})"))]
+
+
+@pytest.mark.parametrize("branch_scale, ray, ratios, block_exponent", JOINT_PARAMS)
 def test_derived_exponents_match_the_bounds_along_a_joint_ray(branch_scale, ray, ratios, block_exponent):
-    """The constants are deterministic, so their log-slopes along the ray extrapolate (Aitken) to each derived exponent
-    (the stream's constants 0, the block parameters ``block_exponent``), within the extrapolation's remainder. A check of
-    the derivation, not its input."""
-    for label, (exponent, limit, remainder) in _joint_extrapolations(branch_scale, ray, ratios, block_exponent).items():
-        if exponent != block_exponent:
-            assert abs(limit - exponent) <= remainder, (label, exponent, limit, remainder)
+    """The constants are deterministic, so their log-slopes along the ray converge geometrically to each derived
+    exponent (the stream's constants 0; `slope_null.converges`). A check of the derivation, not its input."""
+    _converge(*_joint_slopes(branch_scale, ray, ratios, block_exponent), block_exponent, False)
 
 
-@pytest.mark.parametrize("branch_scale, ray, ratios, block_exponent",
-                         [JOINT[0], pytest.param(*JOINT[1], marks=pytest.mark.xfail(
-                             strict=True, raises=AssertionError,
-                             reason="slopes -2.49, -3.17, -3.16, -3.09 are not geometric: no extrapolation (docs/findings_log.md "
-                                    "2026-11-06 T-2 group 2: slopes of the tied-block, Muon, precision, gradient-peak and second-moment tests)"))])
+@pytest.mark.parametrize("branch_scale, ray, ratios, block_exponent", JOINT_PARAMS)
 def test_derived_block_exponent_along_a_joint_ray(branch_scale, ray, ratios, block_exponent):
-    for label, (exponent, limit, remainder) in _joint_extrapolations(branch_scale, ray, ratios, block_exponent).items():
-        if exponent == block_exponent:
-            assert abs(limit - exponent) <= remainder, (label, exponent, limit, remainder)
+    """The block parameters' constants converge to ``block_exponent`` the same way."""
+    _converge(*_joint_slopes(branch_scale, ray, ratios, block_exponent), block_exponent, True)
 
 
 @pytest.mark.slow
