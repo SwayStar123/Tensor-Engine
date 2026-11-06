@@ -4,6 +4,10 @@ Run with PYTHONHASHSEED=0 from the repo root on each checkout: ``python -m tools
 """
 import hashlib
 import pickle
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tests import rulecheck_differential_shared as shared
 

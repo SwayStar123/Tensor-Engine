@@ -18,8 +18,7 @@ from fractions import Fraction
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-if str(REPO) not in sys.path:
-    sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
 from tensor_engine.claims.coefficient_certificates import (  # noqa: E402
     CERT_DIR, certify_derivation, format_report, render_lean_file)
