@@ -31,10 +31,10 @@ W_K := d log M_K[dZ] and W_0 := d log softmax(Z)[dZ] (‖W_0‖_∞ ≤ 2‖dZ�
 W = W_0 + u1ᵀ + 1vᵀ, a_k := P_k-row-mean(W_0), b_k := Q_k-column-mean(W_0); a row step sets u ← −a_k − P_k v, a column step
 v ← −b_k − Q_kᵀu. After the final column step W_K,ij = W_0,ij − b_j + Σ_k Q_kj (u_i − u_k), so ‖W_K‖_∞ ≤ 2‖W_0‖_∞ + osc(u).
 Over one round u ← −a + P b′ + P Q′ᵀ u_prev; P Q′ᵀ is row-stochastic with entries ≥ m/n, Dobrushin coefficient ≤ (1 − m)²,
-so osc(u) ≤ 4‖W_0‖_∞ + (1 − m)² osc(u_prev), u_1 = −a_1, and osc(u) ≤ 4‖W_0‖_∞/(1 − (1 − m)²) ≤ 4‖W_0‖_∞/m. ∎
-On (F) at ε = 0, |Z| ≤ H: P_k is the row-normalised post-column state X (entries ≥ 1/(4e^{8H}n) over row sums
-≤ 2e^{8H}) and Q_k is the next executed output (≥ 1/(4e^{8H}n)), so m = 1/(8e^{16H}) (`sinkhorn_round_osc_executed`);
-the exact DS scaling has m = e^{−4H}. Checked (ε = 0): the sup-norm Jacobian of
+so osc(u) ≤ 4‖W_0‖_∞ + (1 − m)² osc(u_prev), u_0 = 0 (the initial column step is the first Q′), and osc(u) ≤ 4‖W_0‖_∞/(1 − (1 − m)²) ≤ 4‖W_0‖_∞/m. ∎
+On (F) at ε = 0, |Z| ≤ H: a round reads one post-column state X = M_k, P = rows(X) (entries ≥ 1/(4e^{8H}n) over row
+sums ≤ 2e^{8H}) and Q′ = X itself (≥ 1/(4e^{8H}n)), so m = 1/(8e^{16H}) (`sinkhorn_round_osc_executed`); the exact
+DS scaling has m = e^{−4H}. This m makes 4/m = 32e^{16H}: uniform in K but larger than 4^{r+1} until r ≳ 11.5H + 1.5. Checked (ε = 0): the sup-norm Jacobian of
 log M is 3.486–3.489 at K = 1, 3.610–3.708 at K = 2, 3.631–3.729 at K = 5, and stable after K = 5 (K = 20, 200 within
 1e-4 relative of K = 5).
 
@@ -67,32 +67,15 @@ E = e_{00} + e_{11} − e_{01} − e_{10} (Δ(E) = 4): n·max|dM| / ((e^{−4H}/
 Δ(d log M)/Δ(E) = 1 to 1e-12. The adjoint on the mHC reads' cotangents (copied streams) is S5.
 
 **Engine.** Exponents unchanged (v − size forward and backward). The composed constants C(κ, T) of
-`SINKHORN_STEP_DERIVATIVE` and the 4^{r+1} of `SINKHORN_EXECUTED` could be replaced for ε = 0 after formalizing S2 with
-its floor bridge (F); the ε > 0 path keeps its current bounds until S3 or (H_osc) is proved.
+`SINKHORN_STEP_DERIVATIVE` and the 4^{r+1} of `SINKHORN_EXECUTED` could be replaced for ε = 0 once S2 is composed over
+rounds (its floor bridge (F) is proved), for r ≳ 11.5H; the ε > 0 path keeps its current bounds until S3 or (H_osc) is proved.
 
-**Lean** (proved in `Proofs/StreamMix.lean`; the final statements there supersede these sketches):
-```
--- S1 as a finite identity
-theorem sinkhorn_cross_ratio_invariant {n : ℕ} (K : ℕ) (ε : ℝ) (hε : 0 ≤ ε) (Z Z' : Fin n → Fin n → ℝ) (i k j l : Fin n) :
-  let M := Ops.sinkhorn K ε Z; let M' := Ops.sinkhorn K ε Z'
-  let A := Ops.sinkhornSoftmax ε Z; let A' := Ops.sinkhornSoftmax ε Z'
-  M' i j * M' k l * M i l * M k j * (A i j * A k l * A' i l * A' k j)
-    = M i j * M k l * M' i l * M' k j * (A' i j * A' k l * A i l * A k j)
--- S2, one round of the potential recursion (pairwise form of the oscillation)
-theorem sinkhorn_round_osc {n : ℕ} (hn : 1 ≤ n) (m W0 D : ℝ) (hm0 : 0 ≤ m) (hm1 : m ≤ 1) (hW : 0 ≤ W0) (hD : 0 ≤ D)
-  (P Qt : Fin n → Fin n → ℝ) (a b u : Fin n → ℝ)
-  (hP : ∀ i j, m / n ≤ P i j) (hQ : ∀ i j, m / n ≤ Qt i j) (hPs : ∀ i, ∑ j, P i j = 1) (hQs : ∀ i, ∑ j, Qt i j = 1)
-  (ha : ∀ i, |a i| ≤ W0) (hb : ∀ j, |b j| ≤ W0) (hu : ∀ i k, |u i - u k| ≤ D) :
-  ∀ i k, |(-a i + ∑ j, P i j * b j + ∑ j, P i j * ∑ l, Qt j l * u l)
-          - (-a k + ∑ j, P k j * b j + ∑ j, P k j * ∑ l, Qt j l * u l)| ≤ 4 * W0 + (1 - m) ^ 2 * D
--- the bridge (F) on executed states: proved as `sinkhorn_round_osc_executed` (P = rows(X), Qt the next output)
--- S2′ (a)
-theorem sinkhorn_step_weighted_contraction {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (X W : Fin n → Fin n → ℝ) (hX : ∀ i j, 0 < X i j) :
-  let r := fun i => ∑ j, X i j; let s := fun i => r i / (r i + ε); let μ := fun i => (∑ j, X i j * W i j) / r i
-  ∑ i, ∑ j, X i j * (W i j - s i * μ i) ^ 2 ≤ ∑ i, ∑ j, X i j * W i j ^ 2
-```
-plus `sinkhorn_eps_step_hasDerivAt` (the executed ε step's log-derivative W ↦ W − s ⊙ P-mean). Open: (H_osc), and
-composing the linearised steps into S2's recursion over all K.
+**Lean** (`Proofs/StreamMix.lean`, proved): `sinkhorn_cross_ratio_invariant` (S1, division-free, every ε);
+`sinkhorn_eps_step_hasDerivAt` (the executed ε step's log-derivative W ↦ W − s ⊙ P-mean);
+`sinkhorn_step_weighted_contraction` (S2′(a), rows and columns, X ≥ 0); `sinkhorn_round_osc` (one round of S2's
+recursion for floored stochastic kernels), `sinkhorn_round_osc_invariant` (its round-to-round bound 4W_0/(m(2 − m))),
+`sinkhorn_round_osc_executed` ((F) on executed states). Open: composing the linearised steps into the recursion over all
+K, and (H_osc).
 
 ### 1.5 S5: the adjoint on copied streams (column-constant cotangents)
 
