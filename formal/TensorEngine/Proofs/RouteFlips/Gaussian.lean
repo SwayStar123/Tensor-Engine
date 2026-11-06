@@ -27,6 +27,18 @@ def GapLe (k : ℕ) (x : ℝ) (s : Fin E → ℝ) : Prop :=
 def Flips (k : ℕ) (s u : Fin E → ℝ) : Prop :=
   ∃ A B : Finset (Fin E), StrictTopK k A s ∧ StrictTopK k B (s + u) ∧ A ≠ B
 
+/-- A small cutoff gap is witnessed by two distinct score coordinates. -/
+private theorem gapLe_exists_ne (k : ℕ) (x : ℝ) (s : Fin E → ℝ) (h : GapLe k x s) :
+    ∃ i j : Fin E, i ≠ j ∧ |s i - s j| ≤ x := by
+  obtain ⟨A, hA, i, hiA, j, hjA, hij⟩ := h
+  refine ⟨i, j, ?_, ?_⟩
+  · intro hEq
+    subst j
+    exact hjA hiA
+  · rw [abs_of_nonneg]
+    · exact hij
+    · linarith [hA.2 i hiA j hjA]
+
 /-- Lemma 8, upper bound: `P(G ≤ x) ≤ E(E-1)/(2√π) · x/σ` (union bound over pairs; each difference is
 `N(0, 2σ²)` with density at most `1/(2σ√π)`). -/
 theorem gap_prob_le (k : ℕ) (v : ℝ≥0) (hv : 0 < v) (x : ℝ) (hx : 0 ≤ x) (s : Ω → Fin E → ℝ)

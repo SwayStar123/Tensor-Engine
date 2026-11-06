@@ -35,16 +35,26 @@ def TopK (k : ℕ) (A : Finset (Fin E)) (s : Fin E → ℝ) : Prop :=
   A.card = k ∧ ∀ i ∈ A, ∀ j ∉ A, s j ≤ s i
 
 theorem gate_nonneg (A : Finset (Fin E)) (s : Fin E → ℝ) (e : Fin E) : 0 ≤ gate A s e := by
-  sorry
+  unfold gate
+  split_ifs
+  · exact div_nonneg (Real.exp_pos _).le (Finset.sum_nonneg fun _ _ => (Real.exp_pos _).le)
+  · exact le_rfl
 
 theorem sum_gate (A : Finset (Fin E)) (hA : A.Nonempty) (s : Fin E → ℝ) : ∑ e, gate A s e = 1 := by
-  sorry
+  rw [← sum_subset (subset_univ A)]
+  · unfold gate
+    rw [sum_congr rfl (fun e he => if_pos he)]
+    simp_rw [div_eq_mul_inv]
+    rw [← sum_mul]
+    exact div_self (sum_pos (fun i _ => Real.exp_pos (s i)) hA).ne'
+  · intro e _ he
+    simp [gate, he]
 
 /-- Lemma 1: the output change is the smooth part (selection `A` held) plus the flip part. -/
 theorem change_eq_smooth_add_flip (A B : Finset (Fin E)) (s s' : Fin E → ℝ) (F F' : Fin E → V) :
     routed B s' F' - routed A s F =
       (routed A s' F' - routed A s F) + (routed B s' F' - routed A s' F') := by
-  sorry
+  abel
 
 /-- Two probability vectors' weighted difference is at most half the diameter times their `ℓ¹`
 distance (normalise the positive and negative parts into two convex combinations). -/
@@ -75,14 +85,42 @@ some selected/unselected pair's update difference exceeds its score difference. 
 theorem flip_iff (k : ℕ) (A B : Finset (Fin E)) (s u : Fin E → ℝ) (hA : StrictTopK k A s)
     (hB : StrictTopK k B (s + u)) :
     B ≠ A ↔ ∃ i ∈ A, ∃ j ∉ A, s i - s j < u j - u i := by
-  sorry
+  constructor
+  · intro hne
+    have hj : ∃ j ∈ B, j ∉ A := by
+      by_contra h
+      push_neg at h
+      have hsub : B ⊆ A := fun j hj => h j hj
+      exact hne (Finset.eq_of_subset_of_card_le hsub (by simp [hA.1, hB.1]))
+    obtain ⟨j, hjB, hjA⟩ := hj
+    have hi : ∃ i ∈ A, i ∉ B := by
+      by_contra h
+      push_neg at h
+      have hsub : A ⊆ B := fun i hi => h i hi
+      exact hne (Finset.eq_of_subset_of_card_le hsub (by simp [hA.1, hB.1])).symm
+    obtain ⟨i, hiA, hiB⟩ := hi
+    refine ⟨i, hiA, j, hjA, ?_⟩
+    have hs := hA.2 i hiA j hjA
+    have hsu := hB.2 j hjB i hiB
+    dsimp at hsu
+    linarith
+  · rintro ⟨i, hiA, j, hjA, h⟩ rfl
+    have hs := hA.2 i hiA j hjA
+    have hsu := hB.2 i hiA j hjA
+    dsimp at hsu
+    linarith
 
 /-- Lemma 3 (margin): a flip forces the cutoff gap below twice the update's largest coordinate. -/
 theorem flip_gap_lt (k : ℕ) (A B : Finset (Fin E)) (s u : Fin E → ℝ) (G M : ℝ)
     (hA : StrictTopK k A s) (hB : StrictTopK k B (s + u))
     (hG : ∀ i ∈ A, ∀ j ∉ A, G ≤ s i - s j) (hM : ∀ e, |u e| ≤ M) (hflip : B ≠ A) :
     G < 2 * M := by
-  sorry
+  obtain ⟨i, hi, j, hj, hcross⟩ := (flip_iff k A B s u hA hB).1 hflip
+  have hgap := hG i hi j hj
+  have hui := hM i
+  have huj := hM j
+  rw [abs_le] at hui huj
+  linarith
 
 /-- Lemma 4: the flip part is at most the post-step diameter times the entering experts' gate mass. -/
 theorem flip_part_le (k : ℕ) (A B : Finset (Fin E)) (s' : Fin E → ℝ) (F' : Fin E → V) (D : ℝ)
@@ -126,7 +164,7 @@ theorem single_swap (C : Finset (Fin E)) (hC : C.Nonempty) (a b : Fin E) (ha : a
 /-- p22 (8), `k = 1`: the flip replaces one expert's output by the other's. -/
 theorem single_swap_top1 (a b : Fin E) (s' : Fin E → ℝ) (F' : Fin E → V) :
     routed {b} s' F' - routed {a} s' F' = F' b - F' a := by
-  sorry
+  simp [routed, gate, Real.exp_ne_zero]
 
 /-- Witness: two experts, top-1, scores crossing — the flip part is a full expert difference. -/
 theorem flip_witness :

@@ -1,4 +1,5 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.MeasureTheory.Integral.Bochner.Set
 import TensorEngine.Proofs.RouteFlips.Gate
 
 /-!
@@ -27,16 +28,100 @@ theorem flip_rms_bounds (j : Ω → ℝ) (Φ : Set Ω) (hΦ : MeasurableSet Φ)
     (∫ ω, j ω ^ 2 ∂μ = ∫ ω in Φ, j ω ^ 2 ∂μ) ∧
       jlo * Real.sqrt (μ Φ).toReal ≤ Real.sqrt (∫ ω, j ω ^ 2 ∂μ) ∧
       Real.sqrt (∫ ω, j ω ^ 2 ∂μ) ≤ jhi * Real.sqrt (μ Φ).toReal := by
-  sorry
+  have heq : ∫ ω, j ω ^ 2 ∂μ = ∫ ω in Φ, j ω ^ 2 ∂μ := by
+    rw [← integral_indicator hΦ]
+    congr 1
+    funext ω
+    by_cases hω : ω ∈ Φ
+    · simp [hω]
+    · simp [hω, hoff ω hω]
+  refine ⟨heq, ?_, ?_⟩
+  · rw [heq]
+    have hs := Real.sqrt_le_sqrt hlo
+    rw [Real.sqrt_mul (sq_nonneg jlo), Real.sqrt_sq_eq_abs, abs_of_nonneg hjlo] at hs
+    exact hs
+  · rw [heq]
+    have hs := Real.sqrt_le_sqrt hhi
+    rw [Real.sqrt_mul (sq_nonneg jhi), Real.sqrt_sq_eq_abs, abs_of_nonneg hjhi] at hs
+    exact hs
 
 /-- (16): with `|j| ≤ D` and `j = 0` off `Φ`, the mean square is at most `R² p + E[D² 1{D > R}]`. -/
 theorem flip_moment_le (j D : Ω → ℝ) (Φ : Set Ω) (hΦ : MeasurableSet Φ) (hD : Measurable D)
     (hD2 : Integrable (fun ω => D ω ^ 2) μ) (hj : AEStronglyMeasurable j μ)
     (hjD : ∀ ω, |j ω| ≤ D ω) (hoff : ∀ ω ∉ Φ, j ω = 0) (R : ℝ) (hR : 0 ≤ R) :
     ∫ ω, j ω ^ 2 ∂μ ≤ R ^ 2 * (μ Φ).toReal + ∫ ω in {ω | R < D ω}, D ω ^ 2 ∂μ := by
-  sorry
+  have hD0 : ∀ ω, 0 ≤ D ω := fun ω => (abs_nonneg (j ω)).trans (hjD ω)
+  have hj2 : Integrable (fun ω => j ω ^ 2) μ := by
+    apply hD2.mono' (hj.pow 2)
+    filter_upwards [] with ω
+    rw [Pi.pow_apply, Real.norm_eq_abs, abs_of_nonneg (sq_nonneg (j ω))]
+    rw [← sq_abs (j ω)]
+    exact (sq_le_sq₀ (abs_nonneg _) (hD0 ω)).2 (hjD ω)
+  have hpoint : ∀ ω, j ω ^ 2 ≤ R ^ 2 * Φ.indicator (fun _ => (1 : ℝ)) ω +
+      {ω | R < D ω}.indicator (fun ω => D ω ^ 2) ω := by
+    intro ω
+    by_cases hω : ω ∈ Φ
+    · by_cases hlarge : R < D ω
+      · simp [hω, hlarge]
+        have hj_sq : j ω ^ 2 ≤ D ω ^ 2 := by
+          rw [← sq_abs (j ω)]
+          exact (sq_le_sq₀ (abs_nonneg _) (hD0 ω)).2 (hjD ω)
+        nlinarith [sq_nonneg R]
+      · simp [hω, hlarge]
+        have hj_sq : j ω ^ 2 ≤ D ω ^ 2 := by
+          rw [← sq_abs (j ω)]
+          exact (sq_le_sq₀ (abs_nonneg _) (hD0 ω)).2 (hjD ω)
+        have hDR : D ω ^ 2 ≤ R ^ 2 := (sq_le_sq₀ (hD0 ω) hR).2 (le_of_not_gt hlarge)
+        exact hj_sq.trans hDR
+    · rw [hoff ω hω, zero_pow (by norm_num : (2 : ℕ) ≠ 0)]
+      exact add_nonneg (mul_nonneg (sq_nonneg R) (Set.indicator_nonneg (fun _ _ => zero_le_one) _))
+        (Set.indicator_nonneg (fun _ _ => sq_nonneg _) _)
+  have hfirst : Integrable (fun ω => R ^ 2 * Φ.indicator (fun _ => (1 : ℝ)) ω) μ := by
+    simpa only [Pi.one_apply] using
+      ((integrable_const (1 : ℝ) : Integrable (fun _ : Ω => (1 : ℝ)) μ).indicator hΦ).const_mul (R ^ 2)
+  have hsecond : Integrable ({ω | R < D ω}.indicator fun ω => D ω ^ 2) μ :=
+    Integrable.indicator hD2 (measurableSet_lt measurable_const hD)
+  calc
+    ∫ ω, j ω ^ 2 ∂μ ≤ ∫ ω, (R ^ 2 * Φ.indicator (fun _ => (1 : ℝ)) ω +
+        {ω | R < D ω}.indicator (fun ω => D ω ^ 2) ω) ∂μ :=
+      integral_mono_ae hj2 (hfirst.add hsecond)
+        (Filter.Eventually.of_forall hpoint)
+    _ = R ^ 2 * (μ Φ).toReal + ∫ ω in {ω | R < D ω}, D ω ^ 2 ∂μ := by
+      rw [integral_add hfirst hsecond, integral_const_mul, integral_indicator_const (1 : ℝ) hΦ,
+        integral_indicator (measurableSet_lt measurable_const hD)]
+      simp [Measure.real]
 
 variable {E : ℕ} {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V]
+
+private lemma gate_lower_of_span (k : ℕ) (hk : 0 < k) (A : Finset (Fin E))
+    (hAk : A.card = k) (s : Fin E → ℝ) (B0 : ℝ) (e : Fin E) (he : e ∈ A)
+    (hspan : ∀ i ∈ A, s i - s e ≤ B0) : Real.exp (-B0) / k ≤ gate A s e := by
+  have hden_pos : 0 < ∑ j ∈ A, Real.exp (s j) :=
+    Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨e, he⟩
+  have hterm : ∀ j ∈ A, Real.exp (s j) ≤ Real.exp (s e + B0) := by
+    intro j hj
+    rw [Real.exp_le_exp]
+    linarith [hspan j hj]
+  have hden : ∑ j ∈ A, Real.exp (s j) ≤ k * Real.exp (s e + B0) := by
+    calc
+      ∑ j ∈ A, Real.exp (s j) ≤ ∑ _j ∈ A, Real.exp (s e + B0) :=
+        Finset.sum_le_sum fun j hj => hterm j hj
+      _ = k * Real.exp (s e + B0) := by simp [hAk]
+  simp only [gate, if_pos he]
+  rw [div_le_div_iff₀ (by positivity : (0 : ℝ) < k) hden_pos]
+  calc
+    Real.exp (-B0) * ∑ j ∈ A, Real.exp (s j) ≤
+        Real.exp (-B0) * (k * Real.exp (s e + B0)) := mul_le_mul_of_nonneg_left hden (Real.exp_pos _).le
+    _ = Real.exp (s e) * k := by
+      rw [Real.exp_add, Real.exp_neg]
+      field_simp
+
+private lemma gate_le_one (A : Finset (Fin E)) (hA : A.Nonempty) (s : Fin E → ℝ)
+    (e : Fin E) : gate A s e ≤ 1 := by
+  have hsum := sum_gate A hA s
+  calc
+    gate A s e ≤ ∑ i, gate A s i := Finset.single_le_sum (fun i _ => gate_nonneg A s i) (Finset.mem_univ e)
+    _ = 1 := hsum
 
 /-- (14), pointwise: if the post-step experts' Gram form is two-sided bounded on zero-sum weight
 vectors (`λ‖x‖² ≤ ‖Σ x_e F' e‖² ≤ Λ‖x‖²` for `Σ x = 0`) and the post-step scores of the old and new
@@ -48,6 +133,81 @@ theorem flip_part_sq_bounds (k : ℕ) (hk : 0 < k) (A B : Finset (Fin E)) (s' : 
       lam * ∑ e, x e ^ 2 ≤ ‖∑ e, x e • F' e‖ ^ 2 ∧ ‖∑ e, x e • F' e‖ ^ 2 ≤ Lam * ∑ e, x e ^ 2) :
     2 * lam * Real.exp (-2 * B0) / k ^ 2 ≤ ‖routed B s' F' - routed A s' F'‖ ^ 2 ∧
       ‖routed B s' F' - routed A s' F'‖ ^ 2 ≤ 2 * Lam := by
-  sorry
+  classical
+  have hBk : B.card = k := hB.1
+  have hAne : A.Nonempty := Finset.card_pos.mp (hAk.symm ▸ hk)
+  have hBne : B.Nonempty := Finset.card_pos.mp (hBk.symm ▸ hk)
+  let x : Fin E → ℝ := fun e => gate B s' e - gate A s' e
+  have hxsum : ∑ e, x e = 0 := by
+    simp only [x, Finset.sum_sub_distrib, sum_gate A hAne s', sum_gate B hBne s', sub_self]
+  have hjump : routed B s' F' - routed A s' F' = ∑ e, x e • F' e := by
+    simp only [routed, x, ← Finset.sum_sub_distrib, sub_smul]
+  have hAB : ∃ e, e ∈ B ∧ e ∉ A := by
+    by_contra hn
+    push Not at hn
+    have hsub : B ⊆ A := fun e he => hn e he
+    exact hflip (Finset.eq_of_subset_of_card_le hsub (by omega)).symm
+  have hBA : ∃ e, e ∈ A ∧ e ∉ B := by
+    by_contra hn
+    push Not at hn
+    have hsub : A ⊆ B := fun e he => hn e he
+    exact hflip (Finset.eq_of_subset_of_card_le hsub (by omega))
+  obtain ⟨eb, hebB, hebA⟩ := hAB
+  obtain ⟨ea, heaA, heaB⟩ := hBA
+  have hgb : Real.exp (-B0) / k ≤ gate B s' eb :=
+    gate_lower_of_span k hk B hBk s' B0 eb hebB fun i hi => hspan i (Finset.mem_union_right A hi) eb (Finset.mem_union_right A hebB)
+  have hga : Real.exp (-B0) / k ≤ gate A s' ea :=
+    gate_lower_of_span k hk A hAk s' B0 ea heaA fun i hi => hspan i (Finset.mem_union_left B hi) ea (Finset.mem_union_left B heaA)
+  have hxeb : x eb = gate B s' eb := by simp [x, gate, hebA]
+  have hxea : x ea = -gate A s' ea := by simp [x, gate, heaB]
+  have hpair : x eb ^ 2 + x ea ^ 2 ≤ ∑ e, x e ^ 2 := by
+    calc
+      x eb ^ 2 + x ea ^ 2 = ∑ e ∈ {eb, ea}, x e ^ 2 :=
+        (Finset.sum_pair (f := fun e => x e ^ 2)
+          (show eb ≠ ea by intro h; subst h; exact hebA heaA)).symm
+      _ ≤ ∑ e, x e ^ 2 :=
+        Finset.sum_le_sum_of_subset_of_nonneg (by simp) (fun _ _ _ => sq_nonneg _)
+  have hxlo : 2 * (Real.exp (-B0) / k) ^ 2 ≤ ∑ e, x e ^ 2 := by
+    calc
+      2 * (Real.exp (-B0) / k) ^ 2 ≤ x eb ^ 2 + x ea ^ 2 := by
+        rw [hxeb, hxea, neg_sq]
+        nlinarith [sq_le_sq₀ (by positivity : 0 ≤ Real.exp (-B0) / (k : ℝ)) (gate_nonneg B s' eb) |>.2 hgb,
+          sq_le_sq₀ (by positivity : 0 ≤ Real.exp (-B0) / (k : ℝ)) (gate_nonneg A s' ea) |>.2 hga]
+      _ ≤ _ := hpair
+  have hxhi : ∑ e, x e ^ 2 ≤ 2 := by
+    calc
+      ∑ e, x e ^ 2 ≤ ∑ e, (gate B s' e + gate A s' e) := by
+        apply Finset.sum_le_sum
+        intro e _
+        have hb0 := gate_nonneg B s' e
+        have ha0 := gate_nonneg A s' e
+        have hb1 := gate_le_one B hBne s' e
+        have ha1 := gate_le_one A hAne s' e
+        simp only [x]
+        nlinarith [sq_nonneg (gate B s' e - gate A s' e)]
+      _ = 2 := by rw [Finset.sum_add_distrib, sum_gate B hBne, sum_gate A hAne]; norm_num
+  rw [hjump]
+  obtain ⟨hgl, hgu⟩ := hgram x hxsum
+  constructor
+  · have hid : 2 * lam * Real.exp (-2 * B0) / (k : ℝ) ^ 2 =
+        lam * (2 * (Real.exp (-B0) / k) ^ 2) := by
+      have hexp : Real.exp (-2 * B0) = Real.exp (-B0) ^ 2 := by
+        rw [show -2 * B0 = -B0 + -B0 by ring, Real.exp_add]
+        ring
+      rw [hexp]
+      field_simp
+    rw [hid]
+    by_cases hlam : 0 ≤ lam
+    · exact (mul_le_mul_of_nonneg_left hxlo hlam).trans hgl
+    · exact (mul_nonpos_of_nonpos_of_nonneg (le_of_not_ge hlam) (by positivity)).trans (sq_nonneg _)
+  · have hLam : 0 ≤ Lam := by
+      by_contra hn
+      have hs : 0 < ∑ e, x e ^ 2 := lt_of_lt_of_le (by positivity) hxlo
+      have : Lam * ∑ e, x e ^ 2 < 0 := mul_neg_of_neg_of_pos (lt_of_not_ge hn) hs
+      nlinarith [sq_nonneg ‖∑ e, x e • F' e‖]
+    calc
+      ‖∑ e, x e • F' e‖ ^ 2 ≤ Lam * ∑ e, x e ^ 2 := hgu
+      _ ≤ Lam * 2 := mul_le_mul_of_nonneg_left hxhi hLam
+      _ = 2 * Lam := mul_comm _ _
 
 end TensorEngine.RouteFlips

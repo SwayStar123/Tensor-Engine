@@ -60,44 +60,5 @@ theorem token_flip_rms_bounds {T : ℕ} (hT : 0 < T) (J : Fin T → ℝ)
     convert this using 1
     field_simp
 
-/-- Splitting at a threshold bounds a second moment by its flip mass and tail. -/
-theorem truncated_flip_moment {ι : Type*} [Fintype ι] [DecidableEq ι]
-    (J : ι → ℝ) (flip : Finset ι) (R : ℝ) (hR : 0 ≤ R)
-    (hoff : ∀ i ∉ flip, J i = 0) :
-    ∑ i, (J i) ^ 2 ≤ R ^ 2 * flip.card +
-      ∑ i ∈ flip.filter (fun i => R < |J i|), (J i) ^ 2 := by
-  have hsupport : ∑ i, (J i) ^ 2 = ∑ i ∈ flip, (J i) ^ 2 := by
-    symm
-    apply Finset.sum_subset (Finset.subset_univ flip)
-    intro i _ hi
-    simp [hoff i hi]
-  rw [hsupport]
-  have hsmall :
-      (∑ i ∈ flip.filter (fun i => |J i| ≤ R), J i ^ 2) ≤
-        ∑ _i ∈ flip.filter (fun i => |J i| ≤ R), R ^ 2 := by
-    apply Finset.sum_le_sum
-    intro i hi
-    have h := (sq_le_sq₀ (abs_nonneg (J i)) hR).2 (Finset.mem_filter.mp hi).2
-    calc
-      J i ^ 2 = |J i| ^ 2 := (sq_abs (J i)).symm
-      _ ≤ R ^ 2 := h
-  calc
-      ∑ i ∈ flip, J i ^ 2 =
-          (∑ i ∈ flip.filter (fun i => |J i| ≤ R), J i ^ 2) +
-          ∑ i ∈ flip.filter (fun i => R < |J i|), J i ^ 2 := by
-            rw [← Finset.sum_filter_add_sum_filter_not flip (fun i => |J i| ≤ R)]
-            congr 2
-            ext i
-            simp [not_le]
-      _ ≤ (∑ _i ∈ flip.filter (fun i => |J i| ≤ R), R ^ 2) +
-          ∑ i ∈ flip.filter (fun i => R < |J i|), J i ^ 2 := by
-            exact add_le_add hsmall (le_refl _)
-      _ ≤ R ^ 2 * flip.card +
-          ∑ i ∈ flip.filter (fun i => R < |J i|), J i ^ 2 := by
-            gcongr
-            simp only [Finset.sum_const, nsmul_eq_mul]
-            rw [mul_comm]
-            exact mul_le_mul_of_nonneg_left
-              (Nat.cast_le.mpr (Finset.card_filter_le _ _)) (sq_nonneg R)
 
 end TensorEngine.RouteFlips
