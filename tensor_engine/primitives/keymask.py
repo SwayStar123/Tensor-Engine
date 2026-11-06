@@ -28,8 +28,8 @@ Layouts: executed scores are (batch, queries, keys, *dims); the torch-level `key
 from __future__ import annotations
 
 from dataclasses import dataclass
-
 from typing import Literal, get_args
+
 from .. import provenance, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS

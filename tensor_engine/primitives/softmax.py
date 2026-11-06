@@ -6,10 +6,10 @@ import math
 import string
 from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
+from typing import Literal, get_args
 
 import numpy as np
 
-from typing import Literal, get_args
 from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL

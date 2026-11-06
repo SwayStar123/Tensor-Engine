@@ -2284,7 +2284,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     # the backward's seed (`_backward_sweep`): Theta(1) per coordinate, a reading where the loss's input scales
     for name in upstream_params([t for t in graph.loss_inputs if any(dim.size.powers for dim in t.dims)]):
         if name in by_param:
-            by_param[name] += (UNIT_LOSS_GRADIENT,)
+            by_param[name] = tuple(dict.fromkeys(by_param[name] + (UNIT_LOSS_GRADIENT,)))
     for name, assumptions in _broadcast_param_stated(graph, d.assumptions).items():
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))

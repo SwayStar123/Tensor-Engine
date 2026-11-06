@@ -6,7 +6,7 @@ from ..lipschitz import OpBound, const, no_rule
 from .base import POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled
 from ..rulelang import Attr, Need, linear_reduction
 from ..rulelang import semantics
-from .feature_reduce import reduction_sum
+from .feature_reduce import OPERATIONS, Operation, reduction_sum
 
 SIZE = Need(Attr("size"), "attrs[size]")       # the reduced positions
 
@@ -62,14 +62,14 @@ class PositionReduce(Primitive):
         return tuple(layout)
 
     @staticmethod
-    def position_reduce(graph, x, name, axes=(1,), keepdim=False, input_shape=None, operation="mean"):
+    def position_reduce(graph, x, name, axes=(1,), keepdim=False, input_shape=None, operation: Operation = "mean"):
         recorded = x.physical_layout
         if recorded is None:
             raise ValueError(f"{name}: position_reduce unverified reduction layout for {x.name}")
         if input_shape is not None and tuple(input_shape) != recorded:
             raise ValueError(f"{name}: position_reduce unverified reduction layout for {x.name}")
         input_shape = reduction_shape(x, name, input_shape)
-        if operation not in ("mean", "sum"):
+        if operation not in OPERATIONS:
             raise ValueError(f"{name}: unsupported position reduction {operation}")
         reduced = fixed_reduction_dims(x, axes, name, input_shape, allow_growing=True)
         if any(power < 0 for dim in reduced if isinstance(dim, Mono) for _, power in dim.powers):
