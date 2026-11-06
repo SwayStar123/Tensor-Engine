@@ -7,11 +7,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Nondegeneracy rows now cite the ATTAINS keys of the rule terms they are (`attainment.Symbolic` tags every claim
 output and helper gain, so a term's factors are what it was built from, all needed): uncited rows over the
-positivity graphs plus a dropout attention block and a transformer went from 3202 to 0, and no row changed from
-upper_only to attained. The value-matching attribution it replaces cited one of several claims by OR (a route's
-weight change and the product rule, constant outputs "near" any term). Shortconv's `dx0+sigma` change term was
-"exact" (shortconv_window (1)); the identity needs taps independent of the window, which a training change breaks,
-as for linear's `W_random @ dx`: now upper_only, and two shortconv change rows went from attained to upper_only.
+positivity graphs plus a dropout attention block and a transformer went from 3202 to 0; of the rows origin/master
+also builds, none went from upper_only to attained. The value-matching attribution it replaces cited one of several
+claims by OR (a route's weight change and the product rule, constant outputs "near" any term). Two rule terms of a
+row's value now stand in for each other only as summands of one claim reading. Shortconv's `dx0+sigma` change term
+was "exact" (shortconv_window (1)); the identity needs taps independent of the window, which a training change
+breaks, as for linear's `W_random @ dx`: now upper_only (two shortconv change rows attained -> upper_only). Also
+upper_only: `routed_effective_positions` (only M's law is proved, P_eff = Theta(M) is stated) and `linear_lookup`
+on an input change or gradient (a one-hot graph input has neither).
 
 ## 2026-11-06 — Executed softplus is not Lipschitz: a 2e-9 jump at torch's threshold; [dx] rests on no straddle
 

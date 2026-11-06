@@ -646,10 +646,10 @@ def _symbolic_forward(op: Op, concrete: ParamScales | None, a: Assumptions, ctx)
     params = None if read is None else ParamScales(*(sym(k) if on else None for k, on in zip(kinds, read)))
     same = rule_memo.token(a)
     found = rule_memo.once(("symbolic forward", op, id(same), read), same,
-                           lambda: Symbolic().run(op, "forward", None, a, params, (True,) * len(op.inputs)) or [])
+                           lambda: Symbolic().run(op, "forward", None, a, params, (True,) * len(op.inputs)))
     values = {f"x{i}": Affine.var(Var("F", t.name)) for i, t in enumerate(op.inputs)}
     values |= {k: Affine.var(Var(k, op.param.name)) for k, on in zip(kinds, read or ()) if on}
-    if any(SYM + "factor" in f.term.axes for f in found):
+    if any(SYM + "factor" in f.term.axes for f in found or ()):
         values["factor"] = ctx.factor(op)
     return found, values
 

@@ -57,32 +57,30 @@ def symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
 
 
 Factor = tuple[Key, ...]       # alternative keys of one needed factor (one claim, one value)
-Reading = tuple[Factor, ...]   # a rule term of a scale's value: all its factors needed
-Form = tuple[Reading, ...]     # a scale term (or one piece of a minimum): its readings, by `by_claims`
 
 
-def by_claims(form: Form) -> list[list[Reading]]:
-    """A form's readings grouped by shared claims (connected components): readings sharing a claim are alternatives
-    (that claim's terms, summands of its nonnegative identity, each at least the term's value); every group is
-    needed (readings of unrelated claims are not alternatives)."""
-    groups: list[tuple[set, list[Reading]]] = []
-    for reading in form:
-        claims, members = {key.source for factor in reading for key in factor}, [reading]
-        for group in [g for g in groups if g[0] & claims]:
-            groups.remove(group)
-            claims |= group[0]
-            members = group[1] + members
-        groups.append((claims, members))
-    return [members for _, members in groups]
+class Reading(NamedTuple):
+    """A rule term of a scale's value: its factors (all needed) and the claim readings and helper calls it rests on
+    (`Symbolic` instances)."""
+    factors: tuple[Factor, ...]
+    instances: frozenset[str]
+
+
+Form = tuple[Reading, ...]     # a scale term (or one piece of a minimum): every rule term of its value
 
 
 def attained(forms: tuple[Form, ...], found: dict) -> bool:
-    """Whether every form (all needed) has, in every claim group (`by_claims`), a reading whose every factor has an
-    exact or lower-bound key; ``found``: the keys' (how, detail) table entries."""
+    """Whether every form (all needed) has each reading covered: by an attained reading (every factor has an exact or
+    lower-bound key) that shares one of its claim readings (two terms of one reading are summands of its
+    nonnegative identity, each at least the value; a reading of other claims stands in for none). ``found``: the
+    keys' (how, detail) table entries."""
     def lower(key):
         return key in found and found[key][0] in ("exact", "lower")
-    return all(all(any(all(any(lower(key) for key in factor) for factor in reading) for reading in readings)
-                   for readings in by_claims(form)) for form in forms)
+
+    def covered(form):
+        ok = [r for r in form if all(any(lower(key) for key in factor) for factor in r.factors)]
+        return all(any(r is q or r.instances & q.instances for q in ok) for r in form)
+    return all(covered(form) for form in forms)
 
 
 def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]]) -> tuple[str, str]:
@@ -175,24 +173,33 @@ class InitStructure:
                      if any(o.kind == key[0] and set(STRUCTURAL[key]) <= self.met(o) for o in self.graph.ops))
 
 
-def forward_attained(op: Op, role: Affine, values: dict, found: list, table: dict, init: InitStructure) -> bool:
+def forward_attained(op: Op, role: Affine, values: dict, found: list | None, table: dict, init: InitStructure) -> bool:
     """Whether a forward term is attained (`attained`): its readings are the terms of ``found`` (`Symbolic.run` of the
     op's forward rule) equal to ``role`` (the term over symbolic inputs) at ``values``; none, or a key the table lacks,
-    raises."""
+    raises, as does a rule refusing the symbolic configuration (``found`` None)."""
+    if found is None:
+        raise DerivationError(f"{op.output.name}: {op.kind}'s forward rule refuses its symbolic re-run")
     readings, wholes = [], {}
     for f in found:
-        factors = tuple(tuple(Key(op.kind, "forward", c, i, f.role) for c, i in factor) for factor in f.factors)
+        reading = Reading(tuple(tuple(Key(op.kind, "forward", c, i, f.role) for c, i in factor)
+                                for factor in f.factors), f.instances)
         if concrete(f.term, values) == role:
-            readings.append(factors)
+            readings.append(reading)
         elif f.returned is not f.term and concrete(f.returned, values) == role:
-            wholes.setdefault(id(f.returned), []).extend(factors)
-    readings = readings or [tuple(factors) for factors in wholes.values()]
-    keys = {key for reading in readings for factor in reading for key in factor}
+            wholes.setdefault(id(f.returned), []).append(reading)
+    readings = readings or [whole(parts) for parts in wholes.values()]
+    keys = {key for reading in readings for factor in reading.factors for key in factor}
     missing = sorted(key for key in keys if key not in table)
     if not readings or missing:
         raise DerivationError(f"{op.output.name}: {op.kind} forward term {role} has no positivity classification "
                               f"({missing or 'no rule term of that value'})")
     return attained((tuple(readings),), {key: gated(key, table[key], lambda: init.met(op)) for key in keys})
+
+
+def whole(parts: list[Reading]) -> Reading:
+    """A returned max or envelope read whole: every piece's factors needed."""
+    return Reading(tuple(dict.fromkeys(f for part in parts for f in part.factors)),
+                   frozenset().union(*(part.instances for part in parts)))
 
 
 def _input_of(op: Op, var: Var) -> int | None:
@@ -226,20 +233,22 @@ def sym(name: str, sign: int = 1) -> Mono:
 class Attributed:
     """One returned term (a piece of one, if the rule returned a max or an envelope: ``returned``): ``slot`` names
     where it goes ("" / "in<i>: " / "emit <channel>: "), ``term`` is symbolic (helper gains tagged), ``factors`` its
-    sources ((claim, term index) alternatives per factor)."""
+    sources ((claim, term index) alternatives per factor), ``instances`` the claim readings and helper calls they
+    come from."""
     slot: str
     role: str
     term: Mono
     returned: Mono | Envelope
     factors: tuple[tuple[tuple[str, int], ...], ...]
+    instances: frozenset[str]
 
 
 class _Log:
     def __init__(self):
-        self.claims = {}           # tag axis -> factors: the claim outputs and constants the rule itself read
+        self.claims = {}           # tag axis -> (factors, reading): the claim outputs and constants the rule read
         self.helper_outputs = []   # (claim, idx, value) of the exponents read inside the current helper
         self.helper_coefs = []     # claim terms whose coefficients the current helper read
-        self.gains = {}            # tag axis -> the gain's factors
+        self.gains = {}            # tag axis -> (the gain's factors, its helper call)
         self.maxes = []            # (a, b, result) of the rule's own componentwise maxes over symbolic terms
         self.consumed = set()      # maxes the rule passed into a claim (inputs, not returned terms)
         self.deviations = []       # (input index, axis) of the deviations the rule asked for (`_SymbolicContext`)
@@ -292,10 +301,10 @@ class Symbolic:
         for n, (_, _, r) in enumerate(rec.maxes):
             if any(v is r for v in inputs.values()):
                 rec.consumed.add(n)
-        out = []
+        out, reading = [], self._axis("reading")
         for i, v in read:
             axis = self._axis("claim")
-            rec.claims[axis] = (((claim.name, i),),)
+            rec.claims[axis] = ((((claim.name, i),),), reading)
             out.append(v + Mono.of(**{axis: 1}))
         return out
 
@@ -307,8 +316,11 @@ class Symbolic:
         self._read(((claim, index),))
 
     def value(self, claim, name: str) -> None:
-        """A constant reads the claim whole: any of its terms (the claim itself if it has none)."""
-        self._read(tuple((claim.name, i) for i in range(len(claim.terms))) or ((claim.name, 0),))
+        """A constant reads the terms it belongs to (`Claim.constant_terms`; else every term, each needed), a claim
+        without terms itself."""
+        owned = dict(claim.constant_terms).get(name, claim.term_indices or tuple(range(len(claim.terms))))
+        for i in owned or (0,):
+            self._read(((claim.name, i),))
 
     def _read(self, factor: tuple) -> None:
         if not self.log.depth:
@@ -334,9 +346,10 @@ class Symbolic:
             out = fn(*args, **kwargs)
         finally:
             rec.depth -= 1
-        return [self._tag(v, gain) for v in out] if isinstance(out, list) else self._tag(out, gain)
+        call = self._axis("helper")
+        return [self._tag(v, gain, call) for v in out] if isinstance(out, list) else self._tag(out, gain, call)
 
-    def _tag(self, v, gain: bool):
+    def _tag(self, v, gain: bool, call: str):
         """The helper's value tagged with a fresh axis (a gain's shows in the role), recorded with its factors: the
         helper output it equals (alternatives of that value), else each one an envelope of them has as a member, else
         each claim coefficient or constant it read."""
@@ -350,7 +363,7 @@ class Symbolic:
                 raise DerivationError(f"helper gain {v} is built from no claim term")
             return v
         axis = self._axis("gain" if gain else "claim")
-        (rec.gains if gain else rec.claims)[axis] = factors
+        (rec.gains if gain else rec.claims)[axis] = (factors, call)
         return v + Mono.of(**{axis: 1})
 
     def run(self, op: Op, direction: str, channel: str | None, a, params, present: tuple, sign: int = 1,
@@ -383,8 +396,8 @@ class Symbolic:
             self.running = False
         signs = {f"dx{i}": sign for i in range(n)}
         prefix = f"{op.attrs['fn']}: " if op.kind == "act" else ""
-        return [Attributed(slot, prefix + slot + self._role(term, signs), term, t, factors)
-                for slot, t in out for factors, term in self._attribute(t)]
+        return [Attributed(slot, prefix + slot + self._role(term, signs), term, t, factors, instances)
+                for slot, t in out for factors, instances, term in self._attribute(t)]
 
     def _role(self, t: Mono, signs: dict) -> str:
         parts = []
@@ -402,7 +415,7 @@ class Symbolic:
             parts.append(f"+{name}" if p == 1 else f"-{name}" if p == -1 else f"{signed}*{name}")
         return "".join(parts).lstrip("+") or "1"
 
-    def _attribute(self, t, used: frozenset = frozenset()) -> list[tuple[tuple, Mono]]:
+    def _attribute(self, t, used: frozenset = frozenset()) -> list[tuple[tuple, frozenset, Mono]]:
         rec = self.log
         for n, (a, b, r) in enumerate(rec.maxes):
             if n not in used and n not in rec.consumed and r is t and a != b:
@@ -410,13 +423,15 @@ class Symbolic:
         if isinstance(t, Envelope):         # a max (of mins) of terms over different symbols: each term is returned
             return [x for g in t.groups for m in g for x in self._attribute(m, used)]
         # every claim output the term is built from, and every gain it carries, is a needed factor
-        factors = []
+        factors, instances = [], set()
         for axis, _ in t.powers:
-            if axis in rec.claims:
-                factors += rec.claims[axis]
-            elif axis in rec.gains:
-                factors += rec.gains[axis]
-        return [(tuple(sorted(set(factors))) or (PASSTHROUGH,), t)]
+            for tags in (rec.claims, rec.gains):
+                if axis in tags:
+                    factors += tags[axis][0]
+                    instances.add(tags[axis][1])
+        if not factors:
+            return [((PASSTHROUGH,), frozenset({"passthrough"}), t)]
+        return [(tuple(sorted(set(factors))), frozenset(instances), t)]
 
 
 def _by_value(found) -> tuple:

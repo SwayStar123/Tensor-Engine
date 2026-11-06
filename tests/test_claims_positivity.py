@@ -443,8 +443,11 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
         assert term == 0
     else:
         assert source in CLAIMS, f"unknown source claim {source}"
-        # a constant read of a claim with no terms names the claim whole, at index 0 (`Symbolic.value`)
-        assert 0 <= term < max(1, len(CLAIMS[source].terms)), f"{source} has no term {term}"
+        claim = CLAIMS[source]
+        if claim.terms:
+            assert 0 <= term < len(claim.terms), f"{source} has no term {term}"
+        else:       # a constant read of a claim with no terms names the claim whole, at 0 (`Symbolic.value`)
+            assert term == 0 and claim.constants, f"{source} has no terms and no constants"
     how, detail = attains(*key)
     assert how in ATTAIN_KINDS
     if how == "exact":       # exact, or exact given an assumption the entry's primitive states
@@ -456,6 +459,7 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
         # the lower-bound claim reads exactly this term: either it is a positivity claim sharing the term, or the
         # upper claim itself also states the lower bound (gain_forward, concat_forward, act_bounded_forward, ...)
         if source in CLAIMS and detail != source:
+            assert term < len(CLAIMS[source].terms), f"a lower bound of {source}, which has no term {term}"
             assert CLAIMS[source].terms[term] in lower.terms or not lower.terms, (key, detail)
     else:
         assert len(detail) > 10, f"upper_only needs a reason: {key}"

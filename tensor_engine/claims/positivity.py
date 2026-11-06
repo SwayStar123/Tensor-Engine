@@ -649,8 +649,10 @@ _OWN = "a training statement (one step's update): " + _PAIRING
 # a linear weight's grown part at init (only a zero-init or pretrained weight has one)
 _LINEAR_GROWN = "the grown part (exactly 0 at init for a zero-init weight, what training added for a pretrained one); "
 _GROWN = "a training statement (the accumulated updates): " + _PAIRING
-_COMMON = ("upper_only: the common part of the sum, K_eff^-1/2 of it (equicorrelated_sum read at the stated coherence: "
-           "activation_alignment, value_independence or gradient_coherence), is an assumption")
+COMMON_PART = ("upper_only: the common part of the sum, K_eff^-1/2 of it (equicorrelated_sum read at the stated "
+               "coherence: activation_alignment, value_independence or gradient_coherence), is an assumption")
+_NOT_LOOKUP = ("upper_only: linear_lookup covers a one-hot input through the weight, its grown part and a rank-one "
+               "update; an input change or the input's gradient is not one-hot (the lookup's input is a graph input)")
 _LIPSCHITZ = "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range"
 _NO_BACKWARD_LOWER = "upper_only: act_backward_lower does not cover {} (no input-law statement)"
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
@@ -700,11 +702,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('add', 'backward', 'add_backward', 0, 'in1: g'): 'exact',
     # ----- attend -----
     # the common part's size (`rulelang.common_part`: equicorrelated_sum's effective count), a factor of the mean term
-    ('attend', 'forward', 'equicorrelated_sum', 0, 'x0+x1'): _COMMON,
-    **{('attend', 'backward', 'equicorrelated_sum', term, role): _COMMON
-       for term in (0, 1) for role in ('in0: g+x1', 'in1: g+x0')},
-    **{('contract', 'backward', 'equicorrelated_sum', term, role): _COMMON
-       for term in (0, 1) for role in ('in0: factor+g+x1', 'in1: factor+g+x0')},
+    ('attend', 'forward', 'equicorrelated_sum', 0, 'x0+x1'): COMMON_PART,
+    **{('attend', 'backward', 'equicorrelated_sum', 0, role): COMMON_PART for role in ('in0: g+x1', 'in1: g+x0')},
+    **{('contract', 'backward', 'equicorrelated_sum', 0, role): COMMON_PART
+       for role in ('in0: factor+g+x1', 'in1: factor+g+x0')},
     ('attend', 'forward', 'attend_mean_plus_noise', 0, 'x0+x1'):
         'upper_only: value_independence specifies a scale but does not establish a nonzero common component',
     ('attend', 'forward', 'attend_mean_plus_noise', 1, 'x0+x1'): 'lower: attend_noise_lower',
@@ -921,12 +922,14 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'): 'lower: linear_init_coherent',
     ('linear', 'forward', 'linear_init_forward', 0, 'factor+sigma+x0'): 'exact',
-    # a lookup's fan-in of one (linear_lookup: a one-hot input selects one column, exactly)
+    # a lookup's fan-in of one (linear_lookup: a one-hot x = e_J through W, W + dW and a rank-one dW, exactly); a
+    # one-hot graph input has no change and no gradient consumer, so the lookup covers no term reading one
     **{('linear', direction, 'linear_lookup', 0, role): 'exact' for direction, role in (
-        ('forward', 'factor+gain+grown+x0'), ('forward', 'factor+sigma+x0'), ('backward', 'in0: factor+g+gain+grown'),
-        ('delta', 'dx0+factor+gain+grown'), ('delta', 'dx0+factor+gain+sigma'),
-        ('delta', 'emit local: dx0+factor+gain+sigma'), ('delta', 'emit prop: dx0+factor+gain+sigma'),
-        ('delta', 'emit prop_grown: dx0+factor+gain+grown'), ('delta', 'factor+gain+mu+x0'))},
+        ('forward', 'factor+gain+grown+x0'), ('forward', 'factor+sigma+x0'), ('delta', 'factor+gain+mu+x0'))},
+    **{('linear', direction, 'linear_lookup', 0, role): _NOT_LOOKUP for direction, role in (
+        ('backward', 'in0: factor+g+gain+grown'), ('delta', 'dx0+factor+gain+grown'),
+        ('delta', 'dx0+factor+gain+sigma'), ('delta', 'emit local: dx0+factor+gain+sigma'),
+        ('delta', 'emit prop: dx0+factor+gain+sigma'), ('delta', 'emit prop_grown: dx0+factor+gain+grown'))},
     ('linear', 'forward', 'linear_zero_init_grown', 0, 'factor+gain+grown+x0'):
         'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'forward', 'sign_update_coherence', 0, 'factor+gain+grown+x0'):

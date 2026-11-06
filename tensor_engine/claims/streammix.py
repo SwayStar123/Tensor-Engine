@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .core import F, Claim, PROBABILITY, claim_exports
+from .positivity import COMMON_PART
 
 AREA = "StreamMix"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -425,8 +426,6 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 _TIES = ("ties with possibly negative correlation can cancel (changes are correlated by construction); a strictly "
          "dominant term is attained by noncancel_strict_dominance")
 _ALIGNED = "upper_only: assumed alignment (activation_alignment aligned)"
-_COMMON = ("upper_only: the common part of the sum, K_eff^-1/2 of it (equicorrelated_sum read at the stated coherence: "
-           "activation_alignment, value_independence or gradient_coherence), is an assumption")
 _DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)"
 _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (noncancel_sum), "
               "which holds for the 'prop' / 'local' channels at the first step but is not proved for later steps")
@@ -466,7 +465,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     **{("mix", "delta", "mul_delta", term, role): "upper_only: " + ("second-order term; " if term == 2 else "") + _TIES
        for term, role in ((0, "dx0+factor+gain+x1"), (1, "dx1+factor+gain+x0"), (2, "dx0+dx1+factor+gain"))},
     # the common part's size (`rulelang.common_part`), a factor of the coefficient gradient's mean term
-    **{("mix", "backward", "equicorrelated_sum", term, "in0: factor+g+x1"): _COMMON for term in (0, 1)},
+    ("mix", "backward", "equicorrelated_sum", 0, "in0: factor+g+x1"): COMMON_PART,
     ("mix", "backward", "coefficient_gradient", 0, "in0: factor+g+x1"):
         "upper_only: the mean term needs g aligned with the values (training alignment)",
     ("mix", "backward", "coefficient_gradient", 1, "in0: factor+g+x1"): "exact",
@@ -513,8 +512,8 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for term in (0, 1) for role in ("dx0+dx1+gain", "dx1+gain+x0")},
     ("hyper_residual", "backward", "column_substochastic_transport", 0, "in0: g"):
         "upper_only: the transport does not expand the gradient (sum over streams); no lower order is proved",
-    **{("hyper_residual", "backward", "equicorrelated_sum", term, role): _COMMON
-       for term in (0, 1) for role in ("in1: g+x0", "in2: factor+g+x3")},
+    **{("hyper_residual", "backward", "equicorrelated_sum", 0, role): COMMON_PART
+       for role in ("in1: g+x0", "in2: factor+g+x3")},
     ("hyper_residual", "backward", "coefficient_gradient", 0, "in1: g+x0"):
         "upper_only: the mean term needs g aligned with the stream (training alignment)",
     ("hyper_residual", "backward", "coefficient_gradient", 1, "in1: g+x0"): "exact",
