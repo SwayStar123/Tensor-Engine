@@ -8,12 +8,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 ## Now: the library path and the release
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - Fit the weighted mix of derived path terms for every tied row, not only DeepSeek's stream rows (decided
-    2026-11-06), with the extra widths (to 2048) registered in PROTOCOL before any stage.
-  - Module conformance in 1a.1 moves to the calibrated gate (`validate.off`, allowance 0.4) with a power-ruled seed
-    count (decided 2026-11-06).
-  - DeepSeek is not release-ready: four stream rows undetermined (findings 2026-11-06 'A gain-1 cycle…'), 273
-    conformance clusters (task 38, P0.10.2). Also: pilot power, probe cost, omitted cross terms.
+  - Decide: power the mixed rows' lack-of-fit F against a stated slowest decay (slow vanishing updates pass at the
+    derived counts), or register it as undetected. → `research/release_gate.md` "Mix law"
+  - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2), its conformance count unmeasured.
+    Also: pilot power (per test, not joint), probe cost, omitted cross terms.
 - **Theory-fuzzer bug fixes.** Each is a minimal case where the engine is wrong or silent on some graph; A4/B1 and A12
   refuse real models. → `research/theory_fuzzer.md` "Bug-fix task"
   - engine bugs A2, A3, A4 / B1, A6, A12; the slow-memory K^0 case; positivity refusals; the B^((d+1)/2) case;
