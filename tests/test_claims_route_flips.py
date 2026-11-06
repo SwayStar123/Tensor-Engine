@@ -5,15 +5,20 @@ normalised, float64, so it is the restricted softmax gate over the selection).
 (b) `route_change_split`: the exact split of a step's change, the held-part bound, the flip-part bound with its tight
     case, the boundary jump and weight bounds, and the single-swap formula;
 (c) `route_flip_probability`: the flip event as a pair condition and its margin consequence;
-(d) `route_flip_rms`: on a token sample, the flip RMS is exactly sqrt(flip fraction x mean conditional energy).
+(d) `route_flip_rms`: on a token sample, the flip RMS is exactly sqrt(flip fraction x mean conditional energy);
+(e) `route_flip`: its exponent reading and scaling template, the unnormalised flip identity, and the crossing bound on
+    the executed selection.
 """
 from __future__ import annotations
+
+import random
+from fractions import Fraction
 
 import pytest
 import torch
 
-from tensor_engine import torch_ops
-from tensor_engine.claims.route_flips import (AREA, CLAIMS, ROUTE_CHANGE_SPLIT, ROUTE_FLIP_PROBABILITY,
+from tensor_engine import Mono, torch_ops
+from tensor_engine.claims.route_flips import (AREA, CLAIMS, ROUTE_CHANGE_SPLIT, ROUTE_FLIP, ROUTE_FLIP_PROBABILITY,
                                               ROUTE_FLIP_RMS)
 
 DT = torch.float64
@@ -54,8 +59,8 @@ def case(seed, n=7, d=4, k=3, step=0.8):
 
 def test_area_and_claim_names():
     assert AREA == "RouteFlips"
-    assert [c.name for c in CLAIMS] == ["route_change_split", "route_flip_rms", "route_flip_probability"]
-    assert all(not c.terms and not c.facts for c in CLAIMS)
+    assert [c.name for c in CLAIMS] == ["route_change_split", "route_flip_rms", "route_flip_probability", "route_flip"]
+    assert all(not c.terms and not c.facts for c in CLAIMS if c is not ROUTE_FLIP)
 
 
 def test_lean_templates_fill_and_name_the_executed_op():
@@ -196,3 +201,36 @@ def test_flip_rms_sample_identity(seed):
     assert rms == pytest.approx((p_hat * energy) ** 0.5, rel=1e-12)
     lo, hi = float(size[flip].min()), float(size[flip].max())                # token bounds
     assert lo * p_hat ** 0.5 <= rms * (1 + 1e-12) and rms <= hi * p_hat ** 0.5 * (1 + 1e-12)
+
+
+# ----- (e) route_flip ------------------------------------------------------------------------------------------------
+
+def test_route_flip_reading_and_scaling_template():
+    jump, score = Mono.of(v=Fraction(1, 3)), Mono.of(width=Fraction(-1, 2))
+    assert ROUTE_FLIP.exponent(jump=jump, excess=-score) == [jump - score / 2]
+    assert "{c" not in ROUTE_FLIP._fill(ROUTE_FLIP.lean_scaling)
+    assert all(f"{{c0_{name}}}" in ROUTE_FLIP.lean_scaling for name, _ in ROUTE_FLIP.terms[0])
+    assert "Ops.routeSel (fun e => Real.exp (t e)) k none" in ROUTE_FLIP.lean()
+
+
+def test_unnormalised_flip_is_the_swapped_members_and_a_flip_crosses_the_cutoff_ties():
+    rng, g, flips = random.Random(3), torch.Generator().manual_seed(3), 0
+    for _ in range(200):
+        n, dim = rng.randint(2, 6), rng.randint(1, 4)
+        s = torch.tensor([rng.gauss(0, 1) for _ in range(n)], dtype=DT)
+        u = torch.tensor([rng.gauss(0, 0.5) for _ in range(n)], dtype=DT)
+        F = torch.randn(n, dim, generator=g, dtype=DT)
+        k = rng.randint(1, n - 1)
+        A, B = top(s, k), top(s + u, k)
+        w = torch.exp(s + u)
+        held = torch_ops.route(w, F, k, normalize=False, index=torch.tensor(A))
+        J = torch_ops.route(w, F, k, normalize=False) - held
+        wF = w[:, None] * F
+        swapped = wF[[e for e in B if e not in A]].sum(0) - wF[[e for e in A if e not in B]].sum(0)
+        assert torch.allclose(J, swapped, rtol=1e-12, atol=1e-13)
+        # the sup-norm distance to the cutoff ties is half the gap between the k-th and (k+1)-th scores
+        ranked = s.sort(descending=True).values
+        if A != B:
+            flips += 1
+            assert float(ranked[k - 1] - ranked[k]) / 2 <= float(u.abs().max())
+    assert 0 < flips < 200

@@ -149,4 +149,32 @@ def route_flip_probability_identity : Prop :=
       q * cMinus * Real.rpow (a * r / (2 * τ)) β ≤ (μ {ω | B ω ≠ A ω}).toReal ∧
         (μ {ω | B ω ≠ A ω}).toReal ≤ cPlus * Real.rpow (C * r / τ) β)
 
+/-- A step moves the scores s to s' = s + u and the members' outputs F to F'; A, B are the selections before and after, H the change at A held and J = R_B(s', F') - R_A(s', F') the flip part (p22 Lemma 1). Proved here: unnormalised weights give J = sum_{B \ A} s' F' - sum_{A \ B} s' F', the swapped members' weighted outputs; and for any selection map S locally constant off a set K (p22 Theorem 16), S(s + u) != S(s) forces dist(s, K) <= |u| (the segment from s to s + u meets K), so P(flip) <= P(dist(s, K) <= r) + P(|u| > r) for every r. Its top-k instance: the executed selection (`Ops.routeSel` on exp s, k <= N) is locally constant off K = the cutoff ties (some top-k set of s ties an unselected score), so a flip forces dist(s, K) <= |u|_inf. Proved on the executed normalised top-k route (`Ops.route`, exp scores), and conjoined here, in `route_change_split` (dy = H + J exactly, |J| <= D times the entering gate mass, 0 if A = B), `route_flip_probability` (a flip forces the cutoff gap below twice the step's max, the margin form; P(flip) bracketed under an assumed power law of the gap) and `route_flip_rms` (J vanishes off the flip event, so its RMS is within [jlo, jhi] sqrt P(flip) when its size on the event is within [jlo, jhi]). Exponent reading: jump + excess / 2, the jump the routed sum over the swapped members (route_forward's when all k swap, adding as sqrt of their count: `uncorrelated selected members`), the excess min(0, step - gap) the log of the swapped fraction (`route margin`). Stated, not proved: the margin's law (the exponent beta = 1 for Gaussian scores), the crossing, the members' contrast and the sqrt sum.
+    Used by: the route primitive's change: the part a re-selection adds over a step (the flip term), beside the change at the selection held.
+    Read by (generated): primitives.route.Route.rule_set.delta. -/
+def route_flip_identity : Prop :=
+  (
+  ∀ {E : Type*} [AddCommGroup E] [Module ℝ E] (n : ℕ) (A B : Finset (Fin n)) (s : Fin n → ℝ)
+      (F : Fin n → E),
+    (∑ e ∈ B, s e • F e) - ∑ e ∈ A, s e • F e
+      = (∑ e ∈ B \ A, s e • F e) - ∑ e ∈ A \ B, s e • F e) ∧
+  (∀ {X ι : Type*} [NormedAddCommGroup X] [NormedSpace ℝ X] (S : X → ι) (K : Set X),
+    (∀ x ∉ K, ∀ᶠ y in nhds x, S y = S x) →
+    ∀ x u, S (x + u) ≠ S x → Metric.infDist x K ≤ ‖u‖) ∧
+  (∀ {Ω X ι : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [NormedAddCommGroup X] [NormedSpace ℝ X]
+      (S : X → ι) (K : Set X) (x u : Ω → X) (r : ℝ),
+    (∀ y ∉ K, ∀ᶠ z in nhds y, S z = S y) →
+    μ {ω | S (x ω + u ω) ≠ S (x ω)} ≤ μ {ω | Metric.infDist (x ω) K ≤ r} + μ {ω | r < ‖u ω‖}) ∧
+  (∀ (N k : ℕ), k ≤ N →
+    let S := fun t : Fin N → ℝ => Ops.routeSel (fun e => Real.exp (t e)) k none
+    let K := {t : Fin N → ℝ | ∃ A, RouteFlips.TopK k A t ∧ ∃ i ∈ A, ∃ j ∉ A, t j = t i}
+    (∀ t ∉ K, ∀ᶠ y in nhds t, S y = S t) ∧ ∀ s u, S (s + u) ≠ S s → Metric.infDist s K ≤ ‖u‖) ∧
+  route_change_split_identity.{0, 0, 0, 0, 0, 0, 0} ∧ route_flip_rms_identity.{0, 0, 0, 0, 0} ∧
+    route_flip_probability_identity.{0, 0}
+
+/-- Exponent reading of `route_flip_identity` (coefficients generated from the engine).
+    Conditional: a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, and the step there at its RMS (Lemma 3 needs its oscillation over the members), re-selecting a fraction min(1, r / sigma) of the k selected (beta = 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9); a part common to the members makes sigma over-read -/
+def route_flip_scaling : Prop :=
+  ∀ (N j x : ℝ), 0 < N → (N ^ j) ^ 2 * N ^ x = (N ^ ((1 : ℝ) * j + ((1 : ℝ) / 2) * x)) ^ 2
+
 end TensorEngine

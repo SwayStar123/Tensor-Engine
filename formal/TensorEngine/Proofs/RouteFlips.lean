@@ -1,7 +1,8 @@
 /- Proofs of the RouteFlips claims (`tensor_engine/claims/route_flips.py`): the identity of each claim is the tuple of
    the theorems in `Proofs/RouteFlips/` it states. -/
 import TensorEngine.Generated.RouteFlips
-import TensorEngine.Proofs.RouteFlips.Bridge
+import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.RouteFlips.Crossing
 import TensorEngine.Proofs.RouteFlips.FlipMoments
 import TensorEngine.Proofs.RouteFlips.FlipRms
 
@@ -20,5 +21,18 @@ theorem route_flip_rms_identity_holds : route_flip_rms_identity :=
 theorem route_flip_probability_identity_holds : route_flip_probability_identity :=
   ⟨RouteFlips.flip_iff, RouteFlips.flip_gap_lt, RouteFlips.oscillation_le_two_mul_maxAbs,
     RouteFlips.conditional_flip_exponent, RouteFlips.route_flip_probability_actual⟩
+
+theorem route_flip_identity_holds : route_flip_identity :=
+  ⟨fun _ _ _ _ _ => Finset.sum_sdiff_sub_sum_sdiff.symm, fun S K hS => RouteFlips.infDist_le_of_ne S K hS,
+    fun μ _ _ S K x u r hS => RouteFlips.flip_measure_le μ S K x u r hS,
+    fun _ _ hk => ⟨RouteFlips.sel_eventually_eq hk,
+      RouteFlips.infDist_le_of_ne _ _ (RouteFlips.sel_eventually_eq hk)⟩,
+    route_change_split_identity_holds,
+    route_flip_rms_identity_holds, route_flip_probability_identity_holds⟩
+
+theorem route_flip_scaling_holds : route_flip_scaling := by
+  intro N j x hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
+  congr 1; ring
 
 end TensorEngine

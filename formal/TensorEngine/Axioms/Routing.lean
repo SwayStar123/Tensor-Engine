@@ -16,8 +16,6 @@ namespace TensorEngine
 #print axioms route_weight_change_scaling_holds
 #print axioms route_weights_split_identity_holds
 #print axioms route_weights_split_scaling_holds
-#print axioms route_flip_identity_holds
-#print axioms route_flip_scaling_holds
 #print axioms sparse_rms_identity_holds
 #print axioms sparse_rms_scaling_holds
 #print axioms sparse_aligned_sum_identity_holds
@@ -30,6 +28,5 @@ namespace TensorEngine
 #print axioms act_softplus_lipschitz_scaling_holds
 #print axioms act_softplus_backward_identity_holds
 #print axioms act_softplus_backward_scaling_holds
-#print axioms RoutingProofs.Flip.boundary_witness
 
 end TensorEngine
