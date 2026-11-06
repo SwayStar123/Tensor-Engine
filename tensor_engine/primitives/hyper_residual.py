@@ -190,7 +190,8 @@ class HyperResidual(Primitive):
         the builder bounds the gap below): `DEPTH_DELTA` bounds their leverage over depth by Theta(1), its attainment
         resting on underived constants."""
         from ..solve import upstream_params
-        names = tuple(sorted(name for name in upstream_params([op.inputs[1]]) - _reached_past_mixings(graph)
+        within = {id(o) for o in graph.ops if o.kind != HyperResidual.kind}     # this block's mixing, not earlier ones
+        names = tuple(sorted(name for name in upstream_params([op.inputs[1]], within) - _reached_past_mixings(graph)
                              if graph.params[name].trainable))
         if not names:
             return ()

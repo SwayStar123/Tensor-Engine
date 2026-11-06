@@ -8,9 +8,10 @@ def mixing_only_params(graph):
     mixings = {id(op.inputs[1]) for op in graph.ops if op.kind == "hyper_residual"}
     reached = {op.param.name for op in upstream_ops(list(graph.loss_inputs))
                if op.param is not None and not _only_through(op, graph, mixings)}
+    within = {id(op) for op in graph.ops if op.kind != "hyper_residual"}      # stop at earlier blocks' residuals
     found = []
     for op in (op for op in graph.ops if op.kind == "hyper_residual"):
-        params = {name for name in upstream_params([op.inputs[1]]) - reached if graph.params[name].trainable}
+        params = {name for name in upstream_params([op.inputs[1]], within) - reached if graph.params[name].trainable}
         if params:
             found.append(tuple(sorted(params)))
     return found

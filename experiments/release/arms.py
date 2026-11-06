@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import math
+import sys
 from dataclasses import replace
 from fractions import Fraction
 from functools import lru_cache
@@ -27,6 +28,7 @@ from tensor_engine import (
     parameterize,
     trace,
 )
+from tensor_engine.assumptions import NotDerived
 from tensor_engine.exponents import ONE
 from tensor_engine.frontend import original_parameter_name
 from tensor_engine.param_geometry import param_geometry
@@ -362,8 +364,11 @@ def _cached_engine(key, gauge):
     traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
                    scale_bases={"batch": batch, "tokens": tokens})
     derivation = derive_for(traced.graph, ADAM)
-    if derivation.issues:
-        raise RuntimeError(f"engine derivation issues: {derivation.issues}")
+    blocking = [issue for issue in derivation.issues if not isinstance(issue, NotDerived)]
+    if blocking:
+        raise RuntimeError(f"engine derivation issues: {blocking}")
+    for issue in derivation.issues:     # undetermined coefficients keep the engine's rule (its bound): reported
+        print(f"engine: {issue}", file=sys.stderr)
     gauge_object = MultiplierFree() if gauge == "mup" else UnitInit()
     rules = parameterize(derivation, ADAM, gauge_object, training=engine_training(traced))
     for name, rule in rules.items():
