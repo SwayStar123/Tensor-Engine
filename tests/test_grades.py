@@ -9,20 +9,21 @@ import pytest
 import torch
 
 from tensor_engine.calculus import (MOMENTUM, SHARED_DAMPING, Chain, Elementwise, Grafted, Identity, Kronecker,
-                                    Manifold, Orthogonal, Rotated, Transform, executed_transforms, newton_schulz)
+                                    Manifold, Orthogonal, Rotated, Transform, executed_transforms)
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.solve import derive_for
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.grades import Grade
-from tensor_engine.newton_schulz import newton_schulz_polynomial
+from tensor_engine.newton_schulz import Orthogonaliser, newton_schulz_polynomial
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_schedules, schedule
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import NORMUON_STEP, Clipped, UnitRMS
 
 TRANSFORMS = executed_transforms() + (
     Dual(kind="spectral"), Dual(kind="rows"), Dual(kind="sign"), Grafted(Identity(), Elementwise()),
-    Grafted(Elementwise(), Identity()), UnitRMS(Identity(memory_class="fixed"), by="actual"))
+    Grafted(Elementwise(), Identity()), UnitRMS(Identity(memory_class="fixed"), by="actual"),
+    Orthogonal(orthogonaliser="exact_polar"))
 BETAS = (0.8, 0.95)
 C, C_WEIGHT = 4.0, 2.0      # the gradient's and the weight's rescaling
 
@@ -165,9 +166,11 @@ def test_a_manifold_step_scales_with_its_derived_grade(transform, step):
 def test_newton_schulz_is_recorded_literally():
     """The raw quintic on a grade-1 seed has terms of grades 1, 3, 5 (and their products over the steps), so the shipped
     polynomial on raw singular values scales by no one power; the shipped iteration normalises its seed: grade 0."""
-    raw = newton_schulz(MOMENTUM)
+    raw = Orthogonaliser.NEWTON_SCHULZ.rules.record(MOMENTUM)
     assert not raw.homogeneous and {1, 3, 5} <= {grade.first for grade in raw.grades}
     assert Orthogonal().output.grade == Grade()
+    exact = Orthogonal(orthogonaliser="exact_polar")
+    assert exact.output.grade == Grade() and exact.damping is None      # P(c M) = P(M): grade 0, eps inert
     s = np.linspace(0.02, 0.3, 8)
     powers = np.log(np.abs(newton_schulz_polynomial(C * s) / newton_schulz_polynomial(s))) / np.log(C)
     assert powers.max() - powers.min() > 0.1

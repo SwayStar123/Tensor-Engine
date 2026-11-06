@@ -17,9 +17,10 @@ from fractions import Fraction
 import torch
 
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.calculus import FLAT_SPECTRUM, Orthogonal, orthogonal_saturated_branch
+from tensor_engine.calculus import FLAT_SPECTRUM, Orthogonal
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
-from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN as GAIN, spectrum_status
+from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN as GAIN, orthogonal_saturated_branch,
+                                         spectrum_status)
 from tensor_engine import newton_schulz
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import EngineOptimizer
@@ -304,6 +305,7 @@ def record_muon(monkeypatch) -> MuonRecord:
             return out
         return spied
     monkeypatch.setattr(updates, "newton_schulz_core", spied_core)
+    monkeypatch.setitem(updates.SPAN_CORES, newton_schulz.Orthogonaliser.NEWTON_SCHULZ, spied_core)
     monkeypatch.setattr(newton_schulz, "orthogonalise", spied_dense)
     monkeypatch.setattr(LimitModel, "step", spied_step)
     monkeypatch.setattr(finite, "finite_trace", spied_trace)
@@ -318,7 +320,7 @@ def assert_muon_spectra(record: MuonRecord, steps: int) -> dict[int, set[str]]:
     """Every limit Muon update went through Newton-Schulz at every step, lifts each normalised gradient value >= DELTA
     into the polar band (claims.newton_schulz_band) and maps every value to at most a^K times itself. Neither says the
     values are comparable (`flat_failures` does). Returns, per step, the kinds of matrix with a value below a^-K, where
-    the per-direction polar premise (`calculus.orthogonal_saturated_branch`) fails."""
+    the per-direction polar premise (`newton_schulz.orthogonal_saturated_branch`) fails."""
     assert record.skipped == []
     calls = record.calls
     assert {c.step for c in calls} == set(range(1, steps + 1))

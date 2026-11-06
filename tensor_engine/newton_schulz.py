@@ -1,8 +1,19 @@
-"""Muon's orthogonalisation as executed (the Newton-Schulz quintic) and its correlation map on Gaussian gradients.
+"""Muon's orthogonalisation as executed and its correlation map on Gaussian gradients.
 
-The execution-side knowledge of `calculus.Orthogonal`, in one place: the iteration torch runs (`orthogonalise`), what
-it does to singular values (`newton_schulz_polynomial`, also used by the Tensor Programs limit, `tp.updates`), and its
-correlation map (`correlation_map`, read by `step_correlation`).
+The execution-side knowledge of `calculus.Orthogonal`, in one place, per `Orthogonaliser`: the shipped Newton-Schulz
+quintic (`orthogonalise`) or the exact polar factor (`polar`); what each does to singular values
+(`OrthogonaliserRules.singular_value_map`; the quintic's `newton_schulz_polynomial` is also the Tensor Programs limit's,
+`tp.updates`), whether it is monotone (`OrthogonaliserRules.monotonicity`), and its correlation map (`correlation_map`, read
+by `step_correlation`).
+
+Monotonicity, <O(A) - O(B), A - B>_F >= 0, makes the mean response of O under any noise positive semidefinite.
+The polar factor P (P(0) = 0) is monotone: ||P(A)||_op <= 1 and <P(A), A> = ||A||_*, so by nuclear / operator norm
+duality ||B||_* >= <P(A), B> = ||A||_* + <P(A), B - A> (P(A) is a subgradient of the convex nuclear norm); exchanging A
+and B and adding gives it. The quintic is not: its singular-value map p has p'(1/160) < 0 (`QUINTIC_DECREASING_AT`, exact
+rational arithmetic in the tests), and `QUINTIC_WITNESS` is a pair with a negative inner product through `orthogonalise`.
+A monotone scale-invariant map is the gradient of a convex 1-homogeneous spectral function; a Frobenius-normalised
+Newton-Schulz polynomial need not be one even with an increasing singular-value map (one normalised cubic step has
+<M, J M> = -21/800 at a 2x2 point: pro answer p9 Lemma 11, unverified; checked in the tests), so none is offered.
 
 Correlation map: E<O(A), O(B)> / E|O(A)|^2 for jointly Gaussian A, B of entry correlation rho splits by Wiener chaos
 into a linear part and the rest, f(rho) = c1 rho + (1 - c1) h(rho). The linear fraction
@@ -20,11 +31,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Callable
 
 import numpy as np
 
+from .assumptions import Choice, Monotonicity, Stated
 from .claims.updates import NEWTON_SCHULZ_BAND
+from .grades import Expression, Polynomial
 
 NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic: s -> a s + b s^3 + c s^5 per singular value
 NEWTON_SCHULZ_STEPS = 5
@@ -41,13 +55,21 @@ class SpectrumStatus:
 
 # (rho, h(rho)): the normalised higher-chaos part of Newton-Schulz orthogonalisation's correlation map,
 # measured on 128 x 128 Gaussian pairs, 1500 per rho (`orthogonal_map(ORTHOGONAL_TABLE_SHAPE, rhos, 1500)`;
-# tests/test_step_correlation.py regenerates it). h(0) = 0 and h(1) = 1 exactly; linear in between.
+# tests/test_step_correlation.py regenerates both tables). h(0) = 0 and h(1) = 1 exactly; linear in between.
 ORTHOGONAL_TABLE_SHAPE = (128, 128)
 ORTHOGONAL_HIGHER = (
     (0.0, 0.0), (0.1, 0.0008), (0.2, 0.0022), (0.3, 0.0095), (0.4, 0.0245), (0.5, 0.0501), (0.6, 0.0954),
     (0.7, 0.1693), (0.75, 0.2241), (0.8, 0.2908), (0.85, 0.3785), (0.88, 0.4456), (0.91, 0.5244),
     (0.93, 0.5883), (0.95, 0.6631), (0.96, 0.7078), (0.97, 0.7584), (0.98, 0.8194), (0.99, 0.8950),
     (0.995, 0.9426), (1.0, 1.0),
+)
+# the same for the exact polar factor (`orthogonal_map(ORTHOGONAL_TABLE_SHAPE, rhos, 1500,
+# orthogonaliser=Orthogonaliser.EXACT_POLAR)`)
+POLAR_HIGHER = (
+    (0.0, 0.0), (0.1, 0.0004), (0.2, 0.0013), (0.3, 0.0101), (0.4, 0.0265), (0.5, 0.0547), (0.6, 0.1015),
+    (0.7, 0.1761), (0.75, 0.2294), (0.8, 0.294), (0.85, 0.3798), (0.88, 0.4462), (0.91, 0.5237),
+    (0.93, 0.5874), (0.95, 0.6619), (0.96, 0.7061), (0.97, 0.7548), (0.98, 0.813), (0.99, 0.883),
+    (0.995, 0.9286), (1.0, 1.0),
 )
 
 
@@ -71,6 +93,148 @@ def newton_schulz_polynomial(s):
     for _ in range(NEWTON_SCHULZ_STEPS):
         s = a * s + b * s ** 3 + c * s ** 5
     return s
+
+
+def polar(g):
+    """The polar factor U V^T of a 2-d torch tensor over its singular values above tau = max(m, n) u s_max
+    (`torch.linalg.matrix_rank`'s tolerance: the rounding of exact zeros); 0 at G = 0. Half precision runs in float32;
+    a non-finite input gives NaN, as the quintic's."""
+    import torch
+    if not g.numel():
+        return g.clone()
+    x = g.float() if torch.finfo(g.dtype).bits < 32 else g
+    finite = x.isfinite().all()
+    u, s, vh = torch.linalg.svd(torch.where(finite, x, torch.zeros_like(x)), full_matrices=False)
+    keep = s > s.max() * max(x.shape) * torch.finfo(x.dtype).eps
+    return torch.where(finite, (u * keep) @ vh, torch.full_like(x, math.nan)).to(g.dtype)
+
+
+QUINTIC_DECREASING_AT = Fraction(1, 160)            # p'(1/160) < 0 for the executed quintic p (exact arithmetic)
+QUINTIC_WITNESS = (Fraction(1, 200), Fraction(1, 125))     # A = diag(1, x), B = diag(1, y)
+
+
+def _witness_values():
+    """What the quintic maps the witness's second singular values x / sqrt(1 + x^2) to."""
+    return tuple(float(newton_schulz_polynomial(x / math.sqrt(1 + x * x))) for x in map(float, QUINTIC_WITNESS))
+
+
+QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
+    "newton-schulz quintic not monotone",
+    f"The executed quintic ({NEWTON_SCHULZ_STEPS} steps) is not monotone: its singular-value map p has "
+    f"p'({QUINTIC_DECREASING_AT}) < 0, and A = diag(1, {QUINTIC_WITNESS[0]}), B = diag(1, {QUINTIC_WITNESS[1]}) give "
+    "<NS(A) - NS(B), A - B>_F < 0 (their small singular values map to {:.3f} and {:.3f}). Its mean response under noise "
+    "can be indefinite (the 2x2 sign change near condition number 1e4, findings 2026-10-31), so no monotone-map "
+    "certificate covers it.".format(*_witness_values())))
+POLAR_MONOTONICITY = Monotonicity(True, Stated(
+    "exact polar factor monotone",
+    "P(A) = U V^T over A's nonzero singular values (P(0) = 0) is a subgradient of the nuclear norm (||P(A)||_op <= 1, "
+    "<P(A), A> = ||A||_*), so <P(A) - P(B), A - B>_F >= 0 in exact arithmetic and its mean response under any noise is "
+    "positive semidefinite (positive definite under nondegenerate Gaussian noise: pro answer p9 Theorem 10, "
+    "unverified). The executed rank cut (`polar`) is a subgradient of sum_i max(s_i - tau, 0) at the input's own tau, "
+    "so it violates monotonicity by at most 2 min(m, n) |tau_A - tau_B|, besides the SVD's rounding."))
+
+
+def orthogonal_saturated_branch() -> Stated:
+    """The quintic's saturated-branch assumption, its numbers read from claim `newton_schulz_band`."""
+    delta, lo, hi, growth = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo", "hi", "growth"))
+    return Stated(
+        "orthogonal saturated Newton-Schulz branch",
+        f"Fixed-K Muon (K = {NEWTON_SCHULZ_STEPS} executed Newton-Schulz steps) reads ||O||_F^2 ~ r over its r counted "
+        f"singular directions, assuming a Theta(1) fraction of them has the damped value t = s / (||M||_F + eps) >= "
+        f"delta = {delta}, which maps into [lo, hi] = [{lo}, {hi}] (a smaller t only to >= min(({growth})^K t, lo), "
+        f"below the band: the linear crossover is a^-K = {1 / NEWTON_SCHULZ_LINEAR_GAIN:.3g}). It fails past a "
+        "width-independent rank window: a flat rank-r spectrum (t = v0 / sqrt(r), v0: `damped normalisation floor`) "
+        f"is in the branch for r <= v0^2 delta^-2 only (r <= delta^-2 = {math.floor(delta ** -2)} when eps << "
+        "||M||_F), and a square Gaussian gradient has about 2 delta sqrt(n) / pi of its directions below delta (1% at "
+        "n = 64). At fixed K beside a growing r this is a finite-range premise (polar is asymptotically exact only "
+        "with K >~ log r / (2 log a)); past r ~ a^(2K) the derived rule is `Orthogonal(branch='linear')` "
+        "(`ORTHOGONAL_LINEAR_BRANCH`).",
+        consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"))
+
+
+ORTHOGONAL_LINEAR_BRANCH = Stated(
+    "orthogonal linear Newton-Schulz branch",
+    f"Every counted Frobenius-normalised singular value lies below a^-K, a^K = {NEWTON_SCHULZ_LINEAR_GAIN:.4g} (a "
+    f"flat rank-r spectrum, r >> a^(2K) = {NEWTON_SCHULZ_LINEAR_GAIN ** 2:.3g}), where fixed-K Newton-Schulz is "
+    "linear: the update is a^K G / ||G||_F, singular values a^K r^-1/2, entries independent of r. "
+    "It needs a derived diffuse input law: a frame caps the gradient's rank, and a shared mean gives a direction "
+    "with a Theta(1) share of ||G||_F^2, which the quintic lifts.")
+EXACT_POLAR_SPECTRUM = Stated(
+    "exact polar unit spectrum",
+    "The exact polar factor (`newton_schulz.polar`) has unit singular values on every direction of its input above "
+    "the float rank tolerance: ||P(G)||_F^2 = rank G and <G, P(G)> = ||G||_*, exactly, with no flat-spectrum or "
+    "saturation premise and no linear branch; the counted rank r = min(R, fan_in, fan_out) is G's rank. The damping "
+    "eps is inert (P(c G) = P(G) for c > 0): undamped, no eps is derived.")
+
+
+def _quintic_record(seed: Expression) -> Polynomial:
+    """`orthogonalise`'s iteration on ``seed``, recorded literally (`grades`): x -> a x + b (x x^T) x + c (x x^T)^2 x,
+    of odd degrees 1, 3, 5, ``NEWTON_SCHULZ_STEPS`` times. Not homogeneous on a raw seed of nonzero grade; on a
+    normalised one, grade 0, which does not make its response nonzero or positive."""
+    return Polynomial(seed, tuple(2 * i + 1 for i, c in enumerate(NEWTON_SCHULZ) if c), NEWTON_SCHULZ_STEPS)
+
+
+def _polar_record(seed: Expression) -> Expression:
+    """P(x) = P(x / ||x||): the normalised seed's grade, 0 whatever the input, undamped."""
+    return seed
+
+
+def _quintic_first_step(law):
+    from .step_constants import muon_spectrum_response
+    return muon_spectrum_response(law, NEWTON_SCHULZ_STEPS)
+
+
+def _polar_first_step(law):
+    from .step_constants import spectral_response
+    return spectral_response(law, 0.0)        # every nonzero singular value to 1
+
+
+@dataclass(frozen=True)
+class OrthogonaliserRules:
+    """What one orthogonaliser declares; `Orthogonaliser` reads it."""
+    execute: Callable               # (g, eps) -> the executed step on a 2-d torch tensor
+    singular_value_map: Callable    # what it does to each singular value of G / ||G||_F (numpy)
+    monotonicity: Monotonicity
+    higher_chaos: tuple             # its tabulated normalised higher-chaos part h (`correlation_map`)
+    first_step: Callable            # law -> its first step (`calculus.Transform.first_step`)
+    record: Callable                # normalised seed -> its step's grade record (`grades`, `calculus.Transform.output`)
+    # the claims about the Lean `Ops.orthogonalise` (Newton-Schulz band and spectral claims, capture certificate,
+    # first-step coefficient certificates) are about its op
+    proved_op: bool
+    linear_branch: bool             # below a^-K its map is linear (`ORTHOGONAL_LINEAR_BRANCH`)
+    eps_inert: bool                 # invariant to a positive scale of its input: the damping eps sets nothing
+
+    def spectrum_assumption(self, branch: str) -> Stated:
+        """What its output spectrum rests on for ``branch`` ("polar" or "linear")."""
+        if not self.proved_op:
+            return EXACT_POLAR_SPECTRUM
+        return orthogonal_saturated_branch() if branch == "polar" else ORTHOGONAL_LINEAR_BRANCH
+
+
+class Orthogonaliser(Choice):
+    """Muon's orthogonaliser: "newton_schulz", the shipped quintic (`orthogonalise`), or "exact_polar" (`polar`);
+    its declarations are its `OrthogonaliserRules` (`rules`)."""
+    NEWTON_SCHULZ = "newton_schulz"
+    EXACT_POLAR = "exact_polar"
+
+    @property
+    def rules(self) -> OrthogonaliserRules:
+        return RULES[self]
+
+    def __call__(self, g, eps: float = NEWTON_SCHULZ_EPS):
+        """The executed orthogonalisation of a 2-d torch tensor; ``eps`` damps the quintic's normalisation by ||G||_F
+        (the polar factor is invariant to it)."""
+        return self.rules.execute(g, eps)
+
+
+RULES = {
+    Orthogonaliser.NEWTON_SCHULZ: OrthogonaliserRules(
+        lambda g, eps: orthogonalise(g, eps=eps), newton_schulz_polynomial, QUINTIC_MONOTONICITY, ORTHOGONAL_HIGHER,
+        _quintic_first_step, _quintic_record, proved_op=True, linear_branch=True, eps_inert=False),
+    Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
+        lambda g, eps: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY, POLAR_HIGHER,
+        _polar_first_step, _polar_record, proved_op=False, linear_branch=False, eps_inert=True),
+}
 
 
 def spectrum_status(normalised_singular_values, weights=None) -> SpectrumStatus:
@@ -100,7 +264,8 @@ def spectrum_status(normalised_singular_values, weights=None) -> SpectrumStatus:
     return SpectrumStatus(bool(np.all(in_band[measure > 0])), float(np.sum(measure[in_band])), effective)
 
 
-def orthogonal_linear_fraction(rows: int, cols: int, points: int = 4001) -> float:
+def orthogonal_linear_fraction(rows: int, cols: int, orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ,
+                               points: int = 4001) -> float:
     """c1, the linear (first-chaos) fraction of orthogonalisation's correlation map for a Gaussian
     (rows x cols) matrix, by quadrature over the Marchenko-Pastur law (see module docstring)."""
     m, n = min(rows, cols), max(rows, cols)
@@ -112,30 +277,32 @@ def orthogonal_linear_fraction(rows: int, cols: int, points: int = 4001) -> floa
     weight = density * (hi - lo) * np.sin(t) / 2
     weight /= np.trapezoid(weight, t)
     s = np.sqrt(lam / m)                                 # singular values of A / |A|_F (|A|_F^2 ~ m n)
-    p = newton_schulz_polynomial(s)
+    p = orthogonaliser.rules.singular_value_map(s)
     return float(m * np.trapezoid(weight * p * s, t) ** 2 / np.trapezoid(weight * p * p, t))
 
 
-def correlation_map(rows: int, cols: int) -> Callable[[np.ndarray], np.ndarray]:
+def correlation_map(rows: int, cols: int, orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ
+                    ) -> Callable[[np.ndarray], np.ndarray]:
     """f(rho) = c1 rho + (1 - c1) h(rho) for a (rows x cols) matrix (see module docstring)."""
-    c1 = orthogonal_linear_fraction(rows, cols)
-    grid, h = (np.array(v) for v in zip(*ORTHOGONAL_HIGHER))
+    c1 = orthogonal_linear_fraction(rows, cols, orthogonaliser)
+    grid, h = (np.array(v) for v in zip(*orthogonaliser.rules.higher_chaos))
     return lambda rho: c1 * rho + (1 - c1) * np.sign(rho) * np.interp(np.abs(rho), grid, h)
 
 
-def orthogonal_map(shape, rhos, samples: int, seed: int = 0) -> list[tuple[float, float, float]]:
+def orthogonal_map(shape, rhos, samples: int, seed: int = 0,
+                   orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ) -> list[tuple[float, float, float]]:
     """Simulate orthogonalisation on correlated Gaussian pairs: (rho, f(rho), h(rho)) with
-    h = (f - c1 rho) / (1 - c1) and c1 from `orthogonal_linear_fraction`. Generates `ORTHOGONAL_HIGHER`."""
+    h = (f - c1 rho) / (1 - c1) and c1 from `orthogonal_linear_fraction`. Generates `OrthogonaliserRules.higher_chaos`."""
     import torch
     gen = torch.Generator().manual_seed(seed)
-    c1 = orthogonal_linear_fraction(*shape)
+    c1 = orthogonal_linear_fraction(*shape, orthogonaliser)
     out = []
     for rho in rhos:
         dot = norm = 0.0
         for _ in range(samples):
             a = torch.randn(*shape, generator=gen)
             b = rho * a + math.sqrt(1 - rho * rho) * torch.randn(*shape, generator=gen)
-            oa, ob = orthogonalise(a), orthogonalise(b)
+            oa, ob = orthogonaliser(a), orthogonaliser(b)
             dot += (oa * ob).sum().item()
             norm += 0.5 * ((oa * oa).sum().item() + (ob * ob).sum().item())
         f = dot / norm
