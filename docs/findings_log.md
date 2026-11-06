@@ -49,6 +49,17 @@ Adam, heavy ball and Lion do not show; open. The engine refuses every intermedia
 Lion. p15 §7's certificates prove ODE limits (lr ∝ 1/K at fixed force), not the weak-force diffusion limit the
 fixed-memory rule needs; that stays stated. Note: `docs/research/optimizer_calculus.md` (task 79).
 
+## 2026-11-06 — Keeping a beta's clock exactly would drop heavy ball's gain; the linear rendering stays a convention
+
+Rendering beta' = beta^f (f = r'/r, p15 eq. 4.1, unverified) in place of 1 - beta' = f (1 - beta): they agree to first
+order in 1 - beta. The power form keeps the memory beta^k exactly, but heavy ball's lr absorbs the gain 1/(1 - beta),
+which it keeps only to first order: the gain drifts by f(1 - beta)/(1 - beta^f) (1.16 at f = 4, 1 - beta1 = 0.1). The
+linear form keeps the gain exactly and the rate -log beta within 1/beta (claim `sde_beta_clock`), but leaves (0, 1) at
+large f (f (1 - beta) > 1: `param_groups` raises), which the power form never does. Tried, the power form also moved
+fuzzer tests (the SCG paper states its alpha as 1 - beta). So the linear rendering stays, a stated convention
+("beta clock kept"); neither form is the finite-K optimum. A clock beyond the horizon (a > 1) has a = 1's grade (p15
+Lemma 3, unverified) and derives; only an uncorrected running second moment under it is refused.
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never

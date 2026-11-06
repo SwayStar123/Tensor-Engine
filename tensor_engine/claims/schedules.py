@@ -244,7 +244,7 @@ SDE_FILTER_PARTIAL_SUM = Claim(
     statement=("Lean: a filter h_0 = a, h_j = c r^j (a, c >= 0, 0 <= r < 1) sums over its first k >= 1 taps to "
                "between min(a, c) min(k, 1/(1 - r)) / 2 and max(a, c) min(k, 1/(1 - r)). The engine applies it to "
                "each tail, its coefficient's and 1 - r's leading orders read exactly at symbolic betas "
-               "(tensor_engine.gap_orders). Stated: the clock's constant is dropped when 1 - r is compared with "
+               "(tensor_engine.symbolic_betas). Stated: the clock's constant is dropped when 1 - r is compared with "
                "1/k = B/D (as sde_filtered_noise). Exponent reading: gain = coefficient - averaging, averaging = "
                "max(clock, -steps)."),
     terms=((("coefficient", F(1)), ("averaging", F(-1))),),
@@ -255,6 +255,18 @@ SDE_FILTER_PARTIAL_SUM = Claim(
 """,
     lean_scaling="""
 ∀ (N c v : ℝ), 0 < N → N ^ c / N ^ v = N ^ ({c0_coefficient} * c + {c0_averaging} * v)
+""",
+)
+
+SDE_BETA_CLOCK = Claim(
+    name="sde_beta_clock",
+    used_by=("sde.BETA_CLOCK_KEPT (a beta's memory rate -log beta follows its clock 1 - beta, which "
+             "torch_bridge.param_groups transfers)"),
+    statement=("Lean: for 0 < beta < 1, 1 - beta <= -log beta <= (1 - beta) / beta, so the rate -log beta and the "
+               "clock 1 - beta agree within a factor 1/beta."),
+    terms=(),
+    lean_identity="""
+∀ (β : ℝ), 0 < β → β < 1 → 1 - β ≤ -Real.log β ∧ -Real.log β ≤ (1 - β) / β
 """,
 )
 
@@ -417,7 +429,7 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
 CLAIMS: tuple[Claim, ...] = (
     SDE_STEPS, SDE_GRADIENT_NOISE, SDE_MOMENT_CANDIDATE, SDE_TRANSFORM_RESPONSE,
     SDE_FIXED_MEAN_RESPONSE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
-    SDE_HORIZON_RESPONSE, SDE_FILTERED_NOISE, SDE_STEP_RMS, SDE_STEP_DIFFUSION, SDE_FILTER_PARTIAL_SUM,
+    SDE_HORIZON_RESPONSE, SDE_FILTERED_NOISE, SDE_STEP_RMS, SDE_STEP_DIFFUSION, SDE_FILTER_PARTIAL_SUM, SDE_BETA_CLOCK,
     GRADIENT_NOISE_SCALE,
     WEIGHT_DECAY_EQUILIBRIUM,
 )

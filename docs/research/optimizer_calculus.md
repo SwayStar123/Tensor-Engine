@@ -125,7 +125,7 @@ shrink like K^-1/2. Open (the K0 = 2048 run exceeded its time box). Fixed Lion a
 under an uncalibrated null (`results/fuzz/REPORT.md` A10, "Scope of the null"). Exact-polar Muon is not measured.
 
 **Shipped (task 79).** `sde.schedule` at the weak force (A = σ D^-1/2 with the per-step noise dominant): the law
-above for every class. v is read off the executed filter at symbolic betas (`gap_orders`): every weight and tail
+above for every class. v is read off the executed filter at symbolic betas (`symbolic_betas`): every weight and tail
 coefficient is an exact rational function of the gaps 1 − β_i, whose order on the clocks is the least k·p over its
 monomials and whose leading sign is certified on (0, 1)^n (Bernstein) or read at the given base betas; Σf and Σf²
 sum the heads exactly and each tail over the run (min(K, 1/(1 − r)), claim `sde_filter_partial_sum`, so a clock

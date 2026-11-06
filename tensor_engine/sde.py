@@ -9,14 +9,14 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import BATCH_COUPLED_STATISTICS, MOVING_BETA_STEP_BOUND, Choice, Stated
-from .calculus import (SHARED_DAMPING, MemoryClass, MemoryClocks, Optimizer, ResponseScope, Transform,
+from .calculus import (SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer, ResponseScope, Transform,
                        TransformRuleData, transform_rule_data)
 from .claims import (SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
                      SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
                      SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .errors import DerivationError
 from .exponents import Mono
-from .gap_orders import Gaps, Lead, as_gaps, depends_on, lead
+from .symbolic_betas import Gaps, Lead, as_gaps, depends_on, lead
 from .graph import Graph
 
 if TYPE_CHECKING:
@@ -128,6 +128,13 @@ CENTRED_RESPONSE_LAW = Stated(
     "exponent, v its squared-weight ratio's, `_squared_weight_ratio`) and p_b in states at b has m = A + gamma + "
     "(p_a - 1) f + p_b b and Gamma = 2 (p_a f + p_b b) - v (on a fixed clock m = A + (q - 1) b, Gamma = 2 q b), and "
     "matching requires 2m - Gamma = h.",
+)
+BETA_CLOCK_KEPT = Stated(
+    "beta clock kept",
+    "Convention: each 1 - beta transfers by its clock's factor r'/r, keeping heavy ball's gain 1/(1 - beta) exactly "
+    "and the memory rate -log beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) (pro answer p15 "
+    "eq. 4.1, unverified) would keep the rate exactly instead. No identity proves either optimal.",
+    consequence=("sde_beta_clock",),
 )
 HYBRID_LIMIT = Stated(
     "hybrid two-moment limit",
@@ -503,7 +510,7 @@ def _run_sum(coefficient: Lead, decay: Fraction) -> Lead:
 
 
 def _filter_parts(filt, powers, constants) -> tuple[list[Lead], Lead | None, list[tuple[Lead, Fraction]]] | str:
-    """A symbolic filter's leading parts on the clocks (`gap_orders.lead`): each head weight h_k = taps[k] +
+    """A symbolic filter's leading parts on the clocks (`symbolic_betas.lead`): each head weight h_k = taps[k] +
     sum_j c_j r_j^k (k < len(taps)), their exact sum, and each tail's coefficient c_j with the order of 1 - r_j."""
     weights = [tap + sum((c * r ** k for c, r in filt.tails), 0) if k else tap for k, tap in enumerate(filt.taps)]
     heads = [found for found in (lead(as_gaps(w), powers, constants) for w in weights) if found is not None]
@@ -530,7 +537,7 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
                           betas: tuple[float, float] | None) -> tuple[Mono | None, bool | None, str | None]:
     """v, the exponent of max(sum f^2 / (sum f)^2, B/D) over the run for the readout's executed momentum filter f (its
     accumulated covariance exponent alpha = v / h), whether f has a negative weight (None: its sign depends on base
-    betas not given), or why it is not derived. f is evaluated at symbolic betas (`gap_orders`): each weight's and
+    betas not given), or why it is not derived. f is evaluated at symbolic betas (`symbolic_betas`): each weight's and
     tail's leading order and sign are exact (`_filter_parts`, base constants from ``betas`` where a sign needs them),
     sum f is the heads plus the tails' sums over the run, sum f^2 the heads squared plus each tail pair's
     c_j c_l (r_j r_l)^L / (1 - r_j r_l) over the run (`_run_sum`). EMA and heavy ball on (B/D)^p: v = min(p, 1) h;
@@ -693,6 +700,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         if (declared == Mono()) != (default == Mono()):
             raise ValueError(f"memory_clocks: {moment}-moment clock {declared} contradicts {memory.value} memory "
                              f"(a fixed clock is exactly O(1), a slow or hybrid one scales)")
+    orders = clocks.orders
     if memory is MemoryClass.HYBRID and not data.second_moment_normalised:
         raise ValueError(f"second_moment_normalised: transform {name} has no running second moment")
     batch = B + exposure.scale
@@ -706,10 +714,14 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     a, b, dominance, moment_error = scale.moments(
         batch=batch, tokens=tokens, require_first=memory is not MemoryClass.FIXED)
     assumptions = [ISO_HORIZON, dominance,
-                   Stated("optimizer memory class", f"The transform declares {memory.value} memory.")]
+                   Stated("optimizer memory class",
+                          f"The transform declares {memory.value} memory; its clocks' gap orders in D/B are first "
+                          f"{orders[0].value}, second {orders[1].value} (pro answer p15 §4.1, unverified).")]
     if scale.regime_change:
         assumptions.append(FORGETTING_CONDITION)
     second_moves = beta2 != Mono()
+    if beta1 != Mono() or second_moves:
+        assumptions.append(BETA_CLOCK_KEPT)
     equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1]
     if data.second_moment_normalised and second_moves and not equal_betas:
         assumptions.append(MOVING_BETA_STEP_BOUND)      # the O(1) step with a moving b2 is proved for b1 = b2 only
@@ -721,6 +733,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                                               fixed=memory is MemoryClass.FIXED)
     if eps_response is EpsilonResponse.UNDETERMINED:
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
+    # a clock outlasting the run averages the run's steps (`_averaging`); only an uncorrected running second moment
+    # (whichever beta it runs on) is then set by its zero init, V ~ (D/B)^(1-a) E g^2, which b does not read
+    uncorrected = data.second_moment_normalised and not data.second_moment_bias_corrected
+    if uncorrected and GapOrder.BEYOND in orders and not moment_error:
+        moment_error = (f"transform {name}: its uncorrected running second moment under a clock outlasting the run "
+                        "(gap order above 1 in D/B) is set by its zero init (pro answer p15 Lemma 3, unverified)")
     # the weak force: the mean at the run-averaged noise's scale, the per-step noise dominant, where the joint
     # drift-diffusion law of the readout's filter sets the rule (pro answers p15 (4.6), p16 section 10)
     weak = (a == scale.mean_gradient == SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=tokens)[0]

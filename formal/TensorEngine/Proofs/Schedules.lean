@@ -236,6 +236,15 @@ theorem sde_filter_partial_sum_scaling_holds : sde_filter_partial_sum_scaling :=
   congr 1
   ring
 
+theorem sde_beta_clock_identity_holds : sde_beta_clock_identity := by
+  intro β h0 h1
+  have hdiv : (1 - β) / β = β⁻¹ - 1 := by
+    rw [sub_div, div_self h0.ne', one_div]
+  refine ⟨?_, ?_⟩
+  · linarith [Real.log_le_sub_one_of_pos h0]
+  · rw [hdiv]
+    linarith [Real.one_sub_inv_le_log_of_pos h0]
+
 theorem sde_filtered_noise_identity_holds : sde_filtered_noise_identity := by
   intro β k h0 h1 hk
   have hbk : β ^ k < 1 := pow_lt_one₀ h0 h1 hk.ne'

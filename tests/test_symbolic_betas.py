@@ -1,11 +1,11 @@
-"""`gap_orders`: exact orders of filter coefficients on beta clocks, and `sde._squared_weight_ratio` built on them."""
+"""`symbolic_betas`: exact orders of filter coefficients on beta clocks, and `sde._squared_weight_ratio` built on them."""
 import dataclasses
 from fractions import Fraction
 from unittest import mock
 
 from tensor_engine import calculus
 from tensor_engine.calculus import Elementwise, MemoryClocks, transform_rule_data
-from tensor_engine.gap_orders import Gaps, Lead, lead
+from tensor_engine.symbolic_betas import Gaps, Lead, lead
 from tensor_engine.linear_filter import Filter
 from tensor_engine.sde import H, _squared_weight_ratio
 

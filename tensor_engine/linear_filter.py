@@ -21,14 +21,14 @@ import numpy as np
 
 
 def _value(x):
-    """A real coefficient as a float; a symbolic one (`gap_orders.Gaps`, exact betas) as it is."""
+    """A real coefficient as a float; a symbolic one (`symbolic_betas.Gaps`, exact betas) as it is."""
     return float(x) if isinstance(x, numbers.Real) else x
 
 
 @dataclass(frozen=True)
 class Filter:
     """h_k as above; ``tails`` are (c_i, r_i) pairs with |r_i| < 1 (a tail with c = 0 or r = 0 is dropped). The
-    coefficients are floats, or exact functions of symbolic betas (`gap_orders`), on which only its construction
+    coefficients are floats, or exact functions of symbolic betas (`symbolic_betas`), on which only its construction
     (sums, scaling, `convolved`) runs."""
     taps: tuple[float, ...]
     tails: tuple[tuple[float, float], ...] = ()
