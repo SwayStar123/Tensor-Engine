@@ -37,7 +37,9 @@ from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import UnitInit, parameterize
+from tensor_engine.assumptions import EXACT_CANCELLATION
 from tensor_engine.graph import Count, Reduction
+from tensor_engine.onset import cancelled, loss_ignored, onset, orders
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.model_zoo.models import topk_moe
@@ -185,6 +187,37 @@ def test_router_rules_are_independent_of_parameter_names(growing_experts, optimi
         for field in ("shape", "init_std", "multiplier", "lr", "eps", "weight_decay",
                       "one_minus_beta1", "one_minus_beta2", "plain_step"):
             assert getattr(original[name], field) == getattr(renamed[other], field), (name, field)
+
+
+def _executed_score_gradient(experts: int, k: int, normalize: bool) -> float:
+    """The largest |d out / d scores| of the executed route at positive scores, in float64."""
+    torch.manual_seed(0)
+    scores = torch.rand(64, experts, dtype=torch.float64).add_(0.1).requires_grad_()
+    values = torch.randn(64, experts, 8, dtype=torch.float64)
+    route(scores, values, k, normalize).mul(torch.randn(64, 8, dtype=torch.float64)).sum().backward()
+    return scores.grad.abs().max().item()
+
+
+@pytest.mark.parametrize("growing_experts, normalize, growing_topk", [
+    (False, True, False), (True, True, False), (False, False, False), (True, False, False), (True, True, True)])
+def test_a_normalised_single_selection_gives_the_router_no_gradient(growing_experts, normalize, growing_topk):
+    """One selected member at every size (k fixed at base 1) with weights renormalised over the selection: the weight
+    s_e / s_e is the constant 1, so the router's gradient cancels exactly (executed: a rounding residue, `exact
+    cancellation`), for any number of experts; onset, the transient orders and the derivation agree, and the router gets
+    no rule. Unnormalised gates, or k growing, keep it trained."""
+    graph = topk_moe(growing_experts, growing_topk=growing_topk, normalize=normalize)
+    dead = normalize and not growing_topk
+    k = 2 if growing_topk else 1        # executed above the base: a growing k exceeds 1
+    for experts in (k, 4):              # k = N included: normalised weights over every member still vary
+        assert (_executed_score_gradient(experts, k, normalize) < 1e-12) is dead
+    on = onset(graph)
+    assert ("gate" in on.unused) is dead and (on.update["gate"] is None) is dead
+    assert ("gate" in cancelled(graph)) is dead and ({"gate", "scores"} <= loss_ignored(graph)) is dead
+    d = derive_for(graph, ADAM)
+    assert ("gate" not in d.params) is dead and (d.grad["scores"] is None) is dead
+    assert ("parameter gate does not affect the loss" in d.issues) is dead
+    assert (EXACT_CANCELLATION in d.param_stated["gate"]) is dead
+    assert all((orders(d, ADAM).at("tensor_grad", "scores", k) is None) is dead for k in (1, 2, 3))
 
 
 def test_broadcast_backward_sums_the_members_at_init():

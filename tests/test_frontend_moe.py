@@ -129,8 +129,12 @@ def test_topk_dispatch_traces_as_a_route_over_grouped_members(dispatch, k, norma
     assert routed.attrs["normalize"] is normalize and routed.attrs["top_dim"].base_size == k
     assert routed.inputs[0].producer.kind == "act" and routed.inputs[1] is grouped[1].output
     assert any(op.kind == "mul" for op in ops) is gated
-    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
-    assert set(rules) == set(traced.graph.params) == {"embed.weight", "router.weight", "up", "down", "head.weight"}
+    d = derive_for(traced.graph, ADAM)
+    assert set(traced.graph.params) == {"embed.weight", "router.weight", "up", "down", "head.weight"}
+    # top-1 renormalised over the selection: the weight s / s is 1, so the router gets no gradient and no rule
+    dead = {"router.weight"} if normalize and k == 1 else set()
+    assert set(parameterize(d, ADAM)) == set(traced.graph.params) - dead
+    assert ("parameter router.weight does not affect the loss" in d.issues) is bool(dead)
 
 
 @pytest.mark.parametrize("dispatch", ["batched", "scattered"])

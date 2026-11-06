@@ -594,8 +594,9 @@ def two_stage_stack() -> Graph:
     return g
 
 
-def topk_moe(growing_experts: bool, names=None, growing_topk: bool = False):
-    """The same top-k MoE with independently fixed or growing expert and active counts."""
+def topk_moe(growing_experts: bool, names=None, growing_topk: bool = False, normalize: bool = False):
+    """The same top-k MoE with independently fixed or growing expert and active counts; the sigmoid gates weight the
+    selected experts as they are (MSSP's, `docs/papers/moe_mss.md`) or renormalised over them (``normalize``)."""
     names = names or {name: name for name in ("embed", "gate", "expert_up", "expert_down", "head")}
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
@@ -607,7 +608,7 @@ def topk_moe(growing_experts: bool, names=None, growing_topk: bool = False):
     scores = g.act(g.linear(x, experts, names["gate"]), "sigmoid", "scores")
     hidden = g.act(g.grouped(x, experts, ff, names["expert_up"]), "relu", "expert_hidden")
     values = g.grouped(hidden, experts, d, names["expert_down"])
-    routed = g.route(scores, values, experts, topk, "routed")
+    routed = g.route(scores, values, experts, topk, "routed", normalize=normalize)
     h = g.add(h, routed, "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, names["head"]))
     return g

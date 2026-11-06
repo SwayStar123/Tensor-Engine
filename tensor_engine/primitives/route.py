@@ -48,7 +48,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, ONE_, TRAINING, X, And, Attr
                         Not, Str, Sub, Sum, SumGains, Under, Var, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
-from .base import (POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums, backward_sum, derived_factor,
+from .base import (ALL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums, backward_sum, derived_factor,
                    gradient_formed, passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
@@ -265,8 +265,10 @@ class Route(Primitive):
                 missing.append(over.name)
             raise ValueError(f"route {name}: exact reference size is required for dimensions {', '.join(missing)}")
         exposure = _exposure(name, k, over, support_base)
+        # a normalised weight over k = 1 at every size (fixed, base 1; held on a projection `Graph.along`) is 1
         out = graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
-                        normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes,
+                        normalize=normalize, constant_weight=normalize and k == ONE and support_base == 1,
+                        factor=scale, base_scale=base_scale, free_axes=free_axes,
                         exposure_scale=exposure.scale, exposure_constant=exposure.constant)
         refresh_routed_support(graph)
         return out
@@ -290,7 +292,10 @@ class Route(Primitive):
 
     def invariance(self, op, out, copies):
         # a small change keeps the selection: a per-position factor on the scores leaves normalised weights
-        # s_e / sum s unchanged and scales unnormalised ones (so the output), one on the values scales the output
+        # s_e / sum s unchanged and scales unnormalised ones (so the output), one on the values scales the output; a
+        # single selected member's normalised weight s_e / s_e is the constant 1, so the scores pass no gradient
+        if op.attrs["constant_weight"]:
+            return [ALL, passes(out, {SCALE})]
         return [passes(out, {SCALE}) | ({SCALE} if op.attrs["normalize"] else set()), passes(out, {SCALE})]
 
     def carried(self, op):
@@ -309,7 +314,7 @@ class Route(Primitive):
         return [z[1], not op.attrs["normalize"] and z[0]], None
 
     def changes(self, op, d, z0, z1, dp, pz0):
-        return (d[0] and not z1[1]) or d[1]                     # dw v1 + w0 dv
+        return (d[0] and not z1[1] and not op.attrs["constant_weight"]) or d[1]     # dw v1 + w0 dv
 
     def init_parity(self, op, xs, sweep):
         # the selection and the weights are a generic (non-odd) function of the scores
