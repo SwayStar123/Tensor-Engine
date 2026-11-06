@@ -1,7 +1,8 @@
 """Finite-width crossovers: where a claim's dropped term, dominated along an axis only because a count fixed along it
-(a base size: a use count, a fixed fan) exceeds 1, still outweighs the leading term at the base build; which rows it
-reaches and in which direction (`Reach`, `probe`); and the finite-size factors (`Rise`) a rule reads at their
-asymptote."""
+(a base size: a use count, a fixed fan) exceeds 1, still outweighs the leading term at the base build (the derived
+exponent holds above the crossover); where a count read at the base stops being the smallest of a min (the gradient's
+rank, `calculus.read_rank`: the derived exponent holds below it); which rows a crossover reaches and in which direction
+(`Reach`, `probe`); and the finite-size factors (`Rise`) a rule reads at their asymptote."""
 from __future__ import annotations
 
 import math
@@ -21,6 +22,9 @@ UNIT_CROSSOVER_CONSTANT = Stated(
     "argument at 1. It locates where a derived exponent is measurable, not the exponent.")
 
 Key = tuple[str, str]      # (quantity, tensor): a derivation row
+# the optimizer steps a crossover bounds: every one, the first only, or the later ones only (the rank reading's, whose
+# R a momentum history lifts past step one, `calculus.LAG_LIFT`)
+REGIMES = ("any", "step one", "past step one")
 
 
 @dataclass(frozen=True)
@@ -42,11 +46,13 @@ class BaseCount:
 @dataclass(frozen=True)
 class Crossover:
     """At op ``tensor``'s ``quantity`` rule, the claim term of exponent ``dropped`` along ``axis`` falls below the one
-    of exponent ``leading`` while the counts in ``base`` are fixed along it. ``crossover``: the ratio to the base build
-    where they are equal (None: a base unknown); ``kind``: `Claim.terms_kind`; ``constant``: the terms' constants'
-    ratio there (None: not derived, read as 1); ``unit``: the non-count arguments the terms differ in, read at 1 (both
-    `UNIT_CROSSOVER_CONSTANT`); ``under``: the claim's `Claim.identity_under`; ``conservative``: ``crossover`` is an
-    upper bound."""
+    of exponent ``leading`` while the counts in ``base`` are fixed along it: ``leading`` holds above ``crossover``
+    (``holds`` "above"); "below": a min's exponent ``leading`` holds only below it (the rank reading's,
+    `calculus.RankReading.bounds`). ``crossover``: the ratio to the base build where they are equal (None: unknown);
+    ``kind``: `Claim.terms_kind`; ``constant``: the terms' constants' ratio there (the rank reading's: the lag lift L,
+    `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms differ in, read at 1
+    (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an upper bound;
+    ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`)."""
     tensor: str
     quantity: str
     axis: str
@@ -61,16 +67,51 @@ class Crossover:
     unit: tuple[str, ...]
     conservative: bool
     under: tuple[Stated, ...] = ()
+    holds: str = "above"
+    regime: str = "any"
+
+    def __post_init__(self):
+        if self.holds not in ("above", "below"):
+            raise ValueError(f"crossover holds {self.holds!r}: 'above' or 'below'")
+        if self.regime not in REGIMES:
+            raise ValueError(f"crossover regime {self.regime!r}: one of {REGIMES}")
+
+    def applies(self, step: int) -> bool:
+        """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step
+        one" crossover step 1's only, a "past step one" one later ones (its L the stationary one, which bounds steps 2
+        to k where the partial L_t lies between L(1) and it; a change through k includes step 1, whose crossing the
+        past-step-one one is the more conservative of)."""
+        if step < 1:
+            raise ValueError(f"crossover: optimizer step {step} (steps count from 1)")
+        return self.regime == "any" or (self.regime == "step one") == (step == 1)
 
     def min_ratio(self, tolerance: float) -> float | None:
         """The ratio along the axis above which this crossover alone moves the local slope by at most ``tolerance``
-        (None: the crossover is unknown)."""
+        (None: the crossover is unknown): 0 for a "below" one (it bounds the ratio from above, `max_ratio`) or a gap
+        within ``tolerance``; the crossover itself for alternatives (a max or min: past it the leading term is all of
+        it)."""
         gap = float(self.leading - self.dropped)
-        if gap <= tolerance:
+        if self.holds == "below" or abs(gap) <= tolerance:
             return 0.0
-        if self.crossover is None:
-            return None
+        if self.kind == "alternatives" or self.crossover is None:
+            return self.crossover
+        if gap < 0:
+            raise ValueError(f"{self}: an above crossover of {self.kind} terms whose dropped exponent exceeds the "
+                             "leading one has no minimum ratio")
         return self.crossover * (gap / tolerance - 1) ** (1 / (self.power * gap))
+
+    def max_ratio(self) -> float | None:
+        """The ratio along the axis up to which the derived exponent holds: the crossover of a "below" one (None:
+        unknown), unbounded for an "above" one."""
+        return self.crossover if self.holds == "below" else math.inf
+
+    def crossed_by(self, lowest: float, widest: float) -> bool:
+        """Whether ratios from ``lowest`` to ``widest`` reach where the derived exponent does not hold (unknown: they
+        may): past a "below" one (`max_ratio`), or before an "above" one of alternatives (a max or min: below it the
+        other term is all of it, `min_ratio`). An "above" identity's dropped term only fades: a finite-size bias."""
+        if self.holds == "below":
+            return (high := self.max_ratio()) is None or widest > high
+        return self.kind == "alternatives" and (self.crossover is None or lowest < self.crossover)
 
     @property
     def stated(self) -> tuple[Stated, ...]:
@@ -84,9 +125,13 @@ class Crossover:
         unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
         kind = (f"; its terms are {self.kind}" if self.kind != "identity"
                 else "".join(f"; identity under {a.name}" for a in self.under))
+        steps = "" if self.regime == "any" else f", {self.regime}"
+        if self.holds == "below":
+            return (f"{self.tensor} {self.quantity}: {self.claim}'s exponent {self.leading} along {self.axis} holds "
+                    f"below {at}, {self.dropped} past it (set by {counts}; constant {constant}{steps})")
         return (f"{self.tensor} {self.quantity}: {self.claim}'s term {self.dropped} along {self.axis} crosses its "
                 f"leading {self.leading} at {at} (set by {counts}; constant {constant}{unit}{kind}"
-                f"{'' if self.conservative else '; not an upper bound'})")
+                f"{'' if self.conservative else '; not an upper bound'}{steps})")
 
 
 LOWERS, RAISES, MIXED = "lowers", "raises", "mixed"

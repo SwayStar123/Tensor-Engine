@@ -11,7 +11,7 @@ from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
 from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
-from .base import Accumulation, Dependence, Primitive, Sums, derived_factor, passes, rescaled
+from .base import POSITION_WISE, Accumulation, Dependence, Primitive, Sums, derived_factor, passes, rescaled
 
 
 ALIGNED_CHANGES = Stated(
@@ -44,6 +44,9 @@ class FeatureReduce(Primitive):
     rule_set = linear_reduction("feature_reduce", SIZE, Flag("init_coherent"))
 
     sums = Sums.DECLARED
+
+    def position_map(self, op):
+        return POSITION_WISE  # sums feature entries of one position
 
     def local_along(self, op, dim, index):
         return dim not in op.attrs["over"]
@@ -197,16 +200,19 @@ class FeatureReduce(Primitive):
         return exponent + model.factor(op).exp, coef * abs(model.factor(op).coef)
 
     def conformance_case(self):
-        from ..validate import ConformanceCase
-        return ConformanceCase(conformance_graph, axes=("width",),
-                               tol=0.3,
+        from ..validate import ConformanceCase, Deviation
+        slow = "the reduced input makes this fixed-output gradient's finite-width slope slow: measured below"
+        return ConformanceCase(conformance_graph, allowance=REDUCED_SIZES, axes=("width",),
                                kwargs=(("ratios", (2, 8, 32)),
                                        ("base", {"in": 16, "width": 32, "groups": 2, "one": 1, "out": 8}),
-                                       ("seq", 4), ("batch", 4), ("seeds", 4)),
-                               expected=((('param', 'W_mean'),
-                                          "the reduced input makes this fixed-output gradient's finite-width slope slow"),
-                                         (('param', 'W_sum'),
-                                          "the reduced input makes this fixed-output gradient's finite-width slope slow")))
+                                       ("seq", 4), ("batch", 4), ("seeds", 10)),
+                               deviations=lambda: tuple(Deviation("param", name, "upper", slow)
+                                                        for name in ("W_mean", "W_sum")))
+
+
+# finite-size allowance (`validate.off`): widths 64-1024 through a reduction over two groups, whose subleading 1/n terms
+# bend the fit more than a map's
+REDUCED_SIZES = 0.3
 
 
 def conformance_graph():

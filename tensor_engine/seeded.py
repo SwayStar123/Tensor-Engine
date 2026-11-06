@@ -17,7 +17,7 @@ from .copies import computed, exact_axes
 from .errors import DerivationError
 from .exponents import ONE, Mono, Scale, mono_max, mono_min
 from .graph import Graph, Op, total_size
-from .parameterize import Rule, parameterize
+from .parameterization import Rule, parameterize
 from .primitives import of
 from .sde import B as BATCH, parameter_exposures
 from .solve import Derivation, path_change, state

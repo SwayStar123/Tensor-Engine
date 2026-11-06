@@ -30,6 +30,7 @@ backward sum over the members and their sign-update P_eff read.
 """
 from __future__ import annotations
 
+import functools
 import math
 from fractions import Fraction
 
@@ -42,12 +43,13 @@ from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
+from ..param_geometry import routed_share
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input, Need,
                         Not, Str, Sub, Sum, SumGains, Under, Var, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
-from .base import (SCALE, Accumulation, Dependence, Primitive, Sums, backward_sum, derived_factor, gradient_formed,
-                   passes, product_sum, rescaled)
+from .base import (POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums, backward_sum, derived_factor,
+                   gradient_formed, passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -125,7 +127,9 @@ FIXED_SELECTION = Stated(
     "the change rules hold the selected set fixed over a step: members entering or leaving the top-k change the "
     "output by their weight times the members' output difference at the positions whose k-th and (k+1)-th biased "
     "scores cross, which the rules do not count (a vanishing fraction of positions for a small step); the selection "
-    "has no gradient (as executed), and a balancing bias moves the selection only")
+    "has no gradient (as executed), and a balancing bias moves the selection only. Conformance's measured passes hold "
+    "the selection (`validate.HeldSelection`), so a measured seed re-selects only through the steps before the "
+    "measured one")
 
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
 MEMBERS = Var("input_size")         # inputs[0] has the one dim `over` (checked in `Graph.route`)
@@ -180,6 +184,11 @@ class Route(Primitive):
     builders = ("route",)
 
     sums = Sums.DECLARED
+
+    def position_map(self, op):
+        # selects members per position (the balancing bias is fixed within a step); capacity-based token dropping
+        # would make it False
+        return POSITION_WISE
 
     def sum_rule(self, op, d):
         """sum_e w_e v_e over the k selected members (`product_sum`, uncorrelated at init: `UNCORRELATED_MEMBERS`) and
@@ -255,9 +264,7 @@ class Route(Primitive):
             if over.base_size is None and over.name not in missing:
                 missing.append(over.name)
             raise ValueError(f"route {name}: exact reference size is required for dimensions {', '.join(missing)}")
-        if support_base > over.base_size:
-            raise ValueError(f"route {name}: reference k = {support_base} exceeds {over} = {over.base_size}")
-        exposure = Exposure(k - over.size, Fraction(support_base, over.base_size))
+        exposure = _exposure(name, k, over, support_base)
         out = graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes,
                         exposure_scale=exposure.scale, exposure_constant=exposure.constant)
@@ -413,17 +420,46 @@ class Route(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import ConformanceCase
-        return ConformanceCase(
-            graph=lambda: moe_block("sqrt_softplus", shared_act="softplus"), axes=("width", "experts"),
-            optimizers=("adam", "muon"), tol=0.25,
-            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 3),
-                    ("gradient_scale", "init")),
-            expected=MOE_EXPECTED)
+        from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
+        kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(16)),
+                  ("gradient_scale", "init"))   # 16 seeds needed: W_router's parameter gradient along experts
+
+        def graph():
+            return moe_block("sqrt_softplus", shared_act="softplus")
+        return ConformanceCase(graph=graph, allowance=SMALL_SIZES, axes=("width", "experts"),
+                               optimizers=("adam", "muon"), kwargs=kwargs,
+                               deviations=functools.cache(lambda: moe_deviations(graph(), dict(kwargs))))
 
 
 
 ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant")
+
+
+def _exposure(name: str, k: Mono, over: Dim, top_base: int) -> Exposure:
+    """A route's exposure k / N: growth k / ``over``, constant the reference k over ``over``'s base size."""
+    if top_base > over.base_size:
+        raise ValueError(f"route {name}: reference k = {top_base} exceeds {over} = {over.base_size}")
+    return Exposure(k - over.size, Fraction(top_base, over.base_size))
+
+
+def reference_top(op: Op) -> int:
+    """Route ``op``'s reference k: its top Dim's base size, else the k its exposure was built with."""
+    top = op.attrs["top_dim"]
+    if top is not None:
+        return top.base_size
+    return routed_share(op.inputs[0].dims[0].base_size, op.attrs["exposure_constant"], f"route {op.output.name}: reference k")
+
+
+def rebase_routes(graph: Graph, mono_tops: dict[str, int]) -> None:
+    """Re-derive every route's exposure at its dims' current base sizes, and its members' (`refresh_routed_support`);
+    ``mono_tops``: the reference k of each route (by output name) whose top is a Mono (`reference_top`)."""
+    for op in graph.ops:
+        if op.kind == Route.kind:
+            top = op.attrs["top_dim"]
+            exposure = _exposure(op.output.name, op.attrs["top"], op.inputs[0].dims[0],
+                                 top.base_size if top is not None else mono_tops[op.output.name])
+            op.attrs.update(exposure_scale=exposure.scale, exposure_constant=exposure.constant)
+    refresh_routed_support(graph)
 DENSE = "dense"
 
 
@@ -589,29 +625,41 @@ def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bi
 # base sizes: ``topk`` is the number of selected experts (it grows along ``granularity``, as the experts do while each
 # expert's hidden width shrinks)
 MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shared_ff": 32}
-# measured deviations (findings): conformance of the MoE block, Adam and Muon, along width and experts, at batch 2 x
-# seq 16 (entries qualified by an axis hold along it only). The granularity axis is measured by tests/test_routing.py.
-MOE_EXPECTED: tuple = (
-    (("experts", "delta", "routed"),
-     "Adam +0.27 above 0: below claims.ROUTED_EFFECTIVE_POSITIONS's crossover along experts (`Derivation.crossovers`; "
-     "P k / N = 16-4 here) a member's P_eff falls with N, so its sign update's coherent part rises faster than the "
-     "engine's P_eff -> 1 reads; Muon +0.09 conforms (findings 2026-11-04)"),
-    (("param", "W_router"),
-     "pre-asymptotic normaliser: at the base shape the router logits are O(1), so the selected scores are top-k order "
-     "statistics (S > k act(0)); the readout init shrinks the logits as n^-1/2 and S falls to k act(0), a constant "
-     "factor ~1.4 over the measured widths (slope -0.22 for -0.5); along experts the order statistics grow like log N"),
-    (("param", "ln_f"),
-     "not routing: the same deviation (-1.25 for -1) is measured in the block with the routed experts removed"),
-    (("delta", "W_down"),
-     "a member's change is coherent only at the positions routed to it (its update is built from them): the RMS over "
-     "all members and positions mixes in the incoherent change at the others, whose share 1 - k / N grows with N "
-     "(Muon -0.31, Adam -0.15); stated: balanced exposure"),
-    (("delta", "glu"), "as delta W_down: the members' hidden change, averaged over the positions not routed to them"),
-    (("delta", "W_router"),
-     "Muon: the router's update has rank N = fan_out, below the s = min(positions per step, d_model) directions its "
-     "inputs span (not at 4 positions, where s <= N): the stated row-space share (findings 2026-10-31)"),
-    (("delta", "scores"), "as delta W_router (the sigmoid-like score of the router's change)"),
-)
+# measured deviations (findings) of the MoE block's conformance, Adam and Muon, along width and experts, at batch 2 x
+# seq 16, by name; the cases (`Route.conformance_case`, `FeatureSoftmax.conformance_case`) state where each is seen. The
+# granularity axis is measured by tests/test_routing.py.
+ROUTED_POSITIONS = ("Adam +0.26 above 0: below claims.ROUTED_EFFECTIVE_POSITIONS's crossover along experts (P k / N "
+                    "= 16-4 here) a member's P_eff falls with N, so its sign update's coherent part rises faster than "
+                    "the engine's P_eff -> 1 reads; that crossover raises the row and W_router's propagation split "
+                    "lowers it (`Derivation.crossover_reach`), so the derivation fixes no side. Muon +0.10 conforms. "
+                    "Its cap is a regression tripwire at the held-out size, not a bound")
+MEMBER_CHANGE = ("a hypothesis, not separated by a measurement: under a rank-reading step (`FLAT_SPECTRUM`: Muon) a "
+                 "member's gradient has rank at most the positions routed to it, B T k / N, which falls with N below "
+                 "its fans (32 to 4 of 32 here), so its change at the positions not routed to it, a share 1 - k / N, "
+                 "shrinks with the rank (-0.25 to -0.31); Adam's (-0.18, the share's mixing alone, stated: balanced "
+                 "exposure) is within the allowance. Its cap is a regression tripwire at the held-out size, not a "
+                 "bound")
+ROUTER_RANK = ("a rank-reading step (`FLAT_SPECTRUM`: Muon) at 32 positions per step: the router's gradient has rank "
+               "<= 32 = d_model, at the edge of the flat-spectrum assumption (min(fan_in, fan_out) <= positions): "
+               "+0.26 to +0.28. Not derived (docs/todo.md): `calculus.read_rank` reads r = min(32, 32, N) = N, the "
+               "full fan-out, as here, and refuses the block (its members' terms per step fall with N). Its cap is a "
+               "regression tripwire at the held-out size, not a bound")
+# the caps of the measured deviations above (`validate.Deviation`: tripwires): each size at held-out seeds (1000+),
+# and at the gate's, rounded up to a tenth
+ROUTED_POSITIONS_CAP, MEMBER_CHANGE_CAP, ROUTER_RANK_CAP = 0.3, 0.4, 0.3
+
+
+def moe_deviations(graph, kwargs: dict):
+    """The deviations of `Route`'s case (`validate.Deviation`) on its ``graph`` at its settings ``kwargs``."""
+    from ..calculus import ADAM, FLAT_SPECTRUM
+    from ..validate import Deviation
+    from .depth_read import final_gain_mean
+    return (Deviation("delta", "routed", "lower", ROUTED_POSITIONS, axis="experts", cap=ROUTED_POSITIONS_CAP),
+            final_gain_mean(graph, ADAM, kwargs),
+            *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts", rests_on=FLAT_SPECTRUM,
+                        cap=MEMBER_CHANGE_CAP) for name in ("W_down", "glu")),
+            Deviation("delta", "scores", "lower", ROUTER_RANK, axis="experts", rests_on=FLAT_SPECTRUM,
+                      cap=ROUTER_RANK_CAP))
 
 
 def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True, positions: Mono = ONE):

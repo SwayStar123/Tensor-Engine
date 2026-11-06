@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
+from statistics import NormalDist
 from typing import TYPE_CHECKING
 
 from .exponents import Envelope, Mono
@@ -70,6 +71,16 @@ class Propagation:
     def __str__(self) -> str:
         parts = [f"{use}: {'-' if share is None else share}" for use, share in self.shares]
         return f"Propagation({', '.join(parts)}; default {'-' if self.default is None else self.default})"
+
+
+@dataclass(frozen=True)
+class ExactRank:
+    """A flat update's rank r itself, read at the base build (`calculus.read_rank`): not a cap R the rules take the min
+    of with the fans."""
+    r: Mono
+
+    def __str__(self) -> str:
+        return f"exactly {self.r}"
 
 
 class GradientScale(Choice):
@@ -134,11 +145,6 @@ def structure(value) -> Structure | Beta:
     return _parse(value, Structure, True, "update structure")
 
 
-# A FLAT update's rank cap R that follows the hard number of outer-product terms in each use's gradient.
-# Correlation does not affect this unconditional cap (`Assumptions.update_ranks`, e.g. `update_norms.Balanced`).
-USES_RANK = "uses"
-
-
 @dataclass(frozen=True)
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
@@ -150,23 +156,37 @@ class Stated:
     assumption itself in a narrower setting their statements name. Neither discharges it;
     `tools/formalization_map.py` reports both with the flag. ``entails``: assumptions it includes (its statement
     says so; `calculus.reduced` drops them beside it); not part of its identity. ``rise``: for a finite-size factor the
-    rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`)."""
+    rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`).
+    ``rank_one_lift``: the rule it accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one
+    step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
+    derived; not part of its identity."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
     special_cases: tuple[str, ...] = ()
     entails: tuple = field(default=(), compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
+    rank_one_lift: bool = field(default=False, compare=False, repr=False)
 
 
-class NotDerived(str):
-    """A `Derivation.issues` entry for coefficients the theory does not determine, carrying the parameters they
-    concern (`lint` reports it)."""
+class ParamIssue(str):
+    """A `Derivation.issues` entry carrying the parameters it concerns (`lint` reports it by its type)."""
 
     def __new__(cls, text: str, params: tuple[str, ...]):
         self = super().__new__(cls, text)
         self.params = tuple(params)
         return self
+
+    def __getnewargs__(self):       # copy and pickle rebuild it with its parameters
+        return str(self), self.params
+
+
+class NotDerived(ParamIssue):
+    """Coefficients the theory does not determine."""
+
+
+class NotMaximal(ParamIssue):
+    """Coefficients the theory determines that the derived rules do not attain (`parts`: a slice of a shared rule)."""
 
 
 @dataclass(frozen=True)
@@ -191,6 +211,15 @@ def attained_divisors(names) -> Stated:
                   "than derived.")
 
 
+def previous_solve_fixed_point(saturations, trained) -> Stated:
+    """Rows of the final solve built from the previous solve's scales (`solve.Frozen`)."""
+    reads = [f"{label} {', '.join(sorted(names))}" for label, names in
+             (("saturation divisors", saturations), ("trained scales", trained)) if names]
+    return Stated("previous-solve fixed point",
+                  f"{len(saturations) + len(trained)} reads ({'; '.join(reads)}) are held at the previous solve's "
+                  "value; the fixed point is self-consistent, not proved maximal or start-independent (todo P0.10 (b))")
+
+
 READOUT_COHERENCE = "readout coherence"
 READOUT_COHERENCE_GENERIC = "readout coherence, generic constants"
 
@@ -203,8 +232,8 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...
                 "the coherent gain (claims.PROPAGATION_SPLIT); that reading is attained, and W's derived init maximal, "
                 "only while the coherence coefficient (1/n) sum_j Z_W,j dx_j stays bounded away from zero (Lean "
                 "`Soundness.Coherence k`, claims.SOUNDNESS_STAGE1).")
-    covered = [name for name, reasons in readouts.items() if not reasons]
-    generic = {name: reasons for name, reasons in readouts.items() if reasons}
+    covered = [name for name, reasons in sorted(readouts.items()) if not reasons]
+    generic = {name: reasons for name, reasons in sorted(readouts.items()) if reasons}
     out = []
     if covered:
         out.append(Stated(READOUT_COHERENCE, condition(covered) + " For the first step on one sample at one position "
@@ -223,6 +252,24 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...
                           "of W is stable (docs/findings_log.md 2026-10-31). Per readout:\n"
                           + "\n".join(f"{name}: {'; '.join(reasons)}" for name, reasons in generic.items())))
     return tuple(out)
+
+
+def traced_power_law(axis: str, values: tuple) -> Stated:
+    """What the frontend reads along a width-like axis from its builds (`frontend._Builder.exponents`)."""
+    return Stated(f"traced power laws along {axis}",
+                  f"Every extent, scalar and RMS the trace reads along {axis} is one power law over its builds at "
+                  f"{axis} = {', '.join(map(str, values))} (integers and scalars exact over the pair; at the "
+                  "third build integers within one rounding, scalars exact or an exact power of such a traced "
+                  "integer extent, else refused even if rounded; loaded tables within their sampling noise): a clamp "
+                  "outside these builds is not seen.")
+
+
+def structural_depth(axis: str) -> Stated:
+    """What the frontend reads along a depth axis (`frontend.repeated_blocks`, ``stacks``)."""
+    return Stated(f"structural depth {axis}",
+                  f"{axis} is read from the stack structure (one block per stack, repeated with identical operations), "
+                  "not as a power law over builds: a dependence on it that does not change the traced block (e.g. "
+                  f"min({axis}, 8) inside it) is not seen.")
 
 
 def declared_positions(positions: Mono) -> Stated:
@@ -589,7 +636,9 @@ NOMINAL_SHAPE_RMS = Stated(
     "full-rank entry scale (`Transform.full_rank`): the rule's exponents rest on that reading, which no executed step "
     "realises (the transform does not execute)")
 
-LOADED_SAMPLING_SDS = 3     # the sampling standard deviations of an RMS ratio between builds taken as no drift
+LOADED_SAMPLING_SDS = 3     # an axis's two-sided false-refusal level, in standard deviations, for a table's RMS drift
+# per comparison (an axis's pair and third build): Bonferroni over the two keeps the axis's level
+LOADED_COMPARISON_SDS = NormalDist().inv_cdf(1 - NormalDist().cdf(-LOADED_SAMPLING_SDS) / 2)
 
 # stated by the bias and add primitives
 SHIFTED_ZEROS = Stated(
@@ -602,16 +651,13 @@ SHIFTED_ZEROS = Stated(
 LOADED_TABLE_ENTRIES = Stated(
     "loaded table entries",
     "a fixed table read from the module's buffer at each scale (its shape may grow with a scaling axis) has Theta(1) "
-    "entries: at the traced scales its RMS differs from the base build's by at most "
-    f"{LOADED_SAMPLING_SDS} sampling standard deviations of the two builds' RMS over n entries, taken as "
-    "sqrt(1 / (2 n)) each (Gaussian entries, kurtosis 3: a heavier-tailed random table is refused more often, which "
-    "is the safe side; a sparse table's own kurtosis is not used, it would hide its drift), so a drift inside that "
-    "noise is accepted: across a factor-2 step a width^-1 drift passes below 14 entries in the base build and a "
-    "width^-1/2 drift below 56 (3 hypot(1 / sqrt(2 n), 1 / sqrt(4 n)) >= e ln 2 for width^-e), about width^0.4 at "
-    "100; every table gets this band, deterministic or not; the "
-    "offset's max(x, 1) is then exact, an upper bound if the table is "
-    "smaller (a running mean is 0 at init), and a multiplied table (an inverse running deviation) is bounded away "
-    "from zero. Two builds do not determine these laws")
+    "entries: at the pair and third builds its RMS is within "
+    f"{LOADED_COMPARISON_SDS:.2f} sampling sds of the base build's (sd sqrt(1 / (2 n)) per build: Gaussian entries, "
+    f"which refuses heavier tails more often; Bonferroni over the two keeps a {LOADED_SAMPLING_SDS}-sd level per "
+    "axis). A drift inside that noise passes: across a factor-2 pair a width^-1 drift up to 3 base entries, "
+    "width^-1/2 up to 13. Every table gets this band; the offset's max(x, 1) is then exact, an upper bound if the "
+    "table is smaller (a running mean is 0 at init), and a multiplied table is bounded away from zero. Three builds "
+    "do not determine these laws")
 
 
 # stated by the norm primitive and the normalised residual (which renormalises like a norm); on every read of its
@@ -651,6 +697,13 @@ SHARED_BATCH_MEAN = Stated(
     "a batch-statistics norm's input entries of one feature share a nonzero mean across examples and positions (what "
     "the norm removes), so their sum is aligned (gain K); for centred entries this is an upper bound, so its "
     "round-to-nearest stagnation size (`breaks`) is early there")
+
+BATCH_COUPLED_STATISTICS = Stated(
+    "batch-coupled statistics",
+    "a norm's batch statistic couples the examples. Width and depth rules read a fixed batch, the backward's batch-mean "
+    "and radial parts below a fixed fraction of the gradient; batch and duration rules read the step as a mean of B "
+    "per-example gradients, at leading order in B only (O(1/B) cross-example covariances, an O(1/(B positions)) shift "
+    "of the loss)")
 
 
 # stated by `precision.accumulation`
@@ -760,10 +813,10 @@ STATED_DESIDERATA = {"nondegenerate": NONDEGENERATE, "non_lazy": NON_LAZY}
 class Assumptions:
     """Modelling choices that the derivation depends on. They are config, not truths.
 
-    update_alignment: the `Structure` of matrix updates (or a coherence beta). It belongs to the optimizer
-        (see `solve.derive_for`). ALIGNED fits SGD and Adam; FLAT orthogonalised updates (Muon, MuonH), whose
-        same Frobenius size acts sqrt(min(fan_in, fan_out)) more weakly; INDEPENDENT acts like a random
-        matrix. ``structures``: per-parameter overrides.
+    structures: each parameter's `Structure` of matrix updates (or a coherence beta), set by `solve.derive_for` from
+        its optimizer (`Optimizer.structure_for`). ALIGNED fits SGD and Adam; FLAT orthogonalised updates (Muon,
+        MuonH), whose same Frobenius size acts sqrt(min(fan_in, fan_out)) more weakly; INDEPENDENT acts like a
+        random matrix. update_alignment: the structure of a parameter with no entry (a bare `derive`).
     propagation: how a fixed initial W acts on a *change* of its input (`Propagation`): the share of the change that
         was built through W^T, per use. None (default): derived from the graph and the parameterization by
         `derive` / `evaluate` (`provenance.derive_propagation`); rule-level calls read it as fully built
@@ -783,8 +836,8 @@ class Assumptions:
         docs/findings.md for measured values.
     capture_joint_law: whether data-dependent weighted selections and products satisfy
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
-    update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`): a Mono, or `USES_RANK`
-        (R follows each use's hard per-step outer-product count; correlation does not affect this bound).
+    update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`), a Mono, or the rank itself
+        (`ExactRank`, a rank="auto" reading).
     depth_tied: output names of the stream updates whose L writes are read as one vector: those whose block has the
         SAME weights at every layer (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal
         transformer; their layers' Jacobians coincide and their inputs are near-identical), and those whose write is
@@ -840,7 +893,7 @@ class Assumptions:
     gradient_scale: GradientScale = GradientScale.TRAINING
     value_independence: Beta = Beta("1")
     capture_joint_law: JointLaw = JointLaw.UNKNOWN
-    update_ranks: tuple[tuple[str, Mono | str], ...] = ()
+    update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = ()
     init_coherent: tuple[Tensor, ...] | None = None
     coherent_averages: tuple[str, ...] | None = None
     depth_tied: tuple[str, ...] | None = None
@@ -867,7 +920,7 @@ class Assumptions:
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
-        for name in ("coherent_averages", "depth_tied", "copy_common", "grown_starts"):
+        for name in NAME_LISTS:
             if getattr(self, name) is not None:
                 put(name, tuple(getattr(self, name)))
         if not isinstance(self.sinkhorn_defect_decay, Mono) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):
@@ -884,6 +937,33 @@ class Assumptions:
         if unknown:
             raise ValueError(f"unknown desiderata {unknown}: expected a subset of {DESIDERATA}")
         put("desiderata", tuple(d for d in DESIDERATA if d in self.desiderata))
+
+    def held_for(self, name: str) -> tuple:
+        """What the assumptions hold for the parameter or tensor ``name``, each field's default filled in (a restated
+        default is no difference): equal for two names they treat alike."""
+        def paired(field: str):
+            value = getattr(self, field)
+            found = None if value is None else dict(value).get(name)
+            return self.update_alignment if field == "structures" and found is None else found
+
+        def listed(field: str):
+            value = getattr(self, field)
+            return None if value is None else name in {x if isinstance(x, str) else x.name for x in value}
+
+        return (*(paired(field) for field in PARAM_PAIRS + TENSOR_PAIRS), *(listed(field) for field in
+                                                                         NAME_LISTS + TENSOR_LISTS),
+                None if self.propagation is None else self.propagation.share(name))
+
+
+# `Assumptions` fields by how they hold names (`parts._aliased`, `Assumptions.held_for`; a test keeps them complete):
+# lists of names, lists of tensors (the init-coherent ones, matched by random source, which `parts` copies share),
+# (parameter, value) and (tensor, value) pairs, none; and ``propagation`` (its uses' shares)
+NAME_LISTS = ("coherent_averages", "depth_tied", "copy_common", "grown_starts")
+TENSOR_LISTS = ("init_coherent",)
+PARAM_PAIRS = ("structures", "update_ranks")
+TENSOR_PAIRS = ("broadcast_means",)
+UNNAMED = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence", "capture_joint_law",
+           "sinkhorn_defect_decay", "desiderata")
 
 
 def _unit(value, what: str):

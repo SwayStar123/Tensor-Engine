@@ -8,10 +8,11 @@ import torch
 from experiments.frontend_probes import PROBES
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.frontend import trace
-from tensor_engine.validate import module_conformance
+from tensor_engine.validate import module_conformance, off
 
 
-TOLERANCE = 0.4
+# Finite-size allowance (`validate.off`) of a probe's small widths: subleading 1/sqrt(n) terms bend the fitted slopes.
+FINITE_SIZE = 0.4
 
 
 def main():
@@ -38,12 +39,11 @@ def main():
         print(axis)
         for check in axis_checks:
             print(f"  {check}")
-            if check.exceeds(TOLERANCE):
-                failures.append(check)
+        failures += off(axis_checks, FINITE_SIZE)
     if failures:
-        print(f"FAILED: {len(failures)} checks exceed tolerance {TOLERANCE}")
+        print(f"FAILED: {len(failures)} checks off by more than {FINITE_SIZE} + k se (or underpowered: raise --seeds)")
         raise SystemExit(1)
-    print(f"PASS: all {sum(map(len, checks.values()))} checks are within tolerance {TOLERANCE}")
+    print(f"PASS: all {sum(map(len, checks.values()))} checks are within {FINITE_SIZE} + k se")
 
 
 if __name__ == "__main__":

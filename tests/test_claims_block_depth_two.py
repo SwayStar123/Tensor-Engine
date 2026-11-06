@@ -12,7 +12,7 @@ import torch
 from scipy.linalg import hadamard
 
 from tensor_engine import Graph, Mono, SGD, claims, derive_for, parameterize, torch_ops
-from tensor_engine.parameterize import MultiplierFree, UnitInit
+from tensor_engine.parameterization import MultiplierFree, UnitInit
 
 DT = torch.float64
 ALPHAS = (Fraction(1, 2), Fraction(1))

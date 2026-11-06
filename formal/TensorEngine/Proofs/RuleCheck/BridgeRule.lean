@@ -27,7 +27,7 @@ inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Optio
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg s2 ∧ Nonneg qx ∧ Nonneg kk) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (kk N * s2 N * (n N ^ 2 * qx N))) :
       FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest) qy
-  | linearZeroAligned {op : OpInfo} {μ : Option Exp} {gr : Exp} {ctx : Ctx} {k : Exp} {rk : Option Exp} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} {qG : ℝ → ℝ} {kk : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "linear")
+  | linearZeroAligned {op : OpInfo} {μ : Option Exp} {gr : Exp} {ctx : Ctx} {k : Exp} {rk : Option RankSetting} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} {qG : ℝ → ℝ} {kk : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "linear")
       (hst : structureOf op ctx.assumptions = pure "aligned") (hrank : rankOf op ctx.assumptions = pure rk)
       (hf : ctx.factor = some k) (hG : Upper A r qG gr) (hkk : Upper A r kk k)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg qG ∧ Nonneg qx ∧ Nonneg kk) (K : ℝ)
@@ -118,7 +118,7 @@ inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Optio
       (hk : op.kind = "norm") (hl : op.normKind = "l2") (ho : op.over = some o)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N * n N ≤ K) :
       FwdHypPrim A r op none ctx (qx :: rest) qy
-  | linearZero {op : OpInfo} {μ : Option Exp} {gr : Exp} {ctx : Ctx} {k : Exp} {st : String} {rk : Option Exp}
+  | linearZero {op : OpInfo} {μ : Option Exp} {gr : Exp} {ctx : Ctx} {k : Exp} {st : String} {rk : Option RankSetting}
       {gs : List Exp} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy qG kk Gq : ℝ → ℝ} (hk : op.kind = "linear")
       (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk) (hgs : gs ≠ [])
       (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)

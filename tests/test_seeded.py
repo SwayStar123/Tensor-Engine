@@ -17,7 +17,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.linting import _seeded
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.onset import DegenerateInit, linearized_log_growth_factor
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.relative import Relative
 from tensor_engine.sde import TrainingScale, parameter_exposures, schedule
 from tensor_engine.seeded import (EscapeScaling, blocks, coupling, escape_scaling, escape_steps, momentum_log_growth,

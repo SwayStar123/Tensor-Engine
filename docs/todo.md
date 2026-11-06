@@ -18,27 +18,42 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidates are in the audit PR body.
 
-1. **Wrong result.** None open: the init-law and Shampoo / SOAP rank items are fixed (`docs/done.md`; P0.5 (e)
-   remains).
+1. **Wrong result.** None open: the init-law and rank-reading items are fixed (`docs/done.md`).
 2. **Overstated or silent.**
-   - `EngineOptimizer` fills a group without eps with `DEFAULT_EPS = 1e-12` (torch_optim.py:39); require eps on damped
-     groups, as betas are.
-   - Conformance opt-outs (`off(..., expected=)`, tests/test_conformance.py:33; `ConformanceCase.expected`) skip named
-     checks in both directions. The derivation should mark stated bounds; test them one-sided.
-   - Conformance tolerances are hand literals (`Check.exceeds(tol)`, validate.py:114; 0.1-0.4 across tests;
-     experiments/release/coord.py:16; tests/test_executor.py 5%). Give `Check` a fitted SE; gate at k·SE plus a stated
-     finite-size allowance.
-   - Extent and RMS exponents are read as power laws from two builds (`_exponent_reading`, frontend.py:1684, :2527),
-     so clamped sizes pass. State it or add a third build per axis. Extends P0.10.
-   - `step_constants()` renders first steps at `DEFAULT_BETAS` (step_constants.py:1230), which AdEMAMix's first step
-     reads, unstated. Take `betas`, record them in `stated`.
-   - `group_constants(by="rms"/"greedy")` (step_constants.py:1094) returns ratios of one-sided bounds as lr
-     multipliers. Drop them or carry the bound direction.
-   - Soundness x* is tied to `derive_for` only at k ≤ 4 (tests/test_claims_soundness.py:18, :27) for a claim at
-     every k. Extend the range or state it.
+   - The three-build check reads one power law over (low, high, high²/low) per width axis; a bend outside them, and
+     a clamp past the traced depth, are stated (`traced_power_law`, `structural_depth`), not detected.
+   - Drawn first steps read i.i.d. Gaussian rows and columns: Adafactor batch 8 `W_h1` 1.20 high (pinned,
+     `FACTORED_GAPS`, `step_constants.DRAWN_STEP`). Open: the rows' and columns' K-use norm law.
+   - Finite-width terms `predicted_rms` omits, derived only in tests/test_executor.py: keys and values sharing their
+     input (`_shared_input_ms`); a tied head's own logit under the final norm's spread (`_own_row_approx`, approximate:
+     its floor is master's 0.95).
+   - Capped deviations are regression tripwires at held-out measured sizes, not bounds: MoE routed change
+     (`route.ROUTED_POSITIONS`: its crossovers raise and lower it, so no side is derived), member change and the
+     router's Muon rank (`route.ROUTER_RANK`), the copy deficit. `read_rank` would need two things to derive
+     ROUTER_RANK: (i) accept a count that shrinks along an axis, a routed member's k / N share of the uses per step
+     (it refuses the block on W_gate: "terms per step experts^-1 ... shrink along an axis"), with its floor at one
+     term; (ii) a spectral share: at the router r = min(R, b_in, b_out) = N already, the rank the engine reads, and the
+     +0.26 to +0.28 comes from where the gradient's singular values sit when R, d_model and N are comparable (Muon's
+     executed share of r, findings 2026-11-04), which no count gives. The AttnRes first-step transient has one coarse cap (1.3) for every changing tensor
+     (measured +0.5 to +1.27), so its open side is barely gated. `Stated.rank_one_lift` is declared, not derived.
+   - `validate.bounds` does not read train 10's derived crossover direction (`Derivation.crossover_reach`;
+     tests/test_routing.py attaches it, `_crossover_bounded`). Tried at train 11 and backed out: (i) a crossover
+     lowering a row while the rank-one lift raises it (`test_mlp_width` W_out) collides in `bounds._merged`, which
+     refuses both sides: opposite finite-size effects need a two-sided reading there; (ii) a crossover's open side is
+     unlimited, also far past it (delta_rule W_out at 0.03-0.79x, hyper_residual W_res at 0.1x of the measured 1-16x):
+     bound only where some reaching crossover's `min_ratio(allowance)` exceeds the lowest measured ratio. Then
+     `HEAD_CHANGE` (transformer, depth_read, grouped) is derived and goes.
+   - Pool's parameter-gradient offsets (+1, +1/2 along compression) are hand-derived: the engine does not carry the
+     per-use gradient's count lineage. W_z (+1.29) passes on the k se margin only.
+   - No conformance check carries an attained floor today (all cases x Adam / Muon: unattained bounds, none with a
+     floor below its exponent); the floor gate is exercised only synthetically.
+   - The AttnRes profile's per-tensor signs are not derived (`depth_read.PROFILED` lists them; "downstream of the first
+     read" is the whole block).
+   - The HDiT conformance (`experiments/coord_check_axes.py`) keeps 3 seeds unchecked against the power rule (too slow
+     to measure on the cloud box).
 3. **Code smell.**
    - Manifolds dispatched by `"stiefel"` / `"spectral_ball"` strings (torch_optim.py:114, :172; tangent.py:43;
-     lipschitz.py:694); damping.py:142 restates `Manifold.noise_powers`. Move retraction, checks and degree onto
+     lipschitz.py:694); step_damping.py:142 restates `Manifold.noise_powers`. Move retraction, checks and degree onto
      `Constraint` / `Manifold`.
    - Ops selected by concrete class outside their rules: own_rows.py:93 (`Linear.kind`), primitives/base.py:635
      (`isinstance(self, Gather)`).
@@ -49,8 +64,12 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
    - Encoding strings `"one_hot"` / `"position_index"` / `"dense"` compared in six places (roles.py:412,
      capture.py:188, min_width.py:114, :223, claims/coefficient_certificates.py:157, step_constants.py:588). Use
      `is_lookup_input` / `LOOKUP_ENCODINGS`.
-   - Measured-slope tests with hand exponents and cutoffs (tests/test_propagation_measured.py:94,
-     tests/test_depth_tied.py:283, tests/test_gain_lr.py:298). Use derived predictions and `_assert_exponent_ci`.
+   - Measured-slope tests with hand exponents and hand-literal slope tolerances: port to derived exponents and `off`
+     (tests/test_propagation_measured.py:94, test_depth_tied.py:283, test_gain_lr.py:298, test_muon_rank,
+     test_rule_findings.py:104-877 incl. :227's hand exponent, test_hyper_depth_tied, test_copies, test_copy_sum,
+     test_dropout, test_second_moment, test_lipschitz, test_gradient_peak, test_depthmix.py:198, test_routing.py:343,
+     test_update_norms.py:512/536, test_conformance.py:86/110/112, test_hdit_transfer.py:865,
+     experiments/optimum_power.py:101).
    - Paper tables inside tests (tests/test_calculus.py:118 Qiu; tests/test_depth.py:16 CompleteP);
      tests/test_references_completep.py:115 pins disagreements by name. Move them to tests/references.py.
    - Tests pin engine factors by HF or traced name (tests/test_hf_transfer.py:335, tests/test_frontend.py:3382,
@@ -67,10 +86,41 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      should be derived from primitives.
    - Duplicates and dead code: test-only `chain_direction` / `KINDS` / re-exports (torch_precond.py:11-43);
      executor defaults restating their dataclasses (update_norms.py:373, dual.py:178, torch_ops.py:56);
-     `SignOrthogonal.execute` (update_norms.py:464); `Chain.normalises_gradient` (calculus.py:2093); unreachable
+     `SignOrthogonal.execute` (update_norms.py:464); `Chain.normalises_gradient`; unreachable
      `ROPE_BASE` fallbacks (frontend.py:2018, :2956); Lean `MAX_STREAM_ITERATIONS = 20`
      (formal/TensorEngine/Rules/Values.lean:24) named like solve's 200, with stale "20" texts
      (ExamplesMore.lean:160, tests/rulecheck_differential_shared.py:1337).
+
+## Theory-fuzzer findings (2026-11-04)
+
+IDs and minimal cases are in `results/fuzz/REPORT.md`; each line is one follow-up PR's scope.
+- **Engine bugs:**
+  - A2: feed the row-share law into the parameter-gradient scale (position tables).
+  - A3: run `_has_joint_scaling` in sde.py's slow / hybrid branches.
+  - A4 / B1: positivity attainment keys by slot, the missing rows, and a configuration-space coverage test.
+  - A6: scale invariance for a dimensionless gain before a norm.
+  - A12: divisors restricted to the loss's ancestors.
+- **Missing preconditions:**
+  - A1: HyperP-family flat steps state `FULL_RANK_GRADIENT`.
+  - A5: the displacement scale in `TrainingScale` or `ISO_HORIZON`.
+  - A7: P·k/N ≳ 1 in `BALANCED_EXPOSURE`.
+  - A8: refuse a binding clip.
+  - A9: document `mean_noise_ratio`.
+  - A13: the training-gradient reading in the affected rules' `assumes`.
+- **Validator / diagnostics:** V2 RMS over visible keys; V3 TP feature_reduce; V4 onset step 1; V5 the rank check in
+  `tp.compare`.
+- **Fuzzer:**
+  - the random-graph false-alarm rate at base widths matched to calibration, with the A13 structure out of the null;
+  - a seq-axis calibration set;
+  - full common random numbers in `validate.measure`;
+  - the unshrunk tail, and the unattributed SGD fires (seeds 8, 11, parts of 1 and 25), plus C1 / C2;
+  - the band re-selected to 0.23 at train 11 (was 0.20): the AttnRes case's in-allowance depth profile now enters
+    the null (findings 2026-11-06); whether the fuzzer should drop a case's documented in-allowance mechanisms; the
+    random-graph rate and power are not re-measured at 0.23;
+  - a quantity the engine bounds is judged on its closed side only: an upper bound's attained floor
+    (`Check.floor`) is not gated on fuzzed graphs, so a collapse below it agrees.
+- **Theory:** Q1 (fixed-filter sign / polar batch rule), Q2 (zero-init depth read), and the α = 1 stream `delta` decay
+  along depth.
 
 ## P0 — generality and verification (in progress)
 
@@ -117,15 +167,13 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
    - Lean audit leftovers (task 58):
      - the desiderata read `Claim.unattained` only; ATTAINS `upper_only` rows whose reason names no emitted assumption
        (the `_TIES` rows of add / bias / lerp / mul) still count as attained. General fix: `_attained_change` /
-       `_unattained_gradients` consult ATTAINS and require each upper-only reason to cite an emitted `Stated`;
+       `unattained_gradients` consult ATTAINS and require each upper-only reason to cite an emitted `Stated`;
      - unproved, stated: Muon's matrix Daleckii–Krein step and `readout_coherence`'s concentration (`first-step
        coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is proved); the O(1) step of a
        running second moment with b2 moving and b1 != b2 (`moving-beta step bound`, false for a spike after zeros);
        product change moments, both directions, for every product (`product change moments`);
      - `act_lipschitz`'s quantitative constants used by `OpBound` are the declared, grid-checked ones (Lean proves
        finite constants ≥ them);
-     - `step_constants.group_constants(by="rms" | "greedy")` reads per-group constants from first-step statistics:
-       check it against the "no per-group constant estimation" rule;
    - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
      pretrained derivation on the adapter stack and a case where an override changes a rule;
    - composition theorem (tasks 70, 71, `docs/formalization.md`): 96 open obligations in prose, 35 local, to state
@@ -348,30 +396,49 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      Layered Stiefel: rectangular Gaussian–Stiefel coupling;
      transpose reuse: a separate law; growing/shrinking ratios: uniform moment bounds. Scope in `docs/formalization.md`.
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
-   - Muon's rank regime (flat vs `rank="one"`): the engine side is done as an option (2026-10-03, T3):
-     `Orthogonal(rank="auto")` reads R from `ParamGeometry.uses` (the componentwise max of its ops' hard use counts) and
-     the regime follows from min(R, fan_in, fan_out), with no threshold. `Orthogonal()`'s default stays "full".
-     ((a) decided 2026-10-23: the default stays "full"; "auto" would make every graph without declared `uses` rank
-     one, the opposite of real training (batch x sequence >> width); graphs that declare `uses` can opt in.) (c), (d)
+   - Rank regime: every `rank="auto"` reads r = min(R_base, b_in, b_out) at the base counts (`calculus.read_rank`,
+     task 64, `docs/done.md`); defaults are "full". (c), (d)
      and the TP check against `Structure.FLAT` are done (`docs/done.md`; FLAT fails wherever the counted rank grows at
      the tests' fixed B P, findings 2026-10-29). Open:
      - a TP test where B P grows with width, so FLAT can hold with a growing counted rank;
      - the per-direction polar premise fails in the TP limit (findings 2026-10-25: grouped blocks from step 1, every
        graph from step 2): derive whether a sub-a^-K tier can change an exponent (in the limit it carries a constant
        share of the update);
-     - slow memory is rejected for every counted rank (`"one"`, a Mono, `"auto"`; `"full"` is saturated): R counts
-       one step's directions and the lifted count grows like 1 / (1 - momentum), an exponent of the memory clocks in
-       `parameterize`;
      - `Orthogonal(branch="linear")` (crossover r ~ a^(2K) ≈ 2.4e5, absolute) is validated on the executed map only:
        no dense run reaches it; at fixed K the polar default is a finite-range premise (exact only with
        K >~ log r / (2 log a)); `UnitRMS(by="shape")` over it derives under `NOMINAL_SHAPE_RMS` but does not execute
        (executed polar below a^(2K)); no executed-optimizer check that its lr gives a Theta(1) output change on an
        injected sub-a^-K spectrum; a spectral `Dual` meets the same crossover but has no linear branch (it states the
        polar premise);
-     - (e) Shampoo / SOAP `rank="auto"` reads a fixed use count as full rank (`full_rank_gradient` stated), while
-       `Orthogonal(rank="auto")` reads it as rank one: align the two. Inputs from a fixed-size set (vocab < width
-       feeding a matrix) cap the rank too, unmodelled. `Grafted(..., Kronecker())`'s norm equivalence rests on
-       rank Θ(1) (Qiu et al.), unstated;
+     - (e) leftovers of the shared reading:
+       - the lag lift (`calculus.LAG_LIFT`, `lag_count`) is derived for Muon (and Dual's spectral step, UnitRMS by
+         shape) and matched to execution; Shampoo's needs the group's base betas, unknown at derivation (formula only
+         in its test oracle); SOAP has no per-lag response (its v stays in pre-refresh coordinates: carry v across
+         refreshes?); Balanced / Sign-Muon / other wrappers and grafts mix or rescale lags (L undetermined);
+       - lifted rank crossings bracket L(R)·R on a 2^(1/8) ratio grid up to R = 2^40, then take L settled at L(2^40)
+         and add any later meeting in closed form; two meetings within one grid step are missed: an exact root count
+         needs a bound on dL/dR; the lift interval [min(1, inf L_t), sup L_t] is proved for R ≥ 5.9e4 and computed on the
+         grid below it;
+       - an undetermined lift (Shampoo, SOAP, NorMuon, Sign(M), grafts) or a drifting input-set cap
+         (`INPUT_SET_DRIFT`) gives unknown crossovers past step one, so those optimizers' later-step rows are
+         undetermined, not compared: deriving their lifts would recover them;
+       - L's horizon exponent in `sde.schedule` (0 for Shampoo under joint slow clocks, ~1 for polar Muon below
+         a^(2K)): until then a counted rank under non-fixed memory is refused in `parameter_schedules`;
+       - blocked transforms refuse "auto" (blocks have no base size); BatchNorm's running-stat tables are uncounted;
+       - conformance primitive cases `depth_read`, `grouped`, recurrence heads (measured past their crossover) and
+         routed `W_gate` ("auto" refused: its k/N share shrinks along experts) still run Muon at "full";
+       - `step_constants`' gradient law has a flat backward spectrum (no readout spike: Muon's step above R reads
+         10-30% low) and ignores the input-set cap (findings 2026-11-04);
+       - the release gate reads rows resting on a rank "above" crossing undetermined (not identity), even measured
+         wholly above an exact crossing;
+       - Muon with R below the fans: the step-one regime holds nowhere past step one (lift ≈ 140 moves the crossing to
+         the base): derive a later-step regime (the lifted rank L·R, capped by the fans) and ship it for steps ≥ 2;
+       - the measured crossover location resolves only 4x for Muon / Dual: their lines meet at 55–57 because the
+         quintic's share of a readout-spiked spectrum is not derived (findings 2026-11-04); deriving that share (or
+         `step_constants` with the readout spike) would make 2x resolvable;
+       - Lean checks the exact-rank gain (`updateGains_flat_exact_sound`, a witness) but not that `read_rank`'s r is the
+         executed update's rank (the upper bound needs no rank fact); that rests on the differential and the measured
+         tests;
    - r^-1/2 fluctuation corrections: Task 55 proves joint first-layer iid-row statistics, fixed-depth single-input MLP
      hidden statistics for finite pseudo-Lipschitz test families, and fresh fixed-dimensional `GenX` readouts
      (including hidden transposes/reuse), with explicit covariance and a
@@ -853,10 +920,8 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
     - hash routing (selection by a frozen token table) in the frontier replicas;
     - derive a selection-switching rule for `route` (positions whose k-th and (k+1)-th scores cross; sigmoid and softmax
       routers; findings 2026-10-30);
-    - `route.MOE_EXPECTED` blames the W_router width deviation on the sigmoid normaliser S, but a renormalised softmax
-      router (S cancels) shows it too (findings 2026-10-30);
     - not derived, findings 2026-10-30: Muon's change of a softmax router's logits along experts
-      (`feature_softmax.MUON_RANK`), and the router's parameter gradient above its Gaussian-law slope;
+      (`route.ROUTER_RANK`), and the router's parameter gradient above its Gaussian-law slope;
     - `norm` over a routed group is not local along it (an RMS norm mixes it only through `SCALE` when the group is its
       one feature dim, as `feature_softmax`; a centred one also through a common shift, which no invariance kind
       expresses);
@@ -1093,7 +1158,38 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        - rope frequencies computed in forward from a literal pow base are checked at the traced head sizes only;
        - Lean: `gelu_tanh` has no claim of its own (reads ACT_LIPSCHITZ / ACT_BACKWARD like sin);
        - GroupNorm (a grouped `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit,
-         unit-scaling constants or Lipschitz bound.
+         unit-scaling constants or Lipschitz bound (all refuse). Batch statistics: the batch / duration rules are
+         stated at leading order in B (`batch-coupled statistics`); `LayerNorm uncorrelated coordinates` over-states
+         BatchNorm (its readers refuse); an l2 over the batch composes its derived batch exponents with the SDE
+         factors additively (not derived); B·T = 2 centred entries (zero gradient) is undetected; `lint`
+         liveness cannot execute BatchNorm1d over (B, F) (`[unchecked]`).
+       - Rule suspects (task 68) open:
+         - Muon / Shampoo over fused slices of unequal gradients: reported with the bracket [g_i/g_D, own step]; the
+           share needs a lower bound on the dominant slice's gradient rank and conditioning (ranks are only upper
+           bounds). SOAP, Dual, Grafted, blocked Shampoo, Shampoo2 and most wrappers declare no `RowBlocks` (refused
+           when unequal), and so does unit-row Muon (fixed-K Newton-Schulz: mHC's coefficient projection).
+         - Dual and HyperP's per-matrix sphere declare no row-block share (mHC's coefficient projection reports
+           under both): Dual could read Orthogonal's entry (SPANNED); a per-matrix sphere rescales every slice by one
+           scalar, so the inner step's share may hold (measure first).
+         - A sliced shared parameter (packed MHA in_proj) is stated unchecked, not split per use.
+         - The erasure is read factor-wise (β and ‖k‖ each Θ(1), stated in `effective memory`), not as β‖k‖².
+         - Saturations and trained-scale negative reads still read the previous solve (exact costs a case split per
+           stream tensor); `canonical_ops` ties with equal regime reads and reads fall back to operand order (a gauge
+           where tested, not proved).
+         - Placements leave returned extra outputs unconstrained (named only); lint re-derives once per held tied use.
+         - Conflicts are computed per infeasible ray (stacked fused qkv without o: 25 filters, ~33 s, 2 distinct).
+         - `liveness.executed` gives a BF input's position slot seq extent (probe 12b `[unchecked]`).
+         - The previous-solve fixed point is stated per result (`previous solve fixed point`); show it maximal and
+           start-independent to drop the statement.
+         - Exchange ties are split at their midpoint by probing every depth level (derive_for on hdit 3.0 → 6.5 s):
+           detect them from the main solve's duals instead. Exchanges are checked only at the final coupled solves,
+           resting on an exchange moving no stream (asserted). Automorphic ties take the
+           symmetric point; only pairwise parameter swaps are searched (mirrored branches are stated selections), and
+           tie groups past 4 members (24 orders) are stated unchecked.
+           Exchangeability is a per-primitive declaration checked against the rules by a test (lerp is read alike
+           only at an O(1) weight).
+         - RoPE's rotate-half slices make Llama's wq / wk sliced, unsplittable parameters ('row-block step unchecked'
+           under Adam): decide whether a slice read only by a rotation is a row slice.
        Value ops on float-cast integer ids (`torch.tanh(ids.float())`, `ids.float() + 1`) crash or reject imprecisely;
        only layout ops reject them exactly: classify them once, which needs the list of ops that take ids.
        FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check
@@ -1115,7 +1211,8 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        self-attended score's non-exchangeability, the Gaussian score law at sharper rows); W_v's covariance is off on
        correlated operands (an independent review's split, not re-measured: the executed dO covariance through the
        transport, score-scale mixing, score kurtosis 7 against the Gaussian 3; most unexplained); W_q's RMS is low and
-       W_v's falls with T; unequal powers from an
+       W_v's falls with T; cells within ~1-1.5 SE of the 0.20 RMS budget (two_layer / lookup W_k pinned at 1.21,
+       W_q at 0.83-0.85 dense and under a key bias, pinned) are not resolved at 1,800 seeds; unequal powers from an
        upstream attention are read at their mean; plain forward `predict` reads zero positions as Gaussian keys and does
        not centre the score RMS (no per-position energies; position concat weights its parts alike), and `attend_out`
        reads the rows' correlation as their mean cosine, not the covariance ratio its consumers read (causal T = 63,
@@ -1414,11 +1511,22 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
       number ≈ 1e4 in a 2x2 family; (d) validated response declarations are not yet consumed by the joint lr / beta
       rule with an executed-path regression (the default Gaussian `TrainingScale.innovations` derive Adam's).
 
-12. **Test runtime** (targets 5 / 15 / 5 min on 4 cores, no file over 3 min; not met, CPU-bound over a broad tail,
-    `tests/file_times.json`). Open, largest first: replica derivations (exact duals per lexicographic stage on 4.4k-row
-    LPs); the rulecheck corpus build and `helper_only[contains]`; `test_lipschitz` and the `tp` files; the
-    consecutive-seed correlation of other `range(n)` seed pools (`step_constants_cases`). Diff-based selection needs a
-    lazy `tensor_engine/__init__` first.
+12. **Test runtime** (targets 5 / 15 / 5 min on 4 cores, no file over 3 min; task 66 left full 47 min, fast 16 min,
+    Lean differential 0.5 min). CPU-bound; open (profile and estimates: PR #115):
+    - Rule evaluation in `derive` (14 % of suite CPU): ~200k tree evaluations per derivation; compile rules to closures.
+    - The desiderata case split: a fresh `Highs` model and row forms per branch; reuse one, prune known-infeasible sets.
+    - `_couplings` (`parametric_explore`, `_components`): not yet profiled finely.
+    - Propagation re-sweeps: one graph sweep per contraction in `derive_propagation`.
+    - Derivation memo: unsound as a library cache (tests patch engine rules; `derive` writes ContextVars); a dozen
+      test call sites could share via `tests.cached.copied` (~515 CPU-s).
+    - The rulecheck corpus build (~900-1000 CPU-s) and `helper_only[contains]` (a witness search that can't succeed).
+    - `test_tp_particle_level`: 5440 `LimitModel` runs of series bookkeeping; `_radial` nests one jvp per Taylor degree.
+    - Files over 3 min: `test_lipschitz` and `test_conformance` (torch execution), `deepseek_v41_muon` (two replica
+      derivations), `test_claims_blocks` (`torch.randn` draws); `test_rule_findings_grid` near it (35 derivations).
+    - `coord_check_axes`, `hdit_jupiter`, `damping_regime`: HDiT and replica derivation time (the items above).
+    - `--changed-since` selects nearly every file for an engine edit (imports inside functions).
+    - Harness: `_SharedCopies` detects changes one container level deep; the real `--shard` command line is run on one
+      shard per selection (the rest through `select_shard`).
 
 13. **Optimizer calculus follow-ups (task 24).** Open, each with its reason:
     - Adafactor's beta2_t = 1 - t^-c (c < 1) is a self-scaling clock between FIXED and SLOW: no memory class expresses it.
@@ -1624,6 +1732,9 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
     - Probe cost (PROTOCOL change log 2026-11-05): DeepSeek's derivations and probes take ≈ 55 min per coord run on 4
       CPUs, ≈ 51 of them SP's unsettled derivation; open: reuse a probe's unaffected upstream values (≈ 34%), cut a
       diverging raised sweep early, and stop an unsettled derivation sooner.
+    - Module conformance in 1a.1 moves to the calibrated gate (`validate.off`, allowance 0.4) with its seed count
+      from the registered power rule at the 0.05 rate, as the low side's (decided by the user 2026-11-06; a follow-up
+      task after train 11). Until then it keeps |error| ≤ 0.4 at 3 seeds on the mean per-seed slope.
     - Also open: the joint law omits the cross terms of crossovers acting multiplicatively (stated, `coord.low_side`);
       gradient rules' claim readings are not recorded as crossovers; `BaseCount` matches a claim argument by name and
       exponent.

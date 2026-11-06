@@ -11,7 +11,7 @@ from tensor_engine.findings import KINDS
 from tensor_engine.formats import BF16, E4M3, FP16, FP32, MXFP8_E4M3
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.model_zoo.models import gpt, hdit_graph, mlp, multi_stream
-from tensor_engine.parameterize import UnitInit
+from tensor_engine.parameterization import UnitInit
 from tensor_engine.precision.accumulation import Rounding, op_errors
 from tensor_engine.precision import lint as precision_lint
 from tensor_engine.precision.lint import _loss_scale, _rays

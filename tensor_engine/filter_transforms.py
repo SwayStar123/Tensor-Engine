@@ -66,6 +66,10 @@ class AdEMAMix(Wrapper):
     def name(self):
         return f"ademamix_{self.inner.name}"
 
+    @property
+    def row_blocks(self):
+        return self.inner.row_blocks  # a numerator linear in each entry's own gradients
+
     @classmethod
     def variants(cls):
         return (cls(),)
@@ -182,6 +186,10 @@ class Corrected(Wrapper):
     @property
     def linear(self):
         return self.inner.linear      # a linear prefilter of the inner's input
+
+    @property
+    def row_blocks(self):
+        return self.inner.row_blocks  # c_t is entry by entry
 
     @classmethod
     def variants(cls):

@@ -33,7 +33,7 @@ end Defs
     reading (`propagationGain_ge_one`: pg >= fan_in/2 and pg >= fan_in - fan_out/2 when the share of the change built
     through W^T is 0, the whole change). -/
 theorem nodeHyp_linear_trained {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : Ctx} {st : String}
-    {rk : Option Exp} {gs : List Exp} {m nn : ℝ → ℕ} {E : ∀ N, Set (Ω N)} (hk : op.kind = "linear")
+    {rk : Option RankSetting} {gs : List Exp} {m nn : ℝ → ℕ} {E : ∀ N, Set (Ω N)} (hk : op.kind = "linear")
     (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs)

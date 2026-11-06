@@ -1,13 +1,24 @@
 """`tests/disk_cache.py`: a hit is the built value, any change to a keyed input misses, a damaged entry is rebuilt, and
 concurrent callers build once."""
+import ast
+import importlib.metadata
 import os
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
 import pytest
 
 from tests import disk_cache
+from tests.child_process import child_env
 from tests import rulecheck_differential_shared as shared
+
+
+@pytest.fixture(autouse=True)
+def as_a_builder(monkeypatch):
+    """These tests read entries of their own, as a build process does (`disk_cache.check_declared` refuses them)."""
+    monkeypatch.setattr(disk_cache, "reading", None)
 
 
 @pytest.fixture
@@ -124,6 +135,53 @@ def test_the_key_changes_with_any_file_its_path_or_the_file_set(tmp_path, change
     assert disk_cache.build_key(change(a, b, tmp_path), tmp_path) != base
 
 
+def test_the_keyed_third_party_modules_are_those_the_default_sources_import():
+    names = set()
+    for file in disk_cache.default_sources():
+        if file.suffix == ".py":
+            for node in ast.walk(ast.parse(file.read_bytes())):
+                if isinstance(node, ast.Import):
+                    names.update(alias.name.split(".")[0] for alias in node.names)
+                elif isinstance(node, ast.ImportFrom) and not node.level:
+                    names.add(node.module.split(".")[0])
+    repository = {path.name.removesuffix(".py") for path in disk_cache.REPO.iterdir()}
+    assert set(disk_cache.THIRD_PARTY) == names - set(sys.stdlib_module_names) - repository
+    assert list(disk_cache.THIRD_PARTY) == sorted(disk_cache.THIRD_PARTY)
+
+
+KEY_OF = ("import importlib.metadata, sys\nfrom pathlib import Path\nfrom tests import disk_cache\n"
+          "print(disk_cache.build_key([Path(sys.argv[1])], Path(sys.argv[1]).parent),\n"
+          "      sorted(d.metadata['Name'] for d in importlib.metadata.distributions() if d.metadata['Name'] == 'stray'))\n")
+
+
+def test_a_stray_distribution_on_one_process_path_leaves_the_key_and_a_source_byte_changes_it(tmp_path):
+    """The case that built the corpus twice: a stale ``tensor_engine.egg-info`` in one process' working directory."""
+    source = tmp_path / "source.py"
+    source.write_text("import torch\n")
+    stray = tmp_path / "stray"
+    for info, name in (("tensor_engine.egg-info/PKG-INFO", "tensor-engine"), ("stray-1.0.dist-info/METADATA", "stray")):
+        (stray / info).parent.mkdir(parents=True)
+        (stray / info).write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 9.9\n")
+
+    def key(cwd):
+        done = subprocess.run([sys.executable, "-c", KEY_OF, str(source)], cwd=cwd, env=child_env(),
+                              capture_output=True, text=True, check=True)
+        return done.stdout.strip().split(maxsplit=1)
+
+    assert key(stray) == [disk_cache.build_key([source], tmp_path), "['stray']"]    # it sees the stray distribution
+    assert key(tmp_path) == [disk_cache.build_key([source], tmp_path), "[]"]
+    base = disk_cache.build_key([source], tmp_path)
+    source.write_text("import torch \n")
+    assert disk_cache.build_key([source], tmp_path) != base
+
+
+def test_a_module_without_a_version_attribute_is_keyed_on_its_distribution_version():
+    import highspy
+    assert not hasattr(highspy, "__version__")
+    assert disk_cache.module_version("highspy") == importlib.metadata.version("highspy")
+    assert disk_cache.module_version("numpy") == __import__("numpy").__version__
+
+
 def test_a_fresh_entry_that_fails_its_checksum_is_an_error(root, sources, monkeypatch):
     real = os.replace
 
@@ -156,6 +214,22 @@ def test_the_real_default_sources_include_the_known_modules_the_corpus_reads():
     assert "tests/conftest.py" not in names
 
 
+def test_the_controller_fixes_one_source_key_that_its_processes_read(monkeypatch):
+    """conftest hashes the sources once, at configure, in the controller (or a serial run), never taking an inherited
+    key; the workers and the build processes they start inherit it and read it instead of hashing again."""
+    assert os.environ["DISK_CACHE_SOURCE_KEY"] == disk_cache.source_key()
+    monkeypatch.setenv("DISK_CACHE_SOURCE_KEY", "stale")      # a controller hashes the sources, whatever it inherited
+    disk_cache.source_key.cache_clear()
+    monkeypatch.setenv("PYTEST_ADDOPTS", "")
+    assert pytest.main(["--collect-only", "-q", "-p", "no:xdist", "-p", "no:cacheprovider", __file__,
+                        "-k", "no_such_test"]) == pytest.ExitCode.NO_TESTS_COLLECTED
+    assert os.environ["DISK_CACHE_SOURCE_KEY"] == disk_cache.build_key(disk_cache.default_sources())
+    monkeypatch.setenv("DISK_CACHE_SOURCE_KEY", "fixed")
+    read = subprocess.run([sys.executable, "-c", "from tests import disk_cache; print(disk_cache.source_key())"],
+                          cwd=disk_cache.REPO, env=child_env(), capture_output=True, text=True, check=True)
+    assert read.stdout.strip() == "fixed"
+
+
 def canonical(payloads):
     """Everything the corpus' consumers read, in comparable form."""
     summary, calls = payloads
@@ -173,7 +247,9 @@ def test_a_corpus_hit_equals_a_fresh_build(root, monkeypatch):
     monkeypatch.setattr(disk_cache.subprocess, "run", None)     # a second build would fail: this must be a hit
     hit = shared._split_corpus_payloads(disk_cache.payload("corpus-test", builder, (["frontier_stop_gradient"], False)))
     assert canonical(hit) == canonical(built) == canonical(fresh)
-    assert len(canonical(fresh)[0]) > 1000
+    queries, failed = shared.collect(["frontier_stop_gradient"], False)      # the corpus is the graph's whole grid
+    assert queries and not failed
+    assert canonical(fresh)[:2] == (sorted((q, repr(a)) for q, a in queries.items()), failed)
 
 
 def test_chunked_calls_stream_the_same_calls_with_shared_sources(monkeypatch):

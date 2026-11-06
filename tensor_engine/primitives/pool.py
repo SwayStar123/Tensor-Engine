@@ -36,7 +36,8 @@ from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
-from .base import Accumulation, Dependence, Primitive, Sums, backward_coherence, rescaled, weight_gradient, weight_std
+from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, backward_coherence, rescaled,
+                   weight_gradient, weight_std)
 
 SPREAD_POOLING = Stated(
     "spread pooling",
@@ -69,6 +70,17 @@ class Pool(Primitive):
     builders = ("pool",)
 
     sums = Sums.DECLARED
+
+    def position_map(self, op):
+        return PositionMap(changes=True)
+
+    def output_layout(self, op):
+        # (batch, T, *dims) -> (batch, T // r, *out dims): the position axis floor-divided by the block size
+        x = op.inputs[0]
+        layout = x.physical_layout
+        if layout is None or len(layout) != 2 + len(x.dims) or layout[0] != "batch" or layout[2:] != x.dims:
+            return None
+        return ("batch", ("floordiv", layout[1], op.attrs["block"]), *op.output.dims)
 
     def stated(self, op, assumptions=None):
         return self.assumes + (() if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
@@ -245,18 +257,23 @@ class Pool(Primitive):
                                  [1, None, None][:len(inputs)], model.act_axes(op.output), name=name, linear=0)
 
     def conformance_case(self):
-        from ..validate import ConformanceCase
+        from ..validate import SMALL_SIZES, ConformanceCase, Deviation
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
         before = ("the step is the mean loss's over the T / r pooled positions (`validate`): r times the mean over "
                   "the T uses of a parameter before the pool, which its per-use gradient (`rules.param_activation`) "
                   "does not carry (parameter-gradient count lineage): +1 along compression (measured +0.8 to +1.3)")
         pooled = ("used at the T / r pooled positions, which compression shrinks: the use mean of their incoherent "
                   "gradients at init grows as (T / r)^-1/2, +1/2 (measured +0.5 to +0.7; the training reading is 0)")
-        return ConformanceCase(conformance_graph, axes=("width", "compression"),
-                               kwargs=(("base", base), ("seq", 32), ("batch", 8)),
-                               expected=tuple((("compression", "param", name), reason) for name, reason in (
-                                   ("W_in", before), ("W_v", before), ("W_v2", before), ("W_z", before),
-                                   ("W_z2", before), ("pooled_bias", pooled), ("pooled_overlap_bias", pooled))))
+        # hand-derived offsets (the lineage the engine does not carry, docs/todo.md): r, and (T / r)^-1/2, along
+        # compression. W_z measures +1.29, outside +1 + the allowance (1.25): it passes on the k se margin only
+        offsets = {before: 1.0, pooled: 0.5}
+        return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
+                               kwargs=(("base", base), ("seq", 32), ("batch", 8), ("seeds", 14)),
+                               deviations=lambda: tuple(
+                                   Deviation("param", name, "lower", reason, axis="compression", offset=offsets[reason])
+                                   for name, reason in (("W_in", before), ("W_v", before), ("W_v2", before),
+                                                        ("W_z", before), ("W_z2", before), ("pooled_bias", pooled),
+                                                        ("pooled_overlap_bias", pooled))))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):

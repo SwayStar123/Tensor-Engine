@@ -1,5 +1,5 @@
-"""Test helpers shared by the experiment test modules (synthetic landscapes, pools, toy data); the `toy` and
-`toy_engine` fixtures built on them are in conftest."""
+"""Test helpers shared by the experiment test modules (synthetic landscapes, pools, toy data, the `toy` and
+`toy_engine` fixtures)."""
 from __future__ import annotations
 
 import concurrent.futures
@@ -8,6 +8,7 @@ import pickle
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 import experiments.hdit_transfer as ht
 from experiments import hf_transfer as hf
@@ -36,6 +37,21 @@ class InlinePool:
 
 def toy_bases(p):
     return {axis: v for axis, v in zip(ht.AXES, p.proxy) if axis in TOY_AXES}
+
+
+@pytest.fixture
+def toy_engine(monkeypatch):
+    """The HDiT experiments' engine traces the two width axes only (faster to derive than the registered four)."""
+    monkeypatch.setattr(ht, "engine_bases", toy_bases)
+
+
+@pytest.fixture(scope="module")
+def toy():
+    """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+    slow-marked)."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ht, "engine_bases", toy_bases)
+        return ht.derive_engine(TOY)
 
 
 def octaves(cond):

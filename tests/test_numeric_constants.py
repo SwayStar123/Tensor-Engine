@@ -4,7 +4,7 @@ import torch
 
 from tensor_engine.exponents import Mono
 from tensor_engine.calculus import ADAM
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives import of
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn

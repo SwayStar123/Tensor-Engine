@@ -2156,7 +2156,7 @@ def certify_derivation(run, optimizer, gauge, eta_range=BOXES["eta"]):
     The callable is rerun because nondegeneracy records the solver's witness paths while deriving.
     """
     from .. import nondegeneracy as nd
-    from ..parameterize import parameterize
+    from ..parameterization import parameterize
     if not BOXES["eta"][0] <= Fraction(eta_range[0]) <= Fraction(eta_range[1]) <= BOXES["eta"][1]:
         # the trees are built (factors judged positive, `_positive`) over the default boxes
         raise ValueError(f"eta: base-lr range {eta_range} is not within the default box {BOXES['eta']}")

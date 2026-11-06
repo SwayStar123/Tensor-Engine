@@ -35,7 +35,7 @@ import torch
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.formats import E4M3, E5M2, FP16
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
-from tensor_engine.parameterize import MultiplierFree, UnitInit
+from tensor_engine.parameterization import MultiplierFree, UnitInit
 from tensor_engine.precision.quantity import Quantity
 from tensor_engine.precision.range import (Kind, Regime, Threshold, crossings, fixed_scale, fractions, loss_scale,
                                            stored_tensors, window)

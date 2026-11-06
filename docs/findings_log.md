@@ -3,6 +3,201 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed
+
+Instrumented `validate.fit` / `full_mean_gate` over every test calling conformance, module_conformance, compare or
+`_checks` (slow included, 4144 passed): of 427 far-side fits on real graphs (1-268 seeds), 4 cut a seed, all in the
+fuzzer's 8-seed calibration runs, by <= 0.013 (MAD on tight spreads); the MoE cases, granularity tests and 268-seed
+runs cut nothing and the full-mean gate failed nothing. `HeldSelection` keeps re-selection jumps (~2) out of the
+measured passes; a step past the first re-selects only through its earlier steps (the one such MoE run, step 2, cut
+nothing) and is now gated untrimmed, so a jump fails instead of hiding. The release gate's 10-step rows never used
+trimming (coord fits the seed-mean RMS). Supersedes 2026-11-05's far-seed and bootstrap-t entries.
+
+## 2026-11-06 — The fuzzer's band moved to 0.23 with the AttnRes case's narrowed deviations, not with any measurement
+
+The fuzzer's calibration band (`experiments/fuzz/gate.py`, `calibrate`) re-selects to 0.23 at train 11 (0.20 at
+#114). Its quantile run, depth_stack / depth / Muon, went from excess 0.104 to 0.221; feature_softmax / experts / Muon
+stays at 0.190. Cause: the fuzzer leaves out each case's documented deviations, and #113 (87d597edc) narrowed the
+AttnRes case's from every depth-axis block gradient and parameter gradient (`_PROFILE`, ~105 entries) to the 10
+beyond its 0.3 allowance (`PROFILED`). The ~56 rows inside it (X +0.2 to +0.3: a read at layer l weighs entries 1/l,
+so the layer average sits above the typical layer's slope) now enter the fuzzer's null. Swapping only the deviation
+lists between the two branches reproduces 0.104 and 0.221 exactly; every row's X and h is identical. Layer-averaged
+parameter mean squares, the derivation at the measured counts, one-sided bounds, held selections and the port each
+move this run by 0. The band thus absorbs a documented mechanism the gate admits through its allowance: a faithful
+reading of the fuzzer's null as defined (cases passing the repo's gate), wider by 0.03 for every run.
+
+## 2026-11-05 — Under held selections the MoE cases' switching is gone; the routed change is the routed-positions term
+
+Train 11 joined #113's gate to train 10's measurement, which holds top-k selections across the passes before and after
+the measured step (`validate.HeldSelection`). Re-measured (tests/test_routing.py, tests/test_feature_softmax.py,
+`Route` / `FeatureSoftmax` conformance cases; gate seeds and held-out 1000+): no seed re-selects, so #113's
+`SWITCHING` deviation (re-selection jumps of about 2) is never seen; far-seed trimming cuts at most 1 seed of 37-44,
+by under 0.01, on tight spreads, and none at the re-powered counts (route 20, feature softmax 17 seeds, down from 29
+and 35). Route's routed change along experts is train 10's routed-positions reading (`ROUTED_POSITIONS`): Adam +0.26
+(gate and held-out), Muon +0.10; its crossovers raise and lower it, so no side is derived and the deviation stays,
+capped at 0.3 (a tripwire). Feature softmax's routed change is +0.79 (`ROUTED_CHANGE`: the order-statistic factor
+and a rest not derived). Kept and seen: member change on W_down / glu (Muon -0.25 to -0.31), the router's Muon rank
+(+0.26 / +0.28; `read_rank` refuses the MoE block at rank "auto" and reads the router at its full fan-out), ln_f's
+final-gain offset. Granularity Muon's expert changes now pass (W_down -0.19, glu -0.15, gate -0.08; routed -0.51,
+moe and res on the side their derived crossovers lower), so #113's `EXPERT_CHANGE` caps are gone. This supersedes the
+far-seed entry below; whether far-seed trimming and the slow full-mean tier still guard anything is open (todo).
+
+## 2026-11-05 — An exchange tie is split at its midpoint, not by operand spelling
+
+Task 68 review. `contract(u, w)` and `contract(w, u)` derived swapped rules (U n^-1/2 / W n^-3/2 and back): the
+walk over operands ranked an exact exchange. Where every ordering of a tie class is one exact rescaling of the loss,
+the engine now takes the orbit's midpoint (separate q / k in softmax attention: n^-3/4 each, the fused qkv rule;
+deep_alpha_half's QK-norm gains: L^-1/4 each, was 1 / L^-1/2); any other walk-decided or read-count-decided tie is
+stated as a selection. The growing-memory W_v seq^-2 is the desiderata's point (non-laziness or nondegeneracy alone
+excludes the lazy gate); without desiderata the read-count rule picks it and says so.
+
+## 2026-11-05 — Three standard errors from four seed sets is a 94% band
+
+Task 68 review. The slope tests' band 3·s/√k with k = 4 covers about 94%, not 99.7%; two delta-rule detectors
+passed only because of it (power 0.69; a mixer-output offset inside the t-band). Bands are now Student-t at 99.7%
+and every detector asserts power ≥ 0.99 against the competing exponent the derivation predicts for the wrong rule
+(8 seed sets, 16 for SGD's temperature). BatchNorm's one remaining miss is the derived n^-1/2 W₀dh term (offset ratio
+1.92 against 2 at n/4).
+
+## 2026-11-04 — A fused projection's one exponent is maximal only where an exchange reconciles its slices
+
+Task 68 S1. Fused qkv with an output projection is the separate rule's exact gauge image (q, v ×n^-1/4; k, o
+×n^1/4; lr / eps / wd moved by the optimizer's descriptor): fused minus separate, widths 16-128, q -0.250, k +0.250,
+v -0.250 (nulls ≤ 0.11), branch and stream ±0.001. Without o the one exponent starves v: its write is n^-1/4
+(measured -0.251 forward, -0.267 change), and master reported nothing (maximality was certified by one binding
+slice). `parts` now reports a slice below its own maximum (`NotMaximal`). Row-block steps: an own-row step shifts a
+slice by its gradient deficit (SGD measured -1.96 against -2); a damped step's eps is sized at the smallest slice, so
+Adam keeps every slice at the rule (eps at the largest slice measured -1.91 at base eps 10); Muon / Shampoo over
+unequal slices land between g_i/g_D and their own step, set by the dominant slice's gradient spectrum (measured at
+both ends), so they are reported, not derived. Unit rows do not save it: exact polar would hold every slice, but
+fixed-K Newton-Schulz leaves a slice a power of n or L below the others out of its band (mHC's coefficient
+projection, slices L^-2, L^-1, 1 under Muon: bracketed).
+
+## 2026-11-04 — The delta rule's readout-like v is a q↔v gauge point, and its erasure is derived
+
+Task 68 S2. The read is bilinear in (q, v), so W_q·c, W_v/c is exact (every erase / beta / decay / gate
+variant); lint now reports it (`DeltaRule.rescaling`). v forward -0.505, change -0.52 (engine -1/2), mixer change
+-0.08 ± 0.14 (engine 0); a hidden-rule v reads +0.42. Two defects fixed: erasing scans bounded β‖k‖² at init only
+(an unnormalised key grew to ‖k‖² ~ n), and an unnormalised key projected after q and v made the erasure vanish. The
+second was a frozen negative read (a divisor without an exact affine form took the previous solve's value) plus
+unenforced erasure reads; forward divisors are now held at one of their terms and the reads are desiderata, so
+β‖k‖² = Θ(1) at any order and depth (deep key: slope -0.49 ± 0.03, engine -1/2; the order's point -0.99).
+
+## 2026-11-04 — A tied head's n^-1 in the final norm gain is an exact placement
+
+Task 68 S3. With lr / eps / wd moved by each optimizer's descriptor (checked for Adam, Muon, SGD, Lion,
+Shampoo, SOAP, LAMB), the absorbed rule equals the `free=` rule: logits slopes seed-identical, widths 16-128; the
+wrong rule lands ~25 bands out. Lint reports such fixed-multiplier placements as gauges (also SDPA's 1/√d with a
+growing head, T5, Whisper, MoE routed writes). Found: `derive_for` depended on op order (a tied weight maximised at
+whichever use came first; head-first was degenerate). The lexicographic order is now structural
+(`Graph.canonical_ops`: depth from the inputs, then the scale's regime reads and reads with carrier ops contracted,
+then the operand walk, a spelling: a tie it decides is fixed at the mean over the tie's orders where they differ by an
+exact rescaling (q·k, delta-rule q·v: both n^-3/4 init under Adam), else stated, as is a read-count choice between
+points no rescaling relates), so rules are invariant over random topological orders, inserted carriers and swapped
+commutative operands.
+
+## 2026-11-04 — A parameter read through a value map keeps its traced constant
+
+Task 68 S4. A learned log-temperature is correct as written (logits change -0.024 ± 0.034, engine 0). But a
+map f(p) reads p as a power law only with p at its traced constant and an O(1) step, which nothing enforced: a
+(1 + g) residual gain got init L^-1 (executed as 1; measured +0.15 against -1) and frozen-tower CLIP's s got init and
+lr n^1/2. Now σ = 1 and μ ≤ 0 for every value-mapped parameter (-1.01 ± 0.14 after).
+
+## 2026-11-04 — BatchNorm's batch rules hold at leading order in B
+
+Task 68 S5. Per-channel statistics over B·T entries leave the width calculus unchanged (MLP 512-2048 and CNN
+64-256 in band). The SDE rules assume per-example gradients; batch statistics add O(1/B) cross-covariances and an
+O(1/(B·T)) mean bias, so the rules hold at leading order in B: stated (`batch-coupled statistics`, by any op whose
+reduction covers the batch). Found: `module_conformance` probed in eval mode and stepped in train mode (BatchNorm
+measured with running statistics, readout change -0.33 against 0); `GroupNorm(1, C)` failed its graph check.
+## 2026-11-05 — The slow tier gates routed changes' full mean by a bootstrap-t interval
+
+The trimmed gate cannot see a re-selection share that grows (40% of seeds at +2 passes it). The slow tier now gates the
+untrimmed mean of the changes a re-selection reaches (route, feature_softmax, granularity; five per run;
+`validate.full_mean_gate`) two-sided at 0.05 over those checks by a bootstrap-t interval, 50 draws beyond each tail,
+at 268 seeds (its power rule: 214 on route experts / Muon). Bootstrap-t over the percentile interval: at 128 seeds and
+0.05/61 it fired 0.0013 (MoE law) and 0.0007 (Gaussian), the percentile 0.0016 and 0.0009. At 268 seeds, the band's
+two edges together: nominal 0.05, Gaussian 0.056, MoE law 0.046 (3000 runs); 0.05/5 (nominal 0.01), 0.0080 and 0.0096
+(5000 runs); 0.05/61, 0.0007 and 0.0011 (8000 runs). Power at 0.05/5: 40% of seeds at +2 1.00, 20% at +2 0.78, the
+measured share doubled (+0.34, just beyond the allowance) 0.12. The ten routed runs add ~7-24 CPU-minutes.
+
+## 2026-11-05 — Far seeds trimmed where re-selection is stated
+
+Routed-MoE changes are a bulk plus seeds whose step re-selects an expert (slope jump ~2, 15-21% under Muon, more often
+at more members). Their mean needed 70-130 seeds and its t gate fired up to 6x its level on bootstraps of them. Now a
+derivation stating `route.FIXED_SELECTION` (`Stated.far_seeds`) gates the mean of the seeds within 5 robust sd of the
+median (t, h - 1 df) and the untrimmed mean one-sided from below; elsewhere nothing is trimmed. Null centred at the
+bulk, 0.05: Gaussian 0.046-0.056, the measured law (+2 in 17%, -2 in 3%) 0.049-0.055 at 16-48 seeds; at 0.05/61
+0.0007-0.0016 (nominal 0.0008). Power vs ±0.5: ≥ 0.995. Partial-seed mutants at 48 seeds: 40% at +2 fires 0.98 with
+no stated mechanism, passes (0.10, from samples where jumps reach half) with it; 40% at -2 fires 0.99 either way;
+20% at -2 fires 0.31 through the untrimmed gate (0.18 untrimmed). Bootstraps of the measured slopes: 0.045-0.08,
+granularity Muon `moe` / `res` 0.08-0.11 (a re-selection at the threshold). Route now needs 29 seeds, not 96; its
+SWITCHING deviation stays on the routed change only (Adam, experts: +0.29 trimmed), `moe` / `res` / `ln_f` are
+within the allowance once trimmed. Granularity Muon's `moe` and `res` sit at -0.36 to -0.38 without a re-selection,
+beyond the allowance (`EXPERT_CHANGE`); Adam's routed change, -0.38, is restored as a deviation.
+The mean of per-seed log-slopes replaced the log of the seed-mean value on 2026-11-04; Jensen moves it by half the
+log variance's slope. Over the suite's fits (re-selection changes apart) the two differ by 0.001 median, 0.034 at the
+99th percentile; most, hyper_residual depth's `S_pre` gradient (+0.15, 3.4 se) and an L2 case at 3 seeds (+0.32).
+
+## 2026-11-05 — The final gain's gradient mean bends its width slope at B T >= 32, n 32
+
+`depth_read.FINAL_GAIN_MEAN`: its ms ratio to the CLT part, R = B T l^2 (1 - 1/V) / n, is O(1) from B T >= 32 at n 32,
+where the slope bends toward 2x the exponent (`test_final_gain_gradient_mean_bends_its_width_slope`).
+
+## 2026-11-04 — Adam-mini's one-use block step has a closed form; Adafactor's 8-use gap is the draw's too-uniform rows
+
+Both pinned first-step gaps (mlp depth 2, gelu, 32/128/10) are the drawn step's i.i.d. Gaussian entries. Adam-mini
+batch 1: row blocks on G = k delta x^T step sign(delta_i) x sqrt(n) / ||x||, so the gain is |k| ||delta||_1 sqrt(n)
+||x||_2 exactly; the draw read ||delta||_1 / ||delta||_2 on 10 Gaussian entries where the readout's softmax residual
+has E|delta| / rms 0.60, not 0.80. Now a closed form (`step_constants.block_rank_one_step`): held-out seeds 100-169,
+`W_out` 1.26 -> 0.99, `W_h1` 1.21 -> 1.00, `W_in` (lookup columns) 1.01 -> 1.00 (se ≤ 0.023). Adafactor batch 8
+`W_h1`: ||G||_F is right (predicted E||G||^2 within 4%); the gain per ||G||_F is 118 drawn, 97 measured. For K <<
+rows, cols the factored gain is ~ sqrt(mn) rho_r rho_c ||G||_F, rho = E||a|| / sqrt(E||a||^2) of a row's (column's)
+8-use vector: 0.97 each for Gaussian entries, measured 0.89 (signals) and 0.88 (inputs), giving 101 against 97 (4%
+finite size, as the Gaussian draw's 118 against 120). Entry kurtosis alone (5.9, 7.3, Gamma-matched) gives 0.93 and
+0.91; the rest is a scale each row and column shares across uses (fixed weights, gelu's mean), which the law does
+not carry. Stated in `DRAWN_STEP` with its size; the pin stays.
+
+## 2026-11-04 — Most named conformance opt-outs were seed noise
+
+Conformance now gates each slope (the mean per-seed log-slope, paired se) at a named finite-size allowance plus k se
+(k at a run's 0.05 Bonferroni level, `validate.off`) and fails a check whose k se exceeds its allowance. With seeds
+set by that power rule (6-96 instead of 3-4), many hand-named deviations sat within the allowance in every run:
+keymask's first steps, most of attnres's block profile, route's `W_router` entries, sink_softmax `W_out`, hyper_residual's
+head_pre entries. The old seed-mean estimator at the new seeds agrees within 0.03 on each, so seeds, not the estimator,
+removed them. The real ones are one-sided: derived (unattained claims, coherent depth sums, `rank_one_lift` first
+steps: `bounds.py`) or explicit `Deviation`s, open in every run of their case and seen in at least one. Open:
+routed-MoE changes under Muon are too heavy-tailed to power at affordable seeds (~80-150 needed; see 2026-11-05, far
+seeds trimmed where a mechanism is stated). At power-rule seeds
+two first-step gain predictions miss by 20-26% (Adam-mini batch 1 `W_out` 1.26, Adafactor batch 8 `W_h1` 1.20; se ≤
+0.02), which the old 3·se band hid; open (todo, generality audit item 2).
+## 2026-11-04 — Sign after a slow EMA needs lr ∝ K^-1: measured −1.00
+
+The undamped sign step (Lion's) with slow memory, β1 = β2, on a frozen quadratic with force, fixed B along K: the
+loss-optimal lr exponent is −1.002 [−1.081, −0.923] (16 seeds, K0 = 128; `python -m experiments.fuzz.optim cases`). The
+engine's −1 agrees with the unverified p9 Thm 14, a related zero-force tightness statement (`tests/references.py`
+`PRO_ANSWER_CLAIMS`, checked by `tests/test_fuzz_optim.py`). With unequal betas (0.9, 0.99) the residual is still −0.13 at K0 = 1024.
+
+## 2026-11-04 — One-step lr scales as B^((d+1)/2); the engine's slow-memory rule gets it wrong
+
+One step on a frozen quadratic with fixed mean force: η* measures B^1.008 [0.960, 1.056] (SGD), B^0.507 (Adam, Lion)
+and B^0.518 (Muon), as p11 Thm 5.1 (unverified) states for Gaussian noise and an odd update
+homogeneous of degree d: B^((d+1)/2).
+The engine gives B^1/2 (SGD), B^0 (Adam), Undetermined (Lion, Muon). Root cause: the slow branch of `sde.py` lacks the
+joint-scaling check the fixed branch has (finding A3). Inside the weak-force family the engine is right: at K = 1 its
+B^0.500 matches. Reproduce: `python -m experiments.fuzz.optim cases`.
+
+## 2026-11-04 — The theory fuzzer finds two coefficient bugs, an unchecked batch rule and a validator artefact
+
+Random graphs (40 seeds, all primitive kinds, four optimizers, width / depth / seq) and optimizer chains on frozen
+quadratics against the derivation, TP and closed forms (`results/fuzz/REPORT.md`; per-item cases in `docs/todo.md`):
+- A learned position table's gradient is seq^-1, not seq^0; a scalar gain before a norm has a zero gradient.
+- HyperP's sphere step assumes a full-rank gradient it does not state (width^+0.5 at vocab 64).
+- Fixed-memory Lion / Muon measure the (B/D)^½ the engine derives only for fixed-β Adam (open, Q1).
+- `validate.measure` redrew dropout masks after the step (fixed); that explained the dropout seeds' depth-axis
+  `delta` rows. The α = 1 stream `delta` decay along depth (≈ 76 rows, X −0.35…−0.5) persists with and without
+  dropout and is unexplained (todo, Q2's depth question).
+
 ## 2026-11-05 — The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence
 
 Task 71 added a law (m4: E (1/d) Σ x_j⁴ ≤ M N^(4ξ); gmix: Gaussian-scale-mixture entries, E_ρ v² ≤ T N^(2ξ) E_ρ v) and
@@ -19,6 +214,93 @@ zero-init writer is named by the updates it builds. So it cannot generate measur
 every lineage source is in the Lean sources but for zero-init writers (`tests/test_absint_deps.py`). (5) Positions are
 implicit in the IR, so position_reduce's orthogonality still rests on INDEPENDENT_POSITIONS.
 
+## 2026-11-05 — The lag lift moves a crossover as derived; drifting inputs lift the input-set cap; Muon's L_2 can fall below 1
+
+`tests/test_rank_regime_measured.py` (shipped `EngineOptimizer`, float64). Dense W_in under Muon: step-one crossover 64,
+lifted 128 (its 128 input fan caps the lifted R). Training W_in alone, the lines meet at 70 at step 1 and 142 at step 3
+(6-seed probe: 124–147 over steps 2–40); each is accepted against the other at α/18, so the mutant reading step one's
+crossover at step k fails. W_h's real lags lift less than fresh ones: 2.5x, 3.0x, 5.4x, 6.1x at steps 2, 3, 10, 30
+against fresh-lag 2.49, 3.62, 23.6 and stationary 127; the engine's crossings bound them. The location decision
+(delta-method se, bootstrap-calibrated) resolves 2x for Shampoo / SOAP (lines meet at 64.0) and only 4x for Muon / Dual
+(55, 57: the quintic's share ratio, not derived). The input-set cap is exact for fixed inputs (σ_{V+1}/σ_1 ≈ 6e-14 at
+every step); when W_h's inputs tanh(W_in E[tok]) drift because W_in trains, Newton–Schulz lifts the drift directions:
+‖O‖²_F over the frozen-input update ×1.002 at base lr 1e-3, ×1.42 at 2e-2, ×2.96 at 0.1 (48-step horizon, width 4V). The
+engine now marks such caps drifting (`input_set.drifting`, `INPUT_SET_DRIFT`): unknown past step one, exact for lookups
+through parameter-free ops. Muon's partial lift lies in [1, L] for R ≥ 5.9e4 (proved: p(x)/x is non-increasing on [0,
+f^-4(y_f)]), but L_2 < 1 for R ≈ [2.28, 2.38] and [10.4, 11.8] (min 0.880; 0.871 at R = 11, executed): the reading now
+carries the interval [min(1, inf_t L_t), sup_t L_t] (`lag_bounds`) and keeps the most conservative end per side.
+On real gradients Muon's executed Frobenius lift ‖O_3‖²/‖O_1‖² is 1.00–1.17x the fresh-lag L_3 (inputs 512, R = 32,
+widths 420–1680) but grows with width and keeps rising in t (4.2–7.0 at t = 4–6 against an L_t plateau of 3.8–3.9),
+inside `lag_bounds`: the fresh-lag L_t approximates the partial lift and does not bound it.
+
+## 2026-11-04 — The momentum lift of a counted rank is one formula; Muon's grows with the horizon, Shampoo's does not
+
+On fresh orthonormal lags (L R below the fan it meets) every rank-reading transform's step after t steps is Σ_k a_k U_k
+V_kᵀ, so its counted rank is L R with L = Σ_k a_k(t)² / a_0(1)² (`calculus.LAG_LIFT`, `lag_count`).
+`tests/test_lag_count.py` drives the shipped `execute` on Haar-random lags: within 10x the seed spread (1e-14–1e-12;
+observed ≤ 1e-11) plus Shampoo's damping bias; the mutant L = 1 misses by > 100x that. Muon at momentum 0.95 (quintic of
+its filter): L = 6.98 at t = 3, 186.9 stationary at R = 1, 71.4 at R = 2, 127 at R = 64, 30.6 at R = 1024; it grows with
+the horizon until R / (1 − μ) passes a^(2K). Shampoo (h_k w_k^-(e_l+e_r) at refresh steps, a test oracle: its betas are
+base constants): L = (1 − β1)² / ((1 − β2)(1 − β1²/β2)), 1.357 at (0.9, 0.95), constant under joint slow clocks. SOAP
+has no per-lag response as executed: its Adam v stays in pre-refresh coordinates and divides older lags by ~eps
+(1e3–1e6x at step 11). The old "at most 1/(1 − μ)" was wrong (polar Newton–Schulz lifts lags down to a^-K). The reading
+keeps step one's regime and exponents; per axis and side each rank crossover is the more conservative of the step-one
+and lifted readings (the lift can add one: R = 16 under a fan of 64 lifts past it), L read at the base R and
+undetermined along R's own axes; only the outermost transform's declared response lifts (wrappers and grafts other than
+`UnitRMS(by="shape")` none). A counted rank under non-fixed memory (slow or hybrid) is refused in
+`sde.parameter_schedules`: the moving clocks move its lift, which the schedule does not derive; this replaces
+Orthogonal's construction-time refusal. The 3-step network probe (2–2.7 R) sits below the fresh-lag 3.6: real lags share
+directions.
+
+## 2026-11-04 — Muon's rank crossover meets at 55–57, not 64: a readout spike in the gradient, not Marchenko–Pastur
+
+Executed Muon is U p5(S / ‖G‖_F) Vᵀ (observed to 1e-11; eps negligible), so RMS(ΔW) = √(share · min(R, n)) / n with share = mean
+p5(t)²; p5 oscillates in [0.68, 1.20], so the share depends on where the spectrum sits. Measured shares 0.76–0.89 below,
+0.835–0.909 above; lines meet at 54.6 (95% CI 49.6–60.3, dense) and 57.1 (52.1–63.6, vocab). Gaussian factors
+(free-product quadrature / Monte Carlo of the Marchenko–Pastur law, and `step_constants`' ensemble) predict slopes
+−0.519 / −1.076 and a meeting at 70–76: the wrong sign. The backward signals lie in the 7-dim span of the readout (OUT −
+1), so G is a rank-7 spike carrying ~93% of ‖G‖²; its t ≈ 0.26–0.46 straddles p5's peak and concentrates there with n. A
+stated spiked law (no fit) gives meetings at 60.7 / 60.9 and above-side slopes 3–6 SE off: right mechanism, not a gate.
+Shampoo / SOAP execute U Vᵀ (share 1) and meet at 64.0 ± 0.1. Gaps: `step_constants`' gradient law has a flat δ spectrum
+(Muon's step above R 10–30% low) and ignores the input-set cap.
+
+## 2026-11-04 — NorMuon's hidden lr is the full-rank n^-1/2 under the default rank, not Adam's n^-1
+
+With every rank-reading default "full" (task 64), NorMuon (`NORMUON_STEP`, which wrapped `Orthogonal(rank="auto")`) on
+`deep_transformer` with Depth-μP branches derives a hidden lr of L^-1/2 n^-1/2 (master: L^-1/2 n^-1, Adam's, from
+reading the graph's growing use count as a rank below the fans). At rank one it is still Adam's
+(`tests/test_optimizer_references.py`); with declared counts "auto" reads the regime the counts give. The depth part
+(the paper's L^-1/2) is unchanged. AdaMuon's hidden lr is unchanged (n^-1/2): Sign(M) with momentum already read full
+rank.
+
+## 2026-11-04 — The rank regime's crossover is sharp at step one; Shampoo, SOAP and Muon leave it after
+
+`tests/test_rank_regime_measured.py` (shipped `EngineOptimizer`, one step, float64): RMS(ΔW_h)/lr of a hidden matrix
+along width, R = batch × positions = 64 (dense) or a one-hot vocab V = 64 under R = 4096, fits on c/16..c/4 and 4c..16c.
+Predicted −1/2 below, −1 above (the auto reading and its crossover). Shampoo and SOAP: −0.500 / −1.000 to ~1e-3, the
+fitted lines meet at 63.9–64.1 (they execute U Vᵀ, so ‖ΔW/lr‖²_F = min(R, n) exactly: the crossover has constant 1 and
+no width). Muon (= Dual at square fans): −0.48 / −0.47 below, −0.986 / −0.977 above (dense / vocab), lines meeting at 58
+/ 56 (smallest t 28, Bonferroni threshold 3.2): a readout spike, not a flat spectrum (entry below). The vocab case
+confirms the input-set cap: the use count alone predicts full rank at every tested width. Past step one the lag lift
+applies (entry below). Also: the engine reads a graft's action from its direction's structure and rank cap, so Q1#Q2's
+lr holds at any stable rank; at full rank it is outside Qiu et al.'s "lr as Q1" premise
+(`docs/papers/precond_transfer.md` L:428, L:1127) and is the srank undershoot the paper itself predicts (L:1732-1738).
+Its stable-rank appendix [L:1733-1738] reports Adam-grafted Shampoo losing lr transfer as the update's stable rank grows
+in late training: the graft keeps Q1's step size (Frobenius) while its action falls like srank^-1/2. That agrees with
+the engine (action read from Q2's rank, not step size from Q1's); it is not a disagreement, so it is not in
+`KNOWN_DISAGREEMENTS`. A graft's lr is still taken at one rank for all of training, so it transfers only while the
+counted rank stays in the regime derived at the base (`Derivation.crossovers`).
+## 2026-11-04 — Square attention signal checks on hashed seeds: W_k's RMS is high on correlated operands
+
+`step_constants_cases`' 1,800-seed square checks (and the 600-seed selection check) now draw hashed seeds
+(`hashed_seeds`, `SeedSequence` blocks 2 and 3), as the mask file does: consecutive torch seeds understate their SE
+(2026-11-02). Every kernel and coherence check passes with similar slack. The RMS pins, the executed ratio at the pool
+(old -> new, SE 0.02-0.08): T = 8, a recorded deficit pinning every projection, W_q / W_k / W_v 0.799 / 0.980 / 0.853
+-> 0.807 / 0.980 / 0.837; two layers W_q 0.749 -> 0.740. Each moved about one SE: cells at the budget's edge are not
+resolved at 1,800 seeds, so `OPEN_RMS` pins a cell outside the 0.20 budget or within 3 SE of its edge (the budget's
+check would pass a regression of that size there): W_k on two layers 1.147 -> 1.212 and on a lookup 1.157 -> 1.214
+join it, W_q under a random key bias stays pinned (0.796 -> 0.831, 1.3 SE inside the edge), and W_q dense at T = 4
+(0.846, 1.5 SE inside) is newly pinned.
 ## 2026-11-04 — The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share
 
 The abstract interpreter (task 70) reads each tensor's change certificate as a bound on that executed tensor. Two

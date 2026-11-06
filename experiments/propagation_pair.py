@@ -16,7 +16,7 @@ import argparse
 import numpy as np
 
 from tensor_engine import ADAM, SGD, Assumptions, Mono, Propagation
-from tensor_engine.validate import measure
+from tensor_engine.validate import measure, seed_mean
 from tensor_engine.model_zoo import models as M
 
 BASE = {"in": 32, "hidden": 32, "out": 32}
@@ -28,12 +28,12 @@ READINGS = {"derived": None,
 
 def slopes(graph, optimizer, assumptions, seeds: int):
     """The derivation and the measured log-log slope along width of every quantity."""
-    d, _, data = measure(graph, optimizer, "width", RATIOS, BASE, {}, batch=1, seq=1, seeds=seeds,
+    d, _, data, _ = measure(graph, optimizer, "width", RATIOS, BASE, {}, batch=1, seq=1, seeds=seeds,
                          assumptions=assumptions)
     x = np.log(np.array(RATIOS, dtype=float))
     out = {}
     for key in data[RATIOS[0]]:
-        ys = [data[r].get(key) for r in RATIOS]
+        ys = [seed_mean(key[0], data[r][key]) if key in data[r] else None for r in RATIOS]
         if all(y is not None and y > 0 for y in ys):
             out[key] = float(np.polyfit(x, np.log(ys), 1)[0])
     return d, out

@@ -106,6 +106,14 @@ class Contract(Primitive):
     def linear_inputs(self, op):
         return (0, 1)
 
+    def exchangeable_inputs(self, op):
+        """Exchanging the operands transposes the (query, key) pairs: the rules read them alike where the keys and the
+        queries are counted alike."""
+        pairs = op.own_pairs
+        alike = (op.attrs["keys"] == op.attrs["queries"] and "position_count" not in op.attrs
+                 and (pairs is None or pairs.keys == pairs.queries))
+        return (0, 1) if alike else ()
+
     def sum_rule(self, op, d):
         """Trained readings: the inner product over ``over``; backward, a query's gradient over the keys it sees and a
         key's over the queries that see it, as the backward rule reads them."""

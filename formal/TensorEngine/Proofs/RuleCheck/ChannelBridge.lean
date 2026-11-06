@@ -203,7 +203,7 @@ theorem deltaHyp_lerp_sound {op : OpInfo} {σ mu gr : Option Exp} {ctx : Ctx} {q
 
 /-- The linear map's node: its channels from `deltaChannels_linear_sound`. -/
 theorem deltaHyp_linear_sound {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx : Ctx} {q1 : ChangeQ}
-    {rest : List ChangeQ} {qz : ChangeQ} {st : String} {rk : Option Exp} {gs : List Exp} {pg k : Exp}
+    {rest : List ChangeQ} {qz : ChangeQ} {st : String} {rk : Option RankSetting} {gs : List Exp} {pg k : Exp}
     {qmu qG s2 kk Gq P : ℝ → ℝ}
     (hk : op.kind = "linear") (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)

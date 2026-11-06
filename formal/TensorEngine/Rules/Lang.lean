@@ -6,8 +6,8 @@
    outermost), `cat` concatenates, and an absent quantity is the empty list. Effects (`require`, `emit`, `acting`'s
    routing) go through `RuleM` in evaluation order. Only `Mono` evaluation is modelled (the solver's symbolic pass is not:
    a factor that is one of its unknowns, `factorUnknown`, is never true here). `saturate` reads its operand at xs[0] =
-   `ctx.exact` (every Mono caller passes the exact input scale); `Regime.divisor` is Python-only (it marks a regime
-   read as a division, not an exponent).
+   `ctx.exact` (every Mono caller passes the exact input scale); `Regime.divisor` and `Regime.desideratum` are
+   Python-only (they mark a regime read as a division and as a nondegeneracy desideratum, not an exponent).
    The vocabulary (`Var`, `Attr`, `StrVar`, `Flag`) reads `OpInfo`, `ParamScales`, `Ctx` and `Assumptions` as the
    Python resolvers (`rulelang.VARS`, ...) read the op; `tests/test_rulelang.py` checks the two lists agree.
    Lean core only (linked into the `rulecheck` executable). -/
@@ -170,7 +170,10 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
     | 0 => pure env.op.group.toList
     | 1 => pure env.op.support.toList
     | _ => throw "invalid grouped routing"
-  | .rank => do return (← rankOf env.op env.ctx.assumptions).toList
+  | .rank => do match ← rankOf env.op env.ctx.assumptions with    -- a cap; an exact rank only `updateGains` reads
+    | some (.cap R) => return [R]
+    | some (.exact _) => throw "an exact update rank outside updateGains"
+    | none => return []
   | .share => pure (shareOf env.op env.ctx.assumptions).toList
   | .broadcastMean => do return (← broadcastMeanOf env.op env.ctx.assumptions).toList
   | .dominantInputSize => do return [← dominantInputSize env.op]
@@ -295,6 +298,12 @@ def Env.atExact (env : Env) : Env :=
   | some e, _ :: rest => { env with xs := e :: rest }
   | _, _ => env
 
+/-- The parameter's rank setting itself (`rulelang.VARS["rank"]`: a cap or an `ExactRank`), which `updateGains` reads
+    whole; any other rank argument is a cap. -/
+def Expr.readsRank : Expr → Bool
+  | .var .rank => true
+  | _ => false
+
 mutual
 /-- `rulelang.evaluate`: the terms of an expression (their max is its value). -/
 def eval (env : Env) : Expr → RuleM (List Exp)
@@ -383,7 +392,8 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     let fo ← oneTerm (← eval env fo)
     let how ← env.str how
     let positions ← oneTerm (← eval env positions)
-    let rank ← optTerm (← eval env rank)
+    let rank ← if rank.readsRank then rankOf env.op env.ctx.assumptions
+      else do pure ((← optTerm (← eval env rank)).map RankSetting.cap)
     updateGainsPart fi fo how positions rank part
   | .sumGains size how => do sumGains (← oneTerm (← eval env size)) (← env.str how)
   | .propagationGain fi fo share part => do

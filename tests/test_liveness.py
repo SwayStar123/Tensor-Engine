@@ -394,7 +394,7 @@ def case(kind):
 
 
 INEXACT = {"keymask", "spatial_pool", "route", "unrouted", "feature_softmax",    # a top-k, a max: selections by value
-           "stop_gradient", "hyper_residual", "mlp_relu"}               # these use relu: its active set
+           "stop_gradient", "hyper_residual", "mlp_relu", "dropout"}    # these use relu: its active set
 GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     **{f"case_{kind}": case(kind) for kind in conformance_cases()},
     "mlp_gelu": (lambda: models.mlp(act="gelu"), {}),

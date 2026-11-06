@@ -51,19 +51,12 @@ from tensor_engine.validate import measure_signals_batched
 from tests import step_constants_cases
 from tests.step_constants_cases import (ATTENTION_BASE, RMS_MODEL_ERROR, SIGNAL_CASES, SIGNAL_MODEL_ERROR, SKEWED_TARGETS,
                                         _attention_graph, _executed_covariances, _fresh_predictions,
-                                        _pooled_leave_groups_out, _predict_case, _predict_fresh, _query_parts)
+                                        _pooled_leave_groups_out, _predict_case, _predict_fresh, _query_parts,
+                                        hashed_seeds)
 
 SEEDS = 10_000
-
-
-def _seed_block(block):
-    """`SEEDS` torch seeds, hashed (`numpy.random.SeedSequence`): consecutive integer seeds of torch's generator give
-    statistics correlated over thousands of seeds (findings 2026-11-02)."""
-    return tuple(int(seed) for seed in np.random.SeedSequence(block).generate_state(SEEDS, np.uint64))
-
-
-TEST_SEEDS = _seed_block(0)
-CALIBRATION_SEEDS = _seed_block(1)
+TEST_SEEDS = hashed_seeds(SEEDS, 0)
+CALIBRATION_SEEDS = hashed_seeds(SEEDS, 1)
 GROUPS = 500                    # of 20 seeds
 Z = 5.2
 FALSE_FAILURE = norm.sf(Z)      # per check (the Bonferroni limits keep it for the zero parts)

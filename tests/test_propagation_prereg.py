@@ -52,6 +52,12 @@ ROUTER_VANISHES = ("under orthogonalised updates the router's joint rule is not 
                    "where width and the experts grow together, a degenerate read the derivation reports")
 ROUTER_ISSUE = ("degenerate: act {} reads its input {} below its own O(1) scale on the ray experts=1, width=1: the read "
                 "(trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there")
+ROW_BLOCKS = ("a fused mixer's one Muon step over its slices of unequal gradients has no derived share (task 68, "
+              "`parts`): stated, its coefficients unchanged")
+ROW_BLOCK_ISSUE = ("coefficients not derived: {}.fn.weight's one muon step over slices of unequal gradients (getitem_{} "
+                   "L^-2, getitem_{} L^-1, getitem_{} 1): getitem_{} moves by its rule times L^-2 to 1; getitem_{} moves "
+                   "by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), "
+                   "the ratio once a slice falls below its band (not derived)")
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
 ROUTER_GRAD = ("the router backward contraction averages the granularity routes, adding granularity^-1 to its "
                "L^-1 experts^-1/2 gradient")
@@ -147,6 +153,13 @@ def _deepseek_changes(version, optimizer):
                     optimizer)
     for name in collapses:
         changes[("uses", name, "grad")] = ("1", "L^-1", COLLAPSE)
+    if optimizer == "muon":     # the mixers in graph order, with their slices' first getitem
+        mixers = (zip(("csa", "moe1", "hca", "moe2"), (2, 27, 32, 53)) if version == "deepseek_v4"
+                  else zip(("enc.0.attn", "enc.0.moe", "dec.0.attn", "dec.0.moe"), (2, 27, 34, 57)))
+        prefix = "blocks.0." if version == "deepseek_v4" else ""
+        old, new, reason = changes[("issues",)]
+        stated = [ROW_BLOCK_ISSUE.format(f"{prefix}{layer}.hc", i, i + 1, i + 2, i, i + 1) for layer, i in mixers]
+        changes[("issues",)] = (old, new + stated, f"{reason}; {ROW_BLOCKS}")
     return changes
 
 

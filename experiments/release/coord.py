@@ -112,12 +112,10 @@ def conformance_failures(args, widths):
         )
     except Exception as error:  # broad on purpose: any measurement error fails the gate with its cause
         return [f"{type(error).__name__}: {error}"]
-    return [
-        f"{axis}: {check}"
-        for axis, axis_checks in checks.items()
-        for check in axis_checks
-        if check.exceeds(TOLERANCE)
-    ]
+    # the registered |error| <= TOLERANCE on the mean per-seed slope (PROTOCOL 2026-11-05), not `validate.off` (at 3
+    # seeds its k se leaves every check underpowered)
+    return [f"{axis}: {check}" for axis, axis_checks in checks.items() for check in axis_checks
+            if not abs(check.error) <= TOLERANCE]          # a NaN (an undetermined row) fails
 
 
 def gated_positions(cfg, traced):
@@ -290,28 +288,34 @@ def slope_holds(direction, measured, derived, tolerance):
             if direction == crossover.RAISES else abs(error) <= tolerance)
 
 
-def criteria(arm, derivation, widths, rms):
+def criteria(arm, derivation, widths, rms, steps):
     """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
-    (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`) and the measured slope of the seeds' mean
-    RMS over all widths (`validate.compare`; the delta measured is the cumulative change after ``--steps`` steps,
-    compared with the one-step prediction). The crossovers along width that move the row's slope
-    (`Derivation.crossover_reach`, resting on `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``)
-    set its check (`row_law`): none, two-sided within SLOPE_TOLERANCE of e; lowering
-    it, at most SLOPE_TOLERANCE above e and, below, their law fitted (`low_side`) with its leading coefficient
-    significantly positive (`judge`); raising it, the mirror (at least SLOPE_TOLERANCE below e; the law's power is
-    negative). A quantity without a single derived exponent (missing, an Envelope, Undetermined, not finitely
-    evaluable, resting on a rule requirement violated along width, `Derivation.unsound_along`), whose crossovers
-    leave it undetermined (`row_law`), or whose law is unidentifiable, is undetermined: it does not pass, and its
-    measured slope is still reported (None only where the RMS is zero). Rows of a `UNSOUND_REPORTED` arm undetermined
-    only by violated requirements are reported, not gated. Each crossover's own minimum width (`Crossover.min_ratio`
-    at SLOPE_TOLERANCE times ``widths[0]``, the traced base width) is reported, not gated: it bounds nothing about the
-    row. ``passed`` is set by `judge`."""
+    (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by `validate.compare`) and the
+    measured slope of the seeds' mean RMS over all widths (the delta measured is the cumulative change after
+    ``--steps`` steps, compared with the one-step prediction). The crossovers along width that bound a change through
+    ``steps`` steps (`Crossover.applies`) and move the row's slope (`Derivation.crossover_reach`, resting on
+    `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``) set its check (`row_law`): none, two-sided
+    within SLOPE_TOLERANCE of e; lowering it, at most SLOPE_TOLERANCE above e and, below, their law fitted
+    (`low_side`) with its leading coefficient significantly positive (`judge`); raising it, the mirror (at least
+    SLOPE_TOLERANCE below e; the law's power is negative). A quantity without a single derived exponent (missing, an
+    Envelope, Undetermined, not finitely evaluable, resting on a rule requirement violated along width,
+    `Derivation.unsound_along`), measured across a crossover of its exponent (`Derivation.crossed_along`: past a
+    "below" one, the rank reading's, or before an "above" one of alternatives), whose crossovers leave it undetermined
+    (`row_law`), or whose law is unidentifiable, is undetermined: it does not pass, and its measured slope is still
+    reported (None only where the RMS is zero). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
+    requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
+    SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
+    are reported, not gated: they bound nothing about the row. ``passed`` is set by `judge`."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
     reasons, comparable, violations, laws = {}, [], {}, {}
     unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
-    reach = derivation.crossover_reach("width")
+    reach = {key: applying for key, found in derivation.crossover_reach("width").items()
+             if (applying := tuple(r for r in found if r.crossover.applies(steps)))}
+    past = derivation.crossed_along("width", ratios, step=steps)
+    below = {key: tuple(c for c in found if c.holds == "below")
+             for key, found in derivation.crossovers_along("width", step=steps).items()}
     for quantity, name in keys:
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
         unsound = unsound_along_width.get((quantity, name))
@@ -324,13 +328,18 @@ def criteria(arm, derivation, widths, rms):
                                        "measured widths (an unconverged evaluation; see the arm's issues)")
         elif not isinstance(exponent, Mono):
             reasons[quantity, name] = f"the derivation's {quantity} exponent is {exponent}"
+        elif past.get((quantity, name)):
+            reasons[quantity, name] = ("it is measured across a crossover of its exponent: "
+                                       + "; ".join(map(str, past[quantity, name])))
         elif undetermined:
             reasons[quantity, name] = undetermined
         else:
             comparable.append((quantity, name))
     data = {ratio: {key: rms[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}
     checks = {(check.quantity, check.name): check
-              for check in compare(derivation.graph, derivation, "width", ratios, data)} if comparable else {}
+              for check in compare(derivation.graph, derivation, "width", ratios, data, step=steps,
+                                   first_one_use_step=False)        # every step has batch x positions > 1 uses
+              } if comparable else {}
     rows = []
     for key in keys:
         check = checks.get(key)
@@ -340,8 +349,8 @@ def criteria(arm, derivation, widths, rms):
         if reason is None and not math.isfinite(check.engine):
             reason = f"the derived exponent's slope is {check.engine}"
         ys = [mean[width][key] for width in widths]
-        measured = (check.measured if check is not None
-                    else float(np.polyfit(np.log(ratios), np.log(ys), 1)[0]) if all(y > 0 for y in ys) else None)
+        # the slope of the seeds' mean RMS (PROTOCOL 1a.1), not `compare`'s mean of per-seed slopes
+        measured = float(np.polyfit(np.log(ratios), np.log(ys), 1)[0]) if all(y > 0 for y in ys) else None
         direction, power, gaps, _ = laws[key]
         reached = reach.get(key, ())
         fits = [] if reason or direction is None else [
@@ -358,16 +367,18 @@ def criteria(arm, derivation, widths, rms):
             "direction": direction,
             "measured": measured,
             "rms": {str(width): rms[width][key] for width in widths},
-            "crossovers": [f"{r.crossover} ({r.direction})" for r in reached],
-            "stated": [s.name for s in crossover.stated(r.crossover for r in reached)]
+            "crossovers": [f"{r.crossover} ({r.direction})" for r in reached] + [str(c) for c in below.get(key, ())],
+            "stated": [s.name for s in crossover.stated([r.crossover for r in reached] + list(below.get(key, ())))]
                       + ([crossover.CROSSOVER_PROBE.name] if reached else []),
             "local_min_widths": [None if (low := r.crossover.min_ratio(SLOPE_TOLERANCE)) is None else low * widths[0]
                                  for r in reached],
+            "local_max_widths": [None if (high := c.max_ratio()) is None else high * widths[0]
+                                 for c in below.get(key, ())],
             "low_side": [] if reason else fits,
             "violations": violations.get(key, []),
             "undetermined": reason,
             "reported": arm in UNSOUND_REPORTED and key in violations,
-            "slope_holds": reason is None and slope_holds(direction, check.measured, check.engine, SLOPE_TOLERANCE),
+            "slope_holds": reason is None and slope_holds(direction, measured, check.engine, SLOPE_TOLERANCE),
         })
     return rows
 
@@ -459,7 +470,7 @@ def main():
                 samples.append(measure(model, groups, tokens, args.steps, traced.stacks, positions))
                 del model, groups    # freed before the next seed's build: one model in memory at a time
             rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
-        rows += criteria(arm, derivation, widths, rms)
+        rows += criteria(arm, derivation, widths, rms, args.steps)
     judge(rows)
     failures = None if args.pilot else conformance_failures(args, widths)    # None: not run
     for failure in failures or []:

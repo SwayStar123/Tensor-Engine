@@ -18,7 +18,7 @@ def positions (q : Rat) : Exp := [("positions", q)]
 
 /-- The default assumptions with update structures `st` (default `ua`) and caps `ranks` (init coherence resolved: no
     weight reuse). -/
-def assume (ua : String) (st : List (String × String)) (ranks : List (String × Exp) := []) : Assumptions :=
+def assume (ua : String) (st : List (String × String)) (ranks : List (String × RankSetting) := []) : Assumptions :=
   { updateAlignment := ua, structures := st, updateRanks := ranks, initCoherent := some [] }
 
 /-- A linear op `name` (fan in `fi`, fan out `fo`) reading tensor `i`: init scale `sigma`, step (and grown part)
@@ -70,9 +70,9 @@ def structures : List (String × String) :=
   [("W_in", "flat"), ("b_in", "sign"), ("W_h1", "flat"), ("b_h1", "sign"), ("W_out", "flat"), ("b_out", "sign")]
 
 /-- The rank caps: none, or R on every matrix. -/
-def ranks : Option Exp → List (String × Exp)
+def ranks : Option Exp → List (String × RankSetting)
   | none => []
-  | some R => [("W_in", R), ("W_h1", R), ("W_out", R)]
+  | some R => [("W_in", .cap R), ("W_h1", .cap R), ("W_out", .cap R)]
 
 /-- The network with rank cap `rk` and the hidden matrix's step `muH`. Tensors: 0 the input x, then W_in, b_in, h0,
     W_h1, b_h1, h1, W_out, b_out. -/

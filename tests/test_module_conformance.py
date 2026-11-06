@@ -9,18 +9,25 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, Mono, derive, parameterize
+from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, _symbolic_trace, multiplier, trace
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, VALUE_SHARED,
                                            matmul, sdpa, usable_roles)
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _aggregate,
-                                    _change, _ModuleRecorder, _module_measure, _node_positions, _rms,
-                                    expected_quantities, measured, module_conformance)
+from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _change,
+                                    _ModuleRecorder, _module_measure, _node_positions, _rms, expected_quantities, fired,
+                                    measured, module_conformance, off)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
+
+
+# Finite-size allowance (`validate.off`) of these tiny modules: widths 16-128, a few channels or two blocks, where
+# subleading 1/sqrt(n) terms bend the fitted slope.
+MODULE_SIZES = 0.4
+# Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule).
+MODULE_SEEDS = 8
 
 
 class BiaslessMLP(nn.Module):
@@ -102,10 +109,35 @@ def test_graph_measurement_steps_at_the_given_betas(monkeypatch):
 @pytest.mark.slow
 def test_user_module_conformance_small_frontend_model():
     traced, derivation, rules = _case()
-    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=8)
+    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=MODULE_SEEDS)
     assert checks["width"]
     assert expected_quantities(traced.graph) <= measured(checks["width"])
-    assert not [str(check) for check in checks["width"] if check.exceeds(0.4)]
+    assert off(checks["width"], MODULE_SIZES) == []
+
+
+class AffineMLP(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.norm, self.down = nn.Linear(16, width), nn.LayerNorm(width), nn.Linear(width, 8)
+
+    def forward(self, x):
+        return self.down(self.norm(self.up(x)))
+
+
+def test_module_lowering_internals_are_listed_unobservable():
+    """A module lowered to several ops (a biased Linear, an affine LayerNorm) is observed at its output only: the
+    intermediates fail explicitly, or are listed with ``allow_unobservable``, and everything else is measured."""
+    traced = trace(AffineMLP, EXAMPLE, (16, 32), {"x": "BF"})
+    derivation = derive(traced.graph)
+    rules = parameterize(derivation, ADAM)
+    with pytest.raises(UnsupportedMeasurementError, match="up.weight"):
+        module_conformance(AffineMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=1)
+    result = module_conformance(AffineMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=1, allow_unobservable=True)
+    hidden = {(u.quantity, u.name) for u in result.unobservable}
+    assert hidden == {(q, name) for q in ("forward", "grad", "delta") for name in ("up.weight", "norm.weight",
+                                                                                  "down.weight")}
+    assert {u.reason for u in result.unobservable if u.name == "up.weight"} == {"internal to the lowering of up"}
+    assert expected_quantities(traced.graph) - hidden <= measured(result["width"])
 
 
 @pytest.mark.slow
@@ -274,11 +306,11 @@ def _assert_internals_measured_and_conform(traced, result, names):
     assert not [name for name in names if name in traced.unobservable]
     checks = measured(result["width"])
     assert {(q, name) for q in ("forward", "grad", "delta") for name in names} <= checks
-    assert not [str(c) for c in result["width"] if c.name in names and c.exceeds(0.4)]
+    assert off([c for c in result["width"] if c.name in names], MODULE_SIZES) == []
 
 
 def test_the_internals_of_a_fused_gqa_attention_are_measured_by_a_reference_path_and_conform():
-    traced, result = _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
+    traced, result = _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=MODULE_SEEDS)
     names = [SDPA + part for part in ("scores", "probs", "key_shared", "value_shared")]
     assert {name: traced.internal_nodes[name][1] for name in names} == {
         SDPA + "scores": SCORES, SDPA + "probs": PROBS, SDPA + "key_shared": KEY_SHARED,
@@ -301,7 +333,7 @@ class SharedHeadsMatmulAttention(SharedHeadsAttention):
 
 
 def test_the_broadcast_operands_of_a_matmul_attention_are_measured_by_a_reference_path_and_conform():
-    traced, result = _conformance(SharedHeadsMatmulAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
+    traced, result = _conformance(SharedHeadsMatmulAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=MODULE_SEEDS)
     names = ["matmul_key_shared", "matmul_1_value_shared"]
     assert {name: traced.internal_nodes[name][1] for name in names} == dict.fromkeys(names, OPERAND_SHARED)
     _assert_internals_measured_and_conform(traced, result, names)
@@ -438,7 +470,7 @@ def test_the_recorded_roles_are_the_attention_tensors_of_the_engine_graph(cls, s
 
 
 def test_a_fixed_window_mask_of_a_fused_sdpa_is_measured_and_conforms():
-    traced, result = _conformance(WindowAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
+    traced, result = _conformance(WindowAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=MODULE_SEEDS)
     names = [SDPA + part for part in ("scores", "mask", "probs", "key_shared", "value_shared")]
     assert [traced.internal_nodes[name][1] for name in names] == [SCORES, MASKED, PROBS, KEY_SHARED, VALUE_SHARED]
     _assert_internals_measured_and_conform(traced, result, names)
@@ -463,7 +495,7 @@ def test_a_module_attribute_named_like_a_reference_op_has_no_reference_path():
     assert traced.internal_nodes == {}
     assert {traced.unobservable["forward", "matmul_scores"], traced.unobservable["forward", "matmul_probs"]} == {
         "internal to the fused attention matmul"}
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)     # its sliced projection's row-block step is the optimizer's
     with pytest.raises(UnsupportedMeasurementError, match="module measurement missing"):    # not a TypeError
         module_conformance(MatmulNamedAttention, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                            seeds=1)
@@ -508,10 +540,9 @@ def _projection_values(cls, name):
 
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
-    values = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM, "width",
-                             (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1, steps=1,
-                             device="cpu", stack_sizes={})
-    values = {ratio: {key: _aggregate(key, v) for key, v in per_seed.items()} for ratio, per_seed in values.items()}
+    values, _ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
+                                steps=1, device="cpu", stack_sizes={})
     return traced, values, [captured[i:i + 3] for i in range(0, len(captured), 3)]    # per width: probe, step, after
 
 
@@ -526,7 +557,7 @@ def test_aliased_layout_steps_measure_the_values_of_the_tensor_they_hold():
             for quantity in ("forward", "grad", "delta")}
         for (quantity, name), value in measured_values.items():
             if "_key_" in name and not (quantity == "grad" and name.endswith("_shared")):    # a copy's gradient is its own
-                assert value == pytest.approx(expected[quantity], rel=1e-5)
+                assert value == pytest.approx((expected[quantity],), rel=1e-5)     # one seed
 
 
 class ShiftedActivation(nn.Module):
@@ -547,10 +578,9 @@ def test_an_offset_step_is_measured_through_its_node_by_change_and_gradient_but_
     assert traced.layout_nodes == {shifted: "up"}
     assert {key for key in traced.unobservable if key[1] == shifted} == {("forward", shifted)}
     derivation = derive(traced.graph)
-    values = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                             "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
-                             steps=1, device="cpu", stack_sizes={})
-    values = {ratio: {key: _aggregate(key, v) for key, v in per_seed.items()} for ratio, per_seed in values.items()}
+    values, _ = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
+                                steps=1, device="cpu", stack_sizes={})
     held = next(name for name, node in traced.tensor_nodes.items() if node == "up")
     for measured_values in values.values():
         assert ("forward", shifted) not in measured_values
@@ -586,7 +616,7 @@ def test_a_layout_tensor_of_a_node_with_two_consumers_has_no_measured_gradient(c
         assert (("grad", name) in traced.unobservable) == hidden
         for (probe, _, _), measured_values in zip(passes, values.values()):
             assert (("grad", name) in measured_values) != hidden
-            assert measured_values["forward", name] == pytest.approx(_rms([probe]), rel=1e-5)
+            assert measured_values["forward", name] == pytest.approx((_rms([probe]),), rel=1e-5)     # one seed
     assert ("grad", SDPA + "value_canonical") not in traced.unobservable
 
 
@@ -779,7 +809,7 @@ def test_coord_check_cli_smoke(monkeypatch, capsys):
     monkeypatch.setitem(cli.PROBES, "mlp", type("Spec", (), {
         "build": staticmethod(BiaslessMLP), "example": staticmethod(EXAMPLE), "layouts": {"x": "BF"}})())
     monkeypatch.setattr("sys.argv", ["coord_check_frontend", "--arch", "mlp",
-                                    "--widths", "7,29,56", "--seeds", "1", "--device", "cpu"])
+                                    "--widths", "7,29,56", "--seeds", str(MODULE_SEEDS), "--device", "cpu"])
     cli.main()
     output = capsys.readouterr().out
     assert "PASS: all 0 checks" not in output
@@ -796,8 +826,8 @@ def test_user_module_conformance_sets_and_restores_marker_factors():
     changed = replace(derivation, factors={"branch": Mono.of(width=1)})
     _MULTIPLIERS["branch"] = 17
     checks = module_conformance(MarkedMLP, EXAMPLE, traced, changed,
-                                parameterize(derivation, ADAM), ADAM, seeds=1)
-    assert any(check.exceeds(0.4) for check in checks["width"])
+                                parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS)
+    assert fired(checks["width"], MODULE_SIZES)
     assert _MULTIPLIERS["branch"] == 17
     _MULTIPLIERS.clear()
 
@@ -818,8 +848,8 @@ def test_user_module_conformance_detects_wrong_initialization():
     traced, derivation, rules = _case()
     wrong = dict(rules)
     wrong["up.weight"] = replace(wrong["up.weight"], init_std=wrong["up.weight"].init_std + Mono.of(width=1))
-    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM, seeds=8)
-    assert any(check.exceeds(0.4) for check in checks["width"])
+    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM, seeds=MODULE_SEEDS)
+    assert fired(checks["width"], MODULE_SIZES)
 
 
 @pytest.mark.slow
@@ -828,16 +858,16 @@ def test_user_module_conformance_detects_wrong_width_update_exponent():
     wrong = {name: replace(rule, lr=rule.lr + Mono.of(width=1))
              if name == "up.weight" else rule for name, rule in wrong.items()}
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM,
-                                ratios=(4, 8, 16), seeds=8)
-    assert any(check.quantity == "delta" and check.exceeds(0.4) for check in checks["width"])
+                                ratios=(4, 8, 16), seeds=MODULE_SEEDS)
+    assert any(f.startswith("delta ") for f in fired(checks["width"], MODULE_SIZES))
 
 
 @pytest.mark.slow
 def test_user_module_conformance_multiple_steps_and_explicit_cpu():
     traced, derivation, rules = _case()
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM,
-                                seeds=3, steps=2, device="cpu")
-    assert checks["width"] and not [c for c in checks["width"] if c.exceeds(0.4)]
+                                seeds=MODULE_SEEDS, steps=2, device="cpu")
+    assert checks["width"] and off(checks["width"], MODULE_SIZES) == []
 
 
 def test_keyword_width_build_convention_is_preserved():
@@ -883,8 +913,8 @@ def test_user_module_conformance_handles_dropout_with_eval_probes():
     traced = trace(DropoutMLP, EXAMPLE, (16, 32), {"x": "BF"})
     derivation = derive(traced.graph)
     checks = module_conformance(DropoutMLP, EXAMPLE, traced, derivation,
-                                parameterize(derivation, ADAM), ADAM, seeds=3, steps=2)
-    assert checks["width"] and not [c for c in checks["width"] if c.exceeds(0.4)]
+                                parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS, steps=2)
+    assert checks["width"] and off(checks["width"], MODULE_SIZES) == []
 
 
 @pytest.mark.parametrize("groups", [2, "depthwise"])
@@ -902,9 +932,9 @@ def test_user_module_conformance_covers_grouped_convolution(groups):
     traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"})
     derivation = derive(traced.graph)
     checks = module_conformance(GroupedConv, example, traced, derivation,
-                                parameterize(derivation, ADAM), ADAM, seeds=3)
+                                parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS)
     assert expected_quantities(traced.graph) <= measured(checks["width"])
-    assert not [check for check in checks["width"] if check.exceeds(0.4)]
+    assert off(checks["width"], MODULE_SIZES) == []
 
 
 class ReluBlock(nn.Module):
@@ -957,14 +987,14 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     checks = module_conformance(ReluStack, example, traced, derivation, rules, ADAM,
-                                ratios=(4, 8, 16), seeds=8)
+                                ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
-    assert not [check for check in checks["depth"] if check.exceeds(0.4)]
+    assert off(checks["depth"], MODULE_SIZES) == []
     wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-0.5))
              if name.endswith("proj.weight") else rule for name, rule in rules.items()}
     wrong_checks = module_conformance(ReluStack, example, traced, derivation, wrong, ADAM,
-                                      ratios=(4, 8, 16), seeds=8)
-    assert any(check.quantity == "delta" and check.exceeds(0.4) for check in wrong_checks["depth"])
+                                      ratios=(4, 8, 16), seeds=MODULE_SEEDS)
+    assert any(f.startswith("delta ") for f in fired(wrong_checks["depth"], MODULE_SIZES))
 
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups():
@@ -1037,7 +1067,7 @@ def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_block
     checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
                                 ratios={"depth": (2, 4, 8)}, seeds=8)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
-    assert not [str(check) for check in checks["depth"] if check.exceeds(0.4)]
+    assert off(checks["depth"], MODULE_SIZES) == []
 
 
 def test_module_conformance_refuses_a_one_block_stack_base():
@@ -1104,11 +1134,12 @@ def test_module_conformance_measures_the_change_of_window_and_top_k_masked_score
     traced = trace(WindowAndTopKAttention, example, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
     checks = module_conformance(WindowAndTopKAttention, example, traced, derivation, parameterize(derivation, ADAM),
-                                ADAM, seeds=1)
+                                ADAM, seeds=MODULE_SEEDS)
     masked = {op.output.name for op in traced.graph.ops if op.kind == "keymask"}
     assert len(masked) == 2
     deltas = [check for check in checks["width"] if check.quantity == "delta" and check.name in masked]
     assert len(deltas) == 2
-    # the slope of the RMS change over the visible entries is the engine's exponent (0), within the gate's tolerance;
+    # the slope of the RMS change over the visible entries is the engine's exponent (0), within the gate's allowance;
     # a change that is zero (or NaN) has no finite slope
-    assert all(math.isfinite(check.measured) and not check.exceeds(0.4) for check in deltas), [str(c) for c in deltas]
+    assert all(math.isfinite(check.measured) for check in deltas), [str(c) for c in deltas]
+    assert off(deltas, MODULE_SIZES) == []

@@ -273,11 +273,11 @@ class AdamRunning:
             self.top, self.m, self.v = e, torch.zeros_like(g), torch.zeros_like(g)
         if self.top is None:
             return None
-        self.m = self.m * b1
-        self.v = self.v * b2
+        self.m.mul_(b1)             # in place: the EMAs are this object's own
+        self.v.mul_(b2)
         if e == self.top:
-            self.m = self.m + (1 - b1) * g
-            self.v = self.v + (1 - b2) * g * g
+            self.m.add_((1 - b1) * g)
+            self.v.add_((1 - b2) * g * g)
         m_hat, v_hat = self.m / (1 - b1 ** self.t), self.v / (1 - b2 ** self.t)
         eps = self.eps
         if eps is not None and eps.exp > self.top:
@@ -288,9 +288,8 @@ class AdamRunning:
                 j += 1
             return step
         eps_c = eps.coef if eps is not None and eps.exp == self.top else 0.0
-        den = v_hat.sqrt() + eps_c
-        return {Fraction(0): torch.where(den > 0, m_hat / torch.where(den > 0, den, torch.ones_like(den)),
-                                         torch.zeros_like(den))}
+        den = v_hat.sqrt_().add_(eps_c)
+        return {Fraction(0): torch.where(den > 0, m_hat.div_(den), 0.0)}
 
 
 def _add_into(total: dict, step: dict | None, scale: float) -> None:

@@ -7,7 +7,7 @@
     python -m experiments.hf_transfer run --model vit --diagnostic --data <cifar> --out results/hf_transfer_diag
     python -m experiments.hf_transfer analyze --diagnostic --compare results/hf_transfer_matched
 
-The engine arm uses only the public API (`trace`, `derive`, `parameterize`, `Traced.init_`, `apply_multipliers`,
+The engine arm uses only the public API (`trace`, `derive_for`, `parameterize`, `Traced.init_`, `apply_multipliers`,
 `param_groups`); per-role lr multipliers also use the release experiment's graph-derived `engine_roles`.
 Everything the schedule decides is a pure function of the run files, so a sweep resumes and the analysis recomputes
 every grid centre.
@@ -17,7 +17,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import hashlib
-import importlib.metadata
+import importlib
 import json
 import math
 import multiprocessing
@@ -34,12 +34,13 @@ from typing import NamedTuple
 import numpy as np
 import torch
 import torch.nn.functional as F
+from packaging.version import Version
 from torch import nn
 
 import tensor_engine
 from experiments.tinystories import path as default_shard
 from experiments.tinystories import splits, windows
-from tensor_engine import ADAM, Undetermined, derive, format_table, parameterize, trace
+from tensor_engine import ADAM, Undetermined, derive_for, format_table, parameterize, trace
 
 MODELS = ("llama", "vit")
 ARMS = {"W": ("sp", "mup", "engine"), "L": ("sp", "engine")}
@@ -547,7 +548,7 @@ def engine(model: str, p: Protocol):
     else:
         traced = trace(lambda width, depth: build_vit(width, depth, p), lambda m: (torch.randn(2, 3, IMAGE, IMAGE),),
                        None, {"image": "BCHW"}, axes={"width": widths, "depth": (1, 2)})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     rules = derived_rules(derivation, ADAM)
     check_adamw_executable(rules)
     return traced, derivation, rules
@@ -770,11 +771,12 @@ def read_protocol(out: Path, protocol: type = Protocol):
 
 
 def provenance(model: str, source) -> dict:
-    """What a model's runs depend on beyond the protocol: module constants, data source path, library versions."""
+    """What a model's runs depend on beyond the protocol: module constants, data source path, library versions (the
+    runtime ``__version__``, PEP 440-normalised; its local label, e.g. ``+cu130``, names the build and is kept)."""
     constants = {"BETAS": BETAS, "EPS": EPS, "WEIGHT_DECAY": WEIGHT_DECAY, "CLIP": CLIP, "WARMUP": WARMUP,
                  "FLOOR": FLOOR, "LOG2_STEP": LOG2_STEP, "VAL_SEED": VAL_SEED, "TEST_SEED": TEST_SEED,
                  "SPLIT_SEED": SPLIT_SEED, "EVAL_CHUNK": EVAL_CHUNK}
-    versions = {name: importlib.metadata.version(name) for name in ("torch", LIBRARY[model])}
+    versions = {name: str(Version(importlib.import_module(name).__version__)) for name in ("torch", LIBRARY[model])}
     data = str(Path(source or default_shard()))
     return json.loads(json.dumps({"constants": constants, "data": data, "versions": versions}))
 
