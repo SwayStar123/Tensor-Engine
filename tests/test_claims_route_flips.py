@@ -1,0 +1,188 @@
+"""Area RouteFlips: the claims in tensor_engine/claims/route_flips.py, on the shipped `torch_ops.route` (exp scores,
+normalised, float64, so it is the restricted softmax gate over the selection).
+
+(a) names, Lean templates and prose;
+(b) `route_change_split`: the exact split of a step's change, the held-part bound, the flip-part bound with its tight
+    case, the boundary jump and weight bounds, and the single-swap formula;
+(c) `route_flip_probability`: the flip event as a pair condition and its margin consequence;
+(d) `route_flip_rms`: on a token sample, the flip RMS is exactly sqrt(flip fraction x mean conditional energy).
+"""
+from __future__ import annotations
+
+import pytest
+import torch
+
+from tensor_engine import torch_ops
+from tensor_engine.claims.route_flips import (AREA, CLAIMS, ROUTE_CHANGE_SPLIT, ROUTE_FLIP_PROBABILITY,
+                                              ROUTE_FLIP_RMS)
+
+DT = torch.float64
+
+
+def routed(s, F, members):
+    """The executed route on exp s, normalised, with the selection forced to `members`."""
+    index = torch.tensor(sorted(members), dtype=torch.long)
+    return torch_ops.route(torch.exp(s), F, len(members), normalize=True, index=index)
+
+
+def top(s, k):
+    return sorted(s.topk(k).indices.tolist())
+
+
+def gate(s, members):
+    w = torch.exp(s[members])
+    return w / w.sum()
+
+
+def norm(x):
+    return float(torch.linalg.vector_norm(x))
+
+
+def diameter(F):
+    return max(norm(a - b) for a in F for b in F)
+
+
+def case(seed, n=7, d=4, k=3, step=0.8):
+    g = torch.Generator().manual_seed(seed)
+    s, u = torch.randn(n, generator=g, dtype=DT), step * torch.randn(n, generator=g, dtype=DT)
+    F = torch.randn(n, d, generator=g, dtype=DT)
+    F2 = F + 0.3 * torch.randn(n, d, generator=g, dtype=DT)
+    return s, u, F, F2, k
+
+
+# ----- (a) names, templates, prose -----------------------------------------------------------------------------------
+
+def test_area_and_claim_names():
+    assert AREA == "RouteFlips"
+    assert [c.name for c in CLAIMS] == ["route_change_split", "route_flip_rms", "route_flip_probability"]
+    assert all(not c.terms and not c.facts for c in CLAIMS)
+
+
+def test_lean_templates_fill_and_name_the_executed_op():
+    for claim in CLAIMS:
+        assert "{c" not in claim._fill(claim.lean_identity)
+        assert f"def {claim.name}_identity : Prop" in claim.lean()
+        assert claim.lean().count("(") == claim.lean().count(")")
+    assert "Ops.route (fun e => Real.exp (s e)) v k true scale none c" in ROUTE_CHANGE_SPLIT.lean()
+    assert "RouteFlips.TopK k (Ops.routeSel" in ROUTE_CHANGE_SPLIT.lean()
+
+
+def test_prose_says_what_is_not_proved_and_that_no_rule_counts_flips():
+    for claim in CLAIMS:
+        assert "No rule counts flips yet" in claim.statement and "route.FIXED_SELECTION" in claim.used_by
+    assert "NOT proved" in ROUTE_FLIP_RMS.statement and "NOT proved" in ROUTE_FLIP_PROBABILITY.statement
+    assert "Gaussian scores" in ROUTE_FLIP_PROBABILITY.statement
+
+
+# ----- (b) the change split --------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("seed", range(20))
+def test_change_splits_exactly_and_the_executed_route_selects_the_top_k(seed):
+    s, u, F, F2, k = case(seed)
+    old = torch_ops.route(torch.exp(s), F, k, normalize=True)
+    new = torch_ops.route(torch.exp(s + u), F2, k, normalize=True)
+    A, B = top(s, k), top(s + u, k)
+    assert torch.allclose(old, routed(s, F, A), rtol=1e-14, atol=1e-15)       # the executed selection is top-k of s
+    smooth, flip = routed(s + u, F2, A) - old, routed(s + u, F2, B) - routed(s + u, F2, A)
+    assert torch.allclose(smooth + flip, new - old, rtol=1e-12, atol=1e-13)
+    assert (A == B) == (norm(flip) == 0.0)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_held_part_bound(seed):
+    s, u, F, F2, k = case(seed)
+    A = top(s, k)
+    smooth = routed(s + u, F2, A) - routed(s, F, A)
+    delta, D = max(norm(a - b) for a, b in zip(F2, F)), diameter(F)
+    assert norm(smooth) <= delta + D / 4 * float(u[A].max() - u[A].min()) + 1e-12
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_flip_part_is_at_most_diameter_times_entering_gate_mass(seed):
+    s, u, F, F2, k = case(seed, step=1.5)
+    A, B = top(s, k), top(s + u, k)
+    s2 = s + u
+    flip = routed(s2, F2, B) - routed(s2, F2, A)
+    mass = float(gate(s2, B)[[i for i, e in enumerate(B) if e not in A]].sum())
+    D = diameter(F2)
+    assert norm(flip) <= D * mass + 1e-12
+    assert norm(flip) <= (0.0 if A == B else D) + 1e-12
+
+
+def test_flip_bound_is_tight_for_two_experts_top_one():
+    s2 = torch.tensor([0.0, 1.0], dtype=DT)
+    F2 = torch.tensor([[1.0, 2.0], [-2.0, 6.0]], dtype=DT)
+    flip = routed(s2, F2, [1]) - routed(s2, F2, [0])
+    assert norm(flip) == pytest.approx(diameter(F2) * 1.0, rel=1e-14)
+    assert torch.allclose(flip, F2[1] - F2[0], rtol=1e-14)               # k = 1: the full expert difference
+
+
+@pytest.mark.parametrize("seed", range(20))
+@pytest.mark.parametrize("k", [1, 2, 4])
+def test_boundary_jump_and_weight_bounds(seed, k):
+    g = torch.Generator().manual_seed(seed)
+    n, d, z = 8, 3, 0.4
+    common, a, b = list(range(k - 1)), k - 1, k
+    s = torch.randn(n, generator=g, dtype=DT).abs() + z + 0.05            # common scores above z
+    s[a] = s[b] = z                                                        # the tie at the cutoff
+    F = torch.randn(n, d, generator=g, dtype=DT)
+    jump = routed(s, F, common + [b]) - routed(s, F, common + [a])
+    ez = torch.exp(torch.tensor(z, dtype=DT))
+    w = float(ez / (torch.exp(s[common]).sum() + ez))
+    assert torch.allclose(jump, w * (F[b] - F[a]), rtol=1e-12, atol=1e-14)
+    assert 0 < w <= 1 / k + 1e-15
+    B0 = float(s[common].max() - z) if common else 0.0
+    assert w >= float(torch.exp(torch.tensor(-B0, dtype=DT))) / k * (1 - 1e-14)
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_single_swap_formula(seed):
+    g = torch.Generator().manual_seed(seed)
+    s, F = torch.randn(9, generator=g, dtype=DT), torch.randn(9, 4, generator=g, dtype=DT)
+    C, a, b = [0, 1, 2], 5, 7
+    Z = torch.exp(s[C]).sum()
+    Fbar = (torch.exp(s[C])[:, None] * F[C]).sum(0) / Z
+
+    def weight(x):
+        return torch.exp(s[x]) / (Z + torch.exp(s[x]))
+    want = weight(b) * (F[b] - Fbar) - weight(a) * (F[a] - Fbar)
+    assert torch.allclose(routed(s, F, C + [b]) - routed(s, F, C + [a]), want, rtol=1e-12, atol=1e-14)
+
+
+# ----- (c) the flip event and its margin ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("seed", range(100))
+def test_flip_iff_a_pair_crosses_and_the_gap_is_below_twice_the_update(seed):
+    s, u, _, _, k = case(seed, step=1.0)
+    A, B = top(s, k), top(s + u, k)
+    out = [j for j in range(len(s)) if j not in A]
+    crossing = any(float(s[i] - s[j]) < float(u[j] - u[i]) for i in A for j in out)
+    assert (A != B) == crossing
+    M = float(u.abs().max())
+    if A != B:
+        assert min(float(s[i] - s[j]) for i in A for j in out) < 2 * M       # the cutoff gap G
+    assert all(float(u[j] - u[i]) <= 2 * M for i in range(len(s)) for j in range(len(s)))
+
+
+# ----- (d) the flip RMS on a token sample ----------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("seed", range(5))
+def test_flip_rms_is_sqrt_of_flip_fraction_times_conditional_energy(seed):
+    g = torch.Generator().manual_seed(seed)
+    T, n, d, k = 4000, 8, 5, 3
+    s = torch.randn(T, n, generator=g, dtype=DT)
+    s2 = s + 0.15 * torch.randn(T, n, generator=g, dtype=DT)
+    F2 = torch.randn(T, n, d, generator=g, dtype=DT)
+    old_idx, new_idx = s.topk(k, -1).indices.sort(-1).values, s2.topk(k, -1).indices.sort(-1).values
+    j = (torch_ops.route(torch.exp(s2), F2, k, normalize=True, index=new_idx)
+         - torch_ops.route(torch.exp(s2), F2, k, normalize=True, index=old_idx))
+    size = torch.linalg.vector_norm(j, dim=-1)
+    flip = (old_idx != new_idx).any(-1)
+    assert 0 < int(flip.sum()) < T
+    assert torch.all(size[~flip] == 0) and torch.all(size[flip] > 0)
+    p_hat = float(flip.double().mean())
+    energy = float((size[flip] ** 2).mean())                                 # conditional jump energy
+    rms = float((size ** 2).mean().sqrt())
+    assert rms == pytest.approx((p_hat * energy) ** 0.5, rel=1e-12)
+    lo, hi = float(size[flip].min()), float(size[flip].max())                # token bounds
+    assert lo * p_hat ** 0.5 <= rms * (1 + 1e-12) and rms <= hi * p_hat ** 0.5 * (1 + 1e-12)

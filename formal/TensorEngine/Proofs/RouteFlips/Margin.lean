@@ -2,10 +2,12 @@ import Mathlib.MeasureTheory.Measure.Typeclasses.Finite
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 
 /-!
-The requested order-statistic and Gaussian development is not completed here.  This module proves
-Theorem 7 in an event-level form: `smallGap x` is the event `G(s) ≤ τx`, and the conditional
-hypothesis is faithfully represented by the equivalent joint-probability lower bound.  Keeping the
-events abstract avoids adding measurability assumptions unrelated to the exponent argument.
+# Event-level flip-probability bound
+
+`smallGap x` is an abstract event (intended: the cutoff gap is at most `τ x`); no measurability or law of the scores
+is assumed. From two-sided probability bounds `c x^β` on it, a flip event squeezed between two small-gap events, and a
+conditional lower bound `q`, the flip probability is bracketed. The exponent `β` for any concrete score law is not
+proved here.
 -/
 
 open MeasureTheory Set
@@ -19,7 +21,7 @@ theorem oscillation_le_two_mul_maxAbs {E : ℕ} (u : Fin E → ℝ) (M : ℝ)
   have hi : -u i ≤ M := le_trans (neg_le_abs _) (hM i)
   linarith
 
-/-- Event-level conditional flip exponent bound (Theorem 7). -/
+/-- Event-level conditional flip-probability bracket. -/
 theorem conditional_flip_exponent
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsFiniteMeasure μ]
     (smallGap : ℝ → Set Ω) (flip favorable : Set Ω) (τ r x0 C a q cMinus cPlus β : ℝ)

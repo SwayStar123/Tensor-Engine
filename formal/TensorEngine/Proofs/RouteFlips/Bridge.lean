@@ -6,7 +6,7 @@ import TensorEngine.Proofs.RouteFlips.Gate
 
 `Ops.route` (`torch_ops.route`) on positive scores `exp s` with `normalize = true` weights the
 selected members by `exp s_e / Σ_sel exp s`, i.e. `gate sel s`, and selects a top-`k` set of `s`
-(the exponential is increasing). So p22's smooth/flip decomposition and bounds apply verbatim to the
+(the exponential is increasing). So the smooth/flip decomposition and bounds apply verbatim to the
 executed op, feature by feature.
 -/
 

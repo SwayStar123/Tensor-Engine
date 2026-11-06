@@ -1,12 +1,12 @@
-/-
-This file proves the deterministic token RMS law and the truncated-moment bound.
-They are the strongest portions of the requested RMS results that require no
-measure-theoretic choice of conditional expectation.  The conditional-probability
-identity and expert-contrast estimate are therefore left unstated rather than
-encoded with unjustified measurability or non-vacuousness assumptions.
--/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Field
+
+/-!
+# Token-level RMS law of the flip part
+
+If every flip token's jump size lies in `[jLower, jUpper]` and non-flip tokens have zero jump, the batch RMS
+lies in `[jLower, jUpper]` times `√(flip fraction)`. Deterministic; no measure is involved.
+-/
 
 namespace TensorEngine.RouteFlips
 

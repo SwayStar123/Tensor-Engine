@@ -3,11 +3,11 @@ import Mathlib.MeasureTheory.Integral.Bochner.Set
 import TensorEngine.Proofs.RouteFlips.Gate
 
 /-!
-# The flip part's mean square is `p` times its conditional size (p22 Theorem 6, (14), (16))
+# The flip part's mean square is `p` times its conditional size (RMS law, expert-contrast bounds, truncated moment)
 
 The flip part vanishes off the flip event, so its mean square is the flip probability times its
 conditional mean square: its RMS is `Θ(√p)` when the conditional jump energy is two-sided bounded. The
-expert-contrast condition (14) supplies that two-sided bound pointwise; (16) is the moment version
+expert-contrast (Gram) condition supplies that two-sided bound pointwise; the truncated moment bound is the version
 for an unbounded diameter.
 -/
 
@@ -17,7 +17,7 @@ open MeasureTheory Finset
 
 variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
 
-/-- Theorem 6: if the flip part `j` (any real "size" variable, e.g. `‖J‖`) vanishes off the flip event
+/-- If the flip part `j` (any real "size" variable, e.g. `‖J‖`) vanishes off the flip event
 `Φ` and its conditional mean square on `Φ` lies in `[j₋², j₊²]`, its RMS lies in `[j₋ √p, j₊ √p]`,
 `p = μ Φ`. -/
 theorem flip_rms_bounds (j : Ω → ℝ) (Φ : Set Ω) (hΦ : MeasurableSet Φ)
@@ -45,7 +45,7 @@ theorem flip_rms_bounds (j : Ω → ℝ) (Φ : Set Ω) (hΦ : MeasurableSet Φ)
     rw [Real.sqrt_mul (sq_nonneg jhi), Real.sqrt_sq_eq_abs, abs_of_nonneg hjhi] at hs
     exact hs
 
-/-- (16): with `|j| ≤ D` and `j = 0` off `Φ`, the mean square is at most `R² p + E[D² 1{D > R}]`. -/
+/-- With `|j| ≤ D` and `j = 0` off `Φ`, the mean square is at most `R² p + E[D² 1{D > R}]`. -/
 theorem flip_moment_le (j D : Ω → ℝ) (Φ : Set Ω) (hΦ : MeasurableSet Φ) (hD : Measurable D)
     (hD2 : Integrable (fun ω => D ω ^ 2) μ) (hj : AEStronglyMeasurable j μ)
     (hjD : ∀ ω, |j ω| ≤ D ω) (hoff : ∀ ω ∉ Φ, j ω = 0) (R : ℝ) (hR : 0 ≤ R) :
@@ -123,7 +123,7 @@ private lemma gate_le_one (A : Finset (Fin E)) (hA : A.Nonempty) (s : Fin E → 
     gate A s e ≤ ∑ i, gate A s i := Finset.single_le_sum (fun i _ => gate_nonneg A s i) (Finset.mem_univ e)
     _ = 1 := hsum
 
-/-- (14), pointwise: if the post-step experts' Gram form is two-sided bounded on zero-sum weight
+/-- Pointwise: if the post-step experts' Gram form is two-sided bounded on zero-sum weight
 vectors (`λ‖x‖² ≤ ‖Σ x_e F' e‖² ≤ Λ‖x‖²` for `Σ x = 0`) and the post-step scores of the old and new
 selections span at most `B0`, a flip's part satisfies `2λ e^{-2B0}/k² ≤ ‖J‖² ≤ 2Λ`. -/
 theorem flip_part_sq_bounds (k : ℕ) (hk : 0 < k) (A B : Finset (Fin E)) (s' : Fin E → ℝ)

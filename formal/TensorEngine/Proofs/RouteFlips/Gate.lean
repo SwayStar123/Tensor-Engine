@@ -6,7 +6,7 @@ import TensorEngine.Proofs.TrainedStack.AttnOps
 import TensorEngine.Proofs.RouteFlips.Margin
 
 /-!
-# The top-k softmax gate: smooth part, flip event, flip size (p22 Lemmas 1–5)
+# The top-k softmax gate: smooth part, flip event, flip size
 
 `gate A s` is the softmax of the scores `s` restricted to the selected set `A` (zero off `A`), the
 gate of `torch_ops.route` applied to softmax scores with `normalize=True`. A score update `u` and an
@@ -53,7 +53,7 @@ theorem sum_gate (A : Finset (Fin E)) (hA : A.Nonempty) (s : Fin E → ℝ) : �
   · intro e _ he
     simp [gate, he]
 
-/-- Lemma 1: the output change is the smooth part (selection `A` held) plus the flip part. -/
+/-- The output change is the smooth part (selection `A` held) plus the flip part. -/
 theorem change_eq_smooth_add_flip (A B : Finset (Fin E)) (s s' : Fin E → ℝ) (F F' : Fin E → V) :
     routed B s' F' - routed A s F =
       (routed A s' F' - routed A s F) + (routed B s' F' - routed A s' F') := by
@@ -276,7 +276,7 @@ theorem gate_l1_le (A : Finset (Fin E)) (hA : A.Nonempty) (s u : Fin E → ℝ) 
     _ ≤ (hi - lo) / 2 :=
       TensorEngine.Rules.TrainedDeep.mad_le_half_osc (P ξ) u hP0 hP1 lo hi hlohi hsupp
 
-/-- Lemma 2: the smooth part is at most the experts' own change plus `D / 4` times the oscillation of
+/-- The smooth part is at most the experts' own change plus `D / 4` times the oscillation of
 the score update over the held selection. -/
 theorem smooth_part_le (A : Finset (Fin E)) (hA : A.Nonempty) (s u : Fin E → ℝ) (F F' : Fin E → V)
     (D δ lo hi : ℝ) (hD : ∀ a b, ‖F a - F b‖ ≤ D) (hδ : ∀ e, ‖F' e - F e‖ ≤ δ)
@@ -319,7 +319,7 @@ theorem smooth_part_le (A : Finset (Fin E)) (hA : A.Nonempty) (s u : Fin E → �
   rw [hsplit]
   exact (norm_add_le _ _).trans (add_le_add hexpert hflip)
 
-/-- Lemma 3 (flip event): with no cutoff ties before or after the step, the selection changes iff
+/-- Flip event: with no cutoff ties before or after the step, the selection changes iff
 some selected/unselected pair's update difference exceeds its score difference. -/
 theorem flip_iff (k : ℕ) (A B : Finset (Fin E)) (s u : Fin E → ℝ) (hA : StrictTopK k A s)
     (hB : StrictTopK k B (s + u)) :
@@ -349,7 +349,7 @@ theorem flip_iff (k : ℕ) (A B : Finset (Fin E)) (s u : Fin E → ℝ) (hA : St
     dsimp at hsu
     linarith
 
-/-- Lemma 3 (margin): a flip forces the cutoff gap below twice the update's largest coordinate. -/
+/-- Margin: a flip forces the cutoff gap below twice the update's largest coordinate. -/
 theorem flip_gap_lt (k : ℕ) (A B : Finset (Fin E)) (s u : Fin E → ℝ) (G M : ℝ)
     (hA : StrictTopK k A s) (hB : StrictTopK k B (s + u))
     (hG : ∀ i ∈ A, ∀ j ∉ A, G ≤ s i - s j) (hM : ∀ e, |u e| ≤ M) (hflip : B ≠ A) :
@@ -361,7 +361,7 @@ theorem flip_gap_lt (k : ℕ) (A B : Finset (Fin E)) (s u : Fin E → ℝ) (G M 
   rw [abs_le] at hui huj
   linarith
 
-/-- Lemma 4: the flip part is at most the post-step diameter times the entering experts' gate mass. -/
+/-- The flip part is at most the post-step diameter times the entering experts' gate mass. -/
 theorem flip_part_le (k : ℕ) (A B : Finset (Fin E)) (s' : Fin E → ℝ) (F' : Fin E → V) (D : ℝ)
     (hk : 0 < k) (hAk : A.card = k) (hB : TopK k B s') (hD : ∀ a b, ‖F' a - F' b‖ ≤ D) :
     ‖routed B s' F' - routed A s' F'‖ ≤ D * ∑ e ∈ B \ A, gate B s' e := by
@@ -443,7 +443,7 @@ theorem flip_part_le (k : ℕ) (A B : Finset (Fin E)) (s' : Fin E → ℝ) (F' :
   convert hnorm using 1
   ring
 
-/-- Lemma 4, crude form: the flip part is at most the diameter, and zero without a flip. -/
+/-- Crude form: the flip part is at most the diameter, and zero without a flip. -/
 theorem flip_part_le_diam (k : ℕ) (A B : Finset (Fin E)) (s' : Fin E → ℝ) (F' : Fin E → V) (D : ℝ)
     (hk : 0 < k) (hAk : A.card = k) (hB : TopK k B s') (hD : ∀ a b, ‖F' a - F' b‖ ≤ D) :
     ‖routed B s' F' - routed A s' F'‖ ≤ if A = B then 0 else D := by
@@ -464,7 +464,7 @@ theorem flip_part_le_diam (k : ℕ) (A B : Finset (Fin E)) (s' : Fin E → ℝ) 
       _ ≤ D * 1 := mul_le_mul_of_nonneg_left hmass hD0
       _ = D := mul_one D
 
-/-- Lemma 5: at a simple boundary (`s a = s b = z`) the two branches differ by `w • (F b - F a)`. -/
+/-- At a simple boundary (`s a = s b = z`) the two branches differ by `w • (F b - F a)`. -/
 theorem boundary_jump (C : Finset (Fin E)) (a b : Fin E) (ha : a ∉ C) (hb : b ∉ C) (s : Fin E → ℝ)
     (F : Fin E → V) (z : ℝ) (hsa : s a = z) (hsb : s b = z) :
     routed (insert b C) s F - routed (insert a C) s F =
@@ -484,7 +484,7 @@ theorem boundary_jump (C : Finset (Fin E)) (a b : Fin E) (ha : a ∉ C) (hb : b 
   · intro e _ he
     simp [gate, he]
 
-/-- Lemma 5 (weight bounds): `0 < w ≤ 1/k` when every common score is at least `z`, and
+/-- Boundary weight bounds: `0 < w ≤ 1/k` when every common score is at least `z`, and
 `e^{-B0}/k ≤ w` when the common scores exceed `z` by at most `B0 ≥ 0`. -/
 theorem boundary_weight_bounds (k : ℕ) (C : Finset (Fin E)) (hC : C.card + 1 = k) (s : Fin E → ℝ)
     (z B0 : ℝ) :
@@ -524,7 +524,7 @@ theorem boundary_weight_bounds (k : ℕ) (C : Finset (Fin E)) (hC : C.card + 1 =
     have heB : 1 ≤ Real.exp B0 := by simpa using Real.exp_le_exp.mpr hB0
     nlinarith [Real.exp_pos z, Real.exp_pos B0]
 
-/-- p22 (8): the exact finite-step single-swap flip, around the common experts' gate-weighted mean. -/
+/-- The exact finite-step single-swap flip, around the common experts' gate-weighted mean. -/
 theorem single_swap (C : Finset (Fin E)) (hC : C.Nonempty) (a b : Fin E) (ha : a ∉ C) (hb : b ∉ C)
     (s' : Fin E → ℝ) (F' : Fin E → V) :
     let Z := ∑ c ∈ C, Real.exp (s' c)
@@ -590,12 +590,12 @@ theorem single_swap (C : Finset (Fin E)) (hC : C.Nonempty) (a b : Fin E) (ha : a
   · intro e _ he
     simp [gate, he]
 
-/-- p22 (8), `k = 1`: the flip replaces one expert's output by the other's. -/
+/-- For `k = 1`: the flip replaces one expert's output by the other's. -/
 theorem single_swap_top1 (a b : Fin E) (s' : Fin E → ℝ) (F' : Fin E → V) :
     routed {b} s' F' - routed {a} s' F' = F' b - F' a := by
   simp [routed, gate, Real.exp_ne_zero]
 
-/-- Witness: two experts, top-1, scores crossing — the flip part is a full expert difference. -/
+/-- Tightness of the crude bound: two experts, top-1, scores crossing, the flip part is a full expert difference. -/
 theorem flip_witness :
     StrictTopK 1 ({0} : Finset (Fin 2)) ![1, 0] ∧ StrictTopK 1 ({1} : Finset (Fin 2)) (![1, 0] + ![0, 2]) ∧
       routed ({1} : Finset (Fin 2)) (![1, 0] + ![0, 2]) (fun e : Fin 2 => ((e : ℕ) : ℝ)) -
