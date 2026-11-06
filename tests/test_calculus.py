@@ -201,12 +201,14 @@ def test_full_rank_shampoo_and_soap_are_orthogonalisation():
         assert on_sphere["W_q"].lr.get("width") == 0
 
 
-def test_grafting_rejects_mixed_component_damping_rules():
-    """A single optimizer-group epsilon cannot execute components with different damping powers."""
-    from tensor_engine.calculus import Elementwise, Grafted
+def test_grafting_mixed_component_dampings_shares_the_smaller():
+    """One optimizer-group eps over components damping quantities of different grades (sqrt(v), L) tracks the smaller
+    on every ray, under the stated `SHARED_DAMPING`; equal ones state nothing."""
+    from tensor_engine.calculus import SHARED_DAMPING, Elementwise, Grafted
     opt = Chain(Grafted(Elementwise(), Kronecker(0.25, 0.25)))
-    with pytest.raises(ValueError, match=r"graft adam#shampoo.*incompatible damping exponents"):
-        parameterize(derive_for(mlp(biases=False), opt), opt)
+    rules = parameterize(derive_for(mlp(biases=False), opt), opt)
+    assert SHARED_DAMPING in opt.transform.assumes and rules["W_h1"].eps is not None
+    assert SHARED_DAMPING not in Grafted(Elementwise(), Elementwise()).assumes
 
 
 def _tiny_model(optimizer):
@@ -406,8 +408,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     from tensor_engine import Sphere
     from tensor_engine.calculus import (FACTORED_SECOND_MOMENT, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
                                         FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, POST_FILTER_NORMALISATION_MEMORY,
-                                        RANK_ONE_GRADIENT, UNCERTIFIED_INPUT_CAPTURE, Elementwise, Grafted,
-                                        orthogonal_saturated_branch)
+                                        RANK_ONE_GRADIENT, SHARED_DAMPING, UNCERTIFIED_INPUT_CAPTURE, Elementwise,
+                                        Grafted, orthogonal_saturated_branch)
     orthogonal = (FLAT_SPECTRUM, orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
     assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE)
@@ -415,8 +417,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     with pytest.raises(ValueError, match="no damping to place"):
         Elementwise(power=2, damped=False)
     assert Elementwise(damped=False).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
-    assert Grafted(Elementwise(), Orthogonal()).assumes == (
-        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE, *orthogonal)
+    assert Grafted(Elementwise(), Orthogonal()).assumes == (      # one eps on sqrt(v) and ||M||_F
+        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE, *orthogonal, SHARED_DAMPING)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         primitive = {VANISHING_Z_DOT, RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
                      declared_positions(Mono()), *STATED_DESIDERATA.values()}
@@ -588,9 +590,9 @@ def test_executed_transforms_come_from_the_transform_classes():
 
 def test_assumptions_follow_the_rank_regime():
     from tensor_engine.dual import Dual
-    from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
-                                        FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_LINEAR_BRANCH,
-                                        RANK_ONE_GRADIENT, orthogonal_saturated_branch)
+    from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS, FLAT_GRADIENT_SPECTRUM,
+                                        FLAT_SPECTRUM, FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE,
+                                        ORTHOGONAL_LINEAR_BRANCH, RANK_ONE_GRADIENT, orthogonal_saturated_branch)
     common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal(rank="one").assumes == Orthogonal(rank=ONE).assumes == (RANK_ONE_GRADIENT, *common)
     assert Orthogonal(rank=ONE).structure == Structure.ALIGNED
@@ -606,13 +608,13 @@ def test_assumptions_follow_the_rank_regime():
                 getattr(unresolved, read)
     assert Kronecker(rank=n(1)).assumes == grown
     assert Kronecker(rank="one").assumes == (RANK_ONE_GRADIENT,)
-    assert Rotated(rank="full").assumes == Rotated().assumes == (*full, FLAT_SPECTRUM)
-    assert Rotated(rank=n(1)).assumes == (*grown, FLAT_SPECTRUM)
-    assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, DAMPING_ABOVE_ROUNDOFF)
-    assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT,)
+    assert Rotated(rank="full").assumes == Rotated().assumes == (*full, FLAT_SPECTRUM, DEGENERATE_EIGENBASIS)
+    assert Rotated(rank=n(1)).assumes == (*grown, FLAT_SPECTRUM, DEGENERATE_EIGENBASIS)
+    assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
+    assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
     # one-sided rotation has only the rank-one model: "auto" reads it where R is the smallest fixed term at the base,
     # any other reading (the fans "full", or a growing R below them: its Mono) is refused; there is no default
-    assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT,)
+    assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
     one_sided = Rotated(True, False, rank="auto")
     few = ParamGeometry(n(1), n(1), base_fan_in=64, base_fan_out=64, base_uses=8)
     many = dataclasses.replace(few, base_uses=1024)

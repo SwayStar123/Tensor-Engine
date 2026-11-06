@@ -482,6 +482,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Grade records: a dominant eps read Shampoo, Adafactor and grafts wrong; one shared-damping rule for NorMuon and grafts](findings_log.md#2026-11-06--grade-records-a-dominant-eps-read-shampoo-adafactor-and-grafts-wrong-one-shared-damping-rule-for-normuon-and-grafts)
 - [An EMA clock between fixed and slow sets the lr through its accumulated covariance; Lion's β1 decides its class](findings_log.md#2026-11-06--an-ema-clock-between-fixed-and-slow-sets-the-lr-through-its-accumulated-covariance-lions-β1-decides-its-class)
 - [Keeping a beta's clock exactly would drop heavy ball's gain, and the fuzzer reads 1 - beta](findings_log.md#2026-11-06--keeping-a-betas-clock-exactly-would-drop-heavy-balls-gain-and-the-fuzzer-reads-1---beta)
 - [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)

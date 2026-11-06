@@ -31,15 +31,19 @@ Imported by `calculus` (which the transforms register with); torch-free (the exe
 from __future__ import annotations
 
 import dataclasses
+import functools
 import math
 from dataclasses import dataclass
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
-from .calculus import (ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Chain, Elementwise, MemoryClass, Momentum,
-                       OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper, _checked_rank,
-                       _entails_attainment, _linear_map, _rank_cap, orthogonal_saturated_branch, read_rank)
+from .calculus import (MOMENTUM, ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
+                       MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
+                       _checked_rank, _entails_attainment, _linear_map, _rank_cap, orthogonal_saturated_branch,
+                       read_rank)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
+from .errors import DerivationError
 from .exponents import ONE, Mono, mono_max, mono_min
+from .grades import Expression, Norm
 
 BALANCED_FLAT_SPECTRUM = Stated(
     "balanced_flat_spectrum",
@@ -120,13 +124,15 @@ class UnitRMS(Wrapper):
     def entrywise(self):
         return self.by == "shape" and self.inner.entrywise
 
-    @property
-    def output_homogeneity(self):
-        return (0, 0) if self.by == "actual" else self.inner.output_homogeneity
+    @functools.cached_property
+    def output(self):
+        # gamma / rho: a shape constant, or the step's own RMS
+        inner = self.inner.output
+        return inner / Norm(inner, "RMS(Q)") if self.by == "actual" else inner
 
     @property
-    def stationary_response_degree(self):
-        return None if self.by == "actual" else self.inner.stationary_response_degree
+    def centred_response(self):
+        return self.by == "shape" and self.inner.centred_response
 
     @property
     def linear(self):
@@ -294,7 +300,7 @@ class Balanced(Transform):
     side: str = "in"
     executable = True
     normalises_after_filter = True
-    output_homogeneity = (0, 0)
+    output = MOMENTUM / Norm(MOMENTUM, "row and column norms")     # alternating l2 normalisations (`balance`)
 
     def below_damping_degree(self):
         return None
@@ -430,7 +436,6 @@ class SignOrthogonal(Orthogonal):
     (Sign does not keep it). Its rows leave M's row space: its capture certificate has only the flat saturated branch
     (`capture.py`). Not a variant on its own (`ADAMUON`)."""
     spectral = False                # Sign(M) mixes M's singular directions
-    damping_homogeneity = (0, 0)
     keeps_row_space = False         # Newton-Schulz's input is Sign(M)
     step_form = None
     one_use_direction = OneUseDirection.SIGN      # Sign(G) of a rank-one G is the sign outer product
@@ -448,6 +453,10 @@ class SignOrthogonal(Orthogonal):
     @property
     def name(self):
         return "sign_muon"
+
+    @functools.cached_property
+    def orthogonalised(self):
+        return MOMENTUM / Norm(MOMENTUM, "|M|")      # Sign(M): unit entries, grade 0
 
     @property
     def assumes(self):
@@ -523,13 +532,6 @@ class SignOrthogonal(Orthogonal):
         return lambda g: orthogonalise(g.sign())
 
 
-POST_MOMENT_SHARED_DAMPING = Stated(
-    "post_moment_shared_damping",
-    "One damping scalar (an optimizer group has one eps) serves a second-moment-normalised update and its inner "
-    "transform: it tracks the smaller of the two damped quantities on every ray (the running root second moment, the "
-    "inner's entry scale; the inner's own, e.g. Muon's ||M||_F), so neither damping exceeds its quantity and the "
-    "larger's vanishes relative to it. The rules hold for the base constant at which the damping is a guard (both "
-    "papers' reading; a damped Newton-Schulz is linear, not orthogonalising).")
 BLOCK_MOMENTS_COMPARABLE = Stated(
     "block_moments_comparable",
     "Normalising a flat update Q by its output coordinates' running RMS, D Q with D diagonal, keeps Q's flat spectrum "
@@ -562,7 +564,7 @@ class PostSecondMoment(Wrapper):
     inner's) or None, the inner filter's one geometric ratio (AdaMuon; several tails refused).
 
     Entries are O(1), degree 0 (|u| <= (1 - beta)^-1/2 per entry, per row RMS for rows). Eps tracks sqrt(V) or, where
-    smaller, the inner's damped quantity (`POST_MOMENT_SHARED_DAMPING`). A row or column block is D Q or Q D (rank and
+    smaller, the inner's damped quantity (`SHARED_DAMPING`). A row or column block is D Q or Q D (rank and
     cap kept, `BLOCK_MOMENTS_COMPARABLE`); per entry an aligned Q stays aligned (`ENTRY_REWEIGHT_ALIGNED`), a full-rank
     flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused. Its eps is a damping of its own, resting on
     `attained step magnitude` unless V is deterministic (``inner_unit_rows``, `UNIT_ROW_MOMENT`). Vectors run the
@@ -575,8 +577,7 @@ class PostSecondMoment(Wrapper):
     inner_unit_rows: bool = False   # set by `resolved`: the inner's rows have fixed norms (`Transform.unit_rows`)
     normalises_after_filter = True
     second_moment_normalised = True
-    output_homogeneity = (0, 0)
-    stationary_response_degree = None
+    centred_response = False
     weight_relative = False         # the division removes a weight-relative inner's scale
     spectral = False                # D Q is not U f(S) V^T
 
@@ -628,9 +629,18 @@ class PostSecondMoment(Wrapper):
         sign = inner is OneUseDirection.SIGN or (self.block is SecondMoment.ENTRY and inner is not None)
         return OneUseDirection.SIGN if sign else None
 
+    @functools.cached_property
+    def _root(self) -> Expression:
+        return Norm(self.inner.output, "sqrt(V)")       # V: the EMA of the inner's squared output
+
+    @functools.cached_property
+    def output(self):
+        return self.inner.output / self._root
+
     @property
-    def damping_homogeneity(self):
-        return self.inner.output_homogeneity        # sqrt(V) scales like the inner's output
+    def damping(self):
+        # the group's one eps: the inner's and sqrt(V)'s (`SHARED_DAMPING`)
+        return (*(self.inner.damping or ()), self._root)
 
     def needs_attained_step(self, capture_kept=True):
         return not _entails_attainment(self.own_assumptions)    # its own eps damps the step whatever the inner
@@ -647,7 +657,7 @@ class PostSecondMoment(Wrapper):
         else:
             shape = ENTRY_REWEIGHT_ALIGNED if self.block is SecondMoment.ENTRY else None
         unit = (UNIT_ROW_MOMENT,) if self.inner_unit_rows else ()
-        return (POST_MOMENT_SHARED_DAMPING,) + (() if shape is None else (shape,)) + unit
+        return (SHARED_DAMPING,) + (() if shape is None else (shape,)) + unit
 
     def entry(self, g, fi, fo):
         return ONE      # |Q| <= sqrt(V / (1 - beta)), so |u| <= (1 - beta)^-1/2 per entry (row RMS for rows): O(1), degree 0
@@ -663,7 +673,10 @@ class PostSecondMoment(Wrapper):
         damped = self.inner.below_damping_degree()
         if damped is not None:
             return damped
-        degree = sum(self.inner.output_homogeneity)
+        output = self.inner.output
+        if not output.homogeneous:
+            raise DerivationError(f"transform {self.name}: below-damping degree of an inner step {output.spread}")
+        degree = output.grade.gradient
         return degree if degree != 0 else None
 
     def first_step(self, law, betas):

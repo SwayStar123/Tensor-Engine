@@ -3,6 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — Grade records: a dominant eps read Shampoo, Adafactor and grafts wrong; one shared-damping rule for NorMuon and grafts
+
+Per-state grade records (`grades.py`, p15 §3.1) replace the (first, root-second) homogeneity tuples; every executed
+transform's step scales with its derived grade to float64 roundoff on a square and a non-square stream
+(tests/test_grades.py), and the claims' entry / eps exponents agree with the grades. Engine changes, none on the
+derivation golden: (1) `sde.schedule`'s fixed-dominant eps added the damping tuple to the output's, right only where the
+damped quantity enters with power -1 (Adam's sqrt(v) + eps): Shampoo's (L + eps I)^-1/4, eps on g^2 and a graft whose
+direction is damped (sgd#adam) read (1, 1) for the numerator's (1, 0). The records replace the damped nodes by
+constants; a Newton-Schulz seed then small leads with its linear term a^K m / eps (Muon unchanged, grade 1). The step
+and its damped nodes are read off one resolved transform (`Optimizer.records_for`; `TransformRuleData` refuses a damped
+node that is not in its step): an intermediate version read them off two resolutions and silently kept the co-scaled
+grade through `parameter_schedules`. (2) One eps added to quantities of different grades follows one rule,
+`calculus.SHARED_DAMPING` (it tracks the smallest on every ray), on the width side and in `sde`: NorMuon's
+batch/duration eps now takes the smaller of ||M||_F's and sqrt(V)'s scales (it read the outer grade 0), and a graft of
+differently damped parts (adam#shampoo, adam#muon) derives under it where it was refused. Recorded, not changed: SOAP's
+basis is grade 0 only up to eigh's choice within a degenerate eigenspace (the null space at a refresh on rank-deficient
+statistics); a later gradient reaching that space makes the step depend on the choice (`DEGENERATE_EIGENBASIS`, stated).
+The raw Newton-Schulz quintic has grades 1, 3, 5, ...; the shipped normalised seed makes it grade 0, which certifies no
+nonzero response.
+
 ## 2026-11-06 — An EMA clock between fixed and slow sets the lr through its accumulated covariance; Lion's β1 decides its class
 
 p15 Lemma 4's balance r = (1+α)/2 − u (unverified answer; the balance checked by hand), α the readout filter's
