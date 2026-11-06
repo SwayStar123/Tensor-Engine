@@ -457,9 +457,9 @@ def _structural() -> Graph:
     return g
 
 
-def _behind_tanh(fn: str) -> Graph:
+def _behind(fn: str, first: str) -> Graph:
     g = Graph()
-    h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W"), "tanh", "t")
+    h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W"), first, "t")
     g.loss(g.linear(g.act(h, fn, "f"), g.dim("out"), "Wout"))
     return g
 
@@ -490,9 +490,10 @@ GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised 
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
 GRAPHS.append(lambda: pretrained(score_bias_graph(), {"embed"}))          # a pretrained score bias
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
-# every registry activation (an on-range one behind a tanh: `Activation.on_range`)
-GRAPHS += [lambda fn=fn: M.mlp(2, fn) for fn, a in ACTIVATIONS.items() if a.on_range is None]
-GRAPHS += [lambda fn=fn: _behind_tanh(fn) for fn, a in ACTIVATIONS.items() if a.on_range is not None]
+# every registry activation (an on-range one behind a tanh, a floored one behind the decay gate)
+GRAPHS += [lambda fn=fn: M.mlp(2, fn) for fn, a in ACTIVATIONS.items() if a.on_range is None and not a.floored]
+GRAPHS += [lambda fn=fn: _behind(fn, "tanh") for fn, a in ACTIVATIONS.items() if a.on_range is not None]
+GRAPHS += [lambda fn=fn: _behind(fn, "bounded_decay") for fn, a in ACTIVATIONS.items() if a.floored]
 
 
 @pytest.mark.slow

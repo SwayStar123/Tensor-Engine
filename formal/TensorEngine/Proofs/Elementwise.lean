@@ -8,6 +8,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.OpsReal.ElementwiseVjp
 import TensorEngine.OpsReal.GeluTanh
 import TensorEngine.Proofs.Common
@@ -489,6 +490,62 @@ theorem act_exp_backward_identity_holds : act_exp_backward_identity := by
     (meanSquare_mul_bounds 0 (Real.exp R ^ 2) dy fun i => Real.exp (x i)).2 fun i => ?_⟩
   · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (neg_le_of_abs_le (hx i))) 2
   · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (le_of_abs_le (hx i))) 2
+
+/-! ### sqrt on an input floored at m > 0 -/
+
+theorem act_sqrt_forward_identity_holds : act_sqrt_forward_identity := by
+  refine ⟨fun z hz => by rw [sqrtAct_real, Real.sq_sqrt hz], fun n m x hn hm hx => ⟨?_, ?_⟩⟩
+  · exact le_meanSquare _ m hn fun i => by rw [sqrtAct_real, Real.sq_sqrt (hm.le.trans (hx i))]; exact hx i
+  · have hsq : ∀ i, Ops.sqrtAct (x i) ^ 2 = x i := fun i => by rw [sqrtAct_real, Real.sq_sqrt (hm.le.trans (hx i))]
+    have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+    rw [meanSquare_eq, meanSquare_eq]
+    simp only [hsq]
+    rw [div_pow, div_le_div_iff₀ (by positivity) hn', pow_two (n : ℝ), ← mul_assoc]
+    have := sq_sum_le_card_mul_sum_sq (s := Finset.univ) (f := x)
+    simp only [Finset.card_univ, Fintype.card_fin] at this
+    nlinarith
+
+theorem act_sqrt_forward_scaling_holds : act_sqrt_forward_scaling := by
+  intro N hN
+  simp
+
+/-- `(√a − √b)² ≤ (a − b)² / (4m)` for `a, b ≥ m > 0`: `√a + √b ≥ 2√m`. -/
+private lemma sqrt_sub_sq_le {m a b : ℝ} (hm : 0 < m) (ha : m ≤ a) (hb : m ≤ b) :
+    (Real.sqrt a - Real.sqrt b) ^ 2 ≤ 1 / (4 * m) * (a - b) ^ 2 := by
+  have hsm := Real.sqrt_pos.mpr hm
+  have hsa := Real.sqrt_le_sqrt ha
+  have hsb := Real.sqrt_le_sqrt hb
+  have hprod : (Real.sqrt a - Real.sqrt b) * (Real.sqrt a + Real.sqrt b) = a - b := by
+    linear_combination Real.sq_sqrt (hm.le.trans ha) - Real.sq_sqrt (hm.le.trans hb)
+  have hs : 4 * m ≤ (Real.sqrt a + Real.sqrt b) ^ 2 := by nlinarith [Real.sq_sqrt hm.le]
+  rw [← hprod, mul_pow, one_div_mul_eq_div, le_div_iff₀ (by positivity)]
+  exact mul_le_mul_of_nonneg_left hs (sq_nonneg _)
+
+theorem act_sqrt_lipschitz_identity_holds : act_sqrt_lipschitz_identity := by
+  intro n m x d hm hx
+  refine meanSquare_le_mul _ d _ fun i => ?_
+  simp only [sqrtAct_real]
+  have := sqrt_sub_sq_le hm (hx i).2 (hx i).1
+  rwa [add_sub_cancel_left] at this
+
+theorem act_sqrt_lipschitz_scaling_holds : act_sqrt_lipschitz_scaling := by
+  intro N δ hN
+  simp only [rpow_sq_eq hN]
+  congr 2; ring
+
+theorem act_sqrt_backward_identity_holds : act_sqrt_backward_identity := by
+  refine ⟨fun z hz => by simpa [sqrtVjp_real] using Real.hasDerivAt_sqrt hz.ne', fun n m dy x hm hx => ?_⟩
+  refine meanSquare_le_mul _ dy _ fun i => ?_
+  have hxi : 0 < x i := hm.trans_le (hx i)
+  rw [sqrtVjp_real, div_pow, mul_pow, Real.sq_sqrt hxi.le, div_le_iff₀ (by positivity)]
+  have : 1 / (4 * m) * dy i ^ 2 * (2 ^ 2 * x i) = dy i ^ 2 * (x i / m) := by field_simp; ring
+  rw [this]
+  exact le_mul_of_one_le_right (sq_nonneg _) ((one_le_div hm).mpr (hx i))
+
+theorem act_sqrt_backward_scaling_holds : act_sqrt_backward_scaling := by
+  intro N γ hN
+  simp only [rpow_sq_eq hN]
+  congr 2; ring
 
 /-! ### mul -/
 

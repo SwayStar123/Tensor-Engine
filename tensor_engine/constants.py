@@ -28,7 +28,11 @@ ACTIVATIONS = numpy_functions()      # name -> numpy function (`activations.ACTI
 
 
 def _numpy(fn: str):
-    """The numpy function of ``fn`` (a family member's key: `activations.key`)."""
+    """The numpy function of ``fn`` (a family member's key: `activations.key`); a floored activation (sqrt) has no
+    Gaussian-input constant: its input is floored, not Gaussian."""
+    if REGISTRY[fn].floored:
+        raise ValueError(f"{fn}: no Gaussian-input constant: its input is floored at a positive constant "
+                         "(`Activation.floored`), not Gaussian")
     return ACTIVATIONS[fn] if fn in ACTIVATIONS else REGISTRY[fn].numpy
 
 

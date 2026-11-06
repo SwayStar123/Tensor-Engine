@@ -100,7 +100,7 @@ def act_abs_forward_scaling : Prop :=
     (N ^ ξ) ^ 2 * (1 : ℝ) = (N ^ ((1 : ℝ) * ξ)) ^ 2 * (1 : ℝ)
 
 /-- Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for c >= 0, so scaling the input by N^x scales the output by exactly that factor whatever its distribution: exponent x (deterministic); (2) phi(z)^2 + phi(-z)^2 = (1 + s^2) z^2, so for a Gaussian pre-activation z ~ N(0, v): E[phi(z)^2] = (1 + s^2) v / 2 exactly (s = 0: relu's 1/2).
-    Used by: rules.forward (act, leaky_relu: output scale = input scale), Act.netsor (its homogeneity), every negative slope s the engine runs (activations.Parameter).
+    Used by: rules.forward (act, leaky_relu: output scale = input scale), at every negative slope s the engine runs (activations.Parameter).
     Read by (generated): primitives.act.Act.rule_set.forward. -/
 def act_leaky_relu_forward_identity : Prop :=
   ∀ s : ℝ, (∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
@@ -146,6 +146,42 @@ def act_exp_backward_identity : Prop :=
 
 /-- Exponent reading of `act_exp_backward_identity` (coefficients generated from the engine). -/
 def act_exp_backward_scaling : Prop :=
+  ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
+
+/-- sqrt as executed (`Ops.sqrtAct`: torch.sqrt) squares back to its nonnegative input, so ms(sqrt x) = mean(x); for a vector with every entry at least m > 0 (n > 0): m <= ms(sqrt x) and ms(sqrt x)^2 = mean(x)^2 <= ms(x). On an O(1) input floored at a positive constant (`assumptions.positive_input_floor`, the BOUNDED_INPUT requirement) the output's scale is therefore O(1), exponent 0. Deterministic.
+    Used by: rules.forward (act, sqrt: a nonzero output of an input floored at m > 0 has exponent zero).
+    Read by (generated): primitives.act.Act.rule_set.forward. -/
+def act_sqrt_forward_identity : Prop :=
+  (∀ z : ℝ, 0 ≤ z → Ops.sqrtAct z ^ 2 = z) ∧
+    ∀ (n : ℕ) (m : ℝ) (x : Fin n → ℝ), 0 < n → 0 < m → (∀ i, m ≤ x i) →
+      m ≤ Ops.meanSquare n (fun i => Ops.sqrtAct (x i)) ∧
+      Ops.meanSquare n (fun i => Ops.sqrtAct (x i)) ^ 2 ≤ Ops.meanSquare n x
+
+/-- Exponent reading of `act_sqrt_forward_identity` (coefficients generated from the engine). -/
+def act_sqrt_forward_scaling : Prop :=
+  ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+
+/-- sqrt is 1 / (2 sqrt m)-Lipschitz on [m, inf), m > 0: |sqrt a - sqrt b| = |a - b| / (sqrt a + sqrt b) <= |a - b| / (2 sqrt m). Hence for a change d keeping every entry at least m: ms(sqrt(x + d) - sqrt x) <= ms(d) / (4 m). Deterministic; an upper bound (sqrt' >= 1 / (2 sqrt M) only on a bounded range [m, M]). sqrt is not Lipschitz at 0, so the delta rule's [dx] rests on the floor (`assumptions.positive_input_floor`).
+    Used by: rules.delta (act, sqrt: the output's change is bounded by the input's on an input floored at m > 0).
+    Read by (generated): primitives.act.Act.rule_set.delta. -/
+def act_sqrt_lipschitz_identity : Prop :=
+  ∀ (n : ℕ) (m : ℝ) (x d : Fin n → ℝ), 0 < m → (∀ i, m ≤ x i ∧ m ≤ x i + d i) →
+    Ops.meanSquare n (fun i => Ops.sqrtAct (x i + d i) - Ops.sqrtAct (x i)) ≤ 1 / (4 * m) * Ops.meanSquare n d
+
+/-- Exponent reading of `act_sqrt_lipschitz_identity` (coefficients generated from the engine). -/
+def act_sqrt_lipschitz_scaling : Prop :=
+  ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
+
+/-- The derivative of sqrt at x > 0 is 1 / (2 sqrt x) (HasDerivAt), which its executed backward `Ops.sqrtVjp` (torch's dy / (2 sqrt x)) multiplies the gradient by, at most 1 / (2 sqrt m) on [m, inf). So for every entry of x at least m > 0: ms(sqrtVjp(dy, x)) <= ms(dy) / (4 m). Deterministic; the rule's [g] rests on the floor (`assumptions.positive_input_floor`).
+    Used by: rules.backward (act, sqrt: the input's gradient is the output's over 2 sqrt x, on an input floored at m).
+    Read by (generated): primitives.act.Act.rule_set.backward. -/
+def act_sqrt_backward_identity : Prop :=
+  (∀ z : ℝ, 0 < z → HasDerivAt Real.sqrt (Ops.sqrtVjp 1 z) z) ∧
+    ∀ (n : ℕ) (m : ℝ) (dy x : Fin n → ℝ), 0 < m → (∀ i, m ≤ x i) →
+      Ops.meanSquare n (fun i => Ops.sqrtVjp (dy i) (x i)) ≤ 1 / (4 * m) * Ops.meanSquare n dy
+
+/-- Exponent reading of `act_sqrt_backward_identity` (coefficients generated from the engine). -/
+def act_sqrt_backward_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
 /-- For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py) and the activations as executed: E[tanh(z)^2] <= min(v, 1); E[silu(z)^2] <= v and E[gelu(z)^2] <= v (|act z| <= |z|, `act_bounded_forward`); and sigmoid(z) = 1/2 + tanh(z/2)/2, so E[sigmoid(z)^2] = 1/4 + E[tanh(z/2)^2] / 4 (the cross term is the mean of an odd function under a symmetric law), which lies in [1/4, 1]. These are brackets, not the constants: tanh, silu and gelu have no closed-form E[act^2] (it is a Gaussian integral that constants.py evaluates by quadrature); the brackets make that quadrature checkable (tests/test_claims_elementwise.py). Only relu's constant is exact: `act_relu_forward` (two-sided Gaussian brackets for silu and gelu: `act_silu_lower`, `act_gelu_lower`). No exponent reading.

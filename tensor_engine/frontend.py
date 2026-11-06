@@ -299,8 +299,8 @@ GATHERED_USE = ("a parameter table read at a fixed index table (e.g. relative-po
 GATHERED_MAP = ("an op on a parameter table read at a fixed index table must copy its entries or fill fixed values "
                 "(a layout change, a mask fill)")
 FRACTIONAL_POWER = ("a non-integer or negative power is finite and Lipschitz only on an input bounded away from 0 (a "
-                    "non-integer one is NaN below 0, sqrt's derivative blows up at 0, a negative power is unbounded "
-                    "near it), and the engine derives no input's sign or distance from 0 (not even sqrt(x * x + 1)'s)")
+                    "non-integer one is NaN below 0, a negative power is unbounded near it); only sqrt has a rule (on "
+                    "a floored input, `activations.ACTIVATIONS['sqrt']`): write x ** 0.5 as torch.sqrt(x)")
 # a learned linear map over positions (MLP-Mixer's token mixing) would need its own primitive: positions are implicit
 TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
                 "not have")
@@ -4633,8 +4633,8 @@ class _Builder:
                                 "O(1)-preserving map of an O(1) input); not supported")
         if t in (torch.pow, operator.pow, torch.square) or t in ("pow", "square"):
             return self.power(n1, args)
-        if t in (torch.sqrt, torch.rsqrt) or t in ("sqrt", "rsqrt"):
-            raise FrontendError(f"{n1.name}: {op_key(n1)} of a computed tensor has no scale rule: {FRACTIONAL_POWER} "
+        if t is torch.rsqrt or t == "rsqrt":
+            raise FrontendError(f"{n1.name}: rsqrt of a computed tensor has no scale rule: {FRACTIONAL_POWER} "
                                 "(a hand-written RMS norm x * rsqrt(mean(x ** 2) + eps) traces as F.rms_norm)")
         if t is torch.lerp:
             return self.lerp(n1, args)

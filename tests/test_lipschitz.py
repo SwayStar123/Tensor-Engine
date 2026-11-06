@@ -240,6 +240,20 @@ def test_acts_graph_exp_rests_on_bounded_data():
     assert premises == {subgaussian_input("act_exp", "exp", ACTIVATIONS["exp"].range_claims()), bounded_data("x")}
 
 
+def test_exp_input_range_is_derived_from_the_certificate():
+    """exp's range M (`Certificate.ranges`) is its input's max-norm bound: exactly tanh's cap 1 behind a tanh, whatever
+    the weights (every symbol infinite), and in the weight and data symbols behind a linear map of dense data."""
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in"), "tanh", "t")
+    g.loss(g.linear(g.act(h, "exp", "e"), g.dim("out"), "W_out"))
+    capped = L.certify(build(g), SEQ)
+    behind_data = L.certify(build(acts_graph()), SEQ)
+    assert set(capped.ranges) == {"e"} and set(behind_data.ranges) == {"act_exp"}
+    every_symbol = dict.fromkeys(capped.ranges["e"].symbols() | behind_data.ranges["act_exp"].symbols(), math.inf)
+    assert capped.ranges["e"].evaluate(every_symbol) == 1.0
+    assert behind_data.ranges["act_exp"].evaluate(every_symbol) == math.inf
+
+
 def position_reductions():
     """A mean and a sum over every position (a count that does not grow: `SEQ` executed), after a learned map and before
     another."""

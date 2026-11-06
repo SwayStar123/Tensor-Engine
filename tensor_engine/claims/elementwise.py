@@ -177,8 +177,8 @@ ACT_ABS_FORWARD = Claim(
 
 ACT_LEAKY_RELU_FORWARD = Claim(
     name="act_leaky_relu_forward",
-    used_by=("rules.forward (act, leaky_relu: output scale = input scale), Act.netsor (its homogeneity), every "
-             "negative slope s the engine runs (activations.Parameter)"),
+    used_by=("rules.forward (act, leaky_relu: output scale = input scale), at every negative slope s the engine runs "
+             "(activations.Parameter)"),
     statement=("Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). "
                "For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for "
                "c >= 0, so scaling the input by N^x scales the output by exactly that factor whatever its "
@@ -246,6 +246,61 @@ ACT_EXP_BACKWARD = Claim(
   ∀ (n : ℕ) (R : ℝ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
     Real.exp (-R) ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ∧
       Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
+""",
+    lean_scaling="""
+∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
+""",
+)
+
+ACT_SQRT_FORWARD = Claim(
+    name="act_sqrt_forward",
+    used_by="rules.forward (act, sqrt: a nonzero output of an input floored at m > 0 has exponent zero)",
+    statement=("sqrt as executed (`Ops.sqrtAct`: torch.sqrt) squares back to its nonnegative input, so ms(sqrt x) = "
+               "mean(x); for a vector with every entry at least m > 0 (n > 0): m <= ms(sqrt x) and ms(sqrt x)^2 = "
+               "mean(x)^2 <= ms(x). On an O(1) input floored at a positive constant (`assumptions.positive_input_floor`, "
+               "the BOUNDED_INPUT requirement) the output's scale is therefore O(1), exponent 0. Deterministic."),
+    terms=((),),
+    lean_identity="""
+(∀ z : ℝ, 0 ≤ z → Ops.sqrtAct z ^ 2 = z) ∧
+  ∀ (n : ℕ) (m : ℝ) (x : Fin n → ℝ), 0 < n → 0 < m → (∀ i, m ≤ x i) →
+    m ≤ Ops.meanSquare n (fun i => Ops.sqrtAct (x i)) ∧
+    Ops.meanSquare n (fun i => Ops.sqrtAct (x i)) ^ 2 ≤ Ops.meanSquare n x
+""",
+    lean_scaling="""
+∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+""",
+)
+
+ACT_SQRT_LIPSCHITZ = Claim(
+    name="act_sqrt_lipschitz",
+    used_by="rules.delta (act, sqrt: the output's change is bounded by the input's on an input floored at m > 0)",
+    statement=("sqrt is 1 / (2 sqrt m)-Lipschitz on [m, inf), m > 0: |sqrt a - sqrt b| = |a - b| / (sqrt a + sqrt b) "
+               "<= |a - b| / (2 sqrt m). Hence for a change d keeping every entry at least m: ms(sqrt(x + d) - sqrt x) "
+               "<= ms(d) / (4 m). Deterministic; an upper bound (sqrt' >= 1 / (2 sqrt M) only on a bounded range "
+               "[m, M]). sqrt is not Lipschitz at 0, so the delta rule's [dx] rests on the floor "
+               "(`assumptions.positive_input_floor`)."),
+    terms=((("dx", F(1)),),),
+    lean_identity="""
+∀ (n : ℕ) (m : ℝ) (x d : Fin n → ℝ), 0 < m → (∀ i, m ≤ x i ∧ m ≤ x i + d i) →
+  Ops.meanSquare n (fun i => Ops.sqrtAct (x i + d i) - Ops.sqrtAct (x i)) ≤ 1 / (4 * m) * Ops.meanSquare n d
+""",
+    lean_scaling="""
+∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ({c0_dx} * δ)) ^ 2
+""",
+)
+
+ACT_SQRT_BACKWARD = Claim(
+    name="act_sqrt_backward",
+    used_by="rules.backward (act, sqrt: the input's gradient is the output's over 2 sqrt x, on an input floored at m)",
+    statement=("The derivative of sqrt at x > 0 is 1 / (2 sqrt x) (HasDerivAt), which its executed backward "
+               "`Ops.sqrtVjp` (torch's dy / (2 sqrt x)) multiplies the gradient by, at most 1 / (2 sqrt m) on [m, inf). "
+               "So for every entry of x at least m > 0: ms(sqrtVjp(dy, x)) <= ms(dy) / (4 m). Deterministic; the rule's "
+               "[g] rests on the floor (`assumptions.positive_input_floor`)."),
+    terms=((("g", F(1)),),),
+    lean_identity="""
+(∀ z : ℝ, 0 < z → HasDerivAt Real.sqrt (Ops.sqrtVjp 1 z) z) ∧
+  ∀ (n : ℕ) (m : ℝ) (dy x : Fin n → ℝ), 0 < m → (∀ i, m ≤ x i) →
+    Ops.meanSquare n (fun i => Ops.sqrtVjp (dy i) (x i)) ≤ 1 / (4 * m) * Ops.meanSquare n dy
 """,
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
@@ -1056,7 +1111,8 @@ EXPAND_FORWARD = Claim(
 
 CLAIMS: tuple[Claim, ...] = (
     ACT_GELU_EXACT, ACT_RELU_FORWARD, ACT_BOUNDED_FORWARD, ACT_SIGMOID_FORWARD, ACT_HARDSIGMOID_FORWARD,
-    ACT_ABS_FORWARD, ACT_LEAKY_RELU_FORWARD, ACT_EXP_FORWARD, ACT_EXP_LIPSCHITZ, ACT_EXP_BACKWARD, ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
+    ACT_ABS_FORWARD, ACT_LEAKY_RELU_FORWARD, ACT_EXP_FORWARD, ACT_EXP_LIPSCHITZ, ACT_EXP_BACKWARD,
+    ACT_SQRT_FORWARD, ACT_SQRT_LIPSCHITZ, ACT_SQRT_BACKWARD, ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
     ACT_BACKWARD_ADJOINT, ACT_BACKWARD,
     MUL_FORWARD, MUL_BACKWARD_ADJOINT, MUL_BACKWARD, MUL_DELTA,
     ADD_FORWARD, ADD_BOUND, ADD_BACKWARD,

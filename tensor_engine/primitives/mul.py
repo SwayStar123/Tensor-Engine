@@ -10,8 +10,8 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (KEPT, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums,
-                   heavier, rescaled, scaled_tail)
+from .base import (KEPT, NONNEGATIVE, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums,
+                   heavier, rescaled, scaled_tail, weaker)
 from .dependence import pointwise
 
 
@@ -44,6 +44,14 @@ class Mul(Primitive):
     def entry_tail(self, op, tails):
         # a bounded factor keeps the other's tail; two sub-Gaussian ones make a sub-exponential (h * h)
         return scaled_tail(op, heavier(*tails)) if tails.count(SUBGAUSSIAN) <= 1 else None
+
+    def entry_floor(self, op, floors):
+        # a product of even powers of shared factors is nonnegative (h * h); of floored factors, at least their floors'
+        if op.has_factor:
+            return None
+        if all(k % 2 == 0 for k in _powers(op.output).values()):
+            return weaker(*floors) if None not in floors else NONNEGATIVE
+        return weaker(*floors)
 
     def capture_law(self, op, laws, scales):
         if Law.UNKNOWN in laws:

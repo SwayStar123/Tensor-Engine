@@ -126,6 +126,10 @@ class FeatureReduce(Primitive):
         # a keepdim's new singleton dim is no copy axis
         return super().copy_flow(op, copies) & {dim.name for dim in op.inputs[0].dims}
 
+    def entry_floor(self, op, floors):
+        # a mean or a sum of at least one entry floored at m (or nonnegative) is too
+        return None if op.has_factor else floors[0]
+
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean
 

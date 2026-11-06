@@ -82,6 +82,7 @@ MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys
 HELD = {MASKED: "masked logits at -inf", ZERO: "zero weights at 0"}
 KEPT, RELEASED = "kept", "released"     # what an op does to a key restriction (`Primitive.hidden_after`)
 BOUNDED, SUBGAUSSIAN = "bounded", "subgaussian"      # entry tails at init, lighter first (`entry_tail`)
+POSITIVE, NONNEGATIVE = "positive", "nonnegative"    # entry floors, stronger first (`entry_floor`)
 
 
 class PairCounts(NamedTuple):
@@ -616,6 +617,11 @@ class Primitive:
         the multiplier allows (`scaled_tail`); any other derives none."""
         # a copy or broadcast of entries breaks the independence a SUBGAUSSIAN tail needs (`assumptions.subgaussian_input`)
         return scaled_tail(op, heavier(*tails)) if self.keeps_entries(op) else None
+
+    def entry_floor(self, op: Op, floors: list[str | None]) -> str | None:
+        """The floor of every output entry at every size and step given its inputs' (`entry_floor`): POSITIVE (at
+        least a positive constant the graph fixes, almost surely), NONNEGATIVE, or None (none derived, the default)."""
+        return None
 
     def exact_quantities(self, op: Op) -> tuple[str, ...]:
         """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry
@@ -1211,6 +1217,21 @@ def entry_tail(t, unassumed=None) -> str | None:
     for op in order:
         out[id(op)] = of(op).entry_tail(op, [given(x) for x in op.inputs])
     return given(t)
+
+
+def weaker(*floors: str | None) -> str | None:
+    """The weakest of entry floors (`entry_floor`; None, no floor derived, is the weakest)."""
+    return None if None in floors else NONNEGATIVE if NONNEGATIVE in floors else POSITIVE
+
+
+def entry_floor(t) -> str | None:
+    """The floor of ``t``'s entries at every size and step, from the graph's structure (POSITIVE, NONNEGATIVE or
+    None): each upstream producer's `Primitive.entry_floor`, evaluated once, inputs first; a graph input has none."""
+    from . import of
+    out = {}
+    for op in _upstream(t):
+        out[id(op)] = of(op).entry_floor(op, [None if x.producer is None else out[id(x.producer)] for x in op.inputs])
+    return None if t.producer is None else out[id(t.producer)]
 
 
 def _assumed_data(x) -> bool:

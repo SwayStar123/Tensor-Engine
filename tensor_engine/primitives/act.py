@@ -6,16 +6,16 @@ from fractions import Fraction
 
 from .. import claims, provenance, rulelang, rules
 from ..activations import ACTIVATIONS, key
-from ..assumptions import Stated, bounded_data, bounded_input_range, subgaussian_input
+from ..assumptions import Stated, bounded_data, bounded_input_range, positive_input_floor, subgaussian_input
 from ..capture import Law
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const, least
+from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
 from ..rulelang import Case, Input, Str, Var, claim, present
-from .base import (ALL, BOUNDED, KEPT, POSITION_WISE, ZERO, Dependence, Primitive, Sums, data_premises,
-                   entry_tail, own_first, passes, rescaled)
+from .base import (ALL, BOUNDED, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive, Sums,
+                   data_premises, entry_floor, entry_tail, own_first, passes, rescaled)
 from .dependence import pointwise
 
 FN = Str("fn")
@@ -31,8 +31,11 @@ def executed(op) -> str:
 
 def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
     """The premises an on-range activation's rules read its input under (`Activation.on_range`): a bounded range, or a
-    sub-Gaussian law at init (`entry_tail`), with the data assumptions that rests on (`data_premises`); None for any
-    other input, which no rule reads (`_unranged`)."""
+    sub-Gaussian law at init (`entry_tail`), with the data assumptions that rests on (`data_premises`); a floored one's
+    (`Activation.floored`): a positive floor (`entry_floor`). None for any other input, which no rule reads
+    (`_unranged`)."""
+    if ACTIVATIONS[fn].floored:
+        return (positive_input_floor(name, fn, ACTIVATIONS[fn].range_claims()),) if entry_floor(x) == POSITIVE else None
     tail = entry_tail(x)
     if tail is None:
         return None
@@ -41,11 +44,21 @@ def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
 
 
 def _unranged(name: str, fn: str, x: Tensor) -> str:
+    if ACTIVATIONS[fn].floored:
+        return (f"{name}: {fn} is Lipschitz only on inputs at least a positive constant (its derivative blows up at "
+                f"0), and the graph derives no positive floor for its input {x.name}: floor it, e.g. var + eps (a "
+                "nonnegative value plus a positive constant) or a strictly positive activation of a bounded input "
+                "(`primitives.base.entry_floor`)")
     return (f"{name}: {fn} is Lipschitz and bounded only on a bounded input range, and the graph derives neither a "
             f"bounded range nor a sub-Gaussian law at init for its input {x.name} (e.g. exp of an exp, of a linear map "
             "of a sub-Gaussian input over a fixed fan-in, of a product of two unbounded factors, of a loaded buffer or "
             "a fixed projection by one, or of a bounded entry times a derived multiplier), so no rule reads it; bound "
             "the input first (e.g. through a tanh or a sigmoid)")
+
+
+def _ranged(fn: str) -> bool:
+    """Whether ``fn``'s rules hold only on a derived input range (`Activation.on_range`, `Activation.floored`)."""
+    return ACTIVATIONS[fn].on_range is not None or ACTIVATIONS[fn].floored
 
 
 def _by_fn(table: tuple, read, body) -> Case:
@@ -134,7 +147,7 @@ class Act(Primitive):
             raise ValueError(f"unsupported activation {fn!r}")
         ACTIVATIONS[key(fn, params)]       # a parameter outside its family's range is refused
         name = name or f"{fn}({x.name})"
-        if ACTIVATIONS[fn].on_range is not None and _range_premises(name, fn, x) is None:
+        if _ranged(fn) and _range_premises(name, fn, x) is None:
             raise ValueError(_unranged(name, fn, x))
         return graph._op(Act.kind, (x,), x.dims, name, fn=fn, **params)
 
@@ -159,12 +172,22 @@ class Act(Primitive):
 
     def stated(self, op, assumptions=None):
         fn = op.attrs["fn"]
-        if ACTIVATIONS[fn].on_range is None:
+        if not _ranged(fn):
             return super().stated(op, assumptions)
         premises = _range_premises(op.output.name, fn, op.inputs[0])
         if premises is None:     # a graph rewritten after its build (a freed multiplier)
             raise DerivationError(_unranged(op.output.name, fn, op.inputs[0]))
         return super().stated(op, assumptions) + premises
+
+    def entry_floor(self, op, floors):
+        # a one-signed activation is nonnegative (all of the registry's are); at least a positive constant as its
+        # `Activation.positive_floor` says (sigmoid(-M), e^-M on a bounded input); sqrt keeps its input's floor (sqrt m)
+        a = ACTIVATIONS[op.attrs["fn"]]
+        if a.floored:
+            return floors[0]
+        if a.positive_floor == "always" or a.positive_floor == "bounded_input" and entry_tail(op.inputs[0]) == BOUNDED:
+            return POSITIVE
+        return NONNEGATIVE if a.one_signed else None
 
     def entry_tail(self, op, tails):
         # |phi(x)| <= cap is bounded; |phi(x)| <= a + b |x| keeps the input's tail; an on-range phi keeps only a
@@ -241,6 +264,9 @@ class Act(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         act, (x,) = ACTIVATIONS[op.attrs["fn"]], xs
+        if act.floored:
+            return no_rule(op, f"{op.attrs['fn']}'s constant 1 / (2 sqrt m) needs its input floor m, which the "
+                               "certificate does not track")
         norm = "max" if x.norm == "max" else "rms"        # an entrywise bound holds in either; l1 is read as rms
         if act.on_range is not None:
             # the value-range certificate: on the ball |x| <= M of the input's max-norm bound, |phi| and |phi'| <= c(M)

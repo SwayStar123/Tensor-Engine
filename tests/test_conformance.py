@@ -30,7 +30,7 @@ from tensor_engine.validate import (Check, Deviation, conformance, expect, expec
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.assumptions import GradientScale, bounded_input_range, subgaussian_input
+from tensor_engine.assumptions import GradientScale, bounded_input_range, positive_input_floor, subgaussian_input
 from tensor_engine.solve import evaluate, evaluate_resolved
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -443,12 +443,52 @@ def test_mlp_width_tangent_step(opt):
     assert off(checks, MLP_SIZES) == []
 
 
-@pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish", "abs"])
+@pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish", "abs", "leaky_relu"])
 def test_mlp_width_activation(activation):
     """Frontend-relevant activations (bounded-input ones, and abs, homogeneous) are numerically measured like relu."""
     checks = conformance(mlp(act=activation), ADAM, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(mlp(act=activation))
     assert off(checks, MLP_SIZES) == []
+
+
+@pytest.mark.parametrize("slope", [0.3, 0.7])
+def test_mlp_width_leaky_relu(slope):
+    """leaky_relu at negative slopes s (one registry family: positively homogeneous for s >= 0) is measured like relu."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.input("x", d_in)
+    for i in range(2):
+        h = g.act(g.bias(g.linear(h, n, f"W{i}"), f"b{i}"), "leaky_relu", f"h{i}", negative_slope=slope)
+    g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"))
+    checks = conformance(g, ADAM, "width", **MLP_KWARGS)
+    assert measured(checks) == expected_quantities(g)
+    assert off(checks, MLP_SIZES) == []
+
+
+def _floored_sqrt() -> Graph:
+    """An MLP whose hidden layers are sqrt(h * h + 1): sqrt's input floored at 1 (`assumptions.positive_input_floor`)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.input("x", d_in)
+    for i in range(2):
+        z = g.bias(g.linear(h, n, f"W{i}"), f"b{i}")
+        h = g.act(g.offset(g.mul(z, z, f"sq{i}"), f"one{i}", value=1.0), "sqrt", f"s{i}")
+    g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"))
+    return g
+
+
+@pytest.mark.parametrize("opt", [ADAM, SGD], ids=lambda o: o.name)
+def test_mlp_width_sqrt_on_a_floored_input(opt):
+    """sqrt of an input the graph floors at a positive constant (stated at each sqrt, derived from the graph) is
+    measured as derived (forward 0, change dx, gradient g); unfloored, it is refused."""
+    claims = ACTIVATIONS["sqrt"].range_claims()
+    assert {s for s in derive(_floored_sqrt()).stated if s.name.startswith("positive input floor")} == {
+        positive_input_floor(f"s{i}", "sqrt", claims) for i in range(2)}
+    checks = conformance(_floored_sqrt(), opt, "width", **MLP_KWARGS)
+    assert measured(checks) == expected_quantities(_floored_sqrt())
+    assert off(checks, MLP_SIZES) == []
+    with pytest.raises(ValueError, match="no positive floor for its input"):
+        mlp(act="sqrt")
 
 
 def _ranged_exp(depth: int = 2) -> Graph:

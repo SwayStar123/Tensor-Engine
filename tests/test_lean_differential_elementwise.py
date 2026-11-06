@@ -117,10 +117,12 @@ def test_abs_and_exp_backward(lean):
 
 
 def _registry_inputs(gen, fn):
-    """The generic inputs, plus the activation's kinks (`Activation.breakpoints`) and their float neighbours."""
+    """The generic inputs, plus the activation's kinks (`Activation.breakpoints`) and their float neighbours; for a
+    floored activation (sqrt) their magnitudes plus a positive floor 1e-3 (tiny, ordinary and large entries)."""
     edges = ACTIVATIONS[fn].breakpoints
     near = [x for e in edges for x in (math.nextafter(e, -math.inf), e, math.nextafter(e, math.inf))]
-    return [*_inputs(gen), *([torch.tensor(near, dtype=torch.float64)] if near else [])]
+    xs = [*_inputs(gen), *([torch.tensor(near, dtype=torch.float64)] if near else [])]
+    return [x.abs() + 1e-3 for x in xs] if ACTIVATIONS[fn].floored else xs
 
 
 def test_every_registry_backward_map(lean):
@@ -129,7 +131,7 @@ def test_every_registry_backward_map(lean):
     torch runs. hardswish's forward is `Ops.hardSwish` (ATen's x min(max(x + 3, 0), 6) / 6)."""
     gen = torch.Generator().manual_seed(49)
     fns = [fn for fn, a in ACTIVATIONS.items() if a.lean_vjp is not None and a.parameter is None]
-    assert {"identity", "hardswish", "gelu_tanh", "sin", "bounded_decay"} <= set(fns)
+    assert {"identity", "hardswish", "gelu_tanh", "sin", "bounded_decay", "sqrt"} <= set(fns)
     cases, refs = [], []
     for fn in fns:
         for x in _registry_inputs(gen, fn):
