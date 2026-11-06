@@ -454,7 +454,7 @@ def fit_passes(fit, level):
 
 
 def judge(rows, check_tests):
-    """Set each row's ``passed`` (``rows``: one model's run, which also ran ``check_tests`` conformance tests): its slope
+    """Set each row's ``passed`` (``rows``: one model's run, with ``check_tests`` conformance tests): its slope
     check holds and every low-side fit passes (`fit_passes`) at the run's `test_level`."""
     level = test_level(n_fits(rows) + check_tests)
     for row in rows:
