@@ -67,7 +67,7 @@ class ProbedEffectivePositions:
 
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, resolve, traced_formulas, traced_modules, traced_shifted
-from .assumptions import LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
+from .assumptions import LOADED_COMPARISON_SDS, UNREACHED_PARAMETER, Stated, structural_depth, traced_power_law
 from .errors import FrontendError
 from .exponents import ONE, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
@@ -77,7 +77,7 @@ from .graph import Count, Dim, Graph, Op, Param, Reduction, Tensor
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
 from .param_geometry import contracted
-from .parameterization import Rule
+from .parameterization import Rule, unreached_stated
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
@@ -719,8 +719,8 @@ class Traced:
         ``init_law``, the others' own tensors rescaled; returns what the law's limits, the derived constants and the plan
         assume (`init_law.stated`, `init_law.plan_stated`).
 
-        Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched. Fresh
-        frozen parameters are still initialised.
+        Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched, as are
+        unreached ones (`UNREACHED_PARAMETER`). Fresh frozen parameters are still initialised.
         """
         params = {original_parameter_name(name): p for name, p in model.named_parameters()}
         plan = self.init_plan(model, rules, scale, init_law)
@@ -742,7 +742,7 @@ class Traced:
                 uniform_(p, value)
             else:
                 p.normal_(0.0, value)
-        return stated(init_law, self.graph) + plan_stated(plan)
+        return stated(init_law, self.graph) + plan_stated(plan) + unreached_stated(rules)
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
                   init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
@@ -759,7 +759,8 @@ class Traced:
             name = original_parameter_name(stored_name)
             engine = self.engine_name(name)
             graph_param = self.graph.params.get(engine)
-            if graph_param is not None and graph_param.pretrained:
+            unreached = engine in rules and UNREACHED_PARAMETER in rules[engine].assumes
+            if (graph_param is not None and graph_param.pretrained) or unreached:
                 continue
             kind, value = self.base_init[engine]
             if kind == "const" and value == 0:

@@ -82,12 +82,13 @@ class RowInfo:
     term: str = ""                # the bounded term, for term rows
     claims: tuple[ClaimRef, ...] = ()
     assumption: str | None = None  # structural assumption the row's attainment rests on
-    # the term's dependence on its op's inputs, in `claims.positivity`'s role names (x<i>, dx<i>, sigma, mu,
+    # the term's dependence on its op's inputs, in `claims.positivity`'s role names (x<input>, dx<input>, sigma, mu,
     # factor; "?<var>" for a variable that is none of them), with coefficients; and an activation's function
     symbols: tuple[tuple[str, Fraction], ...] = ()
     fn: str | None = None
     emitted: bool = False         # a term another channel's call sent here ("emit local" / "emit shared")
     holds: frozenset[str] = frozenset()   # the op's structural side conditions at init (`InitStructure.met`)
+    aliases: tuple[tuple[str, str], ...] = ()   # its op's aliased input symbols (`attainment.aliases`)
 
     @property
     def cited(self) -> tuple[ClaimRef, ...]:
@@ -353,7 +354,8 @@ def _row_infos(call: sc.LexSolve, build: tuple, init: attainment.InitStructure) 
                              str(term) if term is not None else "", refs, assumption, symbols,
                              primitives.of(op).variant(op) if op is not None else None,
                              _emitted(channel, term),
-                             init.met(op) if op is not None else frozenset()))
+                             init.met(op) if op is not None else frozenset(),
+                             attainment.aliases(op) if op is not None else ()))
     return infos
 
 

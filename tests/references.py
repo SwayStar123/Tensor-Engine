@@ -493,12 +493,8 @@ PRO_ANSWER_CLAIMS = {
     },
 }
 KNOWN_DISAGREEMENTS[("P11_ONE_STEP_LR", "batch")] = (
-    "Unverified p11 Thm 5.1. The fuzzer (`python -m experiments.fuzz.optim cases`) measures B^1.008 (SGD), "
-    "0.507 (Adam, Lion) and 0.518 (Muon); the engine gives B^1/2, B^0, Undetermined, Undetermined "
-    "(slow-memory transforms; SGD is heavy ball) at a `TrainingScale` with no iso-horizon family, because the slow "
-    "branch of `sde.py` skips the "
-    "joint-scaling check (finding A3). We believe the claim: the engine is wrong there, though inside the weak-force "
-    "family it is right at K = 1 (B^1/2). Checked by tests/test_fuzz_optim.py."
+    "Unverified p11 Thm 5.1, measured B^1.008 (SGD), 0.507 (Adam, Lion), 0.518 (Muon) by the fuzzer. The engine "
+    "refuses all four: a fixed A has no iso-horizon family (A3), and Lion / Muon's fixed memory is underived."
 )
 
 KNOWN_DISAGREEMENTS.update({

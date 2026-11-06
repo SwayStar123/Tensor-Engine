@@ -328,6 +328,11 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "of the noise of the vector it multiplies; in training the two are correlated, which the aligned (training) "
     "reading takes as complete alignment")
 
+TRAINING_GRADIENT_LR = Stated(
+    "gradient-linear lr at the training gradient",
+    "an update linear in the gradient is sized by the training-scale gradient, above the init-scale one; "
+    "until training aligns the sum it sits below maximal by grad_init / grad")
+
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",
     "the values' gradient sum_k w_k g_k over a growing number of output gradients (a mix's targets, attention's "
@@ -389,13 +394,27 @@ ZERO_PRODUCTS = Stated(
 
 EXACT_CANCELLATION = Stated(
     "exact cancellation",
-    "A gradient the loss's invariance makes identically zero (`onset.cancelled`: a softmax's key shift, a normaliser's "
-    "scale, a weighted read or fixed-sum mixing of identical copies) cancels only in exact arithmetic: executed in "
-    "floats it is a rounding residue ~u times its terms, not 0, and a scale-invariant update (sign, Lion, Muon; Adam "
-    "with eps below the residue) makes it a full-size step. The parameter then moves although onset reports it never "
-    "does; the loss ignores that only where the invariance is exact for every value (not up to a norm's eps). Stated "
-    "only under an update not linear in the gradient (`Optimizer.gradient_linear`; a normalised manifold step is "
-    "not): a gradient-linear one (SGD, or SGD with raw sphere steps) moves it by ~u lr.")
+    "A gradient the loss's invariance makes identically zero in a stream's first block (`onset.first_block_null`: a "
+    "weighted read or fixed-sum mixing of identical copies under a normaliser) cancels only in exact arithmetic: "
+    "executed in floats it is a rounding residue ~u times its terms, not 0, and a scale-invariant update (sign, Lion, "
+    "Muon; Adam with eps below the residue) makes it a full-size step, so the parameter moves before onset says it "
+    "does. Stated only under an update not linear in the gradient (`Optimizer.gradient_linear`; a normalised manifold "
+    "step is not): a gradient-linear one (SGD, or SGD with raw sphere steps) moves it by ~u lr. One the loss ignores at "
+    "every step is not stepped at all (`LOSS_INVARIANT_PARAMETER`).")
+
+LOSS_INVARIANT_PARAMETER = Stated(
+    "loss-invariant parameter",
+    "The parameter's gradient is identically zero wherever it is defined (`onset.invariant_params`: a key bias before "
+    "a softmax; a one-entry gain before a normaliser, wherever it is nonzero and the normaliser's moment dominates its "
+    "eps), up to rounding: the derivation does not step it (no update, lr, eps, weight decay or beta clocks; one zero "
+    "at init stays zero and its op is dropped). Decay would shrink it until the eps binds, and a scale-invariant step "
+    "would make the rounding residue a full-size step (`exact cancellation`).")
+
+UNREACHED_PARAMETER = Stated(
+    "unreached parameter",
+    "No loss or returned tensor is computed from this parameter, so it has no gradient and no derived rule: it is left "
+    "out of the optimizer (no lr, eps, weight decay or beta clocks), gets no multiplier, and keeps the module's own "
+    "init.")
 
 EXACT_COPIES = Stated(
     "bitwise copies",
@@ -532,6 +551,14 @@ BALANCED_EXPOSURE = Stated(
     "for every query, raise that count (up to P); unbalanced selection gives members different exposures (each its own "
     "lr / eps requirement), not modelled.",
     consequence=("routed_effective_positions",))
+
+ROUTED_SELECTION = Stated(
+    "routed member selected every step",
+    "Each member of a top-k route is selected at every step, so `balanced exposure`'s reading given a selected "
+    "position is every step's. Under it a member is selected with probability 1 - (1 - k / N)^P, between c / (1 + c) "
+    "and 2 c / (1 + c), c = P k / N: where c falls along an axis (the experts at a fixed number of tokens per step) "
+    "its expected change falls with it, which no rule reads. Its change rows are crossed where c's share of that "
+    "factor moves the slope by the tolerance compared at (`route.selection_crossovers`, `Crossover.max_ratio`).")
 
 ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",
@@ -682,6 +709,12 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "a normalised residual's stream and branch, whose product a per-layer random weight flips, are read at their "
     "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
     "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`)")
+
+SYMMETRIC_ACT_INPUT = Stated(
+    "symmetric activation input",
+    "an activation's pre-activation is read at init as a centred Gaussian (the width limit): the lower bounds of "
+    "silu, gelu, relu6, hardswish and hardsigmoid (`act_silu_lower`, ...) pair phi(z) with phi(-z), so a skewed or "
+    "shifted input law (a bias, a mean) can put their output below the bound")
 
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",

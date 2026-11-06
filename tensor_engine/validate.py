@@ -727,7 +727,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     ray = {axis: Fraction(1)}
     unsound = {k: v for source, kinds in ((d, ("forward", "delta")), (grads, ("grad", "param")))
                for k, v in source.unsound_along(ray).items() if k[0] in kinds}
-    crossed = d.crossed_along(axis, ratios, step=step)
+    crossed = d.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES)
     one_sided = bounds(d, grads, axis, executed.first_one_use_step)
     checks = []
     for key in data[ratios[0]]:

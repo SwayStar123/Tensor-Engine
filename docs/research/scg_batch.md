@@ -45,7 +45,7 @@ Engine: `schedule(transform_rule_data(T, memory_class=m), TrainingScale.weak_for
 | `Dual` spectral / columns / rows | fixed (default) | as Muon fixed (`transform dual ...`) | as Muon | — |
 | | slow (`memory_class="slow"`) | as Muon slow | — | — |
 | `Dual` sign | fixed | as Muon fixed | as Muon | — |
-| | slow | `B D^-1` / `1` (executes β1; the β1 check still skips it, M9) | — | — |
+| | slow | `B D^-1` / `1` (executes β1, checked by `sde._memory_error`) | — | — |
 | Lion / sign `Elementwise(damped=False)` | fixed (default) | `undetermined (transform lion fixed-beta ...)` | at b = 2/3: lr ~ K^{−1} | A10: B^{+0.48}, K^{−0.57} |
 | | slow | `B D^-1` / `1` | — | p9 Thm 14: K^{−1} the unique nontrivial exponent at zero force [p9:758-796]; fuzzer −1.002 [REPORT.md:281] |
 | | hybrid | refused (no second moment) | — | — |
@@ -57,9 +57,9 @@ Engine: `schedule(transform_rule_data(T, memory_class=m), TrainingScale.weak_for
 
 Wherever lr is determined, lr·wd (`weight_decay_decoupled`) = `B D^-1`, 1 − β1 = `B D^-1` (slow) or `1` (fixed, hybrid).
 Paper column: §1. Slow `Orthogonal` and slow `Dual` execute and declare the emitted β1 (`Orthogonal._mu`; fixed memory keeps
-`momentum` = 0.95), so slow Muon and every slow `Dual` kind derive. `_filter_gain`, the only place β1 is checked, still
-runs only when output[0] or damping[0] is nonzero (sde.py:558): sign checks nothing, which is benign for a β1-geometric
-filter and unchecked otherwise, as slow Lion's, which tails at β2 (M9).
+`momentum` = 0.95), so slow Muon and every slow `Dual` kind derive. `sde._memory_error` checks every class: each tail
+of the executed first-moment filter must decay at the clock it tracks (β1, β2 or a constant) equal to the declared first
+clock, so slow Lion (β2 tail, equal clocks) derives and a slow override of a fixed-momentum step is refused (M9).
 
 ## 3. Two questions, two families
 
@@ -90,7 +90,7 @@ Engine gaps and bugs found on the way (no paper counterpart: the paper has no sl
 
 | # | issue | class | reason |
 |---|---|---|---|
-| M9 | the β1 check sits only in `_filter_gain`, gated off for output (0, 0) without damping (sde.py:558): a slow step with no gain test is derived unchecked (slow Lion's filter tails at β2) | engine gap | slow Muon / `Dual` executing a constant 0.95 is fixed (slow `Dual(sign)` is now β1-geometric); the unchecked cases left are slow Lion (`Elementwise`, β2 tail) and a rule-data override (`transform_rule_data(Dual(kind="sign"), memory_class="slow")`), which declares slow while executing the transform's own fixed class; same todo SCG line; the check for every non-fixed class is not a few lines |
+| M9 | the β1 check sat only in `_filter_gain`, gated off for output (0, 0) without damping: a slow step with no gain test was derived unchecked | engine gap, fixed | `sde._memory_error` reads each executed first-moment tail's clock (β1, β2 or constant) against the declared first clock on every class: slow Lion derives (β2 clock = β1 clock), `transform_rule_data(Dual(kind="sign"), memory_class="slow")` is refused, and so is a non-executable transform with a moving clock (no filter to check) |
 
 ## 5. The tightened family and w *(derived here)*
 
@@ -199,3 +199,27 @@ the paper's bound does not apply here, since it needs μη ≳ log T, §8.)
 x0 − x* iid from a law with a positive continuous density at |·| = c: show the final-loss-optimal h is
 Γ(D)/K·(1 + o(1)) with Γ(D) ≍ D^{1/2} as D → ∞ (h* ∝ (B/K)^{1/2}), and Γ ≍ D/log²D when every |x0 − x*| entry equals
 one value below c.
+
+## Open (todo, 2026-11-05)
+
+For the optimizer-calculus upgrade; sources: §4 above and the β-clock check (findings 2026-11-05).
+
+- Extend Q1 (A10): lr ∝ (h1·B/D)^1/2 for a step normalised after a filter of first clock h1 ∈ [B/D, 1] (heuristic,
+  §7); gate on Q1′ (§9; prompt `results/pro_prompts/P16_normalised_step_any_clock.md`).
+- Fuzzer-bug-fix task: `schedule` runs the β1 check (`_filter_gain`) only when output[0] or damping[0] is nonzero
+  (sde.py:558). Repro: `_filter_gain(transform_rule_data(Elementwise(damped=False, memory_class="slow")), Mono.of(batch=1,
+  tokens=-1))` returns "first-moment filter ... is not geometric in beta1" (Lion's tail rate is β2), yet `schedule` derives
+  slow Lion. Checking every non-fixed class refuses slow Lion, so the check needs a per-transform statement of which beta
+  its first-moment filter follows (a new declaration on the filter), not a gate change.
+- Sphere: derive slow normalised sphere steps (as slow Lion is) or refuse with the real reason
+  (`Assignment.memory_class_for` forces fixed).
+- Emit `weight_decay_decoupled` = B/D also when lr is Undetermined (the shrinkage clock does not use the response).
+- With A3 / A5: `ISO_HORIZON` states that a fixed problem with T → ∞ is outside it; there the measured optimal slow
+  1 − β is ≈ B^1/2 K^-1/2 at B = 1, not B/D (open, beside A3).
+- β-clock check at B ≳ 50 (the paper's middle regime): the brute force already gives exponents at B = 64 (findings
+  2026-11-05); what is missing is estimator power (heavy ball's null fires 0/20 at every planted offset), i.e. an
+  optimum estimator robust to heavy ball's non-parabolic loss in β.
+- Fixed Muon / `Dual` execute their constant `momentum` and ignore the emitted β1, while fixed Lion executes the
+  emitted betas: a design asymmetry; unifying it changes the execution golden, so it goes with this upgrade.
+- `parameter_schedules` refuses slow `Dual(sign)` at every rank: its vector block's cap is one (`Dual.cap`), read as a
+  counted rank the lag count lifts; sign has no lift, so probably an over-refusal.

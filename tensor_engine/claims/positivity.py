@@ -20,7 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY
+from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
 from .core import F, Claim, PROBABILITY, claim_exports
 from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
 from .norm import L2_NORM_BACKWARD, L2_NORM_OUTPUT, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
@@ -575,13 +575,19 @@ def _renormalised_inputs(op, init) -> bool:
 
 
 # Lower entries whose side conditions are structural: condition name -> predicate (op, `attainment.InitStructure`);
-# where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated.
+# where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated where an
+# op of its kind (and activation) meets its structural conditions.
 STRUCTURAL = {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
 }
-READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY}
+READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
+            # the Gaussian lower bounds that pair phi(z) with phi(-z)
+            **{('act', 'forward', source, 0, role): SYMMETRIC_ACT_INPUT for source, role in (
+                ('act_bounded_forward', 'gelu: x0'), ('act_bounded_forward', 'silu: x0'),
+                ('act_bounded_forward', 'relu6: x0'), ('act_bounded_forward', 'hardswish: x0'),
+                ('act_hardsigmoid_forward', 'hardsigmoid: 1'))}}
 
 CLAIMS: tuple[Claim, ...] = (
     NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, FRESH_WEIGHT_CONDITIONING, FRESH_WEIGHT_CONDITIONING_SUM,
@@ -621,10 +627,14 @@ EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher", "fresh_we
 #   scales), dx0, dx1 (their changes), g (the output gradient), sigma, mu, grown (the parameter's init / step / grown
 #   scales), factor (the multiplier), gain (a helper gain); "in<i>: " prefixes a backward term with the input it
 #   flows to, "emit local: " a delta term a linear op sends to the local channel, "<fn>: " an activation's function;
-#   "1" is a term with no input dependence. Roles separate terms one claim serves twice (e.g. linear's update action
-#   on its input, mu + x0, and on the input's change, grown + dx0).
+#   "1" is a term with no input dependence. An op that names its inputs (`attrs["slots"]`) has them named by slot
+#   (x_q, dx_beta, in_k: `attainment.input_names`), so an absent optional slot renames nothing; an input that is an
+#   earlier one's tensor (q is k) reads as that one (`attainment.aliases`). Roles separate terms one claim serves
+#   twice (e.g. linear's update action on its input, mu + x0, and on the input's change, grown + dx0).
 # tests/test_claims_positivity.py derives the keys by running every rule on symbolic inputs (one fresh axis per
-# input) over many graphs and assumption sets, and checks ATTAINS has exactly those keys.
+# input) over many graphs and assumption sets, and checks ATTAINS has exactly those keys. The graphs include every
+# builder's first call with each optional bool flipped, each optional tensor slot left out and each same-shaped tensor
+# slot aliased, every registered activation and the delta rule's decay shapes (its CONFIGURATIONS).
 # Value: "exact" (the claim's identity is exact and the term is one of its nonnegative summands, so it is attained
 # under the identity's stated hypotheses), "lower: <claim>" (attained by that lower-bound claim, under its side
 # conditions; those in STRUCTURAL are checked per op), or "upper_only: <reason>" (no lower bound: cancellation, an
@@ -654,6 +664,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # Gaussian (unbounded) inputs: act_bounded_forward's bound needs every entry <= R; ActLower's bounds do not
     ('act', 'forward', 'act_bounded_forward', 0, 'silu: x0'): 'lower: act_silu_lower',
     ('act', 'forward', 'act_bounded_forward', 0, 'tanh: x0'): 'lower: act_tanh_lower',     # x <= 0 (BOUNDED_INPUT)
+    ('act', 'forward', 'act_bounded_forward', 0, 'relu6: x0'): 'lower: act_relu6_lower',   # x <= 0 (BOUNDED_INPUT)
+    ('act', 'forward', 'act_bounded_forward', 0, 'hardswish: x0'): 'lower: act_hardswish_lower',
+    ('act', 'forward', 'act_hardsigmoid_forward', 0, 'hardsigmoid: 1'): 'lower: act_hardsigmoid_forward',
     ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'): 'exact',
     ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'lower: act_sigmoid_forward',
     ('act', 'forward', 'passthrough', 0, 'gelu_tanh: x0'):
@@ -665,9 +678,16 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
     ('act', 'delta', 'act_lipschitz', 0, 'gelu_tanh: dx0'):
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
+    ('act', 'delta', 'act_lipschitz', 0, 'hardsigmoid: dx0'):
+        "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
+    ('act', 'delta', 'act_lipschitz', 0, 'hardswish: dx0'):
+        "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
     ('act', 'delta', 'act_lipschitz', 0, 'identity: dx0'): 'exact',
     ('act', 'delta', 'act_lipschitz', 0, 'relu: dx0'):
         ("upper_only: Lipschitz bound; attained where act' is bounded below on the input's range; relu "
+         'removes a change of its inactive half'),
+    ('act', 'delta', 'act_lipschitz', 0, 'relu6: dx0'):
+        ("upper_only: Lipschitz bound; attained where act' is bounded below on the input's range; relu6 "
          'removes a change of its inactive half'),
     ('act', 'delta', 'act_lipschitz', 0, 'sigmoid: dx0'):
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
@@ -680,9 +700,15 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'):
         "upper_only: act_backward_lower does not cover gelu_tanh (no input-law statement)",
+    ('act', 'backward', 'act_backward', 0, 'hardsigmoid: in0: g'):
+        "upper_only: act_backward_lower does not cover hardsigmoid (no input-law statement)",
+    ('act', 'backward', 'act_backward', 0, 'hardswish: in0: g'):
+        "upper_only: act_backward_lower does not cover hardswish (no input-law statement)",
     ('act', 'backward', 'act_backward', 0, 'identity: in0: g'): 'exact',
     # E[act'(X)^2] bounded below for a Gaussian input, and E[(dy act'(X))^2] = E[dy^2] E[act'^2] for dy independent of X
     ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): 'lower: act_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'relu6: in0: g'):
+        "upper_only: act_backward_lower does not cover relu6 (no input-law statement)",
     ('act', 'backward', 'act_backward', 0, 'sigmoid: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'silu: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'sin: in0: g'):

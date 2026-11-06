@@ -638,6 +638,47 @@ def test_a_full_rank_rms_is_fixed_by_the_shape_only_where_the_transform_says_so(
         UnitRMS(Elementwise()).first_step(law, BETAS)
 
 
+def test_a_clip_on_sgd_is_refused_where_the_step_rms_grows_and_stated_elsewhere():
+    """A8 (results/fuzz/REPORT.md; the optimizer fuzzer's `sgd_clipped`): a clip leaves SGD's batch / duration rule
+    alone only while it is inactive. Heavy-ball SGD on slow memory sums ~ D / B lags, so its derived step RMS (update
+    over lr) grows along tokens: the clip binds there, refused. On fixed memory it falls along both: SGD's rule, on the
+    stated clip premise. A gradient-free inner (Adam) is bounded, so it keeps its rule under the premise."""
+    from tensor_engine.calculus import Identity
+    from tensor_engine.sde import Undetermined
+    from tensor_engine.update_norms import UPDATE_CLIPPING
+    scale = TrainingScale.weak_force()
+    slow = schedule(Identity(), scale)
+    rms = slow.update - slow.lr
+    assert rms.get("tokens") > 0
+    clipped = schedule(Clipped(Identity()), scale)
+    assert isinstance(clipped.lr, Undetermined) and f"grows like {rms} along tokens" in clipped.lr.reason
+    assert UPDATE_CLIPPING.name in clipped.lr.reason
+    fixed = schedule(Identity(memory_class="fixed"), scale)
+    assert all((fixed.update - fixed.lr).get(axis) <= 0 for axis in ("batch", "tokens"))
+    for inner in (Identity(memory_class="fixed"), Elementwise()):
+        unclipped, kept = schedule(inner, scale), schedule(Clipped(inner), scale)
+        assert (kept.lr, kept.update) == (unclipped.lr, unclipped.update)
+        assert UPDATE_CLIPPING in kept.assumes and UPDATE_CLIPPING not in unclipped.assumes
+
+
+def test_a_clip_on_sgd_is_refused_where_its_width_step_grows():
+    """A8 along the derivation's axes: SGD's step is its gradient, so the clip binds where that grows along an axis
+    (refused, naming it); where it falls the rule is SGD's. The derivation of an MLP has none growing; one is made by
+    raising a parameter's output gradient by the width."""
+    from tensor_engine.calculus import SGD, Identity
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.model_zoo.models import mlp
+    clipped = Chain(Clipped(Identity()))
+    d = derive_for(mlp(), SGD)
+    for r in d.params.values():
+        assert clipped.lr(r, Mono()) == SGD.lr(r, Mono())
+    r = next(r for r in d.params.values() if r.param.is_matrix)
+    grown = replace(r, grad_out=n - r.activation, grad_init=None)
+    with pytest.raises(DerivationError, match=f"{r.param.name}: sgd_clipped's step RMS grows like .* along width"):
+        clipped.lr(grown, Mono())
+    assert SGD.lr(grown, Mono()) == grown.mu - n
+
+
 def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
     """O(1) entries with Muon's action: at rank one the aligned (muP-Adam) lr, n^-1 on a hidden matrix; at full rank
     the flat action's n^-1/2 (Muon's lr times its entry scale sqrt(n): the published 0.2 sqrt(max) form), which is

@@ -392,11 +392,13 @@ def test_sphere_vectors_follow_the_inner_optimizers_vector_rule():
 
 def test_executability_is_the_transforms_own_answer():
     from tensor_engine.calculus import Elementwise, Grafted, Rotated
+    from tensor_engine.linear_filter import Filter
     one = Mono()
     assert Elementwise(power=2, moment="factored").executable and not Kronecker(block=(one, one)).executable
     assert not Rotated(True, False, rank="one").executable and Grafted(Elementwise(), Kronecker()).executable
     with pytest.raises(NotImplementedError, match="no torch execution"):
-        Kronecker(block=(one, one)).momentum_filter((0.9, 0.99))
+        Kronecker(block=(one, one)).correlation_map(2, 2)
+    assert Kronecker(block=(one, one)).momentum_filter((0.9, 0.99)) == Filter.ema(0.9)     # declared: sde reads it
     assert Kronecker(0.5, 0.25).transposed() == Kronecker(0.25, 0.5)
 
 
@@ -434,10 +436,15 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert transforms(Sphere(MUON, edge=ADAM)) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
                                                    POST_FILTER_NORMALISATION_MEMORY, FLAT_SPECTRUM,
                                                    orthogonal[1], UNCERTIFIED_INPUT_CAPTURE)
+    # its normalised step's lr (and Shampoo's) reads the full rank: the mlp's vocabulary caps it at sizes it does not
+    # declare, a crossover of unknown ratio resting on the premise (so `transforms` lists it with the crossovers)
+    for reads_rank in (Sphere(MUON, edge=ADAM), Chain(Kronecker())):
+        assert any(c.claim == FULL_RANK_GRADIENT.name and c.crossover is None and FULL_RANK_GRADIENT in c.under
+                   for found in derive_for(mlp(), reads_rank).crossovers.values() for c in found)
     assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
     assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
                                   POST_FILTER_NORMALISATION_MEMORY)
-    assert transforms(Chain(Kronecker())) == (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, ATTAINED_STEP_MAGNITUDE,
+    assert transforms(Chain(Kronecker())) == (FLAT_GRADIENT_SPECTRUM, ATTAINED_STEP_MAGNITUDE,
                                               CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
     assert transforms(Chain(Kronecker(rank="one"))) == (RANK_ONE_GRADIENT, ATTAINED_STEP_MAGNITUDE,
                                                         CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
@@ -595,7 +602,9 @@ def test_assumptions_follow_the_rank_regime():
     assert Orthogonal(rank="one").assumes == Orthogonal(rank=ONE).assumes == (RANK_ONE_GRADIENT, *common)
     assert Orthogonal(rank=ONE).structure == Structure.ALIGNED
     assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
-    assert Orthogonal(branch="linear").assumes == (FLAT_SPECTRUM, ORTHOGONAL_LINEAR_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+    # polar's lr is rank-free; the linear branch's entries do not grow with r, so its lr reads the full rank
+    assert Orthogonal(branch="linear").assumes == (FULL_RANK_GRADIENT, FLAT_SPECTRUM, ORTHOGONAL_LINEAR_BRANCH,
+                                                   ORTHOGONAL_INPUT_CAPTURE)
     assert Dual(rank=ONE).rank == "one" and Dual(rank=ONE).assumes == Orthogonal(rank="one").assumes
     assert Dual().assumes == Orthogonal().assumes
     full, grown = (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM), (FLAT_GRADIENT_SPECTRUM,)

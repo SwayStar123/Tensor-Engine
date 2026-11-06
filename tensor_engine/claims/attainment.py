@@ -47,14 +47,30 @@ def match(term: Affine | None, out, same_side: bool) -> str:
     return "constant" if same_side and unit_ok and const == term.const else "used"
 
 
+def input_names(op: Op) -> tuple[str, ...]:
+    """How roles name op's inputs (x<name>, dx<name>, in<name>): by slot (`attrs["slots"]`, so an absent optional slot
+    shifts no other's name), else by position."""
+    return tuple(f"_{slot}" for slot in op.attrs.get("slots", ())) or tuple(map(str, range(len(op.inputs))))
+
+
+def aliases(op: Op) -> tuple[tuple[str, str], ...]:
+    """(symbol, canonical symbol) for each input that is an earlier input's tensor: `symbols` names its variables as the
+    first such input's (q is k: k's x and dx are q's)."""
+    names = input_names(op)
+    first = [next(j for j, t in enumerate(op.inputs) if t is x) for x in op.inputs]
+    return tuple((f"{prefix}{names[i]}", f"{prefix}{names[j]}") for i, j in enumerate(first) if i != j
+                 for prefix in ("x", "dx"))
+
+
 def symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
     """Name a term's variables as positivity-table roles name the rule's inputs."""
     out: dict[str, Fraction] = {}
+    names = input_names(op)
     for var, coefficient in term.coeffs:
         index = _input_of(op, var) if var.kind in (
             "F", "Dshared", "Dlocal", "Dprop", "Dprop_grown", "S", "Sprop") else None
         if index is not None:
-            name = f"x{index}" if var.kind == "F" else f"dx{index}"
+            name = f"x{names[index]}" if var.kind == "F" else f"dx{names[index]}"
         elif var.kind in ("sigma", "mu", "grown") and op.param is not None and var.owner == op.param.name:
             name = var.kind
         elif var.kind == "alpha" and var.owner == op.output.name:
@@ -66,7 +82,7 @@ def symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
 
 
 def role_matches(row, role: str, folded_inputs: bool = True) -> bool:
-    """Whether an ATTAINS role describes a row's symbolic term."""
+    """Whether an ATTAINS role describes a row's symbolic term (aliased inputs' symbols read as `aliases` maps them)."""
     fn, slot, wanted = _role_symbols(role)
     if slot.startswith("in") or (fn and fn != row.fn) or slot.startswith("emit") != row.emitted:
         return False
@@ -77,8 +93,10 @@ def role_matches(row, role: str, folded_inputs: bool = True) -> bool:
         name = "mu" if name == "grown" else name
         have[name] = have.get(name, Fraction(0)) + coefficient
     have.pop("factor", None)
+    alias = dict(row.aliases)
     canon: dict[str, Fraction] = {}
     for name, coefficient in wanted.items():
+        name = alias.get(name, name)
         if name in _FOLDED or (folded_inputs and name.startswith("x") and name not in have):
             continue
         name = "mu" if name == "grown" else name
@@ -178,10 +196,12 @@ class InitStructure:
         return self._met[op]
 
     def readings(self) -> tuple:
-        """What attained structural entries rest on (`positivity.READINGS`): stated where some op meets all of an
-        entry's conditions."""
-        return tuple(reading for key, reading in READINGS.items()
-                     if any(o.kind == key[0] and set(STRUCTURAL[key]) <= self.met(o) for o in self.graph.ops))
+        """What attained entries rest on (`positivity.READINGS`): stated where some op of the entry's kind and
+        activation meets all of its structural conditions."""
+        return tuple(dict.fromkeys(
+            reading for key, reading in READINGS.items()
+            if any(o.kind == key[0] and _role_symbols(key[4])[0] in ("", primitives.of(o).variant(o))
+                   and set(STRUCTURAL.get(key, {})) <= self.met(o) for o in self.graph.ops)))
 
 
 def forward_upper_only(op: Op, term: Affine, role_term: Affine,
@@ -199,7 +219,7 @@ def forward_upper_only(op: Op, term: Affine, role_term: Affine,
     cited = next((tuple(ref for ref in refs if ref.how == how) for how in MATCHES
                   if any(ref.how == how for ref in refs)), ())
     role_term = role_term if isinstance(role_term, Affine) else Affine(role_term)
-    row = _ForwardRow(op.kind, symbols(role_term, op), primitives.of(op).variant(op))
+    row = _ForwardRow(op.kind, symbols(role_term, op), primitives.of(op).variant(op), aliases(op))
     cited = tuple(ref for ref in cited
                   if any(key[:4] == (row.op_kind, "forward", ref.claim, ref.term) for key in table))
     if not cited:
@@ -238,6 +258,7 @@ class _ForwardRow:
     op_kind: str
     symbols: tuple[tuple[str, Fraction], ...]
     fn: str | None
+    aliases: tuple[tuple[str, str], ...] = ()
     emitted: bool = False
 
 

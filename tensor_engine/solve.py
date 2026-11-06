@@ -67,14 +67,15 @@ import numpy as np
 
 from . import copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
-from .primitives.route import refresh_routed_support, support_stated
+from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claim_terms_used, claims_used, shifted
 from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, Propagation,
-                          Stated, Structure, attained_divisors, previous_solve_fixed_point, readout_coherence)
+                          LOSS_INVARIANT_PARAMETER, STATED_DESIDERATA, TRAINING_GRADIENT_LR, UNREACHED_PARAMETER,
+                          ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, Propagation, Stated, Structure,
+                          attained_divisors, previous_solve_fixed_point, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -333,6 +334,10 @@ class Derivation(DesiderataReport):
     streams: dict[str, dict] = field(default_factory=dict)
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
+    # the graph `derive` was given (``graph``: its copy without the steps it does not take), and the parameters given no
+    # optimizer coefficients, each with why (`unstepped_graph`): frozen in ``graph``, or dropped when identically zero
+    source: Graph | None = None
+    unstepped: dict[str, Stated] = field(default_factory=dict)
     # the init scales it was given, per parameter (pretrained, ``init``, a fixed constant): `_derive_with`'s ``fixed``
     given_inits: dict[str, Mono] = field(default_factory=dict)
     # the (sigma, mu, grown) scales and free multipliers the derivation was evaluated at, per parameter: what
@@ -371,13 +376,13 @@ class Derivation(DesiderataReport):
                  for key, found in self.crossovers.items()}
         return {key: found for key, found in along.items() if found}
 
-    def crossed_along(self, axis: str, ratios: Sequence[float], *,
-                      step: int) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+    def crossed_along(self, axis: str, ratios: Sequence[float], *, step: int,
+                      tolerance: float | None = None) -> dict[tuple[str, str], tuple[Crossover, ...]]:
         """The crossovers along ``axis`` a measurement of optimizer step ``step`` over ``ratios`` crosses
-        (`crossovers_along`, `Crossover.crossed_by`): there the row's derived exponent does not hold, so it bounds
-        nothing over them."""
+        (`crossovers_along`, `Crossover.crossed_by` at slope ``tolerance``): there the row's derived exponent does not
+        hold, so it bounds nothing over them."""
         lowest, widest = min(ratios), max(ratios)
-        along = {key: tuple(c for c in found if c.crossed_by(lowest, widest))
+        along = {key: tuple(c for c in found if c.crossed_by(lowest, widest, tolerance))
                  for key, found in self.crossovers_along(axis, step=step).items()}
         return {key: found for key, found in along.items() if found}
 
@@ -2232,9 +2237,10 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
 
 def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
-    d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init, optimizer)
+    d = derive(graph, _for(graph.reaching(), optimizer, assumptions), init_independent_of, init, optimizer)
+    graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
     geometry = param_geometry(graph)
-    readings = _rank_crossovers(d, optimizer, geometry)
+    readings = _use_crossovers(d, optimizer, geometry)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
@@ -2250,11 +2256,14 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
                 if r.param.trainable and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
-                    read = d.param_stated.get(name, ()) + init_regimes.get(name, ())
+                    # a training gradient above the init one on some ray sizes the lr there: its reading is assumed
+                    lifted = () if r.grad.le(r.grad_init) else (TRAINING_GRADIENT_LR,)
+                    read = d.param_stated.get(name, ()) + init_regimes.get(name, ()) + lifted
                     d.param_stated[name] = tuple(dict.fromkeys(read))
-    from .onset import cancelled, onset
-    zero = [name for name, value in (init or {}).items() if value == "zero"]     # with the graph's (`onset.zero_params`)
-    updates, cancels = onset(graph, zero).update, cancelled(graph)
+    from .onset import onset
+    zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
+    on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
+    updates, cancels = on.update, on.first_block_null
     # a residue ~u acts only through an update not linear in the gradient (`Optimizer.gradient_linear`); SGD moves it ~u lr
     # the steps before a zero-init's dependents first move (`updates[name] > 1`) are the exact-zero claim; a stopped
     # onset is `DegenerateInit`, raised above
@@ -2308,16 +2317,18 @@ def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]
     return tuple(found)
 
 
-def _rank_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
-    """Record in ``d`` the crossovers of the trained parameters' rank readings (`Optimizer.rank_reading`) at each use's
-    change row, closed like the rules' (`_rests_on`); what each parameter's reading rests on (`_derive_for` states
-    it)."""
+def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
+    """Record in ``d`` the crossovers at each trained parameter use's change row, closed like the rules'
+    (`_rests_on`): its rank reading's (`Optimizer.rank_reading`) and a routed member's selection's
+    (`selection_crossovers`); what each parameter's reading rests on (`_derive_for` states it)."""
     readings = {name: reading for name, p in d.graph.params.items()
                 if p.trainable and (reading := optimizer.rank_reading(p, geometry[name])) is not None}
     own: dict[tuple[str, str], tuple] = {}
     for op in d.graph.ops:
-        if op.param is not None and op.param.name in readings:
-            if found := readings[op.param.name].crossovers_at(op.output.name):
+        if op.param is not None and op.param.trainable:
+            reading = readings.get(op.param.name)
+            rank = () if reading is None else reading.crossovers_at(op.output.name)
+            if found := rank + selection_crossovers(op, d.graph):
                 own["delta", op.output.name] = _union(own.get(("delta", op.output.name), ()), found)
     for key, found in _rests_on(d.graph, own, d.assumptions).items():
         if key[0] in ("forward", "delta"):
@@ -2386,9 +2397,13 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`; None: not derived,
     `parameterize` refuses an optimizer whose step would change it)."""
     from .provenance import memoized     # cycle: provenance imports solve
+    full = graph
+    graph, unstepped = unstepped_graph(graph, init)
+    init = {name: value for name, value in (init or {}).items() if name in graph.params or name not in unstepped}
     with _certifying():
-        with memoized(dict(init or {})):
+        with memoized(init):
             derivation = _derive(graph, assumptions, init_independent_of, init)
+            derivation.source, derivation.unstepped = full, unstepped
             slices = parts.slices_of(graph)
             steps = parts.RowBlockSteps() if optimizer is None else parts.row_block_steps(derivation, optimizer, slices)
             derivation.row_steps = None if optimizer is None else (optimizer, steps)
@@ -2414,6 +2429,8 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
             f"searches={sum(isinstance(c, SearchCertificate) for c in certificates)}",
             f"weighted={sum(bool(c.weights) for c in certificates)}",
         )
+        derivation.issues[:0] = [f"parameter {name} does not affect the loss"
+                                 for name, reason in unstepped.items() if reason is UNREACHED_PARAMETER]
         return derivation
 
 
@@ -2786,6 +2803,50 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
 def _same_scales(a: Derivation, b: Derivation) -> bool:
     return a.factors == b.factors and all((r.sigma, r.mu) == (b.params[k].sigma, b.params[k].mu)
                                           for k, r in a.params.items())
+
+
+def unstepped_graph(graph: Graph, init: dict | None) -> tuple[Graph, dict[str, Stated]]:
+    """The graph a derivation steps, and the parameters it does not step, each with why: the ops no loss or returned
+    tensor reads are dropped with their parameters (`Graph.reaching`, `UNREACHED_PARAMETER`), and every parameter
+    whose gradient is identically zero wherever it is defined (`onset.invariant_params`) is frozen
+    (`LOSS_INVARIANT_PARAMETER`). One of those also zero at init stays zero, so the ops adding it (a parameter tied to
+    their one input, `Rescaling.param_summand`) are the identity and are dropped with it."""
+    import copy
+    from .onset import invariant_params, zero_params      # cycle: onset imports solve
+    reached = graph.reaching()
+    unreached = dict.fromkeys((name for name in graph.params if name not in reached.params), UNREACHED_PARAMETER)
+    graph = reached
+    zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
+    ignored = sorted(name for name in invariant_params(graph, zero=zero) if graph.params[name].trainable)
+    if not ignored:
+        return graph, unreached
+    zeros = zero_params(graph, zero)
+    g = copy.deepcopy(graph)
+    for name in ignored:
+        if name not in zeros:
+            g.params[name].trainable = False
+            continue
+        for op in [op for op in g.ops if op.param is not None and op.param.name == name]:
+            if len(op.inputs) != 1 or op.inputs[0].dims != op.output.dims \
+                    or not primitives.of(op).rescaling(op).param_summand:
+                raise DerivationError(f"{name}: zero at init and ignored by the loss, but {op.kind} {op.output.name!r} "
+                                      "is not the identity at a zero parameter")
+            _bypass(g, op)
+        del g.params[name]
+        g.depth_tied.discard(name)
+    return g, unreached | dict.fromkeys(ignored, LOSS_INVARIANT_PARAMETER)
+
+
+def _bypass(g: Graph, op: Op) -> None:
+    """Drops ``op`` from ``g``, its readers reading its input instead."""
+    x, y = op.inputs[0], op.output
+    for reader in g.ops:
+        reader.inputs = tuple(x if t is y else t for t in reader.inputs)
+    g.loss_inputs = [x if t is y else t for t in g.loss_inputs]
+    g.return_inputs = [x if t is y else t for t in g.return_inputs]
+    g.unit_tensors = [t for t in g.unit_tensors if t is not y]
+    g.ops.remove(op)
+    del g.tensors[y.name]
 
 
 def _check_frozen(graph: Graph, zero) -> None:
@@ -4083,7 +4144,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 
-    return Derivation(graph, assumptions, params,
+    return Derivation(graph, assumptions, params, source=graph,
                       forward={t.name: v for t, v in fwd.items()},
                       delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()}, streams=streams,
                       attained_delta=ctx.attained_change,

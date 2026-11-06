@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, Stated
+from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, UNREACHED_PARAMETER, Stated
 from .capture import Capture
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
@@ -65,7 +65,7 @@ class Rule:
     param: str
     shape: str
     multiplier: Mono | Envelope
-    init_std: Mono | Envelope | None               # None: zero init
+    init_std: Mono | Envelope | None               # None: zero init (an unreached parameter: no init)
     lr: Mono | Envelope | Undetermined | None      # None: a frozen parameter, never optimised
     eps: Mono | Envelope | Undetermined | None
     weight_decay: Mono | Envelope | Undetermined | None = ONE
@@ -85,6 +85,11 @@ class Rule:
     # A plain per-parameter step (`Transform.plain_step`, no manifold): what a stock torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
+
+
+def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
+    """`UNREACHED_PARAMETER`, if any of ``rules`` is for such a parameter."""
+    return (UNREACHED_PARAMETER,) if any(UNREACHED_PARAMETER in r.assumes for r in rules.values()) else ()
 
 
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
@@ -108,7 +113,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
     step scale, so ratio = 1 and the claim's arithmetic reproduces the old per-step lr * wd invariant; only "init"
     carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
-    A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None).
+    A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None); so does one the
+    derivation does not step (`Derivation.unstepped`), stating why. One it dropped has no multiplier and a zero init,
+    or none at all if no loss reaches it (`UNREACHED_PARAMETER`: the module keeps its own).
     A derivation whose sliced parameters' row-block steps are not ``optimizer``'s (`parts.unstepped`) is refused.
     """
     if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
@@ -134,12 +141,16 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             raise ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
     schedules = {} if training is None else parameter_schedules(
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
+    for name, reason in d.unstepped.items():
+        if name not in d.params:
+            rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
+                               assumes=(reason,), role=ParamRole(("unstepped",)), plain_step=False)
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
-        shape = " x ".join(dim.name for dim in r.param.shape)
         init = None if r.sigma is None else r.sigma - alpha
         if not r.param.trainable:
-            rules[name] = Rule(name, shape, alpha, init, None, None, None, None, None,
+            reason = (d.unstepped[name],) if name in d.unstepped else ()
+            rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None, assumes=reason,
                                exposure=exposures[name], role=roles[name], plain_step=False)
             continue
         extra = schedules.get(name)
@@ -163,7 +174,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         stated = d.param_stated.get(name, ())
         scheduled = () if extra is None else extra.assumes + per_token
         decay = (DECAY_EQUILIBRIUM,) if decayed else ()
-        rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta1, beta2,
+        rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated + decay)),
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
@@ -174,7 +185,11 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
                            role=roles[name], plain_step=plain and not coupled_l2)
-    return rules
+    return {name: rules[name] for name in d.source.params if name in rules}
+
+
+def _shape(param) -> str:
+    return " x ".join(dim.name for dim in param.shape)
 
 
 def format_table(rules: dict[str, Rule]) -> str:

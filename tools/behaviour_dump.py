@@ -82,11 +82,13 @@ def derivation() -> str:
                     continue
                 buf.append(head + "\n" + show(d))
                 for gauge in (MultiplierFree(), UnitInit()):
-                    # weak force (noise denominator), its centred fixed-memory statement, and signal denominator
+                    # weak force (noise denominator), its centred fixed-memory statement, and signal denominator (on
+                    # the iso-horizon family: A / sigma_step = 100 (B/D)^1/2 >= 3.1 over the range)
                     for ts in (None, TrainingScale.weak_force(),
                                replace(TrainingScale.weak_force(), stationary_response="centred"),
-                               TrainingScale(axis_ranges=(("batch", 1, 2), ("tokens", 1, 2)),
-                                             mean_noise_ratio=4)):
+                               TrainingScale(Mono.of(tokens="-1/2"),
+                                             axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                                             mean_noise_ratio=100)):
                         try:
                             t = format_table(parameterize(d, opt, gauge, ts))
                         except Exception as e:
@@ -106,11 +108,14 @@ def derivation() -> str:
                   "graft": Grafted(Elementwise(), Elementwise())}
     for n, t in transforms.items():
         buf.append(f"calc {n}: entry={t.entry(g, fi, fo)} eps={t.eps(g, fi, fo)} struct={t.structure}")
-    schedule_scale = TrainingScale(Mono.of(tokens=-1), axis_ranges=(("batch", 16, 64),
+    schedule_scale = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64),
                                                                     ("tokens", 4096, 16384)),
                                    mean_noise_ratio=1)
     for label, transform in transforms.items():
         buf.append(f"sde {label}: {sde.schedule(transform, schedule_scale)}")
+    fixed_force = TrainingScale(axis_ranges=(("batch", 1, 2), ("tokens", 1, 2)), mean_noise_ratio=4)  # no family
+    for label in ("id", "adam", "lion"):
+        buf.append(f"sde fixed force {label}: {sde.schedule(transforms[label], fixed_force).lr}")
     n = Mono.of(width=1)
     P = Mono.of(positions=1)
     for how in ("aligned", "independent", "1/2", "1/3"):

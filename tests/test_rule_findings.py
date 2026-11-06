@@ -880,13 +880,14 @@ def test_sgd_lr_holds_for_the_use_mean_step(targets, use_mean):
 # ----- 6. batch/token eps vs Complete(d)P -----------------------------------------------------------------------------
 
 def test_engine_eps_is_root_v_in_both_regimes():
-    """eps follows the root second moment b: sigma B^-1/2 noise-dominated, |A| (no B or D) signal-dominated;
-    Complete(d)P's sqrt(D / B) differs by exactly D^1/2."""
+    """eps follows the root second moment b: sigma B^-1/2 noise-dominated, |A| signal-dominated (on the iso-horizon
+    family A ~ D^-1/2 at A / sigma = 100); Complete(d)P's sqrt(D / B) differs by exactly D^1/2."""
     ranges = (("batch", 16, 64), ("tokens", 4096, 16384))
     noisy = schedule(Elementwise(), WEAK)
-    signal = schedule(Elementwise(), TrainingScale(axis_ranges=ranges, mean_noise_ratio=100))
+    signal_scale = TrainingScale(WEAK.mean_gradient, axis_ranges=ranges, mean_noise_ratio=100)
+    signal = schedule(Elementwise(), signal_scale)
     assert noisy.eps == Mono.of(batch="-1/2")
-    assert signal.eps == Mono()
+    assert signal.eps == signal_scale.mean_gradient
     assert ref.COMPLETE_D_P_SCHEDULE["eps"] - noisy.eps == Mono.of(tokens="1/2")
 
 

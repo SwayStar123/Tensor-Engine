@@ -433,21 +433,23 @@ _HYPER_DELTA = {
 
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- mix: s sum_i w_i x_i -----
-    ("mix", "forward", "weighted_sum_coherent", 0, "factor+x0+x1"):
+    ("mix", "forward", "weighted_sum_coherent", 0, "factor+x_values+x_weights"):
         "upper_only: coherent weighted terms can cancel unless their common contribution is nonzero",
     # orthogonal terms: E[y^2] = s^2 sum_i E[u_i^2] exactly, the term is the whole (nonnegative) sum
-    ("mix", "forward", "weighted_sum_orthogonal", 0, "factor+x0+x1"): "exact",
+    ("mix", "forward", "weighted_sum_orthogonal", 0, "factor+x_values+x_weights"): "exact",
     **{("mix", "delta", "equicorrelated_sum", 0, role): _ALIGNED
-       for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
+       for role in ("dx_values+dx_weights+factor+gain", "dx_weights+factor+gain+x_values",
+                    "dx_values+factor+gain+x_weights")},
     **{("mix", "delta", "equicorrelated_sum", 1, role): "exact"
-       for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
-    ("mix", "backward", "coefficient_gradient", 0, "in0: factor+g+x1"):
+       for role in ("dx_values+dx_weights+factor+gain", "dx_weights+factor+gain+x_values",
+                    "dx_values+factor+gain+x_weights")},
+    ("mix", "backward", "coefficient_gradient", 0, "in_weights: factor+g+x_values"):
         "upper_only: the mean term needs g aligned with the values (training alignment)",
-    ("mix", "backward", "coefficient_gradient", 1, "in0: factor+g+x1"): "exact",
+    ("mix", "backward", "coefficient_gradient", 1, "in_weights: factor+g+x_values"): "exact",
     # the values' gradient s sum_k w_ik g_k: exact per target, summed over the targets (one term without targets)
-    ("mix", "backward", "weighted_sum_vjp", 0, "in1: factor+g+gain+x0"): "exact",
-    ("mix", "backward", "equicorrelated_sum", 0, "in1: factor+g+gain+x0"): _ALIGNED,
-    ("mix", "backward", "equicorrelated_sum", 1, "in1: factor+g+gain+x0"): "exact",
+    ("mix", "backward", "weighted_sum_vjp", 0, "in_values: factor+g+gain+x_weights"): "exact",
+    ("mix", "backward", "equicorrelated_sum", 0, "in_values: factor+g+gain+x_weights"): _ALIGNED,
+    ("mix", "backward", "equicorrelated_sum", 1, "in_values: factor+g+gain+x_weights"): "exact",
     # ----- sinkhorn -----
     # entries Theta(1/n): the claim's own lower half (bounded logits)
     ("sinkhorn", "forward", "sinkhorn_executed", 1, "1"): "lower: sinkhorn_executed",

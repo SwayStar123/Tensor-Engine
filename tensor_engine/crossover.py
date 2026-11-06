@@ -100,17 +100,26 @@ class Crossover:
                              "leading one has no minimum ratio")
         return self.crossover * (gap / tolerance - 1) ** (1 / (self.power * gap))
 
-    def max_ratio(self) -> float | None:
-        """The ratio along the axis up to which the derived exponent holds: the crossover of a "below" one (None:
-        unknown), unbounded for an "above" one."""
-        return self.crossover if self.holds == "below" else math.inf
+    def max_ratio(self, tolerance: float | None = None) -> float | None:
+        """The ratio along the axis up to which the derived exponent holds: unbounded for an "above" one; for a "below"
+        one its crossover (None: unknown), or, for an identity's terms given a slope ``tolerance``, where the dropped
+        term's share moves the local slope by it (`min_ratio`'s mirror: past the crossover it is all of it)."""
+        if self.holds != "below":
+            return math.inf
+        if self.kind == "alternatives" or self.crossover is None or tolerance is None:
+            return self.crossover
+        gap = abs(float(self.leading - self.dropped))
+        if gap <= tolerance:
+            return math.inf
+        return self.crossover * (gap / tolerance - 1) ** (-1 / abs(self.power * gap))
 
-    def crossed_by(self, lowest: float, widest: float) -> bool:
+    def crossed_by(self, lowest: float, widest: float, tolerance: float | None = None) -> bool:
         """Whether ratios from ``lowest`` to ``widest`` reach where the derived exponent does not hold (unknown: they
-        may): past a "below" one (`max_ratio`), or before an "above" one of alternatives (a max or min: below it the
-        other term is all of it, `min_ratio`). An "above" identity's dropped term only fades: a finite-size bias."""
+        may): past a "below" one (`max_ratio` at ``tolerance``), or before an "above" one of alternatives (a max or
+        min: below it the other term is all of it, `min_ratio`). An "above" identity's dropped term only fades: a
+        finite-size bias."""
         if self.holds == "below":
-            return (high := self.max_ratio()) is None or widest > high
+            return (high := self.max_ratio(tolerance)) is None or widest > high
         return self.kind == "alternatives" and (self.crossover is None or lowest < self.crossover)
 
     @property
