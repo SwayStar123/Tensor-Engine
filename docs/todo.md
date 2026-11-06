@@ -19,6 +19,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   - engine bugs A2, A3, A4 / B1, A6, A12; the slow-memory K^0 case; positivity refusals; the B^((d+1)/2) case;
   - missing preconditions A1, A5, A7, A8, A9, A13 (+ C1 / C2), an active clip on SGD;
   - then validator V2–V5 and fuzzer calibration (band 0.23 not re-measured).
+  - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta
+    `W_probe_out` −0.33 ± 0.09 vs 0 under Adam / width (band 0.23); not shrunk.
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;

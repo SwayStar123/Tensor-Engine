@@ -1,0 +1,244 @@
+{
+ "batch": 2,
+ "depth": [],
+ "dims": [
+  {
+   "axes": [
+    [
+     "width",
+     "1"
+    ]
+   ],
+   "base": 8,
+   "exact": false,
+   "name": "d0",
+   "of": []
+  },
+  {
+   "axes": [],
+   "base": 8,
+   "exact": false,
+   "name": "in1",
+   "of": []
+  },
+  {
+   "axes": [],
+   "base": 8,
+   "exact": false,
+   "name": "ctx2",
+   "of": []
+  },
+  {
+   "axes": [
+    [
+     "width",
+     "1"
+    ]
+   ],
+   "base": 16,
+   "exact": false,
+   "name": "ff3",
+   "of": []
+  },
+  {
+   "axes": [],
+   "base": 8,
+   "exact": false,
+   "name": "classes4",
+   "of": []
+  }
+ ],
+ "executed": [],
+ "seq": [],
+ "seq_len": 8,
+ "steps": [
+  {
+   "args": [
+    "x",
+    [
+     {
+      "$dim": "in1"
+     }
+    ],
+    "dense"
+   ],
+   "attrs": {},
+   "builder": "input",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 0
+    },
+    {
+     "$dim": "d0"
+    },
+    "embed1"
+   ],
+   "attrs": {},
+   "builder": "linear",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    "pos",
+    [
+     {
+      "$dim": "ctx2"
+     }
+    ],
+    "position_index"
+   ],
+   "attrs": {},
+   "builder": "input",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 2
+    },
+    {
+     "$dim": "d0"
+    },
+    "pos_embed3"
+   ],
+   "attrs": {},
+   "builder": "linear",
+   "kwargs": {
+    "zero_init": true
+   },
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 1
+    },
+    {
+     "$ref": 3
+    },
+    "embed_pos4"
+   ],
+   "attrs": {},
+   "builder": "add",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 4
+    },
+    "ln5"
+   ],
+   "attrs": {},
+   "builder": "norm",
+   "kwargs": {
+    "gain": false,
+    "kind": "rms"
+   },
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 5
+    },
+    {
+     "$dim": "ff3"
+    },
+    "W6"
+   ],
+   "attrs": {},
+   "builder": "linear",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 6
+    },
+    "tanh",
+    "act7"
+   ],
+   "attrs": {},
+   "builder": "act",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 7
+    },
+    {
+     "$dim": "d0"
+    },
+    "W8"
+   ],
+   "attrs": {},
+   "builder": "linear",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 4
+    },
+    {
+     "$ref": 8
+    },
+    "res9"
+   ],
+   "attrs": {},
+   "builder": "add",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 9
+    },
+    "ln_f10"
+   ],
+   "attrs": {},
+   "builder": "norm",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 10
+    },
+    {
+     "$dim": "classes4"
+    },
+    "W_out11"
+   ],
+   "attrs": {},
+   "builder": "linear",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 11
+    }
+   ],
+   "attrs": {},
+   "builder": "loss",
+   "kwargs": {},
+   "layout": null
+  }
+ ]
+}
