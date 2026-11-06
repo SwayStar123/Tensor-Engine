@@ -1,8 +1,7 @@
 /- The executable top-k route op over ℝ, with its selection and sums exposed as finsets. -/
 import Mathlib.Algebra.BigOperators.Field
-import Mathlib.Data.List.Sort
+import Mathlib.Basic.Real.Basic
 import TensorEngine.Ops.Route
-import TensorEngine.OpsReal
 
 open Finset
 

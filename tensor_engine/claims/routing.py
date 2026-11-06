@@ -13,15 +13,15 @@ The router scores: softplus z = log(1 + e^z) and its square root (DeepSeek-V4's 
 O(1) input, and Lipschitz with constants 1 and 1/2 (`act_softplus_*`).
 
 Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, proofs in
-`formal/TensorEngine/Proofs/Routing.lean`; self-contained Mathlib statements (no `Ops.*`: softplus is written out as
-`Real.log (1 + Real.exp z)`)."""
+`formal/TensorEngine/Proofs/Routing.lean`; Mathlib statements (softplus is written out as `Real.log (1 + Real.exp z)`),
+except that `route_flip` conjoins the RouteFlips claims on the executed `Ops.route`."""
 from __future__ import annotations
 
 from ..assumptions import ALIGNED_MEMBERS, ROUTE_MARGIN, ROUTER_OWN_DESCENT
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Routing"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real",)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Generated.RouteFlips")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ROUTE_NORMALIZER = Claim(
@@ -187,42 +187,37 @@ ROUTE_FLIP = Claim(
     used_by=("the route primitive's change: the part a re-selection adds over a step (the flip term), beside the "
              "change at the selection held"),
     statement=("A step moves the scores s to s' = s + u and the members' outputs F to F'; A, B are the selections "
-               "before and after. Exactly dy = H + J, H = R_A(s', F') - R_A(s, F) (selection held), J = R_B(s', F') - "
-               "R_A(s', F') (p22 Lemma 1). Unnormalised weights: J = sum_{B \\ A} s' F' - sum_{A \\ B} s' F', the "
-               "swapped members' weighted outputs. Normalised positive weights, members within D of each other: |J| <= "
-               "2 D sum_{B \\ A} s' / sum_B s' <= 2 D 1[A != B] (Lemma 4 up to its factor 2). With margin G and "
-               "|u_e| <= r, 2 r < G keeps the selection (Lemma 3), so P(flip) <= P(G <= 2 r) + P(max |u_e| > r). "
-               "For Q vanishing off the flip event S, lo <= Q <= hi on S gives lo P(S) <= E Q <= hi P(S) (Theorem "
-               "6). Exponent reading: jump + excess / 2, the jump the routed sum over the swapped members "
+               "before and after, H the change at A held and J = R_B(s', F') - R_A(s', F') the flip part (p22 Lemma "
+               "1). Proved here: unnormalised weights give J = sum_{B \\ A} s' F' - sum_{A \\ B} s' F', the swapped "
+               "members' weighted outputs; and for any selection map S locally constant off a set K (p22 Theorem "
+               "16), S(s + u) != S(s) forces dist(s, K) <= |u| (the segment from s to s + u meets K), so P(flip) <= "
+               "P(dist(s, K) <= r) + P(|u| > r) for every r. Proved on the executed normalised top-k route "
+               "(`Ops.route`, exp scores), and conjoined here, in `route_change_split` (dy = H + J exactly, |J| <= D"
+               " times the entering gate mass, 0 if A = B), `route_flip_probability` (a flip forces the cutoff gap "
+               "below twice the step's max, the margin form of the top-k instance, K the cutoff ties; P(flip) "
+               "bracketed under an assumed power law of the gap) and `route_flip_rms` (J vanishes off the flip "
+               "event, so its RMS is within [jlo, jhi] sqrt P(flip) when its size on the event is within [jlo, "
+               "jhi]). Exponent reading: jump + excess / 2, the jump the routed sum over the swapped members "
                "(route_forward's when all k swap, adding as sqrt of their count: `uncorrelated selected members`), "
-               "the excess min(0, step - gap) the log of the swapped fraction (`route margin`). Lean proves these at "
-               "fixed k; the margin's law, the crossing, the members' contrast and the sqrt sum are stated."),
+               "the excess min(0, step - gap) the log of the swapped fraction (`route margin`). Stated, not proved: "
+               "the margin's law (the exponent beta = 1 for Gaussian scores), the crossing, the members' contrast "
+               "and the sqrt sum."),
     terms=((("jump", F(1)), ("excess", F(1, 2))),),
     regime=ROUTE_MARGIN,
     lean_identity="""(
-∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (n : ℕ) (A B : Finset (Fin n)) (s : Fin n → ℝ)
-    (F : Fin n → E) (D : ℝ),
-  (∀ e, 0 < s e) → A.Nonempty → ∑ e ∈ A, s e ≤ ∑ e ∈ B, s e → (∀ a b, ‖F a - F b‖ ≤ D) →
-  ‖(∑ e ∈ B, (s e / ∑ j ∈ B, s j) • F e) - ∑ e ∈ A, (s e / ∑ j ∈ A, s j) • F e‖
-      ≤ 2 * D * ∑ e ∈ B \\ A, s e / ∑ j ∈ B, s j ∧
-    ∑ e ∈ B \\ A, s e / ∑ j ∈ B, s j ≤ if A = B then 0 else 1) ∧
-(∀ (n : ℕ) (A : Finset (Fin n)) (s u : Fin n → ℝ) (G r : ℝ),
-  (∀ i ∈ A, ∀ j ∉ A, G ≤ s i - s j) → (∀ e, |u e| ≤ r) → 2 * r < G →
-  ∀ i ∈ A, ∀ j ∉ A, s j + u j < s i + u i) ∧
-(∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (n : ℕ) (A : Ω → Finset (Fin n)) (s u : Ω → Fin n → ℝ)
-    (G : Ω → ℝ) (r : ℝ),
-  (∀ ω, ∀ i ∈ A ω, ∀ j ∉ A ω, G ω ≤ s ω i - s ω j) →
-  μ {ω | ∃ i ∈ A ω, ∃ j ∉ A ω, s ω i + u ω i ≤ s ω j + u ω j}
-    ≤ μ {ω | G ω ≤ 2 * r} + μ {ω | ∃ e, r < |u ω e|}) ∧
-(""" + PROBABILITY + """
-  (Q : Ω → ℝ) (S : Set Ω) (lo hi : ℝ),
-  MeasurableSet S → Integrable Q → (∀ ω ∉ S, Q ω = 0) → (∀ ω ∈ S, lo ≤ Q ω ∧ Q ω ≤ hi) →
-  ∫ ω, Q ω = ∫ ω in S, Q ω ∧
-    lo * (volume S).toReal ≤ ∫ ω, Q ω ∧ ∫ ω, Q ω ≤ hi * (volume S).toReal) ∧
-(∀ {E : Type*} [AddCommGroup E] [Module ℝ E] (n : ℕ) (A B : Finset (Fin n)) (s : Fin n → ℝ)
+∀ {E : Type*} [AddCommGroup E] [Module ℝ E] (n : ℕ) (A B : Finset (Fin n)) (s : Fin n → ℝ)
     (F : Fin n → E),
   (∑ e ∈ B, s e • F e) - ∑ e ∈ A, s e • F e
-    = (∑ e ∈ B \\ A, s e • F e) - ∑ e ∈ A \\ B, s e • F e)
+    = (∑ e ∈ B \\ A, s e • F e) - ∑ e ∈ A \\ B, s e • F e) ∧
+(∀ {X ι : Type*} [NormedAddCommGroup X] [NormedSpace ℝ X] (S : X → ι) (K : Set X),
+  (∀ x ∉ K, ∀ᶠ y in nhds x, S y = S x) →
+  ∀ x u, S (x + u) ≠ S x → Metric.infDist x K ≤ ‖u‖) ∧
+(∀ {Ω X ι : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [NormedAddCommGroup X] [NormedSpace ℝ X]
+    (S : X → ι) (K : Set X) (x u : Ω → X) (r : ℝ),
+  (∀ y ∉ K, ∀ᶠ z in nhds y, S z = S y) →
+  μ {ω | S (x ω + u ω) ≠ S (x ω)} ≤ μ {ω | Metric.infDist (x ω) K ≤ r} + μ {ω | r < ‖u ω‖}) ∧
+route_change_split_identity.{0, 0, 0, 0, 0, 0, 0} ∧ route_flip_rms_identity.{0, 0, 0, 0, 0} ∧
+  route_flip_probability_identity.{0, 0}
 """,
     lean_scaling="""
 ∀ (N j x : ℝ), 0 < N → (N ^ j) ^ 2 * N ^ x = (N ^ ({c0_jump} * j + {c0_excess} * x)) ^ 2
@@ -385,7 +380,7 @@ CLAIMS = (ROUTE_NORMALIZER, ROUTE_FORWARD, ROUTE_BACKWARD_VALUES, ROUTE_WEIGHT_C
           ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, ACT_SOFTPLUS_BACKWARD)
 
 # further Lean theorems whose axioms the tests check
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = ("RoutingProofs.Flip.boundary_witness",)
 
 # the attainment bookkeeping of the terms the grouped / route rules and the softplus activations return
 # (`positivity.ATTAINS`, merged by `claims/__init__.py`)

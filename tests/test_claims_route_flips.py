@@ -138,7 +138,8 @@ def test_boundary_jump_and_weight_bounds(seed, k):
     executed = torch_ops.route(torch.exp(s), F, k, normalize=True)
     branch_a, branch_b = routed(s, F, common + [a]), routed(s, F, common + [b])
     assert not torch.allclose(branch_a, branch_b, rtol=1e-12, atol=1e-14)
-    assert torch.allclose(executed, branch_a, rtol=1e-12, atol=1e-14)         # topk breaks the tie to index a
+    # torch leaves the tie's order unspecified: the executed route takes one branch
+    assert any(torch.allclose(executed, branch, rtol=1e-12, atol=1e-14) for branch in (branch_a, branch_b))
 
 
 @pytest.mark.parametrize("seed", range(20))

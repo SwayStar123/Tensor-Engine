@@ -1,18 +1,17 @@
-"""Route-flip claims (`Proofs/RouteFlips/`): what `route.FIXED_SELECTION` leaves out, on the executed `Ops.route`."""
+"""Route-flip claims (`Proofs/RouteFlips/`): the flip term the route rule reads (`route_flip`), on the executed `Ops.route`."""
 from __future__ import annotations
 
 from .core import Claim, claim_exports
 
 AREA = "RouteFlips"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.RouteFlips.Gate", "TensorEngine.Proofs.RouteFlips.Bridge",
-                                 "TensorEngine.Proofs.RouteFlips.FlipMoments", "TensorEngine.Proofs.RouteFlips.FlipRms",
-                                 "TensorEngine.Proofs.RouteFlips.Margin")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Set", "TensorEngine.OpsReal.Route",
+                                 "TensorEngine.Proofs.RouteFlips.Gate")
 LEAN_OPENS = ("MeasureTheory",)
-EXTRA_THEOREMS: tuple[str, ...] = ("TensorEngine.RouteFlips.flip_witness",)
+EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness",)
 
 ROUTE_CHANGE_SPLIT = Claim(
     name="route_change_split",
-    used_by="route.FIXED_SELECTION (what holding the selection fixed leaves out, and its size)",
+    used_by="route.FLIP (the flip term `route_flip` reads: the executed change's split into held and flip parts, and the jump)",
     statement=("The executed route (`Ops.route`, normalised, scores exp s, no bias, k <= N) is scale times routed(A, s, "
                "v) for its selection A, a top-k set of s. For the softmax gate restricted to A, a step splits the "
                "output change exactly into a held-selection part and a flip part routed(B, s', F') - routed(A, s', "
@@ -22,8 +21,6 @@ ROUTE_CHANGE_SPLIT = Claim(
                "tie s a = s b = z over common set C the branches differ by w (F b - F a), with 0 < w, w <= 1/k when "
                "all common scores are at least z, and e^-B0 / k <= w when they exceed z by at most B0 >= 0. The "
                "single-swap flip is exact around the gate-weighted mean of C; for k = 1 it is F' b - F' a. "
-               "No rule counts flips yet: `route.FIXED_SELECTION` still holds the selection fixed, and its claimed "
-               "vanishing fraction of positions is unproved (the Gaussian margin lemmas are open). "
                "How often flips occur is `route_flip_probability`."),
     terms=(),
     lean_identity="""
@@ -84,7 +81,7 @@ ROUTE_CHANGE_SPLIT = Claim(
 
 ROUTE_FLIP_RMS = Claim(
     name="route_flip_rms",
-    used_by="route.FIXED_SELECTION (the size of the uncounted flip part: RMS proportional to sqrt p)",
+    used_by="route.FLIP (the flip term's size: RMS the jump times sqrt p, `route_flip`'s jump + excess / 2)",
     statement=("The flip part j vanishes off the flip event Phi, so E j^2 = E[j^2; Phi]; if that is within "
                "[jlo^2 p, jhi^2 p], p = P(Phi), the RMS of j is within [jlo, jhi] sqrt p. With |j| <= D, "
                "E j^2 <= R^2 p + E[D^2; D > R], also for the routed flip with D the expert diameter. If the post-step expert Gram form is within [lam, Lam] on "
@@ -139,7 +136,7 @@ ROUTE_FLIP_RMS = Claim(
 
 ROUTE_FLIP_PROBABILITY = Claim(
     name="route_flip_probability",
-    used_by="route.FIXED_SELECTION (when the selection flips: the event and its probability bracket)",
+    used_by="route.FLIP (when the selection flips: the event and its probability bracket, `route_flip`'s excess)",
     statement=("With no cutoff ties before or after the step, the selection (size k) changes iff some selected i and "
                "unselected j have s i - s j < u j - u i; a flip forces every cutoff gap G below 2 M when |u| <= M. "
                "For events smallGap x with c- x^b <= P(smallGap x) <= c+ x^b for 0 < x <= x0, flip within "

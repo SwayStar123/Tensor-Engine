@@ -9,6 +9,6 @@ namespace TensorEngine
 #print axioms route_change_split_identity_holds
 #print axioms route_flip_rms_identity_holds
 #print axioms route_flip_probability_identity_holds
-#print axioms TensorEngine.RouteFlips.flip_witness
+#print axioms RouteFlips.flip_witness
 
 end TensorEngine

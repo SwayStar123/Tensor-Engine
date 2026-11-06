@@ -30,5 +30,6 @@ namespace TensorEngine
 #print axioms act_softplus_lipschitz_scaling_holds
 #print axioms act_softplus_backward_identity_holds
 #print axioms act_softplus_backward_scaling_holds
+#print axioms RoutingProofs.Flip.boundary_witness
 
 end TensorEngine
