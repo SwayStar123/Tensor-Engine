@@ -86,7 +86,8 @@ class Linear(LimitRule):
 
 
 class Orthogonal(LimitRule):
-    """Muon: its filtered gradient, then the Newton-Schulz quintic, which stays in the span of the factors."""
+    """Muon: its filtered gradient, then its orthogonaliser (the Newton-Schulz quintic or the exact polar factor),
+    which stays in the span of the factors."""
 
     def grown_step(self, m, t):
         h = m.hyper
@@ -106,7 +107,8 @@ class Orthogonal(LimitRule):
         origin = sum_origin(*(f[8] for _, f in live))
         if m.members > 1:        # a stack whose members grow in number: each member's matrix is orthogonalised on its own
             return self.per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, dd, dx, origin)
-        cores = muon_core(ds, xs, e_d, e_x, coefs, m.base_in, m.base_out, m.grow_in, m.grow_out, _stored_eps(h))
+        cores = muon_core(ds, xs, e_d, e_x, coefs, m.base_in, m.base_out, m.grow_in, m.grow_out, _stored_eps(h),
+                          h.transform.orthogonaliser)
         return [FiniteRank(Series.of(ds, e_d, pd, origin, dependencies=dd), Series.of(xs, e_x, px, dependencies=dx),
                            -h.lr.coef * h.mult.coef * k,
                            h.lr.exp + h.mult.exp + shift,
@@ -123,7 +125,8 @@ class Orthogonal(LimitRule):
         eps = _stored_eps(h)
         blocks = []
         for block in ds.reshape(m.members, rows, -1):
-            blocks.append((block, muon_core(block, xs, e_d, e_x, coefs, m.base_in, 1.0, m.grow_in, 0, eps)))
+            blocks.append((block, muon_core(block, xs, e_d, e_x, coefs, m.base_in, 1.0, m.grow_in, 0, eps,
+                                            h.transform.orthogonaliser)))
         updates = []
         for index, (shift, _) in enumerate(blocks[0][1]):      # every member has the same exponents
             d_new = torch.cat([block @ cores[index][1] for block, cores in blocks], 0)
@@ -135,7 +138,7 @@ class Orthogonal(LimitRule):
         return updates
 
     def explicit_step(self, model, key, node, g, t, h, state):
-        """On a weight with at most one growing side: the quintic through the Gram matrix of the fixed side (a
+        """On a weight with at most one growing side: the orthogonaliser through the Gram matrix of the fixed side (a
         moment over the growing side)."""
         state["grads"].append(g)
         u = _filtered(state["grads"], h.transform.momentum_filter(h.betas))
@@ -153,16 +156,16 @@ class Orthogonal(LimitRule):
                 _, base_out, _ = model.layout.space(p.out_dims)
                 eye = torch.eye(mat.shape[1], dtype=mat.dtype)
                 cores = muon_core(mat, eye, e, Fraction(0), torch.ones(mat.shape[1], dtype=mat.dtype),
-                                              1.0, base_out, 0, 1, eps)
+                                  1.0, base_out, 0, 1, eps, h.transform.orthogonaliser)
                 return [(shift, mat @ k) for shift, k in cores]
             if any(model.layout.grows(d) for d in p.in_dims):
                 _, base_in, _ = model.layout.space(p.in_dims)
                 eye = torch.eye(mat.shape[0], dtype=mat.dtype)
                 cores = muon_core(eye, mat.T, Fraction(0), e,
-                                              torch.ones(mat.shape[0], dtype=mat.dtype), base_in, 1.0, 1, 0, eps)
+                                  torch.ones(mat.shape[0], dtype=mat.dtype), base_in, 1.0, 1, 0, eps,
+                                  h.transform.orthogonaliser)
                 return [(shift, k @ mat) for shift, k in cores]
-            from ..newton_schulz import orthogonalise
-            return [(-e, orthogonalise(mat, eps=0.0 if eps is None else eps.coef))]
+            return [(-e, h.transform.orthogonaliser(mat, eps=0.0 if eps is None else eps.coef))]
 
         done = [member(mat) for mat in term.coef.reshape(members, rows, -1)]
         out = Series()

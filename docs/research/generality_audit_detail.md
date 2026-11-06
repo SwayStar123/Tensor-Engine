@@ -19,6 +19,8 @@ in `tests/test_generality_audit_<area>.py`.
 - **covers**: unnormalised causal linear attention, traced (`:526`, frontend never passes memory) and built.
 - **evidence**: `test_undecayed_unerased_scan_memory_is_the_sequence`.
 - **files**: `primitives/delta_rule.py`, `frontend.py`.
+- **closed** (task 91): memory = min(seq, Θ(1) with a decay, dk with erasure), structural without a decay; a
+  growing memory on an erasing scan is refused (fails conformance).
 ## O-2
 - **narrow**: `rank="full"` (`calculus.py:1239`, `:1675` Orthogonal, `:1885/:1918` Kronecker, `:2064/:2102` Rotated,
   `dual.py:48`, `update_norms.py:289`) is never checked against `read_rank` (`:1463`) at declared base counts;
@@ -275,6 +277,8 @@ in `tests/test_generality_audit_<area>.py`.
   refuses.
 - **replacement**: refuse a decay without the bounded-decay certificate.
 - **files**: `primitives/delta_rule.py`.
+- **closed** (task 91) otherwise: the moments are exact for any decay law with E[α²]ψ ≤ 1 (erasure's ψ),
+  stated lower readings for associated gates; a growing state is refused, an uncertified gate is not (finite T).
 ## P-8
 - **narrow**: ~120 `Primitive` members, ~25 single-use; clusters (accumulations, `base.py:668` Gather, `:1210`
   `read_pairs`) describe one fact several ways.

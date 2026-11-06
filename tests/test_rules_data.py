@@ -221,7 +221,16 @@ def _exported_rests_on(optimizer, law):
 
 
 def test_innovations_leave_unclaimed_rules_unstated_in_the_export():
-    assert _exported_rests_on(LION, None) == _exported_rests_on(LION, "gaussian")
+    """The quintic's fixed-memory rule is unclaimed under any law (not monotone), so the law adds nothing."""
+    assert _exported_rests_on(MUON, None) == _exported_rests_on(MUON, "gaussian")
+
+
+def test_a_readout_certificate_needs_the_declared_gaussian_law_in_the_export():
+    """Fixed Lion derives only under the declared Gaussian law; with none, its rule stays unclaimed."""
+    names = {law: {item["name"] for item in _exported_rests_on(LION, law)} for law in (None, "gaussian")}
+    certificate = {"sign monotone", "sign susceptibility closed form", "nondegenerate Gaussian innovations"}
+    assert certificate <= names["gaussian"]
+    assert not certificate & names[None]
 
 
 def test_slow_memory_adam_export_cites_the_frozen_response_claims_only_under_the_default_law():

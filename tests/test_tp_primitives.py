@@ -471,10 +471,11 @@ def test_the_cached_mhc_comparison_equals_a_fresh_one():
 
 
 def test_ready_copy_deviation_orders_are_reported():
-    """Ready copy deviations agree with the engine except the stream-fed `xh`, whose first-step TP order is smaller."""
+    """Ready copy deviations (the stream start's is a convention row, kept for audit) agree with the engine except the
+    stream-fed `xh`, whose first-step TP order is smaller."""
     _, rows = _mhc_compare()
     deviations = [(row.name, row.step, row.engine, row.tp, row.verdict)
-                  for row in rows if row.quantity == "deviation"]
+                  for row in rows if row.quantity == "deviation" and row.kind != "convention"]
     assert deviations == [
         ("copies@n", 1, None, None, "agree"),
         ("copies@n", 2, None, None, "agree"),

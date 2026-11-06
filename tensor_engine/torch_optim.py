@@ -65,7 +65,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     lr * radius (see module docstring).
 
     Each group carries its ``betas``, and an ``eps`` (not None) if its step is damped (`calculus.Transform.
-    damping_homogeneity`, not on a tangent step: `calculus.Manifold.undamped`); no default.
+    damping`, not on a tangent step: `calculus.Manifold.undamped`); no default.
 
     ``momentum`` (or a group's ``momentum``): sets the transforms' own momentum where they have one (Muon's Nesterov
     momentum; `calculus.with_settings`), a fixed, declared transform setting (`Muon.momentum_filter` reads it), not a
@@ -111,7 +111,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             raise ValueError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
         undamped_step = Manifold(per=group["per"], step=group["step"]).undamped
-        if group["transform"].damping_homogeneity is not None and not undamped_step and group.get("eps") is None:
+        if group["transform"].damping is not None and not undamped_step and group.get("eps") is None:
             raise ValueError(f"param group {group.get('name', '')!r}: its transform {group['transform']} is damped "
                              "and the group carries no eps")
         self._validate_decay(group)
