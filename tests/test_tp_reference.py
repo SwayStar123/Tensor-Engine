@@ -10,10 +10,10 @@ from experiments.tp_engine_check import GRAPHS, TRANSFORMER_BASE, base_lr
 from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, derive_in_limit_regime,
                            limit_reference, parameterize)
 from tensor_engine.assumptions import EXACT_CANCELLATION
-from tensor_engine.model_zoo.models import attention_block, mlp, transformer
+from tensor_engine.model_zoo.models import attention_block, copy_sum, mlp, transformer
 from tensor_engine.onset import Orders
 from tensor_engine.parameterization import rule_for
-from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
+from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases, of
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.solve import COPY_COMMON_PREFIX
 from tensor_engine.tp.compare import (ParticleNoise, Row, _first_steps, _nondegeneracy, compare, rank_regime_mismatches,
@@ -341,3 +341,53 @@ def test_a_parameter_that_does_not_reach_the_loss_is_refused_naming_it():
     with pytest.raises(ValueError) as shared:       # the one check `GraphModel` and the torch bridge share
         rule_for(parameterize(d, ADAM), "W_dead", True)
     assert refusal.reason == str(shared.value)
+
+
+def _tied_norm(eps: float):
+    """Gemma's shape: a tied embedding with a sqrt(d) input factor into a fixed-eps RMSNorm, at the tied readout's init
+    n^-1, so the norm reads an n^-1/2 input; ADAM's derivation."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed", scale=Mono.of(width=Fraction(1, 2)))
+    y = g.act(g.linear(g.norm(h, "ln", gain=False, eps=eps), d, "W"), "relu", name="y")
+    g.loss(g.linear(g.norm(y, "ln_f", gain=False, eps=eps), vocab, "head", shared="embed", scale=None,
+                    free_axes=("width",)))
+    return derive_for(g, ADAM, init={"embed": Mono.of(width=-1)})
+
+
+@pytest.mark.parametrize("eps", [1e-6, 1e-12])
+def test_a_norm_eps_crossover_is_carried_per_row_and_the_limit_reads_past_it(eps):
+    """The norm's eps outgrows its input's moment along width: its forward row and the rows reading it hold only below
+    the crossover where the moment (read at 1 at the base build) falls to eps. The limit reads past it where it treats
+    eps as non-negligible (1e-6) and agrees otherwise (1e-12): no row is a real disagreement."""
+    d = _tied_norm(eps)
+    op = d.graph.tensors["ln"].producer
+    moment, ratio = of(op).eps_moment(op, [d.forward["embed"]])
+    (own,) = [c for c in d.crossovers[("forward", "ln")] if c.holds == "below"]
+    assert own.crossover == pytest.approx(ratio ** (1 / float(moment.get("width"))))
+    assert all(own in d.crossovers[key] for key in (("forward", "ln_f"), ("forward", "head"), ("delta", "y")))
+    result = run(d, {"vocab": 16, "d": 16}, **CHEAP)
+    assert result.real == []
+    past = {(r.quantity, r.name) for r in result.rows if r.kind == "crossover"}
+    assert (("forward", "ln") in past) == (eps == 1e-6)
+
+
+def test_a_planted_fault_off_the_crossovers_rows_stays_real():
+    """The embedding's init raised by r^1/2: its own forward row rests on no crossover, so it is still caught."""
+    d = _tied_norm(1e-6)
+    rules = parameterize(d, ADAM)
+    planted = {**rules, "embed": replace(rules["embed"], init_std=rules["embed"].init_std + Mono.of(
+        width=Fraction(1, 2)))}
+    caught = run(d, {"vocab": 16, "d": 16}, rules=planted, **CHEAP)
+    assert caught.agreement[("forward", "embed")] == {0: "real"}
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_a_change_built_through_a_fixed_size_tensor_is_independent_of_the_weight(optimizer):
+    """copy_sum with its copies' map and readout frozen: the change the readout W_out reads is W_c applied to V's update,
+    built from finitely many sums over growing coordinates (V's output is fixed-size), so in the limit it does not
+    depend on W_out (no built share) and the limit agrees on every row; trained copies build it through W_c's update."""
+    d = derive_for(copy_sum(trainable=False), optimizer)
+    assert d.assumptions.propagation.share("W_out") is None
+    assert derive_for(copy_sum(), optimizer).assumptions.propagation.share("W_out") is not None
+    assert run(d, {dim: 16 for dim in d.graph.dims}, **{**CHEAP, "steps": 2}).real == []

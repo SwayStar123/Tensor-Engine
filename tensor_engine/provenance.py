@@ -1000,8 +1000,9 @@ def built_parts(d) -> list[BuiltPart]:
 
     Uses of the same weight in the same orientation all send W^T-built gradients (every one of them builds a change
     W acts on coherently), and a use in the opposite orientation builds one by its forward pass
-    (`_built_through_opposite_uses`). Two approximations, both in the direction of the old operator-norm reading: a built
-    part that passes a pooling or an inner product (an attention score, a norm's RMS) keeps its size here (its dependence
+    (`_built_through_opposite_uses`). A built gradient reaching a fixed-size tensor stops there (`solve._backward`). Two
+    approximations, both in the direction of the old operator-norm reading: a built part that passes a pooling or an
+    inner product into a tensor that still grows (an attention score, a norm's RMS) keeps its size here (its dependence
     on W^T y through such a scalar vanishes in the Tensor Programs limit: Z-dot sums coordinatewise functions), and the
     built part of a change built through another weight's transpose is counted for this one too."""
     from . import rules, solve

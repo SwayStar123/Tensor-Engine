@@ -29,7 +29,9 @@ order of the width series (the largest exponent with a nonzero term) and its coe
                zero-init parameter's grown size, which the engine's exponent only bounds (`_bound_rows`); a too-small
                init there shows in later delta, gradient and update rows;
 * unresolved:  a full-count replica seed leads the row at a larger order than this run (seeds disagree on the order);
-               that order is still judged against the engine's, so a "TP LARGER" it shows stays reported.
+               that order is still judged against the engine's, so a "TP LARGER" it shows stays reported;
+* crossover:   open, not agreement: a disagreeing row resting on a crossover the derived exponent holds only below (a norm's fixed eps
+               outgrowing a vanishing moment): the limit reads past it, the derivation claims nothing there.
 
 A derivation whose rules read a gradient rank the limit does not realise is refused (`rank_regime_mismatches`).
 
@@ -49,6 +51,7 @@ from ..copies import deviation_dependencies, flows, stream_updates
 from ..exponents import mono_max
 from ..onset import Orders, common_parts, forward_sweep, orders, zero_at_init
 from ..primitives import of
+from ..solve import rests_on
 from . import BASE_EPS
 from .nulltest import particle_dominated, particle_t, particle_threshold
 from .program import LimitModel, Trace, to_scalar
@@ -74,7 +77,7 @@ class Row:
     t: float | None = None       # its particle-noise statistic (`nulltest.particle_t`), where `particle_noise` ran it
     tested: int | None = None    # the particle-noise summary row: the rows its t test ran on (`particle_noise`)
     family: int | None = None    # the particle-noise summary row: its Bonferroni family (rows larger than the engine's)
-    kind: str = "agree"          # agree, real, noise, unresolved, onset, nondegeneracy or bound (module docstring)
+    kind: str = "agree"     # agree, real, noise, unresolved, onset, nondegeneracy, bound or crossover (module docstring)
 
     def __str__(self) -> str:
         e = "-" if self.engine is None else str(self.engine)
@@ -399,7 +402,7 @@ def _transient(ahead) -> str:
     return "; ".join(s.name for s in ahead.stated)
 
 
-OPEN_KINDS = ("nondegeneracy", "bound")     # rows neither agreement nor a disagreement (module docstring)
+OPEN_KINDS = ("nondegeneracy", "bound", "crossover")     # rows neither agreement nor a disagreement (module docstring)
 EXACT, GROWN, DOWNSTREAM = "exact", "grown", "downstream"      # `init_bounds`' readings
 
 
@@ -509,6 +512,27 @@ def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors
     return rows
 
 
+def _past_crossovers(rows: list[Row], derivation) -> list[Row]:
+    """Rows "real" that rest on a crossover along width the derived exponent holds only below (`Crossover.holds`,
+    closed over every row quantity by `solve.rests_on`; a change also on its own parameter's update) become
+    "crossover": the limit reads past it, where the derivation claims nothing."""
+    own: dict[tuple[str, str], tuple] = {}
+    for found in derivation.crossovers.values():
+        for c in found:
+            if c.holds == "below" and c.axis == "width":
+                own[c.quantity, c.tensor] = tuple(dict.fromkeys(own.get((c.quantity, c.tensor), ()) + (c,)))
+    reached = rests_on(derivation.graph, own, derivation.assumptions)
+    producers = {t.name: t.producer for t in derivation.graph.tensors.values()}
+    for r in rows:
+        found = reached.get(("param" if r.quantity == "update" else r.quantity, r.name), ())
+        if r.quantity == "delta" and (op := producers.get(r.name)) is not None and op.param is not None:
+            found = tuple(dict.fromkeys(found + reached.get(("param", op.param.name), ())))
+        if r.kind == "real" and found:
+            r.kind = "crossover"
+            _add_note(r, "the limit reads past " + "; ".join(map(str, found)))
+    return rows
+
+
 def limit_rows(graph, derivation, rules, optimizer, base, base_depth, ratios, *, tokens, targets, steps, inputs, noise,
                **limit_kwargs) -> tuple[LimitModel, Trace, list]:
     """The mean-field limit, its trace and its `tp_orders` rows, with the fresh-mask `noise_rows` of a second,
@@ -584,6 +608,10 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
                 _add_note(r, "at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs "
                           "alignment")
     out = _bound_rows(_first_steps(out, ahead, ratios, derivation.param_stated), derivation)
+    return rows
+
+
+    out = _past_crossovers(_first_steps(out, ahead, ratios), derivation)
     if trace.resolution is not None and trace.resolution.tested:
         out.append(Row("limit", "resolution", 0, None, None, 0.0, "agree", f"{trace.resolution} (`nulltest`)"))
         floors = trace.resolution.floors
