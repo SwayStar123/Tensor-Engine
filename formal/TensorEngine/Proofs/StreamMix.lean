@@ -1378,7 +1378,6 @@ theorem sinkhorn_prefinal_floor {n : ℕ} (r : ℕ) (ε H : ℝ)
   let A := sinkhornSoftmax ε Z
   let B := sinkhornCols ε A
   let i₀ : Fin n := ⟨0, hn⟩
-  letI : Nonempty (Fin n) := ⟨i₀⟩
   have hH : 0 ≤ H := (abs_nonneg (Z i₀ i₀)).trans (hZ i₀ i₀)
   have hA : ∀ i j, 0 < A i j := fun i j => by
     simp only [A, sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
@@ -2123,4 +2122,3 @@ end TensorEngine
 #print axioms TensorEngine.sinkhorn_prefinal_floor
 #print axioms TensorEngine.sinkhorn_column_defect_sensitivity
 #print axioms TensorEngine.sinkhorn_executed_identity_holds
-#print axioms TensorEngine.sinkhorn_round_osc
