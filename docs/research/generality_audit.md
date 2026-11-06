@@ -8,8 +8,6 @@ Effort: S < 1 day, M days, L a week+.
 - **Q-1** pre-pool gradient at compression^-1 (`pool.py:259`); in todo "Per-position lineage". xfail primitives_b. L.
 - **A2-3** trained c moves W's SGD lr / wd in Wᵀ(W c) from 1, 1 to n^-1/2, n^1/2; cause open. xfail primitives_a. M.
 - **P-2** undecayed delta rule gets fixed memory: W_v loses seq^-1 (`delta_rule.py:312`). xfail primitives_a. S.
-- **O-2** `rank="full"` not checked by `read_rank` at base counts (`calculus.py:1565`; task 77). xfail calculus. S-M.
-- **Q-3** BatchNorm / GroupNorm declared SCALE invariant: false cancellation (`norm.py:158`). xfail primitives_b. S.
 - **O-1a** range report omits the executed v on spheres and LAMB (`calculus.py:2859`). xfail calculus. S.
 
 ## 2. Silent overreach
@@ -17,11 +15,9 @@ Effort: S < 1 day, M days, L a week+.
 - **O-3** slow Orthogonal's lag lift uses momentum 0.95, not beta1 (`calculus.py:1781`). xfail calculus. S.
 - **S-2** sampled multi-axis rules never state it (`solve.py:3496`). xfail solver. S.
 - **P-3a** a score scale drops stated `uniform head scores` (`attend.py:49`). xfail primitives_a. S.
-- **L-1** act claims cited for activations outside their Lean statements (`act.py:43`). xfail lean. M.
-- **L-2** attainment borrows other activations' rows (`claims/attainment.py:94`). xfail lean. S.
+- **L-1** ACT_BACKWARD cited for activations outside its Lean statement (`act.py:43`). xfail lean. M.
 
 ## 3. Missed coverage
-- **Q-4 / P-1** SCALE invariance not derived from `rescaling` (`base.py:784`; A6, task 77). xfail primitives_a, _b. S-M.
 - **P-3b** per-head score bias behind a scale read live (`bias.py:118`). xfail primitives_a. S.
 - **P-4** routed bias ignores the k/N member share (`bias.py:73`). xfail primitives_a. S-M.
 - **Q-2** growing means with upstream parameters refused (`position_reduce.py:84`). xfail primitives_b. M.
@@ -88,4 +84,6 @@ Effort: S < 1 day, M days, L a week+.
 
 ## Closed
 - A2-6: a vanishing norm input gets a crossover note (`solve._eps_notes`). S-4: not reproduced. L-4: a work item.
+- Task 77: O-2 (declared counts read or checked), Q-3 (batch statistics pass no SCALE), Q-4 / P-1
+  (`Primitive.invariances` from `rescaling`), L-1 forward, L-2.
 - Fixed since 2026-11-03: `test_update_norms` hand slope, `test_routing.py:343`.

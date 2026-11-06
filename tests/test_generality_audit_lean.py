@@ -33,8 +33,7 @@ def _fails(reason):
 
 
 @pytest.mark.parametrize("direction, name, claim, required, op_pattern", [
-    pytest.param("forward", "ACT_BOUNDED_FORWARD", ACT_BOUNDED_FORWARD, {"tanh", "silu", "gelu"}, lambda fn: re.escape(_executed_ops()[fn]),
-                 marks=_fails("GA2-L-1: ACT_BOUNDED_FORWARD's identity omits relu6 and hardswish, which the rule routes to it")),
+    pytest.param("forward", "ACT_BOUNDED_FORWARD", ACT_BOUNDED_FORWARD, {"tanh", "silu", "gelu"}, lambda fn: re.escape(_executed_ops()[fn])),
     pytest.param("backward", "ACT_BACKWARD", ACT_BACKWARD, {"relu", "tanh", "sigmoid", "silu", "gelu"}, lambda fn: rf"Ops\.{fn}Vjp",
                  marks=_fails("GA2-L-1: ACT_BACKWARD's identity omits 7 routed activations (no executed VJP op named)")),
 ])
@@ -46,8 +45,6 @@ def test_act_claim_covers_every_activation_the_rule_routes_to_it(direction, name
     assert missing == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-L-2: attainment.entries falls back to every activation's row, so relu6 borrows gelu/silu/tanh")
 def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
     """A relu6 row rests on relu6 entries only (no other activation's lower claim), its change upper-only (ACT_LIPSCHITZ)."""
     table = attainment.attains_table()
