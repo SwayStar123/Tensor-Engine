@@ -69,10 +69,10 @@ FIRST_ORDER_CHANGE = Stated(
     "decay, L2-normalised q and k) under maximal updates")
 
 UNVALIDATED_ERASING_MEMORY = (
-    "an erasing scan's change rules fail conformance at a growing memory: over a fixed memory's at the same sequence, "
-    "one step's read change falls below their CLT reading, where a non-erasing scan's lies within its readings "
-    "(tests/test_recurrence.py::test_a_growing_memory_along_width). Keep the memory fixed: a decay, or a fixed "
-    "sequence or key dim")
+    "an erasing scan's change rules fail conformance at a growing memory: measured over a fixed-memory control at the "
+    "same sequence, one step's value and read changes fall below the rules' readings, where a non-erasing scan's "
+    "conform (tests/test_recurrence.py::test_a_growing_memory_along_width). Keep the memory fixed: give the scan a "
+    "decay without declaring a growing memory, or keep its sequence or key dim fixed")
 
 GRADIENT_INDEPENDENCE = Stated(
     "scan gradient independence",

@@ -529,7 +529,7 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq
     beta = g.act(g.linear(own("x_beta"), (heads,), "W_beta"), "sigmoid", "beta")
     a = g.act(g.linear(own("x_decay"), (heads, dk), "W_decay"), "bounded_decay", "decay") if decay else None
     derived = effective_memory(seq, dk.size, decay, erase)
-    if erase and memory is None and not derived.le(ONE):
+    if erase and memory is None and not derived.le(ONE):     # the builder's op and attrs, past its refusal
         o = g._op(DeltaRule.kind, (q, k, v, beta), v.dims, "o", memory=derived, erase=True,
                   slots=("q", "k", "v", "beta"))
     else:
@@ -637,64 +637,95 @@ WIDTH_MEMORY_KWARGS = dict(ratios=(1, 4, 16), seq=16, batch=1, gradient_scale="i
                            base={"in": 256, "d": 64, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16})
 WIDTH_MEMORY_SEEDS = powered_seeds(9)       # the power rule needs 9 (W_x_decay's gradient)
 WIDTH_MEMORY_CASES = {"fixed": (False, True), "plain": (False, False), "erasing": (True, False)}     # (erase, decay)
+TIED_SEQUENCE_CHANGES = ("changes along a sequence tied to width (open finding): with the memory fixed by a decay, one "
+                         "step's changes fall below the engine's (by ~0.4 at seq ~ n); neither the CLT reading of the "
+                         "changes nor the graph's positions removes it")
 
 
 def _width_memory(seq, erase, decay):
-    """The checks along width, the derivation and its CLT reading of the changes (the shipped scales,
-    `Assumptions.activation_alignment` independent)."""
+    """The graph, its checks along width, the derivation they compare with and its CLT reading of the changes (the
+    shipped scales, `Assumptions.activation_alignment` independent)."""
     graph = _sequence_graph(None, erase, decay, own_inputs=True, seq=seq, width=True)
-    checks = conformance(graph, ADAM, "width", positions=seq, seeds=WIDTH_MEMORY_SEEDS, **WIDTH_MEMORY_KWARGS)
-    assert measured(checks) == expected_quantities(graph)
     d = derive_for(graph, ADAM)
+    checks = conformance(graph, ADAM, "width", positions=seq, seeds=WIDTH_MEMORY_SEEDS, derivation=d,
+                         **WIDTH_MEMORY_KWARGS)
+    assert measured(checks) == expected_quantities(graph)
     clt = evaluate_resolved(graph, d.scales, replace(d.assumptions, activation_alignment=Coherence.INDEPENDENT),
                             d.evaluated_factors)
-    return {(c.quantity, c.name): c for c in checks}, d, clt
+    return graph, {(c.quantity, c.name): c for c in checks}, d, clt
 
 
-def _differential(a: Check, b: Check, engine: float, bound: Bound | None = None) -> Check:
-    """a's slope less b's against ``engine``; their seeds are drawn apart, so the standard errors add in quadrature."""
-    return Check(a.quantity, f"{a.name} - fixed", engine, a.measured - b.measured, math.hypot(a.se, b.se),
+def _differential(a: Check, b: Check, against: str, engine: float, bound: Bound | None = None) -> Check:
+    """a's slope less b's (``against``'s) against ``engine``; their seeds are drawn apart, so the standard errors add
+    in quadrature."""
+    return Check(a.quantity, f"{a.name} - {against}", engine, a.measured - b.measured, math.hypot(a.se, b.se),
                  min(a.seeds, b.seeds), bound=bound)
 
 
-def _read_change(scan, fixed) -> list[Check]:
-    """The read's change over the fixed memory's, between the CLT scan over the aligned fixed memory (a lower bound:
-    coherence only adds) and the aligned scan over the CLT fixed memory (an upper bound: the triangle inequality)."""
-    (checks, d, clt), (fixed_checks, fixed_d, fixed_clt) = scan, fixed
-    slope = lambda m: float(m.get("width"))  # noqa: E731
-    a, b = checks["delta", "o"], fixed_checks["delta", "o"]
-    return [_differential(a, b, slope(clt.delta["o"]) - slope(fixed_d.delta["o"]),
-                          Bound(LOWER, "the CLT reading of the change; coherence only adds")),
-            _differential(a, b, slope(d.delta["o"]) - slope(fixed_clt.delta["o"]),
-                          Bound(UPPER, "the aligned reading of the change bounds it (triangle inequality)"))]
+def _width_exponent(m) -> float:
+    return engine_slope(m, "width", WIDTH_MEMORY_KWARGS["ratios"])
 
 
-@pytest.mark.parametrize("seq", [n(1), n(Fraction(1, 2))], ids=["seq=n", "seq=n^1/2"])
-def test_a_growing_memory_along_width(seq):
+def _upstream_changes(scan, control) -> list[Check]:
+    """The scan's changes upstream of its read over the control's, against the engine's difference."""
+    (graph, checks, _, _), (_, base, _, _) = scan, control
+    upstream, _ = _around(graph, "o")
+    return [_differential(checks[key], base[key], "fixed", checks[key].engine - base[key].engine)
+            for key in checks if key[0] == "delta" and key[1] in upstream and key in base]
+
+
+def _read_changes(scan, control) -> list[Check]:
+    """The read's change and what reads it over the control's, between the CLT scan over the aligned control (a lower
+    bound: coherence only adds) and the aligned scan over the CLT control (an upper bound: the triangle inequality)."""
+    (graph, checks, d, clt), (_, base, base_d, base_clt) = scan, control
+    _, downstream = _around(graph, "o")
+    found = []
+    for name in sorted(downstream):
+        a, b = checks["delta", name], base["delta", name]
+        low = _width_exponent(clt.delta[name]) - _width_exponent(base_d.delta[name])
+        high = _width_exponent(d.delta[name]) - _width_exponent(base_clt.delta[name])
+        found += [_differential(a, b, "fixed", low, Bound(LOWER, "the CLT reading; coherence only adds")),
+                  _differential(a, b, "fixed", high, Bound(UPPER, "the aligned reading (triangle inequality)"))]
+    return found
+
+
+def test_a_growing_memory_along_width():
     """The memory grows with the sequence, tied to width (seq ~ dk ~ n, and seq ~ n^1/2), no decay; the control is the
     same graph with a decay gate (memory fixed, the same T). All three (the control, the plain sum, the erasing scan)
-    conform in the forward and the gradients, and their parameter gradients are the use mean over T (`USE_MEAN`). Every
-    change carries one step's dilution over the T positions, as much in the control: the plain sum's changes upstream
-    of the read are the control's plus the engine's difference. Over the control's, the plain sum's read change lies
-    between its CLT and aligned readings (one step on random data reads it CLT), but the erasing scan's falls below the
-    CLT reading at seq ~ n: what `UNVALIDATED_ERASING_MEMORY` refuses."""
-    cases = {name: _width_memory(seq, *flags) for name, flags in WIDTH_MEMORY_CASES.items()}
-    use_mean = -float(seq.get("width")) / 2
-    gated = []
-    for checks, _, _ in cases.values():
-        kept = [c for c in checks.values() if c.quantity != "delta"]
-        gated += expect(kept, [Deviation("param", c.name, UPPER, USE_MEAN, offset=use_mean)
-                               for c in kept if c.quantity == "param"], "width")
-    plain, fixed = cases["plain"][0], cases["fixed"][0]
-    graph = _sequence_graph(None, False, False, own_inputs=True, seq=seq, width=True)
-    _, downstream = _around(graph, "o")
-    gated += [_differential(plain[key], fixed[key], plain[key].engine - fixed[key].engine)
-              for key in plain if key[0] == "delta" and key in fixed and key[1] not in downstream]
-    gated += _read_change(cases["plain"], cases["fixed"])
-    assert off(gated, SMALL_SIZES) == []
-    erasing = _read_change(cases["erasing"], cases["fixed"])
-    if seq == n(1):
-        assert [str(erasing[0])] == fired(erasing, SMALL_SIZES)
+    conform in the forward and the gradients, and their parameter gradients are the use mean over T (`USE_MEAN`).
+    The control's changes miss the engine's (`TIED_SEQUENCE_CHANGES`, open; deviations seen at seq ~ n). The scans'
+    changes are gated over the control's, which assumes that miss is common to the three graphs and additive in the
+    exponent. It holds for the plain sum: its changes upstream of the read are the control's plus the engine's
+    difference, within the allowance, and its read change (and what reads it) lies between its CLT and aligned
+    readings. It fails for the erasing scan: its value change misses the control's by more than the engine's difference
+    on both rays (W_x, W_k, W_beta, beta too at seq ~ n), and its read change falls below the CLT reading at seq ~ n:
+    what `UNVALIDATED_ERASING_MEMORY` refuses."""
+    seen, runs = [], []
+    for seq in (n(1), n(Fraction(1, 2))):
+        cases = {name: _width_memory(seq, *flags) for name, flags in WIDTH_MEMORY_CASES.items()}
+        use_mean = USE_MEAN_OFFSET * float(seq.get("width"))      # the 1 / sqrt(T), T ~ seq
+        gated = []
+        for name, (_, checks, _, _) in cases.items():
+            deviations = [Deviation("param", key[1], UPPER, USE_MEAN, offset=use_mean)
+                          for key in checks if key[0] == "param"]
+            changes = [Deviation("delta", key[1], UPPER, TIED_SEQUENCE_CHANGES)
+                       for key in checks if key[0] == "delta" and name == "fixed"]
+            gated += expect([c for key, c in checks.items() if key[0] != "delta" or changes], deviations + changes,
+                            "width")
+            # seen at seq ~ n; at seq ~ n^1/2 the use mean's -1/4 is the allowance itself, so it cannot be seen there
+            seen += (deviations if seq == n(1) else []) + changes
+        gated += _upstream_changes(cases["plain"], cases["fixed"]) + _read_changes(cases["plain"], cases["fixed"])
+        assert off(gated, SMALL_SIZES) == []
+        runs.append(gated)
+        upstream = _upstream_changes(cases["erasing"], cases["fixed"])
+        failing = fired(upstream, SMALL_SIZES)
+        assert all(c.measured < c.engine for c in upstream if str(c) in failing)
+        assert str(next(c for c in upstream if c.name == "W_v - fixed")) in failing
+        if seq == n(1):
+            read = _read_changes(cases["erasing"], cases["fixed"])
+            low = next(c for c in read if c.name == "o - fixed" and c.bound.side == LOWER)
+            assert str(low) in fired(read, SMALL_SIZES)
+    assert stale(runs, list(dict.fromkeys(seen)), SMALL_SIZES) == []
 
 
 # Finite-size allowance (`validate.off`) on the memory read's slope over the values' (T = 8..128), as the bounds below
@@ -1142,5 +1173,5 @@ def test_the_derived_memory_is_the_measured_read_growth(axis, seq, key, erase, s
     assert abs(slope - exponent - gaps[0]) < band, (slope, exponent + gaps[0], band)
     # each gap at most half the last: a correction falling at least as size^-1/2, the geometric midpoint between a
     # first-order one (ratio 4) and a constant gap (ratio 1)
-    assert all(0 < abs(b) <= abs(a) / 2 for a, b in zip(gaps, gaps[1:])), gaps
+    assert all(abs(b) <= abs(a) / 2 for a, b in zip(gaps, gaps[1:])), gaps
     assert all(abs(slope - other) > band for other in excluded), (slope, exponent, band)

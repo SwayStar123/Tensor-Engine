@@ -370,7 +370,7 @@ def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: b
         gate = g.act(raw, "bounded_decay", "decay") if gap else raw
         if transform is not None:
             gate = g.act(gate, transform, "decay_transform")
-    # a memory growing next to the decay (its decay -> 1 regime), refused on an erasing scan: its default there
+    # memory n next to a decay (its decay -> 1 regime); an erasing scan's growing memory is refused: its default
     out = g.delta_rule(q, k, v, gate, beta, "scan", memory=None if unbounded or erase else Mono.of(width=1),
                       erase=erase)
     g.loss(out)
