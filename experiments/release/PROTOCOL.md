@@ -118,8 +118,8 @@ minimum is at an edge. Seeds: seed 1 runs the full grid; seeds 2 and 3 run the b
 - **Seed count n** per architecture: the smallest n ≥ 2 at which TOST has power ≥ 0.95 at a true difference 0 (the
   same rule and power as gate 1a.1's; it bounds non-inferiority's power at 0 from below), with spread
   σ̂_d = √2·max(σ̂_E, σ̂_SP). σ̂² per arm: the across-seed sample variance pooled over P's best ± 1 lrs (seeds 1..3 at
-  each), seed shift included (paired differences share it only partly) and seed 1's selection too (conservative); √2 assumes no pairing correlation,
-  conservative when it is ≥ 0.
+  each), seed shift included (paired differences share it only partly) and seed 1's selection too (a few percent on
+  σ̂²; n is a plug-in); √2 assumes no pairing correlation, conservative when it is ≥ 0.
 - **Proxy to target (assumption, stated):** Δ and n come from P's val loss; the target verdicts use test loss at T.
   κ carrying over is an assumption (transfer fixes the optimum's location, not the curvature at another scale and
   duration); σ does for SP, and shrinks with width for the Engine (σ_init), so n is conservative there. One Δ per
@@ -185,7 +185,7 @@ tilt, which is a real per-seed optimum shift). r = σ/(κh²) is the noise over 
   | r | 0.1 | 0.25 | 0.5 | 1 |
   |---|---|---|---|---|
   | P(Δ undetermined): gates 2.3 / 2.4 FAIL by κ noise | 0.001 | 0.33 | 0.71 | 0.86 |
-  | median Δ_lcb / Δ | 0.69 | 0.43 | 0.47 | 0.68 |
+  | median Δ_lcb / Δ, given determined | 0.69 | 0.43 | 0.47 | 0.68 |
   | P(Δ_lcb ≤ Δ given determined) | 0.950 | 0.926 | 0.844 | 0.672 |
   | coverage P(Δ_lcb ≤ Δ or undetermined) (≥ 0.95) | 0.950 | 0.950 | 0.955 | 0.955 |
 
@@ -199,9 +199,9 @@ tilt, which is a real per-seed optimum shift). r = σ/(κh²) is the noise over 
   | fails at gap = 2Δ | 1.00 | 1.00 | 1.00 |
 
   Conditioning on "determined" keeps the draws with large κ̂, so the conditional rate falls below 0.95; the unconditional
-  coverage is what the guarantee is about (an undetermined Δ fails the gates). Two seeds bound κ loosely (2 df), so most pilots at r ≳ 0.25 leave Δ
-  undetermined and n is 2× to 2.5× the table's at r = 0.1 and 0.25. The tests stay conservative at the true boundary
-  and fire on the 2Δ mutant. More P seeds would tighten κ_lcb; that is a protocol choice, not made here.
+  coverage is what the guarantee is about (an undetermined Δ fails the gates). Two seeds bound κ loosely (2 df), so a
+  third of pilots at r = 0.25 and most at r ≳ 0.5 leave Δ undetermined; n is 2.1× / 3.8× / 2.4× the table's at
+  r = 0.1 / 0.25 / 0.5. The tests stay conservative at the true boundary and fire on the 2Δ mutant. More P seeds would tighten κ_lcb; that is a protocol choice, not made here.
 - **Blur of a measured optimum in loss.** Excess loss κ·E(x̂ − x*)²/2 = σ·SE²/(2rh²): ≈ 0.18 σ·r at s = 3, so
   misplacing the lr by its own noise costs < σ for r ≤ 1. The Engine target uses P's seed-1 grid argmin
   (`sweep.proxy_lr`), not the fitted optimum: quantisation alone costs ≤ κh²/8 = σ/(8r).

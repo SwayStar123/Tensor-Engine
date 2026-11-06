@@ -211,7 +211,7 @@ def anchor_losses(rows, arch, arm):
 
 def arm_spread(rows, arch, arm):
     """σ̂: the across-seed sd of P's val loss (seed shift included), pooled over the seed-1 best point and its neighbours
-    (seed 1's selection inflates it: conservative for n)."""
+    (seed 1's selection inflates σ̂² by a few percent; n is a plug-in)."""
     return math.sqrt(float(np.mean([np.var(losses, ddof=1) for losses in anchor_losses(rows, arch, arm)])))
 
 
@@ -219,15 +219,16 @@ def arch_tolerance(rows, arch):
     """The architecture's Δ = κ_lcb h²/8; ValueError when P's Engine curve leaves it undetermined."""
     try:
         points = anchor_losses(rows, arch, "engine")
-        table = np.array(points).T[1:]    # seeds 2.. × lrs: seed 1 chose the anchor (its loss there is biased low), so κ̂ uses the rest
+        table = np.array(points).T[1:]    # seeds 2.. × lrs (PROTOCOL seeds start at 1): seed 1 chose the anchor, so κ̂ uses the rest
         if len(table) < 2:
             raise ValueError("κ needs at least 2 seeds besides seed 1, which chose the anchor")
         h = paired.STEP
-        kappa_hat = (lambda means: (means[0] - 2 * means[1] + means[2]) / h**2)(table.mean(0))
-        residual = table - table.mean(0) - table.mean(1, keepdims=True) + table.mean()    # the seed shift cancels in the second difference
+        means = table.mean(0)
+        kappa_hat = (means[0] - 2 * means[1] + means[2]) / h**2
+        residual = table - means - table.mean(1, keepdims=True) + table.mean()    # the seed shift cancels in the second difference
         df = 2 * (len(table) - 1)
         error = math.sqrt(6 / len(table)) * math.sqrt(float(np.sum(residual**2)) / df) / h**2
-        # independent of the selection, κ_lcb ≤ κ with probability ≥ 0.95 (normal noise), so Δ_lcb ≤ Δ then, and each test's rate at the true Δ is ≤ 0.05: ≤ 0.10 in all
+        # κ_lcb ≤ κ with probability ≥ 0.95, independent of the selection: PROTOCOL "Paired verdicts" (rate ≤ 0.10)
         return paired.tolerance(kappa_hat - stats.t.isf(paired.LEVEL, df) * error)
     except Pending as error:
         raise Pending(f"{arch} has no tolerance yet: {error}") from error
@@ -329,7 +330,7 @@ def main(argv=None):
             targets[arch] = target_losses(rows, arch)
         except ValueError as error:    # e.g. a duplicate seed: that architecture's line, not a crash
             broken[arch] = error
-    lines = ["# Transfer", ""]
+    lines = ["# Transfer", ""] + [f"- {arch}: {error}." for arch, error in broken.items()]
     for arch, arms in targets.items():
         lines.extend(
             f"- {arch} {label}: mean {np.mean(list(values.values())):.6g} over {len(values)} seeds"
