@@ -9,7 +9,8 @@
    per-op theorems). `generated_forward_graph_sound` lifts it to a graph of ops whose forward rules are generated
    (`Gen.forwardRules`), each with either `GenFwdHyp` (a `Reads` derivation) or the per-op hypotheses `FwdHyp` (the
    per-op theorems now run the generated rules too). `GenFwdHyp` is built for every activation at once
-   (`genFwdHyp_act`: a newly registered activation is covered by its claim; `FwdHyp` names four), for a rule that is
+   (`genFwdHyp_act`: no activation is named, the selected claim's real reading `hid` is a hypothesis, derived from the
+   claims by the Link3 theorems as for `FwdHyp`'s four act constructors), for a rule that is
    its input (`genFwdHyp_identity`: stream, stop_gradient, spatial_pool, depth_stack; `FwdHyp` lacks the last
    three) and for the linear op at init; `exGraph_bounds` runs the graph theorem on a concrete linear -> relu ->
    linear chain. -/
@@ -541,7 +542,8 @@ theorem bounded_of_upper (hr : ∀ a, 0 ≤ r a) {q : ℝ → ℝ} {x : Exp} (hx
     real reading `hid` of whichever claim the generated rule selects for `op.fn` (`qy ≤ K Σ_terms Π qx^coef`), or of
     `qy ≤ K qx` for an activation without one (output ~ input). `hid` may use that the input is bounded when the rule
     checks it is O(1) (`actBoundedFns`): a claim without input terms (sigmoid, softplus, ...) holds only there. No
-    activation is named here, so a new one in the registry is covered by its claim. -/
+    activation is named here, so a new one in the registry needs no new theorem here; `hid` stays a hypothesis
+    (derived from the claims by the Link3 theorems). -/
 theorem act_forward_reads (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (x : Exp) (rest : List Exp) (p : Option ParamScales)
     (ctx : Ctx) (qx qy : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx)
     (hid : ∀ e, Cases.select op.fn actForwardCases = some e →
@@ -623,8 +625,8 @@ theorem linear_init_forward_reads (op : OpInfo) (x σ k : Exp) (rest : List Exp)
     norm_num
     linarith
 
-/-- **`GenFwdHyp` is inhabited for every activation.** An act op without a pretrained grown part is read by its
-    generated rule from `act_forward_reads`' hypotheses, which concern the real quantities only. -/
+/-- **`GenFwdHyp` for every activation, given its claim's reading.** An act op without a pretrained grown part is
+    read by its generated rule from `act_forward_reads`' hypotheses (`hid`), which concern the real quantities only. -/
 theorem genFwdHyp_act (hr : ∀ a, 0 ≤ r a) (o : FOp) (hk : o.op.kind = "act") (hng : pretrainedShape o.p = false)
     (qx qy : ℝ → ℝ) (rest : List (ℝ → ℝ)) (h0 : Nonneg qx)
     (hid : ∀ e, Cases.select o.op.fn actForwardCases = some e →

@@ -118,16 +118,18 @@ theorem deltaHyp_scale_of_claim {op : OpInfo} (hk : op.kind = "scale") {p : Opti
     rw [he]
     exact (gain_forward_identity_holds (n N) 0 0 (fun _ => 0) (DX c N ω)).2.1 (kf N))
 
-/-- An activation f ∈ {relu, tanh, sigmoid, SiLU, GELU}: its change in each channel, from claims.ACT_LIPSCHITZ. -/
+/-- An activation claims.ACT_LIPSCHITZ covers: its change in each channel. -/
 theorem deltaHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act")
-    (hf : op.fn = "relu" ∨ op.fn = "tanh" ∨ op.fn = "sigmoid" ∨ op.fn = "silu" ∨ op.fn = "gelu")
+    (hf : op.fn = "relu" ∨ op.fn = "tanh" ∨ op.fn = "sigmoid" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨
+      op.fn = "identity" ∨ op.fn = "relu6" ∨ op.fn = "hardsigmoid" ∨ op.fn = "hardswish" ∨ op.fn = "gelu_tanh" ∨
+      op.fn = "sin" ∨ op.fn = "bounded_decay")
     {p : Option ParamScales} {ctx : Ctx} {rest : List ChangeQ} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) :
     DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
       (CQ Ω n (fun N ω i => actFn op.fn (X N ω i)) fun c N ω i =>
         actFn op.fn (X N ω i + DX c N ω i) - actFn op.fn (X N ω i)) :=
-  DeltaHyp.act hk (fun c => CQ_nonneg n X DX c) (9 / 4) (fun c N _ => by
+  DeltaHyp.act hk (fun c => CQ_nonneg n X DX c) ((7 / 4) ^ 2) (fun c N _ => by
     simp only [chq_CQ]
-    exact EQ_le_one _ (DX c) (hDX c) (9 / 4) N (fun ω => act_change_le op.fn hf (n N) (X N ω) (DX c N ω)))
+    exact EQ_le_one _ (DX c) (hDX c) ((7 / 4) ^ 2) N (fun ω => act_change_le op.fn hf (n N) (X N ω) (DX c N ω)))
 
 end TensorEngine.Rules

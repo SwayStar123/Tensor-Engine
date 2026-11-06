@@ -21,7 +21,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ACT_RELU_FORWARD = Claim(
     name="act_relu_forward",
-    used_by="rules.forward / rules.delta (act, relu: output scale = input scale), constants.act_rms (relu)",
+    used_by="rules.forward (act, relu: output scale = input scale), constants.act_rms (relu)",
     statement=("ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). (1) It is positively "
                "homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by "
                "exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) For "
@@ -74,8 +74,8 @@ ACT_GELU_EXACT = Claim(
 
 ACT_BOUNDED_FORWARD = Claim(
     name="act_bounded_forward",
-    used_by=("rules.forward / rules.delta (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that "
-             "the input be O(1))"),
+    used_by=("rules.forward (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that the input be "
+             "O(1))"),
     statement=("tanh, SiLU, exact GELU, ReLU6 and hardswish as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x "
                "Phi(x), Phi the standard normal CDF, `act_gelu_exact`; `Ops.relu6` = min(max(x, 0), 6); "
                "`Ops.hardswish` = x min(max(x + 3, 0), 6) / 6). "
@@ -145,13 +145,16 @@ ACT_SIGMOID_FORWARD = Claim(
 ACT_HARDSIGMOID_FORWARD = Claim(
     name="act_hardsigmoid_forward",
     used_by="rules.forward (act, hardsigmoid: a nonzero bounded output has exponent zero)",
-    statement=("Hard-sigmoid as executed (`Ops.hardSigmoid`) is clamp(x / 6 + 1/2, 0, 1), and its value at zero "
-               "is 1/2. Under the explicit unit-scaling input law z ~ N(0, v), symmetry and boundedness give "
-               "1/4 <= E[hardsigmoid(z)^2] <= 1. Thus even the degenerate shrinking-input witness v = 0 has "
-               "nonzero second moment 1/4, so the forward exponent is zero."),
+    statement=("Hard-sigmoid as executed (`Ops.hardSigmoid`) is clamp(x / 6 + 1/2, 0, 1): per entry 0 <= "
+               "hardsigmoid(z) <= 1, so the output's mean square is at most 1 whatever the input's law (the forward "
+               "rule's exponent 0 as an upper bound, deterministic), and its value at zero is 1/2. Under the explicit "
+               "unit-scaling input law z ~ N(0, v), symmetry and boundedness give 1/4 <= E[hardsigmoid(z)^2] <= 1. "
+               "Thus even the degenerate shrinking-input witness v = 0 has nonzero second moment 1/4, so the "
+               "forward exponent is zero."),
     terms=((),),
     lean_identity="""
-Ops.hardSigmoid (0 : ℝ) = 1 / 2 ∧
+(∀ z : ℝ, 0 ≤ Ops.hardSigmoid z ∧ Ops.hardSigmoid z ≤ 1) ∧
+  Ops.hardSigmoid (0 : ℝ) = 1 / 2 ∧
   ∀ (v : NNReal), 1 / 4 ≤ ∫ z, (Ops.hardSigmoid z) ^ 2 ∂(gaussianReal 0 v) ∧
     ∫ z, (Ops.hardSigmoid z) ^ 2 ∂(gaussianReal 0 v) ≤ 1
 """,
@@ -162,13 +165,19 @@ Ops.hardSigmoid (0 : ℝ) = 1 / 2 ∧
 
 ACT_BACKWARD_ADJOINT = Claim(
     name="act_backward_adjoint",
-    used_by="rules.backward (act: the executed backward maps are the vector-Jacobian products of the activations)",
-    statement=("`Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp` and `Ops.reluVjp` are the "
-               "vector-Jacobian products of the executed activations (they are what torch autograd of `torch_ops.act` computes, checked "
-               "by tests/test_lean_differential_elementwise.py): for every direction v, the derivative at t = 0 of "
-               "t -> sum_i dy_i act(x_i + t v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt). ReLU needs x_i != 0 "
-               "(at the kink torch's subgradient is 0, which is not a derivative). Deterministic. "
-               "No exponent reading."),
+    used_by=("rules.backward (act: the executed backward maps are the vector-Jacobian products of the activations "
+             "routed to act_backward, off their kinks)"),
+    statement=("The executed backward maps of the activations act_backward bounds (identity's `id`, `Ops.tanhVjp`, "
+               "`Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp`, `Ops.reluVjp`, `Ops.sinVjp`, `Ops.geluTanhVjp`, "
+               "`Ops.relu6Vjp`, `Ops.hardswishVjp`, `Ops.hardSigmoidVjp`, `Ops.boundedDecayVjp`; what torch autograd of "
+               "`torch_ops.act` computes, checked by tests/test_lean_differential_elementwise.py) are the "
+               "vector-Jacobian products of the executed activations: for every direction v, the derivative at t = 0 "
+               "of t -> sum_i dy_i act(x_i + t v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt). Off the kinks only, "
+               "where torch's subgradient choice is not a derivative: relu needs x_i != 0, relu6 x_i not in {0, 6}, "
+               "hardswish and hardsigmoid x_i not in {-3, 3}, bounded_decay exp(-5 sigmoid(x_i)) != 1 - 2^-24 (its "
+               "float32 cap). hardsigmoid's executed slope is ATen's float32 fl32(1/6) = (1 + 2^-25) / 6, so its "
+               "backward is the VJP times 1 + 2^-25 (the derivative is 67108864 / 67108866 times it). "
+               "Deterministic. No exponent reading."),
     terms=(),
     lean_identity="""
 ∀ (n : ℕ) (dy x v : Fin n → ℝ),
@@ -182,7 +191,24 @@ ACT_BACKWARD_ADJOINT = Claim(
       (∑ i, Ops.geluVjp (dy i) (x i) * v i) 0 ∧
     ((∀ i, x i ≠ 0) →
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.relu (x i + t * v i))
-        (∑ i, Ops.reluVjp (dy i) (x i) * v i) 0)
+        (∑ i, Ops.reluVjp (dy i) (x i) * v i) 0) ∧
+    HasDerivAt (fun t : ℝ => ∑ i, dy i * id (x i + t * v i)) (∑ i, id (dy i) * v i) 0 ∧
+    HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.Scalar.sin (x i + t * v i))
+      (∑ i, Ops.sinVjp (dy i) (x i) * v i) 0 ∧
+    HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.geluTanh (x i + t * v i))
+      (∑ i, Ops.geluTanhVjp (dy i) (x i) * v i) 0 ∧
+    ((∀ i, x i ≠ 0 ∧ x i ≠ 6) →
+      HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.relu6 (x i + t * v i))
+        (∑ i, Ops.relu6Vjp (dy i) (x i) * v i) 0) ∧
+    ((∀ i, x i ≠ -3 ∧ x i ≠ 3) →
+      HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.hardswish (x i + t * v i))
+        (∑ i, Ops.hardswishVjp (dy i) (x i) * v i) 0) ∧
+    ((∀ i, x i ≠ -3 ∧ x i ≠ 3) →
+      HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.hardSigmoid (x i + t * v i))
+        (∑ i, 67108864 / 67108866 * Ops.hardSigmoidVjp (dy i) (x i) * v i) 0) ∧
+    ((∀ i, Real.exp (-5 * Ops.sigmoid (x i)) ≠ 1 - 1 / 16777216) →
+      HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.boundedDecay (x i + t * v i))
+        (∑ i, Ops.boundedDecayVjp (dy i) (x i) * v i) 0)
 """,
 )
 
@@ -234,8 +260,8 @@ ACT_BACKWARD = Claim(
 
 ACT_GAUSSIAN_MOMENTS = Claim(
     name="act_gaussian_moments",
-    used_by=("constants.act_rms (unit-scaling constants of tanh / silu / sigmoid / gelu: provable brackets for the "
-             "quadrature)"),
+    used_by=("tests/test_claims_elementwise.py (provable brackets for the quadrature constants of tanh / silu / sigmoid "
+             "/ gelu that constants.act_rms computes; the engine reads nothing from this claim)"),
     statement=("For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py) and the "
                "activations as executed: E[tanh(z)^2] <= min(v, 1); E[silu(z)^2] <= v and E[gelu(z)^2] <= v "
                "(|act z| <= |z|, `act_bounded_forward`); and sigmoid(z) = 1/2 + tanh(z/2)/2, so E[sigmoid(z)^2] = "
