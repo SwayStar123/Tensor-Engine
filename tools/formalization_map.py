@@ -273,6 +273,9 @@ ASSUMPTION_DISPOSITIONS = {
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent; the linked identities hold for a fixed score gradient dS, so they give the rule's reading conditionally on dS, which this independence licenses",
     "grown-map near identity": "conditional modelling assumption — the grown map's full operator-norm deviation from the identity is not derived from the propagated direction",
     "gradient-linear lr at the training gradient": "conditional modelling assumption — the update sits below maximal by the init-scale / training-scale gradient ratio until training aligns the sum",
+    "unit loss gradient per coordinate": ("conditional modelling assumption — a loss over a scaled dim need not have a "
+                                           "Theta(1) gradient per coordinate (cross-entropy with them as classes: RMS "
+                                           "classes^-1/2)"),
     "grown-map attainment": ("conditional modelling assumption — nothing proves it: `claims.FORCED_RESPONSE_EXACT` "
                              "shows only that some forcing attains a fixed recurrence's Gram bound, not that the "
                              "engine's grown-map depth sum is attained"),
