@@ -4,7 +4,9 @@ from them (`tensor_engine/claims/`). These tests keep implementation and formali
 Per area (``-k <Area>`` runs one area's checks, e.g. ``-k Norm``): the generated files are current, every claim
 has a proof, and every proof uses only the standard axioms (no `sorry`). Area-specific "the rule computes from the
 claim" tests live in ``tests/test_claims_<area>.py``."""
+import importlib
 import os
+import pkgutil
 import re
 import tomllib
 from fractions import Fraction
@@ -13,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+import tensor_engine
 from tensor_engine import Mono, claims, rules
 from tensor_engine.assumptions import Stated
 from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT_LIBRARY, FORMAL, LINEAR_INIT_FORWARD,
@@ -85,6 +88,36 @@ def test_every_claim_states_its_theorems():
                 assert f"def {c.name}_{fact} : Prop" in c.lean() and f"{c.name}_{fact}_holds" in c.theorems()
             if c.terms:
                 assert c.lean_scaling is not None, f"{c.name}: terms without a Lean exponent reading"
+
+
+def _engine_object(ref: str) -> bool:
+    """Whether ``a.b.c`` names an object of the engine (a module of `tensor_engine`, `primitives` or `claims`, then
+    attributes), or ``name.py`` an engine file."""
+    if ref.endswith(".py"):
+        return any((REPO / "tensor_engine" / sub / ref).is_file() for sub in ("", "primitives", "claims"))
+    parts = ref.split(".")
+    for prefix in ("tensor_engine", "tensor_engine.primitives", "tensor_engine.claims"):
+        for i in range(len(parts), 0, -1):
+            try:
+                obj = importlib.import_module(".".join((prefix, *parts[:i])))
+            except ModuleNotFoundError:
+                continue
+            for name in parts[i:]:
+                if not hasattr(obj, name):
+                    return False
+                obj = getattr(obj, name)
+            return True
+    return False
+
+
+def test_used_by_references_resolve():
+    """Every dotted reference to an engine module in a claim's ``used_by`` (``rules.forward``, `primitives.act.Act`,
+    ``constants.py``) names an object that exists."""
+    modules = {m.name.rpartition(".")[2] for m in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine.")}
+    refs = {(c.name, ref) for c in CLAIMS.values()
+            for ref in re.findall(r"(?<![\w./])([a-z_]\w*(?:\.\w+)+)", c.used_by or "") if ref.split(".")[0] in modules}
+    assert ("act_lipschitz", "rules.delta") in refs and ("act_lipschitz", "Act.netsor") not in refs
+    assert [r for r in sorted(refs) if not _engine_object(r[1])] == []
 
 
 def test_rules_take_their_coefficients_from_the_claims(monkeypatch):

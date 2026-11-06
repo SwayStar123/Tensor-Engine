@@ -1,4 +1,4 @@
-"""Generality audit 2, Lean and claims, ids GA2-L-n: strict xfails asserting the general behaviour."""
+"""Generality audit 2, Lean and claims, ids GA2-L-n: the general behaviour (L-1, L-2, L-3 fixed by task 80)."""
 import re
 
 import pytest
@@ -6,6 +6,7 @@ import pytest
 from tensor_engine import ADAM, derive_for
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.claims import ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ, attainment
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.primitives.act import Act
 
@@ -28,15 +29,12 @@ def _executed_ops() -> dict[str, str]:
     return out
 
 
-def _fails(reason):
-    return pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
-
-
 @pytest.mark.parametrize("direction, name, claim, required, op_pattern", [
-    pytest.param("forward", "ACT_BOUNDED_FORWARD", ACT_BOUNDED_FORWARD, {"tanh", "silu", "gelu"}, lambda fn: re.escape(_executed_ops()[fn]),
-                 marks=_fails("GA2-L-1: ACT_BOUNDED_FORWARD's identity omits relu6 and hardswish, which the rule routes to it")),
-    pytest.param("backward", "ACT_BACKWARD", ACT_BACKWARD, {"relu", "tanh", "sigmoid", "silu", "gelu"}, lambda fn: rf"Ops\.{fn}Vjp",
-                 marks=_fails("GA2-L-1: ACT_BACKWARD's identity omits 7 routed activations (no executed VJP op named)")),
+    ("forward", "ACT_BOUNDED_FORWARD", ACT_BOUNDED_FORWARD, {"tanh", "silu", "gelu", "relu6", "hardswish"},
+     lambda fn: re.escape(_executed_ops()[fn])),
+    # the executed backward map, differential-tested against torch autograd (test_lean_differential_elementwise.py)
+    ("backward", "ACT_BACKWARD", ACT_BACKWARD, {"relu", "tanh", "sigmoid", "silu", "gelu", "leaky_relu"},
+     lambda fn: re.escape(ACTIVATIONS[fn].lean_vjp)),
 ])
 def test_act_claim_covers_every_activation_the_rule_routes_to_it(direction, name, claim, required, op_pattern):
     """A claim read for an activation names that activation's executed op (forward: as ACT_LIPSCHITZ does; backward: its VJP)."""
@@ -46,8 +44,6 @@ def test_act_claim_covers_every_activation_the_rule_routes_to_it(direction, name
     assert missing == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-L-2: attainment.entries falls back to every activation's row, so relu6 borrows gelu/silu/tanh")
 def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
     """A relu6 row rests on relu6 entries only (no other activation's lower claim), its change upper-only (ACT_LIPSCHITZ)."""
     table = attainment.attains_table()
@@ -62,9 +58,13 @@ def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
             assert status == "upper_only", (row.why, status, basis)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-L-3: gelu_tanh's proved lower moment (m = 1/4) is not read: ATTAINS still says upper-only")
-def test_gelu_tanh_forward_attainment_reads_the_proved_lower_moment():
-    """phi(z) - phi(-z) = z gives phi(z)^2 + phi(-z)^2 >= z^2 / 2, so E phi(Z)^2 >= E Z^2 / 4 for symmetric Z."""
-    how, detail = attainment.attains_table()[("act", "forward", "passthrough", 0, "gelu_tanh: x0")]
-    assert how in ("lower", "exact"), detail
+@pytest.mark.parametrize("key, claim", [
+    (("act", "forward", "passthrough", 0, "gelu_tanh: x0"), "act_gelu_tanh_lower"),
+    (("act", "forward", "act_bounded_forward", 0, "relu6: x0"), "act_relu6_lower"),
+    (("act", "forward", "act_bounded_forward", 0, "hardswish: x0"), "act_hardswish_lower"),
+    (("act", "forward", "passthrough", 0, "sin: x0"), "act_sin_moment"),
+])
+def test_forward_attainment_reads_the_proved_lower_moment(key, claim):
+    """The AbsInt init witnesses' lower moments (gelu_tanh / hardswish: phi(z)^2 + phi(-z)^2 >= z^2 / 2, so E phi(Z)^2
+    >= E Z^2 / 4 for symmetric Z; relu6 min(v/4, 3); sin (1 - e^(-2v)) / 2) are claims ATTAINS cites."""
+    assert attainment.attains_table()[key] == ("lower", claim)

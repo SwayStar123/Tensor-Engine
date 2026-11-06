@@ -123,7 +123,7 @@ theorem fwdHyp_act_tanh_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.f
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.tanhAct (X N ω i)) :=
   FwdHypPrim.actBounded hk (Or.inl hf) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
-    exact (act_bounded_forward_identity_holds.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).1))
+    exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).1))
 
 /-- SiLU, from claims.ACT_BOUNDED_FORWARD: ms(silu x) ≤ ms x for every input. -/
 theorem fwdHyp_act_silu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "silu")
@@ -132,7 +132,7 @@ theorem fwdHyp_act_silu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.f
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.silu (X N ω i)) :=
   FwdHypPrim.actBounded hk (Or.inr (Or.inl hf)) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
-    exact (act_bounded_forward_identity_holds.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.1))
+    exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.1))
 
 /-- The sigmoid, from claims.ACT_SIGMOID_FORWARD: ms(σ(x)) ≤ 1 (an empty vector has mean square 0). -/
 theorem fwdHyp_act_sigmoid_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
@@ -338,6 +338,6 @@ theorem fwdHyp_act_gelu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.f
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.gelu (X N ω i)) :=
   FwdHypPrim.actBounded hk (Or.inr (Or.inr hf)) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
-    exact (act_bounded_forward_identity_holds.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.2.2.1))
+    exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.2.2.1))
 
 end TensorEngine.Rules

@@ -5,7 +5,7 @@ import functools
 from fractions import Fraction
 
 from .. import claims, provenance, rulelang, rules
-from ..activations import ACTIVATIONS
+from ..activations import ACTIVATIONS, key
 from ..assumptions import Stated, bounded_data, bounded_input_range, subgaussian_input
 from ..capture import Law
 from ..errors import DerivationError
@@ -19,6 +19,14 @@ from .base import (ALL, BOUNDED, KEPT, POSITION_WISE, ZERO, Dependence, Primitiv
 from .dependence import pointwise
 
 FN = Str("fn")
+
+
+def executed(op) -> str:
+    """The registry key of the function ``op`` executes (a family member at its parameter, `activations.key`)."""
+    fn = op.attrs["fn"]
+    parameter = ACTIVATIONS[fn].parameter
+    return key(fn, {} if parameter is None or parameter.option not in op.attrs
+               else {parameter.option: op.attrs[parameter.option]})
 
 
 def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
@@ -119,14 +127,16 @@ class Act(Primitive):
         return grads, centered
 
     @staticmethod
-    def act(graph: Graph, x: Tensor, fn: str, name: str | None = None) -> Tensor:
-        """An elementwise nonlinearity from the activation registry (`activations.ACTIVATIONS`)."""
+    def act(graph: Graph, x: Tensor, fn: str, name: str | None = None, **params) -> Tensor:
+        """An elementwise nonlinearity from the activation registry (`activations.ACTIVATIONS`); ``params``: a family's
+        parameter (leaky_relu's ``negative_slope``), in its range (`activations.member`)."""
         if fn not in ACTIVATIONS:
             raise ValueError(f"unsupported activation {fn!r}")
+        ACTIVATIONS[key(fn, params)]       # a parameter outside its family's range is refused
         name = name or f"{fn}({x.name})"
         if ACTIVATIONS[fn].on_range is not None and _range_premises(name, fn, x) is None:
             raise ValueError(_unranged(name, fn, x))
-        return graph._op(Act.kind, (x,), x.dims, name, fn=fn)
+        return graph._op(Act.kind, (x,), x.dims, name, fn=fn, **params)
 
     def output_layout(self, op):
         return op.inputs[0].physical_layout
@@ -250,8 +260,8 @@ class Act(Primitive):
         lipschitz = dict(claim.constants).get(f"lipschitz_{fn}")
         if lipschitz is None:
             return Outside(f"act {op.output.name!r}: claim {claim.name} states no Lipschitz constant for {fn!r}")
-        phi0 = abs(float(ACTIVATIONS[fn].numpy(0.0)))
-        return Nonlin(fn, lipschitz, phi0, ACTIVATIONS[fn].homogeneity_claim)
+        phi0 = abs(float(ACTIVATIONS[executed(op)].numpy(0.0)))
+        return Nonlin(executed(op), lipschitz, phi0, ACTIVATIONS[fn].homogeneity_claim)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def constants(self, op, step):
@@ -263,12 +273,12 @@ class Act(Primitive):
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        return torch_ops.act(xs[0], op.attrs["fn"])
+        return torch_ops.act(xs[0], executed(op))
 
     def predict(self, op, xs, ctx):
         from ..constants import act_corr, act_rms
         x, rho = xs[0]
-        return act_rms(op.attrs["fn"], x), act_corr(op.attrs["fn"], x, rho)
+        return act_rms(executed(op), x), act_corr(executed(op), x, rho)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
@@ -280,7 +290,7 @@ class Act(Primitive):
                                  act_kurtosis)
         from ..step_constants import StepRule
         from ..use_kernels import Uses, mean_offdiagonal
-        fn, r = op.attrs["fn"], xs[0].rms
+        fn, r = executed(op), xs[0].rms
         h, hd = act_corr_map(fn, r), act_corr_map(fn, r, derivative=True)
         z = sc.uses_of(xs[0])
 

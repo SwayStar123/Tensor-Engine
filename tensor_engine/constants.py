@@ -27,6 +27,11 @@ _INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
 ACTIVATIONS = numpy_functions()      # name -> numpy function (`activations.ACTIVATIONS`)
 
 
+def _numpy(fn: str):
+    """The numpy function of ``fn`` (a family member's key: `activations.key`)."""
+    return ACTIVATIONS[fn] if fn in ACTIVATIONS else REGISTRY[fn].numpy
+
+
 def _panel_edges(feature: float, breaks) -> np.ndarray:
     """Panel boundaries on [-TAIL, TAIL]: uniform of width PANEL min(1, feature) (a multiple of the grid through 0, so 0 is
     a boundary), plus the given kink locations."""
@@ -110,7 +115,7 @@ def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
     """E[fn(x)^p] for x ~ N(0, input_rms^2) by composite Gauss-Legendre quadrature at the activation's own length scale
     (`gaussian_mean`); exactly fn(0)^p at input RMS 0."""
     r = abs(input_rms)
-    f = ACTIVATIONS[fn]
+    f = _numpy(fn)
     if r == 0:
         return float(f(np.array(0.0))) ** p
     breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
@@ -121,7 +126,7 @@ def act_corr(fn: str, input_rms: float, rho: float) -> float:
     """Uncentred correlation E[f(x) f(y)] / E[f(x)^2] of fn at two positions whose Gaussian inputs
     (RMS input_rms) have correlation rho. Computed by feature-scale quadrature."""
     return _remembered("act_corr", fn, input_rms, rho, lambda: scalar_moments(
-        fn, ACTIVATIONS[fn], input_rms, rho, REGISTRY[fn].breakpoints, act_rms(fn, input_rms) ** 2)[1])
+        fn, _numpy(fn), input_rms, rho, REGISTRY[fn].breakpoints, act_rms(fn, input_rms) ** 2)[1])
 
 
 # (reading, activation, input RMS, rho, its declared breakpoints and value at zero, the quadrature's constants, the ids
@@ -131,7 +136,7 @@ _CORRELATIONS: dict = {}
 
 
 def _remembered(reading: str, fn: str, input_rms: float, rho: float, compute):
-    kept = (ACTIVATIONS[fn], _GL_NODES, _GL_WEIGHTS, quad)
+    kept = (_numpy(fn), _GL_NODES, _GL_WEIGHTS, quad)
     declared = REGISTRY[fn]
     key = (reading, fn, input_rms, rho, declared.breakpoints, declared.derivative_at_zero, GL_ORDER, PANEL, TAIL,
            _INV_SQRT_2PI, *map(id, kept))
@@ -250,7 +255,7 @@ def _act_corr_derivative(fn: str, input_rms: float, rho: float) -> float:
 def _derivative_corr(fn: str, input_rms: float, rho: float) -> float:
     if not -1.0 <= rho <= 1.0:
         raise ValueError(f"act_corr_map rho must be in [-1, 1], got {rho}")
-    f = ACTIVATIONS[fn]
+    f = _numpy(fn)
     r = abs(input_rms)
     h = 1e-5
 
@@ -297,8 +302,8 @@ def act_abs(fn: str, input_rms: float = 1.0) -> float:
     E|x| / 2 = sqrt(ms / (2 pi)) exactly (claim `act_abs_mean`)."""
     r = abs(input_rms)
     if r == 0:
-        return abs(float(ACTIVATIONS[fn](np.array(0.0))))
-    f = ACTIVATIONS[fn]
+        return abs(float(_numpy(fn)(np.array(0.0))))
+    f = _numpy(fn)
     breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
     return gaussian_mean(lambda z: np.abs(f(r * z)), feature=1.0 / r, breaks=breaks)
 
@@ -311,7 +316,7 @@ def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
     r = abs(input_rms)
     if r == 0:
         return abs(REGISTRY[fn].derivative_at_zero)
-    f, h = ACTIVATIONS[fn], 1e-5
+    f, h = _numpy(fn), 1e-5
     breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
     return math.sqrt(gaussian_mean(lambda z: ((f(r * z + h) - f(r * z - h)) / (2 * h)) ** 2,
                                    feature=1.0 / r, breaks=breaks))
@@ -339,7 +344,7 @@ def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:
     r = abs(input_rms)
     if r == 0:
         return abs(REGISTRY[fn].derivative_at_zero)
-    f, h = ACTIVATIONS[fn], 1e-5
+    f, h = _numpy(fn), 1e-5
     breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
     return gaussian_mean(lambda z: np.abs((f(r * z + h) - f(r * z - h)) / (2 * h)),
                          feature=1.0 / r, breaks=breaks)
@@ -348,7 +353,7 @@ def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:
 def act_kurtosis(fn: str, input_rms: float = 1.0) -> float:
     """E fn(x)^4 / (E fn(x)^2)^2 for x ~ N(0, input_rms^2): the kurtosis of an activation's output (3 for the identity)."""
     r = abs(input_rms)
-    f = ACTIVATIONS[fn]
+    f = _numpy(fn)
     if r == 0:
         return 1.0 if float(f(np.array(0.0))) else 3.0
     breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
@@ -360,7 +365,7 @@ def act_derivative_kurtosis(fn: str, input_rms: float = 1.0) -> float:
     """E fn'(x)^4 / (E fn'(x)^2)^2 for x ~ N(0, input_rms^2): the kurtosis factor a gradient picks up passing back through
     an activation (independent factors multiply kurtoses; relu's 0/1 mask has 2)."""
     r = abs(input_rms)
-    f, h = ACTIVATIONS[fn], 1e-5
+    f, h = _numpy(fn), 1e-5
     if r == 0:
         return 1.0
     d = lambda z: (f(r * z + h) - f(r * z - h)) / (2 * h)  # noqa: E731

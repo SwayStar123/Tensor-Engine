@@ -67,7 +67,7 @@ class ProbedEffectivePositions:
     cross_use_gradient_energy: tuple[float, ...]
 
 from . import torch_ops as ops
-from .activations import ACTIVATIONS, resolve, traced_formulas, traced_modules, traced_shifted
+from .activations import ACTIVATIONS, member, resolve, traced_formulas, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
 from .errors import FrontendError
 from .exponents import ONE, Mono
@@ -1958,12 +1958,18 @@ def _canonical_addmm(gm: fx.GraphModule) -> None:
     gm.recompile()
 
 
-def _activation(node, names: Mapping[tuple, str], options: tuple) -> str:
-    """The registry activation a call with these non-default options (``inplace`` aside) executes: another option
+def _activation(node, names: Mapping[tuple, str], options: tuple) -> tuple[str, dict]:
+    """(registry activation, parameter values) a call with these non-default options (``inplace`` aside) executes: a
+    family's parameter (leaky_relu's ``negative_slope``) selects its member (`activations.member`); another option
     (softplus's beta) is a different function than any registry entry."""
-    if options not in names:
+    parameters = {p.option for p in (ACTIVATIONS[name].parameter for name in names.values()) if p is not None}
+    rest = tuple(o for o in options if o[0] not in parameters)
+    if rest not in names:
         raise FrontendError(f"{node.name}: activation options {dict(options)} select no registry activation")
-    return names[options]
+    try:
+        return member(names[rest], dict(o for o in options if o[0] in parameters))
+    except ValueError as e:
+        raise FrontendError(f"{node.name}: {e}") from None
 
 
 def _rms_statistic(node, record):
@@ -4078,8 +4084,8 @@ class _Builder:
             default = vars(type(mod)())
             options = tuple(sorted((key, value) for key, value in vars(mod).items() if not key.startswith("_")
                                    and key not in ("training", "inplace") and value != default[key]))
-            return replace(x, tensor=self.g.act(x.tensor, _activation(n, ACTIVATION_MODULES[type(mod)], options),
-                                                n.name))
+            fn, params = _activation(n, ACTIVATION_MODULES[type(mod)], options)
+            return replace(x, tensor=self.g.act(x.tensor, fn, n.name, **params))
         if isinstance(mod, nn.Dropout):
             rates = [m[path].p for m in self.modules]
             return PRIMITIVES["dropout"].dropped(self, n, x, rates, [m[path].training for m in self.modules],
@@ -4585,7 +4591,8 @@ class _Builder:
             options = tuple(sorted((key, value) for key, value in bound.items() if key not in (first, "inplace", "out")
                                    and value != signature.parameters[key].default))
             x = self.val(bound[first])
-            return replace(x, tensor=self.g.act(x.tensor, _activation(n1, ACTIVATION_FUNCTIONS[t], options), n1.name))
+            fn, params = _activation(n1, ACTIVATION_FUNCTIONS[t], options)
+            return replace(x, tensor=self.g.act(x.tensor, fn, n1.name, **params))
         if n1.op == "call_method" and t in ACTIVATION_METHODS:
             return replace(args[0], tensor=self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name))
         if n1.op == "call_method" and t in IDENTITY_METHODS:

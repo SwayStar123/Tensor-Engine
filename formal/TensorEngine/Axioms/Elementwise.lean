@@ -17,6 +17,8 @@ namespace TensorEngine
 #print axioms act_hardsigmoid_forward_scaling_holds
 #print axioms act_abs_forward_identity_holds
 #print axioms act_abs_forward_scaling_holds
+#print axioms act_leaky_relu_forward_identity_holds
+#print axioms act_leaky_relu_forward_scaling_holds
 #print axioms act_exp_forward_identity_holds
 #print axioms act_exp_forward_scaling_holds
 #print axioms act_exp_lipschitz_identity_holds

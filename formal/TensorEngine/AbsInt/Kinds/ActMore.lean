@@ -646,12 +646,6 @@ noncomputable def pairMoments {fn : String} {φ : ℝ → ℝ} (exec : actOp fn 
     exact ⟨by norm_num, fun ρ _ _ => lower_of_pointwise (by norm_num)
       (fun v => (gauss_pair_sq meas hlo hhi v).1.trans_eq' (by ring)) ρ⟩
 
-/-- `z²/2 ≤ z² (s² + (1 − s)²) ≤ z²` for `s ∈ [0, 1]`. -/
-theorem pair_bounds {z s : ℝ} (h0 : 0 ≤ s) (h1 : s ≤ 1) :
-    z ^ 2 / 2 ≤ (z * s) ^ 2 + (-z * (1 - s)) ^ 2 ∧ (z * s) ^ 2 + (-z * (1 - s)) ^ 2 ≤ z ^ 2 := by
-  constructor <;> nlinarith [sq_nonneg (2 * s - 1), mul_nonneg h0 (sub_nonneg.mpr h1), sq_nonneg z,
-    mul_nonneg (sq_nonneg z) (mul_nonneg h0 (sub_nonneg.mpr h1))]
-
 /-- The tanh-approximated GELU is `z s(z)`, `s = (1 + tanh(β(z + κz³)))/2`, `s(−z) = 1 − s(z)`. -/
 theorem geluTanh_pair (z : ℝ) :
     z ^ 2 / 2 ≤ Ops.geluTanh z ^ 2 + Ops.geluTanh (-z) ^ 2 ∧ Ops.geluTanh z ^ 2 + Ops.geluTanh (-z) ^ 2 ≤ z ^ 2 :=
@@ -667,7 +661,7 @@ theorem geluTanh_pair (z : ℝ) :
   have ht : |t| ≤ 1 := (Real.abs_tanh_lt_one _).le
   rw [abs_le] at ht
   rw [hn, hp]
-  exact pair_bounds (by linarith [ht.1]) (by linarith [ht.2])
+  exact act_pair_bounds (by linarith [ht.1]) (by linarith [ht.2])
 
 theorem measurable_geluTanh : Measurable (Ops.geluTanh : ℝ → ℝ) := by
   rw [funext Ops.geluTanh_real]
@@ -677,12 +671,13 @@ theorem measurable_geluTanh : Measurable (Ops.geluTanh : ℝ → ℝ) := by
 noncomputable def geluTanhMoments : ActMoments "gelu_tanh" :=
   pairMoments rfl measurable_geluTanh (fun z => (geluTanh_pair z).1) (fun z => (geluTanh_pair z).2)
 
-/-- Hardswish `z hardsigmoid(z)` (`torch_ops`: `x * hardsigmoid(x)`), `hs(z) + hs(−z) = 1`. -/
+/-- Hardswish `z hardsigmoid(z)` (`torch_ops`: `x * hardsigmoid(x)` = `Ops.hardSwish`): its pairing, as
+    `act_bounded_forward` states it. -/
 theorem hardswish_pair (z : ℝ) :
     z ^ 2 / 2 ≤ (z * Ops.hardSigmoid z) ^ 2 + (-z * Ops.hardSigmoid (-z)) ^ 2 ∧
       (z * Ops.hardSigmoid z) ^ 2 + (-z * Ops.hardSigmoid (-z)) ^ 2 ≤ z ^ 2 := by
-  rw [show Ops.hardSigmoid (-z) = 1 - Ops.hardSigmoid z by linarith [hardSigmoid_add_neg z]]
-  exact pair_bounds (hardSigmoid_bounds z).1 (hardSigmoid_bounds z).2
+  have h := (act_bounded_forward_identity_holds.2.2.2.2.1 z).2
+  rwa [Ops.hardSwish_real, Ops.hardSwish_real] at h
 
 /-- Hardswish: `v/4 ≤ E hardswish(Z)² ≤ v/2` on any mixing law. -/
 noncomputable def hardswishMoments : ActMoments "hardswish" :=

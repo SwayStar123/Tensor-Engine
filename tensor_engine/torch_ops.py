@@ -19,7 +19,7 @@ from typing import Callable, Mapping
 import torch
 import torch.nn.functional as F
 
-from .activations import torch_functions
+from .activations import ACTIVATIONS as REGISTRY, resolve, torch_functions
 from .assumptions import UNIFORM_IDS, Stated
 from .primitives.rope import ROPE_BASE
 from .exponents import Mono
@@ -239,7 +239,8 @@ def hyper_residual(stream: torch.Tensor, mixing: torch.Tensor, write: torch.Tens
 
 
 def act(x: torch.Tensor, fn: str) -> torch.Tensor:
-    return ACTIVATIONS[fn](x)
+    """The registry activation ``fn`` (a family member's key: `activations.key`)."""
+    return ACTIVATIONS[fn](x) if fn in ACTIVATIONS else resolve(REGISTRY[fn].torch)(x)
 
 
 def per_group(x: torch.Tensor, dims: tuple[int, ...], split: tuple[int, int] | None, reduce) -> torch.Tensor:
