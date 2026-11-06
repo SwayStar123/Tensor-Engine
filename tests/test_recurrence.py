@@ -983,8 +983,9 @@ def test_init_moments_refuse_a_law_outside_their_premise():
     xs = [law.get(slot, (1.0, 0.0)) for slot in erasing.attrs["slots"]]
     with pytest.raises(NotImplementedError, match="growing geometrically"):
         of(erasing).predict(erasing, xs, ctx)
-    xs = [{"k": unit_key, "beta": (1.0, 0.0), "decay": (0.9, 0.0)}.get(slot, (1.0, 0.5)) for slot in op.attrs["slots"]]
-    assert of(op).predict(op, xs, replace(ctx, seq_len=1)) == (math.sqrt(4) * 0.5 * 1.0, 0.0)
+    law = {"k": (0.5, 0.3), "beta": (1.0, 0.2), "decay": (0.9, 0.0)}    # the decay's rho 0 is read nowhere
+    xs = [law.get(slot, (1.0, 0.5)) for slot in op.attrs["slots"]]
+    assert of(op).predict(op, xs, replace(ctx, seq_len=1)) == pytest.approx((math.sqrt(4) * 0.5, 0.2 * 0.5 * 0.3 * 0.5))
 
 
 # the measured slopes' finite-size gap to the memory exponent (stated): the geometric tail g^T of the erasure's

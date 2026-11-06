@@ -516,14 +516,14 @@ class DeltaRule(Primitive):
         return out
 
     def predict(self, op, xs, ctx):
-        """Init moments. Exact when q, k, v, beta and the decay are independent, keys and gates i.i.d. across
-        positions, key channels exchangeable and sign-symmetric, and ||k|| fixed (an L2 norm). A gate's mean is read
-        as rho^1/2 rms (a nonnegative i.i.d. gate; a positively associated one reads it high). Sources'
-        correlation (rho_k, rho_v cross terms; q, k of one input, `UNCORRELATED_SCORES`) is read as 0: the rho is a
-        lower reading. E[S_t S_t^T] = sigma_t I with sigma_t = g sigma_(t-1) + E[beta^2] k^2 v^2, g = E[alpha^2]
-        psi, and E[S_u | S_t] = (E[alpha] phi)^(u - t) S_t; erasure gives psi = 1 - 2 E[beta] k^2 + E[beta^2] dk
-        k^4, phi = 1 - E[beta] k^2 (else 1). A fluctuating ||k|| (larger psi) or a positively associated decay
-        (larger E[prod alpha^2], no erasure) makes the RMS a lower reading. g > 1, a state growing geometrically
+        """Init moments. Exact when q, k, v, beta and the decay are independent, keys and gates i.i.d. across positions,
+        key channels exchangeable and sign-symmetric, and ||k|| fixed (an L2 norm). A gate's mean is read as rho^1/2 rms
+        (a nonnegative i.i.d. gate; a positively associated one reads it high). Sources' correlation (rho_k, rho_v cross
+        terms; q, k of one input, `UNCORRELATED_SCORES`) is read as 0 for T > 1: the rho is a lower reading (one
+        position, o = beta (q . k) v, is exact). E[S_t S_t^T] = sigma_t I with sigma_t = g sigma_(t-1) + E[beta^2] k^2
+        v^2, g = E[alpha^2] psi, and E[S_u | S_t] = (E[alpha] phi)^(u - t) S_t; erasure gives psi = 1 - 2 E[beta] k^2 +
+        E[beta^2] dk k^4, phi = 1 - E[beta] k^2 (else 1). A fluctuating ||k|| (larger psi) or a positively associated
+        decay (larger E[prod alpha^2], no erasure) makes the RMS a lower reading. g > 1, a state growing geometrically
         with T, is refused."""
         s = dict(zip(op.attrs["slots"], xs))
         dk = ctx.numel(op.inputs[0].dims[-1:])
