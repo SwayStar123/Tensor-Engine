@@ -6,7 +6,7 @@ from fractions import Fraction
 
 from .. import claims, provenance, rulelang, rules
 from ..activations import ACTIVATIONS
-from ..assumptions import Stated, bounded_input_range, subgaussian_input
+from ..assumptions import Stated, bounded_input_range, subgaussian_data, subgaussian_input
 from ..capture import Law
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
@@ -14,25 +14,30 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
 from ..netsor import Nonlin, Outside
 from ..rulelang import Case, Input, Str, Var, claim, present
-from .base import (ALL, BOUNDED, KEPT, POSITION_WISE, ZERO, Dependence, Primitive, Sums, entry_tail, own_first,
-                   passes, rescaled)
+from .base import (ALL, BOUNDED, KEPT, POSITION_WISE, ZERO, Dependence, Primitive, Sums, data_premises,
+                   entry_tail, own_first, passes, rescaled)
 from .dependence import pointwise
 
 FN = Str("fn")
 
 
-def _range_premise(name: str, fn: str, x: Tensor) -> Stated | None:
-    """The premise an on-range activation's rules read its input under (`Activation.on_range`): a bounded range, or a
-    sub-Gaussian law at init (`entry_tail`); None for any other input, which no rule reads (`_unranged`)."""
+def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
+    """The premises an on-range activation's rules read its input under (`Activation.on_range`): a bounded range, or a
+    sub-Gaussian law at init (`entry_tail`), with the data assumptions that rests on (`data_premises`); None for any
+    other input, which no rule reads (`_unranged`)."""
     tail = entry_tail(x)
-    return None if tail is None else (bounded_input_range if tail == BOUNDED else subgaussian_input)(name, fn)
+    if tail is None:
+        return None
+    premise = (bounded_input_range if tail == BOUNDED else subgaussian_input)(name, fn, ACTIVATIONS[fn].range_claims())
+    return (premise, *map(subgaussian_data, data_premises(x)))
 
 
 def _unranged(name: str, fn: str, x: Tensor) -> str:
     return (f"{name}: {fn} is Lipschitz and bounded only on a bounded input range, and the graph derives neither a "
-            f"bounded range nor a sub-Gaussian law at init for its input {x.name} (e.g. exp of an exp, of a product of "
-            "two unbounded factors, of a loaded buffer, of a graph input or of a bounded entry times a derived "
-            "multiplier), so no rule reads it; bound the input first (e.g. through a tanh or a sigmoid)")
+            f"bounded range nor a sub-Gaussian law at init for its input {x.name} (e.g. exp of an exp, of a linear map "
+            "of a sub-Gaussian input over a fixed fan-in, of a product of two unbounded factors, of a loaded buffer or "
+            "of a bounded entry times a derived multiplier), so no rule reads it; bound the input first (e.g. through "
+            "a tanh or a sigmoid)")
 
 
 def _by_fn(table: tuple, read, body) -> Case:
@@ -119,7 +124,7 @@ class Act(Primitive):
         if fn not in ACTIVATIONS:
             raise ValueError(f"unsupported activation {fn!r}")
         name = name or f"{fn}({x.name})"
-        if ACTIVATIONS[fn].on_range is not None and _range_premise(name, fn, x) is None:
+        if ACTIVATIONS[fn].on_range is not None and _range_premises(name, fn, x) is None:
             raise ValueError(_unranged(name, fn, x))
         return graph._op(Act.kind, (x,), x.dims, name, fn=fn)
 
@@ -146,10 +151,10 @@ class Act(Primitive):
         fn = op.attrs["fn"]
         if ACTIVATIONS[fn].on_range is None:
             return super().stated(op, assumptions)
-        premise = _range_premise(op.output.name, fn, op.inputs[0])
-        if premise is None:     # a graph rewritten after its build (a freed multiplier)
+        premises = _range_premises(op.output.name, fn, op.inputs[0])
+        if premises is None:     # a graph rewritten after its build (a freed multiplier)
             raise DerivationError(_unranged(op.output.name, fn, op.inputs[0]))
-        return super().stated(op, assumptions) + (premise,)
+        return super().stated(op, assumptions) + premises
 
     def entry_tail(self, op, tails):
         # |phi(x)| <= cap is bounded; |phi(x)| <= a + b |x| keeps the input's tail; an on-range phi keeps only a

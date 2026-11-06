@@ -12,7 +12,8 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
-from tensor_engine.assumptions import ExactRank, bounded_input_range, subgaussian_input
+from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.assumptions import ExactRank, bounded_input_range, subgaussian_data, subgaussian_input
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
@@ -27,7 +28,8 @@ from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
-from tensor_engine.graph import Count
+from tensor_engine.graph import Count, Graph
+from tensor_engine.primitives.base import BOUNDED, SUBGAUSSIAN, data_premises, entry_tail
 from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.primitives.grouped import grouped_linear
@@ -4755,37 +4757,53 @@ def test_sin_is_a_bounded_activation_and_cos_a_shifted_sin():
 
 
 def _ranges(d) -> set:
-    """The on-range activations' stated input premises in ``d``."""
-    return {s for s in d.stated if s.name.startswith(("bounded input range", "sub-Gaussian input"))}
+    """The on-range activations' stated input premises in ``d``, with the data premises they rest on."""
+    return {s for s in d.stated if s.name.startswith(("bounded input range", "sub-Gaussian input",
+                                                      "sub-Gaussian data"))}
+
+
+EXP_CLAIMS = ACTIVATIONS["exp"].range_claims()
+
+
+class Hidden(Elementwise):
+    """fn reads a linear map over a growing fan-in of a bounded input (tanh of the first layer)."""
+    def __init__(self, width: int, fn):
+        super().__init__(width, fn)
+        self.mid = nn.Linear(width, width)
+
+    def forward(self, x):
+        return self.head(self.fn(self.mid(torch.tanh(self.fc(x)))))
 
 
 def test_exp_abs_and_integer_powers_trace_through_their_rules():
     """exp and abs trace to their activations; x ** k, pow(x, k) and square for a literal integer k >= 1 trace as the
-    product of k copies (`mul`, x ** 1 as x itself). Each derives. exp reads a linear map's output, whose entries the
-    graph does not bound but derives sub-Gaussian at init: its derivation states that law at the op, not a range."""
+    product of k copies (`mul`, x ** 1 as x itself). Each derives. exp reads a linear map of a bounded input, whose
+    entries the graph does not bound but derives sub-Gaussian at init: its derivation states that law at the op, not a
+    range, and no data premise (the dense input reaches it only through a tanh)."""
     example = lambda m: (torch.randn(4, 32),)  # noqa: E731
     cases = ((torch.exp, ["act"]), (lambda x: x.exp(), ["act"]), (torch.abs, ["act"]), (lambda x: x.abs(), ["act"]),
              (abs, ["act"]), (torch.absolute, ["act"]),
              (lambda x: x ** 2, ["mul"]), (lambda x: x.pow(3), ["mul", "mul"]), (lambda x: torch.pow(x, 2.0), ["mul"]),
              (torch.square, ["mul"]), (lambda x: x ** 1, []))
     for fn, kinds in cases:
-        t = trace(lambda w: Elementwise(w, fn), example, (32, 64), {"x": "BF"})
-        ops = [op for op in t.graph.ops if op.kind in ("act", "mul")]
+        t = trace(lambda w: Hidden(w, fn), example, (32, 64), {"x": "BF"})
+        ops = [op for op in t.graph.ops if op.kind in ("act", "mul") and op.attrs.get("fn") != "tanh"]
         assert [op.kind for op in ops] == kinds, fn
         assert all(op.inputs[1] is ops[0].inputs[0] for op in ops if op.kind == "mul"), fn
         d = derive(t.graph)
         assert d.issues == [], fn
         exps = [op.output.name for op in ops if op.kind == "act" and op.attrs["fn"] == "exp"]
-        assert _ranges(d) == {subgaussian_input(name, "exp") for name in exps}, fn
+        assert _ranges(d) == {subgaussian_input(name, "exp", EXP_CLAIMS) for name in exps}, fn
 
 
 class Bounded(nn.Module):
     def __init__(self, width: int, fn):
         super().__init__()
         self.fn, self.fc, self.mid, self.head = fn, nn.Linear(32, width), nn.Linear(width, width), nn.Linear(width, 10)
+        self.pre = nn.Linear(width, width)
 
     def forward(self, x):
-        h = self.fc(x)
+        h = self.pre(torch.tanh(self.fc(x)))      # a linear map of a bounded input: sub-Gaussian at init
         return self.head(self.mid(self.fn(h, torch.tanh(h))))
 
 
@@ -4796,12 +4814,13 @@ class Bounded(nn.Module):
 def test_exp_states_a_bounded_range_only_where_the_graph_bounds_its_input(fn, bounded):
     """Per exp op, from the graph's structure (`primitives.base.entry_tail`): where every path into its input passes a
     capped activation (tanh, sigmoid) through products and sums, its derivation states the bounded input range at that
-    op; where one reads a linear map's output (sub-Gaussian at init), through a sum or a bounded factor, that law."""
+    op; where one reads a linear map of a bounded input (sub-Gaussian at init), through a sum or a bounded factor, that
+    law."""
     t = trace(lambda w: Bounded(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
     d = derive(t.graph)
     assert d.issues == []
     exps = [op.output.name for op in t.graph.ops if op.kind == "act" and op.attrs["fn"] == "exp"]
-    assert exps and _ranges(d) == {(bounded_input_range if bounded else subgaussian_input)(name, "exp")
+    assert exps and _ranges(d) == {(bounded_input_range if bounded else subgaussian_input)(name, "exp", EXP_CLAIMS)
                                    for name in exps}
 
 
@@ -4811,18 +4830,63 @@ class Loaded(Bounded):
         self.register_buffer("noise", torch.randn(width))
 
     def forward(self, x):
-        h = self.fc(x)
+        h = self.pre(torch.tanh(self.fc(x)))
         return self.head(self.mid(self.fn(self, h, torch.tanh(h))))
 
 
 @pytest.mark.parametrize("fn", (lambda m, h, t: torch.exp(torch.exp(h)), lambda m, h, t: torch.exp(h * h),
-                                lambda m, h, t: torch.exp(t + m.noise)))
+                                lambda m, h, t: torch.exp(t + m.noise), lambda m, h, t: torch.exp(m.mid(torch.exp(h)))))
 def test_exp_of_an_input_neither_bounded_nor_sub_gaussian_is_refused(fn):
     """exp of a lognormal-like entry (E e^(2 e^h) is infinite), of a product of two Gaussian ones (E e^(2 h^2) is
-    infinite once Var h >= 1/4) or of a buffer loaded per width (its largest entry grows with it) has no premise its
-    rules hold under: refused, never given one the graph contradicts."""
+    infinite once Var h >= 1/4), of a buffer loaded per width (its largest entry grows with it) or of a linear map of a
+    lognormal-like entry (given it Gaussian, unconditionally a mixture of lognormal variance) has no premise its rules
+    hold under: refused, never given one the graph contradicts."""
     with pytest.raises(FrontendError, match="derives neither a bounded range nor a sub-Gaussian law at init"):
         trace(lambda w: Loaded(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
+def test_exp_of_a_fixed_fan_in_linear_map_of_dense_data_is_refused():
+    """A linear map over a fixed fan-in of a dense input sums products of two sub-Gaussians (sub-exponential, given the
+    data a Gaussian of variance ~ |x|^2): exp of it is refused, not read under the data's sub-Gaussian law."""
+    with pytest.raises(FrontendError, match="derives neither a bounded range nor a sub-Gaussian law at init"):
+        trace(lambda w: Elementwise(w, torch.exp), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
+class OnInput(Elementwise):
+    def forward(self, x):
+        return self.head(self.fc(self.fn(x)))
+
+
+@pytest.mark.parametrize(("fn", "data"), ((torch.exp, True), (lambda x: torch.exp(torch.tanh(x)), False)))
+def test_exp_of_dense_data_states_its_data_premise_only_where_it_rests_on_it(fn, data):
+    """exp of the dense input itself reads it under its stated sub-Gaussian law (`assumptions.subgaussian_data`,
+    labelled by the input); through a tanh the range is bounded and no data premise is stated."""
+    t = trace(lambda w: OnInput(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    d = derive(t.graph)
+    assert d.issues == []
+    (name,) = [op.output.name for op in t.graph.ops if op.attrs.get("fn") == "exp"]
+    premise = (subgaussian_input if data else bounded_input_range)(name, "exp", EXP_CLAIMS)
+    assert _ranges(d) == ({premise, subgaussian_data("x")} if data else {premise})
+
+
+def test_linear_entry_tails():
+    """A linear map's output is sub-Gaussian at init given a bounded input over any fan-in, or a sub-Gaussian one over
+    a growing fan-in; over a fixed fan-in of a sub-Gaussian input, or of an input of heavier tail, none is derived. A
+    dense input's assumed tail is a data premise exactly where the result rests on it (`data_premises`)."""
+    g = Graph()
+    d_in, n, one = g.dim("in"), g.dim("hidden", width=1), g.dim("one")
+    x, u, v = g.input("x", d_in), g.input("u", d_in, encoding="dense"), g.input("v", n, encoding="dense")
+    h = g.linear(x, n, "W1")
+    assert (entry_tail(x), entry_tail(h), entry_tail(g.linear(h, n, "W2"))) == (BOUNDED, SUBGAUSSIAN, SUBGAUSSIAN)
+    assert entry_tail(g.linear(g.linear(x, one, "Wa"), n, "Wb")) is None
+    assert entry_tail(g.linear(g.act(h, "exp", name="e1"), n, "W3")) is None
+    assert entry_tail(g.linear(u, n, "Wu")) is None
+    wide = g.add(g.linear(v, n, "Wv"), g.linear(g.act(u, "tanh", name="tu"), n, "Wt"), "sum")
+    assert (entry_tail(wide), entry_tail(wide, unassumed=v)) == (SUBGAUSSIAN, None)
+    assert (data_premises(wide), data_premises(h), data_premises(u)) == (("v",), (), ("u",))
+    g.loss(g.linear(g.act(wide, "exp", name="e2"), d_in, "W_out"))
+    assert {subgaussian_input("e2", "exp", EXP_CLAIMS), subgaussian_data("v")} <= set(derive(g).stated)
+    assert subgaussian_data("u") not in derive(g).stated
 
 
 @pytest.mark.parametrize(("fn", "reason"), (

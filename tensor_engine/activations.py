@@ -34,7 +34,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   exponentially in M), in place of ``lipschitz`` / ``magnitude``; the derivation then states
   `assumptions.bounded_input_range` where the graph bounds the input's entries, `assumptions.subgaussian_input` where
   it derives them sub-Gaussian at init (`primitives.base.entry_tail`), and refuses any other input. Those premises
-  cite exp's claims, so exp is the one on-range activation (`__post_init__` refuses another).
+  cite its own claims (`range_claims`).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which cover the first
   activations (relu, tanh, sigmoid, silu, gelu); an activation they do not mention names its own.
@@ -235,10 +235,6 @@ class Activation:
                 or (self.lipschitz is None) != (self.magnitude is None):
             raise ValueError("an activation states its Lipschitz constant and magnitude bound, or (only) their bound "
                              "on a range")
-        if self.on_range is not None and (self.forward_claim, self.lipschitz_claim, self.backward_claim) != (
-                "ACT_EXP_FORWARD", "ACT_EXP_LIPSCHITZ", "ACT_EXP_BACKWARD"):
-            raise ValueError("an on-range activation's input premises (`assumptions.bounded_input_range`, "
-                             "`subgaussian_input`) cite exp's claims; another needs premises citing its own")
         contraction = getattr(self.torch, "float32_contraction", None)
         if contraction is not None and type(self.torch) is not _CertifiedFloat32Contraction:
             raise TypeError("activation contraction certificates must be created by Float32Contraction.wrap")
@@ -248,6 +244,13 @@ class Activation:
     @property
     def float32_contraction(self) -> Float32Contraction | None:
         return self._float32_contraction
+
+    def range_claims(self) -> tuple[str, ...]:
+        """The names of its forward, Lipschitz and backward claims, which an on-range activation's input premises
+        cite (`assumptions.bounded_input_range`, `subgaussian_input`)."""
+        from . import claims
+        return tuple(getattr(claims, c).name for c in (self.forward_claim, self.lipschitz_claim or "ACT_LIPSCHITZ",
+                                                       self.backward_claim or "ACT_BACKWARD"))
 
 
 # sup GELU' = GELU'(sqrt 2) = Phi(sqrt 2) + sqrt 2 phi(sqrt 2)

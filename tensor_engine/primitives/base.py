@@ -68,6 +68,7 @@ from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
+from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
     from ..graph import Dim, Op, Tensor
@@ -1190,13 +1191,39 @@ def scaled_tail(op: Op, tail: str | None) -> str | None:
     return tail if tail == SUBGAUSSIAN else None
 
 
-def entry_tail(t) -> str | None:
+def entry_tail(t, unassumed=None) -> str | None:
     """The tail of ``t``'s entries at init at every size, from the graph's structure (BOUNDED, SUBGAUSSIAN or None):
-    each upstream producer's `Primitive.entry_tail`, evaluated once, inputs first (a graph input has none derived)."""
+    each upstream producer's `Primitive.entry_tail`, evaluated once, inputs first. A one-hot or position-index graph
+    input is BOUNDED; a dense one SUBGAUSSIAN (`assumptions.subgaussian_data`) unless it is ``unassumed``."""
     from . import of
+
+    def given(x):
+        if x.producer is not None:
+            return out[id(x.producer)]
+        if is_lookup_input(x):
+            return BOUNDED
+        return SUBGAUSSIAN if x.encoding == "dense" and x is not unassumed else None
+
+    out = {}
+    order = _upstream(t)
+    for op in order:
+        out[id(op)] = of(op).entry_tail(op, [given(x) for x in op.inputs])
+    return given(t)
+
+
+def data_premises(t) -> tuple[str, ...]:
+    """The dense graph inputs whose assumed sub-Gaussian entries ``t``'s entry tail rests on (`entry_tail`)."""
+    inputs = {id(x): x for op in _upstream(t) for x in op.inputs if x.producer is None}
     if t.producer is None:
-        return None
-    out, order, seen, stack = {}, [], set(), [(t.producer, False)]
+        inputs[id(t)] = t
+    tail = entry_tail(t)
+    return tuple(sorted(x.name for x in inputs.values()
+                        if x.encoding == "dense" and entry_tail(t, unassumed=x) != tail))
+
+
+def _upstream(t) -> list:
+    """The ops ``t`` depends on, each once, inputs first."""
+    order, seen, stack = [], set(), [] if t.producer is None else [(t.producer, False)]
     while stack:
         op, expanded = stack.pop()
         if expanded:
@@ -1205,9 +1232,7 @@ def entry_tail(t) -> str | None:
             seen.add(id(op))
             stack.append((op, True))
             stack.extend((x.producer, False) for x in op.inputs if x.producer is not None)
-    for op in order:
-        out[id(op)] = of(op).entry_tail(op, [None if x.producer is None else out[id(x.producer)] for x in op.inputs])
-    return out[id(t.producer)]
+    return order
 
 
 def visible_counts(t, hidden: str) -> PairCounts | None:

@@ -479,41 +479,50 @@ PRODUCT_CHANGE_MOMENTS = Stated(
     "operands typically share kept axes (batch), and the mean over them is this assumption.",
 )
 
-def bounded_input_range(op: str, fn: str) -> Stated:
-    """An on-range activation's input whose entries the graph bounds (`primitives.base.entry_tail`)."""
+def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
+    """An on-range activation's input whose entries the graph bounds (`primitives.base.entry_tail`); ``claims``: its
+    forward, Lipschitz and backward claims (`Activation.range_claims`)."""
     return Stated(
         f"bounded input range at {op}",
         f"{op} is {fn}, an activation Lipschitz and bounded only on a bounded input range (`Activation.on_range`). Its "
         "input's producers bound every entry (`primitives.base.entry_tail`: e.g. a capped activation upstream, a "
-        "recorded fixed table), so |x| <= M almost surely with M = O(1) along every scaling axis (M's value is not "
-        "derived). There |phi| and |phi'| are at most on_range(M) = O(1) (exp: e^M, and at least e^-M), so its output, "
-        "change and gradient are as its claims state on that range (act_exp_forward, act_exp_lipschitz, "
-        "act_exp_backward: exp is the one on-range activation, `Activation.__post_init__`), and its Lipschitz "
-        "certificate is on_range(M) at the input's max-norm bound.",
-        consequence=("act_exp_forward", "act_exp_lipschitz", "act_exp_backward"))
+        "recorded fixed table, a one-hot input), so |x| <= M almost surely with M = O(1) along every scaling axis (M's "
+        "value is not derived). There |phi| and |phi'| are at most on_range(M) = O(1) (exp: e^M, and at least e^-M), "
+        f"so its output, change and gradient are as its claims state on that range ({', '.join(claims)}), and its "
+        "Lipschitz certificate is on_range(M) at the input's max-norm bound.",
+        consequence=claims)
 
 
-def subgaussian_input(op: str, fn: str) -> Stated:
+def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     """An on-range activation's input the graph derives sub-Gaussian at init but does not bound: its rules read in
-    expectation."""
+    expectation; ``claims`` as `bounded_input_range`'s."""
     return Stated(
         f"sub-Gaussian input at {op}",
         f"{op} is {fn}, an activation Lipschitz and bounded only on a bounded input range (`Activation.on_range`), of an "
-        "input whose entries the graph does not bound but derives sub-Gaussian at init (`primitives.base.entry_tail`): "
-        "a linear map's output (given its input x, (W x)_i sums independent zero-mean init entries times x: Gaussian "
-        "for a Gaussian init, sub-Gaussian for a uniform or orthogonal one, of variance proxy v = Theta(its mean "
-        "square), taken at x's typical norm, which concentrates over a growing fan-in), shifted by fixed or init "
-        "entries, scaled, summed, multiplied by bounded entries or passed through an activation with "
+        "input whose entries the graph does not bound but derives sub-Gaussian of O(1) variance proxy at init "
+        "(`primitives.base.entry_tail`): a linear map's output of a bounded input, or of a sub-Gaussian one over a "
+        "growing fan-in (given x, (W x)_i sums independent zero-mean init entries times x, sub-Gaussian of proxy "
+        "~ |x|^2 / fan_in, and E exp(t |x|^2 / fan_in) = prod_j E exp(t x_j^2 / fan_in) stays bounded), shifted by "
+        "fixed or init entries, scaled, summed, multiplied by bounded entries or passed through an activation with "
         "|phi(x)| <= a + b |x|; v is taken Theta(1) (the input's scale exponent 0). The proved range claims "
-        "(act_exp_forward, act_exp_lipschitz, act_exp_backward) do not apply; its rules are "
-        "read in expectation under that law, where E on_range(|x|)^2 is Theta(1) for an on_range growing at most "
-        "exponentially (exp: E e^(2x) <= e^(2v)), so the output's exponent is 0, its change the input's and its "
-        "gradient the output gradient's (not proved). Typical values reach that expectation only past a width "
-        "crossover (exp of a Gaussian: the mean square over N entries is a sum of lognormals of log-variance 4v, which "
-        "obeys the law of large numbers only for log N > 2v; below N ~ e^(2v) it is set by its largest entries, about "
-        "e^(2 sqrt(2 v log N)) / N, which grows with N). v is a base constant, so the crossover width is not derived; "
-        "measured slopes below it exceed the rule (docs/findings_log.md, 2026-11-06). An input of heavier tails (exp "
-        "of an exp, of a product of two unbounded factors, of a loaded buffer) gets no rule.")
+        f"({', '.join(claims)}) do not apply; its rules are read in expectation under that law, where E on_range(|x|)^2 "
+        "is Theta(1) for an on_range growing at most exponentially (exp: E e^(2x) <= e^(2v)), so the output's "
+        "exponent is 0, its change the input's and its gradient the output gradient's (not proved). Typical values "
+        "reach that expectation only past a width crossover (exp of a Gaussian: the mean square over N entries is a "
+        "sum of lognormals of log-variance 4v, which obeys the law of large numbers only for log N > 2v; below "
+        "N ~ e^(2v) it is set by its largest entries, about e^(2 sqrt(2 v log N)) / N, which grows with N). v is a "
+        "base constant, so the crossover width is not derived; measured slopes below it exceed the rule "
+        "(docs/findings_log.md, 2026-11-06). An input of heavier tails (exp of an exp, a linear map of a sub-Gaussian "
+        "input over a fixed fan-in, a product of two unbounded factors, a loaded buffer) gets no rule.")
+
+
+def subgaussian_data(name: str) -> Stated:
+    """A dense graph input's entries taken sub-Gaussian where an entry tail rests on it (`primitives.base.data_premises`)."""
+    return Stated(
+        f"sub-Gaussian data entries at {name}",
+        f"The dense data input {name} has sub-Gaussian entries of O(1) variance proxy at every size (e.g. normalised "
+        "or standardised features, Gaussian noise; not heavy-tailed raw data). The graph cannot derive the data's law; "
+        "an on-range activation's input premise downstream (`subgaussian_input`, `bounded_input_range`) rests on it.")
 
 
 MOVING_BETA_STEP_BOUND = Stated(
