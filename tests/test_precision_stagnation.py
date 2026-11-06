@@ -5,7 +5,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, MultiplierFree, UnitInit, derive, parameterize
-from tensor_engine.calculus import Chain, Elementwise
+from tensor_engine.calculus import FIXED_CLOCKS, Chain, Elementwise
 from tensor_engine.exponents import Mono
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -15,7 +15,7 @@ from tensor_engine.rules import ParamScales
 from tensor_engine.sde import TrainingScale, schedule
 
 DTYPES = {BF16: torch.bfloat16, FP16: torch.float16}
-FIXED_ADAM = Chain(Elementwise(memory_class="fixed"), "adam_fixed")
+FIXED_ADAM = Chain(Elementwise(memory_clocks=FIXED_CLOCKS), "adam_fixed")
 WEAK = TrainingScale.weak_force()
 CENTRED = TrainingScale(WEAK.mean_gradient, axis_ranges=WEAK.axis_ranges, mean_noise_ratio=WEAK.mean_noise_ratio,
                         stationary_response="centred")
@@ -204,7 +204,7 @@ def test_muon_vector_groups_take_its_fixed_memory_adam():
     # Muon's descriptor runs its vectors on a fixed-beta Adam (not ADAM's slow memory): a noise walk, B^(1/2) D^(-1/2)
     d = derive(mlp())
     r = d.params["b_in"]
-    assert MUON.rule_data_for(r.param, r.geometry).memory_class == "fixed"
+    assert MUON.rule_data_for(r.param, r.geometry).memory_clocks == FIXED_CLOCKS
     quantity, _ = ratio(d, MUON, WEAK)["b_in"]
     assert quantity.open is None and quantity.exponent == Mono.of(batch="1/2", tokens="-1/2")
 

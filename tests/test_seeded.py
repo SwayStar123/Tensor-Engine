@@ -9,7 +9,7 @@ import torch
 from experiments import seeded_escape_curved as curved
 from experiments import seeded_escape_shipped as shipped
 from tensor_engine import ADAM, SGD, Mono, derive_for, lint, seeded
-from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, ManifoldStep, MemoryClass, Orthogonal,
+from tensor_engine.calculus import (FIXED_CLOCKS, Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal,
                                     SpectralBall, Sphere, Stiefel)
 from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import Corrected
@@ -412,7 +412,7 @@ def test_gradient_linearity_is_declared_not_read_from_the_degree():
     only where its own map is (a prefilter, a constant or weight-set scale) and its inner is."""
     d = derive_for(_linear_chain(), SGD)
     r = d.params["W_1"]
-    fixed = Identity(memory_class=MemoryClass.FIXED)
+    fixed = Identity(memory_clocks=FIXED_CLOCKS)
     for transform, linear in ((Identity(), True), (Grafted(Identity(), Identity()), True),
                               (Grafted(Identity(), Orthogonal()), False), (Orthogonal(), False),
                               (UnitRMS(Identity()), True), (UnitRMS(fixed, by="actual"), False),

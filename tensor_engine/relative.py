@@ -16,7 +16,7 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper
+from .calculus import FIXED_CLOCKS, Assignment, Chain, Elementwise, Identity, Wrapper
 from .exponents import ONE
 
 RELATIVE_WEIGHT_SCALE = Stated(
@@ -33,7 +33,7 @@ RELATIVE_WEIGHT_SCALE = Stated(
 class Relative(Wrapper):
     """Weight-relative step over ``inner`` (see module docstring). ``floor`` / ``ceiling``: the clamp on RMS(W), in
     units of RMS(W_1). Normalised, it normalises after the inner's filter, so it imposes fixed memory on the inner
-    (declare it: `Elementwise(memory_class="fixed")`) and its batch/duration factors are the underived post-filter
+    (declare it: `Elementwise(memory_clocks=FIXED_CLOCKS)`) and its batch/duration factors are the underived post-filter
     ones. The rest is the inner's: a positive scalar per tensor changes neither a step's direction nor its action
     ratio. Vectors run the same step over the inner's vector rule (LAMB and LARS rescale every layer)."""
     normalised: bool = True
@@ -60,12 +60,12 @@ class Relative(Wrapper):
     @classmethod
     def variants(cls):
         from .update_norms import Clipped     # Adafactor's own update (Alg. 4) under its relative step size
-        return (cls(Elementwise(memory_class=MemoryClass.FIXED)), cls(Identity(memory_class=MemoryClass.FIXED)),
+        return (cls(Elementwise(memory_clocks=FIXED_CLOCKS)), cls(Identity(memory_clocks=FIXED_CLOCKS)),
                 cls(Clipped(), normalised=False))
 
     @property
-    def imposed_memory(self):
-        return (MemoryClass.FIXED,) if self.normalised else ()
+    def imposed_clocks(self):
+        return (FIXED_CLOCKS,) if self.normalised else ()
 
     @property
     def normalises_after_filter(self):
@@ -139,10 +139,10 @@ class Relative(Wrapper):
 
 # Both papers put their decay inside the normalised direction; here decay is decoupled and acts before the step (which
 # reads RMS(W) after the decay factor), so these are the papers' optimizers at zero decay.
-LAMB = Chain(Relative(Elementwise(memory_class=MemoryClass.FIXED)), "lamb")       # 1904.00962 Algorithm 2
+LAMB = Chain(Relative(Elementwise(memory_clocks=FIXED_CLOCKS)), "lamb")       # 1904.00962 Algorithm 2
 # 1904.00962 Algorithm 1's restatement of LARS (ratio after the momentum filter), not 1708.03888 Algorithm 1 (local lr of
 # the raw gradient, then momentum), which is not covered
-LARS = Chain(Relative(Identity(memory_class=MemoryClass.FIXED)), "lars")
+LARS = Chain(Relative(Identity(memory_clocks=FIXED_CLOCKS)), "lars")
 
 
 def started_matrices(chain: Chain) -> Assignment:

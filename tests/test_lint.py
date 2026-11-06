@@ -10,6 +10,7 @@ import pytest
 import torch
 from torch import nn
 
+from tensor_engine.calculus import FIXED_CLOCKS
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
 from tensor_engine.assumptions import Coherence
 from tensor_engine.claims import (DEPTHMIX_UNIFORM_WEIGHTS, HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, MUL_DELTA,
@@ -482,7 +483,7 @@ def test_undetermined_coefficients():
     lr, eps and weight decay are undetermined, one finding per coefficient naming every parameter it affects."""
     training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
                              innovations=None)
-    found = [f for f in lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training)
+    found = [f for f in lint(mlp(biases=False), Chain(Elementwise(memory_clocks=FIXED_CLOCKS)), training=training)
              if f.kind == "undetermined"]
     assert {f.reason.split(":")[0] for f in found} == {"lr", "eps", "weight_decay"}
     assert all("W_h1" in f.params for f in found)

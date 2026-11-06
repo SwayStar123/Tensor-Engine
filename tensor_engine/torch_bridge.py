@@ -10,6 +10,7 @@ from typing import Callable, Collection, Mapping
 
 import torch
 
+from .claims import SDE_BETA_CLOCK
 from .graph import Graph, Param
 from .parameterization import Rule
 from .sde import Undetermined
@@ -37,13 +38,13 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``weight_decay`` is the base value times the rule's (`Rule.weight_decay`; 0 where the rule has none, e.g. on a
     sphere), and 0 for every group if None (never the optimizer's own default): decay as torch.optim.AdamW and
     `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders.
-    ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
-    ``1 - beta``, by its rule.
+    ``base_betas`` (required: every trainable group has beta clock rules) are rendered keeping each beta's clock,
+    beta' = beta^factor with factor its rule's value at the ratios (claim `SDE_BETA_CLOCK`).
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides)")
-    if len(base_betas) != 2:
-        raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
+    if len(base_betas) != 2 or not all(0 <= beta < 1 for beta in base_betas):
+        raise ValueError(f"base_betas must be beta1 and beta2 in [0, 1), got {base_betas}")
     engine_name = engine_name or (lambda key: key)
     sides = stream_sides(graph) if optimizer is not None else {}
     geometry = param_geometry(graph) if optimizer is not None else {}
@@ -65,13 +66,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         beta_factors = (rule.one_minus_beta1, rule.one_minus_beta2)
         if any(factor is None for factor in beta_factors):
             raise ValueError(f"{name}: trainable parameter has no beta clock rule")
-        betas = tuple(1 - (1 - beta) * factor.value(ratios)
-                      for beta, factor in zip(base_betas, beta_factors))
-        invalid = [(index, beta) for index, beta in enumerate(betas, 1) if beta < 0 or beta >= 1]
-        if invalid:
-            index, beta = invalid[0]
-            raise ValueError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
-        group["betas"] = betas
+        group["betas"] = tuple(SDE_BETA_CLOCK.evaluate(beta=beta, factor=factor.value(ratios))
+                               for beta, factor in zip(base_betas, beta_factors))
         if rule.eps is not None:
             group["eps"] = base_eps * rule.eps.value(ratios)
         no_decay = base_weight_decay is None or rule.weight_decay is None

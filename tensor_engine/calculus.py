@@ -122,12 +122,8 @@ class Optimizer:
         """Whether the update denominator is a running root second moment."""
         return False
 
-    def memory_class_for(self, param, geometry: ParamGeometry) -> MemoryClass:
-        return self.transform_for(param, geometry).memory_class
-
-    def memory_clocks_for(self, param, geometry: ParamGeometry) -> MemoryClocks | None:
-        """Declared scaling of this update's moment clocks, or its memory-class default."""
-        return None
+    def memory_clocks_for(self, param, geometry: ParamGeometry) -> MemoryClocks:
+        return self.transform_for(param, geometry).memory_clocks
 
     def gradient_coupled_l2_for(self, param, geometry: ParamGeometry) -> bool:
         """Whether L2 is added to the gradient before this update transform."""
@@ -151,11 +147,10 @@ class Optimizer:
         transform = self.transform_for(param, geometry)
         return transform_rule_data(
             transform,
-            memory_class=self.memory_class_for(param, geometry),
+            memory_clocks=self.memory_clocks_for(param, geometry),
             output_homogeneity=self.output_homogeneity_for(param, geometry),
             damping_homogeneity=self.damping_homogeneity_for(param, geometry),
             second_moment_normalised=self.second_moment_normalised(param, geometry),
-            memory_clocks=self.memory_clocks_for(param, geometry),
         )
 
     def below_damping_degree(self, param, geometry: ParamGeometry) -> int | None:
@@ -248,31 +243,64 @@ class RowBlocks(Choice):
     EQUAL = "equal"         # the step's input has unit entries whatever the gradient (Sign): the fused step's own scale
 
 
+HORIZON_CLOCK = Mono.of(batch=1, tokens=-1)      # 1 - beta ~ 1/K: K = D/B steps of memory, the horizon itself
+
+
 class MemoryClass(Choice):
-    """How a transform's momentum memories scale with the training horizon."""
-    SLOW = "slow"
-    HYBRID = "hybrid"
-    FIXED = "fixed"
+    """A state's memory relative to the horizon K = D/B, read off its clock's gap order a, 1 - beta ~ K^-a (pro answer
+    p15 §4.1, unverified): a transform declares clocks (`MemoryClocks`), never classes."""
+    FIXED = "fixed"                 # a = 0: O(1) steps
+    FAST = "fast"                   # 0 < a < 1: K^a steps, fast relative to the horizon
+    SLOW = "slow"                   # a = 1: K steps, the state is retained in the t = k/K limit
+    BEYOND = "beyond horizon"       # a > 1: longer than the run, so init and bias correction decide the state
+    OFF_HORIZON = "off horizon"     # not a power of K (e.g. memory kept in examples, B^1): no gap order
 
 
 @dataclass(frozen=True)
 class MemoryClocks:
-    """Exponents of the first- and second-moment update rates."""
+    """Exponents, in batch and tokens, of the first- and second-moment rates -log beta (1 - beta to first order): the
+    clock each beta keeps as it transfers (`claims.SDE_BETA_CLOCK`)."""
     first: Mono
     second: Mono
 
+    def __post_init__(self):
+        for moment, clock in (("first", self.first), ("second", self.second)):
+            if clock.axes - {"batch", "tokens"}:
+                raise ValueError(f"memory clocks: {moment}-moment clock {clock} may scale only with batch and tokens")
+            if clock == HORIZON_CLOCK * clock.get("batch") and clock.get("batch") < 0:
+                raise ValueError(f"memory clocks: {moment}-moment clock {clock} has a gap growing with the horizon, "
+                                 "which saturates at 1 - beta = O(1) instead of following its power")
 
-def _composed_memory_class(owner: str, *parts) -> MemoryClass:
-    """The common memory class of the components whose EMA state determines an update."""
-    classes = tuple(dict.fromkeys(
-        part if isinstance(part, MemoryClass) else part.memory_class for part in parts
-    ))
-    if not classes:
+    @property
+    def classes(self) -> tuple[MemoryClass, MemoryClass]:
+        return memory_class(self.first), memory_class(self.second)
+
+    def __repr__(self):
+        return f"MemoryClocks({self.first}, {self.second})"
+
+
+def memory_class(clock: Mono) -> MemoryClass:
+    """The class of a state with this clock: its gap order a in K, clock = (B/D)^a."""
+    a = clock.get("batch")
+    if clock != HORIZON_CLOCK * a:
+        return MemoryClass.OFF_HORIZON
+    return (MemoryClass.FIXED if a == 0 else MemoryClass.FAST if a < 1 else MemoryClass.SLOW if a == 1
+            else MemoryClass.BEYOND)
+
+
+FIXED_CLOCKS = MemoryClocks(ONE, ONE)
+SLOW_CLOCKS = MemoryClocks(HORIZON_CLOCK, HORIZON_CLOCK)
+HYBRID_CLOCKS = MemoryClocks(ONE, HORIZON_CLOCK)       # a fixed first moment over a running second moment
+
+
+def _composed_clocks(owner: str, *parts) -> MemoryClocks:
+    """The common clocks of the components whose state determines an update."""
+    clocks = tuple(dict.fromkeys(part if isinstance(part, MemoryClocks) else part.memory_clocks for part in parts))
+    if not clocks:
         raise ValueError(f"transform {owner}: memory composition has no clock-owning component")
-    if len(classes) != 1:
-        names = ", ".join(memory.value for memory in classes)
-        raise ValueError(f"transform {owner}: incompatible memory classes {names}")
-    return classes[0]
+    if len(clocks) != 1:
+        raise ValueError(f"transform {owner}: incompatible memory clocks {', '.join(map(repr, clocks))}")
+    return clocks[0]
 
 
 # ----- transforms ------------------------------------------------------------------------------------------
@@ -318,13 +346,12 @@ class ResponseScope:
 class TransformRuleData:
     """The fully resolved transform and manifold data used by the duration rule."""
     transform: "Transform"
-    memory_class: MemoryClass
+    memory_clocks: MemoryClocks
     output_homogeneity: tuple[int, int]
     damping_homogeneity: tuple[int, int] | None
     second_moment_normalised: bool
     stationary_response_degree: int | None
     entrywise: bool
-    memory_clocks: MemoryClocks | None = None
     centring_claims: tuple = ()
     response_claims: tuple = ()
     response_scope: ResponseScope | None = None
@@ -343,20 +370,18 @@ class TransformRuleData:
         return str(self.transform)
 
 
-def transform_rule_data(transform: "Transform", *, memory_class=None, output_homogeneity=None,
-                        damping_homogeneity=..., second_moment_normalised=None,
-                        memory_clocks: MemoryClocks | None = None) -> TransformRuleData:
+def transform_rule_data(transform: "Transform", *, memory_clocks: MemoryClocks | None = None, output_homogeneity=None,
+                        damping_homogeneity=..., second_moment_normalised=None) -> TransformRuleData:
     """Resolve the duration-rule declaration for an executed transform."""
     return TransformRuleData(
         transform=transform,
-        memory_class=MemoryClass(memory_class or transform.memory_class),
+        memory_clocks=memory_clocks or transform.memory_clocks,
         output_homogeneity=transform.output_homogeneity if output_homogeneity is None else output_homogeneity,
         damping_homogeneity=(transform.damping_homogeneity if damping_homogeneity is ... else damping_homogeneity),
         second_moment_normalised=(transform.second_moment_normalised if second_moment_normalised is None else
                                   second_moment_normalised),
         stationary_response_degree=transform.stationary_response_degree,
         entrywise=transform.entrywise,
-        memory_clocks=memory_clocks,
         centring_claims=transform.centring_claims,
         response_claims=transform.response_claims,
         response_scope=transform.response_scope,
@@ -379,7 +404,7 @@ class Transform:
     normalises_after_filter = False  # the direction is normalised after its momentum filter
     weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
     second_moment_normalised = False # denominator is a running root second moment
-    memory_class = MemoryClass.SLOW
+    memory_clocks = SLOW_CLOCKS
     linear = False          # the step is a linear map of the gradient history (homogeneity degree 1 is not enough)
     # Exponents (first moment, root second moment) of the transform output scale.
     output_homogeneity = (1, 0)
@@ -606,7 +631,7 @@ class Wrapper(Transform):
     `first_step`, `limit_rule`, `plain_step` keep `Transform`'s defaults; `_inner_step` runs the inner)."""
     inner: Transform
     own_assumptions = ()
-    imposed_memory = ()     # memory classes its own EMA state imposes on the inner's (`relative.Relative`)
+    imposed_clocks = ()     # clocks its own EMA state imposes on the inner's (`relative.Relative`)
     # its executed step is the inner's map on the inner's own input (the gradient, or Corrected's linear filter of it)
     # times a positive scalar that is fixed wherever the inner's rows are (a shape constant, the inner step's own RMS,
     # RMS(W) under `RELATIVE_WEIGHT_SCALE`): the inner's rows in the row space of that input, which is this step's
@@ -647,11 +672,11 @@ class Wrapper(Transform):
         return None if inner is None else dataclasses.replace(self, inner=inner)
 
     def __post_init__(self):
-        self.memory_class       # raises at construction if the inner's class is not the one the wrapper imposes
+        self.memory_clocks      # raises at construction if the inner's clocks are not the ones the wrapper imposes
 
     @property
-    def memory_class(self):
-        return _composed_memory_class(self.name, self.inner, *self.imposed_memory)
+    def memory_clocks(self):
+        return _composed_clocks(self.name, self.inner, *self.imposed_clocks)
 
     @property
     def assumes(self):
@@ -745,16 +770,8 @@ class Identity(Transform):
     keeps_row_space = True      # U = M
     one_use_direction = OneUseDirection.GRADIENT
     row_blocks = RowBlocks.OWN
-    memory_class: MemoryClass = MemoryClass.SLOW
+    memory_clocks: MemoryClocks = SLOW_CLOCKS
     stationary_response_degree = 1
-
-    def __post_init__(self):
-        try:
-            object.__setattr__(self, "memory_class", MemoryClass(self.memory_class))
-        except ValueError:
-            raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
-        if self.memory_class is MemoryClass.HYBRID:
-            raise ValueError(f"transform {self.name} cannot use hybrid memory: it has no running second moment")
 
     @property
     def name(self):
@@ -959,7 +976,7 @@ class Elementwise(Transform):
     torch steps (eps on g^2 is not torch's)."""
     power: int = 1
     damped: bool = True
-    memory_class: MemoryClass | None = None
+    memory_clocks: MemoryClocks | None = None     # None: slow when damped (Adam), fixed when not (Lion)
     moment: SecondMoment = SecondMoment.ENTRY
     structure = Structure.SIGN
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
@@ -969,14 +986,8 @@ class Elementwise(Transform):
         return self.damped
 
     def __post_init__(self):
-        memory = MemoryClass.SLOW if self.memory_class is None and self.damped else self.memory_class
-        try:
-            memory = MemoryClass.FIXED if memory is None else MemoryClass(memory)
-        except ValueError:
-            raise ValueError(f"transform {self.name}: unknown memory class {memory!r}") from None
-        object.__setattr__(self, "memory_class", memory)
-        if not self.damped and memory is MemoryClass.HYBRID:
-            raise ValueError(f"transform {self.name} cannot use hybrid memory; it has no running second moment")
+        if self.memory_clocks is None:
+            object.__setattr__(self, "memory_clocks", SLOW_CLOCKS if self.damped else FIXED_CLOCKS)
         try:
             object.__setattr__(self, "moment", SecondMoment(self.moment))
         except ValueError:
@@ -1675,7 +1686,7 @@ class Orthogonal(Transform):
     rank: str | Mono = "full"
     branch: str = "polar"
     momentum: float = ORTHOGONAL_MOMENTUM      # the executed mu on fixed memory; slow memory executes beta1
-    memory_class: MemoryClass = MemoryClass.FIXED
+    memory_clocks: MemoryClocks = FIXED_CLOCKS
     form: Momentum = Momentum.NESTEROV
     executable = True
     normalises_after_filter = True
@@ -1687,15 +1698,10 @@ class Orthogonal(Transform):
     row_blocks = RowBlocks.SPANNED      # p(M M^T) M = M p(M^T M); ||M||_F + eps is D's
 
     def __post_init__(self):
-        try:
-            object.__setattr__(self, "memory_class", MemoryClass(self.memory_class))
-        except ValueError:
-            raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
-        if self.memory_class is MemoryClass.HYBRID:
-            raise ValueError(f"transform {self.name} cannot use hybrid memory; it has no running second moment")
-        if self.memory_class is not MemoryClass.FIXED and self.momentum != ORTHOGONAL_MOMENTUM:
-            raise ValueError(f"transform {self.name}: momentum {self.momentum} with {self.memory_class.value} memory: "
-                             "it runs the emitted beta1; momentum applies to fixed memory only")
+        if self.memory_clocks.first != ONE and self.momentum != ORTHOGONAL_MOMENTUM:
+            raise ValueError(f"transform {self.name}: momentum {self.momentum} with first-moment clock "
+                             f"{self.memory_clocks.first}: it runs the emitted beta1; momentum applies to a fixed clock "
+                             "only")
         try:
             object.__setattr__(self, "form", Momentum(self.form))
         except ValueError:
@@ -1761,7 +1767,7 @@ class Orthogonal(Transform):
         return 1
 
     def vectors(self):
-        return Elementwise(memory_class=self.memory_class)
+        return Elementwise(memory_clocks=self.memory_clocks)
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         from .newton_schulz import orthogonalise
@@ -1772,8 +1778,8 @@ class Orthogonal(Transform):
         return UnitBall("matrix")
 
     def _mu(self, betas) -> float:
-        """The executed momentum: ``momentum`` on fixed memory, else the emitted beta1 (the slow clock)."""
-        return self.momentum if self.memory_class is MemoryClass.FIXED else betas[0]
+        """The executed momentum: ``momentum`` on a fixed first clock, else the emitted beta1."""
+        return self.momentum if self.memory_clocks.first == ONE else betas[0]
 
     def filtered(self, g, state, betas):
         return self.form.step(g, state, self._mu(betas))
@@ -1884,7 +1890,7 @@ class Kronecker(Transform):
     block: tuple[Mono, Mono] | None = None
     rank: str | Mono = "full"
     every: int = 10          # executed: steps between inverse roots
-    memory_class: MemoryClass = MemoryClass.SLOW
+    memory_clocks: MemoryClocks = SLOW_CLOCKS
     bias_corrected = True
 
     spectral = True
@@ -1893,11 +1899,6 @@ class Kronecker(Transform):
     keeps_sign = True       # each block's G times its own (lambda + eps)^-(e_left + e_right) > 0
 
     def __post_init__(self):
-        try:
-            memory = MemoryClass(self.memory_class)
-        except ValueError:
-            raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
-        object.__setattr__(self, "memory_class", memory)
         object.__setattr__(self, "rank", _checked_rank("Kronecker", self.rank, self.block))
 
     @property
@@ -1980,7 +1981,7 @@ class Kronecker(Transform):
         return 1
 
     def vectors(self):
-        return Elementwise(memory_class=self.memory_class)
+        return Elementwise(memory_clocks=self.memory_clocks)
 
     def transposed(self):
         return dataclasses.replace(self, e_left=self.e_right, e_right=self.e_left, block=_swapped(self.block))
@@ -2065,17 +2066,13 @@ class Rotated(Transform):
     spread: Fraction | tuple[Fraction, Fraction] = Fraction(0)
     decay: Fraction | tuple[Fraction, Fraction] | None = None    # covariance spectrum decay a: spread from it
     every: int = 10          # executed: steps between eigenbasis refreshes
-    memory_class: MemoryClass = MemoryClass.SLOW
+    memory_clocks: MemoryClocks = SLOW_CLOCKS
     bias_corrected = True
     second_moment_normalised = True
     output_homogeneity = (1, -1)
     damping_homogeneity = (0, 1)
 
     def __post_init__(self):
-        try:
-            object.__setattr__(self, "memory_class", MemoryClass(self.memory_class))
-        except ValueError:
-            raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
         if self.decay is not None and self.spread != 0:
             raise ValueError(f"Rotated: give the spread ({self.spread}) or the spectral decay ({self.decay}), not both")
         if not all(0 <= s <= 1 for s in self._spreads):
@@ -2184,7 +2181,7 @@ class Rotated(Transform):
         return 1
 
     def vectors(self):
-        return Elementwise(memory_class=self.memory_class)
+        return Elementwise(memory_clocks=self.memory_clocks)
 
     def transposed(self):
         spread = self.spread if not isinstance(self.spread, tuple) else self.spread[::-1]
@@ -2259,8 +2256,8 @@ class Grafted(Transform):
         return self.norm.step_scale_filter(betas)
 
     @property
-    def memory_class(self):
-        return _composed_memory_class(self.name, self.norm, self.direction)
+    def memory_clocks(self):
+        return _composed_clocks(self.name, self.norm, self.direction)
 
     @property
     def normalises_after_filter(self):
@@ -2487,12 +2484,10 @@ class Chain(Optimizer):
     eps from the transform, update structure per parameter. Vectors (biases, gains) run the transform's
     vector rule (`Transform.vectors`)."""
 
-    def __init__(self, transform: Transform, name: str | None = None, *,
-                 memory_clocks: MemoryClocks | None = None, gradient_coupled_l2: bool = False):
+    def __init__(self, transform: Transform, name: str | None = None, *, gradient_coupled_l2: bool = False):
         self.transform = transform
         self.vectors = transform.vectors()
         self.name = name or transform.name
-        self.memory_clocks = memory_clocks
         self.gradient_coupled_l2 = gradient_coupled_l2
 
     @property
@@ -2547,11 +2542,8 @@ class Chain(Optimizer):
     def second_moment_normalised(self, param, geometry: ParamGeometry) -> bool:
         return self._for(param, geometry).second_moment_normalised
 
-    def memory_class_for(self, param, geometry: ParamGeometry) -> MemoryClass:
-        return self._for(param, geometry).memory_class
-
-    def memory_clocks_for(self, param, geometry: ParamGeometry) -> MemoryClocks | None:
-        return self.memory_clocks
+    def memory_clocks_for(self, param, geometry: ParamGeometry) -> MemoryClocks:
+        return self._for(param, geometry).memory_clocks
 
     def gradient_coupled_l2_for(self, param, geometry: ParamGeometry) -> bool:
         return self.gradient_coupled_l2
@@ -2860,14 +2852,10 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         return (manifold is None or not manifold.fixed_radius) and optimizer.second_moment_normalised(param, geometry)
 
-    def memory_class_for(self, param, geometry):
+    def memory_clocks_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
         if manifold is not None and manifold.normalises_after_filter(False):
-            return MemoryClass.FIXED
-        return optimizer.memory_class_for(param, geometry)
-
-    def memory_clocks_for(self, param, geometry):
-        optimizer, _ = self._update(param, geometry)
+            return FIXED_CLOCKS
         return optimizer.memory_clocks_for(param, geometry)
 
     def gradient_coupled_l2_for(self, param, geometry):

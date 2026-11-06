@@ -20,6 +20,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
+from tensor_engine.calculus import FIXED_CLOCKS
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, MUON, NORMUON, SGD, Graph,
                            Mono, derive_for, parameterize)
 from tensor_engine.assumptions import DataLaw
@@ -1603,7 +1604,7 @@ def _one_use_cases():
     from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, executed_transforms
     from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal
     sign = SignOrthogonal(rank="one", momentum=0.0)
-    grafts = (Grafted(Identity(memory_class="fixed"), Orthogonal()), Grafted(Orthogonal(), Elementwise(damped=False)))
+    grafts = (Grafted(Identity(memory_clocks=FIXED_CLOCKS), Orthogonal()), Grafted(Orthogonal(), Elementwise(damped=False)))
     return (*(t for t in executed_transforms() if not isinstance(t, Balanced)), Balanced(tau=0.0), Balanced(tau=0.9),
             sign, Kronecker(0.5, 0.5), *grafts,
             *(PostSecondMoment(inner, block) for inner in (Orthogonal(), sign) for block in ("entry", "rows", "columns")))
@@ -1687,7 +1688,7 @@ def _sign_cases():
     zeroing = Balanced(tau=0.9)
     return (*_one_use_cases(), AdEMAMix(Elementwise(moment="rows")),
             *(Dual(kind=kind) for kind in ("spectral", "columns", "rows", "sign")), Balanced(tau=0.0, iterations=1),
-            Grafted(Identity(memory_class="fixed"), zeroing), UnitRMS(zeroing, by="actual"),
+            Grafted(Identity(memory_clocks=FIXED_CLOCKS), zeroing), UnitRMS(zeroing, by="actual"),
             PostSecondMoment(zeroing, "rows"))
 
 

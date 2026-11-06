@@ -245,6 +245,32 @@ SDE_FILTER_PARTIAL_SUM = Claim(
 """,
 )
 
+def _kept_clock(constants, *, beta: float, factor: float) -> float:
+    return beta ** factor
+
+
+SDE_BETA_CLOCK = Claim(
+    name="sde_beta_clock",
+    used_by=("sde.schedule (each beta's rate exponent is its declared clock, read at the parameter's exposure) and "
+             "torch_bridge.param_groups (beta' = beta^factor, factor the clock's value at the size ratios)"),
+    statement=("A beta whose rate -log beta is lam r for a clock monomial r keeps that clock at another size exactly "
+               "by beta' = beta^(r' / r): exp(-lam r') = exp(-lam r)^(r' / r). For r = K^-a, K = D/B, this is pro "
+               "answer p15's eq. 4.1, beta_K' = beta_K^((K / K')^a); for memory kept in examples, r = B, it is "
+               "beta_B' = beta_B^(B' / B). It agrees with scaling 1 - beta by r' / r to first order in 1 - beta, "
+               "and stays in (0, 1) for every factor. The identity says which clock is kept, not that keeping it is "
+               "optimal. Exponent reading: rate = clock."),
+    terms=((("clock", F(1)),),),
+    evaluator=_kept_clock,
+    lean_identity="""
+(∀ (lam r r' : ℝ), 0 < r → Real.exp (-lam * r') = Real.exp (-lam * r) ^ (r' / r)) ∧
+(∀ (lam a K K' : ℝ), 0 < K → 0 < K' →
+  Real.exp (-lam * K' ^ (-a)) = Real.exp (-lam * K ^ (-a)) ^ ((K / K') ^ a))
+""",
+    lean_scaling="""
+∀ (N c : ℝ), 0 < N → N ^ c = N ^ ({c0_clock} * c)
+""",
+)
+
 GRADIENT_NOISE_SCALE = Claim(
     name="gradient_noise_scale",
     used_by=("sde.regime (the noise / signal regime boundary from a measured batch B and gradient noise scale "
@@ -404,7 +430,7 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
 CLAIMS: tuple[Claim, ...] = (
     SDE_STEPS, SDE_GRADIENT_NOISE, SDE_MOMENT_CANDIDATE, SDE_TRANSFORM_RESPONSE,
     SDE_FIXED_MEAN_RESPONSE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
-    SDE_HORIZON_RESPONSE, SDE_FILTERED_NOISE, SDE_STEP_RMS, SDE_STEP_DIFFUSION, SDE_FILTER_PARTIAL_SUM,
+    SDE_HORIZON_RESPONSE, SDE_FILTERED_NOISE, SDE_STEP_RMS, SDE_STEP_DIFFUSION, SDE_FILTER_PARTIAL_SUM, SDE_BETA_CLOCK,
     GRADIENT_NOISE_SCALE,
     WEIGHT_DECAY_EQUILIBRIUM,
 )

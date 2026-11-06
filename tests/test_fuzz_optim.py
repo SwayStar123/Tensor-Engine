@@ -10,7 +10,7 @@ from experiments.fuzz import calibration, chains, closed_form, optim, optimum, q
 from experiments.fuzz.optimum import Band, Comparison, Slope
 from experiments.fuzz.quadratic import Condition, Quadratic
 from tensor_engine import ADAM, LION, SGD, Chain, Mono
-from tensor_engine.calculus import Elementwise, executed_transforms
+from tensor_engine.calculus import SLOW_CLOCKS, Elementwise, executed_transforms
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -59,7 +59,7 @@ def test_shrink_reaches_a_locally_minimal_failing_chain():
 
 
 def test_shrink_resets_every_setting_the_failure_does_not_need():
-    spec = chains.describe(Chain(Elementwise(damped=False, memory_class="slow")))
+    spec = chains.describe(Chain(Elementwise(damped=False, memory_clocks=SLOW_CLOCKS)))
 
     def undamped(candidate):
         return not chains.build(candidate).transform.damped
@@ -141,7 +141,7 @@ def test_a_planted_exponent_is_flagged_and_the_unplanted_rule_is_not(band, chain
 @pytest.mark.slow
 def test_adam_and_sign_after_a_slow_ema_match_their_schedules(band):
     adam = optimum.slope(ADAM, Quadratic(), "fixed_batch", LARGE)
-    sign = optimum.slope(Chain(Elementwise(damped=False, memory_class="slow")), Quadratic(), "fixed_batch", LARGE)
+    sign = optimum.slope(Chain(Elementwise(damped=False, memory_clocks=SLOW_CLOCKS)), Quadratic(), "fixed_batch", LARGE)
     assert (adam.predicted, sign.predicted) == (-0.5, -1)        # lr ~ (B / D)^(1/2), and lr ~ K^-1 at fixed B
     assert not adam.flagged(band(LARGE.steps)) and not sign.flagged(band(LARGE.steps))
 

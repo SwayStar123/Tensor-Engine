@@ -20,7 +20,7 @@ from .provenance import averages, memoized
 from .crossover import BaseCount, Crossover
 from .solve import Derivation, Violation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -368,7 +368,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                                               rule.offset_certificate_status.value),
                 "biased_drift": rule.biased_drift,
                 "augmented_state": rule.augmented_state,
-                "memory_class": rule.memory_class,
+                "memory_classes": None if rule.memory_classes is None else list(rule.memory_classes),
                 "response_source": rule.response_source,
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
@@ -497,9 +497,13 @@ def load_rules(data: Mapping) -> LoadedRules:
         diagnostics = parameter["diagnostics"]
         corrector = diagnostics["corrector_status"]
         offset_certificate = diagnostics["offset_certificate_status"]
-        for field in ("biased_drift", "augmented_state", "memory_class", "response_source"):
+        for field in ("biased_drift", "augmented_state", "response_source"):
             if diagnostics[field] is not None and not isinstance(diagnostics[field], str):
                 raise ValueError(f"{name}.{field}: expected a string or null")
+        memory_classes = diagnostics["memory_classes"]
+        if memory_classes is not None and (not isinstance(memory_classes, list) or len(memory_classes) != 2
+                                           or not all(isinstance(item, str) for item in memory_classes)):
+            raise ValueError(f"{name}.memory_classes: expected two strings or null")
         if corrector is not None:
             try:
                 corrector = CorrectorStatus(corrector)
@@ -517,7 +521,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             offset_certificate_status=offset_certificate,
                             biased_drift=diagnostics["biased_drift"],
                             augmented_state=diagnostics["augmented_state"],
-                            memory_class=diagnostics["memory_class"],
+                            memory_classes=None if memory_classes is None else tuple(memory_classes),
                             response_source=diagnostics["response_source"],
                             gradient_coupled_l2=parameter["gradient_coupled_l2"],
                             capture=_load_capture(parameter["capture"], name),

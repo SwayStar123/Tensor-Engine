@@ -9,9 +9,9 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import BATCH_COUPLED_STATISTICS, MOVING_BETA_STEP_BOUND, Choice, Stated
-from .calculus import (MemoryClass, MemoryClocks, Optimizer, ResponseScope, Transform, TransformRuleData,
-                       transform_rule_data)
-from .claims import (SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
+from .calculus import (HORIZON_CLOCK, MemoryClass, Optimizer, ResponseScope, Transform,
+                       TransformRuleData, transform_rule_data)
+from .claims import (SDE_BETA_CLOCK, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
                      SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
                      SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .exponents import Mono
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 B = Mono.of(batch=1)
 D = Mono.of(tokens=1)
-H = B - D
+H = HORIZON_CLOCK
 
 
 @dataclass(frozen=True)
@@ -75,9 +75,9 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
             raise ValueError(f"{name}: missing batch/duration assumptions")
         group = training[name] if isinstance(training, Mapping) else training
         data = optimizer.rule_data_for(r.param, r.geometry)
-        if data.memory_class is not MemoryClass.FIXED and data.transform.cap is not None:
-            raise ValueError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "
-                             "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
+        if set(data.memory_clocks.classes) != {MemoryClass.FIXED} and data.transform.cap is not None:
+            raise ValueError(f"{name}: transform {data.transform} counts a rank R under clocks {data.memory_clocks}: "
+                             "past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:
             scheduled = schedule(data, group, exposure=exposures[name],
@@ -124,10 +124,28 @@ CENTRED_RESPONSE_LAW = Stated(
     "centred fixed-memory response law",
     "Stated, not proved: m = A + (q - 1)b, Gamma = 2qb, and matching requires 2m - Gamma = h.",
 )
+BEYOND_HORIZON_STATE = Stated(
+    "state beyond the horizon",
+    "A state whose clock outlasts the run (1 - beta = o(B/D)) starts at zero and is read through its bias correction "
+    "or its partial sum over the D/B steps run, so it averages the run's steps, not 1/(1 - beta) (pro answer p15 "
+    "Lemma 3, unverified: a corrected EMA then fluctuates like a running average; it is not frozen).",
+    consequence=("sde_filtered_noise", "sde_filter_partial_sum"),
+)
+BETA_CLOCK_KEPT = Stated(
+    "beta clock kept",
+    "Each beta transfers keeping its clock: beta' = beta^(r'/r), r the clock monomial (the scaling of -log beta) at the "
+    "new and base sizes (claim sde_beta_clock; pro answer p15 eq. 4.1 for r = (D/B)^-a, and memory kept in examples "
+    "for r = B). This keeps the state's memory on that clock exactly; no identity proves keeping it optimal.",
+    consequence=("sde_beta_clock",),
+)
 HYBRID_LIMIT = Stated(
     "hybrid two-moment limit",
     "The first-moment filter has fixed memory, the running second moment has a B/D clock, and their joint limit exists.",
 )
+# the joint limits derived for a pair of (first, second) state classes (`calculus.MemoryClocks.classes`)
+_LIMITS = {(MemoryClass.FIXED, MemoryClass.FIXED): FIXED_MEMORY_RESPONSE,
+           (MemoryClass.SLOW, MemoryClass.SLOW): SLOW_MEMORY_RESPONSE,
+           (MemoryClass.FIXED, MemoryClass.SLOW): HYBRID_LIMIT}
 STEP_DIFFUSION_RESPONSE = Stated(
     "linear step-diffusion response",
     "One step's batch noise moves the parameter, over the rest of the run, by lr times the update's response to it "
@@ -398,12 +416,6 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, beta
             certificate)
 
 
-def _filter_moment_scales(memory: MemoryClass, a: Mono, b: Mono) -> tuple[Mono, Mono]:
-    # With fixed memory, the first-moment filter averages O(1) steps (adam_clock_rule.md). This is the drift's linear
-    # response under each memory class's law, not the step RMS (`_filter_rms`), so it keeps its own choice.
-    return (b, b) if memory is MemoryClass.FIXED else (a, b)
-
-
 def _averaging(clock: Mono) -> tuple[Mono | None, str | None]:
     """Exponent of max(1 - beta, 1 / steps), 1 / steps = B/D (claim SDE_FILTERED_NOISE). A clock (B/D)^p is the larger
     for p <= 1 (many steps); any other clock is only comparable up to the constants dropped (FILTERED_RMS)."""
@@ -477,33 +489,31 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         raise ValueError("exposure must be an Exposure")
     data = _rule_data(transform)
     name = data.transform.name         # reasons name it: a repr's fields would churn them
-    memory = data.memory_class
-    default_clocks = MemoryClocks(H if memory is MemoryClass.SLOW else Mono(),
-                                  Mono() if memory is MemoryClass.FIXED else H)
-    clocks = data.memory_clocks or default_clocks
-    custom_clocks = clocks != default_clocks
+    clocks = data.memory_clocks
+    classes = clocks.classes
+    limit = _LIMITS.get(classes)
+    fixed = limit is FIXED_MEMORY_RESPONSE
+    slow = limit is SLOW_MEMORY_RESPONSE
     declared_response = scale.stationary_mean_response is not None or scale.integrated_covariance is not None
-    for moment, declared, default in (("first", clocks.first, default_clocks.first),
-                                      ("second", clocks.second, default_clocks.second)):
-        if declared.axes - {"batch", "tokens"}:
-            raise ValueError(f"memory_clocks: {moment}-moment clock {declared} may scale only with batch and tokens")
-        if (declared == Mono()) != (default == Mono()):
-            raise ValueError(f"memory_clocks: {moment}-moment clock {declared} contradicts {memory.value} memory "
-                             f"(a fixed clock is exactly O(1), a slow or hybrid one scales)")
-    if memory is MemoryClass.HYBRID and not data.second_moment_normalised:
+    if limit is HYBRID_LIMIT and not data.second_moment_normalised:
         raise ValueError(f"second_moment_normalised: transform {name} has no running second moment")
     batch = B + exposure.scale
     tokens = D + exposure.scale
     horizon = batch - tokens
     # each clock is read at this parameter's effective batch and duration
-    beta1, beta2 = (clock + exposure.scale * (clock.get("batch") + clock.get("tokens"))
+    beta1, beta2 = (SDE_BETA_CLOCK.exponent(clock=clock + exposure.scale * (clock.get("batch") + clock.get("tokens")))[0]
                     for clock in (clocks.first, clocks.second))
     steps = SDE_STEPS.exponent(tokens=tokens, batch=batch)[0]
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
     a, b, dominance, moment_error = scale.moments(
-        batch=batch, tokens=tokens, require_first=memory is not MemoryClass.FIXED)
-    assumptions = [ISO_HORIZON, dominance,
-                   Stated("optimizer memory class", f"The transform declares {memory.value} memory.")]
+        batch=batch, tokens=tokens, require_first=not fixed)
+    assumptions = [ISO_HORIZON, dominance, BETA_CLOCK_KEPT,
+                   Stated("optimizer memory clocks",
+                          f"The transform declares clocks {clocks}: relative to the horizon D/B its first moment is "
+                          f"{classes[0].value} and its second {classes[1].value} (each state's gap order: pro answer "
+                          "p15 §4.1, unverified)")]
+    if MemoryClass.BEYOND in classes:
+        assumptions.append(BEYOND_HORIZON_STATE)
     if scale.regime_change:
         assumptions.append(FORGETTING_CONDITION)
     second_moves = beta2 != Mono()
@@ -515,17 +525,18 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     stays_stated = None         # why a stated law leaves this response with claims stated
     if scale.innovations is not None and scope is not None:
         stays_stated = _response_stays_stated(scale, scope, betas, eps_response, declared_response=declared_response,
-                                              fixed=memory is MemoryClass.FIXED)
+                                              fixed=fixed)
     if eps_response is EpsilonResponse.UNDETERMINED:
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
-    if custom_clocks and not declared_response and not moment_error:
-        moment_error = f"transform {name}: nonstandard memory clocks require a declared response and covariance"
+    if limit is None and not declared_response and not moment_error:
+        moment_error = (f"transform {name}: clocks {clocks} (first {classes[0].value}, second {classes[1].value}) have "
+                        "no derived joint limit (derived: both fixed, both slow, or a fixed first over a slow second), "
+                        "so they require a declared response and covariance")
     biased_drift = None
-    explicitly_undetermined = (memory is MemoryClass.FIXED and
-                               scale.stationary_response is StationaryResponse.UNDETERMINED)
+    explicitly_undetermined = fixed and scale.stationary_response is StationaryResponse.UNDETERMINED
     if explicitly_undetermined:
         moment_error = f"transform {name} fixed-beta stationary response is explicitly undetermined"
-    if memory is MemoryClass.FIXED and scale.stationary_response is StationaryResponse.SKEWED:
+    if fixed and scale.stationary_response is StationaryResponse.SKEWED:
         if scale.skew_batch_regime is None:
             raise ValueError("fixed-beta skewed response requires the stated B versus sqrt(D) regime")
         if scale.skew_batch_regime is SkewBatchRegime.BELOW:
@@ -548,9 +559,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                                                   else "moment dominance"),
                                  corrector_status=scale.corrector_status,
                                  offset_certificate_status=offset_certificate_status, biased_drift=biased_drift, augmented_state=
-                                 "integrated Ornstein-Uhlenbeck first moment" if memory is MemoryClass.SLOW else None)
+                                 "integrated Ornstein-Uhlenbeck first moment" if slow else None)
 
-    if b is None or (a is None and memory is not MemoryClass.FIXED):
+    if b is None or (a is None and not fixed):
         raise ValueError(f"transform {name}: required moment scale was not resolved")
     output = data.output_homogeneity
     damping = data.damping_homogeneity
@@ -560,7 +571,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                   output[1] + (damping[1] if damping else 0))
         if degree is not None and damping is not None:
             degree += sum(damping)
-    filter_a, filter_b = _filter_moment_scales(memory, a, b)
+    # a fixed first moment averages O(1) steps (adam_clock_rule.md): the drift's linear response under each limit's law,
+    # not the step RMS (`_filter_rms`)
+    filter_a, filter_b = (b, b) if fixed else (a, b)
     # the executed first moment carries its filter's gain (heavy ball's partial sum), which lr and decay must absorb
     gain, gain_error = _filter_gain(data, beta1) if output[0] or (damping and damping[0]) else (Mono(), None)
     if gain_error:
@@ -574,8 +587,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                                             first_contribution=damping[0] * filter_a,
                                             second_contribution=damping[1] * filter_b)[0])
 
-    if memory is MemoryClass.FIXED or declared_response:
-        assumptions.append(FIXED_MEMORY_RESPONSE if memory is MemoryClass.FIXED else DECLARED_RESPONSE)
+    if fixed or declared_response:
+        assumptions.append(FIXED_MEMORY_RESPONSE if fixed else DECLARED_RESPONSE)
         if declared_response:
             response_source = "stated"
             m, gamma = scale.stationary_mean_response, scale.integrated_covariance
@@ -627,10 +640,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         decay = m if not moment_error else Mono()
         response = gamma / 2 if not moment_error else Mono()
     else:
-        assumptions.append(SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT)
+        assumptions.append(limit)
         if scope is not None and scale.innovations is not None and stays_stated is None:
             assumptions.append(_gaussian_response_assumption(
-                data, scope, betas, f" The {memory.value}-memory limit stated above (the joint, moving-parameter "
+                data, scope, betas, f" The {'slow' if slow else 'hybrid'}-memory limit stated above (the joint, moving-parameter "
                                     "limit of its filter state with the parameters) stays assumed."))
         lr = SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=u)[0]
         decay = u
@@ -646,7 +659,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         decoupled = horizon
         coupled_l2 = None
         if parameter_scale is not None:
-            if memory is MemoryClass.FIXED or declared_response:
+            if fixed or declared_response:
                 coupled_l2 = Undetermined("gradient-coupled L2: the force balance is stated for slow and hybrid "
                                           "memory, not for a fixed or declared response")
             else:
@@ -664,13 +677,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             update = SDE_STEP_RMS.exponent(lr=lr, first_contribution=output[0] * first,
                                            second_contribution=output[1] * b)[0]
         # the noise passes through the same filter gain lr absorbs; an integrated covariance already sums it
-        lifetime = Mono() if memory is MemoryClass.FIXED or declared_response else gain
+        lifetime = Mono() if fixed or declared_response else gain
         if isinstance(response, Undetermined):
             step_diffusion = response
         else:
             assumptions.append(STEP_DIFFUSION_RESPONSE)
             step_diffusion = SDE_STEP_DIFFUSION.exponent(lr=lr, response=response, gain=lifetime)[0]
-    if stays_stated and memory is MemoryClass.FIXED:
+    if stays_stated and fixed:
         assumptions.append(Stated("Gaussian response not derived",
                                   f"The response claims under iid Gaussian innovations are not used: {stays_stated}."))
     return ScheduleExponents(steps=steps, lr=lr, update=update, gain=lr if isinstance(lr, Undetermined) else gain,
@@ -681,5 +694,4 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                              assumes=tuple(assumptions), response_source=response_source,
                              corrector_status=scale.corrector_status,
                              offset_certificate_status=offset_certificate_status, biased_drift=biased_drift,
-                             augmented_state="integrated Ornstein-Uhlenbeck first moment"
-                             if memory is MemoryClass.SLOW else None)
+                             augmented_state="integrated Ornstein-Uhlenbeck first moment" if slow else None)

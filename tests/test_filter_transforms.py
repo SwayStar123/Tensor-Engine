@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from tensor_engine import ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO, derive_for, parameterize, step_correlation
-from tensor_engine.calculus import Chain, Elementwise, Identity
+from tensor_engine.calculus import FIXED_CLOCKS, HYBRID_CLOCKS, SLOW_CLOCKS, Chain, Elementwise, Identity
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -331,14 +331,14 @@ def test_derived_groups_execute_the_papers_step(chain, betas, model):
     assert inners == ({"muon", "adam"} if chain is MARS_SHAMPOO else {chain.transform.inner.name})
 
 
-@pytest.mark.parametrize("memory", ["slow", "hybrid", "fixed"])
+@pytest.mark.parametrize("memory", [SLOW_CLOCKS, HYBRID_CLOCKS, FIXED_CLOCKS], ids=["slow", "hybrid", "fixed"])
 def test_slow_ema_runs_on_the_first_moment_clock(memory):
     """`ADEMAMIX_CLOCK`: the duration rules are Adam's in every memory class, and the executed beta3 keeps
     (1 - beta3) / (1 - beta1) = 1 / memory however the rules rescale beta1 (so 1 - beta3 has 1 - beta1's exponent)."""
     from tensor_engine.sde import TrainingScale, schedule
     scale = TrainingScale.weak_force()
-    for transform in (AdEMAMix(Elementwise(memory_class=memory)), Corrected(Elementwise(memory_class=memory))):
-        got, adam = schedule(transform, scale), schedule(Elementwise(memory_class=memory), scale)
+    for transform in (AdEMAMix(Elementwise(memory_clocks=memory)), Corrected(Elementwise(memory_clocks=memory))):
+        got, adam = schedule(transform, scale), schedule(Elementwise(memory_clocks=memory), scale)
         fields = ("steps", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
         assert [getattr(got, f) for f in fields] == [getattr(adam, f) for f in fields]
     for beta1 in (0.5, 0.9, 0.99, 0.999):

@@ -11,7 +11,7 @@ import torch
 
 from tensor_engine import Assumptions, Graph, derive_for, export_rules, parameterize
 from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE
-from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, Grafted, Momentum, Orthogonal
+from tensor_engine.calculus import FIXED_CLOCKS, ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, Grafted, Momentum, Orthogonal
 from tensor_engine.capture import (CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, DEPTH_CONE_GEOMETRY,
                                    DEPTH_RESIDUAL_SHARE, DIFFUSE_LAW,
                                    KEY_CONTRAST, MOMENTUM_LEDGER, NORMALISATION_FLOOR, ROW_SPACE_SHARE, Law,
@@ -1005,8 +1005,8 @@ def test_a_grafts_persistence_is_its_directions():
     from tensor_engine.update_norms import UnitRMS
     graph = _block("gelu", False, rope=False)
     muon = {name: c.persistence for name, c in derive_for(graph, Chain(Orthogonal(), "muon")).capture.items()}
-    for opt in (Chain(UnitRMS(Grafted(Elementwise(memory_class="fixed"), Orthogonal())), "graft_rms"),
-                Chain(Grafted(Elementwise(memory_class="fixed"), Orthogonal()), "graft")):
+    for opt in (Chain(UnitRMS(Grafted(Elementwise(memory_clocks=FIXED_CLOCKS), Orthogonal())), "graft_rms"),
+                Chain(Grafted(Elementwise(memory_clocks=FIXED_CLOCKS), Orthogonal()), "graft")):
         assert {name: c.persistence for name, c in derive_for(graph, opt).capture.items()} == muon, opt.name
     assert derive_for(graph, Chain(Grafted(Orthogonal(), Elementwise()), "adam_direction")).capture == {}
     executed = derive_for(graph, Chain(UnitRMS(Orthogonal()), "muon_rms")).capture

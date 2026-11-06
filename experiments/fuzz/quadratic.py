@@ -12,6 +12,7 @@ import torch
 
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.calculus import Chain, MemoryClass
+from tensor_engine.claims import SDE_BETA_CLOCK
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import Innovations, Undetermined
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -156,12 +157,13 @@ class Rendered:
 
 
 def class_betas(chain: Chain, quad: Quadratic, steps: int) -> tuple[float, float]:
-    """Base betas inside the parameter's declared memory class at a base run of ``steps`` (a base constant): fixed
-    `FIXED_MEMORY` steps, slow steps / `SLOW_FRACTION` (beta 0 below one step), hybrid a fixed first and slow second."""
-    memory = (chain.vectors if quad.vector else chain.transform).memory_class
-    fixed, slow = 1 - 1 / FIXED_MEMORY, max(0.0, 1 - SLOW_FRACTION / steps)
-    return {MemoryClass.FIXED: (fixed, fixed), MemoryClass.SLOW: (slow, slow),
-            MemoryClass.HYBRID: (fixed, slow)}[memory]
+    """Base betas inside each state's memory class (`MemoryClocks.classes`) at a base run of ``steps`` (a base
+    constant): fixed `FIXED_MEMORY` steps, slow steps / `SLOW_FRACTION` (beta 0 below one step)."""
+    classes = (chain.vectors if quad.vector else chain.transform).memory_clocks.classes
+    betas = {MemoryClass.FIXED: 1 - 1 / FIXED_MEMORY, MemoryClass.SLOW: max(0.0, 1 - SLOW_FRACTION / steps)}
+    if not set(classes) <= betas.keys():
+        raise ValueError(f"no base betas for memory classes {classes}")
+    return tuple(betas[memory] for memory in classes)
 
 
 def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition, training: TrainingScale,
@@ -192,7 +194,7 @@ def _scaled(group: dict, quantity: str, factor: float) -> dict:
         return {**group, quantity: group[quantity] * factor}
     betas = list(group["betas"])
     for index in BETAS[quantity]:
-        betas[index] = 1 - (1 - betas[index]) * factor
+        betas[index] = SDE_BETA_CLOCK.evaluate(beta=betas[index], factor=factor)    # as `param_groups` renders
     return {**group, "betas": tuple(betas)}
 
 

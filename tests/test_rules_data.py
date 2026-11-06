@@ -12,7 +12,7 @@ from tensor_engine.solve import evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence,
                                        GradientScale)
-from tensor_engine.calculus import Chain, Elementwise
+from tensor_engine.calculus import FIXED_CLOCKS, Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
 from tensor_engine.roles import ParamRole
@@ -144,29 +144,29 @@ def test_derivation_diagnostics_reach_the_export():
     (ADAM, TrainingScale(), "augmented_state", "integrated Ornstein-Uhlenbeck first moment"),
     (LION, TrainingScale(stationary_response="skewed", skew_batch_regime="sqrt_duration", innovations=None),
      "biased_drift", "finite skew-induced stationary drift"),
-    (Chain(Elementwise(memory_class="fixed")),
+    (Chain(Elementwise(memory_clocks=FIXED_CLOCKS)),
      TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1, innovations=None),
      "response_source", "transform_declared"),
-    (Chain(Elementwise(memory_class="fixed")),
+    (Chain(Elementwise(memory_clocks=FIXED_CLOCKS)),
      TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)),
                    mean_noise_ratio=1),
      "response_source", "derived"),
-    (Chain(Elementwise(memory_class="fixed")),      # no joint drift and diffusion scaling: not called derived
+    (Chain(Elementwise(memory_clocks=FIXED_CLOCKS)),      # no joint drift and diffusion scaling: not called derived
      TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
      "response_source", "transform_declared"),
-    (Chain(Elementwise(memory_class="fixed")),
+    (Chain(Elementwise(memory_clocks=FIXED_CLOCKS)),
      TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
      "offset_certificate_status", "passed"),
-    (Chain(Elementwise(memory_class="fixed")),
+    (Chain(Elementwise(memory_clocks=FIXED_CLOCKS)),
      TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1, innovations=None),
      "offset_certificate_status", "unchecked"),
     (LION, TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
      "response_source", "underived"),
-    (Chain(Elementwise(memory_class="fixed")),
+    (Chain(Elementwise(memory_clocks=FIXED_CLOCKS)),
      TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1,
                    innovations="sign_symmetric"),
      "response_source", "transform_declared"),
-    (Chain(Elementwise(memory_class="fixed")),
+    (Chain(Elementwise(memory_clocks=FIXED_CLOCKS)),
      TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1,
                    innovations="sign_symmetric"),
      "offset_certificate_status", "passed"),
@@ -185,7 +185,7 @@ def test_training_diagnostics_reach_public_rule_and_export(optimizer, training, 
 
 
 def test_innovation_laws_reach_the_exported_assumptions():
-    optimizer = Chain(Elementwise(memory_class="fixed"))
+    optimizer = Chain(Elementwise(memory_clocks=FIXED_CLOCKS))
     ranges = (("batch", 8, 8), ("tokens", 1024, 1024))
     derivation = derive_for(mlp(biases=False), optimizer)
     exported = {}
@@ -235,7 +235,7 @@ def test_slow_memory_adam_export_cites_the_frozen_response_claims_only_under_the
 def test_undetermined_skew_coefficients_survive_public_export():
     training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
                              innovations=None)
-    optimizer = Chain(Elementwise(memory_class="fixed"))
+    optimizer = Chain(Elementwise(memory_clocks=FIXED_CLOCKS))
     derivation = derive_for(mlp(biases=False), optimizer)
     rules = parameterize(derivation, optimizer, training=training)
     rule = rules["W_h1"]
@@ -262,7 +262,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
 @pytest.mark.parametrize("optimizer,training,reason", [
     (ADAM, TrainingScale(epsilon_response="undetermined"),
      "J/sqrt(Gamma) response ratio is not fixed"),
-    (Chain(Elementwise(memory_class="fixed")), TrainingScale(stationary_response="undetermined"),
+    (Chain(Elementwise(memory_clocks=FIXED_CLOCKS)), TrainingScale(stationary_response="undetermined"),
      "transform adam fixed-beta stationary response is explicitly undetermined"),
 ])
 def test_other_undetermined_regimes_survive_public_export(optimizer, training, reason):

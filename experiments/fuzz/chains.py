@@ -15,7 +15,8 @@ import tensor_engine.update_norms  # noqa: F401
 from experiments.fuzz.shrink import ddmin
 from tensor_engine import Mono
 from tensor_engine.assumptions import Choice
-from tensor_engine.calculus import _TRANSFORMS, Chain, Transform, executed_transforms
+from tensor_engine.calculus import (_TRANSFORMS, FIXED_CLOCKS, HYBRID_CLOCKS, SLOW_CLOCKS, Chain, MemoryClocks, Transform,
+                                    executed_transforms)
 
 SETTING_RATE = 0.5      # chance that a template's setting is redrawn
 WRAP_RATE = 0.5         # chance that a template's inner transform is redrawn
@@ -63,7 +64,7 @@ def _key(value):
 
 def setting_options(cls: type) -> dict[str, tuple]:
     """Per non-transform field: the values the calculus's own instances of ``cls`` use, every member of a choice they
-    use, both bools."""
+    use, both bools, the preset clocks (`calculus.FIXED_CLOCKS`, ...) where they declare clocks."""
     seen: dict[str, dict] = {}
     for t in calculus_pool():
         if type(t) is not cls:
@@ -74,7 +75,8 @@ def setting_options(cls: type) -> dict[str, tuple]:
                 continue
             options = seen.setdefault(f.name, {})
             options[_key(value)] = value
-            extra = list(type(value)) if isinstance(value, Choice) else [False, True] if isinstance(value, bool) else []
+            extra = (list(type(value)) if isinstance(value, Choice) else [False, True] if isinstance(value, bool) else
+                     [FIXED_CLOCKS, SLOW_CLOCKS, HYBRID_CLOCKS] if isinstance(value, MemoryClocks) else [])
             options.update((_key(v), v) for v in extra)
     return {name: tuple(options.values()) for name, options in seen.items()}
 
@@ -144,6 +146,8 @@ def _encode(value):
         return {"choice": type(value).__name__, "value": value.value}
     if isinstance(value, Mono):
         return {"mono": {axis: str(power) for axis, power in value.powers}}
+    if isinstance(value, MemoryClocks):
+        return {"clocks": [_encode(value.first), _encode(value.second)]}
     if isinstance(value, Fraction):
         return {"fraction": str(value)}
     if isinstance(value, tuple):
@@ -163,6 +167,8 @@ def _decode(value):
         return classes[value["class"]](**{k: _decode(v) for k, v in value["fields"].items()})
     if "choice" in value:
         return _choices()[value["choice"]](value["value"])
+    if "clocks" in value:
+        return MemoryClocks(*map(_decode, value["clocks"]))
     if "mono" in value:
         return Mono.from_dict({axis: Fraction(power) for axis, power in value["mono"].items()})
     if "fraction" in value:

@@ -12,7 +12,7 @@ from experiments.fuzz import clocks, closed_form, quadratic
 from experiments.fuzz.optimum import Slope
 from experiments.fuzz.quadratic import Condition, Quadratic, variable
 from tensor_engine import SGD, Chain, Mono
-from tensor_engine.calculus import Elementwise
+from tensor_engine.calculus import HYBRID_CLOCKS, Elementwise
 from tensor_engine.torch_optim import EngineOptimizer
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -272,7 +272,7 @@ def test_tied_betas_read_one_rule_and_refuse_two_clocks():
     quad, base = Quadratic(), Condition(1, 64)
     rule = quadratic.render(clocks.CHAIN, quad, base, base, quad.training((base,), base)).rule
     assert quadratic.rule_value(rule, "one_minus_betas") == rule.one_minus_beta1 == rule.one_minus_beta2
-    hybrid = Chain(Elementwise(memory_class="hybrid"))
+    hybrid = Chain(Elementwise(memory_clocks=HYBRID_CLOCKS))
     rule = quadratic.render(hybrid, quad, base, base, quad.training((base,), base)).rule
     with pytest.raises(ValueError, match="different clocks"):
         quadratic.rule_value(rule, "one_minus_betas")

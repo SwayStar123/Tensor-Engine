@@ -3,6 +3,7 @@ from fractions import Fraction
 
 import pytest
 
+from tensor_engine.calculus import FIXED_CLOCKS
 from tensor_engine import ADAM, SGD, Chain, Elementwise, Graph, Mono, Precision, TrainingScale, derive_for, lint
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.assumptions import (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, SHARED_BATCH_MEAN,
@@ -163,7 +164,7 @@ def test_range_open_axes_keep_width():
     batch and tokens only; the hidden and input gradients (n^-1, fp16: 2^30) are still checked along width."""
     training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
                              innovations=None)
-    found = lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training,
+    found = lint(mlp(biases=False), Chain(Elementwise(memory_clocks=FIXED_CLOCKS)), training=training,
                  precision=Precision(FP16, FP16))
     unchecked = {f.reason: (f.params, f.scaling) for f in of_kind(found, "precision unchecked")
                  if f.reason.startswith("range")}
@@ -365,7 +366,7 @@ def test_rounding_open_axes_keep_width():
     unchecked along those axes only, and the width growth (n^(1/2) and n: both positive) is still reported."""
     training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
                              innovations=None)
-    found = lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training,
+    found = lint(mlp(biases=False), Chain(Elementwise(memory_clocks=FIXED_CLOCKS)), training=training,
                  precision=Precision(BF16, BF16, rounding=Rounding.STOCHASTIC))
     (open_,) = [f for f in of_kind(found, "precision unchecked") if f.reason.startswith("rounding")]
     assert open_.params == ("W_h1", "W_in", "W_out") and open_.scaling == "not checked along batch, tokens"
@@ -517,7 +518,7 @@ def test_analyses_that_cannot_run_are_unchecked():
     assert forward.scaling == "K like n"
     training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration",
                              innovations=None)
-    found = lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training,
+    found = lint(mlp(biases=False), Chain(Elementwise(memory_clocks=FIXED_CLOCKS)), training=training,
                  precision=Precision(BF16, BF16))
     (stall,) = [f for f in of_kind(found, "precision unchecked") if f.reason.startswith("stagnation")]
     assert stall.params == ("W_h1", "W_in", "W_out") and stall.scaling == "not checked along batch, tokens"
