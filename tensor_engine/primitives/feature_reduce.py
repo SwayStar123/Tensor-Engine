@@ -4,8 +4,6 @@ from __future__ import annotations
 from collections import Counter
 import math
 
-import torch
-
 from .. import lineage, provenance
 from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..exponents import ONE
@@ -14,7 +12,6 @@ from ..lipschitz import OpBound, extent
 from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
-from ..tp.series import Scalar, Series
 from .base import POSITION_WISE, Accumulation, Dependence, Primitive, Sums, derived_factor, passes, rescaled
 
 
@@ -203,6 +200,8 @@ class FeatureReduce(Primitive):
         raise NotImplementedError(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
 
     def limit(self, op, model, xs, layer, name):
+        import torch
+        from ..tp.series import Series
         # the true sum over the reduced coordinates (`Tape.reduce`: LLN, or CLT where exactly zero) times `run`'s multiplier
         grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
 
@@ -246,6 +245,7 @@ def count_scale(op, ctx) -> float:
 
 def multiplier(op, model) -> Scalar:
     """`run`'s multiplier on the true sum at width ratio r."""
+    from ..tp.series import Scalar
     f = model.factor(op)
     return Scalar(f.coef * count_scale(op, model.ctx), f.exp)
 
