@@ -212,6 +212,10 @@ class Corrected(Wrapper):
         """The inner's: the step is the inner's map on c_t."""
         return self.inner.unit_ball()
 
+    @property
+    def monotonicity(self):
+        return self.inner.monotonicity      # the inner's map on c_t
+
     def filtered(self, g, state, betas):
         return super().filtered(self._corrected(g, state), state, betas)
 

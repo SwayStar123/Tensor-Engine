@@ -231,8 +231,9 @@ DEEP_K = "mixer.k.1.weight"
 def test_a_deeper_unnormalised_erasing_key_keeps_its_erasure(float64):
     """An unnormalised erasing key through two projections: the order alone shrinks it until beta ||k||^2 vanishes,
     but the erasure's reads (key length, write strength) are nondegeneracy desiderata, so the derived rules keep every
-    read of the scan Theta(1), with nothing reported, and the key's last projection takes a one-projection key's rule
-    (in either run order) as every shared parameter does."""
+    read of the scan Theta(1), with nothing reported but the sigmoid decay's uncertified horizon (`DeltaRule.issues`),
+    and the key's last projection takes a one-projection key's rule (in either run order) as every shared parameter
+    does."""
     _, traced, deep, deep_rules = derived(normalize=False, deep_key=True)
     pure, _ = _without_desiderata(traced)
     assert any(read.what == "key length" and ray is not None for read, ray in pure.regimes().items())
@@ -240,7 +241,10 @@ def test_a_deeper_unnormalised_erasing_key_keeps_its_erasure(float64):
     for order in ("qvk", "kqv"):
         _, traced, d, rules = derived(normalize=False, order=order)
         for derivation in (deep, d):
-            assert not derivation.issues, derivation.issues
+            (scan,) = [op.output.name for op in derivation.graph.ops if op.kind == "delta_rule"]
+            assert derivation.issues == [f"{scan}: delta_rule reads a fixed memory 1 next to a decay gate whose "
+                                         "primitive rule establishes no contraction gap: the Theta(1) decay horizon "
+                                         "(`EFFECTIVE_MEMORY`) is not certified"]
             assert all(ray is None for read, ray in derivation.regimes().items() if read.kind == "delta_rule")
         assert not [f for f in lint(traced, ADAM) if f.kind in ("vanishing", "conflict")]
         for name, rule in rules.items():
