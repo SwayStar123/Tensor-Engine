@@ -5,6 +5,7 @@ dropout) and its fresh-per-step noise is tracked by `Derivation.noise` / `noise_
 slopes (`validate.measure_noise`, through the shipped path: derive_for -> parameterize -> GraphModel -> param_groups ->
 EngineOptimizer) are compared with them at several widths and depths; `experiments/dropout_noise.py` is the wider run.
 """
+import importlib
 from fractions import Fraction
 
 import numpy as np
@@ -390,7 +391,9 @@ def _branch_dropout(t):
     return op
 
 
-@pytest.mark.parametrize("name", ["engine", "timm", "torchvision", "torchvision_class"])
+@pytest.mark.parametrize("name", ["engine", pytest.param("timm", marks=pytest.mark.corpus),
+                                  pytest.param("torchvision", marks=pytest.mark.corpus),
+                                  pytest.param("torchvision_class", marks=pytest.mark.corpus)])
 def test_drop_path_traces_as_per_example_dropout_on_the_branch(name):
     """Stochastic depth: the engine's `drop_path`, timm's `DropPath` / `drop_path`, torchvision's
     `StochasticDepth` / `stochastic_depth` (mode "row"): a per-example mask on the residual branch, so the stream's
@@ -398,9 +401,9 @@ def test_drop_path_traces_as_per_example_dropout_on_the_branch(name):
     if name == "engine":
         make = _EngineDropPath
     elif name == "timm":
-        make = lambda: pytest.importorskip("timm.layers").DropPath(0.1)      # noqa: E731
+        make = lambda: importlib.import_module("timm.layers").DropPath(0.1)      # noqa: E731
     else:
-        make = lambda: pytest.importorskip("torchvision.ops").StochasticDepth(0.1, "row")      # noqa: E731
+        make = lambda: importlib.import_module("torchvision.ops").StochasticDepth(0.1, "row")      # noqa: E731
     t = _trace_stack(make)
     op = _branch_dropout(t)
     assert (op.attrs["p"], op.attrs["per"]) == (pytest.approx(0.1), "example")
@@ -408,11 +411,12 @@ def test_drop_path_traces_as_per_example_dropout_on_the_branch(name):
     assert d.issues == [] and d.noise_ratio()[op.output.name].get("depth") == 0
 
 
+@pytest.mark.corpus
 def test_drop_path_that_is_not_per_example_inverted_dropout_is_refused():
-    tv = pytest.importorskip("torchvision.ops")
+    tv = importlib.import_module("torchvision.ops")
     with pytest.raises(FrontendError, match="mode 'batch'"):
         _trace_stack(lambda: tv.StochasticDepth(0.1, "batch"))
-    timm = pytest.importorskip("timm.layers")
+    timm = importlib.import_module("timm.layers")
     with pytest.raises(FrontendError, match="scale_by_keep"):
         _trace_stack(lambda: timm.DropPath(0.1, scale_by_keep=False))
 

@@ -17,7 +17,6 @@ from tensor_engine import (
     ADAM,
     Assumptions,
     Chain,
-    Envelope,
     Mono,
     MultiplierFree,
     TrainingScale,
@@ -30,12 +29,14 @@ from tensor_engine import (
 from tensor_engine.exponents import ONE
 from tensor_engine.frontend import original_parameter_name
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.roles import stream_contacts
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures
 from tensor_engine.solve import _for, evaluate    # _for: the optimizer's update structure, as derive_for reads it
 from tensor_engine.validate import module_conformance
 
 ROLES = ("in", "hidden", "write", "out", "vector", "other")
+TUNED_ROLES = tuple(role for role in ROLES if role != "other")      # "other" is the null role: no lr fit
 
 
 def _dims(cfg):
@@ -99,7 +100,7 @@ def make_groups(cfg, model, info):
         base_betas=tuple(cfg.betas),
     )
     _require_adamw_executes_rules(rules, model, groups)
-    roles = engine_roles(traced, rules)
+    roles = engine_roles(traced)
     unknown = set(cfg.role_lr) - set(ROLES)
     if unknown:
         raise ValueError(f"unknown engine role names: {sorted(unknown)}")
@@ -385,11 +386,11 @@ def engine_training(traced):
     return TrainingScale.weak_force(*sorted(axes))
 
 
-def engine_roles(traced, rules):
-    """Classify parameters using only graph dimensions and derived rules."""
+def engine_roles(traced):
+    """Classify parameters by graph structure only: width dims, matrix shape and the residual stream side."""
+    contacts = stream_contacts(traced.graph)
     roles = {}
-    for name, rule in rules.items():
-        parameter = traced.graph.params[name]
+    for name, parameter in traced.graph.params.items():
         fan_in = parameter.fan_in.get("width") > 0
         fan_out = parameter.fan_out.get("width") > 0
         width_dim = any(dim.size.get("width") > 0 for dim in parameter.shape)
@@ -402,11 +403,9 @@ def engine_roles(traced, rules):
         elif fan_in and not fan_out:
             role = "out"
         elif fan_in and fan_out:
-            if isinstance(rule.lr, Envelope):
-                raise ValueError(
-                    f"{name}: ambiguous role because lr depth exponent is an envelope"
-                )
-            role = "write" if rule.lr.get("depth") < 0 else "hidden"
+            if contacts[name] == {"in", "out"}:
+                raise ValueError(f"{name}: ambiguous role because it both reads and writes the residual stream")
+            role = "write" if contacts[name] == {"out"} else "hidden"
         else:
             raise ValueError(f"{name}: ambiguous role from graph dimensions")
         roles[name] = role
