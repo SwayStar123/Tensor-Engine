@@ -1,5 +1,7 @@
+import Mathlib.Analysis.SpecialFunctions.Log.Deriv
+import Mathlib.Analysis.Real.Sqrt
+
 /- Derivatives and quantitative bounds for finite log-sum-exp expressions. -/
-import Mathlib
 import TensorEngine.Proofs.SinkhornSensitivity.Defs
 import TensorEngine.OpsReal.SinkhornFacts
 

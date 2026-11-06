@@ -30,15 +30,16 @@ theorem geometric_recurrence (e : ℕ → ℝ) (q c : ℝ) (hq0 : 0 ≤ q) (hc :
   induction k with
   | zero => simp
   | succ k ih =>
-      rcases k with _ | k
-      · simpa [mul_comm] using hstep 0
-      · calc
-          e (k + 1 + 1) ≤ q * e (k + 1) + c * q ^ (k + 1) := hstep (k + 1)
-          _ ≤ q * (e 0 * q ^ (k + 1) + c * (k + 1) * q ^ k) + c * q ^ (k + 1) := by
-            gcongr
-            simpa using ih
-          _ = e 0 * q ^ (k + 2) + c * (k + 2) * q ^ (k + 1) := by push_cast; ring
-          _ = e 0 * q ^ ((k + 1) + 1) + c * ((k + 1 : ℕ) + 1) * q ^ ((k + 1) + 1 - 1) := by norm_num
+      calc
+        e (k + 1) ≤ q * e k + c * q ^ k := hstep k
+        _ ≤ q * (e 0 * q ^ k + c * k * q ^ (k - 1)) + c * q ^ k := by gcongr
+        _ = e 0 * q ^ (k + 1) + c * (k + 1) * q ^ ((k + 1) - 1) := by
+          rcases k with _ | k
+          · simp [mul_comm]
+          · simp only [Nat.cast_add, Nat.cast_one, Nat.succ_sub_one, pow_succ]
+            ring
+        _ = e 0 * q ^ (k + 1) + c * (↑(k + 1) : ℝ) * q ^ ((k + 1) - 1) := by
+          norm_num
 
 /-- A polynomial prefactor can be absorbed by a slightly larger geometric rate. -/
 theorem polynomial_absorption (q δ : ℝ) (hδ0 : 0 < δ) (hq0 : 0 ≤ q) :
@@ -64,7 +65,7 @@ theorem polynomial_absorption (q δ : ℝ) (hδ0 : 0 < δ) (hq0 : 0 ≤ q) :
   have hm := hmain k
   calc
     (k : ℝ) * q ^ (k - 1) = (2 / δ) * (((k : ℝ) * q ^ (k - 1)) * (δ / 2)) := by field_simp
-    _ ≤ (2 / δ) * (q + δ / 2) ^ k := by gcongr; positivity
+    _ ≤ (2 / δ) * (q + δ / 2) ^ k := by gcongr
 
 /-- The square root of `1 - δ` lies below its elementary affine majorant. -/
 theorem sqrt_one_sub_le (δ : ℝ) (h0 : 0 ≤ δ) (h1 : δ ≤ 1) :
@@ -83,39 +84,45 @@ theorem deriv_le_of_taylor (g g' g'' : ℝ → ℝ) (h S M : ℝ) (hh : 0 < h)
   have hgpcont : ContinuousOn g' (Icc 0 h) := fun t ht => (hd2 t ht).continuousAt.continuousWithinAt
   have hgdiff : DifferentiableOn ℝ g (Icc 0 h) := fun t ht => (hd t ht).differentiableAt.differentiableWithinAt
   have huniq := uniqueDiffOn_Icc hh
-  have hderiv : (fun t => iteratedDerivWithin 1 g (Icc 0 h) t) = g' := by
-    funext t
-    rw [iteratedDerivWithin_succ, iteratedDerivWithin_zero]
-    by_cases ht : t ∈ Icc 0 h
-    · exact (hd t ht).hasDerivWithinAt.derivWithin huniq.uniqueDiffWithinAt
-    · rw [derivWithin_zero_of_not_mem ht]
+  have hderiv : Set.EqOn (derivWithin g (Icc 0 h)) g' (Icc 0 h) := by
+    intro t ht
+    exact (hd t ht).hasDerivWithinAt.derivWithin (huniq t ht)
   have hcd : ContDiffOn ℝ 1 g (Icc 0 h) :=
-    (contDiffOn_nat_iff_continuousOn_differentiableOn_deriv huniq).2 ⟨by
-      intro m hm
-      interval_cases m
-      · simpa using hgcont
-      · simpa [hderiv] using hgpcont, by
-      intro m hm
-      have : m = 0 := by omega
-      subst m
-      simpa using hgdiff⟩
+    (contDiffOn_one_iff_derivWithin huniq).2 ⟨hgdiff,
+      hgpcont.congr (fun _t ht => hderiv ht)⟩
   obtain ⟨x, hx, hrem⟩ := taylor_mean_remainder_lagrange (n := 1) (ne_of_lt hh)
     (by simpa [uIcc_of_le hh.le] using hcd)
-    (by simpa [uIcc_of_le hh.le, hderiv] using (fun t (ht : t ∈ uIoo 0 h) => (hd2 t (by simpa [uIoo_of_le hh.le] using ⟨ht.1.le, ht.2.le⟩)).differentiableAt.differentiableWithinAt))
-  have hx' : x ∈ Icc 0 h := by simpa [uIoo_of_le hh.le] using ⟨hx.1.le, hx.2.le⟩
+    (by
+      rw [uIcc_of_le hh.le]
+      intro t ht
+      have ht' : t ∈ Icc 0 h := by
+        rw [uIoo_of_le hh.le] at ht
+        exact ⟨ht.1.le, ht.2.le⟩
+      have hd' := ((hd2 t ht').hasDerivWithinAt.congr
+        (fun _y hy => hderiv hy) (hderiv ht')).differentiableWithinAt.mono
+          (Ioo_subset_Icc_self : Ioo 0 h ⊆ Icc 0 h)
+      simpa only [iteratedDerivWithin_succ, iteratedDerivWithin_zero, uIoo_of_le hh.le] using hd')
+  have hx' : x ∈ Icc 0 h := by
+    rw [uIoo_of_le hh.le] at hx
+    exact ⟨hx.1.le, hx.2.le⟩
   have hit1 : iteratedDerivWithin 1 g (uIcc 0 h) 0 = g' 0 := by
     rw [uIcc_of_le hh.le, iteratedDerivWithin_succ, iteratedDerivWithin_zero]
-    exact (hd 0 ⟨le_rfl, hh.le⟩).hasDerivWithinAt.derivWithin (uniqueDiffOn_Icc hh).uniqueDiffWithinAt
+    exact (hd 0 ⟨le_rfl, hh.le⟩).hasDerivWithinAt.derivWithin
+      (uniqueDiffOn_Icc hh 0 ⟨le_rfl, hh.le⟩)
   have hit2 : iteratedDerivWithin 2 g (uIcc 0 h) x = g'' x := by
     rw [show (2 : ℕ) = 1 + 1 by omega, iteratedDerivWithin_succ, uIcc_of_le hh.le,
       iteratedDerivWithin_succ, iteratedDerivWithin_zero]
-    rw [(hd x hx').hasDerivWithinAt.derivWithin (uniqueDiffOn_Icc hh).uniqueDiffWithinAt]
-    exact (hd2 x hx').hasDerivWithinAt.derivWithin (uniqueDiffOn_Icc hh).uniqueDiffWithinAt
-  rw [taylorWithinEval_succ, taylorWithinEval_zero, hit1] at hrem
+    apply HasDerivWithinAt.derivWithin
+    · exact (hd2 x hx').hasDerivWithinAt.congr
+        (fun _t ht => hderiv ht) (hderiv hx')
+    · exact uniqueDiffOn_Icc hh x hx'
+  rw [taylorWithinEval_succ, taylor_within_zero_eval, hit1] at hrem
   norm_num at hrem
   rw [hit2] at hrem
   have hR : |g h - g 0 - h * g' 0| ≤ M * h ^ 2 / 2 := by
-    rw [hrem, abs_div, abs_mul, abs_pow, abs_of_pos hh, abs_ofNat]
+    rw [show g h - g 0 - h * g' 0 = g h - (g 0 + h * g' 0) by ring,
+      hrem, abs_div, abs_mul, abs_pow, abs_of_pos hh]
+    norm_num
     gcongr
     exact hM x hx'
   have hgh : |g h - g 0| ≤ 2 * S := by
@@ -129,8 +136,9 @@ theorem deriv_le_of_taylor (g g' g'' : ℝ → ℝ) (h S M : ℝ) (hh : 0 < h)
       |h * g' 0| = |(g h - g 0) - (g h - g 0 - h * g' 0)| := by congr 1; ring
       _ ≤ |g h - g 0| + |g h - g 0 - h * g' 0| := abs_sub _ _
       _ ≤ 2 * S + M * h ^ 2 / 2 := add_le_add hgh hR
-  apply (le_div_iff₀ hh).2
-  convert hslope using 1 <;> field_simp <;> ring
+  calc
+    |g' 0| ≤ (2 * S + M * h ^ 2 / 2) / h := (le_div_iff₀ hh).2 (by simpa [mul_comm] using hslope)
+    _ = 2 * S / h + M * h / 2 := by field_simp
 
 /-- Entrywise floors pass explicitly through a row normalization. -/
 theorem rows_floor_bridge {n : ℕ} (ε ℓ u : ℝ) (X : Fin n → Fin n → ℝ)
@@ -160,15 +168,15 @@ theorem rows_floor_bridge {n : ℕ} (ε ℓ u : ℝ) (X : Fin n → Fin n → �
   have hld : 0 < ℓ + ε := by linarith
   rw [Ops.sinkhornRows_apply]
   constructor
-  · rw [mul_assoc, div_mul_eq_div_mul_one_div, ← div_div]
-    apply (div_le_div_iff₀ hud hdenlo).2
+  · apply (div_le_div_iff₀ (mul_pos (by positivity) hud) hdenlo).2
     have hij := (hX i j).1
-    rw [div_eq_iff (show (n : ℝ) ≠ 0 by positivity)] at hij
+    have hn' : (0 : ℝ) < n := by positivity
+    rw [div_le_iff₀ hn'] at hij
     nlinarith
-  · rw [mul_assoc, div_mul_eq_div_mul_one_div, ← div_div]
-    apply (div_le_div_iff₀ hdenlo hld).2
+  · apply (div_le_div_iff₀ hdenlo (mul_pos (by positivity) hld)).2
     have hij := (hX i j).2
-    rw [div_eq_iff (show (n : ℝ) ≠ 0 by positivity)] at hij
+    have hn' : (0 : ℝ) < n := by positivity
+    rw [le_div_iff₀ hn'] at hij
     nlinarith
 
 /-- The executed Sinkhorn floor remains quantitative after one further row step. -/

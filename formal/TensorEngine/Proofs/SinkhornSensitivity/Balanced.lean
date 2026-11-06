@@ -1,4 +1,7 @@
-import Mathlib
+import Mathlib.Analysis.SpecialFunctions.Log.Deriv
+import Mathlib.Analysis.Calculus.LocalExtr.Basic
+import Mathlib.Topology.MetricSpace.Bounded
+import Mathlib.Tactic
 
 namespace TensorEngine.SinkhornSensitivity
 
