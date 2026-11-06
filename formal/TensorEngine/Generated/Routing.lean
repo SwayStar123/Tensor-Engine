@@ -124,7 +124,7 @@ def route_flip_identity : Prop :=
       = (∑ e ∈ B \ A, s e • F e) - ∑ e ∈ A \ B, s e • F e)
 
 /-- Exponent reading of `route_flip_identity` (coefficients generated from the engine).
-    Conditional: a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, and the step there at its RMS (Lemma 3 needs its oscillation over the members), re-selecting a fraction min(1, r / sigma) of the k selected (beta = 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9); a part common to the members makes sigma over-read. The router's lr is sized by its logits' own Theta(1) step, a convention (p22 Theorem 13: the output's maximality alone does not force it) -/
+    Conditional: a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, and the step there at its RMS (Lemma 3 needs its oscillation over the members), re-selecting a fraction min(1, r / sigma) of the k selected (beta = 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9); a part common to the members makes sigma over-read -/
 def route_flip_scaling : Prop :=
   ∀ (N j x : ℝ), 0 < N → (N ^ j) ^ 2 * N ^ x = (N ^ ((1 : ℝ) * j + ((1 : ℝ) / 2) * x)) ^ 2
 

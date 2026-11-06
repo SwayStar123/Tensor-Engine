@@ -562,16 +562,25 @@ ROUTE_MARGIN = Stated(
     "a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, "
     "and the step there at its RMS (Lemma 3 needs its oscillation over the members), re-selecting a fraction "
     "min(1, r / sigma) of the k selected (beta = 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9); a part common "
-    "to the members makes sigma over-read. The router's lr is sized by its logits' own Theta(1) step, a convention "
-    "(p22 Theorem 13: the output's maximality alone does not force it)",
+    "to the members makes sigma over-read",
     consequence=("route_flip",))
 
 ROUTE_CROSSING = Stated(
     "route crossing",
-    "where the margin is within the step, the step reverses the cutoff pair's order with probability bounded below "
-    "(p22 eq. 19), and swapped members' outputs differ by their own scale (eq. 13, the expert contrast); a step moving "
-    "the members in common or away from the boundary flips less, identical or aligned members jump less",
+    "the flip term's lower side: where the margin is within the step, the step reverses the cutoff pair's order with "
+    "probability bounded below (p22 eq. 19); a step moving the members in common or away from the boundary flips less",
     consequence=("route_flip",))
+
+EXPERT_CONTRAST = Stated(
+    "expert contrast",
+    "the flip term's lower side: swapped members' outputs differ by their own scale (their Gram matrix nondegenerate "
+    "off the common direction, p22 eq. 13); identical or aligned members jump less",
+    consequence=("route_flip",))
+
+ROUTER_MAXIMALITY = Stated(
+    "router's own maximality",
+    "a route's router lr is sized by its scores' own Theta(1) step (the per-parameter maximal update), a convention: "
+    "the routed output's maximality alone does not force it (p22 Theorem 13)")
 
 BOUNDARY_AVOIDANCE = Stated(
     "boundary avoidance",

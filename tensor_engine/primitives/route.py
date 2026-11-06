@@ -19,7 +19,7 @@ Theory (claims in `claims/routing.py`):
   (claims.ROUTE_WEIGHT_CHANGE); a re-selection adds the flip term (claims.ROUTE_FLIP): the routed sum over the
   members that swap, times the root of the fraction that do, min(1, step / margin), the step and margin read at the
   ranking tensor (`rules.ranking_tensor`: the selection and that ratio are invariant under the order-preserving maps
-  between it and the scores; the margin is its forward scale, stated: `route margin`);
+  between it and the scores; the margin is its forward scale, stated: `route margin`), none where k = N at every size;
 * backward: the values' gradient is c w_e g for the selected members and 0 for the others, so its RMS over the
   members carries their exposure k / N (claims.ROUTE_BACKWARD_VALUES): this is where each member's data exposure
   B k / N enters the members' parameter gradients, Adam's eps and SGD's lr; a sign-like update sums over the positions
@@ -38,10 +38,10 @@ import math
 from fractions import Fraction
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE,
+from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_CROSSING, ROUTE_MARGIN,
-                           ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
-                           GradientScale, JointLaw, Stated, Structure)
+                           ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTED_UPDATE,
+                           UNSPLIT_ROUTER_UPDATE, GradientScale, JointLaw, Stated, Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
@@ -49,8 +49,8 @@ from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import routed_share
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
-                        Need, Not, Saturate, Str, Sub, Sum, SumGains, Under, Var, aligned_gain, claim, present, present_,
-                        str_eq)
+                        Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Under, Var, aligned_gain, claim, present,
+                        present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
 from .base import (ALL, LOCAL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums, backward_sum,
@@ -83,6 +83,12 @@ def selection_constant(op: Op) -> bool:
 def top_base(op: Op) -> Fraction:
     """A route's k at the base build: its exposure constant k / N times N's base size."""
     return op.attrs["exposure_constant"] * op.inputs[0].dims[0].base_size
+
+
+def _trained_router(op: Op) -> bool:
+    """Whether a trained parameter computes the route's scores."""
+    from ..solve import upstream_ops
+    return any(o.param is not None and o.param.trainable for o in upstream_ops([op.inputs[0]]))
 
 
 def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
@@ -166,9 +172,9 @@ FORWARD = If(COHERENT_AVERAGE, claim("WEIGHTED_SUM_COHERENT", size=TOP, weight=W
              claim("ROUTE_FORWARD", scale=K, weight=WEIGHT, top=TOP, value=VALUES))
 # a re-selection (claims.ROUTE_FLIP): the routed sum over the members that swap (the forward's when all do) times the
 # root of the fraction that do, min(1, step / margin) at the ranking tensor (operand 2: `rules.operands`); none where
-# the step's selections are held (`Assumptions.held_selection`)
+# the step's selections are held (`Assumptions.held_selection`) or every member is selected at every size
 RANKING, STEP = Input(2), Change(2)
-FLIP = If(And(present_(STEP), Not(Flag("held_selection"))),
+FLIP = If(And(present_(STEP), Not(Or(Flag("held_selection"), Flag("selects_all")))),
           claim("ROUTE_FLIP", jump=FORWARD, excess=Saturate(Sub(STEP, RANKING), ONE_)), NOTHING)
 HELD = Sum(Cat(WEIGHTS, MEMBERS_CHANGE, Sum(DA_DB, GAIN)), K)      # the change at the selection held
 DELTA = Cat(HELD, FLIP)
@@ -188,8 +194,7 @@ class Route(Primitive):
         "parameters are used at batch x seq x top / experts positions, not the uniform batch x seq of "
         "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
-    assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, ROUTE_MARGIN, ROUTE_CROSSING, BOUNDARY_AVOIDANCE,
-               BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
+    assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, BOUNDARY_AVOIDANCE, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
 
     rule_set = rulelang.RuleSet(
         "route",
@@ -229,8 +234,12 @@ class Route(Primitive):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
         split = op.attrs["member_values"] and (assumptions is None
                                                or assumptions.gradient_scale != GradientScale.TRAINING)
+        # the flip term (`FLIP`) and what it rests on
+        flips = not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
         return (self.assumes + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
-                + ((SELECTION_BIAS,) if op.attrs["selection_bias"] else ())
+                + ((ROUTE_MARGIN, ROUTE_CROSSING, EXPERT_CONTRAST) if flips else ())
+                + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
+                + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
                 + ((ROUTER_OWN_DESCENT,) if split else ())
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ())
                 + (() if assumptions is None else _update_stated(op, assumptions, split)))
@@ -286,11 +295,9 @@ class Route(Primitive):
             if over.base_size is None and over.name not in missing:
                 missing.append(over.name)
             raise ValueError(f"route {name}: exact reference size is required for dimensions {', '.join(missing)}")
-        exposure = _exposure(name, k, over, support_base)
         out = graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes,
-                        exposure_scale=exposure.scale, exposure_constant=exposure.constant,
-                        selection_bias=selection_bias)
+                        selection_bias=selection_bias, **_exposure(name, k, over, support_base))
         refresh_routed_support(graph)
         return out
 
@@ -316,7 +323,8 @@ class Route(Primitive):
             return ()
         return (f"{op.output.name}: normalised weights over one selected member are 1, so no gradient reaches its "
                 "scores through it (identically zero); a parameter the loss reaches only so (`onset.invariant_params`) "
-                "still gets a derived lr and weight decay, which no gradient drives",)
+                "still gets a derived lr and weight decay: no gradient drives it, but decoupled weight decay still "
+                "shrinks it, a finite change that can re-select",)
 
     def invariance(self, op, out, copies):
         # a small change keeps the selection: a per-position factor on the scores leaves normalised weights
@@ -471,11 +479,13 @@ class Route(Primitive):
 ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant")
 
 
-def _exposure(name: str, k: Mono, over: Dim, top_base: int) -> Exposure:
-    """A route's exposure k / N: growth k / ``over``, constant the reference k over ``over``'s base size."""
+def _exposure(name: str, k: Mono, over: Dim, top_base: int) -> dict:
+    """A route's exposure attrs: k / N (growth k / ``over``, constant the reference k over ``over``'s base size) and
+    ``selects_all``, k = N at every size (no selection boundary, so no flip term)."""
     if top_base > over.base_size:
         raise ValueError(f"route {name}: reference k = {top_base} exceeds {over} = {over.base_size}")
-    return Exposure(k - over.size, Fraction(top_base, over.base_size))
+    exposure = Exposure(k - over.size, Fraction(top_base, over.base_size))
+    return dict(exposure_scale=exposure.scale, exposure_constant=exposure.constant, selects_all=exposure == Exposure())
 
 
 def reference_top(op: Op) -> int:
@@ -492,9 +502,8 @@ def rebase_routes(graph: Graph, mono_tops: dict[str, int]) -> None:
     for op in graph.ops:
         if op.kind == Route.kind:
             top = op.attrs["top_dim"]
-            exposure = _exposure(op.output.name, op.attrs["top"], op.inputs[0].dims[0],
-                                 top.base_size if top is not None else mono_tops[op.output.name])
-            op.attrs.update(exposure_scale=exposure.scale, exposure_constant=exposure.constant)
+            op.attrs.update(_exposure(op.output.name, op.attrs["top"], op.inputs[0].dims[0],
+                                      top.base_size if top is not None else mono_tops[op.output.name]))
     refresh_routed_support(graph)
 DENSE = "dense"
 

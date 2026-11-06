@@ -49,10 +49,11 @@ from tensor_engine import crossover, torch_ops
 from experiments.release.coord import ERROR_RATE, fit_passes, low_side, row_law, slope_holds
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
-from tensor_engine.solve import evaluate
+from tensor_engine.solve import evaluate, evaluate_resolved
 from tensor_engine.validate import (SMALL_SIZES, compare, expected_quantities, gate, held_reading, measure,
                                      powered_seeds)
 from tests import references as ref
+from tests.rulecheck_differential_shared import _Context, route_graph
 from tests.cached import cache, copied
 
 F_ = Fraction
@@ -741,7 +742,49 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
     d, _ = _moe_derived("sqrt_softplus", opt)
     names = {s.name for s in d.stated}
     assert {"spread routing weights", "uncorrelated selected members", "route margin", "route crossing",
-            "boundary avoidance", "balanced exposure", "aligned members"} <= names
+            "expert contrast", "router's own maximality", "boundary avoidance", "balanced exposure",
+            "aligned members"} <= names
+
+
+@pytest.mark.parametrize("every", [False, True], ids=["k<N", "k=N"])
+def test_a_route_selecting_every_member_has_no_flip_term(every):
+    """k = N at every size has no selection boundary: the change has no flip term (`route.FLIP`, the held reading's
+    terms) and states none of what it rests on; k < N adds both."""
+    graph = route_graph(every=every)
+    op = next(op for op in graph.ops if op.kind == "route")
+    xs = [Mono.of(width=F_(-1, 2 + i)) for i in range(3)]
+    dxs = [Mono.of(width=F_(-1, 5)), None, Mono.of(width=F_(-2, 3))]
+
+    def terms(held):
+        return rules.delta(op, xs, dxs, None, _Context(Assumptions(held_selection=held), factor=Mono()))
+
+    assert op.attrs["selects_all"] == every
+    assert (terms(False) == terms(True)) == every, (terms(False), terms(True))
+    flips = {"route margin", "route crossing", "expert contrast"}
+    assert flips.isdisjoint(s.name for s in of(op).stated(op, Assumptions())) == every
+
+
+def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():
+    """`validate.held_reading`: the held evaluation's change rows and statements (no flip term, none of what it rests
+    on), the derivation's forward and gradient rows. A bias stepping width^-1 depth^-1 over scores of width^-1 +
+    depth^-1 re-selects (as test_piecewise's routing counterexample), so the flip term moves the routed change."""
+    g = Graph()
+    experts = g.dim("experts", base_size=3)
+    x = g.input("x", experts)
+    width, depth = Mono.of(width=1), Mono.of(depth=1)
+    scores = g.add(g.scale(x, -width, "small_width"), g.scale(x, -depth, "small_depth"), "scores")
+    g.loss(g.route(g.bias(scores, "b"), g.input("values", (experts, g.dim("fixed"))), experts, Mono(), "routed",
+                   top_base_size=2))
+    d = evaluate(g, {"b": rules.ParamScales(None, -width - depth)})
+    held = held_reading(d)
+    alone = evaluate_resolved(d.graph, d.scales, held.assumptions, d.evaluated_factors)
+    assert held.assumptions.held_selection and held_reading(held) is held
+    assert (held.delta, held.attained_delta, held.own) == (alone.delta, alone.attained_delta, alone.own)
+    assert held.delta["routed"] != d.delta["routed"]
+    assert (held.forward, held.grad, held.params) == (d.forward, d.grad, d.params)
+    names = {s.name for s in held.stated}
+    assert "route margin" in {s.name for s in d.stated} and "route margin" not in names
+    assert {s.name for s in d.stated} - names == {"route margin", "route crossing", "expert contrast"}
 
 
 # ----- executor ----------------------------------------------------------------------------------------------------

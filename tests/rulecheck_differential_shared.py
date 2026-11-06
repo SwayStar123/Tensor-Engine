@@ -305,11 +305,13 @@ def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
     return g
 
 
-def route_graph(*, normalize: bool = True, softmax: bool = False, values_act: bool = False) -> Graph:
-    """``values_act``: the values an activation of the members' matrix use (not member-private values)."""
+def route_graph(*, normalize: bool = True, softmax: bool = False, values_act: bool = False,
+                every: bool = False) -> Graph:
+    """``values_act``: the values an activation of the members' matrix use (not member-private values); ``every``: k = N
+    (`selects_all`)."""
     g = Graph()
     members = g.dim("members", base_size=1, experts=1)
-    top = Mono.of(experts=Fraction(1, 2))
+    top = members.size if every else Mono.of(experts=Fraction(1, 2))
     hidden = g.dim("hidden", width=1)
     source = g.input("source", g.dim("in", width=1), encoding="dense")
     scores = g.linear(source, members, "W_scores")
@@ -577,6 +579,7 @@ def _op_fields(op) -> dict:
          "inserts_constant": "1" if "transform" in at and inserts_constant(at["transform"]) else "0",
          "normalize": "1" if at.get("normalize") else "0",
          "member_values": "1" if at.get("member_values") else "0",
+         "selects_all": "1" if at.get("selects_all") else "0",
          "private_input": "1" if at.get("private_input") else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]),
@@ -2006,12 +2009,13 @@ def _coherent_average_queries() -> dict:
 
 def _held_selection_queries() -> dict:
     """A route's change with its ranking operand changing, the step re-selecting (its jump read uncorrelated or, the
-    average coherent, aligned) or its selections held (`Assumptions.held_selection`)."""
-    graph = route_graph()
+    average coherent, aligned), its selections held (`Assumptions.held_selection`) or every member selected."""
     xs = [Mono.of(width=Fraction(-1, 2 + i)) for i in range(3)]
     dxs = [Mono.of(width=Fraction(-1, 5)), None, Mono.of(width=Fraction(-2, 3))]
-    cases = (Assumptions(), Assumptions(coherent_averages=("routed",)), Assumptions(held_selection=True))
-    return {q: e for a in cases for q, e in _direct_query(graph, "route", "delta", xs, dxs=dxs, assumptions=a).items()}
+    cases = ((route_graph(), Assumptions()), (route_graph(), Assumptions(coherent_averages=("routed",))),
+             (route_graph(), Assumptions(held_selection=True)), (route_graph(every=True), Assumptions()))
+    return {q: e for graph, a in cases
+            for q, e in _direct_query(graph, "route", "delta", xs, dxs=dxs, assumptions=a).items()}
 
 
 def _coherent_reduction_query() -> dict:
@@ -2973,7 +2977,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     reads = {kind: set() for kind in MODELLED_KINDS}
     values = {
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
-        "member_values": (False, True), "private_input": (False, True),
+        "member_values": (False, True), "private_input": (False, True), "selects_all": (False, True),
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written
