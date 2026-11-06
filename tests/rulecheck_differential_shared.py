@@ -2005,14 +2005,13 @@ def _coherent_average_queries() -> dict:
 
 
 def _held_selection_queries() -> dict:
-    """A route's change with its ranking operand changing, the step re-selecting or its selections held
-    (`Assumptions.held_selection`)."""
+    """A route's change with its ranking operand changing, the step re-selecting (its jump read uncorrelated or, the
+    average coherent, aligned) or its selections held (`Assumptions.held_selection`)."""
     graph = route_graph()
     xs = [Mono.of(width=Fraction(-1, 2 + i)) for i in range(3)]
     dxs = [Mono.of(width=Fraction(-1, 5)), None, Mono.of(width=Fraction(-2, 3))]
-    return {q: e for held in (False, True)
-            for q, e in _direct_query(graph, "route", "delta", xs, dxs=dxs,
-                                      assumptions=Assumptions(held_selection=held)).items()}
+    cases = (Assumptions(), Assumptions(coherent_averages=("routed",)), Assumptions(held_selection=True))
+    return {q: e for a in cases for q, e in _direct_query(graph, "route", "delta", xs, dxs=dxs, assumptions=a).items()}
 
 
 def _coherent_reduction_query() -> dict:
