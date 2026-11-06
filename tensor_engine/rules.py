@@ -473,21 +473,26 @@ def ranking_tensor(t: Tensor) -> Tensor:
     return t
 
 
+def ranked(op: Op) -> Tensor | None:
+    """The input op ranks (`rulelang.RuleSet.ranks`), if any."""
+    rs = primitives.of(op).rule_set
+    return None if rs is None or rs.ranks is None else op.inputs[rs.ranks]
+
+
 def operands(op: Op) -> tuple:
     """The tensors op's change rule reads (`delta`'s ``xs`` and ``dxs``): its inputs, then for a rule set that ranks an
-    input (`rulelang.RuleSet.ranks`) that input's `ranking_tensor`, or the input itself where a selection bias offsets
-    the ranking (``selection_bias``)."""
-    rs = primitives.of(op).rule_set
-    if rs is None or rs.ranks is None:
+    input (`ranked`) that input's `ranking_tensor`, or the input itself where a selection bias offsets the ranking
+    (``selection_bias``)."""
+    x = ranked(op)
+    if x is None:
         return tuple(op.inputs)
-    ranked = op.inputs[rs.ranks]
-    return (*op.inputs, ranked if op.attrs.get("selection_bias") else ranking_tensor(ranked))
+    return (*op.inputs, x if op.attrs.get("selection_bias") else ranking_tensor(x))
 
 
 def reselects(op: Op) -> bool:
-    """Whether op's selection can change with its ranking: it ranks an input (`operands`) and does not select every
-    member at every size (``selects_all``)."""
-    return len(operands(op)) > len(op.inputs) and not op.attrs["selects_all"]
+    """Whether op's selection can change with its ranking: it ranks an input (`ranked`) and does not select every
+    member at every size (``selects_all``, `rulelang.RuleSet.ranks`)."""
+    return ranked(op) is not None and not op.attrs["selects_all"]
 
 
 def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> list:

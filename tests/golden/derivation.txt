@@ -17273,7 +17273,7 @@ logit_scale  vocab                       1           1         B D^-1           
   grad embed: n^-1
   grad tokens: 1
   grad positions: 1
-  issues=['b_k: its gradient is identically zero (the loss is invariant to it): no lr or weight decay is derived for it; do not step it']
+  issues=["coefficients not derived: b_k's gradient is identically zero (the loss is invariant to it): the lr and weight decay printed for it are not derived, until the derivation stops stepping such parameters"]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -17580,7 +17580,7 @@ unembed    vocab x d_model             n^-1        1         B^2 D^-2 n    -    
   grad embed: n^-1
   grad tokens: 1
   grad positions: 1
-  issues=['b_k: its gradient is identically zero (the loss is invariant to it): no lr or weight decay is derived for it; do not step it']
+  issues=["coefficients not derived: b_k's gradient is identically zero (the loss is invariant to it): the lr and weight decay printed for it are not derived, until the derivation stops stepping such parameters"]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -17887,7 +17887,7 @@ unembed    vocab x d_model             n^-1        1         B D^-1           n^
   grad embed: n^-1
   grad tokens: 1
   grad positions: 1
-  issues=['b_k: its gradient is identically zero (the loss is invariant to it): no lr or weight decay is derived for it; do not step it']
+  issues=["coefficients not derived: b_k's gradient is identically zero (the loss is invariant to it): the lr and weight decay printed for it are not derived, until the derivation stops stepping such parameters"]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -18194,7 +18194,7 @@ unembed    vocab x d_model             n^-1        1         undetermined (trans
   grad embed: n^-1
   grad tokens: 1
   grad positions: 1
-  issues=['b_k: its gradient is identically zero (the loss is invariant to it): no lr or weight decay is derived for it; do not step it']
+  issues=["coefficients not derived: b_k's gradient is identically zero (the loss is invariant to it): the lr and weight decay printed for it are not derived, until the derivation stops stepping such parameters"]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -18501,7 +18501,7 @@ unembed    vocab x d_model             n^-1        1         undetermined (trans
   grad embed: n^-1
   grad tokens: 1
   grad positions: 1
-  issues=['b_k: its gradient is identically zero (the loss is invariant to it): no lr or weight decay is derived for it; do not step it']
+  issues=["coefficients not derived: b_k's gradient is identically zero (the loss is invariant to it): the lr and weight decay printed for it are not derived, until the derivation stops stepping such parameters"]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]

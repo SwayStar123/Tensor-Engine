@@ -73,8 +73,9 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claim_terms_used, claims_used, shifted
 from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          STATED_DESIDERATA, ZERO_PRODUCTS, Beta, NotDerived, Coherence, ExactRank, GradientScale, Propagation,
-                          Stated, Structure, attained_divisors, previous_solve_fixed_point, readout_coherence)
+                          STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, NotDerived,
+                          Propagation, Stated, Structure, attained_divisors, previous_solve_fixed_point,
+                          readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -2259,11 +2260,15 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     from .onset import cancelled, invariant_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero"]     # with the graph's (`onset.zero_params`)
     updates, cancels = onset(graph, zero).update, cancelled(graph)
-    # a gradient identically zero wherever defined (`onset.invariant_params`): no step is derived for it, whatever the
-    # rules below print (decoupled weight decay would still move it)
-    d.issues.extend(NotDerived(f"{name}: its gradient is identically zero (the loss is invariant to it): no lr or weight "
-                               "decay is derived for it; do not step it", (name,))
-                    for name in sorted(invariant_params(graph)) if graph.params[name].trainable)
+    # a gradient identically zero wherever defined (`onset.invariant_params`): the rules below still print a step for it
+    globally = invariant_params(graph, finite=True)
+    d.issues.extend(NotDerived(
+        f"coefficients not derived: {name}'s gradient is identically zero ("
+        + ("the loss is invariant to it" if name in globally
+           else "the loss is invariant to its small changes; a finite step can change the output")
+        + "): the lr and weight decay printed for it are not derived, until the derivation stops stepping such "
+        "parameters", (name,))
+        for name in sorted(invariant_params(graph)) if graph.params[name].trainable)
     # a residue ~u acts only through an update not linear in the gradient (`Optimizer.gradient_linear`); SGD moves it ~u lr
     # the steps before a zero-init's dependents first move (`updates[name] > 1`) are the exact-zero claim; a stopped
     # onset is `DegenerateInit`, raised above

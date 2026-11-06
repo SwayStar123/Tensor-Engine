@@ -127,6 +127,15 @@ def _zeros(graph: Graph, pzero: dict[str, bool]) -> dict[str, bool]:
         lambda x, previous, start, ops: x and all(previous[r.output.name] for r in ops))
 
 
+def _zero_sources(graph: Graph, zero: frozenset[str]) -> dict[str, frozenset[str]]:
+    """By tensor name, the ``zero`` parameters it is computed from (through a stream's earlier blocks too)."""
+    def rule(op, sources):
+        own = {op.param.name} & zero if op.param else set()
+        return frozenset().union(own, *(sources[t.name] for t in op.inputs))
+    return forward_sweep(graph, rule, lambda name: frozenset(),
+                         lambda x, previous, start, ops: x.union(*(previous[r.output.name] for r in ops)))
+
+
 def _copies(graph: Graph) -> dict[str, frozenset[str]]:
     """The dim names along which each tensor's slices are identical in the *first* block of a stream (one forward pass: a
     stream start sees only its input, not yet the residual outputs of earlier blocks, which `_sweep` feeds back for the
@@ -243,9 +252,9 @@ class Onset:
     # parameters whose gradient is identically zero in the first block of their stream, at every step, because the stream
     # starts as identical copies (`first_block_null`); the later blocks' copies of them are live
     first_block_null: frozenset[str] = frozenset()
-    # re-selecting ops (`rules.reselects`) whose ranking tensor is identically zero at init: every position ties, the
-    # selection margin is 0 surely (p22 eq. 38 fails at the first query)
-    tied: list[str] = field(default_factory=list)
+    # re-selecting ops (`rules.reselects`) whose ranking tensor is identically zero at init, each with the zero
+    # parameters it is computed from: every position ties, the margin is 0 surely (p22 eq. 38 fails at the first query)
+    tied: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def never(self) -> list[str]:
@@ -260,10 +269,13 @@ class Onset:
                 f"so only while values are finite and eps does not vanish in the state dtype ({ZERO_PRODUCTS.name}). "
                 "No rate is derived for them; change the init.")
         if self.tied:
+            params = sorted(set().union(*self.tied.values()))
             raise DegenerateInit(
-                f"zero-initialised parameters {sorted(self.zero)} make the ranking of {self.tied} identically zero at "
-                f"init: every position ties, so the selection sits on its boundary (margin 0, p22 eq. 38) and its "
-                f"width limit is not continuous in the lr ({ZERO_PRODUCTS.name}). Change the init.")
+                f"zero-initialised parameters {params} make the ranking of {sorted(self.tied)} identically zero at "
+                "init: every position ties (with a selection bias b: while b is equal across members at init, e.g. "
+                "b = 0), so the selection sits on its boundary (margin 0, p22 eq. 38) and is discontinuous at lr -> 0 "
+                "at every width: at lr = 0 the tie-break selects, for lr > 0 the gradient's direction does "
+                f"({ZERO_PRODUCTS.name}). Change the init.")
         return self
 
 
@@ -332,8 +344,10 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     init_zero = states[0][1]
     eps_dominated = [op.output.name for op in graph.ops
                      if of(op).eps_dominated(op, [init_zero[t.name] for t in op.inputs])]
-    tied = [op.output.name for op in graph.ops
-            if rules.reselects(op) and init_zero[rules.ranking_tensor(rules.operands(op)[-1]).name]]
+    rankings = {op.output.name: rules.ranking_tensor(rules.ranked(op)).name
+                for op in graph.ops if rules.reselects(op)}
+    sources = _zero_sources(graph, zero) if any(init_zero[t] for t in rankings.values()) else {}
+    tied = {op: sorted(sources[t]) for op, t in rankings.items() if init_zero[t]}
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
                    sorted(set(graph.params) - used), eps_dominated,
                    sorted(p for p, prm in graph.params.items() if not prm.trainable), first_block_null(graph), tied)

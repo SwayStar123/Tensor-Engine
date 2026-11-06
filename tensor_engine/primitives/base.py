@@ -142,6 +142,15 @@ class RegimeRead:
     desideratum: bool = False
 
 
+def margin_reads(op: Op) -> tuple[RegimeRead, ...]:
+    """A re-selecting op's (`rules.reselects`) selection margin, read at init against its trained scale as a diagnostic:
+    where it vanishes on a ray the step re-ranks from a margin that is 0 in the limit, singular at lr -> 0 (p22
+    Counterexample B, `assumptions.BOUNDARY_AVOIDANCE`)."""
+    if not rules.reselects(op):
+        return ()
+    return (RegimeRead(None, "selection margin", False, ratio_of=rules.operands(op)[-1], diagnostic=True),)
+
+
 def _stored_transposed(op: Op) -> bool:
     """Whether ``op`` reads its parameter from raw storage holding the matrix as (in, out) (a parameter map transposing
     it: `nn.Embedding`'s table); any other raw layout of a matrix has no orthogonal draw."""
@@ -373,8 +382,9 @@ class Primitive:
         return ()
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
-        """Every operand read of this variant, declared or the rule set's (for introspection)."""
-        return self.declared_regime_reads(op) + (
+        """Every operand read of this variant, declared or the rule set's (for introspection), with a re-selecting
+        ranking's margin (`margin_reads`)."""
+        return self.declared_regime_reads(op) + margin_reads(op) + (
             () if self.rule_set is None else semantics.regime_reads(self.rule_set, op))
 
     def unattained_inputs(self, op, claim, graph) -> frozenset[int]:

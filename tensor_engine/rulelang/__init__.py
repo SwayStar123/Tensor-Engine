@@ -465,7 +465,8 @@ class RuleSet:
     param_activation: Expr | None = None
     forward_homogeneity: str | None = None      # the Lean theorem that its forward is covariant under exponent shifts
     # an input the op ranks along its last dim (a top-k): its delta also reads, after the inputs, the tensor where that
-    # ranking is formed (`rules.operands`)
+    # ranking is formed (`rules.operands`); such an op declares ``attrs["selects_all"]`` (k = N at every size: its
+    # selection never changes, `rules.reselects`)
     ranks: int | None = None
 
     def __post_init__(self):

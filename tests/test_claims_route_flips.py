@@ -69,7 +69,7 @@ def test_lean_templates_fill_and_name_the_executed_op():
 
 
 
-# ----- (b) the change split --------------------------------------------------------------------------------------------
+# ----- (b) the change split -------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("seed", range(20))
 def test_change_splits_exactly_and_the_executed_route_selects_the_top_k(seed):
@@ -156,7 +156,7 @@ def test_single_swap_formula(seed):
     assert torch.allclose(routed(s, F, C + [b]) - routed(s, F, C + [a]), want, rtol=1e-12, atol=1e-14)
 
 
-# ----- (c) the flip event and its margin ---------------------------------------------------------------------------------
+# ----- (c) the flip event and its margin ------------------------------------------------------------------------------
 
 def test_flip_iff_a_pair_crosses_and_the_gap_is_below_twice_the_update():
     flips = 0
@@ -174,7 +174,7 @@ def test_flip_iff_a_pair_crosses_and_the_gap_is_below_twice_the_update():
     assert 0 < flips < 100
 
 
-# ----- (d) the flip RMS on a token sample ----------------------------------------------------------------------------------
+# ----- (d) the flip RMS on a token sample -----------------------------------------------------------------------------
 
 @pytest.mark.parametrize("seed", range(5))
 def test_flip_rms_sample_identity(seed):

@@ -1,4 +1,5 @@
-"""Route-flip claims (`Proofs/RouteFlips/`): the flip term the route rule reads (`route_flip`), on the executed `Ops.route`."""
+"""Route-flip claims (`Proofs/RouteFlips/`): the flip term the route rule reads (`route_flip`), on the executed
+`Ops.route`."""
 from __future__ import annotations
 
 from .core import Claim, claim_exports
@@ -11,17 +12,18 @@ EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness",)
 
 ROUTE_CHANGE_SPLIT = Claim(
     name="route_change_split",
-    used_by="route.FLIP (the flip term `route_flip` reads: the executed change's split into held and flip parts, and the jump)",
-    statement=("The executed route (`Ops.route`, normalised, scores exp s, no bias, k <= N) is scale times routed(A, s, "
-               "v) for its selection A, a top-k set of s. For the softmax gate restricted to A, a step splits the "
+    used_by=("route.FLIP (the flip term `route_flip` reads: the executed change's split into held and flip parts, and "
+             "the jump)"),
+    statement=("The executed route (`Ops.route`, normalised, scores exp s, no bias, k <= N) is scale times routed(A, "
+               "s, v) for its selection A, a top-k set of s. For the softmax gate restricted to A, a step splits the "
                "output change exactly into a held-selection part and a flip part routed(B, s', F') - routed(A, s', "
                "F'). Held part: at most delta + D/4 (hi - lo), for expert change at most delta, diameter at most D, "
                "update in [lo, hi] on A. Flip part: at most the post-step diameter D' times the gate mass of the "
                "entering experts (so at most D', and 0 if A = B), for A of size k > 0 and B a top-k set of s'. At a "
                "tie s a = s b = z over common set C the branches differ by w (F b - F a), with 0 < w, w <= 1/k when "
                "all common scores are at least z, and e^-B0 / k <= w when they exceed z by at most B0 >= 0. The "
-               "single-swap flip is exact around the gate-weighted mean of C; for k = 1 it is F' b - F' a. "
-               "How often flips occur is `route_flip_probability`."),
+               "single-swap flip is exact around the gate-weighted mean of C; for k = 1 it is F' b - F' a. How often "
+               "flips occur is `route_flip_probability`."),
     terms=(),
     lean_identity="""
 (∀ {E : ℕ} {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V] (A B : Finset (Fin E))
@@ -84,7 +86,8 @@ ROUTE_FLIP_RMS = Claim(
     used_by="route.FLIP (the flip term's size: RMS the jump times sqrt p, `route_flip`'s jump + excess / 2)",
     statement=("The flip part j vanishes off the flip event Phi, so E j^2 = E[j^2; Phi]; if that is within "
                "[jlo^2 p, jhi^2 p], p = P(Phi), the RMS of j is within [jlo, jhi] sqrt p. With |j| <= D, "
-               "E j^2 <= R^2 p + E[D^2; D > R], also for the routed flip with D the expert diameter. If the post-step expert Gram form is within [lam, Lam] on "
+               "E j^2 <= R^2 p + E[D^2; D > R], also for the routed flip with D the expert diameter. If the "
+               "post-step expert Gram form is within [lam, Lam] on "
                "zero-sum weights and the post-step scores of the old and new selections span at most B0, a flip's "
                "jump satisfies 2 lam e^(-2 B0) / k^2 <= |J|^2 <= 2 Lam. Over T tokens with jump sizes in "
                "[jLower, jUpper] on the flip tokens and 0 elsewhere, the batch RMS is within [jLower, jUpper] "

@@ -441,7 +441,7 @@ def test_locally_constant_selection_weights_give_the_router_a_zero_gradient(top,
     assert "router" not in invariant_params(graph, finite=True)
     # the parameter's own: not derived (lint reports it), until the derivation stops stepping it (task 77)
     from tensor_engine.assumptions import NotDerived
-    flagged = [i.params for i in derive_for(graph, ADAM).issues if isinstance(i, NotDerived) and "identically" in i]
+    flagged = [i.params for i in derive_for(graph, ADAM).issues if isinstance(i, NotDerived) and "router" in i.params]
     assert flagged == ([("router",)] if ignored else [])
     torch.manual_seed(0)
     x, router = torch.randn(64, 16, dtype=torch.float64), torch.randn(16, 8, dtype=torch.float64, requires_grad=True)
@@ -768,7 +768,10 @@ def test_a_route_selecting_every_member_has_no_flip_term(every):
     assert (terms(False) == terms(True)) == every, (terms(False), terms(True))
     flips = {"route margin", "route crossing", "expert contrast"}
     names = {s.name for s in of(op).stated(op, Assumptions())}
-    assert (flips.isdisjoint(names) and "boundary avoidance" not in names) if every else flips | {"boundary avoidance"} <= names
+    if every:
+        assert flips.isdisjoint(names) and "boundary avoidance" not in names
+    else:
+        assert flips | {"boundary avoidance"} <= names
 
 
 def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():
@@ -795,7 +798,7 @@ def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():
 
 
 def _margin_reads(d):
-    """The derivation's selection-margin reads (`Route.declared_regime_reads`) with their regime (`regimes`)."""
+    """The derivation's selection-margin reads (`primitives.base.margin_reads`) with their regime (`regimes`)."""
     return {r: ray for r, ray in d.regimes().items() if r.what == "selection margin"}
 
 
@@ -806,6 +809,25 @@ def test_a_route_ranking_identically_zero_at_init_is_refused():
         derive_for(moe_block("sigmoid"), ADAM, init={"W_router": "zero"})
     every = derive_for(route_graph(every=True), ADAM, init={"W_scores": "zero"})
     assert not _margin_reads(every) and "boundary avoidance" not in {s.name for s in every.stated}
+
+
+def test_a_zero_router_with_a_selection_bias_is_refused_on_the_bias_condition():
+    """With a selection bias b the ranking is scores + b, b outside the graph: a zero router ties every position only
+    while b is equal across members at init, and the refusal says so. It names the zero parameters the ranking is
+    computed from (the router), not every zero one (an expert's down projection)."""
+    g = Graph()
+    members = g.dim("members", base_size=4, experts=1)
+    hidden = g.dim("hidden", width=1)
+    source = g.input("source", g.dim("in", width=1), encoding="dense")
+    scores = g.act(g.linear(source, members, "W_scores"), "sigmoid", "scores")
+    values = g.linear(source, (members, hidden), "W_values")
+    routed = g.route(scores, values, members, g.dim("top", base_size=1), "routed", selection_bias=True)
+    g.loss(g.linear(routed, g.dim("classes"), "W_out"))
+    with pytest.raises(DegenerateInit) as refused:
+        derive_for(g, ADAM, init={"W_scores": "zero", "W_values": "zero"})
+    message = str(refused.value)
+    assert message.startswith("zero-initialised parameters ['W_scores'] make the ranking of ['routed']")
+    assert "with a selection bias b: while b is equal across members at init" in message
 
 
 def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():
@@ -819,7 +841,8 @@ def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():
     assert ratio.get("width") < 0
     (read, ray), = _margin_reads(d).items()
     assert read.diagnostic and not read.enforced and read.tensor == ranking and ray == _vanishing_ray(ratio)
-    (found,) = [f for f in lint(d.graph, ADAM, derivation=d) if f.kind == "vanishing" and "selection margin" in f.reason]
+    (found,) = [f for f in lint(d.graph, ADAM, derivation=d)
+                if f.kind == "vanishing" and "selection margin" in f.reason]
     assert found.scaling == f"the read is {ratio}, vanishing on the ray {ray_label(ray)}"
     assert [i for i in d.diagnostic_issues() if "selection margin" in i] and not d.degenerate_issues()
 
