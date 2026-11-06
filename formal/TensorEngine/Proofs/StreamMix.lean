@@ -1695,18 +1695,24 @@ theorem sinkhorn_cross_ratio_invariant {n : ℕ} (K : ℕ) (ε : ℝ) (Z : Fin n
       exact ih _ (step _ (step _ h).1).2
   exact rounds _ _ (step A (by simp only [invariant]; ring)).2
 
-/-- Derivative of the executed ε row/column step along any curve `Γ` with relative derivative `W` at `t₀`; the output's
-relative derivative is `W − s ⊙ mean`, so steps chain. -/
+/-- An executed ε row/column step along a positive curve `Γ` with relative derivative `W` at `t₀`: the output is positive
+with relative derivative `W - Σ Γ W / (Σ Γ + ε)`, so it meets these hypotheses for the next step. -/
 theorem sinkhorn_eps_step_hasDerivAt {n : ℕ} (ε t₀ : ℝ) (hε : 0 ≤ ε) (Γ : ℝ → Fin n → Fin n → ℝ)
     (W : Fin n → Fin n → ℝ) (hX : ∀ i j, 0 < Γ t₀ i j)
     (hΓ : ∀ i j, HasDerivAt (fun t => Γ t i j) (Γ t₀ i j * W i j) t₀) :
-    (∀ i j, HasDerivAt (fun t => Ops.sinkhornRows ε (Γ t) i j)
+    (∀ i j, 0 < Ops.sinkhornRows ε (Γ t₀) i j ∧ HasDerivAt (fun t => Ops.sinkhornRows ε (Γ t) i j)
       (Ops.sinkhornRows ε (Γ t₀) i j * (W i j - (∑ b, Γ t₀ i b * W i b) / ((∑ b, Γ t₀ i b) + ε))) t₀) ∧
-    (∀ i j, HasDerivAt (fun t => Ops.sinkhornCols ε (Γ t) i j)
+    (∀ i j, 0 < Ops.sinkhornCols ε (Γ t₀) i j ∧ HasDerivAt (fun t => Ops.sinkhornCols ε (Γ t) i j)
       (Ops.sinkhornCols ε (Γ t₀) i j * (W i j - (∑ a, Γ t₀ a j * W a j) / ((∑ a, Γ t₀ a j) + ε))) t₀) := by
-  constructor <;> intro i j
+  constructor <;> intro i j <;> refine ⟨?_, ?_⟩
+  · rw [Ops.sinkhornRows_apply]
+    exact div_pos (hX i j) (add_pos_of_pos_of_nonneg
+      (Finset.sum_pos (fun b _ => hX i b) ⟨j, Finset.mem_univ j⟩) hε)
   · simpa only [Ops.sinkhornRows_apply] using
       sinkhorn_step_derivative_identity_holds.1 n ε t₀ (fun t => Γ t i) (W i) j hε (hX i) (hΓ i)
+  · rw [Ops.sinkhornCols_apply]
+    exact div_pos (hX i j) (add_pos_of_pos_of_nonneg
+      (Finset.sum_pos (fun a _ => hX a j) ⟨i, Finset.mem_univ i⟩) hε)
   · simpa only [Ops.sinkhornCols_apply] using
       sinkhorn_step_derivative_identity_holds.1 n ε t₀ (fun t a => Γ t a j) (fun a => W a j) i hε
         (fun a => hX a j) (fun a => hΓ a j)

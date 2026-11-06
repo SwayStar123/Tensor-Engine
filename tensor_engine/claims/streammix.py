@@ -132,11 +132,9 @@ WEIGHTED_SUM_VJP = Claim(
 SINKHORN_STEP_DERIVATIVE = Claim(
     name="sinkhorn_step_derivative",
     used_by="the sinkhorn primitive's backward and change rules (derivative ~ v / n)",
-    statement=("One executed Sinkhorn normalisation step y_i = x_i / (sum_k x_k + eps) (positive x, eps >= 0, along a "
-               "column or a row), along any curve x(t) whose relative derivative is w, moves by dy_i = y_i (w_i - "
-               "sum_k x_k w_k / (sum_k x_k + eps)) (HasDerivAt): the relative change loses its x-weighted mean scaled "
-               "by s = sum_k x_k / (sum_k x_k + eps), and the next step sees that relative change, so steps chain; "
-               "eps = 0 gives dy_i = y_i (w_i - m), m = sum_k y_k w_k. "
+    statement=("One executed Sinkhorn step y_i = x_i / (sum_k x_k + eps) (positive x, eps >= 0, a row or a column) "
+               "along any curve with relative derivative w has dy_i = y_i (w_i - sum_k x_k w_k / (sum_k x_k + eps)) "
+               "(HasDerivAt); eps = 0 gives y_i (w_i - m), m = sum_k y_k w_k. "
                "For weights y_k >= 0 summing to 1 with y_k <= ymax, deterministically sum_i (w_i - m)^2 <= "
                "2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= ymax^2 2 (1 + n ymax) sum_i w_i^2 "
                "(m^2 <= sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). With entries ymax <= kappa^2 / n "

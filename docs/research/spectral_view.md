@@ -14,7 +14,7 @@ with C_ε(X)_ij = X_ij/(Σ_k X_kj + ε), R_ε(X)_ij = X_ij/(Σ_k X_ik + ε); out
 (`docs/papers/mhc.md` 9b). V := {u1ᵀ + 1vᵀ};
 Δ(W) := max_{i,k,j,l} |W_ij + W_kl − W_il − W_kj| (zero iff W ∈ V; Δ(W) ≤ 4‖W‖_∞).
 
-**S1 (proved; every n, K ≥ 1, ε ≥ 0).** For logits Z, Z′ with outputs M, M′ and W_0 := log(softmax Z′ + ε) −
+**S1 (proved; every n, K, ε ≥ 0).** For logits Z, Z′ with outputs M, M′ and W_0 := log(softmax Z′ + ε) −
 log(softmax Z + ε): log M′ − log M − W_0 ∈ V, hence Δ(log M′ − log M) = Δ(W_0), and Δ(W_0) = Δ(Z′ − Z) when ε = 0.
 *Proof.* log R_ε(X′) − log R_ε(X) = (log X′ − log X) − log((r′_i + ε)/(r_i + ε))1ᵀ, a row constant; C_ε adds a column
 constant; the softmax subtracts a row constant. Induct over the steps. ∎ The exp(4^{r+1}v) log-ratio bound of
@@ -74,10 +74,11 @@ E = e_{00} + e_{11} − e_{01} − e_{10} (Δ(E) = 4): n·max|dM| / ((e^{−4H}/
 `SINKHORN_STEP_DERIVATIVE` and the 4^{r+1} of `SINKHORN_EXECUTED` could be replaced for ε = 0 past S2's crossover once
 S2 is composed over rounds; the ε > 0 path keeps its current bounds until S3 or (H_osc) is proved.
 
-**Lean** (`Proofs/StreamMix.lean`, proved; none read by a rule yet): `sinkhorn_cross_ratio_invariant` (S1,
-M_ij M_kl A_il A_kj = M_il M_kj A_ij A_kl, every ε); `sinkhorn_eps_step_hasDerivAt` (an executed ε step along any
-curve with relative derivative W has relative derivative W − s ⊙ P-mean, so steps chain; `SINKHORN_STEP_DERIVATIVE`'s
-identity is its vector form); `sinkhorn_step_weighted_contraction` (S2′(a), rows and columns, X ≥ 0);
+**Lean** (`Proofs/StreamMix.lean`, proved; no rule reads them beyond `SINKHORN_STEP_DERIVATIVE`'s identity):
+`sinkhorn_cross_ratio_invariant` (S1 as log M − log A ∈ V: M_ij M_kl A_il A_kj = M_il M_kj A_ij A_kl, every K and ε;
+the two-input form follows by dividing); `sinkhorn_eps_step_hasDerivAt` (an executed ε step along a positive curve
+with relative derivative W is positive with relative derivative W − Σ X W/(Σ X + ε), the hypotheses of the next
+step; the claim identity is its vector form); `sinkhorn_step_weighted_contraction` (S2′(a), rows and columns, X ≥ 0);
 `sinkhorn_round_osc` (one round of S2's recursion for floored stochastic kernels), `sinkhorn_round_osc_invariant`
 (its round-to-round bound), `sinkhorn_round_kernels_executed` ((F) on executed ε = 0 states) and
 `sinkhorn_round_osc_executed` (the round on them). Open: composing the linearised steps into the recursion over all
