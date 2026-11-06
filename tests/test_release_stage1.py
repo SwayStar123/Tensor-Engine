@@ -333,13 +333,9 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
     assert code == int(not result["checks_passed"])
 
 
-@pytest.mark.parametrize("power, seeds", [(1.0, 3), pytest.param(0.3, 30, marks=pytest.mark.slow)])
-def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_with_width(tmp_path, power, seeds):
-    """The low side can fire on a measured run at llama's registered widths: the engine arm with its lr shrinking like
-    width^-power (Adam's update with it), fast or slowly, keeps every change row under the upper check, and fails the
-    low side on each: fast at 3 seeds, slowly at 30 (measured F 14.8 and 10.4 against 6.4). The slow one passes both
-    tied rows' third-order law at 3 and 10 seeds (measured F <= 3.8 against 6.8 at 10): the 10 seeds that detect a
-    pure n^-0.3 (`test_coord_mixed_low_side_fails_an_update_vanishing_with_width`) do not on this run."""
+def _vanishing_run(tmp_path, power, seeds):
+    """The engine arm at llama's registered widths with its lr shrinking like width^-power (Adam's update with it): its
+    change rows."""
     build = arms.build
 
     def vanishing(cfg, **options):
@@ -348,12 +344,32 @@ def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_with_width(tmp
             group["lr"] *= (cfg.mup_base_width / cfg.width) ** power
         return model, groups, info
 
-    code, result = _run_coord(tmp_path, ",".join(map(str, GATE_WIDTHS)), 2, seeds, ARMS=("engine",), build=vanishing,
-                              skip_conformance=True)    # rows only: the fits are the run's whole family
+    _, result = _run_coord(tmp_path, ",".join(map(str, GATE_WIDTHS)), 2, seeds, ARMS=("engine",), build=vanishing,
+                           skip_conformance=True)    # rows only: the fits are the run's whole family
     changes = [row for row in result["criteria"] if row["quantity"] == "delta"]
     assert changes and all(row["slope_holds"] and row["low_side"] for row in changes)
+    return changes
+
+
+def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_fast(tmp_path):
+    """The low side fires on a measured run: the engine arm with lr ~ width^-1 keeps every change row under the upper
+    check and fails the low side on each at 3 seeds."""
+    changes = _vanishing_run(tmp_path, 1.0, 3)
     assert all(not fit["passed"] for row in changes for fit in row["low_side"])
     assert not any(row["passed"] for row in changes)
+
+
+@pytest.mark.slow
+def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_slowly(tmp_path):
+    """lr ~ width^-0.3 at 30 seeds: the arm fails, through a change row whose lack-of-fit F exceeds the noncentral
+    quantile at its stated remainder bound (`coord.mix_remainder`; the logits', measured F 14.8 against 11.9); a row
+    that passes still shows the decay (F above the central quantile) within that bound, which hides it at this count
+    (the engine arm's derived count is 787 in the CPU pilot, PROTOCOL change log 2026-11-06, seed-count options)."""
+    changes = _vanishing_run(tmp_path, 0.3, 30)
+    fits = [fit for row in changes for fit in row["low_side"]]
+    assert any(not fit["passed"] and fit["F"] > fit["F_threshold"] for fit in fits)
+    for fit in fits:
+        assert fit["remainder"] > 0 and (not fit["passed"] or stats.f.isf(fit["level"], *fit["F_df"]) < fit["F"]), fit
 
 
 def test_coord_fails_an_undetermined_prediction(tmp_path):
