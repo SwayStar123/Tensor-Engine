@@ -100,11 +100,30 @@ def polar(g):
     import torch
     if not g.numel():
         return g.clone()
-    x = g.float() if torch.finfo(g.dtype).bits < 32 else g
+    x = _working(g)
     finite = x.isfinite().all()
     u, s, vh = torch.linalg.svd(torch.where(finite, x, torch.zeros_like(x)), full_matrices=False)
-    keep = s > s.max() * max(x.shape) * torch.finfo(x.dtype).eps
+    keep = s > _rank_tolerance(x, s)
     return torch.where(finite, (u * keep) @ vh, torch.full_like(x, math.nan)).to(g.dtype)
+
+
+def _working(g):
+    """``g`` in `polar`'s working precision: half precision runs in float32."""
+    import torch
+    return g.float() if torch.finfo(g.dtype).bits < 32 else g
+
+
+def _rank_tolerance(x, s):
+    """`polar`'s cut tau = max(m, n) u s_max, ``s`` the singular values of ``x`` (in its working precision u)."""
+    import torch
+    return s.max() * max(x.shape) * torch.finfo(x.dtype).eps
+
+
+def _rank_cut_violation(a, b) -> float:
+    """2 min(m, n) |tau_A - tau_B|, each tau `polar`'s own (`POLAR_MONOTONICITY`)."""
+    import torch
+    taus = [_rank_tolerance(x, torch.linalg.svd(x, full_matrices=False).S).item() for x in map(_working, (a, b))]
+    return 2 * min(a.shape) * abs(taus[0] - taus[1])
 
 
 QUINTIC_DECREASING_AT = Fraction(1, 160)            # p'(1/160) < 0 for the executed quintic p (exact arithmetic)
@@ -130,7 +149,8 @@ POLAR_MONOTONICITY = Monotonicity(True, Stated(
     "<P(A) - P(B), A - B>_F >= 0 in exact arithmetic and its mean response under any noise is "
     "positive semidefinite (positive definite under nondegenerate Gaussian noise: pro answer p9 Theorem 10, "
     "unverified). The executed rank cut (`polar`) is a subgradient of sum_i max(s_i - tau, 0) at the input's own tau, "
-    "so it violates monotonicity by at most 2 min(m, n) |tau_A - tau_B|, besides the SVD's rounding."))
+    "so it violates monotonicity by at most 2 min(m, n) |tau_A - tau_B|, besides the SVD's rounding."),
+    violation=_rank_cut_violation)
 
 
 def orthogonal_saturated_branch() -> Stated:
@@ -189,6 +209,16 @@ def _polar_first_step(law):
     return spectral_response(law, 0.0)        # every nonzero singular value to 1
 
 
+def _quintic_span_core(k, a, b, eps):
+    from .tp.updates import newton_schulz_core
+    return newton_schulz_core(k, a, b, eps)
+
+
+def _polar_span_core(k, a, b, eps):
+    from .tp.updates import polar_core
+    return polar_core(k, a, b, eps)
+
+
 @dataclass(frozen=True)
 class OrthogonaliserRules:
     """What one orthogonaliser declares; `Orthogonaliser` reads it."""
@@ -198,6 +228,7 @@ class OrthogonaliserRules:
     higher_chaos: tuple             # its tabulated normalised higher-chaos part h (`correlation_map`)
     first_step: Callable            # law -> its first step (`calculus.Transform.first_step`)
     record: Callable                # normalised seed -> its step's grade record (`grades`, `calculus.Transform.output`)
+    span_core: Callable             # (K, A, B, eps) -> K' with O(D K X^T) = D K' X^T, A = D^T D, B = X^T X (`tp.updates`)
     # the claims about the Lean `Ops.orthogonalise` (capture certificate, first-step coefficient certificates) are
     # about its op
     proved_op: bool
@@ -226,12 +257,12 @@ class Orthogonaliser(Choice):
 RULES = {
     Orthogonaliser.NEWTON_SCHULZ: OrthogonaliserRules(
         lambda g, eps: orthogonalise(g, eps=eps), newton_schulz_polynomial, QUINTIC_MONOTONICITY, ORTHOGONAL_HIGHER,
-        _quintic_first_step, _quintic_record, proved_op=True, linear_branch=True, eps_inert=False,
+        _quintic_first_step, _quintic_record, _quintic_span_core, proved_op=True, linear_branch=True, eps_inert=False,
         spectrum=lambda branch: orthogonal_saturated_branch() if branch == "polar" else ORTHOGONAL_LINEAR_BRANCH,
         flat_spectrum=True),
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
         lambda g, eps: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY, POLAR_HIGHER,
-        _polar_first_step, _polar_record, proved_op=False, linear_branch=False, eps_inert=True,
+        _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,
         spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False),
 }
 

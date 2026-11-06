@@ -92,8 +92,8 @@ polar: nuclear), χ = E ∇²N(R) is PD under a nondegenerate Gaussian R, since 
 
 | transform | output |
 |---|---|
-| Lion / sign, `Dual(sign / rows / columns)`, exact polar | derive (B/D)^1/2: bounded readout and PD χ checked; Gaussian innovations and the diffusion limit stated |
-| shipped quintic NS (Muon) | Undetermined unless isotropic innovations are stated (then χ = (E Σσ_i p(σ_i)/nm) I > 0 by equivariance and Stein; p(x)/x = 3.4445 − 4.775x² + 2.0315x⁴ > 0) or a `monotone` orthogonaliser is chosen; not a norm gradient, indefinite under anisotropic Σ (findings 2026-10-31) |
+| Lion / sign, `Dual(sign / rows / columns)`, exact polar | derive (B/D)^1/2: degree 0, declared monotone and a unit ball's LMO checked (χ PD from it); Gaussian innovations and the diffusion limit stated |
+| shipped quintic NS (Muon) | Undetermined, its non-monotonicity stated; under isotropic innovations χ = (E Σσ_i p(σ_i)/nm) I > 0 by equivariance and Stein (each step's p(x)/x = 3.4445 − 4.775x² + 2.0315x⁴ > 0), not built; the monotone option is `orthogonaliser="exact_polar"`. Not a norm gradient, indefinite under anisotropic Σ (findings 2026-10-31) |
 
 λ_min(Σ) > 0, Lipschitz G [(7.18)] stay stated. Cor. 7.1's K^-1/2 needs a clipped state, Theorem 7.3's K^-1/3 covers
 raw Gaussian momentum; both rate a fixed-force family (lr ∝ K^-1 at fixed B, batch undetermined) the engine lacks (A3).
@@ -140,14 +140,15 @@ drift-only rule; neither is the joint law, so the earlier per-class rules stand 
 - Formalise what the fixed-memory rules state: p16's nondegeneracy, the fast-state diffusion limit, polar PD (p9 Thm 10).
 - Quintic Muon under a stated isotropic innovation law (χ > 0 by equivariance and Stein; not built).
 - A declarable mixed clock (Lion β1 fixed, β2 slow): measured (B/D)^1/2, no memory class expresses it.
-- Filter signs that are non-monomial or set by the base betas, without betas (MARS at a1 = a2 < 1, or a fixed first
-  clock): refused.
+- Leading filter signs set by base betas that are not given (MARS-Lion at a1 = a2 < 1): refused between fixed and the
+  run; a fixed filter states a nonzero long-run covariance instead.
 - The regime below the weak force (A < σ D^-1/2): no nondegenerate joint limit (p16 (A)); per-class conventions stand.
 - Derive `below_damping_degree` / `noise_powers` from the grade records (still per-transform hooks).
 - SOAP's degenerate eigenbasis: stated (`DEGENERATE_EIGENBASIS`), not derived.
 - A Lean op and differential check for the SVD polar factor.
 - The exact polar has no certified capture and no first-step coefficient certificate.
 - The sign excess at a = 1/2, K0 = 512 (+0.06 along B against a 0.023 band): unexplained.
+- No calibrated measured check of the fixed-memory certificate rules (A10's null is uncalibrated) or of exact-polar Muon.
 - Typed claims (exact / bounded / conditional / UNKNOWN).
 - Linear vs clock-kept rendering: linear keeps heavy ball's absorbed gain but leaves (0, 1) at large f; the power form
   never leaves it but drifts the gain.

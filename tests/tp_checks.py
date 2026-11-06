@@ -305,7 +305,6 @@ def record_muon(monkeypatch) -> MuonRecord:
             return out
         return spied
     monkeypatch.setattr(updates, "newton_schulz_core", spied_core)
-    monkeypatch.setitem(updates.SPAN_CORES, newton_schulz.Orthogonaliser.NEWTON_SCHULZ, spied_core)
     monkeypatch.setattr(newton_schulz, "orthogonalise", spied_dense)
     monkeypatch.setattr(LimitModel, "step", spied_step)
     monkeypatch.setattr(finite, "finite_trace", spied_trace)
