@@ -79,6 +79,9 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 82 | verify and land Codex's Sinkhorn lemmas (cross-ratio, ε-step derivative, round oscillation, weighted contraction) |
 | 83 | formalise Sinkhorn's column sensitivity (S5b, S3, H_osc) on the executed op |
 | 84 | calibrated paired verdicts for the release claims (replace the range rule) |
+| 85 | moonshots lead 2 (local, Codex-backed): formalise p18 / p20–p22, find the next theory gaps |
+| 86 | routing flips and the router's zero gradient in the MoE rules (p22) |
+| 87 | mHC depth behaviour in the engine: leakage, consensus, depth exponents (p21) |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
