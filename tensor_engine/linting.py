@@ -137,7 +137,7 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
 
 def _residue(name, graph, optimizer, rules, geometry) -> str:
     """What a cancellation's rounding residue in ``name``'s gradient becomes under ``optimizer``'s update."""
-    if name not in rules:
+    if name not in rules or rules[name].lr is None:
         return "nothing: the parameter has no update rule (not trained)"
     if optimizer.gradient_linear(graph.params[name], geometry[name]):
         return "a ~u lr step under this optimizer"

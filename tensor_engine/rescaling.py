@@ -295,12 +295,13 @@ def _report(derivation, optimizer, fixed: dict[str, Mono], derived: dict[str, Mo
 
 def _regime(derivation) -> dict[str, set]:
     """What the derivation reports beyond its scales: the reads vanishing on some ray (`Derivation.regimes`), its
-    issues and eps notes, the tensors that do not learn and the desiderata conflicts' rays."""
+    issues, eps crossovers (`Derivation.eps_crossovers`) and own-row notes, the tensors that do not learn and the
+    desiderata conflicts' rays."""
     return {"vanishing reads": {(read.op, read.tensor, read.what, read.ratio)
                                 for read, ray in derivation.regimes().items() if ray not in (None, "unknown")},
             # a typed issue by its type and parameters (its text carries exponents a rescaling moves); others by text
             "issues": {(type(i), i.params) if isinstance(i, ParamIssue) else i for i in derivation.issues},
-            "eps notes": set(derivation.assumed),
+            "eps crossovers": derivation.eps_crossovers(), "own-row notes": set(derivation.assumed),
             "lazy tensors": set(derivation.lazy()), "desiderata conflicts": set(derivation.desiderata_conflicts)}
 
 

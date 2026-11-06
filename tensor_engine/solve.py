@@ -249,7 +249,7 @@ class Build:
 class ParamResult:
     param: Param
     sigma: Mono | None   # effective weight entries at init (None: zero init)
-    mu: Mono | None      # effective weight entry change per step (None: frozen, `Param.trainable`)
+    mu: Mono | None      # effective weight entry change per step (None: frozen or `onset.untrained`)
     grad_out: Mono | None    # loss-gradient scale of the op's output (None: none reaches it, `onset.untrained`)
     activation: Mono     # activation multiplying the parameter in its gradient
     geometry: ParamGeometry   # its operator geometry (`param_geometry`), which an optimizer assignment reads
@@ -2256,7 +2256,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         for name, r in d.params.items():
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
-                if r.param.trainable and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
+                if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
                     read = d.param_stated.get(name, ()) + init_regimes.get(name, ())
                     d.param_stated[name] = tuple(dict.fromkeys(read))
     from .onset import cancelled, onset, untrained
@@ -4119,7 +4119,8 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                               "(`copies`): its rule is the copies-broken reading")
         s = scales[name]
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
-        params[name] = (ParamResult(param, s.sigma, None, None, ONE, geometry[name], structure) if name in held
+        frozen = name in held or (not param.trainable and name not in param_grads)    # held, or read only detached
+        params[name] = (ParamResult(param, s.sigma, None, None, ONE, geometry[name], structure) if frozen
                         else ParamResult(param, s.sigma, s.mu, param_grads[name], ONE, geometry[name], structure))
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)

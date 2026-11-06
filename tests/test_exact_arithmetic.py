@@ -12,7 +12,7 @@ import pytest
 import torch
 
 from experiments.precision_emulation import FORMAT_OF
-from experiments.exact_arithmetic import (SIZES, U, derived, first_block_ratios, kernel_case, key_bias_step,
+from experiments.exact_arithmetic import (SIZES, U, derived, first_block_step, kernel_case, key_bias_step,
                                           shuffled_matmul, stochastic_round)
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAM, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
@@ -20,13 +20,14 @@ from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES, ZERO_PRODUCTS
 from tensor_engine.calculus import ManifoldStep, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
-from tensor_engine.onset import DegenerateInit, cancelled, onset
+from tensor_engine.onset import DegenerateInit, cancelled, first_block_null, onset, untrained
 from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.torch_precond import KINDS
 from tools.desiderata_scan import MODEL_ZOO
+from tests.test_liveness import FUSED, fused_attention_graph
 
 EIGH = ("shampoo", "soap")      # their eigendecompositions have no CPU bf16 / fp16 kernel
 DIVIDES = tuple(k for k in KINDS if k not in ("sgd", "lion", "mars_lion"))   # divide by (a quantity that is 0) + eps
@@ -144,26 +145,32 @@ def test_zero_products_are_stated_on_no_zoo_parameter_without_a_delayed_first_up
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_a_cancelled_gradient_is_a_rounding_residue_that_adam_makes_a_full_step(seed):
-    """The key bias of gpt (softmax shift invariance): onset says it never moves, but its executed gradient is a rounding
-    residue (relative to a live bias's, ~u in fp32 and in fp64: it scales with the format), and Adam with eps below the
-    residue, or Lion, moves it by a step the size of the live bias's; eps above the residue keeps it still."""
-    assert {"b_k0", "b_k1"} <= cancelled(gpt(2)) and onset(gpt(2)).update["b_k0"] is None
-    grad32, step32 = key_bias_step(torch.float32, seed, 1e-30, ADAM)
-    grad64, _ = key_bias_step(torch.float64, seed, 1e-30, ADAM)
-    assert 0 < grad32 < 2 ** 8 * U[torch.float32] and 0 < grad64 < 2 ** 8 * U[torch.float64]
-    assert step32 > 0.5
-    assert key_bias_step(torch.float32, seed, 1e-30, LION)[1] == pytest.approx(1, rel=1e-3)
-    assert key_bias_step(torch.float32, seed, 1e-3, ADAM)[1] < 1e-3
+    """mHC's first-block gates (`first_block_null`, a cancellation at identical copies, yet stepped): zero there in
+    exact arithmetic, their executed gradients are nonzero residues, at most ~u of a live gate's in fp32 (in fp64 orders
+    of magnitude smaller, down to the part the norm's eps leaves: the invariance is exact only up to it), and Adam with
+    eps below the residue, or Lion, moves them by a step the size of the live gate's; eps above the residue keeps them
+    still."""
+    graph = derived("mhc", ADAM)[0]
+    assert {"W_pre", "W_res"} <= first_block_null(graph) and not {"W_pre", "W_res"} & untrained(graph)
+    grad32, step32 = first_block_step(torch.float32, seed, 1e-30, ADAM)
+    grad64, _ = first_block_step(torch.float64, seed, 1e-30, ADAM)
+    assert all(0 < r < 2 ** 8 * U[torch.float32] for r in grad32.values())
+    assert all(grad64[name] < 2 ** -10 * grad32[name] for name in grad32)
+    assert all(r > 0.5 for r in step32.values())
+    assert first_block_step(torch.float32, seed, 1e-30, LION)[1] == pytest.approx({"W_pre": 1, "W_res": 1}, rel=1e-3)
+    assert all(r < 1e-3 for r in first_block_step(torch.float32, seed, 1e-3, ADAM)[1].values())
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_first_block_nulls_are_rounding_residues_too(seed):
-    """mHC's first-block gates (`first_block_null`, a cancellation at identical copies): executed in fp32 their
-    gradients are nonzero residues, at most ~u of a live gate's; in fp64 they shrink by orders of magnitude, down to the
-    part the norm's eps leaves (the invariance is exact only up to it)."""
-    fp32, fp64 = (first_block_ratios(dtype, seed) for dtype in (torch.float32, torch.float64))
-    assert all(0 < r < 2 ** 8 * U[torch.float32] for r in fp32.values())
-    assert all(fp64[name] < 2 ** -10 * fp32[name] for name in fp32)
+def test_an_untrained_cancelled_gradient_is_a_residue_the_shipped_optimizer_never_steps(seed):
+    """The key bias of gpt (softmax shift invariance at every block: `untrained`): its executed gradient is a rounding
+    residue (relative to a live bias's, ~u in fp32 and in fp64: it scales with the format), and the engine's rules give
+    it no update, so even Adam with eps below the residue, or Lion, leaves it exactly at its init."""
+    assert {"b_k0", "b_k1"} <= cancelled(gpt(2)) & untrained(gpt(2)) and onset(gpt(2)).update["b_k0"] is None
+    grad32, step32 = key_bias_step(torch.float32, seed, 1e-30, ADAM)
+    grad64, _ = key_bias_step(torch.float64, seed, 1e-30, ADAM)
+    assert 0 < grad32 < 2 ** 8 * U[torch.float32] and 0 < grad64 < 2 ** 8 * U[torch.float64]
+    assert step32 == 0 and key_bias_step(torch.float32, seed, 1e-30, LION)[1] == 0
 
 
 # ----- (c) copies ---------------------------------------------------------------------------------------------------
@@ -242,11 +249,14 @@ def _attention(rotated: bool) -> Graph:
 
 
 def test_exact_arithmetic_is_stated_exactly_where_a_result_rests_on_it():
-    """Cancellation: the graph and the cancelled parameters' rules state it; copies computed from copies: the graph.
-    A rotated key bias, an MLP and a zero-init deadlock-free readout (class (a): no assumption) state neither."""
-    d = derive_for(_attention(rotated=False), ADAM)
-    assert EXACT_CANCELLATION in d.stated and EXACT_COPIES not in d.stated
-    assert EXACT_CANCELLATION in d.param_stated["b_k"] and EXACT_CANCELLATION not in d.param_stated["W_k"]
+    """Cancellation: the graph and the stepped cancelled parameters' rules state it; copies computed from copies: the
+    graph. A key bias (invariant at every block: untrained, held at its init with no update for a residue to drive), a
+    rotated one, an MLP and a zero-init deadlock-free readout (class (a): no assumption) state neither."""
+    unrotated = _attention(rotated=False)
+    assert untrained(unrotated) == {"b_k"}
+    d = derive_for(unrotated, ADAM)
+    assert "parameter b_k gets an identically zero gradient: held at its init (no step)" in d.issues
+    assert d.params["b_k"].mu is None and d.params["b_k"].grad is None
     d = derive_for(conformance_graph(eps=0.0), ADAM)
     assert EXACT_CANCELLATION in d.stated and EXACT_COPIES in d.stated
     assert all(EXACT_CANCELLATION in d.param_stated[p] for p in ("W_pre", "S_pre", "W_res", "S_res"))
@@ -256,7 +266,7 @@ def test_exact_arithmetic_is_stated_exactly_where_a_result_rests_on_it():
                                                   zero_readout.dim("hidden", width=1), "first"), "relu")
     zero_readout.loss(zero_readout.linear(hidden, zero_readout.dim("out"), "last", zero_init=True))
     assert onset(zero_readout).update["first"] == 2
-    for graph in (_attention(rotated=True), mlp(), zero_readout):
+    for graph in (unrotated, _attention(rotated=True), mlp(), zero_readout):
         d = derive_for(graph, ADAM)
         assert EXACT_CANCELLATION not in d.stated and EXACT_COPIES not in d.stated
         assert not any(EXACT_CANCELLATION in stated for stated in d.param_stated.values())
@@ -276,20 +286,28 @@ def test_a_gradient_linear_update_does_not_state_the_cancellation():
 def test_a_linear_filter_under_a_division_is_not_gradient_linear():
     """AdEMAMix's two-EMA numerator is linear in the gradients but is divided by sqrt(v) + eps (Adam's), so a residue
     ~u still moves a parameter a full step: the cancellation is stated, as under Adam (`AdEMAMix.linear` stays False)."""
-    d = derive_for(_attention(rotated=False), ADEMAMIX)
-    assert EXACT_CANCELLATION in d.stated and EXACT_CANCELLATION in d.param_stated["b_k"]
+    d = derive_for(conformance_graph(eps=0.0), ADEMAMIX)
+    assert EXACT_CANCELLATION in d.stated and all(EXACT_CANCELLATION in d.param_stated[p] for p in ("W_pre", "W_res"))
     assert not AdEMAMix().linear and not AdEMAMix().inner.linear
 
 
-def _dead_scaling(optimizer):
-    (dead,) = [f for f in lint(_attention(rotated=False), optimizer, sizes={"d_model": 16}) if f.kind == "dead"]
-    assert dead.params == ("b_k",) and dead.scaling.startswith("zero in exact arithmetic only (a cancellation)")
+def _dead_scaling(optimizer, graph=None, sizes=FUSED):
+    """The dead finding's scaling of the cancelled key slice of a fused query / key / value bias (stepped: its other
+    slices are live), or of ``graph``'s one dead parameter."""
+    name = "b_qkv" if graph is None else "b_k"
+    found = lint(fused_attention_graph() if graph is None else graph, optimizer, sizes=sizes)
+    (dead,) = [f for f in found if f.kind == "dead"]
+    assert dead.params == (name,) and dead.scaling.startswith("zero in exact arithmetic only (a cancellation)")
     return dead.scaling
 
 
 def test_lint_states_the_residues_step_by_the_update_it_goes_through():
     """Gradient-linear: ~u lr. Undamped scale-invariant (Lion): a full-size step. Adam, whose eps tracks the gradient:
-    ~lr residue / eps, full-size only where eps is below the residue (~u times the terms), so not claimed outright."""
+    ~lr residue / eps, full-size only where eps is below the residue (~u times the terms), so not claimed outright. An
+    untrained parameter (a key bias invariant at every block) has no update: under every optimizer, nothing."""
+    for optimizer in (SGD, LION, ADAM):
+        assert _dead_scaling(optimizer, _attention(rotated=False), {"d_model": 16}).endswith(
+            "which the update turns into nothing: the parameter has no update rule (not trained)")
     assert "~u lr" in _dead_scaling(SGD) and "full-size" not in _dead_scaling(SGD)
     assert "a full-size step (`exact cancellation`" in _dead_scaling(LION)
     adam = _dead_scaling(ADAM)
