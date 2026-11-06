@@ -3,26 +3,28 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-06 — mHC depth exponents match p21 except the mixer's leverage, now undetermined; the leak is ~ε per block
+## 2026-11-06 — mHC depth exponents match p21 except the mixer's leverage, an unattained bound; the leak is ~ε per block
 
 gpt-6-pro p21 (unverified; task 85 formalises Lemma 1 / Theorem 7) against the engine on the mHC conformance graph and
 the DeepSeek-V4 replica (reduced):
 - **Writes:** L^-1, coherent = p21's coherent row. A fixed L^-1/2 multiplier moves the other L^-1/2 into `W_down`: the
   engine never enters p21's γ = ½ regime (its α = O(L^-1/2) is sufficient only, Lemma 18).
 - **Gate α, mixer projection, bias:** the rules (init and Adam / Muon lr L^0, SGD lr L) agree with p21 Lemma 15 in R1
-  (s = a + γ = 1; SGD at ε > 0 had dropped to L^0, entry below), but for mixing-only parameters they rest on an
-  unattained bound (next item).
+  (s = a + γ = 1; SGD at ε > 0 had dropped to L^0, entry below); for mixing-only parameters SGD's lr and the
+  epsilon read an upper-bound gradient (next item).
 - **Leak:** L·ε/n ≪ 1 is only necessary (p21 Lemma 1, n/(n+ε), K ≥ 2; the Lean bound 1 − ε/(n(1+nε)+ε) holds for every K,
   and K = 1 exceeds n/(n+ε)). The proved sufficient condition is 4e^(8H)·L·ε ≤ η (column-sum floor m ≥ 1/(4e^(8H)));
   near a doubly stochastic mixing m ~ 1, each block keeps ~1 − ε (Lemma 4, exact at symmetric logits): L·ε ≪ 1.
 - **The mixer's Θ(1) leverage bound is not attained.** One Adam step of the mixer alone (`W_res`, `S_res`) moves the output
   with slope −0.86 ± 0.09 (SE, 3 seeds) in L = 4..32, t = −9.3 against the engine's 0 (a proved bound, the sums'
-  change summed over depth, on which the lr rule relied); branch only +0.03 ± 0.03, all +0.003 ± 0.03. The gap from Sinkhorn's entry floor is
+  change summed over depth); branch only +0.03 ± 0.03, all +0.003 ± 0.03. The gap from Sinkhorn's entry floor is
   depth-independent (`MixingBound.gap`), so the disagreement contracts (R1); the mixer reaches the consensus only
   through the column ε-defect (εL fixed) and the rows' Sinkhorn defect (C ρ^(K−1), unproved), both Θ(1) in exponent
-  with constants the theory does not bound. Parameters whose every path to the loss enters a stream mixing
-  (`alpha_res`, `base_res` on V4; not `fn`, which feeds the gates) are now `NotDerived`: their depth transfer is undetermined.
-  The release arms report these and keep the engine's rule (its bound); other issues still stop a run.
+  with constants the theory does not bound. Parameters whose every path to the loss enters a Sinkhorn (`alpha_res`,
+  `base_res` on V4; not `fn`, which feeds the gates) already have an upper-bound gradient
+  (`SINKHORN_STEP_DERIVATIVE.unattained`, `bounds`): the coefficients reading it (SGD's lr, Adam / Muon ε) are bounds;
+  Adam / Muon lr are pinned by the logits' bounded change. Marking the mixing's depth-summed change terms unattained
+  changes no rule (counterfactual: only the stream op joins `exempt`), as the stream's change is already partial.
 - **b = 0:** the disagreement after a block is 1.08× that block's write deviation at d = 32, not 1: the init logits
   (W_res, n^-1/2) are not small there. Width sweep (L = 8): the executed contraction r = 0.36 / 0.20 / 0.11 at
   d = 32 / 128 / 512, slope −0.41 ± 0.02 against the logits' −0.50 (t = 3.7; logits' RMS −0.498 ± 0.009): a

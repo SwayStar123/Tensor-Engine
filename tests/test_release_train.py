@@ -32,9 +32,7 @@ from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _load, _save, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, derive_for, lint, trace
-from tensor_engine.assumptions import NotDerived
 from tensor_engine.exponents import Mono
-from tests.mhc_shared import mixing_only_params
 
 
 TINY_DIMS = {
@@ -485,7 +483,7 @@ def test_release_dims_trace_derives_and_sparse_execution_matches():
         axes={"width": [256, 512], "depth": [1, 2], "experts": [4, 8]},
     )
     derivation = derive_for(traced.graph, ADAM)
-    _assert_only_mixing_issues(traced.graph, derivation)
+    assert derivation.issues == []
     model = DeepSeekV41(256, 1, 4, vocab=512, dims=dims, sparse_moe=True)
     assert_sparse_matches_dense(model)
 
@@ -1101,15 +1099,12 @@ def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatc
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     """Lint finds only rescaling gauges, each restored by the arm's positive weight decay on every parameter it names,
-    starved groups, whose exposure the rules carry (`training=`), and mHC's mixing-only parameters, undetermined
-    (`HyperResidual.issues`); nothing dead, lazy or vanishing."""
+    and starved groups, whose exposure the rules carry (`training=`); nothing dead, lazy, vanishing or undetermined."""
     cfg, _ = _tiny_config(tmp_path, f"lint-{arch}", arch)
     traced, derivation, rules = arms._engine(cfg)
     findings = lint(traced, ADAM, training=arms.engine_training(traced), derivation=derivation)
     # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
-    assert {finding.kind for finding in findings} <= {"gauge", "starved", "undetermined"}, "\n".join(map(str, findings))
-    mixing_only = mixing_only_params(traced.graph)
-    assert sorted(finding.params for finding in findings if finding.kind == "undetermined") == sorted(mixing_only)
+    assert {finding.kind for finding in findings} <= {"gauge", "starved"}, "\n".join(map(str, findings))
     _, groups, _ = arms.build(cfg)
     decays = {}    # every torch group of an engine parameter: one zero-decay group would leave the gauge free
     for group in groups:
@@ -1117,15 +1112,9 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     for finding in findings:
         if finding.kind == "gauge":
             assert all(min(decays[name]) > 0 for name in finding.params), finding
-        elif finding.kind == "starved":
+        else:
             assert all(rules[name].exposure.scale != Mono() for name in finding.params), finding
-    _assert_only_mixing_issues(traced.graph, derivation)
-
-
-def _assert_only_mixing_issues(graph, derivation):
-    """The derivation's issues are exactly mHC's mixing-only NotDerived (none for a graph without mHC)."""
-    expected = mixing_only_params(graph)
-    assert [(type(issue), issue.params) for issue in derivation.issues] == [(NotDerived, p) for p in expected]
+    assert derivation.issues == []
 
 
 @pytest.mark.parametrize("tamper", ["not_plain", "ungrouped"])

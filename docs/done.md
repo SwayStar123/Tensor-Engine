@@ -1,7 +1,7 @@
 # Done
 - **mHC depth against p21 (task 87, 2026-11-06).** Writes L^-1 and the gate / mixer / bias rules agree with p21 (SGD L
-  after the ε > 0 logit-gradient fix); mixing-only parameters `NotDerived` (Θ(1) bound unattained, measured ~L^-0.86);
-  Sinkhorn leakage (4e^(8H)·L·ε ≤ η) and stream consensus stated from the derived mixing gap.
+  after the ε > 0 logit-gradient fix); mixing-only parameters' gradient an upper bound (Θ(1) leverage unattained, measured ~L^-0.86);
+  Sinkhorn leakage (4e^(8H)·L·ε ≤ η) and stream consensus stated.
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
   hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
   the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations

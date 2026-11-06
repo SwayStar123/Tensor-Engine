@@ -316,7 +316,7 @@ class DeltaRule(Primitive):
     rule_set = rulelang.RuleSet("delta_rule", forward=FORWARD, delta=DELTA, backward=Each(GRADIENT))
     claims = rule_set.claims()
 
-    def issues(self, op, graph):
+    def issues(self, op):
         memory = op.attrs["memory"]
         if "decay" not in op.attrs["slots"] or memory.le(ONE):
             return ()

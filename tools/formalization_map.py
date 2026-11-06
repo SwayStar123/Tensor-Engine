@@ -428,10 +428,12 @@ ASSUMPTION_DISPOSITIONS = {
                                         "iteration count"),
     "fixed Sinkhorn iteration count": ("reading under bounded sinkhorn logits — at fixed K the copies' "
                                        "source-constant logit cotangent is eps times a 4^K-type constant "
-                                       "(`claims.SINKHORN_EXECUTED`); K fixed along every axis is the assumption"),
+                                       "(`claims.SINKHORN_EXECUTED`); K fixed along every axis is the assumption; "
+                                       "the executed contraction rho^(K-1) is unproved"),
     "Sinkhorn leakage over depth": ("conditional transfer regime — per-block consensus retention from "
                                     "`claims.SINKHORN_EXECUTED`'s column-sum bound; the K >= 2 cap n/(n+eps) "
-                                    "follows from its eps/(T+eps) defect floor with T < n after a row step"),
+                                    "follows from its eps/(T+eps) defect floor with T < n after a row step; exact "
+                                    "for a copy-constant stream, leading order with disagreement"),
     "uniform init mixing": ("conditional modelling assumption, not proved — the vanishing-logit mixing s J is "
                             "gpt-6-pro p21 Lemma 4 (tested numerically on the executed op)"),
     "stream consensus": ("conditional modelling assumption — the bounded gap's geometric memory is "

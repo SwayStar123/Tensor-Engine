@@ -84,9 +84,9 @@ growth is declared
 
 mHC's depth rules agree with gpt-6-pro p21 (writes L^-1; gates, mixer, bias L^0 Adam, L SGD), but the Sinkhorn mixing
 contracts the streams' disagreement (gap bounded below), so parameters whose every path to the loss enters it reach
-the output only through its sums' defects: their Θ(1) leverage bound is not attained (measured ~L^-0.86) and their
-depth transfer is `NotDerived`. The Sinkhorn leak is ~ε per block near double stochasticity (proved: loss ≤ 4e^(8H)·L·ε)
-([findings_log](findings_log.md#2026-11-06--mhc-depth-exponents-match-p21-except-the-mixers-leverage-now-undetermined-the-leak-is-ε-per-block)).
+the output only through its sums' defects: their Θ(1) leverage bound is not attained (measured ~L^-0.86); their
+gradient is reported an upper bound, so SGD's lr and the ε are bounds while Adam / Muon lr stay pinned. The Sinkhorn leak is ~ε per block near double stochasticity (proved: loss ≤ 4e^(8H)·L·ε)
+([findings_log](findings_log.md#2026-11-06--mhc-depth-exponents-match-p21-except-the-mixers-leverage-an-unattained-bound-the-leak-is-ε-per-block)).
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
 masks without a derivable visibility law reject (todo P0.7.6 item 5). First-step constants read the visible-key matrix
@@ -488,7 +488,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [mHC depth exponents match p21 except the mixer's leverage, now undetermined; the leak is ~ε per block](findings_log.md#2026-11-06--mhc-depth-exponents-match-p21-except-the-mixers-leverage-now-undetermined-the-leak-is-ε-per-block)
+- [mHC depth exponents match p21 except the mixer's leverage, an unattained bound; the leak is ~ε per block](findings_log.md#2026-11-06--mhc-depth-exponents-match-p21-except-the-mixers-leverage-an-unattained-bound-the-leak-is-ε-per-block)
 - [A depth-transferred Sinkhorn epsilon reads as exact column sums](findings_log.md#2026-11-06--a-depth-transferred-sinkhorn-epsilon-reads-as-exact-column-sums)
 - [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)
