@@ -600,7 +600,10 @@ def _laid_out(w: _Writer, h: _V, out: _D, ctx) -> _V:
 
 
 def _position_mean(w: _Writer, h: _V, D: _D, ctx) -> None:
-    mean = w("position_reduce", _laid_out(w, h, D, ctx), w.name("mean"), keepdim=True)
+    laid = _laid_out(w, h, D, ctx)
+    if w.p(0.5):        # a prefix sum or product over the fixed positions
+        laid = w("scan", laid, w.name("prefix"), w.rng.choice(("sum", "prod")), 1)
+    mean = w("position_reduce", laid, w.name("mean"), keepdim=True)
     w("loss", w("linear", mean, w.dim("classes", 8), w.name("W_out")))
 
 
