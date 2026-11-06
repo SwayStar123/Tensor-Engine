@@ -17,7 +17,7 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 
 from .cached import cache
-from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite
+from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite, series_at
 from tensor_engine.model_zoo.models import dropout_mlp
 from .tp_models import lerp_offset, shared_kv_attention
 
@@ -831,34 +831,76 @@ def test_feature_softmax_limit(normalize, optimizer):
     assert trained and all(large < small for small, large in errors), errors
 
 
-@pytest.mark.parametrize("operation", ["mean", "sum"])
-def test_feature_reduce_limit(operation):
-    from tensor_engine import Graph
+def _feature_reduce_graph(act):
+    g = Graph()
+    width, one, out = g.dim("width", width=1), g.dim("one", base_size=1), g.dim("out")
+    hidden = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    if act is not None:
+        hidden = g.act(hidden, act, "act")
+    for operation in ("mean", "sum"):
+        reduced = g.feature_reduce(hidden, width, one, operation, operation, (2,), True)
+        g.loss(g.linear(reduced, out, f"W_{operation}"))
+    return g
+
+
+@pytest.mark.parametrize("act", [None, "relu"], ids=["centred", "non-centred"])
+def test_feature_reduce_limit(act):
+    """A mean and a sum over the growing width of a centred input (a CLT sum: its LLN limit is exactly zero, kept as its
+    fluctuation) and of a non-centred one (an LLN sum): the limit's leading order is the engine's and its values match
+    finite width at both ratios (one of them the particle count, where a missing count factor cancels)."""
+    from tensor_engine.tp.program import LimitModel
+
+    g = _feature_reduce_graph(act)
+    tokens, targets, inputs = data(positions=3, dense=8)
+    base = {"in": 16, "width": 16, "one": 1, "out": 8}
+    d = derive_for(g, SGD, init_independent_of=("depth",))
+    values = LimitModel(g, d, parameterize(d, SGD), SGD, base, virtual=32).forward(tokens, inputs=inputs)
+    assert {name: values[(name, 0)].value.lead for name in ("mean", "sum")} == {
+        name: d.forward[name].get("width") for name in ("mean", "sum")}
+    cmp = limit_vs_finite(g, SGD, base, tokens, targets, 1, inputs=inputs, derivation=d, limit_seeds=8,
+                          finite_seeds=16)
+    for ratio in cmp.ratios:
+        assert_matches(cmp, ratio, names=["mean", "sum"], at_least=2 if act is None else 4)
+
+
+def test_feature_reduce_gradient_copies_the_true_sums():
+    """The input's gradient in the limit is the mean's gradient over n = base r plus the sum's, copied along width."""
+    from tensor_engine.tp.program import LimitModel
+
+    g = _feature_reduce_graph(None)
+    tokens, targets, inputs = data(positions=3, dense=8)
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD, {"in": 16, "width": 4, "one": 1, "out": 8}, virtual=4)
+    values = model.forward(tokens, inputs=inputs)
+    model.backward(targets)
+    hidden, mean, total = (values[(name, 0)] for name in ("W_in", "mean", "sum"))
+    for r in (1.0, 8.0):
+        expected = (series_at(mean.grad, r) / (4 * r) + series_at(total.grad, r)).expand(hidden.shape)
+        torch.testing.assert_close(series_at(hidden.grad, r), expected)
+
+
+def test_feature_reduce_carries_a_zero_limit_input_fluctuation_as_an_independent_sum():
+    """Without fluctuations in the series, a mean over the fixed logits of a muP readout (zero LLN limit) carries their
+    recorded fluctuation as a mean of independent coordinates: the order and RMS (over seeds) the full limit gives it."""
     from tensor_engine.tp.program import LimitModel
 
     g = Graph()
-    width, one = g.dim("width", width=1), g.dim("one", base_size=1)
-    source = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
-    reduced = g.feature_reduce(source, width, one, operation, operation, (2,), True)
-    g.loss(g.linear(reduced, g.dim("out"), "W_out"))
-    derivation = derive_for(g, SGD)
-    model = LimitModel(g, derivation, parameterize(derivation, SGD), SGD,
-                       {"in": 4, "width": 4, "one": 1, "out": 3}, virtual=4, sample=16, seed=0)
-    tokens = torch.zeros(2, 3, dtype=torch.long)
-    inputs = {"x": torch.randn(2, 3, 4, generator=torch.Generator().manual_seed(0))}
-    values = model.forward(tokens, inputs=inputs)
-    actual, expected = values[(operation, 0)], values[("W_in", 0)]
-    assert actual.shape == (2, 3, 1)
-    factor = model.factor(reduced.producer)
-    assert (factor.coef, factor.exp) == (1.0, -1.0 if operation == "mean" else 0.0)
-    for exponent, term in expected.value.terms.items():
-        reduced_value = getattr(term.coef, operation)(-1, keepdim=True)
-        torch.testing.assert_close(actual.value.coef(exponent), reduced_value)
-    model.backward(tokens)
-    assert expected.grad is not None
-    for exponent, term in actual.grad.terms.items():
-        scale = expected.shape[-1] if operation == "mean" else 1
-        torch.testing.assert_close(expected.grad.coef(exponent), term.coef.expand(expected.shape) / scale)
+    width = g.dim("width", width=1)
+    logits = g.linear(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), g.dim("out"), "W_out")
+    g.loss(g.feature_reduce(logits, logits.dims[0], g.dim("one", base_size=1), "mean", "mean", (2,), True))
+    tokens, _, inputs = data(positions=3, dense=8)
+    d = derive_for(g, SGD)
+
+    def model(fluctuations, seed=0):
+        return LimitModel(g, d, parameterize(d, SGD), SGD, {"in": 16, "width": 16, "out": 8, "one": 1}, virtual=32,
+                          seed=seed, fluctuations=fluctuations)
+    carried = model(False)
+    assert carried.forward(tokens, inputs=inputs)[("mean", 0)].value.is_zero
+    exponent, coef = carried.fluctuations["mean@0"]
+    full = [model(True, seed).forward(tokens, inputs=inputs)[("mean", 0)].value for seed in range(8)]
+    assert {value.lead for value in full} == {exponent}
+    rms = (sum(value.rms()[exponent] ** 2 for value in full) / len(full)) ** 0.5
+    assert coef == pytest.approx(rms, rel=0.2)
 
 
 @pytest.mark.parametrize("axis", [0, 1])

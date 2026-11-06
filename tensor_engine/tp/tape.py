@@ -397,6 +397,23 @@ class Tape:
             return [self._summed_map(g, lambda c: back(c)[0], sums, x.name)]
         return self.record(node, [x], vjp)
 
+    def reduce(self, x: Node, fn, axes: tuple, over: tuple, name: str = "") -> Node:
+        """``fn``, a sum of x's particles over ``over`` (and fixed dims), as the true sum over the coordinates: the moment of
+        x against the constant 1 (`bilinear`: a law of large numbers, or exactly zero and kept as its CLT fluctuation when
+        odd under a source along ``over``). Its gradient copies g along the summed dims."""
+        coef, power = self.layout.sum_factor(over)
+        fluctuation = (sum_power(power, zero_mean=True), math.sqrt(coef)) if power and self.fluctuations else None
+        value = series_bilinear(lambda a, _: fn(a), x.value, Series.of(torch.ones((), dtype=self.dtype)),
+                                shift=sum_power(power, zero_mean=False), rescale=coef, moment=power > 0,
+                                fluctuation=fluctuation, along=lambda p: self.layout.along(p, over),
+                                collapse=lambda p: self.layout.collapsed(p, axes))
+        node = Node(value, axes, tuple(fn(x.zeros(self.dtype)).shape), name)
+
+        def vjp(g: Series):
+            back = _linear_vjp(fn, x.zeros(self.dtype))
+            return [g.map(lambda c: back(c)[0])]
+        return self.record(node, [x], vjp)
+
     def detach(self, x: Node, name: str = "") -> Node:
         """The same value with no gradient flowing back through it (the executor's ``detach``)."""
         return Node(x.value, x.axes, x.shape, name, x.mask)
