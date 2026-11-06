@@ -486,7 +486,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Ties are nearly everywhere: almost every row a crossover reaches mixes a claim-free path with a claim-reading one](findings_log.md#2026-11-06--ties-are-nearly-everywhere-almost-every-row-a-crossover-reaches-mixes-a-claim-free-path-with-a-claim-reading-one)
-- [Gate 1a.1's mixed-row null must carry its law's remainder: Llama needs a sixth width, DeepSeek's decoder stream gets no count](findings_log.md#2026-11-06--gate-1a1s-mixed-row-null-must-carry-its-laws-remainder-llama-needs-a-sixth-width-deepseeks-decoder-stream-gets-no-count)
+- [Gate 1a.1's mixed-row null must carry its law's remainder: Llama needs a sixth width, DeepSeek's decoder stream cannot be shown free of slow decay](findings_log.md#2026-11-06--gate-1a1s-mixed-row-null-must-carry-its-laws-remainder-llama-needs-a-sixth-width-deepseeks-decoder-stream-cannot-be-shown-free-of-slow-decay)
 - [Sign's K0 = 512 excess is attributed to finite memory; fixed Lion and Muon are consistent on heavy ball's fixed-class null](findings_log.md#2026-11-06--signs-k0--512-excess-is-attributed-to-finite-memory-fixed-lion-and-muon-are-consistent-on-heavy-balls-fixed-class-null)
 - [The shipped quintic Newton-Schulz is not monotone; the exact polar factor is](findings_log.md#2026-11-06--the-shipped-quintic-newton-schulz-is-not-monotone-the-exact-polar-factor-is)
 - [Grade records: a dominant eps read Shampoo, Adafactor and grafts wrong; one shared-damping rule for NorMuon and grafts](findings_log.md#2026-11-06--grade-records-a-dominant-eps-read-shampoo-adafactor-and-grafts-wrong-one-shared-damping-rule-for-normuon-and-grafts)

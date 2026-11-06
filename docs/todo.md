@@ -8,11 +8,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 ## Now: the library path and the release
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - Seed count pending the user's choice among (a) a sixth width 4096, (b) more of the 0.05 to the low side, (c) less
-    seed noise: only (a) is feasible for llama (59); DeepSeek's decoder stream has no count under any option.
-    → PROTOCOL change log 2026-11-06 (seed-count options)
-  - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its conformance count needs a pilot
-    in more than 15 GB.
+  - Llama's seed count pending the user's choice: (a) 4096 as a sixth width (59), (a)+(b) (37 / 41), (a)+(c)
+    (18 / 32). → PROTOCOL change log 2026-11-06 (seed-count options)
+  - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its decoder stream cannot be shown
+    free of a slow decay; its conformance count needs a pilot in more than 15 GB.
   - Also open: pilot power (per test, not joint; a count's 90% range ×0.3–8.7), probe cost, omitted cross terms.
 - **Theory-fuzzer bug fixes.** Each is a minimal case where the engine is wrong or silent on some graph; A4/B1 and A12
   refuse real models. → `research/theory_fuzzer.md` "Bug-fix task"

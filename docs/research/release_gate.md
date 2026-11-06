@@ -27,18 +27,19 @@ remainder null are in "Mix law".
   (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
 
 ## DeepSeek is not release-ready
-Module conformance, 273 checks (P0.10.2; task 38, `docs/cloud_leads/38.md`); its stream rows now read as path mixes
-and pass on CPU (Engine, μP).
+Module conformance, 273 checks (P0.10.2; task 38, `docs/cloud_leads/38.md`). Its stream rows read as path mixes and
+pass on CPU (Engine, μP), but its decoder stream's change cannot be shown free of a slow decay ("Mix law").
 
 ## Mix law (task 78, done)
 Tied and gain-1-cycle rows are fitted as RMS² in u to the highest order the widths identify (third at 128–2048), the
 lack-of-fit F tested against its stated remainder bound (calibrated at any seed count within `crossover.PATH_MIX`'s
 family), and the seed count powers that F against n^−0.3 (PROTOCOL change log 2026-11-06, mix law, remainder, decay;
 findings 2026-11-06). Open:
-- the seed count, pending the user's choice (PROTOCOL change log 2026-11-06, seed-count options): only (a), 4096 with
-  the order held at third, gives Llama a feasible count (59); DeepSeek's decoder stream has none under any option
-  (its remainder bound exceeds its decay residual) without a narrower stated family; (a) needs DeepSeek at 4096 and
+- the seed count, pending the user's choice (PROTOCOL change log 2026-11-06, seed-count options): Llama 59 with (a),
+  37 / 41 with (a) + (b), 18 / 32 with (a) + (c); without (a) none is feasible. (a) needs DeepSeek measured at 4096,
   (c) a derived means of cutting the noise;
+- DeepSeek's dec.stream change cannot be shown free of a slow decay at any count (its stated remainder bound exceeds
+  the n^−0.3 residual): it keeps its other low-side tests, unpowered against slow decay;
 - outside the stated family (cancelling paths with correlation below about −0.5, β above the crossover's reading) the
   F can false-fail; nothing measured detects it;
 - λ = Σ‖B_ℓ‖/a_ℓ (P18 Theorem 11) as a labelled CPU gate statistic: needs the hc mixers' secant operators A_ℓ, B_ℓ

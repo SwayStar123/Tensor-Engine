@@ -685,32 +685,36 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   ×0.27–8.7 (steep tie), and about half of pilots undercount. JUPITER impact: a gate run is seeds × 5 widths × 3 arms
   measurements (≈ 2.3 s each for Llama, ≈ 9.4 s for DeepSeek on 4 CPUs; GPU time not measured): Llama 3210, DeepSeek ≈
   29 000. A killed coord run now resumes from its checkpoint (`<out>.partial.jsonl`).
-- 2026-11-06, before any stage ran (remainder; independent review): a mixed row's lack-of-fit F was calibrated at 3
-  and 10 seeds, but its law's truncation remainder is a fixed misfit whose F noncentrality grows with the seeds, so at
-  the derived counts (214–2652, level 1.2·10⁻⁴) it failed correct mixes (19× the level at 1912 seeds). Theory: the
-  remainder of a path mix is not bounded by any measured quantity (paths can cancel), and a pilot-estimated bound
-  would absorb a genuine decay, so the null rests on a stated family (`crossover.PATH_MIX`): nonnegative path
-  correlations, and the dropped term at the base width at most what the unit-constant crossover reads (β ≤ the
-  crossover ratio^{p·gap}; β ≤ 1, the series' radius, is contradicted by Llama's measured logit slopes). In that family
-  the relative residual off the law is pointwise within b(u), the largest least-squares residual of a factor
-  (1 + βu)^{sκ/p}, s ≤ 2·max(1, M), M the row's cycle mixers (`coord.mix_remainder`), so the F is tested against the
-  noncentral F at λ₀ = n·|b|²/σ² (`coord.lack_of_fit_threshold`): calibrated at any seed count, at the gate's level,
-  on every row of the family (tested exactly at the derived counts and levels). A row whose decay residual |e|² ≤ |b|²
-  supports no count; a row with an unknown crossover or several gaps is undetermined.
-- 2026-11-06, before any stage ran (seed-count options; pending the user's choice, which sets JUPITER spend): counts
-  with the remainder null, derived by re-judging the CPU pilots with the shipped `coord.criteria` and `seeds.py`
-  (Llama every arm; DeepSeek Engine and μP, its conformance checks taken as Llama's 204; a count's 90% plug-in range
-  is about ×0.3–8.7; measurements = seeds × widths × 3 arms; CPU s per measurement on 4 cores, GPU not measured):
+- 2026-11-06, before any stage ran (remainder; independent review): a mixed row's lack-of-fit F was calibrated at 3 and
+  10 seeds, but its law's truncation remainder is a fixed misfit whose F noncentrality grows with the seeds, so at the
+  derived counts (214–2652, level 1.2·10⁻⁴) it failed correct mixes (19× the level at 1912 seeds). Theory: the remainder
+  of a path mix is not bounded by any measured quantity (paths can cancel), and a pilot-estimated bound would absorb a
+  genuine decay, so the null rests on a stated family (`crossover.PATH_MIX`): nonnegative path correlations, and the
+  dropped term at the base width at most what the unit-constant crossover reads (β ≤ the crossover ratio^{p·gap}; β ≤ 1,
+  the series' radius, is contradicted by Llama's measured logit slopes). In that family the relative residual off the
+  law is pointwise within b(u), the largest least-squares residual of a factor (1 + βu)^{sκ/p}, s ≤ 2·max(1, M), M the
+  row's cycle mixers (`coord.mix_remainder`), so the F is tested against the noncentral F at λ₀ = n·|b|²/σ²
+  (`coord.lack_of_fit_threshold`): calibrated at any seed count, at the gate's level, on every row of the family (tested
+  exactly at the derived counts and levels). A row whose decay residual |e|² ≤ |b|² is unpowered against slow decay
+  (seed-count options); a row with an unknown crossover or several gaps is undetermined.
+- 2026-11-06, before any stage ran (seed-count options; Llama's choice pending the user, with #125's budget; the
+  unpowered row decided by the lead): counts with the remainder null, derived by re-judging the CPU pilots with the
+  shipped `coord.criteria` and `seeds.py` (Llama every arm; DeepSeek Engine and μP, its conformance checks taken as
+  Llama's 204; a count's 90% plug-in range is about ×0.3–8.7; measurements = seeds × widths × 3 arms; CPU s per
+  measurement on 4 cores, GPU not measured).
+  - **Llama, pending the user's choice:** (a) 4096 as a sixth width, mixed order held at third (2 lack-of-fit df):
+    **59** (measured pilot; projected 53; 1062 measurements at about 17 s); (a) + (b), 90% (50%) of the 0.05 to the
+    low side: **37 (41)**; (a) + (c), seed-noise variance ×¼ (×½): **18 (32)**, (c) without a derived means of
+    cutting the noise. Without (a) the count is 108 258 (binding: the μP logit change, |e|² 2.5·10⁻⁵ against its
+    bound |b|² 2.3·10⁻⁵), 66 888 / 73 428 with (b), 28 377 / 55 004 with (c): not feasible. Conformance stays 15
+    (18 / 16 under (b)).
+  - **A row whose stated remainder bound hides the decay** (|e|² ≤ |b|²) cannot be shown free of a slow decay at any
+    count: it keeps its slope check, its a > 0 t-test and its lack-of-fit F at the bound (which still fails a fast
+    vanishing), but sets no decay power (`seeds.seed_count`: `decay_unpowered`, both numbers recorded and printed).
+    No narrower family is stated to rescue it: it would not come from the derivation. At the registered config this
+    is DeepSeek's dec.stream change, both arms (a 4-mixer cycle, crossover ratios up to 25): |e|² 1.7·10⁻⁴ (μP),
+    2.9·10⁻⁴ (Engine) against |b|² 0.029 at 128–2048, and 1.6 / 2.2·10⁻³ against 0.13 projected with 4096.
+  - **DeepSeek's counts** with that row unpowered: 15 555 at 128–2048; projected with (a) 318, (a) + (b) 228 (246),
+    (a) + (c) 82 (161). DeepSeek is not release-ready in any case (module conformance, task 38).
 
-  | option | Llama | DeepSeek |
-  |---|---|---|
-  | none (5 widths) | 108 258 (binding: μP logits, \|e\|² 2.5·10⁻⁵ vs \|b\|² 2.3·10⁻⁵) | none: dec.stream refused (\|e\|² 1.7–2.9·10⁻⁴ ≤ \|b\|² 0.029) |
-  | (a) 4096 as a sixth width, mixed order held at third (2 df) | **59** (measured pilot; projected 53), 1062 measurements at 17 s | none: dec.stream refused (projected \|b\|² 0.13) |
-  | (b) 90% (50%) of the 0.05 to the low side | 66 888 (73 428); with (a): 37 (41) | none (dec.stream) |
-  | (c) seed-noise variance ×¼ (×½) | 28 377 (55 004); with (a): 18 (32) | none (dec.stream) |
-
-  Conformance stays 15 for Llama (18 / 16 under (b)). (a) is the only option giving Llama a feasible count; DeepSeek's
-  decoder stream (a 4-mixer cycle, crossover ratios up to 25) has no count under any option: its stated remainder
-  bound exceeds the decay it must see, so either a narrower stated family (a smaller β bound or fewer passes) or
-  dropping the decay requirement for that row is needed. (c) has no derived means yet. Arms, widths, levels and
-  thresholds unchanged until chosen.
+  Arms, widths, levels and thresholds unchanged until chosen.

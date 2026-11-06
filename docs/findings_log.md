@@ -14,20 +14,22 @@ initialization, optimizer and exponents do not determine (gpt-6-pro P18, Theorem
 tie with z² = 1 + βu has RMS² = A + B + 2C + (B + C)βu − Cβ²u²/4 + Cβ³u³/8 − 5Cβ⁴u⁴/64 + …: it departs from a pure
 power only through the correlation C, which is free, so a truncation's bias on the leading term has no derived sign.
 
-## 2026-11-06 — Gate 1a.1's mixed-row null must carry its law's remainder: Llama needs a sixth width, DeepSeek's decoder stream gets no count
+## 2026-11-06 — Gate 1a.1's mixed-row null must carry its law's remainder: Llama needs a sixth width, DeepSeek's decoder stream cannot be shown free of slow decay
 
 Gate 1a.1 fits a mixed row's RMS² as a series in u to the highest order the widths identify (third at 128–2048) and
 derives its seed count so the lack-of-fit F sees an n^−0.3 decay. The truncation remainder is a fixed misfit whose F
 noncentrality grows with the seeds just as the decay's does, so at the derived counts the F failed correct mixes (an
 independent review: 19× the level at 1912 seeds). No measured quantity bounds the remainder (paths can cancel), and a
-pilot-estimated bound would absorb a real decay, so the null now rests on a stated family: nonnegative path
-correlations and β at most the crossover's own reading, ratio^(p·gap). The tighter β ≤ 1 (the series' radius) is
-contradicted by Llama's logit slopes (−0.17, −0.23 against a family maximum of −0.11). Within the family the F is
-tested at the noncentral quantile of its remainder bound, calibrated at any seed count. The cost: at 128–2048 the μP
-logit change's decay residual barely exceeds the bound (2.5 vs 2.3·10⁻⁵), so Llama needs 108 258 seeds; with 4096
-added and the order held at third, 59 (measured pilot). DeepSeek's decoder stream (a 4-mixer cycle, crossover ratios
-up to 25) has a bound (0.03–0.13) far above its decay residual (≤ 3·10⁻⁴) under every option, so no count exists
-without a narrower stated family. Pilot plug-ins give a count a 90% range of about ×0.3–8.7.
+pilot-estimated bound would absorb a real decay, so the null now rests on a stated family: nonnegative path correlations
+and β at most the crossover's own reading, ratio^(p·gap). The tighter β ≤ 1 (the series' radius) is contradicted by
+Llama's logit slopes (−0.17, −0.23 against a family maximum of −0.11). Within the family the F is tested at the
+noncentral quantile of its remainder bound, calibrated at any seed count. The cost: at 128–2048 the μP logit change's
+decay residual barely exceeds the bound (2.5 vs 2.3·10⁻⁵), so Llama needs 108 258 seeds; with 4096 added and the order
+held at third, 59 (measured pilot). DeepSeek's decoder stream (a 4-mixer cycle, crossover ratios up to 25) has a bound
+(0.03–0.13) far above its decay residual (≤ 3·10⁻⁴) under every option, so it cannot be shown free of a slow decay at
+any count; a narrower family would not come from the derivation, so the row keeps its other tests, unpowered against
+slow decay, and DeepSeek's count (15 555; 318 projected with 4096) comes from the rest. Pilot plug-ins give a count a
+90% range of about ×0.3–8.7.
 
 ## 2026-11-06 — Sign's K0 = 512 excess is attributed to finite memory; fixed Lion and Muon are consistent on heavy ball's fixed-class null
 
