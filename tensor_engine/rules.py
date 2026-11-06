@@ -254,7 +254,14 @@ def gradient_common(count: Mono, a: Assumptions, init: Coherence | str = Coheren
     """-K_eff/2, the relative size of the common part of the terms a gradient sums over ``count`` coordinates
     (`sum_gains`): aligned once training correlates them, ``init`` at init (the reading's gradient-independence
     regime)."""
-    return -_effective_count(count, Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING else init) / 2
+    count = _effective_count(count, Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING else init)
+    return _common_size(count)
+
+
+@constant_read
+def _common_size(effective: Mono) -> Mono:
+    """K_eff^-1/2: claims.EQUICORRELATED_SUM's first term's `effective` coefficient."""
+    return effective * EQUICORRELATED_SUM.coef(0, "effective")
 
 
 def aligned_gain(size: Mono, how: Coherence | str) -> Mono:

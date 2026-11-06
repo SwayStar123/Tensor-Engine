@@ -82,7 +82,7 @@ class RowInfo:
 
     @property
     def cited(self) -> tuple[attainment.Key, ...]:
-        return tuple(dict.fromkeys(key for form in self.cites for reading in form for factor in reading
+        return tuple(dict.fromkeys(key for form in self.cites for reading in form for factor in reading.factors
                                    for key in factor))
 
 
@@ -294,13 +294,14 @@ def _cites(term: Affine, op: Op, targets: list[str], calls: dict, pieces: dict, 
                 for found in _symbolic(call, symbolic, cache):
                     if found.slot not in slots:
                         continue
-                    factors = tuple(tuple(attainment.Key(op.kind, call.config.direction, source, index, found.role)
-                                          for source, index in factor) for factor in found.factors)
+                    reading = attainment.Reading(
+                        tuple(tuple(attainment.Key(op.kind, call.config.direction, source, index, found.role)
+                                    for source, index in factor) for factor in found.factors), found.instances)
                     if form in _values(found.term, call):
-                        readings.append(factors)
+                        readings.append(reading)
                     elif found.returned is not found.term and form in _values(found.returned, call):
-                        wholes.setdefault(id(found.returned), []).extend(factors)
-        readings = readings or [tuple(factors) for factors in wholes.values()]
+                        wholes.setdefault(id(found.returned), []).append(reading)
+        readings = readings or [attainment.whole(parts) for parts in wholes.values()]
         forms.append(tuple(dict.fromkeys(readings)))
     return tuple(forms)
 
@@ -316,6 +317,7 @@ def _symbolic(call: _Call, symbolic: attainment.Symbolic, cache: dict) -> list[a
         runs = [symbolic.run(c.op, c.direction, c.channel, c.assumptions, params, c.present, sign, c.deviation_axis,
                              deviating) or [] for sign in (1, -1)]
         signed = [Counter((f.slot, f.role, f.factors) for f in found) for found in runs]
+        # one-sided: the dx run keeps both sides of a comparison the 1/dx run resolves, so it covers either branch
         cache[c] = runs[0], bool(signed[1] - signed[0])
     found, ambiguous = cache[c]
     if ambiguous:
@@ -463,8 +465,8 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     "requirement": a rule's own bound (e.g. the residual depth sum at init), not a term of a scale (none cited);
     "definition":  a term of a variable the solver defines as the max of its terms (T: a tensor's trained scale);
     "assumption":  attained only under a named structural assumption (stream rows: grown-map attainment);
-    "attained":    in every form of the row's term (each piece of a minimum), every group of readings sharing a
-                   claim (`attainment.by_claims`) has one whose every factor has an exact or lower-bound key;
+    "attained":    in every form of the row's term (each piece of a minimum) every reading is covered by an attained
+                   one sharing a claim reading (`attainment.attained`);
     "upper_only":  every cited key is in the table, but the above fails (basis: the upper-only keys' reasons);
     "uncited":     the row's term is no rule term, or a cited key is not in the table (basis: those keys).
     basis: the lower-bound claims (attained), the assumption and reasons (assumption / upper_only)."""

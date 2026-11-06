@@ -25,7 +25,8 @@ def test_survey_corpus_matches_derivation_and_frontier_suites():
 def test_survey_uses_the_init_rows_forward_direction():
     forward = attainment.Key("norm", "forward", "rms_norm_output", 0, "1")
     delta = attainment.Key("norm", "delta", "rms_norm_output", 0, "1")
-    row = nd.RowInfo(0, "term of F[norm]", "init", "F", "norm", "norm", "norm", True, cites=((((forward,),),),))
+    row = nd.RowInfo(0, "term of F[norm]", "init", "F", "norm", "norm", "norm", True,
+                     cites=((attainment.Reading(((forward,),), frozenset({"r"})),),))
     table = {forward: ("lower", "forward lower"), delta: ("upper_only", "delta upper")}
 
     assert survey.blocker(row, table) is None

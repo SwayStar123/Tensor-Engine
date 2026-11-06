@@ -236,6 +236,9 @@ class Claim:
     power: int = 2
     term_constants: tuple[float, ...] | None = None
     identity_under: Stated | None = None
+    # (constant, the terms it belongs to): a rule reading the constant reads those terms (`attainment.Symbolic`;
+    # undeclared: every term)
+    constant_terms: tuple[tuple[str, tuple[int, ...]], ...] = ()
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}
@@ -250,6 +253,8 @@ class Claim:
             raise ValueError(f"claim {self.name}: identity_under needs terms_kind 'identity'")
         if set(self.counts or ()) - arguments:
             raise ValueError(f"claim {self.name}: counts {sorted(set(self.counts) - arguments)} are not exponent arguments")
+        if {name for name, _ in self.constant_terms} - {name for name, _ in self.constants}:
+            raise ValueError(f"claim {self.name}: constant_terms names constants it does not have")
         if self.term_constants is not None and len(self.term_constants) != len(self.terms):
             raise ValueError(f"claim {self.name}: one term constant per term")
 

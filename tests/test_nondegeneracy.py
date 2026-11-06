@@ -247,6 +247,9 @@ def test_capture_does_not_change_the_derivation(results):
     assert {n: (r.sigma, r.mu) for n, r in derivation.params.items()} == \
         {n: (r.sigma, r.mu) for n, r in plain.params.items()}
     assert rules.forward.__module__ == "tensor_engine.rules"      # patches removed
+    captured, _ = nd._capture(lambda: derive_for(mlp(), ADAM))
+    assert [[(str(expr), str(why)) for expr, why in call.rows] for call in captured] == \
+        [[(str(expr), str(why)) for expr, why in call.rows] for call in sc.capture(lambda: derive_for(mlp(), ADAM))]
 
 
 # ----- report ------------------------------------------------------------------------------------------------
@@ -292,33 +295,39 @@ def test_every_witness_row_is_in_the_positivity_table(results):
                     # a factor's alternatives are terms of one value of one claim (a helper gain equal to several of
                     # its terms); distinct claims are separate factors, all needed
                     assert all(len({key.source for key in factor}) == 1 for form in row.cites for reading in form
-                               for factor in reading), (name, row.why, row.cites)
-                    # readings are alternatives only through a shared claim: every unrelated group is needed too
-                    attained = all(all(any(all(any(attainment.gated(key, table[key], lambda: row.holds)[0]
-                                                   in ("exact", "lower") for key in factor) for factor in reading)
-                                           for reading in readings) for readings in attainment.by_claims(form))
-                                   for form in row.cites)
-                    assert (status == "attained") == attained, (name, row.why, row.cites)
+                               for factor in reading.factors), (name, row.why, row.cites)
+                    # what a row's status implies of its readings (`test_readings_..._claim_reading` the cases)
+                    good = [[all(any(attainment.gated(key, table[key], lambda: row.holds)[0] in ("exact", "lower")
+                                     for key in factor) for factor in reading.factors) for reading in form]
+                            for form in row.cites]
+                    if status == "attained":
+                        assert all(any(form) for form in good), (name, row.why, row.cites)
+                    if all(all(form) for form in good):
+                        assert status == "attained", (name, row.why, row.cites)
                     if row.cls == "init" and status != "attained":
                         upper_at_init.add((row.op_kind, row.fn, row.why))
     # every init row is attained (GELU's too since exact GELU is formalized: act_gelu_lower)
     assert upper_at_init == set()
 
 
-def test_readings_are_alternatives_only_through_a_shared_claim():
-    """Two rule terms of a row's value are alternatives (one attained attains the row) only as terms of one claim (its
-    nonnegative identity's summands); readings of unrelated claims are each needed."""
-    key = lambda kind, claim, term: attainment.Key(kind, "delta", claim, term, "dx0")
-    table = {key("residual", "passthrough", 0): ("exact", ""),
-             key("residual", "forced_response_near_identity", 0): ("upper_only", "an upper bound only"),
-             key("attend", "attend_mean_plus_noise", 0): ("upper_only", "an assumption"),
-             key("attend", "attend_mean_plus_noise", 1): ("exact", "")}
-    unrelated = nd.RowInfo(0, "term of Dshared[s]", "update", "Dshared", "s", "s", "residual", False, cites=((
-        ((key("residual", "passthrough", 0),),), ((key("residual", "forced_response_near_identity", 0),),)),))
-    summands = nd.RowInfo(0, "term of Dshared[a]", "update", "Dshared", "a", "a", "attend", False, cites=((
-        ((key("attend", "attend_mean_plus_noise", 0),),), ((key("attend", "attend_mean_plus_noise", 1),),)),))
-    assert nd.row_status(unrelated, table)[0] == "upper_only"
-    assert nd.row_status(summands, table)[0] == "attained"
+def test_readings_are_alternatives_only_through_a_shared_claim_reading():
+    """Two rule terms of a row's value are alternatives (one attained attains the row) only as terms of one claim
+    reading (summands of its nonnegative identity): readings of unrelated claims, two reads of one claim, and a chain
+    A, (A, C), C (C attained) each leave a reading uncovered."""
+    key = lambda claim, term: attainment.Key("op", "delta", claim, term, "dx0")
+    table = {key("a", 0): ("upper_only", "an assumption"), key("a", 1): ("exact", ""),
+             key("c", 0): ("exact", ""), key("p", 0): ("exact", "")}
+
+    def status(*readings):
+        form = tuple(attainment.Reading(tuple((key(*k),) for k in keys), frozenset(instances))
+                     for keys, instances in readings)
+        return nd.row_status(nd.RowInfo(0, "term of Dshared[x]", "update", "Dshared", "x", "x", "op", False,
+                                        cites=(form,)), table)[0]
+    assert status(((("a", 0),), {"r1"}), ((("a", 1),), {"r1"})) == "attained"          # one reading's summands
+    assert status(((("a", 0),), {"r1"}), ((("a", 1),), {"r2"})) == "upper_only"        # two reads of one claim
+    assert status(((("a", 0),), {"r1"}), ((("p", 0),), {"r3"})) == "upper_only"        # unrelated claims
+    assert status(((("a", 0),), {"r1"}), ((("a", 0), ("c", 0)), {"r1", "r4"}), ((("c", 0),), {"r4"})) == "upper_only"
+    assert status(((("a", 1),), {"r1"}), ((("a", 1), ("c", 0)), {"r1", "r4"}), ((("c", 0),), {"r4"})) == "attained"
 
 
 def test_report_joins_exponents_onset_and_witnesses():
