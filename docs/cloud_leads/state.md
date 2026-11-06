@@ -101,7 +101,7 @@ Task 75 → #120 (e7d2a043, `cl-stream-coeff`): DeepSeek's stream rows get a two
 **Train 11 merged as #121 (c263ec50e, 2026-11-06; Windows golden: exactly the predicted label line 9160; far-seed trimming and the full-mean tier removed as dead).** Now: #118 (Lean AbsInt obligations, approved), #119 (SCG paper plus slow Muon / Dual β1 fix, approved; keep #115's registry fix) and #120 (cycle analysis, rows undetermined, approved). Each lead merges master and reruns. Merge in that order, with the Windows golden test before each.
 Running: task 72 (407f89ad, `cl-absint-obl`), proving the 35 local AbsInt obligations.
 
-**Merge wave done (2026-11-06: trains 10 and 11, #118–#120). Task 76 (docs cleanup) is running; dispatch the rest once it lands (all of them edit todo).** **Queued tasks, to dispatch as the merge wave lands (all agreed; no need to ask):**
+**Merge wave done (2026-11-06: trains 10 and 11, #118–#120). Task 76 (docs cleanup) is running. Tasks 77–81 are dispatched alongside it, with their todo edits held in their PR bodies until 76 lands. Still queued, because they edit frontend / primitives broadly: R2, R3, masks + MoE dispatch, per-position lineage, engine speed.** **Queued tasks, to dispatch as the merge wave lands (all agreed; no need to ask):**
 - **Docs cleanup (first, right after train 11 merges; user 2026-11-05: "too messy").** `docs/todo.md` is 1638 lines.
   - Rewrite it as a short prioritised list: drop or move what is done, merge duplicates, and keep one line of "why" per item, with detail pointed into findings / research.
   - Fold this roadmap into it, so todo is the single source and state.md only tracks orchestration.
