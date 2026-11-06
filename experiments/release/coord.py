@@ -23,7 +23,7 @@ from .train import training_loss
 
 TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
 CONFORMANCE_SEEDS = 3    # PROTOCOL 1a.1: module_conformance's seeds (the power rule sets the low side's only)
-SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of every gated quantity
+SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: the finite-size allowance of every gated width slope, before its seed margin
 # PROTOCOL 1a.1: the rate at which the gate's low-side checks, all together over both models, pass an arm whose
 # crossover law has no leading term, and the rate at which they fail one whose law holds (each split equally between
 # the models' runs, then over a run's fits: `judge`)
@@ -353,6 +353,8 @@ def criteria(arm, derivation, widths, rms, steps):
             reason = "no slope measured"
         if reason is None and not math.isfinite(check.engine):
             reason = f"the derived exponent's slope is {check.engine}"
+        if reason is None and not math.isfinite(check.se):
+            reason = "fewer than two seeds give its slope no standard error"
         ys = [mean[width][key] for width in widths]
         # the slope of the seeds' mean RMS (PROTOCOL 1a.1), not `compare`'s mean of per-seed slopes
         measured = float(np.polyfit(np.log(ratios), np.log(ys), 1)[0]) if all(y > 0 for y in ys) else None
@@ -384,7 +386,8 @@ def criteria(arm, derivation, widths, rms, steps):
             "violations": violations.get(key, []),
             "undetermined": reason,
             "reported": arm in UNSOUND_REPORTED and key in violations,
-            "slope_holds": reason is None and slope_holds(direction, measured, check.engine, SLOPE_TOLERANCE),
+            "slope_se": None if reason else check.se,
+            "seeds": len(rms[widths[0]][key]),
         })
     return rows
 
@@ -405,15 +408,39 @@ def fit_passes(fit, level):
     return fit["passed"]
 
 
+def slope_level(slope_checks):
+    """Each slope check's level in a model run with ``slope_checks`` of them."""
+    return ERROR_RATE / (len(ARCHS) * max(slope_checks, 1))
+
+
+def slope_margin(row, level, seeds=None):
+    """The Student-t margin (``seeds`` - 1 df, one-sided where crossovers bound the row) of ``row``'s slope at
+    ``level``: k se, the standard error scaled from the row's seeds to ``seeds`` (`validate.Check.margin`)."""
+    n = seeds or row["seeds"]
+    if n < 2:
+        raise ValueError(f"{row['arm']} {row['quantity']} {row['tensor']}: fewer than two seeds give no standard error")
+    k = float(stats.t.ppf(1 - level / (1 if row["direction"] else 2), n - 1))
+    return k * row["slope_se"] * math.sqrt(row["seeds"] / n)
+
+
 def judge(rows):
-    """Set each row's ``passed`` (``rows``: one model's run): its slope check holds and every low-side fit passes
-    (`fit_passes`) at this run's share of ERROR_RATE (1 / len(ARCHS)) over its fits."""
+    """Set each row's ``passed`` (``rows``: one model's run): its slope is within SLOPE_TOLERANCE plus its margin
+    (`slope_margin`) of the derived exponent and powered (margin within SLOPE_TOLERANCE: a wider one hides a deviation
+    the allowance admits, as `validate.gate`), at this run's share of ERROR_RATE over its slope checks; and every
+    low-side fit passes (`fit_passes`) at this run's share over its fits."""
     fits = [fit for row in rows for fit in row["low_side"]]
     level = fit_level(len(fits))
     for fit in fits:
         fit_passes(fit, level)
+    slope = slope_level(sum(row["slope_se"] is not None for row in rows))
     for row in rows:
-        row["passed"] = row["slope_holds"] and all(fit["passed"] for fit in row["low_side"])
+        row["slope_holds"] = row["slope_powered"] = False
+        if row["slope_se"] is not None:
+            row["slope_margin"] = slope_margin(row, slope)
+            row["slope_holds"] = bool(slope_holds(row["direction"], row["measured"], row["predicted"],
+                                                  SLOPE_TOLERANCE + row["slope_margin"]))
+            row["slope_powered"] = bool(row["slope_margin"] <= SLOPE_TOLERANCE)
+        row["passed"] = row["slope_holds"] and row["slope_powered"] and all(f["passed"] for f in row["low_side"])
     return rows
 
 
@@ -490,9 +517,12 @@ def main():
         print(f"{tag}conformance FAIL {failure}")
     for row in rows:
         verdict = ("PASS" if row["passed"] else f"REPORTED ({row['undetermined']})" if row["reported"]
-                   else f"UNDETERMINED ({row['undetermined']})" if row["undetermined"] else "FAIL")
-        bound = {crossover.LOWERS: f" (one-sided: ≤ {(row['predicted'] or 0) + SLOPE_TOLERANCE:+.3f})",
-                 crossover.RAISES: f" (one-sided: ≥ {(row['predicted'] or 0) - SLOPE_TOLERANCE:+.3f})"}
+                   else f"UNDETERMINED ({row['undetermined']})" if row["undetermined"]
+                   else f"FAIL (slope underpowered: margin {row['slope_margin']:.3f} > {SLOPE_TOLERANCE})"
+                   if not row["slope_powered"] else "FAIL")
+        allowed = SLOPE_TOLERANCE + row.get("slope_margin", 0)
+        bound = {crossover.LOWERS: f" (one-sided: ≤ {(row['predicted'] or 0) + allowed:+.3f})",
+                 crossover.RAISES: f" (one-sided: ≥ {(row['predicted'] or 0) - allowed:+.3f})"}
         predicted_slope = ("n/a" if row["predicted"] is None
                            else f"{row['predicted']:+.3f}" + bound.get(row["direction"], ""))
         measured_slope = "n/a" if row["measured"] is None else f"{row['measured']:+.3f}"

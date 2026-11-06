@@ -8,11 +8,13 @@ import dataclasses
 import json
 import math
 import pickle
+import shutil
 import sys
 import types
 from pathlib import Path
 
 import numpy as np
+from scipy import stats
 import pytest
 import torch
 from torch import nn
@@ -23,12 +25,15 @@ import experiments.hf_transfer as hf
 import tensor_engine
 from tensor_engine import ADAM, Graph, Undetermined, derive, parameterize, validate
 
-TOLERANCE = c.EXPONENT_TOLERANCE
 NO_CODE = {"commit": "0" * 40, "dirty": False}
 
 
 def by_ratio(function, seeds=3, ratios=c.RATIOS):
     return {r: [function(r, s) for s in range(seeds)] for r in ratios}
+
+
+def verdict(fit, predicted):
+    return c.verdicts({"m": fit}, {"m": predicted})["m"]
 
 
 def curve(log2_values):
@@ -59,17 +64,16 @@ def prediction_of(delta, init_rms=None, zero_delta=(), zero_init=()):
 
 def test_constant_exponent_is_recovered_by_the_mean_the_seeds_and_the_last_doubling():
     fit = c.fit_module(by_ratio(lambda r, s: 3.0 * r ** 0.1))
-    assert fit.status == "fit" and fit.passes(0.0) and not fit.noise_limited(0.0)
+    assert fit.status == "fit" and verdict(fit, 0.0) == c.PASS
     assert fit.slope == pytest.approx(0.1) and fit.last == pytest.approx(0.1)
     assert fit.seed_slopes == pytest.approx((0.1, 0.1, 0.1))
     steep = c.fit_module(by_ratio(lambda r, s: r ** -0.5))
-    assert steep.slope == pytest.approx(-0.5) and not steep.passes(0.0) and not steep.noise_limited(0.0)
+    assert steep.slope == pytest.approx(-0.5) and verdict(steep, 0.0) == c.FAIL
 
 
 def test_a_fit_passes_against_the_prediction_not_against_zero():
     fit = c.fit_module(by_ratio(lambda r, s: r ** -1.0))
-    assert fit.passes(-1.0) and fit.passes(-0.85) and not fit.passes(0.0) and not fit.passes(-0.7)
-    assert not fit.passes(None) and not fit.noise_limited(None)
+    assert [verdict(fit, e) for e in (-1.0, -0.85, 0.0, -0.7, None)] == [c.PASS, c.PASS, c.FAIL, c.FAIL, c.FAIL]
 
 
 def test_slope_of_each_doubling_on_a_transient_and_on_a_constant_exponent():
@@ -85,28 +89,42 @@ def test_flattening_transient_fails_on_the_mean_but_its_last_doubling_is_flat():
     # log2 values 0, -0.6, -0.8, -0.8 at ratios 1, 2, 4, 8: least-squares slope -1.3 / 5, last doubling 0
     fit = c.fit_module({r: [2.0 ** y] * 3 for r, y in zip(c.RATIOS, (0.0, -0.6, -0.8, -0.8))})
     assert fit.slope == pytest.approx(-0.26) and fit.last == pytest.approx(0.0, abs=1e-12)
-    assert not fit.passes(0.0) and not fit.noise_limited(0.0)
+    assert verdict(fit, 0.0) == c.FAIL
     assert fit.steps == pytest.approx((-0.6, -0.2, 0.0), abs=1e-12)
 
 
-def test_seeds_straddling_the_tolerance_band_of_the_prediction_are_noise_limited():
-    # seed slopes 0, 0, 0.6: the seed-mean slope is 0.29 (fails), two seeds are inside the tolerance
+def test_seeds_too_noisy_to_resolve_the_allowance_are_underpowered():
+    # seed slopes 0, 0, 0.6: the seed-mean slope is 0.29, inside neither the allowance nor a powered test's reach
     fit = c.fit_module(by_ratio(lambda r, s: r ** (0.6 if s == 2 else 0.0)))
     assert fit.slope == pytest.approx(0.290, abs=0.005)
-    assert not fit.passes(0.0) and fit.noise_limited(0.0)
+    assert verdict(fit, 0.0) == c.UNDERPOWERED
     assert (min(fit.seed_slopes), max(fit.seed_slopes)) == pytest.approx((0.0, 0.6))
-    assert not c.fit_module(by_ratio(lambda r, s: r ** 0.5)).noise_limited(0.0)
-    assert not c.fit_module(by_ratio(lambda r, s: r ** (0.05 * s))).noise_limited(0.0)
-    around = c.fit_module(by_ratio(lambda r, s: r ** (-1.0 if s == 2 else -0.4)))
-    assert around.noise_limited(-0.4) and around.noise_limited(-1.0) and not around.noise_limited(-0.7)
+    assert verdict(c.fit_module(by_ratio(lambda r, s: r ** 0.5)), 0.0) == c.FAIL
+    assert verdict(c.fit_module(by_ratio(lambda r, s: r ** (0.05 * s))), 0.0) == c.PASS
+
+
+def test_the_slope_band_is_the_allowance_plus_the_t_margin_of_the_seed_spread():
+    """Seed slopes m - d, m, m + d (standard error d / sqrt 3, 2 df) against the exponent 0 at the level ERROR_RATE
+    for one check: the check turns at FINITE_SIZE plus t * se, so the wrong exponent fires and the right one passes."""
+    spread = 0.05
+    margin = stats.t.ppf(1 - c.validate.ERROR_RATE / 2, 2) * spread / math.sqrt(3)
+    assert 0 < margin < c.FINITE_SIZE
+    edge = c.FINITE_SIZE + margin
+
+    def at(mean):
+        return c.fit_module(by_ratio(lambda r, s: r ** (mean + spread * (s - 1))))
+
+    assert [verdict(at(m), 0.0) for m in (edge - 0.03, -edge + 0.03, edge + 0.03, -edge - 0.03)] == [
+        c.PASS, c.PASS, c.FAIL, c.FAIL]
+    assert verdict(at(0.5), 0.5) == c.PASS and verdict(at(0.5), 0.0) == c.FAIL
 
 
 def test_zero_and_non_finite_modules_are_not_fitted():
     assert c.fit_module(by_ratio(lambda r, s: 0.0)).status == "structural_zero"
     some = c.fit_module(by_ratio(lambda r, s: 0.0 if r == 8 else 1.0))
-    assert some.status == "zero_in_some_runs" and not some.passes(0.0)
+    assert some.status == "zero_in_some_runs" and verdict(some, 0.0) == c.FAIL
     broken = c.fit_module(by_ratio(lambda r, s: math.nan if s == 1 else 1.0))
-    assert broken.status == "non_finite" and not broken.passes(0.0)
+    assert broken.status == "non_finite" and verdict(broken, 0.0) == c.FAIL
 
 
 def test_blocks_of_a_stack_pool_by_rms_under_one_name():
@@ -138,7 +156,7 @@ def test_engine_arm_is_judged_against_the_predicted_exponent_of_each_module():
     delta = {"good": lambda r, s: r ** 0.05, "branch": lambda r, s: r ** -1.0, "bad": lambda r, s: r ** -1.0}
     prediction = prediction_of({"good": 0.0, "branch": -1.0, "bad": 0.0})
     text = lines_of("engine", delta, prediction, records_of("standard", ("depth_mid",), delta))
-    assert "3 modules, 0 structurally zero, 3 fitted, 1 off the prediction by > 0.2" in text
+    assert "3 modules, 0 structurally zero, 3 fitted, 1 off the prediction by > 0.2 plus their margin" in text
     assert "failing: 1 (0 noise-limited): bad -1.00 (predicted +0.00)" in text
     assert "criterion: FAIL, 3 modules judged; failing change: bad (slope -1.00 vs predicted +0.00)" in text
     assert "branch -1.00 (predicted -1.00)" in text.split("worst:")[1].split("\n")[0]
@@ -769,8 +787,12 @@ def test_prediction_along_a_joint_ray_is_the_derivation_evaluated_on_that_ray(en
 
 
 @pytest.mark.slow
-def test_analysis_runs_on_real_records_with_zero_modules_checked_against_the_engine(tiny, engine):
-    out, _, _ = tiny
+def test_analysis_runs_on_real_records_with_zero_modules_checked_against_the_engine(tiny, engine, images,
+                                                                                    tmp_path):
+    out = tmp_path / "two_seeds"        # the slope check needs a standard error: a second seed beside the tiny run's
+    shutil.copytree(tiny[0], out)
+    options = dict(steps=1, batch=2, probe_batch=2, log=lambda line: None)
+    c.run_sweep(images, out, engine, conditions=[("depth_mid",)], ratios=c.RATIOS, seeds=2, **options)
     records = [r for r in c.load_records(out) if r["condition"] == ["depth_mid"]]
     text = c.analysis_text(records, engine)
     assert "trace check=False: the graph-equals-model check did not run" in text

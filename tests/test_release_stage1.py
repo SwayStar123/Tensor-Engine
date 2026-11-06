@@ -283,10 +283,23 @@ def _derivation(arm):
 KEYS = [(quantity, name) for quantity in ("forward", "delta") for name in ("blocks.stream", "out.weight")]
 
 
+# A row measured on its derived exponent, seeds agreeing exactly: the slope check holds (`coord.judge`).
+_ON_THE_EXPONENT = {"direction": None, "measured": 0.0, "predicted": 0.0, "slope_se": 0.0, "seeds": 3}
+
+
 def _judged(arm, derivation, widths, rms):
     """{(quantity, tensor): row} of coord.criteria, judged (``rms``: width -> key -> RMS per seed)."""
     return {(row["quantity"], row["tensor"]): row
             for row in coord.judge(coord.criteria(arm, derivation, list(widths), rms, coord.STEPS))}
+
+
+def _edge(arm, derivation, key, side, widths=(128, 256, 512)):
+    """The slope ``side`` (+1 above, -1 below) of ``key``'s derived exponent at which its check turns: SLOPE_TOLERANCE plus
+    the row's margin (`coord.slope_margin`, set by the seeds' spread alone), and that margin."""
+    row = _slope_criteria(arm, derivation, key, 0.0, widths)
+    margin = row["slope_margin"]
+    assert margin > 0 and row["slope_powered"]
+    return row["predicted"] + side * (coord.SLOPE_TOLERANCE + margin), margin
 
 
 def _seeds(value, rng):
@@ -372,7 +385,10 @@ def test_coord_compares_a_row_resting_on_crossovers_one_sided():
                for r in found)
     assert _slope_criteria("mup", derivation, key, 1.0)["predicted"] == pytest.approx(0.0) and coord.SLOPE_TOLERANCE == 0.15
     tolerance = coord.SLOPE_TOLERANCE
-    for slope, holds in ((0.14, True), (0.16, False), (-1.15, True)):
+    edge, margin = _edge("mup", derivation, key, +1)
+    assert margin == pytest.approx(stats.t.isf(coord.slope_level(4), 2) * _slope_criteria("mup", derivation, key, 0.0)[
+        "slope_se"]) and edge > tolerance
+    for slope, holds in ((edge - 0.02, True), (edge + 0.02, False), (-1.15, True)):
         row = _slope_criteria("mup", derivation, key, slope)
         assert row["measured"] == pytest.approx(slope, abs=0.02) and row["undetermined"] is None
         assert row["direction"] == crossover.LOWERS and row["slope_holds"] is holds
@@ -403,7 +419,8 @@ def test_coord_compares_a_row_its_crossovers_raise_one_sided_below():
     (fit,) = kept["low_side"]
     assert fit["law"] == "RMS^-4 = a n^0 + b n^-1" and kept["direction"] == crossover.RAISES
     assert kept["passed"] is True and kept["measured"] > 0.1
-    for slope, holds in ((-0.14, True), (-0.16, False), (1.15, True)):
+    edge, _ = _edge("mup", derivation, key, -1)
+    for slope, holds in ((edge + 0.02, True), (edge - 0.02, False), (1.15, True)):
         assert _slope_criteria("mup", derivation, key, slope)["slope_holds"] is holds
     shrinking = _law_row(derivation, key, lambda r: r ** -0.4, 3, rng)
     assert shrinking["slope_holds"] is False and shrinking["passed"] is False
@@ -502,7 +519,9 @@ def test_coord_keeps_the_two_sided_check_for_a_row_without_crossovers():
     key = ("forward", "out.weight")
     assert _slope_criteria("mup", derivation, key, 1.0)["predicted"] == pytest.approx(-0.5) and coord.SLOPE_TOLERANCE == 0.15
     assert key not in derivation.crossover_reach("width")
-    for slope, passes in ((-0.64, True), (-0.66, False), (-0.36, True), (-0.34, False)):
+    above, _ = _edge("mup", derivation, key, +1)
+    below, _ = _edge("mup", derivation, key, -1)
+    for slope, passes in ((below + 0.02, True), (below - 0.02, False), (above - 0.02, True), (above + 0.02, False)):
         row = _slope_criteria("mup", derivation, key, slope)
         assert row["direction"] is None and row["crossovers"] == [] and row["passed"] is passes
 
@@ -574,7 +593,7 @@ def test_coord_low_side_errs_at_its_level(widths, mean_square, error):
     draws, errors = 20000, 0
     for _ in range(draws):
         seeds = [[math.sqrt(mean_square(r)) * (1 + 0.005 * rng.standard_normal()) for r in ratios] for _ in range(3)]
-        (row,) = coord.judge([{"slope_holds": True,
+        (row,) = coord.judge([{**_ON_THE_EXPONENT,
                               "low_side": [coord.low_side(0.0, 2, [0.5], ratios, seeds)]}])
         errors += row["passed"] is (error == "pass")
     level = coord.ERROR_RATE / len(coord.ARCHS)
@@ -671,7 +690,7 @@ def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
     criteria = coord.criteria
 
     def without_engine_delta(arm, derivation, widths, rms, steps):    # every row it keeps passes
-        return [{**row, "undetermined": None, "reported": False, "slope_holds": True, "low_side": []}
+        return [{**row, "undetermined": None, "reported": False, **_ON_THE_EXPONENT, "low_side": []}
                 for row in criteria(arm, derivation, widths, rms, steps)
                 if (arm, row["quantity"]) != ("engine", "delta")]
 
@@ -685,7 +704,7 @@ _CRITERIA = coord.criteria    # `_all_pass` replaces coord.criteria
 
 
 def _all_pass(arm, derivation, widths, rms, steps):
-    return [{**row, "undetermined": None, "reported": False, "slope_holds": True, "low_side": []}
+    return [{**row, "undetermined": None, "reported": False, **_ON_THE_EXPONENT, "low_side": []}
             for row in _CRITERIA(arm, derivation, widths, rms, steps)]
 
 
@@ -740,7 +759,7 @@ def test_coord_refuses_a_cpu_pilots_count_for_the_gate_but_runs_it_as_a_cpu_chec
 
 def test_coord_at_a_count_fails_when_a_check_fails(tmp_path):
     def failing(arm, derivation, widths, rms, steps):
-        return [{**row, "slope_holds": False} for row in _all_pass(arm, derivation, widths, rms, steps)]
+        return [{**row, "measured": row["predicted"] + 10} for row in _all_pass(arm, derivation, widths, rms, steps)]
 
     code, result = _run_coord(tmp_path, "128,256", 1, count=_count_file(tmp_path), WIDTHS=(128, 256), STEPS=1,
                               on_gpu=lambda device: True, **{**_ALL_PASS, "criteria": failing})
@@ -834,13 +853,14 @@ def test_coord_criteria_fail_a_slope_off_the_derived_exponent():
     cfg = coord._config(_coord_args(), "llama", "engine", 128, 1, [128, 256, 512])
     traced, derivation = predicted(cfg)
     widths = [128, 256, 512]
-    off = {width: {("forward", "out.weight"): [float(width)]} for width in widths}         # slope +1, derived -1/2
-    on = {width: {("forward", "out.weight"): [width ** -0.5]} for width in widths}
+    rng = np.random.default_rng(0)
+    off = {width: {("forward", "out.weight"): _seeds(float(width), rng)} for width in widths}     # slope +1, derived -1/2
+    on = {width: {("forward", "out.weight"): _seeds(width ** -0.5, rng)} for width in widths}
     (failed,) = coord.judge(coord.criteria("engine", derivation, widths, off, coord.STEPS))
     (passed,) = coord.judge(coord.criteria("engine", derivation, widths, on, coord.STEPS))
-    assert failed["predicted"] == pytest.approx(-0.5) and failed["measured"] == pytest.approx(1.0)
+    assert failed["predicted"] == pytest.approx(-0.5) and failed["measured"] == pytest.approx(1.0, abs=0.02)
     assert failed["passed"] is False and failed["undetermined"] is None
-    assert passed["measured"] == pytest.approx(-0.5) and passed["passed"] is True
+    assert passed["measured"] == pytest.approx(-0.5, abs=0.02) and passed["passed"] is True
 
 
 def test_ordinary_scales_reject_an_unreadable_init_and_a_gradient_dependent_step(monkeypatch):
