@@ -27,7 +27,7 @@ from .exponents import Mono, mono_max, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import ANY, passes
+from .primitives.base import ANY, PARAM, passes
 from .solve import DerivationError, state
 
 
@@ -138,12 +138,19 @@ def _copies(graph: Graph) -> dict[str, frozenset[str]]:
 def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = None,
                      zero: Iterable[str] = ()) -> frozenset[str]:
     """Parameters whose gradient is identically zero whatever their values (in exact arithmetic:
-    `assumptions.LOSS_INVARIANT_PARAMETER`): a reverse sweep of the ops' invariances (`Primitive.invariances`), a
+    `assumptions.LOSS_INVARIANT_PARAMETER`): a reverse sweep of the ops' invariances (`Primitive.derived_invariance`), a
     parameter being invariant (`ANY`) if every use of it is. ``copies``: the dims along which each tensor's slices are
     identical (`_copies`), at which some invariances hold only; default none, the invariances of every block at every
     step (e.g. a position-constant bias on a softmax's keys). ``zero``: as `onset`'s, for `eps_dominated`."""
-    _, null, _ = invariances(graph, copies, eps_dominated(graph, zero))
-    return frozenset(p for p, flag in null.items() if flag)
+    return frozenset(invariant_reliance(graph, copies, zero))
+
+
+def invariant_reliance(graph: Graph, copies: dict[str, frozenset[str]] | None = None,
+                       zero: Iterable[str] = ()) -> dict[str, tuple[Stated, ...]]:
+    """`invariant_params` with the assumptions each one's invariance rests on (the ops' `Rescaling.stated`, e.g. a
+    norm's eps dominance for a gain before it)."""
+    _, null, _, reliance = invariances(graph, copies, eps_dominated(graph, zero))
+    return {p: tuple(reliance[p]) for p, flag in null.items() if flag}
 
 
 def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
@@ -154,12 +161,13 @@ def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
 
 
 def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None, dominated: frozenset[str] = frozenset()
-                ) -> tuple[dict[str, frozenset], dict[str, bool], frozenset[str]]:
-    """The reverse sweep of `invariant_params`: each tensor's invariance kinds (`Primitive.invariances`), per parameter
+                ) -> tuple[dict[str, frozenset], dict[str, bool], frozenset[str], dict[str, dict[Stated, None]]]:
+    """The reverse sweep of `invariant_params`: each tensor's invariance kinds (`Primitive.derived_invariance`), per parameter
     whether the loss ignores its complete gradient, and the outputs of the parameter uses whose own contribution is
     structurally zero. ``copies`` maps tensor names to the axes they are copied along (default none); an op whose
     output is in ``dominated`` (`eps_dominated`) has none of its own invariances, which need its normalising moment
-    above its eps. The result is (kinds per tensor, null flag per parameter, names of the null use outputs)."""
+    above its eps. The result is (kinds per tensor, null flag per parameter, names of the null use outputs, per
+    parameter the assumptions its invariance rests on: those stated on the slots whose invariance an op derived)."""
     copies = copies or {}
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     for t in graph.loss_inputs:
@@ -167,21 +175,29 @@ def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None, d
     kinds_of: dict[str, frozenset] = {}
     null: dict[str, bool] = {}
     null_uses: set[str] = set()
+    relies: dict[str, dict[Stated, None]] = {t.name: {} for t in graph.tensors.values()}
+    reliance: dict[str, dict[Stated, None]] = {}
     for op in reversed(graph.ops):
         out = frozenset.intersection(*uses[op.output.name]) if uses[op.output.name] else frozenset()
         kinds_of[op.output.name] = out
-        operands = (of(op).invariances(op, out, [copies.get(t.name, frozenset()) for t in op.inputs])
+        operands = (of(op).derived_invariance(op, out, [copies.get(t.name, frozenset()) for t in op.inputs])
                     if op.output.name not in dominated else [passes(out)] * (len(op.inputs) + (op.param is not None)))
-        for t, kinds in zip(op.inputs, operands):
+        stated = of(op).rescaling(op).stated
+        slots = [*range(len(op.inputs)), *([PARAM] if op.param is not None else [])]
+        reads = [{**relies[op.output.name], **dict.fromkeys(stated.get(slot, ()) if kinds - passes(out) else ())}
+                 for slot, kinds in zip(slots, operands)]
+        for t, kinds, read in zip(op.inputs, operands, reads):
             uses[t.name].append(kinds)
+            relies[t.name] |= read
         if op.param is not None:
             invariant = ANY in operands[len(op.inputs)]
             null[op.param.name] = null.get(op.param.name, True) and invariant
+            reliance.setdefault(op.param.name, {}).update(reads[-1])
             if invariant:
                 null_uses.add(op.output.name)
     for name, kinds in uses.items():
         kinds_of.setdefault(name, frozenset.intersection(*kinds) if kinds else frozenset())
-    return kinds_of, null, frozenset(null_uses)
+    return kinds_of, null, frozenset(null_uses), reliance
 
 
 def first_block_null(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:

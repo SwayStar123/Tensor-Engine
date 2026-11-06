@@ -470,18 +470,18 @@ def test_whole_invariant_parameters_are_onsets(name):
 
 @pytest.mark.parametrize("name", sorted(GRAPHS))
 def test_invariance_rules_are_unions_of_single_kinds(name):
-    """`Primitive.invariances`' contract, which liveness's entry-level pass relies on: on every op of every checked
+    """`Primitive.derived_invariance`' contract, which liveness's entry-level pass relies on: on every op of every checked
     graph (each primitive's conformance graph among them), the rule at any set of output kinds is the union of its
     rules at none and at each single kind."""
     for op in GRAPHS[name][0]().ops:
         blank = [frozenset()] * len(op.inputs)
-        single = {kind: of(op).invariances(op, frozenset({kind}), blank) for kind in ALL}
-        none = of(op).invariances(op, frozenset(), blank)
+        single = {kind: of(op).derived_invariance(op, frozenset({kind}), blank) for kind in ALL}
+        none = of(op).derived_invariance(op, frozenset(), blank)
         for size in range(1, len(ALL) + 1):
             for out in itertools.combinations(sorted(ALL), size):
                 union = [frozenset().union(none[slot], *(single[kind][slot] for kind in out))
                          for slot in range(len(none))]
-                assert of(op).invariances(op, frozenset(out), blank) == union, (op.output.name, out)
+                assert of(op).derived_invariance(op, frozenset(out), blank) == union, (op.output.name, out)
 
 
 def test_every_kind_checked():

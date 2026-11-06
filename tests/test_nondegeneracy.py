@@ -439,14 +439,14 @@ def test_a_key_bias_is_invariant_through_the_softmax():
     assert min(norms[n] for n in ("b_q0", "b_v0", "b_q1", "b_v1")) > 1e-6
 
 
-def _gain_before_norm(where):
-    """tokens -> embed -> a gain ``s`` placed by ``where(graph, h, s_dims) -> norm input`` -> RMSNorm (eps 0, so the
-    invariance is exact up to rounding) -> head."""
+def _gain_before_norm(where, eps=0.0):
+    """tokens -> embed -> a gain ``s`` placed by ``where(graph, h, s_dims) -> norm input`` -> RMSNorm (default eps 0, so
+    the invariance is exact up to rounding) -> head."""
     def build(dims):
         g = Graph()
         vocab, d = g.dim("vocab"), g.dim("d", width=1)
         h = g.linear(g.input("tokens", vocab), d, "embed")
-        g.loss(g.linear(g.norm(where(g, h, dims(d)), "ln", eps=0.0), vocab, "head"))
+        g.loss(g.linear(g.norm(where(g, h, dims(d)), "ln", eps=eps), vocab, "head"))
         return g
     return build
 
@@ -468,7 +468,7 @@ def test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients(pla
     of a sum, is not invariant and keeps its rule."""
     import torch
 
-    from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
+    from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE
     from tensor_engine.torch_bridge import param_groups
     from tensor_engine.torch_model import GraphModel, Shape
 
@@ -479,7 +479,7 @@ def test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients(pla
     rules = parameterize(d, ADAM)
     s = rules["s"]
     coefficients = (s.lr, s.eps, s.weight_decay, s.one_minus_beta1, s.one_minus_beta2)
-    assert (coefficients == (None,) * 5 and s.assumes == (LOSS_INVARIANT_PARAMETER,)) is invariant
+    assert (coefficients == (None,) * 5 and s.assumes == (LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE)) is invariant
     assert all(c is not None for c in coefficients) is not invariant
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape({"vocab": 8, "d": 16}, {"width": 1.0}, {})).double()
@@ -605,3 +605,13 @@ def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(rando
     on = nd.onset(conformance_graph(random_biases=random_biases, eps=eps))
     assert on.first_block_null == {"W_pre", "S_pre"} | ({"W_res", "S_res"} if eps == 0 else set())
     assert on.never == [] and all(on.update[p] == 1 for p in ("W_post", "S_post", "W_head_pre", "S_head_pre"))
+
+
+def test_a_gain_frozen_before_a_norm_states_the_norms_eps_dominance():
+    """The freeze holds only while the norm's moment dominates its eps (a large eps makes the gain's gradient nonzero):
+    the frozen gain's rule states the norm's own eps-dominance, derived from the norm's `Rescaling.stated`."""
+    from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE
+
+    for eps in (0.0, 100.0):
+        d = derive_for(_gain_before_norm(GAIN_PLACEMENTS["direct"], eps)(lambda dim: ()), ADAM)
+        assert parameterize(d, ADAM)["s"].assumes == (LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE)

@@ -103,11 +103,11 @@ CHANGES = tuple(sorted(ALL - {ANY}))    # the invariance kinds a tensor's change
 
 def _covers(op) -> list[dict[str, frozenset | None]]:
     """Per operand (the inputs, then the parameter): per kind of its changes (for the parameter, any change), the output
-    kinds such a change is one of (`Primitive.invariances` at each single output kind; always ANY, a change that only the
-    output's undemanded entries see), or None if the output does not change at all."""
+    kinds such a change is one of (`Primitive.derived_invariance` at each single output kind; always ANY, a change that
+    only the output's undemanded entries see), or None if the output does not change at all."""
     blank = [frozenset()] * len(op.inputs)
-    unchanged = of(op).invariances(op, frozenset(), blank)
-    single = {kind: of(op).invariances(op, frozenset({kind}), blank) for kind in ALL}
+    unchanged = of(op).derived_invariance(op, frozenset(), blank)
+    single = {kind: of(op).derived_invariance(op, frozenset({kind}), blank) for kind in ALL}
     slots = [CHANGES] * len(op.inputs) + [(ANY,)] * (op.param is not None)
     return [{k: None if k in unchanged[slot] else frozenset({ANY} | {o for o in ALL if k in single[o][slot]})
              for k in kinds} for slot, kinds in enumerate(slots)]

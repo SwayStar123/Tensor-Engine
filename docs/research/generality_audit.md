@@ -85,5 +85,5 @@ Effort: S < 1 day, M days, L a week+.
 ## Closed
 - A2-6: a vanishing norm input gets a crossover note (`solve._eps_notes`). S-4: not reproduced. L-4: a work item.
 - Task 77: O-2 (declared counts read or checked), Q-3 (batch statistics pass no SCALE), Q-4 / P-1
-  (`Primitive.invariances` from `rescaling`), L-1 forward, L-2.
+  (`Primitive.derived_invariance` from `rescaling`), L-1 forward, L-2.
 - Fixed since 2026-11-03: `test_update_norms` hand slope, `test_routing.py:343`.
