@@ -169,18 +169,20 @@ def _exponents(case, optimizer, steps):
     return expected, competing
 
 
+# base lrs (O(1) constants): SGD's 0.8 is 0.1 on the 8-position summed loss, as the mean loss's step
 @pytest.mark.slow
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
+@pytest.mark.parametrize("optimizer, lr", [(ADAM, 0.1), (SGD, 0.8)], ids=["adam", "sgd"])
 @pytest.mark.parametrize("case, steps", [("copy_sum", 0), ("copy_sum_frozen", 0), ("copy_sum", 2),
                                          ("copy_sum_frozen", 2)])
-def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_consumers_train(optimizer, case, steps):
+def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_consumers_train(optimizer, lr, case,
+                                                                                               steps):
     """The shared value's gradient (RMS at its output) and the copies' mean fraction along r = heads, one seed per seed
     set: CLT at init for both graphs; after two steps coherent when the consumers train, still CLT when they are
     frozen (the engine's exponents), each told apart from the other reading."""
     ratios = (1, 2, 4, 8, 16, 32)
-    lr = 0.1 if optimizer is ADAM else 0.8              # SGD: 0.1 on the 8-position summed loss, as the mean loss's step
     runs = [mean_fractions(case, optimizer, steps, lr, 32, ratios, (k,)) for k in range(SETS)]
     measured = [Mean.of([log_slope(ratios, run[i]) for run in runs]) for i in range(2)]
     expected, competing = _exponents(case, optimizer, steps)
     for mean, e, c in zip(measured, expected, competing):
-        assert mean.within(e) and mean.rejects(c, at=e), (case, steps, mean, e, c)
+        assert mean.within(e), (case, steps, mean, e)
+        assert mean.rejects(c, at=e), (case, steps, mean, c)

@@ -86,7 +86,7 @@ def _rope_slopes(k):
 
     centered_rms, whole_rms = [], []
     for width in WIDTHS:
-        generator = torch.Generator().manual_seed(1000 * (k + 1) + width)
+        generator = torch.Generator().manual_seed(10_000 + 1000 * k + width)
         x = torch.randn(2, 5, width, 8, generator=generator, dtype=torch.float64, requires_grad=True)
         common = torch.randn(2, 5, 1, 8, generator=generator, dtype=torch.float64)
         perturbation = torch.randn(x.shape, generator=generator, dtype=torch.float64) * width ** float(PERTURBATION)
@@ -101,7 +101,8 @@ def test_rope_centered_vjp_scales_below_the_whole_gradient_at_several_widths():
     told apart from the former whole-gradient bound, which the whole VJP follows."""
     whole, centered = (float(m.get("width")) for m in _rope_rule())
     measured_centered, measured_whole = (Mean.of(s) for s in zip(*(_rope_slopes(k) for k in range(SETS))))
-    assert measured_centered.within(centered) and measured_centered.rejects(whole, at=centered), measured_centered
+    assert measured_centered.within(centered), measured_centered
+    assert measured_centered.rejects(whole, at=centered), measured_centered
     assert measured_whole.within(whole), measured_whole
 
 
@@ -143,7 +144,7 @@ def _lerp_slopes(k):
     constant cotangent, w of RMS width^PERTURBATION per copy."""
     centered_a, whole_a, whole_b = [], [], []
     for width in WIDTHS:
-        generator = torch.Generator().manual_seed(2000 * (k + 1) + width)
+        generator = torch.Generator().manual_seed(20_000 + 1000 * k + width)
         a = torch.randn(width, 64, generator=generator, dtype=torch.float64, requires_grad=True)
         b = torch.randn(width, 64, generator=generator, dtype=torch.float64, requires_grad=True)
         w = torch.randn(width, 1, generator=generator, dtype=torch.float64) * width ** float(PERTURBATION)

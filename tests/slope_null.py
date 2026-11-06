@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 from scipy import integrate, stats
 
+from tensor_engine.assumptions import NAME_LISTS, TENSOR_LISTS
 from tensor_engine.solve import evaluate
 from tensor_engine.validate import SMALL_SIZES, Check, module_conformance, off
 
@@ -81,19 +82,24 @@ class Mean:
         return not self.within(exponent)
 
 
-def misses(measured: dict, engine: dict, allowance: float = SMALL_SIZES) -> list[str]:
-    """The slopes (`Mean`s by key) off the engine's exponent of the same key at a stated finite-size ``allowance``
-    (subleading terms bias a slope at small sizes beyond its seed-set band), or underpowered for it (`validate.off`)."""
-    return off([Check("slope", str(key), engine[key], m.value, m.se, m.df + 1) for key, m in measured.items()],
-               allowance)
+def misses(measured: dict, engine: dict, biased=frozenset()) -> list[str]:
+    """The slopes (`Mean`s by key) off the engine's exponent of the same key: outside the seed-set band; for a key in
+    ``biased`` (a finite-size bias beyond the band, recorded with its numbers in docs/findings_log.md) beyond the
+    stated finite-size allowance (`validate.off` at SMALL_SIZES), or underpowered for it."""
+    out = [f"{key}: {m} not at {engine[key]}" for key, m in measured.items()
+           if key not in biased and not m.within(engine[key])]
+    return out + off([Check("slope", str(key), engine[key], m.value, m.se, m.df + 1) for key, m in measured.items()
+                      if key in biased], SMALL_SIZES)
 
 
-def predicted(derivation, scales: dict, axis: str = "width", **assumptions) -> dict:
-    """{(quantity, tensor): exponent along ``axis``} of the derivation's graph with ``scales`` replacing some
-    parameters' (sigma, mu) and ``assumptions`` some of its assumptions: what the engine predicts for a deliberately
-    wrong rule or a competing reading (`solve.evaluate`)."""
-    a = replace(derivation.assumptions, **{"propagation": None, "grown_starts": None, **assumptions})
-    e = evaluate(derivation.graph, {**derivation.scales, **scales}, a, derivation.evaluated_factors)
+def predicted(derivation, scales: dict, axis: str = "width", graph=None, **assumptions) -> dict:
+    """{(quantity, tensor): exponent along ``axis``} of the derivation's graph (or ``graph``, sharing its parameter
+    names: its structure-derived assumptions re-derived) with ``scales`` replacing some parameters' (sigma, mu) and
+    ``assumptions`` some of its assumptions: what the engine predicts for a deliberately wrong rule, a competing
+    reading or another graph at the same parameterization (`solve.evaluate`)."""
+    derived = ("propagation", "grown_starts") + ((*NAME_LISTS, *TENSOR_LISTS, "broadcast_means") if graph else ())
+    a = replace(derivation.assumptions, **{**dict.fromkeys(derived), **assumptions})
+    e = evaluate(graph or derivation.graph, {**derivation.scales, **scales}, a, derivation.evaluated_factors)
     return {**{("forward", name): float(m.get(axis)) for name, m in e.forward.items() if m is not None},
             **{("delta", name): float(m.get(axis)) for name, m in e.delta.items() if m is not None}}
 

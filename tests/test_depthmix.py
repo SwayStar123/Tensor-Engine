@@ -171,19 +171,20 @@ def test_measured_zero_query_reads_of_a_tied_stack_do_not_shrink():
     """Executor at init (`attnres_graph`, depths 2 .. 32, one seed per seed set; both graphs run the untied
     parameterization): log-log slope of RMS(read) / RMS(embedding) for the last block's first read and the final read,
     at the exponent the engine derives for each graph at that parameterization (tied L^0, untied L^-1/2) and rejecting
-    the other graph's. Tied reads reach the entries' scale by L = 256."""
-    from tensor_engine.solve import evaluate
+    the other graph's. Tied reads reach the entries' scale by L = 256; at L <= 32 every slope sits off its exponent
+    beyond the band (8 seed sets: tied read_attn0 / read_out +0.176 +- 0.016 / +0.147 +- 0.010, untied -0.394 +- 0.016
+    / -0.360 +- 0.019; findings 2026-11-06 'Measured slopes sit off...'), gated at the finite-size allowance."""
     from tensor_engine.torch_model import GraphModel, Shape
     from tensor_engine.validate import _inputs, _ratios
-    from tests.slope_null import SETS, Mean, log_slope, misses
+    from tests.slope_null import SETS, Mean, log_slope, misses, predicted
     depths, names = (2, 4, 8, 16, 32), ("read_attn0", "read_out")
     d = derive_for(attnres_graph(), ADAM, init_independent_of=("depth",))
     rules_ = parameterize(d, ADAM)
     graphs = {"untied": attnres_graph(), "tied": _tied_attnres()}
     engine = {}
     for label, graph in graphs.items():
-        forward = evaluate(graph, d.scales, Assumptions(), d.evaluated_factors).forward
-        engine.update({(label, name): float((forward[name] - forward["embed"]).get("depth")) for name in names})
+        forward = predicted(d, {}, "depth", graph=graph)
+        engine.update({(label, name): forward["forward", name] - forward["forward", "embed"] for name in names})
     measured = {}
     for label, graph in graphs.items():
         runs = []
@@ -202,7 +203,7 @@ def test_measured_zero_query_reads_of_a_tied_stack_do_not_shrink():
         for name in names:
             measured[label, name] = Mean.of([log_slope(depths, run[name]) for run in runs])
             assert measured[label, name].rejects(engine[other, name], at=engine[label, name]), (label, name, measured)
-    assert not misses(measured, engine)
+    assert not misses(measured, engine, set(engine))
 
 
 def test_query_update_moves_the_weights_like_a_readout():

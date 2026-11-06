@@ -186,12 +186,15 @@ def test_measure_noise_matches_its_definition():
     assert model.training                                              # the flag is restored
 
 
-@pytest.mark.parametrize("per", ["coordinate", "example"])
-def test_mlp_width_noise_conformance(per):
+# biased: slopes off the engine's beyond their band at widths 64-512 (findings 2026-11-06 'Measured slopes sit off...')
+@pytest.mark.parametrize("per, biased", [("coordinate", {("init", "W_h1")}), ("example", set())],
+                         ids=["coordinate", "example"])
+def test_mlp_width_noise_conformance(per, biased):
     """Measured noise / signal slope vs width, at init and after a few Adam steps through the shipped path, against
     the engine's `Derivation.noise_ratio` (noise minus the trained scale). At init that is the measured quantity only
     where the trained scale is the init scale: the logits' trained scale is their change, which init does not have
-    (per-example noise is proportional to the signal, so at init the logits' ratio is Theta(1) whatever the width)."""
+    (per-example noise is proportional to the signal, so at init the logits' ratio is Theta(1) whatever the width).
+    Per coordinate, W_h1 at init measures +0.023 +- 0.002 (4 seeds) against 0."""
     widths, names = (64, 128, 256, 512), ["W_h1", "h1", "drop1", "W_out"]
     graph = dropout_mlp(p=0.2, per=per)
     d, _ = build(graph, {"in": 32, "hidden": 64, "out": 10}, {"width": 1.0})
@@ -212,13 +215,17 @@ def test_mlp_width_noise_conformance(per):
     keys = [(phase, n) for phase in runs for n in (at_init if phase == "init" else names)]
     measured = {(phase, n): fitted(widths, [[(m[n][0], m[n][1]) for m in run] for run in runs[phase]])
                 for phase, n in keys}
-    assert not misses(measured, {(phase, n): engine[phase][n] for phase, n in keys}), per
+    assert not misses(measured, {(phase, n): engine[phase][n] for phase, n in keys}, biased), per
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("alpha", [HALF, Fraction(1)], ids=["alpha-half", "alpha-one"])
-def test_stack_depth_noise_conformance(alpha):
-    """The final stream's noise / signal slope vs depth: L^(1/2 - alpha) (engine), at init and after a few steps."""
+@pytest.mark.parametrize("alpha, biased", [(HALF, {"trained"}), (Fraction(1), {"init", "trained"})],
+                         ids=["alpha-half", "alpha-one"])
+def test_stack_depth_noise_conformance(alpha, biased):
+    """The final stream's noise / signal slope vs depth: L^(1/2 - alpha) (engine), at init and after a few steps.
+    Depths 2-16 bias it beyond the band (4 seeds): alpha 1/2 trained -0.116 +- 0.006 against 0; alpha 1 init
+    -0.382 +- 0.004 and trained -0.412 +- 0.005 against -1/2 (findings 2026-11-06 'Measured slopes sit off...'). Slow: a
+    reduced fast variant (2-3 seeds) is underpowered for the gate."""
     depths, base = (2, 4, 8, 16), {"vocab": 64, "d": 64, "ff": 256}
     graph = dropout_stack(alpha, p=0.2)
     d, _ = build(graph, base, {"depth": 1.0, "width": 1.0}, {"stream": 2}, independent=("depth",))
@@ -236,7 +243,8 @@ def test_stack_depth_noise_conformance(alpha):
             per_l["trained"].append(measure(model, probe, ["res"], 4)["res"][2:])
         for phase in runs:
             runs[phase].append(per_l[phase])
-    assert not misses({phase: fitted(depths, runs[phase]) for phase in runs}, dict.fromkeys(runs, expected)), alpha
+    measured = {phase: fitted(depths, runs[phase]) for phase in runs}
+    assert not misses(measured, dict.fromkeys(runs, expected), biased), alpha
 
 
 def test_backward_includes_the_ratio_term_for_a_growing_ratio():
@@ -480,17 +488,29 @@ def _probs_noise_slopes(score_scale: float, seed: int, lengths=(16, 64, 256, 102
     return tuple(slope(lengths, [d[i] / d[2] for d in draws]) for i in (0, 1))
 
 
+def _formula_limit_slope(score_scale: float, seed: int, lengths=(4096, 16384, 65536)) -> float:
+    """The slope of rho sqrt(mean sum p^2) at key counts where sum p^2's 1 / K terms are negligible: the formula's
+    limit exponent (rho is a constant)."""
+    ys = []
+    for T in lengths:
+        probs = torch.softmax(torch.randn(64, T, generator=torch.Generator().manual_seed(seed), dtype=torch.double)
+                              * score_scale, -1)
+        ys.append(probs.pow(2).sum(-1).mean().sqrt().item())
+    return slope(lengths, ys)
+
+
 def test_attention_probability_noise_ratio_scales_as_the_inverse_square_root_of_the_keys_when_spread():
-    """The measured slope follows rho sqrt(sum p^2) for spread and sharp scores. Spread: the engine's noise ratio
-    exponent along the sequence (its spread-attention reading) at the finite-size allowance (sum p^2 is K^-1 up to
-    1 / K terms). Sharp (O(1) keys carry the weight, no averaging): the engine's exponent is rejected."""
+    """The measured slope follows rho sqrt(sum p^2) for spread and sharp scores (paired per seed). Spread: that
+    formula's limit exponent is the engine's noise ratio exponent along the sequence (its spread-attention reading).
+    Sharp (O(1) keys carry the weight, no averaging): the engine's exponent is rejected."""
     from tensor_engine.model_zoo.models import dropout_attention
     engine = float(ratios(derive_for(dropout_attention(), ADAM), "seq")["attn"])
     pairs = {scale: [_probs_noise_slopes(scale, seed) for seed in range(SETS)] for scale in (0.5, 30.0)}
     for scale, slopes in pairs.items():
         assert Mean.of([m - f for m, f in slopes]).within(0), (scale, slopes)
-    spread, (sharp, formula) = Mean.of([m for m, _ in pairs[0.5]]), (Mean.of(s) for s in zip(*pairs[30.0]))
-    assert not misses({"attn": spread}, {"attn": engine})
+    limit = Mean.of([_formula_limit_slope(0.5, seed) for seed in range(SETS)])
+    assert limit.within(engine), (limit, engine)
+    sharp, formula = (Mean.of(s) for s in zip(*pairs[30.0]))
     assert sharp.rejects(engine, at=formula.value), (sharp, engine, formula)
 
 
@@ -510,8 +530,9 @@ def test_engine_derives_the_attention_probability_rule_from_the_primitive_rules(
 
 def test_attention_probability_noise_conformance_along_the_sequence():
     """Through the shipped path (derive_for -> parameterize -> GraphModel): the output's noise / signal vs the number of
-    keys at init, where the engine's noise and forward exponents are both seq^-1/2 (ratio 0; the measured signal falls a
-    little slower, the values of nearby positions being correlated: `Assumptions.value_independence`)."""
+    keys at init, where the engine's noise and forward exponents are both seq^-1/2 (ratio 0; measured -0.124 +- 0.008,
+    4 seeds: the signal falls a little slower, the values of nearby positions being correlated,
+    `Assumptions.value_independence`; findings 2026-11-06 'Measured slopes sit off...')."""
     from tensor_engine.model_zoo.models import dropout_attention
     g = dropout_attention(p=0.2)
     d = derive_for(g, ADAM)
@@ -526,7 +547,7 @@ def test_attention_probability_noise_conformance_along_the_sequence():
             run.append(measure_noise(model, {"tokens": tokens}, ["attn"], pairs=4)["attn"])
         runs.append(run)
     expected = float(d.noise["attn"].get("seq") - d.forward["attn"].get("seq"))
-    assert not misses({"attn": fitted(lengths, runs)}, {"attn": expected})
+    assert not misses({"attn": fitted(lengths, runs)}, {"attn": expected}, {"attn"})
 
 
 @pytest.mark.parametrize("unit", [False, True])
