@@ -417,7 +417,8 @@ ASSUMPTION_DISPOSITIONS = {
     "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
                           "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),
     "one-sided gradient coefficients": ("conditional modelling assumption — the coefficients read from a gradient "
-                                        "resting on an unattained claim (`solve.unattained_gradients`) are one-sided"),
+                                        "no attained backward path reaches (an unattained claim or a zero-init "
+                                        "weight, `solve.unattained_gradients`) are one-sided"),
     "previous-solve fixed point": ("solver approximation, not proved — the final solve's `solve.Frozen` rows read "
                                    "saturation divisors and trained scales at the previous solve's value; the fixed "
                                    "point is self-consistent, not shown maximal or start-independent (todo P0.10 (b))"),

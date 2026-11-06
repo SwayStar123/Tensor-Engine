@@ -1,15 +1,18 @@
 """mHC depth transfer: the executed Sinkhorn's column sums and consensus form (p21 Lemma 1, 4), the engine's stated
-consensus and leakage, the builder's gap check, and the mixing-only parameters' upper-bound gradient (the coefficients
-that read it)."""
+consensus and leakage, and upper-bound gradients (mHC's mixing-only parameters, a weight behind a zero-init one) with
+the coefficients stated one-sided because they read them."""
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import fields, replace
 
 import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, parameterize
+from tensor_engine.assumptions import one_sided_gradient_coefficients
 from tensor_engine.bounds import UPPER, bounds
+from tensor_engine.model_zoo import models as M
+from tensor_engine.parameterization import Rule
 from tensor_engine.calculus import MUON
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
@@ -122,19 +125,30 @@ def test_mixing_only_gradients_are_upper_bounds_and_only_gradient_readers_rest_o
                                             for name, p in d.params.items()}), optimizer)
     assert {name for name in rules if moved[name] != rules[name]} == behind
     for name in behind:
-        degrees = {g.gradient for g in optimizer.records_for(d.graph.params[name], d.params[name].geometry)[0].grades}
-        assert (moved[name].lr == rules[name].lr) == (degrees <= {0})
+        transform = optimizer.transform_for(d.graph.params[name], d.params[name].geometry)
+        assert (moved[name].lr == rules[name].lr) == transform.gradient_free_step
         assert moved[name].eps == (None if rules[name].eps is None else rules[name].eps + shift)
 
 
+GRAPHS = {"mhc": lambda: conformance_graph(random_biases=True, eps=1e-6), "readout_stack": M.readout_into_stack}
+
+
+@pytest.mark.parametrize("graph", sorted(GRAPHS))
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=lambda o: o.name)
-def test_one_sided_coefficients_are_stated_on_exactly_the_upper_bound_gradients(optimizer):
-    """The coefficients that moved with the gradient above (SGD's lr, Adam / Muon's eps) are stated one-sided, on
-    those parameters' rules only; Adam / Muon's lr is not listed."""
-    d = derive_for(conformance_graph(random_biases=True, eps=1e-6), optimizer)
-    behind = behind_sinkhorns(d.graph)
-    (stated,) = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
+def test_one_sided_coefficients_are_exactly_the_rule_fields_that_read_an_upper_bound_gradient(optimizer, graph):
+    """Shifting every upper-bound gradient (an unattained claim on mHC's mixer; `readout_stack`'s `mid.up`, reached only
+    through the zero-init `mid.down`) moves exactly the rule fields the statement lists, on exactly those parameters."""
+    d = derive_for(GRAPHS[graph](), optimizer)
+    weak = upper_gradients(d)
+    assert weak
     rules = parameterize(d, optimizer)
-    coefficients = "lr" if rules["W_res"].eps is None else "eps"
-    assert all(f"{name}: {coefficients}" in stated.statement for name in behind)
-    assert {name for name, rule in rules.items() if stated in rule.assumes} == behind
+    moved = parameterize(replace(d, params={name: replace(p, grad_out=p.grad_out + Mono.of(depth=-1, width=-1))
+                                            if name in weak else p for name, p in d.params.items()}), optimizer)
+    changed = {name: {f.name for f in fields(Rule) if getattr(moved[name], f.name) != getattr(rules[name], f.name)}
+               for name in rules}
+    assert {name for name, fs in changed.items() if fs} == weak
+    readers = {name: tuple(f for f in ("lr", "weight_decay", "eps") if f in changed[name]) for name in weak}
+    assert all(changed[name] == set(readers[name]) for name in weak)
+    (stated,) = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
+    assert stated == one_sided_gradient_coefficients(readers)
+    assert {name for name, rule in rules.items() if stated in rule.assumes} == weak

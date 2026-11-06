@@ -2295,15 +2295,17 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
 
 def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
     """State, per trainable parameter whose gradient is only an upper bound, the coefficients read from it: the lr of a
-    step not homogeneous of degree 0 in the gradient, and epsilon."""
+    step that scales with the gradient, the weight decay derived from that lr, and epsilon."""
     weak, _ = unattained_gradients(d.graph, d.assumptions, {n for n, p in d.graph.params.items() if p.zero_init})
     readers = {}
     for name in sorted(weak):
         p, r = d.graph.params[name], d.params.get(name)
         if r is None or not p.trainable:
             continue
-        degrees = {grade.gradient for grade in optimizer.records_for(p, geometry[name])[0].grades}
-        coefficients = (("lr",) if degrees - {0} else ()) + (("eps",) if optimizer.eps(r, ONE) is not None else ())
+        lr = not optimizer.transform_for(p, geometry[name]).gradient_free_step
+        coefficients = (("lr",) if lr else ()) + (
+            ("weight_decay",) if lr and optimizer.weight_decay(r, ONE) is not None else ()) + (
+            ("eps",) if optimizer.eps(r, ONE) is not None else ())
         if coefficients:
             readers[name] = coefficients
     if not readers:
