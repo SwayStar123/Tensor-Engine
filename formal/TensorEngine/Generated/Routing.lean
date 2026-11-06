@@ -158,23 +158,30 @@ def act_softplus_forward_identity : Prop :=
 def act_softplus_forward_scaling : Prop :=
   ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 
-/-- softplus and sqrt_softplus as executed (`Ops.softplus`, `Ops.sqrtSoftplus`: torch's threshold 20) are not Lipschitz: softplus jumps by tau = log(1 + e^-20) ~ 2.06e-9 at 20 (softplus 20 = 20 + tau, softplus z = z above), sqrt_softplus by at most tau_s = tau / (2 sqrt 20) ~ 2.3e-10. Each is within [0, tau] (resp. [0, tau_s]) below the ideal log(1 + e^z) (resp. its root), which is 1-Lipschitz (derivative the sigmoid) resp. 1/2-Lipschitz (sigmoid z <= softplus z: log(1 + u) >= u / (1 + u)). Hence per entry |f(a) - f(b)| <= c |a - b| + tau_f (c = 1, 1/2) and, for every x and change d, ms(f(x + d) - f(x)) <= 2 c^2 ms(d) + 2 tau_f^2. Deterministic. The delta rule's [dx] reading ignores the absolute floor tau_f, an artefact of the executed threshold that binds only for changes below ~1e-9; above it the reading is an upper bound, attained where the derivative is bounded below on the input's range (an O(1) input).
-    Used by: rules.delta (act: softplus, sqrt_softplus: the output's change is bounded by the input's).
+/-- softplus and sqrt_softplus as executed (`Ops.softplus`, `Ops.sqrtSoftplus`: torch's threshold 20) are not Lipschitz: softplus jumps by tau = log(1 + e^-20) ~ 2.06e-9 at 20 (softplus 20 = 20 + tau, softplus z = z above), sqrt_softplus by at most tau_s = tau / (2 sqrt 20) ~ 2.3e-10. Each is within [0, tau] (resp. [0, tau_s]) below the ideal log(1 + e^z) (resp. its root), which is 1-Lipschitz (derivative the sigmoid) resp. 1/2-Lipschitz (sigmoid z <= softplus z: log(1 + u) >= u / (1 + u)). Hence per entry |f(a) - f(b)| <= c |a - b| + tau_f (c = 1, 1/2) and, for every x and change d, ms(f(x + d) - f(x)) <= 2 c^2 ms(d) + 2 tau_f^2: unconditionally the exponent is max(2 delta, 0), the floor dominating a shrinking change (an entry straddling 20 moves by ~tau for any d). Where no entry straddles the threshold (x_i and x_i + d_i both <= 20 or both > 20) the floor drops: ms(f(x + d) - f(x)) <= c^2 ms(d) (on each branch f is c-Lipschitz: the ideal function below, z resp. sqrt z with sqrt a + sqrt b >= 2 above), and for ms(d) = N^(2 delta) the scale is at most N^(2 delta). Deterministic. The delta rule's [dx] reads this no-straddle bound: it rests on the stated no-straddle hypothesis, an upper bound attained where the derivative is bounded below on the input's range (an O(1) input).
+    Used by: rules.delta (act: softplus, sqrt_softplus: the output's change is bounded by the input's where no entry straddles the threshold, stated by `activations.SOFTPLUS_NO_STRADDLE`).
     Read by (generated): primitives.act._rule_set, primitives.act.Act.netsor, primitives.act.Act.rule_set.delta. -/
 def act_softplus_lipschitz_identity : Prop :=
   (Ops.softplus 20 = 20 + Real.log (1 + Real.exp (-20)) ∧ ∀ z : ℝ, 20 < z → Ops.softplus z = z) ∧
     (∀ a b : ℝ, |Ops.softplus a - Ops.softplus b| ≤ |a - b| + Real.log (1 + Real.exp (-20)) ∧
       |Ops.sqrtSoftplus a - Ops.sqrtSoftplus b|
         ≤ 1 / 2 * |a - b| + Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20)) ∧
-    ∀ (n : ℕ) (x d : Fin n → ℝ),
+    (∀ (n : ℕ) (x d : Fin n → ℝ),
       Ops.meanSquare n (fun i => Ops.softplus (x i + d i) - Ops.softplus (x i))
         ≤ 2 * Ops.meanSquare n d + 2 * Real.log (1 + Real.exp (-20)) ^ 2 ∧
       Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i + d i) - Ops.sqrtSoftplus (x i))
-        ≤ 2 * (1 / 2) ^ 2 * Ops.meanSquare n d + 2 * (Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20)) ^ 2
+        ≤ 2 * (1 / 2) ^ 2 * Ops.meanSquare n d + 2 * (Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20)) ^ 2) ∧
+    ∀ (n : ℕ) (x d : Fin n → ℝ), (∀ i, (x i ≤ 20 ↔ x i + d i ≤ 20)) →
+      Ops.meanSquare n (fun i => Ops.softplus (x i + d i) - Ops.softplus (x i)) ≤ Ops.meanSquare n d ∧
+      Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i + d i) - Ops.sqrtSoftplus (x i)) ≤ (1 / 2) ^ 2 * Ops.meanSquare n d
 
 /-- Exponent reading of `act_softplus_lipschitz_identity` (coefficients generated from the engine). -/
 def act_softplus_lipschitz_scaling : Prop :=
-  ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
+  ∀ (N δ : ℝ) (n : ℕ) (x d : Fin n → ℝ), 0 < N → Ops.meanSquare n d = (N ^ δ) ^ 2 →
+    (∀ i, (x i ≤ 20 ↔ x i + d i ≤ 20)) →
+    Ops.meanSquare n (fun i => Ops.softplus (x i + d i) - Ops.softplus (x i)) ≤ (N ^ ((1 : ℝ) * δ)) ^ 2 ∧
+    Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i + d i) - Ops.sqrtSoftplus (x i))
+      ≤ (1 / 2) ^ 2 * (N ^ ((1 : ℝ) * δ)) ^ 2
 
 /-- The backward maps as executed: `Ops.softplusVjp` (ATen's softplus_backward: dy above 20, else dy z / (z + 1), z = e^x) and `Ops.sqrtSoftplusVjp` (torch autograd of sqrt_softplus: sqrt's dy / (2 sqrt_softplus x), then softplusVjp). Off the threshold (x != 20) each is the executed op's derivative times dy (HasDerivAt); |softplusVjp dy x| <= |dy| and |sqrtSoftplusVjp dy x| <= |dy| / 2 (on the log1p branch softplus x >= sigmoid x, above 20 1 / (2 sqrt x) < 1/2). Hence ms(vjp) <= c^2 ms(dy) with c = 1, 1/2 for every dy and x. Deterministic. The rule's [g] is an upper bound, attained where the derivative is bounded below on the input's range (an O(1) input).
     Used by: rules.backward (act: softplus, sqrt_softplus: the input's gradient is the output's times the derivative).

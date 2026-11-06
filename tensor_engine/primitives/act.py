@@ -119,6 +119,10 @@ class Act(Primitive):
             return Law.UNKNOWN
         return Law.MEAN if a.gaussian_mean_nonzero else Law.UNKNOWN
 
+    def stated(self, op, assumptions=None):
+        hypothesis = ACTIVATIONS[op.attrs["fn"]].lipschitz_stated     # what its delta claim's reading rests on
+        return super().stated(op, assumptions) + (() if hypothesis is None else (hypothesis,))
+
     def variant(self, op):
         return op.attrs["fn"]
 
