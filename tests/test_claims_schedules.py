@@ -8,10 +8,11 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Mono, sde
-from tensor_engine.calculus import Elementwise, Identity, MemoryClass, TransformRuleData
+from tensor_engine.calculus import MOMENTUM, Elementwise, Identity, MemoryClass, TransformRuleData
 from tensor_engine.claims import (SDE_FILTER_PARTIAL_SUM, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
                                   SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                                   SDE_MOMENT_CANDIDATE, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
+from tensor_engine.grades import Grade, State
 from tensor_engine.sde import TrainingScale, schedule
 from tests.patching import patch_claim
 
@@ -55,7 +56,8 @@ FIXED_OUTPUTS = ("lr", "eps", "weight_decay", "weight_decay_decoupled",
 
 def _fixed_data():
     transform = Elementwise(memory_class="fixed")
-    return TransformRuleData(transform, MemoryClass.FIXED, (1, 0), (1, 1), True, 1, True)
+    return TransformRuleData(transform, MemoryClass.FIXED, MOMENTUM, State("d", Grade(first=1, second=1)), True, True,
+                             True)
 
 
 def _assert_fixed_outputs(actual, expected):
