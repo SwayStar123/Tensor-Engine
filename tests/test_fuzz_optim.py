@@ -6,11 +6,11 @@ import numpy as np
 import pytest
 from scipy.stats import binomtest
 
-from experiments.fuzz import calibration, chains, closed_form, optim, optimum, quadratic
+from experiments.fuzz import calibration, chains, closed_form, optim, optimum, quadratic, sign_sde
 from experiments.fuzz.optimum import Band, Comparison, Slope
 from experiments.fuzz.quadratic import Condition, Quadratic
 from tensor_engine import ADAM, MUON, SGD, Chain, Mono
-from tensor_engine.calculus import Elementwise, executed_transforms
+from tensor_engine.calculus import Elementwise, Identity, executed_transforms
 from tests.references import P16_LR
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -111,6 +111,39 @@ def test_holm_steps_down():
 def test_the_closed_form_refuses_a_step_that_is_not_heavy_ball():
     with pytest.raises(ValueError, match="adam's executed step is not"):
         closed_form.exact_residuals(ADAM, Quadratic(), "fixed_batch", Condition(1, K0))
+
+
+@pytest.mark.parametrize("warm", (False, True))
+def test_the_closed_form_is_the_shipped_heavy_ball_cold_and_warmed(warm):
+    """exact_loss against the shipped step's seed mean (4 standard errors); warming moves the loss by far more."""
+    quad, condition, log2_lr = Quadratic(ratio=0.2, warm=warm), Condition(1, 32), -6.0     # beta = 3/4
+    rendered = quadratic.render(SGD, quad, condition, condition, quad.training((condition,), condition))
+    lr, beta = rendered.group["lr"] * 2 ** log2_lr, rendered.group["betas"][0]
+    finals = quadratic.losses(rendered, quad, condition, condition, "lr", [log2_lr], 20000)[0]
+    exact = closed_form.exact_loss(quad, condition, condition, lr, beta)
+    other = closed_form.exact_loss(Quadratic(ratio=0.2, warm=not warm), condition, condition, lr, beta)
+    error = finals.std(ddof=1) / np.sqrt(finals.size)
+    assert abs(finals.mean() - exact) < 4 * error < abs(other - exact)
+
+
+def test_the_sign_sde_solver_is_the_linear_ou_closed_form_where_the_drift_is_linear():
+    """At theta -> 0 (lambda huge) the drift is p16 (9.3)'s, sqrt(2 (2 - h) / pi) H~ c X: an OU process."""
+    c, h, lam, force, starts = 0.4, 0.3, 1e8, 2.0, np.array([-1.0, 0.5, 1.5])
+    rate = c * np.sqrt(2 * (2 - h) / np.pi) * force
+    ou = starts ** 2 * np.exp(-2 * rate) + c * c * sign_sde.integrated_covariance(h) * (1 - np.exp(-2 * rate)) / (2 * rate)
+    assert np.allclose(sign_sde.final_second_moment(c, h, lam, force, starts), ou, rtol=1e-2)
+
+
+def test_the_sign_sde_refuses_a_step_that_is_not_sign_of_one_ema():
+    with pytest.raises(ValueError, match="adam's executed step is not"):
+        sign_sde.predicted_slope(ADAM, Quadratic(), "fixed_batch", Condition(1, K0), (0.9, 0.9))
+
+
+def test_each_named_case_is_judged_on_heavy_balls_null_in_its_memory_class(band):
+    nulls = {(c.name, c.kind): optim.case_null(c, band) for c in optim.named_cases()}
+    fixed = calibration.calibrated_band(Chain(Identity(memory_class="fixed")))
+    assert nulls["fixed-beta lion", "fixed_batch"] == fixed and nulls["p9 sign after a slow EMA", "fixed_batch"] == band
+    assert nulls["fixed-beta adam hybrid", "fixed_tokens"] is None
 
 
 @pytest.mark.slow
