@@ -14,6 +14,7 @@ import torch.nn.functional as F
 
 import numpy as np
 
+from tests.cached import copied
 from tests.slope_null import Mean, lowered, slopes
 from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
 from tensor_engine import parts, solve
@@ -90,6 +91,12 @@ def branch(derivation):
     return next(t.name for t in add.inputs if t.name != "emb.weight")
 
 
+@copied
+def separate_without_output(optimizer):
+    """The separate-projection model's derivation, once per optimizer for the slicings that compare with it."""
+    return derived(lambda w: Attention(w, "separate", out_proj=False), optimizer)[1]
+
+
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON, LION, SHAMPOO, DUAL],
                          ids=["adam", "sgd", "muon", "lion", "shampoo", "dual"])
 @pytest.mark.parametrize("slicing", ["chunk", "unbind"])
@@ -97,7 +104,7 @@ def test_value_slice_without_exchange_is_reported_with_its_separate_rule(slicing
     """Without an output projection the value slice has nothing to trade scale with: the fused rule (bound by the
     scores) starves it, and its maximum alone is the separate model's value rule; with one, every slice binds."""
     _, fused = derived(lambda w: Attention(w, slicing, out_proj=False), optimizer)
-    _, separate = derived(lambda w: Attention(w, "separate", out_proj=False), optimizer)
+    separate = separate_without_output(optimizer)
     value = slices(fused)[2]
     found = {(part.reader, kind, axis): alone for (part, kind, axis), (_, alone) in
              below_maximum(fused, sliced(fused.graph)).items() if part.param == "qkv.weight"}
