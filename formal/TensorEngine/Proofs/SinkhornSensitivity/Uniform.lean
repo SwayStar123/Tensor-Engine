@@ -1,5 +1,8 @@
 import TensorEngine.Proofs.SinkhornSensitivity.Constants
-import Mathlib
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.Ring
 /-! Uniform estimates for the constants used in Sinkhorn sensitivity. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -36,7 +39,7 @@ private lemma sinkD_nonneg {ε H : ℝ} (hε : 0 < ε) (hε1 : ε < 1)
   rw [sinkD, hlogR]
   exact add_nonneg (by positivity) (le_trans hlog (le_max_left _ _))
 
-/-- The interval width admits an epsilon-independent upper bound. -/
+/-- The interval width has an epsilon-independent upper bound. -/
 theorem sinkD_le {ε H : ℝ} (hH : 0 ≤ H) (hε : 0 < ε) (hε2 : ε ≤ 1 / 2) :
     0 ≤ sinkD ε H ∧
       sinkD ε H ≤ Real.log (sinkR H * (sinkR H + 2)) := by

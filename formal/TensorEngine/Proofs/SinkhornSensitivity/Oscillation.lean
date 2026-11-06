@@ -1,4 +1,6 @@
-import Mathlib
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.Linarith
 import TensorEngine.Proofs.SinkhornSensitivity.Defs
 /-! Abstract total-variation estimates used by the Sinkhorn sensitivity proof. -/
 

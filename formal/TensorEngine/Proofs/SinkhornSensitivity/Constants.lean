@@ -1,4 +1,6 @@
-import Mathlib
+import Mathlib.Analysis.SpecialFunctions.Log.Basic
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Positivity
 /-! The first block is p19's constants (1); the rest belong to that route. -/
 
 namespace TensorEngine.SinkhornSensitivity
