@@ -682,3 +682,60 @@ def test_an_optimizers_settings_reach_every_transform_it_runs():
         assert after.transform == replace(before.transform, rank="auto")
         assert after.vectors == after.transform.vectors()
     assert sphere.rules[0][1].transform.rank == "full"
+
+
+def _grouped_at(base: dict):
+    """The grouped conformance case's graph at the counts its measurement runs (`validate.at_measurement`)."""
+    from tensor_engine import validate
+    from tensor_engine.primitives import conformance_cases
+    from tensor_engine.primitives.grouped import grouped_block
+    kwargs = dict(conformance_cases()["grouped"].kwargs)
+    return validate.at_measurement(grouped_block(), base, {}, batch=kwargs["batch"], seq=kwargs["seq"])
+
+
+HIDDEN = ("W_q", "W_block", "W_o")      # the grouped case's matrices whose fans both grow: HyperP's Muon on a sphere
+
+
+def test_a_normalised_sphere_step_checks_the_full_rank_premise_against_the_vocabulary():
+    """A1 (results/fuzz/REPORT.md): a normalised sphere step's lr is its update's entry scale, which a flat update's
+    counted rank sets, so HyperP's MuonH at rank "full" rests on `FULL_RANK_GRADIENT` (plain Muon does not: its unit
+    singular values make the lr rank-free). In the grouped case the hidden matrices read a stream of a fixed vocabulary
+    V, which caps their gradient's rank: each change is crossed where V falls below both fans, V over the smaller base
+    fan along width (both grow like it), and not along groups (d_model is fixed there). A base past it is refused."""
+    from tensor_engine.calculus import FULL_RANK_GRADIENT, MUON
+    from tensor_engine.geometry import HYPERP
+    from tensor_engine.primitives.grouped import GROUPED_BASE as base
+    graph = _grouped_at(base)
+    geometry, d, muon = param_geometry(graph), derive_for(graph, HYPERP), derive_for(graph, MUON)
+    for name in HIDDEN:
+        assert FULL_RANK_GRADIENT in d.param_stated[name] and FULL_RANK_GRADIENT not in muon.param_stated[name]
+        ratio = base["vocab"] / min(geometry[name].base_read_fan_in, geometry[name].base_fan_out)
+        assert {(c.axis, c.holds, c.crossover) for c in d.crossovers[("delta", name)]
+                if c.claim == FULL_RANK_GRADIENT.name and c.tensor == name} == {("width", "below", ratio)}
+    assert not any(c.claim == FULL_RANK_GRADIENT.name for found in muon.crossovers.values() for c in found)
+    vocab, heads = base["vocab"], base["heads"]
+    wide = {**base, "d_model": 2 * vocab, "head_dim": vocab, "merged": heads * vocab}    # W_o's fans past V
+    with pytest.raises(ValueError, match=f"parameter W_o: rank 'full' .* cap the gradient's rank at {vocab}, below "
+                                         "its fan-out"):
+        derive_for(_grouped_at(wide), HYPERP)
+
+
+@pytest.mark.slow
+def test_a_normalised_sphere_steps_change_leaves_its_full_rank_rule_past_the_vocabulary():
+    """A1's measurement, the grouped case under HyperP (which its own case leaves out for this): past the ratio where
+    the vocabulary caps the rank the hidden changes grow with width (the normalised step's spectral norm ~ 1 / sqrt(r)
+    at a fixed r), so the crossed rows are undetermined there and measured above the allowance; every row the
+    derivation still determines conforms, and along groups (d_model fixed: the cap never binds) every row does."""
+    from tensor_engine import validate
+    from tensor_engine.calculus import FULL_RANK_GRADIENT
+    from tensor_engine.geometry import HYPERP
+    from tensor_engine.primitives import conformance_cases
+    case = conformance_cases()["grouped"]
+    checks = validate.conformance(case.graph(), HYPERP, "width", **dict(case.kwargs, ratios=(2, 4, 8)))
+    crossed = {c.name: c for c in checks if c.undetermined is not None}
+    assert set(HIDDEN) <= set(crossed)
+    assert all(FULL_RANK_GRADIENT.name in c.undetermined for c in crossed.values())
+    assert crossed["W_o"].measured > case.allowance
+    assert validate.off([c for c in checks if c.undetermined is None], case.allowance) == []
+    groups = validate.conformance(case.graph(), HYPERP, "groups", **dict(case.kwargs))
+    assert validate.off(validate.expect(groups, case.deviations(), "groups"), case.allowance) == []

@@ -681,6 +681,58 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
             "balanced exposure", "aligned members"} <= names
 
 
+def _route_case_derivation(optimizer):
+    """The route conformance case's graph at its measurement's counts, derived, with the case's (batch, seq)."""
+    from tensor_engine import validate
+    from tensor_engine.primitives import conformance_cases
+    kwargs = dict(conformance_cases()["route"].kwargs)
+    graph = validate.at_measurement(moe_block("sqrt_softplus", shared_act="softplus"), kwargs["base"], {},
+                                    batch=kwargs["batch"], seq=kwargs["seq"])
+    return derive_for(graph, optimizer), kwargs
+
+
+def test_a_routed_members_selection_ends_where_p_k_over_n_falls_below_one():
+    """A7 (results/fuzz/REPORT.md): along the experts at a fixed number of tokens per step each member is selected by
+    P k / N positions, which falls with N; below one a member goes unselected at some steps, which `balanced exposure`
+    (conditioned on a selected position) does not read. Each member use states it and its change, and what reads it,
+    is crossed where P k / N = 1: N / N_base = P k / N_base (B T k / N at the case's counts), along the experts only.
+    The router's columns carry the selection too (its gradient for member e sums over the positions selecting e)."""
+    from tensor_engine.assumptions import ROUTED_SELECTION
+    d, kwargs = _route_case_derivation(ADAM)
+    selected = kwargs["batch"] * kwargs["seq"] * MOE_BASE["topk"] / MOE_BASE["experts"]
+    assert selected > 1
+    for name in ("W_router", "W_gate", "W_up", "W_down"):      # the router's column e is selected as member e is
+        assert ROUTED_SELECTION in d.param_stated[name]
+        (found,) = {(c.axis, c.holds, c.crossover) for c in d.crossovers[("delta", name)]
+                    if c.claim == ROUTED_SELECTION.name}
+        assert found == ("experts", "below", pytest.approx(selected))
+    crossed = d.crossed_along("experts", (selected / 2, 2 * selected), step=1)
+    assert {("delta", "W_gate"), ("delta", "routed"), ("delta", "res")} <= set(crossed)
+    assert not any(c.claim == ROUTED_SELECTION.name for found in d.crossed_along("experts", (1, 2, 4), step=1).values()
+                   for c in found)
+    assert not any(c.claim == ROUTED_SELECTION.name for found in d.crossovers.values() for c in found
+                   if c.axis != "experts")
+
+
+@pytest.mark.slow
+def test_a_routed_members_change_leaves_its_rule_past_one_selecting_position():
+    """A7's measurement (the route case, Adam, along the experts across P k / N = 1): the members' and the router's
+    changes fall with N there (each goes unselected at some steps), so those rows are undetermined and measured below
+    the allowance; every row the derivation still determines conforms."""
+    from tensor_engine import validate
+    from tensor_engine.assumptions import ROUTED_SELECTION
+    from tensor_engine.primitives import conformance_cases
+    case = conformance_cases()["route"]
+    selected = dict(case.kwargs)["batch"] * dict(case.kwargs)["seq"] * MOE_BASE["topk"] / MOE_BASE["experts"]
+    ratios = tuple(int(selected * f) for f in (0.5, 1, 2, 4))
+    checks = validate.conformance(case.graph(), ADAM, "experts", **dict(case.kwargs, ratios=ratios, seeds=8))
+    crossed = {c.name: c for c in checks if c.undetermined is not None}
+    assert {"W_router", "W_gate", "W_up", "W_down"} <= set(crossed)
+    assert all(ROUTED_SELECTION.name in c.undetermined for c in crossed.values())
+    assert all(crossed[name].measured < -case.allowance for name in ("W_router", "W_gate", "W_up", "W_down"))
+    assert validate.off([c for c in checks if c.undetermined is None], case.allowance) == []
+
+
 # ----- executor ----------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("opt", [MUON, HYPERP], ids=lambda o: o.name)

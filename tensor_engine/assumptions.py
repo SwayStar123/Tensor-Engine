@@ -533,6 +533,15 @@ BALANCED_EXPOSURE = Stated(
     "lr / eps requirement), not modelled.",
     consequence=("routed_effective_positions",))
 
+ROUTED_SELECTION = Stated(
+    "routed member selected every step",
+    "Each member of a top-k route is selected by Theta(P k / N) >= Theta(1) of the P positions per step "
+    "(P k / N >~ 1), so `balanced exposure`'s reading given a selected position is every step's. Where P k / N falls "
+    "below one (its exponent negative along an axis: the experts at a fixed number of tokens per step) a member goes "
+    "unselected at a share ~ exp(-P k / N) of the steps and its expected change falls with P k / N, which no rule "
+    "reads: its change rows are undetermined past the ratio where P k / N = 1 (`route.selection_crossovers`, a unit "
+    "constant).")
+
 ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",
     "a routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "

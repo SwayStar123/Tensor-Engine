@@ -36,14 +36,14 @@ from fractions import Fraction
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDEPENDENCE,
-                           PRODUCT_CHANGE_MOMENTS, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTED_UPDATE,
-                           UNSPLIT_ROUTER_UPDATE, GradientScale, JointLaw, Stated, Structure)
+                           PRODUCT_CHANGE_MOMENTS, ROUTED_SELECTION, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
+                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, GradientScale, JointLaw, Stated, Structure)
 from ..capture import Law, averaged
-from ..crossover import BaseCount
+from ..crossover import BaseCount, Crossover
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
-from ..param_geometry import routed_share
+from ..param_geometry import UNRECORDED, Share, routed_share, use_terms
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input, Need,
                         Not, Str, Sub, Sum, SumGains, Under, Var, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
@@ -491,9 +491,30 @@ def refresh_routed_support(graph: Graph) -> None:
 
 
 def support_stated(op: Op) -> tuple[Stated, ...]:
-    """What a parameter use carrying a route's selection rests on: the route's balance (its exposure and routed count)
-    and spread weights."""
-    return (BALANCED_EXPOSURE, SPREAD_ROUTING) if "support_over" in op.attrs else ()
+    """What a parameter use carrying a route's selection rests on: the route's balance (its exposure and routed count),
+    its members' selection at every step and spread weights."""
+    return (BALANCED_EXPOSURE, ROUTED_SELECTION, SPREAD_ROUTING) if "support_over" in op.attrs else ()
+
+
+def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
+    """Where the positions per step selecting a member coordinate of parameter use ``op`` (its output gradient carries
+    a route's selection: a member's matrix, the router's column), P k / N, fall below one (`ROUTED_SELECTION`): a
+    "below" crossover of its change along each axis P k / N shrinks along, at the ratio where it is 1 (unknown without
+    its base count); none for an unrecorded exposure (its growth unknown: stated only)."""
+    if op.param is None or "support_over" not in op.attrs:
+        return ()
+    share = Share(op.attrs.get("exposure_scale"), op.attrs.get("exposure_constant"))
+    terms = use_terms(op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name),
+                      UNRECORDED if None in (share.scale, share.constant) else share)
+    if terms is None:
+        return ()
+    size, base = terms
+    count = BaseCount("selected", f"positions per step selecting a member of {op.attrs['support_over'].name} "
+                      "(P k / N)", size, base)
+    return tuple(Crossover(op.output.name, "delta", axis, ROUTED_SELECTION.name, "alternatives", size.get(axis),
+                           Fraction(0), (count,), None if base is None else base ** (-1 / float(size.get(axis))), 1,
+                           None, (), False, (ROUTED_SELECTION,), "below")
+                 for axis in sorted(size.axes) if size.get(axis) < 0)
 
 
 def member_values(op: Op) -> bool:

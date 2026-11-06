@@ -743,8 +743,8 @@ def test_experts_growing_with_fixed_topk_are_starved():
     (starved,) = [f for f in lint(routed_experts_graph(False), sizes=EXPERT_SIZES) if f.kind == "starved"]
     assert starved.params == ("expert_down", "expert_up", "router")
     assert starved.reason == ("their gradients are supported on a fraction E = 3/8 of the positions (per member of "
-                              "the group) at the base sizes; this rests on the stated balanced exposure, spread "
-                              "routing weights")
+                              "the group) at the base sizes; this rests on the stated balanced exposure, routed "
+                              "member selected every step, spread routing weights")
     assert starved.scaling == ("the data exposure E scales like experts^-1, vanishing on the ray experts=1: the "
                                "effective batch and tokens are B*E and D*E as read by `sde.schedule` (only with "
                                "`training=`), so their data per step vanishes relative to the dense parameters")

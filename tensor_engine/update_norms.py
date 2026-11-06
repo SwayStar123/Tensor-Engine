@@ -35,9 +35,9 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
-from .calculus import (ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Chain, Elementwise, MemoryClass, Momentum,
-                       OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper, _checked_rank,
-                       _entails_attainment, _linear_map, _rank_cap, orthogonal_saturated_branch, read_rank)
+from .calculus import (FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Chain, Elementwise,
+                       MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
+                       _checked_rank, _entails_attainment, _linear_map, _rank_cap, orthogonal_saturated_branch, read_rank)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max, mono_min
 
@@ -194,10 +194,13 @@ class UnitRMS(Wrapper):
 
 UPDATE_CLIPPING = Stated(
     "update clipping changes no exponent",
-    "U / max(1, RMS(U) / d) multiplies the step by a factor in [d / RMS(U), 1], Theta(1) while RMS(U) = Theta(1) "
-    "(exactly 1 for a rank-one gradient's factored or sign step at its first update, so d >= 1 does not bind there). "
-    "Where it binds the step is RMS-normalised after its filter; the batch/duration response is the unclipped "
-    "transform's, exact only where the clip does not bind.")
+    "U / max(1, RMS(U) / d) is read as U: the clip is inactive at the base (RMS(U) <= d there, which no input "
+    "gives; exactly so for a rank-one gradient's factored or sign step at its first update with d >= 1), and stays so "
+    "where the derived RMS(U) does not grow (one binding at the base lets go where it falls: a finite-size bias). "
+    "A gradient-free inner (Adam, sign, Muon) is bounded: its RMS(U) rises at most to a constant, which d meets or not "
+    "(this premise). One growing with the gradient (SGD) is refused where RMS(U) grows along an axis (`Chain.lr`: the "
+    "inner's entry; `sde.schedule`: the step RMS over lr, e.g. heavy-ball SGD's filter gain on slow memory): there "
+    "the clip binds, the step is RMS-normalised after its filter, and that response is not derived.")
 
 
 @dataclass(frozen=True)
@@ -209,6 +212,7 @@ class Clipped(Wrapper):
     d: float = 1.0
     entrywise = False
     own_assumptions = (UPDATE_CLIPPING,)
+    step_cap = UPDATE_CLIPPING
     scalar_multiple = True
 
     def __post_init__(self):
@@ -331,7 +335,9 @@ class Balanced(Transform):
 
     @property
     def assumes(self):
-        return (DENSE_RANK_ONE_FACTOR,) if self._sign_outer_product else (BALANCED_FLAT_SPECTRUM,)
+        if self._sign_outer_product:
+            return (DENSE_RANK_ONE_FACTOR,)
+        return (FULL_RANK_GRADIENT, BALANCED_FLAT_SPECTRUM) if self.rank == "full" else (BALANCED_FLAT_SPECTRUM,)
 
     @property
     def cap(self):

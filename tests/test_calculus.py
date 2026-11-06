@@ -430,10 +430,11 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
 
     assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
                                 ATTAINED_STEP_MAGNITUDE)
-    # on the sphere the retraction leaves Muon's row space: its capture is the uncertified one
+    # on the sphere the retraction leaves Muon's row space: its capture is the uncertified one; its normalised step's
+    # lr is the flat update's entry scale, which reads the full rank
     assert transforms(Sphere(MUON, edge=ADAM)) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
                                                    POST_FILTER_NORMALISATION_MEMORY, FLAT_SPECTRUM,
-                                                   orthogonal[1], UNCERTIFIED_INPUT_CAPTURE)
+                                                   orthogonal[1], UNCERTIFIED_INPUT_CAPTURE, FULL_RANK_GRADIENT)
     assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
     assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
                                   POST_FILTER_NORMALISATION_MEMORY)
@@ -595,7 +596,9 @@ def test_assumptions_follow_the_rank_regime():
     assert Orthogonal(rank="one").assumes == Orthogonal(rank=ONE).assumes == (RANK_ONE_GRADIENT, *common)
     assert Orthogonal(rank=ONE).structure == Structure.ALIGNED
     assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
-    assert Orthogonal(branch="linear").assumes == (FLAT_SPECTRUM, ORTHOGONAL_LINEAR_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+    # polar's lr is rank-free; the linear branch's entries do not grow with r, so its lr reads the full rank
+    assert Orthogonal(branch="linear").assumes == (FULL_RANK_GRADIENT, FLAT_SPECTRUM, ORTHOGONAL_LINEAR_BRANCH,
+                                                   ORTHOGONAL_INPUT_CAPTURE)
     assert Dual(rank=ONE).rank == "one" and Dual(rank=ONE).assumes == Orthogonal(rank="one").assumes
     assert Dual().assumes == Orthogonal().assumes
     full, grown = (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM), (FLAT_GRADIENT_SPECTRUM,)
