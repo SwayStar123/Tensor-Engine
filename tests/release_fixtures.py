@@ -10,14 +10,20 @@ from experiments.release import sweep
 
 LANDSCAPES = ("W", "L", "D")
 QUIET = 0.1    # the noise scale of the other stages: P's spread sets the seed count and X's paired gaps meet Δ
+CURVATURE = 0.4    # the planted κ of every landscape, in nats per octave²
+
+
+def seed_noise_bound(config):
+    """The most `seed_noise` offsets a run's loss."""
+    return (1.0 if config["stage"] in LANDSCAPES else QUIET) * (0.01 if config["seed"] == 1 else 0.08)
 
 
 def seed_noise(config):
-    """A deterministic per-run loss offset. Landscapes: small for seed 1, large enough for seeds 2 and 3 to move the
-    seed-averaged best point off the seed-1 best (where the ladder ran them). Other stages: QUIET times that, a nonzero
-    spread (the power rule needs one) well below Δ = κh²/8 = 0.0125 (planted κ = 0.4)."""
-    scale = 1.0 if config["stage"] in LANDSCAPES else QUIET
-    return scale * (0.01 if config["seed"] == 1 else 0.08) * random.Random(config["name"]).uniform(-1, 1)
+    """A deterministic per-run loss offset, uniform within ±`seed_noise_bound`. Landscapes: small for seed 1, large
+    enough for seeds 2 and 3 to move the seed-averaged best point off the seed-1 best (where the ladder ran them).
+    Other stages: QUIET times that, a nonzero spread (the power rule needs one) well below Δ = κh²/8 = 0.0125 (planted
+    κ = 0.4)."""
+    return seed_noise_bound(config) * random.Random(config["name"]).uniform(-1, 1)
 
 
 @functools.cache
@@ -46,7 +52,7 @@ def planted_result(config, engine_drift=0.0, noise=True):
     """A finished run on the planted landscape; every role multiplier off 1 costs its squared octaves. Val loss gets
     the seed noise (``noise`` False: none on the landscapes, whose planted optima are then exact; P and the other stages
     keep their quiet noise), test loss stays exact (the target gates compare it)."""
-    loss = 1 + 0.2 * (config["log2_lr"] - planted_optimum(config, engine_drift)) ** 2
+    loss = 1 + CURVATURE / 2 * (config["log2_lr"] - planted_optimum(config, engine_drift)) ** 2
     roles = sum(math.log2(value) ** 2 for value in config["role_lr"].values())
     return {
         "finished": True,

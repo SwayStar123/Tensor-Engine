@@ -189,7 +189,7 @@ def next_round(out, data, python: str, max_nodes: int, dry_run: bool = False) ->
         return {"state": "done", "reason": f"every registered sweep and transfer run is complete: analyze{untested}"}
     scale = json.loads((out / "timing.json").read_text())["time_scale"]
     seconds = lambda pt: scale * budget.run_seconds(p, pt.cond)  # noqa: E731
-    if phase == "transfer" and p.looks and (stop := unaccepted(out, d, points, seconds)):
+    if phase == "transfer" and p.sequential and (stop := unaccepted(out, d, points, seconds)):
         return {"state": "failed", "reason": stop}
     counts = attempts(out)
     stuck = [name for pt in points if counts.get(name := ht.run_path(out, pt).stem, 0) >= MAX_ATTEMPTS]

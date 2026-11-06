@@ -5,6 +5,9 @@ the equivalence test of an optimum's drift slope."""
 from __future__ import annotations
 
 import math
+import statistics
+from typing import NamedTuple
+
 from scipy import integrate, stats
 
 LEVEL = 0.05    # each one-sided test's rate under its null
@@ -38,18 +41,59 @@ def curvature_bound(table, level):
     return estimate, estimate - float(stats.t.isf(level, df)) * math.sqrt(6 / seeds) * noise / STEP**2
 
 
-def sequential_curvature(tables):
-    """(κ's bound or None, done) over the looks' ``tables`` in order (look j: seeds 2..1 + LOOKS[j]). Every look's bound
-    holds at once, so the bound is the largest positive one walked; done once a look's bound is within PRECISION of its
-    estimate or every look is in (None then: undetermined)."""
+class Pending(ValueError):
+    """Runs a derived quantity needs are not all in yet (any other ValueError: the data leave it undetermined);
+    ``missing`` lists them."""
+
+    def __init__(self, message, missing=()):
+        super().__init__(message)
+        self.missing = list(missing)
+
+
+class Walk(NamedTuple):
+    bound: float | None    # the largest positive bound walked; None: none positive
+    last: int              # the last look walked (1-based; 0: none)
+    due: int | None        # the next look when its runs are absent (``wait`` says which) and the walk is not done
+    wait: Pending | None
+
+
+def look_seeds(look):
+    """The seeds of look ``look`` (1-based): 2.. of the registered looks (seed 1 chose the anchor)."""
+    return range(2, 2 + LOOKS[look - 1])
+
+
+def new_seeds(look):
+    """The seeds look ``look`` adds to the previous look's."""
+    return range(2 + (LOOKS[look - 2] if look > 1 else 0), 2 + LOOKS[look - 1])
+
+
+def walk(table_at):
+    """The sequential looks of κ's bound: ``table_at(seeds)`` is a look's table (`curvature_bound`) or raises `Pending`.
+    Every look's bound holds at once, so the bound is the largest positive one walked; the walk is done once a look's
+    bound is within PRECISION of its estimate or every look is in (bound None then: undetermined)."""
     best = None
-    for table in tables:
+    for look in range(1, len(LOOKS) + 1):
+        try:
+            table = table_at(look_seeds(look))
+        except Pending as wait:
+            return Walk(best, look - 1, look, wait)
         estimate, bound = curvature_bound(table, LOOK_LEVEL)
         if bound > 0:
             best = bound if best is None else max(best, bound)
             if bound >= PRECISION * estimate:
-                return best, True
-    return best, len(tables) == len(LOOKS)
+                return Walk(best, look, None, None)
+    return Walk(best, len(LOOKS), None, None)
+
+
+def pooled_spread(table):
+    """σ̂: the across-seed sd of an arm's val loss at the anchor (``table``: seeds × lrs, seed shift included), pooled over
+    the lrs (seed 1's selection inflates σ̂² by a few percent; n is a plug-in)."""
+    return math.sqrt(sum(statistics.variance(column) for column in zip(*table)) / len(table[0]))
+
+
+def difference_spread(*tables):
+    """The per-seed difference's sd √2 max σ̂ of two arms' anchor ``tables`` (independent arms of equal spread)."""
+    return math.sqrt(2) * max(pooled_spread(table) for table in tables)
 
 
 def drift_tolerance(doublings):
@@ -128,6 +172,21 @@ def equivalent(losses, reference, delta):
         return False
     low, high = interval(d)
     return -delta < low and high < delta
+
+
+def paired(losses, reference, delta=None):
+    """The paired comparison of ``losses`` with ``reference`` as one record: the per-seed differences (`differences`), the
+    seeds `non_inferior` drops, the finite differences, their mean gap and `interval` (with at least 2), and, given Δ,
+    the verdicts `equivalent` and `non_inferior`."""
+    d = differences(losses, reference)
+    finite = [x for x in d if math.isfinite(x)]
+    record = {"diffs": d, "dropped": dropped(losses, reference), "finite": finite, "gap": None, "interval": None,
+              "equivalent": None, "non_inferior": None}
+    if len(finite) >= 2:
+        record.update(gap=sum(finite) / len(finite), interval=list(interval(finite)))
+    if delta is not None:
+        record.update(equivalent=equivalent(losses, reference, delta), non_inferior=non_inferior(losses, reference, delta))
+    return record
 
 
 def equivalence_power(delta, spread, seeds, level=LEVEL):

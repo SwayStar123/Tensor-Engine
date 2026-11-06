@@ -303,9 +303,13 @@ def doublings(proxy: tuple, target: tuple, axes) -> float:
 
 
 def engine_verdict(stats: dict) -> dict:
-    """The engine's optimum is determined everywhere and shown fixed within ±τ (`verdicts.drift_fixed`)."""
+    """The engine's optimum is determined everywhere and shown fixed within ±τ (`verdicts.drift_fixed`). A failure is
+    "undetermined", "drifts" (shown past ±τ) or "unshown" (determined, neither shown fixed nor shown drifting: too few
+    conditions or too much noise for the test)."""
     checks = {"determined": stats["determined"], "fixed": stats["fixed"]}
-    return {"checks": checks, "pass": all(checks.values())}
+    failure = (None if all(checks.values()) else "undetermined" if not stats["determined"]
+               else "drifts" if stats["drifts"] else "unshown")
+    return {"checks": checks, "pass": failure is None, "failure": failure}
 
 
 def gate(sweep: str, arms: dict) -> dict:
@@ -348,36 +352,34 @@ def anchor_table(val, ks, seeds) -> list[list[float]]:
     return table
 
 
-def spread(val, ks, seeds) -> float:
-    """σ̂: the across-seed sd of an arm's val loss at the anchor, pooled over its three lrs (seed shift included)."""
-    return math.sqrt(mean(float(np.var(column, ddof=1)) for column in zip(*anchor_table(val, ks, seeds))))
-
-
-def paired_design(engine_val, sp_val, centre: int, p, looks: tuple = ()) -> dict:
+def paired_design(engine_val, sp_val, centre: int, p, sequential: bool = False) -> dict:
     """Δ = tolerance(κ's lower bound) from the Engine's proxy curve at seed 1's anchor without seed 1, which chose it,
-    and the power rule's seed count n at the spread √2 max(σ̂_Engine, σ̂_SP) over seeds SEEDS. Without ``looks`` κ is
-    bounded once at LEVEL from SEEDS[1:]; with them (verdicts.LOOKS) by `verdicts.sequential_curvature` over that many seeds
-    2.., and ``pending`` lists the Engine's proxy points (k, seed) the next look needs. Undetermined: None, `why`."""
+    and the power rule's seed count n at the spread √2 max(σ̂_Engine, σ̂_SP): the SP arm's seeds SEEDS, the Engine's every
+    seed walked at the anchor. Without ``sequential`` κ is bounded once at LEVEL from SEEDS[1:]; with it by
+    `verdicts.walk`, and ``pending`` lists the Engine's proxy points (k, seed) the next look needs. Undetermined: None,
+    `why`."""
     out = {"delta": None, "spread": None, "seeds": None, "pending": [], "why": None}
+
+    def table_at(seeds):
+        if pending := missing_at(engine_val, ks, seeds):
+            raise verdicts.Pending(f"the look at {len(seeds)} seeds besides seed 1 is pending", pending)
+        return anchor_table(engine_val, ks, seeds)
+
     try:
         ks = anchor(engine_val, centre, p)
-        if not looks:
-            bound = verdicts.curvature_bound(anchor_table(engine_val, ks, SEEDS[1:]), verdicts.LEVEL)[1]
-        else:
-            tables = []
-            for count in looks:
-                seeds = range(2, count + 2)
-                if pending := missing_at(engine_val, ks, seeds):
-                    return {**out, "pending": pending, "why": f"the look at {count} seeds besides seed 1 is pending"}
-                tables.append(anchor_table(engine_val, ks, seeds))
-                bound, done = verdicts.sequential_curvature(tables)
-                if done:
-                    break
+        engine_seeds = SEEDS
+        if sequential:
+            walked = verdicts.walk(table_at)
+            if walked.due is not None:
+                return {**out, "pending": walked.wait.missing, "why": str(walked.wait)}
+            bound, engine_seeds = walked.bound, (1, *verdicts.look_seeds(walked.last))
             if bound is None:
                 raise ValueError("the curvature bound is not positive after the last look")
+        else:
+            bound = verdicts.curvature_bound(anchor_table(engine_val, ks, SEEDS[1:]), verdicts.LEVEL)[1]
         out["delta"] = float(verdicts.tolerance(bound))    # ValueError unless the bound is positive
-        sp_ks = anchor(sp_val, centre, p)
-        out["spread"] = math.sqrt(2) * max(spread(engine_val, ks, SEEDS), spread(sp_val, sp_ks, SEEDS))
+        sp_table = anchor_table(sp_val, anchor(sp_val, centre, p), SEEDS)
+        out["spread"] = verdicts.difference_spread(anchor_table(engine_val, ks, engine_seeds), sp_table)
         out["seeds"] = verdicts.seed_count(out["delta"], out["spread"])
     except ValueError as error:
         out["why"] = str(error)
@@ -385,26 +387,17 @@ def paired_design(engine_val, sp_val, centre: int, p, looks: tuple = ()) -> dict
 
 
 def claim(a: dict | None, b: dict | None, delta: float | None) -> dict | None:
-    """Rows a and b (test losses) compared seed against seed (a seed sets both arms' init draw and data order): the
-    differences a - b, their mean and 90% interval, and at Δ the TOST ("matches", `verdicts.equivalent`) and the
-    non-inferiority test ("not worse", `verdicts.non_inferior`); untested (`why`) when the rows ran other seeds, or
-    fewer than 2, or Δ is undetermined."""
+    """Rows a and b (test losses) compared seed against seed (a seed sets both arms' init draw and data order) as one
+    `verdicts.paired` record, plus ``delta`` and the seeds; untested (`why`) when the rows ran other seeds, or fewer than
+    2, or Δ is undetermined."""
     if not (a and b):
         return None
-    out = {"seeds": [a["seed_ids"], b["seed_ids"]], "delta": delta, "diffs": None, "gap": None, "interval": None,
-           "dropped": [], "matches": None, "not_worse": None, "why": None}
+    out = {"seeds": [a["seed_ids"], b["seed_ids"]], "delta": delta, "diffs": None, "dropped": [], "finite": [],
+           "gap": None, "interval": None, "equivalent": None, "non_inferior": None, "why": None}
     if a["seed_ids"] != b["seed_ids"] or len(a["seed_ids"]) < 2:
         return {**out, "why": f"not paired: seeds {a['seed_ids']} vs {b['seed_ids']}"}
-    ours, theirs = dict(zip(a["seed_ids"], a["test"])), dict(zip(b["seed_ids"], b["test"]))
-    diffs = verdicts.differences(ours, theirs)
-    finite = [d for d in diffs if math.isfinite(d)]
-    out.update(seeds=a["seed_ids"], diffs=diffs, dropped=verdicts.dropped(ours, theirs))
-    if len(finite) >= 2:
-        out.update(gap=mean(finite), interval=[float(x) for x in verdicts.interval(finite)])
-    if delta is None:
-        return {**out, "why": "Δ undetermined"}
-    return {**out, "matches": verdicts.equivalent(ours, theirs, delta),
-            "not_worse": verdicts.non_inferior(ours, theirs, delta)}
+    record = verdicts.paired(dict(zip(a["seed_ids"], a["test"])), dict(zip(b["seed_ids"], b["test"])), delta)
+    return {**out, **record, "seeds": a["seed_ids"], "why": None if delta is not None else "Δ undetermined"}
 
 
 def losses(runs: Runs, arm: str, cond: tuple, field: str = "val") -> dict[tuple, float]:
@@ -1055,14 +1048,14 @@ def analyze(out) -> dict:
     return safe
 
 
-def diagnostic_reading(vs_engine: dict, vs_sp: dict) -> str:
+def diagnostic_reading(vs_engine: dict, vs_sp: dict) -> str | None:
     """The registered reading: matches tuned SP and differs from the engine = accounts; the reverse = does not;
     anything else inconclusive; None while either claim is untested."""
-    if None in (vs_engine["matches"], vs_sp["matches"]):
+    if None in (vs_engine["equivalent"], vs_sp["equivalent"]):
         return None
-    if vs_sp["matches"] and not vs_engine["matches"]:
+    if vs_sp["equivalent"] and not vs_engine["equivalent"]:
         return "accounts"
-    if vs_engine["matches"] and not vs_sp["matches"]:
+    if vs_engine["equivalent"] and not vs_sp["equivalent"]:
         return "does not account"
     return "inconclusive"
 
@@ -1149,10 +1142,10 @@ def transfer_table(s: dict) -> list[str]:
 def claim_line(name: str, c: dict | None) -> str:
     if c is None:
         return f"{name}: not available"
-    verdict = f"untested ({c['why']})" if c["matches"] is None else "matches" if c["matches"] else "does not match"
+    verdict = f"untested ({c['why']})" if c["equivalent"] is None else "matches" if c["equivalent"] else "does not match"
     gap = "n/a" if c["gap"] is None else f"{c['gap']:+.4f}, 90% interval {interval_text(c['interval'], 4)}"
     dropped = f", reference diverged at seeds {c['dropped']}" if c["dropped"] else ""
-    return (f"{name}: {verdict} (gap {gap}, Δ {fmt(c['delta'], 4)}, not worse by Δ: {yes(c['not_worse'])}, "
+    return (f"{name}: {verdict} (gap {gap}, Δ {fmt(c['delta'], 4)}, not worse by Δ: {yes(c['non_inferior'])}, "
             f"seeds {c['seeds']}{dropped})")
 
 

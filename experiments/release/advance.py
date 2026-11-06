@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,7 +23,7 @@ BASE = (
     Due("grid", ("W", "L", "D", "P"), "grid"),
     Due("extend", ("W", "L", "D", "P"), "extend"),
     Due("seeds", ("W", "L", "D", "P"), "seeds"),
-    *(Due(f"kappa-{look}", ("P",), "kappa-seeds") for look in range(1, len(verdicts.LOOKS))),    # P's sequential looks
+    *(Due(f"kappa-{look}", ("P",), "kappa-seeds") for look in range(2, len(verdicts.LOOKS) + 1)),    # P's sequential looks
     Due("target", ("T",), "target"),
     Due("target-seeds", ("T",), "target-seeds"),
     Due("parity", ("T",), "parity"),
@@ -78,22 +79,23 @@ def expected(due: Due, variant: str, root: Path) -> list[dict]:
             return []
     if due.key.startswith("kappa-"):    # the phase returns the due look's seeds: each look is its own key
         look = int(due.key.removeprefix("kappa-"))
-        return [config for config in rows if config["seed"] in analyze.new_seeds(look)]
+        return [config for config in rows if config["seed"] in verdicts.new_seeds(look)]
     return rows
 
 
 def unaccepted_counts(root: Path, variant: str):
     """The stop reason while ``root/ACCEPT_SEEDS`` does not hold exactly the derived seed counts, else None: the target
     phase's runs and budget follow them, and they can be large."""
-    counts = sweep.seed_counts(variant, root / "runs")
-    wanted = "".join(f"{arch} {count}\n" for arch, count in counts.items())
+    designs = sweep.seed_designs(variant, root / "runs")
+    wanted = "".join(f"{arch} {design['seeds']}\n" for arch, design in designs.items())
     path = root / "ACCEPT_SEEDS"
     if path.exists() and path.read_text().split() == wanted.split():
         return None
-    accept = f"printf '{wanted}' > '{path}'".replace("\n", "\\n")
+    accept = f"printf '{wanted}' > {shlex.quote(str(path))}".replace("\n", "\\n")
+    designs = "; ".join(analyze.design_line(arch, design, sweep.target_run_gpu_hours(variant, arch)) for arch, design in designs.items())
     return (
-        f"target: the derived paired seed counts ({', '.join(f'{arch} {count}' for arch, count in counts.items())}) set its runs "
-        f"and the budget and need your approval: accept them with: {accept}, then rerun {STAGE_SCRIPT[variant]} --retry"
+        f"target: the derived paired seed counts set its runs and the budget and need your approval ({designs}): accept them "
+        f"with: {accept}, then rerun {STAGE_SCRIPT[variant]} --retry"
     )
 
 

@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from experiments import verdicts
+from experiments.verdicts import Pending
 from . import sweep
 
 
@@ -174,10 +175,6 @@ def drift_tolerance(arch):
     return verdicts.drift_tolerance(math.log2(target / sweep.PROTOCOL["proxy"][arch][0]))
 
 
-class Pending(ValueError):
-    """P runs a derived quantity needs are not all in yet (any other ValueError: the data leave it undetermined)."""
-
-
 def anchor(rows, arch, arm):
     """P's seed-1 best lr and its two neighbours (the anchor) and {log2 lr: {seed: loss}} of the arm's runs."""
     curve = {}
@@ -201,80 +198,71 @@ def anchor(rows, arch, arm):
 
 
 def anchor_losses(rows, arch, arm, seeds):
-    """P's val losses of one arm at its anchor: one list per lr over ``seeds``, all finite; Pending while one is absent."""
+    """P's val losses of one arm at its anchor: a seeds × 3 lrs table, all finite; Pending while a run is absent."""
     lrs, curve = anchor(rows, arch, arm)
-    points = []
     for x in lrs:
-        if not all(seed in curve[x] for seed in seeds):
-            raise Pending(f"{arch} {arm}: P at log2 lr {x} lacks seeds {sorted(seeds)}")
-        points.append([curve[x][seed] for seed in seeds])
-        if not all(math.isfinite(loss) for loss in points[-1]):
-            raise ValueError(f"{arch} {arm}: P at log2 lr {x} has a diverged seed")
-    return points
+        if absent := [seed for seed in seeds if seed not in curve[x]]:
+            raise Pending(f"{arch} {arm}: P at log2 lr {x} lacks seeds {absent}", absent)
+    table = [[curve[x][seed] for x in lrs] for seed in seeds]
+    if not all(math.isfinite(loss) for row in table for loss in row):
+        raise ValueError(f"{arch} {arm}: P has a diverged seed at its anchor")
+    return table
 
 
-def look_seeds(look):
-    """The seeds κ's bound at ``look`` uses: 2.. of the registered looks (seed 1 chose the anchor)."""
-    return range(2, 2 + verdicts.LOOKS[look])
-
-
-def new_seeds(look):
-    """The seeds ``look`` adds to the previous look's."""
-    return range(2 + verdicts.LOOKS[look - 1], 2 + verdicts.LOOKS[look])
-
-
-def kappa_looks(rows, arch):
-    """P's Engine arm walks the registered looks at the anchor (`verdicts.sequential_curvature`): (bound, last, due).
-    ``last`` is the last look walked; ``due`` is the next look when its seeds are absent and the walk is not done, else
-    None; ``bound`` is None when done without a positive one."""
-    tables = []
-    for look in range(len(verdicts.LOOKS)):
-        try:
-            tables.append(np.array(anchor_losses(rows, arch, "engine", look_seeds(look))).T)
-        except Pending:
-            if look == 0:
-                raise
-            return bound, look - 1, look
-        bound, done = verdicts.sequential_curvature(tables)
-        if done:
-            break
-    return bound, look, None
-
-
-def arm_spread(rows, arch, arm, seeds):
-    """σ̂: the across-seed sd of P's val loss (seed shift included) over ``seeds``, pooled over the anchor's three lrs
-    (seed 1's selection inflates σ̂² by a few percent; n is a plug-in)."""
-    return math.sqrt(float(np.mean([np.var(losses, ddof=1) for losses in anchor_losses(rows, arch, arm, seeds)])))
+def kappa_walk(rows, arch):
+    """P's Engine arm walks the registered looks at the anchor (`verdicts.walk`)."""
+    return verdicts.walk(lambda seeds: anchor_losses(rows, arch, "engine", seeds))
 
 
 def arch_tolerance(rows, arch):
     """The architecture's Δ = κ_lcb h²/8 at the largest positive bound the looks walk (Bonferroni over the looks keeps
     P(Δ_lcb > Δ) ≤ LEVEL); Pending while the due look's runs are absent, ValueError when the walk ends without one."""
     try:
-        bound, _, due = kappa_looks(rows, arch)
-        if due is not None:
-            raise Pending(f"P's Engine arm lacks seeds {list(new_seeds(due))} at its anchor (look {due} of {len(verdicts.LOOKS)})")
-        if bound is None:
+        walked = kappa_walk(rows, arch)
+        if walked.due is not None:
+            raise Pending(f"{walked.wait} (look {walked.due} of {len(verdicts.LOOKS)})")
+        if walked.bound is None:
             raise ValueError(f"the curvature bound is not positive after the last look ({verdicts.LOOKS[-1]} seeds besides seed 1)")
-        return verdicts.tolerance(bound)
+        return verdicts.tolerance(walked.bound)
     except Pending as error:
         raise Pending(f"{arch} has no tolerance yet: {error}") from error
     except ValueError as error:
         raise ValueError(f"{arch} has no tolerance: {error}") from error
 
 
+def spreads(rows, arch):
+    """(σ̂ of the Engine arm, the per-seed difference's sd): the Engine arm's σ̂ uses every seed walked at the anchor
+    (seeds 1..1 + s of the last look), the SP arm's the registered seeds."""
+    engine = anchor_losses(rows, arch, "engine", [1, *verdicts.look_seeds(kappa_walk(rows, arch).last)])
+    return verdicts.pooled_spread(engine), verdicts.difference_spread(engine, anchor_losses(rows, arch, "sp", sweep.PROTOCOL["seeds"]))
+
+
 def arch_seed_count(rows, arch):
     """The power rule's seed count of the architecture's paired comparisons; ValueError when it has none."""
     delta = arch_tolerance(rows, arch)
     try:
-        engine_seeds = [1, *look_seeds(kappa_looks(rows, arch)[1])]    # every Engine seed at the anchor up to the last look walked
-        spreads = (arm_spread(rows, arch, "engine", engine_seeds), arm_spread(rows, arch, "sp", sweep.PROTOCOL["seeds"]))
-        spread = math.sqrt(2) * max(spreads)    # the per-seed difference's sd
-        return verdicts.seed_count(delta, spread)
+        return verdicts.seed_count(delta, spreads(rows, arch)[1])
     except Pending as error:
         raise Pending(f"{arch} has no seed count yet: {error}") from error
     except ValueError as error:
         raise ValueError(f"{arch} has no seed count: {error}") from error
+
+
+def arch_design(rows, arch):
+    """What the architecture's seed count rests on: Δ, n, σ̂ (the Engine's), κ̂ (the last look walked's estimate), the
+    difference's sd σ̂_d and r̂ = σ̂/(κ̂h²)."""
+    delta, count = arch_tolerance(rows, arch), arch_seed_count(rows, arch)
+    sigma, spread = spreads(rows, arch)
+    kappa = verdicts.curvature_bound(anchor_losses(rows, arch, "engine", verdicts.look_seeds(kappa_walk(rows, arch).last)),
+                                     verdicts.LOOK_LEVEL)[0]
+    return {"delta": delta, "seeds": count, "sigma": sigma, "kappa": kappa, "spread": spread,
+            "r": sigma / (kappa * verdicts.STEP**2)}
+
+
+def design_line(arch, design, cost):
+    """One architecture's seed-count design with the T target GPU-hours at its n (``cost``: GPU-hours of one T run)."""
+    return (f"{arch}: r̂ = σ̂/(κ̂h²) = {design['r']:.3g} (σ̂ {design['sigma']:.4g}, κ̂ {design['kappa']:.4g}), Δ {design['delta']:.4g}, "
+            f"σ̂_d {design['spread']:.4g}, n {design['seeds']}, T {(3 * design['seeds'] + 6) * cost:.4g} GPU-h")
 
 
 def first_seeds(losses, count):
@@ -285,20 +273,19 @@ def first_seeds(losses, count):
 
 def paired_report(losses, reference, delta):
     """One line: the paired mean gap, its 90% interval, Δ, the seeds the non-inferiority test drops and the verdicts."""
-    d = verdicts.differences(losses, reference)
-    dropped = verdicts.dropped(losses, reference)
-    finite = [x for x in d if math.isfinite(x)]
-    if len(finite) + len(dropped) < len(d):
+    record = verdicts.paired(losses, reference, delta)
+    finite, dropped = record["finite"], record["dropped"]
+    if len(finite) + len(dropped) < len(record["diffs"]):
         gap = "a diverged seed"
     elif len(finite) < 2:
         gap = "fewer than 2 finite pairs"
     else:
-        gap = "gap {:+.4g}, 90% interval [{:.4g}, {:.4g}]".format(sum(finite) / len(finite), *verdicts.interval(finite))
+        gap = "gap {:+.4g}, 90% interval [{:.4g}, {:.4g}]".format(record["gap"], *record["interval"])
     if dropped:
         gap += f" (reference diverged at seeds {dropped}: dropped from the non-inferiority test)"
     return (
-        f"{gap}; Δ {delta:.4g}; matches: {'yes' if verdicts.equivalent(losses, reference, delta) else 'no'}; "
-        f"not worse by Δ: {'yes' if verdicts.non_inferior(losses, reference, delta) else 'no'}"
+        f"{gap}; Δ {delta:.4g}; matches: {'yes' if record['equivalent'] else 'no'}; "
+        f"not worse by Δ: {'yes' if record['non_inferior'] else 'no'}"
     )
 
 
@@ -373,13 +360,15 @@ def main(argv=None):
             continue
         arms = targets[arch]
         try:
-            delta, count = arch_tolerance(rows, arch), arch_seed_count(rows, arch)
+            design = arch_design(rows, arch)
         except Pending as error:
             target_lines.append(f"- {arch}: pending: {error}.")
             continue
         except ValueError as error:
             target_lines.append(f"- {arch}: undetermined: {error}.")
             continue
+        delta, count = design["delta"], design["seeds"]
+        target_lines.append(f"- {design_line(arch, design, sweep.target_run_gpu_hours(a.variant, arch))}.")
         engine = first_seeds(arms["engine"], count)
         for name, label in (("tuned SP", "tuned sp"), ("β control", "beta control")):
             reference = first_seeds(arms[label], count)

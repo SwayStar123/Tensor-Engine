@@ -21,7 +21,6 @@ DRAWS = 4000
 CHAIN_DRAWS = 60    # per r for the verdict rows (the largest n take ~1 s a draw): a rate of 0.1 is ±0.08 (95% binomial)
 TOLERANCE_DRAWS = 2000    # per r for the look rows, from the sequential design alone
 TOLERANCE_RATIOS = (0.1, 0.25, 0.5, 1.0)
-CHAIN_RATIOS = TOLERANCE_RATIOS
 KAPPA = 1.0    # the chain's curvature (nats per octave²)
 FIXED_COUNTS = (2, 3, 5, 10, 20)
 RATIOS = (0.05, 0.1, 0.25, 0.5, 0.75, 1.0)
@@ -139,28 +138,28 @@ def proxy_rows(rng, r, offset):
 
 
 def sequential_draws(rng, r, count):
-    """Per draw: (last look walked, Δ_lcb/Δ or None when undetermined, the rows) of `arch_tolerance` over synthetic P
-    curves."""
+    """Per draw over synthetic P curves: (the last look walked by `analyze.kappa_walk` (1-based), Δ_lcb/Δ or None when
+    undetermined, the rows)."""
     delta = KAPPA * verdicts.STEP**2 / 8
     for _ in range(count):
         rows = proxy_rows(rng, r, rng.uniform(-verdicts.STEP / 2, verdicts.STEP / 2))
-        bound, last, _ = analyze.kappa_looks(rows, "llama")
-        yield last, None if bound is None else verdicts.tolerance(bound) / delta, rows
+        walked = analyze.kappa_walk(rows, "llama")
+        yield walked.last, None if walked.bound is None else verdicts.tolerance(walked.bound) / delta, rows
 
 
 def look_distribution(lasts, ratios):
-    """'look: share' of the last look walked over the registered looks, undetermined draws apart."""
+    """'look: share' of the last look walked (1-based) over the registered looks, undetermined draws apart."""
     shares = {look: sum(last == look and ratio is not None for last, ratio in zip(lasts, ratios)) / len(lasts)
-              for look in range(len(verdicts.LOOKS))}
+              for look in range(1, len(verdicts.LOOKS) + 1)}
     shares["undetermined"] = sum(ratio is None for ratio in ratios) / len(lasts)
-    return ", ".join(f"{look if look == 'undetermined' else f'look {look} ({verdicts.LOOKS[look]} seeds)'} {share:.3f}"
+    return ", ".join(f"{look if look == 'undetermined' else f'look {look} ({verdicts.LOOKS[look - 1]} seeds)'} {share:.3f}"
                      for look, share in shares.items() if share)
 
 
 def extra_runs(lasts):
     """Extra P Engine runs per architecture beyond seeds 2..3: the walk's looks to the last one, at the anchor's 3 lrs
     (undetermined walks ran every look)."""
-    return [3 * (verdicts.LOOKS[last] - verdicts.LOOKS[0]) for last in lasts]
+    return [3 * (verdicts.LOOKS[last - 1] - verdicts.LOOKS[0]) for last in lasts]
 
 
 def tolerance_table(rng, r):
@@ -220,7 +219,7 @@ def main():
     for r in TOLERANCE_RATIOS:
         tolerance_table(rng, r)
     print(f"Whole chain through analyze (Δ from κ_lcb, n from the power rule, then the paired verdict; {CHAIN_DRAWS} draws per r)")
-    for r in CHAIN_RATIOS:
+    for r in TOLERANCE_RATIOS:
         chain_table(rng, r)
     print("Range rule flip (reference 1,2,3; engine +3 each; then seeds 4,5: reference 0 / 5, engine 3 / 8)")
     flip_example()

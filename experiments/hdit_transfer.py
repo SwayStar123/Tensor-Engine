@@ -93,7 +93,7 @@ class Protocol:
     sweeps: tuple = tuple(SWEEPS)
     device: str = "cpu"                     # data, model and optimizer state live here (batches are drawn on the CPU)
     matmul: str = "highest"                 # torch.set_float32_matmul_precision for the run ("high" = TF32 on GPU)
-    looks: tuple = ()                       # κ's sequential looks and n seeds per claim point; () = the fixed 3 seeds
+    sequential: bool = False                # κ's sequential looks (`verdicts.walk`) and n seeds per claim point; else the fixed 3 seeds
 
 
 @dataclass(frozen=True)
@@ -203,19 +203,18 @@ def sweep_fits(runs: Runs, p: Protocol, b: Budget, sweep: str) -> dict[str, list
 
 
 def design(runs: Runs, p: Protocol) -> dict:
-    """`hf_transfer.paired_design` from the shared proxy's Engine and SP runs, with the protocol's looks."""
-    return paired_design(losses(runs, "engine", p.proxy), losses(runs, "sp", p.proxy), grid_index(p.centre), p,
-                         p.looks)
+    """`hf_transfer.paired_design` from the shared proxy's Engine and SP runs."""
+    return paired_design(losses(runs, "engine", p.proxy), losses(runs, "sp", p.proxy), grid_index(p.centre), p, p.sequential)
 
 
 def look_points(runs: Runs, p: Protocol) -> list[Point]:
-    """The Engine proxy points the next look of κ's bound needs (none without looks)."""
+    """The Engine proxy points the next look of κ's bound needs (none unless sequential)."""
     return [Point("engine", p.proxy, k, s) for k, s in design(runs, p)["pending"]]
 
 
 def claim_seeds(p: Protocol, b: Budget, d: dict, table: str, arm: str) -> tuple | None:
-    """A claim point's seeds: with looks, 1..n (the power rule; None while undetermined); else the budget's."""
-    if p.looks:
+    """A claim point's seeds: sequential, 1..n (the power rule; None while undetermined); else the budget's."""
+    if p.sequential:
         return None if d["seeds"] is None else tuple(range(1, d["seeds"] + 1))
     return transfer_seeds(b, arm) if table == "transfer" else arm_seeds(b, arm)
 
@@ -617,7 +616,7 @@ def analyze_sweep(runs: Runs, p: Protocol, b: Budget, sweep: str, noisy_proxy: b
             stats["above_proxy"] = {"slope": partial["slope"], "bounds": partial["bounds"]}
     informative = arms["sp"]["negative"]
     engine = engine_verdict(arms["engine"])
-    label = ("pass" if engine["pass"] else "fail") + (", uninformative" if engine["pass"] and not informative else "")
+    label = (engine["failure"] or "pass") + (", uninformative" if engine["pass"] and not informative else "")
     out = {"conditions": [list(c) for c in xs], "x": axis, "arms": arms, "engine": engine, "informative": informative,
            "label": label, "noisy_proxy": noisy_proxy, "gate_2_1": gate("W", arms) if s.width else None,
            "complete": all(f.why != "incomplete" for arm_fits in fits.values() for f in arm_fits),
@@ -629,11 +628,13 @@ def analyze_sweep(runs: Runs, p: Protocol, b: Budget, sweep: str, noisy_proxy: b
 
 def overall(sweeps: dict) -> dict:
     """'Transfers along every axis and pair' iff all nine registered sweeps' engine verdicts pass; False as soon as a
-    complete sweep fails, None while sweeps are open."""
+    complete sweep fails, None while sweeps are open. A failure is shown drift or not shown fixed (``unshown``: the test
+    lacked the power, not evidence of drift)."""
     complete = {name: s for name, s in sweeps.items() if s["complete"]}
     failing = [name for name, s in complete.items() if not s["engine"]["pass"]]
     transfers = False if failing else (True if len(complete) == len(SWEEPS) else None)
     return {"transfers_along_every_axis_and_pair": transfers, "failing": failing,
+            "unshown": [name for name in failing if complete[name]["engine"]["failure"] == "unshown"],
             "uninformative_passes": [n for n, s in complete.items() if s["engine"]["pass"] and not s["informative"]],
             "incomplete": [name for name in SWEEPS if name not in complete]}
 
@@ -707,7 +708,7 @@ def format_summary(summary: dict) -> str:
         lines += [seed_shift_line(arm, c) for arm, c in s["seed_shift"].items()]
     o = summary["overall"]
     lines += ["", f"Transfers along every axis and pair: {o['transfers_along_every_axis_and_pair']}",
-              f"Failing: {o['failing']}",
+              f"Failing: {o['failing']} (of which unshown, i.e. not shown fixed, not shown drifting: {o['unshown']})",
               f"Uninformative passes: {o['uninformative_passes']}", f"Incomplete: {o['incomplete']}"]
     return "\n".join(lines)
 

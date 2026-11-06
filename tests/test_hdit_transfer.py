@@ -190,31 +190,32 @@ def test_budget_drops_reach_the_schedule_and_never_touch_sp_or_the_engine_in_a_s
         assert rows["tuned"]["sp"]["seeds"] == rows["tuned"]["engine"]["seeds"] == 3
         assert rows["tuned"]["mup"]["seeds"] == len(mup_seeds)
         claims = rows["claims"]                     # a seed sets the init draw and the batches: same seeds pair
-        assert claims["Engine vs tuned SP"]["seeds"] == [1, 2, 3] and claims["Engine vs tuned SP"]["matches"]
+        assert claims["Engine vs tuned SP"]["seeds"] == [1, 2, 3] and claims["Engine vs tuned SP"]["equivalent"]
         dropped = f"not paired: seeds [1, 2, 3] vs {sorted(transfer_seeds)}"
         assert claims["Engine vs SP transfer"]["why"] == (None if len(transfer_seeds) == 3 else dropped)
 
 
 def test_a_sequential_design_runs_kappas_looks_then_n_seeds_at_every_claim_point(tmp_path, monkeypatch):
-    p = dataclasses.replace(P, sweeps=("lm",), looks=(2, 4))
+    p = dataclasses.replace(P, sweeps=("lm",), sequential=True)
     runs = run_synthetic(tmp_path, monkeypatch, anchor_noise(landscape_train()), p)
     engine, ks = runs[("engine", *PROXY)], [-19, -18, -17]                # the proxy's anchor: seed 1's -9.0 +- 1
-    assert {s for k, s in engine if k in ks} == {1, 2, 3, 4, 5} and {s for k, s in engine if k not in ks} == {1}
+    seeds = range(1, 2 + verdicts.LOOKS[2])                                # the walk stops at look 3
+    assert {s for k, s in engine if k in ks} == set(seeds) and {s for k, s in engine if k not in ks} == {1}
     table = lambda seeds: [[engine[(k, s)]["val"] for k in ks] for s in seeds]  # noqa: E731
-    first, second = (verdicts.curvature_bound(table(range(2, 2 + n)), verdicts.LOOK_LEVEL) for n in p.looks)
-    bound = second[1]
-    assert first[1] <= 0 < bound < verdicts.PRECISION * second[0]           # look 2: positive, imprecise, the last look
+    first, second, third = (verdicts.curvature_bound(table(verdicts.look_seeds(look)), verdicts.LOOK_LEVEL) for look in (1, 2, 3))
+    assert first[1] <= 0 < second[1] < verdicts.PRECISION * second[0]      # look 2: positive but imprecise, so look 3 runs
+    assert third[1] >= verdicts.PRECISION * third[0]                        # look 3: precise
     d = ht.design(runs, p)
-    assert d["delta"] == pytest.approx(verdicts.tolerance(bound)) and d["pending"] == []
-    sd = math.sqrt(sum(statistics.variance(engine[(k, s)]["val"] for s in (1, 2, 3)) for k in ks) / 3)
-    assert d["spread"] == pytest.approx(math.sqrt(2) * sd)                 # SP's seeds agree: the Engine's spread
+    assert d["delta"] == pytest.approx(verdicts.tolerance(third[1])) and d["pending"] == []
+    sd = math.sqrt(sum(statistics.variance(engine[(k, s)]["val"] for s in seeds) for k in ks) / 3)
+    assert d["spread"] == pytest.approx(math.sqrt(2) * sd)                 # SP's seeds agree: the Engine's spread over every seed walked
     n = d["seeds"]
     assert n == verdicts.seed_count(d["delta"], d["spread"]) > 3
     lm = ht.analyze(tmp_path)["sweeps"]["lm"]
     rows = [lm["transfer"]["engine"], lm["transfer"]["sp"], lm["tuned"]["sp"]]
     assert all(r["seed_ids"] == list(range(1, n + 1)) for r in rows)
     assert all(c["seeds"] == list(range(1, n + 1)) for c in lm["claims"].values())
-    assert lm["claims"]["Engine vs tuned SP"]["matches"] and not lm["claims"]["Engine vs SP transfer"]["matches"]
+    assert lm["claims"]["Engine vs tuned SP"]["equivalent"] and not lm["claims"]["Engine vs SP transfer"]["equivalent"]
     assert ht.phase_points("transfer", runs, p, ht.read_budget(tmp_path)) == []
     assert all(s <= n for (arm, *cond), rs in runs.items() for _, s in rs if tuple(cond) != PROXY)
 
@@ -853,7 +854,7 @@ def test_analysis_on_a_landscape_with_known_answers(tmp_path, monkeypatch):
     assert overall["incomplete"] == [] and overall["uninformative_passes"] == []    # noise-free: SP is shown to fall
     assert summary["design"]["delta"] == pytest.approx(DELTA) and summary["design"]["seeds"] is None
     claim = wo["claims"]["Engine vs tuned SP"]
-    assert claim["matches"] and claim["delta"] == summary["design"]["delta"] and claim["diffs"] == [0.0] * 3
+    assert claim["equivalent"] and claim["delta"] == summary["design"]["delta"] and claim["diffs"] == [0.0] * 3
     assert summary["proxy"]["noisy_proxy"] is False and summary["proxy"]["sd"]["engine"] == pytest.approx(0.0, abs=1e-9)
     assert summary["engine_tree"] == ht.tree_hash() and summary["budget"]["load_factor"] == pytest.approx(1 / 53)
 
@@ -861,7 +862,7 @@ def test_analysis_on_a_landscape_with_known_answers(tmp_path, monkeypatch):
 def test_gate_21_readings_and_the_overall_verdict(tmp_path, monkeypatch):
     flat_mup = analyze_landscape(tmp_path / "a", monkeypatch, engine_width=-0.5)
     wo = flat_mup["sweeps"]["wo"]
-    assert not wo["engine"]["pass"] and wo["label"] == "fail" and wo["gate_2_1"]["reading"] == "engine finding"
+    assert not wo["engine"]["pass"] and wo["label"] == "drifts" and wo["gate_2_1"]["reading"] == "engine finding"
     assert wo["arms"]["engine"]["slope"] == pytest.approx(-0.5) and wo["arms"]["engine"]["drifts"]
     assert flat_mup["sweeps"]["lo"]["engine"]["pass"]                       # a width drift spares the depth sweeps
     assert flat_mup["overall"]["transfers_along_every_axis_and_pair"] is False
@@ -910,12 +911,15 @@ def test_the_engine_verdict_is_the_drift_tost_at_tau_and_per_seed_drifts_no_long
 
 def test_overall_needs_all_nine_sweeps_to_pass_and_lists_uninformative_passes():
     def sweep(passed, complete=True, informative=True):
-        return {"complete": complete, "engine": {"pass": passed}, "informative": informative}
+        return {"complete": complete, "engine": {"pass": passed, "failure": None if passed else "unshown"}, "informative": informative}
     nine = {name: sweep(True) for name in ht.SWEEPS}
     assert ht.overall(nine)["transfers_along_every_axis_and_pair"] is True
     assert ht.overall({**nine, "lo": sweep(True, informative=False)})["uninformative_passes"] == ["lo"]
     assert ht.overall({**nine, "lo": sweep(False)}) == {
-        "transfers_along_every_axis_and_pair": False, "failing": ["lo"], "uninformative_passes": [], "incomplete": []}
+        "transfers_along_every_axis_and_pair": False, "failing": ["lo"], "unshown": ["lo"], "uninformative_passes": [], "incomplete": []}
+    drifts = {"complete": True, "engine": {"pass": False, "failure": "drifts"}, "informative": True}
+    assert ht.overall({**nine, "lo": drifts, "lm": sweep(False)})["failing"] == ["lo", "lm"]    # in SWEEPS' order
+    assert ht.overall({**nine, "lo": drifts, "lm": sweep(False)})["unshown"] == ["lm"]
     open_sweep = ht.overall({**nine, "lo": sweep(True, complete=False)})
     assert open_sweep["transfers_along_every_axis_and_pair"] is None and open_sweep["incomplete"] == ["lo"]
     assert ht.overall({**nine, "lo": sweep(False, complete=False)})["failing"] == []      # not judged while open
@@ -926,7 +930,8 @@ def test_overall_needs_all_nine_sweeps_to_pass_and_lists_uninformative_passes():
 def test_the_report_carries_every_registered_quantity(tmp_path, monkeypatch):
     summary = analyze_landscape(tmp_path, monkeypatch, sp_flat_below=True, engine_width=0.5)
     text = ht.format_summary(summary)
-    for needle in ("### wo sweep", "### wm_lm sweep", "Engine verdict: **fail**", "Gate 2.1: **fail**", "reading: ",
+    for needle in ("### wo sweep", "### wm_lm sweep", "Engine verdict: **unshown**", "Engine verdict: **drifts**",    # a 0.35 slope over 4 conditions is not shown past τ
+                   "of which unshown, i.e. not shown fixed, not shown drifting: ['wo', 'wm', 'w']", "Gate 2.1: **fail**", "reading: ",
                    "slope above proxy", "its 90% interval", "fixed within ±τ", "Drift tolerance τ = 0.125",
                    "Paired claims (from the proxy): Δ", "informative: ",
                    "Engine vs tuned SP:", "Engine vs SP transfer:", "Engine vs muP transfer:",

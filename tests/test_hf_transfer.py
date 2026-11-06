@@ -154,7 +154,8 @@ def stats_for(optima, axis=(6.0, 7.0, 8.0)):
 
 def test_the_drift_verdicts_pass_fail_at_their_null_and_fire_on_a_mutant():
     axis = (6.0, 7.0, 8.0, 9.0)
-    line = lambda slope, noise=(0.0,) * 4: [-9.0 + slope * (x - 7) + e for x, e in zip(axis, noise)]  # noqa: E731
+    def line(slope, noise=(0.0,) * 4):
+        return [-9.0 + slope * (x - 7) + e for x, e in zip(axis, noise)]
     assert h.engine_verdict(stats_for(line(0.0), axis))["pass"]
     assert not h.engine_verdict(stats_for(line(TAU), axis))["pass"]                    # the null's boundary: |β| = τ
     assert not h.engine_verdict(stats_for(line(-TAU), axis))["pass"]
@@ -162,6 +163,11 @@ def test_the_drift_verdicts_pass_fail_at_their_null_and_fire_on_a_mutant():
     wander = (0.3, -0.3, -0.3, 0.3)                                                     # slope 0, a wide residual
     assert stats_for(line(0.0, wander), axis)["slope"] == pytest.approx(0.0)
     assert not h.engine_verdict(stats_for(line(0.0, wander), axis))["pass"]
+    def failure(optima):
+        return h.engine_verdict(stats_for(optima, axis))["failure"]
+    assert failure(line(0.0)) is None and failure(line(2 * TAU)) == "drifts" and failure(line(-2 * TAU)) == "drifts"
+    assert failure(line(TAU)) == "unshown" and failure(line(0.0, wander)) == "unshown"    # neither shown fixed nor shown past ±τ
+    assert failure([-9.0, None, -9.0, -9.0]) == "undetermined"
     assert stats_for(line(-0.5), axis)["negative"]                                     # SP's falling optimum
     assert not stats_for(line(0.0), axis)["negative"] and not stats_for(line(-0.5, wander), axis)["negative"]
 
@@ -216,14 +222,14 @@ def test_claims_are_paired_by_seed_and_tested_at_delta():
     base = [1.00, 1.03, 0.98, 1.01, 0.99]
     for gap, matches in ((0.0, True), (DELTA, False), (-DELTA, False), (2 * DELTA, False)):   # pass, null, mutant
         c = h.claim(row([b + gap for b in base], range(1, 6)), row(base, range(1, 6)), DELTA)
-        assert c["matches"] is matches and c["gap"] == pytest.approx(gap) and c["interval"] == pytest.approx([gap] * 2)
-        assert c["not_worse"] is (gap < DELTA)
+        assert c["equivalent"] is matches and c["gap"] == pytest.approx(gap) and c["interval"] == pytest.approx([gap] * 2)
+        assert c["non_inferior"] is (gap < DELTA)
     noisy = h.claim(row([1.00, 1.02, 1.01]), row([1.00, 1.00, 1.04]), DELTA)
     diffs = [0.0, 0.02, -0.03]
     assert noisy["diffs"] == pytest.approx(diffs) and noisy["interval"] == pytest.approx(verdicts.interval(diffs))
-    assert noisy["matches"] is False and noisy["not_worse"] is False     # the old range rule called these a match
+    assert noisy["equivalent"] is False and noisy["non_inferior"] is False     # the old range rule called these a match
     low, high = verdicts.interval(diffs)                                  # [-0.046, 0.039]: inside ±0.05
-    assert h.claim(row([1.00, 1.02, 1.01]), row([1.00, 1.00, 1.04]), 0.05)["matches"] is bool(-0.05 < low and high < 0.05)
+    assert h.claim(row([1.00, 1.02, 1.01]), row([1.00, 1.00, 1.04]), 0.05)["equivalent"] is bool(-0.05 < low and high < 0.05)
 
 
 def test_the_range_rule_flip_is_gone_a_constant_gap_fails_at_any_seed_count():
@@ -231,21 +237,21 @@ def test_the_range_rule_flip_is_gone_a_constant_gap_fails_at_any_seed_count():
     for seeds in (3, 5):
         reference = [1.0 + 0.1 * s for s in range(seeds)]
         c = h.claim(row([r + gap for r in reference], range(1, seeds + 1)), row(reference, range(1, seeds + 1)), DELTA)
-        assert c["matches"] is False and c["not_worse"] is False
+        assert c["equivalent"] is False and c["non_inferior"] is False
 
 
 def test_claims_report_why_they_are_untested_and_handle_divergence():
     assert h.claim(None, row([1.0] * 3), DELTA) is None
     unpaired = h.claim(row([1.0] * 3), row([1.0], (1,)), DELTA)
-    assert unpaired["matches"] is None and unpaired["why"] == "not paired: seeds [1, 2, 3] vs [1]"
+    assert unpaired["equivalent"] is None and unpaired["why"] == "not paired: seeds [1, 2, 3] vs [1]"
     one = h.claim(row([1.0], (1,)), row([1.0], (1,)), DELTA)
-    assert one["matches"] is None and one["why"] == "not paired: seeds [1] vs [1]"
+    assert one["equivalent"] is None and one["why"] == "not paired: seeds [1] vs [1]"
     no_delta = h.claim(row([1.0, 1.1, 1.2]), row([1.0, 1.1, 1.2]), None)
-    assert no_delta["matches"] is None and no_delta["why"] == "Δ undetermined" and no_delta["gap"] == 0.0
+    assert no_delta["equivalent"] is None and no_delta["why"] == "Δ undetermined" and no_delta["gap"] == 0.0
     ours_diverged = h.claim(row([INF, 1.0, 1.0]), row([1.0] * 3), DELTA)
-    assert ours_diverged["matches"] is False and ours_diverged["not_worse"] is False
+    assert ours_diverged["equivalent"] is False and ours_diverged["non_inferior"] is False
     theirs_diverged = h.claim(row([1.0] * 4, range(1, 5)), row([INF, 1.0, 1.0, 1.0], range(1, 5)), DELTA)
-    assert theirs_diverged["dropped"] == [1] and theirs_diverged["matches"] is False and theirs_diverged["not_worse"]
+    assert theirs_diverged["dropped"] == [1] and theirs_diverged["equivalent"] is False and theirs_diverged["non_inferior"]
 
 
 def proxy_runs(engine, sp=bowl(-9.0)):
@@ -260,8 +266,10 @@ def test_delta_and_the_seed_count_come_from_the_proxys_anchor_without_seed_1():
     assert clean["delta"] == pytest.approx(DELTA) and clean["spread"] == 0.0 and clean["seeds"] is None
     assert clean["why"] == f"no seed count: Δ {clean['delta']}, spread 0.0"
     jitter = {(k, s): 0.002 * math.sin(7 * k + 3 * s) for k in range(-21, -14) for s in h.SEEDS}
-    engine = lambda k, s: bowl(-9.0, seed_shift=0.1)(k, s) + jitter[(k, s)]  # noqa: E731
-    sp = lambda k, s: bowl(-9.0, seed_shift=0.2)(k, s)  # noqa: E731
+    def engine(k, s):
+        return bowl(-9.0, seed_shift=0.1)(k, s) + jitter[(k, s)]
+    def sp(k, s):
+        return bowl(-9.0, seed_shift=0.2)(k, s)
     design = h.proxy_design(proxy_runs(engine, sp), P)
     ks = [-19, -18, -17]                                    # seed 1's optima -9.1 and -9.2: best grid point -18
     table = [[engine(k, s) for k in ks] for s in (2, 3)]
@@ -285,18 +293,19 @@ def test_an_undetermined_delta_says_why():
 def test_sequential_looks_ask_for_seeds_until_the_bound_is_precise():
     ks = [-19, -18, -17]                                     # seed 1's best grid point -18 (-9.0) and neighbours
     noise = {(-18, 2): 0.01, (-18, 3): -0.01}                 # seeds 2 and 3 disagree at the centre; the rest do not
-    engine = lambda k, s: bowl(-9.0, curvature=0.05)(k, s) + noise.get((k, s), 0.0)  # noqa: E731
+    def engine(k, s):
+        return bowl(-9.0, curvature=0.05)(k, s) + noise.get((k, s), 0.0)
     walk = [verdicts.curvature_bound([[engine(k, s) for k in ks] for s in range(2, 2 + n)], verdicts.LOOK_LEVEL)
             for n in verdicts.LOOKS[:3]]
     assert walk[0][1] <= 0 < walk[1][1] < verdicts.PRECISION * walk[1][0]    # look 2 is positive but imprecise
     assert walk[2][1] >= verdicts.PRECISION * walk[2][0]                     # look 3 is precise
     val = {(k, 1): engine(k, 1) for k in range(-21, -14)} | {(k, s): engine(k, s) for k in ks for s in range(2, 6)}
     sp = {(k, 1): bowl(-9.0)(k, 1) for k in range(-21, -14)} | {(k, s): 1.0 + 0.001 * s for k in ks for s in range(2, 10)}
-    pending = h.paired_design(val, sp, -18, P, verdicts.LOOKS)
+    pending = h.paired_design(val, sp, -18, P, True)
     assert pending["delta"] is None and sorted(pending["pending"]) == sorted((k, s) for k in ks for s in range(6, 10))
     assert pending["why"] == "the look at 8 seeds besides seed 1 is pending"    # a positive, imprecise bound does not stop
     val |= {(k, s): engine(k, s) for k in ks for s in range(6, 10)}
-    done = h.paired_design(val, sp, -18, P, verdicts.LOOKS)
+    done = h.paired_design(val, sp, -18, P, True)
     assert done["delta"] == pytest.approx(verdicts.tolerance(walk[2][1])) and done["pending"] == [] and done["seeds"]
 
 
@@ -304,7 +313,7 @@ def test_sequential_looks_leave_a_flat_curve_undetermined_after_the_last_look():
     ks = [-19, -18, -17]
     seeds = range(1, 2 + verdicts.LOOKS[-1])
     flat = {(k, s): bowl(-9.0)(k, 1) if s == 1 else 1.0 + 0.01 * math.sin(3 * k + 5 * s) for k in range(-21, -14) for s in seeds}
-    design = h.paired_design(flat, flat, -18, P, verdicts.LOOKS)
+    design = h.paired_design(flat, flat, -18, P, True)
     assert design["delta"] is None and design["pending"] == []
     assert design["why"] == "the curvature bound is not positive after the last look"
 
@@ -397,7 +406,7 @@ def test_transfer_summary_claim_uses_test_losses_at_the_proxy_lr(engine_offset, 
     assert engine_row["log2_lr"] == -9.0 and engine_row["mean"] == pytest.approx(1.5 + engine_offset)
     assert out["tuned"]["sp"]["mean"] == pytest.approx(1.5)
     claim = out["claims"]["Engine vs tuned SP"]
-    assert claim["matches"] is matches and claim["gap"] == pytest.approx(engine_offset) and claim["seeds"] == [1, 2, 3]
+    assert claim["equivalent"] is matches and claim["gap"] == pytest.approx(engine_offset) and claim["seeds"] == [1, 2, 3]
     assert out["claims"]["Engine vs muP transfer"]["why"] == "not paired: seeds [1, 2, 3] vs [1]"
 
 
@@ -775,7 +784,7 @@ def test_full_protocol_schedule_gate_and_transfer_on_a_synthetic_landscape(tmp_p
     assert w["transfer"]["engine"]["log2_lr"] == -9.0 and w["transfer"]["sp"]["log2_lr"] == -9.0
     assert w["tuned"]["sp"]["log2_lr"] == -10.0                # tuned SP at d512 sits at its own optimum
     claim = w["claims"]["Engine vs tuned SP"]
-    assert claim["matches"] and claim["gap"] == pytest.approx(0.0)              # both sit at the loss minimum
+    assert claim["equivalent"] and claim["gap"] == pytest.approx(0.0)              # both sit at the loss minimum
     assert w["design"]["seeds"] is None and "spread 0.0" in w["design"]["why"]   # noise-free: no power rule
     assert w["transfer"]["sp"]["mean"] == pytest.approx(1.5 + 0.1)             # SP at the proxy lr: one octave off
     assert {r["seed"] for (arm, _, _), rs in runs.items() if arm == "mup" for r in rs.values()} == {1}
@@ -851,7 +860,7 @@ def test_followup_report_rows_claims_and_shifts_on_a_landscape_with_known_answer
     claims = w["claims"]
     assert set(claims) == set(h.CLAIMS)
     assert all(c["seeds"] == [1, 2, 3] and c["delta"] == pytest.approx(DELTA) for c in claims.values())
-    assert [claims[n]["matches"] for n in h.CLAIMS] == [False, False, True]          # |gap| < Δ = 0.00625 only last
+    assert [claims[n]["equivalent"] for n in h.CLAIMS] == [False, False, True]          # |gap| < Δ = 0.00625 only last
     assert claims["Engine vs tuned SP"]["gap"] == pytest.approx(0.1)               # transfer 1.6 vs tuned SP 1.5
     assert claims["Engine vs muP transfer"]["gap"] == pytest.approx(0.099)
     assert claims["Tuned engine vs tuned muP"]["gap"] == pytest.approx(-0.001)
@@ -1251,8 +1260,8 @@ def test_diagnostic_report_reads_the_registered_outcome_beside_the_followup(tmp_
     assert summary["transfer"]["engine"]["mean"] == pytest.approx(1.5)
     assert summary["tuned"]["sp"]["mean"] == pytest.approx(1.3)
     claims = summary["claims"]
-    assert claims["Diagnostic vs engine transfer"]["matches"] is vs_engine
-    assert claims["Diagnostic vs tuned SP"]["matches"] is vs_sp
+    assert claims["Diagnostic vs engine transfer"]["equivalent"] is vs_engine
+    assert claims["Diagnostic vs tuned SP"]["equivalent"] is vs_sp
     assert claims["Diagnostic vs tuned SP"]["gap"] == pytest.approx(diag_test - 1.3)
     assert claims["Diagnostic vs engine transfer"]["seeds"] == [1, 2, 3]
     h.main(["analyze", "--diagnostic", "--out", str(out), "--compare", str(compare)])
@@ -1263,8 +1272,8 @@ def test_diagnostic_report_reads_the_registered_outcome_beside_the_followup(tmp_
 
 
 def test_diagnostic_reading_follows_the_registered_rule_for_every_combination():
-    def claim(matches):
-        return {"matches": matches}
+    def claim(equivalent):
+        return {"equivalent": equivalent}
     assert h.diagnostic_reading(claim(False), claim(True)) == "accounts"
     assert h.diagnostic_reading(claim(True), claim(False)) == "does not account"
     assert h.diagnostic_reading(claim(True), claim(True)) == "inconclusive"

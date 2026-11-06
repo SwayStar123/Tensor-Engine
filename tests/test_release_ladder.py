@@ -81,9 +81,9 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     # P, and SP at d2048 on W (planted at -11.5, the grid's low end).
     # P's sequential κ looks: each look reached by an architecture runs its new seeds at the anchor's three lrs, Engine arm
     p_rows = sweep._results(tmp_path / "runs")
-    reached = {arch: analyze.kappa_looks(p_rows, arch)[1] for arch in ("llama", "deepseek")}
-    kappa = {f"kappa-{look}": sum(3 * len(analyze.new_seeds(look)) for arch in reached if reached[arch] >= look)
-             for look in range(1, len(verdicts.LOOKS))}
+    reached = {arch: analyze.kappa_walk(p_rows, arch).last for arch in ("llama", "deepseek")}
+    kappa = {f"kappa-{look}": sum(3 * len(verdicts.new_seeds(look)) for arch in reached if reached[arch] >= look)
+             for look in range(2, len(verdicts.LOOKS) + 1)}
     kappa = {key: runs for key, runs in kappa.items() if runs}
     assert list(small) == [due.key for due in advance.BASE + advance.ROLES + advance.TAIL if not due.key.startswith("kappa-") or due.key in kappa] + ["xtarget"]
     assert small == {

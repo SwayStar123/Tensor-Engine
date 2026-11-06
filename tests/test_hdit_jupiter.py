@@ -20,7 +20,6 @@ import pytest
 
 import experiments.hdit_transfer as ht
 from experiments import hf_transfer as hf
-from experiments import verdicts
 from experiments.hdit_jupiter import budget, data, pin, probe, run, stage
 from experiments.hdit_jupiter.config import JUPITER, RunConfig
 from experiments.release.pack import commands
@@ -41,8 +40,8 @@ PYTHON = "python"
 
 def test_the_protocol_differs_from_the_cpu_registration_in_sizes_steps_batch_centre_and_device_only():
     differing = {f.name for f in dataclasses.fields(ht.Protocol) if getattr(JUPITER, f.name) != getattr(CPU, f.name)}
-    assert differing == {"steps", "batch", "proxy", "centre", "device", "matmul", "looks"}
-    assert (JUPITER.device, JUPITER.matmul, JUPITER.looks) == ("cuda", "high", verdicts.LOOKS)
+    assert differing == {"steps", "batch", "proxy", "centre", "device", "matmul", "sequential"}
+    assert (JUPITER.device, JUPITER.matmul, JUPITER.sequential) == ("cuda", "high", True)
     wo, wm, lo, lm = JUPITER.proxy
     assert (wo, wm, lo, lm) == (256, 512, 4, 4) and JUPITER.steps >= 5000 and JUPITER.batch >= 32   # TP5's minimum
     assert ht.conditions(JUPITER, "w") == [(256, 512, 4, 4), (128, 256, 4, 4), (512, 1024, 4, 4), (1024, 2048, 4, 4)]
@@ -304,7 +303,7 @@ def test_the_batch_wise_schedule_reaches_the_same_runs_as_the_cpu_sweeps_continu
 
 
 def test_the_transfer_phase_waits_for_the_accepted_seed_count_and_then_runs_n_seeds(tmp_path):
-    p = dataclasses.replace(CPU, sweeps=("lm",), looks=(2, 4))
+    p = dataclasses.replace(CPU, sweeps=("lm",), sequential=True)
     out = tmp_path / "out"
     stage.prepare(p, out, SYNTHETIC)
     train, phases = anchor_noise(landscape_train()), []

@@ -125,15 +125,48 @@ def curvature_table(seeds, ratio, estimate=0.5):
     return table((1 - ratio) * estimate / (low - bound))
 
 
+def walked(*looks):
+    """`verdicts.walk` over the first looks' tables of the registered seed counts (the later ones absent): ``looks`` are
+    (ratio, estimate) pairs."""
+    def table_at(seeds):
+        look = verdicts.LOOKS.index(len(seeds))
+        if look >= len(looks):
+            raise verdicts.Pending(f"look {look + 1} absent")
+        return curvature_table(len(seeds), *looks[look])
+
+    return verdicts.walk(table_at)
+
+
 def walk(*looks):
-    """sequential_curvature over tables of the registered looks' seed counts: ``looks`` are (ratio, estimate) pairs."""
-    return verdicts.sequential_curvature([curvature_table(n, *look) for n, look in zip(verdicts.LOOKS, looks)])
+    """(bound, done) of `walked`."""
+    result = walked(*looks)
+    return result.bound, result.due is None
 
 
 def test_curvature_table_has_the_requested_bound():
     for ratio, estimate in ((0.5, 0.5), (-2.0, 1.0), (0.9, 0.2)):
         got, bound = verdicts.curvature_bound(curvature_table(8, ratio, estimate), verdicts.LOOK_LEVEL)
         assert (got, bound) == (pytest.approx(estimate), pytest.approx(ratio * estimate))
+
+
+def test_the_walk_reports_the_last_look_walked_and_the_next_due_one_from_one():
+    result = walked((0.5, 1.0))
+    assert (result.last, result.due) == (1, 2) and isinstance(result.wait, verdicts.Pending)
+    assert walked((0.5, 1.0), (0.9, 1.0))[1:3] == (2, None)    # precise at look 2
+    assert walked()[1:3] == (0, 1)
+    assert [list(verdicts.look_seeds(look)) for look in (1, 2)] == [[2, 3], [2, 3, 4, 5]]
+    assert [list(verdicts.new_seeds(look)) for look in (1, 2, 3)] == [[2, 3], [4, 5], list(range(6, 10))]
+
+
+@pytest.mark.parametrize("seeds", [2, 8])
+def test_the_curvature_bound_exceeds_the_true_curvature_at_its_level(seeds):
+    """Two-way model: the curve κ(x − x*)²/2 at the anchor's three lrs, a per-seed shift (it cancels) and run noise."""
+    kappa, sigma = 0.4, 0.05
+    rng = np.random.default_rng(seeds)
+    curve = np.array([kappa * STEP**2 / 2, 0.0, kappa * STEP**2 / 2])
+    tables = curve + rng.normal(0, 3 * sigma, (DRAWS, seeds, 1)) + rng.normal(0, sigma, (DRAWS, seeds, 3))
+    low, high = binomial_interval(LEVEL, DRAWS)
+    assert low <= np.mean([verdicts.curvature_bound(table, LEVEL)[1] > kappa for table in tables.tolist()]) <= high
 
 
 def test_a_positive_but_imprecise_bound_does_not_stop_the_looks():

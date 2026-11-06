@@ -7,7 +7,7 @@ import pytest
 
 from experiments import verdicts
 from experiments.release import advance, analyze, sweep
-from tests.release_fixtures import write_run
+from tests.release_fixtures import nonembedding_params, write_run
 
 
 def _finish(root, configs, edge=False, jitter=0.0):
@@ -350,6 +350,9 @@ def test_the_target_phase_waits_for_the_users_acceptance_of_the_derived_seed_cou
     state, due, reason, _ = advance.decide(tmp_path, "small")    # no acceptance
     assert (state, due.key) == ("failed", "target")
     assert all(f"{arch} {count}" in reason for arch, count in counts.items()) and "stage2.sh --retry" in reason
+    for arch, design in sweep.seed_designs("small", tmp_path / "runs").items():    # r̂, Δ, σ̂_d, n and the T cost, per architecture
+        assert analyze.design_line(arch, design, sweep.target_run_gpu_hours("small", arch)) in reason
+        assert design["r"] == pytest.approx(design["sigma"] / (design["kappa"] * verdicts.STEP**2))
     command = reason.split("accept them with: ")[1].split(", then rerun")[0]
     assert str(accept) in command
     accept.write_text("llama 2\ndeepseek 2\n")    # wrong counts: not what the power rule derived
@@ -361,6 +364,16 @@ def test_the_target_phase_waits_for_the_users_acceptance_of_the_derived_seed_cou
     assert (state, due.key) == ("submit", "target")
     assert sorted(c["seed"] for c in advance.expected(due, "small", tmp_path) if c["arch"] == "llama" and c["arm"] == "engine"
                   and not c["engine_hold_betas"] and not c["transfer_source"]) == list(range(1, counts["llama"] + 1))
+
+
+@pytest.mark.parametrize("variant", ["small", "medium"])
+def test_a_target_run_costs_the_protocols_compute_arithmetic(variant):
+    """Llama: 6 (non-embedding + head params) + 6 L T d FLOPs per token at the PROTOCOL's assumed MFU."""
+    (width, depth), = sweep._shape("T", "llama", variant)
+    tokens = sweep.base_config(variant, "T", "llama", "sp", width, depth, 0.0, 1)["tokens"]
+    flops = tokens * (6 * (nonembedding_params("llama", width, depth) + 50304 * width) + 6 * depth * 1024 * width)
+    mfu = 0.25 if width <= 512 else 0.35 if width == 1024 else 0.40
+    assert sweep.target_run_gpu_hours(variant, "llama") == pytest.approx(flops / (989e12 * mfu) / 3600)
 
 
 def test_the_target_phase_is_not_generated_without_a_seed_count(tmp_path, monkeypatch):
@@ -490,7 +503,7 @@ def _kappa_only(monkeypatch):
 
 def test_the_kappa_looks_sit_between_seeds_and_the_target():
     keys = [due.key for due in advance.BASE]
-    assert keys[keys.index("seeds") + 1 : keys.index("target")] == [f"kappa-{look}" for look in range(1, len(verdicts.LOOKS))]
+    assert keys[keys.index("seeds") + 1 : keys.index("target")] == [f"kappa-{look}" for look in range(2, len(verdicts.LOOKS) + 1)]
 
 
 @pytest.mark.parametrize("noise", [0.0, 0.04, 5.0])
@@ -509,27 +522,42 @@ def test_the_kappa_looks_run_in_order_until_the_bound_is_precise(tmp_path, monke
         configs = advance.expected(due, "small", tmp_path)
         rows = sweep._results(tmp_path / "runs")
         # the archs whose first unresolved look is this one, each with the look's new seeds at its seed-1 anchor
-        waiting = [arch for arch in ("llama", "deepseek") if analyze.kappa_looks(rows, arch)[2] == look]
+        waiting = [arch for arch in ("llama", "deepseek") if analyze.kappa_walk(rows, arch).due == look]
         assert waiting
         assert sorted((c["stage"], c["arch"], c["arm"], c["seed"], c["log2_lr"]) for c in configs) == sorted(
-            ("P", arch, "engine", seed, lr) for arch in waiting for seed in analyze.new_seeds(look) for lr in analyze.anchor(rows, arch, "engine")[0]
+            ("P", arch, "engine", seed, lr) for arch in waiting for seed in verdicts.new_seeds(look) for lr in analyze.anchor(rows, arch, "engine")[0]
         )
         _noisy_p(tmp_path, configs, noise)
     rows = sweep._results(tmp_path / "runs")
-    final = {arch: analyze.kappa_looks(rows, arch) for arch in ("llama", "deepseek")}
-    assert all(due is None for _, _, due in final.values())
-    reached = [last for _, last, _ in final.values()]
-    assert visited == [f"kappa-{look}" for look in range(1, max(reached) + 1)]    # one key per look reached, in order
+    final = {arch: analyze.kappa_walk(rows, arch) for arch in ("llama", "deepseek")}
+    assert all(walked.due is None for walked in final.values())
+    reached = [walked.last for walked in final.values()]
+    assert visited == [f"kappa-{look}" for look in range(2, max(reached) + 1)]    # one key per look reached, in order
     assert sweep.generate("small", "P", "kappa-seeds", tmp_path / "runs") == []    # done: nothing due
     state, due, reason, _ = advance.decide(tmp_path, "small")
     assert due.key == "target"
     if noise == 5.0:    # noise far above what κ resolves: every look negative, so the target phase fails on the tolerance
-        assert all(bound is None for bound, _, _ in final.values())
+        assert all(walked.bound is None for walked in final.values())
         assert state == "failed" and "has no tolerance" in reason
     else:
-        assert all(bound is not None for bound, _, _ in final.values())
+        assert all(walked.bound is not None for walked in final.values())
     if noise == 0.04:
-        assert max(reached) > 0    # the sequence was exercised
+        assert max(reached) > 1    # the sequence was exercised
+
+
+@pytest.mark.parametrize("phase", ["kappa-2", "target"])
+def test_a_diverged_anchor_seed_stops_the_ladder_with_its_reason(tmp_path, monkeypatch, phase):
+    """A diverged Engine seed at P's anchor leaves κ, hence Δ and n, undetermined: the phase fails with the reason."""
+    _p_through_seeds(tmp_path, 0.04)
+    centre = sweep.PROTOCOL["centres"]["llama"]["engine"]
+    [config] = [c for c in sweep.generate("small", "P", "seeds", tmp_path / "runs")
+                if (c["arch"], c["arm"], c["seed"], c["log2_lr"]) == ("llama", "engine", 2, centre)]
+    _diverge(tmp_path, [config])
+    real = advance.expected
+    monkeypatch.setattr(advance, "expected", lambda due, variant, root: real(due, variant, root) if due.key == phase else [])
+    state, due, reason, _ = advance.decide(tmp_path, "small")
+    assert (state, due.key) == ("failed", phase)
+    assert "llama" in reason and "diverged seed at its anchor" in reason
 
 
 def test_the_first_look_is_the_seeds_phase_and_later_looks_name_new_runs(tmp_path):

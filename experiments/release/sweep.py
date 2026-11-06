@@ -456,10 +456,23 @@ def qualifying_transfers(rows):
     return qualifying
 
 
-def seed_counts(variant, results):
-    """The power rule's paired seed count per architecture, from the variant's P runs (ValueError when one is undetermined)."""
+def seed_designs(variant, results):
+    """`analyze.arch_design` per architecture, from the variant's P runs (ValueError when one is undetermined)."""
     rows = [row for row in _results(results) if in_variant(variant, row)]
-    return {arch: analyze.arch_seed_count(rows, arch) for arch in ("llama", "deepseek")}
+    return {arch: analyze.arch_design(rows, arch) for arch in ("llama", "deepseek")}
+
+
+def seed_counts(variant, results):
+    """The power rule's paired seed count per architecture."""
+    return {arch: design["seeds"] for arch, design in seed_designs(variant, results).items()}
+
+
+def target_run_gpu_hours(variant, arch):
+    """One T run's GPU-hours at the assumed MFU (the PROTOCOL's Compute arithmetic, no contingency)."""
+    (width, depth), = _shape("T", arch, variant)
+    config = base_config(variant, "T", arch, "engine", width, depth, 0.0, 1)
+    flops = _flops_per_token(arch, width, depth, config["seq"], config["vocab"], config["experts"]) * config["tokens"]
+    return flops / (PROTOCOL["peak_flops"] * _assumed_mfu(arch, width)) / 3600
 
 
 def generate(variant, stage, phase, results):
@@ -566,10 +579,10 @@ def generate(variant, stage, phase, results):
                     configs.append(config)
     elif phase == "kappa-seeds":    # P's Engine arm: the next look's seeds at the seed-1 anchor, while the walk is not done
         for arch in ("llama", "deepseek"):
-            due = analyze.kappa_looks(rows, arch)[2]
+            due = analyze.kappa_walk(rows, arch).due
             lrs = [] if due is None else analyze.anchor(rows, arch, "engine")[0]
             for lr in lrs:
-                for seed in analyze.new_seeds(due):
+                for seed in verdicts.new_seeds(due):
                     configs.append(base_config(variant, "P", arch, "engine", *PROTOCOL["proxy"][arch], lr, seed))
     elif phase == "target":
         for arch in ("llama", "deepseek"):

@@ -4,6 +4,7 @@ Runs the protocol's own estimator on a synthetic quadratic landscape L = κ(x �
 with independent per-run loss noise σ = r·κh² and a per-seed common loss shift of std offset·σ: a 7-point half-octave
 grid (2-point edge extension), seed 1 on the full grid, the other seeds at seed 1's best point ± 1, seeds averaged,
 `analyze.parabola_optimum`; gate 2.1 through `verdicts.drift_fixed` / `drift_negative` at `analyze.drift_tolerance`.
+Also HDiT's drift test (`hdit_power`): its sweeps' coordinates, τ = h/(2D), the vertex of the seed-averaged trio.
 Validation of the derived formulas only; nothing here feeds the protocol.
 
     python -m experiments.optimum_power     # ~3 min
@@ -15,6 +16,7 @@ import math
 import numpy as np
 
 from experiments import verdicts
+from experiments.hdit_transfer import SWEEPS
 from experiments.release.analyze import drift_tolerance, parabola_optimum
 
 H = 0.5
@@ -27,9 +29,12 @@ def se_formula(r, d, seeds):
     return r * H * math.sqrt((1 + 12 * d**2 / H**2) / (2 * seeds))
 
 
-def vertex(centre, means):
-    """Vertex of the parabola through (centre − h, centre, centre + h); no argmin re-selection, no fallback."""
+def vertex(centre, means, convex=False):
+    """Vertex of the parabola through (centre − h, centre, centre + h); no argmin re-selection, no fallback (``convex``:
+    nan unless the parabola is convex, as HDiT's undetermined optimum)."""
     low, mid, high = means
+    if convex and low - 2 * mid + high <= 0:
+        return math.nan
     return centre + H * (low - high) / (2 * (low - 2 * mid + high))
 
 
@@ -38,7 +43,7 @@ def fixed_window(rng, r, d, seeds):
     return vertex(0.0, [(x - d) ** 2 / 2 + r * H**2 * rng.standard_normal(seeds).mean() for x in (-H, 0.0, H)])
 
 
-def estimate(rng, r, d, seeds, offset, restricted=False):
+def estimate(rng, r, d, seeds, offset, restricted=False, convex=False):
     """One landscape through the protocol's sweep and fit; restricted fits the vertex on the points every seed ran."""
     sigma = r * H**2
 
@@ -59,7 +64,7 @@ def estimate(rng, r, d, seeds, offset, restricted=False):
         for x in (best - H, best, best + H):
             curve[x].append(run(x, shifts[seed]))
     if restricted:
-        return vertex(best, [float(np.mean(curve[x])) for x in (best - H, best, best + H)])
+        return vertex(best, [float(np.mean(curve[x])) for x in (best - H, best, best + H)], convex)
     xs = sorted(curve)
     try:
         return parabola_optimum(xs, [float(np.mean(curve[x])) for x in xs])
@@ -76,6 +81,19 @@ def robust_spread(sample):
     """The 5-95% half-width over 1.645: the sd of a normal, insensitive to the vertex ratio's heavy tails."""
     low, high = np.nanquantile(sample, (0.05, 0.95))
     return float((high - low) / (2 * 1.645))
+
+
+def hdit_power(rng, r, xs, draws=DRAWS):
+    """P(`drift_fixed`) of HDiT's engine optima over coordinates ``xs`` (doublings from the proxy) at slope β = ±τ (the
+    null's edge: size), 0 (power) and 2τ (mutant). Each optimum is the vertex of the seed-averaged trio (3 seeds, offset
+    1σ), undetermined (a fail) if not convex."""
+    tau = verdicts.drift_tolerance(max(xs))
+
+    def rate(beta):
+        fixed = (verdicts.drift_fixed(xs, [estimate(rng, r, beta * x, 3, 1.0, True, True) for x in xs], tau) for _ in range(draws))
+        return float(np.mean(list(fixed)))
+
+    return tau, rate(tau), rate(-tau), rate(0.0), rate(2 * tau)
 
 
 def main():
@@ -118,6 +136,14 @@ def main():
             cells.append(f"{arch}: edge {edge[0]:.3f}/{edge[1]:.3f}  β=0 {power:.3f}  β=2τ {mutant:.3f}")
         sp = [np.mean([verdicts.drift_negative(axis, o) for o in slopes[beta]]) for beta in (0.0, -0.5)]
         print(f"  r={r:<5} " + "  |  ".join(cells) + f"  |  SP β=0 {sp[0]:.3f}  β=-0.5 {sp[1]:.3f}")
+
+    print("HDiT drift_fixed, the sweeps' coordinates (3 conditions: 1 df, 4: 2 df), vertex of the seed-averaged trio, s = 3, "
+          "offset 1σ, 4000 draws: P(pass) at β = +τ / -τ (size), β = 0 (power), β = 2τ (mutant)")
+    for xs in sorted({sweep.xs for sweep in SWEEPS.values()}, key=len):
+        for r in (0.25, 0.5, 1.0):
+            tau, up, down, power, mutant = hdit_power(rng, r, xs)
+            print(f"  x = {xs} τ = {tau:.3f}  r={r:<5} edge {up:.3f}/{down:.3f}  β=0 {power:.3f}  β=2τ {mutant:.3f}")
+
 
 if __name__ == "__main__":
     main()
