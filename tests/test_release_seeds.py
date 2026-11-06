@@ -21,7 +21,7 @@ def _rms(rng, count, noise=NOISE):
 def _rows(rng, count, quantities=("x", "y")):
     """A judged gate run at ``count`` seeds: one row per quantity, each with the gate's own low-side fit."""
     rows = [{"arm": "engine", "quantity": "forward", "tensor": q, "undetermined": None, "reported": False,
-             "direction": None, "measured": 0.0, "predicted": 0.0, "slope": {"engine": 0.0, "measured": 0.0, "se": 0.0, "seeds": count},
+             "direction": None, "measured": 0.0, "predicted": 0.0, "slope": {"se": 0.0, "seeds": count},
              "low_side": [coord.low_side(0.0, 2, [1.0], RATIOS, _rms(rng, count))]}
             for q in quantities]
     return coord.judge(rows)

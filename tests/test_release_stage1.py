@@ -285,7 +285,7 @@ KEYS = [(quantity, name) for quantity in ("forward", "delta") for name in ("bloc
 
 # A row measured on its derived exponent, seeds agreeing exactly: the slope check holds (`coord.judge`).
 _ON_THE_EXPONENT = {"direction": None, "measured": 0.0, "predicted": 0.0,
-                    "slope": {"engine": 0.0, "measured": 0.0, "se": 0.0, "seeds": 3}}
+                    "slope": {"se": 0.0, "seeds": 3}}
 
 
 def _judged(arm, derivation, widths, rms):
@@ -760,8 +760,7 @@ def test_coord_refuses_a_cpu_pilots_count_for_the_gate_but_runs_it_as_a_cpu_chec
 
 def test_coord_at_a_count_fails_when_a_check_fails(tmp_path):
     def failing(arm, derivation, widths, rms, steps):
-        return [{**row, "slope": {**row["slope"], "measured": 10.0}}
-                for row in _all_pass(arm, derivation, widths, rms, steps)]
+        return [{**row, "measured": 10.0} for row in _all_pass(arm, derivation, widths, rms, steps)]
 
     code, result = _run_coord(tmp_path, "128,256", 1, count=_count_file(tmp_path), WIDTHS=(128, 256), STEPS=1,
                               on_gpu=lambda device: True, **{**_ALL_PASS, "criteria": failing})
@@ -938,18 +937,25 @@ def test_coord_gates_a_conformance_measurement_error(tmp_path, error):
 
 def test_the_slope_family_errs_at_its_share_of_the_error_rate():
     """Both families (low-side fits, slope checks) and both models share ERROR_RATE: their levels, over all of a run's
-    checks, sum to it; a check on the exponent fails (at no allowance) at its level, within four binomial standard
-    errors, so the gate errs at most at ERROR_RATE."""
+    checks, sum to it. A one-row run on the exponent, judged by `coord.judge` with no allowance (the power rule off:
+    it needs a positive allowance), fails its slope check at the level, within four binomial standard errors, whether
+    it is two-sided or one-sided (crossovers lowering or raising it), so the gate errs at most at ERROR_RATE."""
     checks = 7
     assert coord.FAMILIES * len(coord.ARCHS) * checks * coord.slope_level(checks) == pytest.approx(coord.ERROR_RATE)
     assert coord.slope_level(checks) == coord.fit_level(checks)
-    level = coord.slope_level(checks)
+    level = coord.slope_level(1)
     rng = np.random.default_rng(5)
-    draws, seeds = 40000, 4
-    failed = 0
-    for sample in rng.standard_normal((draws, seeds)):
-        row = {"quantity": "forward", "tensor": "x", "direction": None,
-               "slope": {"engine": 0.0, "measured": float(sample.mean()),
-                         "se": float(sample.std(ddof=1) / math.sqrt(seeds)), "seeds": seeds}}
-        failed += coord.slope_check(row).failure(0.0, level) is not None
-    assert abs(failed / draws - level) <= 4 * math.sqrt(level * (1 - level) / draws)
+    draws, seeds = 20000, 4
+    samples = rng.standard_normal((draws, seeds))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(coord, "SLOPE_TOLERANCE", 0.0)
+        patch.setattr(coord.Check, "seeds_needed", lambda self, allowance, level: None)
+        for direction in (None, crossover.LOWERS, crossover.RAISES):
+            failed = 0
+            for sample in samples:
+                (row,) = coord.judge([{
+                    "quantity": "forward", "tensor": "x", "direction": direction, "predicted": 0.0,
+                    "measured": float(sample.mean()), "low_side": [],
+                    "slope": {"se": float(sample.std(ddof=1) / math.sqrt(seeds)), "seeds": seeds}}])
+                failed += not row["slope_holds"]
+            assert abs(failed / draws - level) <= 4 * math.sqrt(level * (1 - level) / draws), direction

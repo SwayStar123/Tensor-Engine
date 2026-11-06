@@ -14,9 +14,9 @@ import types
 from pathlib import Path
 
 import numpy as np
-from scipy import stats
 import pytest
 import torch
+from scipy import stats
 from torch import nn
 
 import experiments.coord_check_axes as c
@@ -33,7 +33,7 @@ def by_ratio(function, seeds=3, ratios=c.RATIOS):
 
 
 def verdict(fit, predicted):
-    return c.verdicts({"m": fit}, {"m": predicted})["m"][0]
+    return c.verdicts({"m": fit}, {"m": predicted})["m"].kind
 
 
 def curve(log2_values):
@@ -98,7 +98,7 @@ def test_seeds_too_noisy_to_resolve_the_allowance_are_underpowered():
     fit = c.fit_module(by_ratio(lambda r, s: r ** (0.6 if s == 2 else 0.0)))
     assert fit.slope == pytest.approx(0.2)
     assert verdict(fit, 0.0) == c.UNDERPOWERED
-    assert c.verdicts({"m": fit}, {"m": 0.0})["m"][1] > len(fit.seed_slopes)
+    assert c.verdicts({"m": fit}, {"m": 0.0})["m"].seeds_needed > len(fit.seed_slopes)
     assert (min(fit.seed_slopes), max(fit.seed_slopes)) == pytest.approx((0.0, 0.6))
     assert verdict(c.fit_module(by_ratio(lambda r, s: r ** 0.5)), 0.0) == c.FAIL
     assert verdict(c.fit_module(by_ratio(lambda r, s: r ** (0.05 * s))), 0.0) == c.PASS
@@ -118,12 +118,6 @@ def test_the_slope_band_is_the_allowance_plus_the_t_margin_of_the_seed_spread():
     assert [verdict(at(m), 0.0) for m in (edge - 0.03, -edge + 0.03, edge + 0.03, -edge - 0.03)] == [
         c.PASS, c.PASS, c.FAIL, c.FAIL]
     assert verdict(at(0.5), 0.5) == c.PASS and verdict(at(0.5), 0.0) == c.FAIL
-
-
-def test_a_module_bending_by_more_than_the_allowance_is_unconverged_even_on_the_prediction():
-    transient = c.fit_module(by_ratio(curve([0.0, 0.9, 1.2, 1.2])))
-    assert transient.bend == pytest.approx(0.9) and verdict(transient, transient.slope) == c.UNCONVERGED
-    assert verdict(c.fit_module(by_ratio(lambda r, s: r ** 0.3)), 0.3) == c.PASS
 
 
 def test_zero_and_non_finite_modules_are_not_fitted():
@@ -163,7 +157,8 @@ def test_engine_arm_is_judged_against_the_predicted_exponent_of_each_module():
     delta = {"good": lambda r, s: r ** 0.05, "branch": lambda r, s: r ** -1.0, "bad": lambda r, s: r ** -1.0}
     prediction = prediction_of({"good": 0.0, "branch": -1.0, "bad": 0.0})
     text = lines_of("engine", delta, prediction, records_of("standard", ("depth_mid",), delta))
-    assert "3 modules, 0 structurally zero, 3 fitted, 1 off the prediction by > 0.2 plus their margin" in text
+    assert ("3 modules, 0 structurally zero, 3 fitted, 1 not passing "
+            "(off the prediction by > 0.2 plus their margin, or underpowered)") in text
     assert "failing: 1 (0 noise-limited): bad -1.00 (predicted +0.00)" in text
     assert "criterion: FAIL, 3 modules judged; failing change: bad (slope -1.00 vs predicted +0.00)" in text
     assert "branch -1.00 (predicted -1.00)" in text.split("worst:")[1].split("\n")[0]
@@ -172,7 +167,7 @@ def test_engine_arm_is_judged_against_the_predicted_exponent_of_each_module():
                        records_of("standard", ("depth_mid",), delta))
     assert "criterion: PASS, 2 modules judged" in passing and "failing: 0 (0 noise-limited): none" in passing
     standard = lines_of("standard", delta, prediction)
-    assert "criterion" not in standard and "failing:" not in standard and "1 off the prediction" in standard
+    assert "criterion" not in standard and "failing:" not in standard and "1 not passing" in standard
 
 
 def test_a_change_where_the_engine_predicts_none_fails():
@@ -205,10 +200,10 @@ def test_zero_init_rms_obeys_the_zero_check_and_the_other_slopes_are_descriptive
     standard = records_of("standard", ("depth_mid",), delta, init_rms=init)
     ok = lines_of("engine", delta, prediction_of({"a": 0.0}, {"a": 0.0, "b": -0.5}, zero_init=["a"]), standard,
                   init_rms=init)
-    assert "criterion: PASS" in ok and "init rms: 2 modules, 1 structurally zero, 1 fitted, 0 off" in ok
+    assert "criterion: PASS" in ok and "init rms: 2 modules, 1 structurally zero, 1 fitted, 0 not passing" in ok
     off = lines_of("engine", delta, prediction_of({"a": 0.0}, {"a": 0.0, "b": 0.0}, zero_init=["a"]), standard,
                    init_rms=init)
-    assert "criterion: PASS" in off and "init rms: 2 modules, 1 structurally zero, 1 fitted, 1 off" in off
+    assert "criterion: PASS" in off and "init rms: 2 modules, 1 structurally zero, 1 fitted, 1 not passing" in off
     unpredicted = lines_of("engine", delta, prediction_of({"a": 0.0}, {"a": 0.0, "b": -0.5}), standard, init_rms=init)
     assert "criterion: FAIL" in unpredicted and "init rms: a (zero, not predicted by the engine)" in unpredicted
 

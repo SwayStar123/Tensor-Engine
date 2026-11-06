@@ -13,9 +13,9 @@ import torch
 from tensor_engine import Mono, crossover
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.frontend import _symbolic_trace
-from tensor_engine.validate import (STACK_RATIOS, HeldSelection, UnsupportedMeasurementError, _change,
+from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, UnsupportedMeasurementError, _change,
                                     _ModuleRecorder, _node_positions, _ratios, _recorded_values, _rms,
-                                    _structural_position, compare, Check)
+                                    _structural_position, compare)
 
 from .arms import TRACE_BATCH, _builders, _engine_key, build, engine_conformance, predicted
 from .config import RunConfig
@@ -291,13 +291,6 @@ def row_law(reached):
     return directions.pop(), powers.pop(), tuple(sorted(dict.fromkeys(g for _, g in laws))), None
 
 
-def slope_holds(direction, measured, derived, tolerance):
-    """The slope check: within ``tolerance`` of ``derived``, one-sided where crossovers lower or raise it."""
-    error = measured - derived
-    return (error <= tolerance if direction == crossover.LOWERS else error >= -tolerance
-            if direction == crossover.RAISES else abs(error) <= tolerance)
-
-
 def criteria(arm, derivation, widths, rms, steps):
     """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
     (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by `validate.compare`) and the
@@ -394,8 +387,7 @@ def criteria(arm, derivation, widths, rms, steps):
             "violations": violations.get(key, []),
             "undetermined": reason,
             "reported": arm in UNSOUND_REPORTED and key in violations,
-            "slope": None if reason else {"engine": check.engine, "measured": check.measured, "se": check.se,
-                                          "seeds": len(rms[widths[0]][key])},
+            "slope": None if reason else {"se": check.se, "seeds": len(rms[widths[0]][key])},
         })
     return rows
 
@@ -422,10 +414,11 @@ def slope_level(slope_checks):
 
 
 def slope_check(row):
-    """``row``'s slope as a `validate.Check`, one-sided where its crossovers bound it (lowering: open below)."""
+    """``row``'s slope (measured, predicted, ``slope``'s se and seeds) as a `validate.Check`, one-sided where its
+    crossovers bound it (lowering: open below)."""
     side = {crossover.LOWERS: UPPER, crossover.RAISES: LOWER}.get(row["direction"])
     bound = None if side is None else Bound(side, "its crossovers along width")
-    return Check(row["quantity"], row["tensor"], **row["slope"], bound=bound)
+    return Check(row["quantity"], row["tensor"], row["predicted"], row["measured"], **row["slope"], bound=bound)
 
 
 def judge(rows):

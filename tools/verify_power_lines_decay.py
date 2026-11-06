@@ -258,16 +258,17 @@ def slope(x, y):
 
 
 def bend(x, y):
-    """The finite-duration bend of a deterministic series: the range of its slopes over consecutive durations. The
-    series has no sampling noise, so this drift is the only departure of its log-log line from a power law."""
+    """The range of a deterministic series' slopes over consecutive durations: a stated heuristic for the finite-
+    duration drift of its local exponent, not a bound on the distance from the asymptotic exponent."""
     return float(np.ptp(np.diff(np.log(y)) / np.diff(np.log(x))))
 
 
 def agrees(x, y, expected, competing=None):
-    """Whether the log-log slope is within its bend of ``expected``. A ``competing`` exponent of the same quantity must
-    lie outside that bend, else the series cannot tell the two apart (raises)."""
+    """Whether the log-log slope is within its bend (a heuristic band, see `bend`) of ``expected``. A ``competing``
+    exponent of the same quantity must lie more than twice the bend away, else the two bands overlap and the series
+    cannot tell them apart (raises)."""
     width = bend(x, y)
-    if competing is not None and abs(competing - expected) <= width:
+    if competing is not None and abs(competing - expected) <= 2 * width:
         raise AssertionError(f"underpowered: bend {width:.3g} does not separate {expected} from {competing}")
     return bool(abs(slope(x, y) - expected) <= width)
 

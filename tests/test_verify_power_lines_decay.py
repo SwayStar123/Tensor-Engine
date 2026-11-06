@@ -24,7 +24,7 @@ def test_power_lines_recursion_checks_finite_duration_diagnostics():
     assert agrees(matched_d, matched_u, engine) and not agrees(matched_d, matched_u, paper)
     assert np.all(np.diff(shrinking_u) < 0)
     assert agrees(fixed_d, fixed_tau, paper, competing=engine) and not agrees(fixed_d, fixed_tau, engine)
-    assert bend(fixed_d, fixed_tau) < abs(paper - engine)
+    assert 2 * bend(fixed_d, fixed_tau) < abs(paper - engine)
     for optimum in growing_optima + matched_optima + shrinking_optima:
         assert optimum.eta * (1 + optimum.decay) < 2
         assert optimum.start_spread < 0.03
@@ -38,6 +38,7 @@ def test_the_exponents_come_from_the_engine_and_the_papers_claim():
 
 
 def test_the_bend_band_fires_on_the_wrong_exponent_and_refuses_an_unresolved_pair():
+    """The bend is a stated heuristic band, not a bound on the distance to the asymptotic exponent."""
     durations = np.array([256, 512, 1024, 2048])
     bent = durations ** -0.527 * np.exp(np.array([0.0, 0.01, 0.0, 0.0]))
     assert bend(durations, durations ** -0.527) == pytest.approx(0.0, abs=1e-12)
@@ -45,6 +46,10 @@ def test_the_bend_band_fires_on_the_wrong_exponent_and_refuses_an_unresolved_pai
     assert agrees(durations, bent, -0.527, competing=0.0) and not agrees(durations, bent, 0.0, competing=-0.527)
     with pytest.raises(AssertionError, match="underpowered"):
         agrees(durations, bent, -0.527, competing=-0.5)
+    overlapping = -0.527 + 1.5 * bend(durations, bent)         # the bands (a heuristic, not a bound) overlap
+    with pytest.raises(AssertionError, match="underpowered"):
+        agrees(durations, bent, -0.527, competing=overlapping)
+    assert agrees(durations, bent, -0.527, competing=-0.527 + 2.5 * bend(durations, bent))
 
 
 def test_joint_truncation_check_reoptimizes_each_mode_count(monkeypatch):

@@ -615,7 +615,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   power); a mixed crossover, both directions, or a coefficient not derived leaves it undetermined. The law joins the
   reaching crossovers' terms (one fit per row) and reads each through the row's coefficient (1 for every gated row
   that has a law at the registered config, where it was taken as 1). tests/test_routing.py judges rows with the same
-  functions (`coord.row_law`, `low_side`, `fit_passes`, `slope_holds`). Effect at the registered config (CPU
+  functions (`coord.row_law`, `low_side`, `fit_passes`, `slope_check`). Effect at the registered config (CPU
   derivation): Llama (every arm), no gated row changes. DeepSeek (Engine and μP; SP's derivation exceeds the box's
   50 min and was not re-run): enc.stream's and dec.stream's changes, one-sided before, are undetermined, so the
   gate fails DeepSeek as registered: the hyper-connection mixers' (`hc.fn`) crossovers lower them but sit tied in the

@@ -46,7 +46,7 @@ from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, S
                                             route)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import crossover, torch_ops
-from experiments.release.coord import ERROR_RATE, fit_passes, low_side, row_law, slope_holds
+from experiments.release.coord import ERROR_RATE, fit_passes, low_side, row_law, slope_check
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
@@ -1160,7 +1160,7 @@ def _band(check, seeds: int, ratios) -> float:
 
 def _judged(check, derivation, axis: str, ratios, data):
     """(why the crossovers along ``axis`` leave a forward or change row undetermined, else None; its slope check; its
-    judged low-side fit, None where no crossover moves it) by the gate's rule (`coord.row_law`, `coord.slope_holds`,
+    judged low-side fit, None where no crossover moves it) by the gate's rule (`coord.row_law`, `coord.slope_check`,
     `coord.low_side`, `coord.fit_passes`) at TOL plus the slope's margin and LEVEL: two-sided where no crossover moves
     it (`Derivation.crossover_reach`), else one-sided below (above) where they lower (raise) it, with their joint law
     fitted per seed."""
@@ -1169,7 +1169,9 @@ def _judged(check, derivation, axis: str, ratios, data):
     if undetermined:
         return undetermined, False, None
     seeds = [list(s) for s in zip(*(data[r][check.quantity, check.name] for r in ratios))]
-    slope = slope_holds(direction, check.measured, check.engine, TOL + _band(check, len(seeds), ratios))
+    row = {"quantity": check.quantity, "tensor": check.name, "direction": direction, "predicted": check.engine,
+           "measured": check.measured, "slope": {"se": check.se, "seeds": len(seeds)}}
+    slope = slope_check(row).failure(TOL, LEVEL) is None
     if direction is None:
         return None, slope, None
     fit = low_side(check.engine, float(power), [float(g) for g in gaps], ratios, seeds)
