@@ -267,9 +267,15 @@ class GapOrder(Choice):
     OFF_HORIZON = "off the horizon"             # not a power of D/B (e.g. memory kept in examples, B^p)
 
 
-def gap_order(clock: Mono) -> GapOrder:
+def horizon_power(clock: Mono) -> Fraction | None:
+    """a in clock = (B/D)^a; None where the clock is not a power of B/D."""
     a = clock.get("batch")
-    if clock != Mono.of(batch=1, tokens=-1) * a:
+    return a if clock == Mono.of(batch=1, tokens=-1) * a else None
+
+
+def gap_order(clock: Mono) -> GapOrder:
+    a = horizon_power(clock)
+    if a is None:
         return GapOrder.OFF_HORIZON
     if a < 0:
         raise ValueError(f"memory_clocks: clock {clock} grows its gap 1 - beta along the run's path D/B, so the gap "
@@ -1746,9 +1752,9 @@ class Orthogonal(Transform):
     1/sqrt(fan_in fan_out), on a diffuse input law only. A fixed counted rank is polar (a given fixed R refuses
     "linear").
     ``orthogonaliser`` (`newton_schulz.Orthogonaliser`): the shipped quintic (default; not monotone) or the exact
-    polar factor (monotone); every hook reads its declarations (`newton_schulz.OrthogonaliserRules`). The claims about
-    `Ops.orthogonalise` (flat spectrum, capture certificate, first-step coefficients) are cited only for the op they
-    are about (`proved_op`); the exact polar factor states its own spectrum and an uncertified capture."""
+    polar factor (monotone); every hook reads its declarations (`newton_schulz.OrthogonaliserRules`): its spectrum
+    statement, whether it needs a flat spectrum, and whether the claims about `Ops.orthogonalise` (capture
+    certificate, first-step coefficients) are about it (`proved_op`; the exact polar factor's capture is uncertified)."""
     rank: str | Mono = "full"
     branch: str = "polar"
     momentum: float = ORTHOGONAL_MOMENTUM      # the executed mu on fixed memory; slow memory executes beta1
@@ -1818,7 +1824,7 @@ class Orthogonal(Transform):
     @property
     def spectrum_assumption(self) -> Stated:
         """What its orthogonaliser's output spectrum rests on at its branch."""
-        return self.orthogonaliser.rules.spectrum_assumption(self.branch)
+        return self.orthogonaliser.rules.spectrum(self.branch)
 
     @property
     def capture_assumptions(self) -> tuple:
@@ -1836,7 +1842,7 @@ class Orthogonal(Transform):
         common = (self.spectrum_assumption, *self.capture_assumptions)
         if self.cap == ONE:
             return (RANK_ONE_GRADIENT, *common)
-        return (FLAT_SPECTRUM, *common) if self.orthogonaliser.rules.proved_op else common
+        return (FLAT_SPECTRUM, *common) if self.orthogonaliser.rules.flat_spectrum else common
 
     @property
     def input_law(self):
@@ -2475,9 +2481,10 @@ class Grafted(Transform):
 
     def assumptions_for(self, first_update: int | None) -> tuple:
         norm = uncertified_capture(self.norm.assumptions_for(first_update))
-        damped = {frozenset(grade for quantity in part.damping for grade in quantity.grades)
-                  for part in (self.norm, self.direction) if part.damping is not None}
-        shared = (SHARED_DAMPING,) if len(damped) == 2 else ()
+        # the eps min (`eps`) is taken where the parts' eps exponents differ, read on a symbolic ray
+        probe = (Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1))
+        epses = {eps for part in (self.norm, self.direction) if (eps := part.eps(*probe)) is not None}
+        shared = (SHARED_DAMPING,) if len(epses) == 2 else ()
         return reduced(norm + self.direction.assumptions_for(first_update) + shared)
 
     @property

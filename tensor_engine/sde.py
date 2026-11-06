@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from .assumptions import BATCH_COUPLED_STATISTICS, MOVING_BETA_STEP_BOUND, Choice, Stated
 from .calculus import (SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer, ResponseScope, Transform,
-                       TransformRuleData, transform_rule_data)
+                       TransformRuleData, horizon_power, transform_rule_data)
 from .claims import (SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
                      SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
                      SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
@@ -450,27 +450,42 @@ def _filter_moment_scales(memory: MemoryClass, a: Mono, b: Mono) -> tuple[Mono, 
 def _averaging(clock: Mono) -> tuple[Mono | None, str | None]:
     """Exponent of max(1 - beta, 1 / steps), 1 / steps = B/D (claim SDE_FILTERED_NOISE). A clock (B/D)^p is the larger
     for p <= 1 (many steps); any other clock is only comparable up to the constants dropped (FILTERED_RMS)."""
-    p = clock.get("batch")
-    if clock != H * p:
+    p = horizon_power(clock)
+    if p is None:
         return None, f"EMA clock {clock} is not a power of B/D, so it is not comparable with 1/steps"
     return (clock if p <= 1 else H), None
 
 
-def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono]) -> tuple[Mono | None, str | None]:
+def _base_gaps(betas: tuple[float, float] | None) -> tuple[tuple[Fraction, ...] | None, str | None]:
+    """The base gaps 1 - beta a leading sign may need (`symbolic_betas.lead`; None: not given), or why they are not
+    usable."""
+    if betas is None:
+        return None, None
+    if not all(0 <= beta < 1 for beta in betas):
+        return None, f"base betas {betas} are not in [0, 1)"
+    return tuple(1 - Fraction(beta) for beta in betas), None
+
+
+def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
+                 betas: tuple[float, float] | None) -> tuple[Mono | None, str | None]:
     """Exponent of the executed first moment over the bias-corrected EMA: its step-scale filter's sum over the run
-    (`_filter_sum`) unless the transform divides it out; O(1) on fixed clocks."""
+    unless the transform divides it out (a sign set by the base betas read at ``betas``, as `_squared_weight_ratio`
+    does); O(1) on fixed clocks."""
     if data.bias_corrected:
         return Mono(), None
     powers, error = _clock_powers(clocks)
     if error or not any(powers):
         return (None, error) if error else (Mono(), None)
+    constants, error = _base_gaps(betas)
+    if error:
+        return None, error
     try:
         filt = data.step_scale_filter(Gaps.betas())
     except NotImplementedError:
         return None, f"transform {data.transform.name} declares no executed momentum filter"
     except (ValueError, ZeroDivisionError) as reason:
         return None, f"transform {data.transform.name}: its filter is not evaluated at symbolic betas ({reason})"
-    parts = _filter_parts(filt, powers, None)
+    parts = _filter_parts(filt, powers, constants)
     if isinstance(parts, str):
         return None, f"transform {data.transform.name}: first-moment filter: {parts}"
     _, head_sum, tails = parts
@@ -499,8 +514,8 @@ def _clock_powers(clocks) -> tuple[list[Fraction] | None, str | None]:
     """Each clock's exponent p in (B/D)^p."""
     powers = []
     for clock in clocks:
-        power = clock.get("batch")
-        if clock != H * power or power < 0:
+        power = horizon_power(clock)
+        if power is None or power < 0:
             return None, f"EMA clock {clock} is not a nonnegative power of B/D"
         powers.append(power)
     return powers, None
@@ -566,9 +581,9 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
     if powers[0] and not any(depends_on(x, 0) for x in coefficients):
         return None, None, f"transform {name}: its executed filter does not follow its declared first-moment clock " \
                            f"{clocks[0]}"
-    if betas is not None and not all(0 <= beta < 1 for beta in betas):
-        return None, None, f"base betas {betas} are not in [0, 1)"
-    constants = None if betas is None else tuple(1 - Fraction(beta) for beta in betas)
+    constants, error = _base_gaps(betas)
+    if error:
+        return None, None, error
     parts = _filter_parts(filt, powers, constants)
     if isinstance(parts, str):
         return None, None, f"transform {name}: {parts}"
@@ -800,7 +815,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     # the executed first moment carries its filter's gain (heavy ball's partial sum), which lr and decay must absorb
     damped = frozenset(grade for quantity in damping or () for grade in quantity.grades)
     first_damped = any(grade.first for grade in damped)
-    gain, gain_error = _filter_gain(data, (beta1, beta2)) if grade.first or first_damped else (Mono(), None)
+    gain, gain_error = _filter_gain(data, (beta1, beta2), betas) if grade.first or first_damped else (Mono(), None)
     if gain_error:
         moment_error = moment_error or f"executed first moment: {gain_error}"
         gain = Mono()
@@ -834,13 +849,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     linear = grade.first == 1
     fast = v is not None and v != horizon and (not linear or memory is not MemoryClass.HYBRID)
     gated = not declared_response and (memory is MemoryClass.FIXED or fast)
-    joint = memory is MemoryClass.FIXED or declared_response    # its response's covariance carries the step noise
-    if joint:
+    # a fixed, fast or declared response's integrated covariance carries the step noise
+    joint = memory is MemoryClass.FIXED or declared_response or fast
+    if memory is MemoryClass.FIXED or declared_response:
         assumptions.append(FIXED_MEMORY_RESPONSE if memory is MemoryClass.FIXED else DECLARED_RESPONSE)
-    else:
-        if not fast:        # a fast readout rests on the fast-state limit and its certificate instead
-            assumptions.append(SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT)
-        if scope is not None and scale.innovations is not None and stays_stated is None and not fast:
+    elif not fast:      # a fast readout rests on the fast-state limit and its certificate instead
+        assumptions.append(SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT)
+        if scope is not None and scale.innovations is not None and stays_stated is None:
             assumptions.append(_gaussian_response_assumption(
                 data, scope, betas, f" The {memory.value}-memory limit stated above (the joint, moving-parameter "
                                     "limit of its filter state with the parameters) stays assumed."))
@@ -902,7 +917,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             monotonicity = data.monotonicity
             if monotonicity is not None and not monotonicity.monotone:
                 assumptions.append(monotonicity.why)        # why no monotone-map certificate can derive it
-            clock = "fixed-beta" if memory is MemoryClass.FIXED else "fast-clock"
+            clock = ("fixed-beta" if memory is MemoryClass.FIXED else "fixed-beta1" if beta1 == Mono()
+                     else "fast-clock")
             moment_error = moment_error or (f"transform {name} {clock} stationary response and integrated "
                                             "covariance are underived")
         if memory is MemoryClass.FIXED and response_source != "underived":
@@ -928,7 +944,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         if parameter_scale is not None:
             if joint:
                 coupled_l2 = Undetermined("gradient-coupled L2: the force balance is stated for slow and hybrid "
-                                          "memory, not for a fixed or declared response")
+                                          "memory, not for a fixed, fast-clock or declared response")
             else:
                 assumptions.append(COUPLED_L2_BALANCE)
                 coupled_l2 = a - parameter_scale

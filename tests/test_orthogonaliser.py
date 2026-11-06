@@ -2,6 +2,7 @@
 stateless step, the exact polar factor's execution, and the hooks of `calculus.Orthogonal` that read the chosen one."""
 from __future__ import annotations
 
+import dataclasses
 import math
 from fractions import Fraction
 
@@ -11,9 +12,11 @@ import torch
 
 from tensor_engine.calculus import (ATTAINED_STEP_MAGNITUDE, MUON, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE,
                                     Orthogonal, executed_transforms, with_settings)
-from tensor_engine.newton_schulz import (EXACT_POLAR_SPECTRUM, NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, QUINTIC_DECREASING_AT,
+from tensor_engine.newton_schulz import (EXACT_POLAR_SPECTRUM, NEWTON_SCHULZ, POLAR_MONOTONICITY, NEWTON_SCHULZ_STEPS, QUINTIC_DECREASING_AT,
                                          QUINTIC_WITNESS, Orthogonaliser, correlation_map, orthogonal_map, polar)
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.unit_ball import UnitBall
+from tensor_engine.dual import DUAL
 from tensor_engine.update_norms import SignOrthogonal
 
 POLAR = Orthogonaliser.EXACT_POLAR
@@ -181,6 +184,19 @@ def test_orthogonal_hooks_read_the_chosen_orthogonaliser():
     assert exact.monotonicity.monotone and not shipped.monotonicity.monotone
     with pytest.raises(ValueError, match="no linear branch"):
         Orthogonal(orthogonaliser="exact_polar", branch="linear")
+
+
+def test_dual_s_spectral_step_follows_its_orthogonaliser():
+    """`Dual`'s spectral direction is its orthogonaliser's, scaled by the ball's radius: with the exact polar factor
+    it is sqrt(fan_out / fan_in) P(G), monotone, undamped and stating the polar spectrum."""
+    exact = DUAL.with_settings(orthogonaliser="exact_polar").transform
+    resolved = dataclasses.replace(exact, kind="spectral")
+    g = torch.randn(6, 4, generator=torch.Generator().manual_seed(5), dtype=torch.float64)
+    radius = UnitBall.of("spectral", False).r(*g.shape)
+    assert torch.allclose(resolved.direction(g), polar(g) * radius, atol=1e-12)
+    assert resolved.monotonicity is POLAR_MONOTONICITY and resolved.damping is None
+    assert resolved.below_damping_degree() is None and resolved.eps(None, None, None) is None
+    assert EXACT_POLAR_SPECTRUM in resolved.assumes
 
 
 def test_exact_polar_cites_no_newton_schulz_certificate():

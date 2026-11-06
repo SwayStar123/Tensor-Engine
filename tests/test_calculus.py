@@ -202,12 +202,15 @@ def test_full_rank_shampoo_and_soap_are_orthogonalisation():
 
 
 def test_grafting_mixed_component_dampings_shares_the_smaller():
-    """One optimizer-group eps over components damping quantities of different grades (sqrt(v), L) tracks the smaller
-    on every ray, under the stated `SHARED_DAMPING`; equal ones state nothing."""
+    """One optimizer-group eps over components whose eps exponents differ (sqrt(v)'s against L's, or against SOAP's
+    rotated sqrt(v) of the same grade) tracks the smaller on every ray, under the stated `SHARED_DAMPING`; equal
+    exponents (Adam's against Adam-mini's rows) state nothing."""
     from tensor_engine.calculus import SHARED_DAMPING, Elementwise, Grafted
     opt = Chain(Grafted(Elementwise(), Kronecker(0.25, 0.25)))
     rules = parameterize(derive_for(mlp(biases=False), opt), opt)
     assert SHARED_DAMPING in opt.transform.assumes and rules["W_h1"].eps is not None
+    assert SHARED_DAMPING in Grafted(Elementwise(), Rotated()).assumes
+    assert SHARED_DAMPING not in Grafted(Elementwise(), Elementwise(moment="rows")).assumes
     assert SHARED_DAMPING not in Grafted(Elementwise(), Elementwise()).assumes
 
 

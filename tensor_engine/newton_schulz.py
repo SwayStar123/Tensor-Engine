@@ -7,9 +7,7 @@ quintic (`orthogonalise`) or the exact polar factor (`polar`); what each does to
 by `step_correlation`).
 
 Monotonicity, <O(A) - O(B), A - B>_F >= 0, makes the mean response of O under any noise positive semidefinite.
-The polar factor P (P(0) = 0) is monotone: ||P(A)||_op <= 1 and <P(A), A> = ||A||_*, so by nuclear / operator norm
-duality ||B||_* >= <P(A), B> = ||A||_* + <P(A), B - A> (P(A) is a subgradient of the convex nuclear norm); exchanging A
-and B and adding gives it. The quintic is not: its singular-value map p has p'(1/160) < 0 (`QUINTIC_DECREASING_AT`, exact
+The polar factor is monotone (`POLAR_MONOTONICITY`, a nuclear-norm subgradient). The quintic is not: its singular-value map p has p'(1/160) < 0 (`QUINTIC_DECREASING_AT`, exact
 rational arithmetic in the tests), and `QUINTIC_WITNESS` is a pair with a negative inner product through `orthogonalise`.
 A monotone scale-invariant map is the gradient of a convex 1-homogeneous spectral function; a Frobenius-normalised
 Newton-Schulz polynomial need not be one even with an increasing singular-value map (one normalised cubic step has
@@ -128,7 +126,8 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
 POLAR_MONOTONICITY = Monotonicity(True, Stated(
     "exact polar factor monotone",
     "P(A) = U V^T over A's nonzero singular values (P(0) = 0) is a subgradient of the nuclear norm (||P(A)||_op <= 1, "
-    "<P(A), A> = ||A||_*), so <P(A) - P(B), A - B>_F >= 0 in exact arithmetic and its mean response under any noise is "
+    "<P(A), A> = ||A||_*, so ||B||_* >= <P(A), B> = ||A||_* + <P(A), B - A>; exchanging A and B and adding), so "
+    "<P(A) - P(B), A - B>_F >= 0 in exact arithmetic and its mean response under any noise is "
     "positive semidefinite (positive definite under nondegenerate Gaussian noise: pro answer p9 Theorem 10, "
     "unverified). The executed rank cut (`polar`) is a subgradient of sum_i max(s_i - tau, 0) at the input's own tau, "
     "so it violates monotonicity by at most 2 min(m, n) |tau_A - tau_B|, besides the SVD's rounding."))
@@ -163,8 +162,9 @@ EXACT_POLAR_SPECTRUM = Stated(
     "exact polar unit spectrum",
     "The exact polar factor (`newton_schulz.polar`) has unit singular values on every direction of its input above "
     "the float rank tolerance: ||P(G)||_F^2 = rank G and <G, P(G)> = ||G||_*, exactly, with no flat-spectrum or "
-    "saturation premise and no linear branch; the counted rank r = min(R, fan_in, fan_out) is G's rank. The damping "
-    "eps is inert (P(c G) = P(G) for c > 0): undamped, no eps is derived.")
+    "saturation premise and no linear branch; the counted rank r = min(R, fan_in, fan_out) is its input G's rank (the "
+    "momentum's for Muon, Sign(M)'s under a sign first). The damping eps is inert (P(c G) = P(G) for c > 0): "
+    "undamped, no eps is derived.")
 
 
 def _quintic_record(seed: Expression) -> Polynomial:
@@ -198,17 +198,13 @@ class OrthogonaliserRules:
     higher_chaos: tuple             # its tabulated normalised higher-chaos part h (`correlation_map`)
     first_step: Callable            # law -> its first step (`calculus.Transform.first_step`)
     record: Callable                # normalised seed -> its step's grade record (`grades`, `calculus.Transform.output`)
-    # the claims about the Lean `Ops.orthogonalise` (Newton-Schulz band and spectral claims, capture certificate,
-    # first-step coefficient certificates) are about its op
+    # the claims about the Lean `Ops.orthogonalise` (capture certificate, first-step coefficient certificates) are
+    # about its op
     proved_op: bool
     linear_branch: bool             # below a^-K its map is linear (`ORTHOGONAL_LINEAR_BRANCH`)
     eps_inert: bool                 # invariant to a positive scale of its input: the damping eps sets nothing
-
-    def spectrum_assumption(self, branch: str) -> Stated:
-        """What its output spectrum rests on for ``branch`` ("polar" or "linear")."""
-        if not self.proved_op:
-            return EXACT_POLAR_SPECTRUM
-        return orthogonal_saturated_branch() if branch == "polar" else ORTHOGONAL_LINEAR_BRANCH
+    spectrum: Callable              # branch ("polar" or "linear") -> what its output spectrum rests on
+    flat_spectrum: bool             # its ||O||_F^2 ~ r needs r comparable singular values (`calculus.FLAT_SPECTRUM`)
 
 
 class Orthogonaliser(Choice):
@@ -230,10 +226,13 @@ class Orthogonaliser(Choice):
 RULES = {
     Orthogonaliser.NEWTON_SCHULZ: OrthogonaliserRules(
         lambda g, eps: orthogonalise(g, eps=eps), newton_schulz_polynomial, QUINTIC_MONOTONICITY, ORTHOGONAL_HIGHER,
-        _quintic_first_step, _quintic_record, proved_op=True, linear_branch=True, eps_inert=False),
+        _quintic_first_step, _quintic_record, proved_op=True, linear_branch=True, eps_inert=False,
+        spectrum=lambda branch: orthogonal_saturated_branch() if branch == "polar" else ORTHOGONAL_LINEAR_BRANCH,
+        flat_spectrum=True),
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
         lambda g, eps: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY, POLAR_HIGHER,
-        _polar_first_step, _polar_record, proved_op=False, linear_branch=False, eps_inert=True),
+        _polar_first_step, _polar_record, proved_op=False, linear_branch=False, eps_inert=True,
+        spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False),
 }
 
 

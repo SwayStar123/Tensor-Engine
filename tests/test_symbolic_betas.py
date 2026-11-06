@@ -104,17 +104,21 @@ def _truncated_ratio(filt, gaps, steps):
     return squares / total ** 2
 
 
-def _slow(transform):
-    try:
-        return with_settings(transform, memory_class="slow")
-    except ValueError:
-        return transform
+# why the reader may refuse a clock pair: a fixed-momentum filter on a moving first clock, or (betas not given) a tie
+# whose sign the base betas set (MARS's second weight at a1 = a2)
+FIXED_MOMENTUM, OPEN_TIE = "its executed filter does not follow its declared first-moment clock", "may cancel"
 
 
-@pytest.mark.parametrize("transform", [_slow(t) for t in executed_transforms()], ids=lambda t: t.name)
+@pytest.mark.parametrize("transform", executed_transforms(), ids=lambda t: t.name)
 def test_the_read_alpha_is_the_exact_truncated_ratios_exponent(transform):
     """Against the exact quantity: log max(sum f^2 / (sum f)^2, B/D) between two tiny B/D, f the executed filter at the
-    gaps (1 - base) (B/D)^p, its sums truncated at K = D/B steps, for every clock pair the reader derives."""
+    gaps (1 - base) (B/D)^p, its sums truncated at K = D/B steps, for every clock pair the reader derives (each
+    transform at slow memory where it runs its group's beta1, at least one pair, every refusal one of the two expected)."""
+    try:
+        transform = with_settings(transform, memory_class="slow")
+    except ValueError as reason:        # a composite with a fixed-memory part keeps its class
+        assert "incompatible memory classes" in str(reason)
+    derived = 0
     with mpmath.workdps(DIGITS):
         for (a1, a2), betas in itertools.product(itertools.product(GRID, GRID), (None, (0.9, 0.99))):
             if a1 == a2 == 0:
@@ -122,10 +126,13 @@ def test_the_read_alpha_is_the_exact_truncated_ratios_exponent(transform):
             data = transform_rule_data(transform, memory_clocks=MemoryClocks(H * a1, H * a2))
             v, _, error = _squared_weight_ratio(data, (H * a1, H * a2), betas)
             if error:
+                assert FIXED_MOMENTUM in error or (OPEN_TIE in error and betas is None), error
                 continue
+            derived += 1
             filt = data.momentum_filter(Gaps.betas())
             base = [mpmath.mpf(1) - mpmath.mpf(b) for b in (betas or (0.9, 0.99))]
             logs = [mpmath.log(max(_truncated_ratio(filt, [c * t ** float(p) for c, p in zip(base, (a1, a2))],
                                                     int(1 / t)), t)) for t in PROBES]
             exact = (logs[0] - logs[1]) / (mpmath.log(PROBES[0]) - mpmath.log(PROBES[1]))
             assert abs(exact - v.get("batch")) < 1e-3, (a1, a2, betas, v, exact)
+    assert derived

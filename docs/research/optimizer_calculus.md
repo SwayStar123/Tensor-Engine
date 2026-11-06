@@ -38,17 +38,17 @@ reason.
 From the gpt-6-pro answers P9–P15 (`origin/pro-answers`, unverified until formalised). P9–P13 all refute their targets:
 scalar exponents and invariants don't compose; the exact objects are the tangent law (optimizers) and joint-law
 summaries (architectures). The formulation-first follow-ups P14 (architectures) and P15 (optimizers) don't overlap.
-The upgrade, with the fuzzer's optimizer side as the check:
-- per-state-variable grades instead of `output_homogeneity` (done: `grades.py`, task 79);
-- the accumulated-covariance exponent α, so the lr exponent is r = (1+α)/2 − u (K^-1 for sign after a slow EMA,
-  measured −1.00);
-- β-clock transfer β_K' = β_K^((K/K')^a), with the memory class from the gap order;
-- fixed-β averaging certificates (Poisson / contraction, rates K^-1/2 and K^-1/3), which would derive the fixed-memory
-  Muon / Lion rules the engine refuses today;
-- a monotone orthogonaliser (exact polar or a monotone NS polynomial): the exact polar factor is monotone (response
-  PSD, PD under Gaussian noise), so Muon's response is PD there; the sign change recorded for fixed-memory Muon belongs
-  to the executed quintic Newton–Schulz, which isn't monotone;
-- typed claims (exact / bounded / conditional / UNKNOWN).
+The upgrade, with the fuzzer's optimizer side as the check (status after task 79):
+- per-state-variable grades instead of `output_homogeneity`: done (`grades.py`);
+- the accumulated-covariance exponent α, r = (1+α)/2 − u: done (`sde.schedule` at the weak force, α read off the
+  executed filter at symbolic betas); measured K^−0.785 against −3/4 for sign at a = 1/2;
+- β-clock transfer: the gap order classifies a declared clock (`calculus.gap_order`); the memory class stays declared
+  (user ruling) and the linear rendering 1 − β' = f (1 − β) stays a stated convention (`BETA_CLOCK_KEPT`), not
+  β_K' = β_K^((K/K')^a);
+- fixed-β certificates: done for fixed sign / Lion / `Dual` / exact polar at the weak force, under stated
+  certificates (the fast-state diffusion limit stated); p15's own averaging theorems rate ODE limits, not this one;
+- a monotone orthogonaliser: done (`Orthogonal(orthogonaliser="exact_polar")`); the quintic stays refused;
+- typed claims (exact / bounded / conditional / UNKNOWN): open.
 
 Other engine-relevant P9–P13 claims to triage and formalise: γ = 1 − 1/(p+v) in the frozen-linear class; η* ∝
 B^((d+1)/2) below the noise scale; λ_T = −log r / T, with log-parametrised decays needing no T power in their lr;
@@ -81,12 +81,6 @@ heavy ball and shipped Muon's Nesterov (taps 1+β, tails β·β^j): a, sum-type 
 Lion's argument β1 m + (1−β1) g: min(2a1, a2) for a2 ≤ 1 [(7.20)], beyond it the run truncates the tail ((1/4, 5/4):
 0); hybrid: 0 (v = 0 for the fast m). The class is the
 readout's α, not a state's β: Lion with fixed β1 and slow β2 is α = 0.
-
-**Engine today** (`schedule(transform_rule_data(T, memory_class=m), TrainingScale.weak_force())`). Every determined
-output agrees (SGD, the Adam family, slow sign / Lion / Dual / trust / Balanced / `Orthogonal(memory_class="slow")`):
-a refactor. Undetermined: fixed Lion / Muon / Dual / trust / Balanced; muon, muon_rms, mars_muon at
-`memory_class="slow"` (β = 0.95 kept, its filter refused); fixed Shampoo / SOAP (Gram state, outside this rule);
-custom clocks. Wrong: `muon_rows_moment_rms`, `sign_muon_entry_moment_rms` at a hybrid override, B D^-1 for (B/D)^1/2.
 
 **Item 4.** p15's averaging theorems (7, 7.3, Cor. 7.1, 7.2) prove ODE limits, lr ∝ 1/K at fixed force; Cor. 7.2's
 exact corrector also needs a numerator linear in the fast state. None covers weak force (§9: the K^-1/2 diffusion needs
@@ -141,14 +135,19 @@ unless they are given and make it positive). The narrowing to the weak force: wi
 vanishes and p16 (A) gives no nondegenerate scale to any class, and with the mean dominant p15 (4.7) is the
 drift-only rule; neither is the joint law, so the earlier per-class rules stand there.
 
-**Recommended engine changes.**
-1. `sde.schedule` at noise-dominated scales (`TrainingScale._dominant`): one branch for every class with the formula
-   above, p_a / p_b from the per-state grade records, γ and v read from `momentum_filter` at two clock probes as
-   `_filter_gain` reads its gain; `SDE_FIXED_MEAN_RESPONSE` / `SDE_FIXED_INTEGRATED_COVARIANCE` gain γ, v inputs (0:
-   today's claims). It replaces the hybrid branch and the custom-clock refusal. Mean-dominated scales keep (4.7).
-   Refuse a negative tap only for a nonlinear readout at 0 < v < h; at v = 0 state a nonzero long-run covariance
-   (mars_lion: slow unchanged, fixed derived as stated).
-2. Claims: sign's 2φ(0)/σ and arcsin covariance, the norm-gradient PD argument, Mehler's sandwich; degree 0 for sign,
-   unit lines, exact polar; quintic NS only with `monotone` or a stated isotropic law.
-3. A `Stated` "fast-state diffusion limit" on every fixed-memory and intermediate-clock rule.
-4. The memory class from the readout filter's α (item 3's gap order).
+## Open (task 79)
+
+- Formalise what the fixed-memory rules state: p16's nondegeneracy, the fast-state diffusion limit, polar PD (p9 Thm 10).
+- Quintic Muon under a stated isotropic innovation law (χ > 0 by equivariance and Stein; not built).
+- A declarable mixed clock (Lion β1 fixed, β2 slow): measured (B/D)^1/2, no memory class expresses it.
+- Filter signs that are non-monomial or set by the base betas, without betas (MARS at a1 = a2 < 1, or a fixed first
+  clock): refused.
+- The regime below the weak force (A < σ D^-1/2): no nondegenerate joint limit (p16 (A)); per-class conventions stand.
+- Derive `below_damping_degree` / `noise_powers` from the grade records (still per-transform hooks).
+- SOAP's degenerate eigenbasis: stated (`DEGENERATE_EIGENBASIS`), not derived.
+- A Lean op and differential check for the SVD polar factor.
+- The exact polar has no certified capture and no first-step coefficient certificate.
+- The sign excess at a = 1/2, K0 = 512 (+0.06 along B against a 0.023 band): unexplained.
+- Typed claims (exact / bounded / conditional / UNKNOWN).
+- Linear vs clock-kept rendering: linear keeps heavy ball's absorbed gain but leaves (0, 1) at large f; the power form
+  never leaves it but drifts the gain.

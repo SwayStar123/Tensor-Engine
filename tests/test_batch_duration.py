@@ -16,7 +16,7 @@ from tensor_engine.assumptions import Monotonicity, Stated
 from tensor_engine.calculus import (MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise, Grafted, Identity, MemoryClass,
                                     MemoryClocks, Momentum, Orthogonal, TransformRuleData, executed_transforms,
                                     transform_rule_data)
-from tensor_engine.claims import JOINT_CLOCK_ALGEBRA
+from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -966,7 +966,7 @@ def test_a_constructed_filter_leaves_the_transform_registry_as_it_was():
 def test_shipped_momentum_forms_have_a_partial_sum_gain(form, lasting):
     # on the slow clock B/D the partial sum is min(k, 1/(1 - beta1)) = D/B, times c: Theta(1) or Theta(1 - beta1)
     filtered = _sgd_filtered(lambda beta: (form.filter(beta).taps[0], form.filter(beta).tails[0][0]))
-    assert _filter_gain(transform_rule_data(filtered), (DRIFT, DRIFT)) == ((-DRIFT) if lasting else Mono(), None)
+    assert _filter_gain(transform_rule_data(filtered), (DRIFT, DRIFT), None) == ((-DRIFT) if lasting else Mono(), None)
 
 
 @pytest.mark.parametrize("coefficients, gain", [
@@ -977,14 +977,31 @@ def test_shipped_momentum_forms_have_a_partial_sum_gain(form, lasting):
     (lambda beta: (0.0, 1.0), -DRIFT),                      # no head tap
 ], ids=["mixed", "squared", "negative", "zero"])
 def test_a_filters_gain_is_read_from_its_exact_leading_parts(coefficients, gain):
-    assert _filter_gain(transform_rule_data(_sgd_filtered(coefficients)), (DRIFT, DRIFT)) == (gain, None)
+    assert _filter_gain(transform_rule_data(_sgd_filtered(coefficients)), (DRIFT, DRIFT), None) == (gain, None)
 
 
 def test_a_gain_whose_leading_parts_may_cancel_is_refused():
     # h_0 = -1 against c K = beta / (1 - beta) (1 - beta) = Theta(1): the sum -(1 - beta) cancels at leading order
-    gain, error = _filter_gain(transform_rule_data(_sgd_filtered(lambda beta: (-1.0, 1 - beta))), (DRIFT, DRIFT))
+    gain, error = _filter_gain(transform_rule_data(_sgd_filtered(lambda beta: (-1.0, 1 - beta))), (DRIFT, DRIFT),
+                               None)
     assert gain is None and "may cancel" in error
     assert isinstance(schedule(_sgd_filtered(lambda beta: (-1.0, 1 - beta)), WEAK).lr, Undetermined)
+
+
+def test_a_gain_whose_sign_the_base_betas_set_is_read_at_the_given_betas():
+    """h_0 = 1, h_j = c beta1^j with c = (beta2 - beta1) / (1 - beta1), order 0 on equal clocks: c K = D/B leads, its
+    sign set by the base betas, so the gain is read at given betas (as `_squared_weight_ratio` reads v) and refused
+    without them."""
+    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
+        class Constructed(Identity):
+            def step_scale_filter(self, betas):
+                return Filter.geometric(1.0, (betas[1] - betas[0]) / (1 - betas[0]), betas[0])
+    data = transform_rule_data(Constructed())
+    assert _filter_gain(data, (DRIFT, DRIFT), (0.9, 0.99)) == (-DRIFT, None)
+    gain, error = _filter_gain(data, (DRIFT, DRIFT), (0.99, 0.9))
+    assert gain is None and "not positive" in error
+    gain, error = _filter_gain(data, (DRIFT, DRIFT), None)
+    assert gain is None and "may cancel (signs ['None'])" in error
 
 
 POINTS = ((16, 2048), (64, 2048), (16, 8192), (64, 32768))      # B, D: k = D/B from 32 to 512 steps
@@ -1160,6 +1177,13 @@ def test_a_degree_zero_readout_follows_the_joint_clock_algebra(transform, a):
     kappa = DRIFT * min(a, 1)
     assert rule.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=kappa, unit=DRIFT)[0]
     assert rule.weight_decay == DRIFT - rule.lr
+    if kappa != DRIFT:
+        # a filter faster than the run: the response's integrated covariance carries the step noise, response
+        # Gamma / 2 = -v / 2 for a degree-0 readout, no lifetime gain; the coupled-L2 balance is for slow memory only
+        response = kappa * Fraction(-1, 2)
+        assert rule.step_diffusion == SDE_STEP_DIFFUSION.exponent(lr=rule.lr, response=response, gain=Mono())[0]
+        coupled = schedule(_clocked(transform, a), WEAK, parameter_scale=Mono()).weight_decay_gradient_coupled
+        assert isinstance(coupled, Undetermined) and "fast-clock" in coupled.reason
 
 
 @pytest.mark.parametrize("a", QUARTERS, ids=str)
@@ -1178,7 +1202,7 @@ def test_a_nonlinear_hybrid_readout_needs_the_certificate(transform):
     """NorMuon / AdaMuon at a hybrid override: the readout's first moment is fast (alpha = 0), so its response needs
     the certificate the fixed class needs, gated on the filter, not the class; neither declares a monotone map."""
     rule = schedule(transform_rule_data(transform, memory_class="hybrid"), WEAK)
-    assert isinstance(rule.lr, Undetermined) and "fast-clock stationary response" in rule.lr.reason
+    assert isinstance(rule.lr, Undetermined) and "fixed-beta1 stationary response" in rule.lr.reason
     assert rule.response_source == "underived" and FAST_STATE_DIFFUSION_LIMIT in rule.assumes
 
 

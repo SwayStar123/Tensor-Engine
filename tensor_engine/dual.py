@@ -1,11 +1,12 @@
-"""Steepest descent in each parameter's derived norm (`param_geometry.ParamNorm`; exact at eps 0 for lines and the
-sign, within Newton-Schulz's band for an operator norm, within max(1, C) / (1 - γ) in a max of uses' norms
-whose governing step is a line's or the sign's, `max_norm`; a Newton-Schulz governing step is not covered), read off
-the graph: the steepest-descent form of Modula's normalised updates (`docs/papers/modular_norm.md`). Each kind's
-unit-norm step is its block's scaled polar factor (claim `dual_step`): sqrt(fan_out / fan_in) U V^T ("spectral",
-executed by Muon's Newton-Schulz, scaled), unit-RMS columns ("columns"), rows of norm 1 / sqrt(length) ("rows"), the sign ("sign"). The
-step moves its block's output by O(1) per unit lr, so the lr keeps only the engine's derived coefficients (depth,
-batch, duration), in place of Modula's masses and sensitivities. Registered with `calculus`.
+"""Steepest descent in each parameter's derived norm (`param_geometry.ParamNorm`; exact at eps 0 for lines, the sign
+and an operator norm under the exact polar, within Newton-Schulz's band under the quintic, within max(1, C) / (1 - γ)
+in a max of uses' norms whose governing step is a line's or the sign's, `max_norm`; a Newton-Schulz governing step is
+not covered), read off the graph: the steepest-descent form of Modula's normalised updates
+(`docs/papers/modular_norm.md`). Each kind's unit-norm step is its block's scaled polar factor (claim `dual_step`):
+sqrt(fan_out / fan_in) U V^T ("spectral", executed by its ``orthogonaliser``, scaled), unit-RMS columns ("columns"),
+rows of norm 1 / sqrt(length) ("rows"), the sign ("sign"). The step moves its block's output by O(1) per unit lr, so
+the lr keeps only the engine's derived coefficients (depth, batch, duration), in place of Modula's masses and
+sensitivities. Registered with `calculus`.
 
 A parameter whose uses read it differently or in slices (a tied lookup and head, a packed bias) takes the step, and
 the rules, of the use whose norm bounds the others' up to Θ(1) along the scaling axes (`ParamNorm.uses`), rescaled into
@@ -20,6 +21,7 @@ from dataclasses import dataclass
 
 from . import max_norm
 from .assumptions import Structure
+from .newton_schulz import Orthogonaliser
 from .calculus import (LINE_MONOTONICITY, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise, MemoryClass, Orthogonal,
                        Transform, _frobenius, _linear_map,
                        _spectral_entry, counted_rank)
@@ -41,8 +43,8 @@ class Dual(Transform):
     in a max of uses' norms, solve the step by ADMM where C > 1 (`max_norm.certified`, one SVD per operator use per
     iteration) instead of rescaling the governing use's, certified to ``gap``, the relative duality gap it stops at,
     with one damping factor on the whole step where the own step damps per line (`max_norm._damping`); where C <= 1
-    the governing use's own step runs (Newton-Schulz's for an operator norm: not steepest). Its spectral direction is
-    always the shipped quintic: it has no ``orthogonaliser``, so ``with_settings(orthogonaliser=...)`` leaves it as is."""
+    the governing use's own step runs (its orthogonaliser's for an operator norm: steepest only for the exact polar).
+    ``orthogonaliser``: its spectral direction's, as `Orthogonal`'s (the shipped quintic by default)."""
     kind: str = "auto"
     fan_in: Mono | None = None
     fan_out: Mono | None = None
@@ -54,6 +56,7 @@ class Dual(Transform):
     memory_class: MemoryClass = MemoryClass.FIXED
     solve: bool = False
     gap: float = 1e-6
+    orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ
     keeps_sign = True           # a scaled polar factor, unit-RMS rows or columns, or Sign(G): positive rescalings of G
     normalises_after_filter = True
 
@@ -62,6 +65,7 @@ class Dual(Transform):
             raise ValueError(f"Dual kind {self.kind!r}: one of {KINDS}")
         object.__setattr__(self, "rank", Orthogonal(rank=self.rank).rank)      # validated and normalised
         object.__setattr__(self, "memory_class", self._orthogonal.memory_class)     # validated like Muon's
+        object.__setattr__(self, "orthogonaliser", self._orthogonal.orthogonaliser)
 
     @property
     def name(self):
@@ -86,11 +90,12 @@ class Dual(Transform):
 
     @functools.cached_property
     def _orthogonal(self) -> Orthogonal:
-        return Orthogonal(rank=self.rank, momentum=self.momentum, memory_class=self.memory_class)
+        return Orthogonal(rank=self.rank, momentum=self.momentum, memory_class=self.memory_class,
+                          orthogonaliser=self.orthogonaliser)
 
     @property
     def damping(self):
-        # Newton-Schulz's ||M||_F + eps, or each line's norm + eps; the sign is undamped
+        # the orthogonaliser's (Newton-Schulz's ||M||_F + eps), or each line's norm + eps; the sign is undamped
         if self.kind == "sign":
             return None
         return self._orthogonal.damping if self._matrix else (self._lines,)
@@ -108,7 +113,9 @@ class Dual(Transform):
         return Norm(MOMENTUM, "line norms")
 
     def below_damping_degree(self):
-        return None if self.kind == "sign" else 1
+        if self.kind == "sign":
+            return None
+        return self._orthogonal.below_damping_degree() if self._matrix else 1
 
     @property
     def monotonicity(self):
@@ -182,7 +189,7 @@ class Dual(Transform):
         return _spectral_entry(sing, rank, fi, fo)
 
     def eps(self, g, fi, fo):
-        if self.kind == "sign":
+        if self.kind == "sign" or (self._matrix and self.orthogonaliser.rules.eps_inert):
             return None
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(g, *self._block(fi, fo)))
         return out
@@ -198,7 +205,7 @@ class Dual(Transform):
         return self._orthogonal.filtered(g, state, betas)
 
     def unit_ball(self):
-        """The ball `direction` is the (damped, for vectors; Newton-Schulz, for a matrix) LMO of. In a max of uses'
+        """The ball `direction` is the (damped, for vectors; its orthogonaliser, for a matrix) LMO of. In a max of uses'
         norms, the governing use's, carrying the uses its tangent step is rescaled into
         (`max_norm.within_uses`); disjoint slices each have their own governing use, and no one ball holds
         them."""
@@ -219,15 +226,15 @@ class Dual(Transform):
 
     def direction(self, u, eps: float = 1e-7):
         """The unit-norm step of the momentum-filtered gradient ``u`` (stateless): the LMO of `unit_ball`, damped by
-        eps for lines and Newton-Schulz's for an operator norm. In a max of uses' norms, `max_norm.step`: the governing
-        use's step rescaled into every ball, steepest only as far as that step is (Newton-Schulz's band for an operator
-        norm, exact at eps 0 for lines and the sign); with ``solve``, the certified solve where C > 1."""
-        from .newton_schulz import orthogonalise
+        eps for lines and its orthogonaliser's for an operator norm. In a max of uses' norms, `max_norm.step`: the
+        governing use's step rescaled into every ball, steepest only as far as that step is (Newton-Schulz's band or
+        the exact polar for an operator norm, exact at eps 0 for lines and the sign); with ``solve``, the certified
+        solve where C > 1."""
         if self.uses:
             return max_norm.step(self.uses, u, lambda use, g: self._of(use).direction(g, eps), eps, self.solve,
                                  self.gap)
         ball = UnitBall.of(self.kind, self.flipped)
-        return orthogonalise(u, eps=eps) * ball.r(*u.shape) if self.kind == "spectral" else ball.lmo(u, eps)
+        return self.orthogonaliser(u, eps=eps) * ball.r(*u.shape) if self.kind == "spectral" else ball.lmo(u, eps)
 
     def momentum_filter(self, betas):
         return self._orthogonal.momentum_filter(betas)

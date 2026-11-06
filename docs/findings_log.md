@@ -15,25 +15,19 @@ increasing scalar map (one cubic step: <M, J M> = −21/800, p9 Lemma 11, checke
 `Orthogonal(orthogonaliser="exact_polar")` runs the SVD polar factor, whose float rank cut (τ = max(m, n)·u·s_max)
 can break monotonicity by at most 2·min(m, n)·|τ_A − τ_B|; it cites none of the `Ops.orthogonalise` claims (capture and
 first-step certificates do not apply). `Transform.monotonicity` records each; AdaMuon's P(Sign(G)) declares none.
+
 ## 2026-11-06 — Grade records: a dominant eps read Shampoo, Adafactor and grafts wrong; one shared-damping rule for NorMuon and grafts
 
 Per-state grade records (`grades.py`, p15 §3.1) replace the (first, root-second) homogeneity tuples; every executed
-transform's step scales with its derived grade to float64 roundoff on a square and a non-square stream
-(tests/test_grades.py), and the claims' entry / eps exponents agree with the grades. Engine changes, none on the
-derivation golden: (1) `sde.schedule`'s fixed-dominant eps added the damping tuple to the output's, right only where the
-damped quantity enters with power -1 (Adam's sqrt(v) + eps): Shampoo's (L + eps I)^-1/4, eps on g^2 and a graft whose
-direction is damped (sgd#adam) read (1, 1) for the numerator's (1, 0). The records replace the damped nodes by
-constants; a Newton-Schulz seed then small leads with its linear term a^K m / eps (Muon unchanged, grade 1). The step
-and its damped nodes are read off one resolved transform (`Optimizer.records_for`; `TransformRuleData` refuses a damped
-node that is not in its step): an intermediate version read them off two resolutions and silently kept the co-scaled
-grade through `parameter_schedules`. (2) One eps added to quantities of different grades follows one rule,
-`calculus.SHARED_DAMPING` (it tracks the smallest on every ray), on the width side and in `sde`: NorMuon's
-batch/duration eps now takes the smaller of ||M||_F's and sqrt(V)'s scales (it read the outer grade 0), and a graft of
-differently damped parts (adam#shampoo, adam#muon) derives under it where it was refused. Recorded, not changed: SOAP's
-basis is grade 0 only up to eigh's choice within a degenerate eigenspace (the null space at a refresh on rank-deficient
-statistics); a later gradient reaching that space makes the step depend on the choice (`DEGENERATE_EIGENBASIS`, stated).
-The raw Newton-Schulz quintic has grades 1, 3, 5, ...; the shipped normalised seed makes it grade 0, which certifies no
-nonzero response.
+step scales with its derived grade to float64 roundoff (tests/test_grades.py). (1) A fixed dominant eps added the
+damping tuple to the output's, right only where the damped quantity enters with power −1 (Adam's sqrt(v) + eps):
+Shampoo's (L + eps I)^−1/4, eps on g^2 and a damped graft direction (sgd#adam) read (1, 1) for (1, 0); the records
+replace damped nodes by constants, and the step and its damped nodes come off one resolved transform
+(`Optimizer.records_for`). (2) One eps added to quantities of different scales tracks the smallest
+(`calculus.SHARED_DAMPING`): NorMuon's eps takes the smaller of ||M||_F's and sqrt(V)'s scales, and adam#shampoo,
+adam#muon derive where they were refused. No derivation-golden change. Stated, not changed: SOAP's basis is grade 0
+only up to eigh's choice in a degenerate eigenspace (`DEGENERATE_EIGENBASIS`). The raw quintic has grades 1, 3, 5;
+the normalised seed makes it grade 0, which certifies no nonzero response.
 
 ## 2026-11-06 — An EMA clock between fixed and slow sets the lr through its accumulated covariance; Lion's β1 decides its class
 
@@ -45,8 +39,8 @@ experiments.fuzz.optim grades`, 16 seeds, K0 = 128, null moved to the planted cl
 +1.52 (0.75, 0.5, 1.5). Lion with β1 = 0.5 fixed and β2 slow measures (B/D)^1/2 (K^−0.545), not the slow class's B/D:
 its argument is dominated by the fresh gradient, α = min(2a1, a2) = 0. a = 1/4 and 3/4 agree but separate only one
 rival each. At K0 = 512 with 64 seeds sign keeps an excess (+0.06 along B, a mismatch against the 0.023 band) that
-Adam, heavy ball and Lion do not show; open. The engine refuses every intermediate clock and has no class for that
-Lion. p15 §7's certificates prove ODE limits (lr ∝ 1/K at fixed force), not the weak-force diffusion limit the
+Adam, heavy ball and Lion do not show; open. The engine derives intermediate clocks (task 79); Lion with β1 fixed and
+β2 slow still cannot be declared. p15 §7's certificates prove ODE limits (lr ∝ 1/K at fixed force), not the weak-force diffusion limit the
 fixed-memory rule needs; that stays stated. Note: `docs/research/optimizer_calculus.md` (task 79).
 
 ## 2026-11-06 — Keeping a beta's clock exactly would drop heavy ball's gain; the linear rendering stays a convention
