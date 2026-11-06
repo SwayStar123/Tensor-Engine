@@ -2,7 +2,6 @@
    and R1 consensus bounds on the executed `Ops.hyperUpdate` stack. -/
 import TensorEngine.Generated.HyperDepth
 import TensorEngine.Proofs.HyperDepth.Leakage
-import TensorEngine.Proofs.HyperDepth.Stack
 
 namespace TensorEngine
 

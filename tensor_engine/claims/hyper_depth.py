@@ -5,7 +5,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "HyperDepth"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.HyperDepth.Leakage", "TensorEngine.Proofs.HyperDepth.Stack")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.Sinkhorn", "TensorEngine.Proofs.HyperDepth.Stack")
 # a lazy uniform mixer instantiates the stack bounds non-degenerately (0 < rho < 1)
 EXTRA_THEOREMS: tuple[str, ...] = ("HyperDepth.lazy_uniform_stack_witness",)
 
