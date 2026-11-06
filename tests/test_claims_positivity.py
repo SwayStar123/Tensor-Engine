@@ -430,8 +430,9 @@ def rule_keys(ops) -> dict:
                         for slot, t in out:
                             for source, idx, term in _attribute(t, inputs, rec):
                                 role = slot + _role(term, {f"dx{i}": sign for i in range(n)}, rec)
-                                if op.kind == "act":
-                                    role = f"{op.attrs['fn']}: {role}"
+                                variant = primitives.of(op).variant(op)
+                                if variant is not None:
+                                    role = f"{variant}: {role}"
                                 keys.setdefault((op.kind, direction, source, idx, role), op.output.name)
     return keys
 

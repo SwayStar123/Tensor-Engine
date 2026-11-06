@@ -4838,11 +4838,12 @@ class _Builder:
         options = list(zip(self.literal(n, 1, "shifts"), self.literal(n, 2, "dims", None)))
         if any(option != options[0] for option in options[1:]):
             raise FrontendError(f"{n.name}: roll shifts or dims differ between builds")
-        shifts, dims = options[0]
+        shifts, dims = (value if value is None or isinstance(value, (tuple, list)) else (value,)
+                        for value in options[0])
         if dims is None:
             raise FrontendError(f"{n.name}: roll without dims rolls the flattened tensor across its axes; pass dims")
-        shifts, dims = ((shifts,), (dims,)) if isinstance(dims, int) else (tuple(shifts), tuple(dims))
-        if isinstance(shifts[0], (tuple, list)) or len(shifts) != len(dims):
+        shifts, dims = tuple(shifts), tuple(dims)
+        if len(shifts) != len(dims) or not all(isinstance(v, int) for v in shifts + dims):
             raise FrontendError(f"{n.name}: roll needs one integer shift per rolled dim")
         dims = tuple(self.along(n, x, dim, "roll") for dim in dims)
         if x.kind == "ids" and x.encoding == "one_hot":
@@ -4865,9 +4866,11 @@ class _Builder:
         dim %= len(x.axes)
         axis = x.axes[dim]
         if axis.role == "batch" or axis.merged or axis.keys:
-            reason = ("the batch axis, mixing examples" if axis.role == "batch" else "an axis holding several "
-                      "flattened axes, crossing their boundaries" if axis.merged else "the key axis of pairwise scores")
-            raise FrontendError(f"{n.name}: {what} along {reason}, is not modelled")
+            reason = ("the batch axis, mixing examples, is not modelled" if axis.role == "batch" else
+                      "an axis holding several flattened axes is not supported: the executor's layout has no single "
+                      "physical axis to scan or permute along" if axis.merged else
+                      "the key axis of pairwise scores is not modelled")
+            raise FrontendError(f"{n.name}: {what} along {reason}")
         return dim
 
     def scan(self, n, x: Value, fn: str) -> Value:
@@ -4882,12 +4885,13 @@ class _Builder:
         if x.kind != "float":
             raise FrontendError(f"{n.name}: {what} of a {x.kind} value is not supported")
         dim = self.along(n, x, dim, what)
-        if x.physical_axes is None and tuple(axis.role for axis in x.axes) != x.storage_axes:
-            x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
-        axis = x.axes[dim]
-        size = axis.dim.size if axis.role == "feat" else self.dim(*self.sizes(n.args[0], dim)).size
+        x = self.position_layout(n, x, n.args[0])
+        x.tensor.layout = self.position_shape(n.args[0], x.axes)
+        if x.tensor.physical_layout != x.tensor.layout:
+            raise FrontendError(f"{n.name}: {what}'s input is recorded with physical shape "
+                                f"{x.tensor.physical_layout}, not its traced extents {x.tensor.layout}")
         try:
-            output = self.g.scan(x.tensor, n.name, fn, dim, size, over=axis.dim if axis.role == "feat" else None)
+            output = self.g.scan(x.tensor, n.name, fn, dim)
         except ValueError as exc:
             raise FrontendError(str(exc)) from exc
         return replace(x, tensor=output)

@@ -440,10 +440,6 @@ def routeDScores : Expr :=
 def routeDValues : Expr :=
   (.claim Claims.ROUTE_BACKWARD_VALUES (.cons "scale" (.var .factor) (.cons "weight" routeWeight (.cons "g" (.var .grad) (.cons "top" routeTop (.cons "over" (.var .inputSize) .nil))))) false)
 
-/-- `primitives.scan.SIZE` -/
-def scanSize : Expr :=
-  (.need (.attr .size) "attrs[size]")
-
 /-- `primitives.shortconv.FORWARD` -/
 def shortconvForward : Expr :=
   (.ite (.not (.absent (.var .sigma))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.var .kernelSize) (.cons "x" (.input 0) .nil))) false) 1 none) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.var .kernelSize) (.cons "x" (.input 0) .nil))) false) 0 none))
@@ -687,9 +683,9 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `scan` -/
 @[simp] def scan : RuleSet where
-  forward := (.seq (.ite (.strIn (.var .fn) ["prod"]) (.regime (.input 0) .unit true) .none) (.case (.var .fn) (.cons ["sum"] (.sum (.input 0) (.sumGains scanSize (.lit "independent"))) (.cons ["prod"] (.input 0) .nil))))
-  delta := (.ite (.absent (.change 0)) .none (.case (.var .fn) (.cons ["sum"] (.sum (.change 0) (.sumGains scanSize (.lit "aligned"))) (.cons ["prod"] (.seq (.require (.change 0) .unit) (.change 0)) .nil))))
-  backward := .inputs [(.case (.var .fn) (.cons ["sum"] (.sum (.var .grad) (.sumGains scanSize (.var .gradientCoherence))) (.cons ["prod"] (.var .grad) .nil)))]
+  forward := (.seq (.ite (.strIn (.var .fn) ["prod"]) (.regime (.input 0) .unit true) .none) (.input 0))
+  delta := (.ite (.strIn (.var .fn) ["prod"]) (.seq (.require (.change 0) .unit) (.change 0)) (.change 0))
+  backward := .inputs [(.var .grad)]
   paramActivation := none
 
 /-- `shortconv` -/

@@ -549,8 +549,8 @@ def test_traced_convolution_bounds_hold(name):
 # ----- which ops have no finite rule, and which variants of each rule are checked ----------------------------------------
 
 # the ops whose own rule is unbounded at their executed operands, by corpus model: the reasons they give
-SCAN_UNBOUNDED = ("no bound derived: its constant is a power of its axis's extent, which the certificate's context does "
-                  "not carry")
+SCAN_UNBOUNDED = ("no bound derived: its constant is a power of its axis's fixed extent (K for a sum, a power of the "
+                  "factors' bound for a product), which the certificate's context does not carry")
 UNBOUNDED = {
     "conformance:route": {"route routed: no finite bound: the top-k selection jumps where the biased scores tie"},
     "conformance:feature_softmax": {"route routed: no finite bound: the top-k selection jumps where the biased scores "

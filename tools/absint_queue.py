@@ -226,14 +226,16 @@ INIT: tuple[Open, ...] = (
           "max: the input's gmix (symmetric entries).",
           "Average [lo_x/k, hi_x]; max [lo_x/2, k hi_x].", needs="cross_entry"),
     _init("scan_prefix_sum", "scan",
-          "Ops cumsum along one axis of K ∈ [c_K, C_K] N^size positions (fn sum); the positions pairwise orthogonal "
-          "in uncentered second moment (the stated position independence).",
-          "Row q sums q + 1 positions, so E Σ_q y_q² = Σ_p (K − p) E x_p² ∈ [1, K] Σ_p E x_p²: [lo_x, C_K hi_x] "
-          "N^size, (K + 1)/2 exactly when the positions' moments are equal.", needs="cross_entry"),
+          "Ops cumsum along one axis of a fixed count K (fn sum); the positions pairwise orthogonal in uncentered "
+          "second moment.",
+          "Row q sums q + 1 positions, so Σ_q E y_q² = Σ_p (K − p) E x_p² with K − p ∈ [1, K]: averaged over the K "
+          "rows, [lo_x, K hi_x] ((K + 1)/2 times the input's when the positions' moments are equal).",
+          needs="cross_entry"),
     _init("scan_prefix_product", "scan",
           "Ops cumprod along one axis of a fixed count K (fn prod); |x_p| ≤ R a.s.",
-          "Upper: |y_q| ≤ R^q |x_0| ≤ max(1, R)^(K−1) |x_0|, so hi = K max(1, R)^(2K−2) hi_x; no lower bound "
-          "(row 0 is the input's row 0, whose own moment no certificate carries).", needs="as_bound"),
+          "Upper: |y_q| ≤ R^q |x_0| ≤ max(1, R)^(K−1) |x_0| and E x_0² ≤ K hi_x (one row of K), so averaged over "
+          "the rows hi = max(1, R)^(2K−2) · K hi_x; no lower bound (row 0 is the input's row 0, whose own moment no "
+          "certificate bounds below).", needs="as_bound"),
     _init("unfold_gather", "unfold",
           "Fixed window w, padding fraction pad, per-entry moments equal.", "[(1 − pad) lo_x, hi_x].",
           needs="per_entry"),
@@ -277,15 +279,18 @@ STEP: tuple[Open, ...] = (
           "per-entry moments a change on the masked entries alone leaves V unchanged).", "KEYMASK_RESTRICTION",
           needs="per_entry"),
     _step("scan_sum_step", "scan",
-          f"{STEP_INPUT}; executed as the same cumsum over K ∈ [c_K, C_K] N^size positions at init and at step t; "
-          "for the lower bound, a declared coherent change (E dmom_k(Σ_(p ≤ q) Δ_p) ≥ c₀ (q + 1)^k E dmom_k(Δ)).",
-          "Upper: |Σ_(p ≤ q) Δ_p|^k ≤ (q + 1)^(k−1) Σ_(p ≤ q) |Δ_p|^k (Hölder), so E dmom_k(Δout) ≤ C_K^k hi_Δ. "
-          "Lower under the declared coherent change: lo = c₀ c_K^k lo_Δ / (k + 1); else none.", needs="change_law"),
+          f"{STEP_INPUT}; executed as the same cumsum over a fixed count K at init and at step t; for the lower "
+          "bound, a declared coherent change (E dmom_k(Σ_(p ≤ q) Δ_p) ≥ c₀ (q + 1)^k E dmom_k(Δ)).",
+          "Upper: |Σ_(p ≤ q) Δ_p|^k ≤ (q + 1)^(k−1) Σ_(p ≤ q) |Δ_p|^k ≤ K^(k−1) Σ_p |Δ_p|^k (Hölder), and "
+          "Σ_p E|Δ_p|^k ≤ K hi_Δ, so E dmom_k(Δout) ≤ K^(k−1) · K hi_Δ = K^k hi_Δ. Lower under the declared coherent "
+          "change: (1/K) Σ_q c₀ (q + 1)^k lo_Δ ≥ c₀ K^k lo_Δ / (k + 1) (Σ_(j ≤ K) j^k ≥ K^(k+1)/(k + 1)); else none.",
+          needs="change_law"),
     _step("scan_product_step", "scan",
           f"{STEP_INPUT}; executed as the same cumprod over a fixed count K at init and at step t; |x_p| ≤ R and "
           "|x_p + Δ_p| ≤ R a.s.",
-          "Upper: |Π_(p ≤ q)(x_p + Δ_p) − Π_(p ≤ q) x_p| ≤ max(1, R)^(K−1) Σ_(p ≤ q) |Δ_p| (telescoping), so "
-          "E dmom_k(Δout) ≤ K^k max(1, R)^(k(K−1)) hi_Δ; no lower bound.", needs="as_bound"),
+          "Upper: |Π_(p ≤ q)(x_p + Δ_p) − Π_(p ≤ q) x_p| ≤ max(1, R)^(K−1) Σ_(p ≤ q) |Δ_p| (telescoping), then "
+          "Hölder as for the sum: E dmom_k(Δout) ≤ max(1, R)^(k(K−1)) · K^(k−1) · K hi_Δ = K^k max(1, R)^(k(K−1)) "
+          "hi_Δ; no lower bound.", needs="as_bound"),
     _step("unfold_step", "unfold",
           f"{STEP_INPUT}; executed as the same fixed sliding-window gather (window w, zero padding a fraction pad "
           "of the output entries) at init and at step t; per-entry moments of the change equal.",

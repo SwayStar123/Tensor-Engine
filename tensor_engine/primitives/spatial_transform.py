@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from .. import provenance, rulelang
 from ..exponents import ONE
-from ..graph import count_value
+from ..graph import Dim, count_value
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
-from .base import MOVES_COORDINATES, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled
+from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, own_first, passes,
+                   rescaled)
 from .dependence import Gather
 from .offset import runtime_leaf
 
@@ -26,12 +27,17 @@ class SpatialTransform(Gather, Primitive):
 
     @staticmethod
     def spatial_transform(graph, x, name, transform, input_shape=None, input_sizes=None):
+        if transform[0] == "roll" and (not input_shape or any(input_shape[d] == "batch" for d in transform[2])):
+            raise ValueError(f"{name}: a roll needs its input's physical shape and must not roll the batch axis, "
+                             "which mixes examples")
         return graph._op(SpatialTransform.kind, (x,), x.dims, name, transform=tuple(transform),
                          input_shape=tuple(input_shape or ()), input_sizes=tuple(input_sizes or ()))
 
     def position_map(self, op):
-        if op.attrs["transform"][0] == "roll":
-            return PositionMap(gathers=True)        # a bijection of entries: each output position one input's
+        transform = op.attrs["transform"]
+        if transform[0] == "roll":      # a bijection of entries: of features within a position, or of positions
+            features = all(isinstance(op.attrs["input_shape"][d], Dim) for d in transform[2])
+            return POSITION_WISE if features else PositionMap(gathers=True)
         return PositionMap(changes=True)
 
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),

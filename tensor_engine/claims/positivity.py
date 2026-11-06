@@ -1070,20 +1070,18 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'upper_only: the coherent count rests on trained changes aligning across the reduced positions',
     ('position_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',
     # ----- scan -----
-    # a prefix sum's rows sum 1 to T positions: under the stated independent positions E|y|^2 = (T + 1) / 2 x^2 on
-    # average over the rows, attained; a prefix product's (and its change's) row 0 is the input's (change's) row 0
-    ('scan', 'forward', 'equicorrelated_sum', 0, 'gain+x0'): 'exact',
-    ('scan', 'forward', 'equicorrelated_sum', 1, 'gain+x0'): 'exact',
-    ('scan', 'forward', 'passthrough', 0, 'x0'): 'exact',
-    ('scan', 'delta', 'equicorrelated_sum', 0, 'dx0+gain'):
-        'upper_only: the coherent count rests on trained changes aligning across the scanned positions',
-    ('scan', 'delta', 'equicorrelated_sum', 1, 'dx0+gain'):
-        'upper_only: the coherent count rests on trained changes aligning across the scanned positions',
-    ('scan', 'delta', 'passthrough', 0, 'dx0'): 'exact',
-    ('scan', 'backward', 'equicorrelated_sum', 0, 'in0: g+gain'):
-        'upper_only: the coherent count rests on the output gradients aligning across the scanned positions',
-    ('scan', 'backward', 'equicorrelated_sum', 1, 'in0: g+gain'): 'exact',
-    ('scan', 'backward', 'passthrough', 0, 'in0: g'):
+    # a prefix sum over a fixed extent is a fixed map C (lower-triangular ones) with C^-1 = I - shift, so |C v| >=
+    # |v| / 2 for any v: its output, change and (C^T) input gradient attain their inputs'. A prefix product's row 0 is
+    # its input's row 0, but later rows shrink with shrinking factors (`PREFIX_PRODUCT_ROWS`) and can cancel
+    ('scan', 'forward', 'passthrough', 0, 'sum: x0'): 'exact',
+    ('scan', 'forward', 'passthrough', 0, 'prod: x0'):
+        'upper_only: row q of a prefix product of factors of size N^e (e < 0) has size N^((q+1)e) '
+        '(PREFIX_PRODUCT_ROWS)',
+    ('scan', 'delta', 'passthrough', 0, 'sum: dx0'): 'exact',
+    ('scan', 'delta', 'passthrough', 0, 'prod: dx0'):
+        'upper_only: a row\'s change sums the factors\' changes times products of the others, which can cancel',
+    ('scan', 'backward', 'passthrough', 0, 'sum: in0: g'): 'exact',
+    ('scan', 'backward', 'passthrough', 0, 'prod: in0: g'):
         'upper_only: an entry gradient sums the later rows\' gradients times products of the other factors, which '
         'can cancel',
     # ----- feature reduce -----

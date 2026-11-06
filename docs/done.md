@@ -14,9 +14,9 @@
   build; a position slice off a token layout is a crop.
 - **roll, cumsum, cumprod (task 80 B, 2026-11-06).** `torch.roll` (function, method; position or feature axes, any
   layout, e.g. Swin's (B, H, W, C) shift) is a `spatial_transform` permutation: it derives as the unrolled model.
-  New `scan` primitive: a prefix sum over a fixed extent passes the exponents, over growing positions it reads
-  position_reduce's law and refusals; a prefix product needs a fixed count and bounded factors. A growing-width
-  cumsum and a growing cumprod are refused (findings 2026-11-06).
+  New `scan` primitive over a fixed extent read from the input's physical layout: a prefix sum passes the exponents;
+  a prefix product of bounded factors too, an upper bound past row 0 for shrinking factors (stated). A scan over a
+  growing extent (positions: maximally correlated rows; width: findings 2026-11-06) or the batch is refused.
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
   hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
   the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations

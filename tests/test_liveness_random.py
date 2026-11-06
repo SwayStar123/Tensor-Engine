@@ -407,11 +407,17 @@ def unfolding(net: Net):
 
 
 def scan(net: Net):
-    """A prefix sum, or a prefix product of a sigmoid's bounded factors, along the positions."""
-    x = net.pick()
+    """A prefix sum, or a prefix product of a sigmoid's bounded factors, along the positions; its input is at times
+    padded with exact zeros before or after (a sum over leading zeros is zero, a product is zero after a zero)."""
+    x, g = net.pick(lambda p: p.t.physical_layout is not None), net.g
+    prod = net.rng.random() < 0.5
+    t, n = (net.act(x.t, "sigmoid") if prod else x.t), x.n
     if net.rng.random() < 0.5:
-        return Pos(net.g.scan(x.t, net.fresh("cumsum"), "sum", 1, Mono()), x.n)
-    return Pos(net.g.scan(net.act(x.t, "sigmoid"), net.fresh("cumprod"), "prod", 1, Mono()), x.n)
+        pad = net.pick(lambda p: p.t.physical_layout is not None)
+        zeros = g.zero(pad.t, net.fresh("zeros"))
+        parts = [zeros, t] if net.rng.random() < 0.5 else [t, zeros]
+        t, n = g.concat(parts, (net.d,), net.fresh("padded"), along="positions"), n + pad.n
+    return Pos(g.scan(t, net.fresh("cumprod" if prod else "cumsum"), "prod" if prod else "sum", 1), n)
 
 
 BLOCKS = [linear, activation, normalise, affine, blocked, rotary, combine, mixture, reduction, feature_pieces,

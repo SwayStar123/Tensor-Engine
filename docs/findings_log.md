@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-06 — A readout after a prefix sum over a growing width moves n^-1/2 below the aligned reading
+## 2026-11-06 — A readout after a prefix sum over a growing width moves n^-1/2 below the aligned reading (exact under sign updates)
 
 Measured (`validate.conformance`, W_in -> cumsum over the width -> W_out, widths 32-512, 24-40 seeds, init gradient
 scale): the prefix sum's own change follows the aligned reading (slope -0.06 to -0.10, engine 0), but the readout's
@@ -11,8 +11,10 @@ change is n^-1/2 below the engine's Theta(1) (Adam -0.60 se 0.04, Muon -0.54 se 
 first-step effect). Each row of a width prefix sum is the feature-reduce sum the aligned reading (ALIGNED_CHANGES)
 covers, but W_out's init map reads the change dy = C dh, built through C^T W_out^T, and the prefix-sum matrix C is far
 from orthogonal: the backprop alignment that makes W dx Theta(1) for a matrix's input does not pass through it, and no
-rule derives what does. `scan` therefore refuses a cumsum along a growing feature dim (fixed extents and growing
-positions are ruled).
+rule derives what does. Closed form under sign updates Δh = η sign(C^T w) (w's entries n^-1/2): the readout moves by
+η ||C^T w||_1 ~ n (each partial sum (C^T w)_j is a random walk of size ((n - j)/n)^1/2), while the aligned reading
+adds those sums coherently, n^3/2: exactly n^-1/2, so -0.60 +- 0.04 against -0.5 is a small-width correction. `scan`
+therefore refuses a cumsum along a growing feature dim (it now rules fixed extents only).
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
