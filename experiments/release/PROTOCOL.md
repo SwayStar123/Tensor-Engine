@@ -639,7 +639,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   gain-1 cycle reaches is undetermined. It sums the paths through the cycle k = 0, 1, ... times (path k reads the claim
   with coefficient kμ), weighted by the cycle's O(1) constant, which no structure bounds: the mixture's effective law
   power ranges from below the deepest path's to ∞ (claim-free path dominating), and the CPU check's stream rows flip
-  inside that range (fail at power 32, pass at 0.5–4). The growth per hop stays recorded as a labelled convention
+  inside that range (fail at power 32, pass at 0.25–8), so no admissible range exists. The growth per hop stays recorded as a labelled convention
   (`crossover.CYCLE_RATE`). `coord.py --skip-conformance` runs a CPU check without module_conformance (refused for
   the gate) and says so. Arms, widths, levels and thresholds unchanged.
 - 2026-11-05, before any stage ran (user decision (b): derive DeepSeek's stream-row coefficient): a raised probe that

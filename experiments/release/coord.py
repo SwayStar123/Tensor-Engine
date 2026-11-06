@@ -275,15 +275,15 @@ def row_law(reached):
     if len(directions) > 1:
         return None, None, (), ("its crossovers lower and raise its slope: " + "; ".join(
             f"{r.crossover} ({r.direction})" for r in reached))
+    cycles = [str(r.crossover) for r in reached if r.cycle]
+    if cycles:
+        return None, None, (), ("it rests on gain-1 cycles, whose paths mix powers of the claim with weights not derived, "
+                                "so no power law is derived for it (crossover.CYCLE_RATE): " + "; ".join(cycles))
     laws = dict.fromkeys(r.law() for r in reached)
     powers = {q for q, _ in laws}
     if len(powers) > 1:
         return None, None, (), "its crossovers' laws are sums of different powers: " + "; ".join(
             f"{r.crossover} (power {r.law()[0]})" for r in reached)
-    cycles = [str(r.crossover) for r in reached if r.cycle]
-    if cycles:
-        return None, None, (), ("it rests on gain-1 cycles, whose paths mix powers of the claim with weights not derived, "
-                                "so no power law is derived for it (crossover.CYCLE_RATE): " + "; ".join(cycles))
     return directions.pop(), powers.pop(), tuple(sorted(dict.fromkeys(g for _, g in laws))), None
 
 
