@@ -1,6 +1,7 @@
 import Mathlib.MeasureTheory.Function.ConvergenceInMeasure
 import Mathlib.MeasureTheory.Function.ConditionalExpectation.Basic
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import TensorEngine.Proofs.Readouts.UniformLimits
 
@@ -55,6 +56,59 @@ theorem integral_sup_le_card_rpow {ι : Type*} (S : Finset ι) (hS : S.Nonempty)
     (hZi : ∀ i, Integrable (fun ω => Z i ω ^ q) μ) (hA : ∀ i ∈ S, ∫ ω, Z i ω ^ q ∂μ ≤ A ^ q)
     (hA0 : 0 ≤ A) :
     ∫ ω, S.sup' hS (fun i => Z i ω) ∂μ ≤ (S.card : ℝ) ^ (1 / q) * A := by
-  sorry
+  let M : Ω → ℝ := fun ω => S.sup' hS (fun i => Z i ω)
+  have hM_meas : Measurable M := by
+    simpa only [M, ← Finset.sup'_apply] using
+      (S.measurable_sup' hS fun i _ => hZm i)
+  have hM0 : ∀ ω, 0 ≤ M ω := by
+    intro ω
+    obtain ⟨i, hi⟩ := hS
+    exact (hZ0 i ω).trans (Finset.le_sup' (fun j => Z j ω) hi)
+  have hMq_sum : ∀ ω, M ω ^ q ≤ ∑ i ∈ S, Z i ω ^ q := by
+    intro ω
+    obtain ⟨i, hi, hMi⟩ := Finset.exists_mem_eq_sup' hS (fun j => Z j ω)
+    rw [show M ω = Z i ω by simpa [M] using hMi]
+    exact Finset.single_le_sum (fun j _ => Real.rpow_nonneg (hZ0 j ω) q) hi
+  have hsum_int : Integrable (fun ω => ∑ i ∈ S, Z i ω ^ q) μ :=
+    integrable_finsetSum S fun i _ => hZi i
+  have hMq_int : Integrable (fun ω => M ω ^ q) μ := by
+    apply hsum_int.mono' ((Real.continuous_rpow_const (le_trans (by norm_num) hq)).measurable.comp
+      hM_meas).aestronglyMeasurable
+    filter_upwards [] with ω
+    change |M ω ^ q| ≤ _
+    rw [abs_of_nonneg (Real.rpow_nonneg (hM0 ω) q)]
+    exact hMq_sum ω
+  let p : ENNReal := ENNReal.ofReal q
+  have hp0 : p ≠ 0 := by
+    simp [p, lt_of_lt_of_le zero_lt_one hq]
+  have hp_top : p ≠ ⊤ := ENNReal.ofReal_ne_top
+  have hp_real : p.toReal = q := ENNReal.toReal_ofReal (le_trans (by norm_num) hq)
+  have hM_mem : MemLp M p μ := by
+    apply (integrable_norm_rpow_iff hM_meas.aestronglyMeasurable hp0 hp_top).mp
+    simpa only [hp_real, Real.norm_eq_abs, abs_of_nonneg (hM0 _)] using hMq_int
+  have hLp : lpNorm M 1 μ ≤ lpNorm M p μ := by
+    apply ENNReal.toReal_mono hM_mem.eLpNorm_ne_top
+    apply eLpNorm_le_eLpNorm_of_exponent_le
+    simpa [p] using hq
+  rw [lpNorm_one_eq_integral_norm hM_meas.aestronglyMeasurable] at hLp
+  rw [lpNorm_eq_integral_norm_rpow_toReal hp0 hp_top hM_meas.aestronglyMeasurable,
+    hp_real] at hLp
+  simp_rw [Real.norm_of_nonneg (hM0 _)] at hLp
+  calc
+    ∫ ω, M ω ∂μ ≤ (∫ ω, M ω ^ q ∂μ) ^ q⁻¹ := hLp
+    _ ≤ ((S.card : ℝ) * A ^ q) ^ q⁻¹ := by
+      apply Real.rpow_le_rpow (integral_nonneg fun ω => Real.rpow_nonneg (hM0 ω) q)
+      · calc
+          ∫ ω, M ω ^ q ∂μ ≤ ∫ ω, ∑ i ∈ S, Z i ω ^ q ∂μ :=
+            integral_mono hMq_int hsum_int hMq_sum
+          _ = ∑ i ∈ S, ∫ ω, Z i ω ^ q ∂μ := integral_finsetSum S fun i _ => hZi i
+          _ ≤ ∑ _i ∈ S, A ^ q := Finset.sum_le_sum fun i hi => hA i hi
+          _ = (S.card : ℝ) * A ^ q := by simp
+      · positivity
+    _ = (S.card : ℝ) ^ (1 / q) * A := by
+      rw [Real.mul_rpow (Nat.cast_nonneg _) (Real.rpow_nonneg hA0 q)]
+      rw [← Real.rpow_mul hA0 q q⁻¹]
+      have hq0 : q ≠ 0 := ne_of_gt (lt_of_lt_of_le zero_lt_one hq)
+      rw [mul_inv_cancel₀ hq0, Real.rpow_one, one_div]
 
 end TensorEngine.Readouts
