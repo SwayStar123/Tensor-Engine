@@ -15,6 +15,13 @@ theorem boundedDecay_real (x : ℝ) :
     boundedDecay x = min (Real.exp ((-5 : ℝ) * sigmoid x)) (1 - (1 : ℝ) / 16777216) := by
   simp [boundedDecay]
 
+theorem boundedDecayVjp_real (dy x : ℝ) :
+    boundedDecayVjp dy x =
+      (if Real.exp (-5 * sigmoid x) < 1 - 1 / 16777216 then dy
+        else if 1 - 1 / 16777216 < Real.exp (-5 * sigmoid x) then 0 else dy / 2)
+      * Real.exp (-5 * sigmoid x) * -5 * (1 - sigmoid x) * sigmoid x := by
+  simp [boundedDecayVjp]
+
 theorem softplus_pos (x : ℝ) : 0 < softplus x := by
   rw [softplus_real]
   split_ifs with h

@@ -30,8 +30,8 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``lipschitz`` / ``magnitude``: sup |phi'| (rounded up) and (a, b, cap) with |phi(x)| <= min(a + b |x|, cap) (cap None:
   none), what the Lipschitz certificate's rule reads (`lipschitz`; checked on a grid by `tests/test_lipschitz.py`).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
-  (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which cover the first
-  activations (relu, tanh, sigmoid, silu, gelu); an activation they do not mention names its own.
+  (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which carry one
+  constant and conjunct per activation reading them (a new one adds its own there, or names its own claim).
 * ``readout_bracket``: the executed Lean derivative and proved facts used to instantiate the uniform reflected
   Gaussian derivative bracket for an SGD readout certificate, or None when those facts are unavailable.
 

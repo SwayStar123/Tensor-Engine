@@ -9,6 +9,7 @@ from tensor_engine import nondegeneracy as nd
 from tensor_engine.claims import ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ, attainment
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.primitives.act import Act
+from tests.lean_runner import primcheck_dispatch
 
 
 def _routed(direction: str, claim: str) -> list[str]:
@@ -29,8 +30,6 @@ def _executed_ops() -> dict[str, str]:
     return out
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-L-1: ACT_BOUNDED_FORWARD's identity omits relu6 and hardswish, which the act rule routes to it")
 def test_act_bounded_forward_covers_every_activation_the_rule_routes_to_it():
     """A claim read for an activation states that activation's executed op (as ACT_LIPSCHITZ does for its delta)."""
     ops = _executed_ops()
@@ -40,13 +39,21 @@ def test_act_bounded_forward_covers_every_activation_the_rule_routes_to_it():
     assert missing == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-L-1: ACT_BACKWARD's identity omits 7 routed activations (no executed VJP op named)")
 def test_act_backward_covers_every_activation_the_rule_routes_to_it():
-    """As the forward test: each routed activation's executed VJP op (`Ops.<name>Vjp`) is bounded in the claim's identity."""
+    """As the forward test, for each routed activation's executed backward map: the `act_vjp` arm of
+    `PrimCheck/Elementwise.lean` (compared with torch autograd of the activation by the differential test), whose
+    `act` arm runs the op ACT_LIPSCHITZ names for it, is bounded in the conjunct carrying `{k_backward_<fn>}`."""
+    ops = _executed_ops()
+    forward = primcheck_dispatch("Elementwise.lean", "activation")
+    backward = primcheck_dispatch("Elementwise.lean", "activationVjp")
     routed = _routed("backward", "ACT_BACKWARD")
     assert set(routed) >= {"relu", "tanh", "sigmoid", "silu", "gelu"}
-    missing = [fn for fn in routed if not re.search(rf"Ops\.{fn}Vjp\b", ACT_BACKWARD.lean_identity)]
+    conjuncts = ACT_BACKWARD.lean_identity.split("∧\n")
+    missing = []
+    for fn in routed:
+        assert forward[fn].startswith(ops[fn] + " "), (fn, forward[fn], ops[fn])
+        if not any(f"{{k_backward_{fn}}}" in c and fn in backward and backward[fn] in c for c in conjuncts):
+            missing.append(fn)
     assert missing == []
 
 

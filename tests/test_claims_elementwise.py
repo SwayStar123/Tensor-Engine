@@ -13,8 +13,8 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Graph, Mono, rules
-from tensor_engine.activations import ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR
+from tensor_engine import Graph, Mono, claims, rules
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.exponents import mono_max
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
@@ -26,6 +26,8 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD,
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
+from tensor_engine.primitives.act import Act
+from tests.lean_runner import primcheck_dispatch
 from tests.patching import patch_claim
 from tests.rule_quantities import l2_shift as _l2_shift
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph, mlp, transformer
@@ -317,18 +319,49 @@ def test_act_bounded_forward_claim_drives_the_rule(monkeypatch):
     assert rules.forward(_act("tanh"), [Mono.of(width=F(-1, 3))], None, _Ctx()) == [Mono.of(width=F(-2, 3))]
 
 
-def test_act_lipschitz_covers_every_activation_the_delta_routes_to_it():
-    """Each registry activation whose delta reads ACT_LIPSCHITZ has a constant in the claim (so a Lean conjunct), at
-    least its declared sup |phi'|."""
-    constants = dict(ACT_LIPSCHITZ.constants)
-    routed = [name for name, act in ACTIVATIONS.items() if act.lipschitz_claim is None]
+@pytest.mark.parametrize("claim, prefix, field, arm", [(ACT_LIPSCHITZ, "lipschitz", "lipschitz_claim", "activation"),
+                                                       (ACT_BACKWARD, "backward", "backward_claim", "activationVjp")])
+def test_shared_act_claims_bound_every_activation_routed_to_them(claim, prefix, field, arm):
+    """Each registry activation that reads a shared act claim (its own claim unset) has a constant there, at least its
+    declared sup |phi'|, and the conjunct carrying it states the activation's executed op (forward for the delta,
+    backward map for the gradient), as the differential test runs it under that name (`primcheck_dispatch`)."""
+    constants = dict(claim.constants)
+    executed = primcheck_dispatch("Elementwise.lean", arm)
+    conjuncts = claim.lean_identity.split("∧\n")
+    routed = [name for name, act in ACTIVATIONS.items() if getattr(act, field) is None]
     for name in routed:
-        assert f"lipschitz_{name}" in constants, name
-        assert f"{{k_lipschitz_{name}}}" in ACT_LIPSCHITZ.lean_identity, name
-        assert float(constants[f"lipschitz_{name}"]) >= ACTIVATIONS[name].lipschitz, name
-    assert set(constants) - {"decay_log_floor", "decay_float32_gap"} == {f"lipschitz_{name}" for name in routed}
-    assert constants["decay_log_floor"] == F(DECAY_LOG_FLOOR)
-    assert constants["decay_float32_gap"] == F(DECAY_FLOAT32_GAP)
+        assert float(constants[f"{prefix}_{name}"]) >= ACTIVATIONS[name].lipschitz, name
+        (conjunct,) = [c for c in conjuncts if f"{{k_{prefix}_{name}}}" in c]
+        assert executed[name] in conjunct, (name, executed[name], conjunct)
+    assert set(constants) == {f"{prefix}_{name}" for name in routed}
+
+
+def _act_routes() -> list[tuple[str, str, tuple[str, ...]]]:
+    """(direction, claim, activations) for every claim the generated act rule reads for two or more activations."""
+    out = []
+    for direction in ("forward", "delta", "backward"):
+        case = getattr(Act().rule_set, direction)
+        case = case[0] if isinstance(case, tuple) else case.then
+        out += [(direction, body.name, fns) for fns, body in case.cases
+                if len(fns) > 1 and getattr(body, "name", None) is not None]
+    return out
+
+
+# the softplus claims state log(1 + e^x) by formula, not the executed op (torch's threshold 20 is missing from the
+# delta and backward ones); found by this test, not fixed here
+_SOFTPLUS_FORMULA = pytest.mark.xfail(strict=True, raises=AssertionError,
+                                      reason="ACT_SOFTPLUS_* state a formula, not Ops.softplus / Ops.sqrtSoftplus")
+
+
+@pytest.mark.parametrize("direction, claim, fns", [
+    pytest.param(*route, marks=_SOFTPLUS_FORMULA if route[1].startswith("ACT_SOFTPLUS") else ())
+    for route in _act_routes()])
+def test_act_claims_state_every_activation_routed_to_them(direction, claim, fns):
+    """A claim the act rule reads for several activations states each one's executed op: the forward op for a forward
+    or delta claim, the backward map for a gradient claim, as the differential test runs it (`primcheck_dispatch`)."""
+    executed = primcheck_dispatch("Elementwise.lean", "activationVjp" if direction == "backward" else "activation")
+    identity = getattr(claims, claim).lean_identity
+    assert [fn for fn in fns if fn not in executed or executed[fn] not in identity] == []
 
 
 # needs rule integration
