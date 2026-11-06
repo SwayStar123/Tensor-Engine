@@ -45,9 +45,9 @@ findings below or carried at the end.
 - **P-3a** A scale between the score contraction and the softmax drops the stated "uniform head scores" and attend's
   head regime (`primitives/attend.py:49`, `softmax_of`). Use base's pair walk (`pairwise_contractions`). xfail
   `primitives_a`. S.
-- **L-1** The act rule cites `ACT_BACKWARD` for 12 activations, but its Lean statement covers 5; it cites
-  `ACT_BOUNDED_FORWARD` for relu6 / hardswish, which it does not cover (`primitives/act.py:43-45`, `Link8.lean:184`).
-  The formalization map credits the full rule. Give each activation its own claim or a general lemma. xfail `lean`. M.
+- **L-1b** `ACT_SOFTPLUS_LIPSCHITZ` / `_BACKWARD` state log(1 + e^x), not the executed `Ops.softplus` (torch's
+  threshold 20 jumps by ~2e-9, so it is not exactly 1-Lipschitz; no Lean VJP or differential arm). xfail
+  `claims_elementwise`. S.
 - **L-2** `attainment.entries` falls back to every activation's rows when none matches (`claims/attainment.py:94`). A
   relu6 MLP's rows are reported attained by gelu / silu / tanh claims. Refuse or report unattained. xfail `lean`. S.
 

@@ -21,7 +21,7 @@ from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Routing"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real",)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.OpsReal.Gates")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ROUTE_NORMALIZER = Claim(
@@ -274,13 +274,13 @@ ACT_SOFTPLUS_FORWARD = Claim(
                "does not shrink with a small input: softplus 0 = log 2. Deterministic."),
     terms=((),),
     lean_identity="""
-(∀ z : ℝ, 0 < (if 20 < z then z else Real.log (1 + Real.exp z)) ∧
-    Real.log (1 + Real.exp (-|z|)) ≤ (if 20 < z then z else Real.log (1 + Real.exp z)) ∧ (if 20 < z then z else Real.log (1 + Real.exp z)) ≤ Real.log (1 + Real.exp |z|)) ∧
+(∀ z : ℝ, 0 < Ops.softplus z ∧
+    Real.log (1 + Real.exp (-|z|)) ≤ Ops.softplus z ∧ Ops.softplus z ≤ Real.log (1 + Real.exp |z|)) ∧
   ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, |x i| ≤ R) →
-    Real.log (1 + Real.exp (-R)) ^ 2 ≤ (∑ i, (if 20 < x i then x i else Real.log (1 + Real.exp (x i))) ^ 2) / n ∧
-    (∑ i, (if 20 < x i then x i else Real.log (1 + Real.exp (x i))) ^ 2) / n ≤ Real.log (1 + Real.exp R) ^ 2 ∧
-    Real.log (1 + Real.exp (-R)) ≤ (∑ i, Real.sqrt (if 20 < x i then x i else Real.log (1 + Real.exp (x i))) ^ 2) / n ∧
-    (∑ i, Real.sqrt (if 20 < x i then x i else Real.log (1 + Real.exp (x i))) ^ 2) / n ≤ Real.log (1 + Real.exp R)
+    Real.log (1 + Real.exp (-R)) ^ 2 ≤ (∑ i, Ops.softplus (x i) ^ 2) / n ∧
+    (∑ i, Ops.softplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R) ^ 2 ∧
+    Real.log (1 + Real.exp (-R)) ≤ (∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n ∧
+    (∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R)
 """,
     lean_scaling="""
 ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1

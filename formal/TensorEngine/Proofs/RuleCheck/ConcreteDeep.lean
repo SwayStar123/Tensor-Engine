@@ -39,8 +39,8 @@ theorem nodeHyp_residual {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d
   exact ⟨FwdHyp.prim (FwdHypPrim.residual hk hn hu hf hd hkk hL ⟨nx, nb, nkk⟩ hF) rfl, qv, K,
     DeltaHyp.residual hk hn hf hd hsg hkk hD ⟨nkk, nch⟩ Kv hv, nv 0, nv 1, nv 2, nv 3, nzP, nzG, hzero, hP, hG⟩
 
-/-- A bounded activation (tanh, SiLU, GELU): claims.ACT_BOUNDED_FORWARD and claims.ACT_LIPSCHITZ, in the shape of
-    `ReluClaims`. -/
+/-- A bounded activation (tanh, SiLU, GELU, ReLU6, hardswish): claims.ACT_BOUNDED_FORWARD and claims.ACT_LIPSCHITZ,
+    in the shape of `ReluClaims`. -/
 theorem nodeHyp_actBounded {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
     {qy : ChangeQ} (hk : op.kind = "act")
     (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨ op.fn = "relu6" ∨ op.fn = "hardswish")

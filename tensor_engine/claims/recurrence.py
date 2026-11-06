@@ -43,7 +43,8 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Recurrence"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
+                                 "TensorEngine.OpsReal.Gates")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # the scan's step on one value column, x -> alpha (.) x - e beta k (k . (alpha (.) x)), written out in the statements
@@ -378,12 +379,14 @@ BOUNDED_DECAY_FORWARD = Claim(
     name="bounded_decay_forward",
     used_by=("rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below "
              "supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings)"),
-    statement=("For g_min <= 0, the uncapped core h(x) = exp(g_min sigmoid(x)) lies in [exp(g_min), 1] "
-               "and has derivative magnitude at most |g_min| / 4. Lean covers the uncapped core only; the executed "
-               "float32 cap min(h, 1 - 2^-24) is in `act_lipschitz`'s Lean, and its contraction gap is a Python "
-               "certificate (`activations.Float32Contraction`)."),
+    statement=("The gate as executed (`Ops.boundedDecay`: min(exp(-5 sigmoid(x)), 1 - 2^-24), the shipped g_min = -5 "
+               "and float32 cap) lies in [exp(-5), 1]. For any g_min <= 0, the uncapped core h(x) = "
+               "exp(g_min sigmoid(x)) lies in [exp(g_min), 1] and has derivative magnitude at most |g_min| / 4 (the "
+               "executed backward's bound is `act_backward`'s; the cap's contraction gap is a Python certificate, "
+               "`activations.Float32Contraction`)."),
     terms=((),),
     lean_identity="""
+(∀ x : ℝ, Real.exp (-5) ≤ Ops.boundedDecay x ∧ Ops.boundedDecay x ≤ 1) ∧
 ∀ (gmin : ℝ), gmin ≤ 0 → ∀ x : ℝ,
   Real.exp gmin ≤ Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ∧
   Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ≤ 1 ∧

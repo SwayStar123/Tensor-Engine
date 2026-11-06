@@ -1,6 +1,7 @@
-"""Generality audit 2, Lean and claims area (GA2-L-*): xfail demonstrations. Each test asserts the general behaviour
-and fails today for the reason in its marker."""
+"""Generality audit 2, Lean and claims area (GA2-L-*). Each test asserts the general behaviour; a strict xfail marks an
+open finding (its reason names it)."""
 import re
+from fractions import Fraction
 
 import pytest
 
@@ -9,7 +10,7 @@ from tensor_engine import nondegeneracy as nd
 from tensor_engine.claims import ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ, attainment
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.primitives.act import Act
-from tests.lean_runner import primcheck_dispatch
+from tests.lean_runner import FORMAL, primcheck_dispatch
 
 
 def _routed(direction: str, claim: str) -> list[str]:
@@ -55,6 +56,42 @@ def test_act_backward_covers_every_activation_the_rule_routes_to_it():
         if not any(f"{{k_backward_{fn}}}" in c and fn in backward and backward[fn] in c for c in conjuncts):
             missing.append(fn)
     assert missing == []
+
+
+def _lean_source(path: str) -> str:
+    return (FORMAL / path).read_text(encoding="utf-8")
+
+
+def test_link8_act_vjp_arms_are_the_routed_backward_maps():
+    """Link8's `actVjp` (what the rule check's backward bound covers) has one arm per activation the act rule routes to
+    ACT_BACKWARD, each the same op as the differential test's `act_vjp` arm."""
+    text = _lean_source("TensorEngine/Proofs/RuleCheck/Link8.lean")
+    body = text.split("def actVjp ", 1)[1].split("\n\n", 1)[0]
+    arms = dict(re.findall(r'\| "(\w+)" => some (.+)$', body, re.M))
+    assert sorted(arms) == sorted(_routed("backward", "ACT_BACKWARD"))
+    executed = primcheck_dispatch("Elementwise.lean", "activationVjp")
+    for fn, term in arms.items():
+        head = "id" if term.startswith("fun ") and term.endswith("=> id dy") else term
+        assert executed[fn].split()[0] == head, (fn, term, executed[fn])
+
+
+def test_link8_uniform_backward_bound_covers_every_constant():
+    """`act_vjp_le`'s one bound (7/4 in Lean) is at least every `k_backward_<fn>` of ACT_BACKWARD."""
+    text = _lean_source("TensorEngine/Proofs/RuleCheck/Link8.lean")
+    num, den = re.search(r"theorem act_vjp_le .*?≤ \((\d+) / (\d+)\) \^ 2", text, re.S).groups()
+    assert max(value for _, value in ACT_BACKWARD.constants) <= Fraction(int(num), int(den))
+
+
+@pytest.mark.parametrize("path, anchor", [("TensorEngine/Proofs/RuleCheck/BridgeRule.lean", "| actBounded "),
+                                          ("TensorEngine/Proofs/RuleCheck/Forward2.lean",
+                                           "theorem forward_act_bounded_sound "),
+                                          ("TensorEngine/Proofs/RuleCheck/ConcreteDeep.lean",
+                                           "theorem nodeHyp_actBounded ")])
+def test_lean_act_bounded_names_are_the_routed_set(path, anchor):
+    """The activations the rule check's bounded-forward case admits (`hf : op.fn = ... ∨ ...`) are the ones the act
+    rule routes to ACT_BOUNDED_FORWARD."""
+    hf = re.search(r"\(hf : (op\.fn = .+?)\)", _lean_source(path).split(anchor, 1)[1], re.S).group(1)
+    assert sorted(re.findall(r'op\.fn = "(\w+)"', hf)) == sorted(_routed("forward", "ACT_BOUNDED_FORWARD"))
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
