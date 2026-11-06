@@ -25,7 +25,7 @@ from fractions import Fraction
 import torch
 
 from .series import (Families, Origin, Saturated, Scalar, Series, Term, WINDOW, bilinear as series_bilinear,
-                     derivation_origin, odd_product, par_mul, product_origin,
+                     derivation_origin, par_mul, product_origin,
                      smooth as series_smooth)
 from .nulltest import Resolution
 from .updates import REACH, UNREACHED
