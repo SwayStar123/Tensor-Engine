@@ -31,7 +31,7 @@ AREA = "ActLower"
 # (`Limits.kernel`) and the rational bracket checks (`ActLower.bracketOk`)
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF",
                                  "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Elementwise",
-                                 "TensorEngine.OpsReal.Gelu", "TensorEngine.OpsReal.GeluTanh",
+                                 "TensorEngine.OpsReal.Gelu", "TensorEngine.Ops.GeluTanh",
                                  "TensorEngine.Proofs.ActLower.CdfCheck",
                                  "TensorEngine.Proofs.ActLower.Check", "TensorEngine.Proofs.Limits.Defs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")

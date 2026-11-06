@@ -6,7 +6,6 @@
    `v/4 ≤ E φ(Z)² ≤ v/2` (`pairMoments`: gelu_tanh, hardswish). -/
 import TensorEngine.AbsInt.Kinds.Act
 import TensorEngine.AbsInt.Pre.ActMore
-import TensorEngine.OpsReal.GeluTanh
 
 namespace TensorEngine.AbsInt
 

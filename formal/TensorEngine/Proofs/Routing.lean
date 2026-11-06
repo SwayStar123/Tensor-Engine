@@ -3,7 +3,6 @@
    claim has an exponent reading) per claim. Finite sums (Cauchy-Schwarz over a support, the expansion of a square),
    second moments of uncorrelated terms, the weights' split's Gaussian moments (Isserlis for independent N(0, s)
    coordinates), and the calculus of softplus. -/
-import TensorEngine.OpsReal.Gates
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic

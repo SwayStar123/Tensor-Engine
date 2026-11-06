@@ -5,7 +5,6 @@ import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.OpsReal.GeluTanh
 import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.ElementwiseBasic
-import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory
 

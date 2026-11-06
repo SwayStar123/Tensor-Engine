@@ -2,7 +2,6 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Elementwise.lean. -/
 import Mathlib.Probability.CDF
 import Mathlib.Probability.Distributions.Gaussian.Real
-import TensorEngine.Ops.Elementwise
 import TensorEngine.OpsReal.Gelu
 import TensorEngine.Ops.GeluTanh
 import TensorEngine.Ops.Gates

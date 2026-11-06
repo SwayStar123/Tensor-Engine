@@ -4,7 +4,7 @@ import Mathlib.Probability.CDF
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Ops.Elementwise
 import TensorEngine.OpsReal.Gelu
-import TensorEngine.OpsReal.GeluTanh
+import TensorEngine.Ops.GeluTanh
 import TensorEngine.Proofs.ActLower.CdfCheck
 import TensorEngine.Proofs.ActLower.Check
 import TensorEngine.Proofs.Limits.Defs

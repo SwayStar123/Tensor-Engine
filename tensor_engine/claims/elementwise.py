@@ -13,7 +13,7 @@ AREA = "Elementwise"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Elementwise.lean`; exact GELU:
 # `OpsReal/Gelu.lean`; tanh GELU: `Ops/GeluTanh.lean`; bounded_decay: `Ops/Gates.lean`)
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF",
-                                 "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Elementwise",
+                                 "Mathlib.Probability.Distributions.Gaussian.Real",
                                  "TensorEngine.OpsReal.Gelu", "TensorEngine.Ops.GeluTanh", "TensorEngine.Ops.Gates")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 

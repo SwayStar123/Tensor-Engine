@@ -2,7 +2,8 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Recurrence.lean. -/
 import Mathlib.Analysis.Calculus.Deriv.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.OpsReal.Gates
+import TensorEngine.Ops.Gates
+import TensorEngine.OpsReal
 open MeasureTheory
 open ProbabilityTheory
 
