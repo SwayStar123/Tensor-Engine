@@ -5,7 +5,8 @@ A structural-zero analysis over the graph with one small rule per primitive (`Pr
 `backward_zero`, `changes`), given the zero-initialised parameters. A parameter's update at step k is nonzero iff its
 gradient at theta_{k-1} is (every update transform has T(g) = 0 iff g = 0: the pairing claims; weight decay keeps 0 at
 0). A parameter whose gradient is zero at the analysis's fixed point never moves: an exact saddle
-(zero_gradient_fixed_point), reported as `DegenerateInit` (`solve.derive` rejects it), not as a rate. Generically: a sum
+(zero_gradient_fixed_point), reported as `DegenerateInit` (`solve.derive` rejects it), not as a rate; so is a selection
+whose ranking is zero at init (every position ties). Generically: a sum
 of structurally nonzero terms is nonzero (analyticity makes exact cancellation non-generic).
 
 Floats: a zero that is a product with an exact zero is exact in IEEE arithmetic under any rounding or summation order
@@ -21,7 +22,7 @@ from dataclasses import dataclass, field, replace
 import math
 from typing import Callable, Iterable
 
-from . import provenance
+from . import provenance, rules
 from .assumptions import ZERO_PRODUCTS, GradientScale, Propagation, Stated
 from .exponents import Mono, mono_max, ray_label, witness
 from .graph import Graph, Op
@@ -32,7 +33,8 @@ from .solve import DerivationError, state
 
 
 class DegenerateInit(DerivationError):
-    """Some parameters never receive a nonzero gradient: the initialisation is an exact saddle for them."""
+    """An exact degeneracy at init: some parameters never receive a nonzero gradient (an exact saddle), or a selection's
+    ranking is identically zero, so every position ties (`Onset.tied`)."""
 
 
 TRANSIENT_PROPAGATION = Stated(
@@ -241,6 +243,9 @@ class Onset:
     # parameters whose gradient is identically zero in the first block of their stream, at every step, because the stream
     # starts as identical copies (`first_block_null`); the later blocks' copies of them are live
     first_block_null: frozenset[str] = frozenset()
+    # re-selecting ops (`rules.reselects`) whose ranking tensor is identically zero at init: every position ties, the
+    # selection margin is 0 surely (p22 eq. 38 fails at the first query)
+    tied: list[str] = field(default_factory=list)
 
     @property
     def never(self) -> list[str]:
@@ -254,6 +259,11 @@ class Onset:
                 "zero at every step (an exact saddle: e.g. two consecutive zero matrices with zero biases), exactly "
                 f"so only while values are finite and eps does not vanish in the state dtype ({ZERO_PRODUCTS.name}). "
                 "No rate is derived for them; change the init.")
+        if self.tied:
+            raise DegenerateInit(
+                f"zero-initialised parameters {sorted(self.zero)} make the ranking of {self.tied} identically zero at "
+                f"init: every position ties, so the selection sits on its boundary (margin 0, p22 eq. 38) and its "
+                f"width limit is not continuous in the lr ({ZERO_PRODUCTS.name}). Change the init.")
         return self
 
 
@@ -322,9 +332,11 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     init_zero = states[0][1]
     eps_dominated = [op.output.name for op in graph.ops
                      if of(op).eps_dominated(op, [init_zero[t.name] for t in op.inputs])]
+    tied = [op.output.name for op in graph.ops
+            if rules.reselects(op) and init_zero[rules.ranking_tensor(rules.operands(op)[-1]).name]]
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
                    sorted(set(graph.params) - used), eps_dominated,
-                   sorted(p for p, prm in graph.params.items() if not prm.trainable), first_block_null(graph))
+                   sorted(p for p, prm in graph.params.items() if not prm.trainable), first_block_null(graph), tied)
     return result.check() if strict else result
 
 

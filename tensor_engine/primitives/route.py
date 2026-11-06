@@ -53,8 +53,8 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
                         present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
-from .base import (ALL, LOCAL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums, backward_sum,
-                   derived_factor, gradient_formed, passes, product_sum, rescaled)
+from .base import (ALL, LOCAL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, RegimeRead, Sums,
+                   backward_sum, derived_factor, gradient_formed, passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -239,11 +239,18 @@ class Route(Primitive):
         return (self.assumes + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
                 + ((ROUTE_MARGIN, ROUTE_CROSSING, EXPERT_CONTRAST) if flips else ())
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
-                + (() if op.attrs["selects_all"] else (BOUNDARY_AVOIDANCE,))  # the free steps re-select, held or not
+                + ((BOUNDARY_AVOIDANCE,) if rules.reselects(op) else ())  # the free steps re-select, held or not
                 + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
                 + ((ROUTER_OWN_DESCENT,) if split else ())
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ())
                 + (() if assumptions is None else _update_stated(op, assumptions, split)))
+
+    def declared_regime_reads(self, op):
+        # the margin at init against its trained scale: where it vanishes on a ray the step re-ranks from a margin
+        # that is 0 in the limit, which is singular at lr -> 0 (p22 Counterexample B, `BOUNDARY_AVOIDANCE`)
+        if not rules.reselects(op):
+            return ()
+        return (RegimeRead(None, "selection margin", False, ratio_of=rules.operands(op)[-1], diagnostic=True),)
 
     def base_counts(self, op, graph):
         over, values = op.inputs[0].dims[0], op.output.dims

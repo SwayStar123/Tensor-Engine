@@ -484,6 +484,12 @@ def operands(op: Op) -> tuple:
     return (*op.inputs, ranked if op.attrs.get("selection_bias") else ranking_tensor(ranked))
 
 
+def reselects(op: Op) -> bool:
+    """Whether op's selection can change with its ranking: it ranks an input (`operands`) and does not select every
+    member at every size (``selects_all``)."""
+    return len(operands(op)) > len(op.inputs) and not op.attrs["selects_all"]
+
+
 def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> list:
     """Terms for the change of op's output, for one change channel (``ctx.channel``) (`Primitive.delta`).
 

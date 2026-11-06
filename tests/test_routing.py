@@ -40,7 +40,11 @@ from tensor_engine.parameterization import UnitInit, parameterize
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.desiderata import _vanishing_ray
+from tensor_engine.exponents import ray_label
+from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
+from tensor_engine.onset import DegenerateInit
 from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, moe_block,
                                             route)
@@ -790,6 +794,47 @@ def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():
     assert {s.name for s in d.stated} - names == {"route margin", "route crossing", "expert contrast"}
 
 
+def _margin_reads(d):
+    """The derivation's selection-margin reads (`Route.declared_regime_reads`) with their regime (`regimes`)."""
+    return {r: ray for r, ray in d.regimes().items() if r.what == "selection margin"}
+
+
+def test_a_route_ranking_identically_zero_at_init_is_refused():
+    """A zero-init router ties every position: the selection's margin is 0 surely (p22 eq. 38), refused as an exact
+    degeneracy at init (`onset.Onset.tied`); k = N has no selection boundary, so the same init derives."""
+    with pytest.raises(DegenerateInit, match=r"make the ranking of \['routed'\] identically zero at init"):
+        derive_for(moe_block("sigmoid"), ADAM, init={"W_router": "zero"})
+    every = derive_for(route_graph(every=True), ADAM, init={"W_scores": "zero"})
+    assert not _margin_reads(every) and "boundary avoidance" not in {s.name for s in every.stated}
+
+
+def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():
+    """The MoE block's router is output-like (its fan-out, the experts, fixed in width): its logits' init scale vanishes
+    against their trained scale along width, the singular lr -> 0 limit of p22 Counterexample B. `lint` reports it as a
+    diagnostic, read from the derivation, apart from the derivation's failures (not enforced)."""
+    d, _ = _moe_derived("sigmoid")
+    op = next(op for op in d.graph.ops if op.kind == "route")
+    ranking = rules.operands(op)[-1].name
+    ratio = d.forward[ranking] - d.trained(ranking)
+    assert ratio.get("width") < 0
+    (read, ray), = _margin_reads(d).items()
+    assert read.diagnostic and not read.enforced and read.tensor == ranking and ray == _vanishing_ray(ratio)
+    (found,) = [f for f in lint(d.graph, ADAM, derivation=d) if f.kind == "vanishing" and "selection margin" in f.reason]
+    assert found.scaling == f"the read is {ratio}, vanishing on the ray {ray_label(ray)}"
+    assert [i for i in d.diagnostic_issues() if "selection margin" in i] and not d.degenerate_issues()
+
+
+@pytest.mark.parametrize("graph", [lambda: topk_moe(True), lambda: route_graph(every=True)],
+                         ids=["O(1) logits", "k=N"])
+def test_a_margin_kept_at_its_trained_scale_or_no_selection_is_not_reported(graph):
+    """A hidden-like router (experts growing with width) keeps its logits' init at their trained scale on every ray: its
+    margin read is nondegenerate; k = N selects every member at every size and reads no margin."""
+    d = derive_for(graph(), ADAM)
+    reads = _margin_reads(d)
+    assert all(ray is None for ray in reads.values()) and bool(reads) == any(map(rules.reselects, d.graph.ops))
+    assert not [issue for issue in d.diagnostic_issues() if "selection margin" in issue]
+
+
 # ----- executor ----------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("opt", [MUON, HYPERP], ids=lambda o: o.name)
@@ -804,7 +849,7 @@ def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
     product = Mono.from_dict({axis: sampled.get(axis) for axis in sampled.axes})
     scales = {name: replace(s, mu=product, grown=product) if name == "W_router" else s for name, s in d.scales.items()}
     evaluated = evaluate(d.graph, scales, d.assumptions, d.factors)
-    product_reads = {read.tensor: verdict for read, verdict in evaluated.regimes().items()}
+    product_reads = {read.tensor: verdict for read, verdict in evaluated.regimes().items() if not read.ratio}
     assert product_reads["W_router"] == {"experts": Fraction(1, 2), "width": Fraction(1, 2)}
     assert product_reads["W_gate"] is None       # its attained Theta(1) change keeps it nondegenerate
 

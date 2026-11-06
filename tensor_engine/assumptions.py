@@ -584,9 +584,10 @@ ROUTER_MAXIMALITY = Stated(
 
 BOUNDARY_AVOIDANCE = Stated(
     "boundary avoidance",
-    "trained scores keep a positive selection margin almost surely (p22 Theorem 14), proved at init only: training can "
-    "collapse them onto a boundary (Counterexample A), and where the margin vanishes along an axis at init the width "
-    "and lr limits do not commute (Counterexample B)")
+    "trained scores keep a positive selection margin almost surely (p22 Theorem 14, eq. 38); checked at init only: a "
+    "ranking identically zero there is refused (`DegenerateInit`), and a margin vanishing against its trained scale on a "
+    "ray (width and lr limits not commuting, Counterexample B) is a diagnostic. Its preservation by training is stated: "
+    "training can collapse the scores onto a boundary (Counterexample A)")
 
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",
