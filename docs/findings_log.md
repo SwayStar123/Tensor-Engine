@@ -22,6 +22,7 @@ the DeepSeek-V4 replica (reduced):
   through the column ε-defect (εL fixed) and the rows' Sinkhorn defect (C ρ^(K−1), unproved), both Θ(1) in exponent
   with constants the theory does not bound. Parameters whose every path to the loss enters a stream mixing
   (`alpha_res`, `base_res` on V4; not `fn`, which feeds the gates) are now `NotDerived`: their depth transfer is undetermined.
+  The release arms report these and keep the engine's rule (its bound); other issues still stop a run.
 - **b = 0:** the disagreement after a block is 1.08× that block's write deviation at d = 32, not 1: the init logits
   (W_res, n^-1/2) are not small there. Width sweep (L = 8): the executed contraction r = 0.36 / 0.20 / 0.11 at
   d = 32 / 128 / 512, slope −0.41 ± 0.02 against the logits' −0.50 (t = 3.7; logits' RMS −0.498 ± 0.009): a
