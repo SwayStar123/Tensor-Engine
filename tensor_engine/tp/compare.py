@@ -30,8 +30,9 @@ order of the width series (the largest exponent with a nonzero term) and its coe
                init there shows in later delta, gradient and update rows;
 * unresolved:  a full-count replica seed leads the row at a larger order than this run (seeds disagree on the order);
                that order is still judged against the engine's, so a "TP LARGER" it shows stays reported;
-* crossover:   open, not agreement: a disagreeing row resting on a crossover the derived exponent holds only below (a norm's fixed eps
-               outgrowing a vanishing moment): the limit reads past it, the derivation claims nothing there.
+* crossover:   open, not agreement: a disagreeing row resting on a crossover the derived exponent holds only below
+               that the run did not hold (a rank reading, an eps no limit rule holds at its moment's scale): the limit
+               reads past it, the derivation claims nothing there.
 
 A derivation whose rules read a gradient rank the limit does not realise is refused (`rank_regime_mismatches`).
 
@@ -45,7 +46,7 @@ from fractions import Fraction
 
 import numpy
 
-from ..assumptions import EXACT_CANCELLATION, Structure
+from ..assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, Structure
 from ..calculus import RANK_ONE_GRADIENT, counted_rank
 from ..copies import deviation_dependencies, flows, stream_updates
 from ..exponents import mono_max
@@ -512,14 +513,16 @@ def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors
     return rows
 
 
-def _past_crossovers(rows: list[Row], derivation) -> list[Row]:
+def _past_crossovers(rows: list[Row], derivation, held: set[str]) -> list[Row]:
     """Rows "real" that rest on a crossover along width the derived exponent holds only below (`Crossover.holds`,
     closed over every row quantity by `solve.rests_on`; a change also on its own parameter's update) become
-    "crossover": the limit reads past it, where the derivation claims nothing."""
+    "crossover": the limit reads past it, where the derivation claims nothing. A norm eps the run held at its moment's
+    scale (``held``, `LimitModel.eps_moments`) is no such crossover: its rows are judged."""
     own: dict[tuple[str, str], tuple] = {}
     for found in derivation.crossovers.values():
         for c in found:
-            if c.holds == "below" and c.axis == "width":
+            if c.holds == "below" and c.axis == "width" and not (c.claim == NORM_EPS_DOMINANCE.name
+                                                                 and c.tensor in held):
                 own[c.quantity, c.tensor] = tuple(dict.fromkeys(own.get((c.quantity, c.tensor), ()) + (c,)))
     reached = rests_on(derivation.graph, own, derivation.assumptions)
     producers = {t.name: t.producer for t in derivation.graph.tensors.values()}
@@ -608,7 +611,7 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
                 _add_note(r, "at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs "
                           "alignment")
     out = _past_crossovers(_bound_rows(_first_steps(out, ahead, ratios, derivation.param_stated), derivation),
-                           derivation)
+                           derivation, model.held)
     if trace.resolution is not None and trace.resolution.tested:
         out.append(Row("limit", "resolution", 0, None, None, 0.0, "agree", f"{trace.resolution} (`nulltest`)"))
         floors = trace.resolution.floors

@@ -13,7 +13,7 @@ from tensor_engine.assumptions import EXACT_CANCELLATION
 from tensor_engine.model_zoo.models import attention_block, copy_sum, mlp, transformer
 from tensor_engine.onset import Orders
 from tensor_engine.parameterization import rule_for
-from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases, of
+from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.solve import COPY_COMMON_PREFIX
 from tensor_engine.tp.compare import (ParticleNoise, Row, _first_steps, _nondegeneracy, compare, rank_regime_mismatches,
@@ -356,30 +356,25 @@ def _tied_norm(eps: float):
 
 
 @pytest.mark.parametrize("eps", [1e-6, 1e-12])
-def test_a_norm_eps_crossover_is_carried_per_row_and_the_limit_reads_past_it(eps):
+def test_a_norm_eps_crossover_is_carried_per_row_and_the_limit_judges_its_rows(eps):
     """The norm's eps outgrows its input's moment along width: its forward row and the rows reading it hold only below
-    the crossover where the moment (read at 1 at the base build) falls to eps. The limit reads past it where it treats
-    eps as non-negligible (1e-6) and agrees otherwise (1e-12): no row is a real disagreement."""
+    a crossover. The limit holds eps at the derived moment's scale (the derivation's regime), so every row is judged
+    and agrees, whatever eps."""
     d = _tied_norm(eps)
-    op = d.graph.tensors["ln"].producer
-    moment, ratio = of(op).eps_moment(op, [d.forward["embed"]])
     (own,) = [c for c in d.crossovers[("forward", "ln")] if c.holds == "below"]
-    assert own.crossover == pytest.approx(ratio ** (1 / float(moment.get("width"))))
-    assert all(own in d.crossovers[key] for key in (("forward", "ln_f"), ("forward", "head"), ("delta", "y")))
+    assert all(own in d.crossovers[key] for key in (("forward", "W"), ("forward", "y"), ("delta", "head")))
     result = run(d, {"vocab": 16, "d": 16}, **CHEAP)
-    assert result.real == []
-    past = {(r.quantity, r.name) for r in result.rows if r.kind == "crossover"}
-    assert (("forward", "ln") in past) == (eps == 1e-6)
+    assert [r.kind for r in result.rows if r.kind in ("real", "crossover")] == []
 
 
-def test_a_planted_fault_off_the_crossovers_rows_stays_real():
-    """The embedding's init raised by r^1/2: its own forward row rests on no crossover, so it is still caught."""
+@pytest.mark.parametrize("param", ["embed", "W"])
+def test_a_planted_fault_on_either_side_of_the_held_eps_stays_real(param):
+    """An init raised by r^1/2 upstream of the norm (the embedding) or downstream of it (W, whose rows rest on its eps
+    crossover): the run in the derivation's regime still catches it."""
     d = _tied_norm(1e-6)
     rules = parameterize(d, ADAM)
-    planted = {**rules, "embed": replace(rules["embed"], init_std=rules["embed"].init_std + Mono.of(
-        width=Fraction(1, 2)))}
-    caught = run(d, {"vocab": 16, "d": 16}, rules=planted, **CHEAP)
-    assert caught.agreement[("forward", "embed")] == {0: "real"}
+    planted = {**rules, param: replace(rules[param], init_std=rules[param].init_std + Mono.of(width=Fraction(1, 2)))}
+    assert run(d, {"vocab": 16, "d": 16}, rules=planted, **CHEAP).real
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)

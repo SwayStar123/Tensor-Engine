@@ -46,6 +46,7 @@ import torch
 import torch.nn.functional as F
 
 from .. import roles
+from ..assumptions import NORM_EPS_DOMINANCE
 from ..param_geometry import param_geometry
 from .. import torch_ops as ops
 from ..calculus import Transform, with_settings
@@ -270,6 +271,11 @@ class LimitModel:
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
         self.factors = {name: to_scalar(m, self.ratios) for name, m in derivation.factors.items()}
+        # op -> the width exponent of the moment its fixed eps outgrows (`Derivation.eps_crossovers`): a limit rule
+        # that can hold eps at that scale (the derivation's regime) and adds the op to ``held``
+        self.eps_moments = {c.tensor: c.leading for (_, name), found in derivation.crossovers.items() for c in found
+                            if c.claim == NORM_EPS_DOMINANCE.name and c.axis == "width" and c.tensor == name}
+        self.held: set[str] = set()
         self.hyper = {}
         geometry = param_geometry(graph)
         self.init: dict[str, Scalar | None] = {}     # effective weight's init scale (multiplier folded in)

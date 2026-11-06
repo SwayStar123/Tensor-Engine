@@ -4381,7 +4381,8 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) 
 def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, str], tuple[Crossover, ...]]:
     """At the forward row of each op whose fixed eps outgrows, along an axis, the init scale of the moment it is added to
     (`Primitive.eps_moment`): the stated `norm eps dominance`, and the rules with it, hold only below the ratio where
-    the moment (its base value read at 1) falls to eps; past it eps sets the scale."""
+    the moment (its base value read at 1) falls to eps; past it eps sets the scale. Read at init, the smallest moment
+    when the input's change adds to it: for later steps the crossover is an early (conservative) one."""
     out = {}
     for op in graph.ops:
         if (found := primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs])) is None:
@@ -4389,8 +4390,8 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         moment, eps = found
         out["forward", op.output.name] = tuple(
             Crossover(op.output.name, "forward", axis, NORM_EPS_DOMINANCE.name, "identity", moment.get(axis),
-                      Fraction(0), (), None if eps is None else eps ** (1 / float(moment.get(axis))), 1, None, (),
-                      False, holds="below")
+                      Fraction(0), (), None if eps is None else eps ** (1 / float(moment.get(axis))), 1, None,
+                      ("the moment's base value",), False, holds="below")
             for axis in sorted(moment.axes) if moment.get(axis) < 0)
     return {key: found for key, found in out.items() if found}
 
@@ -4642,10 +4643,9 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None 
 def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions) -> dict:
     """By (quantity, name) the items ``own`` gives the rules an exponent rests on, closed under stream membership (a
     stream op's scales are its stream's) and these reads: a change reads its inputs' forward scales and changes, a
-    forward its inputs' forward scales but not those it is invariant to (`_scale_free`; a crossover of an assumption
-    the invariance rests on passes it), a gradient its consumers' gradients and its consumers' inputs' scales (and
-    outputs' forward), a ``param`` row its uses' gradients and inputs' scales (the trained scales under
-    `GradientScale.TRAINING`). `evaluate_lax_sound_upto` (Violated.lean) proves only the input and stream closure for
+    forward its inputs' forward scales but not those it is invariant to (`_scale_free`), a gradient its consumers'
+    gradients and its consumers' inputs' scales (and outputs' forward), a ``param`` row its uses' gradients and inputs'
+    scales (the trained scales under `GradientScale.TRAINING`). `evaluate_lax_sound_upto` (Violated.lean) proves only the input and stream closure for
     changes; the other reads are read off the code, not proved."""
     if not own:
         return {}
@@ -4654,27 +4654,15 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
     mask = {key: sum(1 << index[item] for item in found) for key, found in own.items()}   # the items as bit sets
     members = [(op.output.name, graph.stream_of(op.output).name) for op in graph.ops if _in_stream(op)]
     trained = assumptions.gradient_scale == GradientScale.TRAINING
-    breaking = {}       # an assumption's name -> its crossovers (past them it fails): no invariance under it holds
-    for i, item in enumerate(items):
-        if isinstance(item, Crossover):
-            breaking[item.claim] = breaking.get(item.claim, 0) | 1 << i
-
-    def passing(op: Op, i: int) -> int:
-        """The items input i's forward scale passes on to op's: all, or, where op is invariant to it, those breaking
-        what the invariance rests on."""
-        under = _scale_free(op).get(i)
-        if under is None:
-            return (1 << len(items)) - 1
-        return reduce(int.__or__, (breaking.get(s.name, 0) for s in under), 0)
-    reads = [(op, [(t.name, passing(op, i)) for i, t in enumerate(op.inputs)]) for op in graph.ops]
+    reads = [(op, [t.name for i, t in enumerate(op.inputs) if i not in _scale_free(op)]) for op in graph.ops]
     fwd, change, grad, param = {}, {}, {}, {}
     while True:
         before = tuple(dict(rests) for rests in (fwd, change, grad, param))
         for op, scaled in reads:
             out = op.output.name
             fwd[out] = fwd.get(out, 0) | mask.get(("forward", out), 0)
-            for name, kept in scaled:
-                fwd[out] |= fwd.get(name, 0) & kept
+            for name in scaled:
+                fwd[out] |= fwd.get(name, 0)
             change[out] = change.get(out, 0) | fwd[out] | mask.get(("delta", out), 0)
             for t in op.inputs:
                 change[out] |= fwd.get(t.name, 0) | change.get(t.name, 0)
@@ -4704,12 +4692,11 @@ def _union(*parts: tuple) -> tuple:
     return tuple(dict.fromkeys(item for part in parts for item in part))
 
 
-def _scale_free(op: Op) -> dict[int, tuple[Stated, ...]]:
+def _scale_free(op: Op) -> set[int]:
     """The inputs op's output is invariant to rescaling (`Primitive.rescaling`: a free slot of degree 0, a norm's under
-    its stated eps dominance), so its forward scale reads none of theirs, with what each invariance rests on."""
+    its stated eps dominance, which its own eps crossover covers), so its forward scale reads none of theirs."""
     r = primitives.of(op).rescaling(op)
-    return {i: r.stated.get(i, ()) for i in range(len(op.inputs))
-            if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties)}
+    return {i for i in range(len(op.inputs)) if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties)}
 
 
 def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
@@ -5003,7 +4990,9 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         typical = streams.get(stream_of[op]) if op in stream_of else None
         g = mono_max(contributions[op.output] + ([typical] if typical is not None else []))
         if seeded and total_size(op.output.dims) == ONE:
-            g = None        # finitely many sums over growing coordinates: their dependence on the seeds' W0 vanishes
+            # finitely many sums over growing coordinates: their dependence on the seeds' W0 vanishes; a tensor fixed
+            # along some axes only keeps it (the conservative reading on every axis)
+            g = None
         grad[op.output] = g
         for a in axes(op.output):
             typical = streams.get((stream_of[op], a)) if op in stream_of else None
