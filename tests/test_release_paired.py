@@ -7,8 +7,8 @@ import pytest
 from scipy import stats
 
 from experiments.paired_power import binomial_interval, draws, rate, ratio_delta
-from experiments.verdicts import (LEVEL, POWER, dropped, equivalence_power, equivalent, non_inferior,
-                                        seed_count, tolerance)
+from experiments.verdicts import (LEVEL, POWER, STEP, dropped, drift_bounds, drift_fixed, drift_negative, drift_tolerance,
+                                  equivalence_power, equivalent, non_inferior, seed_count, tolerance)
 
 DRAWS = 3000
 INF = math.inf
@@ -111,3 +111,80 @@ def test_tolerance():
     for kappa in (0.0, -1.0, math.nan):
         with pytest.raises(ValueError, match="no tolerance"):
             tolerance(kappa)
+
+
+AXIS = [8.0, 9.0, 10.0, 11.0]    # log2 of the gate's four widths
+SXX = 5.0                        # Σ(x − x̄)² of the axis
+TAU = drift_tolerance(2.0)
+
+
+def test_drift_tolerance():
+    assert drift_tolerance(1.0) == 0.25 and drift_tolerance(2.0) == 0.125
+    for doublings in (0.5, 2.0, math.log2(3)):    # the transferred optimum's miss |β|D is exactly the grid's half step
+        assert drift_tolerance(doublings) * doublings == STEP / 2
+    for doublings in (0.0, -1.0, math.nan):
+        with pytest.raises(ValueError, match="no drift tolerance"):
+            drift_tolerance(doublings)
+
+
+def test_drift_bounds_of_a_line_and_a_wanderer():
+    assert drift_bounds(AXIS, [1 + 2 * x for x in AXIS]) == pytest.approx((2.0, 2.0))
+    low, high = drift_bounds(AXIS, [0.0, 1.0, 1.0, 0.0])    # zero net slope; residual sum of squares 1, df 2
+    half = stats.t.isf(LEVEL, 2) * math.sqrt(1 / 2 / SXX)
+    assert (low, high) == pytest.approx((-half, half))
+    with pytest.raises(ValueError, match="at least 3"):
+        drift_bounds([8.0, 9.0], [0.0, 0.0])
+
+
+def test_drift_fixed_verdicts():
+    flat = [-8.0 + 0.01 * i for i in (0, 1, 0, -1)]    # small residuals around zero slope
+    assert drift_fixed(AXIS, flat, TAU)
+    assert drift_fixed(AXIS, [0.0] * 4, TAU)
+    assert not drift_fixed(AXIS, [2 * TAU * (x - 8) for x in AXIS], TAU)    # a drift of 2τ
+    assert not drift_fixed(AXIS, [-2 * TAU * (x - 8) for x in AXIS], TAU)
+    assert not drift_fixed(AXIS, [0.0, 1.0, 1.0, 0.0], TAU)    # wanders and returns: slope 0, the residuals widen the interval
+    assert not drift_fixed(AXIS, [0.0, 0.1, 0.1, 0.0], 0.05)  # a tolerance the line's fit does not clear
+
+
+def test_drift_negative_verdicts():
+    assert drift_negative(AXIS, [-0.5 * (x - 8) + 0.02 * i for x, i in zip(AXIS, (1, -1, 1, -1))])
+    assert not drift_negative(AXIS, [0.0] * 4)    # no drift: the one-sided test does not reject (a sign check passed half the time)
+    assert not drift_negative(AXIS, [0.5 * (x - 8) for x in AXIS])
+    assert not drift_negative(AXIS, [-0.5, 0.0, -0.5, 0.5])    # falling on average, too noisy to show
+
+
+def optima(rng, slope, noise, draws=DRAWS):
+    """Fitted optima at the four widths: a line of ``slope`` plus iid N(0, noise²)."""
+    return slope * (np.asarray(AXIS) - 9.5) + noise * rng.standard_normal((draws, len(AXIS)))
+
+
+def pass_rate(test, sample):
+    return float(np.mean([test(AXIS, row) for row in sample]))
+
+
+def test_drift_fixed_size_at_the_boundary():
+    """A true slope of exactly ±τ: the far test is not binding at this noise, so P(pass) is the near test's level."""
+    rng = np.random.default_rng(1)
+    low, high = binomial_interval(LEVEL, DRAWS)
+    for slope in (TAU, -TAU):
+        assert low <= pass_rate(lambda axis, row: drift_fixed(axis, row, TAU), optima(rng, slope, TAU / 20)) <= high
+
+
+@pytest.mark.parametrize("noise_over_tau", [0.1, 0.3, 0.6])
+def test_drift_fixed_mutant_fires(noise_over_tau):
+    """A true slope of 2τ passes iff the slope's t statistic falls below −t_crit: a noncentral t, δ = τ/SE(slope)."""
+    rng = np.random.default_rng(2)
+    noise = noise_over_tau * TAU
+    expected = stats.nct.cdf(-stats.t.isf(LEVEL, 2), 2, TAU / (noise / math.sqrt(SXX)))
+    low, high = binomial_interval(expected, DRAWS)
+    assert low <= pass_rate(lambda axis, row: drift_fixed(axis, row, TAU), optima(rng, 2 * TAU, noise)) <= high
+
+
+def test_drift_negative_size_and_power():
+    rng = np.random.default_rng(3)
+    low, high = binomial_interval(LEVEL, DRAWS)
+    assert low <= pass_rate(drift_negative, optima(rng, 0.0, 0.1)) <= high
+    noise = 0.5
+    expected = 1 - stats.nct.cdf(stats.t.isf(LEVEL, 2), 2, 0.5 / (noise / math.sqrt(SXX)))    # slope −0.5
+    low, high = binomial_interval(expected, DRAWS)
+    assert low <= pass_rate(drift_negative, optima(rng, -0.5, noise)) <= high

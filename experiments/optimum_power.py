@@ -3,7 +3,7 @@
 Runs the protocol's own estimator on a synthetic quadratic landscape L = κ(x − x*)²/2 in log2 lr (κ = 1, x* = d)
 with independent per-run loss noise σ = r·κh² and a per-seed common loss shift of std offset·σ: a 7-point half-octave
 grid (2-point edge extension), seed 1 on the full grid, the other seeds at seed 1's best point ± 1, seeds averaged,
-`analyze.parabola_optimum`; gate 2.1 through `analyze.drift_slope`.
+`analyze.parabola_optimum`; gate 2.1 through `verdicts.drift_fixed` / `drift_negative` at `analyze.drift_tolerance`.
 Validation of the derived formulas only; nothing here feeds the protocol.
 
     python -m experiments.optimum_power     # ~3 min
@@ -14,10 +14,12 @@ import math
 
 import numpy as np
 
-from experiments.release.analyze import drift_slope, parabola_optimum
+from experiments import verdicts
+from experiments.release.analyze import drift_tolerance, parabola_optimum
 
 H = 0.5
 WIDTHS = (256, 512, 1024, 2048)
+DRAWS = 4000
 
 
 def se_formula(r, d, seeds):
@@ -59,16 +61,20 @@ def estimate(rng, r, d, seeds, offset, restricted=False):
     if restricted:
         return vertex(best, [float(np.mean(curve[x])) for x in (best - H, best, best + H)])
     xs = sorted(curve)
-    return parabola_optimum(xs, [float(np.mean(curve[x])) for x in xs])
+    try:
+        return parabola_optimum(xs, [float(np.mean(curve[x])) for x in xs])
+    except ValueError:    # the seed-averaged minimum is a grid edge: the protocol leaves it undetermined (gate 2.1 not PASS)
+        return math.nan
 
 
 def spread(sample, d):
-    return float(np.std(np.asarray(sample) - d))
+    """The sd of the determined fits about d."""
+    return float(np.nanstd(np.asarray(sample) - d))
 
 
 def robust_spread(sample):
     """The 5-95% half-width over 1.645: the sd of a normal, insensitive to the vertex ratio's heavy tails."""
-    low, high = np.quantile(sample, (0.05, 0.95))
+    low, high = np.nanquantile(sample, (0.05, 0.95))
     return float((high - low) / (2 * 1.645))
 
 
@@ -92,15 +98,26 @@ def main():
                 cells.append(f"s={seeds}: {full[0]:.3f}/{full[1]:.3f} [{restricted:.3f}]")
             print(f"  r={r:<5} d={d:<5} " + "  ".join(cells))
 
-    print("Gate 2.1 under its null (optimum fixed at all 4 widths), s = 3, offset 1σ: P(fail) range / slope (4000)")
+    print("Gate 2.1, s = 3, offset 1σ, 4 widths (2 df), optima through the protocol's estimator (4000 draws per cell):")
+    print("  engine pass rate of drift_fixed at slope β per doubling: null edge β = ±τ (size), β = 0 (power), β = 2τ (mutant);")
+    print("  SP pass rate of drift_negative at β = 0 (size) and β = -0.5 (realistic)")
+    axis = [math.log2(width) for width in WIDTHS]
+    taus = {arch: drift_tolerance(arch) for arch in ("llama", "deepseek")}
+    print("  τ: " + ", ".join(f"{arch} {tau:.3f}" for arch, tau in taus.items()))
     for r in (0.25, 0.5, 0.75, 1.0):
-        for d in (0.0, 0.25):
-            fails = np.zeros(2)
-            for _ in range(4000):
-                optima = [estimate(rng, r, d, 3, 1.0) for _ in WIDTHS]
-                fails += [max(optima) - min(optima) > 0.75, abs(drift_slope(WIDTHS, optima)) > 0.25]
-            print(f"  r={r:<5} d={d:<5} range {fails[0] / 4000:.3f}  slope {fails[1] / 4000:.3f}")
-
+        slopes = {0.0: None, -0.5: None}
+        for tau in taus.values():
+            slopes.update({tau: None, -tau: None, 2 * tau: None})
+        centred = [x - sum(axis) / len(axis) for x in axis]
+        for beta in slopes:
+            slopes[beta] = [[estimate(rng, r, beta * x, 3, 1.0) for x in centred] for _ in range(DRAWS)]
+        cells = []
+        for arch, tau in taus.items():
+            edge = [np.mean([verdicts.drift_fixed(axis, o, tau) for o in slopes[beta]]) for beta in (tau, -tau)]
+            power, mutant = (np.mean([verdicts.drift_fixed(axis, o, tau) for o in slopes[beta]]) for beta in (0.0, 2 * tau))
+            cells.append(f"{arch}: edge {edge[0]:.3f}/{edge[1]:.3f}  β=0 {power:.3f}  β=2τ {mutant:.3f}")
+        sp = [np.mean([verdicts.drift_negative(axis, o) for o in slopes[beta]]) for beta in (0.0, -0.5)]
+        print(f"  r={r:<5} " + "  |  ".join(cells) + f"  |  SP β=0 {sp[0]:.3f}  β=-0.5 {sp[1]:.3f}")
 
 if __name__ == "__main__":
     main()

@@ -17,8 +17,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Release target seed count (user decision).** Paired verdicts at Δ = κ_lcb h²/8 realise (median) n = 40 / 408 / 1024
   at r = σ/(κh²) = 0.1 / 0.25 / 0.5 from 3-seed P data (at the true Δ: 19 / 106 / 418); P(Δ undetermined) = 0.00 / 0.33 /
   0.71 (0.86 at r = 1), and gates 2.3 / 2.4 then FAIL by κ noise: accept via `ACCEPT_SEEDS`, or register a wider Δ with a source before
-  any stage. Gate 2.1's range ≤ 0.75 and `hdit_transfer_preregistration.md`'s range rule
-  are still uncalibrated. → PROTOCOL "Paired verdicts"
+  any stage. `hdit_transfer_preregistration.md`'s range rule is still uncalibrated. Gate 2.1 is now a calibrated TOST on the drift
+  slope but has low power at 4 widths (a truly fixed engine passes 2–23 % at r ≥ 0.5): user decision, more widths or seeds,
+  or a wider τ with a source (PROTOCOL "Noise floor and power"). → PROTOCOL "Paired verdicts"
 - **Theory-fuzzer bug fixes.** Each is a minimal case where the engine is wrong or silent on some graph; A4/B1 and A12
   refuse real models. → `research/theory_fuzzer.md` "Bug-fix task"
   - engine bugs A2, A3, A4 / B1, A6, A12; the slow-memory K^0 case; positivity refusals; the B^((d+1)/2) case;

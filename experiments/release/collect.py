@@ -392,9 +392,9 @@ def _stage2(runs, root):
                 optima[(arch, "engine", width)] for width in sweep.PROTOCOL["widths"]
             ]
             sp = [optima[(arch, "sp", width)] for width in sweep.PROTOCOL["widths"]]
-            passed &= max(engine) - min(engine) <= 0.75
-            passed &= abs(analyze.drift_slope(sweep.PROTOCOL["widths"], engine)) <= 0.25
-            passed &= analyze.drift_slope(sweep.PROTOCOL["widths"], sp) < 0
+            axis = [math.log2(width) for width in sweep.PROTOCOL["widths"]]
+            passed &= verdicts.drift_fixed(axis, engine, analyze.drift_tolerance(arch))
+            passed &= verdicts.drift_negative(axis, sp)
         gate21 = (
             "FAIL"
             if duplicate

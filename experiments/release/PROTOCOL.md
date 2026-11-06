@@ -152,10 +152,21 @@ tilt, which is a real per-seed optimum shift). r = σ/(κh²) is the noise over 
   (octaves, per-seed shift 1σ): r = 0.25 / 0.5 / 1 → 0.075 / 0.17 / 0.32 at s = 3; 0.042 / 0.12–0.16 / 0.31 at
   s = 16. Extra seeds at best ± 1 buy little once r ≳ 0.5, because the fit mixes in seed-1-only points. At s = 3,
   the Δ resolvable at 5 % / 80 % is 2.8·√2·SE ≈ 1.2 r octaves.
-- **Gate 2.1 under its null** (optimum truly fixed, σ of the narrowest width at all four), per architecture, at
-  r = 0.25 / 0.5 / 0.75 / 1: P(range > 0.75) = 0 / 1–4 % / 14–19 % / 33–36 %, P(|slope| > 0.25) =
-  0 / 0.3 % / 3 % / 8 %. **At r ≳ 0.75 the 3 pre-registered seeds make gate 2.1 fail by noise alone** in about
-  1 of 3 pilots (two architectures); the decision is the user's.
+- **Gate 2.1, size and power** (`python -m experiments.optimum_power`: the protocol's estimator, s = 3, offset 1σ, four
+  widths, 4000 draws; Llama τ 0.125 / DeepSeek τ 0.158; P(pass) of `drift_fixed` at the null edge β = ±τ, at β = 0, at
+  a mutant β = 2τ; SP's `drift_negative` at β = 0 and at β = −0.5):
+
+  | r | edge ±τ (L / D) | β = 0 (L / D) | β = 2τ (L / D) | SP β = 0 | SP β = −0.5 |
+  |---|---|---|---|---|---|
+  | 0.25 | 0.058–0.065 / 0.059–0.068 | 0.70 / 0.81 | 0.000 / 0.000 | 0.048 | 0.999 |
+  | 0.5 | 0.042–0.043 / 0.041–0.046 | 0.15 / 0.23 | 0.001 / 0.001 | 0.047 | 0.925 |
+  | 0.75 | 0.026–0.027 / 0.027–0.033 | 0.06 / 0.10 | 0.003 / 0.001 | 0.053 | 0.773 |
+  | 1 | 0.014–0.017 / 0.024–0.026 | 0.02 / 0.05 | 0.005 / 0.003 | 0.050 | 0.627 |
+
+  Size is at most 0.05 (0.06–0.07 at r = 0.25, the vertex's non-normal law). **Power is low:** four widths leave 2 df,
+  so at r ≥ 0.5 a truly fixed engine passes in 2–23 % of pilots (r = 0.25: 70–81 %); gate 2.1 then FAILs for lack
+  of evidence, not for drift (a decision for the user: more widths, more seeds, or a wider τ with a source). A drifting
+  engine (2τ) almost never passes; SP's falling optimum is shown at 0.63–1.00.
 - **Former claim rule:** "match" iff |mean gap| ≤ larger 3-seed range. P(match) at a true gap δ = 0 / 1 / 2 / 3 /
   4 σ: 0.95 / 0.85 / 0.55 / 0.24 / 0.06 (s = 3); 1.00 / 1.00 / 0.98 / 0.73 / 0.27 (s = 10): more seeds made it more
   lenient (numbers from the removed rule's Monte Carlo, `experiments/optimum_power.py` in git history). Replaced by
@@ -381,7 +392,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference / null | on failure |
 |---|---|---|---|
-| 2.1 engine optimum fixed | Engine's fitted optimum over W widths 256 to 2048 (Llama and DeepSeek): range ≤ 0.75 octaves, and the drift slope magnitude ≤ 0.25 octaves per width doubling. SP's drift slope < 0 (lr* falls with width). | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
+| 2.1 engine optimum fixed | Engine's fitted optimum over W widths 256 to 2048 (Llama and DeepSeek), per architecture: the least-squares drift slope is shown within ±τ octaves per doubling (`verdicts.drift_fixed`, TOST at 0.05, SE from the fit's residuals, 2 df, so wandering widens it), τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width) read from the sweep's shapes (Llama 2048/512: τ = 0.125; DeepSeek 1536/512: τ ≈ 0.158): the transferred optimum misses MEDIUM's by \|β\|D, costing κ(βD)²/2 ≤ the grid's Δ = κh²/8 iff \|β\|D ≤ h/2. SP's slope is shown negative (`verdicts.drift_negative`, one-sided 0.05). | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
 | 2.2 parity | SP Llama with d 768, L 12, B 512, lr 6e-4, warmup 715 steps, 10B tokens (build-nanogpt's GPT-2-124M settings) reaches a test loss below the OpenAI GPT-2 124M checkpoint's loss on our test split. build-nanogpt's 124M run passes that checkpoint within 10B FineWeb-Edu tokens; the margin is unpublished, so only the inequality is used. | `gpt2` checkpoint evaluated by `gpt2_reference.py` | stop; audit data / loss / loop |
 | 2.3 transfer | per architecture, Engine's test loss at the pilot target non-inferior to tuned SP's within Δ, seeds 1..n ("Paired verdicts"); FAIL without Δ or n, or if tuned SP diverged at every seed-1 target grid point (no baseline) | tuned SP | stop and diagnose before MEDIUM |
 | 2.4 β control | report the paired Engine − control gap. FLAG to the user before MEDIUM unless the Engine is non-inferior to the control within Δ, seeds 1..n. The headline arm stays as pre-registered. | Engine headline runs | decision for the user |
@@ -755,5 +766,5 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   bound; reference-only diverged seeds dropped), with seed counts from gate 1a.1's power rule, accepted by the user
   through `ACCEPT_SEEDS` before the target phase. Reason (external review): an Engine worse by exactly 3 on every
   paired seed failed at 3 seeds, but two more seeds with the same differences widened the ranges and flipped it to
-  "match"; the rule was not calibrated against its null. Remains: gate 2.1's range ≤ 0.75 octaves is a threshold on
-  fitted optima across widths, not seed noise (uncalibrated, as stated); arm (d) already uses standard-error rules.
+  "match"; the rule was not calibrated against its null. Gate 2.1's range ≤ 0.75 / |slope| ≤ 0.25 / SP slope < 0 on point estimates
+  (false-fails 14–36 % at r ≥ 0.75, a drifting engine passing half the time at the boundary) is replaced by TOST on the drift slope within ±τ = h/(2D) and a one-sided test of SP's falling ("Noise floor and power": size, and low power at 4 widths); arm (d) already uses standard-error rules.

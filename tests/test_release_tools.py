@@ -3,6 +3,7 @@ import json
 import math
 import shutil
 
+import numpy as np
 import pytest
 from scipy import stats
 import torch
@@ -20,6 +21,7 @@ from experiments.release import (
 )
 from experiments.release.data import Order
 from experiments.release.train import digest, main as train_main
+from tests import release_fixtures
 from tests.release_fixtures import planted_optimum, write_planted
 from tests.test_release_train import _tiny_config, _write_data
 
@@ -267,7 +269,14 @@ def test_analysis_math():
     for ys in ([1, 2, 3], [3, 2, 1], [4, 1, math.inf], [math.inf, 1, 2]):    # an edge minimum or a diverged neighbour
         with pytest.raises(ValueError, match="lacks a finite interior minimum"):
             analyze.parabola_optimum([-1, 0, 1], ys)
-    assert analyze.drift_slope([2, 4, 8], [1, 1.5, 2]) == pytest.approx(0.5)
+
+
+def test_drift_tolerance_is_derived_from_the_shapes(monkeypatch):
+    """τ = h/(2D), D the doublings from the proxy width to MEDIUM's target width, as registered in the sweep."""
+    assert analyze.drift_tolerance("llama") == pytest.approx(0.25 / math.log2(2048 / 512))
+    assert analyze.drift_tolerance("deepseek") == pytest.approx(0.25 / math.log2(1536 / 512))
+    monkeypatch.setitem(sweep.PROTOCOL["proxy"], "llama", (256, 8))
+    assert analyze.drift_tolerance("llama") == pytest.approx(0.25 / 3)
 
 
 NOISE = ((0.01, -0.01, 0.005), (-0.005, 0.01, -0.01), (0.0, 0.005, 0.01))    # per seed, at the anchor lrs (index 3..5)
@@ -979,8 +988,8 @@ def test_exact_llama_grid_and_target_matrices(tmp_path, variant, dw, target):
 def _stage2_fixture(root):
     """W, P and T (with parity) exactly as the ladder generates them; L, D and X are absent, so 2.5 stays MISSING."""
     for stage in ("W", "P"):
-        for phase in ("grid", "extend", "seeds"):
-            write_planted(root, sweep.generate("small", stage, phase, root / "runs"))
+        for phase in ("grid", "extend", "seeds"):    # exact W optima: gate 2.1 tests their slope, not the seed noise
+            write_planted(root, sweep.generate("small", stage, phase, root / "runs"), noise=stage != "W")
     for phase in ("target", "target-seeds"):
         write_planted(root, sweep.generate("small", "T", phase, root / "runs"))
     _passing_parity(root)
@@ -1345,16 +1354,24 @@ def _averaged_best_moved(rows):
     ]
 
 
+def _anchored_statuses(root):
+    """Gates 2.2 to 2.5, and 2.1 only as not MISSING: the seeds' noise leaves the optima's drift unshown (FAIL), which is
+    not this test's concern, but MISSING would mean the gates ran on an incomplete anchor."""
+    statuses = [_gate_status("2", root, f"2.{i}") for i in range(1, 6)]
+    assert statuses[0] != "MISSING"
+    return statuses[1:]
+
+
 def test_gates_are_anchored_on_the_seed_1_best_point_where_the_seeds_ran(tmp_path):
     _synthetic_small_run(tmp_path)
     _passing_parity(tmp_path)
     assert _averaged_best_moved(analyze.load_runs(tmp_path))    # the fixture's seed noise exercises the anchor
-    assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == ["PASS"] * 5
+    assert _anchored_statuses(tmp_path) == ["PASS"] * 4
     for seed in (2, 3):    # seed-1 best -8; seeds 2 and 3 make -7.5 the averaged best, whose neighbour -7 has seed 1 only
         shape = {"stage": "W", "arch": "llama", "arm": "engine", "width": 256, "log2_lr": -7.5, "seed": seed}
         path = _run_dir(tmp_path, **shape) / "final.json"
         path.write_text(json.dumps({**json.loads(path.read_text()), "val_loss": 0.9}))
-    assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == ["PASS"] * 5
+    assert _anchored_statuses(tmp_path) == ["PASS"] * 4
 
 
 def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots):
@@ -1378,8 +1395,8 @@ def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots):
         if row["arm"] == "sp"
     )
     assert [value for _, value in engine] == pytest.approx([-8, -8, -8, -8], abs=0.05)
-    assert analyze.drift_slope(*zip(*engine)) == pytest.approx(0, abs=0.05)
-    assert analyze.drift_slope(*zip(*sp)) == pytest.approx(-0.5, abs=0.05)
+    assert np.polyfit(np.log2([w for w, _ in engine]), [v for _, v in engine], 1)[0] == pytest.approx(0, abs=0.05)
+    assert np.polyfit(np.log2([w for w, _ in sp]), [v for _, v in sp], 1)[0] == pytest.approx(-0.5, abs=0.05)
     analysis = tmp_path / "analysis" / "small"
     tuning = (analysis / "gates.md").read_text().split("Tuning GPU-hours:")[1]
     assert float(next(line for line in tuning.splitlines() if line.startswith("- llama engine")).split(": ")[1]) > 0
@@ -1394,9 +1411,24 @@ def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots):
         plots = list(output.glob(f"landscape-*-{arch}-*.png"))
         assert plots and all(path.stat().st_size > 0 for path in plots)
 
-    drifting = tmp_path / "drifting"
-    _synthetic_small_run(drifting, engine_drift=0.3)
-    assert _gate_status("2", drifting, "2.1") == "FAIL"
+    tau = min(analyze.drift_tolerance(arch) for arch in ("llama", "deepseek"))
+    for name, drift, status in (("inside", 0.8 * tau, "PASS"), ("drifting", 2 * tau, "FAIL")):
+        run = tmp_path / name
+        _synthetic_small_run(run, engine_drift=drift, noise=False)
+        assert _gate_status("2", run, "2.1") == status    # exact optima: the test is the slope against τ
+
+
+@pytest.mark.parametrize("engine,sp", [
+    ([0.0, 1.0, 1.0, 0.0], [0.0, -0.5, -1.0, -1.5]),    # the engine wanders and returns: slope 0, the residuals widen the interval
+    ([0.0] * 4, [0.0] * 4),                               # SP flat in width is not shown falling
+])
+def test_gate_21_fails_on_wandering_and_on_a_flat_sp(tmp_path, monkeypatch, engine, sp):
+    def optimum(config, engine_drift=0.0):
+        return -8 + (sp if config["arm"] == "sp" else engine)[int(math.log2(config["width"] / 256))]
+
+    monkeypatch.setattr(release_fixtures, "planted_optimum", optimum)
+    _synthetic_small_run(tmp_path, noise=False)
+    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
 
 
 def test_calibration_applies_only_to_planned_stages(tmp_path, monkeypatch):

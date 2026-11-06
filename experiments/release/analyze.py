@@ -169,8 +169,10 @@ def parabola_optimum(xs, ys):
     return float(-b / (2 * a)) if a > 0 else float(xs[i])    # a flat top: the grid point
 
 
-def drift_slope(sizes, optima):
-    return float(np.polyfit(np.log2(sizes), optima, 1)[0])
+def drift_tolerance(arch):
+    """τ for gate 2.1: the width doublings MEDIUM's transfer extrapolates over (proxy width to MEDIUM's target width)."""
+    (target, _), = sweep._shape("T", arch, "medium")
+    return verdicts.drift_tolerance(math.log2(target / sweep.PROTOCOL["proxy"][arch][0]))
 
 
 class Pending(ValueError):
