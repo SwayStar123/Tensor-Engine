@@ -278,9 +278,10 @@ ASSUMPTION_DISPOSITIONS = {
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
     "values-gradient independence": "conditional modelling assumption — the output gradients can correlate with the weights (a mix's, attention's probabilities) at init and need not be completely aligned with them in training; carried by the parameters upstream of the values (`provenance.backward_regimes`)",
-    "independent reduced coordinates": ("limit-calculator approximation, not a derivation rule — with fluctuations "
-                                        "off, the limit carries a zero-LLN feature reduction's RMS fluctuation as a sum "
-                                        "of independent centred coordinates, not derived from their covariance"),
+    "independent summed coordinates": ("limit-calculator approximation, not a derivation rule — without "
+                                      "fluctuations, an init fluctuation recorded for a zero-limit sum, or carried "
+                                      "through a reduction, is an RMS estimate reading the summed coordinates as "
+                                      "independent and centred (sqrt(n)), not derived from their covariance"),
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
     "non-lazy tensors": ("solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: "
                          "`desiderata.DesiderataReport.unmet`)"),
@@ -499,7 +500,7 @@ ASSUMPTION_DISPOSITIONS = {
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
-    "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent reduced coordinates"})
+    "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates"})
 
 RESEARCH_AREA_REASONS = {
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",

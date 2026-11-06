@@ -459,7 +459,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 *(d) Not a derivation rule's assumption: diagnostic, executor or validation statements and solver obligations checked on the derived point* (6):
 
-- independent reduced coordinates — limit-calculator approximation, not a derivation rule — with fluctuations off, the limit carries a zero-LLN feature reduction's RMS fluctuation as a sum of independent centred coordinates, not derived from their covariance. At `primitives.feature_reduce.INDEPENDENT_COORDINATES`
+- independent summed coordinates — limit-calculator approximation, not a derivation rule — without fluctuations, an init fluctuation recorded for a zero-limit sum, or carried through a reduction, is an RMS estimate reading the summed coordinates as independent and centred (sqrt(n)), not derived from their covariance. At `tp.program.INDEPENDENT_COORDINATES`
 - loss reads every output entry — diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots. At `liveness.LOSS_READS_ALL`
 - non-lazy tensors — solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: `desiderata.DesiderataReport.unmet`). At `assumptions.NON_LAZY`
 - nondegenerate reads — solver obligation, checked on the derived point (`desiderata.DesiderataReport.regimes`; unmet: `desiderata.DesiderataReport.unmet`). At `assumptions.NONDEGENERATE`

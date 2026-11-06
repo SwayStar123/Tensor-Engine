@@ -10,6 +10,7 @@ import math
 import re
 from dataclasses import replace
 from fractions import Fraction
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -56,6 +57,14 @@ class _FixedFactor:
         return op.factor
 
 
+RATIOS = {"seq": 1.0}
+
+
+def _base_ctx():
+    """The execution context at the base shape: a fused factor at ratio 1."""
+    return SimpleNamespace(ratios=RATIOS, factor=lambda op: op.factor.value(RATIOS))
+
+
 def _reduction(operation):
     from tensor_engine.primitives import of
 
@@ -82,7 +91,7 @@ def test_growing_position_reduction_forward_conformance(operation, forward_gain)
     def measure(count):
         torch.manual_seed(count)
         inputs = torch.randn(4096, count, 4)
-        return primitive.run(op, [inputs], None, None).square().mean().sqrt().item()
+        return primitive.run(op, [inputs], None, _base_ctx()).square().mean().sqrt().item()
 
     assert rules.forward(op, [Mono()], None, _FixedFactor()) == [Mono.of(seq=forward_gain)]
     assert _slope(measure) == pytest.approx(forward_gain, abs=0.03)
@@ -105,7 +114,7 @@ def test_growing_position_reduction_coherent_change_conformance(operation, delta
         base = torch.randn(256, count, 4)
         step = torch.randn(256, 1, 4) if coherent else torch.randn(256, count, 4)
         step = step.expand(-1, count, -1) * 1e-3
-        moved = primitive.run(op, [base + step], None, None) - primitive.run(op, [base], None, None)
+        moved = primitive.run(op, [base + step], None, _base_ctx()) - primitive.run(op, [base], None, _base_ctx())
         return moved.square().mean().sqrt().item()
 
     assert rules.delta(op, [Mono()], [Mono()], None, _FixedFactor()) == [Mono.of(seq=delta_gain)]
@@ -125,7 +134,7 @@ def test_growing_position_reduction_input_backward_factor(operation, factor):
     op = reduced.producer
     inputs = torch.randn(2, 6, 3, requires_grad=True)
 
-    output = of(op).run(op, [inputs], None, None)
+    output = of(op).run(op, [inputs], None, _base_ctx())
     gradient = torch.autograd.grad(output.sum(), inputs)[0]
 
     torch.testing.assert_close(gradient, torch.full_like(inputs, factor(inputs.shape[1])))
