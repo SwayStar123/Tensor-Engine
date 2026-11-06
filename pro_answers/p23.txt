@@ -1,0 +1,1602 @@
+# Verdict
+
+**Proved — the assumptions do not determine a universal edge-of-stability learning-rate exponent.** They determine local stability conditions and, with additional closure assumptions, a balance between noise, oscillations, and progressive sharpening. They do **not** determine the learning rate that minimises terminal loss.
+
+Three conclusions answer the central questions:
+
+1. **Proved, conditional:** a genuine, externally specified learning-rate cap can turn a square-root law into a finite-range apparent exponent below \(1/2\). A slope of \(0.36\) over \(1\mathrm{k}\)–\(16\mathrm{k}\) steps is possible this way.
+2. **Proved:** clipping a \(K^{-1/2}\) optimum cannot, by itself, produce an asymptotic optimum proportional to \(K^{-0.36}\). A fixed cap eventually becomes inactive.
+3. **Proved:** self-stabilisation is not itself such an external cap. The relation
+   \[
+   S(\theta_\eta)\simeq \frac{\operatorname{bubbleforce}(c)}{\eta}
+   \]
+   lets the trajectory select a different curvature when \(\eta\) changes. For Adam, the preconditioner can change as well.
+
+Consequently, the engine can ship **conditional scaling rules with explicit certificates**. It cannot ship a replacement exponent merely because a measured sharpness ratio is near one.
+
+I give the precise results and proofs below. “**Proved**” means proved under the hypotheses displayed with the result; applications of a closure to a neural network are separately labelled **heuristic**. Your reported \(0.36\) is treated as **numerical**, supplied by you.
+
+---
+
+## 1. What the supplied premises do—and do not—specify
+
+Write
+\[
+K=D/B,\qquad \eta_k=\eta s(k/K),\qquad k=0,\ldots,K-1.
+\]
+
+Use
+\[
+b_c=\operatorname{bubbleforce}(c).
+\]
+
+For formalisation, define \(b_c\) as the **first positive exit from the Schur-stable interval**. The root at \(z=1\) when \(\eta S=0\) must be excluded. For an arbitrary infinite kernel, a convergent transfer function or a state-space realisation is also required; the displayed characteristic expression is literally a polynomial only for finite memory.
+
+I grant your SDE optimality statements as assumptions. Thus, with the appropriate fixed coefficients,
+\[
+\eta_{\mathrm{SDE}}=A_sK^{-\alpha},
+\qquad
+\alpha=\frac12
+\quad\text{or}\quad
+\alpha=\frac{1+g}{2}.
+\]
+The coefficient \(A_s\) can depend on the loss, initial state, noise law, schedule, and the precise limiting family. The supplied statements do not give an explicit formula for it.
+
+**Proved — scope limitation.** Neither an SDE trajectory limit nor edge pinning alone supplies the uniform terminal-risk approximation needed to transfer an *optimum* over a learning-rate sweep. Section 7 gives the missing optimisation theorem.
+
+There is also a source-scope distinction relevant to Lean: Damian et al. give a coupling theorem under progressive-sharpening, eigengap, and derivative-control assumptions. The central-flow paper explicitly describes its derivations as informal and its trajectory validation as empirical, focusing on deterministic GD and RMSProp. I grant your central-flow premise, but it must not silently become a proved stochastic-Adam theorem. [arxiv.org](https://arxiv.org/html/2209.15594v2?utm_source=chatgpt.com)
+
+### Lemma 1 — Sharpness and covariance do not determine the optimum
+
+**Proved.** Even the complete sharpness function \(S(\theta)\), the noise covariance, the initial point, batch size, and schedule do not determine the loss-optimal learning rate.
+
+**Proof.** Fix \(\mu=1/4\), and consider the globally smooth, nonnegative losses
+\[
+L_a(x,y)
+=
+\frac12(2+\tanh y)x^2
++\frac{\mu}{2}\left(y-\frac a\mu\right)^2,
+\qquad a>0.
+\]
+
+All these losses have the **same Hessian at every point**: changing \(a\) changes only a linear term and a constant. Therefore their full sharpness functions are identical.
+
+At the central line \(x=0\), the top curvature is
+\[
+S_0(y)=2+\tanh y>\mu,
+\]
+and
+\[
+\partial_yL_a
+=
+\mu y-a+\frac12x^2S_0'(y).
+\]
+Thus the stipulated cubic feedback is present: oscillations push against progressive sharpening.
+
+Start at \((0,0)\). First take gradient noise only in the \(y\) coordinate, with variance \(\sigma^2/B>0\). After one step,
+\[
+x_1=0,\qquad
+y_1=\eta a-\eta\xi,\qquad
+\mathbb E\xi^2=\sigma^2/B.
+\]
+Consequently,
+\[
+\mathbb E L_a(x_1,y_1)
+=
+\frac{\mu}{2}\eta^2(a^2+\sigma^2/B)
+-a^2\eta+\frac{a^2}{2\mu}.
+\]
+Its unique minimiser is
+\[
+\boxed{
+\eta_a^*
+=
+\frac{a^2}{\mu(a^2+\sigma^2/B)}.
+}
+\]
+This varies with \(a\), although the sharpness function and covariance do not.
+
+The obstruction persists with positive-definite noise. Add independent \(x\)-noise of variance \(\varepsilon^2/B\). Since \(1<2+\tanh y<3\), the additional terminal risk lies between zero and
+\[
+\frac{3\varepsilon^2\eta^2}{2B}.
+\]
+If \(\widehat\eta_a\) is any minimiser of the perturbed risk, comparison with \(\eta_a^*\) gives
+\[
+\boxed{
+|\widehat\eta_a-\eta_a^*|
+\le
+\eta_a^*\varepsilon
+\sqrt{\frac{3}{B\mu(a^2+\sigma^2/B)}}.
+}
+\]
+Indeed, the unperturbed risk exceeds its minimum by
+\(\frac{\mu}{2}(a^2+\sigma^2/B)(\eta-\eta_a^*)^2\), while the perturbation is nonnegative.
+
+For \(B=\sigma=1\), \(a=1\) gives \(\eta_a^*=2\), while \(a=1/\sqrt3\) gives \(\eta_a^*=1\). Taking \(\varepsilon=1/100\) leaves the possible minimisers in disjoint intervals. ∎
+
+This is an optimality counterexample, not just a stability counterexample. Requiring that a particular run enter the edge regime still leaves its progress and terminal-risk model unspecified.
+
+---
+
+## 2. The exact stability–noise result that is available
+
+Here is a useful result with an explicit threshold.
+
+### Theorem 2 — Frozen heavy-ball stability and covariance
+
+**Proved.** Let \(S,\eta,\sigma^2,B>0\), \(0\le\beta<1\), and let \(\xi_k\) be independent, mean-zero innovations with variance \(\sigma^2/B\). Consider
+\[
+m_k=\beta m_{k-1}+(1-\beta)(Sx_k+\xi_k),
+\qquad
+x_{k+1}=x_k-\eta m_k.
+\]
+Define
+\[
+h=1-\beta,\qquad
+b_\beta=\frac{2(1+\beta)}{1-\beta},
+\qquad
+r=\frac{\eta S}{b_\beta}.
+\]
+
+Then:
+
+- The deterministic augmented recurrence is Schur stable exactly when \(0<r<1\).
+- In that interval, the unique causal stationary solution has
+  \[
+  \boxed{
+  \mathbb E x_k^2
+  =
+  \frac{\eta\sigma^2}{2BS(1-r)}.
+  }
+  \tag{2.1}
+  \]
+- Its lag-one covariance is
+  \[
+  \mathbb E[x_kx_{k-1}]=(1-2r)\mathbb E x_k^2.
+  \]
+- At \(r\ge1\), no causal stationary solution with finite second moment exists.
+
+**Proof.** Eliminating momentum gives
+\[
+x_{k+1}=a x_k-\beta x_{k-1}-\eta h\xi_k,
+\qquad
+a=1+\beta-\eta hS.
+\]
+The characteristic polynomial is
+\[
+p(z)=z^2-az+\beta.
+\]
+
+For \(0\le\beta<1\), both roots lie in the open unit disk exactly when
+\[
+-(1+\beta)<a<1+\beta.
+\]
+For complex roots this follows from their modulus \(\sqrt\beta\). For real roots, \(p(1)>0\), \(p(-1)>0\), and their product \(\beta<1\) give the same condition. Substitution yields \(0<\eta S<b_\beta\).
+
+In this stable interval, the causal impulse-response series converges in \(L^2\). Put
+\[
+v=\mathbb E x_k^2,\qquad c=\mathbb E[x_kx_{k-1}].
+\]
+Stationarity and independence give
+\[
+c=av-\beta c,
+\]
+\[
+v=a^2v+\beta^2v-2a\beta c+\eta^2h^2\sigma^2/B.
+\]
+Thus
+\[
+c=\frac{a}{1+\beta}v
+\]
+and
+\[
+v\frac{h}{1+\beta}\big((1+\beta)^2-a^2\big)
+=
+\eta^2h^2\sigma^2/B.
+\]
+Using
+\[
+(1+\beta)^2-a^2
+=
+\eta hS\big(2(1+\beta)-\eta hS\big)
+\]
+gives (2.1). The same variance equation is impossible at or beyond the upper boundary because its left coefficient is nonpositive and its right side is positive. ∎
+
+For SGD, \(\beta=0\), so
+\[
+\mathbb E x_k^2
+=
+\frac{\eta\sigma^2}{BS(2-\eta S)}.
+\]
+
+### Corollary 2.1 — An explicit, limited small-step certificate
+
+**Proved.** For every \(\epsilon>0\),
+\[
+r\le\frac{\epsilon}{1+\epsilon}
+\quad\Longrightarrow\quad
+0\le
+\frac{\mathbb E x_k^2-\eta\sigma^2/(2BS)}
+{\eta\sigma^2/(2BS)}
+\le\epsilon.
+\]
+
+**Proof.** The relative error is exactly \(r/(1-r)\). ∎
+
+For example,
+\[
+\boxed{r\le1/11}
+\]
+certifies at most \(10\%\) error in this stationary variance.
+
+**This does not certify a nonlinear SDE approximation or an optimal learning-rate exponent.** It certifies one second moment in a frozen quadratic.
+
+At the edge, the amplification factor \(1/(1-r)\) diverges. Positive additive noise therefore prevents exact frozen-quadratic pinning at \(r=1\) with finite variance. Curvature adaptation or nonlinear dynamics must resolve that singularity.
+
+### General kernels
+
+**Proved.** For a finite-dimensional linear realisation
+\[
+z_{k+1}=A_c z_k+G_c\xi_k,
+\]
+assume an explicit bound
+\[
+\|A_c^j\|\le M\rho^j,\qquad 0<\rho<1.
+\]
+Its stationary covariance is
+\[
+\Gamma
+=
+\frac1B\sum_{j=0}^{\infty}
+A_c^jG_c\Sigma G_c^\top(A_c^\top)^j,
+\]
+with
+\[
+\|\Gamma\|
+\le
+\frac{M^2\|G_c\Sigma G_c^\top\|}{B(1-\rho^2)}.
+\]
+
+**Proof.** Expand the causal solution, use independence to eliminate cross terms, and sum the geometric norm bound. ∎
+
+Thus the full filter response determines noise amplification. The single number \(b_c\) does not generally determine it.
+
+---
+
+## 3. What the cubic mechanism actually determines
+
+### Lemma 3 — Cubic curvature drift
+
+**Proved.** Consider
+\[
+L(x,y)=F(y)+\frac12S(y)x^2,
+\]
+with \(y\in\mathbb R^m\). Conditional on \(y\), let \(\mathbb E x^2=v\), and assume the slow-coordinate gradient noise has conditional mean zero. Then
+\[
+\mathbb E[\Delta y\mid y]
+=
+-\eta\left(\nabla F(y)+\frac v2\nabla S(y)\right).
+\]
+
+Define
+\[
+A=-\langle\nabla S,\nabla F\rangle,
+\qquad
+G=\|\nabla S\|^2.
+\]
+The first-order expected sharpness change is
+\[
+\boxed{
+\langle\nabla S,\mathbb E\Delta y\rangle
+=
+\eta\left(A-\frac G2v\right).
+}
+\tag{3.1}
+\]
+
+If \(\nabla S\) is \(L_S\)-Lipschitz along the step segment, then
+\[
+\left|
+\mathbb E[S(y+\Delta y)-S(y)]
+-\eta(A-Gv/2)
+\right|
+\le
+\frac{L_S}{2}\mathbb E\|\Delta y\|^2.
+\tag{3.2}
+\]
+
+**Proof.** Differentiate the displayed loss and take expectations. Equation (3.2) is the Taylor remainder inequality for a function with Lipschitz gradient. ∎
+
+When \(A,G>0\), the variance needed to balance sharpening is
+\[
+\boxed{
+v_{\mathrm{req}}=\frac{2A}{G}.
+}
+\tag{3.3}
+\]
+
+This exposes a missing statistic: **the progressive-sharpening drive \(A\)**. Curvature and noise covariance alone do not supply it.
+
+### Proposition 3.1 — Explicit stochastic edge gap under a frozen closure
+
+**Proved within the following closure; heuristic for the original evolving process.**
+
+Assume that:
+
+1. \(A,G,S\) can be treated as frozen;
+2. the fast mode has the stationary heavy-ball variance from Theorem 2;
+3. the averaged slow drift is (3.1).
+
+Then stationary sharpness requires
+\[
+\frac{\eta\sigma_{\mathrm{top}}^2}
+{2BS(1-r)}
+=
+\frac{2A}{G},
+\qquad
+r=\frac{\eta S}{b_\beta}.
+\]
+
+Equivalently,
+\[
+\boxed{
+\frac r{1-r}
+=
+\frac{4BAS^2}{b_\beta\sigma_{\mathrm{top}}^2G}.
+}
+\tag{3.4}
+\]
+
+If instead \(\eta,A,G,\sigma_{\mathrm{top}}\) are fixed and \(S=b_\beta r/\eta\) is eliminated, then
+\[
+\boxed{
+r(1-r)
+=
+\frac{\eta^2\sigma_{\mathrm{top}}^2G}
+{4Bb_\beta A}.
+}
+\tag{3.5}
+\]
+Hence this closure has real equilibrium branches only when
+\[
+\boxed{
+B\ge
+\frac{\eta^2\sigma_{\mathrm{top}}^2G}{b_\beta A}.
+}
+\tag{3.6}
+\]
+Its branch nearest the edge is
+\[
+r_{\mathrm{edge}}
+=
+\frac{
+1+\sqrt{1-\eta^2\sigma_{\mathrm{top}}^2G/(Bb_\beta A)}
+}{2}.
+\]
+
+**Proof.** Substitute (2.1) into (3.3), and rearrange. ∎
+
+These are **equilibrium relations**, not optimal-learning-rate laws. In particular, (3.6) is not a universal critical-batch formula: it assumes the listed coefficients and closure remain valid as batch changes.
+
+---
+
+## 4. Regimes and exponents under an actual external cap
+
+The commonly proposed rule
+\[
+\eta^*=\min(\eta_{\mathrm{SDE}},b_c/S)
+\]
+needs additional hypotheses.
+
+### Theorem 4 — Conditional clipping theorem
+
+**Proved.** Suppose:
+
+1. The terminal-risk function is strictly decreasing up to
+   \(\eta_0=A_sK^{-\alpha}\), and strictly increasing thereafter.
+2. A genuine feasibility constraint restricts \(\eta\) to \(0<\eta\le C\).
+3. \(C\) is specified independently of the trajectory selected by \(\eta\).
+
+Then
+\[
+\boxed{
+\eta^*(B,D,s)
+=
+\min\left\{
+A_s(B/D)^\alpha,\ C
+\right\}.
+}
+\tag{4.1}
+\]
+
+**Proof.** If \(\eta_0\le C\), the unconstrained minimum is feasible. Otherwise the risk decreases throughout the feasible interval, so its minimum is at \(C\). ∎
+
+For constant \(C\), define
+\[
+K_c=(A_s/C)^{1/\alpha},
+\qquad
+D_c=BK_c,
+\qquad
+B_c=D(C/A_s)^{1/\alpha}.
+\]
+
+The resulting exponents are:
+
+| Branch | Condition | Optimal peak | \(B\)-exponent at fixed \(D\) | \(D\)-exponent at fixed \(B\) |
+|---|---|---|---:|---:|
+| Capped | \(K<K_c\) | \(C\) | \(0\) | \(0\) |
+| Uncapped | \(K>K_c\) | \(A_s(B/D)^\alpha\) | \(+\alpha\) | \(-\alpha\) |
+| Boundary | \(K=K_c\) | Both agree | No single derivative | No single derivative |
+
+All entries are **proved under Theorem 4**, not consequences of self-stabilisation.
+
+For an externally established curvature envelope
+\[
+M=\max_k s(k/K)S_k
+\]
+and a frozen-kernel feasibility bound \(C=b_c/M\),
+\[
+K_c=\left(\frac{A_sM}{b_c}\right)^{1/\alpha}.
+\]
+A stricter candidate-ratio condition
+\[
+\frac{\eta_{\mathrm{SDE}}M}{b_c}\le\delta
+\]
+becomes
+\[
+\boxed{
+D\ge
+B\left(\frac{A_sM}{\delta b_c}\right)^{1/\alpha}.
+}
+\tag{4.2}
+\]
+
+For \(\alpha=1/2\), this is
+\[
+D\ge B\left(\frac{A_sM}{\delta b_c}\right)^2.
+\]
+
+**Heuristic unless independently justified:** inserting the curvature measured on the *self-stabilised trajectory* into this formula. That curvature already depends on \(\eta\), making the purported cap circular.
+
+### Corollary 4.1 — A finite-range \(0.36\) can come from clipping
+
+**Proved.** If \(K_1<K_c<K_2\), the endpoint secant exponent is
+\[
+\gamma_{\mathrm{eff}}
+=
+-\frac{\log\eta^*(K_2)-\log\eta^*(K_1)}
+{\log K_2-\log K_1}
+=
+\alpha\frac{\log(K_2/K_c)}{\log(K_2/K_1)}.
+\]
+
+For \(\alpha=1/2\), \(K_2/K_1=16\), and \(\gamma_{\mathrm{eff}}=0.36\),
+\[
+\boxed{
+K_c=K_1\,16^{0.28}\approx2.17347K_1.
+}
+\]
+Thus a plateau until approximately \(2.17\mathrm{k}\) steps followed by a square-root law has endpoint slope \(0.36\) over \(1\mathrm{k}\)–\(16\mathrm{k}\).
+
+**Proof.** On the first endpoint \(\eta^*=C\); on the second,
+\(\eta^*=C(K_c/K_2)^\alpha\). Take logarithms. ∎
+
+This predicts a bend in the tuning curve. It does not predict a new constant local exponent \(0.36\).
+
+### Corollary 4.2 — Clipping cannot create an asymptotically smaller exponent
+
+**Proved.** Suppose
+\[
+\eta^*(K)=\min\{AK^{-\alpha},C(K)\}.
+\]
+It is impossible that
+\[
+\eta^*(K)\sim cK^{-\gamma},
+\qquad c>0,\quad \gamma<\alpha.
+\]
+
+**Proof.** Always \(\eta^*(K)\le AK^{-\alpha}\). The alleged asymptotic would give
+\[
+\frac{\eta^*(K)}{AK^{-\alpha}}
+\sim\frac cA K^{\alpha-\gamma}\to\infty,
+\]
+a contradiction. ∎
+
+A genuinely different asymptotic exponent below \(1/2\) therefore requires changing the risk/progress model, not just imposing an upper bound on its square-root optimum.
+
+### Which regime does increasing duration sample?
+
+**Proved, conditional on the stated curvature scaling.** If
+\[
+M_K\asymp K^\rho,\qquad b_c\text{ fixed},
+\]
+then
+\[
+\frac{\eta_{\mathrm{SDE}}M_K}{b_c}
+\asymp K^{\rho-\alpha}.
+\]
+
+Therefore:
+
+- \(\rho<\alpha\): the candidate becomes increasingly small-step.
+- \(\rho=\alpha\): its stability ratio remains of constant order.
+- \(\rho>\alpha\): its ratio grows.
+
+Thus longer training does not unconditionally force entry into the SDE regime. At fixed \(K\), increasing \(B,D\) together does not change the stipulated \(K\)-law, but can still change curvature, preconditioning, and noise-to-signal ratio.
+
+### Lemma 4.3 — A bounded-curvature trajectory must leave the edge during cooldown
+
+**Proved.** Suppose \(S_k\le\bar S\) and \(b_c\) is fixed. Then
+\[
+r_k\le\frac{\eta\bar S}{b_c}s(k/K).
+\]
+For any \(\delta>0\):
+
+- Linear decay has \(r_k\le\delta\) whenever
+  \[
+  1-k/K\le \frac{\delta b_c}{\eta\bar S}.
+  \]
+- Cosine decay has \(r_k\le\delta\) whenever
+  \[
+  1-k/K\le
+  \frac2\pi\sqrt{\frac{\delta b_c}{\eta\bar S}}.
+  \]
+
+**Proof.** For cosine,
+\[
+s(1-u)=\sin^2(\pi u/2)\le\frac{\pi^2}{4}u^2.
+\]
+Substitute this or the linear schedule into the ratio bound. ∎
+
+Constant-step edge pinning therefore cannot simply be assumed throughout a schedule that decays to zero.
+
+---
+
+## 5. The residual-spectrum explanation
+
+Your candidate formula has a precise conditional derivation. It is not intrinsically an edge-of-stability law.
+
+### Theorem 5 — Spectrum–endpoint risk law
+
+**Proved.** Let \(p\ge0\), \(r_p=1/(p+1)\), \(q,A,C,B,K>0\), and \(\nu\in\mathbb R\). Suppose the terminal risk is exactly
+\[
+R(\eta)
+=
+A(\eta K)^{-q}
++
+CB^{-\nu}\eta^{r_p}K^{-pr_p}.
+\tag{5.1}
+\]
+
+Then its unique minimiser is
+\[
+\boxed{
+\eta^*
+=
+\left(\frac{qA}{r_pC}\right)^{1/(q+r_p)}
+B^{\nu/(q+r_p)}
+K^{-\gamma_p},
+}
+\]
+where
+\[
+\boxed{
+\gamma_p
+=
+\frac{q-pr_p}{q+r_p}
+=
+\frac{(p+1)q-p}{(p+1)q+1}.
+}
+\tag{5.2}
+\]
+
+**Proof.**
+\[
+R'(\eta)
+=
+-qAK^{-q}\eta^{-q-1}
++r_pCB^{-\nu}K^{-pr_p}\eta^{r_p-1}.
+\]
+After multiplication by \(\eta^{q+1}>0\), its sign is the sign of a strictly increasing function with exactly one zero. Solving for that zero gives the formula. Both endpoint limits of \(R\) are infinite. ∎
+
+The schedules give:
+
+| Schedule | Endpoint order \(p\) | Conditional duration exponent |
+|---|---:|---|
+| Constant | \(0\) | \(q/(q+1)\) |
+| Linear to zero | \(1\) | \((2q-1)/(2q+1)\) |
+| Cosine to zero | \(2\) | \((3q-2)/(3q+1)\) |
+
+At fixed \(D\), the batch exponent is
+\[
+\gamma_p+\frac{\nu}{q+r_p}.
+\]
+
+For ordinary additive SGD noise in the model below, \(\nu=1\), and this simplifies to
+\[
+\boxed{\eta^*\propto B\,D^{-\gamma_p}.}
+\]
+For \(\nu=0\), it instead gives \(\eta^*\propto(B/D)^{\gamma_p}\).
+
+**Heuristic for Adam unless separately established:** taking \(\nu=0\). Normalisation alone does not prove that its effective drift, noise, and curvature are batch-independent.
+
+### Lemma 5.1 — The residual term can come from a weighted spectrum
+
+**Proved.** Let the initial residual-loss spectral measure be
+\[
+\mu(d\lambda)
+=
+Aq\lambda^{q-1}\mathbf1_{(0,1)}(\lambda)\,d\lambda.
+\]
+Put
+\[
+I_s=\int_0^1s(t)\,dt,\qquad c=2I_s,\qquad T=\eta K.
+\]
+Linear gradient flow has residual bias
+\[
+R_{\mathrm{bias}}(T)
+=
+Aq\int_0^1\lambda^{q-1}e^{-cT\lambda}\,d\lambda.
+\]
+For \(T\ge1/c\),
+\[
+\boxed{
+Ae^{-1}(cT)^{-q}
+\le R_{\mathrm{bias}}(T)
+\le A\Gamma(q+1)(cT)^{-q}.
+}
+\]
+
+**Proof.** For the lower bound, integrate only to \(1/(cT)\), where the exponential is at least \(e^{-1}\). For the upper bound, extend the integral to infinity and substitute \(v=cT\lambda\). ∎
+
+The relevant \(q\) describes the **residual-loss-weighted spectrum**, not merely the Hessian eigenvalue histogram.
+
+### Lemma 5.2 — Endpoint noise has an explicit power law
+
+**Proved.** Consider the scalar SDE
+\[
+dX_t
+=
+-\lambda\eta s(t/K)X_t\,dt
++\frac{\sigma\eta}{\sqrt B}s(t/K)\,dW_t,
+\qquad X_0=0,
+\]
+on \(0\le t\le K\), with \(\lambda>0\). Assume
+\[
+a_-u^p\le s(1-u)\le a_+u^p,
+\qquad 0\le u\le1.
+\]
+Define
+\[
+r_p=\frac1{p+1},
+\qquad
+a_p=\frac{2p+1}{p+1},
+\qquad T=\eta K.
+\]
+If
+\[
+T\ge\frac{p+1}{2\lambda a_-},
+\]
+then the terminal expected loss \(N=\lambda\mathbb E X_K^2/2\) satisfies
+\[
+\boxed{
+C_-\frac{\sigma^2}{B}\eta^{r_p}K^{-pr_p}
+\le N\le
+C_+\frac{\sigma^2}{B}\eta^{r_p}K^{-pr_p},
+}
+\]
+where
+\[
+C_-=
+\frac{\lambda a_-^2}{2e(2p+1)}
+\left(\frac{p+1}{2\lambda a_+}\right)^{a_p},
+\]
+\[
+C_+=
+\frac{\lambda a_+^2\Gamma(a_p)}{2(p+1)}
+\left(\frac{p+1}{2\lambda a_-}\right)^{a_p}.
+\]
+
+**Proof.** The integrating-factor solution and Itô isometry give
+\[
+N=
+\frac{\sigma^2\lambda\eta^2K}{2B}
+\int_0^1s(1-u)^2
+\exp\left[
+-2\lambda T\int_0^u s(1-v)\,dv
+\right]du.
+\]
+The schedule bounds reduce this to bounds on
+\[
+I(z)=\int_0^1u^{2p}e^{-zu^{p+1}}\,du.
+\]
+For \(z\ge1\), restriction to \(u\le z^{-1/(p+1)}\) gives
+\[
+I(z)\ge\frac{e^{-1}}{2p+1}z^{-a_p}.
+\]
+Extension to infinity and substitution \(v=zu^{p+1}\) give
+\[
+I(z)\le\frac{\Gamma(a_p)}{p+1}z^{-a_p}.
+\]
+Finally,
+\[
+\eta^2K(\eta K)^{-a_p}
+=
+\eta^{r_p}K^{-pr_p}.
+\]
+Substitution proves the result. ∎
+
+For constant and linear schedules, \(a_-=a_+=1\). For cosine, \(p=2\), \(a_-=1\), \(a_+=\pi^2/4\), because
+\[
+u\le\sin(\pi u/2)\le\pi u/2.
+\]
+
+### Lemma 5.3 — Two-sided risk bounds preserve the exponent
+
+**Proved.** Let \(R\) be (5.1), with minimiser \(\eta_0\). Suppose
+\[
+mR(\eta)\le\widehat R(\eta)\le MR(\eta),
+\qquad 0<m\le M,
+\]
+on a domain containing both \(\eta_0\) and a minimiser \(\widehat\eta\). Then
+\[
+\boxed{
+\left[\frac{m}{M(1+q/r_p)}\right]^{1/q}
+\le\frac{\widehat\eta}{\eta_0}
+\le
+\left[\frac{M}{m}(1+r_p/q)\right]^{1/r_p}.
+}
+\]
+
+**Proof.** At the optimum of \(R\), the noise term is \(q/r_p\) times the bias term. Writing \(t=\widehat\eta/\eta_0\), optimality gives
+\[
+m\left(t^{-q}+\frac q{r_p}t^{r_p}\right)
+\le M(1+q/r_p).
+\]
+Bound each nonnegative term separately. ∎
+
+Thus the preceding explicit bounds can establish a power exponent even when the two-term risk is only comparable to the true risk.
+
+### What \(0.36\) would imply
+
+**Proved, conditional on the spectrum model.** For cosine,
+\[
+\gamma=\frac{3q-2}{3q+1}.
+\]
+Setting \(\gamma=0.36=9/25\) gives
+\[
+\boxed{q=59/48\approx1.22917.}
+\]
+The same \(q\) predicts
+\[
+\boxed{
+\gamma_{\mathrm{linear}}=\frac{35}{83}\approx0.42169,
+\qquad
+\gamma_{\mathrm{constant}}=\frac{59}{107}\approx0.55140.
+}
+\]
+
+**Heuristic — diagnosis of your measurement.** These are useful discriminating predictions:
+
+| Measurement | External-cap explanation | Spectrum–endpoint explanation |
+|---|---|---|
+| Local slope as the duration range moves upward | Approaches \(1/2\) after the cap becomes inactive | Approaches \(\gamma_p\) while the spectral regime persists |
+| Shape across the crossover | Plateau/bend toward the SDE slope | Power law from the two competing risk terms |
+| Change cosine to linear | No universal new exponent from capping alone | Predicts \(35/83\) if \(q=59/48\) remains applicable |
+| Stability ratio | Capped portion should encounter the proposed constraint | Can operate well below the edge |
+| Independent residual-spectrum measurement | Not sufficient to establish capping | Must support the required residual-weighted \(q\) |
+
+Neither edge occupancy nor a single fitted slope distinguishes them by itself; both mechanisms can coexist.
+
+The spectrum calculation is an **alternative conditional risk model**. It does not refute your stipulated normalised-update SDE optimality theorem. If both models are claimed to apply to the same family with uniform approximation and predict different asymptotic optima, their assumptions are inconsistent. The explanation must identify which assumption of the square-root optimality model is absent.
+
+---
+
+## 6. Sign and Adam require different state information
+
+### Lemma 6 — Exact loss-scale invariance
+
+**Proved.** Under positive loss rescaling \(L\mapsto aL\), couple the gradient oracles by \(\widetilde g_k=ag_k\), and scale initial moments as
+\[
+\widetilde m_{-1}=am_{-1},\qquad
+\widetilde v_{-1}=a^2v_{-1}.
+\]
+Then sign-EMA and Adam with \(\epsilon=0\) have identical parameter trajectories to the original runs, provided Adam’s denominators are nonzero.
+
+**Proof.** Induction gives
+\[
+\widetilde m_k=am_k,\qquad \widetilde v_k=a^2v_k.
+\]
+Therefore
+\[
+\operatorname{sign}(am_k)=\operatorname{sign}(m_k),
+\qquad
+\frac{am_k}{\sqrt{a^2v_k}}=\frac{m_k}{\sqrt{v_k}}.
+\]
+Bias correction preserves these identities. ∎
+
+For Adam,
+\[
+P=\operatorname{diag}(\sqrt v)
+\]
+scales as \(P\mapsto aP\), while \(H\mapsto aH\). Hence
+\[
+P^{-1/2}HP^{-1/2}
+\]
+is invariant. Raw sharpness is not.
+
+For nonzero \(\epsilon\), the relevant uniform condition is
+\[
+\epsilon/\sqrt{v_{k,i}}\to0.
+\]
+Indeed, if this ratio is at most \(\delta\), the relative change in that coordinate’s update is at most \(\delta/(1+\delta)\). Merely sending a fixed numerical \(\epsilon\) toward zero does not establish uniformity over increasingly long cooldowns.
+
+### Lemma 6.1 — Sign has no raw-curvature heavy-ball threshold
+
+**Proved.** On \(L(x)=\lambda x^2/2\), fix \(\beta\in[0,1)\), set
+\[
+c=\frac{1-\beta}{1+\beta},\qquad a=\eta/2,
+\]
+and initialise
+\[
+x_0=a,\qquad m_{-1}=-c\lambda a.
+\]
+Sign-EMA has the exact cycle
+\[
+x_k=(-1)^ka,\qquad m_k=c\lambda x_k.
+\]
+
+**Proof.**
+\[
+m_k
+=
+[-\beta c+(1-\beta)]\lambda x_k
+=c\lambda x_k.
+\]
+Its sign agrees with \(x_k\), so the step of length \(\eta=2a\) flips the sign. ∎
+
+The parameter cycle is independent of \(\lambda\), even though \(\eta\lambda\) can be arbitrarily large.
+
+This example survives bounded nonzero gradient noise: if its magnitude is at most \(\sigma/\sqrt B\), the noise EMA is bounded by the same amount, so the cycle persists whenever
+\[
+\frac{\sigma}{\sqrt B}<c\lambda\eta/2.
+\]
+
+### Lemma 6.2 — Covariance does not determine normalised drift
+
+**Proved.** Let \(0<\mu<1/2\). The following noises both have mean zero and variance one:
+
+- \(\xi=\pm1\), each with probability \(1/2\);
+- \(\xi=-1/2\) with probability \(4/5\), and \(\xi=2\) with probability \(1/5\).
+
+But
+\[
+\mathbb E\operatorname{sign}(\mu+\xi)
+=
+0
+\]
+in the first case and
+\[
+\mathbb E\operatorname{sign}(\mu+\xi)
+=
+-\frac35
+\]
+in the second.
+
+**Proof.** Directly sum their moments and sign probabilities. ∎
+
+Thus the supplied covariance does not determine even the direction of the expected sign update.
+
+For a continuous noise density \(\rho\),
+\[
+\Psi(u)=\mathbb E\operatorname{sign}(u+\xi)
+=1-2F_\xi(-u),
+\qquad
+\Psi'(u)=2\rho(-u).
+\]
+The missing local quantity is a **normalisation susceptibility**, involving density at the decision boundary.
+
+For Gaussian noise of variance \(\sigma^2/B\),
+\[
+\Psi'(0)=\sqrt{\frac2\pi}\frac{\sqrt B}{\sigma}.
+\]
+Consequently the conditional-mean map on the scalar quadratic has derivative
+\[
+1-\eta\lambda\sqrt{\frac2\pi}\frac{\sqrt B}{\sigma}.
+\]
+Its linearisation is stable exactly when
+\[
+0<\eta\lambda<\sqrt{2\pi}\frac{\sigma}{\sqrt B}.
+\]
+This is a statement about the conditional-mean map, not a stochastic-path stability theorem.
+
+### Lemma 6.3 — Cubic variance closure fails for sign
+
+**Proved.** Consider
+\[
+L(x,y)
+=
+-\frac{a^2}{2}y+\frac12(S_0+2y)x^2.
+\]
+At frozen positive \(S_0+2y\), use fast sign step \(2a\).
+
+There are two invariant centred fast distributions:
+
+- Law A: mass \(1/4\) at zero and \(3/8\) at each of \(\pm a\).
+- Law B: mass \(2/5\) at zero and \(3/20\) at each of
+  \(\pm a/2,\pm3a/2\).
+
+Both have
+\[
+\mathbb E x^2=3a^2/4.
+\]
+However,
+\[
+\mathbb E_A\operatorname{sign}(\partial_yL)=\frac12,
+\qquad
+\mathbb E_B\operatorname{sign}(\partial_yL)=-\frac25.
+\]
+
+**Proof.** The fast map swaps the nonzero points in pairs and fixes zero, so both distributions are invariant. Since
+\[
+\partial_yL=x^2-a^2/2,
+\]
+sum its sign under each law. Their second moments follow by direct calculation. ∎
+
+The same oscillation variance can therefore produce opposite slow sign drifts. For Adam, the corresponding unresolved quantity is the joint expectation
+\[
+\mathbb E[m_y/\sqrt{v_y}],
+\]
+which is not determined by \(\mathbb E m_y\) and a fast-coordinate variance.
+
+### Lemma 6.4 — What preconditioned sharpness does justify
+
+**Proved.** If \(P\succ0\) is fixed, the change of coordinates
+\[
+w=P^{1/2}\theta,\qquad r=P^{-1/2}m
+\]
+conjugates
+\[
+m_k=\beta_1m_{k-1}+(1-\beta_1)\nabla L(\theta_k),
+\qquad
+\theta_{k+1}=\theta_k-\eta P^{-1}m_k
+\]
+to ordinary normalised heavy ball with Hessian
+\[
+\widetilde H=P^{-1/2}HP^{-1/2}.
+\]
+
+**Proof.** Substitute the coordinate change and apply the chain rule. ∎
+
+Thus the frozen quadratic threshold is exactly
+\[
+\eta S<\frac{2(1+\beta_1)}{1-\beta_1}.
+\]
+
+For a moving preconditioner, a simple generalised eigenpair
+\[
+Hu=SPu,\qquad u^\top Pu=1
+\]
+satisfies
+\[
+\boxed{
+\dot S=u^\top\dot H\,u-Su^\top\dot P\,u.
+}
+\tag{6.1}
+\]
+
+**Proof.** Differentiate the generalised eigenvalue equation, multiply by \(u^\top\), and cancel the terms containing \(\dot u\) using symmetry. ∎
+
+The second term is adaptive feedback. It can lower preconditioned sharpness without lowering raw curvature. This distinction is also observed in the adaptive-edge paper. [arxiv.org](https://arxiv.org/abs/2207.14484?utm_source=chatgpt.com)
+
+### Theorem 6.5 — Adam can pin to the edge without cubic flattening
+
+**Proved.** Consider the autonomous Adam recurrence, with bias correction omitted and \(\epsilon=0\):
+\[
+m_k=bm_{k-1}+(1-b)\lambda x_k,
+\]
+\[
+v_k=dv_{k-1}+(1-d)\lambda^2x_k^2,
+\]
+\[
+x_{k+1}=x_k-\eta m_k/\sqrt{v_k}.
+\]
+For every \(b,d\in[0,1)\), put
+\[
+c=\frac{1-b}{1+b},\qquad a=\eta c/2.
+\]
+Initialise
+\[
+x_0=a,\qquad m_{-1}=-c\lambda a,\qquad v_{-1}=\lambda^2a^2.
+\]
+Then
+\[
+x_k=(-1)^ka,\qquad m_k=c\lambda x_k,\qquad v_k=\lambda^2a^2,
+\]
+and
+\[
+\boxed{
+\eta S=\frac{\eta\lambda}{\sqrt v}
+=\frac{2(1+b)}{1-b}.
+}
+\]
+
+**Proof.** The momentum identity follows as for sign-EMA; the squared gradient is constant, fixing \(v\). The update magnitude is \(\eta c=2a\), so it flips \(x\). ∎
+
+Here the Hessian is constant and every third derivative vanishes. The edge relation is generated by the adaptive denominator.
+
+### Theorem 6.6 — The same Adam sharpness ratio can have opposite stability
+
+**Proved.** For the cycles above, fix \(b=1/4\). The cycle is linearly stable at \(d=0\), but linearly unstable at \(d=1/2\), although both have \(\eta S=10/3\).
+
+**Proof.** Normalise the pre-update state by
+\[
+(X,M,V)=\left(x/a,\ m_{\mathrm{old}}/(\lambda a),\
+v_{\mathrm{old}}/(\lambda^2a^2)\right).
+\]
+At the positive cycle point, the one-step Jacobian is
+\[
+J_+=
+\begin{pmatrix}
+1-2b-2d&-2b/c&d\\
+1-b&b&0\\
+2(1-d)&0&d
+\end{pmatrix}.
+\]
+Let \(R=\operatorname{diag}(-1,-1,1)\). Symmetry gives the two-step Jacobian \((RJ_+)^2\). Direct determinant expansion gives
+\[
+\det(zI-RJ_+)
+=
+z^3+(1-b-3d)z^2+(3b-bd+d)z-bd.
+\]
+
+For \(b=1/4,d=0\), this is
+\[
+z(z^2+\tfrac34z+\tfrac34).
+\]
+The nonzero roots have modulus \(\sqrt3/2<1\).
+
+For \(b=1/4,d=1/2\), it is
+\[
+p(z)=z^3-\tfrac34z^2+\tfrac98z-\tfrac18.
+\]
+Since
+\[
+p'(z)=3(z-\tfrac14)^2+\tfrac{15}{16}>0,
+\]
+there is one real root \(r\). The values \(p(0)<0<p(1/8)\) show \(0<r<1/8\). The conjugate pair has squared modulus
+\[
+\frac1{8r}>1
+\]
+because the product of the three roots is \(1/8\). Squaring the eigenvalues preserves the stable/unstable distinction. ∎
+
+This counterexample concerns the autonomous, warm-started map; bias correction introduces additional time dependence. It establishes that frozen preconditioned sharpness is not a complete stability statistic for Adam’s augmented state.
+
+---
+
+## 7. A certificate that actually transfers an optimal exponent
+
+### Theorem 7 — Uniform-risk transfer
+
+**Proved.** Suppose a benchmark optimum is
+\[
+\eta_0(K)=AK^{-\alpha}.
+\]
+Assume the true terminal risk can be written, throughout a domain containing its minimiser,
+\[
+R_K(\eta_0z)
+=
+c_K+a_K\Psi(z)+e_K(z),
+\qquad a_K>0,
+\]
+with
+\[
+|e_K(z)|\le a_K\epsilon_K
+\]
+uniformly, and
+\[
+\Psi(z)-\Psi(1)\ge m(\log z)^2,
+\qquad m>0.
+\]
+Then every minimiser satisfies
+\[
+\boxed{
+\left|\log\frac{\eta^*(K)}{\eta_0(K)}\right|
+\le\sqrt{\frac{2\epsilon_K}{m}}.
+}
+\tag{7.1}
+\]
+
+**Proof.** Optimality relative to \(z=1\) gives
+\[
+a_K[\Psi(z^*)-\Psi(1)]
+\le e_K(1)-e_K(z^*)\le2a_K\epsilon_K.
+\]
+Apply the margin assumption. ∎
+
+If \(\epsilon_K\) is uniformly bounded, this proves
+\[
+\eta^*(K)=\Theta(K^{-\alpha}).
+\]
+If \(\epsilon_K\to0\), it proves the stronger equivalence
+\[
+\eta^*(K)/\eta_0(K)\to1.
+\]
+
+For two durations, setting \(d_i=\sqrt{2\epsilon_{K_i}/m}\) gives the explicit slope bound
+\[
+\boxed{
+|\gamma_{\mathrm{eff}}-\alpha|
+\le\frac{d_1+d_2}{\log(K_2/K_1)}.
+}
+\tag{7.2}
+\]
+
+For example, if both optima are certified within a factor \(1.1\) of the benchmark, then over a factor-\(16\) duration interval,
+\[
+|\gamma_{\mathrm{eff}}-\alpha|
+\le\frac{2\log1.1}{\log16}\approx0.0688.
+\]
+That certificate would exclude \(0.36\) as an approximation error around \(0.5\).
+
+A concrete margin is \(\Psi(z)=z+z^{-1}\): writing \(u=\log z\),
+\[
+\Psi(z)-\Psi(1)=2(\cosh u-1)\ge u^2.
+\]
+
+### What a small-model sharpness check can certify
+
+**Proved:** the following are different certificates.
+
+| Check | What it proves |
+|---|---|
+| Frozen quadratic \(r\le1/11\) | At most \(10\%\) error in stationary modal variance |
+| Explicit common Lyapunov inequality for the augmented update | Stability and a second-moment bound |
+| Uniform terminal-risk approximation plus a margin | Transfer of the optimal exponent |
+| A few measured small-model sharpness values | Those observations; extrapolation requires a stated assumption |
+
+A scalar sharpness ratio does not imply the third row.
+
+For instance, even deterministic scalar GD has
+\[
+(1-a)^K
+\]
+where its continuous approximation has \(e^{-aK}\). For \(0\le a\le\delta<1\),
+\[
+0\le-\log(1-a)-a
+\le\frac{a^2}{2(1-\delta)}.
+\]
+This follows by integrating \(t/(1-t)\) from zero to \(a\). Thus accumulated approximation error depends on \(Ka^2\), not just the largest step.
+
+### Lemma 7.1 — A rigorous augmented-state stability certificate
+
+**Proved.** Suppose \(Q\succ0\), \(0<\delta<1\), and every relevant transition satisfies
+\[
+A_k^\top QA_k\preceq(1-\delta)^2Q.
+\]
+Then
+\[
+\|A_{k-1}\cdots A_jz\|_Q
+\le(1-\delta)^{k-j}\|z\|_Q.
+\]
+If
+\[
+z_{k+1}=A_kz_k+w_k,
+\]
+with conditionally mean-zero noise and
+\(\mathbb E[\|w_k\|_Q^2\mid\mathcal F_k]\le v\), then
+\[
+\mathbb E\|z_k\|_Q^2
+\le
+(1-\delta)^{2k}\mathbb E\|z_0\|_Q^2
++\frac{v}{\delta(2-\delta)}.
+\]
+
+**Proof.** Iterate the deterministic inequality. For the stochastic bound, the conditional cross term vanishes; iterate the scalar second-moment recurrence and sum the geometric series. ∎
+
+This is a replacement for a scalar *stability* test. It still does not determine a loss-optimal exponent.
+
+---
+
+## 8. Momentum-memory clocks
+
+Edge pinning does not select an optimal memory clock.
+
+### Lemma 8 — Exact clock transformations
+
+**Proved.** For an EMA, the following transformations preserve the indicated exponential forgetting clock:
+
+| Clock preserved | Exact transfer |
+|---|---|
+| Optimizer steps | \(\beta'=\beta\) |
+| Samples processed | \(\beta'=\beta^{B'/B}\) |
+| Fraction of the run \(k/K\) | \(\beta'=\beta^{K/K'}\) |
+| Constant-step gradient-flow time \(k\eta\) | \(\beta'=\beta^{\eta'/\eta}\) |
+
+**Proof.** Write the retained weight as \(e^{-t/\tau}\), equate it to \(\beta^k\), and substitute the clock increment per step. ∎
+
+For a varying learning rate, preservation of gradient-flow time requires
+\[
+\beta_k=e^{-\eta_k/\tau},
+\]
+rather than a constant \(\beta\).
+
+At fixed \(D\), sample-clock and fractional-run preservation agree. When \(D\) changes, they differ.
+
+### Lemma 8.1 — Small edge ratio does not imply short effective memory
+
+**Proved.** Set \(\eta S=1\), \(\beta=1-h\), and let \(h\downarrow0\). Then
+\[
+r=\frac{h}{2(2-h)}\to0,
+\]
+but the heavy-ball roots are
+\[
+z_\pm=\beta\pm i\sqrt{\beta h},
+\qquad |z_\pm|=\sqrt\beta.
+\]
+With \(x_0=1,m_{-1}=0\),
+\[
+x_k=\beta^{k/2}\cos(k\phi),
+\qquad \phi=\arcsin\sqrt h.
+\]
+
+**Proof.** Substitute into the characteristic polynomial and initial conditions. ∎
+
+On a \(k\asymp h^{-1/2}\) clock this gives almost undamped oscillations. Thus \(r\to0\) alone cannot justify eliminating momentum.
+
+A useful additional separation parameter is
+\[
+\frac{\eta S}{1-\beta}.
+\]
+
+For an explicit frozen-mode bound: if \(a=\eta S\le h/8\), the slow root \(z_s=1-u\) satisfies
+\[
+a\le u\le2a,\qquad
+0\le u-a\le4a^2/h,
+\]
+and the fast root satisfies \(z_f\le1-3h/4\).
+
+**Proof.** Substituting \(z=1-u\) gives
+\[
+f(u)=u^2-h(1+a)u+ha.
+\]
+Its discriminant is positive; \(f(a)=\beta a^2\ge0\), while
+\(f(2a)\le-ha/2<0\). Hence \(a\le u\le2a\). The root equation gives
+\(u-a=u^2/h-au\le4a^2/h\). Finally,
+\[
+1-z_f=\frac{h-u}{1-u}\ge h-u\ge3h/4.
+\]
+∎
+
+### Lemma 8.2 — Finite-horizon EMA noise clock
+
+**Proved.** For a stationary EMA of independent noise of variance \(\sigma^2/B\),
+\[
+\operatorname{Var}\!\left(\sum_{k=1}^K m_k\right)
+=
+\frac{\sigma^2}{B}
+\left[
+K-\frac{2\beta(1-\beta^K)}{1-\beta^2}
+\right].
+\]
+Consequently,
+\[
+0\le
+1-\frac{\operatorname{Var}(\sum_{k=1}^Km_k)}
+{K\sigma^2/B}
+\le\frac1{K(1-\beta)}.
+\]
+
+**Proof.** The stationary covariance is
+\[
+\operatorname{Cov}(m_0,m_j)
+=
+\frac{(1-\beta)\sigma^2}{B(1+\beta)}\beta^{|j|}.
+\]
+Sum the diagonal terms and twice the off-diagonal terms in the variance of the sum, using the finite geometric-series identity. ∎
+
+Thus
+\[
+K(1-\beta)\ge1/\epsilon
+\]
+is an explicit sufficient condition for this integrated noise variance to have relative error at most \(\epsilon\) from its long-horizon value.
+
+### Applying the stipulated \(h\)-law
+
+Here interpret \(h=1-\beta\); if your \(h\) denotes a memory *length*, invert it before applying these formulas.
+
+**Proved algebraically.** If
+\[
+h=aK^{-g},
+\qquad
+\eta_{\mathrm{SDE}}=AK^{-(1+g)/2},
+\]
+and \(S\) is fixed, then
+\[
+r_{\mathrm{SDE}}
+=
+\frac{AaS}{2(2-aK^{-g})}K^{-(1+3g)/2},
+\]
+while
+\[
+\frac{\eta_{\mathrm{SDE}}S}{h}
+=
+\frac{AS}{a}K^{(g-1)/2},
+\qquad
+Kh=aK^{1-g}.
+\]
+
+For \(g<1\), these two extra memory-separation quantities behave favourably. For \(g\ge1\), small \(r\) can coexist with substantial or overwhelming memory transients. An augmented-state SDE theorem may cover such cases, but a short-memory reduction does not follow.
+
+At a heavy-ball edge,
+\[
+\eta S=b_\beta\asymp4/h.
+\]
+Combining this with the stipulated learning-rate law would require
+\[
+\boxed{
+S\asymp K^{(1+3g)/2}.
+}
+\]
+It is not an independent prescription for optimal \(\beta\).
+
+---
+
+## 9. Joint width–duration scaling
+
+### Lemma 9 — Use the curvature of the actual update metric
+
+**Proved.** For a locally fixed positive-definite update metric \(A_w\),
+\[
+\theta^+=\theta-\eta A_w\nabla L(\theta),
+\]
+the relevant linearised curvature is
+\[
+\boxed{
+S_{\mathrm{eff}}(w)
+=
+\lambda_{\max}(A_w^{1/2}HA_w^{1/2}).
+}
+\]
+
+**Proof.** Substitute \(\delta\theta=A_w^{1/2}z\) into the linearised update. Then
+\[
+z^+=(I-\eta A_w^{1/2}HA_w^{1/2})z.
+\]
+∎
+
+This metric must include parameter-wise learning-rate multipliers and frozen preconditioning. Raw Hessian width scaling can be a coordinate artefact.
+
+For example, \(L(x)=x^2/2\), reparameterised by \(\theta=w^a x\), has raw Hessian \(w^{-2a}\). The corresponding metric \(A_w=w^{2a}\) gives effective curvature one for every width.
+
+### Theorem 9.1 — Conditional joint boundary
+
+**Proved.** Suppose separately established scaling laws give
+\[
+\eta_{\mathrm{SDE}}(w,K)=A_0w^\alpha K^{-p},
+\]
+\[
+S_{\mathrm{eff}}(w,K)=S_0w^\sigma K^\rho,
+\]
+\[
+b(w,K)=b_0w^\nu K^\upsilon.
+\]
+Then
+\[
+\boxed{
+r(w,K)
+=
+\frac{A_0S_0}{b_0}
+w^{\alpha+\sigma-\nu}
+K^{-p+\rho-\upsilon}.
+}
+\tag{9.1}
+\]
+
+**Proof.** Substitute into \(r=\eta S_{\mathrm{eff}}/b\). ∎
+
+If, after incorporating the \(\mu P\) multipliers, \(S_{\mathrm{eff}}\) is uniformly bounded in width and the kernel is width-independent, the ceiling introduces no additional width exponent.
+
+**Proved limitation:** activation and feature-update scaling statements alone do not imply that spectral bound. Average quantities need not control a largest eigenvalue: the matrices
+\[
+H_w=\operatorname{diag}(w,1,\ldots,1)
+\]
+have bounded average eigenvalue but top eigenvalue \(w\).
+
+For example, if the relevant ratio is
+\[
+r(w,K)\asymp w^\sigma K^{-1/2},
+\qquad \sigma>0,
+\]
+then a uniform small-ratio limit requires
+\[
+\boxed{K\gg w^{2\sigma}.}
+\]
+Width and duration limits can therefore interact, and their order can matter.
+
+---
+
+## 10. Explicit counterexample: self-stabilisation is not a global learning-rate cap
+
+The following strengthens the logical objection to \(b_c/S\) as an externally imposed ceiling.
+
+### Theorem 10 — Arbitrarily large learning rates with attracting edge cycles
+
+**Proved.** There is one globally \(C^3\), nonnegative loss with the specified sharpness-reducing feedback that admits attracting edge cycles for every \(\eta\ge2\). It also admits bounded stochastic edge tubes for those learning rates with one fixed positive-definite noise covariance.
+
+Start on \(y>0\) with
+\[
+L(x,y)=\frac{x^2}{2y^{1/4}}+\frac{y^{7/4}}{56}.
+\]
+For \(\eta\ge2\), put
+\[
+Y=(\eta/2)^4.
+\]
+There is a two-cycle
+\[
+(Y/2,Y)\longleftrightarrow(-Y/2,Y).
+\]
+
+**Proof of the cycle and mechanism.** At \(x^2=Y^2/4\),
+\[
+\partial_yL
+=
+-\frac{x^2}{8Y^{5/4}}+\frac{Y^{3/4}}{32}=0,
+\]
+whereas
+\[
+x^+=x-\eta Y^{-1/4}x=-x.
+\]
+
+At the central point \((0,y)\), the Hessian eigenvalues are
+\[
+S(y)=y^{-1/4},
+\qquad
+\frac3{128}y^{-1/4}.
+\]
+Hence \(x\) is the top direction and \(\eta S(Y)=2\). The drift under \(F(y)=y^{7/4}/56\) decreases \(y\), increasing \(S\); the term \(x^2S'(y)/2\) pushes in the opposite direction.
+
+For attraction, normalise \(u=x/Y,z=y/Y\). The update is
+\[
+F(u,z)=
+\left(
+u-2uz^{-1/4},
+\quad
+z+\frac{u^2}{4z^{5/4}}-\frac{z^{3/4}}{16}
+\right),
+\]
+independent of \(\eta\). Its cycle points are \(p_\pm=(\pm1/2,1)\), with
+\[
+J_\pm=
+\begin{pmatrix}
+-1&\pm1/4\\
+\pm1/4&7/8
+\end{pmatrix}.
+\]
+At \(p_+\),
+\[
+M=D(F^2)(p_+)
+=
+\frac1{64}
+\begin{pmatrix}60&-30\\30&45\end{pmatrix}.
+\]
+For
+\[
+G=
+\begin{pmatrix}1&-1/4\\-1/4&1\end{pmatrix},
+\]
+direct multiplication gives
+\[
+M^\top GM=(15/16)^2G.
+\]
+
+An explicit attracting neighbourhood is
+\[
+\|w-p_+\|_G\le\delta,\qquad \delta=10^{-5}.
+\]
+On \(|u|\le1,\ 1/2\le z\le3/2\), differentiation gives
+\[
+\|DF\|_2\le5,
+\qquad
+\|DF(w)-DF(v)\|_2\le10\|w-v\|_2.
+\]
+For example, the nonzero second derivatives are bounded in magnitude by \(2,3,2,3,7\), which imply the stated Lipschitz constant.
+
+Within the displayed ball,
+\[
+\|D(F^2)(w)-M\|_2
+\le300\|w-p_+\|_2\le600\delta.
+\]
+Since \(G\) has eigenvalues \(3/4,5/4\),
+\[
+\|D(F^2)(w)-M\|_G
+<800\delta<1/32.
+\]
+Therefore \(F^2\) contracts this ball by at most \(31/32\) and maps it into itself. ∎
+
+**Proved — global extension.** Define
+\[
+R(y)=y+8[(1/2-y)_+]^4.
+\]
+It is \(C^3\), equals \(y\) for \(y\ge1/2\), and is at least \(1/4\). Indeed, its minimum on the other region is
+\[
+\frac12-\frac34\,32^{-1/3}\ge\frac14.
+\]
+Replacing \(y\) by \(R(y)\) in the loss gives the required globally defined nonnegative loss and preserves all the preceding cycles and neighbourhoods.
+
+**Proved — nonzero noise extension.** Let
+\[
+\xi_k=\frac{\sigma}{\sqrt2}(\varepsilon_{k,1},\varepsilon_{k,2}),
+\qquad \sigma=10^{-8},
+\]
+with independent Rademacher signs, and use gradient noise \(\xi_k/\sqrt B\). Then
+\[
+\Sigma=\frac{\sigma^2}{2}I
+\]
+is fixed and positive definite.
+
+In normalised coordinates, the step perturbation is
+\[
+e_k=\frac{\eta}{Y\sqrt B}\xi_k.
+\]
+For all \(\eta\ge2,B\ge1\),
+\[
+\|e_k\|_2\le2\sigma,\qquad \|e_k\|_G<3\sigma.
+\]
+Since \(\|DF\|_G<7\) on the relevant rectangle, the two-step perturbation has \(G\)-norm at most \(24\sigma\). But
+\[
+24\sigma<\delta/32.
+\]
+Hence, pathwise for every noise realisation,
+\[
+\|w_{2j}-p_+\|_G\le\delta,
+\qquad
+\|w_{2j+1}-p_-\|_G\le7\delta+3\sigma.
+\]
+These inequalities follow by induction from the \(31/32\) contraction.
+
+Writing \(R_0=7\delta+3\sigma\), the central sharpness obeys
+\[
+|\eta S(y)-2|
+\le\frac{12}{5}R_0<2\times10^{-4}.
+\]
+
+At the actual oscillating point, rather than its centre,
+\[
+\eta\lambda_{\max}(H)
+=
+\frac{17+\sqrt{241}}{16}
+\approx2.033
+\]
+on the noiseless cycle, and the noise tube changes this by less than \(1.5\times10^{-3}\).
+
+The initial neighbourhood depends on \(\eta\). This theorem does **not** assert that one common initialisation reaches every cycle, or that these learning rates are loss-optimal. It proves exactly what is needed here: **self-stabilisation and nonzero noise do not imply a universal scalar upper bound on \(\eta\)**.
+
+---
+
+## 11. What the transfer engine may ship
+
+The mathematically defensible interface is:
+
+| Available certificate | Rule the engine may return | Status |
+|---|---|---|
+| Your normalised-update SDE theorem **plus uniform optimality transfer assumptions** | \(\eta^*=A_sK^{-1/2}\), or \(A_sK^{-(1+g)/2}\) | **Proved, conditional** |
+| Unimodal benchmark risk plus a genuine external cap | \(\eta^*=\min(\eta_{\mathrm{SDE}},C)\) | **Proved, conditional** |
+| Frozen quadratic and known momentum realisation | Stability boundary and exact covariance/Lyapunov calculation | **Proved** |
+| Cubic closure with \(A,G,\sigma_{\mathrm{top}}^2\) and timescale separation | Equilibrium edge gap, equations (3.4)–(3.6) | **Proved for the closure; heuristic application** |
+| Certified residual-bias and endpoint-noise powers | Equation (5.2), including batch exponents | **Proved, conditional** |
+| Observed edge pinning alone | No derived optimal exponent | **Proved insufficiency** |
+| Small-model measurements extrapolated to other widths/durations | Explicitly stated extrapolation assumption | **Heuristic** |
+
+For the local SGD cubic closure, the extra scalar
+\[
+v_{\mathrm{req}}=
+-\frac{2\langle\nabla S,\nabla F\rangle}{\|\nabla S\|^2}
+\]
+is enough, together with directional noise and the frozen filter, to determine the proposed equilibrium balance. It is **not** enough to determine an optimal duration exponent.
+
+For Adam, the required information includes the preconditioner response and the fast-state joint law or an independently justified augmented-state closure. For a spectrum explanation, it includes the residual-weighted spectrum and the effective noise spectrum. No single universal replacement statistic determines all of these.
+
+**Numerical — your transformer result:** \(\gamma\approx0.36\) over \(1\mathrm{k}\)–\(16\mathrm{k}\) is compatible with a finite cap crossover and with the stated spectral model. It does not establish either explanation. The decisive evidence is the shape of the tuning curve across longer and nested duration ranges, stability and preconditioner dynamics along those optima, and the schedule-dependent predictions from an independently justified residual spectrum.
+
+The engine should retain the SDE exponent when its full certificate applies. At an observed edge without such a certificate, the correct output is an explicit missing assumption—not a newly inferred exponent.
