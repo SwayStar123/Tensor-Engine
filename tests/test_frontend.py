@@ -8924,3 +8924,34 @@ def test_coordinate_dropout_first_step_uses_unequal_source_extent():
     gradient = rule.backward(Stat(3.0, uses=source_uses, positions=5))[0]
     np.testing.assert_allclose(gradient.uses.within, expected_within)
     np.testing.assert_allclose(gradient.uses.across_matrix, 0.75 * source_uses.across_matrix)
+
+
+class _Hidden(nn.Module):
+    def __init__(self, width, batch, seq):
+        super().__init__()
+        self.inp = nn.Linear(8, width, bias=False)
+        self.hidden = nn.Linear(width, width, bias=False)
+        self.out = nn.Linear(width, 8, bias=False)
+        self.batch = batch
+        self.seq = seq
+
+    def forward(self, x):
+        return self.out(torch.relu(self.hidden(torch.relu(self.inp(x)))))
+
+
+@pytest.mark.parametrize(("batch", "seq", "rank"), [(2, 8, "one"), (8, 16, "full")])
+def test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses(batch, seq, rank):
+    """The example's batch x positions are the uses per step that cap a gradient's rank: HyperP's hidden matrix reads
+    rank one below the width (16 uses < 32) and full above it (128 uses), each equal to the same derivation with that
+    rank given."""
+    from tensor_engine.calculus import Assignment, Chain, Orthogonal
+    from tensor_engine.geometry import HYPERP
+    traced = trace(lambda width: _Hidden(width, batch, seq), lambda m: (torch.ones(m.batch, m.seq, 8),), (32, 64),
+                   {"x": "BTF"})
+    graph = traced.graph
+    hidden = graph.params["hidden.weight"]
+    assert HYPERP.transform_for(hidden, param_geometry(graph)["hidden.weight"]).rank == rank
+    given = Assignment([(applies, Chain(Orthogonal(rank=rank)) if update.name == "muon" else update, manifold)
+                        for applies, update, manifold in HYPERP.rules], "hyperp")
+    assert (parameterize(derive_for(graph, HYPERP), HYPERP)["hidden.weight"].lr
+            == parameterize(derive_for(graph, given), given)["hidden.weight"].lr)

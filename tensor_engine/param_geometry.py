@@ -344,12 +344,15 @@ class Share:
 UNRECORDED = Share(None, None)      # the share of a routed member whose route recorded no exposure
 
 
-def member_share(op) -> Share | None:
-    """A use's `Share` (None: not a routed member, e.g. a router's matrix, which spans the members)."""
-    if op.attrs.get("support_over") not in op.param.group_dims:
-        return None
+def op_share(op) -> Share:
+    """The `Share` a route's selection records on ``op`` (`UNRECORDED` without exposure)."""
     share = Share(op.attrs.get("exposure_scale"), op.attrs.get("exposure_constant"))
     return UNRECORDED if None in (share.scale, share.constant) else share
+
+
+def member_share(op) -> Share | None:
+    """A use's `Share` (None: not a routed member, e.g. a router's matrix, which spans the members)."""
+    return op_share(op) if op.attrs.get("support_over") in op.param.group_dims else None
 
 
 def use_terms(uses: Mono, base: int | None, routed: Share | None):

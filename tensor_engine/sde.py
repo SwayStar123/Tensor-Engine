@@ -196,7 +196,7 @@ class CertificateStatus(Choice):
 @dataclass(frozen=True)
 class TrainingScale:
     """Inputs for batch/duration scaling and its certificates."""
-    mean_gradient: Mono = Mono()
+    mean_gradient: Mono = Mono()   # A; `schedule` reads it at each parameter's own batch and tokens (exposure)
     token_noise: Mono = Mono()
     axis_ranges: tuple[tuple[str, float, float], ...] = ()
     regime_change: bool = False
