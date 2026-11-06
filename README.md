@@ -175,6 +175,20 @@ initialization, multipliers, numeric op constants, and parameter groups as stand
 `validate.conformance` performs the corresponding checks on a
 hand-built `Graph` and `GraphModel`.
 
+The Tensor Programs infinite-width limit is a second, independent reference: `limit_reference` trains the
+derivation's graph in the limit under its own rules and gives each tensor's verdict per step (`agreement`: agree, real,
+noise, unresolved or onset), the `real` disagreements, and in `out_of_reach` every op and trained parameter the limit
+has no rule for, or whose rules read an update rank its fixed batch does not realise (full-rank Muon:
+`derive_in_limit_regime` derives at the limit's counted rank), or the refusal its run raised:
+
+```python
+from tensor_engine import limit_reference
+
+reference = limit_reference(derive_for(graph, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 8}, lr=0.02,
+                            steps=1, robust=0, virtual=32, sample=128)
+assert reference.applicable and not reference.real
+```
+
 ### 3. Tune small, then transfer
 
 ```python

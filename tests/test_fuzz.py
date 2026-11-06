@@ -150,7 +150,7 @@ def test_summary_is_consistent_with_the_records(swept):
         assert all(f"  seed {seed}: " in text for seed in s["clusters"])
         assert all(f"  {key}: x{len(g['occurrences'])} in seeds" in text for key, g in s["mismatches"].items())
         assert "TP rows: " + ", ".join(f"{o}/{k} {n}" for (o, k), n in sorted(s["tp_rows"].items())) in text
-        assert s["tp_rows"] == Counter((t["optimizer"], row["kind"] or "agree") for r in records for t in r["tp"]
+        assert s["tp_rows"] == Counter((t["optimizer"], row["kind"]) for r in records for t in r["tp"]
                                        for row in t.get("rows", []))
         assert s["tp_status"] == Counter((t["optimizer"], t["status"]) for r in records for t in r["tp"])
         assert s["tp_no_width"] == {}

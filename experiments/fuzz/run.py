@@ -26,11 +26,13 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from tensor_engine import SGD, derive_in_limit_regime, limit_reference
 from tensor_engine.primitives import KINDS
+from tensor_engine.tp.reference import kind_of
 
-from . import gate, tp_check
-from .graphs import (OPTIMIZERS, SWEEP_OPTIMIZERS, Recipe, axes, build, check, failure, measure_kwargs, random_recipe,
-                     refusal_family)
+from . import gate
+from .graphs import (INIT_INDEPENDENT_OF, OPTIMIZERS, SWEEP_OPTIMIZERS, Recipe, axes, build, check, failure,
+                     measure_kwargs, random_recipe, refusal_family)
 from .shrink import describe, shrink_recipe
 
 # The ratios of the gate's calibrated operating point (`gate.case_runs`' default ones, `gate.extended`)
@@ -119,21 +121,26 @@ def _time_cap(seconds: int):
 
 
 def tp_entry(recipe: Recipe, graph, optimizer, kinds: dict) -> dict:
-    """`tp_check.limit_rows` at cheap settings, or why it was skipped or failed."""
+    """`limit_reference` at cheap settings on the graph derived in the limit's regime, or why it was skipped or
+    failed."""
     mk = measure_kwargs(recipe)
     try:
         with _time_cap(TP_SECONDS):
-            result = tp_check.limit_rows(graph, optimizer, mk["base"], base_depth=mk["base_depth"], **TP_SETTINGS)
+            derivation, counted = derive_in_limit_regime(graph, optimizer, mk["base"], mk["base_depth"],
+                                                         init_independent_of=INIT_INDEPENDENT_OF)
+            result = limit_reference(derivation, counted, mk["base"], base_depth=mk["base_depth"],
+                                     lr=0.5 if optimizer is SGD else 0.02, **TP_SETTINGS)
     except _Overtime:
         return {"optimizer": optimizer.name, "status": "skipped", "reason": f"over the {TP_SECONDS} s cost cap"}
-    except Exception as e:      # the adapter or the limit failing outside its declared refusals: rejected or crashed
+    except Exception as e:      # the limit failing outside its declared refusals: rejected or crashed
         return {"optimizer": optimizer.name, **failure_record(e)}
     if not result.applicable:
-        return {"optimizer": optimizer.name, "status": "not_applicable", "reason": result.reason[:2000],
-                "triage": result.triage, "error_type": result.error_type, "where": result.where}
+        return {"optimizer": optimizer.name, "status": "not_applicable",
+                "reason": "; ".join(g.reason for g in result.out_of_reach)[:2000],
+                "out_of_reach": [asdict(g) for g in result.out_of_reach]}
     rows = [{"quantity": r.quantity, "name": r.name, "step": r.step, "op_kind": kinds.get(r.name),
              "engine": None if r.engine is None else str(r.engine), "tp": None if r.tp is None else str(r.tp),
-             "kind": tp_check.kind_of(r), "verdict": r.verdict[:300]} for r in result.rows]
+             "kind": kind_of(r), "verdict": r.verdict[:300]} for r in result.rows]
     return {"optimizer": optimizer.name, "status": "ran", "rows": rows}
 
 
@@ -404,7 +411,7 @@ def _tp_match(record: dict, optimizer: str, v: gate.Verdict) -> str:
     row = next((r for r in entry["rows"] if (r["quantity"], r["name"], r["step"]) == _tp_key(v)), None)
     if row is None:
         return "no TP row for {} {} step {}".format(*_tp_key(v))
-    return f"TP {row['tp']} engine {row['engine']}: {row['kind'] or 'agree'}"
+    return f"TP {row['tp']} engine {row['engine']}: {row['kind']}"
 
 
 def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -> dict:
@@ -452,7 +459,7 @@ def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -
                                         "half_width": v.half_width, "reason": v.reason, "tp": tp})
     mismatches = {k: {"occurrences": g, "shrunk": shrunk.get(json.dumps(["mismatch", *k]))} for k, g in groups.items()}
     tp_status = Counter((t["optimizer"], t["status"]) for r in records for t in r["tp"])
-    tp_rows = Counter((t["optimizer"], row["kind"] or "agree") for r in records for t in r["tp"]
+    tp_rows = Counter((t["optimizer"], row["kind"]) for r in records for t in r["tp"]
                       for row in t.get("rows", []))
     tp_no_width = Counter(o["optimizer"] for r in records if "width" not in r["axes"]
                           for o in r["outcomes"] if o["status"] == "derived")
