@@ -49,7 +49,7 @@ theorem act_sigmoid_forward_identity_holds : act_sigmoid_forward_identity := by
     nlinarith
 
 theorem act_hardsigmoid_forward_identity_holds : act_hardsigmoid_forward_identity := by
-  refine ⟨by norm_num [Ops.hardSigmoid], fun v => ?_⟩
+  refine ⟨hardSigmoid_bounds, by norm_num [Ops.hardSigmoid], fun v => ?_⟩
   set μ := gaussianReal 0 v with hμ
   have hs : Integrable (fun z : ℝ => (Ops.hardSigmoid z) ^ 2) μ := by
     refine (integrable_const (μ := μ) (1 : ℝ)).mono' (measurable_hardSigmoid.pow_const 2).aestronglyMeasurable
@@ -94,25 +94,6 @@ theorem act_relu_forward_scaling_holds : act_relu_forward_scaling := by
   congr 2; ring
 
 /-! ### Backward maps of the activations -/
-
-theorem act_backward_adjoint_identity_holds : act_backward_adjoint_identity := by
-  intro n dy x v
-  refine ⟨?_, ?_, ?_, Gelu.backward_adjoint n dy x v, ?_⟩
-  · have := hasDerivAt_pairing dy x v Real.tanh (fun y => 1 - Real.tanh y ^ 2) hasDerivAt_tanh'
-    simp only [tanhAct_real, tanhVjp_real]
-    refine this.congr_deriv (Finset.sum_congr rfl fun i _ => by ring)
-  · have := hasDerivAt_pairing dy x v Real.sigmoid (fun y => Real.sigmoid y * (1 - Real.sigmoid y))
-      Real.hasDerivAt_sigmoid
-    simp only [sigmoid_real, sigmoidVjp_real]
-    refine this.congr_deriv (Finset.sum_congr rfl fun i _ => by ring)
-  · have := hasDerivAt_pairing dy x v (fun y => y * Real.sigmoid y)
-      (fun y => 1 * Real.sigmoid y + y * (Real.sigmoid y * (1 - Real.sigmoid y)))
-      fun y => (hasDerivAt_id' y).mul (Real.hasDerivAt_sigmoid y)
-    simp only [silu_real, siluVjp_real]
-    refine this.congr_deriv (Finset.sum_congr rfl fun i _ => by ring)
-  · intro hx
-    simp only [relu_real]
-    exact HasDerivAt.fun_sum (u := Finset.univ) fun i _ => hasDerivAt_relu_term (dy i) (x i) (v i) (hx i)
 
 theorem act_backward_scaling_holds : act_backward_scaling := by
   intro N γ hN
@@ -174,15 +155,11 @@ private lemma geluTanh_deriv_abs_le (y : ℝ) :
       linarith
     _ = 7 / 4 := by norm_num
 
-/-- tanh-approximated GELU is 7/4-Lipschitz (`geluTanh_deriv_abs_le`). -/
-private lemma geluTanh_lipschitz (a b : ℝ) : |Ops.geluTanh a - Ops.geluTanh b| ≤ 7 / 4 * |a - b| := by
-  simp only [geluTanh_real]
+/-- The tanh-approximated GELU's derivative is its executed backward at dy = 1. -/
+private lemma geluTanh_hasDerivAt (y : ℝ) : HasDerivAt (fun y : ℝ => Ops.geluTanh y) (Ops.geluTanhVjp 1 y) y := by
+  simp only [geluTanh_real, geluTanhVjp_real, one_mul]
   set c : ℝ := 7978845608028654 / 10000000000000000 with hc
   set k : ℝ := 44715 / 1000000 with hk
-  refine abs_sub_le_of_deriv (f := fun y => y / 2 * (1 + Real.tanh (c * (y + k * (y * y * y)))))
-    (f' := fun y => (1 + Real.tanh (c * (y + k * (y * y * y)))) / 2 +
-      y / 2 * ((1 - Real.tanh (c * (y + k * (y * y * y))) ^ 2) * (c * (1 + k * (3 * y ^ 2))))) (fun y => ?_)
-    (fun y => geluTanh_deriv_abs_le y) a b
   have hin : HasDerivAt (fun y : ℝ => c * (y + k * (y * y * y))) (c * (1 + k * (3 * y ^ 2))) y := by
     have h3 : HasDerivAt (fun y : ℝ => y * y * y) (3 * y ^ 2) y := by
       convert hasDerivAt_pow 3 y using 1
@@ -193,6 +170,133 @@ private lemma geluTanh_lipschitz (a b : ℝ) : |Ops.geluTanh a - Ops.geluTanh b|
   refine this.congr_deriv ?_
   simp only [Function.comp_def]
   ring
+
+/-- tanh-approximated GELU is 7/4-Lipschitz (`geluTanh_deriv_abs_le`). -/
+private lemma geluTanh_lipschitz (a b : ℝ) : |Ops.geluTanh a - Ops.geluTanh b| ≤ 7 / 4 * |a - b| :=
+  abs_sub_le_of_deriv (f := fun y => Ops.geluTanh y) (f' := fun y => Ops.geluTanhVjp 1 y) geluTanh_hasDerivAt
+    (fun y => by rw [geluTanhVjp_real, one_mul]; exact geluTanh_deriv_abs_le y) a b
+
+/-- dy φ has derivative w at x when φ agrees near x with a g of derivative g' and w = dy g'. -/
+private lemma hasDerivAt_scaled {φ g : ℝ → ℝ} {dy x g' w : ℝ} (hg : HasDerivAt g g' x) (he : φ =ᶠ[nhds x] g)
+    (hw : w = dy * g') : HasDerivAt (fun y => dy * φ y) w x :=
+  hw ▸ (hg.congr_of_eventuallyEq he).const_mul dy
+
+/-- Directional derivative of `t ↦ Σ_i dy_i φ(x_i + t v_i)` at 0 from the derivative w_i of dy_i φ at each x_i. -/
+private lemma hasDerivAt_pairing_of {n : ℕ} (dy x v w : Fin n → ℝ) (φ : ℝ → ℝ)
+    (h : ∀ i, HasDerivAt (fun y => dy i * φ y) (w i) (x i)) :
+    HasDerivAt (fun t : ℝ => ∑ i, dy i * φ (x i + t * v i)) (∑ i, w i * v i) 0 := by
+  refine HasDerivAt.fun_sum (u := Finset.univ) fun i _ => ?_
+  have hin : HasDerivAt (fun t : ℝ => x i + t * v i) (v i) 0 := by
+    simpa using ((hasDerivAt_id (0 : ℝ)).mul_const (v i)).const_add (x i)
+  have hi : HasDerivAt (fun y => dy i * φ y) (w i) (x i + 0 * v i) := by simpa using h i
+  exact HasDerivAt.comp (h₂ := fun y => dy i * φ y) (0 : ℝ) hi hin
+
+/-- ReLU6 off its kinks 0 and 6: the executed backward is the derivative. -/
+private lemma relu6_hasDerivAt (dy x : ℝ) (h : x ≠ 0 ∧ x ≠ 6) :
+    HasDerivAt (fun y => dy * Ops.relu6 y) (Ops.relu6Vjp dy x) x := by
+  rw [relu6Vjp_real]
+  rcases lt_or_gt_of_ne h.1 with h1 | h1
+  · refine hasDerivAt_scaled (hasDerivAt_const x (0 : ℝ)) ?_
+      (by rw [ite_eq_right fun hc => absurd hc.1 (not_lt.2 h1.le)]; ring)
+    filter_upwards [eventually_lt_nhds h1] with y hy
+    rw [relu6_real, max_eq_right hy.le, min_eq_left (by norm_num)]
+  rcases lt_or_gt_of_ne h.2 with h2 | h2
+  · refine hasDerivAt_scaled (hasDerivAt_id' x) ?_ (by rw [ite_eq_left ⟨h1, h2⟩]; ring)
+    filter_upwards [Ioo_mem_nhds h1 h2] with y hy
+    rw [relu6_real, max_eq_left hy.1.le, min_eq_left hy.2.le]
+  · refine hasDerivAt_scaled (hasDerivAt_const x (6 : ℝ)) ?_
+      (by rw [ite_eq_right fun hc => absurd hc.2 (not_lt.2 h2.le)]; ring)
+    filter_upwards [eventually_gt_nhds h2] with y hy
+    rw [relu6_real, max_eq_left (by linarith), min_eq_right hy.le]
+
+/-- Hard-sigmoid off its kinks ±3: the derivative is 67108864 / 67108866 times the executed backward (ATen's float32
+    slope fl32(1/6) = 11184811 / 2^26 = (1 + 2^-25) / 6). -/
+private lemma hardSigmoid_hasDerivAt (dy x : ℝ) (h : x ≠ -3 ∧ x ≠ 3) :
+    HasDerivAt (fun y => dy * Ops.hardSigmoid y) (67108864 / 67108866 * Ops.hardSigmoidVjp dy x) x := by
+  rw [hardSigmoidVjp_real]
+  rcases lt_or_gt_of_ne h.1 with h1 | h1
+  · refine hasDerivAt_scaled (hasDerivAt_const x (0 : ℝ)) ?_
+      (by rw [ite_eq_right fun hc => absurd hc.1 (not_lt.2 h1.le)]; ring)
+    filter_upwards [eventually_lt_nhds h1] with y hy
+    rw [hardSigmoid_real, max_eq_right (by linarith), min_eq_left zero_le_one]
+  rcases lt_or_gt_of_ne h.2 with h2 | h2
+  · refine hasDerivAt_scaled (((hasDerivAt_id' x).div_const 6).add_const (1 / 2)) ?_
+      (by rw [ite_eq_left ⟨h1, h2⟩]; ring)
+    filter_upwards [Ioo_mem_nhds h1 h2] with y hy
+    rw [hardSigmoid_real, max_eq_left (by linarith [hy.1]), min_eq_left (by linarith [hy.2])]
+  · refine hasDerivAt_scaled (hasDerivAt_const x (1 : ℝ)) ?_
+      (by rw [ite_eq_right fun hc => absurd hc.2 (not_lt.2 h2.le)]; ring)
+    filter_upwards [eventually_gt_nhds h2] with y hy
+    rw [hardSigmoid_real, max_eq_left (by linarith), min_eq_right (by linarith)]
+
+/-- Hardswish off its kinks ±3: the executed backward is the derivative. -/
+private lemma hardswish_hasDerivAt (dy x : ℝ) (h : x ≠ -3 ∧ x ≠ 3) :
+    HasDerivAt (fun y => dy * Ops.hardswish y) (Ops.hardswishVjp dy x) x := by
+  rw [hardswishVjp_real]
+  rcases lt_or_gt_of_ne h.1 with h1 | h1
+  · refine hasDerivAt_scaled (hasDerivAt_const x (0 : ℝ)) ?_ (by rw [ite_eq_left h1.le]; ring)
+    filter_upwards [eventually_lt_nhds h1] with y hy
+    rw [hardswish_real, max_eq_right (by linarith), min_eq_left (by norm_num)]
+    ring
+  rcases lt_or_gt_of_ne h.2 with h2 | h2
+  · refine hasDerivAt_scaled (g := fun y => y * (y + 3) / 6)
+      (((hasDerivAt_id' x).mul ((hasDerivAt_id' x).add_const 3)).div_const 6) ?_
+      (by rw [ite_eq_right (not_le.2 h1), ite_eq_left h2]; ring)
+    filter_upwards [Ioo_mem_nhds h1 h2] with y hy
+    rw [hardswish_real, max_eq_left (by linarith [hy.1]), min_eq_left (by linarith [hy.2])]
+  · refine hasDerivAt_scaled (hasDerivAt_id' x) ?_ (by rw [ite_eq_right (by linarith), ite_eq_right (not_lt.2 h2.le)]; ring)
+    filter_upwards [eventually_gt_nhds h2] with y hy
+    rw [hardswish_real, max_eq_left (by linarith), min_eq_right (by linarith)]
+    ring
+
+/-- The decay gate off its float32 cap: the executed backward is the derivative. -/
+private lemma boundedDecay_hasDerivAt (dy x : ℝ) (h : Real.exp (-5 * Ops.sigmoid x) ≠ 1 - 1 / 16777216) :
+    HasDerivAt (fun y => dy * Ops.boundedDecay y) (Ops.boundedDecayVjp dy x) x := by
+  have hd : HasDerivAt (fun y => Real.exp (-5 * Ops.sigmoid y))
+      (Real.exp (-5 * Ops.sigmoid x) * (-5 * (Ops.sigmoid x * (1 - Ops.sigmoid x)))) x := by
+    simp only [sigmoid_real]
+    exact ((Real.hasDerivAt_sigmoid x).const_mul (-5)).exp.congr_deriv (by ring)
+  rw [boundedDecayVjp_real]
+  rcases lt_or_gt_of_ne h with h1 | h1
+  · refine hasDerivAt_scaled hd ?_ (by rw [ite_eq_left h1]; ring)
+    filter_upwards [hd.continuousAt.eventually_lt continuousAt_const h1] with y hy
+    rw [boundedDecay_real, min_eq_left hy.le]
+  · refine hasDerivAt_scaled (hasDerivAt_const x (1 - 1 / 16777216 : ℝ)) ?_
+      (by rw [ite_eq_right (not_lt.2 h1.le), ite_eq_left h1]; ring)
+    filter_upwards [continuousAt_const.eventually_lt hd.continuousAt h1] with y hy
+    rw [boundedDecay_real, min_eq_right hy.le]
+
+theorem act_backward_adjoint_identity_holds : act_backward_adjoint_identity := by
+  intro n dy x v
+  refine ⟨?_, ?_, ?_, Gelu.backward_adjoint n dy x v, ?_, ?_, ?_, ?_, fun hx => ?_, fun hx => ?_, fun hx => ?_,
+    fun hx => ?_⟩
+  · have := hasDerivAt_pairing dy x v Real.tanh (fun y => 1 - Real.tanh y ^ 2) hasDerivAt_tanh'
+    simp only [tanhAct_real, tanhVjp_real]
+    refine this.congr_deriv (Finset.sum_congr rfl fun i _ => by ring)
+  · have := hasDerivAt_pairing dy x v Real.sigmoid (fun y => Real.sigmoid y * (1 - Real.sigmoid y))
+      Real.hasDerivAt_sigmoid
+    simp only [sigmoid_real, sigmoidVjp_real]
+    refine this.congr_deriv (Finset.sum_congr rfl fun i _ => by ring)
+  · have := hasDerivAt_pairing dy x v (fun y => y * Real.sigmoid y)
+      (fun y => 1 * Real.sigmoid y + y * (Real.sigmoid y * (1 - Real.sigmoid y)))
+      fun y => (hasDerivAt_id' y).mul (Real.hasDerivAt_sigmoid y)
+    simp only [silu_real, siluVjp_real]
+    refine this.congr_deriv (Finset.sum_congr rfl fun i _ => by ring)
+  · intro hx
+    simp only [relu_real]
+    exact HasDerivAt.fun_sum (u := Finset.univ) fun i _ => hasDerivAt_relu_term (dy i) (x i) (v i) (hx i)
+  · exact hasDerivAt_pairing_of dy x v _ id fun i =>
+      hasDerivAt_scaled (hasDerivAt_id' (x i)) Filter.EventuallyEq.rfl (by simp)
+  · exact hasDerivAt_pairing_of dy x v _ Real.sin fun i =>
+      hasDerivAt_scaled (Real.hasDerivAt_sin (x i)) Filter.EventuallyEq.rfl (sinVjp_real _ _)
+  · exact hasDerivAt_pairing_of dy x v _ Ops.geluTanh fun i =>
+      hasDerivAt_scaled (geluTanh_hasDerivAt (x i)) Filter.EventuallyEq.rfl
+        (by rw [geluTanhVjp_real, geluTanhVjp_real]; ring)
+  · exact hasDerivAt_pairing_of dy x v _ Ops.relu6 fun i => relu6_hasDerivAt (dy i) (x i) (hx i)
+  · exact hasDerivAt_pairing_of dy x v _ Ops.hardswish fun i => hardswish_hasDerivAt (dy i) (x i) (hx i)
+  · exact hasDerivAt_pairing_of dy x v (fun i => 67108864 / 67108866 * Ops.hardSigmoidVjp (dy i) (x i))
+      Ops.hardSigmoid fun i => hardSigmoid_hasDerivAt (dy i) (x i) (hx i)
+  · exact hasDerivAt_pairing_of dy x v _ Ops.boundedDecay fun i => boundedDecay_hasDerivAt (dy i) (x i) (hx i)
 
 /-- A backward map dy f with |f| <= c: |dy f| <= c |dy|. -/
 private lemma abs_mul_le_of_abs_le {dy f c : ℝ} (h : |f| ≤ c) : |dy * f| ≤ c * |dy| := by

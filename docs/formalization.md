@@ -2590,8 +2590,8 @@ collected queries and supplemental contexts) and executable protocol-consumption
 - the solver's symbolic (`Affine`) pass is not modelled in Lean: the symbolic affine branch of `Saturate`
   (`_LPContext.minimum`), its auxiliary variable, LP rows and disjunction, and `Flag("factor_unknown")` (dropout's
   derived-ratio requirement, never true in Lean) are Python-only, tested there, and outside `LangSound`;
-- soundness (`LangSound.lean`): executable `Saturate` is covered; `reads_sound` is instantiated for every activation,
-  identity rules and the linear op at init; the other ported rules are covered by per-op theorems (which run the
+- soundness (`LangSound.lean`): executable `Saturate` is covered; `reads_sound` is instantiated for every activation
+  (its claim's reading a hypothesis), identity rules and the linear op at init; the other ported rules are covered by per-op theorems (which run the
   generated rules) only where one exists (`grep '"<kind>"\|Gen.<kind>' formal/TensorEngine/Proofs`). Open, no per-op
   soundness theorem: `depth_read`, `pool`, `sink_softmax`, `depth_push`, `sinkhorn`, `route`, `delta_rule`,
   `hyper_residual`, and every kind ported after (`mix`, `feature_reduce`, `unfold`, `zero`, `feature_softmax`;
