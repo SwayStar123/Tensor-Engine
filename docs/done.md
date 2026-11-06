@@ -1,4 +1,8 @@
 # Done
+- **Engine speed (task 89, 2026-11-06).** Byte-identical results. The solver evaluates each solution once per
+  `rule_memo` scope, and one-shot LPs share a per-thread `Highs`. The memo restarts at a key bound, which stopped
+  DeepSeek SP's unbounded memory growth (now 5.1 GB peak, 61 min). Fast tier 28:06 → 23:21 on the same box. Rule
+  closures, case-split model reuse and superset pruning were measured at ≤ 1 % or never firing, and not merged.
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
   hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
   the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations

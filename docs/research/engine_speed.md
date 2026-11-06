@@ -27,8 +27,13 @@ inclusive (`parametric_explore` 19 %, `certified` 21 %), the desiderata split 17
   test call sites could share via `tests.cached.copied` (~515 CPU-s).
 - The rulecheck corpus build (~900-1000 CPU-s) and `helper_only[contains]` (a witness search that can't succeed).
 - `test_tp_particle_level`: 5440 `LimitModel` runs of series bookkeeping; `_radial` nests one jvp per Taylor degree.
-- Files over 3 min: `test_lipschitz` and `test_conformance` (torch execution), `deepseek_v41_muon` (two replica
-  derivations), `test_claims_blocks` (`torch.randn` draws); `test_rule_findings_grid` near it (35 derivations).
+- Files over 3 min (task 89 full suite, summed test durations under `-n 4`, 25 files). Causes are inferred from
+  what each file runs, not profiled. Fuzzer: `fuzz_gate` 1535 s, `fuzz_clocks` 552, `fuzz` 538, `fuzz_optim` 380
+  (random graphs, each derived and executed). Torch execution: `conformance` 805, `lipschitz` 497,
+  `release_stage1` / `train` / `slurm` / `dryrun` 397 / 375 / 261 / 243, `rank_regime_measured` 370, `claims_blocks`
+  249, `fused_slices` 216, `community_model_corpus` 208. Replica derivations: `deepseek_v41_muon` 461, `v41_adam` 236,
+  `v4_muon` 229, `v4_dual_hyperp` 218, `kimi_k3` 234, `kimi_k3_muon` 194. Derivations: `rule_findings_grid` 440 (35),
+  `behaviour_dump` 313 (the golden), `routing` 261, and `frontend` / `frontend_reach` 248 / 199 (tracing).
 - `coord_check_axes`, `hdit_jupiter`, `damping_regime`: HDiT and replica derivation time (the items above).
 - `--changed-since` selects nearly every file for an engine edit (imports inside functions).
 - Harness: `_SharedCopies` detects changes one container level deep; the real `--shard` command line is run on one
@@ -36,8 +41,8 @@ inclusive (`parametric_explore` 19 %, `certified` 21 %), the desiderata split 17
 
 ## Engine speed (roadmap, 2026-11-05)
 
-From #115: compile rule trees to closures (~300–400 s), reuse one HiGHS model across the case split (~300–500 s), cut
-the re-sweeps. Task 52 follow-up: the rulecheck branch-coverage tests that failed in the combined fast tier were
+From #115: compile rule trees to closures, reuse one HiGHS model across the case split, cut the re-sweeps (task 89
+measured all three: see P0.12). Task 52 follow-up: the rulecheck branch-coverage tests that failed in the combined fast tier were
 diagnosed as corpus-build timeouts (> 900 s under load), not isolation; #87's once-per-session parallel corpus should
 fix them: confirm on a fast tier. Task 66's brief named the remaining targets as per-stage exact duals,
 `test_lipschitz` and tp jvp / vjp.
