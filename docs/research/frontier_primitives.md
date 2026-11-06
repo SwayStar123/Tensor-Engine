@@ -30,6 +30,8 @@ contraction queries.
 
 ## mHC
 
+- **p21 open.** Mixing-only gradients: deriving them needs bounds on the rows' Sinkhorn defect sensitivity
+  (C ρ^(K−1)) and the ε-defect constant. A near-identity mixer (p21 R2) needs its own rule.
 - **Grown-coherence measurement.** Run the finite-checked `experiments/mhc_grown_coherence.py` measurement over depth.
 - **Mixing near the identity.** When the depth-audit routing of parameter changes (`decorrelates=True` for
   `HyperResidual`, branch of the depth-audit lead) lands: a mixing initialised near the identity (Sinkhorn of
