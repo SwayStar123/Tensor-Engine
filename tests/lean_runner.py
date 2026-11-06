@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import re
 import shutil
 import struct
 import subprocess
@@ -124,6 +125,19 @@ def check(lean_out: list[torch.Tensor], refs: list[torch.Tensor], what: str, tol
         assert err <= tol, f"{what} case {i}: Lean and torch_ops differ by {err:.3e} (> {tol})"
         worst = max(worst, err)
     print(f"{what}: {len(refs)} cases, max relative difference {worst:.2e}")
+
+
+def primcheck_dispatch(source: str, function: str) -> dict[str, str]:
+    """Name -> the term each `| "<name>" => pure (<term>)` arm of ``function`` in `formal/PrimCheck/<source>`
+    evaluates (what a differential test compares with torch under that name), written entrywise as the claims state
+    it: `reluVjp dy x` -> `Ops.reluVjp (dy i) (x i)`, `id x` -> `id (x i)`."""
+    text = (FORMAL / "PrimCheck" / source).read_text(encoding="utf-8")
+    body = text.split(f"\ndef {function} ", 1)[1].split("\n\n", 1)[0]
+    out = {}
+    for name, term in re.findall(r'\| "(\w+)" => pure \((.+)\)$', body, re.M):
+        head, *args = term.split()
+        out[name] = " ".join([head if head == "id" else f"Ops.{head}", *(f"({a} i)" for a in args)])
+    return out
 
 
 def randn(g, *shape, scale=1.0):

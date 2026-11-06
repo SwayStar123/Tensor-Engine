@@ -42,7 +42,8 @@ theorem nodeHyp_residual {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d
 /-- A bounded activation (tanh, SiLU, GELU): claims.ACT_BOUNDED_FORWARD and claims.ACT_LIPSCHITZ, in the shape of
     `ReluClaims`. -/
 theorem nodeHyp_actBounded {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
-    {qy : ChangeQ} (hk : op.kind = "act") (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu")
+    {qy : ChangeQ} (hk : op.kind = "act")
+    (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨ op.fn = "relu6" ∨ op.fn = "hardswish")
     (hc : ReluClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) : NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
   obtain ⟨K, ⟨nx, nxc⟩, nyc, hF, hc⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.actBounded hk hf nx K hF) hng, DeltaHyp.act hk nxc K hc, nyc 0, nyc 1, nyc 2, nyc 3⟩
@@ -238,7 +239,7 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_up rfl
     | 16, _ =>
       exact nodeHyp_actBounded (op := (Deep.ops[16]'(by decide)).op) (ctx := (Deep.ops[16]'(by decide)).ctx)
-        (p := none) rfl (Or.inr (Or.inr rfl)) hact
+        (p := none) rfl (Or.inr (Or.inr (Or.inl rfl))) hact
     | 17, _ =>
       exact nodeHyp_linearInit (op := (Deep.ops[17]'(by decide)).op) (ctx := (Deep.ops[17]'(by decide)).ctx)
         rfl rfl rfl rfl rfl

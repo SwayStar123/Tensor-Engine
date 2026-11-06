@@ -11,10 +11,10 @@ from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Elementwise"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Elementwise.lean`; exact GELU:
-# `OpsReal/Gelu.lean`; tanh GELU: `Ops/GeluTanh.lean`)
+# `OpsReal/Gelu.lean`; tanh GELU: `Ops/GeluTanh.lean`; bounded_decay: `Ops/Gates.lean`)
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF",
                                  "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Elementwise",
-                                 "TensorEngine.OpsReal.Gelu", "TensorEngine.Ops.GeluTanh")
+                                 "TensorEngine.OpsReal.Gelu", "TensorEngine.Ops.GeluTanh", "TensorEngine.Ops.Gates")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- activations ---------------------------------------------------------------------------------------
@@ -74,18 +74,25 @@ ACT_GELU_EXACT = Claim(
 
 ACT_BOUNDED_FORWARD = Claim(
     name="act_bounded_forward",
-    used_by="rules.forward / rules.delta (act: tanh, silu, gelu; the BOUNDED_INPUT requirement that the input be O(1))",
-    statement=("tanh, SiLU and exact GELU as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x Phi(x), Phi the "
-               "standard normal CDF, `act_gelu_exact`). "
+    used_by=("rules.forward / rules.delta (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that "
+             "the input be O(1))"),
+    statement=("tanh, SiLU, exact GELU, ReLU6 and hardswish as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x "
+               "Phi(x), Phi the standard normal CDF, `act_gelu_exact`; `Ops.relu6` = min(max(x, 0), 6); "
+               "`Ops.hardswish` = x min(max(x + 3, 0), 6) / 6). "
                "Per entry, deterministic: |tanh z| <= |z|, |tanh z| <= 1, |tanh z| >= |z| / (1 + |z|); "
-               "|silu z| <= |z|, |silu z| >= |z| / (1 + exp|z|); |gelu z| <= |z|, |gelu z| >= |z| Phi(-|z|). "
+               "|silu z| <= |z|, |silu z| >= |z| / (1 + exp|z|); |gelu z| <= |z|, |gelu z| >= |z| Phi(-|z|); "
+               "|relu6 z| <= |z|, |relu6 z| <= 6; |hardswish z| <= |z|, |hardswish z| >= |z| (1/2 - |z| / 6). "
                "Hence for a vector with every entry "
                "bounded by R: ms(x) / (1 + R)^2 <= ms(tanh x) <= min(ms(x), 1), "
-               "ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x) and Phi(-R)^2 ms(x) <= ms(gelu x) <= ms(x) "
-               "(ms = mean square). So for an O(1)-bounded input "
-               "the output's scale is the input's up to constants (exponent x: the rule's [x]); for a large "
+               "ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x), Phi(-R)^2 ms(x) <= ms(gelu x) <= ms(x), "
+               "ms(relu6 x) <= ms(x) and ms(hardswish x) <= ms(x), with (1/2 - R/6)^2 ms(x) <= ms(hardswish x) "
+               "when R <= 3 (ms = mean square). relu6 has no deterministic lower bound (it is 0 on z <= 0, so an "
+               "all-negative input gives 0), nor has hardswish for R >= 3 (0 on z <= -3): for them the rule's [x] "
+               "is an upper bound only. So for an O(1)-bounded input "
+               "the output's scale is at most the input's (exponent x: the rule's [x]), up to constants both ways "
+               "for tanh, silu and gelu; for a large "
                "input tanh saturates at 1 (so [x] is only right for x <= 0, which is the BOUNDED_INPUT "
-               "requirement). The two-sided bound needs |x_i| <= R for every entry; a Gaussian input has "
+               "requirement). The two-sided bounds need |x_i| <= R for every entry; a Gaussian input has "
                "unbounded entries, which this claim does not cover (it needs a tail bound; for a Gaussian input "
                "see act_silu_lower / act_gelu_lower)."),
     terms=((("x", F(1)),),),
@@ -93,6 +100,8 @@ ACT_BOUNDED_FORWARD = Claim(
 (∀ z : ℝ, |Ops.tanhAct z| ≤ |z| ∧ |Ops.tanhAct z| ≤ 1 ∧ |z| / (1 + |z|) ≤ |Ops.tanhAct z|) ∧
   (∀ z : ℝ, |Ops.silu z| ≤ |z| ∧ |z| / (1 + Real.exp |z|) ≤ |Ops.silu z|) ∧
   (∀ z : ℝ, |Ops.gelu z| ≤ |z| ∧ |z| * cdf (gaussianReal 0 1) (-|z|) ≤ |Ops.gelu z|) ∧
+  (∀ z : ℝ, |Ops.relu6 z| ≤ |z| ∧ |Ops.relu6 z| ≤ 6) ∧
+  (∀ z : ℝ, |Ops.hardswish z| ≤ |z| ∧ |z| * (1 / 2 - |z| / 6) ≤ |Ops.hardswish z|) ∧
   ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
     Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ≤ Ops.meanSquare n x ∧
     Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ≤ 1 ∧
@@ -100,7 +109,10 @@ ACT_BOUNDED_FORWARD = Claim(
     Ops.meanSquare n (fun i => Ops.silu (x i)) ≤ Ops.meanSquare n x ∧
     Ops.meanSquare n x / (1 + Real.exp R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.silu (x i)) ∧
     Ops.meanSquare n (fun i => Ops.gelu (x i)) ≤ Ops.meanSquare n x ∧
-    cdf (gaussianReal 0 1) (-R) ^ 2 * Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.gelu (x i))
+    cdf (gaussianReal 0 1) (-R) ^ 2 * Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.gelu (x i)) ∧
+    Ops.meanSquare n (fun i => Ops.relu6 (x i)) ≤ Ops.meanSquare n x ∧
+    Ops.meanSquare n (fun i => Ops.hardswish (x i)) ≤ Ops.meanSquare n x ∧
+    (R ≤ 3 → (1 / 2 - R / 6) ^ 2 * Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.hardswish (x i)))
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N →
@@ -174,26 +186,50 @@ ACT_BACKWARD_ADJOINT = Claim(
 """,
 )
 
+# sup |vjp(1, x)| of each activation's executed backward (`activations.py` routes it to ACT_BACKWARD), one constant per
+# activation, "backward_<registry name>"; hardsigmoid's is ATen's float32 slope fl32(1/6) = 11184811 / 2^26 > 1/6
+ACT_BACKWARD_CONSTANTS = (
+    ("backward_identity", F(1)), ("backward_relu", F(1)), ("backward_relu6", F(1)),
+    ("backward_hardsigmoid", F(11184811, 2 ** 26)), ("backward_hardswish", F(3, 2)), ("backward_tanh", F(1)),
+    ("backward_gelu", F(5, 4)), ("backward_gelu_tanh", F(7, 4)), ("backward_silu", F(3, 2)),
+    ("backward_sigmoid", F(1, 4)), ("backward_sin", F(1)), ("backward_bounded_decay", F(5, 4)))
+
 ACT_BACKWARD = Claim(
     name="act_backward",
     used_by="rules.backward (act: gradient scale = the output gradient's)",
-    statement=("The backward maps of the activations as executed (`Ops.reluVjp`, `Ops.tanhVjp`, "
-               "`Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp`) multiply the incoming gradient entrywise by "
-               "act'(x_i), a number bounded independent of x: |act'| <= 1 (relu, tanh), <= 1/4 (sigmoid), <= 3/2 "
-               "(silu; the true supremum is about 1.1), <= 5/4 (exact gelu, gelu' = Phi + x phi with |x| phi(x) "
-               "<= 1/4; the true supremum is about 1.13, `act_gelu_exact`). Hence for every dy and x, "
-               "ms(vjp) <= c^2 ms(dy) with c = 1, 1, 1/4, 3/2, 5/4 respectively. Deterministic. The rule's gradient "
-               "exponent g is therefore an "
+    statement=("The backward maps of the activations as executed (torch autograd of `torch_ops.act`, checked by "
+               "tests/test_lean_differential_elementwise.py): identity's is dy itself (`id`); `Ops.reluVjp`, "
+               "`Ops.relu6Vjp`, `Ops.hardSigmoidVjp`, `Ops.hardswishVjp`, `Ops.tanhVjp`, `Ops.geluVjp`, "
+               "`Ops.geluTanhVjp`, `Ops.siluVjp`, `Ops.sigmoidVjp`, `Ops.sinVjp` and `Ops.boundedDecayVjp` multiply "
+               "the incoming gradient entrywise by a factor bounded independent of x (the derivative, or torch's "
+               "choice at a kink: 0 at relu's, relu6's and hardsigmoid's, one side at hardswish's, half at "
+               "bounded_decay's float32 cap): |factor| <= c with c the constants `backward_<activation>`: 1 "
+               "(identity, relu, relu6, tanh, sin), ATen's float32 slope fl32(1/6) (hardsigmoid), 3/2 (hardswish; "
+               "silu, whose true supremum is about 1.1), 5/4 (exact gelu, gelu' = Phi + x phi with |x| phi(x) "
+               "<= 1/4, `act_gelu_exact`; bounded_decay, 5 sigmoid' exp(-5 sigmoid) <= 5/4), 7/4 (gelu_tanh, "
+               "as in `act_lipschitz`; true supremum about 1.13), 1/4 (sigmoid). Hence for every dy and x, "
+               "ms(vjp) <= c^2 ms(dy). Deterministic. The rule's gradient exponent g is therefore an "
                "upper bound; it is attained when act' is O(1) on a non-vanishing fraction of the entries "
-               "(an O(1) input; for a saturated tanh / sigmoid the gradient is smaller)."),
+               "(an O(1) input; for a saturated tanh / sigmoid or a flat relu6 / hardsigmoid edge the gradient is "
+               "smaller)."),
     terms=((("g", F(1)),),),
+    constants=ACT_BACKWARD_CONSTANTS,
     lean_identity="""
 ∀ (n : ℕ) (dy x : Fin n → ℝ),
-  Ops.meanSquare n (fun i => Ops.reluVjp (dy i) (x i)) ≤ Ops.meanSquare n dy ∧
-  Ops.meanSquare n (fun i => Ops.tanhVjp (dy i) (x i)) ≤ Ops.meanSquare n dy ∧
-  Ops.meanSquare n (fun i => Ops.sigmoidVjp (dy i) (x i)) ≤ (1 / 4) ^ 2 * Ops.meanSquare n dy ∧
-  Ops.meanSquare n (fun i => Ops.siluVjp (dy i) (x i)) ≤ (3 / 2) ^ 2 * Ops.meanSquare n dy ∧
-  Ops.meanSquare n (fun i => Ops.geluVjp (dy i) (x i)) ≤ (5 / 4) ^ 2 * Ops.meanSquare n dy
+  Ops.meanSquare n (fun i => Ops.reluVjp (dy i) (x i)) ≤ {k_backward_relu} ^ 2 * Ops.meanSquare n dy ∧
+  Ops.meanSquare n (fun i => Ops.tanhVjp (dy i) (x i)) ≤ {k_backward_tanh} ^ 2 * Ops.meanSquare n dy ∧
+  Ops.meanSquare n (fun i => Ops.sigmoidVjp (dy i) (x i)) ≤ {k_backward_sigmoid} ^ 2 * Ops.meanSquare n dy ∧
+  Ops.meanSquare n (fun i => Ops.siluVjp (dy i) (x i)) ≤ {k_backward_silu} ^ 2 * Ops.meanSquare n dy ∧
+  Ops.meanSquare n (fun i => Ops.geluVjp (dy i) (x i)) ≤ {k_backward_gelu} ^ 2 * Ops.meanSquare n dy ∧
+  Ops.meanSquare n (fun i => id (dy i)) ≤ {k_backward_identity} ^ 2 * Ops.meanSquare n dy ∧
+  Ops.meanSquare n (fun i => Ops.relu6Vjp (dy i) (x i)) ≤ {k_backward_relu6} ^ 2 * Ops.meanSquare n dy ∧
+  Ops.meanSquare n (fun i => Ops.hardSigmoidVjp (dy i) (x i))
+    ≤ {k_backward_hardsigmoid} ^ 2 * Ops.meanSquare n dy ∧
+  Ops.meanSquare n (fun i => Ops.hardswishVjp (dy i) (x i)) ≤ {k_backward_hardswish} ^ 2 * Ops.meanSquare n dy ∧
+  Ops.meanSquare n (fun i => Ops.geluTanhVjp (dy i) (x i)) ≤ {k_backward_gelu_tanh} ^ 2 * Ops.meanSquare n dy ∧
+  Ops.meanSquare n (fun i => Ops.sinVjp (dy i) (x i)) ≤ {k_backward_sin} ^ 2 * Ops.meanSquare n dy ∧
+  Ops.meanSquare n (fun i => Ops.boundedDecayVjp (dy i) (x i))
+    ≤ {k_backward_bounded_decay} ^ 2 * Ops.meanSquare n dy
 """,
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N →
@@ -240,23 +276,23 @@ ACT_LIPSCHITZ = Claim(
     used_by=("rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the "
              "Lipschitz constant L that min_width gives mlp_init_rate)"),
     statement=("The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants "
-               "`lipschitz_<activation>` (identity, `Ops.relu`, `Ops.relu6`, `Ops.hardSigmoid`, hardswish = x "
-               "`Ops.hardSigmoid` x, `Ops.tanhAct`, `Ops.gelu`, `Ops.geluTanh`, `Ops.silu`, `Ops.sigmoid`, "
-               "`Ops.Scalar.sin`, and the decay gate min(exp(g_min `Ops.sigmoid`), 1 - gap) at the shipped "
-               "g_min = -5 and its float32 cap 1 - gap, gap = 2^-24: a min with a constant is 1-Lipschitz). "
+               "`lipschitz_<activation>` (identity, `Ops.relu`, `Ops.relu6`, `Ops.hardSigmoid`, `Ops.hardswish` "
+               "(ATen's x min(max(x + 3, 0), 6) / 6 = x `Ops.hardSigmoid` x), `Ops.tanhAct`, `Ops.gelu`, "
+               "`Ops.geluTanh`, `Ops.silu`, `Ops.sigmoid`, `Ops.Scalar.sin`, and `Ops.boundedDecay`, the decay gate "
+               "min(exp(-5 `Ops.sigmoid`), 1 - 2^-24) at the shipped g_min = -5 and its float32 cap: a min with a "
+               "constant is 1-Lipschitz). "
                "silu's, gelu's and gelu_tanh's are bounds on the true values 1.1, 1.13 and 1.13 (the first two "
                "as the derivative bounds of `act_backward`; gelu_tanh's is 1 + (3/2)(1/2), from "
                "|u| sech^2 u <= 1/2 for the tanh argument u). The constants proved here are these Lean ones; "
                "the engine's quantitative bound (`primitives.act`, `OpBound`) uses the smaller declared "
                "`Activation.lipschitz` (gelu, gelu_tanh, silu, bounded_decay), which are grid-checked "
-               "(tests/test_lipschitz.py), not proved. Hardswish is stated as x `Ops.hardSigmoid` x (there is no "
-               "`Ops.hardSwish`; its equality with torch's hardswish is not differentially tested). "
+               "(tests/test_lipschitz.py), not proved. "
                "Hence the change of an activation's output caused by a change d of its input obeys, for every "
                "x and d: ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the "
                "size of d (a large change saturates tanh / sigmoid and is smaller). The delta rule's [dx] is "
                "therefore an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries."),
     terms=((("dx", F(1)),),),
-    constants=ACT_LIPSCHITZ_CONSTANTS + (("decay_log_floor", F(-5)), ("decay_float32_gap", F(1, 2 ** 24))),
+    constants=ACT_LIPSCHITZ_CONSTANTS,
     lean_identity="""
 ∀ (n : ℕ) (x d : Fin n → ℝ),
   Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ≤ {k_lipschitz_relu} ^ 2 * Ops.meanSquare n d ∧
@@ -270,14 +306,13 @@ ACT_LIPSCHITZ = Claim(
   Ops.meanSquare n (fun i => Ops.relu6 (x i + d i) - Ops.relu6 (x i)) ≤ {k_lipschitz_relu6} ^ 2 * Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.hardSigmoid (x i + d i) - Ops.hardSigmoid (x i))
     ≤ {k_lipschitz_hardsigmoid} ^ 2 * Ops.meanSquare n d ∧
-  Ops.meanSquare n (fun i => (x i + d i) * Ops.hardSigmoid (x i + d i) - x i * Ops.hardSigmoid (x i))
+  Ops.meanSquare n (fun i => Ops.hardswish (x i + d i) - Ops.hardswish (x i))
     ≤ {k_lipschitz_hardswish} ^ 2 * Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.geluTanh (x i + d i) - Ops.geluTanh (x i))
     ≤ {k_lipschitz_gelu_tanh} ^ 2 * Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.Scalar.sin (x i + d i) - Ops.Scalar.sin (x i))
     ≤ {k_lipschitz_sin} ^ 2 * Ops.meanSquare n d ∧
-  Ops.meanSquare n (fun i => min (Real.exp ({k_decay_log_floor} * Ops.sigmoid (x i + d i))) (1 - {k_decay_float32_gap})
-      - min (Real.exp ({k_decay_log_floor} * Ops.sigmoid (x i))) (1 - {k_decay_float32_gap}))
+  Ops.meanSquare n (fun i => Ops.boundedDecay (x i + d i) - Ops.boundedDecay (x i))
     ≤ {k_lipschitz_bounded_decay} ^ 2 * Ops.meanSquare n d
 """,
     lean_scaling="""

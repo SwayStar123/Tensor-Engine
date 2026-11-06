@@ -1,12 +1,14 @@
 /- `primcheck_elementwise`: evaluates area Elementwise's executable ops (`TensorEngine/Ops/Elementwise.lean`) on Float,
    for `tests/test_lean_differential_elementwise.py`. Protocol: `PrimCheck/Parse.lean`. Ops (one case per line;
-   `fn` is one of relu tanh sigmoid silu gelu relu6 hardsigmoid (act also gelu_tanh hardswish sin softplus
-   sqrt_softplus bounded_decay); every vector has n entries, a matrix is row-major):
-     act            fn n x[n]                        -> y[n]            (relu / tanhAct / sigmoid / silu / gelu / geluTanh /
-                                                                         relu6 / hardSigmoid / x hardSigmoid / sin /
-                                                                         softplus / sqrtSoftplus / boundedDecay)
-     act_vjp        fn n dy[n] x[n]                  -> dx[n]           (reluVjp / tanhVjp / sigmoidVjp / siluVjp /
-                                                                         geluVjp / relu6Vjp / hardSigmoidVjp)
+   `fn` is one of identity relu tanh sigmoid silu gelu relu6 hardsigmoid hardswish gelu_tanh sin bounded_decay (act
+   also softplus sqrt_softplus); every vector has n entries, a matrix is row-major):
+     act            fn n x[n]                        -> y[n]            (id / relu / tanhAct / sigmoid / silu / gelu /
+                                                                         geluTanh / relu6 / hardSigmoid / hardswish /
+                                                                         sin / softplus / sqrtSoftplus / boundedDecay)
+     act_vjp        fn n dy[n] x[n]                  -> dx[n]           (id dy / reluVjp / tanhVjp / sigmoidVjp /
+                                                                         siluVjp / geluVjp / relu6Vjp / hardSigmoidVjp /
+                                                                         hardswishVjp / geluTanhVjp / sinVjp /
+                                                                         boundedDecayVjp)
      bias           n x[n] b[n]                      -> y[n]            (biasAdd)
      gain           n x[n] w[n]                      -> y[n]            (gainMul; also gainVjpX with x = dy)
      scale          n k x[n]                         -> y[n]            (scaleBy)
@@ -36,6 +38,7 @@ open TensorEngine.Ops PrimCheck
 
 def activation (fn : String) (x : Float) : Except String Float :=
   match fn with
+  | "identity" => pure (id x)
   | "relu" => pure (relu x)
   | "tanh" => pure (tanhAct x)
   | "sigmoid" => pure (sigmoid x)
@@ -44,7 +47,7 @@ def activation (fn : String) (x : Float) : Except String Float :=
   | "relu6" => pure (relu6 x)
   | "gelu_tanh" => pure (geluTanh x)
   | "hardsigmoid" => pure (hardSigmoid x)
-  | "hardswish" => pure (x * hardSigmoid x)
+  | "hardswish" => pure (hardswish x)
   | "sin" => pure (Scalar.sin x)
   | "softplus" => pure (softplus x)
   | "sqrt_softplus" => pure (sqrtSoftplus x)
@@ -53,6 +56,7 @@ def activation (fn : String) (x : Float) : Except String Float :=
 
 def activationVjp (fn : String) (dy x : Float) : Except String Float :=
   match fn with
+  | "identity" => pure (id dy)
   | "relu" => pure (reluVjp dy x)
   | "tanh" => pure (tanhVjp dy x)
   | "sigmoid" => pure (sigmoidVjp dy x)
@@ -60,6 +64,10 @@ def activationVjp (fn : String) (dy x : Float) : Except String Float :=
   | "gelu" => pure (geluVjp dy x)
   | "relu6" => pure (relu6Vjp dy x)
   | "hardsigmoid" => pure (hardSigmoidVjp dy x)
+  | "hardswish" => pure (hardswishVjp dy x)
+  | "gelu_tanh" => pure (geluTanhVjp dy x)
+  | "sin" => pure (sinVjp dy x)
+  | "bounded_decay" => pure (boundedDecayVjp dy x)
   | _ => throw s!"unknown activation '{fn}'"
 
 def run : String → Parser (List Float)

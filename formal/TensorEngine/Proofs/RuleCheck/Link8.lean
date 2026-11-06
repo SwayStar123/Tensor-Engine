@@ -158,36 +158,55 @@ theorem bwdHyp_lerp_of_claim {op : OpInfo} (hk : op.kind = "lerp") {a : Assumpti
   · have := EQ_le_one (fun N ω i => Ops.lerpVjpB (Gy N ω i) (w N ω i)) Gy hGy (hi N) N (hB N)
     nlinarith [this, EQ_nonneg n Gy N hN, hhi0 N hN]
 
-/-- An activation f ∈ {relu, tanh, sigmoid, SiLU, GELU}: its executed backward map at the input, from
-    claims.ACT_BACKWARD: ms(VJP) ≤ L² ms dy (L² ≤ 9/4). -/
-noncomputable def actVjp (f : String) : ℝ → ℝ → ℝ :=
-  if f = "relu" then Ops.reluVjp else if f = "tanh" then Ops.tanhVjp else if f = "sigmoid" then Ops.sigmoidVjp
-  else if f = "silu" then Ops.siluVjp else if f = "gelu" then Ops.geluVjp else fun dy _ => dy
+/-- The executed backward map (`Ops`, over ℝ) of each activation claims.ACT_BACKWARD covers (identity: dy itself);
+    none for the others. -/
+@[simp] noncomputable def actVjp : String → Option (ℝ → ℝ → ℝ)
+  | "relu" => some Ops.reluVjp
+  | "tanh" => some Ops.tanhVjp
+  | "sigmoid" => some Ops.sigmoidVjp
+  | "silu" => some Ops.siluVjp
+  | "gelu" => some Ops.geluVjp
+  | "identity" => some fun dy _ => id dy
+  | "relu6" => some Ops.relu6Vjp
+  | "hardsigmoid" => some Ops.hardSigmoidVjp
+  | "hardswish" => some Ops.hardswishVjp
+  | "gelu_tanh" => some Ops.geluTanhVjp
+  | "sin" => some Ops.sinVjp
+  | "bounded_decay" => some Ops.boundedDecayVjp
+  | _ => none
 
-theorem act_vjp_le (f : String) (hf : f = "relu" ∨ f = "tanh" ∨ f = "sigmoid" ∨ f = "silu" ∨ f = "gelu")
-    (n : ℕ) (dy x : Fin n → ℝ) :
-    Ops.meanSquare n (fun i => actVjp f (dy i) (x i)) ≤ 9 / 4 * Ops.meanSquare n dy := by
+/-- A covered activation's executed backward map, from claims.ACT_BACKWARD: ms(VJP) ≤ L² ms dy with L = 7/4, the
+    largest of the claim's constants. -/
+theorem act_vjp_le {f : String} {v : ℝ → ℝ → ℝ} (hf : actVjp f = some v) (n : ℕ) (dy x : Fin n → ℝ) :
+    Ops.meanSquare n (fun i => v (dy i) (x i)) ≤ (7 / 4) ^ 2 * Ops.meanSquare n dy := by
   have h0 := Ops.meanSquare_nonneg n dy
-  obtain ⟨h1, h2, h3, h4, h5⟩ := act_backward_identity_holds n dy x
-  rcases hf with rfl | rfl | rfl | rfl | rfl
-  · have e : actVjp "relu" = Ops.reluVjp := by unfold actVjp; simp
-    rw [e]; linarith
-  · have e : actVjp "tanh" = Ops.tanhVjp := by unfold actVjp; simp
-    rw [e]; linarith
-  · have e : actVjp "sigmoid" = Ops.sigmoidVjp := by unfold actVjp; simp
-    rw [e]; nlinarith
-  · have e : actVjp "silu" = Ops.siluVjp := by unfold actVjp; simp
-    rw [e]; nlinarith
-  · have e : actVjp "gelu" = Ops.geluVjp := by unfold actVjp; simp
-    rw [e]; nlinarith
+  have key : ∀ {c A : ℝ}, 0 ≤ c → c ≤ 7 / 4 → A ≤ c ^ 2 * Ops.meanSquare n dy →
+      A ≤ (7 / 4) ^ 2 * Ops.meanSquare n dy :=
+    fun hc hc' h => h.trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hc hc' 2) h0)
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩ := act_backward_identity_holds n dy x
+  unfold actVjp at hf
+  split at hf <;> cases hf
+  · exact key (by norm_num) (by norm_num) h1
+  · exact key (by norm_num) (by norm_num) h2
+  · exact key (by norm_num) (by norm_num) h3
+  · exact key (by norm_num) (by norm_num) h4
+  · exact key (by norm_num) (by norm_num) h5
+  · exact key (by norm_num) (by norm_num) h6
+  · exact key (by norm_num) (by norm_num) h7
+  · exact key (by norm_num) (by norm_num) h8
+  · exact key (by norm_num) (by norm_num) h9
+  · exact key (by norm_num) (by norm_num) h10
+  · exact key (by norm_num) (by norm_num) h11
+  · exact key (by norm_num) (by norm_num) h12
 
-theorem bwdHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act")
-    (hf : op.fn = "relu" ∨ op.fn = "tanh" ∨ op.fn = "sigmoid" ∨ op.fn = "silu" ∨ op.fn = "gelu")
+/-- An activation claims.ACT_BACKWARD covers (`actVjp op.fn = some v`): the input gradient is its executed backward
+    map at the input. -/
+theorem bwdHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act") {v : ℝ → ℝ → ℝ} (hf : actVjp op.fn = some v)
     {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp} (n : ℝ → ℕ)
     (X Gy : ∀ N, Ω N → Fin (n N) → ℝ) (hGy : MsInt Ω n Gy) :
-    BwdHyp A r op xs p f a (EQ Ω n Gy) [EQ Ω n fun N ω i => actVjp op.fn (Gy N ω i) (X N ω i)] :=
-  BwdHyp.passthrough (Or.inr (Or.inl hk)) (EQ_nonneg n Gy) (9 / 4) (fun N _ =>
-    EQ_le_one _ Gy hGy (9 / 4) N (fun ω => act_vjp_le op.fn hf (n N) (Gy N ω) (X N ω)))
+    BwdHyp A r op xs p f a (EQ Ω n Gy) [EQ Ω n fun N ω i => v (Gy N ω i) (X N ω i)] :=
+  BwdHyp.passthrough (Or.inr (Or.inl hk)) (EQ_nonneg n Gy) ((7 / 4) ^ 2) (fun N _ =>
+    EQ_le_one _ Gy hGy ((7 / 4) ^ 2) N (fun ω => act_vjp_le hf (n N) (Gy N ω) (X N ω)))
 
 /-- Ops whose input derivative is the identity (bias, offset, stream; claims.ADD_BACKWARD for x + b): the input
     gradient is the output gradient. -/

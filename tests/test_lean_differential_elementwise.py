@@ -2,8 +2,8 @@
 on Float by `primcheck_elementwise`, helpers: tests/lean_runner.py) against the torch computations the engine
 executes (float64):
 
-  * activations: `torch_ops.act` (relu, tanh, sigmoid, silu, exact gelu with a Lean-computed erf, tanh-approximated
-    gelu (forward only), relu6, hardsigmoid; forward only: hardswish, sin, softplus, sqrt_softplus, bounded_decay)
+  * activations: `torch_ops.act` (identity, relu, tanh, sigmoid, silu, exact gelu with a Lean-computed erf,
+    tanh-approximated gelu, relu6, hardsigmoid, hardswish, sin, bounded_decay; forward only: softplus, sqrt_softplus)
     and their backward maps against `torch.autograd` of it;
   * `torch_ops.bias`, `torch_ops.gain` (parameter tiled along x's suffix), `torch_ops.residual` (and L of them in a
     row), `torch_ops.normalized_residual`; the `add`, `mul`, `scale`, `offset` ops (GraphModel executes them as
@@ -14,7 +14,7 @@ executes (float64):
 
 The claims in Generated/Elementwise.lean are proved about these Lean definitions at ℝ, so this test ties them to
 the computation torch runs. Tolerance as in tests/test_lean_differential.py (summation-order rounding); cases
-include saturating inputs, the kinks of relu, relu6 and hardsigmoid, both branches of torch.lerp's formula, and tiny
+include saturating inputs, the kinks of relu, relu6, hardsigmoid and hardswish, bounded_decay's float32 cap, both branches of torch.lerp's formula, and tiny
 normalised-residual inputs where eps matters at O(1).
 """
 import math
@@ -121,6 +121,46 @@ def test_flat_edged_activations(lean):
     assert r6.tolist() == [0.0, 0.0, 1.0, 0.0, 1.0]
     sixth = float(torch.tensor(1 / 6, dtype=torch.float32))
     assert hs.tolist() == [0.0, sixth, 0.0, 0.0, sixth] and sixth != 1 / 6
+
+
+def test_edge_activations_backward(lean):
+    """identity, hardswish, gelu_tanh, sin, bounded_decay: forward and autograd backward on the generic inputs, around
+    hardswish's kinks (torch: 0 at -3, dy at 3) and at bounded_decay's float32 cap 1 - 2^-24, where `torch.minimum`
+    passes 0 above it and dy / 2 at a tie: exp(-5 sigmoid(x)) rounds to the cap exactly on a float64 interval of width
+    ~2e-9 around TIE[1] (bisection), above it at TIE[0] and below it at TIE[2]. Lean's libm exp and torch's differ by
+    an ulp near the interval's ends (Lean's starts ~1e-11 later), which flips the branch there, so the points sit well
+    inside and outside it."""
+    gen = torch.Generator().manual_seed(48)
+    tie = (-18.2449703, -18.2449702042, -18.2449701)
+    cap = 1 - 2.0 ** -24
+    decay = torch.exp(-5.0 * torch.sigmoid(torch.tensor(tie, dtype=torch.float64))).tolist()
+    assert decay[0] > cap and decay[1] == cap and decay[2] < cap
+    kinks = (-3.0, 3.0)
+    edges = {"hardswish": [x for e in kinks for x in (e - 1e-7, math.nextafter(e, -math.inf), e,
+                                                      math.nextafter(e, math.inf), e + 1e-7)],
+             "bounded_decay": [*tie, -40.0]}
+    cases, refs = [], []
+    for fn in ["identity", "hardswish", "gelu_tanh", "sin", "bounded_decay"]:
+        near = [torch.tensor(edges[fn], dtype=torch.float64)] if fn in edges else []
+        for x in [*_inputs(gen), *near]:
+            dy = _randn(gen, x.numel())
+            cases.append(["act", fn, str(x.numel()), *floats(x)])
+            refs.append(torch_ops.act(x, fn))
+            cases.append(["act_vjp", fn, str(x.numel()), *floats(dy), *floats(x)])
+            refs.append(_grad(lambda t: torch_ops.act(t, fn), [x], dy, [0])[0])
+    _check(lean(cases), refs, "identity / hardswish / gelu_tanh / sin / bounded_decay")
+    # the branches themselves: hardswish's one-sided kinks, bounded_decay's 0 / half / full gradient at the cap
+    ones = floats(torch.ones(4, dtype=torch.float64))
+    hw, bd = lean([["act_vjp", "hardswish", "4", *ones, *floats(torch.tensor([-3.0, 3.0, 0.0, -4.0],
+                                                                           dtype=torch.float64))],
+                   ["act_vjp", "bounded_decay", "3", *ones[:3], *floats(torch.tensor(tie, dtype=torch.float64))]])
+    assert hw.tolist() == [0.0, 1.0, 0.5, 0.0]
+    (full,) = _grad(lambda t: torch_ops.act(t, "bounded_decay"), [torch.tensor(tie, dtype=torch.float64)],
+                    torch.ones(3, dtype=torch.float64), [0])
+    s = torch.sigmoid(torch.tensor(tie, dtype=torch.float64))
+    slope = torch.exp(-5.0 * s) * -5.0 * (1 - s) * s
+    assert full[0] == 0.0 and full[1] == 0.5 * slope[1] and full[2] == slope[2]
+    _check([bd], [full], "bounded_decay at its cap")
 
 
 def test_gate_activations_forward(lean):
