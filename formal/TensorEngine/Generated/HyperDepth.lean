@@ -5,7 +5,7 @@ import TensorEngine.Proofs.HyperDepth.Stack
 
 namespace TensorEngine
 
-/-- For at least two iterations, every column retains at most n/(n+eps) of the constant stream, so each column leaks at least eps/(n+eps). This is also the infinity-norm bound for the transpose on nonnegative inputs; a product of L such maps has upper bound (n/(n+eps))^L. This does not bound the mean of a general stream, which depends on row sums.
+/-- For at least two iterations, every column retains at most n/(n+eps) of the constant stream, so each column leaks at least eps/(n+eps). This does not bound the mean of a general stream, which depends on row sums.
     Used by: positive-epsilon Sinkhorn transfer and the hyper-residual depth rules. -/
 def sinkhorn_leakage_identity : Prop :=
   (∀ {n iters : ℕ} {eps : ℝ}, 1 ≤ n → 0 < eps → 2 ≤ iters → ∀ (Z : Fin n → Fin n → ℝ) (j : Fin n),

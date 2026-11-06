@@ -6,15 +6,14 @@ from .core import Claim, claim_exports
 
 AREA = "HyperDepth"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.HyperDepth.Leakage", "TensorEngine.Proofs.HyperDepth.Stack")
-# the uniform mixer satisfies the R1 hypotheses (rho = 0), so the hypotheses are not vacuous
-EXTRA_THEOREMS: tuple[str, ...] = ("HyperDepth.uniform_mixer_witness", "HyperDepth.lazy_uniform_stack_witness")
+# a lazy uniform mixer instantiates the stack bounds non-degenerately (0 < rho < 1)
+EXTRA_THEOREMS: tuple[str, ...] = ("HyperDepth.lazy_uniform_stack_witness",)
 
 SINKHORN_LEAKAGE = Claim(
     name="sinkhorn_leakage",
     used_by=("positive-epsilon Sinkhorn transfer and the hyper-residual depth rules"),
     statement=("For at least two iterations, every column retains at most n/(n+eps) of the constant stream, "
-               "so each column leaks at least eps/(n+eps). This is also the infinity-norm bound for the "
-               "transpose on nonnegative inputs; a product of L such maps has upper bound (n/(n+eps))^L. "
+               "so each column leaks at least eps/(n+eps). "
                "This does not bound the mean of a general stream, which depends on row sums."),
     terms=(),
     lean_identity="""

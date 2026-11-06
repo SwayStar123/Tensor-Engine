@@ -89,20 +89,4 @@ theorem consensus_feedback {L : ℕ} (y t : ℕ → ℝ) (Y W g hβ hγ DM α : 
     _ ≤ DM * α * ((Y + W * L * hγ) / g) := mul_le_mul_of_nonneg_left hi hDM
     _ = (DM * α / g) * (Y + W * L * hγ) := by ring
 
-/-- Uniform mixing is a concrete doubly stochastic, exact-consensus R1 witness. -/
-theorem uniform_mixer_witness {n : ℕ} (hn : 0 < n) :
-    let J : Fin n → Fin n → ℝ := fun _ _ => 1 / n
-    (∀ i, ∑ j, J i j = 1) ∧ (∀ j, ∑ i, J i j = 1) ∧
-      ∀ y : Fin n → ℝ, (∑ i, y i = 0) → ∀ j, ∑ i, J i j * y i = 0 := by
-  dsimp
-  have hn0 : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
-  constructor
-  · intro i
-    simp [hn0]
-  constructor
-  · intro j
-    simp [hn0]
-  · intro y hy j
-    rw [← Finset.mul_sum, hy, mul_zero]
-
 end TensorEngine.HyperDepth

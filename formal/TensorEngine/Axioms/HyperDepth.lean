@@ -8,7 +8,6 @@ namespace TensorEngine
 
 #print axioms sinkhorn_leakage_identity_holds
 #print axioms hyper_consensus_feedback_identity_holds
-#print axioms HyperDepth.uniform_mixer_witness
 #print axioms HyperDepth.lazy_uniform_stack_witness
 
 end TensorEngine

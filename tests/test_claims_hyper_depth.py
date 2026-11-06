@@ -3,7 +3,7 @@
 (a) names and Lean templates;
 (b) the executed `torch_ops.sinkhorn` (float64): column sums at most n / (n + eps) for iters >= 2, which iters = 1
     can exceed (so the hypothesis is needed);
-(c) the R1 stack bounds (5.3), (5.4) and the mixer feedback on the executed `torch_ops.hyper_update`, with doubly
+(c) the R1 stack bounds (disagreement per block and summed over depth) and the summed mixer feedback on the executed `torch_ops.hyper_update`, with doubly
     stochastic mixings whose contraction rho is measured as the largest singular value of M^T on zero-sum vectors.
 """
 from __future__ import annotations
@@ -112,8 +112,8 @@ def test_disagreement_and_feedback_obey_the_r1_bounds(n, d, L, beta, gamma):
         x.append(hyper_update(x[-1], m, c, b, sigma))
     y = [_frob(_dev(s)).item() for s in x]
     for l in range(L + 1):
-        assert y[l] <= (rho ** l * y[0] + w0 / coupling * (h_gamma / h_beta)) * SLACK            # (5.3)
-    assert h_beta * sum(y[:L]) <= (y[0] + w0 * L * h_gamma) / coupling * SLACK                         # (5.4)
+        assert y[l] <= (rho ** l * y[0] + w0 / coupling * (h_gamma / h_beta)) * SLACK            # disagreement per block
+    assert h_beta * sum(y[:L]) <= (y[0] + w0 * L * h_gamma) / coupling * SLACK                         # summed over depth
     feedback = sum(_frob(dm.T @ s).item() for dm, s in zip(derivs, x))
-    assert feedback <= dm_alpha / coupling * (y[0] + w0 * L * h_gamma) * SLACK                    # (5.6) summed
+    assert feedback <= dm_alpha / coupling * (y[0] + w0 * L * h_gamma) * SLACK                    # summed feedback
     assert feedback > 0
