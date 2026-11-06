@@ -35,7 +35,8 @@ POSITIVE_EPS_TRANSFER = Stated(
 
 def _copy_defect(op, decay) -> tuple[Stated, ...]:
     """What the copy rule assumes about the executed column sums of identical input copies at ``op``: nothing for a
-    growing matrix without a declared decay, whose defect the whole gradient bounds (`Sinkhorn._source_constant`)."""
+    growing matrix without a declared decay, whose source-constant term the whole gradient bounds
+    (`Sinkhorn._source_constant`)."""
     iters, eps = op.attrs["iters"], op.attrs["eps"]
     open_target = ("C and rho < 1 are unproved (open Lean target: executed Sinkhorn column-sum sensitivity <= "
                    "eps C rho^(K-1), docs/todo.md P0.10.1)")
@@ -50,9 +51,10 @@ def _copy_defect(op, decay) -> tuple[Stated, ...]:
     if op.attrs["rows"].size.powers:
         return ()
     return (Stated("fixed Sinkhorn iteration count",
-                   f"the column-sum defect eps C rho^(K-1) of identical input copies (K={iters}, eps={eps:g}) is fixed "
-                   f"along every scaling axis, so the copy rule bounds the source-constant term without the factor "
-                   f"rho^(K-1) (an upper bound: executed, it contracts like rho^(K-1)); {open_target}"),)
+                   f"the iteration count K={iters} is fixed along every scaling axis, so on identical input copies "
+                   f"SINKHORN_EXECUTED bounds the source-constant logit cotangent by eps (eps={eps:g}, at its "
+                   f"numeric-scale exponent) times a 4^K-type constant times the cotangent, without the contraction "
+                   f"rho^(K-1) (an upper bound: executed, the defect is eps C rho^(K-1)); {open_target}"),)
 
 
 class Sinkhorn(Primitive):
@@ -198,9 +200,10 @@ class Sinkhorn(Primitive):
                       "factor, not vanishing")
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """Propagate source-centered cotangents. Exact column sums (eps = 0) annihilate the source-constant part; with
-        eps > 0 it is the copy defect eps C rho^(K-1) times the cotangent: bounded without contraction in K for a fixed
-        iteration count, contracted by the declared growth (`Assumptions.sinkhorn_defect_decay`) otherwise."""
+        """The logits' gradient on copies along the rows is the source-centered reading. Exact column sums (eps = 0)
+        annihilate the source-constant part; with eps > 0 it is the copy defect eps C rho^(K-1) times the cotangent
+        (`_source_constant`): bounded without contraction in K for a fixed iteration count, contracted by the declared
+        growth (`Assumptions.sinkhorn_defect_decay`) otherwise."""
         grads = rules.backward(op, xs, g, p, factor, a)
         axis = op.attrs["rows"].name
         scale = None if op.attrs["eps"] == 0 else numeric_scales.get((op.output.name, "eps"), ONE)
@@ -211,8 +214,7 @@ class Sinkhorn(Primitive):
             constant = [] if scale is None else self._source_constant(op, grads[0], g, scale, decay)
             terms = ([] if part is None else rules.backward(op, xs, part, p, factor, a)) + constant
             centered[axis] = mono_max(terms) if terms else None
-            if scale is None or decay.powers:
-                grads[0] = centered[axis]
+            grads[0] = centered[axis]
         return grads, [centered]
 
     @staticmethod

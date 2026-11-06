@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — A depth-transferred Sinkhorn epsilon reads as exact column sums
+
+Refines 2026-10-23 "Sinkhorn's copied-stream cotangent is a contracting defect": the copy rule kept the logits' whole
+gradient for eps > 0 at fixed size without a declared iteration growth, so mHC's SGD lr for the mixing logits dropped by L
+(W_res L n^-1 -> n^-1, S_res L -> 1; DeepSeek-V4 `hc.alpha_res` / `hc.base_res` alike). The source-constant cotangent
+reaches the logits only through d(s/(s+eps)) = eps s' / (s+eps)^2; SINKHORN_EXECUTED bounds it at fixed n and K by
+eps / m^2 times a 4^K-type constant times the cotangent, without C or rho. With eps ~ L^-1 that is the deviation part's
+order, so the logits' gradient is the centered reading and every optimizer reads as at eps = 0 (gpt-6-pro p21 Lemma 15:
+SGD lr L). Executed: the logit gradient under a column-constant cotangent has slope 1 in eps (K = 1, 2, 4). A
+width-constant eps still keeps the gradient scale; a declared growth now changes nothing on the mHC conformance graph.
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never
