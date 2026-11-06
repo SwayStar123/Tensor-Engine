@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-07 — Fuzzer C1 / C2: a loss over a scaled dim is not Θ(1) per coordinate; a trace's example sets the rank
+
+C1 (A13's case without the sigmoid) is A13 plus finite size: at d = 32 every row matches A13's, `delta W_out` follows
+the engine's own sign-coherence crossover under Adam (−0.265 vs −0.262 predicted) and decays with base width under
+SGD; the report's −1.36 came from base widths 2–16. C2 (loss on the mix): cross-entropy over m ~ width classes has
+gradient p − onehot, RMS m^-1/2 with l1 norm ≤ 2, against the engine's Θ(1)-per-coordinate seed; W_gate's gradient is
+a convex average, Θ(1) (engine m^1), so SGD's Δ falls as m^-1 (measured −0.99). Now stated
+(`UNIT_LOSS_GRADIENT`); the l1-bounded seed is open. Separately, rules resting on a full rank (HyperP, Shampoo, SOAP,
+Balanced) now read the declared uses per step, which a trace takes from its example: a traced GPT at example (2, 8)
+gets HyperP hidden lr n^-1/2 where it had 1, so trace with the training step's shape.
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never

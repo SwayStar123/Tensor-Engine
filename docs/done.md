@@ -1,4 +1,9 @@
 # Done
+- **Theory-fuzzer fixes (task 77, 2026-11-07).** A2 (a lookup row's gradient is its read share), A3 / p11 / M9 (sde
+  refuses off the iso-horizon family; executed memory checked against the declared clock), A4 / B1 (positivity rows by
+  slot, coverage over every builder configuration), A6 / A12 (derive on the loss-reaching, loss-sensitive graph;
+  unstepped parameters keep their init), A1 / A7 / A8 / A13 / C2 derived or stated; generality audit 2's O-2, Q-3,
+  Q-4 / P-1, L-2 and L-1 (forward) closed.
 - **Generality audit 2 (task 88, 2026-11-06).** Eight areas audited for what is hardcoded, narrower than its theory
   or resting on an avoidable assumption; ranked in `research/generality_audit.md`, with strict xfails
   (`tests/test_generality_audit_*.py`) for every reproducible rank 1–2 item.

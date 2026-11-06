@@ -3,20 +3,17 @@
 IDs (A1-A13, B1, C1-C2, V1-V8, Q1-Q2) and minimal cases are in `results/fuzz/REPORT.md` (the "Follow-up PRs
 (not here)" list there maps the engine items to PRs); each line below is one follow-up PR's scope.
 
-## Engine bugs
-- A2: feed the row-share law into the parameter-gradient scale (position tables).
-- A3: run `_has_joint_scaling` in sde.py's slow / hybrid branches.
-- A4 / B1: positivity attainment keys by slot, the missing rows, and a configuration-space coverage test.
-- A6: scale invariance for a dimensionless gain before a norm.
-- A12: divisors restricted to the loss's ancestors.
-
-## Missing preconditions
-- A1: HyperP-family flat steps state `FULL_RANK_GRADIENT`.
-- A5: the displacement scale in `TrainingScale` or `ISO_HORIZON`.
-- A7: P·k/N ≳ 1 in `BALANCED_EXPOSURE`.
-- A8: refuse a binding clip.
-- A9: document `mean_noise_ratio`.
-- A13: the training-gradient reading in the affected rules' `assumes`.
+## Open after task 77
+Task 77 fixed A2, A3 (+ p11 and the fixed-force K^0 case refused), A4 / B1, A6, A12 and M9, and derives or states
+A1, A5, A7, A8 (also through wrappers), A9 and A13; C1 is A13 plus finite size, C2 states `UNIT_LOSS_GRADIENT`.
+Open:
+- C2: a cross-entropy seed for a scaled class dim (l1 at most 2, RMS classes^-1/2), not only the stated reading;
+- C1: SGD's batch-mean cross-sample crossover (m ~ examples per step) is not recorded;
+- A5: the displacement is stated Θ(1), not a `TrainingScale` input;
+- a lookup whose ids and uses grow along different rays is refused (derive per ray with `Graph.along`);
+- HyperP on a traced MoE is refused on every axis, not only along experts;
+- `TRAINING_GRADIENT_LR` is read off the whole parameter, not each coupled slice (`parts._slice_gradients`);
+- the router's exposure is the experts' (experts^-1), though it reads every token: unchecked.
 
 ## Validator and diagnostics
 
@@ -27,7 +24,7 @@ V2 RMS over visible keys; V3 TP feature_reduce; V4 onset step 1; V5 the rank che
 - the random-graph false-alarm rate at base widths matched to calibration, with the A13 structure out of the null;
 - a seq-axis calibration set;
 - full common random numbers in `validate.measure`;
-- the unshrunk tail, and the unattributed SGD fires (seeds 8, 11, parts of 1 and 25), plus C1 / C2;
+- the unshrunk tail, and the unattributed SGD fires (seeds 8, 11, parts of 1 and 25);
 - the band re-selected to 0.23 at train 11 (was 0.20): the AttnRes case's in-allowance depth profile now enters
   the null (findings 2026-11-06); whether the fuzzer should drop a case's documented in-allowance mechanisms; the
   random-graph rate and power are not re-measured at 0.23;
@@ -38,19 +35,3 @@ V2 RMS over visible keys; V3 TP feature_reduce; V4 onset step 1; V5 the rank che
 
 Q1 (fixed-filter sign / polar batch rule), Q2 (zero-init depth read), and the α = 1 stream `delta` decay
 along depth.
-
-## Bug-fix task (roadmap, 2026-11-05)
-
-From `results/fuzz/REPORT.md` on #114; each has a minimal case:
-- A2: a learned position table's gradient goes as seq^-1;
-- A6: a zero-gradient gain before a norm still gets an lr;
-- A12: a dead branch ending in a norm raises KeyError;
-- A13: SGD parameters whose init-scale gradient is below the training-scale gradient their lr is sized from; the
-  training reading is missing from `Rule.assumes` (`vocabulary.py:93`, `mix.py:119`, `solve.py:254` / `:1776`,
-  `calculus.py:2145`); plus C1 / C2 from its shrink;
-- the slow-memory K^0 case;
-- the positivity-classification refusals (hardswish / relu6 / hardsigmoid before a norm, delta-rule variants, zero-init
-  shortconv);
-- the B^((d+1)/2) one-step case;
-- the HyperP full-rank and MoE all-experts-get-tokens preconditions;
-- an active clip on SGD.

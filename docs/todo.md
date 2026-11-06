@@ -14,10 +14,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     count (decided 2026-11-06).
   - DeepSeek is not release-ready: four stream rows undetermined (findings 2026-11-06 'A gain-1 cycle…'), 273
     conformance clusters (task 38, P0.10.2). Also: pilot power, probe cost, omitted cross terms.
-- **Theory-fuzzer bug fixes.** Each is a minimal case where the engine is wrong or silent on some graph; A4/B1 and A12
-  refuse real models. → `research/theory_fuzzer.md` "Bug-fix task"
-  - engine bugs A2, A3, A4 / B1, A6, A12; the slow-memory K^0 case; positivity refusals; the B^((d+1)/2) case;
-  - missing preconditions A1, A5, A7, A8, A9, A13 (+ C1 / C2), an active clip on SGD;
+- **Theory-fuzzer follow-ups.** Task 77 fixed or stated the engine findings; open: C2's cross-entropy seed for a scaled
+  class dim, C1's SGD cross-sample crossover, A5's displacement input, lookups growing along two rays, HyperP on traced
+  MoE refused on every axis, per-slice training-gradient reading, the router's exposure.
+  → `research/theory_fuzzer.md` "Open after task 77"
   - then validator V2–V5 and fuzzer calibration (band 0.23 not re-measured).
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
