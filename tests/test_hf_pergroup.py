@@ -12,6 +12,7 @@ import torch
 
 import experiments.hf_pergroup as hp
 import experiments.hf_transfer as h
+from experiments.release.arms import ROLES, TUNED_ROLES
 from tests.test_hf_transfer import TOY, InlinePool, fill, synthetic_source
 
 INF = math.inf
@@ -24,8 +25,8 @@ COND = {w: (w, 2) for w in WIDTHS}
 
 # ---------------------------------------------------------------- role multipliers on the real engine groups
 
-VIT_ROLES = ("in", "hidden", "write", "out", "vector", "other")
-LLAMA_ROLES = VIT_ROLES[:-1]
+VIT_ROLES = ROLES
+LLAMA_ROLES = TUNED_ROLES
 
 
 def expected_role(model, name):

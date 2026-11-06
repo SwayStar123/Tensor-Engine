@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — The release "write" role was gauge-dependent: under unit scaling the lr-sign rule called residual writes "hidden"
+
+`experiments.release.arms.engine_roles` read "write" from a negative depth exponent of the derived lr. The unit gauge
+moves the depth factor into the multiplier, so there the residual writes (Llama `wo`, `w2`; DeepSeek `wo_b`, MoE
+`w_down`, `shared_down`) had no lr depth exponent and were labelled "hidden". The role is now structural: the output
+is carried into the residual stream (`roles.stream_contacts == {out}`). Checked on the tiny llama and deepseek configs:
+the μP gauge's roles are identical to the old rule's, the unit gauge's differ exactly in those parameters. No recorded
+result is affected: no golden, test fixture or committed result holds unit-gauge role scans (the xroles stage had not
+run).
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never

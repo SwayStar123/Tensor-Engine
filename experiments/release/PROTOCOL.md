@@ -163,10 +163,11 @@ Each outcome is informative:
 - A gap measures how far constants are architecture-specific, and how much of that one scalar absorbs.
 
 **Roles** come from the traced engine graph, never from names. A parameter's role is read from its engine dims and
-rule:
+its contact with the residual stream (`roles.stream_contacts`):
 - **in**: fan-in fixed, some other dim width-scaled (an embedding);
-- **hidden**: fan-in and fan-out width-scaled, and its lr has no depth factor;
-- **write**: as hidden, but its lr carries a negative depth exponent (the parameter writes into the residual stream);
+- **hidden**: fan-in and fan-out width-scaled, and its output is not carried into the residual stream;
+- **write**: as hidden, but its output is carried into the residual stream (`stream_contacts == {out}`); a weight that
+  both reads and writes the stream is refused as ambiguous;
 - **out**: fan-in width-scaled, fan-out fixed;
 - **vector**: 1-D and width-scaled;
 - **other**: no width-scaled dim.
@@ -657,3 +658,6 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   power: it is undetermined. Copy deviations that run out of sweeps unsettle the derivation (they capped silently at
   200). `coord.py --skip-conformance` runs a CPU check without module_conformance (refused for the gate): no check
   result, exit 1, its lines tagged with the run's kind. Arms, widths, levels and thresholds unchanged.
+- 2026-11-06: the "write" role is read from the graph (output carried into the residual stream, `stream_contacts`),
+  not from the sign of the lr's depth exponent. Under the unit gauge the depth factor sits in the multiplier, so the
+  old rule labelled the residual writes "hidden"; they are now "write". The μP gauge's roles are unchanged.

@@ -21,7 +21,8 @@ base constant that tuning at the target recovers and transfer, by design, does n
 
 ## Roles (`experiments.release.arms.engine_roles`; graph dims and stream side, never names)
 
-Definitions as `experiments/release/PROTOCOL.md`, "Exploratory arm". Traced at the proxy (tracing is not a run); lr
+Definitions as `experiments/release/PROTOCOL.md`, "Exploratory arm" (write: output carried into the residual stream,
+`stream_contacts == {out}`). Traced at the proxy (tracing is not a run); lr
 exponents in brackets; each block's parameters as block 0's:
 
 | role | ViT (timm) | Llama (HF) |

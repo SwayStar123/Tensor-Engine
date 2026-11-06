@@ -405,7 +405,7 @@ def merged_times(table, seconds):
 def pytest_configure(config):
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
-                 "corpus: needs the packages of tests/requirements-corpus.txt; the run aborts when they are missing",
+                 "corpus: needs tests/requirements-corpus.txt (aborts when missing); test_release_tools: real plots",
                  "full_replica: asserts the full frontier replicas' exact configuration; skipped under --replicas "
                  "reduced",
                  "torch_threads(count): run the test (or module) with this many torch intra-op threads"):
@@ -608,12 +608,17 @@ def is_slow(nodeid):
     return nodeid in SLOW or nodeid.split("[", 1)[0] in SLOW
 
 
+def corpus_distributions():
+    """The distribution names of `requirements-corpus.txt`."""
+    with open(CORPUS_REQUIREMENTS) as lines:
+        specs = [line.split("#")[0].strip() for line in lines]
+    return [Requirement(spec).name for spec in specs if spec]
+
+
 def missing_corpus_packages():
     """The distributions of `requirements-corpus.txt` that are not installed."""
-    with open(CORPUS_REQUIREMENTS) as lines:
-        names = [Requirement(line).name for line in map(str.strip, lines) if line and not line.startswith("#")]
     missing = []
-    for name in names:
+    for name in corpus_distributions():
         try:
             importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
