@@ -257,3 +257,17 @@ proxy's 53 s.
   both budget drops applied: μP ran seed 1 only, and SP- / μP-transfer points 1 seed. `hdit_transfer engine` at the
   final head of `cl-hdit` (tree 42115c78): every rule section of `engine.txt` identical to the pin; the Stated list
   differs in two entries (the grown-starts text reworded; "inits held on joint rays" added).
+- 2026-11-06, after the sweep (task 84): the range rules are replaced by the calibrated tests of
+  `experiments/verdicts.py` (release PROTOCOL "Paired verdicts"), and `analyze` now judges these runs by them.
+  - Engine verdict: optimum determined everywhere and `drift_fixed` (TOST on the drift slope, residual SE, each side
+    at 0.05) within τ = h/(2D), D the doublings from the proxy to the sweep's target along each grown axis (2 for
+    every sweep: τ = 0.125). Range, per-seed ranges and slopes, and the noise-limited rule are gone.
+  - Informative: SP's `drift_negative`. Gate 2.1's reading: engine finding if μP passes the engine verdict,
+    finite-size first if μP's slope is shown past ±τ, else none.
+  - Claims: paired by seed (a seed sets the init draw and the data generator's key, so same-seed runs see the same
+    batches; the init pairing is partial). TOST ("matches") and non-inferiority ("not worse") at Δ = κ_lcb h²/8
+    from the proxy's Engine curve at seed 1's best grid point ± 1, κ bounded from seeds 2-3; the power rule's n is
+    reported. With both budget drops (this sweep's), Engine vs SP / μP transfer and tuned Engine vs tuned μP are
+    unpaired and untested.
+  - The CPU results in `docs/findings_log.md` (2026-11-01) were judged under the range rule. The JUPITER bundle is
+    registered with the calibrated tests before any run.

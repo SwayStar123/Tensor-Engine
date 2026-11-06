@@ -171,3 +171,10 @@ engine coefficients (part of the treatment, not confounds); this asks whether th
   the fit's reason); no record or verdict changes.
 - Diagnostic: run 2026-10-31 at commit 129bb81 (clean; it differs from the code commit 21e5c4b only in
   `docs/findings_log.md`), recorded in each run's `code` field.
+- 2026-11-06 (task 84): the range rules (gate range ≤ 0.75 and |slope| ≤ 0.25 with the noise-limited rule; "matches"
+  within the larger 3-seed range) are replaced by `experiments/verdicts.py`'s calibrated tests, shared with HDiT. Gate:
+  optimum determined and `drift_fixed` within τ = h/(2D) (D = 2 for both sweeps: τ = 0.125 octave per doubling); SP's
+  criterion `drift_negative`. Claims: paired by seed (a seed sets init and data order), TOST / non-inferiority at
+  Δ = κ_lcb h²/8 from the proxy's Engine curve, κ from seeds 2-3. The default protocol's one-seed μP rows are unpaired,
+  so their claims are untested. Reports change with the helpers; the CPU results in findings were judged under the
+  range rule.

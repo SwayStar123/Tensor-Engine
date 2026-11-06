@@ -20,11 +20,12 @@ import pytest
 
 import experiments.hdit_transfer as ht
 from experiments import hf_transfer as hf
+from experiments import verdicts
 from experiments.hdit_jupiter import budget, data, pin, probe, run, stage
 from experiments.hdit_jupiter.config import JUPITER, RunConfig
 from experiments.release.pack import commands
-from tests.experiment_helpers import (SYNTHETIC, TOY, InlinePool, landscape_train, synthetic_cifar, toy,  # noqa: F401
-                                      toy_engine)
+from tests.experiment_helpers import (SYNTHETIC, TOY, InlinePool, anchor_noise, landscape_train,  # noqa: F401
+                                      synthetic_cifar, toy, toy_engine)
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -40,8 +41,8 @@ PYTHON = "python"
 
 def test_the_protocol_differs_from_the_cpu_registration_in_sizes_steps_batch_centre_and_device_only():
     differing = {f.name for f in dataclasses.fields(ht.Protocol) if getattr(JUPITER, f.name) != getattr(CPU, f.name)}
-    assert differing == {"steps", "batch", "proxy", "centre", "device", "matmul"}
-    assert (JUPITER.device, JUPITER.matmul) == ("cuda", "high")
+    assert differing == {"steps", "batch", "proxy", "centre", "device", "matmul", "looks"}
+    assert (JUPITER.device, JUPITER.matmul, JUPITER.looks) == ("cuda", "high", verdicts.LOOKS)
     wo, wm, lo, lm = JUPITER.proxy
     assert (wo, wm, lo, lm) == (256, 512, 4, 4) and JUPITER.steps >= 5000 and JUPITER.batch >= 32   # TP5's minimum
     assert ht.conditions(JUPITER, "w") == [(256, 512, 4, 4), (128, 256, 4, 4), (512, 1024, 4, 4), (1024, 2048, 4, 4)]
@@ -198,9 +199,8 @@ def test_a_run_refuses_another_engine_tree_other_protocols_and_a_changed_protoco
 
 # ---------------------------------------------------------------- the stage driver
 
-def fill(out, p, points):
-    """Run files of the noise-free synthetic landscape (SP's optimum falls with width) for the given points."""
-    train = landscape_train()
+def fill(out, p, points, train=landscape_train()):
+    """Run files of the synthetic landscape (noise-free by default; SP's optimum falls with width) for the points."""
     for point in points:
         ht.write_atomic(ht.run_path(Path(out), point), json.dumps(train(p, point, "unused", {}, {})))
 
@@ -301,6 +301,26 @@ def test_the_batch_wise_schedule_reaches_the_same_runs_as_the_cpu_sweeps_continu
     assert names(out) == names(reference) and len(names(out)) > 100
     val = lambda d, n: json.loads((d / "runs" / n).read_text())["val"]  # noqa: E731
     assert all(val(out, n) == val(reference, n) for n in names(out))
+
+
+def test_the_transfer_phase_waits_for_the_accepted_seed_count_and_then_runs_n_seeds(tmp_path):
+    p = dataclasses.replace(CPU, sweeps=("lm",), looks=(2, 4))
+    out = tmp_path / "out"
+    stage.prepare(p, out, SYNTHETIC)
+    train, phases = anchor_noise(landscape_train()), []
+    while (plan := stage.next_round(out, "unused", PYTHON, 8))["state"] == "submit":
+        phases.append(plan["phase"])
+        fill(out, p, round_points(plan)[0], train)
+        stage.commit(out, str(len(phases)))
+    assert phases[0] == "proxy" and "looks" in phases and "transfer" not in phases
+    d = ht.design(ht.load_runs(out, p), p)
+    assert plan["state"] == "failed" and f"n = {d['seeds']} " in plan["reason"] and "ACCEPT_SEEDS" in plan["reason"]
+    (out / "ACCEPT_SEEDS").write_text(f"{d['seeds'] + 1}\n")
+    assert stage.next_round(out, "unused", PYTHON, 8)["state"] == "failed"         # another count is no acceptance
+    (out / "ACCEPT_SEEDS").write_text(f"{d['seeds']}\n")
+    plan = stage.next_round(out, "unused", PYTHON, 8)
+    seeds = {pt.seed for pt in round_points(plan)[0]}
+    assert plan["phase"] == "transfer" and d["seeds"] in seeds and seeds <= set(range(1, d["seeds"] + 1))
 
 
 def test_a_run_that_never_produces_a_file_stops_the_driver_after_max_attempts(tmp_path):
