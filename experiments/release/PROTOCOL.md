@@ -677,14 +677,10 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   seed count also gives every low-side lack-of-fit F power 0.95 against the row's pilot law times n^−0.3 (the t-test may
   fire too, so this bounds detection from below). Cause: a mixed row's slow decay is caught by the F alone (n^−0.3: 0.56
   at 3 seeds), and llama's real engine arm with lr ∝ width^−0.3 passed at 10 seeds. A law curve not positive, or a decay
-  the law absorbs, supports no count. CPU pilots at 128–2048 (labelled, never the gate's count; superseded by the
-  remainder null below): Llama 214 (binding: the engine logits' change; its CPU check passes at 214), conformance 15;
-  DeepSeek ≥ 1912 (Engine and μP only, no conformance, so a looser level: SP's derivation exceeds 15 GB; binding: the
-  engine mix_5 change, whose third-order law nearly absorbs the decay, |e|² = 6.3·10⁻⁵ against a per-seed noise
-  5.6·10⁻³). The 3-seed pilot plugs in its noise (10 df) and law, so a count's 90% range is about ×0.3–3.6 (tie) to
-  ×0.27–8.7 (steep tie), and about half of pilots undercount. JUPITER impact: a gate run is seeds × 5 widths × 3 arms
-  measurements (≈ 2.3 s each for Llama, ≈ 9.4 s for DeepSeek on 4 CPUs; GPU time not measured): Llama 3210, DeepSeek ≈
-  29 000. A killed coord run now resumes from its checkpoint (`<out>.partial.jsonl`).
+  the law absorbs, supports no count. The 3-seed pilot plugs in its noise (10 df) and law, so a count's 90% range is
+  about ×0.3–3.6 (tie) to ×0.27–8.7 (steep tie). Counts: the seed-count options below. A killed coord run resumes from
+  its checkpoint (`<out>.partial.jsonl`), refused across code (the commit and a hash of the uncommitted edits) and where
+  git cannot tell the code; its output is published atomically.
 - 2026-11-06, before any stage ran (remainder; independent review): a mixed row's lack-of-fit F was calibrated at 3 and
   10 seeds, but its law's truncation remainder is a fixed misfit whose F noncentrality grows with the seeds, so at the
   derived counts (214–2652, level 1.2·10⁻⁴) it failed correct mixes (19× the level at 1912 seeds). Theory: the remainder

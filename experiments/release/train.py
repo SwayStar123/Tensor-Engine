@@ -101,6 +101,15 @@ def git_commit():
         return None
 
 
+def git_edits():
+    """A hash of the checkout's uncommitted edits to tracked files (`git diff HEAD`; the empty diff's hash where there
+    are none), None where git cannot tell."""
+    try:
+        return hashlib.sha256(subprocess.check_output(["git", "diff", "HEAD", "--binary"])).hexdigest()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
 def _log(path, record):
     with path.open("a") as stream:
         stream.write(json.dumps(record, sort_keys=True) + "\n")

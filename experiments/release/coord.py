@@ -20,7 +20,7 @@ from tensor_engine.validate import (STACK_RATIOS, HeldSelection, UnsupportedMeas
 
 from .arms import TRACE_BATCH, _builders, _engine_key, build, engine_conformance, predicted
 from .config import RunConfig
-from .train import _sync, _write_durable, git_commit, training_loss
+from .train import _sync, _write_durable, git_commit, git_edits, training_loss
 
 
 TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
@@ -351,6 +351,28 @@ def mix_remainder(reached, drops, ratios):
     return float(worst @ worst)
 
 
+def law_fit(reached, engine, ratios, seeds):
+    """(why the low side is undetermined, else None; its fits) of a row of derived exponent ``engine`` that the
+    crossovers ``reached`` reach one-sidedly (`row_law`), its RMS per seed at ``ratios`` (``seeds``): the law to the
+    order `law_drops` reads, a mix's with its `mix_remainder`; a mix of several gaps or an unknown crossover, or a law
+    the widths and seeds cannot identify, is undetermined."""
+    _, power, gaps, _, mixed = row_law(reached)
+    drops, order, unidentified = law_drops(gaps, mixed, len(ratios))
+    if unidentified:
+        return unidentified, []
+    if mixed and len(gaps) > 1:
+        return ("its path mix has several gaps; the remainder bound its lack-of-fit null rests on is derived for one gap "
+                "(`crossover.PATH_MIX`)"), []
+    remainder = mix_remainder(reached, drops, ratios) if mixed else 0.0
+    if remainder is None:
+        return ("a reaching crossover's ratio is unknown, so its path mix's remainder has no bound "
+                "(`crossover.PATH_MIX`)"), []
+    fit = low_side(engine, float(power), [float(g) for g in drops], ratios, seeds, remainder)
+    if "unidentifiable" in fit:
+        return f"the low-side law is unidentifiable at the measured widths and seeds: {fit['unidentifiable']}", []
+    return None, [{**fit, "order": order}]
+
+
 def slope_holds(direction, measured, derived, tolerance):
     """The slope check: within ``tolerance`` of ``derived``, one-sided where crossovers lower or raise it."""
     error = measured - derived
@@ -423,22 +445,11 @@ def criteria(arm, derivation, widths, rms, steps):
         ys = [mean[width][key] for width in widths]
         # the slope of the seeds' mean RMS (PROTOCOL 1a.1), not `compare`'s mean of per-seed slopes
         measured = float(np.polyfit(np.log(ratios), np.log(ys), 1)[0]) if all(y > 0 for y in ys) else None
-        direction, power, gaps, _, mixed = laws[key]
+        direction, mixed = laws[key][0], laws[key][4]
         reached = reach.get(key, ())
-        drops, order, unidentified = law_drops(gaps, mixed, len(widths))
-        remainder = mix_remainder(reached, drops, ratios) if mixed and not unidentified else 0.0
-        reason = reason or unidentified or (
-            "its path mix has several gaps; the remainder bound its lack-of-fit null rests on is derived for one gap "
-            "(`crossover.PATH_MIX`)" if mixed and len(gaps) > 1 else
-            "a reaching crossover's ratio is unknown, so its path mix's remainder has no bound (`crossover.PATH_MIX`)"
-            if remainder is None else None)
-        fits = [] if reason or direction is None else [
-            {**low_side(check.engine, float(power), [float(g) for g in drops], ratios,
-                        [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))],
-                        remainder), "order": order}]
-        unidentifiable = [fit["unidentifiable"] for fit in fits if "unidentifiable" in fit]
-        if unidentifiable:
-            reason = "the low-side law is unidentifiable at the measured widths and seeds: " + "; ".join(unidentifiable)
+        seeds = [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))]
+        reason, fits = (law_fit(reached, check.engine, ratios, seeds) if reason is None and direction is not None
+                        else (reason, []))
         rows.append({
             "arm": arm,
             "quantity": key[0],
@@ -520,8 +531,11 @@ def _publish(path, text):
 def load_checkpoint(path, run, parser):
     """The samples {(arm, width, seed): {(quantity, tensor): RMS}} a killed run left in ``path`` (a JSONL: ``run``,
     then one line per sample), starting the file if absent or cut off before its run line is complete. Refused if
-    they belong to another run; a corrupt line raises."""
+    they belong to another run (its code included: the commit and the uncommitted edits), or where git cannot tell
+    the code; a corrupt line raises."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and None in (run["commit"], run["edits"]):
+        parser.error(f"{path}: git cannot tell this run's code, so its checkpoint may come from other code; delete it")
     *lines, tail = path.read_text().split("\n") if path.exists() else [""]    # tail: a line the kill cut short
     if not lines:
         _publish(path, json.dumps(run) + "\n")
@@ -559,7 +573,7 @@ def main():
     )
     args = parser.parse_args()
     output = Path(args.out)
-    if output.exists():
+    if output.exists():     # published atomically (`_publish`): an existing output is complete
         return 0
     widths = [int(value) for value in args.widths.split(",")]
     run = (args.arch, widths, args.steps)
@@ -585,7 +599,8 @@ def main():
             else f"{args.count} has no conformance_seeds (its pilot skipped module_conformance)"))
     checkpoint = output.with_name(output.name + ".partial.jsonl")
     identity = {"arch": args.arch, "widths": widths, "steps": args.steps, "seeds": list(seeds), "kind": kind,
-                "device": args.device, "skip_conformance": args.skip_conformance, "commit": git_commit()}
+                "device": args.device, "skip_conformance": args.skip_conformance, "commit": git_commit(),
+                "edits": git_edits()}
     done = load_checkpoint(checkpoint, identity, parser)
     rows, issues, gated = [], {}, {}
     for arm in ARMS:
@@ -664,7 +679,8 @@ def main():
         print(f"{kind}: {'PASS' if checks_passed else 'FAIL'} at seeds 1..{len(seeds)}, widths {widths}, "
               f"{args.steps} steps" + ("" if kind == "gate" else " (not the registered gate: no verdict)"))
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(
+    _publish(
+        output,
         json.dumps(
             {
                 "arch": args.arch,

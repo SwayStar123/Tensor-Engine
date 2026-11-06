@@ -40,6 +40,8 @@ findings 2026-11-06). Open:
   (c) a derived means of cutting the noise;
 - DeepSeek's dec.stream change cannot be shown free of a slow decay at any count (its stated remainder bound exceeds
   the n^−0.3 residual): it keeps its other low-side tests, unpowered against slow decay;
+- a path mix of several gaps is undetermined (the remainder bound is derived for one gap): the routing tests' moe /
+  res / routed changes, whose aligned-member mutant the gate therefore cannot tell apart; needs a several-gap bound;
 - outside the stated family (cancelling paths with correlation below about −0.5, β above the crossover's reading) the
   F can false-fail; nothing measured detects it;
 - λ = Σ‖B_ℓ‖/a_ℓ (P18 Theorem 11) as a labelled CPU gate statistic: needs the hc mixers' secant operators A_ℓ, B_ℓ

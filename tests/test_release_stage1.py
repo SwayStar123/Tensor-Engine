@@ -665,8 +665,8 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
     (fit,) = slow["low_side"]
     assert slow["slope_holds"] is True and slow["passed"] is False and fit["t"] >= fit["threshold"]
     assert fit["F"] > fit["F_threshold"]
-    for seeds, noise in ((1, 0.005), (3, 0.0)):
-        row = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, seeds, rng, noise)
+    for count, noise in ((1, 0.005), (3, 0.0)):
+        row = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, count, rng, noise)
         assert row["passed"] is False and row["low_side"] == [] and "no standard error" in row["undetermined"]
 
 
@@ -838,10 +838,10 @@ def test_coord_mixed_low_side_errs_at_most_at_its_level_on_its_stated_family(mix
     """`crossover.PATH_MIX` calibrated exactly at the gate's operating point (the derived counts and levels, NOISE):
     on every mix of its stated family the true lack-of-fit noncentrality is within the rule's bound and the F fails at
     most at the level."""
-    for seeds in GATE_SEEDS:
+    for count in GATE_SEEDS:
         for level in GATE_LEVELS:
-            rate, true, null = _exact_false_fail(MIXES[mix], seeds, level)
-            assert true <= null and rate <= level, (seeds, level, rate, true, null)
+            rate, true, null = _exact_false_fail(MIXES[mix], count, level)
+            assert true <= null and rate <= level, (count, level, rate, true, null)
 
 
 @pytest.mark.parametrize("mix", OUTSIDE)
@@ -1312,7 +1312,13 @@ def test_coord_resumes_a_killed_run_exactly(tmp_path):
     assert json.loads(out.read_text())["criteria"] == json.loads(whole.read_text())["criteria"]
 
 
-def test_coord_refuses_a_checkpoint_of_another_commit(tmp_path, capsys, monkeypatch):
+@pytest.mark.parametrize("helper, before, after", [("git_commit", "aaaa111", "bbbb222"),
+                                                   ("git_edits", "dddd333", "eeee444"),
+                                                   ("git_commit", "aaaa111", None)],
+                         ids=["commit", "uncommitted edits", "unknown commit"])
+def test_coord_refuses_a_checkpoint_of_other_code(tmp_path, capsys, monkeypatch, helper, before, after):
+    """A killed run's checkpoint names its code (the commit and a hash of the uncommitted edits): a rerun on other
+    code, or on code git cannot tell, is refused, naming both."""
     real, calls = coord.measure, []
 
     def killed(*args):
@@ -1321,26 +1327,47 @@ def test_coord_refuses_a_checkpoint_of_another_commit(tmp_path, capsys, monkeypa
         calls.append(1)
         return real(*args)
 
-    monkeypatch.setattr(coord, "git_commit", lambda: "aaaa111")
+    monkeypatch.setattr(coord, helper, lambda: before)
     with pytest.raises(KeyboardInterrupt):
         _invoke_coord(tmp_path, "128,256", 1, ["--seeds", "2", "--skip-conformance"], measure=killed)
-    monkeypatch.setattr(coord, "git_commit", lambda: "bbbb222")
+    monkeypatch.setattr(coord, helper, lambda: after)
     with pytest.raises(SystemExit):
         _invoke_coord(tmp_path, "128,256", 1, ["--seeds", "2", "--skip-conformance"])
     err = capsys.readouterr().err
-    assert "'commit': 'aaaa111'" in err and "'commit': 'bbbb222'" in err
+    key = helper.removeprefix("git_")
+    assert ("git cannot tell" in err if after is None else f"'{key}': '{before}'" in err and f"'{key}': '{after}'" in err)
+
+
+def test_coord_output_killed_while_published_is_not_taken_as_done(tmp_path, monkeypatch):
+    """The output is published atomically (`coord._publish`): a run killed between writing it and moving it in place
+    leaves no output, so its rerun measures again from the checkpoint and publishes it."""
+    real = coord.os.replace
+
+    def killed(source, target):
+        if Path(target).name.endswith(".json"):
+            raise KeyboardInterrupt
+        return real(source, target)
+
+    monkeypatch.setattr(coord.os, "replace", killed)
+    with pytest.raises(KeyboardInterrupt):
+        _invoke_coord(tmp_path, "128,256", 1, ["--seeds", "2", "--skip-conformance"])
+    outputs = [path for path in tmp_path.rglob("*.json")]
+    assert outputs == []
+    monkeypatch.setattr(coord.os, "replace", real)
+    code, out = _invoke_coord(tmp_path, "128,256", 1, ["--seeds", "2", "--skip-conformance"])
+    assert json.loads(out.read_text())["criteria"] and not list(tmp_path.rglob("*.partial.jsonl"))
 
 
 @pytest.mark.parametrize("header", ["", '{"arch": "ll'], ids=["empty", "cut-off"])
 def test_load_checkpoint_starts_over_from_a_file_without_a_complete_run_line(tmp_path, header):
-    path, run = tmp_path / "out.partial.jsonl", {"arch": "llama", "commit": "c"}
+    path, run = tmp_path / "out.partial.jsonl", {"arch": "llama", "commit": "c", "edits": "e"}
     path.write_text(header)
     assert coord.load_checkpoint(path, run, None) == {}
     assert path.read_text() == json.dumps(run) + "\n" and not list(tmp_path.glob("*.tmp"))
 
 
 def test_load_checkpoint_writes_through_the_durable_writer_and_replaces_a_cut_tail_atomically(tmp_path, monkeypatch):
-    path, run = tmp_path / "out.partial.jsonl", {"arch": "llama"}
+    path, run = tmp_path / "out.partial.jsonl", {"arch": "llama", "commit": "c", "edits": "e"}
     written, real = [], coord._write_durable
     monkeypatch.setattr(coord, "_write_durable", lambda target, text: (written.append(target), real(target, text)))
     tmp = path.with_name(path.name + ".tmp")

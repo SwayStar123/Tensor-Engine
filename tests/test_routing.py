@@ -46,7 +46,7 @@ from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, S
                                             route)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import crossover, torch_ops
-from experiments.release.coord import ERROR_RATE, fit_passes, law_drops, low_side, row_law, slope_holds
+from experiments.release.coord import ERROR_RATE, fit_passes, law_fit, low_side, row_law, slope_holds
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
@@ -1160,24 +1160,22 @@ def _band(check, seeds: int, ratios) -> float:
 
 def _judged(check, derivation, axis: str, ratios, data):
     """(why the crossovers along ``axis`` leave a forward or change row undetermined, else None; its slope check; its
-    judged low-side fit, None where no crossover moves it) by the gate's rule (`coord.row_law`, `coord.slope_holds`,
-    `coord.law_drops`, `coord.low_side`, `coord.fit_passes`) at TOL plus the slope's margin and LEVEL: two-sided where
-    no crossover moves it (`Derivation.crossover_reach`), else one-sided below (above) where they lower (raise) it, with
-    their joint law fitted per seed."""
-    direction, power, gaps, undetermined, mixed = row_law(
-        derivation.crossover_reach(axis).get((check.quantity, check.name), ()))
+    judged low-side fit, None where no crossover moves it) by the gate's own rule (`coord.row_law`, `coord.slope_holds`,
+    `coord.law_fit`, `coord.fit_passes`) at TOL plus the slope's margin and LEVEL: two-sided where no crossover moves
+    it (`Derivation.crossover_reach`), else one-sided below (above) where they lower (raise) it, with their joint law
+    fitted per seed (a mix's against its stated remainder bound; a mix of several gaps undetermined)."""
+    reached = derivation.crossover_reach(axis).get((check.quantity, check.name), ())
+    direction, _, _, undetermined, _ = row_law(reached)
     if undetermined:
         return undetermined, False, None
     seeds = [list(s) for s in zip(*(data[r][check.quantity, check.name] for r in ratios))]
     slope = slope_holds(direction, check.measured, check.engine, TOL + _band(check, len(seeds), ratios))
     if direction is None:
         return None, slope, None
-    drops, _, unidentified = law_drops(gaps, mixed, len(ratios))
-    if unidentified:
-        return unidentified, slope, None
-    fit = low_side(check.engine, float(power), [float(g) for g in drops], ratios, seeds)
-    if "unidentifiable" in fit:
-        return fit["unidentifiable"], slope, None
+    undetermined, fits = law_fit(reached, check.engine, ratios, seeds)
+    if undetermined:
+        return undetermined, slope, None
+    (fit,) = fits
     fit_passes(fit, LEVEL)
     return None, slope, fit
 
@@ -1233,16 +1231,13 @@ GRANULARITY = dict(ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16)
 def test_granularity_conformance():
     """Fine-grained experts (N and k grow, each expert's hidden width shrinks), Adam, at the init reading: every
     forward and change row conforms (`_holds`), gradients and parameter gradients pass the gate (`validate.gate`,
-    powered at 12 seeds). The routed change's leading term is the weights' part
-    along the output gradient (k^0, D^-1/2 at init); the members' sqrt(k) part (claims.ROUTE_WEIGHTS_SPLIT, k^-1/2)
-    and W_router's propagation split (k^-1) reach it lowering (`Derivation.crossover_reach`), tied, so it, moe and res
-    are one-sided path mixes (`crossover.PATH_MIX`) read to second order in the gaps 1/2 and 1, RMS^2 = a + b1/k + ...
-    + b4/k^4 (`coord.law_drops`), identifiable from six sizes. The law fits (the F) and moe's and res's leading terms
-    are resolved (t ~ 13), but routed's is not at k <= 32 (a / se ~ 0.6 at 12 seeds:
-    `seeds.power` needs thousands), so that row (`UNRESOLVED`) is checked on its slope and F only. 12 seeds: every
-    other fit's t-test has power ~1 at LEVEL (a / spread >= 5 measured). The aligned reading of the members
-    (`_aligned_members`) fails the routed row, and so does its law without W_router's term (the F): the checks have
-    power here.
+    powered at 12 seeds). The routed change's leading term is the weights' part along the output gradient (k^0, D^-1/2
+    at init); the members' sqrt(k) part (claims.ROUTE_WEIGHTS_SPLIT, k^-1/2) and W_router's propagation split (k^-1)
+    reach it lowering (`Derivation.crossover_reach`), tied, so it, moe and res are path mixes of two gaps (1/2 and 1),
+    which the gate reads undetermined (`coord.law_fit`: the remainder bound is derived for one gap), their slope checks
+    holding. On the gate's own rule the aligned reading of the members (`_aligned_members`) is undetermined the same
+    way, so the gate does not tell the readings apart here: only under the stricter zero-remainder null does the
+    aligned law misfit (its law without W_router's term fails the F; open: a two-gap remainder bound).
 
     Under the whole-change-built reading the experts' hidden activations started at granularity^(-1/2) and the glu's
     change measured -0.64 against the engine's 0; the derived CLT init gives +0.02 (`provenance.derive_propagation`)."""
@@ -1250,23 +1245,23 @@ def test_granularity_conformance():
     ratios = (1, 2, 4, 8, 16, 32)
     d, data, checks = _measured(graph, ADAM, "granularity", seeds=12, **{**GRANULARITY, "ratios": ratios})
     assert set(checks) == expected_quantities(graph)
-    unresolved = {key: _judged(checks[key], d, "granularity", ratios, data) for key in UNRESOLVED}
-    rows = [c for key, c in checks.items() if c.quantity in ("forward", "delta") and key not in UNRESOLVED]
+    rows = [c for key, c in checks.items() if c.quantity in ("forward", "delta") and key not in TWO_GAP]
     assert [str(c) for c in rows if not _holds(c, d, "granularity", ratios, data)] == []
     assert gate([c for c in checks.values() if c.quantity in ("grad", "param")], SMALL_SIZES) == ([], [])
-    for key, (undetermined, slope, fit) in unresolved.items():
-        assert undetermined is None and slope and fit["F"] <= fit["F_threshold"], (key, fit)
-        assert fit["law"] == "RMS^2 = a n^0 + b1 n^-1 + b2 n^-2 + b3 n^-3 + b4 n^-4", (key, fit)
-    routed = checks["delta", "routed"]
     with _aligned_members():
         aligned = derive_for(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, INIT)
-    assert not _holds(_row(graph, aligned, "granularity", ratios, data, ("delta", "routed")), aligned, "granularity",
-                      ratios, data)
+    for key in TWO_GAP:
+        for derivation, check in ((d, checks[key]), (aligned, _row(graph, aligned, "granularity", ratios, data, key))):
+            undetermined, slope, fit = _judged(check, derivation, "granularity", ratios, data)
+            assert "several gaps" in undetermined and slope and fit is None, (key, undetermined)
+    routed = checks["delta", "routed"]
     seeds = [list(s) for s in zip(*(data[r]["delta", "routed"] for r in ratios))]
-    assert not fit_passes(low_side(routed.engine, 2, [0.5], ratios, seeds), LEVEL)
+    assert not fit_passes(low_side(routed.engine, 2, [0.5], ratios, seeds), LEVEL)    # the zero-remainder null
 
 
-UNRESOLVED = {("delta", "routed")}    # `test_granularity_conformance`
+TWO_GAP = {("delta", "moe"), ("delta", "res"), ("delta", "routed")}    # `test_granularity_conformance`
+
+
 
 
 def test_granularity_conformance_scores_frozen():
