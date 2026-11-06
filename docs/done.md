@@ -1,6 +1,6 @@
 # Done
 - **Paired release verdicts (task 84, 2026-11-06).** The range rule (|mean gap| ≤ larger seed range: more seeds passed
-  more easily) is replaced by paired non-inferiority / TOST at Δ = κ̂h²/8 (`experiments/release/paired.py`; gates 2.3,
+  more easily) is replaced by paired non-inferiority / TOST at Δ = κ_lcb h²/8 (`experiments/release/paired.py`; gates 2.3,
   2.4, the claim, exploratory step 5), power-ruled seed counts behind an `ACCEPT_SEEDS` stop; calibrated on CPU
   (`experiments/paired_power.py`).
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is

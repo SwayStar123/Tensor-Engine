@@ -4,6 +4,7 @@ import math
 import shutil
 
 import pytest
+from scipy import stats
 import torch
 
 from experiments.models.deepseek import DeepSeekV41, Dims
@@ -267,10 +268,73 @@ def test_analysis_math():
         with pytest.raises(ValueError, match="lacks a finite interior minimum"):
             analyze.parabola_optimum([-1, 0, 1], ys)
     assert analyze.drift_slope([2, 4, 8], [1, 1.5, 2]) == pytest.approx(0.5)
-    assert analyze.curvature([-1, 0, 1], [4, 1, 2]) == pytest.approx(4)    # 2a of 2x² - x + 1
-    assert analyze.curvature([-3, -1, 0, 1, 3], [9, 4, 1, 2, 9]) == pytest.approx(4)    # only best ± 1 is fitted
-    with pytest.raises(ValueError, match="lacks a finite interior minimum"):
-        analyze.curvature([-1, 0, 1], [1, 2, 3])
+
+
+def _p(arm="engine", seed_one=range(9), seed_rest=(3, 4, 5), offsets=(-0.01, 0.0, 0.02), kappa=0.4, arch="llama"):
+    """P rows of one arm: seed 1 at 9 lrs (index ``seed_one``), seeds 2 and 3 at ``seed_rest`` (loss κ(x + 8)²/2, seed
+    offsets ``offsets``)."""
+    return [
+        {"name": f"P-{arch}-{arm}-{i}-s{seed}", "stage": "P", "arch": arch, "arm": arm, "seed": seed,
+         "log2_lr": -10 + 0.5 * i, "val_loss": kappa * (-2 + 0.5 * i) ** 2 / 2 + offsets[seed - 1]}
+        for seed in (1, 2, 3) for i in (seed_one if seed == 1 else seed_rest)
+    ]
+
+
+def test_tolerance_is_the_lower_confidence_bound_of_the_seed_one_anchors_curvature():
+    rows = _p() + _p("sp")
+    ys = [[0.4 * (-2 + 0.5 * i) ** 2 / 2 + o for o in (-0.01, 0.0, 0.02)] for i in (3, 4, 5)]
+    means = [sum(y) / 3 for y in ys]
+    kappa = (means[0] - 2 * means[1] + means[2]) / 0.25
+    spread = math.sqrt(sum(sum((v - sum(y) / 3) ** 2 for v in y) / 2 for y in ys) / 3)
+    lcb = kappa - stats.t.isf(0.05, 6) * math.sqrt(6 / 3) * spread / 0.25
+    assert 0 < lcb < kappa
+    assert analyze.arch_tolerance(rows, "llama") == pytest.approx(lcb * 0.25 / 8)
+    assert analyze.arch_seed_count(rows, "llama") >= 2
+
+
+def test_a_noise_dominated_curvature_bound_leaves_the_tolerance_undetermined():
+    rows = _p(offsets=(-0.3, 0.0, 0.3))
+    with pytest.raises(ValueError, match="llama has no tolerance: no tolerance") as error:
+        analyze.arch_tolerance(rows, "llama")
+    assert not isinstance(error.value, analyze.Pending)
+
+
+def test_p_runs_not_in_yet_are_pending_and_p_data_that_cannot_decide_are_not():
+    for rows in (
+        [],    # no P runs
+        _p(seed_one=range(8)) + _p("sp"),    # a seed-1 grid point missing
+        _p(seed_one=(0, 1, 2, 3, 4, 5, 6, 7, 8), seed_rest=(3, 4)) + _p("sp"),    # seed 2 and 3 missing at the best + 1
+    ):
+        with pytest.raises(analyze.Pending):
+            analyze.arch_seed_count(rows, "llama")
+    edge = [{**row, "val_loss": row["log2_lr"]} for row in _p()]    # best at the grid's edge, its extension not run
+    with pytest.raises(analyze.Pending, match="extension"):
+        analyze.arch_tolerance(edge, "llama")
+    extended = edge + [{**row, "log2_lr": row["log2_lr"] - 5, "val_loss": row["log2_lr"] - 5, "name": row["name"] + "x"}
+                       for row in edge if row["seed"] == 1 and row["log2_lr"] == -10]    # extended, still an edge
+    with pytest.raises(ValueError, match="grid edge") as error:
+        analyze.arch_tolerance(extended, "llama")
+    assert not isinstance(error.value, analyze.Pending)
+    diverged = [{**row, "val_loss": None} if row["seed"] == 2 and row["log2_lr"] == -8 else row for row in _p()]
+    with pytest.raises(ValueError, match="diverged seed") as error:
+        analyze.arch_tolerance(diverged, "llama")
+    assert not isinstance(error.value, analyze.Pending)
+
+
+def test_one_run_per_seed():
+    rows = [{"name": f"r{i}", "seed": seed, "val_loss": 1.0} for i, seed in enumerate((1, 2, 2))]
+    with pytest.raises(ValueError, match="seed 2 has two runs: r2"):
+        analyze.seed_losses(rows)
+    assert analyze.seed_losses(rows[:2]) == {1: 1.0, 2: 1.0}
+
+
+def test_paired_report_lists_the_dropped_reference_diverged_seeds():
+    engine, control = {1: 1.0, 2: 1.0, 3: 1.0}, {1: 1.0, 2: math.inf, 3: 1.0}
+    report = analyze.paired_report(engine, control, 0.5)
+    assert "reference diverged at seeds [2]" in report and "gap +0, " in report and "not worse by Δ: yes" in report
+    assert "matches: no" in report
+    assert "a diverged seed" in analyze.paired_report(control, engine, 0.5)
+    assert "reference diverged" not in analyze.paired_report(control, engine, 0.5)
 
 
 def test_gpt2_zero_checkpoint_loss():
@@ -836,8 +900,8 @@ def test_exact_llama_grid_and_target_matrices(tmp_path, variant, dw, target):
                     }
                 )
         for arm, best in (("sp", -10), ("mup", -10), ("engine", -8)):
-            for lr in (best - 0.5, best, best + 0.5):    # P at its best ± 1 with the seeds' spread (the seed count's input)
-                for seed in (1, 2, 3):
+            for lr in (best + 0.5 * i for i in range(-4, 5)):    # P's seed-1 grid, seeds 2 and 3 at its best ± 1 (the spread)
+                for seed in (1, 2, 3) if abs(lr - best) <= 0.5 else (1,):
                     config = sweep.base_config(variant, "P", arch, arm, 512, depth, lr, seed)
                     config["name"] = sweep.run_name(config)
                     loss = 1 + 0.2 * (lr - best) ** 2 + 0.004 * (seed - 2)
@@ -1024,14 +1088,18 @@ def test_gate_2_4_flags_a_control_better_than_the_engine_by_delta(tmp_path):
     assert _gate_status("2", tmp_path, "2.4") == "FLAG"
 
 
-def test_gate_2_4_does_not_flag_a_control_that_diverged_at_a_seed(tmp_path):
+def test_gate_2_4_drops_the_seeds_where_only_the_control_diverged(tmp_path):
     _stage2_fixture(tmp_path)
     delta = _delta(tmp_path)
     _rewrite_arm(tmp_path, "engine", _sp)
     _rewrite_arm(tmp_path, "beta control", lambda seed: _sp(seed) - 2 * delta)
     assert _gate_status("2", tmp_path, "2.4") == "FLAG"
-    _rewrite_target(tmp_path, "beta control", 3, **DIVERGED)    # the engine trained where the control did not
+    _rewrite_target(tmp_path, "beta control", 3, **DIVERGED)    # that seed is dropped: the others still flag the control
+    assert _gate_status("2", tmp_path, "2.4") == "FLAG"
+    for seed in range(2, max(_counts(tmp_path).values()) + 1):
+        _rewrite_target(tmp_path, "beta control", seed, **DIVERGED)    # diverged at all but one seed: no pair left to flag
     assert _gate_status("2", tmp_path, "2.4") == "PASS"
+    assert "reference diverged at seeds" in (collect.collect("2", tmp_path) / "summary.md").read_text()
 
 
 def test_gates_2_3_and_2_4_wait_for_every_seed_of_each_compared_arm(tmp_path):
@@ -1060,16 +1128,34 @@ def test_gates_2_3_and_2_4_fail_naming_the_reason_when_delta_or_the_seed_count_i
     summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["FAIL", "FAIL"]
     assert "llama has no seed count" in summary
-    _set_val_loss(    # Engine's P minimum at a grid edge: no κ̂, so no Δ
-        tmp_path,
-        lambda row: row["stage"] == "P" and row["arch"] == "llama" and row["arm"] == "engine",
-        lambda row: row["log2_lr"],
-    )
+    edge = lambda row: row["stage"] == "P" and row["arch"] == "llama" and row["arm"] == "engine"
+    _set_val_loss(tmp_path, edge, lambda row: row["log2_lr"])    # Engine's P minimum at the grid's edge
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["MISSING", "MISSING"]    # its extension has not run
+    write_planted(tmp_path, sweep.generate("small", "P", "extend", tmp_path / "runs"))
+    _set_val_loss(tmp_path, edge, lambda row: row["log2_lr"])    # still the edge after the extension: no κ̂, so no Δ
     summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["FAIL", "FAIL"]
     assert "llama has no tolerance" in summary
     with pytest.raises(ValueError, match="llama has no tolerance"):
         sweep.generate("small", "T", "target", tmp_path / "runs")    # and no target phase
+
+
+def test_gates_2_3_and_2_4_wait_for_the_p_runs_of_delta_and_the_seed_count(tmp_path):
+    _stage2_fixture(tmp_path)
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["PASS", "PASS"]
+    anchor = analyze.best_lr([row for row in analyze.load_runs(tmp_path)
+                              if row["stage"] == "P" and row["arch"] == "llama" and row["arm"] == "sp"])
+    shape = {"stage": "P", "arch": "llama", "arm": "sp", "seed": 3, "log2_lr": anchor + 0.5}
+    victim = _run_dir(tmp_path, **shape) / "final.json"
+    saved = victim.read_text()
+    victim.unlink()    # seed 3 at the seed-1 best + 1 of SP's P curve: the spread, so n, waits for it
+    summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["MISSING", "MISSING"]
+    assert "FAIL" not in summary.split("2.3 transfer")[1].split("\n")[0]
+    victim.write_text(saved)
+    grid = _run_dir(tmp_path, stage="P", arch="llama", arm="engine", seed=1, log2_lr=sweep.PROTOCOL["centres"]["llama"]["engine"] - 1.0)
+    shutil.rmtree(grid)    # a seed-1 grid point of the Engine's P curve
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["MISSING", "MISSING"]
 
 
 def test_gate_2_3_fails_when_tuned_sp_diverged_at_every_seed_1_grid_point(tmp_path):

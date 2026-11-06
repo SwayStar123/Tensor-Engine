@@ -430,6 +430,8 @@ def proxy_lr(rows, arch, arm="engine", gauge="mup"):
 def qualifying_transfers(rows):
     """Exploratory step 5: the best-point runs of (b) and (c), per gauge, that are not worse than (a) by DeepSeek's Δ
     in val loss (val selects every constant), paired by seed at DeepSeek's seed count."""
+    if not any(row.get("stage") == "X" and row.get("arch") == "deepseek" for row in rows):
+        return []    # Δ and n are asked of P once exploratory runs exist
     delta, count = analyze.arch_tolerance(rows, "deepseek"), analyze.arch_seed_count(rows, "deepseek")
     qualifying = []
     for gauge in ("mup", "unit"):
@@ -726,7 +728,7 @@ def generate(variant, stage, phase, results):
     elif phase == "xfinal":
         for arch in ("llama", "deepseek"):
             w, d = PROTOCOL["proxy"][arch]
-            seeds = range(1, (analyze.arch_seed_count(rows, "deepseek") if arch == "deepseek" else 3) + 1)
+            seeds = range(1, (analyze.arch_seed_count(rows, "deepseek") if arch == "deepseek" else len(PROTOCOL["seeds"])) + 1)
             for gauge in ("mup", "unit"):
                 for seed in seeds:
                     c = base_config(

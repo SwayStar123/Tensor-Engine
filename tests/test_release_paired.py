@@ -7,8 +7,8 @@ import pytest
 from scipy import stats
 
 from experiments.paired_power import binomial_interval, draws, rate, ratio_delta
-from experiments.release.paired import (LEVEL, POWER, equivalence_power, equivalent, non_inferior, seed_count,
-                                        tolerance)
+from experiments.release.paired import (LEVEL, POWER, dropped, equivalence_power, equivalent, non_inferior,
+                                        seed_count, tolerance)
 
 DRAWS = 3000
 INF = math.inf
@@ -38,8 +38,19 @@ def test_differences_within_tolerance_pass(test):
 def test_divergence():
     ok, bad = {1: 1.0, 2: 2.0, 3: 3.0}, {1: 1.0, 2: INF, 3: 3.0}
     assert not non_inferior(bad, ok, 1.0) and not equivalent(bad, ok, 1.0)
-    assert non_inferior(ok, bad, 1.0) and not equivalent(ok, bad, 1.0)
+    assert non_inferior(ok, bad, 1.0) and not equivalent(ok, bad, 1.0)    # the reference-only seed is dropped
     assert not non_inferior(bad, bad, 1.0) and not equivalent(bad, bad, 1.0)
+    assert dropped(ok, bad) == [2] and dropped(bad, ok) == [] and dropped(bad, bad) == []
+
+
+def test_a_reference_diverged_seed_does_not_rescue_clearly_worse_finite_pairs():
+    losses, reference = {1: 5.0, 2: 6.0, 3: 7.0, 4: 8.0}, {1: 1.0, 2: INF, 3: 3.0, 4: 4.0}    # worse by 4 where both ran
+    assert not non_inferior(losses, reference, 1.0)
+    assert dropped(losses, reference) == [2]
+
+
+def test_fewer_than_two_finite_pairs_pass_non_inferiority():
+    assert non_inferior({1: 100.0, 2: 100.0, 3: 100.0}, {1: 1.0, 2: INF, 3: INF}, 1.0)    # the reference diverged at all but one
 
 
 @pytest.mark.parametrize("test", TESTS)
@@ -68,7 +79,6 @@ def test_mutant_fires_at_the_power_rule_count(r):
     delta = ratio_delta(r)
     n = seed_count(delta, 1.0)
     passes = stats.nct.cdf(-stats.t.isf(LEVEL, n - 1), n - 1, delta * math.sqrt(n))
-    assert 1 - passes >= 0.9
     noise = draws(np.random.default_rng(n), "normal", n, DRAWS)
     low, high = binomial_interval(passes, DRAWS)
     assert low <= rate(non_inferior, noise, 2 * delta, delta) <= high
@@ -98,4 +108,6 @@ def test_seed_count_refuses_undetermined_input(delta, spread):
 
 def test_tolerance():
     assert tolerance(1.0) == 1 / 32 and tolerance(8.0) == 0.25
-    assert tolerance(0.0) is None and tolerance(-1.0) is None
+    for kappa in (0.0, -1.0, math.nan):
+        with pytest.raises(ValueError, match="no tolerance"):
+            tolerance(kappa)

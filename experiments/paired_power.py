@@ -1,8 +1,9 @@
 """Calibration of the release protocol's paired verdicts (experiments/release/paired.py), Monte Carlo through the shipped
-functions: size at the null boundary, power against a worse arm, the power rule, and the removed range rule's flip.
+functions: size at the null boundary, power against a worse arm, the power rule, the removed range rule's flip, and the
+whole chain (synthetic P curves -> Δ from the curvature's lower bound and n through `analyze` -> the paired verdict).
 Validation only; nothing here feeds the protocol.
 
-    python -m experiments.paired_power     # ~1 min
+    python -m experiments.paired_power     # a few minutes
 """
 from __future__ import annotations
 
@@ -11,9 +12,12 @@ import math
 import numpy as np
 from scipy import stats
 
+from experiments.release import analyze, paired
 from experiments.release.paired import LEVEL, equivalence_power, equivalent, non_inferior, seed_count
 
 DRAWS = 4000
+CHAIN_DRAWS = 300
+KAPPA = 1.0    # the chain's curvature (nats per octave²)
 FIXED_COUNTS = (2, 3, 5, 10, 20)
 RATIOS = (0.05, 0.1, 0.25, 0.5, 0.75, 1.0)
 
@@ -96,6 +100,50 @@ def flip_example():
               f"{verdicts[0]}/{verdicts[1]}                   {verdicts[2]}/{verdicts[3]}")
 
 
+def proxy_rows(rng, r, optimum):
+    """Synthetic P rows of the Engine and SP arms at r = σ/(κh²): L(x) = κ(x − x*)²/2 plus a per-seed shift and per-run
+    noise (each of sd σ/√2, so a run's across-seed sd is σ); seed 1 on the 9-point grid, seeds 2 and 3 at its best ± 1."""
+    sigma = r * KAPPA * paired.STEP**2
+    rows = []
+    for arm in ("engine", "sp"):
+        shift = rng.normal(0, sigma / math.sqrt(2), 4)
+        draw = lambda seed, x: KAPPA * (x - optimum) ** 2 / 2 + shift[seed] + rng.normal(0, sigma / math.sqrt(2))
+
+        def row(seed, x):
+            return {"name": f"{arm}-{x}-s{seed}", "stage": "P", "arch": "llama", "arm": arm, "seed": seed,
+                    "log2_lr": x, "val_loss": draw(seed, x)}
+
+        rows += [row(1, -10 + paired.STEP * i) for i in range(9)]
+        best = analyze.best_lr(rows[-9:])
+        rows += [row(seed, best + offset) for seed in (2, 3) for offset in (-paired.STEP, 0, paired.STEP)]
+    return rows
+
+
+def chain_table(rng, r):
+    """The shipped path end to end: rows -> `arch_tolerance` / `arch_seed_count` -> `non_inferior` of targets whose true
+    gap is the true Δ (the null boundary) and 2Δ (a mutant); Engine − tuned SP per-seed differences have sd √2σ."""
+    delta, sigma = KAPPA * paired.STEP**2 / 8, r * KAPPA * paired.STEP**2
+    lcb_below, undetermined, counts, passes = 0, 0, [], {1: 0, 2: 0}
+    for _ in range(CHAIN_DRAWS):
+        rows = proxy_rows(rng, r, -8 + rng.uniform(-paired.STEP / 2, paired.STEP / 2))
+        try:
+            bound, count = analyze.arch_tolerance(rows, "llama"), analyze.arch_seed_count(rows, "llama")
+        except ValueError:
+            undetermined += 1
+            continue
+        lcb_below += bound <= delta
+        counts.append(count)
+        reference = {seed: 0.0 for seed in range(1, count + 1)}
+        for factor in passes:
+            gap = {seed: factor * delta + math.sqrt(2) * sigma * rng.standard_normal() for seed in reference}
+            passes[factor] += non_inferior(gap, reference, bound)
+    done = len(counts)
+    print(f"  r={r}: {CHAIN_DRAWS} draws, undetermined {undetermined}, mean n {np.mean(counts):.1f}, "
+          f"P(Δ_lcb <= Δ) {lcb_below / done:.3f}")
+    print(f"    non-inferiority rejects at the true boundary (gap = Δ): {passes[1] / done:.4f}   (expected <= 0.10)")
+    print(f"    fails on the 2Δ mutant: {1 - passes[2] / done:.4f}")
+
+
 def main():
     rng = np.random.default_rng(0)
     delta = ratio_delta(0.1)
@@ -108,6 +156,8 @@ def main():
     power_table(rng, ((3, 2.0), (5, 1.0), (10, 0.8), (20, 0.6)))
     print("Seed-count table")
     count_table()
+    print("Whole chain through analyze (Δ from κ_lcb, n from the power rule, then the paired verdict)")
+    chain_table(rng, 0.1)
     print("Range rule flip (reference 1,2,3; engine +3 each; then seeds 4,5: reference 0 / 5, engine 3 / 8)")
     flip_example()
 

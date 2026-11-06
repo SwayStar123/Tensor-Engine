@@ -85,7 +85,7 @@ def unaccepted_counts(root: Path, variant: str):
     path = root / "ACCEPT_SEEDS"
     if path.exists() and path.read_text().split() == wanted.split():
         return None
-    accept = f"printf '{wanted}' > {path}".replace("\n", "\\n")
+    accept = f"printf '{wanted}' > '{path}'".replace("\n", "\\n")
     return (
         f"target: the derived paired seed counts ({', '.join(f'{arch} {count}' for arch, count in counts.items())}) set its runs "
         f"and the budget and need your approval: accept them with: {accept}, then rerun {STAGE_SCRIPT[variant]} --retry"
@@ -113,7 +113,11 @@ def decide(root: Path, variant: str, active_jobs=(), retry=False) -> tuple[str, 
     by_name = {row.get("name"): row for row in rows}
     history = submitted(root, variant, "phase")
     active = set(active_jobs)
-    for due in phases(variant, rows):
+    try:
+        ladder = list(phases(variant, rows))
+    except ValueError as error:    # xtarget's qualification rests on P's Δ and n, which the data leave undetermined
+        return "failed", None, f"xtarget: {error}", []
+    for due in ladder:
         try:
             configs = expected(due, variant, root)
         except ValueError as error:    # e.g. a curve where every run diverged

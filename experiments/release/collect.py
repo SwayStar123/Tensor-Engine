@@ -239,8 +239,8 @@ def _combine(statuses, bad):
 
 def _target_gates(runs, targets):
     """Gates 2.3 and 2.4 as ((status, detail), (status, detail)): the paired tests at each architecture's Δ and seed
-    count n, on seeds 1..n. An architecture without Δ or n fails both; one without P runs, or with a compared arm's
-    seeds absent, is missing."""
+    count n, on seeds 1..n. An architecture whose P data leave Δ or n undetermined fails both; one still missing P runs
+    for them, or a compared arm's seeds, is missing."""
     sp_diverged = any(    # every seed-1 point of tuned SP's target grid reported, all diverged: no baseline (FAIL, not a vacuous pass)
         not targets[arch]["tuned sp"]
         and len({
@@ -253,12 +253,12 @@ def _target_gates(runs, targets):
     transfer, beta = [], []
     details = {"transfer": [], "beta": []}
     for arch, arms in targets.items():
-        if not any(row.get("stage") == "P" and row.get("arch") == arch for row in runs):
+        try:
+            delta, count = analyze.arch_tolerance(runs, arch), analyze.arch_seed_count(runs, arch)
+        except analyze.Pending:
             transfer.append("MISSING")
             beta.append("MISSING")
             continue
-        try:
-            delta, count = analyze.arch_tolerance(runs, arch), analyze.arch_seed_count(runs, arch)
         except ValueError as error:
             transfer.append("FAIL")
             beta.append("FAIL")
@@ -271,6 +271,7 @@ def _target_gates(runs, targets):
         ):
             if engine is None or reference is None:
                 statuses.append("MISSING")
+                details[gate].append(f"{arch} Engine vs {name}, seeds 1..{count}: missing")
                 continue
             statuses.append("PASS" if paired.non_inferior(engine, reference, delta) else failure)
             details[gate].append(f"{arch} Engine vs {name}, seeds 1..{count}: {analyze.paired_report(engine, reference, delta)}")

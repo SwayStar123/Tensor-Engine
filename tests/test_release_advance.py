@@ -147,11 +147,13 @@ def _x(gauge, source, seed, lr, val, test):
 
 
 def _p_rows():
-    """DeepSeek's P curves at best ± 1 (κ = 0.4, seed sd 0.004): they set Δ and the seed count."""
+    """DeepSeek's P curves (κ = 0.4, seed sd 0.004): seed 1 on the 9-point grid, seeds 2 and 3 at its best ± 1. They set
+    Δ and the seed count."""
     return [
         {"name": f"P-{arm}-{lr}-s{seed}", "stage": "P", "arch": "deepseek", "arm": arm, "seed": seed, "log2_lr": lr,
          "val_loss": 1 + 0.2 * (lr + 8) ** 2 + 0.004 * (seed - 2)}
-        for arm in ("engine", "sp") for lr in (-8.5, -8.0, -7.5) for seed in (1, 2, 3)
+        for arm in ("engine", "sp") for lr in (-10 + 0.5 * i for i in range(9)) for seed in (1, 2, 3)
+        if seed == 1 or -8.5 <= lr <= -7.5
     ]
 
 
@@ -186,9 +188,12 @@ def test_diverged_selection_inputs_count_as_infinite_loss():
     zero_diverged = [{**row, "val_loss": None} if row.get("transfer_source") == "llama-zero" and row["seed"] == 2 else row
                      for row in _transfer_rows(DELTA / 4)]
     assert not sweep.qualifying_transfers(zero_diverged)
-    own_diverged = [{**row, "val_loss": None} if row.get("transfer_source") == "own" and row["seed"] == 1 else row
-                    for row in _transfer_rows(4 * DELTA)]
-    assert sweep.qualifying_transfers(own_diverged)    # a seed where only (a) diverged
+    def own_diverged(gap):    # a seed where only (a) diverged
+        return [{**row, "val_loss": None} if row.get("transfer_source") == "own" and row["seed"] == 1 else row
+                for row in _transfer_rows(gap)]
+
+    assert sweep.qualifying_transfers(own_diverged(DELTA / 4))    # that seed is dropped, the finite pairs decide
+    assert not sweep.qualifying_transfers(own_diverged(4 * DELTA))
 
 
 def test_retuned_transfer_qualifies_only_at_its_seed_1_val_best_point():
@@ -244,7 +249,7 @@ def test_a_diverged_zero_shot_transfer_neither_qualifies_nor_stops_the_ladder(tm
     monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)
     analyze.main(["--root", str(tmp_path), "--variant", "small"])    # the exploratory report skips the diverged source
     report = (tmp_path / "analysis" / "small" / "exploratory.md").read_text()
-    assert f"- mup llama-retuned vs own, seeds 1..{COUNT}: gap" in report and "llama-zero" not in report
+    assert f"- mup llama-retuned vs own, seeds 1..{COUNT}: gap" in report and f"- mup llama-zero vs own, seeds 1..{COUNT}: every seed-1 run diverged" in report
 
 
 def test_a_fully_diverged_retuned_grid_skips_its_gauge_in_xtransfer_seeds(tmp_path, monkeypatch, capsys):
@@ -438,3 +443,12 @@ def test_proxy_lr_reads_p_in_the_mup_gauge_and_the_unit_global_grid_in_the_unit_
         assert before[arch] != lowest[arch]
         assert sweep.proxy_lr(rows, arch) == before[arch]
         assert sweep.proxy_lr(rows, arch, gauge="unit") == lowest[arch]
+
+
+def test_an_undetermined_seed_count_fails_the_ladder_with_its_reason_once_exploratory_runs_exist(tmp_path):
+    for row in _p_rows():
+        write_run(tmp_path, {**row, "val_loss": 1 + 0.2 * (row["log2_lr"] + 8) ** 2}, finished=True)    # no seed spread
+    write_run(tmp_path, _x("mup", "own", 1, -8.0, 1.0, 1.0), finished=True)
+    state, due, reason, _ = advance.decide(tmp_path, "small")
+    assert (state, due) == ("failed", None)
+    assert reason.startswith("xtarget: deepseek has no seed count")
