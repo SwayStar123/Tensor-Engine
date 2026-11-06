@@ -280,7 +280,7 @@ class ParamGeometry:
     @property
     def read_fan_in(self) -> Mono:
         """The fan-in of the operator a step's gradient and update live on: for a lookup-only parameter the rows a step
-        reads, min(distinct ids, uses) (at a fixed batch: its scaling is the batch clocks', `sde`)."""
+        reads, min(ids, uses) (at a fixed batch: its scaling is the batch clocks', `sde`)."""
         return self._lookup_rows[0] if self.lookup_only else self.fan_in
 
     @property
@@ -289,15 +289,13 @@ class ParamGeometry:
 
     @property
     def _lookup_rows(self) -> tuple[Mono, int | None]:
-        if self.input_set is None:
-            raise ValueError(f"lookup-only parameter {self}: its distinct ids per step are unbounded")
-        ids, base = self.input_set
+        """Its ids (at most its stored one-hot side) capped by its uses."""
         uses = self.uses - Mono.of(batch=self.uses.get("batch"))
-        rows = ids.min(uses)
+        rows = self.fan_in.min(uses)
         if not isinstance(rows, Mono):
-            raise ValueError(f"lookup-only parameter {self}: its ids {ids} and uses {uses} are incomparable; project the "
-                             "graph onto a scaling ray with Graph.along")
-        return rows, None if None in (base, self.base_uses) else min(base, self.base_uses)
+            raise ValueError(f"lookup-only parameter {self}: its ids {self.fan_in} and uses {uses} are incomparable; "
+                             "project the graph onto a scaling ray with Graph.along")
+        return rows, None if None in (self.base_fan_in, self.base_uses) else min(self.base_fan_in, self.base_uses)
 
     @property
     def input_set(self) -> tuple[Mono, int | None] | None:

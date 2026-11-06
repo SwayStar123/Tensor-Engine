@@ -1185,21 +1185,21 @@ def test_copy_axis_name_is_encoded():
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
     """Arguments of the exact evaluation `derive_for` ends with: `derive_for` itself runs (so the assumptions it
     fills in, structures, update ranks, init coherence, and coupling diagnostics are the real ones); the last
-    evaluation of the graph itself is the final one. ``init_independent_of`` is passed to `derive_for`."""
+    evaluation of the graph it derived (``graph`` less the parameters it does not step, `unstepped_graph`) is the
+    final one. ``init_independent_of`` is passed to `derive_for`."""
     captured = []
     real = solve._evaluated
 
     def spy(g, scales, assumptions=Assumptions(), factors=None):
-        if g is graph:
-            captured.append((g, scales, assumptions, factors))
+        captured.append((g, scales, assumptions, factors))
         return real(g, scales, assumptions, factors)
 
     solve._evaluated = spy
     try:
-        solve.derive_for(graph, optimizer, assumptions, init_independent_of)
+        derived = solve.derive_for(graph, optimizer, assumptions, init_independent_of).graph
     finally:
         solve._evaluated = real
-    return captured[-1]
+    return [c for c in captured if c[0] is derived][-1]
 
 
 def final_values(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
