@@ -29,8 +29,9 @@ from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
-from tensor_engine.graph import Count, Graph
-from tensor_engine.primitives.base import BOUNDED, SUBGAUSSIAN, data_premises, entry_tail
+from tensor_engine.graph import Count, Graph, total_size
+from tensor_engine.primitives.base import (BOUNDED, NONNEGATIVE, POSITIVE, SUBGAUSSIAN, data_premises,
+                                          entry_floor, entry_tail)
 from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.primitives.grouped import grouped_linear
@@ -5019,15 +5020,38 @@ def test_powers_without_a_scale_rule_are_refused(fn, reason):
         trace(lambda w: Elementwise(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
 
 
-@pytest.mark.parametrize("fn", [lambda x: torch.sqrt(x * x + 1), lambda x: (x.square() + 0.5).sqrt(),
-                                lambda x: torch.sqrt(torch.sigmoid(torch.tanh(x)))])
+@pytest.mark.parametrize("fn", [
+    lambda x: torch.sqrt(x * x + 1), lambda x: (x.square() + 0.5).sqrt(),
+    lambda x: torch.sqrt(torch.sigmoid(torch.tanh(x))), lambda x: x * torch.sqrt((x * x).mean(-1, keepdim=True) + 1.0),
+    lambda x: x * torch.sqrt((x * x).sum(-1, keepdim=True) + 1.0),
+    lambda x: x * torch.sqrt(torch.sigmoid(torch.tanh(x)).mean(-1, keepdim=True))])
 def test_sqrt_of_a_floored_input_traces(fn):
-    """sqrt of h * h + c (a nonnegative value plus a positive constant) or of a sigmoid of a bounded input: an act
-    whose derivation states its input's positive floor (`assumptions.positive_input_floor`)."""
+    """sqrt of h * h + c (a nonnegative value plus a positive constant), of a sigmoid of a bounded input, or of a mean
+    or sum over features of either (a hand-written RMS statistic, not a norm): an act whose derivation states its
+    input's positive floor (`assumptions.positive_input_floor`)."""
     traced = trace(lambda w: Elementwise(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
     (op,) = [o for o in traced.graph.ops if o.kind == "act" and o.attrs["fn"] == "sqrt"]
     assert positive_input_floor(op.output.name, "sqrt", ACTIVATIONS["sqrt"].range_claims()) in derive(
         traced.graph).stated
+
+
+def test_a_reduction_keeps_a_floor_only_under_a_fixed_multiplier():
+    """c n^f sum_j x_j over n entries each >= m > 0 is >= c n^(1+f) m: a mean (f = -1) or a sum (f = 0) of floored
+    entries keeps the floor, a fixed shrinking multiplier (f < -1) only nonnegativity, and a freed one (derived, as
+    `rescaling` frees it) none."""
+    g = Graph()
+    d_in, n = g.dim("in"), g.dim("hidden", width=1)
+    h = g.linear(g.input("x", d_in), n, "W")
+    floored = {POSITIVE: g.offset(g.mul(h, h, "sq"), "pos", value=1.0), NONNEGATIVE: g.mul(h, h, "sq2")}
+    for floor, x in floored.items():
+        for operation in ("mean", "sum"):
+            reduced = g.feature_reduce(x, (n,), (), f"{operation}_{floor}", operation, (-1,), False)
+            op = reduced.producer
+            assert entry_floor(reduced) == floor
+            op.attrs["factor"] = total_size((n,)) * -2
+            assert entry_floor(reduced) == NONNEGATIVE
+            op.attrs["factor"] = None
+            assert entry_floor(reduced) is None
 
 
 @pytest.mark.parametrize(("fn", "kind", "slope"), [
