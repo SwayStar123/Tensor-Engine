@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — A wrong rule of a primitive's own fails its case except in six directions, one of which hints at an engine error
+
+`test_primitive_case_fires_on_a_mutated_own_rule` shifts each rule (forward, delta, backward, parameter gradient) of each
+case's primitive by n^±1/2 along the case's axes and requires a refusal, a failing gate in some run, or an explained
+silence (equivalent mutant, only identically zero outputs changed, or a derived bound open on the side moved to, in the
+baseline too). Six directions stay silent unexplained (strict xfails, `UNSEEN_MUTATIONS`):
+- sinkhorn delta up: the raised rule re-derives a self-consistent init (forward W_logits engine = measured), so the case
+  cannot tell the shipped rule from √n larger; the rule is an upper bound but no derived bound covers that check.
+- depth_stack backward, both signs: the case's declared deviation on the embedding's gradient (open above, measured
+  about 0.5 above the engine) is the size of the +1/2 shift, and also hides the -1/2 one. A deviation of this size on a
+  one-line identity-like backward may be an engine error in depth_stack's backward; it needs a theory-first look, no
+  resolution is claimed here.
+- feature_reduce backward down (W_in's gradient) and sink_softmax parameter gradient down: the shifted exponent stays
+  within the allowance plus the margin, so those cases are underpowered at n^1/2 (the margin would need many more seeds).
+- score_bias delta down: the derivation changes but no checked exponent does.
+
 ## 2026-11-06 — Attention-mask nulls: 213 of 240 powered, 17 unresolved and stated by their rules, none contradicted
 
 Refines 2026-11-03. 22 nulls of `test_attention_mask_signals` were skipped as powerless: a mutant inside the 10% / 20%
