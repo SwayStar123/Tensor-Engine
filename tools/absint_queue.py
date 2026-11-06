@@ -225,6 +225,15 @@ INIT: tuple[Open, ...] = (
           "Fixed window count k. Average: entries in a window pairwise orthogonal or nonnegatively correlated; "
           "max: the input's gmix (symmetric entries).",
           "Average [lo_x/k, hi_x]; max [lo_x/2, k hi_x].", needs="cross_entry"),
+    _init("scan_prefix_sum", "scan",
+          "Ops cumsum along one axis of K ∈ [c_K, C_K] N^size positions (fn sum); the positions pairwise orthogonal "
+          "in uncentered second moment (the stated position independence).",
+          "Row q sums q + 1 positions, so E Σ_q y_q² = Σ_p (K − p) E x_p² ∈ [1, K] Σ_p E x_p²: [lo_x, C_K hi_x] "
+          "N^size, (K + 1)/2 exactly when the positions' moments are equal.", needs="cross_entry"),
+    _init("scan_prefix_product", "scan",
+          "Ops cumprod along one axis of a fixed count K (fn prod); |x_p| ≤ R a.s.",
+          "Upper: |y_q| ≤ R^q |x_0| ≤ max(1, R)^(K−1) |x_0|, so hi = K max(1, R)^(2K−2) hi_x; no lower bound "
+          "(row 0 is the input's row 0, whose own moment no certificate carries).", needs="as_bound"),
     _init("unfold_gather", "unfold",
           "Fixed window w, padding fraction pad, per-entry moments equal.", "[(1 − pad) lo_x, hi_x].",
           needs="per_entry"),
@@ -267,6 +276,16 @@ STEP: tuple[Open, ...] = (
           "Two-sided (lo_Δ): E dmom_k over V equals the input's (the upper bound a·hi_Δ is proved; without equal "
           "per-entry moments a change on the masked entries alone leaves V unchanged).", "KEYMASK_RESTRICTION",
           needs="per_entry"),
+    _step("scan_sum_step", "scan",
+          f"{STEP_INPUT}; executed as the same cumsum over K ∈ [c_K, C_K] N^size positions at init and at step t; "
+          "for the lower bound, a declared coherent change (E dmom_k(Σ_(p ≤ q) Δ_p) ≥ c₀ (q + 1)^k E dmom_k(Δ)).",
+          "Upper: |Σ_(p ≤ q) Δ_p|^k ≤ (q + 1)^(k−1) Σ_(p ≤ q) |Δ_p|^k (Hölder), so E dmom_k(Δout) ≤ C_K^k hi_Δ. "
+          "Lower under the declared coherent change: lo = c₀ c_K^k lo_Δ / (k + 1); else none.", needs="change_law"),
+    _step("scan_product_step", "scan",
+          f"{STEP_INPUT}; executed as the same cumprod over a fixed count K at init and at step t; |x_p| ≤ R and "
+          "|x_p + Δ_p| ≤ R a.s.",
+          "Upper: |Π_(p ≤ q)(x_p + Δ_p) − Π_(p ≤ q) x_p| ≤ max(1, R)^(K−1) Σ_(p ≤ q) |Δ_p| (telescoping), so "
+          "E dmom_k(Δout) ≤ K^k max(1, R)^(k(K−1)) hi_Δ; no lower bound.", needs="as_bound"),
     _step("unfold_step", "unfold",
           f"{STEP_INPUT}; executed as the same fixed sliding-window gather (window w, zero padding a fraction pad "
           "of the output entries) at init and at step t; per-entry moments of the change equal.",

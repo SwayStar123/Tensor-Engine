@@ -1069,6 +1069,23 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('position_reduce', 'delta', 'equicorrelated_sum', 1, 'dx0+factor+gain'):
         'upper_only: the coherent count rests on trained changes aligning across the reduced positions',
     ('position_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',
+    # ----- scan -----
+    # a prefix sum's rows sum 1 to T positions: under the stated independent positions E|y|^2 = (T + 1) / 2 x^2 on
+    # average over the rows, attained; a prefix product's (and its change's) row 0 is the input's (change's) row 0
+    ('scan', 'forward', 'equicorrelated_sum', 0, 'gain+x0'): 'exact',
+    ('scan', 'forward', 'equicorrelated_sum', 1, 'gain+x0'): 'exact',
+    ('scan', 'forward', 'passthrough', 0, 'x0'): 'exact',
+    ('scan', 'delta', 'equicorrelated_sum', 0, 'dx0+gain'):
+        'upper_only: the coherent count rests on trained changes aligning across the scanned positions',
+    ('scan', 'delta', 'equicorrelated_sum', 1, 'dx0+gain'):
+        'upper_only: the coherent count rests on trained changes aligning across the scanned positions',
+    ('scan', 'delta', 'passthrough', 0, 'dx0'): 'exact',
+    ('scan', 'backward', 'equicorrelated_sum', 0, 'in0: g+gain'):
+        'upper_only: the coherent count rests on the output gradients aligning across the scanned positions',
+    ('scan', 'backward', 'equicorrelated_sum', 1, 'in0: g+gain'): 'exact',
+    ('scan', 'backward', 'passthrough', 0, 'in0: g'):
+        'upper_only: an entry gradient sums the later rows\' gradients times products of the other factors, which '
+        'can cancel',
     # ----- feature reduce -----
     # forward: a fixed sum of n coordinates; under the stated pairwise-uncorrelated coordinates E[S^2] = n x^2 factor^2,
     # attained (both terms of the sum model have size sqrt(n))

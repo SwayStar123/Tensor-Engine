@@ -23,6 +23,7 @@ def statedTable : List (String × List String) :=
    ("pool", ["spread pooling", "product change moments"]),
    ("position_reduce", ["position-reduction initialization independence and trained-change coherence"]),
    ("route", ["spread routing weights", "uncorrelated selected members", "selection fixed over a step", "balanced exposure", "product change moments"]),
+   ("scan", ["position-reduction initialization independence and trained-change coherence"]),
    ("sink_softmax", ["spread attention"]),
    ("sinkhorn", ["bounded sinkhorn logits"]),
    ("softmax", ["spread attention"])]

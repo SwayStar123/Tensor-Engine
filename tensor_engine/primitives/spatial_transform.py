@@ -1,9 +1,9 @@
-"""Fixed padding and nearest-neighbour resizing of physical spatial axes."""
+"""Fixed padding and nearest-neighbour resizing of physical spatial axes, and cyclic rolls of physical axes."""
 from __future__ import annotations
 
 from .. import provenance, rulelang
 from ..exponents import ONE
-from ..lipschitz import OpBound, const, feature_axes, largest, no_rule
+from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from .base import MOVES_COORDINATES, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
@@ -20,7 +20,7 @@ class SpatialTransform(Gather, Primitive):
     affine = True
     builders = ("spatial_transform",)
 
-    sums = Sums.NONE  # padding and nearest resizing: its backward adds a fixed window of copies, not a scaling axis
+    sums = Sums.NONE  # padding, resizing, a roll: its backward adds a fixed window of copies, not a scaling axis
 
     @staticmethod
     def spatial_transform(graph, x, name, transform, input_shape=None, input_sizes=None):
@@ -28,6 +28,8 @@ class SpatialTransform(Gather, Primitive):
                          input_shape=tuple(input_shape or ()), input_sizes=tuple(input_sizes or ()))
 
     def position_map(self, op):
+        if op.attrs["transform"][0] == "roll":
+            return PositionMap(gathers=True)        # a bijection of entries: each output position one input's
         return PositionMap(changes=True)
 
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
@@ -71,6 +73,8 @@ class SpatialTransform(Gather, Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         transform, shape = op.attrs["transform"], op.attrs["input_shape"]
+        if transform[0] == "roll":
+            return scaled(xs[0])       # a permutation of entries on any layout keeps every norm
         if not shape or feature_axes(op.inputs[0]) != (1 - len(shape),):
             return no_rule(op, "no bound derived: no layout places its input's channels before the spatial axes")
         if transform[0] == "pad" and len(transform[1]) > 2 * (len(shape) - 2):
@@ -91,6 +95,9 @@ class SpatialTransform(Gather, Primitive):
             return F.pad(xs[0], pad, mode="constant", value=value)
         if transform[0] == "interpolate":
             return F.interpolate(xs[0], scale_factor=transform[1], mode="nearest")
+        if transform[0] == "roll":
+            _, shifts, dims = transform
+            return xs[0].roll(shifts, dims)
         raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
 
     def predict(self, op, xs, ctx):
@@ -149,6 +156,8 @@ def conformance_graph():
                                       input_shape=("batch", width, 2, 2), input_sizes=(2, 32, 2, 2))
     transformed = g.spatial_transform(transformed, "crop_pad", ("pad", (-1, 1, -1, 2), 0.25),
                                       input_shape=("batch", width, 4, 6), input_sizes=(2, 32, 4, 6))
+    transformed = g.spatial_transform(transformed, "roll", ("roll", (3, 2, -1), (1, 2, 3)),
+                                      input_shape=("batch", width, 5, 6), input_sizes=(2, 32, 5, 6))
     tokens = g.reshape(transformed, transformed.dims, "tokens")
     tokens.producer.attrs.update(physical_shape=("batch", 30, width), source_batch_axis=0)
     tokens.layout = ("batch", ONE, width)

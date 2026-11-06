@@ -3088,7 +3088,7 @@ class _Builder:
         handles_layout = handles_layout or n1.target in POOL_FUNCTIONS or n1.target in (F.unfold, F.group_norm) \
             or n1.op == "call_method" and target == "unfold" or _is_pad_target(n1.target) \
             or _is_interpolate_target(n1.target) or target in {
-            "expand", "repeat", "repeat_interleave"}
+            "expand", "repeat", "repeat_interleave", "roll", "cumsum", "cumprod"}
         handles_layout = handles_layout or n1.target in (operator.matmul, torch.matmul, F.scaled_dot_product_attention)
         handles_layout = handles_layout or n1.target in (operator.mul, torch.mul, operator.truediv, torch.div,
                                                          torch.cat)
@@ -4517,6 +4517,10 @@ class _Builder:
             return self.spatial_pad(n1, args[0])
         if _is_interpolate_target(t):
             return self.spatial_interpolate(n1, args[0])
+        if t in (torch.roll, "roll"):
+            return self.roll(n1, args[0])
+        if t in (torch.cumsum, torch.cumprod, "cumsum", "cumprod"):
+            return self.scan(n1, args[0], getattr(t, "__name__", t)[3:])
         if n1.op == "call_method" and t == "movedim" or t is torch.movedim:
             return self.movedim(n1, args)
         if t is torch.cat:
@@ -4727,6 +4731,65 @@ class _Builder:
         output.producer.attrs.update(physical_shape=tuple(self.physical_shape(n, axes)),
                                      source_batch_axis=x.physical_axes.index("batch"))
         return Value(output, axes, physical_axes=list(x.physical_axes))
+
+    def roll(self, n, x: Value) -> Value:
+        """torch.roll: a fixed cyclic permutation of entries along position or feature axes."""
+        options = list(zip(self.literal(n, 1, "shifts"), self.literal(n, 2, "dims", None)))
+        if any(option != options[0] for option in options[1:]):
+            raise FrontendError(f"{n.name}: roll shifts or dims differ between builds")
+        shifts, dims = options[0]
+        if dims is None:
+            raise FrontendError(f"{n.name}: roll without dims rolls the flattened tensor across its axes; pass dims")
+        shifts, dims = ((shifts,), (dims,)) if isinstance(dims, int) else (tuple(shifts), tuple(dims))
+        if isinstance(shifts[0], (tuple, list)) or len(shifts) != len(dims):
+            raise FrontendError(f"{n.name}: roll needs one integer shift per rolled dim")
+        dims = tuple(self.along(n, x, dim, "roll") for dim in dims)
+        if x.kind == "ids" and x.encoding == "one_hot":
+            return x            # iid uniform ids per position (`assumptions.UNIFORM_IDS`) permuted: the same law
+        if x.kind != "float":
+            raise FrontendError(f"{n.name}: roll of a {x.kind} value ({x.encoding} encoding for ids) is not "
+                                "supported")
+        if x.physical_axes is None:
+            x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
+        input_shape = tuple(self.physical_shape(n.args[0], x.axes))
+        output = self.g.spatial_transform(x.tensor, n.name, ("roll", shifts, dims), input_shape=input_shape,
+                                          input_sizes=self.shapes(n.args[0])[0])
+        output.producer.attrs.update(physical_shape=input_shape, source_batch_axis=x.physical_axes.index("batch"))
+        return replace(x, tensor=output)
+
+    @staticmethod
+    def along(n, x: Value, dim: int, what: str) -> int:
+        """Torch dim ``dim`` of ``x`` (normalised) as an axis ``what`` permutes or scans entries along: a position or
+        feature axis of its own."""
+        dim %= len(x.axes)
+        axis = x.axes[dim]
+        if axis.role == "batch" or axis.merged or axis.keys:
+            reason = ("the batch axis, mixing examples" if axis.role == "batch" else "an axis holding several "
+                      "flattened axes, crossing their boundaries" if axis.merged else "the key axis of pairwise scores")
+            raise FrontendError(f"{n.name}: {what} along {reason}, is not modelled")
+        return dim
+
+    def scan(self, n, x: Value, fn: str) -> Value:
+        """torch.cumsum / cumprod: a causal prefix sum or product along one position or feature axis."""
+        what = "cum" + fn
+        options = list(zip(self.literal(n, 1, "dim"), self.literal(n, None, "dtype")))
+        if any(option != options[0] for option in options[1:]):
+            raise FrontendError(f"{n.name}: {what} dim or dtype differs between builds")
+        dim, dtype = options[0]
+        if dtype is not None and dtype != self.records[0][n.args[0].name].dtype:
+            raise FrontendError(f"{n.name}: {what} dtype must equal the input dtype")
+        if x.kind != "float":
+            raise FrontendError(f"{n.name}: {what} of a {x.kind} value is not supported")
+        dim = self.along(n, x, dim, what)
+        if x.physical_axes is None and tuple(axis.role for axis in x.axes) != x.storage_axes:
+            x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
+        axis = x.axes[dim]
+        size = axis.dim.size if axis.role == "feat" else self.dim(*self.sizes(n.args[0], dim)).size
+        try:
+            output = self.g.scan(x.tensor, n.name, fn, dim, size, over=axis.dim if axis.role == "feat" else None)
+        except ValueError as exc:
+            raise FrontendError(str(exc)) from exc
+        return replace(x, tensor=output)
 
     def add(self, n, args) -> Value:
         a, b = args
