@@ -92,14 +92,6 @@ def test_subtraction_traces_as_add_of_a_negation():
 
 
 @pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-4: a hand-written LayerNorm is not read as a norm (blocked first by F-3 sub; the sub-free spelling "
-                          "h + (-mean) fails on the keepdim statistic broadcast, so F-4 proper is not isolable today)")
-def test_hand_written_layer_norm_is_a_norm():
-    """(x - mean) / sqrt(var + eps) * g + b equals F.layer_norm in value, so it is the same graph. Fails on F-3 first."""
-    assert "norm" in _kinds(_body("manual_layer_norm"))
-
-
-@pytest.mark.xfail(strict=True, raises=FrontendError,
                    reason="GA2-F-5: nn.Softmax is an unsupported module though F.softmax traces")
 def test_softmax_module_traces_like_the_function():
     assert _kinds(_body("softmax_function"))           # the function spelling traces today

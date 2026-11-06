@@ -3,11 +3,11 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, Sphere, TrainingScale, derive_for, parameterize
+from tensor_engine import ADAM, Sphere, TrainingScale, derive_for, parameterize, validate
 from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
 from tensor_engine.calculus import SHAMPOO2, Chain, Elementwise, MemoryClass, Orthogonal
 from tensor_engine.errors import DerivationError
-from tensor_engine.model_zoo.models import mlp
+from tensor_engine.model_zoo.models import lookup_mlp, mlp
 from tensor_engine.precision.range import stored_tensors
 from tensor_engine.relative import LAMB, Relative
 from tensor_engine.sde import parameter_schedules, schedule
@@ -77,7 +77,8 @@ def test_full_rank_default_is_checked_against_declared_counts():
     try:
         got = parameterize(derive_for(graph, SHAMPOO2), SHAMPOO2)["W_h1"]
     except (ValueError, DerivationError) as refusal:
-        assert "rank 'full'" in str(refusal), refusal
+        if "rank 'full'" not in str(refusal):
+            raise
         return
     assert (got.lr, got.eps) == (expected.lr, expected.eps)
 
@@ -100,3 +101,32 @@ def test_slow_lamb_is_derived_like_slow_lion():
     lion = schedule(Elementwise(damped=False, memory_class="slow"), TrainingScale.weak_force())
     lamb = schedule(Relative(Elementwise()), TrainingScale.weak_force())
     assert lamb.lr == lion.lr
+
+
+def _lr_or_refused(graph, optimizer, param: str):
+    """``param``'s derived lr under ``optimizer``, or None where the derivation refuses the rank premise; any other
+    error propagates."""
+    try:
+        return parameterize(derive_for(graph, optimizer), optimizer)[param].lr
+    except (ValueError, DerivationError) as refusal:
+        if "rank 'full'" not in str(refusal):
+            raise
+        return None
+
+
+def _full_rank_honoured(graph, param: str) -> bool:
+    """Only for graphs whose base counts refute 'full': default-rank Shampoo2 then either refuses the premise or
+    matches the engine's own rank reading (`calculus.read_rank`, rank='auto') at those base counts."""
+    full = _lr_or_refused(graph, SHAMPOO2, param)
+    return full is None or full == _lr_or_refused(graph, SHAMPOO2.with_settings(rank="auto"), param)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="GA2-O-2: rank='full' states FULL_RANK_GRADIENT where the graph's own fixed input set "
+                          "(vocab 8 < growing fans) caps the gradient's rank")
+def test_full_rank_premise_checked_against_input_set():
+    """W_h reads E[token] over a fixed vocab, so its gradient has rank <= vocab = Theta(1) at the base counts
+    (`RANK_READING`'s input-set cap): the full-rank rule (lr n^-1/2) does not hold; the reading's (lr 1) does."""
+    graph = validate.at_measurement(lookup_mlp(vocab_grows=False), {"vocab": 8, "hidden": 64, "out": 4}, {},
+                                    batch=256, seq=1)
+    assert _full_rank_honoured(graph, "W_h")

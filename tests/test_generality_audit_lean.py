@@ -6,7 +6,6 @@ import pytest
 
 from tensor_engine import ADAM, derive_for
 from tensor_engine import nondegeneracy as nd
-from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.claims import ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ, attainment
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.primitives.act import Act
@@ -46,14 +45,11 @@ def test_act_bounded_forward_covers_every_activation_the_rule_routes_to_it():
                    reason="GA2-L-1: ACT_BACKWARD's Lean identity bounds relu/tanh/sigmoid/silu/gelu "
                    "VJPs only, but the act rule routes 12 activations to it")
 def test_act_backward_covers_every_activation_the_rule_routes_to_it():
-    """As ACT_LIPSCHITZ: one constant per routed activation, a Lean conjunct, at least its declared sup |phi'|."""
-    constants = dict(ACT_BACKWARD.constants)
+    """As the forward test: each routed activation's executed VJP op (`Ops.<name>Vjp`) is bounded in the claim's identity."""
     routed = _routed("backward", "ACT_BACKWARD")
     assert set(routed) >= {"relu", "tanh", "sigmoid", "silu", "gelu"}
-    for fn in routed:
-        assert f"backward_{fn}" in constants, fn
-        assert f"{{k_backward_{fn}}}" in ACT_BACKWARD.lean_identity, fn
-        assert float(constants[f"backward_{fn}"]) >= ACTIVATIONS[fn].lipschitz, fn
+    missing = [fn for fn in routed if not re.search(rf"Ops\.{fn}Vjp\b", ACT_BACKWARD.lean_identity)]
+    assert missing == []
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,

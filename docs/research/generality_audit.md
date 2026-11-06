@@ -3,9 +3,9 @@
 Task 88. For each rule and assumption, it asks what more general rule would replace it. Ranked: 1 wrong result,
 2 silent overreach, 3 missed coverage, 4 smell. Each line gives the finding, its pointer, the general replacement, and
 an effort estimate (S < 1 day, M days, L a week or more). The full write-up per finding (narrow / replacement / covers /
-evidence) and the proposed task split are in the PR body. xfail demonstrations are `tests/test_generality_audit_<area>.py`.
-Each xfail is strict, with reason `GA2-<id>`, so a fix flips it. Every rank-1 and rank-2 item was reproduced by an
-independent reviewer.
+evidence) and the proposed task split are in the PR body. xfail demonstrations are
+`tests/test_generality_audit_<area>.py`.
+Each xfail is strict, with reason `GA2-<id>`, so a fix flips it.
 IDs: P / Q primitives, O calculus and SDE, S solver, A2 assumptions, F frontend and validation, T tests, L Lean and
 claims. The 2026-11-03 audit (#103) is merged in: its fixed items are dropped, and its open items are folded into the
 findings below or carried at the end.
@@ -14,19 +14,20 @@ findings below or carried at the end.
 
 - **Q-1** Pool (`primitives/pool.py:259-277`). Parameters upstream of a pool get gradient, eps and SGD lr off by
   compression^1: a mean over T/r pooled positions is read as compression^-1. Replace the hand offsets with a position
-  count carried per tensor, which also fixes A2 and Q-2. xfail `primitives_b`. L.
-- **Q-3** Norm (`primitives/norm.py:158`). Norm declares per-position SCALE invariance for BatchNorm / GroupNorm too, whose
-  statistics span positions. A parameter with an O(1) gradient is reported `cancelled`. Gate SCALE on `couples_slots`.
+  count carried per tensor, which also fixes fuzzer A2 (task 77) and Q-2. xfail `primitives_b`. L.
+- **Q-3** Norm (`primitives/norm.py:158`). Norm declares per-position SCALE invariance for BatchNorm / GroupNorm
+  too, whose statistics span positions. A parameter with an O(1) gradient is reported `cancelled`: a false
+  EXACT_CANCELLATION in `Rule.assumes` (`solve.py:2257`); its lr / eps are unchanged. Gate SCALE on `couples_slots`.
   xfail `primitives_b`. S.
 - **P-2** delta_rule (`primitives/delta_rule.py:312`, `:526`). The scan's memory defaults to fixed even with no decay
   and no erasure, where structure makes it the whole sequence. W_v comes out (n^-1/2, n^-1) instead of
   (seq^-1 n^-1/2, seq^-1 n^-1). Derive memory from decay and erase, and refuse when they are absent rather than state
   "effective memory". xfail `primitives_a`. S.
 - **O-2** `rank="full"` (`calculus.py:1565` `_rank_cap`, Orthogonal / Kronecker / Rotated, `dual.py:48`,
-  `update_norms.py:289`). FULL_RANK_GRADIENT is stated (Muon: silently assumed, fuzzer A1) where `read_rank` refutes it
-  at the graph's declared base counts: uses below the fans, or a fixed input set below the fans. Shampoo2 W_h gets lr
-  n^-1/2 where it should get 1. Check "full" against `read_rank` wherever base counts exist, and refuse or resolve.
-  Merges A2-1. xfail `calculus`, `assumptions`. S-M.
+  `update_norms.py:289`). FULL_RANK_GRADIENT is stated (Muon: silently assumed, fuzzer A1, task 77) where `read_rank`
+  refutes it at the graph's declared base counts: uses below the fans, or a fixed input set below the fans. Shampoo2
+  W_h gets lr n^-1/2 where it should get 1. Check "full" against `read_rank` wherever base counts exist, and refuse or
+  resolve. Merges A2-1. xfail `calculus`. S-M.
 - **O-1a** Precision range report (`calculus.py:2859` `second_moment_normalised`, `precision/range.py:170`,
   `compounding.py:248`). One flag answers both "keeps a running v" and "v sets the step". The range report omits the `v`
   the executed optimizer keeps on spheres and LAMB (nGPT, HyperP). No emitted lr / eps is wrong. Split the flag into
@@ -39,9 +40,9 @@ findings below or carried at the end.
 - **O-3** `Orthogonal.lag_response` uses the fixed momentum 0.95 under slow memory (`calculus.py:1781`), where the
   executed beta1 gives a lift of order D/B. Only the reported validity range (`RankReading.bounds`) is affected. Read
   the executed filter. xfail `calculus`. S.
-- **S-2** A multi-axis rule from the sampled fallback when the atlas is not certified (`solve.py:3496-3591`) never states
-  that it is sampled. `_held_stated` ignores `Derivation.coupled`. The golden's MoE (granularity, width) rules hit this
-  at the default budget. Add one `Stated`. xfail `solver`. S.
+- **S-2** A multi-axis rule from the sampled fallback when the atlas is not certified (`solve.py:3496-3591`) never
+  states that it is sampled. `_held_stated` ignores `Derivation.coupled`. The golden's MoE (granularity, width)
+  rules hit this at the default budget. Add one `Stated`. xfail `solver`. S.
 - **P-3a** A scale between the score contraction and the softmax drops the stated "uniform head scores" and attend's
   head regime (`primitives/attend.py:49`, `softmax_of`). Use base's pair walk (`pairwise_contractions`). xfail
   `primitives_a`. S.
@@ -55,28 +56,31 @@ findings below or carried at the end.
 
 - **Q-4 / P-1** SCALE invariance is declared by hand (norm, route) and not derived from `rescaling` for degree-1
   position-wise ops (`primitives/base.py:784`). A zero-gradient gain behind a linear / relu / mean / expand / mul /
-  scale before a norm keeps an lr. This is A6 generalised: fix A6 this way. xfail `primitives_a`, `primitives_b`. S-M.
+  scale before a norm keeps an lr. This is fuzzer A6 generalised: task 77 should fix A6 this way.
+  xfail `primitives_a`, `primitives_b`. S-M.
 - **P-3b** A per-head score bias behind a scale is read as live (`primitives/bias.py:118`). Same fix as P-3a. xfail
   `primitives_a`. S.
 - **Q-2** A mean over a growing seq / resolution with parameters upstream (`position_reduce.py:84`,
   `score_bias.py:42`, `spatial_pool`) is refused. Follows from Q-1's position count. xfail `primitives_b`. M.
 - **P-4** Route's member share is read only by linear / grouped. A routed bias, gain or lerp counts B terms, not
-  B·k/N (`bias.py:73`, `gain.py:54`, `lerp.py:39`). Read `support_over` in `weight_gradient`. xfail `primitives_a`. S-M.
+  B·k/N (`bias.py:73`, `gain.py:54`, `lerp.py:39`). It feeds the gradient's accumulation count; no emitted
+  coefficient differs today. Read `support_over` in `weight_gradient`. xfail `primitives_a`. S-M.
 - **O-4** A step normalised after its filter is forced to fixed memory in three places (`calculus.py:2863`,
   `relative.py:67`, `update_norms.py:99`), so slow LAMB is refused. The expected lr B/D is the engine's own for slow
   Lion, but for LAMB it comes from unverified p15. Task 79. xfail `calculus`. M.
 - **O-1c** Hybrid Adam on a raw sphere is refused with the false reason "no running second moment" (`sde.py:493`).
   Fixed with O-1a. xfail `calculus`. S.
-- **L-3** AbsInt proves the lower moments of gelu_tanh / relu6 / hardswish (`ActMore.lean:492/566/577`), but
-  `claims/positivity.py:659` keeps them upper-only or rowless. This is the coverage half of A4. xfail `lean`. M.
+- **L-3** AbsInt proves the lower moments of gelu_tanh / relu6 / hardswish
+  (`formal/TensorEngine/AbsInt/Kinds/ActMore.lean:492/566/577`), but `claims/positivity.py:659` keeps them
+  upper-only or rowless. This is the coverage half of fuzzer A4 (task 77). xfail `lean`. M.
 - **S-1** The stream fixed point is iterated under `MAX_STREAM_ITERATIONS = 200` (`solve.py:3795`). Non-convergence is
   reported and falls back to the sound bound. Replace with an exact policy-iteration fixed point. M.
-- **S-5** The unit gauge gives a zero-init weight multiplier 1 (`parameterization.py:47`), so it trains to n^-1 rather
+- **S-5** The unit gauge gives a zero-init weight multiplier 1 (`parameterization.py:49`), so it trains to n^-1 rather
   than unit scale. Use the weight's largest scale over training. Needs a definition call. S.
 - **Q-5** The MoE caps `ROUTED_POSITIONS` / `MEMBER_CHANGE` / `ROUTER_RANK` (`primitives/route.py:631-662`) are
   hand-set tripwires. Carried over from the last audit. Tasks 86 / 37. M.
 - **Q-10** Sinkhorn accepts `eps` outside its stated BOUNDED_LOGITS at build (`primitives/sinkhorn.py:101`). Refuse it
-  at build. S.
+  at build. Rank 3: the violated hypothesis is stated. Overlaps task 87. S.
 - **P-5** The softmax-weighted average is restated as four claim families. `Averaging` has one implementer
   (`primitives/base.py:411`). M-L.
 - **A2-2** `Stated.rank_one_lift` is a hand flag on `SIGN_FULL_RANK` only (`update_norms.py:401`). Derive it as the
@@ -87,7 +91,7 @@ findings below or carried at the end.
   GraphModel path uses cross-entropy. Merges UD10 (loss as a primitive). xfail `frontend`. M.
 - **F-3** Float subtraction is unsupported, though add and neg are supported. xfail `frontend`. S.
 - **F-4** Norms are matched by one text template, so a hand LayerNorm or `std` / `var` spellings fail. Match by
-  evaluated value, as `_exact_record` does. Needs design. xfail `frontend`. M.
+  evaluated value, as `_exact_record` does. Needs design. No isolable xfail (a hand LayerNorm fails on F-3 first). M.
 - **F-5** Every `torch.nn` module is an fx leaf, so `nn.Softmax`, `GLU` and `TransformerEncoderLayer` are refused.
   Make a module a leaf only if it has a rule, and trace through the rest. xfail `frontend`. M.
 - **F-6** Stacks are found only through an integer in a parameter path (`_indexed_part`). A `ModuleDict` or `layerN`
@@ -103,8 +107,8 @@ findings below or carried at the end.
   kernel 3, rms 2); the zero-slot rule on masked attention has no powered check. A powered statistic, or state those
   cells unverified. M.
 - **T-2** About 144 measured-slope asserts in about 45 files use hand-literal tolerances. Port them to `slope_null` /
-  `validate.gate` with derived exponents. Worst cases: `test_rule_findings.py:104-877` (:227 a hand exponent behind an optimizer-name branch),
-  `test_copies.py:94`, `test_dropout.py:475`,
+  `validate.gate` with derived exponents. Worst cases: `test_rule_findings.py:104-877`
+  (:227 a hand exponent behind an optimizer-name branch), `test_copies.py:94`, `test_dropout.py:475`,
   `experiments/coord_check_axes.py:46`, `tools/verify_power_lines_decay.py:271`. L.
 - **T-4** Paper tables live in tests (`test_calculus.py:120`, `test_depth.py:14`, `test_references_completep.py:115`).
   Move them to `tests/references.py`. S-M.
@@ -195,10 +199,3 @@ findings below or carried at the end.
   - the Lean layout items L4 / L5 / LC2 / LC3;
   - UD3 Lean clone families;
   - G6 (split `frontend` / `solve` / `calculus`; S-1 and S-3 give seams in solve).
-
-Fixed since 2026-11-03 and dropped:
-- the hand slope in test_update_norms;
-- test_routing:343;
-- test_frontend:3382's name pin.
-
-The pool offsets are now Q-1, and the `min(decay, 1)` cap is P-7.
