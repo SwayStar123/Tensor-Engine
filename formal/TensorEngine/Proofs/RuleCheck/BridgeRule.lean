@@ -52,7 +52,9 @@ inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Optio
       (hid : ∀ N : ℝ, 1 ≤ N → qz N = qx N * qy N) : FwdHypPrim A r op p ctx (qx :: qy :: rest) qz
   | actRelu {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "act") (hf : op.fn = "relu") (h0 : Nonneg qx) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) : FwdHypPrim A r op p ctx (qx :: rest) qy
-  | actBounded {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "act") (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu")
+  | actBounded {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ}
+      (hk : op.kind = "act")
+      (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨ op.fn = "relu6" ∨ op.fn = "hardswish")
       (h0 : Nonneg qx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) : FwdHypPrim A r op p ctx (qx :: rest) qy
   | actSigmoid {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "act") (hf : op.fn = "sigmoid") (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K) : FwdHypPrim A r op p ctx (qx :: rest) qy

@@ -242,6 +242,8 @@ namespace TensorEngine
 #print axioms Rules.fwdHyp_act_silu_of_claim
 #print axioms Rules.fwdHyp_act_sigmoid_of_claim
 #print axioms Rules.fwdHyp_act_gelu_of_claim
+#print axioms Rules.fwdHyp_act_relu6_of_claim
+#print axioms Rules.fwdHyp_act_hardswish_of_claim
 #print axioms Rules.fwdHyp_normRms_of_claim
 #print axioms Rules.fwdHyp_normRmsNoGain_of_claim
 #print axioms Rules.fwdHyp_normL2_of_claim

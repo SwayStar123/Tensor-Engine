@@ -255,7 +255,7 @@ ACT_GELU_TANH_LOWER = _pair_lower(
     "gelu_tanh", "The tanh-approximated GELU as executed (`Ops.geluTanh`, s(z) = (1 + tanh(sqrt(2/pi) (z + "
     "0.044715 z^3)))/2)", "Ops.geluTanh z")
 ACT_HARDSWISH_LOWER = _pair_lower(
-    "hardswish", "Hardswish as executed (z `Ops.hardSigmoid` z, s = hardsigmoid)", "z * Ops.hardSigmoid z")
+    "hardswish", "Hardswish as executed (`Ops.hardswish` = z `Ops.hardSigmoid` z, s = hardsigmoid)", "Ops.hardswish z")
 
 ACT_SIN_LOWER = Claim(
     name="act_sin_lower",

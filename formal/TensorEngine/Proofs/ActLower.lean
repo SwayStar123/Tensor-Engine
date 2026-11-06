@@ -171,7 +171,7 @@ theorem act_gelu_tanh_lower_scaling_holds : act_gelu_tanh_lower_scaling := by
   rwa [Real.coe_toNNReal _ (sq_nonneg _)] at h
 
 theorem act_hardswish_lower_identity_holds : act_hardswish_lower_identity := fun v => by
-  obtain ⟨h1, h2⟩ := ActLower.gauss_pair_sq ActLower.measurable_hardswish (fun z => (ActLower.hardswish_pair z).1)
+  obtain ⟨h1, h2⟩ := ActLower.gauss_pair_sq measurable_hardswish (fun z => (ActLower.hardswish_pair z).1)
     (fun z => (ActLower.hardswish_pair z).2) v
   constructor <;> linarith
 

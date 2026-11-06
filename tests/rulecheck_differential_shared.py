@@ -1417,7 +1417,7 @@ _BUILTIN_SWEEPS = {
     # (Rules/AttnHeadDim.lean) the attention block with a fixed number of heads, head_dim growing
     "attn_head_dim_adam": lambda: _final_evaluation(M.attention_block(grow="head_dim"), ADAM, Assumptions()),
     # (Rules/ExamplesMore.lean) mlp2_relu with Muon, plain and rank-capped, nGPT's normalized stream, a normalised
-    # concatenation, and a hand-written stream needing 40 sweeps (solve stops at 20, not converged)
+    # concatenation, and a hand-written stream needing 40 sweeps (above the Lean default cap, within solve's)
     "mlp2_relu_muon": lambda: _final_evaluation(GRAPHS["mlp2_relu"](), MUON, Assumptions()),
     "mlp2_relu_muon_rank": lambda: _final_evaluation(GRAPHS["mlp2_relu"](), OPTS["muon_rank"], Assumptions()),
     "ngpt_sphere": lambda: _final_evaluation(GRAPHS["deep_normalized_logit"](), OPTS["ngpt"], Assumptions()),

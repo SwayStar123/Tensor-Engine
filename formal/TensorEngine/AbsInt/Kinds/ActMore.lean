@@ -490,8 +490,8 @@ noncomputable def geluTanhMoments : ActMoments "gelu_tanh" :=
 
 /-- Hardswish: `v/4 ≤ E hardswish(Z)² ≤ v/2` on any mixing law (claims.ACT_HARDSWISH_LOWER). -/
 noncomputable def hardswishMoments : ActMoments "hardswish" :=
-  pairMoments rfl ActLower.measurable_hardswish
-    (fun z => by nlinarith [(ActLower.hardswish_pair z).2, sq_nonneg (-z * Ops.hardSigmoid (-z))])
+  pairMoments rfl measurable_hardswish
+    (fun z => by nlinarith [(ActLower.hardswish_pair z).2, sq_nonneg (Ops.hardswish (-z))])
     act_hardswish_lower_identity_holds
 
 /-! ### sin: `E sin(Z)² = (1 − e^(−2v))/2` (claims.ACT_SIN_LOWER) -/

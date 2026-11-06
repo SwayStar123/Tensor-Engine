@@ -126,15 +126,13 @@ theorem measurable_geluTanh : Measurable (Ops.geluTanh : ℝ → ℝ) := by
   rw [funext Ops.geluTanh_real]
   fun_prop
 
-/-- Hardswish `z hardsigmoid(z)` (`torch_ops`: `x * hardsigmoid(x)`), `hs(z) + hs(−z) = 1`. -/
+/-- Hardswish `z hardsigmoid(z)` (`Ops.hardswish_eq`), `hs(z) + hs(−z) = 1`. -/
 theorem hardswish_pair (z : ℝ) :
-    z ^ 2 / 2 ≤ (z * Ops.hardSigmoid z) ^ 2 + (-z * Ops.hardSigmoid (-z)) ^ 2 ∧
-      (z * Ops.hardSigmoid z) ^ 2 + (-z * Ops.hardSigmoid (-z)) ^ 2 ≤ z ^ 2 := by
-  rw [show Ops.hardSigmoid (-z) = 1 - Ops.hardSigmoid z by linarith [hardSigmoid_add_neg z]]
+    z ^ 2 / 2 ≤ Ops.hardswish z ^ 2 + Ops.hardswish (-z) ^ 2 ∧
+      Ops.hardswish z ^ 2 + Ops.hardswish (-z) ^ 2 ≤ z ^ 2 := by
+  rw [Ops.hardswish_eq, Ops.hardswish_eq,
+    show Ops.hardSigmoid (-z) = 1 - Ops.hardSigmoid z by linarith [hardSigmoid_add_neg z]]
   exact pair_bounds (hardSigmoid_bounds z).1 (hardSigmoid_bounds z).2
-
-theorem measurable_hardswish : Measurable (fun z : ℝ => z * Ops.hardSigmoid z) :=
-  measurable_id.mul measurable_hardSigmoid
 
 /-! ### sin -/
 

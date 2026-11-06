@@ -451,3 +451,24 @@ def test_every_lean_file_is_reachable_from_a_lake_root():
     assert {"TensorEngine", "TensorEngine.Axioms.Sums", "TensorEngine.Rules.Protocol"} <= reachable   # the walk works
     orphans = files - reachable
     assert not orphans, f"Lean files nothing imports (lake never compiles them): {sorted(orphans)}"
+
+
+def test_every_dotted_engine_reference_in_a_used_by_resolves_to_live_code():
+    """``used_by`` prints into the claim's Lean file and backs the formalization map's `cited` bridge: each dotted token
+    that is not prose (`claim_readers.used_by_references`) names an existing engine object or a Lean name."""
+    from tensor_engine.claim_readers import is_lean_name, resolves, used_by_references
+    dead = {(claim.name, ref) for claim in CLAIMS.values() for ref in used_by_references(claim.used_by)
+            if not resolves(ref) and not is_lean_name(ref)}
+    assert not dead, sorted(dead)
+
+
+def test_the_used_by_resolver_tells_live_code_dead_code_prose_and_lean_names_apart():
+    from tensor_engine.claim_readers import is_lean_name, resolves, used_by_references
+    text = "rules.forward (e.g. Ops.sigmoid, w.r.t p.grown; tests/test_x.py) sde.regime Norm.gone"
+    assert used_by_references(text) == ["rules.forward", "Ops.sigmoid", "sde.regime", "Norm.gone"]
+    assert resolves("rules.forward") and resolves("tensor_engine.step_constants")
+    assert resolves("route.refresh_routed_support") and resolves("primitives.route")      # a module by its basename
+    assert resolves("Norm.predict") and resolves("TrainingScale.weak_force")              # a class found in any module
+    assert resolves("GrownMatrix.gauss") and not resolves("GrownMatrix.gone")             # instance attributes count
+    assert not resolves("sde.regime") and not resolves("rules._residual_delta") and not resolves("Norm.gone")
+    assert is_lean_name("Ops.sigmoid") and not is_lean_name("sde.regime") and not is_lean_name("Norm.gone")

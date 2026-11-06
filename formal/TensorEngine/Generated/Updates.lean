@@ -114,7 +114,7 @@ def newton_schulz_spectral_identity : Prop :=
 
 /-- The executed quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 does NOT converge to 1 (it is not the polar factor): (1) for k >= 5 steps and any normalised singular value t in [delta, 1], p^k(t) lies in [lo, hi] = [0.68, 1.21], delta = 1/500, below the linear crossover a^-5 = 0.00206 (a = 3.4445); (2) on [0, hi], p^k(t) >= min(g^k t, lo) with g = 321/100 and p^k(t) <= hi for every k: smaller values grow at least g-fold per step until they enter the band. (1) follows from (2) since g^5 delta >= lo. (Numerically the band is [0.6818, 1.2024] and the threshold ~0.0015; the stated rational constants are slightly looser.) Applied to the executed op by `orthogonal_pairing` (iii) (via `newton_schulz_spectral`) and `muon_rank_cap` (2) (via the Gram eigenvalues).
     Used by: torch_optim.orthogonalise: Muon's update has singular values in a band, not exactly 1 (calculus.Orthogonal's unit singular values hold up to this band; calculus.orthogonal_saturated_branch and the diagnostic newton_schulz.spectrum_status read its constants; tests/test_lean_differential_updates.py).
-    Read by (generated): calculus.orthogonal_saturated_branch. -/
+    Read by (generated): calculus.orthogonal_saturated_branch, newton_schulz.spectrum_status. -/
 def newton_schulz_band_identity : Prop :=
   (∀ (k : ℕ) (t : ℝ), 5 ≤ k → ((1 : ℝ) / 500) ≤ t → t ≤ 1 →
     ((17 : ℝ) / 25) ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧

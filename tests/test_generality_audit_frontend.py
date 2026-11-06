@@ -35,7 +35,6 @@ class _Body(nn.Module):
         self.register_buffer("table", torch.ones(width))
         self.gain = nn.Parameter(torch.ones(width))
         self.bias = nn.Parameter(torch.zeros(width))
-        self.width = width
 
     def forward(self, x):
         h = self.a(x)
@@ -70,7 +69,7 @@ def _body(how):
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-F-1 (merges UD10): module_conformance backpropagates the sum of the outputs: rank-one head gradient")
+                   reason="GA2-F-1 (merges UD10): module_conformance backpropagates the output sum: rank-one head gradient")
 def test_module_conformance_loss_is_not_rank_one_across_rows():
     """Cross-entropy at init with independent labels gives a head gradient of rank min(rows, classes - 1) = 4; the
     module recorder's loss (`_ModuleRecorder.loss`, sum of the returned values) gives rank 1."""
@@ -85,10 +84,24 @@ def test_module_conformance_loss_is_not_rank_one_across_rows():
     assert torch.linalg.matrix_rank(model.out.weight.grad) > 1
 
 
-@pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-3: float subtraction is unsupported though add and neg are")
-def test_subtraction_traces_as_add_of_a_negation():
-    assert "add" in _kinds(_body("sub"))
+def _fails(reason):
+    return pytest.mark.xfail(strict=True, raises=FrontendError, reason=reason)
+
+
+@pytest.mark.parametrize("how, kind", [
+    pytest.param("sub", "add", marks=_fails("GA2-F-3: float subtraction is unsupported though add and neg are")),
+    pytest.param("shared_biased_linear", "bias",
+                 marks=_fails("GA2-F-7: a module applied twice is refused when it has a bias (weights share, biases do not)")),
+    pytest.param("token_gate", "mul",
+                 marks=_fails("GA2-F-8: a per-token scalar (size-1 feature axis) cannot broadcast over features")),
+    pytest.param("buffer_product", "mul",
+                 marks=_fails("GA2-F-10 (rank 4): a growing fixed table is accepted added but refused multiplied")),
+    pytest.param("leaky_relu", "act",
+                 marks=_fails("GA2-F-12 (overlaps task 80): an elementwise map is recognised only if listed")),
+])
+def test_variation_traces_to_its_op(how, kind):
+    """Each variation of the hidden state traces to its op kind (values come from the graph-equals-model check)."""
+    assert kind in _kinds(_body(how))
 
 
 @pytest.mark.xfail(strict=True, raises=FrontendError,
@@ -129,18 +142,6 @@ def test_depth_stack_found_by_structure_not_by_numbered_names():
 
 
 @pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-7: a module applied twice is refused when it has a bias (weights share, biases do not)")
-def test_shared_biased_linear_traces():
-    assert "bias" in _kinds(_body("shared_biased_linear"))
-
-
-@pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-8: a per-token scalar (size-1 feature axis) cannot broadcast over features")
-def test_per_token_scalar_gate_traces():
-    assert "mul" in _kinds(_body("token_gate"))
-
-
-@pytest.mark.xfail(strict=True, raises=FrontendError,
                    reason="GA2-F-9: expand misread when the copy axis and its neighbour have equal size (n_kv == n_rep)")
 def test_repeat_kv_expand_with_equal_group_and_repeat_counts():
     """Llama's repeat_kv: kv[:, :, None].expand(B, n_kv, n_rep, T, hd).reshape(B, n_kv * n_rep, T, hd). It traces for
@@ -159,32 +160,17 @@ def test_repeat_kv_expand_with_equal_group_and_repeat_counts():
             y = kv[:, :, None].expand(B, self.n_kv, self.n_rep, T, self.hd).reshape(B, self.n_kv * self.n_rep, T, self.hd)
             return self.out(y.transpose(1, 2).reshape(B, T, -1))
 
-    for n_kv, n_rep in ((2, 3), (3, 2)):
+    for n_kv, n_rep in ((2, 3), (3, 2), (2, 2)):
         trace(lambda width: Repeat(width, n_kv, n_rep), TOKENS, (16, 32), {"x": "BTF"})
-    trace(lambda width: Repeat(width, 2, 2), TOKENS, (16, 32), {"x": "BTF"})
 
 
-@pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-10 (rank 4): a growing fixed table is accepted added but refused multiplied")
-def test_growing_buffer_product_follows_the_added_table_rule():
-    assert "mul" in _kinds(_body("buffer_product"))
-
-
-@pytest.mark.xfail(strict=True, raises=AttributeError,
-                   reason="GA2-F-11: an unsupported module with a tuple output crashes with AttributeError")
-def test_unsupported_tuple_module_is_a_frontend_error():
+@pytest.mark.parametrize("how, what", [
+    pytest.param("gru", "an unsupported module with a tuple output", marks=pytest.mark.xfail(
+        strict=True, raises=AttributeError, reason="GA2-F-11: an unsupported tuple-output module crashes with AttributeError")),
+    pytest.param("position_numbers", "position numbers used as data", marks=pytest.mark.xfail(
+        strict=True, raises=AttributeError, reason="GA2-F-11: position numbers used as data crash with AttributeError")),
+])
+def test_unsupported_construct_is_a_frontend_error(how, what):
+    """``what`` is refused with a FrontendError, not an AttributeError."""
     with pytest.raises(FrontendError):
-        trace(_body("gru"), TOKENS, (16, 32), {"x": "BTF"})
-
-
-@pytest.mark.xfail(strict=True, raises=AttributeError,
-                   reason="GA2-F-11: position numbers used as data crash with AttributeError")
-def test_position_numbers_as_data_is_refused_with_a_frontend_error():
-    with pytest.raises(FrontendError):
-        trace(_body("position_numbers"), TOKENS, (16, 32), {"x": "BTF"})
-
-
-@pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-12 (overlaps task 80): an elementwise map is recognised only if listed (leaky_relu is not)")
-def test_homogeneous_elementwise_map_traces():
-    assert "act" in _kinds(_body("leaky_relu"))
+        trace(_body(how), TOKENS, (16, 32), {"x": "BTF"})

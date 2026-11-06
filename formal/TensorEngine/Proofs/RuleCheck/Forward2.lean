@@ -25,14 +25,15 @@ theorem forward_act_relu_sound (op : OpInfo) (hk : op.kind = "act") (hf : op.fn 
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact ⟨_, rfl, upper_of_val_eq (upper_of_single hx K hid h0) (by simp)⟩
 
-/-- `forward` of tanh / SiLU / GELU: claims.ACT_BOUNDED_FORWARD (|act z| ≤ |z|, so ms(act x) ≤ ms(x); GELU:
-    |gelu z| ≤ |z| as well). The `require_le` on the input is not needed for this upper bound. -/
+/-- `forward` of tanh / SiLU / GELU / ReLU6 / hardswish: claims.ACT_BOUNDED_FORWARD (|act z| ≤ |z|, so
+    ms(act x) ≤ ms(x)). The `require_le` on the input is not needed for this upper bound. -/
 theorem forward_act_bounded_sound (op : OpInfo) (hk : op.kind = "act")
-    (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu") (x : Exp) (rest : List Exp) (p : Option ParamScales)
+    (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨ op.fn = "relu6" ∨ op.fn = "hardswish")
+    (x : Exp) (rest : List Exp) (p : Option ParamScales)
     (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects) (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  rcases hf with hf | hf | hf <;>
+  rcases hf with hf | hf | hf | hf | hf <;>
   · simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue,
       ACT_BOUNDED_FORWARD] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)

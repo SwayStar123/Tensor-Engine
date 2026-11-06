@@ -99,8 +99,12 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   accumulated sum acts like one update when the input direction varies (the alignment assumption), and anything
   about momentum / EMA steps (not rank one) or batch > 1 beyond linearity
 - [x] bias / add / offset: E[(X+Y)²] = E X² + E Y² (independent, one mean zero); (x+y)² ≤ 2(x²+y²) for deltas (`add_forward`, `add_bound`)
-- [x] act — relu: E[relu(z)²] = v/2 exactly (`act_relu_forward`; `constants.act_rms` reads it); tanh / silu / sigmoid / gelu:
-  bounds and brackets, Lipschitz deltas, VJPs. Exact gelu (round 3): x Φ(x) with Φ' = φ, VJP = Φ + xφ, −1/4 ≤ gelu' ≤ 5/4
+- [x] act — relu: E[relu(z)²] = v/2 exactly (`act_relu_forward`; `constants.act_rms` reads it); tanh / silu / sigmoid /
+  gelu: bounds and brackets. `act_lipschitz` / `act_backward`: one constant and conjunct per activation the rule routes
+  to them, over its executed op / VJP (identity, relu, relu6, hardsigmoid, hardswish, tanh, gelu, gelu_tanh, silu,
+  sigmoid, sin, bounded_decay); `act_bounded_forward` also covers relu6 and hardswish (upper bound only; hardswish
+  two-sided for R ≤ 3); `bounded_decay_forward` the executed capped gate. Open: softplus' delta / backward (GA2-L-1b).
+  Exact gelu (round 3): x Φ(x) with Φ' = φ, VJP = Φ + xφ, −1/4 ≤ gelu' ≤ 5/4
   (`act_gelu_exact`); in `act_bounded_forward`, `act_lipschitz`, `act_backward(_adjoint)`, `act_kernel_pos`
 - [x] norm (RMSNorm): mean(out²) = g² · ms/(ms+ε) ≤ g² (uniform gain; `rms_norm_output`)
 - [x] norm with a non-uniform gain: mean(out²) = (Σ g_i² w_i)·ms/(ms+ε), w_i = x_i²/Σx² convex weights
@@ -433,14 +437,16 @@ three. By area:
   the descent (`router's own descent`), its upper-bound reading for updates summed over positions (`summed router
   update`); not formalised: the rotation to a basis whose first vector is ĝ.
 - **StreamMix:** coherent / orthogonal weighted sums and their VJPs. Sinkhorn: unit column sums (eps = 0), entries in
-  [0, 1], cross-ratio bounds, one step's derivative; the executed eps-final map (`sinkhorn_executed`, 2026-10-14):
-  `Ops.sinkhorn` itself is positive with column sums at most 1 - eps / (n (1 + n eps) + eps), the last step's entry
-  floor from the iteration-uniform invariant, the resulting defect band, and the final column-sum map's eps-scaled
-  derivative and Lipschitz bound. Column-substochastic transport (max over streams forward, sum over streams
-  backward, products); the streams' deviation from copies contracts by
-  1 - n delta - eta_lo with forcing (eta_hi - eta_lo) |mean| (`hyper_stream_deviation`); a change splits into its
-  action on the deviation and its column sums times the mean (`fixed_sum_annihilation`). The full logit-Jacobian
-  remains open; its fixed-iteration bound is the rule's stated hypothesis.
+  [0, 1], cross-ratio bounds, one ε step's derivative along any positive curve (relative form, chains over steps);
+  the executed eps-final map (`sinkhorn_executed`, 2026-10-14): `Ops.sinkhorn` itself is positive with column sums at
+  most 1 - eps / (n (1 + n eps) + eps), the last step's entry floor from the iteration-uniform invariant, the
+  resulting defect band, and the final column-sum map's eps-scaled derivative and Lipschitz bound.
+  Column-substochastic transport (max over streams forward, sum over streams backward, products); the streams'
+  deviation from copies contracts by 1 - n delta - eta_lo with forcing (eta_hi - eta_lo) |mean|
+  (`hyper_stream_deviation`); a change splits into its action on the deviation and its column sums times the mean
+  (`fixed_sum_annihilation`). Spectral view (`spectral_view.md` §1 lists the theorems): S1, S2′(a), and S2's round with
+  its executed ε = 0 floors. The full logit-Jacobian remains open (S2 composed over rounds, S3, (H_osc)); its
+  fixed-iteration bound is the rule's stated hypothesis.
 - **Recurrence:** the scan's exact unrolling; the erasure's contraction (0 <= e beta, e beta |k|^2 <= 2); the state
   bound; the readout's moment; the VJPs in q, v, k, beta, decay; short-conv window moments; the bounded-decay gate.
   Lean covers the uncapped real core; Python tests cover the executed cap.

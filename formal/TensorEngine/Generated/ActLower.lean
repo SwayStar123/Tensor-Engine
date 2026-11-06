@@ -126,17 +126,17 @@ def act_gelu_tanh_lower_scaling : Prop :=
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.geluTanh z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
       ∫ z, (Ops.geluTanh z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
 
-/-- Hardswish as executed (z `Ops.hardSigmoid` z, s = hardsigmoid) is z s(z) with s(-z) = 1 - s(z) and 0 <= s <= 1, so phi(z)^2 + phi(-z)^2 = z^2 (s^2 + (1 - s)^2) is in [z^2/2, z^2], and on the symmetric law z ~ N(0, v), every v >= 0: v/4 <= E[phi(z)^2] <= v/2. Exponent reading: for a Gaussian input of ANY exponent x the output's mean square is between N^(2x)/4 and N^(2x)/2: the rule's [x] is attained with constant 1/4 (as for silu, `act_silu_lower`).
+/-- Hardswish as executed (`Ops.hardswish` = z `Ops.hardSigmoid` z, s = hardsigmoid) is z s(z) with s(-z) = 1 - s(z) and 0 <= s <= 1, so phi(z)^2 + phi(-z)^2 = z^2 (s^2 + (1 - s)^2) is in [z^2/2, z^2], and on the symmetric law z ~ N(0, v), every v >= 0: v/4 <= E[phi(z)^2] <= v/2. Exponent reading: for a Gaussian input of ANY exponent x the output's mean square is between N^(2x)/4 and N^(2x)/2: the rule's [x] is attained with constant 1/4 (as for silu, `act_silu_lower`).
     Used by: ATTAINS (act forward, hardswish: its [x] term is attained, at every input scale for a symmetric input). -/
 def act_hardswish_lower_identity : Prop :=
-  ∀ (v : NNReal), ((1 : ℝ) / 4) * (v : ℝ) ≤ ∫ z, (z * Ops.hardSigmoid z) ^ 2 ∂(gaussianReal 0 v) ∧
-    ∫ z, (z * Ops.hardSigmoid z) ^ 2 ∂(gaussianReal 0 v) ≤ ((1 : ℝ) / 2) * (v : ℝ)
+  ∀ (v : NNReal), ((1 : ℝ) / 4) * (v : ℝ) ≤ ∫ z, (Ops.hardswish z) ^ 2 ∂(gaussianReal 0 v) ∧
+    ∫ z, (Ops.hardswish z) ^ 2 ∂(gaussianReal 0 v) ≤ ((1 : ℝ) / 2) * (v : ℝ)
 
 /-- Exponent reading of `act_hardswish_lower_identity` (coefficients generated from the engine). -/
 def act_hardswish_lower_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
-    ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (z * Ops.hardSigmoid z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-      ∫ z, (z * Ops.hardSigmoid z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
+    ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.hardswish z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+      ∫ z, (Ops.hardswish z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
 
 /-- sin as executed (`Ops.Scalar.sin`) on z ~ N(0, v): E[sin(z)^2] = (1 - e^(-2v))/2 exactly (sin^2 = (1 - cos 2z)/2 and E cos 2z = Re E e^(2iz) = e^(-2v), the Gaussian characteristic function). Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement), (1 - e^(-v))/2 >= (v - v^2/2)/2 >= v/4 and 1 - e^(-2v) <= 2v, so v/4 <= E[sin(z)^2] <= v: the rule's [x] is attained with constant 1/4. For x > 0 E[sin^2] -> 1/2 (saturation), which the requirement excludes.
     Used by: ATTAINS (act forward, sin: its [x] term is attained for x <= 0). -/
