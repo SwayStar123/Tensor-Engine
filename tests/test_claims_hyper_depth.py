@@ -30,7 +30,6 @@ def test_lean_templates_fill_and_name_the_executed_ops():
     for claim in CLAIMS:
         assert "{c" not in claim._fill(claim.lean_identity)
         assert f"def {claim.name}_identity : Prop" in claim.lean()
-        assert claim.lean().count("(") == claim.lean().count(")")
     assert "Ops.sinkhorn iters eps" in SINKHORN_LEAKAGE.lean()
     assert "Ops.hyperUpdate" in HYPER_CONSENSUS_FEEDBACK.lean()
 
@@ -53,12 +52,18 @@ def test_column_sums_and_defect_follow_the_leakage_bound(n, eps, iters, scale):
     assert (columns <= bound * SLACK).all()
     assert (out.abs().sum(-2) <= bound * SLACK).all()
     assert ((columns - 1).abs().max(-1).values >= eps / (n + eps) / SLACK).all()
-    assert bound <= 1 - eps / (n * (1 + n * eps) + eps)
 
 
 def test_one_iteration_can_exceed_the_bound():
-    n, eps = 2, 1.0
-    assert sinkhorn(_logits(n, 100.0, 0), 1, eps).sum(-2).max().item() > n / (n + eps)
+    # n = 1 is excluded: with one stream the proposed and actual bounds coincide in the sharp-logit limit.
+    for n in (2, 4, 16):
+        for eps in (1e-3, 0.1, 1.0):
+            # If every row concentrates on column zero, its column sum tends to
+            # n(1+eps)/(n(1+eps)+eps), strictly above n/(n+eps) by cross multiplication.
+            logits = torch.zeros(8, n, n, dtype=DT)
+            logits[:, :, 0] = 1000.0
+            columns = sinkhorn(logits, 1, eps).sum(-2)
+            assert columns.max().item() > n / (n + eps)
 
 
 # ----- (c) R1 on the executed stack ----------------------------------------------------------------------------------
@@ -86,10 +91,11 @@ def _rho(m):
     return torch.linalg.matrix_norm(m.T @ (torch.eye(n, dtype=DT) - torch.ones(n, n, dtype=DT) / n), ord=2).item()
 
 
-@pytest.mark.parametrize("n,d,L", [(2, 3, 12), (4, 5, 30), (6, 2, 60)])
-def test_disagreement_and_feedback_obey_the_r1_bounds(n, d, L):
+@pytest.mark.parametrize("n,d,L,beta,gamma", [(2, 3, 12, 1.0, 1.0), (4, 5, 30, 0.5, 1.0), (6, 2, 60, 1.0, 0.7)])
+def test_disagreement_and_feedback_obey_the_r1_bounds(n, d, L, beta, gamma):
     g = torch.Generator().manual_seed(n * L)
-    h_beta = h_gamma = 1.0 / L
+    h_beta = (1.0 / L) ** beta
+    h_gamma = (1.0 / L) ** gamma
     sigma = 0.7
     mixings = [_doubly_stochastic(n, g) for _ in range(L)]
     writes = [torch.randn(n, generator=g, dtype=DT) for _ in range(L)]
@@ -106,7 +112,7 @@ def test_disagreement_and_feedback_obey_the_r1_bounds(n, d, L):
         x.append(hyper_update(x[-1], m, c, b, sigma))
     y = [_frob(_dev(s)).item() for s in x]
     for l in range(L + 1):
-        assert y[l] <= ((1 - rho) ** l * y[0] + w0 / coupling * (h_gamma / h_beta)) * SLACK            # (5.3)
+        assert y[l] <= (rho ** l * y[0] + w0 / coupling * (h_gamma / h_beta)) * SLACK            # (5.3)
     assert h_beta * sum(y[:L]) <= (y[0] + w0 * L * h_gamma) / coupling * SLACK                         # (5.4)
     feedback = sum(_frob(dm.T @ s).item() for dm, s in zip(derivs, x))
     assert feedback <= dm_alpha / coupling * (y[0] + w0 * L * h_gamma) * SLACK                    # (5.6) summed

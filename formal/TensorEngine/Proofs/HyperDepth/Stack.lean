@@ -1,16 +1,17 @@
+
+
 import TensorEngine.OpsReal.HyperResidual
 import TensorEngine.Proofs.HyperDepth.Consensus
 import Mathlib.Analysis.Matrix.Normed
 
 /-!
-# R1 on the executed stack: disagreement contracts, mixer feedback stays bounded (p21 Theorem 7)
+# Disagreement and feedback bounds for an executed stack
 
 The executed multi-stream residual `X_{l+1} = Ops.hyperUpdate σ X_l M_l c_l b_l` with doubly
-stochastic mixings that contract the streams' disagreement (`y = X − mean over streams`) by
-`ρ = 1 − g h^β` and writes of size at most `w = h^γ W0` satisfies the scalar recurrence of
-`Consensus.lean`, so its disagreement obeys (5.3)–(5.4), and a mixer derivative (abstracted as a
-zero-column-sum matrix of operator norm `≤ δ`) acts on the stream only through the disagreement (5.6).
+stochastic mixings that contract the streams' disagreement by a fixed factor, while a zero-column-sum mixer derivative acts only on disagreement.
 -/
+
+
 
 namespace TensorEngine.HyperDepth
 
@@ -150,7 +151,24 @@ theorem dev_step_le (σ ρ w : ℝ) (X : Fin n → Fin d → ℝ) (M : Fin n →
     _ ≤ ρ * frob (dev X) + (|σ| * Real.sqrt (∑ k, c k ^ 2) * Real.sqrt (∑ r, b r ^ 2)) := add_le_add hA hB
     _ ≤ ρ * frob (dev X) + w := add_le_add_right hw _
 
-/-- (5.3)–(5.4) on the executed stack. -/
+/-- The executed update hypotheses imply the scalar disagreement recurrence. -/
+lemma stack_recurrence (X : ℕ → Fin n → Fin d → ℝ) (M : ℕ → Fin n → Fin n → ℝ)
+    (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ) (σ g hβ hγ W0 : ℝ)
+    (hgβ : g * hβ ≤ 1)
+    (hX : ∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (M l) (c l) (b l))
+    (hrow : ∀ l j, ∑ k, M l j k = 1) (hcol : ∀ l k, ∑ j, M l j k = 1)
+    (hcontr : ∀ l (v : Fin n → ℝ), ∑ j, v j = 0 →
+      ∑ k, (∑ j, M l j k * v j) ^ 2 ≤ (1 - g * hβ) ^ 2 * ∑ j, v j ^ 2)
+    (hw : ∀ l, |σ| * Real.sqrt (∑ k, c l k ^ 2) * Real.sqrt (∑ r, b l r ^ 2) ≤ hγ * W0) :
+    ∀ l, frob (dev (X (l + 1))) ≤ (1 - g * hβ) * frob (dev (X l)) + W0 * hγ := by
+  intro l
+  rw [hX]
+  have hs := dev_step_le σ (1 - g * hβ) (hγ * W0) (X l) (M l) (c l) (b l)
+    (sub_nonneg.mpr hgβ) (hrow l) (hcol l) (hcontr l) (hw l)
+  rw [mul_comm hγ W0] at hs
+  exact hs
+
+/-- Contraction and bounded writes control pointwise and accumulated disagreement. -/
 theorem stack_disagreement (L : ℕ) (X : ℕ → Fin n → Fin d → ℝ) (M : ℕ → Fin n → Fin n → ℝ)
     (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ) (σ g hβ hγ W0 : ℝ) (hg : 0 < g) (hβpos : 0 < hβ)
     (hgβ : g * hβ ≤ 1) (hW0 : 0 ≤ W0) (hγ0 : 0 ≤ hγ)
@@ -164,23 +182,17 @@ theorem stack_disagreement (L : ℕ) (X : ℕ → Fin n → Fin d → ℝ) (M : 
   let y : ℕ → ℝ := fun l => frob (dev (X l))
   have hq : 0 ≤ 1 - g * hβ := sub_nonneg.mpr hgβ
   have hy0 : ∀ l, 0 ≤ y l := fun l => Real.sqrt_nonneg _
-  have hrec : ∀ l < L, y (l + 1) ≤ (1 - g * hβ) * y l + W0 * hγ := by
-    intro l _
-    change frob (dev (X (l + 1))) ≤ _
-    rw [hX]
-    have hs := dev_step_le σ (1 - g * hβ) (hγ * W0) (X l) (M l) (c l) (b l) hq
-      (hrow l) (hcol l) (hcontr l) (hw l)
-    rw [mul_comm hγ W0] at hs
-    exact hs
+  have hrec : ∀ l < L, y (l + 1) ≤ (1 - g * hβ) * y l + W0 * hγ :=
+    fun l _ => stack_recurrence X M c b σ g hβ hγ W0 hgβ hX hrow hcol hcontr hw l
   constructor
-  · exact consensus_fast_mixing y (y 0) W0 g hβ hγ hy0 hg hβpos hW0 hγ0 hq hrec le_rfl
+  · exact consensus_fast_mixing y (y 0) W0 g hβ hγ hg hβpos hW0 hγ0 hq hrec le_rfl
   · exact consensus_integrated y (y 0) W0 g hβ hγ hg (hy0 L) le_rfl hrec
 
-/-- (5.6): a zero-column-sum mixer derivative `Dm` (the derivative of a column-stochastic family)
-acts on the stream only through its disagreement. -/
+/-- A zero-column-sum mixer derivative acts only through stream disagreement. -/
 theorem feedback_le (X : Fin n → Fin d → ℝ) (Dm : Fin n → Fin n → ℝ) (δ : ℝ)
     (hzero : ∀ k, ∑ j, Dm j k = 0)
-    (hop : ∀ v : Fin n → ℝ, ∑ k, (∑ j, Dm j k * v j) ^ 2 ≤ δ ^ 2 * ∑ j, v j ^ 2) (hδ : 0 ≤ δ) :
+    (hop : ∀ v : Fin n → ℝ, ∑ j, v j = 0 →
+      ∑ k, (∑ j, Dm j k * v j) ^ 2 ≤ δ ^ 2 * ∑ j, v j ^ 2) (hδ : 0 ≤ δ) :
     frob (fun k r => ∑ j, Dm j k * X j r) ≤ δ * frob (dev X) := by
   have heq : (fun k r => ∑ j, Dm j k * X j r) =
       (fun k r => ∑ j, Dm j k * dev X j r) := by
@@ -201,7 +213,7 @@ theorem feedback_le (X : Fin n → Fin d → ℝ) (Dm : Fin n → Fin n → ℝ)
       _ ≤ ∑ r, δ ^ 2 * ∑ k, dev X k r ^ 2 := by
         apply sum_le_sum
         intro r _
-        exact hop (fun k => dev X k r)
+        exact hop (fun k => dev X k r) (sum_dev X r)
       _ = _ := by rw [← Finset.mul_sum, sum_comm]
   apply (Real.sqrt_le_iff).2
   constructor
@@ -210,43 +222,115 @@ theorem feedback_le (X : Fin n → Fin d → ℝ) (Dm : Fin n → Fin n → ℝ)
     (sum_nonneg fun k _ => sum_nonneg fun r _ => sq_nonneg (dev X k r))]
   exact hs
 
-/-- (5.6) summed over the stack: with `δ_l ≤ D_M α h^β`, the total feedback is at most
-`(D_M α / g)(Y + W0 L h^γ)`; at `γ = 1` (`L h^γ = 1`) this is depth-free. -/
+/-- Derivative feedback accumulated over the stack is controlled by accumulated disagreement. -/
 theorem stack_feedback (L : ℕ) (X : ℕ → Fin n → Fin d → ℝ) (M Dm : ℕ → Fin n → Fin n → ℝ)
     (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ) (σ g hβ hγ W0 DM α : ℝ) (hg : 0 < g) (hβpos : 0 < hβ)
-    (hgβ : g * hβ ≤ 1) (hW0 : 0 ≤ W0) (hγ0 : 0 ≤ hγ) (hDM : 0 ≤ DM * α)
+    (hgβ : g * hβ ≤ 1) (hDM : 0 ≤ DM * α)
     (hX : ∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (M l) (c l) (b l))
     (hrow : ∀ l j, ∑ k, M l j k = 1) (hcol : ∀ l k, ∑ j, M l j k = 1)
     (hcontr : ∀ l (v : Fin n → ℝ), ∑ j, v j = 0 →
       ∑ k, (∑ j, M l j k * v j) ^ 2 ≤ (1 - g * hβ) ^ 2 * ∑ j, v j ^ 2)
     (hw : ∀ l, |σ| * Real.sqrt (∑ k, c l k ^ 2) * Real.sqrt (∑ r, b l r ^ 2) ≤ hγ * W0)
     (hzero : ∀ l k, ∑ j, Dm l j k = 0)
-    (hop : ∀ l (v : Fin n → ℝ), ∑ k, (∑ j, Dm l j k * v j) ^ 2 ≤ (DM * α * hβ) ^ 2 * ∑ j, v j ^ 2) :
+    (hop : ∀ l (v : Fin n → ℝ), ∑ j, v j = 0 →
+      ∑ k, (∑ j, Dm l j k * v j) ^ 2 ≤ (DM * α * hβ) ^ 2 * ∑ j, v j ^ 2) :
     ∑ l ∈ range L, frob (fun k r => ∑ j, Dm l j k * X l j r) ≤
       (DM * α / g) * (frob (dev (X 0)) + W0 * L * hγ) := by
   let y : ℕ → ℝ := fun l => frob (dev (X l))
   let t : ℕ → ℝ := fun l => frob (fun k r => ∑ j, Dm l j k * X l j r)
   have hq : 0 ≤ 1 - g * hβ := sub_nonneg.mpr hgβ
   have hy0 : ∀ l, 0 ≤ y l := fun l => Real.sqrt_nonneg _
-  have hrec : ∀ l < L, y (l + 1) ≤ (1 - g * hβ) * y l + W0 * hγ := by
-    intro l _
-    change frob (dev (X (l + 1))) ≤ _
-    rw [hX]
-    have hs := dev_step_le σ (1 - g * hβ) (hγ * W0) (X l) (M l) (c l) (b l) hq
-      (hrow l) (hcol l) (hcontr l) (hw l)
-    rw [mul_comm hγ W0] at hs
-    exact hs
+  have hrec : ∀ l < L, y (l + 1) ≤ (1 - g * hβ) * y l + W0 * hγ :=
+    fun l _ => stack_recurrence X M c b σ g hβ hγ W0 hgβ hX hrow hcol hcontr hw l
   have ht : ∀ l < L, t l ≤ DM * α * hβ * y l := by
     intro l _
     exact feedback_le (X l) (Dm l) (DM * α * hβ) (hzero l) (hop l)
       (mul_nonneg hDM hβpos.le)
   exact consensus_feedback y t (y 0) W0 g hβ hγ DM α hg (hy0 L) le_rfl hrec hDM ht
 
-/-- Witness: the uniform mixing `J` (all entries `1/n`) satisfies the hypotheses with `ρ = 0`
-(`g h^β = 1`): it sends every zero-sum vector to zero. -/
-theorem uniform_contracts (hn : 0 < n) (v : Fin n → ℝ) (hv : ∑ j, v j = 0) :
-    ∑ k : Fin n, (∑ j, (1 / (n : ℝ)) * v j) ^ 2 ≤ 0 ^ 2 * ∑ j, v j ^ 2 := by
-  simp_rw [← Finset.mul_sum, hv, mul_zero]
-  simp
+
+/-- At step size `1/L`, accumulated disagreement and feedback have the claimed depth scaling. -/
+theorem stack_depth_bounds (L : ℕ) (hL : 1 ≤ L) (X : ℕ → Fin n → Fin d → ℝ)
+    (M Dm : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
+    (σ g W0 DM α β γ : ℝ) (hg : 0 < g) (hβpos : 0 < (1 / (L : ℝ)) ^ β)
+    (hgβ : g * (1 / (L : ℝ)) ^ β ≤ 1) (hW0 : 0 ≤ W0)
+    (hγ0 : 0 ≤ (1 / (L : ℝ)) ^ γ) (hDM : 0 ≤ DM * α)
+    (hX : ∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (M l) (c l) (b l))
+    (hrow : ∀ l j, ∑ k, M l j k = 1) (hcol : ∀ l k, ∑ j, M l j k = 1)
+    (hcontr : ∀ l (v : Fin n → ℝ), ∑ j, v j = 0 →
+      ∑ k, (∑ j, M l j k * v j) ^ 2 ≤
+        (1 - g * (1 / (L : ℝ)) ^ β) ^ 2 * ∑ j, v j ^ 2)
+    (hw : ∀ l, |σ| * Real.sqrt (∑ k, c l k ^ 2) * Real.sqrt (∑ r, b l r ^ 2) ≤
+      (1 / (L : ℝ)) ^ γ * W0)
+    (hzero : ∀ l k, ∑ j, Dm l j k = 0)
+    (hop : ∀ l (v : Fin n → ℝ), ∑ j, v j = 0 →
+      ∑ k, (∑ j, Dm l j k * v j) ^ 2 ≤
+        (DM * α * (1 / (L : ℝ)) ^ β) ^ 2 * ∑ j, v j ^ 2) :
+    ((1 / (L : ℝ)) ^ β) * ∑ l ∈ range L, frob (dev (X l)) ≤
+        (frob (dev (X 0)) + W0 * (L : ℝ) ^ (1 - γ)) / g ∧
+      ∑ l ∈ range L, frob (fun k r => ∑ j, Dm l j k * X l j r) ≤
+        (DM * α / g) * (frob (dev (X 0)) + W0 * (L : ℝ) ^ (1 - γ)) := by
+  have hscale : (L : ℝ) * (1 / (L : ℝ)) ^ γ = (L : ℝ) ^ (1 - γ) := by
+    have hLp : (0 : ℝ) < L := by exact_mod_cast (Nat.lt_of_lt_of_le Nat.zero_lt_one hL)
+    rw [one_div, Real.inv_rpow hLp.le, ← Real.rpow_neg hLp.le]
+    calc
+      (L : ℝ) * (L : ℝ) ^ (-γ) = (L : ℝ) ^ 1 * (L : ℝ) ^ (-γ) := by rw [Real.rpow_one]
+      _ = (L : ℝ) ^ (1 + -γ) := (Real.rpow_add hLp 1 (-γ)).symm
+      _ = (L : ℝ) ^ (1 - γ) := by ring_nf
+  have hscaleW : W0 * (L : ℝ) * (1 / (L : ℝ)) ^ γ = W0 * (L : ℝ) ^ (1 - γ) := by
+    rw [mul_assoc, hscale]
+  have hd := (stack_disagreement L X M c b σ g ((1 / (L : ℝ)) ^ β)
+    ((1 / (L : ℝ)) ^ γ) W0 hg hβpos hgβ hW0 hγ0 hX hrow hcol hcontr hw).2
+  have hf := stack_feedback L X M Dm c b σ g ((1 / (L : ℝ)) ^ β)
+    ((1 / (L : ℝ)) ^ γ) W0 DM α hg hβpos hgβ hDM hX hrow hcol hcontr hw hzero hop
+  constructor
+  · rw [hscaleW] at hd
+    exact hd
+  · rw [hscaleW] at hf
+    exact hf
+
+
+/-- A lazy uniform mixer with nonzero writes and nonconstant initial streams realizes the stack hypotheses. -/
+theorem lazy_uniform_stack_witness (L : ℕ) (s : ℝ) (hs0 : 0 < s) (hs1 : s < 1) :
+    let M : ℕ → Fin 2 → Fin 2 → ℝ := fun _ i j =>
+      (1 - s) * (if i = j then 1 else 0) + s / 2
+    let c : ℕ → Fin 2 → ℝ := fun _ _ => 1
+    let b : ℕ → Fin 1 → ℝ := fun _ _ => 1
+    let X : ℕ → Fin 2 → Fin 1 → ℝ := fun l => Nat.rec (fun (i : Fin 2) (_ : Fin 1) => if i = 0 then 1 else 0)
+      (fun q Y => Ops.hyperUpdate 1 Y (M q) (c q) (b q)) l
+    (∀ l ≤ L, frob (dev (X l)) ≤ (1 - s * 1) ^ l * frob (dev (X 0)) +
+        (Real.sqrt 2 / s) * (1 / 1)) ∧
+      1 * ∑ l ∈ range L, frob (dev (X l)) ≤
+        (frob (dev (X 0)) + Real.sqrt 2 * L * 1) / s := by
+  dsimp
+  apply stack_disagreement L
+    (fun l => Nat.rec (fun (i : Fin 2) (_ : Fin 1) => if i = 0 then 1 else 0)
+      (fun q Y => Ops.hyperUpdate 1 Y
+        (fun i j => (1 - s) * (if i = j then 1 else 0) + s / 2)
+        (fun _ => 1) (fun _ => 1)) l)
+    (fun _ i j => (1 - s) * (if i = j then 1 else 0) + s / 2)
+    (fun _ _ => 1) (fun _ _ => 1) 1 s 1 1 (Real.sqrt 2)
+  · exact hs0
+  · norm_num
+  · linarith
+  · positivity
+  · norm_num
+  · intro l
+    rfl
+  · intro l j
+    fin_cases j <;> simp <;> ring
+  · intro l k
+    fin_cases k <;> simp <;> ring
+  · intro l v hv
+    have hv' : v 0 + v 1 = 0 := by simpa [Fin.sum_univ_two] using hv
+    have hv1 : v 1 = -v 0 := by linarith
+    simp only [Fin.sum_univ_two]
+    rw [hv1]
+    norm_num
+    ring_nf
+    exact le_rfl
+  · intro l
+    simp only [Fin.sum_univ_two, Fin.sum_univ_one, one_pow, one_mul, abs_one]
+    norm_num
 
 end TensorEngine.HyperDepth

@@ -9,9 +9,9 @@ open Finset
 
 namespace TensorEngine.HyperDepth
 
-/-- A contractive disagreement recurrence gives the fast-mixing estimate (5.3). -/
+/-- A contractive recurrence gives a pointwise fast-mixing estimate. -/
 theorem consensus_fast_mixing {L : ℕ} (y : ℕ → ℝ) (Y W g hβ hγ : ℝ)
-    (hy0 : ∀ l, 0 ≤ y l) (hg : 0 < g) (hβpos : 0 < hβ)
+    (hg : 0 < g) (hβpos : 0 < hβ)
     (hW : 0 ≤ W) (hhγ : 0 ≤ hγ)
     (hq : 0 ≤ 1 - g * hβ)
     (hrec : ∀ l < L, y (l + 1) ≤ (1 - g * hβ) * y l + W * hγ)
@@ -46,7 +46,7 @@ theorem consensus_fast_mixing {L : ℕ} (y : ℕ → ℝ) (Y W g hβ hγ : ℝ)
               apply le_of_eq
               ac_rfl
 
-/-- Telescoping the R1 recurrence gives the integrated disagreement estimate (5.4). -/
+/-- Telescoping the recurrence bounds accumulated disagreement. -/
 theorem consensus_integrated {L : ℕ} (y : ℕ → ℝ) (Y W g hβ hγ : ℝ)
     (hg : 0 < g) (hyL : 0 ≤ y L) (hy : y 0 ≤ Y)
     (hrec : ∀ l < L, y (l + 1) ≤ (1 - g * hβ) * y l + W * hγ) :
@@ -72,7 +72,7 @@ theorem consensus_integrated {L : ℕ} (y : ℕ → ℝ) (Y W g hβ hγ : ℝ)
       simp only [sum_const, card_range, nsmul_eq_mul]
       nlinarith
 
-/-- The abstract zero-column-sum derivative estimate gives the feedback bound (5.6). -/
+/-- The abstract derivative estimate bounds accumulated feedback. -/
 theorem consensus_feedback {L : ℕ} (y t : ℕ → ℝ) (Y W g hβ hγ DM α : ℝ)
     (hg : 0 < g) (hyL : 0 ≤ y L) (hy : y 0 ≤ Y)
     (hrec : ∀ l < L, y (l + 1) ≤ (1 - g * hβ) * y l + W * hγ)

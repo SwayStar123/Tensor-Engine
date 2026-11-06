@@ -5,19 +5,15 @@ import TensorEngine.Proofs.HyperDepth.Stack
 
 namespace TensorEngine
 
-/-- The executed Sinkhorn (`torch_ops.sinkhorn`, the Lean `Ops.sinkhorn`) with iters >= 2 and eps > 0 has every column sum at most n / (n + eps), its transpose action has infinity norm at most that and the all-ones vector's column defect is at least eps / (n + eps); n / (n + eps) is at most the factor of `sinkhorn_executed`. This sharpens its column bound for iters >= 2: an executed mixer can never approach the identity (no I + L^-beta G expansion).
-    Used by: the sinkhorn primitive's positive-eps transfer (`sinkhorn.POSITIVE_EPS_TRANSFER`: per block the mean keeps at most n / (n + eps), so over L blocks at most (n / (n + eps))^L, which is why eps L is held fixed) and the hyper_residual depth rules. -/
+/-- For at least two iterations, every column retains at most n/(n+eps) of the constant stream, so each column leaks at least eps/(n+eps). This is also the infinity-norm bound for the transpose on nonnegative inputs; a product of L such maps has upper bound (n/(n+eps))^L. This does not bound the mean of a general stream, which depends on row sums.
+    Used by: positive-epsilon Sinkhorn transfer and the hyper-residual depth rules. -/
 def sinkhorn_leakage_identity : Prop :=
   (∀ {n iters : ℕ} {eps : ℝ}, 1 ≤ n → 0 < eps → 2 ≤ iters → ∀ (Z : Fin n → Fin n → ℝ) (j : Fin n),
       ∑ i, Ops.sinkhorn iters eps Z i j ≤ (n : ℝ) / (n + eps)) ∧
-    (∀ {n iters : ℕ} {eps : ℝ}, 1 ≤ n → 0 < eps → 2 ≤ iters → ∀ (Z : Fin n → Fin n → ℝ) (j : Fin n),
-      ∑ i, |Ops.sinkhorn iters eps Z i j| ≤ (n : ℝ) / (n + eps)) ∧
     (∀ {n iters : ℕ} {eps : ℝ}, 1 ≤ n → 0 < eps → 2 ≤ iters → ∀ (Z : Fin n → Fin n → ℝ),
-      ∃ j, eps / (n + eps) ≤ |(∑ i, Ops.sinkhorn iters eps Z i j) - 1|) ∧
-    (∀ {n : ℕ} {eps : ℝ}, 1 ≤ n → 0 < eps →
-      (n : ℝ) / (n + eps) ≤ 1 - eps / (n * (1 + n * eps) + eps))
+      ∀ j, eps / (n + eps) ≤ 1 - ∑ i, Ops.sinkhorn iters eps Z i j)
 
-/-- R1 on the executed stack X_(l+1) = `Ops.hyperUpdate` s X_l M_l c_l b_l: exactly doubly stochastic mixings that contract zero-sum vectors by 1 - g h^beta and writes of size at most h^gamma W0 give the disagreement (5.3) y_l <= (1 - g h^beta)^l y_0 + (W0 / g) h^(gamma - beta) and (5.4) h^beta sum_l y_l <= (y_0 + W0 L h^gamma) / g; a mixer derivative, abstracted as a zero-column-sum matrix of operator norm at most D_M alpha h^beta, has total feedback at most (D_M alpha / g) (y_0 + W0 L h^gamma), depth-free at gamma = 1. The executed eps > 0 mixer is not doubly stochastic (`sinkhorn_leakage`): this verifies the assumption only in the R1 regime (eps = 0).
+/-- An abstract sequence of exactly doubly stochastic mixers, assumed to contract zero-sum vectors, gives pointwise and accumulated disagreement bounds. An assumed zero-column-sum derivative bound then controls only its accumulated feedback over depth. These hypotheses are not established for the finite-iteration executed Sinkhorn, and the result does not discharge FIXED_MIXING.
     Used by: hyper_residual's `FIXED_MIXING` stated assumption (the mixing's dependence on the stream does not accumulate over depth in the R1 regime). -/
 def hyper_consensus_feedback_identity : Prop :=
   (∀ {n d : ℕ} (L : ℕ) (X : ℕ → Fin n → Fin d → ℝ) (M : ℕ → Fin n → Fin n → ℝ)
@@ -34,15 +30,35 @@ def hyper_consensus_feedback_identity : Prop :=
           (HyperDepth.frob (HyperDepth.dev (X 0)) + W0 * L * hγ) / g) ∧
     (∀ {n d : ℕ} (L : ℕ) (X : ℕ → Fin n → Fin d → ℝ) (M Dm : ℕ → Fin n → Fin n → ℝ)
       (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ) (σ g hβ hγ W0 DM α : ℝ) (hg : 0 < g) (hβpos : 0 < hβ)
-      (hgβ : g * hβ ≤ 1) (hW0 : 0 ≤ W0) (hγ0 : 0 ≤ hγ) (hDM : 0 ≤ DM * α)
+      (hgβ : g * hβ ≤ 1) (hDM : 0 ≤ DM * α)
       (hX : ∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (M l) (c l) (b l))
       (hrow : ∀ l j, ∑ k, M l j k = 1) (hcol : ∀ l k, ∑ j, M l j k = 1)
       (hcontr : ∀ l (v : Fin n → ℝ), ∑ j, v j = 0 →
         ∑ k, (∑ j, M l j k * v j) ^ 2 ≤ (1 - g * hβ) ^ 2 * ∑ j, v j ^ 2)
       (hw : ∀ l, |σ| * Real.sqrt (∑ k, c l k ^ 2) * Real.sqrt (∑ r, b l r ^ 2) ≤ hγ * W0)
       (hzero : ∀ l k, ∑ j, Dm l j k = 0)
-      (hop : ∀ l (v : Fin n → ℝ), ∑ k, (∑ j, Dm l j k * v j) ^ 2 ≤ (DM * α * hβ) ^ 2 * ∑ j, v j ^ 2),
+      (hop : ∀ l (v : Fin n → ℝ), ∑ j, v j = 0 →
+        ∑ k, (∑ j, Dm l j k * v j) ^ 2 ≤ (DM * α * hβ) ^ 2 * ∑ j, v j ^ 2),
       ∑ l ∈ Finset.range L, HyperDepth.frob (fun k r => ∑ j, Dm l j k * X l j r) ≤
-        (DM * α / g) * (HyperDepth.frob (HyperDepth.dev (X 0)) + W0 * L * hγ))
+        (DM * α / g) * (HyperDepth.frob (HyperDepth.dev (X 0)) + W0 * L * hγ)) ∧
+    (∀ {n d : ℕ} (L : ℕ), 1 ≤ L → ∀ (X : ℕ → Fin n → Fin d → ℝ)
+      (M Dm : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
+      (σ g W0 DM α β γ : ℝ), 0 < g → 0 < (1 / (L : ℝ)) ^ β →
+      g * (1 / (L : ℝ)) ^ β ≤ 1 → 0 ≤ W0 → 0 ≤ (1 / (L : ℝ)) ^ γ → 0 ≤ DM * α →
+      (∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (M l) (c l) (b l)) →
+      (∀ l j, ∑ k, M l j k = 1) → (∀ l k, ∑ j, M l j k = 1) →
+      (∀ l (v : Fin n → ℝ), ∑ j, v j = 0 →
+        ∑ k, (∑ j, M l j k * v j) ^ 2 ≤
+          (1 - g * (1 / (L : ℝ)) ^ β) ^ 2 * ∑ j, v j ^ 2) →
+      (∀ l, |σ| * Real.sqrt (∑ k, c l k ^ 2) * Real.sqrt (∑ r, b l r ^ 2) ≤
+        (1 / (L : ℝ)) ^ γ * W0) →
+      (∀ l k, ∑ j, Dm l j k = 0) →
+      (∀ l (v : Fin n → ℝ), ∑ j, v j = 0 →
+        ∑ k, (∑ j, Dm l j k * v j) ^ 2 ≤
+          (DM * α * (1 / (L : ℝ)) ^ β) ^ 2 * ∑ j, v j ^ 2) →
+      ((1 / (L : ℝ)) ^ β) * ∑ l ∈ Finset.range L, HyperDepth.frob (HyperDepth.dev (X l)) ≤
+          (HyperDepth.frob (HyperDepth.dev (X 0)) + W0 * (L : ℝ) ^ (1 - γ)) / g ∧
+        ∑ l ∈ Finset.range L, HyperDepth.frob (fun k r => ∑ j, Dm l j k * X l j r) ≤
+          (DM * α / g) * (HyperDepth.frob (HyperDepth.dev (X 0)) + W0 * (L : ℝ) ^ (1 - γ)))
 
 end TensorEngine
