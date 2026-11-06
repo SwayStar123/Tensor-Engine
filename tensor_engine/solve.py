@@ -3844,7 +3844,7 @@ _OWN_DEPTH = 2     # container levels `_own_copy` copies: `tests/test_rule_memo.
 
 
 def _own_copy(d: Derivation) -> Derivation:
-    """``d`` with its own containers `_OWN_DEPTH` levels deep and its own parameter results (what a caller may mutate)."""
+    """``d`` with its own mutable containers and parameter results."""
     def copied(value, depth: int):
         if depth == 0:
             return value

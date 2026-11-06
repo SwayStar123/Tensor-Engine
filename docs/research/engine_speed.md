@@ -12,6 +12,8 @@ PR #115.
   2159 of 6982 need a second stream pass, and repeated passes cost ~5 s of ~290 CPU-s even with every rule a memo hit. The
   redundancy was the solver re-evaluating unchanged solutions (2.9k of 5.7k evaluations, ~29 s): `_evaluated` now
   runs once per key within a `rule_memo` scope. A per-op dirty set over the passes could save at most the ~5 s.
+- `rule_memo.MAX_ONCE`: the largest once-memo is 47 entries (reduced DeepSeek-v4 / Kimi-k3 replicas), 22 (HDiT); the
+  `_evaluated` memo adds 2-7 MB peak RSS there (~0.3 MB per held `Derivation`). `_TOKENS` holds 8 to 170 entries.
 - Derivation memo: unsound as a library cache (tests patch engine rules; `derive` writes ContextVars); a dozen
   test call sites could share via `tests.cached.copied` (~515 CPU-s).
 - The rulecheck corpus build (~900-1000 CPU-s) and `helper_only[contains]` (a witness search that can't succeed).

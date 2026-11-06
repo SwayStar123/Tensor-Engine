@@ -10,7 +10,6 @@ import pytest
 
 import tensor_engine
 from tensor_engine import ADAM, DUAL, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
-from tensor_engine.solve import Derivation
 from tensor_engine.calculus import Optimizer
 from tensor_engine.assumptions import Propagation, Stated
 from tensor_engine.claims.core import (_TERMS_USED, _USED, claim_reads, claim_terms_used, claims_used, log_claim_reads,
@@ -130,38 +129,37 @@ def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeyp
     assert with_memo == [observed(lambda: derive_for(graph, optimizer))[1]] + [observed(run)[1] for run in evaluations]
 
 
-def test_a_memo_restarted_at_its_key_bound_changes_no_result(monkeypatch):
+def _bounded_run_equals_unbounded(monkeypatch, bound_name):
+    """The restarts (bound, sizes before, sizes after) of a run with ``bound_name`` at 8, whose results equal the
+    unbounded run's."""
     graph, evaluations_of = tied_depth_stack_case()
     derived, derivation = observed(lambda: derive_for(graph, ADAM))
     evaluations = evaluations_of(derived)
     unbounded = [derivation] + [observed(run)[1] for run in evaluations]
     restarts = []
-    call = rule_memo._call
+    restart = rule_memo._restart_at
 
-    def counted(*args):
-        restarts.append(len(rule_memo._MEMO.get()) >= rule_memo.MAX_KEYS)
-        return call(*args)
-    monkeypatch.setattr(rule_memo, "MAX_KEYS", 8)
-    monkeypatch.setattr(rule_memo, "_call", counted)
+    def recording(bound, memo, *pools):
+        before = len(memo), [len(pool) for pool in pools]
+        restart(bound, memo, *pools)
+        restarts.append((bound, before, (len(memo), [len(pool) for pool in pools])))
+    monkeypatch.setattr(rule_memo, bound_name, 8)
+    monkeypatch.setattr(rule_memo, "_restart_at", recording)
     bounded = [observed(lambda: derive_for(graph, ADAM))[1]] + [observed(run)[1] for run in evaluations]
-    assert any(restarts) and bounded == unbounded
+    assert bounded == unbounded
+    return [(before, after) for bound, before, after in restarts if bound == 8]
+
+
+def test_a_memo_restarted_at_its_key_bound_changes_no_result(monkeypatch):
+    restarts = _bounded_run_equals_unbounded(monkeypatch, "MAX_KEYS")
+    assert any(before[0] >= 8 and before[1][0] > 0 and after == (0, [0]) for before, after in restarts)
+    assert all(after[0] < 8 for _, after in restarts)
 
 
 def test_a_once_memo_restarted_at_its_bound_changes_no_result(monkeypatch):
-    graph, evaluations_of = tied_depth_stack_case()
-    derived, derivation = observed(lambda: derive_for(graph, ADAM))
-    evaluations = evaluations_of(derived)
-    unbounded = [derivation] + [observed(run)[1] for run in evaluations]
-    restarts = []
-    once = rule_memo.once
-
-    def counted(*args):
-        restarts.append(len(rule_memo._ONCE.get() or ()) >= rule_memo.MAX_ONCE)
-        return once(*args)
-    monkeypatch.setattr(rule_memo, "MAX_ONCE", 2)
-    monkeypatch.setattr(rule_memo, "once", counted)
-    bounded = [observed(lambda: derive_for(graph, ADAM))[1]] + [observed(run)[1] for run in evaluations]
-    assert any(restarts) and bounded == unbounded
+    restarts = _bounded_run_equals_unbounded(monkeypatch, "MAX_ONCE")
+    assert any(before[0] >= 8 and after[0] == 0 for before, after in restarts)
+    assert all(after[0] < 8 for _, after in restarts)
 
 
 def _mutated(value) -> None:
@@ -179,7 +177,7 @@ def _mutated(value) -> None:
 
 
 def _evaluated_case():
-    graph, evaluations_of = tied_depth_stack_case()
+    graph = tied_depth_stack_case()[0]
     derived = derive_for(graph, ADAM)
     return graph, derived, lambda: solve._evaluated(graph, derived.scales, derived.assumptions, derived.factors)
 
@@ -201,27 +199,26 @@ def test_an_evaluated_derivation_is_computed_once_and_each_call_gets_its_own_cop
 
 
 def test_no_mutable_container_of_a_derivation_sits_below_what_own_copy_copies():
-    """`solve._own_copy` copies `_OWN_DEPTH` container levels and the parameter results; everything beneath must be
-    immutable (a dataclass with `frozen`, a tuple of such, an atom)."""
-    _, _, evaluated = _evaluated_case()
-    derivation = evaluated()
-    shared = (solve.Graph,)
+    """`solve._own_copy` copies `_OWN_DEPTH` container levels and the parameter results (not their fields); everything
+    beneath must be immutable (a frozen dataclass, a tuple or frozenset of such, an atom)."""
+    derivation = _evaluated_case()[2]()
+    shared = (solve.Graph, solve.Param, solve.Tensor, solve.Op)      # the graph's own nodes, not copied by anyone
 
     def walk(value, depth, where):
         if isinstance(value, (list, dict, set)):
             assert depth < solve._OWN_DEPTH, f"{where}: a {type(value).__name__} below the copied depth"
-            items = value.values() if isinstance(value, dict) else value
-            for item in items:
+            for item in value.values() if isinstance(value, dict) else value:
                 walk(item, depth + 1, f"{where}[]")
-        elif isinstance(value, tuple):
+        elif isinstance(value, (tuple, frozenset)):
             for item in value:
                 walk(item, depth, f"{where}()")
         elif dataclasses.is_dataclass(value) and not isinstance(value, shared):
-            if isinstance(value, solve.ParamResult):
-                assert depth < solve._OWN_DEPTH, f"{where}: a ParamResult below the copied depth"
-            else:
-                assert value.__dataclass_params__.frozen, f"{where}: a mutable {type(value).__name__}"
-    for field in dataclasses.fields(Derivation):
+            own = isinstance(value, solve.ParamResult)
+            assert own and depth < solve._OWN_DEPTH or value.__dataclass_params__.frozen, \
+                f"{where}: a mutable {type(value).__name__} below the copied depth"
+            for field in dataclasses.fields(value):
+                walk(getattr(value, field.name), solve._OWN_DEPTH if own else depth, f"{where}.{field.name}")
+    for field in dataclasses.fields(solve.Derivation):
         walk(getattr(derivation, field.name), 0, field.name)
 
 

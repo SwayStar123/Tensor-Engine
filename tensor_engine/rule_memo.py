@@ -20,6 +20,12 @@ from .rules import CHANGE_CHANNELS
 _MEMO: ContextVar[dict | None] = ContextVar("rule_memo", default=None)
 _POOL: ContextVar[dict | None] = ContextVar("rule_memo_pool", default=None)
 _ONCE: ContextVar[dict | None] = ContextVar("rule_memo_once", default=None)
+# Keys before `_call` empties the memo (real derivations stay below 12k; an unsettled sweep adds ~30 a pass)
+MAX_KEYS = 1 << 16
+# Entries before `once` empties its memo (performance only; `docs/research/engine_speed.md` P0.12 has the measured sizes)
+MAX_ONCE = 256
+# `_TOKENS` stays unbounded per scope (it holds the ids the keys rely on): 8 to 170 entries (deep, HDiT, MoE)
+
 _TOKENS: ContextVar[tuple[dict, dict] | None] = ContextVar("rule_memo_tokens", default=None)
 
 
@@ -221,6 +227,15 @@ def recorded(compute):
                         frozenset(branches))
 
 
+def _restart_at(bound: int, memo: dict, *pools: dict) -> None:
+    """Empty ``memo`` and ``pools`` once ``memo`` holds ``bound`` keys (a replay equals a run, so a restart changes no
+    result)."""
+    if len(memo) >= bound:
+        memo.clear()
+        for pool in pools:
+            pool.clear()
+
+
 def once(key: tuple, kept, compute):
     """``compute()`` once per ``key`` within the scope (outside one: every time), its `Logs` replayed where it is
     skipped; ``kept``: the objects whose ids ``key`` holds, kept alive with the entry. May read the graph and claims."""
@@ -263,22 +278,6 @@ class _Entry:
         if self.emitted is not None:
             ctx.emitted = {c: list(terms) for c, terms in self.emitted}
         return self.terms
-
-
-def _restart_at(bound: int, memo: dict, *pools: dict) -> None:
-    """Empty ``memo`` and ``pools`` once ``memo`` holds ``bound`` keys (a replay equals a run, so a restart changes no
-    result)."""
-    if len(memo) >= bound:
-        memo.clear()
-        for pool in pools:
-            pool.clear()
-
-
-# Keys before `_call` empties the memo: real derivations stay below 12k (DeepSeek's), an unsettled sweep adds ~30 a pass
-MAX_KEYS = 1 << 16
-# Entries before `once` empties its memo (each keeps an evaluated `Derivation`, ~0.3 MB on a reduced frontier replica):
-# a scope holds at most 47 on the reduced replicas and HDiT
-MAX_ONCE = 256
 
 
 def _call(key: tuple, held, ctx, compute, freeze, emitting: bool):
