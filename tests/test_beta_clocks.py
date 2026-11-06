@@ -1,110 +1,90 @@
-"""Beta clocks: each state's memory class is its clock's gap order in the horizon K = D/B (pro answer p15 §4.1,
-unverified), and `param_groups` moves each 1 - beta by its clock (claim sde_beta_clock: the exact clock-keeping form
-agrees to first order)."""
+"""Beta clocks: a declared clock's gap order in the horizon K = D/B (pro answer p15 §4.1, unverified) classifies it;
+the memory class stays the declared choice, and a clock outlasting the run is refused."""
 from fractions import Fraction
 
 import pytest
 import torch
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.calculus import (FIXED_CLOCKS, HORIZON_CLOCK, HYBRID_CLOCKS, SLOW_CLOCKS, Chain, Elementwise,
-                                    Identity, MemoryClass, MemoryClocks)
+from tensor_engine.calculus import Chain, Elementwise, GapOrder, Identity, MemoryClass, MemoryClocks, transform_rule_data
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import BEYOND_HORIZON_STATE, TrainingScale, Undetermined, schedule
+from tensor_engine.sde import TrainingScale, Undetermined, schedule
 from tensor_engine.torch_bridge import param_groups
-from tensor_engine.torch_optim import DEFAULT_EPS, EngineOptimizer
+from tensor_engine.torch_optim import EngineOptimizer
 
+H = Mono.of(batch=1, tokens=-1)
 RANGES = (("batch", 16, 64), ("tokens", 4096, 16384))
-BASE_BETAS = (0.9, 0.99)
+DECLARED = dict(stationary_mean_response=Mono(), integrated_covariance=-H)
 
 
 def _scale(**kwargs):
     return TrainingScale(Mono.of(tokens=-1), axis_ranges=RANGES, mean_noise_ratio=1, **kwargs)
 
 
-# a state's gap 1 - beta ~ K^-a, read as p15's table: O(1) steps (a = 0), K^a steps (0 < a < 1), K steps (a = 1),
-# longer than the run (a > 1)
-@pytest.mark.parametrize("a, memory", [
-    (Fraction(0), MemoryClass.FIXED), (Fraction(1, 3), MemoryClass.FAST), (Fraction(1, 2), MemoryClass.FAST),
-    (Fraction(9, 10), MemoryClass.FAST), (Fraction(1), MemoryClass.SLOW), (Fraction(11, 10), MemoryClass.BEYOND),
-    (Fraction(2), MemoryClass.BEYOND)], ids=str)
-def test_the_memory_class_is_the_gap_order_in_the_horizon(a, memory):
-    clocks = MemoryClocks(HORIZON_CLOCK * a, HORIZON_CLOCK)
-    assert clocks.classes == (memory, MemoryClass.SLOW)
+# p15's table: gap 1 - beta ~ K^-a remembers O(1) steps (a = 0), K^a (0 < a < 1), K (a = 1), longer than the run (a > 1)
+@pytest.mark.parametrize("a, order", [
+    (Fraction(0), GapOrder.FIXED), (Fraction(1, 3), GapOrder.FAST), (Fraction(1, 2), GapOrder.FAST),
+    (Fraction(9, 10), GapOrder.FAST), (Fraction(1), GapOrder.SLOW), (Fraction(11, 10), GapOrder.BEYOND),
+    (Fraction(2), GapOrder.BEYOND)], ids=str)
+def test_a_clock_is_classified_by_its_gap_order_in_the_horizon(a, order):
+    assert MemoryClocks(H * a, H).orders == (order, GapOrder.SLOW)
 
 
 @pytest.mark.parametrize("clock", [Mono.of(batch=1), Mono.of(tokens=-1), Mono.of(batch=1, tokens="-1/2")], ids=str)
 def test_a_clock_that_is_no_power_of_the_horizon_has_no_gap_order(clock):
-    assert MemoryClocks(clock, clock).classes == (MemoryClass.OFF_HORIZON, MemoryClass.OFF_HORIZON)
+    assert MemoryClocks(clock, clock).orders == (GapOrder.OFF_HORIZON, GapOrder.OFF_HORIZON)
+
+
+def test_the_declared_class_is_reported_with_the_clocks_gap_orders():
+    clocks = MemoryClocks(H / 2, H)
+    result = schedule(transform_rule_data(Elementwise(), memory_class=MemoryClass.SLOW, memory_clocks=clocks),
+                      _scale(**DECLARED))
+    (stated,) = [item for item in result.assumes if item.name == "optimizer memory class"]
+    assert "declares slow memory" in stated.statement
+    assert f"first {GapOrder.FAST.value}, second {GapOrder.SLOW.value}" in stated.statement
+    assert not isinstance(result.lr, Undetermined)      # a fast clock derives under a declared response
+
+
+@pytest.mark.parametrize("clocks, moments", [(MemoryClocks(H * 2, H), "first"), (MemoryClocks(H, H * Fraction(3, 2)),
+                                                                                  "second")], ids=str)
+def test_a_clock_outlasting_the_run_is_refused_with_its_reason(clocks, moments):
+    result = schedule(transform_rule_data(Elementwise(), memory_clocks=clocks), _scale(**DECLARED))
+    assert isinstance(result.lr, Undetermined)
+    assert f"{moments}-moment clock outlasts the run" in result.lr.reason
+    assert "init and bias correction" in result.lr.reason
+    assert (result.one_minus_beta1, result.one_minus_beta2) == (clocks.first, clocks.second)
 
 
 def test_a_gap_growing_with_the_horizon_is_refused():
     with pytest.raises(ValueError, match="gap growing with the horizon"):
-        MemoryClocks(HORIZON_CLOCK * -1, HORIZON_CLOCK)
+        schedule(transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(H * -1, H)), _scale(**DECLARED))
 
 
-def test_the_presets_are_pairs_of_state_classes():
-    assert FIXED_CLOCKS.classes == (MemoryClass.FIXED, MemoryClass.FIXED)
-    assert SLOW_CLOCKS.classes == (MemoryClass.SLOW, MemoryClass.SLOW)
-    assert HYBRID_CLOCKS.classes == (MemoryClass.FIXED, MemoryClass.SLOW)
-
-
-@pytest.mark.parametrize("a", [Fraction(1, 2), Fraction(2)], ids=str)
-def test_a_clock_without_a_derived_limit_needs_a_declared_response(a):
-    clocks = MemoryClocks(HORIZON_CLOCK * a, HORIZON_CLOCK)
-    memory = clocks.classes[0]
-    result = schedule(Elementwise(memory_clocks=clocks), _scale())
-    assert isinstance(result.lr, Undetermined)
-    assert f"first {memory.value}" in result.lr.reason and "declared response" in result.lr.reason
-    declared = schedule(Elementwise(memory_clocks=clocks),
-                        _scale(stationary_mean_response=Mono(), integrated_covariance=-HORIZON_CLOCK))
-    assert not isinstance(declared.lr, Undetermined)
-    assert (BEYOND_HORIZON_STATE in declared.assumes) == (memory is MemoryClass.BEYOND)
-
-
-def _rendered(clocks, ratios):
-    """The W_h1 group `param_groups` renders for an Adam with these clocks at ``ratios`` (declared response)."""
-    optimizer = Chain(Elementwise(memory_clocks=clocks))
-    graph = mlp(biases=False)
-    training = _scale(stationary_mean_response=Mono(), integrated_covariance=-HORIZON_CLOCK)
-    rule = parameterize(derive_for(graph, optimizer), optimizer, training=training)["W_h1"]
-    groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, {"width": 1, **ratios},
-                          1.0, optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_betas=BASE_BETAS,
-                          base_weight_decay=0.0)
-    return rule, groups[0]["betas"]
-
-
-@pytest.mark.parametrize("a", [Fraction(1, 2), Fraction(1), Fraction(2)], ids=str)
-@pytest.mark.parametrize("ratios", [{"batch": 1, "tokens": 4}, {"batch": 2, "tokens": 32}], ids=str)
-def test_rendered_gaps_move_by_their_clock(a, ratios):
-    """1 - beta' = (1 - beta) r'/r, r the declared clock: (K / K')^a for a horizon clock."""
-    clocks = MemoryClocks(HORIZON_CLOCK * a, HORIZON_CLOCK)
-    rule, betas = _rendered(clocks, ratios)
-    assert (rule.one_minus_beta1, rule.one_minus_beta2) == (clocks.first, clocks.second)
-    k = ratios["tokens"] / ratios["batch"]
-    assert (1 - betas[0]) / (1 - BASE_BETAS[0]) == pytest.approx(k ** -float(a), rel=1e-12)
-    assert (1 - betas[1]) / (1 - BASE_BETAS[1]) == pytest.approx(1 / k, rel=1e-12)
-
-
-def test_rendered_gaps_move_by_an_examples_clock():
-    """Memory kept in examples, 1 - beta ~ B: B' = 8 B moves each gap by 8."""
+def test_an_examples_clock_moves_each_gap_by_the_batch_ratio():
+    """Memory kept in examples, 1 - beta ~ B (p15 §4.1): B' = 8 B moves each gap by 8 (to first order in 1 - beta,
+    claim sde_beta_clock: the exact form is beta^8)."""
     batch = Mono.of(batch=1)
-    rule, betas = _rendered(MemoryClocks(batch, batch), {"batch": 8, "tokens": 3})
+    optimizer = Chain(Elementwise(), memory_clocks=MemoryClocks(batch, batch))
+    graph = mlp(biases=False)
+    rule = parameterize(derive_for(graph, optimizer), optimizer, training=_scale(**DECLARED))["W_h1"]
     assert (rule.one_minus_beta1, rule.one_minus_beta2) == (batch, batch)
-    assert (1 - betas[0], 1 - betas[1]) == pytest.approx(tuple(8 * (1 - base) for base in BASE_BETAS), rel=1e-12)
+    groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
+                          {"width": 1, "batch": 8, "tokens": 3}, 1.0, optimizer=optimizer, graph=graph,
+                          base_eps=1e-8, base_betas=(0.99, 0.999), base_weight_decay=0.0)
+    assert groups[0]["betas"] == pytest.approx((1 - 8 * 0.01, 1 - 8 * 0.001), rel=1e-12)
 
 
 def test_the_executed_heavy_ball_runs_the_rendered_beta():
-    """Shipped SGD (heavy ball m = beta m + g) on a constant gradient g for k steps moves w by
-    -lr g sum_t (1 - beta^t) / (1 - beta) at the rendered 1 - beta = 0.1 (B/D ratio) (slow clock)."""
+    """Shipped SGD (heavy ball m = beta m + g) on a constant gradient for k steps moves w by
+    -lr sum_t (1 - beta^t) / (1 - beta) at the rendered 1 - beta = 0.1 r, r = B/D's ratio (slow clock)."""
     optimizer = Chain(Identity())
     graph = mlp(biases=False)
     rule = parameterize(derive_for(graph, optimizer), optimizer, training=_scale())["W_h1"]
     ratios = {"width": 1, "batch": 4, "tokens": 1}
     weight = torch.nn.Parameter(torch.zeros(3, 3, dtype=torch.float64))
     groups = param_groups({"W_h1": weight}, {"W_h1": rule}, ratios, 0.01, optimizer=optimizer, graph=graph,
-                          base_betas=BASE_BETAS)
-    beta = 1 - (1 - BASE_BETAS[0]) * HORIZON_CLOCK.value(ratios)
+                          base_betas=(0.9, 0.99))
+    beta = 1 - 0.1 * H.value(ratios)
     assert groups[0]["betas"][0] == pytest.approx(beta, rel=1e-15)
     lr, steps = groups[0]["lr"], 7
     run = EngineOptimizer(groups, momentum=None)

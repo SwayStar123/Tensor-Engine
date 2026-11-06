@@ -6,7 +6,7 @@ import pytest
 import torch
 
 import tensor_engine.calculus as calculus
-from tensor_engine.calculus import (FIXED_CLOCKS, Assignment, Chain, Elementwise, Grafted, Identity, Kronecker, Manifold,
+from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, Identity, Kronecker, Manifold,
                                     Orthogonal, Rotated, Sphere, Transform, Wrapper)
 from tensor_engine.dual import Dual
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -49,10 +49,10 @@ def test_every_calculus_transform_and_combinator_derives_post_filter_normalisati
     """Every calculus transform kind and descriptor composition agrees with its executed update-norm dependence."""
     transforms = [Identity(), Elementwise(), Elementwise(damped=False), Orthogonal(), Kronecker(), Rotated(),
                   Grafted(Orthogonal(), Orthogonal()),
-                  Grafted(Identity(memory_clocks=FIXED_CLOCKS), Identity(memory_clocks=FIXED_CLOCKS)), UnitRMS(),
-                  UnitRMS(Identity(memory_clocks=FIXED_CLOCKS), by="actual"), Balanced(), Clipped(),
+                  Grafted(Identity(memory_class="fixed"), Identity(memory_class="fixed")), UnitRMS(),
+                  UnitRMS(Identity(memory_class="fixed"), by="actual"), Balanced(), Clipped(),
                   Elementwise(moment="rows"), Elementwise(power=2, moment="factored"),
-                  Dual(kind="spectral"), Relative(Identity(memory_clocks=FIXED_CLOCKS)),
+                  Dual(kind="spectral"), Relative(Identity(memory_class="fixed")),
                   Relative(Identity(), normalised=False),
                   PostSecondMoment(Orthogonal(), "rows"), PostSecondMoment(SignOrthogonal(form="heavy_ball")),
                   AdEMAMix(), Corrected(), Corrected(Orthogonal())]

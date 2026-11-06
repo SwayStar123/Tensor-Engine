@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine.calculus import FIXED_CLOCKS, Elementwise, StepForm
+from tensor_engine.calculus import Elementwise, StepForm
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.sde import TrainingScale, schedule
 
@@ -32,7 +32,7 @@ def run(transform, history, betas):
 def test_ademamix_step_is_adam_plus_its_scaled_slow_adam_and_the_mixture_rows():
     """`adam_sde_mixture_tie`'s left side (Adam at (beta1, beta2) plus alpha (1 - beta3^t) Adam at (beta3, beta2)) and
     its rows (bias-corrected beta1 row plus alpha (1 - beta3) beta3^(t-k)) are the executed AdEMAMix step."""
-    ademamix = AdEMAMix(Elementwise(memory_clocks=FIXED_CLOCKS), alpha=3.0, memory=20.0)
+    ademamix = AdEMAMix(Elementwise(memory_class="fixed"), alpha=3.0, memory=20.0)
     b3 = ademamix.mixture(0, B1)[1]
     history = np.random.default_rng(0).normal(0.3, 1.0, size=(25, 3, 4))
     executed = run(ademamix, history, (B1, B2))
@@ -57,7 +57,7 @@ def test_adam_mini_step_is_the_row_form_over_its_block(moment, axis):
 
 
 def test_the_claims_are_keyed_on_the_step_form_and_settings_not_names():
-    adam = Elementwise(memory_clocks=FIXED_CLOCKS)
+    adam = Elementwise(memory_class="fixed")
     ademamix = AdEMAMix(adam)
     assert adam.step_form is StepForm.ADAM and ademamix.step_form is None
     assert [c.name for c in ademamix.centring_claims] == ["adam_sde_mixture_tie", "adam_sde_centring"]
@@ -86,7 +86,7 @@ def test_ademamix_window_is_a_second_moment_with_memory():
 
 
 def test_ademamix_response_is_derived_wherever_the_second_moment_has_memory():
-    transform = AdEMAMix(Elementwise(memory_clocks=FIXED_CLOCKS), memory=10.0)
+    transform = AdEMAMix(Elementwise(memory_class="fixed"), memory=10.0)
     inside = schedule(transform, TrainingScale.weak_force(), betas=(0.9, 0.98))     # beta3^2 > beta2: no longer a limit
     outside = schedule(transform, TrainingScale.weak_force(), betas=(0.9, 0.0))
     assert inside.response_source == "derived"
@@ -97,7 +97,7 @@ def test_ademamix_response_is_derived_wherever_the_second_moment_has_memory():
 
 
 def test_adam_mini_offset_is_certified_by_the_centring_claim():
-    exps = schedule(Elementwise(moment="rows", memory_clocks=FIXED_CLOCKS), TrainingScale.weak_force(), betas=(0.9, 0.99))
+    exps = schedule(Elementwise(moment="rows", memory_class="fixed"), TrainingScale.weak_force(), betas=(0.9, 0.99))
     assert exps.offset_certificate_status.value == "passed"
     assert exps.response_source == "transform_declared"
     assert any("adam_sde_centring" in s.statement for s in exps.assumes)

@@ -11,7 +11,6 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from tensor_engine.calculus import FIXED_CLOCKS
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import (ADAFACTOR, ADAM, ADEMAMIX, MARS, MUON, SGD, DerivationError, Mono, MultiplierFree, Sphere,
                            UnitInit, derive_for, parameterize, sde)
@@ -65,7 +64,7 @@ def test_schedule_undetermined_decay_states_no_equilibrium_assumption():
     from tensor_engine.calculus import Chain, Identity
     from tensor_engine.sde import StationaryResponse, Undetermined
     from tests.test_batch_duration import ranged
-    optimizer = Chain(Identity(memory_clocks=FIXED_CLOCKS))
+    optimizer = Chain(Identity(memory_class="fixed"))
     derivation = derive_for(mlp(biases=False), optimizer)
     training = ranged(stationary_response=StationaryResponse.UNDETERMINED)
     rule = parameterize(derivation, optimizer, training=training)["W_h1"]

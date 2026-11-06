@@ -28,7 +28,7 @@ from experiments.fuzz.chains import build, describe, refusal, shrink_chain, swee
 from experiments.fuzz.graphs import OPTIMIZERS
 from experiments.fuzz.optimum import FAMILY, FUZZ_STEPS, SCALE_UP, SEEDS, Band, compare, holm, slope
 from experiments.fuzz.quadratic import Condition, Quadratic, engine_exponent
-from tensor_engine.calculus import FIXED_CLOCKS, HYBRID_CLOCKS, SLOW_CLOCKS, Chain, Elementwise, Orthogonal
+from tensor_engine.calculus import Chain, Elementwise, Orthogonal
 
 
 @dataclass(frozen=True)
@@ -52,16 +52,16 @@ def named_cases() -> tuple[Case, ...]:
     steps = SCALE_UP * FUZZ_STEPS
     one_step = Quadratic(scaling="fixed", ratio=0.05)
     return (
-        Case("p9 sign after a slow EMA", Chain(Elementwise(damped=False, memory_clocks=SLOW_CLOCKS)), Quadratic(),
+        Case("p9 sign after a slow EMA", Chain(Elementwise(damped=False, memory_class="slow")), Quadratic(),
              "fixed_batch", steps, "p9 Thm 14: lr ~ K^-1 at fixed B (K^-1/2 not tight)", -1.0),
         *(Case(f"p11 one step, {name} (d={d})", chain, one_step, "fixed_steps", 1,
                f"p11 Thm 5.1: one-step eta* ~ B^((d+1)/2) below the noise scale, d={d}", (d + 1) / 2,
                ONE_STEP_FACTORS, ONE_STEP_SEEDS)
           for name, chain, d in (("sgd", sgd, 1), ("adam", adam, 0), ("lion", lion, 0), ("muon", muon, 0))),
         *(Case(f"fixed-beta {name}", chain, Quadratic(), kind, steps, "no pro claim; the engine's rule", None)
-          for name, chain in (("adam", Chain(Elementwise(memory_clocks=FIXED_CLOCKS))), ("lion", lion),
+          for name, chain in (("adam", Chain(Elementwise(memory_class="fixed"))), ("lion", lion),
                               ("muon (momentum 0.5)", Chain(Orthogonal(momentum=0.5))),
-                              ("adam hybrid", Chain(Elementwise(memory_clocks=HYBRID_CLOCKS))))
+                              ("adam hybrid", Chain(Elementwise(memory_class="hybrid"))))
           for kind in ("fixed_tokens", "fixed_batch")),
         Case("input reading: fixed A, A / (sigma / sqrt D) from 4.5 to 9.1", sgd,
              Quadratic(scaling="fixed", ratio=0.4), "fixed_batch", steps,

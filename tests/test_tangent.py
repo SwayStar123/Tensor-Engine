@@ -13,7 +13,7 @@ from scipy.optimize import linprog, minimize
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAM, DUAL, MUON, DerivationError, Manifold, Mono, Stiefel, derive_for, parameterize
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
-from tensor_engine.calculus import FIXED_CLOCKS, LION, TANGENT_STEP, Assignment, Orthogonal, executed_transforms
+from tensor_engine.calculus import LION, TANGENT_STEP, Assignment, MemoryClass, Orthogonal, executed_transforms
 from tensor_engine.max_norm import plan, within_uses
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.param_geometry import is_matrix, is_vector, norm_value, param_geometry
@@ -383,7 +383,7 @@ def test_tangent_rules_are_the_raw_steps_lr_undamped(optimizer, manifold):
         assert tangent.below_damping_degree(param, g) is None
         assert tangent.damping_homogeneity_for(param, g) is None
         assert tangent.normalises_after_filter(param, g)
-        assert tangent.memory_clocks_for(param, g) == FIXED_CLOCKS
+        assert tangent.memory_class_for(param, g) is MemoryClass.FIXED
         assert TANGENT_STEP in tangent.assumptions_for(param, g, 1)
         assert ATTAINED_STEP_MAGNITUDE not in tangent.assumptions_for(param, g, 1)     # undamped: nothing to attain
         assert TANGENT_STEP not in raw.assumptions_for(param, g, 1)

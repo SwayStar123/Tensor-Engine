@@ -8,7 +8,7 @@ import pytest
 import torch
 
 from tensor_engine import LAMB, LARS, MultiplierFree, UnitInit, Undetermined, derive_for, parameterize
-from tensor_engine.calculus import FIXED_CLOCKS, Chain, Elementwise, Grafted, Identity, Wrapper, _weight_scale
+from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Wrapper, _weight_scale
 from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -54,7 +54,7 @@ def test_relative_step_size_is_the_inner_step_times_the_weight_rms():
 
 def test_clamp_is_in_units_of_the_first_steps_weight_rms():
     weight = torch.full((4, 6), 2.0, dtype=torch.double)
-    transform = Relative(Identity(memory_clocks=FIXED_CLOCKS), floor=0.5, ceiling=3.0)
+    transform = Relative(Identity(memory_class="fixed"), floor=0.5, ceiling=3.0)
     state = {}
     g = torch.randn(4, 6, dtype=torch.double)
     assert _rms(transform.execute(g, state, 1, BETAS, 0.0, weight=weight)) == pytest.approx(2.0)
@@ -68,7 +68,7 @@ def test_execution_needs_a_nonzero_weight():
         LAMB.transform.execute(g, {}, 1, BETAS, 1e-8)
     with pytest.raises(ValueError, match="zero weight"):
         LAMB.transform.execute(g, {}, 1, BETAS, 1e-8, weight=torch.zeros(3, 3))
-    with pytest.raises(ValueError, match="incompatible memory clocks"):
+    with pytest.raises(ValueError, match="incompatible memory classes"):
         Relative(Elementwise())         # a trust ratio normalises after Adam's filter: its memory must be declared fixed
 
 
@@ -204,7 +204,7 @@ def test_lamb_on_started_matrices_derives_on_standard_models(graph):
         assert ratio == pytest.approx(1.0, rel=1e-4), name
 
 
-ADAM_FIXED = Elementwise(memory_clocks=FIXED_CLOCKS)
+ADAM_FIXED = Elementwise(memory_class="fixed")
 TRUST = Relative(ADAM_FIXED)
 # every `Wrapper` class, each setting that decides what it does to a weight-relative inner, and whether that inner's
 # scale survives it over a trust ratio (None: the wrapper refuses the inner)

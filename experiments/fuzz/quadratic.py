@@ -156,13 +156,12 @@ class Rendered:
 
 
 def class_betas(chain: Chain, quad: Quadratic, steps: int) -> tuple[float, float]:
-    """Base betas inside each state's memory class (`MemoryClocks.classes`) at a base run of ``steps`` (a base
-    constant): fixed `FIXED_MEMORY` steps, slow steps / `SLOW_FRACTION` (beta 0 below one step)."""
-    classes = (chain.vectors if quad.vector else chain.transform).memory_clocks.classes
-    betas = {MemoryClass.FIXED: 1 - 1 / FIXED_MEMORY, MemoryClass.SLOW: max(0.0, 1 - SLOW_FRACTION / steps)}
-    if not set(classes) <= betas.keys():
-        raise ValueError(f"no base betas for memory classes {classes}")
-    return tuple(betas[memory] for memory in classes)
+    """Base betas inside the parameter's declared memory class at a base run of ``steps`` (a base constant): fixed
+    `FIXED_MEMORY` steps, slow steps / `SLOW_FRACTION` (beta 0 below one step), hybrid a fixed first and slow second."""
+    memory = (chain.vectors if quad.vector else chain.transform).memory_class
+    fixed, slow = 1 - 1 / FIXED_MEMORY, max(0.0, 1 - SLOW_FRACTION / steps)
+    return {MemoryClass.FIXED: (fixed, fixed), MemoryClass.SLOW: (slow, slow),
+            MemoryClass.HYBRID: (fixed, slow)}[memory]
 
 
 def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition, training: TrainingScale,

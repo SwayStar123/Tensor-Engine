@@ -28,8 +28,8 @@ import torch
 
 from tensor_engine import Graph, Mono, MultiplierFree, derive_for, format_table, parameterize
 from tensor_engine.assumptions import NOMINAL_SHAPE_RMS, ExactRank
-from tensor_engine.calculus import (FIXED_CLOCKS, SLOW_CLOCKS, LAG_LIFT, MUON, ORTHOGONAL_LINEAR_BRANCH, RANK_READING, Chain, Elementwise,
-                                    Grafted, Identity, Kronecker, MemoryClocks, Orthogonal, Rotated,
+from tensor_engine.calculus import (LAG_LIFT, MUON, ORTHOGONAL_LINEAR_BRANCH, RANK_READING, Chain, Elementwise,
+                                    Grafted, Identity, Kronecker, MemoryClass, MemoryClocks, Orthogonal, Rotated,
                                     orthogonal_saturated_branch, read_rank)
 from tensor_engine.capture import Law
 from tensor_engine.claims import MUON_RANK_CAP
@@ -343,7 +343,7 @@ def test_linear_branch_refuses_shape_matched_rms():
 
 
 @pytest.mark.parametrize("inner", [Orthogonal(branch="linear"), Orthogonal(rank=Mono.of(width=1), branch="linear"),
-                                   Orthogonal(), Identity(memory_clocks=FIXED_CLOCKS)], ids=str)
+                                   Orthogonal(), Identity(memory_class=MemoryClass.FIXED)], ids=str)
 def test_a_shape_rms_without_a_shape_fixed_rms_states_its_nominal_reading(inner):
     """`UnitRMS(by="shape")` derives over an inner whose resolved step has no shape-fixed RMS by reading rho off the
     full-rank entry; `NOMINAL_SHAPE_RMS` is stated on exactly those matrices, never on a vector (which runs the inner's
@@ -423,17 +423,17 @@ def test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused
     is the fixed one's. Along batch and duration the clocks move the lift (`LAG_LIFT`), which the schedule does not
     derive: one shared refusal for every transform counting a rank under non-fixed memory, none at "full"."""
     graph = _transformer_with_uses()
-    slow, fixed = Chain(Orthogonal(rank=rank, memory_clocks=SLOW_CLOCKS)), Chain(Orthogonal(rank=rank))
+    slow, fixed = Chain(Orthogonal(rank=rank, memory_class="slow")), Chain(Orthogonal(rank=rank))
     d = derive_for(graph, slow)
     assert {n: (r.mu, r.structure) for n, r in d.params.items()} == {
         n: (r.mu, r.structure) for n, r in derive_for(graph, fixed).params.items()}
     for counted in (slow, Chain(Kronecker(rank=rank)), Chain(Rotated(rank=rank))):
-        assert counted.transform.memory_clocks == SLOW_CLOCKS
-        with pytest.raises(ValueError, match="counts a rank R under clocks"):
+        assert counted.transform.memory_class == "slow"
+        with pytest.raises(ValueError, match="counts a rank R under slow memory"):
             parameterize(derive_for(graph, counted), counted, training=TrainingScale())
     full = Chain(Kronecker())
     parameterize(derive_for(graph, full), full, training=TrainingScale())
-    # a first-moment clock that is no power of the horizon is a non-fixed memory: the same refusal
-    growing = Chain(Orthogonal(rank=rank, memory_clocks=MemoryClocks(Mono.of(tokens=1), ONE)), "muon")
-    with pytest.raises(ValueError, match="counts a rank R under clocks"):
+    # a growing first-moment clock declared on the descriptor contradicts the fixed class wherever it is read
+    growing = Chain(Orthogonal(rank=rank), "muon", memory_clocks=MemoryClocks(Mono.of(tokens=1), ONE))
+    with pytest.raises(ValueError, match="first-moment clock D contradicts fixed memory"):
         parameterize(derive_for(graph, growing), growing, training=TrainingScale())

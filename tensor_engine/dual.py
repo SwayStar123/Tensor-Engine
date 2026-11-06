@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 from . import max_norm
 from .assumptions import Structure
-from .calculus import (FIXED_CLOCKS, Chain, Elementwise, MemoryClocks, Orthogonal, Transform, _frobenius, _linear_map,
+from .calculus import (Chain, Elementwise, MemoryClass, Orthogonal, Transform, _frobenius, _linear_map,
                        _spectral_entry, counted_rank)
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
 from .errors import DerivationError
@@ -34,7 +34,7 @@ KINDS = ("auto", "spectral", "columns", "rows", "sign")
 class Dual(Transform):
     """``kind`` "auto" is a descriptor: `resolved` gives each parameter its norm's kind, block fans, stored ``rows`` and
     ``flipped`` layout (an explicit kind must match the derived one) and, for a max of uses' norms, the ``uses``; only a
-    resolved step executes. ``rank``, ``momentum``, ``memory_clocks``: as `Orthogonal`'s (Muon's defaults). ``solve``:
+    resolved step executes. ``rank``, ``momentum``, ``memory_class``: as `Orthogonal`'s (Muon's defaults). ``solve``:
     in a max of uses' norms, solve the step by ADMM where C > 1 (`max_norm.certified`, one SVD per operator use per
     iteration) instead of rescaling the governing use's, certified to ``gap``, the relative duality gap it stops at,
     with one damping factor on the whole step where the own step damps per line (`max_norm._damping`); where C <= 1
@@ -47,7 +47,7 @@ class Dual(Transform):
     uses: tuple[ParamNorm, ...] = ()
     rank: str | Mono = "full"
     momentum: float = 0.95
-    memory_clocks: MemoryClocks = FIXED_CLOCKS
+    memory_class: MemoryClass = MemoryClass.FIXED
     solve: bool = False
     gap: float = 1e-6
     keeps_sign = True           # a scaled polar factor, unit-RMS rows or columns, or Sign(G): positive rescalings of G
@@ -58,7 +58,7 @@ class Dual(Transform):
         if self.kind not in KINDS:
             raise ValueError(f"Dual kind {self.kind!r}: one of {KINDS}")
         object.__setattr__(self, "rank", Orthogonal(rank=self.rank).rank)      # validated and normalised
-        self._orthogonal        # validated like Muon's
+        object.__setattr__(self, "memory_class", self._orthogonal.memory_class)     # validated like Muon's
 
     @property
     def name(self):
@@ -83,7 +83,7 @@ class Dual(Transform):
 
     @property
     def _orthogonal(self) -> Orthogonal:
-        return Orthogonal(rank=self.rank, momentum=self.momentum, memory_clocks=self.memory_clocks)
+        return Orthogonal(rank=self.rank, momentum=self.momentum, memory_class=self.memory_class)
 
     @property
     def damping_homogeneity(self):

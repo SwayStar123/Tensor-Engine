@@ -35,7 +35,7 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
-from .calculus import (FIXED_CLOCKS, ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Chain, Elementwise, Momentum,
+from .calculus import (ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Chain, Elementwise, MemoryClass, Momentum,
                        OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper, _checked_rank,
                        _entails_attainment, _linear_map, _rank_cap, orthogonal_saturated_branch, read_rank)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
@@ -96,8 +96,8 @@ class UnitRMS(Wrapper):
         return f"{self.inner.name}_rms"
 
     @property
-    def imposed_clocks(self):
-        return (FIXED_CLOCKS,) if self.by == "actual" else ()
+    def imposed_memory(self):
+        return (MemoryClass.FIXED,) if self.by == "actual" else ()
 
     @classmethod
     def variants(cls):
@@ -290,7 +290,7 @@ class Balanced(Transform):
     momentum: float = 0.95
     tau: float = 1e-3
     iterations: int = 11
-    memory_clocks = FIXED_CLOCKS
+    memory_class = MemoryClass.FIXED
     side: str = "in"
     executable = True
     normalises_after_filter = True
@@ -354,7 +354,7 @@ class Balanced(Transform):
         return out
 
     def vectors(self):
-        return Elementwise(memory_clocks=self.memory_clocks)
+        return Elementwise(memory_class=self.memory_class)
 
     def resolved(self, geometry):
         return dataclasses.replace(self, rank=self._read_rank(geometry))
@@ -605,8 +605,8 @@ class PostSecondMoment(Wrapper):
         return f"{self.inner.name}_{self.block.value}_moment"
 
     @property
-    def imposed_clocks(self):
-        return () if self.beta is None else (FIXED_CLOCKS,)
+    def imposed_memory(self):
+        return () if self.beta is None else (MemoryClass.FIXED,)
 
     @property
     def entrywise(self):

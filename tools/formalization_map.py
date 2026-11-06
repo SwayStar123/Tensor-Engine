@@ -191,7 +191,7 @@ ASSUMPTION_DISPOSITIONS = {
                                           "prove only their exponent arithmetic"),
     "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",
     "coupled L2 force balance": "conditional modelling assumption, not proved: gradient-coupled L2 balances the mean force at the init parameter scale, assumed independent of batch and duration (slow and hybrid memory)",
-    "beta clock kept": ("transfer convention — each beta keeps its declared clock exactly (claim sde_beta_clock); "
+    "beta clock kept": ("transfer convention — each 1 - beta moves by its declared clock (claim sde_beta_clock); "
                         "keeping that clock is not proved optimal"),
     "declared transform response": "conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived",
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",
@@ -359,8 +359,6 @@ ASSUMPTION_DISPOSITIONS = {
     "summed router update": ("conditional modelling approximation — a sign or aligned router update keeps the descent "
                              "step's exponents, the part along the output gradient as an upper bound not derived"),
     "selection fixed over a step": "conditional modelling assumption — routing boundaries can change during a finite update",
-    "state beyond the horizon": ("conditional transfer regime — a state outlasting the run is read from zero init "
-                                 "through its bias correction or partial sum (pro answer p15 Lemma 3, unverified)"),
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention",
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
@@ -452,8 +450,7 @@ ASSUMPTION_DISPOSITIONS = {
                                      "exponents are unchanged; whether it clips at the base sizes is not determined"),
     "norm ball inactive": ("derived from the exponents (the column norm shrinks along every axis, or the table is "
                            "zero); whether it clips at the base sizes is not determined"),
-    "optimizer memory clocks": ("transform declaration — each beta's clock is declared; its memory class (the gap "
-                                "order in the horizon D/B, pro answer p15 §4.1) is derived from it"),
+    "optimizer memory class": "transform declaration — the memory class (slow, hybrid or fixed) that selects the clock rules is declared, not derived",
     "orthogonal init law": ("conditional modelling assumption — the Gaussian init's limits are proved for orthogonal "
                             "init only on square layered forward passes (`init_law.stated`); Jacobians' anisotropy "
                             "follows Haar moments (`step_constants.haar_inv_width`; tested, not proved), outputs read "

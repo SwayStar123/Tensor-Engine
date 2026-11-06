@@ -13,7 +13,7 @@ import torch
 
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions, Structure
-from tensor_engine.calculus import (FIXED_CLOCKS, HYBRID_CLOCKS, ADAM, MUON, RANK_ONE_GRADIENT, Chain, Elementwise, OneUseDirection, Orthogonal,
+from tensor_engine.calculus import (ADAM, MUON, RANK_ONE_GRADIENT, Chain, Elementwise, OneUseDirection, Orthogonal,
                                     executed_transforms, transform_named, transform_rule_data, with_settings)
 from tensor_engine.claims import update_norms as update_norm_claims
 from tensor_engine.claims.update_norms import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN
@@ -100,20 +100,20 @@ def test_published_shape_normalisation_keeps_muons_rank_invariance_actual_does_n
 def test_unit_rms_settings_and_registry():
     assert transform_named("muon_rms") == UnitRMS() and "balanced" in [t.name for t in executed_transforms()]
     assert transform_named("muon_rms", gamma=0.18, momentum=0.9) == UnitRMS(Orthogonal(momentum=0.9), 0.18)
-    assert UnitRMS().vectors() == Elementwise(memory_clocks=FIXED_CLOCKS) and UnitRMS().transposed() == UnitRMS()
+    assert UnitRMS().vectors() == Elementwise(memory_class="fixed") and UnitRMS().transposed() == UnitRMS()
     assert not UnitRMS(Elementwise()).executable
-    assert UnitRMS(Elementwise(memory_clocks=FIXED_CLOCKS), by="actual").executable
-    with pytest.raises(ValueError, match="incompatible memory clocks"):
+    assert UnitRMS(Elementwise(memory_class="fixed"), by="actual").executable
+    with pytest.raises(ValueError, match="incompatible memory classes slow, fixed"):
         UnitRMS(Elementwise(), by="actual")     # the measured RMS normalises after the filter: fixed memory
     with pytest.raises(ValueError, match="by="):
         UnitRMS(by="frobenius")
 
 
-@pytest.mark.parametrize("inner,normalised", [(Elementwise(memory_clocks=HYBRID_CLOCKS), True), (Orthogonal(), False)])
+@pytest.mark.parametrize("inner,normalised", [(Elementwise(memory_class="hybrid"), True), (Orthogonal(), False)])
 def test_unit_rms_rule_data_keeps_the_inners_second_moment(inner, normalised):
     """The batch / duration rule reads the wrapped transform's running second moment (hybrid memory needs one)."""
     data = transform_rule_data(UnitRMS(inner))
-    assert data.second_moment_normalised is normalised and data.memory_clocks == transform_rule_data(inner).memory_clocks
+    assert data.second_moment_normalised is normalised and data.memory_class == transform_rule_data(inner).memory_class
     if normalised:
         assert schedule(UnitRMS(inner), TrainingScale.weak_force()).one_minus_beta2 == Mono.of(batch=1, tokens=-1)
 
@@ -336,7 +336,7 @@ def test_balanced_rank_one_coefficients_do_not_depend_on_reaching_the_sign_outer
 
 def test_balanced_settings_validation_and_sides():
     assert Balanced().transposed() == Balanced(side="out") and Balanced(side="out").transposed() == Balanced()
-    assert Balanced().vectors() == Elementwise(memory_clocks=FIXED_CLOCKS)
+    assert Balanced().vectors() == Elementwise(memory_class="fixed")
     for bad in (dict(iterations=4), dict(side="rows"), dict(rank="many"), dict(rank=Mono.of(width=-1))):
         with pytest.raises(ValueError):
             Balanced(**bad)
@@ -604,7 +604,7 @@ def test_post_moment_rules_and_settings():
         PostSecondMoment(block="factored")
     # stored transposed: the logical block, executed on the stored columns (tests/test_attained_step.py)
     assert PostSecondMoment(block="rows").transposed() == PostSecondMoment(block="rows", flipped=True)
-    assert PostSecondMoment().memory_clocks == FIXED_CLOCKS and PostSecondMoment().vectors() == Elementwise(memory_clocks=FIXED_CLOCKS)
+    assert PostSecondMoment().memory_class == "fixed" and PostSecondMoment().vectors() == Elementwise(memory_class="fixed")
     with pytest.raises(ValueError, match="incompatible memory"):
         PostSecondMoment(Elementwise())
     assert transform_named("muon_rows_moment_rms") == NORMUON.transform
@@ -728,7 +728,7 @@ def test_normuon_and_adamuon_derive_and_execute_on_the_zoo(chain):
             if p.dim() >= 2:
                 assert isinstance(group["transform"], UnitRMS) and group["transform"].inner.inner.rank == "full"
             else:
-                assert group["transform"] == Elementwise(memory_clocks=FIXED_CLOCKS)
+                assert group["transform"] == Elementwise(memory_class="fixed")
         before = {k: p.detach().clone() for k, p in model.params.items()}
         opt = EngineOptimizer(groups)
         logits, _ = model(None, inputs=_inputs(graph, shape, 4, seq))

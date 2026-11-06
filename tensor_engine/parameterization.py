@@ -77,7 +77,7 @@ class Rule:
     offset_certificate_status: CertificateStatus | None = field(default=None, kw_only=True)
     biased_drift: str | None = field(default=None, kw_only=True)
     augmented_state: str | None = field(default=None, kw_only=True)
-    memory_classes: tuple[str, str] | None = field(default=None, kw_only=True)    # (first, second) states
+    memory_class: str | None = field(default=None, kw_only=True)
     response_source: str | None = field(default=None, kw_only=True)
     gradient_coupled_l2: bool = field(default=False, kw_only=True)
     capture: Capture | None = field(default=None, kw_only=True)    # its input-capture certificate (`capture`)
@@ -169,8 +169,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
                            biased_drift=None if extra is None else extra.biased_drift,
                            augmented_state=None if extra is None else extra.augmented_state,
-                           memory_classes=None if extra is None else tuple(
-                               memory.value for memory in optimizer.memory_clocks_for(r.param, r.geometry).classes),
+                           memory_class=None if extra is None else
+                           optimizer.rule_data_for(r.param, r.geometry).memory_class.value,
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
                            role=roles[name], plain_step=plain and not coupled_l2)

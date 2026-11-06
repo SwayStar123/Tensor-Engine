@@ -3,7 +3,7 @@ import pytest
 import torch
 
 from tensor_engine import MUON, Mono, Sphere, derive_for, parameterize
-from tensor_engine.calculus import FIXED_CLOCKS, HYBRID_CLOCKS, SLOW_CLOCKS, Momentum, Orthogonal, executed_transforms, transform_rule_data
+from tensor_engine.calculus import Momentum, Orthogonal, executed_transforms, transform_rule_data
 from tensor_engine.dual import DUAL, Dual
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo import models as M
@@ -316,9 +316,9 @@ def test_grouped_heads_crossover_settles_to_the_engines_exponent():
     assert off([check], SETTLED_SIZES) == [], check
 
 
-SLOW_MOMENTUM = ([pytest.param(Orthogonal(memory_clocks=SLOW_CLOCKS, form=form), id=f"muon-{form.value}")
+SLOW_MOMENTUM = ([pytest.param(Orthogonal(memory_class="slow", form=form), id=f"muon-{form.value}")
                   for form in Momentum] +
-                 [pytest.param(Dual(kind=kind, memory_clocks=SLOW_CLOCKS), id=f"dual-{kind}")
+                 [pytest.param(Dual(kind=kind, memory_class="slow"), id=f"dual-{kind}")
                   for kind in ("spectral", "columns", "rows", "sign")])
 
 
@@ -353,21 +353,21 @@ def test_slow_muon_and_slow_dual_derive_from_their_executed_beta1():
 
 
 def test_a_slow_dual_checks_its_memory_like_muon():
-    with pytest.raises(ValueError, match="needs a running second moment"):
-        Dual(memory_clocks=HYBRID_CLOCKS)
+    with pytest.raises(ValueError, match="hybrid"):
+        Dual(memory_class="hybrid")
 
 
 @pytest.mark.parametrize("make", [lambda **k: Orthogonal(**k), lambda **k: Dual(kind="sign", **k)], ids=["muon", "dual"])
 def test_slow_memory_refuses_an_explicit_momentum(make):
     """Slow memory runs the emitted beta1, so a momentum other than the fixed default is refused, not ignored."""
-    with pytest.raises(ValueError, match="momentum applies to a fixed clock only"):
-        make(memory_clocks=SLOW_CLOCKS, momentum=0.9)
-    assert make(memory_clocks=FIXED_CLOCKS, momentum=0.9).momentum == 0.9
+    with pytest.raises(ValueError, match="momentum applies to fixed memory only"):
+        make(memory_class="slow", momentum=0.9)
+    assert make(memory_class="fixed", momentum=0.9).momentum == 0.9
 
 
 def test_engine_optimizer_refuses_a_momentum_for_slow_muon():
-    group = {"params": [torch.nn.Parameter(torch.randn(4, 6))], "transform": Orthogonal(memory_clocks=SLOW_CLOCKS),
+    group = {"params": [torch.nn.Parameter(torch.randn(4, 6))], "transform": Orthogonal(memory_class="slow"),
              "betas": (0.9, 0.99), "lr": 0.01, "eps": 1e-8}
-    with pytest.raises(ValueError, match="momentum applies to a fixed clock only"):
+    with pytest.raises(ValueError, match="momentum applies to fixed memory only"):
         EngineOptimizer([group], momentum=0.9)
-    EngineOptimizer([dict(group, transform=Orthogonal(memory_clocks=FIXED_CLOCKS))], momentum=0.9)
+    EngineOptimizer([dict(group, transform=Orthogonal(memory_class="fixed"))], momentum=0.9)

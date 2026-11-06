@@ -10,7 +10,7 @@ from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNI
                                        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANDOM_BACKWARD_INDEPENDENCE,
                                        READOUT_COHERENCE, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
                                        Structure, VANISHING_Z_DOT, declared_positions)
-from tensor_engine.calculus import (FIXED_CLOCKS, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
+from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
                                    Kronecker, Momentum, Orthogonal, Rotated)
 from tensor_engine.exponents import ONE
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
@@ -351,7 +351,7 @@ def test_execution_reads_the_transform_from_the_descriptor():
     assert update_config(LION, b, geometry["b_h1"])["transform"] == Elementwise(damped=False)
     assert update_config(ADAM, b, geometry["b_h1"])["transform"] == Elementwise()
     assert update_config(SGD, b, geometry["b_h1"])["transform"] == Identity()
-    assert update_config(MUON, b, geometry["b_h1"])["transform"] == Elementwise(memory_clocks=FIXED_CLOCKS)
+    assert update_config(MUON, b, geometry["b_h1"])["transform"] == Elementwise(memory_class="fixed")
     assert update_config(ADAFACTOR, w, geometry["W_h1"])["transform"] == ADAFACTOR.transform
     assert update_config(ADAM_MINI, w, geometry["W_h1"])["transform"] == Elementwise(moment="rows")
     with pytest.raises(ValueError, match="no torch execution"):
@@ -366,7 +366,7 @@ def test_every_transform_states_its_vector_rule():
     assert SGD.vectors == Identity() and ADAM.vectors == adam and LION.vectors == Elementwise(damped=False)
     assert ADAFACTOR.vectors == Clipped(Elementwise(power=2, moment="factored"), 1.0)
     assert ADAM_MINI.vectors == Elementwise(moment="block")
-    assert MUON.vectors == Elementwise(memory_clocks=FIXED_CLOCKS)
+    assert MUON.vectors == Elementwise(memory_class="fixed")
     assert SHAMPOO.vectors == SOAP.vectors == adam
     assert Grafted(Identity(), Kronecker()).vectors() == Identity()
     rules = parameterize(derive_for(mlp(), ADAFACTOR), ADAFACTOR)
@@ -689,5 +689,5 @@ def test_every_executed_variant_states_its_filter_and_a_grafts_is_its_directions
         assert isinstance(transform.momentum_filter(betas), Filter), transform.name
     muon = Orthogonal().momentum_filter(betas)
     assert muon != Identity().momentum_filter(betas)
-    assert Grafted(Identity(memory_clocks=FIXED_CLOCKS), Orthogonal()).momentum_filter(betas) == muon
-    assert UnitRMS(Grafted(Elementwise(memory_clocks=FIXED_CLOCKS), Orthogonal()), by="actual").momentum_filter(betas) == muon
+    assert Grafted(Identity(memory_class="fixed"), Orthogonal()).momentum_filter(betas) == muon
+    assert UnitRMS(Grafted(Elementwise(memory_class="fixed"), Orthogonal()), by="actual").momentum_filter(betas) == muon

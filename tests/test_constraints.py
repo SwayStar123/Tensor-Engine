@@ -221,7 +221,7 @@ def test_ball_rules_are_the_unconstrained_optimizers(optimizer):
         assert ball.normalises_after_filter(param, g) == optimizer.normalises_after_filter(param, g)
         assert ball.second_moment_normalised(param, g) == optimizer.second_moment_normalised(param, g)
         assert ball.below_damping_degree(param, g) == optimizer.below_damping_degree(param, g)
-        assert ball.memory_clocks_for(param, g) == optimizer.memory_clocks_for(param, g)
+        assert ball.memory_class_for(param, g) == optimizer.memory_class_for(param, g)
     assert any(r.weight_decay is not None for r in ball_rules.values())
 
 
@@ -236,7 +236,7 @@ def test_stiefel_rules_are_the_matrix_spheres(optimizer, step):
     for name, g in param_geometry(graph).items():
         param = graph.params[name]
         for rule in ("noise_powers", "normalises_after_filter", "second_moment_normalised", "below_damping_degree",
-                     "memory_clocks_for", "output_homogeneity_for", "rule_data_for"):
+                     "memory_class_for", "output_homogeneity_for", "rule_data_for"):
             assert getattr(stiefel, rule)(param, g) == getattr(sphere, rule)(param, g), (name, rule)
     assert all(r.weight_decay is None for n, r in stiefel_rules.items() if graph.params[n].is_matrix)
 

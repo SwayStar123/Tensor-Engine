@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .calculus import ADAM, FIXED_CLOCKS, MUON, Assignment, Chain, Elementwise, Manifold, Optimizer
+from .calculus import ADAM, MUON, Assignment, Chain, Elementwise, Manifold, Optimizer
 from .param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out, has_group_dims, is_matrix, is_vector
 from .update_norms import Balanced, UnitRMS
 from .parameterization import Gauge, MultiplierFree, UnitInit
@@ -31,7 +31,7 @@ ROW_SPHERE_RAW = Manifold(per="row", step="raw")      # every row on its sphere,
 
 # HyperP (ArchScale): vectors and embeddings Adam, hidden matrices MuonH, head AdamH
 # (`docs/papers/hyperp.md:9,40-51`); fan growth is the engine's structural interpretation.
-_FIXED_ADAM = Chain(Elementwise(memory_clocks=FIXED_CLOCKS), "fixed_adam")
+_FIXED_ADAM = Chain(Elementwise(memory_class="fixed"), "fixed_adam")
 
 HYPERP = Assignment([(is_vector, _FIXED_ADAM, None), (fixed_fan_in, ADAM, None), (both_fans_grow, MUON, SPHERE),
                      (is_matrix, ADAM, SPHERE)], "hyperp")

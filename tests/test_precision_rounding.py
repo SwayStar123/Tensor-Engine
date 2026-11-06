@@ -10,7 +10,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Mono, derive
-from tensor_engine.calculus import FIXED_CLOCKS, HYBRID_CLOCKS, SLOW_CLOCKS, Elementwise, Identity, executed_transforms
+from tensor_engine.calculus import Elementwise, Identity, executed_transforms
 from tensor_engine.claims import SDE_STEP_DIFFUSION
 from tensor_engine.formats import BF16, FP16, Format
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -140,17 +140,17 @@ B, D = Mono.of(batch=1), Mono.of(tokens=1)
     # heavy ball: lr = 2B - 3D/2 (absorbing the gain), noise_b = -B/2, lifetime 1/(1 - beta1) = D/B: (B - D)/2
     (Identity(), WEAK, (B - D) / 2),
     # bias-corrected EMA, slow or hybrid: lr = (B - D)/2, response -b + noise_b = 0, lifetime 1
-    (Elementwise(), WEAK, (B - D) / 2), (Elementwise(memory_clocks=HYBRID_CLOCKS), WEAK, (B - D) / 2),
+    (Elementwise(), WEAK, (B - D) / 2), (Elementwise(memory_class="hybrid"), WEAK, (B - D) / 2),
     # centred fixed response of degree 0: Gamma = 0, so lr = (B - D)/2
-    (Elementwise(memory_clocks=FIXED_CLOCKS), CENTRED, (B - D) / 2),
-    (Elementwise(power=1, damped=False, memory_clocks=FIXED_CLOCKS), CENTRED, (B - D) / 2)])
+    (Elementwise(memory_class="fixed"), CENTRED, (B - D) / 2),
+    (Elementwise(power=1, damped=False, memory_class="fixed"), CENTRED, (B - D) / 2)])
 def test_step_diffusion_hand_derived(transform, scale, diffusion):
     """Weak force (A ~ D^-1/2, sigma fixed): a = -D/2, b = noise_b = -B/2, h = B - D."""
     s = schedule(transform, scale)
     assert s.step_diffusion == diffusion and STEP_DIFFUSION_RESPONSE in s.assumes
 
 
-@pytest.mark.parametrize("transform", [Identity(), Elementwise(), Elementwise(memory_clocks=HYBRID_CLOCKS)], ids=str)
+@pytest.mark.parametrize("transform", [Identity(), Elementwise(), Elementwise(memory_class="hybrid")], ids=str)
 def test_accumulated_batch_diffusion_is_iso_horizon(transform):
     """With lr absorbing the filter's gain (heavy ball 1/(1 - beta1)) and the step's noise carried by the same gain,
     the accumulated batch diffusion T diffusion^2 is O(1) in batch and duration."""
@@ -160,7 +160,7 @@ def test_accumulated_batch_diffusion_is_iso_horizon(transform):
 
 def test_slow_sign_step_diffusion_is_undetermined():
     """A degree-0 (sign) update of a slow first moment is not linear in it: no susceptibility is derived."""
-    s = schedule(Elementwise(power=1, damped=False, memory_clocks=SLOW_CLOCKS), WEAK)
+    s = schedule(Elementwise(power=1, damped=False, memory_class="slow"), WEAK)
     assert isinstance(s.lr, Mono) and isinstance(s.step_diffusion, Undetermined)
     assert "not linear" in s.step_diffusion.reason and STEP_DIFFUSION_RESPONSE not in s.assumes
 

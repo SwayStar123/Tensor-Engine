@@ -6,7 +6,7 @@ import pytest
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, LION, MARS, MUON, NORMUON,
                            Elementwise, Mono, Orthogonal, TrainingScale, Undetermined, derive_for, parameterize)
-from tensor_engine.calculus import FIXED_CLOCKS, SLOW_CLOCKS, Chain, Grafted, Kronecker, transform_rule_data, with_settings
+from tensor_engine.calculus import Chain, Grafted, Kronecker, MemoryClass, transform_rule_data, with_settings
 from tensor_engine.dual import Dual
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.relative import Relative
@@ -182,7 +182,7 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
     bst = {"batch": Fraction(2, 3), "tokens": Fraction(1)}   # the paper's BS ~ T^2/3
     paper = ref.SCG_BATCH["one_minus_beta1"]
     assert paper.at(bst) == 0                                  # alpha constant at the BST point (main:365)
-    slow = schedule(Elementwise(damped=False, memory_clocks=SLOW_CLOCKS), SCALE)
+    slow = schedule(Elementwise(damped=False, memory_class="slow"), SCALE)
     slow_sign = _scg_engine(slow)
     assert slow_sign["one_minus_beta1"].at(bst) == -slow.steps.at(bst) != paper.at(bst)   # the slow clock, 1 / steps
     _compare("SCG_BATCH", slow_sign)
@@ -196,13 +196,13 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
         assert isinstance(fixed["fw_stepsize"], Undetermined)
         assert "fixed-beta stationary response" in fixed["fw_stepsize"].reason   # the cause: A10
         _compare("SCG_BATCH_FIXED_MEMORY", fixed, "SCG_BATCH")
-    assert all(transform_rule_data(optimizer.transform).memory_clocks == FIXED_CLOCKS for optimizer in (LION, MUON))
+    assert all(transform_rule_data(optimizer.transform).memory_class is MemoryClass.FIXED for optimizer in (LION, MUON))
     assert lion["one_minus_beta1"] == muon["one_minus_beta1"]
     assert lion["one_minus_beta1"].at(bst) == paper.at(bst)    # fixed memory meets the paper on the BST line
     for off in ({"batch": Fraction(1), "tokens": Fraction(0)}, {"batch": Fraction(0), "tokens": Fraction(1)}):
         assert lion["one_minus_beta1"].at(off) != paper.at(off)    # and off it, in two directions
 
-    for transform in (Orthogonal(memory_clocks=SLOW_CLOCKS), Dual(kind="spectral", memory_clocks=SLOW_CLOCKS)):
+    for transform in (Orthogonal(memory_class="slow"), Dual(kind="spectral", memory_class="slow")):
         slow_muon = _scg_engine(schedule(transform_rule_data(transform), SCALE))
         assert slow_muon == slow_sign                 # the executed beta1 filter is accepted: derived like sign's
         _compare("SCG_BATCH", slow_muon)

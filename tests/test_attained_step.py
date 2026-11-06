@@ -10,7 +10,7 @@ import tensor_engine
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAMUON, DUAL, LION, MUON, NORMUON, SGD, SHAMPOO, SOAP, Sphere, derive_for
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, ExactRank, Stated
-from tensor_engine.calculus import (FIXED_CLOCKS, ADAM, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, _TRANSFORMS, Chain,
+from tensor_engine.calculus import (ADAM, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, _TRANSFORMS, Chain,
                                     Elementwise, Grafted, Identity, Kronecker, Optimizer, Orthogonal, Rotated, Wrapper,
                                     executed_transforms, uncertified_capture, with_settings)
 from tensor_engine.capture import ROW_SPACE_SHARE, Outcome
@@ -30,7 +30,7 @@ SHIPPED = tuple(v for v in (getattr(tensor_engine, name) for name in tensor_engi
 VARIANTS = executed_transforms()
 BETAS = (0.9, 0.99)
 BLOCKS = ("entry", "rows", "columns")
-FIXED_ADAM = Elementwise(memory_clocks=FIXED_CLOCKS)
+FIXED_ADAM = Elementwise(memory_class="fixed")
 ROWS_MOMENT = Chain(PostSecondMoment(Orthogonal(), "rows"), "rows_moment")     # over a full-rank Newton-Schulz step
 
 
@@ -190,12 +190,12 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
     for optimizer in (LION, Sphere(LION)):
         assert _attained(small, optimizer) == every, optimizer.name     # a sign argument may cancel to zero
     # grafts the rules accept: both parts damp alike, or one part is undamped
-    for graft, attained in ((Grafted(FIXED_ADAM, Elementwise(moment="rows", memory_clocks=FIXED_CLOCKS)), every),
-                            (Grafted(FIXED_ADAM, Rotated(rank="one", spread=1, memory_clocks=FIXED_CLOCKS)), every),
+    for graft, attained in ((Grafted(FIXED_ADAM, Elementwise(moment="rows", memory_class="fixed")), every),
+                            (Grafted(FIXED_ADAM, Rotated(rank="one", spread=1, memory_class="fixed")), every),
                             (Grafted(FIXED_ADAM, Elementwise(damped=False)), every),
                             (Grafted(Orthogonal(), Orthogonal(rank="one")), every),
-                            (Grafted(Orthogonal(), Identity(memory_clocks=FIXED_CLOCKS)), every),
-                            (Grafted(Identity(memory_clocks=FIXED_CLOCKS), Orthogonal()), set())):
+                            (Grafted(Orthogonal(), Identity(memory_class="fixed")), every),
+                            (Grafted(Identity(memory_class="fixed"), Orthogonal()), set())):
         for optimizer in (Chain(graft), Chain(UnitRMS(graft, by="actual"), "rms")):
             assert _attained(small, optimizer) == attained, optimizer.name
     columns = Grafted(Orthogonal(), Dual(kind="columns"))
@@ -320,7 +320,7 @@ def _forwarding(inner):
     """Steps that forward an inner Newton-Schulz step's unit rows: the scalar wrappers (`Wrapper.scalar_multiple`) and
     grafts onto it, by a norm with fixed rows or by SGD's (whose norm moves with the gradient: not declared)."""
     return (UnitRMS(inner), UnitRMS(inner, by="actual"), Clipped(inner), Relative(inner), Corrected(inner),
-            Grafted(inner, inner), Grafted(Identity(memory_clocks=FIXED_CLOCKS), inner))
+            Grafted(inner, inner), Grafted(Identity(memory_class="fixed"), inner))
 
 
 def _check_forwarded_unit_rows():
@@ -364,9 +364,9 @@ WRAPPED = [UnitRMS(Orthogonal()), UnitRMS(FIXED_ADAM, by="actual"), Clipped(Orth
            Relative(Orthogonal()), Relative(Orthogonal(), normalised=False), Relative(FIXED_ADAM),
            Corrected(Orthogonal()), Corrected(), AdEMAMix()]
 ROW_SPACE_CASES = [*VARIANTS, *WRAPPED, SignOrthogonal(), *(Dual(kind=k) for k in ("spectral", "rows", "columns", "sign")),
-                   NORMUON_STEP, ADAMUON_STEP, Grafted(Identity(memory_clocks=FIXED_CLOCKS), Orthogonal()),
+                   NORMUON_STEP, ADAMUON_STEP, Grafted(Identity(memory_class="fixed"), Orthogonal()),
                    Grafted(Orthogonal(), Elementwise(damped=False)), Grafted(Orthogonal(), Dual(kind="columns")),
-                   Grafted(FIXED_ADAM, Identity(memory_clocks=FIXED_CLOCKS))]
+                   Grafted(FIXED_ADAM, Identity(memory_class="fixed"))]
 # declared False although the executed rows keep the filtered gradient's row space (conservative, not exact)
 CONSERVATIVE = {"adam_mini_rows": "a per-row second moment is a left diagonal map, but `Elementwise.transposed` swaps "
                                   "its moment to columns, so the stored instance could not declare it (Adam-mini "
@@ -472,7 +472,7 @@ def test_a_graft_states_one_capture_its_directions():
     sign_norm = Grafted(SignOrthogonal(), Orthogonal())
     assert ORTHOGONAL_INPUT_CAPTURE in sign_norm.assumes and UNCERTIFIED_INPUT_CAPTURE not in sign_norm.assumes
     assert sign_norm.needs_attained_step()
-    onto_sgd = Grafted(Orthogonal(), Identity(memory_clocks=FIXED_CLOCKS))
+    onto_sgd = Grafted(Orthogonal(), Identity(memory_class="fixed"))
     assert UNCERTIFIED_INPUT_CAPTURE in onto_sgd.assumes and ORTHOGONAL_INPUT_CAPTURE not in onto_sgd.assumes
     assert onto_sgd.keeps_row_space
 

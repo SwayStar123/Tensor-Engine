@@ -8,7 +8,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Mono, sde
-from tensor_engine.calculus import FIXED_CLOCKS, HYBRID_CLOCKS, Elementwise, Identity, TransformRuleData
+from tensor_engine.calculus import Elementwise, Identity, MemoryClass, TransformRuleData
 from tensor_engine.claims import (SDE_FILTER_PARTIAL_SUM, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
                                   SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                                   SDE_MOMENT_CANDIDATE, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
@@ -54,8 +54,8 @@ FIXED_OUTPUTS = ("lr", "eps", "weight_decay", "weight_decay_decoupled",
 
 
 def _fixed_data():
-    transform = Elementwise(memory_clocks=FIXED_CLOCKS)
-    return TransformRuleData(transform, FIXED_CLOCKS, (1, 0), (1, 1), True, 1, True)
+    transform = Elementwise(memory_class="fixed")
+    return TransformRuleData(transform, MemoryClass.FIXED, (1, 0), (1, 1), True, 1, True)
 
 
 def _assert_fixed_outputs(actual, expected):
@@ -147,18 +147,9 @@ def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta
     assert stated(Elementwise())                                     # slow: both clocks scale, betas not declared equal
     assert stated(Elementwise(), betas=(0.9, 0.95))
     assert not stated(Elementwise(), betas=(0.9, 0.9))               # proved: adam_direction_bound (c)
-    assert stated(Elementwise(memory_clocks=HYBRID_CLOCKS), betas=(0.9, 0.9))   # b1 fixed, b2 moving: a spike after zeros
-    assert not stated(Elementwise(memory_clocks=FIXED_CLOCKS), betas=(0.9, 0.95))   # b2 fixed: no moving second moment
+    assert stated(Elementwise(memory_class="hybrid"), betas=(0.9, 0.9))   # b1 fixed, b2 moving: a spike after zeros
+    assert not stated(Elementwise(memory_class="fixed"), betas=(0.9, 0.95))   # b2 fixed: no moving second moment
     assert stated(clocked(-2, -1), betas=(0.9, 0.9))                 # equal base betas, different clocks
     assert not stated(clocked(-2, -2), betas=(0.9, 0.9))             # equal clocks and base betas
     assert not stated(Elementwise(damped=False))                     # no second moment
     assert not stated(Identity())                                    # no normalising second moment
-
-
-def test_beta_clocks_come_from_the_claim(monkeypatch):
-    from tensor_engine.claims import SDE_BETA_CLOCK
-    scale = TrainingScale.weak_force()
-    horizon = B - D
-    assert schedule(Elementwise(), scale).one_minus_beta1 == horizon
-    patch_claim(monkeypatch, sde, "SDE_BETA_CLOCK", _with_terms(SDE_BETA_CLOCK, ((("clock", F(2)),),)))
-    assert schedule(Elementwise(), scale).one_minus_beta1 == horizon * 2

@@ -47,9 +47,9 @@ from experiments.fuzz.optimum import (BOOT, FAMILY, LEVEL, SD_INFLATION, Slope, 
 from experiments.fuzz.quadratic import (Condition, Measure, Quadratic, engine_exponent, losses, measured, path,
                                         path_exponent, render, rule_value, variable)
 from tensor_engine import SGD, Mono
-from tensor_engine.calculus import SLOW_CLOCKS, Chain, Elementwise
+from tensor_engine.calculus import Chain, Elementwise
 
-CHAIN = Chain(Elementwise(damped=False, memory_clocks=SLOW_CLOCKS))
+CHAIN = Chain(Elementwise(damped=False, memory_class="slow"))
 QUANTITY = "one_minus_betas"            # SCG's one alpha: both of Lion's betas
 NULL_QUANTITY = "one_minus_beta1"       # heavy ball's one beta
 FAMILIES = {"force": Quadratic(), "fixed": Quadratic(scaling="fixed")}
