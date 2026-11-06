@@ -1,4 +1,11 @@
 # Done
+- **The TP limit as the reference (task 81, 2026-11-06).** `tp.reference.limit_reference` checks a derivation's
+  exponents per row against the limit and lists what is out of reach; swept over the zoo, the corpus and 40 fuzz graphs
+  (`results/tp_reference/REPORT.md`). Fixed from it: feature_reduce's limit and per-dim LLN / CLT sums, W(Wᵀc)
+  coherence, untrained parameters held at init (dead normalised top-1 routers, softmax-cancelled key biases), onset's
+  step forward (zero-init parameters at zero), per-row norm eps crossovers held by the limit, built parts stopping at
+  fixed-size tensors, the rank-regime and RoPE / regroup / no-rule refusals; open rows (nondegeneracy, bound,
+  crossover) are listed, never agreement.
 - **Generality audit 2 (task 88, 2026-11-06).** Eight areas audited for what is hardcoded, narrower than its theory
   or resting on an avoidable assumption; ranked in `research/generality_audit.md`, with strict xfails
   (`tests/test_generality_audit_*.py`) for every reproducible rank 1–2 item.

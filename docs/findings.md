@@ -166,7 +166,7 @@ Four-step attention and MLP residual changes of the pre-norm transformer (Adam) 
 predicts. The earlier negative slopes were a TP particle artifact (`Trace.fill`) plus the layer average's position
 factor ([log](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)).
 The 2026-10-05 frontier-replica table is stale. The trace fix of 2026-10-08 and engine-scale Adam ε add K3 TP-smaller
-rows: a fixed norm ε the limit resolves and the engine assumed away (now reported per op), plus 14 first-step Adam-ε
+rows: a fixed norm ε the limit resolves and the engine assumed away (now a per-row crossover, held at its derived scale by the reference limit), plus 14 first-step Adam-ε
 rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)).
 Step-0 forward rows are judged against the init-time forward (`onset.init_forward`: zero-init parameters, untrained ones included, at zero); "bound" rows remain only where its zeta limit refuses ([log](findings_log.md#2026-11-06--step-0-forward-rows-are-judged-against-the-init-time-forward)).
 A scalar gate's training-built common part is nonzero but below the limit's 32-particle floor (0.04 sd at width 16; resolved at 1024): stated per parameter, such rows are open "nondegeneracy" rows; the q/k-norm gains' mean is open ([log](findings_log.md#2026-11-06--a-gates-training-built-common-part-is-real-but-below-the-limits-particle-floor-f3)).
@@ -487,9 +487,16 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Onset read every step at the grown forward; a zero-init parameter is zero at step 1](findings_log.md#2026-11-06--onset-read-every-step-at-the-grown-forward-a-zero-init-parameter-is-zero-at-step-1)
-- [A sum over a growing dim conditions on fixed-size sources: W (Wᵀ c) is coherent](findings_log.md#2026-11-06--a-sum-over-a-growing-dim-conditions-on-fixed-size-sources-w-wᵀ-c-is-coherent)
+- [Step-0 forward rows are judged against the init-time forward](findings_log.md#2026-11-06--step-0-forward-rows-are-judged-against-the-init-time-forward)
 - [A norm's eps crossover is carried per row; a change built through a fixed-size update is not built](findings_log.md#2026-11-06--a-norms-eps-crossover-is-carried-per-row-a-change-built-through-a-fixed-size-update-is-not-built)
+- [Onset read every step at the grown forward; a zero-init parameter is zero at step 1](findings_log.md#2026-11-06--onset-read-every-step-at-the-grown-forward-a-zero-init-parameter-is-zero-at-step-1)
+- [The engine's init forward is an upper bound downstream of an exact zero or a grown size](findings_log.md#2026-11-06--the-engines-init-forward-is-an-upper-bound-downstream-of-an-exact-zero-or-a-grown-size)
+- [A sum over a growing dim conditions on fixed-size sources: W (Wᵀ c) is coherent](findings_log.md#2026-11-06--a-sum-over-a-growing-dim-conditions-on-fixed-size-sources-w-wᵀ-c-is-coherent)
+- [Hyper-connections under Muon (F11): an init copy deviation the transient orders read as trained](findings_log.md#2026-11-06--hyper-connections-under-muon-f11-an-init-copy-deviation-the-transient-orders-read-as-trained)
+- [A gate's training-built common part is real but below the limit's particle floor (F3)](findings_log.md#2026-11-06--a-gates-training-built-common-part-is-real-but-below-the-limits-particle-floor-f3)
+- [Normalised top-1 routing gives the router no gradient; the zoo's top-k MoE had a dead router](findings_log.md#2026-11-06--normalised-top-1-routing-gives-the-router-no-gradient-the-zoos-top-k-moe-had-a-dead-router)
+- [A feature reduction's coherence is per summed dim; the engine reads it for all of them](findings_log.md#2026-11-06--a-feature-reductions-coherence-is-per-summed-dim-the-engine-reads-it-for-all-of-them)
+- [Onset's step-1 attention-score change: a layer-0 deficit no derived condition isolates](findings_log.md#2026-11-06--onsets-step-1-attention-score-change-a-layer-0-deficit-no-derived-condition-isolates)
 - [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)
 - [Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed](findings_log.md#2026-11-06--under-held-selections-far-seed-trimming-cuts-nothing-it-and-the-full-mean-tier-are-removed)

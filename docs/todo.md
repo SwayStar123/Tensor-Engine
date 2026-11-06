@@ -18,7 +18,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   refuse real models. → `research/theory_fuzzer.md` "Bug-fix task"
   - engine bugs A2, A3, A4 / B1, A6, A12; the slow-memory K^0 case; positivity refusals; the B^((d+1)/2) case;
   - missing preconditions A1, A5, A7, A8, A9, A13 (+ C1 / C2), an active clip on SGD;
-  - then validator V2–V5 and fuzzer calibration (band 0.23 not re-measured).
+  - then validator V2 (V3, V5 fixed and V4 open in task 81) and fuzzer calibration (band 0.23 not re-measured).
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;
@@ -37,9 +37,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Optimizer-calculus upgrade (p9 / p15).** Per-state grades, the accumulated-covariance exponent, β-clock transfer,
   fixed-β certificates, a monotone orthogonaliser, typed claims; it would derive rules the engine refuses today.
   → `research/optimizer_calculus.md` "The upgrade"; SCG items → `research/scg_batch.md` "Open (todo, 2026-11-05)"
-- **The TP limit as the reference.** Cross-check every local exponent rule against the `tp/` program on the fuzzer's
-  graphs; where they disagree the program wins and the rule gets a precondition; nondegeneracy to certified
-  quadrature. → `research/tp_calculator.md`
+- **The TP limit as the reference: leftovers.** The reference and the sweep are done (task 81); open: step-1
+  transients, uncertified nondegeneracy means, unheld crossovers, out-of-reach ops. → `research/tp_calculator.md`
+  "The limit as the reference"
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (now 47 / 16); rule closures, one HiGHS model, fewer
   re-sweeps. → `research/engine_speed.md`
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage

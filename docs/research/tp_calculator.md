@@ -3,6 +3,26 @@
 The calculator is `tensor_engine/tp/` (with `provenance.py`); the done parts are in `docs/done.md`. Statements worth
 proving in Lean are in `docs/formalization.md` "Tensor Programs limit calculator (wave 2, T12)".
 
+## The limit as the reference (task 81)
+`tp.reference.limit_reference` compares a derivation with the limit per row (kinds: real, open = nondegeneracy / bound /
+crossover, onset, noise, unresolved, convention) and lists what is out of reach; `experiments/tp_reference.py` sweeps
+the zoo, the corpus and the fuzz graphs (`results/tp_reference/REPORT.md`). Open:
+- step-1 transients: onset over-predicts a key-query product's step-1 change in layer 0 only (F8 / fuzz V4); transient
+  orders need step-k copy deviations and propagation shares (F11, gate / router step-1 `delta` rows);
+- nondegeneracy rows (F3, q/k-norm gains): the stated training-built means are not certified (a joint law through
+  softmax, norm and sigmoid; no low-dimensional quadrature);
+- hf_gemma's init `logits` (engine r^0, TP r^-1/2);
+- the limit's eps regime is `program.symmetry`'s rtol, not `REACH`; unheld below-crossovers (l2 norms, normalised
+  residual, depth_read, rank readings) stay "crossover", with no derived prediction past them;
+- out of reach: buffer RoPE (no module at virtual size), `score_bias`, feature `concat`, `unfold`, inputs with a growing
+  dim, rank "auto" on traced graphs (no base uses: every corpus graph under Muon), dead branches (refused, not pruned);
+- `Layout.linked` is graph-wide by dim name, sliced reshapes unlinked; compare-internal ValueErrors are triaged as limit
+  refusals; SIGALRM cannot stop native ops (two sweep workers hung past the cap);
+- engine follow-ups the sweep exposed: a feature reduction's coherence per summed dim (one flag reads a copied centred
+  sum LLN over all dims: an upper bound); constant output at extent 1 for softmax / norms (generalising the route's
+  untrained-ray refusal); rules that read an absent zero-init parameter as nothing (an untrained one keeps a stand-in
+  update variable).
+
 ## Rank regime
 Every `rank="auto"` reads r = min(R_base, b_in, b_out) at the base counts (`calculus.read_rank`, task 64, `done.md`
 "One `rank="auto"` rule"); defaults are "full". Parts (c), (d) and the TP check against `Structure.FLAT` are done
@@ -130,8 +150,6 @@ limit's per-step cost is constant. Open:
   one-row family. Open: agreements are untested (a residue at the engine's order over a smaller true term); the level
   at a multi-row family's per-row quantile ALPHA / m; a distribution-free bound (Student's law is assumed); re-run the
   tied transformers' `unembed` step-2 rows (`STALE_NOISE`, 48 replicas of 7-minute runs);
-- **`compare`'s `Row.floor`** never reaches parameter-gradient rows: their sums are keyed `<param>__<layer>`, matched
-  against the row name without the layer suffix;
 - **Frontier replicas:** run at P >= 64, V >= 8 and two or more training steps after deriving a fill-to-error bound;
   re-measure the DeepSeek replicas;
 - **SGD tail.** SGD sized by the largest gradient of the run is done (`ParamResult.grad_peak`, stated `SGD_PEAK`);
