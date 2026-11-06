@@ -65,7 +65,8 @@ theorem hyperUpdate_line_deriv (σ : ℝ) (M : (Fin n → Fin d → ℝ) → Fin
       (σ * ((c' (x + t • Δ) Δ) k * β (x + t • Δ) r +
         c (x + t • Δ) k * (β' (x + t • Δ) Δ) r)) t := by
     exact ((hasDerivAt_pi.mp hcl k).mul (hasDerivAt_pi.mp hβl r)).const_mul σ
-  convert hsum.add hwrite using 1 <;> simp [Finset.sum_add_distrib, add_assoc, add_left_comm, add_comm]
+  convert hsum.add hwrite using 1
+  all_goals simp [Finset.sum_add_distrib, add_assoc, add_left_comm, add_comm]
 
 /-- p18 Lemma 1 for the executed block: with `C¹` mixing, write and branch, the block's change over a
 segment is the integrated transport-plus-write map plus the integrated mixer feedback, both applied to
@@ -82,6 +83,83 @@ theorem hyperUpdate_secant (σ : ℝ) (M : (Fin n → Fin d → ℝ) → Fin n �
       Ops.hyperUpdate σ (x + Δ) (M (x + Δ)) (c (x + Δ)) (β (x + Δ)) -
           Ops.hyperUpdate σ x (M x) (c x) (β x) =
         secantOperator P Δ + secantOperator Q Δ := by
-  sorry
+  let line : ℝ → (Fin n → Fin d → ℝ) := fun t => x + t • Δ
+  let P : ℝ → (Fin n → Fin d → ℝ) →L[ℝ] (Fin n → Fin d → ℝ) := fun t =>
+    LinearMap.toContinuousLinearMap
+      { toFun := fun U => transportPart σ (M (line t)) (c (line t)) (fderiv ℝ c (line t) U)
+          (β (line t)) (fderiv ℝ β (line t) U) U
+        map_add' := by
+          intro U V
+          ext k r
+          simp [transportPart, Finset.sum_add_distrib, mul_add, add_mul]
+          ring
+        map_smul' := by
+          intro a U
+          ext k r
+          simp [transportPart, Finset.mul_sum, mul_assoc, mul_add, mul_comm, mul_left_comm] }
+  let Q : ℝ → (Fin n → Fin d → ℝ) →L[ℝ] (Fin n → Fin d → ℝ) := fun t =>
+    LinearMap.toContinuousLinearMap
+      { toFun := fun U => feedbackPart (fderiv ℝ M (line t) U) (line t)
+        map_add' := by
+          intro U V
+          ext k r
+          simp [feedbackPart, Finset.sum_add_distrib, add_mul]
+        map_smul' := by
+          intro a U
+          ext k r
+          simp [feedbackPart, Finset.mul_sum, mul_assoc] }
+  have hline : Continuous line := by
+    exact continuous_const.add (continuous_id.smul continuous_const)
+  have hM' : Continuous (fun t => fderiv ℝ M (line t)) :=
+    (hM.continuous_fderiv one_ne_zero).comp hline
+  have hc' : Continuous (fun t => fderiv ℝ c (line t)) :=
+    (hc.continuous_fderiv one_ne_zero).comp hline
+  have hβ' : Continuous (fun t => fderiv ℝ β (line t)) :=
+    (hβ.continuous_fderiv one_ne_zero).comp hline
+  have hP : Continuous P := by
+    rw [continuous_clm_apply]
+    intro U
+    apply continuous_pi
+    intro k
+    apply continuous_pi
+    intro r
+    simp only [P, LinearMap.coe_toContinuousLinearMap']
+    apply Continuous.add
+    · apply continuous_finsetSum
+      intro j _
+      exact ((continuous_apply k).comp ((continuous_apply j).comp
+        (hM.continuous.comp hline))).mul continuous_const
+    · apply continuous_const.mul
+      apply Continuous.add
+      · exact ((continuous_apply k).comp (hc'.clm_apply continuous_const)).mul
+          ((continuous_apply r).comp (hβ.continuous.comp hline))
+      · exact ((continuous_apply k).comp (hc.continuous.comp hline)).mul
+          ((continuous_apply r).comp (hβ'.clm_apply continuous_const))
+  have hQ : Continuous Q := by
+    rw [continuous_clm_apply]
+    intro U
+    apply continuous_pi
+    intro k
+    apply continuous_pi
+    intro r
+    simp only [Q, LinearMap.coe_toContinuousLinearMap']
+    change Continuous (fun a => ∑ j, (fderiv ℝ M (line a) U) j k * line a j r)
+    apply continuous_finsetSum
+    intro j _
+    exact ((continuous_apply k).comp ((continuous_apply j).comp
+      (hM'.clm_apply continuous_const))).mul
+      ((continuous_apply r).comp ((continuous_apply j).comp hline))
+  refine ⟨P, Q, hP, hQ, ?_, ?_, ?_⟩
+  · intro t U
+    rfl
+  · intro t U
+    rfl
+  · apply exact_secant_recurrence
+      (F := fun X => Ops.hyperUpdate σ X (M X) (c X) (β X)) x Δ P Q hP hQ
+    intro t
+    simpa [P, Q, line] using hyperUpdate_line_deriv σ M c β (fderiv ℝ M) (fderiv ℝ c)
+      (fderiv ℝ β) (fun X => (hM.differentiable one_ne_zero X).hasFDerivAt)
+      (fun X => (hc.differentiable one_ne_zero X).hasFDerivAt)
+      (fun X => (hβ.differentiable one_ne_zero X).hasFDerivAt) x Δ t
 
 end TensorEngine.HyperFeedback
