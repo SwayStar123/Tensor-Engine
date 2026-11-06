@@ -91,9 +91,11 @@ source-axis offset, interpolation, normalization, or exact-zero paths. Open (tod
 the query side on correlated operands; W_q's RMS is low, W_v's falls with T and W_k's is high (1.21); T = 16's W_v and
 W_q within-sequence kernels are 15% and 20% off the 10% budget; W_q's, W_k's and W_v's between-sequence parts at a
 skewed law or i.i.d. targets, predicted zero, are 0.46-1.46% of the kernel where pinned as not consistent with zero; the
-key slot's gradient (at T = 4 the executed key-slot mean square lies between the shipped 0.81 and the Gaussian-key
-reading's 1.15, nearer the latter; the slot rule's 5-8% effect on W_k's RMS is unresolved at 10,000 seeds). The 10% / 20%
-budgets these are checked against are unverified: the score-row law's error has no derived bound. (findings log
+key slot's gradient (midway between the shipped 0.81 and the Gaussian-key 1.15 (z -0.9): the zero-slot rule is not
+confirmed at T = 4; its effect on W_k's RMS unresolved); the mask's effect on W_v's step coherence and on W_q's RMS over
+eight windowed keys, and the query gradient's cross-row correlation on unmasked keys, are unresolved (each rule states
+so where it fires). The 10% / 20% budgets these are checked against are unverified: the score-row law's error has no
+derived bound. (findings log
 2026-10-15, 10-29, 10-31, 11-02, 11-03, 11-04, 11-06 attention-mask entries).
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
@@ -482,7 +484,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Attention-mask nulls: a likelihood-ratio detector powers 218 of 230; 12 stay unresolved and stated](findings_log.md#2026-11-06--attention-mask-nulls-a-likelihood-ratio-detector-powers-218-of-230-12-stay-unresolved-and-stated)
+- [Attention-mask nulls: 212 of 230 powered, 12 unresolved and stated by their rules, none contradicted](findings_log.md#2026-11-06--attention-mask-nulls-212-of-230-powered-12-unresolved-and-stated-by-their-rules-none-contradicted)
 - [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)
 - [Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed](findings_log.md#2026-11-06--under-held-selections-far-seed-trimming-cuts-nothing-it-and-the-full-mean-tier-are-removed)

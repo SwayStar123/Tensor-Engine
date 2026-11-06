@@ -21,27 +21,32 @@ groups (`_jackknife`). A check is z = (statistic - its limit) / sd against `Z`:
             and must not be inside its budget by Z sd, so a fix fails; a zero part is pinned by its entries (linear
             statistics: its jackknifed norm is not normal-tailed near zero), max |t_i - c_i| / (sqrt(2) sd_i) <= the
             Bonferroni limit of its m entries. Every pin must key a check.
-  nulls     a wrong prediction must fail the check the shipped rule passes, or the execution must be nearer the shipped
-            prediction than the mutant's (`_nearer`: the two point predictions' likelihood ratio, a paired statistic whose
-            noise is the executed statistic's only); each null's calibration z - limit, the larger of the two, must be
-            >= norm.ppf(POWER) sqrt(2) (predictive power POWER on an independent block). An unresolved null (`UNRESOLVED`:
-            the rule's effect on the statistic within the score-row law's error) must stay powerless on both blocks and
-            its case must state that law; none is skipped.
-`python -m tests.test_attention_mask_signals` prints every pin and unresolved null from `CALIBRATION_SEEDS`; the dicts
+  nulls     a wrong prediction must fail the check the shipped rule passes, or the execution must lie on the shipped
+            prediction's side of the midpoint between it and the mutant's (`_nearer`: the signed distance, noise the
+            executed statistic's only), counted only where half their gap exceeds the shipped's measured residual (else
+            its sign is the model error's). Calibration classes each null (`_calibration`): resolved at z - limit >=
+            `LINE` = norm.ppf(POWER) sqrt(2) (predictive power POWER on an independent block), else contradicted
+            (`CONTRADICTED`, pinned), unresolved (`UNRESOLVED`) or equal to the shipped prediction (`EQUAL`); an
+            unresolved or contradicted null's rule must state so where it fires. None is skipped.
+`python -m tests.test_attention_mask_signals` prints every pin and null class from `CALIBRATION_SEEDS`; the dicts
 below are its output.
 
 False failures on a fresh block (normal tails; findings 2026-11-03), with the 40 zero parts kept checked exact zeros
 (1.0e-7 each, 4.0e-6 together). Per pin, unconditionally (any mean; pin and statistic two independent estimates): 2.0e-7
 per d or r, 1.0e-7 per zero part. With the calibration values as the means: 2 sf(Z sqrt 2) = 1.9e-13 per d or r band,
 < 1e-14 per zero part, plus Phi(-z_b - Z) for leaving the budget's outside (9.4e-8 at the RMS pin nearest it); at most
-1.0e-7 per budget check (a cell at its edge exceeds it: window3_6q_4k's W_q RMS, z -0.10 / 1.78). File-wide: 4.2e-6
-with the calibration values as means, 7.9e-6 with the pins' unconditional rates. Without the exact zeros it is not
+1.0e-7 per budget check (a cell at its edge exceeds it: window3_6q_4k's W_q RMS, z -0.10 / 1.78). The checks: 4.2e-6
+with the calibration values as means, 7.9e-6 with the pins' unconditional rates. The nulls (`_report`): 2.4e-4 summed,
+Phi(-(z - limit) / sqrt 2) per resolved null at its calibration value, sf(Z) per unresolved band, dominated by the
+nulls nearest `LINE` (at most 1e-3 each). File-wide: 2.5e-4. These read the jackknife z as normal, which it is only
+approximately in its tails. Without the exact zeros it is not
 bounded below percent level: read as means, those parts' calibration entries give up to 3.6e-2 (an upper estimate: an
 exact zero's noise read as signal), and a nonzero part the calibration passed fails with probability up to
 `_open_level` (1.0-1.6%). A d or r pin tolerates Z sqrt(2) sd around its own noisy value, so at the budget's edge it
 accepts 2.15 sd more degradation than the budget check (`causal_4q_6k` W_q, 0.25 sd inside the edge: 2.40 sd, r >=
 0.717 against 0.743); the budget bound alone fails pinned edge cells on the test block (cross_4q_6k's W_q, z 5.59).
 """
+import dataclasses
 import functools
 from types import SimpleNamespace
 
@@ -341,13 +346,17 @@ def _coherence_formula(positions):
     return formula
 
 
+def _mixed(name):
+    """W_v's and W_q's Jacobians read the attention output's: their Gram matrix is the i.i.d. law's kernel."""
+    return name != "W_k"
+
+
 def _executed_coherence(case, name, data, seeds):
     """``jackknife(stat)``: `_jackknife` of ``stat`` of the coherence formula on the executed covariances: the weight's
     inputs independent positions, as many as the executed signal has; the Jacobian's Gram matrix the i.i.d. law's for W_v
     and W_q (their Jacobians read the attention output's), the loss kernel for W_k."""
-    mixed = name != "W_k"
     formula = _coherence_formula(_moments(case, data, seeds)[name][0].shape[-1])
-    jackknife = _kernels(name, (data, None) if mixed else (data,), case, seeds)
+    jackknife = _kernels(name, (data, None) if _mixed(name) else (data,), case, seeds)
     return lambda stat: jackknife(lambda *pooled: stat(formula(*pooled)))
 
 
@@ -441,17 +450,20 @@ def test_the_jackknife_of_a_mean_is_the_mean_and_its_batch_means_standard_error(
     assert np.allclose(value, groups.mean(axis=0)) and np.allclose(sd, groups.std(axis=0, ddof=1) / np.sqrt(GROUPS))
 
 
-def test_the_likelihood_ratio_is_the_distance_from_the_midpoint_toward_the_shipped_prediction():
-    """On groups drawn around the shipped prediction its z is half their gap over the mean's standard error, and it flips
-    sign with the predictions swapped: it fires on the mutant, never on the shipped."""
+def test_the_comparison_is_the_distance_from_the_midpoint_toward_the_shipped_prediction():
+    """On groups drawn around the shipped prediction `_nearer`'s z is half their gap over the mean's standard error and
+    flips sign with the predictions swapped; the ratios are half the gap over each prediction's residual."""
     shipped, mutant = np.array([1.0, 0.2]), np.array([1.0, 0.3])
     groups = shipped + np.random.default_rng(0).normal(scale=0.1, size=(GROUPS, 2))
+    mean = groups.mean(axis=0)
 
-    def excess(p, q):
-        return _nearer_excess(lambda stat: _jackknife(stat, groups), p, q)
-    expected = (0.05 - (groups.mean(axis=0)[1] - 0.2)) / (groups[:, 1].std(ddof=1) / np.sqrt(GROUPS))
-    assert np.isclose(excess(shipped, mutant) + Z, expected) and np.isclose(excess(mutant, shipped) + Z, -expected)
-    assert excess(shipped, mutant) > 0 > excess(mutant, shipped) and excess(shipped, shipped) == -np.inf
+    def compare(p, q):
+        return _compare(lambda stat: _jackknife(stat, groups), p, q)
+    expected = (0.05 - (mean[1] - 0.2)) / (groups[:, 1].std(ddof=1) / np.sqrt(GROUPS))
+    forward, backward = compare(shipped, mutant), compare(mutant, shipped)
+    assert np.isclose(forward.z, expected) and np.isclose(backward.z, -expected) and forward.z > Z
+    assert np.isclose(forward.shipped_ratio, 0.05 / np.linalg.norm(shipped - mean))
+    assert np.isclose(forward.mutant_ratio, 0.05 / np.linalg.norm(mutant - mean)) and compare(shipped, shipped) is None
 
 
 @pytest.mark.slow
@@ -477,7 +489,7 @@ def test_every_pin_keys_a_shipped_check():
                     predicted = (kernel.within, kernel.across_matrix)[PARTS.index(part)]
                     kernel_keys.add((case, name, _law_id(field, data), part, "d" if predicted.any() else "zero"))
     assert set(OPEN_KERNELS) <= kernel_keys and set(OPEN_RMS) <= set(RMS_TARGETS)
-    assert all(set(unresolved) <= set(NULLS[family][1]) for family, unresolved in UNRESOLVED.items())
+    assert all(candidate in NULLS[family][1] for family, candidate in {*EQUAL, *UNRESOLVED, *CONTRADICTED})
 
 
 @pytest.mark.slow
@@ -534,37 +546,69 @@ def test_the_projections_step_on_their_own_positions(case):
 
 # ----- nulls: wrong predictions fail the checks the shipped rule passes ---------------------------------------------------
 
+LINE = norm.ppf(POWER) * np.sqrt(2)     # a calibration z - limit at which an independent block's fails w.p. under 1 - POWER
+
+
 def _nearer(shipped, mutant, measured):
-    """The likelihood ratio of two point predictions under Gaussian noise: ``measured``'s signed distance from their
-    midpoint along their difference, positive on the shipped's side."""
-    shipped, mutant = np.asarray(shipped, dtype=float), np.asarray(mutant, dtype=float)
+    """``measured``'s signed distance from the midpoint of two predictions along their difference, positive on the
+    shipped's side."""
     direction = (mutant - shipped) / np.linalg.norm(mutant - shipped)
     return float(np.sum(direction * ((shipped + mutant) / 2 - measured)))
 
 
-def _nearer_excess(jackknife, shipped, mutant, measure=lambda executed: executed):
-    """z - limit of `_nearer` on the executed statistic ``measure(*pooled)`` (``jackknife``: over its groups); -inf for a
-    mutant equal to the shipped prediction (no ratio: only the mutant's own check can fire)."""
+@dataclasses.dataclass(frozen=True)
+class Comparison:
+    """`_nearer` on the executed statistic (``value``, ``sd``), and half the mutant's displacement over the shipped's and
+    over the mutant's measured residual (``shipped_ratio``, ``mutant_ratio``): where a ratio is under one the execution
+    is farther from that prediction than half their gap, so `_nearer`'s sign is the model error's, not the rule's."""
+    value: float
+    sd: float
+    shipped_ratio: float
+    mutant_ratio: float
+
+    @property
+    def z(self):
+        return self.value / self.sd
+
+
+def _compare(jackknife, shipped, mutant, measure=lambda executed: executed):
+    """The `Comparison` of two predictions on the executed statistic ``measure(*pooled)`` (``jackknife``: over its
+    groups); None where they are equal (only the mutant's own check can fire)."""
+    shipped, mutant = np.asarray(shipped, dtype=float), np.asarray(mutant, dtype=float)
     if np.array_equal(shipped, mutant):
-        return -np.inf
-    value, sd = jackknife(lambda *pooled: _nearer(shipped, mutant, measure(*pooled)))
-    return value / sd - Z
+        return None
+
+    def stat(*pooled):
+        executed = np.asarray(measure(*pooled), dtype=float)
+        return np.append(_nearer(shipped, mutant, executed), executed)
+    values, sds = jackknife(stat)
+    executed = values[1:].reshape(shipped.shape)
+    half = np.linalg.norm(mutant - shipped) / 2
+    return Comparison(float(values[0]), float(sds[0]), half / np.linalg.norm(shipped - executed),
+                      half / np.linalg.norm(mutant - executed))
 
 
 def _kernels_null(shipped, mutant, case, name, field, data, seeds):
-    """The larger z - limit of the mutant kernels' check (`_kernel_excess`) and of `_nearer` per part they change."""
+    """(z - limit of the mutant kernels' check (`_kernel_excess`), the `Comparison` of each part they change)."""
     jackknife = _kernels(name, (data,), case, seeds)
-    nearer = [_nearer_excess(jackknife, s, m, lambda *kernels, i=PARTS.index(part): kernels[i])
-              for part in _parts(name, data)
-              for s, m in [[(k.within, k.across_matrix)[PARTS.index(part)] for k in (shipped, mutant)]]]
-    return max([*_kernel_excess(mutant, case, name, field, data, seeds).values(), *nearer])
+    comparisons = []
+    for part in _parts(name, data):
+        index = PARTS.index(part)
+        s, m = ((k.within, k.across_matrix)[index] for k in (shipped, mutant))
+        comparisons.append(_compare(jackknife, s, m, lambda *kernels, i=index: kernels[i]))
+    return max(_kernel_excess(mutant, case, name, field, data, seeds).values()), comparisons
 
 
 def _rms_null_of(case, target, shipped, mutant, seeds):
-    """The larger z - limit of the mutant mean square's check (`_rms_excess`) and of `_nearer`."""
+    """(z - limit of the mutant mean square's check (`_rms_excess`), [its `Comparison`])."""
     jackknife = _executed_rms(case, target, seeds)
-    return max(_rms_excess(case, target, *jackknife(lambda executed: mutant / executed)),
-               _nearer_excess(jackknife, shipped, mutant))
+    return _rms_excess(case, target, *jackknife(lambda executed: mutant / executed)), [_compare(jackknife, shipped, mutant)]
+
+
+def _joined(nulls):
+    """Several (budget, comparisons) as one: the largest budget, every comparison."""
+    budgets, comparisons = zip(*nulls, strict=True)
+    return max(budgets), [c for cs in comparisons for c in cs]
 
 
 def _patched(patch, compute):
@@ -575,7 +619,7 @@ def _patched(patch, compute):
         return compute()
 
 
-def _kernel_null(case, name, law, mutant, seeds=TEST_SEEDS):
+def _kernel_null(case, name, law, mutant, seeds):
     """The kernels with the mask's structure ignored (same extents), or the identity covariance."""
     field, data = LAWS[LAW_IDS.index(law)]
     shipped = getattr(_delta(case, data, name), field)
@@ -587,47 +631,47 @@ def _kernel_null(case, name, law, mutant, seeds=TEST_SEEDS):
     return _kernels_null(shipped, predicted, case, name, field, data, seeds)
 
 
-def _rms_null(case, name, seeds=TEST_SEEDS):
+def _rms_null(case, name, seeds):
     return _rms_null_of(case, name, _engine_rms(case, name), _engine_rms(case, name, MASK_CASES[case]), seeds)
 
 
-def _coherence_null(case, law, mutant, seeds=TEST_SEEDS):
+def _coherence_null(case, law, mutant, seeds):
     """The coherence with the mask's structure ignored (same extents), or the formula's at identity covariances."""
     name, data = COHERENCE_LAWS[COHERENCE_IDS.index(law)]
     shipped = _law(case, data, name).coherence.shared
     if mutant == "identity":
         n = _moments(case, data, seeds)[name][0].shape[-1]
-        mixed = name != "W_k"
-        predicted = _coherence_formula(n)(*(np.eye(n), 0.0) * (1 + mixed))
+        identity = (np.eye(n), 0.0)
+        predicted = _coherence_formula(n)(*identity, *(identity if _mixed(name) else ()))
     else:
         predicted = _law(case, data, name, MASK_CASES[case]).coherence.shared
-    return max(_coherence_excess(predicted, case, name, data, seeds),
-               _nearer_excess(_executed_coherence(case, name, data, seeds), shipped, predicted))
+    return (_coherence_excess(predicted, case, name, data, seeds),
+            [_compare(_executed_coherence(case, name, data, seeds), shipped, predicted)])
 
 
-def _slot_null(case, target, seeds=TEST_SEEDS):
+def _slot_null(case, target, seeds):
     mutant = _patched((contract, "_score_classes", lambda *args: None), lambda: _engine_rms(case, target))
     return _rms_null_of(case, target, _engine_rms(case, target), mutant, seeds)
 
 
-def _centring_null(case, name, seeds=TEST_SEEDS):
+def _centring_null(case, name, seeds):
     def predicted():
         return [getattr(_delta(case, data, name), field) for field, data in LAWS], _engine_rms(case, name)
     kernels, rms = _patched((softmax, "_SANDWICH", softmax._SANDWICH[:1]), predicted)
-    nulls = [_kernels_null(getattr(_delta(case, data, name), field), mutant, case, name, field, data, seeds)
-             for (field, data), mutant in zip(LAWS, kernels, strict=True)]
-    return max(*nulls, _rms_null_of(case, name, _engine_rms(case, name), rms, seeds))
+    return _joined([*(_kernels_null(getattr(_delta(case, data, name), field), mutant, case, name, field, data, seeds)
+                      for (field, data), mutant in zip(LAWS, kernels, strict=True)),
+                    _rms_null_of(case, name, _engine_rms(case, name), rms, seeds)])
 
 
-def _scale_null(case, power, seeds=TEST_SEEDS):
+def _scale_null(case, power, seeds):
     moments = _moments(case, None, seeds)
     factor = (moments["W_k"][0].shape[-1] / moments["W_q"][0].shape[-1]) ** (2 * {"sqrt": 0.5, "linear": 1.0}[power])
-    return max(_rms_null_of(case, name, engine, factor * engine, seeds)
-               for name in NAMES for engine in [_engine_rms(case, name)])
+    return _joined([_rms_null_of(case, name, engine, factor * engine, seeds)
+                    for name in NAMES for engine in [_engine_rms(case, name)]])
 
 
-# family -> (z - limit of a candidate, the candidates). The identity's loss-kernel null would repeat its uses null (both
-# compare against the same executed covariance); the slot cases have no mask to ignore.
+# family -> ((budget z - limit, comparisons) of a candidate at seeds, the candidates). The identity's loss-kernel null would
+# repeat its uses null (both compare against the same executed covariance); the slot cases have no mask to ignore.
 NULLS = {
     "kernel": (_kernel_null, [(c, n, law, m) for c in [*MASK_CASES, *SLOT_CASES] for n in NAMES for law in LAW_IDS
                               for m in ("mask_ignored", "identity") if not (m == "identity" and law.startswith("loss_kernel"))
@@ -639,23 +683,52 @@ NULLS = {
     "centring": (_centring_null, [(c, n) for c in CASES for n in ("W_q", "W_k")]),
     "scale": (_scale_null, [(c, p) for c in RECTANGLES for p in ("sqrt", "linear")]),
 }
-# family -> {candidate: its calibration z}, the nulls unresolved on the calibration block (`__main__`)
-UNRESOLVED = {"rms": {("window3_T8", "W_q"): 5.3},
-              "coherence": {("cross_4q_6k", "W_q-skewed", "identity"): -196.4,
-                            ("cross_4q_6k", "W_q-iid", "identity"): -500.2,
-                            ("window3_6q_4k", "W_v-skewed", "mask_ignored"): -2.22,
-                            ("window3_6q_4k", "W_v-iid", "mask_ignored"): -12.09,
-                            ("zero_slot_T4", "W_q-skewed", "identity"): -158.64,
-                            ("zero_slot_T4", "W_q-iid", "identity"): -319.22,
-                            ("zero_slot_cross_4q_6k", "W_q-skewed", "identity"): -185.66,
-                            ("zero_slot_cross_4q_6k", "W_q-iid", "identity"): -467.53},
-              "slot": {("zero_slot_T4", "k"): -0.9, ("zero_slot_T4", "W_k"): 3.91, ("zero_slot_cross_4q_6k", "W_k"): 1.58}}
+# (family, candidate) whose mutant equals the shipped prediction on every statistic it is compared on: no null
+EQUAL = {("coherence", (case, f"W_q-{law}", "identity")) for case in ("cross_4q_6k", *SLOT_CASES)
+         for law in ("skewed", "iid")}
+# (family, candidate): the nulls neither resolved nor contradicted on the calibration block
+UNRESOLVED = {("coherence", ("causal_6q_4k", "W_v-skewed", "mask_ignored")),
+              *(("coherence", (case, f"W_v-{law}", "mask_ignored")) for case in ("window3_T8", "window3_6q_4k")
+                for law in ("skewed", "iid")),
+              *(("kernel", (case, "W_q", "uses-iid", "identity")) for case in ("cross_4q_6k", *SLOT_CASES)),
+              ("rms", ("window3_T8", "W_q")),
+              ("slot", ("zero_slot_T4", "k")), ("slot", ("zero_slot_T4", "W_k")), ("slot", ("zero_slot_cross_4q_6k", "W_k"))}
+# (family, candidate) -> (comparison index, `_nearer`): the nulls the calibration block contradicts
+CONTRADICTED = {}
 
 
-def _powerless(excess):
-    """A null whose calibration z - limit is under norm.ppf(POWER) sqrt(2): its test-block z, an independent estimate of
-    the same mean, fails with probability under POWER."""
-    return excess < norm.ppf(POWER) * np.sqrt(2)
+def _rule_statement(family, candidate):
+    """The statement the rule a null mutates makes where it fires (`softmax.ScoreRows.unconfirmed`)."""
+    if family == "slot":
+        return softmax.CONSTANT_KEY_UNCONFIRMED
+    if candidate[-1] == "identity":
+        return softmax.QUERY_CORRELATION_UNCONFIRMED
+    if family in ("rms", "kernel", "coherence"):
+        return softmax.MASKED_ROWS_UNCONFIRMED
+    raise KeyError(family)
+
+
+def _fired(budget, comparisons, gates):
+    """z - limit: the larger of the mutant's own check and `_nearer` of each comparison ``gates`` admits."""
+    return max([budget, *(c.z - Z for c, gate in zip(comparisons, gates, strict=True) if gate)])
+
+
+@functools.cache
+def _calibration(family, candidate):
+    """On `CALIBRATION_SEEDS`: (class, the comparisons' gates, the null's z - limit under them, the contradicting
+    comparison's index). A comparison's `_nearer` counts where the execution is within half the gap of the shipped
+    prediction (`Comparison.shipped_ratio` > 1); it contradicts the rule where the execution is within half the gap of
+    the mutant's and its reversed z - limit reaches `LINE`. Class: "equal" (no comparison: the mutant is the shipped
+    prediction), "resolved" (z - limit >= `LINE`), "contradicted", else "unresolved"."""
+    budget, comparisons = NULLS[family][0](*candidate, CALIBRATION_SEEDS)
+    gates = [c is not None and c.shipped_ratio > 1 for c in comparisons]
+    fired = _fired(budget, comparisons, gates)
+    contradicting = [i for i, c in enumerate(comparisons) if c is not None and c.mutant_ratio > 1 and -c.z - Z >= LINE]
+    if fired >= LINE:
+        return "resolved", gates, fired, None
+    if all(c is None for c in comparisons):
+        return "equal", gates, fired, None
+    return ("contradicted", gates, fired, contradicting[0]) if contradicting else ("unresolved", gates, fired, None)
 
 
 def _null_cases(family):
@@ -663,17 +736,28 @@ def _null_cases(family):
 
 
 def _assert_null(family, candidate):
-    """A resolved null is powered on the calibration block and fails a check on the test block. An unresolved one is
-    powerless on both blocks (the execution not nearer the shipped prediction than the mutant by the power line: the
-    rule's effect on the statistic is within the score-row law's unbounded error), and its case states that law."""
-    excess = NULLS[family][0]
-    unresolved = candidate in UNRESOLVED.get(family, {})
-    assert _powerless(excess(*candidate, CALIBRATION_SEEDS)) == unresolved
-    test = excess(*candidate, TEST_SEEDS)
-    if unresolved:
-        assert _powerless(test) and softmax.SCORE_ROWS in _predict_case(candidate[0]).stated, test
-    else:
+    """Calibration decides a null's class (`_calibration`), which must be the declared one. Resolved: it fails a check on
+    the test block. Contradicted: the contradicting `_nearer` matches its pin within Z sqrt(2) sd. Unresolved: the test
+    block's z - limit is not above calibration's by Z sqrt(2). Either of the last two: the rule it mutates states it is
+    unconfirmed where it fires (`_rule_statement`). Equal: no comparison on either block."""
+    kind, gates, calibration, contradicting = _calibration(family, candidate)
+    key = (family, candidate)
+    declared = ("equal" if key in EQUAL else "unresolved" if key in UNRESOLVED else
+                "contradicted" if key in CONTRADICTED else "resolved")
+    assert kind == declared, (kind, calibration)
+    budget, comparisons = NULLS[family][0](*candidate, TEST_SEEDS)
+    test = _fired(budget, comparisons, gates)
+    if kind == "resolved":
         assert test > 0, test
+    elif kind == "equal":
+        assert all(c is None for c in comparisons) and test < 0, test
+    elif kind == "unresolved":
+        assert test - calibration <= Z * np.sqrt(2), (test, calibration)
+    else:
+        index, pin = CONTRADICTED[key]
+        assert index == contradicting and abs(comparisons[index].value - pin) <= Z * np.sqrt(2) * comparisons[index].sd
+    if kind in ("unresolved", "contradicted"):
+        assert _rule_statement(family, candidate) in _predict_case(candidate[0]).stated
 
 
 @pytest.mark.slow
@@ -734,20 +818,33 @@ def _checks(seeds):
     return kernels, rms, coherence
 
 
-def _nulls(seeds):
-    """On ``seeds``: family -> {candidate: z - limit} under the module's pins."""
-    return {family: {c: excess(*c, seeds) for c in candidates} for family, (excess, candidates) in NULLS.items()}
+def _report():
+    """Every null's calibration class; per family the nulls powered only by `_nearer`, with their gates' ratios; the
+    summed test-block failure rate (normal tails): a resolved null's Phi(-(z - limit) / sqrt 2), sf(Z) per unresolved
+    band, 2 sf(Z) per contradicted pin."""
+    classes, rate = {}, 0.0
+    for family, (null, candidates) in NULLS.items():
+        only = []
+        for candidate in candidates:
+            kind, gates, fired, contradicting = _calibration(family, candidate)
+            budget, comparisons = null(*candidate, CALIBRATION_SEEDS)
+            classes[(family, candidate)] = kind, contradicting, comparisons
+            rate += {"resolved": norm.cdf(-fired / np.sqrt(2)), "unresolved": norm.sf(Z),
+                     "contradicted": 2 * norm.sf(Z), "equal": 0.0}[kind]
+            if kind == "resolved" and budget < LINE:
+                only.append((candidate, [round(float(c.shipped_ratio), 2) for c, g in zip(comparisons, gates) if g]))
+        print(family, "powered only by _nearer:", len(only), only)
+    return classes, rate
 
 
-if __name__ == "__main__":      # python -m tests.test_attention_mask_signals: every pin and unresolved null, to paste
+if __name__ == "__main__":      # python -m tests.test_attention_mask_signals: every pin and null class, to paste
     kernels, rms, coherence = _checks(CALIBRATION_SEEDS)
     assert max(coherence.values()) <= -Z, coherence                 # no coherence over its budget (`_over`): no pins
     OPEN_KERNELS = {key: tuple(float(f"{v:.4g}") for v in value) if key[-1] == "zero" else float(f"{value:.4g}")
                     for key, value, _, _, is_open in kernels if is_open}
     OPEN_RMS = {key: float(f"{r:.4g}") for key, r, _, _, is_open in rms if is_open}
-    nulls = _nulls(CALIBRATION_SEEDS)
-    UNRESOLVED = {family: unresolved for family, zs in nulls.items()
-                  if (unresolved := {c: round(float(z + Z), 2) for c, z in zs.items() if _powerless(z)})}
-    print(f"{OPEN_RMS = }\n{OPEN_KERNELS = }\n{UNRESOLVED = }")
-    for family, zs in nulls.items():
-        print(family, "z:", {c: round(float(z + Z), 2) for c, z in zs.items()})
+    classes, rate = _report()
+    EQUAL, UNRESOLVED = ({key for key, (kind, _, _) in classes.items() if kind == k} for k in ("equal", "unresolved"))
+    CONTRADICTED = {key: (i, float(f"{comparisons[i].value:.4g}"))
+                    for key, (kind, i, comparisons) in classes.items() if kind == "contradicted"}
+    print(f"{OPEN_RMS = }\n{OPEN_KERNELS = }\n{EQUAL = }\n{UNRESOLVED = }\n{CONTRADICTED = }\nnull failures {rate:.2g}")

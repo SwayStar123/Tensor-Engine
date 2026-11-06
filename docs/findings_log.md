@@ -3,24 +3,29 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-06 — Attention-mask nulls: a likelihood-ratio detector powers 218 of 230; 12 stay unresolved and stated
+## 2026-11-06 — Attention-mask nulls: 212 of 230 powered, 12 unresolved and stated by their rules, none contradicted
 
 Refines 2026-11-03. 22 nulls of `test_attention_mask_signals` were skipped as powerless: a mutant inside the 10% / 20%
-budget passes the budget check. Each null now also runs `_nearer`, the two point predictions' likelihood ratio (the
-execution's signed distance from their midpoint, toward the shipped; noise the executed statistic's only), and the
-coherence family gains an identity-covariance mutant. Calibration block (10,000 seeds), powered at z >= 9.57: kernel
-102 / 102 (z >= 11.7), rms 17 / 18 (14.3), coherence 62 / 70 (10.2), slot 7 / 10 (19.4), centring 18 / 18, scale 12 / 12.
-Unresolved (asserted powerless on both blocks; `SCORE_ROWS` now states its error unbounded, so effects below it are
-unverified):
-- the zero slot's key-slot mean square at T = 4: shipped 0.81, Gaussian-key reading 1.15, executed nearer the latter
-  (z -0.9): the zero-slot rule is not confirmed there (4 x 6: confirmed, z 28.8);
-- the slot rule's 5-8% effect on W_k's RMS (z 3.9, 1.6) and the mask's on W_q's RMS over 8 windowed keys (z 5.3; shipped
-  0.84 vs mutant 1.26): about 3-40x the seeds would resolve them;
-- the mask's effect on W_v's coherence for the 6 x 4 window (shipped and mutant 0.1-3% apart, mutant nearer);
-- the identity's W_q coherence on unmasked keys (cross 4 x 6, both zero-slot cases): the engine's 0.7-1.2% query
-  correlation is below the law's error; the identity is nearer the execution.
-The budgets themselves stay unverified (renamed `UNVERIFIED_SIGNAL_BUDGET`, `UNVERIFIED_RMS_BUDGET`): no derived bound
-on the row law's error exists, and its measured deficit grows with T (W_q RMS 0.85 / 0.81 / 0.77 at T = 4 / 8 / 16).
+budget passes the budget check. Each null now also reads `_nearer`, the execution's signed distance from the midpoint
+of the shipped and mutant predictions (noise the executed statistic's only). It counts only where half the mutant's
+displacement exceeds the shipped prediction's measured residual: otherwise its sign is the model error's, not the
+rule's. The coherence family gains an identity-covariance mutant. Calibration block (10,000 seeds), powered at z >=
+9.57: kernel 99 / 102, rms 17 / 18, coherence 59 / 70, slot 7 / 10, centring 18 / 18, scale 12 / 12; 28 only by
+`_nearer` (rms 1, coherence 25, slot 2; half-gap over residual 1.3-483).
+- Unresolved, the rule stating it unconfirmed where it fires (`softmax.ScoreRows.unconfirmed`):
+  - the zero slot's key-slot mean square at T = 4 lies midway between the shipped 0.81 and the Gaussian-key 1.15 (z
+    -0.9): the zero-slot rule is not confirmed at T = 4 (4 x 6: z 28.8); its 5-8% effect on W_k's RMS (z 3.9, 1.6);
+  - the mask's effect on W_v's step coherence (causal 6 x 4 skewed, window over 8 keys, window 6 x 4: shipped and
+    mutant 0.1-3% apart, residuals larger) and on W_q's RMS over 8 windowed keys (z 5.3);
+  - the query gradient's 0.7-1.2% cross-row correlation on unmasked keys (kernel against the identity: z 12-13, but
+    half-gap over residual 0.12-0.19).
+- Equal: the identity's W_q coherence on unmasked keys is the shipped value exactly (no null; the z -158..-500 listed
+  before was the budget check of an identical prediction, not a contradiction).
+- None contradicted: no execution lies within half the gap of a mutant with z <= -9.57 (window 6 x 4 W_v at i.i.d.
+  targets, z -12, has half-gap over residual 0.05: the model error's sign).
+The budgets stay unverified (`UNVERIFIED_SIGNAL_BUDGET`, `UNVERIFIED_RMS_BUDGET`; todo "Bound SCORE_ROWS's error"): the
+law's error is a term beyond the row law, not identified; the measured deficit grows with T (W_q RMS 0.85 / 0.81 / 0.77
+at T = 4 / 8 / 16).
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 

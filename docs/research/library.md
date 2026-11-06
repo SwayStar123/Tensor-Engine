@@ -210,8 +210,8 @@ transport, score-scale mixing, score kurtosis 7 against the Gaussian 3; most une
 W_v's falls with T; cells within ~1-1.5 SE of the 0.20 RMS budget (two_layer / lookup W_k pinned at 1.21,
 W_q at 0.83-0.85 dense and under a key bias, pinned) are not resolved at 1,800 seeds; the signal budgets
 (`step_constants_cases.UNVERIFIED_SIGNAL_BUDGET` 0.10, `UNVERIFIED_RMS_BUDGET` 0.20) were set after measuring: no
-derived bound on the score-row law's error exists (`softmax.SCORE_ROWS` states so), and deriving one needs the missing
-terms above; unequal powers from an
+derived bound on the score-row law's error exists (`softmax.SCORE_ROWS` states so; todo "Bound SCORE_ROWS's error");
+unequal powers from an
 upstream attention are read at their mean; plain forward `predict` reads zero positions as Gaussian keys and does
 not centre the score RMS (no per-position energies; position concat weights its parts alike), and `attend_out`
 reads the rows' correlation as their mean cosine, not the covariance ratio its consumers read (causal T = 63,

@@ -34,8 +34,23 @@ SCORE_ROWS = Stated(
     "first-step softmax rows (`RowLaw`, `ScoreRows`): per query row, i.i.d. Gaussian scores over its visible nonzero "
     "keys at their key-centred RMS (`centred_share`) and score 0 at zero keys, rows independent; score and output "
     "gradients independent of what they multiply; the values' shared part uncentred on the query side, position powers "
-    "at their mean (findings 2026-10-24, 2026-10-31). Its error has no derived bound (the executed checks hold it to "
-    "unverified budgets, todo P0.10.3), so a rule's effect on a first-step statistic below that error is unverified")
+    "at their mean (findings 2026-10-24, 2026-10-31); its error has no derived bound; a rule's effect below it is "
+    "unverified")
+# what execution leaves unconfirmed on the rows, stated where the rows have the structure (findings 2026-11-06)
+CONSTANT_KEY_UNCONFIRMED = Stated(
+    "constant-key rows unconfirmed",
+    "a constant (zero) key's score class: at four queries over four keys the executed key-slot gradient lies midway "
+    "between this rule and a Gaussian-key reading, and the rule's 5-8% effect on the key projection's gradient is below "
+    "the score-row law's error")
+MASKED_ROWS_UNCONFIRMED = Stated(
+    "masked-row effects unconfirmed",
+    "a fixed mask's visible-key matrix: where it moves a first-step statistic by less than the score-row law's error "
+    "(W_v's step coherence under a causal or sliding-window mask, W_q's gradient RMS under a window over eight keys), "
+    "execution does not confirm the move")
+QUERY_CORRELATION_UNCONFIRMED = Stated(
+    "query cross-row correlation unconfirmed",
+    "with every key visible to every query, the query gradient's cross-row correlation (0.7-1.2% at four queries) is "
+    "below the score-row law's error: execution does not confirm it over uncorrelated rows")
 
 
 class Softmax(Primitive):
@@ -486,6 +501,12 @@ class ScoreRows:
     @property
     def visible(self) -> np.ndarray:
         return self.law.visible
+
+    @property
+    def unconfirmed(self) -> tuple:
+        """The rules on these rows execution does not confirm, by the rows' structure."""
+        constant = (CONSTANT_KEY_UNCONFIRMED,) if self.classes is not None and self.classes.constant.any() else ()
+        return constant + ((QUERY_CORRELATION_UNCONFIRMED,) if self.visible.all() else (MASKED_ROWS_UNCONFIRMED,))
 
     @cached_property
     def energy(self) -> float:

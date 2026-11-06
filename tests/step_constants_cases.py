@@ -650,8 +650,8 @@ ATTENTION_BASE = {"width": 8, "head": 8, "classes": 4}
 SKEWED_TARGETS = DataLaw(targets=(0.7, 0.1, 0.1, 0.1))     # a shared loss gradient: the loss kernel is not the identity
 # UNVERIFIED: a budget for the error of the signal-covariance model (`softmax.SCORE_ROWS`, which states its error is
 # unbounded; the self-attended score q_t . k_t is not exchangeable with the others), relative to each measured matrix. No
-# derived bound exists (open, todo P0.10.3): the error is a finite-head term beyond the row law that grows with T, so it
-# was set after measuring (1800 seeds: findings 2026-10-24), not derived. With three jackknife standard errors added (W_q and W_k's
+# derived bound exists (todo "Bound SCORE_ROWS's error"): the error is a term beyond the row law, not identified; the
+# measured deficit grows with T. Set after measuring (1800 seeds: findings 2026-10-24), not derived. With three jackknife standard errors added (W_q and W_k's
 # within-sequence SE is 3-9% of the matrix's norm) the effective within budget is 20-35% for them, 13-17% for W_v.
 UNVERIFIED_SIGNAL_BUDGET = 0.10
 SIGNAL_SEEDS = 1800
@@ -726,7 +726,7 @@ SIGNAL_CASES = {
     "key_bias": ({"mask": "none", "key_bias": True}, ATTENTION_BASE, 4),
 }
 # UNVERIFIED: the per-entry gradient mean square's budget for the `softmax.SCORE_ROWS` error, set after measuring, not
-# derived (open, todo P0.10.3; its open deficits are pinned per cell, `OPEN_RMS`). Inside it (1800 seeds):
+# derived (todo "Bound SCORE_ROWS's error"; its open deficits are pinned per cell, `OPEN_RMS`). Inside it (1800 seeds):
 # W_q 0.96 lookup; W_k 0.98-1.01 and W_v 0.84-0.99 below T = 16 (`test_attention_mask_signals`, 10,000 seeds: W_q 0.82
 # for a window over 8 keys, the slots 0.82-1.00). In this file a cell outside it, or within its sampling margin
 # (`sampling_sds`) of its edge (where a budget check would pass a regression of that size), is pinned two-sided
@@ -1067,14 +1067,6 @@ def test_scores_read_by_two_softmaxes_merge_without_row_moments():
     assert INDEPENDENT_ROWS in predict(graph(False), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4).stated
     with pytest.raises(NotImplementedError, match=r"no softmax row moments \(.*several readers' gradients merged\)"):
         predict(graph(True), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4)
-
-
-@pytest.mark.parametrize("case", SIGNAL_CASES)
-def test_the_unverified_budgets_rest_on_the_stated_score_row_law(case):
-    """Every case held to `UNVERIFIED_SIGNAL_BUDGET` / `UNVERIFIED_RMS_BUDGET` states the law whose error they absorb, and
-    that it has no derived bound."""
-    from tensor_engine.primitives.softmax import SCORE_ROWS
-    assert SCORE_ROWS in _predict_case(case).stated and "no derived bound" in SCORE_ROWS.statement
 
 
 def test_attention_first_step_states_its_score_row_law():
