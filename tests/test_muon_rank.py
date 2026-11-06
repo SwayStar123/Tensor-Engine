@@ -432,8 +432,8 @@ def test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused
         assert counted.transform.memory_class == "slow"
         with pytest.raises(ValueError, match="counts a rank R under slow memory"):
             parameterize(derive_for(graph, counted), counted, training=TrainingScale())
-    full = Chain(Kronecker())
-    parameterize(derive_for(graph, full), full, training=TrainingScale())
+    full, undeclared = Chain(Kronecker()), _transformer_with_uses(base_uses=None)  # declared, "full" is read
+    parameterize(derive_for(undeclared, full), full, training=TrainingScale())
     # a growing first-moment clock declared on the descriptor contradicts the fixed class wherever it is read
     growing = Chain(Orthogonal(rank=rank), "muon", memory_clocks=MemoryClocks(Mono.of(tokens=1), ONE))
     with pytest.raises(ValueError, match="first-moment clock D contradicts fixed memory"):

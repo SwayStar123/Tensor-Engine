@@ -116,7 +116,7 @@ def test_uses_below_the_fans_read_the_use_count(name, rho):
     preset, graph = PRESETS[name], lambda: _counted(4, rho)
     d, rules = _derived(graph(), _ranked(preset, "auto"))
     _, explicit = _derived(graph(), _ranked(preset, rho))
-    _, full = _derived(graph(), _ranked(preset, "full"))
+    _, full = _derived(_counted(None, rho), _ranked(preset, "full"))     # declared, "full" is read like "auto"
     _, one = _derived(graph(), _ranked(preset, "one"))
     exact = _same_where_expressible(graph(), rules, explicit, _ranked(preset, "auto").transform)
     assert ("W_q0" in exact) == (rho == Mono.of(width=2))
