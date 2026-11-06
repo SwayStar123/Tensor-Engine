@@ -402,6 +402,46 @@ def test_router_support_needs_every_consumer_and_op_to_keep_the_selection(extra)
     assert _positions(expert) == Mono() and rules_by_param["expert"].exposure != Exposure()   # routed count 1
 
 
+def _top_router(top, normalize=True, readout=False):
+    """A sigmoid router over 8 experts selecting ``top`` (a Dim), into a loss; ``readout``: also a dense read of the
+    scores (an auxiliary path)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", base_size=8, experts=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, top(g), "routed", normalize=normalize)
+    g.loss(g.add(routed, g.linear(scores, d, "readout"), "out") if readout else routed)
+    return g
+
+
+@pytest.mark.parametrize("top, normalize, readout, ignored, executed", [
+    (lambda g: g.dim("top", base_size=1), True, False, True, 1),
+    (lambda g: g.dim("top", base_size=2), True, False, False, 2),
+    (lambda g: g.dim("top", base_size=1), False, False, False, 1),
+    (lambda g: g.dim("top", base_size=1, experts=1), True, False, False, 2),     # executed at twice the experts
+    (lambda g: g.dim("top", base_size=1), True, True, False, 1),
+], ids=["normalised k=1", "k=2", "unnormalised", "k grows", "auxiliary readout"])
+def test_locally_constant_selection_weights_give_the_router_a_zero_gradient(top, normalize, readout, ignored,
+                                                                            executed):
+    """Normalised weights over a fixed selection vary on a (k - 1)-simplex: where k is one member at every size they
+    are locally constant, the scores' gradient is identically zero, and the router is loss-invariant
+    (`onset.invariant_params`, the zero-gradient class the derivation does not step); executed, its gradient is 0
+    up to rounding (float64: ~1e-16 of its terms) exactly where the structure says so, and not elsewhere."""
+    from tensor_engine.onset import invariant_params
+    graph = _top_router(top, normalize, readout)
+    assert ("router" in invariant_params(graph)) == ignored
+    torch.manual_seed(0)
+    x, router = torch.randn(64, 16, dtype=torch.float64), torch.randn(16, 8, dtype=torch.float64, requires_grad=True)
+    values = torch.einsum("pd,edf->pef", x, torch.randn(8, 16, 16, dtype=torch.float64))
+    out = route(torch.sigmoid(x @ router), values, executed, normalize)
+    if readout:
+        out = out + torch.sigmoid(x @ router) @ torch.randn(8, 16, dtype=torch.float64)
+    out.square().mean().backward()
+    assert router.grad.abs().max().item() < (1e-12 if ignored else float("inf"))
+    assert router.grad.abs().max().item() > (0.0 if ignored else 1e-3)
+
+
 def test_member_vectors_and_detached_reads_keep_routed_support():
     """A member's bias is routed like its matrix (its gradient sums over the positions selecting the member); a
     detached read of the scores passes them no gradient, so the router stays routed."""
