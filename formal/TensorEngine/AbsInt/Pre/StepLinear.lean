@@ -24,7 +24,7 @@ def linearStepκΔ (CΔ : LinearConsts) (two : Bool) : UpdateDecl → List StepC
 def updateRows (U : Update Ω) (p : String) (n : ℝ → ℕ) : ℝ → Ω → ℕ → ℕ → ℝ := fun N ω i l =>
   U.val p N ω (i * n N + l)
 
-/-- Linear at step t with an update independent of its unchanged input (`FreshRows` of second moment `u²`): an
+/-- Linear at step t with an update independent of its unchanged input (`IndepRows` of second moment `u²`): an
     independence model, since a gradient update `g x0ᵀ` correlates with `x0` (`Pre.linearStepOuter` covers SGD's).
     The bounds on `u²` are assumed, not taken from the declaration; the engine's update gain `gu` has
     `val fan_in ≤ 2 val gu`, equal when `two` (the "independent" structure). Only a use not under a route: a routed
@@ -40,7 +40,7 @@ def linearStepUpdate (C CΔ : LinearConsts) (two : Bool) : StepPrecond Ω := fun
     n.op.op.supportOver = none ∧ n.exec = linearExec od t.dim kf W ∧
     n.execT U = linearExec od t.dim kf (fun N ω i l => W N ω i l + updateRows U p t.dim N ω i l) ∧
     n.κΔ = linearStepκΔ CΔ two ∧ 0 < CΔ.a ∧ 0 < CΔ.sLo ∧ 0 < CΔ.kLo ∧
-    (∀ N : ℝ, 1 ≤ N → FreshRows μ t.dim od t.v0 (updateRows U p t.dim) u N) ∧
+    (∀ N : ℝ, 1 ≤ N → IndepRows μ t.dim od t.v0 (updateRows U p t.dim) u N) ∧
     Exp.val A r (fans n.op.op).1 ≤ 2 * Exp.val A r gu ∧ (two → 2 * Exp.val A r gu = Exp.val A r (fans n.op.op).1) ∧
     ∀ N : ℝ, 1 ≤ N → CΔ.N0 ≤ N → 0 < od N ∧
       CΔ.a * N ^ Exp.val A r (fans n.op.op).1 ≤ t.dim N ∧ (t.dim N : ℝ) ≤ CΔ.b * N ^ Exp.val A r (fans n.op.op).1 ∧

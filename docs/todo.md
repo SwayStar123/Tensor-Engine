@@ -176,9 +176,14 @@ IDs and minimal cases are in `results/fuzz/REPORT.md`; each line is one follow-u
        finite constants ≥ them);
    - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
      pretrained derivation on the adapter stack and a case where an override changes a rule;
-   - composition theorem (tasks 70, 71, `docs/formalization.md`): 96 open obligations in prose, 35 local, to state
-     in Lean and prove (`python tools/absint_queue.py <file>`); the others need a fact no certificate carries
-     (`FACTS`); position independence: positions are implicit in the IR (`graph.py`), so neither the lineage nor the
+   - composition theorem (tasks 70–72, `docs/formalization.md`): 62 open obligations in prose (`python
+     tools/absint_queue.py <file>`), none local; each needs a fact no certificate carries (`FACTS`); next:
+     `contract_gaussian_moment` (scores of distinct q, k: a joint law); then keymask → softmax, which does not
+     compose yet: the shipped window / blocks masks give ragged visible rows (blocks: empty rows, NaN in torch)
+     while `softmaxFixed` needs K per row, and keymask's visible-only exec is not torch's tensor (masked zeros kept,
+     attend reads all keys) — needs a softmax over ragged rows or a keymask model keeping the zeros; only an
+     unmasked or built-in-causal softmax feeds attend today; a norm law (m4) unlocks mul after a pre-norm; a growing one-hot lookup (an index-input
+     certificate); causal softmax over growing keys (a log factor, findings 2026-11-05 "Task 72"); position independence: positions are implicit in the IR (`graph.py`), so neither the lineage nor the
      sources can name one. Design: per-position-iid graph inputs declared (INDEPENDENT_POSITIONS becomes an input
      property); lineage pieces gain a position region (own: position p reads p; attend, pool, position_reduce,
      shortconv, delta_rule spread over positions), one rule per primitive (≈40); sources become (name, position)

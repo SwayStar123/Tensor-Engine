@@ -32,6 +32,10 @@
   conformance runs, 0/11 kinds fire; planted mutants recovered 168/171 at ±1/2, 153/171 at ±1/4), ddmin shrinking.
   Fixed `validate`'s dropout-mask redraw across the step; added dropout's conformance case. Findings and math
   questions in `results/fuzz/REPORT.md`; follow-ups in todo.
+- **The local AbsInt obligations (task 72, 2026-11-05).** All 35 local queue entries proved in Lean or corrected
+  (findings 2026-11-05 "Task 72"); 49 obligations stated and proved, incl. softmax (fixed keys, row-stochastic law)
+  and n-part concat with a law; `Node.missingFact`; softplus family in `Ops`; composed witnesses on Mlp2, CatNorm,
+  an Attn prefix and a parallel block (mul, gain, rope, expand).
 - **Law and sources in the AbsInt certificate (task 71, 2026-11-05).** Certificates carry an entry fourth moment, a
   Gaussian-scale-mixture ratio, entry measurability and source sets, propagated by per-kind rules; own draws come
   from a table generated from the primitives, must be fresh, and are checked against the engine's lineage on the

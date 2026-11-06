@@ -26,6 +26,27 @@ parameter mean squares, the derivation at the measured counts, one-sided bounds,
 move this run by 0. The band thus absorbs a documented mechanism the gate admits through its allowance: a faithful
 reading of the fuzzer's null as defined (cases passing the repo's gate), wider by 0.03 for every run.
 
+## 2026-11-05 — Task 72: the local AbsInt obligations, five corrected and one framework gap
+
+The 35 local queue entries are proved in Lean, each against its generated rule, or corrected:
+- `act_offset` (sigmoid, softplus, ...): N0 = 1 is false; a certificate binds only beyond N0_x (x ≡ −M below it gives
+  σ(−M)² < 1/8). The lower constants are 4× the queue's by symmetry.
+- Lookup: a growing one-hot input e_J has ms = 1/V, so its honest certificate (width^-1/2) puts the rule's
+  σ + ξ + κ below E ms(y) ~ N^(2(σ+κ)): the gap is the index encoding's certificate, not LINEAR_LOOKUP; proved for a
+  fixed one-hot size (`linear_fresh_gaussian`), open for a growing one (an index-input certificate).
+- keymask: "exact on the visible set, any law" is false (visible ≡ 0, masked ≡ 1); upper `a·hi` with d ≤ a·od.
+- concat_step: the rule scales part i by N^(k(s_i−t)/2), the change by N^(s_i−t); k = 4, a size-1 part changed by 1
+  beside an unchanged size-N part gives 1/(N+1) against the rule's N^-2. Exact at k = 2 or full-size parts; else the
+  step transfer is UNKNOWN (`StepNode.orderGap`).
+- mul / contract: a = b = X, Student-t(3) (E X² = 1, E X⁴ = ∞) has a valid certificate but ms(X²) is not integrable;
+  the init transfer could not refuse it. `Node.missingFact` (UNKNOWN when a needed law fact is absent) closes it.
+- sinkhorn: lower 1/(4n²) for every draw when 2 eps (n + eps) ≤ 1 (column sums ≥ 1/2), against the queue's
+  e^(−16 H)-sized Markov constant.
+- relu6 / sin: m(T) positive for every T (no T < 12 / T < 1 restriction).
+- Causal softmax over T growing keys: row q has Σ_j p_j² ≥ 1/(q+1) for any scores, so ms(P) ≥ H_T/T², log T above
+  the rule's T⁻²: the exponent is right, but no certificate of polynomial scale holds (a log factor the exponent
+  calculus drops). Fixed keys: two-sided [1/CK², 1/cK] from structure alone.
+
 ## 2026-11-05 — Under held selections the MoE cases' switching is gone; the routed change is the routed-positions term
 
 Train 11 joined #113's gate to train 10's measurement, which holds top-k selections across the passes before and after

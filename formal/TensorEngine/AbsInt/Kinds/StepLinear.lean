@@ -3,7 +3,7 @@
    `kf² u² n_in E ms(x0)` (`linear_ems` with the update's rows), and the engine's change rule (`Gen.linearDelta`, read
    through `delta_linear_eq`) puts the update's action `mu + gain + factor + x` in the shared channel. -/
 import TensorEngine.AbsInt.Kinds.Linear
-import TensorEngine.AbsInt.Kinds.StepShape
+import TensorEngine.AbsInt.StepLocal
 import TensorEngine.AbsInt.Pre.StepLinear
 
 namespace TensorEngine.AbsInt
@@ -104,7 +104,8 @@ theorem linear_step_kindSound (C CΔ : LinearConsts) (two : Bool) :
     hpn, hf, hord, -, hst, hrk, hug, hpg, hpl, hexec, hexT, hκΔ, ha, hsLo, hkLo, hrows, hgu, hgu2, hb⟩ - - cs c hcs hm
     hc
   obtain ⟨c0, f, ch, κ, rfl, h0, -, -, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (linear_init_kindSound C gauss A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  have hinit := step_init (linear_init_kindSound C gauss A r hr asm S n.toNode μ _ od hkind hpre)
+    h0 (StepNode.missing_init hm) hfr he
   have : IsProbabilityMeasure μ := by
     obtain ⟨_, _, _, _, _, _, _, _, _, _, -, -, -, -, -, -, -, -, -, -, -, h, -⟩ := hpre
     exact h
@@ -131,9 +132,14 @@ theorem linear_step_kindSound (C CΔ : LinearConsts) (two : Bool) :
       obtain ⟨h1, h2', h3, h4⟩ := hzero hS hL hP hG
       exact ⟨h1, h2', h3, h4, by rw [hv0]; linarith [hgu2 h2]⟩
     all_goals simp at h
-  obtain ⟨-, hxhold⟩ := h0.1 fun s hs => hasm s (stated_sub (List.subset_append_left _ _) s hs)
+  have hst0 : ∀ s ∈ c0.1.stated, asm s := fun s hs => hasm s (stated_sub (List.subset_append_left _ _) s hs)
+  obtain ⟨hxint, hxhold⟩ := h0.1 hst0
+  have hfr : ∀ N : ℝ, 1 ≤ N → max c0.1.N0 CΔ.N0 ≤ N →
+      FreshRows μ t.dim od t.v0 (updateRows U p t.dim) u N :=
+    fun N hN hN0 => ⟨fun l => memLp_entry (hxint N hN ((le_max_left _ _).trans hN0)) ((h0.2 hst0).2.2 N hN) l.2,
+      hrows N hN⟩
   simp only [linear_step_dmom]
-  refine ⟨fun N hN _ => (linear_ems (hrows N hN)).1, Within.mul hxhold (fun N => kf N ^ 2 * u N ^ 2 * t.dim N)
+  refine ⟨fun N hN hN0 => (linear_ems (hfr N hN hN0)).1, Within.mul hxhold (fun N => kf N ^ 2 * u N ^ 2 * t.dim N)
     (fun N => N ^ (2 * val A r m) * N ^ vf * N ^ (2 * val A r k)) (b := CΔ.a * CΔ.sLo * CΔ.kLo) (le_max_left _ _)
     rfl (fun l hl => ?_) (fun _ => by positivity) fun N hN hN0 => ?_⟩
   · split_ifs at hl
@@ -141,7 +147,7 @@ theorem linear_step_kindSound (C CΔ : LinearConsts) (two : Bool) :
   have hNp : 0 < N := by linarith
   have hbN := hb N hN ((le_max_right _ _).trans hN0)
   obtain ⟨hn, hup, hlo⟩ := linear_gain_bounds ha hsLo (by positivity) (by positivity) hbN
-  exact ⟨((linear_ems (kf := kf) (hrows N hN)).2 hbN.1 hn).trans (by ring), by
+  exact ⟨((linear_ems (kf := kf) (hfr N hN hN0)).2 hbN.1 hn).trans (by ring), by
     rw [Real.rpow_add hNp, Real.rpow_add hNp, Real.rpow_add hNp], ems_nonneg _ _ _ _, by positivity, by positivity,
     hup, fun _ => hlo⟩
 

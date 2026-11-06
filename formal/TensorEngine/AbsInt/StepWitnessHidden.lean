@@ -2,21 +2,17 @@
    unchanged graph input `x0 = relu(g)` (`g` iid N(0, 1) from the source `input`, disjoint from `W_h1`'s; its
    certificate's fourth moment and sources proved directly), with SGD's update shape `δ x0ᵀ` (`δ` Gaussian,
    independent), runs to a known, changed, two-sided Θ(1) value with every hypothesis of `absint_step_of_kinds`
-   discharged: the lower bound holds with no almost-sure condition on `x0`. -/
+   discharged: the lower bound holds with no almost-sure condition on `x0`. Also the Gaussian witness step input
+   (`gaussStep`), whose change, when it changes, is an independent row of scale N^(-1/2), exact at any order, and a
+   step node's certificate on known inputs (`StepNode.certify_of`). -/
+import TensorEngine.AbsInt.GaussInputs
 import TensorEngine.AbsInt.StepWitness
-import TensorEngine.AbsInt.Witness
 import TensorEngine.Proofs.CLT.HomogeneousRelu
 import TensorEngine.Proofs.Composition.Lemmas
 
 namespace TensorEngine.AbsInt
 
 open Rules Exp MeasureTheory ProbabilityTheory Pre
-
-/-- `f` of one coordinate has `f`'s standard Gaussian expectation. -/
-theorem coord_comp {f : ℝ → ℝ} (q : ℕ × ℕ) (hm : Measurable f) (hf : Integrable f (gaussianReal 0 1)) :
-    Integrable (fun ω : WΩ => f (ω q)) gaussianEntries ∧
-      ∫ ω, f (ω q) ∂gaussianEntries = ∫ z, f z ∂gaussianReal 0 1 :=
-  ⟨(coord_hasLaw q).integrable_comp hf, (coord_hasLaw q).integral_comp hm.aestronglyMeasurable⟩
 
 /-- Functions of two distinct coordinates are independent: the expectation of their product factors. -/
 theorem coord_pair {f g : ℝ → ℝ} {a b : ℕ × ℕ} (hab : a ≠ b) (hfm : Measurable f) (hgm : Measurable g)
@@ -30,27 +26,11 @@ theorem coord_pair {f g : ℝ → ℝ} {a b : ℕ × ℕ} (hab : a ≠ b) (hfm :
   rw [← hfe, ← hge]
   exact ⟨hi.integrable_mul hfi hgi, hi.integral_mul_eq_mul_integral hfi.aestronglyMeasurable hgi.aestronglyMeasurable⟩
 
-/-- An average of `n > 0` integrable terms of expectation `v` has expectation `v`. -/
-theorem avg_integral {n : ℕ} (hn : 0 < n) {F : ℕ → WΩ → ℝ} {v : ℝ}
-    (hF : ∀ j, Integrable (F j) gaussianEntries ∧ ∫ ω, F j ω ∂gaussianEntries = v) :
-    Integrable (fun ω => (∑ j ∈ Finset.range n, F j ω) / n) gaussianEntries ∧
-      ∫ ω, (∑ j ∈ Finset.range n, F j ω) / n ∂gaussianEntries = v := by
-  refine ⟨(integrable_finsetSum _ fun j _ => (hF j).1).div_const _, ?_⟩
-  rw [integral_div, integral_finsetSum _ fun j _ => (hF j).1]
-  simp only [fun j => (hF j).2, Finset.sum_const, Finset.card_range, nsmul_eq_mul]
-  field_simp
-
 theorem integrable_abs_relu_pow (k : ℕ) : Integrable (fun z => |Ops.relu z| ^ k) (gaussianReal 0 1) :=
   (Limits.integrable_abs_pow_gaussian k 1).mono' (measurable_relu.abs.pow_const k).aestronglyMeasurable
     (Filter.Eventually.of_forall fun z => by
       rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
       exact pow_le_pow_left₀ (abs_nonneg _) (abs_relu_le z) k)
-
-theorem abs_pow_four (z : ℝ) : |z| ^ 4 = z ^ 4 := Even.pow_abs (by decide) z
-
-theorem gaussian_abs_pow_four : ∫ z, |z| ^ 4 ∂gaussianReal 0 1 = 3 := by
-  simp only [abs_pow_four, Limits.integral_pow_four_gaussianReal]
-  norm_num
 
 /-- `E relu(Z)⁴ ≤ E Z⁴ = 3`. -/
 theorem relu_four_le : ∫ z, |Ops.relu z| ^ 4 ∂gaussianReal 0 1 ≤ 3 :=
@@ -252,8 +232,8 @@ theorem absint_step_witness_hidden (asm : String → Prop) :
     hidUpdate_momentSat hidNet0 hidNet (fun a b e C h => by simp [hidDecl] at h) [hidNode] [hidIn] hidFinal
     hidRun_witness (fun i hi => ?_) (fun k hk => ?_) (fun k hk => ?_) fun k hk => ?_⟩
   · obtain rfl : i = 0 := by simpa using hi
-    refine unchanged_conc asm rfl ⟨fun _ => ⟨fun N hN => (hidX_ms hN).1, fun l hl => ?_, fun N hN _ => ?_⟩,
-      fun _ => ⟨⟨fun Q hQ N hN _ => ?_, fun T hT => by simp at hT⟩, hidX_deps,
+    refine unchanged_conc asm rfl ⟨fun _ => ⟨fun N hN _ => (hidX_ms hN).1, fun l hl => ?_, fun N hN _ => ?_⟩,
+      fun _ => ⟨⟨fun Q hQ N hN _ => ?_, fun T hT => by simp at hT, fun _ h => by simp at h⟩, hidX_deps,
         fun N _ => measurable_pi_iff.mpr fun l => measurable_relu.comp (measurable_pi_apply _)⟩⟩
     · rw [← Option.some.inj hl]
       norm_num
@@ -266,5 +246,60 @@ theorem absint_step_witness_hidden (asm : String → Prop) :
   · exact fun _ _ => rfl
   · exact fun _ _ => rfl
   exact ⟨_, linear_step_aligned_kindSound witnessConsts hidConsts true, hidNode_pre asm⟩
+
+/-- The witness step input `k` of `d N` entries: `gaussRow k 1` at init, at step t plus, when it changes (`b`), the
+    independent `gaussRow (k + 1)` of scale `N^(-1/2)`. -/
+noncomputable def gaussStep (k : ℕ) (d : ℝ → ℕ) (b : Bool) : Tensor WΩ :=
+  ⟨d, gaussRow k fun _ => 1, fun N ω j =>
+    gaussRow k (fun _ => 1) N ω j + if b then gaussRow (k + 1) (fun N => N ^ (-1/2 : ℝ)) N ω j else 0⟩
+
+theorem measurable_gaussStep_vt (k : ℕ) (d : ℝ → ℕ) (b : Bool) (N : ℝ) (j : ℕ) :
+    Measurable fun ω => (gaussStep k d b).vt N ω j := by
+  have h : ∀ k' (s : ℝ → ℝ), Measurable fun ω => gaussRow k' s N ω j := fun k' s =>
+    measurable_pi_iff.mp (measurable_gaussRow k' s N (n := j + 1)) ⟨j, j.lt_succ_self⟩
+  cases b
+  · simpa [gaussStep] using h k fun _ => 1
+  · simp only [gaussStep, ↓reduceIte]
+    exact (h k _).add (h (k + 1) _)
+
+/-- The channels of `gaussStep`'s change: shared, width^(-1/2). -/
+abbrev gaussCh : Option Exp × Option Exp × Option Exp × Option Exp := (some (Mlp2.width (-1/2)), none, none, none)
+
+/-- Its certificate at order `p`, `E|Z|^p = g`: init `gaussRowCert one`; the change in `gaussCh` when it changes
+    (none otherwise), exact at `g`. -/
+def gaussStepCert (p : ℕ) (g : ℝ) (b : Bool) : StepCert :=
+  (gaussRowCert one, ⟨if b then gaussCh else (none, none, none, none), p, g, some g, 1, []⟩)
+
+theorem gaussStep_conc (asm : String → Prop) (k : ℕ) {d : ℝ → ℕ} (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N)
+    {p : ℕ}
+    {g : ℝ} (hp : 0 < p) (hg : ∫ z, |z| ^ p ∂gaussianReal 0 1 = g) (hg0 : 0 < g) (b : Bool) :
+    StepConc wA (fun _ => 1) asm witnessSrc gaussianEntries (gaussStep k d b) (.ok (gaussStepCert p g b)) := by
+  have hdm : ∀ N, dmom p (gaussStep k d b) N = fun ω => if b then
+      (∑ j ∈ Finset.range (d N), |gaussRow (k + 1) (fun N => N ^ (-1/2 : ℝ)) N ω j| ^ p) / d N else 0 :=
+    fun N => funext fun ω => by cases b <;> simp [dmom, gaussStep, zero_pow hp.ne']
+  refine ⟨gaussRow_conc asm k (fun N _ => by simp) hd, fun _ => ⟨fun N hN _ => ?_,
+    ⟨fun l hl => by cases hl; exact hg0, fun N hN _ => ?_⟩⟩⟩ <;> dsimp only [gaussStepCert] <;> rw [hdm N] <;>
+    cases b
+  · exact integrable_const _
+  · exact (gaussRow_moment (k + 1) p _ (hd N hN) N).1
+  · simp [chanSum]
+  · have hNp : 0 < N := by linarith
+    have hs : |N ^ (-1/2 : ℝ)| ^ p = N ^ ((p : ℝ) * val wA (fun _ => 1) (Mlp2.width (-1/2))) := by
+      rw [abs_of_pos (Real.rpow_pos_of_pos hNp _), ← Real.rpow_natCast, ← Real.rpow_mul hNp.le, val_wwidth]
+      push_cast
+      ring_nf
+    simp only [↓reduceIte, (gaussRow_moment (k + 1) p _ (hd N hN) N).2, hg, hs]
+    simp [chanSum, mul_comm]
+
+/-- A step node's certificate on known inputs with fresh own draws, change constants `k` and the rule's value
+    `(f, ch)`: channels `ch`, upper `k.1`, lower `k.2.1` when two-sided. -/
+theorem StepNode.certify_of {Ω : Type*} {d : UpdateDecl} {n : StepNode Ω} {cs : List StepCert}
+    {k : ℝ × Option ℝ × ℝ} {f : Exp} {ch : Option Exp × Option Exp × Option Exp × Option Exp}
+    (hf : n.fresh (cs.map (·.1)) = true) (hk : n.κΔ d cs = some k) (hr : n.rule.rule (cs.map StepCert.val) = some (f,
+        ch)) :
+    ∃ c, n.certify d cs = some c ∧ c.2.chans = ch ∧ c.2.hi = k.1 ∧
+      c.2.lo = if n.twoSided d cs then k.2.1 else none := by
+  simp only [StepNode.certify, hf, ↓reduceIte, hk, Option.bind_some, hr, Option.map_some]
+  exact ⟨_, rfl, rfl, rfl, rfl⟩
 
 end TensorEngine.AbsInt

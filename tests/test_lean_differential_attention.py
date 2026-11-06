@@ -11,9 +11,15 @@ Cases that would expose a semantic difference: Tq != Tk (which operand is summed
 factor (scaled once, not twice or never), nonzero incoming gradients at masked (k > q) positions (must
 not leak into the score gradient), large score gaps (max shift), non-normalised weights for attend, and
 the softmax map used as a Jacobian-vector product (the forward-mode derivative, `rules.delta`).
+
+The convex reads (`Ops/ConvexRead.lean`) are compared with the torch functions GraphModel executes,
+`primitives.pool.pool` and `primitives.depth_read.depth_read`, on full batched tensors, one Lean case per lane
+(pool: a batch element and leading channels; depth_read: a position).
 """
 from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
+from tensor_engine.primitives.depth_read import KEY_EPS, depth_read
+from tensor_engine.primitives.pool import pool
 
 import pytest
 import torch
@@ -147,3 +153,52 @@ def test_attend_backward(lean):
             cases.append(["attendBackV", str(Tq), str(Tk), str(d), *floats(p_h), *floats(g_h)])
             refs.append(dv[(0, slice(None), *h)].reshape(Tk, d))
     check(lean(cases), refs, "attend backward")
+
+
+def test_pool_forward(lean):
+    """Blocks with trailing positions dropped, r = 1 (the identity), several leading channel dims, the positional bias,
+    overlap (block 0's previous half masked, later blocks reading 2r slots) and large logit gaps (the max shift)."""
+    g = torch.Generator().manual_seed(15)
+    cases, refs = [], []
+    # (T, ratio, channel dims, overlap, bias, logit scale)
+    for T, r, dims, overlap, biased, scale in [(7, 3, (4,), False, True, 1.0), (6, 2, (2, 3), False, False, 1.0),
+                                               (5, 1, (3,), False, True, 1.0), (8, 2, (2, 4), True, True, 1.0),
+                                               (9, 3, (6,), True, False, 30.0), (4, 4, (2,), True, True, 1.0)]:
+        v, z = randn(g, 2, T, *dims), randn(g, 2, T, *dims, scale=scale)
+        b = randn(g, r, *dims) if biased else None
+        out = pool(v, z, r, b, overlap)                              # (2, T // r, *dims[:-1], D or D / 2)
+        lead, D = dims[:-1], dims[-1]
+        bias = torch.zeros(r, *dims, dtype=torch.float64) if b is None else b
+        for bi in range(2):
+            for c in [()] if not lead else [(c,) for c in range(lead[0])]:
+                lane = (bi, slice(None), *c)
+                args = [*floats(v[lane]), *floats(z[lane]), *floats(bias[(slice(None), *c)])]
+                cases.append(["poolOverlap", str(T), str(r), str(D // 2), *args] if overlap
+                             else ["pool", str(T), str(r), str(D), *args])
+                refs.append(out[lane])
+    check(lean(cases), refs, "pool")
+
+
+def test_depth_read_forward(lean):
+    """Depth 1, with and without the partial sum, several feature dims, a zero query (uniform weights), a large query
+    (peaked weights), and sources tiny enough (and zero) that the keys' eps matters."""
+    g = torch.Generator().manual_seed(16)
+    cases, refs = [], []
+    # (stack depth, partial, feature dims, query scale, source scale of the first entry)
+    for S, partial, feats, qs, tiny in [(1, False, (4,), 1.0, 1.0), (1, True, (3,), 1.0, 1.0),
+                                        (3, True, (2, 3), 1.0, 1.0), (4, False, (5,), 0.0, 1.0),
+                                        (2, True, (4,), 20.0, 1.0), (3, True, (4,), 1.0, 1e-7),
+                                        (2, False, (3,), 1.0, 0.0)]:
+        stack = randn(g, 2, 3, S, *feats)
+        stack[:, :, 0] *= tiny
+        part = randn(g, 2, 3, *feats) if partial else None
+        query = randn(g, *feats, scale=qs)
+        out = depth_read(stack, query, part)                         # (2, 3, *feats)
+        F = int(torch.tensor(feats).prod())
+        for bi in range(2):
+            for t in range(3):
+                p = part[bi, t].reshape(1, F) if partial else torch.zeros(0, F, dtype=torch.float64)
+                cases.append(["depthRead", str(S), str(int(partial)), str(F), *floats(KEY_EPS),
+                              *floats(stack[bi, t].reshape(S, F)), *floats(p), *floats(query)])
+                refs.append(out[bi, t])
+    check(lean(cases), refs, "depth_read")

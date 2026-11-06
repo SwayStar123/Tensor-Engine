@@ -3,7 +3,8 @@ on Float by `primcheck_elementwise`, helpers: tests/lean_runner.py) against the 
 executes (float64):
 
   * activations: `torch_ops.act` (relu, tanh, sigmoid, silu, exact gelu with a Lean-computed erf, tanh-approximated
-    gelu (forward only), relu6, hardsigmoid) and their backward maps against `torch.autograd` of it;
+    gelu (forward only), relu6, hardsigmoid; forward only: hardswish, sin, softplus, sqrt_softplus, bounded_decay)
+    and their backward maps against `torch.autograd` of it;
   * `torch_ops.bias`, `torch_ops.gain` (parameter tiled along x's suffix), `torch_ops.residual` (and L of them in a
     row), `torch_ops.normalized_residual`; the `add`, `mul`, `scale`, `offset` ops (GraphModel executes them as
     the torch expressions `a + b`, `a * b`, `x * factor`; there is no torch_ops function for them), and the mul
@@ -120,6 +121,21 @@ def test_flat_edged_activations(lean):
     assert r6.tolist() == [0.0, 0.0, 1.0, 0.0, 1.0]
     sixth = float(torch.tensor(1 / 6, dtype=torch.float32))
     assert hs.tolist() == [0.0, sixth, 0.0, 0.0, sixth] and sixth != 1 / 6
+
+
+def test_gate_activations_forward(lean):
+    """hardswish, sin, softplus, sqrt_softplus, bounded_decay (`actOp`'s ops), forward, on the generic inputs and
+    around softplus' threshold 20 (above it torch returns x, which differs from log(1 + e^x) by ~e^-20, far above the
+    tolerance) and bounded_decay's float32 cap (reached for a very negative input)."""
+    gen = torch.Generator().manual_seed(47)
+    fns = ["hardswish", "sin", "softplus", "sqrt_softplus", "bounded_decay"]
+    threshold = torch.tensor([19.0, 20.0, math.nextafter(20.0, math.inf), 20.5, 25.0], dtype=torch.float64)
+    xs = [*_inputs(gen), threshold]
+    cases = [["act", fn, str(x.numel()), *floats(x)] for fn in fns for x in xs]
+    _check(lean(cases), [torch_ops.act(x, fn) for fn in fns for x in xs], "gate activations forward")
+    sp, cap = lean([["act", "softplus", "1", *floats(threshold[3:4])],
+                    ["act", "bounded_decay", "1", *floats(torch.tensor([-40.0], dtype=torch.float64))]])
+    assert sp.item() == 20.5 and cap.item() == 1 - 2.0 ** -24
 
 
 def test_gelu_dense(lean):

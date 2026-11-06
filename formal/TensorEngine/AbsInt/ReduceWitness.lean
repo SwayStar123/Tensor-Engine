@@ -42,7 +42,7 @@ theorem reduce_certRun : certRun [reduceIn] [reduceNode] = some [.ok reduceIn, .
   have hs : reduceNode.stated = ["position-reduction initialization independence and trained-change coherence"] := by
     decide
   have t : reduceNode.transfer [.ok reduceIn] = .ok reduceOut :=
-    Node.transfer_of_certify (cs := [_]) (by
+    Node.transfer_of_certify (cs := [_]) rfl (by
       simp only [Node.certify, List.map_cons, List.map_nil, reduceIn, h, hs, Option.map_some]
       norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup,
         reduceNode, reduceκ, reduceConsts, reduceOut,
@@ -75,7 +75,8 @@ theorem absint_reduce_witness (asm : String → Prop) (S : String → ℝ → Me
     (fun _ => zero_le_one) gaussianEntries reduceNet [reduceNode] [reduceIn] _ reduce_certRun (fun i hi => ?_)
     (fun k hk => ?_) fun k hk => ?_).1⟩
   · obtain rfl : i = 0 := by simpa using hi
-    refine ⟨fun _ => ⟨fun N hN => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨lawHolds_unknown _ _ _ _ _, trivial,
+    refine ⟨fun _ => ⟨fun N hN _ => ?_, fun l hl => ?_, fun N hN _ => ?_⟩,
+      fun _ => ⟨lawHolds_unknown _ _ _ _ _, trivial,
       fun N _ => measurable_pi_iff.mpr fun j => measurable_pi_apply _⟩⟩
     · simp only [reduceNet, ms, Finset.sum_range]
       exact (integrable_finsetSum _ fun l _ => by simpa using ((hrow N).1 l).integrable_sq).div_const _
@@ -87,7 +88,7 @@ theorem absint_reduce_witness (asm : String → Prop) (S : String → ℝ → Me
     exact fun _ _ => rfl
   · obtain rfl : k = 0 := by simpa using hk
     refine ⟨_, positionReduce_kindSound reduceConsts, _, _, _, _, _, Mlp2.width 1, Mlp2.width (-1), rfl, rfl, rfl,
-      rfl, rfl, rfl, rfl, rfl, one_pos, by norm_num [reduceConsts], fun _ N _ i p q hpq => by
+      rfl, rfl, rfl, rfl, rfl, one_pos, by norm_num [reduceConsts], fun _ N _ _ i p q hpq => by
         have h := (hrow N).2.1 p q hpq
         simp only [one_mul] at h
         exact h, fun N hN _ => ?_⟩

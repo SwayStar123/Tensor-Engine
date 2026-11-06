@@ -7,6 +7,7 @@
 import TensorEngine.AbsInt.Kinds.Act
 import TensorEngine.AbsInt.Kinds.Add
 import TensorEngine.AbsInt.Kinds.Linear
+import TensorEngine.AbsInt.Kinds.Shape
 
 namespace TensorEngine.AbsInt
 
@@ -65,6 +66,26 @@ noncomputable def witnessNodes : List (Node WΩ) :=
   [witnessNode, actAt reluMoments "h1" 1, quarterNode, addNode, scaleNode, w2Node, actAt tanhMoments "h2" 6]
 
 noncomputable def hidden (N : ℝ) (ω : WΩ) : ℕ → ℝ := witnessNode.exec N ω [fun _ => 1]
+
+/-- `W_h1`'s init output: Θ(1) with constants `[1, 2]`, fourth moment 12, Gaussian-mixture entries of moment ratio 2,
+    a function of `W_h1`. -/
+def linOut : Cert := ⟨Exp.one, 2, some 1, 1, [], { m4 := some 12, gmix := some 2 }, some ["W_h1"]⟩
+
+/-- `W_h1` on the all-ones input certifies `linOut`. -/
+theorem linOut_certify : witnessNode.certify [onesCert] = some linOut := by
+  have h1 : witnessNode.rule.rule [Exp.one] = some Exp.one := by decide +kernel
+  have hs1 : witnessNode.stated = [] := by decide
+  simp only [Node.certify, List.map_cons, List.map_nil, onesCert, h1, hs1, Option.map_some]
+  norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e,
+    Mlp2.linear, GOp.toFOp, List.eraseDups_cons, List.eraseDups_nil, witnessNode, Pre.linearκ, Pre.linearLaw,
+    witnessConsts, linOut]
+
+/-- `W_h1`'s output lies within `linOut`: two-sided `[1, 2]`, a Gaussian mixture, a function of `W_h1`
+    (`linear_init_kindSound`). -/
+theorem linOut_conc (asm : String → Prop) : ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim hidden linOut :=
+  linear_init_kindSound witnessConsts true wA (fun _ => 1) (fun _ => zero_le_one) asm witnessSrc witnessNode
+    gaussianEntries ⟨[wdim], [fun _ _ _ => 1]⟩ wdim rfl (freshGaussianLinear_witness asm).1 [onesCert] linOut
+    (.cons (onesCert_conc asm _) .nil) rfl linOut_certify
 
 noncomputable def act1 (N : ℝ) (ω : WΩ) : ℕ → ℝ := (actAt reluMoments "h1" 1).exec N ω [hidden N ω]
 
@@ -141,7 +162,7 @@ theorem witness_certRun : certRun witnessEnv witnessNodes = some witnessFinal :=
     linear_combination 625 * ht
   have t1 : witnessNode.transfer [.ok onesCert] =
       .ok ⟨Exp.one, 2, some 1, 1, [], { m4 := some 12, gmix := some 2 }, some ["W_h1"]⟩ :=
-    Node.transfer_of_certify (cs := [_]) (by
+    Node.transfer_of_certify (cs := [_]) rfl (by
       simp only [Node.certify, List.map_cons, List.map_nil, onesCert, h1, hs1, Option.map_some]
       norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e,
         Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
@@ -149,7 +170,7 @@ theorem witness_certRun : certRun witnessEnv witnessNodes = some witnessFinal :=
   have t2 : (actAt reluMoments "h1" 1).transfer
       [.ok ⟨Exp.one, 2, some 1, 1, [], { m4 := some 12, gmix := some 2 }, some ["W_h1"]⟩] =
       .ok ⟨Exp.one, 1, some 2⁻¹, 1, [], { m4 := some 12 }, some ["W_h1"]⟩ :=
-    Node.transfer_of_certify (cs := [_]) (by
+    Node.transfer_of_certify (cs := [_]) rfl (by
       simp only [Node.certify, List.map_cons, List.map_nil, h2, hs2, Option.map_some]
       norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e,
         Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
@@ -157,7 +178,7 @@ theorem witness_certRun : certRun witnessEnv witnessNodes = some witnessFinal :=
   have t3 : quarterNode.transfer
       [.ok ⟨Exp.one, 2, some 1, 1, [], { m4 := some 12, gmix := some 2 }, some ["W_h1"]⟩] =
       .ok ⟨Exp.one, 8⁻¹, some 16⁻¹, 1, [], { m4 := some (3 / 64), gmix := some 8⁻¹ }, some ["W_h1"]⟩ :=
-    Node.transfer_of_certify (cs := [_]) (by
+    Node.transfer_of_certify (cs := [_]) rfl (by
       simp only [Node.certify, List.map_cons, List.map_nil, h3, hs3, Option.map_some]
       norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e,
         Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
@@ -165,7 +186,7 @@ theorem witness_certRun : certRun witnessEnv witnessNodes = some witnessFinal :=
   have t4 : addNode.transfer [.ok ⟨Exp.one, 1, some 2⁻¹, 1, [], { m4 := some 12 }, some ["W_h1"]⟩,
       .ok ⟨Exp.one, 8⁻¹, some 16⁻¹, 1, [], { m4 := some (3 / 64), gmix := some 8⁻¹ }, some ["W_h1"]⟩] =
       .ok ⟨Exp.one, 9 / 4, some 8⁻¹, 1, [], { m4 := some (1875 / 64) }, some ["W_h1"]⟩ :=
-    Node.transfer_of_certify (cs := [_, _]) (by
+    Node.transfer_of_certify (cs := [_, _]) rfl (by
       simp only [Node.certify, List.map_cons, List.map_nil, h4, hs4, Option.map_some]
       simp only [Cert.of, Cert.m4e, addNode, addLaw, Option.some_or, Option.bind_some, Option.map_some, hm4]
       norm_num [Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Mlp2.linear,
@@ -173,7 +194,7 @@ theorem witness_certRun : certRun witnessEnv witnessNodes = some witnessFinal :=
         List.eraseDups_nil, addκ, addLo, hle, hsq])
   have t5 : scaleNode.transfer [.ok ⟨Exp.one, 9 / 4, some 8⁻¹, 1, [], { m4 := some (1875 / 64) }, some ["W_h1"]⟩] =
       .ok ⟨Mlp2.width (-1/2), 9 / 4, some 8⁻¹, 1, [], { m4 := some (1875 / 64) }, some ["W_h1"]⟩ :=
-    Node.transfer_of_certify (cs := [_]) (by
+    Node.transfer_of_certify (cs := [_]) rfl (by
       simp only [Node.certify, List.map_cons, List.map_nil, h5, hs5, Option.map_some]
       norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e,
         Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
@@ -182,7 +203,7 @@ theorem witness_certRun : certRun witnessEnv witnessNodes = some witnessFinal :=
       [.ok ⟨Mlp2.width (-1/2), 9 / 4, some 8⁻¹, 1, [], { m4 := some (1875 / 64) }, some ["W_h1"]⟩] =
       .ok ⟨Mlp2.width (-1/2), 9 / 2, some 8⁻¹, 1, [], { m4 := some (5625 / 16), gmix := some (1875 / 4) },
         some ["W_h2", "W_h1"]⟩ :=
-    Node.transfer_of_certify (cs := [_]) (by
+    Node.transfer_of_certify (cs := [_]) rfl (by
       simp only [Node.certify, List.map_cons, List.map_nil, h6, hs6, Option.map_some]
       norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e,
         Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
@@ -190,7 +211,7 @@ theorem witness_certRun : certRun witnessEnv witnessNodes = some witnessFinal :=
   have t7 : (actAt tanhMoments "h2" 6).transfer [.ok ⟨Mlp2.width (-1/2), 9 / 2, some 8⁻¹, 1, [],
       { m4 := some (5625 / 16), gmix := some (1875 / 4) }, some ["W_h2", "W_h1"]⟩] =
       .ok ⟨Mlp2.width (-1/2), 9 / 2, some 11258⁻¹, 1, [], { m4 := some (5625 / 16) }, some ["W_h2", "W_h1"]⟩ :=
-    Node.transfer_of_certify (cs := [_]) (by
+    Node.transfer_of_certify (cs := [_]) rfl (by
       simp only [Node.certify, List.map_cons, List.map_nil, h7, hs7, Option.map_some]
       norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e,
         Mlp2.linear, GOp.toFOp, List.eraseDups_cons,

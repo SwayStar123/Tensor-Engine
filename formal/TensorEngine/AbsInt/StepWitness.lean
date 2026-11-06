@@ -6,14 +6,13 @@
    `W_h1` declaring "aligned" updates with SGD's update shape `δ x0ᵀ` on the all-ones input, a two-sided Θ(1) change;
    and that change through a `scale` (`absint_step_witness_chain`). -/
 import TensorEngine.AbsInt.Kinds.StepAligned
+import TensorEngine.AbsInt.Kinds.StepShape
+import TensorEngine.AbsInt.Witness
 import TensorEngine.Proofs.RuleCheck.ConcreteRule
 
 namespace TensorEngine.AbsInt
 
 open Rules Exp MeasureTheory ProbabilityTheory Pre
-
-/-- The width `⌈N⌉`. -/
-noncomputable abbrev wdim : ℝ → ℕ := fun N => ⌈N⌉₊
 
 /-- `freshGaussianLinear_gaussian` in the source model `witnessSrc`. -/
 theorem linear_pre (asm : String → Prop) {n : Node (ℕ × ℕ → ℝ)} {mu g : Option Exp}
@@ -68,10 +67,6 @@ noncomputable def stepNodes : List (StepNode (ℕ × ℕ → ℝ)) := [linearSte
 
 /-- The input: all ones (`onesCert`: exactly Θ(1), fourth moment 1, deterministic), unchanged. -/
 def stepIn : StepCert := (onesCert, ⟨(none, none, none, none), 2, 0, some 1, 1, []⟩)
-
-/-- `W_h1`'s init output: Θ(1) with constants `[1, 2]`, fourth moment 12, Gaussian-mixture entries of moment ratio 2,
-    a function of `W_h1`. -/
-def linOut : Cert := ⟨Exp.one, 2, some 1, 1, [], { m4 := some 12, gmix := some 2 }, some ["W_h1"]⟩
 
 /-- `W_h1`'s output: `linOut` at init, a shared change of exponent width^(-1/2) with constants `[1, 2]`. -/
 def stepOut : StepCert := (linOut, ⟨(some (Mlp2.width (-1/2)), none, none, none), 2, 2, some 1, 1, []⟩)
@@ -238,7 +233,7 @@ theorem absint_step_witness (asm : String → Prop) :
       fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j), true, rfl, hlin.1, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hug, hpg,
       rfl, rfl,
       rfl, rfl, one_pos, one_pos, one_pos,
-      fun N _ => gaussian_freshRows _ (fun N i l => (⌈N⌉₊ + (i * ⌈N⌉₊ + l), 0))
+      fun N _ => gaussian_indepRows _ (fun N i l => (⌈N⌉₊ + (i * ⌈N⌉₊ + l), 0))
         fun i l l' h => Fin.ext (by simpa using h), hgu.ge, fun _ => hgu, fun N hN _ => ?_⟩
     have hN' : 0 < N := by linarith
     simp only [hf, val_wwidth, val_one, mul_zero, Real.rpow_zero, Rat.cast_one, Real.rpow_one, one_mul, one_pow,
@@ -307,8 +302,6 @@ theorem alignedNode_transfer : alignedNode.transfer stepDecl [.ok stepIn] = .ok 
 theorem alignedRun_witness : stepRun stepDecl [stepIn] [alignedNode] = some alignedFinal := by
   have i1 : alignedNode.op.inputs = [0] := rfl
   simpa [stepRun, alignedFinal, propagateV, i1] using alignedNode_transfer
-
-theorem wdim_pos {N : ℝ} (hN : 1 ≤ N) : 0 < wdim N := Nat.ceil_pos.mpr (by linarith)
 
 theorem outerUpdate_momentSat : stepDecl.MomentSat wA (fun _ => 1) gaussianEntries outerUpdate :=
   stepDecl_momentSat (fun N j => (⌈N⌉₊ + j / ⌈N⌉₊, 0)) (fun _ _ _ => rfl) fun _ hN =>

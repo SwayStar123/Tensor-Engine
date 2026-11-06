@@ -182,6 +182,39 @@ def needed(uses: Uses, paths: dict[str, Path], graph: dict[str, list[str]], clos
     return out
 
 
+OPEN = re.compile(r"(\s*open\s+(?:scoped\s+)?)(.*)$")
+OPEN_STOP = {"hiding", "renaming", "in"}
+NAMESPACE = re.compile(r"[^\W\d][\w.'\u00ab\u00bb]*")
+IN_SCOPE = re.compile(r"(?:^|\s)in(?:\s+(.*))?$")
+
+
+def drop_dead_opens(lines: list[str], dead: set[str]) -> list[str]:
+    """`lines` without the `open` namespaces in `dead`: an `open` left with no namespace goes (any `hiding`,
+    `renaming` or name list with it), keeping the command an `in` scoped it over."""
+    out = []
+    for line in lines:
+        m = OPEN.match(line)
+        if not m:
+            out.append(line)
+            continue
+        rest = m.group(2)
+        names, end = [], 0
+        for token in re.finditer(r"\S+", rest):
+            if token.group() in OPEN_STOP or not NAMESPACE.fullmatch(token.group()):
+                break
+            names.append(token.group())
+            end = token.end()
+        if not set(names) & dead:
+            out.append(line)
+            continue
+        kept = [n for n in names if n not in dead]
+        if kept:
+            out.append(m.group(1) + " ".join(kept) + rest[end:])
+        elif (scoped := IN_SCOPE.search(rest[end:])) and scoped.group(1):
+            out.append(line[:len(line) - len(line.lstrip())] + scoped.group(1))
+    return out
+
+
 class External:
     """The dependencies' modules (Mathlib, ...) and the imports through which their declarations reach importers, read
     from their sources under `.lake/packages`."""
@@ -192,6 +225,21 @@ class External:
                       if ".lake" not in p.relative_to(pkg).parts}
         self._imports: dict[str, list[str]] = {}
         self._closures: dict[str, frozenset[str]] = {}
+        self._core: set[str] | None = None
+
+    @property
+    def core(self) -> set[str]:
+        """The namespaces the toolchain's own `Init`, `Std` and `Lean` sources declare: always imported, so never
+        dead whatever the removed imports declare."""
+        if self._core is None:
+            prefix = subprocess.run(["lean", "--print-prefix"], cwd=FORMAL, check=True, capture_output=True,
+                                    text=True).stdout.strip()
+            sources = Path(prefix) / "src" / "lean"
+            files = [f for root in ("Init", "Std", "Lean") for f in (sources / root).rglob("*.lean")]
+            if not files:
+                raise FileNotFoundError(f"no Lean core sources under {sources}: cannot tell which namespaces are core")
+            self._core = set().union(*(namespaces(f.read_text(encoding="utf-8")) for f in files))
+        return self._core
 
     def imports(self, m: str) -> list[str]:
         if m not in self._imports:
@@ -211,6 +259,11 @@ class External:
                     todo += self.imports(x)
             self._closures[m] = frozenset(seen)
         return self._closures[m]
+
+    def namespaces(self, m: str) -> set[str]:
+        """The namespaces module `m` opens by `namespace` commands."""
+        p = self.files.get(m)
+        return namespaces(p.read_text(encoding="utf-8")) if p else set()
 
     def closure(self, mods) -> set[str]:
         return set().union(*(self._closure_of(m) for m in mods))
@@ -248,6 +301,20 @@ def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[st
         """The external imports of the project modules `mods` and everything they import."""
         return [x for y in mods for z in closure(y) for x in direct[z] if x not in paths]
 
+    decl_spaces = defaultdict(set)      # module -> namespaces its declaration names live in
+    for c, m in uses.module.items():
+        parts = c.split(".")
+        decl_spaces[m] |= {".".join(parts[:i]) for i in range(1, len(parts))}
+
+    def declared(mods, external_mods) -> set[str]:
+        """The namespaces declared by the project modules `mods` (with their imports) and external ones."""
+        spaces = set()
+        for x in external.closure(external_mods + project_external(mods)):
+            spaces |= external.namespaces(x)
+        for x in set().union(*(closure(y) for y in mods)):
+            spaces |= namespaces(paths[x].read_text(encoding="utf-8")) | decl_spaces[x]
+        return spaces
+
     wrong = {}
     for m, p in sorted(paths.items()):
         text = p.read_text(encoding="utf-8")
@@ -284,6 +351,10 @@ def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[st
             block += [f"import {x}" for x in lost]
             block += [original.get(x, f"import {x}") for x in keep]
             lines[at[0]:at[-1] + 1] = block
+            # an `open` of a namespace only the removed imports declare (and core does not) would be unknown
+            own_spaces = namespaces(text) | decl_spaces[m]
+            dead = declared(graph[m], own) - declared(keep, own + lost) - own_spaces - external.core
+            lines = drop_dead_opens(lines, dead)
             p.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return wrong
 
