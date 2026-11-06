@@ -1865,8 +1865,8 @@ is stated below the threshold; an expectation only: a lower bound does not imply
   which the engine names by the updates they build. The lineage is a correlation record, not measurability (a linear
   output's lineage is its weight and its input's norm), so it cannot generate the sources; it bounds them from
   below.
-- Obligations (`KindSound`, `StepKindSound`): 49 stated in Lean (generated from `claims/obligations.py`, notation
-  its `CONVENTIONS`), all proved, 46 local; 62 open in prose (`tools/absint_queue.py`), none local; every one names the fact no certificate carries
+- Obligations (`KindSound`, `StepKindSound`): 50 stated in Lean (generated from `claims/obligations.py`, notation
+  its `CONVENTIONS`), all proved, 46 local (`act_range`, exp under an a.s. input range, is not); 62 open in prose (`tools/absint_queue.py`), none local; every one names the fact no certificate carries
   (`FACTS`); `FACT_PHRASES` checks only that the labels agree with the hypotheses' wording, not that a conclusion
   follows. Task 72 proved the 35 local queue entries (or corrected them): bias (random / zero init), orthogonal add,
   offset, lerp (random or deterministic weight), concat, depth_push, gain, batched grouped, shortconv (`Ops.shortConv`), norm (eps
