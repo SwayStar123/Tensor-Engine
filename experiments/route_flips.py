@@ -9,7 +9,8 @@ minus the (k+1)-th logit; selecting on the sigmoid scores is selecting on the lo
 sizes, per seed, with a 95% t interval over the seeds: their spread is the slope's null at the operating point.
 
 p22: p ~ (r / G)^beta (beta = 1, Gaussian logits), ||J|| ~ sqrt(p) x contrast, so at a small step over a fixed gap the
-flips give r^1/2 against the smooth part's r. The engine's route holds the selection (`route.FIXED_SELECTION`).
+flips give r^1/2 against the smooth part's r. The engine's route change carries both (claims.ROUTE_FLIP); its held
+reading (`Assumptions.held_selection`) is H alone.
 
 Cases:
 * ``duration``: the engine's batch / duration schedule (`TrainingScale.weak_force`) scales every lr as tokens^-1/2 at
@@ -85,13 +86,14 @@ def traced_rules(top: int = TOP, pinned: bool = False, training: TrainingScale |
     return traced, derivation, parameterize(derivation, ADAM, training=training)
 
 
-def scheduled(derivation, rules, axis: str = "tokens"):
+def scheduled(derivation, rules, axis: str = "tokens", held: bool = False):
     """The engine's per-step forward and change exponents along ``axis`` when every parameter's step moves with its
-    rule's lr along it (a step is linear in the lr: `solve.evaluate` with each mu shifted)."""
+    rule's lr along it (a step is linear in the lr: `solve.evaluate` with each mu shifted); ``held``: its held reading
+    (`Assumptions.held_selection`)."""
     shift = {name: Mono.of(**{axis: rules[name].lr.get(axis)}) for name in derivation.scales}
     scales = {name: replace(s, mu=s.mu + shift[name]) for name, s in derivation.scales.items()}
-    e = evaluate(derivation.graph, scales, replace(derivation.assumptions, propagation=None, grown_starts=None),
-                 derivation.evaluated_factors)
+    e = evaluate(derivation.graph, scales, replace(derivation.assumptions, propagation=None, grown_starts=None,
+                                                   held_selection=held), derivation.evaluated_factors)
     return e.forward, e.delta
 
 
@@ -194,10 +196,11 @@ def slope(sizes, values) -> tuple[float, float, float]:
 
 def duration_case(seeds: int, ratios=TOKEN_RATIOS, base_lr: float = 1e-2):
     """Along tokens at fixed batch and width 64, under the engine's schedule, on the pinned router: (the engine's
-    forward and change exponents along tokens, the table)."""
+    forward and change exponents along tokens, its held reading's, the table)."""
     traced, derivation, rules = traced_rules(pinned=True, training=WEAK)
     scales = [{"width": 64, "batch": BATCH, "tokens": BASE_TOKENS * ratio} for ratio in ratios]
-    return scheduled(derivation, rules), sweep(traced, derivation, rules, scales, seeds, base_lr)
+    return (scheduled(derivation, rules), scheduled(derivation, rules, held=True),
+            sweep(traced, derivation, rules, scales, seeds, base_lr))
 
 
 def width_case(seeds: int, widths=WIDTHS, base_lr: float = 1e-2, top: int = TOP):
@@ -239,9 +242,9 @@ def main():
     args = parser.parse_args()
     cases = args.case or ("duration", "width", "top1")
     if "duration" in cases:
-        (forward, delta), table = duration_case(args.seeds)
+        (forward, delta), (_, held), table = duration_case(args.seeds)
         print("engine along tokens: logits forward", forward["router.weight"], " logits delta", delta["router.weight"],
-              " routed delta", delta["route"])
+              " routed delta", delta["route"], " held", held["route"])
         report("duration (tokens / base)", TOKEN_RATIOS, table)
     for top in (2, 1) if "width" in cases or "top1" in cases else ():
         if top == 2 and "width" not in cases or top == 1 and "top1" not in cases:

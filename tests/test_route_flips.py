@@ -20,13 +20,20 @@ from tensor_engine.validate import SMALL_SIZES
 pytestmark = pytest.mark.slow
 
 SEEDS = 5
-FIT = route_flips.TOKEN_RATIOS[2:]      # the small-step end, r / G <= 0.13 (the local slopes settle there)
+# fixed a priori: the reading p ~ r / G counts the positions whose margin is within the step (Lemma 3: 2 r); it is
+# linear while 2 r is a small part of the margin's scale, 2 r / G <= 1/4
+RATIO_BOUND = 1 / 8
 ROUTER = "router.weight"                # the router's use: its output is the logits
 
 
 @functools.cache
 def duration():
-    return route_flips.duration_case(SEEDS, ratios=FIT)
+    """(the engine's forward and change exponents along tokens, its held reading's, the table and its token ratios) on
+    the ratios whose measured r / G (seed mean) is at most RATIO_BOUND."""
+    full, held, table = route_flips.duration_case(SEEDS)
+    kept = (table["score_step"] / table["gap"]).mean(0) <= RATIO_BOUND
+    assert kept.sum() >= 3, (table["score_step"] / table["gap"]).mean(0)
+    return full, held, {f: v[:, kept] for f, v in table.items()}, tuple(np.asarray(route_flips.TOKEN_RATIOS)[kept])
 
 
 @functools.cache
@@ -48,40 +55,43 @@ def _check(sizes, values, expected: float, competitor: float | None = None):
 
 
 def _duration_exponents():
-    """(r, G, the routed change) along tokens, as the engine derives them."""
-    (forward, delta), _ = duration()
-    return _along(delta[ROUTER], "tokens"), _along(forward[ROUTER], "tokens"), _along(delta["route"], "tokens")
+    """(r, G, the routed change, its held reading) along tokens, as the engine derives them."""
+    (forward, delta), (_, held), _, _ = duration()
+    return (_along(delta[ROUTER], "tokens"), _along(forward[ROUTER], "tokens"), _along(delta["route"], "tokens"),
+            _along(held["route"], "tokens"))
 
 
 def test_the_schedule_shrinks_the_score_step_over_a_fixed_gap():
-    r, gap, _ = _duration_exponents()
+    r, gap, _, _ = _duration_exponents()
     assert r < gap == 0
-    table = duration()[1]
-    _check(FIT, table["score_step"], r)
-    _check(FIT, table["gap"], gap)
+    _, _, table, ratios = duration()
+    _check(ratios, table["score_step"], r)
+    _check(ratios, table["gap"], gap)
 
 
 def test_the_held_part_is_linear_in_the_step():
-    """H, the change at the selection held, is the routed sum times the step over the margin (claims.
-    ROUTE_WEIGHT_CHANGE), below the engine's change, which the flips set."""
-    r, gap, routed = _duration_exponents()
-    held = _along(duration()[0][0]["route"], "tokens") + r - gap
-    _check(FIT, duration()[1]["held"], held, competitor=routed)
+    """H, the change at the selection held, follows the engine's held reading (`Assumptions.held_selection`: the
+    routed sum times the step over the margin, claims.ROUTE_WEIGHT_CHANGE), below its change, which the flips set."""
+    r, gap, routed, held = _duration_exponents()
+    assert held == _along(duration()[0][0]["route"], "tokens") + r - gap
+    _, _, table, ratios = duration()
+    _check(ratios, table["held"], held, competitor=routed)
 
 
 def test_flips_follow_p22_along_duration():
-    r, gap, routed = _duration_exponents()
-    table = duration()[1]
-    _check(FIT, table["flip_fraction"], r - gap)
-    _check(FIT, table["flips"], (r - gap) / 2, competitor=routed)
+    r, gap, routed, held = _duration_exponents()
+    _, _, table, ratios = duration()
+    _check(ratios, table["flip_fraction"], r - gap)
+    _check(ratios, table["flips"], (r - gap) / 2, competitor=held)
 
 
 def test_routed_change_follows_the_engine_along_duration():
     """The flips' part J (claims.ROUTE_FLIP) dominates the held one along a vanishing step over a fixed margin: the
     routed change reads half the step's exponent, not the held reading's (the step's)."""
-    r, gap, routed = _duration_exponents()
-    assert routed == (r - gap) / 2
-    _check(FIT, duration()[1]["delta"], routed, competitor=r - gap)
+    r, gap, routed, held = _duration_exponents()
+    assert routed == (r - gap) / 2 and held == r - gap
+    _, _, table, ratios = duration()
+    _check(ratios, table["delta"], routed, competitor=held)
 
 
 def test_width_rules_set_the_gap_the_step_and_the_routed_change():
@@ -101,7 +111,10 @@ def test_width_rules_set_the_gap_the_step_and_the_routed_change():
 def test_flip_fraction_is_linear_in_the_step_over_the_gap(case):
     """p ~ (r / G)^beta with beta = 1 for Gaussian logits (p22): the slope of p against that of r / G, per seed,
     nearer 1 than the alternatives 1/2 and 2 (inside their midpoints) at every seed."""
-    sizes, table = (FIT, duration()[1]) if case == "duration" else (route_flips.WIDTHS, width(2)[1])
+    if case == "duration":
+        _, _, table, sizes = duration()
+    else:
+        sizes, table = route_flips.WIDTHS, width(2)[1]
     ratio = table["score_step"] / table["gap"]
     x = np.log(np.asarray(sizes, float))
     beta = [np.polyfit(x, np.log(p), 1)[0] / np.polyfit(x, np.log(q), 1)[0]
@@ -110,8 +123,10 @@ def test_flip_fraction_is_linear_in_the_step_over_the_gap(case):
 
 
 def test_normalised_top1_router_is_loss_invariant_with_zero_gradient():
-    traced, _, _ = route_flips.traced_rules(1)
-    assert ROUTER in invariant_params(traced.graph)
+    traced, derivation, _ = route_flips.traced_rules(1)
+    assert ROUTER in invariant_params(traced.graph) and ROUTER not in invariant_params(traced.graph, finite=True)
+    # the derivation still sizes its lr, and says so
+    assert any("identically zero" in issue for issue in derivation.issues), derivation.issues
     gradients = route_flips.router_gradients()
     assert gradients[2] > 1e-6 and gradients[1] < 1e-12 * gradients[2], gradients
 

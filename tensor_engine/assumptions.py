@@ -559,36 +559,25 @@ ROUTER_OWN_DESCENT = Stated(
 
 ROUTE_MARGIN = Stated(
     "route margin",
-    "a route's flip term reads the selection's margin where the scores' ranking is formed (`rules.ranking_tensor`: "
-    "order-preserving maps change neither the selection nor the step-to-margin ratio), its scale sigma the forward "
-    "scale there (no part common to the members, as for a mean-zero random linear map at init), with a linear "
-    "modulus: a step of scale r there re-selects a fraction ~ min(1, r / sigma) of the k selected members (beta = 1; "
-    "Gaussian scores at init, p22 Lemmas 8-9 for fixed N and k; at growing k the count, the members within r of the "
-    "cutoff, ~ k r / sigma up to log N, is not proved). A density alone gives no power, and a slower modulus means "
-    "more flips than read",
+    "a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, "
+    "and the step there at its RMS (Lemma 3 needs its oscillation over the members), re-selecting a fraction "
+    "min(1, r / sigma) of the k selected (beta = 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9); a part common "
+    "to the members makes sigma over-read. The router's lr is sized by its logits' own Theta(1) step, a convention "
+    "(p22 Theorem 13: the output's maximality alone does not force it)",
     consequence=("route_flip",))
 
 ROUTE_CROSSING = Stated(
     "route crossing",
-    "the flip term's lower side: where the margin is within the step, the step reverses the cutoff pair's order with "
-    "probability bounded below (p22 eq. 19); a step that moves the members' scores in common, or away from the "
-    "boundary, flips less (p22 section 1: equal gap and step laws can flip always or never)",
-    consequence=("route_flip",))
-
-EXPERT_CONTRAST = Stated(
-    "expert contrast",
-    "the flip term's lower side: the swapped members' outputs differ by their own scale (their Gram matrix "
-    "nondegenerate off the common direction, p22 eq. 13); identical or aligned members make a re-selection's jump "
-    "smaller (zero for identical ones)",
+    "where the margin is within the step, the step reverses the cutoff pair's order with probability bounded below "
+    "(p22 eq. 19), and swapped members' outputs differ by their own scale (eq. 13, the expert contrast); a step moving "
+    "the members in common or away from the boundary flips less, identical or aligned members jump less",
     consequence=("route_flip",))
 
 BOUNDARY_AVOIDANCE = Stated(
     "boundary avoidance",
-    "the trained scores keep a positive selection margin almost surely, so finite-step width limits pass through the "
-    "selection (p22 Theorem 14). Gaussian init gives it at init only: training can collapse the scores onto a "
-    "boundary (p22 Counterexample A). Where the margin's scale vanishes along an axis at init (e.g. router logits of "
-    "scale d^-1/2), the width limit is singular at lr -> 0: the initial ranking must be kept, and the limits in width "
-    "and lr do not commute (Counterexample B)")
+    "trained scores keep a positive selection margin almost surely (p22 Theorem 14), proved at init only: training can "
+    "collapse them onto a boundary (Counterexample A), and where the margin vanishes along an axis at init the width "
+    "and lr limits do not commute (Counterexample B)")
 
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",
@@ -914,6 +903,9 @@ class Assumptions:
         pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
         (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`
         (`provenance.correlated_operands`); a tuple overrides it (a meeting average it leaves out refuses).
+    held_selection: the change rules read every top-k selection held over the step, as conformance's measured passes
+        execute them (`validate.HeldSelection`): no re-selection, so no flip term (claims.ROUTE_FLIP). Default: a step
+        re-selects.
 
     Strings are accepted for every choice ("aligned", "1/2", ...) and coerced; unknown values raise
     ValueError. A beta given here must lie in [0, 1].
@@ -935,6 +927,7 @@ class Assumptions:
     sinkhorn_defect_decay: Mono = Mono()
     broadcast_means: tuple[tuple[str, BroadcastMean], ...] | None = None
     desiderata: tuple[str, ...] = DESIDERATA
+    held_selection: bool = False
 
     def __post_init__(self):
         def put(name: str, value) -> None:
@@ -996,7 +989,7 @@ TENSOR_LISTS = ("init_coherent",)
 PARAM_PAIRS = ("structures", "update_ranks")
 TENSOR_PAIRS = ("broadcast_means",)
 UNNAMED = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence", "capture_joint_law",
-           "sinkhorn_defect_decay", "desiderata")
+           "sinkhorn_defect_decay", "desiderata", "held_selection")
 
 
 def _unit(value, what: str):

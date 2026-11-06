@@ -186,4 +186,6 @@ FLAGS: dict[str, Callable] = {
     "private_input": lambda env: bool(env.op.attrs.get("private_input")),
     # route: its values are a member-private matrix use (`route.member_values`)
     "member_values": lambda env: bool(env.op.attrs.get("member_values")),
+    # the step's top-k selections are held (`Assumptions.held_selection`)
+    "held_selection": lambda env: env.a.held_selection,
 }

@@ -427,7 +427,7 @@ def routeForward : Expr :=
 
 /-- `primitives.route.FLIP` -/
 def routeFlip : Expr :=
-  (.ite (.not (.absent (.change 2))) (.claim Claims.ROUTE_FLIP (.cons "jump" routeForward (.cons "excess" (.saturate (.sub (.change 2) (.input 2)) .unit) .nil)) false) .none)
+  (.ite (.and (.not (.absent (.change 2))) (.not (.flag .heldSelection))) (.claim Claims.ROUTE_FLIP (.cons "jump" routeForward (.cons "excess" (.saturate (.sub (.change 2) (.input 2)) .unit) .nil)) false) .none)
 
 /-- `primitives.route.HELD` -/
 def routeHeld : Expr :=

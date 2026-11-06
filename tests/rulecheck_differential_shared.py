@@ -559,7 +559,7 @@ def _assumption_fields(a: Assumptions) -> dict:
             "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
             "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-",
             "bm": "|".join(f"{_name(n)}>{_o(m.exponent)}>{int(m.training_only)}" for n, m in a.broadcast_means or ())
-            or "-"}
+            or "-", "hs": str(int(a.held_selection))}
 
 
 def _dims(d) -> tuple:
@@ -1443,6 +1443,7 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
                           lambda queries: queries.update(_frontier_variant_queries())),
     "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
     "coherent_reduction": ((), lambda queries: queries.update(_coherent_reduction_query())),
+    "held_selection": ((), lambda queries: queries.update(_held_selection_queries())),
 }
 
 
@@ -2001,6 +2002,17 @@ def _coherent_average_queries() -> dict:
             queries.update(_direct_query(graph, kind, "forward", xs, p=p,
                                          assumptions=Assumptions(coherent_averages=(named,))))
     return queries
+
+
+def _held_selection_queries() -> dict:
+    """A route's change with its ranking operand changing, the step re-selecting or its selections held
+    (`Assumptions.held_selection`)."""
+    graph = route_graph()
+    xs = [Mono.of(width=Fraction(-1, 2 + i)) for i in range(3)]
+    dxs = [Mono.of(width=Fraction(-1, 5)), None, Mono.of(width=Fraction(-2, 3))]
+    return {q: e for held in (False, True)
+            for q, e in _direct_query(graph, "route", "delta", xs, dxs=dxs,
+                                      assumptions=Assumptions(held_selection=held)).items()}
 
 
 def _coherent_reduction_query() -> dict:

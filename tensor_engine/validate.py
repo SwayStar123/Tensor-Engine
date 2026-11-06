@@ -41,6 +41,7 @@ from .init_law import InitLaw
 from .onset import forward_sweep, onset
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
+from .rules import operands
 from .primitives.keymask import objective
 from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
@@ -68,7 +69,7 @@ class Unobservable:
 class HeldSelection:
     """While active, the i-th top-k selection (`torch_ops.select`: keymask, route) of a pass reuses the one the first
     pass drew for it (call order), so the measured passes hold selections fixed as `keymask.SELECTION_FIXED` assumes
-    (a route's measured change omits its flip term, claims.ROUTE_FLIP). `rewind` ends a pass,
+    and the derivation's `held_reading` reads them. `rewind` ends a pass,
     as does leaving the block; a pass whose call count differs from the first pass's (data-dependent control flow,
     recomputation) raises."""
 
@@ -708,15 +709,38 @@ def fit(x, seeds, power: int) -> Fit:
     return Fit(float(slopes.mean()), se)
 
 
+def held_reading(d: Derivation) -> Derivation:
+    """``d`` with every top-k selection held over the step (`Assumptions.held_selection`), as the measured passes
+    execute them (`HeldSelection`): the change rows that reading moves take its exponent, attainment, unsoundness and
+    crossovers, and the crossovers' probes (`Derivation.crossover_reach`) read it. Only a ranking operand
+    (`rules.operands`) moves a row."""
+    if d.assumptions.held_selection or all(len(operands(op)) == len(op.inputs) for op in d.graph.ops):
+        return d
+    assumptions = replace(d.assumptions, held_selection=True)
+    held = evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors)
+    moved = {name for name, m in held.delta.items() if m != d.delta.get(name)}
+    rows = {("delta", name) for name in moved}
+
+    def overlay(mine: dict, theirs: dict) -> dict:
+        return {k: v for k, v in mine.items() if k not in rows} | {k: v for k, v in theirs.items() if k in rows}
+
+    return replace(d, assumptions=assumptions, delta=d.delta | {name: held.delta[name] for name in moved},
+                   attained_delta=d.attained_delta | {name: held.attained_delta.get(name) for name in moved},
+                   unsound=overlay(d.unsound, held.unsound), crossovers=overlay(d.crossovers, held.crossovers),
+                   reach={})
+
+
 def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
     torch executors); each check carries the side on which the derivation's exponent is only a bound (`bounds`).
-    ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`)."""
+    ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`). The measured passes hold
+    every top-k selection (`HeldSelection`), so the change rows are the derivation's `held_reading`."""
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
+    d = held_reading(d)
     grads = d
     # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)
     if gradient_scale != d.assumptions.gradient_scale:

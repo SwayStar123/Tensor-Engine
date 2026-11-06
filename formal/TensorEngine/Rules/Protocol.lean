@@ -27,8 +27,9 @@
      sweep              n_in strict ops        -> solve.evaluate's propagation (`Sweep.lean`): `ops` is the ops'
                                                   field strings (the keys above plus `in`: the operands' tensor
                                                   indices, `rules.operands`: the inputs, then a further tensor a
-                                                  delta reads, which forward rules never read, `.`-separated or
-                                                  `-`, `stream`: the stream's name or `_`), each
+                                                  delta reads, which forward rules never read (chosen by
+                                                  Python's `rules.ranking_tensor` walk, not checked here),
+                                                  `.`-separated or `-`, `stream`: the stream's name or `_`), each
                                                   percent-encoded, `,`-separated (`-`: none); `n_in` graph inputs;
                                                   `strict=1`: fail on a violated `require_le`; `cap`: the
                                                   number of sweeps (solve's `MAX_STREAM_ITERATIONS`, default
@@ -80,7 +81,8 @@
      aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
      vi (value_independence), ur (update_ranks: `name>rank|...`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
      `_` None), ca (coherent_averages: the output names of the averages read coherent, `name|name`, `-` empty), bm
-     (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty).
+     (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty), hs
+     (held_selection: `1` held, else `0`).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
 import TensorEngine.Rules.AttnHeadDim
@@ -206,7 +208,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
            valueIndependence := str f "vi" "1", updateRanks, initCoherent, coherentAverages, depthTied, copyCommon,
-           broadcastMeans }
+           broadcastMeans, heldSelection := str f "hs" "0" == "1" }
 
 def opInfo (f : Fields) : Except String OpInfo := do
   let pname := str f "pname" "_"
