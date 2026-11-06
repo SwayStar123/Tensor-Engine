@@ -495,8 +495,8 @@ ASSUMPTION_DISPOSITIONS = {
     "step independent of the weight": "conditional modelling assumption — step entries symmetric, independent of the weight entry, with no atoms on grid half-spacings",
     "trained gain reading": "conditional modelling assumption — a sum's gain read at trained scales (an upper bound at init): swamping onsets are early",
     "weight binade phase at base": "conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS",
-    "unreached parameter": "structural fact, not a modelling assumption — `Graph.reaching` finds no loss or returned tensor computed from the parameter, so its gradient is exactly zero",
-    "symmetric activation input": "conditional modelling assumption — the act lower claims (`act_silu_lower`, ...) are proved for a centred symmetric input law; a biased or skewed pre-activation is outside them",
+    "unreached parameter": "structural fact, not a modelling assumption — `graph.Graph.reaching` finds no loss or returned tensor computed from the parameter, so its gradient is exactly zero",
+    "symmetric activation input": "conditional modelling assumption — the act lower claims (`claims.act_lower.ACT_SILU_LOWER`, ...) are proved for a centred symmetric input law; a biased or skewed pre-activation is outside them",
     "uniform ids": "conditional modelling assumption — a lookup's ids are uniform (the encoding's own law); a Zipf vocabulary gives its top id more terms, so `precision.accumulation.AccumulationError.breaks` bounds the safe size from above only when K is attained",
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
 }
