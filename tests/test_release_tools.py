@@ -285,22 +285,29 @@ def _p(arm="engine", seed_one=range(9), seed_rest=(3, 4, 5), offsets=(-0.01, 0.0
     ]
 
 
-def test_tolerance_is_the_lower_confidence_bound_of_the_seed_one_anchors_curvature():
+def test_tolerance_is_the_lower_confidence_bound_of_the_curvature_from_seeds_2_and_3():
     rows = _p(noise=1.0) + _p("sp")
-    ys = [[0.4 * (0.5 * (i - 4)) ** 2 / 2 + o + NOISE[k][i - 3] for k, o in enumerate((-0.01, 0.0, 0.02))] for i in (3, 4, 5)]
-    means = [sum(y) / 3 for y in ys]
+    ys = [[0.4 * (0.5 * (i - 4)) ** 2 / 2 + o + NOISE[k][i - 3] for k, o in ((1, 0.0), (2, 0.02))] for i in (3, 4, 5)]    # seed 1 chose the anchor: out
+    means = [sum(y) / 2 for y in ys]
     kappa = (means[0] - 2 * means[1] + means[2]) / 0.25
-    seed_means = [sum(ys[j][k] for j in range(3)) / 3 for k in range(3)]
+    seed_means = [sum(ys[j][k] for j in range(3)) / 3 for k in range(2)]
     grand = sum(means) / 3
-    residual = sum((ys[j][k] - means[j] - seed_means[k] + grand) ** 2 for j in range(3) for k in range(3)) / 4    # 2(s − 1) df
-    lcb = kappa - stats.t.isf(0.05, 4) * math.sqrt(6 / 3) * math.sqrt(residual) / 0.25
+    residual = sum((ys[j][k] - means[j] - seed_means[k] + grand) ** 2 for j in range(3) for k in range(2)) / 2    # 2(s' − 1) df, s' = 2
+    lcb = kappa - stats.t.isf(0.05, 2) * math.sqrt(6 / 2) * math.sqrt(residual) / 0.25
     assert 0 < lcb < kappa
     assert analyze.arch_tolerance(rows, "llama") == pytest.approx(lcb * 0.25 / 8)
     assert analyze.arch_seed_count(rows, "llama") >= 2
 
 
+def test_seed_ones_values_at_the_anchor_do_not_enter_the_curvature_bound():
+    base = analyze.arch_tolerance(_p(noise=1.0), "llama")
+    moved = [{**row, "val_loss": row["val_loss"] - 5.0} if row["seed"] == 1 and row["log2_lr"] == sweep.PROTOCOL["centres"]["llama"]["engine"] else row
+             for row in _p(noise=1.0)]    # seed 1 at the anchor (index 4) drops: its argmin stays
+    assert analyze.arch_tolerance(moved, "llama") == pytest.approx(base)
+
+
 def test_a_per_seed_shift_does_not_widen_the_curvature_bound():
-    shifted, unshifted = _p(offsets=(-0.3, 0.0, 0.3)), _p(offsets=(0.0, 0.0, 0.0))
+    shifted, unshifted = _p(offsets=(-0.3, 0.0, 0.3), noise=1.0), _p(offsets=(0.0, 0.0, 0.0), noise=1.0)
     assert analyze.arch_tolerance(shifted, "llama") == pytest.approx(analyze.arch_tolerance(unshifted, "llama"))    # κ̂'s seed shift cancels
 
 
@@ -1539,3 +1546,23 @@ def test_gpt2_reference_rejects_bad_inputs(tmp_path):
         gpt2_reference.evaluate(source, data, "small", torch.device("cpu"))
     with pytest.raises(SystemExit):
         gpt2_reference.main(["--root", str(tmp_path), "--variant", "small", "--source", str(source)])    # --data is required
+
+
+def test_a_duplicate_target_or_exploratory_seed_is_that_lines_error_not_a_crash(tmp_path):
+    _synthetic_small_run(tmp_path)
+    target = _run_dir(tmp_path, stage="T", arch="llama", arm="engine", seed=1, transfer_source="", engine_hold_betas=False)
+    shutil.copytree(target, tmp_path / "runs" / "duplicate-target")
+    own = _run_dir(tmp_path, stage="X", arch="deepseek", gauge="mup", transfer_source="own", seed=1)
+    shutil.copytree(own, tmp_path / "runs" / "duplicate-own")
+    analyze.main(["--root", str(tmp_path), "--variant", "small"])
+    gates = (tmp_path / "analysis" / "small" / "gates.md").read_text()
+    assert "llama: seed 1 has two runs" in gates
+    assert "deepseek Engine vs tuned SP" in gates
+    assert "mup own: seed 1 has two runs" in (tmp_path / "analysis" / "small" / "exploratory.md").read_text()
+
+
+def test_missing_p_runs_print_pending_not_undetermined(tmp_path):
+    _stage2_fixture(tmp_path)
+    shutil.rmtree(_run_dir(tmp_path, stage="P", arch="llama", arm="engine", seed=1, log2_lr=sweep.PROTOCOL["centres"]["llama"]["engine"] - 1.0))
+    analyze.main(["--root", str(tmp_path), "--variant", "small"])
+    assert "- llama: pending: llama has no tolerance yet" in (tmp_path / "analysis" / "small" / "gates.md").read_text()

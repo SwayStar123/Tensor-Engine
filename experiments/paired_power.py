@@ -16,7 +16,9 @@ from experiments.release import analyze, paired, sweep
 from experiments.release.paired import LEVEL, equivalence_power, equivalent, non_inferior, seed_count
 
 DRAWS = 4000
-CHAIN_DRAWS = 100    # per r (about 1 min each at the largest n)
+CHAIN_DRAWS = 100    # per r for the verdict rows (about 1 min each at the largest n): a rate near 0.3 is ±0.09 (95% binomial)
+TOLERANCE_DRAWS = 3000    # per r for Δ's rows, from `arch_tolerance` alone
+TOLERANCE_RATIOS = (0.1, 0.25, 0.5, 1.0)
 CHAIN_RATIOS = (0.1, 0.25, 0.5)
 KAPPA = 1.0    # the chain's curvature (nats per octave²)
 FIXED_COUNTS = (2, 3, 5, 10, 20)
@@ -123,6 +125,24 @@ def proxy_rows(rng, r, offset):
     return rows
 
 
+def tolerance_table(rng, r):
+    """`arch_tolerance` alone over synthetic P curves: how often Δ is undetermined, its lower bound against the true Δ, and
+    the coverage P(Δ_lcb <= Δ) by construction (expected >= 0.95)."""
+    delta = KAPPA * paired.STEP**2 / 8
+    undetermined, ratios = 0, []
+    for _ in range(TOLERANCE_DRAWS):
+        rows = proxy_rows(rng, r, rng.uniform(-paired.STEP / 2, paired.STEP / 2))
+        try:
+            ratios.append(analyze.arch_tolerance(rows, "llama") / delta)
+        except ValueError:
+            undetermined += 1
+    below = sum(x <= 1 for x in ratios)
+    half = 1.96 * math.sqrt(0.05 * 0.95 / TOLERANCE_DRAWS)
+    print(f"  r={r}: P(undetermined) {undetermined / TOLERANCE_DRAWS:.3f}, median Δ_lcb/Δ {np.median(ratios) if ratios else math.nan:.3f}, "
+          f"P(Δ_lcb <= Δ | determined) {below / max(len(ratios), 1):.3f}, coverage unconditional "
+          f"{(below + undetermined) / TOLERANCE_DRAWS:.3f} (expected >= 0.95; {TOLERANCE_DRAWS} draws, ±{half:.3f} at 0.95)")
+
+
 def chain_table(rng, r):
     """The shipped path end to end: rows -> `arch_tolerance` / `arch_seed_count` -> `non_inferior` of targets whose true
     gap is the true Δ (the null boundary) and 2Δ (a mutant); Engine − tuned SP per-seed differences have sd √2σ. An
@@ -164,7 +184,10 @@ def main():
     power_table(rng, ((3, 2.0), (5, 1.0), (10, 0.8), (20, 0.6)))
     print("Seed-count table")
     count_table()
-    print("Whole chain through analyze (Δ from κ_lcb, n from the power rule, then the paired verdict)")
+    print("Δ from `arch_tolerance` over synthetic P curves (κ from seeds 2..3; seed 1 chose the anchor)")
+    for r in TOLERANCE_RATIOS:
+        tolerance_table(rng, r)
+    print(f"Whole chain through analyze (Δ from κ_lcb, n from the power rule, then the paired verdict; {CHAIN_DRAWS} draws per r)")
     for r in CHAIN_RATIOS:
         chain_table(rng, r)
     print("Range rule flip (reference 1,2,3; engine +3 each; then seeds 4,5: reference 0 / 5, engine 3 / 8)")

@@ -210,7 +210,8 @@ def anchor_losses(rows, arch, arm):
 
 
 def arm_spread(rows, arch, arm):
-    """σ̂: the across-seed sd of P's val loss (seed shift included), pooled over the seed-1 best point and its neighbours."""
+    """σ̂: the across-seed sd of P's val loss (seed shift included), pooled over the seed-1 best point and its neighbours
+    (seed 1's selection inflates it: conservative for n)."""
     return math.sqrt(float(np.mean([np.var(losses, ddof=1) for losses in anchor_losses(rows, arch, arm)])))
 
 
@@ -218,17 +219,16 @@ def arch_tolerance(rows, arch):
     """The architecture's Δ = κ_lcb h²/8; ValueError when P's Engine curve leaves it undetermined."""
     try:
         points = anchor_losses(rows, arch, "engine")
+        table = np.array(points).T[1:]    # seeds 2.. × lrs: seed 1 chose the anchor (its loss there is biased low), so κ̂ uses the rest
+        if len(table) < 2:
+            raise ValueError("κ needs at least 2 seeds besides seed 1, which chose the anchor")
         h = paired.STEP
-        means = [float(np.mean(losses)) for losses in points]
-        seeds = len(points[0])
-        kappa = (means[0] - 2 * means[1] + means[2]) / h**2    # the seed-1 anchor's second difference
-        table = np.array(points).T    # seeds × lrs
-        residual = table - table.mean(0) - table.mean(1, keepdims=True) + table.mean()    # the seed shift cancels in κ̂'s second difference
-        df = 2 * (seeds - 1)
-        error = math.sqrt(6 / seeds) * math.sqrt(float(np.sum(residual**2)) / df) / h**2
-        # κ_lcb ≤ κ with probability ≥ 0.95, so Δ_lcb ≤ Δ then, and each test's rate at the true Δ is ≤ 0.05: ≤ 0.10 in all
-        bound = kappa - stats.t.isf(paired.LEVEL, df) * error
-        return paired.tolerance(bound)
+        kappa_hat = (lambda means: (means[0] - 2 * means[1] + means[2]) / h**2)(table.mean(0))
+        residual = table - table.mean(0) - table.mean(1, keepdims=True) + table.mean()    # the seed shift cancels in the second difference
+        df = 2 * (len(table) - 1)
+        error = math.sqrt(6 / len(table)) * math.sqrt(float(np.sum(residual**2)) / df) / h**2
+        # independent of the selection, κ_lcb ≤ κ with probability ≥ 0.95 (normal noise), so Δ_lcb ≤ Δ then, and each test's rate at the true Δ is ≤ 0.05: ≤ 0.10 in all
+        return paired.tolerance(kappa_hat - stats.t.isf(paired.LEVEL, df) * error)
     except Pending as error:
         raise Pending(f"{arch} has no tolerance yet: {error}") from error
     except ValueError as error:
@@ -323,7 +323,12 @@ def main(argv=None):
         w = csv.writer(f)
         w.writerow([*ExperimentIdentity.__dataclass_fields__, "log2_lr_optimum"])
         w.writerows(opt)
-    targets = {arch: target_losses(rows, arch) for arch in ("llama", "deepseek")}
+    targets, broken = {}, {}
+    for arch in ("llama", "deepseek"):
+        try:
+            targets[arch] = target_losses(rows, arch)
+        except ValueError as error:    # e.g. a duplicate seed: that architecture's line, not a crash
+            broken[arch] = error
     lines = ["# Transfer", ""]
     for arch, arms in targets.items():
         lines.extend(
@@ -332,9 +337,16 @@ def main(argv=None):
         )
     (out / "transfer.md").write_text("\n".join(lines) + "\n")
     target_lines = ["# Gates", "", "## Target results", ""]
-    for arch, arms in targets.items():
+    for arch in ("llama", "deepseek"):
+        if arch in broken:
+            target_lines.append(f"- {arch}: {broken[arch]}.")
+            continue
+        arms = targets[arch]
         try:
             delta, count = arch_tolerance(rows, arch), arch_seed_count(rows, arch)
+        except Pending as error:
+            target_lines.append(f"- {arch}: pending: {error}.")
+            continue
         except ValueError as error:
             target_lines.append(f"- {arch}: undetermined: {error}.")
             continue
@@ -365,14 +377,24 @@ def main(argv=None):
                 lines.append(f"- {gauge} H1 sum: {sum(abs(value) for value in shifts.values()):.6g}")
         try:
             delta, count = arch_tolerance(rows, "deepseek"), arch_seed_count(rows, "deepseek")
+        except Pending as error:
+            lines.append(f"- transfer gaps pending: {error}.")
         except ValueError as error:
             lines.append(f"- transfer gaps undetermined: {error}.")
         else:
             for gauge in ("mup", "unit"):
-                own = first_seeds(seed_losses([r for r in exploratory if r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == "own"]), count)
+                try:
+                    own = first_seeds(seed_losses([r for r in exploratory if r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == "own"]), count)
+                except ValueError as error:
+                    lines.append(f"- {gauge} own: {error}.")
+                    continue
                 for source in ("llama-zero", "llama-retuned"):
                     runs = [r for r in exploratory if r.get("stage") == "X" and r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == source]
-                    transferred = first_seeds(seed_losses(best_point(runs)), count)
+                    try:
+                        transferred = first_seeds(seed_losses(best_point(runs)), count)
+                    except ValueError as error:
+                        lines.append(f"- {gauge} {source}: {error}.")
+                        continue
                     report = paired_report(transferred, own, delta) if own and transferred else (
                         "every seed-1 run diverged" if runs and not best_point(runs) else "missing"
                     )

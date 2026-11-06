@@ -106,17 +106,19 @@ minimum is at an edge. Seeds: seed 1 runs the full grid; seeds 2 and 3 run the b
 - **Δ = κ_lcb h²/8** per architecture. The half-octave grid leaves a grid-tuned point up to h/2 from its optimum,
   costing up to κh²/8 ("Noise floor and power"). A gap below that is one two perfectly tuned arms can show by grid
   placement alone, so no smaller Δ is meaningful; a larger one would be a choice, not derived. κ_lcb is a one-sided
-  95% lower confidence bound on κ from P's Engine curve (μP gauge, val loss) at the seed-1 anchor's best ± 1 (the
-  three lrs where seeds 1..3 all ran): κ̂ = (ȳ₋ − 2ȳ₀ + ȳ₊)/h² from the per-lr seed means, SE = √(6/s)·σ̂_res/h²
-  (s seeds; σ̂_res the two-way seed × lr residual sd over the three points, 2(s − 1) df: the seed shift cancels in
-  the second difference), κ_lcb = κ̂ − t·SE; measured in Stage 2 before any target run. Why a bound: Δ_lcb ≤ Δ with
-  probability ≥ 0.95, and then each test's rate under its null at the true Δ is ≤ 0.05, so the unconditional rate
-  is ≤ 0.10. n is planned at the plug-in Δ_lcb and σ̂, so the realised power is not exactly 0.95.
+  95% lower confidence bound on κ from P's Engine curve (μP gauge, val loss). Seed 1 chooses the anchor (its argmin,
+  ± 1: the three lrs where seeds 1..3 all ran), so its loss at the centre is biased low and it is left out of κ̂:
+  κ̂ = (ȳ₋ − 2ȳ₀ + ȳ₊)/h² from seeds 2..s's per-lr means, SE = √(6/s')·σ̂_res/h² (s' = s − 1 seeds; σ̂_res the two-way
+  seed × lr residual sd over the three points, 2(s' − 1) df: the seed shift cancels in the second difference),
+  κ_lcb = κ̂ − t·SE; fewer than 2 such seeds leave Δ undetermined. Measured in Stage 2 before any target run. Why a
+  bound: independent of the selection, κ_lcb ≤ κ with probability ≥ 0.95 by construction (normal noise), so
+  Δ_lcb ≤ Δ then, and each test's rate under its null at the true Δ is ≤ 0.05: the unconditional rate is ≤ 0.10,
+  derived. n is planned at the plug-in Δ_lcb and σ̂, so the realised power is not exactly 0.95.
   `experiments/paired_power.py` checks the chain through `analyze`.
 - **Seed count n** per architecture: the smallest n ≥ 2 at which TOST has power ≥ 0.95 at a true difference 0 (the
   same rule and power as gate 1a.1's; it bounds non-inferiority's power at 0 from below), with spread
   σ̂_d = √2·max(σ̂_E, σ̂_SP). σ̂² per arm: the across-seed sample variance pooled over P's best ± 1 lrs (seeds 1..3 at
-  each), seed shift included (paired differences share it only partly); √2 assumes no pairing correlation,
+  each), seed shift included (paired differences share it only partly) and seed 1's selection too (conservative); √2 assumes no pairing correlation,
   conservative when it is ≥ 0.
 - **Proxy to target (assumption, stated):** Δ and n come from P's val loss; the target verdicts use test loss at T.
   κ carrying over is an assumption (transfer fixes the optimum's location, not the curvature at another scale and
@@ -156,9 +158,10 @@ tilt, which is a real per-seed optimum shift). r = σ/(κh²) is the noise over 
   1 of 3 pilots (two architectures); the decision is the user's.
 - **Former claim rule:** "match" iff |mean gap| ≤ larger 3-seed range. P(match) at a true gap δ = 0 / 1 / 2 / 3 /
   4 σ: 0.95 / 0.85 / 0.55 / 0.24 / 0.06 (s = 3); 1.00 / 1.00 / 0.98 / 0.73 / 0.27 (s = 10): more seeds made it more
-  lenient (numbers from the removed rule's Monte Carlo, `experiments/optimum_power.py` in git history). Replaced by "Paired verdicts" (change log 2026-11-06).
+  lenient (numbers from the removed rule's Monte Carlo, `experiments/optimum_power.py` in git history). Replaced by
+  "Paired verdicts" (change log 2026-11-06).
 - **Seed count of the paired verdicts.** With σ_d = √2σ, Δ/σ_d = 1/(8√2 r), and the power rule (`paired.seed_count`)
-  gives, at the true Δ (the realised counts, from Δ_lcb < Δ, are below the table):
+  gives, at the true Δ (the realised counts, from Δ_lcb ≤ Δ, are larger: see "Realised counts"):
 
   | r | 0.05 | 0.1 | 0.25 | 0.5 | 0.75 | 1 |
   |---|---|---|---|---|---|---|
@@ -175,22 +178,30 @@ tilt, which is a real per-seed optimum shift). r = σ/(κh²) is the noise over 
   own resolution κh²/8. Accepting it, or registering a wider Δ with a source, is the user's decision, taken through
   `ACCEPT_SEEDS` before the target phase. n is driven by TOST (the "matches" report); non-inferiority alone would
   need about 20% fewer. The Compute table's totals still assume 3 seeds.
-- **Realised counts** (whole chain through `analyze`, `python -m experiments.paired_power`: synthetic P curves with a
-  per-seed shift and independent run noise, 100 draws per r, so ±0.05 on a rate; Δ_lcb and n from the 3-seed P
-  data):
+- **Realised counts** (`python -m experiments.paired_power`: synthetic P curves with a per-seed shift and independent
+  run noise; Δ_lcb from `arch_tolerance` (κ from seeds 2 and 3, 2 df), n from the power rule at Δ_lcb and the 3-seed σ̂).
+  Δ's rows use 3000 draws per r (±0.008 at 0.95):
+
+  | r | 0.1 | 0.25 | 0.5 | 1 |
+  |---|---|---|---|---|
+  | P(Δ undetermined): gates 2.3 / 2.4 FAIL by κ noise | 0.001 | 0.33 | 0.71 | 0.86 |
+  | median Δ_lcb / Δ | 0.69 | 0.43 | 0.47 | 0.68 |
+  | P(Δ_lcb ≤ Δ given determined) | 0.950 | 0.926 | 0.844 | 0.672 |
+  | coverage P(Δ_lcb ≤ Δ or undetermined) (≥ 0.95) | 0.950 | 0.950 | 0.955 | 0.955 |
+
+  The verdict rows are expensive (n up to thousands): 100 draws per r, so a rate near 0.3 is ±0.09 (95% binomial):
 
   | r | 0.1 | 0.25 | 0.5 |
   |---|---|---|---|
-  | P(Δ undetermined): gates 2.3 / 2.4 FAIL by κ noise | 0.00 | 0.03 | 0.27 |
-  | median Δ_lcb / Δ | 0.84 | 0.63 | 0.53 |
-  | n, median (quartiles) | 30 (20, 44) | 406 (184, 792) | 1576 (860, 6654) |
-  | P(Δ_lcb ≤ Δ given determined) | 0.97 | 0.90 | 0.90 |
-  | non-inferiority rejects at gap = Δ (unconditional, ≤ 0.10) | 0.02 | 0.01 | 0.00 |
+  | P(Δ undetermined) | 0.00 | 0.29 | 0.76 |
+  | n, median (quartiles) | 40 (24, 72) | 408 (204, 1760) | 1024 (450, 3438) |
+  | non-inferiority rejects at gap = Δ (unconditional, ≤ 0.10) | 0.01 | 0.03 | 0.01 |
   | fails at gap = 2Δ | 1.00 | 1.00 | 1.00 |
 
-  The 3 P seeds bound κ loosely (2(s − 1) = 4 df), so Δ_lcb sits well below Δ and n is 1.6× to 3.8× the table's
-  (r = 0.1 to 0.5); at r ≈ 0.5 more than a quarter of pilots leave Δ undetermined. The tests stay conservative at the
-  true boundary and fire on the 2Δ mutant. More P seeds would tighten κ_lcb; that is a protocol choice, not made here.
+  Conditioning on "determined" keeps the draws with large κ̂, so the conditional rate falls below 0.95; the unconditional
+  coverage is what the guarantee is about (an undetermined Δ fails the gates). Two seeds bound κ loosely (2 df), so most pilots at r ≳ 0.25 leave Δ
+  undetermined and n is 2× to 2.5× the table's at r = 0.1 and 0.25. The tests stay conservative at the true boundary
+  and fire on the 2Δ mutant. More P seeds would tighten κ_lcb; that is a protocol choice, not made here.
 - **Blur of a measured optimum in loss.** Excess loss κ·E(x̂ − x*)²/2 = σ·SE²/(2rh²): ≈ 0.18 σ·r at s = 3, so
   misplacing the lr by its own noise costs < σ for r ≤ 1. The Engine target uses P's seed-1 grid argmin
   (`sweep.proxy_lr`), not the fitted optimum: quantisation alone costs ≤ κh²/8 = σ/(8r).
