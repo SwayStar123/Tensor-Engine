@@ -11,7 +11,7 @@ None besides task 76's.
 
 ## Queued (agreed; dispatch once task 76 lands, since all of them edit todo)
 In `docs/todo.md`'s "Now" order; each is one task file:
-- the gate 1a.1 items (P2.27): fit the weighted mix of derived path terms for every tied row, widths to 2048 registered
+- the gate 1a.1 items (todo 27): fit the weighted mix of derived path terms for every tied row, widths to 2048 registered
   in PROTOCOL first; module conformance in 1a.1 on the calibrated gate with a power-ruled seed count;
 - the fuzzer bug fixes (the theory-fuzzer item);
 - reach (P0.10.3), after #113 and #115 (both merged in train 11);

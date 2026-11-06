@@ -323,3 +323,29 @@ near-uniform for large L, so the score path barely enters the Jacobian; the unit
 within ~15% of its null at both corners; own Δscores and Δprobs halve per 4× depth at both corners (the L^−½ reading
 rests on that, not a fit) and are linear for L ≥ 64; the drift Δprobs separates the corners (L^−½ derived, flat at unit
 gains).
+
+## Open (todo P0.1)
+
+Findings 2026-10-14, 2026-10-28 to 2026-10-30. Each item says where the note above states it; only the detail the note
+lacks is added.
+
+- **Init transport (Stream ε > 0, moving frame).** An expectation bound on G^c at stream ε > 0 and ε of order one
+  ("Stream ε > 0", Open). Tie the Lean moving-frame model to the shipped block: equivariance, antipodes, random h_0,
+  stream ε > 0 ("Moving frame"). Also open: an instance with non-scalar frame maps (the Lean one,
+  `householder_block_transport`, has scalar maps and a state-independent J).
+- **Trained transport at fixed n, uniformly in L.** A signed bound on the flips the rotation coupling changes, or
+  robust transport over Adam's step box; a second-order bound for a Θ(1) response at Θ(1) lr ("Trained transport",
+  "What the clause gives", "Measured and open").
+- **Attention transport.** n = 32 at large L, longer T, batches, more steps ("Attention blocks", Open). A P_eff that
+  grows with the data: P_eff is declared fixed along seq, so the attention average of W_v's own change is seq^-1/4 by
+  the rule (−0.13 measured), and Δattn/attn is 0 derived (−0.15 measured).
+- **The external skew-orthogonal Adam theorem** stays unverified, missing the parameter-to-block estimate (16) ("The
+  α = ½ rules").
+- **α = ½ drift** ("α = ½ drift"): j_x in closed form (none for L ≥ 2); the n = 128 r0 offset (−.0017 ± .0006
+  against the evaluator); the 1/n offset beyond its RMS terms (gradient term misses +0.24 ± 0.035 n-units); a
+  non-heuristic width limit for a sign step (sign and the ReLU mask are not pseudo-Lipschitz).
+- **Jointly infeasible desiderata** (decided 2026-10-29). `lint()` reports every maximal attainable subset as one
+  conflict finding; the opt-in priority order is recorded in `Derivation.stated`; stability at init is never droppable.
+  Not about the normalised stream; kept here from the old P0.1 list. Related, in done.md: "P0.10 infeasible LPs name a
+  minimal conflicting row set (2026-10-23)"; findings 2026-10-28 "Desiderata split change bounds at their terms;
+  infeasible solves name a canonical minimal conflict".
