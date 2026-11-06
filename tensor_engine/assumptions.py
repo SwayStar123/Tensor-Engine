@@ -394,13 +394,21 @@ ZERO_PRODUCTS = Stated(
 
 EXACT_CANCELLATION = Stated(
     "exact cancellation",
-    "A gradient the loss's invariance makes identically zero (`onset.cancelled`: a softmax's key shift, a normaliser's "
-    "scale, a weighted read or fixed-sum mixing of identical copies) cancels only in exact arithmetic: executed in "
-    "floats it is a rounding residue ~u times its terms, not 0, and a scale-invariant update (sign, Lion, Muon; Adam "
-    "with eps below the residue) makes it a full-size step. The parameter then moves although onset reports it never "
-    "does; the loss ignores that only where the invariance is exact for every value (not up to a norm's eps). Stated "
-    "only under an update not linear in the gradient (`Optimizer.gradient_linear`; a normalised manifold step is "
-    "not): a gradient-linear one (SGD, or SGD with raw sphere steps) moves it by ~u lr.")
+    "A gradient the loss's invariance makes identically zero in a stream's first block (`onset.first_block_null`: a "
+    "weighted read or fixed-sum mixing of identical copies under a normaliser) cancels only in exact arithmetic: "
+    "executed in floats it is a rounding residue ~u times its terms, not 0, and a scale-invariant update (sign, Lion, "
+    "Muon; Adam with eps below the residue) makes it a full-size step, so the parameter moves before onset says it "
+    "does. Stated only under an update not linear in the gradient (`Optimizer.gradient_linear`; a normalised manifold "
+    "step is not): a gradient-linear one (SGD, or SGD with raw sphere steps) moves it by ~u lr. One the loss ignores at "
+    "every step is not stepped at all (`LOSS_INVARIANT_PARAMETER`).")
+
+LOSS_INVARIANT_PARAMETER = Stated(
+    "loss-invariant parameter",
+    "The parameter's gradient is identically zero wherever it is defined (`onset.invariant_params`: a key bias before "
+    "a softmax; a one-entry gain before a normaliser, wherever it is nonzero and the normaliser's moment dominates its "
+    "eps), up to rounding: the derivation does not step it (no update, lr, eps, weight decay or beta clocks; one zero "
+    "at init stays zero and its op is dropped). Decay would shrink it until the eps binds, and a scale-invariant step "
+    "would make the rounding residue a full-size step (`exact cancellation`).")
 
 UNREACHED_PARAMETER = Stated(
     "unreached parameter",

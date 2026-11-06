@@ -315,6 +315,16 @@ def embedding_graph():
     return g
 
 
+def scalar_gain_graph():
+    """A scalar gain whose changes a linear map carries to a norm as a rescaling of its whole input (dead whole), next
+    to a per-feature gain (live) on the same path."""
+    g = Graph()
+    h, d = dense(g)
+    x = g.linear(g.gain(g.gain(h, "scalar", ()), "feature", (d,)), d, "W")
+    g.loss(g.linear(g.norm(x, "ln", eps=0.0), g.dim("out"), "W_out"))
+    return g
+
+
 def elementwise_graph():
     """The elementwise ops with and without parameters: gains (one per head), biases, offsets, lerp, products,
     scales, a normalised residual, a layer norm over one head's features, and a zero branch."""
@@ -426,6 +436,7 @@ GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     "conv1d_replicate": (lambda: conv_graph(padding_mode="replicate", rank=1), {"seq": 9}),
     "embedding": (embedding_graph, {}),
     "elementwise": (elementwise_graph, {"sizes": {"d": 16}}),
+    "scalar_gain": (scalar_gain_graph, {"sizes": {"d": 16}}),
     "same_operands": (same_operands_graph, {}),
     "block_loss": (block_loss_graph, {}),
     "unrouted": (unrouted_graph, {"sizes": {"live": 3, "one": 1, "experts": 4, "top": 2}}),
@@ -459,18 +470,18 @@ def test_whole_invariant_parameters_are_onsets(name):
 
 @pytest.mark.parametrize("name", sorted(GRAPHS))
 def test_invariance_rules_are_unions_of_single_kinds(name):
-    """`Primitive.invariance`'s contract, which liveness's entry-level pass relies on: on every op of every checked
+    """`Primitive.invariances`' contract, which liveness's entry-level pass relies on: on every op of every checked
     graph (each primitive's conformance graph among them), the rule at any set of output kinds is the union of its
     rules at none and at each single kind."""
     for op in GRAPHS[name][0]().ops:
         blank = [frozenset()] * len(op.inputs)
-        single = {kind: of(op).invariance(op, frozenset({kind}), blank) for kind in ALL}
-        none = of(op).invariance(op, frozenset(), blank)
+        single = {kind: of(op).invariances(op, frozenset({kind}), blank) for kind in ALL}
+        none = of(op).invariances(op, frozenset(), blank)
         for size in range(1, len(ALL) + 1):
             for out in itertools.combinations(sorted(ALL), size):
                 union = [frozenset().union(none[slot], *(single[kind][slot] for kind in out))
                          for slot in range(len(none))]
-                assert of(op).invariance(op, frozenset(out), blank) == union, (op.output.name, out)
+                assert of(op).invariances(op, frozenset(out), blank) == union, (op.output.name, out)
 
 
 def test_every_kind_checked():
