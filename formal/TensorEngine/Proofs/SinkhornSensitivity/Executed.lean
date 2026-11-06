@@ -75,7 +75,7 @@ theorem executed_interval (hn : 1 ≤ n) (ε H : ℝ) (Z : Fin n → Fin n → �
     let R := Real.exp (2 * H)
     let D := Real.log R + max (-Real.log (1 - ε)) (Real.log (1 + ε * R))
     let h := (1 - ε) * Real.exp (-D)
-    ∃ zstar a b, a ≤ b ∧ b - a ≤ D ∧ sweep ε B zstar = zstar ∧
+    ∃ zstar a b, a ≤ b ∧ a ≤ 0 ∧ 0 ≤ b ∧ b - a ≤ D ∧ sweep ε B zstar = zstar ∧
       rowPot ε B zstar.1 zstar.2 = zstar.1 ∧
       InInterval zstar a b (initPot ε B) ∧
       (∀ k, InInterval zstar a b (pot ε B k)) ∧
@@ -100,33 +100,65 @@ theorem executed_interval (hn : 1 ≤ n) (ε H : ℝ) (Z : Fin n → Fin n → �
     balanced_scaling hn A hA (1 - ε) (sub_pos.mpr hε1)
   obtain ⟨p, q, hp, hq, hr, hc, hpR⟩ :=
     fixed_regauge hn ε H Z hε0.le hε1 hZ p0 q0 hp0 hq0 hr0 hc0
-  let zstar : State n := (fun i => Real.log (p i), fun j => -Real.log (q j))
+  have hne : (Finset.univ : Finset (Fin n)).Nonempty :=
+    ⟨⟨0, hn⟩, Finset.mem_univ _⟩
+  obtain ⟨m, -, hm⟩ := Finset.exists_min_image Finset.univ p hne
+  let c := 1 / p m
+  let p' := fun i => c * p i
+  let q' := fun j => q j / c
+  have hcpos : 0 < c := one_div_pos.mpr (hp m)
+  have hp' : ∀ i, 0 < p' i := fun i => mul_pos hcpos (hp i)
+  have hq' : ∀ j, 0 < q' j := fun j => div_pos (hq j) hcpos
+  have hprod (i j) : p' i * q' j = p i * q j := by
+    dsimp [p', q', c]
+    field_simp [(hp m).ne']
+  have hr' : ∀ i, ∑ j, Ops.sinkhornSoftmax ε Z i j / (p' i * q' j) = 1 - ε := by
+    intro i; simpa only [hprod] using hr i
+  have hc' : ∀ j, ∑ i, Ops.sinkhornSoftmax ε Z i j / (p' i * q' j) = 1 - ε := by
+    intro j; simpa only [hprod] using hc j
+  have hpR' : ∀ i, 1 ≤ p' i ∧ p' i ≤ R := by
+    intro i
+    dsimp [p', c]
+    rw [one_div_mul_eq_div]
+    constructor
+    · exact (one_le_div (hp m)).mpr (hm i (Finset.mem_univ i))
+    · exact (div_le_iff₀ (hp m)).mpr (by
+        exact (hpR i).2.trans
+          (le_mul_of_one_le_right (by positivity) (hpR m).1))
+  have hpm : p' m = 1 := by simp [p', c, (hp m).ne']
+  let zstar : State n := (fun i => Real.log (p' i), fun j => -Real.log (q' j))
   have hR : 1 ≤ R := by
     dsimp [R]
     exact Real.one_le_exp (by
       have := hZ ⟨0, hn⟩ ⟨0, hn⟩
       linarith [abs_nonneg (Z ⟨0, hn⟩ ⟨0, hn⟩)])
-  have hqR := fixed_q_bounds hn ε H Z hε0.le hε1 hZ p q hp hq hr hc hpR
+  have hqR := fixed_q_bounds hn ε H Z hε0.le hε1 hZ p' q' hp' hq' hr' hc' hpR'
   have hs := softmax_col_floor hn ε H Z hε0.le hε1 hZ
-  have hi := initial_interval hn ε hε0 hε1 B p q hp hq R hR (by simpa [R] using hpR)
+  have hi := initial_interval hn ε hε0 hε1 B p' q' hp' hq' R hR (by simpa [R] using hpR')
     (by simpa [B, R, exp_logInput hn ε Z hε0.le] using hqR)
     (by simpa [B, R, exp_logInput hn ε Z hε0.le] using hs)
   obtain ⟨a, b, hab, habD, hirow, hicol⟩ := hi
   have hbal :
-      (∀ i, ∑ j, Real.exp (B i j) / (p i * q j) = 1 - ε) ∧
-      (∀ j, ∑ i, Real.exp (B i j) / (p i * q j) = 1 - ε) := by
+      (∀ i, ∑ j, Real.exp (B i j) / (p' i * q' j) = 1 - ε) ∧
+      (∀ j, ∑ i, Real.exp (B i j) / (p' i * q' j) = 1 - ε) := by
     constructor
-    · simpa [B, exp_logInput hn ε Z hε0.le] using hr
-    · simpa [B, exp_logInput hn ε Z hε0.le] using hc
-  have hfix := sweep_fixed ε B hε0.le hε1 p q hp hq hbal
-  have hrowfix := rowPot_fixed ε B hε0.le hε1 p q hp hq hbal
+    · simpa [B, exp_logInput hn ε Z hε0.le] using hr'
+    · simpa [B, exp_logInput hn ε Z hε0.le] using hc'
+  have hfix := sweep_fixed ε B hε0.le hε1 p' q' hp' hq' hbal
+  have hrowfix := rowPot_fixed ε B hε0.le hε1 p' q' hp' hq' hbal
   have hhalf : (rowPot ε B zstar.1 zstar.2, zstar.2) = zstar := by
     exact Prod.ext hrowfix rfl
   have hit := pot_interval_invariant ε B hε0.le zstar a b hab hfix hhalf
     ⟨fun i => (hirow i).1, fun j => (hicol j).1⟩
     ⟨fun i => (hirow i).2, fun j => (hicol j).2⟩
-  have hstar := fixedStar_ratio hn ε H Z hε0 hε1 hZ p q hp hq hr hc
-  refine ⟨zstar, a, b, hab, habD, hfix, hrowfix, ⟨hirow, hicol⟩, ?_, ?_, ?_⟩
+  have hstar := fixedStar_ratio hn ε H Z hε0 hε1 hZ p' q' hp' hq' hr' hc'
+  have ha0 : a ≤ 0 := by
+    have := (hirow m).1
+    simpa [zstar, initPot, hpm] using this
+  have hb0 : 0 ≤ b := by
+    have := (hirow m).2
+    simpa [zstar, initPot, hpm] using this
+  refine ⟨zstar, a, b, hab, ha0, hb0, habD, hfix, hrowfix, ⟨hirow, hicol⟩, ?_, ?_, ?_⟩
   · intro k
     exact ⟨fun i => ⟨(hit k).1.1 i, (hit k).2.1 i⟩,
       fun j => ⟨(hit k).1.2 j, (hit k).2.2 j⟩⟩

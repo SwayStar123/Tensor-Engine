@@ -136,7 +136,7 @@ theorem potDeriv_osc [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε) (hε1 : ε 
   have hC4 : 4 ≤ 8 / sinkGap ε H := by
     apply (le_div_iff₀ hgap0).2
     nlinarith [hgap1]
-  obtain ⟨zstar, lo, hi, hlohi, hwidth, hfix, hrowfix, hinit, hpot, hhalf, hmarg⟩ :=
+  obtain ⟨zstar, lo, hi, hlohi, _hlo, _hhi, hwidth, hfix, hrowfix, hinit, hpot, hhalf, hmarg⟩ :=
     executed_interval hn ε H Zs hε0 hε1 hs
   have hbase : OscLe (potDeriv ε (fun t => logInput ε
       (fun a b => Z a b + t * E a b)) B1 0 s) (8 / sinkGap ε H) := by
