@@ -589,6 +589,7 @@ class Graph:
         g.params = {name: p for name, p in g.params.items() if name in used}
         g.unit_tensors = [t for t in g.unit_tensors if t.name in g.tensors]
         g.depth_tied &= set(g.params)
+        g.base_uses = {name: uses for name, uses in g.base_uses.items() if name in g.tensors}
         return g
 
     @property

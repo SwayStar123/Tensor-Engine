@@ -317,6 +317,8 @@ class Derivation(DesiderataReport):
     # Graph.stated plus the primitives' assumptions, each once in graph order, and the backward regimes (`derive`);
     # `derive_for` appends those of the transforms the trained parameters run (`calculus.Transform.assumes`).
     stated: tuple[Stated, ...] = ()
+    # parameters no loss reaches (`Graph.reaching`): not derived, left out of `params`
+    unreached: dict[str, Param] = field(default_factory=dict)
     # What each trained parameter rests on: the regimes of the backward readings its gradient passes (`derive`), and
     # the optimizer transform's assumptions (`derive_for`).
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
@@ -2232,7 +2234,9 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
 
 def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
+    declared, graph = graph, graph.reaching()
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init, optimizer)
+    _record_unreached(d, declared)
     geometry = param_geometry(graph)
     readings = _rank_crossovers(d, optimizer, geometry)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
@@ -2386,7 +2390,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`; None: not derived,
     `parameterize` refuses an optimizer whose step would change it)."""
     from .provenance import memoized     # cycle: provenance imports solve
-    full, graph = graph, graph.reaching()
+    declared, graph = graph, graph.reaching()      # an op no loss reads contributes nothing
     with _certifying():
         with memoized(dict(init or {})):
             derivation = _derive(graph, assumptions, init_independent_of, init)
@@ -2415,9 +2419,14 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
             f"searches={sum(isinstance(c, SearchCertificate) for c in certificates)}",
             f"weighted={sum(bool(c.weights) for c in certificates)}",
         )
-        derivation.issues[:0] = [f"parameter {name} does not affect the loss"
-                                 for name in full.params if name not in graph.params]
+        _record_unreached(derivation, declared)
         return derivation
+
+
+def _record_unreached(d: Derivation, declared: Graph) -> None:
+    """Record the parameters of ``declared`` that `d`'s graph (`Graph.reaching`) leaves out, and why."""
+    d.unreached = {name: p for name, p in declared.params.items() if name not in d.graph.params}
+    d.issues = [f"parameter {name} does not affect the loss" for name in d.unreached] + d.issues
 
 
 @contextmanager

@@ -7,7 +7,7 @@ from fractions import Fraction
 import math
 import typing
 
-from .assumptions import DESIDERATA, Assumptions, Beta, Propagation, Stated
+from .assumptions import DESIDERATA, Assumptions, Beta, Propagation, Stated, UNREACHED_PARAMETER
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
@@ -344,7 +344,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
         for coefficient in COEFFICIENTS:
             value = getattr(rule, coefficient)
             if value is None:
-                status = "zero_init" if coefficient == "init_std" else "not_applicable"
+                zero = coefficient == "init_std" and UNREACHED_PARAMETER not in rule.assumes
+                status = "zero_init" if zero else "not_applicable"
                 entries[coefficient] = {"status": status, "depends_on": list(provenance[name][coefficient])}
             elif isinstance(value, Undetermined):
                 entries[coefficient] = {"status": "undetermined", "reason": value.reason,
@@ -451,6 +452,7 @@ def load_rules(data: Mapping) -> LoadedRules:
         missing = set(COEFFICIENTS) - entries.keys()
         if missing:
             raise ValueError(f"{name}: missing coefficients {sorted(missing)}")
+        assumes = tuple(_load_stated(item, f"{name}.rests_on") for item in parameter["rests_on"])
         values = {}
         provenance[name] = {}
         for coefficient in COEFFICIENTS:
@@ -460,8 +462,9 @@ def load_rules(data: Mapping) -> LoadedRules:
                 values[coefficient] = _decode_expression(entry["expression"], f"{name}.{coefficient}")
             elif status == "zero_init" and coefficient == "init_std":
                 values[coefficient] = None
-            elif status == "not_applicable" and coefficient in ("lr", "eps", "weight_decay",
-                                                                  "one_minus_beta1", "one_minus_beta2"):
+            elif status == "not_applicable" and (coefficient in ("lr", "eps", "weight_decay", "one_minus_beta1",
+                                                                   "one_minus_beta2")
+                                                 or coefficient == "init_std" and UNREACHED_PARAMETER in assumes):
                 values[coefficient] = None
             elif status == "undetermined" and coefficient in ("lr", "eps", "weight_decay"):
                 reason = entry["reason"]
@@ -471,7 +474,6 @@ def load_rules(data: Mapping) -> LoadedRules:
             else:
                 raise ValueError(f"{name}.{coefficient}: invalid status {status!r}")
             provenance[name][coefficient] = tuple(entry["depends_on"])
-        assumes = tuple(_load_stated(item, f"{name}.rests_on") for item in parameter["rests_on"])
         exposure_data = parameter["exposure"]
         constant_data = exposure_data["constant"]
         try:

@@ -39,7 +39,7 @@ import torch.nn as nn
 from .assumptions import Stated
 from .exponents import Mono
 from .init_law import InitLaw, plan_stated, stated
-from .parameterization import Rule
+from .parameterization import Rule, unreached_stated
 from .sde import Undetermined
 
 _HEADER = '''"""{title}.
@@ -261,4 +261,4 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
         }
     return Generated(init=tuple(init), multipliers=multipliers, factors=free,
                      parameter_multipliers=parameter_multipliers, numeric_constants=numeric_constants,
-                     groups=tuple(groups), note=note, stated=stated(init_law, traced.graph) + plan_stated(init))
+                     groups=tuple(groups), note=note, stated=stated(init_law, traced.graph) + plan_stated(init) + unreached_stated(rules))

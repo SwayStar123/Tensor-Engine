@@ -10,9 +10,10 @@ import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
+import torch.nn.utils.parametrize as parametrize
 
-from tensor_engine import ADAM, MUON, Graph, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
-from tensor_engine.assumptions import ExactRank
+from tensor_engine import ADAM, MUON, SGD, Graph, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
+from tensor_engine.assumptions import UNREACHED_PARAMETER, ExactRank
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
@@ -1952,64 +1953,86 @@ def test_detached_parameter_use_does_not_reach_the_designated_loss():
     assert "gain" not in derivation.params
 
 
-def _live_derivation_unchanged_by_dead_branch(live, reference, dead):
+OPTIMIZERS = [None, SGD, ADAM, MUON]
+
+
+def _derived(graph, optimizer):
+    return derive(graph) if optimizer is None else derive_for(graph, optimizer)
+
+
+def _assert_live_derivation_unchanged_by_dead_branch(live, reference, dead):
     assert {f"parameter {name} does not affect the loss" for name in dead} <= set(live.issues)
-    assert not dead & set(live.params)
+    assert not dead & set(live.params) and not dead & set(live.param_stated)
     assert {name: (r.sigma, r.mu, r.grad) for name, r in live.params.items()} == {
         name: (r.sigma, r.mu, r.grad) for name, r in reference.params.items()}
-    for field in ("scales", "forward", "delta", "attained_delta"):
+    for field in ("scales", "forward", "delta", "attained_delta", "param_stated", "rises", "stated"):
         assert getattr(live, field) == getattr(reference, field), field
-    assert live.stated == reference.stated
 
 
-def test_dead_graph_branch_ending_in_a_norm_leaves_the_live_rules_unchanged():
-    def build(dead):
-        g = Graph()
-        d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-        x = g.input("x", d_in, encoding="dense")
-        if dead:
-            g.norm(g.linear(x, n, "W_dead"), "ln_dead")
-        g.loss(g.linear(g.linear(x, n, "W_in"), d_out, "W_out"))
-        return derive(g)
-
-    _live_derivation_unchanged_by_dead_branch(build(True), build(False), {"W_dead", "ln_dead"})
-
-
-def test_dead_branch_with_products_and_norms_adds_no_statements_to_a_live_trunk():
-    def build(dead):
-        g = Graph()
-        d_in, d = g.dim("in"), g.dim("d", width=1)
-        h = g.linear(g.input("x", d_in, encoding="dense"), d, "embed")
-        trunk = g.add(g.linear(h, d, "a"), g.act(g.linear(h, d, "b"), "gelu", name="g"), "trunk")
-        if dead:
-            n = g.norm(h, "ln")
-            g.norm(g.mul(g.linear(n, d, "d"), h, "prod"), "ln2")
-        g.loss(g.linear(trunk, g.dim("out"), "W_out"))
-        return derive(g)
-
-    _live_derivation_unchanged_by_dead_branch(build(True), build(False), {"d", "ln", "ln2"})
+def _dead_branch_graph(dead, trunk):
+    g = Graph()
+    d_in, d = g.dim("in"), g.dim("d", width=1)
+    h = g.linear(g.input("x", d_in, encoding="dense"), d, "embed")
+    if trunk:
+        t = g.add(g.linear(h, d, "a"), g.act(g.linear(h, d, "b"), "gelu", name="g"), "trunk")
+    else:
+        t = g.linear(h, d, "a")
+    if dead:
+        n = g.norm(h, "ln")
+        branch = g.act(g.linear(n, d, "d"), "gelu", name="dg")
+        g.norm(g.mul(branch, h, "prod") if trunk else branch, "ln2")
+    g.loss(g.linear(t, g.dim("out"), "W_out"))
+    return g
 
 
-def test_dead_traced_head_ending_in_a_norm_leaves_the_live_rules_unchanged():
-    class Head(nn.Module):
-        def __init__(self, width, dead):
-            super().__init__()
-            self.fc = nn.Linear(8, width, bias=False)
-            self.out = nn.Linear(width, 3, bias=False)
-            self.aux = nn.Linear(8, width, bias=False)
-            self.norm = nn.LayerNorm(width)
-            self.dead = dead
+@pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: "derive" if o is None else o.name)
+@pytest.mark.parametrize("trunk", [False, True], ids=["chain", "trunk"])
+def test_dead_graph_branch_ending_in_a_norm_leaves_the_live_derivation_unchanged(optimizer, trunk):
+    _assert_live_derivation_unchanged_by_dead_branch(
+        _derived(_dead_branch_graph(True, trunk), optimizer), _derived(_dead_branch_graph(False, trunk), optimizer),
+        {"d", "ln", "ln2"})
 
-        def forward(self, x):
-            if self.dead:
-                self.norm(self.aux(x))
-            return self.out(self.fc(x))
 
-    def derived(dead):
-        return derive(trace(lambda width: Head(width, dead), lambda m: (torch.randn(2, 8),), (16, 32),
-                            {"x": "BF"}).graph)
+class _Head(nn.Module):
+    def __init__(self, width, dead):
+        super().__init__()
+        self.fc = nn.Linear(8, width, bias=False)
+        self.out = nn.Linear(width, 3, bias=False)
+        self.aux = nn.Linear(8, width, bias=False)
+        self.norm = nn.LayerNorm(width)
+        self.dead = dead
 
-    _live_derivation_unchanged_by_dead_branch(derived(True), derived(False), {"aux.weight", "norm.weight"})
+    def forward(self, x):
+        if self.dead:
+            self.norm(self.aux(x))
+        return self.out(self.fc(x))
+
+
+def _trace_head(dead):
+    return trace(lambda width: _Head(width, dead), lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+
+
+@pytest.mark.parametrize("optimizer", [None, SGD, ADAM], ids=lambda o: "derive" if o is None else o.name)
+def test_dead_traced_head_ending_in_a_norm_leaves_the_live_derivation_unchanged(optimizer):
+    _assert_live_derivation_unchanged_by_dead_branch(
+        _derived(_trace_head(True).graph, optimizer), _derived(_trace_head(False).graph, optimizer),
+        {"aux.weight", "norm.weight"})
+
+
+def test_traced_module_with_an_unused_head_keeps_the_head_out_of_the_optimizer_and_the_multipliers():
+    traced, model, scale = _trace_head(True), _Head(16, True), {"width": 16}
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    dead = {"aux.weight", "norm.weight", "norm.bias"}
+    assert all(UNREACHED_PARAMETER in rules[name].assumes and rules[name].lr is None for name in dead)
+    before = {name: p.detach().clone() for name, p in model.named_parameters() if name.split(".")[0] in ("aux", "norm")}
+    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99))
+    assert {g["name"] for g in groups} == {"fc.weight", "out.weight"}
+    kept = traced.init_(model, rules, scale)
+    assert UNREACHED_PARAMETER in kept
+    assert all(torch.equal(p, before[name]) for name, p in model.named_parameters() if name in before)
+    traced.apply_multipliers(model, rules, scale)
+    assert not any(parametrize.is_parametrized(m) for m in (model.aux, model.norm))
+    assert all(torch.equal(p, before[name]) for name, p in model.named_parameters() if name in before)
 
 
 def test_graph_model_executes_parameter_map_chains_after_perturbation():
