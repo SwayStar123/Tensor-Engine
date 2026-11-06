@@ -29,11 +29,11 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
 
 STREAM_CONSENSUS = Stated(
     "stream consensus",
-    "the mixing's contraction gap is bounded below, so the streams' disagreement stays within O(one block's write) "
-    "plus the column sums' spread times the mean (geometric memory, claims.HYPER_STREAM_DEVIATION), not accumulated "
-    "over depth; at leading order in depth the "
-    "mixing's parameters then reach the consensus only through its column and row sums' defects (gpt-6-pro p21 "
-    "Theorem 8, unverified, task 85)")
+    "the mixing's entry floor (its mixing bound) gives a contraction gap bounded below, so the streams' disagreement "
+    "stays within O(one block's write) plus the column sums' spread times the mean (geometric memory, "
+    "claims.HYPER_STREAM_DEVIATION), not accumulated over depth; at leading order in depth the mixing's parameters "
+    "then reach the consensus only through its column and row sums' defects (gpt-6-pro p21 Theorem 8, unverified, "
+    "task 85)")
 
 
 STREAM, WRITE, BRANCH = Input(0), Input(2), Input(3)
@@ -163,11 +163,6 @@ class HyperResidual(Primitive):
             raise ValueError(f"hyper_residual {name}: the mixing {mixing.name} must come from an op that bounds the "
                              "executed matrix as a stream mixing over its source axis (`Primitive.mixing_bound`, e.g. "
                              "sinkhorn): an unconstrained mixing's products grow geometrically in depth")
-        if any(power < 0 for _, power in bound.gap.powers):
-            raise ValueError(
-                f"hyper_residual {name}: the mixing's contraction gap {bound.gap} vanishes, but the stream "
-                "deviation's geometric memory (claims.HYPER_STREAM_DEVIATION) needs a gap bounded below, so the "
-                "depth transfer is undetermined")
         from .. import copies
         copy_start = n.name in copies.exact_axes(graph).get(start.name, frozenset())
         write_producer = write.producer
@@ -422,13 +417,12 @@ class HyperResidual(Primitive):
 COPY_DEFICIT_CAP = 0.4
 
 
-def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0,
-                      depth: Mono = Mono.of(depth=1)) -> Graph:
+def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0) -> Graph:
     """The multi-stream residual conformance graph; exact column sums isolate the supported depth rule."""
     g = Graph()
     vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
     x = g.linear(g.input("tokens", vocab), d, "embed")
-    X = g.stream(g.expand(x, (n, d), "copies"), "stream", depth=depth)
+    X = g.stream(g.expand(x, (n, d), "copies"), "stream", depth=Mono.of(depth=1))
     xh = g.norm(X, "xh", gain=False)
 
     def gate(dims, name):

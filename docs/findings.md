@@ -88,7 +88,7 @@ growth is declared
 
 mHC's depth rules agree with gpt-6-pro p21. Parameters whose every path to the loss enters the Sinkhorn mixing act on
 the output only through its sums' defects (measured ~L^-0.93): their gradient is an upper bound, so their SGD lr and ε
-are bounds. The Sinkhorn leak is ~ε per block near double stochasticity (loss ≤ 4e^(8H)·L·ε)
+are bounds, stated on their rules. The Sinkhorn leak is ~ε per block near double stochasticity (loss ≤ 4e^(8H)·L·ε)
 ([findings_log](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale)).
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed

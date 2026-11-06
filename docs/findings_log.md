@@ -15,8 +15,8 @@ Against gpt-6-pro p21 (unverified), on the mHC conformance graph and DeepSeek-V4
   output through the sums' defects only. One Adam step of these alone, each arm on `conformance_graph(random_biases)`
   with its own derivation: output slope −0.93 ± 0.17, stream −0.94 ± 0.09 in L = 4..32 (3 seeds; permutation null
   ±0.63; engine 0); branch-only and all-parameter arms inside their nulls. Their gradient is already an upper bound
-  (`SINKHORN_STEP_DERIVATIVE.unattained`), so SGD's lr and ε for them are bounds; Adam / Muon lr are pinned by the
-  logits' bounded change.
+  (`SINKHORN_STEP_DERIVATIVE.unattained`), so SGD's lr and ε for them are bounds, now stated on their rules
+  ("one-sided gradient coefficients"); Adam / Muon lr are pinned by the logits' bounded change.
 - Leak: per block the consensus keeps ≤ n/(n+ε) (K ≥ 2), ~1 − ε near double stochasticity; loss ≤ 4e^(8H)·L·ε.
   L·ε/n ≪ 1 is only necessary. Exact for identical copies, leading order with disagreement.
 `experiments/mhc_depth_checks.py` (CPU).

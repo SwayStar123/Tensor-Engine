@@ -149,8 +149,8 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                 "its backward passes a source-constant part of the mixing's gradient <g_k, X_j> (all of it for copies) "
                 "only with the factor eps (exactly zero for eps = 0), while the source-centered part, first order in "
                 "the streams' deviation, passes fully (`hyper_residual`'s conformance case), and that deviation "
-                "contracts over depth under a mixing gap bounded below (`MixingBound.gap`), so the logits reach the "
-                "output through the sums' defects only (one Adam step of mHC's mixer: ~L^-0.86 against L^0, "
+                "contracts over depth under a mixing gap bounded below (the entry floor), so the logits reach the "
+                "output through the sums' defects only (one Adam step of mHC's mixer: ~L^-0.93 against L^0, "
                 "`experiments/mhc_depth_checks.py`); the projection is also invariant to row / column gauge shifts of "
                 "its logits"),
     lean_identity="""

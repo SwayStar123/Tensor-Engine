@@ -221,6 +221,16 @@ def attained_divisors(names) -> Stated:
                   "than derived.")
 
 
+def one_sided_gradient_coefficients(readers) -> Stated:
+    """Coefficients read from a gradient that is only an upper bound (`solve.unattained_gradients`); ``readers`` maps a
+    parameter to those coefficients."""
+    listed = "; ".join(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items()))
+    return Stated("one-sided gradient coefficients",
+                  "These parameters' gradients rest on a claim whose bound is not attained (`Claim.unattained`), so "
+                  f"the coefficients read from them are one-sided ({listed}): where the gradient is below its bound, a "
+                  "gradient-scaled step is smaller than derived and epsilon is larger than the gradient it tracks.")
+
+
 def previous_solve_fixed_point(saturations, trained) -> Stated:
     """Rows of the final solve built from the previous solve's scales (`solve.Frozen`)."""
     reads = [f"{label} {', '.join(sorted(names))}" for label, names in

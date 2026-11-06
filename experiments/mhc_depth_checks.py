@@ -212,8 +212,8 @@ def main():
         print(f"  d={BASE['d'] * r:4d} (ratio-1) mean {mean['mean'] - 1:.5f}  last {mean['last'] - 1:.5f}  "
               f"r {mean['r']:.5f}  init RMS S_res {mean['S_res_rms']:.4f}  W_res {mean['W_res_rms']:.4f}")
     w_pred = float(derived(args.eps)[1].forward["W_res"].get("width"))
-    print(f"  engine forward width exponent of W_res: {w_pred:+.3f}")
-    for label, key in (("r vs W_res exponent", "r"), ("init RMS W_res", "W_res_rms")):
+    print(f"  engine forward width exponent of W_res: {w_pred:+.3f} (r against it: a heuristic link, not derived)")
+    for label, key in (("r (heuristic)", "r"), ("init RMS W_res", "W_res_rms")):
         m, se = spread(ratios, wtable, key)
         report(label, m, se, w_pred)
     out["width_sweep"] = wtable

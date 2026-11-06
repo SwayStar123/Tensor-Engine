@@ -88,18 +88,6 @@ def test_leakage_transfer_clause_needs_a_composed_depth():
     assert "composed depth fixed" not in plain and "loss grows with L" in plain
 
 
-def test_builder_rejects_a_vanishing_gap(monkeypatch):
-    real = Sinkhorn.mixing_bound
-
-    def vanishing(self, op, source, composition_depth=None):
-        bound = real(self, op, source, composition_depth)
-        return None if bound is None else type(bound)(bound.stated, bound.defect, Mono.of(depth=-1))
-
-    monkeypatch.setattr(Sinkhorn, "mixing_bound", vanishing)
-    with pytest.raises(ValueError, match="gap"):
-        conformance_graph(eps=1e-6)
-
-
 def mixing_logits(graph):
     return [op.inputs[0] for op in graph.ops if op.kind == "sinkhorn"]
 
@@ -134,6 +122,19 @@ def test_mixing_only_gradients_are_upper_bounds_and_only_gradient_readers_rest_o
                                             for name, p in d.params.items()}), optimizer)
     assert {name for name in rules if moved[name] != rules[name]} == behind
     for name in behind:
-        degree = sum(optimizer.output_homogeneity_for(d.graph.params[name], d.params[name].geometry))
-        assert (moved[name].lr == rules[name].lr) == (degree == 0)
+        degrees = {g.gradient for g in optimizer.records_for(d.graph.params[name], d.params[name].geometry)[0].grades}
+        assert (moved[name].lr == rules[name].lr) == (degrees <= {0})
         assert moved[name].eps == (None if rules[name].eps is None else rules[name].eps + shift)
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=lambda o: o.name)
+def test_one_sided_coefficients_are_stated_on_exactly_the_upper_bound_gradients(optimizer):
+    """The coefficients that moved with the gradient above (SGD's lr, Adam / Muon's eps) are stated one-sided, on
+    those parameters' rules only; Adam / Muon's lr is not listed."""
+    d = derive_for(conformance_graph(random_biases=True, eps=1e-6), optimizer)
+    behind = behind_sinkhorns(d.graph)
+    (stated,) = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
+    rules = parameterize(d, optimizer)
+    coefficients = "lr" if rules["W_res"].eps is None else "eps"
+    assert all(f"{name}: {coefficients}" in stated.statement for name in behind)
+    assert {name for name, rule in rules.items() if stated in rule.assumes} == behind

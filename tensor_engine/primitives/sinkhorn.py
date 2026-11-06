@@ -177,13 +177,13 @@ class Sinkhorn(Primitive):
                 "eps times an iters-fixed function of the logit change "
                 f"(iters={iters}, eps={eps:g}; {reading}; SINKHORN_EXECUTED)")
         rows = op.attrs["rows"]
-        if scale is None:   # gap ONE: entries >= 1/(4 exp(8H) n) (SINKHORN_EXECUTED) contract by 1/(4 exp(8H)) per block
+        if scale is None:
             return MixingBound((Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
                                        "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),
-                                UNIFORM_INIT_MIXING), None, ONE)
+                                UNIFORM_INIT_MIXING), None)
         stated = Stated("finite Sinkhorn mixing with eps", text + f"; the numeric eps has scale {scale}")
         defect = mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE])
-        return MixingBound((stated, self._leakage(rows, iters, eps, scale), UNIFORM_INIT_MIXING), defect, ONE)
+        return MixingBound((stated, self._leakage(rows, iters, eps, scale), UNIFORM_INIT_MIXING), defect)
 
     @staticmethod
     def _leakage(rows, iters, eps, scale) -> Stated:
@@ -209,8 +209,8 @@ class Sinkhorn(Primitive):
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """The logits' gradient on copies along the rows is the source-centered reading. Exact column sums (eps = 0)
-        annihilate the source-constant part; with eps > 0 it is the copy defect times the cotangent (`_source_constant`):
-        eps times a K-fixed constant for a fixed iteration count (proved), contracted by the declared growth
+        annihilate the source-constant part; with eps > 0 it is the copy defect times the cotangent
+        (`_source_constant`): eps times a K-fixed constant for a fixed iteration count (proved), contracted by the declared growth
         (`Assumptions.sinkhorn_defect_decay`) otherwise (the executed contraction eps C rho^(K-1) is unproved)."""
         grads = rules.backward(op, xs, g, p, factor, a)
         axis = op.attrs["rows"].name

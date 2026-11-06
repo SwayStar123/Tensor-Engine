@@ -392,22 +392,6 @@ def test_depth_transferred_eps_keeps_the_exact_column_reading_of_the_mixing_grad
     assert scales(1e-6, Mono.of(width="1/2")) == exact
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM])
-def test_eps_without_composed_depth_has_no_scale_and_reads_as_exact_columns(optimizer):
-    """Without a composed depth eps has no numeric scale; on this graph the mixing's gradient, lr and epsilon read as
-    at eps = 0, declared growth or not."""
-    def scales(eps, decay=Mono()):
-        d = derive_for(conformance_graph(eps=eps, depth=Mono()), optimizer, Assumptions(sinkhorn_defect_decay=decay))
-        r = parameterize(d, optimizer)
-        return {name: (d.params[name].grad_out, r[name].lr, r[name].eps) for name in ("W_res", "S_res")}
-
-    graph = conformance_graph(eps=1e-6, depth=Mono())
-    assert Sinkhorn().numeric_scales(next(op for op in graph.ops if op.kind == "sinkhorn"), graph) == {}
-    exact = scales(0.0)
-    assert scales(1e-6) == exact
-    assert scales(1e-6, Mono.of(width="1/2")) == exact
-
-
 @pytest.mark.parametrize("iters", [1, 2, 4])
 def test_executed_copy_defect_logit_gradient_scales_like_eps(iters):
     """A column-constant cotangent (identical copies) reaches the logits only through the final column step's defect
