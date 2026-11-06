@@ -112,12 +112,44 @@ rejected.
 | heavy ball, a = 1/2 | 128, 16 | −1.030 [−1.094, −0.966] (−1) | +1.517 [1.451, 1.583] (1.5) | fixed, slow |
 | Lion β1 = 0.5, β2 slow | 128, 16 | −0.545 [−0.624, −0.467] (−0.5) | +0.559 [0.467, 0.650] (0.5) | slow |
 | sign, a = 1/4 / 3/4 | 512, 16 | −0.597 / −0.901 (−0.625 / −0.875) | +0.671 / +0.950 (0.625 / 0.875) | slow / fixed only |
-| sign, a = 1/2 | 512, 64 | −0.773 [−0.801, −0.746] | +0.812 [0.775, 0.850], **mismatch** (band 0.023) | fixed, slow |
 
-The K0 = 512 sign excess exceeds heavy ball's closed-form finite-size deviation there (≤ 0.023), which Adam, heavy ball
-and Lion stay within; the zero-initialised EMA's boundary layer (a fraction K^(a−1) of the run, [p15 Lemma 3]) would
-shrink like K^-1/2. Open (the K0 = 2048 run exceeded its time box). Fixed Lion and Muon (μ = 0.5) measured (B/D)^1/2
-under an uncalibrated null (`results/fuzz/REPORT.md` A10, "Scope of the null"). Exact-polar Muon is not measured.
+**Sign's finite-K excess (a = 1/2).** For Gaussian innovations B cancels exactly (p16 §2): the run depends only on K,
+h = 1 − β and H~ = H√D/σ, and both paths move only K (the B path at K0 spans K0/4..K0 at H~ = ratio·√K0; B at
+K0 = 512 +0.790 [0.763, 0.817] vs −(K at K0 = 128, ratio 0.2) +0.795 [0.769, 0.821]). The rule is the λ = hK → ∞
+limit. The excess is an O(H~²/λ) finite-memory effect: the EMA's mean-to-noise ratio θ = H~((2 − h)/λ)^1/2 (0.5–0.9 at
+K0 = 512) saturates the readout. `experiments/fuzz/sign_sde.py` (`optim sign-sde --steps K0 --ratio r`) keeps in
+p16's SDE (9.3) the saturated drift 2Φ(θX) − 1, alone or with the saturated covariance h[(1 − μ²) + 2Σ_l Cov_l] at
+the local mean; same-order corrections stay dropped (EMA lag, zero start), and the two variants differ by up to 0.15.
+Measured (`optim grades --steps K0 --seeds 64 --ratio r [--warm] --case ", sign"`; the SDE's drift-only / with-
+covariance slopes in brackets):
+
+| K0, ratio (λ along K / B) | along K | along B |
+|---|---|---|
+| 128, 0.05 (11–23 / 6–11) | −0.752 [−0.817, −0.688] (−0.749 / −0.761) | +0.804 [0.727, 0.881] (0.748 / 0.769) |
+| 128, 0.1 | −0.773 [−0.814, −0.733] (−0.751 / −0.776) | +0.794 [0.750, 0.837] (0.747 / 0.797) |
+| 128, 0.2 | −0.795 [−0.821, −0.769] (−0.785 / −0.812) | +0.853 [0.826, 0.880] (0.777 / 0.860) |
+| 128, 0.2, warm | −0.787 [−0.812, −0.761] | +0.809 [0.761, 0.857] |
+| 128, 0.4 | −0.842 [−0.864, −0.820] (−0.860 / −0.900) | +0.893 [0.873, 0.914] (0.811 / 0.957) |
+| 512, 0.1 (23–45 / 11–23) | −0.773 [−0.801, −0.746] (−0.773 / −0.782) | +0.790 [0.763, 0.817] (0.785 / 0.812) |
+| 512, 0.1, warm | −0.767 [−0.794, −0.740] | +0.784 [0.758, 0.811] |
+| 2048, 0.05 (45–90 / 23–45) | −0.765 [−0.795, −0.735] (−0.762 / −0.766) | +0.763 [0.735, 0.791] (0.773 / 0.782) |
+
+Only 128/0.2, 128/0.4 and 512 along B (and 128/0.2, 128/0.4 along K) exclude ∓3/4; the rest are consistent with
+the rule too. The drift-only SDE reproduces the λ ≥ 11 slopes; neither variant fits every row (128/0.4 along K lies
+outside the bracket). The evidence the rule stands is the trend at fixed H~ = 2.26 along K: −0.795, −0.773, −0.765,
+K0 = 2048's CI covering −3/4. At λ = 6–11 (K0 = 128 along B), a warmed EMA (`--warm`: 10 memories at lr 0 through
+the shipped step), tested on one row, moved +0.853 to +0.809 (0.044 of the 0.076 excess over the drift-only SDE).
+The K0 = 512 B row read +0.812 [0.775, 0.850] (band 0.023) on an older tree; the current tree gives +0.790 (band
+0.011); not re-run on the old tree. Heavy ball's band does not cover a nonlinear readout's saturation;
+`FAST_STATE_DIFFUSION_LIMIT` states it.
+
+**Fixed memory (β = 0.5, K0 = 128, 64 seeds; `optim cases --case fixed-beta --seeds 64`).** Each named case is judged
+on heavy ball's null in its own memory class (`case_null`; fixed: band 0.0066; hybrid: none, unjudged). Scope: the SD
+inflation is the slow class's (1.55, selected on K0 = 32 / 128 comparisons, 16 seeds, with held-out FPR there); the fixed null has
+no held-out FPR or coverage of its own, and Lion's own finite-size term is argued small, not calibrated (λ = K/2 ≥ 16,
+θ ≤ 0.35). K / B: Adam −0.508 [−0.547, −0.468] / +0.506 [0.462, 0.549]; Lion −0.509 [−0.546, −0.473] / +0.514 [0.471,
+0.557]; exact-polar Muon −0.482 [−0.531, −0.434] / +0.520 [0.467, 0.572], all consistent with (B/D)^1/2; quintic Muon
+(Undetermined) −0.478 / +0.549. A10's K^−0.56..−0.57 was within 16-seed noise (CI ±0.10).
 
 **Shipped (task 79).** `sde.schedule` at the weak force (A = σ D^-1/2 with the per-step noise dominant): the law
 above for every class. v is read off the executed filter at symbolic betas (`symbolic_betas`): every weight and tail
@@ -147,8 +179,6 @@ drift-only rule; neither is the joint law, so the earlier per-class rules stand 
 - SOAP's degenerate eigenbasis: stated (`DEGENERATE_EIGENBASIS`), not derived.
 - A Lean op and differential check for the SVD polar factor.
 - The exact polar has no certified capture and no first-step coefficient certificate.
-- The sign excess at a = 1/2, K0 = 512 (+0.06 along B against a 0.023 band): unexplained.
-- No calibrated measured check of the fixed-memory certificate rules (A10's null is uncalibrated) or of exact-polar Muon.
 - Typed claims (exact / bounded / conditional / UNKNOWN).
 - Linear vs clock-kept rendering: linear keeps heavy ball's absorbed gain but leaves (0, 1) at large f; the power form
   never leaves it but drifts the gain.
