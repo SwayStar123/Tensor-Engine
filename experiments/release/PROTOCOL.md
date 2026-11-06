@@ -93,7 +93,7 @@ minimum is at an edge. Seeds: seed 1 runs the full grid; seeds 2 and 3 run the b
 
 ### Paired verdicts
 
-`paired.py`. Every verdict comparing two arms runs on their per-seed differences, at a registered tolerance Δ.
+`experiments/verdicts.py`. Every verdict comparing two arms runs on their per-seed differences, at a registered tolerance Δ.
 - **Pairing.** Every release arm seeds its init (`torch.manual_seed`) and data order (`Order`) from the run's seed, so
   two arms' runs with the same seed share the data order exactly. The init pairing is approximate: different arms
   draw from the same RNG stream at different scales. bf16 non-determinism makes even a rerun of one seed a nearly
@@ -160,7 +160,7 @@ tilt, which is a real per-seed optimum shift). r = σ/(κh²) is the noise over 
   4 σ: 0.95 / 0.85 / 0.55 / 0.24 / 0.06 (s = 3); 1.00 / 1.00 / 0.98 / 0.73 / 0.27 (s = 10): more seeds made it more
   lenient (numbers from the removed rule's Monte Carlo, `experiments/optimum_power.py` in git history). Replaced by
   "Paired verdicts" (change log 2026-11-06).
-- **Seed count of the paired verdicts.** With σ_d = √2σ, Δ/σ_d = 1/(8√2 r), and the power rule (`paired.seed_count`)
+- **Seed count of the paired verdicts.** With σ_d = √2σ, Δ/σ_d = 1/(8√2 r), and the power rule (`verdicts.seed_count`)
   gives, at the true Δ (the realised counts, from Δ_lcb ≤ Δ, are larger: see "Realised counts"):
 
   | r | 0.05 | 0.1 | 0.25 | 0.5 | 0.75 | 1 |

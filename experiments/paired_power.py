@@ -1,4 +1,4 @@
-"""Calibration of the release protocol's paired verdicts (experiments/release/paired.py), Monte Carlo through the shipped
+"""Calibration of the release protocol's paired verdicts (experiments/verdicts.py), Monte Carlo through the shipped
 functions: size at the null boundary, power against a worse arm, the power rule, the removed range rule's flip, and the
 whole chain (synthetic P curves -> Δ from the curvature's lower bound and n through `analyze` -> the paired verdict).
 Validation only; nothing here feeds the protocol.
@@ -12,8 +12,9 @@ import math
 import numpy as np
 from scipy import stats
 
-from experiments.release import analyze, paired, sweep
-from experiments.release.paired import LEVEL, equivalence_power, equivalent, non_inferior, seed_count
+from experiments import verdicts
+from experiments.release import analyze, sweep
+from experiments.verdicts import LEVEL, equivalence_power, equivalent, non_inferior, seed_count
 
 DRAWS = 4000
 CHAIN_DRAWS = 100    # per r for the verdict rows (about 1 min each at the largest n): a rate near 0.3 is ±0.09 (95% binomial)
@@ -107,7 +108,7 @@ def proxy_rows(rng, r, offset):
     """Synthetic P rows of the Engine and SP arms at r = σ/(κh²): L(x) = κ(x − x*)²/2 plus a per-seed shift (common to
     its lrs) and independent per-run noise, each of sd σ/√2 so a run's across-seed sd is σ; x* is ``offset`` from the
     arm's registered grid centre; seed 1 on the 9-point grid, seeds 2 and 3 at its best ± 1."""
-    sigma = r * KAPPA * paired.STEP**2
+    sigma = r * KAPPA * verdicts.STEP**2
     rows = []
     for arm in ("engine", "sp"):
         centre = sweep.PROTOCOL["centres"]["llama"][arm]
@@ -121,17 +122,17 @@ def proxy_rows(rng, r, offset):
 
         rows += [row(1, x) for x in sweep.half_grid(centre, 9)]
         best = analyze.best_lr(rows[-9:])
-        rows += [row(seed, best + step) for seed in (2, 3) for step in (-paired.STEP, 0, paired.STEP)]
+        rows += [row(seed, best + step) for seed in (2, 3) for step in (-verdicts.STEP, 0, verdicts.STEP)]
     return rows
 
 
 def tolerance_table(rng, r):
     """`arch_tolerance` alone over synthetic P curves: how often Δ is undetermined, its lower bound against the true Δ, and
     the coverage P(Δ_lcb <= Δ) by construction (expected >= 0.95)."""
-    delta = KAPPA * paired.STEP**2 / 8
+    delta = KAPPA * verdicts.STEP**2 / 8
     undetermined, ratios = 0, []
     for _ in range(TOLERANCE_DRAWS):
-        rows = proxy_rows(rng, r, rng.uniform(-paired.STEP / 2, paired.STEP / 2))
+        rows = proxy_rows(rng, r, rng.uniform(-verdicts.STEP / 2, verdicts.STEP / 2))
         try:
             ratios.append(analyze.arch_tolerance(rows, "llama") / delta)
         except ValueError:
@@ -147,10 +148,10 @@ def chain_table(rng, r):
     """The shipped path end to end: rows -> `arch_tolerance` / `arch_seed_count` -> `non_inferior` of targets whose true
     gap is the true Δ (the null boundary) and 2Δ (a mutant); Engine − tuned SP per-seed differences have sd √2σ. An
     undetermined Δ or n is no rejection (gates 2.3 / 2.4 would FAIL on it)."""
-    delta, sigma = KAPPA * paired.STEP**2 / 8, r * KAPPA * paired.STEP**2
+    delta, sigma = KAPPA * verdicts.STEP**2 / 8, r * KAPPA * verdicts.STEP**2
     undetermined, ratios, counts, lcb_below, rejects, mutant_fails = 0, [], [], 0, 0, 0
     for _ in range(CHAIN_DRAWS):
-        rows = proxy_rows(rng, r, rng.uniform(-paired.STEP / 2, paired.STEP / 2))
+        rows = proxy_rows(rng, r, rng.uniform(-verdicts.STEP / 2, verdicts.STEP / 2))
         try:
             bound, count = analyze.arch_tolerance(rows, "llama"), analyze.arch_seed_count(rows, "llama")
         except ValueError:

@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from . import paired
+from experiments import verdicts
 from . import sweep
 
 
@@ -222,14 +222,14 @@ def arch_tolerance(rows, arch):
         table = np.array(points).T[1:]    # seeds 2.. × lrs (PROTOCOL seeds start at 1): seed 1 chose the anchor, so κ̂ uses the rest
         if len(table) < 2:
             raise ValueError("κ needs at least 2 seeds besides seed 1, which chose the anchor")
-        h = paired.STEP
+        h = verdicts.STEP
         means = table.mean(0)
         kappa_hat = (means[0] - 2 * means[1] + means[2]) / h**2
         residual = table - means - table.mean(1, keepdims=True) + table.mean()    # the seed shift cancels in the second difference
         df = 2 * (len(table) - 1)
         error = math.sqrt(6 / len(table)) * math.sqrt(float(np.sum(residual**2)) / df) / h**2
         # κ_lcb ≤ κ with probability ≥ 0.95, independent of the selection: PROTOCOL "Paired verdicts" (rate ≤ 0.10)
-        return paired.tolerance(kappa_hat - stats.t.isf(paired.LEVEL, df) * error)
+        return verdicts.tolerance(kappa_hat - stats.t.isf(verdicts.LEVEL, df) * error)
     except Pending as error:
         raise Pending(f"{arch} has no tolerance yet: {error}") from error
     except ValueError as error:
@@ -241,7 +241,7 @@ def arch_seed_count(rows, arch):
     delta = arch_tolerance(rows, arch)
     try:
         spread = math.sqrt(2) * max(arm_spread(rows, arch, arm) for arm in ("engine", "sp"))    # the per-seed difference's sd
-        return paired.seed_count(delta, spread)
+        return verdicts.seed_count(delta, spread)
     except Pending as error:
         raise Pending(f"{arch} has no seed count yet: {error}") from error
     except ValueError as error:
@@ -256,20 +256,20 @@ def first_seeds(losses, count):
 
 def paired_report(losses, reference, delta):
     """One line: the paired mean gap, its 90% interval, Δ, the seeds the non-inferiority test drops and the verdicts."""
-    d = paired.differences(losses, reference)
-    dropped = paired.dropped(losses, reference)
+    d = verdicts.differences(losses, reference)
+    dropped = verdicts.dropped(losses, reference)
     finite = [x for x in d if math.isfinite(x)]
     if len(finite) + len(dropped) < len(d):
         gap = "a diverged seed"
     elif len(finite) < 2:
         gap = "fewer than 2 finite pairs"
     else:
-        gap = "gap {:+.4g}, 90% interval [{:.4g}, {:.4g}]".format(sum(finite) / len(finite), *paired.interval(finite))
+        gap = "gap {:+.4g}, 90% interval [{:.4g}, {:.4g}]".format(sum(finite) / len(finite), *verdicts.interval(finite))
     if dropped:
         gap += f" (reference diverged at seeds {dropped}: dropped from the non-inferiority test)"
     return (
-        f"{gap}; Δ {delta:.4g}; matches: {'yes' if paired.equivalent(losses, reference, delta) else 'no'}; "
-        f"not worse by Δ: {'yes' if paired.non_inferior(losses, reference, delta) else 'no'}"
+        f"{gap}; Δ {delta:.4g}; matches: {'yes' if verdicts.equivalent(losses, reference, delta) else 'no'}; "
+        f"not worse by Δ: {'yes' if verdicts.non_inferior(losses, reference, delta) else 'no'}"
     )
 
 

@@ -1,5 +1,6 @@
-"""Paired verdicts of the release claims (PROTOCOL "Paired verdicts"): per-seed differences of two arms that share
-their seeds (init and data order), tested against the registered tolerance Δ, and the power rule for their seed count."""
+"""Calibrated verdicts of the transfer experiments (release PROTOCOL "Paired verdicts"): paired tests of two arms that
+share their seeds (init and data order) against the tolerance Δ, their power rule, the curvature bound behind Δ, and
+the equivalence test of an optimum's drift slope."""
 
 from __future__ import annotations
 
@@ -9,6 +10,8 @@ from scipy import integrate, stats
 LEVEL = 0.05    # each one-sided test's rate under its null
 POWER = 0.95    # the power rule's target, at a true difference of 0 (as gate 1a.1's)
 STEP = 0.5      # the lr grid step h, in octaves
+LOOKS = (2, 4, 8, 16, 32)       # seeds besides the anchor's chooser at the curvature bound's sequential looks
+LOOK_LEVEL = LEVEL / len(LOOKS)  # each look's level: whichever look stops, the bound holds at ≥ 1 − LEVEL (Bonferroni)
 
 
 def tolerance(curvature):
@@ -17,6 +20,54 @@ def tolerance(curvature):
     if not curvature > 0:
         raise ValueError(f"no tolerance: curvature bound {curvature} is not positive")
     return curvature * STEP**2 / 8
+
+
+def curvature_bound(table, level):
+    """κ's one-sided (1 − level) lower bound from ``table``: seeds × the anchor's three lrs (best ± 1), without the seed
+    that chose the anchor. The second difference of the seed means; its SE from the two-way residual, where the
+    per-seed shift cancels (df = 2(s − 1))."""
+    seeds = len(table)
+    if seeds < 2:
+        raise ValueError(f"κ needs at least 2 seeds besides the one that chose the anchor, got {seeds}")
+    means = [sum(row[i] for row in table) / seeds for i in range(3)]
+    shifts = [sum(row) / 3 - sum(means) / 3 for row in table]
+    df = 2 * (seeds - 1)
+    noise = math.sqrt(sum((row[i] - means[i] - shift) ** 2 for row, shift in zip(table, shifts) for i in range(3)) / df)
+    error = math.sqrt(6 / seeds) * noise / STEP**2
+    return (means[0] - 2 * means[1] + means[2]) / STEP**2 - stats.t.isf(level, df) * error
+
+
+def drift_tolerance(doublings):
+    """τ = h/(2D): an optimum drifting β octaves per doubling, transferred over D doublings, misses by |β|D; its excess
+    loss κ(βD)²/2 stays within the grid's own Δ = κh²/8 iff |β|D ≤ h/2."""
+    if not doublings > 0:
+        raise ValueError(f"no drift tolerance: {doublings} doublings")
+    return STEP / (2 * doublings)
+
+
+def drift_bounds(axis, optima, level=LEVEL):
+    """The least-squares slope of ``optima`` (octaves) against ``axis`` (log₂ size) and its two one-sided (1 − level)
+    bounds, the SE from the fit's residuals (df = k − 2): a curve that wanders off the line widens them."""
+    k = len(axis)
+    if k < 3:
+        raise ValueError(f"a drift test needs at least 3 conditions, got {k}")
+    mean_x, mean_y = sum(axis) / k, sum(optima) / k
+    sxx = sum((x - mean_x) ** 2 for x in axis)
+    slope = sum((x - mean_x) * (y - mean_y) for x, y in zip(axis, optima)) / sxx
+    residual = sum((y - mean_y - slope * (x - mean_x)) ** 2 for x, y in zip(axis, optima))
+    half = stats.t.isf(level, k - 2) * math.sqrt(residual / (k - 2) / sxx)
+    return slope - half, slope + half
+
+
+def drift_fixed(axis, optima, tolerance):
+    """The optimum is shown fixed within ±τ per doubling: both one-sided tests (TOST) at LEVEL."""
+    low, high = drift_bounds(axis, optima)
+    return -tolerance < low and high < tolerance
+
+
+def drift_negative(axis, optima):
+    """The optimum is shown to fall with size: the one-sided test of slope ≥ 0 at LEVEL."""
+    return drift_bounds(axis, optima)[1] < 0
 
 
 def differences(losses, reference):

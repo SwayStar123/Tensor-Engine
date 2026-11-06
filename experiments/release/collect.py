@@ -10,7 +10,7 @@ import shutil
 import tarfile
 
 from . import analyze
-from . import paired
+from experiments import verdicts
 from . import sweep
 from .coord import ARMS, QUANTITIES, UNSOUND_REPORTED, on_gpu
 from .data import Order
@@ -279,7 +279,7 @@ def _target_gates(runs):
                 statuses.append("MISSING")
                 details[gate].append(f"{arch} Engine vs {name}, seeds 1..{count}: missing")
                 continue
-            statuses.append("PASS" if paired.non_inferior(engine, reference, delta) else failure)
+            statuses.append("PASS" if verdicts.non_inferior(engine, reference, delta) else failure)
             details[gate].append(f"{arch} Engine vs {name}, seeds 1..{count}: {analyze.paired_report(engine, reference, delta)}")
     notes = {gate: "".join(f"; {note}" for note in items) for gate, items in details.items()}
     return (

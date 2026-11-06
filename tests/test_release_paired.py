@@ -1,4 +1,4 @@
-"""The release protocol's paired verdicts (experiments/release/paired.py): the flip regression, divergence handling, size
+"""The release protocol's paired verdicts (experiments/verdicts.py): the flip regression, divergence handling, size
 and power against Monte Carlo through the shipped functions, the power rule, and the tolerance."""
 import math
 
@@ -7,7 +7,7 @@ import pytest
 from scipy import stats
 
 from experiments.paired_power import binomial_interval, draws, rate, ratio_delta
-from experiments.release.paired import (LEVEL, POWER, dropped, equivalence_power, equivalent, non_inferior,
+from experiments.verdicts import (LEVEL, POWER, dropped, equivalence_power, equivalent, non_inferior,
                                         seed_count, tolerance)
 
 DRAWS = 3000

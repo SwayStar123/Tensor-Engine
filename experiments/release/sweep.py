@@ -17,7 +17,7 @@ from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
 from . import analyze
 from . import arms
-from . import paired
+from experiments import verdicts
 
 GPUS_PER_NODE = 4    # JUPITER booster node
 MAX_NODES = 8    # 32 GPUs, the most any stage runs at once (the disk estimate and the compute table assume it)
@@ -451,7 +451,7 @@ def qualifying_transfers(rows):
         for source in ("llama-zero", "llama-retuned"):
             point = analyze.best_point([row for row in runs if row.get("transfer_source") == source])
             losses = analyze.first_seeds(analyze.seed_losses(point), count)
-            if losses is not None and paired.non_inferior(losses, own, delta):
+            if losses is not None and verdicts.non_inferior(losses, own, delta):
                 qualifying.append(point)
     return qualifying
 
