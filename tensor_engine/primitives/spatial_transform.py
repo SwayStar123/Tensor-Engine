@@ -3,10 +3,12 @@ from __future__ import annotations
 
 from .. import provenance, rulelang
 from ..exponents import ONE
+from ..graph import count_value
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from .base import MOVES_COORDINATES, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
+from .offset import runtime_leaf
 
 
 def inserts_constant(transform) -> bool:
@@ -88,6 +90,11 @@ class SpatialTransform(Gather, Primitive):
         transform = op.attrs["transform"]
         if transform[0] == "pad":
             _, pad, value = transform
+            if any(type(amount) is not int for amount in pad):     # amounts of runtime extents (`count_value`)
+                pad = tuple(count_value(amount, runtime_leaf(ctx)) for amount in pad)
+                if op.attrs.get("crop") and max(pad) > 0:
+                    raise ValueError(f"{op.output.name}: at these runtime extents the slice's bound leaves the axis, "
+                                     "which Python clamps and a crop would pad")
             return F.pad(xs[0], pad, mode="constant", value=value)
         if transform[0] == "interpolate":
             return F.interpolate(xs[0], scale_factor=transform[1], mode="nearest")

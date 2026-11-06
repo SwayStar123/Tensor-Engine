@@ -4451,7 +4451,7 @@ def test_gather_with_index_tensors_rejects_precisely():
     example = lambda _m: (torch.randint(0, 10, (2, 5)), torch.tensor([4, 2]))  # noqa: E731
     with pytest.raises(FrontendError) as error:
         trace(LastToken, example, (8, 16), {"tokens": "BT", "lengths": "B"})
-    assert str(error.value) == "getitem_1: indexing with a tensor of indices (a gather) is not supported"
+    assert str(error.value) == "getitem_1: a gather is modelled at one fixed index table"
 
 
 CAUSAL_ROWS = "causal attention needs queries <= keys under one shared scaling law"
@@ -4834,7 +4834,7 @@ def test_a_learned_table_over_position_pairs_is_a_score_bias_at_the_identity_ind
 class BucketBias(nn.Module):
     """Attention whose scores get a learned (bucket, head) table read at the buckets of |key - query| (T5's relative
     position bias), added to the scores ("eager"), as SDPA's mask ("sdpa") or masked causally with -inf or the
-    dtype's lowest value; the near misses: buckets of the token ids (a data-dependent map), a scaled table, a finite
+    dtype's lowest value, or read by indexing the table's rows ("indexed", timm's Swin); the near misses: buckets of the token ids (a data-dependent map), a scaled table, a finite
     fill, a table added to a parameter, a table that varies along the batch, a table passed as SDPA's value (by
     keyword) and SDPA's operands all passed by keyword. ``bucketing`` maps the key - query offsets to buckets;
     ``shared``: the table biases two attention layers."""
@@ -4869,6 +4869,7 @@ class BucketBias(nn.Module):
                     "lowest": lambda: torch.where(causal, bias, torch.finfo(torch.float32).min),
                     "data": lambda: self.rel((tokens[:, :, None] - tokens[:, None, :]).abs().clamp(max=3))
                     .permute(0, 3, 1, 2),
+                    "indexed": lambda: self.rel.weight[bucket].permute(2, 0, 1).unsqueeze(0),
                     "scaled": lambda: bias * 2, "finite": lambda: torch.where(causal, bias, -1e4),
                     "parameter": lambda: bias + self.out.weight[0, 0],
                     "batch": lambda: self.rel(bucket.expand(B, T, T) % torch.arange(1, B + 1)[:, None, None])
@@ -4886,7 +4887,7 @@ def _bucket_bias(mode):
     return trace(lambda width: BucketBias(width, mode), _bucket_example, (8, 16), {"x": "BTF", "tokens": "BT"})
 
 
-@pytest.mark.parametrize("mode", ["eager", "sdpa", "causal", "lowest"])
+@pytest.mark.parametrize("mode", ["eager", "sdpa", "causal", "lowest", "indexed"])
 def test_a_table_read_at_fixed_buckets_and_added_to_scores_is_a_score_bias(mode):
     traced = _bucket_bias(mode)
     (op,) = [op for op in traced.graph.ops if op.kind == "score_bias"]
@@ -5223,6 +5224,7 @@ def test_position_selection_still_rejects_when_combined_with_noncanonical_featur
 @pytest.mark.parametrize("layout", ["BTFT", "BTTF"])
 @pytest.mark.parametrize("check", [False, True])
 def test_position_selection_rejects_noncanonical_storage(selector, layout, check):
+    """A contiguous slice is a crop of the position axis; other selections need a canonical token layout."""
     class Selected(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -5231,6 +5233,10 @@ def test_position_selection_rejects_noncanonical_storage(selector, layout, check
             return x[:, selector, :, :]
 
     inputs = (torch.randn(2, 3, 4, 5),)
+    if isinstance(selector, slice):
+        traced = trace(Selected, lambda _: inputs, (4, 8), {"x": layout}, check=check)
+        _assert_traced_input_gradient(traced, Selected(4), inputs)
+        return
     with pytest.raises(FrontendError, match="getitem: position selection requires a canonical token layout"):
         trace(Selected, lambda _: inputs, (4, 8), {"x": layout}, check=check)
 
@@ -6800,22 +6806,6 @@ def test_concat_dimension_must_match_exactly_across_builds(check):
         trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=check)
 
 
-def test_position_slice_rejects_runtime_extent_bound_instead_of_freezing_it():
-    class Model(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(3, width, bias=False)
-
-        def forward(self, x):
-            y = self.proj(x)
-            return y[:, :x.shape[1] // 2]
-
-    examples = lambda _: (torch.randn(2, 4, 3),)
-    with pytest.raises(FrontendError, match=r"getitem(?:_\d+)?: resolving a runtime position extent"):
-        trace(Model, examples, (4, 8), {"x": "BTF"})
-
-    model = Model(4)
-    assert model(torch.randn(3, 6, 3)).shape == (3, 3, 4)
 
 
 def test_position_integer_index_rejects_runtime_extent_value():
@@ -7262,7 +7252,7 @@ def test_frontend_constructs_scalar_buffer_unsqueeze_layout_selection_compositio
             return y.reshape(2, -1, 2)
 
     inputs = (torch.randn(2, 5, 3),)
-    if unsqueeze and order == "after" and construct in {"position_slice", "position_list"}:
+    if unsqueeze and order == "after" and construct == "position_list":     # a slice off a token layout is a crop
         with pytest.raises(FrontendError, match="getitem: position selection requires a canonical token layout"):
             trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
         return
@@ -7707,7 +7697,7 @@ def test_handlers_materialize_metadata_layout_or_reject(operation):
 
     inputs = (torch.randn(2, 4, 3),)
     rejected = {"offset", "detach", "repeat", "softmax", "softmax_position", "normalize",
-                "linear", "matmul", "slice", "feature_slice"}
+                "linear", "matmul", "feature_slice"}     # a position slice off a token layout is a crop
     if operation == "repeat":
         native = Model(4)(*inputs)
         expected = inputs[0].repeat_interleave(2, dim=2)
@@ -7743,7 +7733,7 @@ def test_handlers_materialize_metadata_only_layout_inserted_position_selection(l
             return y[:, :1].flatten(1, 2)
 
     inputs = (torch.randn(*shape),)
-    if layout == "BTF" and operation in {"mean", "select", "slice_flatten"}:
+    if layout == "BTF" and operation in {"mean", "select"}:    # a position slice off a token layout is a crop
         error = "mean: position_reduce unverified reduction layout" if operation == "mean" \
             else "getitem: position selection requires a canonical token layout"
         with pytest.raises(FrontendError, match=error):
