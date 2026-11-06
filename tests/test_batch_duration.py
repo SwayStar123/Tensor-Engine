@@ -14,7 +14,8 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
 from tensor_engine import calculus
 from tensor_engine.assumptions import Monotonicity, Stated
 from tensor_engine.calculus import (MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise, Grafted, Identity, MemoryClass,
-                                    MemoryClocks, Momentum, Orthogonal, TransformRuleData, executed_transforms,
+                                    Kronecker, MemoryClocks, Momentum, Orthogonal, Rotated, TransformRuleData,
+                                    executed_transforms,
                                     transform_rule_data)
 from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
@@ -1149,7 +1150,7 @@ def test_a_slow_declaration_over_a_fixed_executed_filter_is_refused(transform):
     declared = transform_rule_data(transform, memory_class="slow")
     result = schedule(declared, TrainingScale.weak_force())
     assert isinstance(result.lr, Undetermined)
-    assert "has memory clock 1, neither declared slow clock (B D^-1, B D^-1)" in result.lr.reason
+    assert "has memory clock 1, but the declared slow first-moment clock is B D^-1" in result.lr.reason
     executed = replace(transform, memory_class="slow")      # the slow constructor executes beta1
     assert not isinstance(schedule(executed, TrainingScale.weak_force()).lr, Undetermined)
 
@@ -1372,3 +1373,26 @@ def test_the_susceptibility_certificate_needs_declared_gaussian_innovations(law,
     rule = schedule(LION.transform, replace(WEAK, innovations=law))
     assert isinstance(rule.lr, Undetermined) and f"needs Gaussian innovations, and {why}" in rule.lr.reason
     assert all("Gaussian" not in item.name for item in rule.assumes)
+
+
+def test_hybrid_memory_refuses_a_first_moment_tail_on_the_moving_beta2_clock():
+    """Lion's sign argument decays at beta2, so on hybrid memory (first clock fixed, second moving) its first moment
+    moves; the declaration is refused, the slow class (both clocks move) derives."""
+    transform = Elementwise(damped=False)
+    hybrid = schedule(transform_rule_data(transform, memory_class="hybrid", second_moment_normalised=True), WEAK)
+    assert isinstance(hybrid.lr, Undetermined) and "first-moment clock" in hybrid.lr.reason
+    slow = schedule(transform_rule_data(transform, memory_class="slow"), WEAK)
+    assert not isinstance(slow.lr, Undetermined)
+
+
+@pytest.mark.parametrize("variant, sibling", [
+    (Kronecker(block=(Mono(), Mono())), Kronecker()),
+    (Rotated(left=False, rank="one"), Rotated()),
+    (Rotated(block=(Mono(), Mono())), Rotated()),
+], ids=["blocked_shampoo", "one_sided_soap", "blocked_soap"])
+def test_a_non_executed_variant_derives_its_executed_siblings_schedule(variant, sibling):
+    """The declared EMA(beta1) filter of a non-executed variant gives the schedule of the executed one."""
+    assert not variant.executable and sibling.executable
+    derived = schedule(variant, WEAK)
+    assert not isinstance(derived.lr, Undetermined)
+    assert derived.lr == schedule(sibling, WEAK).lr

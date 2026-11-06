@@ -397,8 +397,9 @@ def _tail_clock(ratios: list[float], clocks: MemoryClocks) -> Mono | None:
 
 def _memory_error(data: TransformRuleData, clocks: MemoryClocks) -> str | None:
     """Why the executed first moment's memory does not move with the declared clocks: every geometric tail of its
-    filters must decay on one of them (`_tail_clock`; each tail's own order is read symbolically, `_filter_parts`); a
-    filter without a tail has fixed memory."""
+    filters must decay on the clocks of the betas it reads (`_tail_clock`), and the first moment's class decides whether
+    that is a moving clock (slow) or a fixed one (hybrid, fixed: a tail on the moving beta2 is not hybrid); a filter
+    without a tail has fixed memory."""
     if clocks.first == Mono() and clocks.second == Mono():
         return None         # fixed clocks: betas are held constant, so any executed tail (whatever it reads) is O(1) memory
     name = data.transform.name
@@ -414,9 +415,9 @@ def _memory_error(data: TransformRuleData, clocks: MemoryClocks) -> str | None:
         if None in tails:
             return f"transform {name}: first-moment filter {probed[0]} decays at no integer power of 1 - beta1, 1 - beta2"
         for clock in tails or [Mono()]:
-            if clock not in (clocks.first, clocks.second):
-                return (f"transform {name}: first-moment filter {probed[0]} has memory clock {clock}, neither declared "
-                        f"{data.memory_class.value} clock ({clocks.first}, {clocks.second})")
+            if (clock == Mono()) != (clocks.first == Mono()):
+                return (f"transform {name}: first-moment filter {probed[0]} has memory clock {clock}, but the declared "
+                        f"{data.memory_class.value} first-moment clock is {clocks.first}")
     return None
 
 
