@@ -62,7 +62,7 @@ def landscape_train(test_shift=0.0, diverge=(), sp_flat_below=False, engine_widt
                     seed_shift=None, engine_seed_width=(0.0, 0.0, 0.0), seconds=1.0, order=None):
     """A noise-free `train`: SP's val optimum falls 0.5 octave per width doubling and 0.25 per depth doubling, muP's
     drifts by `mup_width` and Engine's by `engine_width` / `engine_depth` per doubling (seed s adds
-    `engine_seed_width[s - 1]` per width doubling to Engine's); the test optimum is the val optimum + `test_shift`;
+    `engine_seed_width[s - 1]` per width doubling to Engine's, later seeds nothing); the test optimum is the val optimum + `test_shift`;
     `seed_shift[arm]` moves seed s's optimum by (s-2) * shift."""
     seed_shift = seed_shift or {}
 
@@ -71,8 +71,9 @@ def landscape_train(test_shift=0.0, diverge=(), sp_flat_below=False, engine_widt
         width, depth = max(wo, wm, key=abs), max(lo, lm, key=abs)
         if sp_flat_below and width < 0:
             width = 0.0
+        seed_width = dict(enumerate(engine_seed_width, 1)).get(point.seed, 0.0)
         x0 = {"sp": -9 - 0.5 * width - 0.25 * depth, "mup": -9 + mup_width * width,
-              "engine": -9 + (engine_width + engine_seed_width[point.seed - 1]) * width
+              "engine": -9 + (engine_width + seed_width) * width
               + engine_depth * depth}[point.arm]
         shift = seed_shift.get(point.arm, 0.0)
         val = bowl(x0, seed_shift=shift)(point.k, point.seed)
@@ -84,6 +85,17 @@ def landscape_train(test_shift=0.0, diverge=(), sp_flat_below=False, engine_widt
                 "steps": p.steps, "val": None if lost else val, "test": None if lost else test, "diverged": lost,
                 "seconds": seconds, "code": {"commit": "c" * 40, "dirty": False, "tree": ht.tree_hash()}}
     return train
+
+
+def anchor_noise(train, amount=0.01):
+    """`train` with the Engine's proxy val loss at log2 lr -9 (the landscape's optimum) moved by +amount on seed 2 and
+    -amount on seed 3: they disagree on κ, so its first look cannot stop; the seed means are unchanged."""
+    def noisy(p, point, root, rules, factors):
+        record = train(p, point, root, rules, factors)
+        if (point.arm, point.cond, point.k * hf.LOG2_STEP) == ("engine", p.proxy, -9.0) and point.seed in (2, 3):
+            record["val"] += amount * (5 - 2 * point.seed)
+        return record
+    return noisy
 
 
 SYNTHETIC = ht.Derived({}, {}, "synthetic engine report\n")
