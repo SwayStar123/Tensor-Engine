@@ -217,7 +217,7 @@ def _update(name: str, rule, r, optimizer: Optimizer, gradient: Mono | Undetermi
         return gradient
     transform = optimizer.transform_for(r.param, r.geometry)
     entry = transform.entry(gradient, r.geometry.read_fan_in, r.param.fan_out)
-    carried = gain if isinstance(gain, Undetermined) else gain * transform.output_homogeneity[0]
+    carried = gain if isinstance(gain, Undetermined) else gain * transform.output.grade.first
     weight = _exponent(rule.init_std, f"{name}: init")
     return _sum(_exponent(rule.lr, f"{name}: lr"), entry, carried,
                 weight if isinstance(weight, Undetermined) else -weight)

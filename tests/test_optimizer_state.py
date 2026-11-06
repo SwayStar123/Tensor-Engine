@@ -190,9 +190,9 @@ def _group(transform, **extra):
 @pytest.mark.parametrize("transform", executed_transforms(), ids=lambda t: t.name)
 def test_group_without_eps_is_refused_exactly_when_its_step_is_damped(transform):
     """A raw group lacking eps (or with eps None) raises, naming the group, iff its transform is damped
-    (`damping_homogeneity`); an undamped one steps without it."""
+    (`damping`); an undamped one steps without it."""
     group = _group(transform, step="raw")
-    if transform.damping_homogeneity is None:
+    if transform.damping is None:
         EngineOptimizer([group]).step()
         return
     for missing in ({}, {"eps": None}):

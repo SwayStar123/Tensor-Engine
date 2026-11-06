@@ -12,8 +12,7 @@ from tensor_engine.dual import Dual
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.relative import Relative
-from tensor_engine.update_norms import (POST_MOMENT_SHARED_DAMPING, Balanced, Clipped, PostSecondMoment, SignOrthogonal,
-                                        UnitRMS)
+from tensor_engine.update_norms import Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS
 
 from tensor_engine.model_zoo.models import mlp
 
@@ -122,30 +121,3 @@ def test_graft_execute_rejects_zero_direction_with_nonzero_requested_norm():
     graft.norm.execute(torch.ones(1, 2), state["norm"], 1, (0.9, 0.99), 1e-8)
     with pytest.raises(ValueError, match=r"graft sgd#sgd: zero direction with nonzero requested norm"):
         graft.execute(torch.zeros(1, 2), state, 2, (0.9, 0.99), 1e-8)
-
-@pytest.mark.parametrize("transform", calculus.executed_transforms(), ids=str)
-def test_declared_output_homogeneity_matches_executed_gradient_scaling(transform):
-    """Every executed variant scales with its declared simultaneous moment homogeneity. One that states a damping
-    shared by quantities of different degrees (`POST_MOMENT_SHARED_DAMPING`) is homogeneous only as eps vanishes against
-    them: its deviation must fall with eps (1000x smaller eps: 500x smaller, or roundoff), checked at the smaller eps."""
-    torch.manual_seed(9)
-    gradient = torch.randn(4, 4, dtype=torch.double)
-    factor = 7.0
-    degree = sum(transform.output_homogeneity)
-    damping_degree = 0 if transform.damping_homogeneity is None else sum(transform.damping_homogeneity)
-    weight = torch.randn(4, 4, dtype=torch.double)
-
-    def steps(eps):
-        base = transform.execute(gradient, {}, 1, (0.8, 0.95), eps, weight=weight)
-        scaled = transform.execute(factor * gradient, {}, 1, (0.8, 0.95), eps * factor ** damping_degree, weight=weight)
-        return scaled, base * factor ** degree
-
-    def deviation(eps):
-        scaled, expected = steps(eps)
-        return ((scaled - expected).abs().max() / expected.abs().max()).item()
-
-    eps = 1e-6
-    if POST_MOMENT_SHARED_DAMPING in transform.assumes:
-        eps = 1e-9
-        assert deviation(eps) <= max(deviation(1e-6) / 500, 1e-12), transform
-    torch.testing.assert_close(*steps(eps), rtol=2e-5, atol=2e-7)

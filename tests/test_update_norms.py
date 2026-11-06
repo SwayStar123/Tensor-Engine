@@ -618,7 +618,7 @@ def test_post_moment_rules_and_settings():
     assert SignOrthogonal().below_damping_degree() is None and Orthogonal().below_damping_degree() == 1
     assert PostSecondMoment(SignOrthogonal()).below_damping_degree() is None
     assert PostSecondMoment(Orthogonal()).below_damping_degree() == 1
-    assert SignOrthogonal().damping_homogeneity == (0, 0) and not SignOrthogonal().spectral
+    assert SignOrthogonal().damping.grade.gradient == 0 and not SignOrthogonal().spectral
     assert Orthogonal(form="heavy_ball").momentum_filter(None) == Filter.geometric(1.0, 1.0, 0.95)
     assert Orthogonal(form="ema").momentum_filter(None) == Filter.ema(0.95)
 

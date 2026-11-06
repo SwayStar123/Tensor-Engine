@@ -236,7 +236,7 @@ def test_stiefel_rules_are_the_matrix_spheres(optimizer, step):
     for name, g in param_geometry(graph).items():
         param = graph.params[name]
         for rule in ("noise_powers", "normalises_after_filter", "second_moment_normalised", "below_damping_degree",
-                     "memory_class_for", "output_homogeneity_for", "rule_data_for"):
+                     "memory_class_for", "output_for", "damping_for", "rule_data_for"):
             assert getattr(stiefel, rule)(param, g) == getattr(sphere, rule)(param, g), (name, rule)
     assert all(r.weight_decay is None for n, r in stiefel_rules.items() if graph.params[n].is_matrix)
 

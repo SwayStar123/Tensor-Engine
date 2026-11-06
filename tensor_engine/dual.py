@@ -19,11 +19,12 @@ from dataclasses import dataclass
 
 from . import max_norm
 from .assumptions import Structure
-from .calculus import (Chain, Elementwise, MemoryClass, Orthogonal, Transform, _frobenius, _linear_map,
+from .calculus import (MOMENTUM, Chain, Elementwise, MemoryClass, Orthogonal, Transform, _frobenius, _linear_map,
                        _spectral_entry, counted_rank)
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
 from .errors import DerivationError
 from .exponents import ONE, Mono
+from .grades import norm
 from .param_geometry import ParamGeometry, ParamNorm
 from .unit_ball import UnitBall
 
@@ -52,7 +53,6 @@ class Dual(Transform):
     gap: float = 1e-6
     keeps_sign = True           # a scaled polar factor, unit-RMS rows or columns, or Sign(G): positive rescalings of G
     normalises_after_filter = True
-    output_homogeneity = (0, 0)
 
     def __post_init__(self):
         if self.kind not in KINDS:
@@ -86,8 +86,19 @@ class Dual(Transform):
         return Orthogonal(rank=self.rank, momentum=self.momentum, memory_class=self.memory_class)
 
     @property
-    def damping_homogeneity(self):
-        return None if self.kind == "sign" else (1, 0)
+    def damping(self):
+        # Newton-Schulz's ||M||_F + eps, or each line's norm + eps; the sign is undamped
+        if self.kind == "sign":
+            return None
+        return self._orthogonal.damping if self._matrix else norm(MOMENTUM, "line norms")
+
+    @property
+    def output(self):
+        """`direction` over its unit ball's radius (a shape constant); in a max of uses' norms the governing use's
+        step rescaled by a ratio of its norms (grade 0)."""
+        if self.kind == "sign":
+            return MOMENTUM / norm(MOMENTUM, "|M|")
+        return self._orthogonal.output if self._matrix else MOMENTUM / self.damping
 
     def below_damping_degree(self):
         return None if self.kind == "sign" else 1

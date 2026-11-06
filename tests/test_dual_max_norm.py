@@ -456,7 +456,7 @@ def test_disjoint_slices_step_each_slice_on_its_own():
 @pytest.mark.parametrize("rows, cols", [(2, 5), (16, 64)])
 def test_the_max_norm_step_is_degree_zero_and_degree_one_below_its_damping(rows, cols, solve):
     """Scaling the gradient and eps together leaves the step unchanged; with eps 1e8 times the gradient the step is
-    linear in the gradient (`damping_homogeneity` (1, 0)) and far inside every ball (Newton-Schulz's quintic amplifies
+    linear in the gradient (its `damping` has the gradient's grade) and far inside every ball (Newton-Schulz's quintic amplifies
     a tiny input by 3.4445^5 ~ 490). On 2 x 5 `solve` solves; the rest is the rescaled own step."""
     transform = _tied(solve)
     g = _gradients(rows, cols)[1]

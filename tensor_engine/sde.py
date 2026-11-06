@@ -459,6 +459,10 @@ def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono,
     return (None, error) if error else (first + gain, None)
 
 
+def _grades(expression) -> str:
+    return ", ".join(sorted(map(str, expression.grades)))
+
+
 def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
     if isinstance(transform, TransformRuleData):
         return transform
@@ -536,10 +540,16 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     response_source = "transform"
     offset_certificate_status = CertificateStatus.UNCHECKED
 
+    damping = data.damping
+    output = data.output
+    if eps_response is EpsilonResponse.FIXED_DOMINANT and damping is not None:
+        output = output.without(damping.states)     # a fixed dominant eps replaces the quantities it is added to
+    if not output.homogeneous:
+        moment_error = moment_error or f"transform {name}: its step is not homogeneous ({_grades(output)})"
     if moment_error:
         unknown = Undetermined(moment_error)
         return ScheduleExponents(steps=steps, lr=unknown, update=unknown, gain=unknown,
-                                 eps=unknown if data.damping_homogeneity else None, weight_decay=unknown,
+                                 eps=unknown if damping is not None else None, weight_decay=unknown,
                                  weight_decay_decoupled=unknown,
                                  weight_decay_gradient_coupled=(unknown if parameter_scale is not None else None),
                                  one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,
@@ -552,27 +562,27 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
 
     if b is None or (a is None and memory is not MemoryClass.FIXED):
         raise ValueError(f"transform {name}: required moment scale was not resolved")
-    output = data.output_homogeneity
-    damping = data.damping_homogeneity
-    degree = data.stationary_response_degree
-    if eps_response is EpsilonResponse.FIXED_DOMINANT:
-        output = (output[0] + (damping[0] if damping else 0),
-                  output[1] + (damping[1] if damping else 0))
-        if degree is not None and damping is not None:
-            degree += sum(damping)
+    grade = output.grade
+    degree = grade.gradient if data.centred_response else None
     filter_a, filter_b = _filter_moment_scales(memory, a, b)
     # the executed first moment carries its filter's gain (heavy ball's partial sum), which lr and decay must absorb
-    gain, gain_error = _filter_gain(data, beta1) if output[0] or (damping and damping[0]) else (Mono(), None)
+    first_damped = damping is not None and any(g.first for g in damping.grades)
+    gain, gain_error = _filter_gain(data, beta1) if grade.first or first_damped else (Mono(), None)
     if gain_error:
         moment_error = moment_error or f"executed first moment: {gain_error}"
         gain = Mono()
     filter_a = filter_a + gain
-    u = SDE_TRANSFORM_RESPONSE.exponent(first_contribution=output[0] * filter_a,
-                                        second_contribution=output[1] * filter_b)[0]
-    eps = None if damping is None else (Mono() if eps_response is EpsilonResponse.FIXED_DOMINANT
-                                        else SDE_TRANSFORM_RESPONSE.exponent(
-                                            first_contribution=damping[0] * filter_a,
-                                            second_contribution=damping[1] * filter_b)[0])
+    u = SDE_TRANSFORM_RESPONSE.exponent(first_contribution=grade.first * filter_a,
+                                        second_contribution=grade.second * filter_b)[0]
+    if damping is None:
+        eps = None
+    elif eps_response is EpsilonResponse.FIXED_DOMINANT:
+        eps = Mono()
+    elif not damping.homogeneous:
+        eps = Undetermined(f"transform {name}: its one eps is added to quantities of grades {_grades(damping)}")
+    else:
+        eps = SDE_TRANSFORM_RESPONSE.exponent(first_contribution=damping.grade.first * filter_a,
+                                              second_contribution=damping.grade.second * filter_b)[0]
 
     if memory is MemoryClass.FIXED or declared_response:
         assumptions.append(FIXED_MEMORY_RESPONSE if memory is MemoryClass.FIXED else DECLARED_RESPONSE)
@@ -588,10 +598,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                                 or "fixed-memory stationary response and integrated covariance are underived")
         elif degree is not None or scale.stationary_response is StationaryResponse.CENTRED:
             if degree is None:
-                degree = sum(output)
+                degree = grade.gradient
                 assumptions.append(Stated(
                     "transform response degree",
-                    f"The executed homogeneity {output} gives centred response degree {degree}.",
+                    f"The executed step's grade {grade} gives centred response degree {degree}.",
                 ))
             m = SDE_FIXED_MEAN_RESPONSE.exponent(
                 mean_gradient=scale.mean_gradient, response_adjustment=(degree - 1) * b)[0]
@@ -634,7 +644,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                                     "limit of its filter state with the parameters) stays assumed."))
         lr = SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=u)[0]
         decay = u
-        response = (output[1] * b + step_noise if output[0] == 1 else
+        response = (grade.second * b + step_noise if grade.first == 1 else
                     Undetermined(f"step diffusion: transform {name} is not linear in its filtered first moment"))
     if moment_error:
         unknown = Undetermined(moment_error)
@@ -655,14 +665,14 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     if isinstance(lr, Undetermined):
         update = step_diffusion = lr
     else:
-        first, error = _filter_rms(scale, beta1, step_noise, gain) if output[0] else (Mono(), None)
+        first, error = _filter_rms(scale, beta1, step_noise, gain) if grade.first else (Mono(), None)
         if error:
             update = Undetermined(f"step RMS: {error}")
         else:
-            if output[0]:
+            if grade.first:
                 assumptions.append(FILTERED_RMS)
-            update = SDE_STEP_RMS.exponent(lr=lr, first_contribution=output[0] * first,
-                                           second_contribution=output[1] * b)[0]
+            update = SDE_STEP_RMS.exponent(lr=lr, first_contribution=grade.first * first,
+                                           second_contribution=grade.second * b)[0]
         # the noise passes through the same filter gain lr absorbs; an integrated covariance already sums it
         lifetime = Mono() if memory is MemoryClass.FIXED or declared_response else gain
         if isinstance(response, Undetermined):
