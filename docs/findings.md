@@ -6,7 +6,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-06)
 
-An EMA of gap (B/D)^a (a ≤ 1) sets lr ∝ (B/D)^((1+a)/2) for sign-like readouts (measured −0.785 vs −3/4 at a = 1/2; the finite-K excess is an O(H~²/λ) finite-memory effect that falls toward −3/4 at fixed force ([findings log](findings_log.md#2026-11-06--signs-k0--512-excess-is-a-finite-memory-effect-fixed-lion-and-muon-are-consistent-on-heavy-balls-fixed-class-null))), (B/D)^1/2 for a normalised linear one (Adam) and B^1/2 (B/D)^(1/2+a) for heavy ball; Lion's class follows its readout (fixed β1, slow β2: (B/D)^1/2) ([findings log](findings_log.md#2026-11-06--an-ema-clock-between-fixed-and-slow-sets-the-lr-through-its-accumulated-covariance-lions-β1-decides-its-class)).
+An EMA of gap (B/D)^a (a ≤ 1) sets lr ∝ (B/D)^((1+a)/2) for sign-like readouts (measured −0.785 vs −3/4 at a = 1/2; the finite-K excess is attributed to finite memory, [log](findings_log.md#2026-11-06--signs-k0--512-excess-is-attributed-to-finite-memory-fixed-lion)), (B/D)^1/2 for a normalised linear one (Adam), B^1/2 (B/D)^(1/2+a) for heavy ball; Lion's class follows its readout ([log](findings_log.md#2026-11-06--an-ema-clock-between-fixed-and-slow-sets-the-lr-through-its-accumulated-covariance-lions-β1-decides-its-class)).
 
 SCG (arXiv 2603.21191) agrees with the engine's slow class on lr·wd ∝ 1/steps and fixed wd (at its fixed-memory point Lion now derives (B/D)^1/2 under stated certificates, as A10 measured); its momentum clock B·D^-2/3 is a worst-case-bound choice for a fixed problem, the engine's slow B/D a trajectory-matching one; on frozen quadratics the engine's clock is consistent with the measured optimum in its weak-force family (B = 1) and neither is in a fixed problem (≈ B^1/2 K^-1/2 at B = 1, T^0.18 on the paper's BS ∝ T^2/3 ray), with Lion's estimator bias measured ([findings log](findings_log.md#2026-11-05--scgs-batch-rules-against-the-engine-decay-and-lr-powers-agree-the-momentum-clock-does-not)).
 
@@ -484,7 +484,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Sign's K0 = 512 excess is a finite-memory effect; fixed Lion and Muon are consistent on heavy ball's fixed-class null](findings_log.md#2026-11-06--signs-k0--512-excess-is-a-finite-memory-effect-fixed-lion-and-muon-are-consistent-on-heavy-balls-fixed-class-null)
+- [Sign's K0 = 512 excess is attributed to finite memory; fixed Lion and Muon are consistent on heavy ball's fixed-class null](findings_log.md#2026-11-06--signs-k0--512-excess-is-attributed-to-finite-memory-fixed-lion-and-muon-are-consistent-on-heavy-balls-fixed-class-null)
 - [The shipped quintic Newton-Schulz is not monotone; the exact polar factor is](findings_log.md#2026-11-06--the-shipped-quintic-newton-schulz-is-not-monotone-the-exact-polar-factor-is)
 - [Grade records: a dominant eps read Shampoo, Adafactor and grafts wrong; one shared-damping rule for NorMuon and grafts](findings_log.md#2026-11-06--grade-records-a-dominant-eps-read-shampoo-adafactor-and-grafts-wrong-one-shared-damping-rule-for-normuon-and-grafts)
 - [An EMA clock between fixed and slow sets the lr through its accumulated covariance; Lion's β1 decides its class](findings_log.md#2026-11-06--an-ema-clock-between-fixed-and-slow-sets-the-lr-through-its-accumulated-covariance-lions-β1-decides-its-class)

@@ -116,7 +116,7 @@ rejected.
 **Sign's finite-K excess (a = 1/2).** For Gaussian innovations B cancels exactly (p16 §2): the run depends only on K,
 h = 1 − β and H~ = H√D/σ, and both paths move only K (the B path at K0 spans K0/4..K0 at H~ = ratio·√K0; B at
 K0 = 512 +0.790 [0.763, 0.817] vs −(K at K0 = 128, ratio 0.2) +0.795 [0.769, 0.821]). The rule is the λ = hK → ∞
-limit. The excess is an O(H~²/λ) finite-memory effect: the EMA's mean-to-noise ratio θ = H~((2 − h)/λ)^1/2 (0.5–0.9 at
+limit. The excess is consistent with an O(H~²/λ) finite-memory effect (CIs overlap): the EMA's mean-to-noise ratio θ = H~((2 − h)/λ)^1/2 (0.5–0.9 at
 K0 = 512) saturates the readout. `experiments/fuzz/sign_sde.py` (`optim sign-sde --steps K0 --ratio r`) keeps in
 p16's SDE (9.3) the saturated drift 2Φ(θX) − 1, alone or with the saturated covariance h[(1 − μ²) + 2Σ_l Cov_l] at
 the local mean; same-order corrections stay dropped (EMA lag, zero start), and the two variants differ by up to 0.15.
@@ -148,7 +148,7 @@ on heavy ball's null in its own memory class (`case_null`; fixed: band 0.0066; h
 inflation is the slow class's (1.55, selected on K0 = 32 / 128 comparisons, 16 seeds, with held-out FPR there); the fixed null has
 no held-out FPR or coverage of its own, and Lion's own finite-size term is argued small, not calibrated (λ = K/2 ≥ 16,
 θ ≤ 0.35). K / B: Adam −0.508 [−0.547, −0.468] / +0.506 [0.462, 0.549]; Lion −0.509 [−0.546, −0.473] / +0.514 [0.471,
-0.557]; exact-polar Muon −0.482 [−0.531, −0.434] / +0.520 [0.467, 0.572], all consistent with (B/D)^1/2; quintic Muon
+0.557]; exact-polar Muon −0.482 [−0.531, −0.434] / +0.520 [0.467, 0.572], all consistent with (B/D)^1/2 to about ±0.04 (B cancels exactly, so the B columns repeat the K path over K0/4..K0, not an independent check); quintic Muon
 (Undetermined) −0.478 / +0.549. A10's K^−0.56..−0.57 was within 16-seed noise (CI ±0.10).
 
 **Shipped (task 79).** `sde.schedule` at the weak force (A = σ D^-1/2 with the per-step noise dominant): the law
