@@ -33,7 +33,193 @@ theorem uniform_limit_in_probability {X : Type*} [MetricSpace X] [CompactSpace X
     (hpt : ∀ x, TendstoInMeasure μ (fun d ω => B d ω x) atTop (fun _ => b x)) :
     (∀ x y, |b x - b y| ≤ L * dist x y) ∧
       ∀ η > 0, Tendsto (fun d => μ {ω | ∃ x, η < |B d ω x - b x|}) atTop (𝓝 0) := by
-  sorry
+  have tail_bound (C : ℝ) (hC : 0 < C) (d : ℕ) :
+      μ.real {ω | C ≤ K d ω} ≤ L ^ q / C ^ q := by
+    have hm := mul_meas_ge_le_integral_of_nonneg
+      (μ := μ) (f := fun ω => K d ω ^ q)
+      (ae_of_all _ fun ω => Real.rpow_nonneg (hK0 d ω) q) (hKi d) (C ^ q)
+    have hCp : 0 < C ^ q := Real.rpow_pos_of_pos hC q
+    have hs : {ω | C ^ q ≤ K d ω ^ q} = {ω | C ≤ K d ω} := by
+      ext ω
+      exact Real.rpow_le_rpow_iff hC.le (hK0 d ω)
+        (lt_of_lt_of_le zero_lt_one hq)
+    rw [hs] at hm
+    exact (le_div_iff₀ hCp).2 (by simpa [mul_comm] using hm.trans (hKq d))
+  have hb : ∀ x y, |b x - b y| ≤ L * dist x y := by
+    intro x y
+    by_contra h
+    push_neg at h
+    let g := |b x - b y| - L * dist x y
+    have hg : 0 < g := sub_pos.mpr h
+    let e := g / 4
+    let C := L + g / (4 * (dist x y + 1))
+    have he : 0 < e := by dsimp [e]; positivity
+    have hC : 0 < C := by
+      dsimp [C]
+      have : 0 < g / (4 * (dist x y + 1)) := by positivity
+      linarith
+    have hLC : L < C := by
+      dsimp [C]
+      exact lt_add_of_pos_right _ (by positivity)
+    have hr : L ^ q / C ^ q < 1 := by
+      rw [← Real.div_rpow hL hC.le]
+      exact Real.rpow_lt_one (div_nonneg hL hC.le) ((div_lt_one hC).2 hLC)
+        (lt_of_lt_of_le zero_lt_one hq)
+    have ht := ((tendstoInMeasure_iff_dist.mp (hpt x)) e he).add
+      ((tendstoInMeasure_iff_dist.mp (hpt y)) e he)
+    let f : ℕ → ENNReal := fun d => μ {ω | e ≤ dist (B d ω x) (b x)} +
+      μ {ω | e ≤ dist (B d ω y) (b y)}
+    have hft : Tendsto f atTop (𝓝 0) := by simpa [f] using ht
+    have hev : ∀ᶠ d in atTop, μ.real {ω | e ≤ dist (B d ω x) (b x)} +
+        μ.real {ω | e ≤ dist (B d ω y) (b y)} < 1 - L ^ q / C ^ q := by
+      have hp : 0 < 1 - L ^ q / C ^ q := sub_pos.mpr hr
+      have htr := (ENNReal.tendsto_toReal_zero_iff (f := f) (fun d => by
+        exact ENNReal.add_ne_top.mpr ⟨measure_ne_top μ _, measure_ne_top μ _⟩)).2 hft
+      simpa [f, measureReal_def, ENNReal.toReal_add (measure_ne_top μ _) (measure_ne_top μ _)] using
+        (tendsto_order.1 htr).2 _ hp
+    obtain ⟨d, hd⟩ := hev.exists
+    let s : Set Ω := {ω | C ≤ K d ω} ∪ {ω | e ≤ dist (B d ω x) (b x)} ∪
+      {ω | e ≤ dist (B d ω y) (b y)}
+    have hslt : μ.real s < 1 := by
+      calc
+        μ.real s ≤ μ.real {ω | C ≤ K d ω} +
+            (μ.real {ω | e ≤ dist (B d ω x) (b x)} +
+              μ.real {ω | e ≤ dist (B d ω y) (b y)}) := by
+          calc
+            μ.real s ≤ μ.real ({ω | C ≤ K d ω} ∪
+                {ω | e ≤ dist (B d ω x) (b x)}) +
+                μ.real {ω | e ≤ dist (B d ω y) (b y)} := measureReal_union_le _ _
+            _ ≤ _ := by
+              have hu := measureReal_union_le (μ := μ)
+                {ω | C ≤ K d ω} {ω | e ≤ dist (B d ω x) (b x)}
+              linarith
+        _ < 1 := by
+          have hbnd := tail_bound C hC d
+          linarith
+    have hsne : s ≠ Set.univ := by
+      intro hs
+      rw [hs, measureReal_def, measure_univ, ENNReal.toReal_one] at hslt
+      exact (lt_irrefl 1 hslt)
+    have : ∃ ω, ω ∉ s := by
+      by_contra hall
+      apply hsne
+      ext ω
+      simp only [Set.mem_univ, iff_true]
+      by_contra hn
+      exact hall ⟨ω, hn⟩
+    obtain ⟨ω, hω⟩ := this
+    simp only [s, Set.mem_union, Set.mem_setOf_eq, not_or] at hω
+    have hmain : |b x - b y| ≤ e + C * dist x y + e := by
+      calc
+        |b x - b y| = dist (b x) (b y) := by rw [Real.dist_eq]
+        _ ≤ dist (b x) (B d ω x) + dist (B d ω x) (B d ω y) +
+            dist (B d ω y) (b y) := dist_triangle4 _ _ _ _
+        _ ≤ e + C * dist x y + e := by
+          gcongr
+          · rw [dist_comm]
+            exact le_of_not_ge hω.1.2
+          · exact (hlip d ω x y).trans (mul_le_mul_of_nonneg_right
+              (le_of_not_ge hω.1.1) dist_nonneg)
+          · exact le_of_not_ge hω.2
+    dsimp [e, C, g] at hmain
+    have hf : g * dist x y / (4 * (dist x y + 1)) < g / 4 := by
+      rw [div_lt_div_iff₀ (by positivity : 0 < 4 * (dist x y + 1)) (by norm_num : (0:ℝ) < 4)]
+      nlinarith [dist_nonneg (x := x) (y := y)]
+    dsimp [g] at hf
+    ring_nf at hmain hf
+    linarith
+  refine ⟨hb, ?_⟩
+  intro η hη
+  rw [ENNReal.tendsto_atTop_zero]
+  intro ε hε
+  by_cases hεtop : ε = ⊤
+  · subst ε
+    exact ⟨0, fun _ _ => le_top⟩
+  let r := ε.toReal / 2
+  have hr : 0 < r := by
+    dsimp [r]
+    exact half_pos (ENNReal.toReal_pos hε.ne' hεtop)
+  let C := max 1 (2 * L ^ q / r)
+  have hC1 : 1 ≤ C := le_max_left _ _
+  have hC : 0 < C := zero_lt_one.trans_le hC1
+  have htail : L ^ q / C ^ q < r := by
+    have hLq : 0 ≤ L ^ q := Real.rpow_nonneg hL q
+    have hCp : C ≤ C ^ q := by
+      simpa using Real.rpow_le_rpow_of_exponent_le hC1 hq
+    have hCr : 2 * L ^ q / r ≤ C := le_max_right _ _
+    have hdiv : L ^ q / C ≤ r / 2 := by
+      apply (div_le_iff₀ hC).2
+      calc
+        L ^ q ≤ r / 2 * (2 * L ^ q / r) := by field_simp; nlinarith
+        _ ≤ r / 2 * C := mul_le_mul_of_nonneg_left hCr (by positivity)
+    exact lt_of_le_of_lt (div_le_div_of_nonneg_left hLq hC hCp) (by linarith)
+  let δ := η / (4 * (C + L + 1))
+  have hδ : 0 < δ := by dsimp [δ]; positivity
+  obtain ⟨t, _, htfin, htcover⟩ := (isCompact_univ : IsCompact (Set.univ : Set X)).finite_cover_balls hδ
+  let grid : Finset X := htfin.toFinset
+  have hnear_exists : ∀ x : X, ∃ z ∈ grid, dist x z ≤ δ := by
+    intro x
+    have hx := htcover (Set.mem_univ x)
+    simp only [Set.mem_iUnion, Metric.mem_ball] at hx
+    obtain ⟨z, hzt, hxz⟩ := hx
+    exact ⟨z, by simpa [grid] using hzt, hxz.le⟩
+  choose near hnear_mem hnear_dist using hnear_exists
+  have hmesh : δ * (C + L) ≤ η / 2 := by
+    dsimp [δ]
+    have hp : 0 < C + L + 1 := by positivity
+    rw [div_mul_eq_mul_div]
+    apply (div_le_iff₀ (by positivity : 0 < 4 * (C + L + 1))).2
+    nlinarith
+  have hnet : Tendsto (fun d => ∑ z ∈ grid,
+      μ {ω | η / 2 ≤ dist (B d ω z) (b z)}) atTop (𝓝 0) := by
+    simpa only [Finset.sum_const_zero] using tendsto_finset_sum grid (fun z _ =>
+      (tendstoInMeasure_iff_dist.mp (hpt z)) (η / 2) (half_pos hη))
+  have hev : ∀ᶠ d in atTop, (∑ z ∈ grid,
+      μ {ω | η / 2 ≤ dist (B d ω z) (b z)}).toReal < r := by
+    have htr := (ENNReal.tendsto_toReal_zero_iff (fun d => by
+      exact ENNReal.sum_ne_top.2 fun _ _ => measure_ne_top μ _)).2 hnet
+    exact (tendsto_order.1 htr).2 r hr
+  obtain ⟨N, hN⟩ := (eventually_atTop.1 hev)
+  refine ⟨N, fun d hdN => ?_⟩
+  have hd := hN d hdN
+  have hsubset : {ω | ∃ x, η < |B d ω x - b x|} ⊆
+      {ω | C ≤ K d ω} ∪ ⋃ z ∈ grid, {ω | η / 2 ≤ dist (B d ω z) (b z)} := by
+    intro ω hω
+    by_cases hk : C ≤ K d ω
+    · exact Set.mem_union_left _ hk
+    · right
+      obtain ⟨z, hz, hbad⟩ := finiteNet_bad_event (Ω := Unit) (ω := ()) grid id near
+        (fun _ => B d ω) b (fun _ => K d ω)
+        C L η δ (fun x => ⟨hnear_mem x, hnear_dist x⟩)
+        (fun _ x y => by simpa [Real.dist_eq] using hlip d ω x y) hb
+        (fun _ => le_of_not_ge hk) hC.le hL hmesh (by simpa [Real.dist_eq] using hω)
+      simp only [Set.mem_iUnion]
+      exact ⟨z, ⟨hz, hbad.le⟩⟩
+  apply le_of_lt
+  apply (measure_mono hsubset).trans_lt
+  have hu := measure_union_le (μ := μ) {ω | C ≤ K d ω}
+    (⋃ z ∈ grid, {ω | η / 2 ≤ dist (B d ω z) (b z)})
+  have hfin := measure_biUnion_finset_le (μ := μ) grid
+    (fun z => {ω | η / 2 ≤ dist (B d ω z) (b z)})
+  have hreal : (μ {ω | C ≤ K d ω} +
+      ∑ z ∈ grid, μ {ω | η / 2 ≤ dist (B d ω z) (b z)}).toReal < ε.toReal := by
+    rw [ENNReal.toReal_add (measure_ne_top μ _) (ENNReal.sum_ne_top.2 fun _ _ =>
+      measure_ne_top μ _)]
+    change μ.real {ω | C ≤ K d ω} +
+      (∑ z ∈ grid, μ {ω | η / 2 ≤ dist (B d ω z) (b z)}).toReal < ε.toReal
+    dsimp [r] at hd htail
+    linarith [tail_bound C hC d]
+  have hsumlt : μ {ω | C ≤ K d ω} +
+      ∑ z ∈ grid, μ {ω | η / 2 ≤ dist (B d ω z) (b z)} < ε :=
+    (ENNReal.toReal_lt_toReal (show μ {ω | C ≤ K d ω} +
+      ∑ z ∈ grid, μ {ω | η / 2 ≤ dist (B d ω z) (b z)} ≠ ⊤ by
+        exact ENNReal.add_ne_top.mpr ⟨measure_ne_top μ _,
+          ENNReal.sum_ne_top.2 fun _ _ => measure_ne_top μ _⟩) hεtop).mp hreal
+  have hadd : μ {ω | C ≤ K d ω} +
+      μ (⋃ z ∈ grid, {ω | η / 2 ≤ dist (B d ω z) (b z)}) ≤
+      μ {ω | C ≤ K d ω} + ∑ z ∈ grid,
+        μ {ω | η / 2 ≤ dist (B d ω z) (b z)} := add_le_add_right hfin _
+  exact hu.trans_lt (hadd.trans_lt hsumlt)
 
 -- The pointwise PSD hypothesis records that each `Kd` is a covariance and bounds the integrands.
 /-- Lemma 4.2, finite-dimensional laws: if `Y_d` is conditionally centred Gaussian given `𝓑_d` with
