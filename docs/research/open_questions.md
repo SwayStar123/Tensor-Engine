@@ -75,6 +75,10 @@ Formalize Proposition 4's scoped entrywise degree-0 gauge invariance (`docs/rese
 
 ## Moonshot follow-ups not yet briefed
 
-From the moonshots lead's triage (2026-11-03): p5b, a `tanh_two_step_order_one_set` brief (η₁* in the T = 2 argmin
-set on [1, 5]); p7b's polynomial-moment theorem (the no-moments obstruction is in `vardim_real_ratios.md`); round E
-of p7c, NETSOR⊤+ by freezing (`vardim_real_ratios.md`).
+Task 60's leftovers, triaged by task 85 (2026-11-06): all closed.
+- p5b (η₁* in the T = 2 argmin set on [1, 5]): closed; refines one tanh instance's argmin set, no coefficient depends
+  on it (the T = 2 displacement is certified, `tanh_two_step_order_one_displacement`).
+- p7b's polynomial-moment theorem: closed; superseded by p7c's uniform moments for the whole pseudo-Lipschitz class
+  (rounds A–D, done).
+- p7c round E (NETSOR⊤+ by freezing): closed; done as `netsor_plus_master_vardim_real_pl`. Freezing with
+  non-concentrating readouts is the random-readout composition (area Readouts), whose in-law form is open there.
