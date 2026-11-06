@@ -46,8 +46,10 @@ CONVOLUTION_SIZES = 0.3     # 8-32 channels through 3-tap kernels: the taps' con
 L2_SIZES = 0.15             # 4-16 entries normalised: the norm's 1/count correction
 BRACKET_SIZES = 0.1         # 16-256 positions at d_model 64: the q, k, v gradients against the CLT / coherent bracket
 ATTENTION_SIZES = 0.2       # the same: the scores' and weights' forward scales, through the softmax's 1/T corrections
+GRAPH_SIZES = 0.3           # widths 32-128 over one graph's 6 nodes: few coordinates per measured tensor
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
+GRAPH_SEEDS = 24
 HEAD = (Deviation("delta", "unembed", UPPER, HEAD_CHANGE),)
 
 
@@ -534,6 +536,23 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
     for axis in axes:
         assert expected_quantities(traced.graph) <= measured(checks[axis])
         assert off(checks[axis], CONVOLUTION_SIZES) == []
+
+
+@pytest.mark.parametrize("aggregate", ["gather", "index_add", "scatter_add", "dense"])
+def test_frontend_fixed_node_map_conformance(aggregate):
+    """Message passing over a fixed graph, its nodes positions: the measured slopes across width are the derivation's,
+    the gather a selection of positions and the segment sum or dense adjacency a fixed table (`PositionReduce`)."""
+    from tests.test_frontend_gather import EXAMPLES, MessagePassing
+
+    def build(width):
+        return MessagePassing(width, aggregate)
+
+    traced = trace(build, EXAMPLES["TF"], (32, 64), {"x": "TF"})
+    derivation = derive(traced.graph)
+    checks = validate.module_conformance(build, EXAMPLES["TF"], traced, derivation, parameterize(derivation, ADAM),
+                                         ADAM, ratios=(1, 2, 4), seeds=GRAPH_SEEDS, device="cpu")
+    assert expected_quantities(traced.graph) <= measured(checks["width"])
+    assert off(checks["width"], GRAPH_SIZES) == []
 
 
 @pytest.mark.parametrize("rank", [1, 3])

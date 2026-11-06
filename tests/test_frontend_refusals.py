@@ -216,18 +216,19 @@ def test_every_documented_position_letter_traces_a_position_axis(layout):
 
 
 @pytest.mark.parametrize("check", [False, True])
-def test_a_matmul_with_a_fixed_left_operand_is_refused(check):
+def test_a_matmul_with_a_fixed_left_operand_drawn_per_build_is_refused(check):
+    """A fixed map over positions is one table at every size; one drawn afresh in each build is not."""
     class FixedLeft(nn.Module):
         def __init__(self, width):
             super().__init__()
             self.width = width
-            self.register_buffer("fixed", torch.randn(5, 5))
+            self.register_buffer("fixed", torch.rand(5, 5))
             self.fc = nn.Linear(width, width)
 
         def forward(self, x):
             return self.fc(self.fixed @ x)
 
-    with pytest.raises(FrontendError, match="matmul with a fixed left operand"):
+    with pytest.raises(FrontendError, match="matmul: matmul's fixed left operand differs between builds"):
         trace(FixedLeft, TOKENS, (8, 16), {"x": "BTF"}, check=check)
 
 

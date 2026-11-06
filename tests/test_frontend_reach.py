@@ -449,6 +449,7 @@ def _check_at(model, inputs, traced, ratios=None):
     pytest.param(lambda self, y: y + self.table.reshape(2, 4, 1)[1, : y.shape[1]].reshape(y.shape[1], -1), (3, 2),
                  id="viewed"),
     pytest.param(lambda self, y: y + self.table[8 + -y.shape[1]:], (6, 3), id="negated"),
+    pytest.param(lambda self, y: y + self.table[y.shape[1] % 2: y.shape[1] % 2 + y.shape[1]], (5, 6, 3), id="mod"),
     pytest.param(lambda self, y: y + self.table[: y.shape[1]].float().contiguous(), (6, 3), id="cast"),
     pytest.param(lambda self, y: y + self.table[: y.shape[1]].unsqueeze(0).expand(2, -1, -1), (6, 3), id="expanded"),
 ])
@@ -517,7 +518,6 @@ def test_two_dimensional_crop_executes_at_other_extents(scale):
 
 @pytest.mark.parametrize("use_export", [False, True])
 @pytest.mark.parametrize("body, message", [
-    (lambda self, y: y + self.table[y.shape[1] % 2: y.shape[1] % 2 + y.shape[1]], r"the table selector mod\w* is not"),
     (lambda self, y: y + self.table[8 // y.shape[1] - 2: 8 // y.shape[1] - 2 + y.shape[1]],
      r"the table selector floordiv\w* is not"),
     (lambda self, y: y + self.table[y.shape[0] - 2: y.shape[0] - 2 + y.shape[1]], r"the table selector \w+ is not"),
@@ -527,10 +527,10 @@ def test_two_dimensional_crop_executes_at_other_extents(scale):
     (lambda self, y: y + self.table[: y.shape[1]] * 2, r"mul\w* reads a fixed table selected by runtime extents"),
     (lambda self, y: y + self.table[: y.shape[1]].to(torch.float16),
      r"to\w* rounds the entries of a runtime-selected fixed table \(torch.float32 to torch.float16\)"),
-], ids=["mod", "divided-by-extent", "batch-extent", "batch-only", "width-dependent", "arithmetic", "rounding-cast"])
+], ids=["divided-by-extent", "batch-extent", "batch-only", "width-dependent", "arithmetic", "rounding-cast"])
 def test_runtime_table_selection_outside_its_class_rejects(body, message, use_export):
-    """Selectors are integer expressions of runtime position extents (+, -, negation, * and floor division by a
-    positive constant), the same in every build; a selector reading the batch extent alone rejects too (it was frozen
+    """Selectors are integer expressions of runtime position extents (+, -, negation, *, and floor division or
+    remainder by a positive constant), the same in every build; a selector reading the batch extent alone rejects too (it was frozen
     at the traced batch). The selected table is viewed, selected, cast exactly, added or multiplied, nothing else."""
     with pytest.raises(FrontendError, match=message):
         trace(lambda width: _Cropped(width, body), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)

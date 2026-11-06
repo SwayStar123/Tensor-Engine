@@ -80,6 +80,8 @@ def count_value(expr: CountExpr, leaf) -> int:
         return math.prod(values)
     if kind == "floordiv":
         return values[0] // values[1]
+    if kind == "mod":
+        return values[0] % values[1]
     if kind == "conv":
         source, kernel, stride, padding, dilation = values
         return (source + 2 * padding - dilation * (kernel - 1) - 1) // stride + 1

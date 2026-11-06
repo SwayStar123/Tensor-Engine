@@ -246,13 +246,13 @@ def _constant(op, like=None, ctx=None, whole=False):
             return table
         if ctx is None or ctx.runtime_size is None:
             raise ValueError(f"offset {op.output.name}: a runtime-selected table needs the runtime extents")
-        return selected_table(table, op.attrs["table_selection"], _extent(ctx))
+        return selected_table(table, op.attrs["table_selection"], runtime_leaf(ctx))
     if "buffer" in op.attrs and like is not None and ctx is not None and ctx.buffer is not None:
         value = ctx.buffer(op.attrs["buffer"]).to(dtype=like.dtype, device=like.device)
         if whole:
             return value
         if "table_selection" in op.attrs:   # selected at the runtime extents and the current feature sizes
-            return selected_table(value, op.attrs["table_selection"], _extent(ctx))
+            return selected_table(value, op.attrs["table_selection"], runtime_leaf(ctx))
         if "buffer_order" in op.attrs:      # a table broadcast from the trailing axes, in executor order
             value = value.reshape((1,) * (op.attrs["physical_rank"] - value.ndim) + tuple(value.shape))
             value = value.permute(op.attrs["buffer_order"])
@@ -264,6 +264,6 @@ def _constant(op, like=None, ctx=None, whole=False):
     raise NotImplementedError(f"offset {op.output.name}: a fixed table (a buffer) is not executed")
 
 
-def _extent(ctx):
+def runtime_leaf(ctx):
     """The value of a selection's leaf at ``ctx``: a feature `Dim`'s size or a graph input's runtime extent."""
     return lambda extent: ctx.size(extent) if isinstance(extent, Dim) else ctx.runtime_size(*extent[1:])

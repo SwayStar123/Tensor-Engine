@@ -1,4 +1,11 @@
 # Done
+- **Fixed node maps, pads and runtime extents (task 80 D, 2026-11-06).** A graph's nodes are positions (`TF` / `BTF`;
+  on the batch axis a map couples examples and is refused). `h[idx]` at a fixed index table is a position selection;
+  `index_add_` / `scatter_add` into zeros and a fixed `A @ h` are `PositionReduce`'s nonnegative `table` (rows sum
+  their positions; a fixed count, so exponent 0). A parameter's rows at a fixed index table are a gathered table
+  (timm Swin's relative bias). Zero pads of feature axes are the identity. Pad amounts and position-slice bounds
+  computed from runtime extents (`+ - * // %`) are count expressions replayed at the runtime extents, checked at every
+  build; a position slice off a token layout is a crop.
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
   hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
   the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations
