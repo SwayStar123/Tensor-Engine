@@ -218,6 +218,22 @@ def _calls(op):
     return out
 
 
+def _deviation_variants(symbolic, op, direction, channel, a, p, present, sign):
+    """The call's attributions off every copy flow and, for the deviations it asks for (until it asks no new one), with
+    those inputs deviating and exact copies (along that axis, in the deviation channel)."""
+    found = symbolic.run(op, direction, channel, a, p, present, sign)
+    asked, seen = list(dict.fromkeys(symbolic.log.deviations)), set()
+    yield found or []
+    while set(asked) - seen:
+        seen |= set(asked)
+        for exact in (False, True):
+            for axis in {axis for _, axis in asked} if channel == "deviation" else {None}:
+                found = symbolic.run(op, direction, channel, a, p, present, sign, axis,
+                                     {key: exact for key in asked})
+                asked += [key for key in symbolic.log.deviations if key not in asked]
+                yield found or []
+
+
 def rule_keys(ops) -> dict:
     """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
     the assumptions resolve on the op's graph."""
@@ -234,12 +250,11 @@ def rule_keys(ops) -> dict:
                         # parameters are live in "shared" only, and per copy in "deviation" (`copies`)
                         p = rules.ParamScales(p.sigma, None, p.grown)
                     noisy = channel in rules.NOISE_CHANNELS
-                    found = symbolic.run(op, direction, channel,
-                                         rules.noise_assumptions(a, rules.Channel(channel)) if noisy else a,
-                                         p, present, sign)
-                    for f in found or ():
-                        for source, index in (ref for factor in f.factors for ref in factor):
-                            keys.setdefault((op.kind, direction, source, index, f.role), op.output.name)
+                    a_call = rules.noise_assumptions(a, rules.Channel(channel)) if noisy else a
+                    for found in _deviation_variants(symbolic, op, direction, channel, a_call, p, present, sign):
+                        for f in found:
+                            for source, index in (ref for factor in f.factors for ref in factor):
+                                keys.setdefault((op.kind, direction, source, index, f.role), op.output.name)
     return keys
 
 
@@ -319,16 +334,15 @@ def test_forward_attainment_classifies_pretrained_grown_terms(graph, optimizer, 
     passthrough term."""
     import tensor_engine
     from tensor_engine import solve
-    from tensor_engine.claims.attainment import symbols
     seen = []
-    classify = solve.forward_upper_only
+    classify = solve.forward_attained
 
-    def recorded(op, term, role_term, records, table, structure):
-        upper = classify(op, term, role_term, records, table, structure)
-        if any(name == "grown" for name, _ in symbols(role_term, op)):
-            seen.append((op.output.name, upper))
-        return upper
-    monkeypatch.setattr(solve, "forward_upper_only", recorded)
+    def recorded(op, role, values, found, table, structure):
+        attained = classify(op, role, values, found, table, structure)
+        if any(var.kind == "grown" for var, _ in role.coeffs):
+            seen.append((op.output.name, not attained))
+        return attained
+    monkeypatch.setattr(solve, "forward_attained", recorded)
     tensor_engine.derive_for(graph(), getattr(tensor_engine, optimizer))
     assert seen and all(upper for _, upper in seen), seen
 
@@ -429,7 +443,8 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
         assert term == 0
     else:
         assert source in CLAIMS, f"unknown source claim {source}"
-        assert 0 <= term < len(CLAIMS[source].terms), f"{source} has no term {term}"
+        # a constant read of a claim with no terms names the claim whole, at index 0 (`Symbolic.value`)
+        assert 0 <= term < max(1, len(CLAIMS[source].terms)), f"{source} has no term {term}"
     how, detail = attains(*key)
     assert how in ATTAIN_KINDS
     if how == "exact":       # exact, or exact given an assumption the entry's primitive states

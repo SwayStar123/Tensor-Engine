@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+from collections import Counter
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -37,6 +38,7 @@ from .assumptions import GROWN_MAP_ATTAINMENT, Assumptions
 from .claims import solver_certificates as sc
 from .claims import attainment
 from .claims.attainment import attains_table, gated
+from .errors import DerivationError
 from .exponents import Affine, Var
 from .graph import Op
 from .lp import Polyhedron, solve_exact
@@ -57,11 +59,6 @@ _STABLE = re.compile(r"^(?:stream (.+?)(?:'s (?:init-map|grown-map) change)? is 
                      r"|(.+) (?:is O\(1\) at init|changes by O\(1\) per step))$")
 
 
-Factor = tuple[attainment.Key, ...]       # alternative keys of one needed factor
-Reading = tuple[Factor, ...]              # a rule term of the row's value: all its factors needed
-Form = tuple[Reading, ...]                # the row's term (or one minimum piece): its readings are alternatives
-
-
 @dataclass
 class RowInfo:
     index: int
@@ -75,7 +72,7 @@ class RowInfo:
     term: str = ""                # the bounded term, for term rows
     # the rule terms the row's term is (`attainment.Symbolic`), as ATTAINS keys: one form per piece of an exact
     # minimum it reads (`solve._LPContext.minimum`; one without one), all needed
-    cites: tuple[Form, ...] = ()
+    cites: tuple[attainment.Form, ...] = ()
     assumption: str | None = None  # structural assumption the row's attainment rests on
     # the term's dependence on its op's inputs, in `claims.positivity`'s role names (x<i>, dx<i>, sigma, mu,
     # factor; "?<var>" for a variable that is none of them), with coefficients; and an activation's function
@@ -123,13 +120,13 @@ class _Config(NamedTuple):
     params: tuple[bool, bool, bool] | None      # which of sigma, mu, grown the rule read
     present: tuple[bool, ...]                   # which input changes are live
     deviation_axis: str | None
+    deviating: tuple                            # (input index, axis, exact copy) of the inputs on a copy flow
 
 
 @dataclass(frozen=True)
 class _Call:
-    """One call of an op's forward or delta rule while the LP is built: its configuration, and the values (by symbol
-    name) and context that turn its symbolic terms into the LP's (the context is read after the build: the inputs'
-    exact forms and previous-solve scales it holds are set before the op is reached and never change)."""
+    """One rule call while the LP is built: its configuration and the values (by symbol) and context that put its
+    symbolic terms into the LP (the context is read after the build: what it holds for the op's inputs is final)."""
     config: _Config
     values: dict
     ctx: object = field(compare=False)
@@ -141,10 +138,13 @@ def _call(op: Op, direction: str, xs: list, dxs: list | None, p, ctx) -> _Call:
     kinds = ("sigma", "mu", "grown")
     if p is not None:
         values |= {kind: getattr(p, kind) for kind in kinds if getattr(p, kind) is not None}
+    deviating = tuple(sorted((i, axis, value is None) for (t, axis), value in ctx.deviations.items()
+                             for i, x in enumerate(op.inputs) if t is x))
+    values |= {f"dev{i}": ctx.deviations[(op.inputs[i], axis)] for i, axis, exact in deviating if not exact}
     config = _Config(op, direction, None if direction == "forward" else str(ctx.channel), ctx.assumptions,
                      None if p is None else tuple(getattr(p, kind) is not None for kind in kinds),
                      tuple(dx is not None for dx in dxs) if dxs is not None else (True,) * len(xs),
-                     ctx.deviation_axis)
+                     ctx.deviation_axis, deviating)
     return _Call(config, values, ctx)
 
 
@@ -157,8 +157,9 @@ class _Recorder:
     def reset(self):
         self.op: Op | None = None
         self.phase = ""
+        self.nested = False         # inside a recorded rule call
         self.calls: dict[tuple[int, str], list[_Call]] = {}   # (id(op), phase) -> its rule's calls
-        self.row_ops: list[tuple[Op | None, str]] = []
+        self.row_ops: list[tuple[Op | None, str, object]] = []     # (op, phase, the context the row went to)
 
 
 def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
@@ -167,24 +168,34 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
     rec = _Recorder()
     forward, delta, build, le = rules.forward, rules.delta, solve._build, solve._LPContext.le
 
-    def phase(op, name, call, record):
-        if not rec.building:
+    def phase(op, name, ctx, call, record):
+        # an LP context's calls only (`attainment.Symbolic`'s own re-runs, `solve._symbolic_forward`, are not)
+        if not rec.building or not isinstance(ctx, solve._LPContext):
             return call()
-        calls = rec.calls.setdefault((id(op), name), [])
-        if record not in calls:
-            calls.append(record)
-        rec.op, rec.phase = op, name       # kept after the call: the rows of its terms come after it
-        return call()
+        if not ctx.requirements_only:
+            calls = rec.calls.setdefault((id(op), name), [])
+            if (made := record()) not in calls:
+                calls.append(made)
+        outer = rec.op, rec.phase, rec.nested
+        rec.op, rec.phase, rec.nested = op, name, True
+        try:
+            return call()
+        finally:
+            rec.nested = outer[2]
+            if outer[2]:                   # a nested call; a top-level one stays: the rows of its terms come after it
+                rec.op, rec.phase = outer[:2]
 
     def rec_forward(op, xs, p, ctx):
-        return phase(op, "forward", lambda: forward(op, xs, p, ctx), _call(op, "forward", xs, None, p, ctx))
+        return phase(op, "forward", ctx, lambda: forward(op, xs, p, ctx),
+                     lambda: _call(op, "forward", xs, None, p, ctx))
 
     def rec_delta(op, xs, dxs, p, ctx):
-        return phase(op, str(ctx.channel), lambda: delta(op, xs, dxs, p, ctx), _call(op, "delta", xs, dxs, p, ctx))
+        return phase(op, str(ctx.channel), ctx, lambda: delta(op, xs, dxs, p, ctx),
+                     lambda: _call(op, "delta", xs, dxs, p, ctx))
 
     def rec_le(self, expr, bound, why):
         if rec.building:
-            rec.row_ops.append((rec.op, rec.phase))
+            rec.row_ops.append((rec.op, rec.phase, self))
         return le(self, expr, bound, why)
 
     def rec_build(*args, **kwargs):
@@ -194,12 +205,15 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
             built = build(*args, **kwargs)
         finally:
             rec.building = False
-        rows = built.rows
-        rec.builds[id(rows)] = (rows, list(rec.row_ops), dict(rec.calls), dict(built.pieces))
+        rows = built.rows       # the main context's: a scratch context's rows and rule calls are no LP rows' source
+        row_ops = [(op, name) for op, name, ctx in rec.row_ops if ctx.rows is rows]
+        calls = {key: kept for key, records in rec.calls.items()
+                 if (kept := [record for record in records if record.ctx.rows is rows])}
+        rec.builds[id(rows)] = (rows, row_ops, calls, dict(built.pieces))
         return built
 
     patches = [(rules, "forward", rec_forward), (rules, "delta", rec_delta), (solve, "_build", rec_build),
-               (solve._LPContext, "le", rec_le), (solve._LPContext, "require_le", rec_le)]
+               (solve._LPContext, "le", rec_le)]
     with ExitStack() as stack:
         for owner, attr, replacement in patches:
             stack.enter_context(mock.patch.object(owner, attr, replacement))
@@ -266,11 +280,9 @@ def _pieces(term: Affine, pieces: dict) -> list[Affine]:
 
 
 def _cites(term: Affine, op: Op, targets: list[str], calls: dict, pieces: dict, symbolic: attainment.Symbolic,
-           cache: dict) -> tuple[Form, ...]:
-    """The row's term as rule terms (`RowInfo.cites`): every recorded call of the op's rule in a phase that writes the
-    row's channel (its own terms, or terms another channel's call emitted there) re-run symbolically; a term whose
-    value at the call's values (`_values`) is the row's (or, through each exact minimum it reads, one of its pieces) is
-    a reading; else a returned max or envelope whose whole value is, all its pieces together."""
+           cache: dict) -> tuple[attainment.Form, ...]:
+    """The row's term as rule terms (`RowInfo.cites`): the terms of the op's calls writing the row's channel (own or
+    emitted) whose value is the row's (per minimum piece), else a returned max whose whole value is (all pieces)."""
     forms = []
     for form in _pieces(term, pieces):
         readings, wholes = [], {}
@@ -294,13 +306,22 @@ def _cites(term: Affine, op: Op, targets: list[str], calls: dict, pieces: dict, 
 
 
 def _symbolic(call: _Call, symbolic: attainment.Symbolic, cache: dict) -> list[attainment.Attributed]:
-    if call.config not in cache:
-        c = call.config
+    """The call re-run symbolically; one whose branch may differ from the call's raises: a term only the re-run with
+    1/dx returns (the sign of dx resolves comparisons with x, e.g. a saturation to one piece)."""
+    c = call.config
+    if c not in cache:
         params = None if c.params is None else rules.ParamScales(
             *(attainment.sym(kind) if on else None for kind, on in zip(("sigma", "mu", "grown"), c.params)))
-        cache[c] = symbolic.run(c.op, c.direction, c.channel, c.assumptions, params, c.present,
-                                deviation_axis=c.deviation_axis) or []
-    return cache[call.config]
+        deviating = {(i, axis): exact for i, axis, exact in c.deviating}
+        runs = [symbolic.run(c.op, c.direction, c.channel, c.assumptions, params, c.present, sign, c.deviation_axis,
+                             deviating) or [] for sign in (1, -1)]
+        signed = [Counter((f.slot, f.role, f.factors) for f in found) for found in runs]
+        cache[c] = runs[0], bool(signed[1] - signed[0])
+    found, ambiguous = cache[c]
+    if ambiguous:
+        raise DerivationError(f"{c.op.output.name}: the symbolic re-run of its {c.channel or c.direction} rule "
+                              "depends on the changes' sign")
+    return found
 
 
 def _values(term, call: _Call) -> list[Affine]:
@@ -442,8 +463,8 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     "requirement": a rule's own bound (e.g. the residual depth sum at init), not a term of a scale (none cited);
     "definition":  a term of a variable the solver defines as the max of its terms (T: a tensor's trained scale);
     "assumption":  attained only under a named structural assumption (stream rows: grown-map attainment);
-    "attained":    every form of the row's term has a reading whose every factor has an exact or lower-bound key (a
-                   minimum is attained only if each of its pieces is, as the case split may pick any);
+    "attained":    in every form of the row's term (each piece of a minimum), every group of readings sharing a
+                   claim (`attainment.by_claims`) has one whose every factor has an exact or lower-bound key;
     "upper_only":  every cited key is in the table, but the above fails (basis: the upper-only keys' reasons);
     "uncited":     the row's term is no rule term, or a cited key is not in the table (basis: those keys).
     basis: the lower-bound claims (attained), the assumption and reasons (assumption / upper_only)."""
@@ -461,10 +482,9 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     missing = [key for key in row.cited if key not in table]
     if missing or not row.cites or not all(row.cites):
         return "uncited", [str(tuple(key)) for key in missing]
-    lower = {key: detail or key.source for key, (how, detail) in found.items() if how in ("exact", "lower")}
-    if all(any(all(any(key in lower for key in factor) for factor in reading) for reading in form)
-           for form in row.cites):
-        return "attained", list(dict.fromkeys(lower.values()))
+    if attainment.attained(row.cites, found):
+        return "attained", list(dict.fromkeys(detail or key.source for key, (how, detail) in found.items()
+                                              if how in ("exact", "lower")))
     return "upper_only", reasons
 
 

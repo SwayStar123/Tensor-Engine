@@ -293,25 +293,32 @@ def test_every_witness_row_is_in_the_positivity_table(results):
                     # its terms); distinct claims are separate factors, all needed
                     assert all(len({key.source for key in factor}) == 1 for form in row.cites for reading in form
                                for factor in reading), (name, row.why, row.cites)
+                    # readings are alternatives only through a shared claim: every unrelated group is needed too
+                    attained = all(all(any(all(any(attainment.gated(key, table[key], lambda: row.holds)[0]
+                                                   in ("exact", "lower") for key in factor) for factor in reading)
+                                           for reading in readings) for readings in attainment.by_claims(form))
+                                   for form in row.cites)
+                    assert (status == "attained") == attained, (name, row.why, row.cites)
                     if row.cls == "init" and status != "attained":
                         upper_at_init.add((row.op_kind, row.fn, row.why))
     # every init row is attained (GELU's too since exact GELU is formalized: act_gelu_lower)
     assert upper_at_init == set()
 
 
-def test_forward_role_matching():
-    """`attainment.role_matches` (the solver's forward classification) reads a forward row's roles: its inputs, the
-    parameter scales (grown as an update), an activation's function; never a gradient or an emitted change."""
-    from types import SimpleNamespace
-    row = SimpleNamespace(op_kind="linear", symbols=(("sigma", 1), ("x0", 1)), fn=None)
-    assert attainment.role_matches(row, "factor+sigma+x0")
-    assert not attainment.role_matches(row, "factor+gain+grown+x0")
-    assert not attainment.role_matches(row, "emit local: dx0+factor+gain+sigma")
-    grown = SimpleNamespace(op_kind="linear", symbols=(("grown", 1), ("x0", 1)), fn=None)
-    assert attainment.role_matches(grown, "factor+gain+mu+x0")
-    act = SimpleNamespace(op_kind="act", symbols=(("x0", 1),), fn="relu")
-    assert attainment.role_matches(act, "relu: x0") and not attainment.role_matches(act, "tanh: x0")
-    assert not attainment.role_matches(act, "relu: in0: g")
+def test_readings_are_alternatives_only_through_a_shared_claim():
+    """Two rule terms of a row's value are alternatives (one attained attains the row) only as terms of one claim (its
+    nonnegative identity's summands); readings of unrelated claims are each needed."""
+    key = lambda kind, claim, term: attainment.Key(kind, "delta", claim, term, "dx0")
+    table = {key("residual", "passthrough", 0): ("exact", ""),
+             key("residual", "forced_response_near_identity", 0): ("upper_only", "an upper bound only"),
+             key("attend", "attend_mean_plus_noise", 0): ("upper_only", "an assumption"),
+             key("attend", "attend_mean_plus_noise", 1): ("exact", "")}
+    unrelated = nd.RowInfo(0, "term of Dshared[s]", "update", "Dshared", "s", "s", "residual", False, cites=((
+        ((key("residual", "passthrough", 0),),), ((key("residual", "forced_response_near_identity", 0),),)),))
+    summands = nd.RowInfo(0, "term of Dshared[a]", "update", "Dshared", "a", "a", "attend", False, cites=((
+        ((key("attend", "attend_mean_plus_noise", 0),),), ((key("attend", "attend_mean_plus_noise", 1),),)),))
+    assert nd.row_status(unrelated, table)[0] == "upper_only"
+    assert nd.row_status(summands, table)[0] == "attained"
 
 
 def test_report_joins_exponents_onset_and_witnesses():

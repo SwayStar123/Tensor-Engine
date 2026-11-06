@@ -265,6 +265,9 @@ _POOL_VALUES = ("the values' gradient p_j g, its weight read spread (SPREAD_POOL
 
 ATTAINS_ENTRIES = {
     # ----- pool -----
+    ('pool', 'forward', 'equicorrelated_sum', 0, 'x0'):          # the common part's size (`rulelang.common_part`)
+        ("upper_only: the common part of the sum, K_eff^-1/2 of it (equicorrelated_sum read at the stated coherence), "
+         "is an assumption"),
     ('pool', 'forward', 'convex_mean_plus_noise', 0, 'x0'):
         'upper_only: the common part rests on value_independence beta (an assumption)',
     ('pool', 'forward', 'convex_mean_plus_noise', 1, 'x0'): 'lower: convex_mean_plus_noise',   # sum w^2 >= 1/n

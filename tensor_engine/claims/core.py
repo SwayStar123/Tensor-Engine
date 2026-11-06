@@ -36,13 +36,25 @@ _ATTRIBUTION: ContextVar[Any] = ContextVar("claim_attribution", default=None)
 def attributing(recorder):
     """Inside the block every exponent reading returns ``recorder.exponent(claim, inputs, ((term index, output),
     ...))`` (the outputs, possibly tagged), every coefficient read is reported as ``recorder.coef(claim name, term
-    index)``, and the rules' helper gains run through ``recorder.helper`` (`rules.gain_helper`): the attribution of
-    `attainment.Symbolic`."""
+    index)``, every constant read as ``recorder.value(claim, name)``, and the rules' helper gains run through
+    ``recorder.helper`` (`rules.gain_helper`): the attribution of `attainment.Symbolic`."""
     token = _ATTRIBUTION.set(recorder)
     try:
         yield
     finally:
         _ATTRIBUTION.reset(token)
+
+
+@contextmanager
+def unlogged():
+    """Inside the block no claim reading is logged in an enclosing `claims_used`, `claim_terms_used`, `claim_reads`
+    or `regimes_read` block (an analysis re-running a rule, `attainment.Symbolic`)."""
+    tokens = [var.set(None) for var in (_USED, _TERMS_USED, _READS, _REGIMES)]
+    try:
+        yield
+    finally:
+        for var, token in zip((_REGIMES, _READS, _TERMS_USED, _USED), reversed(tokens)):
+            var.reset(token)
 
 
 def attribution():
@@ -289,6 +301,8 @@ class Claim:
         read_under(self.regime, over=None if self.over is None or inputs is None else inputs[self.over])
 
     def value(self, name: str) -> Fraction:
+        if (recorder := _ATTRIBUTION.get()) is not None:
+            recorder.value(self, name)
         return dict(self.constants)[name]
 
     def evaluate(self, **inputs: Any) -> Any:

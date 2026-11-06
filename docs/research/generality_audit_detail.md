@@ -325,22 +325,18 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: record per desideratum whether the final solve differs from the upstream-first one.
 - **files**: `solve.py`, `desiderata.py`.
 ## A2-7
-- **narrow**: row provenance is still recorded by patching: `nondegeneracy.py:201-206` (`rules.forward` / `delta`,
-  `solve._build`, `_LPContext.le` / `require_le`, in one `ExitStack`) and `solver_certificates.py:61-62`
-  (`solve._solve_axis` / `_solve`), plus the row regexes. The attribution itself (`attainment.Symbolic`) uses hooks:
-  `claims.core.attributing`, `rules.gain_helper`, `exponents.maxes_reported`.
+- **narrow**: row provenance is still recorded by patching: `nondegeneracy.py:215-220` (`rules.forward` / `delta`,
+  `solve._build`, `_LPContext.le`, in one `ExitStack`) and `solver_certificates.py:61-62` (`solve._solve_axis` /
+  `_solve`), plus the row regexes. The attribution (`attainment.Symbolic`) uses hooks: `claims.core.attributing`,
+  `rules.gain_helper` / `constant_read`, `exponents.maxes_reported`.
 - **replacement**: the LP context records (claim, term, channel, stated) per row on emission.
 - **files**: `solve.py` (`_LPContext`, `_Channels.emit`), `nondegeneracy.py`, `claims/solver_certificates.py`.
 ## L-2b
-- **resolved** (task 92): `attainment.Symbolic` runs a rule on symbolic inputs with every claim output and helper gain
-  tagged by a fresh axis (`claims.core.attributing`, `rules.gain_helper`; maxes via `exponents.maxes_reported`), so a
-  returned term's factors are the claim terms it was built from, inner ones included, all needed; a helper gain's
-  are the helper outputs it equals (one value: alternatives) or is the max of (each needed). `rule_keys` derives
-  ATTAINS from it; `nondegeneracy` re-runs every recorded rule call of a row's op and matches terms by value at the
-  call's inputs (negative reads as `_LPContext.read_values` gives them), an M row through each piece (all needed).
-  Key derivation also runs `prop_grown` and `deviation`. Uncited rows over `GRAPHS` (48) plus `dropout_attention` and
-  `transformer`: 3202 -> 0.
-- **open**: `solve.forward_upper_only` still classifies by value and role from `claim_terms_used` records.
+- **resolved** (task 92): `attainment.Symbolic` re-runs a rule with every claim output, constant read and helper gain
+  tagged (`claims.core.attributing`, `rules.gain_helper`); a term's tags are its needed factors. `rule_keys`,
+  `nondegeneracy` (rows matched by value at the recorded call) and `solve.forward_attained` use it; readings are
+  alternatives only through a shared claim (`attainment.by_claims`). Uncited rows over `GRAPHS` (48) plus
+  `dropout_attention` and `transformer`: 3202 -> 0.
 ## F-10
 - **narrow**: `h + buffer` (growing table) is accepted (`add_loaded_table`, `sampling_drift`), `h * buffer` is refused
   (`multiply`, ~`:5290`); an assumption call, the refusal is loud.
