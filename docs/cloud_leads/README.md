@@ -69,7 +69,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 72 | PR #118 open: the 35 local AbsInt obligations proved or corrected |
 | 73 | done (#119) |
 | 74 | done (train 11, #121) |
-| 75 | derive DeepSeek's undetermined stream-row coefficient for gate 1a.1 |
+| 75 | done (#120): the rows are undetermined; the mix fit follows |
 | 76 | clean up the tracking docs: todo as a short prioritised list, state as orchestration only |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
