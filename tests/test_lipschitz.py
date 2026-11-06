@@ -1610,26 +1610,35 @@ def test_weight_scales_match_the_measured_norms(name, graph, base):
     step at the derived rules on one example at two positions (lr times the sign of a rank-2 gradient: an aligned step;
     one position would leave attention's scores untrained), and it bounds the change three steps on 4 examples make (the
     slope is not above it). Parameters the loss is invariant to (`liveness`: attention's key bias) train on rounding
-    only and are left out of the step parts."""
+    only and are left out of the step parts. A pilot of SETS initialisations plans how many fresh ones are read
+    (`slope_null.planned`, band alone: no competing exponent); its own are not."""
     graph = graph()
     d = derive(graph)
     ratios = (8, 16, 32)
-    runs = [_norm_changes(graph, base, d, ratios, seed) for seed in range(SETS)]
-    certificate = runs[0][0]
-    for which, (scales, bound) in enumerate(((G.weight_scales(certificate, d, steps=False), False),
-                                             (G.weight_scales(certificate, d, init=False), False),
-                                             (G.weight_scales(certificate, d, init=False), True))):
-        for s, scale in scales.items():
-            assert not isinstance(scale, str), (s, scale)
-            measured = [run[1][which] for run in runs]
-            if s not in measured[0][-1]:
-                continue                                          # dead: no step
-            if scale is None:
-                assert all(m[-1][s] == 0 for m in measured), s
-                continue
-            slopes = [math.log(m[-1][s] / m[-2][s]) / math.log(ratios[-1] / ratios[-2]) for m in measured]
-            mean, exponent = Mean.of(slopes), float(scale.get("width"))
-            assert mean.conforms(exponent) or (bound and mean.value < exponent), (s, scale, mean)
+
+    def checked(runs):
+        """{(part, symbol): (Mean of the last slopes, exponent, bound)} of the live, nonzero parts."""
+        certificate, out = runs[0][0], {}
+        for which, (scales, bound) in enumerate(((G.weight_scales(certificate, d, steps=False), False),
+                                                 (G.weight_scales(certificate, d, init=False), False),
+                                                 (G.weight_scales(certificate, d, init=False), True))):
+            for s, scale in scales.items():
+                assert not isinstance(scale, str), (s, scale)
+                measured = [run[1][which] for run in runs]
+                if s not in measured[0][-1]:
+                    continue                                          # dead: no step
+                if scale is None:
+                    assert all(m[-1][s] == 0 for m in measured), s
+                    continue
+                slopes = [math.log(m[-1][s] / m[-2][s]) / math.log(ratios[-1] / ratios[-2]) for m in measured]
+                out[which, s] = Mean.of(slopes), float(scale.get("width")), bound
+        return out
+
+    pilot = checked([_norm_changes(graph, base, d, ratios, seed) for seed in range(SETS)])
+    needed = max(slope_null.planned(mean, exponent, None) for mean, exponent, _ in pilot.values())
+    for key, (mean, exponent, bound) in checked([_norm_changes(graph, base, d, ratios, seed)
+                                                 for seed in range(SETS, SETS + needed)]).items():
+        assert mean.conforms(exponent) or (bound and mean.value < exponent), (key, exponent, mean)
 
 
 def test_weight_scales_read_a_flat_step_s_spectrum():

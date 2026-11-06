@@ -86,15 +86,15 @@ class Mean:
         """`within`, from a `narrow` band."""
         return self.narrow().within(exponent)
 
-    def sets_needed(self, exponent: float, at: float) -> int:
-        """The fewest seed sets at this spread whose detector has POWER (`power`) against ``at`` from ``exponent`` and
-        whose band meets the allowance (`conforms`)."""
+    def sets_needed(self, exponent: float, at: float | None) -> int:
+        """The fewest seed sets at this spread whose band meets the allowance (`conforms`) and whose detector has POWER
+        (`power`) against ``at`` from ``exponent`` (None: no competing exponent, the band alone)."""
         n = self.df + 1
 
         def at_sets(m):
             return Mean(self.value, self.se * math.sqrt(n / m), m - 1, self.remainder)
         return next(m for m in itertools.count(int(n))
-                    if at_sets(m).band <= SMALL_SIZES and at_sets(m).power(exponent, at) >= POWER)
+                    if at_sets(m).band <= SMALL_SIZES and (at is None or at_sets(m).power(exponent, at) >= POWER))
 
     def power(self, exponent: float, at: float) -> float:
         """The chance a slope whose mean is ``at`` lands outside ``exponent``'s band, at the measured spread: the
@@ -116,14 +116,14 @@ class Mean:
         return not self.within(exponent)
 
 
-def planned(pilot: Mean, exponent: float, at: float) -> int:
-    """The seed sets a test needs for POWER against ``at`` within the allowance (`Mean.sets_needed`), planned from a
-    pilot at its spread's upper confidence bound at POWER (the pilot's own spread is noisy)."""
+def planned(pilot: Mean, exponent: float, at: float | None) -> int:
+    """The seed sets a test needs for POWER against ``at`` (None: none) within the allowance (`Mean.sets_needed`),
+    planned from a pilot at its spread's upper confidence bound at POWER (the pilot's own spread is noisy)."""
     upper = math.sqrt(pilot.df / stats.chi2.ppf(1 - POWER, pilot.df))
     return replace(pilot, se=pilot.se * upper).sets_needed(exponent, at)
 
 
-def fresh(measure, exponent: float, at: float, pilot: int = SETS) -> Mean:
+def fresh(measure, exponent: float, at: float | None, pilot: int = SETS) -> Mean:
     """The slope ``measure(k)`` (seed set k) over fresh seed sets, as many as a pilot of ``pilot`` sets plans
     (`planned`): the pilot only decides the count, its sets are not reused."""
     needed = planned(Mean.of([measure(k) for k in range(pilot)]), exponent, at)
