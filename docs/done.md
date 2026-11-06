@@ -1,4 +1,7 @@
 # Done
+- **Route flips (task 86, 2026-11-06).** The route's change adds the re-selection part (claims.ROUTE_FLIP, Lean),
+  step over margin read where the ranking forms; measured passes read it held (`Assumptions.held_selection`); a
+  normalised one-member route's router has an identically zero gradient (loss-invariant, `LOCAL`: small changes only).
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
   hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
   the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations
