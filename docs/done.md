@@ -1,4 +1,7 @@
 # Done
+- **GA2 L-1b (2026-11-06).** Softplus' delta / backward claims state the executed ops: a Lipschitz bound plus the
+  threshold's 2e-9 jump (not 1-Lipschitz), new `Ops.softplusVjp` / `sqrtSoftplusVjp` (ATen's formula, differential
+  arms, Link8 `actVjp` arms); ACT_SOFTPLUS_FORWARD adds ms(φ(x)) ≤ K(1 + ms x), proved once and read by AbsInt.
 - **GA2 L-2 / L-3 / L-5 (2026-11-06).** Attainment rows no longer borrow other roles' entries (unmatched rows are
   uncited and flagged; L-2b open); relu6, gelu_tanh, hardswish and sin forward cite new lower-moment claims, proved once
   (`Proofs/ActLower/Moments`) and read by AbsInt's witnesses. Pre-norm relu6 / hardswish / hardsigmoid networks now

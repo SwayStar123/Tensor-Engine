@@ -7,10 +7,12 @@ import pytest
 
 from tensor_engine import ADAM, derive_for
 from tensor_engine import nondegeneracy as nd
-from tensor_engine.claims import ACT_BACKWARD, attainment
+from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.claims import ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_LIPSCHITZ, attainment
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.primitives.act import Act
 from tests.lean_runner import FORMAL, primcheck_dispatch
-from tests.test_claims_elementwise import _act_routes
+from tests.test_claims_elementwise import _act_routes, _states
 
 
 def _routed(direction: str, claim: str) -> list[str]:
@@ -24,11 +26,11 @@ def _lean_source(path: str) -> str:
 
 def test_link8_act_vjp_arms_are_the_routed_backward_maps():
     """Link8's `actVjp` (what the rule check's backward bound covers) has one arm per activation the act rule routes to
-    ACT_BACKWARD, each the same op as the differential test's `act_vjp` arm."""
+    a backward claim, each the same op as the differential test's `act_vjp` arm."""
     text = _lean_source("TensorEngine/Proofs/RuleCheck/Link8.lean")
     body = text.split("def actVjp ", 1)[1].split("\n\n", 1)[0]
     arms = dict(re.findall(r'\| "(\w+)" => some (.+)$', body, re.M))
-    assert sorted(arms) == sorted(_routed("backward", "ACT_BACKWARD"))
+    assert sorted(arms) == sorted(fn for d, _, fns in _act_routes() if d == "backward" for fn in fns)
     executed = primcheck_dispatch("Elementwise.lean", "activationVjp")
     for fn, term in arms.items():
         head = "id" if term.startswith("fun ") and term.endswith("=> id dy") else term
@@ -52,6 +54,83 @@ def test_lean_act_bounded_names_are_the_routed_set(path, anchor):
     rule routes to ACT_BOUNDED_FORWARD."""
     hf = re.search(r"\(hf : (op\.fn = .+?)\)", _lean_source(path).split(anchor, 1)[1], re.S).group(1)
     assert sorted(re.findall(r'op\.fn = "(\w+)"', hf)) == sorted(_routed("forward", "ACT_BOUNDED_FORWARD"))
+
+
+def _hf(text: str, anchor: str) -> list[str]:
+    """The activations a Lean theorem's `(hf : <f> = "a" ∨ ...)` hypothesis admits."""
+    hf = re.search(r"\(hf : (\S+ = .+?)\)", text.split(anchor, 1)[1], re.S).group(1)
+    return sorted(re.findall(r'= "(\w+)"', hf))
+
+
+def _forward_routes() -> dict[str | None, list[str]]:
+    """Forward claim (None: output ~ input) -> the activations the generated act rule routes to it."""
+    case = Act().rule_set.forward.then
+    return {getattr(body, "name", None): sorted(fns) for fns, body in case.cases}
+
+
+def _link_fns(paths: list[str], pattern: str) -> list[list[str]]:
+    """The `hf` activation lists of the theorems matching ``pattern`` in ``paths``."""
+    out = []
+    for path in paths:
+        text = _lean_source(path)
+        out += [_hf(text, f"theorem {name} ") for name in re.findall(rf"^theorem ({pattern}) ", text, re.M)]
+    return out
+
+
+_SOFTPLUS_LINK = pytest.mark.xfail(strict=True, raises=AssertionError,
+                                   reason="softplus / sqrt_softplus have no forward or delta link yet")
+
+
+@pytest.mark.parametrize("claim, fns", [pytest.param(c, f, marks=_SOFTPLUS_LINK if "softplus" in f else ())
+                                        for c, f in _forward_routes().items()])
+def test_lean_forward_links_cover_each_forward_route(claim, fns):
+    """Each forward route of the act rule (a claim, or none) is covered by Link3's `fwdHyp_act_*_of_claim` theorems,
+    none of which mixes routes: a new activation without a forward link fails here."""
+    links = _link_fns(["TensorEngine/Proofs/RuleCheck/Link3.lean"], r"fwdHyp_act_\w+_of_claim")
+    assert all(set(link) <= set(fns) or not set(link) & set(fns) for link in links)
+    assert sorted({fn for link in links for fn in link} & set(fns)) == fns
+
+
+@pytest.mark.parametrize("anchor", ["theorem act_change_le ", "theorem deltaHyp_act_of_claim "])
+def test_lean_delta_links_are_the_lipschitz_routed_set(anchor):
+    """The delta link (`act_change_le`, `deltaHyp_act_of_claim`) admits exactly the activations the act rule routes to
+    ACT_LIPSCHITZ."""
+    text = _lean_source("TensorEngine/Proofs/RuleCheck/Link5Claims.lean" if "change" in anchor
+                        else "TensorEngine/Proofs/RuleCheck/Link5.lean")
+    assert _hf(text, anchor) == sorted(_routed("delta", "ACT_LIPSCHITZ"))
+
+
+@pytest.mark.parametrize("fns", [pytest.param(f, marks=_SOFTPLUS_LINK if "softplus" in f else ())
+                                 for d, c, f in _act_routes() if d == "delta" and c != "ACT_LIPSCHITZ"])
+def test_lean_delta_links_cover_every_delta_route(fns):
+    """Every delta route of the act rule has a link; ACT_LIPSCHITZ's is `deltaHyp_act_of_claim`."""
+    links = _link_fns([f"TensorEngine/Proofs/RuleCheck/{p}" for p in ("Link5.lean", "Link8.lean")],
+                      r"deltaHyp_act\w*_of_claim")
+    assert sorted({fn for link in links for fn in link} & set(fns)) == sorted(fns)
+
+
+def test_link5_uniform_change_bound_covers_every_constant():
+    """`act_change_le`'s one bound ((7/4)² in Lean) is at least every `k_lipschitz_<fn>` of ACT_LIPSCHITZ."""
+    text = _lean_source("TensorEngine/Proofs/RuleCheck/Link5Claims.lean")
+    num, den = re.search(r"theorem act_change_le .*?≤ \((\d+) / (\d+)\) \^ 2", text, re.S).groups()
+    assert max(value for _, value in ACT_LIPSCHITZ.constants) <= Fraction(int(num), int(den))
+
+
+@pytest.mark.parametrize("path, anchor", [("TensorEngine/Proofs/RuleCheck/LinkBundlesBasic.lean", "theorem actFn_zero "),
+                                          ("TensorEngine/Proofs/RuleCheck/LinkBundles.lean",
+                                           "theorem reluClaims_of_real ")])
+def test_relu_claims_links_are_the_lipschitz_activations_vanishing_at_zero(path, anchor):
+    """`ReluClaims` (forward from ACT_LIPSCHITZ at the base point 0) is derived for exactly the activations routed to
+    ACT_LIPSCHITZ with phi(0) = 0."""
+    expected = sorted(fn for fn in _routed("delta", "ACT_LIPSCHITZ") if ACTIVATIONS[fn].zero_at_zero)
+    assert _hf(_lean_source(path), anchor) == expected
+
+
+def test_act_backward_adjoint_states_every_backward_routed_map():
+    """ACT_BACKWARD_ADJOINT states the executed backward map of every activation routed to ACT_BACKWARD."""
+    executed = primcheck_dispatch("Elementwise.lean", "activationVjp")
+    fns = _routed("backward", "ACT_BACKWARD")
+    assert [fn for fn in fns if not _states(ACT_BACKWARD_ADJOINT.lean_identity, executed[fn])] == []
 
 
 def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():

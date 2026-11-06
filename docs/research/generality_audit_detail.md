@@ -84,12 +84,6 @@ in `tests/test_generality_audit_<area>.py`.
 - **covers**: traced `q @ k.T * scale`, softcaps, ALiBi-style bias paths.
 - **evidence**: `test_uniform_head_scores_stated_through_a_score_scale`.
 - **files**: `primitives/attend.py`, `base.py`.
-## L-1b
-- **narrow**: ACT_SOFTPLUS_LIPSCHITZ / ACT_SOFTPLUS_BACKWARD state log(1 + e^x), but torch's softplus is x above its
-  threshold 20 (`Ops.softplus`); no Lean VJP is executed for softplus / sqrt_softplus.
-- **replacement**: state the claims over the executed `Ops.softplus` and add its VJP op.
-- **evidence**: the strict xfails `_SOFTPLUS_THRESHOLD` in `tests/test_claims_elementwise.py`.
-- **files**: `claims/elementwise.py`, `formal/TensorEngine/Ops/Gates.lean`.
 ## Q-4 / P-1
 - **narrow**: SCALE invariance is declared by hand (`base.py:784`; only norm / route do), not derived from `rescaling`
   (`linear.py:265`, `gain.py:72`, `act.py:141`, `expand.py:77`, `feature_reduce.py:129`). Zero-gradient parameters keep

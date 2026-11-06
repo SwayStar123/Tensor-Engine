@@ -11,6 +11,7 @@ import TensorEngine.Proofs.Norm
 import TensorEngine.Proofs.RuleCheck.Bridge3Rule
 import TensorEngine.Proofs.RuleCheck.Link4Basic
 import TensorEngine.Proofs.RuleCheck.Link6
+import TensorEngine.Proofs.Routing
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -158,8 +159,8 @@ theorem bwdHyp_lerp_of_claim {op : OpInfo} (hk : op.kind = "lerp") {a : Assumpti
   · have := EQ_le_one (fun N ω i => Ops.lerpVjpB (Gy N ω i) (w N ω i)) Gy hGy (hi N) N (hB N)
     nlinarith [this, EQ_nonneg n Gy N hN, hhi0 N hN]
 
-/-- The executed backward map (`Ops`, over ℝ) of each activation claims.ACT_BACKWARD covers (identity: dy itself);
-    none for the others. -/
+/-- The executed backward map (`Ops`, over ℝ) of each activation claims.ACT_BACKWARD or ACT_SOFTPLUS_BACKWARD
+    covers (identity: dy itself); none for the others. -/
 @[simp] noncomputable def actVjp : String → Option (ℝ → ℝ → ℝ)
   | "relu" => some Ops.reluVjp
   | "tanh" => some Ops.tanhVjp
@@ -173,10 +174,13 @@ theorem bwdHyp_lerp_of_claim {op : OpInfo} (hk : op.kind = "lerp") {a : Assumpti
   | "gelu_tanh" => some Ops.geluTanhVjp
   | "sin" => some Ops.sinVjp
   | "bounded_decay" => some Ops.boundedDecayVjp
+  | "softplus" => some Ops.softplusVjp
+  | "sqrt_softplus" => some Ops.sqrtSoftplusVjp
   | _ => none
 
-/-- A covered activation's executed backward map, from claims.ACT_BACKWARD: ms(VJP) ≤ (7/4)² ms dy, one uniform
-    bound at least every `k_backward_<fn>` (checked per arm). -/
+/-- A covered activation's executed backward map, from claims.ACT_BACKWARD and ACT_SOFTPLUS_BACKWARD:
+    ms(VJP) ≤ (7/4)² ms dy, one uniform bound at least every `k_backward_<fn>` and softplus' 1, 1/2 (checked per
+    arm). -/
 theorem act_vjp_le {f : String} {v : ℝ → ℝ → ℝ} (hf : actVjp f = some v) (n : ℕ) (dy x : Fin n → ℝ) :
     Ops.meanSquare n (fun i => v (dy i) (x i)) ≤ (7 / 4) ^ 2 * Ops.meanSquare n dy := by
   have h0 := Ops.meanSquare_nonneg n dy
@@ -184,6 +188,7 @@ theorem act_vjp_le {f : String} {v : ℝ → ℝ → ℝ} (hf : actVjp f = some 
       A ≤ (7 / 4) ^ 2 * Ops.meanSquare n dy :=
     fun hc hc' h => h.trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hc hc' 2) h0)
   obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩ := act_backward_identity_holds n dy x
+  obtain ⟨h13, h14⟩ := act_softplus_backward_identity_holds.2.2 n dy x
   unfold actVjp at hf
   split at hf <;> cases hf
   · exact key (by norm_num) (by norm_num) h1
@@ -198,8 +203,10 @@ theorem act_vjp_le {f : String} {v : ℝ → ℝ → ℝ} (hf : actVjp f = some 
   · exact key (by norm_num) (by norm_num) h10
   · exact key (by norm_num) (by norm_num) h11
   · exact key (by norm_num) (by norm_num) h12
+  · exact key (c := 1) (by norm_num) (by norm_num) (h13.trans_eq (by rw [one_pow, one_mul]))
+  · exact key (by norm_num) (by norm_num) h14
 
-/-- An activation claims.ACT_BACKWARD covers (`actVjp op.fn = some v`): the input gradient is its executed backward
+/-- An activation claims.ACT_BACKWARD or ACT_SOFTPLUS_BACKWARD covers (`actVjp op.fn = some v`): the input gradient is its executed backward
     map at the input. -/
 theorem bwdHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act") {v : ℝ → ℝ → ℝ} (hf : actVjp op.fn = some v)
     {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp} (n : ℝ → ℕ)

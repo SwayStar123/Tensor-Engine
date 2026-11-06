@@ -306,9 +306,10 @@ ACTIVATIONS: dict[str, Activation] = {
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5),
                                 gaussian_mean_nonzero=True, lipschitz=0.30197, magnitude=(1.0, 0.0, 1.0)),
-    # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2; for a large input
-    # softplus is linear and for a very negative one exponentially small, hence the O(1)-input requirement. Executed as
-    # F.softplus (beta 1; x itself above its threshold 20, within e^-20 of log(1 + e^x))
+    # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2 up to the executed
+    # threshold's jump; for a large input softplus is linear and for a very negative one exponentially small, hence the
+    # O(1)-input requirement. Executed as F.softplus (beta 1; x itself above its threshold 20, jumping by
+    # log(1 + e^-20) ~ 2e-9 there: ACT_SOFTPLUS_LIPSCHITZ)
     "softplus": Activation("bounded_input", "torch.nn.functional.softplus", _softplus,
                            functions=("torch.nn.functional.softplus",), monotone=True, one_signed=True,
                            forward_claim="ACT_SOFTPLUS_FORWARD",

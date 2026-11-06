@@ -22,23 +22,31 @@ end Defs
 
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
 
-/-- An activation f ∈ {relu, tanh, sigmoid, SiLU, GELU}, from claims.ACT_LIPSCHITZ: ms(f(x + d) - f(x)) ≤ L² ms d
-    for every x and d (L² = 1, 1, 1/16, 9/4, 25/16; all ≤ 9/4). -/
-theorem act_change_le (f : String) (hf : f = "relu" ∨ f = "tanh" ∨ f = "sigmoid" ∨ f = "silu" ∨ f = "gelu")
+/-- An activation claims.ACT_LIPSCHITZ covers: ms(f(x + d) - f(x)) ≤ (7/4)² ms d for every x and d, one uniform
+    bound at least every `k_lipschitz_<fn>`. -/
+theorem act_change_le (f : String)
+    (hf : f = "relu" ∨ f = "tanh" ∨ f = "sigmoid" ∨ f = "silu" ∨ f = "gelu" ∨ f = "identity" ∨ f = "relu6" ∨
+      f = "hardsigmoid" ∨ f = "hardswish" ∨ f = "gelu_tanh" ∨ f = "sin" ∨ f = "bounded_decay")
     (n : ℕ) (x d : Fin n → ℝ) :
-    Ops.meanSquare n (fun i => actFn f (x i + d i) - actFn f (x i)) ≤ 9 / 4 * Ops.meanSquare n d := by
+    Ops.meanSquare n (fun i => actFn f (x i + d i) - actFn f (x i)) ≤ (7 / 4) ^ 2 * Ops.meanSquare n d := by
   have h0 := Ops.meanSquare_nonneg n d
-  obtain ⟨h1, h2, h3, h4, h5, -⟩ := act_lipschitz_identity_holds n x d
-  rcases hf with rfl | rfl | rfl | rfl | rfl
-  · have e : actFn "relu" = Ops.relu := by unfold actFn; simp
-    rw [e]; linarith
-  · have e : actFn "tanh" = Ops.tanhAct := by unfold actFn; simp
-    rw [e]; linarith
-  · have e : actFn "sigmoid" = Ops.sigmoid := by unfold actFn; simp
-    rw [e]; nlinarith
-  · have e : actFn "silu" = Ops.silu := by unfold actFn; simp
-    rw [e]; nlinarith
-  · have e : actFn "gelu" = Ops.gelu := by unfold actFn; simp
-    rw [e]; nlinarith
+  have key : ∀ {c A : ℝ}, 0 ≤ c → c ≤ 7 / 4 → A ≤ c ^ 2 * Ops.meanSquare n d →
+      A ≤ (7 / 4) ^ 2 * Ops.meanSquare n d :=
+    fun hc hc' h => h.trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hc hc' 2) h0)
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩ := act_lipschitz_identity_holds n x d
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    simp only [actFn, actOp, Option.getD_some]
+  · exact key (by norm_num) (by norm_num) h1
+  · exact key (by norm_num) (by norm_num) h2
+  · exact key (by norm_num) (by norm_num) h3
+  · exact key (by norm_num) (by norm_num) h4
+  · exact key (by norm_num) (by norm_num) h5
+  · exact key (by norm_num) (by norm_num) h6
+  · exact key (by norm_num) (by norm_num) h7
+  · exact key (by norm_num) (by norm_num) h8
+  · exact key (by norm_num) (by norm_num) h9
+  · exact key (by norm_num) (by norm_num) h10
+  · exact key (by norm_num) (by norm_num) h11
+  · exact key (by norm_num) (by norm_num) h12
 
 end TensorEngine.Rules

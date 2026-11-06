@@ -19,12 +19,6 @@ namespace TensorEngine
 
 open Ops
 
-/-- (N^ξ)² ∈ [0, 1] for N ≥ 1, ξ ≤ 0. -/
-lemma ActLower.rpow_sq_le_one {N ξ : ℝ} (hN : 1 ≤ N) (hξ : ξ ≤ 0) : (N ^ ξ) ^ 2 ≤ 1 := by
-  have h1 : N ^ ξ ≤ 1 := Real.rpow_le_one_of_one_le_of_nonpos hN hξ
-  have h0 : 0 ≤ N ^ ξ := Real.rpow_nonneg (by linarith) ξ
-  nlinarith
-
 /-! ### act_tanh_lower -/
 
 theorem act_tanh_lower_identity_holds : act_tanh_lower_identity := by
@@ -148,51 +142,32 @@ theorem act_gelu_backward_lower_scaling_holds : act_gelu_backward_lower_scaling 
 theorem act_relu6_lower_identity_holds : act_relu6_lower_identity :=
   ⟨fun l _ hl1 v => ActLower.gauss_relu6_quad l hl1 v, ActLower.gauss_relu6_le⟩
 
-theorem act_relu6_lower_scaling_holds : act_relu6_lower_scaling := by
-  intro N ξ hN hξ
-  rw [one_mul]
-  have hw0 : (0 : ℝ) ≤ (N ^ ξ) ^ 2 := sq_nonneg _
-  have hw1 := ActLower.rpow_sq_le_one hN hξ
-  have hlo := act_relu6_lower_identity_holds.1 1 zero_le_one le_rfl ((N ^ ξ) ^ 2).toNNReal
-  have hup := act_relu6_lower_identity_holds.2 ((N ^ ξ) ^ 2).toNNReal
-  rw [Real.coe_toNNReal _ hw0] at hlo hup
-  refine ⟨?_, hup⟩
-  nlinarith [mul_le_mul_of_nonneg_left hw1 hw0]
+theorem act_relu6_lower_scaling_holds : act_relu6_lower_scaling := fun _ _ hN hξ =>
+  ActLower.quad_scaling 1 zero_le_one le_rfl (by norm_num) (by norm_num) act_relu6_lower_identity_holds.1
+    act_relu6_lower_identity_holds.2 (.inr ⟨hN, hξ⟩)
 
-theorem act_gelu_tanh_lower_identity_holds : act_gelu_tanh_lower_identity := fun v => by
-  obtain ⟨h1, h2⟩ := ActLower.gauss_pair_sq ActLower.measurable_geluTanh (fun z => (ActLower.geluTanh_pair z).1)
-    (fun z => (ActLower.geluTanh_pair z).2) v
-  constructor <;> linarith
+theorem act_gelu_tanh_lower_identity_holds : act_gelu_tanh_lower_identity :=
+  ActLower.gauss_pair_sq ActLower.measurable_geluTanh (fun z => (ActLower.geluTanh_pair z).1)
+    (fun z => (ActLower.geluTanh_pair z).2)
 
-theorem act_gelu_tanh_lower_scaling_holds : act_gelu_tanh_lower_scaling := by
-  intro N ξ _
-  rw [one_mul]
-  have h := act_gelu_tanh_lower_identity_holds ((N ^ ξ) ^ 2).toNNReal
-  rwa [Real.coe_toNNReal _ (sq_nonneg _)] at h
+theorem act_gelu_tanh_lower_scaling_holds : act_gelu_tanh_lower_scaling := fun _ _ _ =>
+  ActLower.quad_scaling 1 zero_le_one le_rfl le_rfl (by norm_num) act_gelu_tanh_lower_identity_holds.1
+    act_gelu_tanh_lower_identity_holds.2 (.inl rfl)
 
-theorem act_hardswish_lower_identity_holds : act_hardswish_lower_identity := fun v => by
-  obtain ⟨h1, h2⟩ := ActLower.gauss_pair_sq measurable_hardswish (fun z => (ActLower.hardswish_pair z).1)
-    (fun z => (ActLower.hardswish_pair z).2) v
-  constructor <;> linarith
+theorem act_hardswish_lower_identity_holds : act_hardswish_lower_identity :=
+  ActLower.gauss_pair_sq measurable_hardswish (fun z => (ActLower.hardswish_pair z).1)
+    (fun z => (ActLower.hardswish_pair z).2)
 
-theorem act_hardswish_lower_scaling_holds : act_hardswish_lower_scaling := by
-  intro N ξ _
-  rw [one_mul]
-  have h := act_hardswish_lower_identity_holds ((N ^ ξ) ^ 2).toNNReal
-  rwa [Real.coe_toNNReal _ (sq_nonneg _)] at h
+theorem act_hardswish_lower_scaling_holds : act_hardswish_lower_scaling := fun _ _ _ =>
+  ActLower.quad_scaling 1 zero_le_one le_rfl le_rfl (by norm_num) act_hardswish_lower_identity_holds.1
+    act_hardswish_lower_identity_holds.2 (.inl rfl)
 
-theorem act_sin_lower_identity_holds : act_sin_lower_identity := ActLower.gauss_sin_sq
+theorem act_sin_lower_identity_holds : act_sin_lower_identity :=
+  ⟨ActLower.gauss_sin_quad, fun v => (ActLower.gauss_sq_le Real.measurable_sin ActLower.sin_sq_le v).2⟩
 
-theorem act_sin_lower_scaling_holds : act_sin_lower_scaling := by
-  intro N ξ hN hξ
-  have hw0 : (0 : ℝ) ≤ (N ^ ξ) ^ 2 := sq_nonneg _
-  have hw1 := ActLower.rpow_sq_le_one hN hξ
-  rw [one_mul, act_sin_lower_identity_holds, Real.coe_toNNReal _ hw0]
-  set w := (N ^ ξ) ^ 2
-  have h1 : Real.exp (-2 * w) ≤ Real.exp (-w) := Real.exp_le_exp.mpr (by linarith)
-  have h2 := ActLower.exp_neg_le_quad hw0
-  have h3 := Real.add_one_le_exp (-2 * w)
-  constructor <;> nlinarith [mul_le_mul_of_nonneg_left hw1 hw0]
+theorem act_sin_lower_scaling_holds : act_sin_lower_scaling := fun _ _ hN hξ =>
+  ActLower.quad_scaling (1 / 2) (by norm_num) (by norm_num) zero_le_one (by norm_num) act_sin_lower_identity_holds.1
+    act_sin_lower_identity_holds.2 (.inr ⟨hN, hξ⟩)
 
 /-! ### act_abs_mean -/
 
