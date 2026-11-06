@@ -255,8 +255,8 @@ def test_capture_recorder_observes_executed_route_selection(selection):
     configuration = None if selection == "bias" else AuxFreeBias(2, step=0.25)
     if configuration is not None:
         configuration.bias.copy_(torch.tensor([-10.0, 10.0]))
-    recorder = _CaptureRecorder(_RoutedCaptureModule(configuration), {})
     shared = torch.tensor([[1.0, 10.0], [2.0, 20.0], [3.0, 30.0]])
+    recorder = _CaptureRecorder(_RoutedCaptureModule(configuration), (shared,), {})
     recorder.run(shared)
     route_node = next(node for node in recorder.module.graph.nodes if node.target is route)
     selected = recorder.selections[route_node.name]
@@ -272,8 +272,8 @@ def test_capture_recorder_records_selection_from_state_updating_loss_forward():
     configuration = AuxFreeBias(2, step=1.0)
     module = _RoutedCaptureModule(configuration)
     module.train()
-    recorder = _CaptureRecorder(module, {})
     shared = torch.tensor([[1.0, 10.0], [2.0, 20.0]])
+    recorder = _CaptureRecorder(module, (shared,), {})
     output = recorder.run(shared)
     loss = output.square().sum()
     route_node = next(node for node in recorder.module.graph.nodes if node.target is route)
@@ -285,7 +285,7 @@ def test_capture_recorder_records_selection_from_state_updating_loss_forward():
     assert configuration.selection(torch.zeros(2, 2), 1, None).eq(1).all()
 
     module.eval()
-    probe = _CaptureRecorder(module, {})
+    probe = _CaptureRecorder(module, (shared,), {})
     probe.run(shared)
     torch.testing.assert_close(configuration.bias, torch.tensor([-1.0, 1.0]))
 
