@@ -102,7 +102,8 @@ ACT_RELU6_LOWER = Claim(
     used_by="ATTAINS (act forward, relu6: the [x] term of `act_bounded_forward` is attained for x <= 0)",
     statement=("relu6 as executed (`Ops.relu6` = min(max(z, 0), 6)). Gaussian z ~ N(0, v), every v >= 0: "
                "(v - v^2/12)/2 <= E[relu6(z)^2] <= v/2, from the symmetry of the law: relu6(z)^2 + relu6(-z)^2 = "
-               "min(|z|, 6)^2, which lies between z^2 - z^4/36 and z^2, and E[z^4] = 3 v^2. Exponent reading: for an "
+               "min(|z|, 6)^2, which lies between z^2 - z^4/36 and z^2, and E[z^4] = 3 v^2 (the lower bound is "
+               "vacuous for v >= 12, where relu6 saturates). Exponent reading: for an "
                "input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) the output's mean "
                "square is between (11/24) N^(2x) >= (1/4) N^(2x) and N^(2x)/2: the rule's [x] is attained with "
                "constant 1/4. For x > 0 relu6 saturates at 6, which the requirement excludes."),
@@ -367,8 +368,8 @@ ACT_KERNEL_POS = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (ACT_TANH_LOWER, ACT_SILU_LOWER, ACT_RELU6_LOWER, ACT_HARDSWISH_LOWER,
-                             ACT_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_ABS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
-                             ACT_KERNEL_POS)
+                             ACT_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_ABS_MEAN,
+                             ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS, ACT_KERNEL_POS)
 
 # further Lean theorems whose axioms the tests check: the closed-form brackets, the moment-only lower bounds, the
 # enclosure soundness in the form a coefficient-checker atom needs, and the independence factorisation

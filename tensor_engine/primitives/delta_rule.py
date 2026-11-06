@@ -317,14 +317,19 @@ class DeltaRule(Primitive):
     claims = rule_set.claims()
 
     def issues(self, op):
-        memory = op.attrs["memory"]
-        if "decay" not in op.attrs["slots"] or memory.le(ONE):
+        if "decay" not in op.attrs["slots"]:
             return ()
-        gate = op.inputs[op.attrs["slots"].index("decay")]
-        certificate = _contraction_certificate(gate)
+        memory = op.attrs["memory"]
+        certificate = _contraction_certificate(op.inputs[op.attrs["slots"].index("decay")])
+        if certificate is not None and memory.le(ONE):
+            return ()
         if certificate is not None and certificate.execution_dtype == "float32":
             return (f"{op.output.name}: delta_rule declares growing memory {memory} next to a decay gate "
                     f"whose primitive rule establishes the float32 contraction gap {certificate.gap:g}",)
+        if memory.le(ONE):
+            # an uncertified gate (a plain linear map: signed, unbounded) need not contract the state at all
+            return (f"{op.output.name}: delta_rule's fixed memory (EFFECTIVE_MEMORY) is unresolved: the decay "
+                    "gate's primitive rule does not establish a contraction gap",)
         return (f"{op.output.name}: delta_rule growing memory {memory} is unresolved: the decay gate's "
                 "primitive rule does not establish a contraction gap",)
 

@@ -48,25 +48,22 @@ lemma measurable_relu6 : Measurable (relu6 : ℝ → ℝ) := by
   simp only [funext relu6_real]
   exact (measurable_id.max measurable_const).min measurable_const
 
-lemma integrable_pow_four_gauss (v : NNReal) : Integrable (fun z : ℝ => z ^ 4) (gaussianReal 0 v) := by
-  have h4 : MemLp id ((4 : ℕ) : ENNReal) (gaussianReal 0 v) := by
-    simpa using memLp_id_gaussianReal (μ := 0) (v := v) 4
-  have hi := h4.integrable_norm_pow (by norm_num)
-  refine hi.congr (Filter.Eventually.of_forall fun z => ?_)
-  simp only [id, Real.norm_eq_abs]
-  rw [show (4 : ℕ) = 2 * 2 from rfl, pow_mul, sq_abs, ← pow_mul]
+lemma integrable_pow_four_gauss (v : NNReal) : Integrable (fun z : ℝ => z ^ 4) (gaussianReal 0 v) :=
+  (Limits.integrable_abs_pow_gaussian 4 v).congr (Filter.Eventually.of_forall fun z => Even.pow_abs ⟨2, rfl⟩ z)
+
+/-- φ(z)² is integrable under N(0, v) when φ² ≤ z². -/
+lemma integrable_sq_of_sq_le (v : NNReal) {f : ℝ → ℝ} (hf : Measurable f) (hle : ∀ z, (f z) ^ 2 ≤ z ^ 2) :
+    Integrable (fun z => (f z) ^ 2) (gaussianReal 0 v) :=
+  (integrable_sq_gauss v).mono' (hf.pow_const 2).aestronglyMeasurable
+    (Filter.Eventually.of_forall fun z => by rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]; exact hle z)
 
 /-- (v − v²/12)/2 ≤ E relu6(z)² ≤ v/2 for z ~ N(0, v). -/
 theorem gauss_relu6_sq (v : NNReal) :
     ((v : ℝ) - (v : ℝ) ^ 2 / 12) / 2 ≤ ∫ z, (relu6 z) ^ 2 ∂(gaussianReal 0 v) ∧
       ∫ z, (relu6 z) ^ 2 ∂(gaussianReal 0 v) ≤ (v : ℝ) / 2 := by
   have hmeas : Measurable fun z : ℝ => (relu6 z) ^ 2 := measurable_relu6.pow_const 2
-  have dom : ∀ f : ℝ → ℝ, Measurable f → (∀ z, (f z) ^ 2 ≤ z ^ 2) →
-      Integrable (fun z => (f z) ^ 2) (gaussianReal 0 v) := fun f hf hle =>
-    (integrable_sq_gauss v).mono' (hf.pow_const 2).aestronglyMeasurable
-      (Filter.Eventually.of_forall fun z => by rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]; exact hle z)
-  have hI := dom relu6 measurable_relu6 relu6_sq_le
-  have hneg := dom (fun z => relu6 (-z)) (measurable_relu6.comp measurable_neg)
+  have hI := integrable_sq_of_sq_le v measurable_relu6 relu6_sq_le
+  have hneg := integrable_sq_of_sq_le v (f := fun z => relu6 (-z)) (measurable_relu6.comp measurable_neg)
     fun z => by have := relu6_sq_le (-z); rwa [neg_sq] at this
   have hs := integral_symmetrize v (fun z => (relu6 z) ^ 2) hmeas hI
   have hsum := hI.add hneg
@@ -123,12 +120,8 @@ theorem gauss_hardswish_sq (v : NNReal) :
     (v : ℝ) / 4 ≤ ∫ z, (z * hardSigmoid z) ^ 2 ∂(gaussianReal 0 v) ∧
       ∫ z, (z * hardSigmoid z) ^ 2 ∂(gaussianReal 0 v) ≤ (v : ℝ) / 2 := by
   have hmeas : Measurable fun z : ℝ => (z * hardSigmoid z) ^ 2 := measurable_hardswish.pow_const 2
-  have dom : ∀ f : ℝ → ℝ, Measurable f → (∀ z, (f z) ^ 2 ≤ z ^ 2) →
-      Integrable (fun z => (f z) ^ 2) (gaussianReal 0 v) := fun f hf hle =>
-    (integrable_sq_gauss v).mono' (hf.pow_const 2).aestronglyMeasurable
-      (Filter.Eventually.of_forall fun z => by rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]; exact hle z)
-  have hI := dom _ measurable_hardswish hardswish_sq_le
-  have hneg := dom (fun z => -z * hardSigmoid (-z)) (measurable_hardswish.comp measurable_neg)
+  have hI := integrable_sq_of_sq_le v measurable_hardswish hardswish_sq_le
+  have hneg := integrable_sq_of_sq_le v (f := fun z => -z * hardSigmoid (-z)) (measurable_hardswish.comp measurable_neg)
     fun z => by have := hardswish_sq_le (-z); rwa [neg_sq] at this
   have hs := integral_symmetrize v (fun z => (z * hardSigmoid z) ^ 2) hmeas hI
   have hsum := hI.add hneg

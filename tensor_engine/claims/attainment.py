@@ -196,10 +196,12 @@ class InitStructure:
         return self._met[op]
 
     def readings(self) -> tuple:
-        """What attained structural entries rest on (`positivity.READINGS`): stated where some op meets all of an
-        entry's conditions."""
-        return tuple(reading for key, reading in READINGS.items()
-                     if any(o.kind == key[0] and set(STRUCTURAL[key]) <= self.met(o) for o in self.graph.ops))
+        """What attained entries rest on (`positivity.READINGS`): stated where some op of the entry's kind and
+        activation meets all of its structural conditions."""
+        return tuple(dict.fromkeys(
+            reading for key, reading in READINGS.items()
+            if any(o.kind == key[0] and _role_symbols(key[4])[0] in ("", primitives.of(o).variant(o))
+                   and set(STRUCTURAL.get(key, {})) <= self.met(o) for o in self.graph.ops)))
 
 
 def forward_upper_only(op: Op, term: Affine, role_term: Affine,
