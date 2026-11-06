@@ -492,7 +492,8 @@ class _LPContext(_Channels):
         self.used_known = False        # the rule being built read the previous solve's scales (`sound`)
         self.frozen = False            # rows being added come from such rules
         self.bounded: set[str] = set()     # tensors whose forward scale may rest on an unattained claim
-        self.divided: set[str] = set()     # tensors a rule reads negatively (divides by)
+        self.reaches = True                # the op being built reaches the loss (a dead op's parameters are not derived)
+        self.divided: set[str] = set()     # tensors a loss-reaching rule reads negatively (divides by)
         # forward scales read negatively without an exact affine form: held at one of their terms (`_build`), so the
         # read is exact, not the previous solve's
         self.held: dict[Var, None] = {}
@@ -550,7 +551,8 @@ class _LPContext(_Channels):
         known = {v: self.known.get(v.owner, ONE) for v in negative if v not in exact and v not in held}
         self.used_known = self.used_known or bool(known)
         self.known_reads.update(dict.fromkeys(known))
-        self.divided |= {v.owner for v in negative if v.kind == "F"}
+        if self.reaches:
+            self.divided |= {v.owner for v in negative if v.kind == "F"}
         return _substitute(expr, {**exact, **known})
 
     def saturate(self, op: Op, x, cap):
@@ -948,11 +950,14 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     for flow in flows:
         ctx.deviations.update({(t, flow.axis): trained[t] for t in copies.inputs(graph, flow)})
 
+    reaching = {id(op) for op in upstream_ops([*graph.loss_inputs, *graph.return_inputs])}
     for op in graph.ops:
         out = op.output
         name = op.param.name if op.param else None
-        ctx.divided.update(op.inputs[read.input_index].name for read in primitives.of(op).regime_reads(op)
-                           if read.divisor and read.input_index is not None)
+        ctx.reaches = id(op) in reaching
+        if ctx.reaches:
+            ctx.divided.update(op.inputs[read.input_index].name for read in primitives.of(op).regime_reads(op)
+                               if read.divisor and read.input_index is not None)
         xs = [fwd[t] for t in op.inputs]
         ctx.operands, ctx.reads, ctx.parameter = op.inputs, [], name
         with claims_used() as used, claim_terms_used() as term_reads:      # reset however the op's rules end

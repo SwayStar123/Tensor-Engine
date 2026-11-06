@@ -11,7 +11,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, MUON, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
+from tensor_engine import ADAM, MUON, Graph, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine.assumptions import ExactRank
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
@@ -1950,6 +1950,50 @@ def test_detached_parameter_use_does_not_reach_the_designated_loss():
     derivation = derive(traced.graph)
     assert "parameter gain does not affect the loss" in derivation.issues
     assert "gain" not in derivation.params
+
+
+def _live_rules_unchanged_by_dead_branch(live, reference, dead):
+    assert {f"parameter {name} does not affect the loss" for name in dead} <= set(live.issues)
+    assert set(live.params) == set(reference.params)
+    assert not dead & set(live.params)
+    for name, result in reference.params.items():
+        assert (live.params[name].sigma, live.params[name].mu, live.params[name].grad) == (
+            result.sigma, result.mu, result.grad)
+
+
+def test_dead_graph_branch_ending_in_a_norm_leaves_the_live_rules_unchanged():
+    def build(dead):
+        g = Graph()
+        d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+        x = g.input("x", d_in, encoding="dense")
+        if dead:
+            g.norm(g.linear(x, n, "W_dead"), "ln_dead")
+        g.loss(g.linear(g.linear(x, n, "W_in"), d_out, "W_out"))
+        return derive(g)
+
+    _live_rules_unchanged_by_dead_branch(build(True), build(False), {"W_dead", "ln_dead"})
+
+
+def test_dead_traced_head_ending_in_a_norm_leaves_the_live_rules_unchanged():
+    class Head(nn.Module):
+        def __init__(self, width, dead):
+            super().__init__()
+            self.fc = nn.Linear(8, width, bias=False)
+            self.out = nn.Linear(width, 3, bias=False)
+            self.aux = nn.Linear(8, width, bias=False)
+            self.norm = nn.LayerNorm(width)
+            self.dead = dead
+
+        def forward(self, x):
+            if self.dead:
+                self.norm(self.aux(x))
+            return self.out(self.fc(x))
+
+    def derived(dead):
+        return derive(trace(lambda width: Head(width, dead), lambda m: (torch.randn(2, 8),), (16, 32),
+                            {"x": "BF"}).graph)
+
+    _live_rules_unchanged_by_dead_branch(derived(True), derived(False), {"aux.weight", "norm.weight"})
 
 
 def test_graph_model_executes_parameter_map_chains_after_perturbation():
