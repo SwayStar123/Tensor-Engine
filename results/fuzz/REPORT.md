@@ -8,7 +8,6 @@ The fuzzer lives in `experiments/fuzz/`, one concept per module:
 | `shrink` | ddmin, for recipes and chains |
 | `gate` | the calibrated slope gate |
 | `mutants` | planted rule errors |
-| `tp_check` | the TP-limit adapter |
 | `run` | the architecture sweep driver |
 | `chains` | random optimizer chains |
 | `quadratic` | the frozen-quadratic setting |
@@ -16,6 +15,8 @@ The fuzzer lives in `experiments/fuzz/`, one concept per module:
 | `closed_form` | exact heavy-ball references |
 | `calibration` | bands and held-out rates |
 | `optim` | the optimizer sweep and CLI |
+
+Its TP-limit comparison is the library's `limit_reference` (`tensor_engine.tp.reference`).
 
 It validates and is never an input: nothing here feeds an engine constant or exponent. Engine bugs are listed, not
 fixed. The one fix here is to validation code: `validate.measure` / `measure_first_step` redrew dropout masks after

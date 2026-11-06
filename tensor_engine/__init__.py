@@ -40,6 +40,7 @@ _EXPORTS = {
     "linting": ("lint",),
     "findings": ("Finding",),
     "precision.lint": ("Precision",),
+    "tp.reference": ("OutOfReach", "Reference", "derive_in_limit_regime", "limit_reference"),
 }
 _MODULES = ("codegen", "validate", "lipschitz", "lipschitz_growth", "min_width")  # public as whole modules
 # public name -> (module, attribute); attribute None means the module itself
