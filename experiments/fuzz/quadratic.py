@@ -23,6 +23,7 @@ BASE_EPS = 1e-8            # far below the noise's root second moment (1 / sqrt(
 ACTIVE_EPS = 1.0           # the base eps whose optimum is searched: the base point's root second moment
 GRAPH = mlp(depth=0, zero_bias=False)   # one matrix W_out (out x in) and one vector b_out, both nonzero at init
 SKEWED_LAW = "skewed"
+BETAS = {"one_minus_beta1": (0,), "one_minus_beta2": (1,), "one_minus_betas": (0, 1)}  # quantity -> betas it scales
 
 
 @dataclass(frozen=True)
@@ -35,23 +36,44 @@ class Condition:
         return self.batch * self.steps
 
 
-PATHS = {"fixed_tokens": "batch", "fixed_batch": "steps", "fixed_steps": "batch"}     # path -> its log variable
+RAYS = {"fixed_tokens": (1, -1), "fixed_batch": (0, 1), "fixed_steps": (1, 0)}   # path -> (p, q) of `ray`
+
+
+def ray(kind: str) -> tuple[int, int]:
+    """A path's (p, q): batch x f^p and steps x f^q per factor f; a named `RAYS` path or "ray:p:q"."""
+    if kind in RAYS:
+        return RAYS[kind]
+    name, *exponents = kind.split(":")
+    if name != "ray" or len(exponents) != 2:
+        raise ValueError(f"unknown path {kind!r}")
+    p, q = int(exponents[0]), int(exponents[1])
+    if p + q == 0:
+        raise ValueError(f"path {kind!r} has p + q = 0: no ray moves along it (use fixed_tokens for B up, K down)")
+    return p, q
+
+
+def variable(kind: str) -> str:
+    """The path's log variable: tokens where they move along it, else batch."""
+    return "tokens" if sum(ray(kind)) else "batch"
+
+
+def _times(value: int, factor: int, power: int) -> int:
+    if power >= 0:
+        return value * factor ** power
+    if value % factor ** -power:
+        raise ValueError(f"{value} is not divisible by {factor}^{-power}")
+    return value // factor ** -power
 
 
 def path(kind: str, base: Condition, factors=(1, 2, 4)) -> tuple[Condition, ...]:
-    if kind == "fixed_tokens":
-        return tuple(Condition(base.batch * f, base.steps // f) for f in factors)
-    if kind == "fixed_batch":
-        return tuple(Condition(base.batch, base.steps * f) for f in factors)
-    if kind == "fixed_steps":
-        return tuple(Condition(base.batch * f, base.steps) for f in factors)
-    raise ValueError(f"unknown path {kind!r}")
+    p, q = ray(kind)
+    return tuple(Condition(_times(base.batch, f, p), _times(base.steps, f, q)) for f in factors)
 
 
 def path_exponent(mono: Mono, kind: str) -> Fraction:
-    """d log (rendered quantity) / d log (the path's variable)."""
-    return {"fixed_tokens": mono.get("batch"), "fixed_batch": mono.get("tokens"),
-            "fixed_steps": mono.get("batch") + mono.get("tokens")}[kind]
+    """d log (rendered quantity) / d log (the path's `variable`)."""
+    p, q = ray(kind)
+    return (p * mono.get("batch") + (p + q) * mono.get("tokens")) / (p + q or p)
 
 
 @dataclass(frozen=True)
@@ -82,13 +104,23 @@ class Quadratic:
         force = self._profile().reshape(-1, *[1] * (len(self.shape) - 1)) * self._unit_offset()
         return self.ratio / float(force.square().mean().sqrt())
 
+    @property
+    def curvature_scaling(self) -> Mono:
+        """H's monomial in D / D_base."""
+        return Mono.of(tokens="-1/2") if self.scaling == "force" else Mono()
+
+    @property
+    def offset_scaling(self) -> Mono:
+        """x0 - x*'s monomial in D / D_base."""
+        return Mono.of(tokens="-1/2") if self.scaling == "offset" else Mono()
+
     def curvature(self, tokens_ratio: float) -> torch.Tensor:
         """H's diagonal at D / D_base = ``tokens_ratio``, shaped to broadcast over a stack of parameters."""
-        h = self._h0() * self._profile() * (tokens_ratio ** -0.5 if self.scaling == "force" else 1.0)
+        h = self._h0() * self._profile() * self.curvature_scaling.value({"tokens": tokens_ratio})
         return h.reshape(-1, *[1] * (len(self.shape) - 1))
 
     def offset(self, tokens_ratio: float) -> torch.Tensor:
-        return self._unit_offset() * (tokens_ratio ** -0.5 if self.scaling == "offset" else 1.0)
+        return self._unit_offset() * self.offset_scaling.value({"tokens": tokens_ratio})
 
     def noise(self, generator: torch.Generator, seeds: int, batch: int) -> torch.Tensor:
         """One step's gradient noise for ``seeds`` stacked parameters: the mean of ``batch`` unit samples."""
@@ -101,7 +133,7 @@ class Quadratic:
         """The TrainingScale this quadratic realises over ``conditions``. The engine reads A/sigma where every axis is 1
         (`TrainingScale._dominant`), so ranges are absolute B, D and the ratio is extrapolated there along A's
         monomial; ``base_relative``: the reading the docs leave open (ranges over the base, the base point's ratio)."""
-        mean = Mono() if self.scaling == "fixed" else Mono.of(tokens="-1/2")
+        mean = self.curvature_scaling + self.offset_scaling        # the mean gradient H (x - x*)
         unit = base if base_relative else Condition(1, 1)
         def point(c):
             return {"batch": c.batch / unit.batch, "tokens": c.tokens / unit.tokens}
@@ -136,7 +168,7 @@ def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition,
            mutant: dict[str, Mono] | None = None, base_betas: tuple[float, float] | None = None,
            base_eps: float = BASE_EPS) -> Rendered:
     """The engine's group for the quadratic's parameter at ``condition``; ``mutant``: a planted extra exponent per
-    rendered quantity ("lr", "eps", "one_minus_beta1", "one_minus_beta2")."""
+    rendered quantity ("lr", "eps" or one of `BETAS`)."""
     d = derive_for(GRAPH, chain)
     rules = parameterize(d, chain, training=training)
     name = "b_out" if quad.vector else "W_out"
@@ -158,16 +190,26 @@ def _scaled(group: dict, quantity: str, factor: float) -> dict:
         if quantity not in group:
             raise ValueError(f"group has no {quantity} to scale")
         return {**group, quantity: group[quantity] * factor}
-    index = {"one_minus_beta1": 0, "one_minus_beta2": 1}[quantity]
     betas = list(group["betas"])
-    betas[index] = 1 - (1 - betas[index]) * factor
+    for index in BETAS[quantity]:
+        betas[index] = 1 - (1 - betas[index]) * factor
     return {**group, "betas": tuple(betas)}
+
+
+def rule_value(rule, quantity: str):
+    """A rendered quantity's rule; a quantity scaling several betas (`BETAS`) only where they follow one rule."""
+    if quantity not in BETAS:
+        return getattr(rule, quantity)
+    values = [getattr(rule, f"one_minus_beta{i + 1}") for i in BETAS[quantity]]
+    if any(v != values[0] for v in values):
+        raise ValueError(f"{quantity}: the betas follow different clocks {tuple(map(str, values))}")
+    return values[0]
 
 
 def exponent_along(rendered: Rendered, quantity: str, kind: str,
                mutant: dict[str, Mono] | None) -> tuple[Fraction | None, str | None]:
     """The engine's exponent of ``quantity`` along the path (plus the mutant's), or why there is none."""
-    value = getattr(rendered.rule, quantity)
+    value = rule_value(rendered.rule, quantity)
     if rendered.undetermined is not None:
         return None, rendered.undetermined
     if not isinstance(value, Mono):

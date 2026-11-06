@@ -2,7 +2,8 @@
    stage; the statements' notation is its `CONVENTIONS`). Do not edit: change the source and regenerate
    (`tests/test_absint_obligations.py` checks freshness). -/
 import TensorEngine.AbsInt.Pre.StepAligned
-import TensorEngine.AbsInt.Pre.StepShape
+import TensorEngine.AbsInt.Pre.StepProduct
+import TensorEngine.AbsInt.Pre.StepShapeMore
 import TensorEngine.AbsInt.Step
 
 namespace TensorEngine.AbsInt
@@ -57,17 +58,191 @@ def obl_linear_step_outer : Prop :=
     lo_x, hi_x, N0_x); a use not under a route (support_over absent; a routed use's shared / local split is open);
     the node's order and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (the node's own draw, as
     in linear_fresh_gaussian, constants C) at init and W0 + U at step t. Independence model: U's rows L²-
-    orthogonal of second moment u², independent of x0 (a gradient update correlates with x0; this models only an
-    update independent of the input it acts on). Precondition, not derived from the update declaration (whose
-    moment bound is not used): beyond CΔ.N0, fan-in in [a, b] N^f, u² ∈ [sLo, sHi] N^(2μ) with μ the node's update
-    exponent, kf² ∈ [kLo, kHi] N^(2κ); the rule's update gain g (from the declared structure) has f ≤ 2g.
-    Conclusion: The change kf U x0 has E ms = kf² u² n_in E ms(x0) exactly (exponent μ + f/2 + κ + ξ); the rule's
-    shared channel μ + g + κ + ξ bounds it from above: hi = b sHi kHi hi_x beyond max(N0_x, CΔ.N0), loose by N^(g
-    − f/2) in scale when 2g > f. Two-sided (lo = a sLo kLo lo_x) only for the independent structure (2g = f).
-    Needs: update_law: the update's law or dependence on the tensor it acts on (independence, its structure, an
-    operator norm) beyond its declared moments (`UpdateDecl`). -/
+    orthogonal of second moment u², independent of x0 at every N ≥ 1 (a gradient update correlates with x0; this
+    models only an update independent of the input it acts on). Precondition, not derived from the update
+    declaration (whose moment bound is not used): beyond CΔ.N0, fan-in in [a, b] N^f, u² ∈ [sLo, sHi] N^(2μ) with
+    μ the node's update exponent, kf² ∈ [kLo, kHi] N^(2κ); the rule's update gain g (from the declared structure)
+    has f ≤ 2g. Conclusion: The change kf U x0 has E ms = kf² u² n_in E ms(x0) exactly (exponent μ + f/2 + κ + ξ);
+    the rule's shared channel μ + g + κ + ξ bounds it from above: hi = b sHi kHi hi_x beyond max(N0_x, CΔ.N0),
+    loose by N^(g − f/2) in scale when 2g > f. Two-sided (lo = a sLo kLo lo_x) only for the independent structure
+    (2g = f). Needs: update_law: the update's law or dependence on the tensor it acts on (independence, its
+    structure, an operator norm) beyond its declared moments (`UpdateDecl`). -/
 def obl_linear_step_unchanged_input : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C CΔ : Pre.LinearConsts) (two : Bool),
     StepKindSound (Ω := Ω) "linear" (Pre.linearStepUpdate C CΔ two)
+
+/-- `expand_step`: Hypotheses: One input with a step certificate (init certificate; change of order k with channel
+    exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k. At init: One input, no pretrained part;
+    executed as Ops.expandCopies, K N ≥ 1 copies of every entry, laid out by a bijection of the output onto
+    feature × copy (any layout: repeat_interleave or a broadcast); any law. The same copies at step t. Conclusion:
+    Channels the input's (EXPAND_FORWARD of the change); E dmom_k exactly the input's (the copies): (hi_Δ, lo_Δ
+    when two-sided, N0_Δ). Init: Exponent ξ (EXPAND_FORWARD), exact: the input's certificate (ms and entry fourth
+    moment kept pointwise, the entries input entries: moment facts and deps kept, the row layout dropped). Local. -/
+def obl_expand_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω],
+    StepKindSound (Ω := Ω) "expand" Pre.expandStep
+
+/-- `keymask_step`: Hypotheses: One input with a step certificate (init certificate; change of order k with
+    channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k. At init: No keymask op on reals:
+    the torch keymask fills the masked scores with −inf, which no real tensor holds, and the softmax after it
+    reads only the visible ones, so the node's tensor is its visible scores: Ops.reindex of the input by an
+    injection σ N of the od N visible entries into the d N scores, a fixed set (window and block modes; top-k,
+    chosen by a selector draw, is not covered). One input, no pretrained part; beyond N ≥ 1, od > 0 and d ≤ a od;
+    any law. The same visible set at step t; the change's entries measurable. Conclusion: Upper only: E
+    dmom_k(Δout) ≤ (d/od) E dmom_k(Δ) ≤ a E dmom_k(Δ) (the visible entries' sum is at most the whole's): (a hi_Δ,
+    N0_Δ) at the input's channels (KEYMASK_RESTRICTION of the change). No lower constant: a change on the masked
+    entries leaves the visible ones unchanged (scores (0, 1), visible {0}: Δout = 0). Init: Exponent ξ
+    (KEYMASK_RESTRICTION), upper only: every even power's average over the visible entries is at most d/od ≤ a
+    times the input's, pointwise: (a hi_x, N0_x). Law: m4 = a M (M the input's m4), the input's gmix (its entries
+    are input entries); deps the input's. Local. -/
+def obl_keymask_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (a : ℝ),
+    StepKindSound (Ω := Ω) "keymask" (Pre.keymaskStep a)
+
+/-- `rope_step`: Hypotheses: One input with a step certificate (init certificate; change of order k with channel
+    exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k, k ≥ 2. At init: One input of the output's
+    size, no pretrained part; its entries the P N rows of h N + h N features (a bijection onto row × feature), row
+    p rotated by Ops.rope (base N) at its position t N p (rotate-half, default frequencies); any law. The same
+    positions at step t; the change's entries measurable. Conclusion: Δout = rope(Δ) rowwise (linear); each pair
+    keeps its squared norm and |a'|^k + |b'|^k ≤ (a² + b²)^(k/2) ≤ 2^(k/2−1)(|a|^k + |b|^k), both ways, so E
+    dmom_k(Δout) ∈ [2^(1−k/2), 2^(k/2−1)] E dmom_k(Δ): (2^(k/2−1) hi_Δ, 2^(1−k/2) lo_Δ when two-sided, N0_Δ) at
+    the input's channels (ROPE_ROTATION of the change); exact at k = 2. Init: Exponent ξ (ROPE_ROTATION), exact
+    per row: rotating each feature pair keeps every row's Σ x², so ms(y) = ms(x) pointwise: (lo_x, hi_x, N0_x).
+    Law: m4 = 2 M, M the input's effective m4 (u⁴ + w⁴ ≤ (a² + b²)² ≤ 2(a⁴ + b⁴)); no gmix. Deps the input's.
+    Local. -/
+def obl_rope_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω],
+    StepKindSound (Ω := Ω) "rope" Pre.ropeStep
+
+/-- `spatial_transform_step`: Hypotheses: One input with a step certificate (init certificate; change of order k
+    with channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k. At init: Constant padding
+    and integer-factor nearest upsampling, no cropping: one input, no pretrained part; executed as Ops.reindex by
+    σ N of the input with the pad constant c appended (Ops.concat2), every input entry read K N times; beyond N ≥
+    1 the output nonempty and the copies a fraction q = K d / od ∈ [1 − πhi, 1 − πlo] of it (0 ≤ πlo ≤ πhi < 1);
+    the rule's insertsConstant flag set only when c ≠ 0 and πlo > 0, unset only when c = 0 or πhi = 0; the law a
+    probability measure; any input law. The same pad constant at step t. Conclusion: The pad entries do not
+    change: exactly E dmom_k(Δout) = q E dmom_k(Δ), q = K d / od ∈ [1 − πhi, 1]: (hi_Δ, (1 − πhi) lo_Δ when two-
+    sided, N0_Δ) at the input's channels (change 0). Init: E avg_k = q E avg_k(x) + (1 − q) c^k exactly. Exponent
+    ξ, max(ξ, 0) when a constant is inserted: hi = hi_x + πhi c²; lo = (1 − πhi) lo_x when no constant is inserted
+    or ξ ≥ 0 componentwise, πlo c² when one is and ξ ≤ 0 componentwise, else none; N0_x. Law: m4 = M + πhi c⁴, M
+    the input's effective m4; deps the input's. Local. -/
+def obl_spatial_transform_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (πlo πhi c : ℝ),
+    StepKindSound (Ω := Ω) "spatial_transform" (Pre.spatialStep πlo πhi c)
+
+/-- `zero_step`: Hypotheses: One input with a step certificate (init certificate; change of order k with channel
+    exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k. At init: One input; executed as the zero
+    tensor. The zero tensor at step t. Conclusion: The rule gives no channel; Δout ≡ 0, so E dmom_k(Δout) = 0:
+    constants (0, none, 0). Init: Exponent the rule's (input 0); q ≡ 0: upper only, hi = 0 at every N ≥ 1 (N0 =
+    0). Law: m4 = 0; deps the input's. Local. -/
+def obl_zero_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω],
+    StepKindSound (Ω := Ω) "zero" Pre.zeroStep
+
+/-- `concat_step`: Hypotheses: Parts with step certificates (a changed one of the node's order k), any number. At
+    init, with the parts: Any law; parts ps (the engine's input sizes s_i, the dominant one tot) of sizes d_i ∈
+    [c_i, C_i] N^(s_i) (c_i > 0), the output's d ∈ [ct, Ct] N^tot (ct > 0) and nonempty beyond N0; Ops.concat2
+    nested over the parts, laid out by a bijection of the entries. The same concatenation at step t. UNKNOWN
+    (StepNode.orderGap = concatGap) at k ≠ 2 unless every input size is the dominant one: k = 4, a size-1 part
+    changed by 1 beside an unchanged size-N part gives E dmom_4 = 1/(N + 1) against the rule's N^(−2)
+    (concat_step_gap). Conclusion: Exactly E dmom_k(Δout) = Σ_i (d_i/d) E dmom_k(Δ_i); part i's share is within
+    [c_i/Ct, C_i/ct] N^(s_i − tot), and the rule (CONCAT_FORWARD of the changes) scales its channels by N^(k(s_i −
+    tot)/2), the same at k = 2 or s_i = tot. Upper Σ_i C_i max(hi_i, 0)/ct (each channel's max dominates every
+    part's term); when two-sided, lower c_i lo_i/Ct if part i is the only changed one (the output's channels are
+    its), none when two change; beyond the max of the inputs' thresholds and N0. Init: Exponent max_i (a_i + s_i/2
+    − tot/2) (CONCAT_FORWARD). Exact: E ms = Σ_i d_i E ms(x_i) / d; hi = Σ_i C_i hi_i / ct, lo the sum of c_i lo_i
+    / Ct over the parts whose term is componentwise ≥ every part's (`termsLo`), N0 = the max of the inputs' and
+    N0. Law (`concatLaw`, every part having the fact): entry fourth moment Σ_i C_i M_i / ct (M_i part i's, m4 or 3
+    max(T_i, 0) hi_i; exactly E ms4 = Σ_i d_i E ms4(x_i) / d) where each 4 a_i + s_i − tot ≤ 4 a_j + 2 s_j − 2 tot
+    for some j (≤ 4 times the output's exponent); Gaussian-mixture ratio max_i max(T_i, 0) where each a_i ≤ some
+    part's term (each entry is some part's). Deps the union. Local. -/
+def obl_concat_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (ps : List CatPart) (tot : Rules.Exp) (ct Ct N0 : ℝ),
+    StepKindSound (Ω := Ω) "concat" (Pre.concatStep ps tot ct Ct N0)
+
+/-- `gain_step`: Hypotheses: One input x with a step certificate (init ξ, N0_x; change channels e_c, hi_Δ, N0_Δ).
+    At init: Ops.gainMul by a deterministic gain w with every w_j² ∈ [cLo, cHi] N^(2σ) beyond N0 (cLo > 0, the
+    output nonempty), σ the parameter's declared scale; the input's size. At step t Ops.gainMul by w + U, the
+    update's msz entries broadcast over the input's P copies (entry i reads U at i mod msz). The node's order 2
+    and needs 4 (a changed input's change certificate of order 4); the parameter p of scales (σ, μ, μ)
+    (`solve._scales`: grown = μ); beyond N0 the update U of msz a.e.-measurable entries; its fourth moment
+    declared (E dmom_4(U) ≤ C4 N^(4μ)); the inputs' step entries a.e.-measurable; a probability law. M: an input's
+    init entry fourth moment (its certificate's effective m4; without one, or without C4, no change constants and
+    no certificate). Conclusion: Upper only, order 2, at the rule's channels (GAIN_DELTA routed by actingRoutes),
+    by Cauchy–Schwarz over the terms, the entries and the draw: E dmom_2 ≤ T Σ_terms √(E ms4 a) √(E ms4 b) over
+    the change's T terms a·b, whose scales (σ + e_c, μ + ξ shared, μ + e_c under grown + e_c) each lie in a
+    channel. n (n_a, n_b): the number of channels in which the input's change certificate is nonzero (≤ 4). The
+    change Δx w + x0 U + Δx U, T = 3, ms4(w) ≤ cHi² N^(4σ). hi = 3 (n √(cHi² hi_Δ) + √(C4 M) + n √(C4 hi_Δ))
+    beyond max(N0_x, N0_Δ, N0). Init: Exponent σ + ξ (GAIN_FORWARD): (σ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)).
+    Law: m4 = cHi² M_x (x's effective m4), gmix = cHi T_x; deps the input's. Local. -/
+def obl_gain_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ),
+    StepKindSound (Ω := Ω) "gain" (Pre.gainStep w cHi cLo N0)
+
+/-- `lerp_step`: Hypotheses: Two inputs a, b with step certificates. At init: A random init weight only (a
+    deterministic one: lerp_deterministic): w the node's own draw (`MeanZeroDraw` of its parameter p), fresh (p
+    absent from a's and b's deps), the sources independent; every entry's E w_j² ∈ [sLo, sHi] N^(2σ) beyond N0_C
+    (sLo > 0, the output nonempty); Ops.lerpMix (a + w (b − a)) of two inputs of the output's size. a, b
+    orthogonal (`Cert.orth`) when their deps are tracked and disjoint and one has a gmix. Executed as Ops.lerpMix
+    by the init weights W0 (of the output's size; beyond N0 a.e.-measurable, E ms4(W0) ≤ Cw N^(4σ)) at init and by
+    W0 + U at step t, U broadcast as in gain_step. The node's order 2 and needs 4 (a changed input's change
+    certificate of order 4); the parameter p of scales (σ, μ, μ) (`solve._scales`: grown = μ); beyond N0 the
+    update U of msz a.e.-measurable entries; its fourth moment declared (E dmom_4(U) ≤ C4 N^(4μ)); the inputs'
+    step entries a.e.-measurable; a probability law. M: an input's init entry fourth moment (its certificate's
+    effective m4; without one, or without C4, no change constants and no certificate). Conclusion: Upper only,
+    order 2, at the rule's channels (LERP_DELTA routed by actingRoutes), by Cauchy–Schwarz over the terms, the
+    entries and the draw: E dmom_2 ≤ T Σ_terms √(E ms4 a) √(E ms4 b) over the change's T terms a·b, whose scales
+    (e_c of a; σ + e_c; μ + a, μ + b shared; μ + e_c under grown + e_c) each lie in a channel. n (n_a, n_b): the
+    number of channels in which the input's change certificate is nonzero (≤ 4). The change Δa + W0 Δb − W0 Δa + U
+    b − U a + U Δb − U Δa (lerpMix = a + w (b − a)), T = 7. hi = 7 (n_a √hi_Δa + n_b √(Cw hi_Δb) + n_a √(Cw hi_Δa)
+    + √(C4 M_a) + √(C4 M_b) + n_b √(C4 hi_Δb) + n_a √(C4 hi_Δa)) beyond the max of the inputs' thresholds (init
+    and change) and N0. Init: Exponent max(a, σ + b, σ + a) (LERP_FORWARD). Orthogonal inputs: exact, E ms = E
+    ms(a) + avg_j E w_j² (E a_j² + E b_j²); hi = (1 + sHi) hi_a + sHi hi_b, lo the sum of the terms' lo (lo_a; sLo
+    lo_b; sLo lo_a) over those componentwise ≥ all three (`termsLo`). Otherwise upper only, three times that hi
+    (lerp² ≤ 3 (a² + w² b² + w² a²)). N0 = max(N0_a, N0_b, N0_C). No law; deps p and the inputs'. Local. -/
+def obl_lerp_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (C : DrawConsts) (Cw N0 : ℝ),
+    StepKindSound (Ω := Ω) "lerp" (Pre.lerpStep C Cw N0)
+
+/-- `lerp_det_step`: Hypotheses: Two inputs a, b with step certificates. At init: A deterministic weight w (a
+    function of N alone), every w_j² ≤ sHi N^(2σ) beyond N0 (sHi ≥ 0), σ the parameter's declared scale;
+    Ops.lerpMix (a + w (b − a)) of two inputs of the output's size, any law. At step t Ops.lerpMix by w + U, U
+    broadcast as in gain_step. The node's order 2 and needs 4 (a changed input's change certificate of order 4);
+    the parameter p of scales (σ, μ, μ) (`solve._scales`: grown = μ); beyond N0 the update U of msz
+    a.e.-measurable entries; its fourth moment declared (E dmom_4(U) ≤ C4 N^(4μ)); the inputs' step entries
+    a.e.-measurable; a probability law. M: an input's init entry fourth moment (its certificate's effective m4;
+    without one, or without C4, no change constants and no certificate). Conclusion: lerp_step's conclusion with
+    Cw = sHi² (ms4(w) ≤ sHi² N^(4σ)), N0 the init's. Init: Exponent max(a, σ + b, σ + a) (LERP_FORWARD). Upper
+    only (lerp² ≤ 3 (a² + w² b² + w² a²) pathwise): hi = 3 (hi_a + sHi hi_b + sHi hi_a), no lo, N0 = max(N0_a,
+    N0_b, N0). No law; deps p and the inputs'. Local. -/
+def obl_lerp_det_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (w : ℝ → ℕ → ℝ) (sHi N0 : ℝ),
+    StepKindSound (Ω := Ω) "lerp" (Pre.lerpDetStep w sHi N0)
+
+/-- `shortconv_step`: Hypotheses: One input x with a step certificate (init ξ, N0_x; change channels e_c, hi_Δ,
+    N0_Δ). At init: One input of sequences × positions × channels (a bijective layout), the output in its layout,
+    executed as Ops.shortConv on each sequence (primitives.shortconv.short_conv: the zero-padded short causal
+    convolution y_(b,t,c) = Σ_(j<K) w_(c,j) x_(b,t−j,c)); σ present: channel c's K taps functions of the node's
+    own draw p, L²-orthogonal of second moment s², the sources independent (`Sources`), p fresh (absent from the
+    input's deps); no pretrained part; the kernel size's exponent 0 on the ray (K fixed); beyond N0_C: 1 ≤ K ≤
+    C_K, s² ∈ [a, b] N^(2σ). Executed with the (Ch, K) taps read row-major from the flat init weights W0 (msz = Ch
+    K entries; beyond N0 a.e.-measurable, E ms4(W0) ≤ Cw N^(4σ)) at init and from W0 + U at step t; K ≤ C_K. The
+    node's order 2 and needs 4 (a changed input's change certificate of order 4); the parameter p of scales (σ, μ,
+    μ) (`solve._scales`: grown = μ); beyond N0 the update U of msz a.e.-measurable entries; its fourth moment
+    declared (E dmom_4(U) ≤ C4 N^(4μ)); the inputs' step entries a.e.-measurable; a probability law. M: an input's
+    init entry fourth moment (its certificate's effective m4; without one, or without C4, no change constants and
+    no certificate). Conclusion: Upper only, order 2, at the rule's channels (SHORTCONV_WINDOW routed by
+    actingRoutes), by Cauchy–Schwarz over the terms, the entries and the draw: E dmom_2 ≤ T Σ_terms √(E ms4 a) √(E
+    ms4 b) over the change's T terms a·b, whose scales (σ + e_c, μ + ξ shared, μ + e_c under grown + e_c) each lie
+    in a channel. n (n_a, n_b): the number of channels in which the input's change certificate is nonzero (≤ 4).
+    The change Σ_j (W0_j Δu_j + U_j u0_j + U_j Δu_j) (u_j tap j's zero-padded window, its ms4 at most the
+    input's), T = 3K, and Σ_j √(E ms4 W0_j) ≤ K √(E ms4 W0) over the taps. hi = 3 C_K² (n √(Cw hi_Δ) + √(C4 M) + n
+    √(C4 hi_Δ)) beyond max(N0_x, N0_Δ, N0). Init: Exponent σ + kernel/2 + ξ = σ + ξ (SHORTCONV_WINDOW's random-
+    taps term): E y_(b,t,c)² = s² Σ_(j ≤ t) E x_(b,t−j,c)², each input entry in at least one window (its own tap)
+    and at most K, so s² E ms(x) ≤ E ms(y) ≤ s² K E ms(x): (a lo_x, b C_K hi_x, max(N0_x, N0_C)). No law fact;
+    deps p and the input's. σ absent without a pretrained part: the rule fails (no certificate). Local. -/
+def obl_shortconv_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.ShortconvConsts) (Cw N0 : ℝ),
+    StepKindSound (Ω := Ω) "shortconv" (Pre.shortconvStep C Cw N0)
 
 end TensorEngine.AbsInt

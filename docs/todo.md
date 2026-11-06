@@ -122,6 +122,30 @@ IDs and minimal cases are in `results/fuzz/REPORT.md`; each line is one follow-u
 - **Theory:** Q1 (fixed-filter sign / polar batch rule), Q2 (zero-init depth read), and the α = 1 stream `delta` decay
   along depth.
 
+
+## SCG batch comparison (2026-11-05), for the optimizer-calculus upgrade
+
+From `docs/research/scg_batch.md` (§4) and the β-clock check (findings 2026-11-05):
+- Extend Q1 (A10): lr ∝ (h1·B/D)^1/2 for a step normalised after a filter of first clock h1 ∈ [B/D, 1] (heuristic,
+  §7); gate on Q1′ (§9; prompt `results/pro_prompts/P16_normalised_step_any_clock.md`).
+- Fuzzer-bug-fix task: `schedule` runs the β1 check (`_filter_gain`) only when output[0] or damping[0] is nonzero
+  (sde.py:558). Repro: `_filter_gain(transform_rule_data(Elementwise(damped=False, memory_class="slow")), Mono.of(batch=1,
+  tokens=-1))` returns "first-moment filter ... is not geometric in beta1" (Lion's tail rate is β2), yet `schedule` derives
+  slow Lion. Checking every non-fixed class refuses slow Lion, so the check needs a per-transform statement of which beta
+  its first-moment filter follows (a new declaration on the filter), not a gate change.
+- Sphere: derive slow normalised sphere steps (as slow Lion is) or refuse with the real reason
+  (`Assignment.memory_class_for` forces fixed).
+- Emit `weight_decay_decoupled` = B/D also when lr is Undetermined (the shrinkage clock does not use the response).
+- With A3 / A5: `ISO_HORIZON` states that a fixed problem with T → ∞ is outside it; there the measured optimal slow
+  1 − β is ≈ B^1/2 K^-1/2 at B = 1, not B/D (open, beside A3).
+- β-clock check at B ≳ 50 (the paper's middle regime): the brute force already gives exponents at B = 64 (findings
+  2026-11-05); what is missing is estimator power (heavy ball's null fires 0/20 at every planted offset), i.e. an
+  optimum estimator robust to heavy ball's non-parabolic loss in β.
+- Fixed Muon / `Dual` execute their constant `momentum` and ignore the emitted β1, while fixed Lion executes the
+  emitted betas: a design asymmetry; unifying it changes the execution golden, so it goes with this upgrade.
+- `parameter_schedules` refuses slow `Dual(sign)` at every rank: its vector block's cap is one (`Dual.cap`), read as a
+  counted rank the lag count lifts; sign has no lift, so probably an over-refusal.
+
 ## P0 — generality and verification (in progress)
 
 1. **Normalised-stream leftovers** (`docs/research/normalized_stream.md`; findings 2026-10-14, 2026-10-28 to
@@ -176,9 +200,14 @@ IDs and minimal cases are in `results/fuzz/REPORT.md`; each line is one follow-u
        finite constants ≥ them);
    - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
      pretrained derivation on the adapter stack and a case where an override changes a rule;
-   - composition theorem (tasks 70, 71, `docs/formalization.md`): 96 open obligations in prose, 35 local, to state
-     in Lean and prove (`python tools/absint_queue.py <file>`); the others need a fact no certificate carries
-     (`FACTS`); position independence: positions are implicit in the IR (`graph.py`), so neither the lineage nor the
+   - composition theorem (tasks 70–72, `docs/formalization.md`): 62 open obligations in prose (`python
+     tools/absint_queue.py <file>`), none local; each needs a fact no certificate carries (`FACTS`); next:
+     `contract_gaussian_moment` (scores of distinct q, k: a joint law); then keymask → softmax, which does not
+     compose yet: the shipped window / blocks masks give ragged visible rows (blocks: empty rows, NaN in torch)
+     while `softmaxFixed` needs K per row, and keymask's visible-only exec is not torch's tensor (masked zeros kept,
+     attend reads all keys) — needs a softmax over ragged rows or a keymask model keeping the zeros; only an
+     unmasked or built-in-causal softmax feeds attend today; a norm law (m4) unlocks mul after a pre-norm; a growing one-hot lookup (an index-input
+     certificate); causal softmax over growing keys (a log factor, findings 2026-11-05 "Task 72"); position independence: positions are implicit in the IR (`graph.py`), so neither the lineage nor the
      sources can name one. Design: per-position-iid graph inputs declared (INDEPENDENT_POSITIONS becomes an input
      property); lineage pieces gain a position region (own: position p reads p; attend, pool, position_reduce,
      shortconv, delta_rule spread over positions), one rule per primitive (≈40); sources become (name, position)

@@ -88,7 +88,8 @@ DIFFERENTIAL_MODULES = {          # module roots -> bridge (what the differentia
     MODEL_ENTRY: MODEL_BRIDGE,
     "TensorEngine.Ops": "ops", "TensorEngine.Ops.Norm": "ops", "TensorEngine.Ops.Attention": "ops",
     "TensorEngine.Ops.Elementwise": "ops", "TensorEngine.Ops.Gelu": "ops", "TensorEngine.Ops.GeluTanh": "ops",
-    "TensorEngine.Ops.Updates": "ops",
+    "TensorEngine.Ops.Updates": "ops", "TensorEngine.Ops.Gates": "ops", "TensorEngine.Ops.ConvexRead": "ops",
+    "TensorEngine.Ops.ShortConv": "ops",
 }
 BRIDGE_TEXT = {
     "rule": "claims -> rule (single-source; the rule computes from the claim)",
@@ -507,7 +508,6 @@ RESEARCH_AREA_REASONS = {
     "AdamNet": "Tensor Programs limits of Adam-trained networks (generic IR), not a shipped rule",
     "TransformerAdam": "the pre-norm transformer's limit and feature learning at the engine's exponents, not a shipped rule",
     "Positivity": "nondegeneracy research, not an exponent computation",
-    "ActLower": "activation lower-bound research, not an exponent computation",
     "PositionPairing": "first-step pairing research for gradients summed over positions; not yet consumed by the certificates (P0.3)",
     "ShiftExp": "coefficient-certificate expectation lemmas; certificate-to-runtime attribution is tracked in P0.8.4(c)",
     "Pairing": "update-pairing research, not a shipped rule",

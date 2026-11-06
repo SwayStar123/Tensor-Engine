@@ -1,9 +1,10 @@
 /- `primcheck_elementwise`: evaluates area Elementwise's executable ops (`TensorEngine/Ops/Elementwise.lean`) on Float,
    for `tests/test_lean_differential_elementwise.py`. Protocol: `PrimCheck/Parse.lean`. Ops (one case per line;
-   `fn` is one of relu tanh sigmoid silu gelu relu6 hardsigmoid (act also gelu_tanh); every vector has n entries, a
-   matrix is row-major):
+   `fn` is one of relu tanh sigmoid silu gelu relu6 hardsigmoid (act also gelu_tanh hardswish sin softplus
+   sqrt_softplus bounded_decay); every vector has n entries, a matrix is row-major):
      act            fn n x[n]                        -> y[n]            (relu / tanhAct / sigmoid / silu / gelu / geluTanh /
-                                                                         relu6 / hardSigmoid)
+                                                                         relu6 / hardSigmoid / x hardSigmoid / sin /
+                                                                         softplus / sqrtSoftplus / boundedDecay)
      act_vjp        fn n dy[n] x[n]                  -> dx[n]           (reluVjp / tanhVjp / sigmoidVjp / siluVjp /
                                                                          geluVjp / relu6Vjp / hardSigmoidVjp)
      bias           n x[n] b[n]                      -> y[n]            (biasAdd)
@@ -26,6 +27,7 @@
 -/
 import PrimCheck.Parse
 import TensorEngine.Ops.Elementwise
+import TensorEngine.Ops.Gates
 import TensorEngine.Ops.NormResidual
 import TensorEngine.Ops.Gelu
 import TensorEngine.Ops.GeluTanh
@@ -42,6 +44,11 @@ def activation (fn : String) (x : Float) : Except String Float :=
   | "relu6" => pure (relu6 x)
   | "gelu_tanh" => pure (geluTanh x)
   | "hardsigmoid" => pure (hardSigmoid x)
+  | "hardswish" => pure (x * hardSigmoid x)
+  | "sin" => pure (Scalar.sin x)
+  | "softplus" => pure (softplus x)
+  | "sqrt_softplus" => pure (sqrtSoftplus x)
+  | "bounded_decay" => pure (boundedDecay x)
   | _ => throw s!"unknown activation '{fn}'"
 
 def activationVjp (fn : String) (dy x : Float) : Except String Float :=

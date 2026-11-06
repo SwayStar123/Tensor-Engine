@@ -292,6 +292,28 @@ def cat_norm() -> Graph:
     return g
 
 
+def parallel_block() -> Graph:
+    """A parallel attention + gated-MLP block without a pre-norm (both read the token embedding, both added to it):
+    RoPE on q and k, one kv head repeated to the query heads (multi-query attention), a causal window keymask, a
+    SwiGLU MLP with a LayerScale gain. No pre-norm: a norm carries no law, so the `mul` after it would be UNKNOWN in
+    the init composition (formal/TensorEngine/AbsInt/WitnessParallel.lean). No witness reaches the keymask: contract on
+    distinct q, k is open, and keymask → softmax does not compose (ragged visible rows)."""
+    g = Graph()
+    vocab, d, d_ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("d_ff", width=1)
+    heads, kv_heads, head_dim = g.dim("heads", width=1), g.dim("kv_heads"), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    q = g.rope(g.linear(h, (heads, head_dim), "W_q"), "q_rope", over=head_dim)
+    k = g.expand(g.rope(g.linear(h, (kv_heads, head_dim), "W_k"), "k_rope", over=head_dim), (heads, head_dim), "k_rep")
+    v = g.expand(g.linear(h, (kv_heads, head_dim), "W_v"), (heads, head_dim), "v_rep")
+    u = g.mul(g.act(g.linear(h, d_ff, "W_gate"), "silu", name="gate"), g.linear(h, d_ff, "W_up"), "glu")
+    mlp = g.gain(g.linear(u, d, "W_down"), "layer_scale", dims=(d,))
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    probs = g.softmax(g.keymask(scores, "window", "window", count=4), "probs", mask="none")
+    o = g.linear(g.reshape(g.attend(probs, v, "attn"), (d,), "merge"), d, "W_o")
+    g.loss(g.linear(g.norm(g.add(g.add(h, o, "res_attn"), mlp, "res_mlp"), "ln_f"), vocab, "unembed"))
+    return g
+
+
 def dropout_mlp(depth: int = 2, p: float = 0.1, ratio=ONE, per: str = "coordinate", dropout: bool = True) -> Graph:
     """A bias-free relu MLP with dropout after each hidden activation (``dropout=False``: the same graph without the
     dropout ops). ``ratio``: how the mask's noise ratio scales (default: a constant rate; None: derived), see `Graph.dropout`."""
