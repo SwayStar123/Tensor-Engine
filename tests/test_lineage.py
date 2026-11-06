@@ -975,8 +975,8 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     """CompleteP's ReLU^2; the tied head on a stream holding its own columns (coherent); the depth-tied stacks'
     branches, which the stream already carries; the multi-stream graphs' reads and mixings over copied streams; the
     roundtrips' two maps of one W^T c, which share c's norm (a fixed code), and the tied one's W on W^T c (coherent).
-    Every other shipped graph and torch model: nothing found; RoPE's rotated q, k (the zoo's and the torch llama's) state their head_dim coordinates
-    uncorrelated."""
+    Every other shipped graph and torch model: nothing found; RoPE's rotated q, k (the zoo's and the torch llama's)
+    state their head_dim coordinates uncorrelated."""
     from tools.desiderata_scan import MODEL_ZOO, _frontend_graph
     found = {name: {c.op for c in correlated_operands(build())[0]} for name, build in MODEL_ZOO.items()}
     copies = {f"{op}{i}" for i in range(3) for op in ("read", "mixed")} | {"collapse"}
