@@ -7,7 +7,7 @@ import torch
 from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
 from tensor_engine.primitives import of
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.primitives.norm import radial_share
+from tensor_engine.primitives.norm import _eps, radial_share
 from tensor_engine.provenance import source
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Origin, Series, Term
@@ -37,7 +37,7 @@ def test_radial_share_is_the_executed_norms_radial_derivative(kind, eps):
     x, g = _random((3, 5, 8), 0), _random((3, 5, 8), 1)
     f, back = torch.func.vjp(lambda a: of(op).run(op, [a], None, None), x)
     radial = (x * back(g)[0]).sum(-1, keepdim=True)
-    share = radial_share(op, x, None)
+    share = radial_share(op, x, _eps(op))
     if eps == 0:
         assert torch.equal(share, torch.zeros_like(share))
         assert float(radial.abs().max()) < 1e-13                 # the executed map's rounding, not a moment
@@ -67,7 +67,7 @@ def test_the_full_series_vjp_keeps_the_radial_identity_at_every_order(kind):
     x = Node(_orders(shape, 0, (0, Fraction(-1, 6), Fraction(-1, 3), Fraction(-1, 2))), axes, shape, "x")
     g = _orders(shape, 10, (Fraction(-1, 6),))
     tape = Tape(layout)
-    out = tape.smooth(normalise, [x], [0], axes, odd=True, radial=(lambda a: radial_share(op, a, None), (2,)))
+    out = tape.smooth(normalise, [x], [0], axes, odd=True, radial=(lambda a: radial_share(op, a, _eps(op)), (2,)))
     out.accept(Pull([(g, None)]))
     (pull,) = tape.entries[-1].vjp(out)
     radial = sum((moment() for moment in pull.rad), Series())
@@ -303,7 +303,7 @@ def test_the_weights_gradient_from_the_radial_moment_is_the_executed_one(radial)
         tape, w, v, op, d = _weighted_case(weights)
         x = tape.bilinear(mix, w, v, ("B", "P", d), weighted=declared)
         y = tape.smooth(lambda a: of(op).run(op, [a], None, None), [x], [0], ("B", "P", d), odd=True,
-                        radial=(lambda a: radial_share(op, a, None), (2,)) if radial else None)
+                        radial=(lambda a: radial_share(op, a, _eps(op)), (2,)) if radial else None)
         tape.backward([(y, Series.of(_random((2, 3, 8), 1)))])
         assert (x.cov is not None) == radial
         grads.append(w.grad.terms[0].coef)
@@ -319,7 +319,7 @@ def test_a_zero_weight_uses_the_exact_norm_rule_and_keeps_its_executed_slice():
              ("B", "P", graph.dim("one")), (2, 3, 1), "w")
     x = tape.bilinear(lambda a, b: a * b, v, w, ("B", "P", d), weighted=1)
     y = tape.smooth(lambda a: of(op).run(op, [a], None, None), [x], [0], ("B", "P", d), odd=True,
-                    radial=(lambda a: radial_share(op, a, None), (2,)))
+                    radial=(lambda a: radial_share(op, a, _eps(op)), (2,)))
     tape.backward([(y, Series.of(_random((2, 3, 8), 1)))])
     assert x.cov is not None
     assert float(w.grad.terms[0].coef[0, 1].abs()) > 1.0
@@ -337,7 +337,7 @@ def _copies_case(eps, values, growing=False):
     v = Node(values, ("B", "P", n, d), shape, "v")
     x = tape.scale(tape.bilinear(mix, w, v, ("B", "P", d), weighted=0), Scalar(0.5), "x")
     y = tape.smooth(lambda a: of(op).run(op, [a], None, None), [x], [0], ("B", "P", d), odd=True,
-                    radial=(lambda a: radial_share(op, a, None), (2,)))
+                    radial=(lambda a: radial_share(op, a, _eps(op)), (2,)))
     tape.backward([(y, Series.of(_random((2, 3, shape[-1]), 1)))])
     return tape, w
 
@@ -429,6 +429,6 @@ def test_a_purely_radial_cotangent_leaves_no_rounding_gradient():
     tape = Tape(Layout(graph, {"d": 8}, 1))
     x = Node(Series.of(_random((2, 3, 8), 0)), ("B", "P", d), (2, 3, 8), "x")
     y = tape.smooth(lambda a: of(op).run(op, [a], None, None), [x], [0], ("B", "P", d), odd=True,
-                    radial=(lambda a: radial_share(op, a, None), (2,)))
+                    radial=(lambda a: radial_share(op, a, _eps(op)), (2,)))
     tape.backward([(y, y.value.scale(2.0))])
     assert x.cotangent() is None
