@@ -71,6 +71,11 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 74 | done (train 11, #121) |
 | 75 | done (#120): the rows are undetermined; the mix fit follows |
 | 76 | clean up the tracking docs: todo as a short prioritised list, state as orchestration only |
+| 77 | the fuzzer's engine bugs and missing preconditions |
+| 78 | gate 1a.1: the mixed-power law for tied rows, and calibrated module conformance |
+| 79 | optimizer-calculus upgrade: per-state grades, accumulated covariance, beta clocks, fixed-beta averaging |
+| 80 | reach R1: elementwise ops, non-token layouts, fixed-index gather |
+| 81 | the Tensor Programs limit as the reference for local exponent rules |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 

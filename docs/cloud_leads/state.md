@@ -7,19 +7,21 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 None besides task 76's.
 
 ## Running
-- Task 76 (`cl-docs-cleanup`): todo as a short prioritised list, this file as orchestration only.
+- Task 76 (`cl-docs-cleanup`, #122): todo as a short prioritised list, this file as orchestration only.
+- Tasks 77–81, dispatched alongside 76; their todo edits are held in their PR bodies until 76 lands:
+  - 77 (`cl-fuzz-fixes`): the fuzzer's engine bugs and missing preconditions;
+  - 78 (`cl-gate-mix`): gate 1a.1's mixed-power law for tied rows, and calibrated module conformance (todo 27);
+  - 79 (`cl-calculus-grades`): the optimizer-calculus upgrade (per-state grades, accumulated covariance, β clocks,
+    fixed-β averaging);
+  - 80 (`cl-reach-r1`): reach R1 (elementwise ops, non-token layouts, fixed-index gather);
+  - 81 (`cl-tp-reference`): the TP limit as the reference for local exponent rules.
 
-## Queued (agreed; dispatch once task 76 lands, since all of them edit todo)
-In `docs/todo.md`'s "Now" order; each is one task file:
-- the gate 1a.1 items (todo 27): fit the weighted mix of derived path terms for every tied row, widths to 2048
-  registered in PROTOCOL first; module conformance in 1a.1 on the calibrated gate with a power-ruled seed count;
-- the fuzzer bug fixes (the theory-fuzzer item);
-- reach (P0.10.3);
-- the optimizer-calculus upgrade from p9 / p15;
-- the TP limit as the reference;
-- engine speed (P0.12);
+## Queued (agreed; they edit frontend / primitives broadly)
+In `docs/todo.md`'s "Now" order:
+- reach R2, R3, data masks and MoE dispatch (P0.10.3);
 - per-position lineage (P0.2, composition theorem);
-- the batch / duration critical path.
+- engine speed (P0.12);
+- the batch / duration critical path;
 - gpt-6-pro prompts only from the fuzzer's Q1 / Q2 and task 72's remaining open obligations: one lemma per message,
   partitioned and dependency-ordered, prior results as givens (memory: gpt-pro-no-overlap).
 
