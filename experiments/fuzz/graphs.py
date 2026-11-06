@@ -364,7 +364,10 @@ class _Writer:
         return self("bias", y, name + "_b", zero_init=self.p(0.5)) if self.p(0.2) else y
 
     def act(self, x: _V, fn: str | None = None) -> _V:
-        return self("act", x, fn or self.rng.choice(ACTIVATIONS), self.name("act"))
+        fn = fn or self.rng.choice(ACTIVATIONS)
+        if ACTIVATION_TABLE[fn].on_range is not None:       # its input bounded first (`primitives.base.entry_tail`)
+            x = self("act", x, "tanh", self.name("act"))
+        return self("act", x, fn, self.name("act"))
 
     def width_dim(self, stem: str, base: int) -> _D:
         return self.dim(stem, base, width=1)

@@ -30,9 +30,11 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``lipschitz`` / ``magnitude``: sup |phi'| (rounded up) and (a, b, cap) with |phi(x)| <= min(a + b |x|, cap) (cap None:
   none), what the Lipschitz certificate's rule reads (`lipschitz`; checked on a grid by `tests/test_lipschitz.py`).
 * ``on_range``: for an activation Lipschitz and bounded only on a bounded input range (exp), the map from a bound M on
-  the input's entries to a bound on both |phi| and |phi'| over |x| <= M (a `lipschitz.Bound`), in place of
-  ``lipschitz`` / ``magnitude``; the derivation then states `assumptions.bounded_input_range` where the graph bounds
-  the input's entries, else `assumptions.exponential_input_moments`.
+  the input's entries to a bound on both |phi| and |phi'| over |x| <= M (a `lipschitz.Bound`, growing at most
+  exponentially in M), in place of ``lipschitz`` / ``magnitude``; the derivation then states
+  `assumptions.bounded_input_range` where the graph bounds the input's entries, `assumptions.subgaussian_input` where
+  it derives them sub-Gaussian at init (`primitives.base.entry_tail`), and refuses any other input. Those premises
+  cite its own claims (`range_claims`).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which cover the first
   activations (relu, tanh, sigmoid, silu, gelu); an activation they do not mention names its own.
@@ -243,6 +245,13 @@ class Activation:
     def float32_contraction(self) -> Float32Contraction | None:
         return self._float32_contraction
 
+    def range_claims(self) -> tuple[str, ...]:
+        """The names of its forward, Lipschitz and backward claims, which an on-range activation's input premises
+        cite (`assumptions.bounded_input_range`, `subgaussian_input`)."""
+        from . import claims
+        return tuple(getattr(claims, c).name for c in (self.forward_claim, self.lipschitz_claim or "ACT_LIPSCHITZ",
+                                                       self.backward_claim or "ACT_BACKWARD"))
+
 
 # sup GELU' = GELU'(sqrt 2) = Phi(sqrt 2) + sqrt 2 phi(sqrt 2)
 GELU_LIPSCHITZ = 0.5 * (1 + math.erf(1)) + math.exp(-1) / math.sqrt(math.pi)
@@ -310,7 +319,7 @@ ACTIVATIONS: dict[str, Activation] = {
                       second_moment_claim="ACT_ABS_FORWARD", homogeneity_claim="ACT_ABS_FORWARD", breakpoints=(0.0,),
                       gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     # exp(0) = 1, positive and monotone: O(1) on an O(1) input like sigmoid, but Lipschitz and bounded only on a bounded
-    # input range |x| <= M (e^M; `assumptions.bounded_input_range`, else `exponential_input_moments`), hence its own
+    # input range |x| <= M (e^M; `assumptions.bounded_input_range`, else `subgaussian_input`), hence its own
     # claims
     "exp": Activation("bounded_input", "torch.exp", np.exp, functions=("torch.exp",), methods=("exp",), monotone=True,
                       one_signed=True, forward_claim="ACT_EXP_FORWARD", zero_at_zero=False,

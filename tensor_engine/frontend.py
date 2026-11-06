@@ -51,6 +51,7 @@ import torch.nn.functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.nn.modules.batchnorm import _BatchNorm
 from torch.nn.utils import parametrize
+from torch.utils._python_dispatch import TorchDispatchMode
 
 
 @dataclass(frozen=True)
@@ -71,8 +72,8 @@ from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structu
 from .errors import FrontendError
 from .exponents import ONE, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
-from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE,
-                     identity_root, node_argument, op_key, size_read)
+from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, IN_PLACE_OPERATORS,
+                     VALUE_FREE, identity_root, node_argument, op_key, overwritten, size_read, storages)
 from .graph import Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
@@ -425,13 +426,31 @@ def _validate_gqa_heads(name: str, query: int, key: int, value: int) -> None:
                             f"key/value heads, got {query} and {key}")
 
 
+class _Written(TorchDispatchMode):
+    """The storages the aten ops run under it write in place (schema arguments marked ``a!``: ``add_``'s self,
+    ``out=``)."""
+
+    def __init__(self):
+        super().__init__()
+        self.storages = set()
+
+    def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+        kwargs = kwargs or {}
+        for i, argument in enumerate(func._schema.arguments):
+            if argument.alias_info is not None and argument.alias_info.is_write:
+                self.storages |= storages(args[i] if i < len(args) else kwargs.get(argument.name))
+        return func(*args, **kwargs)
+
+
 class _Recorder(fx.Interpreter):
-    """Runs a traced module and keeps every node's output, and (until `restore`) each table an embedding lookup with
-    ``max_norm`` renormalises in place as it was before the run."""
+    """Runs a traced module and keeps every node's output, notes in each node's ``meta["writes"]`` the storages of
+    earlier nodes' values it writes in place (`fx_ops.overwritten`), and keeps (until `restore`) each table an embedding
+    lookup with ``max_norm`` renormalises in place as it was before the run."""
 
     def __init__(self, gm):
         super().__init__(gm)
         self.values: dict[str, Any] = {}
+        self.held: set = set()      # the storages of the values so far
         self.tables: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
 
     def renormalised_table(self, n) -> torch.Tensor | None:
@@ -459,11 +478,15 @@ class _Recorder(fx.Interpreter):
             enable_gqa = kwargs.get("enable_gqa", args[7] if len(args) > 7 else False)
             if enable_gqa:
                 _validate_gqa_heads(n.name, *(value.shape[-3] for value in args[:3]))
+        written = _Written()
         try:
-            out = super().run_node(n)
+            with written:
+                out = super().run_node(n)
         except RuntimeError as exc:
             target = getattr(n.target, "__name__", str(n.target))
             raise FrontendError(f"{n.name}: operation {target} failed: {exc}") from exc
+        n.meta["writes"] = frozenset(written.storages & self.held)
+        self.held |= storages(out)
         self.values[n.name] = out
         return out
 
@@ -995,6 +1018,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     records, exact_records = [], []
     for gm, inputs in zip(gms, examples):
         record = _record(gm, inputs)
+        if _out_of_place_augmented(gm, record):
+            record = _record(gm, inputs)
         if canonical_routes(gm, record):
             record = _record(gm, inputs)
         if _canonical_rms_norms(gm, record):
@@ -1610,12 +1635,39 @@ def _fingerprint(states: list) -> bytes:
     return pickle.dumps([state.tolist() if isinstance(state, torch.Tensor) else state for state in states])
 
 
+class _AugmentedProxy(fx.Proxy):
+    """Records augmented assignment (``v += 1``) as the in-place operator it runs (`operator.iadd`), as Dynamo does;
+    fx's own proxy records the out-of-place one, losing the write that another name or a view's base sees."""
+
+
+for _name in IN_PLACE_OPERATORS:
+    setattr(_AugmentedProxy, f"__{_name}__", lambda self, other, op=getattr(operator, _name):
+            self.tracer.create_proxy("call_function", op, (self, other), {}))
+
+
+def _out_of_place_augmented(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite each augmented assignment no other node sees (on a number, or on a value no other node reads:
+    `fx_ops.overwritten`) to its out-of-place operator; any other is left for `_Builder.run` to refuse. Returns whether
+    it rewrote."""
+    nodes = list(gm.graph.nodes)
+    seen = set(overwritten(nodes, record).values())
+    augmented = [n for n in nodes if n.op == "call_function" and op_key(n) in IN_PLACE_OPERATORS and n not in seen]
+    for n in augmented:
+        n.target = getattr(operator, f"__{op_key(n)[1:]}__")
+    if augmented:
+        gm.recompile()
+    return bool(augmented)
+
+
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                     leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it."""
     class ModuleTracer(fx.Tracer):
         def is_leaf_module(self, module, path):
             return path in leaf_modules or super().is_leaf_module(module, path)
+
+        def proxy(self, node):
+            return _AugmentedProxy(node, self)
 
     tracer = ModuleTracer(autowrap_functions=tuple(_leaf_functions()))
     symbolic_error = None
@@ -2994,11 +3046,20 @@ class _Builder:
             raise FrontendError("the builds trace to different graphs")
         self.find_stream_inputs(nodes[0])
         self.reject_runtime_masks(nodes[0])
+        writes = overwritten(nodes[0], self.records[0])
         creator = {}            # engine tensor -> the node whose lowering made it
         for group in zip(*nodes):
             n1 = group[0]
             if any((n.op, n.target, n.name) != (n1.op, n1.target, n1.name) for n in group):
                 raise FrontendError(f"the builds trace differently at {n1.name}")
+            read = next((m for m in _value_inputs(n1) if writes.get(m, n1) is not n1), None)
+            if read is not None:
+                writer = writes[read]
+                raise FrontendError(f"{n1.name}: reads {read.name}, which {writer.name} "
+                                    f"({op_key(writer) or writer.target}) writes in place while another node reads it; "
+                                    "the traced graph's edges carry no "
+                                    "in-place write (e.g. m[6:] = 1 on a position-sized table would act only past the "
+                                    "traced extent), so write it out of place (torch.where, masked_fill, cat)")
             self.current_stack = self.stack_of(n1)
             self.current_node = n1.name
             self.groups[n1.name] = group
@@ -3975,7 +4036,42 @@ class _Builder:
             return self.pooling(n, x, path)
         if isinstance(mod, nn.Flatten):
             return self.flatten(n, x, mod.start_dim, mod.end_dim)
+        if isinstance(mod, nn.Softmax):
+            dims = {m[path].dim for m in self.modules}
+            if len(dims) != 1:
+                raise FrontendError(f"{path}: nn.Softmax's dim differs between builds")
+            return self.softmax(n, x, dims.pop())
         raise FrontendError(f"unsupported module {type(mod).__name__} at {path}")
+
+    def softmax(self, n1, x: Value, dim) -> Value:
+        """softmax over axis ``dim`` of ``x`` (`F.softmax`, `Tensor.softmax`, `nn.Softmax`): over features, or over the
+        keys of a query/key position layout."""
+        if dim is None:
+            raise FrontendError(f"{n1.name}: softmax without an explicit dim (torch picks the axis from the rank) "
+                                "is not supported")
+        if x.axes[dim].merged is not None:
+            raise FrontendError(f"{n1.name}: softmax over flattened batch and position axes is not supported")
+        table = self.added_table(x.tensor)
+        if table is not None:
+            raise FrontendError(f"{n1.name}: softmax of scores with a fixed table {table!r} added (an additive "
+                                "mask or position bias) is not modelled")
+        if x.axes[dim].role == "feat":
+            return self.feature_softmax(n1, x, dim)
+        if x.axes[dim].role != "pos":
+            raise FrontendError(f"{n1.name}: softmax over the batch axis is not supported")
+        positions = [k for k, axis in enumerate(x.axes) if axis.role == "pos"]
+        if (len(positions) != 2 or dim % len(x.axes) != positions[-1]
+                or any(size == 1 for size in self.sizes(n1.args[0], positions[0]))):
+            raise FrontendError(f"{n1.name}: softmax requires an executable query/key position layout")
+        # every key the code computes scores for is attended: masking is only expressible by adding a fixed
+        # table (refused above) or masked_fill (unsupported)
+        query_sizes, key_sizes = self.sizes(n1.args[0], positions[0]), self.sizes(n1.args[0], positions[-1])
+        shown = self.traced_pair_counts(visible_counts(x.tensor, MASKED), query_sizes, key_sizes)
+        x = self.canonical_operand(n1, x, "_softmax_canonical", positions=2)
+        query_axis, key_axis = [axis for axis in x.axes if axis.role == "pos"][-2:]
+        count = checked_key_count(n1, query_axis, key_axis, query_sizes, key_sizes)
+        return Value(self.g.softmax(x.tensor, n1.name, mask="none", keys=shown.keys, queries=shown.queries,
+                                    key_count=count), x.axes)
 
     def group_norm(self, n, x: Value, groups: tuple, weight, bias, epses: tuple) -> Value:
         """GroupNorm: each of a fixed number of channel groups centred and normalised over its channels and the
@@ -4630,34 +4726,7 @@ class _Builder:
         if t is F.scaled_dot_product_attention:
             return self.sdpa(n1, args)
         if t in (F.softmax, torch.softmax) or t == "softmax":
-            dim = node_argument(n1, "dim", 1)
-            if dim is None:
-                raise FrontendError(f"{n1.name}: softmax without an explicit dim (torch picks the axis from the rank) "
-                                    "is not supported")
-            x = args[0]
-            if x.axes[dim].merged is not None:
-                raise FrontendError(f"{n1.name}: softmax over flattened batch and position axes is not supported")
-            table = self.added_table(x.tensor)
-            if table is not None:
-                raise FrontendError(f"{n1.name}: softmax of scores with a fixed table {table!r} added (an additive "
-                                    "mask or position bias) is not modelled")
-            if x.axes[dim].role == "feat":
-                return self.feature_softmax(n1, x, dim)
-            if x.axes[dim].role != "pos":
-                raise FrontendError(f"{n1.name}: softmax over the batch axis is not supported")
-            positions = [k for k, axis in enumerate(x.axes) if axis.role == "pos"]
-            if (len(positions) != 2 or dim % len(x.axes) != positions[-1]
-                    or any(size == 1 for size in self.sizes(n1.args[0], positions[0]))):
-                raise FrontendError(f"{n1.name}: softmax requires an executable query/key position layout")
-            # every key the code computes scores for is attended: masking is only expressible by adding a fixed
-            # table (refused above) or masked_fill (unsupported)
-            query_sizes, key_sizes = self.sizes(n1.args[0], positions[0]), self.sizes(n1.args[0], positions[-1])
-            shown = self.traced_pair_counts(visible_counts(x.tensor, MASKED), query_sizes, key_sizes)
-            x = self.canonical_operand(n1, x, "_softmax_canonical", positions=2)
-            query_axis, key_axis = [axis for axis in x.axes if axis.role == "pos"][-2:]
-            count = checked_key_count(n1, query_axis, key_axis, query_sizes, key_sizes)
-            return Value(self.g.softmax(x.tensor, n1.name, mask="none", keys=shown.keys, queries=shown.queries,
-                                        key_count=count), x.axes)
+            return self.softmax(n1, args[0], node_argument(n1, "dim", 1))
         if n1.op == "call_method" and t in ("view", "reshape") or t in (torch.reshape,):
             return self.reshape(n1, args[0])
         if n1.op == "call_method" and t in ("transpose", "permute", "t") \
@@ -6707,11 +6776,9 @@ class _Builder:
             raise FrontendError(f"{n.name}: {method} into zeros whose shape off axis {k} is not its source's in a build "
                                 "(entries the source never reaches stay zero); only a segment sum along axis "
                                 f"{k}, every other axis the source's, is modelled")
-        if self.base_extent_runtime(base, k) or len({record[base.name].shape[k] for record in self.records}) != 1:
-            raise FrontendError(f"{n.name}: {method} accumulates into zeros whose extent along axis {k} reads a runtime "
-                                "position extent or differs between builds, so the model's output rows would follow "
-                                "it while the fixed table's rows are the traced count; size the zeros along that axis "
-                                "by a literal (the segment count)")
+        if len({record[base.name].shape[k] for record in self.records}) != 1:
+            raise FrontendError(f"{n.name}: {method} accumulates into zeros whose extent along axis {k} differs between "
+                                "builds, while the fixed table's rows are one count")
         index_node = node_argument(n, "index", 2)
         if not indexed and any(record[index_node.name].shape != record[source.name].shape for record in self.records):
             raise FrontendError(f"{n.name}: scatter_add's index has not its source's shape")
@@ -6721,17 +6788,29 @@ class _Builder:
             raise FrontendError(f"{n.name}: {method} is modelled at one 1-D integer index table")
         table = torch.zeros(self.records[0][base.name].shape[k], len(index), dtype=torch.float64)
         table.index_put_((index, torch.arange(len(index))), torch.tensor(float(alphas[0]), dtype=torch.float64))
-        return self.position_table(n, x, source, k, table, f"a segment sum ({method})")
+        output = self.position_table(n, x, source, k, table, f"a segment sum ({method})")
+        rows = self.base_extent(n, base, k)
+        if rows is not None:        # zeros sized by a runtime extent: the executor checks it is the table's row count
+            output.tensor.producer.attrs["rows_extent"] = rows
+        return output
 
-    def base_extent_runtime(self, base, k: int) -> bool:
-        """Whether zeros factory ``base``'s extent along axis ``k`` reads a runtime position extent."""
+    def base_extent(self, n, base, k: int):
+        """The count expression of zeros factory ``base``'s extent along axis ``k`` when it reads a runtime position
+        extent (None: a literal)."""
         if op_key(base) == "zeros_like":
             axes = self.axes_of(base.args[0])
-            return axes is not None and axes[k].runtime_position is not None
+            return None if axes is None else axes[k].runtime_position
         sizes = base.kwargs.get("size", base.args[1:] if base.op == "call_method" else base.args)
         if len(sizes) == 1 and isinstance(sizes[0], (tuple, list, fx.Node)):     # one size tuple or shape value
             sizes = sizes[0]
-        return self.depends_on_runtime_extent(sizes[k] if isinstance(sizes, (tuple, list)) else sizes)
+        if isinstance(sizes, (tuple, list)):
+            size = sizes[k]
+            return self.extent_expression(n, size, "the zeros' extent") if self.depends_on_runtime_extent(size) else None
+        axes = self.shape_axes(sizes)
+        if axes is None and self.depends_on_runtime_extent(sizes):
+            raise FrontendError(f"{n.name}: the zeros' shape {_expression(sizes)} reads a runtime position extent "
+                                "through an expression whose entries are not read one by one")
+        return None if axes is None else axes[k].runtime_position
 
     def position_table(self, n, x: Value, source, k: int, table: torch.Tensor, what: str) -> Value:
         """Fixed table ``table`` (rows by positions) over position axis ``k`` of ``x`` (`PositionReduce`, "table")."""

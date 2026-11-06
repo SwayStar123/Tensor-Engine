@@ -89,9 +89,11 @@ def test_hand_written_rms_norm_is_an_rms_norm(spelling):
 
 
 def test_mean_square_without_keepdim_is_not_an_rms_norm():
+    """A mean square without keepdim is not the RMS norm's statistic, so the norm rewrite leaves it, and the per-token
+    statistic it leaves (off the feature layout) is refused at its first op."""
     def body(self, y):
         return y * torch.rsqrt(y.pow(2).mean(-1) + 1e-6)[..., None]
-    with pytest.raises(FrontendError, match="pow"):
+    with pytest.raises(FrontendError, match="add: operation add does not handle non-token physical layout"):
         _trace(body)
 
 
@@ -185,13 +187,16 @@ def test_hand_written_tanh_gelu_is_its_activation():
     assert [op.attrs["fn"] for op in traced.graph.ops if op.kind == "act"] == ["gelu_tanh"]
 
 
-def test_formula_with_a_shared_intermediate_is_not_rewritten():
+@pytest.mark.parametrize("shared", [True, False])
+def test_formula_with_a_shared_intermediate_is_not_rewritten(shared):
+    """The tanh GELU formula is rewritten to its activation, unless another node reads its cube: then it traces op by
+    op (the graph check passes either way)."""
     def body(self, y):
         cube = torch.pow(y, 3.0)
         gelu = 0.5 * y * (1.0 + torch.tanh(math.sqrt(2.0 / math.pi) * (y + 0.044715 * cube)))
-        return gelu + cube
-    with pytest.raises(FrontendError, match="pow"):
-        _trace(body)
+        return gelu + cube if shared else gelu
+    activations = [op.attrs["fn"] for op in _trace(body).graph.ops if op.kind == "act"]
+    assert activations == (["tanh"] if shared else ["gelu_tanh"])
 
 
 class _Patches(nn.Module):

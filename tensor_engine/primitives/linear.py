@@ -18,9 +18,9 @@ from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
-from .base import (PARAM, POSITION, POSITION_WISE, Accumulation, Dependence, PositionMap, Primitive, Sums,
-                   derived_factor, gradient_formed, passes, rescaled, sequence_uses, stored_std, weight_gradient,
-                   weight_std)
+from .base import (BOUNDED, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
+                   Primitive, Sums, derived_factor, gradient_formed, passes, rescaled, sequence_uses, stored_std,
+                   weight_gradient, weight_std)
 from .route import support_stated
 
 
@@ -252,6 +252,17 @@ class Linear(Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]  # W x carries its input's frame or mean (iid W at init)
+
+    def entry_tail(self, op, tails):
+        # given x, (W x)_i is sub-Gaussian of variance proxy ~ |x|^2 / fan_in (independent zero-mean init entries): of
+        # O(1) proxy unconditionally for a bounded x, or for a sub-Gaussian x over a growing fan-in (E exp(t |x|^2 /
+        # fan_in) = prod_j E exp(t x_j^2 / fan_in) stays bounded); over a fixed one a sum of products of two
+        # sub-Gaussians (sub-exponential). A pretrained W has no init law
+        if op.param.pretrained is not None:
+            return None
+        if tails[0] == BOUNDED or tails[0] == SUBGAUSSIAN and provenance.count_grows(total_size(summed_side(op))):
+            return SUBGAUSSIAN
+        return None
 
     # ----- structure -----------------------------------------------------------------------------------------------
     def param_roles(self, op):

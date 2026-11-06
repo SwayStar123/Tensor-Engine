@@ -10,8 +10,8 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (KEPT, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, fixed_factor_bounded,
-                   rescaled)
+from .base import (KEPT, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums,
+                   heavier, rescaled, scaled_tail)
 from .dependence import pointwise
 
 
@@ -41,8 +41,9 @@ class Mul(Primitive):
         graph._same(a, b)
         return graph._op(Mul.kind, (a, b), a.dims, name or f"{a.name}*{b.name}")
 
-    def bounds_range(self, op, bounded):
-        return fixed_factor_bounded(op) and all(bounded)
+    def entry_tail(self, op, tails):
+        # a bounded factor keeps the other's tail; two sub-Gaussian ones make a sub-exponential (h * h)
+        return scaled_tail(op, heavier(*tails)) if tails.count(SUBGAUSSIAN) <= 1 else None
 
     def capture_law(self, op, laws, scales):
         if Law.UNKNOWN in laws:

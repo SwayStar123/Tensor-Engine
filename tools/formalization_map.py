@@ -107,6 +107,8 @@ BRIDGE_TEXT = {
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
     "score_bias": "runs bias's rule set and claims (`rule_set` is Bias's); its own module adds only the index table",
+    "scan": ("a prefix sum or product over a fixed count (a fixed linear map, singular values in [1/2, K]; factors "
+             "bounded by O(1)): every exponent passes; growing counts are refused"),
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
                           "directly from fixed-count coordinate selection and constants"),
@@ -125,6 +127,16 @@ INTENTIONAL_RULE_GAPS = {
 
 PREFIX_MARK = "…"            # ends a Stated name read from an f-string's literal prefix (`_literal_names`)
 
+
+def _range_claims() -> tuple[str, ...]:
+    """The claims of every on-range activation, which its input premises cite (`Activation.range_claims`)."""
+    from tensor_engine.activations import ACTIVATIONS
+    return tuple(dict.fromkeys(c for a in ACTIVATIONS.values() if a.on_range is not None for c in a.range_claims()))
+
+
+# `Stated(...)` sites whose linked claims the call computes: site -> the claims it can link, read from the registry
+COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims}
+
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
     "ademamix slow clock": "conditional transfer regime — the slow EMA runs on the first-moment clock; the paper's mixed fast/slow memory is not a memory class",
@@ -136,12 +148,16 @@ ASSUMPTION_DISPOSITIONS = {
     "mars approximate correction": "conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
     "moving-beta step bound": "conditional modelling assumption, not proved for b1 != b2: a second-moment-normalised "
                               "step stays O(1) as b2 moves (false for a spike after zeros); proved for b1 = b2",
-    "bounded input range at " + PREFIX_MARK: ("structural, derived from the graph (`primitives.base.bounded_range`): "
-                                              "exp's input lies a.s. in an O(1) range, M not derived (the exp claims "
-                                              "and AbsInt's act_range are proved under it)"),
-    "exponential input moments at " + PREFIX_MARK: ("conditional modelling assumption, not proved: exp of an input the "
-                                                    "graph does not bound read in expectation under a Gaussian law; "
-                                                    "typical values reach it only past width ~e^(2v), measured"),
+    "bounded input range at " + PREFIX_MARK: ("structural, derived from the graph (`primitives.base.entry_tail`): an "
+                                              "on-range activation's input lies a.s. in an O(1) range, M not derived "
+                                              "(its claims and AbsInt's act_range are proved under it)"),
+    "sub-Gaussian input at " + PREFIX_MARK: ("conditional modelling assumption, not proved: an on-range activation of "
+                                             "an input the graph derives sub-Gaussian at init but does not bound, read "
+                                             "in expectation; typical values reach it only past width ~e^(2v), "
+                                             "measured"),
+    "sub-Gaussian data entries at " + PREFIX_MARK: ("data assumption, not derivable from the graph: a dense input's "
+                                                    "entries are sub-Gaussian of O(1) proxy; stated only where an "
+                                                    "on-range activation's input premise rests on it"),
     "product change moments": "conditional modelling assumption, not proved: a product's change terms have ms "
                               "within constant factors of the factors' (no magnitude conspiracy)",
     "post_moment_shared_damping": "conditional modelling assumption: one group eps serves the inner damping and the normaliser (min envelope); executed homogeneity checked",
@@ -1099,12 +1115,21 @@ class _StatedCalls(ast.NodeVisitor):
 
     visit_AnnAssign = visit_Assign
 
+    def _links(self, node) -> tuple[str, ...]:
+        """A literal claim tuple, or one the call computes, read from `COMPUTED_LINKS` at its site."""
+        try:
+            return tuple(ast.literal_eval(node))
+        except ValueError:
+            site = ".".join(self.scope)
+            if site not in COMPUTED_LINKS:
+                raise ValueError(f"{site}: a Stated's linked claims are computed; add its site to COMPUTED_LINKS")
+            return COMPUTED_LINKS[site]()
+
     def visit_Call(self, node):
         if getattr(node.func, "id", getattr(node.func, "attr", None)) == "Stated":
             keywords = {k.arg: k.value for k in node.keywords}
             name = node.args[0] if node.args else keywords["name"]
-            links = [tuple(ast.literal_eval(keywords[k])) if k in keywords else () for k in ("consequence",
-                                                                                          "special_cases")]
+            links = [self._links(keywords[k]) if k in keywords else () for k in ("consequence", "special_cases")]
             names = _literal_names(name, self.constants)
             if names:
                 self.calls.append((names, ".".join(self.scope), *links))

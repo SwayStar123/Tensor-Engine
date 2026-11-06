@@ -29,7 +29,8 @@ from tensor_engine.validate import (Check, Deviation, conformance, expect, expec
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
-from tensor_engine.assumptions import GradientScale, bounded_input_range, exponential_input_moments
+from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.assumptions import GradientScale, bounded_input_range, subgaussian_input
 from tensor_engine.solve import evaluate, evaluate_resolved
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -463,29 +464,38 @@ def _ranged_exp(depth: int = 2) -> Graph:
 
 
 def _exp_premises(graph) -> set:
-    """The input premises its exp ops state (`assumptions.bounded_input_range` or `exponential_input_moments`)."""
-    return {s for s in derive(graph).stated if s.name.startswith(("bounded input range", "exponential input moments"))}
+    """The input premises its exp ops state (`assumptions.bounded_input_range` or `subgaussian_input`)."""
+    return {s for s in derive(graph).stated if s.name.startswith(("bounded input range", "sub-Gaussian input"))}
 
 
 @pytest.mark.parametrize("opt", [ADAM, SGD], ids=lambda o: o.name)
 def test_mlp_width_exp_on_a_bounded_range(opt):
     """exp on a bounded input range (stated at each exp, derived from the graph) is measured as derived (forward 0,
     change dx, gradient g)."""
-    assert _exp_premises(_ranged_exp()) == {bounded_input_range(f"e{i}") for i in range(2)}
+    claims = ACTIVATIONS["exp"].range_claims()
+    assert _exp_premises(_ranged_exp()) == {bounded_input_range(f"e{i}", "exp", claims) for i in range(2)}
     checks = conformance(_ranged_exp(), opt, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_ranged_exp())
     assert off(checks, MLP_SIZES) == []
 
 
-def test_mlp_width_exp_off_its_range_is_detected():
-    """Off a range the rule holds in expectation only (`assumptions.exponential_input_moments`, stated at each exp): the
-    second exp reads a Gaussian of variance v ~ e^2, whose sample mean square over N entries reaches E e^(2x) only
-    past N ~ e^(2v) (millions) and grows with the width below it, and the gate fires on it."""
-    graph = mlp(act="exp")
-    assert _exp_premises(graph) == {exponential_input_moments(op.output.name) for op in graph.ops
-                                    if op.attrs.get("fn") == "exp"}
-    checks = conformance(graph, ADAM, "width", **MLP_KWARGS)
-    assert _fired(checks, MLP_SIZES, "forward h1")
+def test_mlp_width_exp_of_a_sub_gaussian_input():
+    """exp of a lookup of a one-hot input (each entry one Gaussian init weight, of variance v = 1) holds in expectation
+    only (`assumptions.subgaussian_input`, stated at the exp, no data premise: the input is one-hot); at v = 1 the
+    widths are past its crossover e^(2v), and it is measured as derived."""
+    graph = mlp(depth=1, act="exp")
+    assert _exp_premises(graph) == {subgaussian_input("h0", "exp", ACTIVATIONS["exp"].range_claims())}
+    assert not [s for s in derive(graph).stated if s.name.startswith("sub-Gaussian data")]
+    checks = conformance(graph, ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(16)})    # 16 needed
+    assert measured(checks) == expected_quantities(graph)
+    assert off(checks, MLP_SIZES) == []
+
+
+def test_exp_of_an_exp_is_refused():
+    """The second exp of an exp MLP reads W exp(W' x): given exp(W' x) a Gaussian of variance ~ |exp(W' x)|^2 / n,
+    unconditionally a Gaussian mixture of lognormal variance (E e^(2y) infinite), which no rule reads."""
+    with pytest.raises(ValueError, match="h1: exp is Lipschitz and bounded only on a bounded input range"):
+        mlp(act="exp")
 
 
 SLOW_LAWS = ["gaussian", pytest.param("uniform", marks=pytest.mark.slow),

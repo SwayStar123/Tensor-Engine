@@ -6,18 +6,38 @@ from fractions import Fraction
 
 from .. import claims, provenance, rulelang, rules
 from ..activations import ACTIVATIONS
-from ..assumptions import bounded_input_range, exponential_input_moments
+from ..assumptions import Stated, bounded_input_range, subgaussian_data, subgaussian_input
 from ..capture import Law
+from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
 from ..netsor import Nonlin, Outside
 from ..rulelang import Case, Input, Str, Var, claim, present
-from .base import (ALL, KEPT, POSITION_WISE, ZERO, Dependence, Primitive, Sums, bounded_range, own_first, passes,
-                   rescaled)
+from .base import (ALL, BOUNDED, KEPT, POSITION_WISE, ZERO, Dependence, Primitive, Sums, data_premises,
+                   entry_tail, own_first, passes, rescaled)
 from .dependence import pointwise
 
 FN = Str("fn")
+
+
+def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
+    """The premises an on-range activation's rules read its input under (`Activation.on_range`): a bounded range, or a
+    sub-Gaussian law at init (`entry_tail`), with the data assumptions that rests on (`data_premises`); None for any
+    other input, which no rule reads (`_unranged`)."""
+    tail = entry_tail(x)
+    if tail is None:
+        return None
+    premise = (bounded_input_range if tail == BOUNDED else subgaussian_input)(name, fn, ACTIVATIONS[fn].range_claims())
+    return (premise, *map(subgaussian_data, data_premises(x)))
+
+
+def _unranged(name: str, fn: str, x: Tensor) -> str:
+    return (f"{name}: {fn} is Lipschitz and bounded only on a bounded input range, and the graph derives neither a "
+            f"bounded range nor a sub-Gaussian law at init for its input {x.name} (e.g. exp of an exp, of a linear map "
+            "of a sub-Gaussian input over a fixed fan-in, of a product of two unbounded factors, of a loaded buffer or "
+            "of a bounded entry times a derived multiplier), so no rule reads it; bound the input first (e.g. through "
+            "a tanh or a sigmoid)")
 
 
 def _by_fn(table: tuple, read, body) -> Case:
@@ -103,7 +123,10 @@ class Act(Primitive):
         """An elementwise nonlinearity from the activation registry (`activations.ACTIVATIONS`)."""
         if fn not in ACTIVATIONS:
             raise ValueError(f"unsupported activation {fn!r}")
-        return graph._op(Act.kind, (x,), x.dims, name or f"{fn}({x.name})", fn=fn)
+        name = name or f"{fn}({x.name})"
+        if ACTIVATIONS[fn].on_range is not None and _range_premises(name, fn, x) is None:
+            raise ValueError(_unranged(name, fn, x))
+        return graph._op(Act.kind, (x,), x.dims, name, fn=fn)
 
     def output_layout(self, op):
         return op.inputs[0].physical_layout
@@ -125,15 +148,23 @@ class Act(Primitive):
         return op.attrs["fn"]
 
     def stated(self, op, assumptions=None):
-        if ACTIVATIONS[op.attrs["fn"]].on_range is None:
+        fn = op.attrs["fn"]
+        if ACTIVATIONS[fn].on_range is None:
             return super().stated(op, assumptions)
-        ranged = bounded_input_range if bounded_range(op.inputs[0]) else exponential_input_moments
-        return super().stated(op, assumptions) + (ranged(op.output.name),)
+        premises = _range_premises(op.output.name, fn, op.inputs[0])
+        if premises is None:     # a graph rewritten after its build (a freed multiplier)
+            raise DerivationError(_unranged(op.output.name, fn, op.inputs[0]))
+        return super().stated(op, assumptions) + premises
 
-    def bounds_range(self, op, bounded):
-        # |phi(x)| <= cap, or phi continuous on the input's range (a + b |x|; on_range's bound)
-        magnitude = ACTIVATIONS[op.attrs["fn"]].magnitude
-        return magnitude is not None and magnitude[2] is not None or bounded[0]
+    def entry_tail(self, op, tails):
+        # |phi(x)| <= cap is bounded; |phi(x)| <= a + b |x| keeps the input's tail; an on-range phi keeps only a
+        # bounded range (exp of a sub-Gaussian entry is lognormal-like)
+        a = ACTIVATIONS[op.attrs["fn"]]
+        if a.magnitude is not None and a.magnitude[2] is not None:
+            return BOUNDED
+        if a.on_range is not None:
+            return BOUNDED if tails[0] == BOUNDED else None
+        return tails[0]
 
     def scalar_function(self, op):
         return ACTIVATIONS[op.attrs["fn"]].breakpoints

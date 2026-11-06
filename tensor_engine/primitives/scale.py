@@ -10,7 +10,7 @@ from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
 from .base import (KEPT, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums, every_entry,
-                   loaded_table_stated, passes, rescaled)
+                   loaded_table_stated, loaded_table_tail, passes, rescaled)
 from .dependence import pointwise
 from .offset import _constant, table_rows
 
@@ -48,6 +48,7 @@ class Scale(Primitive):
         return laws[0]
 
     stated = loaded_table_stated
+    entry_tail = loaded_table_tail
 
     # ----- theory: a fixed (or free) multiplier --------------------------------------------------------------------
     # linear: the change is scaled alike
@@ -58,7 +59,6 @@ class Scale(Primitive):
 
     def keeps_entries(self, op):
         return True
-
     def hidden_after(self, op, hidden):
         # a finite recorded multiplier keeps 0 (a derived factor is positive); -inf only a positive one (a negative or
         # zero one makes +inf or NaN); a buffer's entries are not recorded
