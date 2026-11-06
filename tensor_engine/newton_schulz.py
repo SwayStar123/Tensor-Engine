@@ -12,7 +12,7 @@ duality ||B||_* >= <P(A), B> = ||A||_* + <P(A), B - A> (P(A) is a subgradient of
 and B and adding gives it. The quintic is not: its singular-value map p has p'(1/160) < 0 (`QUINTIC_DECREASING_AT`, exact
 rational arithmetic in the tests), and `QUINTIC_WITNESS` is a pair with a negative inner product through `orthogonalise`.
 An increasing singular-value map is not enough after the Frobenius normalisation: one normalised cubic Newton-Schulz
-step has <M, J M> = -21/800 at a 2x2 point (pro answer p9 Lemma 11, unverified paper; checked in the tests), so no
+step has <M, J M> = -21/800 at a 2x2 point (pro answer p9 Lemma 11, unverified; checked in the tests), so no
 normalised Newton-Schulz polynomial is offered as a monotone orthogonaliser.
 
 Correlation map: E<O(A), O(B)> / E|O(A)|^2 for jointly Gaussian A, B of entry correlation rho splits by Wiener chaos
@@ -134,7 +134,8 @@ class Orthogonaliser(Choice):
     EXACT_POLAR = "exact_polar"
 
     def __call__(self, g, eps: float = NEWTON_SCHULZ_EPS):
-        """The executed orthogonalisation of a 2-d torch tensor; ``eps`` damps the normalisation by ||G||_F."""
+        """The executed orthogonalisation of a 2-d torch tensor; ``eps`` damps the quintic's normalisation by ||G||_F
+        (the polar factor is invariant to it)."""
         return orthogonalise(g, eps=eps) if self is Orthogonaliser.NEWTON_SCHULZ else polar(g)
 
     def singular_value_map(self, s):

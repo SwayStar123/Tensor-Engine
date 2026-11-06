@@ -43,6 +43,8 @@ moving-parameter limit not derived); the offset is zero for independent sign-sym
 o(1))/(1−β1) with bias correction (paper; D3 open in Lean). The executed Muon susceptibility is indefinite near a
 bad-spectrum matrix ray (2x2 sign change at condition number ≈ 1e4), so fixed-memory Muon's rule stays underived
 ([findings_log](findings_log.md#2026-10-31--adams-batch--duration-exponents-under-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)).
+The sign change is the quintic's: it is not monotone, the exact polar factor (an `Orthogonal` option) is
+([monotone](findings_log.md#2026-11-06--the-shipped-quintic-newton-schulz-is-not-monotone-the-exact-polar-factor-is)).
 
 The Lean master theorems hold almost surely (O(n⁻²)) and at an n^-1/2 rate ([a.s.](findings_log.md#2026-10-31--the-master-theorem-holds-almost-surely-in-probability-rank-stability-is-strictly-weaker-than-yangs), [rates](findings_log.md#2026-10-31--proved-finite-width-rates-certify-the-n-12-exponent-not-a-usable-width-beyond-the-first-layers)), but
 proved usable widths exist only for init chains and residual MLPs (`min_width`; [usable](findings_log.md#2026-11-01--usable-proved-widths-come-from-coupling-the-executed-program-to-its-limit-not-from-the-general-master-theorem)), and relu training has no
@@ -491,6 +493,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The shipped quintic Newton-Schulz is not monotone; the exact polar factor is](findings_log.md#2026-11-06--the-shipped-quintic-newton-schulz-is-not-monotone-the-exact-polar-factor-is)
 - [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)
 - [Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed](findings_log.md#2026-11-06--under-held-selections-far-seed-trimming-cuts-nothing-it-and-the-full-mean-tier-are-removed)

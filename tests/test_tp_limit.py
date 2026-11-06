@@ -16,7 +16,7 @@ from tensor_engine.step_damping import damping
 from tensor_engine.errors import DerivationError
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.linear_filter import Filter
-from tensor_engine.newton_schulz import newton_schulz_polynomial
+from tensor_engine.newton_schulz import Orthogonaliser, newton_schulz_polynomial
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import orthogonalise
 from tensor_engine.tp import BASE_EPS, finite
@@ -199,7 +199,8 @@ def test_damped_muon_series_is_newton_schulz_at_true_scale(grow, gap):
 
 
 def _damped_hyper(eps):
-    transform = SimpleNamespace(momentum_filter=lambda betas: Filter((1.0,)))
+    transform = SimpleNamespace(momentum_filter=lambda betas: Filter((1.0,)),
+                                orthogonaliser=Orthogonaliser.NEWTON_SCHULZ)
     return SimpleNamespace(transform=transform, betas=(0.0, 0.0), eps=eps, lr=Scalar(0.1, Fraction(0)),
                            mult=Scalar(1.0, Fraction(0)))
 

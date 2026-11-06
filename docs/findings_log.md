@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — The shipped quintic Newton-Schulz is not monotone; the exact polar factor is
+
+Monotonicity, <O(A) − O(B), A − B> ≥ 0, makes Muon's mean response under any noise positive semidefinite. The exact
+polar factor is monotone (a subgradient of the nuclear norm; pro answer p9 Theorem 9, proof checked). The executed
+quintic (5 steps) is not: p'(1/160) < 0 exactly, and diag(1, 1/200), diag(1, 1/125) give <NS(A) − NS(B), A − B> =
+−1.24e-3 through `orthogonalise` (1/200 maps to 1.154, 1/125 to 0.741). So the 2x2 susceptibility sign change of
+2026-10-31 belongs to the quintic, not to orthogonalisation. Normalisation alone also breaks it: one Frobenius-normalised
+cubic step, with an increasing scalar map, has <M, J M> = −21/800 (p9 Lemma 11, checked numerically), and 5 cubic steps
+have a negative symmetric Jacobian eigenvalue at random 3x3 points; no normalised Newton-Schulz polynomial is offered as
+monotone. `Orthogonal(orthogonaliser="exact_polar")` runs the SVD polar factor; `Transform.monotonicity` records each.
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never

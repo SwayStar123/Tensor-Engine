@@ -1,4 +1,6 @@
 # Done
+- **Monotone orthogonaliser option (task 79 item 5, 2026-11-06).** `Orthogonal(orthogonaliser=...)`: the shipped quintic
+  (not monotone, witness) or the exact polar factor (monotone); every Muon hook and the TP limit read it.
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
   hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
   the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations
