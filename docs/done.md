@@ -1,7 +1,7 @@
 # Done
 - **Task 80 third review fixes (2026-11-06).** A linear map's output is sub-Gaussian at init only of a bounded input
-  or of a sub-Gaussian one over a growing fan-in; one-hot inputs are bounded, dense ones sub-Gaussian under a stated
-  data premise (`subgaussian_data`); exp of anything heavier is refused (the zoo `mlp(act="exp")`, the probe VAE). The
+  or of a sub-Gaussian one over a growing fan-in; one-hot inputs are bounded, dense ones bounded under a stated data
+  premise (`bounded_data`); exp of anything heavier is refused (the zoo `mlp(act="exp")`: an exp of an exp). The
   range premises cite the activation's own claims. Augmented assignment traces as its in-place operator
   (`_AugmentedProxy`), out of place where nothing else sees the write. In-place writes are read from the recording
   run (aten schemas, by storage), so a write through any alias (`.data`, `.detach()`, any view) is seen.

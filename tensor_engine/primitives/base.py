@@ -1194,7 +1194,7 @@ def scaled_tail(op: Op, tail: str | None) -> str | None:
 def entry_tail(t, unassumed=None) -> str | None:
     """The tail of ``t``'s entries at init at every size, from the graph's structure (BOUNDED, SUBGAUSSIAN or None):
     each upstream producer's `Primitive.entry_tail`, evaluated once, inputs first. A one-hot or position-index graph
-    input is BOUNDED; a dense one SUBGAUSSIAN (`assumptions.subgaussian_data`) unless it is ``unassumed``."""
+    input is BOUNDED; a dense one too (`assumptions.bounded_data`) unless it is ``unassumed``."""
     from . import of
 
     def given(x):
@@ -1202,7 +1202,7 @@ def entry_tail(t, unassumed=None) -> str | None:
             return out[id(x.producer)]
         if is_lookup_input(x):
             return BOUNDED
-        return SUBGAUSSIAN if x.encoding == "dense" and x is not unassumed else None
+        return BOUNDED if x.encoding == "dense" and x is not unassumed else None
 
     out = {}
     order = _upstream(t)
@@ -1212,7 +1212,7 @@ def entry_tail(t, unassumed=None) -> str | None:
 
 
 def data_premises(t) -> tuple[str, ...]:
-    """The dense graph inputs whose assumed sub-Gaussian entries ``t``'s entry tail rests on (`entry_tail`)."""
+    """The dense graph inputs whose assumed bounded entries ``t``'s entry tail rests on (`entry_tail`)."""
     inputs = {id(x): x for op in _upstream(t) for x in op.inputs if x.producer is None}
     if t.producer is None:
         inputs[id(t)] = t

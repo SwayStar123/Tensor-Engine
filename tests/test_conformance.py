@@ -485,7 +485,7 @@ def test_mlp_width_exp_of_a_sub_gaussian_input():
     widths are past its crossover e^(2v), and it is measured as derived."""
     graph = mlp(depth=1, act="exp")
     assert _exp_premises(graph) == {subgaussian_input("h0", "exp", ACTIVATIONS["exp"].range_claims())}
-    assert not [s for s in derive(graph).stated if s.name.startswith("sub-Gaussian data")]
+    assert not [s for s in derive(graph).stated if s.name.startswith("bounded data")]
     checks = conformance(graph, ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(16)})    # 16 needed
     assert measured(checks) == expected_quantities(graph)
     assert off(checks, MLP_SIZES) == []

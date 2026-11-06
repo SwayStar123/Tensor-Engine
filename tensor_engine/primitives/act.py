@@ -6,7 +6,7 @@ from fractions import Fraction
 
 from .. import claims, provenance, rulelang, rules
 from ..activations import ACTIVATIONS
-from ..assumptions import Stated, bounded_input_range, subgaussian_data, subgaussian_input
+from ..assumptions import Stated, bounded_data, bounded_input_range, subgaussian_input
 from ..capture import Law
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
@@ -29,7 +29,7 @@ def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
     if tail is None:
         return None
     premise = (bounded_input_range if tail == BOUNDED else subgaussian_input)(name, fn, ACTIVATIONS[fn].range_claims())
-    return (premise, *map(subgaussian_data, data_premises(x)))
+    return (premise, *map(bounded_data, data_premises(x)))
 
 
 def _unranged(name: str, fn: str, x: Tensor) -> str:

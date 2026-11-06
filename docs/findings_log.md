@@ -23,10 +23,10 @@ range per exp op only where the graph bounds the input (`bounded_input_range`: e
 derives the input sub-Gaussian at init, that law (`subgaussian_input`). Given x, (W x)_i is sub-Gaussian of proxy
 ~ |x|²/fan_in; unconditionally that is O(1) only for a bounded x (any fan-in: a one-hot lookup) or a sub-Gaussian x
 over a growing fan-in (E e^(t|x|²/n) = Π_j E e^(t x_j²/n) stays bounded); over a fixed fan-in it sums products of two
-sub-Gaussians. A dense data input is sub-Gaussian only under a stated data premise (`subgaussian_data`), stated where
-an exp's premise rests on it. Heavier inputs are refused (exp of W exp(W'x): a Gaussian of lognormal variance, E e^(2y)
-= ∞; of h·h: E e^(2h²) = ∞ once v ≥ 1/4; of a buffer loaded per width; of a fixed fan-in linear map of dense data, as
-in the probe VAE's `exp(0.5 · logvar)` behind `Linear(8, w)`). For a Gaussian input of variance v, E e^(2x) = e^(2v)
+sub-Gaussians. A dense data input is bounded under a stated data premise (`bounded_data`: normalised features),
+stated where an exp's premise rests on it; a sub-Gaussian data premise would refuse the probe VAE's `exp(0.5 · logvar)`
+behind `Linear(8, w)`, a fixed fan-in. Heavier inputs are refused (exp of W exp(W'x): a Gaussian of lognormal variance,
+E e^(2y) = ∞; of h·h: E e^(2h²) = ∞ once v ≥ 1/4; of a buffer loaded per width). For a Gaussian input of variance v, E e^(2x) = e^(2v)
 is Θ(1): the exponent 0 holds in expectation. The typical value lags: the mean square over N entries is a sum of N lognormals of
 log-variance 4v, which obeys the law of large numbers only for log N > 2v (the random-energy-model threshold for sums
 of exponentials of Gaussians); below N ≈ e^(2v) it is ≈ e^(2√(2v log N)) / N, local slope √(2v / log N) − 1 in log N.

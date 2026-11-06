@@ -155,8 +155,8 @@ ASSUMPTION_DISPOSITIONS = {
                                              "an input the graph derives sub-Gaussian at init but does not bound, read "
                                              "in expectation; typical values reach it only past width ~e^(2v), "
                                              "measured"),
-    "sub-Gaussian data entries at " + PREFIX_MARK: ("data assumption, not derivable from the graph: a dense input's "
-                                                    "entries are sub-Gaussian of O(1) proxy; stated only where an "
+    "bounded data entries at " + PREFIX_MARK: ("data assumption, not derivable from the graph: a dense input's "
+                                                    "entries are bounded, |x| <= O(1); stated only where an "
                                                     "on-range activation's input premise rests on it"),
     "product change moments": "conditional modelling assumption, not proved: a product's change terms have ms "
                               "within constant factors of the factors' (no magnitude conspiracy)",

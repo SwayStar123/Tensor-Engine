@@ -13,7 +13,7 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.assumptions import ExactRank, bounded_input_range, subgaussian_data, subgaussian_input
+from tensor_engine.assumptions import ExactRank, bounded_data, bounded_input_range, subgaussian_input
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
@@ -4759,7 +4759,7 @@ def test_sin_is_a_bounded_activation_and_cos_a_shifted_sin():
 def _ranges(d) -> set:
     """The on-range activations' stated input premises in ``d``, with the data premises they rest on."""
     return {s for s in d.stated if s.name.startswith(("bounded input range", "sub-Gaussian input",
-                                                      "sub-Gaussian data"))}
+                                                      "bounded data"))}
 
 
 EXP_CLAIMS = ACTIVATIONS["exp"].range_claims()
@@ -4845,11 +4845,12 @@ def test_exp_of_an_input_neither_bounded_nor_sub_gaussian_is_refused(fn):
         trace(lambda w: Loaded(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
 
 
-def test_exp_of_a_fixed_fan_in_linear_map_of_dense_data_is_refused():
-    """A linear map over a fixed fan-in of a dense input sums products of two sub-Gaussians (sub-exponential, given the
-    data a Gaussian of variance ~ |x|^2): exp of it is refused, not read under the data's sub-Gaussian law."""
-    with pytest.raises(FrontendError, match="derives neither a bounded range nor a sub-Gaussian law at init"):
-        trace(lambda w: Elementwise(w, torch.exp), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+def test_exp_of_a_fixed_fan_in_linear_map_of_dense_data_rests_on_bounded_data():
+    """A linear map over a fixed fan-in of a dense input is sub-Gaussian at init only of bounded data: exp of it states
+    the sub-Gaussian input and the bounded data premise (`assumptions.bounded_data`, labelled by the input)."""
+    t = trace(lambda w: Elementwise(w, torch.exp), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    (name,) = [op.output.name for op in t.graph.ops if op.attrs.get("fn") == "exp"]
+    assert _ranges(derive(t.graph)) == {subgaussian_input(name, "exp", EXP_CLAIMS), bounded_data("x")}
 
 
 class OnInput(Elementwise):
@@ -4859,20 +4860,20 @@ class OnInput(Elementwise):
 
 @pytest.mark.parametrize(("fn", "data"), ((torch.exp, True), (lambda x: torch.exp(torch.tanh(x)), False)))
 def test_exp_of_dense_data_states_its_data_premise_only_where_it_rests_on_it(fn, data):
-    """exp of the dense input itself reads it under its stated sub-Gaussian law (`assumptions.subgaussian_data`,
-    labelled by the input); through a tanh the range is bounded and no data premise is stated."""
+    """exp of the dense input itself reads its stated bounded range (`assumptions.bounded_data`, labelled by the
+    input); through a tanh the range is bounded whatever the data and no data premise is stated."""
     t = trace(lambda w: OnInput(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
     d = derive(t.graph)
     assert d.issues == []
     (name,) = [op.output.name for op in t.graph.ops if op.attrs.get("fn") == "exp"]
-    premise = (subgaussian_input if data else bounded_input_range)(name, "exp", EXP_CLAIMS)
-    assert _ranges(d) == ({premise, subgaussian_data("x")} if data else {premise})
+    premise = bounded_input_range(name, "exp", EXP_CLAIMS)
+    assert _ranges(d) == ({premise, bounded_data("x")} if data else {premise})
 
 
 def test_linear_entry_tails():
     """A linear map's output is sub-Gaussian at init given a bounded input over any fan-in, or a sub-Gaussian one over
     a growing fan-in; over a fixed fan-in of a sub-Gaussian input, or of an input of heavier tail, none is derived. A
-    dense input's assumed tail is a data premise exactly where the result rests on it (`data_premises`)."""
+    dense input's assumed bounded entries are a data premise exactly where the result rests on it (`data_premises`)."""
     g = Graph()
     d_in, n, one = g.dim("in"), g.dim("hidden", width=1), g.dim("one")
     x, u, v = g.input("x", d_in), g.input("u", d_in, encoding="dense"), g.input("v", n, encoding="dense")
@@ -4880,13 +4881,13 @@ def test_linear_entry_tails():
     assert (entry_tail(x), entry_tail(h), entry_tail(g.linear(h, n, "W2"))) == (BOUNDED, SUBGAUSSIAN, SUBGAUSSIAN)
     assert entry_tail(g.linear(g.linear(x, one, "Wa"), n, "Wb")) is None
     assert entry_tail(g.linear(g.act(h, "exp", name="e1"), n, "W3")) is None
-    assert entry_tail(g.linear(u, n, "Wu")) is None
+    assert entry_tail(g.linear(u, n, "Wu")) == SUBGAUSSIAN
     wide = g.add(g.linear(v, n, "Wv"), g.linear(g.act(u, "tanh", name="tu"), n, "Wt"), "sum")
     assert (entry_tail(wide), entry_tail(wide, unassumed=v)) == (SUBGAUSSIAN, None)
     assert (data_premises(wide), data_premises(h), data_premises(u)) == (("v",), (), ("u",))
     g.loss(g.linear(g.act(wide, "exp", name="e2"), d_in, "W_out"))
-    assert {subgaussian_input("e2", "exp", EXP_CLAIMS), subgaussian_data("v")} <= set(derive(g).stated)
-    assert subgaussian_data("u") not in derive(g).stated
+    assert {subgaussian_input("e2", "exp", EXP_CLAIMS), bounded_data("v")} <= set(derive(g).stated)
+    assert bounded_data("u") not in derive(g).stated
 
 
 @pytest.mark.parametrize(("fn", "reason"), (

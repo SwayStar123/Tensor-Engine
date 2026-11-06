@@ -517,14 +517,14 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "input over a fixed fan-in, a product of two unbounded factors, a loaded buffer) gets no rule.")
 
 
-def subgaussian_data(name: str) -> Stated:
-    """A dense graph input's entries taken sub-Gaussian, where an entry tail rests on it
-    (`primitives.base.data_premises`)."""
+def bounded_data(name: str) -> Stated:
+    """A dense graph input's entries taken bounded, where an entry tail rests on it (`primitives.base.data_premises`)."""
     return Stated(
-        f"sub-Gaussian data entries at {name}",
-        f"The dense data input {name} has sub-Gaussian entries of O(1) variance proxy at every size (e.g. normalised "
-        "or standardised features, Gaussian noise; not heavy-tailed raw data). The graph cannot derive the data's law; "
-        "an on-range activation's input premise downstream (`subgaussian_input`, `bounded_input_range`) rests on it.")
+        f"bounded data entries at {name}",
+        f"The dense data input {name} has entries |x| <= M_data = O(1) at every size (e.g. pixels or features "
+        "normalised to a fixed range; not Gaussian noise or heavy-tailed raw data). The graph cannot derive the data's "
+        "law; an on-range activation's input premise downstream (`subgaussian_input`, `bounded_input_range`) rests on "
+        "it. A sub-Gaussian law would not do: a linear map of it over a fixed fan-in is only sub-exponential.")
 
 
 MOVING_BETA_STEP_BOUND = Stated(
