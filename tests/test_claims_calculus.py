@@ -161,7 +161,8 @@ def test_rotated_and_grafted_entries_and_eps(g, fans):
     assert Rotated(True, True, rank="one").entry(g, fi, fo) == _scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=ONE,
                                                                        fan_in=fi, fan_out=fo)
     assert Rotated(True, True, rank="full").entry(g, fi, fo) == Orthogonal().entry(g, fi, fo)
-    for norm, direction in ((Elementwise(), Kronecker()), (Identity(), Orthogonal()), (Elementwise(), Rotated())):
+    for norm, direction in ((Elementwise(), Kronecker()), (Identity(), Orthogonal()), (Elementwise(), Rotated()),
+                            (Elementwise(), Orthogonal())):
         graft = Grafted(norm, direction)
         assert graft.entry(g, fi, fo) == _scalar(GRAFT_NORM, norm_entry=norm.entry(g, fi, fo))
         norm_eps = norm.eps(g, fi, fo)

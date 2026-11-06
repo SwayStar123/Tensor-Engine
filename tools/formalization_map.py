@@ -323,6 +323,13 @@ ASSUMPTION_DISPOSITIONS = {
                           "no RMS; the transform does not execute, so nothing checks the reading"),
     "orthogonal linear Newton-Schulz branch": ("conditional modelling assumption — a flat spectrum reaches the "
                                                "quintic's linear branch only at counted ranks far above a^(2K)"),
+    "exact polar unit spectrum": ("exact by linear algebra for the SVD polar factor (unit singular values on the "
+                                  "input's rank above the float rank cut), not formalised; no Lean op executes it"),
+    "exact polar factor monotone": ("proved on paper (a nuclear-norm subgradient; the executed rank cut's slack "
+                                    "bounded), not formalised; read as data by the fixed-memory certificate"),
+    "newton-schulz quintic not monotone": ("a refutation, not an assumption: an exact-rational witness and an "
+                                           "executed pair (tests/test_orthogonaliser.py); it says why no "
+                                           "monotone-map certificate covers the quintic"),
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
     "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",
