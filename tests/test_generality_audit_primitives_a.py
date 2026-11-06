@@ -4,6 +4,7 @@ Each test asserts the general behaviour; strict xfail, so a fix flips it."""
 import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive_for
+from tensor_engine.exponents import ONE
 from tensor_engine.onset import invariant_params
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import SCALE
@@ -44,15 +45,18 @@ def _linear_attention(memory) -> Graph:
     return g
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-P-2: a scan with no decay and no erasure keeps every past position, but its default "
-                          "memory is fixed")
 def test_undecayed_unerased_scan_memory_is_the_sequence():
     """Without a decay or an erasure, S_t sums every s <= t: the memory is the sequence (as the explicit memory=seq
     derivation reads it), not the default fixed one (`EFFECTIVE_MEMORY`'s premise, a decay or an erasure, is absent)."""
     default, explicit = (derive_for(_linear_attention(m), ADAM) for m in (None, Mono.of(seq=1)))
     assert (default.params["W_v"].sigma, default.params["W_v"].mu) == (explicit.params["W_v"].sigma,
                                                                        explicit.params["W_v"].mu)
+
+
+def test_undecayed_unerased_scan_refuses_a_memory_other_than_the_sequence():
+    """Structure fixes the memory of a scan with no decay and no erasure: a contradicting declaration raises."""
+    with pytest.raises(ValueError, match="memory is the sequence"):
+        _linear_attention(ONE)
 
 
 def _attention(temperature: bool) -> Graph:
