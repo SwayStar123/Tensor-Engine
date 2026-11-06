@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import inspect
 import math
 
 import pytest
@@ -26,6 +27,7 @@ DT = torch.float64
 # small H, where the value and log-sensitivity bounds are within a factor 10-30 of the measured values (K >= 20 puts
 # the value bound below float64 rounding)
 CASES = [(eps, k) for eps in (1e-6, 0.1, 0.3) for k in (1, 2, 5)]
+SHIPPED = tuple(inspect.signature(Sinkhorn.sinkhorn).parameters[k].default for k in ("eps", "iters"))    # (1e-6, 20)
 HS = [0.25, 0.5]
 # float64 autograd at eps = 1e-6 loses about u n K / eps accuracy: p19's form is compared there at K = 1 only
 P19_CASES = [(1e-6, 1)] + [(eps, k) for eps in (1e-3, 0.3) for k in (1, 2, 5, 20)]
@@ -78,7 +80,7 @@ def test_column_sum_value_and_log_sensitivity_bounds(n, H, eps, K):
 
 @pytest.mark.parametrize("n", [2, 4, 16])
 @pytest.mark.parametrize("H", HS)
-@pytest.mark.parametrize("eps,K", CASES)
+@pytest.mark.parametrize("eps,K", CASES + [SHIPPED])
 def test_column_sum_sensitivity_bounds_with_explicit_constants(n, H, eps, K):
     """A consistency check: the explicit S5b constants are inherently loose (measured / bound from 1e-26 to 2e-7 over
     these cases: sinkC1 carries the squared inverse gap), so only a gross error fails it."""

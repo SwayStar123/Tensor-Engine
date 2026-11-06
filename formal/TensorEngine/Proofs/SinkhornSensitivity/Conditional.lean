@@ -9,14 +9,6 @@ open scoped BigOperators
 
 variable {n : ℕ}
 
-private lemma sinkhornSoftmax_pos (ε : ℝ) (Z : Fin n → Fin n → ℝ)
-    (hn : 1 ≤ n) (hε : 0 ≤ ε) (i j : Fin n) :
-    0 < Ops.sinkhornSoftmax ε Z i j := by
-  simp only [Ops.sinkhornSoftmax, Ops.softmaxRow, Ops.exp_real, Ops.sumFin_eq_sum]
-  have hs : 0 < ∑ k, Real.exp (Z i k - Ops.maxFin n (Z i)) :=
-    Finset.sum_pos (fun _ _ ↦ Real.exp_pos _) ⟨⟨0, hn⟩, Finset.mem_univ _⟩
-  exact add_pos_of_pos_of_nonneg (div_pos (Real.exp_pos _) hs) hε
-
 /-- Diagonal potential scalings leave the input cross ratio unchanged. -/
 theorem scaled_cross_ratio (B : Fin n → Fin n → ℝ) (z : State n) :
     ∀ i k j l, scaled B z i j * scaled B z k l *
@@ -39,7 +31,7 @@ theorem logInput_cross_ratio (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
   have hinput (i j : Fin n) : Real.exp (logInput ε Z i j) =
       Ops.sinkhornSoftmax ε Z i j := by
     rw [logInput, Real.exp_log]
-    exact sinkhornSoftmax_pos ε Z hn hε i j
+    exact TensorEngine.sinkhornSoftmax_pos ε hε Z i j
   simp_rw [hinput]
   intro i k j l
   have hij := TensorEngine.sinkhornSoftmax_row_ratio ε H Z hε hZ i l j
@@ -49,8 +41,8 @@ theorem logInput_cross_ratio (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
     Ops.sinkhornSoftmax ε Z i j * Ops.sinkhornSoftmax ε Z k l ≤
         (Real.exp (2 * H) * Ops.sinkhornSoftmax ε Z i l) *
           (Real.exp (2 * H) * Ops.sinkhornSoftmax ε Z k j) :=
-      mul_le_mul hij hkl (sinkhornSoftmax_pos ε Z hn hε k l).le
-        (mul_nonneg hR0 (sinkhornSoftmax_pos ε Z hn hε i l).le)
+      mul_le_mul hij hkl (TensorEngine.sinkhornSoftmax_pos ε hε Z k l).le
+        (mul_nonneg hR0 (TensorEngine.sinkhornSoftmax_pos ε hε Z i l).le)
     _ = Real.exp (2 * H) ^ 2 *
         (Ops.sinkhornSoftmax ε Z i l * Ops.sinkhornSoftmax ε Z k j) := by ring
 

@@ -121,7 +121,7 @@ theorem rows_floor_bridge {n : ℕ} (ε ℓ u : ℝ) (X : Fin n → Fin n → �
 
 /-- The executed Sinkhorn floor remains quantitative after one further row step. -/
 theorem sinkhorn_rows_floor {n : ℕ} (iters : ℕ) (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
-    (hn : 1 ≤ n) (hiters : 1 ≤ iters) (hZ : ∀ i j, |Z i j| ≤ H) (hε : 0 ≤ ε)
+    (hn : 1 ≤ n) (hZ : ∀ i j, |Z i j| ≤ H) (hε : 0 ≤ ε)
     (hsmall : 4 * Real.exp (8 * H) * ε ≤ 1) :
     ∀ i j, 1 / (9 * Real.exp (8 * H) ^ 2 * n) ≤ Ops.sinkhornRows ε (Ops.sinkhorn iters ε Z) i j ∧
       Ops.sinkhornRows ε (Ops.sinkhorn iters ε Z) i j ≤ 8 * Real.exp (8 * H) ^ 2 / n := by
@@ -138,7 +138,7 @@ theorem sinkhorn_rows_floor {n : ℕ} (iters : ℕ) (ε H : ℝ) (Z : Fin n → 
   have hentries : ∀ i j, 1 / (4 * E) / n ≤ Ops.sinkhorn iters ε Z i j ∧
       Ops.sinkhorn iters ε Z i j ≤ (2 * E) / n := by
     simpa only [E, div_div] using
-      (sinkhorn_entries_uniform iters ε H Z hn hiters hZ hε hsmall)
+      (sinkhorn_entries_uniform iters ε H Z hn hZ hε hsmall)
   have hbridge := rows_floor_bridge ε (1 / (4 * E)) (2 * E)
     (Ops.sinkhorn iters ε Z) hε (by positivity) hentries
   intro i j

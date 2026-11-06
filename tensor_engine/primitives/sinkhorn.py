@@ -41,7 +41,7 @@ def _copy_defect(op, decay) -> tuple[Stated, ...]:
     gamma = ", ".join(f"{a}: {p}" for a, p in decay.powers)
     return (Stated("declared Sinkhorn iteration growth",
                    "the iteration count grows with the scaling axes so that C rho^(K-1) <= c prod "
-                   f"N_axis^(-gamma_axis) (C with any matrix-size factor), gamma = {{{gamma}}} "
+                   f"N_axis^(-gamma_axis), gamma = {{{gamma}}} "
                    f"(Assumptions.sinkhorn_defect_decay); the traced K={op.attrs['iters']} is the model's count "
                    "at the traced size and is not checked against it; on copied input streams the copy rule's "
                    "source-constant term takes the eps scale minus gamma; claims.SINKHORN_COLUMN_SENSITIVITY: "

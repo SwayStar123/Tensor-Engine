@@ -100,6 +100,8 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   → `research/gpu_validation_queue.md`
 - **P0.9 Maintenance** (seeded score_clip test, Lean module merges, G6 / UD3 / LC2; UD10 is F-1, the hook review
   P-8). → `research/generality_audit.md`
+- **Sinkhorn S5b at δ(H).** Proved at rate δ(H + 1) with a loose C₁ (Taylor route); p19's fixed-point derivative
+  would give δ(H). p19's Hessian bound (5) is unformalised. → `research/spectral_view.md` S5b
 - **P0.10.5 PyPI release.** Needs the license (user decision). → `research/library.md`
 - **26 Platform-sensitive execution golden.** Float round-off on another OS / torch changes thousands of rows, so
   cloud workers can't validate it; consider tolerance-based comparison for float rows.
