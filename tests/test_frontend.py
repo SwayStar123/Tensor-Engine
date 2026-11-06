@@ -3547,13 +3547,14 @@ def test_graph_dimension_errors_name_the_traced_node():
         def __init__(self, width):
             super().__init__()
             self.width = width
+            self.weight = nn.Parameter(torch.full((width,), 0.5))
 
         def forward(self, a, b, singleton):
-            return (a * b) * singleton
+            return torch.lerp(a * b, singleton, self.weight)
 
     example = lambda model: (torch.randn(2, model.width), torch.randn(2, model.width),  # noqa: E731
                              torch.randn(2, 1))
-    with pytest.raises(FrontendError, match=r"^mul_1: dims differ:"):
+    with pytest.raises(FrontendError, match=r"^lerp: dims differ:"):
         trace(Mismatch, example, (8, 16), {name: "BF" for name in ("a", "b", "singleton")})
 
 
@@ -4886,6 +4887,71 @@ def test_exp_of_dense_data_states_its_data_premise_only_where_it_rests_on_it(fn,
     (name,) = [op.output.name for op in t.graph.ops if op.attrs.get("fn") == "exp"]
     premise = bounded_input_range(name, "exp", EXP_CLAIMS)
     assert _ranges(d) == ({premise, bounded_data("x")} if data else {premise})
+
+
+class Reduced(nn.Module):
+    """Feature sums of a sub-Gaussian map gathered at fixed node positions and times a gain, of its tanh, and of a
+    tanh over a fixed feature count; the exp of the first."""
+    def __init__(self, width: int):
+        super().__init__()
+        self.lin, self.few = nn.Linear(4, width, bias=False), nn.Linear(4, 3, bias=False)
+        self.gain = nn.Parameter(torch.ones(width))
+        self.out = nn.Linear(1, 2, bias=False)
+        self.register_buffer("index", torch.tensor([0, 2, 2, 1, 3]))
+
+    def forward(self, x):
+        h = self.lin(x)
+        scores = (h[self.index] * self.gain).sum(-1, keepdim=True)
+        sums = (scores.exp(), torch.tanh(h).sum(-1, keepdim=True), torch.tanh(self.few(x)).sum(-1, keepdim=True))
+        return tuple(self.out(s) for s in sums)
+
+
+def test_reduction_gain_and_gather_entry_tails():
+    """A position selection keeps every entry's tail and a gain at its constant init a sub-Gaussian one. A sum over a
+    growing feature count of sub-Gaussian entries (independent given their producer's inputs) is sub-Gaussian, so exp
+    of it states that law; of bounded entries, which need not be independent (data), none is derived; over a fixed
+    count the heaviest tail is kept."""
+    traced = trace(Reduced, lambda m: (torch.randn(4, 4),), (32, 64), {"x": "TF"})
+    kinds = {kind: [op for op in traced.graph.ops if op.kind == kind] for kind in ("reshape", "gain", "feature_reduce")}
+    (selection,) = [op for op in kinds["reshape"] if "position_index" in op.attrs]
+    assert (entry_tail(selection.output), entry_tail(kinds["gain"][0].output)) == (SUBGAUSSIAN, SUBGAUSSIAN)
+    assert [entry_tail(op.output) for op in kinds["feature_reduce"]] == [SUBGAUSSIAN, None, BOUNDED]
+    (name,) = [op.output.name for op in traced.graph.ops if op.attrs.get("fn") == "exp"]
+    assert _ranges(derive(traced.graph)) == {subgaussian_input(name, "exp", EXP_CLAIMS), bounded_data("x")}
+
+
+GATES = {
+    "after": lambda h, s: h * s,
+    "before": lambda h, s: s * h,
+    "expanded": lambda h, s: s.expand(-1, -1, h.shape[-1]) * h,
+}
+
+
+class Gated(nn.Module):
+    def __init__(self, width: int, spelling: str):
+        super().__init__()
+        self.fc, self.gate = nn.Linear(16, width, bias=False), nn.Linear(width, 1, bias=False)
+        self.head, self.spelling = nn.Linear(width, 4, bias=False), spelling
+
+    def forward(self, x):
+        h = torch.tanh(self.fc(x))
+        return self.head(GATES[self.spelling](h, torch.sigmoid(self.gate(h))))
+
+
+@pytest.mark.parametrize("spelling", GATES)
+def test_a_size_one_feature_axis_broadcasts_as_copies(spelling):
+    """A per-token gate (a size-1 feature axis) times the hidden state is the product with its copies over the
+    features (numpy broadcasting: `expand`, whose backward sums over the copies), however it is spelled; the gate's
+    map is then a readout of fan-in n (its coefficients the head's)."""
+    traced = trace(lambda w: Gated(w, spelling), lambda m: (torch.randn(2, 5, 16),), (32, 64), {"x": "BTF"})
+    (expand,) = [op for op in traced.graph.ops if op.kind == "expand"]
+    assert expand.inputs[0].dims == traced.graph.params["gate.weight"].out_dims
+    assert expand.output.dims == traced.graph.params["fc.weight"].out_dims
+    for optimizer in (ADAM, MUON):
+        rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
+        gate, head = (tuple(getattr(rules[p], f) for f in ("multiplier", "init_std", "lr", "eps", "weight_decay"))
+                      for p in ("gate.weight", "head.weight"))
+        assert gate == head
 
 
 def test_linear_entry_tails():

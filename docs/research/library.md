@@ -447,14 +447,17 @@ loudly at trace time. Its suspect rules went to task 68 (#110). Status per gap:
 - **R1, ops and layouts** (task 80, `docs/done.md`): done for exp, abs, integer powers, roll, fixed-extent
   cumsum / cumprod, layer scale on NHWC / NCHW, stack, zeros_like, in-batch scores (`IN_BATCH_SCORES`), Swin window
   partition, fixed-index gather / segment sum / fixed `A @ h` (nodes as positions), zero feature pads, runtime-extent
-  pads and slices. ConvNeXt (custom, timm) and CLIP's logits pass module conformance. Open:
+  pads and slices, size-1 feature broadcasts (per-token gates, audit F-8), GAT's edge softmax (an exp over its
+  gathered segment sum: a softmax over fixed groups). ConvNeXt (custom, timm) and CLIP's logits pass module
+  conformance; GAT passes at init scale. Open:
   - refused with the reason: sqrt / fractional powers (needs a lower range certificate), cumsum / cumprod over a
     growing extent (a position-covariance rule; the width readout finding 2026-11-06), nonzero feature pads, one
     coordinate of a width-scaling axis (findings 2026-11-06), maps over the batch axis;
   - exp: the Gaussian-moments branch's rules are stated, not proved; its range is derived only through capped maps;
   - Swin: shifted-window additive masks on a non-token layout; the window-attention conformance misses (P_eff
     crossover at 16 positions, the bias-table q gradient; the same in token-layout controls);
-  - GAT: `leaky_relu` has no rule, then the edge softmax's tensor ÷ tensor normalisation;
+  - GAT: the max-shifted edge softmax (`scatter_reduce` amax); exps summed into literal-sized zeros (a traced
+    constant every call writes);
   - `einsum` on any layout; batch / duration rules under in-batch scores; the learned log-temperature's measured
     update (CLIP `logit_scale`, −0.5 vs 0: suspect S4).
 - **R2, recurrences:** Python-loop scans lowered to a scan primitive (cumsum of log-gates → exp → kernel contraction,
