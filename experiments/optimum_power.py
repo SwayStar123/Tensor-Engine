@@ -11,18 +11,26 @@ and the chance that all nine sweeps pass at a fixed optimum.
 Validation of the derived formulas only; nothing here feeds the protocol.
 
     python -m experiments.optimum_power     # ~3 min
+    python -m experiments.optimum_power --options    # the power options for gate 2.1 and HDiT's sweeps (`options_report`)
 """
 from __future__ import annotations
 
+import argparse
 import math
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from functools import partial
+from typing import NamedTuple
 
 import numpy as np
+from scipy import stats
 
 from experiments import verdicts
-from experiments.hdit_transfer import SWEEPS, Protocol
+from experiments.hdit_jupiter import budget
+from experiments.hdit_jupiter.config import JUPITER
+from experiments.hdit_transfer import AXES, SWEEPS, Protocol, scaled
 from experiments.hf_transfer import LOG2_STEP, SEEDS, arm_fits, arm_stats, engine_verdict, grid_centres, plan
+from experiments.release import sweep as release
 from experiments.release.analyze import drift_tolerance, parabola_fit
 
 H = 0.5
@@ -88,24 +96,29 @@ def robust_spread(sample):
     return float((high - low) / (2 * 1.645))
 
 
-def hdit_passes(rng, r, xs, beta, tau):
+def hdit_fits(rng, r, xs, beta, seeds=SEEDS):
     """One HDiT sweep over coordinates ``xs`` (doublings from the proxy) through the shipped path: per-condition
     {(k, seed): loss} dicts on L = (log2 lr − (centre + βx))²/2 plus a per-seed shift (sd σ) and run noise (sd σ), σ = r h² (h = LOG2_STEP),
-    filled as `plan` asks; whether `engine_verdict` passes."""
+    filled as `plan` asks; the conditions and the engine's fits there."""
     p = replace(Protocol(), proxy=0)
     conds = sorted(xs, key=lambda x: (abs(x), x))
     sigma = r * LOG2_STEP**2
-    shifts = {(x, seed): sigma * rng.standard_normal() for x in conds for seed in SEEDS}
+    shifts = {(x, seed): sigma * rng.standard_normal() for x in conds for seed in seeds}
     vals = {x: {} for x in conds}
     while True:
         starts, dead = grid_centres(conds, lambda a, b: abs(a - b), p, vals.__getitem__)
-        wanted = [(x, point) for x in conds if x not in dead and starts[x] is not None for point in plan(vals[x], starts[x], p)[0]]
+        wanted = [(x, point) for x in conds if x not in dead and starts[x] is not None for point in plan(vals[x], starts[x], p, seeds)[0]]
         if not wanted:
             break
         for x, (k, seed) in wanted:
             loss = (k * LOG2_STEP - (p.centre + beta * x)) ** 2 / 2 + shifts[x, seed] + sigma * rng.standard_normal()
             vals[x][k, seed] = loss
-    fits = arm_fits(conds, starts, dead, vals.__getitem__, p, SEEDS)
+    return conds, arm_fits(conds, starts, dead, vals.__getitem__, p, seeds)
+
+
+def hdit_passes(rng, r, xs, beta, tau):
+    """Whether `engine_verdict` passes on `hdit_fits`' sweep."""
+    conds, fits = hdit_fits(rng, r, xs, beta)
     return engine_verdict(arm_stats(conds, fits, tau))["pass"]
 
 
@@ -159,6 +172,194 @@ def hdit_report(rng):
         print(f"  r={r:<5} {total:.2g}")
 
 
+OPTION_DRAWS = 2000    # binomial half-width at 95%: 0.022 at a rate of 0.5, 0.0095 at 0.05
+OPTION_RATIOS = (0.25, 0.5, 1.0)
+ARCHS = ("llama", "deepseek")
+WIDTH_SETS = {4: WIDTHS, 5: (128, *WIDTHS), 6: (128, *WIDTHS, 4096)}    # release widths: +1 = 128, +2 = 128 and 4096
+W_ARMS = ("sp", "mup", "engine")    # the arms `release.sweep.generate` runs at W
+SIDES = (0, 1, -1)    # the true slope in units of τ: power, then the two edges of the null (size)
+SEED_RUNS = 3    # runs a curve adds per seed beyond the first (best ± 1)
+# (name, conditions or widths added (release: 4 / 5 / 6 widths; HDiT: sweeps grown to that many conditions), seeds, pooled)
+RELEASE_OPTIONS = [("protocol: 4 widths, s 3", 4, 3, False), ("1. +1 width (128)", 5, 3, False),
+                   ("1. +2 widths (128, 4096)", 6, 3, False), ("2. s 6", 4, 6, False), ("2. s 12", 4, 12, False),
+                   ("3. pooled", 4, 3, True), ("4. pooled + 1 width", 5, 3, True), ("4. pooled + 2 widths", 6, 3, True),
+                   ("4. pooled + s 6", 4, 6, True), ("4. pooled + 1 width + s 6", 5, 6, True)]
+HDIT_OPTIONS = [("shipped: 3 / 4 conditions, s 3", None, 3, False), ("1. 4 conditions each", 4, 3, False),
+                ("1. 5 conditions each", 5, 3, False), ("2. s 6", None, 6, False), ("2. s 12", None, 12, False),
+                ("3. pooled", None, 3, True), ("4. pooled + 4 conditions", 4, 3, True),
+                ("4. pooled + s 6", None, 6, True), ("4. pooled + 4 conditions + s 6", 4, 6, True)]
+
+
+class Line(NamedTuple):
+    slope: float
+    sxx: float
+    residual: float    # weighted residual sum of squares
+    df: int
+
+
+def weighted_line(axis, optima, offsets):
+    """`verdicts.drift_bounds`' weighted line before its SE."""
+    weights = [verdicts.vertex_weight(d) for d in offsets]
+    total = sum(weights)
+    mean_x = sum(w * x for w, x in zip(weights, axis)) / total
+    mean_y = sum(w * y for w, y in zip(weights, optima)) / total
+    sxx = sum(w * (x - mean_x) ** 2 for w, x in zip(weights, axis))
+    slope = sum(w * (x - mean_x) * (y - mean_y) for w, x, y in zip(weights, axis, optima)) / sxx
+    residual = sum(w * (y - mean_y - slope * (x - mean_x)) ** 2 for w, x, y in zip(weights, axis, optima))
+    return Line(slope, sxx, residual, len(axis) - 2)
+
+
+def pooled_fixed(fits, taus):
+    """`verdicts.drift_fixed` per fit with one residual variance pooled over the determined ``fits`` ((axis, optima,
+    offsets), None where undetermined: it fails and leaves the pool), df = Σ (k − 2); each slope keeps its own sxx.
+    Assumes equal vertex noise across the pooled fits, up to the vertex weights."""
+    lines = [fit and weighted_line(*fit) for fit in fits]
+    live = [line for line in lines if line]
+    if not live:
+        return [False] * len(fits)
+    df = sum(line.df for line in live)
+    variance = sum(line.residual for line in live) / df
+    quantile = float(stats.t.isf(verdicts.LEVEL, df))
+    return [bool(line) and -tau < line.slope - (half := quantile * math.sqrt(variance / line.sxx)) and line.slope + half < tau
+            for line, tau in zip(lines, taus)]
+
+
+def release_fit(rng, r, beta, widths, seeds):
+    """One engine W curve through the protocol's estimator at slope ``beta`` per doubling: (axis, optima, offsets), None
+    when a width's optimum is undetermined."""
+    axis = [math.log2(width) for width in widths]
+    points = [estimate(rng, r, beta * (x - sum(axis) / len(axis)), seeds, 1.0) for x in axis]
+    return None if any(math.isnan(optimum) for optimum, _ in points) else (axis, *map(list, zip(*points)))
+
+
+def release_passes(fits, taus, pooled):
+    """Per draw, [Llama passes, DeepSeek passes] on ``fits`` = (Llama's, DeepSeek's) lists of `release_fit`."""
+    if pooled:
+        return np.array([pooled_fixed(pair, taus) for pair in zip(*fits)])
+    return np.array([[fit is not None and verdicts.drift_fixed(*fit, tau) for fit, tau in zip(pair, taus)] for pair in zip(*fits)])
+
+
+def release_cell(rng, r, count, seeds, draws):
+    """Gate 2.1's pass rates {(pooled, arch, side): rate}, the fits pooled over both architectures or tested alone;
+    arch "both": both pass, at slope 0. An edge's partner fit is at slope 0 (a linear truth's residuals do not depend on
+    the slope)."""
+    taus = [drift_tolerance(arch) for arch in ARCHS]
+    fits = {side: [[release_fit(rng, r, side * tau, WIDTH_SETS[count], seeds) for _ in range(draws)] for tau in taus] for side in SIDES}
+    out = {}
+    for pooled in (False, True):
+        for side in SIDES:
+            for i, arch in enumerate(ARCHS):
+                out[pooled, arch, side] = release_passes((fits[side][0], fits[0][1]) if i == 0 else (fits[0][0], fits[side][1]), taus, pooled)[:, i].mean()
+        out[pooled, "both", 0] = release_passes((fits[0][0], fits[0][1]), taus, pooled).all(axis=1).mean()
+    return out
+
+
+def grown(xs, count):
+    """``xs`` with conditions added below the proxy until there are ``count`` (None: as they are)."""
+    return tuple(range(min(xs) - max(0, (count or 0) - len(xs)), min(xs))) + tuple(xs)
+
+
+def hdit_cell(rng, r, count, seeds, draws):
+    """{(pooled, side): the nine sweeps' pass rates, then all nine at once} through the shipped path, the sweeps grown
+    to ``count`` conditions; pooled: one residual variance over the nine engine fits (df Σ (k − 2))."""
+    sweeps = [grown(sweep.xs, count) for sweep in SWEEPS.values()]
+    taus = [verdicts.drift_tolerance(max(xs)) for xs in sweeps]
+    out = {}
+    for side in SIDES:
+        passes = {False: [], True: []}
+        for _ in range(draws):
+            drawn = [hdit_fits(rng, r, xs, side * tau, tuple(range(1, seeds + 1))) for xs, tau in zip(sweeps, taus)]
+            passes[False].append([engine_verdict(arm_stats(conds, fits, tau))["pass"] for (conds, fits), tau in zip(drawn, taus)])
+            passes[True].append(pooled_fixed([None if any(f.optimum is None for f in fits) else
+                                              (conds, [f.optimum for f in fits], [f.optimum - f.best * LOG2_STEP for f in fits])
+                                              for conds, fits in drawn], taus))
+        for pooled, rows in passes.items():
+            out[pooled, side] = [*np.mean(rows, axis=0), float(np.mean([all(row) for row in rows]))]
+    return out
+
+
+def w_run_hours(variant, arch, width):
+    """One W run's GPU-hours at the assumed MFU (`release.target_run_gpu_hours`' arithmetic, no contingency); raises when
+    the run does not fit the memory budget (`release.base_config`)."""
+    depth = release._shape("W", arch, variant)[0][1]
+    config = release.base_config(variant, "W", arch, "engine", width, depth, 0.0, 1)
+    flops = release._flops_per_token(arch, width, depth, config["seq"], config["vocab"], config["experts"]) * config["tokens"]
+    return flops / (release.PROTOCOL["peak_flops"] * release._assumed_mfu(arch, width)) / 3600
+
+
+def release_added_hours(variant, count, seeds):
+    """W GPU-hours per variant added by ``count`` widths and ``seeds`` over the protocol's: (Engine's curves, every arm's)."""
+    def hours(widths, seeds):
+        runs = release.PROTOCOL["grid_points"]["W"] + SEED_RUNS * (seeds - 1)
+        return sum(runs * w_run_hours(variant, arch, width) for arch in ARCHS for width in widths)
+    added = hours(WIDTH_SETS[count], seeds) - hours(WIDTHS, len(release.PROTOCOL["seeds"]))
+    return added, added * len(W_ARMS)
+
+
+def hdit_added_hours(count, seeds):
+    """HDiT GPU-hours added by growing the sweeps to ``count`` conditions and ``seeds`` over `budget`'s TYPICAL plan (8
+    seed-1 runs per curve and SEED_RUNS per further seed): (Engine's curves, every arm's); the proxy's extra seeds
+    are counted once (Engine; SP and Engine)."""
+    def runs(seeds):
+        return budget.TYPICAL["grid"] - SEED_RUNS * (len(SEEDS) - 1) + SEED_RUNS * (seeds - 1)
+
+    def seconds(name, x):
+        return budget.run_seconds(JUPITER, tuple(scaled(v, x) if axis in SWEEPS[name].axes else v for axis, v in zip(AXES, JUPITER.proxy)))
+
+    engine = every = 0.0
+    for name, sw in SWEEPS.items():
+        added = (sum(runs(seeds) * seconds(name, x) for x in grown(sw.xs, count) if x)
+                 - sum(runs(len(SEEDS)) * seconds(name, x) for x in sw.xs if x))
+        engine, every = engine + added, every + added * len(sw.arms)
+    proxy = SEED_RUNS * (seeds - len(SEEDS)) * budget.run_seconds(JUPITER, JUPITER.proxy)
+    return (engine + proxy) / 3600, (every + 2 * proxy) / 3600
+
+
+def rate_text(rate, draws, edge=False):
+    """A rate to 2 digits; at a null's edge, ``*`` where its 95% binomial lower bound exceeds LEVEL (size not held)."""
+    flag = edge and rate - 1.96 * math.sqrt(rate * (1 - rate) / draws) > verdicts.LEVEL
+    return f"{rate:.2f}{'*' if flag else ''}"
+
+
+def run_cells(rng, function, keys):
+    """``function(rng, r, *key, OPTION_DRAWS)`` for every ratio and key, in processes: {(r, key): result}."""
+    jobs = [(r, key) for r in OPTION_RATIOS for key in keys]
+    with ProcessPoolExecutor() as pool:
+        futures = [pool.submit(function, child, r, *key, OPTION_DRAWS) for (r, key), child in zip(jobs, rng.spawn(len(jobs)))]
+        return {job: future.result() for job, future in zip(jobs, futures)}
+
+
+def options_report(rng):
+    """The options for giving gate 2.1 and HDiT's nine sweeps power, as markdown tables: pass rates of a truly fixed
+    engine (power), at the null's edges ±τ (size; * = not held), and added GPU-hours (Engine's curves / every arm)."""
+    taus = {arch: drift_tolerance(arch) for arch in ARCHS}
+    cells = run_cells(rng, release_cell, sorted({(count, seeds) for _, count, seeds, _ in RELEASE_OPTIONS}))
+    print(f"Gate 2.1 (release): {OPTION_DRAWS} draws per cell, s seeds at best ± 1, offset 1σ, τ " +
+          ", ".join(f"{a} {t:.3f}" for a, t in taus.items()) + "; power = P(pass | slope 0); size = P(pass | slope +τ / −τ)\n")
+    print("| option | +GPU-h small | +GPU-h medium | r | Llama power | Llama size | DeepSeek power | DeepSeek size | both pass |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for name, count, seeds, pooled in RELEASE_OPTIONS:
+        cost = [release_added_hours(v, count, seeds) for v in ("small", "medium")]
+        for r in OPTION_RATIOS:
+            out = cells[r, (count, seeds)]
+            row = [f"{out[pooled, a, 0]:.2f} | " + " / ".join(rate_text(out[pooled, a, s], OPTION_DRAWS, True) for s in (1, -1)) for a in ARCHS]
+            print(f"| {name} | " + " | ".join(f"{e:.0f} / {a:.0f}" for e, a in cost) + f" | {r} | " + " | ".join(row) + f" | {out[pooled, 'both', 0]:.2f} |")
+    cells = run_cells(rng, hdit_cell, sorted({(count, seeds) for _, count, seeds, _ in HDIT_OPTIONS}, key=str))
+    classes = {n: [i for i, sw in enumerate(SWEEPS.values()) if len(sw.xs) == n] for n in (3, 4)}
+    print(f"\nHDiT, nine sweeps through the shipped path: {OPTION_DRAWS} draws per cell (joint over the nine); a class's rate is "
+          "the mean over its sweeps; sizes at +τ / −τ with the class's sweeps as draws\n")
+    print("| option | +GPU-h | r | six 3-condition sweeps: power | size | three 4-condition sweeps: power | size | P(all nine) |")
+    print("|---|---|---|---|---|---|---|---|")
+    for name, count, seeds, pooled in HDIT_OPTIONS:
+        cost = hdit_added_hours(count, seeds)
+        for r in OPTION_RATIOS:
+            out = cells[r, (count, seeds)]
+            row = [f"{np.mean([out[pooled, 0][i] for i in members]):.2f} | " + " / ".join(
+                rate_text(np.mean([out[pooled, s][i] for i in members]), OPTION_DRAWS * len(members), True) for s in (1, -1))
+                for members in classes.values()]
+            print(f"| {name} | {cost[0]:.0f} / {cost[1]:.0f} | {r} | " + " | ".join(row) + f" | {out[pooled, 0][-1]:.2g} |")
+
+
 def main():
     rng = np.random.default_rng(0)
     print("Vertex SE (octaves), fixed window, s = 3: small-noise formula vs MC robust sd (20000 draws)")
@@ -185,4 +386,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--options", action="store_true", help="the power options report instead of the default run")
+    if parser.parse_args().options:
+        options_report(np.random.default_rng(0))
+    else:
+        main()
