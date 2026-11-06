@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — A scan with no decay and no erasure remembers the whole sequence; its init moments are exact, not capped
+
+GA2-P-2: the delta rule's memory defaulted to fixed even with neither decay nor erasure, where S_t sums every s <= t.
+It is now derived from structure: `graph.seq` then (as attention's keys), fixed otherwise (`EFFECTIVE_MEMORY`, stated
+only when its premise is present); a contradicting declaration is refused. Prediction change: undecayed, unerased
+linear attention along seq gets W_v sigma seq^-1 n^-1/2 and lr seq^-1 n^-1 (was n^-1/2, n^-1), a softmax-like 1/T on
+the values. GA2-P-7: `predict` capped the decay's RMS at 1 and called its reading an upper estimate. Under independent
+q, k, v, gates, i.i.d. gates and keys across positions and a fixed key length, the init moments are exact, erasure
+included (psi = 1 - 2 E[beta] k^2 + E[beta^2] dk k^4 per step); the earlier reading ignored the erasure and the
+output's rho (0). A fluctuating key length or a positively associated decay make it a lower reading; a state growing
+geometrically (E[alpha^2] psi > 1) or a gate law no nonnegative i.i.d. gate has is refused. Open: erasure without
+decay forgets in ~ dk / (beta ||k||^2) steps, so with dk growing the memory grows too; it is still read fixed.
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never

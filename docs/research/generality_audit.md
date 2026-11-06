@@ -18,10 +18,6 @@ findings below or carried at the end.
   too, whose statistics span positions. A parameter with an O(1) gradient is reported `cancelled`: a false
   EXACT_CANCELLATION in `Rule.assumes` (`solve.py:2257`); its lr / eps are unchanged. Gate SCALE on `couples_slots`.
   xfail `primitives_b`. S.
-- **P-2** delta_rule (`primitives/delta_rule.py:312`, `:526`). The scan's memory defaults to fixed even with no decay
-  and no erasure, where structure makes it the whole sequence. W_v comes out (n^-1/2, n^-1) instead of
-  (seq^-1 n^-1/2, seq^-1 n^-1). Derive memory from decay and erase, and refuse when they are absent rather than state
-  "effective memory". xfail `primitives_a`. S.
 - **O-2** `rank="full"` (`calculus.py:1565` `_rank_cap`, Orthogonal / Kronecker / Rotated, `dual.py:48`,
   `update_norms.py:289`). FULL_RANK_GRADIENT is stated (Muon: silently assumed, fuzzer A1, task 77) where `read_rank`
   refutes it at the graph's declared base counts: uses below the fans, or a fixed input set below the fans. Shampoo2
@@ -129,8 +125,6 @@ findings below or carried at the end.
   - `newton_schulz.py:47`, whose quintic belongs to the optimizer descriptor (task 79).
 
   Use quadrature or state the error. S.
-- **P-7** `primitives/delta_rule.py:505` `min(decay, 1.0)` silently caps, and the docstring calls a Jensen lower
-  reading an upper estimate. S.
 - **P-8** `Primitive` has about 120 members, about 25 of them used by one primitive. The index-map and algebra hook
   clusters disagree. depth_push / depth_read check `kind == DepthStack.kind` although `keeps_history` exists. Replace
   them with one index-map description and one algebraic description per op. The previous hook review is merged here,
