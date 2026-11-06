@@ -1,5 +1,8 @@
 import Mathlib.Analysis.Calculus.FDeriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Comp
+import Mathlib.Analysis.Calculus.Deriv.Mul
+import Mathlib.Analysis.Calculus.Deriv.Prod
+import Mathlib.Analysis.Calculus.ContDiff.Defs
 import TensorEngine.Proofs.HyperFeedback.Secant
 
 /-!
@@ -37,7 +40,32 @@ theorem hyperUpdate_line_deriv (σ : ℝ) (M : (Fin n → Fin d → ℝ) → Fin
       (transportPart σ (M (x + t • Δ)) (c (x + t • Δ)) (c' (x + t • Δ) Δ) (β (x + t • Δ))
           (β' (x + t • Δ) Δ) Δ +
         feedbackPart (M' (x + t • Δ) Δ) (x + t • Δ)) t := by
-  sorry
+  have hline : HasDerivAt (fun u : ℝ => x + u • Δ) Δ t := by
+    simpa using (HasDerivAt.smul_const (hasDerivAt_id t) Δ).const_add x
+  have hMl := (hM (x + t • Δ)).comp_hasDerivAt t hline
+  have hcl := (hc (x + t • Δ)).comp_hasDerivAt t hline
+  have hβl := (hβ (x + t • Δ)).comp_hasDerivAt t hline
+  rw [hasDerivAt_pi]
+  intro k
+  rw [hasDerivAt_pi]
+  intro r
+  simp only [Ops.hyperUpdate_apply, transportPart, feedbackPart, Pi.add_apply]
+  have hsum : HasDerivAt
+      (fun u => ∑ j, M (x + u • Δ) j k * (x + u • Δ) j r)
+      (∑ j, ((M' (x + t • Δ) Δ) j k * (x + t • Δ) j r +
+        M (x + t • Δ) j k * Δ j r)) t := by
+    convert HasDerivAt.sum (u := Finset.univ) (fun j _ =>
+      (hasDerivAt_pi.mp (hasDerivAt_pi.mp hMl j) k).mul
+        (hasDerivAt_pi.mp (hasDerivAt_pi.mp hline j) r)) using 1
+    · funext u
+      simp [Function.comp_apply]
+    · rfl
+  have hwrite : HasDerivAt
+      (fun u => σ * (c (x + u • Δ) k * β (x + u • Δ) r))
+      (σ * ((c' (x + t • Δ) Δ) k * β (x + t • Δ) r +
+        c (x + t • Δ) k * (β' (x + t • Δ) Δ) r)) t := by
+    exact ((hasDerivAt_pi.mp hcl k).mul (hasDerivAt_pi.mp hβl r)).const_mul σ
+  convert hsum.add hwrite using 1 <;> simp [Finset.sum_add_distrib, add_assoc, add_left_comm, add_comm]
 
 /-- p18 Lemma 1 for the executed block: with `C¹` mixing, write and branch, the block's change over a
 segment is the integrated transport-plus-write map plus the integrated mixer feedback, both applied to

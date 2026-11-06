@@ -1,9 +1,3 @@
-/-
-The requested executed-`hyperUpdate` differentiation is not completed here.  This module proves the
-exact analytic secant and stack tie once the transport/write and mixer derivative summands have
-been identified; `Expansion` supplies the unconditional finite feedback expansion.  Thus this is
-an honest partial result rather than an asserted differentiation rule for the executable operator.
--/
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
 import TensorEngine.OpsReal.HyperResidual
 import TensorEngine.Proofs.HyperFeedback.Expansion
