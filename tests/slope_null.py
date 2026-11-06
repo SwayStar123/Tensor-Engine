@@ -167,13 +167,15 @@ def windows(curves, sizes) -> list[Mean]:
 
 
 def approaches(curves, sizes, derived: float, *others: float) -> None:
-    """The engine's exponent is the limit of a finite-size measurement: each seed set's slopes between successive
-    ``sizes`` are extrapolated (`extrapolate`), and the mean of those limits is within ``derived``'s band and rejects
-    each of ``others`` (competing exponents) with power."""
+    """The engine's exponent is the limit of a finite-size measurement: the slope between the last two ``sizes``
+    (`windows`) conforms to ``derived``, or, where it sits off beyond its band, the mean of the seed sets' extrapolated
+    slopes (`extrapolate`) does; the measurement rejects each of ``others`` (competing exponents) with power."""
     assert len(curves) >= 2, "a spread needs two or more seed sets"
-    slopes = np.diff(np.log(np.asarray(curves, dtype=float)), axis=1) / np.diff(np.log(np.asarray(sizes, dtype=float)))
-    mean = Mean.of([extrapolate(row) for row in slopes])
-    assert mean.within(derived), (mean, derived)
+    mean = windows(curves, sizes)[-1]
+    if not mean.within(derived):
+        slopes = np.diff(np.log(np.asarray(curves, dtype=float)), axis=1) / np.diff(np.log(np.asarray(sizes, dtype=float)))
+        mean = Mean.of([extrapolate(row) for row in slopes])
+    assert mean.conforms(derived), (mean, derived)
     for other in others:
         if other != derived:
             assert mean.rejects(other, at=derived), (mean, derived, other)

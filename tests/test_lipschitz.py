@@ -1408,13 +1408,30 @@ def test_derived_exponents_match_the_bounds_at_growing_shapes(name, graph, base,
     concentrate in one head), its typical case does not; the stack's block
     parameters fall like 1 / depth."""
     runs = [_grown(graph(), base, ray, ratios, typical, seed=seed) for seed in range(SETS)]
-    derived, measured = runs[0][0], [m for _, m in runs]
-    assert set(derived) == set(measured[0][-1])
+    derived = runs[0][0]
     exponents = {float(g.exponent) for g in derived.values()}
+
+    def curves_of(label):
+        return [[constants[label] for constants in run] for _, run in runs]
+
+    for label, g in derived.items():        # more seed sets where the spread leaves a detector underpowered (`sets_needed`)
+        others = exponents - {float(g.exponent)}
+        if others and np.ptp(curves_of(label), axis=0).max() > 0:
+            nearest = min(others, key=lambda e: abs(e - float(g.exponent)))
+            needed = slope_null.windows(curves_of(label), ratios)[-1].sets_needed(float(g.exponent), nearest)
+            runs += [_grown(graph(), base, ray, ratios, typical, seed=seed) for seed in range(len(runs), needed)]
+    measured = [m for _, m in runs]
+    assert set(derived) == set(measured[0][-1])
     for label, g in derived.items():
         assert g.kind == "power", (label, g)
         nearest = min(exponents - {float(g.exponent)}, key=lambda e: abs(e - float(g.exponent)), default=None)
-        approaches([[constants[label] for constants in run] for run in measured], ratios, float(g.exponent), nearest)
+        curves = curves_of(label)
+        if np.ptp(curves, axis=0).max() == 0:      # a constant the draw does not enter: deterministic, extrapolated alone
+            slopes = [_slope(measured[0], ratios, label, i) for i in range(len(ratios) - 1)]
+            limit = slope_null.extrapolate(slopes)
+            assert abs(limit - float(g.exponent)) <= abs(limit - slopes[-1]), (label, g, slopes, limit)
+        else:
+            approaches(curves, ratios, float(g.exponent), *(() if nearest is None else (nearest,)))
     expected = {"gpt": ("input:tokens", 3), "gpt_typical": ("input:tokens", 0), "prenorm_stack": ("W_a|W_a", -1)}
     if name in expected:
         label, exponent = expected[name]
@@ -1454,7 +1471,7 @@ def test_derived_exponents_match_the_bounds_along_a_joint_ray(branch_scale, ray,
                          [JOINT[0], pytest.param(*JOINT[1], marks=pytest.mark.xfail(
                              strict=True, raises=AssertionError,
                              reason="slopes -2.49, -3.17, -3.16, -3.09 are not geometric: no extrapolation (docs/findings_log.md "
-                                    "2026-11-06 T-2 group 2 slopes off their exponents)"))])
+                                    "2026-11-06 T-2 group 2: slopes of the tied-block, Muon, precision, gradient-peak and second-moment tests)"))])
 def test_derived_block_exponent_along_a_joint_ray(branch_scale, ray, ratios, block_exponent):
     for label, (exponent, limit, remainder) in _joint_extrapolations(branch_scale, ray, ratios, block_exponent).items():
         if exponent == block_exponent:

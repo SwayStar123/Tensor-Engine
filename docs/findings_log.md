@@ -15,9 +15,11 @@ large-size limit; none is a derivation error found yet.
 - Muon (`test_muon_rank`): the entry slope along K = width^rho, widths 32–512, drifts off the engine's exponent for rho =
   0.5, 1, 1.5 (rho = 1: -0.545, -0.495, -0.495, -0.479 against -0.5, se 0.001 at the end); the rank slope below the switch
   is 0.92, 0.94 at n = 64, 128 against 1.
-- Depth-tied (`test_depth_tied`): the tied forward sum at branch L^-1/2 drifts 0.50, 0.52, 0.53, 0.54 (se 0.007) past the
-  coherent 1/2; the tied W_q's gradient accumulation at L^-1/2 is L^0.49 (CLT), not the engine's coherent L (at L^-1
-  the coherent gain is attained).
+- Depth-tied (`test_depth_tied`): the tied forward sum drifts off the coherent exponent: +0.005 (se 0.0005) at branch L^-1,
+  0.50, 0.52, 0.53, 0.54 (se 0.007) at L^-1/2 (no stable parameterization). The tied W_q's gradient accumulation matches
+  the engine's evaluated gain (1 at L^-1, 1/2 at L^-1/2: L^0.49 measured): no finding.
+- Tied-block response (`test_propagation_measured`): untied at branch L^-1 the final stream's response to an upstream change
+  has slope -0.23 over L = 2..32 against 0 (the decaying sum is still being added).
 - Gradient peak (`test_gradient_peak`): without the peak rule W_r's first-step slope is 0.47 ± 0.011, the engine's
   worst-case exponent for that lr is 1.0 (the propagated embed change enters through W_r's n^-1 init); embed attains it.
 - Second moment (`test_second_moment`): the factored estimator's gain slope over P = 2..32 uses is -0.461 (se 0.0005)

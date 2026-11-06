@@ -126,7 +126,7 @@ def sized_by_training_gradient(d) -> dict:
     return scales
 
 
-FINDING = "docs/findings_log.md 2026-11-06 T-2 group 2 slopes off their exponents"
+FINDING = "docs/findings_log.md 2026-11-06 T-2 group 2: slopes of the tied-block, Muon, precision, gradient-peak and second-moment tests"
 
 
 @functools.cache
