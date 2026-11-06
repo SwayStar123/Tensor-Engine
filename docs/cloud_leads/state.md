@@ -28,6 +28,9 @@ None.
     task 78;
   - p19: S5b holds for 0 < ε ≤ ½, n-free; task 83.
 
+- 90–92: generality audit 2 (#126) groups 8, 4 and 6. Groups 1, 2, 3, 5, 7 and 9 wait for tasks 77, 79,
+  80, 86, 87 and 89, whose files they share.
+
 ## Queued (agreed; they edit frontend / primitives broadly)
 In `docs/todo.md`'s "Now" order:
 - reach R2, R3, data masks and MoE dispatch (P0.10.3);
