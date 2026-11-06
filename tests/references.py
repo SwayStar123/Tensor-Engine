@@ -513,7 +513,9 @@ KNOWN_DISAGREEMENTS.update({
         "rejecting the paper's T^0 and T^-2/9 forms and the engine's T^-1/3). The slow undamped sign step skips "
         "`_filter_gain` (output (0, 0), no damping), so it is derived unchecked: its Lion filter's tail rate is beta2, "
         "not beta1 (geometric in the emitted clock only at beta1 = beta2, as measured; todo SCG, "
-        "`docs/research/scg_batch.md` M9). Slow Muon and slow `Dual` execute beta1 and meet the same record."),
+        "`docs/research/scg_batch.md` M9). Slow Muon and slow `Dual` execute beta1 and meet the same record. p17 "
+        "(unverified): the lower-bound question is ill-posed (a minimiser outside the ball gives e(a) = 0 for every a), "
+        "so the paper's alpha has no lower-bound support."),
     ("READER_SCG_BATCH_FAMILY", "one_minus_beta1"): (
         "The reader's derivation (docs/cloud_leads/73.md), not the paper's corollary, with the paper's alpha: a "
         "differing assumption. The engine's slow class puts 1 - beta1 on the run's step clock, B / D; the reader's B "
