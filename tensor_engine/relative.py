@@ -12,12 +12,14 @@ Adafactor's eps2 = 1e-3) binds once the weight's scale passes it as the model gr
 """
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
 from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper
 from .exponents import ONE
+from .grades import Grade, Norm, State
 
 RELATIVE_WEIGHT_SCALE = Stated(
     "relative step weight scale",
@@ -79,13 +81,16 @@ class Relative(Wrapper):
     def second_moment_normalised(self):
         return self.inner.second_moment_normalised and not self.normalised
 
-    @property
-    def output_homogeneity(self):
-        return (0, 0) if self.normalised else self.inner.output_homogeneity
+    @functools.cached_property
+    def output(self):
+        """s Q / RMS(Q) or s Q, s = clamp(RMS(W)) in units of RMS(W_1): the weight's grade."""
+        inner = self.inner.output
+        scale = State("RMS(W)", Grade(weight=1))
+        return scale * inner / Norm(inner, "RMS(Q)") if self.normalised else scale * inner
 
     @property
-    def stationary_response_degree(self):
-        return None if self.normalised else self.inner.stationary_response_degree
+    def centred_response(self):
+        return not self.normalised and self.inner.centred_response
 
     def entry(self, g, fi, fo):
         return ONE if self.normalised else self.inner.entry(g, fi, fo)

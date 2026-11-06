@@ -31,11 +31,13 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
-- **Generality audit, overstated or silent.** Places where the engine states rather than detects, or caps instead
-  of bounding. → `research/generality_audit.md` "2."
-- **Optimizer-calculus upgrade (p9 / p15).** Per-state grades, the accumulated-covariance exponent, β-clock transfer,
-  fixed-β certificates, a monotone orthogonaliser, typed claims; it would derive rules the engine refuses today.
-  → `research/optimizer_calculus.md` "The upgrade"; SCG items → `research/scg_batch.md` "Open (todo, 2026-11-05)"
+- **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, a refuted vanishing
+  Z-dot, delta-rule memory, unchecked rank "full", BatchNorm SCALE, unstated sampled rules, claims cited outside their
+  domain; each has a strict xfail. → `research/generality_audit.md` "1.", "2."
+- **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
+  open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD), quintic Muon under an
+  isotropic law, mixed fixed/slow clocks, typed claims. → `research/optimizer_calculus.md` "Open (task 79)"; SCG items
+  → `research/scg_batch.md` "Open (todo, 2026-11-05)"
 - **The TP limit as the reference.** Cross-check every local exponent rule against the `tp/` program on the fuzzer's
   graphs; where they disagree the program wins and the rule gets a precondition; nondegeneracy to certified
   quadrature. → `research/tp_calculator.md`
@@ -64,8 +66,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/reference_audit.md`
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
-- **Theory Q1 / Q2.** The fixed-filter sign / polar batch rule (gates SCG's A10 extension), the zero-init depth read,
-  the α = 1 stream `delta` decay. → `research/theory_fuzzer.md` "Theory"
+- **Theory Q2.** The zero-init depth read, the α = 1 stream `delta` decay (Q1, the fixed-filter sign / polar rule,
+  is derived under stated assumptions: task 79). → `research/theory_fuzzer.md` "Theory"
 - **Frontier primitives.** MoE, mHC, delta rule, AttnRes open rules and conformance cases.
   → `research/frontier_primitives.md`
 - **Frozen / pretrained parameters; dropout.** LoRA c_out rate, onset, finite-width validation; fading dropout.
@@ -74,8 +76,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/probe_inputs.md`
 - **P2.13–15a, P2.17, P3.24 Open rule findings.** → `research/rule_findings_open.md`
 - **Precision (tasks 16, 17).** → `research/precision.md`
-- **Generality audit, code smell.** String / class dispatch, cross-primitive reaches, hand lists, hand-valued tests,
-  silent caps, dead code. → `research/generality_audit.md` "3."
+- **Generality audit 2, coverage and smell.** Derived invariances, frontend reach, hand-tolerance tests, string
+  dispatch, hook growth. → `research/generality_audit.md` "3.", "4."
 
 ## Verification (Lean)
 
@@ -96,8 +98,8 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **P1.7 Duration exponent γ.** → `research/adam_clock_rule.md` "Open work (from todo P1.7)"
 - **P1.8, P2.16, P2.17a-b GPU validation runs** (pre-fix reruns, wd transfer, frontier rules, larger / longer runs).
   → `research/gpu_validation_queue.md`
-- **P0.9 Maintenance** (seeded score_clip test, Lean module merges, G6 / UD3 / LC2, UD10 loss as a primitive) and the
-  **primitive hook review.** → `research/generality_audit.md`
+- **P0.9 Maintenance** (seeded score_clip test, Lean module merges, G6 / UD3 / LC2; UD10 is F-1, the hook review
+  P-8). → `research/generality_audit.md`
 - **P0.10.5 PyPI release.** Needs the license (user decision). → `research/library.md`
 - **26 Platform-sensitive execution golden.** Float round-off on another OS / torch changes thousands of rows, so
   cloud workers can't validate it; consider tolerance-based comparison for float rows.
