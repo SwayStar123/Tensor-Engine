@@ -155,6 +155,12 @@ class Reshape(Gather, Primitive):
     def keeps_entries(self, op):
         return not op.attrs.get("slice")
 
+    def entry_tail(self, op, tails):
+        # a position selection (a gather of rows): each output row is an input row, its entries' tails kept
+        if set(op.attrs) == {"slice", "position_index"} and op.output.dims == op.inputs[0].dims:
+            return tails[0]
+        return super().entry_tail(op, tails)
+
     def exact_quantities(self, op):
         return ("forward", "grad", "delta") if self.keeps_entries(op) else ()
 

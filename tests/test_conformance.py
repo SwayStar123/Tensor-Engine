@@ -51,6 +51,7 @@ GRAPH_SIZES = 0.3           # widths 32-128 over one graph's 6 nodes: few coordi
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
 GRAPH_SEEDS = 24
+GATE_SEEDS, GRAPH_ATTENTION_SEEDS = 24, validate.powered_seeds(130)     # 130 needed: the score vector's gradient
 HEAD = (Deviation("delta", "unembed", UPPER, HEAD_CHANGE),)
 
 
@@ -644,6 +645,71 @@ def test_frontend_fixed_node_map_conformance_fires_on_a_mutated_rule(aggregate):
 
     _, checks = _node_map_checks(aggregate, mutate)
     assert any(f.startswith("delta   lin2.weight ") for f in validate.fired(checks, GRAPH_SIZES))
+
+
+def _measured_module(build, example, layout, sizes, seeds, ratios, edit=lambda rules: rules):
+    """The traced module's width checks at init scale (gradients measured at init read as CLT sums) and every quantity
+    the derivation predicts but no FX node observes."""
+    traced = trace(build, example, sizes, layout)
+    derivation = derive(traced.graph)
+    checks = validate.module_conformance(build, example, traced, derivation, edit(parameterize(derivation, ADAM)),
+                                         ADAM, ratios=ratios, seeds=seeds, device="cpu", gradient_scale="init",
+                                         allow_unobservable=True)
+    assert expected_quantities(traced.graph) - {(u.quantity, u.name) for u in checks.unobservable} \
+        <= measured(checks["width"])
+    return checks["width"]
+
+
+class _TokenGate(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc, self.gate = nn.Linear(16, width, bias=False), nn.Linear(width, 1, bias=False)
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        h = torch.tanh(self.fc(x))
+        return self.head(h * torch.sigmoid(self.gate(h)))
+
+
+def _token_gate_checks(edit=lambda rules: rules):
+    return _measured_module(_TokenGate, lambda m: (torch.randn(4, 6, 16),), {"x": "BTF"}, (32, 64), GATE_SEEDS,
+                            (1, 4, 16), edit)
+
+
+def test_frontend_token_gate_mul_conformance():
+    """A per-token gate times the hidden state (a size-1 feature axis copied over the features, `expand`, then `mul`) is
+    measured as derived."""
+    assert off(_token_gate_checks(), MLP_SIZES) == []
+
+
+def test_frontend_token_gate_mul_conformance_fires_on_a_mutated_rule():
+    """The same measurement flags the gate's map with its init raised by n^1/2 (its readout scale)."""
+    def mutate(rules):
+        rules["gate.weight"] = replace(rules["gate.weight"],
+                                       init_std=rules["gate.weight"].init_std + Mono.of(width=Fraction(1, 2)))
+        return rules
+
+    assert any(f.startswith("forward gate.weight ") for f in validate.fired(_token_gate_checks(mutate), MLP_SIZES))
+
+
+def _attention_checks(edit=lambda rules: rules):
+    from tests.test_frontend_gather import EXAMPLES, Attending
+    return _measured_module(Attending, EXAMPLES["TF"], {"x": "TF"}, (32, 64), GRAPH_ATTENTION_SEEDS, (1, 2, 4), edit)
+
+
+def test_frontend_grouped_softmax_node_map_conformance():
+    """Graph attention over a fixed graph: scores contracted with a learned vector, a softmax over each node's incoming
+    edges (`feature_softmax` over fixed groups), the weighted messages summed, measured as derived."""
+    assert off(_attention_checks(), GRAPH_SIZES) == []
+
+
+def test_frontend_grouped_softmax_node_map_conformance_fires_on_a_mutated_rule():
+    """The same measurement flags the score vector with its init raised by n^1."""
+    def mutate(rules):
+        rules["att"] = replace(rules["att"], init_std=rules["att"].init_std + Mono.of(width=1))
+        return rules
+
+    assert any(f.startswith("forward sum_1 ") for f in validate.fired(_attention_checks(mutate), GRAPH_SIZES))
 
 
 @pytest.mark.parametrize("rank", [1, 3])

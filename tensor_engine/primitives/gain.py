@@ -6,8 +6,8 @@ from ..assumptions import PRODUCT_CHANGE_MOMENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from .base import (KEPT, PARAM, POSITION, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, init_value,
-                   mapped_parameter, passes, rescaled, weight_gradient)
+from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums,
+                   init_value, mapped_parameter, passes, rescaled, weight_gradient)
 from .dependence import param_copies, pointwise
 
 
@@ -55,6 +55,11 @@ class Gain(Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]
+
+    def entry_tail(self, op, tails):
+        # x * w, w a constant at init (ones times a derived scale, `constant_param`): a derived multiplier keeps only a
+        # sub-Gaussian tail (`scaled_tail`); a pretrained w has no init law
+        return SUBGAUSSIAN if op.param.pretrained is None and tails[0] == SUBGAUSSIAN else None
 
     def parameter_multiplied_inputs(self, op):
         return (0,)

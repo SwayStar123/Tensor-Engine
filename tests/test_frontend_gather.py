@@ -317,6 +317,88 @@ def test_an_in_place_write_no_other_node_reads_traces():
     _check_at(Overwritten(8, written), (torch.randn(2, 6, 3),), traced)
 
 
+DENOMINATORS = {
+    "index_add": lambda ex, h, idx: torch.zeros(h.shape[0]).index_add_(0, idx, ex)[idx],
+    "scatter_add": lambda ex, h, idx: torch.zeros(h.shape[0]).scatter_add(0, idx, ex)[idx],
+}
+
+
+class Attending(MessagePassing):
+    """A graph attention layer (GAT): a score per edge from its source's and destination's features, normalised over
+    each node's incoming edges (an exp over its segment sum gathered back), weighting the summed messages."""
+
+    def __init__(self, width, denominator="index_add", gathered=1):
+        super().__init__(width)
+        self.att = nn.Parameter(torch.randn(2, width) / width ** 0.5)
+        self.denominator, self.gathered = DENOMINATORS[denominator], gathered
+
+    def forward(self, x):
+        h = self.lin(x)
+        src, dst = self.edges
+        ex = torch.exp(F.gelu((h[src] * self.att[0]).sum(-1) + (h[dst] * self.att[1]).sum(-1)))
+        alpha = ex / self.denominator(ex, h, self.edges[self.gathered])
+        return self.head(F.relu(self.lin2(torch.zeros_like(h).index_add_(0, dst, alpha.unsqueeze(-1) * h[src]))))
+
+
+@pytest.mark.parametrize("denominator", DENOMINATORS)
+def test_an_exp_over_its_gathered_segment_sum_is_a_softmax_over_each_group(denominator):
+    """exp(s) / segment_sum(exp(s))[idx] at one fixed index table normalises each score over its group (a node's
+    incoming edges): a softmax over a fixed number of entries, whose weights are Theta(1) and whose Jacobian
+    diag(p) - p p^T is bounded both ways (claims.BLOCK_SOFTMAX_WEIGHTS / _DERIVATIVE at a fixed N), so the weights'
+    scale is 0 and their change and the scores' gradient pass. The exp needs no tail premise: it is not an op."""
+    traced = trace(lambda width: Attending(width, denominator), EXAMPLES["TF"], (8, 16), {"x": "TF"})
+    (op,) = [op for op in traced.graph.ops if op.kind == "feature_softmax"]
+    assert op.attrs["groups"] == tuple(EDGES[1].tolist()) and not op.attrs["over"]
+    assert "exp" not in [op.attrs.get("fn") for op in traced.graph.ops]
+    for optimizer in (ADAM, MUON):
+        d = derive_for(traced.graph, optimizer)
+        logits, weights = op.inputs[0].name, op.output.name
+        assert d.issues == [] and d.forward[weights] == Mono()
+        assert (d.delta[weights], d.grad[logits]) == (d.delta[logits], d.grad[weights])
+        assert not any(s.name.startswith(("sub-Gaussian input", "spread feature softmax")) for s in d.stated)
+
+
+def test_a_grouped_softmax_executes_a_softmax_over_each_group():
+    groups = (0, 2, 0, 1, 2, 2)
+    graph = Graph()
+    x = graph.input("x", graph.dim("feature"), encoding="dense")
+    x.layout = ("batch", Mono(), x.dims[0])
+    op = graph.group_softmax(x, 1, groups, "p").producer
+    values = torch.randn(2, len(groups), 3, dtype=torch.float64)
+    expected = torch.empty_like(values)
+    for group in set(groups):
+        members = [e for e, g in enumerate(groups) if g == group]
+        expected[:, members] = values[:, members].softmax(1)
+    assert torch.allclose(of(op).run(op, [values], None, None), expected, rtol=0, atol=1e-12)
+
+
+class Misnormalised(Attending):
+    def forward(self, x):
+        h = self.lin(x)
+        src, dst = self.edges
+        ex = torch.exp(torch.tanh((h[src] * self.att[0]).sum(-1)))
+        return self.head(F.relu(self.lin2(torch.zeros_like(h).index_add_(
+            0, dst, (ex / self.denominator(ex, h, dst)).unsqueeze(-1) * h[src]))))
+
+
+@pytest.mark.parametrize("denominator, message", [
+    (lambda ex, h, idx: torch.zeros(h.shape[0]).index_add_(0, idx, ex)[EDGES[0]],
+     "divided by the sum of another group"),
+    (lambda ex, h, idx: torch.zeros(h.shape[0]).index_add_(0, idx, ex, alpha=2.0)[idx], r"a sum \(alpha 1\)"),
+    (lambda ex, h, idx: torch.zeros(NODES).index_add_(0, idx, ex)[idx], "the tracer stored as a constant"),
+])
+def test_exps_divided_by_other_than_their_group_sum_are_refused(denominator, message):
+    """Divided by another group's sum (an entry need not be in it: no bound), by a scaled sum, or summed into zeros
+    the tracer stores as one constant every call writes, it is no softmax."""
+    class Refused(Misnormalised):
+        def __init__(self, width):
+            super().__init__(width)
+            self.denominator = denominator
+
+    with pytest.raises(FrontendError, match=message):
+        trace(Refused, EXAMPLES["TF"], (8, 16), {"x": "TF"})
+
+
 def _table_op(table, axis=1):
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")

@@ -1,4 +1,9 @@
 # Done
+- **Size-1 broadcasts and GAT (task 80 Y, 2026-11-06).** A size-1 feature axis times a tensor is `expand` (copies,
+  backward summed) then `mul` (audit F-8: per-token gates, `.expand`). `exp(s) / segment_sum(exp(s))[idx]` at one
+  fixed index table is a softmax over fixed groups (`Graph.group_softmax`, feature_softmax's rules at fixed N). Entry
+  tails pass a position selection, a constant gain, and a feature sum over a growing count of sub-Gaussian entries.
+  Liveness reads a parameter through its view. GAT traces, derives, lints and conforms along width at init scale.
 - **Task 80 fourth review fixes (2026-11-06).** A graph input has an origin (`INPUT_ORIGINS`): only data is read
   bounded under `bounded_data`; a fixed projection `x @ B` derives no tail, a feature map through a capped activation
   is bounded. A `max_norm` lookup's own renormalisation is not an in-place write; `x *= c` on an input is refused.

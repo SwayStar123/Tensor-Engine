@@ -349,6 +349,12 @@ def _ancestors(nodes, through=lambda n: True, inputs=lambda n: n.all_input_nodes
     return seen
 
 
+def trailing_copies(axes, k: int) -> bool:
+    """Whether a size-1 axis ``k`` copied to more entries is unambiguously a feature axis of copies: a position axis
+    precedes it and only feature axes follow it."""
+    return any(a.role == "pos" for a in axes[:k]) and all(a.role == "feat" for a in axes[k + 1:])
+
+
 def _index_items(index, rank: int) -> list:
     """A getitem index as a list of items, an Ellipsis expanded to the whole axes it stands for."""
     items = list(index) if isinstance(index, tuple) else [index]
@@ -2258,6 +2264,28 @@ def _rotary_operands(gm: fx.GraphModule, record, x, cos, rotated, sin) -> bool:
     return broadcast and not _fixed_table(gm, x) and _fixed_table(gm, cos) and _fixed_table(gm, sin)
 
 
+def _grouped_softmaxes(gm: fx.GraphModule) -> dict[str, tuple[fx.Node, fx.Node, fx.Node]]:
+    """Each division ``exp(s) / segment_sum(exp(s))[idx]`` -> its (exp, segment sum, gather), each read by nothing
+    else (the sum's base too): an exp normalised over the groups of a fixed index table (`_Builder.group_softmax`)."""
+    out = {}
+    for n in gm.graph.nodes:
+        if op_key(n) not in ("truediv", "div") or len(n.args) != 2 or n.kwargs:
+            continue
+        numerator, gathered = n.args
+        if not isinstance(numerator, fx.Node) or op_key(numerator) != "exp" or not isinstance(gathered, fx.Node) \
+                or op_key(gathered) != "getitem" or not isinstance(gathered.args[0], fx.Node):
+            continue
+        segment = gathered.args[0]
+        if op_key(segment) not in SEGMENT_SUMS:
+            continue
+        source = node_argument(segment, "source" if op_key(segment).startswith("index") else "src", 3)
+        base = segment.args[0]
+        if source is numerator and set(numerator.users) == {segment, n} and set(segment.users) == {gathered} \
+                and set(gathered.users) == {n} and isinstance(base, fx.Node) and set(base.users) == {segment}:
+            out[n.name] = (numerator, segment, gathered)
+    return out
+
+
 def _read_only_by(gm: fx.GraphModule, nodes: set[str], roots: set[str]) -> set[str]:
     """The largest subset S of ``nodes`` whose every node is read only by S and ``roots`` (a fixpoint)."""
     users = {node.name: {user.name for user in node.users} for node in gm.graph.nodes}
@@ -2677,6 +2705,8 @@ class _Builder:
         self.rotary_inner = {name: [add for add, match in self.rotary.items() if name in match["read"]]
                              for name in inner}
         self.exact_records = exact_records     # float64 values, for the fixed tables the graph stores
+        self.grouped = _grouped_softmaxes(gms[0])        # division -> its grouped softmax's nodes
+        self.grouped_inner = {m.name for parts in self.grouped.values() for m in (*parts, parts[1].args[0])}
         self.redraw = redraw                   # parameter -> its value in the base build under another seed
         self.pretrained = pretrained
         self.unit_batch = False                    # an input's example has batch extent 1 (Dynamo erases it)
@@ -3207,6 +3237,10 @@ class _Builder:
         return self.is_zero(name) and self.frozen(name) and not self.pretrained
 
     def visit(self, n1):
+        if n1.name in self.grouped_inner:
+            return None
+        if n1.name in self.grouped:
+            return self.group_softmax(n1)
         try:
             if n1.name in self.rotary and self.rotary_position(n1.name):
                 return self.rotary_rope(n1)
@@ -5437,9 +5471,11 @@ class _Builder:
                 continue
             if any(a != 1 for a in before):
                 raise FrontendError(f"{n.name}: broadcast expansion from {source_shapes} to {output_shapes} is invalid")
-            if axis.role != "feat":
+            if axis.role != "feat" and not trailing_copies(x.axes, k):
                 raise FrontendError(f"{n.name}: broadcast expansion along {axis.role} axis {k} is not modelled")
             axes[k] = Axis("feat", self.dim(*after))
+        if any(a.role != b.role for a, b in zip(x.axes, axes)):     # e.g. a score per position copied over features
+            return self.expand_copies(n, x, axes, source, n.name + "_expand")
         tensor = x.tensor
         order = None
         if x.physical_axes is not None:
@@ -5669,6 +5705,9 @@ class _Builder:
             if divide:
                 raise FrontendError(f"{n.name}: division of two tensors is not supported")
             a, b = self.materialize_virtual_broadcast(n, a, b)
+            if self.feat_dims(a.axes) != self.feat_dims(b.axes):
+                # a size-1 feature axis broadcasts as copies (e.g. a per-token gate); the backward sums over them
+                a, b = self.broadcast(n, a, n.args[0]), self.broadcast(n, b, n.args[1])
             return replace(a, tensor=self.g.mul(a.tensor, b.tensor, n.name))
         k = 1 if isinstance(a, Value) else 0           # the constant's argument position
         x, c = (a, b) if k == 1 else (b, a)
@@ -6520,7 +6559,7 @@ class _Builder:
         axes = [Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat"
                 else self.copy_axis(n, x, k) if self.sizes(n.args[0], k) != self.sizes(n, k) else a
                 for k, a in enumerate(x.axes)]
-        return self.expand_copies(n, x, axes)
+        return self.expand_copies(n, x, axes, n.args[0], n.name)
 
     def copies(self, n, x: Value) -> Value:
         """Tensor.expand / Tensor.repeat of a float tensor: size-1 axes (from unsqueeze or None indexing) copied to
@@ -6531,24 +6570,25 @@ class _Builder:
         axes = list(x.axes)
         for k, a in enumerate(x.axes):
             if self.sizes(n.args[0], k) != self.sizes(n, k):
-                if a.role == "feat":
+                if a.role == "feat" and any(size != 1 for size in self.sizes(n.args[0], k)):
                     raise FrontendError(f"{n.name}: Tensor.repeat tiles a feature axis (not each feature's copies); "
                                         "use repeat_interleave")
-                axes[k] = self.copy_axis(n, x, k)
+                # a size-1 feature axis: its one feature's copies (numpy broadcasting)
+                axes[k] = Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat" else self.copy_axis(n, x, k)
         new = self.feat_dims(axes)
         if new == self.feat_dims(x.axes):
             return replace(x, axes=axes)
-        return self.expand_copies(n, x, axes)
+        return self.expand_copies(n, x, axes, n.args[0], n.name)
 
-    def expand_copies(self, n, x: Value, axes: list[Axis]) -> Value:
-        """Remove physical singleton positions before expanding them into feature copies."""
+    def expand_copies(self, n, x: Value, axes: list[Axis], source, name: str) -> Value:
+        """Remove physical singleton positions (sizes read at ``source``) before expanding them into feature copies."""
         if x.physical_axes is not None:
             copied = [k for k, (before, after) in enumerate(zip(x.axes, axes))
                       if before.role == "pos" and after.role == "feat"]
             if not copied:
-                return Value(self.g.expand(x.tensor, self.feat_dims(axes), n.name), axes,
+                return Value(self.g.expand(x.tensor, self.feat_dims(axes), name), axes,
                              physical_axes=list(x.physical_axes))
-            if any(self.sizes(n.args[0], k)[0] != 1 for k in copied):
+            if any(self.sizes(source, k)[0] != 1 for k in copied):
                 raise FrontendError(f"{n.name}: copies require singleton position axes")
             kept = [k for k in range(len(x.axes)) if k not in copied]
             remaining = [x.axes[k].role for k in kept]
@@ -6556,7 +6596,7 @@ class _Builder:
             tensor.producer.attrs["source_batch_axis"] = 0
             tensor.producer.attrs["physical_shape"] = tuple(
                 "batch" if axis.role == "batch" else axis.dim if axis.role == "feat"
-                else self.sizes(n.args[0], k)[0]
+                else self.sizes(source, k)[0]
                 for k, axis in enumerate(x.axes) if k not in copied)
             x = replace(x, tensor=tensor)
             if remaining != sorted(remaining, key=("batch", "pos", "feat").index):
@@ -6564,7 +6604,7 @@ class _Builder:
                     raise FrontendError(f"{n.name}: copies require a leading batch axis")
                 kept_value = Value(tensor, [x.axes[k] for k in kept], physical_axes=remaining)
                 x = self.canonical_operand(n, kept_value, "_copies_canonical", positions=remaining.count("pos"))
-        return Value(self.g.expand(x.tensor, self.feat_dims(axes), n.name), axes)
+        return Value(self.g.expand(x.tensor, self.feat_dims(axes), name), axes)
 
     def copy_axis(self, n, x: Value, k: int) -> Axis:
         """The feature axis that a size-1 axis ``k`` of ``x`` copied to more entries becomes. A position axis must
@@ -6575,8 +6615,7 @@ class _Builder:
         sizes = n.args[1] if len(n.args) == 2 and isinstance(n.args[1], (tuple, list)) else n.args[1:]
         among_features = k > 0 and x.axes[k - 1].role == "feat" and len(sizes) == len(x.axes) \
             and not self.depends_on_runtime_extent(sizes[k])     # e.g. grouped-query key heads copied per query
-        if not among_features and (not any(a.role == "pos" for a in x.axes[:k])
-                                   or any(a.role != "feat" for a in x.axes[k + 1:])):
+        if not among_features and not trailing_copies(x.axes, k):
             raise FrontendError(f"{n.name}: copies along axis {k} are ambiguous (positions or features?); copy along "
                                 "a size-1 axis placed after the position axes, among the features")
         return Axis("feat", self.dim(*self.sizes(n, k)))
@@ -6806,15 +6845,58 @@ class _Builder:
         output.layout = self.position_shape(n, axes)
         return Value(output, axes, physical_axes=[axis.role for axis in axes])
 
+    def fresh_zeros(self, n, base, method: str) -> None:
+        """Refuses a segment sum's ``base`` unless it is zeros made at each call (and used once by an in-place sum)."""
+        if base.op == "get_attr" and not module_buffer(self.models[0], base):
+            raise FrontendError(f"{n.name}: {method} accumulates into a tensor the tracer stored as a constant (made "
+                                "in forward from literals only, e.g. torch.zeros(6), or a global tensor): one object "
+                                "every call of the traced graph shares and the write changes; size the zeros from the "
+                                "input (h.new_zeros(h.shape[0]), torch.zeros_like(h)) so each call makes them afresh")
+        if op_key(base) not in ZERO_FACTORIES or method.endswith("_") and len(base.users) != 1:
+            raise FrontendError(f"{n.name}: {method} accumulates into a tensor that is not a fresh table of zeros used "
+                                f"once; only a segment sum into zeros (torch.zeros_like(h).{method}(...)) is modelled")
+
+    def group_softmax(self, n) -> Value:
+        """``exp(s) / segment_sum(exp(s))[idx]`` at one fixed index table (`_grouped_softmaxes`): each exp(s_e)
+        normalised over the entries of its group idx[e], a softmax over a fixed grouping (`Graph.group_softmax`)."""
+        numerator, segment, gathered = self.grouped[n.name]
+        logits, base, method = numerator.args[0], segment.args[0], op_key(segment)
+        s = self.val(logits)
+        if not isinstance(s, Value) or s.kind != "float":
+            raise FrontendError(f"{n.name}: a grouped softmax of a non-activation is not modelled")
+        dims = self.literal(segment, 1, "dim")
+        k = dims[0] % len(s.axes)
+        if len(set(dims)) != 1 or s.axes[k].role != "pos":
+            raise FrontendError(BATCH_COUPLING.format(f"{n.name}: a grouped softmax") if s.axes[k].role == "batch"
+                                else f"{n.name}: a grouped softmax is modelled over one position axis")
+        indexed = method.startswith("index")
+        self.fresh_zeros(n, base, method)
+        if indexed and set(self.literal(segment, 4, "alpha", 1)) != {1} or any(
+                record[base.name].dim() != len(s.axes) or any(record[base.name].shape[j] != record[logits.name].shape[j]
+                                                            for j in range(len(s.axes)) if j != k)
+                for record in self.records):
+            raise FrontendError(f"{n.name}: an exp normalised by a segment sum is a softmax only for a sum (alpha 1) "
+                                f"into fresh zeros of its shape off axis {k}")
+        index = self.fixed_index_table(segment, node_argument(segment, "index", 2), "the index table",
+                                       along=None if indexed else k)
+        items = _index_items(gathered.args[1], len(s.axes))
+        if len(items) <= k or not isinstance(items[k], fx.Node) or any(
+                item != slice(None) for j, item in enumerate(items) if j != k):
+            raise FrontendError(f"{n.name}: a grouped softmax's denominator is gathered at one index table along "
+                                f"axis {k}, the other axes taken whole")
+        if not torch.equal(index, self.fixed_index_table(gathered, items[k], "the gather's index table")):
+            raise FrontendError(f"{n.name}: each entry is divided by the sum of another group (the gather's index "
+                                "table is not the segment sum's), which is no softmax and no rule bounds")
+        x = self.position_layout(n, s, logits)
+        return replace(x, tensor=self.g.group_softmax(x.tensor, k, tuple(index.tolist()), n.name))
+
     def segment_sum(self, n) -> Value:
         """``zeros.index_add_(dim, idx, src)`` / ``zeros.scatter_add(dim, idx, src)`` at a fixed index table: output
         position i sums the source positions e with idx[e] = i, the transpose of the gather at idx."""
         method = op_key(n)
         indexed = method.startswith("index")
         base, source = n.args[0], node_argument(n, "source" if indexed else "src", 3)
-        if op_key(base) not in ZERO_FACTORIES or method.endswith("_") and len(base.users) != 1:
-            raise FrontendError(f"{n.name}: {method} accumulates into a tensor that is not a fresh table of zeros used "
-                                f"once; only a segment sum into zeros (torch.zeros_like(h).{method}(...)) is modelled")
+        self.fresh_zeros(n, base, method)
         x = self.val(source)
         if not isinstance(x, Value) or x.kind != "float":
             raise FrontendError(f"{n.name}: {method} of a {getattr(x, 'kind', 'non-tensor')} source is not modelled")
