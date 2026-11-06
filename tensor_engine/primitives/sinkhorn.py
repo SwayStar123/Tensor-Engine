@@ -190,8 +190,8 @@ class Sinkhorn(Primitive):
         """The consensus part's per-block retention under the column eps-defect: exact for identical copies (a
         copy-constant stream), a leading-order reading with disagreement. Proved for every iters: the column
         sums are at most ``bound``; for iters >= 2 the cap n/(n+eps) holds for every logit (SINKHORN_LEAKAGE), and
-        SINKHORN_STACK_SUP gives the write-free collapse (the "only if"); the leading-order reading is the
-        consequence of those bounds."""
+        SINKHORN_STACK_SUP gives the write-free collapse (the "only if"); the leading-order reading with disagreement
+        is not proved."""
         n = rows.base_size
         bound = "1 - eps/(n(1+n eps)+eps)" if n is None else f"{1 - eps / (n * (1 + n * eps) + eps):.12g}"
         cap = bound if iters == 1 else "n/(n+eps) (SINKHORN_LEAKAGE)"
