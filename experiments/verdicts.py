@@ -101,6 +101,16 @@ def pooled_spread(table):
     return math.sqrt(sum(statistics.variance(column) for column in zip(*table)) / len(table[0]))
 
 
+def run_noise(table):
+    """σ̂: the shift-free run noise sd of ``table`` (seeds × lrs): the two-way residual's, where each seed's shift and each
+    lr's mean cancel (df = (s − 1)(m − 1) for s seeds, m lrs)."""
+    seeds, lrs = len(table), len(table[0])
+    column = [sum(row[j] for row in table) / seeds for j in range(lrs)]
+    grand = sum(column) / lrs
+    squares = sum((row[j] - sum(row) / lrs - column[j] + grand) ** 2 for row in table for j in range(lrs))
+    return math.sqrt(squares / ((seeds - 1) * (lrs - 1)))
+
+
 def difference_spread(*tables):
     """The per-seed difference's sd √2 max σ̂ of two arms' anchor ``tables`` (independent arms of equal spread)."""
     return math.sqrt(2) * max(pooled_spread(table) for table in tables)

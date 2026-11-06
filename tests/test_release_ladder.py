@@ -74,7 +74,7 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     ds = counts["deepseek"]
     target = {
         "target": sum(sweep.TARGET_SP_POINTS + 2 * count + len(sweep.TARGET_TRANSFER_ARMS) for count in counts.values()),
-        "target-seeds": sum(count - 1 for count in counts.values()),
+        "target-seeds": sum(counts.values()),    # seeds 2..n + 1 at tuned SP's best point
     }
     assert sum(target.values()) == sum(sweep.target_runs(count) for count in counts.values())    # the GPU-hours formula counts them
     # curves: W 2 archs x 3 arms x 4 widths, L 2 x 3 x 4 depths, D 2 x 2 arms x 3 durations, P 2 x 3; each gets
@@ -83,15 +83,15 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     # P's sequential κ looks: each look reached by an architecture runs its new seeds at the anchor's three lrs, Engine arm
     p_rows = sweep._results(tmp_path / "runs")
     reached = {arch: analyze.kappa_walk(p_rows, arch).last for arch in ("llama", "deepseek")}
-    kappa = {f"kappa-{look}": sum(3 * len(verdicts.new_seeds(look)) for arch in reached if reached[arch] >= look)
-             for look in range(2, len(verdicts.LOOKS) + 1)}
+    kappa = {f"kappa-{look}": sum(3 * len(sweep.kappa_seeds(look)) for arch in reached if reached[arch] >= look)
+             for look in range(1, len(verdicts.LOOKS) + 1)}
     kappa = {key: runs for key, runs in kappa.items() if runs}
     assert list(small) == [due.key for due in advance.BASE + advance.ROLES + advance.TAIL if not due.key.startswith("kappa-") or due.key in kappa] + ["xtarget"]
     assert small == {
         "grid": 168 + 168 + 84 + 54, "extend": 2 * (2 * 5 + 2 * 4 + 2), "seeds": 6 * (24 + 24 + 12 + 6),
         **kappa, **target, "parity": 1, "xglobal": 18, "xglobal-seeds": 4,
         **{f"xroles-{role}": 20 for role in ("in", "hidden", "write", "out", "vector")},
-        "xfinal": 2 * (3 + ds), "xtransfer": 2 * (ds + 7), "xtransfer-seeds": 2 * (ds - 1), "xtarget": 1,
+        "xfinal": 2 * (3 + ds), "xtransfer": 2 * (ds + 7), "xtransfer-seeds": 2 * ds, "xtarget": 1,
     }
     # MEDIUM trains its own W and L (other tokens; Llama's L at d1024), targets and DeepSeek transfer target (the planted
     # transfer qualifies), and shares P, D and X with the pilot

@@ -93,6 +93,12 @@ def best_point(rows):
     return [row for row in rows if row["log2_lr"] == lr]
 
 
+def transfer_point(runs, source):
+    """The runs of exploratory transfer ``source`` that enter its comparison: zero-shot's one lr, the retuned grid's best
+    point (none when the grid diverged at every seed-1 point)."""
+    return runs if source == "llama-zero" else best_point(runs)
+
+
 def target_arm(row):
     identity = ExperimentIdentity.from_row(row)
     if identity.arm == "engine" and not identity.transfer_source:
@@ -161,12 +167,14 @@ def interior_minimum(ys):
     return i
 
 
-def parabola_optimum(xs, ys):
+def parabola_fit(xs, ys):
+    """(the vertex, its offset from the fit's centre grid point) of the parabola through the curve's minimum ± 1."""
     i = interior_minimum(ys)
     if i is None:
         raise ValueError("the curve lacks a finite interior minimum")
     a, b, _ = np.polyfit(np.asarray(xs[i - 1 : i + 2]), np.asarray(ys[i - 1 : i + 2]), 2)
-    return float(-b / (2 * a)) if a > 0 else float(xs[i])    # a flat top: the grid point
+    vertex = float(-b / (2 * a)) if a > 0 else float(xs[i])    # a flat top: the grid point
+    return vertex, vertex - xs[i]
 
 
 def drift_tolerance(arch):
@@ -232,8 +240,9 @@ def arch_tolerance(rows, arch):
 
 def arch_design(rows, arch):
     """What the architecture's seed count rests on, from one walk of the looks: Δ, n (the power rule's seed count), σ̂
-    (the Engine's, pooled over every seed up to the last look), σ̂_d (the difference's sd), κ̂ (of the look whose bound
-    gave Δ; positive, as its bound is) and r̂ = σ̂/(κ̂h²). Pending / ValueError as `arch_tolerance`, and for the SP anchor."""
+    (the Engine's across-seed sd, pooled over every seed up to the last look), σ̂_d (the difference's sd), κ̂ (of the look
+    whose bound gave Δ; positive, as its bound is) and r̂ = σ̂_run/(κ̂h²) with σ̂_run the shift-free run noise
+    (`verdicts.run_noise`) of the table that gave κ̂. Pending / ValueError as `arch_tolerance`, and for the SP anchor."""
     delta, walked = _tolerance(rows, arch)
     try:
         engine = anchor_losses(rows, arch, "engine", [1, *verdicts.look_seeds(walked.last)])
@@ -244,7 +253,7 @@ def arch_design(rows, arch):
         raise Pending(f"{arch} has no seed count yet: {error}", error.missing) from error
     except ValueError as error:
         raise ValueError(f"{arch} has no seed count: {error}") from error
-    sigma = verdicts.pooled_spread(engine)
+    sigma = verdicts.run_noise(anchor_losses(rows, arch, "engine", verdicts.look_seeds(walked.last)))
     return {"delta": delta, "seeds": count, "sigma": sigma, "kappa": walked.kappa, "spread": spread,
             "r": sigma / (walked.kappa * verdicts.STEP**2)}
 
@@ -259,9 +268,10 @@ def design_line(arch, design, cost):
             f"σ̂_d {design['spread']:.4g}, n {design['seeds']}, T {sweep.target_runs(design['seeds']) * cost:.4g} GPU-h")
 
 
-def first_seeds(losses, count):
-    """``losses`` at seeds 1..count (the registered seeds of a comparison), None while one is missing."""
-    seeds = range(1, count + 1)
+def compared_seeds(losses, count):
+    """``losses`` at seeds 2..count + 1, the registered seeds of a comparison (seed 1 chose a grid point or an anchor, so
+    its loss there is biased), None while one is missing."""
+    seeds = range(2, count + 2)
     return {seed: losses[seed] for seed in seeds} if all(seed in losses for seed in seeds) else None
 
 
@@ -322,7 +332,7 @@ def main(argv=None):
             float(np.mean([measured_loss({"val_loss": value}) for value in points[x]]))
             for x in xs
         ]
-        optimum = math.nan if interior_minimum(ys) is None else parabola_optimum(xs, ys)
+        optimum = math.nan if interior_minimum(ys) is None else parabola_fit(xs, ys)[0]
         opt.append((*key.__dict__.values(), optimum))
     with (out / "optima.csv").open("w", newline="") as f:
         w = csv.writer(f)
@@ -357,11 +367,11 @@ def main(argv=None):
             continue
         delta, count = design["delta"], design["seeds"]
         target_lines.append(f"- {design_line(arch, design, sweep.target_run_gpu_hours(a.variant, arch))}.")
-        engine = first_seeds(arms["engine"], count)
+        engine = compared_seeds(arms["engine"], count)
         for name, label in (("tuned SP", "tuned sp"), ("β control", "beta control")):
-            reference = first_seeds(arms[label], count)
+            reference = compared_seeds(arms[label], count)
             report = paired_report(engine, reference, delta) if engine and reference else "missing"
-            target_lines.append(f"- {arch} Engine vs {name}, seeds 1..{count}: {report}.")
+            target_lines.append(f"- {arch} Engine vs {name}, seeds 2..{count + 1}: {report}.")
     target_lines += ["", "Tuning GPU-hours:"]
     target_lines += [
         f"- {arch} {arm}: {hours:.6g}" for (arch, arm), hours in sorted(tuning_gpu_hours(rows).items())
@@ -392,21 +402,21 @@ def main(argv=None):
         else:
             for gauge in ("mup", "unit"):
                 try:
-                    own = first_seeds(seed_losses([r for r in exploratory if r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == "own"]), count)
+                    own = compared_seeds(seed_losses([r for r in exploratory if r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == "own"]), count)
                 except ValueError as error:
                     lines.append(f"- {gauge} own: {error}.")
                     continue
                 for source in ("llama-zero", "llama-retuned"):
                     runs = [r for r in exploratory if r.get("stage") == "X" and r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == source]
                     try:
-                        transferred = first_seeds(seed_losses(best_point(runs)), count)
+                        transferred = compared_seeds(seed_losses(transfer_point(runs, source)), count)
                     except ValueError as error:
                         lines.append(f"- {gauge} {source}: {error}.")
                         continue
                     report = paired_report(transferred, own, delta) if own and transferred else (
-                        "every seed-1 run diverged" if runs and not best_point(runs) else "missing"
+                        "every seed-1 run diverged" if runs and not transfer_point(runs, source) else "missing"
                     )
-                    lines.append(f"- {gauge} {source} vs own, seeds 1..{count}: {report}.")
+                    lines.append(f"- {gauge} {source} vs own, seeds 2..{count + 1}: {report}.")
         lines.append(f"- Exploratory GPU-hours: {sum(float(r['gpu_seconds']) for r in exploratory) / 3600:.6g}.")
     (out / "exploratory.md").write_text("\n".join(lines) + "\n")
     if a.bench:

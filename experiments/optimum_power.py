@@ -3,7 +3,8 @@
 Runs the protocol's own estimator on a synthetic quadratic landscape L = κ(x − x*)²/2 in log2 lr (κ = 1, x* = d)
 with independent per-run loss noise σ = r·κh² and a per-seed common loss shift of std offset·σ: a 7-point half-octave
 grid (2-point edge extension), seed 1 on the full grid, the other seeds at seed 1's best point ± 1, seeds averaged,
-`analyze.parabola_optimum`; gate 2.1 through `verdicts.drift_fixed` / `drift_negative` at `analyze.drift_tolerance`.
+`analyze.parabola_fit`; gate 2.1 through the weighted `verdicts.drift_fixed` / `drift_negative` (each fit's offset from its
+centre point weights it) at `analyze.drift_tolerance`.
 Also HDiT's drift test (`hdit_power`): the shipped `hf_transfer` path (grid centring, shifts, extensions, edge ->
 undetermined, `arm_stats`, `engine_verdict`) on synthetic per-condition losses at its sweeps' coordinates and τ = h/(2D).
 Validation of the derived formulas only; nothing here feeds the protocol.
@@ -14,13 +15,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from functools import partial
 
 import numpy as np
 
 from experiments import verdicts
 from experiments.hdit_transfer import SWEEPS, Protocol
 from experiments.hf_transfer import LOG2_STEP, SEEDS, arm_fits, arm_stats, engine_verdict, grid_centres, plan
-from experiments.release.analyze import drift_tolerance, parabola_optimum
+from experiments.release.analyze import drift_tolerance, parabola_fit
 
 H = 0.5
 WIDTHS = (256, 512, 1024, 2048)
@@ -44,7 +46,8 @@ def fixed_window(rng, r, d, seeds):
 
 
 def estimate(rng, r, d, seeds, offset, restricted=False):
-    """One landscape through the protocol's sweep and fit; restricted fits the vertex on the points every seed ran."""
+    """One landscape through the protocol's sweep and fit: (the vertex, its offset from the fit's centre point), nan where
+    the protocol leaves it undetermined; restricted fits the vertex on the points every seed ran."""
     sigma = r * H**2
 
     def run(x, shift):
@@ -64,12 +67,13 @@ def estimate(rng, r, d, seeds, offset, restricted=False):
         for x in (best - H, best, best + H):
             curve[x].append(run(x, shifts[seed]))
     if restricted:
-        return vertex(best, [float(np.mean(curve[x])) for x in (best - H, best, best + H)])
+        x = vertex(best, [float(np.mean(curve[x])) for x in (best - H, best, best + H)])
+        return x, x - best
     xs = sorted(curve)
     try:
-        return parabola_optimum(xs, [float(np.mean(curve[x])) for x in xs])
+        return parabola_fit(xs, [float(np.mean(curve[x])) for x in xs])
     except ValueError:    # the seed-averaged minimum is a grid edge: the protocol leaves it undetermined (gate 2.1 not PASS)
-        return math.nan
+        return math.nan, math.nan
 
 
 def spread(sample, d):
@@ -112,6 +116,33 @@ def hdit_power(rng, r, xs, draws=DRAWS):
     return tau, *rates
 
 
+GATE_RATIOS = (0.02, 0.05, 0.1, 0.25, 0.5, 0.75, 1.0)
+
+
+def gate_21_table(rng, ratios, draws=DRAWS):
+    """Gate 2.1 at s = 3, offset 1σ, four widths (2 df), optima through the protocol's estimator: the engine's pass rate of
+    `drift_fixed` at slope β per doubling (null edge ±τ: size; 0: power; 2τ: mutant) and SP's of `drift_negative` at
+    β = 0 (size) and −0.5 (realistic)."""
+    axis = [math.log2(width) for width in WIDTHS]
+    centred = [x - sum(axis) / len(axis) for x in axis]
+    taus = {arch: drift_tolerance(arch) for arch in ("llama", "deepseek")}
+    print(f"Gate 2.1, s = 3, offset 1σ, 4 widths (2 df), weighted fit ({draws} draws per cell); τ: "
+          + ", ".join(f"{arch} {tau:.3f}" for arch, tau in taus.items()))
+    print("  r      " + "  |  ".join(f"{arch}: edge +τ / -τ   β=0   β=2τ" for arch in taus) + "  |  SP β=0   β=-0.5")
+    for r in ratios:
+        slopes = {0.0, -0.5}.union(*({tau, -tau, 2 * tau} for tau in taus.values()))
+        fits = {beta: [list(zip(*(estimate(rng, r, beta * x, 3, 1.0) for x in centred))) for _ in range(draws)] for beta in slopes}
+
+        def rate(test, beta):
+            return float(np.mean([test(axis, *fit) for fit in fits[beta]]))
+
+        cells = []
+        for tau in taus.values():
+            fixed = partial(verdicts.drift_fixed, tolerance=tau)
+            cells.append(f"{rate(fixed, tau):.3f} / {rate(fixed, -tau):.3f}   {rate(fixed, 0.0):.3f}   {rate(fixed, 2 * tau):.3f}")
+        print(f"  {r:<6} " + "  |  ".join(cells) + f"  |  {rate(verdicts.drift_negative, 0.0):.3f}   {rate(verdicts.drift_negative, -0.5):.3f}")
+
+
 def main():
     rng = np.random.default_rng(0)
     print("Vertex SE (octaves), fixed window, s = 3: small-noise formula vs MC robust sd (20000 draws)")
@@ -127,31 +158,12 @@ def main():
         for d in (0.0, 0.25):
             cells = []
             for seeds in (3, 8, 16):
-                full = [spread([estimate(rng, r, d, seeds, off) for _ in range(5000)], d) for off in (0.0, 1.0)]
-                restricted = robust_spread([estimate(rng, r, d, seeds, 1.0, True) for _ in range(5000)])
+                full = [spread([estimate(rng, r, d, seeds, off)[0] for _ in range(5000)], d) for off in (0.0, 1.0)]
+                restricted = robust_spread([estimate(rng, r, d, seeds, 1.0, True)[0] for _ in range(5000)])
                 cells.append(f"s={seeds}: {full[0]:.3f}/{full[1]:.3f} [{restricted:.3f}]")
             print(f"  r={r:<5} d={d:<5} " + "  ".join(cells))
 
-    print("Gate 2.1, s = 3, offset 1σ, 4 widths (2 df), optima through the protocol's estimator (4000 draws per cell):")
-    print("  engine pass rate of drift_fixed at slope β per doubling: null edge β = ±τ (size), β = 0 (power), β = 2τ (mutant);")
-    print("  SP pass rate of drift_negative at β = 0 (size) and β = -0.5 (realistic)")
-    axis = [math.log2(width) for width in WIDTHS]
-    taus = {arch: drift_tolerance(arch) for arch in ("llama", "deepseek")}
-    print("  τ: " + ", ".join(f"{arch} {tau:.3f}" for arch, tau in taus.items()))
-    for r in (0.25, 0.5, 0.75, 1.0):
-        slopes = {0.0: None, -0.5: None}
-        for tau in taus.values():
-            slopes.update({tau: None, -tau: None, 2 * tau: None})
-        centred = [x - sum(axis) / len(axis) for x in axis]
-        for beta in slopes:
-            slopes[beta] = [[estimate(rng, r, beta * x, 3, 1.0) for x in centred] for _ in range(DRAWS)]
-        cells = []
-        for arch, tau in taus.items():
-            edge = [np.mean([verdicts.drift_fixed(axis, o, tau) for o in slopes[beta]]) for beta in (tau, -tau)]
-            power, mutant = (np.mean([verdicts.drift_fixed(axis, o, tau) for o in slopes[beta]]) for beta in (0.0, 2 * tau))
-            cells.append(f"{arch}: edge {edge[0]:.3f}/{edge[1]:.3f}  β=0 {power:.3f}  β=2τ {mutant:.3f}")
-        sp = [np.mean([verdicts.drift_negative(axis, o) for o in slopes[beta]]) for beta in (0.0, -0.5)]
-        print(f"  r={r:<5} " + "  |  ".join(cells) + f"  |  SP β=0 {sp[0]:.3f}  β=-0.5 {sp[1]:.3f}")
+    gate_21_table(rng, GATE_RATIOS)
 
     print(f"HDiT engine verdict through the shipped path, the sweeps' coordinates (3 conditions: 1 df, 4: 2 df), s = 3, "
           f"offset 1σ, {DRAWS} draws: P(pass) at β = +τ / -τ (size), β = 0 (power), β = 2τ (mutant)")

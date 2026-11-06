@@ -149,13 +149,13 @@ def _x(gauge, source, seed, lr, val, test):
 
 
 def _p_rows():
-    """DeepSeek's P curves (κ = 0.4, seed sd 0.004): seed 1 on the 9-point grid, seeds 2 and 3 at its best ± 1. They set
-    Δ and the seed count."""
+    """DeepSeek's P curves (κ = 0.4, seed sd 0.004): seed 1 on the 9-point grid, the first look's seeds at its best ± 1.
+    They set Δ and the seed count."""
     return [
         {"name": f"P-{arm}-{lr}-s{seed}", "stage": "P", "arch": "deepseek", "arm": arm, "seed": seed, "log2_lr": lr,
          "val_loss": 1 + 0.2 * (lr - centre) ** 2 + 0.004 * (seed - 2)}
         for arm in ("engine", "sp") for centre in [sweep.PROTOCOL["centres"]["deepseek"][arm]]
-        for lr in sweep.half_grid(centre, 9) for seed in (1, 2, 3) if seed == 1 or abs(lr - centre) <= 0.5
+        for lr in sweep.half_grid(centre, 9) for seed in range(1, 2 + verdicts.LOOKS[0]) if seed == 1 or abs(lr - centre) <= 0.5
     ]
 
 
@@ -169,11 +169,11 @@ def _own(seed):
 
 
 def _transfer_rows(gap, gauges=("mup", "unit")):
-    """(a) and (b) in val loss, (b) ``gap`` above (a) on every seed (1.0 above in the gauges not listed); test loss is
-    None, so a test-based criterion would see only divergence. The P rows give Δ and the count."""
+    """(a) and (b) in val loss on seeds 2..n + 1, (b) ``gap`` above (a) on every seed (1.0 above in the gauges not listed);
+    test loss is None, so a test-based criterion would see only divergence. The P rows give Δ and the count."""
     rows = []
     for gauge in ("mup", "unit"):
-        for seed in range(1, COUNT + 1):
+        for seed in range(2, COUNT + 2):
             rows.append(_x(gauge, "own", seed, -8.0, _own(seed), None))
             rows.append(_x(gauge, "llama-zero", seed, -8.0, _own(seed) + (gap if gauge in gauges else 1.0), None))
     return rows + _p_rows()
@@ -191,20 +191,23 @@ def test_diverged_selection_inputs_count_as_infinite_loss():
                      for row in _transfer_rows(DELTA / 4)]
     assert not sweep.qualifying_transfers(zero_diverged)
     def own_diverged(gap):    # a seed where only (a) diverged
-        return [{**row, "val_loss": None} if row.get("transfer_source") == "own" and row["seed"] == 1 else row
+        return [{**row, "val_loss": None} if row.get("transfer_source") == "own" and row["seed"] == 2 else row
                 for row in _transfer_rows(gap)]
 
     assert sweep.qualifying_transfers(own_diverged(DELTA / 4))    # that seed is dropped, the finite pairs decide
     assert not sweep.qualifying_transfers(own_diverged(4 * DELTA))
 
 
-def test_retuned_transfer_qualifies_only_at_its_seed_1_val_best_point():
+def test_retuned_transfer_qualifies_only_at_its_seed_1_val_best_point_and_without_seed_1():
     own = [row for row in _transfer_rows(0.0) if row.get("transfer_source") == "own" or row["stage"] == "P"]
-    off_best = [_x("mup", "llama-retuned", seed, -8.0, _own(seed), 9.0) for seed in range(2, COUNT + 1)]    # level with (a), not the best point
+    off_best = [_x("mup", "llama-retuned", seed, -8.0, _own(seed), 9.0) for seed in range(2, COUNT + 2)]    # level with (a), not the best point
     assert not sweep.qualifying_transfers(own + _retuned(4 * DELTA) + off_best)
     assert [[row["name"] for row in point] for point in sweep.qualifying_transfers(own + _retuned(DELTA / 4))] == [
-        [f"mup-llama-retuned--9.0-s{seed}" for seed in range(1, COUNT + 1)]
+        [f"mup-llama-retuned--9.0-s{seed}" for seed in range(1, COUNT + 2)]
     ]
+    chooser = [{**row, "val_loss": _own(1) - 9.0} if row["log2_lr"] == -9.0 and row["seed"] == 1 else row
+               for row in _retuned(4 * DELTA)]
+    assert not sweep.qualifying_transfers(own + chooser)    # the chooser's low loss at its best point does not count
 
 
 def _write_p(tmp_path):
@@ -230,17 +233,17 @@ def _xtarget(tmp_path, rows):
 
 
 def _retuned(gap):
-    """mup's retuned transfer: a grid whose seed-1 best is -9.0, and seeds 2..n there, all ``gap`` above (a)."""
+    """mup's retuned transfer: a grid whose seed-1 best is -9.0, and seeds 2..n + 1 there, all ``gap`` above (a)."""
     grid = [_x("mup", "llama-retuned", 1, lr, _own(1) + gap + 1.0 + abs(lr + 9), 1.0) for lr in (-10.0, -9.5, -9.0, -8.5, -8.0)]
     return [{**row, "val_loss": _own(1) + gap} if row["log2_lr"] == -9.0 else row for row in grid] + [
-        _x("mup", "llama-retuned", seed, -9.0, _own(seed) + gap, 1.0) for seed in range(2, COUNT + 1)
+        _x("mup", "llama-retuned", seed, -9.0, _own(seed) + gap, 1.0) for seed in range(2, COUNT + 2)
     ]
 
 
 def test_a_diverged_zero_shot_transfer_neither_qualifies_nor_stops_the_ladder(tmp_path, monkeypatch):
-    rows = [{**row, "val_loss": None, "test_loss": None} if row.get("transfer_source") == "llama-zero" and row["seed"] == 1
+    rows = [{**row, "val_loss": None, "test_loss": None} if row.get("transfer_source") == "llama-zero" and row["seed"] == 2
             else {**row, "test_loss": 1.0} for row in _transfer_rows(0.0)] + _retuned(0.0)
-    assert [[row["transfer_source"] for row in point] for point in sweep.qualifying_transfers(rows)] == [["llama-retuned"] * COUNT]
+    assert [[row["transfer_source"] for row in point] for point in sweep.qualifying_transfers(rows)] == [["llama-retuned"] * (COUNT + 1)]
     _write_x(tmp_path, rows)
     real = advance.expected    # every phase before xtarget complete: only xtarget's configs are due
     monkeypatch.setattr(advance, "expected", lambda due, variant, root: real(due, variant, root) if due.key == "xtarget" else [])
@@ -251,7 +254,8 @@ def test_a_diverged_zero_shot_transfer_neither_qualifies_nor_stops_the_ladder(tm
     monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)
     analyze.main(["--root", str(tmp_path), "--variant", "small"])    # the exploratory report skips the diverged source
     report = (tmp_path / "analysis" / "small" / "exploratory.md").read_text()
-    assert f"- mup llama-retuned vs own, seeds 1..{COUNT}: gap" in report and f"- mup llama-zero vs own, seeds 1..{COUNT}: every seed-1 run diverged" in report
+    assert f"- mup llama-retuned vs own, seeds 2..{COUNT + 1}: gap" in report
+    assert f"- mup llama-zero vs own, seeds 2..{COUNT + 1}: a diverged seed;" in report
 
 
 def test_a_fully_diverged_retuned_grid_skips_its_gauge_in_xtransfer_seeds(tmp_path, monkeypatch, capsys):
@@ -261,7 +265,7 @@ def test_a_fully_diverged_retuned_grid_skips_its_gauge_in_xtransfer_seeds(tmp_pa
             for row in _retuned(0.0)]
     _write_x(tmp_path, mup + unit)
     runs = sweep.generate("small", "X", "xtransfer-seeds", tmp_path / "runs")
-    assert [(run["gauge"], run["log2_lr"], run["seed"]) for run in runs] == [("mup", -9.0, seed) for seed in range(2, COUNT + 1)]
+    assert [(run["gauge"], run["log2_lr"], run["seed"]) for run in runs] == [("mup", -9.0, seed) for seed in range(2, COUNT + 2)]
     assert "skipping the unit gauge" in capsys.readouterr().err
     _write_x(tmp_path / "only-unit", unit)
     with pytest.raises(ValueError, match="missing mup retuned transfer grid"):
@@ -311,10 +315,11 @@ def test_stage3_refuses_without_explicit_go(tmp_path):
 
 
 def _proxy_and_width_landscapes(tmp_path):
-    """W and P's grids, and P's seeds 2 and 3 with a seed spread: everything the target phase derives from."""
+    """W and P's grids, and P's seeds 2 and 3 and first look with a seed spread: everything the target phase derives from."""
     for stage in ("W", "P"):
         _finish(tmp_path, sweep.generate("small", stage, "grid", tmp_path / "runs"))
     _finish(tmp_path, sweep.generate("small", "P", "seeds", tmp_path / "runs"), jitter=0.01)
+    _finish(tmp_path, sweep.generate("small", "P", "kappa-seeds", tmp_path / "runs"), jitter=0.01)
     for config in sweep.generate("small", "P", "grid", tmp_path / "runs"):    # seed 1 sits at -jitter at its own points too
         _finish(tmp_path, [config], jitter=0.01)
 
@@ -326,12 +331,12 @@ def test_target_sp_followup_adds_the_best_point_seeds_up_to_the_derived_count(tm
     grid = sweep.generate("small", "T", "target", tmp_path / "runs")
     for arch, count in counts.items():
         runs = [c for c in grid if c["arch"] == arch]
-        assert sorted(c["seed"] for c in runs if c["arm"] == "engine" and not c["engine_hold_betas"] and not c["transfer_source"]) == list(range(1, count + 1))
-        assert sorted(c["seed"] for c in runs if c["engine_hold_betas"]) == list(range(1, count + 1))    # paired with the engine's
+        assert sorted(c["seed"] for c in runs if c["arm"] == "engine" and not c["engine_hold_betas"] and not c["transfer_source"]) == list(range(2, count + 2))
+        assert sorted(c["seed"] for c in runs if c["engine_hold_betas"]) == list(range(2, count + 2))    # paired with the engine's, seed 1 only chooses
     _finish(tmp_path, grid)
     followup = sweep.generate("small", "T", "target-seeds", tmp_path / "runs")
     assert sorted((row["arch"], row["seed"]) for row in followup) == sorted(
-        (arch, seed) for arch, count in counts.items() for seed in range(2, count + 1)
+        (arch, seed) for arch, count in counts.items() for seed in range(2, count + 2)
     )
     for row in followup:
         source = [config for config in grid if config["arch"] == row["arch"] and config["arm"] == "sp" and config["seed"] == 1 and not config.get("transfer_source")]
@@ -363,7 +368,7 @@ def test_the_target_phase_waits_for_the_users_acceptance_of_the_derived_seed_cou
     state, due, _, _ = advance.decide(tmp_path, "small")
     assert (state, due.key) == ("submit", "target")
     assert sorted(c["seed"] for c in advance.expected(due, "small", tmp_path) if c["arch"] == "llama" and c["arm"] == "engine"
-                  and not c["engine_hold_betas"] and not c["transfer_source"]) == list(range(1, counts["llama"] + 1))
+                  and not c["engine_hold_betas"] and not c["transfer_source"]) == list(range(2, counts["llama"] + 2))
 
 
 @pytest.mark.parametrize("variant", ["small", "medium"])
@@ -379,7 +384,8 @@ def test_a_target_run_costs_the_protocols_compute_arithmetic(variant):
 def test_the_target_phase_is_not_generated_without_a_seed_count(tmp_path, monkeypatch):
     for stage in ("W", "P"):
         _finish(tmp_path, sweep.generate("small", stage, "grid", tmp_path / "runs"))
-    _finish(tmp_path, sweep.generate("small", "P", "seeds", tmp_path / "runs"))    # no seed spread: the count is undetermined
+    for phase in ("seeds", "kappa-seeds"):
+        _finish(tmp_path, sweep.generate("small", "P", phase, tmp_path / "runs"))    # no seed spread: the count is undetermined
     real = advance.expected
     monkeypatch.setattr(advance, "expected", lambda due, variant, root: real(due, variant, root) if due.key == "target" else [])
     state, due, reason, _ = advance.decide(tmp_path, "small")
@@ -503,7 +509,7 @@ def _kappa_only(monkeypatch):
 
 def test_the_kappa_looks_sit_between_seeds_and_the_target():
     keys = [due.key for due in advance.BASE]
-    assert keys[keys.index("seeds") + 1 : keys.index("target")] == [f"kappa-{look}" for look in range(2, len(verdicts.LOOKS) + 1)]
+    assert keys[keys.index("seeds") + 1 : keys.index("target")] == [f"kappa-{look}" for look in range(1, len(verdicts.LOOKS) + 1)]
 
 
 @pytest.mark.parametrize("noise", [0.0, 0.04, 5.0])
@@ -525,14 +531,14 @@ def test_the_kappa_looks_run_in_order_until_the_bound_is_precise(tmp_path, monke
         waiting = [arch for arch in ("llama", "deepseek") if analyze.kappa_walk(rows, arch).due == look]
         assert waiting
         assert sorted((c["stage"], c["arch"], c["arm"], c["seed"], c["log2_lr"]) for c in configs) == sorted(
-            ("P", arch, "engine", seed, lr) for arch in waiting for seed in verdicts.new_seeds(look) for lr in analyze.anchor(rows, arch, "engine")[0]
+            ("P", arch, "engine", seed, lr) for arch in waiting for seed in sweep.kappa_seeds(look) for lr in analyze.anchor(rows, arch, "engine")[0]
         )
         _noisy_p(tmp_path, configs, noise)
     rows = sweep._results(tmp_path / "runs")
     final = {arch: analyze.kappa_walk(rows, arch) for arch in ("llama", "deepseek")}
     assert all(walked.due is None for walked in final.values())
     reached = [walked.last for walked in final.values()]
-    assert visited == [f"kappa-{look}" for look in range(2, max(reached) + 1)]    # one key per look reached, in order
+    assert visited == [f"kappa-{look}" for look in range(1, max(reached) + 1)]    # one key per look reached, in order
     assert sweep.generate("small", "P", "kappa-seeds", tmp_path / "runs") == []    # done: nothing due
     state, due, reason, _ = advance.decide(tmp_path, "small")
     assert due.key == "target"
@@ -549,6 +555,7 @@ def test_the_kappa_looks_run_in_order_until_the_bound_is_precise(tmp_path, monke
 def test_a_diverged_anchor_seed_stops_the_ladder_with_its_reason(tmp_path, monkeypatch, phase):
     """A diverged Engine seed at P's anchor leaves κ, hence Δ and n, undetermined: the phase fails with the reason."""
     _p_through_seeds(tmp_path, 0.04)
+    _noisy_p(tmp_path, sweep.generate("small", "P", "kappa-seeds", tmp_path / "runs"), 0.04)    # the first look is in
     centre = sweep.PROTOCOL["centres"]["llama"]["engine"]
     [config] = [c for c in sweep.generate("small", "P", "seeds", tmp_path / "runs")
                 if (c["arch"], c["arm"], c["seed"], c["log2_lr"]) == ("llama", "engine", 2, centre)]
@@ -560,9 +567,10 @@ def test_a_diverged_anchor_seed_stops_the_ladder_with_its_reason(tmp_path, monke
     assert "llama" in reason and "diverged seed at its anchor" in reason
 
 
-def test_the_first_look_is_the_seeds_phase_and_later_looks_name_new_runs(tmp_path):
+def test_the_kappa_looks_name_only_runs_the_seeds_phase_did_not_run(tmp_path):
     _p_through_seeds(tmp_path, 0.04)
     names = {row["name"] for row in sweep._results(tmp_path / "runs")}
     assert {c["name"] for c in sweep.generate("small", "P", "seeds", tmp_path / "runs")} <= names
     looks = sweep.generate("small", "P", "kappa-seeds", tmp_path / "runs")
-    assert looks and not {c["name"] for c in looks} & names    # new seeds, new names
+    assert {c["seed"] for c in looks} == {4, 5}    # the first look's seeds 2 and 3 are the seeds phase's
+    assert not {c["name"] for c in looks} & names

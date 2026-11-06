@@ -6,9 +6,10 @@ import numpy as np
 import pytest
 from scipy import stats
 
-from experiments.paired_power import binomial_interval, draws, non_inferior_passes, rate, ratio_delta
+from experiments.paired_power import (KAPPA, VARIANTS, anchor_tables, binomial_interval, draws, non_inferior_passes, rate,
+                                      ratio_delta)
 from experiments.verdicts import (LEVEL, POWER, STEP, dropped, drift_bounds, drift_fixed, drift_negative, drift_tolerance,
-                                  equivalence_power, equivalent, non_inferior, seed_count, tolerance)
+                                  equivalence_power, equivalent, non_inferior, seed_count, tolerance, vertex_weight)
 from experiments import verdicts
 
 DRAWS = 3000
@@ -123,8 +124,9 @@ def test_tolerance():
 
 
 def curvature_table(seeds, ratio, estimate=0.5):
-    """A seeds x 3 table whose κ̂ is ``estimate`` and whose bound at LOOK_LEVEL is ``ratio`` times it: the curve's second
-    difference, plus a ± residual of opposite signs on alternate seeds (seed means and shifts untouched), scaled to fit."""
+    """A seeds x 3 table (an even number of seeds) whose κ̂ is ``estimate`` and whose bound at LOOK_LEVEL is ``ratio`` times
+    it: the curve's second difference, plus a ± residual of opposite signs on alternate seeds (the seeds' second
+    differences alternate around κ̂), scaled to fit."""
     base = [estimate * STEP**2 / 2, 0.0, estimate * STEP**2 / 2]
     pattern = [[(-1) ** j, -(-1) ** j, 0.0] for j in range(seeds)]
     table = lambda amp: [[b + amp * e for b, e in zip(base, row)] for row in pattern]    # noqa: E731
@@ -162,19 +164,64 @@ def test_the_walk_reports_the_last_look_walked_and_the_next_due_one_from_one():
     assert (result.last, result.due) == (1, 2) and isinstance(result.wait, verdicts.Pending)
     assert walked((0.5, 1.0), (0.9, 1.0))[2:4] == (2, None)    # precise at look 2
     assert walked()[2:4] == (0, 1)
-    assert [list(verdicts.look_seeds(look)) for look in (1, 2)] == [[2, 3], [2, 3, 4, 5]]
-    assert [list(verdicts.new_seeds(look)) for look in (1, 2, 3)] == [[2, 3], [4, 5], list(range(6, 10))]
+    assert [list(verdicts.look_seeds(look)) for look in (1, 2)] == [[2, 3, 4, 5], list(range(2, 10))]
+    assert [list(verdicts.new_seeds(look)) for look in (1, 2, 3)] == [[2, 3, 4, 5], list(range(6, 10)), list(range(10, 18))]
 
 
+def test_the_curvature_bound_is_the_t_interval_of_the_seeds_second_differences():
+    """Hand-derived: second differences (1, 2, 3, 6) / h² have mean 3 / h², sd √(14/3) / h², so κ̂ = 3 / h² and the bound
+    is κ̂ − t(level, 3 df) · sd / 2 (df = s − 1)."""
+    table = [[1.0, 0.0, 0.0], [0.0, 0.0, 2.0], [0.0, 0.0, 3.0], [6.0, 0.0, 0.0]]
+    estimate, bound = verdicts.curvature_bound(table, LEVEL)
+    assert estimate == pytest.approx(3 / STEP**2)
+    assert bound == pytest.approx(3 / STEP**2 - stats.t.isf(LEVEL, 3) * math.sqrt(14 / 3) / STEP**2 / 2)
+
+
+def test_run_noise_is_the_two_way_residual_sd():
+    """Hand-derived: rows (0, 1, 2) and (0, 1, 3) have residuals ±(1/6, 1/6, −1/3), sum of squares 1/3 over (2 − 1)(3 − 1) df;
+    a per-seed shift and a per-lr mean add nothing."""
+    table = [[0.0, 1.0, 2.0], [0.0, 1.0, 3.0]]
+    assert verdicts.run_noise(table) == pytest.approx(math.sqrt(1 / 6))
+    shifted = [[y + shift + lr for y, lr in zip(row, (0.5, -2.0, 7.0))] for row, shift in zip(table, (3.0, -4.0))]
+    assert verdicts.run_noise(shifted) == pytest.approx(math.sqrt(1 / 6))
+
+
+def test_a_seeds_shift_and_tilt_cancel_in_the_curvature_bound():
+    base = [[0.3, 0.0, 0.2], [0.1, 0.4, 0.1], [0.0, 0.2, 0.9]]
+    shifted = [[y + shift + tilt * x for y, x in zip(row, (-1, 0, 1))] for row, shift, tilt in zip(base, (5, -3, 1), (2, -1, 0.5))]
+    assert verdicts.curvature_bound(shifted, LEVEL) == pytest.approx(verdicts.curvature_bound(base, LEVEL))
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
 @pytest.mark.parametrize("seeds", [2, 8])
-def test_the_curvature_bound_exceeds_the_true_curvature_at_its_level(seeds):
-    """Two-way model: the curve κ(x − x*)²/2 at the anchor's three lrs, a per-seed shift (it cancels) and run noise."""
-    kappa, sigma = 0.4, 0.05
-    rng = np.random.default_rng(seeds)
-    curve = np.array([kappa * STEP**2 / 2, 0.0, kappa * STEP**2 / 2])
-    tables = curve + rng.normal(0, 3 * sigma, (DRAWS, seeds, 1)) + rng.normal(0, sigma, (DRAWS, seeds, 3))
+def test_the_curvature_bound_exceeds_the_true_curvature_at_its_level(seeds, variant):
+    """Each seed's second difference is one iid draw of κ under the plain, per-seed tilted and middle-lr-noisier models, so
+    the t bound holds exactly at its level."""
+    sigma = 0.25 * KAPPA * STEP**2
+    tables = anchor_tables(np.random.default_rng(seeds), variant, sigma, seeds, DRAWS)
     low, high = binomial_interval(LEVEL, DRAWS)
-    assert low <= np.mean([verdicts.curvature_bound(table, LEVEL)[1] > kappa for table in tables.tolist()]) <= high
+    assert low <= np.mean([verdicts.curvature_bound(table, LEVEL)[1] > KAPPA for table in tables.tolist()]) <= high
+
+
+WALKS = 1000
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_the_walks_bound_exceeds_the_true_curvature_with_probability_at_most_the_level(variant, monkeypatch):
+    """Simultaneous coverage through `verdicts.walk` over every registered look, at a noise where the walk goes to its last
+    look (r = 0.5): P(the bound used > κ) ≤ LEVEL by the looks' Bonferroni level, and an uncorrected per-look level breaks
+    it, so the walk is shown able to fail."""
+    tables = anchor_tables(np.random.default_rng(7), variant, 0.5 * KAPPA * STEP**2, verdicts.LOOKS[-1], WALKS).tolist()
+
+    def exceeds():
+        walks = [verdicts.walk(lambda seeds, table=table: table[: len(seeds)]) for table in tables]
+        assert np.mean([walk.last for walk in walks]) > 4.5    # almost every walk consults every look
+        return np.mean([walk.bound is not None and walk.bound > KAPPA for walk in walks])
+
+    high = binomial_interval(LEVEL, WALKS)[1]
+    assert exceeds() <= high
+    monkeypatch.setattr(verdicts, "LOOK_LEVEL", LEVEL)
+    assert exceeds() > high
 
 
 def test_a_positive_but_imprecise_bound_does_not_stop_the_looks():
@@ -213,6 +260,8 @@ def test_the_precision_boundary(margin, stops):
 AXIS = [8.0, 9.0, 10.0, 11.0]    # log2 of the gate's four widths
 SXX = 5.0                        # Σ(x − x̄)² of the axis
 TAU = drift_tolerance(2.0)
+CENTRED = [0.0] * 4              # every vertex at its fit's centre point: equal weights
+ENDS = [STEP / 2, 0.0, 0.0, STEP / 2]    # the leverage points off-centre by h/2: their vertices are the noisiest
 
 
 def test_drift_tolerance():
@@ -224,47 +273,70 @@ def test_drift_tolerance():
             drift_tolerance(doublings)
 
 
+def test_vertex_weight_is_the_inverse_relative_vertex_variance():
+    """Var(x̂) ∝ 1 + 12 d²/h² (PROTOCOL): d = 0 → 1, d = h/2 → 1/4, d = h/√12 → 1/2."""
+    assert vertex_weight(0.0) == 1.0
+    assert vertex_weight(STEP / 2) == pytest.approx(1 / 4)
+    assert vertex_weight(STEP / math.sqrt(12)) == pytest.approx(1 / 2)
+    assert vertex_weight(-STEP / 2) == vertex_weight(STEP / 2)
+
+
 def test_drift_bounds_of_a_line_and_a_wanderer():
-    assert drift_bounds(AXIS, [1 + 2 * x for x in AXIS]) == pytest.approx((2.0, 2.0))
-    low, high = drift_bounds(AXIS, [0.0, 1.0, 1.0, 0.0])    # zero net slope; residual sum of squares 1, df 2
+    assert drift_bounds(AXIS, [1 + 2 * x for x in AXIS], CENTRED) == pytest.approx((2.0, 2.0))
+    low, high = drift_bounds(AXIS, [0.0, 1.0, 1.0, 0.0], CENTRED)    # zero net slope; residual sum of squares 1, df 2
     half = stats.t.isf(LEVEL, 2) * math.sqrt(1 / 2 / SXX)
     assert (low, high) == pytest.approx((-half, half))
     with pytest.raises(ValueError, match="at least 3"):
-        drift_bounds([8.0, 9.0], [0.0, 0.0])
+        drift_bounds([8.0, 9.0], [0.0, 0.0], [0.0, 0.0])
+
+
+def test_drift_bounds_weight_each_vertex_by_its_offset():
+    """Offsets (h/2, 0, 0, h/2) weigh the vertices (1/4, 1, 1, 1/4): Σw = 2.5, x̄_w = 9.5, ȳ_w = 0.8, Σw(x − x̄)² = 1.625,
+    Σw(x − x̄)(y − ȳ) = 0 (slope 0), Σw(y − ȳ)² = 0.4, so SE² = 0.4 / 2 / 1.625 at df 2; the unweighted fit has 1 / 2 / 5."""
+    low, high = drift_bounds(AXIS, [0.0, 1.0, 1.0, 0.0], ENDS)
+    half = stats.t.isf(LEVEL, 2) * math.sqrt(0.4 / 2 / 1.625)
+    assert (low, high) == pytest.approx((-half, half))
+    assert half != pytest.approx(stats.t.isf(LEVEL, 2) * math.sqrt(1 / 2 / SXX))
 
 
 def test_drift_fixed_verdicts():
     flat = [-8.0 + 0.01 * i for i in (0, 1, 0, -1)]    # small residuals around zero slope
-    assert drift_fixed(AXIS, flat, TAU)
-    assert drift_fixed(AXIS, [0.0] * 4, TAU)
-    assert not drift_fixed(AXIS, [2 * TAU * (x - 8) for x in AXIS], TAU)    # a drift of 2τ
-    assert not drift_fixed(AXIS, [-2 * TAU * (x - 8) for x in AXIS], TAU)
-    assert not drift_fixed(AXIS, [0.0, 1.0, 1.0, 0.0], TAU)    # wanders and returns: slope 0, the residuals widen the interval
-    assert not drift_fixed(AXIS, [0.0, 0.1, 0.1, 0.0], 0.05)  # a tolerance the line's fit does not clear
+    assert drift_fixed(AXIS, flat, CENTRED, TAU)
+    assert drift_fixed(AXIS, [0.0] * 4, CENTRED, TAU)
+    assert not drift_fixed(AXIS, [2 * TAU * (x - 8) for x in AXIS], CENTRED, TAU)    # a drift of 2τ
+    assert not drift_fixed(AXIS, [-2 * TAU * (x - 8) for x in AXIS], CENTRED, TAU)
+    assert not drift_fixed(AXIS, [0.0, 1.0, 1.0, 0.0], CENTRED, TAU)    # wanders and returns: slope 0, the residuals widen the interval
+    assert not drift_fixed(AXIS, [0.0, 0.1, 0.1, 0.0], CENTRED, 0.05)  # a tolerance the line's fit does not clear
 
 
 def test_drift_negative_verdicts():
-    assert drift_negative(AXIS, [-0.5 * (x - 8) + 0.02 * i for x, i in zip(AXIS, (1, -1, 1, -1))])
-    assert not drift_negative(AXIS, [0.0] * 4)    # no drift: the one-sided test does not reject (a sign check passed half the time)
-    assert not drift_negative(AXIS, [0.5 * (x - 8) for x in AXIS])
-    assert not drift_negative(AXIS, [-0.5, 0.0, -0.5, 0.5])    # falling on average, too noisy to show
+    assert drift_negative(AXIS, [-0.5 * (x - 8) + 0.02 * i for x, i in zip(AXIS, (1, -1, 1, -1))], CENTRED)
+    assert not drift_negative(AXIS, [0.0] * 4, CENTRED)    # no drift: the one-sided test does not reject (a sign check passed half the time)
+    assert not drift_negative(AXIS, [0.5 * (x - 8) for x in AXIS], CENTRED)
+    assert not drift_negative(AXIS, [-0.5, 0.0, -0.5, 0.5], CENTRED)    # falling on average, too noisy to show
 
 
-def optima(rng, slope, noise, draws=DRAWS):
-    """Fitted optima at the four widths: a line of ``slope`` plus iid N(0, noise²)."""
-    return slope * (np.asarray(AXIS) - 9.5) + noise * rng.standard_normal((draws, len(AXIS)))
+def optima(rng, slope, noise, offsets, draws=DRAWS):
+    """Fitted optima at the four widths: a line of ``slope`` plus independent noise of sd noise·√(1 + 12 d²/h²) at offset d."""
+    sd = np.sqrt(1 + 12 * np.asarray(offsets) ** 2 / STEP**2)
+    return slope * (np.asarray(AXIS) - 9.5) + noise * sd * rng.standard_normal((draws, len(AXIS)))
 
 
-def pass_rate(test, sample):
-    return float(np.mean([test(AXIS, row) for row in sample]))
+def pass_rate(test, sample, offsets):
+    return float(np.mean([test(AXIS, row, offsets) for row in sample]))
 
 
 def test_drift_fixed_size_at_the_boundary():
-    """A true slope of exactly ±τ: the far test is not binding at this noise, so P(pass) is the near test's level."""
+    """A true slope of exactly ±τ: the far test is not binding at this noise, so P(pass) is the near test's level, also
+    when the leverage vertices are the noisiest (the unweighted fit passes ~0.08 there)."""
     rng = np.random.default_rng(1)
     low, high = binomial_interval(LEVEL, DRAWS)
-    for slope in (TAU, -TAU):
-        assert low <= pass_rate(lambda axis, row: drift_fixed(axis, row, TAU), optima(rng, slope, TAU / 20)) <= high
+    for offsets in (CENTRED, ENDS):
+        for slope in (TAU, -TAU):
+            sample = optima(rng, slope, TAU / 20, offsets)
+            assert low <= pass_rate(lambda axis, row, off: drift_fixed(axis, row, off, TAU), sample, offsets) <= high
+    unweighted = pass_rate(lambda axis, row, off: drift_fixed(axis, row, CENTRED, TAU), sample, ENDS)
+    assert unweighted > high    # the contrast: the size test can fail
 
 
 @pytest.mark.parametrize("noise_over_tau", [0.1, 0.3, 0.6])
@@ -274,17 +346,20 @@ def test_drift_fixed_mutant_fires(noise_over_tau):
     noise = noise_over_tau * TAU
     expected = stats.nct.cdf(-stats.t.isf(LEVEL, 2), 2, TAU / (noise / math.sqrt(SXX)))
     low, high = binomial_interval(expected, DRAWS)
-    assert low <= pass_rate(lambda axis, row: drift_fixed(axis, row, TAU), optima(rng, 2 * TAU, noise)) <= high
+    sample = optima(rng, 2 * TAU, noise, CENTRED)
+    assert low <= pass_rate(lambda axis, row, off: drift_fixed(axis, row, off, TAU), sample, CENTRED) <= high
 
 
 def test_drift_negative_size_and_power():
     rng = np.random.default_rng(3)
     low, high = binomial_interval(LEVEL, DRAWS)
-    assert low <= pass_rate(drift_negative, optima(rng, 0.0, 0.1)) <= high
+    for offsets in (CENTRED, ENDS):
+        assert low <= pass_rate(drift_negative, optima(rng, 0.0, 0.1, offsets), offsets) <= high
+    assert pass_rate(drift_negative, optima(rng, 0.0, 0.1, ENDS), CENTRED) > high    # unweighted: anti-conservative
     noise = 0.5
     expected = 1 - stats.nct.cdf(stats.t.isf(LEVEL, 2), 2, 0.5 / (noise / math.sqrt(SXX)))    # slope −0.5
     low, high = binomial_interval(expected, DRAWS)
-    assert low <= pass_rate(drift_negative, optima(rng, -0.5, noise)) <= high
+    assert low <= pass_rate(drift_negative, optima(rng, -0.5, noise, CENTRED), CENTRED) <= high
 
 
 def test_the_sufficient_statistic_draw_passes_at_the_rate_of_non_inferior():
