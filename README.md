@@ -140,11 +140,17 @@ traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
 checks = validate.module_conformance(
     MLP, example, traced, derivation, rules, ADAM,
-    ratios=(4, 8, 16), seeds=8, device="cpu",
+    ratios=(4, 8, 16), seeds=60, device="cpu",
 )
-failures = [check for axis_checks in checks.values() for check in axis_checks if check.exceeds(0.4)]
-assert not failures, "\n".join(map(str, failures))
+failures = [f for axis_checks in checks.values() for f in validate.off(axis_checks, validate.SMALL_SIZES)]
+assert not failures, "\n".join(failures)
 ```
+
+`ratios` are ratios of the trace's base size. A stack is measured from 2 blocks (from base depth 1,
+`ratios={"depth": (2, 4, 8)}`; other axes then run at its smallest size); fused SDPA internals are measured on a
+reference path checked equal to the op, and top-k selections are held over the step.
+`validate.SMALL_SIZES` is a stated finite-size allowance for these small sizes, not derived; `off` fails any check whose
+sampling margin exceeds it ("underpowered") and names the seeds needed (at 60 seeds the power rule held for this model when written).
 
 `scale` gives the absolute target value of every scaling axis used by the rules; ratios are computed against recorded
 trace bases. Required axes (including stack, heads/groups/experts, batch, or tokens axes) must be present, and unknown
@@ -411,7 +417,7 @@ by a few large files, so neither percentage is a fraction of engine behavior pro
 
 | Path | Contents |
 |---|---|
-| `tensor_engine/` | The engine. Main modules: `graph` (the IR), `primitives/` (per-op rules), `calculus` (optimizer transforms), `solve` (constraints → exponents), `parameterize` (gauge rendering), `sde` (batch / duration), `frontend` (torch.fx tracing), `codegen` (the rules as a standalone file), `torch_model` / `torch_optim` (execution), `claims/` (the formal claims). |
+| `tensor_engine/` | The engine. Main modules: `graph` (the IR), `primitives/` (per-op rules), `calculus` (optimizer transforms), `solve` (constraints → exponents), `parameterization` (gauge rendering), `sde` (batch / duration), `frontend` (torch.fx tracing), `codegen` (the rules as a standalone file), `torch_model` / `torch_optim` (execution), `claims/` (the formal claims). |
 | `tensor_engine/` (analysis) | `roles` (residual streams and per-row sphere sides, read from graph structure), `provenance` (Tensor Programs bookkeeping: where each vector came from), `onset` (which tensors and updates are zero at which step), `capture` (Muon's input-capture obligations), `nondegeneracy` (when each rate switches on, and the LP rows that witness it), `uniqueness` (whether the derivation follows from the constraints or from the priority order), `param_geometry` (each parameter's operator geometry), `assumptions`, `constants`, `validate` (conformance checks), `lipschitz` (Lipschitz certificates of a model's maps), `lipschitz_growth` (how a certificate's constants grow along each axis). |
 | `tensor_engine/tp/` | The Tensor Programs infinite-width limit of engine graphs: a validation of the engine, never an input to it. |
 | `tensor_engine/` (optimizer execution) | `torch_precond` (the update direction of each calculus transform), `newton_schulz` (Muon's orthogonalisation), `unit_ball` (a norm's ball: value, LMO, projection, dual norm), `max_norm` (DUAL's step in a max of uses' norms), `tangent` (steepest descent on a manifold's tangent space), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `gradient_spectrum` (SOAP's spread), `step_correlation` (lag correlations of executed steps: the weight-decay equilibrium's correlation factor). |
@@ -448,22 +454,29 @@ python -m pytest -n 4 --dist loadfile --basetemp=<dir>                          
 python -m pytest                                                                    # serial
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
 python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3 (whole files)
+python -m pytest -n 4 --dist loadfile --changed-since master                        # dev loop: test / tool edits
 # refresh tests/file_times.json from a complete Linux run (the execution golden is made on Windows)
 python -m pytest -n 4 --dist loadfile --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
 ```
 
-The suite is CPU-bound; the rulecheck attribute corpus is built once per run, on every core,
-and shared by the workers through `tests/disk_cache.py`. `--dist loadfile` runs each file on one worker, so module
-fixtures are computed once per file; the files above 2 GB (`HEAVY`) share one worker and never overlap, and work units
-go out longest first by `tests/file_times.json`. It needs pytest-xdist (in the `dev` extra). Each worker's intra-op
-threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp` avoids a stale
-per-user temp directory. The markers only select tests; an unmarked run executes everything (`tests/conftest.py` lists
-them): `lean` runs `lake`, `slow` takes more than about 10 s.
-`--replicas full|reduced` (default `full`; the header prints it) picks the frontier replicas the replica tests derive:
-task PRs run `reduced` (every sublayer kind of a block once, `experiments.models.frontier.REDUCED`; the structural bug
-classes are listed in `tests/frontier_replicas_shared.py`), integration trains `full`. `full_replica` tests assert the
-full replicas' exact configuration and skip under `reduced`.
+The suite is CPU-bound; the rulecheck attribute corpus is built once per run in a process pool (half the cores while
+other files run, all of them otherwise) and shared by the workers through `tests/disk_cache.py`. A test that reads such
+a shared build requests its fixture (`rulecheck_corpus`; `tests/prebuild.py`): the run builds it in the background from
+the start, hands its readers' files out last, and `--shard` keeps them in one shard. `--dist loadfile` runs each file on
+one worker, so module fixtures are computed once per file; the files above 2 GB (`HEAVY`) share one worker and never
+overlap, and work units go out longest first by `tests/file_times.json`. It needs pytest-xdist (in the `dev` extra).
+Each worker's intra-op threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp`
+avoids a stale per-user temp directory. The markers only select tests; an unmarked run executes everything
+(`tests/conftest.py` lists them): `lean` runs `lake`, `slow` takes more than about 10 s. `--replicas full|reduced`
+(default `full`; the header prints it) picks the frontier replicas the replica tests derive: task PRs run `reduced`
+(every sublayer kind of a block once, `experiments.models.frontier.REDUCED`; the structural bug classes are listed in
+`tests/frontier_replicas_shared.py`), integration trains `full`. `full_replica` tests assert the full replicas' exact
+configuration and skip under `reduced`. `--changed-since REF` (`tools/test_select.py`) runs the test files whose static
+import closure holds a file changed since REF, every file for a non-Python change: a dev-loop convenience, never a
+substitute for the fast tier or suite (it cannot see state one test file leaves for another). It helps for edits to
+tests, tools and experiments; an engine edit selects nearly every file (imports inside functions tie the engine's
+modules together, and conftest reaches the corpus builder).
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
 tests run when `lake` is on PATH and are skipped otherwise. A clean project build takes hours; instead fetch the

@@ -13,6 +13,7 @@ from scipy.optimize import linprog
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, solve, validate
 from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _positive_ray, _violation, mono_max,
                                         mono_min, witness)
+from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.graph import along_scale
 from tensor_engine.model_zoo.models import (dropout_stack, hourglass, mlp_with_positions, readout_into_stack,
@@ -169,10 +170,15 @@ def test_a_trained_gain_keeps_the_norm_change_theta_1():
 
 # ----- the LP's negative dependencies ----------------------------------------------------------------------------------
 
-def test_a_forward_scale_read_negatively_takes_the_previous_solve():
+def test_a_forward_scale_read_negatively_is_held_and_a_trained_one_takes_the_previous_solve():
+    """A forward scale without an exact affine form read negatively stays its variable, held at one of its terms
+    (`_LPContext.held`); a trained scale read negatively takes the previous solve's."""
     ctx = _LPContext(Assumptions(), {"scores": -N})
     score, change = Affine.var(Var("F", "scores")), Affine.var(Var("Dshared", "scores"))
-    assert ctx.sound(change - score) == change + N
+    assert ctx.sound(change - score) == change - score
+    assert list(ctx.held) == [Var("F", "scores")] and not ctx.used_known
+    trained = Affine.var(Var("T", "scores"))
+    assert ctx.sound(change - trained) == change + N
     assert ctx.used_known
     assert ctx.sound(change + score) == change + score       # read positively: the upper bound is sound
     with pytest.raises(DerivationError, match="negatively"):
@@ -181,7 +187,8 @@ def test_a_forward_scale_read_negatively_takes_the_previous_solve():
 
 def test_a_saturation_in_the_lp_is_x_where_provable_else_the_exact_minimum():
     """min(x, cap) in the LP: x where every feasible point has x <= cap; else an auxiliary M below both with the case
-    split that M attains one (the stability disjunction), exact on every solved ray, Envelope constants included."""
+    split that M attains one (the stability disjunction), exact on every solved ray, Envelope constants included. A
+    divisor without an exact affine form is read at the previous solve's scale (not held: `_LPContext.saturate`)."""
     op = SimpleNamespace(output=SimpleNamespace(name="y"))
     gain, change = Affine.var(Var("sigma", "g")), Affine.var(Var("Dshared", "x"))
     x = Affine.var(Var("F", "x"))
@@ -189,7 +196,7 @@ def test_a_saturation_in_the_lp_is_x_where_provable_else_the_exact_minimum():
     assert at_unit.saturate(op, gain + change - x, gain) == gain + change and not at_unit.disjunctions
     vanishing = _LPContext(Assumptions(), {"x": mono_max([-N, -L])})       # x read at the previous solve's scale
     m = vanishing.saturate(op, gain + change - x, gain)
-    assert m == Affine.var(Var("M", "y:shared")) and vanishing.used_known
+    assert m == Affine.var(Var("M", "y:shared")) and vanishing.used_known and not vanishing.held
     (split,) = vanishing.disjunctions
     relative = gain + change + mono_min([N, L])
     assert set(split.alternatives) == {relative - m, gain - m}
@@ -342,15 +349,40 @@ def test_a_diagonal_that_floated_a_held_init_does_not_certify_the_held_rules():
     assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note]
 
 
+# Finite-size allowances (`validate.off`): base widths 32-64 up to x8 through norms and residual streams, where
+# subleading terms bend a per-step change's slope (measured up to 0.29 off, hourglass), and the same under SGD.
+STACK_SIZES, SGD_STACK_SIZES = 0.35, 0.4
+# seeds giving each run's checks k se within its allowance (`validate.off`'s power rule)
+STACK_SEEDS, SGD_SEEDS = 8, 6
+
+
+def _shifted(name, quantity, axis, shift):
+    """An `edit_rules` raising parameter ``name``'s ``quantity`` exponent by ``shift`` along ``axis``."""
+    def edit(rules):
+        rules[name] = replace(rules[name], **{quantity: getattr(rules[name], quantity) + Mono.of(**{axis: shift})})
+        return rules
+    return edit
+
+
+@pytest.mark.slow
 def test_sgd_on_a_stack_after_a_readout_conforms():
     """SGD along ``outer`` on the stack read through a final norm: the changes of merge, the writer and the stream
     measured on the executed model follow the derived exponents (the reviewer's counterexample to reading the stream
     at its trained scale under SGD)."""
     checks = {(c.quantity, c.name): c for c in validate.conformance(
         readout_into_stack(final_norm=True), SGD, "outer", base={"a": 32, "b": 32, "f": 64, "in": 8, "out": 8},
-        base_depth={"mid": 2})}
-    assert not [str(checks[("delta", name)]) for name in ("merge", "mid.down", "mid.res")
-                if checks[("delta", name)].exceeds(0.4)]
+        base_depth={"mid": 2}, seeds=SGD_SEEDS)}
+    changes = [checks[("delta", name)] for name in ("merge", "mid.down", "mid.res")]
+    assert validate.off(changes, SGD_STACK_SIZES) == []
+
+
+@pytest.mark.slow
+def test_the_sgd_stack_gate_fires_on_a_mutated_lr():
+    """The writer's lr raised by n^1 along ``outer`` moves its per-step change far above the engine's."""
+    checks = validate.conformance(
+        readout_into_stack(final_norm=True), SGD, "outer", base={"a": 32, "b": 32, "f": 64, "in": 8, "out": 8},
+        base_depth={"mid": 2}, seeds=SGD_SEEDS, edit_rules=_shifted("mid.down", "lr", "outer", Fraction(1)))
+    assert any(f.startswith("delta   mid.down ") for f in validate.fired(checks, SGD_STACK_SIZES))
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
@@ -565,9 +597,9 @@ def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
                      replace(claims.RMS_NORM_OUTPUT, unattained="an upper bound, for the test"))
     real, exact_reads = _LPContext._known_reads, []
 
-    def spy(self, expr):
+    def spy(self, expr, hold=True):
         exact_reads.extend(v.owner in self.divisors for v, c in expr.coeffs if c < 0 and v == Var("F", "n1"))
-        return real(self, expr)
+        return real(self, expr, hold)
     monkeypatch.setattr(_LPContext, "_known_reads", spy)
     divided = solve._build(graph(), solve.resolve_assumptions(graph(), Assumptions()), {}, set(), {}).divided
     assert exact_reads and all(exact_reads) and "n1" in divided
@@ -769,11 +801,24 @@ def test_a_stack_without_a_norm_after_a_readout_derives(optimizer, step):
     assert writer.sigma is None and writer.mu == Mono.of(inner=step) and d.factors["mid.res"] == Mono.of(depth=-1)
 
 
-def _beyond(graph, optimizer, axis, base, base_depth=None, tolerance=0.35) -> dict[str, float]:
-    """The forward and change checks of an executed conformance run whose slope misses the engine's by more than
-    ``tolerance``: name -> measured minus engine slope (widths base x 1..8)."""
-    checks = validate.conformance(graph, optimizer, axis, ratios=(1, 2, 4, 8), base=base, base_depth=base_depth)
-    return {c.name: c.measured - c.engine for c in checks if c.quantity in ("delta", "forward") and c.exceeds(tolerance)}
+def _gate(graph, optimizer, axis, base, base_depth=None, deviations=()):
+    """The forward and change checks of an executed conformance run (widths base x 1..8) conform at STACK_SIZES, but
+    for ``deviations`` (open on their side); returns them, for the caller to check each deviation is seen in some run
+    (`validate.stale`)."""
+    checks = validate.conformance(graph, optimizer, axis, ratios=(1, 2, 4, 8), base=base, base_depth=base_depth,
+                                  seeds=STACK_SEEDS)
+    checks = validate.expect([c for c in checks if c.quantity in ("delta", "forward")], deviations, axis)
+    assert validate.off(checks, STACK_SIZES) == []
+    return checks
+
+
+# how far the stacks' open crossovers may move a change: master's bands, measured, not derived
+CROSSED_CAP, RISE_CAP = 0.6, 0.55
+
+
+def _rise(names, why):
+    """The per-step changes of ``names`` rise above the engine's, by at most RISE_CAP (a lower-side deviation)."""
+    return tuple(validate.Deviation("delta", name, LOWER, why, cap=RISE_CAP) for name in names)
 
 
 TRANSFORMER = {"vocab": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 32}
@@ -790,9 +835,11 @@ def test_a_transformer_whose_ffn_grows_on_its_own_axis_solves_its_mlp_inits_join
     assert d.params["W_down0"].sigma == Mono.min(Mono.of(width="1/2", ffn=-1), Mono.of(ffn="-1/2"))
     assert {"sigma[W_up0]", "sigma[W_down0]"} <= set(d.coupled) and d.issues == []
     graph = transformer(n_layers=1, ff_axis=True)
-    assert _beyond(graph, ADAM, "ffn", TRANSFORMER) == {}
-    beyond = _beyond(graph, ADAM, "width", TRANSFORMER)
-    assert set(beyond) == {"W_up0", "act0", "W_down0"} and all(-0.6 < x < -0.35 for x in beyond.values()), beyond
+    crossed = tuple(validate.Deviation("delta", name, UPPER, "the crossed projections' changes fall below the "
+                                       "engine's (an open crossover, docs/todo.md)", cap=CROSSED_CAP)
+                    for name in ("W_up0", "act0", "W_down0"))
+    _gate(graph, ADAM, "ffn", TRANSFORMER)
+    assert validate.stale([_gate(graph, ADAM, "width", TRANSFORMER, deviations=crossed)], crossed, STACK_SIZES) == []
 
 
 TWO_STAGE = {"a": 32, "b": 32, "fa": 64, "fb": 64, "in": 8, "out": 8}
@@ -807,25 +854,27 @@ def test_a_two_stage_stack_reads_its_second_stream_at_its_starts_change():
     d = derive_for(two_stage_stack(), ADAM)
     assert d.assumptions.grown_starts == ("b",) and d.issues == []
     assert d.params["b.down"].mu == Mono.of(inner=-1) and d.factors["b.res"] == Mono.of(depth_b=-1)
-    assert _beyond(two_stage_stack(), ADAM, "inner", TWO_STAGE, {"a": 2, "b": 2}) == {}
-    beyond = _beyond(two_stage_stack(), ADAM, "outer", TWO_STAGE, {"a": 2, "b": 2})
-    assert set(beyond) == {"b.norm", "b.up", "gelu(b.up)", "b.final", "head"} and all(
-        0.35 < x < 0.55 for x in beyond.values()), beyond
+    _gate(two_stage_stack(), ADAM, "inner", TWO_STAGE, {"a": 2, "b": 2})
+    rise = _rise(("b.norm", "b.up", "gelu(b.up)", "b.final", "head"), "the start's init still weighs at these widths")
+    outer = _gate(two_stage_stack(), ADAM, "outer", TWO_STAGE, {"a": 2, "b": 2}, deviations=rise)
+    assert validate.stale([outer], rise, STACK_SIZES) == []
 
 
 READOUT_STACK = {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8}
+READOUT_RISE = _rise(("mid.norm", "mid.up", "gelu(mid.up)", "final", "W_out"),
+                    "the start's init still weighs at these widths")
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_trained_stream_reading_conforms(optimizer):
-    """readout_into_stack with a final norm: merge, the zero-init writer and the stream conform along both widths; the
-    readers of the stream through a norm rise along ``outer`` (as in the two-stage stack)."""
+def test_the_trained_stream_reading_conforms():
+    """readout_into_stack with a final norm, Adam and Muon: merge, the zero-init writer and the stream conform along
+    both widths; the readers of the stream through a norm rise along ``outer`` under each (as in the two-stage
+    stack)."""
     graph = readout_into_stack(final_norm=True)
-    assert _beyond(graph, optimizer, "inner", READOUT_STACK, {"mid": 2}) == {}
-    beyond = _beyond(graph, optimizer, "outer", READOUT_STACK, {"mid": 2})
-    assert set(beyond) == {"mid.norm", "mid.up", "gelu(mid.up)", "final", "W_out"} and all(
-        0.35 < x < 0.55 for x in beyond.values()), beyond
+    for optimizer in (ADAM, MUON):
+        _gate(graph, optimizer, "inner", READOUT_STACK, {"mid": 2})
+        outer = _gate(graph, optimizer, "outer", READOUT_STACK, {"mid": 2}, deviations=READOUT_RISE)
+        assert validate.stale([outer], READOUT_RISE, STACK_SIZES) == [], optimizer.name
 
 
 @pytest.mark.slow
@@ -833,5 +882,5 @@ def test_the_trained_stream_reading_conforms(optimizer):
 def test_the_crossed_init_conforms(optimizer):
     """hourglass's merge and split inits, solved jointly: every forward and change conforms along both widths."""
     for axis in ("outer", "inner"):
-        assert _beyond(hourglass(), optimizer, axis, {"a": 32, "b": 32, "in": 8, "out": 8}) == {}, axis
+        _gate(hourglass(), optimizer, axis, {"a": 32, "b": 32, "in": 8, "out": 8})
 

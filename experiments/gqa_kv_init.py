@@ -21,7 +21,7 @@ from fractions import Fraction
 import numpy as np
 
 from tensor_engine import ADAM, SGD, Mono
-from tensor_engine.validate import measure
+from tensor_engine.validate import measure, seed_mean
 from tensor_engine.model_zoo import models as M
 
 READINGS = {"derived (init n^-1)": 0, "K/V init n^-1/2 (GQA-muP), other rules as derived": 1}
@@ -41,12 +41,12 @@ def slopes(optimizer, widen: int, seeds: int, d_model: int, ratios, depth: int =
         for name in ("W_k", "W_v"):
             rules[name] = replace(rules[name], init_std=rules[name].init_std + Mono.of(width=Fraction(widen, 2)))
         return rules
-    d, _, data = measure(graph, optimizer, "width", ratios, base(d_model), {"stream": depth}, batch=2, seq=8,
+    d, _, data, _ = measure(graph, optimizer, "width", ratios, base(d_model), {"stream": depth}, batch=2, seq=8,
                          seeds=seeds, init_independent_of=("depth",), edit_rules=widen_kv)
     x = np.log(np.array(ratios, dtype=float))
     out = {}
     for key in data[ratios[0]]:
-        ys = [data[r].get(key) for r in ratios]
+        ys = [seed_mean(key[0], data[r][key]) if key in data[r] else None for r in ratios]
         if all(y is not None and y > 0 for y in ys):
             out[key] = float(np.polyfit(x, np.log(ys), 1)[0])
     return d, out

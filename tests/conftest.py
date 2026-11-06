@@ -22,7 +22,9 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     python -m pytest -n 4 --dist loadfile --write-file-times   # complete run: update tests/file_times.json
     ... --write-file-times --expect-failure NODEID             # same, the run failing exactly NODEID (repeatable)
 Under `--dist loadfile` the files of `HEAVY` (peak RSS above 2 GB) share one work scope: one worker, one after another;
-work units go out longest first (by file_times.json, as `--shard` weighs them), so the heavy scope starts first.
+work units go out longest first (by file_times.json, as `--shard` weighs them), so the heavy scope starts first,
+except the files with a test that reads a shared build (it requests the build's fixture, `tests.prebuild`): they go
+last, while the build runs in the background.
 Lean tests need `lake` on PATH, otherwise they skip.
 """
 import ctypes
@@ -30,6 +32,7 @@ import json
 import os
 import platform
 import statistics
+import subprocess
 import sys
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
@@ -37,17 +40,20 @@ from pathlib import Path
 # An xdist worker gets its share of the cores (every worker with every core's threads oversubscribes the machine);
 # torch and OpenBLAS read OMP_NUM_THREADS at import, so set it first; the user's own setting wins.
 if "PYTEST_XDIST_WORKER" in os.environ:
-    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-    share = max(1, cores // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
+    from tests.child_process import cores
+    share = max(1, cores() // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
     os.environ.setdefault("OMP_NUM_THREADS", str(share))
 
 import pytest
 import torch
 
-from tests import cached, disk_cache
+from tests import cached, disk_cache, prebuild
+from tests.prebuild import READERS, Prebuild, cache_root, file_of, shared_build
 from tests.lean_runner import LEAN_SKIP_REASON
+from tools import test_select
 
 ROOT = Path(__file__).parent.parent
+CHANGED_SELECTION = pytest.StashKey[list]()     # --changed-since: the test files to collect
 FILE_TIMES = Path(__file__).with_name("file_times.json")
 
 # tests that take more than ~10 s, measured under `-n 4 --dist loadfile` on 4 cores in the full run and in the run
@@ -86,9 +92,16 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_claims_trained_attention.py::test_value_independence_is_one_over_T",
     "test_codegen.py::test_small_gpt_with_depth_and_weight_decay",
     "test_conformance.py::test_mlp_width_tangent_step",
+    "test_conformance.py::test_primitive_case[feature_softmax-experts-adam]",
+    "test_conformance.py::test_primitive_case[feature_softmax-experts-muon]",
+    "test_conformance.py::test_primitive_case[feature_softmax-width-muon]",
+    "test_conformance.py::test_primitive_case[hyper_residual-depth-muon]",
     "test_conformance.py::test_primitive_case[route-experts-adam]",
     "test_conformance.py::test_primitive_case[route-experts-muon]",
     "test_conformance.py::test_primitive_case[route-width-muon]",
+    "test_conformance.py::test_primitive_case_deviations_are_seen[feature_softmax]",
+    "test_conformance.py::test_primitive_case_deviations_are_seen[hyper_residual]",
+    "test_conformance.py::test_primitive_case_deviations_are_seen[route]",
     "test_constants.py::test_gaussian_mean_vector_matches_isserlis[covariance3]",
     "test_copies.py::test_positive_epsilon_keeps_the_certified_init_gate_gradients",
     "test_copy_sum.py::test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[fixed_slot-adam]",
@@ -121,17 +134,23 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_frontier_replicas_deepseek_v41_dual.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
     "test_frontier_replicas_deepseek_v41_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
     "test_frontier_replicas_deepseek_v41_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_deepseek_v4_adam_muon.py::"
-    "test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability",
-    "test_frontier_replicas_deepseek_v4_adam_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_deepseek_v4_adam_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+    "test_frontier_replicas_deepseek_v4_adam.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_frontier_replicas_deepseek_v4_adam.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
     "test_frontier_replicas_deepseek_v4_dual_hyperp.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
     "test_frontier_replicas_deepseek_v4_dual_hyperp.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_kimi_k3.py::test_attnres_rules_carry_no_depth_factor_in_lr",
+    "test_frontier_replicas_deepseek_v4_muon.py::test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability",
+    "test_frontier_replicas_deepseek_v4_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_frontier_replicas_deepseek_v4_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
     "test_frontier_replicas_kimi_k3.py::test_k3_norms_on_vanishing_inputs_carry_the_eps_note",
     "test_frontier_replicas_kimi_k3.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_kimi_k3.py::test_rms_matched_muon_does_not_transfer_across_width_on_its_own",
     "test_frontier_replicas_kimi_k3.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+    "test_fused_slices.py::test_a_depth_stacked_fused_projection_is_checked_along_both_axes",  # 48 s: ray conflicts
+    "test_frontier_replicas_kimi_k3_dual.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_frontier_replicas_kimi_k3_dual.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+    "test_frontier_replicas_kimi_k3_muon.py::test_attnres_rules_carry_no_depth_factor_in_lr",
+    "test_frontier_replicas_kimi_k3_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_frontier_replicas_kimi_k3_muon.py::test_rms_matched_muon_does_not_transfer_across_width_on_its_own",
+    "test_frontier_replicas_kimi_k3_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
     "test_gpu_experiment_smoke.py::test_gpu_harness_cpu_smoke[experiments.frontier_transfer-arguments2-smoke wrote]",
     "test_gpu_experiment_smoke.py::"
     "test_gpu_harness_cpu_smoke[experiments.lora_coord_check-arguments0-coord-median h.3.c_out]",
@@ -160,6 +179,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_normalized_stream_depth.py::test_flip_free_monte_carlo_matches_the_one_layer_closed_form",
     "test_normalized_stream_depth.py::test_kink_coefficient_matches_a_finite_width_monte_carlo",
     "test_normalized_stream_depth.py::test_output_identifies_base_learning_rate",
+    "test_op_order.py::test_every_topological_order_derives_the_same_rules[multi_stream]",      # 11 s
     "test_optimizer_references.py::test_normuon_lr_given_depth_mup_branches",
     "test_param_groups.py::test_embedding_stored_transposed_keeps_each_token_vector_on_the_sphere",
     "test_param_groups.py::test_frozen_parameters_get_no_group",
@@ -175,12 +195,32 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_propagation_prereg.py::test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new",
     "test_regimes.py::test_the_mhc_trained_reads_conform_to_the_engine[40-optimizer0]",
     "test_regimes.py::test_the_mhc_trained_reads_conform_to_the_engine[40-optimizer1]",
-    "test_release_slurm.py::test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory[script2]",
-    "test_release_train.py::test_real_trainer_steps_every_arm_and_parameter[engine-deepseek]",
+    "test_release_dryrun.py::test_advance_plans_the_first_landscape_grid",
+    "test_release_dryrun.py::test_collect_reports_every_gate_with_its_status",
+    "test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify",
+    "test_release_dryrun.py::test_every_arm_and_architecture_finishes",
+    "test_release_dryrun.py::test_hard_kill_resume_equals_the_uninterrupted_run",
+    "test_release_dryrun.py::test_stop_resume_is_bitwise_and_passes_gate_1a3",
+    "test_release_ladder.py::test_small_then_medium_ladder_in_one_root_gates_each_variant",
+    "test_release_slurm.py::test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory",
+    "test_release_slurm.py::test_usr1_to_the_batch_shell_checkpoints_requeues_and_the_rerun_finishes",
+    "test_release_stage1.py::test_coord_compares_every_arm_with_its_own_derived_exponents",
+    "test_release_stage1.py::test_coord_fails_an_undetermined_prediction",
+    "test_release_tools.py::test_gate_1a2_runs_the_real_collect_flow",
+    "test_release_tools.py::test_stage2_analysis_dry_run_and_planted_drift",
+    "test_release_train.py::test_engine_arm_executes_every_lint_fix",
+    "test_release_train.py::test_hard_kill_after_a_timer_checkpoint_resumes_without_duplicate_records",
+    "test_release_train.py::test_real_trainer_steps_every_arm_and_parameter",
     "test_release_train.py::test_release_dims_trace_derives_and_sparse_execution_matches",
+    "test_release_train.py::test_two_process_cpu_stop_and_resume_is_bit_exact",
+    "test_routing.py::test_granularity_conformance",
+    "test_routing.py::test_granularity_conformance_member_input",
     "test_routing.py::test_granularity_conformance_muon",
+    "test_routing.py::test_muon_router_change_exceeds_its_rises",
     "test_routing.py::test_moe_block_derives_and_states_its_assumptions[hyperp]",
     "test_routing.py::test_moe_block_derives_and_states_its_assumptions[muon]",
+    "test_routing.py::test_routed_change_conforms_past_its_finite_size_factors",
+    "test_routing.py::test_routed_weights_factor",
     "test_routing.py::test_router_dependent_weights_follow_the_routed_count_exponent",
     "test_rule_findings.py::test_sharp_attention_keeps_the_score_lrs",
     "test_rule_findings.py::test_trained_tangential_share_excludes_the_inverse_width_rate",
@@ -189,16 +229,17 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions",
     "test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised",
     "test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised",
-    "test_rulecheck_differential_attributes_core.py::test_finite_rank_helper_attribute_read_fails_encoding_coverage",
+    "test_rulecheck_differential_attributes_finite_rank.py::"
+    "test_finite_rank_helper_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_a.py::test_init_only_helper_attribute_read_fails_encoding_coverage",
-    "test_rulecheck_differential_attributes_helpers_a.py::"
-    "test_other_owner_helper_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_b.py::test_helper_only_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_c.py::test_helper_only_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_d.py::test_every_modelled_rule_attribute_has_a_protocol_encoding",
     "test_rulecheck_differential_attributes_helpers_d.py::test_helper_only_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_mutation.py::test_a_mutated_corpus_stream_leaves_later_streams_untouched",
     "test_rulecheck_differential_attributes_mutation.py::test_attribute_witness_search_restores_owner_attributes",
+    "test_rulecheck_differential_attributes_other_owner.py::"
+    "test_other_owner_helper_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_branches.py::test_the_gate_catches_a_rule_branch_no_query_reaches",
     "test_rules_data.py::test_a_derivation_note_does_not_block_provenance",
     "test_rules_data.py::test_coupled_envelope_round_trip",
@@ -218,17 +259,17 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_streammix.py::test_hyper_residual_reports_the_executed_mixing",
     "test_tp_exact_zeros.py::test_the_first_read_gate_gradient_is_the_eps_term",
     "test_tp_exact_zeros.py::test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero",
+    "test_tp_grouped.py::test_grouped_heads_limit",
+    "test_tp_grouped.py::test_moe_limit[adam]",
+    "test_tp_grouped.py::test_moe_limit[muon]",
     "test_tp_limit.py::test_four_adam_steps_of_a_deep_transformer_match_the_executed_network",
-    "test_tp_limit.py::test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row",
-    "test_tp_limit.py::test_the_particle_noise_test_fires_on_the_dropout_residue",
-    "test_tp_limit.py::test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms",
+    "test_tp_particle_level.py::test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row",
+    "test_tp_particle_noise.py::test_the_particle_noise_test_fires_on_the_dropout_residue",
+    "test_tp_particle_noise.py::test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms",
     "test_tp_primitives.py::test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads",
     "test_tp_primitives.py::test_frozen_per_copy_parameter_has_no_update_readiness_dependency",
-    "test_tp_primitives.py::test_grouped_heads_limit",
     "test_tp_primitives.py::test_hyper_residual_limit",
     "test_tp_primitives.py::test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term",
-    "test_tp_primitives.py::test_moe_limit[adam]",
-    "test_tp_primitives.py::test_moe_limit[muon]",
     "test_tp_primitives.py::test_ready_copy_deviation_orders_are_reported",
     "test_tp_primitives.py::test_residual_gate_transient_disagreements_are_reported",
     "test_tp_transpose_reuse.py::test_tp_limit_matches_finite_width_on_transpose_reuse",
@@ -253,7 +294,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
 
 # files whose own-process peak RSS exceeds 2 GB: overlapping ones were OOM-killed, so under `--dist loadfile` they
 # share one scope
-HEAVY = frozenset(f"tests/{name}" for name in (
+HEAVY = frozenset(f"tests/{name}" for name in (  # test-select: names only
     "test_claims_blocks.py",
     "test_copy_sum.py",
     "test_release_train.py",
@@ -261,11 +302,11 @@ HEAVY = frozenset(f"tests/{name}" for name in (
 ))
 HEAVY_SCOPE = "heavy files"
 
-# files that read the disk-cached rulecheck corpus (`tests.disk_cache`): every shard running one builds it again, so
-# `--shard` puts them all in one shard
-SHARED_BUILD = frozenset(file.relative_to(ROOT).as_posix()
-                         for file in ROOT.glob("tests/test_rulecheck_differential_attributes_*.py"))
-SHARED_BUILD_UNIT = "shared build"
+
+@shared_build("tests.rulecheck_differential_shared:prebuild", ("corpus", "witnesses"))
+def rulecheck_corpus():  # test-select: tests.rulecheck_differential_shared (the builder it declares)
+    """Requested by the tests that read the rulecheck attribute corpus or its encoding witnesses
+    (`tests.rulecheck_differential_shared`)."""
 
 
 def pytest_addoption(parser):
@@ -276,6 +317,8 @@ def pytest_addoption(parser):
                      help="with --write-file-times: a test that is known to fail here; the run must fail exactly these")
     parser.addoption("--replicas", choices=("full", "reduced"), default="full",
                      help="frontier replicas the replica tests use: full (trains, default) or reduced (task PRs)")
+    parser.addoption("--changed-since", metavar="REF",
+                     help="collect only the test files a change since the git REF can affect (tools/test_select.py)")
 
 
 def pytest_report_header(config):
@@ -285,7 +328,8 @@ def pytest_report_header(config):
 # (flag, option destination) of what makes a run partial; the cache options exist only with the cacheprovider plugin
 PARTIAL_RUN_OPTIONS = (("--shard", "shard"), ("-m", "markexpr"), ("-k", "keyword"), ("-x/--maxfail", "maxfail"),
                        ("--lf", "lf"), ("--ff", "failedfirst"), ("--nf", "newfirst"), ("--sw", "stepwise"),
-                       ("--sw-skip", "stepwise_skip"), ("--deselect", "deselect"))
+                       ("--sw-skip", "stepwise_skip"), ("--deselect", "deselect"),
+                       ("--changed-since", "changed_since"))
 
 
 class FileTimes:
@@ -308,7 +352,7 @@ class FileTimes:
         self.collected.update(ids)      # the xdist controller collects nothing itself
 
     def pytest_runtest_logreport(self, report):
-        file = report.nodeid.split("::", 1)[0]
+        file = file_of(report.nodeid)
         self.seconds[file] = self.seconds.get(file, 0.0) + report.duration
         self.reported.add(report.nodeid)
         if report.failed:
@@ -364,6 +408,12 @@ def pytest_configure(config):
     shard = config.getoption("shard")
     if shard is not None:
         parse_shard(shard)
+    if not hasattr(config, "workerinput"):      # hashed here, never inherited; the workers and their builds read it
+        os.environ["DISK_CACHE_SOURCE_KEY"] = disk_cache.build_key(disk_cache.default_sources())
+    prebuild.guard()
+    config.pluginmanager.register(UnsureFiles(), "unsure files")
+    if not config.option.collectonly:
+        config.pluginmanager.register(Prebuild(config), "prebuild")
     if config.getoption("expect_failure") and not config.getoption("write_file_times"):
         raise pytest.UsageError("--expect-failure needs --write-file-times")
     if config.getoption("write_file_times"):
@@ -375,6 +425,38 @@ def pytest_configure(config):
             raise pytest.UsageError(f"--write-file-times needs a complete run, not {', '.join(partial)}")
         if not hasattr(config, "workerinput"):      # under xdist only the controller sees every report and writes
             config.pluginmanager.register(FileTimes(config.getoption("expect_failure")))
+    ref = config.getoption("changed_since")
+    if ref is not None:     # computed once, by the controller; the xdist workers get it in their workerinput
+        config.stash[CHANGED_SELECTION] = (config.workerinput["changed_selection"] if hasattr(config, "workerinput")
+                                           else changed_selection(ref))
+
+
+def changed_selection(ref):
+    """The test files a change since ``ref`` can affect (a test file named on the command line runs regardless)."""
+    try:
+        changed = test_select.changed_since(ref, ROOT)
+    except subprocess.CalledProcessError as error:
+        raise pytest.UsageError(f"--changed-since {ref}: {error.stderr.strip()}") from None
+    return test_select.Graph(ROOT).select(changed)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item):
+    with prebuild.running(item):
+        return (yield)
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_configure_node(node):
+    if CHANGED_SELECTION in node.config.stash:
+        node.workerinput["changed_selection"] = node.config.stash[CHANGED_SELECTION]
+
+
+def pytest_ignore_collect(collection_path, config):
+    selected = config.stash.get(CHANGED_SELECTION, None)
+    if selected is None or collection_path.parent != ROOT / "tests" or not collection_path.name.startswith("test_"):
+        return None
+    return True if collection_path.relative_to(ROOT).as_posix() not in selected else None
 
 
 def parse_shard(text):
@@ -407,37 +489,69 @@ def assign_shards(weights, count):
     return shard_of
 
 
-def shard_units(weights):
-    """The weights with the SHARED_BUILD files merged into one unit."""
-    units = {file: weight for file, weight in weights.items() if file not in SHARED_BUILD}
-    units[SHARED_BUILD_UNIT] = sum(weights[file] for file in SHARED_BUILD)
+def reader_units(readers):
+    """File -> its `--shard` unit: the files reading a shared build (``readers``, `prebuild.readers`) are one unit,
+    joined with the unit of any other build one of them reads, so each build is read, and built, in one shard."""
+    unit_of: dict = {}
+    for build in sorted(readers):
+        files = {file_of(nodeid) for nodeid in readers[build]}
+        joined = {build, *(unit_of[file] for file in files if file in unit_of)}
+        unit_of = {file: build if unit in joined else unit for file, unit in unit_of.items()}
+        unit_of.update(dict.fromkeys(files, build))
+    return {file: f"shared build {unit}" for file, unit in unit_of.items()}
+
+
+def shard_units(weights, unit_of):
+    """The weights summed per unit: a file's own, unless ``unit_of`` names another."""
+    units: dict = {}
+    for file, weight in weights.items():
+        unit = unit_of.get(file, file)
+        units[unit] = units.get(unit, 0.0) + weight
     return units
 
 
 def suite_files():
-    return [path.relative_to(ROOT).as_posix() for path in (ROOT / "tests").glob("test_*.py")]
+    files = (ROOT / "tests").glob("test_*.py")  # test-select: names only
+    return [path.relative_to(ROOT).as_posix() for path in files]
+
+
+class UnsureFiles:
+    """The test files whose collection was skipped or failed in this process."""
+
+    def __init__(self):
+        self.files = set()
+
+    def pytest_collectreport(self, report):
+        if report.nodeid.endswith(".py") and report.outcome != "passed":
+            self.files.add(report.nodeid)
 
 
 def select_shard(config, items):
     """Keep the items of this shard's files. The assignment covers every test file on disk, never only the collected
-    ones, so the shards stay disjoint and complete whatever `-m`, `-k` or a collection difference selects."""
+    ones, so the shards stay disjoint and complete whatever `-m` or `-k` deselects (after this hook). Condition: every
+    machine collects the same files, since the readers of a shared build (one unit) are read off the collection; a
+    file whose collection was skipped or failed here is a usage error."""
     index, count = parse_shard(config.getoption("shard"))
-    shard_of = assign_shards(shard_units(file_weights(json.loads(FILE_TIMES.read_text()), suite_files())), count)
+    unsure = sorted(config.pluginmanager.get_plugin("unsure files").files)
+    if unsure:
+        raise pytest.UsageError(f"--shard: the collection of {unsure} was skipped or failed, so its readers of a "
+                                "shared build are unknown and the machines may split the suite differently")
+    suite = set(suite_files())
+    unit_of = reader_units(prebuild.readers(items))
+    shard_of = assign_shards(shard_units(file_weights(json.loads(FILE_TIMES.read_text()), suite), unit_of), count)
     kept, dropped = [], []
     for item in items:
-        file = item.nodeid.split("::", 1)[0]
-        if file in SHARED_BUILD:
-            file = SHARED_BUILD_UNIT
-        if file not in shard_of:
+        file = file_of(item.nodeid)
+        if file not in suite:
             raise pytest.UsageError(f"--shard only splits tests/test_*.py files, got {file}")
-        (kept if shard_of[file] == index - 1 else dropped).append(item)
+        (kept if shard_of[unit_of.get(file, file)] == index - 1 else dropped).append(item)
     config.hook.pytest_deselected(items=dropped)
     items[:] = kept
 
 
 def scope_of(nodeid):
     """The xdist work scope of a node id: the file, but one shared scope for the heavy files."""
-    file = nodeid.split("::", 1)[0]
+    file = file_of(nodeid)
     return HEAVY_SCOPE if file in HEAVY else file
 
 
@@ -448,24 +562,31 @@ def pytest_xdist_make_scheduler(config, log):
     from xdist.scheduler import LoadFileScheduling
 
     class LongestScopeFirst(LoadFileScheduling):
-        """Heavy files share a scope; scopes are handed out longest first (as `--shard` weighs files), whatever
-        `--loadscope-reorder` says; a crashed test is not re-run, so the rest of its scope continues."""
+        """Heavy files share a scope; scopes are handed out longest first (as `--shard` weighs files), the scopes
+        reading a shared build last (the workers' `READERS`), whatever `--loadscope-reorder` says; a crashed test is
+        not re-run, so the rest of its scope continues."""
 
         def _split_scope(self, nodeid):
             return scope_of(nodeid)
 
         weights = None      # per file of the collection, read once at the first assignment
+        last = None         # the scopes reading a shared build, read then too
 
         def _assign_work_unit(self, node):
             if self.weights is None:
-                files = {*suite_files(), *(nodeid.split("::", 1)[0] for nodeid in self.collection)}
+                files = {*suite_files(), *(file_of(nodeid) for nodeid in self.collection)}
                 self.weights = file_weights(json.loads(FILE_TIMES.read_text()), sorted(files))
+                self.last = {scope_of(nodeid) for nodeids in self.config.stash[READERS].values()
+                             for nodeid in nodeids}
 
             def seconds(scope):
-                return sum(self.weights[file] for file in {nodeid.split("::", 1)[0]
+                return sum(self.weights[file] for file in {file_of(nodeid)
                                                            for nodeid, done in self.workqueue[scope].items()
                                                            if not done})
-            self.workqueue.move_to_end(min(self.workqueue, key=lambda scope: (-seconds(scope), scope)), last=False)
+            # the readers go last, so the background build (`Prebuild`) overlaps every other scope (a heavy reader
+            # file takes the whole heavy scope with it)
+            self.workqueue.move_to_end(min(self.workqueue, key=lambda scope: (scope in self.last, -seconds(scope),
+                                                                              scope)), last=False)
             super()._assign_work_unit(node)
 
         def remove_node(self, node):
@@ -493,13 +614,14 @@ def pytest_collection_modifyitems(config, items):
         if config.getoption("replicas") == "reduced" and item.get_closest_marker("full_replica"):
             item.add_marker(pytest.mark.skip(reason="full_replica: needs --replicas full"))
     # the files with slow tests first (`--dist loadfile` orders its scopes by file_times.json itself)
-    slow_files = {item.nodeid.split("::", 1)[0] for item in items if item.get_closest_marker("slow")}
-    items.sort(key=lambda item: item.nodeid.split("::", 1)[0] not in slow_files)
+    slow_files = {file_of(item.nodeid) for item in items if item.get_closest_marker("slow")}
+    items.sort(key=lambda item: file_of(item.nodeid) not in slow_files)
 
 
 @contextmanager
 def torch_threads(count):
-    """Small matrices: few intra-op threads are faster, in particular on a loaded machine (restored afterwards)."""
+    """Small matrices: few intra-op threads are faster, in particular on a loaded machine (restored afterwards). Under
+    `-n 4` on 4 cores a worker has one thread already (`OMP_NUM_THREADS`): ``torch_threads(1)`` changes serial runs."""
     threads = torch.get_num_threads()
     torch.set_num_threads(count)
     try:
@@ -533,12 +655,11 @@ def replica_tier(pytestconfig):
 
 
 @pytest.fixture(autouse=True, scope="session")
-def _disk_cache_root(tmp_path_factory):
-    """Where the workers of this run share `tests.disk_cache` entries: the parent of the per-worker temp roots, or
-    ``DISK_CACHE_ROOT`` (entries are keyed on their sources, so a directory may outlive the run)."""
+def _disk_cache_root(pytestconfig):
+    """Where the processes of this run share `tests.disk_cache` entries (`cache_root`; entries are keyed on their
+    sources, so a ``DISK_CACHE_ROOT`` directory may outlive the run)."""
     if disk_cache.ROOT is None:
-        root = tmp_path_factory.getbasetemp()
-        disk_cache.ROOT = root.parent if os.environ.get("PYTEST_XDIST_WORKER") else root
+        disk_cache.ROOT = cache_root(pytestconfig)
 
 
 def release_freed_memory():
@@ -553,22 +674,3 @@ def _clear_caches_after_module():
     yield
     cached.clear()
     release_freed_memory()
-
-
-@pytest.fixture
-def toy_engine(monkeypatch):
-    """The HDiT experiments' engine traces the two width axes only (faster to derive than the registered four)."""
-    import experiments.hdit_transfer as ht
-    from tests.experiment_helpers import toy_bases
-    monkeypatch.setattr(ht, "engine_bases", toy_bases)
-
-
-@pytest.fixture(scope="module")
-def toy():
-    """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
-    slow-marked)."""
-    import experiments.hdit_transfer as ht
-    from tests.experiment_helpers import TOY, toy_bases
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(ht, "engine_bases", toy_bases)
-        return ht.derive_engine(TOY)

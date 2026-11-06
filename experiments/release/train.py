@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
+from datetime import timedelta
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import random
+import shutil
 import signal
 import socket
 import subprocess
@@ -19,15 +21,23 @@ import numpy as np
 import torch
 import torch.distributed as dist
 import torch.distributed.checkpoint as dcp
-from torch.distributed.checkpoint.state_dict import get_model_state_dict, set_model_state_dict
+from torch.distributed.checkpoint.state_dict import (
+    StateDictOptions,
+    get_state_dict,
+    set_model_state_dict,
+    set_optimizer_state_dict,
+)
 import torch.nn.functional as F
 
-from . import arms
+from . import arms, sweep
 from .config import RunConfig
 from .data import Order, Shards
 
 
 LOG_EVERY = 10
+# Each rank traces the engine and imports before the first collective: the slowest node sets the wait. torch has no
+# public way to shorten the timeout of an initialised group, so a hung rank also holds the nodes this long.
+INIT_TIMEOUT_MINUTES = 60
 
 
 def is_logged(step, steps):
@@ -65,9 +75,36 @@ def _root():
     )
 
 
+def _sync(path):
+    """Force a file or directory to stable storage: GPFS can lose dirty data after a node crash, even once closed."""
+    if os.name == "nt" and path.is_dir():    # directories cannot be opened on Windows
+        return
+    descriptor = os.open(path, os.O_RDONLY if path.is_dir() else os.O_RDWR)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _write_durable(path, text):
+    with path.open("w") as stream:
+        stream.write(text)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
 def _log(path, record):
     with path.open("a") as stream:
         stream.write(json.dumps(record, sort_keys=True) + "\n")
+
+
+def _rewind(log, size):
+    """Drop what a killed job logged after the checkpoint it resumes from, so no step is logged twice."""
+    found = log.stat().st_size if log.exists() else 0
+    if found < size:
+        raise RuntimeError(f"{log} has {found} bytes but its checkpoint covers {size}")
+    if found > size:
+        os.truncate(log, size)
 
 
 def _distributed(device):
@@ -75,12 +112,21 @@ def _distributed(device):
     rank = int(os.environ.get("RANK", "0"))
     local = int(os.environ.get("LOCAL_RANK", "0"))
     if world > 1 and not dist.is_initialized():
-        dist.init_process_group("nccl" if device.type == "cuda" else "gloo")
+        dist.init_process_group(
+            "nccl" if device.type == "cuda" else "gloo", timeout=timedelta(minutes=INIT_TIMEOUT_MINUTES)
+        )
     return rank, world, local
 
 
 def digest(values):
     return hashlib.sha256(np.asarray(values, dtype="<i8").tobytes()).hexdigest()
+
+
+def training_loss(model, logits, targets):
+    """(next-token cross entropy, the indexer KL of every attention that computed one this forward): every arm trains
+    on their sum."""
+    terms = [module.indexer_kl for module in model.modules() if getattr(module, "indexer_kl", None) is not None]
+    return F.cross_entropy(logits.flatten(0, 1), targets.flatten()), terms
 
 
 def _batch(shards, order, indices, seq, device):
@@ -98,30 +144,35 @@ def _eval_windows(available, requested_tokens, seq, rank, world):
 
 
 @torch.no_grad()
-def _evaluate(model, shards, seq, requested_tokens, micro_seqs, device, world):
-    model.eval()
-    total = torch.zeros(2, dtype=torch.float64, device=device)
+def _evaluate(model, shards, seq, requested_tokens, micro_seqs, device, world, should_stop=lambda: False):
+    """Mean loss and token count; None once ``should_stop`` (called by every rank before each micro-batch) is true."""
     indices = _eval_windows(
         shards.windows(seq), requested_tokens, seq, dist.get_rank() if world > 1 else 0, world
     )
-    for start in range(0, len(indices), micro_seqs):
-        values = np.stack(
-            [shards.window(index, seq) for index in indices[start : start + micro_seqs]]
-        )
-        values = torch.from_numpy(values).to(device)
-        with torch.autocast(
-            "cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"
-        ):
-            logits = model(values[:, :-1])
-            loss = F.cross_entropy(
-                logits.flatten(0, 1), values[:, 1:].flatten(), reduction="sum"
+    total = torch.zeros(2, dtype=torch.float64, device=device)
+    model.eval()
+    try:
+        for start in range(0, len(indices), micro_seqs):
+            if should_stop():
+                return None
+            values = np.stack(
+                [shards.window(index, seq) for index in indices[start : start + micro_seqs]]
             )
-        total += torch.tensor(
-            (float(loss), values.shape[0] * seq), dtype=torch.float64, device=device
-        )
+            values = torch.from_numpy(values).to(device)
+            with torch.autocast(
+                "cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"
+            ):
+                logits = model(values[:, :-1])
+                loss = F.cross_entropy(
+                    logits.flatten(0, 1), values[:, 1:].flatten(), reduction="sum"
+                )
+            total += torch.tensor(
+                (float(loss), values.shape[0] * seq), dtype=torch.float64, device=device
+            )
+    finally:
+        model.train()
     if world > 1:
         dist.all_reduce(total)
-    model.train()
     return float(total[0] / total[1]), int(total[1])
 
 
@@ -133,81 +184,153 @@ def _schedule(step, steps, warmup, final):
     return final + (1 - final) * (1 + math.cos(math.pi * progress)) / 2
 
 
-def _save(path, model, optimizer, step, gpu_seconds, rank, world):
-    path.mkdir(parents=True, exist_ok=True)
+def _manifest(path):
+    """The checkpoint names in ``path``, newest first; empty before the first checkpoint."""
+    manifest = path / "manifest.json"
+    if not manifest.exists():
+        return []
+    try:
+        return json.loads(manifest.read_text())["checkpoints"]
+    except (json.JSONDecodeError, KeyError) as error:
+        raise RuntimeError(f"{manifest} is unreadable ({error!r}); repair or delete it to resume") from error
+
+
+def _keep(path, names):
+    """Publish ``names`` (newest first) as the manifest, durably, then delete every checkpoint it does not list."""
+    partial = path / "manifest.json.tmp"
+    _write_durable(partial, json.dumps({"checkpoints": names}) + "\n")
+    os.replace(partial, path / "manifest.json")
+    _sync(path)
+    for old in path.glob("step_*"):
+        if old.name not in names:
+            shutil.rmtree(old)
+
+
+def _save(path, model, optimizer, step, gpu_seconds, log_bytes, rank, world):
+    """Write ``step_N`` atomically: every rank writes into ``step_N.tmp``, which rank 0 renames once all files exist.
+
+    ``log_bytes`` is the length of ``log.jsonl`` that belongs to this checkpoint; a resume truncates the log to it.
+    """
     target = path / f"step_{step}"
-    target.mkdir(exist_ok=True)
-    dcp.save({"model": get_model_state_dict(model)}, checkpoint_id=target)
-    torch.save(optimizer.state_dict(), target / f"optimizer_{rank}.pt")
+    partial = path / f"{target.name}.tmp"
+    if rank == 0:
+        if partial.exists():    # left by a killed save
+            shutil.rmtree(partial)
+        partial.mkdir(parents=True)
+    if world > 1:
+        dist.barrier()
     rng = {
         "torch": torch.get_rng_state(),
         "cuda": torch.cuda.get_rng_state() if torch.cuda.is_available() else None,
         "numpy": np.random.get_state(),
         "python": random.getstate(),
     }
-    torch.save(rng, target / f"rng_{rank}.pt")
-    if world > 1:
-        dist.barrier()
+    torch.save(rng, partial / f"rng_{rank}.pt")
+    _sync(partial / f"rng_{rank}.pt")
+    model_state, optimizer_state = get_state_dict(model, optimizer)
+    stateless = sorted(    # parameters that never had a gradient: the resume must drop exactly these
+        name for group in optimizer_state["param_groups"] for name in group["params"] if name not in optimizer_state["state"]
+    )
+    # collective: returns only after every rank's files (rng included) and the global metadata are written
+    dcp.save({"model": model_state, "optimizer": optimizer_state}, checkpoint_id=partial)
     if rank == 0:
-        (target / "meta.json").write_text(
-            json.dumps({"step": step, "gpu_seconds": gpu_seconds, "world": world})
+        _write_durable(
+            partial / "meta.json",
+            json.dumps({
+                "step": step, "gpu_seconds": gpu_seconds, "world": world, "log_bytes": log_bytes, "stateless": stateless,
+            }),
         )
-        (target / "complete").write_text("complete\n")
-        previous = None
-        if (path / "manifest.json").exists():
-            previous = json.loads((path / "manifest.json").read_text())["checkpoints"][0]
-        manifest = [target.name]
-        if previous and previous != target.name:
-            manifest.append(previous)
-        manifest_tmp = path / "manifest.json.tmp"
-        manifest_tmp.write_text(json.dumps({"checkpoints": manifest}) + "\n")
-        os.replace(manifest_tmp, path / "manifest.json")
-        import shutil
-
-        for old in path.glob("step_*"):
-            if old != target and old.name != previous:
-                shutil.rmtree(old)
+        _sync(partial)
+        if target.exists():    # only an unusable one: a step is saved once, and the final save skips a step the timer saved
+            shutil.rmtree(target)
+        os.replace(partial, target)
+        _sync(path)
+        # the newest older usable checkpoint: a newer entry is an abandoned timeline whose log offset no longer fits
+        previous = next(
+            (name for name in _manifest(path) if int(name.removeprefix("step_")) < step and _unusable(path / name) is None),
+            None,
+        )
+        _keep(path, [target.name] + ([previous] if previous else []))
     if world > 1:
         dist.barrier()
 
 
-def _load(path, model, optimizer, rank):
-    manifest = path / "manifest.json"
-    if not manifest.exists():
-        return 0, 0.0
-    names = json.loads(manifest.read_text()).get("checkpoints", [])
+def _prune(run, final):
+    """A finished run keeps no checkpoint; a diverged one keeps its newest, enough to diagnose."""
+    ckpt = run / "ckpt"
+    if not ckpt.exists():
+        return
+    if final.get("diverged") is None:
+        shutil.rmtree(ckpt)
+        return
+    _keep(ckpt, _manifest(ckpt)[:1])
+
+
+def _finish(run, final):
+    """Publish ``final.json`` atomically, then prune the checkpoints: only a run without it resumes from them."""
+    _sync(run / "log.jsonl")
+    partial = run / "final.json.tmp"
+    _write_durable(partial, json.dumps(final, indent=2, sort_keys=True) + "\n")
+    os.replace(partial, run / "final.json")
+    _sync(run)
+    _prune(run, final)
+
+
+def _unusable(candidate):
+    """Why ``candidate`` cannot be resumed from, or None if it can."""
+    try:
+        meta = json.loads((candidate / "meta.json").read_text())
+    except (OSError, json.JSONDecodeError) as error:
+        return f"meta.json unreadable ({error!r})"
+    missing = [item.name for item in [candidate / ".metadata"] + [candidate / f"rng_{rank}.pt" for rank in range(meta["world"])] if not item.exists()]
+    return f"missing {', '.join(missing)}" if missing else None
+
+
+def _load(path, model, optimizer, rank, world):
+    """Restore the newest usable checkpoint; returns its step, GPU seconds and log length (zeros without one)."""
+    names = _manifest(path)
+    if not names:
+        return 0, 0.0, 0
     target = None
     for name in names:
-        candidate = path / name
-        meta_path = candidate / "meta.json"
-        try:
-            meta = json.loads(meta_path.read_text())
-        except (OSError, json.JSONDecodeError):
-            continue
-        required = [candidate / "complete"]
-        for checkpoint_rank in range(meta.get("world", 0)):
-            required.extend(
-                (candidate / f"optimizer_{checkpoint_rank}.pt", candidate / f"rng_{checkpoint_rank}.pt")
-            )
-        if meta.get("world", 0) > 0 and all(item.exists() for item in required):
-            target = candidate
+        reason = _unusable(path / name)
+        if reason is None:
+            target = path / name
             break
+        print(f"skipping checkpoint {path / name}: {reason}", file=sys.stderr)
     if target is None:
         raise RuntimeError(f"no complete checkpoint in {path}")
-    state = {"model": get_model_state_dict(model)}
+    meta = json.loads((target / "meta.json").read_text())
+    if meta["world"] != world:
+        raise RuntimeError(
+            f"{target} was written by {meta['world']} processes but this job has {world}; "
+            "per-rank RNG state and the per-rank batch split resume only on the same world size"
+        )
+    model_state, optimizer_state = get_state_dict(model, optimizer)
+    saved = dcp.FileSystemReader(target).read_metadata().state_dict_metadata
+    # strict=False below because a parameter that never had a gradient has no saved optimizer state and keeps none
+    kept = {
+        name: value
+        for name, value in optimizer_state["state"].items()
+        if any(key.startswith(f"optimizer.state.{name}.") for key in saved)
+    }
+    dropped = sorted(set(optimizer_state["state"]) - set(kept))
+    if dropped != meta["stateless"]:
+        raise RuntimeError(f"{target} has no optimizer state for {dropped}, but its parameters without a gradient were {meta['stateless']}")
+    if dropped and rank == 0:
+        print(f"no optimizer state restored for parameters that never had a gradient: {dropped}", file=sys.stderr)
+    optimizer_state["state"] = kept
+    state = {"model": model_state, "optimizer": optimizer_state}
     dcp.load(state, checkpoint_id=target)
     set_model_state_dict(model, state["model"])
-    optimizer.load_state_dict(
-        torch.load(target / f"optimizer_{rank}.pt", map_location="cpu", weights_only=False)
-    )
+    set_optimizer_state_dict(model, optimizer, state["optimizer"], options=StateDictOptions(strict=False))
     rng = torch.load(target / f"rng_{rank}.pt", map_location="cpu", weights_only=False)
     torch.set_rng_state(rng["torch"])
     if rng["cuda"] is not None:
         torch.cuda.set_rng_state(rng["cuda"])
     np.random.set_state(rng["numpy"])
     random.setstate(rng["python"])
-    meta = json.loads((target / "meta.json").read_text())
-    return meta["step"], meta["gpu_seconds"]
+    return meta["step"], meta["gpu_seconds"], meta["log_bytes"]
 
 
 def _final_config(cfg):
@@ -231,6 +354,8 @@ def main(path):
     root = _root()
     run = root / "runs" / cfg.name
     if (run / "final.json").exists():
+        if rank == 0:
+            _prune(run, json.loads((run / "final.json").read_text()))    # a kill between final.json and the pruning
         return 0
     run.mkdir(parents=True, exist_ok=True)
     stop = run / "STOP"
@@ -242,6 +367,14 @@ def main(path):
 
     if hasattr(signal, "SIGUSR1"):    # Slurm's pre-limit signal; Windows (local CPU checks) has none
         signal.signal(signal.SIGUSR1, request_stop)
+
+    def stop_requested():
+        """Whether any rank sees the STOP file or got the signal; a collective."""
+        requested = torch.tensor(int(stop.exists() or signal_stop), device=device)
+        if world > 1:
+            dist.all_reduce(requested, op=dist.ReduceOp.MAX)
+        return bool(requested)
+
     if rank == 0:
         stop.unlink(missing_ok=True)
         cfg.dump(run / "config.json")
@@ -274,19 +407,13 @@ def main(path):
         for block in stacks:
             block.compile()
     if world > 1:
-        if cfg.parallel == "fsdp" and device.type == "cuda":
-            from torch.distributed._composable.fsdp import (
-                MixedPrecisionPolicy,
-                fully_shard,
-            )
+        if cfg.parallel == "fsdp":
+            from torch.distributed.fsdp import MixedPrecisionPolicy, fully_shard
 
-            stacks = (
-                model.blocks
-                if cfg.arch == "llama"
-                else list(model.enc) + list(model.dec)
-            )
-            policy = MixedPrecisionPolicy(
-                param_dtype=torch.bfloat16, reduce_dtype=torch.float32
+            # bf16 compute on GPU; CPU/gloo runs keep fp32, matching their fp32 single-process reference
+            policy = (
+                MixedPrecisionPolicy(param_dtype=torch.bfloat16, reduce_dtype=torch.float32)
+                if device.type == "cuda" else MixedPrecisionPolicy()
             )
             for block in stacks:
                 fully_shard(block, mp_policy=policy)
@@ -303,14 +430,27 @@ def main(path):
     groups = arms.make_groups(cfg, group_model, info)
     optimizer = torch.optim.AdamW(groups, fused=device.type == "cuda")
     initial_lrs = [group["lr"] for group in optimizer.param_groups]
-    start_step, elapsed = _load(run / "ckpt", model, optimizer, rank)
+    start_step, elapsed, log_bytes = _load(run / "ckpt", model, optimizer, rank, world)
+    log_path = run / "log.jsonl"
+    if rank == 0:
+        _rewind(log_path, log_bytes)
     hosts = [None] * world
     if world > 1:
         dist.all_gather_object(hosts, socket.gethostname())
     else:
         hosts = [socket.gethostname()]
     started = time.monotonic()
-    log_path = run / "log.jsonl"
+    last_saved = start_step
+
+    def save_checkpoint(step, reason, gpu_seconds):
+        nonlocal last_saved
+        if rank == 0:    # logged first, so the log length stored with the checkpoint includes this record
+            _log(log_path, {"kind": "ckpt", "step": step, "reason": reason})
+            _sync(log_path)
+        log_length = log_path.stat().st_size if rank == 0 else None
+        _save(run / "ckpt", model, optimizer, step, gpu_seconds, log_length, rank, world)
+        last_saved = step
+
     total_params, nonembedding = arms.parameter_counts(model)
     if rank == 0:
         try:
@@ -332,10 +472,7 @@ def main(path):
                 "cuda": torch.version.cuda,
                 "device": str(device),
                 "world": world,
-                "parallel_runtime": (
-                    "fsdp" if cfg.parallel == "fsdp" and device.type == "cuda"
-                    else "ddp" if world > 1 else "single"
-                ),
+                "parallel_runtime": cfg.parallel if world > 1 else "single",
                 "engine": {
                     key: info[key] for key in ("stated", "groups") if key in info
                 },
@@ -380,11 +517,8 @@ def main(path):
                     ),
                 ):
                     logits = model(inputs)
-                    loss = F.cross_entropy(logits.flatten(0, 1), targets.flatten())
-                    indexer_loss = logits.new_zeros(())
-                    for module in model.modules():
-                        if hasattr(module, "indexer_kl") and module.indexer_kl is not None:
-                            indexer_loss = indexer_loss + module.indexer_kl
+                    loss, indexer_terms = training_loss(model, logits, targets)
+                    indexer_loss = sum(indexer_terms, logits.new_zeros(()))
                 ((loss + indexer_loss) / accumulation).backward()
                 losses.append(loss.detach())
                 indexer_losses.append(indexer_loss.detach())
@@ -487,17 +621,7 @@ def main(path):
                 dist.all_reduce(should_stop, op=dist.ReduceOp.MAX)
             decision = int(should_stop)
             if decision:
-                gpu_seconds = elapsed + (now - started) * world
-                _save(run / "ckpt", model, optimizer, step + 1, gpu_seconds, rank, world)
-                if rank == 0:
-                    _log(
-                        log_path,
-                        {
-                            "kind": "ckpt",
-                            "step": step + 1,
-                            "reason": "stop" if decision == 2 else "timer",
-                        },
-                    )
+                save_checkpoint(step + 1, "stop" if decision == 2 else "timer", elapsed + (now - started) * world)
                 if decision == 2:
                     (run / "REQUEUE").touch()    # every rank (idempotent): torchrun turns exit 3 into 1, run.sbatch reads this
                     return 3
@@ -508,39 +632,25 @@ def main(path):
         if rank == 0:
             final = _final_config(cfg)
             final.update(finished=False, oom=True, steps=0)
-            (run / "final.json").write_text(json.dumps(final, indent=2) + "\n")
+            _finish(run, final)
         return 0
     gpu_seconds = elapsed + (time.monotonic() - started) * world
     if diverged is None:
-        _save(run / "ckpt", model, optimizer, steps, gpu_seconds, rank, world)
-        val_loss, val_tokens = _evaluate(
-            model, val, cfg.seq, cfg.final_eval_tokens, cfg.micro_seqs, device, world
-        )
-        test_loss, test_tokens = _evaluate(
-            model, test, cfg.seq, cfg.final_eval_tokens, cfg.micro_seqs, device, world
-        )
+        if last_saved < steps:    # already saved by a job resumed at the last step (killed in the final evaluation) or by the timer
+            save_checkpoint(steps, "final", gpu_seconds)
+        evaluations = {}
+        for split, shards in (("val", val), ("test", test)):
+            evaluations[split] = _evaluate(
+                model, shards, cfg.seq, cfg.final_eval_tokens, cfg.micro_seqs, device, world,
+                should_stop=stop_requested,
+            )
+            if evaluations[split] is None:    # the resumed job starts at the last step, skips the loop and evaluates
+                (run / "REQUEUE").touch()
+                return 3
         if rank == 0:
-            _log(log_path, {"kind": "ckpt", "step": steps, "reason": "final"})
-            _log(
-                log_path,
-                {
-                    "kind": "eval",
-                    "step": steps,
-                    "split": "val",
-                    "loss": val_loss,
-                    "tokens": val_tokens,
-                },
-            )
-            _log(
-                log_path,
-                {
-                    "kind": "eval",
-                    "step": steps,
-                    "split": "test",
-                    "loss": test_loss,
-                    "tokens": test_tokens,
-                },
-            )
+            for split, (loss, tokens) in evaluations.items():
+                _log(log_path, {"kind": "eval", "step": steps, "split": split, "loss": loss, "tokens": tokens})
+        val_loss, test_loss = evaluations["val"][0], evaluations["test"][0]
     else:
         val_loss = test_loss = None
     if rank == 0:
@@ -557,14 +667,12 @@ def main(path):
             tokens_per_s=latest_tokens_per_s,
             mfu=(
                 latest_tokens_per_s * arms.flops_per_token(cfg, model)
-                / (world * 989e12)
+                / (world * sweep.PROTOCOL["peak_flops"])
                 if latest_tokens_per_s is not None else None
             ),
             max_mem_gb=max_mem,
         )
-        (run / "final.json").write_text(
-            json.dumps(final, indent=2, sort_keys=True) + "\n"
-        )
+        _finish(run, final)
     return 0
 
 

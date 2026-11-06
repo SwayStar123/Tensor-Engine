@@ -33,7 +33,7 @@ from .exponents import Mono
 from .graph import Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
-from .parameterize import Rule
+from .parameterization import Rule
 from . import roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows

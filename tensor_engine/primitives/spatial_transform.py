@@ -5,7 +5,7 @@ from .. import provenance, rulelang
 from ..exponents import ONE
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import MOVES_COORDINATES, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
 
 
@@ -26,6 +26,9 @@ class SpatialTransform(Gather, Primitive):
     def spatial_transform(graph, x, name, transform, input_shape=None, input_sizes=None):
         return graph._op(SpatialTransform.kind, (x,), x.dims, name, transform=tuple(transform),
                          input_shape=tuple(input_shape or ()), input_sizes=tuple(input_sizes or ()))
+
+    def position_map(self, op):
+        return PositionMap(changes=True)
 
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
                                delta=DX, backward=(G,))
@@ -128,9 +131,10 @@ class SpatialTransform(Gather, Primitive):
             f"{op.output.name}: spatial-transform fluctuation requires position covariance statistics")
 
     def conformance_case(self):
-        from ..validate import ConformanceCase
-        return ConformanceCase(conformance_graph, kwargs=(("base", {"in": 16, "width": 32, "out": 8}),
-                                                          ("seq", 4), ("batch", 2)))
+        from ..validate import SMALL_SIZES, ConformanceCase
+        return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
+                               kwargs=(("base", {"in": 16, "width": 32, "out": 8}),
+                                                          ("seq", 4), ("batch", 2), ("seeds", 16)))
 
 
 def conformance_graph():

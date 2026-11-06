@@ -101,20 +101,25 @@ def test_the_binding_rows_on_depth():
 
 def test_the_exact_relative_rule_keeps_the_depth_trade_off_for_nonunit_inputs():
     """A width-only input exponent cannot disable a norm's relative-change arm on depth (the exact minimum): reading
-    every norm input as exactly unit scale or as n^-1/2 keeps both depth trade-offs."""
-    def reading(graph, scale):
+    every norm input as exactly unit scale or as n^-1/2 keeps both depth trade-offs. The injected scale reaches the
+    norms' saturations (which read a divisor at the previous solve's scale); other reads hold it exact."""
+    def reading(graph, scale, substituted):
         normed = {op.inputs[0].name for op in graph.ops if op.kind == "norm"}
 
-        def known_reads(self, expr):
+        def known_reads(self, expr, hold=True):
             self.divisors = {name: x for name, x in self.divisors.items() if name not in normed}
             self.known = {**self.known, **dict.fromkeys(normed, scale)}
-            return real(self, expr)
+            substituted.extend(v.owner for v, c in expr.coeffs if not hold and c < 0 and v.kind == "F"
+                               and v.owner in normed)
+            return real(self, expr, hold)
         return known_reads
 
     real = solve._LPContext._known_reads
     for g, scale in ((deep_transformer(kv_groups=True), ONE), (deep_transformer(), Mono.of(width="-1/2"))):
-        with mock.patch.object(solve._LPContext, "_known_reads", reading(g, scale)):
+        substituted = []
+        with mock.patch.object(solve._LPContext, "_known_reads", reading(g, scale, substituted)):
             assert _choices(g)["depth"] == {ATTN_CHOICE, MLP_CHOICE}
+        assert substituted
 
 
 

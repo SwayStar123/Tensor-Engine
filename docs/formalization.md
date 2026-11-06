@@ -426,7 +426,12 @@ three. By area:
 - **Routing:** normalised top-k weights; the second moment of a weighted sum of uncorrelated selected members; the
   sparse-RMS and sparse aligned sums (Cauchy-Schwarz over the support); the softplus / sqrt(softplus) router scores;
   the routed selection count's mean, variance and max bounds (`routed_effective_positions`, 2026-10-24; its coherence
-  step is stated).
+  step is stated); the weights' change split along the output gradient (Pythagoras) and its two parts' moments under
+  the router's own descent on i.i.d. Gaussian values (`route_weights_split`, 2026-11-04, Isserlis): raw values
+  (u = 0) with per-member rates, (Σc)² + 2Σc² along and (D − 1)Σc² off; values centred at their mean under uniform
+  weights, (k − 1)² + 2(k − 1) and (k − 1)(D − 1) (the selected-mean centering's two factors); their ratio to a member's term within [1/3, 2] of k²/D + k. Stated:
+  the descent (`router's own descent`), its upper-bound reading for updates summed over positions (`summed router
+  update`); not formalised: the rotation to a basis whose first vector is ĝ.
 - **StreamMix:** coherent / orthogonal weighted sums and their VJPs. Sinkhorn: unit column sums (eps = 0), entries in
   [0, 1], cross-ratio bounds, one step's derivative; the executed eps-final map (`sinkhorn_executed`, 2026-10-14):
   `Ops.sinkhorn` itself is positive with column sums at most 1 - eps / (n (1 + n eps) + eps), the last step's entry
@@ -550,6 +555,21 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   change through the grown maps (none in prop), so the engine's depth^-1/2 prop value of the stream is met trivially
   there; `prenorm_stream_init_part_one` bounds that init-map part and the norms' change it causes at alpha = 1 (Adam,
   Muon), only for histories that do not depend on the blocks' last init matrices (not gradient training).
+- [ ] **Routed linear uses' change channels.** A matrix use under a route (`support_over` set) splits its change into
+  coherent ("shared") and own ("local") parts (`primitives.linear.SPLIT_DELTA`), and `Route` sums the members' own
+  changes in "local". Open: the real channel model has no coherent / own split (`linearChange`'s shared channel holds
+  the whole ΔW x, its local channel W0 on the shared change), so the per-channel `hid` of `delta_linear_sound` /
+  `deltaChannels_linear_sound` has no real quantity to discharge it. It needs a layer with ΔW = ΔWc + ΔWo, a
+  coherent / own action claim per part and the built / CLT split of the shared change's propagation. Covered: a routed
+  linear pretrained weight's grown part (`grownDelta_linear`: all-channel terms equal the plain use's up to `prune`),
+  conditional on its action bound `hid` (aligned witness: `GrownWitness.routedGrownDelta`, the head's op marked routed,
+  no route executed; a sign-update one, with own terms emitted, is open). `delta_linear_run`, `delta_linear_eq`, `delta_linear_sound` cover routed uses in
+  prop / prop_grown (`Unsplit`). Excluded by `Plain` (`op.supportOver = none`):
+  `delta_linear_shared_aligned_sound`, `deltaChannels_linear_sound`, `deltaHyp_linear_sound`, `DeltaHyp.linear`,
+  `deltaHyp_linear_of_actions`, `nodeHyp_linearInit`, `nodeHyp_linear_real`, `nodeHyp_linear_trained`,
+  `nodeHyp_linear_split`. Grouped ops (routed MoE experts) have no grown theorem (`withEmits_delta_ke`).
+  AbsInt's step obligations `Pre.linearStepUpdate` / `Pre.linearStepOuter` require `supportOver = none`; the routed
+  one is open (`tools/absint_queue.py` `linear_step_routed`).
 - [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and `evaluate`'s stream loop (cap a parameter);
   the differential test compares every derivation's whole propagation (forward + four channels, final streams,
   convergence, sweep count) with solve, all equal. Proved: sweeps only grow the streams;
@@ -1448,7 +1468,6 @@ Width-only limits as in round 4 (Gaussian initialization and executed ops; no ii
   - [x] `monotone_shift_taylor` / `smooth_shift_taylor` (`ShiftExp`: product-Gaussian bounds and positive witnesses).
 - [x] Rule model, pretrained forward:
   - `FwdHyp.prim/grown`, `forwardNode_localSound`, `Proofs/RuleCheck/{RequiresMono,GrownBridge,WitnessGrown}.lean`;
-  - `Assumptions.usesRank`;
   - `lowerOK` excludes pretrained weights;
   - the branch-level coverage gate (`tests/branch_coverage.py`).
   - [x] `GrownDelta` for the normalized residual step (grown step times the unchanged stream/branch over the shared
@@ -1847,16 +1866,16 @@ bound does not imply non-collapse in probability).
   output's lineage is its weight and its input's norm), so it cannot generate the sources; it bounds them from
   below.
 - Obligations (`KindSound`, `StepKindSound`): 13 stated in Lean (generated from `claims/obligations.py`, notation
-  its `CONVENTIONS`), all proved, 10 local and `linear_step_outer` local but for its two-sided part; 94 open in
+  its `CONVENTIONS`), all proved, 10 local and `linear_step_outer` local but for its two-sided part; 96 open in
   prose (`tools/absint_queue.py`), 35 local; every other one names the fact no certificate carries (`FACTS`);
   `FACT_PHRASES` checks only that the labels agree with the hypotheses' wording (a local hypothesis states no fact
   phrase, a needing one its fact's), not that a conclusion follows. Proved: linear and broadcast grouped with rows
   from the node's own fresh draw (L²-orthogonal; Gaussian rows add m4 and gmix); act with a moment witness, reading
   the input's gmix (relu, silu, gelu, identity any mixing law; tanh lower 1/(1 + 3T); else upper lip hi_x for any
   law); add; position_reduce under its stated assumption (`cross_entry`); scale, reshape, the identity kinds; at
-  step t stop_gradient, reshape, scale, and linear with a live update on an unchanged input: upper from the update's
-  order-4 moment and the input's m4, two-sided for SGD's outer-product shape δ x0ᵀ at the aligned gain (that part
-  needs `update_law`: the shape is not declared); an update independent of x0 (`update_law`).
+  step t stop_gradient, reshape, scale, and linear (a use not under a route) with a live update on an unchanged input:
+  upper from the update's order-4 moment and the input's m4, two-sided for SGD's outer-product shape δ x0ᵀ at the
+  aligned gain (that part needs `update_law`: the shape is not declared); an update independent of x0 (`update_law`).
 - Witnesses: `absint_witness` (7 nodes: Gaussian linear → relu, plus a quarter copy → a two-sided add → scale → a
   second Gaussian linear on the random sum → tanh; every node's precondition its kind's local one, tanh's lower
   constant 1/11258 from W_h2's propagated gmix 1875/4; nonzero exponents); `absint_step_witness_aligned` (δ x0ᵀ on

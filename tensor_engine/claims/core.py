@@ -23,7 +23,9 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+)\}")
 
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
 _TERMS_USED: ContextVar[list | None] = ContextVar("claim_terms_used", default=None)
+_READS: ContextVar[list | None] = ContextVar("claim_reads", default=None)
 _REGIMES: ContextVar[tuple[list, int] | None] = ContextVar("regimes_read", default=None)
+_SHIFT: ContextVar[Callable | None] = ContextVar("claim_shift", default=None)
 
 
 _GRADIENT_OF: ContextVar[int | None] = ContextVar("gradient_of", default=None)
@@ -52,10 +54,42 @@ def claim_terms_used():
         _TERMS_USED.reset(token)
 
 
-def log_claim_reads(used, terms) -> None:
-    """Log claim reads made elsewhere (a recorded rule call's, `rule_memo`) in the enclosing `claims_used` and
-    `claim_terms_used` blocks."""
-    for log, reads in ((_USED.get(), used), (_TERMS_USED.get(), terms)):
+@contextmanager
+def claim_reads():
+    """Record the exponent readings evaluated inside the block with their inputs: (claim, ((input, exponent), ...))."""
+    log: list = []
+    token = _READS.set(log)
+    try:
+        yield log
+    finally:
+        _READS.reset(token)
+
+
+@contextmanager
+def shifted(shift: Callable | None):
+    """Inside the block every exponent reading's terms are ``shift(claim, inputs, terms)`` (None: unshifted): a probe
+    of how a rule's result moves with a claim's value (`crossover.probe`)."""
+    token = _SHIFT.set(shift)
+    try:
+        yield
+    finally:
+        _SHIFT.reset(token)
+
+
+def shifting() -> bool:
+    """Whether a `shifted` block is open: a recorded rule call must not be replayed or recorded inside it."""
+    return _SHIFT.get() is not None
+
+
+def reads_active() -> bool:
+    """Whether a `claim_reads` block is open: a recorded rule call must keep its readings for replay inside it."""
+    return _READS.get() is not None
+
+
+def log_claim_reads(used, terms, inputs) -> None:
+    """Log claim reads made elsewhere (a recorded rule call's, `rule_memo`) in the enclosing `claims_used`,
+    `claim_terms_used` and `claim_reads` blocks."""
+    for log, reads in ((_USED.get(), used), (_TERMS_USED.get(), terms), (_READS.get(), inputs or ())):
         if log is not None:
             log.extend(reads)
 
@@ -115,6 +149,7 @@ def growing(count: Mono | None) -> bool:
 
 # a claim about averaged inputs, stated for weights summing to 1 (`primitives.base.Averaging`)
 PROBABILITY_WEIGHTS = "probability_weights"
+TERMS_KINDS = ("identity", "bound", "alternatives", "lower")     # `Claim.terms_kind`
 
 # the Lake library of `lake build`'s default target, which builds every claim's proof unless the claim names another
 DEFAULT_LIBRARY = "TensorEngine"
@@ -143,6 +178,12 @@ class Claim:
     ``library``: the Lake library whose build checks the claim's proofs; a non-default one (a heavy certificate) holds
     them in ``Proofs/<area><library>.lean``, axiom-checked by ``Axioms/<area><library>.lean``, a root of that library
     that the default build never imports.
+    ``counts``: the exponent arguments that are counts, not scales; required (possibly empty) of a claim with several
+    terms. ``terms_kind``: required of such a claim (`TERMS_KINDS`): "identity" (the output's ``power``-th power is a
+    sum of the terms' nonnegative ``power``-th powers, so a dropped term only lowers the local slope), "bound",
+    "alternatives" (a max or min) or "lower". ``identity_under``: the assumption an identity holds under, where the Lean
+    statement alone is weaker. ``power``, ``term_constants``: how the terms add (None: constants not derived).
+    ``crossover`` reads these.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -159,10 +200,27 @@ class Claim:
     evaluator: Callable[..., Any] | None = None
     term_indices: tuple[int, ...] = ()
     library: str = DEFAULT_LIBRARY
+    counts: tuple[str, ...] | None = None
+    terms_kind: str | None = None
+    power: int = 2
+    term_constants: tuple[float, ...] | None = None
+    identity_under: Stated | None = None
 
     def __post_init__(self):
-        if self.over is not None and self.over not in {name for term in self.terms for name, _ in term}:
+        arguments = {name for term in self.terms for name, _ in term}
+        if self.over is not None and self.over not in arguments:
             raise ValueError(f"claim {self.name}: over={self.over!r} is not one of its exponent arguments")
+        if self.counts is None and len(self.terms) > 1:
+            raise ValueError(f"claim {self.name}: a claim with several terms declares its counts (possibly none)")
+        if len(self.terms) > 1 and self.terms_kind not in TERMS_KINDS:
+            raise ValueError(f"claim {self.name}: a claim with several terms declares its terms_kind, one of "
+                             f"{TERMS_KINDS} (not {self.terms_kind!r})")
+        if self.identity_under is not None and self.terms_kind != "identity":
+            raise ValueError(f"claim {self.name}: identity_under needs terms_kind 'identity'")
+        if set(self.counts or ()) - arguments:
+            raise ValueError(f"claim {self.name}: counts {sorted(set(self.counts) - arguments)} are not exponent arguments")
+        if self.term_constants is not None and len(self.term_constants) != len(self.terms):
+            raise ValueError(f"claim {self.name}: one term constant per term")
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
@@ -170,10 +228,15 @@ class Claim:
         if log is not None:
             log.append(self)
         self._read_regime(inputs)
+        read_log = _READS.get()
+        if read_log is not None:
+            read_log.append((self, tuple(inputs.items())))
         if all(type(m) is Mono or type(m) is Envelope for m in inputs.values()):
             out = list(_reading(_ById(self), tuple((name, exact_key(m)) for name, m in inputs.items())))
         else:
             out = _evaluate(self, inputs)
+        if (shift := _SHIFT.get()) is not None:
+            out = shift(self, inputs, out)
         term_log = _TERMS_USED.get()
         if term_log is not None:
             indices = self.term_indices or tuple(range(len(out)))
@@ -273,7 +336,11 @@ class _ById:
 @lru_cache(maxsize=1 << 12)
 def _restricted(by_id: _ById, indices: tuple[int, ...]) -> Claim:
     claim = by_id.claim
-    return replace(claim, terms=tuple(claim.terms[i] for i in indices), term_indices=indices)
+    terms = tuple(claim.terms[i] for i in indices)
+    kept = {name for term in terms for name, _ in term}
+    counts = None if claim.counts is None else tuple(name for name in claim.counts if name in kept)
+    constants = None if claim.term_constants is None else tuple(claim.term_constants[i] for i in indices)
+    return replace(claim, terms=terms, term_indices=indices, counts=counts, term_constants=constants)
 
 
 # A claim and its inputs by representation (`exact_key`: an `Envelope` compares by value, not by form) determine the

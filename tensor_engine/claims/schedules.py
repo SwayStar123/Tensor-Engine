@@ -277,6 +277,10 @@ GRADIENT_NOISE_SCALE = Claim(
                "learning rate at fixed tokens, `sde_learning_rate`) and SIGNAL where the constant term does "
                "(eps* ~ B^0: the stability limit), with the boundary at B = B_noise."),
     terms=((), (("noise_scale", F(1)), ("batch", F(-1)))),
+    counts=("batch",),                  # B counts examples; B_noise is a task statistic, read at 1
+    terms_kind="identity",
+    power=1,
+    term_constants=(1.0, 1.0),          # 1 + B_noise / B, exactly
     lean_identity="(" + PROBABILITY + """
   (d B : ℕ) (G θ0 : Fin d → ℝ) (H C : Fin d → Fin d → ℝ) (L0 a c T : ℝ) (L : (Fin d → ℝ) → ℝ)
   (ξ : Fin B → Ω → Fin d → ℝ) (g : Ω → Fin d → ℝ),

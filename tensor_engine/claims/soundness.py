@@ -28,7 +28,7 @@ SOUNDNESS_STAGE1 = Claim(
                "eps0 rms(g), eps0 > 0; phi strictly increasing and odd or one-signed, C^1 with phi, phi' Lipschitz "
                "and phi' vanishing on a null set; l C^1 with l'(0) != 0 and a null zero set of l'; positive "
                "constants (`Soundness.Hyp`). The point x* is the engine's (`derive_for(mlp(k, act, biases=False), "
-               "SGD / ADAM)`) by a test at k <= 4 (`tests/test_claims_soundness.py`), not by a certificate. It is "
+               "SGD / ADAM)`) by a test at k <= 8 (`tests/test_claims_soundness.py`), not by a certificate. It is "
                "executed-maximal (every weight's local action is Theta_P(1)); it is the lexicographic maximum, in the "
                "engine's order (`solve._objective_order`), of the executed feasible set (every probe O_P(1), plus the "
                "stated desiderata) and of the stability set alone; and the gradient RMS of each layer at x* is "

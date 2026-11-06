@@ -62,8 +62,8 @@ from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, rules
 from ..rulelang import semantics
-from ..assumptions import (LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING, Coherence, GradientScale,
-                           Stated)
+from ..assumptions import (BATCH_COUPLED_STATISTICS, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
+                           Coherence, GradientScale, Stated)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
@@ -91,6 +91,21 @@ class PairCounts(NamedTuple):
 
 
 @dataclass(frozen=True)
+class PositionMap:
+    """How an op's output positions come from its inputs' (`Primitive.position_map`). ``rows``: with the output at one
+    position (one use) a deterministic function of the inputs at that same position, the parameter and that position's
+    row of a fixed table, the table's distinct rows (1: no table); None: it reads another position, an uncounted table
+    or fresh randomness. ``gathers``: the output at each position is a fixed map of one input's value at some
+    position. ``changes``: the output may have another number of positions than the input."""
+    rows: int | None = None
+    gathers: bool = False
+    changes: bool = False
+
+
+POSITION_WISE = PositionMap(rows=1)
+
+
+@dataclass(frozen=True)
 class KeyRestriction:
     """The (query, key) pairs a pairwise tensor shows, out of its positions: how their counts grow (``pairs``; None:
     not derived, ``why`` says) and how the others are held (``hidden``: `MASKED` logits a softmax drops, or `ZERO`
@@ -114,7 +129,8 @@ class RegimeRead:
     parameter, read at its init scale (its grown size if zero-init). Read by a rule set's `Regime` or, for a variant's declared
     reads, as a diagnostic only (``ratio_of``: that tensor's init scale relative to its trained scale, reported apart
     from derivation failures if ``diagnostic``). ``divisor`` marks a reciprocal read even when that rule's change term
-    is inactive on the current graph."""
+    is inactive on the current graph. ``desideratum`` makes a non-saturating read a nondegeneracy desideratum (its
+    upper bound, if any, is a requirement of the rule's own)."""
     input_index: int | None
     what: str
     saturates: bool = True
@@ -123,6 +139,7 @@ class RegimeRead:
     ratio_of: Tensor | None = None
     diagnostic: bool = False
     divisor: bool = False
+    desideratum: bool = False
 
 
 def _stored_transposed(op: Op) -> bool:
@@ -330,6 +347,11 @@ class Primitive:
                 return layouts[0]
         return None
 
+    def position_map(self, op: Op) -> PositionMap:
+        """How the output's positions come from the inputs' (`input_set` reads its rows and gathers, the executed
+        count of a tensor with no recorded layout its changes: `validate._lead_entries`). Default: none known."""
+        return PositionMap()
+
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
         and at one position (or a fixed window of positions, which widens a routed count by O(1)), so a gradient
@@ -364,9 +386,15 @@ class Primitive:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes``, or fewer or more when
-        they depend on the op's attributes (a variant of the kind)."""
-        return self.assumes
+        """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes`` and `coupled_examples`,
+        or fewer or more when they depend on the op's attributes (a variant of the kind)."""
+        return self.assumes + coupled_examples(op)
+
+    def base_counts(self, op: Op, graph) -> tuple:
+        """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
+        where it knows them: what locates a crossover the derivation's exponents drop (`crossover.crossovers`). A claim
+        count none of them is has an unknown base value."""
+        return ()
 
     def eps_moment(self, op: Op, ins: list[Mono]) -> Mono | None:
         """The scale of the quantity this op adds a fixed epsilon to, from its inputs' scales (None: no epsilon)."""
@@ -533,6 +561,11 @@ class Primitive:
     def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
         `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning."""
+        return ()
+
+    def exchangeable_inputs(self, op: Op) -> tuple[int, ...]:
+        """Operand slots any permutation of which leaves the op, as its rules read it, unchanged
+        (`Graph.automorphism`)."""
         return ()
 
     def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int], ...]:
@@ -930,6 +963,14 @@ class Primitive:
         return None
 
 
+def coupled_examples(op: Op) -> tuple[Stated, ...]:
+    """`BATCH_COUPLED_STATISTICS` where an attribute of ``op`` reduces over the batch (`Reduction.couples_examples`):
+    the only way an op reads other examples (the graph has no batch dim to contract)."""
+    from ..graph import Reduction           # graph imports the primitives
+    coupled = any(isinstance(v, Reduction) and v.couples_examples for v in op.attrs.values())
+    return (BATCH_COUPLED_STATISTICS,) if coupled else ()
+
+
 def undeclared(kind: str, sums: str):
     """A primitive's accumulations that are not declared yet: refuse rather than report none."""
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
@@ -1180,9 +1221,14 @@ def own_counts(op) -> PairCounts:
     return op.own_pairs or PairCounts(op.attrs["keys"], op.attrs["queries"])
 
 
+def pairwise_contractions(t) -> tuple:
+    """The contractions whose (query, key) pairs ``t`` holds (none: ``t`` is not pairwise)."""
+    return tuple(dict.fromkeys(op for op, _ in _reached(t, gradient=False)))
+
+
 def contracted_pairs(t) -> PairCounts | None:
     """The pairs of unrestricted scores ``t``: the largest of their contractions' own counts, None if they reach none."""
-    own = [own_counts(op) for op, _ in _reached(t, gradient=False)]
+    own = [own_counts(op) for op in pairwise_contractions(t)]
     return PairCounts(mono_max([p.keys for p in own]), mono_max([p.queries for p in own])) if own else None
 
 

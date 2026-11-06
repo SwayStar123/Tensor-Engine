@@ -27,8 +27,6 @@ Layouts: executed scores are (batch, queries, keys, *dims); the torch-level `key
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 
 from .. import provenance, rulelang
@@ -250,18 +248,12 @@ class Keymask(Primitive):
         return out
 
     def conformance_case(self):
-        from ..validate import ConformanceCase
+        from ..validate import SMALL_SIZES, ConformanceCase
         base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
-        first_step = ("the indexer's query / key are readout-like projections (width -> a fixed size, init n^-1, so "
-                      "n^-1/2 at init) followed by a parameterless norm: the engine reads the normalised change at "
-                      "the trained (grown, O(1)) input scale, O(1); at the first step the input is still at its init "
-                      "scale, so the relative change is min(1, n^1/2 lr), growing with width until it saturates "
-                      "(the selector passes the index scores' change exactly)")
         # gradients at init (the measurement's): the indexer's readout-like operands are n^-1/2 there, not grown
-        return ConformanceCase(conformance_graph, optimizers=("adam",),
-                               kwargs=(("base", base), ("seq", 8), ("batch", 2), ("gradient_scale", "init")),
-                               expected=tuple(((("delta", name), first_step)) for name in ("qi", "ki", "index",
-                                                                                            "selector")))
+        return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, optimizers=("adam",),
+                               kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 48),
+                                       ("gradient_scale", "init")))
 
     # ----- frontend ----------------------------------------------------------------------------------------------------
     def traced(self):
@@ -318,19 +310,6 @@ def conformance_graph() -> Graph:
 
 # ----- the torch computation (layout: (batch, *dims, queries, keys)) ---------------------------------------------------
 
-_choose_topk: ContextVar = ContextVar("choose_topk", default=None)
-
-
-@contextmanager
-def topk_chooser(choose):
-    """Within the block a top-k selection is ``choose(draw)`` (``draw()`` ranks the selector afresh), e.g. a cache."""
-    token = _choose_topk.set(choose)
-    try:
-        yield
-    finally:
-        _choose_topk.reset(token)
-
-
 def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | None = None, selector=None,
             device=None):
     """The boolean visibility (broadcastable to (..., Tq, Tk)) of a keymask mode (see the module docstring)."""
@@ -346,8 +325,8 @@ def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | 
             finite = torch.isfinite(selector)
             top = selector.detach().topk(min(count, Tk), dim=-1).indices
             return torch.zeros_like(finite).scatter(-1, top, True) & finite
-        choose = _choose_topk.get()
-        return draw() if choose is None else choose(draw)
+        from .. import torch_ops
+        return torch_ops.select(draw)
     raise ValueError(f"unknown keymask mode {mode!r}")
 
 

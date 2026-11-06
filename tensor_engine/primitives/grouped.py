@@ -16,6 +16,8 @@ nothing over the members (each member's input gradient is its own output gradien
 """
 from __future__ import annotations
 
+import functools
+
 from .. import rulelang
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
@@ -41,11 +43,11 @@ class Grouped(Linear):
 
     @staticmethod
     def grouped(graph: Graph, x: Tensor, group: Dim, out: Dim | tuple[Dim, ...], name: str, zero_init: bool = False,
-                positions: Mono | None = None, uses: Mono | None = None) -> Tensor:
+                positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None) -> Tensor:
         """A stack of independent matrices of shape (group, *out, *in), one per member of ``group``. Batched if x's
         leading dim is ``group`` (y[g] = W[g] x[g], x dims (group, *in)), else broadcast (y[g] = W[g] x, x dims
         (*in)). Output dims (group, *out). ``positions``: P_eff of the weight gradient; ``uses``: its hard use count
-        (both default to the graph's)."""
+        (both default to the graph's); ``base_uses``: as `Linear.linear`'s."""
         out = as_dims(out)
         batched = bool(x.dims) and x.dims[0] == group
         in_dims = x.dims[1:] if batched else x.dims
@@ -55,17 +57,18 @@ class Grouped(Linear):
         return graph._op(Grouped.kind, (x,), (group,) + out, name, param=p, transpose=False, factor=ONE,
                          batched=batched,
                          positions=graph.positions if positions is None else positions,
-                         uses=graph._parameter_uses(x, x.dims, uses, name))
+                         uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     @staticmethod
     def grouped_conv(graph: Graph, x: Tensor, group: Dim, out: Dim, inp: Dim, kernel: Dim, name: str,
-                     zero_init: bool = False, positions: Mono | None = None, uses: Mono | None = None) -> Tensor:
+                     zero_init: bool = False, positions: Mono | None = None, uses: Mono | None = None,
+                     base_uses: int | None = None) -> Tensor:
         """Independent maps with member fan-in ``inp * kernel``; spatial positions are implicit."""
         p = graph._param(name, (out,), (inp, kernel), zero_init=zero_init, group_dims=(group,))
         return graph._op(Grouped.kind, (x,), (group, out), name, param=p, transpose=False, factor=ONE,
                          batched=True, kernel=kernel,
                          positions=graph.positions if positions is None else positions,
-                         uses=graph._parameter_uses(x, x.dims, uses, name))
+                         uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     def capture_law(self, op, laws, scales):
         return laws[0]
@@ -156,29 +159,27 @@ class Grouped(Linear):
         lead = (group, inp) if batched else (inp,)
         if feats != lead:
             raise FrontendError(f"{node.name}: grouped_linear's input must have feature axes {lead}, not {feats}")
-        uses = builder.parameter_uses(node.name, feature_axis=(-2, -1))
-        y = builder.g.grouped(x_tensor, group, out, name, zero_init=builder.is_zero(name), uses=uses)
+        counts = builder.use_counts(node.name, feature_axis=(-2, -1))
+        y = builder.g.grouped(x_tensor, group, out, name, zero_init=builder.is_zero(name), uses=builder.factor(*counts),
+                              base_uses=counts[0])
         axes = x.axes[:-1] + [Axis("feat", out)] if batched else x.axes[:-1] + [Axis("feat", group), Axis("feat", out)]
         return Value(y, axes)
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import ConformanceCase
+        from ..validate import SMALL_SIZES, ConformanceCase, Deviation
+        from ..calculus import ADAM
+        from .depth_read import HEAD_CHANGE, final_gain_mean
+        kwargs = (("ratios", (1, 2, 4)), ("base", GROUPED_BASE), ("batch", 2), ("seq", 64), ("seeds", 10),
+                  ("gradient_scale", "init"))
         return ConformanceCase(
-            graph=grouped_block, axes=("width", "groups"), optimizers=("adam", "muon", "hyperp"), tol=0.25,
-            kwargs=(("ratios", (1, 2, 4)), ("base", GROUPED_BASE), ("batch", 2), ("seq", 64), ("seeds", 3),
-                    ("gradient_scale", "init")),
-            expected=GROUPED_EXPECTED)
+            graph=grouped_block, allowance=SMALL_SIZES, axes=("width", "groups"), optimizers=("adam", "muon", "hyperp"),
+            kwargs=kwargs,
+            deviations=functools.cache(lambda: (Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"),
+                                                final_gain_mean(grouped_block(), ADAM, dict(kwargs)))))
 
 
 GROUPED_BASE = {"vocab": 64, "d_model": 32, "heads": 4, "head_dim": 16, "merged": 64}
-GROUPED_EXPECTED: tuple = (
-    (("delta", "unembed"),
-     "not grouping: the head's per-step change approaches its width-independent limit from below at these widths, as "
-     "in the dense transformer (tests/test_conformance.py, test_transformer_width)"),
-    (("param", "ln_f"),
-     "not grouping: the final norm gain's gradient deviates the same way in the dense block (-1.25 to -1.5 for -1)"),
-)
 
 
 def grouped_block():

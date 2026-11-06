@@ -10,14 +10,16 @@ from __future__ import annotations
 from .. import provenance, rulelang, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
+from ..crossover import BaseCount
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
-from .base import (POSITION, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums, backward_sum,
-                   derived_factor, equal, mix, passes, rescaled, stream_depth_sums, undeclared, weight_gradient)
+from .base import (POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums,
+                   backward_sum, derived_factor, equal, mix, passes, rescaled, stream_depth_sums, undeclared,
+                   weight_gradient)
 
 
 UNCORRELATED_WRITES = Stated(
@@ -93,6 +95,9 @@ class Residual(Primitive):
     claims = rule_set.claims()
 
     builders = ("residual",)
+
+    def position_map(self, op):
+        return POSITION_WISE
 
     def sum_rule(self, op, d):
         """Over the depth (`stream_depth_sums`). A normalised stream h = (1 - c) x + c b (c = factor x step): with
@@ -195,6 +200,10 @@ class Residual(Primitive):
                    "or depth-tied blocks' near-identical ones, stated)" if rules.stream_depth_tied(op, derivation.assumptions)
                    else "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
         return DepthShare(stream, (branch,), each, each_change, init, change, reading, bound)
+
+    def base_counts(self, op, graph):
+        start = graph.stream_of(op.output).name       # the blocks the branches are summed over
+        return (BaseCount("depth", f"blocks of stream {start}", op.attrs["depth"], graph.base_depths.get(start)),)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         return (NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op) else ()

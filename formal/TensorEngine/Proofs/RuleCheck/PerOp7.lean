@@ -50,7 +50,7 @@ theorem forward_norm_l2_nogain_sound (op : OpInfo) (hk : op.kind = "norm") (hl :
     claims.LINEAR_ZERO_INIT_GROWN, the grown weight acts as an update of that structure, one term per gain:
     ms ≤ K kk qG Gq qx. -/
 theorem forward_linear_zero_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx)
-    (st : String) (hst : structureOf op ctx.assumptions = pure st) (rk : Option Exp)
+    (st : String) (hst : structureOf op ctx.assumptions = pure st) (rk : Option RankSetting)
     (hrank : rankOf op ctx.assumptions = pure rk) (gs : List Exp) (hgs : gs ≠ [])
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (x k gr : Exp) (rest : List Exp)
     (μ : Option Exp) (hf : ctx.factor = some k) (s : Effects) (ts : List Exp) (s' : Effects)

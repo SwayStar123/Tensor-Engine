@@ -33,7 +33,7 @@ end Defs
     reading (`propagationGain_ge_one`: pg >= fan_in/2 and pg >= fan_in - fan_out/2 when the share of the change built
     through W^T is 0, the whole change). -/
 theorem nodeHyp_linear_trained {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : Ctx} {st : String}
-    {rk : Option Exp} {gs : List Exp} {m nn : ℝ → ℕ} {E : ∀ N, Set (Ω N)} (hk : op.kind = "linear")
+    {rk : Option RankSetting} {gs : List Exp} {m nn : ℝ → ℕ} {E : ∀ N, Set (Ω N)} (hk : op.kind = "linear")
     (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs)
@@ -42,7 +42,8 @@ theorem nodeHyp_linear_trained {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ct
     (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)
     (hop : ∀ N, ∀ ω ∈ E N, OpBound (m N) (nn N) (64 * L.sd N ^ 2) (fun i j => L.W0 N i j ω))
     (hDz : ∀ c N ω, ω ∉ E N → DX c N ω = 0)
-    (hL : TClaims L A r E X DX σ μ gr k (fans op).1 (fans op).2 gs) :
+    (hL : TClaims L A r E X DX σ μ gr k (fans op).1 (fans op).2 gs)
+    (hplain : Plain op) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [CQ Ω nn X DX]
       (CQ Ω m (L.out X) (L.chg X DX)) := by
   obtain ⟨qmu, qG, Gq, Ka, hmu, hG, hGq, hKa, ⟨nmu, nG, nGq⟩, iUA, iUA2, iGA, iPA, hUA, hUA2, hGA⟩ := hL.actions
@@ -55,7 +56,7 @@ theorem nodeHyp_linear_trained {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ct
   refine deltaHyp_linear_of_actions hk hst hrank hug hf hpgc m nn L.kf L.W0' L.G L.ΔW X DX qmu qG
     (fun N => L.sd N ^ 2) (fun N => 64 * ((nn N : ℝ) + (nn N : ℝ) ^ 2 / m N)) Gq hmu hG hL.hs hL.hk2 hP hGq
     ⟨nmu, nG, fun N _ => sq_nonneg _, nGq, hP0⟩ iUA iUA2 iGA iPA Ka (by linarith)
-    hUA hUA2 hGA (fun c N hN => ?_)
+    hUA hUA2 hGA (fun c N hN => ?_) hplain
   have h := EQ_linRV_le_opBound m nn L.kf L.sd L.W0' (DX c) E N (hL.hm N) (hL.hnn N) (hL.hDi c)
     (fun ω hω => hop N ω hω) (fun ω hω => hDz c N ω hω)
   have h0 : 0 ≤ L.kf N ^ 2 * L.sd N ^ 2 * (64 * ((nn N : ℝ) + (nn N : ℝ) ^ 2 / m N)) * EQ Ω nn (DX c) N :=

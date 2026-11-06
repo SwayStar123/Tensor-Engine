@@ -128,6 +128,7 @@ namespace TensorEngine
 #print axioms Rules.updateGains_independent_sound
 #print axioms Rules.updateGains_sign_sound
 #print axioms Rules.updateGains_flat_sound
+#print axioms Rules.updateGains_flat_exact_sound
 #print axioms Rules.delta_linear_sound
 #print axioms Rules.backward_linear_init_sound
 #print axioms Rules.backward_linear_nonaligned_sound
@@ -400,5 +401,10 @@ namespace TensorEngine
 #print axioms Rules.GrownWitness.head_logits_upper
 #print axioms Rules.GrownWitness.head_logits_lower
 #print axioms Rules.GrownWitness.head_random_part_small
+#print axioms Rules.GrownWitness.qg_le
+#print axioms Rules.GrownWitness.alignedGrownDelta
+#print axioms Rules.GrownWitness.routedGrownDelta
+#print axioms Rules.GrownWitness.routed_run
+#print axioms Rules.GrownWitness.routed_grown_upper
 
 end TensorEngine

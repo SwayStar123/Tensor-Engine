@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import io
 import math
@@ -24,25 +25,32 @@ import pytest
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from scipy import stats
 from scipy.stats import binom
 
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation,
                            derive_for, export_rules, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
-from tensor_engine.assumptions import BALANCED_EXPOSURE, ROUTED_SIGN_COHERENCE
+from tensor_engine.assumptions import (BALANCED_EXPOSURE, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
+                                       UNSPLIT_ROUTER_UPDATE)
+from tensor_engine.bounds import LOWER, UPPER, Bound
+from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import HYPERP
-from tensor_engine.parameterize import UnitInit, parameterize
+from tensor_engine.parameterization import UnitInit, parameterize
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine.primitives.linear import POSITIONS
-from tensor_engine.primitives.route import MOE_BASE, SPREAD_ROUTING, moe_block, route
+from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, moe_block,
+                                            route)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
-from tensor_engine import torch_ops
+from tensor_engine import crossover, torch_ops
+from experiments.release.coord import ERROR_RATE, fit_passes, low_side, row_law, slope_holds
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
+from tensor_engine.validate import SMALL_SIZES, compare, expected_quantities, gate, measure, powered_seeds
 from tests import references as ref
 from tests.cached import cache, copied
 
@@ -249,6 +257,9 @@ def test_expert_exposure_enters_the_gradients_and_adams_eps():
 
 
 def test_mono_top_requires_and_uses_an_exact_reference_size():
+    """A Mono k needs its reference size, which the exposure, the claims' base count and the selected-mean centering
+    read (k = 2 of N = 8 at the base: centering (1 / 2)^(1/2), the scores being an input, even under SGD, whose
+    member update has degree 1)."""
     def graph(top_base_size=None):
         g = Graph()
         experts = g.dim("experts", base_size=8)
@@ -267,6 +278,14 @@ def test_mono_top_requires_and_uses_an_exact_reference_size():
     assert rendered["W"].exposure == Exposure(Mono(), Fraction(1, 4))
     data = export_rules(derivation, rendered, optimizer=ADAM, base_sizes={})
     assert data["parameters"]["W"]["exposure"]["constant"] == {"numerator": 1, "denominator": 4}
+    route = derivation.graph.tensors["routed"].producer
+    assert [(c.input, c.base) for c in of(route).base_counts(route, derivation.graph)][0] == ("top", 2)
+    for optimizer in (ADAM, SGD):
+        (centering,) = [r for r in derive_for(graph(2), optimizer).rises if r.stated is SELECTED_MEAN_CENTERING]
+        assert centering.factor(lambda x: 1.0, 1) == pytest.approx(0.5 ** 0.5), optimizer
+    along = {d: centering.stated.rise(centering.op, lambda x: 1.0, 1, lambda t, d=d: d)
+             for d in (frozenset({1}), frozenset({0, 1}))}   # along the output gradient: only if every update is linear
+    assert along == {frozenset({1}): pytest.approx((3 / 8) ** 0.5), frozenset({0, 1}): pytest.approx(0.5 ** 0.5)}
 
 
 def test_dim_top_requires_and_uses_exact_reference_sizes():
@@ -1054,44 +1073,446 @@ def test_traced_param_groups_step_each_member():
     assert not torch.allclose(before, model.w_gate.detach())
 
 
+# ----- routes held fixed through measured passes -------------------------------------------------------------------
+
+UP, DOWN = torch.tensor([[0.0, 1.0, 2.0]]), torch.tensor([[2.0, 1.0, 0.5]])
+
+
+@pytest.mark.parametrize("configuration", [None, AuxFreeBias(3, step=0.25)], ids=["ordinary", "configured"])
+def test_held_selection_replays_a_routes_first_draw(configuration):
+    from tensor_engine.validate import HeldSelection
+    values = torch.eye(3).expand(1, 3, 3)
+
+    def routed(scores):
+        return route(scores, values, 1, normalize=False, configuration=configuration)
+
+    with HeldSelection() as held:
+        routed(UP)
+        held.rewind()
+        assert torch.equal(routed(DOWN), torch.tensor([[0.0, 0.0, 0.5]]))     # member 2 again (DOWN picks 0 afresh)
+    assert torch.equal(routed(DOWN), torch.tensor([[2.0, 0.0, 0.0]]))
+
+
+def test_module_conformance_holds_each_route_selection_fixed_through_the_measured_step(monkeypatch):
+    from tensor_engine.frontend import trace
+    from tensor_engine.validate import HeldSelection, module_conformance
+    example = lambda m: (torch.randint(0, 64, (2, 8)),)  # noqa: E731
+    build = lambda width: MoE(width)  # noqa: E731
+    traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64)})
+    derivation = derive_for(traced.graph, ADAM)
+    draws = []
+    mask = HeldSelection.mask
+
+    def spy(self, draw):
+        used = mask(self, draw)
+        draws.append((used, draw()))                                # (the selection used, the one drawn afresh)
+        return used
+
+    monkeypatch.setattr(HeldSelection, "mask", spy)
+    module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM, seeds=1)
+    assert len(draws) == 3 * 3                                      # probe, step, after for each of three ratios
+    moved = False
+    for probe, step, after in (draws[i:i + 3] for i in range(0, len(draws), 3)):
+        assert (step[0] == probe[0]).all() and (after[0] == probe[0]).all()
+        moved |= bool((step[1] != probe[0]).any() or (after[1] != probe[0]).any())
+    assert moved, "no selection moved: the test would not tell holding from redrawing"
+
+
 # ----- conformance along granularity --------------------------------------------------------------------------------
 
+TOL = SMALL_SIZES       # the finite-size allowance (`Route.conformance_case`)
+INIT = Assumptions(gradient_scale="init")       # a first step measured at init
+
+
+def _checks_bound() -> int:
+    """The most statistical checks one test here makes: a slope margin and a law's F on each forward and change row of
+    the largest graph measured (`moe_block`), each Bonferroni share of the family's rate (`LEVEL`)."""
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    return 2 * sum(quantity in ("forward", "delta") for quantity, _ in expected_quantities(graph))
+
+
+# each statistical check's false-alarm rate under its null: the gate's family rate (`coord.ERROR_RATE`) over the most
+# checks one test makes (Bonferroni)
+LEVEL = ERROR_RATE / _checks_bound()
+
+
+def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, batch: int, seq: int):
+    """The derivation at the init reading, its checks along ``axis`` and the per-seed RMS ({ratio: {key: [seeds]}})."""
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
+                                       assumptions=INIT)
+    checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_one_use_step=executed.first_one_use_step)
+    return d, data, {(c.quantity, c.name): c for c in checks}
+
+
+def _row(graph, derivation, axis: str, ratios, data, key):
+    """``key``'s check against another derivation of the same graph, on the same measurement (every one here runs
+    batch x positions > 1 uses: not a first one-use step)."""
+    (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios}, step=1,
+                       first_one_use_step=False)
+    return check
+
+
+def _band(check, seeds: int, ratios) -> float:
+    """The slope's one-sided Student-t margin at LEVEL (`validate.fit`: the seeds' paired slopes, seeds - 1 degrees of
+    freedom)."""
+    return float(stats.t.isf(LEVEL, seeds - 1)) * check.se
+
+
+def _judged(check, derivation, axis: str, ratios, data):
+    """(why the crossovers along ``axis`` leave a forward or change row undetermined, else None; its slope check; its
+    judged low-side fit, None where no crossover moves it) by the gate's rule (`coord.row_law`, `coord.slope_holds`,
+    `coord.low_side`, `coord.fit_passes`) at TOL plus the slope's margin and LEVEL: two-sided where no crossover moves
+    it (`Derivation.crossover_reach`), else one-sided below (above) where they lower (raise) it, with their joint law
+    fitted per seed."""
+    direction, power, gaps, undetermined = row_law(derivation.crossover_reach(axis).get((check.quantity, check.name),
+                                                                                         ()))
+    if undetermined:
+        return undetermined, False, None
+    seeds = [list(s) for s in zip(*(data[r][check.quantity, check.name] for r in ratios))]
+    slope = slope_holds(direction, check.measured, check.engine, TOL + _band(check, len(seeds), ratios))
+    if direction is None:
+        return None, slope, None
+    fit = low_side(check.engine, float(power), [float(g) for g in gaps], ratios, seeds)
+    if "unidentifiable" in fit:
+        return fit["unidentifiable"], slope, None
+    fit_passes(fit, LEVEL)
+    return None, slope, fit
+
+
+def _holds(check, derivation, axis: str, ratios, data) -> bool:
+    """Whether a forward or change row conforms to ``derivation`` (`_judged`): determined, its slope check holds and
+    its law fits with a leading coefficient significantly positive."""
+    undetermined, slope, fit = _judged(check, derivation, axis, ratios, data)
+    return undetermined is None and slope and (fit is None or fit["passed"])
+
+
+@pytest.mark.parametrize("power, gaps, a", [(2.0, [0.5], 0.4), (-2.0, [-0.5], 0.4), (2.0, [0.5, 1.0], 1.0)],
+                         ids=["lowers", "raises", "joint"])
+def test_the_shared_low_side_checks_err_at_their_level(power, gaps, a):
+    """Calibrated at the granularity tests' operating point (sizes 1-8, 12 seeds, multiplicative 2% seed noise) on the
+    law RMS^power = a + sum_i n^(-power gaps_i) (lowering, raising with a negative power, and a joint law of two gaps):
+    one without its leading term (a = 0) passes `fit_passes` (the t-test), and one that holds at ``a`` fails it (the
+    F), each at LEVEL within four binomial standard errors; at ``a`` the t-test misses at most at LEVEL (its power)."""
+    rng = np.random.default_rng(3)
+    ratios, draws = np.array([1.0, 2.0, 4.0, 8.0]), 40000
+    rates = {}
+    for lead in (0.0, a):
+        law = (lead + sum(ratios ** (-power * g) for g in gaps)) ** (1 / power)
+        noisy = law * (1 + 0.02 * rng.standard_normal((draws, 12, len(ratios))))
+        fits = [low_side(0.0, power, gaps, ratios, seeds) for seeds in noisy]
+        passed = np.array([fit_passes(fit, LEVEL) for fit in fits])
+        rates[lead] = passed.mean(), np.mean([fit["t"] < fit["threshold"] for fit in fits])
+    se = 4 * math.sqrt(LEVEL * (1 - LEVEL) / draws)
+    assert abs(rates[0.0][0] - LEVEL) <= se, rates
+    assert abs(1 - rates[a][0] - LEVEL) <= se and rates[a][1] <= LEVEL, rates
+
+
+@contextlib.contextmanager
+def _aligned_members():
+    """The route's reading of values that are not member-private (`route.member_values` false): every member's change
+    summed aligned, the reading before task 37."""
+    from tensor_engine.primitives import route as module
+    saved, module.member_values = module.member_values, lambda op: False
+    try:
+        yield
+    finally:
+        module.member_values = saved
+
+
+def _scores_frozen(graph):
+    graph.freeze("embed", "ln", "W_router")
+    return graph
+
+
+GRANULARITY = dict(ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16)
+
+
 def test_granularity_conformance():
-    """Fine-grained experts (N and k grow, each expert's hidden width shrinks): forward scales, gradients, parameter
-    gradients and the changes conform with Adam. Under the whole-change-built reading the changes did not: it started the
-    experts' hidden activations at granularity^(-1/2) (the spectral init of a narrowing matrix), so the second-order term
-    d(gate) d(up) bounded the glu's change, which a first step at a small lr does not reach (glu engine 0, measured -0.64;
-    W_down -0.76). The derived reading gives the narrow experts the CLT init, their built share of the stream's change being
-    g^-1/2 (`provenance.derive_propagation`), and the glu's change measures +0.02 against the engine's 0."""
-    from tensor_engine.validate import conformance, expected_quantities, measured
-    checks = conformance(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, "granularity", ratios=(1, 2, 4),
-                         base=MOE_BASE, batch=2, seq=16, seeds=3, gradient_scale="init")
-    # the router's scores: measured 0.3 above the engine (0.23 before the share was derived), as in the route case
-    # (`route.MOE_EXPECTED`)
-    known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores")}
-    off = [str(c) for c in checks if c.exceeds(0.25) and (c.quantity, c.name) not in known]
-    assert measured(checks) == expected_quantities(moe_block("sqrt_softplus", shared_act="softplus"))
-    assert off == []
-    assert sum(c.quantity == "delta" for c in checks) > 10
+    """Fine-grained experts (N and k grow, each expert's hidden width shrinks), Adam, at the init reading: every
+    forward and change row conforms (`_holds`), gradients and parameter gradients pass the gate (`validate.gate`,
+    powered at 12 seeds). The routed change's leading term is the weights' part
+    along the output gradient (k^0, D^-1/2 at init); the members' sqrt(k) part (claims.ROUTE_WEIGHTS_SPLIT, k^-1/2)
+    and W_router's propagation split (k^-1) reach it lowering (`Derivation.crossover_reach`), so it, moe and res are
+    one-sided with the joint law RMS^2 = a + b1/k + b2/k^2, identifiable from four sizes. The law fits (the F) and
+    moe's and res's leading terms are resolved (t ~ 17), but routed's is not at k <= 16 (a / se ~ 0.3 at 12 seeds:
+    `seeds.power` needs thousands), so that row (`UNRESOLVED`) is checked on its slope and F only. 12 seeds: every
+    other fit's t-test has power ~1 at LEVEL (a / spread >= 5 measured). The aligned reading of the members
+    (`_aligned_members`) fails the routed row, and so does its law without W_router's term (the F): the checks have
+    power here.
+
+    Under the whole-change-built reading the experts' hidden activations started at granularity^(-1/2) and the glu's
+    change measured -0.64 against the engine's 0; the derived CLT init gives +0.02 (`provenance.derive_propagation`)."""
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    ratios = (1, 2, 4, 8)
+    d, data, checks = _measured(graph, ADAM, "granularity", seeds=12, **{**GRANULARITY, "ratios": ratios})
+    assert set(checks) == expected_quantities(graph)
+    unresolved = {key: _judged(checks[key], d, "granularity", ratios, data) for key in UNRESOLVED}
+    rows = [c for key, c in checks.items() if c.quantity in ("forward", "delta") and key not in UNRESOLVED]
+    assert [str(c) for c in rows if not _holds(c, d, "granularity", ratios, data)] == []
+    assert gate([c for c in checks.values() if c.quantity in ("grad", "param")], SMALL_SIZES) == ([], [])
+    for key, (undetermined, slope, fit) in unresolved.items():
+        assert undetermined is None and slope and fit["F"] <= fit["F_threshold"], (key, fit)
+        assert fit["law"] == "RMS^2 = a n^0 + b1 n^-1 + b2 n^-2", (key, fit)
+    routed = checks["delta", "routed"]
+    with _aligned_members():
+        aligned = derive_for(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, INIT)
+    assert not _holds(_row(graph, aligned, "granularity", ratios, data, ("delta", "routed")), aligned, "granularity",
+                      ratios, data)
+    seeds = [list(s) for s in zip(*(data[r]["delta", "routed"] for r in ratios))]
+    assert not fit_passes(low_side(routed.engine, 2, [0.5], ratios, seeds), LEVEL)
+
+
+UNRESOLVED = {("delta", "routed")}    # `test_granularity_conformance`
+
+
+def test_granularity_conformance_scores_frozen():
+    """With the scores fixed (embedding, norm and router frozen) the routed change is the members' term alone: their
+    coherent parts shrink as k^-1/2 (a narrowing expert's update and built parts) and their own parts (the local
+    channel: CLT actions and sign fluctuations) add as an uncorrelated sum (`Route.delta`): every change row holds,
+    the aligned reading fails. 8 seeds: both fits' a / spread measured >= 6.3, power ~1 at LEVEL (`seeds.power`)."""
+    graph = _scores_frozen(moe_block("sqrt_softplus", shared_act="softplus"))
+    ratios = GRANULARITY["ratios"]
+    d, data, checks = _measured(graph, ADAM, "granularity", seeds=8, **GRANULARITY)
+    assert [str(c) for c in checks.values() if c.quantity == "delta" and not _holds(c, d, "granularity", ratios,
+                                                                                    data)] == []
+    with _aligned_members():
+        aligned = derive_for(_scores_frozen(moe_block("sqrt_softplus", shared_act="softplus")), ADAM, INIT)
+    assert not _holds(_row(graph, aligned, "granularity", ratios, data, ("delta", "routed")), aligned, "granularity",
+                      ratios, data)
+
+
+def _down_projection_block(inputs: str) -> Graph:
+    """A routed down projection of a member-private hidden (``inputs`` "private": each member's own silu(W_u x)), of a
+    shared input drawn from SIGN_UPDATE_COHERENCE's law ("iid": dense i.i.d. Gaussian, positions independent) or of
+    one hidden all members share, off that law ("tokens": silu(W_u x) of an embedded token, so tokens repeat and the
+    frozen W_u correlates the hidden's coordinates). The scores are a fixed i.i.d. input ("tokens": the router's of
+    the same stream), so the routed change is the members' term."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    ff = g.dim("ff", width=1, granularity=-1)
+    experts = g.dim("experts", base_size=1, experts=1, granularity=1)
+    topk = g.dim("topk", base_size=1, granularity=1)
+    if inputs == "tokens":
+        h = g.linear(g.input("tokens", vocab), d, "embed")
+        x = g.norm(h, "ln")
+        scores = g.act(g.linear(x, experts, "W_router"), "sqrt_softplus", "scores")
+        u = g.act(g.linear(x, ff, "W_u"), "silu", "u")
+        g.freeze("embed", "ln", "W_router", "W_u")
+    else:
+        h = x = g.input("x", d, encoding="dense")
+        scores = g.act(g.input("logits", experts, encoding="dense"), "sqrt_softplus", "scores")
+        if inputs == "private":
+            u = g.act(g.grouped(g.norm(x, "ln"), experts, ff, "W_u"), "silu", "u")
+            g.freeze("ln", "W_u")
+        else:
+            u = g.input("u", ff, encoding="dense")
+    h = g.add(h, g.route(scores, g.grouped(u, experts, d, "W_down"), experts, topk, "routed"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+def _private_flags(graph) -> dict:
+    return {op.output.name: op.attrs["private_input"] for op in graph.ops if "support_over" in op.attrs}
+
+
+def test_member_private_input_is_structural():
+    """The members' own fluctuations are uncorrelated only on a member-private input (`route.member_private`): a
+    member-private matrix use's output, through ops local along the group; an input the members share (no group dim, or
+    a broadcast) is not. The values' CLT action needs only member-private rows (``member_values``)."""
+    from tests.rulecheck_differential_shared import route_graph
+    assert _private_flags(moe_block()) == {"W_router": False, "W_gate": False, "W_up": False, "W_down": True}
+    g = route_graph()
+    (r,) = [op for op in g.ops if op.kind == "route"]
+    assert _private_flags(g) == {"W_scores": False, "W_values": False} and r.attrs["member_values"]
+    assert {kind: _private_flags(_down_projection_block(kind))["W_down"] for kind in ("private", "iid", "tokens")} == {
+        "private": True, "iid": False, "tokens": False}
+
+
+@contextlib.contextmanager
+def _private_inputs():
+    """Every routed use's input read member-private (`route.member_private` true): its fluctuations add as sqrt(k)."""
+    from tensor_engine.primitives import route as module
+    saved, module.member_private = module.member_private, lambda t, over: True
+    try:
+        yield
+    finally:
+        module.member_private = saved
+
+
+@pytest.mark.parametrize("inputs, experts", [("private", 4), ("iid", 4), ("iid", 16), ("tokens", 4)],
+                         ids=["private", "shared-half", "shared-eighth", "off-law"])
+def test_granularity_conformance_member_input(inputs, experts):
+    """On a member-private input the members' sign fluctuations add as sqrt(k): the routed change conforms and the
+    aligned reading fails. On a shared input they correlate through the positions the members share, Theta(k / N) per
+    pair, fixed along granularity: the engine's aligned reading is the exponent, approached from below as k grows
+    (its rate is not derived, findings 2026-10-31), so the row is one-sided above, and the member-private reading
+    (`_private_inputs`) fails it, on the claim's input law ("iid", k / N = 1/2 and 1/8) and off it ("tokens").
+    Seeds: 6 private (its fits' a / spread measured >= 9.6, power ~1 at LEVEL); 24 shared, where only the slope's t
+    margin is tested, picked by trial for the mutant to clear it (its power not derived)."""
+    base = {"vocab": 64, "d_model": 32, "ff": 64, "experts": experts, "topk": 2}
+    ratios, key = (4, 8, 16), ("delta", "routed")
+    graph = _down_projection_block(inputs)
+    d, data, checks = _measured(graph, ADAM, "granularity", ratios, base, seeds=6 if inputs == "private" else 24,
+                                batch=16, seq=16)
+    routed, seeds = checks[key], 6 if inputs == "private" else 24
+    band = _band(routed, seeds, ratios)
+    if inputs == "private":
+        assert _holds(routed, d, "granularity", ratios, data), routed
+        with _aligned_members():
+            aligned = derive_for(_down_projection_block(inputs), ADAM, INIT)
+        assert not _holds(_row(graph, aligned, "granularity", ratios, data, key), aligned, "granularity", ratios, data)
+        return
+    assert routed.measured <= routed.engine + band, routed
+    with _private_inputs():
+        private = derive_for(_down_projection_block(inputs), ADAM, INIT)
+    mutant = _row(graph, private, "granularity", ratios, data, key)
+    assert mutant.measured > mutant.engine + band, mutant
+
+
+@pytest.mark.parametrize("normalize", [True, False])
+def test_routed_weights_change_along_width_and_granularity(normalize):
+    """Only the router trains (members, shared expert, embedding and norm frozen), so the routed change is the weights'
+    change sum_e dw_e (v_e - u). At the init reading its part along the output gradient is D^-1/2 of a member's term
+    and the rest adds as sqrt(k) (claims.ROUTE_WEIGHTS_SPLIT): normalised, along width x granularity (D and k grow
+    together) the change conforms and the training reading's aligned one (the derivation under
+    `gradient_scale="training"`) fails; unnormalised weights grow with k, the router's lr follows and both readings
+    agree (12 seeds: the t margin separates the two readings). SGD and Muon: the next test."""
+    ratios = (1, 2, 4)
+    d, data, checks = _router_only_measured(ADAM, normalize, seeds=12)
+    routed = checks["delta", "routed"]
+    training = derive_for(_router_only(normalize), ADAM)
+    aligned = _row(_router_only(normalize), training, "t", ratios, data, ("delta", "routed"))
+    assert _holds(routed, d, "t", ratios, data), routed
+    assert (aligned.engine != routed.engine) == normalize, aligned
+    if normalize:
+        assert not _holds(aligned, training, "t", ratios, data), aligned
+
+
+def _router_only(normalize: bool) -> Graph:
+    """The router-only MoE block along width x granularity jointly (axis "t")."""
+    graph = moe_block("sqrt_softplus", shared_act="softplus", normalize=normalize)
+    graph.freeze("embed", "ln", "W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down")
+    return graph.along({"width": Fraction(1), "granularity": Fraction(1)}, axis="t")
+
+
+def _router_only_measured(optimizer, normalize: bool, seeds: int, base=MOE_BASE, batch=2, seq=16):
+    """`_router_only` measured at the init reading."""
+    return _measured(_router_only(normalize), optimizer, "t", (1, 2, 4), base, seeds=seeds, batch=batch, seq=seq)
+
+
+def _rise(derivation, axis: str, base: dict, uses: int, ratios=(1, 2, 4), without=()) -> float:
+    """The most the derivation's finite-size factors (`Derivation.rises`, but those ``without`` states) raise a change's
+    slope along ``axis`` at the measured sizes: each factor's log-log slope, summed over all of them (a derived bound
+    for every row only where each factor's statement derives every part it reads at 1: not the centering's along part
+    under an update not linear in the gradient, where the check tests it)."""
+    from tensor_engine.torch_model import Shape
+    graph, total = derivation.graph, 0.0
+    for rise in derivation.rises:
+        if rise.stated not in without:
+            factors = [rise.factor(lambda x, r=r: x.value({axis: r}) if isinstance(x, Mono)
+                                   else Shape(base, {axis: r}, {}).size(graph, x.name), uses) for r in ratios]
+            total += float(np.polyfit(np.log(ratios), np.log(factors), 1)[0])
+    return total
+
+
+def _rising(check, rise: float, seeds: int, ratios=(1, 2, 4)) -> bool:
+    """Whether a change's slope lies within TOL below the engine's and at most its finite-size factors' rise above it
+    (each side with its Student-t margin)."""
+    band = _band(check, seeds, ratios)
+    return -TOL - band <= check.error <= rise + band
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+def test_routed_weights_factor(optimizer):
+    """At the base (k = 2, N = 4, 32 positions; router-only, normalised, along width x granularity, 12 seeds) the
+    routed change and the scores' rise toward the rules from below by the same weights' factor under all three (their
+    errors within TOL of each other), by no more than the finite-size factors the derivation reads allow (`_rise`: the
+    selected-mean centering and, under Muon, the router update's row-space share). Muon's scores need the row-space
+    share: without it the bound fails. The next test removes both factors."""
+    d, _, checks = _router_only_measured(optimizer, True, seeds=12)
+    routed, scores = checks["delta", "routed"], checks["delta", "scores"]
+    rise = _rise(d, "t", MOE_BASE, 2 * 16)
+    assert abs(routed.error - scores.error) < TOL, (routed, scores)
+    assert _rising(routed, rise, 12) and _rising(scores, rise, 12), (routed, scores, rise)
+    if optimizer is MUON:
+        assert not _rising(scores, _rise(d, "t", MOE_BASE, 2 * 16, without=(ROW_SPACE_SHARE,)), 12), scores
+
+
+PAST_FACTORS_BASE = {**MOE_BASE, "experts": 16, "topk": 8}
+
+
+@pytest.mark.parametrize("optimizer, seeds", [(ADAM, 12), (SGD, 128), (MUON, 48)], ids=["adam", "sgd", "muon"])
+def test_routed_change_conforms_past_its_finite_size_factors(optimizer, seeds):
+    """With k_base = 8 (centering 7/8 -> 31/32) and 4 positions per step (at most 4 distinct inputs, below N_base = 16:
+    Muon's row-space share is 1) the routed change and the scores' conform below and lie within their remaining
+    finite-size rise above (`_rising`) under all three, and the training reading's aligned routed change fails.
+    ``seeds``: the fewest whose standard error separates the errors from TOL (SGD's step is the noisiest). The
+    derivation reads the centering for normalised weights only. Muon at more positions per step: the next test."""
+    d, data, checks = _router_only_measured(optimizer, True, seeds=seeds, base=PAST_FACTORS_BASE, batch=1, seq=4)
+    rise = _rise(d, "t", PAST_FACTORS_BASE, 4)
+    for key in (("delta", "routed"), ("delta", "scores")):
+        assert _rising(checks[key], rise, seeds), (checks[key], rise)
+    aligned = _row(_router_only(True), derive_for(_router_only(True), optimizer), "t", (1, 2, 4), data,
+                   ("delta", "routed"))
+    assert not _rising(aligned, rise, seeds), aligned
+    stated = {normalize: {r.stated for r in derive_for(_router_only(normalize), optimizer, INIT).rises}
+              for normalize in (True, False)}
+    assert {n: SELECTED_MEAN_CENTERING in s for n, s in stated.items()} == {True: True, False: False}
+    assert (ROW_SPACE_SHARE in stated[True]) == (optimizer is MUON)
+
+
+@pytest.mark.parametrize("normalize", [True, False])
+def test_muon_router_change_exceeds_its_rises(normalize):
+    """Open (todo P0.10.2, `unsplit router update`): at k_base = 8, N_base = 16 and 16 positions per step (router
+    only, 32 seeds), Muon's routed change lies above the rule by more than the derivation's finite-size factors allow
+    (`_rise`) plus the slope's Student-t margin, normalised or not (so not the centering), while Adam's on the same
+    design does not: the excess is the flat router update's. The derivation states the gap under Muon, the summed
+    update's bound under Adam."""
+    seeds, ratios = 32, (1, 2, 4)
+    for optimizer, fires in ((MUON, True), (ADAM, False)):
+        d, _, checks = _router_only_measured(optimizer, normalize, seeds=seeds, base=PAST_FACTORS_BASE, batch=1,
+                                             seq=16)
+        routed = checks["delta", "routed"]
+        excess = routed.error > _rise(d, "t", PAST_FACTORS_BASE, 16) + _band(routed, seeds, ratios)
+        assert excess == fires, (optimizer, routed)
+        stated = (UNSPLIT_ROUTER_UPDATE in d.stated, SUMMED_ROUTER_UPDATE in d.stated)
+        assert stated == (fires, not fires), optimizer
+
+
+# seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule)
+MUON_GRANULARITY_SEEDS = powered_seeds(13)
+
+
+def _crossover_bounded(checks, derivation, axis: str) -> list:
+    """``checks`` with each forward or change row the crossovers along ``axis`` move one way (`coord.row_law`) bounded
+    on that side: open below where they lower it, above where they raise it (`validate.bounds` does not read them)."""
+    sides = {crossover.LOWERS: UPPER, crossover.RAISES: LOWER}
+    out = []
+    for c in checks:
+        direction = row_law(derivation.crossover_reach(axis).get((c.quantity, c.name), ()))[0]
+        if direction is not None and c.bound is not None:
+            raise ValueError(f"{c}: bounded already ({c.bound.why})")
+        out.append(c if direction is None else replace(c, bound=Bound(sides[direction], f"crossovers {direction} it")))
+    return out
 
 
 def test_granularity_conformance_muon():
-    """Muon along granularity, except the listed quantities.
-    The router entries are the pre-asymptotic score normaliser of `route.MOE_EXPECTED`. The experts' changes
-    (gate, glu, W_down) and everything downstream of them (routed, moe, res) measure 0.3-1.0 below the engine's
-    exponent 0, identically on master and at 8x the positions per step (so not the rank regime): an open Muon
-    deviation along granularity, not covered by the theory."""
-    from tensor_engine.validate import conformance, expected_quantities, measured
+    """Muon along granularity, at the init reading: every check but the router's change and the scores' passes the
+    gate (`validate.gate`), the rows the crossovers along granularity lower open below (`_crossover_bounded`: W_router's
+    and W_down's propagation splits and the route's weights split reach routed, moe, res and W_down; their joint law is
+    not identifiable at three sizes, Adam's test fits it at four). The router's change and the scores' rise above the
+    engine by no more than the finite-size factors the derivation reads allow (`_rise`: the row-space share, N =
+    fan_out growing toward the 32 inputs per step, and the selected-mean centering), and they do rise (beyond the t
+    margin). routed also reads the members' flat updates aligned (`unsplit routed update`, an upper bound)."""
     graph = moe_block("sqrt_softplus", shared_act="softplus")
-    checks = conformance(graph, MUON, "granularity", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16, seeds=3,
-                         gradient_scale="init")
-    known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores"),
-             ("delta", "gate"), ("delta", "glu"), ("delta", "W_down"), ("delta", "routed"), ("delta", "moe"),
-             ("delta", "res")}
-    off = [str(c) for c in checks if c.exceeds(0.25) and (c.quantity, c.name) not in known]
-    assert measured(checks) == expected_quantities(graph)
-    assert off == []
-    assert sum(c.quantity == "delta" and not c.exceeds(0.25) for c in checks) > 5
+    seeds = MUON_GRANULARITY_SEEDS
+    d, _, checks = _measured(graph, MUON, "granularity", seeds=seeds, **GRANULARITY)
+    assert set(checks) == expected_quantities(graph)
+    rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]
+    assert gate(_crossover_bounded(checks.values(), d, "granularity"), SMALL_SIZES) == ([], [])
+    ray = graph.along({"granularity": Fraction(1)}, axis="granularity")     # capture is read on one ray
+    rise = _rise(derive_for(ray, MUON, INIT), "granularity", MOE_BASE, 2 * 16)
+    assert all(_rising(c, rise, seeds) and c.error > _band(c, seeds, (1, 2, 4)) for c in rising), (rising, rise)
 
 
 # ----- router-score activations -------------------------------------------------------------------------------------

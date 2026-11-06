@@ -6,8 +6,8 @@
    outermost), `cat` concatenates, and an absent quantity is the empty list. Effects (`require`, `emit`, `acting`'s
    routing) go through `RuleM` in evaluation order. Only `Mono` evaluation is modelled (the solver's symbolic pass is not:
    a factor that is one of its unknowns, `factorUnknown`, is never true here). `saturate` reads its operand at xs[0] =
-   `ctx.exact` (every Mono caller passes the exact input scale); `Regime.divisor` is Python-only (it marks a regime
-   read as a division, not an exponent).
+   `ctx.exact` (every Mono caller passes the exact input scale); `Regime.divisor` and `Regime.desideratum` are
+   Python-only (they mark a regime read as a division and as a nondegeneracy desideratum, not an exponent).
    The vocabulary (`Var`, `Attr`, `StrVar`, `Flag`) reads `OpInfo`, `ParamScales`, `Ctx` and `Assumptions` as the
    Python resolvers (`rulelang.VARS`, ...) read the op; `tests/test_rulelang.py` checks the two lists agree.
    Lean core only (linked into the `rulecheck` executable). -/
@@ -34,7 +34,7 @@ inductive StrVar
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
   | hasParam | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize | erase | batched
-  | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage
+  | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage | privateInput | memberValues
 
 /-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
@@ -83,9 +83,9 @@ inductive Expr
   | acting (parts : Parts) (init grown : List Nat) (decorrelates : Bool)
   | actingClaim (c : Claim) (args : Args) (init grown : List Nat) (decorrelates : Bool)
   | seq (effect next : Expr)
-  | updateGains (fanIn fanOut : Expr) (how : Str) (positions rank : Expr)
+  | updateGains (fanIn fanOut : Expr) (how : Str) (positions rank : Expr) (part : String)
   | sumGains (size : Expr) (how : Str)
-  | propagationGain (fanIn fanOut share : Expr)
+  | propagationGain (fanIn fanOut share : Expr) (part : String)
 
 /-- A claim's named arguments, in order. -/
 inductive Args
@@ -170,7 +170,10 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
     | 0 => pure env.op.group.toList
     | 1 => pure env.op.support.toList
     | _ => throw "invalid grouped routing"
-  | .rank => do return (← rankOf env.op env.ctx.assumptions).toList
+  | .rank => do match ← rankOf env.op env.ctx.assumptions with    -- a cap; an exact rank only `updateGains` reads
+    | some (.cap R) => return [R]
+    | some (.exact _) => throw "an exact update rank outside updateGains"
+    | none => return []
   | .share => pure (shareOf env.op env.ctx.assumptions).toList
   | .broadcastMean => do return (← broadcastMeanOf env.op env.ctx.assumptions).toList
   | .dominantInputSize => do return [← dominantInputSize env.op]
@@ -255,6 +258,8 @@ def Env.flag (env : Env) : Flag → Bool
   | .ownsParam => env.op.paramName.isSome
   | .sameInputs => env.op.sameInputs
   | .coherentAverage => averageCoherence env.op env.ctx.assumptions "independent" == "aligned"
+  | .privateInput => env.op.privateInput
+  | .memberValues => env.op.memberValues
 
 /-- Every combination of one term per argument (first argument outermost); arguments without terms are left out. -/
 def combinations : List (String × List Exp) → List (List (String × Exp))
@@ -292,6 +297,12 @@ def Env.atExact (env : Env) : Env :=
   match env.ctx.exact, env.xs with
   | some e, _ :: rest => { env with xs := e :: rest }
   | _, _ => env
+
+/-- The parameter's rank setting itself (`rulelang.VARS["rank"]`: a cap or an `ExactRank`), which `updateGains` reads
+    whole; any other rank argument is a cap. -/
+def Expr.readsRank : Expr → Bool
+  | .var .rank => true
+  | _ => false
 
 mutual
 /-- `rulelang.evaluate`: the terms of an expression (their max is its value). -/
@@ -376,19 +387,20 @@ def eval (env : Env) : Expr → RuleM (List Exp)
   | .seq effect next => do
     let _ ← eval env effect
     eval env next
-  | .updateGains fi fo how positions rank => do
+  | .updateGains fi fo how positions rank part => do
     let fi ← oneTerm (← eval env fi)
     let fo ← oneTerm (← eval env fo)
     let how ← env.str how
     let positions ← oneTerm (← eval env positions)
-    let rank ← optTerm (← eval env rank)
-    updateGains fi fo how positions rank
+    let rank ← if rank.readsRank then rankOf env.op env.ctx.assumptions
+      else do pure ((← optTerm (← eval env rank)).map RankSetting.cap)
+    updateGainsPart fi fo how positions rank part
   | .sumGains size how => do sumGains (← oneTerm (← eval env size)) (← env.str how)
-  | .propagationGain fi fo share => do
+  | .propagationGain fi fo share part => do
     let fi ← oneTerm (← eval env fi)
     let fo ← oneTerm (← eval env fo)
     let share ← optTerm (← eval env share)
-    return [← propagationGain fi fo share]
+    propagationGainPart fi fo share part
 
 def evalArgs (env : Env) : Args → RuleM (List (String × List Exp))
   | .nil => pure []

@@ -5,6 +5,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Updates.lean`; pr
 `formal/TensorEngine/Proofs/Updates.lean`."""
 from __future__ import annotations
 
+import math
+
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Updates"
@@ -91,6 +93,10 @@ SIGN_UPDATE_COHERENCE = Claim(
                "between steps (different examples), where the EMAs mix directions; that this acts like a larger "
                "P_eff (positions over time) is a hypothesis, not proved."),
     terms=((("fan_in", F(1)), ("positions", F(-1, 2))), (("fan_in", F(1, 2)),)),
+    counts=("fan_in", "positions"),
+    terms_kind="identity",
+    # n^2 mu^2 = (2/pi) n^2 / P_eff exactly; n (1 - mu^2) read as n, an over- not an under-estimate of that term
+    term_constants=(2 / math.pi, 1.0),
     lean_identity="(" + PROBABILITY + """
   (m n : ℕ) (k : ℝ) (c : Fin m → ℝ) (v : NNReal) (X : Fin n → Ω → ℝ) (R : Fin m → Fin n → Ω → ℝ)
   (i : Fin m),
@@ -126,7 +132,8 @@ SIGN_UPDATE_COHERENCE = Claim(
 FLAT_UPDATE_ACTION = Claim(
     name="flat_update_action",
     used_by=("rules.update_gains ('flat': orthogonalised update, Muon, of rank r = min(R, fan_in, fan_out) with R the "
-             "rank of the orthogonalised gradient (`calculus.Orthogonal.rank`); gain fan_in - r/2)"),
+             "rank of the orthogonalised gradient (`calculus.Orthogonal.rank`); gain fan_in - r/2; an exact rank "
+             "`assumptions.ExactRank` is r itself: the rank term alone)"),
     statement=("A flat-spectrum update dW = sigma Q acts on x through the executed linear map (`Ops.linear`, fused "
                "factor k). Full rank r = min(m, n) (Q semi-orthogonal: rows orthonormal if m <= n, columns "
                "orthonormal if m >= n): rows orthonormal: sum_i y_i^2 = k^2 (||x||^2 - ||x - Q^T Q x||^2) <= "
@@ -143,6 +150,8 @@ FLAT_UPDATE_ACTION = Claim(
                "An input outside the row space acts more weakly (the rule's gain is the maximum)."),
     terms=((("update", F(1)), ("fan_in", F(1)), ("rank", F(-1, 2)), ("x", F(1))),
            (("update", F(1)), ("fan_in", F(1)), ("cap", F(-1, 2)), ("x", F(1)))),
+    counts=("fan_in", "rank", "cap"),   # the rank is min(rank, cap): alternatives, not a sum
+    terms_kind="alternatives",
     lean_identity="""
 ∀ (m n : ℕ) (k : ℝ) (Q : Fin m → Fin n → ℝ) (x : Fin n → ℝ),
   ((∀ i i', ∑ j, Q i j * Q i' j = if i = i' then 1 else 0) →

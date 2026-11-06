@@ -77,6 +77,14 @@ COEFFICIENT_GRADIENT = Claim(
                "fixed (independent of v's noise) is the gradient-independence approximation."),
     terms=((("grad", F(1)), ("count", F(1)), ("mean", F(1)), ("factor", F(1))),
            (("grad", F(1)), ("count", F(1, 2)), ("noise", F(1)), ("factor", F(1)))),
+    counts=("count",),                  # the coherent term is a Cauchy-Schwarz bound: no constants
+    terms_kind="bound",
+    unattained=("the mean term is Cauchy-Schwarz's bound, attained only where g aligns with the vector's mean. For a "
+                "multi-stream mixing over streams that start as copies of one input the gradient is source-constant, "
+                "<g_k, x>, a direction the mixing's fixed column sums leave without effect: no argument gives the "
+                "alignment, and it is measured absent (L^-1/2 below the exponent along depth, `hyper_residual`'s "
+                "case). Not derived: Cauchy-Schwarz plus that measurement. Where a use fails is its primitive's "
+                "`unattained_inputs`"),
     lean_identity=PROBABILITY + """
   (K : ℕ) (s σ : ℝ) (g μ : Fin K → ℝ) (ξ : Fin K → Ω → ℝ),
   (∀ c, MemLp (ξ c) 2) →
@@ -182,6 +190,8 @@ SINKHORN_EXECUTED = Claim(
                "axis, the resulting source-constant cotangent bound has exponent eps + cotangent; no growing-size "
                "dimension factor is claimed."),
     terms=((("eps", F(1)), ("change", F(1))), (("size", F(-1)),)),
+    counts=("size",),
+    terms_kind="bound",
     lean_identity="""
 ∀ (n : ℕ) (κ ε ρlo ρhi T m : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),
   (∀ i j, 0 < K i j) → (∀ i j k l, K i j ≤ κ * K k l) → (∀ i, 0 < a i) → (∀ j, 0 < b j) → 0 ≤ ε →

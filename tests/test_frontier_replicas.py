@@ -16,7 +16,7 @@ import torch.nn as nn
 from tensor_engine import ADAM, Exposure, Graph, Mono, derive_for
 from tensor_engine import torch_ops
 from tensor_engine.frontend import trace
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives import of
 from tensor_engine.roles import parameter_roles
 from tensor_engine.model_zoo.torch_models import GPT, Llama

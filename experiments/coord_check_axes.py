@@ -44,8 +44,8 @@ from experiments.hdit_diffusion import (BASES, TRACE_CHECK, build_hdit, eval_bat
 from experiments.hf_transfer import code_version, tree_hash, write_atomic
 
 EXPONENT_TOLERANCE = 0.2
-CONFORMANCE_TOLERANCE = 0.4
-CONFORMANCE_RATIOS = (1, 2, 4)
+# Finite-size allowance (`validate.off`) at the conformance ratios: subleading 1/sqrt(n) terms bend the fits.
+CONFORMANCE_SIZES = 0.4
 AXES = tuple(BASES)
 CONDITIONS = [(a,) for a in AXES] + list(itertools.combinations(AXES, 2))
 RATIOS = (1, 2, 4, 8)
@@ -137,7 +137,8 @@ def rms(tensors):
 def optimizer_settings(model, optimizer):
     """{parameter name: lr, eps, betas} as the optimizer holds them."""
     names = {id(p): name for name, p in model.named_parameters()}
-    return {names[id(p)]: {"lr": g["lr"], "eps": g["eps"], "betas": list(g["betas"])}
+    # eps is None for an undamped or tangent group (EngineOptimizer checks damped ones carry it)
+    return {names[id(p)]: {"lr": g["lr"], "eps": g.get("eps"), "betas": list(g["betas"])}
             for g in optimizer.param_groups for p in g["params"]}
 
 
@@ -511,21 +512,23 @@ def analysis_text(records, engine):
 
 def conformance_text():
     traced, derivation, rules = hdit_engine()
+    ratios = {axis: validate.STACK_RATIOS if axis in traced.stacks.values() else validate.DEFAULT_RATIOS
+              for axis in traced.build_axes}
     result = validate.module_conformance(build_hdit, example, traced, derivation, rules, ADAM,
-                                         ratios=CONFORMANCE_RATIOS, seeds=3, allow_unobservable=True, device="cpu")
+                                         ratios=ratios, seeds=3, allow_unobservable=True, device="cpu")
     tensors = module_tensors(traced, build_hdit(**BASES))
     focus = {tensors[name] for name in FOCUS}
     lines, exceed = [], 0
     for axis, checks in result.items():
-        failures = [c for c in checks if c.exceeds(CONFORMANCE_TOLERANCE)]
+        failures = validate.off(checks, CONFORMANCE_SIZES)
         exceed += len(failures)
-        lines.append(f"{axis}: {len(checks)} checks, {len(failures)} exceed {CONFORMANCE_TOLERANCE}")
-        lines += [f"  {c} error {c.error:+.2f}" for c in failures]
+        lines.append(f"{axis}: {len(checks)} checks, {len(failures)} off by more than {CONFORMANCE_SIZES} + k se")
+        lines += [f"  {f}" for f in failures]
         lines += [f"  focus {c} error {c.error:+.2f}" for c in checks if c.name in focus]
     unobservable = sorted({f"{u.quantity} {u.name}" for u in result.unobservable})
     lines.append(f"unobservable, not checked ({len(unobservable)}): " + "; ".join(unobservable))
-    lines.append(f"conformance at ratios {CONFORMANCE_RATIOS}: {'PASS' if not exceed else 'FAIL'}, "
-                 f"{exceed} checks exceed {CONFORMANCE_TOLERANCE}")
+    lines.append(f"conformance at ratios {ratios}: {'PASS' if not exceed else 'FAIL'}, "
+                 f"{exceed} checks off by more than {CONFORMANCE_SIZES} + k se")
     return "\n".join(lines)
 
 

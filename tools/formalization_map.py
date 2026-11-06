@@ -157,10 +157,21 @@ ASSUMPTION_DISPOSITIONS = {
     "shifted zero weights": "conservative reading — a shift added to attention weights that are zero at hidden keys "
                             "counts every key as visible: exact for a nonzero shift, an upper bound while a bias sits "
                             "at its zero init",
+    "canonical built part": "conditional modelling assumption — the part of a change built through W^T is k W^T v and the rest is independent of W and mean zero, so the propagation split's two terms add exactly (`claims.steps.TRANSPOSE_REUSE_MIXED`); for any other built part it is an upper bound",
+    "crossover probe": ("diagnostic convention, not proved — a crossover's direction and coefficient on a row are read "
+                        "off the sweep probed by 1/1024 of the gap, taking the response monotone and linear between "
+                        "the probes; it decides how gate 1a.1 compares a slope, not the exponent"),
+    "unit crossover constant": "diagnostic convention, not proved — a crossover's terms with no fixed constants are read equal where their exponent readings are (counts at base, other arguments at 1); it locates where an exponent is measurable, not the exponent",
     "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
     "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer is read "
-                            "as Theta(1) when its RMS drifts by at most the two builds' sampling noise (a slow drift of "
-                            "a small table passes); two builds do not determine its entry law",
+                            "as Theta(1) when its RMS drifts by at most the builds' sampling noise (a slow drift of "
+                            "a small table passes); three builds do not determine its entry law",
+    "traced power laws along …": "conditional modelling assumption, checked not proved — every traced extent, scalar "
+                                 "and RMS is one power law over three builds per width axis; a bend outside them is "
+                                 "not seen",
+    "structural depth …": "conditional modelling assumption — depth is read from one block repeated with identical "
+                          "operations; a dependence on depth past the traced blocks is not seen",
+    "first-step betas": "user input, stated — the betas the first steps were rendered at",
     "uniform head scores": "conditional modelling assumption, not proved: head scores, score changes and shares are "
     "uniform in a growing head count (a max over heads grows logarithmically at Gaussian init)",
     "decay equilibrium": "conditional modelling assumption — `claims.WEIGHT_DECAY_EQUILIBRIUM` is proved for updates "
@@ -317,12 +328,30 @@ ASSUMPTION_DISPOSITIONS = {
     "module init kept": "conditional modelling assumption — a traced fixed fan-in parameter whose base init is not read as an i.i.d. zero-mean draw keeps the module's own tensor; the engine's init claims assume zero-mean i.i.d. entries",
     "module init redrawn": "conditional statistical model, not proved — the two-seed zero-mean test is calibrated under an i.i.d. zero-mean Gaussian null; dependence between the module's entries is not kept",
     "rank_one_gradient": "conditional modelling assumption — a fixed number of examples and positions per step as the fans grow is a property of the training setup; the graph's fixed use count does not say how it compares with the fans",
+    "rank reading": ("conditional modelling assumption — min(R, b_in, b_out) only bounds the gradient's rank; "
+                     "attaining it needs generic per-step inputs and gradients, its regime holds within the recorded "
+                     "crossovers; past step one the use count carries its lag lift (`calculus.LAG_LIFT`)"),
+    "input set drift": ("conditional modelling assumption — a distinct-input cap whose inputs depend on trained parameters "
+                        "is exact at step one and unknown past it (drift lifts it: measured x1.4-3 with lr, "
+                        "findings 2026-11-05); fixed inputs stay exact"),
+    "lag lift": ("conditional modelling assumption — L = sum a_k^2 / a_0^2 holds for fresh orthonormal lags (L R "
+                 "below the fan it meets); shared directions lift less; checked against execution "
+                 "(tests/test_lag_count.py)"),
     "readout coherence, generic constants": ("conditional modelling assumption — no sign argument covers every base "
                                              "constant: the coherence coefficient is assumed nonzero for generic base "
                                              "constants only; where it vanishes a larger init is stable"),
     "query update as a readout": "conditional modelling assumption — query updates behave as readouts only under the stated dependence structure",
     "routed sign coherence": "conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law",
     "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate at init and need not be completely aligned in training; carried by the parameters upstream of the scan (`provenance.backward_regimes`)",
+    "selected-mean centering": ("conditional modelling approximation — the members' deviations from their selected "
+                                "mean carry (k - 1) / k of a member's square, read as 1 (bounds this factor's "
+                                "contribution to the rise at a small base, not the total rise); the part along the "
+                                "output gradient is proved only for an update linear in the gradient"),
+    "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
+                             "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
+                             "for i.i.d. Gaussian values only"),
+    "summed router update": ("conditional modelling approximation — a sign or aligned router update keeps the descent "
+                             "step's exponents, the part along the output gradient as an upper bound not derived"),
     "selection fixed over a step": "conditional modelling assumption — routing boundaries can change during a finite update",
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention",
@@ -340,9 +369,32 @@ ASSUMPTION_DISPOSITIONS = {
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",
     "uncorrelated scores": "conditional modelling assumption — recurrent scan scores can correlate across time",
     "uncorrelated selected members": "conditional modelling assumption — router selection can choose correlated experts",
+    "uncorrelated members' own changes": ("conditional modelling assumption — members' own changes can correlate "
+                                          "through what they share"),
+    "unsplit router update": ("open, not derived — a router update without a coherent / own split (e.g. Muon's) is "
+                              "not the router's own descent: the weights' change is neither derived nor bounded "
+                              "(measured above it, todo P0.10.2)"),
+    "unsplit routed update": ("conditional modelling approximation — an update without a derived coherent / own split "
+                              "is summed aligned across the members, an upper bound with no derived approach rate"),
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
     "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
                           "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),
+    "previous-solve fixed point": ("solver approximation, not proved — the final solve's `solve.Frozen` rows read "
+                                   "saturation divisors and trained scales at the previous solve's value; the fixed "
+                                   "point is self-consistent, not shown maximal or start-independent (todo P0.10 (b))"),
+    "exchange midpoint": ("solver choice, exact — a tie class only the operand walk ranks, whose orders differ by an "
+                          "exact rescaling of the loss (`rescaling.Rescalings.exact`), is taken at the mean of their "
+                          "solutions "
+                          "(`solve._order_choices`): the gauge point no spelling picks"),
+    "order selection": ("solver choice, stated, not derived — an order within a depth (operand walk or read counts) "
+                        "picks between points no rescaling of the loss relates and no automorphism of the graph "
+                        "exchanges (`solve._order_choices`); stated on each rule it decides"),
+    "symmetric point": ("solver choice, structural — tied parameters an automorphism of the graph exchanges "
+                        "(`graph.Graph.automorphism`) but no rescaling relates take equal rules: the lexicographic "
+                        "maximum over "
+                        "the points the automorphism fixes (`solve._order_choices`)"),
+    "order choice unchecked": ("solver limit, not checked — whether an order within a depth decides the rules is not "
+                               "known (a probe's case split out of budget, or more orders than `solve.MAX_ORDERS`)"),
     "broadcast gradient mean at " + PREFIX_MARK: ("loss/data statistic — a broadcast parameter's summed-gradient mean "
                                                   "the graph does not force (`provenance.broadcast_parameter_means`)"),
     "centred stationary response": "user declaration — the fixed-memory stationary response is centred (`sde.StationaryResponse.CENTRED`)",
@@ -358,7 +410,9 @@ ASSUMPTION_DISPOSITIONS = {
                        "proves it"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
-    "drawn first step": "approximation, no error bound — the executed step on one fixed-seed draw of the gradient's law (`step_constants.drawn_step`); random matrix theory, not proved",
+    "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "
+                         "law (`step_constants.drawn_step`); random matrix theory, not proved; its Gaussian rows and "
+                         "columns are too uniform (Adafactor's gain 20% high at K = 8 on a gelu MLP)"),
     "depth-tied blocks": ("conditional modelling assumption — tied layers' inputs are read as near-identical, so their "
                           "sums over depth are coherent (`claims.RESIDUAL_DEPTH_SUMS`' worst case); how near-identical "
                           "is not derived"),
@@ -422,6 +476,10 @@ ASSUMPTION_DISPOSITIONS = {
     "SR bound at RMS values": "conditional modelling approximation — the pointwise SR bound read at RMS values with the stored weight RMS for |w + Δ|; low when the step is not small against the weight",
     "readout entries": "conditional modelling approximation, known to fail — the Gaussian entry law applied to readout tensors (softmax minus one-hot); stated so fractions there are flagged",
     "rounding position": "conditional modelling approximation — the stochastic-rounding position is uniform in the many-ulp limit of a continuous step law",
+    "batch-coupled statistics": "conditional modelling assumption — a statistic over the batch couples the examples; neither the backward's shared parts nor the per-example reading of the batch rules (cross-example covariances O(1/B)) is proved",
+    "slice maximality unchecked": "conditional modelling assumption — a sliced parameter that cannot be split is read as maximal for every row slice; only its binding slice is certified",
+    "row-block spectra comparable": "conditional modelling assumption, not proved: a row-coupled step over slices of one gradient scale shares itself evenly; unequal slices are bracketed or derived (`parts.row_block_steps`, measured in tests/test_fused_slices.py)",
+    "row-block step unchecked": "conditional modelling assumption — an unsplit sliced parameter's slice gradients are unknown, so its step is read at the rule for every slice; split ones are checked",
     "shared batch mean": "conditional modelling assumption — a batch-statistics norm's entries share a per-feature mean, so the sum is aligned (an upper bound for centred entries)",
     "stationary step RMS": "conditional modelling assumption — the base step RMS is the stationary one at peak lr",
     "step independent of the weight": "conditional modelling assumption — step entries symmetric, independent of the weight entry, with no atoms on grid half-spacings",

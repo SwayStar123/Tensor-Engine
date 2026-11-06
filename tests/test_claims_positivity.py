@@ -594,8 +594,18 @@ def test_attains_has_every_op_kind(direction, returned):
     assert kinds <= classified, f"{direction}: op kinds without an ATTAINS entry: {sorted(kinds - classified)}"
 
 
+@pytest.fixture(scope="module")
+def stated_by_kind():
+    """Per op kind, the names of what its primitive states for its ops on the instrumented graphs."""
+    found: dict[str, set[str]] = {}
+    for graph in (make() for make in GRAPHS):
+        for op in graph.ops:
+            found.setdefault(op.kind, set()).update(s.name for s in primitives.of(op).stated(op))
+    return found
+
+
 @pytest.mark.parametrize("key", sorted(ATTAINS), ids=lambda k: "/".join(map(str, k)))
-def test_attains_entry_is_well_formed(key):
+def test_attains_entry_is_well_formed(key, stated_by_kind):
     kind, direction, source, term, role = key
     assert direction in DIRECTIONS and role
     if source == "passthrough":
@@ -605,8 +615,9 @@ def test_attains_entry_is_well_formed(key):
         assert 0 <= term < len(CLAIMS[source].terms), f"{source} has no term {term}"
     how, detail = attains(*key)
     assert how in ATTAIN_KINDS
-    if how == "exact":
-        assert detail == ""
+    if how == "exact":       # exact, or exact given an assumption the entry's primitive states
+        given = detail[len("given "):] if detail.startswith("given ") else None
+        assert detail == "" or given in stated_by_kind.get(kind, set()), detail
     elif how == "lower":
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]

@@ -1,0 +1,266 @@
+"""`Derivation.crossovers`: where a dropped claim term outweighs the leading one below a width a base size sets (per op),
+and the crossovers each forward and change row rests on (the closure behind `Derivation.unsound`); which rows each one
+moves and how (`Derivation.crossover_reach`)."""
+import math
+from dataclasses import replace
+from fractions import Fraction
+
+import pytest
+
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, solve
+from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
+from tensor_engine.claims.core import TERMS_KINDS, Claim
+from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
+from tensor_engine.crossover import (CROSSOVER_PROBE, LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT,
+                                     BaseCount, Reach, crossovers, reach)
+from tensor_engine.primitives.route import moe_block
+from tensor_engine.rules import Assumptions
+from tensor_engine.primitives.hyper_residual import conformance_graph
+
+HALF = Fraction(1, 2)
+TOLERANCE = 0.15
+
+
+def head(vocab_size=50, uses=200, width_out=False):
+    """features (width, base 32) -> W1 -> d (width, base 64) -> head -> vocab (fixed, base ``vocab_size``; or growing),
+    every use summing over ``uses`` positions per step at the base build."""
+    g = Graph()
+    features = g.dim("features", width=1, base_size=32)
+    d = g.dim("d", width=1, base_size=64)
+    vocab = g.dim("vocab", width=1, base_size=vocab_size) if width_out else g.dim("vocab", base_size=vocab_size)
+    h = g.linear(g.input("x", features, encoding="dense"), d, "W1", base_uses=uses)
+    g.loss(g.linear(h, vocab, "head", base_uses=uses))
+    return g
+
+
+def test_every_claim_with_several_terms_declares_its_counts_and_kind():
+    """No default: a claim with several terms names its count arguments (possibly none) and how its terms combine."""
+    assert all(c.counts is not None and c.terms_kind in TERMS_KINDS for c in CLAIMS.values() if len(c.terms) > 1)
+    terms = ((("a", Fraction(1)),), (("b", Fraction(1)),))
+    with pytest.raises(ValueError, match="declares its counts"):
+        Claim("two_terms", "a test", "x", terms, "True", terms_kind="identity")
+    with pytest.raises(ValueError, match="declares its terms_kind"):
+        Claim("two_terms", "a test", "x", terms, "True", counts=())
+    with pytest.raises(ValueError, match="declares its terms_kind"):
+        Claim("two_terms", "a test", "x", terms, "True", counts=(), terms_kind="sum")
+
+
+def test_a_fixed_fan_out_head_under_adam_has_the_sign_law_and_propagation_split_crossovers():
+    """The head's change: Adam's coherent term n^2/P_eff beats the CLT one n only past n* = (pi/2) P_eff / n_base
+    (exact constant 2/pi; P_eff <= the uses, so an upper bound), and W's coherent action on the change built through its
+    transpose (fan_in - fan_out/2) beats the CLT one past n* = V / n_base (constants 1, the share read at 1: not an upper
+    bound). W1's update has the sign law's, at its own fan-in. The head's change reads W1's change, so rests on its
+    crossovers too; no init scale rests on any."""
+    d = derive_for(head(), ADAM)
+    by = {(c.claim, c.tensor): c for found in d.crossovers.values() for c in found}
+    assert set(by) == {("sign_update_coherence", "W1"), ("sign_update_coherence", "head"),
+                       ("propagation_split", "head")}
+    first, sign = by["sign_update_coherence", "W1"], by["sign_update_coherence", "head"]
+    split = by["propagation_split", "head"]
+    for c, fan_in in ((first, 32), (sign, 64)):
+        assert (c.quantity, c.axis, c.kind, c.leading, c.dropped) == ("delta", "width", "identity", 1, HALF)
+        assert c.base == (BaseCount("positions", f"{c.tensor}'s uses per step (batch x positions)", Mono(), 200,
+                                    bound=True),)
+        assert c.crossover == pytest.approx(math.pi / 2 * 200 / fan_in)
+        assert c.constant == pytest.approx(2 / math.pi) and c.conservative and c.stated == ()
+    assert (split.quantity, split.leading, split.dropped, split.kind) == ("delta", 1, HALF, "identity")
+    assert split.base == (BaseCount("fan_out", "fan-out vocab", Mono(), 50),)
+    assert split.crossover == pytest.approx(50 / 64) and split.constant == 1.0 and split.unit == ("share",)
+    assert not split.conservative and split.under == (CANONICAL_BUILT_PART,)
+    assert split.stated == (CANONICAL_BUILT_PART, UNIT_CROSSOVER_CONSTANT)
+    assert {CANONICAL_BUILT_PART, UNIT_CROSSOVER_CONSTANT} <= set(d.stated)
+    assert CANONICAL_BUILT_PART.name in str(split)
+    # local slope 1 - w/2, w = 1 / (1 + (n/n*)): within 0.15 once n >= n* (0.5/0.15 - 1)
+    assert sign.min_ratio(TOLERANCE) == pytest.approx(sign.crossover * 7 / 3)
+    assert sign.min_ratio(0.5) == 0.0
+    assert {key: set(found) for key, found in d.crossovers.items()} == {
+        ("delta", "W1"): {first}, ("delta", "head"): {sign, split, first}}
+    assert d.crossovers_along("width", step=1) == d.crossovers and d.crossovers_along("depth", step=1) == {}
+
+
+def test_the_closure_over_includes_a_dominated_input():
+    """W1's update lowered by n^-1 no longer leads the head's change, whose row still rests on W1's sign law: the
+    closure follows what each rule reads, not which term leads."""
+    g = head()
+    d = derive_for(g, ADAM)
+    lowered = Mono.of(width=-1)
+    scales = {**d.scales, "W1": replace(d.scales["W1"], mu=d.scales["W1"].mu + lowered,
+                                        grown=d.scales["W1"].grown + lowered)}
+    e = solve.evaluate(g, scales, d.assumptions, d.factors)
+    assert e.delta["head"].at({"width": 1}) > e.delta["W1"].at({"width": 1})
+    assert e.crossovers["delta", "W1"] and set(e.crossovers["delta", "W1"]) <= set(e.crossovers["delta", "head"])
+
+
+@pytest.mark.parametrize("kind", [k for k in TERMS_KINDS if k != "identity"])
+def test_a_claim_not_an_identity_gives_crossovers_that_are_not_upper_bounds(kind):
+    """The sign law's readings at n = N, P_eff <= 200 uses: the same crossover read from a claim whose terms are a
+    bound, alternatives or a lower bound is not conservative and carries its kind."""
+    reads = [(SIGN_UPDATE_COHERENCE, (("fan_in", Mono.of(width=1)), ("positions", Mono())))]
+    counts = (BaseCount("positions", "uses", Mono(), 200, bound=True),)
+    (identity,) = crossovers("W", "delta", reads, counts)
+    (other,) = crossovers("W", "delta", [(replace(SIGN_UPDATE_COHERENCE, terms_kind=kind), reads[0][1])], counts)
+    assert identity.conservative and identity.kind == "identity"
+    assert other == replace(identity, kind=kind, conservative=False)
+    assert f"its terms are {kind}" in str(other)
+
+
+def test_an_unknown_base_leaves_the_crossover_unknown():
+    """A hand-built graph without traced use counts: the sign law's crossover is set by an unknown base."""
+    g = head()
+    g.base_uses.clear()
+    d = derive_for(g, ADAM)
+    (sign,) = [c for c in d.crossovers["delta", "head"] if (c.claim, c.tensor) == ("sign_update_coherence", "head")]
+    assert sign.base[0].base is None and sign.crossover is None and sign.min_ratio(TOLERANCE) is None
+
+
+@pytest.mark.parametrize("optimizer, uses", [(SGD, 200), (ADAM, 1)])
+def test_no_base_size_sets_dominance_no_crossover(optimizer, uses):
+    """A growing fan-out (both propagation terms grow alike), and SGD's single aligned term or Adam over one position
+    (P_eff = 1: no fixed count above 1): no crossover."""
+    d = derive_for(head(uses=uses, width_out=True), optimizer)
+    assert d.crossovers == {} and UNIT_CROSSOVER_CONSTANT not in d.stated
+
+
+def test_a_copy_deviation_runs_readings_count_as_its_change_rules():
+    """The per-copy update's deviation run of a head (`copies`) reads the sign law: its crossovers are its op's change
+    row's (kept under the deviation's quantity), and every change reading that row's rests on them."""
+    d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
+    deviation = {c for c in d.crossovers["delta", "W_head_pre"] if c.quantity == "deviation@n"}
+    assert ("sign_update_coherence", "W_head_pre") in {(c.claim, c.tensor) for c in deviation}
+    assert deviation <= set(d.crossovers["delta", "head"])
+    assert {quantity for quantity, _ in d.crossovers} <= {"forward", "delta"}
+
+
+def test_crossovers_refuse_a_sweep_that_read_its_init_scales():
+    """A sweep given the init scales runs no forward rule: its readings, so its crossovers, are not there."""
+    g = head()
+    d = derive_for(g, ADAM)
+    ctx, _, _, _ = solve._sweep(g, d.scales, d.assumptions, d.evaluated_factors, forward=d.forward)
+    with pytest.raises(RuntimeError, match="crossovers would be dropped"):
+        solve._crossovers(g, ctx, d.assumptions)
+
+
+def test_a_claim_states_the_assumption_its_identity_holds_under():
+    """Only an identity can hold under an assumption; every crossover of such a claim carries it."""
+    terms = ((("a", Fraction(1)),), (("b", Fraction(1)),))
+    with pytest.raises(ValueError, match="identity_under needs terms_kind 'identity'"):
+        Claim("two_terms", "a test", "x", terms, "True", counts=(), terms_kind="bound",
+              identity_under=CANONICAL_BUILT_PART)
+    under = [c.name for c in CLAIMS.values() if c.identity_under is not None]
+    assert under == ["propagation_split", "route_weights_split"]
+
+
+def _reach_of(d, axis, key):
+    return {(r.crossover.claim, r.crossover.tensor): (r.direction, r.coefficient) for r in d.crossover_reach(axis)[key]}
+
+
+def test_a_claim_read_with_a_negative_coefficient_raises_the_rows_it_reaches():
+    """The MoE block along experts under Adam: P_eff (claims.ROUTED_EFFECTIVE_POSITIONS, 1 + P k / N, its dropped term
+    P k / N leading at the base) enters a sign update's coherent part as fan_in^2 / P_eff, so each member's change
+    reads its value with coefficient -1/2: its crossover raises them (findings 2026-11-04, routed +0.27 above the
+    engine), while the router's propagation split lowers them; the routed change gets both."""
+    d = derive_for(moe_block(), ADAM, Assumptions(gradient_scale="init"))
+    assert _reach_of(d, "experts", ("delta", "gate")) == {
+        ("routed_effective_positions", "W_gate"): (RAISES, Fraction(-1, 2))}
+    routed = _reach_of(d, "experts", ("delta", "routed"))
+    assert routed[("routed_effective_positions", "W_down")] == (RAISES, Fraction(-1, 2))
+    assert routed[("propagation_split", "W_router")] == (LOWERS, 1)
+    (gate,) = d.crossover_reach("experts")["delta", "gate"]
+    assert gate.law() == (-2, Fraction(-1, 2))     # RMS^-2 = a + b / N: RMS^2 ~ 1 / P_eff
+
+
+def test_a_crossover_reaches_only_the_rows_it_moves():
+    """The closure (`Derivation.crossovers`) attaches every upstream crossover to a row reading it; the reach keeps the
+    rows whose slope a probe of the claim moves: the final norm's change reads the stream but is invariant to its
+    scale, and W1's crossover does not reach the head's init scale."""
+    d = derive_for(moe_block(), ADAM, Assumptions(gradient_scale="init"))
+    assert d.crossovers_along("experts", step=1)["delta", "ln_f"]
+    assert ("delta", "ln_f") not in d.crossover_reach("experts")
+    reached = {key for key in d.crossover_reach("width")}
+    assert reached <= set(d.crossovers_along("width", step=1)) and reached != set(d.crossovers_along("width", step=1))
+
+
+def test_the_head_under_adam_is_lowered_by_its_own_and_w1s_crossovers():
+    d = derive_for(head(), ADAM)
+    assert _reach_of(d, "width", ("delta", "head")) == {
+        ("sign_update_coherence", "head"): (LOWERS, 1), ("propagation_split", "head"): (LOWERS, 1),
+        ("sign_update_coherence", "W1"): (LOWERS, 1)}
+    assert all(key[0] == "delta" for key in d.crossover_reach("width"))
+
+
+def test_reach_reads_the_direction_off_the_probes():
+    """``reach`` on slopes: moved with the claim (lowers), against it (raises), at a tie only one side moves (the
+    coefficient is the side that does), unmoved (None), or both ways (mixed)."""
+    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    step = PROBE * (c.leading - c.dropped)
+    assert reach(c, 0, -step, step, -1) == Reach(c, LOWERS, 1)
+    assert reach(c, 0, step / 2, -step / 2, 1) == Reach(c, RAISES, Fraction(-1, 2))
+    assert reach(c, 0, 0, step, 0) == Reach(c, LOWERS, 1)        # a tie: lowering one branch keeps the max
+    assert reach(c, 0, 0, 0, 0) is None and reach(c, None, None, None, None) is None
+    assert reach(c, 0, -step, -step, -1) == Reach(      # lowered and raised both lower it
+        c, MIXED, None, "the probes disagree in direction: per unit of the claim it falls by 1 when the claim is "
+                        "lowered and rises by -1 when raised, and moves by -1 with the whole gap lowered")
+    assert reach(c, 0, -step, step, 1).direction == MIXED        # lowered by the whole gap, it rises
+    assert reach(c, 0, 0, 0, -1) == Reach(c, MIXED, None, "only the whole-gap probe moves it (by -1): the small "
+                                                          "probes give no direction or coefficient")
+    assert reach(c, 0, None, step, 0) == Reach(c, MIXED, None, "it changes under some probes of the claim and not "
+                                                               "under others")
+
+
+def test_reach_derives_no_coefficient_where_the_probes_sides_differ():
+    """A breakpoint: branches of coefficients 1 and 2 tie at the base, so lowering the claim moves the row by the slower
+    one and raising it by the faster; the row carries both terms, which one law does not describe. Equal sides keep
+    theirs."""
+    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    step = PROBE * (c.leading - c.dropped)
+    assert reach(c, 0, -step, 2 * step, -1) == Reach(
+        c, LOWERS, None, "a breakpoint: the probes move it by 1 lowered and 2 raised per unit of the claim")
+    assert reach(c, 0, 2 * step, -step, 1) == Reach(
+        c, RAISES, None, "a breakpoint: the probes move it by -2 lowered and -1 raised per unit of the claim")
+    assert reach(c, 0, -2 * step, 2 * step, -1) == Reach(c, LOWERS, 2)
+
+
+def test_a_reach_states_why_exactly_where_it_derives_no_one_sided_law():
+    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    for direction, coefficient, why in ((MIXED, None, None), (LOWERS, None, None), (LOWERS, 1, "a cause")):
+        with pytest.raises(ValueError, match="states why"):
+            Reach(c, direction, coefficient, why)
+
+
+def test_an_unsettled_derivation_reads_every_crossover_row_undetermined_without_probing(monkeypatch):
+    """Its sweep did not reach the streams' fixed point, so neither would its re-run on the ray: every row a crossover
+    rests on is mixed, naming why, and no probe sweep runs (DeepSeek SP: 24 min of sweeps that ended the same way)."""
+    d = replace(derive_for(head(), ADAM), settled=False)
+    monkeypatch.setattr(solve, "_probed_rows", lambda *args: pytest.fail("probed an unsettled derivation"))
+    reaches = [r for rs in d.crossover_reach("width").values() for r in rs]
+    assert reaches and all(r.direction == MIXED and r.why == "the derivation's own sweep does not settle"
+                           for r in reaches)
+
+
+def test_reach_refuses_rows_that_are_not_its_sweeps():
+    """The probes compare with the derivation's own sweep, re-run at its scales: rows edited after the fact are
+    refused, not read."""
+    d = derive_for(head(), ADAM)
+    d.delta["head"] = d.delta["head"] + Mono.of(width=1)
+    with pytest.raises(RuntimeError, match="does not give its rows"):
+        d.crossover_reach("width")
+
+
+def test_a_raise_that_does_not_settle_gives_the_sign_only():
+    """A raised claim tied in a gain-1 fixed point diverges (`solve.PROBE_SWEEPS`): the row rose, so it moves with the
+    claim, but whether the raised side's slope matches the lowered one's is unknown, so no coefficient is derived."""
+    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    step = PROBE * (c.leading - c.dropped)
+    diverging = "the raised probe's sweep does not settle within its sweeps, so its response {} there gives the " \
+                "sign only"
+    assert reach(c, 0, 0, 5 * step, 0, diverging=True) == Reach(c, LOWERS, None, diverging.format(5))
+    assert reach(c, 0, -step, 5 * step, -1, diverging=True) == Reach(c, LOWERS, None, diverging.format(5))
+    assert reach(c, 0, step, -5 * step, 1, diverging=True) == Reach(c, RAISES, None, diverging.format(-5))
+
+
+def test_the_reach_states_its_probe():
+    """A derivation whose crossovers were probed states the probe's premises (`crossover.CROSSOVER_PROBE`)."""
+    d = derive_for(head(), ADAM)
+    assert CROSSOVER_PROBE not in d.stated
+    d.crossover_reach("width")
+    assert CROSSOVER_PROBE in d.stated

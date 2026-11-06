@@ -100,7 +100,7 @@ def test_every_kind_is_modelled():
 def test_frontier_calculus_transform_outputs_are_checked_or_listed():
     """Check the exponent-visible outputs supplied to the rule model, not just transform registration."""
     from tensor_engine import Mono
-    from tensor_engine.assumptions import USES_RANK, Structure
+    from tensor_engine.assumptions import Structure
     from tensor_engine.calculus import Orthogonal
     from tensor_engine.update_norms import Balanced, UnitRMS
     from tests import rulecheck_differential_shared as differential
@@ -125,7 +125,7 @@ def test_frontier_calculus_transform_outputs_are_checked_or_listed():
 
     # Alternating row/column normalisation gives unit-RMS entries; its structural output preserves the declared cap.
     assert Balanced().entry(grad, width, width) == Mono()
-    assert Balanced().structure == Structure.FLAT and Balanced().cap == USES_RANK
+    assert Balanced().structure == Structure.FLAT and Balanced().cap is None
     assert Balanced(rank="one").structure == Structure.ALIGNED and Balanced(rank="one").cap == Mono()
     assert Balanced(rank="full").structure == Structure.FLAT and Balanced(rank="full").cap is None
     assert Balanced(rank=width).structure == Structure.FLAT and Balanced(rank=width).cap == width
@@ -212,7 +212,18 @@ _UNRESOLVED = ("an error path (the rule raises: the assumptions were not resolve
 _REGISTRY_CACHE = ("the corpus never changes the activation registry; tests/test_rulelang.py::"
                    "test_an_activation_registered_at_run_time_has_its_own_rules does")
 
+_GUARDED_BUILT = ("an error path: a part built through W^T needs a share; the linear rule reads its built part only "
+                  "when the share is present (`primitives.linear.BUILT`), so no query reaches it")
+
+_VALIDATED_PART = ("an error path: the shipped rules' parts are literals (`primitives.linear`), so no query reaches "
+                   "it; tests/test_claims_linear.py::test_gain_parts_are_validated does")
+
 UNEXERCISED_BRANCHES = {
+    ("tensor_engine/rules.py", "propagation_gain", "if", 'part == "built"', "true"): _GUARDED_BUILT,
+    ("tensor_engine/rules.py", "propagation_gain", "if", 'part not in ("whole", "built", "clt")', "true"):
+        _VALIDATED_PART,
+    ("tensor_engine/rules.py", "update_gains", "if", 'part not in ("whole", "coherent", "own")', "true"):
+        _VALIDATED_PART,
     ("tensor_engine/primitives/act.py", "_registered", "if",
      "_Registry.rules is None or _Registry.snapshot != ACTIVATIONS", "true"): _REGISTRY_CACHE,
     ("tensor_engine/rules.py", "broadcast_mean", "if", "op.output.name not in means", "true"): _UNRESOLVED,

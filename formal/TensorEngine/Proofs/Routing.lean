@@ -1,7 +1,8 @@
 /- Proofs of the generated claim statements of area Routing (`TensorEngine/Generated/Routing.lean`, generated
    from `tensor_engine/claims/routing.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds` when the
-   claim has an exponent reading) per claim. Everything is elementary: finite sums (Cauchy-Schwarz over a support,
-   the expansion of a square), one second moment of uncorrelated terms, and the calculus of softplus. -/
+   claim has an exponent reading) per claim. Finite sums (Cauchy-Schwarz over a support, the expansion of a square),
+   second moments of uncorrelated terms, the weights' split's Gaussian moments (Isserlis for independent N(0, s)
+   coordinates), and the calculus of softplus. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
@@ -13,6 +14,7 @@ import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 import TensorEngine.Generated.Routing
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory
 
@@ -228,6 +230,353 @@ theorem route_weight_change_scaling_holds : route_weight_change_scaling := by
   intro N δ σ hN
   rw [← Real.rpow_sub hN]
   congr 1; ring
+
+/-! ### route_weights_split -/
+
+namespace RoutingProofs.WeightsSplit
+
+
+variable {Ω : Type*} [MeasureSpace Ω] {k m : ℕ} {s : NNReal} {v : Fin k → Fin (m + 1) → Ω → ℝ}
+
+/-- The coordinate at index p of the family. -/
+abbrev X (v : Fin k → Fin (m + 1) → Ω → ℝ) (p : Fin k × Fin (m + 1)) : Ω → ℝ := v p.1 p.2
+
+/-- The indicator of p = q as a real. -/
+abbrev δ {α : Type*} [DecidableEq α] (p q : α) : ℝ := if p = q then 1 else 0
+
+/-- Every power of a coordinate is integrable, with its Gaussian moment. -/
+lemma moment (hm : ∀ e i, Measurable (v e i)) (hlaw : ∀ e i, Measure.map (v e i) volume = gaussianReal 0 s)
+    (p : Fin k × Fin (m + 1)) (n : ℕ) :
+    Integrable (fun ω => X v p ω ^ n) ∧ ∫ ω, X v p ω ^ n = ∫ x, x ^ n ∂gaussianReal 0 s := by
+  have hi : Integrable (fun x : ℝ => x ^ n) (gaussianReal 0 s) :=
+    (Limits.integrable_abs_pow_gaussian n s).mono' (by fun_prop)
+      (Filter.Eventually.of_forall fun x => by simp)
+  rw [← hlaw p.1 p.2] at hi ⊢
+  exact ⟨hi.comp_measurable (hm p.1 p.2),
+    (integral_map (hm p.1 p.2).aemeasurable (measurable_id.pow_const n).aestronglyMeasurable).symm⟩
+
+/-- A product of four coordinates is integrable (bounded by their fourth powers). -/
+lemma integrable4 (hm : ∀ e i, Measurable (v e i))
+    (hlaw : ∀ e i, Measure.map (v e i) volume = gaussianReal 0 s) (p q r t : Fin k × Fin (m + 1)) :
+    Integrable (fun ω => X v p ω * X v q ω * X v r ω * X v t ω) := by
+  have h4 := fun x => (moment hm hlaw x 4).1
+  refine ((((h4 p).add (h4 q)).add (h4 r)).add (h4 t)).mono' (by fun_prop)
+    (Filter.Eventually.of_forall fun ω => ?_)
+  simp only [Real.norm_eq_abs, Pi.add_apply]
+  set A := X v p ω
+  set B := X v q ω
+  set C := X v r ω
+  set D := X v t ω
+  rw [abs_le]
+  constructor <;> nlinarith [sq_nonneg (A ^ 2 - B ^ 2), sq_nonneg (C ^ 2 - D ^ 2), sq_nonneg (A * B + C * D),
+    sq_nonneg (A * B - C * D), sq_nonneg (A ^ 2 + B ^ 2 - C ^ 2 - D ^ 2), sq_nonneg (A + B), sq_nonneg (A - B),
+    sq_nonneg (C + D), sq_nonneg (C - D)]
+
+/-- E[X_p X_q X_r X_t] = 0 when p differs from q, r and t (X_p is centred and independent of the rest). -/
+lemma single (hm : ∀ e i, Measurable (v e i)) (hind : iIndepFun (X v))
+    (hlaw : ∀ e i, Measure.map (v e i) volume = gaussianReal 0 s) (p q r t : Fin k × Fin (m + 1))
+    (hq : p ≠ q) (hr : p ≠ r) (ht : p ≠ t) : ∫ ω, X v p ω * X v q ω * X v r ω * X v t ω = 0 := by
+  have hX : ∀ p, Measurable (X v p) := fun p => hm p.1 p.2
+  have hφ : Measurable (fun f : ({p} : Finset _) → ℝ => f ⟨p, by simp⟩) := by fun_prop
+  have hψ : Measurable (fun g : ({q, r, t} : Finset _) → ℝ => g ⟨q, by simp⟩ * g ⟨r, by simp⟩ * g ⟨t, by simp⟩) :=
+    by fun_prop
+  have h := (hind.indepFun_finset {p} {q, r, t} (by simp [hq, hr, ht]) hX).comp hφ hψ
+  have hmul := h.integral_fun_mul_eq_mul_integral (by fun_prop) (by fun_prop)
+  have h1 : ∫ ω, X v p ω = 0 := by simpa [integral_id_gaussianReal] using (moment hm hlaw p 1).2
+  have hpt : (fun ω => X v p ω * X v q ω * X v r ω * X v t ω)
+      = fun ω => X v p ω * (X v q ω * X v r ω * X v t ω) := funext fun ω => by ring
+  rw [hpt]
+  simp only [Function.comp_def] at hmul
+  rw [hmul]
+  change (∫ ω, X v p ω) * _ = 0
+  rw [h1, zero_mul]
+
+/-- Isserlis for the independent N(0, s) coordinates: E[X_p X_q X_r X_t] = s² (δ_pq δ_rt + δ_pr δ_qt + δ_pt δ_qr). -/
+lemma isserlis (hm : ∀ e i, Measurable (v e i)) (hind : iIndepFun (X v))
+    (hlaw : ∀ e i, Measure.map (v e i) volume = gaussianReal 0 s) (p q r t : Fin k × Fin (m + 1)) :
+    ∫ ω, X v p ω * X v q ω * X v r ω * X v t ω
+      = (s : ℝ) ^ 2 * (δ p q * δ r t + δ p r * δ q t + δ p t * δ q r) := by
+  have sg := single hm hind hlaw
+  have m2 := fun p => (moment hm hlaw p 2).2.trans (integral_sq_gaussianReal_zero s)
+  have m4 := fun p => (moment hm hlaw p 4).2.trans (Limits.integral_pow_four_gaussianReal s)
+  have two : ∀ a b, a ≠ b → ∫ ω, X v a ω * X v a ω * X v b ω * X v b ω = (s : ℝ) ^ 2 := fun a b hab => by
+    have h := ((hind.indepFun hab).comp (φ := fun x : ℝ => x ^ 2) (ψ := fun x : ℝ => x ^ 2) (by fun_prop)
+      (by fun_prop)).integral_fun_mul_eq_mul_integral (by fun_prop) (by fun_prop)
+    simp only [Function.comp_def] at h
+    rw [show (fun ω => X v a ω * X v a ω * X v b ω * X v b ω) = fun ω => X v a ω ^ 2 * X v b ω ^ 2 from
+      funext fun ω => by ring, h]
+    change (∫ ω, X v a ω ^ 2) * (∫ ω, X v b ω ^ 2) = _
+    rw [m2, m2]; ring
+  -- reorder the integrand
+  have perm : ∀ (f : Ω → ℝ) (g : Ω → ℝ), f = g → ∫ ω, f ω = ∫ ω, g ω := fun f g h => by rw [h]
+  by_cases hpq : p = q
+  · subst hpq
+    by_cases hrt : r = t
+    · subst hrt
+      by_cases hpr : p = r
+      · subst hpr
+        rw [show (fun ω => X v p ω * X v p ω * X v p ω * X v p ω) = fun ω => X v p ω ^ 4 from
+          funext fun ω => by ring, m4]
+        simp [δ]; ring
+      · rw [two p r hpr]; simp [δ, hpr]
+    · by_cases hpr : p = r
+      · subst hpr
+        have ht : t ≠ p := fun h => hrt h.symm
+        rw [perm _ (fun ω => X v t ω * X v p ω * X v p ω * X v p ω) (funext fun ω => by ring),
+          sg t p p p ht ht ht]
+        simp [δ, hrt]
+      · rw [perm _ (fun ω => X v r ω * X v p ω * X v p ω * X v t ω) (funext fun ω => by ring),
+          sg r p p t (Ne.symm hpr) (Ne.symm hpr) hrt]
+        simp [δ, hrt, hpr]
+  · by_cases hpr : p = r
+    · subst hpr
+      by_cases hqt : q = t
+      · subst hqt
+        rw [perm _ (fun ω => X v p ω * X v p ω * X v q ω * X v q ω) (funext fun ω => by ring), two p q hpq]
+        simp [δ, hpq, Ne.symm hpq]
+      · rw [perm _ (fun ω => X v q ω * X v p ω * X v p ω * X v t ω) (funext fun ω => by ring),
+          sg q p p t (Ne.symm hpq) (Ne.symm hpq) hqt]
+        simp [δ, hpq, hqt, Ne.symm hpq]
+    · by_cases hpt : p = t
+      · subst hpt
+        by_cases hqr : q = r
+        · subst hqr
+          rw [perm _ (fun ω => X v p ω * X v p ω * X v q ω * X v q ω) (funext fun ω => by ring), two p q hpq]
+          simp [δ, hpq, Ne.symm hpq]
+        · rw [perm _ (fun ω => X v q ω * X v p ω * X v r ω * X v p ω) (funext fun ω => by ring),
+            sg q p r p (Ne.symm hpq) hqr (Ne.symm hpq)]
+          simp [δ, hpq, hpr, hqr]
+      · rw [sg p q r t hpq hpr hpt]
+        simp [δ, hpq, hpr, hpt]
+
+
+omit [MeasureSpace Ω] in
+/-- An index pair is equal iff both parts are. -/
+lemma δ_pair (a b : Fin k) (i j : Fin (m + 1)) : δ (a, i) (b, j) = δ a b * δ i j := by
+  by_cases h : a = b <;> by_cases h' : i = j <;> simp [δ, h, h']
+
+/-- Σ_ce f_ce δ_ac δ_be = f_ab. -/
+lemma sum_δ_ac (f : Fin k → Fin k → ℝ) (a b : Fin k) : ∑ c, ∑ e, f c e * (δ a c * δ b e) = f a b := by
+  simp [δ, mul_ite, Finset.sum_ite_eq]
+
+/-- Σ_ce f_ce δ_ae δ_bc = f_ba. -/
+lemma sum_δ_ae (f : Fin k → Fin k → ℝ) (a b : Fin k) : ∑ c, ∑ e, f c e * (δ a e * δ b c) = f b a := by
+  simp [δ, mul_ite, Finset.sum_ite_eq]
+
+/-- Σ_ce f_ce x δ_ce = x Σ_c f_cc. -/
+lemma sum_δ_ce (f : Fin k → Fin k → ℝ) (x : ℝ) : ∑ c, ∑ e, f c e * (x * δ c e) = x * ∑ c, f c c := by
+  simp [δ, mul_ite, Finset.sum_ite_eq, Finset.mul_sum, mul_comm]
+
+/-- The along and off parts of a quadratic form in the members: for z_a = v_a0 and w_bd = v_b(d+1),
+    E(Σ_ab A_ab z_a z_b)² = s² ((Σ_a A_aa)² + Σ_ab A_ab² + Σ_ab A_ab A_ba), E Σ_d (Σ_ab A_ab z_a w_bd)² = s² m Σ_ab A_ab². -/
+theorem quadratic (hm : ∀ e i, Measurable (v e i)) (hind : iIndepFun (X v))
+    (hlaw : ∀ e i, Measure.map (v e i) volume = gaussianReal 0 s) (A : Fin k → Fin k → ℝ) :
+    ∫ ω, (∑ a, ∑ b, A a b * v a 0 ω * v b 0 ω) ^ 2
+      = (s : ℝ) ^ 2 * ((∑ a, A a a) ^ 2 + ∑ a, ∑ b, A a b ^ 2 + ∑ a, ∑ b, A a b * A b a) ∧
+    ∫ ω, ∑ d : Fin m, (∑ a, ∑ b, A a b * v a 0 ω * v b d.succ ω) ^ 2
+      = (s : ℝ) ^ 2 * (m * ∑ a, ∑ b, A a b ^ 2) := by
+  have i4 := integrable4 hm hlaw
+  have iss := isserlis hm hind hlaw
+  have I4 : ∀ (i j : Fin k → Fin (m + 1)), Integrable (fun ω => ∑ a, ∑ b, ∑ c, ∑ e,
+      A a b * A c e * (X v (a, i a) ω * X v (b, j b) ω * X v (c, i c) ω * X v (e, j e) ω)) := fun i j =>
+    integrable_finsetSum _ fun a _ => integrable_finsetSum _ fun b _ => integrable_finsetSum _ fun c _ =>
+      integrable_finsetSum _ fun e _ => (i4 _ _ _ _).const_mul _
+  have E4 : ∀ (i j : Fin k → Fin (m + 1)), ∫ ω, ∑ a, ∑ b, ∑ c, ∑ e,
+      A a b * A c e * (X v (a, i a) ω * X v (b, j b) ω * X v (c, i c) ω * X v (e, j e) ω)
+      = ∑ a, ∑ b, ∑ c, ∑ e, A a b * A c e * ((s : ℝ) ^ 2 * (δ (a, i a) (b, j b) * δ (c, i c) (e, j e)
+        + δ (a, i a) (c, i c) * δ (b, j b) (e, j e) + δ (a, i a) (e, j e) * δ (b, j b) (c, i c))) := fun i j => by
+    rw [integral_finsetSum _ fun a _ => integrable_finsetSum _ fun b _ => integrable_finsetSum _ fun c _ =>
+      integrable_finsetSum _ fun e _ => (i4 _ _ _ _).const_mul _]
+    refine Finset.sum_congr rfl fun a _ => ?_
+    rw [integral_finsetSum _ fun b _ => integrable_finsetSum _ fun c _ =>
+      integrable_finsetSum _ fun e _ => (i4 _ _ _ _).const_mul _]
+    refine Finset.sum_congr rfl fun b _ => ?_
+    rw [integral_finsetSum _ fun c _ => integrable_finsetSum _ fun e _ => (i4 _ _ _ _).const_mul _]
+    refine Finset.sum_congr rfl fun c _ => ?_
+    rw [integral_finsetSum _ fun e _ => (i4 _ _ _ _).const_mul _]
+    refine Finset.sum_congr rfl fun e _ => ?_
+    rw [integral_const_mul, iss]
+  have sq4 : ∀ (i j : Fin k → Fin (m + 1)) ω, (∑ a, ∑ b, A a b * X v (a, i a) ω * X v (b, j b) ω) ^ 2
+      = ∑ a, ∑ b, ∑ c, ∑ e,
+        A a b * A c e * (X v (a, i a) ω * X v (b, j b) ω * X v (c, i c) ω * X v (e, j e) ω) := fun i j ω => by
+    rw [sq]
+    simp_rw [Finset.sum_mul, Finset.mul_sum]
+    refine Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun b _ => Finset.sum_congr rfl fun c _ =>
+      Finset.sum_congr rfl fun e _ => by ring
+  constructor
+  · have h := E4 (fun _ => 0) (fun _ => 0)
+    simp_rw [← sq4] at h
+    simp only [X] at h
+    rw [h]
+    simp only [δ_pair, show δ (0 : Fin (m + 1)) 0 = 1 by simp [δ], mul_one]
+    have hsplit : ∀ a b c e, A a b * A c e * ((s : ℝ) ^ 2 * (δ a b * δ c e + δ a c * δ b e + δ a e * δ b c))
+        = (s : ℝ) ^ 2 * (A a b * (A c e * (δ a b * δ c e)) + A a b * A c e * (δ a c * δ b e)
+          + A a b * A c e * (δ a e * δ b c)) := fun a b c e => by ring
+    simp_rw [hsplit, ← Finset.mul_sum, Finset.sum_add_distrib, ← Finset.mul_sum]
+    simp_rw [sum_δ_ce (fun c e => A c e), sum_δ_ac (fun c e => A _ _ * A c e),
+      sum_δ_ae (fun c e => A _ _ * A c e)]
+    congr 1
+    rw [sq, show ∑ a, ∑ b, A a b * (δ a b * ∑ c, A c c) = (∑ a, ∑ b, A a b * (1 * δ a b)) * ∑ c, A c c by
+      simp_rw [Finset.sum_mul]; exact Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun b _ => by ring]
+    rw [sum_δ_ce (fun a b => A a b) 1, one_mul]
+    simp only [sq]
+  · have hd : ∀ d : Fin m, ∫ ω, (∑ a, ∑ b, A a b * v a 0 ω * v b d.succ ω) ^ 2
+        = (s : ℝ) ^ 2 * ∑ a, ∑ b, A a b ^ 2 := fun d => by
+      have h := E4 (fun _ => 0) (fun _ => d.succ)
+      simp_rw [← sq4] at h
+      simp only [X] at h
+      rw [h]
+      have h0 : δ (0 : Fin (m + 1)) d.succ = 0 := by simp [δ, (Fin.succ_ne_zero d).symm]
+      have h1 : δ d.succ (0 : Fin (m + 1)) = 0 := by simp [δ, Fin.succ_ne_zero d]
+      simp only [δ_pair, h0, h1, show ∀ i : Fin (m + 1), δ i i = 1 from fun i => by simp [δ], mul_one, mul_zero,
+        zero_add, add_zero]
+      have hsplit : ∀ a b c e, A a b * A c e * ((s : ℝ) ^ 2 * (δ a c * δ b e))
+          = (s : ℝ) ^ 2 * (A a b * A c e * (δ a c * δ b e)) := fun a b c e => by ring
+      simp_rw [hsplit, ← Finset.mul_sum, sum_δ_ac (fun c e => A _ _ * A c e), sq]
+    rw [integral_finsetSum _ fun d _ => ?_]
+    · simp_rw [hd, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]; ring
+    · have h := I4 (fun _ => 0) (fun _ => d.succ)
+      simp_rw [← sq4] at h
+      simpa only [X] using h
+
+omit [MeasureSpace Ω] in
+/-- Centring at the members' mean is the quadratic form of M = I - J / k. -/
+lemma centre (hk : 0 < k) (z y : Fin k → ℝ) :
+    ∑ e, (z e - (∑ f, z f) / k) * (y e - (∑ f, y f) / k) = ∑ a, ∑ b, (δ a b - 1 / k) * z a * y b := by
+  have hk' : (k : ℝ) ≠ 0 := by exact_mod_cast hk.ne'
+  simp only [sub_mul, mul_sub, Finset.sum_sub_distrib, δ, ite_mul, one_mul, zero_mul, Finset.sum_ite_eq,
+    Finset.mem_univ, ite_true, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+  have h2 : ∑ a, ∑ b, 1 / (k : ℝ) * z a * y b = (∑ a, z a) * (∑ b, y b) / k := by
+    rw [Finset.sum_mul_sum, Finset.sum_div]
+    exact Finset.sum_congr rfl fun a _ => by
+      rw [Finset.sum_div]; exact Finset.sum_congr rfl fun b _ => by ring
+  rw [h2, ← Finset.mul_sum, ← Finset.sum_mul]
+  field_simp
+  ring
+
+omit [MeasureSpace Ω] in
+/-- M = I - J / k has trace, Σ M_ab² and Σ M_ab M_ba all k - 1 (M is a symmetric projection of rank k - 1). -/
+lemma centre_traces (hk : 0 < k) :
+    ∑ a : Fin k, (δ a a - 1 / (k : ℝ)) = (k : ℝ) - 1 ∧ ∑ a : Fin k, ∑ b, (δ a b - 1 / (k : ℝ)) ^ 2 = (k : ℝ) - 1 ∧
+    ∑ a : Fin k, ∑ b, (δ a b - 1 / (k : ℝ)) * (δ b a - 1 / k) = (k : ℝ) - 1 := by
+  have hk' : (k : ℝ) ≠ 0 := by exact_mod_cast hk.ne'
+  have hsq : ∑ a : Fin k, ∑ b, (δ a b - 1 / (k : ℝ)) ^ 2 = (k : ℝ) - 1 := by
+    have : ∀ a b : Fin k, (δ a b - 1 / (k : ℝ)) ^ 2 = δ a b * (1 - 2 / (k : ℝ)) + 1 / (k : ℝ) ^ 2 := fun a b => by
+      by_cases h : a = b
+      · simp [δ, h]; ring
+      · simp [δ, h]
+    simp_rw [this, Finset.sum_add_distrib, ← Finset.sum_mul]
+    simp [δ, Finset.sum_ite_eq]
+    field_simp
+    ring
+  refine ⟨?_, hsq, ?_⟩
+  · simp [δ]; field_simp
+  · rw [← hsq]
+    refine Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun b _ => ?_
+    simp only [δ, eq_comm (a := b)]; ring
+
+/-- The weights' split's moments under the router's own descent on i.i.d. N(0, s) values (s the variance): per-member
+    rates c_e on the raw values, and a uniform rate on the values centred at their mean. -/
+theorem moments (hm : ∀ e i, Measurable (v e i)) (hind : iIndepFun (X v))
+    (hlaw : ∀ e i, Measure.map (v e i) volume = gaussianReal 0 s) (c : Fin k → ℝ) (cu G : ℝ) :
+    (∀ e, ∫ ω, ∑ i, (-(c e * G * v e 0 ω) * v e i ω) ^ 2 = c e ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (m + 3)) ∧
+    ∫ ω, (∑ e, -(c e * G * v e 0 ω) * v e 0 ω) ^ 2
+      = G ^ 2 * (s : ℝ) ^ 2 * ((∑ e, c e) ^ 2 + 2 * ∑ e, c e ^ 2) ∧
+    ∫ ω, ∑ d : Fin m, (∑ e, -(c e * G * v e 0 ω) * v e d.succ ω) ^ 2
+      = G ^ 2 * (s : ℝ) ^ 2 * (m * ∑ e, c e ^ 2) ∧
+    (0 < k →
+      ∫ ω, (∑ e, -(cu * G * (v e 0 ω - (∑ f, v f 0 ω) / k)) * (v e 0 ω - (∑ f, v f 0 ω) / k)) ^ 2
+        = cu ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (((k : ℝ) - 1) ^ 2 + 2 * (k - 1)) ∧
+      ∫ ω, ∑ d : Fin m, (∑ e, -(cu * G * (v e 0 ω - (∑ f, v f 0 ω) / k))
+          * (v e d.succ ω - (∑ f, v f d.succ ω) / k)) ^ 2
+        = cu ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (((k : ℝ) - 1) * m)) := by
+  refine ⟨fun e => ?_, ?_⟩
+  · have hpt : ∀ ω, ∑ i, (-(c e * G * v e 0 ω) * v e i ω) ^ 2
+        = c e ^ 2 * G ^ 2 * ∑ i, X v (e, 0) ω * X v (e, 0) ω * X v (e, i) ω * X v (e, i) ω := fun ω => by
+      rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun i _ => by simp only [X]; ring
+    simp_rw [hpt]
+    rw [integral_const_mul, integral_finsetSum _ fun i _ => integrable4 hm hlaw _ _ _ _]
+    simp_rw [isserlis hm hind hlaw, δ_pair]
+    simp only [δ, Fin.sum_univ_succ, (Fin.succ_ne_zero _).symm, ite_true, ite_false]
+    simp
+    ring
+  have diag : ∀ (y : Fin k → Ω → ℝ) ω, ∑ e, -(c e * G * v e 0 ω) * y e ω
+      = ∑ a, ∑ b, (if a = b then -(c a * G) else 0) * v a 0 ω * y b ω := fun y ω => by
+    simp [ite_mul, Finset.sum_ite_eq]
+  obtain ⟨q1, q2⟩ := quadratic hm hind hlaw (fun a b => if a = b then -(c a * G) else 0)
+  have t2 : ∑ a : Fin k, ∑ b, (if a = b then -(c a * G) else 0) ^ 2 = G ^ 2 * ∑ e, c e ^ 2 := by
+    simp [ite_pow, Finset.sum_ite_eq, Finset.mul_sum]; exact Finset.sum_congr rfl fun a _ => by ring
+  refine ⟨?_, ?_, fun hk => ?_⟩
+  · simp_rw [diag (fun e => v e 0), q1, t2]
+    have t3 : ∑ a : Fin k, ∑ b, (if a = b then -(c a * G) else 0) * (if b = a then -(c b * G) else 0)
+        = G ^ 2 * ∑ e, c e ^ 2 := by
+      simp [ite_mul, mul_ite, Finset.mul_sum]; exact Finset.sum_congr rfl fun a _ => by ring
+    rw [t3]
+    simp [Finset.sum_neg_distrib, ← Finset.sum_mul]
+    ring
+  · simp_rw [diag (fun e => v e _), q2, t2]; ring
+  obtain ⟨tr, tsq, tsym⟩ := centre_traces hk
+  obtain ⟨p1, p2⟩ := quadratic hm hind hlaw (fun a b => -(cu * G) * (δ a b - 1 / k))
+  have cen : ∀ (y : Ω → Fin k → ℝ) ω, ∑ e, -(cu * G * (v e 0 ω - (∑ f, v f 0 ω) / k)) * (y ω e - (∑ f, y ω f) / k)
+      = ∑ a, ∑ b, -(cu * G) * (δ a b - 1 / k) * v a 0 ω * y ω b := fun y ω => by
+    have h := centre hk (fun e => v e 0 ω) (y ω)
+    rw [show ∑ e, -(cu * G * (v e 0 ω - (∑ f, v f 0 ω) / k)) * (y ω e - (∑ f, y ω f) / k)
+        = -(cu * G) * ∑ e, (v e 0 ω - (∑ f, v f 0 ω) / k) * (y ω e - (∑ f, y ω f) / k) by
+      rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun e _ => by ring, h, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun a _ => by rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun b _ => by ring
+  have s2 : ∑ a : Fin k, ∑ b, (-(cu * G) * (δ a b - 1 / k)) ^ 2 = cu ^ 2 * G ^ 2 * (k - 1) := by
+    simp_rw [mul_pow, ← Finset.mul_sum, tsq]; ring
+  constructor
+  · simp_rw [cen (fun ω e => v e 0 ω), p1, s2]
+    have s1 : ∑ a : Fin k, -(cu * G) * (δ a a - 1 / k) = -(cu * G) * (k - 1) := by rw [← Finset.mul_sum, tr]
+    have s3 : ∑ a : Fin k, ∑ b, -(cu * G) * (δ a b - 1 / k) * (-(cu * G) * (δ b a - 1 / k))
+        = cu ^ 2 * G ^ 2 * (k - 1) := by
+      rw [← tsym, Finset.mul_sum]
+      exact Finset.sum_congr rfl fun a _ => by rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun b _ => by ring
+    rw [s1, s3]; ring
+  · have h : ∀ ω, ∑ d : Fin m, (∑ e, -(cu * G * (v e 0 ω - (∑ f, v f 0 ω) / k))
+          * (v e d.succ ω - (∑ f, v f d.succ ω) / k)) ^ 2
+        = ∑ d : Fin m, (∑ a, ∑ b, -(cu * G) * (δ a b - 1 / k) * v a 0 ω * v b d.succ ω) ^ 2 := fun ω =>
+      Finset.sum_congr rfl fun d _ => by rw [cen (fun ω e => v e d.succ ω) ω]
+    simp_rw [h]
+    rw [p2, s2]; ring
+
+/-- The moments' per-coordinate ratio to a member's term against the exponent model k² / D + k, within constants. -/
+theorem model_bounds (k D : ℝ) (hk : 0 ≤ k) (hD : 1 ≤ D) :
+    (k ^ 2 / D + k) / 3 ≤ (k ^ 2 + k * (D + 1)) / (D + 2) ∧ (k ^ 2 + k * (D + 1)) / (D + 2) ≤ 2 * (k ^ 2 / D + k) := by
+  have hD0 : 0 < D := by linarith
+  constructor
+  · rw [div_le_div_iff₀ (by norm_num) (by linarith), div_add' _ _ _ hD0.ne', div_mul_eq_mul_div,
+      div_le_iff₀ hD0]
+    nlinarith [sq_nonneg k, mul_nonneg hk (by linarith : (0 : ℝ) ≤ D - 1), mul_nonneg (sq_nonneg k) (by linarith : (0 : ℝ) ≤ D - 1)]
+  · rw [div_le_iff₀ (by linarith), div_add' _ _ _ hD0.ne', mul_div_assoc', div_mul_eq_mul_div, le_div_iff₀ hD0]
+    nlinarith [sq_nonneg k, mul_nonneg hk hD0.le, mul_nonneg (sq_nonneg k) hD0.le]
+
+end RoutingProofs.WeightsSplit
+
+theorem route_weights_split_identity_holds : route_weights_split_identity := by
+  refine ⟨fun k D x gh hgh => ?_, fun k m s c cu G v hm hind hlaw => RoutingProofs.WeightsSplit.moments hm hind hlaw c cu G,
+    RoutingProofs.WeightsSplit.model_bounds⟩
+  have hrow : ∀ d, ∑ e, (x e d - (∑ c, x e c * gh c) * gh d)
+      = ∑ e, x e d - (∑ e, ∑ c, x e c * gh c) * gh d := fun d => by
+    rw [Finset.sum_sub_distrib, Finset.sum_mul]
+  simp_rw [hrow]
+  set A := ∑ e, ∑ c, x e c * gh c with hA
+  have hS : ∑ d, (∑ e, x e d) * gh d = A := by
+    simp_rw [Finset.sum_mul]
+    exact Finset.sum_comm
+  clear_value A
+  have expand : ∑ d, (∑ e, x e d - A * gh d) ^ 2
+      = ∑ d, ((∑ e, x e d) ^ 2 - 2 * A * ((∑ e, x e d) * gh d) + A ^ 2 * gh d ^ 2) :=
+    Finset.sum_congr rfl fun d _ => by ring
+  rw [expand, Finset.sum_add_distrib, Finset.sum_sub_distrib, ← Finset.mul_sum, ← Finset.mul_sum, hS, hgh]
+  ring
+
+theorem route_weights_split_scaling_holds : route_weights_split_scaling := by
+  intro N τ t σ hN
+  simp only [rpow_sq_eq hN]
+  rw [mul_add, ← Real.rpow_sub hN, ← Real.rpow_add hN, ← Real.rpow_add hN]
+  congr 1 <;> congr 1 <;> ring
 
 /-! ### sparse_rms -/
 

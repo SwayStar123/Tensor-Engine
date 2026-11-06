@@ -440,7 +440,7 @@ def test_grouped_mean_capture_requires_a_grouped_vjp_decomposition():
 @pytest.mark.parametrize("rope", [False, True])
 def test_key_null_derived_and_executed(rope):
     """Unrotated softmax keys have the structurally predicted position null."""
-    from tensor_engine.parameterize import parameterize
+    from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape
     g = _block("gelu", False, rope=rope, mean=True)
     d = derive_for(g, RANK_ONE)

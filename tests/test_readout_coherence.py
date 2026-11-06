@@ -64,7 +64,7 @@ def test_a_first_step_that_does_not_keep_the_gradients_signs_makes_it_generic():
     graph = mlp(2, "tanh", biases=False)
     for optimizer in (MUON, SHAMPOO, Chain(Balanced(tau=0.0), "sinkhorn_untrimmed")):
         assert set(_coherence(graph, optimizer)) == {READOUT_COHERENCE}, optimizer.name
-    for optimizer in (Chain(Balanced(), "sinkhorn"), Chain(Rotated(True, False), "soap_left")):
+    for optimizer in (Chain(Balanced(), "sinkhorn"), Chain(Rotated(True, False, rank="one"), "soap_left")):
         (statement,) = _coherence(graph, optimizer).values()
         assert statement.endswith("Per readout:\nW_out: no sign rule for the first step of W_h1, W_in"), optimizer.name
 

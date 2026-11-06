@@ -23,16 +23,21 @@ their geometry (`param_geometry`: fans' growth, input norm): the hypersphere opt
 """
 from __future__ import annotations
 
+import copy
 import dataclasses
+import functools
 import math
 from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
-from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
-                          Stated, Structure)
+import numpy as np
+
+from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
+                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, ExactRank, Stated, Structure)
 from .capture import Law
+from .crossover import BaseCount, Crossover
 from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE, ADAM_SDE_EMA_LINEAR_RESPONSE,
                      ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE, ADAM_SDE_EMA_NEG_MOMENT, ADAM_SDE_EXECUTED_TIE,
@@ -49,7 +54,8 @@ from .exponents import ONE, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
 from .newton_schulz import NEWTON_SCHULZ_LINEAR_GAIN, NEWTON_SCHULZ_STEPS
-from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
+from .param_geometry import (UNRECORDED, ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector,
+                             use_terms)
 from .unit_ball import UnitBall
 
 if TYPE_CHECKING:
@@ -67,8 +73,6 @@ class Optimizer:
     ``r.geometry``).
     """
     name = "optimizer"
-    # matrix-update structure where a parameter has none of its own (`solve.derive_for` gives each its own)
-    update_structure = Structure.ALIGNED
 
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:
         """The transform this parameter's updates run."""
@@ -78,12 +82,22 @@ class Optimizer:
         """The manifold this parameter is kept on (None: unconstrained)."""
         return None
 
+    def with_settings(self, **settings) -> Optimizer:
+        """This optimizer with ``settings`` reaching every transform it runs (`calculus.with_settings`): e.g. a preset
+        with ``rank="auto"``, its rank read at the declared base counts (a conformance measurement's) instead of its
+        default "full". A transform without such a field (no ``rank``: Adam) is left as it is."""
+        raise NotImplementedError
+
     def structure_for(self, param, geometry: ParamGeometry) -> str:
         """Update structure of this parameter's updates (see `rules.update_gains`)."""
-        return self.update_structure
+        raise NotImplementedError
 
     def rank_for(self, param, geometry: ParamGeometry) -> Mono | None:
         """Cap R on the rank of this parameter's "flat" updates (None: R >= every fan)."""
+        return None
+
+    def rank_reading(self, param, geometry: ParamGeometry) -> RankReading | None:
+        """The rank reading this parameter's transform rests on (`Transform.rank_reading`; None: none)."""
         return None
 
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
@@ -222,6 +236,16 @@ class OneUseDirection(Choice):
     population part), in the eps -> 0 limit (`Transform.one_use_direction`)."""
     GRADIENT = "gradient"   # G itself (SGD, Newton-Schulz, any U f(S) V^T with f > 0)
     SIGN = "sign"           # Sign(G) (the sign step, Newton-Schulz of Sign(G))
+
+
+class RowBlocks(Choice):
+    """How one step on a matrix shares itself among row blocks whose gradients differ in scale (a fused projection's
+    slices, `parts.row_block_steps`; `Transform.row_blocks`, None: not declared, refused when they differ)."""
+    OWN = "own"             # each row's step reads its own row's gradient (and the one eps): derived
+    POOLED = "pooled"       # each entry over a statistic of its column pooled over every row: derived
+    # Q_i = G_i f(G^T G), f set by the heaviest blocks D: block i between g_i / g_D and its own step (bracketed)
+    SPANNED = "spanned"
+    EQUAL = "equal"         # the step's input has unit entries whatever the gradient (Sign): the fused step's own scale
 
 
 class MemoryClass(Choice):
@@ -377,6 +401,7 @@ class Transform:
     # not read off an execution at run time: `tests/step_constants_cases.py` checks each declaration against the executed
     # step, whereas detection selected closed forms by the proportionality of one draw
     one_use_direction: OneUseDirection | None = None
+    row_blocks: RowBlocks | None = None     # its step on row blocks of unequal gradients (None: not declared)
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -436,6 +461,31 @@ class Transform:
         """This transform with the settings that are read off the parameter's geometry filled in (the same unless
         it has such settings: `Orthogonal(rank="auto")`)."""
         return self
+
+    @property
+    def unresolved_rank(self) -> bool:
+        """Whether a rank "auto" is still to be read off a parameter's geometry (`resolved`)."""
+        return getattr(self, "rank", None) == "auto"
+
+    def rank_reading(self, geometry: ParamGeometry) -> RankReading | None:
+        """The rank reading (`read_rank`) its exponents at this geometry rest on, lifted by `lifted_by`; None: none."""
+        lifted_by = self.lifted_by(geometry)
+        return None if lifted_by is None else read_rank(geometry, lifted_by)
+
+    def lifted_by(self, geometry: ParamGeometry) -> Transform | None:
+        """The transform whose `lag_response` lifts R past step one where its exponents at this geometry rest on a rank
+        reading: itself, if its ``rank`` is "auto"; None: they rest on none."""
+        return self if self.unresolved_rank else None
+
+    def lag_response(self, t: int, uses: float):
+        """Its step's per-lag amplitudes a_0..a_(t-1) at step t on a history of unit fresh lags of ``uses`` orthonormal
+        directions each (`LAG_LIFT`), a numpy array; None: not derived."""
+        return None
+
+    def _read_rank(self, geometry: ParamGeometry):
+        """Its rank with "auto" read off ``geometry`` (`rank_reading`)."""
+        reading = self.rank_reading(geometry)
+        return self.rank if reading is None else reading.rank
 
     def stored_rows(self, param, transposed: bool = False) -> int:
         """How many leading stored axes of the parameter (after a stack's members) are the rows of the (rows, cols)
@@ -575,6 +625,7 @@ class Wrapper(Transform):
     stationary_response_degree = _inner("stationary_response_degree")
     structure = _inner("structure")
     cap = _inner("cap")
+    unresolved_rank = _inner("unresolved_rank")
     spectral = _inner("spectral")
     input_law = _inner("input_law")
 
@@ -589,6 +640,11 @@ class Wrapper(Transform):
     correlation_map = _inner_hook("correlation_map")
     stateless_step = _inner_hook("stateless_step")
     full_rank_rms = _inner_hook("full_rank_rms")
+
+    def lifted_by(self, geometry):
+        """This wrapper over the inner's (its own `lag_response`: none unless it declares one)."""
+        inner = self.inner.lifted_by(geometry)
+        return None if inner is None else dataclasses.replace(self, inner=inner)
 
     def __post_init__(self):
         self.memory_class       # raises at construction if the inner's class is not the one the wrapper imposes
@@ -688,6 +744,7 @@ class Identity(Transform):
     step_form = StepForm.SGD
     keeps_row_space = True      # U = M
     one_use_direction = OneUseDirection.GRADIENT
+    row_blocks = RowBlocks.OWN
     memory_class: MemoryClass = MemoryClass.SLOW
     stationary_response_degree = 1
 
@@ -858,6 +915,12 @@ class SecondMoment(Choice):
         """A vector's row block is the whole vector: the first step is g / RMS(g) (at eps = 0)."""
         return self is SecondMoment.ROWS and not law.matrix
 
+    def rank_one_blocks(self, law) -> bool:
+        """A matrix's row or column blocks on one use's gradient k delta x^T (no population mean): a closed form
+        (`step_constants.block_rank_one_step`)."""
+        return (self in (SecondMoment.ROWS, SecondMoment.COLUMNS) and law.matrix and law.uses == 1
+                and not (law.mean or law.mean_sd))
+
 
 def _second_moment_memory_positive(betas) -> bool:
     return 0 < betas[1] < 1
@@ -926,6 +989,14 @@ class Elementwise(Transform):
     @property
     def entrywise(self):
         return self.moment.entrywise
+
+    @property
+    def row_blocks(self):
+        # per entry or per row; factored V_ij = r_i c_j / sum r is s_i^2 on a block of entry scale s_i (c, sum r: D's);
+        # a column's estimator averages over every row's; Adam-mini's blocks are those it resolves to
+        own = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.FACTORED)
+        return (RowBlocks.OWN if self.moment in own else RowBlocks.POOLED if self.moment is SecondMoment.COLUMNS
+                else None)
 
     @property
     def output_homogeneity(self):
@@ -1109,12 +1180,15 @@ class Elementwise(Transform):
         relative 1/P_eff coherent term, while the total second moment also carries w/eps^2. The engine makes that
         factor exponent zero only because `eps` tracks the gradient scale (`Elementwise.eps`). A vector in one block
         steps by g / RMS(g): the gain is sqrt(numel) ||g||_F, read as sqrt(numel E ||g||_F^2) (an upper bound by
-        Jensen, exact as the entries' squares concentrate), the size sqrt(numel). Block steps on matrices (g over its
-        row's or column's RMS) and factored steps on several uses (g_ij sqrt(Sum R) / sqrt(R_i C_j), R and C the row
-        and column sums of g^2) have no closed form over the law: they are read on its draw (`drawn_step`)."""
-        from .step_constants import StepResponse, drawn_step
+        Jensen, exact as the entries' squares concentrate), the size sqrt(numel). Block steps on a matrix's one-use
+        gradient have a closed form (`block_rank_one_step`); on several uses (g over its row's or column's RMS), and
+        factored steps on several uses (g_ij sqrt(Sum R) / sqrt(R_i C_j), R and C the row and column sums of g^2), they
+        have none over the law: they are read on its draw (`drawn_step`)."""
+        from .step_constants import StepResponse, block_rank_one_step, drawn_step
         if self.moment.whole_vector(law):
             return StepResponse(math.sqrt(law.numel * law.grad_f2()), math.sqrt(law.numel))
+        if self.moment.rank_one_blocks(law):
+            return block_rank_one_step(law, rows=self.moment is SecondMoment.ROWS)
         if not self.moment.sign_first_step(law):
             return drawn_step(law, self, betas)
         return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
@@ -1146,7 +1220,6 @@ class Elementwise(Transform):
     def correlation_map(self, rows, cols):
         if self.damped:          # every estimator: a slowly varying positive rescaling of the filtered gradient
             return _linear_map(rows, cols)
-        import numpy as np
         return lambda rho: 2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0))     # sign, exact
 
 
@@ -1173,32 +1246,334 @@ RANK_ONE_GRADIENT = Stated(
     "al.'s model; the Tensor Programs limit's fixed batch).")
 
 
-def _checked_rank(owner: str, rank):
-    """``rank`` with a Mono equal to ONE read as "one"; rejects other than "full", "one", "auto" or a Mono no axis
-    shrinks (a rank is at least 1)."""
-    if isinstance(rank, Mono):
-        if not ONE.le(rank):
+def _checked_rank(owner: str, rank, block=None):
+    """``rank`` with a Mono or `ExactRank` equal to ONE read as "one"; rejects other than "full", "one", "auto", a Mono
+    or `ExactRank` no axis shrinks (a rank is at least 1), and "auto" or an `ExactRank` with a ``block`` (its fans have
+    no base size to read the rank at)."""
+    if (rank == "auto" or isinstance(rank, ExactRank)) and block is not None:
+        raise ValueError(f"{owner} rank {rank!r} with block {block}: a block's rank is min(R, b_in, b_out) over the "
+                         "block's fans, which have no base size to read it at; give the rank")
+    value = rank.r if isinstance(rank, ExactRank) else rank
+    if isinstance(value, Mono):
+        if not ONE.le(value):
             raise ValueError(f"{owner} rank {rank}: a rank cannot shrink along an axis (exponents >= 0)")
-        return "one" if rank == ONE else rank
+        return "one" if value == ONE else rank
     if rank not in ("full", "one", "auto"):
-        raise ValueError(f"{owner} rank {rank!r}: 'full', 'one', 'auto' or a Mono")
+        raise ValueError(f"{owner} rank {rank!r}: 'full', 'one', 'auto', a Mono or an ExactRank")
     return rank
 
 
-def _rank_from_uses(geometry: ParamGeometry, fixed: str):
-    """R = the parameter's hard per-step use count (`ParamGeometry.uses`, at least 1); ``fixed`` if it grows along no
-    scaling axis."""
-    uses = ONE.max(geometry.uses)
-    return fixed if uses == ONE else uses
+RANK_READING = Stated(
+    "rank reading",
+    "rank='auto' reads the gradient's rank r = min(R, b_in, b_out) at the base build: R the parameter's outer-product "
+    "terms per step summed over its uses (a routed member's: the share k / N selecting it), capped by the distinct "
+    "inputs they read (a vocab smaller than the width), b_in, b_out its read fans. r is the term smallest there, with "
+    "its exponents (`ExactRank`: not re-minned with the fans by exponents). Past a crossover (`Derivation.crossovers`) "
+    "another term is the smallest and its regime's exponents apply: the derived ones do not transfer across it. Read "
+    "at step one (one lag); past it the momentum history lifts R (`LAG_LIFT`).")
+
+LAG_LIFT = Stated(
+    "lag lift",
+    "Past step one R is L R, L = sum_k a_k^2 / a_0(1)^2 over the outermost transform's per-lag amplitudes "
+    "(`Transform.lag_response`), within [min(1, inf_t L_t), sup_t L_t] of its partial counts (`lag_bounds`); each "
+    "side's crossing is the more conservative end's. Premise: the lags bring fresh directions while L R is below the "
+    "term it meets. Without a per-lag response L is undetermined and each crossing R could move is unknown.")
+
+INPUT_SET_DRIFT = Stated(
+    "input set drift",
+    "Past step one a distinct-input cap V whose inputs depend on trained parameters is not a bound: their values drift "
+    "across the momentum window, so the lags' inputs span more than V directions (measured on tanh(W_in E[tok]): "
+    "||O||_F^2 up to x3 over the horizon at a large lr); where it is a term its crossings past step one are unknown, "
+    "like an undetermined lift's. A cap on fixed inputs (a lookup through parameter-free ops) holds at every step.")
 
 
-def _rank_cap(rank) -> Mono | None:
-    """R as an exponent; None for "full" (R >= every fan) and an unresolved "auto"."""
-    return None if rank in ("full", "auto") else ONE if rank == "one" else rank
+@dataclass(frozen=True)
+class RankCrossing:
+    """Along ``axis`` the derived rank exponent ``derived`` holds only ``holds`` ("below" / "above") ``ratio`` times the
+    base (None: unknown), where the terms ``counts`` meet; on the other side the rank grows with exponent ``other``."""
+    axis: str
+    holds: str
+    derived: Fraction
+    other: Fraction
+    ratio: float | None
+    counts: tuple[BaseCount, ...]
 
 
-def counted_rank(cap: Mono | None, b_in: Mono, b_out: Mono) -> Mono:
-    """r = min(R, b_in, b_out) as an exponent (``cap``: R; None: R >= every fan)."""
+@dataclass(frozen=True)
+class RankReading:
+    """`read_rank`'s result: ``rank`` "full", "one" or an `ExactRank`; ``base``: r at the base build; ``chosen``: the
+    term r is there; ``crossings``: where its exponents stop holding at step one; ``premises``: what the reading rests
+    on (`stated`); ``lifted_by``: the transform whose `lag_response` lifts R past step one (`LAG_LIFT`); ``terms``:
+    the min's terms (R first); ``derived``: the rank exponent along each axis; ``drifting``: whether the input-set
+    term's inputs depend on trained parameters (`INPUT_SET_DRIFT`)."""
+    rank: str | ExactRank
+    base: int
+    chosen: BaseCount
+    crossings: tuple[RankCrossing, ...]
+    premises: tuple[Stated, ...]
+    lifted_by: Transform
+    terms: tuple[BaseCount, ...]
+    derived: tuple[tuple[str, Fraction], ...]
+    drifting: bool = False
+
+    @functools.cached_property
+    def bounds(self) -> tuple[tuple[RankCrossing, float | None, str], ...]:
+        """(crossing, constant, regime) per axis and side: step one's crossings (constant 1); past it the most
+        conservative of those, the lifted ones at either end of `lag_bounds` (`_lifted_crossings`) and, for a term
+        undetermined there (R without a lag response, a drifting input set), unknown ones (`_unknown_lift`); regime
+        "any" where the two coincide."""
+        moved = {"input_set"} if self.drifting else set()
+        determined = self.lifted_by.lag_response(1, self.terms[0].base) is not None
+        if not determined:
+            moved.add(self.terms[0].input)
+        out = []
+        for axis, derived in self.derived:
+            ones = [(c, 1.0) for c in self.crossings if c.axis == axis]
+            # each moving term's crossings, the others held: every crossing both cause involves the unknown one's side
+            later = self._unknown_lift(axis, derived, moved) + (
+                [pair for end in (0, 1) for pair in _lifted_crossings(axis, derived, self.terms, self.lifted_by, end)]
+                if determined else [])
+            for holds, pick, unknown in (("above", max, math.inf), ("below", min, -math.inf)):
+                def ratio(pair):
+                    return unknown if pair[0].ratio is None else pair[0].ratio
+                one = pick((pair for pair in ones if pair[0].holds == holds), key=ratio, default=None)
+                past = pick((pair for pair in later if pair[0].holds == holds), key=ratio, default=None)
+                out += ([(*one, "any")] if one is not None and one == past else
+                        [(*pair, regime) for pair, regime in ((one, "step one"), (past, "past step one"))
+                         if pair is not None])
+        return tuple(out)
+
+    def _unknown_lift(self, axis: str, derived: Fraction, moved: set[str]) -> list[tuple[RankCrossing, float | None]]:
+        """The crossings past step one with the terms ``moved`` scaled by unknown factors: unknown "below" where a moved
+        term (any, if r's own moved) of smaller exponent may meet r, else step one's; unknown "above" where one of
+        larger exponent may undercut it."""
+        chosen = self.chosen
+
+        def exponent(term):
+            return term.size.get(axis)
+        others = [term for term in self.terms if term != chosen]
+        reach = others if chosen.input in moved else [term for term in others if term.input in moved]
+        smaller = [term for term in reach if exponent(term) < derived]
+        larger = [term for term in reach if exponent(term) > derived]
+        out = [] if smaller else [(c, 1.0) for c in self.crossings if c.axis == axis]
+        for holds, by in (("below", smaller), ("above", larger)):
+            if by:
+                term = min(by, key=lambda t: (t.base, exponent(t)))
+                out.append((RankCrossing(axis, holds, derived, exponent(term), None, (chosen, term)), None))
+        return out
+
+    @property
+    def stated(self) -> tuple[Stated, ...]:
+        """Its premises, with `INPUT_SET_DRIFT` where a drifting input set is a term."""
+        return self.premises + ((INPUT_SET_DRIFT,) if self.drifting else ())
+
+    def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
+        """The `bounds` as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives")."""
+        stated = self.stated
+        return tuple(Crossover(tensor, "delta", c.axis, RANK_READING.name, "alternatives", c.derived, c.other,
+                               c.counts, c.ratio, 1, constant, (), True, stated, c.holds, regime)
+                     for c, constant, regime in self.bounds)
+
+
+_SETTLED = 2.0 ** 40        # the R past which a lag lift is taken settled at its value there (`_lifted_crossings`)
+
+
+def _meeting(a: BaseCount, b: BaseCount, axis: str) -> float:
+    """The ratio along ``axis`` where ``a`` meets ``b`` (their exponents differ)."""
+    return (b.base / a.base) ** (1 / float(a.size.get(axis) - b.size.get(axis)))
+
+
+@functools.lru_cache(maxsize=1 << 10)
+def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...], transform: Transform,
+                      which: int) -> tuple[tuple[RankCrossing, float], ...]:
+    """The crossings along ``axis`` (ratios >= 1) bounding where ``derived`` is the exponent of the min of ``terms``,
+    R (the first) lifted to L(R) R, L the ``which`` end (0 low, 1 high) of ``transform``'s `lag_bounds`; each with its
+    constant (L at it where R is one of its terms, else 1). The first stretch of ``derived`` ends in a "below"
+    crossing, the last starts with an "above" one. Fixed terms meet in closed form; L(R) R is not monotone, so R's
+    meetings are bracketed on a 2^(1/8) grid (two within one step are missed) and bisected, up to R = `_SETTLED`, past
+    which L is taken settled and the meeting is closed form."""
+    uses, others = terms[0], terms[1:]
+    e_r = float(uses.size.get(axis))
+    if e_r < 0:
+        raise ValueError(f"rank 'auto': the uses per step shrink along {axis} ({uses.size}); give the rank")
+    # past R = `_SETTLED` L is taken settled at its value there (Muon's: 1 to 1e-4 from R = 2^28)
+    settled = max(0.0, (math.log(_SETTLED) - math.log(uses.base)) / e_r) if e_r > 0 else math.inf
+
+    def lift(s):            # L at the R of log ratio s (the use count's own, also where a smaller term caps it)
+        return lag_bounds(transform, uses.base * math.exp(e_r * min(s, settled)))[which]
+
+    def log_value(term, s):
+        own = math.log(term.base) + float(term.size.get(axis)) * s
+        return own + math.log(lift(s)) if term is uses else own
+
+    meetings = {0.0: 1.0}           # log ratio -> ratio
+    for i, a in enumerate(others):
+        for b in others[i + 1:]:
+            if a.size.get(axis) != b.size.get(axis):
+                ratio = _meeting(a, b, axis)
+                meetings[math.log(ratio)] = ratio
+    step = math.log(2) / 8
+    for other in others:
+        slope = e_r - float(other.size.get(axis))
+
+        def gap(s):
+            return log_value(uses, s) - log_value(other, s)
+        if e_r == 0:            # L constant along the axis: one meeting in closed form, if the slopes differ
+            if slope != 0:
+                meetings[-gap(0.0) / slope] = math.exp(-gap(0.0) / slope)
+            continue
+        grid = np.append(np.arange(0.0, settled, step), settled)
+        values = [gap(s) for s in grid]
+        if slope != 0 and (beyond := settled - values[-1] / slope) > settled:      # L settled: one closed-form meeting
+            meetings[beyond] = math.exp(beyond)
+        for (s0, g0), (s1, g1) in zip(zip(grid, values), zip(grid[1:], values[1:])):
+            if g0 == 0:
+                meetings[float(s0)] = math.exp(s0)
+            elif g0 * g1 < 0:
+                for _ in range(60):
+                    mid = (s0 + s1) / 2
+                    s0, s1 = (mid, s1) if gap(mid) * g0 > 0 else (s0, mid)
+                meetings[float((s0 + s1) / 2)] = math.exp((s0 + s1) / 2)
+    points = sorted(m for m in meetings if m >= 0)
+    mids = [(a + b) / 2 for a, b in zip(points, points[1:])] + [points[-1] + 1]
+    mins = [min(terms, key=lambda term: log_value(term, s)) for s in mids]
+    holds = [Fraction(term.size.get(axis)) == derived for term in mins]
+
+    def crossing(i, side):      # at points[i], between the min terms of intervals i - 1 and i
+        before, after = mins[i - 1], mins[i]
+        other = Fraction((after if side == "below" else before).size.get(axis))
+        c = RankCrossing(axis, side, derived, other, meetings[points[i]], (before, after))
+        return c, lift(points[i]) if uses in c.counts else 1.0
+    if not any(holds):          # the lift moved the base's min off the derived term: it holds nowhere
+        counts = tuple(dict.fromkeys((mins[0], uses)))
+        return ((RankCrossing(axis, "below", derived, Fraction(mins[0].size.get(axis)), 1.0, counts), lift(0.0)),)
+    out = []
+    first = holds.index(True)
+    end = next((i for i in range(first, len(holds)) if not holds[i]), None)
+    if end is not None:
+        out.append(crossing(end, "below"))
+    start = len(holds) - 1 - holds[::-1].index(True)
+    while start > 0 and holds[start - 1]:
+        start -= 1
+    if start > 0:
+        out.append(crossing(start, "above"))
+    return tuple(out)
+
+
+def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
+    """The gradient's rank r = min(R, b_in, b_out) read at the base build (`RANK_READING`): R the use count and the
+    distinct-input cap, b_in / b_out the read fans; ``lifted_by``: the transform whose `lag_response` lifts R past
+    step one (`LAG_LIFT`). r is the term smallest at the base (tied: the one smallest along every axis, R first;
+    refused where none is), with its exponents: "one" if it is fixed, "full" if it is a fan equal to the fans'
+    exponent-wise min, else an `ExactRank` of its size. Along each axis it holds until a term of smaller exponent meets
+    it (`_crossings`)."""
+    uses, premises = _outer_products(geometry)
+    terms = [uses, BaseCount("fan_in", "read fan-in", geometry.read_fan_in, geometry.base_read_fan_in),
+             BaseCount("fan_out", "fan-out", geometry.fan_out, geometry.base_fan_out)]
+    if (input_set := geometry.input_set) is not None:
+        terms.append(BaseCount("input_set", "distinct inputs per step (summed over its uses)", *input_set))
+    unknown = [count.what for count in terms if count.base is None]
+    if unknown:
+        raise ValueError(f"rank 'auto': unknown base {'; '.join(unknown)} (declare base sizes and base_uses, or "
+                         "trace the model)")
+    base = min(count.base for count in terms)
+    tied = [count for count in terms if count.base == base]
+    axes = sorted({axis for count in terms for axis in count.size.axes})
+    smallest = [count for count in tied if all(count.size.get(axis) <= other.size.get(axis)
+                                               for other in tied for axis in axes)]
+    if not smallest:
+        raise ValueError(f"rank 'auto': {', '.join(count.what for count in tied)} tie at the base ({base}) and none "
+                         "is the smallest along every axis, so no one regime holds on a joint ray; project the graph "
+                         "onto a scaling ray with Graph.along")
+    chosen = next((count for count in smallest if count.input in ("uses", "input_set")), smallest[0])
+    fan = chosen.input in ("fan_in", "fan_out") and chosen.size == geometry.read_fan_in.min(geometry.fan_out)
+    rank = "full" if fan else _checked_rank("read", ExactRank(chosen.size))
+    derived = tuple((axis, chosen.size.get(axis)) for axis in axes)
+    crossings = tuple(c for axis in axes for c in _crossings(axis, chosen, terms))
+    return RankReading(rank, base, chosen, crossings, (*premises, LAG_LIFT), lifted_by, tuple(terms), derived,
+                       input_set is not None and geometry.input_drifts)
+
+
+@functools.lru_cache(maxsize=1 << 14)       # ~50 `_lifted_crossings` grids of R (<= 321 values at e_r = 1)
+def lag_bounds(transform: Transform, uses: float) -> tuple[float, float] | None:
+    """(min(1, inf_t L_t), sup_t L_t) of the partial lag counts L_t = sum_k a_k(t)^2 / a_0(1)^2 at ``uses`` directions
+    per lag (`LAG_LIFT`), every step t until L_t is within 1e-9 of the stationary L (`lag_count`), which they include;
+    None where the response is not derived."""
+    stationary = lag_count(transform, uses)
+    if stationary is None:
+        return None
+    first, low, high, t = transform.lag_response(1, uses)[0] ** 2, 1.0, stationary, 1
+    while True:
+        partial = float(np.sum(transform.lag_response(t, uses) ** 2) / first)
+        low, high = min(low, partial), max(high, partial)
+        if abs(partial - stationary) <= 1e-9 * stationary:
+            return low, high
+        t += 1
+
+
+@functools.lru_cache(maxsize=1 << 14)       # as `lag_bounds`, which reads it at each R
+def lag_count(transform: Transform, uses: float) -> float | None:
+    """The stationary L = sum_k a_k^2 / a_0(1)^2 (`LAG_LIFT`) of ``transform``'s `lag_response` at ``uses`` directions
+    per lag (refused where it is not summable); None where the response is not derived."""
+    first = transform.lag_response(1, uses)
+    if first is None:
+        return None
+
+    def at(t):
+        return float(np.sum(transform.lag_response(t, uses) ** 2) / first[0] ** 2)
+    t, count = 64, at(64)
+    while t < 1 << 20:
+        t *= 2
+        longer = at(t)
+        if abs(longer - count) <= 1e-9 * longer:
+            return longer
+        count = longer
+    raise ValueError(f"transform {transform.name}: its lag response is not summable (no stationary lag count)")
+
+
+def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, ...]]:
+    """R before the input-set cap, the uses per step, and what reading it rests on: a routed member's share k / N of
+    them rests on `BALANCED_EXPOSURE`."""
+    what = "uses per step (batch x positions, summed over its uses)"
+    shares = set(geometry.routed) - {None}
+    if not shares:
+        return BaseCount("uses", what, geometry.uses, geometry.base_uses), (RANK_READING,)
+    if len(shares) > 1 or None in geometry.routed:
+        raise ValueError(f"rank 'auto': the uses select it at different routed shares {geometry.routed}; give the rank")
+    (share,) = shares
+    if share == UNRECORDED:
+        raise ValueError("rank 'auto': a routed member's share k / N is not recorded (no route exposure); give the "
+                         "rank")
+    size, base = use_terms(geometry.uses, geometry.base_uses, share)
+    if not ONE.le(size):
+        raise ValueError(f"rank 'auto': a routed member's terms per step {size} (k / N of its uses {geometry.uses}) "
+                         "shrink along an axis, below one per step past some size; give the rank")
+    return (BaseCount("uses", f"its routed share k / N of the {what}", size, base),
+            (RANK_READING, BALANCED_EXPOSURE))
+
+
+def _crossings(axis: str, first: BaseCount, terms: list[BaseCount]) -> list[RankCrossing]:
+    """Along ``axis`` r = min of ``terms`` is ``first`` (the smallest at the base) until the first term of smaller
+    exponent meets it (`_meeting`): a "below" crossing there; none where no term grows slower."""
+    meets = [(_meeting(first, c, axis), c.size.get(axis), c) for c in terms if c.size.get(axis) < first.size.get(axis)]
+    if not meets:
+        return []
+    ratio, other, nxt = min(meets, key=lambda m: m[:2])
+    return [RankCrossing(axis, "below", first.size.get(axis), other, ratio, (first, nxt))]
+
+
+def _rank_cap(rank) -> Mono | ExactRank | None:
+    """R as an exponent, or the rank itself (an `ExactRank`); None for "full" (R >= every fan). An unresolved "auto"
+    has none: it is read off a parameter's geometry first (`Transform.resolved`)."""
+    if rank == "auto":
+        raise ValueError("rank 'auto' is unresolved: it is read off a parameter's geometry (`Transform.resolved`)")
+    return None if rank == "full" else ONE if rank == "one" else rank
+
+
+def counted_rank(cap: Mono | ExactRank | None, b_in: Mono, b_out: Mono) -> Mono:
+    """r = min(R, b_in, b_out) as an exponent (``cap``: R; None: R >= every fan); an `ExactRank` is r itself."""
+    if isinstance(cap, ExactRank):
+        return cap.r
     return b_in.min(b_out) if cap is None else b_in.min(b_out).min(cap)
 
 POST_FILTER_NORMALISATION_MEMORY = Stated(
@@ -1292,9 +1667,8 @@ class Orthogonal(Transform):
     directions, R the gradient's rank per step (at most its hard outer-product terms). Damping normalises G by
     ||G||_F + eps; vectors run Adam.
     ``rank``: R. "full" (default): R >= every fan; "one": R = 1 (O(1) examples a step; the Tensor Programs limit); a
-    Mono: R grows like it; "auto": R = the parameter's ``uses`` (`ParamGeometry.uses`), "one" if fixed
-    (`resolved`). A fixed momentum's history lifts a bounded multiple of R (k* lags, independent of step and width);
-    slow memory, whose k* grows with the horizon, is rejected for every R but "full".
+    Mono: R grows like it; "auto": read off the graph (`read_rank`: "full", "one" or r itself, an `ExactRank`). Its
+    momentum history lifts R by the lag count (`LAG_LIFT`: the lags its quintic lifts).
     ``branch``: "polar" (default, `orthogonal_saturated_branch`): unit singular values, entries
     sqrt(r / (fan_in fan_out)); "linear" (`ORTHOGONAL_LINEAR_BRANCH`): a^K G / ||G||_F, entries 1/sqrt(fan_in fan_out),
     on a diffuse input law only. A fixed counted rank is polar (a given fixed R refuses "linear")."""
@@ -1310,6 +1684,7 @@ class Orthogonal(Transform):
     keeps_row_space = True      # U V^T: the polar factor of M has M's row space (the damping only scales M)
     one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
     step_form = StepForm.MUON
+    row_blocks = RowBlocks.SPANNED      # p(M M^T) M = M p(M^T M); ||M||_F + eps is D's
 
     def __post_init__(self):
         try:
@@ -1326,13 +1701,9 @@ class Orthogonal(Transform):
         except ValueError:
             raise ValueError(f"transform {self.name}: unknown momentum form {self.form!r}") from None
         object.__setattr__(self, "rank", _checked_rank("Orthogonal", self.rank))
-        if self.rank != "full" and self.memory_class is MemoryClass.SLOW:
-            raise ValueError(f"Orthogonal rank {self.rank!r} with slow memory: R counts one step's directions, and the "
-                             "momentum history lifts ~1 / (1 - momentum) steps of them, a count that grows with the "
-                             "horizon")
         if self.branch not in ("polar", "linear"):
             raise ValueError(f"Orthogonal branch {self.branch!r}: 'polar' or 'linear'")
-        if self.cap == ONE and self.branch == "linear":
+        if self.rank == "one" and self.branch == "linear":
             raise ValueError("Orthogonal: a fixed rank keeps its normalised singular values Theta(1), so only the "
                              "polar branch applies")
 
@@ -1360,7 +1731,7 @@ class Orthogonal(Transform):
         return (cls(),)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
-        rank = self.rank if self.rank != "auto" else _rank_from_uses(geometry, "one")
+        rank = self._read_rank(geometry)
         # a fixed counted rank keeps its normalised singular values Theta(1): polar
         fixed = counted_rank(_rank_cap(rank), geometry.read_fan_in, geometry.fan_out) == ONE
         return dataclasses.replace(self, rank=rank, branch="polar" if fixed else self.branch)
@@ -1407,6 +1778,12 @@ class Orthogonal(Transform):
     def filtered(self, g, state, betas):
         return self.form.step(g, state, self._mu(betas))
 
+    def lag_response(self, t, uses):
+        """The executed quintic of lag k's normalised singular value h_k / (||h|| sqrt(uses)) (eps << ||M||_F)."""
+        from .newton_schulz import newton_schulz_polynomial
+        h = self.form.filter(self.momentum)(np.arange(t))
+        return newton_schulz_polynomial(h / (np.linalg.norm(h) * math.sqrt(uses)))
+
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL
         return ORTHOGONAL
@@ -1448,6 +1825,8 @@ class Orthogonal(Transform):
         d) leave it to sizes the engine does not read: False. The linear branch's singular values are a^K r^-1/2: False."""
         resolved, fo = self.resolved(geometry), geometry.fan_out
         cap = resolved.cap
+        if isinstance(cap, ExactRank):          # a read rank holds up to its crossovers, not at every size
+            return False
         return (resolved.branch == "polar" and fo.strictly_below(geometry.read_fan_in)
                 and (cap is None or fo.strictly_below(cap)))
 
@@ -1498,12 +1877,12 @@ class Kronecker(Transform):
     (eigenvalue units). e_left = e_right = 1/4 is the original Shampoo (~ orthogonalisation).
     ``block=(b_in, b_out)``: blocked Shampoo; each block has its own eigenvalue g^2 b_in b_out, and the
     blocks' contributions to an output add coherently (Qiu et al. B.5), so the action stays aligned.
-    ``rank``: R as `Orthogonal`'s, but "auto" reads a fixed use count as "full" (`FULL_RANK_GRADIENT`), not "one".
-    Vectors run Adam. Executed unblocked: EMA statistics, inverse roots every ``every`` steps."""
+    ``rank``: R as `Orthogonal`'s. Vectors run Adam. Executed unblocked: EMA statistics, inverse roots every
+    ``every`` steps."""
     e_left: float = 0.25
     e_right: float = 0.25
     block: tuple[Mono, Mono] | None = None
-    rank: str | Mono = "auto"
+    rank: str | Mono = "full"
     every: int = 10          # executed: steps between inverse roots
     memory_class: MemoryClass = MemoryClass.SLOW
     bias_corrected = True
@@ -1519,7 +1898,7 @@ class Kronecker(Transform):
         except ValueError:
             raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
         object.__setattr__(self, "memory_class", memory)
-        object.__setattr__(self, "rank", _checked_rank("Kronecker", self.rank))
+        object.__setattr__(self, "rank", _checked_rank("Kronecker", self.rank, self.block))
 
     @property
     def output_homogeneity(self):
@@ -1543,6 +1922,14 @@ class Kronecker(Transform):
         return self.block is None
 
     @property
+    def row_blocks(self):
+        # (L + eps)^-e_l G (R + eps)^-e_r = G (R + eps)^-(e_l + e_r): a bracket's upper end (a block's own step) only
+        # for an operator-monotone x^(e_l + e_r), e_l + e_r <= 1/2. Blocked: a block of rows may straddle two slices,
+        # and straddling blocks are negligible only for growing slices, which one declaration cannot see
+        powers = Fraction(str(self.e_left)) + Fraction(str(self.e_right))
+        return RowBlocks.SPANNED if self.block is None and powers <= Fraction(1, 2) else None
+
+    @property
     def one_use_direction(self):
         # (lambda + eps)^-(e_left + e_right) G; a block's own lambda scales each block differently
         return OneUseDirection.GRADIENT if self.block is None else None
@@ -1552,7 +1939,7 @@ class Kronecker(Transform):
         return (cls(),)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
-        return self if self.rank != "auto" else dataclasses.replace(self, rank=_rank_from_uses(geometry, "full"))
+        return dataclasses.replace(self, rank=self._read_rank(geometry))
 
     @property
     def cap(self) -> Mono | None:
@@ -1560,7 +1947,7 @@ class Kronecker(Transform):
 
     @property
     def structure(self):
-        return Structure.ALIGNED if self.rank == "one" else Structure.FLAT
+        return Structure.ALIGNED if self.cap == ONE else Structure.FLAT
 
     def _lam(self, g, fi, fo):
         """Eigenvalue of L and R: the squared singular value (claims.GRAM_EIGENVALUE); a rank-one block's
@@ -1667,13 +2054,14 @@ class Rotated(Transform):
     ``spread`` is the exponent over scaling axes (asymptotic); a participation ratio measured over a narrow range of
     widths is a local slope, which for decays a >~ 0.7 is well above it (a = 1: ~0.33 over 128-512, asymptote 0;
     `gradient_spectrum.participation` gives the finite-width value).
-    ``rank``: two-sided as `Kronecker`'s (spread / decay only at "one"); one-sided "one" only ("auto": a growing use
-    count is refused).
-    Vectors run Adam. Executed two-sided and unblocked."""
+    ``rank``: two-sided as `Kronecker`'s (spread / decay only at "one"); one-sided "one" only (given, or read by
+    "auto": another reading is refused).
+    Vectors run Adam. Executed two-sided and unblocked. No `lag_response`: its second moment stays in the coordinates
+    it was accumulated in, which a basis refresh reorders, so past step one an older lag is divided by ~eps."""
     left: bool = True
     right: bool = True
     block: tuple[Mono, Mono] | None = None       # (b_in, b_out): blocked SOAP rotates within blocks
-    rank: str | Mono = "auto"
+    rank: str | Mono = "full"
     spread: Fraction | tuple[Fraction, Fraction] = Fraction(0)
     decay: Fraction | tuple[Fraction, Fraction] | None = None    # covariance spectrum decay a: spread from it
     every: int = 10          # executed: steps between eigenbasis refreshes
@@ -1692,11 +2080,12 @@ class Rotated(Transform):
             raise ValueError(f"Rotated: give the spread ({self.spread}) or the spectral decay ({self.decay}), not both")
         if not all(0 <= s <= 1 for s in self._spreads):
             raise ValueError(f"Rotated spread {self.spread}: each side's spread is in [0, 1]")
-        object.__setattr__(self, "rank", _checked_rank("Rotated", self.rank))
-        if self._flat and (self.decay is not None or self.spread != 0):
+        object.__setattr__(self, "rank", _checked_rank("Rotated", self.rank, self.block))
+        if self.rank != "auto" and self._flat and (self.decay is not None or self.spread != 0):
             raise ValueError(f"Rotated rank {self.rank!r}: two-sided SOAP reads a spread or decay only at rank 'one'")
         if not (self.left and self.right) and self.rank not in ("one", "auto"):
-            raise ValueError(f"Rotated rank {self.rank}: one-sided SOAP has only the rank-one model")
+            raise ValueError(f"Rotated rank {self.rank!r}: one-sided SOAP has only the rank-one model (rank 'one', or "
+                             "'auto' read off the graph)")
 
     @property
     def spectral(self):
@@ -1716,12 +2105,9 @@ class Rotated(Transform):
         return (RANK_ONE_GRADIENT, *derived, *own)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
-        if self.rank != "auto":
-            return self
-        rank = _rank_from_uses(geometry, "full" if self.left and self.right else "one")
+        rank = self._read_rank(geometry)
         if not (self.left and self.right) and rank != "one":
-            raise ValueError(f"Rotated rank 'auto' read a growing use count R = {rank}: one-sided SOAP has only the "
-                             "rank-one model")
+            raise ValueError(f"Rotated rank 'auto' read {rank!r}: one-sided SOAP has only the rank-one model")
         return dataclasses.replace(self, rank=rank)
 
     @property
@@ -1731,7 +2117,7 @@ class Rotated(Transform):
     @property
     def _flat(self) -> bool:
         """Two-sided at a rank other than one: Adam on the flat singular values, U V^T."""
-        return self.left and self.right and self.rank != "one"
+        return self.left and self.right and self.cap != ONE
 
     @property
     def executable(self):
@@ -1856,11 +2242,12 @@ class Rotated(Transform):
 
 @dataclass(frozen=True)
 class Grafted(Transform):
-    """Q1#Q2: the direction of Q2 with the Frobenius norm of Q1 (e.g. Adam#Shampoo). For updates of low
-    stable rank Frobenius and spectral norms agree, so the step has Q1's scale (Qiu et al. B.4): entries
-    and lr as Q1. Vectors follow Q1 (the norm's transform). If both components use damping, execution requires
-    their exponents to agree because an optimizer group supplies only one damping scalar. Its rows are the direction's,
-    so its capture is the direction's (the norm's shape is not executed); the lr from the norm rests on it."""
+    """Q1#Q2: the direction of Q2 with the Frobenius norm of Q1 (e.g. Adam#Shampoo): entries as Q1 (claim
+    `graft_norm`), action on inputs as Q2's (its structure and rank cap: a positive multiple of Q2(G)), so the lr
+    holds at any stable rank the cap reads, not only Qiu et al.'s Θ(1) one (B.4). Vectors follow Q1 (the norm's
+    transform). If both components use damping, execution requires their exponents to agree because an optimizer
+    group supplies only one damping scalar. Its rows are the direction's, so its capture is the direction's (the
+    norm's shape is not executed); the lr from the norm rests on it."""
     norm: Transform
     direction: Transform
 
@@ -1953,6 +2340,10 @@ class Grafted(Transform):
         return self.direction.cap
 
     @property
+    def unresolved_rank(self):
+        return self.norm.unresolved_rank or self.direction.unresolved_rank
+
+    @property
     def input_law(self):
         laws = {self.norm.input_law, self.direction.input_law} - {None}
         if len(laws) > 1:
@@ -1964,6 +2355,11 @@ class Grafted(Transform):
 
     def resolved(self, geometry):
         return Grafted(self.norm.resolved(geometry), self.direction.resolved(geometry))
+
+    def lifted_by(self, geometry):
+        """Itself (no per-lag response: the norm part sets the step's Frobenius norm) where a part reads (both read the
+        one shared reading)."""
+        return self if any(part.rank_reading(geometry) is not None for part in (self.direction, self.norm)) else None
 
     def entry(self, g, fi, fo):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))
@@ -2033,7 +2429,7 @@ def executed_transforms() -> tuple[Transform, ...]:
 def with_settings(transform: Transform, **settings) -> Transform:
     """``transform`` with those of ``settings`` that are its fields (and not None) replaced, e.g. Muon's momentum or
     Shampoo's exponents passed to an optimizer by keyword; the settings also reach the transforms it wraps (fields
-    holding a transform, e.g. `UnitRMS`'s inner one)."""
+    holding a transform, e.g. `UnitRMS`'s inner one). A no-op on a transform with none of the named fields."""
     fields = dataclasses.fields(transform)
     changed = {k: v for k, v in settings.items() if k in {f.name for f in fields} and v is not None}
     for f in fields:
@@ -2098,14 +2494,34 @@ class Chain(Optimizer):
         self.name = name or transform.name
         self.memory_clocks = memory_clocks
         self.gradient_coupled_l2 = gradient_coupled_l2
-        self.update_structure = transform.structure
-        probe = Mono.of(gradient=1)
-        self.normalises_gradient = transform.entry(probe, ONE, ONE).get("gradient") == 0
+
+    @property
+    def normalises_gradient(self) -> bool:
+        """Whether its matrix step's size does not scale with the gradient."""
+        return self.transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient") == 0
 
     def _for(self, param, geometry: ParamGeometry) -> Transform:
         """The transform for matrices, its vector rule for vectors, with the settings the parameter's geometry
         decides (`Transform.resolved`: a derived Muon rank)."""
-        return (self.transform if param.is_matrix else self.vectors).resolved(geometry)
+        try:
+            return self._unresolved(param).resolved(geometry)
+        except ValueError as error:
+            raise ValueError(f"parameter {param.name}: {error}") from error
+
+    def _unresolved(self, param) -> Transform:
+        return self.transform if param.is_matrix else self.vectors
+
+    def with_settings(self, **settings) -> Chain:
+        out = copy.copy(self)
+        out.transform = with_settings(self.transform, **settings)
+        out.vectors = out.transform.vectors()
+        return out
+
+    def rank_reading(self, param, geometry: ParamGeometry) -> RankReading | None:
+        try:
+            return self._unresolved(param).rank_reading(geometry)
+        except ValueError as error:
+            raise ValueError(f"parameter {param.name}: {error}") from error
 
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:
         return self._for(param, geometry)
@@ -2165,7 +2581,7 @@ class Chain(Optimizer):
         return scale if isinstance(scale, Undetermined) else lr - scale
 
     def eps(self, r, alpha):
-        return self._for(r.param, r.geometry).eps(*self._stored(r, alpha))
+        return self._for(r.param, r.geometry).eps(*self._stored(r, alpha, r.eps_gradient))
 
     def weight_decay(self, r, lr, radius: str = "update"):
         """A weight-relative step shrinks with its weight, so no radius holds at the step's own scale: it takes the
@@ -2377,6 +2793,12 @@ class Assignment(Optimizer):
                 return optimizer, manifold
         raise ValueError(f"assignment {self.name!r} has no rule for {param.name} ({geometry})")
 
+    def with_settings(self, **settings) -> Assignment:
+        out = copy.copy(self)
+        out.rules = [(applies, optimizer.with_settings(**settings), manifold)
+                     for applies, optimizer, manifold in self.rules]
+        return out
+
     def transform_for(self, param, geometry):
         return self._update(param, geometry)[0].transform_for(param, geometry)
 
@@ -2396,6 +2818,9 @@ class Assignment(Optimizer):
 
     def rank_for(self, param, geometry):
         return self._update(param, geometry)[0].rank_for(param, geometry)
+
+    def rank_reading(self, param, geometry):
+        return self._update(param, geometry)[0].rank_reading(param, geometry)
 
     def lr(self, r, alpha):
         optimizer, manifold = self._update(r.param, r.geometry)

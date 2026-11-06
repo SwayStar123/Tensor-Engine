@@ -31,8 +31,8 @@ from ..rulelang import (DX, G, K, NOTHING, X, Absent, Attr, Cat, Change, Deviati
                         Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, Under, Var, aligned_gain, claim, common_part,
                         present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
-from .base import (ALL, SCALE, Dependence, OwnGains, Primitive, Sums, backward_sum, derived_factor, gradient_formed,
-                   passes, product_sum, rescaled)
+from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum,
+                   derived_factor, gradient_formed, passes, product_sum, rescaled)
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -129,6 +129,10 @@ class Mix(Primitive):
 
     sums = Sums.DECLARED
 
+    def position_map(self, op):
+        # with `keys`, the values at the key positions are read, not just this position's
+        return POSITION_WISE if op.attrs.get("keys") is None else PositionMap()
+
     def sum_rule(self, op, d):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them
         coherent); backward, the weights' sum_r g_r x_r over the values' other coordinates (and the keys) and the
@@ -183,6 +187,12 @@ class Mix(Primitive):
         identical = {d.name for d in op.attrs["over"]} <= set(copies[1])
         null = identical and (fixes_sums(op, 0, AXIS) or (SCALE in out and not op.attrs.get("targets")))
         return [ALL if null else passes(out), passes(out)]
+
+    def unattained_inputs(self, op, claim, graph):
+        """None for claims.COEFFICIENT_GRADIENT: for values that are not copies, the weights' gradient's mean term is
+        the aligned (LLN) training reading that `COEFFICIENT_GRADIENT_INDEPENDENCE` states (independent terms at init),
+        a stated assumption, not an unattained bound."""
+        return frozenset() if claim.name == COEFFICIENT_GRADIENT.name else super().unattained_inputs(op, claim, graph)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
@@ -395,10 +405,11 @@ class Mix(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import ConformanceCase
-        return ConformanceCase(graph=_conformance_graph, axes=("width",), optimizers=("adam", "muon"),
+        from ..validate import SMALL_SIZES, ConformanceCase
+        return ConformanceCase(graph=_conformance_graph, allowance=SMALL_SIZES, axes=("width",),
+                               optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "m": 32}), ("ratios", (1, 2, 4, 8)),
-                                       ("batch", 2), ("seq", 4), ("seeds", 3), ("gradient_scale", "init")))
+                                       ("batch", 2), ("seq", 4), ("seeds", 8), ("gradient_scale", "init")))
 
 
 def _conformance_graph() -> Graph:

@@ -22,7 +22,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, derive, parameterize, trace
+from tensor_engine import ADAM, derive_for, parameterize, trace
 from tensor_engine.model_zoo.hdit import HDiT
 
 LAYOUTS = {"x": "BCHW", "c_noise": "BF"}
@@ -125,7 +125,7 @@ def run(builder, rules_of, scale, seed, steps, record):
 
 def rules_for(builder, axes):
     traced = trace(builder, example, None, LAYOUTS, axes=axes, check=False)   # check=False: see tests/test_hdit.py
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     assert not derivation.issues, derivation.issues
     return traced, parameterize(derivation, ADAM)
 

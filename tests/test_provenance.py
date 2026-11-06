@@ -9,7 +9,7 @@ from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, 
 from tensor_engine.assumptions import BroadcastMean, GradientScale
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
-from tensor_engine.solve import BROADCAST_MEAN_PREFIX, _evaluate
+from tensor_engine.solve import BROADCAST_MEAN_PREFIX, evaluate_resolved
 from tensor_engine.onset import (invariances, linearized_log_growth_factor, linearized_logarithmic_onset, onset,
                                  orders)
 from tensor_engine.provenance import (change_coherence, coherence_disagreements, first_steps, init_coherence,
@@ -115,7 +115,7 @@ def test_init_reading_of_a_resolved_training_derivation_matches_init_grads():
     graph.loss(output)
     name = output.producer.param.name
     training = derive_for(graph, ADAM)
-    reread = _evaluate(graph, training.scales, replace(training.assumptions, gradient_scale=GradientScale.INIT),
+    reread = evaluate_resolved(graph, training.scales, replace(training.assumptions, gradient_scale=GradientScale.INIT),
                        training.evaluated_factors)
     direct = derive_for(graph, ADAM, Assumptions(gradient_scale=GradientScale.INIT))
     assert reread.params[name].grad == direct.params[name].grad == Mono.of(width="1/2")

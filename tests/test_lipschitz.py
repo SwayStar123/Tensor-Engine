@@ -63,6 +63,17 @@ def test_deep_bounds_evaluate_without_recursion():
     assert math.isfinite(x.evaluate({"x": 1.0, "y": 1e-6}))
 
 
+def test_memoised_symbols_equal_a_walk_of_the_dag_at_every_node_in_any_query_order():
+    x = L.symbol("x")
+    nodes = [x]
+    for i in range(300):                                      # a deep DAG sharing its nodes
+        nodes.append(nodes[-1] * 1.5 + L.symbol(f"s{i % 7}") + nodes[i // 2])
+    walked = {id(n): {m.name for m in L.postorder(n) if m.kind == "symbol"} for n in nodes}
+    for n in nodes[::-1][::3] + nodes:
+        assert n.symbols() == walked[id(n)]
+    assert nodes[-1].symbols() == {"x", *(f"s{i}" for i in range(7))}
+
+
 @pytest.mark.parametrize("source", L.NORMS)
 @pytest.mark.parametrize("target", L.NORMS)
 def test_conversions_hold_and_are_attained(source, target):

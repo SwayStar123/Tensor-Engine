@@ -8,10 +8,11 @@ import torch
 from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Structure, UnitInit,
                            Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
+from tensor_engine.solve import evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence,
                                        GradientScale)
-from tensor_engine.calculus import Chain, Elementwise, POST_FILTER_NORMALISATION_MEMORY
+from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
 from tensor_engine.roles import ParamRole
@@ -99,6 +100,32 @@ def test_derivation_notes_reject_malformed_json(key, malformed):
     data[key] = malformed
     with pytest.raises(ValueError, match=f"{key}: expected a list of nonempty strings"):
         load_rules(data)
+
+
+def test_unsound_quantities_reach_the_export_and_load_back():
+    from tests.test_violations import outgrown_stream
+    graph, scales = outgrown_stream()
+    derivation = evaluate(graph, scales)
+    rules = parameterize(derivation, ADAM)
+    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"depth": 4, "width": 32})))
+    stream = next(entry for entry in data["unsound"] if (entry["quantity"], entry["name"]) == ("forward", "stream"))
+    (violation,) = stream["violations"]
+    assert (violation["tensor"], violation["quantity"]) == ("res1", "forward")
+    assert violation["excess"] == {"kind": "mono", "exponents": {"depth": "1/2"}}
+    assert load_rules(data).unsound == derivation.unsound
+
+
+def test_crossovers_reach_the_export_and_load_back():
+    from tests.test_crossovers import head
+    derivation = derive_for(head(), ADAM)
+    rules = parameterize(derivation, ADAM)
+    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
+    head_delta = next(e for e in data["crossovers"] if (e["quantity"], e["name"]) == ("delta", "head"))
+    split = next(c for c in head_delta["crossovers"] if c["claim"] == "propagation_split")
+    assert (split["leading"], split["dropped"], split["unit"]) == ("1", "1/2", ["share"])
+    assert split["crossover"] == pytest.approx(50 / 64)
+    assert [a["name"] for a in split["under"]] == ["canonical built part"]
+    assert load_rules(data).crossovers == derivation.crossovers
 
 
 def test_derivation_diagnostics_reach_the_export():
@@ -278,7 +305,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 14
+    assert data["schema_version"] == 17
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -514,6 +541,20 @@ def test_depth_read_structure_override_provenance():
                         base_sizes={"width": 32, "depth": 4}, include_provenance=True)
     assert data["parameters"]["read"]["entries"]["lr"]["depends_on"] == ["assumption:structures"]
     assert data["parameters"]["read"]["entries"]["weight_decay"]["depends_on"] == ["assumption:structures"]
+
+
+def test_a_derive_for_derivation_ablates_each_parameters_structure_not_the_unread_fallback():
+    """`derive_for` gives every parameter its structure: the fallback is unread, so it is not ablated, and each
+    parameter's ablations are the other structures (no removal, which would read the fallback)."""
+    graph = _hand_graph()
+    derivation = derive_for(graph, MUON)
+    structures = dict(derivation.assumptions.structures)
+    assert set(structures) == set(graph.params)
+    labels = [label for label, _ in _ablations(derivation)]
+    assert not [label for label in labels if label.startswith("assumption:update_alignment:")]
+    for name, structure in structures.items():
+        assert {label for label in labels if label.startswith(f"assumption:structures:{name}:")} == {
+            f"assumption:structures:{name}:{s}" for s in (*Structure, *BETAS) if s != structure}
 
 
 @pytest.mark.parametrize("cap", [(), (("hidden", Mono()),), (("hidden", Mono.of(width=1)),)])

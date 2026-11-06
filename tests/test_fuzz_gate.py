@@ -15,6 +15,10 @@ from scipy.stats import binomtest
 
 from experiments.fuzz import gate, mutants
 from experiments.fuzz.gate import CALIBRATED, SlopeStat
+from tensor_engine import validate
+from tensor_engine.bounds import LOWER, UPPER
+from tensor_engine.calculus import ADAM
+from tensor_engine.model_zoo.models import mlp
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -31,7 +35,7 @@ def synthetic(rng, profile, sd, seeds=SEEDS, ratios=RATIOS) -> SlopeStat:
     ratio) plus N(0, sd) at each ratio."""
     logs = np.asarray(profile, dtype=float) + sd * rng.standard_normal((seeds, len(ratios)))
     x = tuple(np.log(np.array(ratios, dtype=float)))
-    return SlopeStat("forward", "x", 1, tuple(ratios), x, (0.0,) * len(ratios), tuple(map(tuple, logs)), axis="width")
+    return SlopeStat("forward", "x", 1, tuple(ratios), x, 0.0, tuple(map(tuple, np.exp(logs))), axis="width")
 
 
 def slope(offset, ratios=RATIOS):
@@ -50,6 +54,30 @@ def test_the_estimate_is_the_slope_of_a_power_law_and_ignores_its_constant():
     for ratios in (RATIOS, (2, 8, 32), (1, 4, 16, 64)):
         s = synthetic(rng, 3.0 + slope(0.37, ratios), 0.0, ratios=ratios)
         assert s.estimates() == pytest.approx(np.full(SEEDS, 0.37))
+
+
+def test_the_statistic_is_validate_s_own_at_the_same_seeds():
+    """`gate.slopes` on a measured graph: each quantity's engine slope, bound side and seed-mean slope are those of
+    `validate.conformance` at the same seeds and step (its mean per-seed slope, `Check.measured`)."""
+    base = {"in": 16, "hidden": 32, "out": 16}
+    stats = gate.slopes(mlp, ADAM, "width", ratios=RATIOS, looks=(3,), steps=(1,), base=base, batch=2, seq=2)
+    checks = {(c.quantity, c.name): c for c in validate.conformance(mlp(), ADAM, "width", RATIOS, base, seeds=3,
+                                                                     batch=2, seq=2)}
+    compared = [s for s in stats if s.reason is None]
+    assert {(s.quantity, s.name) for s in compared} == set(checks)
+    for s in compared:
+        c = checks[s.quantity, s.name]
+        assert (s.engine, s.side) == (c.engine, c.side) and s.measured == pytest.approx(c.measured, abs=1e-12), (s, c)
+
+
+def test_a_bound_is_judged_on_its_closed_side_only():
+    rng = np.random.default_rng(8)
+    below, above = synthetic(rng, slope(-1), 0.02), synthetic(rng, slope(1), 0.02)
+    upper = [dataclasses.replace(s, side=UPPER) for s in (below, above)]
+    lower = [dataclasses.replace(s, side=LOWER) for s in (below, above)]
+    assert [v.verdict for v in CALIBRATED.judge([below, above])] == ["mismatch", "mismatch"]
+    assert [v.verdict for v in CALIBRATED.judge(upper)] == ["agree", "mismatch"]
+    assert [v.verdict for v in CALIBRATED.judge(lower)] == ["mismatch", "agree"]
 
 
 def test_pure_seed_noise_fires_at_most_at_the_stated_level_over_every_look():
@@ -85,7 +113,7 @@ def test_a_finite_size_bias_leaves_the_slope_of_its_profile():
     rng = np.random.default_rng(3)
     for power in (1, 0.5):
         bias = 0.5 * np.array(RATIOS, dtype=float) ** -power
-        expected = float(gate._coefficients(np.log(np.array(RATIOS, dtype=float))) @ bias)
+        expected = float(np.polyfit(np.log(np.array(RATIOS, dtype=float)), bias, 1)[0])
         (v,) = CALIBRATED.judge([synthetic(rng, bias, 0.02)])
         assert abs(v.deviation - expected) <= v.half_width and v.verdict == "agree", (v, expected)
 
@@ -100,7 +128,7 @@ def test_a_quantity_resolved_at_the_first_look_keeps_its_verdict_and_stops_the_r
     assert [(v.verdict, v.seeds) for v in verdicts[:2]] == [("agree", gate.LOOKS[0]), ("mismatch", gate.LOOKS[0])]
     assert verdicts[2].verdict == "unresolved" and verdicts[2].seeds == gate.LOOKS[-1]
     assert not CALIBRATED.pending(clear)
-    first = [dataclasses.replace(edge, logs=edge.logs[:gate.LOOKS[0]])]
+    first = [dataclasses.replace(edge, values=edge.values[:gate.LOOKS[0]])]
     assert CALIBRATED.pending(first) and not CALIBRATED.pending([edge])
 
 
@@ -116,11 +144,11 @@ def test_the_excess_is_the_least_band_at_which_the_sequential_procedure_does_not
 
 def test_failed_measurements_have_their_own_verdicts_and_fire():
     x = tuple(np.log(RATIOS))
-    unobservable = SlopeStat("forward", "b", 1, RATIOS, x, (), (), "structural zero the engine predicts (onset)",
+    unobservable = SlopeStat("forward", "b", 1, RATIOS, x, None, (), "structural zero the engine predicts (onset)",
                              axis="width")
-    zero = SlopeStat("delta", "h", 1, RATIOS, x, (), (), "unexpected zero RMS [0.0, 1.0, 1.0, 1.0]", "mismatch",
+    zero = SlopeStat("delta", "h", 1, RATIOS, x, None, (), "unexpected zero RMS [0.0, 1.0, 1.0, 1.0]", "mismatch",
                      "width")
-    diverged = SlopeStat("delta", "g", 1, RATIOS, x, (), (), "non-finite or negative RMS [nan, 1.0]", "diverged",
+    diverged = SlopeStat("delta", "g", 1, RATIOS, x, None, (), "non-finite or negative RMS [nan, 1.0]", "diverged",
                          "width")
     verdicts = CALIBRATED.judge([unobservable, zero, diverged])
     assert [(v.verdict, v.reason) for v in verdicts] == [("unobservable", unobservable.reason),

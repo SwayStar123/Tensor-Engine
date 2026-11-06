@@ -85,17 +85,18 @@ class OwnRow:
 
 
 def own_rows(graph: Graph, prov: InitProvenance) -> dict[str, OwnRow]:
-    """Every linear use summing over a growing side whose input carries its weight's own values from an earlier use in
+    """Every linear use summing over a growing side whose input carries its weight's own values from an upstream use in
     the other orientation, by output name."""
     out = {}
-    for i, t in enumerate(graph.ops):
+    for t in graph.ops:
         p = t.param
         if t.kind != Linear.kind or p is None or not grows(summed_side(t)):
             continue
         key = p.name + OWN
         if key not in prov.parity[t.inputs[0].name]:
             continue
-        sources = [o for o in graph.ops[:i] if o.param is p and o.attrs.get("transpose") != t.attrs.get("transpose")]
+        sources = [o for o in Graph.upstream_ops(t.inputs)
+                   if o.param is p and o.attrs.get("transpose") != t.attrs.get("transpose")]
         if sources:                     # a use in the same orientation meets no own row (E[W_ij W_ji] = 0)
             out[t.output.name] = OwnRow(t, sources[0] if len(sources) == 1 else None, _missing(t, sources, key, prov))
     return out
@@ -108,7 +109,7 @@ def _missing(t: Op, sources: list[Op], key: str, prov: InitProvenance) -> str | 
     if p.pretrained or p.group_dims or any(o.attrs.get("kernel") is not None for o in (t, *sources)):
         return f"{p.name} is pretrained, convolutional or grouped (its rows are not i.i.d. vectors)"
     if len(sources) > 1:
-        return f"{p.name} has {len(sources)} earlier uses in the other orientation, not one"
+        return f"{p.name} has {len(sources)} upstream uses in the other orientation, not one"
     (s,) = sources
     seen, todo = set(), [t.inputs[0]]
     while todo:

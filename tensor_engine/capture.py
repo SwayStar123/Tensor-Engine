@@ -1,11 +1,12 @@
 """Per-parameter Muon input-capture certificates derived from graph structure; see adam_clock_rule.md for the four obligations."""
 from __future__ import annotations
 
+import math
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .assumptions import Choice, Stated
+from .assumptions import Choice, ExactRank, Stated
 from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE
 from .errors import DerivationError
 from .exponents import ONE, Mono
@@ -152,9 +153,23 @@ DIFFUSE_LAW = Stated(
     "The input law is jointly sign-symmetric (x and -x are equally likely), its mean is an O(1/n) energy share, "
     "||C_c||_op <= c+ tr C / n, and sample energies obey ||x||^2 >= a E||x||^2 almost surely for a > 0 "
     "independent of width.")
+def _row_space_share(op, size, uses: int, degrees) -> float:
+    """`ROW_SPACE_SHARE`'s factor at most: (r / s)^1/2, r = min(R, fan_in, fan_out), s = min(R, fan_in), the rank cap R
+    at most the uses per step."""
+    from .primitives.linear import fan_dims
+    fan_in, fan_out = (math.prod(size(d) for d in dims) for dims in fan_dims(op))
+    return math.sqrt(min(uses, fan_in, fan_out) / min(uses, fan_in))
+
+
 ROW_SPACE_SHARE = Stated(
     "row-space share",
-    "The update row space contains a width-uniform positive share of the input energy.")
+    "The update row space contains a width-uniform positive share of the input energy. A flat update has rank "
+    "r = min(R, fan_in, fan_out), R the rank cap (the outer-product terms of the step's gradient: the distinct inputs "
+    "per step), and holds about r / s (or more) of a training input, s the directions the inputs span (at most "
+    "min(R, fan_in)): all of it once r >= s, the asymptote the rules read (claims.FLAT_UPDATE_ACTION's maximum). Since "
+    "s <= min(R, fan_in), r < s means fan_out < s; along an axis growing fan_out from such a base the change rises "
+    "toward the rule by up to sqrt(s / r), which a base tuned there does not see (findings 2026-10-31).",
+    rise=_row_space_share)
 MOMENTUM_LEDGER = Stated(
     "momentum frame ledger",
     "With P_T the projection off step T's input frame, q_s the backward RMS and d_k the per-position input drift "
@@ -240,8 +255,12 @@ def _trained_param_scales(d) -> dict[str, Mono]:
     return {name: scale for name, scale in trained.items() if scale is not None}
 
 
-def _rank(cap: Mono | None, g: ParamGeometry) -> tuple[Mono, Mono] | None:
+def _rank(cap: Mono | ExactRank | None, g: ParamGeometry) -> tuple[Mono, Mono] | None:
+    """(rank, own-input frame) by exponents; None where they are not ordered along every ray, or a read rank exceeds a
+    fan's exponent along an axis (the frame of such a base regime is not derived)."""
     fi, fo = g.read_fan_in, g.fan_out
+    if isinstance(cap, ExactRank):          # below both fans: an outer-product term, its own frame
+        return (cap.r, cap.r) if cap.r.le(fi) and cap.r.le(fo) else None
     own = fi if cap is None or fi.le(cap) else cap if cap.le(fi) else None
     if own is None or not (own.le(fo) or fo.le(own)):
         return None
@@ -397,8 +416,9 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None],
                 Outcome.UNDETERMINED, "a transposed or non-matrix use reads the stored matrix from its other side")
         elif ranks is None:
             own = population = persistence = Obligation(
-                Outcome.UNDETERMINED, "rank, fan-in and fan-out are not ordered along every scaling ray: project the "
-                                      "graph onto one (Graph.along)")
+                Outcome.UNDETERMINED, "rank, fan-in and fan-out are not ordered along every scaling ray (project the "
+                                      "graph onto one, Graph.along), or a read rank exceeds a fan's exponent along "
+                                      "an axis")
         else:
             r, frame = ranks
             flat, kept = transform.structure == Structure.FLAT, transform.keeps_row_space
@@ -406,7 +426,9 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None],
             own = _capture(frame, r, law, null, flat, kept, OWN_FRAME_GAP, single_plain_linear_use)
             population = _capture(g.read_fan_in, r, law, null, flat, kept, DICTIONARY_GAP, single_plain_linear_use)
             # the own inputs span literally only at R >= fan_in: "full" by definition, else a strict exponent order
-            spans = transform.cap is None or g.read_fan_in.strictly_below(transform.cap)
+            # (a read rank here is an outer-product term at most fan_in: it does not span)
+            spans = transform.cap is None or (not isinstance(transform.cap, ExactRank)
+                                              and g.read_fan_in.strictly_below(transform.cap))
             persistence = _persistence(law, drift, spans, transform.momentum_filter(BETAS),
                                        transform.zero_state_term(BETAS))
         if name not in depth:

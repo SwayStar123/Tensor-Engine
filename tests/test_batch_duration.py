@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from fractions import Fraction
+from unittest import mock
 
 import pytest
 import torch
@@ -9,9 +10,9 @@ import torch
 from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, Exposure, Mono,
                            NO_JOINT_DRIFT_DIFFUSION_SCALING, SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
+from tensor_engine import calculus
 from tensor_engine.calculus import (Chain, Elementwise, Grafted, Identity, MemoryClass, MemoryClocks, Momentum,
                                     Orthogonal, TransformRuleData, executed_transforms, transform_rule_data)
-from tensor_engine import calculus
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.linear_filter import Filter
@@ -936,20 +937,20 @@ def test_bias_corrected_flag_matches_execution(transform):
     assert torch.allclose(outputs[0], outputs[1]) == transform.bias_corrected
 
 
-@pytest.fixture(autouse=True)
-def _transform_registry():
-    """`_sgd_filtered` defines Transform subclasses, which register globally: restore the registry after each test."""
-    saved = list(calculus._TRANSFORMS)
-    yield
-    calculus._TRANSFORMS[:] = saved
-
-
 def _sgd_filtered(coefficients):
-    """SGD whose declared first-moment filter is h_0 = a, h_j = c beta1^j, (a, c) = coefficients(beta1)."""
-    class Constructed(Identity):
-        def step_scale_filter(self, betas):
-            return Filter.geometric(*coefficients(betas[0]), betas[0])
+    """SGD whose declared first-moment filter is h_0 = a, h_j = c beta1^j, (a, c) = coefficients(beta1). Defined
+    against a copy of the transform registry: a test's local subclass is not one of the calculus's transforms."""
+    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
+        class Constructed(Identity):
+            def step_scale_filter(self, betas):
+                return Filter.geometric(*coefficients(betas[0]), betas[0])
     return Constructed()
+
+
+def test_a_constructed_filter_leaves_the_transform_registry_as_it_was():
+    before = list(calculus._TRANSFORMS)
+    _sgd_filtered(lambda beta: (1.0, 1 - beta))
+    assert calculus._TRANSFORMS == before
 
 
 @pytest.mark.parametrize("form, lasting", [(Momentum.HEAVY_BALL, True), (Momentum.NESTEROV, True),

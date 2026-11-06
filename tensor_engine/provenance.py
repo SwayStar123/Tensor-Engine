@@ -276,6 +276,11 @@ def zero_at_init(p: Param) -> bool:
     return _zero(p, (_memo.get() or {}).get("init", {}))
 
 
+def memoized_state() -> dict | None:
+    """The enclosing `memoized`'s state (its ``init``: a zero set the rules read without an argument), or None."""
+    return _memo.get()
+
+
 @contextmanager
 def memoized(init: dict):
     """Within it (one derive, the graph unchanged), `init_provenance` and `correlated_operands` run once per graph, for
@@ -580,7 +585,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
 
     found, stated, given, rotated = [], [], [], []
-    for op in graph.ops:
+    for op in graph.canonical_ops():
         dependence = of(op).dependence(op)
         coherent = {i for c in prov.contractions if c.coherent and c.op == op.output.name for i in c.operands}
         averaged = dependence.averaged if dependence.weights is None or dependence.weights in prov.zero else None
@@ -942,7 +947,7 @@ def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
         if ((fan_in - fan_out) * Fraction(1, 2) + share).le(ONE):
             continue
         reasons, reused, unsigned = set(), set(), set()
-        for op in Graph._upstream_ops((x,)):
+        for op in Graph.upstream_ops((x,)):
             if d.delta[op.output.name] is None:
                 continue
             reasons.add(of(op).coherence_sign(op, any(c is not use and op.output in c.inputs for c in matrices)))
@@ -1075,7 +1080,7 @@ def derive_propagation(d) -> Propagation:
     unsettled = [p.use for p in parts if p.change is not None and not p.settled]
     if unsettled:
         axes = sorted({a for s in d.scales.values() for m in (s.sigma, s.mu, s.grown) if m is not None for a in m.axes})
-        along = {axis: {p.use: p for p in built_parts(_along(d, axis))} for axis in axes}
+        along = {axis: {p.use: p for p in built_parts(along_axis(d, axis))} for axis in axes}
         for use in unsettled:
             per_axis = {axis: along[axis].get(use) for axis in axes}
             exact = all(q is None or q.settled and q.share is not None for q in per_axis.values())
@@ -1090,18 +1095,19 @@ def derive_propagation(d) -> Propagation:
 
 @dataclass(frozen=True)
 class _Along:
-    """A derivation's evaluated parameterization along one axis (`Graph.along`): what `built_parts` reads."""
+    """A derivation's evaluated parameterization along one axis, as the axis "t" (`Graph.along`): what `built_parts`
+    and `solve._reach` read."""
     graph: Graph
     assumptions: object
     scales: dict
     evaluated_factors: dict
 
 
-def _along(d, axis: str) -> _Along:
+def along_axis(d, axis: str) -> _Along:
     from . import solve
     from .rules import ParamScales
     rates = {axis: Fraction(1)}
-    graph = d.graph.along(rates)
+    graph = solve.along_graph(d.graph, rates)
     scales = {name: ParamScales(*(None if m is None else along_scale(m, rates) for m in (s.sigma, s.mu, s.grown)))
               for name, s in d.scales.items()}
     return _Along(graph, solve._along_assumptions(d.assumptions, rates, d.graph, graph), scales,

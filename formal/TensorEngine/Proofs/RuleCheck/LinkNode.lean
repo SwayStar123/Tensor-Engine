@@ -38,14 +38,15 @@ end LinLayer
     decomposition with the propagation from claims.LINEAR_INIT_FORWARD and the update / grown actions). The model's
     side conditions (structure, update gains, propagation gain pg ≥ fan_in/2) are computed values. -/
 theorem nodeHyp_linear_real {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : Ctx} {st : String}
-    {rk : Option Exp} {gs : List Exp} {m nn : ℝ → ℕ} (hk : op.kind = "linear") (hf : ctx.factor = some k)
+    {rk : Option RankSetting} {gs : List Exp} {m nn : ℝ → ℕ} (hk : op.kind = "linear") (hf : ctx.factor = some k)
     (hcoh : initCoherent op ctx.assumptions = false) (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs)
     (hpgc : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (hpg : ((fans op).1.smul (1 / 2)).le pg = true) (hr : ∀ a, 0 ≤ r a)
     (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)
-    (hL : L.Claims A r X DX σ μ gr k (fans op).1 pg gs) :
+    (hL : L.Claims A r X DX σ μ gr k (fans op).1 pg gs)
+    (hplain : Plain op) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [CQ Ω nn X DX]
       (CQ Ω m (L.out X) (L.chg X DX)) := by
   obtain ⟨qmu, qG, Gq, Ka, hmu, hG, hGq, hKa, ⟨nmu, nG, nGq⟩, iUA, iUA2, iGA, iPA, hUA, hUA2, hGA⟩ := hL.actions
@@ -56,7 +57,7 @@ theorem nodeHyp_linear_real {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx :
   refine deltaHyp_linear_of_actions hk hst hrank hug hf hpgc m nn L.kf L.W0' L.G L.ΔW X DX qmu qG
     (fun N => L.sd N ^ 2) (fun N => (nn N : ℝ)) Gq hmu hG hL.hs hL.hk2 hP hGq
     ⟨nmu, nG, fun N _ => sq_nonneg _, nGq, fun N _ => Nat.cast_nonneg _⟩ iUA iUA2 iGA iPA Ka (by linarith)
-    hUA hUA2 hGA (fun c N hN => ?_)
+    hUA hUA2 hGA (fun c N hN => ?_) hplain
   have h := propAction_of_claim m nn L.kf L.sd L.W0 (DX c) N (by exact_mod_cast hL.hm N)
     (by exact_mod_cast hL.hnn N) (hL.hW2 N) (hL.hD2 c N) (hL.horth N) (hL.hsd N) (hL.hindD c N)
   have h0 : 0 ≤ L.kf N ^ 2 * L.sd N ^ 2 * (nn N : ℝ) * EQ Ω nn (DX c) N :=

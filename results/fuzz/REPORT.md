@@ -82,7 +82,10 @@ are capped at 120 s per run.
 
 **Estimator.**
 - Per seed, the least-squares log-log slope over ratios 1, 2, 4, 8, 16 minus the engine's slope, paired within the
-  seed. One model and batch are drawn per seed and ratio.
+  seed (`validate.seed_slopes` over `validate.Executed.x`; the engine's slope, bound side and crossovers from
+  `validate._checks`). One model and batch are drawn per seed and ratio.
+- A derived bound (`validate.bounds`) is judged on its closed side only; a quantity measured across a crossover of its
+  exponent is unobservable. The graph is derived at the measurement's counts (`validate.at_measurement`).
 - The seed mean is judged with a Student-t interval.
 - Finite-size bias is handled by the 16× span rather than by a bias model.
 - The estimator was chosen among alternatives (size-weighted, tail, Richardson, fitted 1/n terms) in an unshipped
@@ -98,16 +101,16 @@ are capped at 120 s per run.
 - Fully shared data cut the per-seed slope SD by about 8% (3 runs). It needs a `validate.measure` change; the diff is
   recorded in todo and not adopted here.
 
-**Band 0.20: what it is calibrated on.**
+**Band 0.23: what it is calibrated on.**
 - **Set:** `calibrate()` over all 29 runs of `split()[0]`. This is the predefined split rule's calibration half of the
-  primitives' conformance cases, with documented `expected` deviations removed and no run excluded:
+  primitives' conformance cases, with documented `validate.Deviation`s removed and no run excluded:
   - 11 kinds: pool, depth_stack, feature_softmax, grouped, depth_read, feature_reduce, mix, shortconv, sinkhorn,
     spatial_transform, unfold;
   - the rule sorts kinds by (axes, name) and alternates them.
 - **Seeds:** 0–23. **Statistic:** the sequential `excess`.
-- **Quantile:** the 28th of 29 excesses, i.e. the largest after dropping the single largest run: 0.190
-  (feature_softmax/experts/muon), rounded up to 0.20. With 29 runs this is not a principled 5% level. The slow test
-  re-selects it exactly at head.
+- **Quantile:** the 28th of 29 excesses, i.e. the largest after dropping the single largest run: 0.221
+  (depth_stack/depth/muon: depth-axis grad / param rows at X +0.2 to +0.3), rounded up to 0.23. With 29 runs this is
+  not a principled 5% level. The slow test re-selects it exactly at head.
 - **The run above it:** grouped/width/HyperP at 0.361, finding A1.
 
 **History of the band.**
@@ -117,6 +120,11 @@ are capped at 120 s per run.
 - The master merge's engine changes moved the quantile run from 0.184 to just above 0.19, giving 0.20.
 - The new dropout conformance case then shifted the alternating split (six kinds swapped halves). Re-selection on the
   new 29-run half gives 0.20 again.
+- Train 11 (#113's gate and train 10 merged; the fuzzer ported to them) moved the quantile run to
+  depth_stack/depth/muon at 0.221 (from 0.104), giving 0.23. Cause: #113 narrowed the AttnRes case's documented
+  deviations to the profile rows beyond its 0.3 allowance, so the rows inside it (X +0.2 to +0.3) enter the null; a
+  swap of the deviation lists alone reproduces both values, and every measurement change moves the run by 0
+  (findings 2026-11-06).
 
 **Error rates.**
 - These are on conformance cases. The random-graph rate, 20/41 runs firing, is in the next subsection.
@@ -129,6 +137,9 @@ are capped at 120 s per run.
 | Measure | Result |
 |---|---|
 | Calibration half | 1/29 runs fire (A1) |
+| Held-out half, kinds, current split, band 0.23 (train 11) | 0/11, CP [0, 0.285] |
+| Held-out half, runs, current split, band 0.23 (train 11) | 0/20, CP [0, 0.168] |
+| Held-out resolved fraction, band 0.23 (train 11) | 0.970 (1270 agree, 39 unresolved, 28 unobservable) |
 | Held-out half, kinds (correlated runs merged), current split, band 0.20 | 0/11, CP [0, 0.285] |
 | Held-out half, runs, current split, band 0.20 | 0/20, CP [0, 0.168] |
 | Held-out half, runs, previous split, band 0.20 | 0/22, CP [0, 0.154] |

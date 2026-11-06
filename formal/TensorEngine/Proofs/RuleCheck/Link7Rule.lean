@@ -25,7 +25,7 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
     (`hGA`: Gq kk qG ms dx_c), the init part on each channel's change (`hPA`: kk s2 P ms dx_c); the actions' mean
     squares integrable; the model's side conditions (structure, update gains gs, propagation gain pg) as computed. -/
 theorem deltaHyp_linear_of_actions {op : OpInfo} (hk : op.kind = "linear") {σ : Exp} {mu gr : Option Exp}
-    {ctx : Ctx} {rest : List ChangeQ} {st : String} {rk : Option Exp} {gs : List Exp} {pg k : Exp}
+    {ctx : Ctx} {rest : List ChangeQ} {st : String} {rk : Option RankSetting} {gs : List Exp} {pg k : Exp}
     (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
     (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
@@ -43,13 +43,14 @@ theorem deltaHyp_linear_of_actions {op : OpInfo} (hk : op.kind = "linear") {σ :
     (hGA : ∀ c (N : ℝ), 1 ≤ N →
       EQ Ω m (linRV m nn kf G (DX c)) N ≤ Ka * (Gq N * (kf N ^ 2 * qG N * EQ Ω nn (DX c) N)))
     (hPA : ∀ c (N : ℝ), 1 ≤ N →
-      EQ Ω m (linRV m nn kf W0 (DX c)) N ≤ Ka * (kf N ^ 2 * s2 N * P N * EQ Ω nn (DX c) N)) :
+      EQ Ω m (linRV m nn kf W0 (DX c)) N ≤ Ka * (kf N ^ 2 * s2 N * P N * EQ Ω nn (DX c) N))
+    (hplain : Plain op) :
     DeltaHyp A r op (some ⟨some σ, mu, gr⟩) ctx (CQ Ω nn X DX :: rest)
       (CQ Ω m (linRV m nn kf W0 X) (linearChange m nn kf W0 G ΔW X DX)) := by
   obtain ⟨hbS, hbL, hbP, hbG⟩ := linearChange_bounds m nn kf W0 G ΔW X DX qmu qG s2 P Gq h0 iUA iUA2 iGA iPA Ka hKa
     hUA hUA2 hGA hPA
   obtain ⟨nmu, nG, ns2, nGq, nP⟩ := h0
   exact DeltaHyp.linear hk hst hrank hug hf hpg hmu hG hs2 hkk hP hGq
-    ⟨EQ_nonneg nn X, CQ_nonneg nn X DX, nmu, nG, ns2, fun N _ => sq_nonneg _, nGq, nP⟩ (6 * Ka) hbS hbL hbP hbG
+    ⟨EQ_nonneg nn X, CQ_nonneg nn X DX, nmu, nG, ns2, fun N _ => sq_nonneg _, nGq, nP⟩ (6 * Ka) hbS hbL hbP hbG hplain
 
 end TensorEngine.Rules

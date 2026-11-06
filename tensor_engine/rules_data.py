@@ -7,19 +7,20 @@ from fractions import Fraction
 import math
 import typing
 
-from .assumptions import DESIDERATA, USES_RANK, Assumptions, Beta, Propagation, Stated
+from .assumptions import DESIDERATA, Assumptions, Beta, Propagation, Stated
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
 from .calculus import DecayRadius
-from .parameterize import Gauge, MultiplierFree, Rule, parameterize
+from .parameterization import Gauge, MultiplierFree, Rule, parameterize
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
 from .provenance import averages, memoized
-from .solve import Derivation, derive, resolve_assumptions
+from .crossover import BaseCount, Crossover
+from .solve import Derivation, Violation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 17
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -33,6 +34,8 @@ class LoadedRules:
     derivation_rests_on: tuple[Stated, ...]
     derivation_assumed: tuple[str, ...]
     diagnostics: tuple[str, ...]          # the derivation's violated checks and unmet desiderata
+    unsound: dict[tuple[str, str], tuple[Violation, ...]]    # `Derivation.unsound`
+    crossovers: dict[tuple[str, str], tuple[Crossover, ...]]    # `Derivation.crossovers`
     provenance: dict[str, dict[str, tuple[str, ...]]]
     provenance_computed: bool
     provenance_requires: dict[str, tuple[str, ...]]
@@ -167,12 +170,11 @@ def _ablations(derivation: Derivation):
         if name == "desiderata":
             continue
         value = getattr(assumptions, name)
+        if name == "update_alignment" and set(parameters) <= set(dict(assumptions.structures)):
+            continue        # the fallback no parameter reads (`derive_for` gives each its own)
         if name == "structures":
             selected = dict(value)
             for parameter in parameters:
-                if parameter in selected:
-                    yield f"assumption:structures:{parameter}:remove", replace(
-                        assumptions, structures=tuple(entry for entry in value if entry[0] != parameter))
                 current = selected.get(parameter, assumptions.update_alignment)
                 for alternative in (item for item in _vocabulary("update_alignment") if item != current):
                     yield f"assumption:structures:{parameter}:{alternative}", replace(
@@ -188,10 +190,9 @@ def _ablations(derivation: Derivation):
                 if parameter in selected:
                     yield f"assumption:update_ranks:{parameter}:remove", replace(
                         assumptions, update_ranks=tuple(entry for entry in value if entry[0] != parameter))
-                for cap in (Mono(), USES_RANK):
-                    if selected.get(parameter) != cap:
-                        yield f"assumption:update_ranks:{parameter}:{cap}", replace(
-                            assumptions, update_ranks=_set_entry(value, parameter, cap))
+                if selected.get(parameter) != Mono():
+                    yield f"assumption:update_ranks:{parameter}:{Mono()}", replace(
+                        assumptions, update_ranks=_set_entry(value, parameter, Mono()))
             continue
         elif name == "propagation":
             selected = dict(value.shares)
@@ -231,6 +232,49 @@ def _ablations(derivation: Derivation):
                 assumptions, desiderata=assumptions.desiderata + (desideratum,))
 
 
+def _unsound(derivation: Derivation) -> list[dict]:
+    return [{"quantity": quantity, "name": name,
+             "violations": [{"tensor": v.tensor, "quantity": v.quantity, "issue": v.issue,
+                             "excess": _mono_data(v.excess)} for v in violations]}
+            for (quantity, name), violations in derivation.unsound.items()]
+
+
+def _load_unsound(data) -> dict[tuple[str, str], tuple[Violation, ...]]:
+    return {(entry["quantity"], entry["name"]): tuple(
+        Violation(v["tensor"], v["quantity"], v["issue"], _decode_monomial_expression(v["excess"], "unsound.excess"))
+        for v in entry["violations"]) for entry in data}
+
+
+def _crossover(c: Crossover) -> dict:
+    return {"tensor": c.tensor, "quantity": c.quantity, "axis": c.axis, "claim": c.claim, "kind": c.kind,
+            "leading": str(c.leading), "dropped": str(c.dropped),
+            "base": [{"input": b.input, "what": b.what, "size": _mono_data(b.size), "base": b.base, "bound": b.bound}
+                     for b in c.base],
+            "crossover": c.crossover, "power": c.power, "constant": c.constant, "unit": list(c.unit),
+            "conservative": c.conservative, "under": [_stated(a) for a in c.under], "holds": c.holds,
+            "regime": c.regime}
+
+
+def _crossovers(derivation: Derivation) -> list[dict]:
+    return [{"quantity": quantity, "name": name, "crossovers": [_crossover(c) for c in found]}
+            for (quantity, name), found in derivation.crossovers.items()]
+
+
+def _load_crossover(c) -> Crossover:
+    return Crossover(
+        c["tensor"], c["quantity"], c["axis"], c["claim"], c["kind"], _rational(c["leading"], "crossovers.leading"),
+        _rational(c["dropped"], "crossovers.dropped"),
+        tuple(BaseCount(b["input"], b["what"], _decode_monomial_expression(b["size"], "crossovers.base.size"),
+                        b["base"], b["bound"]) for b in c["base"]),
+        c["crossover"], c["power"], c["constant"], tuple(c["unit"]), c["conservative"],
+        tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"])
+
+
+def _load_crossovers(data) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+    return {(entry["quantity"], entry["name"]): tuple(_load_crossover(c) for c in entry["crossovers"])
+            for entry in data}
+
+
 def _diagnostics(derivation: Derivation) -> list[str]:
     diagnostics = list(derivation.issues)
     diagnostics.extend(f"unmet {family}: {bad}" for family, bad in derivation.unmet().items())
@@ -248,7 +292,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
                 resolved = resolve_assumptions(derivation.graph, assumptions)
             if resolved == derivation.assumptions:
                 continue
-            ablated = derive(derivation.graph, assumptions, independent, init)
+            ablated = derive(derivation.graph, assumptions, independent, init, optimizer)
         except CertificateValidationError:
             raise
         except DerivationError as error:
@@ -340,7 +384,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
             "derivation_rests_on": rests_on, "derivation_assumed": list(derivation.assumed),
-            "diagnostics": _diagnostics(derivation), "numeric_scales": numeric_scales, "parameters": parameters}
+            "diagnostics": _diagnostics(derivation), "unsound": _unsound(derivation),
+            "crossovers": _crossovers(derivation),
+            "numeric_scales": numeric_scales, "parameters": parameters}
 
 
 def _capture(c: Capture) -> dict:
@@ -502,5 +548,6 @@ def load_rules(data: Mapping) -> LoadedRules:
         notes[key] = tuple(raw)
     metadata = data["provenance"]
     requires = {label: tuple(items) for label, items in metadata["requires"].items()}
-    return LoadedRules(result, sizes, assumptions, notes["derivation_assumed"], notes["diagnostics"], provenance,
+    return LoadedRules(result, sizes, assumptions, notes["derivation_assumed"], notes["diagnostics"],
+                       _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,
                        metadata["computed"], requires, numeric_scales)

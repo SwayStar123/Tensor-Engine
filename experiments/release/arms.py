@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import copy
+import math
+from dataclasses import replace
+from fractions import Fraction
 from functools import lru_cache
 
 import torch
@@ -12,7 +15,10 @@ from experiments.models.deepseek import DeepSeekV41, Dims, MoE
 from experiments.models.llama import Llama
 from tensor_engine import (
     ADAM,
+    Assumptions,
+    Chain,
     Envelope,
+    Mono,
     MultiplierFree,
     TrainingScale,
     Undetermined,
@@ -21,7 +27,12 @@ from tensor_engine import (
     parameterize,
     trace,
 )
+from tensor_engine.exponents import ONE
+from tensor_engine.frontend import original_parameter_name
+from tensor_engine.param_geometry import param_geometry
+from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures
+from tensor_engine.solve import _for, evaluate    # _for: the optimizer's update structure, as derive_for reads it
 from tensor_engine.validate import module_conformance
 
 ROLES = ("in", "hidden", "write", "out", "vector", "other")
@@ -52,16 +63,12 @@ def construct(cfg, *, sparse_moe=None, indexer_loss=False):
 def initialize(cfg, model):
     info = {}
     if cfg.arm in {"sp", "mup"}:
-        with torch.random.fork_rng():   # building the probe models must not shift the init draws: muP = SP at base width
-            shapes = _width_scaled_shapes(cfg) if cfg.arm == "mup" else {}
-        ntilde = cfg.width / cfg.mup_base_width
-        # TP5 Table 3: init variance 1/fan_in (hidden), 1/fan_in² (output) against SP's constant std
-        std_factor = {"hidden": ntilde**-0.5, "output": 1 / ntilde}
+        shapes = ordinary_shapes(cfg)
         with torch.no_grad():
             for name, parameter in model.named_parameters():
-                if parameter.ndim < 2:
-                    continue
-                parameter.normal_(0, cfg.sp_init_std * std_factor.get(shapes.get(name), 1))
+                std = ordinary_init_std(cfg, shapes, name, parameter)
+                if std is not None:
+                    parameter.normal_(0, std)
         info["mup_shapes"] = shapes
         return info
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
@@ -79,16 +86,8 @@ def initialize(cfg, model):
 
 def make_groups(cfg, model, info):
     base_lr = 2**cfg.log2_lr
-    if cfg.arm == "sp":
-        return _ordinary_groups(cfg, model, base_lr, {})
-    if cfg.arm == "mup":
-        ntilde = cfg.width / cfg.mup_base_width
-        scales = {
-            name: 1 / ntilde
-            for name, kind in info["mup_shapes"].items()
-            if kind in {"hidden", "output"}
-        }
-        return _ordinary_groups(cfg, model, base_lr, scales)
+    if cfg.arm in {"sp", "mup"}:
+        return _ordinary_groups(cfg, model, base_lr, info["mup_shapes"])
     traced, rules = info["traced"], info["rules"]
     groups = traced.param_groups(
         model,
@@ -99,6 +98,7 @@ def make_groups(cfg, model, info):
         base_weight_decay=cfg.weight_decay,
         base_betas=tuple(cfg.betas),
     )
+    _require_adamw_executes_rules(rules, model, groups)
     roles = engine_roles(traced, rules)
     unknown = set(cfg.role_lr) - set(ROLES)
     if unknown:
@@ -114,20 +114,59 @@ def make_groups(cfg, model, info):
     return groups
 
 
-def build(cfg):
-    model = construct(cfg)
+def _require_adamw_executes_rules(rules, model, groups):
+    """Fail where torch's AdamW would silently drop a rule: an engine transform, sphere or gradient-coupled L2, a
+    parameter without a group (frozen engine rule) or a group missing an AdamW hyperparameter. A norm ball (max_norm)
+    is executed by the module's forward, not the optimizer. Here, not in `param_groups`: descriptor-less groups also
+    seed hand-built EngineOptimizer groups (calculus_transfer)."""
+    not_plain = sorted(name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step)
+    if not_plain:
+        raise ValueError(f"AdamW cannot execute the engine rules of {not_plain} (transform, sphere or coupled L2): "
+                         "use EngineOptimizer")
+    ungrouped = sorted({original_parameter_name(name) for name, p in model.named_parameters() if p.requires_grad}
+                       - {group["name"] for group in groups})
+    if ungrouped:
+        raise ValueError(f"trainable parameters without an engine group would never be updated: {ungrouped}")
+    incomplete = sorted(group["name"] for group in groups
+                        if not {"lr", "betas", "eps", "weight_decay"} <= group.keys())
+    if incomplete:
+        raise ValueError(f"engine groups missing an AdamW hyperparameter (torch would default it): {incomplete}")
+
+
+def build(cfg, *, sparse_moe=None, indexer_loss=False):
+    model = construct(cfg, sparse_moe=sparse_moe, indexer_loss=indexer_loss)
     info = initialize(cfg, model)
     return model, make_groups(cfg, model, info), info
 
 
-def _ordinary_groups(cfg, model, base_lr, lr_scales):
+def ordinary_shapes(cfg):
+    """The μP width class of every parameter (`_width_scaled_shapes`); SP has none."""
+    with torch.random.fork_rng():   # building the probe models must not shift the init draws: muP = SP at base width
+        return _width_scaled_shapes(cfg) if cfg.arm == "mup" else {}
+
+
+def ordinary_init_std(cfg, shapes, name, parameter):
+    """The SP / μP init std of a parameter (None: left as constructed)."""
+    if parameter.ndim < 2:
+        return None
+    ntilde = cfg.width / cfg.mup_base_width
+    # TP5 Table 3: init variance 1/fan_in (hidden), 1/fan_in² (output) against SP's constant std
+    return cfg.sp_init_std * {"hidden": ntilde**-0.5, "output": 1 / ntilde}.get(shapes.get(name), 1)
+
+
+def ordinary_lr_scale(cfg, shapes, name):
+    """The SP / μP lr of a parameter per unit base lr (TP5 Table 3: 1/fan_in for hidden and output)."""
+    return 1 / (cfg.width / cfg.mup_base_width) if shapes.get(name) in {"hidden", "output"} else 1
+
+
+def _ordinary_groups(cfg, model, base_lr, shapes):
     groups = []
     for name, parameter in model.named_parameters():
         groups.append(
             {
                 "params": [parameter],
                 "name": name,
-                "lr": base_lr * lr_scales.get(name, 1),
+                "lr": base_lr * ordinary_lr_scale(cfg, shapes, name),
                 "betas": tuple(cfg.betas),
                 "eps": cfg.eps,
                 "weight_decay": cfg.weight_decay if parameter.ndim >= 2 else 0.0,
@@ -171,17 +210,16 @@ def _width_scaled_shapes(cfg):
 
 
 def _replace_width(cfg, width):
-    from dataclasses import replace
-
     return replace(cfg, width=width)
+
+
+SCALE_FIELDS = {"width": "width", "depth": "depth", "batch": "batch_seqs", "tokens": "tokens", "experts": "experts"}
 
 
 def target_scale(cfg):
     """Absolute target values of every traced scaling axis; batch / tokens bases are the config's reference."""
-    scale = {"width": cfg.width, "depth": cfg.depth, "batch": cfg.batch_seqs, "tokens": cfg.tokens}
-    if "experts" in cfg.trace_axes:
-        scale["experts"] = cfg.experts
-    return scale
+    return {axis: getattr(cfg, field) for axis, field in SCALE_FIELDS.items()
+            if axis != "experts" or "experts" in cfg.trace_axes}
 
 
 def _engine_key(cfg):
@@ -202,11 +240,14 @@ def _engine(cfg):
     return _cached_engine(_engine_key(cfg), cfg.gauge)
 
 
+TRACE_BATCH = 8    # the trace's per-step uses equal coord's run; other stages' base uses are not their run's, read only by coord
+
+
 def _builders(key):
     """The model builder and example input the engine traces; module conformance rebuilds the model with them."""
     arch, dims_items, vocab, seq, head_dim, qk_norm, experts, axes_items, _ = key
     axes = dict(axes_items)
-    example = lambda model: (torch.randint(0, vocab, (2, seq)),)
+    example = lambda model: (torch.randint(0, vocab, (TRACE_BATCH, seq)),)
     if arch == "llama":
         builder = lambda width, depth: Llama(
             width, depth, vocab, seq, head_dim, qk_norm
@@ -222,6 +263,88 @@ def _builders(key):
                 width, depth, experts, vocab=vocab, dims=dims, sparse_moe=False
             )
     return builder, example
+
+
+def predicted(cfg):
+    """(traced, derivation) of ``cfg``'s arm on the engine's trace: the engine's derivation, or `solve.evaluate` of the
+    SP / μP arm's own scales (`ordinary_scales`) under Adam's structure, on a copy of the graph (`Derivation.graph`)
+    zero at init exactly where the arm's init is (the trace reads zeros off the model as constructed)."""
+    traced, derivation, _ = _engine(cfg)
+    if cfg.arm == "engine":
+        return traced, derivation
+    scales = ordinary_scales(cfg, traced, ADAM)
+    graph = copy.deepcopy(traced.graph)
+    for name, scale in scales.items():
+        graph.params[name].zero_init = scale.sigma is None
+    return traced, evaluate(graph, scales, _for(graph, ADAM, Assumptions()))
+
+
+def ordinary_scales(cfg, traced, optimizer):
+    """{graph parameter: ParamScales} of the SP / μP arm: every exponent is the log2 change of the arm's own init std
+    and lr (`ordinary_init_std`, `ordinary_lr_scale`) as one scaling axis of ``cfg`` doubles; a parameter left as
+    constructed must be constant-valued (its value is its scale)."""
+    base = _ordinary_coefficients(cfg)
+    doubled = {axis: _ordinary_coefficients(replace(cfg, **{field: 2 * getattr(cfg, field)}))
+               for axis, field in SCALE_FIELDS.items() if axis in target_scale(cfg)}
+    exponents = {}
+    for name, (std, lr) in base.items():
+        stds = [std, *(at[name][0] for at in doubled.values())]
+        if 0 in stds and any(stds):
+            raise ValueError(f"{name}: init std {stds} (base, then each axis doubled) is zero at some sizes only")
+        sigma = None if std == 0 else Mono.from_dict(
+            {axis: _doubling_exponent(at[name][0] / std, f"{name} init along {axis}") for axis, at in doubled.items()})
+        rate = Mono.from_dict(
+            {axis: _doubling_exponent(at[name][1] / lr, f"{name} lr along {axis}") for axis, at in doubled.items()})
+        found = exponents.setdefault(traced.engine_name(name), (sigma, rate))
+        if found != (sigma, rate):
+            raise ValueError(f"{name}: scales {(sigma, rate)} differ from {found}, read off another parameter of "
+                             f"{traced.engine_name(name)}")
+    graph = traced.graph
+    if set(exponents) != set(graph.params):
+        raise ValueError(f"arm parameters {sorted(set(exponents) - set(graph.params))} are not in the graph, graph "
+                         f"parameters {sorted(set(graph.params) - set(exponents))} not in the arm")
+    geometry = param_geometry(graph)
+    return {name: ParamScales(sigma, rate + _update_entry(optimizer, graph.params[name], geometry[name])
+                              if graph.params[name].trainable else None)
+            for name, (sigma, rate) in exponents.items()}
+
+
+def _ordinary_coefficients(cfg):
+    """{torch name: (init entry scale, lr per unit base lr)} of the SP / μP arm at ``cfg``."""
+    shapes = ordinary_shapes(cfg)
+    with torch.random.fork_rng():
+        model = construct(cfg)
+    coefficients = {}
+    for name, parameter in model.named_parameters():
+        std = ordinary_init_std(cfg, shapes, name, parameter)
+        if std is None:
+            values = parameter.detach().unique()
+            if values.numel() != 1:
+                raise ValueError(f"{name}: left as constructed but not constant-valued: its init law is not readable")
+            std = abs(float(values[0]))
+        coefficients[name] = (std, ordinary_lr_scale(cfg, shapes, name))
+    return coefficients
+
+
+def _doubling_exponent(ratio, what):
+    """The exact exponent e with 2^e = ``ratio``."""
+    exponent = Fraction(math.log2(ratio)).limit_denominator(12) if ratio > 0 else None
+    if exponent is None or not math.isclose(2.0 ** float(exponent), ratio, rel_tol=1e-12):
+        raise ValueError(f"{what}: ratio {ratio} under doubling is not 2 to a small rational power")
+    return exponent
+
+
+def _update_entry(optimizer, param, geometry):
+    """The update entry exponent per unit lr, inverting `Chain.lr` (lr = mu - alpha - entry) with alpha = 1: the arms
+    have no multipliers."""
+    if not isinstance(optimizer, Chain):
+        raise TypeError(f"{optimizer.name}: only a Chain's lr is inverted to an update size")
+    transform = optimizer.transform_for(param, geometry)
+    degree = optimizer.noise_powers(param, geometry)[0]
+    if degree != 0 or transform.weight_relative:
+        raise ValueError(f"{optimizer.name} on {param.name}: the update depends on the gradient (degree {degree}) or "
+                         "the weight, so a fixed lr exponent does not set its size")
+    return transform.entry(ONE, geometry.read_fan_in, param.fan_out)
 
 
 def engine_conformance(cfg, **options):
@@ -242,11 +365,7 @@ def _cached_engine(key, gauge):
     if derivation.issues:
         raise RuntimeError(f"engine derivation issues: {derivation.issues}")
     gauge_object = MultiplierFree() if gauge == "mup" else UnitInit()
-    rules = parameterize(
-        derivation, ADAM, gauge_object,
-        training=TrainingScale.weak_force(*sorted({axis for exposure in parameter_exposures(traced.graph).values()
-                                                   for axis in exposure.scale.axes})),
-    )
+    rules = parameterize(derivation, ADAM, gauge_object, training=engine_training(traced))
     for name, rule in rules.items():
         for coefficient in (
             "lr",
@@ -258,6 +377,12 @@ def _cached_engine(key, gauge):
             if isinstance(getattr(rule, coefficient), Undetermined):
                 raise RuntimeError(f"{name}: {coefficient} is undetermined")
     return traced, derivation, rules
+
+
+def engine_training(traced):
+    """The batch / duration assumptions the engine arm derives its coefficients under."""
+    axes = {axis for exposure in parameter_exposures(traced.graph).values() for axis in exposure.scale.axes}
+    return TrainingScale.weak_force(*sorted(axes))
 
 
 def engine_roles(traced, rules):

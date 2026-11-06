@@ -363,6 +363,15 @@ def test_acting_on_a_present_claim_routes_claim_terms_in_claim_order():
         Acting(gain, (0,), (3,), False)
 
 
+def test_acting_refuses_a_claim_that_declares_counts():
+    """An Acting reads each claim term as a single-term claim, which would drop the claim's crossovers silently."""
+    split = present("PROPAGATION_SPLIT", sigma=Input(1), fan_in=Input(2), fan_out=Input(3), dx=Change(0),
+                    factor=Input(1), share=Input(1))
+    e = Acting(split, init=(0,), grown=(1,), decorrelates=False)
+    with pytest.raises(ValueError, match="claim propagation_split: an Acting reads each term"):
+        run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W, W, W, W], [W], None, _Ctx(rules.Channel.PROP))
+
+
 @pytest.mark.parametrize("init,grown,message", [((1,), (1,), "both init and grown"),
                                                  ((1,), (3,), "components of a Cat of 3"),
                                                  ((-1,), (), "components of a Cat of 3")])
@@ -548,6 +557,17 @@ def test_only_the_copies_the_protocol_carries_are_generated_for_lean():
                           (OnCopies(0, "over"), cond), (FixedSums(0, "over"), cond)):
         with pytest.raises(ValueError, match="the Lean model reads copies along attrs.copy_axis"):
             render_(node)
+
+
+def test_lean_reads_the_update_rank_only_as_the_literal_var():
+    """Lean picks the exact rank by syntax (`Expr.readsRank`), Python by value: a rank through a `Let` / `Ref` or
+    inside another expression fails at generation instead of splitting the two."""
+    gains = lambda rank: UpdateGains(Input(0), Input(0), Str("structure"), Input(0), rank)
+    assert expr(gains(Var("rank"))).endswith('(.var .rank) "whole")')
+    assert expr(gains(NOTHING)).endswith('.none "whole")')
+    for rank in (Let("r", Var("rank"), Ref("r")), Sum(Var("rank"), Input(0)), Ref("r")):
+        with pytest.raises(ValueError, match="only as the literal"):
+            expr(gains(rank))
 
 
 def test_a_fail_argument_is_pure():

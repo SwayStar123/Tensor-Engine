@@ -1,0 +1,296 @@
+"""Finite-width crossovers: where a claim's dropped term, dominated along an axis only because a count fixed along it
+(a base size: a use count, a fixed fan) exceeds 1, still outweighs the leading term at the base build (the derived
+exponent holds above the crossover); where a count read at the base stops being the smallest of a min (the gradient's
+rank, `calculus.read_rank`: the derived exponent holds below it); which rows a crossover reaches and in which direction
+(`Reach`, `probe`); and the finite-size factors (`Rise`) a rule reads at their asymptote."""
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from fractions import Fraction
+
+from .assumptions import Stated
+from .exponents import Mono
+from .graph import Dim, Op, Tensor
+
+UNIT_CROSSOVER_CONSTANT = Stated(
+    "unit crossover constant",
+    "Where a claim does not fix its terms' constants (no `Claim.term_constants`), or its leading and dropped terms "
+    "differ in an argument that is not a count (a scale, a built share), that part of a crossover is read at 1: the "
+    "terms are taken equal where their exponent readings are, with every count at its base value and every other "
+    "argument at 1. It locates where a derived exponent is measurable, not the exponent.")
+
+Key = tuple[str, str]      # (quantity, tensor): a derivation row
+# the optimizer steps a crossover bounds: every one, the first only, or the later ones only (the rank reading's, whose
+# R a momentum history lifts past step one, `calculus.LAG_LIFT`)
+REGIMES = ("any", "step one", "past step one")
+
+
+@dataclass(frozen=True)
+class BaseCount:
+    """A count a primitive's rules pass to a claim as its argument ``input`` (`Primitive.base_counts`): ``what`` it is
+    in graph terms, its scale ``size`` and its value at the trace's base build (None: unknown). ``bound``: the claim
+    reads a quantity at most this count (a P_eff bounded by the hard use count)."""
+    input: str
+    what: str
+    size: Mono
+    base: int | None
+    bound: bool = False
+
+    def reads(self, name: str, value) -> bool:
+        """Whether the claim argument ``name`` of exponent ``value`` is this count (or, for a bound, at most it)."""
+        return name == self.input and (value.le(self.size) if self.bound else value == self.size)
+
+
+@dataclass(frozen=True)
+class Crossover:
+    """At op ``tensor``'s ``quantity`` rule, the claim term of exponent ``dropped`` along ``axis`` falls below the one
+    of exponent ``leading`` while the counts in ``base`` are fixed along it: ``leading`` holds above ``crossover``
+    (``holds`` "above"); "below": a min's exponent ``leading`` holds only below it (the rank reading's,
+    `calculus.RankReading.bounds`). ``crossover``: the ratio to the base build where they are equal (None: unknown);
+    ``kind``: `Claim.terms_kind`; ``constant``: the terms' constants' ratio there (the rank reading's: the lag lift L,
+    `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms differ in, read at 1
+    (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an upper bound;
+    ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`)."""
+    tensor: str
+    quantity: str
+    axis: str
+    claim: str
+    kind: str
+    leading: Fraction
+    dropped: Fraction
+    base: tuple[BaseCount, ...]
+    crossover: float | None
+    power: int
+    constant: float | None
+    unit: tuple[str, ...]
+    conservative: bool
+    under: tuple[Stated, ...] = ()
+    holds: str = "above"
+    regime: str = "any"
+
+    def __post_init__(self):
+        if self.holds not in ("above", "below"):
+            raise ValueError(f"crossover holds {self.holds!r}: 'above' or 'below'")
+        if self.regime not in REGIMES:
+            raise ValueError(f"crossover regime {self.regime!r}: one of {REGIMES}")
+
+    def applies(self, step: int) -> bool:
+        """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step
+        one" crossover step 1's only, a "past step one" one later ones (its L the stationary one, which bounds steps 2
+        to k where the partial L_t lies between L(1) and it; a change through k includes step 1, whose crossing the
+        past-step-one one is the more conservative of)."""
+        if step < 1:
+            raise ValueError(f"crossover: optimizer step {step} (steps count from 1)")
+        return self.regime == "any" or (self.regime == "step one") == (step == 1)
+
+    def min_ratio(self, tolerance: float) -> float | None:
+        """The ratio along the axis above which this crossover alone moves the local slope by at most ``tolerance``
+        (None: the crossover is unknown): 0 for a "below" one (it bounds the ratio from above, `max_ratio`) or a gap
+        within ``tolerance``; the crossover itself for alternatives (a max or min: past it the leading term is all of
+        it)."""
+        gap = float(self.leading - self.dropped)
+        if self.holds == "below" or abs(gap) <= tolerance:
+            return 0.0
+        if self.kind == "alternatives" or self.crossover is None:
+            return self.crossover
+        if gap < 0:
+            raise ValueError(f"{self}: an above crossover of {self.kind} terms whose dropped exponent exceeds the "
+                             "leading one has no minimum ratio")
+        return self.crossover * (gap / tolerance - 1) ** (1 / (self.power * gap))
+
+    def max_ratio(self) -> float | None:
+        """The ratio along the axis up to which the derived exponent holds: the crossover of a "below" one (None:
+        unknown), unbounded for an "above" one."""
+        return self.crossover if self.holds == "below" else math.inf
+
+    def crossed_by(self, lowest: float, widest: float) -> bool:
+        """Whether ratios from ``lowest`` to ``widest`` reach where the derived exponent does not hold (unknown: they
+        may): past a "below" one (`max_ratio`), or before an "above" one of alternatives (a max or min: below it the
+        other term is all of it, `min_ratio`). An "above" identity's dropped term only fades: a finite-size bias."""
+        if self.holds == "below":
+            return (high := self.max_ratio()) is None or widest > high
+        return self.kind == "alternatives" and (self.crossover is None or lowest < self.crossover)
+
+    @property
+    def stated(self) -> tuple[Stated, ...]:
+        return self.under + ((UNIT_CROSSOVER_CONSTANT,) if self.constant is None or self.unit else ())
+
+    def __str__(self) -> str:
+        counts = ", ".join(f"{c.what} = {'unknown' if c.base is None else c.base}"
+                           + (" (an upper bound)" if c.bound else "") for c in self.base)
+        at = "unknown" if self.crossover is None else f"{self.crossover:.4g}x the base {self.axis}"
+        constant = "unit, not derived" if self.constant is None else f"{self.constant:.4g}"
+        unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
+        kind = (f"; its terms are {self.kind}" if self.kind != "identity"
+                else "".join(f"; identity under {a.name}" for a in self.under))
+        steps = "" if self.regime == "any" else f", {self.regime}"
+        if self.holds == "below":
+            return (f"{self.tensor} {self.quantity}: {self.claim}'s exponent {self.leading} along {self.axis} holds "
+                    f"below {at}, {self.dropped} past it (set by {counts}; constant {constant}{steps})")
+        return (f"{self.tensor} {self.quantity}: {self.claim}'s term {self.dropped} along {self.axis} crosses its "
+                f"leading {self.leading} at {at} (set by {counts}; constant {constant}{unit}{kind}"
+                f"{'' if self.conservative else '; not an upper bound'}{steps})")
+
+
+LOWERS, RAISES, MIXED = "lowers", "raises", "mixed"
+PROBE = Fraction(1, 1024)     # the infinitesimal probe's share of a crossover's gap (`probe`)
+CROSSOVER_PROBE = Stated(
+    "crossover probe",
+    "A crossover's reach (`Derivation.crossover_reach`) is read off the derivation's sweep with the claim's value "
+    "probed down and up by 1/1024 of its gap and down by the whole gap: a row's response is taken monotone between "
+    "the probes and linear over the small ones, so their signs give its direction and their common slope its "
+    "coefficient; a raised sweep that does not settle (it iterates monotonically up) is read for its sign only. Where "
+    "the two small probes move a row by different amounts (a breakpoint), the coefficient is not derived.")
+
+
+@dataclass(frozen=True)
+class Reach:
+    """A crossover reaching a row (`Derivation.crossover_reach`): its dropped term ``direction`` "lowers" or "raises"
+    the row's local slope along the crossover's axis, or moves it both ways ("mixed": no one-sided reading).
+    ``coefficient``: d(row exponent) / d(claim's value exponent) along the axis, on the side that moves it (None:
+    mixed, or not derived, `reach`). ``why``: the cause, where it is mixed or its coefficient is not derived."""
+    crossover: Crossover
+    direction: str
+    coefficient: Fraction | None
+    why: str | None = None
+
+    def __post_init__(self):
+        if (self.direction == MIXED or self.coefficient is None) != (self.why is not None):
+            raise ValueError(f"a reach states why exactly where it is mixed or has no coefficient: {self}")
+
+    def law(self) -> tuple[Fraction, Fraction]:
+        """(q, g) of the row's two-term law RMS^q = a r^(q e) + b r^(q (e - g)): the claim's power-p sum of terms
+        ``gap`` apart read through the row's power law RMS ~ value^coefficient (q = p / coefficient, g = coefficient
+        gap; q < 0 where the dropped term raises the row)."""
+        c = self.crossover
+        return Fraction(c.power) / self.coefficient, self.coefficient * (c.leading - c.dropped)
+
+
+def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tuple[BaseCount, ...],
+          axis: str = "t") -> Callable:
+    """`claims.core.shifted`'s shift of op ``tensor``'s ``quantity`` rule's readings that carry a crossover in
+    ``carried`` ((claim, leading, dropped) exponents) along ``axis`` (the ray they are evaluated on,
+    `provenance.along_axis`): ``share`` > 0 caps every term at the top rate minus ``share`` of the gap (the claim's
+    value lowered, as its dropped term lowers its local slope at a finite size), < 0 raises the top terms by -``share``
+    of it. ``counts``: the rule's primitive's base counts."""
+    ray = {axis: Fraction(1)}
+
+    def shifted(claim, inputs, terms):
+        kinds = {(c.claim, c.leading, c.dropped)
+                 for c in crossovers(tensor, quantity, ((claim, tuple(inputs.items())),), counts)} & carried
+        if not kinds:
+            return terms
+        rates = [term.at(ray) for term in terms]
+        top = max(rates)
+        gap = min(leading - dropped for _, leading, dropped in kinds)
+        if share < 0:
+            return [term + Mono.of(**{axis: -share * gap}) if rate == top else term for term, rate in zip(terms, rates)]
+        cap = top - share * gap
+        return [term + Mono.of(**{axis: cap - rate}) if rate > cap else term for term, rate in zip(terms, rates)]
+    return shifted
+
+
+def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False) -> Reach | None:
+    """How ``target`` reaches a row of slope ``base``, which reads ``lowered`` / ``raised`` with the claim's value moved
+    down / up by `PROBE` of its gap and ``far`` with it lowered by the whole gap (each None: no row): None where none
+    moves it (`CROSSOVER_PROBE`). The coefficient is the side that moves (a tie moves on one side only); where both
+    move by different amounts (a breakpoint: the row carries both sides' terms, which one law does not describe), it
+    is not derived. ``diverging``: the raised sweep did not settle (`solve.PROBE_SWEEPS`), so ``raised`` gives only the
+    sign of the response and the coefficient is not derived."""
+    if base is None or None in (lowered, raised, far):
+        if (base, lowered, raised, far) == (None,) * 4:
+            return None
+        return Reach(target, MIXED, None, "it changes under some probes of the claim and not under others")
+    step = PROBE * (target.leading - target.dropped)
+    down, up = (base - lowered) / step, (raised - base) / step
+    if down == up == far - base == 0:
+        return None
+    why = (f"the raised probe's sweep does not settle within its sweeps, so its response {up} there gives the "
+           "sign only" if diverging
+           else f"a breakpoint: the probes move it by {down} lowered and {up} raised per unit of the claim"
+           if down and up and down != up else None)
+    coefficient = None if why else down or up
+    if down >= 0 and up >= 0 and max(down, up) > 0 and far <= base:
+        return Reach(target, LOWERS, coefficient, why)
+    if down <= 0 and up <= 0 and min(down, up) < 0 and far >= base:
+        return Reach(target, RAISES, coefficient, why)
+    if down == up == 0:
+        return Reach(target, MIXED, None, f"only the whole-gap probe moves it (by {far - base}): the small probes give "
+                                          "no direction or coefficient")
+    return Reach(target, MIXED, None, f"the probes disagree in direction: per unit of the claim it falls by {down} "
+                                      f"when the claim is lowered and rises by {up} when raised, and moves by "
+                                      f"{far - base} with the whole gap lowered")
+
+
+@dataclass(frozen=True)
+class Rise:
+    """A factor at most 1 that op ``op``'s rules read at its asymptote 1 (``stated``, with its closed form
+    `Stated.rise`): at a finite size the changes resting on it sit below the rules by the factor, so they rise toward
+    them as it grows (by at most it only where its statement derives every part it reads at 1). ``degrees``: the
+    degrees in the gradient of the trained updates upstream of a tensor (a factor the gradient carries enters an
+    update that often)."""
+    stated: Stated
+    op: Op = field(compare=False)
+    degrees: Callable[[Tensor], frozenset[int]] = field(compare=False)
+
+    def factor(self, size: Callable[[Dim | Mono], float], uses: int) -> float:
+        """Its value with ``uses`` positions per step and ``size`` a dim's size (a `Mono`'s: its factor over the
+        base)."""
+        return self.stated.rise(self.op, size, uses, self.degrees)
+
+
+def stated(found: Iterable[Crossover]) -> tuple[Stated, ...]:
+    """The assumptions the crossovers ``found`` rest on."""
+    return tuple(dict.fromkeys(s for c in found for s in c.stated))
+
+
+def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...]) -> list[Crossover]:
+    """The crossovers of the claim readings ``reads`` (`claims.core.claim_reads`) a rule made, ``counts`` its
+    primitive's base counts. A dropped term k and a leading one j along an axis cross at a base size when a count fixed
+    along the axis, of base value other than 1 (or unknown), has different coefficients in the two; of several leading
+    terms, the earliest crossover is kept (each alone bounds the dropped term's share). A claim's count its primitive
+    gives no base for has an unknown one."""
+    out = []
+    for claim, inputs in reads:
+        if len(claim.terms) < 2:
+            continue
+        inputs = dict(inputs)
+        for axis in sorted({a for value in inputs.values() for a in value.axes}):
+            ray = {axis: Fraction(1)}
+            rates = [sum((c * inputs[name].at(ray) for name, c in term), Fraction(0)) for term in claim.terms]
+            top = max(rates)
+            for k, rate in enumerate(rates):
+                if rate == top:
+                    continue
+                found = [p for j, r in enumerate(rates) if r == top
+                         if (p := _pair(claim, inputs, ray, j, k, top - rate, counts)) is not None]
+                if found:
+                    out.append(Crossover(tensor, quantity, axis, claim.name, claim.terms_kind, top, rate,
+                                         *min(found, key=lambda p: math.inf if p[1] is None else p[1]),
+                                         under=(claim.identity_under,) if claim.identity_under else ()))
+    return list(dict.fromkeys(out))
+
+
+def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseCount, ...]):
+    """(base, crossover, power, constant, unit, conservative) of leading term j over dropped term k, or None where no
+    count fixed along ``ray`` sets it."""
+    lead, drop = dict(claim.terms[j]), dict(claim.terms[k])
+    diff = {name: lead.get(name, 0) - drop.get(name, 0) for name in sorted(lead.keys() | drop.keys())}
+    diff = {name: c for name, c in diff.items() if c}
+    read = {name: next((c for c in counts if c.reads(name, inputs[name])),
+                       BaseCount(name, f"{claim.name}'s {name} (no base count from its primitive)", inputs[name], None))
+            for name in diff if name in claim.counts}
+    fixed = tuple(c for name, c in read.items() if inputs[name].at(ray) == 0 and c.base != 1)
+    if not fixed:
+        return None
+    constant = None if claim.term_constants is None else claim.term_constants[j] / claim.term_constants[k]
+    unit = tuple(name for name in diff if name not in claim.counts)
+    crossover = None
+    if all(c.base is not None for c in read.values()):
+        log_gap = sum(float(diff[name]) * math.log(c.base) for name, c in read.items())
+        crossover = math.exp(-(log_gap + math.log(constant or 1.0) / claim.power) / float(gap))
+    conservative = (claim.terms_kind == "identity" and constant is not None and not unit
+                    and all(diff[name] < 0 for name, c in read.items() if c.bound))
+    return fixed, crossover, claim.power, constant, unit, conservative

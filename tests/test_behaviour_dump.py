@@ -32,7 +32,7 @@ def test_derivation_behaviour_matches_golden():
 def test_frozen_rules_round_trip_plain_step(monkeypatch, tmp_path, plain):
     from types import SimpleNamespace
     from tensor_engine import Mono
-    from tensor_engine.parameterize import Rule
+    from tensor_engine.parameterization import Rule
     import tensor_engine
 
     from tensor_engine.model_zoo.models import mlp

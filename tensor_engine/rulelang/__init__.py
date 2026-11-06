@@ -220,6 +220,7 @@ class Regime(Expr):
     saturates: bool = True
     gain: Expr = Unit()
     divisor: bool = False       # a reciprocal read, even when the rule's change term is inactive (`RegimeRead.divisor`)
+    desideratum: bool = False   # not saturating, yet Theta(1) is required (`RegimeRead.desideratum`)
 
 
 @dataclass(frozen=True, eq=False)
@@ -289,6 +290,7 @@ class UpdateGains(Expr):        # rules.update_gains
     how: Any                    # a `Str`
     positions: Expr
     rank: Expr                  # absent: no cap
+    part: str = "whole"         # or "coherent" / "own" (`rules.update_gains`)
 
 
 @dataclass(frozen=True, eq=False)
@@ -302,6 +304,7 @@ class PropagationGain(Expr):    # rules.propagation_gain
     fan_in: Expr
     fan_out: Expr
     share: Expr                 # absent: no part built through the transpose
+    part: str = "whole"         # or "built" / "clt" (`rules.propagation_gain`)
 
 
 NOTHING = Cat()

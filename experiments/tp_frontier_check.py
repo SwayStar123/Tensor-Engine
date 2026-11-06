@@ -23,7 +23,7 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, derive_for, roles
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.tp.compare import compare
 
 from experiments.models.frontier import REPLICAS

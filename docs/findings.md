@@ -13,6 +13,18 @@ returned without an iso-horizon family, and HyperP's unstated full-rank gradient
 remain open ([findings
 log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)).
 
+One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with
+an output projection); otherwise a slice below its maximum is reported, and Muon / Shampoo over unequal slices are
+bracketed, not derived. The delta rule's v is a q↔v gauge point; its erasure is derived Θ(1). A tied head's n^-1 in
+the final norm gain is a placement lint reports; derivations follow a structural op order, and a tie only the
+operand walk ranks is split at its exchange's midpoint, or stated where no rescaling relates the orders. A
+value-mapped parameter keeps its traced constant. BatchNorm's batch rules hold at leading order in B (stated).
+([log](findings_log.md))
+The theory fuzzer (2026-11-04) finds learned position tables' gradients at seq^-1 (engine seq^0), slow-memory lr rules
+returned without an iso-horizon family, and HyperP's unstated full-rank gradient; fixed-memory Lion / Muon batch rules
+remain open ([findings
+log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)).
+
 Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
 effects are exponent crossings of format constants; their sizes need the caller's base values ([findings log](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)).
 
@@ -83,7 +95,8 @@ classes) fails only the value slots' gradients, 4 x 6's key slot and W_q's RMS (
 every key at the pair-averaged score RMS (sigma sqrt(4/5) at T = 4): the slot read as Gaussian with under-scaled real
 keys. Open (todo P0.10.3; numbers and pins in the log):
 the query side on correlated operands (realised position correlations; the values' shared part is not centred); W_q's
-RMS is low and W_v's falls with T; at T = 16 W_v's and W_q's within-sequence kernels are 15% and 20% off (the 10% budget;
+RMS is low, W_v's falls with T and W_k's is high on correlated operands (1.21, [log](findings_log.md#2026-11-04--square-attention-signal-checks-on-hashed-seeds-w_ks-rms-is-high-on-correlated-operands));
+at T = 16 W_v's and W_q's within-sequence kernels are 15% and 20% off (the 10% budget;
 hidden by the old three-SE term, [log](findings_log.md#2026-11-02--attention-mask-signals-at-10000-seeds-open-t16-kernels-the-3-se-term-hid-and-correlated-consecutive-seeds));
 W_q's and W_k's between-sequence parts at a skewed law and W_v's at i.i.d. targets (W_q's a 1/width term; the others,
 predicted zero, 0.46-1.46% of the kernel where pinned as not consistent with zero,
@@ -223,6 +236,11 @@ before they are relied on.
 **Established** (Lean proof, conformance tests, or 3 seeds):
 - A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
   (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
+- A routed matrix use's members' own changes add as √k (member-private input), not aligned; at init the weights' change
+  splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31); its
+  centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
+- A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
+  or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04).
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
 - Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter
@@ -320,8 +338,13 @@ before they are relied on.
 
 - **The optimizer calculus.**
   - Batch and duration exponents follow from each transform.
-  - Muon's auto rank is capped by the product of all input extents over which the parameter is broadcast, not Adam's
-    correlation-discounted P_eff. Parameter dimensions match input dimensions from the right, consuming one occurrence.
+  - Every `rank="auto"` reads r = min(R_base, b_in, b_out) at the base counts, R the summed hard use count (the product
+    of the input extents a parameter is broadcast over, not Adam's P_eff) capped by a fixed vocab feeding it
+    position-wise; past the crossover (≈ R) the other regime holds, sharply at step one
+    ([log](findings_log.md#2026-11-04--the-rank-regimes-crossover-is-sharp-at-step-one-shampoo-soap-and-muon-leave-it-after)). Parameter dimensions match input dimensions from the right, consuming one occurrence.
+  - Under Muon with R below the fans the derived step-one regime ("exactly B") holds nowhere past step one: the lag
+    lift (≈ 140 at R = 16) puts the lifted crossing at the base, so the shipped step-one exponents fail from step 2 on
+    and `rank="auto"` is useful for Muon only where R stays above the fans after the lift (2026-11-05).
   - A parameter shared across depth has one update from the summed layer gradients; its per-layer descent and depth
     capture remain undetermined rather than inheriting the independent-block common-cone certificate.
   - A co-leading unknown or second mean-carrying summand makes the propagated capture law unknown unless a
@@ -331,8 +354,8 @@ before they are relied on.
     branch-minus-stream write before renormalisation. Under the diffuse premise's joint sign symmetry and
     width-uniform lower sample-energy bound, RMS renormalisation preserves `DIFFUSE`; it maps `MEAN` to `UNKNOWN`.
   - Fixed-K Newton–Schulz is polar below an absolute rank a^(2K) ≈ 2.4e5 and linear above (`branch="linear"`: lr
-    x r^1/2, only on a derived diffuse input law); momentum lifts ~k* B P directions (k* ≈ 100 at 0.95), constant in
-    t and width (2026-10-25).
+    x r^1/2, only on a derived diffuse input law); momentum lifts a counted rank by L = Σ a_k² / a_0²
+    (`LAG_LIFT`; 187 at R = 1, μ = 0.95), derived and matched to execution (2026-11-04).
   - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
     architecture/input dependent and correlated routing, products and several KDA operations remain unknown. The
     dense-linear identity does not cover convolutional or shared-use gradients.
@@ -447,6 +470,8 @@ before they are relied on.
 - **Strengthen wave 1's weak results:** HDEPTH for gradient-based training, the attention witnesses, the coefficient
   certificates (T13, T14).
 - **The LoRA radius / B-lr constant, the mHC bound's attainment, and the GPU follow-ups** (todo P2.17a-b).
+- **Muon's routed weights' factor:** a small base's routed change stays above the rule beyond both stated
+  finite-size factors (2026-10-31).
 - **Positions and batch:** the noise count per token along width and depth, and positions grown with the batch on a
   ray, which `PER_TOKEN_POSITIONS` states (2026-10-29; todo P2.13).
 - **Duration exponent:** the tuned cosine-to-0 peak lr falls as T^-0.36 (width 128, T 1k-16k, 2 seeds)
@@ -464,15 +489,40 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed](findings_log.md#2026-11-06--under-held-selections-far-seed-trimming-cuts-nothing-it-and-the-full-mean-tier-are-removed)
+- [The fuzzer's band moved to 0.23 with the AttnRes case's narrowed deviations, not with any measurement](findings_log.md#2026-11-06--the-fuzzers-band-moved-to-023-with-the-attnres-cases-narrowed-deviations-not-with-any-measurement)
+- [Under held selections the MoE cases' switching is gone; the routed change is the routed-positions term](findings_log.md#2026-11-05--under-held-selections-the-moe-cases-switching-is-gone-the-routed-change-is-the-routed-positions-term)
+- [An exchange tie is split at its midpoint, not by operand spelling](findings_log.md#2026-11-05--an-exchange-tie-is-split-at-its-midpoint-not-by-operand-spelling)
+- [Three standard errors from four seed sets is a 94% band](findings_log.md#2026-11-05--three-standard-errors-from-four-seed-sets-is-a-94-band)
+- [A fused projection's one exponent is maximal only where an exchange reconciles its slices](findings_log.md#2026-11-04--a-fused-projections-one-exponent-is-maximal-only-where-an-exchange-reconciles-its-slices)
+- [The delta rule's readout-like v is a q↔v gauge point, and its erasure is derived](findings_log.md#2026-11-04--the-delta-rules-readout-like-v-is-a-qv-gauge-point-and-its-erasure-is-derived)
+- [A tied head's n^-1 in the final norm gain is an exact placement](findings_log.md#2026-11-04--a-tied-heads-n-1-in-the-final-norm-gain-is-an-exact-placement)
+- [A parameter read through a value map keeps its traced constant](findings_log.md#2026-11-04--a-parameter-read-through-a-value-map-keeps-its-traced-constant)
+- [BatchNorm's batch rules hold at leading order in B](findings_log.md#2026-11-04--batchnorms-batch-rules-hold-at-leading-order-in-b)
+- (superseded 2026-11-06) [The slow tier gates routed changes' full mean by a bootstrap-t interval](findings_log.md#2026-11-05--the-slow-tier-gates-routed-changes-full-mean-by-a-bootstrap-t-interval)
+- (superseded 2026-11-06) [Far seeds trimmed where re-selection is stated](findings_log.md#2026-11-05--far-seeds-trimmed-where-re-selection-is-stated)
+- [The final gain's gradient mean bends its width slope at B T >= 32, n 32](findings_log.md#2026-11-05--the-final-gains-gradient-mean-bends-its-width-slope-at-b-t--32-n-32)
+- [Adam-mini's one-use block step has a closed form; Adafactor's 8-use gap is the draw's too-uniform rows](findings_log.md#2026-11-04--adam-minis-one-use-block-step-has-a-closed-form-adafactors-8-use-gap-is-the-draws-too-uniform-rows)
+- [Most named conformance opt-outs were seed noise](findings_log.md#2026-11-04--most-named-conformance-opt-outs-were-seed-noise)
 - [SCG's batch rules against the engine: decay and lr powers agree, the momentum clock does not](findings_log.md#2026-11-05--scgs-batch-rules-against-the-engine-decay-and-lr-powers-agree-the-momentum-clock-does-not)
 - [Sign after a slow EMA needs lr ∝ K^-1: measured −1.00](findings_log.md#2026-11-04--sign-after-a-slow-ema-needs-lr--k-1-measured-100)
 - [One-step lr scales as B^((d+1)/2); the engine's slow-memory rule gets it wrong](findings_log.md#2026-11-04--one-step-lr-scales-as-bd12-the-engines-slow-memory-rule-gets-it-wrong)
 - [The theory fuzzer finds two coefficient bugs, an unchecked batch rule and a validator artefact](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)
 - [The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence](findings_log.md#2026-11-05--the-absint-law-and-sources-components-entry-fourth-moments-false-convexity-bounds-and-lineage-is-not-dependence)
+- [The lag lift moves a crossover as derived; drifting inputs lift the input-set cap; Muon's L_2 can fall below 1](findings_log.md#2026-11-05--the-lag-lift-moves-a-crossover-as-derived-drifting-inputs-lift-the-input-set-cap-muons-l_2-can-fall-below-1)
+- [The momentum lift of a counted rank is one formula; Muon's grows with the horizon, Shampoo's does not](findings_log.md#2026-11-04--the-momentum-lift-of-a-counted-rank-is-one-formula-muons-grows-with-the-horizon-shampoos-does-not)
+- [Muon's rank crossover meets at 55–57, not 64: a readout spike in the gradient, not Marchenko–Pastur](findings_log.md#2026-11-04--muons-rank-crossover-meets-at-5557-not-64-a-readout-spike-in-the-gradient-not-marchenkopastur)
+- [NorMuon's hidden lr is the full-rank n^-1/2 under the default rank, not Adam's n^-1](findings_log.md#2026-11-04--normuons-hidden-lr-is-the-full-rank-n-12-under-the-default-rank-not-adams-n-1)
+- [The rank regime's crossover is sharp at step one; Shampoo, SOAP and Muon leave it after](findings_log.md#2026-11-04--the-rank-regimes-crossover-is-sharp-at-step-one-shampoo-soap-and-muon-leave-it-after)
 - [The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share](findings_log.md#2026-11-04--the-composition-theorems-per-tensor-reading-depth_stacks-and-depth_pushs-change-rules-certify-the-read-share)
+- [A crossover's direction is derived: P_eff's raises the rows reading it, and the gate's premise was wrong](findings_log.md#2026-11-04--a-crossovers-direction-is-derived-p_effs-raises-the-rows-reading-it-and-the-gates-premise-was-wrong)
+- [The selected-mean centering's rise was overstated: one factor per part, not one per degree](findings_log.md#2026-11-04--the-selected-mean-centerings-rise-was-overstated-one-factor-per-part-not-one-per-degree)
+- [The MoE block's routed change along experts sits above the engine under Adam, below P_eff's crossover](findings_log.md#2026-11-04--the-moe-blocks-routed-change-along-experts-sits-above-the-engine-under-adam-below-p_effs-crossover)
+- [A raw softmax top-k's routed change along experts is not selection switching](findings_log.md#2026-11-04--a-raw-softmax-top-ks-routed-change-along-experts-is-not-selection-switching)
 - [A Welch test on the mismatch family calls the dropout residue in 56 of 60](findings_log.md#2026-11-04--a-welch-test-on-the-mismatch-family-calls-the-dropout-residue-in-56-of-60)
 - [The router score sum is consistent with its null under Muon at the joint-ray init](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)
 - [The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds](findings_log.md#2026-11-04--the-particle-noise-tests-power-on-the-dropout-residue-is-10-of-60-under-the-hashed-replica-seeds)
+- [Adam's finite-width terms explain gate 1a.1's logit-change slope](findings_log.md#2026-11-03--adams-finite-width-terms-explain-gate-1a1s-logit-change-slope)
 - [Attention-mask zero parts not consistent with zero: W_v's between-sequence part at i.i.d. targets](findings_log.md#2026-11-03--attention-mask-zero-parts-not-consistent-with-zero-w_vs-between-sequence-part-at-iid-targets)
 - [Attention-mask signals at 10,000 seeds: open T16 kernels the 3-SE term hid, and correlated consecutive seeds](findings_log.md#2026-11-02--attention-mask-signals-at-10000-seeds-open-t16-kernels-the-3-se-term-hid-and-correlated-consecutive-seeds)
 - [A tied head's own-row term is derived; its coherent exponent holds only once d ≳ V](findings_log.md#2026-11-03--a-tied-heads-own-row-term-is-derived-its-coherent-exponent-holds-only-once-d--v)
@@ -493,6 +543,7 @@ before they are relied on.
 - [The lexicographic maximum does not transfer to the shipped lr](findings_log.md#2026-11-01--the-lexicographic-maximum-does-not-transfer-to-the-shipped-lr)
 - [Lean audit: unstated attainment premises, and HDEPTH assumed incoherent grown maps](findings_log.md#2026-11-01--lean-audit-unstated-attainment-premises-and-hdepth-assumed-incoherent-grown-maps)
 - [The width limit holds for all time on a basin, not at a duration-scaled lr](findings_log.md#2026-11-01--the-width-limit-holds-for-all-time-on-a-basin-not-at-a-duration-scaled-lr)
+- [Routed members' own changes add as sqrt k on a member-private input; the weights' change is D^-1/2 coherent at init](findings_log.md#2026-10-31--routed-members-own-changes-add-as-sqrt-k-on-a-member-private-input-the-weights-change-is-d-12-coherent-at-init)
 - [Writes identical in every block add coherently](findings_log.md#2026-10-31--writes-identical-in-every-block-add-coherently)
 - [HDiT merge / split: the inits couple the two widths; zero-init writes into a stream after a readout were capped by its init](findings_log.md#2026-10-31--hdit-merge--split-the-inits-couple-the-two-widths-zero-init-writes-into-a-stream-after-a-readout-were-capped-by-its-init)
 - [Proved finite-width rates certify the n^-1/2 exponent, not a usable width beyond the first layers](findings_log.md#2026-10-31--proved-finite-width-rates-certify-the-n-12-exponent-not-a-usable-width-beyond-the-first-layers)
@@ -507,6 +558,7 @@ before they are relied on.
 - [Hidden matrices are universal; vector-like parameters are not](findings_log.md#2026-10-31--hidden-matrices-are-universal-vector-like-parameters-are-not)
 - [Depth coherence on the joint ray: α = 1 upper-bound exponents hold for every history; α = ½ coherence stays bounded (κ ≤ 1.6) but untheorised](findings_log.md#2026-10-31--depth-coherence-on-the-joint-ray-α--1-upper-bound-exponents-hold-for-every-history-α--½-coherence-stays-bounded-κ--16-but-untheorised)
 - [The readout's coherent term can vanish for a monotone non-odd activation](findings_log.md#2026-10-31--the-readouts-coherent-term-can-vanish-for-a-monotone-non-odd-activation)
+- [Release-model conformance: Llama conforms, DeepSeek's misses are the step-0 reading and open mHC items](findings_log.md#2026-10-30--release-model-conformance-llama-conforms-deepseeks-misses-are-the-step-0-reading-and-open-mhc-items)
 - [A renormalised stream forgets its writes at rate c^2, not c](findings_log.md#2026-10-30--a-renormalised-stream-forgets-its-writes-at-rate-c2-not-c)
 - [lint's precision findings hold on executed low-precision training; the zero-init readout bias does not](findings_log.md#2026-10-30--lints-precision-findings-hold-on-executed-low-precision-training-the-zero-init-readout-bias-does-not)
 - [At a nonzero limit gradient the first Adam step has a limit even at ε = 0](findings_log.md#2026-10-30--at-a-nonzero-limit-gradient-the-first-adam-step-has-a-limit-even-at-ε--0)

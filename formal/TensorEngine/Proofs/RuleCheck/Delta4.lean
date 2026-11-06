@@ -22,9 +22,10 @@ variable {A : Finset String} {r : String → ℝ}
     mu + fan_in + factor + x and grown + fan_in + factor + dx (`hsh`: its mean square is ≤ K1 (kk qmu n² qx +
     kk qG n² qdx), n = fan_in); the init part's action k W0 dx is emitted to the local channel with the scale
     sigma + propagation gain + dx + factor (`hloc`: ≤ K2 kk s2 P qdx, P of the propagation gain's scale: the
-    claims.TRANSPOSE_REUSE_ACTION / LINEAR_INIT_FORWARD reading, `hpg` the model's gain). -/
+    claims.TRANSPOSE_REUSE_ACTION / LINEAR_INIT_FORWARD reading, `hpg` the model's gain). A use not under a route
+    (`Plain`). -/
 theorem delta_linear_shared_aligned_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx)
-    (hst : structureOf op ctx.assumptions = pure "aligned") (rk : Option Exp)
+    (hst : structureOf op ctx.assumptions = pure "aligned") (rk : Option RankSetting)
     (hrank : rankOf op ctx.assumptions = pure rk) (hch : ctx.channel = "shared") (pg k : Exp)
     (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (x σ μ gr d : Exp) (xr : List Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp) (s' : Effects)
@@ -34,9 +35,11 @@ theorem delta_linear_shared_aligned_sound (op : OpInfo) (hk : op.kind = "linear"
     (hP : Upper A r P pg) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1)
     (h0 : Nonneg qx ∧ Nonneg qdx ∧ Nonneg qmu ∧ Nonneg qG ∧ Nonneg s2 ∧ Nonneg kk ∧ Nonneg P) (K1 K2 : ℝ)
     (hsh : ∀ N : ℝ, 1 ≤ N → qsh N ≤ K1 * (kk N * qmu N * n N ^ 2 * qx N + kk N * qG N * n N ^ 2 * qdx N))
-    (hloc : ∀ N : ℝ, 1 ≤ N → qloc N ≤ K2 * (kk N * s2 N * P N * qdx N)) :
+    (hloc : ∀ N : ℝ, 1 ≤ N → qloc N ≤ K2 * (kk N * s2 N * P N * qdx N))
+    (hplain : Plain op) :
     UpperSum A r qsh ts ∧ ∃ e, s'.emits = s.emits ++ [("local", e)] ∧ Upper A r qloc e := by
-  simp [delta, hk, hst, hrank, hch, hf, hpg, nth, need, ctxFactor, updateGains, ALIGNED_UPDATE_ACTION, Claim.coef, sumOpt,
+  have hp : op.supportOver = none := hplain
+  simp [delta, hk, hst, hrank, hch, hf, hpg, hp, nth, need, ctxFactor, updateGains, ALIGNED_UPDATE_ACTION, Claim.coef, sumOpt,
     keep, emit] at h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
   obtain ⟨nx, ndx, nmu, nG, ns2, nkk, nP⟩ := h0

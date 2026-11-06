@@ -10,6 +10,7 @@ import torch
 from scipy.linalg import null_space
 from scipy.optimize import linprog, minimize
 
+from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAM, DUAL, MUON, DerivationError, Manifold, Mono, Stiefel, derive_for, parameterize
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
 from tensor_engine.calculus import LION, TANGENT_STEP, Assignment, MemoryClass, Orthogonal, executed_transforms
@@ -302,7 +303,8 @@ def test_a_float32_point_raises_at_its_work_dtype_s_rounding_bound():
 # ----- execution in EngineOptimizer ----------------------------------------------------------------------------
 
 def _group(p, direction, constraint, per="matrix", side="in", lr=0.05, **extra):
-    return {"betas": (0.9, 0.99), "params": [p], "lr": lr, "direction": direction, "sphere": True, "step": "tangent",
+    return {"betas": (0.9, 0.99), "params": [p], "lr": lr, "direction": direction, "sphere": True,
+            "step": "tangent",
             "per": per,
             "side": side, "constraint": constraint, **extra}
 
@@ -348,7 +350,7 @@ def test_executed_steps_are_unit_tangent_steps_and_stay_on_the_manifold(constrai
     (dict(direction="adam"), "LMO of no `UnitBall`"),
     (dict(sphere=False, constraint=None), "needs a manifold"),
     (dict(sphere=False, constraint="spectral_ball"), "spectral_ball needs sphere=False and step='raw'"),
-    (dict(step="raw", tangent_gap=1e-2), r"\['tangent_gap'\] apply to step='tangent' only"),
+    (dict(step="raw", tangent_gap=1e-2, eps=DEFAULT_EPS), r"\['tangent_gap'\] apply to step='tangent' only"),
 ])
 def test_invalid_tangent_groups_raise(group, match):
     p = torch.nn.Parameter(torch.randn(4, 3, **DOUBLE))

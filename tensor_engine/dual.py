@@ -113,9 +113,21 @@ class Dual(Transform):
                                   f"{'no derived norm' if norm is None else norm.reason}")
         if self.kind not in ("auto", norm.kind):
             raise DerivationError(f"dual {self.kind}: the parameter's norm is {norm.reason}")
-        rank = self._orthogonal.resolved(geometry).rank
+        rank = self._orthogonal.resolved(geometry).rank if norm.kind == "spectral" else self.rank
         return dataclasses.replace(self, kind=norm.kind, fan_in=norm.fan_in, fan_out=norm.fan_out, rows=norm.rows,
                                    flipped=norm.flipped, uses=norm.uses, rank=rank)
+
+    def lifted_by(self, geometry):
+        """This step with the block's uses (`lag_response`), on a spectral block only (a vector block has rank one)."""
+        norm = geometry.norm
+        spectral = norm is not None and norm.kind == "spectral"
+        return dataclasses.replace(self, uses=norm.uses) if spectral and self.unresolved_rank else None
+
+    def lag_response(self, t, uses):
+        """Muon's on a spectral step, the orthogonalised momentum times the ball's radius; none in a max of uses (its
+        rescale depends on the gradient) or another kind."""
+        spectral = self.kind in ("auto", "spectral") and not self.uses
+        return self._orthogonal.lag_response(t, uses) if spectral else None
 
     def stored_rows(self, param, transposed: bool = False) -> int:
         if self.rows is None:
