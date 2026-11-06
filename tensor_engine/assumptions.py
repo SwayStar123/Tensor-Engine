@@ -515,29 +515,14 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     expectation; ``claims`` as `bounded_input_range`'s."""
     return Stated(
         f"sub-Gaussian input at {op}",
-        f"{op} is {fn}, an activation Lipschitz and bounded only on a bounded input range (`Activation.on_range`), of an "
-        "input whose entries the graph does not bound but derives sub-Gaussian of O(1) variance proxy at init "
-        "(`primitives.base.entry_tail`): a linear map's output of a bounded input, or of a sub-Gaussian one over a "
-        "growing fan-in (given x, (W x)_i sums independent zero-mean init entries times x, sub-Gaussian of proxy "
-        "~ |x|^2 / fan_in, and E exp(t |x|^2 / fan_in) stays bounded: given x's producer's inputs its entries are "
-        "independent, so the expectation factorises there, and the bound follows by induction over the producers), "
-        "shifted by "
-        "fixed or init entries, scaled, summed (over a growing feature axis: given their producer's inputs the "
-        "entries' centred parts sum to a sub-Gaussian of proxy the sum of theirs, and their conditional means add "
-        "coherently into a function of those inputs of at most linear growth, sub-Gaussian at the sum's scale by the "
-        "same induction), gathered at "
-        "fixed positions, multiplied by bounded entries or passed through an activation with "
-        "|phi(x)| <= a + b |x|; v is taken Theta(1) (the input's scale exponent 0). The proved range claims "
-        f"({', '.join(claims)}) do not apply; its rules are read in expectation under that law, where "
-        "E on_range(|x|)^2 is Theta(1) for an on_range growing at most exponentially (exp: E e^(2x) <= e^(2v)), so "
-        "the output's exponent is 0, its change the input's and its gradient the output gradient's (not proved). "
-        "Typical values "
-        "reach that expectation only past a width crossover (exp of a Gaussian: the mean square over N entries is a "
-        "sum of lognormals of log-variance 4v, which obeys the law of large numbers only for log N > 2v; below "
-        "N ~ e^(2v) it is set by its largest entries, about e^(2 sqrt(2 v log N)) / N, which grows with N). v is a "
-        "base constant, so the crossover width is not derived; measured slopes below it exceed the rule "
-        "(docs/findings_log.md, 2026-11-06). An input of heavier tails (exp of an exp, a linear map of a sub-Gaussian "
-        "input over a fixed fan-in, a product of two unbounded factors, a loaded buffer) gets no rule.")
+        f"{op} is {fn}, Lipschitz and bounded only on a bounded input range (`Activation.on_range`). Its input is not "
+        "bounded by the graph but derived sub-Gaussian of O(1) variance proxy at init (`primitives.base.entry_tail`: "
+        "each producer's rule, by induction given its inputs, e.g. a linear map of a bounded input or of a sub-Gaussian "
+        "one over a growing fan-in). The proved range claims "
+        f"({', '.join(claims)}) do not apply; the rules are read in expectation under that law (exp: E e^(2x) <= "
+        "e^(2v), v = Theta(1)): output exponent 0, change the input's, gradient the output gradient's (not proved). "
+        "Typical values reach the expectation only past a width crossover that v sets (exp: N ~ e^(2v); "
+        "docs/findings_log.md, 2026-11-06), which is not derived.")
 
 
 def bounded_data(name: str) -> Stated:

@@ -1,73 +1,13 @@
 # Done
-- **Task 80 Y/Z review fixes (2026-11-06).** A gain's entry tail reads its init law from the IR (`Param.init_law`):
-  a sub-Gaussian input times a random gain is refused at exp. einsum broadcasts a size-1 contracted label (expanded
-  from operand shapes, by fake tensors where the trace has none); the einsum and parameter-matmul lowerings keep the
-  user's node names. The grouped softmax states `coupled_examples` and its mutated forward rule fires. A reshape's
-  inferred extent and a batch-varying fixed table are checked in every build.
-- **Size-1 broadcasts and GAT (task 80 Y, 2026-11-06).** A size-1 feature axis times a tensor is `expand` (copies,
-  backward summed) then `mul` (audit F-8: per-token gates, `.expand`). `exp(s) / segment_sum(exp(s))[idx]` at one
-  fixed index table is a softmax over fixed groups (`Graph.group_softmax`, feature_softmax's rules at fixed N). Entry
-  tails pass a position selection, a constant gain, and a feature sum over a growing count of sub-Gaussian entries.
-  Liveness reads a parameter through its view. GAT traces, derives, lints and conforms along width at init scale.
-- **Swin end to end, einsum, feature pads (task 80 Z, 2026-11-06).** `torch.einsum` is its batched matmul
-  (`_einsums_as_matmul`); `x @ W.t()` / `x @ W` of a parameter is `F.linear`. A feature pad by a fixed fraction of the
-  width is a `concat` with `zero` blocks. Positions of fixed extent flattened into features (Swin's patch merging)
-  are an executed regrouping; crops slice several position axes; `reshape(b, -1, c)` of runtime axes keeps their
-  product. A traced single window merged into the batch is refused (trace larger). The executed drop-path draws its
-  mask as timm / torchvision do, so the graph check replays it. A fixed additive score table (Swin's shifted-window
-  mask) stays refused: the softmax has no rule for it on any layout.
-- **Task 80 activation claims and Lean (2026-11-06).** Every claim the act rule routes to names the activation's
-  executed op: `ACT_BACKWARD` is generated from each activation's Lean backward map (`Activation.lean_vjp`), all
-  differential-tested; new Lean VJPs (identity, hardswish, tanh GELU, sin, decay gate, leaky ReLU, sqrt) and
-  `Ops.hardSwish`. Attainment reads only a row's own entries; the AbsInt lower moments (gelu_tanh, hardswish, relu6,
-  sin) are ActMoments claims ATTAINS cites. leaky_relu is one family over its slope (claims for every slope in
-  [0, 1]; 0 is relu, 1 the identity, others refused). sqrt runs on an input the graph floors at a positive constant
-  (`entry_floor`: h * h + c, a positive activation of a bounded input), claims on [m, inf) proved; refused elsewhere.
-  exp's range M is reported by the Lipschitz certificate (`Certificate.ranges`).
-- **Task 80 fourth review fixes (2026-11-06).** A graph input has an origin (`INPUT_ORIGINS`): only data is read
-  bounded under `bounded_data`; a fixed projection `x @ B` derives no tail, a feature map through a capped activation
-  is bounded. A `max_norm` lookup's own renormalisation is not an in-place write; `x *= c` on an input is refused.
-  The gate fires on exp of a sub-Gaussian input of variance ~9 below its width crossover.
-- **Task 80 third review fixes (2026-11-06).** A linear map's output is sub-Gaussian at init only of a bounded input
-  or of a sub-Gaussian one over a growing fan-in; one-hot inputs are bounded, dense ones bounded under a stated data
-  premise (`bounded_data`); exp of anything heavier is refused (the zoo `mlp(act="exp")`: an exp of an exp). The
-  range premises cite the activation's own claims. Augmented assignment traces as its in-place operator
-  (`_AugmentedProxy`), out of place where nothing else sees the write. In-place writes are read from the recording
-  run (aten schemas, by storage), so a write through any alias (`.data`, `.detach()`, any view) is seen.
-- **Task 80 second review fixes (2026-11-06).** A value written in place (setitem, `*_` methods, `out=`,
-  `inplace=True`) while another node reads it is refused (fx's edges carry the old value). Zeros sized by the runtime
-  node count (`zeros_like(h).index_add_`) trace, with the table's row count checked at execution. Entry tails
-  (`entry_tail`: bounded / sub-Gaussian) replace `bounded_range`; loaded buffers bound nothing. `nn.Softmax` is
-  softmax at its dim. abs's and exp's VJPs are `Ops.absVjp` / `Ops.expVjp` in the claims and `primcheck_elementwise`.
-- **Non-token physical layouts (task 80 C, 2026-11-06).** A per-channel gain on NHWC / NCHW (ConvNeXt's layer scale,
-  timm's `.mul(gamma.reshape(1, -1, 1, 1))`) executes on its channel axis; `torch.stack` is `cat` of unsqueezes; a
-  product with a zero table (`zeros_like` state) is an exact zero; `.t()` / `.T` / transpose plus matmul of two
-  (batch, F) towers are in-batch scores (`IN_BATCH_SCORES`: the batch read as one sequence at its traced size, batch
-  rules refused); Swin's window partition / reverse executes the rows it merges into the batch; `x[..., k]` on a
-  feature axis is `unbind`; `table[index]` is a gathered lookup.
-- **Fixed node maps, pads and runtime extents (task 80 D, 2026-11-06).** A graph's nodes are positions (`TF` / `BTF`;
-  on the batch axis a map couples examples and is refused). `h[idx]` at a fixed index table is a position selection;
-  `index_add_` / `scatter_add` into zeros and a fixed `A @ h` are `PositionReduce`'s nonnegative `table` (rows sum
-  their positions; a fixed count, so exponent 0). A parameter's rows at a fixed index table are a gathered table
-  (timm Swin's relative bias). Zero pads of feature axes are the identity. Pad amounts and position-slice bounds
-  computed from runtime extents (`+ - * // %`) are count expressions replayed at the runtime extents, checked at every
-  build; a position slice off a token layout is a crop.
-- **roll, cumsum, cumprod (task 80 B, 2026-11-06).** `torch.roll` (function, method; position or feature axes, any
-  layout, e.g. Swin's (B, H, W, C) shift) is a `spatial_transform` permutation: it derives as the unrolled model.
-  New `scan` primitive over a fixed extent read from the input's physical layout: a prefix sum passes the exponents;
-  a prefix product of bounded factors too, an upper bound past row 0 for shrinking factors (stated). A scan over a
-  growing extent (positions: maximally correlated rows; width: findings 2026-11-06) or the batch is refused.
-- **exp, abs and integer powers (task 80 A, 2026-11-06).** `exp` and `abs` are registry activations (`exp`:
-  bounded-input, Lipschitz and bounded only on a bounded range, `Activation.on_range`; per op the derivation states
-  `bounded_input_range` where the graph bounds its input, `primitives.base.entry_tail`, else `subgaussian_input` where
-  it derives the input sub-Gaussian at init, and refuses any other input; `abs`: homogeneous, E|z|² = v); `x ** k`, `pow`, `square` for a literal integer k ≥ 1
-  trace as k − 1 `mul`s of x with itself (an even power's capture law a mean); sqrt, rsqrt and other exponents are
-  refused with the reason. Claims proved in Lean (exp's growth in the certificate: `GROWTH_ALGEBRA`), with an AbsInt
-  init obligation for exp under the a.s. range (`act_range`).
-- **Task 80 C / D review fixes (2026-11-06).** Refused at trace time: a zero table multiplier read from runtime
-  extents or input values, a segment sum into zeros wider than its source, a runtime pad
-  of an axis without a runtime extent, one coordinate of a width-scaling axis (`x[..., k]`, now Ellipsis-expanded, or
-  `unbind`); crops are checked per build and at runtime (crossed bounds); one guarded parameter-row lookup.
+- **Reach R1 (task 80, 2026-11-06).** Elementwise: `exp` (on a range; per op `bounded_input_range` or
+  `subgaussian_input` from `Primitive.entry_tail`, `bounded_data` for dense data, else refused; M from the Lipschitz
+  certificate), `abs`, `leaky_relu` (one family over its slope), `sqrt` on a derived positive floor, integer powers as
+  `mul`s; the act claims name every activation's executed op (audit L-1..L-3, L-5, L-7). `roll` is a permutation; new
+  `scan` primitive (cumsum / cumprod over a fixed extent). Non-token layouts: channel gain, stack, zero tables, size-1
+  feature broadcasts (F-8), in-batch scores (`IN_BATCH_SCORES`), Swin window partition and patch merging. Fixed-index
+  maps (`PositionReduce` tables; nodes as positions) and GAT's edge softmax over fixed groups. einsum as one matmul;
+  feature pads by a fixed fraction; runtime-extent pads and slices; `nn.Softmax`. In-place writes another node reads
+  are refused; one coordinate of a width-scaling axis is refused (findings 2026-11-06).
 - **Generality audit 2 (task 88, 2026-11-06).** Eight areas audited for what is hardcoded, narrower than its theory
   or resting on an avoidable assumption; ranked in `research/generality_audit.md`, with strict xfails
   (`tests/test_generality_audit_*.py`) for every reproducible rank 1–2 item.
