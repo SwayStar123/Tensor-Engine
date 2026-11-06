@@ -332,8 +332,9 @@ def spectrum_dynamics(args):
     window = (t >= ts[0]) & (t <= ts[-1])
     emit(args, "spectrum_dynamics", {
         "run": "constant", "lr": peak, "batch": args.batch * args.batch_factor, "window": [float(ts[0]), float(ts[-1])],
-        "covered": [float(t.min()), float(t.max())], "fit": fit_power(t[window], L[window]) if window.sum() >= 4 else None,
-        "trajectory": records, "seconds": round(time.time() - start, 1)})
+        "covered": [float(t.min()), float(t.max())],
+        "fit": fit_power(t[window], L[window]) if window.sum() >= 4 else None, "trajectory": records,
+        "seconds": round(time.time() - start, 1)})
 
 
 def main():

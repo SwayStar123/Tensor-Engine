@@ -41,7 +41,9 @@ def test_operator_matches_dense_metric_curvature():
 
     flat = torch.cat([p.detach().reshape(-1) for p in params])
     root = torch.cat([a.reshape(-1) for a in diag]).sqrt()
-    loss = lambda w: F.cross_entropy(logits(w).reshape(-1, 4), y.reshape(-1))     # noqa: E731
+    def loss(flat):
+        return F.cross_entropy(logits(flat).reshape(-1, 4), y.reshape(-1))
+
     hessian = torch.autograd.functional.hessian(loss, flat)
     jac = torch.autograd.functional.jacobian(logits, flat).reshape(-1, 4, flat.numel())
     probs = logits(flat).reshape(-1, 4).softmax(-1).detach()
