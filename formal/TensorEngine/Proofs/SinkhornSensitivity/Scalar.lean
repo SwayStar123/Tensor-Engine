@@ -177,7 +177,51 @@ theorem sinkhorn_rows_floor {n : ℕ} (iters : ℕ) (ε H : ℝ) (Z : Fin n → 
     (hsmall : 4 * Real.exp (8 * H) * ε ≤ 1) :
     ∀ i j, 1 / (9 * Real.exp (8 * H) ^ 2 * n) ≤ Ops.sinkhornRows ε (Ops.sinkhorn iters ε Z) i j ∧
       Ops.sinkhornRows ε (Ops.sinkhorn iters ε Z) i j ≤ 8 * Real.exp (8 * H) ^ 2 / n := by
-  sorry
+  let E := Real.exp (8 * H)
+  have hE : 0 < E := Real.exp_pos _
+  have hεE : ε ≤ 1 / (4 * E) := by
+    rw [le_div_iff₀ (by positivity)]
+    simpa [E, mul_comm, mul_left_comm, mul_assoc] using hsmall
+  have hH : 0 ≤ H := by
+    let i₀ : Fin n := ⟨0, hn⟩
+    exact (abs_nonneg (Z i₀ i₀)).trans (hZ i₀ i₀)
+  have hEone : 1 ≤ E := by
+    simpa only [E, Real.exp_zero] using Real.exp_le_exp.mpr (by linarith : 0 ≤ 8 * H)
+  have hentries : ∀ i j, 1 / (4 * E) / n ≤ Ops.sinkhorn iters ε Z i j ∧
+      Ops.sinkhorn iters ε Z i j ≤ (2 * E) / n := by
+    simpa only [E, div_div] using
+      (sinkhorn_entries_uniform iters ε H Z hn hiters hZ hε hsmall)
+  have hbridge := rows_floor_bridge ε (1 / (4 * E)) (2 * E)
+    (Ops.sinkhorn iters ε Z) hε (by positivity) hentries
+  intro i j
+  have hb := hbridge i j
+  constructor
+  · calc
+      1 / (9 * Real.exp (8 * H) ^ 2 * n) =
+          (1 / (4 * E)) / (n * ((9 / 4) * E)) := by
+            simp only [E]
+            field_simp
+            <;> ring
+      _ ≤ (1 / (4 * E)) / (n * (2 * E + ε)) := by
+        have hden : 2 * E + ε ≤ (9 / 4) * E := by
+          have hEinv : 1 / (4 * E) ≤ E / 4 := by
+            rw [div_le_div_iff₀ (by positivity) (by positivity)]
+            nlinarith
+          linarith
+        exact div_le_div_of_nonneg_left (by positivity)
+          (mul_pos (by positivity) (add_pos_of_pos_of_nonneg (by positivity) hε))
+          (mul_le_mul_of_nonneg_left hden (by positivity))
+      _ ≤ Ops.sinkhornRows ε (Ops.sinkhorn iters ε Z) i j := hb.1
+  · calc
+      Ops.sinkhornRows ε (Ops.sinkhorn iters ε Z) i j ≤
+          (2 * E) / (n * (1 / (4 * E) + ε)) := hb.2
+      _ ≤ 8 * Real.exp (8 * H) ^ 2 / n := by
+        have hden : 0 < n * (1 / (4 * E) + ε) := by positivity
+        rw [div_le_iff₀ hden]
+        have hn' : (0 : ℝ) < n := by exact_mod_cast (lt_of_lt_of_le Nat.zero_lt_one hn)
+        simp only [E]
+        field_simp
+        nlinarith [Real.exp_pos (8 * H)]
 
 #print axioms affine_recurrence
 #print axioms geometric_recurrence
