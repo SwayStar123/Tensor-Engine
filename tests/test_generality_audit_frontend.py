@@ -1,4 +1,6 @@
-"""Generality audit 2, frontend area: xfail demonstrations. Each asserts the general behaviour and fails today."""
+"""Generality audit 2, frontend area: xfail demonstrations. Each asserts the general behaviour and fails today.
+
+Most tests assert an op kind only (value agreement comes from the default graph-equals-model check)."""
 import torch
 import torch.nn.functional as F
 import pytest
@@ -68,7 +70,7 @@ def _body(how):
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-F-1: module_conformance backpropagates the sum of the outputs: rank-one head gradient")
+                   reason="GA2-F-1 (merges UD10): module_conformance backpropagates the sum of the outputs: rank-one head gradient")
 def test_module_conformance_loss_is_not_rank_one_across_rows():
     """Cross-entropy at init with independent labels gives a head gradient of rank min(rows, classes - 1) = 4; the
     module recorder's loss (`_ModuleRecorder.loss`, sum of the returned values) gives rank 1."""
@@ -90,9 +92,10 @@ def test_subtraction_traces_as_add_of_a_negation():
 
 
 @pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-4: a hand-written LayerNorm is not read as a norm (only the RMS spelling is matched)")
+                   reason="GA2-F-4: a hand-written LayerNorm is not read as a norm (blocked first by F-3 sub; the sub-free spelling "
+                          "h + (-mean) fails on the keepdim statistic broadcast, so F-4 proper is not isolable today)")
 def test_hand_written_layer_norm_is_a_norm():
-    """(x - mean) / sqrt(var + eps) * g + b equals F.layer_norm in value, so it is the same graph."""
+    """(x - mean) / sqrt(var + eps) * g + b equals F.layer_norm in value, so it is the same graph. Fails on F-3 first."""
     assert "norm" in _kinds(_body("manual_layer_norm"))
 
 
@@ -146,7 +149,8 @@ def test_per_token_scalar_gate_traces():
 
 
 @pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-9: an expand's copy axis is misread when its neighbour has the same size (n_kv == n_rep)")
+                   reason="GA2-F-9: an expand's copy axis is misread when its neighbour has the same size (n_kv == n_rep); the "
+                          "graph-equals-model check refuses it (coverage gap)")
 def test_repeat_kv_expand_with_equal_group_and_repeat_counts():
     """Llama's repeat_kv: kv[:, :, None].expand(B, n_kv, n_rep, T, hd).reshape(B, n_kv * n_rep, T, hd). It traces for
     (n_kv, n_rep) = (2, 3), (3, 2), (2, 4), (4, 2); (2, 2) is the same computation."""
@@ -170,7 +174,8 @@ def test_repeat_kv_expand_with_equal_group_and_repeat_counts():
 
 
 @pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-10: a growing fixed table is accepted added (Θ(1) entries stated) but refused multiplied")
+                   reason="GA2-F-10 (rank 4, assumption call): a growing fixed table is accepted added (Θ(1) entries stated) but "
+                          "refused multiplied; extending needs the assumption stated in Derivation.stated")
 def test_growing_buffer_product_follows_the_added_table_rule():
     assert "mul" in _kinds(_body("buffer_product"))
 
@@ -184,12 +189,13 @@ def test_unsupported_tuple_module_is_a_frontend_error():
 
 @pytest.mark.xfail(strict=True, raises=AttributeError,
                    reason="GA2-F-11: position numbers used as data crash with AttributeError")
-def test_position_numbers_as_data_is_a_frontend_error_or_traces():
+def test_position_numbers_as_data_is_refused_with_a_frontend_error():
     with pytest.raises(FrontendError):
         trace(_body("position_numbers"), TOKENS, (16, 32), {"x": "BTF"})
 
 
 @pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-12: an elementwise map is recognised only if listed (leaky_relu is not)")
+                   reason="GA2-F-12 (overlaps task 80): an elementwise map is recognised only if listed (leaky_relu is not); "
+                          "asserts the op kind only, not the derived homogeneity degree")
 def test_homogeneous_elementwise_map_traces():
     assert "act" in _kinds(_body("leaky_relu"))
