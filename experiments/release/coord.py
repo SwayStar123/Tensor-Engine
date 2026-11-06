@@ -28,7 +28,9 @@ SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of e
 # crossover law has no leading term, and the rate at which they fail one whose law holds (each split equally between
 # the models' runs, then over a run's fits: `judge`)
 ERROR_RATE = 0.05
-WIDTHS = (128, 256, 512, 1024)    # PROTOCOL 1a.1, both models; other widths, or a CPU run: a CPU check, not the gate
+# PROTOCOL 1a.1, both models: five, so a mixed row's second-order law (`law_drops`) keeps two lack-of-fit df; other
+# widths, or a CPU run: a CPU check, not the gate
+WIDTHS = (128, 256, 512, 1024, 2048)
 STEPS = 10    # PROTOCOL 1a.1
 PILOT_SEEDS = range(101, 104)    # PROTOCOL 1a.1: the pilot's seeds, disjoint from the gate's 1..count
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side t-test must reach at the seed count its pilot derives
@@ -208,20 +210,18 @@ def _unsound_reason(quantity, unsound):
             f"first: {unsound[0].tensor} {unsound[0].quantity}: {unsound[0].issue}")
 
 
-def low_side(e, power, gaps, ratios, seeds):
-    """The law a row's crossovers declare (`row_law`), RMS^power = a r^(power e) + sum_i b_i r^(power (e - gaps_i))
-    with r the width over the base width, fitted per seed (``seeds``: per seed, the RMS at each ratio) by least squares
-    relative to each width's seed mean (seed noise is multiplicative): a's mean, its standard error over the seeds and
-    their degrees of freedom; the lack-of-fit F of the law against the seeds' pure error with its degrees of freedom (a
-    decay the law cannot carry, e.g. one slower than its dropped terms but still vanishing, fails it); and the largest
-    cosine between the leading term and another over the ratios (near 1: barely separable, which the standard error
-    carries). Unidentifiable (a reason, not a fit) without more widths than terms (no fit to test) or with fewer than
-    two seeds, or seeds that do not vary. Approximation: crossovers acting on the row multiplicatively also give
-    cross terms b_ij r^(power (e - gaps_i - gaps_j)), omitted (each decays faster than its factors' terms; with them
-    two gaps leave no fit to test at four widths); an omitted term the law cannot carry raises F and biases a, so
-    toward failing."""
-    exponents = [power * e, *(power * (e - gap) for gap in gaps)]
-    names = ["b"] if len(gaps) == 1 else [f"b{i}" for i in range(1, len(gaps) + 1)]
+def low_side(e, power, drops, ratios, seeds):
+    """The law a row's crossovers declare (`row_law`, `law_drops`), RMS^power = a r^(power e) + sum_i b_i
+    r^(power (e - drops_i)) with r the width over the base width, fitted per seed (``seeds``: per seed, the RMS at each
+    ratio) by least squares relative to each width's seed mean (seed noise is multiplicative): a's mean, its standard
+    error over the seeds and their degrees of freedom; the lack-of-fit F of the law against the seeds' pure error with
+    its degrees of freedom (a decay the law cannot carry, e.g. one slower than its dropped terms but still vanishing,
+    fails it); and the largest cosine between the leading term and another over the ratios (near 1: barely separable,
+    which the standard error carries). Unidentifiable (a reason, not a fit) without more widths than terms (no fit to
+    test) or with fewer than two seeds, or seeds that do not vary. A term the law omits (`law_drops`) that it cannot
+    carry raises F and biases a, so toward failing."""
+    exponents = [power * e, *(power * (e - drop) for drop in drops)]
+    names = ["b"] if len(drops) == 1 else [f"b{i}" for i in range(1, len(drops) + 1)]
     law = f"RMS^{power:g} = a n^{exponents[0] + 0.0:g}" + "".join(f" + {b} n^{x + 0.0:g}"     # + 0.0: no -0
                                                                  for b, x in zip(names, exponents[1:]))
     if len(set(ratios)) <= len(exponents):
@@ -250,40 +250,51 @@ def low_side(e, power, gaps, ratios, seeds):
 
 
 def row_law(reached):
-    """(direction, power, gaps, None) of a row the crossovers ``reached`` (`Derivation.crossover_reach`) reach, or
-    (None, None, (), why it is undetermined). No crossover: direction None (two-sided). All lowering it: "lowers" (the
-    slope is one-sided above the derived exponent), all raising it: "raises" (one-sided below); the law is their
-    `Reach.law` terms joined, each a power-q sum, which they must share. A crossover of a claim that is not an identity,
-    a mixed one, one whose coefficient is not derived (each with its `Reach.why`), both directions, a gain-1 cycle
-    (`crossover.CYCLE_RATE`), or laws of different powers leave it undetermined."""
+    """(direction, power, gaps, None, mixed) of a row the crossovers ``reached`` (`Derivation.crossover_reach`) reach,
+    or (None, None, (), why it is undetermined, False). No crossover: direction None (two-sided). All lowering it:
+    "lowers" (the slope is one-sided above the derived exponent), all raising it: "raises" (one-sided below); the law
+    is their `Reach.law` terms joined, each a power-q sum, which they must share; ``mixed``: some reach is tied or a
+    gain-1 cycle (`Reach.mixed`), so the row's law is read to second order (`law_drops`, `crossover.PATH_MIX`). A
+    crossover of a claim that is not an identity, one moving it both ways, one whose coefficient is not derived (each
+    with its `Reach.why`), both directions, or laws of different powers leave it undetermined."""
     if not reached:
-        return None, None, (), None
+        return None, None, (), None, False
     not_identity = [str(r.crossover) for r in reached if r.crossover.kind != "identity"]
     if not_identity:
         return None, None, (), ("it rests on crossovers of claims that are not identities, whose one-sided reading is "
-                                "not derived: " + "; ".join(not_identity))
-    mixed = [f"{r.crossover} ({r.why})" for r in reached if r.direction == crossover.MIXED]
-    if mixed:
-        return None, None, (), "crossovers give its slope no one-sided reading along width: " + "; ".join(mixed)
+                                "not derived: " + "; ".join(not_identity)), False
+    both_ways = [f"{r.crossover} ({r.why})" for r in reached if r.direction == crossover.MIXED]
+    if both_ways:
+        return (None, None, (), "crossovers give its slope no one-sided reading along width: " + "; ".join(both_ways),
+                False)
     underived = [f"{r.crossover} ({r.why})" for r in reached if r.coefficient is None]
     if underived:
         return None, None, (), ("its coefficient on these crossovers' claims is not derived, so neither is its law: "
-                                + "; ".join(underived))
+                                + "; ".join(underived)), False
     directions = {r.direction for r in reached}
     if len(directions) > 1:
         return None, None, (), ("its crossovers lower and raise its slope: " + "; ".join(
-            f"{r.crossover} ({r.direction})" for r in reached))
-    cycles = [str(r.crossover) for r in reached if r.cycle]
-    if cycles:
-        return None, None, (), ("it rests on gain-1 cycles, whose paths mix powers of the claim with weights not "
-                                "derived, so no power law is derived for it (crossover.CYCLE_RATE): "
-                                + "; ".join(cycles))
+            f"{r.crossover} ({r.direction})" for r in reached)), False
     laws = dict.fromkeys(r.law() for r in reached)
     powers = {q for q, _ in laws}
     if len(powers) > 1:
         return None, None, (), "its crossovers' laws are sums of different powers: " + "; ".join(
-            f"{r.crossover} (power {r.law()[0]})" for r in reached)
-    return directions.pop(), powers.pop(), tuple(sorted(dict.fromkeys(g for _, g in laws))), None
+            f"{r.crossover} (power {r.law()[0]})" for r in reached), False
+    return (directions.pop(), powers.pop(), tuple(sorted(dict.fromkeys(g for _, g in laws))), None,
+            any(r.mixed for r in reached))
+
+
+def law_drops(gaps, mixed, widths):
+    """(the drops of a row's `low_side` law, its order): ``gaps`` (`row_law`), the first order; for a ``mixed`` row
+    (`crossover.PATH_MIX`) also every second-order drop g_i + g_j not among them, the smallest first, as many as leave
+    one lack-of-fit df at ``widths`` widths. Order 2 where every second-order drop is kept, else 1. Approximation: a
+    row not mixed omits the cross terms g_i + g_j of crossovers acting on it multiplicatively (each decays faster than
+    its factors' terms); an omitted term biases toward failing (`low_side`)."""
+    if not mixed:
+        return tuple(gaps), 1
+    second = sorted({g + h for i, g in enumerate(gaps) for h in gaps[i:]} - set(gaps))
+    kept = second[:max(widths - 2 - len(gaps), 0)]
+    return tuple(sorted((*gaps, *kept))), 2 if len(kept) == len(second) else 1
 
 
 def slope_holds(direction, measured, derived, tolerance):
@@ -301,8 +312,9 @@ def criteria(arm, derivation, widths, rms, steps):
     ``steps`` steps (`Crossover.applies`) and move the row's slope (`Derivation.crossover_reach`, resting on
     `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``) set its check (`row_law`): none, two-sided
     within SLOPE_TOLERANCE of e; lowering it, at most SLOPE_TOLERANCE above e and, below, their law fitted
-    (`low_side`) with its leading coefficient significantly positive (`judge`); raising it, the mirror (at least
-    SLOPE_TOLERANCE below e; the law's power is negative). A quantity without a single derived exponent (missing, an
+    (`low_side`, to the order `law_drops` reads, recorded as the fit's ``order``) with its leading coefficient
+    significantly positive (`judge`); raising it, the mirror (at least SLOPE_TOLERANCE below e; the law's power is
+    negative). A quantity without a single derived exponent (missing, an
     Envelope, Undetermined, not finitely evaluable, resting on a rule requirement violated along width,
     `Derivation.unsound_along`), measured across a crossover of its exponent (`Derivation.crossed_along`: past a
     "below" one, the rank reading's, or before an "above" one of alternatives), whose crossovers leave it undetermined
@@ -324,7 +336,7 @@ def criteria(arm, derivation, widths, rms, steps):
     for quantity, name in keys:
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
         unsound = unsound_along_width.get((quantity, name))
-        direction, power, gaps, undetermined = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
+        direction, power, gaps, undetermined, _ = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
         if unsound:
             violations[quantity, name] = _violations(unsound)
             reasons[quantity, name] = _unsound_reason(quantity, unsound)
@@ -356,11 +368,13 @@ def criteria(arm, derivation, widths, rms, steps):
         ys = [mean[width][key] for width in widths]
         # the slope of the seeds' mean RMS (PROTOCOL 1a.1), not `compare`'s mean of per-seed slopes
         measured = float(np.polyfit(np.log(ratios), np.log(ys), 1)[0]) if all(y > 0 for y in ys) else None
-        direction, power, gaps, _ = laws[key]
+        direction, power, gaps, _, mixed = laws[key]
         reached = reach.get(key, ())
+        drops, order = law_drops(gaps, mixed, len(widths))
         fits = [] if reason or direction is None else [
-            low_side(check.engine, float(power), [float(g) for g in gaps], ratios,
-                     [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))])]
+            {**low_side(check.engine, float(power), [float(g) for g in drops], ratios,
+                        [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))]),
+             "order": order}]
         unidentifiable = [fit["unidentifiable"] for fit in fits if "unidentifiable" in fit]
         if unidentifiable:
             reason = "the low-side law is unidentifiable at the measured widths and seeds: " + "; ".join(unidentifiable)
@@ -375,7 +389,8 @@ def criteria(arm, derivation, widths, rms, steps):
             "crossovers": [f"{r.crossover} ({r.direction})" for r in reached] + [str(c) for c in below.get(key, ())],
             "stated": [s.name for s in crossover.stated([r.crossover for r in reached] + list(below.get(key, ())))]
                       + ([crossover.CROSSOVER_PROBE.name] if reached else [])
-                      + ([crossover.CYCLE_RATE.name] if any(r.cycle for r in reached) else []),
+                      + ([crossover.CYCLE_RATE.name] if any(r.cycle for r in reached) else [])
+                      + ([crossover.PATH_MIX.name] if mixed else []),
             "local_min_widths": [None if (low := r.crossover.min_ratio(SLOPE_TOLERANCE)) is None else low * widths[0]
                                  for r in reached],
             "local_max_widths": [None if (high := c.max_ratio()) is None else high * widths[0]
