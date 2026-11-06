@@ -194,6 +194,10 @@ class Rope(Primitive):
         return StepRule(lambda g: (replace(g, abs_mean=None, kurt=3.0, share=0.0),))
 
     def limit(self, op, model, xs, layer, name):
+        if "buffer" in op.attrs:
+            raise NotImplementedError(f"rope {op.output.name}: its frequencies are the module buffer "
+                                      f"{op.attrs['buffer']!r} loaded at each scale; the limit has no module to load "
+                                      "it at its virtual size")
         return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):

@@ -9,7 +9,8 @@ import pytest
 from experiments.tp_engine_check import GRAPHS, TRANSFORMER_BASE, base_lr
 from tensor_engine import (ADAM, LION, MUON, SGD, Mono, derive, derive_for, derive_in_limit_regime, limit_reference,
                            parameterize)
-from tensor_engine.model_zoo.models import mlp, transformer
+from tensor_engine import Graph
+from tensor_engine.model_zoo.models import attention_block, mlp, transformer
 from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import ParticleNoise, Row, _first_steps, compare, rank_regime_mismatches, verdicts
@@ -221,3 +222,45 @@ def test_planted_fault_that_grows_logits_is_a_real_disagreement():
     d, _, planted = _planted(build())
     caught = run(d, base, base_depth=base_depth, rules=planted, steps=2)
     assert [r.verdict.split(":")[0] for r in caught.real] == ["LIMIT DIVERGES"]
+
+
+def _refusal(d, base):
+    """The one run refusal of the reference on ``d``."""
+    result = limit_reference(d, base, lr=base_lr(d.graph, d.row_steps[0]), **CHEAP)
+    assert not result.rows
+    (refusal,) = result.out_of_reach
+    return refusal
+
+
+def test_a_rope_with_a_module_buffer_is_refused_naming_the_buffer():
+    """The limit has no module to load a frequency buffer at its virtual size: a refusal, not a crash."""
+    g = Graph(positions=Mono.of(positions=1))
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.rope(g.linear(g.input("x", d_in), n, "W_in"), "rotated", over=n, buffer="inv_freq")
+    g.loss(g.linear(h, d_out, "W_out"))
+    refusal = _refusal(derive_for(g, ADAM), {"in": 8, "hidden": 16, "out": 8})
+    assert (refusal.kind, refusal.triage) == ("NotImplementedError", UNSUPPORTED)
+    assert "inv_freq" in refusal.reason
+
+
+def test_inconsistent_merge_bases_are_refused_up_front_naming_the_dims():
+    """A merge of (heads, head_dim) into d_model at bases whose entry counts differ would reshape wrongly."""
+    d = derive_for(attention_block(grow="heads"), ADAM)
+    base = {"vocab": 8, "d_model": 16, "heads": 4, "head_dim": 8}
+    with pytest.raises(ValueError, match=r"heads.*head_dim.*d_model"):
+        limit_reference(d, base, lr=0.02, **CHEAP)
+    assert limit_reference(d, {**base, "d_model": 32}, lr=0.02, **CHEAP).applicable
+
+
+def test_a_parameter_that_does_not_affect_the_loss_is_refused_naming_it():
+    """The derivation gives it no rule (an issue); the limit refuses it as `GraphModel` does, not with a KeyError."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu")
+    g.linear(h, n, "W_dead")
+    g.loss(g.linear(h, d_out, "W_out"))
+    d = derive_for(g, ADAM)
+    assert "parameter W_dead does not affect the loss" in d.issues
+    refusal = _refusal(d, {"in": 8, "hidden": 16, "out": 8})
+    assert (refusal.kind, refusal.triage) == ("ValueError", UNSUPPORTED_OR_ERROR)
+    assert "'W_dead'" in refusal.reason

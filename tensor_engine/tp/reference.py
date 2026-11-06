@@ -22,6 +22,7 @@ from ..validate import at_measurement
 from . import BASE_EPS
 from .compare import Row, compare, rank_regime_mismatches
 from .program import transform_of
+from .tape import check_regroups
 
 BATCH, POSITIONS = 2, 4     # the limit's fixed batch: its updates' rank is at most steps * BATCH * POSITIONS
 UNSUPPORTED, UNSUPPORTED_OR_ERROR = "unsupported", "unsupported-or-error"
@@ -125,6 +126,7 @@ def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | Non
         raise ValueError("limit_reference: a derivation without an optimizer (`derive`): the limit trains under the "
                          "one its rules were derived for (`derive_for`)")
     optimizer, graph = derivation.row_steps[0], derivation.graph
+    check_regroups(graph, base)
     gaps = declared_gaps(graph, optimizer) + rank_gaps(derivation, compare_kwargs.get("ratios"))
     if gaps:
         return Reference(out_of_reach=gaps)
