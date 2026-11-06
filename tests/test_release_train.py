@@ -1109,7 +1109,7 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
     assert {finding.kind for finding in findings} <= {"gauge", "starved", "undetermined"}, "\n".join(map(str, findings))
     mixing_only = mixing_only_params(traced.graph)
-    assert [finding.params for finding in findings if finding.kind == "undetermined"] == mixing_only
+    assert sorted(finding.params for finding in findings if finding.kind == "undetermined") == sorted(mixing_only)
     _, groups, _ = arms.build(cfg)
     decays = {}    # every torch group of an engine parameter: one zero-decay group would leave the gauge free
     for group in groups:
