@@ -219,8 +219,9 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
 )
 
 
-# Complete(d)P Table 1 (`docs/papers/complete_d_p.md`, [tab:47-50]), eps of the hidden biases and norms (width and depth),
-# the QK norms (depth only) and the final norm ("output weights/biases/norms", width-free), on the transformer zoo's names.
+# Complete(d)P Table 1 (`docs/papers/complete_d_p.md`, [tab:47-50]), eps of the hidden biases and norms (width and
+# depth), the QK norms (depth only) and the final norm ("output weights/biases/norms", width-free), on the transformer
+# zoo's names.
 _HIDDEN_VECTORS = ("b_q", "b_k", "b_v", "b_o", "b_up", "b_down", "ln_attn", "ln_mlp")
 
 
@@ -234,22 +235,26 @@ def _complete_d_p_vector_eps(alpha):
 COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF = _complete_d_p_vector_eps(Fraction(1, 2))
 COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE = _complete_d_p_vector_eps(Fraction(1))
 for _reference in ("COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE"):
-    KNOWN_DISAGREEMENTS[(_reference, "ln_f", "eps")] = KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")]
+    KNOWN_DISAGREEMENTS[(_reference, "ln_f", "eps")] = KNOWN_DISAGREEMENTS[
+        ("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")]
 
 # The engine's value at each CompleteP disagreement that is not a gauge fold (an unembedding cell agrees once the
-# multiplier is folded in) or lr * wd constant (a weight decay): pinned with the reason, so a disagreement pins both sides.
+# multiplier is folded in) or lr * wd constant (a weight decay): pinned with the reason, so a disagreement pins both
+# sides.
 DISAGREEMENT_ENGINE_VALUES = {
     **{(reference, "unembed", "multiplier"): ONE for reference in ("COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE")},
     **{(reference, name, "eps"): Mono.of(depth=depth, width=-2)
-       for reference, depth in (("COMPLETEP_ALPHA_HALF", "-1/2"), ("COMPLETEP_ALPHA_ONE", -1)) for name in ("W_q", "W_k")},
+       for reference, depth in (("COMPLETEP_ALPHA_HALF", "-1/2"), ("COMPLETEP_ALPHA_ONE", -1))
+       for name in ("W_q", "W_k")},
     **{("COMPLETEP_ALPHA_HALF", name, "lr"): mono_min((Mono.of(depth="-1/2"), n(-1))) for name in ("W_q", "W_k")},
-    **{("COMPLETEP_ALPHA_HALF", name, "lr"): mono_min((Mono.of(depth="-1/2", width=1), ONE)) for name in ("b_q", "b_k")},
+    **{("COMPLETEP_ALPHA_HALF", name, "lr"): mono_min((Mono.of(depth="-1/2", width=1), ONE))
+       for name in ("b_q", "b_k")},
     **{(reference, "ln_f", "eps"): n(-1)
        for reference in ("COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE")},
 }
 
-# CompleteP states the unembedding in an output-multiplier gauge, the engine's is multiplier-free: a cell agrees once the
-# multiplier is folded in (init and lr scale with it, eps against it).
+# CompleteP states the unembedding in an output-multiplier gauge, the engine's is multiplier-free: a cell agrees once
+# the multiplier is folded in (init and lr scale with it, eps against it).
 GAUGE_SIGN = {"init_std": 1, "lr": 1, "eps": -1}
 
 
@@ -658,7 +663,8 @@ PAPER_CLAIM_RECORDS = {
     name: globals()[name] for name in (
         "TP5_TABLE3", "COMPLETE_D_P_EPS", "COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE",
         "COMPLETEP_BRANCH_SCALE", "U_MUP", "MUON_SPECTRAL", "COMPLETE_D_P_TRANSFORMER",
-        "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE", "COMPLETE_D_P_SCHEDULE", "SCG_BATCH", "POWER_LINES_ADAMW", "MUP_MOE_ROUTER_FIXED",
+        "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE", "COMPLETE_D_P_SCHEDULE", "SCG_BATCH",
+        "POWER_LINES_ADAMW", "MUP_MOE_ROUTER_FIXED",
         "COMPLETE_MUE_ROUTER", "MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III",
         "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
         "MOONLIGHT_MUON", "JORDAN_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS",
@@ -731,8 +737,8 @@ _CP_ROWS = {
 # Complete(d)P table lines; cell 2 is mu-P, 3 Complete(d)P, 4 the batch/token factor.
 _CDP_ROWS = {
     "emb_init": 33, "hidden_init": 34, "unemb_init": 37, "emb_lr": 40, "hidden_lr": 41, "norm_lr": 42,
-    "unemb_ln_lr": 43, "unemb_lr": 44, "hidden_eps": 47, "qk_eps": 48, "emb_eps": 49, "out_eps": 50, "wd": 53, "beta1": 58,
-    "beta2": 59, "steps": 61,
+    "unemb_ln_lr": 43, "unemb_lr": 44, "hidden_eps": 47, "qk_eps": 48, "emb_eps": 49, "out_eps": 50, "wd": 53,
+    "beta1": 58, "beta2": 59, "steps": 61,
 }
 # TP5 Table 3 rows and the column of each role in them.
 _TP5_ROWS = {"init": "tex:449-450", "sgd": "tex:451-452", "adam": "tex:453-454"}
@@ -867,7 +873,8 @@ PAPER_CLAIM_EVIDENCE = {
     **{f"QIU_{name}": {
         field: _qiu_source(name, field[1], _qiu_width_symbols(field[0], name.endswith("_BLOCKED")))
         for field in claims} for name, claims in QIU_WIDTH.items() if name != "SGD"},
-    "QIU_SGD": {(role, "lr"): Source(_PRECOND, "L:830", term=r"\tfrac{\dout}{\din}", bind=_fans(role, r"\dout", r"\din"))
+    "QIU_SGD": {(role, "lr"): Source(_PRECOND, "L:830", term=r"\tfrac{\dout}{\din}",
+                                     bind=_fans(role, r"\dout", r"\din"))
                 for role, _ in QIU_WIDTH["SGD"]},
     "QIU_DEPTH": {field: _qiu_source(field[0], field[1], _QIU_DEPTH_SYMBOLS) for field in QIU_DEPTH},
     "TP5_TABLE3": {

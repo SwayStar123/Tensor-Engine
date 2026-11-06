@@ -649,10 +649,11 @@ def test_score_rows_match_the_softmax_backward_under_their_law(name):
 ATTENTION_BASE = {"width": 8, "head": 8, "classes": 4}
 SKEWED_TARGETS = DataLaw(targets=(0.7, 0.1, 0.1, 0.1))     # a shared loss gradient: the loss kernel is not the identity
 # UNVERIFIED: a budget for the error of the signal-covariance model (`softmax.SCORE_ROWS`, which states its error is
-# unbounded; the self-attended score q_t . k_t is not exchangeable with the others), relative to each measured matrix. No
-# derived bound exists (todo "Bound SCORE_ROWS's error"): the error is a term beyond the row law, not identified; the
-# measured deficit grows with T. Set after measuring (1800 seeds: findings 2026-10-24), not derived. With three jackknife standard errors added (W_q and W_k's
-# within-sequence SE is 3-9% of the matrix's norm) the effective within budget is 20-35% for them, 13-17% for W_v.
+# unbounded; the self-attended score q_t . k_t is not exchangeable with the others), relative to each measured matrix.
+# There is no derived bound (todo "Bound SCORE_ROWS's error"): the error is a term beyond the row law, not identified;
+# the measured deficit grows with T. Set after measuring (1800 seeds: findings 2026-10-24), not derived. With three
+# jackknife standard errors added (W_q and W_k's within-sequence SE is 3-9% of the matrix's norm) the effective within
+# budget is 20-35% for them, 13-17% for W_v.
 UNVERIFIED_SIGNAL_BUDGET = 0.10
 SIGNAL_SEEDS = 1800
 SIGNAL_SEED_POOL = hashed_seeds(SIGNAL_SEEDS, SIGNAL_SEED_BLOCK)
@@ -1082,8 +1083,8 @@ def test_attention_first_step_states_its_score_row_law():
     ("zero_slot_T4", {"constant", "query"}), ("T4", {"masked"}), ("cross_4q_6k", {"query"}),
     ("causal_4q_6k", {"masked"}), ("window3_T8", {"masked"}), ("unmasked", {"query"})])
 def test_the_rows_state_what_execution_leaves_unconfirmed_by_their_structure(case, expected):
-    """`ScoreRows.unconfirmed`: the constant-key statement only with a zero slot; the query-correlation statement on rows
-    seeing every key, the masked-row one otherwise, never both; none without score rows (one position, an MLP)."""
+    """`ScoreRows.unconfirmed`: the constant-key statement only with a zero slot; the query-correlation statement on
+    rows seeing every key, the masked-row one otherwise, never both; none without score rows (one position, an MLP)."""
     from tensor_engine.primitives.softmax import (CONSTANT_KEY_UNCONFIRMED, MASKED_ROWS_UNCONFIRMED,
                                                   QUERY_CORRELATION_UNCONFIRMED)
     statements = {"constant": CONSTANT_KEY_UNCONFIRMED, "masked": MASKED_ROWS_UNCONFIRMED,

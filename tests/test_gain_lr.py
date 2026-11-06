@@ -11,7 +11,7 @@ from tensor_engine.assumptions import Propagation
 from tensor_engine.graph import total_size
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tests.slope_null import SMALL_SIZES_FINDING, Mean, alone, deviation, fresh, log_slope, misses, predicted, shifted
+from tests.slope_null import FINDING, Mean, alone, deviation, fresh, log_slope, misses, predicted, shifted
 
 WIDTHS = (64, 128, 256, 512)
 EXPLOSION = Fraction(1, 2)      # width exponent of the growing readout component `_draw` adds orthogonally
@@ -154,7 +154,7 @@ def _assert_orthogonal_amplitude(ratio):
 
 DRAWS, TRAINED_DRAWS = 96, 40
 # recorded offsets (regression tripwires, not tests of the exponent), measured on held-out draws DRAWS .. 2 DRAWS - 1
-# and TRAINED_DRAWS .. 2 TRAINED_DRAWS - 1 (`SMALL_SIZES_FINDING`); the trained logits' +0.042 sits at its band's edge
+# and TRAINED_DRAWS .. 2 TRAINED_DRAWS - 1 (`FINDING`); the trained logits' +0.042 sits at its band's edge
 # (0.041) there and is not recorded
 LOGIT_NORM = -0.023
 TRAINED_OFFSETS = {"orthogonal": -0.034, "aligned": 0.043}
@@ -162,8 +162,8 @@ TRAINED_OFFSETS = {"orthogonal": -0.034, "aligned": 0.043}
 
 def _assert_conforms(slopes, names, expected, offsets=None):
     """Each quantity's slope over the draws at the engine's exponent (`slope_null.misses`; ``offsets``: recorded
-    finite-width offsets beyond the band, `SMALL_SIZES_FINDING`)."""
-    deviations = [deviation(name, offset, SMALL_SIZES_FINDING) for name, offset in (offsets or {}).items()]
+    finite-width offsets beyond the band, `FINDING`)."""
+    deviations = [deviation(name, offset, FINDING) for name, offset in (offsets or {}).items()]
     assert not misses({name: Mean.of(slopes[name]) for name in names}, expected, deviations)
 
 
@@ -369,8 +369,9 @@ def _assert_attenuation_detected(train_steps):
     """Attenuating the diagnostic gain lr by width^ATTENUATION moves the linearization to the engine's exponent for it,
     away from the shipped one: the param-group coefficient and the optimizer step themselves change."""
     shipped, moved = (_exponents(lr)["linearization"] for lr in (Mono(), Mono.of(width=ATTENUATION)))
-    attenuated = fresh(lambda seed: _cross_entropy_draw(seed, train_steps=train_steps, gain_lr_power=float(ATTENUATION))[0][
-        "linearization"], shipped, moved, pilot=32)
+    def attenuated_draw(seed):
+        return _cross_entropy_draw(seed, train_steps=train_steps, gain_lr_power=float(ATTENUATION))[0]["linearization"]
+    attenuated = fresh(attenuated_draw, shipped, moved, pilot=32)
     assert not misses({"linearization": attenuated}, {"linearization": moved})
     assert attenuated.rejects(shipped, at=moved), attenuated
 

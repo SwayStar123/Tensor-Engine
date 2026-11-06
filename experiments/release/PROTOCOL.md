@@ -662,8 +662,16 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   slope's Student-t margin, k se of the per-seed slopes (`validate.Check.margin`, `coord.slope_margin`, one-sided
   where a crossover bounds the row) at ERROR_RATE split over the model run's slope checks, replacing the bare ±0.15. A
   margin above 0.15 leaves the row underpowered, which fails (`validate.gate`), and the power rule's seed count also
-  brings every pilot slope margin within 0.15 (`seeds.seed_count`); that count is bounded only by the pilot's spread (a spread that is large against 0.15 needs a large count: the margin falls as 1/√n, there is no cap). The 0.15 is a stated, hand-set, uncalibrated allowance: a row without a crossover has no derived finite-size term, and the crossover terms of the others bound only the side they move (todo: derive the allowance from the rows' leading finite-size terms). The slope is now `compare`'s mean of per-seed slopes, the estimator its standard error belongs to, not the slope of the seeds' mean RMS (Jensen shift as in the 2026-11-05 entry); ERROR_RATE is split equally between the low-side fits and the slope checks (each family 0.05 / 2, then per model run and per check), so the gate errs at most at 0.05 over both. The crossovers' minimum width still uses 0.15.
-  Low-side tests, arms, widths and levels unchanged.
+  brings every pilot slope margin within 0.15 (`seeds.seed_count`); that count is bounded only by the pilot's spread
+  (a spread that is large against 0.15 needs a large count: the margin falls as 1/√n, there is no cap). The 0.15 is a
+  stated, hand-set, uncalibrated allowance: a row without a crossover has no derived finite-size term, and the
+  crossover terms of the others bound only the side they move (todo: derive the allowance from the rows' leading
+  finite-size terms). The slope is now `compare`'s mean of per-seed slopes, the estimator its standard error belongs
+  to, not the slope of the seeds' mean RMS (Jensen shift as in the 2026-11-05 entry). ERROR_RATE is split equally
+  between the low-side fits and the slope checks (each family 0.05 / 2, then per model run and per check:
+  `coord.level`), so the gate errs at most at 0.05 over both; the low-side fits' level per model run is therefore
+  0.05 / 4 over its fits, was 0.05 / 2. The crossovers' minimum width still uses 0.15. Low-side tests otherwise, arms
+  and widths unchanged.
 - 2026-11-06: the "write" role is read from the graph (output carried into the residual stream, `stream_contacts`),
   not from the sign of the lr's depth exponent. Under the unit gauge the depth factor sits in the multiplier, so the
   old rule labelled the residual writes "hidden"; they are now "write". The μP gauge's roles are unchanged.

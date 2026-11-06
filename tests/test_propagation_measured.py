@@ -89,13 +89,13 @@ RESPONSE_OFFSETS = {("-1", False): -0.094}
 @pytest.mark.parametrize("alpha", ["-1", "-1/2"])
 @pytest.mark.parametrize("tied", [False, True])
 def test_tied_blocks_add_their_propagated_changes_coherently_and_independent_ones_do_not(alpha, tied):
-    """Engine finding 8, measured (`experiments/tied_blocks.py`): the response of the final stream to an upstream change,
-    along depth 2 .. 32, over independent seed sets, both graphs at the untied graph's parameterization. At branch
-    L^-1/2 the independent stack stays O(1) and the tied stack grows like L^1/2: the stated policy selects a coherent
-    prop sum (`rules.depth_coherence`) from the structurally derived tie (`roles.depth_tied_streams`) and says the tied
-    alpha = 1/2 stack has no stable parameterization (`tests/test_depth_tied.py`). Its last slope along depth is the
-    engine's (`slope_null.stream_response`), at its recorded offset where one is (`RESPONSE_OFFSETS`), and rejects the
-    other graph's where they differ."""
+    """Engine finding 8, measured (`experiments/tied_blocks.py`): the response of the final stream to an upstream
+    change, along depth 2 .. 32, over independent seed sets, both graphs at the untied graph's parameterization. At
+    branch L^-1/2 the independent stack stays O(1) and the tied stack grows like L^1/2: the stated policy selects a
+    coherent prop sum (`rules.depth_coherence`) from the structurally derived tie (`roles.depth_tied_streams`) and says
+    the tied alpha = 1/2 stack has no stable parameterization (`tests/test_depth_tied.py`). Its last slope along depth
+    is the engine's (`slope_null.stream_response`), at its recorded offset where one is (`RESPONSE_OFFSETS`), and
+    rejects the other graph's where they differ."""
     from experiments.tied_blocks import DEPTHS, response
     graphs = {t: M.deep_transformer(branch_scale=Mono.of(depth=alpha), tied_depth=t) for t in (False, True)}
     d = derive_for(graphs[False], ADAM, init_independent_of=("depth",))

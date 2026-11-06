@@ -6,7 +6,8 @@ Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3
     tied (where the stated-policy reading finds no stable parameterization);
   (a) forward sum of the branches: L^-1: -0.52 untied, +0.01 tied; L^-1/2: 0.00 untied, +0.53 tied (coherent);
   (b) the tied weight's gradient accumulation (tied W_q / one untied layer's): L^-1: +0.90 (the engine's coherent 1);
-    L^-1/2: +0.49 against the engine's coherent 1 (findings 2026-11-06 'At branch L^-1/2 the engine's init forward and its depth sum disagree on a tied stack').
+    L^-1/2: +0.49 against the engine's coherent 1 (findings 2026-11-06 'At branch L^-1/2 the engine's init forward and
+    its depth sum disagree on a tied stack').
 `Assumptions.depth_tied` records the structurally derived selector (the residual ops of tied streams); `residual.py` and
 `solve._tied_gradient_gains` apply the selected stated policy to changes and tied-weight gradients.
 """
@@ -294,8 +295,8 @@ FORWARD_OFFSETS = {("-1", True): 0.0063, ("-1/2", True): 0.046}
 @pytest.mark.slow
 @pytest.mark.parametrize("alpha, tied", [("-1", False), ("-1", True), ("-1/2", False), ("-1/2", True)])
 def test_measured_forward_sum_of_tied_branches(alpha, tied):
-    """(a) The forward sum of the L branches' writes at init (RMS of final stream - stream input, depth 2 .. 32): its last
-    slope along depth is the engine's (`slope_null.stream_sum`: coherent when tied, a CLT sum otherwise), the tied
+    """(a) The forward sum of the L branches' writes at init (RMS of final stream - stream input, depth 2 .. 32): its
+    last slope along depth is the engine's (`slope_null.stream_sum`: coherent when tied, a CLT sum otherwise), the tied
     stack's at its recorded offset (`FORWARD_OFFSETS`), and rejects the other graph's reading with power."""
     from experiments.tied_blocks import DEPTHS
     graphs, d = _graphs(alpha)
@@ -322,7 +323,8 @@ def _tied_gradient_gains(alpha):
     at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
 
     def grad(graph, depth_tied):
-        return evaluate(graph, d.scales, replace(at_init, depth_tied=depth_tied), d.evaluated_factors).params["W_q"].grad
+        e = evaluate(graph, d.scales, replace(at_init, depth_tied=depth_tied), d.evaluated_factors)
+        return e.params["W_q"].grad
     untied = grad(graphs[False], None)
     return tuple(float((grad(graphs[True], tied) - untied).get("depth"))
                  for tied in (tuple(roles.depth_tied_residuals(graphs[True])), ()))

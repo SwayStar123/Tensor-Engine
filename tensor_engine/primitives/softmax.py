@@ -507,9 +507,10 @@ class ScoreRows:
         return self.law.visible
 
     @property
-    def unconfirmed(self) -> tuple:
+    def unconfirmed(self) -> tuple[Stated, ...]:
         """The rules on these rows execution does not confirm, by the rows' structure."""
-        constant = (CONSTANT_KEY_UNCONFIRMED,) if self.classes is not None and self.classes.constant.any() else ()
+        seen = self.classes is not None and (self.visible & self.classes.constant).any()
+        constant = (CONSTANT_KEY_UNCONFIRMED,) if seen else ()
         return constant + ((QUERY_CORRELATION_UNCONFIRMED,) if self.visible.all() else (MASKED_ROWS_UNCONFIRMED,))
 
     @cached_property

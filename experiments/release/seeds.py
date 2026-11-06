@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 from scipy import stats
 
-from .coord import PILOT_SEEDS, POWER, SLOPE_TOLERANCE, fit_level, on_gpu, slope_check, slope_level
+from .coord import PILOT_SEEDS, POWER, SLOPE_TOLERANCE, level, on_gpu, slope_check
 
 
 def power(a, spread, seeds, level):
@@ -21,7 +21,7 @@ def power(a, spread, seeds, level):
 def seed_count(rows):
     """(the smallest seed count >= 2 at which every low-side fit of the pilot's ``rows`` (`coord.criteria`, judged)
     reaches POWER, with each fit's a and spread; None, with the reasons, where the pilot cannot support it). The effect
-    and spread are the pilot's a and its per-seed standard deviation; the level is the gate's (`coord.fit_level`) over
+    and spread are the pilot's a and its per-seed standard deviation; the level is the gate's (`coord.level`) over
     the pilot's fits, which are the gate's. A pilot row undetermined other than as reported, or with a <= 0 or a
     non-finite a or spread, leaves the count undetermined. Each effect records whether its row failed in the pilot
     on what more seeds do not fix (the slope check, the lack-of-fit F). The count also brings every slope check's margin
@@ -36,12 +36,12 @@ def seed_count(rows):
                 for e in effects if not (e["a"] > 0 and 0 < e["spread"] < math.inf and e["a"] < math.inf)]
     if reasons or not fits:
         return None, reasons or ["the pilot has no low-side fit"]
-    level = fit_level(len(fits))
+    fit_at = level(len(fits))
     slopes = [slope_check(row) for row in rows if row["slope"] is not None]
-    slope = slope_level(len(slopes))
+    slope = level(len(slopes))
 
     def enough(seeds):
-        return (min(power(e["a"], e["spread"], seeds, level) for e in effects) >= POWER
+        return (min(power(e["a"], e["spread"], seeds, fit_at) for e in effects) >= POWER
                 and all(check.margin(slope, seeds) <= SLOPE_TOLERANCE for check in slopes))
 
     high = 2    # power rises with the seed count at a > 0: double, then bisect to the smallest
@@ -53,8 +53,8 @@ def seed_count(rows):
         low, high = (low, middle) if enough(middle) else (middle, high)
     seeds = high
     for e in effects:
-        e["power"] = power(e["a"], e["spread"], seeds, level)
-        e["power_below"] = power(e["a"], e["spread"], seeds - 1, level) if seeds > 2 else None
+        e["power"] = power(e["a"], e["spread"], seeds, fit_at)
+        e["power_below"] = power(e["a"], e["spread"], seeds - 1, fit_at) if seeds > 2 else None
     return seeds, effects
 
 
@@ -81,7 +81,7 @@ def main():
             print(f"pilot cannot support the power rule: {reason}")
         return 1
     print(f"{pilot['arch']}: pilot seeds {pilot['seeds']}, widths {pilot['widths']}, level "
-          f"{fit_level(len(effects)):.2g} per fit, power >= {POWER}")
+          f"{level(len(effects)):.2g} per fit, power >= {POWER}")
     for e in effects:
         below = "n/a" if e["power_below"] is None else f"{e['power_below']:.3f}"
         print(f"  {e['arm']:6s} {e['quantity']:7s} {e['tensor']:24s} a = {e['a']:.4g}, spread {e['spread']:.2g} "

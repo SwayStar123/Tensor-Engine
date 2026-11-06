@@ -295,8 +295,8 @@ def _judged(arm, derivation, widths, rms):
 
 
 def _edge(arm, derivation, key, side, widths=(128, 256, 512)):
-    """The slope ``side`` (+1 above, -1 below) of ``key``'s derived exponent at which its check turns: SLOPE_TOLERANCE plus
-    the row's margin (`coord.slope_margin`, set by the seeds' spread alone), and that margin."""
+    """The slope ``side`` (+1 above, -1 below) of ``key``'s derived exponent at which its check turns: SLOPE_TOLERANCE
+    plus the row's margin (`coord.slope_margin`, set by the seeds' spread alone), and that margin."""
     row = _slope_criteria(arm, derivation, key, 0.0, widths)
     margin = row["slope_margin"]
     assert margin > 0 and row["slope_powered"]
@@ -387,7 +387,7 @@ def test_coord_compares_a_row_resting_on_crossovers_one_sided():
     assert _slope_criteria("mup", derivation, key, 1.0)["predicted"] == pytest.approx(0.0) and coord.SLOPE_TOLERANCE == 0.15
     tolerance = coord.SLOPE_TOLERANCE
     edge, margin = _edge("mup", derivation, key, +1)
-    assert margin == pytest.approx(stats.t.isf(coord.slope_level(4), 2) * _slope_criteria("mup", derivation, key, 0.0)[
+    assert margin == pytest.approx(stats.t.isf(coord.level(4), 2) * _slope_criteria("mup", derivation, key, 0.0)[
         "slope"]["se"]) and edge > tolerance
     for slope, holds in ((edge - 0.02, True), (edge + 0.02, False), (-1.15, True)):
         row = _slope_criteria("mup", derivation, key, slope)
@@ -549,7 +549,8 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
     kept = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, 3, rng)
     assert kept["passed"] is True and kept["measured"] < -coord.SLOPE_TOLERANCE
     (fit,) = kept["low_side"]
-    assert fit["level"] == coord.ERROR_RATE / (coord.FAMILIES * len(coord.ARCHS) * 2) and fit["df"] == 2 and fit["F_df"] == [2, 8]
+    assert fit["level"] == coord.ERROR_RATE / (coord.FAMILIES * len(coord.ARCHS) * 2)
+    assert fit["df"] == 2 and fit["F_df"] == [2, 8]
     assert fit["threshold"] == pytest.approx(stats.t.isf(fit["level"], 2)) and fit["t"] >= fit["threshold"]
     assert fit["F_threshold"] == pytest.approx(stats.f.isf(fit["level"], 2, 8)) and fit["F"] <= fit["F_threshold"]
     fast = _law_row(derivation, key, lambda r: 0.2 / r ** 2, 3, rng)
@@ -855,7 +856,7 @@ def test_coord_criteria_fail_a_slope_off_the_derived_exponent():
     traced, derivation = predicted(cfg)
     widths = [128, 256, 512]
     rng = np.random.default_rng(0)
-    off = {width: {("forward", "out.weight"): _seeds(float(width), rng)} for width in widths}     # slope +1, derived -1/2
+    off = {width: {("forward", "out.weight"): _seeds(float(width), rng)} for width in widths}  # slope +1, derived -1/2
     on = {width: {("forward", "out.weight"): _seeds(width ** -0.5, rng)} for width in widths}
     (failed,) = coord.judge(coord.criteria("engine", derivation, widths, off, coord.STEPS))
     (passed,) = coord.judge(coord.criteria("engine", derivation, widths, on, coord.STEPS))
@@ -941,9 +942,8 @@ def test_the_slope_family_errs_at_its_share_of_the_error_rate():
     it needs a positive allowance), fails its slope check at the level, within four binomial standard errors, whether
     it is two-sided or one-sided (crossovers lowering or raising it), so the gate errs at most at ERROR_RATE."""
     checks = 7
-    assert coord.FAMILIES * len(coord.ARCHS) * checks * coord.slope_level(checks) == pytest.approx(coord.ERROR_RATE)
-    assert coord.slope_level(checks) == coord.fit_level(checks)
-    level = coord.slope_level(1)
+    assert coord.FAMILIES * len(coord.ARCHS) * checks * coord.level(checks) == pytest.approx(coord.ERROR_RATE)
+    level = coord.level(1)
     rng = np.random.default_rng(5)
     draws, seeds = 20000, 4
     samples = rng.standard_normal((draws, seeds))

@@ -109,7 +109,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[delta_rule-forward-up]",
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[depth_read-forward-up]",
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[grouped-forward-up]",
-    "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[hyper_residual-forward-up]",
+    "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run"
+    "[hyper_residual-forward-up]",
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[pool-forward-up]",
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[route-forward-up]",
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[score_bias-forward-up]",
@@ -413,7 +414,7 @@ def merged_times(table, seconds):
 def pytest_configure(config):
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
-                 "corpus: needs tests/requirements-corpus.txt (aborts when missing); test_release_tools: real plots",
+                 "corpus: needs tests/requirements-corpus.txt (aborts when missing)",
                  "full_replica: asserts the full frontier replicas' exact configuration; skipped under --replicas "
                  "reduced",
                  "torch_threads(count): run the test (or module) with this many torch intra-op threads"):

@@ -43,7 +43,7 @@ from tensor_engine.update_norms import UnitRMS
 from tensor_engine.model_zoo import models as M
 from .rank_counts import with_base_counts
 from . import slope_null
-from .slope_null import SETS, Mean
+from .slope_null import SETS, Mean, log_slope
 from .tp_checks import GAIN, linear_cubic, linear_quintic
 from .tp_models import dense_tanh_mlp
 
@@ -222,14 +222,15 @@ def test_effective_rank_is_min_of_uses_and_width_with_a_switch_at_k_equals_n(n):
 @functools.cache
 def _k_slopes(n):
     lo = [k for k in (4, 8, 16, 32, 64, 128) if k <= n // 2]
-    return Mean.of([np.polyfit(np.log(lo), np.log([_direction(n, k, seed)[0] for k in lo]), 1)[0]
-                    for seed in range(SETS)])
+    return Mean.of([log_slope(lo, [_direction(n, k, seed)[0] for k in lo]) for seed in range(SETS)])
 
 
 def _branches():
-    """The exponents of the rank along K of the engine's unsaturated and saturated entry branches (rank = n^2 entry^2)."""
+    """The exponents of the rank along K of the engine's unsaturated and saturated entry branches (rank = n^2
+    entry^2)."""
     entry = _entry(Orthogonal(rank=Mono.of(k=1)))
-    return [2 * float(next(t for t in entry.terms if cond(t.get("k"))).get("k")) for cond in (lambda e: e > 0, lambda e: e == 0)]
+    return [2 * float(next(t for t in entry.terms if cond(t.get("k"))).get("k"))
+            for cond in (lambda e: e > 0, lambda e: e == 0)]
 
 
 # the slope over K = 4 .. n / 2 below the engine's unsaturated exponent beyond the band, measured on held-out seed sets
@@ -261,9 +262,10 @@ def _ray_curves(rho):
 
 
 def _ray_exponents(rho):
-    """The engine's entry exponent along K = width^rho, and the nearest exponent of the other rank regimes (one, the full
-    width), None where there is none."""
-    engine = float(_entry(Orthogonal(rank=Mono.of(width=F(rho).limit_denominator(4)) if rho > 0 else "one")).get("width"))
+    """The engine's entry exponent along K = width^rho, and the nearest exponent of the other rank regimes (one, the
+    full width), None where there is none."""
+    rank = Mono.of(width=F(rho).limit_denominator(4)) if rho > 0 else "one"
+    engine = float(_entry(Orthogonal(rank=rank)).get("width"))
     others = {float(_entry(Orthogonal(rank=rank)).get("width")) for rank in ("one", Mono.of(width=1))} - {engine}
     return engine, min(others, key=lambda e: abs(e - engine)) if others else None
 
@@ -275,8 +277,8 @@ RAY_OFFSETS = {1.0: 0.019, 1.5: 0.052}
 
 @pytest.mark.parametrize("rho", [0.0, 0.5, 1.0, 1.5])
 def test_entry_slope_along_rays_is_the_engines_entry_exponent(rho):
-    """RMS entry of the executed direction ~ width^(min(rho,1)/2 - 1) along K = width^rho: its last slope over widths 32 ..
-    512, over independent seeds, rejects the nearest other rank regime (one, the full width) with power and is the
+    """RMS entry of the executed direction ~ width^(min(rho,1)/2 - 1) along K = width^rho: its last slope over widths
+    32 .. 512, over independent seeds, rejects the nearest other rank regime (one, the full width) with power and is the
     engine's exponent at its recorded offset (`RAY_OFFSETS`)."""
     engine, other = _ray_exponents(rho)
     last = slope_null.windows(_ray_curves(rho), WIDTHS)[-1]

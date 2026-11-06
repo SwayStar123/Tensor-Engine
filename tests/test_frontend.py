@@ -3439,12 +3439,23 @@ def test_tied_head_without_multiplier_uses_final_norm_instead():
 
 
 def test_sqrt_d_attention_with_growing_head_dim_shrinks_q_and_k():
-    """SDPA's 1/sqrt(head_dim) with head_dim ~ width: the engine scales the qkv projection by
-    head_dim^-1/4 (init and lr), equivalent to muP's 1/head_dim attention, and compensates in c_proj."""
-    _, d, r = rules_for(lambda w: GPT(w, head_dim=w // 2), TOKENS, {"idx": "BT"})
-    assert d.issues == [] and d.lazy() == {}
-    assert r["h.0.c_attn.weight"].init_std == n("-3/4") and r["h.0.c_attn.weight"].lr == n("-5/4")
-    assert d.delta["scaled_dot_product_attention_scores"] == Mono()
+    """SDPA's 1/sqrt(head_dim) with head_dim ~ width is muP's 1/head_dim attention reparameterized: the fused qkv
+    projection times s, the square root of the two traced score factors' ratio (shared by q and k), and c_proj times
+    1/s (v's share undone). The engine's rules are the 1/head_dim model's pushed through it (init and lr times s, eps
+    over s), every other parameter's the same."""
+    def traced(scale):
+        t, d, r = rules_for(lambda w: GPT(w, head_dim=w // 2, attention_scale=scale(w)), TOKENS, {"idx": "BT"})
+        assert d.issues == [] and d.lazy() == {}
+        (factor,) = {op.attrs["factor"] for op in t.graph.ops if op.kind == "contract"}
+        return factor, d, r
+    sdpa, d, r = traced(lambda w: None)
+    mup, _, reference = traced(lambda w: 1 / (w // 2))
+    s = (mup - sdpa) / 2
+    for name, rule in reference.items():
+        k = s if ".c_attn." in name else -s if name.endswith(".c_proj.weight") else Mono()
+        init = None if rule.init_std is None else rule.init_std + k
+        assert (r[name].init_std, r[name].lr, r[name].eps) == (init, rule.lr + k, rule.eps - k), name
+    assert s != Mono() and d.delta["scaled_dot_product_attention_scores"] == Mono()
 
 
 def test_param_groups_and_init_apply_to_a_real_model():

@@ -174,8 +174,8 @@ def _exponents(transform) -> tuple[float, float]:
 
 
 def _sign_law(p: int) -> float:
-    """claims.SIGN_UPDATE_COHERENCE's exact expectation for a sign step: E gain^2 = n^2 mu^2 + n (1 - mu^2), mu^2 = (2/pi)
-    / P (c^2 / (c^2 + v) of one use among P exchangeable ones has mean 1 / P), n = 16 P^2."""
+    """claims.SIGN_UPDATE_COHERENCE's exact expectation for a sign step: E gain^2 = n^2 mu^2 + n (1 - mu^2), mu^2 =
+    (2/pi) / P (c^2 / (c^2 + v) of one use among P exchangeable ones has mean 1 / P), n = 16 P^2."""
     n, mu2 = 16 * p * p, 2 / math.pi / p
     return math.sqrt(n * n * mu2 + n * (1 - mu2))
 

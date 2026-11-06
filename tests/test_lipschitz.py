@@ -1392,7 +1392,8 @@ def _slope(measured, ratios, label: str, i: int) -> float:
     return math.log(measured[i + 1][label] / measured[i][label]) / math.log(ratios[i + 1] / ratios[i])
 
 
-GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WIDTH, (8, 16, 32, 64, 128), False, id="mlp"),
+GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WIDTH, (8, 16, 32, 64, 128), False,
+                        id="mlp"),
            *(pytest.param(*case, id=case[0], marks=pytest.mark.slow) for case in (
                ("gpt", models.gpt, HEADS, WIDTH, (8, 16, 32, 64, 128), False),
                ("gpt_typical", models.gpt, HEADS, WIDTH, (8, 16, 32, 64, 128), True),
@@ -1481,16 +1482,18 @@ def test_measured_constants_last_slope(name):
                 assert not slope_null.misses({key: last}, {key: float(g.exponent)}, []), (label, last)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"offsets at the band's edge ({slope_null.FINDING})")
 def test_measured_constants_last_slope_at_the_band_edge():
+    """`GROWING_EDGE`'s last slopes: a strict expected miss of their bands (`slope_null.expected_miss`)."""
     derived, nearest, runs = _growing("mlp")
     labels = [label for name, label in GROWING_EDGE]
-    assert not slope_null.misses({label: _last_slope("mlp", label, derived[label], nearest[label], runs) for label in labels},
-                                 {label: float(derived[label].exponent) for label in labels})
+    last = {label: _last_slope("mlp", label, derived[label], nearest[label], runs) for label in labels}
+    missed = slope_null.misses(last, {label: float(derived[label].exponent) for label in labels})
+    slope_null.expected_miss(missed, f"offsets at the band's edge ({slope_null.FINDING})")
 
 
 @pytest.mark.parametrize("name", GROWING_NAMES)
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"no geometric trend at these shapes ({slope_null.FINDING})")
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason=f"no geometric trend at these shapes ({slope_null.FINDING})")
 def test_measured_constants_approach_the_derived_exponents(name):
     """A constant the draw enters: over the fresh initialisations its local log-slopes extrapolate to the derived
     exponent (`slope_null.approaches`), rejecting the nearest other one with power."""
@@ -1548,7 +1551,8 @@ def test_joint_ray_last_slopes_are_nearest_the_derived_exponents(branch_scale, r
     derived exponent than any other exponent the graph derives."""
     slopes, exponents = _joint_slopes(branch_scale, ray, ratios, block_exponent)
     for label, (exponent, local) in slopes.items():
-        assert all(abs(local[-1] - exponent) < abs(local[-1] - other) for other in exponents - {exponent}), (label, local)
+        nearer = all(abs(local[-1] - exponent) < abs(local[-1] - other) for other in exponents - {exponent})
+        assert nearer, (label, local)
 
 
 @pytest.mark.parametrize("branch_scale, ray, ratios, block_exponent", JOINT_PARAMS)
@@ -1572,8 +1576,8 @@ def test_a_residual_multiplier_above_one_over_depth_grows_faster_than_every_powe
 
 
 def _norm_changes(graph, base, d, ratios, seed):
-    """Per ratio, the weight norms at init, after one Adam step on one example at two positions (an aligned step), and the
-    norms of the change three steps on 4 examples make, as {symbol: norm}; the last certificate and the dead
+    """Per ratio, the weight norms at init, after one Adam step on one example at two positions (an aligned step), and
+    the norms of the change three steps on 4 examples make, as {symbol: norm}; the last certificate and the dead
     (`liveness`) symbols."""
     from tensor_engine.liveness import liveness
     from tensor_engine.torch_model import param_groups
@@ -1625,15 +1629,15 @@ def test_weight_scales_match_the_measured_norms(name, graph, base):
                 continue
             slopes = [math.log(m[-1][s] / m[-2][s]) / math.log(ratios[-1] / ratios[-2]) for m in measured]
             mean, exponent = Mean.of(slopes), float(scale.get("width"))
-            assert mean.within(exponent) or (bound and mean.value < exponent), (s, scale, mean)
+            assert mean.conforms(exponent) or (bound and mean.value < exponent), (s, scale, mean)
 
 
 def test_weight_scales_read_a_flat_step_s_spectrum():
     """Under DUAL on a tied transformer (width 8-32, one step on 2 sequences) each weight's per-step change in its use's
-    norm has a last log-slope, over independent initialisations, that is `weight_scales`' step part: a flat-spectrum step
-    moves a spectral norm by its Frobenius norm over sqrt(rank) (entry -1/2 plus gain fan_in - rank / 2 = 1/2 gives 0 for
-    the square matrices), not the aligned rank-one bound entry + fan_in = 1/2; the tied head's (spectral, flat) change
-    grows like its fan-in at fixed vocab."""
+    norm has a last log-slope, over independent initialisations, that is `weight_scales`' step part: a flat-spectrum
+    step moves a spectral norm by its Frobenius norm over sqrt(rank) (entry -1/2 plus gain fan_in - rank / 2 = 1/2 gives
+    0 for the square matrices), not the aligned rank-one bound entry + fan_in = 1/2; the tied head's (spectral, flat)
+    change grows like its fan-in at fixed vocab."""
     graph = models.deep_transformer(tied=True)
     d = derive_for(graph, DUAL)
     rules = parameterize(d, DUAL)
@@ -1643,7 +1647,8 @@ def test_weight_scales_read_a_flat_step_s_spectrum():
         changes = []
         for ratio in ratios:
             torch.manual_seed(seed)
-            model = GraphModel(graph, d, rules, Shape(base, {"width": float(ratio), "depth": 1.0}, {"stream": 1})).double()
+            shape = Shape(base, {"width": float(ratio), "depth": 1.0}, {"stream": 1})
+            model = GraphModel(graph, d, rules, shape).double()
             certificate = L.certify(model, 4)
             uses = {s: (op, layer, model.used_parameter(op, layer).detach().clone())
                     for s, (_, op, layer) in certificate.weights.items()}
@@ -1656,4 +1661,4 @@ def test_weight_scales_read_a_flat_step_s_spectrum():
     for s, scale in G.weight_scales(certificate, d, init=False).items():
         slopes = [math.log(c[-1][s] / c[-2][s]) / math.log(ratios[-1] / ratios[-2]) for c in runs]
         mean = Mean.of(slopes)
-        assert mean.within(float(scale.get("width"))), (s, scale, mean)
+        assert mean.conforms(float(scale.get("width"))), (s, scale, mean)

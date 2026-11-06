@@ -49,7 +49,7 @@ def test_seed_count_predicts_the_gates_pass_rate():
     n, effects = seeds.seed_count(pilot)
     assert 5 <= n <= 10
     true = coord.low_side(0.0, 2, [1.0], RATIOS, _rms(rng, 20000))
-    level = coord.fit_level(len(effects))
+    level = coord.level(len(effects))
     for count in (n, n - 1):
         runs = 1500
         passes = [fit["t"] >= fit["threshold"] for _ in range(runs) for row in _rows(rng, count)
@@ -66,7 +66,7 @@ def test_seed_count_is_minimal_and_uses_the_gates_level():
     rows[1]["low_side"] = [hard]
     coord.judge(rows)
     n, effects = seeds.seed_count(rows)
-    level = coord.fit_level(2)
+    level = coord.level(2)
     assert n > 2
     def lowest(count):
         return min(seeds.power(f["a"], f["se"] * math.sqrt(f["df"] + 1), count, level)
@@ -99,7 +99,7 @@ def test_a_tiny_effect_gets_a_large_minimal_count_quickly():
     fit = rows[0]["low_side"][0]
     fit["a"] = 1e-3 * fit["se"] * math.sqrt(fit["df"] + 1)
     n, effects = seeds.seed_count(rows)
-    level = coord.fit_level(2)
+    level = coord.level(2)
     assert n > 1e6
     def lowest(count):
         return min(seeds.power(e["a"], e["spread"], count, level) for e in effects)
@@ -126,7 +126,7 @@ def test_seed_count_brings_every_slope_margin_within_the_allowance():
     rows[0]["slope"]["se"] = 0.4 / math.sqrt(30)      # per-seed spread 0.4
     coord.judge(rows)
     n, _ = seeds.seed_count(rows)
-    level = coord.slope_level(2)
+    level = coord.level(2)
     check = coord.slope_check(rows[0])
     assert not rows[0]["slope_powered"] and rows[0]["slope_seeds_needed"] is not None
     assert check.margin(level, n) <= coord.SLOPE_TOLERANCE < check.margin(level, n - 1)

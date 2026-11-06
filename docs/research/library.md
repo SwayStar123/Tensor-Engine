@@ -209,13 +209,12 @@ correlated operands (an independent review's split, not re-measured: the execute
 transport, score-scale mixing, score kurtosis 7 against the Gaussian 3; most unexplained); W_q's RMS is low and
 W_v's falls with T; cells within ~1-1.5 SE of the 0.20 RMS budget (two_layer / lookup W_k pinned at 1.21,
 W_q at 0.83-0.85 dense and under a key bias, pinned) are not resolved at 1,800 seeds; the signal budgets
-(`step_constants_cases.UNVERIFIED_SIGNAL_BUDGET` 0.10, `UNVERIFIED_RMS_BUDGET` 0.20) were set after measuring: no
-derived bound on the score-row law's error exists (`softmax.SCORE_ROWS` states so; todo "Bound SCORE_ROWS's error");
-unequal powers from an
-upstream attention are read at their mean; plain forward `predict` reads zero positions as Gaussian keys and does
-not centre the score RMS (no per-position energies; position concat weights its parts alike), and `attend_out`
-reads the rows' correlation as their mean cosine, not the covariance ratio its consumers read (causal T = 63,
-independent values 0.300 / 0.232; the sink case at value rho 1 is an xfail in
+(`step_constants_cases.UNVERIFIED_SIGNAL_BUDGET` 0.10, `UNVERIFIED_RMS_BUDGET` 0.20) were set after measuring: there
+is no derived bound on the score-row law's error (`softmax.SCORE_ROWS` states so; todo "Bound SCORE_ROWS's error");
+unequal powers from an upstream attention are read at their mean; plain forward `predict` reads zero positions as
+Gaussian keys and does not centre the score RMS (no per-position energies; position concat weights its parts
+alike), and `attend_out` reads the rows' correlation as their mean cosine, not the covariance ratio its consumers
+read (causal T = 63, independent values 0.300 / 0.232; the sink case at value rho 1 is an xfail in
 `test_score_row_law.py`; switch it in a train that regenerates the Windows golden);
 `use_kernels.coherence`'s formula is checked only on executed covariances, not against measured first-step gains
 of these projections; Muon's single-draw step constants are noise-dominated at small K (mlp, T = 3, skewed law:

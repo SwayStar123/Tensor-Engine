@@ -250,9 +250,10 @@ def _open_level(m):
 
 def _kernel_checks(engine, case, name, field, data, seeds):
     """{part: (pin key, statistic, sd, the budget's z - limit, open)} of a predicted kernel (``engine``: within,
-    across_matrix) against the executed one: d against `UNVERIFIED_SIGNAL_BUDGET`, open over it (`_over`); a predicted zero
-    matrix, its distinct entries of nonzero sd (upper triangle, row-major; those of zero sd, keys no query sees, must be
-    exactly zero), the largest over its sd against `_bonferroni`, open where its p-value is under `_open_level`."""
+    across_matrix) against the executed one: d against `UNVERIFIED_SIGNAL_BUDGET`, open over it (`_over`); a predicted
+    zero matrix, its distinct entries of nonzero sd (upper triangle, row-major; those of zero sd, keys no query sees,
+    must be exactly zero), the largest over its sd against `_bonferroni`, open where its p-value is under
+    `_open_level`."""
     jackknife = _kernels(name, (data,), case, seeds)
     out = {}
     for part in _parts(name, data):
@@ -353,8 +354,8 @@ def _mixed(name):
 
 def _executed_coherence(case, name, data, seeds):
     """``jackknife(stat)``: `_jackknife` of ``stat`` of the coherence formula on the executed covariances: the weight's
-    inputs independent positions, as many as the executed signal has; the Jacobian's Gram matrix the i.i.d. law's for W_v
-    and W_q (their Jacobians read the attention output's), the loss kernel for W_k."""
+    inputs independent positions, as many as the executed signal has; the Jacobian's Gram matrix the i.i.d. law's for
+    W_v and W_q (their Jacobians read the attention output's), the loss kernel for W_k."""
     formula = _coherence_formula(_moments(case, data, seeds)[name][0].shape[-1])
     jackknife = _kernels(name, (data, None) if _mixed(name) else (data,), case, seeds)
     return lambda stat: jackknife(lambda *pooled: stat(formula(*pooled)))
@@ -478,8 +479,8 @@ def test_signal_kernels_match_the_executed_backward_signals(case, name, field, d
 
 
 def test_every_pin_keys_a_shipped_check():
-    """A pin or unresolved null no check reads (an engine fix that changed a part's kind, a renamed case) fails instead of
-    vanishing."""
+    """A pin or unresolved null no check reads (an engine fix that changed a part's kind, a renamed case) fails instead
+    of vanishing."""
     kernel_keys = set()
     for case in CASES:
         for name in NAMES:
@@ -544,9 +545,10 @@ def test_the_projections_step_on_their_own_positions(case):
         assert delta.positions == n and delta.uses.within.shape == delta.loss_kernel.within.shape == (n, n)
 
 
-# ----- nulls: wrong predictions fail the checks the shipped rule passes ---------------------------------------------------
+# ----- nulls: wrong predictions fail the checks the shipped rule passes -----------------------------------------------
 
-LINE = norm.ppf(POWER) * np.sqrt(2)     # a calibration z - limit at which an independent block's fails w.p. under 1 - POWER
+# a calibration z - limit at which an independent block's fails w.p. under 1 - POWER
+LINE = norm.ppf(POWER) * np.sqrt(2)
 
 
 def _nearer(shipped, mutant, measured):
@@ -558,9 +560,10 @@ def _nearer(shipped, mutant, measured):
 
 @dataclasses.dataclass(frozen=True)
 class Comparison:
-    """`_nearer` on the executed statistic (``value``, ``sd``), and half the mutant's displacement over the shipped's and
-    over the mutant's measured residual (``shipped_ratio``, ``mutant_ratio``): where a ratio is under one the execution
-    is farther from that prediction than half their gap, so `_nearer`'s sign is the model error's, not the rule's."""
+    """`_nearer` on the executed statistic (``value``, ``sd``), and half the mutant's displacement over the shipped's
+    and over the mutant's measured residual (``shipped_ratio``, ``mutant_ratio``): where a ratio is under one the
+    execution is farther from that prediction than half their gap, so `_nearer`'s sign is the model error's, not the
+    rule's."""
     value: float
     sd: float
     shipped_ratio: float
@@ -602,7 +605,8 @@ def _kernels_null(shipped, mutant, case, name, field, data, seeds):
 def _rms_null_of(case, target, shipped, mutant, seeds):
     """(z - limit of the mutant mean square's check (`_rms_excess`), [its `Comparison`])."""
     jackknife = _executed_rms(case, target, seeds)
-    return _rms_excess(case, target, *jackknife(lambda executed: mutant / executed)), [_compare(jackknife, shipped, mutant)]
+    return (_rms_excess(case, target, *jackknife(lambda executed: mutant / executed)),
+            [_compare(jackknife, shipped, mutant)])
 
 
 def _joined(nulls):
@@ -676,8 +680,8 @@ def _scale_null(case, power, seeds):
                     for name in NAMES for engine in [_engine_rms(case, name)]])
 
 
-# family -> ((budget z - limit, comparisons) of a candidate at seeds, the candidates). The identity's loss-kernel null would
-# repeat its uses null (both compare against the same executed covariance); the slot cases have no mask to ignore.
+# family -> ((budget z - limit, comparisons) of a candidate at seeds, the candidates). The identity's loss-kernel null
+# would repeat its uses null (both compare against the same executed covariance); the slot cases have no mask to ignore.
 NULLS = {
     "kernel": (_kernel_null, [(c, n, law, m) for c in [*MASK_CASES, *SLOT_CASES] for n in NAMES for law in LAW_IDS
                               for m in ("mask_ignored", "identity") if not (m == "identity" and law.startswith("loss_kernel"))
@@ -701,8 +705,10 @@ UNRESOLVED = {("coherence", ("causal_6q_4k", "W_v-skewed", "mask_ignored")),
               *(("kernel", (case, "W_q", "uses-iid", "identity")) for case in ("cross_4q_6k", *SLOT_CASES)),
               ("rms", ("window3_T8", "W_q")),
               ("coherence", ("zero_slot_T4", "W_k-skewed", "gaussian_slot")),
-              *(("coherence", (case, f"W_v-{law}", "gaussian_slot")) for case in SLOT_CASES for law in ("skewed", "iid")),
-              ("slot", ("zero_slot_T4", "k")), ("slot", ("zero_slot_T4", "W_k")), ("slot", ("zero_slot_cross_4q_6k", "W_k"))}
+              *(("coherence", (case, f"W_v-{law}", "gaussian_slot"))
+                for case in SLOT_CASES for law in ("skewed", "iid")),
+              ("slot", ("zero_slot_T4", "k")), ("slot", ("zero_slot_T4", "W_k")),
+              ("slot", ("zero_slot_cross_4q_6k", "W_k"))}
 # (family, candidate) -> (comparison index, `_nearer`): the nulls the calibration block contradicts
 CONTRADICTED = {}
 
@@ -747,10 +753,10 @@ def _null_cases(family):
 
 
 def _assert_null(family, candidate):
-    """Calibration decides a null's class (`_calibration`), which must be the declared one. Resolved: it fails a check on
-    the test block. Contradicted: the contradicting `_nearer` matches its pin within Z sqrt(2) sd. Unresolved: the test
-    block's z - limit is not above calibration's by Z sqrt(2). Equal: no comparison on either block. All but resolved: the
-    rule it mutates states it is unconfirmed where it fires (`_rule_statement`)."""
+    """Calibration decides a null's class (`_calibration`), which must be the declared one. Resolved: it fails a check
+    on the test block. Contradicted: the contradicting `_nearer` matches its pin within Z sqrt(2) sd. Unresolved: the
+    test block's z - limit is not above calibration's by Z sqrt(2). Equal: no comparison on either block. All but
+    resolved: the rule it mutates states it is unconfirmed where it fires (`_rule_statement`)."""
     kind, gates, calibration, contradicting = _calibration(family, candidate)
     key = (family, candidate)
     declared = ("equal" if key in EQUAL else "unresolved" if key in UNRESOLVED else

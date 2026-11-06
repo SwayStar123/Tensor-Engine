@@ -364,6 +364,23 @@ def test_mup_arm_init_and_lr_are_the_derived_rules_at_a_non_proxy_width(model):
     assert init_factors > {1.0} and lr_factors > {1.0}      # the comparison scales something: not all factors are 1
 
 
+# the shape role (`h.width_roles`) of each structural role (`experiments.release.arms.engine_roles`)
+SHAPE_ROLES = {"hidden": "hidden", "write": "hidden", "out": "output", "in": "input", "vector": "vector",
+               "other": "vector"}
+
+
+def test_mup_arm_roles_are_the_engine_graph_roles(model):
+    """The muP arm's roles, read from shapes under width doubling, are the engine graph's structural roles (width dims
+    and residual-stream contacts) on every parameter; the stream writes are among the hidden ones."""
+    from experiments.release.arms import engine_roles
+    traced, _, _ = h.engine(model, TOY)
+    structural = engine_roles(traced)
+    shapes = h.width_roles(model, 2, TOY)
+    assert {name: SHAPE_ROLES[structural[traced.engine_name(name)]] for name in shapes} == \
+        {name: role for name, (role, _) in shapes.items()}
+    assert "write" in structural.values()
+
+
 def test_llama_mup_ntilde_is_exact_for_the_kv_projection_and_the_mlp_down_projection():
     roles = h.width_roles("llama", 2, TOY)
     traced, _, rules = h.engine("llama", TOY)

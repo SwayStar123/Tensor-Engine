@@ -9,6 +9,7 @@ missing sum, or drift between the rules and the executor shows up here.
 import dataclasses
 import math
 import re
+from contextlib import contextmanager
 from dataclasses import replace
 from fractions import Fraction
 from functools import partial
@@ -42,7 +43,7 @@ from tensor_engine.rules import Assumptions
 from tensor_engine.solve import derive_for
 from tests.cached import cache, copied
 from tests.conftest import is_slow
-from tests.slope_null import SETS, Mean
+from tests.slope_null import SETS, Mean, log_slope
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 # finite-size allowances (`validate.off`): how far a slope at these sizes may sit from its asymptotic exponent
@@ -75,8 +76,7 @@ def _reduction(operation):
 
 def _slope(measure, counts=(8, 32, 128), seed_set=0):
     """One seed set's log-log slope of ``measure(count, seed)``."""
-    values = [measure(count, 1000 * seed_set + count) for count in counts]
-    return float(np.polyfit(np.log(counts), np.log(values), 1)[0])
+    return log_slope(counts, [measure(count, 1000 * seed_set + count) for count in counts])
 
 
 def _slope_mean(measure) -> Mean:
@@ -1070,6 +1070,20 @@ def _case_derivation(build, opt, counts, arguments, options):
     return derive_for(_at_measurement(build, counts), _optimizer(opt), *arguments, **dict(options))
 
 
+@contextmanager
+def _deriving(derive):
+    """`validate`'s `derive_for` routed through ``derive``; yields the list of the derivations it returns."""
+    derived = []
+
+    def record(*args, **kwargs):
+        derived.append(derive(*args, **kwargs))
+        return derived[-1]
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(validate, "derive_for", record)
+        yield derived
+
+
 @cache
 def _case_run(kind, axis, opt):
     """One run of a case (`ConformanceCase.measure`): its checks and its derivation, shared across the case's runs."""
@@ -1077,13 +1091,11 @@ def _case_run(kind, axis, opt):
         assert optimizer is _optimizer(opt)
         assert _structure(graph) == _structure(_at_measurement(case.graph, _counts(case))), \
             "the cache key does not stand for the graph run built"
-        derived.append(_case_derivation(case.graph, opt, _counts(case), arguments, tuple(sorted(options.items()))))
-        return derived[-1]
+        return _case_derivation(case.graph, opt, _counts(case), arguments, tuple(sorted(options.items())))
 
-    case, derived = _cases()[kind], []
+    case = _cases()[kind]
     assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(validate, "derive_for", shared)
+    with _deriving(shared) as derived:
         checks = tuple(case.measure(axis, _optimizer(opt)))
     (derivation,) = derived
     return checks, derivation
@@ -1234,14 +1246,7 @@ def _observed(d):
 
 def _recorded(measure):
     """The checks ``measure()`` returns and the derivation they ran on."""
-    derived, real = [], validate.derive_for
-
-    def record(*args, **kwargs):
-        derived.append(real(*args, **kwargs))
-        return derived[-1]
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(validate, "derive_for", record)
+    with _deriving(validate.derive_for) as derived:
         checks = measure()
     (derivation,) = derived
     return tuple(checks), derivation
@@ -1280,7 +1285,8 @@ def _unexplained(label, baseline, base_d, checks, d, allowance) -> str | None:
     moved to, in the baseline as well. A changed derivation moving no checked exponent is a coverage gap."""
     base = {(c.quantity, c.name): c for c in baseline}
     moved = {(c.quantity, c.name): c for c in checks if c.engine != base[c.quantity, c.name].engine}
-    shape = lambda c: (c.engine, c.bound, c.floor, c.undetermined)
+    def shape(c):
+        return c.engine, c.bound, c.floor, c.undetermined
     differences = _differences(base_d, d)
     if not differences:
         same = all(shape(c) == shape(base[c.quantity, c.name]) for c in checks)

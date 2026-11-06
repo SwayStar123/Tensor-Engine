@@ -392,9 +392,9 @@ def criteria(arm, derivation, widths, rms, steps):
     return rows
 
 
-def fit_level(fits):
-    """Each low-side test's level in a model run with ``fits`` low-side fits."""
-    return ERROR_RATE / (FAMILIES * len(ARCHS) * max(fits, 1))
+def level(tests):
+    """Each test's level in a model run with ``tests`` of its family (low-side fits, slope checks)."""
+    return ERROR_RATE / (FAMILIES * len(ARCHS) * max(tests, 1))
 
 
 def fit_passes(fit, level):
@@ -406,11 +406,6 @@ def fit_passes(fit, level):
     fit["t"] = fit["a"] / fit["se"]
     fit["passed"] = fit["t"] >= fit["threshold"] and fit["F"] <= fit["F_threshold"]
     return fit["passed"]
-
-
-def slope_level(slope_checks):
-    """Each slope check's level in a model run with ``slope_checks`` of them."""
-    return ERROR_RATE / (FAMILIES * len(ARCHS) * max(slope_checks, 1))
 
 
 def slope_check(row):
@@ -427,10 +422,10 @@ def judge(rows):
     deviation the allowance admits, and fails, as `validate.gate`'s underpowered list does) at this run's share over its
     slope checks; and every low-side fit passes (`fit_passes`) at this run's share over its fits."""
     fits = [fit for row in rows for fit in row["low_side"]]
-    level = fit_level(len(fits))
+    fit_at = level(len(fits))
     for fit in fits:
-        fit_passes(fit, level)
-    slope = slope_level(sum(row["slope"] is not None for row in rows))
+        fit_passes(fit, fit_at)
+    slope = level(sum(row["slope"] is not None for row in rows))
     for row in rows:
         row["slope_holds"], row["slope_seeds_needed"] = False, None
         if row["slope"] is not None:

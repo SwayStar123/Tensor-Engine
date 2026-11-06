@@ -5,23 +5,23 @@ import math
 from dataclasses import dataclass, replace
 
 import numpy as np
+import pytest
 from scipy import integrate, stats
 
 from tensor_engine import roles
 from tensor_engine.assumptions import NAME_LISTS, TENSOR_LISTS, TENSOR_PAIRS
+from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.primitives import of
 from tensor_engine.solve import evaluate
-from tensor_engine.bounds import LOWER, UPPER
-from tensor_engine.validate import SMALL_SIZES, Check, Deviation, expect, module_conformance, off, stale
+from tensor_engine.validate import SMALL_SIZES, Check, Deviation, expect, module_conformance, stale
 
 SETS = 8        # independent seed sets per null: enough for every detector here to reach POWER (`Mean.rejects`)
+SEEDS_PER_SET = 3      # seeds averaged inside one seed set of a curve measured at several sizes
 LEVEL = 0.997   # two-sided coverage of the null band
 POWER = 0.99    # the least chance a detector has of firing at its competing exponent
 SLOPE = "slope"     # the quantity of a `misses` check and of its recorded deviations (`deviation`)
-FINDING = ("docs/findings_log.md 2026-11-06 'T-2 group 2: slopes of the tied-block, Muon, precision, gradient-peak and "
-           "second-moment tests sit off their exponents'")
-SMALL_SIZES_FINDING = ("docs/findings_log.md 2026-11-06 'Measured slopes sit off their exponents at small sizes beyond "
-                       "the seed-set band'")
+FINDING = ("docs/findings_log.md 2026-11-06 'Measured slopes sit off their exponents at small sizes beyond the "
+           "seed-set band'")
 
 
 def log_slope(xs, ys) -> float:
@@ -137,10 +137,9 @@ def deviation(key, offset: float, why: str) -> Deviation:
 
 def misses(measured: dict, engine: dict, deviations=()) -> list[str]:
     """The slopes (`Mean`s by key) off the engine's exponent of the same key: outside the seed-set band (`conforms`,
-    failing loudly where that band is wider than the allowance). A key with a recorded `deviation` is gated instead by
-    `validate.gate` two-sided around engine + offset at its own band as the allowance (the offset was measured at the
-    same sizes and seed-set design, so with the same spread), and fails when stale (`validate.stale`: not beyond that
-    band on its side)."""
+    failing loudly where that band is wider than the allowance). A key with a recorded `deviation` is gated instead
+    two-sided around engine + offset at the same `narrow` band (the offset was measured at the same sizes and seed-set
+    design, so with the same spread), and fails when stale (`validate.stale`: not beyond that band on its side)."""
     checks = [Check(SLOPE, str(key), engine[key], m.value, m.se, round(m.df) + 1) for key, m in measured.items()]
     checks = expect(checks, deviations, SLOPE)
     out = []
@@ -148,9 +147,18 @@ def misses(measured: dict, engine: dict, deviations=()) -> list[str]:
         if check.expected is None:
             out += [] if m.conforms(check.engine) else [f"{check.name}: {m} not at {check.engine}"]
         else:
-            band = m.narrow().band
-            out += off([check], band) + [f"stale: {check}" for _ in stale([[check]], [check.expected], band)]
+            band, target = m.narrow().band, check.engine + check.expected.offset
+            out += [] if abs(m.value - target) <= band else [f"{check.name}: {m} not at {target} (recorded offset)"]
+            out += [f"stale: {check}" for _ in stale([[check]], [check.expected], band)]
     return out
+
+
+def expected_miss(missed: list, reason: str) -> None:
+    """A strict expected failure of a final gate alone (``missed``: its misses): xfails when it misses, fails when it
+    passes; the preconditions asserted before it (power, `Mean.narrow`) stay live failures."""
+    if not missed:
+        pytest.fail(f"XPASS(strict): {reason}")
+    pytest.xfail(f"{reason}: {missed}")
 
 
 def evaluated(derivation, scales: dict, graph=None, **assumptions):
@@ -281,5 +289,3 @@ def approaches(curves, sizes, derived: float, *others: float) -> None:
         if other != derived:
             assert mean.rejects(other, at=derived), (mean, derived, other)
 
-
-SEEDS_PER_SET = 3      # seeds averaged inside one seed set of a curve measured at several sizes

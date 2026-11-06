@@ -19,7 +19,7 @@ from tensor_engine.assumptions import GradientScale, Stated
 from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
 from tensor_engine.tp.finite import finite_trace
-from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, Mean, predicted, shifted
+from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, Mean, expected_miss, predicted, shifted
 
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -95,7 +95,8 @@ def test_a_regime_read_only_at_init_reaches_the_parameters_whose_sgd_step_compar
     assert probe not in adam.stated and not any(probe in stated for stated in adam.param_stated.values())
 
 
-def first_step_slope(optimizer, quantity, peak=True, ratios=(1, 4, 16, 64), seeds=SEEDS_PER_SET, positions=4, first_seed=0) -> float:
+def first_step_slope(optimizer, quantity, peak=True, ratios=(1, 4, 16, 64), seeds=SEEDS_PER_SET, positions=4,
+                     first_seed=0) -> float:
     """Log-log slope along the width ratio of the RMS change of ``quantity`` after the first step (mean of ``seeds``)."""
     g = normalised_projection()
     d = derive_for(g, optimizer)
@@ -131,7 +132,8 @@ def _first_step_means(quantity):
     """{peak rule on: Mean of the first step's slope} over SETS independent seed sets, and the derived exponents."""
     d = derive_for(normalised_projection(), SGD)
     key = ("delta", quantity)
-    means = {peaked: Mean.of([first_step_slope(SGD, quantity, peaked, first_seed=SEEDS_PER_SET * k) for k in range(SETS)])
+    means = {peaked: Mean.of([first_step_slope(SGD, quantity, peaked, first_seed=SEEDS_PER_SET * k)
+                              for k in range(SETS)])
              for peaked in (True, False)}
     return means, predicted(d, {})[key], predicted(d, sized_by_training_gradient(d))[key]
 
@@ -140,22 +142,31 @@ def _first_step_means(quantity):
 @pytest.mark.parametrize("quantity", ["W_r", "embed"])
 def test_the_first_sgd_step_is_flat_in_width_under_the_peak_rule(quantity):
     """The first step's change has the derived exponent under the peak rule and rejects the exponent derived for the lr
-    sized by the training gradient, with power. Without the peak rule it is not flat: it rejects the peak rule's exponent
-    (with power against the training one) and its band reaches no higher than the exponent derived for that lr, an upper
-    bound on a change (the exponents are worst-case readings, `solve.evaluate` without `Assumptions.propagation`): the
-    bound's side only; whether it is attained is `test_the_unpeaked_first_sgd_step_attains_the_derived_exponent`."""
+    sized by the training gradient, with power. Without the peak rule it is not flat: it rejects the peak rule's
+    exponent (with power against the training one) and its band reaches no higher than the exponent derived for that lr,
+    an upper bound on a change (the exponents are worst-case readings, `solve.evaluate` without
+    `Assumptions.propagation`): the bound's side only; whether it is attained is
+    `test_the_unpeaked_first_sgd_step_attains_the_derived_exponent`."""
     means, peak, training = _first_step_means(quantity)
     assert means[True].within(peak) and means[True].rejects(training, at=peak), (means[True], peak, training)
     assert means[False].rejects(peak, at=training), (means[False], peak, training)
     assert means[False].value - means[False].band <= training, (means[False], training)
 
 
+# W_r's first step without the peak rule: 0.47 against the derived 1.0, a worst-case bound not attained (`FINDING`)
+UNATTAINED = {"W_r"}
+
+
 @pytest.mark.slow
-@pytest.mark.parametrize("quantity", ["embed", pytest.param("W_r", marks=pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason=f"measured 0.47, derived 1.0: the bound is not attained ({FINDING})"))])
+@pytest.mark.parametrize("quantity", ["embed", "W_r"])
 def test_the_unpeaked_first_sgd_step_attains_the_derived_exponent(quantity):
+    """Without the peak rule the first step's slope is the exponent derived for that lr; `UNATTAINED`: a strict expected
+    miss (`expected_miss`)."""
     means, _, training = _first_step_means(quantity)
-    assert means[False].within(training), (means[False], training)
+    missed = [] if means[False].conforms(training) else [f"{means[False]} not at {training}"]
+    if quantity in UNATTAINED:
+        expected_miss(missed, f"the bound is not attained ({FINDING})")
+    assert not missed
 
 
 @pytest.mark.slow

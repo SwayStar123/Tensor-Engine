@@ -407,11 +407,10 @@ def zero_failures(fits, predicted_zero, standard_zero):
     return failures
 
 
-def slope_failures(fits, exponents):
+def slope_failures(fits, exponents, judged):
     """{module: reason} of the modules that are not zero in every run and are off the engine's prediction (or too
-    noisy to say, `verdicts`)."""
+    noisy to say: ``judged``, their `verdicts`)."""
     failures = {}
-    judged = verdicts(fits, exponents)
     for name, fit in fits.items():
         verdict, needed = judged[name]
         if fit.status == "structural_zero" or verdict == PASS:
@@ -505,8 +504,8 @@ def condition_lines(arm, condition, records, prediction, standard=None):
         failing.update({f"{label}: {n}": why for n, why in zero_fail.items()})
         if quantity == "delta":
             judged = len(fits)
-            slope_fail = slope_failures(fits, exponents)
             judged_slopes = verdicts(fits, exponents)
+            slope_fail = slope_failures(fits, exponents, judged_slopes)
             if arm == "engine":
                 failing.update({f"{label}: {n}": why for n, why in slope_fail.items()})
                 lines.append(f"    failing: {len(slope_fail)} "

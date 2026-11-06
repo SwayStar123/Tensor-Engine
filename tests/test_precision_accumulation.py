@@ -47,7 +47,7 @@ from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UN
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import NORMALIZED_EPS, Encoding
-from tests.slope_null import FINDING, SETS, Mean, deviation, misses
+from tests.slope_null import FINDING, SETS, Mean, deviation, expected_miss, misses
 
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
 
@@ -951,8 +951,8 @@ def test_normalised_stream_depth_sums(alpha):
     length = float(depth.length.get("depth"))
     for key in ("forward", "backward"):
         assert_slope(RATIOS, [errors[key] for errors, _ in sweeps], length / 2, [length], ("stream", alpha, key))
-    assert_slope(RATIOS, [gains for _, gains in sweeps], float(depth.gain.get("depth")), readings(depth.length, "depth"),
-                 ("stream", alpha, "gain"))
+    assert_slope(RATIOS, [gains for _, gains in sweeps], float(depth.gain.get("depth")),
+                 readings(depth.length, "depth"), ("stream", alpha, "gain"))
 
 
 def test_fixed_length_sums_give_no_finding():
@@ -1104,8 +1104,8 @@ SEED_STRIDE = 1000      # seed set k draws its models from seeds k SEED_STRIDE o
 
 
 def _measure(extract, reads, setup, width, seq, batch, depth, axes, first_seed):
-    """(K, ``ROWS`` rows of terms) from at least ``SET_RUNS`` independently initialised models seeded from ``first_seed``
-    (the rows of one model share its weights); each run's terms must sum to the shipped value."""
+    """(K, ``ROWS`` rows of terms) from at least ``SET_RUNS`` independently initialised models seeded from
+    ``first_seed`` (the rows of one model share its weights); each run's terms must sum to the shipped value."""
     samples, length, seed = [], None, first_seed
     while seed < first_seed + SET_RUNS or sum(len(s) for s in samples) < ROWS:
         assert seed < first_seed + SEED_STRIDE, "a seed set ran into the next one's seeds"
@@ -1216,8 +1216,8 @@ def _rejects(label, mean, expected, competing):
             assert mean.rejects(other, at=expected), (label, mean, expected, other)
 
 
-def _offset(label, mean, expected):
-    assert not misses({label: mean}, {label: expected}, recorded(label)), (label, mean)
+def _offset(label, mean, expected) -> list[str]:
+    return misses({label: mean}, {label: expected}, recorded(label))
 
 
 # Labels whose offset sits at the band's edge: the held-out seed sets (`OFFSETS`) and the gated ones disagree on whether
@@ -1240,15 +1240,15 @@ def test_conformance(case):
     for label, (mean, expected, competing) in _gated(case).items():
         _rejects(label, mean, expected, competing)
         if label not in BAND_EDGE:
-            _offset(label, mean, expected)
+            assert not _offset(label, mean, expected), (label, mean)
 
 
 @pytest.mark.slow
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"offset at the band's edge, underpowered at SETS ({FINDING})")
 @pytest.mark.parametrize("label", sorted(BAND_EDGE, key=str), ids=str)
 def test_band_edge_offset(label):
+    """A `BAND_EDGE` label: a strict expected miss of its gate (`expected_miss`)."""
     mean, expected, _ = _gated(label[0])[label]
-    _offset(label, mean, expected)
+    expected_miss(_offset(label, mean, expected), f"offset at the band's edge ({FINDING})")
 
 
 @pytest.mark.slow
@@ -1288,9 +1288,10 @@ def test_trained_readout_forward_gain():
 @pytest.mark.slow
 def test_trained_depth_gain_is_an_upper_bound():
     """The residual's depth gain L is a trained reading (`TRAINED_GAIN_READING`): own changes add coherently over the
-    blocks. Measured on the branch writes at init (L / 2) and after 30 Adam steps on a fixed batch, over independent seed
-    sets, the slope moves off L / 2 (the difference of the two means is beyond its band) but stays below L (the trained
-    mean's band is below it): the reading is an upper bound, not attained at this horizon, so `breaks` is early here."""
+    blocks. Measured on the branch writes at init (L / 2) and after 30 Adam steps on a fixed batch, over independent
+    seed sets, the slope moves off L / 2 (the difference of the two means is beyond its band) but stays below L (the
+    trained mean's band is below it): the reading is an upper bound, not attained at this horizon, so `breaks` is early
+    here."""
     graph, d, *_ = SETUPS["stack"]
     assert TRAINED_GAIN_READING in declared("stack", "res", "depth").assumes
     stated = declared("stack", "res", "depth")
@@ -1326,7 +1327,8 @@ def test_trained_depth_gain_is_an_upper_bound():
 
 
 def _fp16_exponents():
-    """(error, worst) exponents along the sum's length of fp16 accumulation, as the engine derives them for each rounding."""
+    """(error, worst) exponents along the sum's length of fp16 accumulation, as the engine derives them for each
+    rounding."""
     out = {}
     for rounding in ("nearest", "stochastic"):
         entry = next(e for e in accumulation_errors(D, FP16, rounding, {("ln", "mean square"): 32})
@@ -1411,14 +1413,16 @@ def test_nearest_departs_early_for_terms_near_zero():
     a typical term reaches u |sum| (`swamping` < 1), so its error outgrows the derived error exponent K/2 from u |sum| /
     rms(term) ~ 0.07 in fp16, while still under the rms bound; stochastic rounding keeps it. Over independent seed sets,
     round to nearest's slope is above that exponent's band, with power against the worst exponent K (its own exponent
-    is not derived: the engine's swamping size is an upper bound on where the model holds, not where it starts to fail)."""
+    is not derived: the engine's swamping size is an upper bound on where the model holds, not where it starts to
+    fail)."""
     lengths = [128, 256, 512, 1024]
     errors = {False: [], True: []}
     for first in range(SETS):
         for stochastic in errors:
             errors[stochastic].append([])
         for k in lengths:
-            terms = torch.randn(ROWS, k, dtype=torch.float64, generator=torch.Generator().manual_seed(1000 * first + k)) ** 2
+            generator = torch.Generator().manual_seed(1000 * first + k)
+            terms = torch.randn(ROWS, k, dtype=torch.float64, generator=generator) ** 2
             for stochastic in errors:
                 errors[stochastic][-1].append(relative_rms_error(terms, torch.float16, stochastic))
             assert errors[False][-1][-1] <= float(FP16.unit_roundoff) * k ** 0.5

@@ -28,10 +28,10 @@ from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.softmax import Softmax, causal_softmax, softmax
 from tensor_engine.sde import schedule
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tensor_engine.validate import conformance, fired, off
+from tensor_engine.validate import SMALL_SIZES, conformance, fired, off
 from tests import references as ref
 from tests.cached import copied
-from tests.slope_null import LEVEL, SETS, SMALL_SIZES_FINDING, Mean, alone, deviation, fresh, log_slope, misses, predicted
+from tests.slope_null import FINDING, LEVEL, SETS, Mean, alone, deviation, fresh, log_slope, misses, predicted
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -240,7 +240,7 @@ _TS = [32, 64, 128, 256, 512, 1024]
 
 
 # recorded offsets (regression tripwires, not tests of the exponent): spread slopes off the engine's beyond their band
-# at T = 32..1024, measured on held-out seeds 12 .. 23 (`SMALL_SIZES_FINDING`)
+# at T = 32..1024, measured on held-out seeds 12 .. 23 (`FINDING`)
 @pytest.mark.parametrize("optimizer, offsets", [(ADAM, {"W_q": -0.109, "W_k": -0.095}), (SGD, {})], ids=["adam", "sgd"])
 def test_sharp_attention_keeps_the_score_lrs(optimizer, offsets, monkeypatch):
     """Score offsets of 0, 1, 3 ln T on key 0 (spread; sharp; saturated). Delta out_i = Cov_p(Delta s_i, v)
@@ -269,7 +269,7 @@ def test_sharp_attention_keeps_the_score_lrs(optimizer, offsets, monkeypatch):
         assert ratio.rejects(alternative, at=same), (name, ratio, alternative)
         assert log_slope(_TS, saturated_i[:, 1] / mean_spread[:, 1]) < -1.25, name
         spread_slope = Mean.of([log_slope(_TS, spread_i[:, s, 1]) for s in range(spread_i.shape[1])])
-        deviations = [deviation(name, offsets[name], SMALL_SIZES_FINDING)] if name in offsets else []
+        deviations = [deviation(name, offsets[name], FINDING)] if name in offsets else []
         assert not misses({name: spread_slope}, {name: engine}, deviations)
 
 
@@ -937,9 +937,10 @@ def test_sgd_lr_holds_for_the_use_mean_step():
     fan_in / P, the incoherent cross term sqrt(fan_in / P) and the coherent E[g x^T] x_q (P^0, the aligned reading).
     Over P = 64..1024 > fan_in = 16: coherent gradients (a teacher) at the engine's exponent (the lr holds), rejecting
     the incoherent reading the engine derives where the positions are a tensor dim (attention's W_q,
-    `_incoherent_step`); incoherent ones (noise) below the engine's (the lr is conservative). Their P^-1/2 is not derived on the positions
-    axis: the engine's init reading keeps P^0 there (open, findings 2026-11-06 'The positions-incoherent SGD step...'),
-    so it is pinned. A position-summed step is P times this (slopes + 1), which no SGD rule carries."""
+    `_incoherent_step`); incoherent ones (noise) below the engine's (the lr is conservative). Their P^-1/2 is not
+    derived on the positions axis: the engine's init reading keeps P^0 there (open, findings 2026-11-06 'The
+    positions-incoherent SGD step...'), so it is pinned. A position-summed step is P times this (slopes + 1), which no
+    SGD rule carries."""
     _, d, rules = _derived(_positions_graph, SGD)
     assert all(r.lr.get("positions") == 0 for r in rules.values())
     engine = predicted(d, alone(d, "W_h1"), "positions")["delta", "h1"]
@@ -954,7 +955,7 @@ def test_sgd_lr_holds_for_the_use_mean_step():
     assert teacher.conforms(engine), teacher
     assert teacher.rejects(incoherent, at=engine), teacher
     assert noise.value < engine and not noise.within(engine), noise
-    assert abs(noise.value + 0.5) < 0.25, noise                    # pin: the step noise's P^-1/2, not derived
+    assert abs(noise.value + 0.5) < SMALL_SIZES, noise             # pin: the step noise's P^-1/2, not derived
 
 
 # ----- 6. batch/token eps vs Complete(d)P -----------------------------------------------------------------------------

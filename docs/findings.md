@@ -6,7 +6,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-06)
 
-Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band (fp16 accumulation, Muon rho 1/1.5, tied forward sums, SGD W_r 0.47 vs 1.0; Lipschitz constants with no geometric trend), all recorded offsets or strict xfails ([findings log](findings_log.md#2026-11-06--t-2-group-2-slopes-of-the-tied-block-muon-precision-gradient-peak-and-second-moment-tests-sit-off-their-exponents)). At branch L^-1/2 a tied stack's init forward exponents are depth-free in `evaluate` while its own `depth_share` (and the executor) has the stream grow L^1/2, so the engine's coherent init gain of the tied gradient (1) misses the measured 0.49 ([findings log](findings_log.md#2026-11-06--at-branch-l-12-the-engines-init-forward-and-its-depth-sum-disagree-on-a-tied-stack)).
+Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band (fp16 accumulation, Muon rho 1/1.5, tied forward sums, depth-mixing reads, dropout; Lipschitz constants with no geometric trend), all recorded offsets or strict xfails ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). Not a small-size slope: SGD W_r's 0.47 against the engine's 1.0 is a worst-case bound W_r does not attain (embed does). At branch L^-1/2 a tied stack's init forward exponents are depth-free in `evaluate` while its own `depth_share` (and the executor) has the stream grow L^1/2, so the engine's coherent init gain of the tied gradient (1) misses the measured 0.49 ([findings log](findings_log.md#2026-11-06--at-branch-l-12-the-engines-init-forward-and-its-depth-sum-disagree-on-a-tied-stack)).
 
 An EMA of gap (B/D)^a (a ≤ 1) sets lr ∝ (B/D)^((1+a)/2) for sign-like readouts (measured −0.785 vs −3/4 at a = 1/2; the finite-K excess is attributed to finite memory, [log](findings_log.md#2026-11-06--signs-k0--512-excess-is-attributed-to-finite-memory-fixed-lion)), (B/D)^1/2 for a normalised linear one (Adam), B^1/2 (B/D)^(1/2+a) for heavy ball; Lion's class follows its readout ([log](findings_log.md#2026-11-06--an-ema-clock-between-fixed-and-slow-sets-the-lr-through-its-accumulated-covariance-lions-β1-decides-its-class)).
 
@@ -104,9 +104,9 @@ key slot's gradient (midway between the shipped 0.81 and the Gaussian-key 1.15 (
 confirmed at T = 4; its effects on W_k's RMS and on W_k's and W_v's step coherence unresolved, W_v's nearer the
 Gaussian-key reading); the mask's effect on W_v's step coherence and on W_q's RMS over eight windowed keys, and the
 query gradient's cross-row correlation on unmasked keys at i.i.d. targets, are unresolved (each rule states so where
-it fires). W_q's step coherence on fully visible rows reads none of the rows' equicorrelation: no mutant of it differs. The 10% / 20% budgets these are checked against are unverified: the score-row law's error has no
-derived bound. (findings log
-2026-10-15, 10-29, 10-31, 11-02, 11-03, 11-04, 11-06 attention-mask entries).
+it fires). W_q's step coherence on fully visible rows reads none of the rows' equicorrelation: no mutant of it
+differs. The 10% / 20% budgets these are checked against are unverified: the score-row law's error has no derived
+bound. (findings log 2026-10-15, 10-29, 10-31, 11-02, 11-03, 11-04, 11-06 attention-mask entries).
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
@@ -495,11 +495,10 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [At branch L^-1/2 the engine's init forward and its depth sum disagree on a tied stack](findings_log.md#2026-11-06--at-branch-l-12-the-engines-init-forward-and-its-depth-sum-disagree-on-a-tied-stack)
-- [T-2 group 2: slopes of the tied-block, Muon, precision, gradient-peak and second-moment tests sit off their exponents](findings_log.md#2026-11-06--t-2-group-2-slopes-of-the-tied-block-muon-precision-gradient-peak-and-second-moment-tests-sit-off-their-exponents)
+- [Measured slopes sit off their exponents at small sizes beyond the seed-set band](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)
 - [A wrong rule of a primitive's own fails its case except in seven directions, one of which hints at an engine error](findings_log.md#2026-11-06--a-wrong-rule-of-a-primitives-own-fails-its-case-except-in-seven-directions-one-of-which-hints-at-an-engine-error)
 - [Attention-mask nulls: 213 of 240 powered, 17 unresolved and stated by their rules, none contradicted](findings_log.md#2026-11-06--attention-mask-nulls-213-of-240-powered-17-unresolved-and-stated-by-their-rules-none-contradicted)
 - [The release "write" role was gauge-dependent: under unit scaling the lr-sign rule called residual writes "hidden"](findings_log.md#2026-11-06--the-release-write-role-was-gauge-dependent-under-unit-scaling-the-lr-sign-rule-called-residual-writes-hidden)
-- [Measured slopes sit off their exponents at small sizes beyond the seed-set band](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)
 - [The positions-incoherent SGD step's P^-1/2 is not derived](findings_log.md#2026-11-06--the-positions-incoherent-sgd-steps-p-12-is-not-derived)
 - [One-step changes along a sequence tied to width fall below the engine, even at fixed memory (open)](findings_log.md#2026-11-06--one-step-changes-along-a-sequence-tied-to-width-fall-below-the-engine-even-at-fixed-memory-open)
 - [A scan's memory is min(sequence, decay horizon, erasure horizon); an erasing scan's growing memory is refused](findings_log.md#2026-11-06--a-scans-memory-is-minsequence-decay-horizon-erasure-horizon-an-erasing-scans-growing-memory-is-refused)

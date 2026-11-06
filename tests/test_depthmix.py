@@ -209,13 +209,13 @@ def test_measured_zero_query_reads_of_a_tied_stack_do_not_shrink():
     """Executor at init (`zero_query_reads`, SETS seed sets): each read's slope is at the exponent the engine derives
     for its graph (tied L^0, untied L^-1/2) and rejects the other graph's with power. Tied reads reach the entries'
     scale by L = 256; at L <= 32 every slope sits off its exponent beyond the band, gated around its recorded offset
-    (`ZERO_QUERY_OFFSETS`, `SMALL_SIZES_FINDING`)."""
-    from tests.slope_null import SETS, SMALL_SIZES_FINDING, deviation, misses
+    (`ZERO_QUERY_OFFSETS`, `FINDING`)."""
+    from tests.slope_null import FINDING, SETS, deviation, misses
     measured, engine = zero_query_reads(range(SETS))
     for (label, name), mean in measured.items():
         other = "tied" if label == "untied" else "untied"
         assert mean.rejects(engine[other, name], at=engine[label, name]), (label, name, measured)
-    assert not misses(measured, engine, [deviation(key, offset, SMALL_SIZES_FINDING)
+    assert not misses(measured, engine, [deviation(key, offset, FINDING)
                                          for key, offset in ZERO_QUERY_OFFSETS.items()])
 
 
