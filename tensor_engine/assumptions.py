@@ -169,6 +169,16 @@ class Stated:
     rank_one_lift: bool = field(default=False, compare=False, repr=False)
 
 
+@dataclass(frozen=True)
+class Monotonicity:
+    """Whether a direction map T is monotone, <T(A) - T(B), A - B> >= 0 for all A, B (its mean response under any
+    noise is then positive semidefinite), with the proof or witness ``why`` states. ``violation``: (A, B) -> how far
+    the executed map's <T(A) - T(B), A - B> can fall below 0 (a float rank cut's), rounding aside; None: not at all."""
+    monotone: bool
+    why: Stated
+    violation: Callable | None = field(default=None, compare=False, repr=False)
+
+
 class ParamIssue(str):
     """A `Derivation.issues` entry carrying the parameters it concerns (`lint` reports it by its type)."""
 
@@ -209,6 +219,18 @@ def attained_divisors(names) -> Stated:
                   f"Rules divide by the forward scales of {', '.join(sorted(names))}, which rest on a claim whose bound "
                   "is not attained: they are read as attained; where one is below its bound, the quotient is larger "
                   "than derived.")
+
+
+def one_sided_gradient_coefficients(readers) -> Stated:
+    """Coefficients read from a gradient that is only an upper bound (`solve.unattained_gradients`); ``readers`` maps a
+    parameter to those coefficients."""
+    listed = "; ".join(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items()))
+    return Stated("one-sided gradient coefficients",
+                  "No attained backward path reaches these parameters' gradients (each path rests on an unattained "
+                  "claim, `Claim.unattained`, or passes a weight that is exactly zero at init), so their gradients are "
+                  f"upper bounds and the coefficients read from them are one-sided ({listed}): where the gradient is "
+                  "below its bound, a gradient-scaled step and the decay derived from its lr are off by the shortfall "
+                  "and epsilon is larger than the gradient it tracks.")
 
 
 def previous_solve_fixed_point(saturations, trained) -> Stated:

@@ -39,9 +39,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, a refuted vanishing
   Z-dot, delta-rule memory, unchecked rank "full", BatchNorm SCALE, unstated sampled rules, claims cited outside their
   domain; each has a strict xfail. → `research/generality_audit.md` "1.", "2."
-- **Optimizer-calculus upgrade (p9 / p15).** Per-state grades, the accumulated-covariance exponent, β-clock transfer,
-  fixed-β certificates, a monotone orthogonaliser, typed claims; it would derive rules the engine refuses today.
-  → `research/optimizer_calculus.md` "The upgrade"; SCG items → `research/scg_batch.md` "Open (todo, 2026-11-05)"
+- **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
+  open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD), quintic Muon under an
+  isotropic law, mixed fixed/slow clocks, typed claims. → `research/optimizer_calculus.md` "Open (task 79)"; SCG items
+  → `research/scg_batch.md` "Open (todo, 2026-11-05)"
 - **The TP limit as the reference.** Cross-check every local exponent rule against the `tp/` program on the fuzzer's
   graphs; where they disagree the program wins and the rule gets a precondition; nondegeneracy to certified
   quadrature. → `research/tp_calculator.md`
@@ -70,8 +71,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/reference_audit.md`
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
-- **Theory Q1 / Q2.** The fixed-filter sign / polar batch rule (gates SCG's A10 extension), the zero-init depth read,
-  the α = 1 stream `delta` decay. → `research/theory_fuzzer.md` "Theory"
+- **Theory Q2.** The zero-init depth read, the α = 1 stream `delta` decay (Q1, the fixed-filter sign / polar rule,
+  is derived under stated assumptions: task 79). → `research/theory_fuzzer.md` "Theory"
 - **Frontier primitives.** MoE, mHC, delta rule, AttnRes open rules and conformance cases.
   → `research/frontier_primitives.md`
 - **Frozen / pretrained parameters; dropout.** LoRA c_out rate, onset, finite-width validation; fading dropout.

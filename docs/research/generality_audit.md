@@ -7,7 +7,6 @@ Effort: S < 1 day, M days, L a week+.
 ## 1. Wrong result
 - **Q-1** pre-pool gradient at compression^-1 (`pool.py:259`); in todo "Per-position lineage". xfail primitives_b. L.
 - **A2-3** trained c moves W's SGD lr / wd in Wᵀ(W c) from 1, 1 to n^-1/2, n^1/2; cause open. xfail primitives_a. M.
-- **P-2** undecayed delta rule gets fixed memory: W_v loses seq^-1 (`delta_rule.py:312`). xfail primitives_a. S.
 - **O-2** `rank="full"` not checked by `read_rank` at base counts (`calculus.py:1565`; task 77). xfail calculus. S-M.
 - **Q-3** BatchNorm / GroupNorm declared SCALE invariant: false cancellation (`norm.py:158`). xfail primitives_b. S.
 - **O-1a** range report omits the executed v on spheres and LAMB (`calculus.py:2859`). xfail calculus. S.
@@ -51,7 +50,6 @@ Effort: S < 1 day, M days, L a week+.
 
 ## 4. Smell
 - **P-6 / Q-9** unerrored fixed-seed constants (`constants.py:320`, `softmax.py:273`). S.
-- **P-7** silent `min(decay, 1.0)` (`delta_rule.py:505`). S.
 - **P-8** ~120 `Primitive` members, drifting hook clusters (`base.py`). L.
 - **Q-6 / Q-7 / Q-8** route restates mix, shortconv restates grouped conv, nGPT residual is a flag. M.
 - **Q-11** kind dispatch (`score_clip.py:99`, `own_rows.py:93`). S.
@@ -87,3 +85,5 @@ Effort: S < 1 day, M days, L a week+.
 - Task 80: L-1 (each routed claim names the executed op), L-2 (no attainment fallback), L-3 (AbsInt moments are
   ActMoments claims), L-5 (sin cites `act_sin_moment`), L-7 (prose; `used_by` references resolve).
 - Fixed since 2026-11-03: `test_update_norms` hand slope, `test_routing.py:343`.
+- P-2, P-7 (task 91): the delta rule's memory is min(seq, decay and erasure horizons); its init moments are exact
+  under a stated law, a growing state refused.
