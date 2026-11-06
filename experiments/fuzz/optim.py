@@ -149,13 +149,15 @@ def grade_null(a: Fraction = EMA_GAP, steps: int = SCALE_UP * FUZZ_STEPS,
     return Band(((steps, max(abs(r["estimate"]) for r in rows)),)), rows
 
 
-def sign_sde(a: Fraction = EMA_GAP, steps: int = SCALE_UP * FUZZ_STEPS, quad: Quadratic = Quadratic()) -> list[dict]:
-    """`grade_cases`' sign readout: per path, the engine's exponent and the slope the saturated SDE predicts at this
-    operating point (`sign_sde`)."""
+def sign_sde_slopes(a: Fraction = EMA_GAP, steps: int = SCALE_UP * FUZZ_STEPS,
+                    quad: Quadratic = Quadratic()) -> list[dict]:
+    """`grade_cases`' sign readout: per path, the engine's exponent and the slopes the SDE (`sign_sde`) predicts at
+    this operating point, with the readout's covariance at mean 0 and saturated."""
     sign = next(c for c in grade_cases(a, steps, quad=quad) if c.name.endswith(", sign") and c.kind == "fixed_batch")
     base = Condition(1, steps)
     return [{"path": kind, "engine": float(_engine_lr(sign.chain, kind, steps)),
-             "predicted": predicted_slope(sign.chain, quad, kind, base, sign.betas)}
+             **{key: predicted_slope(sign.chain, quad, kind, base, sign.betas, saturated)
+                for key, saturated in (("drift_saturated", False), ("drift_and_covariance_saturated", True))}}
             for kind in ("fixed_batch", "fixed_tokens")]
 
 
@@ -274,8 +276,6 @@ def main(argv=None) -> None:
             command.add_argument("--seeds", type=int, help="every selected case's seeds (default: its own)")
         if name in ("calibrate", "held-out"):
             command.add_argument("--repeats", type=int, default=12 if name == "calibrate" else 3)
-        if name == "calibrate":
-            command.add_argument("--memory", choices=("slow", "fixed"), default="slow", help="heavy ball's class")
     args = parser.parse_args(argv)
     sgd, band = OPTIMIZERS["sgd"], _band()
     if args.command == "fuzz":
@@ -293,15 +293,11 @@ def main(argv=None) -> None:
         _write(args.out, name, {"band": null.by_steps, "heavy_ball_exact": exact, "rows": rows})
     elif args.command == "sign-sde":
         name = f"sign_sde_{args.gap.numerator}-{args.gap.denominator}_{args.steps}_{args.ratio}"
-        _write(args.out, name, sign_sde(args.gap, args.steps, Quadratic(ratio=args.ratio)))
+        _write(args.out, name, sign_sde_slopes(args.gap, args.steps, Quadratic(ratio=args.ratio)))
     elif args.command == "power":
         _write(args.out, "power", power_curve(sgd, band))
     elif args.command == "calibrate":
-        memory = MemoryClass(args.memory)
-        null = _class_band(memory)
-        chain = Chain(Identity(memory_class=memory), f"heavy_ball_{memory.value}")
-        _write(args.out, f"calibrate_{memory.value}",
-               {"band": null.by_steps, "inflation": select_inflation(chain, null, args.repeats)})
+        _write(args.out, "calibrate", {"band": band.by_steps, "inflation": select_inflation(sgd, band, args.repeats)})
     else:
         _write(args.out, "held_out", held_out_rates(sgd, band, args.repeats))
 

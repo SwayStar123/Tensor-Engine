@@ -3,18 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-06 — Sign's K0 = 512 excess is the EMA readout's saturation at finite memory; fixed Lion and Muon are consistent on a calibrated null
+## 2026-11-06 — Sign's K0 = 512 excess is a finite-memory effect; fixed Lion and Muon are consistent on heavy ball's fixed-class null
 
-The sign rule lr ∝ (B/D)^((1+a)/2) is p16's λ = hK → ∞ limit (h = 1 − β, unverified answer). B cancels exactly (p16
-§2), so the fuzzer's B path at K0 is its K path over K0/4..K0 (checked: +0.790 [0.763, 0.817] vs +0.795 [0.769,
-0.821]). At finite λ the EMA's mean-to-noise ratio θ = H√D((2 − h)/λ)^1/2/σ (0.5–0.9 at K0 = 512, a = 1/2) saturates
-E sign; p16's SDE with that drift kept (`experiments/fuzz/sign_sde.py`, no fitted input) predicts every λ ≥ 11 slope
-within its CI over a 4x force sweep (e.g. K0 = 512: K −0.773 predicted −0.773, B +0.790 predicted 0.785), and the
-excess falls to −0.765 at K0 = 2048 (predicted −0.762). At λ < 11 the zero-start EMA layer adds up to +0.08 along B;
-a warmed EMA removes most of it. The rule stands; heavy ball's band does not cover a nonlinear readout's saturation
-(now stated in `FAST_STATE_DIFFUSION_LIMIT`). Fixed β = 0.5 on heavy ball's fixed-class null (band 0.0066, SD
-inflation 1.55 re-selected), 64 seeds: Lion K^−0.509 / B^+0.514, exact-polar Muon K^−0.482 / B^+0.520, consistent;
-A10's K^−0.57 was 16-seed noise. Numbers and commands: `docs/research/optimizer_calculus.md`.
+The sign rule lr ∝ (B/D)^((1+a)/2) is p16's λ = hK → ∞ limit (h = 1 − β; unverified answer). For Gaussian innovations
+B cancels exactly (p16 §2), so the fuzzer's B path at K0 is its K path over K0/4..K0 (+0.790 [0.763, 0.817] vs
++0.795 [0.769, 0.821]). The excess is an O(H~²/λ) finite-memory effect (H~ = H√D/σ): the EMA's mean-to-noise ratio
+(0.5–0.9 at K0 = 512, a = 1/2) saturates the readout. An SDE keeping only the drift's saturation
+(`experiments/fuzz/sign_sde.py`) reproduces the λ ≥ 11 slopes, but same-order corrections (covariance saturation,
+EMA lag, zero start) are dropped and move the prediction by up to ~0.08 (0.15 at the strongest force). The evidence
+the rule stands is the measured trend at fixed H~ = 2.26: K slope −0.795 → −0.773 → −0.765, K0 = 2048's CI covering
+−3/4; heavy ball's band does not cover this term (now stated in `FAST_STATE_DIFFUSION_LIMIT`). Fixed β = 0.5 on heavy
+ball's fixed-class null (band 0.0066; slow-class SD inflation; no held-out FPR for this null), 64 seeds: Lion
+K^−0.509 / B^+0.514, exact-polar Muon K^−0.482 / B^+0.520, consistent; A10's K^−0.57 was within 16-seed noise.
+Tables and commands: `docs/research/optimizer_calculus.md`.
 
 ## 2026-11-06 — The shipped quintic Newton-Schulz is not monotone; the exact polar factor is
 

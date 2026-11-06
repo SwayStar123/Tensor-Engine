@@ -165,8 +165,8 @@ FAST_STATE_DIFFUSION_LIMIT = Stated(
     "(sections 2-10) proves the nondegenerate limit, at lr ~ ((B/D) (1 - beta))^1/2, for sign and the exact polar "
     "factor after an EMA on a noisy quadratic only (both unverified). The rule is that limit's: at finite K a "
     "nonlinear readout sees its filtered mean-to-noise ratio, about (A / (sigma B^-1/2)) (2 / (1 - beta))^1/2, which "
-    "vanishes only as (B/D)^((1 - a)/2) on a clock (B/D)^a and moves the optimal lr by O(its square) (measured on "
-    "sign: findings 2026-11-06).",
+    "vanishes only as (B/D)^((1 - a)/2) on a clock (B/D)^a; its square, of the order of 1 / (K (1 - beta)), moves the "
+    "optimal lr at finite K (measured on sign: findings 2026-11-06).",
 )
 NONDEGENERATE_INNOVATIONS = Stated(
     "nondegenerate Gaussian innovations",

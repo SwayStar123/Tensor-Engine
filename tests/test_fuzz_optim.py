@@ -4,13 +4,13 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
-from scipy.stats import binomtest
+from scipy.stats import binomtest, norm
 
 from experiments.fuzz import calibration, chains, closed_form, optim, optimum, quadratic, sign_sde
 from experiments.fuzz.optimum import Band, Comparison, Slope
 from experiments.fuzz.quadratic import Condition, Quadratic
 from tensor_engine import ADAM, MUON, SGD, Chain, Mono
-from tensor_engine.calculus import Elementwise, Identity, executed_transforms
+from tensor_engine.calculus import Elementwise, MemoryClass, executed_transforms
 from tests.references import P16_LR
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -126,24 +126,59 @@ def test_the_closed_form_is_the_shipped_heavy_ball_cold_and_warmed(warm):
     assert abs(finals.mean() - exact) < 4 * error < abs(other - exact)
 
 
+def test_the_sign_covariance_at_mean_zero_is_p16s_arcsin_series():
+    """p16 (9.1): q(h) = h [1 + (4 / pi) sum_l arcsin((1 - h)^l)]."""
+    for h in (0.3, 0.05):
+        lags = np.arange(1, 100_000)
+        series = h * (1 + 4 / np.pi * np.arcsin((1 - h) ** lags).sum())
+        assert np.isclose(sign_sde.integrated_covariance(h, 0.0), series, rtol=1e-6)
+
+
 def test_the_sign_sde_solver_is_the_linear_ou_closed_form_where_the_drift_is_linear():
     """At theta -> 0 (lambda huge) the drift is p16 (9.3)'s, sqrt(2 (2 - h) / pi) H~ c X: an OU process."""
     c, h, lam, force, starts = 0.4, 0.3, 1e8, 2.0, np.array([-1.0, 0.5, 1.5])
     rate = c * np.sqrt(2 * (2 - h) / np.pi) * force
-    noise = c * c * sign_sde.integrated_covariance(h) * (1 - np.exp(-2 * rate)) / (2 * rate)
+    noise = c * c * sign_sde.integrated_covariance(h, 0.0) * (1 - np.exp(-2 * rate)) / (2 * rate)
     ou = starts ** 2 * np.exp(-2 * rate) + noise
-    assert np.allclose(sign_sde.final_second_moment(c, h, lam, force, starts), ou, rtol=1e-2)
+    for saturated in (False, True):
+        assert np.allclose(sign_sde.final_second_moment(c, h, lam, force, starts, saturated), ou, rtol=1e-2)
+
+
+@pytest.mark.parametrize("saturated", (False, True))
+def test_the_sign_sde_solver_relaxes_to_the_stationary_law_where_the_drift_saturates(saturated):
+    """theta = 1.3 and fast relaxation: E X(1)^2 is the stationary density's, p ~ exp(int 2 b / D) / D (quadrature)."""
+    c, h, lam, force, starts = 3.0, 0.3, 16.0, 4.0, np.array([-2.0, 0.0, 2.0])
+    x = sign_sde.GRID
+    theta = force * np.sqrt((2 - h) / lam)
+    drift = -c * np.sqrt(lam) * (2 * norm.cdf(theta * x) - 1)
+    diffusion = c * c * sign_sde.integrated_covariance(h, theta * x if saturated else 0 * x)
+    steps = ((2 * drift / diffusion)[1:] + (2 * drift / diffusion)[:-1]) / 2 * np.diff(x)
+    middle = len(x) // 2        # x = 0: the potential's maximum, integrated outward (its tails reach 1e30)
+    potential = np.concatenate((-np.cumsum(steps[:middle][::-1])[::-1], [0.0], np.cumsum(steps[middle:])))
+    density = np.exp(potential - np.log(diffusion) + np.log(diffusion[middle]))
+    stationary = (x ** 2 * density).sum() / density.sum()
+    found = sign_sde.final_second_moment(c, h, lam, force, starts, saturated)
+    assert np.allclose(found, stationary, rtol=1e-2)
 
 
 def test_the_sign_sde_refuses_a_step_that_is_not_sign_of_one_ema():
     with pytest.raises(ValueError, match="adam's executed step is not"):
-        sign_sde.predicted_slope(ADAM, Quadratic(), "fixed_batch", Condition(1, K0), (0.9, 0.9))
+        sign_sde.predicted_slope(ADAM, Quadratic(), "fixed_batch", Condition(1, K0), (0.9, 0.9), False)
+
+
+def test_the_sign_sde_sees_b_only_through_k():
+    """B cancels (p16 section 2): the B path at K0 = 512, ratio 0.1, is minus the K path at 128, ratio 0.2."""
+    along_b = optim.sign_sde_slopes(steps=512, quad=Quadratic(ratio=0.1))[1]
+    along_k = optim.sign_sde_slopes(steps=128, quad=Quadratic(ratio=0.2))[0]
+    for key in ("drift_saturated", "drift_and_covariance_saturated"):
+        assert abs(along_b[key] + along_k[key]) < 1e-9
 
 
 def test_each_named_case_is_judged_on_heavy_balls_null_in_its_memory_class(band):
     nulls = {(c.name, c.kind): optim.case_null(c, band) for c in optim.named_cases()}
-    fixed = calibration.calibrated_band(Chain(Identity(memory_class="fixed")))
-    assert nulls["fixed-beta lion", "fixed_batch"] == fixed and nulls["p9 sign after a slow EMA", "fixed_batch"] == band
+    fixed = optim._class_band(MemoryClass.FIXED)
+    assert fixed.by_steps != band.by_steps
+    assert nulls["fixed-beta lion", "fixed_batch"] is fixed and nulls["p9 sign after a slow EMA", "fixed_batch"] is band
     assert nulls["fixed-beta adam hybrid", "fixed_tokens"] is None
 
 
