@@ -365,7 +365,10 @@ class _Writer:
 
     def act(self, x: _V, fn: str | None = None) -> _V:
         fn = fn or self.rng.choice(ACTIVATIONS)
-        if ACTIVATION_TABLE[fn].on_range is not None:       # its input bounded first (`primitives.base.entry_tail`)
+        # an on-range activation's input bounded first (`primitives.base.entry_tail`): its sub-Gaussian
+        # (expectation-only) rule is left out on purpose, as below a width crossover its base constant sets the gate
+        # fires on a correct rule (`tests/test_conformance.py`, `assumptions.subgaussian_input`)
+        if ACTIVATION_TABLE[fn].on_range is not None:
             x = self("act", x, "tanh", self.name("act"))
         return self("act", x, fn, self.name("act"))
 

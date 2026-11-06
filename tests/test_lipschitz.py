@@ -18,6 +18,7 @@ from tensor_engine.dual import DUAL
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph, Reduction
 from tensor_engine.activations import ACTIVATIONS, numpy_functions
+from tensor_engine.assumptions import bounded_data, subgaussian_input
 from tensor_engine.claims import lipschitz as lipschitz_claims
 from tensor_engine.model_zoo import models
 from tensor_engine.norm_ball import NormBall
@@ -221,16 +222,22 @@ def conv_net():
 
 
 def acts_graph():
-    """Every activation through one act op, summed; the input one-hot, so exp reads a lookup (sub-Gaussian at init,
-    where a fixed fan-in map of dense data is not: `primitives.base.entry_tail`)."""
+    """Every activation through one act op, summed."""
     g = Graph()
     d = g.dim("d", width=1)
-    h = g.linear(g.input("x", g.dim("in")), d, "W_in")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
     y = h
     for fn in ACTIVATIONS:
         y = g.add(y, g.act(h, fn, f"act_{fn}"), f"sum_{fn}")
     g.loss(g.linear(y, g.dim("out"), "W_out"))
     return g
+
+
+def test_acts_graph_exp_rests_on_bounded_data():
+    """exp reads a fixed fan-in map of the dense input: sub-Gaussian at init under its bounded data premise."""
+    premises = {s for s in derive(acts_graph()).stated
+                if s.name.startswith(("bounded input range", "sub-Gaussian input", "bounded data"))}
+    assert premises == {subgaussian_input("act_exp", "exp", ACTIVATIONS["exp"].range_claims()), bounded_data("x")}
 
 
 def position_reductions():

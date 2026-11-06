@@ -1,4 +1,8 @@
 # Done
+- **Task 80 fourth review fixes (2026-11-06).** A graph input has an origin (`INPUT_ORIGINS`): only data is read
+  bounded under `bounded_data`; a fixed projection `x @ B` derives no tail, a feature map through a capped activation
+  is bounded. A `max_norm` lookup's own renormalisation is not an in-place write; `x *= c` on an input is refused.
+  The gate fires on exp of a sub-Gaussian input of variance ~9 below its width crossover.
 - **Task 80 third review fixes (2026-11-06).** A linear map's output is sub-Gaussian at init only of a bounded input
   or of a sub-Gaussian one over a growing fan-in; one-hot inputs are bounded, dense ones bounded under a stated data
   premise (`bounded_data`); exp of anything heavier is refused (the zoo `mlp(act="exp")`: an exp of an exp). The

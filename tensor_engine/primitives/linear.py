@@ -256,8 +256,10 @@ class Linear(Primitive):
     def entry_tail(self, op, tails):
         # given x, (W x)_i is sub-Gaussian of variance proxy ~ |x|^2 / fan_in (independent zero-mean init entries): of
         # O(1) proxy unconditionally for a bounded x, or for a sub-Gaussian x over a growing fan-in (E exp(t |x|^2 /
-        # fan_in) = prod_j E exp(t x_j^2 / fan_in) stays bounded); over a fixed one a sum of products of two
-        # sub-Gaussians (sub-exponential). A pretrained W has no init law
+        # fan_in) = prod_j E exp(t x_j^2 / fan_in) stays bounded; the product needs x's entries independent given the
+        # upstream values over fixed dims, which every producer keeping SUBGAUSSIAN keeps: a linear map, a bias, a sum
+        # or product over the same dims, an entrywise activation, a reshape, a scale or offset); over a fixed one a sum
+        # of products of two sub-Gaussians (sub-exponential). A pretrained W has no init law
         if op.param.pretrained is not None:
             return None
         if tails[0] == BOUNDED or tails[0] == SUBGAUSSIAN and provenance.count_grows(total_size(summed_side(op))):

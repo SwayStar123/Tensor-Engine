@@ -277,6 +277,18 @@ def test_a_write_through_any_alias_is_refused(alias):
         trace(lambda width: Overwritten(width, body), TOKENS, (8, 16), {"x": "BTF"})
 
 
+class _ScaledInput(Overwritten):
+    def forward(self, x):
+        x *= 2.0
+        return self.out(self.inp(x))
+
+
+def test_an_in_place_write_to_an_input_no_other_node_reads_is_refused():
+    """The caller holds the input, so ``x *= 2.0`` writes a value outside the graph even with no other node reading."""
+    with pytest.raises(FrontendError, match=r"imul \(imul\) writes the input x in place, which the caller reads"):
+        trace(lambda width: _ScaledInput(width, None), TOKENS, (8, 16), {"x": "BTF"})
+
+
 def test_an_augmented_assignment_no_other_node_reads_traces():
     """``out += h`` on a fresh value (a ResNet block's residual) is the out-of-place add, and an augmented assignment
     on a number writes nothing."""

@@ -444,8 +444,9 @@ class _Written(TorchDispatchMode):
 
 class _Recorder(fx.Interpreter):
     """Runs a traced module and keeps every node's output, notes in each node's ``meta["writes"]`` the storages of
-    earlier nodes' values it writes in place (`fx_ops.overwritten`), and keeps (until `restore`) each table an embedding
-    lookup with ``max_norm`` renormalises in place as it was before the run."""
+    earlier nodes' values it writes in place (`fx_ops.overwritten`; a ``max_norm`` lookup's renormalisation of its
+    table is modelled, so not one), and keeps (until `restore`) each table an embedding lookup with ``max_norm``
+    renormalises in place as it was before the run."""
 
     def __init__(self, gm):
         super().__init__(gm)
@@ -485,10 +486,39 @@ class _Recorder(fx.Interpreter):
         except RuntimeError as exc:
             target = getattr(n.target, "__name__", str(n.target))
             raise FrontendError(f"{n.name}: operation {target} failed: {exc}") from exc
-        n.meta["writes"] = frozenset(written.storages & self.held)
+        modelled = set() if table is None else storages(table)        # the lookup's renormalisation is a NormBall
+        n.meta["writes"] = frozenset(written.storages & self.held - modelled)
         self.held |= storages(out)
         self.values[n.name] = out
         return out
+
+
+IN_PLACE_REMEDY = ("the traced graph's edges carry no in-place write (e.g. m[6:] = 1 on a position-sized table would "
+                   "act only past the traced extent), so write it out of place (torch.where, masked_fill, cat)")
+CAP_KEEPING = {"cat", "stack", "neg", "flatten", "squeeze", "transpose", "permute", *TABLE_VIEWS, *IDENTITY_METHODS}
+
+
+def _capped(node, modules: dict) -> bool:
+    """Whether every entry of fx ``node``'s value lies in a fixed range at every size, from its last ops: an activation
+    with a cap (`Activation.magnitude`; a shifted one's), or a view, cast, sign flip or join of such values."""
+    if not isinstance(node, fx.Node):
+        return False
+    if node.op == "call_module":
+        names = ACTIVATION_MODULES.get(type(modules[node.target]), {}).values()
+    elif node.op == "call_function":
+        shifted = SHIFTED_FUNCTIONS.get(node.target)
+        names = [shifted.activation] if shifted else ACTIVATION_FUNCTIONS.get(node.target, {}).values()
+    elif node.op == "call_method":
+        name = getattr(SHIFTED_METHODS.get(node.target), "activation", ACTIVATION_METHODS.get(node.target))
+        names = [name] if name else []
+    else:
+        return False
+    if names:
+        return all((m := ACTIVATIONS[name].magnitude) is not None and m[2] is not None for name in names)
+    if op_key(node) not in CAP_KEEPING or not node.args:
+        return False
+    first = node.args[0]
+    return all(_capped(m, modules) for m in first) if isinstance(first, (list, tuple)) else _capped(first, modules)
 
 
 def _storage_blocks(extents: Sequence[int], stored: Sequence[int]) -> list[tuple[list[int], list[int]]] | None:
@@ -3046,7 +3076,11 @@ class _Builder:
             raise FrontendError("the builds trace to different graphs")
         self.find_stream_inputs(nodes[0])
         self.reject_runtime_masks(nodes[0])
-        writes = overwritten(nodes[0], self.records[0])
+        writes = {}     # a base-build node -> a write that changes it while another node reads it, in any build
+        for build, record in zip(nodes, self.records):
+            index = {n: i for i, n in enumerate(build)}
+            for m, writer in overwritten(build, record).items():
+                writes.setdefault(nodes[0][index[m]], nodes[0][index[writer]])
         creator = {}            # engine tensor -> the node whose lowering made it
         for group in zip(*nodes):
             n1 = group[0]
@@ -3057,9 +3091,11 @@ class _Builder:
                 writer = writes[read]
                 raise FrontendError(f"{n1.name}: reads {read.name}, which {writer.name} "
                                     f"({op_key(writer) or writer.target}) writes in place while another node reads it; "
-                                    "the traced graph's edges carry no "
-                                    "in-place write (e.g. m[6:] = 1 on a position-sized table would act only past the "
-                                    "traced extent), so write it out of place (torch.where, masked_fill, cat)")
+                                    f"{IN_PLACE_REMEDY}")
+            given = next((m for m, writer in writes.items() if writer is n1 and m.op == "placeholder"), None)
+            if given is not None:
+                raise FrontendError(f"{n1.name} ({op_key(n1) or n1.target}) writes the input {given.name} in place, "
+                                    f"which the caller reads; {IN_PLACE_REMEDY}")
             self.current_stack = self.stack_of(n1)
             self.current_node = n1.name
             self.groups[n1.name] = group
@@ -3614,7 +3650,9 @@ class _Builder:
             raise FrontendError(f"{node.name}: the input feature map's RMS changes with {axis} {rms} on one draw "
                                 "of its inputs; its entries are stated Θ(1)")
         features = self.dim(*self.sizes(node, 1))
-        return Value(self.g.input(node.name, (features,), encoding="dense"), [Axis("batch"), Axis("feat", features)])
+        origin = "capped_map" if _capped(node, self.modules[0]) else "fixed_map"
+        return Value(self.g.input(node.name, (features,), encoding="dense", origin=origin),
+                     [Axis("batch"), Axis("feat", features)])
 
     def rms_exponent_drift(self, rms: list[float]) -> str | None:
         """The first axis along which RMS values measured in each build (base first) vanish or differ from the base
@@ -5795,7 +5833,8 @@ class _Builder:
                                     f"new input of assumed O(1) scale, dropping the scale the engine derives for "
                                     f"{derived!r} (and its gradient, if trained)")
             out = self.dim(*self.sizes(n, -1))
-            return Value(self.g.input(n.name, (out,), encoding="dense"), a.axes[:-1] + [Axis("feat", out)])
+            return Value(self.g.input(n.name, (out,), encoding="dense", origin="fixed_map"),
+                         a.axes[:-1] + [Axis("feat", out)])
         if [axis.role for axis in a.axes] == ["batch", "feat"] and [axis.role for axis in b.axes] == ["feat", "batch"]:
             return self.batch_scores(n, a, b)
         # q @ k^T: contracts a's last (feature) axis with b's second-to-last (feature) axis,

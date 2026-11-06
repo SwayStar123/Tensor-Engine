@@ -614,6 +614,7 @@ class Primitive:
         almost surely), SUBGAUSSIAN (sub-Gaussian of an O(1) variance proxy) or None (none derived). Default: an op
         keeping its inputs' entries up to fixed O(1) offsets and a multiplier (`keeps_entries`) keeps the heaviest as
         the multiplier allows (`scaled_tail`); any other derives none."""
+        # a copy or broadcast of entries would break the independence a SUBGAUSSIAN tail needs (`Linear.entry_tail`)
         return scaled_tail(op, heavier(*tails)) if self.keeps_entries(op) else None
 
     def exact_quantities(self, op: Op) -> tuple[str, ...]:
@@ -1194,15 +1195,16 @@ def scaled_tail(op: Op, tail: str | None) -> str | None:
 def entry_tail(t, unassumed=None) -> str | None:
     """The tail of ``t``'s entries at init at every size, from the graph's structure (BOUNDED, SUBGAUSSIAN or None):
     each upstream producer's `Primitive.entry_tail`, evaluated once, inputs first. A one-hot or position-index graph
-    input is BOUNDED; a dense one too (`assumptions.bounded_data`) unless it is ``unassumed``."""
+    input is BOUNDED, as is a frontend feature map through a capped map; dense data too (`assumptions.bounded_data`)
+    unless it is ``unassumed``; a fixed projection or uncapped feature map derives none (`graph.INPUT_ORIGINS`)."""
     from . import of
 
     def given(x):
         if x.producer is not None:
             return out[id(x.producer)]
-        if is_lookup_input(x):
+        if is_lookup_input(x) or x.origin == "capped_map":
             return BOUNDED
-        return BOUNDED if x.encoding == "dense" and x is not unassumed else None
+        return BOUNDED if _assumed_data(x) and x is not unassumed else None
 
     out = {}
     order = _upstream(t)
@@ -1211,14 +1213,19 @@ def entry_tail(t, unassumed=None) -> str | None:
     return given(t)
 
 
+def _assumed_data(x) -> bool:
+    """Whether graph input ``x`` is dense data, whose entries are taken bounded (`assumptions.bounded_data`)."""
+    return x.encoding == "dense" and x.origin == "data"
+
+
 def data_premises(t) -> tuple[str, ...]:
-    """The dense graph inputs whose assumed bounded entries ``t``'s entry tail rests on (`entry_tail`)."""
+    """The dense data inputs whose assumed bounded entries ``t``'s entry tail rests on (`entry_tail`); it rests on them
+    jointly. Each is found by dropping it alone, which misses none while no rule takes the lighter of two tails."""
     inputs = {id(x): x for op in _upstream(t) for x in op.inputs if x.producer is None}
     if t.producer is None:
         inputs[id(t)] = t
     tail = entry_tail(t)
-    return tuple(sorted(x.name for x in inputs.values()
-                        if x.encoding == "dense" and entry_tail(t, unassumed=x) != tail))
+    return tuple(sorted(x.name for x in inputs.values() if _assumed_data(x) and entry_tail(t, unassumed=x) != tail))
 
 
 def _upstream(t) -> list:

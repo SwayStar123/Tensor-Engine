@@ -235,6 +235,7 @@ class Tensor:
     producer: "Op | None" = None
     encoding: str | None = None     # a graph input's data encoding (`Graph.input`); None for computed tensors
     layout: tuple | None = None     # verified physical axes; None until established by the producer
+    origin: str | None = None       # a graph input's origin (`INPUT_ORIGINS`); None for computed tensors
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
 
     @property
@@ -308,6 +309,9 @@ class Op:
 BOUNDED_INPUT = of_scale("bounded_input")
 
 INPUT_ENCODINGS = ("one_hot", "position_index", "dense")    # `Graph.input`
+# what a graph input is: the model's data, or one the frontend made from fixed tables (a feature map, a fixed
+# projection) whose entries a map with a cap bounds ("capped_map") or nothing derived bounds ("fixed_map")
+INPUT_ORIGINS = ("data", "capped_map", "fixed_map")
 
 
 def as_dims(d: Dim | tuple[Dim, ...]) -> tuple[Dim, ...]:
@@ -366,15 +370,19 @@ class Graph:
         self.dims[name] = d
         return d
 
-    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = "one_hot") -> Tensor:
+    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = "one_hot", origin: str = "data") -> Tensor:
         """A data input with O(1) entries. ``encoding`` says what the data is: "one_hot" (ids, e.g. tokens,
         one-hot over the input dim), "position_index" (each position's own index, one-hot: e.g. the input
-        of a learned position embedding) or "dense" (features). The derivation only needs O(1) entries;
-        the executor (`GraphModel`) builds the input and its base constants from the encoding."""
+        of a learned position embedding) or "dense" (features); ``origin`` where it comes from (`INPUT_ORIGINS`). The
+        derivation only needs O(1) entries; the executor (`GraphModel`) builds the input and its base constants from
+        the encoding."""
         if encoding not in INPUT_ENCODINGS:
             raise ValueError(f"unknown input encoding {encoding!r}; one of {INPUT_ENCODINGS}")
+        if origin not in INPUT_ORIGINS:
+            raise ValueError(f"unknown input origin {origin!r}; one of {INPUT_ORIGINS}")
         t = self._tensor(name, as_dims(dims), None)
         t.encoding = encoding
+        t.origin = origin
         t.layout = ("batch", self.seq, *t.dims)
         return t
 

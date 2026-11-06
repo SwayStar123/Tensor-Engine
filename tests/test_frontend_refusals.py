@@ -141,7 +141,7 @@ def test_a_fixed_projection_of_a_frozen_value_is_refused_for_its_derived_scale()
 def test_a_fixed_projection_of_an_input_traces_as_a_new_input():
     traced = trace(lambda width: _FrozenFourier(width, project=False), TOKENS, (8, 16), {"x": "BTF"}, check=False)
     assert [t.name for t in traced.graph.tensors.values() if t.producer is None] == ["x", "matmul"]
-    assert traced.graph.tensors["matmul"].encoding == "dense"
+    assert (traced.graph.tensors["matmul"].encoding, traced.graph.tensors["matmul"].origin) == ("dense", "fixed_map")
 
 
 def test_a_cast_to_a_non_floating_dtype_is_refused():

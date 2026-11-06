@@ -12,8 +12,9 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import Mono
-from tensor_engine.assumptions import LOADED_COMPARISON_SDS
+from tensor_engine import Mono, derive
+from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.assumptions import LOADED_COMPARISON_SDS, subgaussian_input
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
 from tensor_engine.graph import Count, Dim
@@ -315,8 +316,8 @@ def _sin_cos(self, sig):
 SCALAR = lambda m: (torch.randn(2, 4, m.width), torch.rand(2))  # noqa: E731
 
 
-def _scalar_trace(feature):
-    return trace(lambda width: _ScalarMap(width, feature), SCALAR, (8, 16), {"x": "BTF", "sig": "B"})
+def _scalar_trace(feature, module=_ScalarMap):
+    return trace(lambda width: module(width, feature), SCALAR, (8, 16), {"x": "BTF", "sig": "B"})
 
 
 @pytest.mark.parametrize("feature", [
@@ -383,6 +384,28 @@ def test_sin_cos_input_feature_map_enters_as_a_dense_input():
         assert any(s.name == "input feature map" for s in traced.graph.stated)
         embed = next(op for op in traced.graph.ops if op.param is traced.graph.params["embed.weight"])
         assert embed.inputs[0].producer is None and embed.inputs[0].encoding == "dense"
+        assert embed.inputs[0].origin == "capped_map"
+
+
+class _ExpMap(_ScalarMap):
+    def forward(self, x, sig):
+        return self.out(x + torch.exp(self.embed(self.feature(self, sig)))[:, None])
+
+
+def test_exp_of_a_capped_feature_map_needs_no_data_premise():
+    """sin and cos cap the feature map's entries at 1 (`frontend._capped`): exp of a linear map of it reads a
+    sub-Gaussian input at init, resting on no data premise (the map is the frontend's, not data)."""
+    d = derive(_scalar_trace(_sin_cos, _ExpMap).graph)
+    premises = {s for s in d.stated if s.name.startswith(("bounded input range", "sub-Gaussian input", "bounded data"))}
+    assert premises == {subgaussian_input("exp", "exp", ACTIVATIONS["exp"].range_claims())}
+
+
+def test_exp_of_an_uncapped_feature_map_is_refused():
+    """A feature map of fixed tables whose last ops cap nothing (a scaled ones row) has no derived entry tail and is
+    not data either: exp of a linear map of it is refused."""
+    feature = lambda self, sig: (1 + sig)[:, None] * torch.ones(self.width)[None]  # noqa: E731
+    with pytest.raises(FrontendError, match="derives neither a bounded range nor a sub-Gaussian law at init"):
+        _scalar_trace(feature, _ExpMap)
 
 
 def test_graph_check_compares_input_gradients():

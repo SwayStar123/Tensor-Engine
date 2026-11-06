@@ -36,8 +36,8 @@ def _unranged(name: str, fn: str, x: Tensor) -> str:
     return (f"{name}: {fn} is Lipschitz and bounded only on a bounded input range, and the graph derives neither a "
             f"bounded range nor a sub-Gaussian law at init for its input {x.name} (e.g. exp of an exp, of a linear map "
             "of a sub-Gaussian input over a fixed fan-in, of a product of two unbounded factors, of a loaded buffer or "
-            "of a bounded entry times a derived multiplier), so no rule reads it; bound the input first (e.g. through "
-            "a tanh or a sigmoid)")
+            "a fixed projection by one, or of a bounded entry times a derived multiplier), so no rule reads it; bound "
+            "the input first (e.g. through a tanh or a sigmoid)")
 
 
 def _by_fn(table: tuple, read, body) -> Case:

@@ -4853,6 +4853,24 @@ def test_exp_of_a_fixed_fan_in_linear_map_of_dense_data_rests_on_bounded_data():
     assert _ranges(derive(t.graph)) == {subgaussian_input(name, "exp", EXP_CLAIMS), bounded_data("x")}
 
 
+class Projected(nn.Module):
+    def __init__(self, width: int):
+        super().__init__()
+        self.register_buffer("B", torch.randn(32, width))
+        self.head = nn.Linear(width, 10)
+
+    def forward(self, x):
+        return self.head(torch.exp(x.detach() @ self.B))
+
+
+def test_exp_of_a_fixed_projection_of_dense_data_is_refused():
+    """x @ B for a buffer B becomes a new dense input the frontend made, not data (`graph.INPUT_ORIGINS`): a random or
+    loaded buffer's entries grow with the scale, so no tail is derived and no bounded data premise covers it."""
+    with pytest.raises(FrontendError, match="derives neither a bounded range nor a sub-Gaussian law at init for its "
+                                            "input matmul"):
+        trace(Projected, lambda m: (torch.rand(4, 32),), (32, 64), {"x": "BF"})
+
+
 class OnInput(Elementwise):
     def forward(self, x):
         return self.head(self.fc(self.fn(x)))
