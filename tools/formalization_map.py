@@ -466,9 +466,9 @@ ASSUMPTION_DISPOSITIONS = {
                                        "source-constant logit cotangent is eps times a 4^K-type constant "
                                        "(`claims.SINKHORN_EXECUTED`); K fixed along every axis is the assumption; "
                                        "the executed contraction rho^(K-1) is unproved"),
-    "Sinkhorn leakage over depth": ("conditional transfer regime — per-block consensus retention from "
-                                    "`claims.SINKHORN_EXECUTED`'s column-sum bound; the K >= 2 cap n/(n+eps) "
-                                    "follows from its eps/(T+eps) defect floor with T < n after a row step; exact "
+    "Sinkhorn leakage over depth": ("conditional transfer regime — per-block consensus retention; the K >= 2 cap "
+                                    "n/(n+eps) is `claims.SINKHORN_LEAKAGE` and the write-free collapse "
+                                    "(the only-if) is `claims.SINKHORN_STACK_SUP`, both on the executed op; exact "
                                     "for a copy-constant stream, leading order with disagreement"),
     "uniform init mixing": ("conditional modelling assumption, not proved — the vanishing-logit mixing s J is "
                             "gpt-6-pro p21 Lemma 4 (tested numerically on the executed op)"),
@@ -573,7 +573,7 @@ RESEARCH_AREA_REASONS = {
     "VardimPoincare": "Gaussian Poincare and Lipschitz moment research for the pseudo-Lipschitz VarDim theorem, not a shipped rule",
     "VardimUniform": "research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem, not a shipped rule",
     "VardimPL": "research infrastructure for the pseudo-Lipschitz VarDim master theorem (round D), not a shipped rule",
-    "HyperDepth": "executed Sinkhorn leakage and the sup-norm stack bound; abstract-mixer consensus bounds (FIXED_MIXING, positive-eps transfer); read by assumption prose, not a rule",
+    "HyperDepth": "executed Sinkhorn leakage and the sup-norm stack bound; abstract-mixer consensus bounds (FIXED_MIXING, positive-eps transfer); cited by the per-op Sinkhorn leakage assumption (`Sinkhorn._leakage`), not a rule",
     "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",
     "AdamRelu": "Adam/ReLU limit research, not a shipped rule",

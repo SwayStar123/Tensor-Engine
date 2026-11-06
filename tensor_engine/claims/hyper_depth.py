@@ -11,7 +11,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("HyperDepth.depth_scaled_stack_witness",)
 
 SINKHORN_LEAKAGE = Claim(
     name="sinkhorn_leakage",
-    used_by=("positive-epsilon Sinkhorn transfer and the hyper-residual depth rules"),
+    used_by=("the \"Sinkhorn leakage over depth\" assumption (primitives/sinkhorn.py `_leakage`, iters >= 2) and the "
+             "hyper-residual depth rules"),
     statement=("For at least two iterations, every column retains at most n/(n+eps) of the constant stream, "
                "so each column leaks at least eps/(n+eps). Proved: this column-sum bound and, via "
                "SINKHORN_STACK_SUP, write-free collapse when eps L / n -> infinity. Open: POSITIVE_EPS_TRANSFER's "
@@ -27,7 +28,8 @@ SINKHORN_LEAKAGE = Claim(
 
 SINKHORN_STACK_SUP = Claim(
     name="sinkhorn_stack_sup",
-    used_by=("positive-epsilon Sinkhorn transfer (POSITIVE_EPS_TRANSFER): with no writes the bound forces "
+    used_by=("the \"Sinkhorn leakage over depth\" assumption (primitives/sinkhorn.py `_leakage`) and "
+             "POSITIVE_EPS_TRANSFER: with no writes the bound forces "
              "|X_L| <= q^L |X_0| -> 0, so a write-free stack collapses unless eps L / n = O(1) (fixed n, any logits)"),
     statement=("Executed stack: with mixers Ops.sinkhorn iters eps Z_l (eps > 0, iters >= 2, any logits) the "
                "sup norm of the streams obeys |X_l| <= q^l |X_0| + sum_{j<l} q^(l-1-j) |write_j|, "

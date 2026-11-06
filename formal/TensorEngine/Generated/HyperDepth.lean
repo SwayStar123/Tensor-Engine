@@ -6,7 +6,7 @@ import TensorEngine.Proofs.HyperDepth.Stack
 namespace TensorEngine
 
 /-- For at least two iterations, every column retains at most n/(n+eps) of the constant stream, so each column leaks at least eps/(n+eps). Proved: this column-sum bound and, via SINKHORN_STACK_SUP, write-free collapse when eps L / n -> infinity. Open: POSITIVE_EPS_TRANSFER's eps L scaling and its sufficiency half (leak = O(eps)).
-    Used by: positive-epsilon Sinkhorn transfer and the hyper-residual depth rules. -/
+    Used by: the "Sinkhorn leakage over depth" assumption (primitives/sinkhorn.py `_leakage`, iters >= 2) and the hyper-residual depth rules. -/
 def sinkhorn_leakage_identity : Prop :=
   (∀ {n iters : ℕ} {eps : ℝ}, 1 ≤ n → 0 < eps → 2 ≤ iters → ∀ (Z : Fin n → Fin n → ℝ) (j : Fin n),
       ∑ i, Ops.sinkhorn iters eps Z i j ≤ (n : ℝ) / (n + eps)) ∧
@@ -14,7 +14,7 @@ def sinkhorn_leakage_identity : Prop :=
       ∀ j, eps / (n + eps) ≤ 1 - ∑ i, Ops.sinkhorn iters eps Z i j)
 
 /-- Executed stack: with mixers Ops.sinkhorn iters eps Z_l (eps > 0, iters >= 2, any logits) the sup norm of the streams obeys |X_l| <= q^l |X_0| + sum_{j<l} q^(l-1-j) |write_j|, q = n/(n+eps), from nonnegative entries and column sums at most q. An upper bound only: it does not show collapse when there are writes.
-    Used by: positive-epsilon Sinkhorn transfer (POSITIVE_EPS_TRANSFER): with no writes the bound forces |X_L| <= q^L |X_0| -> 0, so a write-free stack collapses unless eps L / n = O(1) (fixed n, any logits). -/
+    Used by: the "Sinkhorn leakage over depth" assumption (primitives/sinkhorn.py `_leakage`) and POSITIVE_EPS_TRANSFER: with no writes the bound forces |X_L| <= q^L |X_0| -> 0, so a write-free stack collapses unless eps L / n = O(1) (fixed n, any logits). -/
 def sinkhorn_stack_sup_identity : Prop :=
   ∀ {n d iters : ℕ} {eps σ : ℝ}, 0 < eps → 2 ≤ iters → ∀ (Z : ℕ → Fin n → Fin n → ℝ)
       (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ),
