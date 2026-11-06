@@ -365,13 +365,104 @@ theorem flip_gap_lt (k : ℕ) (A B : Finset (Fin E)) (s u : Fin E → ℝ) (G M 
 theorem flip_part_le (k : ℕ) (A B : Finset (Fin E)) (s' : Fin E → ℝ) (F' : Fin E → V) (D : ℝ)
     (hk : 0 < k) (hAk : A.card = k) (hB : TopK k B s') (hD : ∀ a b, ‖F' a - F' b‖ ≤ D) :
     ‖routed B s' F' - routed A s' F'‖ ≤ D * ∑ e ∈ B \ A, gate B s' e := by
-  sorry
+  have hAne : A.Nonempty := Finset.card_pos.mp (hAk ▸ hk)
+  have hBne : B.Nonempty := Finset.card_pos.mp (hB.1 ▸ hk)
+  have hcard : (A \ B).card = (B \ A).card := by
+    rw [card_sdiff, card_sdiff, hAk, hB.1, inter_comm A B]
+  let f : ↥(A \ B) ≃ ↥(B \ A) := Finset.equivOfCardEq hcard
+  have hcross (a : ↥(A \ B)) : Real.exp (s' a) ≤ Real.exp (s' (f a)) := by
+    apply Real.exp_le_exp.mpr
+    exact hB.2 (f a) (mem_sdiff.mp (f a).property).1 a (mem_sdiff.mp a.property).2
+  have hsum_diff : ∑ e ∈ A \ B, Real.exp (s' e) ≤ ∑ e ∈ B \ A, Real.exp (s' e) := by
+    calc
+      ∑ e ∈ A \ B, Real.exp (s' e) = ∑ e : ↥(A \ B), Real.exp (s' e) :=
+        (sum_attach (A \ B) fun e => Real.exp (s' e)).symm
+      _ ≤ ∑ e : ↥(A \ B), Real.exp (s' (f e)) := sum_le_sum fun e _ => hcross e
+      _ = ∑ e : ↥(B \ A), Real.exp (s' e) := Equiv.sum_comp f (fun e => Real.exp (s' e))
+      _ = ∑ e ∈ B \ A, Real.exp (s' e) := sum_attach (B \ A) fun e => Real.exp (s' e)
+  have hZA : ∑ e ∈ A, Real.exp (s' e) ≤ ∑ e ∈ B, Real.exp (s' e) := by
+    have hAparts := sum_sdiff (inter_subset_left : A ∩ B ⊆ A) (f := fun e => Real.exp (s' e))
+    have hBparts := sum_sdiff (inter_subset_right : A ∩ B ⊆ B) (f := fun e => Real.exp (s' e))
+    simp only [sdiff_inter_self_left] at hAparts hBparts
+    have hBA : B \ (A ∩ B) = B \ A := by ext e; simp
+    rw [hBA] at hBparts
+    linarith
+  have hdenA : 0 < ∑ e ∈ A, Real.exp (s' e) := sum_pos (fun e _ => Real.exp_pos (s' e)) hAne
+  have hdenB : 0 < ∑ e ∈ B, Real.exp (s' e) := sum_pos (fun e _ => Real.exp_pos (s' e)) hBne
+  have hinter (e : Fin E) (heA : e ∈ A) (heB : e ∈ B) : gate B s' e ≤ gate A s' e := by
+    simp only [gate, if_pos heA, if_pos heB]
+    exact div_le_div_of_nonneg_left (Real.exp_pos _).le hdenA hZA
+  let p := gate B s'
+  let q := gate A s'
+  have hp : ∀ e, 0 ≤ p e := gate_nonneg B s'
+  have hq : ∀ e, 0 ≤ q e := gate_nonneg A s'
+  have hp1 : ∑ e, p e = 1 := sum_gate B hBne s'
+  have hq1 : ∑ e, q e = 1 := sum_gate A hAne s'
+  have hpos (e : Fin E) : max (p e - q e) 0 = if e ∈ B \ A then p e else 0 := by
+    by_cases heB : e ∈ B
+    · by_cases heA : e ∈ A
+      · simp only [mem_sdiff, heB, heA, not_true_eq_false, and_false, ↓reduceIte]
+        rw [max_eq_right]
+        linarith [hinter e heA heB]
+      · have hqzero : q e = 0 := by simp [q, gate, heA]
+        simp only [mem_sdiff, heB, heA, not_false_eq_true, and_self, ↓reduceIte]
+        rw [hqzero, sub_zero, max_eq_left (hp e)]
+    · have hpzero : p e = 0 := by simp [p, gate, heB]
+      simp [mem_sdiff, heB, hpzero, hq e]
+  have hl1 : ∑ e, |p e - q e| = 2 * ∑ e ∈ B \ A, p e := by
+    have hzero : ∑ e, (p e - q e) = 0 := by
+      rw [sum_sub_distrib, hp1, hq1]
+      norm_num
+    calc
+      ∑ e, |p e - q e| = ∑ e, (2 * max (p e - q e) 0 - (p e - q e)) := by
+        apply sum_congr rfl
+        intro e _
+        rcases le_total 0 (p e - q e) with h | h
+        · rw [abs_of_nonneg h, max_eq_left h]
+          ring
+        · rw [abs_of_nonpos h, max_eq_right h]
+          ring
+      _ = 2 * ∑ e, max (p e - q e) 0 - ∑ e, (p e - q e) := by
+        rw [sum_sub_distrib, ← mul_sum]
+      _ = 2 * ∑ e, max (p e - q e) 0 := by rw [hzero, sub_zero]
+      _ = 2 * ∑ e ∈ B \ A, p e := by
+        congr 1
+        rw [← sum_subset (subset_univ (B \ A))]
+        · apply sum_congr rfl
+          intro e he
+          simp [hpos e, he]
+        · intro e _ he
+          simp [hpos e, he]
+  have hnorm := norm_sum_sub_le p q hp hq hp1 hq1 F' D hD
+  change ‖∑ e, (p e - q e) • F' e‖ ≤ _ at hnorm
+  unfold routed
+  rw [← sum_sub_distrib]
+  simp_rw [← sub_smul]
+  change ‖∑ e, (p e - q e) • F' e‖ ≤ D * ∑ e ∈ B \ A, p e
+  rw [hl1] at hnorm
+  convert hnorm using 1
+  ring
 
 /-- Lemma 4, crude form: the flip part is at most the diameter, and zero without a flip. -/
 theorem flip_part_le_diam (k : ℕ) (A B : Finset (Fin E)) (s' : Fin E → ℝ) (F' : Fin E → V) (D : ℝ)
     (hk : 0 < k) (hAk : A.card = k) (hB : TopK k B s') (hD : ∀ a b, ‖F' a - F' b‖ ≤ D) :
     ‖routed B s' F' - routed A s' F'‖ ≤ if A = B then 0 else D := by
-  sorry
+  split_ifs with hAB
+  · subst B
+    simp
+  · have hBne : B.Nonempty := Finset.card_pos.mp (hB.1 ▸ hk)
+    have hmass : ∑ e ∈ B \ A, gate B s' e ≤ 1 := by
+      calc
+        ∑ e ∈ B \ A, gate B s' e ≤ ∑ e, gate B s' e := by
+          apply sum_le_sum_of_subset_of_nonneg (subset_univ _) (fun e _ _ => gate_nonneg B s' e)
+        _ = 1 := sum_gate B hBne s'
+    obtain ⟨b, hb⟩ := hBne
+    have hD0 : 0 ≤ D := by simpa using hD b b
+    calc
+      ‖routed B s' F' - routed A s' F'‖ ≤ D * ∑ e ∈ B \ A, gate B s' e :=
+        flip_part_le k A B s' F' D hk hAk hB hD
+      _ ≤ D * 1 := mul_le_mul_of_nonneg_left hmass hD0
+      _ = D := mul_one D
 
 /-- Lemma 5: at a simple boundary (`s a = s b = z`) the two branches differ by `w • (F b - F a)`. -/
 theorem boundary_jump (C : Finset (Fin E)) (a b : Fin E) (ha : a ∉ C) (hb : b ∉ C) (s : Fin E → ℝ)
