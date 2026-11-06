@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — An EMA clock between fixed and slow sets the lr through its accumulated covariance; Lion's β1 decides its class
+
+p15 Lemma 4's balance r = (1+α)/2 − u (unverified answer; the balance itself checked by hand) with α the readout
+filter's accumulated-covariance exponent, measured through the shipped `EngineOptimizer` on the frozen quadratic
+(`python -m experiments.fuzz.optim grades`, 16 seeds, K0 = 128): at 1 − β ∝ (B/D)^1/2, sign K^−0.785 [−0.855, −0.715]
+(predicted −3/4; fixed −1/2 and slow −1 excluded), Adam K^−0.530 (−1/2: a linear readout ignores α), heavy ball
+K^−1.030 (−1); along B +0.79, +0.48, +1.52 (0.75, 0.5, 1.5). Sign at a = 1/4, 3/4 and heavy ball's closed form at
+K0 ≤ 2048 agree. With 64 seeds at K0 = 512–2048 sign keeps an unexplained ≈ −0.03 excess beyond its CI. Lion with β1 =
+0.5 fixed and β2 slow measures (B/D)^1/2, not the slow class's B/D: its argument's variance is dominated by the fresh
+gradient, α = min(2a1, a2) = 0. The engine refuses every intermediate clock and has no class for that Lion. p15 §7's
+certificates prove ODE limits (lr ∝ 1/K at fixed force), not the weak-force diffusion limit the fixed-memory rule
+needs; that stays stated. Note: `docs/research/optimizer_calculus.md` (task 79).
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never

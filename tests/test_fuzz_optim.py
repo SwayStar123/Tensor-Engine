@@ -192,6 +192,16 @@ def test_named_cases_run_end_to_end(band):
 
 
 @pytest.mark.slow
+def test_an_ema_clock_between_fixed_and_slow_follows_p15_lemma_4(band):
+    """p15 (4.6) at alpha = a (docs/research/optimizer_calculus.md): the engine refuses the clock, the measured
+    exponent is the derived one for sign (u = 0), Adam (u = a/2) and heavy ball (u = -a/2, grade 1)."""
+    for case in optim.grade_cases():
+        row = optim.run_case(case, band)
+        assert row["engine"] is None and "nonstandard memory clocks" in row["engine_reason"]
+        assert row["claim_verdict"] == "consistent", row
+
+
+@pytest.mark.slow
 def test_the_sd_inflation_is_the_one_calibration_selects(band):
     assert calibration.select_inflation(SGD, band, 12) == optimum.SD_INFLATION
 
