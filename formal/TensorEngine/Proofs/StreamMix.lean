@@ -158,35 +158,14 @@ theorem weighted_sum_vjp_scaling_holds : weighted_sum_vjp_scaling := by
 
 /-! ### sinkhorn_step_derivative -/
 
-/-- Vector form of `sinkhorn_eps_step_hasDerivAt`. -/
-private lemma sinkhorn_vector_step {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (x w : Fin n → ℝ) (q : Fin n)
-    (hx : ∀ a, 0 < x a) :
-    HasDerivAt
-      (fun t => x q * (1 + t * w q) / ((∑ a, x a * (1 + t * w a)) + ε))
-      ((x q / ((∑ a, x a) + ε)) *
-        (w q - (∑ a, x a * w a) / ((∑ a, x a) + ε))) 0 := by
-  have hsum : 0 < ∑ a, x a := Finset.sum_pos (fun a _ => hx a) ⟨q, Finset.mem_univ q⟩
-  have hden0 : (∑ a, x a) + ε ≠ 0 := ne_of_gt (add_pos_of_pos_of_nonneg hsum hε)
-  have hnum : HasDerivAt (fun t : ℝ => x q * (1 + t * w q)) (x q * w q) 0 := by
-    convert ((hasDerivAt_id 0).mul_const (w q)).const_add 1 |>.const_mul (x q) using 1 <;>
-      simp [mul_add, mul_comm, mul_left_comm]
-  have hden : HasDerivAt (fun t : ℝ => (∑ a, x a * (1 + t * w a)) + ε)
-      (∑ a, x a * w a) 0 := by
-    simpa [mul_add, Finset.sum_add_distrib, mul_assoc, mul_comm, mul_left_comm] using
-      (HasDerivAt.fun_sum (u := Finset.univ) (fun a _ =>
-        (((hasDerivAt_id 0).mul_const (w a)).const_add 1).const_mul (x a))).const_add ε
-  have hd := hnum.div hden (by simpa using hden0)
-  convert hd using 1
-  field_simp [hden0]
-  ring
-
 theorem sinkhorn_step_derivative_identity_holds : sinkhorn_step_derivative_identity := by
-  refine ⟨fun n x w i hx => ?_, fun n ymax y w hy0 hymax hsum => ?_⟩
-  · have h := sinkhorn_vector_step 0 le_rfl x w i hx
-    simp only [add_zero] at h
-    convert h using 1
-    simp_rw [div_mul_eq_mul_div]
-    rw [← Finset.sum_div]
+  refine ⟨fun n ε t₀ x w i hε hx hγ => ?_, fun n ymax y w hy0 hymax hsum => ?_⟩
+  · have hden0 : (∑ k, x t₀ k) + ε ≠ 0 :=
+      (add_pos_of_pos_of_nonneg (Finset.sum_pos (fun k _ => hx k) ⟨i, Finset.mem_univ i⟩) hε).ne'
+    have hden : HasDerivAt (fun t => (∑ k, x t k) + ε) (∑ k, x t₀ k * w k) t₀ :=
+      (HasDerivAt.fun_sum (u := Finset.univ) fun k _ => hγ k).add_const ε
+    convert (hγ i).div hden hden0 using 1
+    field_simp
   · set m := ∑ k, y k * w k with hm
     have hm2 : m ^ 2 ≤ ymax * ∑ k, w k ^ 2 := by
       have h1 := weighted_mean_sq_le y w hy0
@@ -1691,57 +1670,46 @@ theorem sinkhorn_executed_scaling_holds : sinkhorn_executed_scaling := by
 
 /-! ### Sinkhorn spectral view (docs/research/spectral_view.md §1) -/
 
-/-- S1: `Ops.sinkhorn` preserves the softmax-plus-ε cross ratios, division-free; every factor is positive when
+/-- S1: `Ops.sinkhorn` keeps the cross ratios of its softmax-plus-ε input, division-free; every factor is positive when
 `0 ≤ ε`. -/
-theorem sinkhorn_cross_ratio_invariant {n : ℕ} (K : ℕ) (ε : ℝ)
-    (Z Z' : Fin n → Fin n → ℝ) (i k j l : Fin n) :
+theorem sinkhorn_cross_ratio_invariant {n : ℕ} (K : ℕ) (ε : ℝ) (Z : Fin n → Fin n → ℝ) (i k j l : Fin n) :
     let M := Ops.sinkhorn K ε Z
-    let M' := Ops.sinkhorn K ε Z'
     let A := Ops.sinkhornSoftmax ε Z
-    let A' := Ops.sinkhornSoftmax ε Z'
-    M' i j * M' k l * M i l * M k j * (A i j * A k l * A' i l * A' k j) =
-      M i j * M k l * M' i l * M' k j * (A' i j * A' k l * A i l * A k j) := by
+    M i j * M k l * (A i l * A k j) = M i l * M k j * (A i j * A k l) := by
   dsimp only
-  let invariant := fun (X X' : Fin n → Fin n → ℝ) =>
-    X' i j * X' k l * X i l * X k j *
-        (Ops.sinkhornSoftmax ε Z i j * Ops.sinkhornSoftmax ε Z k l *
-          Ops.sinkhornSoftmax ε Z' i l * Ops.sinkhornSoftmax ε Z' k j) =
-      X i j * X k l * X' i l * X' k j *
-        (Ops.sinkhornSoftmax ε Z' i j * Ops.sinkhornSoftmax ε Z' k l *
-          Ops.sinkhornSoftmax ε Z i l * Ops.sinkhornSoftmax ε Z k j)
-  have step : ∀ X X', invariant X X' →
-      invariant (Ops.sinkhornRows ε X) (Ops.sinkhornRows ε X') ∧
-      invariant (Ops.sinkhornCols ε X) (Ops.sinkhornCols ε X') := by
-    intro X X' h
-    constructor <;> simp only [invariant, Ops.sinkhornRows_apply, Ops.sinkhornCols_apply,
-      div_eq_mul_inv] at h ⊢ <;> ring_nf at h ⊢ <;> rw [h]
-  have rounds : ∀ r X X', invariant X X' →
-      invariant (Ops.sinkhornRounds ε r X) (Ops.sinkhornRounds ε r X') := by
+  let A := Ops.sinkhornSoftmax ε Z
+  let invariant := fun X : Fin n → Fin n → ℝ =>
+    X i j * X k l * (A i l * A k j) = X i l * X k j * (A i j * A k l)
+  have step : ∀ X, invariant X → invariant (Ops.sinkhornRows ε X) ∧ invariant (Ops.sinkhornCols ε X) := by
+    intro X h
+    simp only [invariant, Ops.sinkhornRows_apply, Ops.sinkhornCols_apply, div_eq_mul_inv] at h ⊢
+    exact ⟨by linear_combination ((∑ b, X i b) + ε)⁻¹ * ((∑ b, X k b) + ε)⁻¹ * h,
+      by linear_combination ((∑ a, X a j) + ε)⁻¹ * ((∑ a, X a l) + ε)⁻¹ * h⟩
+  have rounds : ∀ r X, invariant X → invariant (Ops.sinkhornRounds ε r X) := by
     intro r
     induction r with
-    | zero => exact fun X X' h => h
+    | zero => exact fun X h => h
     | succ r ih =>
-      intro X X' h
+      intro X h
       simp only [Ops.sinkhornRounds]
-      exact ih _ _ (step _ _ (step _ _ h).1).2
-  apply rounds
-  exact (step _ _ (by simp [invariant]; ring)).2
+      exact ih _ (step _ (step _ h).1).2
+  exact rounds _ _ (step A (by simp only [invariant]; ring)).2
 
-/-- Derivative of the executed ε row/column step along the relative perturbation `X (1 + t W)`. -/
-theorem sinkhorn_eps_step_hasDerivAt {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε)
-    (X W : Fin n → Fin n → ℝ) (hX : ∀ i j, 0 < X i j) :
-    (∀ i j, HasDerivAt
-      (fun t => Ops.sinkhornRows ε (fun a b => X a b * (1 + t * W a b)) i j)
-      (Ops.sinkhornRows ε X i j *
-        (W i j - (∑ b, X i b * W i b) / ((∑ b, X i b) + ε))) 0) ∧
-    (∀ i j, HasDerivAt
-      (fun t => Ops.sinkhornCols ε (fun a b => X a b * (1 + t * W a b)) i j)
-      (Ops.sinkhornCols ε X i j *
-        (W i j - (∑ a, X a j * W a j) / ((∑ a, X a j) + ε))) 0) := by
+/-- Derivative of the executed ε row/column step along any curve `Γ` with relative derivative `W` at `t₀`; the output's
+relative derivative is `W − s ⊙ mean`, so steps chain. -/
+theorem sinkhorn_eps_step_hasDerivAt {n : ℕ} (ε t₀ : ℝ) (hε : 0 ≤ ε) (Γ : ℝ → Fin n → Fin n → ℝ)
+    (W : Fin n → Fin n → ℝ) (hX : ∀ i j, 0 < Γ t₀ i j)
+    (hΓ : ∀ i j, HasDerivAt (fun t => Γ t i j) (Γ t₀ i j * W i j) t₀) :
+    (∀ i j, HasDerivAt (fun t => Ops.sinkhornRows ε (Γ t) i j)
+      (Ops.sinkhornRows ε (Γ t₀) i j * (W i j - (∑ b, Γ t₀ i b * W i b) / ((∑ b, Γ t₀ i b) + ε))) t₀) ∧
+    (∀ i j, HasDerivAt (fun t => Ops.sinkhornCols ε (Γ t) i j)
+      (Ops.sinkhornCols ε (Γ t₀) i j * (W i j - (∑ a, Γ t₀ a j * W a j) / ((∑ a, Γ t₀ a j) + ε))) t₀) := by
   constructor <;> intro i j
-  · simpa only [Ops.sinkhornRows_apply] using sinkhorn_vector_step ε hε (X i) (W i) j (hX i)
+  · simpa only [Ops.sinkhornRows_apply] using
+      sinkhorn_step_derivative_identity_holds.1 n ε t₀ (fun t => Γ t i) (W i) j hε (hX i) (hΓ i)
   · simpa only [Ops.sinkhornCols_apply] using
-      sinkhorn_vector_step ε hε (fun a => X a j) (fun a => W a j) i (fun a => hX a j)
+      sinkhorn_step_derivative_identity_holds.1 n ε t₀ (fun t a => Γ t a j) (fun a => W a j) i hε
+        (fun a => hX a j) (fun a => hΓ a j)
 
 /-- One row of `sinkhorn_step_weighted_contraction`. -/
 private lemma row_weighted_contraction {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (x w : Fin n → ℝ)
@@ -1872,7 +1840,7 @@ theorem sinkhorn_round_osc {n : ℕ} (hn : 1 ≤ n) (mP mQ W0 D : ℝ)
 
 /-- One round's kernels on an executed ε = 0 state `X = Ops.sinkhorn K` (`P = rows X`, `Qt = Xᵀ`) satisfy
 `sinkhorn_round_osc`'s hypotheses with `mP = 1 / (2 exp (4 H))`, `mQ = 1 / (2 exp (8 H))`, uniformly in `K`. -/
-theorem sinkhorn_round_osc_executed {n : ℕ} (hn : 1 ≤ n) (H : ℝ) (Z : Fin n → Fin n → ℝ)
+theorem sinkhorn_round_kernels_executed {n : ℕ} (hn : 1 ≤ n) (H : ℝ) (Z : Fin n → Fin n → ℝ)
     (hZ : ∀ i j, |Z i j| ≤ H) (K : ℕ) :
     let P := Ops.sinkhornRows 0 (Ops.sinkhorn K 0 Z)
     let Qt := fun j i => Ops.sinkhorn K 0 Z i j
@@ -1892,6 +1860,19 @@ theorem sinkhorn_round_osc_executed {n : ℕ} (hn : 1 ≤ n) (H : ℝ) (Z : Fin 
     rwa [show ∑ l, X l j = 1 from hcol j, one_mul] at h
   · simp only [P, Ops.sinkhornRows_apply, add_zero]
     rw [← Finset.sum_div, div_self (hrow i).ne']
+
+/-- `sinkhorn_round_osc` on the kernels an executed ε = 0 round reads (`sinkhorn_round_kernels_executed`). -/
+theorem sinkhorn_round_osc_executed {n : ℕ} (hn : 1 ≤ n) (H : ℝ) (Z : Fin n → Fin n → ℝ)
+    (hZ : ∀ i j, |Z i j| ≤ H) (K : ℕ) (W0 D : ℝ) (a b u : Fin n → ℝ)
+    (ha : ∀ i, |a i| ≤ W0) (hb : ∀ j, |b j| ≤ W0) (hu : ∀ i k, |u i - u k| ≤ D) :
+    let P := Ops.sinkhornRows 0 (Ops.sinkhorn K 0 Z)
+    let Qt := fun j i => Ops.sinkhorn K 0 Z i j
+    ∀ i k, |(-a i + ∑ j, P i j * b j + ∑ j, P i j * ∑ l, Qt j l * u l)
+          - (-a k + ∑ j, P k j * b j + ∑ j, P k j * ∑ l, Qt j l * u l)| ≤
+      2 * W0 + (1 - 1 / (2 * Real.exp (4 * H))) * (2 * W0 + (1 - 1 / (2 * Real.exp (8 * H))) * D) := by
+  intro P Qt
+  obtain ⟨hP, hQ, hPs, hQs⟩ := sinkhorn_round_kernels_executed hn H Z hZ K
+  exact sinkhorn_round_osc hn _ _ W0 D P Qt a b u hP hQ hPs hQs ha hb hu
 
 /-- S2's recursion keeps the oscillation bound `2 (2 - mP) W0 / (1 - (1 - mP) (1 - mQ))` from round to round. -/
 theorem sinkhorn_round_osc_invariant {n : ℕ} (hn : 1 ≤ n) (mP mQ W0 D : ℝ) (hmP : 0 < mP) (hmQ : 0 ≤ mQ)

@@ -36,8 +36,9 @@ osc(u) ≤ 2‖W_0‖_∞ + (1 − m_P)(2‖W_0‖_∞ + (1 − m_Q) osc(u_prev)
 osc(u) ≤ 2(2 − m_P)‖W_0‖_∞/(1 − (1 − m_P)(1 − m_Q)) ≤ (4/m_P − 2)‖W_0‖_∞. ∎
 On (F) at ε = 0, |Z| ≤ H: a round reads one post-column state X = M_k (P = rows(X), Q′ = X). X = x A y with the round
 invariant's potential ratios, so entries differ by at most 2e^{4H} within a row and 2e^{8H} within a column:
-m_P = 1/(2e^{4H}), m_Q = 1/(2e^{8H}) (the exact DS scaling has m = e^{−4H}). The constant 8/m_P = 16e^{4H} is uniform
-in K and beats `sinkhorn_executed`'s log-ratio factor 4^{r+1} once r + 1 > log₄(16e^{4H}) = 2 + 2.89H.
+m_P = 1/(2e^{4H}), m_Q = 1/(2e^{8H}) (the exact DS scaling has m = e^{−4H}). Once S2 is composed, its constant
+8/m_P = 16e^{4H} (uniform in K) would beat `sinkhorn_executed`'s log-ratio factor 4^{r+1} (K = r + 1 iterations) for
+r + 1 > log₄(16e^{4H}) = 2 + 2.89H.
 Checked (ε = 0): the sup-norm Jacobian of log M is 3.486–3.489 at K = 1, 3.610–3.708 at K = 2, 3.631–3.729 at K = 5, and stable after K = 5 (K = 20, 200 within
 1e-4 relative of K = 5).
 
@@ -73,12 +74,14 @@ E = e_{00} + e_{11} − e_{01} − e_{10} (Δ(E) = 4): n·max|dM| / ((e^{−4H}/
 `SINKHORN_STEP_DERIVATIVE` and the 4^{r+1} of `SINKHORN_EXECUTED` could be replaced for ε = 0 past S2's crossover once
 S2 is composed over rounds; the ε > 0 path keeps its current bounds until S3 or (H_osc) is proved.
 
-**Lean** (`Proofs/StreamMix.lean`, proved): `sinkhorn_cross_ratio_invariant` (S1, division-free, every ε);
-`sinkhorn_eps_step_hasDerivAt` (the executed ε step's log-derivative W ↦ W − s ⊙ P-mean);
-`sinkhorn_step_weighted_contraction` (S2′(a), rows and columns, X ≥ 0); `sinkhorn_round_osc` (one round of S2's
-recursion for floored stochastic kernels), `sinkhorn_round_osc_invariant` (its round-to-round bound),
-`sinkhorn_round_osc_executed` ((F) on executed ε = 0 states). Open: composing the linearised steps into the
-recursion over all K, and (H_osc).
+**Lean** (`Proofs/StreamMix.lean`, proved; none read by a rule yet): `sinkhorn_cross_ratio_invariant` (S1,
+M_ij M_kl A_il A_kj = M_il M_kj A_ij A_kl, every ε); `sinkhorn_eps_step_hasDerivAt` (an executed ε step along any
+curve with relative derivative W has relative derivative W − s ⊙ P-mean, so steps chain; `SINKHORN_STEP_DERIVATIVE`'s
+identity is its vector form); `sinkhorn_step_weighted_contraction` (S2′(a), rows and columns, X ≥ 0);
+`sinkhorn_round_osc` (one round of S2's recursion for floored stochastic kernels), `sinkhorn_round_osc_invariant`
+(its round-to-round bound), `sinkhorn_round_kernels_executed` ((F) on executed ε = 0 states) and
+`sinkhorn_round_osc_executed` (the round on them). Open: composing the linearised steps into the recursion over all
+K, and (H_osc).
 
 ### 1.5 S5: the adjoint on copied streams (column-constant cotangents)
 

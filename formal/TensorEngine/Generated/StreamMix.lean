@@ -78,14 +78,14 @@ def weighted_sum_vjp_scaling : Prop :=
   ∀ (N κ a γ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ a) ^ 2 * (N ^ γ) ^ 2) = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * a + (1 : ℝ) * κ)) ^ 2
 
-/-- One Sinkhorn normalisation step y_i = x_i / sum_k x_k (positive x, along a column or a row) moves under a relative change x_i (1 + t w_i) by dy_i = y_i (w_i - sum_k y_k w_k) at t = 0 (HasDerivAt): the relative change loses its y-weighted mean, and the next step sees y's relative change w_i - m. For weights y_k >= 0 summing to 1 with y_k <= ymax, deterministically sum_i (w_i - m)^2 <= 2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= ymax^2 2 (1 + n ymax) sum_i w_i^2 (m^2 <= sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). With entries ymax <= kappa^2 / n (`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the same: exponent v - size, an upper bound (the composition's constant is not optimised, and the lower bound is not proved). The first step's softmax is the same map with x = exp(logits).
+/-- One executed Sinkhorn normalisation step y_i = x_i / (sum_k x_k + eps) (positive x, eps >= 0, along a column or a row), along any curve x(t) whose relative derivative is w, moves by dy_i = y_i (w_i - sum_k x_k w_k / (sum_k x_k + eps)) (HasDerivAt): the relative change loses its x-weighted mean scaled by s = sum_k x_k / (sum_k x_k + eps), and the next step sees that relative change, so steps chain; eps = 0 gives dy_i = y_i (w_i - m), m = sum_k y_k w_k. For weights y_k >= 0 summing to 1 with y_k <= ymax, deterministically sum_i (w_i - m)^2 <= 2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= ymax^2 2 (1 + n ymax) sum_i w_i^2 (m^2 <= sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). With entries ymax <= kappa^2 / n (`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the same: exponent v - size, an upper bound (the composition's constant is not optimised, and the lower bound is not proved). The first step's softmax is the same map with x = exp(logits).
     Used by: the sinkhorn primitive's backward and change rules (derivative ~ v / n).
     Read by (generated): primitives.sinkhorn.Sinkhorn.rule_set.delta, primitives.sinkhorn.Sinkhorn.rule_set.backward. -/
 def sinkhorn_step_derivative_identity : Prop :=
-  (∀ (n : ℕ) (x w : Fin n → ℝ) (i : Fin n),
-      (∀ k, 0 < x k) →
-      HasDerivAt (fun t : ℝ => (x i * (1 + t * w i)) / ∑ k, x k * (1 + t * w k))
-        ((x i / ∑ k, x k) * (w i - ∑ k, (x k / ∑ k', x k') * w k)) 0) ∧
+  (∀ (n : ℕ) (ε t₀ : ℝ) (x : ℝ → Fin n → ℝ) (w : Fin n → ℝ) (i : Fin n),
+      0 ≤ ε → (∀ k, 0 < x t₀ k) → (∀ k, HasDerivAt (fun t => x t k) (x t₀ k * w k) t₀) →
+      HasDerivAt (fun t : ℝ => x t i / ((∑ k, x t k) + ε))
+        ((x t₀ i / ((∑ k, x t₀ k) + ε)) * (w i - (∑ k, x t₀ k * w k) / ((∑ k, x t₀ k) + ε))) t₀) ∧
     ∀ (n : ℕ) (ymax : ℝ) (y w : Fin n → ℝ),
       (∀ k, 0 ≤ y k) → (∀ k, y k ≤ ymax) → ∑ k, y k = 1 →
       ∑ i, (w i - ∑ k, y k * w k) ^ 2 ≤ 2 * (1 + n * ymax) * ∑ i, w i ^ 2 ∧
