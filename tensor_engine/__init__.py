@@ -18,7 +18,7 @@ _EXPORTS = {
     "graph": ("Graph",),
     "init_law": ("InitLaw",),
     "calculus": ("ADAM", "ADAM_MINI", "LION", "MUON", "SGD", "SHAMPOO", "SHAMPOO2", "SOAP", "Assignment", "Chain",
-                 "DecayRadius", "Elementwise", "Grafted", "Identity", "Kronecker", "Manifold", "ManifoldPer",
+                 "DecayRadius", "Elementwise", "GapOrder", "Grafted", "Identity", "Kronecker", "Manifold", "ManifoldPer",
                  "ManifoldStep", "MemoryClass", "MemoryClocks", "Momentum", "Optimizer", "Orthogonal", "Rotated",
                  "SecondMoment", "SpectralBall", "Sphere", "Stiefel", "Transform", "Wrapper"),
     "dual": ("DUAL", "Dual"),

@@ -11,7 +11,7 @@ from scipy.optimize import minimize_scalar
 
 from experiments.fuzz.optimum import Optimum, base_centre, optimum
 from experiments.fuzz.quadratic import (Condition, Measure, Quadratic, Rendered, exponent_along, layout, path,
-                                        render, variable)
+                                        render, variable, warm_steps)
 from tensor_engine import Mono
 from tensor_engine.calculus import Chain
 from tensor_engine.torch_optim import EngineOptimizer
@@ -37,7 +37,7 @@ def _heavy_ball(rendered: Rendered, quad: Quadratic) -> None:
 
 def exact_loss(quad: Quadratic, condition: Condition, base: Condition, lr: float, beta: float) -> float:
     """E L_K / L_0 of heavy ball (m <- beta m + g, W <- W - lr m) by the exact second-moment recursion of the linear
-    system (exact for any noise law of variance sigma^2 / B per entry)."""
+    system (exact for any noise law of variance sigma^2 / B per entry), m warmed at W_0 for `warm_steps` steps."""
     tokens_ratio = condition.tokens / base.tokens
     h = quad.curvature(tokens_ratio).flatten().numpy()
     offset2 = (quad.offset(tokens_ratio) ** 2).reshape(quad.n, -1).sum(1).numpy()
@@ -45,7 +45,10 @@ def exact_loss(quad: Quadratic, condition: Condition, base: Condition, lr: float
     a = np.stack([np.stack([1 - lr * h, np.full_like(h, -lr * beta)], -1),
                   np.stack([h, np.full_like(h, beta)], -1)], -2)       # (n, 2, 2): one eigen-direction each
     noise = np.outer([-lr, 1.0], [-lr, 1.0]) / condition.batch
-    mean, cov = np.tile([1.0, 0.0], (len(h), 1)), np.zeros((len(h), 2, 2))
+    warm = beta ** warm_steps(quad, (beta,))
+    mean = np.stack([np.ones_like(h), h * (1 - warm) / (1 - beta)], -1)
+    cov = np.zeros((len(h), 2, 2))
+    cov[:, 1, 1] = (1 - warm ** 2) / (1 - beta ** 2) / condition.batch
     with np.errstate(over="ignore", invalid="ignore"):      # a diverging lr: its loss is inf
         for _ in range(condition.steps):
             mean, cov = np.einsum("nij,nj->ni", a, mean), a @ cov @ a.transpose(0, 2, 1) + noise
@@ -105,12 +108,13 @@ class Exact:
 
 
 def exact_residuals(chain: Chain, quad: Quadratic, kind: str, base: Condition, factors=(1, 2, 4),
-                    mutant: dict[str, Mono] | None = None, quantity: str = "lr") -> Exact:
+                    mutant: dict[str, Mono] | None = None, quantity: str = "lr",
+                    base_betas: tuple[float, float] | None = None) -> Exact:
     """For a quantity other than lr, lr stays at the estimator's infinite-seed limit of the base optimum (`slope`
     holds it at the estimated one), for the exact optima and the estimate alike."""
     conditions = path(kind, base, factors)
     training = quad.training(conditions, base)
-    rendered = [render(chain, quad, c, base, training, mutant) for c in conditions]
+    rendered = [render(chain, quad, c, base, training, mutant, base_betas) for c in conditions]
     _heavy_ball(rendered[0], quad)
     lr_log2 = 0.0
     if quantity != "lr":
