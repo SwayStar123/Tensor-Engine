@@ -93,8 +93,10 @@ while the engine derived an lr (45 rows). The weight s_e / s_e is the constant 1
 any N (in floats a rounding residue, `exact cancellation`); k = N > 1 normalised is live (only the scores' scale is
 invisible). `Route.invariance` gives the scores `ALL` where its (projected) k is fixed at 1 (`route.constant_weight`);
 a tensor the loss ignores carries no gradient in onset and the derivation (`onset.loss_ignored`). A parameter the loss
-reads but no gradient reaches (this router, a stop-gradient or detached use: `onset.untrained`) is held at its init
-like a frozen one: init rule, no update variable, no lr. TP then agrees on every row (SGD, Adam, Muon). A reference
+reads but no gradient reaches (this router, a stop-gradient or detached use, a parameter the loss is invariant to
+such as gpt's key biases, which had an lr: `onset.untrained`) is held at its init like a frozen one: init rule, no lr,
+no update variable (a zero-init one keeps it as a stand-in: its exact zero has no scale). TP then agrees on every row
+(SGD, Adam, Muon), the key-bias graph included. A reference
 k = 1 with k growing is an issue; where k does not grow on some axis (moe_block's old reference, experts ray) the
 router has no single rule and derive refuses, so moe_block's reference is now `MOE_BASE`'s k = 2. The zoo model now
 weights by the gates themselves (MSSP's, `docs/papers/moe_mss.md`; μP-MoE's top-k of a softmax), with the same router

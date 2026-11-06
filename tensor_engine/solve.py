@@ -860,11 +860,12 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
 def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
     attained: set[Tensor] = set(graph.loss_inputs)
     strong: set[str] = set()
+    stepped = _stepped(graph, zero)
     for op in reversed(graph.ops):
         ones = [ONE] * len(op.inputs)
         p = None
         if op.param is not None:
-            p = ParamScales(None if op.param.name in zero else ONE, ONE if _stepped(graph, op.param) else None, None)
+            p = ParamScales(None if op.param.name in zero else ONE, ONE if op.param.name in stepped else None, None)
         with claims_used() as used:
             gxs = rules.backward(op, ones, ONE, p, ONE if op.has_factor else None, a)
         reached = op.output in attained
@@ -928,9 +929,9 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     partial: set[Tensor] = set()                 # tensors with change terms resting on an unattained claim or update
     weak_params, _ = unattained_gradients(graph, a, zero)
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
-    live, mapped = {}, graph.fixed_inits
+    live, mapped, stepped = {}, graph.fixed_inits, _stepped(graph, zero)
     for name, p in graph.params.items():
-        mu = Affine.var(Var("mu", name)) if _stepped(graph, p) else None      # a frozen parameter has no updates
+        mu = Affine.var(Var("mu", name)) if name in stepped else None      # a frozen parameter has no updates
         sigma = None if name in zero else Affine.var(Var("sigma", name))
         live[name] = _scales(p, sigma, mu, Affine(grown[name]) if name in grown else None)
         if name in mapped and mu is not None:      # a map f(p) reads p as a power law only for O(1) steps
@@ -1321,12 +1322,12 @@ def _objective_segments(graph: Graph, zero: set[str], streams=frozenset()) -> li
     that writes."""
     deferred = _deferred_params(graph)
     late = {name for names in deferred.values() for name in names}
-    segments, seen = [], set()
+    segments, seen, stepped = [], set(), _stepped(graph, zero)
 
     def add(order, p) -> None:
         if p.name not in zero:
             order.append(Var("sigma", p.name))
-        if _stepped(graph, p):
+        if p.name in stepped:
             order.append(Var("mu", p.name))
 
     for op in graph.canonical_ops():
@@ -2258,9 +2259,10 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
                 if r.param.trainable and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
                     read = d.param_stated.get(name, ()) + init_regimes.get(name, ())
                     d.param_stated[name] = tuple(dict.fromkeys(read))
-    from .onset import cancelled, onset
+    from .onset import cancelled, onset, untrained
     zero = [name for name, value in (init or {}).items() if value == "zero"]     # with the graph's (`onset.zero_params`)
-    updates, cancels = onset(graph, zero).update, cancelled(graph)
+    # an untrained parameter takes no step, so no residue is amplified: the statement is the stepped ones'
+    updates, cancels = onset(graph, zero).update, cancelled(graph) - untrained(graph)
     # a residue ~u acts only through an update not linear in the gradient (`Optimizer.gradient_linear`); SGD moves it ~u lr
     # the steps before a zero-init's dependents first move (`updates[name] > 1`) are the exact-zero claim; a stopped
     # onset is `DegenerateInit`, raised above
@@ -2794,20 +2796,26 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
 def _check_untrained_rays(graph: Graph) -> None:
     """Refuse parameters untrained (`onset.untrained`) where one axis grows alone but trained on the whole graph: their
     rule is not one power law (e.g. a renormalised route at reference k = 1 whose k grows on other axes only)."""
-    from .onset import untrained        # cycle: onset imports solve
-    full = untrained(graph)
+    from .onset import loss_ignored, untrained        # cycle: onset imports solve
+    full, ignored = untrained(graph), loss_ignored(graph)
     for axis in sorted(graph.scaling_axes):
-        mixed = untrained(along_graph(graph, {axis: Fraction(1)})) - full
+        along = along_graph(graph, {axis: Fraction(1)})
+        mixed = untrained(along) - full
         if mixed:
+            newly = loss_ignored(along) - ignored
+            ops = sorted({op.output.name for op in along.ops
+                          if op.output.name not in newly and any(t.name in newly for t in op.inputs)})
             raise DerivationError(f"parameters {sorted(mixed)} get an identically zero gradient where only {axis} "
-                                  "grows, but not on the whole graph: no single rule (see `Derivation.issues`, e.g. a "
-                                  "route's reference k); change the reference sizes")
+                                  f"grows (the loss ignores {sorted(newly)} through {ops} there), but not on the whole "
+                                  "graph: no single rule; change the reference sizes (e.g. a route's reference k)")
 
 
-def _stepped(graph: Graph, p: Param) -> bool:
-    """Whether ``p`` has an update variable: trainable and not `onset.untrained` (no use gets a gradient)."""
+def _stepped(graph: Graph, zero) -> frozenset[str]:
+    """The parameters with an update variable: trainable and not `onset.untrained` (identically zero gradient), except
+    a zero-initialised untrained one, whose exact zero has no scale: the rules read its update as a stand-in (an upper
+    bound), and the result reports none (`evaluate_resolved`)."""
     from .onset import untrained        # cycle: onset imports solve
-    return p.trainable and p.name not in untrained(graph)
+    return frozenset(name for name, p in graph.params.items() if p.trainable) - (untrained(graph) - set(zero))
 
 
 def _same_scales(a: Derivation, b: Derivation) -> bool:
@@ -3029,9 +3037,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         are both mapped to its single axis."""
         g = graph if rates is None else along_graph(graph, rates)
         a = assumptions if rates is None else _along_assumptions(assumptions, rates, graph, g)
-        solved = {}
+        solved, stepped = {}, _stepped(g, zero)
         for name, p in g.params.items():
-            mu = Mono.from_dict(solution[Var("mu", name)]) if _stepped(g, p) else None
+            mu = Mono.from_dict(solution[Var("mu", name)]) if name in stepped else None
             part = grown.get(name) if rates is None or name not in grown else along_scale(grown[name], rates)
             solved[name] = _scales(p, None if name in zero else Mono.from_dict(solution[Var("sigma", name)]), mu, part)
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
@@ -4098,20 +4106,21 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
         # zero at the copies' symmetric point only: the rule is the reading with the copies broken
         uses.update(_param_uses(graph, _backward(graph, acts, scales, ctx)[0], acts, ctx, names=null))
     param_grads = {name: mono_max(values) for name, values in uses.items()}
-    from .onset import loss_read            # cycle: onset imports solve
-    read = loss_read(graph)
+    from .onset import loss_read, untrained            # cycle: onset imports solve
+    read, held = loss_read(graph), untrained(graph)
     for name, param in graph.params.items():
         if name not in param_grads and name not in read:
             ctx.issues.append(f"parameter {name} does not reach the loss")
             continue
-        if name not in param_grads and param.trainable:
+        if name in held:
             ctx.issues.append(f"parameter {name} gets an identically zero gradient: held at its init (no step)")
         if name in null:
             ctx.issues.append(f"parameter {name}'s gradient is identically zero at the copies' symmetric point "
                               "(`copies`): its rule is the copies-broken reading")
         s = scales[name]
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
-        params[name] = ParamResult(param, s.sigma, s.mu, param_grads.get(name), ONE, geometry[name], structure)
+        params[name] = (ParamResult(param, s.sigma, None, None, ONE, geometry[name], structure) if name in held
+                        else ParamResult(param, s.sigma, s.mu, param_grads[name], ONE, geometry[name], structure))
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 
