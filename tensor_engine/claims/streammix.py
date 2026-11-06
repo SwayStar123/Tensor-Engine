@@ -132,9 +132,9 @@ WEIGHTED_SUM_VJP = Claim(
 SINKHORN_STEP_DERIVATIVE = Claim(
     name="sinkhorn_step_derivative",
     used_by="the sinkhorn primitive's backward and change rules (derivative ~ v / n)",
-    statement=("One Sinkhorn normalisation step y_i = x_i / sum_k x_k (positive x, along a column or a row) moves "
-               "under a relative change x_i (1 + t w_i) by dy_i = y_i (w_i - sum_k y_k w_k) at t = 0 (HasDerivAt): "
-               "the relative change loses its y-weighted mean, and the next step sees y's relative change w_i - m. "
+    statement=("One executed Sinkhorn step y_i = x_i / (sum_k x_k + eps) (positive x, eps >= 0, a row or a column) "
+               "along any curve with relative derivative w has dy_i = y_i (w_i - sum_k x_k w_k / (sum_k x_k + eps)) "
+               "(HasDerivAt); eps = 0 gives y_i (w_i - m), m = sum_k y_k w_k. "
                "For weights y_k >= 0 summing to 1 with y_k <= ymax, deterministically sum_i (w_i - m)^2 <= "
                "2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= ymax^2 2 (1 + n ymax) sum_i w_i^2 "
                "(m^2 <= sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). With entries ymax <= kappa^2 / n "
@@ -151,10 +151,10 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                 "the streams' deviation, passes fully (`hyper_residual`'s conformance case); the projection is also "
                 "invariant to row / column gauge shifts of its logits"),
     lean_identity="""
-(∀ (n : ℕ) (x w : Fin n → ℝ) (i : Fin n),
-    (∀ k, 0 < x k) →
-    HasDerivAt (fun t : ℝ => (x i * (1 + t * w i)) / ∑ k, x k * (1 + t * w k))
-      ((x i / ∑ k, x k) * (w i - ∑ k, (x k / ∑ k', x k') * w k)) 0) ∧
+(∀ (n : ℕ) (ε t₀ : ℝ) (x : ℝ → Fin n → ℝ) (w : Fin n → ℝ) (i : Fin n),
+    0 ≤ ε → (∀ k, 0 < x t₀ k) → (∀ k, HasDerivAt (fun t => x t k) (x t₀ k * w k) t₀) →
+    HasDerivAt (fun t : ℝ => x t i / ((∑ k, x t k) + ε))
+      ((x t₀ i / ((∑ k, x t₀ k) + ε)) * (w i - (∑ k, x t₀ k * w k) / ((∑ k, x t₀ k) + ε))) t₀) ∧
   ∀ (n : ℕ) (ymax : ℝ) (y w : Fin n → ℝ),
     (∀ k, 0 ≤ y k) → (∀ k, y k ≤ ymax) → ∑ k, y k = 1 →
     ∑ i, (w i - ∑ k, y k * w k) ^ 2 ≤ 2 * (1 + n * ymax) * ∑ i, w i ^ 2 ∧
@@ -240,7 +240,7 @@ SINKHORN_EXECUTED = Claim(
     (∀ i j, 0 < Ops.sinkhorn iters ε Z i j) ∧
     (∀ j, ∑ i, Ops.sinkhorn iters ε Z i j ≤ 1 - ε / (n * (1 + n * ε) + ε)) ∧
     (ε = 0 → ∀ j, ∑ i, Ops.sinkhorn iters ε Z i j = 1)) ∧
-  (∀ (iters : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), 1 ≤ n → 1 ≤ iters →
+  (∀ (iters : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), 1 ≤ n →
     (∀ i j, |Z i j| ≤ H) → 4 * Real.exp (8 * H) * ε ≤ 1 →
     ∀ i j, 1 / (4 * Real.exp (8 * H) * n) ≤ Ops.sinkhorn iters ε Z i j ∧
       Ops.sinkhorn iters ε Z i j ≤ 2 * Real.exp (8 * H) / n) ∧
@@ -410,7 +410,16 @@ CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, 
           HYPER_DEPTH_SUM_COHERENT)
 
 # further Lean theorems whose axioms the tests check
-EXTRA_THEOREMS: tuple[str, ...] = ()
+# spectral_view.md §1 (S1, S2, S2′(a)); not read by a rule
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "sinkhorn_cross_ratio_invariant",
+    "sinkhorn_eps_step_hasDerivAt",
+    "sinkhorn_round_osc",
+    "sinkhorn_round_kernels_executed",
+    "sinkhorn_round_osc_executed",
+    "sinkhorn_round_osc_invariant",
+    "sinkhorn_step_weighted_contraction",
+)
 
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`, merged by `claims/__init__.py`) ----
 _TIES = ("ties with possibly negative correlation can cancel (changes are correlated by construction); a strictly "
