@@ -994,9 +994,13 @@ def undeclared(kind: str, sums: str):
 
 def sequence_uses(op: Op) -> Mono:
     """A use's hard count per example: its ``uses`` (positions x broadcast copies) without a batch factor."""
-    uses = op.attrs.get("uses", ONE)
+    return per_example(op.attrs.get("uses", ONE), op.output.name)
+
+
+def per_example(uses: Mono, where: str) -> Mono:
+    """A hard use count ``uses`` (per step) without its batch factor."""
     if uses.get("batch") not in (0, 1):
-        raise ValueError(f"{op.output.name}: uses {uses} scales with batch^{uses.get('batch')}, not as the batch")
+        raise ValueError(f"{where}: uses {uses} scales with batch^{uses.get('batch')}, not as the batch")
     return uses - Mono.of(batch=uses.get("batch"))
 
 

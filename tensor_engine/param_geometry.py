@@ -289,12 +289,15 @@ class ParamGeometry:
 
     @property
     def _lookup_rows(self) -> tuple[Mono, int | None]:
-        """Its ids (at most its stored one-hot side) capped by its uses."""
-        uses = self.uses - Mono.of(batch=self.uses.get("batch"))
+        """Its ids (at most its stored one-hot side) capped by its uses per example. Where the two grow along different
+        axes the min is an envelope, which the rules branching on whether a fan grows (`fan_in_grows`, `strictly_below`)
+        cannot carry: refused, to be derived ray by ray (`Graph.along`)."""
+        from .primitives.base import per_example
+        uses = per_example(self.uses, f"lookup-only parameter {self}")
         rows = self.fan_in.min(uses)
         if not isinstance(rows, Mono):
-            raise ValueError(f"lookup-only parameter {self}: its ids {self.fan_in} and uses {uses} are incomparable; "
-                             "project the graph onto a scaling ray with Graph.along")
+            raise ValueError(f"lookup-only parameter {self}: the rows a step reads, min(ids {self.fan_in}, uses "
+                             f"{uses}), differ by scaling ray; project the graph onto one with Graph.along")
         return rows, None if None in (self.base_fan_in, self.base_uses) else min(self.base_fan_in, self.base_uses)
 
     @property

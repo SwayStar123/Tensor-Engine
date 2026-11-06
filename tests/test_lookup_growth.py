@@ -1,9 +1,12 @@
 """Growing one-hot lookup dimensions preserve lookup scaling."""
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 
 from tensor_engine import Law, Mono, derive_for, parameterize
+from tensor_engine.graph import Graph
+from tensor_engine.primitives.base import per_example
 from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.geometry import HYPERP
 from tensor_engine.param_geometry import fixed_fan_in, param_geometry
@@ -77,6 +80,30 @@ def test_lookup_only_geometry_reads_one_column():
     tied = param_geometry(lookup_mlp(tied=True))["embed"]
     assert tied.input_norm == "ℓ1" and not tied.lookup_only and tied.read_fan_in == n
     assert not param_geometry(lookup_mlp())["W_h"].lookup_only
+
+
+def _token_table_over_seq():
+    """A token table (vocab growing like width) read once per position, the positions growing like seq."""
+    g = Graph(uses=Mono.of(batch=1, seq=1))
+    vocab, d = g.dim("vocab", width=1, base_size=256), g.dim("d", width=1, base_size=64)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    g.loss(g.linear(g.act(g.linear(x, d, "W"), "relu", name="h"), g.dim("out", base_size=8), "head"))
+    return g
+
+
+@pytest.mark.parametrize("rates", [{"width": 1}, {"seq": 1}, {"width": 1, "seq": 2}, {"width": 2, "seq": 1}],
+                         ids=str)
+def test_rows_read_growing_by_ray_are_refused_and_derived_ray_by_ray(rates):
+    """The rows a step reads, min(vocab, seq), differ by scaling ray: refused (a stated limitation,
+    `ParamGeometry._lookup_rows`); on each ray they are the min there and the graph derives."""
+    graph = _token_table_over_seq()
+    with pytest.raises(ValueError, match="differ by scaling ray; project the graph onto one with Graph.along"):
+        derive_for(graph, MUON)
+    rates = {axis: Fraction(r) for axis, r in rates.items()}
+    along = graph.along(rates)
+    ids, uses = param_geometry(graph)["embed"].fan_in, per_example(param_geometry(graph)["embed"].uses, "embed")
+    assert param_geometry(along)["embed"].read_fan_in == Mono.of(t=min(ids.at(rates), uses.at(rates)))
+    _rules(along, MUON)
 
 
 @pytest.mark.usefixtures("one_thread")

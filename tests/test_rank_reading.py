@@ -518,8 +518,12 @@ def test_a_drifting_input_set_is_undetermined_past_step_one_and_a_fixed_one_exac
     else:
         assert found == {("width", "below", "any"): (4.0, 1.0)}
     assert (INPUT_SET_DRIFT in d.param_stated["W"]) == drifting
-    assert all((INPUT_SET_DRIFT in c.under) == drifting for c in d.crossovers[("delta", "W")]
-               if c.claim == RANK_READING.name and c.tensor == "W")       # W's own reading (the embed's is raw tokens)
+    readings = [c for c in d.crossovers[("delta", "W")] if c.claim == RANK_READING.name]
+    geometries = param_geometry(graph)
+    assert all((INPUT_SET_DRIFT in c.under) == geometries[c.tensor].input_drifts for c in readings)
+    # the embed reads raw tokens: its crossover, carried into W's change, holds at every step
+    assert {(c.regime, INPUT_SET_DRIFT in c.under) for c in readings if c.tensor != "W"} == (
+        {("any", False)} if drifting else set())
 
 
 def _blocks(kind: str, vocab_size: int):

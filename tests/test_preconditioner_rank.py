@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import replace
 from fractions import Fraction as F
 
@@ -207,11 +208,17 @@ def _slopes(name, optimizer, batch, seq, param="W_up1"):
 def test_executed_statistics_follow_the_derived_eps(name, batch, seq, other):
     """batch x positions = 512 above every width (32..128, below the crossover at 512): "auto" reads "full", its eps
     exponent fits and the rank-one one is rejected; one example at one position: "auto" reads rank one, the reverse.
-    The inputs come from a vocabulary larger than every width, so no input set caps R below the use count."""
+    The inputs come from a vocabulary larger than every width, so no input set caps R below the use count. The rejected
+    rank is its premise stated (no uses declared): declared, "full" is read off them, so at 1 x 1 it is "auto"'s."""
     optimizer, rejected = (_ranked(PRESETS[name], r) for r in ("auto", other))
     samples = _slopes(name, optimizer, batch, seq)
-    predicted, wrong = (float(_derived(_counted(batch * seq), o)[1]["W_up1"].eps.get("width"))
-                        for o in (optimizer, rejected))
+    counted = _counted(batch * seq)
+    predicted = float(_derived(counted, optimizer)[1]["W_up1"].eps.get("width"))
+    stated = copy.deepcopy(counted)
+    stated.base_uses.clear()
+    wrong = float(_derived(stated, rejected)[1]["W_up1"].eps.get("width"))
+    if other == "full":
+        assert format_table(_derived(counted, rejected)[1]) == format_table(_derived(counted, optimizer)[1])
     standard_error = samples.std(ddof=1) / np.sqrt(len(samples))
     assert abs(samples.mean() - predicted) + 2.2 * standard_error < TOLERANCE, (samples.mean(), predicted)
     assert abs(samples.mean() - wrong) - 2.2 * standard_error > TOLERANCE, (samples.mean(), wrong)
