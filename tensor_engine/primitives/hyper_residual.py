@@ -27,6 +27,14 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
     "the branch's gradient sum_k c_k g_k over the streams is read with the output gradient independent of the write c "
     "at init (claims.WEIGHTED_SUM_ORTHOGONAL) and fully aligned with it in training (claims.WEIGHTED_SUM_COHERENT)")
 
+STREAM_CONSENSUS = Stated(
+    "stream consensus",
+    "the mixing's contraction gap is depth-independent, so the streams reach consensus within O(1) blocks and the "
+    "disagreement stays at one block's write; the mixing's parameters reach the stream through that contracted "
+    "disagreement and through the column and row sums, so at leading order in depth they act only through those "
+    "defects (zero for exact double stochasticity, p21 Theorem 8); at zero logits the init mixing is s J (p21 Lemma 4), "
+    "one-block consensus: the stream rows are equal after each block up to that block's write deviation")
+
 
 STREAM, WRITE, BRANCH = Input(0), Input(2), Input(3)
 DEPTH, DEFECT, STREAMS = Attr("depth"), Attr("defect"), Var("copy_axis_size")
@@ -155,6 +163,11 @@ class HyperResidual(Primitive):
             raise ValueError(f"hyper_residual {name}: the mixing {mixing.name} must come from an op that bounds the "
                              "executed matrix as a stream mixing over its source axis (`Primitive.mixing_bound`, e.g. "
                              "sinkhorn): an unconstrained mixing's products grow geometrically in depth")
+        if any(power < 0 for _, power in bound.gap.powers):
+            raise ValueError(
+                f"hyper_residual {name}: the mixing's contraction gap {bound.gap} vanishes, but the stream "
+                "deviation's geometric memory (claims.HYPER_STREAM_DEVIATION) needs a gap bounded below, so the "
+                "depth transfer is undetermined")
         from .. import copies
         copy_start = n.name in copies.exact_axes(graph).get(start.name, frozenset())
         write_producer = write.producer
@@ -170,7 +183,7 @@ class HyperResidual(Primitive):
                          mixing_bound=bound.stated)
 
     def stated(self, op, assumptions=None):
-        return self.assumes + (op.attrs["mixing_bound"],)
+        return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
 
     def sum_rule(self, op, d):
         """Over the depth, one write c b per block (`stream_depth_sums`: under `FIXED_MIXING` as the forward rule's

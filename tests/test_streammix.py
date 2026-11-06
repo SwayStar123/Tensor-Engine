@@ -364,8 +364,8 @@ def test_sinkhorn_defect_bound_reads_the_matrix_size_from_structure():
     declared = Sinkhorn().stated(ops[1], Assumptions(sinkhorn_defect_decay=Mono.of(width=1)))
     assert "declared Sinkhorn iteration growth" in {s.name for s in declared}      # the bound the decay supplies
     tight, whole = (Sinkhorn().mixing_bound(op, op.attrs["rows"].name, Mono.of(depth=1)) for op in ops)
-    assert tight.defect == Mono.of(depth=-1) and "the matrix size is constant" in tight.stated.statement
-    assert whole.defect == ONE and "the whole-change bound is used" in whole.stated.statement
+    assert tight.defect == Mono.of(depth=-1) and "the matrix size is constant" in tight.stated[0].statement
+    assert whole.defect == ONE and "the whole-change bound is used" in whole.stated[0].statement
 
 
 @pytest.mark.parametrize("bad", [Mono.of(width=-1), "width", None])
