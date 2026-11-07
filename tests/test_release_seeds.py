@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from scipy import stats
 
-from experiments.release import coord, seeds
+from experiments.release import coord, seed_options, seeds
 from tensor_engine.bounds import UPPER, Bound
 from tensor_engine.validate import Check, n_tests
 
@@ -530,3 +530,45 @@ def test_main_has_no_conformance_count_for_a_pilot_that_skipped_it(tmp_path, cap
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows))
     assert code == 0 and count["seeds"] is not None and count["conformance_seeds"] is None
     assert "the pilot skipped module_conformance" in capsys.readouterr().out
+
+
+def _option_rows():
+    """Two rows whose counts sit well within `seeds.CAP` (the close ratios' decay against a cut covariance)."""
+    rows = _rows(np.random.default_rng(2), 30)
+    for row in rows:
+        row["low_side"][0]["sigma"] = (0.01 * np.asarray(row["low_side"][0]["sigma"])).tolist()
+    return rows
+
+
+def test_seed_options_registered_split_is_seed_count_and_its_levels_split_the_family():
+    rows = _option_rows()
+    checks = [_pilot_check("c", 0.2), _pilot_check("d", 0.1)]
+    conformance = _record(checks, fits=2)
+    found = seed_options.option(rows, conformance, 1.0, 1.0)
+    level = coord.test_level(2 + conformance["tests"])
+    assert found["level"] == level
+    assert found["count"] == seeds.seed_count(rows, level)[0]
+    assert found["conformance"] == seeds.conformance_count(conformance, level)[0]
+    whole = coord.ERROR_RATE / len(coord.ARCHS)
+    split = seed_options.option(rows, conformance, 0.9, 1.0)
+    assert split["level"] == pytest.approx(0.9 * whole / 2)
+    assert split["count"]["n"] < found["count"]["n"]    # a larger low-side level: fewer seeds
+    assert split["conformance"] == seeds.conformance_count(conformance, 0.1 * whole / conformance["tests"])[0]
+
+
+def test_seed_options_noise_factor_scales_the_count_like_the_information():
+    """Variance x1/4: every effect's information x4, so the count about a quarter (the quantile changes a little)."""
+    rows = _option_rows()
+    full = seed_options.option(rows, None, 1.0, 1.0)["count"]["n"]
+    quarter = seed_options.option(rows, None, 1.0, 0.25)
+    assert quarter["conformance"] is None and 0.2 * full < quarter["count"]["n"] < 0.3 * full
+
+
+def test_seed_options_plug_in_takes_sigma_and_spread_and_keeps_the_law_and_effect():
+    rows = _option_rows()
+    other = _rows(np.random.default_rng(9), 60)
+    found = seed_options.plug_in(rows, {"designs": {"registered": {"criteria": other}}}, "registered")
+    for row, source, new in zip(rows, other, found):
+        fit, theirs, mine = row["low_side"][0], source["low_side"][0], new["low_side"][0]
+        assert mine["sigma"] == theirs["sigma"] and (mine["a"], mine["curve"]) == (fit["a"], fit["curve"])
+        assert mine["se"] * math.sqrt(fit["df"] + 1) == pytest.approx(theirs["se"] * math.sqrt(theirs["df"] + 1))
