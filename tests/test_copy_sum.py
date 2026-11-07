@@ -5,7 +5,8 @@ The reading is derived per expand op from the graph (`provenance.copy_common`: a
 on or after a consumer of its copies) and applies at the training gradient scale only; at init the copies' gradients are
 independent mean-zero, so the sum is CLT whatever is trainable. Checked against (1) the Tensor Programs limit of the same
 graph (`tp.program`, which the engine's reading did not enter) and (2) finite-width execution
-(`experiments/copy_gradient.py`: the gradient at the shared value's output along width, 3 seeds, Adam and SGD).
+(`experiments/copy_gradient.py`: the gradient at the shared value's output along width over independent seed sets
+(`tests/slope_null.py`), Adam and SGD).
 """
 import gc
 from fractions import Fraction
@@ -14,14 +15,16 @@ import numpy as np
 import pytest
 import torch
 
-from experiments.copy_gradient import mean_fractions
+from experiments.copy_gradient import CASES, mean_fractions
 from tensor_engine import ADAM, SGD, Assumptions, derive_for, parameterize, provenance
 from tensor_engine.exponents import mono_max
+from tensor_engine.graph import total_size
 from tensor_engine.rules import sum_gains
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.model_zoo import models as M
 from tests.cached import copied
+from tests.slope_null import SETS, Mean, log_slope
 from tests.tp_checks import converged, limit_vs_finite, series_at, visible_rms
 
 
@@ -164,26 +167,35 @@ def test_growing_slot_step_one_relu_mask_is_pre_asymptotic():
 
 # ----- (2) finite width ---------------------------------------------------------------------------------------------
 
+def _exponents(case, optimizer, steps):
+    """The width exponents (of the shared value's gradient, of the copies' mean fraction) the engine derives after
+    ``steps`` steps, and the competing reading's: the sum over the copies read the other way (CLT or coherent)."""
+    build, _, _, _, copy, shared = CASES[case]
+    graph = build()
+    copies = total_size(graph.tensors[copy].dims) - total_size(graph.tensors[shared].dims)
+
+    def of(assumptions):
+        d = derive_for(graph, optimizer, assumptions)
+        return tuple(float(m.get("width")) for m in (d.grad[shared], d.grad[shared] - d.grad[copy] - copies))
+    expected = of(Assumptions(gradient_scale="init" if steps == 0 else "training"))
+    (competing,) = {of(Assumptions(copy_common=common)) for common in ((), (copy,))} - {expected}
+    return expected, competing
+
+
+# base lrs (O(1) constants): SGD's 0.8 is 0.1 on the 8-position summed loss, as the mean loss's step
 @pytest.mark.slow
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
-def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_consumers_train(optimizer):
-    """The shared value's gradient (RMS at its output) along r = heads (3 seeds): at the engine's init (CLT) slope, mean
-    fraction x sqrt(r) flat at ~1, for both graphs; after two steps at the engine's training slope with a mean fraction
-    growing like sqrt(r) when the consumers train (Adam / SGD: x 5.2 / 4.4 over r = 4 .. 128), still CLT (flat) when they
-    are frozen."""
+@pytest.mark.parametrize("optimizer, lr", [(ADAM, 0.1), (SGD, 0.8)], ids=["adam", "sgd"])
+@pytest.mark.parametrize("case, steps", [("copy_sum", 0), ("copy_sum_frozen", 0), ("copy_sum", 2),
+                                         ("copy_sum_frozen", 2)])
+def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_consumers_train(optimizer, lr, case,
+                                                                                               steps):
+    """The shared value's gradient (RMS at its output) and the copies' mean fraction along r = heads, one seed per seed
+    set: CLT at init for both graphs; after two steps coherent when the consumers train, still CLT when they are
+    frozen (the engine's exponents), each told apart from the other reading."""
     ratios = (1, 2, 4, 8, 16, 32)
-    x = np.log(ratios)
-    r = np.array([4 * k for k in ratios], dtype=float)         # heads at base width 32
-
-    lr = 0.1 if optimizer is ADAM else 0.8              # SGD: 0.1 on the 8-position summed loss, as the mean loss's step
-
-    def run(case, steps):
-        grads, fractions = mean_fractions(case, optimizer, steps, lr, 32, ratios, 3)
-        return np.polyfit(x, np.log(grads), 1)[0], np.array(fractions) * np.sqrt(r)
-    for case, trainable in (("copy_sum", True), ("copy_sum_frozen", False)):
-        training, init = (float(g.get("width")) for g in _grads(trainable, optimizer))
-        slope, fraction = run(case, 0)
-        assert slope == pytest.approx(init, abs=0.1) and fraction[-1] < 1.5 * fraction[0]
-        slope, fraction = run(case, 2)
-        assert slope == pytest.approx(training, abs=0.1)
-        assert fraction[-1] > 3 * fraction[0] if trainable else fraction[-1] < 1.5 * fraction[0]
+    runs = [mean_fractions(case, optimizer, steps, lr, 32, ratios, (k,)) for k in range(SETS)]
+    measured = [Mean.of([log_slope(ratios, run[i]) for run in runs]) for i in range(2)]
+    expected, competing = _exponents(case, optimizer, steps)
+    for mean, e, c in zip(measured, expected, competing):
+        assert mean.conforms(e), (case, steps, mean, e)
+        assert mean.rejects(c, at=e), (case, steps, mean, c)

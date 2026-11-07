@@ -1,13 +1,16 @@
 """The Adam family's second-moment estimators (`calculus.Elementwise.moment`): Adafactor's factored V and Adam-mini's
 blocks, their exact steps on rank-one gradients, their scaling against the executed torch computation, and their
 derive-and-execute path through `EngineOptimizer` on zoo models."""
+import functools
 import math
 
-import numpy as np
 import pytest
 import torch
 
 from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, Assignment, Chain, Mono, derive_for, parameterize
+from tensor_engine.assumptions import Structure
+from tensor_engine.exponents import ONE
+from tensor_engine.rules import update_gains
 from tensor_engine.calculus import (BLOCK_SECOND_MOMENT, FACTORED_SECOND_MOMENT, Elementwise, SecondMoment,
                                     executed_transforms)
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -18,6 +21,7 @@ from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.relative import Relative, started_matrices
 from tensor_engine.update_norms import UPDATE_CLIPPING, Clipped
+from tests.slope_null import SEEDS_PER_SET, SETS, Mean, bounded, misses, windows
 
 BETAS = (0.9, 0.99)
 FACTORED = Elementwise(power=2, moment="factored")
@@ -134,26 +138,86 @@ def test_unresolved_blocks_do_not_execute():
         block.transposed()
 
 
-@pytest.mark.parametrize("transform", [FACTORED, Elementwise(moment="rows"), Elementwise()], ids=lambda t: t.moment)
-def test_normalised_sum_over_uses_is_diluted_like_a_sign_step(transform):
-    """The "sign" structure's gain law max(n - P/2, n/2) (exponents) for each estimator, measured on the executed first
-    step: G = sum over P independent uses of delta_u x_u^T with n = 2048 inputs, so n^2 / P >> n and the RMS gain of the
-    step on a use's own input falls like P^-1/2."""
-    n, rows, seeds = 2048, 32, 4
-    gen = torch.Generator().manual_seed(5)
-    uses = (2, 8, 32)
-    gains = []
-    for p in uses:
-        squares = []
-        for _ in range(seeds):
-            delta = torch.randn(p, rows, generator=gen, dtype=torch.double)
+USES = (2, 4, 8, 16, 32, 64)        # P, along the ray n = 16 P^2
+ROWS = 128
+ROW_NORMALISED = Elementwise(moment="rows")
+
+
+def _gains(transform, first: int) -> list[float]:
+    """One seed set's RMS gain of the executed first step on the uses' inputs at each P: G = sum over P independent
+    uses of delta_u x_u^T (n = 16 P^2 inputs, ROWS outputs), SEEDS_PER_SET draws."""
+    gen = torch.Generator().manual_seed(first)
+    out = []
+    for p in USES:
+        n, squares = 16 * p * p, []
+        for _ in range(SEEDS_PER_SET):
+            delta = torch.randn(p, ROWS, generator=gen, dtype=torch.double)
             x = torch.randn(p, n, generator=gen, dtype=torch.double)
             step = transform.execute(delta.T @ x, {}, 1, (0.0, 0.99), 1e-300)
             squares.append(((step @ x.T).pow(2).mean() / x.pow(2).mean()).item())
-        gains.append(math.sqrt(sum(squares) / seeds))
-    slope = np.polyfit(np.log(uses), np.log(gains), 1)[0]
-    # offset over 12 seeds: factored +0.039 (sd 0.001: the systematic sqrt(n) term beside n / sqrt(P)), sign <= 0.006
-    assert slope == pytest.approx(-0.5, abs=0.06), (gains, slope)
+        out.append(math.sqrt(sum(squares) / SEEDS_PER_SET))
+    return out
+
+
+@functools.cache
+def _curves(transform, first=5):
+    return [_gains(transform, first + k) for k in range(SETS)]
+
+
+def _exponents(transform) -> tuple[float, float]:
+    """The gain law's exponent along the ray for the estimator's structure (`rules.update_gains`,
+    claims.SIGN_UPDATE_COHERENCE: max(n - P/2, n/2) with n = 2, P = 1 in exponents; the output fan is fixed) and the
+    aligned structure's, the competing reading."""
+    ray = {"t": 1}
+    return tuple(max(float(g.at(ray)) for g in update_gains(Mono.of(t=2), ONE, how, positions=Mono.of(t=1)))
+                 for how in (transform.structure, Structure.ALIGNED))
+
+
+def _sign_law_terms(p: int) -> tuple[float, float]:
+    """claims.SIGN_UPDATE_COHERENCE's exact expectation for a sign step, E gain^2 = n^2 mu^2 + n (1 - mu^2), as its
+    coherent term n^2 mu^2 (a power of P) and its fluctuation term; mu^2 = (2/pi) / P (c^2 / (c^2 + v) of one use among
+    P exchangeable ones has mean 1 / P), n = 16 P^2."""
+    n, mu2 = 16 * p * p, 2 / math.pi / p
+    return n * n * mu2, n * (1 - mu2)
+
+
+def test_a_sign_step_follows_the_claims_finite_size_law():
+    """The sign estimator (Adam's first step, eps -> 0) has the claim's exact finite-P gain: each local slope along P,
+    over independent seed sets, conforms to the claim's (1.491 .. 1.4989, below 3/2 by the fluctuation term n (1 -
+    mu^2)), and the claim's gain is the law's exponent within the fluctuation term's derived remainder (half the log of
+    1 + fluctuation / coherent term; `slope_null.bounded`), away from the aligned one."""
+    transform = Elementwise()
+    law = [math.sqrt(sum(_sign_law_terms(p))) for p in USES]
+    expected = [math.log(b / a) / math.log(q / p) for a, b, p, q in zip(law, law[1:], USES, USES[1:])]
+    measured = windows(_curves(transform), USES)
+    assert not misses(dict(enumerate(measured)), dict(enumerate(expected)))
+    deviations = [abs(math.log1p(rest / coherent)) / 2 for coherent, rest in map(_sign_law_terms, USES)]
+    exponent, aligned = _exponents(transform)
+    bounded(USES, law, exponent, deviations, aligned)
+
+
+# the rows estimator's last slope below the law's exponent beyond the band (its fluctuation term, P / n = 1 / (16 P)),
+# measured on held-out seed sets 5 + SETS .. 4 + 2 SETS (`_curves(ROW_NORMALISED, 5 + SETS)`; `slope_null.FINDING`)
+ROWS_OFFSET = Mean(-0.0005, 0.000083, 7)
+
+
+def test_a_row_normalised_step_is_diluted_like_a_sign_step():
+    """The row-normalised estimator's last slope along P (32 .. 64), over independent seed sets, is the sign law's
+    exponent at its recorded offset (`ROWS_OFFSET`) and rejects the aligned structure's with power."""
+    exponent, aligned = _exponents(ROW_NORMALISED)
+    last = windows(_curves(ROW_NORMALISED), USES)[-1]
+    assert last.rejects(aligned, at=exponent), (last, exponent, aligned)
+    assert not misses({"rows": last}, {"rows": exponent}, {"rows": ROWS_OFFSET})
+
+
+@pytest.mark.slow
+def test_a_factored_step_is_diluted_like_a_sign_step():
+    """The factored estimator's last slope along P (32 .. 64), over independent seed sets, rejects the aligned
+    structure's exponent with power. Its local slopes fall onto the sign law's (offset +0.08 at P = 2 .. 4, +0.004 at
+    32 .. 64), but their limit is unverified: no bound on the factored estimator's subleading terms is derived."""
+    exponent, aligned = _exponents(FACTORED)
+    last = windows(_curves(FACTORED), USES)[-1]
+    assert last.rejects(aligned, at=exponent), (last, exponent, aligned)
 
 
 @pytest.mark.parametrize("vocab", [64, 256, 1024])

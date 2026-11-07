@@ -16,6 +16,7 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
+import mpmath as mp
 import torch
 
 from tensor_engine import step_constants as sc
@@ -40,7 +41,6 @@ D = torch.float64
 # ----- the constants are single objects ---------------------------------------------------------------------------------
 
 def test_the_sign_constant_is_the_gaussian_absolute_mean():
-    mp = pytest.importorskip("mpmath")
     with mp.workdps(30):
         assert abs(SIGN_MEAN.value - float(mp.sqrt(2 / mp.pi))) < 1e-15
     assert SIGN_MEAN.lean == "Real.sqrt (2 / Real.pi)"

@@ -486,13 +486,16 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - weight binade phase at base — conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS. At `precision.stagnation.BASE_PHASE`
 - write/erasure path noncancellation — conditional modelling assumption — the two gradient paths are bounded separately (dk^2 <= 2 (write^2 + erase^2)); their noncancellation is not derived. At `primitives.delta_rule.WRITE_ERASURE_NONCANCELLATION`
 
-*(d) Not a derivation rule's assumption: diagnostic, executor or validation statements and solver obligations checked on the derived point* (7):
+*(d) Not a derivation rule's assumption: diagnostic, executor or validation statements and solver obligations checked on the derived point* (10):
 
+- constant-key rows unconfirmed — validation record — execution does not confirm a constant key's score class at four queries over four keys (the key slot, the key projection's RMS, the key and value projections' step coherence); stated where the rows have a constant key. At `primitives.softmax.CONSTANT_KEY_UNCONFIRMED`
 - independent summed coordinates — limit-calculator approximation, not a derivation rule — without fluctuations, an init fluctuation recorded for a zero-limit sum, or carried through a reduction, is an RMS estimate reading the summed coordinates as independent and centred (sqrt(n)), not derived from their covariance. At `tp.program.INDEPENDENT_COORDINATES`
 - loss reads every output entry — diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots. At `liveness.LOSS_READS_ALL`
+- masked-row effects unconfirmed — validation record — execution does not confirm a fixed mask's moves of a first-step statistic below the score-row law's error; stated on masked rows. At `primitives.softmax.MASKED_ROWS_UNCONFIRMED`
 - non-lazy tensors — solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: `desiderata.DesiderataReport.unmet`). At `assumptions.NON_LAZY`
 - nondegenerate reads — solver obligation, checked on the derived point (`desiderata.DesiderataReport.regimes`; unmet: `desiderata.DesiderataReport.unmet`). At `assumptions.NONDEGENERATE`
 - probed effective positions — diagnostic — finite-size joint-gradient P_eff for the supplied examples, stored on the ops by `frontend._probe_effective_positions`; no rule reads it. At `frontend._probe_effective_positions`
+- query cross-row correlation unconfirmed — validation record — execution does not confirm the query gradient's cross-row correlation at i.i.d. targets (below the score-row law's error); stated on every fully visible row set, a blanket flag. At `primitives.softmax.QUERY_CORRELATION_UNCONFIRMED`
 - unsettled built shares — comparison note, not a derivation rule — `onset.orders` under another reading re-derives the built shares; where they do not settle it reads the whole change as built and says so on the reference's row (`tp.compare._nondegeneracy`). At `onset.orders`
 - validation-only spectra — validation input — measured spectra change diagnostic gains only; group constants use unprobed theory. At `step_constants.StepConstants.stated`
 

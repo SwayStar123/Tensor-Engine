@@ -26,6 +26,7 @@ from tensor_engine.primitives.depth_stack import depth_stack
 
 from .cached import copied
 from .patching import patch_depth_coherence
+from .slope_null import Mean
 
 L = lambda p: Mono.of(depth=p)  # noqa: E731
 n = lambda p: Mono.of(width=p)  # noqa: E731
@@ -167,35 +168,55 @@ def test_zero_query_reads_of_a_tied_stack_take_the_convex_bound():
 
 
 @pytest.mark.slow
-def test_measured_zero_query_reads_of_a_tied_stack_do_not_shrink():
-    """Executor at init (`attnres_graph`, depths 2 .. 32, seeds 3-5; both graphs run the untied parameterization):
-    log-log slope of RMS(read) / RMS(embedding) for the last block's first read and the final read. The engine reads
-    them L^0 tied, L^-1/2 untied; criterion: the midpoint -1/4 (chosen after exploring seeds 0-2). Measured
-    (read_attn0 / read_out): tied +0.17 / +0.15, untied -0.37 / -0.34; tied reads reach the entries' scale by L = 256."""
-    import numpy as np
-
+def zero_query_reads(seeds) -> tuple[dict, dict]:
+    """{(graph, read): Mean over ``seeds``} of the log-log slope of RMS(read) / RMS(embedding) along depth 2 .. 32 at
+    init (`attnres_graph` and its tie, both at the untied parameterization; one seed per seed set), and the engine's
+    exponents for each graph at that parameterization."""
     from tensor_engine.torch_model import GraphModel, Shape
     from tensor_engine.validate import _inputs, _ratios
-    depths = (2, 4, 8, 16, 32)
+    from tests.slope_null import Mean, log_slope, predicted
+    depths, names = (2, 4, 8, 16, 32), ("read_attn0", "read_out")
     d = derive_for(attnres_graph(), ADAM, init_independent_of=("depth",))
     rules_ = parameterize(d, ADAM)
-    for graph, tied in ((attnres_graph(), False), (_tied_attnres(), True)):
-        sizes = {name: [] for name in ("read_attn0", "read_out")}
-        for depth in depths:
-            acc = {name: [] for name in sizes}
-            for seed in (3, 4, 5):
+    graphs = {"untied": attnres_graph(), "tied": _tied_attnres()}
+    engine = {}
+    for label, graph in graphs.items():
+        forward = predicted(d, {}, "depth", graph=graph)
+        engine.update({(label, name): forward["forward", name] - forward["forward", "embed"] for name in names})
+    measured = {}
+    for label, graph in graphs.items():
+        runs = []
+        for seed in seeds:
+            sizes = {name: [] for name in names}
+            for depth in depths:
                 torch.manual_seed(seed)
                 shape = Shape(dict(ATTNRES_BASE), _ratios("depth", depth / 2), {"stack": 2})
                 with torch.no_grad():
                     _, rec = GraphModel(graph, d, rules_, shape)(None, record=True, inputs=_inputs(graph, shape, 2, 8))
                 embed = rec["embed"][0].pow(2).mean().sqrt()
-                for name in acc:
-                    acc[name].append((rec[name][-1].pow(2).mean().sqrt() / embed).item())
-            for name in sizes:
-                sizes[name].append(np.mean(acc[name]))
-        for name, values in sizes.items():
-            slope = np.polyfit(np.log(depths), np.log(values), 1)[0]
-            assert slope > -0.25 if tied else slope < -0.25, (name, tied, slope)
+                for name in names:
+                    sizes[name].append((rec[name][-1].pow(2).mean().sqrt() / embed).item())
+            runs.append(sizes)
+        measured.update({(label, name): Mean.of([log_slope(depths, run[name]) for run in runs]) for name in names})
+    return measured, engine
+
+
+# recorded offsets (regression tripwires, not tests of the exponent), measured on held-out seeds SETS .. 2 SETS - 1
+ZERO_QUERY_OFFSETS = {("tied", "read_attn0"): Mean(0.179, 0.023, 7), ("tied", "read_out"): Mean(0.150, 0.023, 7),
+                      ("untied", "read_attn0"): Mean(0.100, 0.0066, 7), ("untied", "read_out"): Mean(0.137, 0.0075, 7)}
+
+
+def test_measured_zero_query_reads_of_a_tied_stack_do_not_shrink():
+    """Executor at init (`zero_query_reads`, SETS seed sets): each read's slope is at the exponent the engine derives
+    for its graph (tied L^0, untied L^-1/2) and rejects the other graph's with power. Tied reads reach the entries'
+    scale by L = 256; at L <= 32 every slope sits off its exponent beyond the band, gated around its recorded offset
+    (`ZERO_QUERY_OFFSETS`, `slope_null.FINDING`)."""
+    from tests.slope_null import SETS, misses
+    measured, engine = zero_query_reads(range(SETS))
+    for (label, name), mean in measured.items():
+        other = "tied" if label == "untied" else "untied"
+        assert mean.rejects(engine[other, name], at=engine[label, name]), (label, name, measured)
+    assert not misses(measured, engine, ZERO_QUERY_OFFSETS)
 
 
 def test_query_update_moves_the_weights_like_a_readout():
@@ -248,11 +269,24 @@ def test_push_sums_the_blocks_changes_by_channel_into_the_stacks_mixture(monkeyp
 def test_the_reads_gradient_sums_over_its_copies_in_later_blocks():
     """Every entry of the stack is read by every later copy of a read: in training (coherent) the block sums'
     gradient is n x (1/n) of a read's, which the final read's single 1/N share then sets: 1/L per block; at init
-    (independent) n^1/2 x (1/n), times the read's n^1/2 (its norm divides by its n^-1/2 scale): L^-1/2, as measured."""
+    (independent) n^1/2 x (1/n), times the read's n^1/2 (its norm divides by its n^-1/2 scale): L^-1/2, as measured.
+    The first entry (embed) is checked only in training: its init value is the xfail below."""
     for scale, expected in (("training", L(-1)), ("init", L("-1/2"))):
         d = derive_for(attnres_graph(), ADAM, Assumptions(gradient_scale=scale), init_independent_of=("depth",))
-        for name in ("sum_mlp1", "W_down0", "W_q1", "push", "embed"):
+        for name in ("sum_mlp1", "W_down0", "W_q1", "push") + (("embed",) if scale == "training" else ()):
             assert d.grad[name] == n(-1) + expected, (scale, name)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="findings_log 2026-11-06 'A wrong rule of a primitive's own': depth_stack's backward gives "
+                          "the first entry the stack's typical entry's gradient, L^1/2 too small")
+def test_the_first_entrys_gradient_is_set_by_the_early_reads():
+    """At init, with zero queries, same-scale sources (no branch multiplier) and a norm after each read, entry s's
+    gradient is G_s^2 ~ G_out^2 / (rho^2 (L+1)) + sum over reads r at l > s of G_r^2 / (rho^2 |sources_r|), so at K = 1
+    (the sublayers' backward over forward mean-square gain; GELU's <= 1.07) G_s ~ G_typ (L/s)^1/2: the first entry has
+    the typical entry's gradient times L^1/2 (measured flat, 2-128 blocks)."""
+    d = derive_for(attnres_graph(), ADAM, Assumptions(gradient_scale="init"), init_independent_of=("depth",))
+    assert d.grad["embed"] == d.grad["sum_mlp1"] + L("1/2")
 
 
 # ----- the executor against closed forms ------------------------------------------------------------------------------

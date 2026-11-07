@@ -1,5 +1,6 @@
 """PyTorch frontend: ordinary nn.Modules traced at three widths and turned into engine graphs."""
 import copy
+import importlib
 import math
 import re
 from dataclasses import replace
@@ -3438,13 +3439,50 @@ def test_tied_head_without_multiplier_uses_final_norm_instead():
     assert r["ln_f.weight"].init_std == n(-1)
 
 
+def _score_projections(graph) -> tuple[set[str], set[str]]:
+    """The parameters from each score contraction's operands back to their nearest linear map (inclusive), and the
+    nearest parameter consuming each attention output: from the graph's structure."""
+    consumers = {}
+    for op in graph.ops:
+        for x in op.inputs:
+            consumers.setdefault(id(x), []).append(op)
+    feeding, pending = set(), [x for op in graph.ops if op.kind == "contract" for x in op.inputs]
+    while pending:
+        op = pending.pop().producer
+        if op is not None:
+            feeding |= {op.param.name} if op.param is not None else set()
+            pending += [] if op.kind == "linear" else list(op.inputs)
+    consuming, pending = set(), [op.output for op in graph.ops if op.kind == "attend"]
+    while pending:
+        for op in consumers.get(id(pending.pop()), ()):
+            if op.param is not None:
+                consuming.add(op.param.name)
+            else:
+                pending.append(op.output)
+    return feeding, consuming
+
+
 def test_sqrt_d_attention_with_growing_head_dim_shrinks_q_and_k():
-    """SDPA's 1/sqrt(head_dim) with head_dim ~ width: the engine scales the qkv projection by
-    head_dim^-1/4 (init and lr), equivalent to muP's 1/head_dim attention, and compensates in c_proj."""
-    _, d, r = rules_for(lambda w: GPT(w, head_dim=w // 2), TOKENS, {"idx": "BT"})
-    assert d.issues == [] and d.lazy() == {}
-    assert r["h.0.c_attn.weight"].init_std == n("-3/4") and r["h.0.c_attn.weight"].lr == n("-5/4")
-    assert d.delta["scaled_dot_product_attention_scores"] == Mono()
+    """SDPA's 1/sqrt(head_dim) with head_dim ~ width is muP's 1/head_dim attention reparameterized: the projection
+    feeding the scores times s, the square root of the two traced score factors' ratio (shared by q and k; fused, v
+    too), and the weight consuming the attention output times 1/s (v's share undone), both read off the graph
+    (`_score_projections`). The engine's rules are the 1/head_dim model's pushed through it (init and lr times s, eps
+    over s), every other parameter's the same."""
+    def traced(scale):
+        t, d, r = rules_for(lambda w: GPT(w, head_dim=w // 2, attention_scale=scale(w)), TOKENS, {"idx": "BT"})
+        assert d.issues == [] and d.lazy() == {}
+        (factor,) = {op.attrs["factor"] for op in t.graph.ops if op.kind == "contract"}
+        return factor, t.graph, d, r
+    sdpa, graph, d, r = traced(lambda w: None)
+    mup, _, _, reference = traced(lambda w: 1 / (w // 2))
+    s = (mup - sdpa) / 2
+    feeding, consuming = _score_projections(graph)
+    assert feeding and consuming and not feeding & consuming
+    for name, rule in reference.items():
+        k = s if name in feeding else -s if name in consuming else Mono()
+        init = None if rule.init_std is None else rule.init_std + k
+        assert (r[name].init_std, r[name].lr, r[name].eps) == (init, rule.lr + k, rule.eps - k), name
+    assert s != Mono() and d.delta["scaled_dot_product_attention_scores"] == Mono()
 
 
 def test_param_groups_and_init_apply_to_a_real_model():
@@ -4910,7 +4948,7 @@ def _bucket_trace(mode="sdpa", **options):
 def _t5_buckets(bidirectional, buckets):
     """transformers' T5 relative-position map to ``buckets`` buckets (log-spaced up to 8, split by sign if
     ``bidirectional``)."""
-    t5 = pytest.importorskip("transformers.models.t5.modeling_t5")
+    t5 = importlib.import_module("transformers.models.t5.modeling_t5")
     return lambda offsets: t5.T5Attention._relative_position_bucket(offsets, bidirectional, buckets, 8)
 
 
@@ -4940,6 +4978,7 @@ def test_score_bias_over_other_bucket_counts(buckets, unread):
     assert _unread_rows(traced) == unread
 
 
+@pytest.mark.corpus
 @pytest.mark.parametrize("bidirectional, buckets, unread", [(True, 8, "3-4, 7"), (True, 6, "3"), (False, 4, "3"),
                                                             (False, 2, None)])
 def test_t5_relative_position_buckets_are_a_score_bias(bidirectional, buckets, unread):
@@ -5783,8 +5822,9 @@ def test_combined_nanogpt_equivalent_corpus_matches_fx_and_export():
 
 
 @pytest.mark.slow
+@pytest.mark.corpus
 def test_torchvision_vision_transformer_width_depth_corpus():
-    torchvision = pytest.importorskip("torchvision.models.vision_transformer")
+    torchvision = importlib.import_module("torchvision.models.vision_transformer")
     VisionTransformer = torchvision.VisionTransformer
 
     def build(width, depth):

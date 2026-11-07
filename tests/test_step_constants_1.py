@@ -27,6 +27,7 @@ from tests.step_constants_cases import (
     test_square_attention_value_and_query_step_coherence_match_the_executed_signals,
     test_the_query_gradient_must_not_have_independent_rows,
     test_attention_first_step_states_its_score_row_law,
+    test_the_rows_state_what_execution_leaves_unconfirmed_by_their_structure,
     test_position_wise_ops_pass_the_score_classes_on,
     test_each_depth_instance_carries_its_own_score_classes,
     test_scores_read_by_two_softmaxes_merge_without_row_moments,

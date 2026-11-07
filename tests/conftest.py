@@ -4,6 +4,7 @@ Markers only select tests, except ``torch_threads(n)`` (run with n torch threads
   * ``lean``: the test runs Lean (`lake`). Derived from `tests.lean_runner.requires_lean`, which every Lean test
     carries, so `-m "not lean"` drops them all.
   * ``slow``: the test takes more than ~10 s (measured; the list is `SLOW` below).
+  * ``corpus``: needs `tests/requirements-corpus.txt`; selecting one with a package missing aborts the run.
   * ``full_replica``: the test asserts the full frontier replicas' exact configuration (op names that depend on the
     layer count, exposure constants, the frozen snapshot); skipped under ``--replicas reduced``.
 
@@ -28,6 +29,7 @@ last, while the build runs in the background.
 Lean tests need `lake` on PATH, otherwise they skip.
 """
 import ctypes
+import importlib.metadata
 import json
 import os
 import platform
@@ -46,6 +48,7 @@ if "PYTEST_XDIST_WORKER" in os.environ:
 
 import pytest
 import torch
+from packaging.requirements import Requirement
 
 from tests import cached, disk_cache, prebuild
 from tests.prebuild import READERS, Prebuild, cache_root, file_of, shared_build
@@ -55,6 +58,7 @@ from tools import test_select
 ROOT = Path(__file__).parent.parent
 CHANGED_SELECTION = pytest.StashKey[list]()     # --changed-since: the test files to collect
 FILE_TIMES = Path(__file__).with_name("file_times.json")
+CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 
 # tests that take more than ~10 s, measured under `-n 4 --dist loadfile` on 4 cores in the full run and in the run
 # without them (a cached derivation is paid by whichever test asks first); the Lean tests are `lean`, not listed here.
@@ -102,6 +106,15 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_conformance.py::test_primitive_case_deviations_are_seen[feature_softmax]",
     "test_conformance.py::test_primitive_case_deviations_are_seen[hyper_residual]",
     "test_conformance.py::test_primitive_case_deviations_are_seen[route]",
+    # a mutant re-derives uncached
+    "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[delta_rule-forward-up]",
+    "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[depth_read-forward-up]",
+    "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[grouped-forward-up]",
+    "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run"
+    "[hyper_residual-forward-up]",
+    "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[pool-forward-up]",
+    "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[route-forward-up]",
+    "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[score_bias-forward-up]",
     "test_constants.py::test_gaussian_mean_vector_matches_isserlis[covariance3]",
     "test_copies.py::test_positive_epsilon_keeps_the_certified_init_gate_gradients",
     "test_copy_sum.py::test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[fixed_slot-adam]",
@@ -116,7 +129,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_depthmix.py::test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block",
     "test_desiderata.py::test_no_desideratum_is_imposed_through_an_unattained_gradient",
     "test_desiderata_scan.py::test_shipped_derivation_desiderata_outcomes_are_stable",
-    "test_dropout.py::test_stack_depth_noise_conformance[alpha-half]",
+    "test_dropout.py::test_mlp_width_noise_conformance",
     "test_formalization_map.py::test_declared_certificate_bridges_exist_and_cover_every_certified_name",
     "test_frontend.py::test_a_cls_token_is_an_embedding_of_one_constant_id",
     "test_frontend.py::test_a_parameter_added_is_a_position_table_or_a_bias",
@@ -166,6 +179,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_imposed_scale.py::test_imposed_scale_derives_balanced_sum_of_64_writers",
     "test_lineage.py::test_a_kink_whose_input_is_not_affine_in_the_tensor_rejects",
     "test_lipschitz.py::test_every_variant_with_a_finite_rule_is_checked",
+    "test_lipschitz.py::test_joint_ray_last_slopes_are_nearest_the_derived_exponents[branch_scale1-ray1-ratios1--3]",
     "test_lipschitz.py::test_exactly_these_rules_are_unbounded",
     "test_lipschitz.py::test_primitive_bounds_hold[conformance:depth_push]",
     "test_lipschitz.py::test_primitive_bounds_hold[conformance:depth_read]",
@@ -408,6 +422,7 @@ def merged_times(table, seconds):
 def pytest_configure(config):
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
+                 "corpus: needs tests/requirements-corpus.txt (aborts when missing)",
                  "full_replica: asserts the full frontier replicas' exact configuration; skipped under --replicas "
                  "reduced",
                  "torch_threads(count): run the test (or module) with this many torch intra-op threads"):
@@ -608,6 +623,31 @@ def pytest_xdist_make_scheduler(config, log):
 
 def is_slow(nodeid):
     return nodeid in SLOW or nodeid.split("[", 1)[0] in SLOW
+
+
+def corpus_distributions():
+    """The distribution names of `requirements-corpus.txt`."""
+    with open(CORPUS_REQUIREMENTS) as lines:
+        specs = [line.split("#")[0].strip() for line in lines]
+    return [Requirement(spec).name for spec in specs if spec]
+
+
+def missing_corpus_packages():
+    """The distributions of `requirements-corpus.txt` that are not installed."""
+    missing = []
+    for name in corpus_distributions():
+        try:
+            importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            missing.append(name)
+    return missing
+
+
+def pytest_collection_finish(session):
+    """Abort the run (never skip) when a selected ``corpus`` test lacks a package of `requirements-corpus.txt`."""
+    if any(item.get_closest_marker("corpus") for item in session.items) and (missing := missing_corpus_packages()):
+        raise pytest.UsageError(f"corpus tests are selected but {missing} are not installed: "
+                                "pip install -r tests/requirements-corpus.txt")
 
 
 def pytest_collection_modifyitems(config, items):

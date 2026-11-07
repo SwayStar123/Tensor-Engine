@@ -9,7 +9,8 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from .coord import DECAY, PILOT_SEEDS, POWER, TOLERANCE, lack_of_fit_threshold, n_fits, on_gpu, test_level
+from .coord import (DECAY, PILOT_SEEDS, POWER, SLOPE_TOLERANCE, TOLERANCE, lack_of_fit_threshold, n_row_tests,
+                    on_gpu, slope_check, test_level)
 
 
 def power(a, spread, seeds, level):
@@ -43,22 +44,23 @@ def decay_power(fit, seeds, level):
     return float(stats.ncf.sf(threshold, *df, seeds * decay_shift(fit)))
 
 
-def margin_power(spread, seeds, level, one_sided):
-    """The probability that a check's k se (k the Student-t quantile at ``level``, `Check.margin`) is within TOLERANCE
-    at ``seeds`` seeds, when the per-seed slope has standard deviation ``spread``: se^2 = spread^2 chi^2_{seeds-1} /
-    (seeds - 1) / seeds (the pilot's spread plugged in, normality the approximation)."""
+def margin_power(spread, seeds, level, one_sided, tolerance):
+    """The probability that a check's k se (k the Student-t quantile at ``level``, `Check.margin`) is within
+    ``tolerance`` at ``seeds`` seeds, when the per-seed slope has standard deviation ``spread``: se^2 = spread^2
+    chi^2_{seeds-1} / (seeds - 1) / seeds (the pilot's spread plugged in, normality the approximation)."""
     df = seeds - 1
     k = stats.t.ppf(1 - level / (1 if one_sided else 2), df)
-    return 1.0 if spread == 0 else float(stats.chi2.cdf(df * seeds * (TOLERANCE / (k * spread)) ** 2, df))
+    return 1.0 if spread == 0 else float(stats.chi2.cdf(df * seeds * (tolerance / (k * spread)) ** 2, df))
 
 
 def seed_count(rows, level):
     """(the smallest seed count >= 2 at which every low-side fit of the pilot's ``rows`` (`coord.criteria`, judged)
-    reaches POWER at ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`), with each
-    fit's a, spread and powers; None, with the reasons, where the pilot cannot support it). The effect and spread are
-    the pilot's a and its per-seed standard deviation. A pilot row undetermined other than as reported, with a <= 0
-    or a non-finite a or spread, or whose law the decay cannot be told from (`decay_shift` not positive and finite)
-    leaves the count undetermined. A row whose |e|^2 is within its stated remainder bound |b|^2 (`coord.mix_remainder`:
+    reaches POWER at ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`), and every slope
+    check's margin (`coord.slope_check`) is within SLOPE_TOLERANCE with power POWER (`margin_power`), with each fit's
+    a, spread and powers; None, with the reasons, where the pilot cannot support it). The effect and spread are the
+    pilot's a and its per-seed standard deviation. A pilot row undetermined other than as reported, with a <= 0 or a
+    non-finite a or spread, or whose law the decay cannot be told from (`decay_shift` not positive and finite) leaves
+    the count undetermined. A row whose |e|^2 is within its stated remainder bound |b|^2 (`coord.mix_remainder`:
     both noncentralities grow with the seeds, so no count reaches POWER) cannot be shown free of a slow decay: it keeps
     its tests but sets no decay power (``decay_unpowered``, with both numbers). Each effect records whether its row
     failed in the pilot (the slope check, the lack-of-fit F)."""
@@ -73,8 +75,9 @@ def seed_count(rows, level):
     reasons += [f"{e['arm']} {e['quantity']} {e['tensor']}: its law curve or n^-{DECAY} decay gives the lack-of-fit F "
                 f"no shift ({shift}): the F cannot see the decay" for e in effects
                 if not ((shift := decay_shift(e["fit"])) is not None and 0 < shift < math.inf)]
-    if reasons or not fits:
-        return None, reasons or ["the pilot has no low-side fit"]
+    slopes = [slope_check(row) for row in rows if row["slope"] is not None]
+    if reasons or not (fits or slopes):
+        return None, reasons or ["the pilot has neither a low-side fit nor a slope check"]
     for e in effects:
         seen = decay_shift(e["fit"]) * e["fit"]["noise"]
         e["decay_unpowered"] = ({"residual": seen, "bound": e["fit"]["remainder"]}
@@ -85,7 +88,9 @@ def seed_count(rows, level):
         return power(e["a"], e["spread"], seeds, level), decay
 
     def enough(seeds):
-        return all(p >= POWER for e in effects for p in powers(e, seeds) if not math.isnan(p))
+        return (all(p >= POWER for e in effects for p in powers(e, seeds) if not math.isnan(p))
+                and all(margin_power(c.se * math.sqrt(c.seeds), seeds, level, c.side is not None, SLOPE_TOLERANCE)
+                        >= POWER for c in slopes))
 
     high = 2    # power rises with the seed count at a > 0: double, then bisect to the smallest
     while not enough(high):
@@ -122,7 +127,7 @@ def conformance_count(record, level):
     spreads = [c["se"] * math.sqrt(c["seeds"]) for c in checks]
 
     def powers(seeds):
-        return [margin_power(spread, seeds, level, c["one_sided"]) for c, spread in zip(checks, spreads)]
+        return [margin_power(spread, seeds, level, c["one_sided"], TOLERANCE) for c, spread in zip(checks, spreads)]
 
     seeds = next(n for n in itertools.count(min(c["seeds"] for c in checks)) if min(powers(n)) >= POWER)
     return seeds, [{**c, "spread": spread, "power": power, "fails_in_pilot": c["failure"] is not None}
@@ -143,7 +148,7 @@ def main():
         seeds, effects = None, [f"gated rows missing from the pilot: {pilot['missing']}; gated {pilot['gated']}"]
     else:
         record = pilot["conformance"]
-        level = test_level(n_fits(pilot["criteria"]) + (0 if record is None else record["tests"]))
+        level = test_level(n_row_tests(pilot["criteria"]) + (0 if record is None else record["tests"]))
         seeds, effects = seed_count(pilot["criteria"], level)
     conformance, checks = None, []      # None: no count, or the pilot skipped module_conformance
     if seeds is not None and record is not None:
