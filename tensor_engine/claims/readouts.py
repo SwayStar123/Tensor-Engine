@@ -5,13 +5,12 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "Readouts"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Readouts.AlignedUpdate",
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Function.ConvergenceInDistribution",
+                                 "Mathlib.Probability.Distributions.Gaussian.Real",
+                                 "Mathlib.Probability.ProductMeasure",
+                                 "TensorEngine.Proofs.Readouts.AlignedUpdate",
                                  "TensorEngine.Proofs.Readouts.AlignedAsymptotics",
-                                 "TensorEngine.Proofs.Readouts.GaussianAlignment",
-                                 "TensorEngine.Proofs.Readouts.CompositionLaw",
-                                 "TensorEngine.Proofs.Readouts.Transfer",
-                                 "TensorEngine.Proofs.Readouts.Certificate",
-                                 "TensorEngine.Proofs.Readouts.GeometricChaining")
+                                 "TensorEngine.Proofs.Readouts.Transfer")
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

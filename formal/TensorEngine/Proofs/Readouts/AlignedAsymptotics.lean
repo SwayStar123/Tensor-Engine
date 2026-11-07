@@ -1,7 +1,4 @@
 import Mathlib.MeasureTheory.Measure.Portmanteau
-import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
-import Mathlib.MeasureTheory.Function.ConvergenceInMeasure
-import Mathlib.Analysis.SpecialFunctions.Pow.Real
 
 /-!
 # Which reader-update exponent moves a readout by Θ(1)

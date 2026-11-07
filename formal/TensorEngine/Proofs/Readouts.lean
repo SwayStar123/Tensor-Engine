@@ -1,11 +1,8 @@
 /- The readout claim identities collect the proved algebraic, probabilistic, and transfer results. -/
 import TensorEngine.Generated.Readouts
-import TensorEngine.Proofs.Readouts.AlignedUpdate
-import TensorEngine.Proofs.Readouts.AlignedAsymptotics
-import TensorEngine.Proofs.Readouts.GaussianAlignment
-import TensorEngine.Proofs.Readouts.CompositionLaw
-import TensorEngine.Proofs.Readouts.Transfer
 import TensorEngine.Proofs.Readouts.Certificate
+import TensorEngine.Proofs.Readouts.CompositionLaw
+import TensorEngine.Proofs.Readouts.GaussianAlignment
 import TensorEngine.Proofs.Readouts.GeometricChaining
 
 namespace TensorEngine
