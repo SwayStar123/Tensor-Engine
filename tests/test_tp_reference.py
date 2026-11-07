@@ -10,7 +10,7 @@ from experiments.tp_engine_check import GRAPHS, TRANSFORMER_BASE, base_lr
 from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, derive_in_limit_regime,
                            limit_reference, parameterize)
 from tensor_engine.assumptions import EXACT_CANCELLATION
-from tensor_engine.model_zoo.models import attention_block, copy_sum, mlp, transformer
+from tensor_engine.model_zoo.models import attention_block, copy_sum, mlp, parallel_block, transformer
 from tensor_engine.onset import Orders
 from tensor_engine.parameterization import rule_for
 from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
@@ -295,6 +295,22 @@ def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer
     assert {("grad", name, step) for name in ("scalar", "gate", "W_gate") for step in (1, 2)} <= found
     assert all(f"open: rests on '{COPY_COMMON_PREFIX}gate_d'" in r.note for r in rows if r.kind == "nondegeneracy")
     assert not [r for r in rows if r.kind == "real" and r.quantity == "grad"]
+
+
+def test_rows_downstream_of_a_copy_sum_read_its_mean_zero_through_the_built_shares():
+    """parallel_block's W_k is shared by the heads (k_rep): with the copy sum's mean zero its gradient is incoherent, so
+    the part of the embedding's change built through W_k^T shrinks, k barely changes and W_q's gradient (through k)
+    falls with it. `onset.orders` re-derives the built shares under the reading; with the derivation's steady shares
+    those rows stayed real (2026-11-07, pass 3)."""
+    from experiments.tp_reference import generic_bases
+    graph = parallel_block()
+    base, _ = generic_bases(graph)
+    rows = reference_rows(derive_for(graph, ADAM), base, steps=3, robust=0, virtual=32, sample=128)
+    downstream = {("grad", "W_q", 2), ("update", "W_q", 3), ("delta", "k_rope", 3), ("delta", "probs", 3)}
+    found = {(r.quantity, r.name, r.step): r for r in rows if r.kind == "nondegeneracy"}
+    assert downstream <= set(found)
+    assert all(f"open: rests on '{COPY_COMMON_PREFIX}k_rep'" in found[key].note for key in downstream)
+    assert not [r for r in rows if r.kind == "real"]
 
 
 def test_saturation_is_a_real_row(monkeypatch):
