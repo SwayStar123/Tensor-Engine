@@ -57,6 +57,11 @@ early, and stop an unsettled derivation sooner.
 2026-11-06, conformance). Llama: 15 seeds on CPU (204 checks). Open: DeepSeek's count, which needs a pilot with
 module conformance in more than 15 GB (a GPU node); power is per check, not joint.
 
+## Coupled widths and common random numbers (task 94, measured)
+Results: findings_log 2026-11-07 "Coupled widths". Open: a covariance-aware (Hotelling) lack-of-fit test with an exact
+null at the mixed-row remainder (task 96); gate 2.1's shipped TOST over-passes at +τ on the measured loss covariance
+(simulated) and has 1 residual df at 3 widths; P28 Thm 21's ratio-free test needs verified evaluation of its pencil.
+
 ## Also open
 An unmixed row's joint law omits the cross terms of crossovers acting multiplicatively (stated, unsigned bias);
 gradient rules' claim readings are not recorded as crossovers; `BaseCount` matches a claim argument by name and
