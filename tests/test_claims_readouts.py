@@ -1,7 +1,8 @@
 """Area Readouts: the claims in tensor_engine/claims/readouts.py.
 
-(a) `adam_damping_executed` on the shipped `calculus.Elementwise`: scaling the gradients by c is dividing eps by c, lr
-    and eps scaled together scale the step, and the fixed-eps update is (c / eps) m_hat up to the quadratic remainder;
+(a) `adam_damping`'s executed-op conjuncts (claims/calculus.py) on the shipped `calculus.Elementwise`: scaling the
+    gradients by c is dividing eps by c, lr and eps scaled together scale the step, and the fixed-eps update is
+    (c / eps) m_hat up to the quadratic remainder;
 (b) `aligned_readout_exponent`: the d^(1/2 - a) growth of an aligned update's readout change on seeded Gaussian inputs
     (the claim's Gaussian witness), for a below, at and above 1/2, and the order-one change lost without alignment.
 """

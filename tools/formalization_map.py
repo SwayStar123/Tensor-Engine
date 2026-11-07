@@ -574,7 +574,8 @@ RESEARCH_AREA_REASONS = {
     "VardimUniform": "research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem, not a shipped rule",
     "VardimPL": "research infrastructure for the pseudo-Lipschitz VarDim master theorem (round D), not a shipped rule",
     "HyperDepth": "executed Sinkhorn leakage, the sup-norm stack bound and consensus bounds on the executed stack; the per-op Sinkhorn leakage assumption (`Sinkhorn._leakage`) lists the first two as special cases, nothing reads the consensus claim, not a rule",
-    "Readouts": "research lemmas toward p20 (aligned-update exponent, executed Adam eps damping, in-law coupled composition); no rule or assumption cites them yet",
+    "Readouts": ("aligned-update exponent at a readout, cited in `used_by` for the Structure.ALIGNED reading (no code "
+                 "reads it), and supporting lemmas toward p20 (in-law coupled composition) nothing cites"),
     "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
     "HyperFeedback": "research context for the 2026-11-06 gain-1-cycle finding, not a rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",

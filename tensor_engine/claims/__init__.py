@@ -194,6 +194,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              net_law, lora_onset, lipschitz, no_rank, programs_as, universality, adam_net,
                              transformer_adam, depth_ray, rates_general, soundness, adam_sde, adam_sde_limit,
                              adam_sde_variants, stream_transport, uniform_in_time, clt, block_depth_two, vardim,
+                             lr_transfer, precision, vardim_poincare, vardim_uniform, vardim_pl, absint,
                              sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)

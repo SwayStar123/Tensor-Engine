@@ -20,6 +20,7 @@ variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasu
 def BoundedInProb (μ : Measure Ω) (Q : ℕ → Ω → ℝ) : Prop :=
   ∀ ε > 0, ∃ M : ℝ, ∀ d, μ {ω | M < |Q d ω|} ≤ ENNReal.ofReal ε
 
+omit [IsProbabilityMeasure μ] in
 /-- `a > 1/2`: a tight alignment times `d^{1/2-a}` tends to zero in probability. -/
 theorem aligned_change_vanishes (Q : ℕ → Ω → ℝ) (htight : BoundedInProb μ Q)
     (a : ℝ) (ha : 1 / 2 < a) :

@@ -7,8 +7,14 @@ import TensorEngine.Proofs.Readouts
 namespace TensorEngine
 
 #print axioms aligned_readout_exponent_identity_holds
-#print axioms adam_damping_executed_identity_holds
-#print axioms readout_transfer_lemmas_identity_holds
-#print axioms gaussian_readout_lemmas_identity_holds
+#print axioms Readouts.causalExecution_tendstoInDistribution
+#print axioms Readouts.mean_diff_le_of_bl
+#print axioms Readouts.approximate_minimizer_transfer
+#print axioms Readouts.causalRun_sum_dist_le
+#print axioms Readouts.causalRun_eq_causalExecution
+#print axioms Readouts.uniform_limit_in_probability
+#print axioms Readouts.charFun_tendsto_of_conditional_gaussian
+#print axioms Readouts.integral_sup_le_card_rpow
+#print axioms Readouts.geometric_interpolation_chaining_bound
 
 end TensorEngine
