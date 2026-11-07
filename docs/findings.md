@@ -237,10 +237,11 @@ before they are relied on.
 **Established** (Lean proof, conformance tests, or 3 seeds):
 - A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
   (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
-- A top-k step's re-selection part is √p times the swapped members' contrast, p ~ step / margin at the logits (Lean
-  on the executed route; β = 1 stated; 5 seeds). It sets the routed change along tokens (D^-1/4, not D^-1/2); along
-  width the exponent was right for the wrong reason: the engine's router (margin n^-1/2, step Θ(1)) re-selects a
-  Θ(1) fraction, not a vanishing one (2026-11-06).
+- A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
+  (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
+  along tokens (D^-1/4, not D^-1/2). Along width the engine's router (margin n^-1/2, step Θ(1)) re-selects a rising
+  fraction, so the old "vanishing fraction" was false; whether the routed exponent 0 holds is not resolved at CPU widths
+  32-256 (+0.085, preasymptotic) (2026-11-06).
 - A routed matrix use's members' own changes add as √k (member-private input), not aligned; at init the weights' change
   splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31); its
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
