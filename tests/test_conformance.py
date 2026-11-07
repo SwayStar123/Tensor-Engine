@@ -43,7 +43,7 @@ from tensor_engine.rules import Assumptions
 from tensor_engine.solve import derive_for
 from tests.cached import cache, copied
 from tests.conftest import is_slow
-from tests.slope_null import SETS, Mean, expected_miss, log_slope, misses
+from tests.slope_null import LEVEL, POWER, SETS, Mean, expected_miss, log_slope, misses, planned
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 # finite-size allowances (`validate.off`): how far a slope at these sizes may sit from its asymptotic exponent
@@ -813,6 +813,27 @@ def test_a_bounded_deviation_is_gated_on_both_sides():
     for bad in ({"offset": 0.5}, {"offset": -0.5, "cap": 0.5}, {"cap": 0.0}):
         with pytest.raises(ValueError):
             Deviation("forward", "x", UPPER, "malformed", **bad)
+
+
+@pytest.mark.parametrize("df", [2, 7, 15, 39, 95, 200, 1000])
+def test_slope_power_is_the_noncentral_t_tails(df):
+    """`Mean.power` at the null is the band's error 1 - LEVEL, and at shifts of 1 and 3 standard errors it is the
+    noncentral t's two tails (`stats.nct`, finite there), across the planner's df range."""
+    assert Mean(0.0, 1.0, df).power(0.0, 0.0) == pytest.approx(1 - LEVEL, rel=1e-6)
+    quantile = stats.t.ppf((1 + LEVEL) / 2, df)
+    for shift in (1.0, 3.0):
+        tails = stats.nct.sf(quantile, df, shift) + stats.nct.cdf(-quantile, df, shift)
+        assert Mean(0.0, 1.0, df).power(0.0, shift) == pytest.approx(tails, rel=1e-6)
+
+
+def test_planned_sets_reach_power_and_no_fewer_do():
+    """`planned`'s count reaches POWER at the pilot's upper spread and one set fewer does not (the count is minimal),
+    for a weak alternative that needs many sets."""
+    pilot, at = Mean(0.0, 0.1, 7), 0.01
+    sets = planned(pilot, 0.0, at)
+    se = pilot.se * math.sqrt(pilot.df / stats.chi2.ppf(1 - POWER, pilot.df))
+    assert Mean(0.0, se * math.sqrt(8 / sets), sets - 1).power(0.0, at) >= POWER
+    assert Mean(0.0, se * math.sqrt(8 / (sets - 1)), sets - 2).power(0.0, at) < POWER
 
 
 def test_a_recorded_slope_offset_is_gated_at_the_two_sample_band():
