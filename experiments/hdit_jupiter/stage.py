@@ -20,6 +20,9 @@ import shlex
 from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from experiments import hdit_transfer as ht
 from experiments import hf_transfer as hf

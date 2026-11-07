@@ -16,9 +16,13 @@ from __future__ import annotations
 import argparse
 import json
 import math
+from pathlib import Path
+import sys
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.tp_frozen_order import OUT, adapters, candidates, pretraining_rules
 from tensor_engine import ADAM, derive_for, parameterize

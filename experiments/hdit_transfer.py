@@ -16,6 +16,7 @@ import difflib
 import json
 import math
 import statistics
+import sys
 import time
 from dataclasses import asdict, dataclass
 from functools import cache
@@ -25,6 +26,8 @@ from typing import NamedTuple
 import numpy as np
 import torch
 from torch import nn
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.hdit_diffusion import (BASES, CIFAR_FILES, Images, build_hdit, eval_batch, hdit_engine,
                                         load_cifar, loss_fn, step_batch, trace_hdit)

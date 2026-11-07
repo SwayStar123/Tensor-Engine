@@ -18,6 +18,7 @@ from tensor_engine.exponents import Mono
 from tensor_engine.frontend import runtime_mask_reason, trace
 from tensor_engine.parts import sliced
 from tensor_engine.rescaling import placements
+from tests.cached import copied
 
 
 @dataclass(frozen=True)
@@ -425,27 +426,35 @@ def require_pinned(package: str) -> None:
             "tests/requirements-corpus.txt"
 
 
+@copied
+def traced_case(name: str):
+    """The trace of a corpus case, built once for the tests that read it (each gets its own copy)."""
+    case = next(case for case in CASES if case.name == name)
+    return trace(case.build, case.example, (8, 16), case.layouts, **case.options)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
 def test_community_model_corpus(case, record_property):
     """Each model traces and derives Adam coefficients for every parameter, or rejects with its exact reason."""
     require_pinned(case.package)
     try:
-        traced = trace(case.build, case.example, (8, 16), case.layouts, **case.options)
+        traced = traced_case(case.name)
     except FrontendError as error:
         record_property("status", str(error))
         assert str(error) == case.expected
         return
     record_property("status", "traced")
     assert case.expected is None
-    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    derivation = derive_for(traced.graph, ADAM)
+    rules = parameterize(derivation, ADAM)
     assert set(rules) == set(traced.graph.params)
     if case.lint is not None:
         findings = lint(traced)
         assert [finding.kind for finding in findings] == list(case.lint)
         assert [finding.params for finding in findings
                 if finding.reason.startswith("fixed multipliers")] == [tuple(sorted(p)) for p in case.placed]
-        moved = sorted((p.moved for p in placements(derive_for(traced.graph, ADAM), ADAM).placements), key=lambda m: sorted(m))
+        moved = sorted((p.moved for p in placements(derivation, ADAM).placements), key=lambda m: sorted(m))
         assert moved == list(case.placed)    # lint orders its findings by parameters
 
 
@@ -457,7 +466,7 @@ def test_attention_projections_bind_every_slice(name, fused):
     nothing is reported or stated; Llama's separate projections have no slices."""
     case = next(case for case in CASES if case.name == name)
     require_pinned(case.package)
-    traced = trace(case.build, case.example, (8, 16), case.layouts, **case.options)
+    traced = traced_case(name)
     derivation = derive(traced.graph)
     assert [(s.param, s.reason) for s in sliced(traced.graph)] == [(param, None) for param in fused]
     assert not [issue for issue in derivation.issues if isinstance(issue, (NotMaximal, NotDerived))]
@@ -471,7 +480,7 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     fresh model at another width neither refuses it as unread nor misses its rule."""
     case = next(case for case in CASES if case.name == name)
     require_pinned(case.package)
-    traced = trace(case.build, case.example, (8, 16), case.layouts, **case.options)
+    traced = traced_case(name)
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
     scale, model = {"width": 32}, case.build(32)

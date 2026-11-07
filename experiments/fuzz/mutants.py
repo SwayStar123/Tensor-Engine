@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import multiprocessing
+import sys
 import traceback
 from collections import Counter
 from contextlib import contextmanager
@@ -27,6 +28,8 @@ from functools import partial
 from pathlib import Path
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine import primitives
 from tensor_engine.errors import DerivationError

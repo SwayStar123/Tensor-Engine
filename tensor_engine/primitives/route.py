@@ -49,7 +49,7 @@ from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import routed_share
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
-                        Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, aligned_gain, claim,
+                        Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
                         present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
@@ -153,7 +153,7 @@ WEIGHT = If(NORMALIZE, Sub(X, NORMALIZER), X)
 # the weights' change: a normalised one is (score change) / S
 DWEIGHT = If(NORMALIZE, present("ROUTE_WEIGHT_CHANGE", dscore=DX, normalizer=NORMALIZER), DX)
 # the k selected members are trained by the same output gradient: aligned
-GAIN = aligned_gain(TOP, Str("activation_alignment"))
+GAIN = activation_gain(TOP)
 DVALUES, MEMBER_VALUES = Change(1), Flag("member_values")
 # MUL_DELTA's terms, each read on its own arguments: da b, a db, da db
 DA_B = present("MUL_DELTA", da=DWEIGHT, b=VALUES)

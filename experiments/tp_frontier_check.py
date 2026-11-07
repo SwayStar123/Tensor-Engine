@@ -16,9 +16,13 @@ import functools
 import math
 from dataclasses import dataclass, replace
 from collections import Counter
+from pathlib import Path
+import sys
 from typing import Any
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, MUON, SGD, derive_for, roles
 from tensor_engine.frontend import trace

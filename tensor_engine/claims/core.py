@@ -10,7 +10,7 @@ from functools import lru_cache
 from typing import Any, Callable, Mapping
 
 from ..assumptions import Stated
-from ..exponents import ONE, ZERO, Envelope, Mono, exact_key
+from ..exponents import ONE, ZERO, Envelope, Mono, exact_key, sweeping
 
 F = Fraction
 
@@ -23,7 +23,8 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+)\}")
 
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
 _READS: ContextVar[list | None] = ContextVar("claim_reads", default=None)
-_REGIMES: ContextVar[tuple[list, int] | None] = ContextVar("regimes_read", default=None)
+# (log, inputs, sink): ``sink`` is where an effect's readings go past the holds (`held_regimes`, `effect_regimes`)
+_REGIMES: ContextVar[tuple[list, int | None, list] | None] = ContextVar("regimes_read", default=None)
 _SHIFT: ContextVar[Callable | None] = ContextVar("claim_shift", default=None)
 
 
@@ -54,6 +55,11 @@ def unlogged():
     finally:
         for var, token in zip((_REGIMES, _READS, _USED), reversed(tokens)):
             var.reset(token)
+
+
+def attribution():
+    """The open `attributing` block's recorder, or None."""
+    return _ATTRIBUTION.get()
 
 
 def helper_call(fn, args, kwargs, gain: bool):
@@ -116,11 +122,12 @@ def log_claim_reads(used, inputs) -> None:
 
 
 @contextmanager
-def regimes_read(inputs: int):
+def regimes_read(inputs: int | None):
     """The (input index, regime) pairs the backward readings of an op with ``inputs`` inputs evaluated
-    inside rest on: each read claim's `Claim.regime` and each `read_under`, under the `gradient_of` it is read in."""
+    inside rest on: each read claim's `Claim.regime` and each `read_under`, under the `gradient_of` it is read in.
+    ``inputs`` None: forward and change readings, logged with index None."""
     log: list = []
-    regimes_token, gradient_token = _REGIMES.set((log, inputs)), _GRADIENT_OF.set(None)
+    regimes_token, gradient_token = _REGIMES.set((log, inputs, log)), _GRADIENT_OF.set(None)
     try:
         yield log
     finally:
@@ -129,8 +136,68 @@ def regimes_read(inputs: int):
 
 
 def regimes_active() -> bool:
-    """Whether a `regimes_read` is open: its readings must run, not be replayed from a record that lacks their regimes."""
-    return _REGIMES.get() is not None
+    """Whether a backward `regimes_read` is open: its readings must run, not be replayed (a replay holds no gradient
+    index)."""
+    state = _REGIMES.get()
+    return state is not None and state[1] is not None
+
+
+def change_regimes_active() -> bool:
+    """Whether a forward and change `regimes_read` (``inputs`` None) is open: a replay must log the regimes it holds."""
+    state = _REGIMES.get()
+    return state is not None and state[1] is None
+
+
+@contextmanager
+def _regimes_into(log: list, sink: list | None = None):
+    state = _REGIMES.get()
+    token = _REGIMES.set((log, state[1], log if sink is None else sink))
+    try:
+        yield log
+    finally:
+        _REGIMES.reset(token)
+
+
+@contextmanager
+def held_regimes():
+    """The regimes read inside, held back from the open `regimes_read` (None if none is open): the caller logs them
+    (`log_regimes`) only where the reading is used. An effect's readings inside pass it (`effect_regimes`)."""
+    state = _REGIMES.get()
+    if state is None:
+        yield None
+        return
+    with _regimes_into([], state[2]) as held:
+        yield held
+
+
+@contextmanager
+def captured_regimes():
+    """The regimes read inside, effects' included, captured (None if no `regimes_read` is open): the caller logs them
+    on (`log_regimes`), e.g. a recorded call that a replay logs again."""
+    if _REGIMES.get() is None:
+        yield None
+        return
+    with _regimes_into([]) as captured:
+        yield captured
+
+
+@contextmanager
+def effect_regimes():
+    """The readings inside are an effect's (an emitted term, a requirement): they run whatever the enclosing terms
+    become, so their regimes pass every hold (`held_regimes`)."""
+    state = _REGIMES.get()
+    if state is None:
+        yield
+        return
+    with _regimes_into(state[2]):
+        yield
+
+
+def log_regimes(held) -> None:
+    """Log (index, regime) pairs held back (`held_regimes`) in the open `regimes_read`, if any."""
+    state = _REGIMES.get()
+    if state is not None and held:
+        state[0].extend(held)
 
 
 @contextmanager
@@ -150,9 +217,11 @@ def read_under(*regimes: Stated, over: Mono | None = None) -> None:
     state = _REGIMES.get()
     if state is None or not regimes or not growing(over):
         return
-    log, inputs = state
+    log, inputs, _ = state
     index = _GRADIENT_OF.get()
-    if index is None:
+    if inputs is None:
+        index = None
+    elif index is None:
         if inputs > 1:
             raise RuntimeError(f"{', '.join(r.name for r in regimes)} read outside `gradient_of` in the backward of an "
                                f"op with {inputs} inputs: name the gradient it rests on")
@@ -258,7 +327,8 @@ class Claim:
         read_log = _READS.get()
         if read_log is not None:
             read_log.append((self, tuple(inputs.items())))
-        if all(type(m) is Mono or type(m) is Envelope for m in inputs.values()):
+        # not shared while axes are swept (`exponents.swept`: hashing a key would be a refused read)
+        if not sweeping() and all(type(m) is Mono or type(m) is Envelope for m in inputs.values()):
             out = list(_reading(_ById(self), tuple((name, exact_key(m)) for name, m in inputs.items())))
         else:
             out = _evaluate(self, inputs)

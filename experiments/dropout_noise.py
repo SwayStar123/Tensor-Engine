@@ -25,10 +25,13 @@ import json
 import math
 from fractions import Fraction
 from pathlib import Path
+import sys
 
 import numpy as np
 import torch
 import torch.nn.functional as F
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import Mono
 from tensor_engine.calculus import ADAM

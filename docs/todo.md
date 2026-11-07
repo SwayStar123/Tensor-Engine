@@ -12,6 +12,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     (18 / 32). → PROTOCOL change log 2026-11-06 (seed-count options)
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its decoder stream cannot be shown
     free of a slow decay; its conformance count needs a pilot in more than 15 GB.
+  - Seed-noise cut (task 94, findings 2026-11-07): open: the Hotelling lack-of-fit's exact remainder null and the toy
+    optimum's −0.47 octave per doubling drift (task 96); gate 2.1's shipped TOST over-passes on the measured loss
+    covariance (simulated); P28 Thm 21's ratio-free test needs verified evaluation of its pencil (no certified decision
+    in floating point, not in the code); P28's optimal couplings (Thms 7–8), Stein controls (Thm 25) and multilevel
+    estimation (Thm 26) not measured. → `research/release_gate.md`
   - Also open: pilot power (per test, not joint; a count's 90% range ×0.3–8.7), probe cost, omitted cross terms.
 - **Release target seed count (user decision).** Δ = κ_lcb h²/8 comes from P's Engine arm in sequential looks (4 .. 64
   seeds, the largest bound used; ≤ 186 extra runs ≈ 117 GPU-h per architecture). With r = σ/(κh²), σ the shift-free
@@ -51,8 +56,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **The TP limit as the reference.** Cross-check every local exponent rule against the `tp/` program on the fuzzer's
   graphs; where they disagree the program wins and the rule gets a precondition; nondegeneracy to certified
   quadrature. → `research/tp_calculator.md`
-- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (now 47 / 16); rule closures, one HiGHS model, fewer
-  re-sweeps. → `research/engine_speed.md`
+- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
+  derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)
 - **Batch / duration critical path.** The axis with the weakest evidence.

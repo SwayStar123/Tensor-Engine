@@ -307,6 +307,14 @@ def declared_positions(positions: Mono) -> Stated:
                   "the positions of a growing axis (value_independence > 0 along seq) makes the true P_eff grow there.")
 
 
+ACTIVATION_ALIGNMENT = Stated(
+    "activation alignment",
+    "A change of an activation contracts with another activation or change over a growing count K with the coherence "
+    "`Assumptions.activation_alignment` declares (`rules.sum_gains`): aligned, gain K (LLN: training correlates them, "
+    "the muP reading behind 1/d attention), an upper bound that overstates the change where they are unrelated; "
+    "independent, gain K/2 (CLT), which understates it where training aligns them.")
+
+
 VALUE_CHANGE_COHERENCE = Stated(
     "value-change coherence",
     "A change of the values an average reads (attention over keys, pooling over a block) is read as carrying the "
@@ -538,6 +546,15 @@ CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "general quantity is the actual-transform optimizer-response fraction.",
 )
 
+
+UPDATE_INPUT_ALIGNMENT = Stated(
+    "update-input alignment",
+    "An update of aligned structure (`Structure.ALIGNED`: rank one, built from past inputs) acts on its tested input "
+    "coherently, as on the inputs it was built from: its action sums over fan-in like a law of large numbers (gain "
+    "fan_in, claims.ALIGNED_UPDATE_ACTION). It fails if the tested input is unrelated to the update's input side (then "
+    "fan_in/2, CLT), and the maximal-update coefficients read from it overstate the update's effect.",
+    consequence=("aligned_update_action", "aligned_readout_exponent"),
+)
 
 TESTED_USE_NONCANCELLATION = Stated(
     "tested-use noncancellation",

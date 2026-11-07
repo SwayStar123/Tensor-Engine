@@ -1,4 +1,10 @@
 # Done
+- **Coupled widths measured (task 94, 2026-11-07).** Independent / registered / coupled designs on gates 1a.1 and
+  2.1 (`experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py`, `nested_init.py`); findings
+  2026-11-07. No gate, count or engine code changed.
+- **Engine speed (task 89, 2026-11-07).** Byte-identical results. Each solution evaluated once per derivation,
+  one-shot LPs on a shared `Highs`, bounded rule memos; diverging sweeps stop at a proved constant growth and report its
+  rate. DeepSeek SP 60 s (master: killed at 10 GB); fast tier −3 %. Entry-point scripts import their own checkout.
 - **P1.7 γ rerun (task 93, 2026-11-07).** `experiments/duration_gamma.py` (median-curve optimum, joint seed bootstrap,
   jackknife, bend test, operating-point power) and `duration_gamma_probes.py` (edge ratio, q): γ ≈ 0.33 does not
   exclude the weak-force ½, and neither p23 explanation is excluded (findings 2026-11-07). SDE lr rules state

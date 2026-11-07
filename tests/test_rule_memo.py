@@ -1,5 +1,6 @@
 """`rule_memo`: the memo of change-rule calls inside a derivation or evaluation changes no observable result, and an
 entry is replayed only where everything it read of the context is the same."""
+import dataclasses
 import functools
 from dataclasses import dataclass, replace
 from fractions import Fraction as F
@@ -11,10 +12,11 @@ import tensor_engine
 from tensor_engine import ADAM, DUAL, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
 from tensor_engine.calculus import Optimizer
 from tensor_engine.assumptions import Propagation, Stated
-from tensor_engine.claims.core import _USED, claim_reads, claims_used, log_claim_reads, read_under, regimes_read
+from tensor_engine.claims.core import (_USED, Claim, attributing, claim_reads, claims_used, log_claim_reads, read_under,
+                                       regimes_read, shifted)
 from tensor_engine.claims.linear import LINEAR_INIT_FORWARD
 from tensor_engine.errors import DerivationError
-from tensor_engine.exponents import Envelope, Mono, ONE
+from tensor_engine.exponents import Envelope, Mono, ONE, maxes_reported
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rulelang import semantics
@@ -113,6 +115,23 @@ def test_a_rule_that_raises_leaves_no_claim_log_set(monkeypatch):
     assert _USED.get() is None
 
 
+def test_a_rule_patched_between_two_calls_reaches_the_second(monkeypatch):
+    """No memo outlives the `derive` or `evaluate` call that opened it: a rule patched between two calls (a public
+    `evaluate` has no `provenance.memoized` state to key them apart) changes the second, which equals its unmemoised
+    result under the patch."""
+    graph = tied_depth_stack_case()[0]
+    derived = derive_for(graph, ADAM)
+    runs = [lambda: derive_for(graph, ADAM),
+            lambda: solve.evaluate(graph, derived.scales, derived.assumptions, derived.factors)]
+    before = [observed(run)[1] for run in runs]
+    linear = type(tensor_engine.primitives.PRIMITIVES["linear"])
+    forward = linear.forward
+    monkeypatch.setattr(linear, "forward", lambda self, op, xs, p, ctx: [t + L for t in forward(self, op, xs, p, ctx)])
+    patched = [observed(run)[1] for run in runs]
+    memo_off(monkeypatch)
+    assert all(map(str.__ne__, patched, before)) and patched == [observed(run)[1] for run in runs]
+
+
 @pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: o.name)
 @pytest.mark.parametrize("case", [free_multiplier_case, tied_depth_stack_case])
 def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeypatch, case, optimizer):
@@ -125,6 +144,99 @@ def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeyp
     monkeypatch.undo()
     memo_off(monkeypatch)
     assert with_memo == [observed(lambda: derive_for(graph, optimizer))[1]] + [observed(run)[1] for run in evaluations]
+
+
+def _bounded_run_equals_unbounded(monkeypatch, bound_name):
+    """The restarts (bound, sizes before, sizes after) of a run with ``bound_name`` at 8, whose results equal the
+    unbounded run's."""
+    graph, evaluations_of = tied_depth_stack_case()
+    derived, derivation = observed(lambda: derive_for(graph, ADAM))
+    evaluations = evaluations_of(derived)
+    unbounded = [derivation] + [observed(run)[1] for run in evaluations]
+    restarts = []
+    restart = rule_memo._restart_at
+
+    def recording(bound, memo, *pools):
+        before = len(memo), [len(pool) for pool in pools]
+        restart(bound, memo, *pools)
+        restarts.append((bound, before, (len(memo), [len(pool) for pool in pools])))
+    monkeypatch.setattr(rule_memo, bound_name, 8)
+    monkeypatch.setattr(rule_memo, "_restart_at", recording)
+    bounded = [observed(lambda: derive_for(graph, ADAM))[1]] + [observed(run)[1] for run in evaluations]
+    assert bounded == unbounded
+    return [(before, after) for bound, before, after in restarts if bound == 8]
+
+
+def test_a_memo_restarted_at_its_key_bound_changes_no_result(monkeypatch):
+    restarts = _bounded_run_equals_unbounded(monkeypatch, "MAX_KEYS")
+    assert any(before[0] >= 8 and before[1][0] > 0 and after == (0, [0]) for before, after in restarts)
+    assert all(after[0] < 8 for _, after in restarts)
+
+
+def test_a_once_memo_restarted_at_its_bound_changes_no_result(monkeypatch):
+    restarts = _bounded_run_equals_unbounded(monkeypatch, "MAX_ONCE")
+    assert any(before[0] >= 8 and after[0] == 0 for before, after in restarts)
+    assert all(after[0] < 8 for _, after in restarts)
+
+
+def _mutated(value) -> None:
+    """Change ``value``'s containers, and the parameter results in them, in place."""
+    if isinstance(value, list):
+        value.append("changed")
+        value.extend(value[:-1])
+    elif isinstance(value, dict):
+        for item in list(value.values()):
+            _mutated(item)
+            if isinstance(item, solve.ParamResult):
+                item.sigma = None
+        value["changed"] = None
+        value.pop(next(iter(value)))
+
+
+def _evaluated_case():
+    graph = tied_depth_stack_case()[0]
+    derived = derive_for(graph, ADAM)
+    return graph, derived, lambda: solve._evaluated(graph, derived.scales, derived.assumptions, derived.factors)
+
+
+def test_an_evaluated_derivation_is_computed_once_and_each_call_gets_its_own_copy(monkeypatch):
+    graph, derived, evaluated = _evaluated_case()
+    computed = []
+    evaluation = solve._evaluation
+    monkeypatch.setattr(solve, "_evaluation", lambda *args: computed.append(args) or evaluation(*args))
+    with rule_memo.scope():
+        first = evaluated()
+        assert first.params and first.streams and first.crossovers and first.stated
+        for field in dataclasses.fields(first):
+            _mutated(getattr(first, field.name))
+        second = observed(evaluated)
+        fresh = observed(lambda: solve._evaluation(graph, derived.scales, derived.assumptions, dict(derived.factors)))
+    assert len(computed) == 2 and second[0] is not first      # (the memoized call and the fresh one)
+    assert second[1] == fresh[1]
+
+
+def test_no_mutable_container_of_a_derivation_sits_below_what_own_copy_copies():
+    """`solve._own_copy` copies `_OWN_DEPTH` container levels and the parameter results (not their fields); everything
+    beneath must be immutable (a frozen dataclass, a tuple or frozenset of such, an atom)."""
+    derivation = _evaluated_case()[2]()
+    shared = (solve.Graph, solve.Param, solve.Tensor, solve.Op)      # the graph's own nodes, not copied by anyone
+
+    def walk(value, depth, where):
+        if isinstance(value, (list, dict, set)):
+            assert depth < solve._OWN_DEPTH, f"{where}: a {type(value).__name__} below the copied depth"
+            for item in value.values() if isinstance(value, dict) else value:
+                walk(item, depth + 1, f"{where}[]")
+        elif isinstance(value, (tuple, frozenset)):
+            for item in value:          # `_own_copy` copies no tuple: what is inside is shared
+                walk(item, solve._OWN_DEPTH, f"{where}()")
+        elif dataclasses.is_dataclass(value) and not isinstance(value, shared):
+            own = isinstance(value, solve.ParamResult)
+            assert own and depth < solve._OWN_DEPTH or value.__dataclass_params__.frozen, \
+                f"{where}: a mutable {type(value).__name__} below the copied depth"
+            for field in dataclasses.fields(value):
+                walk(getattr(value, field.name), solve._OWN_DEPTH, f"{where}.{field.name}")
+    for field in dataclasses.fields(solve.Derivation):
+        walk(getattr(derivation, field.name), 0, field.name)
 
 
 def test_a_forward_entry_is_replayed_only_for_the_same_reads_and_channel_and_never_after_an_emit():
@@ -298,6 +410,36 @@ def test_an_entry_is_replayed_only_where_every_recorded_read_is_the_same():
         assert len(calls) == 3
 
 
+def test_a_change_regimes_log_is_replayed_from_the_entry_recorded_inside_one():
+    """Inside a change `regimes_read` (``inputs`` None) a recorded call keeps the regimes it read and a replay logs
+    them; an entry recorded outside one holds none, so it runs again there; a backward `regimes_read` always runs."""
+    regime, runs = Stated("memo regime", "read by the fixture"), []
+    graph = Graph()
+    op = graph.scale(graph.input("x", graph.dim("d", width=1)), None, "s").producer
+
+    def compute(op, xs, change, live, frozen, ctx):
+        runs.append(1)
+        read_under(regime, over=L)
+        ctx.emitted = {c: [] for c in CHANGE_CHANNELS}
+        ctx.channel = CHANGE_CHANNELS[0]
+        return {c: [ctx.factor(op)] for c in CHANGE_CHANNELS}
+
+    def call():
+        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=None, emitted=None,
+                              factor=lambda op: L)
+        rule_memo.delta_terms(compute, op, [ONE], {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}, None, None, ctx)
+
+    with rule_memo.scope():
+        call()
+        with regimes_read(None) as log:
+            call()
+            call()
+        assert len(runs) == 2 and log == [(None, regime)] * 2       # recorded outside: run again, then replayed
+        with regimes_read(1) as log:
+            call()
+        assert len(runs) == 3 and log == [(0, regime)]              # a backward log: run
+
+
 def test_an_entry_is_not_replayed_for_an_equal_envelope_printed_differently():
     assert EQUAL_ENVELOPES[0] == EQUAL_ENVELOPES[1] and str(EQUAL_ENVELOPES[0]) != str(EQUAL_ENVELOPES[1])
     calls, call = fixture()
@@ -415,6 +557,78 @@ def test_forward_and_once_calls_inside_regimes_read_run_each_time():
         calls.clear()
         with rule_memo.scope():
             assert call() == call() and len(calls) == 1
+
+
+def test_calls_inside_a_shifted_block_are_neither_replayed_nor_recorded():
+    """A `shifted` block moves the claims' readings (`crossover.probe`): a forward rule, a delta rule or a `once` value
+    inside it runs each time, and what it read there is not replayed after the block."""
+    claim = Claim("shifted_reading_test", "", "", terms=((("x", F(1)),),), lean_identity="", counts=(),
+                  terms_kind="alternatives")
+    graph = Graph()
+    op = graph.scale(graph.input("x", graph.dim("d", width=1)), None, "s").producer
+    calls = []
+
+    def read():
+        calls.append(1)
+        return claim.exponent(x=MONO)
+
+    def delta(op, xs, change, live, frozen, ctx):
+        ctx.emitted = {c: [] for c in CHANGE_CHANNELS}
+        terms = read()
+        return {c: terms for c in CHANGE_CHANNELS}
+
+    def ctx():
+        return SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=CHANGE_CHANNELS[0], emitted=None)
+    change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
+    runs = (lambda: rule_memo.forward_terms(lambda *args: read(), op, [ONE], None, ctx()),
+            lambda: rule_memo.delta_terms(delta, op, [ONE], change, None, None, ctx())[CHANGE_CHANNELS[0]],
+            lambda: rule_memo.once(("shifted",), None, read))
+    for run in runs:
+        calls.clear()
+        with rule_memo.scope():
+            assert run() == [MONO]
+            with shifted(lambda claim, inputs, terms: [term + L for term in terms]):
+                assert run() == run() == [MONO + L]
+            assert run() == [MONO] and len(calls) == 3
+
+
+@pytest.mark.parametrize("hook", ["attributing", "maxes_reported"])
+def test_calls_inside_an_attribution_are_neither_replayed_nor_recorded(hook):
+    """`attainment.Symbolic` re-runs rules under `attributing` (tagged readings) and `maxes_reported` (reported maxes):
+    a forward rule, a delta rule or a `once` value inside either runs (a replay would skip the tags and the maxes) and
+    leaves no entry behind."""
+    claim = Claim("attributed_reading_test", "", "", terms=((("x", F(1)),),), lean_identity="", counts=(),
+                  terms_kind="alternatives")
+    graph = Graph()
+    op = graph.scale(graph.input("x", graph.dim("d", width=1)), None, "s").producer
+    calls = []
+
+    def read():
+        calls.append(1)
+        return [claim.exponent(x=MONO)[0].max(MONO)]
+
+    def delta(op, xs, change, live, frozen, ctx):
+        ctx.emitted = {c: [] for c in CHANGE_CHANNELS}
+        terms = read()
+        return {c: terms for c in CHANGE_CHANNELS}
+
+    def ctx():
+        return SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=CHANGE_CHANNELS[0], emitted=None)
+    change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
+    def block():
+        if hook == "attributing":
+            return attributing(SimpleNamespace(exponent=lambda claim, inputs, read: [o + L for _, o in read]))
+        return maxes_reported(lambda a, b, out: out + L)
+    runs = (lambda: rule_memo.forward_terms(lambda *args: read(), op, [ONE], None, ctx()),
+            lambda: rule_memo.delta_terms(delta, op, [ONE], change, None, None, ctx())[CHANGE_CHANNELS[0]],
+            lambda: rule_memo.once(("attributed",), None, read))
+    for run in runs:
+        calls.clear()
+        with rule_memo.scope():
+            assert run() == [MONO]
+            with block():
+                assert run() == run() == [MONO + L]
+            assert run() == [MONO] and len(calls) == 3
 
 
 def test_the_unattained_gradients_memo_hits_equal_fresh_and_a_changed_key_misses(monkeypatch):

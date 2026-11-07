@@ -18,13 +18,16 @@ import argparse
 import json
 import math
 import os
+import sys
 import time
+from pathlib import Path
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 from scipy import stats
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 from experiments.duration_gamma import KEY, _data, eta_at, train
 from experiments.duration_stats import ENDPOINT, LEVEL, gamma_of_q
 from tensor_engine.calculus import StepForm

@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
+from ..assumptions import ACTIVATION_ALIGNMENT
+
 class Expr:
     """A rule expression; its value is a list of exponent terms."""
 
@@ -280,13 +282,18 @@ class Under(Expr):
 @dataclass(frozen=True, eq=False)
 class OnTestedInput(Expr):
     """The `UpdateGains` ``e`` acting on its tested input: it reads the tested-use conditions of its structure
-    (`rules.tested_use_stated`), ``routed`` where its positions are a routed member's M. Lean reads ``e``."""
+    (`rules.tested_use_stated`), ``routed`` where its positions are a routed member's M. Given ``fan_in`` (and
+    ``positions``, default 1), ``e`` is any reading of the parameter's update or grown part acting coherently on its
+    tested input over ``fan_in``, at the parameter's structure. Lean reads ``e``."""
     e: Expr
     routed: Cond | None = None
+    fan_in: Expr | None = None
+    positions: Expr | None = None
+    python_only: ClassVar[tuple[str, ...]] = ("fan_in", "positions")
 
     def __post_init__(self):
-        if not isinstance(self.e, UpdateGains):
-            raise TypeError(f"OnTestedInput over {type(self.e).__name__}: not an UpdateGains")
+        if self.fan_in is None and not isinstance(self.e, UpdateGains):
+            raise TypeError(f"OnTestedInput over {type(self.e).__name__}: not an UpdateGains, and no fan_in")
 
 
 @dataclass(frozen=True, eq=False)
@@ -438,17 +445,28 @@ def aligned_gain(size: Expr, how) -> Expr:
     return Term(SumGains(size, how), 0, 1)
 
 
+def activation_gains(size: Expr) -> Expr:
+    """The gains of a sum of ``size`` activation changes at `Assumptions.activation_alignment`, resting on
+    `ACTIVATION_ALIGNMENT` where ``size`` grows."""
+    return Under((ACTIVATION_ALIGNMENT,), SumGains(size, Str("activation_alignment")), over=size)
+
+
+def activation_gain(size: Expr) -> Expr:
+    """The one term of `activation_gains`."""
+    return Term(activation_gains(size), 0, 1)
+
+
 def value_change_gains(size: Expr) -> Expr:
     """The gains of an averaged values' change over ``size`` positions (`rules.value_change_gains`): the more coherent
     of the alignment's and the values' own (value_independence)."""
-    return Prune(Cat(SumGains(size, Str("activation_alignment")), SumGains(size, Str("value_independence"))))
+    return Prune(Cat(activation_gains(size), SumGains(size, Str("value_independence"))))
 
 
 def averaged_product_delta(weight: Expr, dweights: Expr, values: Expr, dvalues: Expr, size: Expr) -> Expr:
     """The change of a normalised average sum_k w_k v_k over ``size`` positions (claims.MUL_DELTA): each weights' change
     (its terms ``dweights``, summing to zero over the positions, so it reads the values' deviation) on the values and on
     their change with the alignment gain, the weights on the values' change with `value_change_gains`."""
-    return Let("moved", dweights, Let("gain", aligned_gain(size, Str("activation_alignment")), Cat(
+    return Let("moved", dweights, Let("gain", activation_gain(size), Cat(
         Sum(present("MUL_DELTA", da=Ref("moved"), b=values), Ref("gain")),
         Sum(present("MUL_DELTA", a=weight, b=values, db=dvalues), value_change_gains(size)),
         Sum(present("MUL_DELTA", da=Ref("moved"), db=dvalues), Ref("gain")))))

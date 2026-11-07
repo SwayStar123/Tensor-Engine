@@ -36,9 +36,12 @@ import math
 import re
 from fractions import Fraction
 from pathlib import Path
+import sys
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, SGD, Precision, derive_for, lint, parameterize
 from tensor_engine.findings import nearest_params
