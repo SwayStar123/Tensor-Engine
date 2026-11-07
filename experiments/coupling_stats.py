@@ -74,16 +74,6 @@ def hotelling(rms, fit, level):
     return {"T2": t2, "F": f, "F_df": list(df), "lambda0": lambda0, "p": tail, "passed": tail >= level}
 
 
-def drift_tost(axis, vertices, offsets, tolerance, level=verdicts.LEVEL):
-    """Gate 2.1's TOST on the per-seed `verdicts.drift_slope` of ``vertices`` (seeds × widths): a fixed linear
-    functional per seed, so its t over the seeds (n − 1 df, `verdicts.interval`) is exact for Gaussian seeds at any
-    covariance."""
-    slopes = [verdicts.drift_slope(axis, v, offsets) for v in vertices]
-    low, high = verdicts.interval(slopes, level)
-    return {"slope": float(np.mean(slopes)), "spread": float(np.std(slopes, ddof=1)), "bounds": [low, high],
-            "fixed": -tolerance < low and high < tolerance}
-
-
 def _first(enough, start, cap=math.inf):
     """The n ≥ ``start`` where ``enough`` first holds by doubling then bisection: enough(n) and n == start or not
     enough(n − 1), the smallest such n for a monotone ``enough``; None where it fails at every n ≤ ``cap``."""
@@ -172,8 +162,8 @@ def decay_count(fit, sigma, level, reps=POWER_REPS, seed=0):
 
 
 def drift_count(tolerance, spread, level):
-    """The smallest seed count ≥ 2 at which `drift_tost` reaches verdicts.POWER at true slope 0, ``spread`` the per-seed
-    slope's sd (`verdicts.equivalence_power`)."""
+    """The smallest seed count ≥ 2 at which `verdicts.drift_tost` reaches verdicts.POWER at true slope 0, ``spread``
+    the per-seed slope's sd (`verdicts.equivalence_power`)."""
     if not (tolerance > 0 and 0 < spread < math.inf):
         raise ValueError(f"no seed count: tolerance {tolerance}, spread {spread}")
     return _first(lambda n: verdicts.equivalence_power(tolerance, spread, n, level) >= verdicts.POWER, 2)
@@ -198,8 +188,8 @@ def lack_of_fit_rates(sigma, mean, e, power, drops, ratios, n, level, reps, rng,
 
 
 def drift_rates(sigma, axis, offsets, slope, tolerance, n, level, reps, rng):
-    """{"naive": `verdicts.drift_bounds` on the seed-mean optima, "per_seed": `drift_tost`}: each test's (rate of
-    declaring the optimum fixed, Monte Carlo se) over ``reps`` draws of ``n`` seeds' vertices ``slope`` x + ε,
+    """{"naive": `verdicts.drift_bounds` on the seed-mean optima, "per_seed": `verdicts.drift_tost`}: each test's
+    (rate of declaring the optimum fixed, Monte Carlo se) over ``reps`` draws of ``n`` seeds' vertices ``slope`` x + ε,
     ε ~ N(0, ``sigma``): the level at slope ±``tolerance``."""
     axis = np.asarray(axis, dtype=float)
     hits = {"naive": 0, "per_seed": 0}
@@ -207,7 +197,7 @@ def drift_rates(sigma, axis, offsets, slope, tolerance, n, level, reps, rng):
         vertices = slope * axis + rng.multivariate_normal(np.zeros(len(axis)), sigma, size=n)
         low, high = verdicts.drift_bounds(axis, vertices.mean(axis=0), offsets, level)
         hits["naive"] += -tolerance < low and high < tolerance
-        hits["per_seed"] += drift_tost(axis, vertices, offsets, tolerance, level)["fixed"]
+        hits["per_seed"] += verdicts.drift_tost(axis, vertices, offsets, tolerance, level)["fixed"]
     return _rates(hits, reps)
 
 

@@ -37,11 +37,12 @@ DOUBLINGS = 2    # PROTOCOL Llama D: widths 32..128
 TAU = verdicts.drift_tolerance(DOUBLINGS)
 CALIBRATION_LEVEL = 0.05
 REPS = 4000
-COUNT_CAP = 256    # `shipped_count`'s search cap (8 x the 32 seeds run): beyond it, none
-PIPELINE_REPS = 2000    # draws per seed count of `shipped_count`: Monte Carlo se 0.005 at POWER
-SHIPPED_ASSUMES = ("the shipped decision (seed-mean curves, `analyze.parabola_fit`, `verdicts.drift_fixed`) simulated on "
-                   "Gaussian loss vectors at the measured loss covariance and a zero-drift mean (`drifting_curves`), "
-                   "every seed on the full grid (PROTOCOL runs seed 1 on the full grid, the others at its best +-1)")
+COUNT_CAP = 256    # `gate_count`'s search cap (8 x the 32 seeds run): beyond it, none
+PIPELINE_REPS = 2000    # draws per seed count of `gate_count`: Monte Carlo se 0.005 at POWER
+GATE_ASSUMES = ("gate 2.1 as `release.collect` decides it (seed 1's full grid picks each width's anchor, its best +-1, "
+                "and the vertex offsets weighting the slope; compared seeds 2..n + 1 at the anchor, their vertices linearised about their mean curve, which fails "
+                "where not convex; the per-seed slope TOST) simulated on Gaussian loss vectors at the measured loss "
+                "covariance and the seed-mean curves moved to the drift (`drifting_curves`); n counts the compared seeds")
 STEPS_FROM_CENTRE = (1, 2)    # the finite-difference step h of D, K in grid steps
 CONTROLS = ("none", "init")
 TESTS = ("shipped", "per-seed", *(f"derivative {h}h" for h in STEPS_FROM_CENTRE))
@@ -203,9 +204,9 @@ def mean_curve_fit(grid, axis, cube):
 
 
 def mean_curve_statistics(cube, grid, widths):
-    """Gate 2.1's own statistic (`mean_curve_fit`) with its variance and cross-width covariance by the delete-one-seed
-    jackknife over all seeds (none excluded), the gate's 90% bounds (`verdicts.drift_bounds`) and the implied seed count
-    from the per-seed spread sqrt(n x slope variance)."""
+    """The seed-mean-curve drift statistic (`mean_curve_fit`, task 94's design comparison) with its variance and
+    cross-width covariance by the delete-one-seed jackknife over all seeds (none excluded) and the per-seed spread
+    sqrt(n x slope variance)."""
     axis, n = [math.log2(w) for w in widths], cube.shape[2]
     full = mean_curve_fit(grid, axis, cube)
     if full is None:
@@ -222,9 +223,7 @@ def mean_curve_statistics(cube, grid, widths):
     return {"seeds": n, "axis": axis, "vertices": vertices, "offsets": offsets, "slope": slope,
             "vertex_variance": np.diag(sigma)[:-1], "mean_correlation": coupled_widths.mean_correlation(corr),
             "per_seed_sigma": n * sigma[:-1, :-1], "slope_variance": float(sigma[-1, -1]),
-            "spread_variance": float(n * sigma[-1, -1]),
-            "bounds": verdicts.drift_bounds(axis, vertices, offsets),
-            "fixed": verdicts.drift_fixed(axis, vertices, offsets, TAU)}
+            "spread_variance": float(n * sigma[-1, -1])}
 
 
 def drifting_curves(grid, axis, curves, slope):
@@ -243,23 +242,36 @@ def drifting_curves(grid, axis, curves, slope):
     return np.array(shifted)
 
 
-def shipped_rate(mean, sigma, grid, axis, n, reps, seed=0):
-    """The rate at which gate 2.1's shipped decision declares the optimum fixed, over ``reps`` draws of ``n`` seeds'
-    loss vectors N(``mean``, ``sigma``) (``mean`` widths x lrs, flattened for ``sigma``), every seed on the full grid:
-    each width's seed-mean curve, its vertex (`analyze.parabola_fit`, minimum ± 1) and `verdicts.drift_fixed` at TAU; a
-    seed-mean curve with an edge minimum is not fixed. Seeds nested across ``n`` (common random numbers)."""
+def gate_rates(mean, sigma, grid, axis, n, reps, seed=0):
+    """{"fixed", "falls", "edge", "flat"}: over ``reps`` draws of ``n`` + 1 seeds' loss vectors N(``mean``, ``sigma``)
+    (``mean`` widths x lrs, flattened for ``sigma``), the rates at which gate 2.1 declares the optimum fixed within
+    ±TAU (`verdicts.drift_tost`) and falling (its upper bound below 0), and fails on a seed-1 minimum at the grid edge
+    or a seed-mean curve not convex at an anchor. Seed 1 on the full grid picks each width's anchor (its best ± 1) and
+    vertex offset (`analyze.parabola_fit`); seeds 2..n + 1 at the anchor (`verdicts.anchor_vertices`). Seeds nested
+    across ``n`` (common random numbers)."""
+    widths, lrs = np.shape(mean)
     u, s, _ = np.linalg.svd(np.asarray(sigma, dtype=float))
-    noise = np.random.default_rng(seed).standard_normal((n, reps, len(s))).mean(axis=0) @ (u * np.sqrt(s)).T
-    fixed = 0
-    for curves in (np.ravel(mean) + noise).reshape(reps, *np.shape(mean)):
-        fits = [vertex(grid, curve) for curve in curves]
-        if not any(edge for *_, edge in fits):
-            fixed += verdicts.drift_fixed(axis, [v for v, _, _ in fits], [d for _, d, _ in fits], TAU)
-    return fixed / reps
+    noise = np.random.default_rng(seed).standard_normal((n + 1, reps, len(s))) @ (u * np.sqrt(s)).T
+    draws = (np.ravel(mean) + noise).reshape(n + 1, reps, widths, lrs)
+    hits = dict.fromkeys(("fixed", "falls", "edge", "flat"), 0)
+    for first, rest in zip(draws[0], draws[1:].transpose(1, 0, 2, 3)):
+        best = [analyze.interior_minimum(curve) for curve in first]
+        if None in best:
+            hits["edge"] += 1
+            continue
+        vertices, flat = verdicts.anchor_vertices([rest[:, k, i - 1 : i + 2] for k, i in enumerate(best)],
+                                                  [grid[i] for i in best])
+        if flat:
+            hits["flat"] += 1
+            continue
+        tost = verdicts.drift_tost(axis, vertices, [analyze.parabola_fit(grid, curve)[1] for curve in first], TAU)
+        hits["fixed"] += tost["fixed"]
+        hits["falls"] += tost["bounds"][1] < 0
+    return {name: count / reps for name, count in hits.items()}
 
 
 def loss_law(cube, grid, widths, slope):
-    """(mean, sigma, axis): the Gaussian law `shipped_rate` draws for ``cube`` (width x lr x seed), its seed-mean
+    """(mean, sigma, axis): the Gaussian law `gate_rates` draws for ``cube`` (width x lr x seed), its seed-mean
     curves moved to drift ``slope`` (`drifting_curves`) and the seeds' measured loss covariance."""
     if not np.isfinite(cube).all():
         raise ValueError("a diverged run: the loss vectors have no covariance")
@@ -268,18 +280,47 @@ def loss_law(cube, grid, widths, slope):
             axis)
 
 
-def shipped_count(cube, grid, widths, reps, seed=0):
-    """The seed count in [2, COUNT_CAP] at which `shipped_rate` reaches verdicts.POWER on ``cube``'s `loss_law` at zero
-    drift (a `cs.estimate`); None above the cap. An assumption: the toy's measured drift would fail at every count."""
-    mean, sigma, axis = loss_law(cube, grid, widths, 0.0)
-    return cs.estimate(lambda n: shipped_rate(mean, sigma, grid, axis, n, reps, seed), verdicts.POWER, reps, 2,
+def gate_count(cube, grid, widths, reps, seed=0, slope=0.0, test="fixed"):
+    """The compared-seed count in [2, COUNT_CAP] at which `gate_rates`' ``test`` reaches verdicts.POWER on ``cube``'s
+    `loss_law` at drift ``slope`` (a `cs.estimate`); None above the cap."""
+    mean, sigma, axis = loss_law(cube, grid, widths, slope)
+    return cs.estimate(lambda n: gate_rates(mean, sigma, grid, axis, n, reps, seed)[test], verdicts.POWER, reps, 2,
                        COUNT_CAP)
 
 
-def shipped_counted(cube, grid, widths, reps, seed=0):
-    """`shipped_count` as `coupled_widths.counted`."""
-    return coupled_widths.counted(shipped_count, f"the simulated shipped test does not reach {verdicts.POWER} at zero "
-                                  f"drift by {COUNT_CAP} seeds", cube, grid, widths, reps, seed)
+def gate_counted(cube, grid, widths, reps, seed=0, slope=0.0, test="fixed"):
+    """`gate_count` as `coupled_widths.counted`."""
+    return coupled_widths.counted(gate_count, f"the simulated gate's {test} test does not reach {verdicts.POWER} at drift "
+                                  f"{slope:+g} by {COUNT_CAP} seeds", cube, grid, widths, reps, seed, slope, test)
+
+
+def anchor_variance(cube, grid, widths):
+    """The per-seed variance of gate 2.1's slope with each width's anchor and weights at its seed-mean curve's best ± 1
+    and offset (in place of seed 1's): the ``v`` of its information."""
+    means = cube.mean(axis=2)
+    best = [analyze.interior_minimum(curve) for curve in means]
+    if None in best:
+        raise ValueError("a seed-mean curve has its minimum on the grid edge or next to a diverged run")
+    vertices, _ = verdicts.anchor_vertices([cube[k, i - 1 : i + 2].T for k, i in enumerate(best)],
+                                           [grid[i] for i in best])    # convex: the mean's interior minimum
+    offsets = [analyze.parabola_fit(grid, curve)[1] for curve in means]
+    return verdicts.drift_interval([math.log2(w) for w in widths], vertices, offsets)["spread"] ** 2
+
+
+def gate_calibration(cube, grid, widths, count, reps, pipeline_reps, seed=0):
+    """Gate 2.1's calibration on ``cube``'s `loss_law`: {"rates": [{"slope", "n", rate name: (rate, Monte Carlo se)}]
+    of `gate_rates` at drift ±TAU (the fixed test's null edges) and 0 (the falls test's null edge, the fixed test's
+    power) at 2, 3 and ``count`` compared seeds, "mutants": {name: `gate_counted`} at drift TAU / 2 (fixed) and −TAU
+    (falls)}."""
+    rows = []
+    for slope in (TAU, -TAU, 0.0):
+        mean, sigma, axis = loss_law(cube, grid, widths, slope)
+        for n in sorted({2, 3, *([count] if count else [])}):
+            rates = gate_rates(mean, sigma, grid, axis, n, reps, seed)
+            rows.append({"slope": slope, "n": n, **{k: (r, math.sqrt(r * (1 - r) / reps)) for k, r in rates.items()}})
+    mutants = {"fixed at +tau/2": gate_counted(cube, grid, widths, pipeline_reps, seed, TAU / 2, "fixed"),
+               "falls at -tau": gate_counted(cube, grid, widths, pipeline_reps, seed, -TAU, "falls")}
+    return {"rates": rows, "mutants": mutants}
 
 
 def failures(cube, grid, widths):
@@ -296,7 +337,7 @@ def failures(cube, grid, widths):
 def per_seed_statistics(cube, grid, widths):
     """Secondary: per-seed vertices over the seeds with every vertex interior (``excluded``: the others, never dropped
     silently): per-width variance, cross-width correlation, the per-seed slope (`verdicts.weighted_line` at the
-    seed-mean offsets, so the weights are fixed and the t is exact, as `cs.drift_tost`) and its TOST at τ."""
+    seed-mean offsets, so the weights are fixed and the t is exact, as `verdicts.drift_tost`) and its TOST at τ."""
     axis = [math.log2(w) for w in widths]
     fits = [[vertex(grid, cube[i, :, s]) for i in range(len(axis))] for s in range(cube.shape[2])]
     interior = [s for s, row in enumerate(fits) if not any(edge for *_, edge in row)]
@@ -306,7 +347,7 @@ def per_seed_statistics(cube, grid, widths):
     vertices = np.array([[v for v, _, _ in fits[s]] for s in interior])
     offsets = np.array([[d for _, d, _ in fits[s]] for s in interior]).mean(axis=0)
     sigma, corr = cs.covariance(vertices)
-    tost = cs.drift_tost(axis, vertices, offsets, TAU)
+    tost = verdicts.drift_tost(axis, vertices, offsets, TAU)
     return {"seeds": len(vertices), "excluded": excluded, "variance": np.diag(sigma), "sigma": sigma, "axis": axis,
             "offsets": offsets, "mean_correlation": coupled_widths.mean_correlation(corr), "slope_variance": tost["spread"] ** 2,
             "tost": tost, "count": coupled_widths.counted(cs.drift_count, "", TAU, tost["spread"], verdicts.LEVEL)}
@@ -379,10 +420,10 @@ def difference_counts(cube, grid, widths):
     return out
 
 
-def curve_counts(mean_curve, per_seed, shipped):
-    """{"shipped", "per-seed"}: ``shipped`` (`shipped_counted`) and the per-seed TOST's count, each with its ``v``, the
-    per-seed variance of the drift statistic (shipped: n x the jackknife slope variance)."""
-    return {"shipped": {**shipped, "v": mean_curve.get("spread_variance")},
+def curve_counts(cube, grid, widths, per_seed, shipped):
+    """{"shipped", "per-seed"}: ``shipped`` (`gate_counted`) and the per-seed TOST's count, each with its ``v``, the
+    per-seed variance of the drift statistic (shipped: `anchor_variance`)."""
+    return {"shipped": {**shipped, "v": coupled_widths.valued(anchor_variance, "", cube, grid, widths)["value"]},
             "per-seed": {**per_seed["count"], "v": per_seed["slope_variance"]} if "count" in per_seed
             else {"n": None, "reason": per_seed["reason"], "v": None}}
 
@@ -406,7 +447,7 @@ def combinations(record, designs, controls, seed, pipeline_reps=PIPELINE_REPS):
         cube = losses_cube(record, design)
         if controls is None:
             found = designs[design]
-            out[design, "none"] = {**curve_counts(found["mean_curve"], found["per_seed"], found["shipped"]),
+            out[design, "none"] = {**curve_counts(cube, grid, widths, found["per_seed"], found["shipped"]),
                                    **difference_counts(cube, grid, widths)}
             continue
         if cube.shape[2] <= pilot:
@@ -425,8 +466,8 @@ def combinations(record, designs, controls, seed, pipeline_reps=PIPELINE_REPS):
 
 def view_counts(cube, grid, widths, seed, pipeline_reps):
     """{test: {"n", "reason", "v"}} (`TESTS`) of the losses ``cube`` (width x lr x seed)."""
-    return {**curve_counts(mean_curve_statistics(cube, grid, widths), per_seed_statistics(cube, grid, widths),
-                           shipped_counted(cube, grid, widths, pipeline_reps, seed)),
+    return {**curve_counts(cube, grid, widths, per_seed_statistics(cube, grid, widths),
+                           gate_counted(cube, grid, widths, pipeline_reps, seed)),
             **difference_counts(cube, grid, widths)}
 
 
@@ -452,35 +493,29 @@ def nested_comparison(designs):
     return {"differences": (measured[0], nested[0]), "slope": (measured[1], nested[1])}
 
 
-def pipeline_rate(cube, grid, widths, slope, reps, seed=0):
-    """(rate, Monte Carlo se) of `shipped_rate` on ``cube``'s `loss_law` at drift ``slope`` and its seed count."""
-    mean, sigma, axis = loss_law(cube, grid, widths, slope)
-    rate = shipped_rate(mean, sigma, grid, axis, cube.shape[2], reps, seed)
-    return rate, math.sqrt(rate * (1 - rate) / reps)
-
-
 def analyse(record, reps=REPS, seed=0, controls=None, pipeline_reps=PIPELINE_REPS):
     """{"designs": {design: {"mean_curve", "failures", "per_seed", "shipped"}}, "reduction", "calibration", "nested",
-    "combinations", "gate"} of a record. ``shipped``: `shipped_counted` on all seeds; ``reduction``: ratios of
-    `mean_curve_statistics`' slope variances; ``calibration``: at slope ±TAU on the registered and coupled designs,
-    `cs.drift_rates` at the jackknife per-seed vertex covariance and the shipped pipeline (`pipeline_rate`) at the loss
-    covariance, each at the design's seed count; ``gate`` (`coupled_widths.gate_counts` of `combinations`): per design
-    x control x test the count, the per-seed variance ``v`` of its statistic and the information TAU² / v."""
+    "combinations", "gate"} of a record. ``shipped``: `gate_counted` on all seeds; ``reduction``: ratios of
+    `mean_curve_statistics`' slope variances; ``calibration``: on the registered and coupled designs, {"rates": at slope
+    ±TAU `cs.drift_rates` at the jackknife per-seed vertex covariance, each at the design's seed count, "gate":
+    `coupled_widths.valued` of `gate_calibration` at the shipped count}; ``gate`` (`coupled_widths.gate_counts` of
+    `combinations`): per design x control x test the count, the per-seed variance ``v`` of its statistic and the
+    information TAU² / v."""
     if controls is not None:
         check_controls(record, controls)
     grid, widths = record["grid"], record["widths"]
     cubes = {design: losses_cube(record, design) for design in record["designs"]}
     designs = {design: {"mean_curve": mean_curve_statistics(cube, grid, widths), "failures": failures(cube, grid, widths),
                         "per_seed": per_seed_statistics(cube, grid, widths),
-                        "shipped": shipped_counted(cube, grid, widths, pipeline_reps, seed)}
+                        "shipped": gate_counted(cube, grid, widths, pipeline_reps, seed)}
                for design, cube in cubes.items()}
     ok = {d: s["mean_curve"]["slope_variance"] for d, s in designs.items() if "reason" not in s["mean_curve"]}
     rng = np.random.default_rng(seed)
-    calibration = {design: {sign * TAU: {"rates": cs.drift_rates(c["per_seed_sigma"], c["axis"], c["offsets"], sign * TAU,
-                                                                 TAU, c["seeds"], CALIBRATION_LEVEL, reps, rng),
-                                         "pipeline": coupled_widths.valued(pipeline_rate, "", cubes[design], grid,
-                                                                           widths, sign * TAU, reps, seed)}
-                            for sign in (1, -1)}
+    calibration = {design: {"rates": {sign * TAU: cs.drift_rates(c["per_seed_sigma"], c["axis"], c["offsets"], sign * TAU,
+                                                                 TAU, c["seeds"], CALIBRATION_LEVEL, reps, rng)
+                                      for sign in (1, -1)},
+                            "gate": coupled_widths.valued(gate_calibration, "", cubes[design], grid, widths,
+                                                          designs[design]["shipped"]["n"], reps, pipeline_reps, seed)}
                    for design in ("registered", "coupled") if design in ok for c in [designs[design]["mean_curve"]]}
     found = combinations(record, designs, controls, seed, pipeline_reps)
     combos = [(design, control, test) for (design, control) in found for test in TESTS]
@@ -500,12 +535,11 @@ def render(result):
     for design, s in result["designs"].items():
         m, p = s["mean_curve"], s["per_seed"]
         if "reason" in m:
-            primary.append([design, m["reason"], *["-"] * 7])
+            primary.append([design, m["reason"], *["-"] * 5])
         else:
             factor = " / ".join(f"{k} {v:.2f}" for k, v in result["reduction"].items()) if design == "coupled" else "-"
-            low, high = m["bounds"]
             primary.append([design, m["seeds"], f"{m['mean_correlation']:.2f}", f"{m['slope']:+.3f}",
-                            f"{math.sqrt(m['slope_variance']):.3f}", factor, f"[{low:.3f}, {high:.3f}]", m["fixed"],
+                            f"{math.sqrt(m['slope_variance']):.3f}", factor,
                             coupled_widths.count_text(s["shipped"]) if s["shipped"]["n"] else s["shipped"]["reason"]])
         failed += [[design, f["width"], f["diverged"], f["edge"]] for f in s["failures"]]
         if "reason" in p:
@@ -516,12 +550,11 @@ def render(result):
                               f"{p['slope_variance']:.3g}", f"[{low:.3f}, {high:.3f}]", p["tost"]["fixed"]])
     lines = [f"Drift tolerance tau = {TAU:g} (PROTOCOL Llama D = {DOUBLINGS} doublings). Every design is evaluated on the "
              f"same fixed val split ({SPLITS['val']} tokens, one source).", "",
-             "Primary: gate 2.1's statistic (vertex of the seed-mean curve per width, weighted drift slope); variances by "
-             "the delete-one-seed jackknife over all seeds; reduction = slope-variance ratio to the coupled design; "
-             f"drift n = the shipped decision's simulated seed count (`shipped_count`), {SHIPPED_ASSUMES}; "
+             "Primary: the seed-mean-curve drift statistic (vertex of the seed-mean curve per width, weighted drift "
+             "slope); variances by the delete-one-seed jackknife over all seeds; reduction = slope-variance ratio to the "
+             f"coupled design; gate n = gate 2.1's simulated compared-seed count (`gate_count`), {GATE_ASSUMES}; "
              f"{coupled_widths.ESTIMATE}.", "",
-             coupled_widths.table(["design", "seeds", "mean corr", "slope", "slope se", "reduction", "gate 90% bounds",
-                                   "fixed", "drift n"], primary),
+             coupled_widths.table(["design", "seeds", "mean corr", "slope", "slope se", "reduction", "gate n"], primary),
              "", "Failures per width: seeds with a diverged run, and (apart) seeds whose finite curve has its minimum "
              "on the grid edge.", "",
              coupled_widths.table(["design", "width", "diverged seeds", "edge seeds"], failed), "",
@@ -531,16 +564,35 @@ def render(result):
     if result["calibration"]:
         lines += ["", f"Calibration at level {CALIBRATION_LEVEL}, {coupled_widths.CONDITIONAL}, each design's seed count: rate "
                   "of declaring fixed at slope +-tau (should not exceed the level). naive: `verdicts.drift_bounds` on "
-                  "vertices drawn at the jackknife vertex covariance; per_seed: `cs.drift_tost`; pipeline: the shipped "
-                  "decision on loss vectors drawn at the measured loss covariance, mean shifted to the drift (`pipeline_rate`)."]
-        for design, by_slope in result["calibration"].items():
-            for slope, found in by_slope.items():
-                pipeline = found["pipeline"]
-                rates = {**found["rates"], **({"pipeline": pipeline["value"]} if pipeline["value"] else {})}
+                  "seed-mean vertices drawn at the jackknife vertex covariance; per_seed: `verdicts.drift_tost`."]
+        for design, found in result["calibration"].items():
+            for slope, rates in found["rates"].items():
                 lines.append(f"- {design}, slope {slope:+g}: " + ", ".join(
-                    f"{k} {r:.3f}+-{se:.3f}" for k, (r, se) in rates.items())
-                             + (f"; pipeline: {pipeline['reason']}" if pipeline["reason"] else ""))
+                    f"{k} {r:.3f}+-{se:.3f}" for k, (r, se) in rates.items()))
+        lines += ["", render_gate_calibration(result["calibration"])]
     return "\n".join([*lines, "", render_combinations(result), "", render_nested(result)])
+
+
+def render_gate_calibration(calibration):
+    """`gate_calibration`'s rates (rate +- Monte Carlo se) and its mutants' counts, per design."""
+    rows, counts, notes = [], [], []
+    for design, found in calibration.items():
+        gate = found["gate"]["value"]
+        if gate is None:
+            notes.append(f"- {design}: {found['gate']['reason']}")
+            continue
+        rows += [[design, f"{r['slope']:+g}", r["n"], *(f"{r[k][0]:.3f} +- {r[k][1]:.3f}" for k in
+                                                       ("fixed", "falls", "edge", "flat"))] for r in gate["rates"]]
+        counts += [[design, name, coupled_widths.count_text(c) if c["n"] else c["reason"]]
+                   for name, c in gate["mutants"].items()]
+    return "\n".join([
+        f"Gate 2.1 through its pipeline ({GATE_ASSUMES}), {coupled_widths.CONDITIONAL}: rates of declaring the optimum "
+        "fixed (null edges +-tau: at most the level) and falling (null edge 0: at most the level), and of failing on a "
+        "seed-1 edge minimum or a seed-mean curve not convex at an anchor, at n compared seeds (the registered 2, 3 and the "
+        "gate's count).", "",
+        coupled_widths.table(["design", "drift", "n", "fixed", "falls", "edge", "not convex"], rows), "",
+        f"Mutant counts (power {verdicts.POWER}; {coupled_widths.ESTIMATE}):", "",
+        coupled_widths.table(["design", "mutant", "compared seeds"], counts), *notes])
 
 
 def render_combinations(result):
@@ -553,8 +605,8 @@ def render_combinations(result):
              if stats[test]["n"] is None and stats[test]["reason"]]
     return "\n".join([
         f"Gate 2.1 drift seed count by design x control x test, on {seeds}, {coupled_widths.CONDITIONAL}. Each count "
-        f"assumes zero drift (the toy's measured drift would fail at every count). shipped: {SHIPPED_ASSUMES}; per-seed: "
-        "TOST on per-seed vertices, the t power rule (`cs.drift_count`) at their measured slope spread (exact t for "
+        f"assumes zero drift (the toy's measured drift would fail at every count). shipped: {GATE_ASSUMES}; per-seed: "
+        "TOST on per-seed vertices with every seed on the full grid, the t power rule (`cs.drift_count`) at their measured slope spread (exact t for "
         "Gaussian per-seed vertices; assumes every seed's vertex interior); derivative: TOST on -sum w D / kappa "
         "(eq. 66), the t power rule at U's measured spread (exact only at kappa-hat = kappa); h: the finite-difference "
         "step of D, K, in grid steps. Control init: role norms of the init, exact mean 0. v: the per-seed variance of "
@@ -595,7 +647,7 @@ def main():
     p.add_argument("--controls", help="write the control features of this record JSON to --out; builds models only")
     p.add_argument("--with-controls", help="with --analyse: the controls JSON (--controls's output) of the record")
     p.add_argument("--reps", type=int, default=REPS, help="calibration draws")
-    p.add_argument("--pipeline-reps", type=int, default=PIPELINE_REPS, help="draws per seed count of the shipped count")
+    p.add_argument("--pipeline-reps", type=int, default=PIPELINE_REPS, help="draws per seed count of the gate count")
     p.add_argument("--seeds", type=int, default=32)
     p.add_argument("--out", default=str(ROOT / "llama.json"))
     p.add_argument("--designs", nargs="+", choices=DESIGNS, default=list(DESIGNS))

@@ -292,6 +292,49 @@ def _target_gates(runs):
     )
 
 
+def _gate21(runs):
+    """Gate 2.1 as (status, detail): per architecture, each W width's anchor (seed 1's best ± 1, `analyze.anchor`) and
+    its compared seeds' (2.. of the registered seeds) linearised vertices there (`verdicts.anchor_vertices`), weighted
+    by seed 1's vertex offsets (`analyze.parabola_fit`; independent of the compared seeds, so the slope is a fixed
+    linear functional of each); the Engine's per-seed drift slope shown within ±τ (`verdicts.drift_tost`), SP's shown
+    below 0 (`verdicts.drift_interval`'s upper bound). A run missing is MISSING; a grid edge, a diverged compared seed
+    or a seed-mean curve not convex at an anchor (no optimum located) fails."""
+    compared = sweep.PROTOCOL["seeds"][1:]
+    axis = [math.log2(width) for width in sweep.PROTOCOL["widths"]]
+    statuses, notes = [], []
+    for arch in ("llama", "deepseek"):
+        try:
+            found = {}
+            for arm in ("engine", "sp"):
+                centres, offsets, tables = [], [], []
+                for width in sweep.PROTOCOL["widths"]:
+                    lrs, curve = analyze.anchor(runs, arch, arm, "W", width)
+                    first = sorted(x for x, losses in curve.items() if 1 in losses)
+                    offsets.append(analyze.parabola_fit(first, [curve[x][1] for x in first])[1])
+                    losses = {(x, seed): loss for x, by_seed in curve.items() for seed, loss in by_seed.items()}
+                    tables.append(verdicts.anchor_table(losses, lrs, compared, f"{arch} {arm} W d{width}"))
+                    centres.append(lrs[1])
+                vertices, flat = verdicts.anchor_vertices(tables, centres)
+                if flat:
+                    raise ValueError(f"{arch} {arm}: the compared seeds' mean curve is not convex at the anchor of " +
+                                     ", ".join(f"d{sweep.PROTOCOL['widths'][k]}" for k in flat))
+                found[arm] = verdicts.drift_interval(axis, vertices, offsets)
+        except analyze.Pending as error:
+            statuses.append("MISSING")
+            notes.append(str(error))
+            continue
+        except ValueError as error:
+            statuses.append("FAIL")
+            notes.append(str(error))
+            continue
+        (low, high), tau = found["engine"]["bounds"], analyze.drift_tolerance(arch)
+        statuses.append("PASS" if -tau < low and high < tau and found["sp"]["bounds"][1] < 0 else "FAIL")
+        notes.append(f"{arch}: τ {tau:.3g}; " + "; ".join(
+            "{} slope {:+.3g}, 90% interval [{:.3g}, {:.3g}]".format(arm, found[arm]["slope"], *found[arm]["bounds"])
+            for arm in ("engine", "sp")))
+    return _combine(statuses, "FAIL"), "".join(f"; {note}" for note in notes)
+
+
 def _stage2(runs, root):
     duplicate = len(runs) != len(
         {
@@ -335,10 +378,8 @@ def _stage2(runs, root):
         compared = range(2, analyze.arch_seed_count(runs, "deepseek") + 2)
     except ValueError:    # no seed count yet (Pending or undetermined): DeepSeek's one-lr curves cannot be complete
         compared = ()
-    optima = {}
     stable = True
     complete = True
-    width_complete = True
     checked_curves = 0
     for key, values in curves.items():
 
@@ -379,37 +420,13 @@ def _stage2(runs, root):
         else:
             curve_complete = seeds[1] >= set(xs)
         complete &= curve_complete
-        if key[0] == "W" and key[2] in ("sp", "engine"):
-            width_complete &= curve_complete
         stable &= best not in (0, len(ys) - 1)
         stable &= all(
             math.isfinite(ys[index])
             for index in range(max(0, best - 1), min(len(ys), best + 2))
         )
-        interior = analyze.interior_minimum(ys) is not None    # also required of the seed-averaged curve
-        stable &= interior
-        if key[0] == "W" and interior:    # located by the seed-averaged parabola
-            optima[(key[1], key[2], key[3])] = analyze.parabola_fit(xs, ys)
-    gate21 = "MISSING"
-    if all(
-        (arch, arm, width) in optima
-        for arch in ("llama", "deepseek")
-        for arm in ("sp", "engine")
-        for width in sweep.PROTOCOL["widths"]
-    ):
-        passed = True
-        for arch in ("llama", "deepseek"):
-            fits = {arm: [optima[(arch, arm, width)] for width in sweep.PROTOCOL["widths"]] for arm in ("engine", "sp")}
-            axis = [math.log2(width) for width in sweep.PROTOCOL["widths"]]
-            passed &= verdicts.drift_fixed(axis, *zip(*fits["engine"]), analyze.drift_tolerance(arch))
-            passed &= verdicts.drift_negative(axis, *zip(*fits["sp"]))
-        gate21 = (
-            "FAIL"
-            if duplicate
-            else (
-                "PASS" if passed and width_complete else "MISSING" if not width_complete else "FAIL"
-            )
-        )
+        stable &= analyze.interior_minimum(ys) is not None    # also required of the seed-averaged curve
+    gate21, gate21_detail = _gate21(runs)
     (transfer, transfer_detail), (beta, beta_detail) = _target_gates(runs)
     parity_rows = [row for row in runs if row.get("stage") == "parity"]
     reference = root / "gpt2_reference.json"
@@ -459,8 +476,8 @@ def _stage2(runs, root):
     return [
         (
             "2.1 engine optimum fixed",
-            "Engine's optimum slope within ±τ per doubling (TOST, nominal 0.05, measured ≤ 0.064: an approximation), "
-            "SP's below 0 (one-sided 0.05; weighted fit)",
+            "Engine's per-seed optimum slope within ±τ per doubling (TOST 0.05), SP's below 0 (one-sided 0.05); seeds "
+            f"2..{sweep.PROTOCOL['seeds'][-1]} at seed 1's anchors, vertices linearised about their mean" + gate21_detail,
             gate21,
         ),
         ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),
