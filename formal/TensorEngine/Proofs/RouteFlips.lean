@@ -2,9 +2,7 @@
    the theorems in `Proofs/RouteFlips/` it states. -/
 import TensorEngine.Generated.RouteFlips
 import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.RouteFlips.Bridge
 import TensorEngine.Proofs.RouteFlips.Crossing
-import TensorEngine.Proofs.RouteFlips.FlipMoments
 import TensorEngine.Proofs.RouteFlips.FlipRms
 
 namespace TensorEngine
