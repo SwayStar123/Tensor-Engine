@@ -14,6 +14,8 @@ Open:
 - HyperP on a traced MoE is refused on every axis, not only along experts;
 - `TRAINING_GRADIENT_LR` is read off the whole parameter, not each coupled slice (`parts._slice_gradients`);
 - the router's exposure is the experts' (experts^-1), though it reads every token: unchecked.
+- `experiments/fuzz/clocks.py`'s fixed family is off the iso-horizon family (A3): its rows now run at base lr, so the
+  2026-11-05 fixed-problem numbers (findings 'SCG's batch rules...') are stale until a full rerun.
 
 ## Validator and diagnostics
 
