@@ -24,8 +24,8 @@ ROOT = Path(__file__).parents[1] / "results" / "coupled_optimum"
 DESIGNS = ("independent", "registered", "coupled")
 WIDTHS = (32, 64, 128)
 # PROTOCOL's half-octave step; pilot (1 seed, 1-octave grid) vertices at widths 32/64/128 were -3.4/-3.8/-4.2, so
-# -5.5..-2.5 keeps every width's minimum, and its ±1 neighbours, interior
-GRID = tuple(-4 + 0.5 * i for i in range(-3, 4))
+# -4.75..-2.75 centres them; 7 points would add 40% to the full run
+GRID = tuple(-3.75 + 0.5 * i for i in range(-2, 3))
 DEPTH, VOCAB, SEQ, BATCH, STEPS = 2, 256, 32, 16, 200
 HEAD_DIM = 8    # width 32 then has the 4 heads GQA kv_heads = heads // 4 needs to scale
 SUCCESSORS = 16    # a state non-zero transitions: the source entropy is below log 16 nats
@@ -158,6 +158,9 @@ def analyse(record):
     for design, data in record["designs"].items():
         both = [[x["vertex"] for x in row] for row in data["vertices"]]
         complete = [s for s in range(record["seeds"]) if all(row[s] is not None for row in both)]
+        if len(complete) < 2:
+            print(f"[{design}] fewer than 2 seeds with all vertices interior; nothing to compare")
+            continue
         v = np.array([[row[s] for s in complete] for row in both])
         edges = [sum(x["edge"] for x in row) for row in data["vertices"]]
         slopes = [x for x in data["slopes"] if x is not None]
