@@ -960,7 +960,7 @@ class Assumptions:
         modelling choice, not derived.
 
     Strings are accepted for every choice ("aligned", "1/2", ...) and coerced; unknown values raise
-    ValueError. A beta given here must lie in [0, 1].
+    ValueError. A `Beta` must lie in [0, 1]; route_margin_exponent need only be positive (it may exceed 1).
     """
 
     update_alignment: Structure | Beta = Structure.ALIGNED

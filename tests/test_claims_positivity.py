@@ -398,6 +398,16 @@ def test_attains_covers_every_returned_term(returned):
     assert not missing, f"terms the rules return without an ATTAINS entry: {missing}"
 
 
+def test_an_unattained_claim_defaults_only_where_its_term_is_classified_upper_only():
+    """coefficient_gradient lists term 0 upper_only and term 1 exact: a new role reads upper_only at term 0 only, so at
+    term 1 `test_attains_covers_every_returned_term` still forces a decision."""
+    table = attainment.attains_table()
+    listed = {how for key, (how, _) in table.items() if key[2:4] == ("coefficient_gradient", 1)}
+    assert listed == {"exact"}
+    assert table[("mix", "backward", "coefficient_gradient", 0, "in0: new")][0] == "upper_only"
+    assert ("mix", "backward", "coefficient_gradient", 1, "in0: new") not in table
+
+
 def test_attains_has_no_stale_entries(returned):
     stale = sorted(k for k in ATTAINS if k not in returned)
     assert not stale, f"ATTAINS entries no rule returns: {stale}"

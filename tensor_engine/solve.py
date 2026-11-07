@@ -3859,6 +3859,7 @@ class _EvalContext(_Channels):
         self.claim_reads: dict[tuple[str, str], list] = {}     # (quantity, output) -> its rule's last readings (`rule`)
         self.settled = True     # every residual stream's fixed point (changes, noise, gradients) was reached
         self.attained_change: dict[str, Mono | None] = {}     # `_propagate`: change resting on attained terms only
+        self.stream_writes: dict = {}       # `_propagate`: each stream's update without its own carried value
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
 
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
@@ -4106,15 +4107,14 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         like = ctx
         if updated == streams:
             break
-        trail = trail[-2:] + [updated]
-        limit = _extrapolated(trail)
-        if limit is not None and _below(updated, limit):
-            try:
-                at_limit = _pass(graph, scales, assumptions, factors, injected, deviations, forward, like, limit, weak)
-            except ScaleTooComplex:
-                at_limit = None
-            if at_limit is not None and at_limit[3] == limit:
-                return (*at_limit[:3], limit)
+        trail = trail[-(GEOMETRIC_ITERATES - 1):] + [updated]
+
+        def sweep(at: dict):
+            out = _pass(graph, scales, assumptions, factors, injected, deviations, forward, like, at, weak)
+            return out, out[0].stream_writes
+        at_limit = _certified(trail, sweep)
+        if at_limit is not None:
+            return at_limit
         growing = growing + 1 if _pieces(updated) > _pieces(streams) else 0
         interior = interior + 1 if _on_axes(updated) == _on_axes(streams) else 0
         streams = updated
@@ -4133,17 +4133,36 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     return ctx, fwd, change, streams
 
 
+GEOMETRIC_ITERATES = 4         # the iterates a limit is extrapolated from: one ratio across three steps
+
+
+def _certified(trail: list[dict], sweep) -> tuple | None:
+    """The sweep at the limit `_extrapolated` from ``trail`` (rising to it), where it is the least fixed point: the
+    streams' writes there (``sweep`` maps streams to (its result, `_EvalContext.stream_writes`)) are exactly the limit,
+    not only below it (each sweep keeps the larger of a stream's carried value and its writes, so any value its writes
+    stay below passes that). Why least: monotone writes keep every iterate below every fixed point above them, and
+    iterates on one affine piece reach the limit, so no fixed point lies between them. None: no such limit."""
+    limit = _extrapolated(trail)
+    if limit is None or not _below(trail[-1], limit):
+        return None
+    try:
+        result, writes = sweep(limit)
+    except ScaleTooComplex:
+        return None
+    return (*result[:3], limit) if writes == limit else None
+
+
 def _extrapolated(trail: list[dict]) -> dict | None:
-    """The limit of streams moving geometrically, each moving value's by `_limit` of its last three iterates; None
-    where one moves without such a limit (or nothing moves)."""
-    if len(trail) < 3:
+    """The limit of streams moving geometrically, each moving value's by `_limit` of its last `GEOMETRIC_ITERATES`
+    iterates; None where one moves without such a limit (or nothing moves)."""
+    if len(trail) < GEOMETRIC_ITERATES:
         return None
     out = {}
     for name, by_channel in trail[-1].items():
         out[name] = {}
         for channel, value in by_channel.items():
-            values = [t.get(name, {}).get(channel) for t in trail[-3:]]
-            if values[1] != value:
+            values = [t.get(name, {}).get(channel) for t in trail[-GEOMETRIC_ITERATES:]]
+            if values[-2] != value:
                 value = _limit(values)
                 if value is None:
                     return None
@@ -4152,31 +4171,41 @@ def _extrapolated(trail: list[dict]) -> dict | None:
 
 
 def _limit(values: list) -> Scale | None:
-    """The limit of three iterates of one envelope shape: per monomial (matched by position) and axis, Aitken's
-    extrapolation, exact where each exponent follows x -> a + s x with 0 < s < 1 (a stream read through half its own
-    exponent, e.g. a route's flip term: s = 1/2). None: no such reading (e.g. an envelope gaining a piece per sweep;
-    the max over one geometric family of pieces is its first and its limit, so a single contraction keeps its shape)."""
+    """The limit of iterates of one envelope shape: per monomial (matched by position) and axis, where each exponent
+    follows x -> a + s x with one 0 < s < 1 across every step (two successive Aitken extrapolations agree; e.g. a stream
+    read through half its own exponent, a route's flip term: s = 1/2), the fixed point of that map; an axis that did
+    not move in the last step keeps its value. Positions are the monomials' identities only while their normal-form
+    order holds, so the limit's pieces must keep that order (they may become redundant there): a crossing between
+    iterates breaks the one ratio, one before the limit its order. None: no such reading (e.g. an envelope gaining a
+    piece per sweep)."""
     if any(v is None for v in values):
         return None
     shaped = [_shape(v) for v in values]
     if len({tuple(map(len, groups)) for groups in shaped}) != 1:
         return None
     groups = []
-    for g0, g1, g2 in zip(*shaped):
+    for pieces in zip(*shaped):
         group = []
-        for m0, m1, m2 in zip(g0, g1, g2):
+        for monos in zip(*pieces):
             limit = {}
-            for axis in m0.axes | m1.axes | m2.axes:
-                e1, e2 = m1.get(axis) - m0.get(axis), m2.get(axis) - m1.get(axis)
-                if e2 == 0:
-                    limit[axis] = m2.get(axis)
-                elif e1 == 0 or not 0 < e2 / e1 < 1:
+            for axis in set().union(*(m.axes for m in monos)):
+                exps = [m.get(axis) for m in monos]
+                steps = [b - a for a, b in zip(exps, exps[1:])]
+                if steps[-1] == 0:
+                    limit[axis] = exps[-1]
+                    continue
+                if 0 in steps:
                     return None
-                else:
-                    limit[axis] = m2.get(axis) - e2 * e2 / (e2 - e1)
+                ratios = {b / a for a, b in zip(steps, steps[1:])}
+                if len(ratios) != 1 or not 0 < next(iter(ratios)) < 1:
+                    return None
+                ratio = next(iter(ratios))
+                limit[axis] = exps[-1] + steps[-1] * ratio / (1 - ratio)
             group.append(Mono.from_dict(limit))
-        groups.append(group)
-    return normal_scale(groups)
+        groups.append(tuple(group))
+    keys = [[m.powers for m in g] for g in groups]
+    in_place = all(a < b for k in [*keys, keys] for a, b in zip(k, k[1:]))
+    return normal_scale(groups) if in_place else None
 
 
 def _shape(value: Scale) -> tuple[tuple[Mono, ...], ...]:
@@ -4921,15 +4950,13 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             stream = graph.stream_of(out).name
             previous = streams.get(stream, {})
             current = updated.get(stream, {})
-            init_candidates = terms[Channel.PROP] + [v for v in (previous.get(Channel.PROP), current.get(Channel.PROP))
-                                                     if v is not None]
-            grown_candidates = terms[Channel.PROP_GROWN] + terms[Channel.SHARED] + terms[Channel.LOCAL]
-            grown_candidates += [v for v in (previous.get(Channel.PROP_GROWN), current.get(Channel.PROP_GROWN))
-                                  if v is not None]
-            updated[stream] = {
-                Channel.PROP: mono_max(init_candidates),
-                Channel.PROP_GROWN: mono_max(grown_candidates),
-            }
+            writes = {Channel.PROP: terms[Channel.PROP],
+                      Channel.PROP_GROWN: terms[Channel.PROP_GROWN] + terms[Channel.SHARED] + terms[Channel.LOCAL]}
+            written = ctx.stream_writes.get(stream, {})
+            updated[stream] = {c: mono_max(w + [v for v in (previous.get(c), current.get(c)) if v is not None])
+                               for c, w in writes.items()}
+            ctx.stream_writes[stream] = {c: mono_max(w + [v for v in (written.get(c),) if v is not None])
+                                         for c, w in writes.items()}
             selected = streams.get(stream, updated[stream])
             change[out] = {**NO_CHANGE, **selected}
             attained = change[out] if whole else NO_CHANGE

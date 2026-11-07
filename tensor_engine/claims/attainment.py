@@ -31,13 +31,18 @@ class Key(NamedTuple):
 
 class Table(dict):
     """``positivity.ATTAINS`` as (how, detail) pairs (`attains_table`). A key it lacks whose source claim is unattained
-    (`Claim.unattained`) reads upper_only with the claim's reason: that claim's readings are upper bounds whatever their
-    role (e.g. a route's flip term at any margin exponent, whose roles scale with it)."""
+    (`Claim.unattained`) reads upper_only with the claim's reason where every listed key of its (source, term index) is
+    upper_only (or none is): those readings are upper bounds whatever their role (e.g. a route's flip term at any margin
+    exponent, whose roles scale with it). Any other missing key stays missing."""
+
+    def __init__(self, entries: dict):
+        super().__init__(entries)
+        self.decided = frozenset(key[2:4] for key, (how, _) in entries.items() if how != "upper_only")
 
     def __missing__(self, key):
         from . import CLAIMS
         claim = CLAIMS.get(key[2])
-        if claim is None or not claim.unattained:
+        if claim is None or not claim.unattained or tuple(key[2:4]) in self.decided:
             raise KeyError(key)
         return "upper_only", claim.unattained
 
@@ -56,11 +61,11 @@ class Table(dict):
 def attains_table() -> Table:
     """Read ``positivity.ATTAINS`` into structured status/detail pairs."""
     from . import positivity
-    out = Table()
+    entries = {}
     for key, value in positivity.ATTAINS.items():
         how, _, detail = str(value).partition(":")
-        out[key] = (how.strip(), detail.strip())
-    return out
+        entries[key] = (how.strip(), detail.strip())
+    return Table(entries)
 
 
 def settled(factor: tuple, table: Table) -> bool:

@@ -98,3 +98,55 @@ def test_an_unsettled_derivation_s_coefficients_are_refused():
     with pytest.raises(ValueError, match="coefficients not derived: the derivation's fixed points did not settle "
                                          r"\(residual stream changes still move inside the cone"):
         parameterize(d, ADAM)
+
+
+def _sweeps(writes, sweeps: int = 20):
+    """Plain sweeps x -> max(x, writes(x)) of one stream from no change, each trail offered to `solve._certified`:
+    (the certified limit or None, the last iterate)."""
+    def streams(x):
+        return {"s": {"prop": x}}
+
+    def sweep(at):
+        return (None, None, None), streams(writes(at["s"]["prop"]))
+    trail, x = [], None
+    for _ in range(sweeps):
+        new = mono_max([v for v in (x, writes(x)) if v is not None])
+        if new == x:
+            return None, x
+        trail = trail[-3:] + [streams(new)]
+        certified = solve._certified(trail, sweep)
+        if certified is not None:
+            return certified[3]["s"]["prop"], new
+        x = new
+    raise AssertionError("the sweeps did not settle")
+
+
+def test_a_limit_is_certified_only_where_the_writes_reach_it():
+    """Writes 1 + x/2 (from x = 0): iterates 1, 3/2, 7/4, 15/8 certify their limit 2. Capped at 8/5 (1, 3/2, 8/5)
+    or at 31/16 (geometric for four iterates, so a limit 2 is extrapolated, but the writes at 2 are 31/16, below it),
+    the cap is no geometric limit: the plain sweeps settle there."""
+    def writes(cap=None):
+        def step(x):
+            out = n(width=1) + (n() if x is None else x) / 2
+            return out if cap is None else out.min(cap)
+        return step
+
+    assert _sweeps(writes()) == (n(width=2), n(width="15/8"))
+    for cap in (n(width="8/5"), n(width="31/16")):
+        assert _sweeps(writes(cap)) == (None, cap)
+    capped = [{"s": {"prop": n(width=w)}} for w in (1, "3/2", "7/4", "15/8")]
+    assert solve._extrapolated(capped) == {"s": {"prop": n(width=2)}}
+
+
+def test_pieces_changing_order_give_no_limit():
+    """max(A, B), A = L^a n^-1 halving its depth exponent's gap to a limit, B = L^b E^-1 fixed: when a passes b the two
+    swap positions in the normal form, so position-matched iterates are not geometric; when a passes b only at the
+    limit, its pieces would leave their order there."""
+    def trail(a_exps, b):
+        return [{"s": {"prop": mono_max([n(depth=a, width=-1), n(depth=b, experts=-1)])}} for a in a_exps]
+
+    assert solve._extrapolated(trail(["-1/4", "-5/8", "-13/16", "-29/32"], "-3/4")) is None
+    approaching = ["-1/8", "-5/16", "-13/32", "-29/64"]
+    assert solve._extrapolated(trail(approaching, "-15/32")) is None
+    assert solve._extrapolated(trail(approaching, "-1/64")) == {
+        "s": {"prop": mono_max([n(depth="-1/2", width=-1), n(depth="-1/64", experts=-1)])}}
