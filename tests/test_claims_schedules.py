@@ -9,7 +9,7 @@ import pytest
 
 from tensor_engine import Mono, sde
 from tensor_engine.calculus import Elementwise, Identity, MemoryClass, TransformRuleData
-from tensor_engine.claims import (SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
+from tensor_engine.claims import (SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
                                   SDE_FIXED_MATCHING,
                                   SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                                   SDE_MOMENT_CANDIDATE, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
@@ -74,7 +74,8 @@ FIXED_CLAIM_COORDINATES = [
                         ("SDE_FIXED_MEAN_RESPONSE", SDE_FIXED_MEAN_RESPONSE),
                         ("SDE_FIXED_INTEGRATED_COVARIANCE", SDE_FIXED_INTEGRATED_COVARIANCE),
                         ("SDE_FIXED_MATCHING", SDE_FIXED_MATCHING),
-                        ("SDE_HORIZON_RESPONSE", SDE_HORIZON_RESPONSE))
+                        ("SDE_HORIZON_RESPONSE", SDE_HORIZON_RESPONSE),
+                        ("SDE_DECAY_DISPLACEMENT", SDE_DECAY_DISPLACEMENT))
     for coordinate, _ in claim.terms[0]
 ]
 
@@ -114,8 +115,10 @@ def _expected_fixed(claims, source):
         unknown = sde.Undetermined(sde.NO_JOINT_DRIFT_DIFFUSION_SCALING)
         return (unknown, unknown, unknown, unknown, Mono(), Mono(), response_source)
     lr = claims["SDE_HORIZON_RESPONSE"].exponent(horizon=B - D, response=m, displacement=DISPLACEMENT)[0]
-    decay = B - D - lr
-    decoupled = B - D
+    # a zero init: the weight's trained scale is the displacement
+    decoupled = claims["SDE_DECAY_DISPLACEMENT"].exponent(horizon=B - D, displacement=DISPLACEMENT,
+                                                          trained=DISPLACEMENT)[0]
+    decay = decoupled - lr
     return (lr, eps, decay, decoupled, Mono(), Mono(), response_source)
 
 
@@ -135,7 +138,7 @@ def test_fixed_schedule_claim_coordinates_are_composed_independently(monkeypatch
     patch_claim(monkeypatch, sde, name, mutated)
     claims = {claim_name: getattr(sde, claim_name)
               for claim_name, _, _ in FIXED_CLAIM_COORDINATES}
-    _assert_fixed_outputs(schedule(_fixed_data(), scale), _expected_fixed(claims, source))
+    _assert_fixed_outputs(schedule(_fixed_data(), scale, zero_init=True), _expected_fixed(claims, source))
 
 
 @pytest.mark.parametrize("p_b", [0, 1])

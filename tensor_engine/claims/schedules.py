@@ -132,23 +132,44 @@ SDE_FIXED_MATCHING = Claim(
 SDE_HORIZON_RESPONSE = Claim(
     name="sde_horizon_response",
     used_by="sde.schedule (eta exponent = h - response + displacement)",
-    statement=("The learning rate cancels the transform-response scale while retaining the per-step horizon h and the "
-               "displacement Delta the run travels, hence lr = horizon - response + displacement (drift lr K m ~ Delta "
-               "and diffusion lr^2 K Gamma ~ Delta^2 both shift lr by Delta, so 2 m - Gamma = h is unchanged). The "
-               "exact identity is the AdamW change of variables in units of Delta: with theta = Delta Theta, "
-               "eta = c h Delta b/a, eps = e b, lambda = l a/(b Delta), M = m/a and V = v/b^2, its executed "
-               "decoupled-decay step on Theta is -c h rho [(M/gamma1)/(sqrt(V/gamma2)+e) + l Theta]."),
+    statement=("The learning rate matches the run's drift and diffusion to the displacement Delta it travels: over "
+               "K = (B/D)^-1 steps (exponent -h) a step of lr times the response, mean exponent m and integrated "
+               "covariance Gamma, drifts lr K m ~ Delta and diffuses lr^2 K Gamma ~ Delta^2. In exponents both hold "
+               "iff lr = h - m + Delta and 2 m - Gamma = h: Delta moves lr only, never the family condition. The "
+               "response cancels exactly by the AdamW change of variables: with eta = c h b/a, eps = e b, "
+               "lambda = l a/b, M = m/a and V = v/b^2, its executed decoupled-decay step is "
+               "-c h rho [(M/gamma1)/(sqrt(V/gamma2)+e) + l theta]."),
     terms=((("horizon", F(1)), ("response", F(-1)), ("displacement", F(1))),),
     lean_identity="""
-∀ (a b c h dl e l rho M V gamma1 gamma2 theta : ℝ),
-  0 < a → 0 < b → 0 < dl → 0 < gamma1 → 0 < gamma2 → 0 ≤ V →
-  -(c * h * dl * b / a) * rho *
-      (((a * M / gamma1) / (Real.sqrt (b ^ 2 * V / gamma2) + e * b)) + (l * a / (b * dl)) * (dl * theta)) / dl =
-    -c * h * rho * (((M / gamma1) / (Real.sqrt (V / gamma2) + e)) + l * theta)
+(∀ (a b c h e l rho M V gamma1 gamma2 theta : ℝ),
+  0 < a → 0 < b → 0 < gamma1 → 0 < gamma2 → 0 ≤ V →
+  -(c * h * b / a) * rho *
+      (((a * M / gamma1) / (Real.sqrt (b ^ 2 * V / gamma2) + e * b)) + (l * a / b) * theta) =
+    -c * h * rho * (((M / gamma1) / (Real.sqrt (V / gamma2) + e)) + l * theta)) ∧
+∀ (lr K m Gamma dl : ℝ),
+  (lr + K + m = dl ∧ 2 * lr + K + Gamma = 2 * dl) ↔
+    (lr = {c0_horizon} * (-K) + {c0_response} * m + {c0_displacement} * dl ∧ 2 * m - Gamma = -K)
 """,
     lean_scaling="""
 ∀ (N h r dl : ℝ), 0 < N →
   N ^ h * N ^ dl / N ^ r = N ^ ({c0_horizon} * h + {c0_response} * r + {c0_displacement} * dl)
+""",
+)
+
+SDE_DECAY_DISPLACEMENT = Claim(
+    name="sde_decay_displacement",
+    used_by="sde.schedule (lr * wd exponent = h + displacement - trained: decay moves the weight by Delta)",
+    statement=("Decay the size of the update along batch and duration: decoupled decay lr wd moves a weight of trained "
+               "scale s by s K lr wd over the run's K = (B/D)^-1 steps (exponent -h), which must be the displacement "
+               "Delta the update travels. In exponents s + K + d = Delta iff d = h + Delta - s; s is the larger of the "
+               "init's scale (none along batch and duration) and Delta, so d = h for Delta = 1 or a zero init."),
+    terms=((("horizon", F(1)), ("displacement", F(1)), ("trained", F(-1))),),
+    lean_identity="""
+∀ (d K s dl : ℝ), s + K + d = dl ↔ d = {c0_horizon} * (-K) + {c0_displacement} * dl + {c0_trained} * s
+""",
+    lean_scaling="""
+∀ (N h dl s : ℝ), 0 < N →
+  N ^ h * N ^ dl / N ^ s = N ^ ({c0_horizon} * h + {c0_displacement} * dl + {c0_trained} * s)
 """,
 )
 
@@ -458,7 +479,8 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
 CLAIMS: tuple[Claim, ...] = (
     SDE_STEPS, SDE_GRADIENT_NOISE, SDE_MOMENT_CANDIDATE, SDE_TRANSFORM_RESPONSE,
     SDE_FIXED_MEAN_RESPONSE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
-    SDE_HORIZON_RESPONSE, SDE_FILTERED_NOISE, SDE_STEP_RMS, SDE_STEP_DIFFUSION, SDE_FILTER_PARTIAL_SUM, SDE_BETA_CLOCK,
+    SDE_HORIZON_RESPONSE, SDE_DECAY_DISPLACEMENT, SDE_FILTERED_NOISE, SDE_STEP_RMS, SDE_STEP_DIFFUSION,
+    SDE_FILTER_PARTIAL_SUM, SDE_BETA_CLOCK,
     GRADIENT_NOISE_SCALE,
     WEIGHT_DECAY_EQUILIBRIUM,
 )
