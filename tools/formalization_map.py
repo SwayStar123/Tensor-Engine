@@ -319,6 +319,9 @@ ASSUMPTION_DISPOSITIONS = {
                                       "fluctuations, an init fluctuation recorded for a zero-limit sum, or carried "
                                       "through a reduction, is an RMS estimate reading the summed coordinates as "
                                       "independent and centred (sqrt(n)), not derived from their covariance"),
+    "unsettled built shares": ("comparison note, not a derivation rule — `onset.orders` under another reading re-derives "
+                               "the built shares; where they do not settle it reads the whole change as built and "
+                               "says so on the reference's row (`tp.compare._nondegeneracy`)"),
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
     "non-lazy tensors": ("solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: "
                          "`desiderata.DesiderataReport.unmet`)"),
@@ -556,7 +559,8 @@ ASSUMPTION_DISPOSITIONS = {
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
-    "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates"})
+    "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
+    "unsettled built shares"})
 
 RESEARCH_AREA_REASONS = {
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
