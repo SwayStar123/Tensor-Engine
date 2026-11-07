@@ -10,6 +10,7 @@ import pytest
 
 from tensor_engine import Assumptions, Graph, Mono, Propagation
 from tensor_engine import solve
+from tensor_engine.claims.core import regimes_active
 from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, leading, mono_max, mono_min,
                                    same_on_axes, swept, witness)
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -90,13 +91,14 @@ def _tried(monkeypatch) -> list:
 
 
 def _sweeps(monkeypatch) -> list:
-    """The streams each `_pass` returns."""
+    """The streams each sweep's `_pass` returns (not the regimes' reading pass at the fixed point, `_change_regimes`)."""
     states = []
     sweep = solve._pass
 
     def recorded(*args, **kwargs):
         result = sweep(*args, **kwargs)
-        states.append(result[3])
+        if not regimes_active():
+            states.append(result[3])
         return result
     monkeypatch.setattr(solve, "_pass", recorded)
     return states

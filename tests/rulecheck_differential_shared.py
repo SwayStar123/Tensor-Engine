@@ -62,6 +62,7 @@ import pytest
 
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo, rules,
                            solve)
+from tensor_engine.claims.core import regimes_active
 from tensor_engine.exponents import Envelope, exact_key, sweeping
 from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
@@ -995,13 +996,13 @@ def _pinned(args):
 def _propagate_calls(args) -> list:
     """Every call of `solve._propagate` in the evaluation ``args``: (scales, ctx, streams in, its output), but those of
     a proof's swept step (`solve._constant_growth`): a proved early stop then shows as fewer iterations than the Lean
-    model's capped run."""
+    model's capped run; and the regimes' reading pass at the fixed point (`solve._change_regimes`), not a sweep."""
     captured = []
     real = solve._propagate
 
     def spy(g, scales, ctx, streams, *rest):
         out = real(g, scales, ctx, streams, *rest)
-        if not sweeping():
+        if not sweeping() and not regimes_active():
             captured.append((scales, ctx, dict(streams), out))
         return out
 
