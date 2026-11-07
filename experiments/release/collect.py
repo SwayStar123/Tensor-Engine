@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict
 import json
 import math
 from pathlib import Path
@@ -10,6 +11,7 @@ import shutil
 import tarfile
 
 from . import analyze
+from experiments import verdicts
 from . import sweep
 from .arms import TUNED_ROLES
 from .coord import ARMS, QUANTITIES, UNSOUND_REPORTED, on_gpu
@@ -229,6 +231,66 @@ def _parity(parity_rows, reference):
     return ("PASS" if analyze.measured_loss(parity_rows[0], "test_loss") < reference["test_loss"] else "FAIL"), ""
 
 
+def _combine(statuses, bad):
+    """One gate from its per-architecture statuses: FAIL beats MISSING beats ``bad`` beats PASS."""
+    for status in ("FAIL", "MISSING", bad):
+        if status in statuses:
+            return status
+    return "PASS"
+
+
+def _target_gates(runs):
+    """Gates 2.3 and 2.4 as ((status, detail), (status, detail)): the paired tests at each architecture's Δ and seed
+    count n, on seeds 2..n + 1. An architecture whose P data leave Δ or n undetermined, or a target arm with two runs of one
+    seed, fails both; one still missing P runs for them, or a compared arm's seeds, is missing."""
+    try:
+        targets = {arch: analyze.target_losses(runs, arch) for arch in ("llama", "deepseek")}
+    except ValueError as error:
+        return ("FAIL", f"; {error}"), ("FAIL", f"; {error}")
+    sp_diverged = any(    # every seed-1 point of tuned SP's target grid reported, all diverged: no baseline (FAIL, not a vacuous pass)
+        not targets[arch]["tuned sp"]
+        and len({
+            row["log2_lr"] for row in runs
+            if row.get("stage") == "T" and row["arch"] == arch and row["seed"] == 1
+            and analyze.target_arm(row) == "tuned sp" and row.get("diverged") is not None
+        }) == sweep.TARGET_SP_POINTS
+        for arch in targets
+    )
+    transfer, beta = [], []
+    details = {"transfer": [], "beta": []}
+    for arch, arms in targets.items():
+        try:
+            design = analyze.arch_design(runs, arch)
+            delta, count = design["delta"], design["seeds"]
+        except analyze.Pending as error:
+            transfer.append("MISSING")
+            beta.append("MISSING")
+            for notes in details.values():
+                notes.append(str(error))
+            continue
+        except ValueError as error:
+            transfer.append("FAIL")
+            beta.append("FAIL")
+            for notes in details.values():
+                notes.append(str(error))
+            continue
+        engine, sp, control = (analyze.compared_seeds(arms[label], count) for label in ("engine", "tuned sp", "beta control"))
+        for gate, statuses, reference, name, failure in (
+            ("transfer", transfer, sp, "tuned SP", "FAIL"), ("beta", beta, control, "β control", "FLAG")
+        ):
+            if engine is None or reference is None:
+                statuses.append("MISSING")
+                details[gate].append(f"{arch} Engine vs {name}, seeds 2..{count + 1}: missing")
+                continue
+            statuses.append("PASS" if verdicts.non_inferior(engine, reference, delta) else failure)
+            details[gate].append(f"{arch} Engine vs {name}, seeds 2..{count + 1}: {analyze.paired_report(engine, reference, delta)}")
+    notes = {gate: "".join(f"; {note}" for note in items) for gate, items in details.items()}
+    return (
+        ("FAIL" if sp_diverged else _combine(transfer, "FAIL"), notes["transfer"]),
+        (_combine(beta, "FLAG"), notes["beta"]),
+    )
+
+
 def _stage2(runs, root):
     duplicate = len(runs) != len(
         {
@@ -268,6 +330,10 @@ def _stage2(runs, root):
             row.get("duration_factor", 1.0),
         )
         curves.setdefault(key, []).append(row)
+    try:
+        compared = range(2, analyze.arch_seed_count(runs, "deepseek") + 2)
+    except ValueError:    # no seed count yet (Pending or undetermined): DeepSeek's one-lr curves cannot be complete
+        compared = ()
     optima = {}
     stable = True
     complete = True
@@ -283,9 +349,12 @@ def _stage2(runs, root):
             by_lr.setdefault(coordinate(row), []).append(analyze.measured_loss(row))
         xs = sorted(by_lr)
         stage, source = key[0], key[10]
-        seeds = {seed: {coordinate(row) for row in values if row["seed"] == seed} for seed in (1, 2, 3)}
-        if stage == "X" and source in ("own", "llama-zero"):    # one lr, three seeds
-            complete &= all(seeds[seed] == set(xs) for seed in (1, 2, 3))
+        seeds = defaultdict(set)
+        for row in values:
+            seeds[row["seed"]].add(coordinate(row))
+        if stage == "X" and source in ("own", "llama-zero"):    # one lr, at Llama's three seeds or DeepSeek's compared seeds
+            needed = sweep.PROTOCOL["seeds"] if key[1] == "llama" else compared
+            complete &= bool(needed) and all(seeds[seed] == set(xs) for seed in needed)
             continue
         if len(xs) < 3:
             continue
@@ -319,7 +388,7 @@ def _stage2(runs, root):
         interior = analyze.interior_minimum(ys) is not None    # also required of the seed-averaged curve
         stable &= interior
         if key[0] == "W" and interior:    # located by the seed-averaged parabola
-            optima[(key[1], key[2], key[3])] = analyze.parabola_optimum(xs, ys)
+            optima[(key[1], key[2], key[3])] = analyze.parabola_fit(xs, ys)
     gate21 = "MISSING"
     if all(
         (arch, arm, width) in optima
@@ -329,13 +398,10 @@ def _stage2(runs, root):
     ):
         passed = True
         for arch in ("llama", "deepseek"):
-            engine = [
-                optima[(arch, "engine", width)] for width in sweep.PROTOCOL["widths"]
-            ]
-            sp = [optima[(arch, "sp", width)] for width in sweep.PROTOCOL["widths"]]
-            passed &= max(engine) - min(engine) <= 0.75
-            passed &= abs(analyze.drift_slope(sweep.PROTOCOL["widths"], engine)) <= 0.25
-            passed &= analyze.drift_slope(sweep.PROTOCOL["widths"], sp) < 0
+            fits = {arm: [optima[(arch, arm, width)] for width in sweep.PROTOCOL["widths"]] for arm in ("engine", "sp")}
+            axis = [math.log2(width) for width in sweep.PROTOCOL["widths"]]
+            passed &= verdicts.drift_fixed(axis, *zip(*fits["engine"]), analyze.drift_tolerance(arch))
+            passed &= verdicts.drift_negative(axis, *zip(*fits["sp"]))
         gate21 = (
             "FAIL"
             if duplicate
@@ -343,29 +409,7 @@ def _stage2(runs, root):
                 "PASS" if passed and width_complete else "MISSING" if not width_complete else "FAIL"
             )
         )
-    targets = {arch: analyze.target_losses(runs, arch) for arch in ("llama", "deepseek")}
-    transfer = "MISSING"
-    sp_diverged = any(    # every seed-1 point of tuned SP's target grid reported, all diverged: no baseline (FAIL, not a vacuous pass)
-        not targets[arch]["tuned sp"]
-        and len({
-            row["log2_lr"] for row in runs
-            if row.get("stage") == "T" and row["arch"] == arch and row["seed"] == 1
-            and analyze.target_arm(row) == "tuned sp" and row.get("diverged") is not None
-        }) == sweep.TARGET_SP_POINTS
-        for arch in targets
-    )
-    if sp_diverged:
-        transfer = "FAIL"
-    elif all(len(arms["engine"]) == len(arms["tuned sp"]) == 3 for arms in targets.values()):
-        passed = all(analyze.within_seed_noise(arms["engine"], arms["tuned sp"], one_sided=True) for arms in targets.values())
-        transfer = "PASS" if passed else "FAIL"
-    beta, beta_detail = "MISSING", ""
-    if all(len(arms["engine"]) == 3 and arms["beta control"] for arms in targets.values()):
-        gaps = {arch: analyze.beta_control_gap(arms["engine"], arms["beta control"]) for arch, arms in targets.items()}
-        beta = "FLAG" if any(flagged for _, _, flagged in gaps.values()) else "PASS"
-        beta_detail = ": " + "; ".join(
-            f"{arch} control - engine {gap:+.4g} (engine range {spread:.4g})" for arch, (gap, spread, _) in gaps.items()
-        )
+    (transfer, transfer_detail), (beta, beta_detail) = _target_gates(runs)
     parity_rows = [row for row in runs if row.get("stage") == "parity"]
     reference = root / "gpt2_reference.json"
     parity, parity_detail = "MISSING", ""
@@ -414,14 +458,21 @@ def _stage2(runs, root):
     return [
         (
             "2.1 engine optimum fixed",
-            "range <= 0.75; |slope| <= 0.25; SP slope < 0",
+            "Engine's optimum slope within ±τ per doubling (TOST, nominal 0.05, measured ≤ 0.064: an approximation), "
+            "SP's below 0 (one-sided 0.05; weighted fit)",
             gate21,
         ),
         ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),
-        ("2.3 transfer", "Engine within larger three-seed range", transfer),
+        (
+            "2.3 transfer",
+            "Engine not worse than tuned SP by Δ (paired one-sided t, seeds 2..n + 1; level 0.05 given Δ, ≤ 0.10 with Δ's bound); Δ and n per architecture from P"
+            + transfer_detail,
+            transfer,
+        ),
         (
             "2.4 beta control",
-            "control better than the engine by more than its seed range is flagged to the user before MEDIUM" + beta_detail,
+            "the β control better than the Engine (Engine not non-inferior to it by Δ) is flagged to the user before MEDIUM"
+            + beta_detail,
             beta,
         ),
         ("2.5 stability", "finite neighbour seeds and interior minima", stability),
