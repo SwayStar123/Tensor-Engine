@@ -11,9 +11,9 @@ from contextvars import ContextVar
 from dataclasses import dataclass, fields, is_dataclass
 from fractions import Fraction
 
-from .claims.core import (claim_reads, claim_terms_used, claims_used, log_claim_reads, reads_active, regimes_active,
+from .claims.core import (attribution, claim_reads, claims_used, log_claim_reads, reads_active, regimes_active,
                           shifting)
-from .exponents import Envelope, Mono, exact_key
+from .exponents import Envelope, Mono, exact_key, maxes_hooked
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS
 
@@ -130,9 +130,8 @@ def _frozen(terms: dict) -> tuple:
 
 
 def _pooled_logs(logs: "Logs") -> "Logs":
-    """``logs``, shared between equal ones (claims by identity, the terms read by exact value)."""
+    """``logs``, shared between equal ones (claims by identity, the readings' inputs by exact value)."""
     key = (tuple(map(id, logs.claims)),
-           tuple((name, tuple((index, exact_key(out)) for index, out in read)) for name, read in logs.claim_terms),
            None if logs.reads is None else tuple((id(claim), tuple((name, exact_key(v)) for name, v in inputs))
                                                   for claim, inputs in logs.reads),
            logs.branches)
@@ -205,7 +204,6 @@ class _View:
 class Logs:
     """The claim reads and rule branches a computation logged (`recorded`), replayed where it is skipped."""
     claims: tuple
-    claim_terms: tuple
     reads: tuple | None     # the readings with their inputs, kept only inside a `claim_reads` block
     branches: frozenset
 
@@ -216,24 +214,23 @@ class Logs:
     def replay(self) -> None:
         if not self.replayable():
             raise RuntimeError("replaying a computation recorded outside `claim_reads` inside one would drop its readings")
-        log_claim_reads(self.claims, self.claim_terms, self.reads)
+        log_claim_reads(self.claims, self.reads)
         semantics.record_taken(self.branches)
 
 
 def recorded(compute):
     """``compute()`` and its `Logs`; its claim reads also reach the enclosing logs (its branches reach every
     recording)."""
-    claims, claim_terms, reads = [], [], None
+    claims, reads = [], None
     try:
         with ExitStack() as stack:
             claims = stack.enter_context(claims_used())
-            claim_terms = stack.enter_context(claim_terms_used())
             reads = stack.enter_context(claim_reads()) if reads_active() else None
             branches = stack.enter_context(semantics.record_branches())
             result = compute()
     finally:
-        log_claim_reads(claims, claim_terms, reads)
-    return result, Logs(tuple(claims), tuple(claim_terms), None if reads is None else tuple(reads),
+        log_claim_reads(claims, reads)
+    return result, Logs(tuple(claims), None if reads is None else tuple(reads),
                         frozenset(branches))
 
 
@@ -246,11 +243,17 @@ def _restart_at(bound: int, memo: dict, *pools: dict) -> None:
             pool.clear()
 
 
+def _live() -> bool:
+    """Whether a call must run, not replay: a replay would skip the regimes read, the shift of the readings, or an
+    attribution's tags and reported maxes (`claims.attainment.Symbolic`)."""
+    return regimes_active() or shifting() or attribution() is not None or maxes_hooked()
+
+
 def once(key: tuple, kept, compute):
     """``compute()`` once per ``key`` within the scope (outside one: every time), its `Logs` replayed where it is
     skipped; ``kept``: the objects whose ids ``key`` holds, kept alive with the entry. May read the graph and claims."""
     memo = _ONCE.get()
-    if memo is None or regimes_active() or shifting():    # (a replay would skip the regimes or shift the call reads)
+    if memo is None or _live():
         return compute()
     _restart_at(MAX_ONCE, memo)
     if key in memo and memo[key][1].replayable():
@@ -317,7 +320,7 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
     """``compute(op, xs, change, live, frozen, ctx)`` (`solve._delta_terms` on an evaluation context), replayed with
     its effects (issues, claim reads, rule branches taken, the context's channel and emitted terms) where recorded."""
     memo = _MEMO.get()
-    if memo is None or regimes_active() or shifting():    # (a replay would skip the regimes, `regimes_read`, or shift)
+    if memo is None or _live():
         return compute(op, xs, change, live, frozen, ctx)
     # the rule's arguments; what else it reads of ``ctx`` is checked per entry (`_Entry.holds`)
     held = token(ctx.assumptions)
@@ -332,7 +335,7 @@ def forward_terms(compute, op, xs: list, p, ctx) -> list:
     """``compute(op, xs, p, ctx)`` (`rules.forward` on an evaluation context), replayed with its effects where recorded
     (it reads the context's channel and leaves it as it found it)."""
     memo = _MEMO.get()
-    if memo is None or regimes_active() or shifting():    # (a replay would skip the regimes or shift the rule reads)
+    if memo is None or _live():
         return compute(op, xs, p, ctx)
     held = token(ctx.assumptions)
     key = ("forward", op, id(held), ctx.channel, ctx.deviation_axis, exact_key(xs), param_key(p))

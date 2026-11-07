@@ -7,6 +7,8 @@ writes one config per run and one task line per GPU slot, and never runs anythin
     stage next   --out O --data D --python P           # the next round: configs, a task file, a pending record
     stage commit --out O --job J                       # the submitted round enters the log
     stage reset  --out O                               # after a stop and a fix: attempts count from here
+
+The transfer phase waits for `O/ACCEPT_SEEDS` to hold the power rule's seed count n (PROTOCOL.md, "Verdicts and seeds").
 """
 from __future__ import annotations
 
@@ -166,6 +168,17 @@ def submit_round(p: ht.Protocol, out, data, points: list[ht.Point], phase: str, 
     return plan
 
 
+def unaccepted(out: Path, d: dict, points: list[ht.Point], seconds: Callable[[ht.Point], float]) -> str | None:
+    """The stop reason while `out/ACCEPT_SEEDS` does not hold the power rule's n, else None: n sets every claim
+    point's seeds and the transfer phase's cost, which can be large."""
+    path = out / "ACCEPT_SEEDS"
+    if path.exists() and path.read_text().split() == [str(d["seeds"])]:
+        return None
+    return (f"transfer: the power rule's seed count n = {d['seeds']} (Δ {d['delta']:.4g}, paired spread "
+            f"{d['spread']:.4g}) sets {len(points)} runs, about {sum(map(seconds, points)) / 3600:.0f} GPU-hours: "
+            f"accept with printf '{d['seeds']}\\n' > {shlex.quote(str(path))}, then stage.sh --reset")
+
+
 def next_round(out, data, python: str, max_nodes: int, dry_run: bool = False) -> dict:
     out = Path(out)
     p = hf.read_protocol(out, ht.Protocol)
@@ -173,14 +186,19 @@ def next_round(out, data, python: str, max_nodes: int, dry_run: bool = False) ->
     runs = ht.load_runs(out, p)
     ht.check_trees(runs, ht.tree_hash())
     phase, points = wanted(runs, p, ht.read_budget(out))
+    d = ht.design(runs, p)
     if phase == "done":
-        return {"state": "done", "reason": "every registered sweep and transfer run is complete: analyze"}
+        untested = f"; the paired claims are untested: {d['why']}" if d["why"] else ""
+        return {"state": "done", "reason": f"every registered sweep and transfer run is complete: analyze{untested}"}
+    scale = json.loads((out / "timing.json").read_text())["time_scale"]
+    seconds = lambda pt: scale * budget.run_seconds(p, pt.cond)  # noqa: E731
+    if phase == "transfer" and p.sequential and (stop := unaccepted(out, d, points, seconds)):
+        return {"state": "failed", "reason": stop}
     counts = attempts(out)
     stuck = [name for pt in points if counts.get(name := ht.run_path(out, pt).stem, 0) >= MAX_ATTEMPTS]
     if stuck:
         return {"state": "failed",
                 "reason": f"scheduled {MAX_ATTEMPTS} times without a run file (see the logs): {stuck}"}
-    scale = json.loads((out / "timing.json").read_text())["time_scale"]
     return submit_round(p, out, data, points, phase, python, max_nodes, scale, dry_run)
 
 

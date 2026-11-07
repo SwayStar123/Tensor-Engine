@@ -1,6 +1,8 @@
 /- The part of `Proofs/RuleCheck/LinkBundles.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.OpsReal.Elementwise
+import TensorEngine.OpsReal.GeluTanh
 import TensorEngine.Proofs.RuleCheck.ConcreteDeepBasic
 import TensorEngine.Proofs.RuleCheck.Link5Basic
 import TensorEngine.Proofs.RuleCheck.Link7
@@ -23,8 +25,12 @@ theorem CQ_nonneg_all {n : ℝ → ℕ} (X : ∀ N, Ω N → Fin (n N) → ℝ) 
     Nonneg (CQ Ω n X D).1 ∧ ∀ c, Nonneg (chq (CQ Ω n X D) c) :=
   ⟨EQ_nonneg n X, CQ_nonneg n X D⟩
 
-theorem actFn_zero (f : String) (hf : f = "relu" ∨ f = "tanh" ∨ f = "silu" ∨ f = "gelu") : actFn f 0 = 0 := by
-  rcases hf with rfl | rfl | rfl | rfl <;> unfold actFn <;> simp [Ops.relu, Ops.tanhAct, Ops.silu, Ops.gelu_real]
+/-- The activations claims.ACT_LIPSCHITZ covers that vanish at zero. -/
+theorem actFn_zero (f : String)
+    (hf : f = "relu" ∨ f = "tanh" ∨ f = "silu" ∨ f = "gelu" ∨ f = "identity" ∨ f = "relu6" ∨ f = "hardswish" ∨
+      f = "gelu_tanh" ∨ f = "sin") : actFn f 0 = 0 := by
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> unfold actFn <;>
+    simp [Ops.relu, Ops.tanhAct, Ops.silu, Ops.gelu_real, Ops.geluTanh_real]
 
 /-- The stream's change, as `solve._propagate` routes it: the input's prop change through the init maps (prop), its
     prop_grown, shared and local changes through the grown maps (prop_grown); none in shared and local. -/

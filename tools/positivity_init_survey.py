@@ -42,7 +42,7 @@ def blocker(row, table):
         return None
     if status != "upper_only":
         raise ValueError(f"init witness row has status {status}: {row}")
-    claims = tuple((ref.claim, ref.term) for ref in row.cited)
+    claims = tuple((key.source, key.index) for key in row.cited)
     return row.op_kind, claims, tuple(basis)
 
 

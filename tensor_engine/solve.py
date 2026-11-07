@@ -70,8 +70,8 @@ from .crossover import Crossover, Rise
 from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
-from .claims.core import claim_reads, claim_terms_used, claims_used, shifted
-from .claims.attainment import InitStructure, attains_table, forward_upper_only
+from .claims.core import claim_reads, claims_used, shifted
+from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, forward_attained, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
                           STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, Propagation,
                           Stated, Structure, attained_divisors, one_sided_gradient_coefficients,
@@ -440,6 +440,7 @@ class _Channels:
     their copies' symmetric point (`copies`)."""
     channel = Channel.SHARED
     deviation_axis = None          # the copy axis a `Channel.DEVIATION` call propagates along
+    requirements_only = False      # a rule call whose terms are discarded (`_forward_with_trained_stream`)
     checking = True                # whether rules' requirements are imposed (`_forward_with_trained_stream`)
     emitted: dict[str, list]
     deviations: dict
@@ -542,18 +543,24 @@ class _LPContext(_Channels):
         """``expr`` with every forward scale it reads negatively at its exact affine form or, where it has none, its
         variable (held at one of its terms; without ``hold``, the previous solve's), and every trained scale at the
         previous solve's forward scale."""
+        exact, held, known = self.read_values(expr, hold)
+        self.held.update(dict.fromkeys(held))
+        self.used_known = self.used_known or bool(known)
+        self.known_reads.update(dict.fromkeys(known))
+        self.divided |= {v.owner for v, c in expr.coeffs if c < 0 and _bound(v) and v.kind == "F"}
+        return _substitute(expr, {**exact, **known})
+
+    def read_values(self, expr: Affine, hold: bool = True) -> tuple[dict, list, dict]:
+        """`_known_reads`' values of ``expr``'s negative reads, without its effects: (exact affine forms, the held
+        variables, the previous solve's scales)."""
         negative = [v for v, c in expr.coeffs if c < 0 and _bound(v)]
         wrong = [v for v in negative if v.kind not in ("F", "T")]
         if wrong:
             raise DerivationError(f"a rule reads the change {wrong[0]} negatively; the LP has no lower bound for it")
         exact = {v: self.divisors[v.owner] for v in negative if v.kind == "F" and v.owner in self.divisors}
         held = [v for v in negative if v.kind == "F" and v not in exact] if hold else []
-        self.held.update(dict.fromkeys(held))
         known = {v: self.known.get(v.owner, ONE) for v in negative if v not in exact and v not in held}
-        self.used_known = self.used_known or bool(known)
-        self.known_reads.update(dict.fromkeys(known))
-        self.divided |= {v.owner for v in negative if v.kind == "F"}
-        return _substitute(expr, {**exact, **known})
+        return exact, held, known
 
     def saturate(self, op: Op, x, cap):
         """min(x, cap), which is not linear: x where every feasible point has x <= cap (their difference is a
@@ -631,6 +638,22 @@ def _substitute(expr: Affine, values: dict) -> Affine:
         if v in values:
             out = out + values[v] * c
     return out
+
+
+def _symbolic_forward(op: Op, concrete: ParamScales | None, a: Assumptions, ctx) -> tuple[list, dict]:
+    """The op's forward rule attributed (`attainment.Symbolic`, once per op, assumptions and parameter scales read),
+    and the values that put its terms over `_role_terms`' symbolic inputs."""
+    kinds = ("sigma", "mu", "grown")
+    read = None if concrete is None else tuple(getattr(concrete, kind) is not None for kind in kinds)
+    params = None if read is None else ParamScales(*(sym(k) if on else None for k, on in zip(kinds, read)))
+    same = rule_memo.token(a)
+    found = rule_memo.once(("symbolic forward", op, id(same), read), same,
+                           lambda: Symbolic().run(op, "forward", None, a, params, (True,) * len(op.inputs)))
+    values = {f"x{i}": Affine.var(Var("F", t.name)) for i, t in enumerate(op.inputs)}
+    values |= {k: Affine.var(Var(k, op.param.name)) for k, on in zip(kinds, read or ()) if on}
+    if any(SYM + "factor" in f.term.axes for f in found or ()):
+        values["factor"] = ctx.factor(op)
+    return found, values
 
 
 def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dict[str, Mono], count: int) -> list[Affine]:
@@ -920,7 +943,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     init_zero: dict[Tensor, bool] = {}
     change_terms_of: dict[Tensor, list] = {}     # a tensor's change terms in every channel, for nondegeneracy
     attained_terms_of: dict[Tensor, list] = {}   # the part of those that rests on attained claims and updates only
-    forward_metadata: dict[Tensor, tuple[Op, list[Affine], list, bool]] = {}
+    forward_metadata: dict[Tensor, tuple[Op, list[Affine], bool]] = {}
     partial: set[Tensor] = set()                 # tensors with change terms resting on an unattained claim or update
     weak_params, _ = unattained_gradients(graph, a, zero)
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
@@ -957,7 +980,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                            if read.divisor and read.input_index is not None)
         xs = [fwd[t] for t in op.inputs]
         ctx.operands, ctx.reads, ctx.parameter = op.inputs, [], name
-        with claims_used() as used, claim_terms_used() as term_reads:      # reset however the op's rules end
+        with claims_used() as used:      # reset however the op's rules end
             ctx.used_known = False
             read = _start_change(op, change, a, all(init_zero[t] for t in op.inputs[1:]))
             if read:
@@ -972,7 +995,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             # per op, not per term: any unattained claim the op reads marks all its terms unattained (conservative)
             claims_attained = not any(claim.unattained for claim in used)
             affine_terms = [term if isinstance(term, Affine) else Affine(term) for term in raw_forward_terms]
-            forward_metadata[out] = (op, affine_terms, list(term_reads), claims_attained)
+            forward_metadata[out] = (op, affine_terms, claims_attained)
             if (_unattained_inputs(graph, op, used) or any(t.name in ctx.bounded for t in op.inputs)):
                 ctx.bounded.add(out.name)
             init_zero[out] = primitives.of(op).forward_zero(
@@ -1145,9 +1168,9 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     positivity, structure = attains_table(), structure or _init_structure(graph, zero)
     forward_attainment = {}
     for out, roles in role_terms_of.items():
-        op, terms, term_reads, claims_attained = forward_metadata[out]
-        term_attained = [not forward_upper_only(op, term, role, term_reads, positivity, structure)
-                         for term, role in zip(terms, roles)]
+        op, terms, claims_attained = forward_metadata[out]
+        found, values = _symbolic_forward(op, live.get(op.param.name if op.param else None), a, ctx)
+        term_attained = [forward_attained(op, role, values, found, positivity, structure) for role in roles]
         forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
     pruning = _pruned(desiderata)
     binding = _binding_reads(ctx)
@@ -4911,8 +4934,12 @@ def _forward_with_trained_stream(op: Op, xs: list, trained, p: ParamScales | Non
     """An update op's forward terms at its inputs' init scales, its rule's requirements (the writes' depth bound) at
     the stream's ``trained`` read (`_start_change`). Only the init call's claim readings are kept (`claim_reads`): its
     terms are the value; the trained call imposes requirements only."""
-    with claim_reads():
-        rules.forward(op, [trained, *xs[1:]], p, ctx)
+    ctx.requirements_only = True
+    try:
+        with claim_reads():
+            rules.forward(op, [trained, *xs[1:]], p, ctx)
+    finally:
+        ctx.requirements_only = False
     checking, ctx.checking = ctx.checking, False
     try:
         return rules.forward(op, xs, p, ctx)

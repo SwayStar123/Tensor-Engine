@@ -19,6 +19,7 @@ from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
 from . import analyze
 from . import arms
+from experiments import verdicts
 
 GPUS_PER_NODE = 4    # JUPITER booster node
 MAX_NODES = 8    # 32 GPUs, the most any stage runs at once (the disk estimate and the compute table assume it)
@@ -117,10 +118,31 @@ def _calibration():
 
 
 TARGET_SP_POINTS = 5    # tuned SP's target grid; collect's gate 2.3 waits for every seed-1 point of it
+TARGET_TRANSFER_ARMS = ("sp", "mup")    # the arms that train once at the proxy's lr (seed 1)
+
+
+def kappa_seeds(look):
+    """The seeds the kappa-seeds phase runs for a look: its new seeds, bar those the seeds phase already ran."""
+    return [seed for seed in verdicts.new_seeds(look) if seed not in PROTOCOL["seeds"]]
+
+
+def target_runs(count):
+    """The T runs at ``count`` compared seeds (2..count + 1; phases target and target-seeds): tuned SP's grid and its
+    seeds at the best point, the Engine and its β control at every seed, one transfer per arm."""
+    return TARGET_SP_POINTS + 3 * count + len(TARGET_TRANSFER_ARMS)
 
 
 def half_grid(center: float, points: int) -> list[float]:
     return [center + 0.5 * (i - points // 2) for i in range(points)]
+
+
+def extension_lrs(stage, arch, arm, curve):
+    """The lrs of the one extension of a seed-1 ``curve``: two beyond the grid edge its grid-only best point sits on."""
+    grid = half_grid(PROTOCOL["centres"][arch][arm], PROTOCOL["grid_points"][stage])
+    optimum = analyze.best_lr([r for r in curve if r["log2_lr"] in grid])
+    if optimum == grid[0]:
+        return [grid[0] - 1, grid[0] - 0.5]
+    return [grid[-1] + 0.5, grid[-1] + 1] if optimum == grid[-1] else []
 
 
 def _shape(stage, arch, variant):
@@ -372,7 +394,7 @@ def target_sp_center(rows, arch, target_params):
             or analyze.interior_minimum(ys) is None
         ):
             raise ValueError(f"{arch} W curve at width {width} lacks a finite interior optimum")
-        lr = analyze.parabola_optimum(xs, ys)
+        lr = analyze.parabola_fit(xs, ys)[0]
         points.append((math.log2(values[0]["nonembedding_params"]), lr))
     if len(points) < 2:
         raise ValueError("target requires at least two W optima")
@@ -429,20 +451,51 @@ def proxy_lr(rows, arch, arm="engine", gauge="mup"):
 
 
 def qualifying_transfers(rows):
-    """Exploratory step 5: the best-point runs of (b) and (c), per gauge, whose 3-seed val mean
-    (val selects every constant) is within the larger 3-seed range of (a)'s (one-sided)."""
+    """Exploratory step 5: the best-point runs of (b) and (c), per gauge, that are not worse than (a) by DeepSeek's Δ
+    in val loss (val selects every constant), paired by seed at DeepSeek's seed count."""
+    if not any(row.get("stage") == "X" and row.get("arch") == "deepseek" for row in rows):
+        return []    # Δ and n are asked of P once exploratory runs exist
+    design = analyze.arch_design(rows, "deepseek")
+    delta, count = design["delta"], design["seeds"]
     qualifying = []
     for gauge in ("mup", "unit"):
         runs = [row for row in rows if row.get("stage") == "X" and row.get("arch") == "deepseek" and row.get("gauge") == gauge]
-        own = [analyze.measured_loss(row, "val_loss") for row in runs if row.get("transfer_source") == "own"]
-        if len(own) != 3:
+        own = analyze.compared_seeds(analyze.seed_losses([row for row in runs if row.get("transfer_source") == "own"]), count)
+        if own is None:
             continue
         for source in ("llama-zero", "llama-retuned"):
-            point = analyze.best_point([row for row in runs if row.get("transfer_source") == source])
-            losses = [analyze.measured_loss(row, "val_loss") for row in point]
-            if len(losses) == 3 and analyze.within_seed_noise(losses, own, one_sided=True):
+            point = analyze.transfer_point([row for row in runs if row.get("transfer_source") == source], source)
+            losses = analyze.compared_seeds(analyze.seed_losses(point), count)
+            if losses is not None and verdicts.non_inferior(losses, own, delta):
                 qualifying.append(point)
     return qualifying
+
+
+def compared_val_mean(point):
+    """A transfer point's mean val loss over seeds 2.. (seed 1 chose a retuned point)."""
+    losses = [analyze.measured_loss(row) for row in point if row["seed"] != 1]
+    return sum(losses) / len(losses)
+
+
+def seed_designs(variant, results):
+    """`analyze.arch_design` per architecture, from the variant's P runs (ValueError when one is undetermined)."""
+    rows = [row for row in _results(results) if in_variant(variant, row)]
+    return {arch: analyze.arch_design(rows, arch) for arch in ("llama", "deepseek")}
+
+
+def seed_counts(variant, results):
+    """The power rule's paired seed count per architecture."""
+    return {arch: design["seeds"] for arch, design in seed_designs(variant, results).items()}
+
+
+def run_gpu_hours(variant, stage, arch, width=None):
+    """One run's GPU-hours at the assumed MFU (the PROTOCOL's Compute arithmetic, no contingency): the stage's depth,
+    at ``width`` (default: the stage's first); `base_config` raises when the run does not fit the memory budget."""
+    (first, depth), *_ = _shape(stage, arch, variant)
+    width = width or first
+    config = base_config(variant, stage, arch, "engine", width, depth, 0.0, 1)
+    flops = _flops_per_token(arch, width, depth, config["seq"], config["vocab"], config["experts"]) * config["tokens"]
+    return flops / (PROTOCOL["peak_flops"] * _assumed_mfu(arch, width)) / 3600
 
 
 def generate(variant, stage, phase, results):
@@ -538,12 +591,7 @@ def generate(variant, stage, phase, results):
                 and r.get("seed") == 1
             ]
             if phase == "extend":    # decided by the grid alone: at most one extension, whatever it finds
-                grid = half_grid(PROTOCOL["centres"][key[0]][key[1]], PROTOCOL["grid_points"][stage])
-                optimum = analyze.best_lr([r for r in curve if r["log2_lr"] in grid])
-                chosen = (
-                    [grid[0] - 1, grid[0] - 0.5] if optimum == grid[0]
-                    else [grid[-1] + 0.5, grid[-1] + 1] if optimum == grid[-1] else []
-                )
+                chosen = extension_lrs(stage, key[0], key[1], curve)
             else:
                 optimum = analyze.best_lr(curve)
                 chosen = [optimum - 0.5, optimum, optimum + 0.5]
@@ -552,22 +600,30 @@ def generate(variant, stage, phase, results):
                     config = base_config(variant, stage, *key[:2], key[2], key[3], lr, seed)
                     config.update(tokens=key[4], duration_factor=key[5], reference=json.loads(key[6]))
                     configs.append(config)
+    elif phase == "kappa-seeds":    # P's Engine arm: the next look's seeds at the seed-1 anchor, while the walk is not done
+        for arch in ("llama", "deepseek"):
+            due = analyze.kappa_walk(rows, arch).due
+            lrs = [] if due is None else analyze.anchor(rows, arch, "engine")[0]
+            for lr in lrs:
+                for seed in kappa_seeds(due):
+                    configs.append(base_config(variant, "P", arch, "engine", *PROTOCOL["proxy"][arch], lr, seed))
     elif phase == "target":
         for arch in ("llama", "deepseek"):
+            count = analyze.arch_seed_count(rows, arch)
             w, d = _shape("T", arch, variant)[0]
             target = nonembedding_params(base_config(variant, "T", arch, "sp", w, d, 0.0, 1))
             center = target_sp_center(rows, arch, target)
             for lr in half_grid(center, TARGET_SP_POINTS):
                 configs.append(base_config(variant, "T", arch, "sp", w, d, lr, 1))
             engine_lr = proxy_lr(rows, arch)
-            for seed in (1, 2, 3):
+            for seed in range(2, count + 2):
                 configs.append(
                     base_config(variant, "T", arch, "engine", w, d, engine_lr, seed)
                 )
-            beta = base_config(variant, "T", arch, "engine", w, d, engine_lr, 1)
-            beta["engine_hold_betas"] = True
-            configs.append(beta)
-            for arm in ("sp", "mup"):
+                beta = base_config(variant, "T", arch, "engine", w, d, engine_lr, seed)
+                beta["engine_hold_betas"] = True
+                configs.append(beta)
+            for arm in TARGET_TRANSFER_ARMS:
                 transfer = base_config(
                     variant, "T", arch, arm, w, d, proxy_lr(rows, arch, arm), 1
                 )
@@ -587,7 +643,7 @@ def generate(variant, stage, phase, results):
             if optimum is None:
                 raise ValueError(f"missing {arch} target SP grid")
             w, d = _shape("T", arch, variant)[0]
-            for seed in (2, 3):
+            for seed in range(2, analyze.arch_seed_count(rows, arch) + 2):
                 configs.append(base_config(variant, "T", arch, "sp", w, d, optimum, seed))
     elif phase == "parity":
         c = base_config(variant, "parity", "llama", "sp", 768, 12, math.log2(6e-4), 1)
@@ -719,8 +775,9 @@ def generate(variant, stage, phase, results):
     elif phase == "xfinal":
         for arch in ("llama", "deepseek"):
             w, d = PROTOCOL["proxy"][arch]
+            seeds = range(2, analyze.arch_seed_count(rows, "deepseek") + 2) if arch == "deepseek" else PROTOCOL["seeds"]
             for gauge in ("mup", "unit"):
-                for seed in (1, 2, 3):
+                for seed in seeds:
                     c = base_config(
                         variant,
                         "X",
@@ -738,6 +795,7 @@ def generate(variant, stage, phase, results):
                     configs.append(c)
     elif phase == "xtransfer":
         w, d = PROTOCOL["proxy"]["deepseek"]
+        count = analyze.arch_seed_count(rows, "deepseek")
         for gauge in ("mup", "unit"):
             center = proxy_lr(rows, "llama", gauge=gauge)
             for source, lrs in (
@@ -745,7 +803,7 @@ def generate(variant, stage, phase, results):
                 ("llama-retuned", half_grid(center, 7)),
             ):
                 for lr in lrs:
-                    for seed in (1, 2, 3) if source == "llama-zero" else (1,):
+                    for seed in range(2, count + 2) if source == "llama-zero" else (1,):
                         c = base_config(
                             variant, "X", "deepseek", "engine", w, d, lr, seed
                         )
@@ -757,6 +815,7 @@ def generate(variant, stage, phase, results):
                         configs.append(c)
     elif phase == "xtransfer-seeds":
         w, d = PROTOCOL["proxy"]["deepseek"]
+        count = analyze.arch_seed_count(rows, "deepseek")
         for gauge in ("mup", "unit"):
             candidates = [
                 row
@@ -774,7 +833,7 @@ def generate(variant, stage, phase, results):
                 print(f"xtransfer-seeds: skipping the {gauge} gauge, its retuned grid diverged at every point", file=sys.stderr)
                 continue    # the source does not qualify, as in xtarget
             lr = point[0]["log2_lr"]
-            for seed in (2, 3):
+            for seed in range(2, count + 2):
                 c = base_config(
                     variant, "X", "deepseek", "engine", w, d, lr, seed
                 )
@@ -787,8 +846,8 @@ def generate(variant, stage, phase, results):
     elif phase == "xtarget":
         qualifying = qualifying_transfers(rows)
         if not qualifying:
-            raise ValueError("no transfer is within seed noise of DeepSeek's own constants: xtarget is not due")
-        chosen = min(qualifying, key=lambda point: sum(map(analyze.measured_loss, point)) / len(point))[0]    # val selects
+            raise ValueError("no transfer is within Δ of DeepSeek's own constants: xtarget is not due")
+        chosen = min(qualifying, key=compared_val_mean)[0]    # val selects
         w, d = _shape("T", "deepseek", variant)[0]
         c = base_config(variant, "XT", "deepseek", "engine", w, d, chosen["log2_lr"], 1)
         c.update(gauge=chosen["gauge"], transfer_source=chosen["transfer_source"], role_lr=chosen["role_lr"])
@@ -829,6 +888,7 @@ def main(argv=None):
         choices=(
             "grid",
             "seeds",
+            "kappa-seeds",
             "extend",
             "target",
             "target-seeds",

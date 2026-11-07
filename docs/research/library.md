@@ -71,9 +71,8 @@ n = L) instead. (g) Runtime: DeepSeek-V4 `derive_for` 104-134 s per optimizer (t
 **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
 attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
 external/2026-10-16b). The four mHC Sinkhorn reads stay `unknown`: their copied-stream gradient is the defect
-eps C rho^(K-1) (exact zero only at eps = 0; findings 2026-10-23). Open astra target (statement in
-`docs/research/spectral_view.md` 1.5): executed Sinkhorn column-sum sensitivity <= eps C rho^(K-1), rho < 1 from
-the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
+eps C rho^(K-1) (exact zero only at eps = 0; findings 2026-10-23; C, rho < 1 proved, C n-free in ℓ1
+over the logits: claims.SINKHORN_COLUMN_SENSITIVITY).
 
 ## P0.10.2 Conformance on the user's module
 
@@ -152,7 +151,7 @@ T5 `dead` buckets and tied aliases, `vanishing`; Whisper `unchecked` position ta
 - DUAL on the traced GPT-2 / Gemma / Gemma3 (tied embeddings, now the max-norm step) is not re-run;
 - Lean: rope's frequency-vector form has no executable op or differential case (`Ops.rope` takes a base);
 - rope frequencies computed in forward from a literal pow base are checked at the traced head sizes only;
-- Lean: `gelu_tanh` has no claim of its own (reads ACT_LIPSCHITZ / ACT_BACKWARD like sin);
+- Lean: `gelu_tanh` and sin have no forward claim (output ~ input; attainment: ACT_GELU_TANH_LOWER, ACT_SIN_LOWER);
 - GroupNorm (a grouped `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit,
   unit-scaling constants or Lipschitz bound (all refuse). Batch statistics: the batch / duration rules are
   stated at leading order in B (`batch-coupled statistics`); `LayerNorm uncorrelated coordinates` over-states

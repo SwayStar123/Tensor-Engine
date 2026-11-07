@@ -2,6 +2,32 @@
 - **Engine speed (task 89, 2026-11-07).** Byte-identical results. Each solution evaluated once per derivation,
   one-shot LPs on a shared `Highs`, bounded rule memos; diverging sweeps stop at a proved constant growth and report its
   rate. DeepSeek SP 60 s (master: killed at 10 GB); fast tier −3 %. Entry-point scripts import their own checkout.
+- **GA2 L-2b (2026-11-06).** Witness rows and the solver's forward classification cite ATTAINS keys by dataflow through
+  one symbolic attribution (`attainment.Symbolic`); uncited rows 3202 -> 0.
+- **GA2 L-1b (2026-11-06).** Softplus' delta / backward claims state the executed ops: Lipschitz bound plus the
+  threshold's 2e-9 jump, rare-straddle hypothesis (in expectation) for [dx], `Ops.softplusVjp` / `sqrtSoftplusVjp`,
+  Lean forward / delta / backward links; ms(softplus x) bound proved once, read by AbsInt.
+- **GA2 L-2 / L-3 / L-5 (2026-11-06).** Attainment rows no longer borrow other roles' entries; relu6, gelu_tanh,
+  hardswish and sin forward cite new lower-moment claims (`Proofs/ActLower/Moments`) read by AbsInt. Pre-norm relu6 /
+  hardswish / hardsigmoid networks now derive; gelu_tanh before a norm no longer states `attained divisors`.
+- **GA2 L-6 / L-7 / L-8 (2026-11-06).** One reader scan shared by the "Read by" lines and the formalization map; a
+  resolver test for `used_by` references; stale sweep-cap and claim prose fixed.
+- **GA2 L-1 (2026-11-06).** Every claim the act rule reads states each routed activation's executed op (12 backward /
+  Lipschitz conjuncts, relu6 / hardswish forward, `Ops.boundedDecay`, `Ops.softplus`).
+- **Sinkhorn's column sensitivity proved (task 83, 2026-11-06).** gpt-6-pro's p19, in Lean on `Ops.sinkhorn`: the
+  column sums' logit gradient is ≤ ε C ρ^(K−1) in ℓ1, C and ρ < 1 independent of n and K.
+  claims.SINKHORN_COLUMN_SENSITIVITY closes the copy rule's fixed-count hypothesis (bounded logits remain stated).
+- **Gate 1a.1 mix law and calibrated conformance (task 78, 2026-11-06).** Tied and gain-1-cycle rows
+  (`Reach.tied` / `mixed`, `crossover.PATH_MIX`) are fitted as RMS² in the dropped-term ratio to the highest order the
+  widths identify, their lack-of-fit F tested at a stated remainder bound (`coord.mix_remainder`). Module conformance
+  is gated by `validate.gate` with a χ²-powered count; 0.05 bounds wrong rejections of one family, floors counted. The
+  count powers the F against n^-0.3; it is pending the user's choice of option. coord.py resumes a killed run.
+- **Calibrated transfer verdicts (task 84, 2026-11-06).** The range rules (more seeds passed more easily; gate 2.1's
+  range / slope thresholds) are replaced by `experiments/verdicts.py`: paired non-inferiority / TOST at Δ = κ_lcb h²/8
+  (κ's bound from sequential P seeds, per-seed second differences), power-ruled counts behind an `ACCEPT_SEEDS` stop,
+  compared seeds 2..n + 1 (the chooser seed never enters), and a weighted TOST on the drift slope within h/(2D); release
+  gates 2.1-2.4, exploratory step 5, hf_transfer and the HDiT bundle. Calibrated on CPU (`experiments/paired_power.py`,
+  `optimum_power.py`), also under per-seed tilt and heteroscedastic noise.
 - **mHC depth against p21 (task 87, 2026-11-06).** Rules agree; depth-transferred Sinkhorn ε reads as ε = 0 (SGD
   mixer lr L, Adam ε L^-1); Sinkhorn leakage and stream consensus stated.
 - **Generality audit group 4 (task 91, 2026-11-06).** GA2-P-2: the delta rule's memory is one structural rule,

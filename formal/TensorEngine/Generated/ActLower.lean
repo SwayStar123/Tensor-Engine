@@ -4,6 +4,7 @@ import Mathlib.Probability.CDF
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Ops.Elementwise
 import TensorEngine.OpsReal.Gelu
+import TensorEngine.Ops.GeluTanh
 import TensorEngine.Proofs.ActLower.CdfCheck
 import TensorEngine.Proofs.ActLower.Check
 import TensorEngine.Proofs.Limits.Defs
@@ -99,6 +100,58 @@ def act_gelu_backward_lower_scaling : Prop :=
   ∀ (N γ ξ : ℝ), 0 < N →
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * γ)) ^ 2
       ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)
+
+/-- ReLU6 as executed (`Ops.relu6` = min(max(z, 0), 6)) on z ~ N(0, v), every v >= 0: (1) for every l in [0, 1], l a v <= E[phi(z)^2] + l^2 b v^2, and (2) E[phi(z)^2] <= hi v, with a = 1/2, b = 1/48, hi = 1/2: pointwise l relu(z)^2 <= relu6(z)^2 + l^2 z^4/144, with E relu(z)^2 = v/2 and E z^4 = 3 v^2; relu6^2 <= relu^2. Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) v^2 <= v, so E[phi(z)^2] >= (l a - l^2 b) v, largest at l = min(1, a/(2b)) = 1: the rule's [x] is attained with constant 23/48. For x > 0 relu6 saturates, which the requirement excludes.
+    Used by: ATTAINS (act forward, relu6: the [x] term of its forward rule is attained, for x <= 0). -/
+def act_relu6_lower_identity : Prop :=
+  (∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),
+      l * ((1 : ℝ) / 2) * v ≤ ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 v) + l ^ 2 * ((1 : ℝ) / 48) * (v : ℝ) ^ 2) ∧
+    ∀ (v : NNReal), ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 v) ≤ ((1 : ℝ) / 2) * v
+
+/-- Exponent reading of `act_relu6_lower_identity` (coefficients generated from the engine). -/
+def act_relu6_lower_scaling : Prop :=
+  ∀ (N ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
+    ((23 : ℝ) / 48) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+      ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
+
+/-- The tanh-approximated GELU as executed (`Ops.geluTanh`) on z ~ N(0, v), every v >= 0: (1) for every l in [0, 1], l a v <= E[phi(z)^2] + l^2 b v^2, and (2) E[phi(z)^2] <= hi v, with a = 1/4, b = 0, hi = 1/2: it, with s(z) = (1 + tanh(beta (z + 0.044715 z^3)))/2, beta = ATen's kBeta, is z s(z) with s(-z) = 1 - s(z) and 0 <= s <= 1, so phi(z)^2 + phi(-z)^2 = z^2 (s^2 + (1 - s)^2) is in [z^2/2, z^2], and z ~ N(0, v) is symmetric (as for silu, `act_silu_lower`). Exponent reading: for a Gaussian input of ANY exponent x, l = 1 gives E[phi(z)^2] >= 1/4 N^(2x): the rule's [x] is attained with constant 1/4.
+    Used by: ATTAINS (act forward, gelu_tanh: the [x] term of its forward rule is attained, at every input scale). -/
+def act_gelu_tanh_lower_identity : Prop :=
+  (∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),
+      l * ((1 : ℝ) / 4) * v ≤ ∫ z, (Ops.geluTanh z) ^ 2 ∂(gaussianReal 0 v) + l ^ 2 * (0 : ℝ) * (v : ℝ) ^ 2) ∧
+    ∀ (v : NNReal), ∫ z, (Ops.geluTanh z) ^ 2 ∂(gaussianReal 0 v) ≤ ((1 : ℝ) / 2) * v
+
+/-- Exponent reading of `act_gelu_tanh_lower_identity` (coefficients generated from the engine). -/
+def act_gelu_tanh_lower_scaling : Prop :=
+  ∀ (N ξ : ℝ), 0 < N →
+    ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.geluTanh z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+      ∫ z, (Ops.geluTanh z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
+
+/-- Hardswish as executed (`Ops.hardswish`) on z ~ N(0, v), every v >= 0: (1) for every l in [0, 1], l a v <= E[phi(z)^2] + l^2 b v^2, and (2) E[phi(z)^2] <= hi v, with a = 1/4, b = 0, hi = 1/2: it, z `Ops.hardSigmoid` z, is z s(z) with s(-z) = 1 - s(z) and 0 <= s <= 1, so phi(z)^2 + phi(-z)^2 = z^2 (s^2 + (1 - s)^2) is in [z^2/2, z^2], and z ~ N(0, v) is symmetric (as for silu, `act_silu_lower`). Exponent reading: for a Gaussian input of ANY exponent x, l = 1 gives E[phi(z)^2] >= 1/4 N^(2x): the rule's [x] is attained with constant 1/4.
+    Used by: ATTAINS (act forward, hardswish: the [x] term of its forward rule is attained, at every input scale). -/
+def act_hardswish_lower_identity : Prop :=
+  (∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),
+      l * ((1 : ℝ) / 4) * v ≤ ∫ z, (Ops.hardswish z) ^ 2 ∂(gaussianReal 0 v) + l ^ 2 * (0 : ℝ) * (v : ℝ) ^ 2) ∧
+    ∀ (v : NNReal), ∫ z, (Ops.hardswish z) ^ 2 ∂(gaussianReal 0 v) ≤ ((1 : ℝ) / 2) * v
+
+/-- Exponent reading of `act_hardswish_lower_identity` (coefficients generated from the engine). -/
+def act_hardswish_lower_scaling : Prop :=
+  ∀ (N ξ : ℝ), 0 < N →
+    ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.hardswish z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+      ∫ z, (Ops.hardswish z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
+
+/-- sin as executed (`Ops.Scalar.sin`) on z ~ N(0, v), every v >= 0: (1) for every l in [0, 1], l a v <= E[phi(z)^2] + l^2 b v^2, and (2) E[phi(z)^2] <= hi v, with a = 1, b = 1, hi = 1: E[sin(z)^2] = (1 - e^(-2v))/2 (sin^2 = (1 - cos 2z)/2 and E cos 2z = e^(-2v), the Gaussian characteristic function), e^(-2v) <= e^(-2lv) <= 1 - 2lv + 2l^2 v^2; sin^2 <= z^2. Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) v^2 <= v, so E[phi(z)^2] >= (l a - l^2 b) v, largest at l = min(1, a/(2b)) = 1/2: the rule's [x] is attained with constant 1/4. For x > 0 sin saturates, which the requirement excludes.
+    Used by: ATTAINS (act forward, sin: the [x] term of its forward rule is attained, for x <= 0). -/
+def act_sin_lower_identity : Prop :=
+  (∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),
+      l * (1 : ℝ) * v ≤ ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 v) + l ^ 2 * (1 : ℝ) * (v : ℝ) ^ 2) ∧
+    ∀ (v : NNReal), ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 v) ≤ (1 : ℝ) * v
+
+/-- Exponent reading of `act_sin_lower_identity` (coefficients generated from the engine). -/
+def act_sin_lower_scaling : Prop :=
+  ∀ (N ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
+    ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+      ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ (1 : ℝ) * (N ^ ξ) ^ 2
 
 /-- SiLU and exact GELU as executed (`Ops.silu` = x sigma(x), `Ops.gelu` = x Phi(x)) under a centred Gaussian z ~ N(0, v), every v >= 0: E|silu(z)| = E|gelu(z)| = E|z| / 2, exactly. Both are x s(x) with 0 <= s <= 1 and s(-x) = 1 - s(x), so |act(z)| + |act(-z)| = |z| (s(z) + s(-z)) = |z|, and the law is symmetric. With E|z| = sqrt(2 v / pi) (the Gaussian absolute moment, proved as `Updates.integral_abs_gaussianReal`, formal/TensorEngine/Proofs/Updates.lean, v > 0) the mean |.| is sqrt(v / (2 pi)), monotone in v. No exponent reading.
     Used by: coefficient certificates (the mean |.| of a silu / gelu layer's output, which an Adam step-1 coefficient bound needs: E|phi(z)| = sqrt(v / (2 pi)) for z ~ N(0, v)). -/

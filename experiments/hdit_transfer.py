@@ -7,7 +7,7 @@
 
 The engine arm uses only the public API (`trace`, `derive`, `parameterize`, `Traced.init_`, `apply_multipliers`,
 `param_groups`). The schedule is a pure function of the run files, so a sweep resumes and the analysis recomputes every
-grid centre. The grid, fit, slope, gate and claim logic is `hf_transfer`'s.
+grid centre. The grid, fit, slope, gate and claim logic is `hf_transfer`'s; the verdicts are `verdicts`'s.
 """
 from __future__ import annotations
 
@@ -31,12 +31,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from experiments.hdit_diffusion import (BASES, CIFAR_FILES, Images, build_hdit, eval_batch, hdit_engine,
                                         load_cifar, loss_fn, step_batch, trace_hdit)
-from experiments.hf_transfer import (BETAS, COLORS, EPS, LOG2_STEP, MARKERS, RANGE_MAX, SEEDS, TEST_SEED, VAL_SEED,
-                                     WEIGHT_DECAY, Fit, arm_stats, check_adamw_executable, claim, claim_line,
-                                     code_version, drive, engine_verdict, finite, fit_condition, fmt, gate,
-                                     grid_centres, grid_index, json_safe, losses, loss_row, lr_factor, mean,
-                                     optimum_shift, ordinary_groups, paired_line, plan, read_protocol, seed1_grid,
-                                     seed_shift_line, seed_shifts, span, spawn_pool, transfer_indices, transfer_table,
+from experiments import verdicts
+from experiments.hf_transfer import (BETAS, COLORS, DRIFT_COLUMNS, EPS, LOG2_STEP, MARKERS, SEEDS, TEST_SEED,
+                                     VAL_SEED, WEIGHT_DECAY, Fit, arm_fits, arm_stats, check_adamw_executable, claim,
+                                     claim_line, code_version, design_line, doublings, drift_cells, drive,
+                                     engine_verdict, finite, fit_condition, fmt, gate, grid_centres, grid_index,
+                                     interval_text, json_safe, losses, loss_row, lr_factor, mean, optimum_shift,
+                                     ordinary_groups, paired_design, paired_line, plan, read_protocol, seed1_grid,
+                                     seed_shift_line, seed_shifts, spawn_pool, transfer_indices, transfer_table,
                                      tree_hash, tuned_row, width_role, write_atomic)
 from tensor_engine import format_table
 
@@ -94,6 +96,8 @@ class Protocol:
     sweeps: tuple = tuple(SWEEPS)
     device: str = "cpu"                     # data, model and optimizer state live here (batches are drawn on the CPU)
     matmul: str = "highest"                 # torch.set_float32_matmul_precision for the run ("high" = TF32 on GPU)
+    # κ's sequential looks (`verdicts.walk`) and n seeds per claim point; else the fixed 3 seeds
+    sequential: bool = False
 
 
 @dataclass(frozen=True)
@@ -196,18 +200,42 @@ def sweep_fits(runs: Runs, p: Protocol, b: Budget, sweep: str) -> dict[str, list
     out = {}
     for arm in SWEEPS[sweep].arms:
         starts, dead = centres(runs, p, sweep, arm)
-        seeds = arm_seeds(b, arm)
-        out[arm] = [Fit([], None, None, "no centre", [None] * len(seeds)) if c in dead
-                    else fit_condition(losses(runs, arm, c), starts[c], p, seeds) for c in conditions(p, sweep)]
+        out[arm] = arm_fits(conditions(p, sweep), starts, dead, lambda c: losses(runs, arm, c), p, arm_seeds(b, arm))
     return out
 
 
-def transfer_points(runs: Runs, p: Protocol, b: Budget, sweep: str) -> list[Point]:
-    """Seeds of each arm's proxy lr at the sweep's target that have not run yet."""
-    cond = target(p, sweep)
-    ks = transfer_indices(sweep_fits(runs, p, b, sweep))
-    return [Point(arm, cond, k, s) for arm, k in ks.items() if k is not None
-            for s in transfer_seeds(b, arm) if (k, s) not in runs.get((arm, *cond), {})]
+def design(runs: Runs, p: Protocol) -> dict:
+    """`hf_transfer.paired_design` from the shared proxy's Engine and SP runs."""
+    return paired_design(losses(runs, "engine", p.proxy), losses(runs, "sp", p.proxy), grid_index(p.centre), p, p.sequential)
+
+
+def look_points(runs: Runs, p: Protocol) -> list[Point]:
+    """The Engine proxy points the next look of κ's bound needs (none unless sequential)."""
+    return [Point("engine", p.proxy, k, s) for k, s in design(runs, p)["pending"]]
+
+
+def claim_seeds(p: Protocol, b: Budget, d: dict, table: str, arm: str) -> tuple | None:
+    """A claim point's seeds: sequential, 2..n+1 (the power rule; None while undetermined); else the budget's. A tuned
+    point's best was chosen with seed 1's grid, so no claim point uses seed 1 there; sequentially none does at all, so
+    the pairs are the same n seeds."""
+    if p.sequential:
+        return None if d["seeds"] is None else tuple(range(2, d["seeds"] + 2))
+    return transfer_seeds(b, arm) if table == "transfer" else arm_seeds(b, arm)[1:]
+
+
+def claim_indices(fits: dict[str, list[Fit]]) -> dict[str, dict[str, int | None]]:
+    """Each claim table's grid index per arm at the target: the proxy's optimum and the target's seed-averaged best."""
+    return {"transfer": transfer_indices(fits), "tuned": {arm: f[-1].best for arm, f in fits.items()}}
+
+
+def transfer_points(runs: Runs, p: Protocol, b: Budget, sweep: str, d: dict) -> list[Point]:
+    """Seeds of every claim's points at the sweep's target that have not run yet."""
+    cond, arms = target(p, sweep), SWEEPS[sweep].arms
+    ks = claim_indices(sweep_fits(runs, p, b, sweep))
+    sides = dict.fromkeys(side for pair in CLAIMS.values() for side in pair if side[1] in arms)
+    points = [Point(arm, cond, ks[table][arm], s) for table, arm in sides if ks[table][arm] is not None
+              for s in claim_seeds(p, b, d, table, arm) or () if (ks[table][arm], s) not in runs.get((arm, *cond), {})]
+    return list(dict.fromkeys(points))
 
 
 # ---------------------------------------------------------------- engine
@@ -493,21 +521,25 @@ def write_budget(out: Path, runs: Runs, p: Protocol) -> Budget:
     return budget
 
 
-PHASES = ("proxy", "sweeps", "transfer")
+PHASES = ("proxy", "sweeps", "looks", "transfer")
 
 
 def phase_points(phase: str, runs: Runs, p: Protocol, b: Budget | None = None) -> list[Point]:
     """Points the schedule can run now in `phase` (after "proxy", `b` is the budget): the proxy's seed-1 grids, every
-    sweep's schedule, then the transfer points; each phase is complete before the next."""
+    sweep's schedule, κ's looks, then the claims' points; each phase is complete before the next."""
     if phase == "proxy":
         return proxy_points(runs, p)
-    points = sweep_points if phase == "sweeps" else transfer_points
-    return list(dict.fromkeys(point for sweep in p.sweeps for point in points(runs, p, b, sweep)))
+    if phase == "looks":
+        return look_points(runs, p)
+    if phase == "sweeps":
+        return list(dict.fromkeys(point for sweep in p.sweeps for point in sweep_points(runs, p, b, sweep)))
+    d = design(runs, p)
+    return list(dict.fromkeys(point for sweep in p.sweeps for point in transfer_points(runs, p, b, sweep, d)))
 
 
 def execute(pool, p: Protocol, out, root, derived: Derived) -> None:
-    """The proxy's seed-1 grids, the budget, every protocol sweep's schedule, then the transfer points, on `pool`;
-    run files already in `out` are reused."""
+    """The proxy's seed-1 grids, the budget, every protocol sweep's schedule, κ's looks, then the claims' points, on
+    `pool`; run files already in `out` are reused."""
     out = Path(out)
     (out / "runs").mkdir(parents=True, exist_ok=True)
     write_once(out / "protocol.json", json.dumps(asdict(p), indent=1))
@@ -526,7 +558,9 @@ def execute(pool, p: Protocol, out, root, derived: Derived) -> None:
         skipped = [arm for arm, k in transfer_indices(sweep_fits(runs, p, budget, sweep)).items() if k is None]
         if skipped:
             print(f"{sweep}: proxy optimum undetermined for {skipped}: no transfer runs for them", flush=True)
-
+    drive(pool, runs, lambda: phase_points("looks", runs, p, budget), execute_job, job, "looks", run_key)
+    if (why := design(runs, p)["why"]) is not None:
+        print(f"paired claims: {why}", flush=True)
     drive(pool, runs, lambda: phase_points("transfer", runs, p, budget), execute_job, job, "transfer", run_key)
 
 
@@ -540,15 +574,21 @@ def run(p: Protocol, out, root, workers: int = 4) -> None:
 
 # ---------------------------------------------------------------- analysis
 
-def transfer_summary(runs: Runs, p: Protocol, b: Budget, sweep: str, fits: dict[str, list[Fit]]) -> dict:
+def transfer_summary(runs: Runs, p: Protocol, b: Budget, sweep: str, fits: dict[str, list[Fit]], d: dict) -> dict:
     """Test loss at the target per arm: transferred (proxy-optimal grid point) and tuned (own seed-averaged best grid
-    point), the optimum shifts and the claims between arms that ran."""
+    point) at the claims' seeds (`claim_seeds`), the optimum shifts and the paired claims at Δ between arms that ran."""
     cond = target(p, sweep)
-    transfer = {arm: loss_row(runs, arm, cond, k, transfer_seeds(b, arm)) for arm, k in transfer_indices(fits).items()}
-    tuned = {arm: tuned_row(runs, arm, cond, f[-1], arm_seeds(b, arm)) for arm, f in fits.items()}
+
+    def row(table, arm, k, fit):
+        seeds = claim_seeds(p, b, d, table, arm)
+        return (loss_row(runs, arm, cond, k, seeds) if table == "transfer"
+                else tuned_row(runs, arm, cond, fit, seeds)) if seeds else None
+
+    transfer = {arm: row("transfer", arm, k, None) for arm, k in transfer_indices(fits).items()}
+    tuned = {arm: row("tuned", arm, None, f[-1]) for arm, f in fits.items()}
     tables = {"transfer": transfer, "tuned": tuned}
     arms = SWEEPS[sweep].arms
-    claims = {name: claim(tables[a][x], tables[c][y]) for name, ((a, x), (c, y)) in CLAIMS.items()
+    claims = {name: claim(tables[a][x], tables[c][y], d["delta"]) for name, ((a, x), (c, y)) in CLAIMS.items()
               if x in arms and y in arms}
     return {"target": list(cond), "transfer": transfer, "tuned": tuned,
             "shift": {arm: optimum_shift(f) for arm, f in fits.items()},
@@ -566,39 +606,40 @@ def proxy_spread(runs: Runs, p: Protocol, b: Budget) -> dict:
     return {"seed_optima": arms, "sd": sd, "noisy_proxy": noisy}
 
 
-def analyze_sweep(runs: Runs, p: Protocol, b: Budget, sweep: str, noisy_proxy: bool | None) -> dict:
+def analyze_sweep(runs: Runs, p: Protocol, b: Budget, sweep: str, noisy_proxy: bool | None, d: dict) -> dict:
     xs = coordinates(p, sweep)
     axis = list(xs.values())
-    fits = sweep_fits(runs, p, b, sweep)
-    arms = {arm: arm_stats(axis, f) for arm, f in fits.items()}
     s = SWEEPS[sweep]
+    tau = verdicts.drift_tolerance(doublings(p.proxy, target(p, sweep), [AXES.index(axis) for axis in s.axes]))
+    fits = sweep_fits(runs, p, b, sweep)
+    arms = {arm: arm_stats(axis, f, tau) for arm, f in fits.items()}
     if s.width:                                # the slope without the below-proxy condition
         above = [i for i, x in enumerate(axis) if x >= 0]
         for arm, stats in arms.items():
-            partial = arm_stats([axis[i] for i in above], [fits[arm][i] for i in above])
-            stats["above_proxy"] = {"slope": partial["slope"], "seed_slopes": partial["seed_slopes"]}
-    sp = arms["sp"]
-    informative = sp["slope"] is not None and sp["slope"] < 0 and sp["range"] is not None and sp["range"] > RANGE_MAX
+            partial = arm_stats([axis[i] for i in above], [fits[arm][i] for i in above], tau)
+            stats["above_proxy"] = {"slope": partial["slope"], "bounds": partial["bounds"]}
+    informative = arms["sp"]["negative"]
     engine = engine_verdict(arms["engine"])
-    label = engine["verdict"] + (", uninformative" if engine["verdict"] == "pass" and not informative else "")
+    label = (engine["failure"] or "pass") + (", uninformative" if engine["pass"] and not informative else "")
     out = {"conditions": [list(c) for c in xs], "x": axis, "arms": arms, "engine": engine, "informative": informative,
            "label": label, "noisy_proxy": noisy_proxy, "gate_2_1": gate("W", arms) if s.width else None,
            "complete": all(f.why != "incomplete" for arm_fits in fits.values() for f in arm_fits),
-           **transfer_summary(runs, p, b, sweep, fits)}
+           **transfer_summary(runs, p, b, sweep, fits, d)}
     for stats in arms.values():
         stats["fits"] = [asdict(f) for f in stats["fits"]]
     return out
 
 
 def overall(sweeps: dict) -> dict:
-    """'Transfers along every axis and pair' iff all nine registered sweeps' engine verdicts are 'pass' (a
-    noise-limited pass never counts); False as soon as a complete sweep is anything else, None while sweeps are open."""
+    """'Transfers along every axis and pair' iff all nine registered sweeps' engine verdicts pass; False as soon as a
+    complete sweep fails, None while sweeps are open. A failure is shown drift or not shown fixed (``unshown``: the test
+    lacked the power, not evidence of drift)."""
     complete = {name: s for name, s in sweeps.items() if s["complete"]}
-    failing = [name for name, s in complete.items() if s["engine"]["verdict"] != "pass"]
+    failing = [name for name, s in complete.items() if not s["engine"]["pass"]]
     transfers = False if failing else (True if len(complete) == len(SWEEPS) else None)
     return {"transfers_along_every_axis_and_pair": transfers, "failing": failing,
-            "uninformative_passes": [n for n, s in complete.items()
-                                     if s["engine"]["verdict"] == "pass" and not s["informative"]],
+            "unshown": [name for name in failing if complete[name]["engine"]["failure"] == "unshown"],
+            "uninformative_passes": [n for n, s in complete.items() if s["engine"]["pass"] and not s["informative"]],
             "incomplete": [name for name in SWEEPS if name not in complete]}
 
 
@@ -610,10 +651,11 @@ def analyze(out) -> dict:
     runs = load_runs(out, p)
     check_trees(runs)
     spread = proxy_spread(runs, p, b)
-    sweeps = {sweep: analyze_sweep(runs, p, b, sweep, spread["noisy_proxy"]) for sweep in p.sweeps}
+    d = design(runs, p)
+    sweeps = {sweep: analyze_sweep(runs, p, b, sweep, spread["noisy_proxy"], d) for sweep in p.sweeps}
     trees = sorted({r["code"]["tree"] for rs in runs.values() for r in rs.values()})
-    summary = {"budget": asdict(b), "engine_tree": trees[0] if trees else None, "proxy": spread, "sweeps": sweeps,
-               "overall": overall(sweeps)}
+    summary = {"budget": asdict(b), "engine_tree": trees[0] if trees else None, "proxy": spread, "design": d,
+               "sweeps": sweeps, "overall": overall(sweeps)}
     safe = json_safe(summary)
     write_atomic(out / "summary.json", json.dumps(safe, indent=1))
     return safe
@@ -627,16 +669,15 @@ def optimum_table(sweep: str, s: dict) -> list[str]:
     grown = SWEEPS[sweep].axes
     order = sorted(range(len(s["x"])), key=lambda i: s["x"][i])
     width = SWEEPS[sweep].width
-    columns = [f"{'/'.join(grown)} {short(s['conditions'][i], grown)}" for i in order]
-    columns += ["range", "slope", "seed slopes", "seed ranges (max - min, unsigned)"]
-    columns += ["slope above proxy", "its seed slopes"] if width else []
+    columns = [f"{'/'.join(grown)} {short(s['conditions'][i], grown)}" for i in order] + DRIFT_COLUMNS
+    columns += ["slope above proxy", "its 90% interval"] if width else []
     lines = ["| arm | " + " | ".join(columns) + " |", "|---" * (len(columns) + 1) + "|"]
     for arm, a in s["arms"].items():
         cells = [fmt(a["fits"][i]["optimum"]) if a["fits"][i]["optimum"] is not None
                  else f"({a['fits'][i]['why']})" for i in order]
-        cells += [fmt(a["range"]), fmt(a["slope"]), span(a["seed_slopes"]), span(a["seed_ranges"])]
+        cells += drift_cells(a)
         if width:
-            cells += [fmt(a["above_proxy"]["slope"]), span(a["above_proxy"]["seed_slopes"])]
+            cells += [fmt(a["above_proxy"]["slope"]), interval_text(a["above_proxy"]["bounds"])]
         lines.append(f"| {arm} | " + " | ".join(cells) + " |")
     return lines
 
@@ -650,15 +691,17 @@ def format_summary(summary: dict) -> str:
               for arm, optima in spread["seed_optima"].items()]
     noisy = {None: "undetermined (the engine has fewer than two seed optima), no sweep is labelled",
              True: "yes (engine SD > %.1f octaves), every sweep is labelled" % NOISY_PROXY_SD, False: "no"}
-    lines.append(f"Noisy proxy: {noisy[spread['noisy_proxy']]}")
+    lines += [f"Noisy proxy: {noisy[spread['noisy_proxy']]}", design_line(summary["design"])]
     for sweep, s in summary["sweeps"].items():
         g, e = s["gate_2_1"], s["engine"]
-        lines += [f"\n### {sweep} sweep (optimum log2 lr per condition)", "", *optimum_table(sweep, s), ""]
+        tau = s["arms"]["engine"]["tolerance"]
+        lines += [f"\n### {sweep} sweep (optimum log2 lr per condition)", "", *optimum_table(sweep, s),
+                  f"Drift tolerance τ = {fmt(tau, 3)} octaves per doubling", ""]
         lines.append(f"Engine verdict: **{s['label']}**{' [noisy proxy]' if s['noisy_proxy'] else ''} {e['checks']}"
                      + f"; informative: {s['informative']}" + ("" if s["complete"] else "; sweep incomplete"))
         if g:
             reading = f"; reading: {g['reading']}" if g.get("reading") else ""
-            lines.append(f"Gate 2.1: **{g['verdict']}** {g['checks']}{reading}")
+            lines.append(f"Gate 2.1: **{'pass' if g['pass'] else 'fail'}** {g['checks']}{reading}")
         lines += ["", f"Transfer at target {s['target']} (test loss):", "", *transfer_table(s), ""]
         lines += [claim_line(name, c) for name, c in s["claims"].items()]
         shifts = ", ".join(f"{arm} {fmt(x)}" for arm, x in s["shift"].items())
@@ -669,7 +712,7 @@ def format_summary(summary: dict) -> str:
         lines += [seed_shift_line(arm, c) for arm, c in s["seed_shift"].items()]
     o = summary["overall"]
     lines += ["", f"Transfers along every axis and pair: {o['transfers_along_every_axis_and_pair']}",
-              f"Failing (anything but a plain pass): {o['failing']}",
+              f"Failing: {o['failing']} (of which unshown, i.e. not shown fixed, not shown drifting: {o['unshown']})",
               f"Uninformative passes: {o['uninformative_passes']}", f"Incomplete: {o['incomplete']}"]
     return "\n".join(lines)
 

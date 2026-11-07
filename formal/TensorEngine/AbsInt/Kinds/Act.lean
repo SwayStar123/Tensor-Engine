@@ -273,47 +273,18 @@ theorem act_kindSound {fn : String} (w : ActMoments fn) : KindSound "act" (actEx
 
 /-! ### Moment witnesses, from the proved claims, and non-vacuity -/
 
-/-- A measurable `φ` with `φ² ≤ b z²` has `φ²` Gaussian-integrable and `E φ(Z)² ≤ b v`. -/
-theorem gauss_sq_le {φ : ℝ → ℝ} (hm : Measurable φ) {b : ℝ} (hb : ∀ z, φ z ^ 2 ≤ b * z ^ 2) (v : NNReal) :
-    Integrable (fun z => φ z ^ 2) (gaussianReal 0 v) ∧ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ b * v := by
-  have hsq : Integrable (fun z : ℝ => z ^ 2) (gaussianReal 0 v) :=
-    (memLp_id_gaussianReal (μ := 0) (v := v) 2).integrable_sq
-  have hi : Integrable (fun z => φ z ^ 2) (gaussianReal 0 v) :=
-    (hsq.const_mul b).mono' (hm.pow_const 2).aestronglyMeasurable (Filter.Eventually.of_forall fun z => by
-      rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
-      exact hb z)
-  refine ⟨hi, ?_⟩
-  rw [← integral_sq_gaussianReal_zero v, ← integral_const_mul]
-  exact integral_mono hi (hsq.const_mul b) hb
-
-theorem sq_le_one_mul {a z : ℝ} (h : |a| ≤ |z|) : a ^ 2 ≤ 1 * z ^ 2 := by
-  rw [one_mul]
-  exact sq_le_sq.mpr h
-
 theorem measurable_silu : Measurable (Ops.silu : ℝ → ℝ) := by
   rw [funext Ops.silu_real]
   exact (continuous_id.mul _root_.continuous_sigmoid).measurable
 
-theorem measurable_relu6 : Measurable (Ops.relu6 : ℝ → ℝ) := by
-  simp only [funext Ops.relu6_real]
-  fun_prop
-
-theorem relu_sq_le (z : ℝ) : Ops.relu z ^ 2 ≤ 1 * z ^ 2 := by
-  nlinarith [relu_sq_add z, sq_nonneg (Ops.relu (-z))]
-
 theorem tanh_sq_le (z : ℝ) : Ops.tanhAct z ^ 2 ≤ 1 * z ^ 2 :=
-  sq_le_one_mul (act_bounded_forward_identity_holds.1 z).1
+  ActLower.sq_le_one_mul (act_bounded_forward_identity_holds.1 z).1
 
 theorem silu_sq_le (z : ℝ) : Ops.silu z ^ 2 ≤ 1 * z ^ 2 :=
-  sq_le_one_mul (act_bounded_forward_identity_holds.2.1 z).1
+  ActLower.sq_le_one_mul (act_bounded_forward_identity_holds.2.1 z).1
 
 theorem gelu_sq_le (z : ℝ) : Ops.gelu z ^ 2 ≤ 1 * z ^ 2 :=
-  sq_le_one_mul (act_bounded_forward_identity_holds.2.2.1 z).1
-
-theorem relu6_sq_le (z : ℝ) : Ops.relu6 z ^ 2 ≤ 1 * z ^ 2 := sq_le_one_mul (by
-  simp only [Ops.relu6_real]
-  rw [abs_of_nonneg (le_min (le_max_right _ _) (by norm_num))]
-  exact (min_le_left _ _).trans (max_le (le_abs_self z) (abs_nonneg z)))
+  ActLower.sq_le_one_mul (act_bounded_forward_identity_holds.2.2.1 z).1
 
 /-- A lower moment `m₀ v ≤ E φ(Z)²` at every variance integrates over any mixing law. -/
 theorem lower_of_pointwise {φ : ℝ → ℝ} {m₀ : ℝ} (hm : 0 ≤ m₀)
@@ -330,10 +301,10 @@ noncomputable def reluMoments : ActMoments "relu" where
   exec := by simp
   meas := measurable_relu
   hi := 1 / 2
-  upper v := ⟨(gauss_sq_le measurable_relu relu_sq_le v).1, by rw [gaussian_relu_sq, mul_comm]⟩
+  upper v := ⟨(ActLower.gauss_sq_le measurable_relu ActLower.relu_sq_le v).1, by rw [gaussian_relu_sq, mul_comm]⟩
   lip := 1
   lip_nonneg := zero_le_one
-  lip_sq := relu_sq_le
+  lip_sq := ActLower.relu_sq_le
   lo := some fun _ => 1 / 2
   lower m hm _ _ := by
     cases hm
@@ -389,7 +360,7 @@ noncomputable def tanhMoments : ActMoments "tanh" where
   exec := by simp
   meas := ActLower.continuous_tanh.measurable
   hi := 1
-  upper := gauss_sq_le ActLower.continuous_tanh.measurable tanh_sq_le
+  upper := ActLower.gauss_sq_le ActLower.continuous_tanh.measurable tanh_sq_le
   lip := 1
   lip_nonneg := zero_le_one
   lip_sq := tanh_sq_le
@@ -404,7 +375,7 @@ noncomputable def siluMoments : ActMoments "silu" where
   exec := by simp
   meas := measurable_silu
   hi := 1 / 2
-  upper v := ⟨(gauss_sq_le measurable_silu silu_sq_le v).1, (act_silu_lower_identity_holds.{0}.1 v).2⟩
+  upper v := ⟨(ActLower.gauss_sq_le measurable_silu silu_sq_le v).1, (act_silu_lower_identity_holds.{0}.1 v).2⟩
   lip := 1
   lip_nonneg := zero_le_one
   lip_sq := silu_sq_le
@@ -420,7 +391,7 @@ noncomputable def geluMoments : ActMoments "gelu" where
   exec := by simp
   meas := Gelu.measurable_gelu
   hi := 1 / 2
-  upper v := ⟨(gauss_sq_le Gelu.measurable_gelu gelu_sq_le v).1, (act_gelu_lower_identity_holds.{0}.1 v).2⟩
+  upper v := ⟨(ActLower.gauss_sq_le Gelu.measurable_gelu gelu_sq_le v).1, (act_gelu_lower_identity_holds.{0}.1 v).2⟩
   lip := 1
   lip_nonneg := zero_le_one
   lip_sq := gelu_sq_le
@@ -436,7 +407,7 @@ noncomputable def identityMoments : ActMoments "identity" where
   exec := by simp
   meas := measurable_id
   hi := 1
-  upper := gauss_sq_le measurable_id fun z => by simp
+  upper := ActLower.gauss_sq_le measurable_id fun z => by simp
   lip := 1
   lip_nonneg := zero_le_one
   lip_sq z := by simp

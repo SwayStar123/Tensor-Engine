@@ -34,7 +34,7 @@ INTERACTION = "interaction"                    # follow-up 2's runs: Llama's vec
 NULL_ROLE = "other"                            # ViT: a 10-entry logit bias, whose multiplier should barely matter
 OCTAVE = 1.0                                   # grid spacing in log2 of the multiplier
 GRID = {"radius": 2, "extend_by": 1, "max_extensions": 2, "max_shifts": 2}    # hf_transfer's schedule, in octaves
-THRESHOLD = 2 * h.SLOPE_MAX                    # octaves: the slope gate's 0.25 per doubling over the two doublings
+THRESHOLD = 0.5                                # octaves (pre-registration T: #53's 0.25 per doubling over two doublings)
 DEFAULT_OUT, DEFAULT_FOLLOWUP_OUT = "results/hf_pergroup", "results/hf_pergroup_followup"
 BASE = h.MATCHED_OUT
 WIDTH_OFF, BASE_OFF, CONSISTENT = "width exponent off", "base constant off", "consistent with the engine"
@@ -414,7 +414,7 @@ def gap_report(runs: h.Runs, runs_a: h.Runs, p: h.Protocol) -> list[dict]:
             "rows": rows, "closes": closed, "present": present,
             "fractions": {name: fractions(rows["E"], rows[name], rows["tuned SP"], present)
                           for name in ("C_T", "C_P") if name in rows},
-            "paired": {f"{a} - {b}": h.paired_differences(rows[a], rows[b]) if _finite(rows.get(a), rows.get(b))
+            "paired": {f"{a} - {b}": paired_differences(rows[a], rows[b]) if _finite(rows.get(a), rows.get(b))
                        else None for a, b in PAIRS if a in rows},
             "reading": reading(present, closed["C_T"], closed["C_P"]) if i else None})
     return reports
@@ -435,11 +435,20 @@ def val_landscape(val: dict[tuple, float]) -> list[dict]:
     return rows
 
 
+def paired_differences(a: dict, b: dict) -> dict | None:
+    """Per-seed test-loss differences a - b (seed s against seed s: seeds share data order); None unless both sides
+    ran the same seeds."""
+    if a["seed_ids"] != b["seed_ids"]:
+        return None
+    diffs = [x - y for x, y in zip(a["test"], b["test"])]
+    return {"seeds": a["seed_ids"], "diffs": diffs, "positive": sum(d > 0 for d in diffs)}
+
+
 def combined_minus_carried(rows: dict) -> dict | None:
     """Paired test-loss differences C_T - C_P with their mean; None unless both rows have a finite mean."""
     if not _finite(rows["C_T"], rows["C_P"]):
         return None
-    paired = h.paired_differences(rows["C_T"], rows["C_P"])
+    paired = paired_differences(rows["C_T"], rows["C_P"])
     return paired and {**paired, "mean": h.mean(paired["diffs"])}
 
 
@@ -529,8 +538,12 @@ def _gain_cell(g: dict | None) -> str:
     return f"{h.fmt(g['mean'], 4)} ({', '.join(h.fmt(x, 4) for x in g['per_seed'])}){label}"
 
 
+def span(values) -> str:
+    return f"{h.fmt(min(values))} .. {h.fmt(max(values))}" if len(values) > 1 else "n/a"
+
+
 def _seeds_span(fit: dict) -> str:
-    return h.span([o for o in fit["seed_optima"] if o is not None])
+    return span([o for o in fit["seed_optima"] if o is not None])
 
 
 def _role_lines(s: dict) -> list[str]:

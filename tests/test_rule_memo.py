@@ -12,11 +12,11 @@ import tensor_engine
 from tensor_engine import ADAM, DUAL, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
 from tensor_engine.calculus import Optimizer
 from tensor_engine.assumptions import Propagation, Stated
-from tensor_engine.claims.core import (_TERMS_USED, _USED, Claim, claim_reads, claim_terms_used, claims_used,
-                                       log_claim_reads, read_under, regimes_read, shifted)
+from tensor_engine.claims.core import (_USED, Claim, attributing, claim_reads, claims_used, log_claim_reads, read_under,
+                                       regimes_read, shifted)
 from tensor_engine.claims.linear import LINEAR_INIT_FORWARD
 from tensor_engine.errors import DerivationError
-from tensor_engine.exponents import Envelope, Mono, ONE
+from tensor_engine.exponents import Envelope, Mono, ONE, maxes_reported
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rulelang import semantics
@@ -31,10 +31,10 @@ OPTIMIZERS = (SGD, ADAM, LARS, DUAL)
 def observed(run):
     """The derivation or evaluation ``run()`` makes, and every observable of it by representation (so order and printing
     count), with the claim reads and rule branches it recorded."""
-    with claims_used() as claims, claim_terms_used() as terms, semantics.record_branches() as branches:
+    with claims_used() as claims, semantics.record_branches() as branches:
         d = run()
     return d, repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.evaluated_factors,
-                    d.assumptions.propagation, d.crossovers, d.unsound, claims, terms, sorted(map(repr, branches))))
+                    d.assumptions.propagation, d.crossovers, d.unsound, claims, sorted(map(repr, branches))))
 
 
 def counted_replays(monkeypatch) -> list:
@@ -112,7 +112,7 @@ def test_a_rule_that_raises_leaves_no_claim_log_set(monkeypatch):
     monkeypatch.setattr(type(primitive), "forward", failing)
     with pytest.raises(DerivationError, match="a rule that fails"):
         derive_for(free_multiplier_case()[0], ADAM)
-    assert _USED.get() is None and _TERMS_USED.get() is None
+    assert _USED.get() is None
 
 
 def test_a_rule_patched_between_two_calls_reaches_the_second(monkeypatch):
@@ -281,14 +281,14 @@ def test_once_runs_once_per_key_in_a_scope_and_replays_its_logs():
 
     def compute(value):
         calls.append(value)
-        log_claim_reads([claim], [(claim, ((0, ONE),))], [(claim, (("x", ONE),))])
+        log_claim_reads([claim], [(claim, (("x", ONE),))])
         semantics.record_taken({("rules", "forward", value, "true")})
         return [value]
 
     def run(key, value):
-        with claims_used() as claims, claim_terms_used() as terms, semantics.record_branches() as branches:
+        with claims_used() as claims, semantics.record_branches() as branches:
             result = rule_memo.once(key, None, lambda: compute(value))
-        return result, claims, terms, branches
+        return result, claims, branches
 
     fresh = [run(("k",), 1), run(("k",), 1)]
     assert len(calls) == 2 and fresh[0] == fresh[1]
@@ -345,9 +345,9 @@ def built_parts_observed(monkeypatch, d, swept_memo: bool):
         if not swept_memo:
             patch.setattr(provenance, "rule_memo", SimpleNamespace(
                 param_key=lambda p: object(), recorded=rule_memo.recorded, delta_terms=rule_memo.delta_terms))
-        with claims_used() as claims, claim_terms_used() as terms, semantics.record_branches() as branches:
+        with claims_used() as claims, semantics.record_branches() as branches:
             parts = provenance.built_parts(d)
-    return repr((parts, claims, terms, sorted(map(repr, branches)))), len(sweeps)
+    return repr((parts, claims, sorted(map(repr, branches)))), len(sweeps)
 
 
 @pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: o.name)
@@ -558,6 +558,45 @@ def test_calls_inside_a_shifted_block_are_neither_replayed_nor_recorded():
         with rule_memo.scope():
             assert run() == [MONO]
             with shifted(lambda claim, inputs, terms: [term + L for term in terms]):
+                assert run() == run() == [MONO + L]
+            assert run() == [MONO] and len(calls) == 3
+
+
+@pytest.mark.parametrize("hook", ["attributing", "maxes_reported"])
+def test_calls_inside_an_attribution_are_neither_replayed_nor_recorded(hook):
+    """`attainment.Symbolic` re-runs rules under `attributing` (tagged readings) and `maxes_reported` (reported maxes):
+    a forward rule, a delta rule or a `once` value inside either runs (a replay would skip the tags and the maxes) and
+    leaves no entry behind."""
+    claim = Claim("attributed_reading_test", "", "", terms=((("x", F(1)),),), lean_identity="", counts=(),
+                  terms_kind="alternatives")
+    graph = Graph()
+    op = graph.scale(graph.input("x", graph.dim("d", width=1)), None, "s").producer
+    calls = []
+
+    def read():
+        calls.append(1)
+        return [claim.exponent(x=MONO)[0].max(MONO)]
+
+    def delta(op, xs, change, live, frozen, ctx):
+        ctx.emitted = {c: [] for c in CHANGE_CHANNELS}
+        terms = read()
+        return {c: terms for c in CHANGE_CHANNELS}
+
+    def ctx():
+        return SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=CHANGE_CHANNELS[0], emitted=None)
+    change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
+    def block():
+        if hook == "attributing":
+            return attributing(SimpleNamespace(exponent=lambda claim, inputs, read: [o + L for _, o in read]))
+        return maxes_reported(lambda a, b, out: out + L)
+    runs = (lambda: rule_memo.forward_terms(lambda *args: read(), op, [ONE], None, ctx()),
+            lambda: rule_memo.delta_terms(delta, op, [ONE], change, None, None, ctx())[CHANGE_CHANNELS[0]],
+            lambda: rule_memo.once(("attributed",), None, read))
+    for run in runs:
+        calls.clear()
+        with rule_memo.scope():
+            assert run() == [MONO]
+            with block():
                 assert run() == run() == [MONO + L]
             assert run() == [MONO] and len(calls) == 3
 
