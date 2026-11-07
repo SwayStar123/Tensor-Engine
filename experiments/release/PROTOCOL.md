@@ -849,3 +849,17 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   undetermined in 33-86% of pilots), the drift fit weighted (an independent review found sizes up to 0.08 and a κ bound
   missing at up to 0.09), compared seeds 2..n + 1, one r (shift-free σ), unconditional level ≤ 0.10. Cost: up to 186
   extra P runs per architecture and the counts above, which the user decides on.
+- 2026-11-07, before any stage ran (drift test; task 96): gate 2.1's residual-SE drift test (`verdicts.drift_fixed` /
+  `drift_negative` on the seed-mean vertices, 2 df) is replaced by a per-seed test. Reason: task 94 measured it passing
+  6.7–7.3 % at nominal 5 % on the toy's loss covariance (a seed moves every width's vertex together, which the residuals
+  do not see). Now seed 1's grid picks each width's anchor and the vertex offsets that weight it (independent of the
+  compared seeds); W's compared seeds 2 and 3 give per-seed vertices at the anchor, linearised about their seed-mean
+  curve (a seed's own three-point parabola need not be convex; the first-order expansion is always defined, its mean is
+  the seed-mean vertex, and failing on a non-convex seed would make the pass rate fall with n; a width whose seed-mean
+  curve is not convex fails); the per-seed weighted slope gets a t interval on n − 1 df. Simulated through this
+  pipeline on the toy's measured loss covariance (`coupled_optimum.gate_rates`, 4000 draws; CPU Llama, widths
+  32–128, τ 0.125): declared fixed at ±τ 0.045 / 0.037 (2 compared seeds), 0.051 / 0.042 (3), 0.044 / 0.036 (4),
+  ≤ 0.043 at 8 and 16; power at drift 0 reaches 0.95 at ≈4 compared seeds [4, 4], a drift of τ/2 at ≈8 [7, 8]. SP's
+  falling test exceeds its level on these curves: 0.052 / 0.059 / 0.070 / 0.08 / 0.09 at 2 / 3 / 4 / 8 / 16 seeds,
+  because the three-point vertex depends on the anchor seed 1 picks on an asymmetric curve (up to 0.09 octave here), a
+  bias the per-seed spread does not shrink. The registered W seeds are unchanged; the count is the user's choice.

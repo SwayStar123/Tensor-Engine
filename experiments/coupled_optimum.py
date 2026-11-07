@@ -40,9 +40,10 @@ REPS = 4000
 COUNT_CAP = 256    # `gate_count`'s search cap (8 x the 32 seeds run): beyond it, none
 PIPELINE_REPS = 2000    # draws per seed count of `gate_count`: Monte Carlo se 0.005 at POWER
 GATE_ASSUMES = ("gate 2.1 as `release.collect` decides it (seed 1's full grid picks each width's anchor, its best +-1, "
-                "and the vertex offsets weighting the slope; compared seeds 2..n + 1 at the anchor, their vertices linearised about their mean curve, which fails "
-                "where not convex; the per-seed slope TOST) simulated on Gaussian loss vectors at the measured loss "
-                "covariance and the seed-mean curves moved to the drift (`drifting_curves`); n counts the compared seeds")
+                "and the vertex offsets weighting the slope; compared seeds 2..n + 1 at the anchor, their vertices "
+                "linearised about their mean curve, which fails where not convex; the per-seed slope TOST) simulated "
+                "on Gaussian loss vectors at the measured loss covariance and the seed-mean curves moved to the drift "
+                "(`drifting_curves`); n counts the compared seeds")
 STEPS_FROM_CENTRE = (1, 2)    # the finite-difference step h of D, K in grid steps
 CONTROLS = ("none", "init")
 TESTS = ("shipped", "per-seed", *(f"derivative {h}h" for h in STEPS_FROM_CENTRE))
@@ -301,8 +302,10 @@ def anchor_variance(cube, grid, widths):
     best = [analyze.interior_minimum(curve) for curve in means]
     if None in best:
         raise ValueError("a seed-mean curve has its minimum on the grid edge or next to a diverged run")
-    vertices, _ = verdicts.anchor_vertices([cube[k, i - 1 : i + 2].T for k, i in enumerate(best)],
-                                           [grid[i] for i in best])    # convex: the mean's interior minimum
+    vertices, flat = verdicts.anchor_vertices([cube[k, i - 1 : i + 2].T for k, i in enumerate(best)],
+                                              [grid[i] for i in best])
+    if flat:
+        raise ValueError("a seed-mean curve is flat at its minimum")
     offsets = [analyze.parabola_fit(grid, curve)[1] for curve in means]
     return verdicts.drift_interval([math.log2(w) for w in widths], vertices, offsets)["spread"] ** 2
 
