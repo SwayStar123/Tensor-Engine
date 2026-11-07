@@ -4,7 +4,7 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 `docs/todo.md`. A snapshot: check it against `gh pr list` and `git log origin/master`.
 
 ## Open PRs
-#124 (78), #125 (84), #127 (87), #129 (91), #130 / #131 (85), #132 (92), #133 (83), #134 (80), #135 (86): in
+#124 (78), #125 (84), #130 / #131 / #137 / #138 (85, finishing as 85b), #132 (92), #133 (83b), #134 (80), #135 (86), #136 (89): in
 self-check, review or fix rounds. The JUPITER seed budgets (#124, #125) go to the user together once both are reviewed.
 
 ## Running
@@ -52,4 +52,4 @@ In `docs/todo.md`'s "Now" order:
 ## Merged (history is in `git log`)
 Train 1 #27; train 2 #33; train 3 #43; train 4 #54; train 5a #73; speed bundle #72; train 6 #85; train 5b #100;
 lr-free removal #58; task 52 #87; train 7 #106; train 9 #108; train 8 #109; #104; #112; #116; train 10 #117;
-#118; #119; #120; train 11 #121; #122; #123; #126; #128 (execution golden regenerated on Windows: Orthogonal reprs only). The Windows execution golden was checked before each.
+#118; #119; #120; train 11 #121; #122; #123; #126; #128 (execution golden regenerated on Windows: Orthogonal reprs only); #129; #127 (derivation golden now prints each derivation's stated assumptions). The Windows execution golden was checked before each.

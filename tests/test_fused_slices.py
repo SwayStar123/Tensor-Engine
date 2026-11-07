@@ -498,17 +498,17 @@ def test_parameterize_refuses_a_derivation_lacking_its_row_block_steps(build, in
 
 def test_unit_row_muon_over_unequal_slices_is_bracketed():
     """mHC's coefficient projection: fixed rows (pre, post, mixing) read a growing stream, so Muon's exact polar factor
-    has unit rows; but the slices' gradients differ along depth (L^-2, L^-1, 1), and fixed-K Newton-Schulz maps a
+    has unit rows; but the slices' gradients differ along depth (L^-2, L^-1, L^-1), and fixed-K Newton-Schulz maps a
     slice below its band linearly: each smaller slice moves between its gradient ratio and the rule (reported)."""
     from tests.test_streammix import mhc_derivation
     d = mhc_derivation(MUON)
     name = "h.0.hc_attn.fn.weight"
     (blocks,) = [b for p, b in parts._slice_gradients(d, MUON, parts.slices_of(d.graph), {name}) if p == name]
     ratios = sorted((g for g, _ in blocks.values()), key=lambda g: g.get("depth"))
-    assert [g.get("depth") for g in ratios] == [-2, -1, 0]
+    assert [g.get("depth") for g in ratios] == [-2, -1, -1]
     (issue,) = [i for i in d.issues if name in i.params]
     assert isinstance(issue, NotDerived) and "fixed-K Newton-Schulz saturates every slice" in issue
-    assert f"by its rule times {ratios[0]} to 1" in issue and f"by its rule times {ratios[1]} to 1" in issue
+    assert f"by its rule times {ratios[0] - ratios[-1]} to 1" in issue and issue.count("moves by its rule") == 1
 
 
 def tied_halves():
