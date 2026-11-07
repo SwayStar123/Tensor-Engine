@@ -14,9 +14,10 @@ from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import Orthogonaliser
 from tensor_engine.onset import orders
-from tensor_engine.tp.compare import STEP_QUANTITIES, compare, width_exp
+from tensor_engine.tp.compare import STEP_QUANTITIES, _tested, compare, width_exp
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.limits import ADAM_ENTRYWISE, LINEAR, ORTHOGONAL
+from tensor_engine.tp.nulltest import Resolution
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.subleading import SubleadingUndefined, rms_truncation
 from tensor_engine.tp.series import Origin, Series, bilinear, smooth
@@ -104,6 +105,21 @@ def test_algebraic_correction_below_clt_leading_value_is_not_a_clt_shift(operati
     assert expanded.terms[Fraction(-1, 2)].origin is Origin.ALGEBRAIC
     with pytest.raises(SubleadingUndefined, match="algebraic origin"):
         rms_truncation(expanded, (4,))
+
+
+def test_a_forward_reduction_is_tested_apart_from_gradient_sums():
+    """A forward reduction's null tests are kind "forward", not the "tensor" key of the gradient sums into a tape node
+    of the same name; `compare._tested` reads gradient sums only, not those nor an update applied to an input."""
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    resolution = Resolution()
+    tape = Tape(Layout(graph, {"width": 1}, 8), resolution=resolution)
+    node = Node(Series.of(torch.linspace(1, 2, 8, dtype=torch.float64)), (width,), (8,), "x")
+    tape.reduce(node, lambda value: value.sum(0), (), (width,), name="x")
+    assert resolution.floors and {key[0] for key in resolution.floors} == {"forward"}
+    assert _tested(resolution.floors, resolution.step, tensors=("x",)) == {}
+    floors = {("param", "W__0", 0): 1.0, ("tensor", "W__0", 0): 2.0}
+    assert _tested(floors, 0, params=("W",)) == {("tensor", "W__0", 0): 2.0}
 
 
 def test_clt_derivation_survives_reverse_and_sum_paths():

@@ -180,6 +180,10 @@ class DesiderataConflict:
         return f"the stated desiderata conflict with stability ({reason}){self.frozen}"
 
 
+class InvalidTrainingState(DerivationError):
+    """A training state's rules raise issues (`state`): no scales to read there."""
+
+
 class Unbounded(DerivationError):
     """A maximised objective has no upper bound over the rows: it does not affect any constrained tensor. ``ray``: the
     variables a direction of unbounded increase moves."""
@@ -341,6 +345,8 @@ class Derivation(DesiderataReport):
     # `provenance.derive_propagation` re-evaluates
     scales: dict[str, ParamScales] = field(default_factory=dict)
     evaluated_factors: dict[str, Mono] = field(default_factory=dict)
+    # `onset.orders` results by what they read (held, so the identities in the keys stay theirs), shared by its copies
+    orders_memo: dict = field(default_factory=dict, repr=False, compare=False)
     # the inputs ops read against an O(1) scale of their own (`rules._regime`), which `regimes` checks, and (built on
     # first use, `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
     reads: tuple[Read, ...] | None = None
@@ -2284,7 +2290,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
                 if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
                     read = d.param_stated.get(name, ()) + init_regimes.get(name, ())
                     d.param_stated[name] = tuple(dict.fromkeys(read))
-    from .onset import TRAINED_ALIGNMENT, alignment_params, cancelled, onset, untrained
+    from .onset import alignment_params, cancelled, onset, untrained
     zero = [name for name, value in (init or {}).items() if value == "zero"]     # with the graph's (`onset.zero_params`)
     # an untrained parameter takes no step, so no residue is amplified: the statement is the stepped ones'
     updates, cancels = onset(graph, zero).update, cancelled(graph) - untrained(graph)
@@ -2310,8 +2316,9 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
                 by_param[op.param.name] + primitives.of(op).stated(op, d.assumptions) + support_stated(op)))
-    for name in alignment_params(d, optimizer) & by_param.keys():     # attained from onset's fixed point on it only
-        by_param[name] = tuple(dict.fromkeys(by_param[name] + (TRAINED_ALIGNMENT,)))
+    aligned, attainment = alignment_params(d, optimizer)
+    for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
+        by_param[name] = tuple(dict.fromkeys(by_param[name] + (attainment,)))
     from .calculus import ORTHOGONAL_INPUT_CAPTURE
     from .capture import certificates, param_input_laws, require_input_laws
     laws = param_input_laws(d, updates)
@@ -4404,7 +4411,7 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions,
     grad, _ = _backward(d.graph, acts, scales, ctx)
     param_grads = _param_grads(d.graph, grad, acts, ctx)
     if ctx.issues:
-        raise DerivationError("invalid training state: " + "; ".join(ctx.issues))
+        raise InvalidTrainingState("invalid training state: " + "; ".join(ctx.issues))
     return ({t.name: mono_max(v for v in change[t].values() if v is not None) for t in d.graph.tensors.values()},
             {t.name: v for t, v in grad.items()}, param_grads)
 

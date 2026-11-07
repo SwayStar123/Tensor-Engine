@@ -184,6 +184,7 @@ rows: a fixed norm ε the limit resolves and the engine assumed away (now a per-
 rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)).
 Step-0 forward rows are judged against the init-time forward (`onset.init_forward`: zero-init parameters, untrained ones included, at zero); "bound" rows remain only where its zeta limit refuses ([log](findings_log.md#2026-11-06--step-0-forward-rows-are-judged-against-the-init-time-forward)).
 A scalar gate's training-built common part is nonzero but below the limit's 32-particle floor (0.04 sd at width 16; resolved at 1024): stated per parameter, such rows are open "nondegeneracy" rows; the q/k-norm gains' mean is attained under SGD and not shown either way under Adam up to r = 64 (a candidate eps fault); the stated training-built means are now upper bounds ([log](findings_log.md#2026-11-07--the-qk-norm-gains-common-part-is-attained-under-sgd-not-shown-under-adam)).
+A depth read over one source has an exactly zero query gradient (a softmax over one entry); the engine and onset read its update nonzero (open, [log](findings_log.md#2026-11-07--a-one-source-depth-reads-query-takes-no-step-the-engine-reads-it-nonzero)).
 F11's hyper-connection deficit is an init copy deviation (r^-1/2) the transient orders read as trained, open ([log](findings_log.md#2026-11-06--hyper-connections-under-muon-f11-an-init-copy-deviation-the-transient-orders-read-as-trained)).
 The engine reads a feature reduction's coherence for all summed dims at once: a copied centred sum is LLN (n^0, truth n^-1/2) ([log](findings_log.md#2026-11-06--a-feature-reductions-coherence-is-per-summed-dim-the-engine-reads-it-for-all-of-them)).
 Normalised top-1 routing (k fixed at 1) gives the router an exactly zero gradient for any expert count: it is now held at its init like a frozen parameter (as is any parameter no gradient reaches, e.g. gpt's key biases); a reference k = 1 is an issue, refused where k is fixed on some axis; the zoo's `topk_moe` had this dead router and now uses unnormalised gates ([log](findings_log.md#2026-11-06--normalised-top-1-routing-gives-the-router-no-gradient-the-zoos-top-k-moe-had-a-dead-router)).
@@ -505,6 +506,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A one-source depth read's query takes no step; the engine reads it nonzero](findings_log.md#2026-11-07--a-one-source-depth-reads-query-takes-no-step-the-engine-reads-it-nonzero)
 - [The q/k-norm gains' common part is attained under SGD, not shown under Adam](findings_log.md#2026-11-07--the-qk-norm-gains-common-part-is-attained-under-sgd-not-shown-under-adam)
 - [Step-0 forward rows are judged against the init-time forward](findings_log.md#2026-11-06--step-0-forward-rows-are-judged-against-the-init-time-forward)
 - [A norm's eps crossover is carried per row; a change built through a fixed-size update is not built](findings_log.md#2026-11-06--a-norms-eps-crossover-is-carried-per-row-a-change-built-through-a-fixed-size-update-is-not-built)

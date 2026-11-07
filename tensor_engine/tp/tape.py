@@ -447,17 +447,18 @@ class Tape:
         (`_add_sum`, without a null test)."""
         return self._summed_map(gs, None, dims)
 
-    def _summed_map(self, g: Series, mapfn, dims, name: str = "", collapse=None, fluctuations: bool = True) -> Series:
+    def _summed_map(self, g: Series, mapfn, dims, name: str = "", collapse=None, fluctuations: bool = True,
+                    kind: str = "tensor") -> Series:
         """``g`` summed by the linear map ``mapfn`` over the particles of ``dims`` (None: already summed), as the
         true sum (`_add_sum`): ``mapfn`` of the squared entries (which a map with 0/1 entries sums) gives each part its
         null test.
         ``collapse``: the parity of a CLT part (`Layout.collapsed`; default none); without ``fluctuations`` it is
-        dropped (its LLN limit is exactly zero)."""
+        dropped (its LLN limit is exactly zero). ``kind``: its null tests' family (`Resolution.resolved`)."""
         out = Series()
         for e, t in g.terms.items():
             for c, p, d in t.parts():
                 total, second = (c, None) if mapfn is None else (mapfn(c), mapfn(c * c))
-                self._add_sum(out, e, total, p, dims, second, name, d, t.origin, collapse, fluctuations)
+                self._add_sum(out, e, total, p, dims, second, name, d, t.origin, collapse, fluctuations, kind)
         return out.prune()
 
     # ----- primitives -----------------------------------------------------------------------
@@ -513,7 +514,8 @@ class Tape:
     def reduce(self, x: Node, fn, axes: tuple, over: tuple, name: str = "") -> Node:
         """``fn``, a sum of x's particles over ``over`` (and fixed dims), as the true sum over the coordinates
         (`_summed_map`, its CLT parts collapsed onto ``axes``). Its gradient copies g along the summed dims."""
-        value = self._summed_map(x.value, fn, over, name, lambda p: self.layout.collapsed(p, axes), self.fluctuations)
+        value = self._summed_map(x.value, fn, over, name, lambda p: self.layout.collapsed(p, axes), self.fluctuations,
+                                 "forward")
         node = Node(value, axes, tuple(fn(x.zeros(self.dtype)).shape), name)
 
         def vjp(g: Series):
@@ -646,7 +648,7 @@ class Tape:
 
     def _add_sum(self, out: Series, exponent, array: torch.Tensor, parity: dict, summed, second: torch.Tensor | None,
                  name: str, dependencies=Families(), origin: Origin = Origin.ALGEBRAIC, collapse=None,
-                 fluctuations: bool = True) -> None:
+                 fluctuations: bool = True, kind: str = "tensor") -> None:
         """A sum over the particles of ``summed`` (``array``; ``second`` the sum of the squared terms) as the true sum
         (`Layout.sum_of`). A part odd along a summed growing dim (exactly zero mean in the limit: independent mean-zero
         programs) is its particle sum at CLT order there (`_add_clt`); otherwise a law of large numbers, tested against
@@ -660,7 +662,7 @@ class Tape:
                           dependencies, collapse, fluctuations)
         else:
             self._split_null(out, exponent, array, second, coef, self.layout.sum_factor(summed)[1], parity, origin,
-                             name, self.layout.particles(summed), dependencies, collapse, fluctuations)
+                             name, self.layout.particles(summed), dependencies, collapse, fluctuations, kind)
 
     def _add_clt(self, out: Series, exponent, array: torch.Tensor, second: torch.Tensor | None, coef: float,
                  parity: dict, name: str, terms: int, dependencies=Families(), collapse=None,
@@ -680,7 +682,7 @@ class Tape:
 
     def _split_null(self, out: Series, exponent, array: torch.Tensor, second: torch.Tensor | None, coef: float,
                     power: int, parity: dict, origin: Origin = Origin.ALGEBRAIC, name: str = "", terms: int = 0,
-                    dependencies=Families(), collapse=None, fluctuations: bool = True) -> None:
+                    dependencies=Families(), collapse=None, fluctuations: bool = True, kind: str = "tensor") -> None:
         """A law-of-large-numbers sum (base * mean, r^power) whose mean parity cannot prove zero, nor an exact fact
         remove (`_weighted`). Its sample mean over the V particles has standard error sqrt(second) (the sum of squares: the
         sum of V terms of zero mean has exactly that spread), so an entry within the threshold z (`nulltest.threshold`)
@@ -695,7 +697,7 @@ class Tape:
         if second is None:
             out.add_term(lln, array * coef, parity, origin, dependencies=dependencies)
             return
-        resolved = self.resolution.resolved("tensor", name, array, second, terms, lln)
+        resolved = self.resolution.resolved(kind, name, array, second, terms, lln)
         if bool(resolved.any()):
             out.add_term(lln, array * resolved * coef, parity, origin, dependencies=dependencies)
         if not bool(resolved.all()):

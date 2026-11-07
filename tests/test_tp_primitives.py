@@ -512,6 +512,21 @@ def test_ready_copy_deviation_orders_are_reported():
     ]
 
 
+def test_a_deviation_row_resting_on_the_trained_alignment_cites_it(monkeypatch):
+    """A real deviation row cites `TRAINED_ALIGNMENT` exactly when a dependency's order rests on it
+    (`Orders.rests_on_alignment`): planted on every order, the stream-fed `xh` row cites it, the agreeing rows do not."""
+    from tensor_engine.onset import Orders
+    from tensor_engine.tp.compare import ALIGNMENT_NOTE
+
+    def deviations(rows):
+        return {(r.name, r.step): r for r in rows if r.quantity == "deviation" and r.kind != "convention"}
+    assert not any(ALIGNMENT_NOTE in r.note for r in deviations(_mhc_compare()[1]).values())
+    monkeypatch.setattr(Orders, "rests_on_alignment", lambda self, quantity, name: True)
+    planted = deviations(_mhc_compare.__wrapped__()[1])
+    assert {key for key, r in planted.items() if ALIGNMENT_NOTE in r.note} == {
+        key for key, r in planted.items() if r.kind == "real"} == {("xh@n", 1)}
+
+
 @pytest.mark.slow
 def test_frozen_per_copy_parameter_has_no_update_readiness_dependency():
     """A frozen random per-copy weight contributes its init deviation without an update."""

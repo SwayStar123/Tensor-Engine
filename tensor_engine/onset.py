@@ -28,8 +28,8 @@ from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import ANY
-from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError, evaluate_with_shares,
-                    forward_scales, state)
+from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
+                    InvalidTrainingState, evaluate_with_shares, forward_scales, state)
 
 
 class DegenerateInit(DerivationError):
@@ -53,8 +53,13 @@ TRAINED_ALIGNMENT = Stated(
     "by the first update. The orders listed (`Orders.trained_alignment`) differ at the recurrence's fixed point from "
     "the same recurrence at the init-scale coherence throughout, so they rest on that alignment, and the step it is "
     "built by is not derived: it may grow with the width, so `Orders.fixed_point` is where the recurrence stabilises "
-    "and those orders hold from it only if the alignment is built by then (every trained parameter's, where the "
-    "recurrence refuses a training state).",
+    "and those orders hold from it only if the alignment is built by then.",
+)
+
+REFUSED_RECURRENCE = Stated(
+    "attainment unknown: recurrence refused",
+    "onset's recurrence refuses a training state (its rules raise issues there, `solve.InvalidTrainingState`), so no "
+    "order of the parameter is derived attained at any step, the steady order included.",
 )
 
 @dataclass(frozen=True)
@@ -432,16 +437,17 @@ class CommonPart:
     without: Assumptions
 
 
-def alignment_params(derivation, optimizer) -> frozenset[str]:
-    """The parameters whose gradient or update, or whose op's output change, holds at onset's fixed point only on
-    `TRAINED_ALIGNMENT` (`Orders.trained_alignment`); every trained one where the recurrence refuses a state."""
+def alignment_params(derivation, optimizer) -> tuple[frozenset[str], Stated]:
+    """(parameters, what they state): those whose gradient or update, or whose op's output change, holds at onset's
+    fixed point only on `TRAINED_ALIGNMENT` (`Orders.trained_alignment`); every trained one, `REFUSED_RECURRENCE`,
+    where the recurrence refuses a training state."""
     try:
         rests = orders(derivation, optimizer).trained_alignment
-    except DerivationError:     # no training state for the recurrence to read: attained at no derived step
-        return frozenset(p for p, r in derivation.params.items() if r.mu is not None)
+    except InvalidTrainingState:
+        return frozenset(p for p, r in derivation.params.items() if r.mu is not None), REFUSED_RECURRENCE
     changed = {op.param.name for op in derivation.graph.ops
                if op.param is not None and op.output.name in rests.get("delta", ())}
-    return frozenset(rests.get("grad", frozenset()) | rests.get("update", frozenset()) | changed)
+    return frozenset(rests.get("grad", frozenset()) | rests.get("update", frozenset()) | changed), TRAINED_ALIGNMENT
 
 
 def common_parts(derivation) -> tuple[CommonPart, ...]:
@@ -464,7 +470,7 @@ def common_parts(derivation) -> tuple[CommonPart, ...]:
     return tuple(p for p in parts if p.params)
 
 
-def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: Mono, peak: Mono,
+def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: Mono, at_init: Mono,
                 damping: bool) -> Mono | None:
     if g is None:
         return None
@@ -473,7 +479,8 @@ def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: 
     # Below the training-scale damping, measure the transform's stated homogeneity from that scale.
     if damping and damped is not None and g != g.max(training):
         return mu + (g - g.max(training)) * damped
-    return mu + (g - peak) * degree
+    sized_by = training.max(at_init) if optimizer.sized_by_peak(param, geometry) else training     # `step_gradient`
+    return mu + (g - sized_by) * degree
 
 
 def _vanishing(v: Scale, zetas: set[str]) -> tuple[Scale | None, Scale]:
@@ -542,7 +549,16 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
     with the built shares they imply at the derivation's scales (the gradients the shares read change with them), the
     rules' reference scales staying the derivation's; shares that do not settle are read as the whole change built and
     stated (`Orders.stated`, "unsettled built shares"). The orders whose fixed point the training-scale reading sets
-    are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`)."""
+    are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`); memoised on the derivation (`Derivation.orders_memo`)."""
+    read = (derivation.graph, derivation.assumptions, derivation.params, derivation.scales, derivation.forward,
+            derivation.evaluated_factors, optimizer, reading)
+    key = (*map(id, read), damping)
+    if key not in derivation.orders_memo:
+        derivation.orders_memo[key] = read, _orders(derivation, optimizer, damping, reading)
+    return derivation.orders_memo[key][1]
+
+
+def _orders(derivation, optimizer, damping: bool, reading) -> Orders:
     out = _recurrence(derivation, optimizer, damping, reading, aligned=True)
     unaligned = _recurrence(derivation, optimizer, damping, reading, aligned=False)
     inputs = {t for t, tensor in derivation.graph.tensors.items() if tensor.producer is None}   # gradients unused
@@ -605,7 +621,7 @@ def _recurrence(derivation, optimizer, damping: bool, reading, aligned: bool) ->
         _, tensor_grad, grads = state(derivation, now, before, forward)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         update = {p: _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, grads[p], training[p],
-                                 training[p].max(at_init[p]), damping) for p in trained}
+                                 at_init[p], damping) for p in trained}
         step = {p: replace(s, mu=update[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
         changed = GradientScale.TRAINING if aligned else GradientScale.INIT
         change = state(derivation, step, built_by(k, changed), forward)[0]

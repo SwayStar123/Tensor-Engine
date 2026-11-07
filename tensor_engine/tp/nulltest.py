@@ -114,8 +114,9 @@ class Resolution:
 
     def resolved(self, kind: str, name: str, total, second, terms: int, order: Fraction | float):
         """The mask of entries of ``total`` (sums of ``terms`` terms, ``second`` the sums of their squares) told from
-        zero, as one family of the run (``kind`` "tensor": a tape node, ``name@layer`` or a parameter's ``name__layer``;
-        "param": an update's ``name__layer``); ``order``: the power of r their law of large numbers carries (infinite
+        zero, as one family of the run (``kind`` "tensor": a gradient sum into a tape node, ``name@layer`` or a
+        parameter's ``name__layer``; "forward": a forward reduction's value, ``name@layer``; "param": an update
+        applied to an input, ``name__layer``); ``order``: the power of r their law of large numbers carries (infinite
         where the caller has none: a told entry then counts at every order). The advertised false-alarm bound requires
         independent symmetric null terms; this method does not verify those assumptions for the caller's integrand."""
         z = self.level(total.numel())

@@ -14,11 +14,11 @@ from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, deri
 from tensor_engine.assumptions import EXACT_CANCELLATION
 from tensor_engine.model_zoo.models import (attention_block, copy_sum, mlp, parallel_block, readout_into_stack,
                                            transformer)
-from tensor_engine.onset import TRAINED_ALIGNMENT, Orders, common_parts, orders
+from tensor_engine.onset import REFUSED_RECURRENCE, TRAINED_ALIGNMENT, Orders, common_parts, orders
 from tensor_engine.parameterization import rule_for
 from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
 from tensor_engine.tp import BASE_EPS
-from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, DerivationError
+from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidTrainingState
 from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _first_steps, _nondegeneracy,
                                       _past_crossovers, compare, rank_regime_mismatches, scalar_exp, verdicts)
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
@@ -229,14 +229,26 @@ def test_no_order_of_an_mlp_rests_on_the_training_alignment():
         assert not any(TRAINED_ALIGNMENT in stated for stated in d.param_stated.values())
 
 
+def test_orders_are_memoised_on_what_they_read():
+    """`derive_for`'s orders (`onset.alignment_params`) are the ones `orders` returns after; a copy with other scales,
+    or another damping, reads anew."""
+    d = derive_for(mlp(), SGD)
+    ahead = orders(d, SGD)
+    assert len(d.orders_memo) == 1 and orders(d, SGD) is ahead
+    assert orders(d, SGD, damping=False) is not ahead
+    moved = replace(d, scales={**d.scales})
+    assert orders(moved, SGD) is not ahead and orders(moved, SGD).update == ahead.update
+
+
 def test_a_recurrence_refusing_the_training_state_leaves_every_attainment_undetermined():
     """Where onset's recurrence refuses a training state (a stream gradient that does not settle), no order is shown
-    attained at a fixed step: every trained parameter states it."""
+    attained at a fixed step: every trained parameter states that refusal, not the training-built alignment."""
     d = derive_for(readout_into_stack(), ADAM)
-    with pytest.raises(DerivationError, match="invalid training state"):
+    with pytest.raises(InvalidTrainingState, match="invalid training state"):
         orders(d, ADAM)
     trained = [name for name, r in d.params.items() if r.mu is not None]
-    assert trained and all(TRAINED_ALIGNMENT in d.param_stated[name] for name in trained)
+    assert trained and all(REFUSED_RECURRENCE in d.param_stated[name] for name in trained)
+    assert not any(TRAINED_ALIGNMENT in stated for stated in d.param_stated.values())
 
 
 def test_a_planted_lr_fault_is_real_from_its_first_step():

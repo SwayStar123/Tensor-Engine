@@ -142,7 +142,8 @@ def tp_orders(trace: Trace, steps: int) -> list[tuple[str, str, int, Fraction | 
 
 
 def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | None = None) -> list[Row]:
-    """Compare each centered TP series once its producing dependencies reach their fixed points."""
+    """Compare each centered TP series once its producing dependencies reach their fixed points; a real row whose
+    dependency's order rests on the training-built alignment (`Orders.rests_on_alignment`) cites `TRAINED_ALIGNMENT`."""
     if not trace.values:        # saturated at step 0: no state recorded
         return []
     rows = []
@@ -177,6 +178,7 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
                             f"{_transient(ahead)}", kind="unresolved"))
             continue
         first = max((step for _, _, step in first_steps), default=1)
+        aligned = any(ahead.rests_on_alignment(quantity, dependency) for quantity, dependency in dependencies)
         if first > last:
             rows.append(Row("deviation", f"{name}@{axis}", last, claim, None, 0.0, "unavailable",
                             f"dependencies reach their steady orders at step {first}, after trace step {last}; "
@@ -194,9 +196,12 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
                 actual, coefficient = None, 0.0
             verdict = "agree" if actual == claim else "TP LARGER" if claim is None or (
                 actual is not None and actual > claim) else "TP smaller"
-            rows.append(Row("deviation", f"{name}@{axis}", step, claim, actual, coefficient, verdict,
-                            _transient(ahead) if dependencies else "",     # reads the engine's transient orders
-                            kind="agree" if verdict == "agree" else "real"))
+            row = Row("deviation", f"{name}@{axis}", step, claim, actual, coefficient, verdict,
+                      _transient(ahead) if dependencies else "",     # reads the engine's transient orders
+                      kind="agree" if verdict == "agree" else "real")
+            if row.kind == "real" and aligned:
+                _add_note(row, ALIGNMENT_NOTE)
+            rows.append(row)
     return rows
 
 
@@ -372,6 +377,10 @@ def verdicts(rows, engine: dict, noise: ParticleNoise | None = None, shifts: dic
     return out
 
 
+ALIGNMENT_NOTE = (f"{TRAINED_ALIGNMENT.name}: the fixed point's order rests on the training-built alignment, built "
+                  "by a step not derived")
+
+
 def _add_note(row: Row, note: str) -> None:
     row.note = f"{row.note}; {note}" if row.note else note
 
@@ -452,8 +461,7 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None, param_state
             r.kind = "onset"
         _add_note(r, _transient(ahead))
         if k >= fixed and ahead.rests_on_alignment(quantity, r.name):
-            _add_note(r, f"{TRAINED_ALIGNMENT.name}: the fixed point's order rests on the training-built alignment, "
-                      "built by a step not derived")
+            _add_note(r, ALIGNMENT_NOTE)
     return rows
 
 
@@ -465,12 +473,12 @@ def _summed(node: str) -> tuple[str, str]:
 
 def _tested(floors: dict, step: int, tensors=(), params=()) -> dict:
     """The run's null tests at training state ``step`` of the sums of these tensors' or parameters' gradients (key:
-    floor, `Resolution.floors`, nodes read by `_summed`). The tested kind is not read: a broadcast parameter's gradient
-    sum is tested as a tape node ("tensor"), a matrix update's as "param"."""
+    floor, `Resolution.floors`, nodes read by `_summed`): kind "tensor" only, a forward reduction ("forward") and an
+    update applied to an input ("param", Delta W y) being other sums than the gradient's."""
     def named(node: str) -> bool:
         quantity, name = _summed(node)
         return name in (tensors if quantity == "tensor_grad" else params)
-    return {key: f for key, f in floors.items() if key[2] == step and named(key[1])}
+    return {key: f for key, f in floors.items() if key[0] == "tensor" and key[2] == step and named(key[1])}
 
 
 def _floor(floors: dict, step: int, tensors=(), params=()) -> float | None:

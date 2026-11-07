@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-07 — A one-source depth read's query takes no step; the engine reads it nonzero
+
+TP reference, fuzz 34 under Adam (`experiments/onset_attainment.py`'s recipe, `limit_reference`, steps 1-6): the depth
+read `read3` reads a stack holding one source, so its query's gradient is exactly zero (a softmax over one entry) and
+the limit's update of `read3` is exactly zero at every step; the engine derives n^-1 and onset predicts it nonzero from
+step 1 (r^-3/2, then r^-1). An exact zero the structure fixes, which onset misses: an engine finding, open (the rows
+stay real).
+
 ## 2026-11-07 — The q/k-norm gains' common part is attained under SGD, not shown under Adam
 
 `python -m experiments.tied_knorm --case untied --steps 1|2 --optimizer sgd|adam` (8 seeds, r = 1..64). SGD: the k-norm

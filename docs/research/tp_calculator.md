@@ -10,15 +10,10 @@ the zoo, the corpus and the fuzz graphs (`results/tp_reference/REPORT.md`). Open
 - step-1 transients: onset over-predicts a key-query product's step-1 change in layer 0 only (F8 / fuzz V4); transient
   orders need step-k copy deviations and propagation shares (F11, gate / router step-1 `delta` rows);
 - steady scan / depth-read value sums (REPORT pass 2): fuzz 25's delta-rule and fuzz 34's depth-read rows sit at
-  onset's fixed point on the training-scale alignment, which onset reads as built by step 1's update; now stated
-  (`onset.TRAINED_ALIGNMENT`, "attainment step undetermined", cited on those rows; they stay real). The statement is
-  every order whose fixed point the training-scale reading sets, so it also covers attention W_q / W_k and q/k-norm
-  gains, which the limit shows attained at step 2: the engine cannot tell slow from fast alignment. Reproducer
-  `experiments/onset_attainment.py`: the limit stays r^-1/2 below the engine at steps 2-6; finite width (Adam,
-  eps 1e-4, r 4-64, 3 seeds) is near the engine's slopes for fuzz 25's changes from step 2 and moves from the limit's
-  order (step 2) toward the engine's (steps 5, 20) for fuzz 34's read gradient: which side is right is open. fuzz 34's
-  one-source read `read3` has an exactly zero query gradient (a softmax over one entry) that the engine reads r^0
-  (onset misses this zero);
+  onset's fixed point on the training-scale alignment, read as built by step 1's update: stated
+  (`onset.TRAINED_ALIGNMENT`, cited on those rows; they stay real), also on attention W_q / W_k and q/k-norm gains,
+  which the limit shows attained at step 2. `experiments/onset_attainment.py`: finite width sides with the engine for
+  fuzz 25 and moves from the limit toward the engine for fuzz 34 (open). fuzz 34's `read3`: findings 2026-11-07;
 - nondegeneracy rows (F3, q/k-norm gains): the stated training-built means are not certified (a joint law through
   softmax, norm and sigmoid; no low-dimensional quadrature); a row is open only where the limit told no entry of the
   mean's sum from zero at the engine's order (`Resolution.told`), so a fault at the mean-zero order stays real where

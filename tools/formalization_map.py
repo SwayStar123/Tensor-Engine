@@ -242,6 +242,8 @@ ASSUMPTION_DISPOSITIONS = {
     "attainment step undetermined": ("conditional modelling assumption — onset reads the training-scale alignment "
                                      "as built by the first update; the step it is built by is not derived and "
                                      "can grow with the width (fuzz 25 / 34, experiments/onset_attainment.py)"),
+    "attainment unknown: recurrence refused": ("conditional modelling assumption — onset's recurrence refuses a "
+                                               "training state, so no order's attainment step is derived"),
     "attained step magnitude": "conditional modelling assumption — damping claims are upper bounds; step-1 attainment at init is proved for a norm gain (a batch: under an aggregated-cotangent condition), trained attainment is not derived (docs/research/gain_cotangent_nondegeneracy.md)",
     "exact cancellation": "conditional numerical regime, not proved: the Lean statements are over ℝ; executed in floats a cancelled gradient is a rounding residue (tests/test_exact_arithmetic.py)",
     "exact zero products": "conditional numerical regime, not proved: the Lean statements are over ℝ; an exact zero product stays 0 in floats only while values are finite and no eps vanishes in the state dtype (tests/test_exact_arithmetic.py)",
