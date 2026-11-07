@@ -74,10 +74,10 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claims_used, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, forward_attained, input_names, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          LOSS_INVARIANT_PARAMETER, NAME_LISTS, PARAM_PAIRS, STATED_DESIDERATA, TRAINING_GRADIENT_LR,
-                          UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence, ExactRank,
+                          LOSS_INVARIANT_PARAMETER, STATED_DESIDERATA, TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence, ExactRank,
                           GradientScale, Propagation, Stated, Structure, attained_divisors,
-                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence)
+                          entry_name, held, name_fields, one_sided_gradient_coefficients, previous_solve_fixed_point,
+                          readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, exact_key, message, mono_max, mono_min,
                         ray_label, same_on_axes, swept, sweeping)
@@ -3004,31 +3004,31 @@ def _check_assumed_names(graph: Graph, assumptions: Assumptions) -> None:
 
 def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tuple[Assumptions, list[str]]:
     """``assumptions`` as the user's ``source`` graph validates them, less the entries naming what `unstepped_graph`
-    dropped (no rule reads them): every name-carrying field (`assumptions.NAME_LISTS` and the pairs); and an issue
+    dropped (no rule reads them): every name-carrying field (`assumptions.name_fields`); and an issue
     for each entry dropped."""
     _check_assumed_names(source, assumptions)
     _check_coherent_tensors(source, assumptions)
-    dropped = source.tensors.keys() - graph.tensors.keys()
-    dropped_params = source.params.keys() - graph.params.keys()
+    gone_of = {"tensor": source.tensors.keys() - graph.tensors.keys(),
+               "param": source.params.keys() - graph.params.keys()}
     kept = {t.source for t in graph.tensors.values()}
-    # per field, (entry, kept)
-    named = {key: [(n, n not in dropped) for n in getattr(assumptions, key) or ()] for key in NAME_LISTS}
-    named |= {key: [(pair, pair[0] not in dropped_params) for pair in getattr(assumptions, key)] for key in PARAM_PAIRS}
-    named["broadcast_means"] = [(m, m[0] not in dropped) for m in assumptions.broadcast_means or ()]
-    named["init_coherent"] = [(t, t.source in kept) for t in assumptions.init_coherent or ()]
-    changes = {key: None if getattr(assumptions, key) is None else tuple(entry for entry, keep in entries if keep)
-               for key, entries in named.items()}
-    gone = [(key, entry) for key, entries in named.items() for entry, keep in entries if not keep]
-    if not gone:
-        return replace(assumptions, **changes), []
     reached = source.reaching()
     issues = []
-    for key, entry in gone:
-        name = entry if isinstance(entry, str) else entry[0] if isinstance(entry, tuple) else entry.name
-        why = ("no loss reaches" if name not in reached.tensors.keys() | reached.params.keys() else
-               "is unstepped" if name in source.params else "only an unstepped parameter's dropped op outputs")
-        issues.append(f"assumption {key} names {name}, which {why}; dropped")
-    return replace(assumptions, **changes), issues
+    for named in name_fields():
+        value = held(assumptions, named.path)
+        if value is None:
+            continue
+        dropped = [named.kind == "random" and e.source not in kept or entry_name(e) in gone_of.get(named.kind, ())
+                   for e in value]
+        if not any(dropped):
+            continue
+        assumptions = with_held(assumptions, named.path, tuple(e for e, gone in zip(value, dropped) if not gone))
+        gone = [e for e, gone in zip(value, dropped) if gone]
+        for entry in gone:
+            name = entry_name(entry)
+            why = ("no loss reaches" if name not in reached.tensors.keys() | reached.params.keys() else
+                   "is unstepped" if name in source.params else "only an unstepped parameter's dropped op outputs")
+            issues.append(f"assumption {'.'.join(named.path)} names {name}, which {why}; dropped")
+    return assumptions, issues
 
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:

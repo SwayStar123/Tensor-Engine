@@ -9,7 +9,9 @@ selecting another branch.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from functools import cache
+from typing import NamedTuple
+from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from fractions import Fraction
 from statistics import NormalDist
@@ -58,8 +60,9 @@ class Propagation:
     axes grow together), or None (nothing is built: the change is independent of W, as a dropout mask's noise is).
     ``default`` is read for the uses not listed (0: fully built, the worst case). Only uses with fan_in > fan_out on
     some axis are sensitive to it (otherwise the coherent gain does not exceed the CLT one)."""
-    shares: tuple[tuple[str, Mono | Envelope | None], ...] = ()
-    default: Mono | None = Mono()
+    shares: tuple[tuple[str, Mono | Envelope | None], ...] = field(
+        default=(), metadata={"names": "tensor", "fallback": "default"})
+    default: Mono | None = field(default=Mono(), metadata={"names": None})
 
     def __post_init__(self):
         # one entry per use (the last given wins), in name order: equal assumptions compare equal
@@ -883,6 +886,9 @@ NON_LAZY = Stated(
 STATED_DESIDERATA = {"nondegenerate": NONDEGENERATE, "non_lazy": NON_LAZY}
 
 
+UNNAMED = {"names": None}      # field metadata: names nothing (`name_fields`)
+
+
 @dataclass(frozen=True)
 class Assumptions:
     """Modelling choices that the derivation depends on. They are config, not truths.
@@ -961,22 +967,23 @@ class Assumptions:
     ValueError. A beta given here must lie in [0, 1].
     """
 
-    update_alignment: Structure | Beta = Structure.ALIGNED
-    structures: tuple[tuple[str, Structure | Beta], ...] = ()
-    propagation: Propagation | None = None
-    activation_alignment: Coherence = Coherence.ALIGNED
-    gradient_scale: GradientScale = GradientScale.TRAINING
-    value_independence: Beta = Beta("1")
-    capture_joint_law: JointLaw = JointLaw.UNKNOWN
-    update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = ()
-    init_coherent: tuple[Tensor, ...] | None = None
-    coherent_averages: tuple[str, ...] | None = None
-    depth_tied: tuple[str, ...] | None = None
-    copy_common: tuple[str, ...] | None = None
-    grown_starts: tuple[str, ...] | None = None
-    sinkhorn_defect_decay: Mono = Mono()
-    broadcast_means: tuple[tuple[str, BroadcastMean], ...] | None = None
-    desiderata: tuple[str, ...] = DESIDERATA
+    update_alignment: Structure | Beta = field(default=Structure.ALIGNED, metadata=UNNAMED)
+    structures: tuple[tuple[str, Structure | Beta], ...] = field(
+        default=(), metadata={"names": "param", "fallback": "update_alignment"})
+    propagation: Propagation | None = field(default=None, metadata={"nested": Propagation})
+    activation_alignment: Coherence = field(default=Coherence.ALIGNED, metadata=UNNAMED)
+    gradient_scale: GradientScale = field(default=GradientScale.TRAINING, metadata=UNNAMED)
+    value_independence: Beta = field(default=Beta("1"), metadata=UNNAMED)
+    capture_joint_law: JointLaw = field(default=JointLaw.UNKNOWN, metadata=UNNAMED)
+    update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = field(default=(), metadata={"names": "param"})
+    init_coherent: tuple[Tensor, ...] | None = field(default=None, metadata={"names": "random"})
+    coherent_averages: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    copy_common: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    grown_starts: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    sinkhorn_defect_decay: Mono = field(default=Mono(), metadata=UNNAMED)
+    broadcast_means: tuple[tuple[str, BroadcastMean], ...] | None = field(default=None, metadata={"names": "tensor"})
+    desiderata: tuple[str, ...] = field(default=DESIDERATA, metadata=UNNAMED)
 
     def __post_init__(self):
         def put(name: str, value) -> None:
@@ -995,9 +1002,9 @@ class Assumptions:
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
-        for name in NAME_LISTS:
-            if getattr(self, name) is not None:
-                put(name, tuple(getattr(self, name)))
+        for named in name_fields():
+            if len(named.path) == 1 and getattr(self, named.path[0]) is not None:
+                put(named.path[0], tuple(getattr(self, named.path[0])))
         if not isinstance(self.sinkhorn_defect_decay, Mono) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):
             raise ValueError(f"sinkhorn_defect_decay must be a Mono of positive exponents, not {self.sinkhorn_defect_decay!r}")
         if self.broadcast_means is not None:
@@ -1016,29 +1023,58 @@ class Assumptions:
     def held_for(self, name: str) -> tuple:
         """What the assumptions hold for the parameter or tensor ``name``, each field's default filled in (a restated
         default is no difference): equal for two names they treat alike."""
-        def paired(field: str):
-            value = getattr(self, field)
-            found = None if value is None else dict(value).get(name)
-            return self.update_alignment if field == "structures" and found is None else found
+        def read(named: NamedField):
+            value = held(self, named.path)
+            if value is None:
+                return None
+            fallback = None if named.fallback is None else getattr(held(self, named.path[:-1]), named.fallback)
+            return {entry_name(e): e[1] if isinstance(e, tuple) else True for e in value}.get(name, fallback)
 
-        def listed(field: str):
-            value = getattr(self, field)
-            return None if value is None else name in {x if isinstance(x, str) else x.name for x in value}
-
-        return (*(paired(field) for field in PARAM_PAIRS + TENSOR_PAIRS), *(listed(field) for field in
-                                                                         NAME_LISTS + TENSOR_LISTS),
-                None if self.propagation is None else self.propagation.share(name))
+        return tuple(read(named) for named in name_fields())
 
 
-# `Assumptions` fields by how they hold names (`parts._aliased`, `Assumptions.held_for`; a test keeps them complete):
-# lists of names, lists of tensors (the init-coherent ones, matched by random source, which `parts` copies share),
-# (parameter, value) and (tensor, value) pairs, none; and ``propagation`` (its uses' shares)
-NAME_LISTS = ("coherent_averages", "depth_tied", "copy_common", "grown_starts")
-TENSOR_LISTS = ("init_coherent",)
-PARAM_PAIRS = ("structures", "update_ranks")
-TENSOR_PAIRS = ("broadcast_means",)
-UNNAMED = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence", "capture_joint_law",
-           "sinkhorn_defect_decay", "desiderata")
+class NamedField(NamedTuple):
+    path: tuple[str, ...]        # attribute path from the `Assumptions`
+    kind: str                    # "tensor" or "param" names, or "random": tensors matched by random source
+    fallback: str | None         # sibling attribute read for an unlisted name
+
+
+@cache
+def name_fields(cls: type | None = None, path: tuple[str, ...] = ()) -> tuple[NamedField, ...]:
+    """Every field of `Assumptions` holding names, nested dataclasses included, as each field declares it: metadata
+    ``names`` (the kind, or None for a field naming nothing) or ``nested`` (the dataclass whose fields to read).
+    Entries are names, (name, value) pairs or tensors (`entry_name`); `solve._without_pruned`, `parts._aliased` and
+    `Assumptions.held_for` all walk it, and a test requires every field to declare."""
+    found = []
+    for f in fields(cls or Assumptions):
+        if "nested" in f.metadata:
+            found += name_fields(f.metadata["nested"], path + (f.name,))
+        elif f.metadata["names"] is not None:
+            found.append(NamedField(path + (f.name,), f.metadata["names"], f.metadata.get("fallback")))
+    return tuple(found)
+
+
+def entry_name(entry) -> str:
+    return entry if isinstance(entry, str) else entry[0] if isinstance(entry, tuple) else entry.name
+
+
+def held(owner, path: tuple[str, ...]):
+    """The value at ``path`` below ``owner``; None where a nested dataclass is absent."""
+    for attr in path:
+        if owner is None:
+            return None
+        owner = getattr(owner, attr)
+    return owner
+
+
+def with_held(owner, path: tuple[str, ...], value):
+    """``owner`` with the value at ``path`` replaced (unchanged where a nested dataclass is absent)."""
+    inner = getattr(owner, path[0])
+    if len(path) > 1:
+        value = None if inner is None else with_held(inner, path[1:], value)
+        if inner is None:
+            return owner
+    return replace(owner, **{path[0]: value})
 
 
 def _unit(value, what: str):

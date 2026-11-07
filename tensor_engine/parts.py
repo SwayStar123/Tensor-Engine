@@ -9,8 +9,8 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from . import solve
-from .assumptions import (NAME_LISTS, PARAM_PAIRS, TENSOR_PAIRS, Assumptions, GradientScale, NotDerived,
-                          NotMaximal, Stated)
+from .assumptions import (Assumptions, GradientScale, NotDerived, NotMaximal, Stated, entry_name, held, name_fields,
+                          with_held)
 from .calculus import ManifoldPer, RowBlocks
 from .exponents import ONE, Envelope, Mono
 from .graph import Graph, Op, Tensor
@@ -464,20 +464,17 @@ def _copy(g: Graph, op: Op, source: Tensor | None, reader: str) -> Op:
 
 
 def _aliased(assumptions: Assumptions, copies: Copies, originals: bool = True) -> Assumptions:
-    """``assumptions`` with each name it holds (`NAME_LISTS`, the pairs, the propagation's uses) followed by its
-    copies'; without ``originals``, the copied names (gone from the split graph) are dropped. The init-coherent tensors
-    (`TENSOR_LISTS`) are matched by random source, which a copy shares (`_copy`)."""
-    def pairs(value, of):
-        kept = value if originals else tuple(p for p in value if p[0] not in of)
-        return kept + tuple((c, setting) for name, setting in value for c in of.get(name, ()))
+    """``assumptions`` with each name it holds (`name_fields`) followed by its copies'; without ``originals``, the
+    copied names (gone from the split graph) are dropped. The init-coherent tensors are matched by random source, which
+    a copy shares (`_copy`)."""
+    def follow(entries, of):
+        kept = entries if originals else tuple(e for e in entries if entry_name(e) not in of)
+        return kept + tuple(c if isinstance(e, str) else (c, e[1]) for e in entries for c in of.get(entry_name(e), ()))
 
-    changed = {f: pairs(value, of) for fields, of in ((PARAM_PAIRS, copies.params), (TENSOR_PAIRS, copies.tensors))
-               for f in fields if (value := getattr(assumptions, f)) is not None}
-    changed |= {f: tuple(n for n in value if originals or n not in copies.tensors)
-                + tuple(c for n in value for c in copies.tensors.get(n, ()))
-                for f in NAME_LISTS if (value := getattr(assumptions, f)) is not None}
-    if assumptions.propagation is not None:
-        changed["propagation"] = replace(assumptions.propagation,
-                                         shares=pairs(assumptions.propagation.shares, copies.tensors))
-    changed = {f: value for f, value in changed.items() if value != getattr(assumptions, f)}
-    return replace(assumptions, **changed) if changed else assumptions
+    for named in name_fields():
+        value = held(assumptions, named.path)
+        if value is not None and named.kind != "random":
+            followed = follow(value, copies.params if named.kind == "param" else copies.tensors)
+            if followed != value:
+                assumptions = with_held(assumptions, named.path, followed)
+    return assumptions
