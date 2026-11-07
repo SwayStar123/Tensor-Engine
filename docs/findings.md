@@ -6,7 +6,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-06)
 
-Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does). At branch L^-1/2 a tied stack's init forward exponents are depth-free in `evaluate` while its own `depth_share` (and the executor) has the stream grow L^1/2, so the engine's coherent init gain of the tied gradient (1) misses the measured 0.49 ([findings log](findings_log.md#2026-11-06--at-branch-l-12-the-engines-init-forward-and-its-depth-sum-disagree-on-a-tied-stack)).
+Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does).
 
 An EMA of gap (B/D)^a (a ≤ 1) sets lr ∝ (B/D)^((1+a)/2) for sign-like readouts (measured −0.785 vs −3/4 at a = 1/2; the finite-K excess is attributed to finite memory, [log](findings_log.md#2026-11-06--signs-k0--512-excess-is-attributed-to-finite-memory-fixed-lion)), (B/D)^1/2 for a normalised linear one (Adam), B^1/2 (B/D)^(1/2+a) for heavy ball; Lion's class follows its readout ([log](findings_log.md#2026-11-06--an-ema-clock-between-fixed-and-slow-sets-the-lr-through-its-accumulated-covariance-lions-β1-decides-its-class)).
 
@@ -274,6 +274,9 @@ before they are relied on.
   - Every frontier primitive has a conformance case. AttnRes depth changes are whitelisted; its later-step behavior is
     uncalibrated and its detector has no measured power control, so the optimizer-dependent interpretation and earlier
     raw counts are not current beliefs.
+  - depth_stack's backward gives the stack's first entry (an embedding) the typical entry's gradient, L^-1/2 at init;
+    the early reads make it depth-independent (derived, K = 1 approximation; measured flat over 2-128 blocks; strict
+    xfail; findings log 2026-11-06 'A wrong rule of a primitive's own').
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
@@ -501,9 +504,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [At branch L^-1/2 the engine's init forward and its depth sum disagree on a tied stack](findings_log.md#2026-11-06--at-branch-l-12-the-engines-init-forward-and-its-depth-sum-disagree-on-a-tied-stack)
 - [Measured slopes sit off their exponents at small sizes beyond the seed-set band](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)
-- [A wrong rule of a primitive's own fails its case except in seven directions, one of which hints at an engine error](findings_log.md#2026-11-06--a-wrong-rule-of-a-primitives-own-fails-its-case-except-in-seven-directions-one-of-which-hints-at-an-engine-error)
+- [A wrong rule of a primitive's own fails its case except in seven directions, one of which is an engine error](findings_log.md#2026-11-06--a-wrong-rule-of-a-primitives-own-fails-its-case-except-in-seven-directions-one-of-which-is-an-engine-error)
 - [Attention-mask nulls: 213 of 240 powered, 17 unresolved and stated by their rules, none contradicted](findings_log.md#2026-11-06--attention-mask-nulls-213-of-240-powered-17-unresolved-and-stated-by-their-rules-none-contradicted)
 - [The release "write" role was gauge-dependent: under unit scaling the lr-sign rule called residual writes "hidden"](findings_log.md#2026-11-06--the-release-write-role-was-gauge-dependent-under-unit-scaling-the-lr-sign-rule-called-residual-writes-hidden)
 - [The positions-incoherent SGD step's P^-1/2 is not derived](findings_log.md#2026-11-06--the-positions-incoherent-sgd-steps-p-12-is-not-derived)

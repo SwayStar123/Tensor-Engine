@@ -3,21 +3,6 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-06 — At branch L^-1/2 the engine's init forward and its depth sum disagree on a tied stack
-
-The zoo transformer tied across depth at branch L^-1/2 (no stable parameterization), evaluated at the untied stack's
-derived point with the tie read coherently: `evaluate`'s forward exponents are depth-free (res_mlp, ln_f: 1; the
-residual's forward rule keeps the stream at its scale and records "branches summed over depth stay within the
-stream's scale (L^(1/2))" as an issue), while the same op's `depth_share` gives the init sum L^(1/2) and the executor
-measures it (0.546). The backward reads the depth-free forward, so the engine's init-scale gain of the tied W_q's
-gradient over an untied layer's is 1 (coherent) or 1/2 (independent), at both branch scales. Measured: 0.90 at L^-1
-(coherent), 0.49 at L^-1/2: the coherent accumulation (L) times the final norm's 1/rms of the grown stream
-(L^-1/2), which neither reading renders; numerically it equals the independent reading's 1/2. (At the training
-gradient scale the coherent reading gives 1/2 too, through the stream's per-step change L^(1/2): that coincidence
-was misread in an earlier version of this entry.) Open: the forward rule's requirement at an unstable point is not
-propagated as the stream's scale; no engine change, as what the forward should return where the requirement fails
-is not settled (`tests/test_depth_tied.py`, strict xfail at L^-1/2).
-
 ## 2026-11-06 — Measured slopes sit off their exponents at small sizes beyond the seed-set band
 
 Gated by the calibrated seed-set band (`tests/slope_null.py`), these slopes miss the engine's exponent by more than
@@ -51,7 +36,7 @@ Not finite-size, and not gated at the allowance:
 - The gain step's second-order remainders (`test_gain_lr`): their exponents are not derived (open); the test checks
   only that they fall below the first-order term, with no power check.
 
-## 2026-11-06 — A wrong rule of a primitive's own fails its case except in seven directions, one of which hints at an engine error
+## 2026-11-06 — A wrong rule of a primitive's own fails its case except in seven directions, one of which is an engine error
 
 `test_primitive_case_fires_on_a_mutated_own_rule` shifts each rule (forward, delta, backward, parameter gradient) of
 each case's primitive by n^±1/2 along the case's axes and requires a refusal, a failing gate in some run, or an explained
@@ -61,9 +46,18 @@ baseline too). Seven directions stay silent unexplained (strict expected misses,
   cannot tell the shipped rule from √n larger. `claims.SINKHORN_STEP_DERIVATIVE`, the rule's source, is an upper bound
   (`Sinkhorn.first_step_excluded`), but no derived bound (`bounds`) covers that check.
 - depth_stack backward, both signs: the case's declared deviation on the embedding's gradient (open above, measured
-  about 0.5 above the engine) is the size of the +1/2 shift, and also hides the -1/2 one. A deviation of this size on a
-  one-line identity-like backward may be an engine error in depth_stack's backward; it needs a theory-first look, no
-  resolution is claimed here.
+  about 0.5 above the engine) is the size of the +1/2 shift, and also hides the -1/2 one. It is an engine error, not a
+  profile. At init, with uniform read weights (zero queries), same-scale sources (no branch multiplier) and a norm
+  after each read, entry s at depth L gets G_s^2 = G_out^2 / (rho^2 (L+1)) + sum over reads r at l > s of
+  G_r^2 / (rho^2 |sources_r|) (rho the sources' RMS: the norm multiplies by |sources|^1/2 / rho, the block's sublayers
+  restore rho), so G_s ~ G_typ (L/s)^1/2. This assumes K = sum c_r^2 / sum f_r^2 = 1, the sublayers' backward over
+  forward mean-square gain; GELU gives K <= 1.07, an extra L^((K-1)/2) <= L^0.036 on the first entry. Measured (Muon,
+  8 seeds, 2-128 blocks): embed gradient 0.22-0.26, slope +0.036 (consistent), local slopes -0.11 to +0.24 with no
+  drift; its parameter gradient +0.02. Fix: depth_stack's backward for an entry at position s is the stack's gradient
+  times (L/s)^1/2: G L^1/2 for the first entry, G for s ~ L. Not a one-line change: the stack's backward has no
+  per-position profile. The training (coherent) reading is not derived. The executor records the stack as its first
+  entry, so the stack's deviation stays after the fix. Strict xfail:
+  `test_the_first_entrys_gradient_is_set_by_the_early_reads`.
 - feature_reduce backward down (W_in's gradient) and sink_softmax parameter gradient down: the shifted exponent stays
   within the allowance plus the margin, so those cases are underpowered at n^1/2 (about 400 and 55 seeds needed).
 - score_bias delta down and depth_read delta down: the derivation changes (depth_read: its own-change exponents) but no

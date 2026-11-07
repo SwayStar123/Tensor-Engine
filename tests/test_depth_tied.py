@@ -6,8 +6,7 @@ Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3
     tied (where the stated-policy reading finds no stable parameterization);
   (a) forward sum of the branches: L^-1: -0.52 untied, +0.01 tied; L^-1/2: 0.00 untied, +0.53 tied (coherent);
   (b) the tied weight's gradient accumulation (tied W_q / one untied layer's): L^-1: +0.90 (the engine's coherent 1);
-    L^-1/2: +0.49 against the engine's coherent 1 (findings 2026-11-06 'At branch L^-1/2 the engine's init forward and
-    its depth sum disagree on a tied stack').
+    L^-1/2: +0.49, rejecting the coherent 1, which rests on the violated forward bound (`Derivation.unsound`).
 `Assumptions.depth_tied` records the structurally derived selector (the residual ops of tied streams); `residual.py` and
 `solve._tied_gradient_gains` apply the selected stated policy to changes and tied-weight gradients.
 """
@@ -314,34 +313,56 @@ def _gradient_curves(alpha):
     return [gradient_accumulation(alpha, SEEDS_PER_SET, first_seed=SEEDS_PER_SET * k) for k in range(SETS)]
 
 
+def _tied_at_init(alpha, depth_tied):
+    """The tied stack evaluated at the untied stack's derived point, the gradient at init like the measurement's, its tie
+    read coherently (`depth_tied` None: derived) or as given."""
+    graphs, d = _graphs(alpha)
+    tied = tuple(roles.depth_tied_residuals(graphs[True])) if depth_tied is None else depth_tied
+    at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT, depth_tied=tied)
+    return evaluate(graphs[True], d.scales, at_init, d.evaluated_factors)
+
+
 def _tied_gradient_gains(alpha):
-    """The engine's init-scale gain of the tied W_q's gradient over one untied layer's (both stacks evaluated at the
-    untied stack's derived point, the gradient at init like the measurement's), the tied stack read coherently
+    """The engine's init-scale gain of the tied W_q's gradient over one untied layer's, the tied stack read coherently
     (`Assumptions.depth_tied` derived: `solve._tied_gradient_gains`' L) and, the competing reading, independently
     (`depth_tied` empty: a CLT sum)."""
     graphs, d = _graphs(alpha)
     at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
+    untied = evaluate(graphs[False], d.scales, at_init, d.evaluated_factors).params["W_q"].grad
+    return tuple(float((_tied_at_init(alpha, tied).params["W_q"].grad - untied).get("depth")) for tied in (None, ()))
 
-    def grad(graph, depth_tied):
-        e = evaluate(graph, d.scales, replace(at_init, depth_tied=depth_tied), d.evaluated_factors)
-        return e.params["W_q"].grad
-    untied = grad(graphs[False], None)
-    return tuple(float((grad(graphs[True], tied) - untied).get("depth"))
-                 for tied in (tuple(roles.depth_tied_residuals(graphs[True])), ()))
+
+def test_at_one_over_sqrt_L_the_tied_weights_gradient_rests_on_the_violated_forward_bound():
+    """At L^-1/2 (no stable parameterization for the tied stack) the coherent reading violates each residual's forward
+    bound by its coherent init sum over the stream (`depth_share`, the growth `test_measured_forward_sum_of_tied_branches`
+    measures), and the tied W_q's gradient exponent rests on exactly those violations (`Derivation.unsound`): the engine
+    claims no gain there. At L^-1 the gain rests on none."""
+    assert ("grad", "W_q") not in _tied_at_init("-1", None).unsound
+    e = _tied_at_init("-1/2", None)
+    excess = {}
+    for name in roles.depth_tied_residuals(e.graph):
+        op = e.graph.tensors[name].producer
+        excess[name] = of(op).depth_share(op, e).init - e.forward[op.inputs[0].name]
+    assert excess and not any(ex.le(Mono()) for ex in excess.values()), excess        # the sum outgrows the stream
+    assert {(v.tensor, v.quantity): v.excess for v in e.unsound["grad", "W_q"]} == {
+        (name, "forward"): ex for name, ex in excess.items()}
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("alpha", ["-1", pytest.param("-1/2", marks=pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="measured 0.49 against the coherent 1 (findings 2026-11-06 "
-                                               "'At branch L^-1/2 the engine's init forward and its depth sum...')"))])
+@pytest.mark.parametrize("alpha", ["-1", "-1/2"])
 def test_measured_tied_gradient_accumulation_is_coherent(alpha):
-    """(b) The tied W_q's gradient over one untied layer's at init (depth 2 .. 32): the last slope along depth is the
-    engine's coherent gain and rejects the independent reading's with power (`_tied_gradient_gains`: 1 and 1/2 at
-    both branch scales). At L^-1/2, where no stable parameterization exists, the measured 0.49 contradicts the
-    coherent 1: the executed stream grows like L^1/2 (`stream_sum`) and shrinks every layer's gradient through the
-    final norm, which `evaluate`'s forward rule does not render."""
+    """(b) The tied W_q's gradient over one untied layer's at init (depth 2 .. 32), against the engine's coherent and
+    independent gains (`_tied_gradient_gains`: 1 and 1/2 at both branch scales). Where the coherent gain is sound (L^-1)
+    the last slope is at it and rejects the independent one with power. Where it rests on the violated forward bound
+    (L^-1/2, `Derivation.unsound`: the stream grows L^1/2 and its final norm shrinks every gradient, which the
+    requirement-conditioned forward does not render) the slope rejects it with power, and missing it is expected."""
     from experiments.tied_blocks import DEPTHS
     last = slope_null.windows(_gradient_curves(alpha), DEPTHS)[-1]
     coherent, independent = _tied_gradient_gains(alpha)
-    assert last.rejects(independent, at=coherent), (last, coherent, independent)
-    assert not slope_null.misses({"gain": last}, {"gain": coherent}), (last, coherent)
+    missed = slope_null.misses({"gain": last}, {"gain": coherent})
+    if ("grad", "W_q") not in _tied_at_init(alpha, None).unsound:
+        assert last.rejects(independent, at=coherent), (last, coherent, independent)
+        assert not missed, (last, coherent)
+    else:
+        assert last.rejects(coherent, at=independent), (last, coherent, independent)
+        slope_null.expected_miss(missed, "the coherent gain rests on the violated forward bound (`Derivation.unsound`)")
