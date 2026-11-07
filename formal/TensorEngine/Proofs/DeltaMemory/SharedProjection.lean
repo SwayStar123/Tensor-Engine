@@ -8,7 +8,6 @@ import Mathlib.Probability.Independence.Integration
 import Mathlib.MeasureTheory.Function.L2Space
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.DeltaMemory.Step
-import TensorEngine.Proofs.Recurrence
 
 open MeasureTheory ProbabilityTheory Finset
 
