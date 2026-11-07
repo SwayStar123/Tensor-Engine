@@ -174,7 +174,7 @@ def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None, f
     for op in reversed(graph.ops):
         out = _joined(uses[op.output.name])
         kinds_of[op.output.name] = out
-        operands = of(op).invariance(op, out, [copies.get(t.name, frozenset()) for t in op.inputs])
+        operands = of(op).operand_invariances(op, out, [copies.get(t.name, frozenset()) for t in op.inputs])
         for t, kinds in zip(op.inputs, operands):
             uses[t.name].append(kinds)
         if op.param is not None:

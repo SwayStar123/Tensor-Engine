@@ -211,7 +211,7 @@ SHIFTS = frozenset({POSITION, KEYS})
 def passes(out: frozenset, kinds=()) -> frozenset:
     """The invariances an operand inherits from its output's ``out``: every one if the loss ignores the output, else those
     of ``kinds`` (transformations of the operand that are the same transformation of the output) that the output has."""
-    return ALL | (out & {LOCAL}) if ANY in out else out & frozenset(kinds)
+    return ALL if ANY in out else out & frozenset(kinds)
 
 
 PARAM = "param"            # the op's parameter as a `Rescaling` slot (the inputs are their indices)
@@ -809,8 +809,16 @@ class Primitive:
         ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an operand at out={o}
         means every change of that kind to it changes the output by an o-change (at out=∅: not at all), and the rule at
         ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this holds of small changes
-        only (locally constant), which `liveness` and the gradient readers take and finite ones (`rescaling`) do not."""
+        only (locally constant), which `liveness` and the gradient readers take and finite ones (`rescaling`) do not.
+        A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds what ``out`` carries."""
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
+
+    def operand_invariances(self, op: Op, out: frozenset, copies: list[frozenset[str]]) -> list[frozenset]:
+        """`invariance`, with the output's `LOCAL` on each operand ignored only through the output's invariances (not
+        ignored at out=∅): those hold of small changes only."""
+        own = self.invariance(op, frozenset(), copies)
+        return [kinds | (out & {LOCAL}) if ANY in kinds and ANY not in exact else kinds
+                for kinds, exact in zip(self.invariance(op, out, copies), own)]
 
     def copy_backward(self, op: Op, xs: list, g, p, factor, a, numeric_scales, sym) -> tuple[list, list]:
         """The gradients of the inputs (`backward`) and their centered parts along the inputs' copy axes, given the

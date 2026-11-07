@@ -473,6 +473,42 @@ def test_a_locally_invariant_router_keeps_its_gauge(bias):
     assert gauge.basis == ({"W1": 1, "expert": -1, "router": -1},)
 
 
+def _top1_scores(router: bool):
+    """A normalised top-1 route whose scores are sigmoid(b + l): l a dense input, or (``router``) a linear of it."""
+    g = Graph()
+    d, experts = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1)
+    h = g.input("x", d, encoding="dense")
+    logits = g.linear(h, experts, "router") if router else g.input("l", experts, encoding="dense")
+    scores = g.act(g.bias(logits, "router_bias", zero_init=False), "sigmoid", "scores")
+    g.loss(g.route(scores, g.grouped(h, experts, d, "expert"), experts, g.dim("top", base_size=1), "routed"))
+    return g
+
+
+@pytest.mark.parametrize("router", [False, True])
+def test_locality_reaches_every_parameter_behind_a_top1_route(router):
+    """A bias (and router) behind a normalised top-1 route is invariant only locally (a finite change re-selects),
+    though the bias's own rule ignores it outright once its output's position shifts are: `finite` drops both, and
+    `rescaling`, keeping them, finds no exact gauge."""
+    from tensor_engine.onset import invariant_params
+    from tensor_engine.rescaling import gauges
+    graph = _top1_scores(router)
+    assert invariant_params(graph) == ({"router_bias", "router"} if router else {"router_bias"})
+    assert invariant_params(graph, finite=True) == frozenset()
+    assert gauges(graph, ADAM) == []
+
+
+def test_an_exactly_invariant_key_bias_stays_finite():
+    """A key bias before a softmax is ignored whatever its value (an exact shift invariance, no `LOCAL`)."""
+    from tensor_engine.onset import invariant_params
+    g = Graph()
+    d, hd = g.dim("d", width=1), g.dim("hd", width=1)
+    h = g.input("x", d, encoding="dense")
+    k = g.bias(g.linear(h, hd, "W_k"), "b_k")
+    probs = g.softmax(g.contract(g.linear(h, hd, "W_q"), k, over=hd, name="scores"), "probs")
+    g.loss(g.attend(probs, g.linear(h, d, "W_v"), "att"))
+    assert invariant_params(g) == invariant_params(g, finite=True) == {"b_k"}
+
+
 def test_member_vectors_and_detached_reads_keep_routed_support():
     """A member's bias is routed like its matrix (its gradient sums over the positions selecting the member); a
     detached read of the scores passes them no gradient, so the router stays routed."""
