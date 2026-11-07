@@ -36,6 +36,19 @@ theorem act_relu6_lower_identity_holds : act_relu6_lower_identity := by
     exact (min_le_right _ _).trans (by linarith [e.1, e.2])
 
 theorem act_sin_moment_identity_holds : act_sin_moment_identity := fun v => by
-  simpa using AbsInt.gauss_sin_sq v
+  have e : ∫ z, Ops.Scalar.sin z ^ 2 ∂(gaussianReal 0 v) = (1 - Real.exp (-2 * (v : ℝ))) / 2 := by
+    simpa using AbsInt.gauss_sin_sq v
+  have hv : (0 : ℝ) ≤ v := v.2
+  have hpos : 0 < 1 + 2 * (v : ℝ) := by linarith
+  have h1 : 1 + 2 * (v : ℝ) ≤ Real.exp (2 * v) := by linarith [Real.add_one_le_exp (2 * (v : ℝ))]
+  have h2 : 1 + -2 * (v : ℝ) ≤ Real.exp (-2 * v) := by linarith [Real.add_one_le_exp (-2 * (v : ℝ))]
+  have hm : Real.exp (-2 * (v : ℝ)) * Real.exp (2 * v) = 1 := by
+    rw [← Real.exp_add]
+    simp
+  refine ⟨e, ?_, ?_⟩
+  · rw [e, div_le_iff₀ hpos]
+    nlinarith [Real.exp_pos (-2 * (v : ℝ))]
+  · rw [e]
+    linarith
 
 end TensorEngine

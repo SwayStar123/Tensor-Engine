@@ -57,12 +57,14 @@ ACT_SIN_MOMENT = Claim(
     name="act_sin_moment",
     used_by="ATTAINS (act forward, sin: the passed-through [x] is attained)",
     statement=("sin as executed (`Ops.Scalar.sin`) for z ~ N(0, v): E[sin(z)^2] = (1 - e^(-2v)) / 2 exactly (E cos 2z "
-               "= e^(-2v), the Gaussian characteristic function); proved is this equality only. Its consequence "
-               "Theta(v) for v = O(1) (1 - e^(-u) lies between u / (1 + u) and u), so the passed-through [x] attained "
-               "at an O(1) or shrinking input, is read from it, not proved."),
+               "= e^(-2v), the Gaussian characteristic function), so v / (1 + 2v) <= E[sin(z)^2] <= v at every v "
+               "(e^(2v) >= 1 + 2v and e^(-2v) >= 1 - 2v). The forward rule's [x] is attained at an O(1) or shrinking "
+               "input (v <= 1: constant 1/3); a large input saturates at 1/2."),
     terms=(),
     lean_identity="""
-∀ v : NNReal, ∫ z, Ops.Scalar.sin z ^ 2 ∂(gaussianReal 0 v) = (1 - Real.exp (-2 * (v : ℝ))) / 2
+∀ v : NNReal, ∫ z, Ops.Scalar.sin z ^ 2 ∂(gaussianReal 0 v) = (1 - Real.exp (-2 * (v : ℝ))) / 2 ∧
+  (v : ℝ) / (1 + 2 * v) ≤ ∫ z, Ops.Scalar.sin z ^ 2 ∂(gaussianReal 0 v) ∧
+  ∫ z, Ops.Scalar.sin z ^ 2 ∂(gaussianReal 0 v) ≤ v
 """,
 )
 
