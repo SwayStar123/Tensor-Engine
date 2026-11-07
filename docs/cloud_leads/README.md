@@ -88,6 +88,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 91 | generality audit group 4: the scan's memory regime and silent caps |
 | 92 | generality audit group 6: claims, attainment and their readers |
 | 93 | explain the duration exponent γ ≈ 0.36 (P1.7): stability cap vs spectrum endpoint (p23) |
+| 94 | measure the seed-noise cut from coupled widths (nested init) and common random numbers on the gates |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
