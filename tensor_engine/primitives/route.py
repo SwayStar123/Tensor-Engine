@@ -514,8 +514,8 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
               BaseCount("positions", "positions per step (P)", uses, base))
     return tuple(Crossover(op.output.name, "delta", axis, ROUTED_SELECTION.name, "coverage", Fraction(0),
                            size.get(axis), counts,
-                           None if selected is None else selected ** (-1 / float(size.get(axis))), 1, 1.0, (), False,
-                           (ROUTED_SELECTION, BALANCED_EXPOSURE), "below")
+                           None if selected is None else selected ** (-1 / float(size.get(axis))),
+                           1, 1.0, (), False, (ROUTED_SELECTION, BALANCED_EXPOSURE), "below")    # power, constant inert
                  for axis in sorted(size.axes) if size.get(axis) < 0)
 
 

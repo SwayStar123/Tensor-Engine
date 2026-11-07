@@ -5,6 +5,7 @@ import math
 from dataclasses import replace
 from fractions import Fraction
 
+import mpmath as mp
 import pytest
 
 from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, solve
@@ -413,35 +414,60 @@ def test_periodic_rates_find_no_period_for_irregular_rows():
     assert reached.direction == MIXED and "under some probes of the claim and not under others" in reached.why
 
 
-def _coverage(draws: int, covered: int, along: int = 0, dropped=Fraction(-1)) -> Crossover:
-    """A coverage 1 - (1 - q)^P over P = ``draws`` (growing as n^``along``), P q = ``covered``, q shrinking as
-    n^``dropped``."""
-    counts = (BaseCount("covered", "P q", Mono.of(n=dropped + along), covered),
+def _coverage(draws: int, covered: int, along=0, dropped=Fraction(-1)) -> Crossover:
+    """A coverage 1 - (1 - q)^P over P = ``draws`` growing as n^``along``, P q = ``covered`` as n^``dropped``."""
+    counts = (BaseCount("covered", "P q", Mono.of(n=dropped), covered),
               BaseCount("draws", "P", Mono.of(n=along), draws))
-    return Crossover("t", "delta", "n", "c", "coverage", Fraction(0), dropped, counts,
+    return Crossover("t", "delta", "n", "c", "coverage", Fraction(0), Fraction(dropped), counts,
                      covered ** (-1 / float(dropped)), 1, 1.0, (), False, holds="below")
 
 
-@pytest.mark.parametrize("draws", [2, 8, 64])
-def test_a_coverage_holds_until_its_exact_slope_departs_by_the_tolerance(draws):
-    """`coverage_max_ratio` against the slope of log(1 - (1 - q / r)^P) in log r, solved numerically here; for P = 1 it
-    is b everywhere, so the exponent holds only up to q = 1 (here the base)."""
-    from scipy.optimize import brentq
+def _first_departure(draws, covered, along, dropped, tolerance):
+    """Independently: the first ratio, on a grid log-spaced from where q = 1 or P = 1 ends the ray (or from r = e^-60),
+    at which the slope of log(1 - (1 - q)^P) in log r (mpmath, 40 digits) exceeds ``tolerance``, refined by
+    bisection; inf when none up to r = 1e8."""
+    with mp.workdps(40):
+        a = mp.mpf(along.numerator) / along.denominator
+        b = mp.mpf(dropped.numerator) / dropped.denominator - a
+        q0 = mp.mpf(covered) / draws
 
-    def slope(r, h=1e-6):
-        def log_p(x):
-            return math.log1p(-(1 - 0.5 * math.exp(-x)) ** draws)
-        return (log_p(math.log(r) + h) - log_p(math.log(r) - h)) / (2 * h)
-    c = _coverage(draws, draws // 2)
-    expected = brentq(lambda r: slope(r) + TOLERANCE, 0.5 + 1e-9, 1e6, xtol=1e-12)
-    assert c.max_ratio(TOLERANCE) == pytest.approx(expected, rel=1e-6)
+        def excess(u):
+            def log_p(x):
+                return mp.log(-mp.expm1(draws * mp.exp(a * x) * mp.log1p(-q0 * mp.exp(b * x))))
+            return abs(mp.diff(log_p, u)) - tolerance
+        ends = [(mp.log(q0) / -b, b)] + ([(mp.log(draws) / -a, -a)] if a else [])
+        low = max([end for end, rate in ends if rate < 0], default=mp.mpf(-60))
+        high = min([end for end, rate in ends if rate > 0], default=mp.log(mp.mpf(10) ** 8))
+        grid = [low + (high - low) * mp.mpf(10) ** (-30 + 30 * mp.mpf(k) / 3000) for k in range(3001)]
+        assert excess(grid[0]) < 0
+        for left, right in zip(grid, grid[1:]):
+            if excess(right) > 0:
+                return float(mp.exp(mp.findroot(excess, (left, right), solver="bisect", tol=1e-30)))
+        return float(mp.exp(high)) if high < mp.log(mp.mpf(10) ** 8) else math.inf
+
+
+@pytest.mark.parametrize("draws, covered, along, dropped", [
+    (2, 1, 0, Fraction(-1)), (8, 4, 0, Fraction(-1)), (64, 32, 0, Fraction(-1)),
+    (8, 4, 1, Fraction(-2)),                            # P grows, q ~ n^-3
+    (2, 1, Fraction(1, 2), Fraction(-1, 10)),           # P grows: the slope rises past the tolerance, then falls to
+                                                        # |a + b| below it (no limit or monotone reading sees it)
+    (16, 1, Fraction(1, 4), Fraction(-1, 20)),          # ... and never crosses it: unbounded
+    (8, 4, -1, Fraction(-1, 2)),                        # P shrinks faster than P q: q grows, the ray starts at 0
+], ids=str)
+def test_a_coverage_holds_until_its_exact_slope_departs_by_the_tolerance(draws, covered, along, dropped):
+    """`coverage_max_ratio` against an independent numerical solve of the slope of log(1 - (1 - q)^P) in log r."""
+    expected = _first_departure(draws, covered, along, dropped, TOLERANCE)
+    assert _coverage(draws, covered, along, dropped).max_ratio(TOLERANCE) == pytest.approx(expected, rel=1e-6)
+
+
+def test_coverage_edge_cases():
+    """P = 1 fixed: the slope is b everywhere, so the exponent holds only up to q = 1 (here the base); a tolerance
+    above |b| is never crossed; no tolerance reads the crossover; P < 1 at the base is refused."""
     assert _coverage(1, 1).max_ratio(TOLERANCE) == 1.0
+    c = _coverage(8, 4)
     assert c.max_ratio(2.0) == math.inf and c.max_ratio() == c.crossover
-
-
-def test_a_coverage_whose_draws_move_along_the_axis_is_not_derived():
-    """P moving along the axis is outside `coverage_max_ratio`'s law: unknown, so every range crosses it."""
-    c = _coverage(8, 4, along=1, dropped=Fraction(-2))
-    assert coverage_max_ratio(c, TOLERANCE) is None and c.crossed_by(1, 1 + 1e-9, TOLERANCE)
+    with pytest.raises(ValueError, match="needs P >= 1"):
+        coverage_max_ratio(replace(c, base=(BaseCount("covered", "P q", Mono.of(n=-1), 1),
+                                            BaseCount("draws", "P", Mono(), Fraction(1, 2)))), TOLERANCE)
     with pytest.raises(ValueError, match="below crossover's terms are alternatives or a coverage"):
         replace(c, kind="identity")
