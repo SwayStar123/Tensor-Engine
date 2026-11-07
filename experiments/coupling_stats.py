@@ -1,0 +1,300 @@
+"""Statistics of per-seed vectors correlated across widths (coupled designs): contrast variances, covariance-aware forms
+of gate 1a.1's lack-of-fit F and gate 2.1's drift TOST, their seed counts and simulated rejection rates, and the shipped
+lack-of-fit F's power simulated at a measured covariance. Gate 1a.1's low-side t and gate 2.1's per-seed slope t are
+linear per seed given the seed-mean weights, so exact at any covariance to second order in those weights."""
+
+from functools import cache
+import math
+
+import numpy as np
+from scipy import stats
+
+from experiments import verdicts
+from experiments.release import coord, seeds
+
+POWER_REPS = 4000    # `decay_power`'s draws where simulated: Monte Carlo se ≤ 0.004 at coord.POWER = 0.95
+
+
+def covariance(values):
+    """(Σ, its correlation matrix): the across-seed covariance (ddof 1) of ``values`` (seeds × widths)."""
+    sigma = np.cov(np.asarray(values, dtype=float), rowvar=False, ddof=1)
+    sd = np.sqrt(np.diag(sigma))
+    return sigma, sigma / np.outer(sd, sd)
+
+
+def variances(sigma, columns):
+    """cᵀΣc for each contrast column c of ``columns`` (widths × contrasts); a design's variance-reduction factor is the
+    independent design's over the coupled one's."""
+    columns = np.asarray(columns, dtype=float)
+    return np.einsum("ik,ij,jk->k", columns, np.asarray(sigma, dtype=float), columns)
+
+
+def difference_contrasts(widths):
+    """The successive differences e_{i+1} − e_i over ``widths`` widths, as columns (of log RMS: the per-step slopes)."""
+    return np.diff(np.eye(widths), axis=0).T
+
+
+def slope_contrast(ratios):
+    """The OLS slope over log ``ratios`` as a column (of log RMS: gate 1a.1's measured slope)."""
+    x = np.log(np.asarray(ratios, dtype=float))
+    x = x - x.mean()
+    return (x / (x @ x))[:, None]
+
+
+def lack_of_fit_basis(exponents, ratios, mean):
+    """Q: an orthonormal basis of the complement of the law's term columns r^x relative to ``mean``
+    (`coord.low_side`'s), so Qᵀ(y / mean) is a seed's lack-of-fit residual, n |Qᵀ1|² the F's numerator times its df
+    and trace(QᵀΣQ) its expectation under the law."""
+    r = np.asarray(ratios, dtype=float)
+    terms = np.stack([r ** x for x in exponents], axis=1) / np.asarray(mean, dtype=float)[:, None]
+    return np.linalg.qr(terms, mode="complete")[0][:, len(exponents):]
+
+
+def hotelling(rms, fit, level):
+    """``fit``'s lack-of-fit test at any cross-width covariance: Hotelling T² of z = Qᵀ(y / mean)
+    (`lack_of_fit_basis`), F = (n − p) T² / (p (n − 1)) ~ F(p, n − p, λ = n μ_zᵀΣ_z⁻¹μ_z) for Gaussian seeds, exact given
+    the seed-mean weights (their error enters to second order). A remainder |b|² ≤ B bounds the null's λ by
+    n B / λ_min(Σ_z), plugged in at the sample covariance: a plug-in, not exact, at a remainder. Decided by the
+    noncentral F's tail at F (its quantile, `coord.lack_of_fit_threshold`, overflows at n − p = 1 and large λ0)."""
+    ys = np.asarray(rms, dtype=float) ** fit["power"]
+    n, mean = len(ys), ys.mean(axis=0)
+    q = lack_of_fit_basis(fit["exponents"], fit["ratios"], mean)
+    p = q.shape[1]
+    if n <= p:
+        raise ValueError(f"Hotelling T² needs more seeds than lack-of-fit df: {n} seeds, {p} df")
+    z = (ys / mean) @ q
+    centre = z.mean(axis=0)
+    s = np.atleast_2d(np.cov(z, rowvar=False, ddof=1))
+    t2 = float(n * centre @ np.linalg.solve(s, centre))
+    df = (p, n - p)
+    lambda0 = n * fit["remainder"] / float(np.linalg.eigvalsh(s)[0])
+    f = (n - p) * t2 / (p * (n - 1))
+    # scipy's ncf.sf is wrong at λ = 0 (it returns sf − 1), so the central F there
+    tail = float(stats.ncf.sf(f, *df, lambda0) if lambda0 > 0 else stats.f.sf(f, *df))
+    return {"T2": t2, "F": f, "F_df": list(df), "lambda0": lambda0, "p": tail, "passed": tail >= level}
+
+
+def drift_tost(axis, vertices, offsets, tolerance, level=verdicts.LEVEL):
+    """Gate 2.1's TOST on the per-seed `verdicts.drift_slope` of ``vertices`` (seeds × widths): a fixed linear
+    functional per seed, so its t over the seeds (n − 1 df, `verdicts.interval`) is exact for Gaussian seeds at any
+    covariance."""
+    slopes = [verdicts.drift_slope(axis, v, offsets) for v in vertices]
+    low, high = verdicts.interval(slopes, level)
+    return {"slope": float(np.mean(slopes)), "spread": float(np.std(slopes, ddof=1)), "bounds": [low, high],
+            "fixed": -tolerance < low and high < tolerance}
+
+
+def _first(enough, start, cap=math.inf):
+    """The n ≥ ``start`` where ``enough`` first holds by doubling then bisection: enough(n) and n == start or not
+    enough(n − 1), the smallest such n for a monotone ``enough``; None where it fails at every n ≤ ``cap``."""
+    if enough(start):
+        return start
+    low, high = start, 2 * start
+    while not enough(min(high, cap)):
+        if high >= cap:
+            return None
+        low, high = high, 2 * high
+    high = min(high, cap)
+    while high - low > 1:
+        mid = (low + high) // 2
+        low, high = (low, mid) if enough(mid) else (mid, high)
+    return high
+
+
+def estimate(power, target, reps, start, cap=math.inf):
+    """A seed count from a simulated ``power`` (over ``reps`` draws): {"n": `_first`'s crossing of ``target``, which
+    assumes a monotone power, "band": [the crossings of target ∓ 2 se] (se = √(P(1 − P) / reps) at P = ``target``; None
+    where not reached by ``cap``), "monotone": whether the power misses ``target`` on n − 2..n − 1 and reaches it on
+    n..n + 2 (within [start, cap])}; None where ``target`` is not reached by ``cap``."""
+    se = math.sqrt(target * (1 - target) / reps)
+    if not target + 2 * se < 1:
+        raise ValueError(f"{reps} draws are too few to band a crossing of {target}")
+    rate = cache(power)
+    n = _first(lambda k: rate(k) >= target, start, cap)
+    if n is None:
+        return None
+    low, high = (_first(lambda k: rate(k) >= t, start, cap) for t in (target - 2 * se, target + 2 * se))
+    near = range(max(start, n - 2), int(min(cap, n + 2)) + 1)
+    return {"n": n, "band": [low, high], "monotone": all((rate(k) >= target) == (k >= n) for k in near)}
+
+
+def t_count(a, spread, level):
+    """The smallest seed count ≥ 2 at which the low-side t reaches POWER (`seeds.power`), ``spread`` the per-seed sd of
+    a under the design."""
+    if not (a > 0 and 0 < spread < math.inf):
+        raise ValueError(f"no seed count: a {a}, spread {spread}")
+    return _first(lambda n: seeds.power(a, spread, n, level) >= coord.POWER, 2)
+
+
+def decay_noncentrality(fit, sigma):
+    """(eᵀΣ_z⁻¹e, B / λ_min(Σ_z)): per seed, the Hotelling noncentrality of ``fit``'s pilot law times n^-DECAY (e = Qᵀ1,
+    the `seeds.decay_shift` residual, Q at the decayed curve) and its null bound, Σ_z = QᵀΣQ with ``sigma`` the
+    relative covariance (multiplicative noise carried over to the decayed row, the approximation)."""
+    r = np.asarray(fit["ratios"], dtype=float)
+    q = lack_of_fit_basis(fit["exponents"], r, np.asarray(fit["curve"]) * r ** (-coord.DECAY * fit["power"]))
+    e = q.sum(axis=0)
+    s = q.T @ np.asarray(sigma, dtype=float) @ q
+    return float(e @ np.linalg.solve(s, e)), fit["remainder"] / float(np.linalg.eigvalsh(s)[0])
+
+
+def decay_power(fit, sigma, n, level, reps=POWER_REPS, seed=0):
+    """The probability that `hotelling` fails ``fit``'s law times n^-DECAY at ``n`` seeds: noncentral F(p, n − p) at
+    remainder 0 (exact); else the rejection rate of `hotelling` itself over ``reps`` draws of RMS^power = the decayed
+    curve times (1 + ε), ε ~ N(0, ``sigma``), common random numbers across ``n`` (a plug-in null bound has no closed
+    form)."""
+    if fit["remainder"] == 0:
+        p = len(fit["ratios"]) - len(fit["exponents"])
+        df = (p, n - p)
+        shift, _ = decay_noncentrality(fit, sigma)
+        return float(stats.ncf.sf(coord.lack_of_fit_threshold(level, df, 0.0), *df, n * shift))
+    r = np.asarray(fit["ratios"], dtype=float)
+    mean = np.asarray(fit["curve"], dtype=float) * r ** (-coord.DECAY * fit["power"])
+    u, s, _ = np.linalg.svd(np.asarray(sigma, dtype=float))
+    noise = np.random.default_rng(seed).standard_normal((n, reps, len(r))) @ (u * np.sqrt(s)).T
+    if (noise <= -1).any():
+        raise ValueError("a draw of RMS^power is not positive: multiplicative Gaussian noise does not fit this sigma")
+    return sum(not hotelling((mean * (1 + noise[:, k])) ** (1 / fit["power"]), fit, level)["passed"]
+               for k in range(reps)) / reps
+
+
+def decay_count(fit, sigma, level, reps=POWER_REPS, seed=0):
+    """The seed count > p at which `decay_power` first reaches POWER: {"n", "band", "monotone"}, exact (band and
+    monotone None) at remainder 0, else an `estimate`; None where the decay's noncentrality is within the null's bound
+    (none does)."""
+    shift, null = decay_noncentrality(fit, sigma)
+    if not shift > null:
+        return None
+    start = len(fit["ratios"]) - len(fit["exponents"]) + 1
+    if fit["remainder"] == 0:
+        return {"n": _first(lambda n: decay_power(fit, sigma, n, level) >= coord.POWER, start), "band": None,
+                "monotone": None}
+    return estimate(lambda n: decay_power(fit, sigma, n, level, reps, seed), coord.POWER, reps, start)
+
+
+def drift_count(tolerance, spread, level):
+    """The smallest seed count ≥ 2 at which `drift_tost` reaches verdicts.POWER at true slope 0, ``spread`` the per-seed
+    slope's sd (`verdicts.equivalence_power`)."""
+    if not (tolerance > 0 and 0 < spread < math.inf):
+        raise ValueError(f"no seed count: tolerance {tolerance}, spread {spread}")
+    return _first(lambda n: verdicts.equivalence_power(tolerance, spread, n, level) >= verdicts.POWER, 2)
+
+
+def _rates(hits, reps):
+    return {name: (h / reps, math.sqrt(h / reps * (1 - h / reps) / reps)) for name, h in hits.items()}
+
+
+def lack_of_fit_rates(sigma, mean, e, power, drops, ratios, n, level, reps, rng, remainder):
+    """{"naive": `coord.low_side`'s F, "hotelling": `hotelling`}: each test's (rejection rate, Monte Carlo se) over
+    ``reps`` draws of ``n`` seeds of RMS^power = ``mean`` (1 + ε), ε ~ N(0, ``sigma``), fitted with the stated
+    ``remainder``: the level on the law or at the remainder's bound, the power off it."""
+    mean = np.asarray(mean, dtype=float)
+    hits = {"naive": 0, "hotelling": 0}
+    for _ in range(reps):
+        rms = (mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), sigma, size=n))) ** (1 / power)
+        fit = coord.low_side(e, power, drops, ratios, rms, remainder)
+        hits["naive"] += fit["F"] > coord.lack_of_fit_threshold(level, fit["F_df"], fit["lambda0"])
+        hits["hotelling"] += not hotelling(rms, fit, level)["passed"]
+    return _rates(hits, reps)
+
+
+def drift_rates(sigma, axis, offsets, slope, tolerance, n, level, reps, rng):
+    """{"naive": `verdicts.drift_bounds` on the seed-mean optima, "per_seed": `drift_tost`}: each test's (rate of
+    declaring the optimum fixed, Monte Carlo se) over ``reps`` draws of ``n`` seeds' vertices ``slope`` x + ε,
+    ε ~ N(0, ``sigma``): the level at slope ±``tolerance``."""
+    axis = np.asarray(axis, dtype=float)
+    hits = {"naive": 0, "per_seed": 0}
+    for _ in range(reps):
+        vertices = slope * axis + rng.multivariate_normal(np.zeros(len(axis)), sigma, size=n)
+        low, high = verdicts.drift_bounds(axis, vertices.mean(axis=0), offsets, level)
+        hits["naive"] += -tolerance < low and high < tolerance
+        hits["per_seed"] += drift_tost(axis, vertices, offsets, tolerance, level)["fixed"]
+    return _rates(hits, reps)
+
+
+def nested_prediction(variances, widths):
+    """The exact-empirical-mean nested model's covariance from the independent design's per-width ``variances``:
+    √(v_j v_l) √(n_min / n_max), i.e. s² / max(n_j, n_l) at v_j = s² / n_j (P28 eq. 12–13). A reference model to
+    compare measured contrasts against, not a derivation for trained observables (P28 Thm 6: it can fail)."""
+    v = np.asarray(variances, dtype=float)
+    n = np.asarray(widths, dtype=float)
+    return np.sqrt(np.outer(v, v) * np.minimum.outer(n, n) / np.maximum.outer(n, n))
+
+
+def control_adjust(values, controls, pilot):
+    """(Z, B): Z = Y − β_j·C_j per coordinate j on the seeds after the first ``pilot`` (P28 Thm 9), ``controls``
+    (seeds × k × r) with mean exactly 0, β_j the least-squares fit of the pilot's centred Y_j on its uncentred controls
+    (their mean is known). Given the pilot, the rows of Z are iid with Y's mean and covariance (22)."""
+    y = np.asarray(values, dtype=float)
+    c = np.asarray(controls, dtype=float)
+    if not c.shape[2] < pilot < len(y):
+        raise ValueError(f"a pilot of {pilot} seeds cannot fit {c.shape[2]} controls and leave evaluation seeds")
+    centred = y[:pilot] - y[:pilot].mean(axis=0)
+    b = np.stack([np.linalg.lstsq(c[:pilot, j], centred[:, j], rcond=None)[0] for j in range(y.shape[1])])
+    return y[pilot:] - np.einsum("sjr,jr->sj", c[pilot:], b), b
+
+
+def derivative_drift(D, K, z, tolerance, level=verdicts.LEVEL):
+    """Gate 2.1's TOST on U_s = −Σ_j w_j D_sj / κ_j (P28 eq. 66), w the OLS slope weights over ``z`` (Σw = 0, Σwz = 1)
+    and κ_j the seed-mean K_j plugged in: U is a fixed linear functional, so exact (`verdicts.interval`, n − 1 df), only
+    given κ, and E U = τ only at κ̂ = κ. ``variance`` is v_τ; the seed count is `drift_count` at its square root, the
+    exact-t form of N ≥ v_τ (z_{1−α} + z_{1−β/2})² / τ², adapted from (67) to TOST at a true slope 0."""
+    D, K = np.asarray(D, dtype=float), np.asarray(K, dtype=float)
+    kappa = K.mean(axis=0)
+    if not (kappa > 0).all():
+        raise ValueError(f"a seed-mean curvature is not positive: {kappa}")
+    zc = np.asarray(z, dtype=float) - np.mean(z)
+    u = -D @ (zc / (zc @ zc) / kappa)
+    low, high = verdicts.interval(u, level)
+    return {"slope": float(u.mean()), "variance": float(u.var(ddof=1)), "bounds": [low, high],
+            "fixed": -tolerance < low and high < tolerance}
+
+
+SHIPPED_CAP = 1 << 14    # `shipped_decay_count`'s search cap: a larger count is reported as none
+CHUNK = 128    # draws `shipped_decay_power` simulates at once (memory: CHUNK x seeds x widths)
+
+
+def shipped_lack_of_fit(ys, fit, level):
+    """(F, λ0, rejected) per draw of ``ys`` (draws × seeds × widths of RMS^power): `coord.low_side`'s lack-of-fit F and
+    null noncentrality of ``fit``'s law, vectorised over the draws, and `coord.fit_passes`'s F decision against
+    `coord.lack_of_fit_threshold` at ``level``."""
+    n, widths = ys.shape[1:]
+    mean = ys.mean(axis=1)
+    r = np.asarray(fit["ratios"], dtype=float)
+    terms = np.stack([r ** x for x in fit["exponents"]], axis=1)[None] / mean[:, :, None]
+    fitted = np.einsum("dwp,dp->dw", terms, np.linalg.pinv(terms).sum(axis=2))    # the law at the seed means
+    df = (widths - len(fit["exponents"]), n * widths - widths)
+    noise = ((ys / mean[:, None] - 1) ** 2).sum(axis=(1, 2)) / df[1]
+    f = n * ((1 - fitted) ** 2).sum(axis=1) / df[0] / noise
+    lambda0 = n * fit["remainder"] / noise
+    threshold = np.array([coord.lack_of_fit_threshold(level, df, x) for x in lambda0])
+    return f, lambda0, f > threshold
+
+
+def shipped_decay_power(fit, sigma, n, level, reps=POWER_REPS, seed=0):
+    """The rate at which the shipped lack-of-fit F (`shipped_lack_of_fit`) fails ``fit``'s law times n^-DECAY at ``n``
+    seeds, over ``reps`` draws of RMS^power = the decayed curve times (1 + ε), ε ~ N(0, ``sigma``) (the relative
+    covariance, multiplicative noise carried over to the decayed row), seeds nested across ``n`` (common random
+    numbers). Its pure error and null λ0 are the draw's own, as the gate's."""
+    r = np.asarray(fit["ratios"], dtype=float)
+    mean = np.asarray(fit["curve"], dtype=float) * r ** (-coord.DECAY * fit["power"])
+    u, s, _ = np.linalg.svd(np.asarray(sigma, dtype=float))
+    rejected = 0
+    for start in range(0, reps, CHUNK):
+        noise = np.random.default_rng([seed, start]).standard_normal((n, min(CHUNK, reps - start), len(r)))
+        noise = noise @ (u * np.sqrt(s)).T
+        if (noise <= -1).any():
+            raise ValueError("a draw of RMS^power is not positive: multiplicative Gaussian noise does not fit this sigma")
+        rejected += int(shipped_lack_of_fit((mean * (1 + noise)).transpose(1, 0, 2), fit, level)[2].sum())
+    return rejected / reps
+
+
+def shipped_decay_count(fit, sigma, level, reps=POWER_REPS, seed=0, cap=SHIPPED_CAP):
+    """The seed count in [2, ``cap``] at which `shipped_decay_power` first reaches POWER (an `estimate`), None above
+    ``cap``; raises where the decayed row is within the law plus its stated remainder (`seeds.decay_shift`), which no
+    test holding its level separates from the law."""
+    shift = seeds.decay_shift(fit)
+    if shift is None:
+        raise ValueError("the law's curve is not positive and finite: no decayed row")
+    if not shift * fit["noise"] > fit["remainder"]:
+        raise ValueError("the decay is lost in the law's span or within its stated remainder")
+    return estimate(lambda n: shipped_decay_power(fit, sigma, n, level, reps, seed), coord.POWER, reps, 2, cap)

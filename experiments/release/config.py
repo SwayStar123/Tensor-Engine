@@ -56,6 +56,7 @@ class RunConfig:
     transfer_source: str | None = None
     scan_role: str | None = None
     dense_moe_benchmark: bool = False
+    nested_init: bool = False    # draw every random init tensor as a nested slice keyed by the seed
 
     def __post_init__(self):
         choices = {

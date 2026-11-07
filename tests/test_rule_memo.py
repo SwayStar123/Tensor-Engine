@@ -410,6 +410,36 @@ def test_an_entry_is_replayed_only_where_every_recorded_read_is_the_same():
         assert len(calls) == 3
 
 
+def test_a_change_regimes_log_is_replayed_from_the_entry_recorded_inside_one():
+    """Inside a change `regimes_read` (``inputs`` None) a recorded call keeps the regimes it read and a replay logs
+    them; an entry recorded outside one holds none, so it runs again there; a backward `regimes_read` always runs."""
+    regime, runs = Stated("memo regime", "read by the fixture"), []
+    graph = Graph()
+    op = graph.scale(graph.input("x", graph.dim("d", width=1)), None, "s").producer
+
+    def compute(op, xs, change, live, frozen, ctx):
+        runs.append(1)
+        read_under(regime, over=L)
+        ctx.emitted = {c: [] for c in CHANGE_CHANNELS}
+        ctx.channel = CHANGE_CHANNELS[0]
+        return {c: [ctx.factor(op)] for c in CHANGE_CHANNELS}
+
+    def call():
+        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=None, emitted=None,
+                              factor=lambda op: L)
+        rule_memo.delta_terms(compute, op, [ONE], {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}, None, None, ctx)
+
+    with rule_memo.scope():
+        call()
+        with regimes_read(None) as log:
+            call()
+            call()
+        assert len(runs) == 2 and log == [(None, regime)] * 2       # recorded outside: run again, then replayed
+        with regimes_read(1) as log:
+            call()
+        assert len(runs) == 3 and log == [(0, regime)]              # a backward log: run
+
+
 def test_an_entry_is_not_replayed_for_an_equal_envelope_printed_differently():
     assert EQUAL_ENVELOPES[0] == EQUAL_ENVELOPES[1] and str(EQUAL_ENVELOPES[0]) != str(EQUAL_ENVELOPES[1])
     calls, call = fixture()
