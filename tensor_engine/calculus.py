@@ -545,6 +545,12 @@ class Transform:
         reading = self.rank_reading(geometry)
         return self.rank if reading is None else reading.rank
 
+    def _with_rank(self, rank, **changed) -> Transform:
+        """A copy with the read ``rank`` (a shrinking `ExactRank` is not a declarable rank) and ``changed``."""
+        new = dataclasses.replace(self, **changed)
+        object.__setattr__(new, "rank", rank)
+        return new
+
     def stored_rows(self, param, transposed: bool = False) -> int:
         """How many leading stored axes of the parameter (after a stack's members) are the rows of the (rows, cols)
         matrix it executes on (`torch_bridge`; ``transposed``: stored (in, out)): its out dims (in dims)."""
@@ -1360,15 +1366,16 @@ RANK_ONE_GRADIENT = Stated(
 
 
 def _checked_rank(owner: str, rank, block=None):
-    """``rank`` with a Mono or `ExactRank` equal to ONE read as "one"; rejects other than "full", "one", "auto", a Mono
-    no axis shrinks (a rank is at least 1) or an `ExactRank` (a read rank: one that shrinks carries its crossing at one,
-    `_crossings`), and "auto" or an `ExactRank` with a ``block`` (its fans have no base size to read the rank at)."""
+    """A declared ``rank`` with a Mono or `ExactRank` equal to ONE read as "one"; rejects other than "full", "one",
+    "auto", a Mono or `ExactRank` that shrinks along an axis (a rank is at least 1; only a read rank's shrinking share
+    carries its crossing at one, `_crossings`), and "auto" or an `ExactRank` with a ``block`` (its fans have no base
+    size to read the rank at)."""
     if (rank == "auto" or isinstance(rank, ExactRank)) and block is not None:
         raise ValueError(f"{owner} rank {rank!r} with block {block}: a block's rank is min(R, b_in, b_out) over the "
                          "block's fans, which have no base size to read it at; give the rank")
     value = rank.r if isinstance(rank, ExactRank) else rank
     if isinstance(value, Mono):
-        if not (isinstance(rank, ExactRank) or ONE.le(value)):
+        if not ONE.le(value):
             raise ValueError(f"{owner} rank {rank}: a rank cannot shrink along an axis (exponents >= 0)")
         return "one" if value == ONE else rank
     if rank not in ("full", "one", "auto"):
@@ -1481,8 +1488,10 @@ class RankReading:
 
     @property
     def stated(self) -> tuple[Stated, ...]:
-        """Its premises, with `INPUT_SET_DRIFT` where a drifting input set is a term."""
-        return self.premises + ((INPUT_SET_DRIFT,) if self.drifting else ())
+        """Its premises, with `INPUT_SET_DRIFT` where a drifting input set is a term, and `ROUTED_SELECTION` where a
+        reported regime ends at one term per step (a shrinking share decides r on some stretch)."""
+        selected = any(_ONE_TERM in crossing.counts for crossing, _, _ in self.bounds)
+        return self.premises + ((INPUT_SET_DRIFT,) if self.drifting else ()) + ((ROUTED_SELECTION,) if selected else ())
 
     def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
         """The `bounds` as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives")."""
@@ -1605,7 +1614,7 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
                          "onto a scaling ray with Graph.along")
     chosen = next((count for count in smallest if count.input in ("uses", "input_set")), smallest[0])
     fan = chosen.input in ("fan_in", "fan_out") and chosen.size == geometry.read_fan_in.min(geometry.fan_out)
-    rank = "full" if fan else _checked_rank("read", ExactRank(chosen.size))
+    rank = "full" if fan else "one" if chosen.size == ONE else ExactRank(chosen.size)
     derived = tuple((axis, chosen.size.get(axis)) for axis in axes)
     crossings = tuple(c for axis in axes for c in _crossings(axis, chosen, terms))
     return RankReading(rank, base, chosen, crossings, (*premises, LAG_LIFT), lifted_by, tuple(terms), derived,
@@ -1712,8 +1721,8 @@ def lag_count(transform: Transform, uses: float) -> float | None:
 
 def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, ...]]:
     """R before the input-set cap, the uses per step, and what reading it rests on: a routed member's share k / N of
-    them rests on `BALANCED_EXPOSURE`, and where it shrinks along an axis on `ROUTED_SELECTION` (it holds until one
-    term per step, `_crossings`)."""
+    them rests on `BALANCED_EXPOSURE`; a share that shrinks along an axis holds until one term per step (`_crossings`,
+    `RankReading.stated`)."""
     what = "uses per step (batch x positions, summed over its uses)"
     shares = set(geometry.routed) - {None}
     if not shares:
@@ -1726,7 +1735,7 @@ def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, .
                          "rank")
     size, base = use_terms(geometry.uses, geometry.base_uses, share)
     return (BaseCount("uses", f"its routed share k / N of the {what}", size, base),
-            (RANK_READING, BALANCED_EXPOSURE) + (() if ONE.le(size) else (ROUTED_SELECTION,)))
+            (RANK_READING, BALANCED_EXPOSURE))
 
 
 def _crossings(axis: str, first: BaseCount, terms: list[BaseCount]) -> list[RankCrossing]:
@@ -1937,7 +1946,7 @@ class Orthogonal(Transform):
         rank = self._read_rank(geometry)
         # a fixed counted rank keeps its normalised singular values Theta(1): polar
         fixed = counted_rank(_rank_cap(rank), geometry.read_fan_in, geometry.fan_out) == ONE
-        return dataclasses.replace(self, rank=rank, branch="polar" if fixed else self.branch)
+        return self._with_rank(rank, branch="polar" if fixed else self.branch)
 
     @property
     def cap(self) -> Mono | None:
@@ -2150,7 +2159,7 @@ class Kronecker(Transform):
         return (cls(),)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
-        return dataclasses.replace(self, rank=self._read_rank(geometry))
+        return self._with_rank(self._read_rank(geometry))
 
     @property
     def cap(self) -> Mono | None:
@@ -2341,7 +2350,7 @@ class Rotated(Transform):
         rank = self._read_rank(geometry)
         if not (self.left and self.right) and rank != "one":
             raise ValueError(f"Rotated rank 'auto' read {rank!r}: one-sided SOAP has only the rank-one model")
-        return dataclasses.replace(self, rank=rank)
+        return self._with_rank(rank)
 
     @property
     def cap(self) -> Mono | None:

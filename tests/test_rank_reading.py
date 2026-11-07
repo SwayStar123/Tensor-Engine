@@ -12,7 +12,7 @@ import pytest
 
 from tensor_engine import Mono, derive_for, parameterize, primitives, rules
 from tensor_engine.claims import FLAT_UPDATE_ACTION
-from tensor_engine.assumptions import BALANCED_EXPOSURE, ExactRank, Structure
+from tensor_engine.assumptions import BALANCED_EXPOSURE, ROUTED_SELECTION, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, INPUT_SET_DRIFT, LAG_LIFT, RANK_READING, Assignment, Chain, Elementwise,
                                     Grafted, Kronecker, Orthogonal, Rotated, Sphere, Wrapper, _ONE_TERM,
                                     _lifted_crossings, _outer_products, counted_rank, lag_bounds, read_rank)
@@ -407,9 +407,9 @@ def test_a_lifted_meeting_past_the_settled_r_is_in_closed_form_not_dropped():
     # a shrinking R = 64 / x (a routed share) below the fan at the lift's low end: its stretch ends at one term per
     # step, x = 64, unlifted
     shrinking = BaseCount("uses", "uses", Mono.of(width=-1), 64)
-    assert 64 * lag_bounds(Orthogonal(), 64)[0] < fan.base
+    assert shrinking.base * lag_bounds(Orthogonal(), shrinking.base)[0] < fan.base
     ((end, constant),) = _lifted_crossings("width", Fraction(-1), (shrinking, fan), Orthogonal(), 0)
-    assert (end.holds, end.ratio, end.other, end.counts, constant) == ("below", pytest.approx(64), 0,
+    assert (end.holds, end.ratio, end.other, end.counts, constant) == ("below", pytest.approx(shrinking.base), 0,
                                                                        (shrinking, _ONE_TERM), 1.0)
 
 
@@ -656,26 +656,34 @@ def test_a_routed_member_whose_share_shrinks_reads_it_until_one_term_per_step(ba
     below them (4 * FEW) r is the shrinking share itself, which holds until it is one term per step: there the member
     goes unselected at some steps, the derivation's `ROUTED_SELECTION` crossover, which the reading states. Past step
     one the lifted reading never outlasts it."""
-    from tensor_engine.assumptions import ROUTED_SELECTION
     graph = _moe_graph(base_uses, experts_grow=True)
     geometry = param_geometry(graph)["up"]
     share = _outer_products(geometry)[0]
     reading = _read(geometry)
-    assert share.size.get("width") < 0 and reading.stated == (RANK_READING, BALANCED_EXPOSURE, ROUTED_SELECTION,
-                                                               LAG_LIFT)
+    one_term = [c for c, _, _ in reading.bounds if _ONE_TERM in c.counts]
+    assert share.size.get("width") < 0
+    assert reading.stated == (RANK_READING, BALANCED_EXPOSURE, LAG_LIFT) + ((ROUTED_SELECTION,) if one_term else ())
     d = derive_for(graph, Chain(Orthogonal(rank="auto")))
     found = _rank_crossovers(d, "up")
     (selection,) = (c.crossover for c in d.crossovers[("delta", "up")]
                     if c.claim == ROUTED_SELECTION.name and c.axis == "width")
     if share.base > FAN:
         e_fan = geometry.fan_out.get("width")
+        assert not one_term
         assert reading.rank == "full" and [(c.holds, c.ratio) for c in reading.crossings if c.axis == "width"] == \
             _step_one(share.base, share.size.get("width"), FAN, e_fan, e_fan)
     else:
-        assert reading.rank == ExactRank(share.size) and reading.base == share.base
+        assert one_term and reading.rank == ExactRank(share.size) and reading.base == share.base
         assert found["width", "below", "step one"] == (pytest.approx(selection), 1.0)
     assert all(ratio <= selection * (1 + 1e-12) for (axis, holds, _), (ratio, _) in found.items()
                if axis == "width" and holds == "below")
+
+
+@pytest.mark.parametrize("optimizer", [Orthogonal, Kronecker, Rotated])
+def test_a_declared_shrinking_rank_is_refused_as_a_mono_or_an_exact_rank(optimizer):
+    for rank in (Mono.of(width=-1), ExactRank(Mono.of(width=-1))):
+        with pytest.raises(ValueError, match="cannot shrink along an axis"):
+            optimizer(rank=rank)
 
 
 def test_a_routed_member_without_its_exposure_refuses_only_the_rank_reading():

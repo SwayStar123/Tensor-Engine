@@ -34,12 +34,12 @@ from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, ROUTED_SELECTION, ROUTED_SIGN_COHERENCE,
                                        SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTER_UPDATE, ExactRank)
 from tensor_engine.bounds import LOWER, UPPER, Bound
-from tensor_engine.calculus import RANK_READING, _outer_products
+from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
-from tensor_engine.geometry import HYPERP
+from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import UnitInit, parameterize
 from tensor_engine.graph import Count, Reduction
-from tensor_engine.param_geometry import param_geometry
+from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix, is_vector, param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.model_zoo.models import topk_moe
@@ -1095,6 +1095,14 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
         assert ROUTED_SELECTION in d.param_stated[name] and end == pytest.approx(selected)
         share = _outer_products(geometry[name])[0]
         assert dict(d.assumptions.update_ranks)[name] == ExactRank(share.size) and share.size.get("experts") < 0
+    # the router's rank read exactly (N, below the width) gives the lr that declaring that rank gives
+    counted = dict(d.assumptions.update_ranks)["router.weight"]
+    declared = Assignment([(is_vector, _FIXED_ADAM, None), (fixed_fan_in, ADAM, None),
+                           (both_fans_grow, Chain(Orthogonal(rank=counted)), SPHERE), (is_matrix, ADAM, SPHERE)],
+                          "hyperp, router rank declared")
+    assert counted == ExactRank(Mono.of(experts=1))
+    assert parameterize(d, HYPERP)["router.weight"].lr == parameterize(derive_for(t.graph, declared), declared)[
+        "router.weight"].lr
     rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
     assert rules_["w_down"].eps.get("experts") == F_(-1, 2)
 
