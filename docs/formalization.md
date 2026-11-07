@@ -99,8 +99,13 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   accumulated sum acts like one update when the input direction varies (the alignment assumption), and anything
   about momentum / EMA steps (not rank one) or batch > 1 beyond linearity
 - [x] bias / add / offset: E[(X+Y)²] = E X² + E Y² (independent, one mean zero); (x+y)² ≤ 2(x²+y²) for deltas (`add_forward`, `add_bound`)
-- [x] act — relu: E[relu(z)²] = v/2 exactly (`act_relu_forward`; `constants.act_rms` reads it); tanh / silu / sigmoid / gelu:
-  bounds and brackets, Lipschitz deltas, VJPs. Exact gelu (round 3): x Φ(x) with Φ' = φ, VJP = Φ + xφ, −1/4 ≤ gelu' ≤ 5/4
+- [x] act — relu: E[relu(z)²] = v/2 exactly (`act_relu_forward`; `constants.act_rms` reads it); tanh / silu / sigmoid /
+  gelu: bounds and brackets. `act_lipschitz` / `act_backward`: one constant and conjunct per activation the rule routes
+  to them, over its executed op / VJP (identity, relu, relu6, hardsigmoid, hardswish, tanh, gelu, gelu_tanh, silu,
+  sigmoid, sin, bounded_decay); `act_bounded_forward` also covers relu6 and hardswish (upper bound only; hardswish
+  two-sided for R ≤ 3); `bounded_decay_forward` the executed capped gate.
+  `act_softplus_lipschitz`: the executed softplus, with a straddling-fraction floor (rare threshold straddles).
+  Exact gelu (round 3): x Φ(x) with Φ' = φ, VJP = Φ + xφ, −1/4 ≤ gelu' ≤ 5/4
   (`act_gelu_exact`); in `act_bounded_forward`, `act_lipschitz`, `act_backward(_adjoint)`, `act_kernel_pos`
 - [x] norm (RMSNorm): mean(out²) = g² · ms/(ms+ε) ≤ g² (uniform gain; `rms_norm_output`)
 - [x] norm with a non-uniform gain: mean(out²) = (Σ g_i² w_i)·ms/(ms+ε), w_i = x_i²/Σx² convex weights
@@ -2594,8 +2599,8 @@ collected queries and supplemental contexts) and executable protocol-consumption
 - the solver's symbolic (`Affine`) pass is not modelled in Lean: the symbolic affine branch of `Saturate`
   (`_LPContext.minimum`), its auxiliary variable, LP rows and disjunction, and `Flag("factor_unknown")` (dropout's
   derived-ratio requirement, never true in Lean) are Python-only, tested there, and outside `LangSound`;
-- soundness (`LangSound.lean`): executable `Saturate` is covered; `reads_sound` is instantiated for every activation,
-  identity rules and the linear op at init; the other ported rules are covered by per-op theorems (which run the
+- soundness (`LangSound.lean`): executable `Saturate` is covered; `reads_sound` is instantiated for every activation
+  (its claim's reading a hypothesis), identity rules and the linear op at init; the other ported rules are covered by per-op theorems (which run the
   generated rules) only where one exists (`grep '"<kind>"\|Gen.<kind>' formal/TensorEngine/Proofs`). Open, no per-op
   soundness theorem: `depth_read`, `pool`, `sink_softmax`, `depth_push`, `sinkhorn`, `route`, `delta_rule`,
   `hyper_residual`, and every kind ported after (`mix`, `feature_reduce`, `unfold`, `zero`, `feature_softmax`;

@@ -43,7 +43,8 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Recurrence"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
+                                 "TensorEngine.Ops.Gates", "TensorEngine.OpsReal")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # the scan's step on one value column, x -> alpha (.) x - e beta k (k . (alpha (.) x)), written out in the statements
@@ -378,12 +379,14 @@ BOUNDED_DECAY_FORWARD = Claim(
     name="bounded_decay_forward",
     used_by=("rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below "
              "supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings)"),
-    statement=("For g_min <= 0, the uncapped core h(x) = exp(g_min sigmoid(x)) lies in [exp(g_min), 1] "
-               "and has derivative magnitude at most |g_min| / 4. Lean covers the uncapped core only; the executed "
-               "float32 cap min(h, 1 - 2^-24) is in `act_lipschitz`'s Lean, and its contraction gap is a Python "
-               "certificate (`activations.Float32Contraction`)."),
+    statement=("The gate as executed (`Ops.boundedDecay`: min(exp(-5 sigmoid(x)), 1 - 2^-24), the shipped g_min = -5 "
+               "and float32 cap) lies in [exp(-5), 1]. For any g_min <= 0, the uncapped core h(x) = "
+               "exp(g_min sigmoid(x)) lies in [exp(g_min), 1] and has derivative magnitude at most |g_min| / 4 (the "
+               "executed backward's bound is `act_backward`'s; the cap's contraction gap is a Python certificate, "
+               "`activations.Float32Contraction`)."),
     terms=((),),
     lean_identity="""
+(∀ x : ℝ, Real.exp (-5) ≤ Ops.boundedDecay x ∧ Ops.boundedDecay x ≤ 1) ∧
 ∀ (gmin : ℝ), gmin ≤ 0 → ∀ x : ℝ,
   Real.exp gmin ≤ Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ∧
   Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ≤ 1 ∧
@@ -427,6 +430,10 @@ _STATE_READ = ("the previous state and the state gradient are read with their bo
                "adjoint recurrence's contraction): upper bounds; attained for a Theta(1) decay over the memory")
 _WINDOW_CS = ("the aligned window reading (Cauchy-Schwarz), equal to the random-taps term for a fixed kernel; for a "
               "change backpropagated through the taps an operator-norm-like bound")
+_RANDOM_TAPS_CHANGE = ("random taps on the input's change: shortconv_window (1) is exact only for a change independent "
+                       "of the taps (no part built through them), which training breaks (an assumption)")
+_READOUT_ALIGNED = ("the aligned reading of the read's position sum (delta_rule_readout_moment (1), Cauchy-Schwarz): "
+                    "attained only when its terms align")
 _OWN_TAPS = ("a training statement: the taps' own update acting on the window it was built from (aligned over the "
              "taps; for a fixed kernel the same exponent either way)")
 _GROWN_TAPS = "a training statement: the accumulated tap updates aligned with the window (Cauchy-Schwarz bound)"
@@ -491,6 +498,22 @@ ATTAINS_ENTRIES: dict = {
         'upper_only: ' + _ERASURE,
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+gain+x_beta+x_k+x_q+x_v'):
         'upper_only: ' + _WRITE_PATH,
+    **{('delta_rule', 'delta', 'delta_rule_state_bound', 0, role): 'upper_only: ' + _STATE_READ
+       for role in ('dx_k+2*gain+2*x_beta+2*x_k+x_q+x_v', 'dx_beta+2*gain+x_beta+3*x_k+x_q+x_v',
+                    'dx_decay+gain+x_beta+x_k+x_q+x_v')},
+    # the read's position sum (a factor of every read term): the aligned bound, or the CLT reading
+    **{('delta_rule', direction, 'delta_rule_readout_moment', term, role):
+       'upper_only: ' + (_READOUT_ALIGNED if term == 0 else _SCORES)
+       for direction, roles in (
+           ('delta', ('dx_q+gain+x_beta+x_k+x_v', 'dx_k+2*gain+2*x_beta+2*x_k+x_q+x_v', 'dx_k+gain+x_beta+x_q+x_v',
+                      'dx_v+gain+x_beta+x_k+x_q', 'dx_beta+2*gain+x_beta+3*x_k+x_q+x_v', 'dx_beta+gain+x_k+x_q+x_v',
+                      'dx_decay+gain+x_beta+x_k+x_q+x_v')),
+           ('backward', ('in_q: g+gain+x_beta+x_k+x_v', 'in_k: g+gain+gain+2*x_beta+2*x_k+x_q+x_v',
+                         'in_k: g+gain+x_beta+x_q+x_v', 'in_v: g+gain+x_beta+x_k+x_q',
+                         'in_beta: g+2*gain+gain+x_beta+3*x_k+x_q+x_v', 'in_beta: g+gain+gain+x_k+x_q+x_v',
+                         'in_decay: g+gain+gain+2*x_beta+3*x_k+x_q+x_v', 'in_decay: g+gain+x_beta+x_k+x_q+x_v')))
+       for term in (0, 1) for role in roles},
+    ('delta_rule', 'forward', 'delta_rule_readout_moment', 1, 'gain+x_beta+x_k+x_q+x_v'): 'upper_only: ' + _SCORES,
     ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx_q+gain+x_beta+x_k+x_v'):
         'upper_only: ' + _FIRST_ORDER + '; ' + _ALIGNED,
     ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx_k+gain+x_beta+x_q+x_v'):
@@ -535,10 +558,6 @@ ATTAINS_ENTRIES: dict = {
         'exact',
     ('shortconv', 'backward', 'shortconv_window', 0, 'in0: g+grown'):
         'upper_only: ' + _GROWN_TAPS,
-    ('shortconv', 'backward', 'shortconv_window', 0, 'in0: g+sigma'):
-        'upper_only: ' + _WINDOW_CS,
-    ('shortconv', 'backward', 'shortconv_window', 1, 'in0: g+grown'):
-        'upper_only: ' + _GROWN_TAPS,
     ('shortconv', 'backward', 'shortconv_window', 1, 'in0: g+sigma'):
         'exact',
     ('shortconv', 'delta', 'shortconv_window', 0, 'dx0+grown'):
@@ -554,16 +573,17 @@ ATTAINS_ENTRIES: dict = {
     ('shortconv', 'delta', 'shortconv_window', 1, 'emit prop_grown: dx0+grown'):
         'upper_only: ' + _GROWN_TAPS,
     ('shortconv', 'delta', 'shortconv_window', 1, 'dx0+sigma'):
-        'exact',
+        'upper_only: ' + _RANDOM_TAPS_CHANGE,
+    # the same terms of a grown-map change sent through the random taps to "prop"
+    ('shortconv', 'delta', 'shortconv_window', 0, 'emit prop: dx0+sigma'):
+        'upper_only: ' + _WINDOW_CS,
+    ('shortconv', 'delta', 'shortconv_window', 1, 'emit prop: dx0+sigma'):
+        'upper_only: ' + _RANDOM_TAPS_CHANGE,
     ('shortconv', 'delta', 'shortconv_window', 1, 'mu+x0'):
         'upper_only: ' + _OWN_TAPS,
     # zero-init taps: the forward is their grown part alone
     ('shortconv', 'forward', 'shortconv_window', 0, 'grown+x0'):
         'upper_only: ' + _GROWN_TAPS,
-    ('shortconv', 'forward', 'shortconv_window', 1, 'grown+x0'):
-        'upper_only: ' + _GROWN_TAPS,
-    ('shortconv', 'forward', 'shortconv_window', 0, 'sigma+x0'):
-        'upper_only: ' + _WINDOW_CS,
     ('shortconv', 'forward', 'shortconv_window', 1, 'sigma+x0'):
         'exact',
     ('shortconv', 'param_activation', 'passthrough', 0, 'x0'):

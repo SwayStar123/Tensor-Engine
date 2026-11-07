@@ -48,6 +48,7 @@ from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, S
                                             route)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import crossover, torch_ops
+from tensor_engine.primitives.act import _lipschitz_claim
 from experiments.release.coord import ERROR_RATE, fit_passes, law_fit, low_side, row_law, slope_holds
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
@@ -739,6 +740,20 @@ def test_a_routed_members_change_leaves_its_rule_past_one_selecting_position():
     assert all(ROUTED_SELECTION.name in c.undetermined for c in crossed.values())
     assert all(crossed[name].measured < -case.allowance for name in ("W_router", "W_gate", "W_up", "W_down"))
     assert validate.off([c for c in checks if c.undetermined is None], case.allowance) == []
+
+
+def test_a_softplus_delta_states_the_hypothesis_its_lipschitz_claim_needs():
+    """The act delta rule reads a softplus change through `act_softplus_lipschitz`'s floorless bound, which holds
+    only while threshold straddles are rare (its `Claim.regime`): every act op whose delta claim has a regime states
+    it, and no other graph does."""
+    def regime(fn):
+        return _lipschitz_claim(fn).regime
+
+    d, _ = _moe_derived("sqrt_softplus", ADAM)
+    needed = {regime(op.attrs["fn"]) for op in d.graph.ops if op.kind == "act"} - {None}
+    assert needed and needed <= set(d.stated)
+    dense, _ = _moe_derived("sigmoid", ADAM)
+    assert not {regime(fn) for fn in ACTIVATIONS} & set(dense.stated)
 
 
 # ----- executor ----------------------------------------------------------------------------------------------------
@@ -1606,7 +1621,7 @@ def test_router_score_activations(fn):
     assert np.allclose(resolve(a.torch)(x).numpy(), a.numpy(x.numpy()), atol=1e-12)
     assert a.forward_claim == "ACT_SOFTPLUS_FORWARD" and a.lipschitz_claim == "ACT_SOFTPLUS_LIPSCHITZ"
     assert a.backward_claim == "ACT_SOFTPLUS_BACKWARD" and not a.odd and not a.zero_at_zero
-    # Lipschitz constants 1 and 1/2 (claims.ACT_SOFTPLUS_LIPSCHITZ), numerically
+    # derivative bounds 1 and 1/2 (claims.ACT_SOFTPLUS_BACKWARD), numerically
     xs = torch.linspace(-8, 8, 2001, dtype=torch.float64, requires_grad=True)
     (dy,) = torch.autograd.grad(resolve(a.torch)(xs).sum(), xs)
     assert dy.min() > 0 and dy.max() <= (1.0 if fn == "softplus" else 0.5) + 1e-12
