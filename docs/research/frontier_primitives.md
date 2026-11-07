@@ -29,6 +29,8 @@ contraction queries.
 
 ## mHC
 
+- **p21 open.** Mixing-only gradients: deriving them needs bounds on the rows' Sinkhorn defect sensitivity
+  (C ρ^(K−1)) and the ε-defect constant. A near-identity mixer (p21 R2) needs its own rule.
 - **Grown-coherence measurement.** Run the finite-checked `experiments/mhc_grown_coherence.py` measurement over depth.
 - **Mixing near the identity.** When the depth-audit routing of parameter changes (`decorrelates=True` for
   `HyperResidual`, branch of the depth-audit lead) lands: a mixing initialised near the identity (Sinkhorn of
@@ -41,9 +43,8 @@ contraction queries.
     (`docs/research/spectral_view.md` §1): the log-response is projectively iteration-invariant (proved, every eps),
     the eps = 0 sup bound is iteration-uniform by a Dobrushin recursion conditional on kernel floors (F) for the
     row-normalised states, the weighted-L2 bound needs the marginal-oscillation summability (H_osc); Lean targets
-    listed there, eps > 0 sup bound conjectured;
-  - S5b (copied-stream column sums, eps > 0; distinct from the S3 sup-bound above): conjectured, with a proof outline
-    in `spectral_view.md` §1.5 (steps 1 and 6 written, 2-4 stated, 5 and 7 sketched); no Lean;
+    listed there; eps > 0: S3 and (H_osc) proved (`Proofs/SinkhornSensitivity/`);
+  - S5b (copied-stream column sums, eps > 0): proved, eps C rho^(K-1) (claims.SINKHORN_COLUMN_SENSITIVITY);
   - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (33 > 32 monomials in
     `route.delta` via the `MUL_DELTA` present claim); `tests/test_damping_regime.py` pins it;
   - centered backward remains conservative for input-dependent or random Jacobians (`dropout`, `delta_rule`, `route`,

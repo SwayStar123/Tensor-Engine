@@ -121,7 +121,7 @@ def _op(g, kind):
 
 
 def test_memory_sum_reads_the_readout_claim(monkeypatch):
-    op = _op(_graph(memory=Mono.of(seq=1)), "delta_rule")
+    op = _op(_graph(memory=Mono.of(seq=1), erase=False), "delta_rule")
     xs = [W("-1/2"), W("-1/2"), Mono(), Mono(), Mono()]
     (before,) = rules.forward(op, xs, None, _Ctx())
     third = _with_terms(DELTA_RULE_READOUT_MOMENT, (DELTA_RULE_READOUT_MOMENT.terms[0],
@@ -276,7 +276,6 @@ def test_lean_templates_fill(claim):
         filled = claim._fill(template)
         assert "{c" not in filled and "{k_" not in filled
         assert filled.count("(") == filled.count(")")
-    assert "Ops." not in claim.lean_identity                        # self-contained Mathlib statements
     if claim.lean_scaling is not None:
         for i, term in enumerate(claim.terms):
             for name, _ in term:

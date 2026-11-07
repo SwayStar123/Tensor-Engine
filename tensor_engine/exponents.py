@@ -5,6 +5,8 @@ rays; arithmetic and comparisons preserve that representation.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache, reduce
@@ -21,6 +23,18 @@ AXIS_SYMBOLS = {"width": "n", "depth": "L", "batch": "B", "tokens": "D"}
 
 
 ZERO = Fraction(0)
+_MAX_HOOK: ContextVar = ContextVar("mono_max_hook", default=None)
+
+
+@contextmanager
+def maxes_reported(hook):
+    """Inside the block `Mono.max` returns ``hook(self, other, result)`` (`claims.attainment.Symbolic` records the
+    rule's own maxes)."""
+    token = _MAX_HOOK.set(hook)
+    try:
+        yield
+    finally:
+        _MAX_HOOK.reset(token)
 
 
 def frac(x: Number) -> Fraction:
@@ -99,7 +113,9 @@ class Mono:
 
     def max(self, other: "Scale") -> "Scale":
         """The scale of a sum of the two: their max on every ray."""
-        return mono_max((self, other))
+        out = mono_max((self, other))
+        hook = _MAX_HOOK.get()
+        return out if hook is None else hook(self, other, out)
 
     def min(self, other: "Scale") -> "Scale":
         return mono_min((self, other))

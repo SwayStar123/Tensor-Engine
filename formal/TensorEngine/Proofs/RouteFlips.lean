@@ -2,6 +2,7 @@
    the theorems in `Proofs/RouteFlips/` it states. -/
 import TensorEngine.Generated.RouteFlips
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.RouteFlips.Bridge
 import TensorEngine.Proofs.RouteFlips.Crossing
 import TensorEngine.Proofs.RouteFlips.FlipMoments
 import TensorEngine.Proofs.RouteFlips.FlipRms
@@ -16,7 +17,8 @@ theorem route_change_split_identity_holds : route_change_split_identity :=
 
 theorem route_flip_rms_identity_holds : route_flip_rms_identity :=
   ⟨RouteFlips.flip_rms_bounds, RouteFlips.flip_moment_le, RouteFlips.flip_part_sq_bounds,
-    RouteFlips.token_flip_rms_bounds, RouteFlips.routed_flip_moment_le⟩
+    RouteFlips.token_flip_rms_bounds, RouteFlips.routed_flip_moment_le, RouteFlips.routed_flip_sq_moment_bounds,
+    RouteFlips.onehot_gram, RouteFlips.route_exp_flip_sq_moment_bounds⟩
 
 theorem route_flip_probability_identity_holds : route_flip_probability_identity :=
   ⟨RouteFlips.flip_iff, RouteFlips.flip_gap_lt, RouteFlips.oscillation_le_two_mul_maxAbs,
@@ -33,6 +35,7 @@ theorem route_flip_identity_holds : route_flip_identity :=
 theorem route_flip_scaling_holds : route_flip_scaling := by
   intro N j x hN
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  congr 1
+  ring
 
 end TensorEngine

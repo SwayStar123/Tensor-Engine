@@ -31,8 +31,9 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``lipschitz`` / ``magnitude``: sup |phi'| (rounded up) and (a, b, cap) with |phi(x)| <= min(a + b |x|, cap) (cap None:
   none), what the Lipschitz certificate's rule reads (`lipschitz`; checked on a grid by `tests/test_lipschitz.py`).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
-  (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which cover the first
-  activations (relu, tanh, sigmoid, silu, gelu); an activation they do not mention names its own.
+  (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which carry one
+  constant and conjunct per activation reading them (a new one adds its own there, or names its own claim).
+  The ``lipschitz_claim``'s `Claim.regime` is stated by every act op computing it (`Act.stated`).
 * ``readout_bracket``: the executed Lean derivative and proved facts used to instantiate the uniform reflected
   Gaussian derivative bracket for an SGD readout certificate, or None when those facts are unavailable.
 
@@ -48,6 +49,7 @@ from functools import lru_cache
 from typing import Any, Callable
 
 import numpy as np
+
 
 SCALE_CLASSES = ("homogeneous", "bounded_input")
 
@@ -279,7 +281,7 @@ ACTIVATIONS: dict[str, Activation] = {
                            "Coefficients.geluD_ge_half", "Coefficients.geluD_abs"),
                        gaussian_mean_nonzero=True, lipschitz=GELU_LIPSCHITZ, magnitude=(0.0, 1.0, None)),
     # tanh-approximated GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))): within 0.0005 of exact GELU,
-    # |gelu_tanh z| <= |z| and the same O(1)-input behaviour; like sin it has no Lean claim of its own (output ~ input).
+    # |gelu_tanh z| <= |z|; no forward claim (output ~ input), attained by claims.ACT_GELU_TANH_LOWER.
     # phi'(z) + phi'(-z) = 1, so sup |phi'| = phi'(1.41850...) = 1.1289931 (the root of phi''), rounded up.
     "gelu_tanh": Activation("bounded_input", gelu_tanh, _gelu_tanh_numpy,
                             modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
@@ -300,9 +302,9 @@ ACTIVATIONS: dict[str, Activation] = {
                           zero_at_zero=False,
                           derivative_at_zero=0.25, strictly_positive=True, gaussian_mean_nonzero=True,
                           lipschitz=0.25, magnitude=(0.5, 0.25, 1.0)),
-    # |sin z| <= min(|z|, 1), |sin z| >= (2/pi)|z| for |z| <= pi/2, |sin'| <= 1: the bounds the bounded-input
-    # rules use for tanh (output ~ input for an O(1) input, 1-Lipschitz, derivative O(1)); for a large input it
-    # is not even monotone, hence the O(1)-input requirement. Like GELU it has no Lean claim of its own.
+    # |sin z| <= min(|z|, 1), |sin'| <= 1; no forward claim (output ~ input): on z ~ N(0, v), E sin(z)^2 =
+    # (1 - e^(-2v))/2 is in [v/4, v] for v <= 1 (claims.ACT_SIN_LOWER); for a large input it saturates and is
+    # not monotone, hence the O(1)-input requirement.
     "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",), odd=True,
                       lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
     # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid
@@ -312,22 +314,25 @@ ACTIVATIONS: dict[str, Activation] = {
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5),
                                 gaussian_mean_nonzero=True, lipschitz=0.30197, magnitude=(1.0, 0.0, 1.0)),
-    # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2; for a large input
-    # softplus is linear and for a very negative one exponentially small, hence the O(1)-input requirement. Executed as
-    # F.softplus (beta 1; x itself above its threshold 20, within e^-20 of log(1 + e^x))
+    # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2 up to the executed
+    # threshold's jump; for a large input softplus is linear and for a very negative one exponentially small, hence the
+    # O(1)-input requirement. Executed as F.softplus (beta 1; x itself above its threshold 20, jumping by
+    # log(1 + e^-20) ~ 2e-9 there: ACT_SOFTPLUS_LIPSCHITZ)
     "softplus": Activation("bounded_input", "torch.nn.functional.softplus", _softplus,
                            functions=("torch.nn.functional.softplus",), monotone=True, strictly_monotone=True,
                            one_signed=True,
                            forward_claim="ACT_SOFTPLUS_FORWARD",
                            zero_at_zero=False, derivative_at_zero=0.5, lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
-                           backward_claim="ACT_SOFTPLUS_BACKWARD", gaussian_mean_nonzero=True,
+                           backward_claim="ACT_SOFTPLUS_BACKWARD",
+                           gaussian_mean_nonzero=True,
                            lipschitz=1.0, magnitude=(math.log(2), 1.0, None)),
     "sqrt_softplus": Activation("bounded_input", sqrt_softplus, lambda x: np.sqrt(_softplus(x)),
                                 functions=("tensor_engine.activations.sqrt_softplus",), monotone=True,
                                 strictly_monotone=True, one_signed=True,
                                 forward_claim="ACT_SOFTPLUS_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=0.25 / math.sqrt(math.log(2)),
-                                lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ", backward_claim="ACT_SOFTPLUS_BACKWARD",
+                                lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
+                                backward_claim="ACT_SOFTPLUS_BACKWARD",
                                 gaussian_mean_nonzero=True, lipschitz=0.31909,
                                 magnitude=(math.sqrt(math.log(2)), 0.5 / math.sqrt(math.log(2)), None)),
 }

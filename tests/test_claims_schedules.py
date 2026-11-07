@@ -9,9 +9,11 @@ import pytest
 
 from tensor_engine import Mono, sde
 from tensor_engine.calculus import Elementwise, Identity, MemoryClass, TransformRuleData
-from tensor_engine.claims import (SDE_FILTER_PARTIAL_SUM, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
+from tensor_engine.claims import (SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
+                                  SDE_FIXED_MATCHING,
                                   SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                                   SDE_MOMENT_CANDIDATE, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
+from tensor_engine.grades import Grade, State
 from tensor_engine.sde import TrainingScale, schedule
 from tests.patching import patch_claim
 
@@ -55,7 +57,9 @@ FIXED_OUTPUTS = ("lr", "eps", "weight_decay", "weight_decay_decoupled",
 
 def _fixed_data():
     transform = Elementwise(memory_class="fixed")
-    return TransformRuleData(transform, MemoryClass.FIXED, (1, 0), (1, 1), True, 1, True)
+    damped = State("d", Grade(first=1, second=1))     # a damped quantity of grade (1, 1), over r of (0, 1): (1, 0)
+    return TransformRuleData(transform, MemoryClass.FIXED, damped / State("r", Grade(second=1)), (damped,), True, True,
+                             True)
 
 
 def _assert_fixed_outputs(actual, expected):
@@ -66,6 +70,7 @@ def _assert_fixed_outputs(actual, expected):
 FIXED_CLAIM_COORDINATES = [
     (name, claim, coordinate)
     for name, claim in (("SDE_TRANSFORM_RESPONSE", SDE_TRANSFORM_RESPONSE),
+                        ("SDE_FILTERED_NOISE", SDE_FILTERED_NOISE),
                         ("SDE_FIXED_MEAN_RESPONSE", SDE_FIXED_MEAN_RESPONSE),
                         ("SDE_FIXED_INTEGRATED_COVARIANCE", SDE_FIXED_INTEGRATED_COVARIANCE),
                         ("SDE_FIXED_MATCHING", SDE_FIXED_MATCHING),
@@ -82,20 +87,27 @@ def _mutate_coordinate(claim, coordinate):
 
 def _expected_fixed(claims, source):
     b = Mono.of(batch="-1/2", tokens="-1/2")
-    eps = claims["SDE_TRANSFORM_RESPONSE"].exponent(
-        first_contribution=b, second_contribution=b)[0]
+    grade = _fixed_data().output.grade
     if source == "underived":
         unknown = sde.Undetermined("root second moment b: A/sigma at the base point is not stated")
         return (unknown, unknown, unknown, unknown, Mono(), Mono(), "moment dominance")
     if source == "derived":
-        m = claims["SDE_FIXED_MEAN_RESPONSE"].exponent(
-            mean_gradient=-D, response_adjustment=Mono())[0]
-        gamma = claims["SDE_FIXED_INTEGRATED_COVARIANCE"].exponent(degree_root=b)[0]
+        # the weak force (A = sigma D^-1/2): the joint law reads the fixed EMA, whose DC gain is Theta(1) (gain 0) and
+        # whose squared weights sum to Theta(1) (v = 0)
+        gain = v = Mono()
+        first = claims["SDE_FILTERED_NOISE"].exponent(noise=b, averaging=v)[0] + gain
+        readout = claims["SDE_TRANSFORM_RESPONSE"].exponent(first_contribution=first * grade.first,
+                                                            second_contribution=b * grade.second)[0]
+        m = claims["SDE_FIXED_MEAN_RESPONSE"].exponent(mean_gradient=-D, gain=gain, filtered=first,
+                                                        readout=readout)[0]
+        gamma = claims["SDE_FIXED_INTEGRATED_COVARIANCE"].exponent(readout=readout, averaging=v)[0]
         response_source = "transform_declared"
     else:
+        first = b
         m = Mono.of(batch="1/2", tokens="-1/2")
         gamma = Mono()
         response_source = "stated"
+    eps = claims["SDE_TRANSFORM_RESPONSE"].exponent(first_contribution=first, second_contribution=b)[0]
     matching = claims["SDE_FIXED_MATCHING"].exponent(
         mean_response=m, integrated_covariance=gamma)[0]
     if matching != B - D:
@@ -121,6 +133,15 @@ def test_fixed_schedule_claim_coordinates_are_composed_independently(monkeypatch
     claims = {claim_name: getattr(sde, claim_name)
               for claim_name, _, _ in FIXED_CLAIM_COORDINATES}
     _assert_fixed_outputs(schedule(_fixed_data(), scale), _expected_fixed(claims, source))
+
+
+@pytest.mark.parametrize("p_b", [0, 1])
+def test_linear_readout_covariance_is_the_dc_gain_squared(p_b):
+    """At p_a = 1 the engine's Gamma is 2 (1 + p_b) b + 2 gamma whatever the averaging v (the claim's Lean part (b))."""
+    mean, b, gain = Mono.of(batch=-1), Mono.of(batch="-1/2"), Mono.of(tokens="1/3")
+    expected = (b * (1 + p_b) + gain) * 2
+    for v in (Mono(), sde.H * F(1, 2), sde.H):
+        assert sde._readout_response(mean, b, gain, v, Grade(first=1, second=p_b))[1] == expected
 
 
 def test_moment_candidates_come_from_the_claim(monkeypatch):

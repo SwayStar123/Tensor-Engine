@@ -8,12 +8,22 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 ## Now: the library path and the release
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - Fit the weighted mix of derived path terms for every tied row, not only DeepSeek's stream rows (decided
-    2026-11-06), with the extra widths (to 2048) registered in PROTOCOL before any stage.
-  - Module conformance in 1a.1 moves to the calibrated gate (`validate.off`, allowance 0.4) with a power-ruled seed
-    count (decided 2026-11-06).
-  - DeepSeek is not release-ready: four stream rows undetermined (findings 2026-11-06 'A gain-1 cycle…'), 273
-    conformance clusters (task 38, P0.10.2). Also: pilot power, probe cost, omitted cross terms.
+  - Llama's seed count pending the user's choice: (a) 4096 as a sixth width (59), (a)+(b) (37 / 41), (a)+(c)
+    (18 / 32). → PROTOCOL change log 2026-11-06 (seed-count options)
+  - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its decoder stream cannot be shown
+    free of a slow decay; its conformance count needs a pilot in more than 15 GB.
+  - Also open: pilot power (per test, not joint; a count's 90% range ×0.3–8.7), probe cost, omitted cross terms.
+- **Release target seed count (user decision).** Δ = κ_lcb h²/8 comes from P's Engine arm in sequential looks (4 .. 64
+  seeds, the largest bound used; ≤ 186 extra runs ≈ 117 GPU-h per architecture). With r = σ/(κh²), σ the shift-free
+  run noise, Δ is determined at r ≤ 0.5 and in 83% of pilots at r = 1; the realised n (median) is 59 / 386 / 2080 /
+  36980 at r = 0.1 / 0.25 / 0.5 / 1 (true-Δ n: 35 / 210 / 834 / 3328). r is measured from Stage 2's P runs first,
+  `ACCEPT_SEEDS` gates the target phase, and the budget decision is the user's then. Gate 2.1's weighted TOST is
+  calibrated (size ≤ 0.064, mostly ≤ 0.060) but has low power at 4 widths; HDiT's six 3-condition sweeps have 1 df
+  (shipped-path power 0.29 / 0.08 / 0.03 at r = 0.25 / 0.5 / 1, 0.82 / 0.24 / 0.05 with 4). Decision: more widths, more
+  seeds, a wider τ with a source, or a pooled SE; `python -m experiments.optimum_power --options` gives each option's
+  power, size and added GPU-h.
+  `experiments/hf_pergroup.py` keeps its own range / noise-limited rules, outside task 84's release / HDiT scope. →
+  PROTOCOL "Paired verdicts"
 - **Theory-fuzzer bug fixes.** Each is a minimal case where the engine is wrong or silent on some graph; A4/B1 and A12
   refuse real models. → `research/theory_fuzzer.md` "Bug-fix task"
   - engine bugs A2, A3, A4 / B1, A6, A12; the slow-memory K^0 case; positivity refusals; the B^((d+1)/2) case;
@@ -34,9 +44,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, a refuted vanishing
   Z-dot, delta-rule memory, unchecked rank "full", BatchNorm SCALE, unstated sampled rules, claims cited outside their
   domain; each has a strict xfail. → `research/generality_audit.md` "1.", "2."
-- **Optimizer-calculus upgrade (p9 / p15).** Per-state grades, the accumulated-covariance exponent, β-clock transfer,
-  fixed-β certificates, a monotone orthogonaliser, typed claims; it would derive rules the engine refuses today.
-  → `research/optimizer_calculus.md` "The upgrade"; SCG items → `research/scg_batch.md` "Open (todo, 2026-11-05)"
+- **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
+  open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD), quintic Muon under an
+  isotropic law, mixed fixed/slow clocks, typed claims. → `research/optimizer_calculus.md` "Open (task 79)"; SCG items
+  → `research/scg_batch.md` "Open (todo, 2026-11-05)"
 - **The TP limit as the reference.** Cross-check every local exponent rule against the `tp/` program on the fuzzer's
   graphs; where they disagree the program wins and the rule gets a precondition; nondegeneracy to certified
   quadrature. → `research/tp_calculator.md`
@@ -45,7 +56,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)
 - **Batch / duration critical path.** The axis with the weakest evidence.
-  - explain γ (0.36 measured vs ½; p10's γ = 1 − 1/(p+v) is a candidate): P1.7;
+  - γ ≈ 0.33 vs the weak-force ½ (task 93): neither p23 explanation excluded; needs noise-free q and ~40 seeds: P1.7;
   - a moving-parameter weak limit for concrete chains (p9 / p15's local-to-global lemma needs derived defects): P0.11;
   - the critical batch from the per-state invariants (p11).
 - **gpt-6-pro.** Prompts only from the fuzzer's Q1 / Q2 and task 72's remaining AbsInt obligations, one lemma per
@@ -65,8 +76,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/reference_audit.md`
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
-- **Theory Q1 / Q2.** The fixed-filter sign / polar batch rule (gates SCG's A10 extension), the zero-init depth read,
-  the α = 1 stream `delta` decay. → `research/theory_fuzzer.md` "Theory"
+- **Theory Q2.** The zero-init depth read, the α = 1 stream `delta` decay (Q1, the fixed-filter sign / polar rule,
+  is derived under stated assumptions: task 79). → `research/theory_fuzzer.md` "Theory"
 - **Frontier primitives.** MoE, mHC, delta rule, AttnRes open rules and conformance cases.
   → `research/frontier_primitives.md`
   - route flips (task 86): boundary avoidance after training (stated; Counterexample A); the growing-k swap count

@@ -53,7 +53,7 @@ end Defs
 
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
 
-/-- The executed activation (`Ops`, over ℝ) of each covered `fn` (hardswish: `torch_ops`' `x * hardsigmoid(x)`). -/
+/-- The executed activation (`Ops`, over ℝ) of each covered `fn`. -/
 @[simp] noncomputable def actOp : String → Option (ℝ → ℝ)
   | "relu" => some Ops.relu
   | "tanh" => some Ops.tanhAct
@@ -62,7 +62,7 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
   | "silu" => some Ops.silu
   | "gelu" => some Ops.gelu
   | "gelu_tanh" => some Ops.geluTanh
-  | "hardswish" => some fun z => z * Ops.hardSigmoid z
+  | "hardswish" => some Ops.hardswish
   | "relu6" => some Ops.relu6
   | "sin" => some Ops.Scalar.sin
   | "softplus" => some Ops.softplus

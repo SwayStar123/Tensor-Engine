@@ -64,6 +64,7 @@ EQUICORRELATED_SUM = Claim(
                "check, not a derivation of c."),
     terms=((("size", F(1)), ("effective", F(-1, 2))), (("size", F(1, 2)),)),
     constants=(("aligned_fraction", F(0)), ("independent_fraction", F(1))),
+    constant_terms=(("aligned_fraction", (0,)), ("independent_fraction", (0,))),     # K_eff: term 0's `effective`
     counts=("size",),                   # effective = 1/c: the rule's correlation, not a traced count
     terms_kind="identity",
     lean_identity=PROBABILITY + """

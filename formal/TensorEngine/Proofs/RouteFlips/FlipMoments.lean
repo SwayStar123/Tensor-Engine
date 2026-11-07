@@ -16,11 +16,11 @@ open MeasureTheory Finset
 
 variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
 
+omit [IsProbabilityMeasure μ] in
 /-- If the flip part `j` (any real "size" variable, e.g. `‖J‖`) vanishes off the flip event
 `Φ` and its conditional mean square on `Φ` lies in `[j₋², j₊²]`, its RMS lies in `[j₋ √p, j₊ √p]`,
 `p = μ Φ`. -/
-theorem flip_rms_bounds (j : Ω → ℝ) (Φ : Set Ω) (hΦ : MeasurableSet Φ)
-    (hj : Integrable (fun ω => j ω ^ 2) μ) (hoff : ∀ ω ∉ Φ, j ω = 0) (jlo jhi : ℝ)
+theorem flip_rms_bounds (j : Ω → ℝ) (Φ : Set Ω) (hΦ : MeasurableSet Φ) (hoff : ∀ ω ∉ Φ, j ω = 0) (jlo jhi : ℝ)
     (hjlo : 0 ≤ jlo) (hjhi : 0 ≤ jhi)
     (hlo : jlo ^ 2 * (μ Φ).toReal ≤ ∫ ω in Φ, j ω ^ 2 ∂μ)
     (hhi : ∫ ω in Φ, j ω ^ 2 ∂μ ≤ jhi ^ 2 * (μ Φ).toReal) :
@@ -183,9 +183,11 @@ theorem flip_part_sq_bounds (k : ℕ) (hk : 0 < k) (A B : Finset (Fin E)) (s' : 
   obtain ⟨eb, hebB, hebA⟩ := hAB
   obtain ⟨ea, heaA, heaB⟩ := hBA
   have hgb : Real.exp (-B0) / k ≤ gate B s' eb :=
-    gate_lower_of_span k hk B hBk s' B0 eb hebB fun i hi => hspan i (Finset.mem_union_right A hi) eb (Finset.mem_union_right A hebB)
+    gate_lower_of_span k hk B hBk s' B0 eb hebB fun i hi =>
+      hspan i (Finset.mem_union_right A hi) eb (Finset.mem_union_right A hebB)
   have hga : Real.exp (-B0) / k ≤ gate A s' ea :=
-    gate_lower_of_span k hk A hAk s' B0 ea heaA fun i hi => hspan i (Finset.mem_union_left B hi) ea (Finset.mem_union_left B heaA)
+    gate_lower_of_span k hk A hAk s' B0 ea heaA fun i hi =>
+      hspan i (Finset.mem_union_left B hi) ea (Finset.mem_union_left B heaA)
   have hxeb : x eb = gate B s' eb := by simp [x, gate, hebA]
   have hxea : x ea = -gate A s' ea := by simp [x, gate, heaB]
   have hpair : x eb ^ 2 + x ea ^ 2 ≤ ∑ e, x e ^ 2 := by
@@ -243,5 +245,69 @@ theorem flip_part_sq_bounds (k : ℕ) (hk : 0 < k) (A B : Finset (Fin E)) (s' : 
       ‖∑ e, x e • F' e‖ ^ 2 ≤ Lam * ∑ e, x e ^ 2 := hgu
       _ ≤ Lam * 2 := mul_le_mul_of_nonneg_left hxhi hLam
       _ = 2 * Lam := mul_comm _ _
+
+/-- Over a family: with the Gram and span conditions of `flip_part_sq_bounds` on an event `G`, the flip part's mean
+square is at least `c (p - P(Φ \ G))` and at most `2Λ p + E[‖J‖²; Φ \ G]`, for `c = 2λe^{-2B0}/k²`, `p = P(Φ)`,
+`Φ` the flip event; with `Φ ⊆ G`, `c p ≤ E‖J‖² ≤ 2Λ p`. -/
+theorem routed_flip_sq_moment_bounds (k : ℕ) (hk : 0 < k) (A B : Ω → Finset (Fin E)) (s' : Ω → Fin E → ℝ)
+    (F' : Ω → Fin E → V) (lam Lam B0 : ℝ) (hLam : 0 ≤ Lam) (G : Set Ω) (hG : MeasurableSet G)
+    (hΦ : MeasurableSet {ω | B ω ≠ A ω}) (hAk : ∀ ω, (A ω).card = k) (hB : ∀ ω, TopK k (B ω) (s' ω))
+    (hJ : Integrable (fun ω => ‖routed (B ω) (s' ω) (F' ω) - routed (A ω) (s' ω) (F' ω)‖ ^ 2) μ)
+    (hspan : ∀ ω ∈ G, ∀ i ∈ A ω ∪ B ω, ∀ j ∈ A ω ∪ B ω, s' ω i - s' ω j ≤ B0)
+    (hgram : ∀ ω ∈ G, ∀ x : Fin E → ℝ, (∀ e ∉ A ω ∪ B ω, x e = 0) → ∑ e, x e = 0 →
+      lam * ∑ e, x e ^ 2 ≤ ‖∑ e, x e • F' ω e‖ ^ 2 ∧ ‖∑ e, x e • F' ω e‖ ^ 2 ≤ Lam * ∑ e, x e ^ 2) :
+    2 * lam * Real.exp (-2 * B0) / k ^ 2 * ((μ {ω | B ω ≠ A ω}).toReal - (μ ({ω | B ω ≠ A ω} \ G)).toReal) ≤
+        ∫ ω, ‖routed (B ω) (s' ω) (F' ω) - routed (A ω) (s' ω) (F' ω)‖ ^ 2 ∂μ ∧
+      ∫ ω, ‖routed (B ω) (s' ω) (F' ω) - routed (A ω) (s' ω) (F' ω)‖ ^ 2 ∂μ ≤
+        2 * Lam * (μ {ω | B ω ≠ A ω}).toReal +
+          ∫ ω in {ω | B ω ≠ A ω} \ G, ‖routed (B ω) (s' ω) (F' ω) - routed (A ω) (s' ω) (F' ω)‖ ^ 2 ∂μ := by
+  set Φ := {ω | B ω ≠ A ω}
+  set J : Ω → ℝ := fun ω => ‖routed (B ω) (s' ω) (F' ω) - routed (A ω) (s' ω) (F' ω)‖ ^ 2 with hJdef
+  set c := 2 * lam * Real.exp (-2 * B0) / k ^ 2
+  have hon : ∀ ω ∈ Φ ∩ G, c ≤ J ω ∧ J ω ≤ 2 * Lam := fun ω hω =>
+    flip_part_sq_bounds k hk (A ω) (B ω) (s' ω) (F' ω) lam Lam B0 (hAk ω) (hB ω) (Ne.symm hω.1)
+      (hspan ω hω.2) (hgram ω hω.2)
+  have hoff : ∀ ω ∉ Φ, J ω = 0 := by
+    intro ω hω
+    have hAB : B ω = A ω := not_not.mp hω
+    simp [J, hAB]
+  have hΦG := hΦ.inter hG
+  have hΦmG := hΦ.diff hG
+  have hsplit : (μ (Φ ∩ G)).toReal = (μ Φ).toReal - (μ (Φ \ G)).toReal := by
+    rw [← measure_inter_add_sdiff Φ hG, ENNReal.toReal_add (measure_ne_top μ _) (measure_ne_top μ _)]
+    ring
+  have hind : Integrable ((Φ ∩ G).indicator fun _ => (1 : ℝ)) μ := (integrable_const 1).indicator hΦG
+  have hconst (b : ℝ) : ∫ ω, b * (Φ ∩ G).indicator (fun _ => (1 : ℝ)) ω ∂μ = b * (μ (Φ ∩ G)).toReal := by
+    rw [integral_const_mul, integral_indicator_const (1 : ℝ) hΦG]
+    simp [Measure.real]
+  constructor
+  · rw [← hsplit, ← hconst]
+    refine integral_mono (hind.const_mul c) hJ fun ω => ?_
+    by_cases hω : ω ∈ Φ ∩ G
+    · rw [Set.indicator_of_mem hω, mul_one]
+      exact (hon ω hω).1
+    · rw [Set.indicator_of_notMem hω, mul_zero]
+      positivity
+  · have hdiff : Integrable ((Φ \ G).indicator J) μ := hJ.indicator hΦmG
+    have hpoint : ∀ ω, J ω ≤ 2 * Lam * (Φ ∩ G).indicator (fun _ => (1 : ℝ)) ω + (Φ \ G).indicator J ω := by
+      intro ω
+      by_cases hω : ω ∈ Φ
+      · by_cases hωG : ω ∈ G
+        · rw [Set.indicator_of_mem (show ω ∈ Φ ∩ G from ⟨hω, hωG⟩),
+            Set.indicator_of_notMem fun h => h.2 hωG, mul_one, add_zero]
+          exact (hon ω ⟨hω, hωG⟩).2
+        · rw [Set.indicator_of_notMem fun h => hωG h.2, Set.indicator_of_mem (show ω ∈ Φ \ G from ⟨hω, hωG⟩),
+            mul_zero, zero_add]
+      · rw [Set.indicator_of_notMem fun h => hω h.1, Set.indicator_of_notMem fun h => hω h.1, hoff ω hω]
+        simp
+    have hmono : (μ (Φ ∩ G)).toReal ≤ (μ Φ).toReal :=
+      ENNReal.toReal_mono (measure_ne_top μ _) (measure_mono Set.inter_subset_left)
+    calc
+      ∫ ω, J ω ∂μ ≤ ∫ ω, (2 * Lam * (Φ ∩ G).indicator (fun _ => (1 : ℝ)) ω + (Φ \ G).indicator J ω) ∂μ :=
+        integral_mono hJ ((hind.const_mul _).add hdiff) hpoint
+      _ = 2 * Lam * (μ (Φ ∩ G)).toReal + ∫ ω in Φ \ G, J ω ∂μ := by
+        rw [integral_add (hind.const_mul _) hdiff, hconst, integral_indicator hΦmG]
+      _ ≤ 2 * Lam * (μ Φ).toReal + ∫ ω in Φ \ G, J ω ∂μ := by
+        gcongr
 
 end TensorEngine.RouteFlips

@@ -169,6 +169,16 @@ class Stated:
     rank_one_lift: bool = field(default=False, compare=False, repr=False)
 
 
+@dataclass(frozen=True)
+class Monotonicity:
+    """Whether a direction map T is monotone, <T(A) - T(B), A - B> >= 0 for all A, B (its mean response under any
+    noise is then positive semidefinite), with the proof or witness ``why`` states. ``violation``: (A, B) -> how far
+    the executed map's <T(A) - T(B), A - B> can fall below 0 (a float rank cut's), rounding aside; None: not at all."""
+    monotone: bool
+    why: Stated
+    violation: Callable | None = field(default=None, compare=False, repr=False)
+
+
 class ParamIssue(str):
     """A `Derivation.issues` entry carrying the parameters it concerns (`lint` reports it by its type)."""
 
@@ -209,6 +219,18 @@ def attained_divisors(names) -> Stated:
                   f"Rules divide by the forward scales of {', '.join(sorted(names))}, which rest on a claim whose bound "
                   "is not attained: they are read as attained; where one is below its bound, the quotient is larger "
                   "than derived.")
+
+
+def one_sided_gradient_coefficients(readers) -> Stated:
+    """Coefficients read from a gradient that is only an upper bound (`solve.unattained_gradients`); ``readers`` maps a
+    parameter to those coefficients."""
+    listed = "; ".join(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items()))
+    return Stated("one-sided gradient coefficients",
+                  "No attained backward path reaches these parameters' gradients (each path rests on an unattained "
+                  "claim, `Claim.unattained`, or passes a weight that is exactly zero at init), so their gradients are "
+                  f"upper bounds and the coefficients read from them are one-sided ({listed}): where the gradient is "
+                  "below its bound, a gradient-scaled step and the decay derived from its lr are off by the shortfall "
+                  "and epsilon is larger than the gradient it tracks.")
 
 
 def previous_solve_fixed_point(saturations, trained) -> Stated:
@@ -701,6 +723,17 @@ NORM_EPS_DOMINANCE = Stated(
     "the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. "
     "Exactly zero inputs are handled structurally (`Primitive.eps_dominated`).")
 
+SOFTPLUS_RARE_STRADDLE = Stated(
+    "rare threshold straddles",
+    "the expected fraction of a softplus / sqrt_softplus input's entries whose step crosses torch's threshold 20 "
+    "(x_i <= 20 < x_i + d_i or the reverse) is O(E ms(d)), so the delta rule's [dx] is claims.ACT_SOFTPLUS_LIPSCHITZ's "
+    "bound without a floor; a straddling entry moves by up to tau = log(1 + e^-20) ~ 2e-9 whatever d. With an "
+    "unbounded input (a Gaussian pre-activation, a nonzero change) entries straddle with positive probability at "
+    "every N, adding about tau^2 p_X(20) E|d| ~ N^delta to E ms(Delta) (~2e-105 E|d| for unit variance): the "
+    "hypothesis fails for delta < 0, where the [dx] exponent drops that floor, an approximation. In float32 "
+    "log1p(e^20) rounds to 20.0: the jump exists only over R and in float64",
+    consequence=("act_softplus_lipschitz",))
+
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
     "at every interpolation point of a fixed number of optimizer steps, initialization included: the operator norm of "
@@ -889,8 +922,9 @@ class Assumptions:
         (`solve._start_change`); the stream's init scale is unchanged. None (default): derived by `derive` and
         `evaluate` from the parameterization (rule-level calls read none). A tuple overrides it.
     sinkhorn_defect_decay: declared growth of the Sinkhorn iteration count: the copied-stream column-sum defect
-        eps C rho^(K-1), C with any matrix-size factor, is at most c eps prod N_axis^(-gamma_axis), a Mono of the
-        gammas > 0 (`Sinkhorn.copy_backward`).
+        eps C rho^(K-1), C with any matrix-size factor (claims.SINKHORN_COLUMN_SENSITIVITY: C n-free in l1 over
+        the logits, not per entry), is at most c eps prod N_axis^(-gamma_axis), a Mono of the gammas > 0
+        (`Sinkhorn.copy_backward`).
         Default: fixed K, the defect keeps the gradient's scale. A stated modelling choice, not derived; each axis
         must be a scaling axis of the graph and the graph must have a Sinkhorn with eps > 0 (else `resolve_assumptions`
         raises). On the reachable fixed-size path only whether it is declared matters (the centered part dominates the

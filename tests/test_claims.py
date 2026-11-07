@@ -171,6 +171,16 @@ def test_new_claims_drive_their_rules(monkeypatch):
     assert rules.forward(attend, [-keys, n], None, ctx) == [n - keys / 4]   # the noise term now dominates
 
 
+def _softplus_mlp():
+    """A trained softplus MLP: its act delta reads claims.ACT_SOFTPLUS_LIPSCHITZ."""
+    from tensor_engine import Graph
+    g = Graph()
+    hidden = g.dim("hidden", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "V"), "softplus")
+    g.loss(g.linear(h, g.dim("out"), "R"))
+    return g
+
+
 def test_every_reader_of_a_regime_claim_states_the_regime():
     """A claim whose exponent reading is conditional on a `Stated` regime (`Claim.regime`) is reported with it: for
     each primitive that reads the claim (`claim_readers.readers`), every op of its kinds in graphs where the derivation
@@ -204,7 +214,8 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
     runs = [(deep_transformer(), ADAM), (deep_transformer(stream="normalized"), ADAM), (hdit_graph(), ADAM),
             (experts(), ADAM), (deep_transformer(), SGD), (experts(), SGD), (routed(), ADAM),
             (hyper_residual.conformance_graph(), ADAM),   # mix and hyper_residual: claims.COEFFICIENT_GRADIENT
-            (attention_block(), ADAM)]                    # growing keys: the contraction's backward sums grow
+            (attention_block(), ADAM),                    # growing keys: the contraction's backward sums grow
+            (_softplus_mlp(), ADAM)]                      # act: claims.ACT_SOFTPLUS_LIPSCHITZ
     read_in = []                                    # per run: its graph, derivation and the claims it read
     for graph, optimizer in runs:
         with claims_used() as read:
@@ -280,11 +291,12 @@ def _regime_reaches(regime, params, graph, derivation) -> bool:
 
 
 def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
-    """On the pre-norm, normalised-stream, hierarchical-DiT and MoE test graphs under Adam and SGD, each derivation that
-    reads a claim with a `Claim.regime` (`claims_used`) lists that regime in `Derivation.stated`; every such claim read
-    by an engine function (`claim_readers.readers`) is read by one of these derivations, and the claims with no reader
-    are the listed ones. Only claims read by forward readers only: a backward regime is stated only when a trained
-    parameter is upstream (`test_every_reader_of_a_regime_claim_states_the_regime`)."""
+    """On the pre-norm, normalised-stream, hierarchical-DiT, softplus MLP and MoE test graphs under Adam and SGD, each
+    derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in `Derivation.stated`;
+    every such claim read by an engine function (`claim_readers.readers`) is read by one of these derivations,
+    and the claims with no reader are the listed ones. Only claims read by forward readers only: a backward
+    regime is stated only when a trained parameter is upstream
+    (`test_every_reader_of_a_regime_claim_states_the_regime`)."""
     from tensor_engine import ADAM, SGD, derive_for
     from tensor_engine.claim_readers import readers
     from tensor_engine.claims.core import claims_used
@@ -292,7 +304,7 @@ def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
     from tensor_engine.primitives.route import moe_block
 
     read_in = []                                    # per graph: its derivation and the claims it read
-    for graph in (deep_transformer(), deep_transformer(stream="normalized"), hdit_graph(), moe_block()):
+    for graph in (deep_transformer(), deep_transformer(stream="normalized"), hdit_graph(), _softplus_mlp(), moe_block()):
         for optimizer in (ADAM, SGD):
             with claims_used() as read:
                 derivation = derive_for(graph, optimizer)
@@ -452,3 +464,26 @@ def test_every_lean_file_is_reachable_from_a_lake_root():
     assert {"TensorEngine", "TensorEngine.Axioms.Sums", "TensorEngine.Rules.Protocol"} <= reachable   # the walk works
     orphans = files - reachable
     assert not orphans, f"Lean files nothing imports (lake never compiles them): {sorted(orphans)}"
+
+
+def test_every_dotted_engine_reference_in_a_used_by_resolves_to_live_code():
+    """``used_by`` prints into the claim's Lean file and backs the formalization map's `cited` bridge: each dotted token
+    that is not prose (`claim_readers.used_by_references`) names an existing engine object or a Lean name."""
+    from tensor_engine.claim_readers import is_lean_name, resolves, used_by_references
+    dead = {(claim.name, ref) for claim in CLAIMS.values() for ref in used_by_references(claim.used_by)
+            if not resolves(ref) and not is_lean_name(ref)}
+    assert not dead, sorted(dead)
+
+
+def test_the_used_by_resolver_tells_live_code_dead_code_prose_and_lean_names_apart():
+    from tensor_engine.claim_readers import is_lean_name, resolves, used_by_references
+    text = "rules.forward (e.g. Ops.sigmoid, w.r.t p.grown; tests/test_x.py) sde.regime Norm.gone"
+    assert used_by_references(text) == ["rules.forward", "Ops.sigmoid", "sde.regime", "Norm.gone"]
+    assert resolves("rules.forward") and resolves("tensor_engine.step_constants")
+    assert resolves("route.refresh_routed_support") and resolves("primitives.route")      # a module by its basename
+    assert resolves("Norm.predict") and resolves("TrainingScale.weak_force")              # a class found in any module
+    assert resolves("GrownMatrix.gauss") and not resolves("GrownMatrix.gone")             # instance attributes count
+    # a class nested in a function body is no module attribute: its source members only, never an AttributeError
+    assert resolves("ModuleTracer.is_leaf_module") and not resolves("ModuleTracer.gone")
+    assert not resolves("sde.regime") and not resolves("rules._residual_delta") and not resolves("Norm.gone")
+    assert is_lean_name("Ops.sigmoid") and not is_lean_name("sde.regime") and not is_lean_name("Norm.gone")

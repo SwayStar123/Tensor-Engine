@@ -358,7 +358,8 @@ def routed_linear_graph(*, transpose: bool = False) -> Graph:
 def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: bool = False,
                        gap: bool = False, transform: str | None = None, beta: bool = True) -> Graph:
     """A small scan graph for structural branches the end-to-end conformance case does not select."""
-    g = Graph()
+    unbounded = decay == "absent" and not erase       # no decay, no erasure: the memory is the sequence (derived)
+    g = Graph(seq=Mono.of(seq=1) if unbounded else Mono.of(width=1))     # memory <= seq
     heads, key, value = g.dim("heads"), g.dim("key", width=1), g.dim("value", width=1)
     q = g.input("q", (heads, key), encoding="dense")
     k = q if same_qk else g.input("k", (heads, key), encoding="dense")
@@ -371,7 +372,9 @@ def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: b
         gate = g.act(raw, "bounded_decay", "decay") if gap else raw
         if transform is not None:
             gate = g.act(gate, transform, "decay_transform")
-    out = g.delta_rule(q, k, v, gate, beta, "scan", memory=Mono.of(width=1), erase=erase)
+    # memory n next to a decay (its decay -> 1 regime); an erasing scan's growing memory is refused: its default
+    out = g.delta_rule(q, k, v, gate, beta, "scan", memory=None if unbounded or erase else Mono.of(width=1),
+                      erase=erase)
     g.loss(out)
     return g
 
@@ -1421,7 +1424,7 @@ _BUILTIN_SWEEPS = {
     # (Rules/AttnHeadDim.lean) the attention block with a fixed number of heads, head_dim growing
     "attn_head_dim_adam": lambda: _final_evaluation(M.attention_block(grow="head_dim"), ADAM, Assumptions()),
     # (Rules/ExamplesMore.lean) mlp2_relu with Muon, plain and rank-capped, nGPT's normalized stream, a normalised
-    # concatenation, and a hand-written stream needing 40 sweeps (solve stops at 20, not converged)
+    # concatenation, and a hand-written stream needing 40 sweeps (above the Lean default cap, within solve's)
     "mlp2_relu_muon": lambda: _final_evaluation(GRAPHS["mlp2_relu"](), MUON, Assumptions()),
     "mlp2_relu_muon_rank": lambda: _final_evaluation(GRAPHS["mlp2_relu"](), OPTS["muon_rank"], Assumptions()),
     "ngpt_sphere": lambda: _final_evaluation(GRAPHS["deep_normalized_logit"](), OPTS["ngpt"], Assumptions()),

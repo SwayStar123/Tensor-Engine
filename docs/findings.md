@@ -6,20 +6,25 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-06)
 
-SCG (arXiv 2603.21191) agrees with the engine's slow class on lr·wd ∝ 1/steps and fixed wd (at the paper's own fixed-memory point the engine refuses, A10); its momentum clock B·D^-2/3 is a worst-case-bound choice for a fixed problem, the engine's slow B/D a trajectory-matching one; on frozen quadratics the engine's clock is consistent with the measured optimum in its weak-force family (B = 1) and neither is in a fixed problem (≈ B^1/2 K^-1/2 at B = 1, T^0.18 on the paper's BS ∝ T^2/3 ray), with Lion's estimator bias measured ([findings log](findings_log.md#2026-11-05--scgs-batch-rules-against-the-engine-decay-and-lr-powers-agree-the-momentum-clock-does-not)).
+An EMA of gap (B/D)^a (a ≤ 1) sets lr ∝ (B/D)^((1+a)/2) for sign-like readouts (measured −0.785 vs −3/4 at a = 1/2; the finite-K excess is attributed to finite memory, [log](findings_log.md#2026-11-06--signs-k0--512-excess-is-attributed-to-finite-memory-fixed-lion)), (B/D)^1/2 for a normalised linear one (Adam), B^1/2 (B/D)^(1/2+a) for heavy ball; Lion's class follows its readout ([log](findings_log.md#2026-11-06--an-ema-clock-between-fixed-and-slow-sets-the-lr-through-its-accumulated-covariance-lions-β1-decides-its-class)).
+
+SCG (arXiv 2603.21191) agrees with the engine's slow class on lr·wd ∝ 1/steps and fixed wd (at its fixed-memory point Lion now derives (B/D)^1/2 under stated certificates, as A10 measured); its momentum clock B·D^-2/3 is a worst-case-bound choice for a fixed problem, the engine's slow B/D a trajectory-matching one; on frozen quadratics the engine's clock is consistent with the measured optimum in its weak-force family (B = 1) and neither is in a fixed problem (≈ B^1/2 K^-1/2 at B = 1, T^0.18 on the paper's BS ∝ T^2/3 ray), with Lion's estimator bias measured ([findings log](findings_log.md#2026-11-05--scgs-batch-rules-against-the-engine-decay-and-lr-powers-agree-the-momentum-clock-does-not)).
 
 The theory fuzzer (2026-11-04) finds learned position tables' gradients at seq^-1 (engine seq^0), slow-memory lr rules
-returned without an iso-horizon family, and HyperP's unstated full-rank gradient; fixed-memory Lion / Muon batch rules
-remain open ([findings
+returned without an iso-horizon family, and HyperP's unstated full-rank gradient; of the fixed-memory batch rules only
+quintic Muon's remains open (Lion, sign, `Dual`, exact-polar Muon derive under stated certificates) ([findings
 log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)).
 
 One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with
 an output projection); otherwise a slice below its maximum is reported, and Muon / Shampoo over unequal slices are
-bracketed, not derived. The delta rule's v is a q↔v gauge point; its erasure is derived Θ(1). A tied head's n^-1 in
+bracketed, not derived. The delta rule's v is a q↔v gauge point; its erasure is derived Θ(1); its memory is
+min(sequence, decay horizon, erasure horizon ~ dk); an erasing scan whose memory grows is refused (its change rules
+fail conformance). One-step changes along a sequence tied to width fall ~0.4 below the engine even at fixed memory, not
+by Adam's ε (open). A tied head's n^-1 in
 the final norm gain is a placement lint reports; derivations follow a structural op order, and a tie only the
 operand walk ranks is split at its exchange's midpoint, or stated where no rescaling relates the orders. A
 value-mapped parameter keeps its traced constant. BatchNorm's batch rules hold at leading order in B (stated).
-(findings log 2026-11-04 'A fused projection's one exponent...', 'The delta rule's readout-like v...', 'A tied head's n^-1...', 'A parameter read through a value map...', 'BatchNorm's batch rules...'; 2026-11-05 'An exchange tie is split at its midpoint...').
+(findings log 2026-11-06 'A scan's memory is min(sequence, ...', 'One-step changes along a sequence tied to width...'; 2026-11-04 'A fused projection's one exponent...', 'The delta rule's readout-like v...', 'A tied head's n^-1...', 'A parameter read through a value map...', 'BatchNorm's batch rules...'; 2026-11-05 'An exchange tie is split at its midpoint...').
 
 Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
 effects are exponent crossings of format constants; their sizes need the caller's base values ([findings log](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)).
@@ -30,7 +35,7 @@ init are bounded at the start's trained scale for steps not growing with the gra
 SGD keeps the init), stated to hold above a crossover width: w_base (init / aligned change)^2 from base constants, 135
 at HDiT's check settings, reached only at 512 because the aligned change shrinks below it; above it merge / split fit
 flat but three outer and middle writers grow with width (findings 2026-11-02). HDiT's four-axis CPU transfer passes no gate on a noisy proxy; above
-it the optimum holds along width_outer and drifts like SP's along width_mid (findings 2026-11-01).
+it the optimum holds along width_outer and drifts like SP's along width_mid (findings 2026-11-01; judged by the withdrawn range rule, task 84, not re-judged: the runs are not in the repo).
 
 At a frozen parameter with iid Gaussian innovations, weak force f/s = φ/√K and eps co-scaled with the noise, Adam's
 batch / duration exponents in all three memory classes equal `sde.schedule`'s (Lean, Θ only; explicit bounds for K ≥ φ²:
@@ -39,6 +44,8 @@ moving-parameter limit not derived); the offset is zero for independent sign-sym
 o(1))/(1−β1) with bias correction (paper; D3 open in Lean). The executed Muon susceptibility is indefinite near a
 bad-spectrum matrix ray (2x2 sign change at condition number ≈ 1e4), so fixed-memory Muon's rule stays underived
 ([findings_log](findings_log.md#2026-10-31--adams-batch--duration-exponents-under-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)).
+The sign change is the quintic's: it is not monotone, the exact polar factor (an `Orthogonal` option) is
+([monotone](findings_log.md#2026-11-06--the-shipped-quintic-newton-schulz-is-not-monotone-the-exact-polar-factor-is)).
 
 The Lean master theorems hold almost surely (O(n⁻²)) and at an n^-1/2 rate ([a.s.](findings_log.md#2026-10-31--the-master-theorem-holds-almost-surely-in-probability-rank-stability-is-strictly-weaker-than-yangs), [rates](findings_log.md#2026-10-31--proved-finite-width-rates-certify-the-n-12-exponent-not-a-usable-width-beyond-the-first-layers)), but
 proved usable widths exist only for init chains and residual MLPs (`min_width`; [usable](findings_log.md#2026-11-01--usable-proved-widths-come-from-coupling-the-executed-program-to-its-limit-not-from-the-general-master-theorem)), and relu training has no
@@ -76,9 +83,16 @@ shifts that role's optimum by a predicted amount
 ([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn reads stay `unknown`
-(neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1), exactly zero only at
-`eps = 0`, and the engine states the formula (gradient scale as the bound) unless the iteration growth is declared
-([findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
+(neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1) (proved in ℓ1 over
+the logits, C n-free: claims.SINKHORN_COLUMN_SENSITIVITY), exactly zero only at `eps = 0`. At fixed matrix size and iteration count it is bounded by eps times the cotangent (no contraction needed), so
+a depth-transferred eps ~ L^-1 reads as `eps = 0`; a width-constant eps keeps the gradient scale unless the iteration
+growth is declared
+([findings_log](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale); [findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
+
+mHC's depth rules agree with gpt-6-pro p21. Parameters whose every path to the loss enters the Sinkhorn mixing act on
+the output only through its sums' defects (measured ~L^-0.93): their gradient is an upper bound, so their SGD lr and ε
+are bounds, stated on their rules. The Sinkhorn leak is ~ε per block near double stochasticity (loss ≤ 4e^(8H)·L·ε)
+([findings_log](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale)).
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
 masks without a derivable visibility law reject (todo P0.7.6 item 5). First-step constants read the visible-key matrix
@@ -231,9 +245,13 @@ before they are relied on.
   splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31); its
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
 - A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
-  or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04); on a gain-1
-  cycle (no raised fixed point) the row mixes powers of the claim with weights not derived: its law is undetermined
-  (2026-11-06).
+  or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04). Nearly
+  every reached row is a tie of a claim-free and a claim-reading path, so its RMS² is a polynomial in the paths' claim
+  factor with a Gram matrix the initialization does not determine (gpt-6-pro P18, unverified): the engine derives no
+  weights, and gate 1a.1 fits RMS² to the order its widths identify, at least the second (2026-11-06).
+  Proved for two executed `Ops.hyperUpdate` stacks: their difference's RMS is at most Σ_k RMS(V_k) over its
+  feedback-pass parts, equal on a common ray (the z = 1 point of an expansion in a pass marker z, not identified
+  with the paths' claim factor) (2026-11-06).
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
 - Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter
@@ -368,9 +386,9 @@ before they are relied on.
     agree qualitatively (coarse grids). Along the experts axis the lr does not move (2026-10-06).
 - **LR transfer** (3 seeds):
   - HF Llama and timm ViT on CPU, public API, 400 steps, far below TP5's minimum scale (2026-10-31): the optimum
-    transfers along width and depth (four gates pass, three noise-limited, close to the limits); with no clipping and
-    no 1-D decay the engine is within tolerance of tuned SP at width 512 on Llama (worse in 3/3 seeds) and trails it
-    on ViT, as μP does.
+    was called transferring along width and depth (four gates pass, three noise-limited, close to the limits) and the
+    engine within tolerance of tuned SP at width 512 on Llama (worse in 3/3 seeds), trailing it on ViT as μP does,
+    both by the withdrawn range rule (task 84); the calibrated tests have not been run on these runs (not in the repo).
   - That ViT gap is per-role base constants carried by the engine's exponents (task 42, 2026-11-01; post hoc, not
     fully), no calibrated exponent; SP's single lr is no ceiling either (Llama, 3/3 seeds). Lead: Llama's norm-gain lr.
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
@@ -469,9 +487,9 @@ before they are relied on.
   finite-size factors (2026-10-31).
 - **Positions and batch:** the noise count per token along width and depth, and positions grown with the batch on a
   ray, which `PER_TOKEN_POSITIONS` states (2026-10-29; todo P2.13).
-- **Duration exponent:** the tuned cosine-to-0 peak lr falls as T^-0.36 (width 128, T 1k-16k, 2 seeds)
-  where the engine's fixed-horizon rule has T^-1/2; open (todo P1.7,
-  `docs/research/adam_clock_rule.md`).
+- **Duration exponent:** mup Adam (weak-force rule B^½ D^-½, a convention the engine asserts) gives γ ≈ 0.33 (cosine,
+  CPU) without excluding ½; neither p23's cap nor its spectrum law is excluded (batch-256 q 0.55 [0.28, 0.82]);
+  the SDE rules state the optimum-transfer assumption (todo P1.7, findings 2026-11-07).
 - **Rerun the key pre-fix results** with 3 seeds.
 - **Paper conflicts (moved from CLAUDE.md, 2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
   HyperP's unembedding multiplier lets logits grow as √width; HyperP's batch / duration exponents are empirical, not
@@ -484,7 +502,23 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The first test of the engine's weak-force duration rule: 0.33 against one half, unresolved between p23's cap and spectrum law](findings_log.md#2026-11-07--the-first-test-of-the-engines-weak-force-duration-rule-033-against-one-half-unresolved-between-p23s-cap-and-spectrum-law)
 - [Top-k flips set the routed change where the score step vanishes over a fixed margin](findings_log.md#2026-11-06--top-k-flips-set-the-routed-change-where-the-score-step-vanishes-over-a-fixed-margin)
+- [Witness rows cite by dataflow; shortconv's change through random taps was wrongly "exact"](findings_log.md#2026-11-06--witness-rows-cite-by-dataflow-shortconvs-change-through-random-taps-was-wrongly-exact)
+- [Executed softplus is not Lipschitz: a 2e-9 jump at torch's threshold; [dx] rests on rare straddles](findings_log.md#2026-11-06--executed-softplus-is-not-lipschitz-a-2e-9-jump-at-torchs-threshold-dx-rests-on-rare-straddles)
+- [Attainment no longer borrows other roles' rows: relu6 / hardswish / hardsigmoid networks derive](findings_log.md#2026-11-06--attainment-no-longer-borrows-other-roles-rows-relu6--hardswish--hardsigmoid-networks-derive)
+- [The gain-1 cycle's mixture bounds a feedback expansion's RMS](findings_log.md#2026-11-06--the-gain-1-cycles-mixture-bounds-a-feedback-expansions-rms)
+- [Executed Sinkhorn's column sums converge to 1 − ε, with proved n-free sensitivity ε C ρ^(K−1)](findings_log.md#2026-11-06--executed-sinkhorns-column-sums-converge-to-1--ε-with-proved-n-free-sensitivity-ε-c-ρk1)
+- [Ties are nearly everywhere: almost every row a crossover reaches mixes a claim-free path with a claim-reading one](findings_log.md#2026-11-06--ties-are-nearly-everywhere-almost-every-row-a-crossover-reaches-mixes-a-claim-free-path-with-a-claim-reading-one)
+- [Gate 1a.1's mixed-row null must carry its law's remainder: Llama needs a sixth width, DeepSeek's decoder stream cannot be shown free of slow decay](findings_log.md#2026-11-06--gate-1a1s-mixed-row-null-must-carry-its-laws-remainder-llama-needs-a-sixth-width-deepseeks-decoder-stream-cannot-be-shown-free-of-slow-decay)
+- [mHC depth rules match p21; mixing-only gradients are upper bounds; Sinkhorn ε reads at depth scale](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale)
+- [One-step changes along a sequence tied to width fall below the engine, even at fixed memory (open)](findings_log.md#2026-11-06--one-step-changes-along-a-sequence-tied-to-width-fall-below-the-engine-even-at-fixed-memory-open)
+- [A scan's memory is min(sequence, decay horizon, erasure horizon); an erasing scan's growing memory is refused](findings_log.md#2026-11-06--a-scans-memory-is-minsequence-decay-horizon-erasure-horizon-an-erasing-scans-growing-memory-is-refused)
+- [Sign's K0 = 512 excess is attributed to finite memory; fixed Lion and Muon are consistent on heavy ball's fixed-class null](findings_log.md#2026-11-06--signs-k0--512-excess-is-attributed-to-finite-memory-fixed-lion-and-muon-are-consistent-on-heavy-balls-fixed-class-null)
+- [The shipped quintic Newton-Schulz is not monotone; the exact polar factor is](findings_log.md#2026-11-06--the-shipped-quintic-newton-schulz-is-not-monotone-the-exact-polar-factor-is)
+- [Grade records: a dominant eps read Shampoo, Adafactor and grafts wrong; one shared-damping rule for NorMuon and grafts](findings_log.md#2026-11-06--grade-records-a-dominant-eps-read-shampoo-adafactor-and-grafts-wrong-one-shared-damping-rule-for-normuon-and-grafts)
+- [An EMA clock between fixed and slow sets the lr through its accumulated covariance; Lion's β1 decides its class](findings_log.md#2026-11-06--an-ema-clock-between-fixed-and-slow-sets-the-lr-through-its-accumulated-covariance-lions-β1-decides-its-class)
+- [Keeping a beta's clock exactly would drop heavy ball's gain; the linear rendering stays a convention](findings_log.md#2026-11-06--keeping-a-betas-clock-exactly-would-drop-heavy-balls-gain-the-linear-rendering-stays-a-convention)
 - [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)
 - [Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed](findings_log.md#2026-11-06--under-held-selections-far-seed-trimming-cuts-nothing-it-and-the-full-mean-tier-are-removed)

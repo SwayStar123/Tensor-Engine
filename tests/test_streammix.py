@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import math
 from fractions import Fraction
 
 import pytest
@@ -16,7 +17,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize, roles, rules
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, claims, parameterize, roles, rules
 from tensor_engine.calculus import MUON
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT
 from tensor_engine.codegen import generate
@@ -32,6 +33,7 @@ from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, s
 from tensor_engine.solve import _along_assumptions, derive, derive_for, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.cached import copied
+from tests.patching import patch_claim, without_facts
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -331,7 +333,7 @@ def test_permutation_symmetric_logits_keep_a_contracting_copy_defect_only_with_p
     assert all(later < 0.1 * earlier for earlier, later in zip(defect, defect[1:]))
 
 
-def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration():
+def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration(monkeypatch):
     g = Graph()
     n = g.dim("n")
     logits = g.input("logits", (n, n), encoding="dense")
@@ -340,12 +342,18 @@ def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration():
     primitive = Sinkhorn()
     names = lambda op, a=None: {s.name: s.statement for s in primitive.stated(op, a)}      # noqa: E731
     assert not {name for name in names(exact) if "iteration" in name}
-    fixed = names(regularised)
-    assert "declared Sinkhorn iteration growth" not in fixed
-    assert "K=7" in fixed["fixed Sinkhorn iteration count"] and "unproved" in fixed["fixed Sinkhorn iteration count"]
-    declared = names(regularised, Assumptions(sinkhorn_defect_decay=Mono.of(width="1/2")))
-    assert "fixed Sinkhorn iteration count" not in declared
+    decay = Assumptions(sinkhorn_defect_decay=Mono.of(width="1/2"))
+    # the proved column-sum sensitivity (SINKHORN_COLUMN_SENSITIVITY) makes a fixed count a consequence
+    assert not {name for name in names(regularised) if "iteration" in name}
+    declared = names(regularised, decay)
     assert "width: 1/2" in declared["declared Sinkhorn iteration growth"]
+    assert "SINKHORN_COLUMN_SENSITIVITY" in declared["declared Sinkhorn iteration growth"]
+    # the rule reads the claim: without its column-sum sensitivity there is no derivation
+    patch_claim(monkeypatch, claims, "SINKHORN_COLUMN_SENSITIVITY", without_facts(
+        claims.SINKHORN_COLUMN_SENSITIVITY, "column_sum_sensitivity"))
+    for assumptions in (None, decay):
+        with pytest.raises(DerivationError, match="column-sum sensitivity"):
+            names(regularised, assumptions)
 
 
 def test_sinkhorn_defect_bound_reads_the_matrix_size_from_structure():
@@ -358,14 +366,13 @@ def test_sinkhorn_defect_bound_reads_the_matrix_size_from_structure():
     ops = [g.sinkhorn(g.input(f"z_{d.name}", (d, d), encoding="dense"), d, d, f"B_{d.name}", eps=1e-6).producer
            for d in (fixed, growing)]
     stated = [tuple(s.name for s in Sinkhorn().stated(op)) for op in ops]
-    assert stated[0] == ("bounded sinkhorn logits", "positive sinkhorn epsilon transfer",
-                         "fixed Sinkhorn iteration count")
+    assert stated[0] == ("bounded sinkhorn logits", "positive sinkhorn epsilon transfer")
     assert stated[1] == ("bounded sinkhorn logits", "positive sinkhorn epsilon transfer")
     declared = Sinkhorn().stated(ops[1], Assumptions(sinkhorn_defect_decay=Mono.of(width=1)))
     assert "declared Sinkhorn iteration growth" in {s.name for s in declared}      # the bound the decay supplies
     tight, whole = (Sinkhorn().mixing_bound(op, op.attrs["rows"].name, Mono.of(depth=1)) for op in ops)
-    assert tight.defect == Mono.of(depth=-1) and "the matrix size is constant" in tight.stated.statement
-    assert whole.defect == ONE and "the whole-change bound is used" in whole.stated.statement
+    assert tight.defect == Mono.of(depth=-1) and "the matrix size is constant" in tight.stated[0].statement
+    assert whole.defect == ONE and "the whole-change bound is used" in whole.stated[0].statement
 
 
 @pytest.mark.parametrize("bad", [Mono.of(width=-1), "width", None])
@@ -374,20 +381,39 @@ def test_sinkhorn_defect_decay_must_be_positive_exponents(bad):
         Assumptions(sinkhorn_defect_decay=bad)
 
 
+@pytest.mark.parametrize("optimizer", [SGD, ADAM])
 @pytest.mark.parametrize("random_biases", [False, True])
-def test_declared_sinkhorn_iteration_growth_contracts_the_mixing_gradient(random_biases):
-    """With a fixed iteration count the copy rule keeps the source-constant term at the gradient's scale; a declared
-    growth contracts it to the copies' centered part, which sets the logits' gradient and so Adam's epsilon. Exact
-    column sums (eps = 0) are unchanged by a declaration; a declaration the graph cannot use is refused."""
-    def scales(eps, decay):
-        d = conformance_derivation(ADAM, Assumptions(sinkhorn_defect_decay=decay), random_biases=random_biases, eps=eps)
-        r = parameterize(d, ADAM)
-        return {name: (str(d.params[name].grad_out), str(r[name].eps)) for name in ("W_res", "S_res")}
+def test_depth_transferred_eps_keeps_the_exact_column_reading_of_the_mixing_gradient(optimizer, random_biases):
+    """eps ~ L^-1 (composed depth) puts the copies' source-constant logit cotangent at eps times the cotangent
+    (SINKHORN_EXECUTED, fixed size and iters): the deviation part's order, so the mixing's gradient, lr and epsilon read
+    as at eps = 0, with or without a declared iteration growth."""
+    def scales(eps, decay=Mono()):
+        d = conformance_derivation(optimizer, Assumptions(sinkhorn_defect_decay=decay), random_biases=random_biases,
+                                   eps=eps)
+        r = parameterize(d, optimizer)
+        return {name: (d.params[name].grad_out, r[name].lr, r[name].eps) for name in ("W_res", "S_res")}
 
-    fixed = scales(1e-6, Mono())
-    assert fixed == {name: ("1", "1") for name in ("W_res", "S_res")}
-    declared = scales(1e-6, Mono.of(width="1/2"))
-    assert declared == {name: ("L^-1", "L^-1") for name in ("W_res", "S_res")}
+    exact = scales(0.0)
+    assert scales(1e-6) == exact
+    assert scales(1e-6, Mono.of(width="1/2")) == exact
+
+
+@pytest.mark.parametrize("iters", [1, 2, 4])
+def test_executed_copy_defect_logit_gradient_scales_like_eps(iters):
+    """A column-constant cotangent (identical copies) reaches the logits only through the final column step's defect
+    sensitivity eps / (s + eps)^2: at fixed size and iters the logit gradient is linear in eps (SINKHORN_EXECUTED)."""
+    generator = torch.Generator().manual_seed(3)
+    z0 = 0.5 * torch.randn(4, 4, dtype=torch.float64, generator=generator)
+    cotangent = torch.randn(4, dtype=torch.float64, generator=generator)
+
+    def response(eps):
+        z = z0.clone().requires_grad_()
+        (sinkhorn(z, iters, eps) * cotangent).sum().backward()
+        return z.grad.abs().max().item()
+
+    sizes = [response(eps) for eps in (1e-4, 1e-5, 1e-6)]
+    slopes = [math.log10(a / b) for a, b in zip(sizes, sizes[1:])]
+    assert all(abs(slope - 1) < 2e-2 for slope in slopes), slopes
 
 
 def test_sinkhorn_defect_decay_is_refused_where_it_cannot_apply():

@@ -61,7 +61,7 @@ theorem change_eq_smooth_add_flip (A B : Finset (Fin E)) (s s' : Fin E → ℝ) 
 
 /-- Two probability vectors' weighted difference is at most half the diameter times their `ℓ¹`
 distance (normalise the positive and negative parts into two convex combinations). -/
-theorem norm_sum_sub_le (p q : Fin E → ℝ) (hp : ∀ e, 0 ≤ p e) (hq : ∀ e, 0 ≤ q e)
+theorem norm_sum_sub_le (p q : Fin E → ℝ)
     (hp1 : ∑ e, p e = 1) (hq1 : ∑ e, q e = 1) (F : Fin E → V) (D : ℝ)
     (hD : ∀ a b, ‖F a - F b‖ ≤ D) :
     ‖∑ e, (p e - q e) • F e‖ ≤ D / 2 * ∑ e, |p e - q e| := by
@@ -289,7 +289,7 @@ theorem smooth_part_le (A : Finset (Fin E)) (hA : A.Nonempty) (s u : Fin E → �
   have hp1 : ∑ e, p e = 1 := sum_gate A hA (s + u)
   have hq1 : ∑ e, q e = 1 := sum_gate A hA s
   have hgate := gate_l1_le A hA s u lo hi hu
-  have hdiam := norm_sum_sub_le p q hp0 hq0 hp1 hq1 F D hD
+  have hdiam := norm_sum_sub_le p q hp1 hq1 F D hD
   obtain ⟨e, he⟩ := hA
   have hD0 : 0 ≤ D := by
     have := hD e e
@@ -433,7 +433,7 @@ theorem flip_part_le (k : ℕ) (A B : Finset (Fin E)) (s' : Fin E → ℝ) (F' :
           simp [hpos e, he]
         · intro e _ he
           simp [hpos e, he]
-  have hnorm := norm_sum_sub_le p q hp hq hp1 hq1 F' D hD
+  have hnorm := norm_sum_sub_le p q hp1 hq1 F' D hD
   change ‖∑ e, (p e - q e) • F' e‖ ≤ _ at hnorm
   unfold routed
   rw [← sum_sub_distrib]
@@ -614,15 +614,15 @@ theorem flip_witness :
   · simp [routed, gate, Real.exp_ne_zero]
 
 
-/-- The probability bracket for actual cutoff-gap and flip events; only the lower event inclusion is assumed. -/
-theorem route_flip_probability_actual
+/-- The probability bracket for actual cutoff-gap and flip events, with cutoff ties only on a null set: the upper bound
+adds the step's tail `P(∃ e, |u e| > C r / 2)`; only the lower event inclusion is assumed. -/
+theorem cutoff_flip_probability
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [MeasureTheory.IsFiniteMeasure μ]
     {E : ℕ} (k : ℕ) (A B : Ω → Finset (Fin E)) (s u : Ω → Fin E → ℝ)
     (favorable : Set Ω) (τ r x0 C a q cMinus cPlus β : ℝ)
     (hτ : 0 < τ) (hr : 0 < r) (hC : 0 < C) (ha : 0 < a) (hq : 0 ≤ q)
     (hscale : max C (a / 2) * r / τ ≤ x0)
-    (htop : ∀ ω, StrictTopK k (A ω) (s ω) ∧ StrictTopK k (B ω) (s ω + u ω))
-    (hstep : ∀ᵐ ω ∂μ, ∀ e, |u ω e| ≤ C * r / 2)
+    (htop : ∀ᵐ ω ∂μ, StrictTopK k (A ω) (s ω) ∧ StrictTopK k (B ω) (s ω + u ω))
     (hgapLower : ∀ x, 0 < x → x ≤ x0 →
       cMinus * Real.rpow x β ≤ (μ {ω | CutoffSmallGap (A ω) (s ω) (τ * x)}).toReal)
     (hgapUpper : ∀ x, 0 < x → x ≤ x0 →
@@ -631,18 +631,24 @@ theorem route_flip_probability_actual
     (hconditional : q * (μ {ω | CutoffSmallGap (A ω) (s ω) (a * r / 2)}).toReal ≤
       (μ ({ω | CutoffSmallGap (A ω) (s ω) (a * r / 2)} ∩ favorable)).toReal) :
     q * cMinus * Real.rpow (a * r / (2 * τ)) β ≤ (μ {ω | B ω ≠ A ω}).toReal ∧
-      (μ {ω | B ω ≠ A ω}).toReal ≤ cPlus * Real.rpow (C * r / τ) β := by
+      (μ {ω | B ω ≠ A ω}).toReal ≤
+        cPlus * Real.rpow (C * r / τ) β + (μ {ω | ∃ e, C * r / 2 < |u ω e|}).toReal := by
   let smallGap : ℝ → Set Ω := fun x => {ω | CutoffSmallGap (A ω) (s ω) (τ * x)}
-  have hupperAE : {ω | B ω ≠ A ω} ≤ᵐ[μ] smallGap (C * r / τ) := by
-    filter_upwards [hstep] with ω hbound hflip
-    obtain ⟨i, hi, j, hj, hcross⟩ := (flip_iff k (A ω) (B ω) (s ω) (u ω) (htop ω).1 (htop ω).2).1 hflip
-    refine ⟨i, hi, j, hj, ?_⟩
-    have hd := oscillation_le_two_mul_maxAbs (u ω) (C * r / 2) hbound i j
-    convert lt_of_lt_of_le hcross hd using 1 <;> field_simp
+  let tail : Set Ω := {ω | ∃ e, C * r / 2 < |u ω e|}
+  have hupper : {ω | B ω ≠ A ω} ≤ᵐ[μ] (smallGap (C * r / τ) ∪ tail : Set Ω) := by
+    filter_upwards [htop] with ω htopω hflip
+    by_cases htail : ω ∈ tail
+    · exact Or.inr htail
+    · left
+      have hbound : ∀ e, |u ω e| ≤ C * r / 2 := fun e => le_of_not_gt fun h => htail ⟨e, h⟩
+      obtain ⟨i, hi, j, hj, hcross⟩ := (flip_iff k (A ω) (B ω) (s ω) (u ω) htopω.1 htopω.2).1 hflip
+      refine ⟨i, hi, j, hj, ?_⟩
+      have hd := oscillation_le_two_mul_maxAbs (u ω) (C * r / 2) hbound i j
+      convert lt_of_lt_of_le hcross hd using 1
+      field_simp
   have hhalf : smallGap (a * r / (2 * τ)) = {ω | CutoffSmallGap (A ω) (s ω) (a * r / 2)} := by
     ext ω
     simp only [smallGap, Set.mem_setOf_eq]
-    congr 1
     field_simp
   have hCScale : C * r / τ ≤ x0 := le_trans (div_le_div_of_nonneg_right
       (mul_le_mul_of_nonneg_right (le_max_left C (a / 2)) hr.le) hτ.le) hscale
@@ -658,7 +664,9 @@ theorem route_flip_probability_actual
     change cMinus * Real.rpow (a * r / (2 * τ)) β ≤ (μ (smallGap (a * r / (2 * τ)))).toReal at hg
     rw [hhalf] at hg
     nlinarith [mul_le_mul_of_nonneg_left hg hq]
-  · have hm := ENNReal.toReal_mono (measure_ne_top μ _) (measure_mono_ae hupperAE)
-    exact hm.trans (hgapUpper _ (by positivity) hCScale)
+  · have hm := ENNReal.toReal_mono (ENNReal.add_ne_top.2 ⟨measure_ne_top μ _, measure_ne_top μ _⟩)
+      ((measure_mono_ae hupper).trans (measure_union_le _ _))
+    rw [ENNReal.toReal_add (measure_ne_top μ _) (measure_ne_top μ _)] at hm
+    linarith [hgapUpper _ (by positivity) hCScale]
 
 end TensorEngine.RouteFlips

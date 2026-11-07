@@ -211,7 +211,7 @@ def test_unbridged_mathematics_inventory_covers_audited_rules():
         "select.py:topk_mask", "series.py:bilinear", "series.py:smooth", "tape.py:Tape._summed", "tape.py:Tape._radial",
         "tape.py:Tape._weighted",
         "updates.py:AdamRunning.push",
-        "updates.py:newton_schulz_core", "updates.py:AdamPairs.apply",
+        "updates.py:newton_schulz_core", "updates.py:polar_core", "updates.py:AdamPairs.apply",
     ]
     inventoried = [entry.split(" - ", 1)[0] for entry in claim_bridge.NOT_BRIDGED]
     assert inventoried == audited

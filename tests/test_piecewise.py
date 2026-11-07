@@ -660,20 +660,35 @@ def test_dividing_by_an_upper_only_passthrough_term_is_stated(monkeypatch, trans
 
 
 def test_a_constant_classification_does_not_attain_a_folded_symbolic_alternative(monkeypatch):
+    """A constant term's exact entry attains the constant term only, not the input's term it shares a rule with."""
     g = Graph()
     x = g.input("x", g.dim("fixed"))
     z = g.spatial_transform(x, "z", ("pad", (1, 0), 2))
     op = z.producer
 
-    from tensor_engine.claims.attainment import InitStructure, attains_table, forward_upper_only
+    from tensor_engine.claims.attainment import InitStructure, Symbolic, attains_table, forward_attained
     from tensor_engine.onset import zero_at_init
     from tensor_engine.claims import positivity
     monkeypatch.setitem(positivity.ATTAINS,
                         ("spatial_transform", "forward", "passthrough", 0, "1"), "exact")
     symbolic = Affine.var(Var("F", "x"))
     init = InitStructure(g, *zero_at_init(g))
-    assert forward_upper_only(op, Affine(ONE), symbolic, [], attains_table(), init)
-    assert not forward_upper_only(op, Affine(ONE), Affine(ONE), [], attains_table(), init)
+    found = Symbolic().run(op, "forward", None, Assumptions(), None, (True,))
+    assert forward_attained(op, Affine(ONE), {"x0": symbolic}, found, attains_table(), init)
+    assert not forward_attained(op, symbolic, {"x0": symbolic}, found, attains_table(), init)
+
+
+def test_passthrough_terms_of_different_roles_share_no_instance():
+    """A padded transform returns its input and the pad constant in one slot, both passthrough: each is its own
+    reading, so one's classification never covers the other's (`attainment.attained`)."""
+    from tensor_engine.claims.attainment import PASSTHROUGH, Symbolic
+    g = Graph()
+    x = g.input("x", g.dim("fixed"))
+    z = g.spatial_transform(x, "z", ("pad", (1, 0), 2))
+    found = Symbolic().run(z.producer, "forward", None, Assumptions(), None, (True,))
+    passthrough = {f.role: f.instances for f in found if f.factors == (PASSTHROUGH,)}
+    assert set(passthrough) == {"x0", "1"}
+    assert not passthrough["x0"] & passthrough["1"]
 
 
 def test_missing_forward_positivity_classification_is_an_error(monkeypatch):
@@ -686,23 +701,29 @@ def test_missing_forward_positivity_classification_is_an_error(monkeypatch):
     for role in ("x0", "1"):
         monkeypatch.delitem(positivity.ATTAINS,
                             ("spatial_transform", "forward", "passthrough", 0, role))
-    with pytest.raises(DerivationError, match=r"z: spatial_transform forward term passthrough#0 has 0 matching"):
+    with pytest.raises(DerivationError, match=r"z: spatial_transform forward term F\[x\] has no positivity classification .*role='x0'"):
         derive_for(g, ADAM)
 
 
-def test_ambiguous_forward_positivity_classification_is_an_error(monkeypatch):
+def test_an_extra_forward_role_entry_neither_attains_nor_hides_a_term(monkeypatch):
+    """Roles come from the symbolic re-run, not from matching table entries: an entry for a role the rule never returns
+    does not change the term's classification (and the staleness test rejects it)."""
     g = Graph()
     x = g.input("x", g.dim("fixed"))
     z = g.spatial_transform(x, "z", ("pad", (-1, 0), 0))
 
     from tensor_engine.claims import positivity
-    from tensor_engine.claims.attainment import InitStructure, attains_table, forward_upper_only
+    from tensor_engine.claims.attainment import InitStructure, Symbolic, attains_table, forward_attained
     from tensor_engine.onset import zero_at_init
     monkeypatch.setitem(positivity.ATTAINS,
                         ("spatial_transform", "forward", "passthrough", 0, "factor+x0"), "exact")
     symbolic = Affine.var(Var("F", "x"))
-    with pytest.raises(DerivationError, match=r"z: spatial_transform forward term passthrough#0 has 2 matching"):
-        forward_upper_only(z.producer, symbolic, symbolic, [], attains_table(), InitStructure(g, *zero_at_init(g)))
+    found = Symbolic().run(z.producer, "forward", None, Assumptions(), None, (True,))
+    assert [f.role for f in found] == ["x0"]
+    init = InitStructure(g, *zero_at_init(g))
+    assert not forward_attained(z.producer, symbolic, {"x0": symbolic}, found, attains_table(), init)
+    monkeypatch.setitem(positivity.ATTAINS, ("spatial_transform", "forward", "passthrough", 0, "x0"), "exact")
+    assert forward_attained(z.producer, symbolic, {"x0": symbolic}, found, attains_table(), init)
 
 
 def test_no_forward_role_is_listed_both_as_passthrough_and_under_a_claim():

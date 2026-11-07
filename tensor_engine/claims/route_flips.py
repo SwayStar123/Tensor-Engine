@@ -1,30 +1,37 @@
-"""Route-flip claims (`Proofs/RouteFlips/`): the flip term the route rule reads (`route_flip`), on the executed
-`Ops.route`."""
+"""Route-flip claims (`Proofs/RouteFlips/`): what the route's flip term (`route.FLIP`) reads. Tied to the executed
+`Ops.route`
+(normalised, exp scores, no bias) only where a statement names it; bias and `normalize = False` are not covered."""
 from __future__ import annotations
 
 from ..assumptions import ROUTE_MARGIN
 from .core import F, Claim, claim_exports
 
 AREA = "RouteFlips"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Set", "TensorEngine.OpsReal.Route",
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Set",
+                                 "Mathlib.Analysis.InnerProductSpace.PiL2",
+                                 "TensorEngine.OpsReal.Route",
                                  "TensorEngine.Proofs.RouteFlips.Gate")
 LEAN_OPENS = ("MeasureTheory",)
 EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness", "RouteFlips.boundary_witness")
 
 ROUTE_CHANGE_SPLIT = Claim(
     name="route_change_split",
-    used_by=("route.FLIP (the flip term `route_flip` reads: the executed change's split into held and flip parts, and "
-             "the jump)"),
-    statement=("The executed route (`Ops.route`, normalised, scores exp s, no bias, k <= N) is scale times routed(A, "
-               "s, v) for its selection A, a top-k set of s. For the softmax gate restricted to A, a step splits the "
-               "output change exactly into a held-selection part and a flip part routed(B, s', F') - routed(A, s', "
-               "F'). Held part: at most delta + D/4 (hi - lo), for expert change at most delta, diameter at most D, "
+    used_by=("route.FLIP (the flip part over the change at the selection held, and its size; unbiased selection "
+             "only)"),
+    statement=("The executed route (`Ops.route`, normalised, scores exp s, no bias, k <= N), its output a Euclidean "
+               "vector of features, is scale times routed(A, s, v) for its selection A, a top-k set of s, and its "
+               "step splits into held and flip parts with the flip part at most |scale| times the expert diameter (0 "
+               "without a flip); the remaining parts are about routed, the "
+               "executed op's form only when it is normalised and unbiased. For the softmax gate restricted to A, a "
+               "step splits the output change exactly into a held-selection part and a flip part routed(B, s', F') - "
+               "routed(A, s', F'). Held part: at most delta + D/4 (hi - lo), for expert change at most delta, diameter "
+               "at most D, "
                "update in [lo, hi] on A. Flip part: at most the post-step diameter D' times the gate mass of the "
                "entering experts (so at most D', and 0 if A = B), for A of size k > 0 and B a top-k set of s'. At a "
                "tie s a = s b = z over common set C the branches differ by w (F b - F a), with 0 < w, w <= 1/k when "
                "all common scores are at least z, and e^-B0 / k <= w when they exceed z by at most B0 >= 0. The "
-               "single-swap flip is exact around the gate-weighted mean of C; for k = 1 it is F' b - F' a. How often "
-               "flips occur is `route_flip_probability`."),
+               "single-swap flip is exact around the gate-weighted mean of C; for k = 1 it is F' b - F' a. "
+               "How often flips occur is `route_flip_probability`."),
     terms=(),
     lean_identity="""
 (∀ {E : ℕ} {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V] (A B : Finset (Fin E))
@@ -63,41 +70,49 @@ ROUTE_CHANGE_SPLIT = Claim(
   (∀ {E : ℕ} {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V] (a b : Fin E) (s' : Fin E → ℝ)
     (F' : Fin E → V),
     RouteFlips.routed {b} s' F' - RouteFlips.routed {a} s' F' = F' b - F' a) ∧
-  (∀ {N D : ℕ} (s : Fin N → ℝ) (v : Fin N → Fin D → ℝ) (k : ℕ) (scale : ℝ) (c : Fin D),
-    Ops.route (fun e => Real.exp (s e)) v k true scale none c =
-      scale * RouteFlips.routed (Ops.routeSel (fun e => Real.exp (s e)) k none) s (fun e => v e c)) ∧
+  (∀ {N D : ℕ} (s : Fin N → ℝ) (v : Fin N → Fin D → ℝ) (k : ℕ) (scale : ℝ),
+    (WithLp.toLp 2 (Ops.route (fun e => Real.exp (s e)) v k true scale none) : EuclideanSpace ℝ (Fin D)) =
+      scale • RouteFlips.routed (Ops.routeSel (fun e => Real.exp (s e)) k none) s
+        (fun e => (WithLp.toLp 2 (v e) : EuclideanSpace ℝ (Fin D)))) ∧
   (∀ {N : ℕ} (s : Fin N → ℝ) (k : ℕ) (hk : k ≤ N),
     RouteFlips.TopK k (Ops.routeSel (fun e => Real.exp (s e)) k none) s) ∧
-  (∀ {N D : ℕ} (s s' : Fin N → ℝ) (v v' : Fin N → Fin D → ℝ)
-    (k : ℕ) (hk0 : 0 < k) (hkN : k ≤ N) (scale diam : ℝ) (c : Fin D)
-    (hdiam : ∀ a b, |v' a c - v' b c| ≤ diam),
+  (∀ {N D : ℕ} (s s' : Fin N → ℝ) (v v' : Fin N → Fin D → ℝ) (k : ℕ) (hk0 : 0 < k) (hkN : k ≤ N) (scale diam : ℝ),
     let A := Ops.routeSel (fun e => Real.exp (s e)) k none
     let B := Ops.routeSel (fun e => Real.exp (s' e)) k none
-    Ops.route (fun e => Real.exp (s' e)) v' k true scale none c -
-        Ops.route (fun e => Real.exp (s e)) v k true scale none c =
-      scale * (RouteFlips.routed A s' (fun e => v' e c) - RouteFlips.routed A s (fun e => v e c)) +
-        scale * (RouteFlips.routed B s' (fun e => v' e c) - RouteFlips.routed A s' (fun e => v' e c)) ∧
-      |scale * (RouteFlips.routed B s' (fun e => v' e c) - RouteFlips.routed A s' (fun e => v' e c))| ≤
-        |scale| * (if A = B then 0 else diam))
+    let F := fun e => (WithLp.toLp 2 (v e) : EuclideanSpace ℝ (Fin D))
+    let F' := fun e => (WithLp.toLp 2 (v' e) : EuclideanSpace ℝ (Fin D))
+    (∀ a b, ‖F' a - F' b‖ ≤ diam) →
+    (WithLp.toLp 2 (Ops.route (fun e => Real.exp (s' e)) v' k true scale none) : EuclideanSpace ℝ (Fin D)) -
+        WithLp.toLp 2 (Ops.route (fun e => Real.exp (s e)) v k true scale none) =
+      scale • (RouteFlips.routed A s' F' - RouteFlips.routed A s F) +
+        scale • (RouteFlips.routed B s' F' - RouteFlips.routed A s' F') ∧
+      ‖scale • (RouteFlips.routed B s' F' - RouteFlips.routed A s' F')‖ ≤ |scale| * (if A = B then 0 else diam))
 """,
 )
 
 ROUTE_FLIP_RMS = Claim(
     name="route_flip_rms",
-    used_by="route.FLIP (the flip term's size: RMS the jump times sqrt p, `route_flip`'s jump + excess / 2)",
+    used_by=("route.FLIP (the size of the flip part: RMS proportional to sqrt p; unbiased selection only)"),
     statement=("The flip part j vanishes off the flip event Phi, so E j^2 = E[j^2; Phi]; if that is within "
                "[jlo^2 p, jhi^2 p], p = P(Phi), the RMS of j is within [jlo, jhi] sqrt p. With |j| <= D, "
-               "E j^2 <= R^2 p + E[D^2; D > R], also for the routed flip with D the expert diameter. If the "
-               "post-step expert Gram form is within [lam, Lam] on "
-               "zero-sum weights and the post-step scores of the old and new selections span at most B0, a flip's "
-               "jump satisfies 2 lam e^(-2 B0) / k^2 <= |J|^2 <= 2 Lam. Over T tokens with jump sizes in "
+               "E j^2 <= R^2 p + E[D^2; D > R], also for the routed flip with D the expert diameter. If the post-step "
+               "expert Gram form is within [lam, Lam] on zero-sum weights and the post-step scores of the old and new "
+               "selections span at most B0, a flip's "
+               "jump satisfies c = 2 lam e^(-2 B0) / k^2 <= |J|^2 <= 2 Lam. Over a family with these conditions on an "
+               "event G (Lam >= 0), c (p - P(Phi \\ G)) <= E|J|^2 <= 2 Lam p + E[|J|^2; Phi \\ G]: with Phi in G, "
+               "E|J|^2 is within [c, 2 Lam] p, so the RMS is proportional to sqrt p. The same bracket, scaled by "
+               "scale^2, holds on the executed route (exp scores, normalised, no bias, k <= N) for J = its post-step "
+               "vector output minus the same output with the old selection held. lam > 0 on a flip needs "
+               "D >= |A u B| - 1 (D >= 2k - 1 suffices); one-hot expert outputs (D = N) attain lam = Lam = 1. "
+               "Over T tokens with jump sizes in "
                "[jLower, jUpper] on the flip tokens and 0 elsewhere, the batch RMS is within [jLower, jUpper] "
-               "sqrt(flip fraction). Assumed: the stated bounds. NOT proved: that they hold for a trained network."),
+               "sqrt(flip fraction). The composed moment bound also assumes measurability of the flip event and "
+               "integrability of the squared flip part. Assumed: the stated bounds. NOT proved: that they hold for a "
+               "trained network."),
     terms=(),
     lean_identity="""
-(∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
-    (j : Ω → ℝ) (Φ : Set Ω) (hΦ : MeasurableSet Φ)
-    (hj : Integrable (fun ω => j ω ^ 2) μ) (hoff : ∀ ω ∉ Φ, j ω = 0) (jlo jhi : ℝ)
+(∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
+    (j : Ω → ℝ) (Φ : Set Ω) (hΦ : MeasurableSet Φ) (hoff : ∀ ω ∉ Φ, j ω = 0) (jlo jhi : ℝ)
     (hjlo : 0 ≤ jlo) (hjhi : 0 ≤ jhi)
     (hlo : jlo ^ 2 * (μ Φ).toReal ≤ ∫ ω in Φ, j ω ^ 2 ∂μ)
     (hhi : ∫ ω in Φ, j ω ^ 2 ∂μ ≤ jhi ^ 2 * (μ Φ).toReal),
@@ -134,22 +149,63 @@ ROUTE_FLIP_RMS = Claim(
       (fun ω => ‖RouteFlips.routed (B ω) (s' ω) (F' ω) - RouteFlips.routed (A ω) (s' ω) (F' ω)‖) μ)
     (R : ℝ) (hR : 0 ≤ R),
     ∫ ω, ‖RouteFlips.routed (B ω) (s' ω) (F' ω) - RouteFlips.routed (A ω) (s' ω) (F' ω)‖ ^ 2 ∂μ ≤
-      R ^ 2 * (μ {ω | B ω ≠ A ω}).toReal + ∫ ω in {ω | R < D ω}, D ω ^ 2 ∂μ)
+      R ^ 2 * (μ {ω | B ω ≠ A ω}).toReal + ∫ ω in {ω | R < D ω}, D ω ^ 2 ∂μ) ∧
+  (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {E : ℕ} {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V]
+    (k : ℕ) (hk : 0 < k) (A B : Ω → Finset (Fin E)) (s' : Ω → Fin E → ℝ) (F' : Ω → Fin E → V)
+    (lam Lam B0 : ℝ) (hLam : 0 ≤ Lam) (G : Set Ω) (hG : MeasurableSet G)
+    (hΦ : MeasurableSet {ω | B ω ≠ A ω}) (hAk : ∀ ω, (A ω).card = k) (hB : ∀ ω, RouteFlips.TopK k (B ω) (s' ω))
+    (hJ : Integrable
+      (fun ω => ‖RouteFlips.routed (B ω) (s' ω) (F' ω) - RouteFlips.routed (A ω) (s' ω) (F' ω)‖ ^ 2) μ)
+    (hspan : ∀ ω ∈ G, ∀ i ∈ A ω ∪ B ω, ∀ j ∈ A ω ∪ B ω, s' ω i - s' ω j ≤ B0)
+    (hgram : ∀ ω ∈ G, ∀ x : Fin E → ℝ, (∀ e ∉ A ω ∪ B ω, x e = 0) → ∑ e, x e = 0 →
+      lam * ∑ e, x e ^ 2 ≤ ‖∑ e, x e • F' ω e‖ ^ 2 ∧ ‖∑ e, x e • F' ω e‖ ^ 2 ≤ Lam * ∑ e, x e ^ 2),
+    2 * lam * Real.exp (-2 * B0) / k ^ 2 *
+        ((μ {ω | B ω ≠ A ω}).toReal - (μ ({ω | B ω ≠ A ω} \\ G)).toReal) ≤
+        ∫ ω, ‖RouteFlips.routed (B ω) (s' ω) (F' ω) - RouteFlips.routed (A ω) (s' ω) (F' ω)‖ ^ 2 ∂μ ∧
+      ∫ ω, ‖RouteFlips.routed (B ω) (s' ω) (F' ω) - RouteFlips.routed (A ω) (s' ω) (F' ω)‖ ^ 2 ∂μ ≤
+        2 * Lam * (μ {ω | B ω ≠ A ω}).toReal +
+          ∫ ω in {ω | B ω ≠ A ω} \\ G,
+            ‖RouteFlips.routed (B ω) (s' ω) (F' ω) - RouteFlips.routed (A ω) (s' ω) (F' ω)‖ ^ 2 ∂μ) ∧
+  (∀ {N : ℕ} (x : Fin N → ℝ),
+    ‖∑ e, x e • (WithLp.toLp 2 (fun c : Fin N => if e = c then (1 : ℝ) else 0) : EuclideanSpace ℝ (Fin N))‖ ^ 2 =
+      ∑ e, x e ^ 2) ∧
+  (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {N D : ℕ} (k : ℕ) (hk0 : 0 < k) (hkN : k ≤ N) (scale : ℝ) (s s' : Ω → Fin N → ℝ)
+    (v' : Ω → Fin N → Fin D → ℝ) (lam Lam B0 : ℝ) (hLam : 0 ≤ Lam) (G : Set Ω) (hG : MeasurableSet G),
+    let A := fun ω => Ops.routeSel (fun e => Real.exp (s ω e)) k none
+    let B := fun ω => Ops.routeSel (fun e => Real.exp (s' ω e)) k none
+    let F' := fun ω e => (WithLp.toLp 2 (v' ω e) : EuclideanSpace ℝ (Fin D))
+    let J := fun ω => (WithLp.toLp 2 (Ops.route (fun e => Real.exp (s' ω e)) (v' ω) k true scale none) :
+      EuclideanSpace ℝ (Fin D)) - scale • RouteFlips.routed (A ω) (s' ω) (F' ω)
+    MeasurableSet {ω | B ω ≠ A ω} →
+    Integrable (fun ω => ‖J ω‖ ^ 2) μ →
+    (∀ ω ∈ G, ∀ i ∈ A ω ∪ B ω, ∀ j ∈ A ω ∪ B ω, s' ω i - s' ω j ≤ B0) →
+    (∀ ω ∈ G, ∀ x : Fin N → ℝ, (∀ e ∉ A ω ∪ B ω, x e = 0) → ∑ e, x e = 0 →
+      lam * ∑ e, x e ^ 2 ≤ ‖∑ e, x e • F' ω e‖ ^ 2 ∧ ‖∑ e, x e • F' ω e‖ ^ 2 ≤ Lam * ∑ e, x e ^ 2) →
+    2 * (scale ^ 2 * lam) * Real.exp (-2 * B0) / k ^ 2 *
+        ((μ {ω | B ω ≠ A ω}).toReal - (μ ({ω | B ω ≠ A ω} \\ G)).toReal) ≤ ∫ ω, ‖J ω‖ ^ 2 ∂μ ∧
+      ∫ ω, ‖J ω‖ ^ 2 ∂μ ≤
+        2 * (scale ^ 2 * Lam) * (μ {ω | B ω ≠ A ω}).toReal + ∫ ω in {ω | B ω ≠ A ω} \\ G, ‖J ω‖ ^ 2 ∂μ)
 """,
 )
 
 ROUTE_FLIP_PROBABILITY = Claim(
     name="route_flip_probability",
-    used_by="route.FLIP (when the selection flips: the event and its probability bracket, `route_flip`'s excess)",
+    used_by=("route.FLIP (when the selection flips: the event and its probability bracket; unbiased selection "
+             "only)"),
     statement=("With no cutoff ties before or after the step, the selection (size k) changes iff some selected i and "
                "unselected j have s i - s j < u j - u i; a flip forces every cutoff gap G below 2 M when |u| <= M. "
                "For events smallGap x with c- x^b <= P(smallGap x) <= c+ x^b for 0 < x <= x0, flip within "
                "smallGap(C r / tau), smallGap(a r / 2 tau) intersect favorable within flip, and "
                "P(smallGap(a r / 2 tau) intersect favorable) >= q P(smallGap(a r / 2 tau)): "
                "q c- (a r / 2 tau)^b <= P(flip) <= c+ (C r / tau)^b. Assumed: all of these hypotheses. NOT proved: "
-               "the exponent b for Gaussian scores (the gap lemmas are open). The actual-event corollary takes "
-               "smallGap as the strict top-k cutoff-gap event, derives the upper inclusion from an a.s. step bound "
-               "|u_e| <= C r / 2, and keeps the lower favorable-event inclusion as a hypothesis."),
+               "the exponent b for Gaussian scores (the gap lemmas are open). On the executed selection "
+               "(`Ops.routeSel` on exp s, no bias; it equals any strict top-k set) with cutoff ties before or after "
+               "the step only on a null set (as when s and s + u have densities, e.g. independent Gaussians), "
+               "smallGap is the cutoff-gap event of that selection, the upper inclusion is derived and costs the "
+               "step's tail: P(flip) <= c+ (C r / tau)^b + P(some |u_e| > C r / 2); the lower favorable-event "
+               "inclusion stays a hypothesis."),
     terms=(),
     lean_identity="""
 (∀ {E : ℕ} (k : ℕ) (A B : Finset (Fin E)) (s u : Fin E → ℝ) (hA : RouteFlips.StrictTopK k A s)
@@ -174,22 +230,23 @@ ROUTE_FLIP_PROBABILITY = Claim(
       (μ (smallGap (a * r / (2 * τ)) ∩ favorable)).toReal),
     q * cMinus * Real.rpow (a * r / (2 * τ)) β ≤ (μ flip).toReal ∧
       (μ flip).toReal ≤ cPlus * Real.rpow (C * r / τ) β) ∧
-  (∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [MeasureTheory.IsFiniteMeasure μ]
-    {E : ℕ} (k : ℕ) (A B : Ω → Finset (Fin E)) (s u : Ω → Fin E → ℝ)
-    (favorable : Set Ω) (τ r x0 C a q cMinus cPlus β : ℝ)
+  (∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsFiniteMeasure μ]
+    {N : ℕ} (k : ℕ) (s u : Ω → Fin N → ℝ) (favorable : Set Ω) (τ r x0 C a q cMinus cPlus β : ℝ)
     (hτ : 0 < τ) (hr : 0 < r) (hC : 0 < C) (ha : 0 < a) (hq : 0 ≤ q)
     (hscale : max C (a / 2) * r / τ ≤ x0)
-    (htop : ∀ ω, RouteFlips.StrictTopK k (A ω) (s ω) ∧ RouteFlips.StrictTopK k (B ω) (s ω + u ω))
-    (hstep : ∀ᵐ ω ∂μ, ∀ e, |u ω e| ≤ C * r / 2)
-    (hgapLower : ∀ x, 0 < x → x ≤ x0 →
-      cMinus * Real.rpow x β ≤ (μ {ω | RouteFlips.CutoffSmallGap (A ω) (s ω) (τ * x)}).toReal)
-    (hgapUpper : ∀ x, 0 < x → x ≤ x0 →
-      (μ {ω | RouteFlips.CutoffSmallGap (A ω) (s ω) (τ * x)}).toReal ≤ cPlus * Real.rpow x β)
-    (hlowerFlip : {ω | RouteFlips.CutoffSmallGap (A ω) (s ω) (a * r / 2)} ∩ favorable ⊆ {ω | B ω ≠ A ω})
-    (hconditional : q * (μ {ω | RouteFlips.CutoffSmallGap (A ω) (s ω) (a * r / 2)}).toReal ≤
-      (μ ({ω | RouteFlips.CutoffSmallGap (A ω) (s ω) (a * r / 2)} ∩ favorable)).toReal),
-    q * cMinus * Real.rpow (a * r / (2 * τ)) β ≤ (μ {ω | B ω ≠ A ω}).toReal ∧
-      (μ {ω | B ω ≠ A ω}).toReal ≤ cPlus * Real.rpow (C * r / τ) β)
+    (hnoTie : ∀ᵐ ω ∂μ, (∃ A, RouteFlips.StrictTopK k A (s ω)) ∧ ∃ B, RouteFlips.StrictTopK k B (s ω + u ω)),
+    let sel := fun t : Fin N → ℝ => Ops.routeSel (fun e => Real.exp (t e)) k none
+    (∀ x, 0 < x → x ≤ x0 →
+      cMinus * Real.rpow x β ≤ (μ {ω | RouteFlips.CutoffSmallGap (sel (s ω)) (s ω) (τ * x)}).toReal) →
+    (∀ x, 0 < x → x ≤ x0 →
+      (μ {ω | RouteFlips.CutoffSmallGap (sel (s ω)) (s ω) (τ * x)}).toReal ≤ cPlus * Real.rpow x β) →
+    {ω | RouteFlips.CutoffSmallGap (sel (s ω)) (s ω) (a * r / 2)} ∩ favorable ⊆
+      {ω | sel (s ω + u ω) ≠ sel (s ω)} →
+    q * (μ {ω | RouteFlips.CutoffSmallGap (sel (s ω)) (s ω) (a * r / 2)}).toReal ≤
+      (μ ({ω | RouteFlips.CutoffSmallGap (sel (s ω)) (s ω) (a * r / 2)} ∩ favorable)).toReal →
+    q * cMinus * Real.rpow (a * r / (2 * τ)) β ≤ (μ {ω | sel (s ω + u ω) ≠ sel (s ω)}).toReal ∧
+      (μ {ω | sel (s ω + u ω) ≠ sel (s ω)}).toReal ≤
+        cPlus * Real.rpow (C * r / τ) β + (μ {ω | ∃ e, C * r / 2 < |u ω e|}).toReal)
 """,
 )
 
@@ -208,7 +265,8 @@ ROUTE_FLIP = Claim(
                "top-k route (`Ops.route`, exp scores), and conjoined here, in `route_change_split` (dy = H + J "
                "exactly, |J| <= D times the entering gate mass, 0 if A = B), `route_flip_probability` (a flip forces "
                "the cutoff gap below twice the step's max, the margin form; P(flip) bracketed under an assumed power "
-               "law of the gap) and `route_flip_rms` (J vanishes off the flip event, so its RMS is within [jlo, jhi] "
+               "law of the gap, plus the step's tail where cutoff ties are null) and `route_flip_rms` (J vanishes off the "
+               "flip event, so its RMS is within [jlo, jhi] "
                "sqrt P(flip) when its size on the event is within [jlo, jhi]). Exponent reading: jump + excess / 2, "
                "the jump the routed sum over the swapped members (route_forward's when all k swap, adding as sqrt of "
                "their count: `uncorrelated selected members`), the excess min(0, step - gap) the log of the swapped "
@@ -232,7 +290,7 @@ ROUTE_FLIP = Claim(
   let S := fun t : Fin N → ℝ => Ops.routeSel (fun e => Real.exp (t e)) k none
   let K := {t : Fin N → ℝ | ∃ A, RouteFlips.TopK k A t ∧ ∃ i ∈ A, ∃ j ∉ A, t j = t i}
   (∀ t ∉ K, ∀ᶠ y in nhds t, S y = S t) ∧ ∀ s u, S (s + u) ≠ S s → Metric.infDist s K ≤ ‖u‖) ∧
-route_change_split_identity.{0, 0, 0, 0, 0, 0, 0} ∧ route_flip_rms_identity.{0, 0, 0, 0, 0} ∧
+route_change_split_identity.{0, 0, 0, 0, 0, 0, 0} ∧ route_flip_rms_identity.{0, 0, 0, 0, 0, 0, 0, 0} ∧
   route_flip_probability_identity.{0, 0}
 """,
     lean_scaling="""

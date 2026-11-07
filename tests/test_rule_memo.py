@@ -11,8 +11,7 @@ import tensor_engine
 from tensor_engine import ADAM, DUAL, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
 from tensor_engine.calculus import Optimizer
 from tensor_engine.assumptions import Propagation, Stated
-from tensor_engine.claims.core import (_TERMS_USED, _USED, claim_reads, claim_terms_used, claims_used, log_claim_reads,
-                                       read_under, regimes_read)
+from tensor_engine.claims.core import _USED, claim_reads, claims_used, log_claim_reads, read_under, regimes_read
 from tensor_engine.claims.linear import LINEAR_INIT_FORWARD
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Envelope, Mono, ONE
@@ -30,10 +29,10 @@ OPTIMIZERS = (SGD, ADAM, LARS, DUAL)
 def observed(run):
     """The derivation or evaluation ``run()`` makes, and every observable of it by representation (so order and printing
     count), with the claim reads and rule branches it recorded."""
-    with claims_used() as claims, claim_terms_used() as terms, semantics.record_branches() as branches:
+    with claims_used() as claims, semantics.record_branches() as branches:
         d = run()
     return d, repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.evaluated_factors,
-                    d.assumptions.propagation, d.crossovers, d.unsound, claims, terms, sorted(map(repr, branches))))
+                    d.assumptions.propagation, d.crossovers, d.unsound, claims, sorted(map(repr, branches))))
 
 
 def counted_replays(monkeypatch) -> list:
@@ -111,7 +110,7 @@ def test_a_rule_that_raises_leaves_no_claim_log_set(monkeypatch):
     monkeypatch.setattr(type(primitive), "forward", failing)
     with pytest.raises(DerivationError, match="a rule that fails"):
         derive_for(free_multiplier_case()[0], ADAM)
-    assert _USED.get() is None and _TERMS_USED.get() is None
+    assert _USED.get() is None
 
 
 @pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: o.name)
@@ -170,14 +169,14 @@ def test_once_runs_once_per_key_in_a_scope_and_replays_its_logs():
 
     def compute(value):
         calls.append(value)
-        log_claim_reads([claim], [(claim, ((0, ONE),))], [(claim, (("x", ONE),))])
+        log_claim_reads([claim], [(claim, (("x", ONE),))])
         semantics.record_taken({("rules", "forward", value, "true")})
         return [value]
 
     def run(key, value):
-        with claims_used() as claims, claim_terms_used() as terms, semantics.record_branches() as branches:
+        with claims_used() as claims, semantics.record_branches() as branches:
             result = rule_memo.once(key, None, lambda: compute(value))
-        return result, claims, terms, branches
+        return result, claims, branches
 
     fresh = [run(("k",), 1), run(("k",), 1)]
     assert len(calls) == 2 and fresh[0] == fresh[1]
@@ -234,9 +233,9 @@ def built_parts_observed(monkeypatch, d, swept_memo: bool):
         if not swept_memo:
             patch.setattr(provenance, "rule_memo", SimpleNamespace(
                 param_key=lambda p: object(), recorded=rule_memo.recorded, delta_terms=rule_memo.delta_terms))
-        with claims_used() as claims, claim_terms_used() as terms, semantics.record_branches() as branches:
+        with claims_used() as claims, semantics.record_branches() as branches:
             parts = provenance.built_parts(d)
-    return repr((parts, claims, terms, sorted(map(repr, branches)))), len(sweeps)
+    return repr((parts, claims, sorted(map(repr, branches)))), len(sweeps)
 
 
 @pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: o.name)

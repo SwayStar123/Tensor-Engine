@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .core import F, Claim, PROBABILITY, claim_exports
+from .positivity import COMMON_PART
 
 AREA = "StreamMix"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -148,8 +149,11 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                 "is streams that are copies: the executed map factors through the column sums s_k / (s_k + eps), so "
                 "its backward passes a source-constant part of the mixing's gradient <g_k, X_j> (all of it for copies) "
                 "only with the factor eps (exactly zero for eps = 0), while the source-centered part, first order in "
-                "the streams' deviation, passes fully (`hyper_residual`'s conformance case); the projection is also "
-                "invariant to row / column gauge shifts of its logits"),
+                "the streams' deviation, passes fully (`hyper_residual`'s conformance case), and that deviation "
+                "contracts over depth under a mixing gap bounded below (the entry floor), so the logits reach the "
+                "output through the sums' defects only (one Adam step of mHC's mixer: ~L^-0.93 against L^0, "
+                "`experiments/mhc_depth_checks.py`); the projection is also invariant to row / column gauge shifts of "
+                "its logits"),
     lean_identity="""
 (∀ (n : ℕ) (ε t₀ : ℝ) (x : ℝ → Fin n → ℝ) (w : Fin n → ℝ) (i : Fin n),
     0 ≤ ε → (∀ k, 0 < x t₀ k) → (∀ k, HasDerivAt (fun t => x t k) (x t₀ k * w k) t₀) →
@@ -439,6 +443,16 @@ _HYPER_DELTA = {
     "dx2+factor+gain+x3": "the write vector's change on the branch; ",
     "dx3+factor+gain+x2": "the branch's change through the write vector; ",
 }
+# the deviation channel (the change rule on the streams' deviations): over the streams only, no depth sum
+_HYPER_DEVIATION = {
+    "dev0+dx1+gain+gain": "the mixing's change on the stream's deviation (fixed_sum_annihilation): bounded by it; ",
+    "dx0+dx1+gain": "the mixing's change on the deviation's change (fixed_sum_annihilation): bounded by it; ",
+    "dx1+gain+x0": "the mixing's change on the mean through the column sums (hyper_stream_deviation); ",
+    "dx2+factor+x3": _HYPER_DELTA["dx2+factor+gain+x3"], "dx3+factor+x2": _HYPER_DELTA["dx3+factor+gain+x2"],
+    "dx2+dx3+factor": _HYPER_DELTA["dx2+dx3+factor+gain"],
+}
+_STREAMS_CLT = ("upper_only: the CLT part of the sum over the streams needs their terms uncorrelated, not established "
+                "for the mixing's change")
 
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- mix: s sum_i w_i x_i -----
@@ -450,6 +464,11 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
     **{("mix", "delta", "equicorrelated_sum", 1, role): "exact"
        for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
+    # the summand: the product's change (mul_delta) under the sum's gain
+    **{("mix", "delta", "mul_delta", term, role): "upper_only: " + ("second-order term; " if term == 2 else "") + _TIES
+       for term, role in ((0, "dx0+factor+gain+x1"), (1, "dx1+factor+gain+x0"), (2, "dx0+dx1+factor+gain"))},
+    # the common part's size (`rulelang.common_part`), a factor of the coefficient gradient's mean term
+    ("mix", "backward", "equicorrelated_sum", 0, "in0: factor+g+x1"): COMMON_PART,
     ("mix", "backward", "coefficient_gradient", 0, "in0: factor+g+x1"):
         "upper_only: the mean term needs g aligned with the values (training alignment)",
     ("mix", "backward", "coefficient_gradient", 1, "in0: factor+g+x1"): "exact",
@@ -480,8 +499,24 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     **{("hyper_residual", "delta", "equicorrelated_sum", term, "emit prop_grown: " + role):
        (_DEPTH_COHERENT if term == 0 else _DEPTH_CLT)
        for term in (0, 1) for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
+    **{("hyper_residual", "delta", "mul_delta", term, role): "upper_only: " + _HYPER_DELTA[role] + _TIES
+       for term, role in ((0, "dx2+factor+gain+x3"), (1, "dx3+factor+gain+x2"), (2, "dx2+dx3+factor+gain"))},
+    **{("hyper_residual", "delta", "mul_delta", term, role): "upper_only: " + _HYPER_DEVIATION[role] + _TIES
+       for term, role in ((0, "dx2+factor+x3"), (1, "dx3+factor+x2"), (2, "dx2+dx3+factor"))},
+    **{("hyper_residual", "delta", "fixed_sum_annihilation", 0, prefix + role):
+       "upper_only: " + _HYPER_DEVIATION[role] + _TIES
+       for role, prefix in (("dev0+dx1+gain+gain", ""), ("dev0+dx1+gain+gain", "emit prop_grown: "),
+                            ("dx0+dx1+gain", ""))},
+    ("hyper_residual", "delta", "hyper_stream_deviation", 0, "dx1+gain+x0"):
+        "upper_only: " + _HYPER_DEVIATION["dx1+gain+x0"] + _TIES,
+    **{("hyper_residual", "delta", "equicorrelated_sum", term, prefix + "dev0+dx1+gain+gain"):
+       _DEPTH_COHERENT if term == 0 else _DEPTH_CLT for term in (0, 1) for prefix in ("", "emit prop_grown: ")},
+    **{("hyper_residual", "delta", "equicorrelated_sum", term, role): _ALIGNED if term == 0 else _STREAMS_CLT
+       for term in (0, 1) for role in ("dx0+dx1+gain", "dx1+gain+x0")},
     ("hyper_residual", "backward", "column_substochastic_transport", 0, "in0: g"):
         "upper_only: the transport does not expand the gradient (sum over streams); no lower order is proved",
+    **{("hyper_residual", "backward", "equicorrelated_sum", 0, role): COMMON_PART
+       for role in ("in1: g+x0", "in2: factor+g+x3")},
     ("hyper_residual", "backward", "coefficient_gradient", 0, "in1: g+x0"):
         "upper_only: the mean term needs g aligned with the stream (training alignment)",
     ("hyper_residual", "backward", "coefficient_gradient", 1, "in1: g+x0"): "exact",

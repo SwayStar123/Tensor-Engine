@@ -1,7 +1,8 @@
 /- Executable top-k routing, mirroring `tensor_engine.torch_ops.route` when `k ≤ N` and keys are distinct.
 
 Lean takes `min k N` experts while torch raises for `k > N`; Lean's stable sort breaks ties toward the lower index
-while torch leaves ties unspecified.
+while torch leaves ties unspecified. Not modelled: torch's `index=` argument and an active `selection_chooser`, which
+replace the top-k choice with a supplied selection.
 -/
 
 namespace TensorEngine.Ops

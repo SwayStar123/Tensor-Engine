@@ -147,8 +147,27 @@ CROSSOVER_PROBE = Stated(
 CYCLE_RATE = Stated(
     "crossover cycle rate",
     "A raised probe lifting a cycle of gain 1 has no fixed point; hopped from the derived one, a row on the cycle "
-    "grows by mu per hop, recorded by convention. The row mixes paths through the cycle k = 0, 1, ... times (path k "
-    "reading the claim with coefficient k mu) with weights not derived, so no single power law describes it.")
+    "grows by mu per hop, recorded by convention as its coefficient. The row sums its passes through the cycle "
+    "(`PATH_MIX`), whose law reads the gaps, not mu.")
+PATH_MIX = Stated(
+    "crossover path mix",
+    "A tied or cyclic row (`Reach.mixed`) sums paths V_k reading the claim with coefficients 0, kappa, 2 kappa, ... (a "
+    "path passes each of the row's M cycle mixers at most once per forward pass, a tie's at most once): RMS^2 = "
+    "sum_ij <V_i, V_j> z^(i+j), z = y^(kappa / p), y the claim's power-p value over its leading term, with a path Gram "
+    "matrix not derived (it depends on more than the initialization). It is read as RMS^2 = a + sum_j c_j u^j in the "
+    "dropped term's ratio u = n^(-p gap), analytic at u = 0, to the highest order the widths identify with a "
+    "lack-of-fit df, at least the second, where a mix first departs from a pure power. Its lack-of-fit F is calibrated "
+    "on a stated family: y = 1 + beta u, 0 < beta <= the crossover's ratio^(p gap) (the dropped term at most what the "
+    "unit-constant crossover reads at the base width; the bound needs no convergent series: the residuals are "
+    "least-squares ones), and nonnegative path correlations <V_i, V_j> >= 0. There RMS^2 is a nonnegative sum "
+    "of (1 + beta u)^(s kappa / p), s <= 2 max(1, M), so its relative residual off the law is within the largest of "
+    "theirs at every width, and the F is tested against the noncentral F at that bound (one gap only; factors of "
+    "several claims of distinct beta in one path checked on a grid, not derived). Outside the family (cancelling "
+    "paths, a larger beta) no measured quantity bounds the remainder. a = |sum_k V_k|^2 at the asymptote is positive "
+    "only where the paths do not cancel there, and the slope check's side is the probe's: paths cancelling enough to "
+    "reverse it fail the row. The remainder also biases a, unsigned, by at most the law fit's constant-term gain times "
+    "the family's Taylor remainder; that bias is not added to the t-test's threshold. A tie from a hard min or max "
+    "switching within the measured widths is not such a mix; the probe cannot tell it apart (stated, not checked).")
 
 
 @dataclass(frozen=True)
@@ -157,11 +176,13 @@ class Reach:
     the row's local slope along the crossover's axis, or moves it both ways ("mixed": no one-sided reading).
     ``coefficient``: d(row exponent) / d(claim's value exponent) along the axis, on the side that moves it (None:
     mixed, or not derived, `reach`). ``why``: the cause, where it is mixed or its coefficient is not derived.
-    ``cycle``: the coefficient is a gain-1 cycle's growth per hop (`CYCLE_RATE`), a convention, not the row's law."""
+    ``tied``: only one small probe moves it, so a part not reading the claim ties with one reading it. ``cycle``: the
+    coefficient is a gain-1 cycle's growth per hop (`CYCLE_RATE`), the claim coefficient of one pass."""
     crossover: Crossover
     direction: str
     coefficient: Fraction | None
     why: str | None = None
+    tied: bool = False
     cycle: bool = False
 
     def __post_init__(self):
@@ -169,13 +190,21 @@ class Reach:
             raise ValueError(f"a reach states why exactly where it is mixed or has no coefficient: {self}")
         if self.cycle and self.coefficient is None:
             raise ValueError(f"a cycle's reach has its growth per hop: {self}")
+        if self.tied and self.coefficient is None:
+            raise ValueError(f"a tie's reach has the coefficient of the side that moves: {self}")
+
+    @property
+    def mixed(self) -> bool:
+        """Whether the row mixes paths reading the claim with different coefficients (`PATH_MIX`)."""
+        return self.tied or self.cycle
 
     def law(self) -> tuple[Fraction, Fraction]:
         """(q, g) of the row's two-term law RMS^q = a r^(q e) + b r^(q (e - g)): the claim's power-p sum of terms
         ``gap`` apart read through the row's power law RMS ~ value^coefficient (q = p / coefficient, g = coefficient
-        gap; q < 0 where the dropped term raises the row)."""
-        if self.cycle:
-            raise ValueError(f"a gain-1 cycle's growth per hop is a convention, not a law (CYCLE_RATE): {self}")
+        gap; q < 0 where the dropped term raises the row). A mixed reach has none: its row is a path mix
+        (`PATH_MIX`)."""
+        if self.mixed:
+            raise ValueError(f"a tied or cyclic reach's row is a path mix, not one power law (PATH_MIX): {self}")
         c = self.crossover
         return Fraction(c.power) / self.coefficient, self.coefficient * (c.leading - c.dropped)
 
@@ -207,10 +236,11 @@ def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tup
 def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False) -> Reach | None:
     """How ``target`` reaches a row of slope ``base``, which reads ``lowered`` / ``raised`` with the claim's value moved
     down / up by `PROBE` of its gap and ``far`` with it lowered by the whole gap (each None: no row): None where none
-    moves it (`CROSSOVER_PROBE`). The coefficient is the side that moves (a tie moves on one side only); where both
-    move by different amounts (a breakpoint: the row carries both sides' terms, which one law does not describe), it
-    is not derived. ``diverging``: the raised sweep did not settle (`solve.PROBE_SWEEPS`) nor its hops grow
-    periodically (`CYCLE_RATE`): ``raised`` gives only the sign of the response, and the coefficient is not derived."""
+    moves it (`CROSSOVER_PROBE`). The coefficient is the side that moves (a tie moves on one side only: ``tied``,
+    `PATH_MIX`); where both move by different amounts (a breakpoint: the row carries both sides' terms, which one law
+    does not describe), it is not derived. ``diverging``: the raised sweep did not settle (`solve.PROBE_SWEEPS`) nor
+    its hops grow periodically (`CYCLE_RATE`): ``raised`` gives only the sign of the response, and the coefficient is
+    not derived."""
     if base is None or None in (lowered, raised, far):
         if (base, lowered, raised, far) == (None,) * 4:
             return None
@@ -224,10 +254,11 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
            else f"a breakpoint: the probes move it by {down} lowered and {up} raised per unit of the claim"
            if down and up and down != up else None)
     coefficient = None if why else down or up
+    tied = coefficient is not None and (down == 0) != (up == 0)
     if down >= 0 and up >= 0 and max(down, up) > 0 and far <= base:
-        return Reach(target, LOWERS, coefficient, why)
+        return Reach(target, LOWERS, coefficient, why, tied)
     if down <= 0 and up <= 0 and min(down, up) < 0 and far >= base:
-        return Reach(target, RAISES, coefficient, why)
+        return Reach(target, RAISES, coefficient, why, tied)
     if down == up == 0:
         return Reach(target, MIXED, None, f"only the whole-gap probe moves it (by {far - base}): the small probes give "
                                           "no direction or coefficient")

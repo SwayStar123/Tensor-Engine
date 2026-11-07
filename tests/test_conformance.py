@@ -20,7 +20,8 @@ from torch import nn
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine.exponents import ONE
 from tensor_engine import validate
-from tensor_engine.calculus import ADAM, MUON, SGD, Assignment, Chain, Manifold, Stiefel, executed_transforms
+from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
+                                    executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.primitives import of
@@ -159,6 +160,8 @@ def _seen_above(checks, allowance) -> set[tuple[str, str]]:
 
 @pytest.mark.parametrize("opt, init_law", [(_reading(Chain(t)), "gaussian") for t in executed_transforms()]
                          + [(_reading(DUAL), "gaussian"), (ADAM, "orthogonal"), (_reading(MUON), "orthogonal"),
+                            (_reading(Chain(Orthogonal(orthogonaliser="exact_polar"), "muon_exact_polar")),
+                             "gaussian"),
                             (ADAM, "uniform"), (SGD, "uniform")],
                          ids=lambda v: getattr(v, "name", v))
 def test_mlp_width(opt, init_law):
@@ -733,6 +736,18 @@ def test_the_gate_is_the_allowance_plus_k_standard_errors():
         assert off([_check(sign * (0.15 + k * 0.01 - 1e-3))], 0.15) == []
         assert off([_check(sign * (0.15 + k * 0.01 + 1e-3))], 0.15) != []
     assert off([_check(0.15 + k * 0.01 + 1e-3)] * 2, 0.15) == []        # two checks: a larger k each
+
+
+def test_the_gates_level_counts_a_floored_check_as_two_tests():
+    """A floor is a second test at the level: with one floored check ERROR_RATE splits over 3 tests, so a slope beyond
+    the margin at a split over 2 but inside the one over 3 passes beside it and fails beside a plain check."""
+    floored = _check(-0.5, side=UPPER, floor=-0.5)
+    assert validate.n_tests([floored, _check(0.0)]) == 3
+    narrow, wide = (_check(0.0).margin(validate.ERROR_RATE / tests) for tests in (2, 3))
+    between = _check(0.15 + (narrow + wide) / 2)
+    assert narrow < wide
+    assert off([between, _check(0.0)], 0.15) != []
+    assert off([between, floored], 0.15) == []
 
 
 def test_a_bound_is_open_on_its_side_only():

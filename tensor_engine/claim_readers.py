@@ -1,70 +1,52 @@
-"""Which engine code reads each claim, generated from the registries: the primitives (`primitives.PRIMITIVES`, with
-their declared ``claims``), the shared rule helpers (`rules`), the optimizer transforms (`calculus`, and the modules
-defining transforms of their own, e.g. `update_norms`), and every function and class of the `rule_modules` (the batch /
-duration rules `sde`; `calculus`, whose optimizer descriptors read claims too, e.g. the weight decay rule; `max_norm`,
-the comparison of a parameter's use norms; `tangent`, the executed tangent step; `lipschitz_growth`, the growth
-exponents of a Lipschitz certificate; `min_width`, the proved minimal widths).
-
-The claims' generated Lean files print it under each claim (`claims.core.Claim.lean`), so the link from a proved claim
-to the code that reads it cannot drift: a reader is a function whose code names the claim (found by parsing it, not by
-matching text, so comments and docstrings do not count). A claim a primitive's rule set names (`rulelang`) is read by
-that rule (``<Class>.rule_set.<direction>``); one a primitive declares but reads only indirectly, by its class.
-"""
+"""Which engine code reads each claim: one parse (no import, so no torch) of every `tensor_engine` module outside
+`claims/` (the claims state each other, which is not engine reading). A reader is a function or method whose code
+names the claim or reads a dataclass field a call fills with its name (``Activation.second_moment_claim``); module-level
+code is not scanned and a nested function counts with its enclosing one. Printed under each claim and used by the
+formalization map; `used_by_references` / `resolves` check the `used_by` links."""
 from __future__ import annotations
 
 import ast
-import inspect
-import textwrap
+import importlib
+import re
 from functools import cache
-from types import FunctionType, ModuleType
+from pathlib import Path
+
+PACKAGE = Path(__file__).parent
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
-def function_names(fn) -> set[str]:
+def _label(path: Path) -> str:
+    return ".".join(path.relative_to(PACKAGE).with_suffix("").parts)
+
+
+def _names(node: ast.AST) -> set[str]:
     """The identifiers a function's code uses (names and attribute names)."""
-    tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
-    return {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | \
-           {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+    return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)} | \
+           {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)}
 
 
-def functions(owner) -> list[tuple[str, FunctionType]]:
-    """(name, function) of the methods (incl. properties, static / class methods) a class defines itself, or of the
-    functions a module defines itself, in definition order. Generated methods (a dataclass's __init__, __eq__, ...)
-    have no source of their own and are skipped."""
-    module = owner if isinstance(owner, ModuleType) else inspect.getmodule(owner)
+def _all_sources() -> list[Path]:
+    return [path for path in sorted(PACKAGE.rglob("*.py")) if path != Path(__file__)]  # test-select: tensor_engine
+
+
+def engine_sources() -> list[Path]:
+    """The modules whose functions read claims."""
+    return [path for path in _all_sources() if path.relative_to(PACKAGE).parts[0] != "claims"]
+
+
+def _members(body: list[ast.stmt], prefix: str) -> list[tuple[str, set[str]]]:
     out = []
-    for name, value in vars(owner).items():
-        if isinstance(value, (staticmethod, classmethod)):
-            value = value.__func__
-        elif isinstance(value, property):
-            value = value.fget
-        own = isinstance(value, FunctionType) and value.__code__.co_filename == module.__file__
-        if own:
-            out.append((name, value))
+    for node in body:
+        if isinstance(node, _FUNCTIONS):
+            out.append((f"{prefix}.{node.name}", _names(node)))
+        elif isinstance(node, ast.ClassDef):
+            out += _members(node.body, f"{prefix}.{node.name}")
     return out
 
 
-def _module_label(module: ModuleType) -> str:
-    return module.__name__.removeprefix("tensor_engine.")
-
-
-def rule_modules() -> tuple[ModuleType, ...]:
-    """Engine modules outside the primitive / transform registries whose rules read claims (scanned whole: their
-    functions and the methods of the classes they define)."""
-    from . import calculus, capture, lipschitz_growth, max_norm, min_width, sde, tangent
-    from .precision import accumulation, rounding, stagnation
-    from .tp import claim_bridge
-    return (sde, calculus, claim_bridge, capture, max_norm, tangent, lipschitz_growth, min_width, stagnation, rounding,
-            accumulation)
-
-
-def module_functions(module: ModuleType) -> list[tuple[str, FunctionType]]:
-    """(label, function) for a module's own functions and the methods of the classes it defines."""
-    prefix = _module_label(module)
-    out = [(f"{prefix}.{name}", fn) for name, fn in functions(module)]
-    for cls_name, cls in vars(module).items():
-        if isinstance(cls, type) and cls.__module__ == module.__name__:
-            out += [(f"{prefix}.{cls_name}.{name}", fn) for name, fn in functions(cls)]
-    return out
+def module_functions(path: Path) -> list[tuple[str, set[str]]]:
+    """(label, identifiers its code uses) for a module's functions and the methods of its classes (nested ones too)."""
+    return _members(ast.parse(path.read_text(encoding="utf-8")).body, _label(path))
 
 
 def claim_names() -> set[str]:
@@ -74,34 +56,135 @@ def claim_names() -> set[str]:
     return {name for name, value in vars(claims).items() if isinstance(value, Claim)}
 
 
+def _dataclass_fields(trees: list[ast.Module]) -> dict[str, set[str]]:
+    """Dataclass name -> its field names."""
+    out: dict[str, set[str]] = {}
+    for tree in trees:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef) and any("dataclass" in ast.unparse(d) for d in node.decorator_list):
+                out[node.name] = {m.target.id for m in node.body
+                                  if isinstance(m, ast.AnnAssign) and isinstance(m.target, ast.Name)}
+    return out
+
+
+def claim_fields(paths: list[Path]) -> dict[str, set[str]]:
+    """Dataclass field -> the claims (Python names) some call of that dataclass passes in it as a string (or tuple of
+    strings), e.g. ``second_moment_claim`` of `Activation`."""
+    names = claim_names()
+    trees = [ast.parse(path.read_text(encoding="utf-8")) for path in paths]
+    dataclasses_ = _dataclass_fields(trees)
+    fields: dict[str, set[str]] = {}
+    for tree in trees:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and ast.unparse(node.func).rpartition(".")[2] in dataclasses_:
+                for kw in node.keywords:
+                    values = kw.value.elts if isinstance(kw.value, ast.Tuple) else [kw.value]
+                    held = {v.value for v in values if isinstance(v, ast.Constant)} & names
+                    if held and kw.arg in dataclasses_[ast.unparse(node.func).rpartition(".")[2]]:
+                        fields.setdefault(kw.arg, set()).update(held)
+    return fields
+
+
+def claims_read(used: set[str], names: set[str], fields: dict[str, set[str]]) -> set[str]:
+    """The claims code using the identifiers ``used`` reads: by name, or through a dataclass field."""
+    return (used & names).union(*(fields.get(name, set()) for name in used))
+
+
+@cache
+def _modules() -> list[str]:
+    """The dotted names (relative to tensor_engine) of every engine module, subpackages included."""
+    return [_label(path).removesuffix(".__init__") for path in _all_sources()]
+
+
+@cache
+def _classes() -> dict[str, list[tuple[str, set[str]]]]:
+    """Class name -> (defining module, the members the source gives it: methods, class variables, annotated fields and
+    ``self.x`` assignments) for every engine class, nested ones included."""
+    out: dict[str, list[tuple[str, set[str]]]] = {}
+    for path in _all_sources():
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ClassDef):
+                members = {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+                members |= {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)
+                            and isinstance(n.ctx, ast.Store)}
+                members |= {n.name for n in ast.walk(node) if isinstance(n, _FUNCTIONS)}
+                out.setdefault(node.name, []).append((_label(path).removesuffix(".__init__"), members))
+    return out
+
+
+@cache
+def _lean_words() -> set[str]:
+    from .claims import LEAN_DIR
+    return {w for path in LEAN_DIR.rglob("*.lean")
+            for w in re.findall(r"[A-Za-z_][\w']*", path.read_text(encoding="utf-8"))}
+
+
+def is_lean_name(dotted: str) -> bool:
+    """Whether ``dotted`` is a Lean name (``Ops.linear``, ``Pre.scale``): every component an identifier of the Lean
+    sources, and its first no engine module or class (a Python-looking reference must resolve in Python)."""
+    root = dotted.partition(".")[0]
+    python = root in _classes() or any(module.rpartition(".")[2] == root for module in _modules())
+    return not python and all(part in _lean_words() for part in dotted.split("."))
+
+
+def _attributes(obj, attrs: list[str]) -> bool:
+    for attr in attrs:
+        if not hasattr(obj, attr) and attr not in getattr(obj, "__annotations__", {}):
+            return False
+        obj = getattr(obj, attr, None)
+    return True
+
+
+def _engine_module(name: str):
+    return importlib.import_module("tensor_engine." + name)  # test-select: tensor_engine
+
+
+def resolves(dotted: str) -> bool:
+    """Whether ``dotted`` names an existing object: ``module.attr...`` (``module`` any engine module, by its full dotted
+    name or its basename: ``route`` is ``primitives.route``; `tensor_engine.` is optional) or ``Class.attr...`` (any
+    engine class; only ``attr``, a member the class's source or an import of it gives, is checked, not what follows)."""
+    parts = dotted.removeprefix("tensor_engine.").split(".")
+    homes = [(module, parts[1:]) for module in _modules() if module.rpartition(".")[2] == parts[0]]
+    homes += [(module, parts[len(module.split(".")):]) for module in _modules()
+              if parts[:len(module.split("."))] == module.split(".")]
+    found = any(_attributes(_engine_module(module), rest) for module, rest in homes)
+    # a nested class (defined in a function or class body) is no module attribute: only its source members count
+    return found or any(parts[1] in members or _attributes(getattr(_engine_module(module), parts[0], None), parts[1:2])
+                        for module, members in _classes().get(parts[0], []) if len(parts) > 1)
+
+
+_DOTTED = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)")
+_FILE_SUFFIXES = {"py", "md", "lean", "json", "txt", "toml", "yaml", "csv"}
+
+
+def used_by_references(used_by: str) -> list[str]:
+    """The dotted tokens of a claim's ``used_by`` that may name engine code, in order: not prose, which is a single
+    letter first (``e.g``, ``w.r.t``, ``p.grown``) or a file name (``x.py``)."""
+    return [ref for ref in _DOTTED.findall(used_by)
+            if len(ref.partition(".")[0]) > 1 and ref.rpartition(".")[2] not in _FILE_SUFFIXES]
+
+
 @cache
 def readers() -> dict[str, tuple[str, ...]]:
     """Claim (its `Claim.name`) -> the engine functions that read it (labels such as
     ``primitives.linear.Linear.rule_set.forward``)."""
-    from . import calculus, claims, rulelang, rules, step_constants
+    from . import claims, rulelang
     from .primitives import PRIMITIVES
     names = claim_names()
+    paths = engine_sources()
+    fields = claim_fields(paths)
     found: dict[str, list[str]] = {}
-    scanned: set[str] = set()      # labels already read (the transforms are in `calculus`, a rule module, too)
-
-    def scan(label: str, fn) -> set[str]:
-        if label in scanned:
-            return set()
-        scanned.add(label)
-        used = function_names(fn) & names
-        for claim in used:
-            found.setdefault(claim, []).append(label)
-        return used
-
+    read_by: dict[str, set[str]] = {}
+    for path in paths:
+        for label, used in module_functions(path):
+            read_by[label] = claims_read(used, names, fields)
+            for claim in sorted(read_by[label]):
+                found.setdefault(claim, []).append(label)
     for primitive in PRIMITIVES.values():
         cls = type(primitive)
-        module = inspect.getmodule(cls)
-        prefix = _module_label(module)
-        read = set()
-        for name, fn in functions(cls):
-            read |= scan(f"{prefix}.{cls.__name__}.{name}", fn)
-        for name, fn in functions(module):
-            read |= scan(f"{prefix}.{name}", fn)
+        prefix = cls.__module__.removeprefix("tensor_engine.")
+        read = set().union(*(claims_read for label, claims_read in read_by.items()
+                             if label.startswith(f"{prefix}.{cls.__name__}.") or label.rpartition(".")[0] == prefix))
         if "rule_set" in vars(cls):                   # its rules in the rule language (`rulelang`) name claims as data
             for direction in rulelang.DIRECTIONS:
                 for claim in primitive.rule_set.claims(direction):
@@ -109,22 +192,6 @@ def readers() -> dict[str, tuple[str, ...]]:
                     read.add(claim)
         for claim in set(cls.claims) - read:          # declared, read indirectly
             found.setdefault(claim, []).append(f"{prefix}.{cls.__name__}")
-    for name, fn in functions(rules):
-        scan(f"rules.{name}", fn)
-    for name, fn in functions(step_constants):
-        scan(f"step_constants.{name}", fn)
-    transform_modules = {}           # the transforms' modules (calculus, and those defining transforms of their own)
-    for cls in calculus._TRANSFORMS:
-        module = inspect.getmodule(cls)
-        transform_modules.setdefault(module.__name__, module)
-        for name, fn in functions(cls):
-            scan(f"{_module_label(module)}.{cls.__name__}.{name}", fn)
-    for module in transform_modules.values():
-        for name, fn in functions(module):
-            scan(f"{_module_label(module)}.{name}", fn)
-    for module in rule_modules():
-        for label, fn in module_functions(module):
-            scan(label, fn)
     by_claim: dict[str, list[str]] = {}       # keyed by the claim's own (Lean) name
     for attr, labels in sorted(found.items()):
         by_claim.setdefault(getattr(claims, attr).name, []).extend(labels)
