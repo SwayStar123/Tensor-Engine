@@ -301,7 +301,8 @@ def test_rows_downstream_of_a_copy_sum_read_its_mean_zero_through_the_built_shar
     found = {(r.quantity, r.name, r.step): r for r in rows if r.kind == "nondegeneracy"}
     assert downstream <= set(found)
     assert all(f"open: rests on '{COPY_COMMON_PREFIX}k_rep'" in found[key].note for key in downstream)
-    assert not [r for r in rows if r.kind == "real"]
+    # onset's over-read step 1 (F8) and the state it builds stay real: no derived bound covers a transient row
+    assert {(r.quantity, r.step) for r in rows if r.kind == "real"} == {("delta", 1), ("grad", 1), ("update", 2)}
 
 
 def test_saturation_is_a_real_row(monkeypatch):
