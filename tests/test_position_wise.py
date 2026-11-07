@@ -6,7 +6,7 @@ import torch
 
 from tensor_engine import Graph, Mono
 from tensor_engine.graph import Count, Reduction
-from tensor_engine.parameterization import Rule
+from tensor_engine.parameterization import Rule, Status
 from tensor_engine.primitives import of
 from tensor_engine.roles import parameter_roles
 from tensor_engine.torch_model import GraphModel, Shape
@@ -21,7 +21,8 @@ def _slots(value, order):
 
 def _model(g, base, ratios, depths):
     roles = parameter_roles(g)
-    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=roles[name], plain_step=True)
+    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=roles[name], plain_step=True,
+                        status=Status.STEPPED)
              for name in g.params}
     fixed = {d.name: d.base_size for d in g.dims.values() if d.base_size is not None}
     return GraphModel(g, None, rules, Shape(fixed | base, {"width": 1.0, "depth": 1.0} | dict(ratios), depths)).double()

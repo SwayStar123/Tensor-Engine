@@ -56,6 +56,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
+import copy
 import itertools
 import math
 import re
@@ -340,6 +341,7 @@ class Derivation(DesiderataReport):
     # in ``graph``, or dropped when identically zero); parameters the user froze are not listed
     source: Graph | None = None
     unstepped: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
+    unreached: frozenset[str] = frozenset()     # the unstepped parameters no loss reaches
     # the init scales it was given, per parameter (pretrained, ``init``, a fixed constant): `_derive_with`'s ``fixed``
     given_inits: dict[str, Mono] = field(default_factory=dict)
     # the (sigma, mu, grown) scales and free multipliers the derivation was evaluated at, per parameter: what
@@ -2244,7 +2246,8 @@ def lifts_training_gradient(grad: Mono | Envelope, grad_init: Mono | Envelope) -
 
 def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
-    d = derive(graph, _for(graph.reaching(), optimizer, assumptions), init_independent_of, init, optimizer)
+    stepped = unstepped_graph(graph, init)[0]           # `_for`'s entries name only what the derivation steps
+    d = derive(graph, _for(stepped, optimizer, assumptions), init_independent_of, init, optimizer)
     graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
     geometry = param_geometry(graph)
     readings = _use_crossovers(d, optimizer, geometry)
@@ -2433,13 +2436,14 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     `parameterize` refuses an optimizer whose step would change it)."""
     from .provenance import memoized     # cycle: provenance imports solve
     full = graph
-    graph, unstepped = unstepped_graph(graph, init)
-    assumptions = _without_pruned(full, graph, assumptions)
+    graph, unreached, invariant = unstepped_graph(graph, init)
+    unstepped = dict.fromkeys((n for n in full.params if n in unreached), (UNREACHED_PARAMETER,)) | invariant
+    assumptions, pruned = _without_pruned(full, graph, assumptions)
     init = {name: value for name, value in (init or {}).items() if name in graph.params or name not in unstepped}
     with _certifying():
         with memoized(init):
             derivation = _derive(graph, assumptions, init_independent_of, init)
-            derivation.source, derivation.unstepped = full, unstepped
+            derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
             slices = parts.slices_of(graph)
             steps = parts.RowBlockSteps() if optimizer is None else parts.row_block_steps(derivation, optimizer, slices)
             derivation.row_steps = None if optimizer is None else (optimizer, steps)
@@ -2466,7 +2470,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
             f"weighted={sum(bool(c.weights) for c in certificates)}",
         )
         derivation.issues[:0] = [f"parameter {name} does not affect the loss"
-                                 for name, reason in unstepped.items() if reason == (UNREACHED_PARAMETER,)]
+                                 for name in unstepped if name in unreached] + pruned
         return derivation
 
 
@@ -2841,20 +2845,21 @@ def _same_scales(a: Derivation, b: Derivation) -> bool:
                                           for k, r in a.params.items())
 
 
-def unstepped_graph(graph: Graph, init: dict | None) -> tuple[Graph, dict[str, tuple[Stated, ...]]]:
-    """The graph a derivation steps and the parameters it does not step, each with why (`UNREACHED_PARAMETER`; or
-    `LOSS_INVARIANT_PARAMETER` with the assumptions its invariance rests on, `onset.invariant_reliance`). A frozen one
-    zero at init stays zero, so the identity ops adding it (`Rescaling.param_summand`) are dropped."""
-    import copy
+def unstepped_graph(graph: Graph, init: dict | None
+                    ) -> tuple[Graph, frozenset[str], dict[str, tuple[Stated, ...]]]:
+    """The graph a derivation steps, the parameters no loss reaches (`UNREACHED_PARAMETER`), and the loss-invariant
+    ones it does not step, each with the assumptions its invariance rests on (`LOSS_INVARIANT_PARAMETER`,
+    `onset.invariant_reliance`). A frozen one zero at init stays zero, so the identity ops adding it
+    (`Rescaling.param_summand`) are dropped."""
     from .onset import invariant_reliance, zero_params      # cycle: onset imports solve
     reached = graph.reaching()
-    unreached = dict.fromkeys((name for name in graph.params if name not in reached.params), (UNREACHED_PARAMETER,))
+    unreached = frozenset(graph.params.keys() - reached.params.keys())
     graph = reached
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     reliance = invariant_reliance(graph, zero=zero)
     ignored = sorted(name for name in reliance if graph.params[name].trainable)
     if not ignored:
-        return graph, unreached
+        return graph, unreached, {}
     zeros = zero_params(graph, zero)
     g = copy.deepcopy(graph)
     for name in ignored:
@@ -2869,7 +2874,7 @@ def unstepped_graph(graph: Graph, init: dict | None) -> tuple[Graph, dict[str, t
             _bypass(g, op)
         del g.params[name]
         g.depth_tied.discard(name)
-    return g, unreached | {name: (LOSS_INVARIANT_PARAMETER, *reliance[name]) for name in ignored}
+    return g, unreached, {name: (LOSS_INVARIANT_PARAMETER, *reliance[name]) for name in ignored}
 
 
 def _bypass(g: Graph, op: Op) -> None:
@@ -2909,7 +2914,6 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
     ``factors``: filled with the derived value of every pretrained free multiplier (``Graph.freeze`` of its output
     tensor), from the same derivation as the parameters frozen alongside it. ``updates``: filled with the (matrix-update
     structure, rank cap) each pretrained parameter was trained under, which is the structure its grown part acts with."""
-    import copy
     groups: dict[int, tuple[list[str], list[str]]] = {}
     for name, p in graph.params.items():
         if not p.trainable and p.pretrained:
@@ -2963,30 +2967,39 @@ def _check_assumed_names(graph: Graph, assumptions: Assumptions) -> None:
     unknown = sorted(set(assumptions.coherent_averages or ()) - set(averages(graph)))
     if unknown:
         raise DerivationError(f"coherent_averages names no average of this graph (`Dependence.averaged`): {unknown}")
-    unknown_means = sorted(dict(assumptions.broadcast_means or ()).keys() - dict(broadcast_parameter_means(graph)).keys())
+    unknown_means = sorted(dict(assumptions.broadcast_means or ()).keys()
+                           - dict(broadcast_parameter_means(graph)).keys())
     if unknown_means:
         raise DerivationError(f"broadcast_means names no broadcast parameter use: {unknown_means}")
 
 
-def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> Assumptions:
+def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tuple[Assumptions, list[str]]:
     """``assumptions`` as the user's ``source`` graph validates them, less the entries naming what `unstepped_graph`
-    dropped (no rule reads them): every name-carrying field (`assumptions.NAME_LISTS` and the pairs)."""
+    dropped (no rule reads them): every name-carrying field (`assumptions.NAME_LISTS` and the pairs); and an issue
+    for each entry dropped."""
     _check_assumed_names(source, assumptions)
     _check_coherent_tensors(source, assumptions)
     dropped = source.tensors.keys() - graph.tensors.keys()
     dropped_params = source.params.keys() - graph.params.keys()
     kept = {t.source for t in graph.tensors.values()}
-    changes = {}
-    for field in NAME_LISTS:
-        value = getattr(assumptions, field)
-        changes[field] = None if value is None else tuple(n for n in value if n not in dropped)
-    for field in PARAM_PAIRS:
-        changes[field] = tuple(pair for pair in getattr(assumptions, field) if pair[0] not in dropped_params)
-    means = assumptions.broadcast_means
-    changes["broadcast_means"] = None if means is None else tuple(m for m in means if m[0] not in dropped)
-    coherent = assumptions.init_coherent
-    changes["init_coherent"] = None if coherent is None else tuple(t for t in coherent if t.source in kept)
-    return replace(assumptions, **changes)
+    # per field, (entry, kept)
+    named = {key: [(n, n not in dropped) for n in getattr(assumptions, key) or ()] for key in NAME_LISTS}
+    named |= {key: [(pair, pair[0] not in dropped_params) for pair in getattr(assumptions, key)] for key in PARAM_PAIRS}
+    named["broadcast_means"] = [(m, m[0] not in dropped) for m in assumptions.broadcast_means or ()]
+    named["init_coherent"] = [(t, t.source in kept) for t in assumptions.init_coherent or ()]
+    changes = {key: None if getattr(assumptions, key) is None else tuple(entry for entry, keep in entries if keep)
+               for key, entries in named.items()}
+    gone = [(key, entry) for key, entries in named.items() for entry, keep in entries if not keep]
+    if not gone:
+        return replace(assumptions, **changes), []
+    reached = source.reaching()
+    issues = []
+    for key, entry in gone:
+        name = entry if isinstance(entry, str) else entry[0] if isinstance(entry, tuple) else entry.name
+        why = ("no loss reaches" if name not in reached.tensors.keys() | reached.params.keys() else
+               "is unstepped" if name in source.params else "only an unstepped parameter's dropped op outputs")
+        issues.append(f"assumption {key} names {name}, which {why}; dropped")
+    return replace(assumptions, **changes), issues
 
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
@@ -4254,7 +4267,7 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
             parts = [v for v in (s.sigma if random else None, updates.get(name)) if v is not None]
             size = [v for v in (s.sigma, None if init else s.grown) if v is not None]
             relative[(name, flow.axis)] = mono_max(parts) - mono_max(size) if parts and size else None
-    return copies.Symmetry(flows, deviations, relative, invariances(graph)[0])
+    return copies.Symmetry(flows, deviations, relative, invariances(graph).kinds)
 
 
 def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: set[str] | None = None) -> dict:

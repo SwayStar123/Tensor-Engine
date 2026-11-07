@@ -67,7 +67,7 @@ class ProbedEffectivePositions:
 
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, resolve, traced_formulas, traced_modules, traced_shifted
-from .assumptions import LOADED_COMPARISON_SDS, UNREACHED_PARAMETER, Stated, structural_depth, traced_power_law
+from .assumptions import LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
 from .errors import FrontendError
 from .exponents import ONE, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
@@ -77,7 +77,7 @@ from .graph import Count, Dim, Graph, Op, Param, Reduction, Tensor
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
 from .param_geometry import contracted
-from .parameterization import Rule, unreached_stated
+from .parameterization import Rule, Status, unreached_stated
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
@@ -759,7 +759,7 @@ class Traced:
             name = original_parameter_name(stored_name)
             engine = self.engine_name(name)
             graph_param = self.graph.params.get(engine)
-            unreached = engine in rules and UNREACHED_PARAMETER in rules[engine].assumes
+            unreached = engine in rules and rules[engine].status is Status.UNREACHED
             if (graph_param is not None and graph_param.pretrained) or unreached:
                 continue
             kind, value = self.base_init[engine]
@@ -901,9 +901,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     Depth axes get no third build: they are read from the block structure, not from sizes
     (`assumptions.structural_depth`).
 
-    The example's batch x positions are read as the training step's uses per step (``base_uses`` of each linear) and
-    cap gradient ranks wherever a rule rests on a full rank (`calculus.declared_rank`), so trace with the training
-    step's shape: uses below the width read rank one.
+    The example's batch x positions are the training step's uses per step (``base_uses``) and cap gradient ranks
+    wherever a rule rests on a full rank (`calculus.declared_rank`): trace with the training step's shape.
 
     ``scale_bases`` records absolute base values for training axes that tracing cannot infer, such as effective
     ``batch`` and total ``tokens``. Stack-axis bases are recorded as one.
@@ -1268,13 +1267,13 @@ def _load_check_buffers(traced: Traced, model: nn.Module, engine,
 
 def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, float] | None = None,
                        gm: fx.GraphModule | None = None):
-    from .parameterization import Rule
     from .torch_model import GraphModel, Shape
     from . import roles
 
     # Roles are not derived: the check graph is multi-axis and a projection's roles are not its roles.
     rules = {name: Rule(name, "check", ONE, ONE, ONE if param.trainable else None,
-                        ONE if param.trainable else None, role=None, plain_step=True)
+                        ONE if param.trainable else None, role=None, plain_step=True,
+                        status=Status.STEPPED if param.trainable else Status.FROZEN)
              for name, param in traced.graph.params.items()}
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     blocks = {stream: 1 for stream in roles.blocks(traced.graph)}

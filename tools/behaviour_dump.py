@@ -299,7 +299,7 @@ def format_frozen_rules() -> None:
 
 
 def _load_frozen():
-    from tensor_engine.parameterization import Rule
+    from tensor_engine.parameterization import Rule, Status
     from tensor_engine.roles import ParamRole
     raw = json.loads(FROZEN_RULES.read_text(encoding="utf-8"))
     out = {}
@@ -308,7 +308,8 @@ def _load_frozen():
             out[key] = entry["error"]
             continue
         rules = {n: Rule(n, r["shape"], role=ParamRole(tuple(r["role"]["key"]), tuple(r["role"]["gates"])),
-                         plain_step=r["plain_step"], **{f: _mono(r[f]) for f in RULE_FIELDS})
+                         plain_step=r["plain_step"], **{f: _mono(r[f]) for f in RULE_FIELDS},
+                         status=Status.STEPPED if r["lr"] is not None else Status.FROZEN)  # unrecorded; unread
                  for n, r in entry["rules"].items()}
         scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}
         out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()},

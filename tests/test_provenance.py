@@ -5,7 +5,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for, rules
+from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for, rules
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
@@ -163,7 +163,7 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     shifted = graph.bias(scores, "key_shift", dims=(keys,), param_name="key_bias")
     graph.loss(graph.softmax(shifted, "probabilities", mask="none"))
 
-    assert shifted.name not in invariances(graph)[2]
+    assert shifted.name not in invariances(graph).null_uses
     mean = dict(broadcast_parameter_means(graph))[shifted.name]
     assert mean.exponent == Mono()
     assert mean.statistic == "training-time mean loss-gradient contribution over queries at key_shift"
@@ -197,7 +197,7 @@ def _shift_graph(shared: bool):
 
 def test_nonzero_mean_on_a_structurally_zero_use_is_stated():
     graph, shifted = _shift_graph(shared=True)
-    assert shifted.name in invariances(graph)[2]
+    assert shifted.name in invariances(graph).null_uses
     supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(Mono())),))
     derivation = derive_for(graph, ADAM, supplied)
     assert "shift" not in derivation.unstepped
@@ -206,11 +206,23 @@ def test_nonzero_mean_on_a_structurally_zero_use_is_stated():
     assert mean.statistic == f"user-supplied broadcast mean at {shifted.name}"
 
 
+def test_assumptions_naming_what_no_loss_reaches_are_reported_as_dropped():
+    graph = mlp(depth=2, biases=False)
+    unused = graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
+    supplied = Assumptions(update_ranks=(("W_unused", Mono()),), depth_tied=(unused.name,))
+    issues = derive(graph, supplied).issues
+    assert issues == ["parameter W_unused does not affect the loss",
+                      f"assumption depth_tied names {unused.name}, which no loss reaches; dropped",
+                      "assumption update_ranks names W_unused, which no loss reaches; dropped"]
+
+
 def test_mean_on_a_pruned_use_is_accepted_and_states_nothing():
     graph, shifted = _shift_graph(shared=False)
     supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(Mono())),))
     derivation = derive_for(graph, ADAM, supplied)
     assert derivation.unstepped["shift"][0] == LOSS_INVARIANT_PARAMETER
+    assert derivation.issues == [f"assumption broadcast_means names {shifted.name}, which only an unstepped "
+                                 "parameter's dropped op outputs; dropped"]
     assert shifted.name not in derivation.graph.tensors
     assert shifted.name in derivation.source.tensors
     assert not any(shifted.name in item.name for item in derivation.stated)

@@ -14,6 +14,7 @@ import torch.nn.utils.parametrize as parametrize
 
 from tensor_engine import ADAM, MUON, SGD, Graph, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine.assumptions import UNREACHED_PARAMETER, ExactRank
+from tensor_engine.parameterization import Status
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
@@ -2035,7 +2036,8 @@ def test_traced_module_with_an_unused_head_keeps_the_head_out_of_the_optimizer_a
     traced, model, scale = _trace_head(True), _Head(16, True), {"width": 16}
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     dead = {"aux.weight", "norm.weight", "norm.bias"}
-    assert all(UNREACHED_PARAMETER in rules[name].assumes and rules[name].lr is None for name in dead)
+    assert all(rules[name].status is Status.UNREACHED and UNREACHED_PARAMETER in rules[name].assumes
+               and rules[name].lr is None for name in dead)
     before = {name: p.detach().clone() for name, p in model.named_parameters() if name.split(".")[0] in ("aux", "norm")}
     groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99))
     assert {g["name"] for g in groups} == {"fc.weight", "out.weight"}
