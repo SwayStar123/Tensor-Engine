@@ -7,9 +7,10 @@ from typing import Callable
 
 from .. import rules
 from ..assumptions import Coherence, GradientScale
-from ..exponents import Mono, leading
+from ..claims import LINEAR_LOOKUP_ROWS
+from ..exponents import Mono, leading, mono_max
 from ..graph import as_dims, total_size
-from ..param_geometry import is_lookup_input
+from ..param_geometry import LOOKUP_ENCODINGS, is_lookup_input, sequence_uses
 
 
 def _param_part(part: str):
@@ -55,8 +56,17 @@ def _required(value, what):
     return value
 
 
+def read_share(op) -> Mono:
+    """The mean-loss gradient of a lookup use's row read in a step over one use's (`claims.LINEAR_LOOKUP_ROWS`): the
+    share of an example's uses holding its id (`param_geometry.LookupLaw`), at least the one use reading it,
+    max(1 / size, 1 / uses) for a token id (`UNIFORM_IDS`; an envelope where the two grow along different axes) and
+    1 / uses for a position index. The rule model reads it as the op's input (`readShare`)."""
+    uses = sequence_uses(op)
+    share = LOOKUP_ENCODINGS[op.inputs[0].encoding].share(op.inputs[0].size, uses)
+    return mono_max(LINEAR_LOOKUP_ROWS.exponent(share=share, uses=uses))
+
+
 def _read_share(env):
-    from ..primitives.linear import read_share
     return read_share(env.op)
 
 
@@ -149,7 +159,7 @@ VARS: dict[str, Callable] = {
     "rank": lambda env: rules.update_rank(env.op, env.a),
     "share": lambda env: rules.built_share(env.a, env.op),
     "broadcast_mean": lambda env: rules.broadcast_mean(env.a, env.op),
-    # a lookup use's `linear.read_share` (read under `selects` only)
+    # a lookup use's `read_share` (read under `selects` only)
     "read_share": _read_share,
 }
 ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",

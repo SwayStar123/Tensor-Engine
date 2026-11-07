@@ -6,7 +6,7 @@ import pytest
 
 from tensor_engine import Law, Mono, derive_for, parameterize
 from tensor_engine.graph import Graph
-from tensor_engine.primitives.base import per_example
+from tensor_engine.param_geometry import per_example
 from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.geometry import HYPERP
 from tensor_engine.param_geometry import fixed_fan_in, param_geometry

@@ -61,6 +61,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, rules
+from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
                            Coherence, GradientScale, Stated)
@@ -990,18 +991,6 @@ def coupled_examples(op: Op) -> tuple[Stated, ...]:
 def undeclared(kind: str, sums: str):
     """A primitive's accumulations that are not declared yet: refuse rather than report none."""
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
-
-
-def sequence_uses(op: Op) -> Mono:
-    """A use's hard count per example: its ``uses`` (positions x broadcast copies) without a batch factor."""
-    return per_example(op.attrs.get("uses", ONE), op.output.name)
-
-
-def per_example(uses: Mono, where: str) -> Mono:
-    """A hard use count ``uses`` (per step) without its batch factor."""
-    if uses.get("batch") not in (0, 1):
-        raise ValueError(f"{where}: uses {uses} scales with batch^{uses.get('batch')}, not as the batch")
-    return uses - Mono.of(batch=uses.get("batch"))
 
 
 def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE) -> Accumulation:

@@ -161,7 +161,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | PostFilter | 363 | 0% | research | 0 / 9 | - | 88 (0) |
 | Compression | 346 | 100% | rule | 7 / 7 | primitives | 119 (0) |
 | shared: Steps, TrainedRules | 295 | 0% | research | - | - | 0 (0) |
-| Linear | 292 | 82% | rule | 7 / 8 | own_rows, primitives, rules | 156 (0) |
+| Linear | 292 | 82% | rule | 7 / 8 | own_rows, primitives, rulelang, rules | 156 (0) |
 | UpdateNorms | 281 | 100% | rule | 6 / 6 | calculus, update_norms | 107 (0) |
 | PositionPairing | 280 | 0% | research | 0 / 8 | - | 71 (0) |
 | shared: AdamPositions, AdamSde, AdamSdeLimit, AdamSdeVariants, AttentionLimit, AttnBall, Calculus, Capture, DepthRay, MuonBatch, MuonLimit, NetLaw, Pairing, PositionPairing, PostFilter, RuleCheck, ShiftExp, StepConstants, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, UpdateActions, Updates | 279 | 100% | rule | - | - | 0 (0) |

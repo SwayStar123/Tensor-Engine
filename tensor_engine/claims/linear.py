@@ -145,7 +145,7 @@ LINEAR_LOOKUP = Claim(
 
 LINEAR_LOOKUP_ROWS = Claim(
     name="linear_lookup_rows",
-    used_by=("primitives.linear.read_share (a lookup row's mean-loss gradient over one use's: the `read_share` the "
+    used_by=("rulelang.vocabulary.read_share (a lookup row's mean-loss gradient over one use's: the `read_share` the "
              "lookup's `PARAM_ACTIVATION` adds)"),
     statement=("The executed weight VJP (`Ops.linearWeightVjp`) of a lookup read by U uses of one example, use u "
                "with one-hot input e_{id u} and output gradient g_u, under the mean loss (gradient g_u / U at use "

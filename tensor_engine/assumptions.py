@@ -806,7 +806,7 @@ UNIFORM_IDS = Stated(
     "uniform ids",
     "a lookup's ids follow the one-hot encoding's law (`param_geometry.LOOKUP_ENCODINGS`: uniform, two uses share an "
     "id with chance 1 / size), so a typical row's gradient sums batch x uses / size terms (at uses ~ size the largest "
-    "carries a log factor) and its mean-loss gradient is max(1 / size, 1 / uses) of one use's (`linear.read_share`): "
+    "carries a log factor) and its mean-loss gradient is max(1 / size, 1 / uses) of one use's (`vocabulary.read_share`): "
     "its lr, eps and decay rest on it. A skewed law (Zipf) gives its top id more terms and a larger gradient; `breaks` "
     "bounds the safe size from above only for a K that is attained")
 

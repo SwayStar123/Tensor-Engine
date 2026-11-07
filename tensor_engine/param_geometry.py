@@ -50,6 +50,18 @@ LOOKUP_ENCODINGS = {"one_hot": LookupLaw(lambda size, uses: -size, (UNIFORM_IDS,
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
 
+def sequence_uses(op) -> Mono:
+    """A use's hard count per example: its ``uses`` (positions x broadcast copies) without a batch factor."""
+    return per_example(op.attrs.get("uses", ONE), op.output.name)
+
+
+def per_example(uses: Mono, where: str) -> Mono:
+    """A hard use count ``uses`` (per step) without its batch factor."""
+    if uses.get("batch") not in (0, 1):
+        raise ValueError(f"{where}: uses {uses} scales with batch^{uses.get('batch')}, not as the batch")
+    return uses - Mono.of(batch=uses.get("batch"))
+
+
 def is_lookup_input(t) -> bool:
     """Whether tensor ``t`` is a one-hot / position-index graph input: a linear map of it reads one column
     (`claims.LINEAR_LOOKUP`)."""
@@ -306,7 +318,6 @@ class ParamGeometry:
         """Its ids (at most its stored one-hot side) capped by its uses per example. Where the two grow along different
         axes the min is an envelope, which the rules branching on whether a fan grows (`fan_in_grows`, `strictly_below`)
         cannot carry: refused, to be derived ray by ray (`Graph.along`)."""
-        from .primitives.base import per_example
         uses = per_example(self.uses, f"lookup-only parameter {self}")
         rows = self.fan_in.min(uses)
         if not isinstance(rows, Mono):

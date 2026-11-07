@@ -8,11 +8,11 @@ from functools import reduce
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
                            VANISHING_Z_DOT)
-from ..claims import LINEAR_LOOKUP_ROWS
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono, Scale, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from ..param_geometry import LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, member_share, routed_share, use_terms
+from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, member_share, routed_share, sequence_uses,
+                              use_terms)
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..netsor import MatMul, Outside
 from ..rulelang import semantics
@@ -20,7 +20,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (PARAM, POSITION, POSITION_WISE, Accumulation, Dependence, PositionMap, Primitive, Sums,
-                   derived_factor, gradient_formed, passes, rescaled, sequence_uses, stored_std, weight_gradient,
+                   derived_factor, gradient_formed, passes, rescaled, stored_std, weight_gradient,
                    weight_std)
 from .route import support_stated
 
@@ -251,7 +251,7 @@ class Linear(Primitive):
 
     rule_set = rulelang.RuleSet("linear", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
                                 param_activation=PARAM_ACTIVATION)
-    claims = rule_set.claims() + ("LINEAR_LOOKUP_ROWS",)        # `read_share` reads its exponent
+    claims = rule_set.claims()
 
     def capture_law(self, op, laws, scales):
         return laws[0]  # W x carries its input's frame or mean (iid W at init)
@@ -583,15 +583,6 @@ def _product(op, model, x, layer: int, name: str):
 
 def _row_law(op) -> LookupLaw:
     return LOOKUP_ENCODINGS[op.inputs[0].encoding]
-
-
-def read_share(op) -> Scale:
-    """The mean-loss gradient of a lookup use's row read in a step over one use's (`claims.LINEAR_LOOKUP_ROWS`): the
-    share of an example's uses holding its id (`param_geometry.LookupLaw`), at least the one use reading it,
-    max(1 / size, 1 / uses) for a token id (`UNIFORM_IDS`; an envelope where the two grow along different axes) and
-    1 / uses for a position index."""
-    uses = sequence_uses(op)
-    return mono_max(LINEAR_LOOKUP_ROWS.exponent(share=_row_law(op).share(op.inputs[0].size, uses), uses=uses))
 
 
 def _row_gradient(op, d) -> Accumulation:

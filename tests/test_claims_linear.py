@@ -14,7 +14,8 @@ from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_ADJOINT
                                   LINEAR_LOOKUP_ROWS, LINEAR_ZERO_INIT_GROWN, SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph
-from tensor_engine.primitives.linear import read_fans, read_share
+from tensor_engine.primitives.linear import read_fans
+from tensor_engine.rulelang.vocabulary import read_share
 from tensor_engine.model_zoo.models import deep_transformer, lookup_mlp, transformer
 from tests.patching import patch_claim
 from tests.tp_models import attention_graph
