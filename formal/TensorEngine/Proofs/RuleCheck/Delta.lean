@@ -2,8 +2,6 @@
 
    An absent change (`none`: no change in this channel) is a quantity that is 0; `OptScale` reads an optional exponent
    that way. The conclusion is `UpperSum` over the rule's terms (an empty list: no change). -/
-import TensorEngine.Proofs.RuleCheck.DeltaBasic
-import TensorEngine.Proofs.RuleCheck.ForwardBasic
 import TensorEngine.Proofs.RuleCheck.GenRulesDelta
 import TensorEngine.Proofs.RuleCheck.Present
 

@@ -2,7 +2,7 @@
    (`torch_ops.act` and its autograd, in ATen's operation order): `absAct`, the leaky ReLU family `leakyRelu s`
    (slope s), `sqrtAct`, and the backward maps of abs, exp, leaky ReLU and sqrt. Kept apart from
    `Ops/Elementwise.lean` so the claims and checks reading them rebuild only their own importers. -/
-import TensorEngine.Ops.Elementwise
+import TensorEngine.Ops
 
 namespace TensorEngine.Ops
 
