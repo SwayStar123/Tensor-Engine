@@ -2,7 +2,6 @@
    `tensor_engine/claims/depth_ray.py`); each applies a module theorem of `Proofs/DepthRay/`. -/
 import TensorEngine.Generated.DepthRay
 import TensorEngine.Proofs.DepthRay.Exponents
-import TensorEngine.Proofs.NormStreamJoint.Floor
 
 namespace TensorEngine
 
