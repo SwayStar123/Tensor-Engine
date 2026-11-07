@@ -192,7 +192,7 @@ class Layout:
         """``parity`` carried through a regroup (`regroup`'s ``segments``): each key varies along the output dims of the
         segments whose input dims it varies along (a source of ``heads`` along the ``d_model`` a reshape merges them
         into): a derived key as another derived one, a source or a view as a view (`_view`); a key along none of the
-        regrouped dims is unchanged. Only the tensors a regroup carries are mapped (`Tape.linear_map`)."""
+        regrouped dims is unchanged. Only the values a regroup carries are mapped (`Tape.linear_map`)."""
         moved = frozenset().union(*(before for before, _ in segments))
         out = Parity()
         for key, value in Parity.of(parity).items():
@@ -490,18 +490,19 @@ class Tape:
     def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (), segments: tuple = ()) -> Node:
         """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
         into (new axes of copies), which its gradient sums over (`_summed`). ``segments``: a regroup's (`regroup`): it
-        maps its keys' dims forward and its gradient's back (`Layout.regrouped`)."""
+        maps its keys' dims forward (`Layout.regrouped`). Its gradient's keys stay: a dim it merges into can be another
+        index's name too (heads into the residual's d_model), so a key along it may vary along the merged axis or not;
+        unmapped, a sum reads it as not varying, a law of large numbers that the null test checks."""
         shape = tuple(fn(x.zeros(self.dtype)).shape)
         out = self._regrouped(x.value.map(fn), segments)
         for t in out.terms.values():
             for _, parity, _ in t.parts():
                 self.layout.keeps_derived_axes(parity, axes, name)
         node = Node(out, axes, shape, name)
-        inverse = tuple((after, before) for before, after in segments)
 
         def vjp(g: Series):
             back = _linear_vjp(fn, x.zeros(self.dtype))
-            return [self._summed_map(self._regrouped(g, inverse), lambda c: back(c)[0], sums, x.name)]
+            return [self._summed_map(g, lambda c: back(c)[0], sums, x.name)]
         return self.record(node, [x], vjp)
 
     def _regrouped(self, series: Series, segments: tuple) -> Series:

@@ -106,7 +106,7 @@ class _Basis:
         return self.cols.size
 
     def _parity_index(self, parity) -> int:
-        parity = None if parity is None else Parity.of(self.along(parity))
+        parity = None if parity is None else Parity.of(parity)      # `along` only on products (`odd`): views
         for i, p in enumerate(self.parities):
             if p == parity:
                 return i
@@ -116,7 +116,7 @@ class _Basis:
 
     def odd(self, parity: dict) -> torch.Tensor:
         """The columns whose product with a vector of ``parity`` is odd under a source (boolean, one per column)."""
-        parity = Parity.of(self.along(parity))
+        parity = Parity.of(parity)
         table = self._masks.get(parity)
         if table is None:
             table = torch.tensor([p is not None and odd_product(self.along(par_mul(p, parity)), {})

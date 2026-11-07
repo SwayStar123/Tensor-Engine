@@ -398,6 +398,26 @@ def test_a_fold_of_three_views_is_read_as_one_draw_on_its_first_sum():
     assert layout.sum_of(parity, [a])[2]
 
 
+def test_a_gaussian_basis_reads_a_column_and_its_view_as_one_draw():
+    """A basis column odd in a source of a, against a vector odd in that source's view on b (`Layout.regrouped`), over
+    b's coordinates: one draw squared, so their moment is not a parity zero; `along` reads their product, not each
+    side (on the column alone it drops the source, which does not vary along b). An independent source of b is."""
+    import torch
+    from tensor_engine.tp.gaussian import _Basis
+
+    g = Graph()
+    a, b = g.dim("a", width=1), g.dim("b", width=1)
+    layout = Layout(g, {"a": 4, "b": 4}, 2)
+    layout.add_source("S", [a])
+    layout.add_source("T", [b])
+    view = layout.regrouped({"S": -1}, ((frozenset("a"), frozenset("b")),))
+    basis = _Basis(8, torch.float64, zero_odd=True, along=lambda parity: layout.along(parity, [b]))
+    x = torch.randn(8, 1, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    basis.extend(x, {"S": -1}, basis.gram_with(x, {"S": -1}), x.T @ x / 8, 1e-9)
+    assert basis.odd(view).tolist() == [False]
+    assert basis.odd({"T": -1}).tolist() == [True]
+
+
 def test_muon_hidden_updates_are_finite_rank():
     rows = {u.param: u for u in update_structures(mlp(depth=2), MUON)}
     assert not rows["W_h1"].agrees               # configured flat (rank ~ n); TP: rank B*P
