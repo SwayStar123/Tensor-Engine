@@ -14,7 +14,6 @@ from the init law, others (deterministic tables, detected means or dependence) a
 from __future__ import annotations
 
 import hashlib
-import itertools
 from typing import Callable
 
 import numpy as np
@@ -22,7 +21,7 @@ import torch
 
 from .assumptions import Choice, Stated
 
-TILE = 64                   # nested draws: entries per dimension of one seeded block
+TILE = 64                   # nested draws: entries per seeded block, along the last dimension
 ZERO_MEAN_ALPHA = 1e-9      # `base_law`'s per-parameter false-detection rate under i.i.d. zero-mean Gaussian entries
 
 
@@ -68,19 +67,23 @@ def uniform_(p, std: float):
 
 def _tile_rng(seed: int, key: str, tile: tuple[int, ...]):
     """A counter-based generator keyed by the full 128-bit digest of (seed, key, tile)."""
-    digest = hashlib.blake2b(repr((seed, key, tile)).encode(), digest_size=16).digest()
+    digest = hashlib.blake2b(repr((int(seed), key, tile)).encode(), digest_size=16).digest()
     return np.random.Generator(np.random.Philox(key=int.from_bytes(digest, "little")))
 
 
 def _nested(p, draw, seed: int, key: str):
-    """Fill ``p`` with the leading block of an iid float64 master array keyed by (seed, key), cast to its dtype."""
-    out = np.empty(p.shape)
-    for tile in itertools.product(*(range(-(-n // TILE)) for n in p.shape)):
-        block = draw((TILE,) * p.ndim, _tile_rng(seed, key, tile))
-        window = tuple(slice(i * TILE, min((i + 1) * TILE, n)) for i, n in zip(tile, p.shape))
-        out[window] = block[tuple(slice(0, s.stop - s.start) for s in window)]
+    """Fill ``p`` with the leading block of an iid float64 master array keyed by (seed, key), cast to its dtype: entry
+    (i_1..i_k) is position i_k % TILE of the TILE draws keyed by (i_1..i_{k-1}, i_k // TILE)."""
+    last = p.shape[-1] if p.ndim else 1
+    rows = p.numel() // last if last else 0
+    tiles = -(-last // TILE)
+    lead = np.stack(np.unravel_index(np.arange(rows), p.shape[:-1]), axis=1).tolist() if p.ndim > 1 else [[]] * rows
+    out = np.empty((rows, tiles * TILE))
+    for r, index in enumerate(lead):
+        for t in range(tiles):
+            out[r, t * TILE:(t + 1) * TILE] = draw((TILE,), _tile_rng(seed, key, (*index, t)))
     with torch.no_grad():
-        p.copy_(torch.from_numpy(out))
+        p.copy_(torch.from_numpy(out[:, :last].reshape(p.shape)))
     return p
 
 

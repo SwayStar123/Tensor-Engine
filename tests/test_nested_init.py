@@ -1,5 +1,6 @@
 """Nested (coupled-width) init: widths share one seed-and-name-keyed master array of iid draws, so each width's marginal
 law is the independent draw's (`init_law.nested_normal_`, `Traced.init_(nested=...)`, `experiments.release.arms`)."""
+import numpy as np
 import pytest
 import torch
 from scipy.stats import ks_2samp, kstest
@@ -8,6 +9,7 @@ from experiments.release import arms
 from experiments.release.config import RunConfig
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
+from tensor_engine import init_law
 from tensor_engine.init_law import ENTRY_KURTOSIS, TILE, InitLaw, _tile_rng, nested_normal_, nested_uniform_
 from tests.test_init_law import Convolutions
 
@@ -35,7 +37,7 @@ def _random(plan, kind):
     return [name for name, (k, _) in plan.items() if k == kind]
 
 
-@pytest.mark.parametrize("shape", [(), (5,), (TILE + 3,), (2 * TILE, 7), (3, TILE + 1, 2)])
+@pytest.mark.parametrize("shape", [(), (5,), (TILE + 3,), (2 * TILE, 7), (3, TILE + 1, 2), (4, 3, 3, 2)])
 @pytest.mark.parametrize("fill", [nested_normal_, nested_uniform_])
 def test_a_tensor_is_the_leading_block_of_a_larger_one_and_key_and_seed_matter(shape, fill):
     wide = fill(torch.empty(tuple(2 * s + 3 for s in shape)), 1.0, SEED, "w")
@@ -47,6 +49,30 @@ def test_a_tensor_is_the_leading_block_of_a_larger_one_and_key_and_seed_matter(s
     half = fill(torch.empty(shape, dtype=torch.bfloat16), 1.0, SEED, "w")
     assert torch.equal(half, fill(torch.empty(tuple(2 * s + 3 for s in shape), dtype=torch.bfloat16), 1.0, SEED, "w")
                        [tuple(slice(0, s) for s in shape)])
+
+
+def test_a_4d_conv_weight_is_a_leading_block_and_a_draw_costs_its_numel_per_last_dim_tile(monkeypatch):
+    small = nested_normal_(torch.empty(8, 6, 3, 3), 1.0, SEED, "w")
+    assert torch.equal(small, nested_normal_(torch.empty(16, 12, 3, 3), 1.0, SEED, "w")[:8, :6])
+    drawn = []
+
+    class Spy:
+        def __init__(self, rng):
+            self.rng = rng
+
+        def standard_normal(self, shape):
+            drawn.append(int(np.prod(shape)))
+            return self.rng.standard_normal(shape)
+
+    real = init_law._tile_rng
+    monkeypatch.setattr(init_law, "_tile_rng", lambda *args: Spy(real(*args)))
+    nested_normal_(torch.empty(4, 4, 3, 3), 1.0, SEED, "w")
+    assert sum(drawn) <= 4 * 4 * 3 * TILE
+
+
+def test_a_numpy_integer_seed_is_the_python_int_seed():
+    assert torch.equal(nested_normal_(torch.empty(5, 7), 1.0, np.int64(SEED), "w"),
+                       nested_normal_(torch.empty(5, 7), 1.0, SEED, "w"))
 
 
 def test_a_float64_draw_is_not_float32_rounded_and_has_the_normal_law():
