@@ -172,8 +172,8 @@ def check_inputs(model: str, p: h.Protocol, now: dict, out: Path, base, phase_b=
 
 def role_members(model: str, p: h.Protocol) -> dict[str, list[str]]:
     """Role -> engine parameter names, from the traced graph; only the roles the model has, in ROLES order."""
-    traced, _, rules = h.engine(model, p)
-    found = engine_roles(traced, rules)
+    traced = h.engine(model, p)[0]
+    found = engine_roles(traced)
     return {role: [name for name, r in found.items() if r == role] for role in ROLES if role in found.values()}
 
 
