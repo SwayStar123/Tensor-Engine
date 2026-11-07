@@ -698,7 +698,8 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "square the floored normaliser ending each branch divides by (eps_b > 0; the raw branch RMS is not bounded below "
     "at fixed width in general, findings log 2026-11-07); and every pre-normalisation sum has RMS at least 1/K. K is free of depth at "
     "each fixed width, with high probability over a random initialization and uniformly over a bounded range of the "
-    "base learning rate, and grows at most subpolynomially in width")
+    "base learning rate, and grows at most subpolynomially in width (deterministic transport given the realised "
+    "average of the normaliser constant: claim `ngpt_transport_local`; that average is open)")
 
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "init stream/branch orthogonality",

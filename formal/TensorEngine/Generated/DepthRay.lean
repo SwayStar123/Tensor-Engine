@@ -8,6 +8,7 @@ import TensorEngine.Proofs.DepthRay.Lower
 import TensorEngine.Proofs.DepthRay.OneStepJoint
 import TensorEngine.Proofs.DepthRay.Prefix
 import TensorEngine.Proofs.DepthRay.SphereInit
+import TensorEngine.Proofs.NormStreamJoint.Floor
 open MeasureTheory
 
 namespace TensorEngine
@@ -236,6 +237,21 @@ def ngpt_mlp_transport_identity : Prop :=
             - DepthRay.ngptBlock eps epsB factor (step l) (DepthRay.ngptMlp ka kb (Wa l) (Wb l))
               (DepthRay.ngptStream eps epsB factor step (fun l => DepthRay.ngptMlp ka kb (Wa l) (Wb l)) x0 l) i)
           ≤ lam * (2 * (2 * S + A * (dB * aA + aB * dA) / β)) / L
+
+/-- For the executed normalised stream with |factor·step_l| <= A/L, L >= 32A, stream eps in [0, 1/4], eps_B > 0, K_l-Lipschitz branches (a metric bound: no Jacobians, ReLU included) and starts with ms <= 1, ms + eps >= 1 - d0, d0 + 4A/L <= 1/8: the distance of two streams grows from block j to m by at most exp(4(d0 + 4A/L) + (A/L) sum_(j<=k<m) (17 + K_k Λ_k)), Λ_k = min(1/√eps_B, 2/max(r(F x_k), r(F y_k))) the branch normaliser's local constant at the realised states, r = √(ms + eps_B). Free of width and depth given the realised average of K_k Λ_k is O(1): that average (p27 (5.2)) is probabilistic and open here. No lower bound on the raw branch RMS is assumed; the global floor Λ <= 1/√eps_B is a corollary, vacuous at eps_B = 1e-12.
+    Used by: NORMALIZED_STREAM_TRANSPORT at alpha = 1 (p27 Thm 8, deterministic core) on the executed `ngptStream`: step init and lr L^-1, so |factor·step| <= A/L with A growing with the number of Adam steps. -/
+def ngpt_transport_local_identity : Prop :=
+  ∀ (n L : ℕ) (eps epsB factor A d0 : ℝ) (step : ℕ → Fin n → ℝ) (F : ℕ → (Fin n → ℝ) → Fin n → ℝ) (K : ℕ → ℝ)
+      (x0 y0 : Fin n → ℝ),
+    0 ≤ eps → eps ≤ 1 / 4 → 0 < epsB → 0 ≤ A → 32 * A ≤ L → 0 ≤ d0 → d0 + 4 * (A / L) ≤ 1 / 8 →
+    DepthRay.SInv eps d0 x0 → DepthRay.SInv eps d0 y0 → (∀ l < L, ∀ i, |factor * step l i| ≤ A / L) →
+    (∀ l < L, 0 ≤ K l) →
+    (∀ l < L, ∀ x y, Programs.ResNet.nrm (fun i => F l x i - F l y i) ≤ K l * Programs.ResNet.nrm (fun i => x i - y i)) →
+    ∀ j m : ℕ, j ≤ m → m ≤ L →
+      Programs.ResNet.nrm (fun i => DepthRay.ngptStream eps epsB factor step F x0 m i - DepthRay.ngptStream eps epsB factor step F y0 m i)
+        ≤ Real.exp (4 * (d0 + 4 * (A / L)) + A / L * ∑ k ∈ Finset.Ico j m,
+            (17 + K k * NormStreamJoint.branchLam epsB (F k (DepthRay.ngptStream eps epsB factor step F x0 k)) (F k (DepthRay.ngptStream eps epsB factor step F y0 k))))
+          * Programs.ResNet.nrm (fun i => DepthRay.ngptStream eps epsB factor step F x0 j i - DepthRay.ngptStream eps epsB factor step F y0 j i)
 
 /-- On an init event of probability at least 1 - L(2 e^(-n/8) + (81 e^-8)^n) (square blocks m = n), the W_a envelope 8 and BF0 with β = 1/64 hold, so `ngpt_mlp_transport`'s bounds hold for every trained history meeting its remaining deterministic hypotheses; the failure probability tends to 0 when log L = o(n). For general m, n the branch RMS at every init state is below 1/32 with probability at most 2L e^(-min(n, m)/8). Init only; the operator-norm event is proved for square blocks only.
     Used by: the same alpha = 1 normalised-stream rows as `ngpt_mlp_transport` at a Gaussian init (iid N(0,1) blocks, the engine's 1/√n and 1/√m factors): its BF0 branch lower bound and W_a envelope hold with high probability. -/
