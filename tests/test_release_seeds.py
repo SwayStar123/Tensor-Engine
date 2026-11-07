@@ -292,7 +292,7 @@ def test_fails_in_pilot_marks_a_slope_failure_and_a_lack_of_fit():
 
 
 def _pilot(path, rows, **changes):
-    pilot = {"arch": "llama", "kind": "pilot", "seeds": list(coord.PILOT_SEEDS), "widths": [128, 256, 512, 1024],
+    pilot = {"arch": "llama", "kind": "pilot", "seeds": list(coord.pilot_seeds(4)), "widths": [128, 256, 512, 1024],
              "steps": coord.STEPS, "device": "cuda", "gated": {"engine": ["x", "y"]}, "missing": [], "criteria": rows,
              "conformance": None, **changes}
     path.write_text(json.dumps(pilot))
@@ -384,7 +384,7 @@ def test_main_refuses_a_pilot_missing_gated_rows(tmp_path, capsys, monkeypatch, 
     assert "gated rows missing from the pilot" in out and "seed count" not in out
 
 
-PILOT = len(coord.PILOT_SEEDS)
+PILOT = len(coord.pilot_seeds(len(coord.WIDTHS)))
 
 
 def _record(checks, error=None, fits=0):

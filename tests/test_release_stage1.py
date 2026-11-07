@@ -1214,6 +1214,14 @@ def test_coord_refuses_a_count_that_supports_no_gate_at_this_run(tmp_path, chang
     assert not (tmp_path / "coord.json").exists()
 
 
+def test_pilot_seeds_leave_every_hotelling_test_three_denominator_df():
+    """A two-term law has the most lack-of-fit df, p = widths − 2; the pilot runs p + 3 seeds from 101: 6 at the
+    registered 5 widths, 7 at 6."""
+    assert coord.pilot_seeds(len(GATE_WIDTHS)) == range(101, 107) and coord.pilot_seeds(6) == range(101, 108)
+    for widths in range(3, 9):
+        assert len(coord.pilot_seeds(widths)) - (widths - 2) == 3
+
+
 def test_coord_pilot_runs_the_pilot_seeds_and_records_conformance_without_a_verdict(tmp_path):
     seen = []
     checks = [Check("forward", "powered", 0.0, 0.1, 0.002, 3), Check("grad", "noisy", 0.0, 0.0, 0.5, 3),
@@ -1225,9 +1233,9 @@ def test_coord_pilot_runs_the_pilot_seeds_and_records_conformance_without_a_verd
 
     code, result = _run_coord(tmp_path, "128,256", 1, None, ARMS=("engine",), pilot=True,
                               engine_conformance=conformance)
-    assert result["kind"] == "pilot" and result["seeds"] == list(coord.PILOT_SEEDS)
+    assert result["kind"] == "pilot" and result["seeds"] == [101, 102, 103]    # 2 widths: p_max 0, so 3 seeds
     assert result["passed"] is None and result["checks_passed"] is None and code == 0
-    assert [(o["seeds"], o["first_seed"]) for o in seen] == [(len(coord.PILOT_SEEDS), coord.PILOT_SEEDS.start)]
+    assert [(o["seeds"], o["first_seed"]) for o in seen] == [(3, 101)]
     assert result["conformance_failures"] is None and result["conformance_underpowered"] is None
     level = coord.test_level(coord.n_fits(result["criteria"]) + n_tests(checks))
     record = result["conformance"]

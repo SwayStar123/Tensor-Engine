@@ -37,7 +37,7 @@ ERROR_RATE = 0.05
 # (`law_drops`); other widths, or a CPU run: a CPU check, not the gate
 WIDTHS = (128, 256, 512, 1024, 2048)
 STEPS = 10    # PROTOCOL 1a.1
-PILOT_SEEDS = range(101, 104)    # PROTOCOL 1a.1: the pilot's seeds, disjoint from the gate's 1..count
+PILOT_FIRST_SEED = 101    # PROTOCOL 1a.1: the pilot's first seed (`pilot_seeds`)
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side t-test must reach at the seed count its pilot derives
 # PROTOCOL 1a.1: the slowest vanishing the low side must detect at that count, RMS ~ its law times n^-DECAY
 DECAY = 0.3
@@ -47,6 +47,12 @@ ARCHS = ("llama", "deepseek")
 # PROTOCOL 1a.1: arms outside the theory's domain, whose rows resting on violated requirements are reported, not gated
 UNSOUND_REPORTED = ("sp",)
 QUANTITIES = ("forward", "delta")
+
+
+def pilot_seeds(widths):
+    """PROTOCOL 1a.1: the pilot's seeds at ``widths`` widths, p_max + 3 of them, p_max = widths − 2 the most lack-of-fit
+    df a gated law has (two terms), so every row's Hotelling test has at least 3 denominator df (its F's mean finite)."""
+    return range(PILOT_FIRST_SEED, PILOT_FIRST_SEED + widths - 2 + 3)
 
 
 def _config(args, arch, arm, width, seed, widths):
@@ -634,7 +640,7 @@ def main():
     parser.add_argument("--arch", choices=ARCHS, required=True)
     parser.add_argument("--widths", default=",".join(map(str, WIDTHS)))
     seeding = parser.add_mutually_exclusive_group(required=True)
-    seeding.add_argument("--pilot", action="store_true", help="run PILOT_SEEDS: the power rule's input")
+    seeding.add_argument("--pilot", action="store_true", help="run `pilot_seeds`: the power rule's input")
     seeding.add_argument("--count", type=Path, help="the seed count `seeds.py` derived from this run's pilot")
     seeding.add_argument("--seeds", type=int, help="a diagnostic at seeds 1..N: no gate verdict")
     parser.add_argument("--steps", type=int, default=STEPS)
@@ -663,8 +669,9 @@ def main():
         parser.error("the gate runs module_conformance: --skip-conformance is for a CPU check only")
     if kind == "gate" and (count.get("device") is None or not on_gpu(count["device"])):
         parser.error(f"{args.count} was derived from a pilot on {count.get('device')}: a CPU count supports no gate")
-    seeds = PILOT_SEEDS if args.pilot else range(1, (args.seeds if args.seeds is not None else count["seeds"]) + 1)
-    conformance_seeds = (PILOT_SEEDS if args.pilot else range(1, args.seeds + 1) if args.seeds is not None
+    pilot = pilot_seeds(len(widths))
+    seeds = pilot if args.pilot else range(1, (args.seeds if args.seeds is not None else count["seeds"]) + 1)
+    conformance_seeds = (pilot if args.pilot else range(1, args.seeds + 1) if args.seeds is not None
                          else range(1, (count.get("conformance_seeds") or 0) + 1))
     if not args.skip_conformance and len(conformance_seeds) < 2:
         parser.error("module_conformance needs a standard error, so at least two seeds: " + (

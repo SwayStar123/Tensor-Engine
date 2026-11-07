@@ -10,8 +10,8 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from .coord import (DECAY, PILOT_SEEDS, POWER, TOLERANCE, in_null, lack_of_fit_basis, lack_of_fit_threshold, n_fits,
-                    null_distance, on_gpu, test_level)
+from .coord import (DECAY, POWER, TOLERANCE, in_null, lack_of_fit_basis, lack_of_fit_threshold, n_fits,
+                    null_distance, on_gpu, pilot_seeds, test_level)
 
 DRAWS = 4000    # `decay_power`'s Monte Carlo draws: se ≤ 0.0035 at POWER
 CAP = 1 << 24    # `seed_count`'s search cap (a guard against a search running away): a larger count is none
@@ -188,8 +188,9 @@ def main():
     args = parser.parse_args()
     pilot = json.loads(args.pilot.read_text())
     record = None
-    if not (pilot.get("kind") == "pilot" and pilot["seeds"] == list(PILOT_SEEDS)):
-        found, effects = None, [f"not a pilot run (coord.py --pilot, seeds {list(PILOT_SEEDS)}): {pilot.get('kind')}, "
+    expected = list(pilot_seeds(len(pilot["widths"])))
+    if not (pilot.get("kind") == "pilot" and pilot["seeds"] == expected):
+        found, effects = None, [f"not a pilot run (coord.py --pilot, seeds {expected}): {pilot.get('kind')}, "
                                 f"seeds {pilot['seeds']}"]
     elif pilot["missing"] or not all(pilot["gated"].values()):
         found, effects = None, [f"gated rows missing from the pilot: {pilot['missing']}; gated {pilot['gated']}"]
