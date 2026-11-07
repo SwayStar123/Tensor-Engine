@@ -382,30 +382,50 @@ def test_an_op_keeping_its_input_s_dims_links_none_of_them(op):
     assert layout.sum_of(par_mul(carried, {"U": -1}), [d])[1:] == layout.sum_of({}, [d])[1:]   # one draw: U U is even
 
 
-def test_a_merge_read_by_a_matrix_of_its_dim_on_both_sides_links_instead_of_mapping():
-    """A merge of (heads, head_dim) conflates when a matrix reading it has the merged dim on its other side too (attnres:
-    W_o of d_model x d_model): its keys cannot be mapped (`Layout.segments` is empty) and its dims are linked
-    graph-wide. Into a dim its reader maps elsewhere it maps keys and links nothing, through an op without a matrix in
-    between too."""
+def test_a_matrix_with_one_name_on_both_sides_splits_its_index_spaces():
+    """attnres merges heads into d_model and W_o (d_model x d_model) reads it: W_o's input side is another index space
+    than the residual's, so `spaces.split` gives it its own dim (W_o's sides then differ), the merge maps a source of
+    heads onto that space only, and a residual source (unembed) is unchanged by the merge's gradient map. A graph with
+    one space per name is returned as is."""
     from tensor_engine.primitives.depth_read import attnres_graph
-    from tensor_engine.tp.tape import conflates
+    from tensor_engine.tp.spaces import SPACE, split
 
-    shared = attnres_graph(layers=1)
-    (merge,) = [op for op in shared.ops if op.output.name == "merge0"]
+    graph = attnres_graph(layers=1)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
-    layout = Layout(shared, base, 2)
-    assert conflates(shared, merge) and layout.segments(merge) == ()
-    assert layout.linked["heads"] == layout.linked["d_model"] == frozenset({"heads", "d_model"})
+    split_graph, split_base = split(graph, base)
+    merged = f"d_model{SPACE}2"
+    w_o = split_graph.params["W_o0"]
+    assert [d.name for d in w_o.out_dims + w_o.in_dims] == ["d_model", merged] and split_base[merged] == 16
+    assert [d.name for d in split_graph.tensors["merge0"].dims] == [merged]
+    layout = Layout(split_graph, split_base, 2)
+    layout.add_source("V", [split_graph.dims["heads"]])
+    layout.add_source("U", [split_graph.dims["d_model"]])
+    segments = regroup(split_graph.tensors["merge0"].producer, split_base)
+    assert layout.dims(next(iter(layout.regrouped({"V": -1}, segments)))) == {merged}
+    inverse = tuple((after, before) for before, after in segments)
+    assert layout.regrouped({"U": -1}, inverse) == {"U": -1}
+    plain = mlp(depth=1)
+    assert split(plain, {n: 8 for n in plain.dims})[0] is plain
 
-    g = Graph()
-    heads, head_dim, d, merged = g.dim("heads", width=1), g.dim("head_dim"), g.dim("d", width=1), g.dim("m", width=1)
-    o = g.linear(g.input("x", d), (heads, head_dim), "W_v")
-    read = g.scale(g.reshape(o, (merged,), "merge"), Mono.of(), "scaled")
-    g.loss(g.linear(read, d, "W_o"))
-    fresh = Layout(g, {"heads": 2, "head_dim": 8, "d": 16, "m": 16}, 2)
-    op = g.tensors["merge"].producer
-    assert not conflates(g, op) and fresh.segments(op) == ((frozenset({"heads"}), frozenset({"m"})),)
-    assert fresh.linked["heads"] == frozenset({"heads"})
+    g = Graph()             # a traced square weight records its stored shape: its axes are the weight's two sides
+    b = g.dim("b", width=1)
+    h = g.linear(g.linear(g.input("x", g.dim("in")), b, "W_in"), b, "W")
+    h.producer.attrs["parameter_shape"] = (b, b)
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    split_graph, _ = split(g, {"in": 4, "b": 8, "out": 4})
+    w = split_graph.params["W"]
+    assert {d.name for d in w.shape} == {"b", f"b{SPACE}2"}
+    assert sorted(d.name for d in split_graph.tensors["W"].producer.attrs["parameter_shape"]) == sorted(
+        d.name for d in w.shape)
+
+    g = Graph()             # a transposed use reads the out side: W^T maps W's output space back to its input space
+    b = g.dim("b", width=1)
+    h = g.linear(g.input("x", g.dim("in")), b, "W_in")
+    back = g.linear(g.linear(h, b, "W"), b, "W_t", shared="W", parameter_transpose=True)
+    g.loss(g.linear(back, g.dim("out"), "W_out"))
+    split_graph, _ = split(g, {"in": 4, "b": 8, "out": 4})
+    names = {t: split_graph.tensors[t].dims[0].name for t in ("W_in", "W", "W_t")}
+    assert names["W_in"] == names["W_t"] != names["W"]
 
 
 def test_a_fold_of_three_views_is_read_as_one_draw_on_its_first_sum():

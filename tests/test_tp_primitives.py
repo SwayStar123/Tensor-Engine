@@ -900,12 +900,12 @@ def test_feature_reduce_over_a_copied_growing_dim_is_lln_there_and_clt_along_its
         assert_matches(cmp, ratio, names=["reduced"], at_least=1)
 
 
-@pytest.mark.parametrize("branch", [None, "regroup", "regroup and a weight onto b"])
+@pytest.mark.parametrize("branch", [None, "regroup", "regroup and a weight onto b", "regroup read by a square matrix"])
 def test_a_sum_over_copies_stays_lln_beside_an_unrelated_regroup_of_its_dims(branch):
     """A sum over b of a centred source of a copied along b is n times it (LLN), also when another branch reshapes an
     a-tensor into b: that regroup maps only the tensors it carries (`Layout.regrouped`), not every source of a, also
-    beside a weight onto b (b is no other side of the matrix reading the reshape, `tape.conflates`). The limit matches
-    finite width, and the engine's order."""
+    beside a weight onto b, and when a square b x b matrix reads it (its output side is another index space,
+    `spaces.split`). The limit matches finite width, and the engine's order."""
     from experiments.tp_engine_check import base_lr
     from tensor_engine import limit_reference
 
@@ -915,7 +915,9 @@ def test_a_sum_over_copies_stays_lln_beside_an_unrelated_regroup_of_its_dims(bra
     copied = g.expand(g.linear(x, a, "W_in"), (a, b), "copied")
     logits = g.linear(g.feature_reduce(copied, (b,), (a, one), "reduced", "sum", (3,), True), out, "W_out")
     if branch:
-        logits = g.add(logits, g.linear(g.reshape(g.linear(x, a, "W_r"), (b,), "r"), out, "W_rout"), "logits")
+        r = g.reshape(g.linear(x, a, "W_r"), (b,), "r")
+        r = g.linear(r, b, "W_bb") if branch == "regroup read by a square matrix" else r
+        logits = g.add(logits, g.linear(r, out, "W_rout"), "logits")
     if branch == "regroup and a weight onto b":
         logits = g.add(logits, g.linear(g.linear(x, b, "W_b"), out, "W_bout"), "both")
     g.loss(logits)
