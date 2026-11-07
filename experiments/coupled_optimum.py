@@ -17,7 +17,8 @@ from pathlib import Path
 
 import numpy as np
 
-from experiments import verdicts
+from experiments import coupled_widths, verdicts
+from experiments import coupling_stats as cs
 from experiments.release import analyze, sweep
 
 ROOT = Path(__file__).parents[1] / "results" / "coupled_optimum"
@@ -26,6 +27,10 @@ WIDTHS = (32, 64, 128)
 # PROTOCOL's half-octave step; pilot (1 seed, 1-octave grid) vertices at widths 32/64/128 were -3.4/-3.8/-4.2, so
 # -5.25..-2.25 keeps every width's seeds off the edge by at least two points
 GRID = tuple(-3.75 + 0.5 * i for i in range(-3, 4))
+DOUBLINGS = 2    # PROTOCOL Llama D: widths 32..128
+TAU = verdicts.drift_tolerance(DOUBLINGS)
+CALIBRATION_LEVEL = 0.05
+REPS = 4000
 DEPTH, VOCAB, SEQ, BATCH, STEPS = 2, 256, 32, 16, 200
 HEAD_DIM = 8    # width 32 then has the 4 heads GQA kv_heads = heads // 4 needs to scale
 SUCCESSORS = 16    # a state non-zero transitions: the source entropy is below log 16 nats
@@ -152,30 +157,71 @@ def estimates(record, design):
     }
 
 
-def analyse(record):
-    """Print per design the per-width vertex variance, cross-width vertex correlation, slope variance and reductions."""
-    widths, slope_var = record["widths"], {}
-    for design, data in record["designs"].items():
-        both = [[x["vertex"] for x in row] for row in data["vertices"]]
-        complete = [s for s in range(record["seeds"]) if all(row[s] is not None for row in both)]
-        if len(complete) < 2:
-            print(f"[{design}] fewer than 2 seeds with all vertices interior; nothing to compare")
+def design_statistics(record, design):
+    """One design's vertex statistics over the seeds with every vertex interior (``excluded``: the others, never
+    dropped silently): per-width variance, cross-width correlation, the per-seed slope (`verdicts.weighted_line` at the
+    seed-mean offsets, so the weights are fixed and the t is exact, as `cs.drift_tost`) and its TOST at τ."""
+    data, axis = record["designs"][design], [math.log2(w) for w in record["widths"]]
+    cells = np.array([[x["edge"] for x in row] for row in data["vertices"]]).T    # seeds x widths
+    interior = ~cells.any(axis=1)
+    if interior.sum() < 3:
+        return {"seeds": int(interior.sum()), "excluded": int((~interior).sum()),
+                "reason": "fewer than 3 seeds with every vertex interior"}
+    vertices, offsets = ([[row[s][key] for row in data["vertices"]] for s in np.flatnonzero(interior)]
+                         for key in ("vertex", "offset"))
+    vertices, offsets = np.array(vertices), np.array(offsets).mean(axis=0)
+    sigma, corr = cs.covariance(vertices)
+    tost = cs.drift_tost(axis, vertices, offsets, TAU)
+    return {"seeds": len(vertices), "excluded": int((~interior).sum()), "axis": axis, "offsets": offsets, "sigma": sigma,
+            "variance": np.diag(sigma), "correlation": corr, "mean_correlation": coupled_widths.mean_correlation(corr),
+            "slope_variance": tost["spread"] ** 2, "tost": tost,
+            "count": coupled_widths.counted(cs.drift_count, "", TAU, tost["spread"], verdicts.LEVEL)}
+
+
+def analyse(record, reps=REPS, seed=0):
+    """{design: `design_statistics`, "reduction": slope-variance factors, "calibration": ...} of a record. The
+    calibration is `cs.drift_rates` (naive `verdicts.drift_bounds` vs the per-seed TOST) on the coupled design's
+    measured vertex covariance at slope ±TAU, level CALIBRATION_LEVEL, at its seed count."""
+    out = {design: design_statistics(record, design) for design in record["designs"]}
+    ok = {d: s["slope_variance"] for d, s in out.items() if "sigma" in s}
+    out["reduction"] = coupled_widths.reductions(ok)
+    out["calibration"] = None
+    if "coupled" in ok:
+        c, rng = out["coupled"], np.random.default_rng(seed)
+        out["calibration"] = {sign * TAU: cs.drift_rates(c["sigma"], c["axis"], c["offsets"], sign * TAU, TAU, c["seeds"],
+                                                         CALIBRATION_LEVEL, reps, rng) for sign in (1, -1)}
+    return out
+
+
+def render(result):
+    """The markdown table of `analyse`'s data (a row per design) with the slope-variance factors and calibration."""
+    rows = []
+    for design, s in result.items():
+        if design in ("reduction", "calibration"):
             continue
-        v = np.array([[row[s] for s in complete] for row in both])
-        edges = [sum(x["edge"] for x in row) for row in data["vertices"]]
-        slopes = [x for x in data["slopes"] if x is not None]
-        slope_var[design] = np.var(slopes, ddof=1) if len(slopes) > 1 else math.nan
-        print(f"[{design}] seeds with all vertices interior: {len(complete)}/{record['seeds']}; edge seeds per width {edges}")
-        print("  vertex variance per width", dict(zip(widths, np.round(np.var(v, axis=1, ddof=1), 5))))
-        print("  vertex correlation across widths\n", np.round(np.corrcoef(v), 3))
-        print(f"  slope variance {slope_var[design]:.3e} over {len(slopes)} seeds; mean-curve drift bounds {data['drift_bounds']}")
-    for numerator, denominator in (("independent", "coupled"), ("registered", "coupled")):
-        if numerator in slope_var and denominator in slope_var:
-            print(f"slope variance {numerator}/{denominator} = {slope_var[numerator] / slope_var[denominator]:.2f}")
+        if "sigma" not in s:
+            rows.append([design, s["seeds"], s["excluded"], s["reason"], *["-"] * 5])
+            continue
+        factor = " / ".join(f"{k} {v:.2f}" for k, v in result["reduction"].items()) if design == "coupled" else "-"
+        low, high = s["tost"]["bounds"]
+        rows.append([design, s["seeds"], s["excluded"], f"{s['mean_correlation']:.2f}", f"{s['slope_variance']:.3g}",
+                     factor, f"[{low:.3f}, {high:.3f}]", s["tost"]["fixed"], s["count"]["n"] or s["count"]["reason"]])
+    lines = [f"Drift tolerance tau = {TAU:g} (PROTOCOL Llama D = {DOUBLINGS} doublings); seeds with an edge vertex are "
+             "excluded from every per-seed statistic.", "",
+             coupled_widths.table(["design", "seeds used", "edge seeds excluded", "mean corr", "slope var",
+                                   "reduction", "slope 90% bounds", "fixed", "drift n"], rows)]
+    if result["calibration"]:
+        lines += ["", f"Calibration (coupled covariance, level {CALIBRATION_LEVEL}): rate of declaring fixed at slope "
+                  "+-tau (should not exceed the level)"]
+        for slope, rates in result["calibration"].items():
+            lines.append(f"- slope {slope:+g}: " + ", ".join(f"{k} {r:.3f}+-{se:.3f}" for k, (r, se) in rates.items()))
+    return "\n".join(lines)
 
 
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--analyse", help="print the tables of this record JSON; nothing is measured")
+    p.add_argument("--reps", type=int, default=REPS, help="calibration draws")
     p.add_argument("--seeds", type=int, default=32)
     p.add_argument("--out", default=str(ROOT / "llama.json"))
     p.add_argument("--designs", nargs="+", choices=DESIGNS, default=list(DESIGNS))
@@ -183,7 +229,9 @@ def main():
     p.add_argument("--grid", type=float, nargs="+", default=list(GRID))
     p.add_argument("--widths", type=int, nargs="+", default=list(WIDTHS))
     args = p.parse_args()
-    analyse(measure(args.designs, args.seeds, args.grid, args.widths, args.workers, args.out))
+    record = (json.loads(Path(args.analyse).read_text()) if args.analyse
+              else measure(args.designs, args.seeds, args.grid, args.widths, args.workers, args.out))
+    print(render(analyse(record, args.reps)))
 
 
 if __name__ == "__main__":
