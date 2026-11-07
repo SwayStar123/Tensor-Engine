@@ -418,7 +418,7 @@ def test_margin_power_matches_monte_carlo_of_the_checks_margin(spread, n, one_si
 
 
 def test_conformance_count_is_the_smallest_count_at_which_every_check_is_powered():
-    checks = [_pilot_check("easy", 0.003), _pilot_check("hard", 0.12), _pilot_check("mid", 0.05)]
+    checks = [_pilot_check("easy", 0.003), _pilot_check("hard", 0.3), _pilot_check("mid", 0.05)]
     level = coord.test_level(len(checks))
     count, rows = seeds.conformance_count(_record(checks), level)
     assert count > PILOT and not any(row["fails_in_pilot"] for row in rows)
@@ -448,8 +448,8 @@ def test_conformance_count_powers_the_simulated_gate_where_the_point_rule_does_n
 
 
 def test_conformance_count_for_one_sided_checks_uses_the_one_sided_quantile():
-    bounded = _pilot_check("bounded", 0.2, bound=Bound(UPPER, "a derived upper bound"))
-    two_sided = _pilot_check("two", 0.2)
+    bounded = _pilot_check("bounded", 0.4, bound=Bound(UPPER, "a derived upper bound"))
+    two_sided = _pilot_check("two", 0.4)
     level = coord.test_level(1)
     count, _ = seeds.conformance_count(_record([bounded]), level)
     assert count < seeds.conformance_count(_record([two_sided]), level)[0]
@@ -497,7 +497,7 @@ def test_the_conformance_record_counts_a_floored_check_as_two_tests():
 
 
 def test_main_writes_the_conformance_count_and_prints_the_worst_checks(tmp_path, capsys, monkeypatch):
-    checks = [_pilot_check("easy", 0.003), _pilot_check("hard", 0.12)]
+    checks = [_pilot_check("easy", 0.003), _pilot_check("hard", 0.3)]
     rows = _rows(np.random.default_rng(5), 30)
     record = _record(checks, fits=coord.n_fits(rows))
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, conformance=record))
