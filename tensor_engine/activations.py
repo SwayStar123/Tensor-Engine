@@ -30,19 +30,14 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   E[phi(z)^2] for z ~ N(0, 1), so its unit-scaling constant is exact (`constants.act_rms`; else quadrature).
 * ``lipschitz`` / ``magnitude``: sup |phi'| (rounded up) and (a, b, cap) with |phi(x)| <= min(a + b |x|, cap) (cap None:
   none), what the Lipschitz certificate's rule reads (`lipschitz`; checked on a grid by `tests/test_lipschitz.py`).
-* ``on_range``: for an activation Lipschitz and bounded only on a bounded input range (exp), the map from a bound M on
-  the input's entries to a bound on both |phi| and |phi'| over |x| <= M (a `lipschitz.Bound`, growing at most
-  exponentially in M), in place of ``lipschitz`` / ``magnitude``; the derivation then states
-  `assumptions.bounded_input_range` where the graph bounds the input's entries, `assumptions.subgaussian_input` where
-  it derives them sub-Gaussian at init (`primitives.base.entry_tail`), and refuses any other input. Those premises
-  cite its own claims (`range_claims`).
-* ``floored``: for an activation Lipschitz and bounded below only on an input floored at a positive constant m
-  (sqrt: 1 / (2 sqrt m), sqrt m), in place of ``lipschitz`` / ``magnitude``; the derivation states
-  `assumptions.positive_input_floor` where the graph floors its input (`primitives.base.entry_floor`) and refuses any
-  other input.
-* ``positive_floor``: "always" when phi is at least a positive constant at every input (the decay gate, e^-5), or
-  "bounded_input" when it is on a bounded input (sigmoid(-M), e^-M), which the floor `primitives.base.entry_floor`
-  reads only where a capped activation bounds the input at every step (`primitives.act._capped`).
+* ``on_range``: for an activation Lipschitz and bounded only on a bounded input range (exp), the map from a bound M
+  on the input's entries to a bound on |phi| and |phi'| there (a `lipschitz.Bound`), in place of ``lipschitz`` /
+  ``magnitude``; the derivation states `assumptions.bounded_input_range` or `assumptions.subgaussian_input` and
+  refuses any other input (`primitives.base.entry_tail`; claims in ``range_claims``).
+* ``floored``: for an activation Lipschitz and bounded below only on inputs at least a positive m (sqrt), in place of
+  ``lipschitz`` / ``magnitude``; the derivation states `assumptions.positive_input_floor` or refuses.
+* ``positive_floor``: "always" when phi is at least a positive constant (the decay gate), or "bounded_input" when
+  only on a bounded input (sigmoid(-M)), read where a capped activation bounds it at every step (`primitives.act._capped`).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which cover the first
   activations (relu, tanh, sigmoid, silu, gelu); an activation they do not mention names its own.
@@ -342,6 +337,8 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
     """(registry name, parameter values) of ``fn`` called with these option values: an endpoint of its family is the
     activation it equals; a value outside the family's range is refused (no claim covers it)."""
     parameter = ACTIVATIONS[fn].parameter
+    if set(options) - ({parameter.option} if parameter else set()):
+        raise ValueError(f"{fn}: options {options} are not its parameter")
     if parameter is None or parameter.option not in options:
         return fn, {}
     value = float(options[parameter.option])

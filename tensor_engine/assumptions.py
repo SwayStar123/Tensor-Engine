@@ -506,15 +506,15 @@ def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     forward, Lipschitz and backward claims (`Activation.range_claims`)."""
     return Stated(
         f"bounded input range at {op}",
-        f"{op} is {fn}, an activation Lipschitz and bounded only on a bounded input range (`Activation.on_range`). Its "
-        "input's producers bound every entry (`primitives.base.entry_tail`: e.g. a capped activation upstream, a "
-        "recorded fixed table, a one-hot input), so |x| <= M almost surely with M = O(1) along every scaling axis. M is "
-        "the input's max-norm bound in the Lipschitz certificate (`lipschitz.certify`, its `ranges`, at a shape): a "
-        "constant where caps bound the input (1 after a tanh), else in the weights' and data's magnitudes; the "
-        "derivation does not read its value. There |phi| and |phi'| are at most on_range(M) = O(1) (exp: e^M, and at "
-        "least e^-M), "
-        f"so its output, change and gradient are as its claims state on that range ({', '.join(claims)}), and its "
-        "Lipschitz certificate is on_range(M) at the input's max-norm bound.",
+        f"{op} is {fn}, Lipschitz and bounded only on a bounded input range (`Activation.on_range`). Its input's "
+        "producers bound every entry (`primitives.base.entry_tail`: a capped activation, a recorded fixed table, a "
+        "one-hot input): |x| <= M almost surely, M = O(1) along every scaling axis at init and taken to persist "
+        "through training, which the change and gradient claims read at every step. Only caps hold it at every step; a "
+        "range from a trained producer (a zero-init bias, a gain) is derived at init only. M is the input's max-norm "
+        "bound in the Lipschitz certificate (`lipschitz.certify`, `ranges`; 1 after a tanh), not read by the "
+        "derivation. The claims are over the reals: executed float exp overflows (float32 past x ~ 88.7), so M must "
+        "stay below that. There |phi| and |phi'| are at most on_range(M) = O(1) (exp: e^M, at least e^-M), so output, "
+        f"change and gradient are as the claims state ({', '.join(claims)}), the Lipschitz certificate on_range(M).",
         consequence=claims)
 
 
@@ -538,14 +538,13 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     expectation; ``claims`` as `bounded_input_range`'s."""
     return Stated(
         f"sub-Gaussian input at {op}",
-        f"{op} is {fn}, Lipschitz and bounded only on a bounded input range (`Activation.on_range`). Its input is not "
-        "bounded by the graph but derived sub-Gaussian of O(1) variance proxy at init (`primitives.base.entry_tail`: "
-        "each producer's rule, by induction given its inputs, e.g. a linear map of a bounded input or of a sub-Gaussian "
-        "one over a growing fan-in). The proved range claims "
-        f"({', '.join(claims)}) do not apply; the rules are read in expectation under that law (exp: E e^(2x) <= "
-        "e^(2v), v = Theta(1)): output exponent 0, change the input's, gradient the output gradient's (not proved). "
-        "Typical values reach the expectation only past a width crossover that v sets (exp: N ~ e^(2v); "
-        "docs/findings_log.md, 2026-11-06), which is not derived.")
+        f"{op} is {fn}, Lipschitz and bounded only on a bounded input range (`Activation.on_range`). Its input is "
+        "derived sub-Gaussian of O(1) variance proxy at init, not bounded (`primitives.base.entry_tail`: each "
+        "producer's rule by induction, e.g. a linear map of a bounded input or of a sub-Gaussian one over a growing "
+        f"fan-in). The proved range claims ({', '.join(claims)}) do not apply; the rules are read in expectation (exp: "
+        "E e^(2x) <= e^(2v), v = Theta(1)): output exponent 0, change the input's, gradient the output gradient's (not "
+        "proved). Typical values reach the expectation only past a width crossover set by v (exp: N ~ e^(2v); "
+        "docs/findings_log.md, 2026-11-06), not derived.")
 
 
 def bounded_data(name: str) -> Stated:

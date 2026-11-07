@@ -11,8 +11,8 @@ from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
 from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
-from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums,
-                   derived_factor, passes, rescaled, scaled_tail)
+from .base import (BOUNDED, NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
+                   Sums, derived_factor, passes, rescaled, scaled_tail)
 
 
 ALIGNED_CHANGES = Stated(
@@ -113,9 +113,12 @@ class FeatureReduce(Primitive):
         # over a fixed count ||sum_j x_j||_psi2 <= sum_j ||x_j||_psi2 (kept up to the multiplier); over a growing one,
         # given their producer's inputs, the entries' centred parts sum to a sub-Gaussian of proxy the sum of theirs and
         # their conditional means add coherently into a sub-Gaussian function of those inputs (the induction of
-        # `assumptions.subgaussian_input`): the sum's proxy scales with its mean square
+        # `assumptions.subgaussian_input`): the sum's proxy scales with its mean square. A mean (factor <= 1/count) of
+        # bounded entries stays bounded
         if not provenance.count_grows(total_size(op.attrs["over"])):
             return scaled_tail(op, tails[0])
+        if tails[0] == BOUNDED and op.has_factor and op.factor.le(-total_size(op.attrs["over"])):
+            return BOUNDED
         return SUBGAUSSIAN if tails[0] == SUBGAUSSIAN else None
 
     def sum_rule(self, op, d):

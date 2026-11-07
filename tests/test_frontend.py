@@ -5010,6 +5010,33 @@ def test_linear_entry_tails():
     assert bounded_data("u") not in derive(g).stated
 
 
+def test_a_mean_of_bounded_entries_over_a_growing_count_is_bounded_but_not_a_sum():
+    """A mean (multiplier <= 1/count) of bounded entries is bounded, so exp of it states the bounded range; their sum
+    over the growing count is not (it is not even sub-Gaussian: the entries need not be independent)."""
+    g = Graph()
+    n, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
+    h = g.act(g.linear(g.input("x", g.dim("in")), n, "W"), "tanh", name="t")
+    mean = g.feature_reduce(h, n, one, "mean_h", "mean", (-1,), True)
+    total = g.feature_reduce(h, n, one, "sum_h", "sum", (-1,), True)
+    assert (entry_tail(mean), entry_tail(total)) == (BOUNDED, None)
+    g.loss(g.linear(g.act(mean, "exp", name="e"), g.dim("out"), "W_out"))
+    assert bounded_input_range("e", "exp", EXP_CLAIMS) in derive(g).stated
+
+
+@pytest.mark.parametrize(("zero_init", "law", "tail"), (
+    (False, None, SUBGAUSSIAN), (False, "normal", SUBGAUSSIAN), (False, "const", None), (False, "rescaled", None),
+    (True, "const", SUBGAUSSIAN)))
+def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_init, law, tail):
+    """A constant nonzero or kept init over a growing fan-in of a nonzero-mean bounded input grows like sqrt(n); a
+    zero init gives zero, within any tail."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    g.init_laws["W"] = law
+    if law is None:
+        del g.init_laws["W"]
+    assert entry_tail(g.linear(g.input("x", g.dim("in")), n, "W", zero_init=zero_init)) == tail
+
+
 @pytest.mark.parametrize(("fn", "reason"), (
     (torch.sqrt, "sqrt is Lipschitz only on inputs at least a positive constant .* no positive floor for its input"),
     (lambda x: (x * x).sqrt(), "no positive floor"), (lambda x: torch.sqrt(torch.sigmoid(x)), "no positive floor"),

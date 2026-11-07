@@ -394,7 +394,7 @@ class _ExpMap(_ScalarMap):
 
 
 def test_exp_of_a_capped_feature_map_needs_no_data_premise():
-    """sin and cos cap the feature map's entries at 1 (`frontend._capped`): exp of a linear map of it reads a
+    """sin and cos cap the feature map's entries at 1 (`frontend._capped_node`): exp of a linear map of it reads a
     sub-Gaussian input at init, resting on no data premise (the map is the frontend's, not data)."""
     d = derive(_scalar_trace(_sin_cos, _ExpMap).graph)
     premises = {s for s in d.stated if s.name.startswith(("bounded input range", "sub-Gaussian input", "bounded data"))}

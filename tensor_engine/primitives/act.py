@@ -5,7 +5,7 @@ import functools
 from fractions import Fraction
 
 from .. import claims, provenance, rulelang, rules
-from ..activations import ACTIVATIONS, key
+from ..activations import ACTIVATIONS, key, member
 from ..assumptions import Stated, bounded_data, bounded_input_range, positive_input_floor, subgaussian_input
 from ..capture import Law
 from ..errors import DerivationError
@@ -157,7 +157,7 @@ class Act(Primitive):
         parameter (leaky_relu's ``negative_slope``), in its range (`activations.member`)."""
         if fn not in ACTIVATIONS:
             raise ValueError(f"unsupported activation {fn!r}")
-        ACTIVATIONS[key(fn, params)]       # a parameter outside its family's range is refused
+        fn, params = member(fn, params)     # an endpoint is the activation it equals, outside the range is refused
         name = name or f"{fn}({x.name})"
         if _ranged(fn) and _range_premises(name, fn, x) is None:
             raise ValueError(_unranged(name, fn, x))

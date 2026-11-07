@@ -449,10 +449,8 @@ class _Written(TorchDispatchMode):
 
 
 class _Recorder(fx.Interpreter):
-    """Runs a traced module and keeps every node's output, notes in each node's ``meta["writes"]`` the storages of
-    earlier nodes' values it writes in place (`fx_ops.overwritten`; a ``max_norm`` lookup's renormalisation of its
-    table is modelled, so not one), and keeps (until `restore`) each table an embedding lookup with ``max_norm``
-    renormalises in place as it was before the run."""
+    """Runs a module keeping every node's output, its in-place writes (``meta["writes"]``, `fx_ops.overwritten`) and
+    the tables a ``max_norm`` lookup renormalises (restored by `restore`)."""
 
     def __init__(self, gm):
         super().__init__(gm)
@@ -501,42 +499,43 @@ class _Recorder(fx.Interpreter):
 
 IN_PLACE_REMEDY = ("the traced graph's edges carry no in-place write (e.g. m[6:] = 1 on a position-sized table would "
                    "act only past the traced extent), so write it out of place (torch.where, masked_fill, cat)")
-CAP_KEEPING = {"cat", "stack", "neg", "flatten", "squeeze", "transpose", "permute", *TABLE_VIEWS, *IDENTITY_METHODS}
+CAP_KEEPING = {"cat", "neg", "flatten", "squeeze", "transpose", "permute", *TABLE_VIEWS, *IDENTITY_METHODS}
 
 
-def _capped(node, modules: dict) -> bool:
-    """Whether every entry of fx ``node``'s value lies in a fixed range at every size, from its last ops: an activation
-    with a cap (`Activation.magnitude`; a shifted one's), or a view, cast, sign flip or join of such values."""
+def _view_of(node, leaf) -> bool:
+    """Whether fx ``node`` is a ``leaf`` node or a view, cast, sign flip or join of such nodes."""
     if not isinstance(node, fx.Node):
         return False
-    if node.op == "call_module":
-        names = ACTIVATION_MODULES.get(type(modules[node.target]), {}).values()
-    elif node.op == "call_function":
-        shifted = SHIFTED_FUNCTIONS.get(node.target)
-        names = [shifted.activation] if shifted else ACTIVATION_FUNCTIONS.get(node.target, {}).values()
-    elif node.op == "call_method":
-        name = getattr(SHIFTED_METHODS.get(node.target), "activation", ACTIVATION_METHODS.get(node.target))
-        names = [name] if name else []
-    else:
-        return False
-    if names:
-        return all((m := ACTIVATIONS[name].magnitude) is not None and m[2] is not None for name in names)
-    if op_key(node) not in CAP_KEEPING or not node.args:
-        return False
-    first = node.args[0]
-    return all(_capped(m, modules) for m in first) if isinstance(first, (list, tuple)) else _capped(first, modules)
-
-
-def _placeholder_view(node) -> bool:
-    """Whether fx ``node``'s value is the caller's data itself: a view, cast, sign flip or join of placeholders only."""
-    if not isinstance(node, fx.Node):
-        return False
-    if node.op == "placeholder":
+    if leaf(node):
         return True
     if op_key(node) not in CAP_KEEPING or not node.args:
         return False
     first = node.args[0]
-    return all(map(_placeholder_view, first)) if isinstance(first, (list, tuple)) else _placeholder_view(first)
+    return all(_view_of(m, leaf) for m in first) if isinstance(first, (list, tuple)) else _view_of(first, leaf)
+
+
+def _capped_node(node, modules: dict) -> bool:
+    """Whether every entry of fx ``node``'s value lies in a fixed range at every size, from its last ops: an activation
+    with a cap (`Activation.magnitude`; a shifted one's), or a view, cast, sign flip or join of such values."""
+    def leaf(m):
+        if m.op == "call_module":
+            names = ACTIVATION_MODULES.get(type(modules[m.target]), {}).values()
+        elif m.op == "call_function":
+            shifted = SHIFTED_FUNCTIONS.get(m.target)
+            names = [shifted.activation] if shifted else ACTIVATION_FUNCTIONS.get(m.target, {}).values()
+        elif m.op == "call_method":
+            name = getattr(SHIFTED_METHODS.get(m.target), "activation", ACTIVATION_METHODS.get(m.target))
+            names = [name] if name else []
+        else:
+            return False
+        return bool(names) and all((c := ACTIVATIONS[name].magnitude) is not None and c[2] is not None
+                                   for name in names)
+    return _view_of(node, leaf)
+
+
+def _placeholder_view(node) -> bool:
+    """Whether fx ``node``'s value is the caller's data itself: a view, cast, sign flip or join of placeholders only."""
+    return _view_of(node, lambda m: m.op == "placeholder")
 
 
 def _storage_blocks(extents: Sequence[int], stored: Sequence[int]) -> list[tuple[list[int], list[int]]] | None:
@@ -1856,11 +1855,8 @@ def _einsum_plan(name: str, equation: str, count: int) -> tuple | None:
 
 
 def _einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
-    """Rewrite ``torch.einsum`` to its definition: operands permuted for one batched ``matmul`` (`_einsum_plan`), a
-    size-1 contracted label expanded to the other operand's (einsum broadcasts it), then the output permuted; the
-    einsum's node computes the last step, keeping its name. A one-operand einsum is its permutation. Operand shapes
-    come from the trace's metadata or, given ``inputs``, a fake-tensor run (`_fake_shapes`); without either (a
-    structural comparison) nothing is expanded, and a run of a broadcast contraction fails at its matmul."""
+    """Rewrite ``torch.einsum`` to permutes, a broadcast expand and one batched ``matmul`` (`_einsum_plan`); shapes
+    come from the trace metadata or a fake run on ``inputs`` (neither: no expand)."""
     def permuted(x, order, created):
         if order == tuple(range(len(order))):
             return x
@@ -3874,7 +3870,7 @@ class _Builder:
             raise FrontendError(f"{node.name}: the input feature map's RMS changes with {axis} {rms} on one draw "
                                 "of its inputs; its entries are stated Θ(1)")
         features = self.dim(*self.sizes(node, 1))
-        origin = ("data" if _placeholder_view(node) else "capped_map" if _capped(node, self.modules[0])
+        origin = ("data" if _placeholder_view(node) else "capped_map" if _capped_node(node, self.modules[0])
                   else "fixed_map")
         return Value(self.g.input(node.name, (features,), encoding="dense", origin=origin),
                      [Axis("batch"), Axis("feat", features)])

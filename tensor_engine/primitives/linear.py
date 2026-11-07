@@ -257,8 +257,8 @@ class Linear(Primitive):
         # given x, (W x)_i is sub-Gaussian of variance proxy ~ |x|^2 / fan_in (independent zero-mean init entries): of
         # O(1) proxy unconditionally for a bounded x, or for a sub-Gaussian x over a growing fan-in (E exp(t |x|^2 /
         # fan_in) stays bounded, by induction over the producers: `assumptions.subgaussian_input`); over a fixed one a
-        # sum of products of two sub-Gaussians (sub-exponential). A pretrained W has no init law
-        if op.param.pretrained is not None:
+        # sum of products of two sub-Gaussians (sub-exponential). A pretrained, constant or kept W is not that law
+        if op.param.pretrained is not None or op.param.init_law not in (None, "normal") and not op.param.zero_init:
             return None
         if tails[0] == BOUNDED or tails[0] == SUBGAUSSIAN and provenance.count_grows(total_size(summed_side(op))):
             return SUBGAUSSIAN

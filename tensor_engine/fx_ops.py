@@ -60,12 +60,8 @@ def storages(value) -> set:
 
 
 def overwritten(nodes, record) -> dict:
-    """node -> an in-place write that may change its value while another node reads it: fx records the write as a node
-    of its own, so the other readers' edges carry the old value. A node's writes are the storages of earlier nodes'
-    values it writes in place, which the recording run notes (`frontend._Recorder`: ``meta["writes"]``), whatever op
-    or alias (a view, ``.data``, ``.detach()``, an op returning its input) made them shared. Its holders are the other
-    nodes not downstream of it whose values read a written storage. A write is unseen only when every holder has one
-    user, a holder or the write, and is made inside the forward (not an input or a module attribute)."""
+    """node -> an in-place write that may change its value while another node reads it (``meta["writes"]`` names the
+    storages written); it is unseen only when every holder has one user and the write is made inside the forward."""
     held = {m: storages(record.get(m.name)) for m in nodes}
     changed = {}
     for n in nodes:
