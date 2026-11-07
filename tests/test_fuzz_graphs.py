@@ -68,7 +68,8 @@ def lighter_or_equal(a, b) -> bool:
 
 def test_a_lighter_input_tail_never_gives_a_heavier_output_tail():
     """Every primitive's `entry_tail` is monotone in the tails' order: an input of a lighter tail never makes the
-    output's tail heavier, on every op of the sweep, every input lighter in turn."""
+    output's tail heavier, on every op of the sweep, every input lighter in turn; and is independent along output dims
+    only."""
     ops = [op for seed in COVERAGE_SEEDS for op in build(random_recipe(random.Random(seed))).ops]
     kinds, compared = set(), 0
     for op in ops:
@@ -77,6 +78,7 @@ def test_a_lighter_input_tail_never_gives_a_heavier_output_tail():
         for given in itertools.product(*options):
             given = list(given) + [Tail(SUBGAUSSIAN)] * (len(op.inputs) - len(given))
             out = primitive.entry_tail(op, given)
+            assert out is None or out.along <= frozenset(op.output.dims), (op.kind, op.output.name, given, out)
             for k, tail in enumerate(given[:3]):
                 for light in (t for t in options[k] if t != tail and lighter_or_equal(t, tail)):
                     lighter = primitive.entry_tail(op, given[:k] + [light] + given[k + 1:])

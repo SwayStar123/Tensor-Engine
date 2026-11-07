@@ -15,6 +15,7 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine import rule_memo
+from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, resolve
 from tensor_engine.assumptions import (ExactRank, bounded_data, bounded_input_range, positive_input_floor,
                                        subgaussian_input)
@@ -5073,9 +5074,10 @@ def test_bounded_data_gives_no_independence_a_scale_or_a_bounded_map_could_resto
 @pytest.mark.parametrize("data", (True, False))
 def test_a_random_parameter_broadcast_over_a_dim_leaves_its_entries_dependent_along_it(data):
     """A Gaussian gain over heads (bounded data, or tanh of a map), or a weight shared over heads (a linear over the
-    trailing dim only), multiplies all of a head's entries by one draw: w_a sum_b x_ab is Gaussian times sub-Gaussian,
-    sub-exponential. So a growing sum over a dim the parameter is shared across derives no tail and exp of it is
-    refused, as is a linear map summing over such a dim; over the dims it varies along, the sum is sub-Gaussian."""
+    trailing dim only), multiplies all of a head's entries by one draw, so its entries are dependent along the dims it
+    is shared across (w_a sum_b x_ab: sub-exponential over a fixed count, not derived over a growing one). A growing
+    sum over such a dim derives no tail and exp of it is refused, as is a linear map summing over such a dim; over the
+    dims it varies along, the sum is sub-Gaussian."""
     g = Graph()
     heads, hidden, k = g.dim("heads", width=1), g.dim("hidden", width=1), g.dim("k", base_size=1)
     one, c = g.dim("one", base_size=1), g.dim("c", base_size=1)
@@ -5098,6 +5100,49 @@ def test_a_random_parameter_broadcast_over_a_dim_leaves_its_entries_dependent_al
     assert entry_tail(over_heads) == Tail(SUBGAUSSIAN)
     g.loss(g.linear(g.act(over_heads, "exp", name="e"), g.dim("o"), "W_out"))
     assert subgaussian_input("e", "exp", EXP_CLAIMS) in derive(g).stated
+
+
+@pytest.mark.parametrize("tied", (True, False))
+def test_a_tied_weight_gives_no_independence_along_its_dims(tied):
+    """W x and W^T y on one square dim share W's entries across their slices (slice i reads W's row i and column i), so
+    a tied parameter's uses are independent along none of its dims (`Param.tied`), nor is their product: its sum
+    over the dim derives no tail and exp of it is refused. An untied pair is independent along it; so is the sum."""
+    g = Graph()
+    d, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
+    h1 = g.linear(g.input("x", g.dim("in")), d, "W0")
+    h2 = g.linear(g.input("y", g.dim("in2")), d, "V")
+    a = g.linear(h1, d, "W")
+    b = g.linear(h2, d, "W2", shared="W", parameter_transpose=True) if tied else g.linear(h2, d, "W2")
+    total = g.feature_reduce(g.mul(g.act(a, "tanh", name="t"), b, "ab"), d, one, "s", "sum", (-1,), True)
+    along = frozenset() if tied else frozenset({d})
+    assert [entry_tail(t) for t in (a, b)] == [Tail(SUBGAUSSIAN, along)] * 2
+    assert entry_tail(total) == (None if tied else Tail(SUBGAUSSIAN))
+    if tied:
+        with pytest.raises(ValueError, match="nor a sub-Gaussian law at init for its input s"):
+            g.act(total, "exp", name="e")
+
+
+def test_a_depth_tied_weight_gives_no_independence_along_its_dims():
+    """A weight shared by every layer of its block (`Graph.tie_depth`) reads an input built from its own entries."""
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    a = g.linear(g.input("x", g.dim("in")), d, "W")
+    assert entry_tail(a) == Tail(SUBGAUSSIAN, frozenset({d}))
+    g.tie_depth("W")
+    assert entry_tail(a) == Tail(SUBGAUSSIAN)
+
+
+def test_an_orthogonal_init_leaves_the_sub_gaussian_input_premise_uncovered():
+    """The sub-Gaussian induction reads i.i.d. weight entries: an orthogonal init's rows are dependent, so its stated
+    coverage names each exp read under `assumptions.subgaussian_input`; an i.i.d. uniform init's does not."""
+    g = Graph()
+    g.loss(g.linear(g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W"), "exp", name="e"),
+                    g.dim("out"), "W_out"))
+    assert "i.i.d. zero-mean weight entries" in subgaussian_input("e", "exp", EXP_CLAIMS).statement
+    laws = init_law.InitLaw
+    covered = {law: init_law.stated(law, g)[0].statement for law in (laws.ORTHOGONAL, laws.UNIFORM)}
+    assert "the sub-Gaussian inputs of e (" in covered[laws.ORTHOGONAL]
+    assert "sub-Gaussian inputs" not in covered[laws.UNIFORM]
 
 
 def test_memoised_entry_tails_keep_their_ops_alive():

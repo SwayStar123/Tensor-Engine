@@ -891,8 +891,8 @@ theorem act_exp_subgaussian_backward_upper {Ω : Type*} [MeasurableSpace Ω] (P 
   exact mul_le_mul_of_nonneg_right (act_exp_subgaussian_forward_upper P x v hm) hg0
 
 theorem act_exp_subgaussian_backward_identity_holds : act_exp_subgaussian_backward_identity := by
-  intro Ω _ P _ g x v hgx hg hx hxi he he' hm hm'
-  obtain ⟨heq, hup⟩ := act_exp_subgaussian_backward_upper P g x v hgx hg hx hm
+  intro Ω _ P _ g x v hgx hg hxi he he' hm hm'
+  obtain ⟨heq, hup⟩ := act_exp_subgaussian_backward_upper P g x v hgx hg hxi.aemeasurable hm
   obtain ⟨hmean, hlo, -⟩ := act_exp_subgaussian_forward_identity_holds P x v hxi he he' hm hm'
   have hg0 : 0 ≤ ∫ ω, g ω ^ 2 ∂P := integral_nonneg fun ω => sq_nonneg _
   refine ⟨heq, hmean, ?_, hup⟩

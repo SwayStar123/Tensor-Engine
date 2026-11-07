@@ -30,6 +30,13 @@ theorem integrable_sq_of_four {α : Type*} [MeasurableSpace α] {μ : Measure α
     rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _), Pi.add_apply]
     nlinarith [sq_nonneg (d ω ^ 2 - 1), sq_nonneg (d ω)])
 
+/-- x is a.e.-measurable when e^(c x) is integrable, c ≠ 0: x = log(e^(c x)) / c. -/
+theorem aemeasurable_of_integrable_exp {α : Type*} [MeasurableSpace α] {μ : Measure α} {x : α → ℝ} {c : ℝ}
+    (hc : c ≠ 0) (h : Integrable (fun ω => Real.exp (c * x ω)) μ) : AEMeasurable x μ :=
+  (h.aemeasurable.log.div_const c).congr (ae_of_all _ fun ω => by
+    show Real.log (Real.exp (c * x ω)) / c = x ω
+    rw [Real.log_exp, mul_div_cancel_left₀ _ hc])
+
 theorem exp_sq_eq (z : ℝ) : Ops.Scalar.exp z ^ 2 = Real.exp (2 * z) := by
   rw [Ops.exp_real, sq, ← Real.exp_add]
   ring_nf
@@ -91,13 +98,13 @@ theorem bwdHyp_act_exp_subgaussian_of_claim {op : OpInfo} (hk : op.kind = "act")
     (X Gy : ∀ N, Ω N → Fin (n N) → ℝ) (v : ℝ)
     (hind : ∀ N : ℝ, 1 ≤ N → ∀ i, IndepFun (fun ω => Gy N ω i) (fun ω => X N ω i))
     (hG : ∀ N : ℝ, 1 ≤ N → ∀ i, MemLp (fun ω => Gy N ω i) 2)
-    (hXm : ∀ N : ℝ, 1 ≤ N → ∀ i, AEMeasurable fun ω => X N ω i)
     (hE : ∀ N : ℝ, 1 ≤ N → ∀ i, Integrable fun ω => Real.exp (2 * X N ω i))
     (hmgf : ∀ N : ℝ, 1 ≤ N → ∀ i, mgf (fun ω => X N ω i) volume 2 ≤ Real.exp (2 * v)) :
     BwdHyp A r op xs p f a (EQ Ω n Gy) [EQ Ω n fun N ω i => Ops.expVjp (Gy N ω i) (X N ω i)] :=
   BwdHyp.passthrough (Or.inr (Or.inl hk)) (EQ_nonneg n Gy) (Real.exp (2 * v)) (fun N hN => by
     have h := fun i => act_exp_subgaussian_backward_upper volume (fun ω => Gy N ω i)
-      (fun ω => X N ω i) v (hind N hN i) (hG N hN i).aestronglyMeasurable.aemeasurable (hXm N hN i) (hmgf N hN i)
+      (fun ω => X N ω i) v (hind N hN i) (hG N hN i).aestronglyMeasurable.aemeasurable
+      (aemeasurable_of_integrable_exp two_ne_zero (hE N hN i)) (hmgf N hN i)
     refine EQ_le_of_entries n _ Gy N _ (fun i => ?_) (fun i => (hG N hN i).integrable_sq) (fun i => (h i).2)
     have hi := ((hind N hN i).comp (φ := fun y : ℝ => y ^ 2) (ψ := fun z : ℝ => Real.exp (2 * z)) (by fun_prop)
       (by fun_prop)).integrable_mul (hG N hN i).integrable_sq (hE N hN i)

@@ -450,7 +450,9 @@ loudly at trace time. Its suspect rules went to task 68 (#110). Status per gap:
     by anything but a lookup;
   - entry tails only for linear, bias, add, mul, act, gain, feature sums and views; the sub-Gaussian branch's rules are
     stated, not proved; exp's M = O(1) is stated (`bounded_input_range`), at init only for a trained producer, and the
-    Lipschitz certificate certifies its growth only where caps bound it;
+    Lipschitz certificate certifies its growth only where caps bound it; a feature slice (`select`: GLU chunk, fused
+    QKV split) of a linear output keeps no tail, so `exp(W2(silu(a) * b))` with a, b chunked from one linear is refused
+    (keeping `along` through an injective slice would accept it);
   - AbsInt init obligations for sqrt and leaky_relu, step obligations for exp and sqrt, an act_range witness on a
     constant input; scan has no Lean statement; leaky_relu's second-moment constant comes from quadrature;
   - a fixed additive score table before softmax (Swin's shifted mask); F-12 (unknown elementwise maps by probe); a

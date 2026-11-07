@@ -545,7 +545,9 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         f"sub-Gaussian input at {op}",
         f"{op} is {fn}, whose range claims ({', '.join(claims)}) need a bounded input range. Its input is derived "
         "sub-Gaussian at init, not bounded (`primitives.base.entry_tail`, derived in Python, not formalised in Lean): "
-        "for each fixed lambda, E e^(lambda x) <= e^(lambda^2 v / 2) with v = O(1) once the width is large enough. "
+        "for each fixed lambda, E e^(lambda x) <= e^(lambda^2 v / 2) with v = O(1) once the width is large enough; "
+        "its induction over the producers rests on i.i.d. zero-mean weight entries at init (Gaussian or uniform: an "
+        "orthogonal init's rows are dependent, not covered). "
         f"Its rules cite {', '.join(cited)} instead, proved per entry in expectation under these bounds, each taken at "
         "every size N >= 1 with one constant (small sizes absorbed into v and k, as the Lean links require): the MGF "
         "bound at lambda = 2 (output, gradient), at lambda = -2 (output, gradient: E x >= -v, so their lower bounds "

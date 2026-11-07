@@ -192,7 +192,7 @@ def act_exp_subgaussian_change_scaling : Prop :=
     Read by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, primitives.act.subgaussian_claims, primitives.act._range_premises, primitives.act._by_fn, primitives.act.Act.rule_set.backward. -/
 def act_exp_subgaussian_backward_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (g x : Ω → ℝ) (v : ℝ),
-    IndepFun g x P → AEMeasurable g P → AEMeasurable x P → Integrable x P →
+    IndepFun g x P → AEMeasurable g P → Integrable x P →
     Integrable (fun ω => Real.exp (2 * x ω)) P → Integrable (fun ω => Real.exp (-2 * x ω)) P →
     mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
       ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧

@@ -1160,7 +1160,7 @@ def loaded_table_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
     return (LOADED_TABLE_ENTRIES,) if "buffer" in op.attrs else ()
 
 
-def loaded_table_tail(self, op: Op, tails) -> str | None:
+def loaded_table_tail(self, op: Op, tails) -> Tail | None:
     """`Primitive.entry_tail` of an op that may read a module buffer loaded at each scale: such a table grows with the
     scale (`LOADED_TABLE_ENTRIES` bounds its RMS, not its largest entry), so no tail is derived; a recorded one is
     fixed."""
@@ -1210,6 +1210,12 @@ def heavier(*tails: Tail | None) -> Tail | None:
 def restricted(tail: Tail | None, dims) -> Tail | None:
     """``tail`` independent only along those of its dims in ``dims``."""
     return None if tail is None else Tail(tail.law, tail.along & frozenset(dims))
+
+
+def param_along(op: Op, dims) -> frozenset:
+    """The output dims among ``dims`` (some of ``op``'s parameter's) its slices of the parameter are independent along:
+    none for a tied parameter (`Param.tied`), whose entries another use also reads."""
+    return frozenset() if op.param.tied else frozenset(dims) & frozenset(op.output.dims)
 
 
 def bounded(tail: Tail | None) -> bool:

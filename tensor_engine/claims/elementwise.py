@@ -335,7 +335,7 @@ ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
                "independence is the premise act_backward_lower also reads. In expectation per entry."),
     terms=((("g", F(1)),),),
     lean_identity=_SUBGAUSSIAN_LAW + """ (g x : Ω → ℝ) (v : ℝ),
-  IndepFun g x P → AEMeasurable g P → AEMeasurable x P → Integrable x P →
+  IndepFun g x P → AEMeasurable g P → Integrable x P →
   Integrable (fun ω => Real.exp (2 * x ω)) P → Integrable (fun ω => Real.exp (-2 * x ω)) P →
   mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
     ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧

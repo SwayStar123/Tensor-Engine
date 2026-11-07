@@ -199,6 +199,7 @@ class Param:
     ball: NormBall | None = None    # the columns' norm ball (`Graph.limit_columns`)
     # a traced module's base init ("const", "normal" or "rescaled": `init_law.base_law`); None: its primitive's `init`
     init_law: str | None = None
+    tied: bool = False              # read by more than one op, or at every layer of its block (`Graph.tie_depth`)
 
     @property
     def is_matrix(self) -> bool:
@@ -411,6 +412,8 @@ class Graph:
         if unknown:
             raise ValueError(f"unknown parameters {unknown}")
         self.depth_tied |= set(names)
+        for name in names:
+            self.params[name].tied = True
 
     def require_unit(self, t: Tensor) -> None:
         """Require ``t`` to be exactly unit scale at init, not merely O(1) or smaller: the
@@ -506,6 +509,8 @@ class Graph:
                 f"{name}: parameter {param.name} follows growing position reduction {reduced}; "
                 "downstream parameter-gradient position counts are not represented"
             )
+        if param is not None and any(o.param is param for o in self.ops):
+            param.tied = True
         op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
         op.output = self._tensor(name, dims, op)
         op.output.layout = of(op).output_layout(op)
