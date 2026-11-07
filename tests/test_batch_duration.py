@@ -1292,6 +1292,22 @@ def test_a_slow_declaration_over_a_fixed_executed_filter_is_refused(transform):
     assert not isinstance(schedule(executed, TrainingScale.weak_force()).lr, Undetermined)
 
 
+@pytest.mark.parametrize("shrink, derives", [(1.0, True), (1 - 1e-8, False)], ids=["beta1", "shrunk"])
+def test_a_slow_tail_is_read_from_its_exact_gap(shrink, derives):
+    """M9: an EMA decaying at r = shrink * beta1 has gap 1 - r -> 1 - shrink: fixed memory unless shrink = 1, however
+    close (a power of 1 - beta fitted at numeric betas rounded 1 - 1e-8 to beta1's clock)."""
+    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
+        class Shrunk(Elementwise):
+            def momentum_filter(self, betas):
+                return Filter.geometric(1 - betas[0], 1 - betas[0], shrink * betas[0])
+    result = schedule(Shrunk(memory_class="slow"), TrainingScale.weak_force())
+    assert isinstance(result.lr, Undetermined) != derives
+    if not derives:
+        assert "has memory clock 1, but the declared slow first-moment clock is B D^-1" in result.lr.reason
+    else:
+        assert result.lr == schedule(Elementwise(memory_class="slow"), TrainingScale.weak_force()).lr
+
+
 @pytest.mark.parametrize("memory", ["fixed", "hybrid"])
 def test_a_fixed_or_hybrid_declaration_over_a_beta_filter_is_the_declared_classs_rule(memory):
     """M9 reverse: the declared clocks say how the betas are set, so a filter that reads them (slow Adam's EMA at beta1)

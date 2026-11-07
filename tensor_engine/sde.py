@@ -393,47 +393,41 @@ def _has_joint_scaling(m: Mono, gamma: Mono, horizon: Mono) -> bool:
     return SDE_FIXED_MATCHING.exponent(mean_response=m, integrated_covariance=gamma)[0] == horizon
 
 
-MEMORY_PROBES = ((0.99, 0.9999), (0.999, 0.9999), (0.99, 0.99999))     # base, beta1 moved, beta2 moved
-
-
-def _beta_power(at_base: float, at_moved: float, index: int) -> int | None:
-    """The integer exponent of a positive quantity in 1 - beta_(index + 1), read between ``MEMORY_PROBES``' base and the
-    probe moving that beta (None: no integer within 0.02; the shipped forms sit O(1 - beta) <= 0.004 off one)."""
-    span = math.log((1 - MEMORY_PROBES[0][index]) / (1 - MEMORY_PROBES[1 + index][index]))
-    power = math.log(at_base / at_moved) / span
-    return round(power) if abs(power - round(power)) <= 0.02 else None
-
-
-def _tail_clock(ratios: list[float], clocks: MemoryClocks) -> Mono | None:
-    """The clock of a tail decaying at r (memory 1 / (1 - |r|)): 1 - |r| ~ (1 - beta1)^p1 (1 - beta2)^p2 at
-    ``MEMORY_PROBES``, so (1 - beta1) / 400 counts as beta1's clock."""
-    p1, p2 = (_beta_power(1 - abs(ratios[0]), 1 - abs(ratios[1 + index]), index) for index in (0, 1))
-    return None if p1 is None or p2 is None else clocks.first * p1 + clocks.second * p2
-
-
-def _memory_error(data: TransformRuleData, clocks: MemoryClocks) -> str | None:
-    """Why the executed first moment's memory does not move with the declared clocks: every geometric tail of its
-    filters must decay on the clocks of the betas it reads (`_tail_clock`), and the first moment's class decides whether
-    that is a moving clock (slow) or a fixed one (hybrid, fixed: a tail on the moving beta2 is not hybrid); a filter
-    without a tail has fixed memory."""
+def _memory_error(data: TransformRuleData, clocks: MemoryClocks, betas: tuple[float, float] | None) -> str | None:
+    """Why the executed first moment's memory does not move with the declared clocks: every geometric tail r of its
+    filters at symbolic betas moves iff its exact gap 1 - r vanishes with the moving gaps (`_tail_decay` on unit
+    powers for the moving clocks, 0 for the fixed: any clock, on the B/D path or off it), and the first moment's class
+    decides whether that is required (slow) or refused (hybrid, fixed: a tail on the moving beta2 is not hybrid); a
+    filter without a tail has fixed memory."""
     if clocks.first == Mono() and clocks.second == Mono():
         return None         # fixed clocks: betas held constant, so any executed tail (whatever it reads) is O(1) memory
     name = data.transform.name
-    try:
-        filters = [[data.momentum_filter(betas) for betas in MEMORY_PROBES],
-                   [data.step_scale_filter(betas) for betas in MEMORY_PROBES]]
-    except NotImplementedError:
-        return f"transform {name} declares no executed momentum filter, so its memory is unchecked"
-    for probed in filters:
-        if len({(len(f.taps), len(f.tails)) for f in probed}) != 1:
-            return f"transform {name}: first-moment filter {probed[0]} changes its taps or tails with the betas"
-        tails = [_tail_clock([f.tails[index][1] for f in probed], clocks) for index in range(len(probed[0].tails))]
-        if None in tails:
-            return (f"transform {name}: first-moment filter {probed[0]} decays at no integer power of 1 - beta1, "
-                    "1 - beta2")
-        for clock in tails or [Mono()]:
-            if (clock == Mono()) != (clocks.first == Mono()):
-                return (f"transform {name}: first-moment filter {probed[0]} has memory clock {clock}, but the declared "
+    moving = [int(clock != Mono()) for clock in (clocks.first, clocks.second)]
+    constants, error = _base_gaps(betas)
+    if error:
+        return error
+    for filter_of in (data.momentum_filter, data.step_scale_filter):
+        try:
+            filt = filter_of(Gaps.betas())
+        except NotImplementedError:
+            return f"transform {name} declares no executed momentum filter, so its memory is unchecked"
+        except (ValueError, ZeroDivisionError) as reason:
+            return f"transform {name}: its filter is not evaluated at symbolic betas ({reason})"
+        # unit powers read whether a gap vanishes for any positive powers, unless its denominator vanishes too
+        poles = [r for _, r in filt.tails if lead(Gaps((1 - as_gaps(r)).den), moving).order]
+        if poles:
+            return (f"transform {name}: first-moment filter: a tail gap 1 - {poles[0]} has a pole as the moving gaps "
+                    "vanish, so whether its memory moves depends on the clocks' powers")
+        try:
+            decays = [_tail_decay(r, moving, constants) for _, r in filt.tails]
+        except VanishingLead as reason:
+            decays = [str(reason)]
+        for decay in decays or [Fraction(0)]:
+            if isinstance(decay, str):
+                return f"transform {name}: first-moment filter: {decay}"
+            if (decay == 0) != (clocks.first == Mono()):
+                memory = "memory clock 1" if decay == 0 else "a moving memory clock"
+                return (f"transform {name}: a first-moment filter tail has {memory}, but the declared "
                         f"{data.memory_class.value} first-moment clock is {clocks.first}")
     return None
 
@@ -595,6 +589,15 @@ def _run_sum(coefficient: Lead, decay: Fraction) -> Lead:
                                                 averaging=H * min(decay, 1))[0].get("batch"), coefficient.sign)
 
 
+def _tail_decay(r, powers, constants) -> Fraction | str:
+    """The exact order of a tail's gap 1 - r on the clocks (`symbolic_betas.lead`), or why r is not in (0, 1) near
+    beta = 1."""
+    decay, ratio = lead(1 - as_gaps(r), powers, constants), lead(as_gaps(r), powers, constants)
+    if decay is None or ratio is None or decay.order < 0 or decay.sign != 1 or ratio.order != 0 or ratio.sign != 1:
+        return f"a tail ratio {r} is not in (0, 1) near beta = 1"
+    return decay.order
+
+
 def _filter_parts(filt, powers, constants) -> tuple[list[Lead], Lead | None, list[tuple[Lead, Fraction]]] | str:
     """A symbolic filter's leading parts on the clocks (`symbolic_betas.lead`): each head weight h_k = taps[k] +
     sum_j c_j r_j^k (k < len(taps)), their exact sum, and each tail's coefficient c_j with the order of 1 - r_j."""
@@ -603,10 +606,10 @@ def _filter_parts(filt, powers, constants) -> tuple[list[Lead], Lead | None, lis
         heads = [found for found in (lead(as_gaps(w), powers, constants) for w in weights) if found is not None]
         tails = []
         for c, r in filt.tails:
-            decay, ratio = lead(1 - as_gaps(r), powers, constants), lead(as_gaps(r), powers, constants)
-            if decay.order < 0 or decay.sign != 1 or ratio.order != 0 or ratio.sign != 1:
-                return f"a tail ratio {r} is not in (0, 1) near beta = 1"
-            tails.append((lead(as_gaps(c), powers, constants), decay.order))
+            decay = _tail_decay(r, powers, constants)
+            if isinstance(decay, str):
+                return decay
+            tails.append((lead(as_gaps(c), powers, constants), decay))
         return heads, lead(sum((as_gaps(w) for w in weights), as_gaps(0)), powers, constants), tails
     except VanishingLead as reason:
         return str(reason)
@@ -874,7 +877,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     declared_filter = () if data.transform.executable else (DECLARED_MOMENTUM_FILTER,)
     if not moment_error and (clocks.first != Mono() or clocks.second != Mono()):   # `_memory_error` reads the filter
         assumptions += declared_filter
-    moment_error = moment_error or _memory_error(data, clocks)
+    moment_error = moment_error or _memory_error(data, clocks, betas)
     biased_drift = None
     explicitly_undetermined = (memory is MemoryClass.FIXED and
                                scale.stationary_response is StationaryResponse.UNDETERMINED)
