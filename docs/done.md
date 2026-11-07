@@ -3,7 +3,7 @@
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: per-seed delta-method drift t
   (`verdicts.drift_tost` / `drift_falls`, `collect._gate21`). Counts re-derived (PROTOCOL change log 2026-11-07);
-  the toy optimum drift is finite width plus weight decay (findings 2026-11-07).
+  the toy optimum drift is a finite-width correction (findings 2026-11-07).
 - **Coupled widths measured (task 94, 2026-11-07).** Independent / registered / coupled designs on gates 1a.1 and
   2.1 (`experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py`, `nested_init.py`); findings
   2026-11-07. No gate, count or engine code changed.
