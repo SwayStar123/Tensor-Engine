@@ -19,9 +19,9 @@ def gaussian_weight_power(power: int = 1) -> Fraction:
     return Fraction(power) * MLP_GAUSSIAN_PROCESS_LIMIT.coef(0, "fan_in")
 
 
-TRAINED_READER_OPEN = (
-    "a trained reader needs an affine-projection certificate (p24; sufficient, not necessary) or an iid-particle CLT "
-    "for trained readers, both open; exact Gaussian conditioning on a trained reader is false and not used")
+TRAINED_READER_OPEN = ("the particle fluctuation is applied at every step (default fluctuations=True), but its "
+                       "fresh-reader CLT (claims.NETWORK_JOINT_READOUT_CLT) covers step 0 only; trained readers are "
+                       "open (p24)")
 
 # Mathematical limit rules not yet backed by a single-source claim/proof.
 NOT_BRIDGED = (
@@ -32,14 +32,10 @@ NOT_BRIDGED = (
     "nulltest.py:Resolution.level - epoch error spending (unclaimed; unproved)",
     "select.py:topk_mask - lexicographic top-k limit (unclaimed; unproved)",
     "series.py:bilinear - joint Gaussian fluctuation law and global-variable parity (unclaimed; unproved; "
-    "SUM_OF_MEAN_PLUS_NOISE proves only the second-moment identity; the kept odd-pair fluctuation is applied at "
-    "every step, but after step 0 the reader is trained, and its iid-particle CLT is proved only for fresh readers "
-    "(NETWORK_JOINT_READOUT_CLT): " + TRAINED_READER_OPEN + ")",
+    "SUM_OF_MEAN_PLUS_NOISE proves only the second-moment identity); " + TRAINED_READER_OPEN,
     "series.py:smooth - truncated-series asymptotics (unclaimed; unproved)",
     "tape.py:Tape._summed - joint Gaussian fluctuation law and global-variable parity (unclaimed; unproved; "
-    "SUM_OF_MEAN_PLUS_NOISE proves only the second-moment identity; the kept odd-pair fluctuation is applied at "
-    "every step, but after step 0 the reader is trained, and its iid-particle CLT is proved only for fresh readers "
-    "(NETWORK_JOINT_READOUT_CLT): " + TRAINED_READER_OPEN + ")",
+    "SUM_OF_MEAN_PLUS_NOISE proves only the second-moment identity); " + TRAINED_READER_OPEN,
     "tape.py:Tape._radial - normaliser radial identity and full-series VJP (unclaimed; unproved; checked against "
     "autograd of the executed norm)",
     "tape.py:Tape._weighted - a weighted sum's weights gradient from the normaliser's radial moment (unclaimed; "

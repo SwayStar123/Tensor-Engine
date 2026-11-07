@@ -4,7 +4,7 @@ from fractions import Fraction
 import torch
 
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.claims import MLP_GAUSSIAN_PROCESS_LIMIT, NETWORK_JOINT_READOUT_CLT, SUM_OF_MEAN_PLUS_NOISE
+from tensor_engine.claims import MLP_GAUSSIAN_PROCESS_LIMIT, SUM_OF_MEAN_PLUS_NOISE
 from tensor_engine.tp import claim_bridge
 from tensor_engine.tp.program import GrownMatrix, LimitModel
 from tensor_engine.tp.series import Origin, Scalar, Series
@@ -218,9 +218,29 @@ def test_unbridged_mathematics_inventory_covers_audited_rules():
     assert all("unclaimed; unproved" in entry for entry in claim_bridge.NOT_BRIDGED)
 
 
-def test_particle_fluctuation_entries_state_the_trained_reader_gap():
-    entries = [e for e in claim_bridge.NOT_BRIDGED if e.startswith(("series.py:bilinear", "tape.py:Tape._summed"))]
-    assert len(entries) == 2
-    assert all(claim_bridge.TRAINED_READER_OPEN in e and "NETWORK_JOINT_READOUT_CLT" in e for e in entries)
-    assert NETWORK_JOINT_READOUT_CLT.name == "network_joint_readout_clt"
-    assert "fresh independent Gaussian vector" in NETWORK_JOINT_READOUT_CLT.statement
+def test_the_particle_fluctuation_contraction_is_applied_after_step_zero(monkeypatch):
+    """The `NOT_BRIDGED` statement that the contraction runs at every step (fresh-reader theorem: step 0 only)."""
+    from tensor_engine import SGD
+    from tensor_engine.model_zoo.models import mlp
+    from tensor_engine.tp import tape
+
+    graph = mlp(depth=2)
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"in": 8, "hidden": 16, "out": 8},
+                       base_lr=0.5, virtual=32, seed=3)
+    current, kept = [0], []
+    forward, bilinear = model.forward, tape.series_bilinear
+
+    def forward_at(*args, step=0, **kwargs):
+        current[0] = step
+        return forward(*args, step=step, **kwargs)
+
+    def record(*args, **kwargs):
+        kept.append((current[0], kwargs.get("fluctuation") is not None))
+        return bilinear(*args, **kwargs)
+
+    monkeypatch.setattr(model, "forward", forward_at)
+    monkeypatch.setattr(tape, "series_bilinear", record)
+    model.train(torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]]), 2)
+    assert (0, True) in kept
+    assert any(step > 0 and fluctuating for step, fluctuating in kept)

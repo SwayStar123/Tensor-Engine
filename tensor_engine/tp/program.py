@@ -27,9 +27,7 @@ Scope and approximations (each one says where a mismatch with finite width could
   V^-1/2 sum_i v_i F_i, conditionally Gaussian with covariance V^-1 sum_i F_i F_i^T. This is a Monte Carlo
   approximation of the limiting covariance; under the fresh-readout theorem's assumptions its error vanishes as
   V -> infinity. The unconditional finite-V law can be a Gaussian mixture (the unit-variance linear witness has excess
-  kurtosis 6/V). The theorem covers a fresh reader, step 0 only; after step 0 the reader is trained and the same
-  contraction is the iid-particle CLT of a trained readout, unproved (`claim_bridge.TRAINED_READER_OPEN`; no
-  stated-assumption report exists here, so this docstring and `NOT_BRIDGED` are where it is recorded).
+  kurtosis 6/V). After step 0 the reader is trained: `claim_bridge.TRAINED_READER_OPEN`.
   `fluctuations=False` reports them at init in `Trace.fluctuations` instead (an RMS estimate under
   independent centered-coordinate assumptions; the LLN-only limit, in which a LoRA's adapters never move);
 * entrywise updates (Adam) integrate over a fixed sample of coordinates (`sample`);
