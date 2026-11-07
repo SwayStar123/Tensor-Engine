@@ -1,7 +1,7 @@
 /- Proofs of the generated claim statements of area ActMoments (`TensorEngine/Generated/ActMoments.lean`, generated
    from `tensor_engine/claims/act_moments.py`): the Gaussian second moments the AbsInt init witnesses use
-   (`AbsInt/Kinds/ActMore.lean`), read from the same lemmas. -/
-import TensorEngine.AbsInt.Kinds.ActMore
+   (`Proofs/ActGaussMoments.lean`), read from the same lemmas. -/
+import TensorEngine.Proofs.ActGaussMoments
 import TensorEngine.Generated.ActMoments
 
 open MeasureTheory ProbabilityTheory

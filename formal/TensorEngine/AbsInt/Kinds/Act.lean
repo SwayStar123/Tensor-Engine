@@ -6,13 +6,13 @@
    proved claims (act_relu_forward, act_bounded_forward, act_tanh_lower, act_silu_lower, act_gelu_lower; tanh's lower
    one on mixing laws of bounded moment ratio, `tanh_mix_lower`); a fresh Gaussian row on an independent input
    yields such a mixture (`hasLaw_gaussMix_of_indep`, Kinds/Linear). -/
-import TensorEngine.AbsInt.Moments
-import TensorEngine.AbsInt.Pre.Act
-import TensorEngine.AbsInt.Obligation
-import TensorEngine.Proofs.ActLower
-import TensorEngine.Proofs.ElementwiseClaims
-import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import Mathlib.Probability.ProductMeasure
+import TensorEngine.AbsInt.Moments
+import TensorEngine.AbsInt.Obligation
+import TensorEngine.AbsInt.Pre.Act
+import TensorEngine.Proofs.ActGaussMoments
+import TensorEngine.Proofs.ActLower
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
 
 namespace TensorEngine.AbsInt
 
@@ -273,33 +273,9 @@ theorem act_kindSound {fn : String} (w : ActMoments fn) : KindSound "act" (actEx
 
 /-! ### Moment witnesses, from the proved claims, and non-vacuity -/
 
-/-- A measurable `φ` with `φ² ≤ b z²` has `φ²` Gaussian-integrable and `E φ(Z)² ≤ b v`. -/
-theorem gauss_sq_le {φ : ℝ → ℝ} (hm : Measurable φ) {b : ℝ} (hb : ∀ z, φ z ^ 2 ≤ b * z ^ 2) (v : NNReal) :
-    Integrable (fun z => φ z ^ 2) (gaussianReal 0 v) ∧ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ b * v := by
-  have hsq : Integrable (fun z : ℝ => z ^ 2) (gaussianReal 0 v) :=
-    (memLp_id_gaussianReal (μ := 0) (v := v) 2).integrable_sq
-  have hi : Integrable (fun z => φ z ^ 2) (gaussianReal 0 v) :=
-    (hsq.const_mul b).mono' (hm.pow_const 2).aestronglyMeasurable (Filter.Eventually.of_forall fun z => by
-      rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
-      exact hb z)
-  refine ⟨hi, ?_⟩
-  rw [← integral_sq_gaussianReal_zero v, ← integral_const_mul]
-  exact integral_mono hi (hsq.const_mul b) hb
-
-theorem sq_le_one_mul {a z : ℝ} (h : |a| ≤ |z|) : a ^ 2 ≤ 1 * z ^ 2 := by
-  rw [one_mul]
-  exact sq_le_sq.mpr h
-
 theorem measurable_silu : Measurable (Ops.silu : ℝ → ℝ) := by
   rw [funext Ops.silu_real]
   exact (continuous_id.mul _root_.continuous_sigmoid).measurable
-
-theorem measurable_relu6 : Measurable (Ops.relu6 : ℝ → ℝ) := by
-  simp only [funext Ops.relu6_real]
-  fun_prop
-
-theorem relu_sq_le (z : ℝ) : Ops.relu z ^ 2 ≤ 1 * z ^ 2 := by
-  nlinarith [relu_sq_add z, sq_nonneg (Ops.relu (-z))]
 
 theorem tanh_sq_le (z : ℝ) : Ops.tanhAct z ^ 2 ≤ 1 * z ^ 2 :=
   sq_le_one_mul (act_bounded_forward_identity_holds.1 z).1
@@ -309,11 +285,6 @@ theorem silu_sq_le (z : ℝ) : Ops.silu z ^ 2 ≤ 1 * z ^ 2 :=
 
 theorem gelu_sq_le (z : ℝ) : Ops.gelu z ^ 2 ≤ 1 * z ^ 2 :=
   sq_le_one_mul (act_bounded_forward_identity_holds.2.2.1 z).1
-
-theorem relu6_sq_le (z : ℝ) : Ops.relu6 z ^ 2 ≤ 1 * z ^ 2 := sq_le_one_mul (by
-  simp only [Ops.relu6_real]
-  rw [abs_of_nonneg (le_min (le_max_right _ _) (by norm_num))]
-  exact (min_le_left _ _).trans (max_le (le_abs_self z) (abs_nonneg z)))
 
 /-- A lower moment `m₀ v ≤ E φ(Z)²` at every variance integrates over any mixing law. -/
 theorem lower_of_pointwise {φ : ℝ → ℝ} {m₀ : ℝ} (hm : 0 ≤ m₀)
