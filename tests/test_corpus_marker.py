@@ -1,5 +1,8 @@
 """The `corpus` marker: the abort on missing packages, and that every test using a corpus package carries it."""
 import ast
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -33,17 +36,16 @@ def is_marked(function: ast.FunctionDef) -> bool:
     return any("mark.corpus" in ast.unparse(decorator) for decorator in function.decorator_list)
 
 
-def unmarked_corpus_tests(source: str, corpus: set[str]) -> list[str]:
-    """The tests of a module without a module-level corpus mark that use a corpus package without a corpus mark: they
-    import one, call a local function that does, or request a local fixture that does; a mark on any of those counts."""
-    tree = ast.parse(source)
-    if any(isinstance(node, ast.Assign) and node.targets[0].id == "pytestmark" and "mark.corpus" in ast.unparse(node)
-           for node in tree.body if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)):
-        return []
+def module_marked(tree: ast.Module) -> bool:
+    return any(isinstance(node, ast.Assign) and node.targets[0].id == "pytestmark" and "mark.corpus" in ast.unparse(node)
+               for node in tree.body if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name))
+
+
+def reaches(tree: ast.Module) -> dict:
+    """{test name: the local functions it calls or requests as fixtures, transitively, itself included}."""
     functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
 
     def reach(function):
-        """The local functions ``function`` calls or requests as fixtures, transitively, itself included."""
         seen, todo = set(), [function.name]
         while todo:
             name = todo.pop()
@@ -55,9 +57,28 @@ def unmarked_corpus_tests(source: str, corpus: set[str]) -> list[str]:
                 todo += [func.id for func in calls if isinstance(func, ast.Name)]
         return [functions[name] for name in seen]
 
-    return [test.name for test in functions.values() if test.name.startswith("test_")
-            and any(imported_modules(function) & corpus for function in reach(test))
-            and not any(is_marked(function) for function in reach(test))]
+    return {name: reach(function) for name, function in functions.items() if name.startswith("test_")}
+
+
+def unmarked_corpus_tests(source: str, corpus: set[str]) -> list[str]:
+    """The tests of a module without a module-level corpus mark that use a corpus package without a corpus mark: they
+    import one, call a local function that does, or request a local fixture that does; a mark on any of those counts."""
+    tree = ast.parse(source)
+    if module_marked(tree):
+        return []
+    return [name for name, reached in reaches(tree).items()
+            if any(imported_modules(function) & corpus for function in reached)
+            and not any(is_marked(function) for function in reached)]
+
+
+def opaque_corpus_tests(source: str, corpus: set[str]) -> list[str]:
+    """The corpus-marked tests of a module without a module-level mark whose corpus use `unmarked_corpus_tests` cannot
+    see (through another module): their file is checked by running it (`test_unmarked_tests_import_no_corpus_package`)."""
+    tree = ast.parse(source)
+    if module_marked(tree):
+        return []
+    return [name for name, reached in reaches(tree).items() if any(is_marked(function) for function in reached)
+            and not any(imported_modules(function) & corpus for function in reached)]
 
 
 def test_every_test_that_uses_a_corpus_package_is_marked():
@@ -94,10 +115,30 @@ def test_marked():
 
 def test_clean():
     pass
+
+@pytest.mark.corpus
+def test_through_another_module():
+    experiments.build()
 """
     assert unmarked_corpus_tests(source, {"timm", "transformers"}) == ["test_direct", "test_through_helper",
                                                                      "test_through_fixture"]
-    assert unmarked_corpus_tests("import pytest\npytestmark = pytest.mark.corpus\n" + source, {"timm"}) == []
+    assert opaque_corpus_tests(source, {"timm", "transformers"}) == ["test_through_another_module"]
+    module = "import pytest\npytestmark = pytest.mark.corpus\n" + source
+    assert unmarked_corpus_tests(module, {"timm"}) == opaque_corpus_tests(module, {"timm"}) == []
+
+
+@pytest.mark.slow
+def test_unmarked_tests_import_no_corpus_package():
+    """A file whose corpus marks the scan cannot see the reason for runs under `-m "not corpus"` with every corpus
+    package's import refused (`tests.corpus_blocker`): every test it leaves passes."""
+    corpus = corpus_modules()
+    files = [path.name for path in sorted(TESTS.glob("test_*.py")) if opaque_corpus_tests(path.read_text(), corpus)]
+    assert {"test_hf_transfer.py", "test_hf_pergroup.py"} <= set(files)
+    result = subprocess.run([sys.executable, "-m", "pytest", "-p", "tests.corpus_blocker", "-p", "no:cacheprovider",
+                             "-m", "not corpus", "-q", *(f"tests/{name}" for name in files)],
+                            cwd=TESTS.parent, env={**os.environ, "CORPUS_BLOCKED": ",".join(sorted(corpus))},
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout[-4000:]
 
 
 def test_the_scan_finds_the_files_that_import_corpus_packages():

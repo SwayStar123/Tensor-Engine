@@ -29,7 +29,6 @@ TOY = h.Protocol(steps=3, head_dim=16, seq=16, llama_batch=2, vit_batch=4, eval_
 MATCHED = dataclasses.replace(TOY, matched_policies=True)
 FOLLOWUP_P = h.Protocol(**h.FOLLOWUP)
 INF = math.inf
-pytestmark = pytest.mark.corpus     # the arms build HF / timm models and plot with matplotlib
 
 
 def play(landscape, centre=-18, p=P, seeds=h.SEEDS):
@@ -480,6 +479,7 @@ def at_width_ratio(mono, ratio):
     return mono.value({axis: ratio if axis == "width" else 1.0 for axis in mono.axes})
 
 
+@pytest.mark.corpus
 def test_mup_arm_init_and_lr_are_the_derived_rules_at_a_non_proxy_width(model):
     traced, _, rules = h.engine(model, TOY)
     sp, _ = h.make_arm(TOY, model, "sp", 96, 2, -9.0, 1)       # width 96 = 3 x the proxy width 32
@@ -511,6 +511,7 @@ SHAPE_ROLES = {"hidden": "hidden", "write": "hidden", "out": "output", "in": "in
                "other": "vector"}
 
 
+@pytest.mark.corpus
 def test_mup_arm_roles_are_the_engine_graph_roles(model):
     """The muP arm's roles, read from shapes under width doubling, are the engine graph's structural roles (width dims
     and residual-stream contacts) on every parameter; the stream writes are among the hidden ones."""
@@ -523,6 +524,7 @@ def test_mup_arm_roles_are_the_engine_graph_roles(model):
     assert "write" in structural.values()
 
 
+@pytest.mark.corpus
 def test_llama_mup_ntilde_is_exact_for_the_kv_projection_and_the_mlp_down_projection():
     roles = h.width_roles("llama", 2, TOY)
     traced, _, rules = h.engine("llama", TOY)
@@ -540,6 +542,7 @@ def test_llama_mup_ntilde_is_exact_for_the_kv_projection_and_the_mlp_down_projec
         assert group["lr"] == pytest.approx(2.0 ** -9 * at_width_ratio(rule.lr, 3))
 
 
+@pytest.mark.corpus
 def test_sp_arm_uses_one_lr_and_decays_only_matrices(model):
     net, optimizer = h.make_arm(TOY, model, "sp", 64, 2, -9.0, 1)
     assert {g["lr"] for g in optimizer.param_groups} == {2.0 ** -9}
@@ -547,11 +550,13 @@ def test_sp_arm_uses_one_lr_and_decays_only_matrices(model):
         assert group["weight_decay"] == (h.WEIGHT_DECAY if parameter.ndim >= 2 else 0.0)
 
 
+@pytest.mark.corpus
 def test_unexpected_width_shape_ratio_raises():
     with pytest.raises(ValueError, match="shape ratios"):
         h.width_roles("llama", 2, h.Protocol(head_dim=16, proxy=(48, 2)))   # kv heads 1 -> 3: ratio 3
 
 
+@pytest.mark.corpus
 def test_engine_arm_passes_the_derivations_factors_to_apply_multipliers(model, monkeypatch):
     traced, derivation, rules = h.engine(model, TOY)
     seen = []
@@ -567,6 +572,7 @@ def test_engine_arm_passes_the_derivations_factors_to_apply_multipliers(model, m
     assert factors is derivation.factors and passed_rules is rules and scale == {"width": 64, "depth": 2}
 
 
+@pytest.mark.corpus
 def test_engine_groups_hold_the_rules_scaled_values(model):
     traced, _, rules = h.engine(model, TOY)
     ratios = traced.ratios({"width": 64, "depth": 2})
@@ -583,6 +589,7 @@ def test_engine_groups_hold_the_rules_scaled_values(model):
     assert any(group["lr"] != pytest.approx(base_lr) for group in optimizer.param_groups)     # width 64 is scaled
 
 
+@pytest.mark.corpus
 def test_matched_policies_zero_every_1d_decay_and_change_nothing_else(model, toy_engine):
     traced, _, rules = h.engine(model, TOY)
     ratios = traced.ratios({"width": 64, "depth": 2})
@@ -609,6 +616,7 @@ def test_matched_policies_zero_every_1d_decay_and_change_nothing_else(model, toy
             assert rest == {k: v for k, v in matched_group.items() if k not in ("params", "weight_decay")}, arm
 
 
+@pytest.mark.corpus
 def test_engine_refuses_a_derivation_with_issues(model, monkeypatch):
     traced = h.engine(model, TOY)[0]
 
@@ -629,6 +637,7 @@ def patched_engine(model, monkeypatch, **change):
     return name
 
 
+@pytest.mark.corpus
 @pytest.mark.parametrize("change, message", [
     ({"lr": Undetermined("synthetic")}, "undetermined"),
     ({"eps": Undetermined("synthetic")}, "undetermined"),
@@ -643,12 +652,14 @@ def test_engine_refuses_a_rule_it_cannot_execute(model, monkeypatch, change, mes
     assert name in str(refusal.value)
 
 
+@pytest.mark.corpus
 def test_engine_accepts_a_frozen_parameter_that_has_no_step(model, monkeypatch):
     patched_engine(model, monkeypatch, lr=None, eps=None, weight_decay=None, one_minus_beta1=None,
                    one_minus_beta2=None, plain_step=False)
     assert h.engine.__wrapped__(model, TOY)[2]
 
 
+@pytest.mark.corpus
 def test_diverging_run_records_no_losses_and_flags_divergence(model, toy_engine, tmp_path):
     source = synthetic_source(model, tmp_path)
     for arm in ("sp", "engine"):
@@ -656,6 +667,7 @@ def test_diverging_run_records_no_losses_and_flags_divergence(model, toy_engine,
         assert record["diverged"] is True and record["val"] is None and record["test"] is None
 
 
+@pytest.mark.corpus
 def test_only_sp_and_mup_clip_and_matched_policies_clip_nothing(model, toy_engine, monkeypatch, tmp_path):
     source = synthetic_source(model, tmp_path)
     calls = []
@@ -670,11 +682,13 @@ def test_only_sp_and_mup_clip_and_matched_policies_clip_nothing(model, toy_engin
         assert not calls, arm
 
 
+@pytest.mark.corpus
 def test_sp_records_a_real_clipped_fraction(model, tmp_path):
     record = h.train(TOY, model, h.Point("sp", 32, 2, 0, 1), synthetic_source(model, tmp_path))
     assert 0 < record["clipped_fraction"] <= 1 and not record["diverged"]
 
 
+@pytest.mark.corpus
 @pytest.mark.parametrize("val, test, diverged", [(1.5, math.nan, False), (math.nan, 2.5, True)])
 def test_a_non_finite_test_loss_does_not_void_a_finite_val_loss(monkeypatch, tmp_path, val, test, diverged):
     source = synthetic_source("llama", tmp_path)
@@ -686,6 +700,7 @@ def test_a_non_finite_test_loss_does_not_void_a_finite_val_loss(monkeypatch, tmp
     assert record["diverged"] is diverged
 
 
+@pytest.mark.corpus
 def test_seed_controls_init_and_the_first_batch_and_nothing_else(model, monkeypatch, tmp_path):
     source = synthetic_source(model, tmp_path)
     for arm in ("sp", "mup", "engine"):
@@ -726,6 +741,7 @@ def toy_records(out, model, p):
     return records
 
 
+@pytest.mark.corpus
 def test_toy_sweeps_run_resume_analyze_and_plot(model, tmp_path):
     source = synthetic_source(model, tmp_path)
     out = tmp_path / "out"
@@ -754,6 +770,7 @@ def test_toy_sweeps_run_resume_analyze_and_plot(model, tmp_path):
     assert all(path.stat().st_size > 0 for path in h.plot(out))
 
 
+@pytest.mark.corpus
 def test_toy_followup_runs_unclipped_with_three_seeds_for_every_arm(model, toy_engine, tmp_path):
     source = synthetic_source(model, tmp_path)
     h.execute_sweep(InlinePool(), TOY_FOLLOWUP, model, "W", tmp_path, source)
@@ -768,6 +785,7 @@ def test_toy_followup_runs_unclipped_with_three_seeds_for_every_arm(model, toy_e
     assert all(path.stat().st_size > 0 for path in h.plot(tmp_path))
 
 
+@pytest.mark.corpus
 def test_run_sweep_runs_the_schedule_on_a_spawn_pool(tmp_path):
     source = synthetic_source("vit", tmp_path)
     p = dataclasses.replace(TOY, widths=(32,), sweeps=("W",))
@@ -804,6 +822,7 @@ def run_synthetic(out, monkeypatch, train, protocol=P, sweeps=("W", "L")):
     return h.load_runs(out, "llama")
 
 
+@pytest.mark.corpus
 def test_full_protocol_schedule_gate_and_transfer_on_a_synthetic_landscape(tmp_path, monkeypatch):
     runs = run_synthetic(tmp_path, monkeypatch, landscape_train())
     assert h.sweep_points(runs, P, "W") == [] and h.transfer_points(runs, P, "W") == []
@@ -856,6 +875,7 @@ def test_protocol_files_from_before_the_new_fields_still_read_as_the_default(tmp
     assert h.read_protocol(tmp_path) == P
 
 
+@pytest.mark.corpus
 def test_followup_runs_only_the_width_pair_and_never_mixes_with_the_default_protocol(tmp_path, monkeypatch):
     runs = run_synthetic(tmp_path, monkeypatch, landscape_train(), FOLLOWUP_P, ("W",))
     assert set(runs) == {(arm, w, 2) for arm in h.ARMS["W"] for w in (128, 512)}
@@ -873,6 +893,7 @@ def test_followup_runs_only_the_width_pair_and_never_mixes_with_the_default_prot
     assert [path.name for path in h.plot(tmp_path)] == ["llama_loss.png", "llama_optimum.png"]
 
 
+@pytest.mark.corpus
 def test_followup_report_rows_claims_and_shifts_on_a_landscape_with_known_answers(tmp_path, monkeypatch):
     run_synthetic(tmp_path, monkeypatch, landscape_train(engine_drift=0.5), FOLLOWUP_P, ("W",))
     w = h.analyze(tmp_path)["llama"]["W"]
@@ -942,6 +963,7 @@ def selections(runs, p):
     return out
 
 
+@pytest.mark.corpus
 def test_test_loss_never_reaches_a_selection(tmp_path, monkeypatch):
     results = {}
     for shift in (0.0, 3.0, -2.0):                        # the test optimum 0, 3 or -2 octaves from the val optimum
@@ -958,6 +980,7 @@ def test_test_loss_never_reaches_a_selection(tmp_path, monkeypatch):
     assert reference[0]["W"]["tuned_lr"]["sp"] == -10.0 and reference[0]["W"]["proxy_lr"]["engine"] == -9.0
 
 
+@pytest.mark.corpus
 def test_a_condition_with_no_finite_seed1_loss_ends_its_arm_without_raising(tmp_path, monkeypatch, capsys):
     runs = run_synthetic(tmp_path, monkeypatch, landscape_train(diverge=("sp",)), sweeps=("W",))
     dead = h.centres(runs, P, "W", "sp")[1]
@@ -972,6 +995,7 @@ def test_a_condition_with_no_finite_seed1_loss_ends_its_arm_without_raising(tmp_
     assert "(no centre)" in h.format_summary(summary)
 
 
+@pytest.mark.corpus
 def test_format_summary_reports_seed_counts(tmp_path, monkeypatch):
     run_synthetic(tmp_path, monkeypatch, landscape_train())
     summary = h.analyze(tmp_path)
@@ -988,6 +1012,7 @@ def test_format_summary_reports_seed_counts(tmp_path, monkeypatch):
     assert "Transfers along width" in text
 
 
+@pytest.mark.corpus
 def test_provenance_is_written_checked_and_never_changes_the_protocol(tmp_path, monkeypatch):
     run_synthetic(tmp_path, monkeypatch, landscape_train(), TOY, ("W",))
     protocol_keys = {f.name for f in dataclasses.fields(h.Protocol)}
@@ -1015,6 +1040,7 @@ def test_provenance_is_written_checked_and_never_changes_the_protocol(tmp_path, 
     assert json.loads((tmp_path / "provenance.json").read_text())["llama"] == saved
 
 
+@pytest.mark.corpus
 def test_plot_marks_seed_averaged_points_apart_from_seed_1_curves(tmp_path, monkeypatch):
     import matplotlib.figure
     run_synthetic(tmp_path, monkeypatch, landscape_train())
@@ -1123,6 +1149,7 @@ def test_clipping_statistics_pool_all_conditions_and_lrs_of_an_arm_and_skip_uncl
     assert h.clipping_stats(runs) == {"sp": {"runs": 4, "median": pytest.approx(0.4), "min": 0.1, "max": 0.9}}
 
 
+@pytest.mark.corpus
 def test_a_pooled_clipping_section_and_the_summary_carry_the_statistics(tmp_path, monkeypatch):
     def clipping_train(p, model, point, source):
         return {**landscape_train()(p, model, point, source), "clipped_fraction": 0.25 if point.arm == "sp" else None}
@@ -1215,6 +1242,7 @@ def test_runs_recorded_before_the_code_field_still_load(tmp_path):
 
 # ---------------------------------------------------------------- the registered diagnostic
 
+@pytest.mark.corpus
 def test_diagnostic_arm_has_sp_eps_and_matrix_decay_and_everything_else_the_matched_engines(model, toy_engine):
     reference, reference_optimizer = h.make_arm(MATCHED, model, "engine", 64, 2, -9.0, 1)
     for p in (TOY, MATCHED):                                    # 1-D decay is 0 whether or not the protocol matches
@@ -1230,6 +1258,7 @@ def test_diagnostic_arm_has_sp_eps_and_matrix_decay_and_everything_else_the_matc
                for g in reference_optimizer.param_groups)
 
 
+@pytest.mark.corpus
 def test_diagnostic_runs_exactly_its_three_points_and_resumes(tmp_path, monkeypatch):
     seen = []
 

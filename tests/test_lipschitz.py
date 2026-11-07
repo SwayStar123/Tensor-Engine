@@ -1401,11 +1401,10 @@ GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WI
 
 
 @functools.cache
-def _growing(name, first=SETS):
+def _growing(name):
     """The derived growth of each output constant of a `GROWING` case, its nearest other exponent the graph derives
-    (None: none), and the constants of fresh initialisations from seed ``first`` on: a pilot of SETS (seeds 0 ..
-    SETS - 1) plans how many are read (`slope_null.planned` on each last slope against its nearest exponent); its
-    own are not."""
+    (None: none), and the constants of fresh initialisations from seed SETS on: a pilot of SETS (seeds 0 .. SETS - 1)
+    plans how many are read (`slope_null.planned` on each last slope against its nearest exponent); its own are not."""
     graph, base, ray, ratios, typical = next(p.values[1:] for p in GROWING if p.values[0] == name)
     graph = graph()
     derived, first_run = _grown(graph, base, ray, ratios, typical, seed=0)
@@ -1416,7 +1415,7 @@ def _growing(name, first=SETS):
     needed = max([SETS] + [slope_null.planned(slope_null.windows(_curves(pilot, label), ratios)[-1],
                                               float(g.exponent), nearest[label])
                            for label, g in derived.items() if _noisy(pilot, label) and nearest[label] is not None])
-    fresh = [_grown(graph, base, ray, ratios, typical, seed=seed)[1] for seed in range(first, first + needed)]
+    fresh = [_grown(graph, base, ray, ratios, typical, seed=seed)[1] for seed in range(SETS, SETS + needed)]
     return derived, nearest, fresh
 
 
@@ -1451,11 +1450,8 @@ def test_derived_exponents_at_growing_shapes_are_powers(name):
         assert derived[label] == G.power(exponent)
 
 
-# a constant's last slope off its exponent beyond the band, measured on held-out initialisations (seeds HELD_OUT on;
-# regression tripwires, not tests of the exponent: `slope_null.FINDING`)
-HELD_OUT = 1000
 # at the band's edge: the gated initialisations put these mlp constants' last slopes beyond their band (-0.047 to
-# -0.058), the held-out ones within (-0.010 to -0.034): gated apart
+# -0.058), held-out ones (seeds 1000 on) within (-0.010 to -0.034): gated apart (`slope_null.FINDING`)
 GROWING_EDGE = {("mlp", label) for label in ("size", "input:x", "W_h1|W_h1", "b_h1|b_h1", "W_h2|W_h2", "b_h2|b_h2")}
 
 
@@ -1650,7 +1646,7 @@ def _norm_count(name):
 
 
 # (case, part, symbol): a last slope off `weight_scales`' exponent beyond the band, measured on held-out initialisations
-# HELD_OUT .. HELD_OUT + `_norm_count` - 1 (disjoint from the pilot, 0 .. SETS - 1, and the gated ones, SETS on;
+# 1000 .. 1000 + `_norm_count` - 1 (disjoint from the pilot, 0 .. SETS - 1, and the gated ones, SETS on;
 # regression tripwires that bound nothing: `slope_null.FINDING`): the init norms' finite-width terms at widths 16 -> 32
 # and the first Adam step's eps / |g| part
 NORM_OFFSETS = {

@@ -233,3 +233,25 @@ def test_main_refuses_a_pilot_missing_gated_rows(tmp_path, capsys, monkeypatch, 
     assert "gated rows missing from the pilot" in count["reasons"][0] and "effects" not in count
     out = capsys.readouterr().out
     assert "gated rows missing from the pilot" in out and "seed count" not in out
+
+
+def test_slope_checks_alone_set_the_count():
+    """A pilot with slope checks but no low-side fit still gets a count: the smallest at which every margin is within
+    SLOPE_TOLERANCE."""
+    rows = _rows(np.random.default_rng(8), 30)
+    for row in rows:
+        row["low_side"] = []
+    rows[0]["slope"]["se"] = 0.4 / math.sqrt(30)
+    coord.judge(rows)
+    n, effects = seeds.seed_count(rows)
+    level = coord.level(2)
+    check = coord.slope_check(rows[0])
+    assert effects == []
+    assert check.margin(level, n) <= coord.SLOPE_TOLERANCE < check.margin(level, n - 1)
+
+
+def test_refuses_a_pilot_with_neither_fits_nor_slopes():
+    rows = _rows(np.random.default_rng(8), 30)
+    for row in rows:
+        row["low_side"], row["slope"] = [], None
+    assert seeds.seed_count(rows) == (None, ["the pilot has neither a low-side fit nor a slope check"])

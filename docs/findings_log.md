@@ -21,62 +21,34 @@ is not settled (`tests/test_depth_tied.py`, strict xfail at L^-1/2).
 ## 2026-11-06 — Measured slopes sit off their exponents at small sizes beyond the seed-set band
 
 Gated by the calibrated seed-set band (`tests/slope_null.py`), these slopes miss the engine's exponent by more than
-seed noise. Each offset is measured on held-out seed sets (stated in the test) and recorded (`slope_null.deviation`:
-gated around engine + offset at its own band, failing when stale): a regression tripwire that bounds nothing, not a
-test of the engine's exponent. Source: subleading terms at the sizes run, unless named; none is derived. Offsets
-(slope minus exponent):
-- Depth-tied forward sum, L = 16..32 (`test_depth_tied`): tied +0.0063 at branch L^-1, +0.046 at L^-1/2 (no stable
-  parameterization). Hyper input-written tied sum (`test_hyper_depth_tied`): -0.00034 (se 0.00003) at both.
-- Tied-block response (`test_propagation_measured`): untied at L^-1, -0.094 at L = 16..32 (the decaying sum is still
-  being added).
-- Depth-mixing reads at init, L = 2..32 (`test_depthmix`): tied read_attn0 / read_out +0.179 / +0.150 against L^0;
-  untied +0.100 / +0.137 against L^-1/2. Tied reads reach the entries' scale by L = 256.
-- Muon (`test_muon_rank`): entry slope along K = width^rho, widths 256..512: rho 1 +0.019, rho 1.5 +0.052 (rho 0 is
-  exact once the normalisation is undamped: eps / |G| moved it by 4e-11); rank slope over K = 4..128 at n = 256:
-  -0.050.
-- Second moment (`test_second_moment`): the sign estimator follows claims.SIGN_UPDATE_COHERENCE's exact finite-P law
-  (E gain^2 = n^2 mu^2 + n (1 - mu^2), slope 1.4989 at P = 32..64 against 3/2) window by window; the factored one
-  falls geometrically onto 3/2 (+0.08 to +0.004, extrapolated); the row-normalised one -0.0005 at P = 32..64.
-- Precision (`test_precision_accumulation`): the error slopes' offsets from K/2 (0.44–0.48 before) are not the
-  format's: the standard rounding-error model (each partial sum rounded with relative error u, independent: error^2 ~
-  u^2 sum_i E S_i^2) evaluated on the same terms' exact partial sums predicts each fp16 and fp32 slope (paired per
-  seed set, within the band), except stochastic rounding of positive sums (softmax / pool denominators +0.017: the
-  u K stagnation regime) and the route normaliser in every format (+0.03 to +0.04, open). The model's own slope sits
-  off K/2 in 20 cases (-0.094 to +0.019: the terms' partial sums do not grow like an exchangeable sum's at these
-  sizes); gains off theirs: norm mean square -0.037, softmax / pool / depth-read denominators -0.032 / -0.053 /
-  -0.036; normalised stream (alpha 1) errors +0.024 / +0.025; stochastic rounding of squares -0.071. 15 slopes in
-  12 cases sit at the band's edge (0.01–0.04; held-out and gated seed sets disagree on them): their offset checks are
-  strict xfails (`BAND_EDGE`), underpowered at 8 seed sets; the cases' other checks stay live. Round to nearest's
-  error of squares exceeds u√K at K = 2048 (0.0288 against 0.0221): the stated range of the bound ends below it.
-- Dropout stack noise ratio, L = 2..16: alpha 1 init +0.132, trained +0.096 against -1/2; alpha 1/2 trained -0.109
-  against 0. Open.
-- Dropout MLP, per-coordinate mask, widths 64-512, 16 seeds: trained h1 -0.070, drop1 -0.035, W_out +0.150;
-  trained W_h1 at the band's edge (-0.026 held-out, within on the gated seeds: strict xfail). The earlier W_h1 at
-  init (+0.023, 4 seeds) is within the band at 16. Open.
-- Gain step (`test_gain_lr`), widths 64-512: logit norm -0.023 (96 draws) against 0; after three shipped-path steps,
-  z's orthogonal change -0.034 and its aligned part +0.043 against 0 and 1/2 (40 draws).
-- Score-parameter steps on spread attention under Adam, T = 32..1024: W_q -0.109, W_k -0.095 against seq^0. Open.
-- Lipschitz (`test_lipschitz`): certified constants at measured init norms have noise-dominated local slopes with no
-  geometric trend at widths (depths) 8..128, so they cannot be extrapolated (strict xfail); their last slopes are
-  live, within their bands on held-out initialisations, six mlp constants at the band's edge on the gated ones
-  (-0.047 to -0.058 against 0; strict xfail). Along width ~ depth^2 under L^-1 n^-1 the slopes are not geometric at
-  ratios 1..16 (block -2.49, -3.17, -3.16, -3.09 against -3; others -0.32, -0.32, -0.18, -0.09 against 0; strict
-  xfail); each last slope is nearer its exponent than any other (live).
-- Init norms at widths 16→32 (`test_lipschitz` `test_weight_scales_match_the_measured_norms`, 86 / 191 initialisations
-  planned by a pilot): against `weight_scales`' 0, mlp W_in -0.028, W_out -0.075; gpt wte -0.039, wpe -0.029, head
-  -0.073, the hidden matrices +0.008 to +0.016. The first Adam step's norms sit off 0 by its eps / |g| part only
-  (embeddings -1.1e-6 / -1.3e-6, gains -1.5e-8 to -4.1e-8, norm biases -1.9e-6 / -3.9e-6). Tripwires that bound
-  nothing (`NORM_OFFSETS`); six rows at the band's edge are strict xfails (`NORM_EDGE`). The norm gains' init norms
-  do not vary (nothing drawn) and are checked exactly, to float64 rounding.
+seed noise. Each offset is measured on held-out seed sets disjoint from the gated ones (the range is stated beside it)
+and recorded (`slope_null.deviation`: gated around engine + offset at its own band, failing when stale): a regression
+tripwire that bounds nothing, not a test of the exponent. Where held-out and gated sets disagree on whether an offset
+is beyond the band, it is gated apart as a strict expected miss (`slope_null.expected_miss`; the `*_EDGE` sets). The
+source is subleading terms at the sizes run unless named; none is derived. The offsets live in each test's table:
+- `test_depth_tied` `FORWARD_OFFSETS`; `test_hyper_depth_tied` `TIED_OFFSET`.
+- `test_propagation_measured` `RESPONSE_OFFSETS` (untied at L^-1: the decaying sum is still being added).
+- `test_depthmix` `ZERO_QUERY_OFFSETS` (tied reads reach the entries' scale by L = 256).
+- `test_muon_rank` `K_OFFSET`, `RAY_OFFSETS` (rank's finite-K terms).
+- `test_second_moment` `ROWS_OFFSET`; the sign estimator follows claims.SIGN_UPDATE_COHERENCE's exact finite-P law.
+- `test_precision_accumulation` `OFFSETS`, `BAND_EDGE`.
+- `test_dropout` `MLP_OFFSETS`, `MLP_EDGE`, `STACK_HALF`, `STACK_ONE` (open).
+- `test_gain_lr` `LOGIT_NORM`, `TRAINED_OFFSETS`, `TRAINED_EDGE`.
+- `test_rule_findings`: score-parameter steps on spread attention under Adam (open).
+- `test_lipschitz` `GROWING_EDGE`, `NORM_OFFSETS`, `NORM_EDGE`; certified constants' local slopes have no geometric
+  trend at these shapes (strict xfail), so they cannot be extrapolated.
+
+Precision: the standard rounding-error model on the same terms' exact partial sums predicts each fp16 and fp32 error
+slope (paired per seed set), except stochastic rounding of positive sums (+0.017, the u K stagnation regime) and the
+route normaliser (+0.03 to +0.04, open); round to nearest's error of squares exceeds u√K at K = 2048.
 
 Not finite-size, and not gated at the allowance:
 - Gradient peak (`test_gradient_peak`): without the peak rule W_r's first-step slope is 0.47 ± 0.011; the engine's
-  exponent for that lr is a worst-case bound, 1.0 (the propagated embed change enters through W_r's n^-1 init), not
-  attained by W_r (strict xfail); embed attains it.
-- Dropout on attention probabilities along seq 16..128 (shipped path, init): -0.124 +- 0.008 against 0. A differing
+  exponent for that lr is a worst-case bound, 1.0, not attained by W_r (strict expected miss); embed attains it.
+- Dropout on attention probabilities along seq 16..128 (shipped path, init): -0.124 ± 0.008 against 0. A differing
   assumption: nearby positions' values are correlated (`Assumptions.value_independence` beta < 1); beta is not
-  measured, so the slope is not derived (open; the test is a strict xfail).
-- The gain step's second-order remainders (test_gain_lr): their exponents are not derived (open); the test checks
+  measured, so the slope is not derived (open; strict expected miss).
+- The gain step's second-order remainders (`test_gain_lr`): their exponents are not derived (open); the test checks
   only that they fall below the first-order term, with no power check.
 
 ## 2026-11-06 — A wrong rule of a primitive's own fails its case except in seven directions, one of which hints at an engine error
@@ -84,7 +56,7 @@ Not finite-size, and not gated at the allowance:
 `test_primitive_case_fires_on_a_mutated_own_rule` shifts each rule (forward, delta, backward, parameter gradient) of
 each case's primitive by n^±1/2 along the case's axes and requires a refusal, a failing gate in some run, or an explained
 silence (equivalent mutant, only identically zero outputs changed, or a derived bound open on the side moved to, in the
-baseline too). Seven directions stay silent unexplained (strict xfails, `UNSEEN_MUTATIONS`):
+baseline too). Seven directions stay silent unexplained (strict expected misses, `UNSEEN_MUTATIONS`):
 - sinkhorn delta up: the raised rule re-derives a self-consistent init (forward W_logits engine = measured), so the case
   cannot tell the shipped rule from √n larger. `claims.SINKHORN_STEP_DERIVATIVE`, the rule's source, is an upper bound
   (`Sinkhorn.first_step_excluded`), but no derived bound (`bounds`) covers that check.
@@ -93,39 +65,26 @@ baseline too). Seven directions stay silent unexplained (strict xfails, `UNSEEN_
   one-line identity-like backward may be an engine error in depth_stack's backward; it needs a theory-first look, no
   resolution is claimed here.
 - feature_reduce backward down (W_in's gradient) and sink_softmax parameter gradient down: the shifted exponent stays
-  within the allowance plus the margin, so those cases are underpowered at n^1/2. A 1/2 shift clears the allowance
-  (0.30, 0.25) only by what the baseline error and the margin leave: feature_reduce (error 0.18, margin 0.17 at 10
-  seeds) needs the margin below 0.02, of the order of 400 seeds; sink_softmax (error 0.05, margin 0.22 at 44) about 55.
+  within the allowance plus the margin, so those cases are underpowered at n^1/2 (about 400 and 55 seeds needed).
 - score_bias delta down and depth_read delta down: the derivation changes (depth_read: its own-change exponents) but no
   checked exponent does.
 
 ## 2026-11-06 — Attention-mask nulls: 213 of 240 powered, 17 unresolved and stated by their rules, none contradicted
 
-Refines 2026-11-03. 22 nulls of `test_attention_mask_signals` were skipped as powerless: a mutant inside the 10% / 20%
-budget passes the budget check. Each null now also reads `_nearer`, the execution's signed distance from the midpoint
-of the shipped and mutant predictions (noise the executed statistic's only). It counts only where half the mutant's
-displacement exceeds the shipped prediction's measured residual: otherwise its sign is the model error's, not the
-rule's. The coherence family gains an identity-covariance mutant and, on the zero-slot cases, the slot mutant (the zero
-key read as a Gaussian key). Calibration block (10,000 seeds), powered at z >= 9.57: kernel 99 / 102, rms 17 / 18,
-coherence 60 / 80, slot 7 / 10, centring 18 / 18, scale 12 / 12; 29 only by `_nearer` (half-gap over residual 1.3-483).
-- Unresolved, the rule stating it unconfirmed where it fires (`softmax.ScoreRows.unconfirmed`):
-  - the zero slot's key-slot mean square at T = 4 lies midway between the shipped 0.81 and the Gaussian-key 1.15 (z
-    -0.9): the zero-slot rule is not confirmed at T = 4 (4 x 6: z 28.8); nor its 5-8% effect on W_k's RMS (z 3.9, 1.6)
-    or on the step coherence of W_k at T = 4 (z 1.6) and W_v (both cases; at T = 4 the execution is 8x nearer the
-    Gaussian-key reading at i.i.d. targets, z -5.3, short of a contradiction);
-  - the mask's effect on W_v's step coherence (causal 6 x 4 skewed, window over 8 keys, window 6 x 4: shipped and
-    mutant 0.1-3% apart, residuals larger) and on W_q's RMS over 8 windowed keys (z 5.3);
-  - the query gradient's 0.7-1.2% cross-row correlation on unmasked keys at i.i.d. targets (kernel against the
-    identity: z 12-13, but half-gap over residual 0.12-0.19); at the skewed law it is resolved.
-- Equal (no null; asserted, with the rule's statement): W_q's step coherence on fully visible rows (cross 4 x 6, both
-  zero-slot cases) is the identity's and the Gaussian-key reading's value exactly. The coherence formula at an identity
-  Jacobian Gram matrix reads only the kernel's diagonal, so it is blind to the rows' equicorrelation (2.875 at rho 0,
-  0.008, 0.1); the z -158..-500 listed before was the budget check of an identical prediction, not a contradiction.
-- None contradicted: no execution lies within half the gap of a mutant with z <= -9.57 (window 6 x 4 W_v at i.i.d.
-  targets, z -12, has half-gap over residual 0.05: the model error's sign).
+Refines 2026-11-03. Nulls of `test_attention_mask_signals` inside the budget were skipped as powerless; each now also
+reads `_nearer`, the execution's signed distance from the midpoint of the shipped and mutant predictions, counted only
+where half the mutant's displacement exceeds the shipped prediction's measured residual. The coherence family gains an
+identity-covariance mutant and, on the zero-slot cases, the slot mutant (the zero key read as a Gaussian key).
+- Unresolved, each stated unconfirmed by its rule where it fires (`softmax.ScoreRows.unconfirmed`):
+  - the zero slot's key-slot mean square at T = 4 and its effects on W_k's RMS and W_k / W_v step coherence;
+  - the mask's effect on W_v's step coherence and on W_q's RMS over 8 windowed keys;
+  - the query gradient's cross-row correlation on unmasked keys at i.i.d. targets (resolved at the skewed law).
+- Equal (no null; asserted, with the rule's statement): W_q's step coherence on fully visible rows is the identity's
+  and the Gaussian-key reading's value exactly (at an identity Jacobian Gram matrix the formula reads only the kernel's
+  diagonal).
+- None contradicted.
 The budgets stay unverified (`UNVERIFIED_SIGNAL_BUDGET`, `UNVERIFIED_RMS_BUDGET`; todo "Bound SCORE_ROWS's error"): the
-law's error is a term beyond the row law, not identified; the measured deficit grows with T (W_q RMS 0.85 / 0.81 / 0.77
-at T = 4 / 8 / 16).
+law's error is a term beyond the row law, not identified, and the measured deficit grows with T.
 
 ## 2026-11-06 — The release "write" role was gauge-dependent: under unit scaling the lr-sign rule called residual writes "hidden"
 

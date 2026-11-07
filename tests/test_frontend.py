@@ -3438,21 +3438,47 @@ def test_tied_head_without_multiplier_uses_final_norm_instead():
     assert r["ln_f.weight"].init_std == n(-1)
 
 
+def _score_projections(graph) -> tuple[set[str], set[str]]:
+    """The parameters from each score contraction's operands back to their nearest linear map (inclusive), and the
+    nearest parameter consuming each attention output: from the graph's structure."""
+    consumers = {}
+    for op in graph.ops:
+        for x in op.inputs:
+            consumers.setdefault(id(x), []).append(op)
+    feeding, pending = set(), [x for op in graph.ops if op.kind == "contract" for x in op.inputs]
+    while pending:
+        op = pending.pop().producer
+        if op is not None:
+            feeding |= {op.param.name} if op.param is not None else set()
+            pending += [] if op.kind == "linear" else list(op.inputs)
+    consuming, pending = set(), [op.output for op in graph.ops if op.kind == "attend"]
+    while pending:
+        for op in consumers.get(id(pending.pop()), ()):
+            if op.param is not None:
+                consuming.add(op.param.name)
+            else:
+                pending.append(op.output)
+    return feeding, consuming
+
+
 def test_sqrt_d_attention_with_growing_head_dim_shrinks_q_and_k():
-    """SDPA's 1/sqrt(head_dim) with head_dim ~ width is muP's 1/head_dim attention reparameterized: the fused qkv
-    projection times s, the square root of the two traced score factors' ratio (shared by q and k), and c_proj times
-    1/s (v's share undone). The engine's rules are the 1/head_dim model's pushed through it (init and lr times s, eps
+    """SDPA's 1/sqrt(head_dim) with head_dim ~ width is muP's 1/head_dim attention reparameterized: the projection
+    feeding the scores times s, the square root of the two traced score factors' ratio (shared by q and k; fused, v
+    too), and the weight consuming the attention output times 1/s (v's share undone), both read off the graph
+    (`_score_projections`). The engine's rules are the 1/head_dim model's pushed through it (init and lr times s, eps
     over s), every other parameter's the same."""
     def traced(scale):
         t, d, r = rules_for(lambda w: GPT(w, head_dim=w // 2, attention_scale=scale(w)), TOKENS, {"idx": "BT"})
         assert d.issues == [] and d.lazy() == {}
         (factor,) = {op.attrs["factor"] for op in t.graph.ops if op.kind == "contract"}
-        return factor, d, r
-    sdpa, d, r = traced(lambda w: None)
-    mup, _, reference = traced(lambda w: 1 / (w // 2))
+        return factor, t.graph, d, r
+    sdpa, graph, d, r = traced(lambda w: None)
+    mup, _, _, reference = traced(lambda w: 1 / (w // 2))
     s = (mup - sdpa) / 2
+    feeding, consuming = _score_projections(graph)
+    assert feeding and consuming and not feeding & consuming
     for name, rule in reference.items():
-        k = s if ".c_attn." in name else -s if name.endswith(".c_proj.weight") else Mono()
+        k = s if name in feeding else -s if name in consuming else Mono()
         init = None if rule.init_std is None else rule.init_std + k
         assert (r[name].init_std, r[name].lr, r[name].eps) == (init, rule.lr + k, rule.eps - k), name
     assert s != Mono() and d.delta["scaled_dot_product_attention_scores"] == Mono()

@@ -483,7 +483,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - non-lazy tensors — solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: `desiderata.DesiderataReport.unmet`). At `assumptions.NON_LAZY`
 - nondegenerate reads — solver obligation, checked on the derived point (`desiderata.DesiderataReport.regimes`; unmet: `desiderata.DesiderataReport.unmet`). At `assumptions.NONDEGENERATE`
 - probed effective positions — diagnostic — finite-size joint-gradient P_eff for the supplied examples, stored on the ops by `frontend._probe_effective_positions`; no rule reads it. At `frontend._probe_effective_positions`
-- query cross-row correlation unconfirmed — validation record — execution does not confirm the query gradient's cross-row correlation on fully visible rows at i.i.d. targets (below the score-row law's error); stated there. At `primitives.softmax.QUERY_CORRELATION_UNCONFIRMED`
+- query cross-row correlation unconfirmed — validation record — execution does not confirm the query gradient's cross-row correlation at i.i.d. targets (below the score-row law's error); stated on every fully visible row set, a blanket flag. At `primitives.softmax.QUERY_CORRELATION_UNCONFIRMED`
 - validation-only spectra — validation input — measured spectra change diagnostic gains only; group constants use unprobed theory. At `step_constants.StepConstants.stated`
 
 `Stated(...)` calls whose name is computed (they rebuild serialised assumptions): `rules_data._load_stated`

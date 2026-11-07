@@ -43,7 +43,7 @@ from tensor_engine.rules import Assumptions
 from tensor_engine.solve import derive_for
 from tests.cached import cache, copied
 from tests.conftest import is_slow
-from tests.slope_null import SETS, Mean, log_slope
+from tests.slope_null import SETS, Mean, expected_miss, log_slope
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 # finite-size allowances (`validate.off`): how far a slope at these sizes may sit from its asymptotic exponent
@@ -1307,10 +1307,10 @@ def _unexplained(label, baseline, base_d, checks, d, allowance) -> str | None:
     return None
 
 
-def _assert_mutation_seen(kind, rule, sign, runs):
-    """The primitive ``kind``'s ``rule`` shifted by n^``sign``/2 along a run's axis fails the case in some of ``runs``
-    (each (axis, allowance, baseline, measure), ``baseline()`` the unmutated run's checks and derivation): refused
-    (`DerivationError`) or failing the gate. Otherwise every run's silence must be explained (`_unexplained`). A
+def _unseen_reasons(kind, rule, sign, runs) -> list:
+    """Why the primitive ``kind``'s ``rule`` shifted by n^``sign``/2 along a run's axis goes unseen in ``runs`` (each
+    (axis, allowance, baseline, measure), ``baseline()`` the unmutated run's checks and derivation), [] when some run
+    refuses it (`DerivationError`) or fails the gate, or every run's silence is explained (`_unexplained`). A
     certified forward rule (`forward_homogeneity_certificates`) is refused statically
     (`test_a_certified_forward_rule_refuses_a_shifted_term`), so its guard is bypassed here to run the detector."""
     label, silent = f"{kind} {rule} {sign:+d}/2", []
@@ -1323,12 +1323,21 @@ def _assert_mutation_seen(kind, rule, sign, runs):
             try:
                 checks, d = _recorded(measure)
             except DerivationError:
-                return
+                return []
         assert measured(checks) == measured(base_checks)
         if validate.fired(checks, allowance):
-            return
+            return []
         silent.append(_unexplained(label, base_checks, base_d, checks, d, allowance))
-    assert not any(silent), "; ".join(filter(None, silent))
+    return list(filter(None, silent))
+
+
+def _assert_mutation_seen(kind, rule, sign, runs):
+    """`_unseen_reasons` is empty, or, for a key of `UNSEEN_MUTATIONS`, a strict expected miss."""
+    reasons = _unseen_reasons(kind, rule, sign, runs)
+    unseen = UNSEEN_MUTATIONS.get((kind, rule, sign))
+    if unseen:
+        expected_miss(reasons, unseen)
+    assert not reasons, "; ".join(reasons)
 
 
 # Mutations left silent and unexplained, each a finding (docs/findings.md): strict, so a case that gains the power
@@ -1353,12 +1362,7 @@ def _mutation_id(kind, rule, sign):
 
 def _mutation_ids():
     """Every rule of every case's primitive, both signs, over all the case's runs (all slow)."""
-    def marks(kind, rule, sign):
-        reason = UNSEEN_MUTATIONS.get((kind, rule, sign))
-        return [pytest.mark.slow] + (
-            [pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)] if reason else [])
-
-    return [pytest.param(kind, rule, sign, id=_mutation_id(kind, rule, sign), marks=marks(kind, rule, sign))
+    return [pytest.param(kind, rule, sign, id=_mutation_id(kind, rule, sign), marks=pytest.mark.slow)
             for kind, case in sorted(_cases().items())
             for rule in _rules_of(kind, case.graph()) for sign in (1, -1)]
 
@@ -1401,13 +1405,20 @@ def _cheapest_run(kind):
 
 
 def _fast_ids():
-    """One mutation per case kind: its first observable rule, up, in the cheapest run."""
+    """One mutation per case kind: its first observable rule, up, in the cheapest run; a kind whose mutated cheapest
+    run is slow (`tests.conftest.SLOW`: the mutant re-derives uncached) is left to the slow grid, which covers it."""
     out = []
     for kind, case in sorted(_cases().items()):
         rule = next((r for r in _rules_of(kind, case.graph()) if _observable(kind, r, case.graph())), None)
-        if rule is not None:
-            out.append(pytest.param(kind, rule, id=_mutation_id(kind, rule, 1)))
+        if rule is None:
+            continue
+        mutation = _mutation_id(kind, rule, 1)
+        if not is_slow(f"tests/test_conformance.py::{FAST_MUTATION}[{mutation}]"):
+            out.append(pytest.param(kind, rule, id=mutation))
     return out
+
+
+FAST_MUTATION = "test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run"
 
 
 @pytest.mark.parametrize("kind,rule", _fast_ids())

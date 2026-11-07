@@ -1,4 +1,5 @@
 """A norm gain's first Adam step in a square-linear/readout graph."""
+import functools
 from fractions import Fraction
 
 import numpy as np
@@ -11,7 +12,8 @@ from tensor_engine.assumptions import Propagation
 from tensor_engine.graph import total_size
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tests.slope_null import FINDING, Mean, alone, deviation, fresh, log_slope, misses, predicted, shifted
+from tests.slope_null import (FINDING, Mean, alone, deviation, expected_miss, fresh, log_slope, misses, predicted,
+                              shifted)
 
 WIDTHS = (64, 128, 256, 512)
 EXPLOSION = Fraction(1, 2)      # width exponent of the growing readout component `_draw` adds orthogonally
@@ -154,10 +156,11 @@ def _assert_orthogonal_amplitude(ratio):
 
 DRAWS, TRAINED_DRAWS = 96, 40
 # recorded offsets (regression tripwires, not tests of the exponent), measured on held-out draws DRAWS .. 2 DRAWS - 1
-# and TRAINED_DRAWS .. 2 TRAINED_DRAWS - 1 (`FINDING`); the trained logits' +0.042 sits at its band's edge
-# (0.041) there and is not recorded
+# and TRAINED_DRAWS .. 2 TRAINED_DRAWS - 1 (`FINDING`)
 LOGIT_NORM = -0.023
 TRAINED_OFFSETS = {"orthogonal": -0.034, "aligned": 0.043}
+# at the band's edge: the held-out draws put it beyond the band (+0.042, band 0.041), the gated ones within: gated apart
+TRAINED_EDGE = {"logits": 0.042}
 
 
 def _assert_conforms(slopes, names, expected, offsets=None):
@@ -400,10 +403,24 @@ def test_cross_entropy_gain_step_survives_initialized_logit_dependence():
     _assert_attenuation_detected(0)
 
 
+@functools.cache
+def _trained_slopes(first=0):
+    """{quantity: slopes of TRAINED_DRAWS draws from ``first``} after three shipped-path steps."""
+    results = [_cross_entropy_draw(seed, train_steps=3) for seed in range(first, first + TRAINED_DRAWS)]
+    return {name: np.array([result[0][name] for result in results]) for name in results[0][0]}
+
+
 @pytest.mark.slow
 def test_cross_entropy_gain_step_after_shipped_path_training():
-    """Finite-width evidence after three shipped-path steps."""
-    results = [_cross_entropy_draw(seed, train_steps=3) for seed in range(TRAINED_DRAWS)]
-    slopes = {name: np.array([result[0][name] for result in results]) for name in results[0][0]}
-    _assert_conforms(slopes, ("logits", "orthogonal", "linearization", "aligned"), _exponents(), TRAINED_OFFSETS)
+    """Finite-width evidence after three shipped-path steps; `TRAINED_EDGE` apart."""
+    names = [name for name in ("logits", "orthogonal", "linearization", "aligned") if name not in TRAINED_EDGE]
+    _assert_conforms(_trained_slopes(), names, _exponents(), TRAINED_OFFSETS)
     _assert_attenuation_detected(3)
+
+
+@pytest.mark.slow
+def test_cross_entropy_gain_step_after_training_at_the_band_edge():
+    """`TRAINED_EDGE`'s slopes: a strict expected miss of their recorded offsets (`expected_miss`)."""
+    measured = {name: Mean.of(_trained_slopes()[name]) for name in TRAINED_EDGE}
+    deviations = [deviation(name, offset, FINDING) for name, offset in TRAINED_EDGE.items()]
+    expected_miss(misses(measured, _exponents(), deviations), f"offset at the band's edge ({FINDING})")

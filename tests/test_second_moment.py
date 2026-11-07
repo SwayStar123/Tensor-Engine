@@ -160,8 +160,8 @@ def _gains(transform, first: int) -> list[float]:
 
 
 @functools.cache
-def _curves(transform):
-    return [_gains(transform, 5 + k) for k in range(SETS)]
+def _curves(transform, first=5):
+    return [_gains(transform, first + k) for k in range(SETS)]
 
 
 def _exponents(transform) -> tuple[float, float]:
@@ -194,7 +194,7 @@ def test_a_sign_step_follows_the_claims_finite_size_law():
 
 
 # the rows estimator's last slope below the law's exponent beyond the band (its fluctuation term, P / n = 1 / (16 P)),
-# measured on held-out seed sets (`slope_null.FINDING`)
+# measured on held-out seed sets 5 + SETS .. 4 + 2 SETS (`_curves(ROW_NORMALISED, 5 + SETS)`; `FINDING`)
 ROWS_OFFSET = -0.0005
 
 

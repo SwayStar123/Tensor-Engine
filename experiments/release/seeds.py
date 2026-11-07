@@ -20,12 +20,12 @@ def power(a, spread, seeds, level):
 
 def seed_count(rows):
     """(the smallest seed count >= 2 at which every low-side fit of the pilot's ``rows`` (`coord.criteria`, judged)
-    reaches POWER, with each fit's a and spread; None, with the reasons, where the pilot cannot support it). The effect
-    and spread are the pilot's a and its per-seed standard deviation; the level is the gate's (`coord.level`) over
-    the pilot's fits, which are the gate's. A pilot row undetermined other than as reported, or with a <= 0 or a
+    reaches POWER and every slope check's margin (`Check.margin`, the pilot's spread) is within SLOPE_TOLERANCE, with
+    each fit's a and spread; None, with the reasons, where the pilot cannot support it). The effect and spread are the
+    pilot's a and its per-seed standard deviation; the level is the gate's (`coord.level`) over the pilot's fits and
+    slope checks, which are the gate's. A pilot row undetermined other than as reported, or with a <= 0 or a
     non-finite a or spread, leaves the count undetermined. Each effect records whether its row failed in the pilot
-    on what more seeds do not fix (the slope check, the lack-of-fit F). The count also brings every slope check's margin
-    (`Check.margin`, the pilot's spread) within SLOPE_TOLERANCE: a wider one leaves the check underpowered."""
+    on what more seeds do not fix (the slope check, the lack-of-fit F)."""
     reasons = [f"{row['arm']} {row['quantity']} {row['tensor']}: undetermined: {row['undetermined']}"
                for row in rows if row["undetermined"] and not row["reported"]]
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
@@ -34,14 +34,13 @@ def seed_count(rows):
                 "fails_regardless": not row["slope_holds"] or fit["F"] > fit["F_threshold"]} for row, fit in fits]
     reasons += [f"{e['arm']} {e['quantity']} {e['tensor']}: a = {e['a']:.4g}, spread {e['spread']:.4g}"
                 for e in effects if not (e["a"] > 0 and 0 < e["spread"] < math.inf and e["a"] < math.inf)]
-    if reasons or not fits:
-        return None, reasons or ["the pilot has no low-side fit"]
-    fit_at = level(len(fits))
     slopes = [slope_check(row) for row in rows if row["slope"] is not None]
-    slope = level(len(slopes))
+    if reasons or not (fits or slopes):
+        return None, reasons or ["the pilot has neither a low-side fit nor a slope check"]
+    fit_at, slope = level(len(fits)), level(len(slopes))
 
     def enough(seeds):
-        return (min(power(e["a"], e["spread"], seeds, fit_at) for e in effects) >= POWER
+        return (all(power(e["a"], e["spread"], seeds, fit_at) >= POWER for e in effects)
                 and all(check.margin(slope, seeds) <= SLOPE_TOLERANCE for check in slopes))
 
     high = 2    # power rises with the seed count at a > 0: double, then bisect to the smallest

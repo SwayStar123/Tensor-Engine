@@ -51,10 +51,11 @@ MASKED_ROWS_UNCONFIRMED = Stated(
     "A blanket flag: the engine does not know which statistics fall below that error")
 QUERY_CORRELATION_UNCONFIRMED = Stated(
     "query cross-row correlation unconfirmed",
-    "with every key visible to every query and no shared loss gradient (i.i.d. targets), the query gradient's "
-    "predicted cross-row correlation (0.7-1.2%, measured at T = 4; findings 2026-11-06) is below the score-row law's "
-    "error, and execution does not confirm it over uncorrelated rows; on these rows the query projection's step "
-    "coherence reads none of that correlation")
+    "with every key visible to every query, the query gradient's predicted cross-row correlation where no loss "
+    "gradient is shared (i.i.d. targets: 0.7-1.2%, measured at T = 4; findings 2026-11-06) is below the score-row "
+    "law's error, and execution does not confirm it over uncorrelated rows; on these rows the query projection's step "
+    "coherence reads none of that correlation. A blanket flag on every fully visible row set: the rows do not know "
+    "whether a loss gradient is shared")
 
 
 class Softmax(Primitive):

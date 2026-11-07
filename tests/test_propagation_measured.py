@@ -82,7 +82,7 @@ def test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_
 
 
 # untied at L^-1 the decaying sum is still being added to the change at L = 16 .. 32, measured on held-out seed sets
-# (`slope_null.FINDING`)
+# SETS .. 2 SETS - 1 (`response(..., first_seed=SEEDS_PER_SET * k)`; `slope_null.FINDING`)
 RESPONSE_OFFSETS = {("-1", False): -0.094}
 
 

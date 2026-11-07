@@ -220,9 +220,10 @@ def test_effective_rank_is_min_of_uses_and_width_with_a_switch_at_k_equals_n(n):
 
 
 @functools.cache
-def _k_slopes(n):
+def _k_slopes(n, first=0):
+    """Over SETS seeds from ``first``, one seed per set."""
     lo = [k for k in (4, 8, 16, 32, 64, 128) if k <= n // 2]
-    return Mean.of([log_slope(lo, [_direction(n, k, seed)[0] for k in lo]) for seed in range(SETS)])
+    return Mean.of([log_slope(lo, [_direction(n, k, seed)[0] for k in lo]) for seed in range(first, first + SETS)])
 
 
 def _branches():
@@ -233,8 +234,8 @@ def _branches():
             for cond in (lambda e: e > 0, lambda e: e == 0)]
 
 
-# the slope over K = 4 .. n / 2 below the engine's unsaturated exponent beyond the band, measured on held-out seed sets
-# (K = n / 2 is within the switch; `slope_null.FINDING`)
+# the slope over K = 4 .. n / 2 below the engine's unsaturated exponent beyond the band, measured on held-out seeds
+# SETS .. 2 SETS - 1 (`_k_slopes(256, SETS)`; K = n / 2 is within the switch; `slope_null.FINDING`)
 K_OFFSET = -0.050
 
 
@@ -255,10 +256,11 @@ WIDTHS = [32, 64, 128, 256, 512]
 
 
 @functools.cache
-def _ray_curves(rho):
-    """Undamped (eps = 0): the normalisation's damping eps / |G|, |G| ~ n, would add its own width dependence."""
+def _ray_curves(rho, first=0):
+    """Over SETS seeds from ``first``, undamped (eps = 0): the normalisation's damping eps / |G|, |G| ~ n, would add its
+    own width dependence."""
     return [[math.sqrt(_direction(n, max(1, round(n ** rho)), seed, eps=0.0)[0] / (n * n)) for n in WIDTHS]
-            for seed in range(SETS)]
+            for seed in range(first, first + SETS)]
 
 
 def _ray_exponents(rho):
@@ -270,8 +272,8 @@ def _ray_exponents(rho):
     return engine, min(others, key=lambda e: abs(e - engine)) if others else None
 
 
-# the last slope (widths 256 .. 512) off the engine's exponent beyond the band, measured on held-out seed sets
-# (`slope_null.FINDING`; regression tripwires): the rank's finite-K terms
+# the last slope (widths 256 .. 512) off the engine's exponent beyond the band, measured on held-out seeds SETS ..
+# 2 SETS - 1 (`_ray_curves(rho, SETS)`; `slope_null.FINDING`; regression tripwires): the rank's finite-K terms
 RAY_OFFSETS = {1.0: 0.019, 1.5: 0.052}
 
 

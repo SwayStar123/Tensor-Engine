@@ -72,8 +72,8 @@ def _write_sum(alpha, tied, first_seed, seeds=SEEDS_PER_SET):
     return out
 
 
-# the tied sum's last slope (L = 16 .. 32) below its exponent beyond the band, measured on held-out seed sets
-# (`slope_null.FINDING`)
+# the tied sum's last slope (L = 16 .. 32) below its exponent beyond the band, measured on held-out seed sets SETS ..
+# 2 SETS - 1 (`_write_sum(alpha, True, SEEDS_PER_SET * k)`; `slope_null.FINDING`)
 TIED_OFFSET = -0.00034
 
 

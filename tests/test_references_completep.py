@@ -119,6 +119,8 @@ def check_claim(reference_name, name, quantity, rules, claims):
     got = getattr(rule, quantity)
     if quantity in ref.GAUGE_SIGN and (name, "multiplier") in claims:
         assert ref.in_claim_gauge(rule, claims, name, quantity) == claimed, key
+        if key in ref.KNOWN_DISAGREEMENTS:      # a gauge disagreement: the raw cells differ
+            assert got != claimed, f"{key}: the raw cells agree; remove its gauge disagreement"
     elif key in ref.KNOWN_DISAGREEMENTS:
         assert got != claimed, f"{key} now agrees; remove its disagreement"
         assert ref.KNOWN_DISAGREEMENTS[key].strip(), f"{key}: no stated reason"
