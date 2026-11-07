@@ -1,4 +1,3 @@
-import TensorEngine.OpsReal.SinkhornFacts
 import TensorEngine.Proofs.StreamMix
 /-! The `iters ≥ 2` assumption exposes a final column normalization whose input has
 row mass below one.  At `iters = 1`, the input to the only column step is

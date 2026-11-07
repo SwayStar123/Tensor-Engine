@@ -206,8 +206,10 @@ class Sinkhorn(Primitive):
             tail = "; the transfer keeps eps times the composed depth fixed: the loss is a fixed factor, not vanishing"
         else:
             tail = "; eps does not shrink with depth: the loss grows with L (depth limit zero, gpt-6-pro p21 Lemma 2)"
-        proofs = () if iters == 1 else ("sinkhorn_leakage", "sinkhorn_stack_sup")
-        return Stated("Sinkhorn leakage over depth", text + tail, consequence=proofs)
+        if iters == 1:
+            return Stated("Sinkhorn leakage over depth", text + tail)
+        return Stated("Sinkhorn leakage over depth", text + tail,
+                      consequence=("sinkhorn_leakage", "sinkhorn_stack_sup"))
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """The logits' gradient on copies along the rows is the source-centered reading. Exact column sums (eps = 0)

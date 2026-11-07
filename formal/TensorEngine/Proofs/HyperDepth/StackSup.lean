@@ -1,6 +1,5 @@
-import TensorEngine.OpsReal.HyperResidual
-import TensorEngine.Proofs.HyperDepth.Leakage
 import Mathlib.Analysis.Normed.Group.Constructions
+import TensorEngine.Proofs.HyperDepth.Leakage
 
 /-! The executed Sinkhorn stack contracts in the sup norm: each column of `Ops.sinkhorn` keeps at most
 `q = n/(n+eps)` of its sources and `Ops.hyperUpdate` mixes through those columns. -/
