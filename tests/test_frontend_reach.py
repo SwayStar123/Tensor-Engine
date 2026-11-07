@@ -1378,10 +1378,17 @@ def test_top_level_frequency_buffer_serves_every_block():
     _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 16, "depth": 2}))
 
 
-def test_einsum_with_a_summed_label_of_size_above_one_is_not_rope():
-    """``ik,jk->ij`` sums k over 5 positions of the first factor: 5 t f, not a product of the two."""
+@pytest.mark.parametrize("expanded", [False, True])
+def test_einsum_over_a_summed_label_is_rope_only_at_size_one(expanded):
+    """``ik,jk->ij`` sums k: over the positions as one column it is their outer product with the frequencies (rope);
+    expanded to 5 columns it is 5 t f, not a product of the two."""
+    column = lambda positions: positions[:, None].float()  # noqa: E731
+    first = (lambda positions: column(positions).expand(-1, 5)) if expanded else column
     angles = lambda positions, frequencies: torch.einsum(  # noqa: E731
-        "ik,jk->ij", positions[:, None].float().expand(-1, 5), frequencies[:, None])
+        "ik,jk->ij", first(positions), frequencies[:, None])
+    if not expanded:
+        assert _rope(angles=angles, use_export=True)[1].attrs["buffer"] == "inv_freq"
+        return
     with pytest.raises(FrontendError, match="its angle table is not cat.f, f. over the last axis"):
         trace(lambda width: _Rotary(width, angles=angles), TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
 

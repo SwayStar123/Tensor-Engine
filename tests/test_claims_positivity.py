@@ -779,6 +779,25 @@ def test_normalized_residual_lower_matches_the_rule():
     assert set(positivity.STRUCTURAL[NORMALIZED_KEY]) == ALL_MET
 
 
+@pytest.mark.parametrize("bounded", [True, False])
+def test_exp_terms_are_attained_only_on_a_bounded_input(bounded):
+    """exp's e^-R lower bounds need |x| <= R: attained on a tanh's output (`assumptions.bounded_input_range`), only
+    upper bounds on a sub-Gaussian linear map (`assumptions.subgaussian_input`)."""
+    g = Graph()
+    d_in, n = g.dim("in"), g.dim("hidden", width=1)
+    h = g.linear(g.input("x", d_in), n, "W")
+    e = g.act(g.act(h, "tanh", name="t") if bounded else h, "exp", name="e")
+    g.loss(g.linear(e, d_in, "W_out"))
+    init = attainment.InitStructure(g, *zero_at_init(g, ()))
+    (op,) = [o for o in g.ops if o.attrs.get("fn") == "exp"]
+    table = attainment.attains_table()
+    keys = [key for key in positivity.STRUCTURAL if key[0] == "act"]
+    assert len(keys) == 3 and all(key[4].startswith("exp: ") and table[key][0] == "lower" for key in keys)
+    for key in keys:
+        kind, _ = attainment.gated(key, table[key], lambda: init.met(op))
+        assert kind == ("lower" if bounded else "upper_only"), key
+
+
 def test_normalized_residual_side_conditions_follow_the_graph():
     assert _residual_conditions(_normalized_stream(_normed("tanh"))) == {"res1": ALL_MET}
     # an unnormalised Gaussian branch or stream start has no per-draw lower bound by construction

@@ -574,12 +574,23 @@ def _renormalised_inputs(op, init) -> bool:
     return all(init.renormalised(t) for t in op.inputs[:2])
 
 
+def _bounded_input(op, init) -> bool:
+    """An on-range activation's input is bounded (`assumptions.bounded_input_range`): e^-R on |x| <= R; on a
+    sub-Gaussian one (`assumptions.subgaussian_input`) no lower bound is proved."""
+    from ..activations import ACTIVATIONS
+    from ..primitives.base import BOUNDED, entry_tail
+    return ACTIVATIONS[op.attrs["fn"]].on_range is None or entry_tail(op.inputs[0]) == BOUNDED
+
+
 # Lower entries whose side conditions are structural: condition name -> predicate (op, `attainment.InitStructure`);
 # where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated.
 STRUCTURAL = {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
+    **{key: {"bounded input": _bounded_input} for key in (
+        ('act', 'forward', 'act_exp_forward', 0, 'exp: 1'), ('act', 'delta', 'act_exp_lipschitz', 0, 'exp: dx0'),
+        ('act', 'backward', 'act_exp_backward', 0, 'exp: in0: g'))},
 }
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY}
 
@@ -661,7 +672,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'forward', 'act_leaky_relu_forward', 0, 'leaky_relu: x0'): 'exact',
     ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'lower: act_sigmoid_forward',
     ('act', 'forward', 'act_hardsigmoid_forward', 0, 'hardsigmoid: 1'): 'lower: act_hardsigmoid_forward',
-    ('act', 'forward', 'act_exp_forward', 0, 'exp: 1'): 'lower: act_exp_forward',          # e^-R on the range
+    ('act', 'forward', 'act_exp_forward', 0, 'exp: 1'): 'lower: act_exp_forward',          # bounded input (STRUCTURAL)
     ('act', 'forward', 'act_sqrt_forward', 0, 'sqrt: 1'): 'lower: act_sqrt_forward',       # m on the floor
     ('act', 'forward', 'passthrough', 0, 'gelu_tanh: x0'): 'lower: act_gelu_tanh_lower',
     ('act', 'forward', 'passthrough', 0, 'identity: x0'): 'exact',
@@ -693,7 +704,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
     ('act', 'delta', 'act_lipschitz', 0, 'tanh: dx0'):
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
-    ('act', 'delta', 'act_exp_lipschitz', 0, 'exp: dx0'): 'lower: act_exp_lipschitz',    # e^-R on the range
+    ('act', 'delta', 'act_exp_lipschitz', 0, 'exp: dx0'): 'lower: act_exp_lipschitz',    # bounded input (STRUCTURAL)
     ('act', 'delta', 'act_sqrt_lipschitz', 0, 'sqrt: dx0'):
         "upper_only: Lipschitz bound on the floor; sqrt' >= 1 / (2 sqrt M) only on a bounded range, not derived",
     ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',
@@ -717,7 +728,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: act_backward_lower does not cover leaky_relu (no input-law statement)",
     ('act', 'backward', 'act_backward', 0, 'relu6: in0: g'):
         "upper_only: act_backward_lower does not cover relu6 (no input-law statement)",
-    ('act', 'backward', 'act_exp_backward', 0, 'exp: in0: g'): 'lower: act_exp_backward',    # e^-R on the range
+    ('act', 'backward', 'act_exp_backward', 0, 'exp: in0: g'): 'lower: act_exp_backward',  # bounded input (STRUCTURAL)
     ('act', 'backward', 'act_sqrt_backward', 0, 'sqrt: in0: g'):
         "upper_only: 1 / (2 sqrt x) <= 1 / (2 sqrt m) on the floor; bounded below only on a bounded range, not derived",
     ('add', 'forward', 'add_forward', 0, 'x0'): 'exact',

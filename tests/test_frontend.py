@@ -12,7 +12,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
-from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.activations import ACTIVATIONS, resolve
 from tensor_engine.assumptions import (ExactRank, bounded_data, bounded_input_range, positive_input_floor,
                                        subgaussian_input)
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
@@ -29,8 +29,9 @@ from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
-from tensor_engine.graph import Count, Graph
-from tensor_engine.primitives.base import BOUNDED, SUBGAUSSIAN, data_premises, entry_tail
+from tensor_engine.graph import Count, Graph, total_size
+from tensor_engine.primitives.base import (BOUNDED, NONNEGATIVE, POSITIVE, SUBGAUSSIAN, data_premises,
+                                          entry_floor, entry_tail)
 from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.primitives.grouped import grouped_linear
@@ -4934,20 +4935,25 @@ class Scaled(nn.Module):
 
 
 @pytest.mark.parametrize(("init", "bounded", "tail"), (
-    (torch.ones, False, SUBGAUSSIAN), (torch.randn, True, SUBGAUSSIAN), (torch.randn, False, None)))
+    (torch.ones, False, SUBGAUSSIAN), (torch.randn, True, SUBGAUSSIAN), (torch.randn, False, None),
+    (torch.ones, True, None)))
 def test_a_gain_keeps_a_sub_gaussian_tail_only_under_its_init_law(init, bounded, tail):
     """x * w at init: a sub-Gaussian x times a constant w, or a bounded x times Gaussian entries, is sub-Gaussian; a
-    sub-Gaussian x times a Gaussian draw is sub-exponential only, so exp of it is refused."""
-    traced = trace(lambda w: Scaled(w, init, bounded), lambda m: (torch.randn(4, 6, 16),), (32, 64), {"x": "BTF"})
-    (gain,) = [op for op in traced.graph.ops if op.kind == "gain"]
-    assert gain.param.init_law == traced.base_init["g"][0]
-    assert entry_tail(gain.output) == tail
+    sub-Gaussian x times a Gaussian draw is sub-exponential only, and a bounded x times a constant of derived (possibly
+    growing) scale keeps no bounded range (`derived_scale_tail`), so exp of either is refused at trace (the gain's init
+    law is known when the exp is built)."""
+    def traced():
+        return trace(lambda w: Scaled(w, init, bounded), lambda m: (torch.randn(4, 6, 16),), (32, 64), {"x": "BTF"})
     if tail is None:
-        with pytest.raises(DerivationError, match="nor a sub-Gaussian law at init for its input"):
-            derive(traced.graph)
-    else:
-        (name,) = [op.output.name for op in traced.graph.ops if op.attrs.get("fn") == "exp"]
-        assert subgaussian_input(name, "exp", EXP_CLAIMS) in derive(traced.graph).stated
+        with pytest.raises(FrontendError, match="exp is Lipschitz and bounded only .* nor a sub-Gaussian law at init"):
+            traced()
+        return
+    graph = traced().graph
+    (gain,) = [op for op in graph.ops if op.kind == "gain"]
+    assert gain.param.init_law == ("const" if init is torch.ones else "normal")
+    assert entry_tail(gain.output) == tail
+    (name,) = [op.output.name for op in graph.ops if op.attrs.get("fn") == "exp"]
+    assert subgaussian_input(name, "exp", EXP_CLAIMS) in derive(graph).stated
 
 
 GATES = {
@@ -5019,15 +5025,69 @@ def test_powers_without_a_scale_rule_are_refused(fn, reason):
         trace(lambda w: Elementwise(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
 
 
-@pytest.mark.parametrize("fn", [lambda x: torch.sqrt(x * x + 1), lambda x: (x.square() + 0.5).sqrt(),
-                                lambda x: torch.sqrt(torch.sigmoid(torch.tanh(x)))])
+@pytest.mark.parametrize("fn", [
+    lambda x: torch.sqrt(x * x + 1), lambda x: (x.square() + 0.5).sqrt(),
+    lambda x: torch.sqrt(torch.sigmoid(torch.tanh(x))), lambda x: x * torch.sqrt((x * x).mean(-1, keepdim=True) + 1.0),
+    lambda x: x * torch.sqrt((x * x).sum(-1, keepdim=True) + 1.0),
+    lambda x: x * torch.sqrt(torch.sigmoid(torch.tanh(x)).mean(-1, keepdim=True))])
 def test_sqrt_of_a_floored_input_traces(fn):
-    """sqrt of h * h + c (a nonnegative value plus a positive constant) or of a sigmoid of a bounded input: an act
-    whose derivation states its input's positive floor (`assumptions.positive_input_floor`)."""
+    """sqrt of h * h + c (a nonnegative value plus a positive constant), of a sigmoid of a bounded input, or of a mean
+    or sum over features of either (a hand-written RMS statistic, not a norm): an act whose derivation states its
+    input's positive floor (`assumptions.positive_input_floor`)."""
     traced = trace(lambda w: Elementwise(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
     (op,) = [o for o in traced.graph.ops if o.kind == "act" and o.attrs["fn"] == "sqrt"]
     assert positive_input_floor(op.output.name, "sqrt", ACTIVATIONS["sqrt"].range_claims()) in derive(
         traced.graph).stated
+
+
+class BiasedGate(nn.Module):
+    """sqrt of a sigmoid of tanh(h) plus a trained bias: bounded at init (a zero bias), not at every step."""
+    def __init__(self, width: int):
+        super().__init__()
+        self.fc, self.head, self.b = nn.Linear(32, width), nn.Linear(width, 10), nn.Parameter(torch.zeros(width))
+
+    def forward(self, x):
+        return self.head(torch.sqrt(torch.sigmoid(torch.tanh(self.fc(x)) + self.b)))
+
+
+def test_a_sigmoid_floors_only_an_input_capped_at_every_step():
+    """sigmoid(x) >= sigmoid(-M) needs |x| <= M at every step: a tanh's output is (its cap), tanh(h) + a trained bias
+    is not (the bias drifts), so sqrt of its sigmoid is refused."""
+    with pytest.raises(FrontendError, match="no positive floor for its input sigmoid"):
+        trace(BiasedGate, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
+@pytest.mark.parametrize("negated", [False, True])
+def test_a_one_signed_activation_floors_only_as_declared_nonnegative(monkeypatch, negated):
+    """relu is declared nonnegative, so relu(h) + c is floored at c; -relu is one-signed but nonpositive, so
+    -relu(h) + c has no floor (it reaches below 0)."""
+    flipped = replace(ACTIVATIONS["relu"], torch=lambda x: -torch.relu(x), numpy=lambda x: -np.maximum(x, 0.0),
+                      nonnegative=False)
+    monkeypatch.setitem(ACTIVATIONS, "relu", flipped if negated else ACTIVATIONS["relu"])
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W")
+    shifted = g.offset(g.act(h, "relu", name="r"), "shifted", value=1.0)
+    assert ACTIVATIONS["relu"].one_signed
+    assert entry_floor(shifted) == (None if negated else POSITIVE)
+
+
+def test_a_reduction_keeps_a_floor_only_under_a_fixed_multiplier():
+    """c n^f sum_j x_j over n entries each >= m > 0 is >= c n^(1+f) m: a mean (f = -1) or a sum (f = 0) of floored
+    entries keeps the floor, a fixed shrinking multiplier (f < -1) only nonnegativity, and a freed one (derived, as
+    `rescaling` frees it) none."""
+    g = Graph()
+    d_in, n = g.dim("in"), g.dim("hidden", width=1)
+    h = g.linear(g.input("x", d_in), n, "W")
+    floored = {POSITIVE: g.offset(g.mul(h, h, "sq"), "pos", value=1.0), NONNEGATIVE: g.mul(h, h, "sq2")}
+    for floor, x in floored.items():
+        for operation in ("mean", "sum"):
+            reduced = g.feature_reduce(x, (n,), (), f"{operation}_{floor}", operation, (-1,), False)
+            op = reduced.producer
+            assert entry_floor(reduced) == floor
+            op.attrs["factor"] = total_size((n,)) * -2
+            assert entry_floor(reduced) == NONNEGATIVE
+            op.attrs["factor"] = None
+            assert entry_floor(reduced) is None
 
 
 @pytest.mark.parametrize(("fn", "kind", "slope"), [
@@ -5041,6 +5101,22 @@ def test_leaky_relu_traces_as_one_family(fn, kind, slope):
     acts = [o for o in traced.graph.ops if o.kind == "act"]
     assert [(o.attrs["fn"], o.attrs.get("negative_slope")) for o in acts] == ([(kind, slope)] if kind != "identity"
                                                                               else [("identity", None)])
+
+
+@pytest.mark.parametrize("slope", [0.0, 1.0])
+def test_leaky_relu_at_its_ends_executes_as_the_activation_it_traces_to(slope):
+    """F.leaky_relu at s = 0 and s = 1 equals the registry entry its trace names (relu, the identity) in forward and
+    backward, at 0 too (torch takes the slope there: relu'(0) = 0, identity'(0) = 1)."""
+    traced = trace(lambda w: Elementwise(w, lambda x: F.leaky_relu(x, slope)), lambda m: (torch.randn(4, 32),),
+                   (32, 64), {"x": "BF"})
+    (fn,) = [op.attrs["fn"] for op in traced.graph.ops if op.kind == "act"]
+    x = torch.cat((torch.randn(64, dtype=torch.float64), torch.zeros(3, dtype=torch.float64)))
+    ours, theirs = x.clone().requires_grad_(), x.clone().requires_grad_()
+    y, expected = resolve(ACTIVATIONS[fn].torch)(ours), F.leaky_relu(theirs, slope)
+    g = torch.randn_like(x)
+    y.backward(g)
+    expected.backward(g)
+    assert torch.equal(y, expected) and torch.equal(ours.grad, theirs.grad)
 
 
 @pytest.mark.parametrize("slope", [-0.1, 1.5])

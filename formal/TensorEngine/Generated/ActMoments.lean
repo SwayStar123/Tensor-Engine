@@ -26,7 +26,7 @@ def act_relu6_lower_identity : Prop :=
   ∀ v : NNReal, min ((v : ℝ) / 4) 3 ≤ ∫ z, Ops.relu6 z ^ 2 ∂(gaussianReal 0 v) ∧
     ∫ z, Ops.relu6 z ^ 2 ∂(gaussianReal 0 v) ≤ (v : ℝ) / 2
 
-/-- sin as executed (`Ops.Scalar.sin`) for z ~ N(0, v): E[sin(z)^2] = (1 - e^(-2v)) / 2 exactly (E cos 2z = e^(-2v), the Gaussian characteristic function). It lies in [v / (1 + 2v), v] (1 - e^(-u) >= u / (1 + u)): Theta(v) for v = O(1), so the passed-through [x] is attained at an O(1) or shrinking input.
+/-- sin as executed (`Ops.Scalar.sin`) for z ~ N(0, v): E[sin(z)^2] = (1 - e^(-2v)) / 2 exactly (E cos 2z = e^(-2v), the Gaussian characteristic function); proved is this equality only. Its consequence Theta(v) for v = O(1) (1 - e^(-u) lies between u / (1 + u) and u), so the passed-through [x] attained at an O(1) or shrinking input, is read from it, not proved.
     Used by: ATTAINS (act forward, sin: the passed-through [x] is attained). -/
 def act_sin_moment_identity : Prop :=
   ∀ v : NNReal, ∫ z, Ops.Scalar.sin z ^ 2 ∂(gaussianReal 0 v) = (1 - Real.exp (-2 * (v : ℝ))) / 2

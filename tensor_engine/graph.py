@@ -360,6 +360,7 @@ class Graph:
         # stream (its start tensor's name) -> its blocks there
         self.base_uses: dict[str, int] = {}
         self.base_depths: dict[str, int] = {}
+        self.init_laws: dict[str, str] = {}     # a traced parameter's base init, given at creation (`Param.init_law`)
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, *, base_size: int | None = None, **axes: Number) -> Dim:
@@ -487,7 +488,7 @@ class Graph:
                zero_init: bool = False, group_dims: tuple[Dim, ...] = ()) -> Param:
         if name in self.params:
             raise ValueError(f"duplicate parameter {name!r} (use linear(..., shared=name) to share weights)")
-        p = Param(name, out_dims, in_dims, zero_init, group_dims=group_dims)
+        p = Param(name, out_dims, in_dims, zero_init, group_dims=group_dims, init_law=self.init_laws.get(name))
         self.params[name] = p
         return p
 

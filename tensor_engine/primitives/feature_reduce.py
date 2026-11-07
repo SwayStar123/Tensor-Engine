@@ -11,8 +11,8 @@ from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
 from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
-from .base import (POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, derived_factor, passes,
-                   rescaled, scaled_tail)
+from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums,
+                   derived_factor, passes, rescaled, scaled_tail)
 
 
 ALIGNED_CHANGES = Stated(
@@ -137,8 +137,12 @@ class FeatureReduce(Primitive):
         return super().copy_flow(op, copies) & {dim.name for dim in op.inputs[0].dims}
 
     def entry_floor(self, op, floors):
-        # a mean or a sum of at least one entry floored at m (or nonnegative) is too
-        return None if op.has_factor else floors[0]
+        # c n^f sum_j x_j over n >= 1 entries each >= m > 0 is >= c n^(1+f) m, at least a constant while f >= -1 (a mean,
+        # a sum); a fixed multiplier keeps nonnegativity; a free one (derived, possibly shrinking) keeps no floor
+        if op.factor is None or floors[0] is None:
+            return None
+        keeps = floors[0] == POSITIVE and (-total_size(op.attrs["over"])).le(op.factor)
+        return POSITIVE if keeps else NONNEGATIVE
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean
