@@ -29,6 +29,7 @@ from tensor_engine import (
 )
 from tensor_engine.exponents import ONE
 from tensor_engine.frontend import original_parameter_name
+from tensor_engine.init_law import nested_normal_
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures
@@ -67,14 +68,18 @@ def initialize(cfg, model):
         with torch.no_grad():
             for name, parameter in model.named_parameters():
                 std = ordinary_init_std(cfg, shapes, name, parameter)
-                if std is not None:
+                if std is None:
+                    continue
+                if cfg.nested_init:
+                    nested_normal_(parameter, std, cfg.seed, name)
+                else:
                     parameter.normal_(0, std)
         info["mup_shapes"] = shapes
         return info
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
         traced, derivation, rules = _engine(cfg)
     scale = target_scale(cfg)
-    traced.init_(model, rules, scale)
+    traced.init_(model, rules, scale, nested=cfg.seed if cfg.nested_init else None)
     traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
     return {
         "traced": traced,

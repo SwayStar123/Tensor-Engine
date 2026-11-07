@@ -74,7 +74,8 @@ from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE,
                      identity_root, node_argument, op_key, size_read)
 from .graph import Count, Dim, Graph, Op, Param, Reduction, Tensor
-from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
+from .init_law import (InitLaw, base_law, matrices, nested_normal_, nested_uniform_, orthogonal_, plan_stated, rms,
+                       stated, uniform_)
 from .norm_ball import NormBall
 from .param_geometry import contracted
 from .parameterization import Rule
@@ -714,10 +715,13 @@ class Traced:
 
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
-              init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple[Stated, ...]:
+              init_law: InitLaw | str = InitLaw.GAUSSIAN, nested: int | None = None) -> tuple[Stated, ...]:
         """Re-initialise fresh parameters with the scaled base-model init, zero-mean random ones drawn from
         ``init_law``, the others' own tensors rescaled; returns what the law's limits, the derived constants and the plan
         assume (`init_law.stated`, `init_law.plan_stated`).
+
+        ``nested=seed`` draws each random parameter as the leading block of one seed-and-name-keyed master array
+        (`init_law.nested_normal_`), so widths share randomness at unchanged marginals; orthogonal init has no such draw.
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched. Fresh
         frozen parameters are still initialised.
@@ -728,6 +732,8 @@ class Traced:
         zero = [name for name, value in own.items() if value == 0]
         if zero:        # checked before any change, so a refusal leaves the model as it was
             raise ValueError(f"{', '.join(zero)}: base init kept and rescaled, but the module's tensor is zero")
+        if nested is not None and any(kind == "orthogonal" for _, kind, _ in plan):
+            raise ValueError("nested init has no orthogonal draw with exact marginals: use the gaussian or uniform law")
         for name, kind, value in plan:
             p = params[name]
             if kind == "zero":
@@ -738,10 +744,14 @@ class Traced:
                 p.mul_(value / own[name])
             elif kind == "orthogonal":
                 orthogonal_(p, *value)
-            elif kind == "uniform":
+            elif kind == "uniform" and nested is None:
                 uniform_(p, value)
-            else:
+            elif kind == "uniform":
+                nested_uniform_(p, value, nested, name)
+            elif nested is None:
                 p.normal_(0.0, value)
+            else:
+                nested_normal_(p, value, nested, name)
         return stated(init_law, self.graph) + plan_stated(plan)
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],

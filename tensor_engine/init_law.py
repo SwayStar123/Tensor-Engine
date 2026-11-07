@@ -15,8 +15,11 @@ from __future__ import annotations
 
 from typing import Callable
 
+import torch
+
 from .assumptions import Choice, Stated
 
+TILE = 64                   # nested draws: entries per dimension of one seeded block (a width is a multiple of it or pays a partial tile)
 ZERO_MEAN_ALPHA = 1e-9      # `base_law`'s per-parameter false-detection rate under i.i.d. zero-mean Gaussian entries
 
 
@@ -58,6 +61,35 @@ def uniform_(p, std: float):
     """Fill ``p`` in place, entries ``UNIFORM`` of RMS ``std``. `codegen._RUNTIME` repeats this bound."""
     bound = 3 ** 0.5 * std
     return p.uniform_(-bound, bound)
+
+
+def _nested(p, draw, seed: int, key: str):
+    """Fill ``p`` with the leading block of a master array of iid ``draw``s keyed by (seed, key): the entry at an index
+    depends on (seed, key, index) only, so a tensor is the leading block of any larger one."""
+    import hashlib
+    import itertools
+
+    out = torch.empty(p.shape, dtype=torch.float32)
+    for tile in itertools.product(*(range(-(-n // TILE)) for n in p.shape)):
+        digest = hashlib.blake2b(repr((seed, key, tile)).encode(), digest_size=8).digest()
+        generator = torch.Generator().manual_seed(int.from_bytes(digest, "little"))
+        block = draw((TILE,) * p.ndim, generator)
+        window = tuple(slice(i * TILE, min((i + 1) * TILE, n)) for i, n in zip(tile, p.shape))
+        out[window] = block[tuple(slice(0, s.stop - s.start) for s in window)]
+    with torch.no_grad():
+        p.copy_(out)
+    return p
+
+
+def nested_normal_(p, std: float, seed: int, key: str):
+    """`_nested` with N(0, std^2) entries (marginal as ``p.normal_(0, std)``)."""
+    return _nested(p, lambda shape, g: std * torch.randn(shape, generator=g), seed, key)
+
+
+def nested_uniform_(p, std: float, seed: int, key: str):
+    """`_nested` with `uniform_`'s entries (UNIFORM, RMS ``std``)."""
+    bound = 3 ** 0.5 * std
+    return _nested(p, lambda shape, g: bound * (2 * torch.rand(shape, generator=g) - 1), seed, key)
 
 
 def vector_like(graph) -> list[str]:
