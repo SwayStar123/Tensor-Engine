@@ -1601,7 +1601,7 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
                          "onto a scaling ray with Graph.along")
     chosen = next((count for count in smallest if count.input in ("uses", "input_set")), smallest[0])
     fan = chosen.input in ("fan_in", "fan_out") and chosen.size == geometry.read_fan_in.min(geometry.fan_out)
-    rank = "full" if fan else "one" if chosen.size == ONE else ExactRank(chosen.size, read=True)
+    rank = "full" if fan else "one" if chosen.size == ONE else ExactRank.reading(chosen.size)
     derived = tuple((axis, chosen.size.get(axis)) for axis in axes)
     crossings = tuple(c for axis in axes for c in _crossings(axis, chosen, terms))
     return RankReading(rank, base, chosen, crossings, (*premises, LAG_LIFT), lifted_by, tuple(terms), derived,
@@ -2076,8 +2076,8 @@ def _swapped(block):
 
 DECLARED_MOMENTUM_FILTER = Stated(
     "declared momentum filter",
-    "A non-executed variant's (blocked Shampoo, one-sided or blocked SOAP) first-moment filter is its executed "
-    "sibling's EMA(beta1), declared, not checked against an execution (`sde.schedule` reads it).")
+    "A non-executed transform's first-moment filter is declared, not checked against an execution "
+    "(`sde.schedule` reads it).")
 
 
 @dataclass(frozen=True)

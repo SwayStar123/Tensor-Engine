@@ -5,14 +5,15 @@ IDs (A1-A13, B1, C1-C2, V1-V8, Q1-Q2) and minimal cases are in `results/fuzz/REP
 
 ## Open after task 77
 Task 77 fixed A1-A9, A12, A13, B1, M9 (A3 also refuses the fixed-force K^0 case, A8 also through wrappers; A5 is
-derived: `TrainingScale.displacement`); C1 is A13 plus finite size, C2 is stated (`UNIT_LOSS_GRADIENT`). A9 has nothing left to derive: the absolute
-reading is the only one with constant-free noise candidates, and the crossover at K* = r² (`_dominant` refuses it inside the
-ranges) is not a monomial; r is a property of the loss, a user input. Open:
+derived: `TrainingScale.displacement`); C1 is A13 plus finite size, C2 is stated (`UNIT_LOSS_GRADIENT`). A9 has
+nothing left to derive: the absolute reading is the only one with constant-free noise candidates, and the crossover
+at K* = r² (`_dominant` refuses it inside the ranges) is not a monomial; r is a property of the loss, a user input.
+Open:
 - C2: not reachable with one exponent per tensor. g = p − onehot has RMS C^-1/2, l1 ≤ 2, peak Θ(1)
-  (`cross_entropy_uniform_gradient`); CLT and g-built aligned sums need the RMS, aligned sums against a dense partner not
-  built from g need Hölder l1(g) × peak(partner), the readout's maximal update needs the peak. Seeding the RMS alone
-  fixes the mix grad row but leaves W_gate's training gradient +1/2 off and raises a scaled-class readout's SGD lr to
-  n^-1/2. Missing: a peak (ℓ∞ per dim) exponent beside the RMS one, read by contractions' aligned sums (min of
+  (`cross_entropy_uniform_gradient`); CLT and g-built aligned sums need the RMS, aligned sums against a dense partner
+  not built from g need Hölder l1(g) × peak(partner), the readout's maximal update needs the peak. Seeding the RMS
+  alone fixes the mix grad row but leaves W_gate's training gradient +1/2 off and raises a scaled-class readout's SGD
+  lr to n^-1/2. Missing: a peak (ℓ∞ per dim) exponent beside the RMS one, read by contractions' aligned sums (min of
   Cauchy-Schwarz and Hölder, with a Hölder claim) and by the loss input's maximal-update desideratum.
 - C1: SGD's batch-mean cross-sample crossover is not recorded.
 - A lookup whose ids and uses grow along different rays is refused (`Graph.along` per ray).

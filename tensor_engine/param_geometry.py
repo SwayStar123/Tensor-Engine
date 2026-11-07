@@ -43,7 +43,7 @@ class LookupLaw:
     stated: tuple[Stated, ...] = ()
 
 
-# the only source of which inputs a matrix reads by column lookup (`Graph.input`; the executor reads it too): a token
+# the only source of which inputs a matrix reads by column lookup (`Graph.input`, `is_lookup_input`): a token
 # id holds 1 / size of the uses, a position index one
 LOOKUP_ENCODINGS = {"one_hot": LookupLaw(lambda size, uses: -size, (UNIFORM_IDS,)),
                     "position_index": LookupLaw(lambda size, uses: -uses)}

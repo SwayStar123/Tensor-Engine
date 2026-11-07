@@ -219,7 +219,7 @@ For the optimizer-calculus upgrade; sources: §4 above and the β-clock check (f
 - Sphere: derive slow normalised sphere steps (as slow Lion is) or refuse with the real reason
   (`Assignment.memory_class_for` forces fixed).
 - Emit `weight_decay_decoupled` = B/D also when lr is Undetermined (the shrinkage clock does not use the response).
-- With A3 / A5: `ISO_HORIZON` states that a fixed problem with T → ∞ is outside it; there the measured optimal slow
+- With A3: `ISO_HORIZON` states that a fixed problem with T → ∞ is outside it; there the measured optimal slow
   1 − β is ≈ B^1/2 K^-1/2 at B = 1, not B/D (open, beside A3).
 - β-clock check at B ≳ 50 (the paper's middle regime): the brute force already gives exponents at B = 64 (findings
   2026-11-05); what is missing is estimator power (heavy ball's null fires 0/20 at every planted offset), i.e. an

@@ -150,6 +150,22 @@ def test_the_lookup_encodings_are_one_list():
     assert set(LOOKUP_ENCODINGS) < set(INPUT_ENCODINGS)
 
 
+def test_every_encoding_the_executor_builds_as_one_hot_rows_is_a_lookup_encoding():
+    """An executed input whose every use is a standard-basis row selects a table row: it must be a lookup encoding."""
+    import torch
+    from tensor_engine.param_geometry import LOOKUP_ENCODINGS
+    from tensor_engine.torch_ops import ENCODINGS
+    tokens, size = torch.tensor([[3, 1, 3, 0], [2, 2, 5, 7]]), 8
+    basis = torch.eye(size)
+    for name, encoding in ENCODINGS.items():
+        if encoding.build is None:
+            assert name not in LOOKUP_ENCODINGS, name
+            continue
+        uses = encoding.build(tokens, size).reshape(-1, size)
+        selects = all(any(torch.equal(use, row) for row in basis) for use in uses)
+        assert selects == (name in LOOKUP_ENCODINGS), name
+
+
 def test_lookup_role_key_ignores_vocabulary_growth_but_not_a_dense_read():
     """A lookup reads one column (read fan-in ONE), so growing or fixed vocab share a role key; a dense read of the
     same shape does not."""

@@ -124,7 +124,7 @@ DECLARED_RESPONSE = Stated(
 )
 COUPLED_L2_BALANCE = Stated(
     "coupled L2 force balance",
-    "Gradient-coupled L2 balances the mean force at the parameter scale, taken as the init scale (width only, no batch or duration dependence), so lambda * theta scales as the first-moment scale.",
+    "Gradient-coupled L2 balances the mean force at the parameter scale, taken as the init scale (width) times the trained scale along batch and duration, so lambda * theta scales as the first-moment scale.",
 )
 SLOW_MEMORY_RESPONSE = Stated(
     "slow-memory OU limit",
@@ -812,6 +812,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     orders = clocks.orders
     if memory is MemoryClass.HYBRID and not data.second_moment_normalised:
         raise ValueError(f"second_moment_normalised: transform {name} has no running second moment")
+    if scale.displacement.axes - {"batch", "tokens"}:
+        raise ValueError(f"displacement {scale.displacement} may scale only with batch and tokens (`_trained_scale`)")
     batch = B + exposure.scale
     tokens = D + exposure.scale
     horizon = batch - tokens
@@ -1048,7 +1050,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                                           "memory, not for a fixed, fast-clock or declared response")
             else:
                 assumptions.append(COUPLED_L2_BALANCE)
-                coupled_l2 = a - parameter_scale
+                coupled_l2 = trained if isinstance(trained, Undetermined) else a - parameter_scale - trained
     if isinstance(lr, Undetermined):
         update = step_diffusion = lr
     else:

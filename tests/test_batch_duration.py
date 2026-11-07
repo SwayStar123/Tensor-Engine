@@ -27,7 +27,7 @@ from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FAST_STATE_DIFFUSION_LIMIT,
                                DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, NO_ISO_HORIZON_FAMILY,
                                NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
-                               SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain, _squared_weight_ratio,
+                               SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain, _trained_scale, _squared_weight_ratio,
                                momentum_filter_tau, schedule)
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
@@ -304,6 +304,22 @@ def test_gradient_coupled_l2_tracks_force_over_parameter_scale():
                       parameter_scale=Mono.of(width="-1/2"))
     assert result.weight_decay_gradient_coupled == Mono.of(tokens="-1/2", width="1/2")
     assert any(item.name == "coupled L2 force balance" for item in result.assumes)
+
+
+@pytest.mark.parametrize("zero_init", [False, True, None])
+def test_gradient_coupled_l2_balances_force_at_the_trained_scale(zero_init):
+    """lambda theta ~ A at theta of scale init * trained (`_trained_scale`), not the init's alone."""
+    a, init = Mono.of(tokens="-1/2"), Mono.of(width="-1/2")
+    trained = _trained_scale(DISPLACEMENT, zero_init)
+    result = schedule(Elementwise(), ranged(a, displacement=DISPLACEMENT), parameter_scale=init, zero_init=zero_init)
+    expected = trained if isinstance(trained, Undetermined) else a - init - trained
+    assert result.weight_decay_gradient_coupled == expected
+    assert zero_init is not True or trained == DISPLACEMENT
+
+
+def test_a_displacement_may_scale_only_with_batch_and_tokens():
+    with pytest.raises(ValueError, match="displacement"):
+        schedule(Elementwise(), ranged(displacement=Mono.of(width=1)))
 
 
 @pytest.mark.parametrize("mean, ratio", [(Mono.of(tokens=-1), 1), (Mono.of(tokens="-1/4"), 100)])
@@ -1186,6 +1202,12 @@ def test_decay_moves_the_weight_by_the_displacement(transform, zero_init):
         assert moved_by == pytest.approx(delta)
         assert moved.weight_decay.value(point) == pytest.approx(
             moved.weight_decay_decoupled.value(point) / moved.lr.value(point))
+
+
+def test_decay_at_an_expert_refuses_where_the_displacement_crosses_the_init():
+    """At an expert's data Delta grows with experts at fixed tokens, so it crosses the init's scale."""
+    _, moved = _displaced(Identity(), zero_init=False)
+    assert isinstance(moved.weight_decay, Undetermined) and "cross" in moved.weight_decay.reason
 
 
 def test_decay_under_a_displacement_needs_the_init_and_comparable_scales():

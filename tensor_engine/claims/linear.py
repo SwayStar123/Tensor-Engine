@@ -154,7 +154,7 @@ LINEAR_LOOKUP_ROWS = Claim(
                "ms(row t) <= (c_t / U)^2 k^2 B: the row's gradient is at most the share c_t / U of one use's (k g_u). "
                "The counts sum to U; a read row's share is in [1/U, 1]; injective ids (a position index within an "
                "example) give share <= 1/U. Exponent reading (`read_share`): a share bounded by C N^share (the "
-               "encoding's law, `param_geometry.RowLaw`) or by the one-use floor C N^-uses is bounded by "
+               "encoding's law, `param_geometry.LookupLaw`) or by the one-use floor C N^-uses is bounded by "
                "C N^max(share, -uses); the floor is sound because a read row has c_t / U >= 1/U (above). "
                "Deterministic except which bound the share obeys: a token id's c_t / U <= C max(1/V, 1/U) is the "
                "stated UNIFORM_IDS for a typical row (Zipf ids break it; at U ~ V the largest row carries a log "

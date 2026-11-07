@@ -77,9 +77,15 @@ class Propagation:
 class ExactRank:
     """A flat update's rank r itself, read at the base build (`calculus.read_rank`): not a cap R the rules take the min
     of with the fans. ``read``: `read_rank`'s, whose shrinking r holds until its crossing at one term per step (a
-    declared rank cannot shrink); not compared."""
+    declared rank cannot shrink); not compared, and set only by `reading`."""
     r: Mono
-    read: bool = field(default=False, compare=False)
+    read: bool = field(default=False, init=False, compare=False)
+
+    @classmethod
+    def reading(cls, r: Mono) -> "ExactRank":
+        rank = cls(r)
+        object.__setattr__(rank, "read", True)
+        return rank
 
     def __str__(self) -> str:
         return f"exactly {self.r}"
