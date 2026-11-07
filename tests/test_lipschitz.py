@@ -274,29 +274,49 @@ def test_exp_input_range_is_derived_from_the_certificate():
     assert behind_data.ranges["act_exp"].evaluate(every_symbol) == math.inf
 
 
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])
 @pytest.mark.parametrize("fn", [fn for fn, a in ACTIVATIONS.items() if a.on_range is not None])
-def test_on_range_overflow_is_the_executed_float32_one(fn):
-    """An on-range activation's `Activation.overflow` is where its executed float32 output turns inf."""
+def test_on_range_overflow_is_the_executed_one(fn, dtype):
+    """An on-range activation's `Activation.overflow` at a dtype is where its output there turns inf: finite at the
+    dtype's largest input at most it, inf at the next one."""
     from tensor_engine import torch_ops
-    at = ACTIVATIONS[fn].overflow
-    out = torch_ops.act(torch.tensor([at * (1 - 1e-5), at * (1 + 1e-5)], dtype=torch.float32), fn)
+    at = ACTIVATIONS[fn].overflow(dtype)
+    near = torch.tensor(at, dtype=dtype)
+    step = torch.tensor(-math.inf if near.item() > at else math.inf, dtype=dtype)
+    out = torch_ops.act(torch.stack(sorted((near, torch.nextafter(near, step)))), fn)
     assert torch.isfinite(out[0]) and torch.isinf(out[1])
 
 
-@pytest.mark.parametrize("cap,caught", [(2.0, False), (88.0, False), (89.0, True), (1e3, True)])
-def test_exp_known_range_at_its_float32_overflow_is_refused(cap, caught):
-    """exp of a tanh's output times a fixed ``cap``: its range M = cap whatever the weights; the certificate refuses it
-    once M reaches exp's float32 overflow (88.72), where the executed output is inf, and bounds it below."""
+def test_exp_overflow_follows_the_dtype():
+    assert [round(ACTIVATIONS["exp"].overflow(d), 2) for d in (torch.float16, torch.float32, torch.float64)] == [
+        11.09, 88.72, 709.78]
+
+
+def _capped_exp(cap: float) -> Graph:
+    """exp of a tanh's output times a fixed ``cap``: its range M = cap whatever the weights."""
     g = Graph()
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in"), "tanh", "t")
     s = g.scale(h, Mono(), "s", base_factor=cap)
     g.loss(g.linear(g.act(s, "exp", "e"), g.dim("out"), "W_out"))
-    certificate = L.certify(build(g), SEQ)
+    return g
+
+
+F16, F32, F64 = torch.float16, torch.float32, torch.float64
+
+
+@pytest.mark.parametrize("dtype,cap,caught", [(F32, 2.0, False), (F32, 88.0, False), (F32, 89.0, True), (F32, 1e3, True),
+                                              (F16, 11.0, False), (F16, 12.0, True), (None, 89.0, False),
+                                              (None, 710.0, True)])
+def test_exp_known_range_at_its_dtype_overflow_is_refused(dtype, cap, caught):
+    """The certificate refuses exp's range M once it reaches the execution dtype's overflow (float32: 88.72, float16:
+    11.09; default the model's, here float64: 709.78), where the executed output is inf, and bounds it below."""
+    certificate = L.certify(build(_capped_exp(cap)), SEQ, dtype=dtype)
     ((_, out),) = certificate.outputs.items()
     every_symbol = dict.fromkeys(certificate.ranges["e"].symbols(), math.inf)
     assert certificate.ranges["e"].evaluate(every_symbol) == cap
     assert out.size.bounded is not caught
-    assert caught == any("reaches its float32 overflow 88.72" in r for r in out.size.reasons)
+    shown = f"{dtype or F64} overflow {ACTIVATIONS['exp'].overflow(dtype or F64):.4g}"
+    assert caught == any(f"reaches its {shown}" in r for r in out.size.reasons)
 
 
 def position_reductions():

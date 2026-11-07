@@ -518,7 +518,8 @@ def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "input's entries at init (`primitives.base.entry_tail`, derived in Python, not formalised in Lean), with M = "
         "O(1) on every axis, taken to persist through training (a cap holds it at every step). M is the Lipschitz "
         "certificate's max-norm bound of the input; that certificate refuses a constant M reaching the activation's "
-        "float32 overflow (exp: 88.72), while the derived exponents, which read no constant, still hold M = O(1).",
+        "overflow at the execution dtype (exp: 88.72 in float32, 11.09 in float16), while the derived exponents, which "
+        "read no constant, still hold M = O(1).",
         consequence=claims)
 
 
@@ -534,15 +535,23 @@ def positive_input_floor(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
 
 
 def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
-    """An on-range activation's input the graph derives sub-Gaussian at init but does not bound: its rules cite no
-    claim; ``claims`` as `bounded_input_range`'s."""
+    """An on-range activation's input the graph derives sub-Gaussian at init but does not bound; ``claims`` as
+    `bounded_input_range`'s. Its rules cite its sub-Gaussian claims (`primitives.act.subgaussian_claims`), whose
+    premises this states."""
+    from .primitives.act import subgaussian_claims
+    cited = subgaussian_claims(fn)
     return Stated(
         f"sub-Gaussian input at {op}",
-        f"{op} is {fn}, whose claims ({', '.join(claims)}) need a bounded input range. Its input is derived "
+        f"{op} is {fn}, whose range claims ({', '.join(claims)}) need a bounded input range. Its input is derived "
         "sub-Gaussian at init, not bounded (`primitives.base.entry_tail`, derived in Python, not formalised in Lean): "
-        "for each fixed lambda, E e^(lambda x) <= e^(lambda^2 v / 2) once the width is large enough. The rules cite no "
-        "claim and read in expectation, not proved: output exponent 0, change and gradient passed through. Typical "
-        "values reach the expectation only past a width crossover set by v (exp: N ~ e^(2v)), not derived.")
+        "for each fixed lambda, E e^(lambda x) <= e^(lambda^2 v / 2) with v = O(1) once the width is large enough. "
+        f"Its rules cite {', '.join(cited)} instead, proved per entry in expectation under: that bound at lambda = 2 "
+        "(output, gradient) and at lambda = 4 for the input and the changed input (change), taken to persist through "
+        "training; the change's entry kurtosis E d^4 / (E d^2)^2 = O(1) (Cauchy-Schwarz, so no decorrelation of the "
+        "change from the input is needed); the output gradient independent of the input (gradient, as "
+        "act_backward_lower reads). Typical values reach the expectation only past a width crossover set by v "
+        "(exp: N ~ e^(2v)), not derived.",
+        consequence=cited)
 
 
 def bounded_data(name: str) -> Stated:

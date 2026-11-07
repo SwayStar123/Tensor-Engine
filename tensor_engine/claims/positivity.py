@@ -655,7 +655,6 @@ _NOT_LOOKUP = ("upper_only: linear_lookup covers a one-hot input through the wei
                "update; an input change or the input's gradient is not one-hot (the lookup's input is a graph input)")
 _LIPSCHITZ = "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range"
 _NO_BACKWARD_LOWER = "upper_only: act_backward_lower does not cover {} (no input-law statement)"
-_SUBGAUSSIAN = "upper_only: an on-range activation's reading on a sub-Gaussian input (`assumptions.subgaussian_input`)"
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- act -----
     ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'): 'lower: act_gelu_lower',    # every scale, as silu
@@ -670,7 +669,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'forward', 'act_leaky_relu_forward', 0, 'leaky_relu: x0'): 'exact',
     ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'lower: act_sigmoid_forward',
     ('act', 'forward', 'act_exp_forward', 0, 'exp: 1'): 'lower: act_exp_forward',          # read on a bounded input
-    ('act', 'forward', 'passthrough', 0, 'exp (subgaussian): 1'): _SUBGAUSSIAN,
+    # on a sub-Gaussian input: E exp(x)^2 >= 1 + 2 E x, 1 for a centred input (`assumptions.subgaussian_input`)
+    ('act', 'forward', 'act_exp_subgaussian_forward', 0, 'exp (subgaussian): 1'):
+        'lower: act_exp_subgaussian_forward',
     ('act', 'forward', 'act_sqrt_forward', 0, 'sqrt: 1'): 'lower: act_sqrt_forward',       # m on the floor
     ('act', 'forward', 'passthrough', 0, 'gelu_tanh: x0'): 'lower: act_gelu_tanh_lower',
     ('act', 'forward', 'passthrough', 0, 'identity: x0'): 'exact',
@@ -689,7 +690,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'delta', 'act_lipschitz', 0, 'sin: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'tanh: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_exp_lipschitz', 0, 'exp: dx0'): 'lower: act_exp_lipschitz',    # read on a bounded input
-    ('act', 'delta', 'passthrough', 0, 'exp (subgaussian): dx0'): _SUBGAUSSIAN,
+    ('act', 'delta', 'act_exp_subgaussian_change', 0, 'exp (subgaussian): dx0'):
+        "upper_only: Cauchy-Schwarz bound; a lower one needs E e^(-2 min(x, x + d)) and E|d|, not derived",
     ('act', 'delta', 'act_sqrt_lipschitz', 0, 'sqrt: dx0'):
         "upper_only: Lipschitz bound on the floor; sqrt' >= 1 / (2 sqrt M) only on a bounded range, not derived",
     ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',
@@ -708,7 +710,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: sin' = cos vanishes on a set; act_backward_lower does not cover sin (no input-law statement)",
     ('act', 'backward', 'act_backward', 0, 'tanh: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_exp_backward', 0, 'exp: in0: g'): 'lower: act_exp_backward',  # read on a bounded input
-    ('act', 'backward', 'passthrough', 0, 'exp (subgaussian): in0: g'): _SUBGAUSSIAN,
+    ('act', 'backward', 'act_exp_subgaussian_backward', 0, 'exp (subgaussian): in0: g'):
+        'lower: act_exp_subgaussian_backward',
     ('act', 'backward', 'act_sqrt_backward', 0, 'sqrt: in0: g'):
         "upper_only: 1 / (2 sqrt x) <= 1 / (2 sqrt m) on the floor; bounded below only on a bounded range, not derived",
     # ----- add -----

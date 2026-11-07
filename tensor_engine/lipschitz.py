@@ -156,7 +156,9 @@ def postorder(root: Bound, expanded=lambda node: True) -> list[Bound]:
 
 
 def _exp(x: float) -> float:
-    return math.exp(x) if x < 709.0 else math.inf          # beyond float range: no finite bound
+    # beyond the bounds' own float (Python's, float64) range: no finite bound; `Activation.overflow` at that dtype
+    import torch
+    return math.exp(x) if x < ACTIVATIONS["exp"].overflow(torch.float64) else math.inf
 
 
 def _bound(x) -> Bound:
@@ -602,11 +604,12 @@ def _axes(graph) -> tuple[tuple[str, ...], frozenset]:
     return tuple(sorted(graph.scaling_axes)), frozenset(fixed)
 
 
-def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> Certificate:
+def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None, dtype=None) -> Certificate:
     """The certificate of a `torch_model.GraphModel` at its shape, for ``seq_len`` positions. ``inputs``: magnitude
     bounds of dense graph inputs (in "rms"); a dense input not given is the symbol ``|name|``. One-hot and
-    position-index inputs have l1 norm 1."""
-    ctx = replace(model.ctx, seq_len=seq_len)
+    position-index inputs have l1 norm 1. ``dtype``: the execution dtype whose overflow an on-range activation's
+    known range must stay below (default: the model's)."""
+    ctx = replace(model.ctx, seq_len=seq_len, **({} if dtype is None else {"dtype": dtype}))
     given = dict(inputs or {})
     weights = {}
 
@@ -658,11 +661,15 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> C
 def certify_module(traced, model, scale: Mapping[str, float], seq_len: int,
                    inputs: Mapping[str, float] | None = None) -> tuple[Certificate, object]:
     """`certify` for a traced torch module (`frontend.trace`) at ``scale``: on the graph model the trace's graph check
-    builds from the module's current parameters (float64), which executes the module. Returns it with the certificate,
-    for `weight_norms`; weight symbols are named by the module's parameter names."""
+    builds from the module's current parameters (float64), which executes the module; overflow is read at the
+    module's dtype (its first floating parameter's, else torch's default). Returns it with the certificate, for
+    `weight_norms`; weight symbols are named by the module's parameter names."""
+    import torch
+
     from .frontend import _build_check_graph
     engine, _ = _build_check_graph(traced, model, traced.ratios(scale))
-    return certify(engine, seq_len, inputs), engine
+    dtype = next((p.dtype for p in model.parameters() if p.is_floating_point()), torch.get_default_dtype())
+    return certify(engine, seq_len, inputs, dtype), engine
 
 
 def weight_norms(certificate: Certificate, model) -> dict[str, float]:

@@ -339,15 +339,16 @@ def test_shared_act_claims_bound_every_activation_routed_to_them(claim, prefix, 
 
 
 def act_arms(direction: str) -> list[tuple[str | None, tuple[str, ...]]]:
-    """(the claim it cites, None: none; its activations) per arm of the generated act rule's ``direction``, read
-    through the arm's `If`s (an on-range activation's sub-Gaussian arm cites none, `act._by_fn`)."""
+    """(a claim it cites, None: none; its activations) per claim of each arm of the generated act rule's
+    ``direction``, read through the arm's `If`s (an on-range activation's sub-Gaussian arm cites its sub-Gaussian
+    claim, `act._by_fn`)."""
     case = getattr(Act().rule_set, direction)
     case = case[0] if isinstance(case, tuple) else case.then
     out = []
     for fns, body in case.cases:
-        names = {node.name for node in walk(body) if isinstance(node, Claim)}
-        assert len(names) <= 1, (direction, fns, names)
-        out.append((next(iter(names), None), fns))
+        names = sorted({node.name for node in walk(body) if isinstance(node, Claim)})
+        assert len(names) <= 1 or {fn for fn in fns if ACTIVATIONS[fn].on_range is None} == set(), (direction, fns)
+        out += [(name, fns) for name in names] or [(None, fns)]
     return out
 
 
@@ -900,3 +901,18 @@ def test_product_change_moments_is_stated_by_every_product():
     assert stated("gain")           # x dw (claims.GAIN_DELTA)
     assert stated("lerp")           # w db, dw (b - a) (claims.LERP_DELTA)
     assert not stated("add")        # no product
+
+
+def test_exp_subgaussian_claims_hold_on_gaussian_samples():
+    """act_exp_subgaussian_*: on x ~ N(0, v) (E e^(lx) = e^(l^2 v / 2), the MGF bound with equality) the forward mean
+    square is e^(2v) (within sampling error), at least 1; a Gaussian change (kurtosis 3, k = sqrt 3, x + d at proxy
+    v + s^2) moves the output by at most 4 k e^(4 v') E d^2; an independent gradient's mean square is E g^2 e^(2v)."""
+    gen = torch.Generator().manual_seed(0)
+    v, s, n = 0.5, 0.1, 400_000
+    x, d, g = (torch.randn(n, generator=gen, dtype=torch.float64) * c for c in (v ** 0.5, s, 1.0))
+    forward = torch_ops.act(x, "exp").pow(2).mean().item()
+    assert 1 <= forward <= math.exp(2 * v) * 1.02 and forward >= math.exp(2 * v) * 0.98
+    change = (torch_ops.act(x + d, "exp") - torch_ops.act(x, "exp")).pow(2).mean().item()
+    assert change <= 4 * 3 ** 0.5 * math.exp(4 * (v + s * s)) * d.pow(2).mean().item()
+    backward = (g * torch_ops.act(x, "exp")).pow(2).mean().item()
+    assert backward == pytest.approx(g.pow(2).mean().item() * math.exp(2 * v), rel=0.03)

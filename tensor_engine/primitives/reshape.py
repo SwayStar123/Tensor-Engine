@@ -156,8 +156,8 @@ class Reshape(Gather, Primitive):
         return not op.attrs.get("slice")
 
     def entry_tail(self, op, tails):
-        # a position selection (a gather of rows): each output row is an input row, its entries' tails kept
-        if set(op.attrs) == {"slice", "position_index"} and op.output.dims == op.inputs[0].dims:
+        # a position selection (a gather of rows, no feature selected): each output row is an input row, its tails kept
+        if "position_index" in op.attrs and "select" not in op.attrs and op.output.dims == op.inputs[0].dims:
             return tails[0]
         return super().entry_tail(op, tails)
 

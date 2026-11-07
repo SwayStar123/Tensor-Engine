@@ -8,7 +8,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Graph, Mono, derive_for, format_table, parameterize
+from tensor_engine import ADAM, LION, MUON, SGD, Graph, Mono, derive_for, format_table, parameterize
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.lipschitz import Measured, const
@@ -45,14 +45,16 @@ AGGREGATES = {
 
 class MessagePassing(nn.Module):
     """Two maps of node features around a fixed aggregation over a graph's nodes (positions) and a readout of ``outputs``
-    features (with a bias if ``bias``)."""
+    features (with a bias if ``bias``: N(0, ``bias_std``^2) if given, else torch's default)."""
 
-    def __init__(self, width, aggregate="index_add", batched=False, bias=False, outputs=8):
+    def __init__(self, width, aggregate="index_add", batched=False, bias=False, outputs=8, bias_std=None):
         super().__init__()
         self.aggregate, self.batched = aggregate, batched
         self.lin = nn.Linear(4, width, bias=False)
         self.lin2 = nn.Linear(width, width, bias=False)
         self.head = nn.Linear(width, outputs, bias=bias)
+        if bias_std is not None:
+            nn.init.normal_(self.head.bias, std=bias_std)
         self.register_buffer("edges", EDGES)
         self.register_buffer("degree", torch.bincount(EDGES[1], minlength=NODES).float().clamp(min=1)[:, None])
         adjacency = torch.zeros(NODES, NODES).index_put_((EDGES[1], EDGES[0]), torch.ones(len(EDGES[0])),
@@ -261,7 +263,7 @@ def _overwritten_index(self, x, h):
 def test_a_value_written_in_place_while_read_elsewhere_is_refused(body, writer):
     """FX records an in-place write as a node of its own, so other readers' edges carry the old value: a mask set past
     the traced extent would be lowered as zero, an index table overwritten from the extent frozen as traced. That
-    includes augmented assignment (recorded as the in-place operator it runs, `frontend._AugmentedProxy`) and writes
+    includes augmented assignment (recorded as the in-place operator it runs, `fx_rewrites.AugmentedProxy`) and writes
     through ``.data`` or ``.detach()``."""
     with pytest.raises(FrontendError, match=rf"\({writer}\) writes in place while another node reads it"):
         trace(lambda width: Overwritten(width, body), TOKENS, (8, 16), {"x": "BTF"})
@@ -634,3 +636,136 @@ def test_a_pad_of_the_features_by_a_nonzero_value_is_refused():
         trace(lambda width: FeaturePad(width, value=1.0), TOKENS, (8, 16), {"x": "BTF"})
 
 
+ISOLATED = torch.tensor([[0, 1, 2, 3, 4, 0, 2, 4, 1], [1, 2, 3, 4, 0, 3, 0, 1, 4]])      # node 5: no edge in or out
+REPEATED = torch.cat([EDGES, EDGES[:, :3]], 1)                                            # three edges listed twice
+
+
+class OnEdges(MessagePassing):
+    """`MessagePassing` over the edge list ``edges``."""
+
+    def __init__(self, width, aggregate, edges):
+        super().__init__(width, aggregate)
+        degree = torch.bincount(edges[1], minlength=NODES).float().clamp(min=1)[:, None]
+        adjacency = torch.zeros(NODES, NODES).index_put_((edges[1], edges[0]), torch.ones(len(edges[0])),
+                                                         accumulate=True)
+        self.edges, self.degree, self.adjacency = edges, degree, adjacency / degree
+
+
+def _rules(traced, optimizer):
+    return format_table(parameterize(derive_for(traced.graph, optimizer), optimizer))
+
+
+@pytest.mark.parametrize("edges", [ISOLATED, REPEATED], ids=["isolated_node", "repeated_edge"])
+@pytest.mark.parametrize("aggregate", ["gather", "index_add", "scatter_add", "dense"])
+def test_a_degenerate_fixed_map_keeps_the_map_free_rules(aggregate, edges):
+    """A node no edge reaches (an all-zero table row) or an edge listed twice (two equal columns) is still a fixed map
+    over a fixed node count."""
+    traced = trace(lambda width: OnEdges(width, aggregate, edges), EXAMPLES["TF"], (8, 16), {"x": "TF"})
+    tables = [op.attrs["table"] for op in traced.graph.ops if op.kind == "position_reduce"]
+    if aggregate in ("index_add", "scatter_add"):
+        (table,) = tables
+        assert len(table[0]) == edges.shape[1] and (not any(table[5]) if edges is ISOLATED else
+                                                    [row[0] for row in table] == [row[-3] for row in table])
+    assert _rules(traced, ADAM) == _rules(_graph_trace("none"), ADAM)
+
+
+def test_a_group_with_no_entry_is_a_softmax_over_the_others():
+    """Scores grouped by a destination node 5 no edge reaches: the softmax runs over the groups that have entries."""
+    class Isolated(Attending):
+        def __init__(self, width):
+            super().__init__(width)
+            self.edges = ISOLATED
+
+    traced = trace(Isolated, EXAMPLES["TF"], (8, 16), {"x": "TF"})
+    (op,) = [op for op in traced.graph.ops if op.kind == "feature_softmax"]
+    assert op.attrs["groups"] == tuple(ISOLATED[1].tolist()) and 5 not in op.attrs["groups"]
+    assert derive_for(traced.graph, ADAM).issues == []
+
+
+@pytest.mark.parametrize("optimizer", [SGD, LION, MUON], ids=["sgd", "sign", "muon"])
+@pytest.mark.parametrize("aggregate", ["gather", "index_add", "scatter_add", "dense"])
+def test_a_fixed_map_keeps_the_map_free_rules_under_other_optimizers(aggregate, optimizer):
+    """`test_a_fixed_map_over_nodes_keeps_the_map_free_rules`'s derivation under SGD, sign descent (Lion) and Muon."""
+    assert _rules(_graph_trace(aggregate), optimizer) == _rules(_graph_trace("none"), optimizer)
+
+
+class _Block(nn.Module):
+    def __init__(self, width, body):
+        super().__init__()
+        self.body = body
+        self.fc = nn.Linear(width, width, bias=False)
+        self.register_buffer("edges", EDGES)
+
+    def forward(self, h):
+        return h + self.fc(self.body(self, F.relu(h)))
+
+
+class Stacked(nn.Module):
+    """A residual stack of ``depth`` blocks ``h + fc(body(relu(h)))`` over (batch, nodes, features); with ``shared``
+    every block's ``fc`` is one module."""
+
+    def __init__(self, width, depth, body, shared=False):
+        super().__init__()
+        self.lin = nn.Linear(4, width, bias=False)
+        self.h = nn.ModuleList(_Block(width, body) for _ in range(depth))
+        if shared:
+            for block in self.h:
+                block.fc = self.h[0].fc
+        self.head = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        h = self.lin(x)
+        for block in self.h:
+            h = block(h)
+        return self.head(h)
+
+
+class Tied(_Block):
+    """One block whose ``fc`` maps the nodes' features both before and after ``body``."""
+
+    def __init__(self, width, body):
+        super().__init__(width, body)
+        self.lin = nn.Linear(4, width, bias=False)
+        self.head = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        return self.head(self.fc(self.body(self, F.relu(self.fc(self.lin(x))))))
+
+
+BODIES = {
+    "segment_sum": lambda self, h: torch.zeros_like(h).index_add_(-2, self.edges[1], h[..., self.edges[0], :]),
+    "cumsum": lambda self, h: h.cumsum(-2),
+    "roll": lambda self, h: torch.roll(h, 1, -2),
+}
+
+
+def _stacked(body, shared=False):
+    return trace(lambda width, depth: Stacked(width, depth, body, shared), EXAMPLES["BTF"], None, {"x": "BTF"},
+                 axes={"width": (8, 16), "depth": (1, 2)})
+
+
+@pytest.mark.parametrize("body", BODIES)
+def test_a_fixed_map_scan_or_roll_in_a_depth_stack_keeps_the_map_free_rules(body):
+    """Each block of a depth stack maps its nodes by a fixed table, a prefix sum or a cyclic shift: the rules are the
+    map-free stack's."""
+    traced = _stacked(BODIES[body])
+    assert traced.stacks == {"h": "depth"}
+    assert _rules(traced, ADAM) == _rules(_stacked(lambda self, h: h), ADAM)
+
+
+@pytest.mark.parametrize("body", BODIES)
+def test_a_tied_parameter_around_a_fixed_map_scan_or_roll_keeps_the_map_free_rules(body):
+    def rules(body):
+        return _rules(trace(lambda width: Tied(width, body), EXAMPLES["BTF"], (8, 16), {"x": "BTF"}), ADAM)
+
+    assert rules(BODIES[body]) == rules(lambda self, h: h)
+
+
+def test_a_parameter_shared_across_a_depth_stack_is_refused():
+    with pytest.raises(FrontendError, match="parameter '1.fc.weight' is shared between repeated blocks"):
+        _stacked(BODIES["segment_sum"], shared=True)
+
+
+def test_a_roll_of_a_value_with_no_batch_axis_is_refused():
+    with pytest.raises(FrontendError, match="a roll of a value with no batch axis"):
+        trace(lambda width: Stacked(width, 1, BODIES["roll"]), EXAMPLES["TF"], (8, 16), {"x": "TF"})

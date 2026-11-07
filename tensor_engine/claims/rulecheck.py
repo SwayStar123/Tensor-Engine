@@ -129,10 +129,13 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "positive constants (`sizeRatio`), into the quantity multiplying the size or use the bound that points the "
         "right way (lower bound of a size where the claim divides by it, upper bound where it multiplies). "
         "Forward: bias, add (no "
-        "orthogonality: ADD_BOUND), offset, scale, gain (entries bounded), every activation but softplus / "
-        "sqrt_softplus (relu and identity / gelu_tanh / sin from ACT_LIPSCHITZ at the base point 0, tanh / SiLU / GELU "
-        "/ ReLU6 / hardswish from ACT_BOUNDED_FORWARD, sigmoid / hardsigmoid / bounded_decay from their bounded-output "
-        "claims), RMS "
+        "orthogonality: ADD_BOUND), offset, scale, gain (entries bounded), every activation but leaky_relu (its "
+        "slope is not in `OpInfo`) (relu and identity / gelu_tanh / sin from "
+        "ACT_LIPSCHITZ at the base point 0, tanh / SiLU / GELU / ReLU6 / hardswish from ACT_BOUNDED_FORWARD, sigmoid "
+        "/ hardsigmoid / bounded_decay from their bounded-output claims, softplus / sqrt_softplus from "
+        "ACT_SOFTPLUS_FORWARD, abs from ACT_ABS_FORWARD, exp from ACT_EXP_FORWARD with its entries in [-R, R] or from "
+        "ACT_EXP_SUBGAUSSIAN_FORWARD with every entry's E e^(2x) <= e^(2v) (LinkExpSubgaussian.lean), sqrt "
+        "from ACT_SQRT_FORWARD with its entries at least m > 0), RMS "
         "and L2 norm with and without a uniform gain, reshape (a bijection), expand, rope, normalized residual, lerp "
         "(weight entries bounded), mul (independent entries with equal second moments), linear at init "
         "(LINEAR_INIT_FORWARD on every row: rows independent of the input), one query row of the score contraction at "
@@ -144,7 +147,11 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "(CONCAT_FORWARD). The contraction link still uses the unconditional form of contract_init_forward, so it "
         "does not instantiate the self score covered by the Python rule; that needs the conditional link. Change: "
         "add, bias (its step in the shared channel), offset, reshape, rope, scale, every "
-        "activation the act rule routes to ACT_LIPSCHITZ (all but softplus / sqrt_softplus), gain "
+        "activation the act rule routes to ACT_LIPSCHITZ but leaky_relu, softplus / sqrt_softplus "
+        "(ACT_SOFTPLUS_LIPSCHITZ, given rare threshold straddles), exp (ACT_EXP_LIPSCHITZ, entries and changed "
+        "entries in [-R, R]; on a sub-Gaussian input ACT_EXP_SUBGAUSSIAN_CHANGE, the MGF bound at 4 and the change's "
+        "kurtosis per entry), sqrt (ACT_SQRT_LIPSCHITZ, entries and changed entries at "
+        "least m > 0), gain "
         "(GAIN_DELTA; its step no larger than its grown part), the softmax row to "
         "first order (SOFTMAX_DERIVATIVE; the first-order change is taken as the executed backward map applied to "
         "the score change, the softmax Jacobian being symmetric, not proved here), the RMS norm with a uniform gain "
@@ -160,8 +167,11 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "contraction (the product rule, Cauchy-Schwarz over the features for the aligned gain d^2, MUL_FORWARD per "
         "product of independent factors with constant second moments; LinkContract.lean). Backward: linear at init (LINEAR_BACKWARD_RANDOM), RMS norm with a gain "
         "(RMS_NORM_BACKWARD; the input's mean square bounded below for every draw), softmax, gain, lerp, every "
-        "activation in the registry (ACT_BACKWARD, softplus / sqrt_softplus ACT_SOFTPLUS_BACKWARD; "
-        "Link8's `actVjp`), the identity-derivative ops (bias, offset, stream, add: ADD_BACKWARD), the "
+        "activation the act rule routes to a backward claim but leaky_relu (Link8's `actVjp`: ACT_BACKWARD, "
+        "softplus / sqrt_softplus ACT_SOFTPLUS_BACKWARD, exp ACT_EXP_BACKWARD with its entries in [-R, R] or "
+        "ACT_EXP_SUBGAUSSIAN_BACKWARD with every gradient entry independent of the input's, sqrt ACT_SQRT_BACKWARD "
+        "with its entries at least m > 0), the identity-derivative ops "
+        "(bias, offset, stream, add: ADD_BACKWARD), the "
         "pre-norm residual (RESIDUAL_BACKWARD), reshape, mul (MUL_BACKWARD, independent entries). Lower: linear at "
         "init (init variance and multiplier bounded below), ReLU of Gaussian entries (ACT_RELU_FORWARD), RMS norm "
         "(RMS_NORM_OUTPUT_LOWER: the input's mean square positive and at least eps for every draw, the output's "
@@ -260,11 +270,13 @@ RULE_LANGUAGE_FORWARD_GRAPH_SOUND = Claim(
         "the graph inputs at their scales, every tensor's second moment is at most a constant times N^(2 val(e)) for "
         "the exponent e the forward propagation computes, whenever propagation succeeds (every rule applies and every "
         "require_le check holds). One forward pass over a list (no residual-stream fixed point). Instances: "
-        "genFwdHyp_act reads every activation of the generated act rule, except an on-range activation read on a "
-        "sub-Gaussian input (`hsg`; there it cites no range claim, resting on `assumptions.subgaussian_input`), from "
-        "the real reading `hid` of the claim that rule selects for it, a hypothesis (no activation is named, so one added to the registry needs no new theorem "
-        "here, only that reading; the Link3 theorems derive it from the claims for every activation but softplus / "
-        "sqrt_softplus, as `FwdHyp`'s four act constructors), with a constant claim (sigmoid, softplus, ...) read on "
+        "genFwdHyp_act reads every activation of the generated act rule (exp on a sub-Gaussian input included: its "
+        "flagged arm cites ACT_EXP_SUBGAUSSIAN_FORWARD) from the real reading `hid` of the claim that rule selects "
+        "for it, a hypothesis (no activation is named, so one added to the registry needs no new theorem here, only "
+        "that reading); `FwdHyp`'s act constructors derive it from the claims (Link3, LinkExpSubgaussian) for every "
+        "activation but leaky_relu (its slope is not in `OpInfo`), exp from ACT_EXP_FORWARD (entries in [-R, R]) or "
+        "ACT_EXP_SUBGAUSSIAN_FORWARD (per entry E e^(2x) <= e^(2v)); a constant claim (sigmoid, softplus, ...) is read "
+        "on "
         "the input the rule checks bounded; genFwdHyp_identity covers a "
         "rule that is its input (stream, stop_gradient, spatial_pool, depth_stack; `FwdHyp` lacks the last three); "
         "genFwdHyp_linear_init the linear op at init; exGraph_bounds runs the theorem on a linear, relu, linear chain "
@@ -523,7 +535,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     # graph level
     "graph_sound", "localSound_linear_init", "backward_graph_sound",
     # round 5: uncovered forward / backward cases, which ops emit, channel bridges, the stream sweep
-    "forward_act_pass_sound", "forward_act_affine_sound", "forward_norm_l2_nogain_sound",
+    "forward_act_pass_sound", "forward_act_affine_sound", "upper_one_of_affine", "forward_act_abs_sound",
+    "forward_act_range_sound", "forward_norm_l2_nogain_sound",
     "forward_linear_zero_init_sound",
     "concat_slot_upper", "concat_training_slots", "ke_delta", "deltaChannels_split", "deltaChannelsSound_of_channels",
     "deltaHyp_gain_sound", "deltaHyp_lerp_sound", "deltaHyp_linear_sound", "delta_concat_run", "deltaHyp_sound",
@@ -551,7 +564,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "fwdHyp_gain_of_claim", "fwdHyp_act_relu_of_claim", "fwdHyp_act_tanh_of_claim", "fwdHyp_act_silu_of_claim",
     "fwdHyp_act_sigmoid_of_claim", "fwdHyp_act_gelu_of_claim", "fwdHyp_act_relu6_of_claim",
     "fwdHyp_act_hardswish_of_claim", "fwdHyp_act_pass_of_claim", "fwdHyp_act_softplus_of_claim",
-    "fwdHyp_act_sqrt_softplus_of_claim",
+    "fwdHyp_act_sqrt_softplus_of_claim", "fwdHyp_act_abs_of_claim", "fwdHyp_act_exp_of_claim",
+    "fwdHyp_act_sqrt_of_claim",
     "fwdHyp_act_hardsigmoid_of_claim", "fwdHyp_act_bounded_decay_of_claim", "fwdHyp_normRms_of_claim",
     "fwdHyp_normRmsNoGain_of_claim", "fwdHyp_normL2_of_claim", "fwdHyp_normL2NoGain_of_claim",
     "fwdHyp_reshape_of_claim", "fwdHyp_expand_of_claim", "fwdHyp_rope_of_claim",
@@ -562,12 +576,16 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "dominantInputSize_mem", "fwdHyp_concat_of_claim",
     "deltaHyp_add_of_claim", "deltaHyp_bias_of_claim", "deltaHyp_offset_of_claim", "deltaHyp_reshape_of_claim",
     "deltaHyp_rope_of_claim", "deltaHyp_scale_of_claim", "act_change_le", "deltaHyp_act_of_claim",
-    "act_softplus_change_le", "deltaHyp_act_softplus_of_claim",
+    "act_softplus_change_le", "deltaHyp_act_softplus_of_claim", "deltaHyp_act_exp_of_claim",
+    "deltaHyp_act_sqrt_of_claim",
     "deltaHyp_gain_of_claim", "EQ_softmaxBack_le", "deltaHyp_softmax_of_claim", "ms_add3_le", "EQ_add3_le",
     "linearChange_bounds", "deltaHyp_linear_of_actions", "propAction_of_claim",
     "sqrt_ms_add_le", "sqrt_ms_diff_sq_le", "rmsnorm_change_le", "normChange_bounds", "deltaHyp_normRms_of_lip",
     "bwdHyp_linearInit_of_claim", "bwdHyp_normRms_of_claim", "bwdHyp_softmax_of_claim", "bwdHyp_gain_of_claim",
-    "bwdHyp_lerp_of_claim", "act_vjp_le", "bwdHyp_act_of_claim", "bwdHyp_identity_of_claim", "bwdHyp_add_of_claim",
+    "bwdHyp_lerp_of_claim", "act_vjp_le", "bwdHyp_act_of_claim", "bwdHyp_act_exp_of_claim",
+    "bwdHyp_act_sqrt_of_claim", "EQ_le_of_entries", "integrable_sq_of_four", "exp_sq_eq",
+    "fwdHyp_act_exp_subgaussian_of_claim", "deltaHyp_act_exp_subgaussian_of_claim",
+    "bwdHyp_act_exp_subgaussian_of_claim", "bwdHyp_identity_of_claim", "bwdHyp_add_of_claim",
     "bwdHyp_residual_of_claim", "bwdHyp_reshape_of_claim", "bwdHyp_mul_of_claim",
     "lowHyp_linearInit_of_claim", "lowHyp_relu_of_claim", "lowHyp_normRms_of_claim", "lowHyp_gain_of_claim",
     "lowHyp_add_of_claim", "lowHyp_residual_of_claim",

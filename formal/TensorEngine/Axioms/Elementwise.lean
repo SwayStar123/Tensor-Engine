@@ -25,6 +25,12 @@ namespace TensorEngine
 #print axioms act_exp_lipschitz_scaling_holds
 #print axioms act_exp_backward_identity_holds
 #print axioms act_exp_backward_scaling_holds
+#print axioms act_exp_subgaussian_forward_identity_holds
+#print axioms act_exp_subgaussian_forward_scaling_holds
+#print axioms act_exp_subgaussian_change_identity_holds
+#print axioms act_exp_subgaussian_change_scaling_holds
+#print axioms act_exp_subgaussian_backward_identity_holds
+#print axioms act_exp_subgaussian_backward_scaling_holds
 #print axioms act_sqrt_forward_identity_holds
 #print axioms act_sqrt_forward_scaling_holds
 #print axioms act_sqrt_lipschitz_identity_holds

@@ -1,4 +1,5 @@
 """The fuzzer's random-architecture generator and shrinker (experiments/fuzz/graphs.py, shrink.py)."""
+import itertools
 import random
 from collections import Counter
 from dataclasses import replace
@@ -11,7 +12,11 @@ from experiments.fuzz.shrink import ddmin, describe, kept, shrink_recipe, signat
 from tensor_engine import Graph
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.calculus import ADAM
-from tensor_engine.primitives import KINDS
+from tensor_engine.primitives import KINDS, of
+from tensor_engine.graph import total_size
+from tensor_engine.primitives.base import BOUNDED, SUBGAUSSIAN
+from tensor_engine.primitives.feature_reduce import independent_entries
+from tensor_engine.provenance import count_grows
 
 COVERAGE_SEEDS = range(200)
 DERIVE_SEEDS = range(8)
@@ -50,6 +55,29 @@ def test_sweep_covers_every_kind_and_activation():
     assert kinds == KINDS, f"missing {sorted(KINDS - kinds)}"
     activations = {op.attrs["fn"] for op in ops if op.kind == "act"}
     assert activations == set(ACTIVATIONS), f"missing {sorted(set(ACTIVATIONS) - activations)}"
+
+
+def test_a_lighter_input_tail_never_gives_a_heavier_output_tail():
+    """Every primitive's `entry_tail` is monotone: an input BOUNDED where it was SUBGAUSSIAN (a lighter tail, the
+    labels' order) never makes the output's tail heavier, on every op of the sweep. The one exception, asserted: a sum
+    over a growing count of bounded entries that are not a scalar function of sub-Gaussian ones (data), which carry
+    none of the independence a sub-Gaussian label does (`feature_reduce.independent_entries`)."""
+    rank = {BOUNDED: 0, SUBGAUSSIAN: 1, None: 2}
+    ops = [op for seed in COVERAGE_SEEDS for op in build(random_recipe(random.Random(seed))).ops]
+    kinds, exceptions = set(), 0
+    for op in ops:
+        primitive = of(op)
+        for tails in itertools.product(rank, repeat=min(len(op.inputs), 3)):
+            tails = list(tails) + [SUBGAUSSIAN] * (len(op.inputs) - len(tails))
+            heavier = rank[primitive.entry_tail(op, tails)]
+            for k in (k for k, tail in enumerate(tails) if tail == SUBGAUSSIAN):
+                lighter = primitive.entry_tail(op, tails[:k] + [BOUNDED] + tails[k + 1:])
+                dependent = op.kind == "feature_reduce" and count_grows(total_size(op.attrs["over"])) \
+                    and not independent_entries(op.inputs[0])
+                assert rank[lighter] <= heavier or dependent and lighter is None, (op.kind, op.output.name, tails, k)
+                exceptions += rank[lighter] > heavier
+        kinds.add(op.kind)
+    assert kinds == KINDS and exceptions
 
 
 def test_invalid_recipes_raise_recipe_error():

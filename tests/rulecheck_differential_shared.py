@@ -256,7 +256,7 @@ def structural() -> Graph:
 
 def range_graph() -> Graph:
     """Every on-range activation on a tanh's bounded output (its range claims) and on a linear map's sub-Gaussian one
-    (no claim: `act.subgaussian_read`)."""
+    (its sub-Gaussian claims: `act.subgaussian_read`)."""
     g = Graph()
     n = g.dim("hidden", width=1)
     x = g.input("x", g.dim("in"), encoding="dense")
@@ -1732,7 +1732,7 @@ def _flag_mismatches(queries: dict) -> list[str]:
 @requires_lean
 def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
     """Lean reads every flag of every rule call on `range_graph` as Python does, each on-range activation's
-    `subgaussian_input` both ways in each rule (its arms answer alike, so only this tells them apart); a field Lean
+    `subgaussian_input` both ways in each rule (its arms' claims read alike, so only this tells them apart); a field Lean
     misreads fails."""
     queries = _flag_queries(("act_ranges",))
     on_range = {fn for fn, a in ACTIVATIONS.items() if a.on_range is not None}

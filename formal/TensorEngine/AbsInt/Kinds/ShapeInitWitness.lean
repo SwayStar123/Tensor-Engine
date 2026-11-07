@@ -298,22 +298,45 @@ noncomputable def actRangeNode {fn : String} (w : ActRangeMoments fn) : Node WΩ
   { op := ⟨{ kind := "act", fn := fn }, [0], none, {}⟩, exec := fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i)
     κ := actRangeκ w }
 
-/-- `Pre.actRangeExec expRange` holds of the witness node on the all-ones input (within `onesCert`, in the range
+/-- The witness tanh node: `tanhMoments`' activation on one input. -/
+noncomputable def tanhNode : Node WΩ :=
+  { op := ⟨{ kind := "act", fn := "tanh" }, [0], none, {}⟩
+    exec := fun _ _ xs i => Ops.tanhAct ((xs.headD fun _ => 0) i)
+    κ := actκ tanhMoments
+    law := actLaw tanhMoments }
+
+/-- tanh of a unit Gaussian row: a random input with every entry in `[-1, 1]`. -/
+noncomputable def tanhRow : ℝ → WΩ → ℕ → ℝ := fun N ω i => Ops.tanhAct (gaussRow 0 (fun _ => 1) N ω i)
+
+/-- `tanhRow`'s certificate, as the tanh node computes it from the row's. -/
+noncomputable def tanhRowCert : Cert :=
+  Cert.of one (actκ tanhMoments [gaussRowCert one]) [] (actLaw tanhMoments [gaussRowCert one])
+    (tanhNode.deps [gaussRowCert one])
+
+/-- `tanhRow` lies within `tanhRowCert` (`act_local` on the unit Gaussian row). -/
+theorem tanhRow_conc (asm : String → Prop) :
+    ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim tanhRow tanhRowCert :=
+  act_local (fun _ => zero_le_one) tanhMoments tanhNode (op := { kind := "act", fn := "tanh" }) (inputs := [0])
+    (p := none) (ctx := {}) rfl rfl rfl (gaussOne_conc asm fun _ hN => wdim_pos hN) (by decide +kernel)
+    (by simp [gaussRowCert])
+
+/-- `Pre.actRangeExec (expRange 1)` holds of the witness node on `tanhRow` (random, within `tanhRowCert`, in the range
     `|x| ≤ 1`); the rule's `ξ ≤ 0` branch fires and the composition run certifies the output two-sided,
     `[e^(−2), e²]`. -/
 theorem actRangeExec_witness (asm : String → Prop) :
-    actRangeExec expRange wA (fun _ => 1) asm witnessSrc (actRangeNode expRange) gaussianEntries
-        ⟨[wdim], [fun _ _ _ => 1]⟩ wdim ∧
-      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (fun _ _ _ => 1) onesCert ∧
-      ∃ c, (actRangeNode expRange).certify [onesCert] = some c ∧ c.exp = one ∧ c.hi = Real.exp 1 ^ 2 ∧
-        c.lo = some (Real.exp (-1) ^ 2) := by
+    actRangeExec (expRange 1 zero_le_one) wA (fun _ => 1) asm witnessSrc (actRangeNode (expRange 1 zero_le_one))
+        gaussianEntries ⟨[wdim], [tanhRow]⟩ wdim ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim tanhRow tanhRowCert ∧
+      ∃ c, (actRangeNode (expRange 1 zero_le_one)).certify [tanhRowCert] = some c ∧ c.exp = one ∧
+        c.hi = Real.exp 1 ^ 2 ∧ c.lo = some (Real.exp (-1) ^ 2) := by
   refine ⟨⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, inferInstance, fun _ hN => wdim_pos hN,
-    fun _ _ => Filter.Eventually.of_forall fun _ _ _ => by simp [expRange]⟩, onesCert_conc asm witnessSrc, ?_⟩
-  have hr : (actRangeNode expRange).rule.rule [one] = some one := by decide +kernel
-  have hf : (actRangeNode expRange).fresh [onesCert] = true := rfl
+    fun _ _ => Filter.Eventually.of_forall fun _ _ _ => ?_⟩, tanhRow_conc asm, ?_⟩
+  · simpa [expRange, tanhRow] using (Real.abs_tanh_lt_one _).le
+  have hr : (actRangeNode (expRange 1 zero_le_one)).rule.rule [one] = some one := by decide +kernel
+  have hf : (actRangeNode (expRange 1 zero_le_one)).fresh [tanhRowCert] = true := rfl
   simp only [Node.certify, hf, ↓reduceIte]
-  rw [show [onesCert].map (·.exp) = [one] from rfl, hr]
-  refine ⟨_, rfl, rfl, ?_, ?_⟩ <;> simp [Cert.of, actRangeNode, actRangeκ, expRange, onesCert]
+  rw [show [tanhRowCert].map (·.exp) = [one] from rfl, hr]
+  refine ⟨_, rfl, rfl, ?_, ?_⟩ <;> simp [Cert.of, actRangeNode, actRangeκ, expRange, tanhRowCert]
 
 end actRange
 

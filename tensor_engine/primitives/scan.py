@@ -4,6 +4,7 @@ from __future__ import annotations
 from .. import provenance, rulelang
 from ..assumptions import Stated
 from ..exponents import ONE, Mono
+from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from .base import POSITION_WISE, Dependence, PositionMap, Primitive, Sums, coupled_examples, own_first, passes, rescaled
 
@@ -47,8 +48,6 @@ class Scan(Primitive):
     def scan(graph, x, name, fn, axis):
         """``fn`` ("sum" or "prod") scanned along physical axis ``axis`` of ``x``: a position or feature axis of its
         verified layout, of fixed extent."""
-        from ..graph import Dim
-
         if fn not in ("sum", "prod"):
             raise ValueError(f"{name}: unknown scan {fn!r}")
         layout = x.physical_layout

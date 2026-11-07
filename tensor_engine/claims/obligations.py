@@ -301,7 +301,8 @@ INIT: tuple[Obligation, ...] = (
           "(`assumptions.bounded_input_range`); φ entrywise, the input's size, nonempty at every N ≥ 1; a "
           "probability law.",
           "Exponent 0 (the rule requires ξ ≤ 0): exact within [lo, hi] at every N ≥ 1, whatever the input's law; "
-          "N0 = N0_x. Witness: exp on the all-ones input, M = 1, [e^(−2), e²]. No law fact; deps the input's.",
+          "N0 = N0_x. Witness: exp (any M ≥ 0: [e^(−2M), e^(2M)]) at M = 1 on tanh of a unit Gaussian row (random, "
+          "|x_i| < 1), [e^(−2), e²]. No law fact; deps the input's.",
           "act_exp_forward_identity_holds",
           pre="Pre.actRangeExec", params=("{fn : String}", "(w : Pre.ActRangeMoments fn)"),
           proved_by="AbsInt.actRange_kindSound",

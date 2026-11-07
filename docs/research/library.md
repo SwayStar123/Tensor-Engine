@@ -444,35 +444,21 @@ loudly at trace time. Its suspect rules went to task 68 (#110). Status per gap:
 - **Norms over batch / group axes:** #110 settles BatchNorm's width exponents and states its batch / duration rules as
   leading order in B. Still open: BatchNorm's init prediction, first-step constants, TP limit and unit-scaling
   constants, and all of these for GroupNorm.
-- **R1, ops and layouts** (task 80): done for exp, abs, leaky_relu, sqrt on a derived floor, integer powers, roll,
-  fixed-extent cumsum / cumprod, NHWC / NCHW layer scale, stack, zeros_like, size-1 feature broadcasts,
-  feature pads by a fixed fraction, einsum as one matmul, runtime-extent pads and slices. Traces, conformance open
-  (findings 2026-11-07): in-batch scores, Swin window partition and patch merging, fixed-index maps (nodes as
-  positions; GAT's edge softmax over fixed groups). ConvNeXt (custom, timm) passes
-  module conformance; CLIP's logits at a fixed temperature. Open:
-  - refused: sqrt off a derived positive floor, fractional powers; scans over a growing extent (findings 2026-11-06);
-    fixed pads of a growing axis; one coordinate of a width-scaling axis; maps over the batch axis; einsum beyond one
-    matmul;
-  - entry tails only for linear, bias, add, mul, act, gain, feature sums and views (exp of a norm, concat or crop is
-    refused); the sub-Gaussian branch's rules are stated, not proved;
-  - exp's M = O(1) is stated (`bounded_input_range`), including that the range persists through training (only caps
-    hold at every step; a trained producer's range is derived at init only); the Lipschitz certificate evaluates M at a
-    shape and certifies its growth only where caps bound it;
-  - AbsInt: init obligations for sqrt and leaky_relu (`Rules.actOp` has no entry), step obligations for exp and sqrt;
-    the act_range witness uses a constant input (should be a bounded random one);
-  - scan has no Lean statement (its exact rows rest on the prefix-sum map's singular values in [1/2, K], unproved);
-  - leaky_relu's closed-form second moment (ACT_LEAKY_RELU_FORWARD) is proved but its constant comes from quadrature
-    (no `second_moment_claim`);
-  - a fixed additive score table before softmax (Swin's shifted mask), on any layout;
-  - F-12 (classifying unknown elementwise maps by probe: no proved claim would back them); a parameterised
-    `Rules.actOp` for activation families;
-  - GAT: a hidden-parameter dot product read as a constant-init gain; the max-shifted edge softmax; batch rules under
-    in-batch scores; a scan Lipschitz rule;
-  - measured misses (GCN readout, CLIP `logit_scale`, GAT, Swin score paths): findings 2026-11-07 (open).
-  - smaller: a literal constant fused into a mean or sum fails the graph check (`x.sum(-1) * 0.5`); `pretrained` is
-    known only after the build (a frozen gain's tail is refused at derive, not trace); `primitives.act._capped`
-    reads only the immediate producer; sqrt's `strictly_positive` holds only on its floored domain; scan / position
-    tables overwrite a producer's layout (the IR does not mark a default layout from a verified one).
+- **R1, ops and layouts** (task 80; done list in `docs/done.md`, conformance misses in findings 2026-11-07). Open:
+  - refused: sqrt off a derived positive floor, fractional powers, scans over a growing extent, fixed pads of a growing
+    axis, one coordinate of a width-scaling axis, maps over the batch axis, einsum beyond one matmul, rolled ids read
+    by anything but a lookup;
+  - entry tails only for linear, bias, add, mul, act, gain, feature sums and views; the sub-Gaussian branch's rules are
+    stated, not proved; exp's M = O(1) is stated (`bounded_input_range`), at init only for a trained producer, and the
+    Lipschitz certificate certifies its growth only where caps bound it;
+  - AbsInt init obligations for sqrt and leaky_relu, step obligations for exp and sqrt, an act_range witness on a
+    constant input; scan has no Lean statement; leaky_relu's second-moment constant comes from quadrature;
+  - a fixed additive score table before softmax (Swin's shifted mask); F-12 (unknown elementwise maps by probe); a
+    parameterised `Rules.actOp` for activation families;
+  - GAT: a hidden-parameter dot product read as a constant-init gain; batch rules under in-batch scores; a scan
+    Lipschitz rule; the max-shifted edge softmax (only ``exp(s) / segment_sum(exp(s))[idx]`` is recognised);
+  - smaller: a literal fused into a mean or sum fails the graph check (`x.sum(-1) * 0.5`); `pretrained` is known only
+    after the build; `primitives.act._capped` reads only the immediate producer.
 - **R2, recurrences:** Python-loop scans lowered to a scan primitive (cumsum of log-gates → exp → kernel contraction,
   per p12's compositional framing; delta_rule or a diagonal scan for Mamba-1); module-attribute `torch_ops`
   recognition; nn.LSTM / GRU (crash → lowering or a clean refusal). Unblocks Mamba, RWKV, GLA, DeltaNet loops, LSTM /

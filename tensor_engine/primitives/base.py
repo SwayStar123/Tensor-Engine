@@ -1221,9 +1221,8 @@ def entry_tail(t, unassumed=None) -> str | None:
             return BOUNDED
         return BOUNDED if _assumed_data(x) and x is not unassumed else None
 
-    out = {}
-    order = _upstream(t)
-    for op in order:
+    out = _scoped("entry tails", unassumed)
+    for op in _upstream(t, out):
         out[id(op)] = of(op).entry_tail(op, [given(x) for x in op.inputs])
     return given(t)
 
@@ -1237,8 +1236,8 @@ def entry_floor(t) -> str | None:
     """The floor of ``t``'s entries at every size and step, from the graph's structure (POSITIVE, NONNEGATIVE or
     None): each upstream producer's `Primitive.entry_floor`, evaluated once, inputs first; a graph input has none."""
     from . import of
-    out = {}
-    for op in _upstream(t):
+    out = _scoped("entry floors")
+    for op in _upstream(t, out):
         out[id(op)] = of(op).entry_floor(op, [None if x.producer is None else out[id(x.producer)] for x in op.inputs])
     return None if t.producer is None else out[id(t.producer)]
 
@@ -1258,9 +1257,16 @@ def data_premises(t) -> tuple[str, ...]:
     return tuple(sorted(x.name for x in inputs.values() if _assumed_data(x) and entry_tail(t, unassumed=x) != tail))
 
 
-def _upstream(t) -> list:
-    """The ops ``t`` depends on, each once, inputs first."""
-    order, seen, stack = [], set(), [] if t.producer is None else [(t.producer, False)]
+def _scoped(name: str, *kept) -> dict:
+    """A memo of per-op values, one per derivation scope (`rule_memo.once`: no op changes inside it) and ``kept``
+    objects; outside a scope, a fresh one per call."""
+    from .. import rule_memo                   # cycle: rule_memo reads the rules, which read the primitives
+    return rule_memo.once((name, *map(id, kept)), kept, dict)
+
+
+def _upstream(t, known=()) -> list:
+    """The ops ``t`` depends on, each once, inputs first, short of those in ``known`` (ids) and their inputs."""
+    order, seen, stack = [], set(known), [] if t.producer is None else [(t.producer, False)]
     while stack:
         op, expanded = stack.pop()
         if expanded:

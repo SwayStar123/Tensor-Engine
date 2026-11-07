@@ -19,15 +19,11 @@ def _routed(direction: str, claim: str) -> list[str]:
     return [fn for d, c, fns in _act_routes() if (d, c) == (direction, claim) for fn in fns]
 
 
-# GA2-L-9: the rule-check links do not yet cover task 80's activations: abs / exp / sqrt / leaky_relu forward (no FwdHypPrim
-# case), exp / sqrt / leaky_relu backward (Link8's actVjp is one uniform bound; exp and sqrt need their range), the
-# leaky_relu family in the ACT_LIPSCHITZ and ReluClaims links (`Rules.actOp` has one function per name).
+# GA2-L-9: the rule-check links do not yet cover the leaky_relu family (`Rules.OpInfo` carries no slope, so
+# `Rules.actOp` has one function per name: no forward, ACT_LIPSCHITZ, ReluClaims or backward link).
 L9_OPEN = {
-    "link8_vjp": {"exp", "leaky_relu", "sqrt"},
-    "forward:ACT_ABS_FORWARD": {"abs"},
-    "forward:ACT_EXP_FORWARD": {"exp"},
+    "link8_vjp": {"leaky_relu"},
     "forward:ACT_LEAKY_RELU_FORWARD": {"leaky_relu"},
-    "forward:ACT_SQRT_FORWARD": {"sqrt"},
     "delta:act_change_le": {"leaky_relu"},
     "delta:deltaHyp_act_of_claim": {"leaky_relu"},
     "relu_claims:actFn_zero": {"leaky_relu"},
@@ -94,22 +90,33 @@ def _forward_routes() -> dict[str | None, list[str]]:
     return {claim: sorted(fns) for claim, fns in routes.items()}
 
 
-def _link_fns(paths: list[str], pattern: str) -> list[list[str]]:
-    """The `hf` activation lists of the theorems matching ``pattern`` in ``paths``."""
+def _link_fns(paths: list[str], pattern: str) -> list[tuple[set[str], list[str]]]:
+    """The claims each theorem matching ``pattern`` in ``paths`` cites (`claims.X` in its docstring) and the
+    activations its `hf` hypothesis admits."""
     out = []
     for path in paths:
         text = _lean_source(path)
-        out += [_hf(text, f"theorem {name} ") for name in re.findall(rf"^theorem ({pattern}) ", text, re.M)]
+        for name in re.findall(rf"^theorem ({pattern}) ", text, re.M):
+            head = text.split(f"theorem {name} ", 1)[0]
+            out.append((set(re.findall(r"claims\.([A-Z0-9_]+)", head[head.rindex("/--"):])),
+                        _hf(text, f"theorem {name} ")))
     return out
+
+
+def _covered(links, claim, direction_claims, fns) -> list[str]:
+    """The ``fns`` a route reading ``claim`` has links for: a link citing that claim, or citing none of the claims
+    the act rule reads in that direction (relu's forward from ACT_LIPSCHITZ holds whatever the route)."""
+    return sorted({fn for cited, hf in links if claim in cited or not cited & direction_claims for fn in hf} & set(fns))
 
 
 @pytest.mark.parametrize("claim, fns", list(_forward_routes().items()))
 def test_lean_forward_links_cover_each_forward_route(claim, fns):
-    """Each forward route of the act rule (a claim, or none) is covered by Link3's `fwdHyp_act_*_of_claim` theorems,
-    none of which mixes routes: a new activation without a forward link fails here."""
-    links = _link_fns(["TensorEngine/Proofs/RuleCheck/Link3.lean"], r"fwdHyp_act_\w+_of_claim")
-    assert all(set(link) <= set(fns) or not set(link) & set(fns) for link in links)
-    assert sorted({fn for link in links for fn in link} & set(fns)) == _expect_covered(f"forward:{claim}", fns)
+    """Each forward route of the act rule (a claim, or none) is covered by the `fwdHyp_act_*_of_claim` theorems,
+    none of which mixes activations of different routes: a new activation without a forward link fails here."""
+    links = _link_fns([f"TensorEngine/Proofs/RuleCheck/{p}" for p in ("Link3.lean", "LinkExpSubgaussian.lean")],
+                      r"fwdHyp_act_\w+_of_claim")
+    assert all(set(hf) <= set(fns) or not set(hf) & set(fns) for _, hf in links)
+    assert _covered(links, claim, set(_forward_routes()) - {None}, fns) == _expect_covered(f"forward:{claim}", fns)
 
 
 DELTA_LINKS = [("theorem act_change_le ", "ACT_LIPSCHITZ"), ("theorem deltaHyp_act_of_claim ", "ACT_LIPSCHITZ"),
@@ -126,12 +133,14 @@ def test_lean_delta_links_are_the_routed_set(anchor, claim):
     assert _hf(text, anchor) == _expect_covered(f"delta:{anchor.split()[1]}", _routed("delta", claim))
 
 
-@pytest.mark.parametrize("fns", [f for d, c, f in _act_routes() if d == "delta" and c != "ACT_LIPSCHITZ"])
-def test_lean_delta_links_cover_every_delta_route(fns):
-    """Every delta route of the act rule has a link; ACT_LIPSCHITZ's is `deltaHyp_act_of_claim`."""
-    links = _link_fns([f"TensorEngine/Proofs/RuleCheck/{p}" for p in ("Link5.lean", "Link8.lean")],
+@pytest.mark.parametrize("claim, fns", [(c, f) for d, c, f in _act_routes() if d == "delta" and c != "ACT_LIPSCHITZ"])
+def test_lean_delta_links_cover_every_delta_route(claim, fns):
+    """Every delta route of the act rule has a link citing its claim; ACT_LIPSCHITZ's is `deltaHyp_act_of_claim`."""
+    paths = ("Link5.lean", "Link8.lean", "LinkExpSubgaussian.lean")
+    links = _link_fns([f"TensorEngine/Proofs/RuleCheck/{p}" for p in paths],
                       r"deltaHyp_act\w*_of_claim")
-    assert sorted({fn for link in links for fn in link} & set(fns)) == sorted(fns)
+    delta_claims = {c for d, c, _ in _act_routes() if d == "delta"}
+    assert _covered(links, claim, delta_claims, fns) == _expect_covered(f"delta_route:{claim}", fns)
 
 
 def test_link5_uniform_change_bound_covers_every_constant():
@@ -157,7 +166,8 @@ def test_every_open_link_key_is_checked():
     """Each `L9_OPEN` key is one a link test checks (a key nothing reads, such as a renamed route, would hide a gap)."""
     keys = {"link8_vjp", *(f"forward:{claim}" for claim in _forward_routes()),
             *(f"delta:{anchor.split()[1]}" for anchor, _ in DELTA_LINKS),
-            *(f"relu_claims:{anchor.split()[1]}" for _, anchor in RELU_CLAIMS_LINKS)}
+            *(f"relu_claims:{anchor.split()[1]}" for _, anchor in RELU_CLAIMS_LINKS),
+            *(f"delta_route:{c}" for d, c, _ in _act_routes() if d == "delta" and c != "ACT_LIPSCHITZ")}
     assert set(L9_OPEN) <= keys, sorted(set(L9_OPEN) - keys)
 
 

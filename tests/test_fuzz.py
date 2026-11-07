@@ -226,6 +226,27 @@ def test_a_planted_mutant_is_flagged_at_the_mutated_op_and_the_unmutated_run_is_
     assert flagged & mutants.at_op(build(recipe), mutant), flagged
 
 
+# seed 30 drawn at cb2016b5b's registry (sin and gelu blocks, a probe on the detached trunk), frozen as the mutant's
+PROBE_MISS_RECIPE = Recipe.from_json((Path(__file__).parent / "fuzz_recipe_probe_miss.json").read_text())
+
+
+class ProbeMiss(Exception):
+    pass
+
+
+@pytest.mark.xfail(strict=True, raises=ProbeMiss, reason="fuzz seed 30 after task 80's registry change: W_probe_out's "
+                   "delta -0.33 vs 0 under Adam / width (findings 2026-11-07, todo; open)")
+def test_the_probe_recipe_is_clean():
+    """Every check of the recipe but the known `W_probe_out` delta miss passes; that one stays visible as this strict
+    xfail."""
+    fired = {(v.quantity, v.name) for v in gate.CALIBRATED.judge(run.stats(PROBE_MISS_RECIPE, ADAM, "width"))
+             if v.verdict in gate.FIRES}
+    known = ("delta", "W_probe_out17")
+    assert fired <= {known}, fired
+    if known in fired:
+        raise ProbeMiss(fired)
+
+
 @pytest.mark.slow
 def test_a_mismatch_shrink_keeps_its_group():
     """The mutant's mismatch shrunk with the driver's predicate: the minimal recipe still mismatches in the same

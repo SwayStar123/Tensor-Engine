@@ -71,6 +71,7 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
   | "bounded_decay" => some Ops.boundedDecay
   | "abs" => some Ops.absAct
   | "exp" => some Ops.Scalar.exp
+  | "sqrt" => some Ops.sqrtAct
   | "identity" => some id
   | _ => none
 

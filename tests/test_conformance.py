@@ -49,7 +49,9 @@ L2_SIZES = 0.15             # 4-16 entries normalised: the norm's 1/count correc
 BRACKET_SIZES = 0.1         # 16-256 positions at d_model 64: the q, k, v gradients against the CLT / coherent bracket
 ATTENTION_SIZES = 0.2       # the same: the scores' and weights' forward scales, through the softmax's 1/T corrections
 GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; calibrated max |slope - exponent| (seeds 0-63,
-                            # GAT 0-619 / held-out 1000+): GCN 0.06 / 0.08, GAT 0.15 / 0.11 (findings 2026-11-07)
+                            # GAT 0-612 / held-out 1000+): GCN 0.06 / 0.08, GAT 0.15 / 0.11 (findings 2026-11-07).
+# GAT's max, delta gelu, is -0.154 / -0.111 / -0.135 se 0.02 on seeds 0 / 1000 / 2000 (+612): pooled 0.133 se 0.011,
+# below the allowance (seeds 0's 0.154 is noise about it); `Check.failure` passes up to the allowance plus k se (0.06)
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
 GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check), rounded up to 50
@@ -651,7 +653,7 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
         assert off(checks[axis], CONVOLUTION_SIZES) == []
 
 
-def _node_map_checks(aggregate, edit=lambda rules: rules, **options):
+def _node_map_checks(aggregate, edit=lambda rules: rules, seeds=GRAPH_SEEDS, **options):
     """``options``: the module's (`MessagePassing`); a bias fuses the readout's weight with it (unobservable)."""
     from tests.test_frontend_gather import EXAMPLES, MessagePassing
 
@@ -662,7 +664,7 @@ def _node_map_checks(aggregate, edit=lambda rules: rules, **options):
     derivation = derive(traced.graph)
     checks = validate.module_conformance(build, EXAMPLES["TF"], traced, derivation,
                                          edit(parameterize(derivation, ADAM)), ADAM, ratios=(1, 2, 4),
-                                         seeds=GRAPH_SEEDS, device="cpu", allow_unobservable=options.get("bias", False))
+                                         seeds=seeds, device="cpu", allow_unobservable=options.get("bias", False))
     return traced, checks["width"]
 
 
@@ -687,21 +689,41 @@ def test_frontend_fixed_node_map_conformance_fires_on_a_mutated_rule(aggregate):
     assert any(f.startswith("delta   lin2.weight ") for f in validate.fired(checks, GRAPH_SIZES))
 
 
-class OpenMiss(Exception):
-    """A recorded open miss (findings): the strict xfail below flips when it is fixed or another check fails."""
+# a biased readout's output is W h (n^-1/2) plus the bias (n^0): its slope reads the bias only once the bias leads
+BIASED = {"bias": True, "outputs": 2}
+BIASED_SEEDS = powered_seeds(200)   # 191 needed at 63 seeds (forward head.bias: an RMS over two bias entries)
 
 
-@pytest.mark.xfail(strict=True, raises=OpenMiss, reason="open (findings 2026-11-07): a two-feature biased readout's "
-                   "forward scale falls with width (-0.4 to -0.5, engine 0); unattributed")
+@pytest.mark.slow           # ~20 s: 250 seeds
 def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
-    """The node map with a biased two-feature readout (the probe's GCN): every check passes except the bias's forward
-    scale (measured -0.48 se 0.05 on seeds 0-62, -0.37 to -0.41 on held-out 1000+; the engine's is 0)."""
-    traced, checks = _node_map_checks("index_add", bias=True, outputs=2)
+    """The node map with a two-feature biased readout (the probe's GCN), its bias drawn at std 1 so that it leads W h
+    (0.09 at width 32) over the widths: every check passes (head.bias forward -0.09 se 0.04, held-out +0.05)."""
+    traced, checks = _node_map_checks("index_add", seeds=BIASED_SEEDS, bias_std=1.0, **BIASED)
     assert expected_quantities(traced.graph) - set(traced.unobservable) <= measured(checks)
-    assert [f for f in off(checks, GRAPH_SIZES) if not f.startswith("forward head.bias ")] == []
-    failing = validate.fired(checks, GRAPH_SIZES)
-    if len(failing) == 1 and failing[0].startswith("forward head.bias "):
-        raise OpenMiss(failing)
+    assert off(checks, GRAPH_SIZES) == []
+
+
+def test_frontend_fixed_node_map_conformance_of_a_biased_readout_fires_on_a_mutated_rule():
+    """The same readout flags its bias's init lowered by n^-1/2."""
+    def mutate(rules):
+        rules["head.bias"] = replace(rules["head.bias"],
+                                     init_std=rules["head.bias"].init_std + Mono.of(width=Fraction(-1, 2)))
+        return rules
+
+    _, checks = _node_map_checks("index_add", mutate, bias_std=1.0, **BIASED)
+    assert any(f.startswith("forward head.bias ") for f in validate.fired(checks, GRAPH_SIZES))
+
+
+def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_crossover():
+    """Under torch's default bias the base std read from its two entries is 0.008 against W h's 0.09 at width 32, so
+    over widths 32-128 the readout's output scales as W h, the derivation's head.weight forward (n^-1/2), not as the
+    bias (n^0; the probe's -0.48 miss, findings 2026-11-07): a finite-size crossover, near width 4000."""
+    traced, checks = _node_map_checks("index_add", **BIASED)
+    (check,) = (c for c in checks if (c.quantity, c.name) == ("forward", "head.bias"))
+    weight = validate.engine_slope(derive(traced.graph).forward["head.weight"], "width", (1, 2, 4))
+    margin = check.margin(validate.ERROR_RATE / 2)
+    assert abs(check.measured - weight) < margin, (check, weight, margin)
+    assert abs(check.measured - check.engine) > margin, (check, margin)
 
 
 def _measured_module(build, example, layout, sizes, seeds, ratios, edit=lambda rules: rules):

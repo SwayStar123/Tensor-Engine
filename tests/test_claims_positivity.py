@@ -626,21 +626,22 @@ def test_normalized_residual_lower_matches_the_rule():
 
 
 @pytest.mark.parametrize("bounded", [True, False])
-def test_exp_terms_are_attained_only_on_a_bounded_input(bounded):
-    """exp's claims (e^-R lower bounds, |x| <= R) are read only on a tanh's bounded output (`assumptions.
-    bounded_input_range`), and attained there; on a sub-Gaussian linear map (`assumptions.subgaussian_input`) its terms
-    cite no claim and are upper bounds only."""
+def test_exp_terms_read_the_claims_of_its_input_law(bounded):
+    """exp's terms read its range claims (e^-R lower bounds, |x| <= R) on a tanh's bounded output
+    (`assumptions.bounded_input_range`), all attained; on a sub-Gaussian linear map (`assumptions.subgaussian_input`)
+    its sub-Gaussian claims, the output and the gradient attained (1 + 2 E x), the change an upper bound."""
     g = Graph()
     d_in, n = g.dim("in"), g.dim("hidden", width=1)
     h = g.linear(g.input("x", d_in), n, "W")
     e = g.act(g.act(h, "tanh", name="t") if bounded else h, "exp", name="e")
     g.loss(g.linear(e, d_in, "W_out"))
     keys = {key for key in rule_keys([(e.producer, g)])}
-    claims = ("act_exp_forward", "act_exp_lipschitz", "act_exp_backward")
+    claims = (("act_exp_forward", "act_exp_lipschitz", "act_exp_backward") if bounded else
+              ("act_exp_subgaussian_forward", "act_exp_subgaussian_change", "act_exp_subgaussian_backward"))
     table = attainment.attains_table()
-    assert {key[1:3] for key in keys} == {(direction, claim if bounded else "passthrough")
-                                          for direction, claim in zip(("forward", "delta", "backward"), claims)}
-    assert {table[key][0] for key in keys} == {"lower" if bounded else "upper_only"}
+    assert {key[1:3] for key in keys} == set(zip(("forward", "delta", "backward"), claims))
+    assert {key[1]: table[key][0] for key in keys} == {
+        "forward": "lower", "delta": "lower" if bounded else "upper_only", "backward": "lower"}
 
 
 def test_normalized_residual_side_conditions_follow_the_graph():

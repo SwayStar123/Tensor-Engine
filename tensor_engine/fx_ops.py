@@ -1,9 +1,10 @@
-"""Reading fx nodes: an op's name whatever its spelling, its arguments by keyword or position, and the op sets the
-frontend and the top-k dispatch rewrite share."""
+"""Reading fx nodes: an op's name whatever its spelling, its arguments by keyword or position, the in-place writes a
+recorded run makes, and the op sets the frontend and the top-k dispatch rewrite share."""
 from __future__ import annotations
 
 import torch
 import torch.fx as fx
+from torch.utils._python_dispatch import TorchDispatchMode
 from torch.utils._pytree import tree_leaves
 
 from .activations import traced_functions, traced_methods
@@ -15,7 +16,7 @@ ARITHMETIC = {"add", "mul", "truediv", "div"}
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
 SHAPE_READS = {"size", "dim", "numel", "sym_size", "sym_size.int"}       # metadata reads: no values flow through
 METADATA_ATTRIBUTES = {"shape", "dtype", "device", "ndim", "layout"}
-# augmented assignment (``v += 1``), as Dynamo export and the frontend's tracer record it (`frontend._AugmentedProxy`)
+# augmented assignment (``v += 1``), as Dynamo export and the frontend's tracer record it (`fx_rewrites.AugmentedProxy`)
 IN_PLACE_OPERATORS = {"iadd", "isub", "imul", "itruediv", "ifloordiv", "imod", "ipow", "imatmul", "iand", "ior", "ixor",
                       "ilshift", "irshift"}
 
@@ -57,6 +58,22 @@ def storages(value) -> set:
     return {(t.device, t.untyped_storage().data_ptr()) for t in tree_leaves(value)
             if isinstance(t, torch.Tensor) and t.layout == torch.strided and not t.is_meta
             and t.untyped_storage().nbytes()}
+
+
+class Written(TorchDispatchMode):
+    """The storages the aten ops run under it write in place (schema arguments marked ``a!``: ``add_``'s self,
+    ``out=``)."""
+
+    def __init__(self):
+        super().__init__()
+        self.storages = set()
+
+    def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+        kwargs = kwargs or {}
+        for i, argument in enumerate(func._schema.arguments):
+            if argument.alias_info is not None and argument.alias_info.is_write:
+                self.storages |= storages(args[i] if i < len(args) else kwargs.get(argument.name))
+        return func(*args, **kwargs)
 
 
 def overwritten(nodes, record) -> dict:

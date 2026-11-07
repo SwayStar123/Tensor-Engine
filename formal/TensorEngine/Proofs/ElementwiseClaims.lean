@@ -59,7 +59,13 @@ theorem act_abs_forward_identity_holds : act_abs_forward_identity := by
   simpa [absAct_real] using integral_sq_gaussianReal_zero v
 
 theorem act_leaky_relu_forward_identity_holds : act_leaky_relu_forward_identity := by
-  intro s
+  refine ⟨fun s => ?_, fun s hs0 hs1 z => ?_⟩
+  swap
+  · simp only [leakyRelu_real]
+    split_ifs
+    · exact ⟨mul_le_of_le_one_left (sq_nonneg z) (by nlinarith), le_rfl⟩
+    · rw [mul_pow]
+      exact ⟨(mul_comm _ _).le, mul_le_of_le_one_right (sq_nonneg z) (by nlinarith)⟩
   have hpair : ∀ z : ℝ, Ops.leakyRelu s z ^ 2 + Ops.leakyRelu s (-z) ^ 2 = (1 + s ^ 2) * z ^ 2 := fun z => by
     simp only [leakyRelu_real]
     rcases eq_or_ne z 0 with rfl | hz

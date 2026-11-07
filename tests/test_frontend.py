@@ -4912,13 +4912,13 @@ class Reduced(nn.Module):
 def test_reduction_gain_and_gather_entry_tails():
     """A position selection keeps every entry's tail and a gain at its constant init a sub-Gaussian one. A sum over a
     growing feature count of sub-Gaussian entries (independent given their producer's inputs) is sub-Gaussian, so exp
-    of it states that law; of bounded entries, which need not be independent (data), none is derived; over a fixed
-    count the heaviest tail is kept."""
+    of it states that law, as is one of their tanh (independent as they are); over a fixed count the heaviest tail is
+    kept."""
     traced = trace(Reduced, lambda m: (torch.randn(4, 4),), (32, 64), {"x": "TF"})
     kinds = {kind: [op for op in traced.graph.ops if op.kind == kind] for kind in ("reshape", "gain", "feature_reduce")}
     (selection,) = [op for op in kinds["reshape"] if "position_index" in op.attrs]
     assert (entry_tail(selection.output), entry_tail(kinds["gain"][0].output)) == (SUBGAUSSIAN, SUBGAUSSIAN)
-    assert [entry_tail(op.output) for op in kinds["feature_reduce"]] == [SUBGAUSSIAN, None, BOUNDED]
+    assert [entry_tail(op.output) for op in kinds["feature_reduce"]] == [SUBGAUSSIAN, SUBGAUSSIAN, BOUNDED]
     (name,) = [op.output.name for op in traced.graph.ops if op.attrs.get("fn") == "exp"]
     assert _ranges(derive(traced.graph)) == {subgaussian_input(name, "exp", EXP_CLAIMS), bounded_data("x")}
 
@@ -5013,13 +5013,18 @@ def test_linear_entry_tails():
 
 def test_a_mean_of_bounded_entries_over_a_growing_count_is_bounded_but_not_a_sum():
     """A mean (multiplier <= 1/count) of bounded entries is bounded, so exp of it states the bounded range; their sum
-    over the growing count is not (it is not even sub-Gaussian: the entries need not be independent)."""
+    over the growing count is not: sub-Gaussian for tanh of sub-Gaussian entries (independent given the map's input,
+    as those are), none for bounded data (its entries need not be independent)."""
     g = Graph()
     n, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
     h = g.act(g.linear(g.input("x", g.dim("in")), n, "W"), "tanh", name="t")
     mean = g.feature_reduce(h, n, one, "mean_h", "mean", (-1,), True)
     total = g.feature_reduce(h, n, one, "sum_h", "sum", (-1,), True)
-    assert (entry_tail(mean), entry_tail(total)) == (BOUNDED, None)
+    other = Graph()
+    m = other.dim("hidden", width=1)
+    data = other.feature_reduce(other.input("u", m, encoding="dense"), m, other.dim("one", base_size=1), "sum_u", "sum",
+                                (-1,), True)
+    assert (entry_tail(mean), entry_tail(total), entry_tail(data)) == (BOUNDED, SUBGAUSSIAN, None)
     g.loss(g.linear(g.act(mean, "exp", name="e"), g.dim("out"), "W_out"))
     assert bounded_input_range("e", "exp", EXP_CLAIMS) in derive(g).stated
     lint(g, ADAM, sizes={"one": 1})     # a freed mean multiplier (a rescaling site) leaves exp no tail: no crash

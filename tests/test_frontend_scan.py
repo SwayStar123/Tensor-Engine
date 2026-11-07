@@ -160,6 +160,42 @@ def test_rolled_token_ids_derive_as_the_unrolled_model():
     assert rolled == _rules(lambda width: _Ids(width, lambda t: t), TOKENS, {"tokens": "BT"})[1]
 
 
+class _Pair(nn.Module):
+    """Two lookups of the same tokens, one of them rolled, multiplied: rolled and unrolled ids meet."""
+
+    def __init__(self, width, ids=lambda t: torch.roll(t, -1, 1)):
+        super().__init__()
+        self.ids = ids
+        self.e = nn.Embedding(11, width)
+        self.f = nn.Embedding(11, width)
+        self.out = nn.Linear(width, 11)
+
+    def forward(self, tokens):
+        return self.out(self.e(self.ids(tokens)) * self.f(tokens))
+
+
+def test_rolled_ids_beside_their_unrolled_use_roll_the_lookup():
+    """Both lookups read the same token ids; the rolled one's rows are rolled in the graph (not its ids input
+    rebound to the rolled ids), so a roll the graph dropped would fail the check."""
+    traced, rules = _rules(_Pair, TOKENS, {"tokens": "BT"})
+    assert set(traced.integer_inputs.values()) == {"tokens"}
+    (op,) = [op for op in traced.graph.ops if op.kind == "spatial_transform"]
+    assert op.attrs["transform"] == ("roll", (-1,), (1,))
+    assert op.inputs[0].producer.inputs[0].producer.param.name == "e.weight"
+
+
+def test_twice_rolled_ids_compose():
+    traced = _rules(lambda width: _Pair(width, lambda t: torch.roll(torch.roll(t, 1, 1), 2, 1)), TOKENS,
+                    {"tokens": "BT"})[0]
+    assert [op.attrs["transform"] for op in traced.graph.ops if op.kind == "spatial_transform"] == [
+        ("roll", (1,), (1,)), ("roll", (2,), (1,))]
+
+
+def test_rolled_ids_read_by_another_op_are_refused():
+    with pytest.raises(FrontendError, match="rolled token ids are read only by an embedding lookup"):
+        _rules(lambda width: _Pair(width, lambda t: torch.roll(t, -1, 1) + 0), TOKENS, {"tokens": "BT"})
+
+
 @pytest.mark.parametrize(("body", "match"), [
     (lambda h: torch.roll(h, 1), "roll without dims rolls the flattened tensor"),
     (lambda h: torch.roll(h, 1, 0), "roll along the batch axis"),

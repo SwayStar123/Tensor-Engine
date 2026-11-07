@@ -624,6 +624,161 @@ theorem act_exp_backward_identity_holds : act_exp_backward_identity := by
   · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (neg_le_of_abs_le (hx i))) 2
   · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (le_of_abs_le (hx i))) 2
 
+/-! ### exp on a sub-Gaussian input (in expectation per entry, under the MGF bound at a fixed λ) -/
+
+theorem act_exp_subgaussian_forward_scaling_holds : act_exp_subgaussian_forward_scaling := by
+  intro N hN
+  simp
+
+theorem act_exp_subgaussian_change_scaling_holds : act_exp_subgaussian_change_scaling := by
+  intro N δ hN
+  simp
+
+theorem act_exp_subgaussian_backward_scaling_holds : act_exp_subgaussian_backward_scaling := by
+  intro N γ hN
+  simp
+
+/-- `(e^z)² = e^(2z)`. -/
+theorem exp_sq_eq (z : ℝ) : Real.exp z ^ 2 = Real.exp (2 * z) := by
+  rw [sq, ← Real.exp_add, two_mul]
+
+theorem act_exp_subgaussian_forward_identity_holds : act_exp_subgaussian_forward_identity := by
+  intro Ω _ P _ x v hx he hm
+  simp only [Ops.exp_real, exp_sq_eq]
+  refine ⟨?_, by simpa [mgf] using hm⟩
+  have h1 : ∫ ω, (1 + 2 * x ω) ∂P = 1 + 2 * ∫ ω, x ω ∂P := by
+    rw [integral_add (integrable_const _) (hx.const_mul 2), integral_const_mul]; simp
+  rw [← h1]
+  exact integral_mono ((integrable_const _).add (hx.const_mul 2)) he fun ω => by
+    linarith [Real.add_one_le_exp (2 * x ω)]
+
+/-- `|e^a - e^b|² ≤ 2 (a - b)² (e^(2a) + e^(2b))`: the mean value bound with the larger endpoint. -/
+theorem exp_sub_exp_sq_le (a b : ℝ) :
+    (Real.exp a - Real.exp b) ^ 2 ≤ 2 * (a - b) ^ 2 * (Real.exp (2 * a) + Real.exp (2 * b)) := by
+  have hab : Real.exp a * Real.exp (b - a) = Real.exp b := by rw [← Real.exp_add]; ring_nf
+  have hba : Real.exp b * Real.exp (a - b) = Real.exp a := by rw [← Real.exp_add]; ring_nf
+  have h1 := Real.add_one_le_exp (b - a)
+  have h2 := Real.add_one_le_exp (a - b)
+  have ea := Real.exp_pos a
+  have eb := Real.exp_pos b
+  have u : Real.exp a - Real.exp b ≤ (a - b) * Real.exp a := by nlinarith
+  have w : Real.exp b - Real.exp a ≤ (b - a) * Real.exp b := by nlinarith
+  have habs : |Real.exp a - Real.exp b| ≤ |a - b| * (Real.exp a + Real.exp b) := by
+    rcases le_total b a with h | h
+    · rw [abs_of_nonneg (sub_nonneg.mpr (Real.exp_le_exp.mpr h)), abs_of_nonneg (sub_nonneg.mpr h)]
+      nlinarith
+    · rw [abs_of_nonpos (sub_nonpos.mpr (Real.exp_le_exp.mpr h)), abs_of_nonpos (sub_nonpos.mpr h)]
+      nlinarith
+  have hsq := pow_le_pow_left₀ (abs_nonneg _) habs 2
+  rw [sq_abs, mul_pow, sq_abs] at hsq
+  rw [← exp_sq_eq, ← exp_sq_eq]
+  calc (Real.exp a - Real.exp b) ^ 2 ≤ (a - b) ^ 2 * (Real.exp a + Real.exp b) ^ 2 := hsq
+    _ ≤ (a - b) ^ 2 * (2 * (Real.exp a ^ 2 + Real.exp b ^ 2)) :=
+        mul_le_mul_of_nonneg_left (by nlinarith [sq_nonneg (Real.exp a - Real.exp b)]) (sq_nonneg _)
+    _ = _ := by ring
+
+/-- Cauchy–Schwarz as the engine reads it: `E[d² e^(2y)] ≤ κ e^(4v) E d²` when `E d⁴ ≤ κ² (E d²)²` and
+    `E e^(4y) ≤ e^(8v)`. -/
+theorem sq_mul_exp_le {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (y d : Ω → ℝ)
+    (v κ : ℝ) (hy : AEMeasurable y P) (hd : AEMeasurable d P) (hd4 : Integrable (fun ω => d ω ^ 4) P)
+    (he : Integrable (fun ω => Real.exp (4 * y ω)) P) (hm : ∫ ω, Real.exp (4 * y ω) ∂P ≤ Real.exp (8 * v))
+    (hκ : 0 ≤ κ) (hk : ∫ ω, d ω ^ 4 ∂P ≤ κ ^ 2 * (∫ ω, d ω ^ 2 ∂P) ^ 2) :
+    Integrable (fun ω => d ω ^ 2 * Real.exp (2 * y ω)) P ∧
+      ∫ ω, d ω ^ 2 * Real.exp (2 * y ω) ∂P ≤ κ * Real.exp (4 * v) * ∫ ω, d ω ^ 2 ∂P := by
+  have hpt : ∀ t ω, 2 * t * (d ω ^ 2 * Real.exp (2 * y ω)) ≤ t ^ 2 * d ω ^ 4 + Real.exp (4 * y ω) := fun t ω => by
+    have : Real.exp (4 * y ω) = Real.exp (2 * y ω) ^ 2 := by rw [exp_sq_eq]; ring_nf
+    rw [this]; nlinarith [sq_nonneg (t * d ω ^ 2 - Real.exp (2 * y ω))]
+  have hmeas : AEStronglyMeasurable (fun ω => d ω ^ 2 * Real.exp (2 * y ω)) P :=
+    ((hd.pow_const 2).mul (Real.measurable_exp.comp_aemeasurable (hy.const_mul 2))).aestronglyMeasurable
+  have hint : Integrable (fun ω => d ω ^ 2 * Real.exp (2 * y ω)) P := by
+    refine Integrable.mono' ((hd4.add he).div_const 2) hmeas (ae_of_all _ fun ω => ?_)
+    rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+    show _ ≤ (d ω ^ 4 + Real.exp (4 * y ω)) / 2
+    have := hpt 1 ω
+    simp only [one_pow, one_mul, mul_one] at this
+    linarith
+  refine ⟨hint, ?_⟩
+  set m := ∫ ω, d ω ^ 2 ∂P
+  set B := ∫ ω, Real.exp (4 * y ω) ∂P
+  set E := ∫ ω, d ω ^ 2 * Real.exp (2 * y ω) ∂P
+  have hm0 : 0 ≤ m := integral_nonneg fun ω => sq_nonneg _
+  have hE : ∀ t, 2 * t * E ≤ t ^ 2 * ∫ ω, d ω ^ 4 ∂P + B := fun t => by
+    have := integral_mono (hint.const_mul (2 * t)) ((hd4.const_mul (t ^ 2)).add he) (hpt t)
+    rw [integral_const_mul] at this
+    have h2 : ∫ ω, (t ^ 2 * d ω ^ 4 + Real.exp (4 * y ω)) ∂P = t ^ 2 * ∫ ω, d ω ^ 4 ∂P + B := by
+      rw [integral_add (hd4.const_mul _) he, integral_const_mul]
+    exact this.trans_eq h2
+  have hA0 : 0 ≤ ∫ ω, d ω ^ 4 ∂P := integral_nonneg fun ω => by positivity
+  have h8 : 0 < Real.exp (4 * v) := Real.exp_pos _
+  have h88 : Real.exp (8 * v) = Real.exp (4 * v) ^ 2 := by rw [exp_sq_eq]; ring_nf
+  rcases (mul_nonneg hκ hm0).eq_or_lt with h0 | hpos
+  · -- κ m = 0: E d⁴ = 0, so E ≤ B / (2t) for every t > 0
+    have hA : ∫ ω, d ω ^ 4 ∂P = 0 := le_antisymm (by rw [← mul_pow, ← h0] at hk; simpa using hk) hA0
+    rw [show κ * Real.exp (4 * v) * m = 0 by rw [mul_right_comm, ← h0, zero_mul]]
+    have hB : 0 ≤ B := integral_nonneg fun ω => (Real.exp_pos _).le
+    refine le_of_forall_pos_le_add fun ε hε => ?_
+    have := hE ((B + 1) / ε)
+    rw [hA, mul_zero, zero_add] at this
+    have ht : 0 < (B + 1) / ε := by positivity
+    rw [zero_add]
+    by_contra hc
+    push Not at hc
+    have : 2 * ((B + 1) / ε) * ε < 2 * ((B + 1) / ε) * E := by nlinarith
+    rw [show 2 * ((B + 1) / ε) * ε = 2 * (B + 1) by field_simp] at this
+    linarith
+  · have hκ0 : κ ≠ 0 := fun h => by simp [h] at hpos
+    have hm1 : m ≠ 0 := fun h => by simp [h] at hpos
+    have ht : 0 < Real.exp (4 * v) / (κ * m) := div_pos h8 hpos
+    have := hE (Real.exp (4 * v) / (κ * m))
+    have hle : (Real.exp (4 * v) / (κ * m)) ^ 2 * ∫ ω, d ω ^ 4 ∂P ≤ Real.exp (4 * v) ^ 2 := by
+      calc (Real.exp (4 * v) / (κ * m)) ^ 2 * ∫ ω, d ω ^ 4 ∂P
+          ≤ (Real.exp (4 * v) / (κ * m)) ^ 2 * (κ ^ 2 * m ^ 2) := mul_le_mul_of_nonneg_left hk (by positivity)
+        _ = Real.exp (4 * v) ^ 2 := by rw [div_pow, mul_pow]; field_simp
+    have h2 : 2 * (Real.exp (4 * v) / (κ * m)) * E ≤ 2 * Real.exp (4 * v) ^ 2 := by linarith
+    have h3 : 2 * Real.exp (4 * v) * E ≤ 2 * Real.exp (4 * v) * (Real.exp (4 * v) * (κ * m)) := by
+      calc 2 * Real.exp (4 * v) * E = 2 * (Real.exp (4 * v) / (κ * m)) * E * (κ * m) := by field_simp
+        _ ≤ 2 * Real.exp (4 * v) ^ 2 * (κ * m) := mul_le_mul_of_nonneg_right (by linarith) hpos.le
+        _ = _ := by ring
+    have := le_of_mul_le_mul_left h3 (by positivity)
+    linarith [mul_comm κ (Real.exp (4 * v)), mul_assoc κ (Real.exp (4 * v)) m, mul_assoc (Real.exp (4 * v)) κ m]
+
+theorem act_exp_subgaussian_change_identity_holds : act_exp_subgaussian_change_identity := by
+  intro Ω _ P _ x d v κ hx hd hd4 hex hexd hmx hmxd hκ hk
+  have h1 := sq_mul_exp_le P x d v κ hx hd hd4 hex (by simpa [mgf] using hmx) hκ hk
+  have h2 := sq_mul_exp_le P (fun ω => x ω + d ω) d v κ (hx.add hd) hd hd4 hexd (by simpa [mgf] using hmxd) hκ hk
+  simp only [Ops.exp_real]
+  have hpt : ∀ ω, (Real.exp (x ω + d ω) - Real.exp (x ω)) ^ 2
+      ≤ 2 * (d ω ^ 2 * Real.exp (2 * x ω)) + 2 * (d ω ^ 2 * Real.exp (2 * (x ω + d ω))) := fun ω => by
+    have := exp_sub_exp_sq_le (x ω + d ω) (x ω)
+    rw [add_sub_cancel_left] at this
+    linarith
+  have hdom : Integrable (fun ω => 2 * (d ω ^ 2 * Real.exp (2 * x ω))
+      + 2 * (d ω ^ 2 * Real.exp (2 * (x ω + d ω)))) P := (h1.1.const_mul 2).add (h2.1.const_mul 2)
+  have hint : Integrable (fun ω => (Real.exp (x ω + d ω) - Real.exp (x ω)) ^ 2) P := by
+    refine Integrable.mono' hdom ?_ (ae_of_all _ fun ω => ?_)
+    · exact (((Real.measurable_exp.comp_aemeasurable (hx.add hd)).sub
+        (Real.measurable_exp.comp_aemeasurable hx)).pow_const 2).aestronglyMeasurable
+    · rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
+      exact hpt ω
+  refine ⟨hint, (integral_mono hint hdom hpt).trans ?_⟩
+  rw [integral_add (h1.1.const_mul 2) (h2.1.const_mul 2), integral_const_mul, integral_const_mul]
+  linarith [h1.2, h2.2]
+
+theorem act_exp_subgaussian_backward_identity_holds : act_exp_subgaussian_backward_identity := by
+  intro Ω _ P _ g x v hgx hg hx hxi he hm
+  have hf := act_exp_subgaussian_forward_identity_holds P x v hxi he hm
+  have hind : IndepFun (fun ω => g ω ^ 2) (fun ω => Ops.Scalar.exp (x ω) ^ 2) P :=
+    hgx.comp (φ := fun y => y ^ 2) (ψ := fun y => Real.exp y ^ 2) (measurable_id.pow_const 2)
+      (Real.measurable_exp.pow_const 2)
+  have heq : ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P := by
+    simp only [Ops.expVjp_real, mul_pow]
+    exact hind.integral_fun_mul_eq_mul_integral (hg.pow_const 2).aestronglyMeasurable
+      ((Real.measurable_exp.comp_aemeasurable hx).pow_const 2).aestronglyMeasurable
+  have hg0 : 0 ≤ ∫ ω, g ω ^ 2 ∂P := integral_nonneg fun ω => sq_nonneg _
+  refine ⟨heq, ?_, ?_⟩ <;> rw [heq]
+  · rw [mul_comm]; exact mul_le_mul_of_nonneg_left hf.1 hg0
+  · rw [mul_comm]; exact mul_le_mul_of_nonneg_right hf.2 hg0
+
 /-! ### sqrt on an input floored at m > 0 -/
 
 theorem act_sqrt_forward_identity_holds : act_sqrt_forward_identity := by

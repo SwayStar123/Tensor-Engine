@@ -2,8 +2,9 @@
 
    An absent change (`none`: no change in this channel) is a quantity that is 0; `OptScale` reads an optional exponent
    that way. The conclusion is `UpperSum` over the rule's terms (an empty list: no change). -/
+import TensorEngine.Proofs.RuleCheck.DeltaBasic
+import TensorEngine.Proofs.RuleCheck.ForwardBasic
 import TensorEngine.Proofs.RuleCheck.GenRulesDelta
-import TensorEngine.Proofs.RuleCheck.Present
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -32,29 +33,29 @@ theorem delta_add_sound (op : OpInfo) (hk : op.kind = "add") (x y : Exp) (xr : L
       first | exact ⟨hx, hy⟩ | exact hx | exact hy | (intro N hN; simp [hx N hN]) | (intro N hN; simp [hy N hN]) | skip
   · simp [claimSum, termProd, ADD_BOUND, Q]
 
-/-- `delta` of an activation: claims.ACT_LIPSCHITZ (ACT_SOFTPLUS_LIPSCHITZ for softplus, ACT_EXP_LIPSCHITZ for exp
-    on its bounded range), ms(act(x + d) - act(x)) ≤ c² ms(d); exp on an input read sub-Gaussian, the change itself. -/
+/-- `delta` of an activation: claims.ACT_LIPSCHITZ (ACT_SOFTPLUS_LIPSCHITZ for softplus, ACT_SQRT_LIPSCHITZ for sqrt,
+    ACT_EXP_LIPSCHITZ for exp on its bounded range, ACT_EXP_SUBGAUSSIAN_CHANGE on a sub-Gaussian input),
+    ms(act(x + d) - act(x)) ≤ c² ms(d). -/
 theorem delta_act_sound (op : OpInfo) (hk : op.kind = "act") (x : Exp) (xr : List Exp) (dx : Option Exp)
     (dr : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s'))
     (qz qx : ℝ → ℝ) (hx : OptScale A r qx dx) (h0 : Nonneg qx) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * qx N) : UpperSum A r qz ts := by
-  by_cases hsg : op.fn = "exp" ∧ op.subgaussianInput = true
-  · rw [delta_exp_subgaussian op hk hsg.1 hsg.2 x xr dx dr p ctx s ts s' h]
-    cases dx with
-    | none => exact upperSum_nil fun N hN => (hid N hN).trans_eq (by simp [hx N hN])
-    | some d => exact upperSum_of_le (upperSum_single hx) K hid h0
-  obtain ⟨s1, h1⟩ := delta_act_present op hk (fun hE => by simpa [hE] using hsg) x xr dx dr p ctx s ts s' h
+  obtain ⟨s1, h1⟩ := delta_act_present op hk x xr dx dr p ctx s ts s' h
   let Q : String → ℝ → ℝ := fun _ => qx
   unfold actLipschitzClaim at h1
   split_ifs at h1 <;>
   · refine present_sound _ _ ts s1 s' h1 Q ?_ ?_ ?_ qz ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩
-    · simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, ACT_SQRT_LIPSCHITZ, Q]; exact h0
-    · cases dx <;> simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, ACT_SQRT_LIPSCHITZ, Scaled, lookupE, Q, OptScale]
+    · simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ,
+        ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_SQRT_LIPSCHITZ, Q]; exact h0
+    · cases dx <;> simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ,
+        ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_SQRT_LIPSCHITZ, Scaled, lookupE, Q, OptScale]
         at hx ⊢; exact hx
-    · cases dx <;> simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, ACT_SQRT_LIPSCHITZ, termProd, Q, OptScale] at hx ⊢
+    · cases dx <;> simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ,
+        ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_SQRT_LIPSCHITZ, termProd, Q, OptScale] at hx ⊢
       intro N hN; simp [hx N hN]
-    · simp [claimSum, termProd, ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, ACT_SQRT_LIPSCHITZ, Q]
+    · simp [claimSum, termProd, ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ,
+        ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_SQRT_LIPSCHITZ, Q]
 
 /-- `delta` of a bias: claims.ADD_BOUND, the change of x + b is dx + db (one step of the bias: `qmu`). -/
 theorem delta_bias_sound (op : OpInfo) (hk : op.kind = "bias") (x : Exp) (xr : List Exp) (dx : Option Exp)

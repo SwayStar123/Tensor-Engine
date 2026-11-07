@@ -12,7 +12,7 @@ from scipy.integrate import quad
 
 from . import claims
 from .activations import ACTIVATIONS as REGISTRY
-from .activations import numpy_functions
+from .activations import function, numpy_functions
 
 # Gaussian expectations: composite Gauss-Legendre over panels that resolve the integrand's own length scale, not a fixed
 # set of nodes in z. `GL_ORDER` nodes per panel of width `PANEL` (in units of the length scale of f), on [-TAIL, TAIL],
@@ -37,8 +37,8 @@ def _gaussian(fn: str):
 
 
 def _numpy(fn: str):
-    """The numpy function of ``fn`` (`_gaussian`)."""
-    return ACTIVATIONS[fn] if fn in ACTIVATIONS else _gaussian(fn).numpy
+    """The numpy function of ``fn`` (`activations.function`)."""
+    return function(ACTIVATIONS, fn, lambda activation: activation.numpy)
 
 
 def _panel_edges(feature: float, breaks) -> np.ndarray:
@@ -365,7 +365,6 @@ def act_kurtosis(fn: str, input_rms: float = 1.0) -> float:
     f = _numpy(fn)
     if r == 0:
         return 1.0 if float(f(np.array(0.0))) else 3.0
-    breaks = tuple(x / r for x in _gaussian(fn).breakpoints)
     m2 = act_moment(fn, 2, r)
     return act_moment(fn, 4, r) / m2 ** 2 if m2 > 0 else 3.0
 

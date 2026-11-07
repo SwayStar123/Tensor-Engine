@@ -33,10 +33,17 @@ def executed(op) -> str:
 
 def range_claims(fn: str) -> tuple[str, ...]:
     """The names of ``fn``'s forward, Lipschitz and backward claims, which an on-range or floored activation's input
-    premises name (`assumptions.bounded_input_range`, `positive_input_floor` cite them; `subgaussian_input` does not)."""
+    premises name (`assumptions.bounded_input_range`, `positive_input_floor`; `subgaussian_input` names
+    `subgaussian_claims` beside them)."""
     a = ACTIVATIONS[fn]
     return tuple(getattr(claims, c).name for c in (a.forward_claim, a.lipschitz_claim or "ACT_LIPSCHITZ",
                                                    a.backward_claim or "ACT_BACKWARD"))
+
+
+def subgaussian_claims(fn: str) -> tuple[str, ...]:
+    """The names of an on-range ``fn``'s forward, change and backward claims on a sub-Gaussian input
+    (`Activation.subgaussian_claims`), which its rules cite there (`_by_fn`)."""
+    return tuple(getattr(claims, c).name for c in ACTIVATIONS[fn].subgaussian_claims)
 
 
 def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
@@ -47,7 +54,7 @@ def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
     if ACTIVATIONS[fn].floored:
         return (positive_input_floor(name, fn, range_claims(fn)),) if entry_floor(x) == POSITIVE else None
     tail = entry_tail(x)
-    if tail is None:
+    if tail is None or tail == SUBGAUSSIAN and ACTIVATIONS[fn].subgaussian_claims is None:
         return None
     premise = (bounded_input_range if tail == BOUNDED else subgaussian_input)(name, fn, range_claims(fn))
     return (premise, *map(bounded_data, data_premises(x)))
@@ -55,7 +62,7 @@ def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
 
 def subgaussian_read(op) -> bool:
     """Whether an act op reads its input under `assumptions.subgaussian_input` (`_range_premises`): its rules then cite
-    none of its range claims, whose statements hypothesise a bounded range (`_rule_set`)."""
+    its sub-Gaussian claims in place of its range claims, whose statements hypothesise a bounded range (`_by_fn`)."""
     return ACTIVATIONS[op.attrs["fn"]].on_range is not None and entry_tail(op.inputs[0]) == SUBGAUSSIAN
 
 
@@ -89,16 +96,17 @@ def _ranged(fn: str) -> bool:
     return ACTIVATIONS[fn].on_range is not None or ACTIVATIONS[fn].floored
 
 
-def _by_fn(table: tuple, read, body, plain) -> Case:
+def _by_fn(table: tuple, read, body, which: int) -> Case:
     """One case per claim the activations name (``read(activation)``), each listing the activations that name it; an
-    on-range one's reads ``plain`` instead on a sub-Gaussian input, where its range claims do not hold
-    (`subgaussian_read`)."""
+    on-range one's reads its sub-Gaussian claim ``which`` (`Activation.subgaussian_claims`) instead on a sub-Gaussian
+    input, where its range claims do not hold (`subgaussian_read`)."""
     groups: dict = {}
     for fn, activation in table:
-        groups.setdefault(read(activation), []).append(fn)
-    on_range = {fn for fn, activation in table if activation.on_range is not None}
-    return Case(FN, tuple((tuple(fns), rulelang.If(SUBGAUSSIAN_INPUT, plain, body(name)) if on_range & set(fns)
-                           else body(name)) for name, fns in groups.items()))
+        sg = activation.subgaussian_claims
+        groups.setdefault((read(activation), None if sg is None else sg[which]), []).append(fn)
+    return Case(FN, tuple((tuple(fns), body(name) if sg is None
+                           else rulelang.If(SUBGAUSSIAN_INPUT, body(sg), body(name)))
+                          for (name, sg), fns in groups.items()))
 
 
 def _lipschitz_claim(fn: str):
@@ -115,16 +123,15 @@ def _rule_set(table: tuple) -> rulelang.RuleSet:
     bounded = rulelang.If(is_bounded, rulelang.If(rulelang.Absent(rulelang.DX), rulelang.NOTHING,
                                                   rulelang.Require(rulelang.DX, rulelang.BOUNDED_CHANGE)),
                           rulelang.NOTHING)
-    # on a sub-Gaussian input: an O(1) output, the change and the gradient passed through (`assumptions.subgaussian_input`)
     return rulelang.RuleSet(
         "act",
         # no forward claim: output ~ input (identity; sin at an O(1) input)
         forward=rulelang.Do(regime, _by_fn(table, lambda a: a.forward_claim,
-                                          lambda c: Input(0) if c is None else claim(c, x=Input(0)), rulelang.ONE_)),
+                                          lambda c: Input(0) if c is None else claim(c, x=Input(0)), 0)),
         delta=rulelang.Do(bounded, _by_fn(table, lambda a: a.lipschitz_claim or "ACT_LIPSCHITZ",
-                                        lambda c: present(c, dx=rulelang.DX), rulelang.DX)),
+                                        lambda c: present(c, dx=rulelang.DX), 1)),
         backward=(_by_fn(table, lambda a: a.backward_claim or "ACT_BACKWARD", lambda c: claim(c, g=Var("grad")),
-                         Var("grad")),))
+                         2),))
 
 
 class _Registry:
@@ -314,9 +321,10 @@ class Act(Primitive):
             # the value-range certificate: on the ball |x| <= M of the input's max-norm bound, |phi| and |phi'| <= c(M)
             m = x.size_in("max")
             known = m.evaluate(dict.fromkeys(m.symbols(), math.inf))      # M whatever the weights and data
-            if math.isfinite(known) and known >= act.overflow:
-                return no_rule(op, f"{op.attrs['fn']}'s input range M = {known:g} reaches its float32 overflow "
-                                   f"{act.overflow:.4g}: the executed output is inf")
+            overflow = act.overflow(ctx.dtype)
+            if math.isfinite(known) and known >= overflow:
+                return no_rule(op, f"{op.attrs['fn']}'s input range M = {known:g} reaches its {ctx.dtype} overflow "
+                                   f"{overflow:.4g}: the executed output is inf")
             c = act.on_range(m)
             return OpBound((norm,), (c,), c, norm, also={} if norm == "max" else {"max": c})
         a, b, cap = act.magnitude

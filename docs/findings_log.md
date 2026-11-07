@@ -67,11 +67,14 @@ jackknife-t 95% intervals all do.
   bound (seed 0) and cannot exclude a cap.
 - **Slow mode:** some (init, data) pairs train about 0.1 nats worse from early on, at some lrs. This separates the median
   and mean estimands.
+
 ## 2026-11-07 — Task-80 probe reruns contradict the engine on GCN's readout, CLIP's logit_scale, GAT and Swin's score path (open)
 
-Reruns at 62b6d2ca8 (`results/arch_probe_r1/summary.txt` on `cl-reach-r1-probe`; engine sources unchanged since),
-`validate.conformance` at width, exponents measured vs engine:
-- GCN (4a / 4b, nodes as positions, 54 seeds): readout `head.bias` forward −0.48 ± 0.06 vs 0; unattributed.
+Reruns at 62b6d2ca8 (`results/arch_probe_r1/summary.txt` on `cl-reach-r1-probe`), before 17 later engine commits
+(incl. #138: trained readouts, aligned readout exponent), so the probe numbers below are not at the current engine;
+`validate.conformance` at width, exponents measured vs engine. The GCN readout was remeasured at 6332766e0 (below).
+- GCN (4a / 4b, nodes as positions, 54 seeds): readout `head.bias` forward −0.48 ± 0.06 vs 0; a finite-size
+  crossover, not an exponent miss (below).
 - CLIP (12, 153 seeds): `logit_scale` param −0.45 ± 0.08 vs 0 (still underpowered: needs ~201 seeds); suspect S4, a
   learned log-temperature.
 - GAT (4c, 113 seeds): 3 underpowered, no failures: `att` param −0.33 ± 0.09 vs 0, gathered gradients `getitem` −1.36 and
@@ -84,16 +87,25 @@ Reruns at 62b6d2ca8 (`results/arch_probe_r1/summary.txt` on `cl-reach-r1-probe`;
 - Fuzzer seed 30 (after task 80's registry change): `W_probe_out` delta −0.33 ± 0.09 vs 0 under Adam / width (band
   0.23); not shrunk (todo).
 
-None is attributed; the engine's rules for these paths are not yet shown wrong or right.
+None other is attributed; the engine's rules for these paths are not yet shown wrong or right.
 
 Calibrated at `tests/test_conformance.py` (`GRAPH_SIZES` 0.3 -> 0.15, powered seeds, widths 32-128; held-out seeds 1000+):
 - GCN node maps (all four aggregates, seeds 0-63): max |slope - exponent| 0.06 / 0.08 (seeds 0-63 / held-out), all
-  powered and passing. GAT at init scale (seeds 0-619): 0.15 / 0.11, `att` param -0.51 / -0.44 vs -0.50 (the probe's
-  -0.33 vs 0 was at training scale, not tested); `delta gelu` -0.15 sits at the allowance, a near-miss to watch. The
-  tests run the powered counts, 63 and 613 seeds.
-- Biased readout reproduced with two output features (`MessagePassing(bias=True, outputs=2)`): `head.bias` forward -0.48
-  se 0.05 (seeds 0-62), -0.37 to -0.41 held-out, vs 0, the only failing check; recorded as a strict xfail. With 8 outputs
-  it is -0.14 se 0.03, inside the allowance: the miss depends on the readout's width, still unattributed.
+  powered and passing. GAT at init scale (seeds 0-612): 0.15 / 0.11, `att` param -0.51 / -0.44 vs -0.50 (the probe's
+  -0.33 vs 0 was at training scale, not tested); `delta gelu` -0.15 sits at the allowance; a third set (2000+) gives
+  -0.135, pooled 0.133 se 0.011, under it. The tests run the powered counts, 63 and 613 seeds.
+- Biased readout (`MessagePassing(bias=True, outputs=2)`, index_add) at 6332766e0 (after #138, which leaves head.bias's
+  derived forward at n^0; its delta passes): `head.bias` forward -0.46 se 0.055 (seeds 0-62), -0.43 se 0.06
+  (1000-1062), vs 0. Attributed: a finite-size crossover. The output is W h (engine n^-1/2) plus the bias
+  (n^0); the bias's base std is read from torch's draw of its two entries (`init_law.base_law`, a 1-df sample std:
+  5-95 % range 0.005-0.19 around the law's 0.10) and came out 0.008, against W h's 0.086 at width 32, so W h leads up
+  to width ~4000 (direct init: W h 0.086 / 0.061 / 0.039 / 0.020 / 0.011 at widths 32-2048, bias 0.007). The bias-free
+  readout's forward measures -0.38 / -0.47 (engine -1/2). Same without the aggregation (`aggregate="none"`) and with 8
+  outputs, where the read bias std is 0.092: sqrt(B^2 + C^2 / r) from the width-32 terms predicts -0.14, measured
+  -0.14 se 0.03 / -0.17 se 0.03. With the bias drawn at std 1 (leading) every check passes at 250 seeds (`head.bias`
+  forward -0.09 se 0.04 / +0.05 se 0.04, held-out); its init lowered by n^-1/2 fires (-0.61 / -0.44). Tests: that
+  pass, its mutant, and the default bias tracking head.weight's derived n^-1/2. Open: the 2-entry read is a 1-df
+  estimate of a base constant (pooling both draws' RMS, zero-mean by the F test, would give 4 df).
 
 ## 2026-11-06 — A readout after a prefix sum over a growing width moves n^-1/2 below the aligned reading (exact under sign updates)
 
@@ -127,6 +139,7 @@ lr n^-1, and `up` at lr 1. But only row k of `mid` reads into y, so it is a read
 is aligned with that row: Δy = mid[k]·Δh ~ n^-1/2·n = √n under the derived rules. The per-tensor exponent cannot say
 that one row of a parameter is a readout. Selecting 1 of n width-scaling coordinates is now refused at trace time;
 a fixed-extent axis (q / k / v) and a fixed fraction (slice, split) stay supported.
+
 ## 2026-11-06 — The gain-1 cycle's mixture bounds a feedback expansion's RMS
 
 Refines the gain-1-cycle entry below (HyperFeedback claims, p18). Two executed stacks of hyper-residual blocks differ by

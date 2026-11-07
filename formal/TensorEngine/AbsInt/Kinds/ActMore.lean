@@ -35,12 +35,12 @@ theorem actOffset_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List 
   split at hφ <;> rename_i hf
   all_goals try (simp at hφ; done)
   all_goals try (obtain rfl := Option.some.inj hφ
-                 simp [Ops.silu_real, Ops.gelu_real, Ops.geluTanh_real, Ops.absAct_real] at h0
+                 simp [Ops.silu_real, Ops.gelu_real, Ops.geluTanh_real, Ops.absAct_real, Ops.sqrtAct_real] at h0
                  done)
   all_goals
     simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue, Claims.ACT_SIGMOID_FORWARD,
       Claims.ACT_HARDSIGMOID_FORWARD, Claims.ACT_SOFTPLUS_FORWARD, Claims.BOUNDED_DECAY_FORWARD,
-      Claims.ACT_EXP_FORWARD] at hrun
+      Claims.ACT_EXP_FORWARD, Claims.ACT_EXP_SUBGAUSSIAN_FORWARD] at hrun
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj hrun)
     simp only [maxList, Option.some.injEq] at hm
     subst hm
@@ -310,15 +310,15 @@ theorem actRange_kindSound {fn : String} (w : ActRangeMoments fn) : KindSound "a
   rw [hout, hκ, hlaw]
   exact actRange_local hr w n hk hng hfn hpos hrange h0 he (stated_sub (List.Subset.refl _))
 
-/-- exp on `|z| ≤ 1`: `e^(−2) ≤ exp(z)² ≤ e²` (claims.ACT_EXP_FORWARD). -/
-noncomputable def expRange : ActRangeMoments "exp" where
+/-- exp on `|z| ≤ M`: `e^(−2M) ≤ exp(z)² ≤ e^(2M)` (claims.ACT_EXP_FORWARD). -/
+noncomputable def expRange (M : ℝ) (hM : 0 ≤ M) : ActRangeMoments "exp" where
   φ := Real.exp
   exec := by simp; funext z; exact Ops.exp_real z
   meas := Real.measurable_exp
-  M := 1
-  M_nonneg := zero_le_one
-  lo := Real.exp (-1) ^ 2
-  hi := Real.exp 1 ^ 2
+  M := M
+  M_nonneg := hM
+  lo := Real.exp (-M) ^ 2
+  hi := Real.exp M ^ 2
   lo_pos := by positivity
   range z hz := ⟨pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (neg_le_of_abs_le hz)) 2,
     pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (le_of_abs_le hz)) 2⟩

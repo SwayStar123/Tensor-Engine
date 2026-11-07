@@ -14,7 +14,9 @@ AREA = "Elementwise"
 # ReLU, sqrt: `Ops/ElementwiseVjp.lean`; exact GELU: `OpsReal/Gelu.lean`; tanh GELU: `Ops/GeluTanh.lean`;
 # bounded_decay, softplus: `Ops/Gates.lean`)
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Basic.Real.Sign", "Mathlib.Probability.CDF",
-                                 "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.ElementwiseVjp",
+                                 "Mathlib.Probability.Distributions.Gaussian.Real",
+                                 "Mathlib.Probability.Independence.Integration",
+                                 "TensorEngine.Ops.ElementwiseVjp",
                                  "TensorEngine.OpsReal.Gelu", "TensorEngine.Ops.GeluTanh", "TensorEngine.Ops.Gates")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
@@ -190,13 +192,16 @@ ACT_LEAKY_RELU_FORWARD = Claim(
              "(activations.Parameter)"),
     statement=("Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). "
                "For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for "
-               "c >= 0, so scaling the input by N^x scales the output by exactly that factor whatever its "
-               "distribution: exponent x (deterministic); (2) phi(z)^2 + phi(-z)^2 = (1 + s^2) z^2, so for a Gaussian "
-               "pre-activation z ~ N(0, v): E[phi(z)^2] = (1 + s^2) v / 2 exactly (s = 0: relu's 1/2)."),
+               "c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) phi(z)^2 + phi(-z)^2 = "
+               "(1 + s^2) z^2, so for a Gaussian pre-activation z ~ N(0, v): E[phi(z)^2] = (1 + s^2) v / 2 exactly "
+               "(s = 0: relu's 1/2). (3) For 0 <= s <= 1: s^2 z^2 <= phi(z)^2 <= z^2 for every z, so s^2 ms(x) <= "
+               "ms(phi(x)) <= ms(x) for every input whatever its distribution: exponent x, attained within s^2 when "
+               "s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law)."),
     terms=((("x", F(1)),),),
     lean_identity="""
-∀ s : ℝ, (∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
-  ∀ (v : NNReal), ∫ z, (Ops.leakyRelu s z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * ((1 + s ^ 2) / 2)
+(∀ s : ℝ, (∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
+  ∀ (v : NNReal), ∫ z, (Ops.leakyRelu s z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * ((1 + s ^ 2) / 2)) ∧
+  ∀ s : ℝ, 0 ≤ s → s ≤ 1 → ∀ z : ℝ, s ^ 2 * z ^ 2 ≤ Ops.leakyRelu s z ^ 2 ∧ Ops.leakyRelu s z ^ 2 ≤ z ^ 2
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N → (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
@@ -257,6 +262,73 @@ ACT_EXP_BACKWARD = Claim(
   ∀ (n : ℕ) (R : ℝ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
     Real.exp (-R) ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ∧
       Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
+""",
+    lean_scaling="""
+∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
+""",
+)
+
+# exp on a sub-Gaussian input (`assumptions.subgaussian_input`): per entry, in expectation, under the MGF bound
+# E e^(lambda x) <= e^(lambda^2 v / 2) at the fixed lambda each reading needs
+_SUBGAUSSIAN_LAW = "∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P]"
+
+ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
+    name="act_exp_subgaussian_forward",
+    used_by="rules.forward (act, exp on a sub-Gaussian input: exponent zero)",
+    statement=("exp as executed (`Ops.Scalar.exp`) of a real random variable x with E e^(2x) <= e^(2v) (the "
+               "sub-Gaussian MGF bound at lambda = 2, proxy v) and E|x| finite: 1 + 2 E x <= E[exp(x)^2] <= e^(2v). "
+               "Upper: exp(x)^2 = e^(2x). Lower: e^y >= 1 + y. So an entry's expected square is O(1) (exponent 0) "
+               "for v = O(1), and at least 1 for a centred input (attained). In expectation per entry; typical "
+               "entries reach it only past a width crossover set by v (`assumptions.subgaussian_input`)."),
+    terms=((),),
+    lean_identity=_SUBGAUSSIAN_LAW + """ (x : Ω → ℝ) (v : ℝ),
+  Integrable x P → Integrable (fun ω => Real.exp (2 * x ω)) P → mgf x P 2 ≤ Real.exp (2 * v) →
+    1 + 2 * ∫ ω, x ω ∂P ≤ ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧ ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ≤ Real.exp (2 * v)
+""",
+    lean_scaling="""
+∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+""",
+)
+
+ACT_EXP_SUBGAUSSIAN_CHANGE = Claim(
+    name="act_exp_subgaussian_change",
+    used_by="rules.delta (act, exp on a sub-Gaussian input: the output's change has the input change's exponent)",
+    statement=("For real random variables x (the input) and d (its change) with E e^(4x) <= e^(8v) and "
+               "E e^(4(x + d)) <= e^(8v) (the MGF bound at lambda = 4 for the input and the changed input) and "
+               "E d^4 <= k^2 (E d^2)^2 (the change's kurtosis at most k^2): E[(exp(x + d) - exp x)^2] <= 4 k e^(4v) "
+               "E d^2, and the left side is finite. Proof: |e^a - e^b| <= |a - b| (e^a + e^b) (exp is convex), so "
+               "(e^(x+d) - e^x)^2 <= 2 d^2 (e^(2x) + e^(2(x+d))), and E[d^2 e^(2y)] <= sqrt(E d^4) sqrt(E e^(4y)) "
+               "(Cauchy-Schwarz, by AM-GM). Upper bound only, no decorrelation of d from x needed. In expectation "
+               "per entry."),
+    terms=((("dx", F(1)),),),
+    lean_identity=_SUBGAUSSIAN_LAW + """ (x d : Ω → ℝ) (v k : ℝ),
+  AEMeasurable x P → AEMeasurable d P → Integrable (fun ω => d ω ^ 4) P →
+  Integrable (fun ω => Real.exp (4 * x ω)) P → Integrable (fun ω => Real.exp (4 * (x ω + d ω))) P →
+  mgf x P 4 ≤ Real.exp (8 * v) → mgf (fun ω => x ω + d ω) P 4 ≤ Real.exp (8 * v) →
+  0 ≤ k → ∫ ω, d ω ^ 4 ∂P ≤ k ^ 2 * (∫ ω, d ω ^ 2 ∂P) ^ 2 →
+    Integrable (fun ω => (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2) P ∧
+    ∫ ω, (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2 ∂P ≤ 4 * k * Real.exp (4 * v) * ∫ ω, d ω ^ 2 ∂P
+""",
+    lean_scaling="""
+∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ({c0_dx} * δ)) ^ 2
+""",
+)
+
+ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
+    name="act_exp_subgaussian_backward",
+    used_by="rules.backward (act, exp on a sub-Gaussian input: the input's gradient has the output gradient's scale)",
+    statement=("exp's executed backward `Ops.expVjp` (dy exp x) on an output gradient g independent of the input x, "
+               "with E e^(2x) <= e^(2v) (the MGF bound at lambda = 2) and E|x| finite: E[expVjp(g, x)^2] = E g^2 "
+               "E[exp(x)^2] exactly, so (1 + 2 E x) E g^2 <= E[expVjp(g, x)^2] <= e^(2v) E g^2 "
+               "(act_exp_subgaussian_forward): the gradient's exponent, attained for a centred input. The "
+               "independence is the premise act_backward_lower also reads. In expectation per entry."),
+    terms=((("g", F(1)),),),
+    lean_identity=_SUBGAUSSIAN_LAW + """ (g x : Ω → ℝ) (v : ℝ),
+  IndepFun g x P → AEMeasurable g P → AEMeasurable x P → Integrable x P →
+  Integrable (fun ω => Real.exp (2 * x ω)) P → mgf x P 2 ≤ Real.exp (2 * v) →
+    ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
+    (1 + 2 * ∫ ω, x ω ∂P) * ∫ ω, g ω ^ 2 ∂P ≤ ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ∧
+    ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ≤ Real.exp (2 * v) * ∫ ω, g ω ^ 2 ∂P
 """,
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
@@ -1156,6 +1228,7 @@ EXPAND_FORWARD = Claim(
 CLAIMS: tuple[Claim, ...] = (
     ACT_GELU_EXACT, ACT_RELU_FORWARD, ACT_BOUNDED_FORWARD, ACT_SIGMOID_FORWARD, ACT_HARDSIGMOID_FORWARD,
     ACT_ABS_FORWARD, ACT_LEAKY_RELU_FORWARD, ACT_EXP_FORWARD, ACT_EXP_LIPSCHITZ, ACT_EXP_BACKWARD,
+    ACT_EXP_SUBGAUSSIAN_FORWARD, ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_EXP_SUBGAUSSIAN_BACKWARD,
     ACT_SQRT_FORWARD, ACT_SQRT_LIPSCHITZ, ACT_SQRT_BACKWARD, ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
     ACT_BACKWARD_ADJOINT, ACT_BACKWARD,
     MUL_FORWARD, MUL_BACKWARD_ADJOINT, MUL_BACKWARD, MUL_DELTA,
