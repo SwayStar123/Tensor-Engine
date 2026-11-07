@@ -75,6 +75,20 @@ Formalize Proposition 4's scoped entrywise degree-0 gauge invariance (`docs/rese
 
 ## Moonshot follow-ups not yet briefed
 
-From the moonshots lead's triage (2026-11-03): p5b, a `tanh_two_step_order_one_set` brief (η₁* in the T = 2 argmin
-set on [1, 5]); p7b's polynomial-moment theorem (the no-moments obstruction is in `vardim_real_ratios.md`); round E
-of p7c, NETSOR⊤+ by freezing (`vardim_real_ratios.md`).
+Task 60's leftovers, triaged by task 85 (2026-11-06): all closed.
+- p5b (η₁* in the T = 2 argmin set on [1, 5]): closed; refines one tanh instance's argmin set, no coefficient depends
+  on it (the T = 2 displacement is certified, `tanh_two_step_order_one_displacement`).
+- p7b's polynomial-moment theorem: closed; superseded by p7c's uniform moments for the whole pseudo-Lipschitz class
+  (rounds A–D, done).
+- p7c round E (NETSOR⊤+ by freezing): closed; done as `netsor_plus_master_vardim_real_pl`. Freezing with
+  non-concentrating readouts is the random-readout composition (next section).
+
+## Random-readout composition (p20)
+Relates to: area Readouts (`tensor_engine/claims/readouts.py`); p20 on `pro-answers` (unverified). Proved, as
+supporting lemmas (`EXTRA_THEOREMS`, no claim until a rule or `Stated` cites them): Theorem 3.1's (3.3) in law for
+fields in separable seminormed groups (deterministic drift limit only), Lemma 4.1's qualitative part, steps of Lemma
+4.2, (7.5), (7.6) and the scalar causal-stage error sum. The headline `aligned_readout_exponent` is a consequence of
+`UPDATE_INPUT_ALIGNMENT`, the `Stated` every aligned update reading reports. Open:
+- Theorem 3.1: (3.5), (3.6), and drift fields on a non-compact frozen-input domain (locally uniform topology).
+- Lemma 4.2: the interpolation operators, the chaining edge count and the limiting Gaussian field; Corollary 4.3.
+- Theorem 7.1: (7.1), (7.2), (7.4).

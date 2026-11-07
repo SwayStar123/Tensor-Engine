@@ -5,6 +5,7 @@ from tensor_engine.primitives.keymask import Visibility
 import math
 import numpy as np
 import pytest
+import mpmath as mp
 import torch
 
 from tensor_engine.gaussian_quadrature import normal_nodes
@@ -110,7 +111,6 @@ def _legacy_act_rms(fn, input_rms):
 
 def _mpmath_act_moment(fn, p, r, tail=12):
     """E fn(r Z)^p at 30 digits (mpmath tanh-sinh quadrature, breakpoints every min(1, 1/r) in z, 0 among them)."""
-    mp = pytest.importorskip("mpmath")
     f = {"relu": lambda x: max(x, 0), "tanh": mp.tanh, "sigmoid": lambda x: 1 / (1 + mp.exp(-x)),
          "silu": lambda x: x / (1 + mp.exp(-x)), "gelu": lambda x: x * (1 + mp.erf(x / mp.sqrt(2))) / 2,
          "sin": mp.sin}[fn]

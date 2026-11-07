@@ -16,7 +16,7 @@ class MLP(nn.Module):
 
 
 class Block(nn.Module):
-    def __init__(self, width: int, head_dim: int):
+    def __init__(self, width: int, head_dim: int, attention_scale: float | None = None):
         super().__init__()
         self.n_head = width // head_dim
         self.ln_1 = nn.LayerNorm(width)
@@ -25,7 +25,7 @@ class Block(nn.Module):
         self.ln_2 = nn.LayerNorm(width)
         self.c_fc = nn.Linear(width, 4 * width)
         self.c_out = nn.Linear(4 * width, width)
-        self.width, self.head_dim = width, head_dim
+        self.width, self.head_dim, self.attention_scale = width, head_dim, attention_scale
 
     def forward(self, x):
         B, T, C = x.shape
@@ -33,21 +33,21 @@ class Block(nn.Module):
         q = q.view(B, T, self.n_head, self.head_dim).transpose(1, 2)
         k = k.view(B, T, self.n_head, self.head_dim).transpose(1, 2)
         v = v.view(B, T, self.n_head, self.head_dim).transpose(1, 2)
-        y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+        y = F.scaled_dot_product_attention(q, k, v, is_causal=True, scale=self.attention_scale)
         y = y.transpose(1, 2).contiguous().view(B, T, C)
         x = x + self.c_proj(y)
         return x + self.c_out(F.gelu(self.c_fc(self.ln_2(x))))
 
 
 class GPT(nn.Module):
-    """nanoGPT-style: widening adds heads at a fixed head size."""
+    """nanoGPT-style: widening adds heads at a fixed head size. ``attention_scale``: sdpa's (None: 1/sqrt(head_dim))."""
 
     def __init__(self, width: int, n_layer: int = 2, vocab: int = 64, block_size: int = 32,
-                 head_dim: int = 16, tied: bool = False):
+                 head_dim: int = 16, tied: bool = False, attention_scale: float | None = None):
         super().__init__()
         self.wte = nn.Embedding(vocab, width)
         self.wpe = nn.Embedding(block_size, width)
-        self.h = nn.ModuleList([Block(width, head_dim) for _ in range(n_layer)])
+        self.h = nn.ModuleList([Block(width, head_dim, attention_scale) for _ in range(n_layer)])
         self.ln_f = nn.LayerNorm(width)
         self.lm_head = nn.Linear(width, vocab, bias=False)
         if tied:

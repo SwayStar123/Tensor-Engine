@@ -92,6 +92,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 95 | moonshots 3: p24 / p26 / p27, engine triage first, then formalise the core |
 | 96 | an exact (distance-to-null) Hotelling lack-of-fit test for gate 1a.1; the toy's engine optimum drift |
 | 97 | a tied readout's own fraction as an LP term (Gemma's init logits, r^0 vs r^-1/2) |
+| 98 | exact least fixed points of the stream sweep (policy iteration), in place of the unsettled refusal |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 

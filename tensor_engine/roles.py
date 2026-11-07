@@ -190,18 +190,11 @@ def stream_tensors(graph: Graph) -> set[int]:
     return out
 
 
-def stream_sides(graph: Graph) -> dict[str, str]:
-    """For each weight matrix, which of its vectors run along the residual stream: "in" (fan-in vectors)
-    for a weight that reads the stream, "out" (fan-out vectors) for one that writes it. The engine interprets nGPT
-    embedding-axis normalization as normalising these (the fan-in of W_q / W_up / the head, the fan-out of W_o /
-    W_down / the input embedding), so they are a per-row sphere's side.
-
-    Read from the graph's structure, not from dim names (a traced d -> d weight has the same dim on both
-    sides): a use reads the stream when its input is a stream tensor (`stream_tensors`) carried through
-    coordinate-preserving ops (`Primitive.carried`: norms, gains, reshapes, ...), and writes it when its
-    output is carried into a stream tensor. A transposed (tied) use swaps the weight's sides. A weight whose
-    uses put the stream on neither side or on both falls back to dims: "out" if its fan-out dims are dims of
-    declared streams and its fan-in dims are not, else "in"."""
+def stream_contacts(graph: Graph) -> dict[str, set[str]]:
+    """For each weight matrix, the sides of it that touch the residual stream: "in" for a use that reads the stream
+    (its input is a stream tensor, `stream_tensors`, carried through coordinate-preserving ops, `Primitive.carried`:
+    norms, gains, reshapes, ...), "out" for one that writes it (its output is carried into a stream tensor). A
+    transposed (tied) use swaps the sides. Empty: the weight does not touch the stream; both: it reads and writes it."""
     streams = stream_tensors(graph)
     consumers: dict[int, list[Op]] = {}
     for op in graph.ops:
@@ -235,12 +228,25 @@ def stream_sides(graph: Graph) -> dict[str, str]:
             sides.add("out" if swap else "in")
         if reaches_stream(op.output, downstream):
             sides.add("in" if swap else "out")
+    return {name: found.get(name, set()) for name, p in graph.params.items() if p.is_matrix}
+
+
+def stream_sides(graph: Graph) -> dict[str, str]:
+    """For each weight matrix, which of its vectors run along the residual stream: "in" (fan-in vectors)
+    for a weight that reads the stream, "out" (fan-out vectors) for one that writes it. The engine interprets nGPT
+    embedding-axis normalization as normalising these (the fan-in of W_q / W_up / the head, the fan-out of W_o /
+    W_down / the input embedding), so they are a per-row sphere's side.
+
+    Read from the graph's structure, not from dim names (a traced d -> d weight has the same dim on both sides): the
+    side its uses touch (`stream_contacts`). A weight touching neither side or both falls back to dims: "out" if
+    its fan-out dims are dims of declared streams and its fan-in dims are not, else "in"."""
+    contacts = stream_contacts(graph)
     stream_dims = {d for op in graph.ops if of(op).stream_role == "start" for d in op.output.dims}
     result = {}
     for name, p in graph.params.items():
         if not p.is_matrix:
             continue
-        sides = found.get(name, set())
+        sides = contacts[name]
         if len(sides) == 1:
             result[name] = next(iter(sides))
         else:

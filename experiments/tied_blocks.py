@@ -51,7 +51,7 @@ def derived(alpha: str, tied: bool):
         return tuple(roles.depth_tied_residuals(graph)), f"none: {str(e).split(': ')[-1]}"
 
 
-def response(alpha: str, tied: bool, seeds: int, eps: float = 1e-3):
+def response(alpha: str, tied: bool, seeds: int, eps: float = 1e-3, first_seed: int = 0):
     """Per depth: |change of the final stream| / |change of the embedding output| (mean over seeds). Both graphs run the
     parameterization derived for the independent-blocks reading (the tied one may have none under its own)."""
     graph = M.deep_transformer(branch_scale=Mono.of(depth=alpha), tied_depth=tied)
@@ -60,7 +60,7 @@ def response(alpha: str, tied: bool, seeds: int, eps: float = 1e-3):
     gains = []
     for depth in DEPTHS:
         acc = []
-        for seed in range(seeds):
+        for seed in range(first_seed, first_seed + seeds):
             torch.manual_seed(seed)
             shape = Shape(BASE, _ratios("depth", depth / DEPTHS[0]), {"stream": DEPTHS[0]})
             model = GraphModel(graph, d, rules, shape)
@@ -85,14 +85,14 @@ def _setup(alpha: str, tied: bool, depth: int, seed: int, rules_d):
     return graph, shape, model
 
 
-def forward_sum(alpha: str, tied: bool, seeds: int):
+def forward_sum(alpha: str, tied: bool, seeds: int, first_seed: int = 0):
     """Per depth: RMS of (final stream - embedding output) at init, the sum of the L branches' writes (mean over seeds)."""
     d = derive_for(M.deep_transformer(branch_scale=Mono.of(depth=alpha)), ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
     out = []
     for depth in DEPTHS:
         acc = []
-        for seed in range(seeds):
+        for seed in range(first_seed, first_seed + seeds):
             graph, shape, model = _setup(alpha, tied, depth, seed, (d, rules))
             with torch.no_grad():
                 _, rec = model(None, record=True, inputs=_inputs(graph, shape, 2, 8))
@@ -101,7 +101,7 @@ def forward_sum(alpha: str, tied: bool, seeds: int):
     return out
 
 
-def gradient_accumulation(alpha: str, seeds: int, weight: str = "W_q"):
+def gradient_accumulation(alpha: str, seeds: int, weight: str = "W_q", first_seed: int = 0):
     """Per depth: RMS gradient of the shared ``weight`` of the tied stack / RMS gradient of one layer's independent copy in the
     untied stack (mean over that stack's layers and over seeds), at init on one batch."""
     from tensor_engine.validate import _mean_loss
@@ -110,7 +110,7 @@ def gradient_accumulation(alpha: str, seeds: int, weight: str = "W_q"):
     out = []
     for depth in DEPTHS:
         ratios = []
-        for seed in range(seeds):
+        for seed in range(first_seed, first_seed + seeds):
             rms = {}
             for tied in (True, False):
                 graph, shape, model = _setup(alpha, tied, depth, seed, (d, rules))
