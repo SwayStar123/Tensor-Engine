@@ -70,6 +70,12 @@ class Scale(Expr):
 
 
 @dataclass(frozen=True, eq=False)
+class Times(Expr):
+    e: Expr
+    by: Any                     # a `Str` naming a positive rational (`STRS`): e's terms times it
+
+
+@dataclass(frozen=True, eq=False)
 class Cat(Expr):
     parts: tuple[Expr, ...]     # the terms of every part, in order (a max of maxes)
 

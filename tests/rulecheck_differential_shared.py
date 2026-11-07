@@ -564,7 +564,7 @@ def _assumption_fields(a: Assumptions) -> dict:
             "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
             "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-",
             "bm": "|".join(f"{_name(n)}>{_o(m.exponent)}>{int(m.training_only)}" for n, m in a.broadcast_means or ())
-            or "-", "hs": str(int(a.held_selection))}
+            or "-", "hs": str(int(a.held_selection)), "rme": str(a.route_margin_exponent)}
 
 
 def _dims(d) -> tuple:
@@ -1449,7 +1449,7 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
                           lambda queries: queries.update(_frontier_variant_queries())),
     "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
     "coherent_reduction": ((), lambda queries: queries.update(_coherent_reduction_query())),
-    "held_selection": ((), lambda queries: queries.update(_held_selection_queries())),
+    "route_flip": ((), lambda queries: queries.update(_route_flip_queries())),
 }
 
 
@@ -2010,12 +2010,14 @@ def _coherent_average_queries() -> dict:
     return queries
 
 
-def _held_selection_queries() -> dict:
+def _route_flip_queries() -> dict:
     """A route's change with its ranking operand changing, the step re-selecting (its jump read uncorrelated or, the
-    average coherent, aligned), its selections held (`Assumptions.held_selection`) or every member selected."""
+    average coherent, aligned; its margin law's beta 1, 2 or 1/2: `Assumptions.route_margin_exponent`), its selections
+    held (`Assumptions.held_selection`) or every member selected."""
     xs = [Mono.of(width=Fraction(-1, 2 + i)) for i in range(3)]
     dxs = [Mono.of(width=Fraction(-1, 5)), None, Mono.of(width=Fraction(-2, 3))]
     cases = ((route_graph(), Assumptions()), (route_graph(), Assumptions(coherent_averages=("routed",))),
+             *((route_graph(), Assumptions(route_margin_exponent=beta)) for beta in (2, Fraction(1, 2))),
              (route_graph(), Assumptions(held_selection=True)), (route_graph(every=True), Assumptions()))
     return {q: e for graph, a in cases
             for q, e in _direct_query(graph, "route", "delta", xs, dxs=dxs, assumptions=a).items()}

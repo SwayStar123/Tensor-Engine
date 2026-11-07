@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import functools
 from dataclasses import dataclass, field
+from fractions import Fraction
 from typing import Any, Callable
 
 from .. import claims as claims_package
@@ -15,7 +16,7 @@ from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
                OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
-               StrIn, Sub, Sum, SumGains, Term, Under, Unit, UpdateGains, Var)
+               StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, ITEMS, STRS, VARS, current_item, fixes_sums, slot_index
 
 _recording: list[set] = []
@@ -230,6 +231,13 @@ def _scaled(terms: list, claim, name: str, term: int | None) -> list:
     return [t * k for t in terms]
 
 
+def _eval_Times(node, env) -> list:
+    k = _str(node.by, env)
+    if not isinstance(k, Fraction) or k <= 0:
+        raise ValueError(f"Times by {node.by.name} = {k!r}: a positive fraction")
+    return [t * k for t in evaluate(node.e, env)]
+
+
 def _eval_Cat(node, env) -> list:
     return [t for part in node.parts for t in evaluate(part, env)]
 
@@ -427,6 +435,7 @@ _EVALUATORS = {
     Sum: _eval_Sum,
     Sub: _eval_Sub,
     Scale: _eval_Scale,
+    Times: _eval_Times,
     Cat: _eval_Cat,
     MaxOf: _eval_MaxOf,
     Prune: _eval_Prune,

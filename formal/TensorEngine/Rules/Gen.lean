@@ -425,9 +425,13 @@ def routeMembersChange : Expr :=
 def routeForward : Expr :=
   (.ite (.flag .coherentAverage) (.claim Claims.WEIGHTED_SUM_COHERENT (.cons "size" routeTop (.cons "weight" routeWeight (.cons "x" (.input 1) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.ROUTE_FORWARD (.cons "scale" (.var .factor) (.cons "weight" routeWeight (.cons "top" routeTop (.cons "value" (.input 1) .nil)))) false))
 
+/-- `primitives.route.SWAPPED` -/
+def routeSwapped : Expr :=
+  (.saturate (.times (.sub (.change 2) (.input 2)) (.var .routeMarginExponent)) .unit)
+
 /-- `primitives.route.FLIP` -/
 def routeFlip : Expr :=
-  (.ite (.and (.not (.absent (.change 2))) (.not (.or (.flag .heldSelection) (.flag .selectsAll)))) (.claim Claims.ROUTE_FLIP (.cons "jump" routeForward (.cons "excess" (.saturate (.sub (.change 2) (.input 2)) .unit) .nil)) false) .none)
+  (.ite (.and (.not (.absent (.change 2))) (.not (.or (.flag .heldSelection) (.flag .selectsAll)))) (.claim Claims.ROUTE_FLIP (.cons "jump" routeForward (.cons "excess" routeSwapped .nil)) false) .none)
 
 /-- `primitives.route.HELD` -/
 def routeHeld : Expr :=

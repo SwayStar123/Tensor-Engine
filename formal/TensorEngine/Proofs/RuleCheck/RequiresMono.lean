@@ -269,6 +269,10 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
     have := kr_eval env e
     have := kr_claimValue c name
     simp only [eval]; kr_tac
+  | .times e r => by
+    have := kr_eval env e
+    have := kr_envStr env r
+    simp only [eval]; kr_tac
   | .cat a b => by
     have := kr_eval env a
     have := kr_eval env b

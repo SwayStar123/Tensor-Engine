@@ -167,7 +167,8 @@ def _ablations(derivation: Derivation):
     }
     for item in fields(assumptions):
         name = item.name
-        if name in ("desiderata", "held_selection"):   # desiderata below; held selections are a measurement's reading
+        # desiderata below; held selections are a measurement's reading; the margin law's beta has no vocabulary
+        if name in ("desiderata", "held_selection", "route_margin_exponent"):
             continue
         value = getattr(assumptions, name)
         if name == "update_alignment" and set(parameters) <= set(dict(assumptions.structures)):

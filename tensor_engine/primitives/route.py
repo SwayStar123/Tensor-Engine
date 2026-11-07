@@ -17,8 +17,8 @@ Theory (claims in `claims/routing.py`):
   (`member_values`), the members' own changes (claims.ROUTE_FORWARD) and, at the init reading, the weights' part off the
   output gradient (claims.ROUTE_WEIGHTS_SPLIT), which add as sqrt(k); a normalised weight's change is (score change) / S
   (claims.ROUTE_WEIGHT_CHANGE); a re-selection adds the flip term (claims.ROUTE_FLIP): the routed sum over the
-  members that swap, times the root of the fraction that do, min(1, step / margin), the step and margin read at the
-  ranking tensor (`rules.ranking_tensor`: the selection and that ratio are invariant under the order-preserving maps
+  members that swap, times the root of the fraction that do, min(1, (step / margin)^beta), the step and margin read at
+  the ranking tensor (`rules.ranking_tensor`: the selection and that ratio are invariant under the order-preserving maps
   between it and the scores; the margin is its forward scale, stated: `route margin`), none where k = N at every size;
 * backward: the values' gradient is c w_e g for the selected members and 0 for the others, so its RMS over the
   members carries their exposure k / N (claims.ROUTE_BACKWARD_VALUES): this is where each member's data exposure
@@ -49,8 +49,8 @@ from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import routed_share
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
-                        Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Under, Var, aligned_gain, claim, present,
-                        present_, str_eq)
+                        Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, aligned_gain, claim,
+                        present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
 from .base import (ALL, LOCAL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums,
@@ -171,11 +171,13 @@ MEMBERS_CHANGE = If(OWN, claim("ROUTE_FORWARD", scale=ONE_, weight=WEIGHT, top=T
 FORWARD = If(COHERENT_AVERAGE, claim("WEIGHTED_SUM_COHERENT", size=TOP, weight=WEIGHT, x=VALUES, factor=K),
              claim("ROUTE_FORWARD", scale=K, weight=WEIGHT, top=TOP, value=VALUES))
 # a re-selection (claims.ROUTE_FLIP): the routed sum over the members that swap (the forward's when all do) times the
-# root of the fraction that do, min(1, step / margin) at the ranking tensor (operand 2: `rules.operands`); none where
-# the step's selections are held (`Assumptions.held_selection`) or every member is selected at every size
+# root of the fraction that do, min(1, (step / margin)^beta) at the ranking tensor (operand 2: `rules.operands`; beta
+# the margin law's, `Assumptions.route_margin_exponent`); none where the step's selections are held
+# (`Assumptions.held_selection`) or every member is selected at every size
 RANKING, STEP = Input(2), Change(2)
+SWAPPED = Saturate(Times(Sub(STEP, RANKING), Str("route_margin_exponent")), ONE_)
 FLIP = If(And(present_(STEP), Not(Or(Flag("held_selection"), Flag("selects_all")))),
-          claim("ROUTE_FLIP", jump=FORWARD, excess=Saturate(Sub(STEP, RANKING), ONE_)), NOTHING)
+          claim("ROUTE_FLIP", jump=FORWARD, excess=SWAPPED), NOTHING)
 HELD = Sum(Cat(WEIGHTS, MEMBERS_CHANGE, Sum(DA_DB, GAIN)), K)      # the change at the selection held
 DELTA = Cat(HELD, FLIP)
 # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms

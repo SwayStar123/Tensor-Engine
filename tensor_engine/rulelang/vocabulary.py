@@ -159,6 +159,8 @@ STRS: dict[str, Callable] = {
     "norm_kind": lambda env: env.op.attrs.get("norm_kind"),
     "per": lambda env: env.op.attrs["per"],
     "slot": _slot,
+    # route: beta of the margin law, a positive fraction (`Assumptions.route_margin_exponent`)
+    "route_margin_exponent": lambda env: env.a.route_margin_exponent,
 }
 FLAGS: dict[str, Callable] = {
     # the call reads parameter scales (a call on the op's inputs alone has none)

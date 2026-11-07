@@ -32,6 +32,7 @@ structure Assumptions where
   copyCommon : Option (List String) := none   -- sums over copies (expand) whose gradients have a common part (none: all)
   broadcastMeans : List (String × Option Exp × Bool) := []   -- per broadcast use: the mean's exponent (none: exactly zero), and whether training alone builds it
   heldSelection : Bool := false   -- every top-k selection held over the step (no re-selection)
+  routeMarginExponent : String := "1"   -- beta of the routes' margin law, a positive rational
 
 /-- `rules.ParamScales`: `none` for an absent part (zero init, frozen parameters). -/
 structure ParamScales where

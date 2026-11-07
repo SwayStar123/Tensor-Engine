@@ -29,7 +29,7 @@ inductive Attr
 /-- `rulelang.STRS`: string quantities. -/
 inductive StrVar
   | structure | depthHow | gradientScale | gradientCoherence | activationAlignment | valueIndependence | channel | fn | normKind
-  | per | slot
+  | per | slot | routeMarginExponent
 
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
@@ -61,6 +61,7 @@ inductive Expr
   | sub (a b : Expr)
   | scale (c : Claim) (name : String) (term : Option Nat) (e : Expr)   -- e's terms times a claim's named constant, or
                                                                        -- the coefficient of an input in a term
+  | times (e : Expr) (r : Str)                    -- e's terms times the positive rational `r` reads
   | cat (a b : Expr)
   | maxOf (e : Expr)
   | prune (e : Expr)
@@ -242,6 +243,7 @@ def Env.str (env : Env) : Str → RuleM String
   | .var .valueIndependence => pure env.ctx.assumptions.valueIndependence
   | .var .per => pure env.op.per
   | .var .slot => do need (env.op.slots[← env.currentItem]?) "slot"
+  | .var .routeMarginExponent => pure env.ctx.assumptions.routeMarginExponent
 
 def Env.flag (env : Env) : Flag → Bool
   | .hasParam => env.p.isSome
@@ -338,6 +340,11 @@ def eval (env : Env) : Expr → RuleM (List Exp)
       | Option.none => c.value name
       | some i => pure (c.coef i name)
     if k < 0 && ts.length > 1 then throw s!"a negative scale of {ts.length} terms"
+    return ts.map (·.smul k)
+  | .times e r => do
+    let ts ← eval env e
+    let k ← need (parseRat (← env.str r)) "a rational multiplier"
+    if k ≤ 0 then throw s!"times by {k}: a positive fraction"
     return ts.map (·.smul k)
   | .cat a b => do
     let xs ← eval env a

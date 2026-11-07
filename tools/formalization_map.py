@@ -395,13 +395,15 @@ ASSUMPTION_DISPOSITIONS = {
                                 "mean carry (k - 1) / k of a member's square, read as 1 (bounds this factor's "
                                 "contribution to the rise at a small base, not the total rise); the part along the "
                                 "output gradient is proved only for an update linear in the gradient"),
-    "route margin": ("conditional modelling assumption — the flip fraction's linear modulus at the ranking tensor; "
-                     "Lean proves the keeping bound and the flip-event identity (claims.ROUTE_FLIP), not the margin's "
-                     "law (p22 Lemmas 8-9, unverified)"),
+    "route margin": ("conditional modelling assumption — the flip fraction's power modulus (beta: "
+                     "`Assumptions.route_margin_exponent`, default 1) at the ranking tensor; Lean proves the flip "
+                     "probability's power bracket and its exponent reading (claims.ROUTE_FLIP), not the margin's law "
+                     "(p22 Lemmas 8-9, unverified)"),
     "route crossing": ("conditional modelling assumption, not proved — the flip term's lower side: a step within the "
                        "margin reverses the cutoff pair with probability bounded below (p22 eq. 19)"),
-    "expert contrast": ("conditional modelling assumption, not proved — the flip term's lower side: swapped members' "
-                        "outputs differ at their own scale (p22 eq. 13)"),
+    "expert contrast": ("conditional modelling assumption, not checked — the flip term's lower side: "
+                        "route_flip_rms's Gram hypothesis on zero-sum weights over A u B (p22 eq. 13), impossible "
+                        "where the value dimension D < |A u B| - 1; the flip terms are upper_only"),
     "router's own maximality": ("convention — the router's lr is sized by its scores' own Theta(1) step; the routed "
                                 "output's maximality does not force it (p22 Theorem 13)"),
     "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "

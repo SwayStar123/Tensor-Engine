@@ -7,8 +7,8 @@ normalised, float64, so it is the restricted softmax gate over the selection).
 (c) `route_flip_probability`: the flip event as a pair condition and its margin consequence;
 (d) `route_flip_rms`: per flip token, the executed route's vector flip part within the scale^2 Gram/span bracket, which
     is vacuous with one feature; the batch RMS within the bracket times sqrt(flip fraction);
-(e) `route_flip`: its exponent reading and scaling template, the unnormalised flip identity, and the crossing bound on
-    the executed selection.
+(e) `route_flip`: its exponent reading and scaling template, its terms upper readings, the unnormalised flip identity,
+    and the crossing bound on the executed selection.
 """
 from __future__ import annotations
 
@@ -20,7 +20,8 @@ import pytest
 import torch
 
 from tensor_engine import Mono, torch_ops
-from tensor_engine.claims.route_flips import AREA, CLAIMS, ROUTE_CHANGE_SPLIT, ROUTE_FLIP, ROUTE_FLIP_RMS
+from tensor_engine.claims.route_flips import (AREA, ATTAINS_ENTRIES, CLAIMS, ROUTE_CHANGE_SPLIT, ROUTE_FLIP,
+                                             ROUTE_FLIP_RMS)
 
 DT = torch.float64
 
@@ -224,6 +225,16 @@ def test_route_flip_reading_and_scaling_template():
     assert "{c" not in ROUTE_FLIP._fill(ROUTE_FLIP.lean_scaling)
     assert all(f"{{c0_{name}}}" in ROUTE_FLIP.lean_scaling for name, _ in ROUTE_FLIP.terms[0])
     assert "Ops.routeSel (fun e => Real.exp (t e)) k none" in ROUTE_FLIP.lean()
+
+
+def test_flip_terms_are_upper_readings_until_the_gram_hypothesis_is_checked():
+    """route_flip_rms bounds the jump below only under its Gram hypothesis, which the engine does not check (and which
+    one value feature cannot meet: see the bracket test above): the flip terms are upper_only, and the solver's
+    desiderata rest on none of them (`Claim.unattained`)."""
+    flips = {key: how for key, how in ATTAINS_ENTRIES.items() if key[:2] == ("route", "delta")}
+    assert {key[2] for key in flips} == {"route_flip", "route_forward", "route_normalizer"}
+    assert all(how.startswith("upper_only: ") and "Gram hypothesis" in how for how in flips.values())
+    assert "Gram hypothesis" in ROUTE_FLIP.unattained
 
 
 def test_unnormalised_flip_is_the_swapped_members_and_a_flip_crosses_the_cutoff_ties():

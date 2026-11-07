@@ -143,6 +143,18 @@ def test_route_delta_reads_the_flip(monkeypatch):
     assert rules.delta(op, [W, V, W], [None, None, step], None, _Ctx()) == [forward + (step - W).min(Mono()) / 3]
 
 
+@pytest.mark.parametrize("beta", [Fraction(1), Fraction(2), Fraction(1, 2)])
+def test_route_flip_reads_the_margin_laws_beta(beta):
+    """A flip fraction min(1, (step / margin)^beta) (`Assumptions.route_margin_exponent`): the flip term is the jump
+    times its root, beta / 2 of step - margin below the margin (beta = 2: all of it), the jump alone above it."""
+    op = _route_op()
+    forward = S - op.attrs["top"] / 2 + V
+    ctx = _Ctx(Assumptions(route_margin_exponent=beta))
+    for step, swapped in ((Mono.of(ds=1), (Mono.of(ds=1) - W).min(Mono())), (W - Mono.of(width=1), -Mono.of(width=1)),
+                          (W + Mono.of(width=1), Mono())):
+        assert rules.delta(op, [W, V, W], [None, None, step], None, ctx) == [forward + swapped * beta / 2]
+
+
 def test_ranking_passes_order_preserving_maps():
     g = Graph()
     e, d = g.dim("experts", base_size=1, experts=1), g.dim("d", width=1)

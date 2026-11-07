@@ -583,7 +583,8 @@ ROUTE_MARGIN = Stated(
     "route margin",
     "a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, "
     "and the step there at its RMS (Lemma 3 needs its oscillation over the members), re-selecting a fraction "
-    "min(1, r / sigma) of the k selected (beta = 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9); a part common "
+    "min(1, (r / sigma)^beta) of the k selected: the cutoff gap's power modulus (p22 eq. 17, Theorem 16), beta "
+    "`Assumptions.route_margin_exponent` (default 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9); a part common "
     "to the members makes sigma over-read",
     consequence=("route_flip",))
 
@@ -595,8 +596,10 @@ ROUTE_CROSSING = Stated(
 
 EXPERT_CONTRAST = Stated(
     "expert contrast",
-    "the flip term's lower side: swapped members' outputs differ by their own scale (their Gram matrix nondegenerate "
-    "off the common direction, p22 eq. 13); identical or aligned members jump less",
+    "the flip term's lower side: the post-step members' Gram form is at least lambda > 0 on zero-sum weights over the "
+    "old and new selections A u B (claims.ROUTE_FLIP_RMS's hypothesis, p22 eq. 13), so a flip's jump is at least the "
+    "members' own scale; not checked by the engine, and impossible where the value dimension D < |A u B| - 1 (one "
+    "feature with k >= 1); identical or aligned members jump less",
     consequence=("route_flip",))
 
 ROUTER_MAXIMALITY = Stated(
@@ -952,6 +955,9 @@ class Assumptions:
     held_selection: the change rules read every top-k selection held over the step, as conformance's measured passes
         execute them (`validate.HeldSelection`): no re-selection, so no flip term (claims.ROUTE_FLIP). Default: a step
         re-selects.
+    route_margin_exponent: beta > 0 of the routes' margin law (`ROUTE_MARGIN`): a step r at the ranking tensor
+        re-selects a fraction min(1, (r / sigma)^beta). Default 1, the Gaussian scores' (p22 Lemma 8); a stated
+        modelling choice, not derived.
 
     Strings are accepted for every choice ("aligned", "1/2", ...) and coerced; unknown values raise
     ValueError. A beta given here must lie in [0, 1].
@@ -974,6 +980,7 @@ class Assumptions:
     broadcast_means: tuple[tuple[str, BroadcastMean], ...] | None = None
     desiderata: tuple[str, ...] = DESIDERATA
     held_selection: bool = False
+    route_margin_exponent: Fraction = Fraction(1)
 
     def __post_init__(self):
         def put(name: str, value) -> None:
@@ -1009,6 +1016,13 @@ class Assumptions:
         if unknown:
             raise ValueError(f"unknown desiderata {unknown}: expected a subset of {DESIDERATA}")
         put("desiderata", tuple(d for d in DESIDERATA if d in self.desiderata))
+        try:
+            beta = Fraction(self.route_margin_exponent)
+        except (TypeError, ValueError):
+            raise ValueError(f"route_margin_exponent must be a fraction, not {self.route_margin_exponent!r}") from None
+        if beta <= 0:
+            raise ValueError(f"route_margin_exponent = {beta} must be positive")
+        put("route_margin_exponent", beta)
 
     def held_for(self, name: str) -> tuple:
         """What the assumptions hold for the parameter or tensor ``name``, each field's default filled in (a restated
@@ -1035,7 +1049,7 @@ TENSOR_LISTS = ("init_coherent",)
 PARAM_PAIRS = ("structures", "update_ranks")
 TENSOR_PAIRS = ("broadcast_means",)
 UNNAMED = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence", "capture_joint_law",
-           "sinkhorn_defect_decay", "desiderata", "held_selection")
+           "sinkhorn_defect_decay", "desiderata", "held_selection", "route_margin_exponent")
 
 
 def _unit(value, what: str):

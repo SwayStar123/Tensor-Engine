@@ -250,30 +250,32 @@ ROUTE_FLIP_PROBABILITY = Claim(
 """,
 )
 
+# why the flip reading is an upper bound only (`Claim.unattained`, and its ATTAINS entries)
+_UNATTAINED = ("the jump is read at the swapped members' routed sum (`uncorrelated selected members`), attained only "
+               "under route_flip_rms's Gram hypothesis (`expert contrast`, not checked; impossible where the value "
+               "dimension D < |A u B| - 1) and the crossing's lower side (`route crossing`)")
+
 ROUTE_FLIP = Claim(
     name="route_flip",
     used_by=("the route primitive's change: the part a re-selection adds over a step (the flip term), beside the "
              "change at the selection held"),
     statement=("A step moves the scores s to s' = s + u and the members' outputs F to F'; A, B are the selections "
                "before and after, H the change at A held and J = R_B(s', F') - R_A(s', F') the flip part (p22 Lemma "
-               "1). Proved here: unnormalised weights give J = sum_{B \\ A} s' F' - sum_{A \\ B} s' F', the swapped "
-               "members' weighted outputs; and for any selection map S locally constant off a set K (p22 Theorem 16), "
-               "S(s + u) != S(s) forces dist(s, K) <= |u| (the segment from s to s + u meets K), so P(flip) <= "
-               "P(dist(s, K) <= r) + P(|u| > r) for every r. Its top-k instance: the executed selection "
-               "(`Ops.routeSel` on exp s, k <= N) is locally constant off K = the cutoff ties (some top-k set of s "
-               "ties an unselected score), so a flip forces dist(s, K) <= |u|_inf. Proved on the executed normalised "
-               "top-k route (`Ops.route`, exp scores), and conjoined here, in `route_change_split` (dy = H + J "
-               "exactly, |J| <= D times the entering gate mass, 0 if A = B), `route_flip_probability` (a flip forces "
-               "the cutoff gap below twice the step's max, the margin form; P(flip) bracketed under an assumed power "
-               "law of the gap, plus the step's tail where cutoff ties are null) and `route_flip_rms` (J vanishes off the "
-               "flip event, so its RMS is within [jlo, jhi] "
-               "sqrt P(flip) when its size on the event is within [jlo, jhi]). Exponent reading: jump + excess / 2, "
-               "the jump the routed sum over the swapped members (route_forward's when all k swap, adding as sqrt of "
-               "their count: `uncorrelated selected members`), the excess min(0, step - gap) the log of the swapped "
-               "fraction (`route margin`). Stated, not proved: the margin's law (the exponent beta = 1 for Gaussian "
-               "scores), the crossing, the members' contrast and the sqrt sum."),
+               "1). Proved here: unnormalised weights give J = sum_{B \\ A} s' F' - sum_{A \\ B} s' F'; for any "
+               "selection map S locally constant off a set K (p22 Theorem 16), S(s + u) != S(s) forces dist(s, K) <= "
+               "|u|, so P(flip) <= P(dist(s, K) <= r) + P(|u| > r); its top-k instance on the executed selection "
+               "(`Ops.routeSel` on exp s, k <= N, K the cutoff ties). Conjoined: `route_change_split` (dy = H + J), "
+               "`route_flip_probability` (P(flip) within a power bracket (r / tau)^b) and `route_flip_rms` (RMS J = "
+               "conditional jump times sqrt P(flip)). Exponent reading: jump + excess / 2, the excess log_N of the "
+               "swapped fraction min(1, (r / tau)^beta) = beta min(0, step - margin) for N >= 1, beta > 0 (the scaling "
+               "below), beta the stated margin law's (`route margin`: route_flip_probability's b). The jump = the "
+               "routed sum over the swapped members (route_forward's when all k swap) is a stated reading "
+               "(`uncorrelated selected members`), not proved: route_flip_rms bounds the conditional jump above by "
+               "the Gram form, below only under its Gram hypothesis (`expert contrast`). Stated, not proved: the "
+               "margin law, the crossing (the probability's lower side) and that jump scale."),
     terms=((("jump", F(1)), ("excess", F(1, 2))),),
     regime=ROUTE_MARGIN,
+    unattained=_UNATTAINED,
     lean_identity="""(
 ∀ {E : Type*} [AddCommGroup E] [Module ℝ E] (n : ℕ) (A B : Finset (Fin n)) (s : Fin n → ℝ)
     (F : Fin n → E),
@@ -294,17 +296,18 @@ route_change_split_identity.{0, 0, 0, 0, 0, 0, 0} ∧ route_flip_rms_identity.{0
   route_flip_probability_identity.{0, 0}
 """,
     lean_scaling="""
-∀ (N j x : ℝ), 0 < N → (N ^ j) ^ 2 * N ^ x = (N ^ ({c0_jump} * j + {c0_excess} * x)) ^ 2
+∀ (N j r τ β : ℝ), 1 ≤ N → 0 < β →
+  (N ^ j) ^ 2 * min 1 ((N ^ r / N ^ τ) ^ β) = (N ^ ({c0_jump} * j + {c0_excess} * (β * min 0 (r - τ)))) ^ 2
 """,
 )
 
 CLAIMS = (ROUTE_CHANGE_SPLIT, ROUTE_FLIP_RMS, ROUTE_FLIP_PROBABILITY, ROUTE_FLIP)
 
 # the attainment bookkeeping of the route rule's flip terms (`positivity.ATTAINS`, merged by `claims/__init__.py`)
-_FLIP = "exact: given route crossing; expert contrast"
+_FLIP = "upper_only: " + _UNATTAINED
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
-    # a re-selection (operand 2: the ranking tensor), unsaturated and saturated at its jump, the routed sum over the
-    # swapped members read through route_forward (normalised: its weights through route_normalizer)
+    # a re-selection (operand 2: the ranking tensor; beta = 1, the default margin law), unsaturated and saturated at
+    # its jump, the routed sum over the swapped members read through route_forward (normalised: route_normalizer)
     **{("route", "delta", source, 0, role): _FLIP
        for source, roles in (("route_flip", ("1/2*dx2+factor+x0+x1-1/2*x2", "1/2*dx2+factor+x1-1/2*x2", "factor+x0+x1",
                                              "factor+x1")),
