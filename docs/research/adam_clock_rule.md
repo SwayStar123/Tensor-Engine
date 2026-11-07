@@ -489,14 +489,17 @@ in agreement with $-0.527$. No conclusion about the claimed asymptotics follows.
 ## Open work (from todo P1.7)
 
 ### P1.7 Duration exponent gamma
-Task 93 (findings 2026-11-07 'The cosine duration exponent 0.33 is not p23's spectrum law...'): cosine γ = 0.33 (1k–32k, CPU).
-p23's spectrum law (Thm 5) is excluded for cosine (not for linear or constant), given measured q = 0.46 [0.31, 0.61]. Its cap (Cor. 4.1)
-is consistent, but the bend test has 26% power at 5 seeds. Betas were fixed (short memory), so γ = 1 − ν/2 does not
-apply. The SDE lr rules state `sde.OPTIMUM_TRANSFER` (Thm 7). A Thm 5 exponent would need q as a stated input (a data
-property); none is added.
+Task 93 (findings 2026-11-07 'The first test of the engine's weak-force duration rule...'). With fixed betas, mup Adam's
+rule is B^½ D^-½, resting on the asserted weak-force convention. Measured γ ≈ 0.33 (cosine, CPU) does not exclude ½.
+Neither p23 explanation is excluded:
+- the cap's bend test has 34% power at 5 seeds;
+- Thm 5's q is noise-dominated at batch 16 and wide at batch 256 (0.56 [−0.12, 1.24]).
+Betas were fixed (short memory), so γ = 1 − ν/2 does not apply. The SDE lr rules state `sde.OPTIMUM_TRANSFER` (Thm 7).
+A Thm 5 exponent would need q as a stated input; none is added.
 Open:
-- test the cap: 40 seeds × 9 lrs × T = 1k–32k (≈ 23M steps of the d_model-32 model, ≈ 20 h on 4 CPU cores; a JUPITER
-  line item) gives the bend test 81% power;
-- what γ is if neither law holds (d_model 64: 0.17 [−0.31, 0.65], 3 seeds); Thm 7's ε_K / m needs a risk model;
-- the slow mode's dependence on lr and T;
+- noise-free q: more seeds at batch ≥ 256 and a second lr, to check the collapse in lr time;
+- the cap: 40 seeds × 9 lrs × T = 1k–32k (≈ 23M steps, ≈ 20 h on 4 CPU cores; a JUPITER line item) gives the bend
+  test 83% power;
+- whether the weak-force convention or a signal profile A/σ ∝ D^-ω sets γ;
+- d_model 64 (3 seeds), Thm 7's ε_K / m, the slow mode;
 - γ is a probe-measured input (todo P2.12, `probe_inputs.md`).

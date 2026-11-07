@@ -3,24 +3,35 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-07 — The cosine duration exponent 0.33 is not p23's spectrum law (measured q 0.46); its cap is untested at 5 seeds
+## 2026-11-07 — The first test of the engine's weak-force duration rule: 0.33 against one half, unresolved between p23's cap and spectrum law
 
-Task 93, CPU, shipped path, mup Adam with betas fixed at (0.9, 0.99). d_model 32 with 5 seeds (64 with 3), one block,
-seq 32, batch 16. The optimum is the parabola vertex of the seed-median val curve. A slope "excludes" a value when both
-the seed-bootstrap percentile and jackknife-t 95% intervals do. `--power` simulates at the measured operating point
-(basin curvature, seed noise, slow mode): every verdict's false-alarm rate is ≤ 0.03.
-- **γ:** cosine 0.327 over 1k–32k, excluding ½. The optimum is flat over 1k–4k (−5.76, −5.48, −5.70), then −6.78,
-  −6.90, −6.99. Linear gives 0.414 and constant 0.566 over 1k–16k. d_model 64 gives 0.17 [−0.31, 0.65].
-- **Spectrum law (Thm 5) excluded for cosine:** q is the bias decay of a constant-lr run fitted as
-  L∞ + C t^-q over the sweep's lr time (t = 9–67, lr 2^-10, batch 16). It gives 0.46 [0.31, 0.61] over 5 seeds, and
-  q = 59/48 fits 2.5–8.6× worse per seed. Thm 5 then predicts cosine [−0.55, −0.06], disjoint from both measured
-  intervals. Linear is predicted at [−0.23, 0.10]: the percentile interval excludes it but jackknife-t [0.04, 0.79]
-  does not. Constant is predicted at [0.24, 0.38] and overlaps. This assumes the nonlinear bias decay is Thm 5's q.
-- **Cap (Cor. 4.1) not excluded:** its fit breaks at 2.9k. The edge ratio η·S_pre/b one octave above the optimum is
-  0.92, 0.72 and 0.24 at T = 1k, 4k and 16k (seed 0; S_pre is a lower bound, so the edge test cannot exclude a cap).
-  The bend test rejects a true cap 26% of the time at 5 seeds and 81% at 40.
-- **Slow mode:** some (init, data) pairs train about 0.1 nats worse from early on, at some lrs, which breaks
-  per-seed optima.
+**What it tests.** The 2026-10-02 γ = 0.36 was HyperP (`experiments/peak_horizon.py`), whose duration lr the engine
+leaves undetermined on its hidden matrices and unembed (weak force), so it tested nothing. Here mup Adam with fixed betas
+(0.9, 0.99) gets B^½ D^-½ on every parameter (`duration_gamma.engine_gamma`). That rule rests on the weak-force
+convention A ∝ σ D^-½, which the engine asserts rather than derives. γ therefore tests that convention, against p23's
+alternatives: a cap, or a residual spectrum. A signal profile A/σ ∝ D^-ω is another candidate.
+
+**Setup.** Task 93, CPU, shipped path. d_model 32 with 5 seeds (d_model 64 with 3), seq 32, batch 16. The estimand is the
+optimum of the seed-median val curve (the typical run). The seed-mean curve's optimum (the expected loss, which p23
+Thms 5 and 7 concern) is reported alongside. A verdict "excludes" a value only when the percentile, basic and
+jackknife-t 95% intervals all do.
+- **γ (median / mean curve):** cosine 0.327 / 0.332 over 1k–32k; linear 0.414 / 0.318 and constant 0.566 / 0.395 over
+  1k–16k. Every slope excludes 0 and none excludes ½. For cosine the bootstrap percentile interval [0.065, 0.337] has the
+  point at its top (bias −0.05) and the basic interval [0.318, 0.590] holds ½. d_model 64: 0.17, not distinguishable.
+- **Spectrum law (Thm 5) not excluded.** q is the bias decay L∞ + C t^-q of a constant-lr run, over the sweep's own lr
+  time t = 2^k I_s T at the tuned peaks k, for T = 1k–16k (t = 9–67).
+  - Batch 16: q = 0.46 [0.31, 0.61] at lr 2^-10 and 0.39 [0.08, 0.71] at lr 2^-9 (5 seeds each). The two lrs differ by
+    0.02 in L(t) against a 0.13 drop.
+  - Batch 256, lr 2^-9: q = 0.56 [−0.12, 1.24] (3 seeds). Its L(t) sits 0.10–0.12 below batch 16's.
+  - So noise build-up dominates the batch-16 curves, and Thm 5's noise-free q is not yet measured tightly enough.
+    Excluding cosine's 0.33 needs q < 0.74. A single-seed GGN heat-trace q at step 800 (0.09 [−0.20, 0.37], mostly
+    unconverged) does not settle it.
+- **Cap (Cor. 4.1) not excluded.** The optimum is flat over 1k–4k and the cap fit breaks at 2.9k. The bend test (p 0.26)
+  rejects a true cap 34% of the time at 5 seeds and 83% at 40, in a simulator at the measured operating point. That
+  simulator does not reproduce the real bootstrap bias, so its calibration is approximate. The edge ratio is a lower
+  bound (seed 0) and cannot exclude a cap.
+- **Slow mode:** some (init, data) pairs train about 0.1 nats worse from early on, at some lrs. This separates the median
+  and mean estimands.
 
 ## 2026-11-06 — Ties are nearly everywhere: almost every row a crossover reaches mixes a claim-free path with a claim-reading one
 

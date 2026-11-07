@@ -1,7 +1,8 @@
 # Done
 - **P1.7 γ rerun (task 93, 2026-11-07).** `experiments/duration_gamma.py` (median-curve optimum, joint seed bootstrap,
-  jackknife, bend test, operating-point power) and `duration_gamma_probes.py` (edge ratio, q): p23's spectrum law is
-  excluded for cosine, its cap untested at 5 seeds (findings 2026-11-07). SDE lr rules state `sde.OPTIMUM_TRANSFER`.
+  jackknife, bend test, operating-point power) and `duration_gamma_probes.py` (edge ratio, q): γ ≈ 0.33 does not
+  exclude the weak-force ½, and neither p23 explanation is excluded (findings 2026-11-07). SDE lr rules state
+  `sde.OPTIMUM_TRANSFER`.
 - **Gate 1a.1 mix law and calibrated conformance (task 78, 2026-11-06).** Tied and gain-1-cycle rows
   (`Reach.tied` / `mixed`, `crossover.PATH_MIX`) are fitted as RMS² in the dropped-term ratio to the highest order the
   widths identify, their lack-of-fit F tested at a stated remainder bound (`coord.mix_remainder`). Module conformance
