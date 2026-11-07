@@ -334,20 +334,51 @@ def test_drift_negative_verdicts():
     assert not drift_negative(AXIS, [-0.5, 0.0, -0.5, 0.5], CENTRED)    # falling on average, too noisy to show
 
 
-def test_anchor_vertices_linearise_each_seeds_vertex_about_the_seed_mean_curve():
-    """Seeds of one curvature: each linearised vertex is the seed's own three-point vertex (`analyze.parabola_fit`'s
-    fit), even beyond the anchor. A seed with no minimum of its own still gets one; their mean is the seed-mean curve's
-    vertex. A width whose seed-mean curve is not convex is flagged (nan)."""
-    xs = (-8.5, -8.0, -7.5)
-    curve = lambda v, k=0.4: [1 + k * (x - v) ** 2 for x in xs]
-    concave = [1.0, 1.1, 1.0]
-    tables = [[curve(-8.1), curve(-7.2)], [curve(-8.2, 0.8), concave], [concave, [1.0, 0.95, 1.0]]]
-    vertices, flat = verdicts.anchor_vertices(tables, [-8.0] * 3)
-    assert vertices[:, 0] == pytest.approx([analyze.parabola_fit(xs, curve(-8.1))[0], -7.2])
-    low, mid, high = np.mean(tables[1], axis=0)
-    assert vertices[:, 1].mean() == pytest.approx(-8.0 + STEP * (low - high) / (2 * (low - 2 * mid + high)))
-    assert np.isfinite(vertices[:, 1]).all()
-    assert np.isnan(vertices[:, 2]).all() and flat == [2]
+GRID = [-8 + STEP * i for i in range(-3, 4)]    # a registered W grid
+
+
+def cubic(x, optimum, asymmetry):
+    """1 + 2u² + c u³, u = x − optimum: its minimum is ``optimum`` while |c| < 2 / (3 · 1.5) keeps the grid one-dipped."""
+    u = np.asarray(x, dtype=float) - optimum
+    return 1 + 2 * u**2 + asymmetry * u**3
+
+
+def test_spline_optimum_is_a_cubics_argmin():
+    for asymmetry in (0.0, 0.8, -0.8):    # exact on a cubic, asymmetric or not
+        assert verdicts.spline_optimum(GRID, cubic(GRID, -7.83, asymmetry)) == pytest.approx(-7.83, abs=1e-9)
+    for flat in ([1 - x / 100 for x in GRID], cubic(GRID, -9.6, 0.0)):    # monotone; a minimum past the edge
+        with pytest.raises(ValueError, match="no interior minimum"):
+            verdicts.spline_optimum(GRID, flat)
+
+
+def drifting_seeds(rng, slope, seeds, noise):
+    """Per width (GRID, seeds × GRID losses): cubics of differing asymmetry whose optima lie on a line of ``slope`` per
+    doubling, plus independent noise."""
+    optima = -8 + slope * (np.asarray(AXIS) - 9.5)
+    return [(GRID, cubic(GRID, v, c) + noise * rng.standard_normal((seeds, len(GRID))))
+            for v, c in zip(optima, (0.0, 0.8, -0.8, 0.4))]
+
+
+def test_optimum_drift_reads_the_spline_optima_slope_and_decides_clear_cases():
+    rng = np.random.default_rng(5)
+    for slope, fixed, falls in ((0.0, True, False), (-0.5, False, True), (2 * TAU, False, False)):
+        curves = drifting_seeds(rng, slope, 6, 0.01)
+        found = verdicts.optimum_drift(curves, AXIS, TAU)
+        optima = [verdicts.spline_optimum(grid, np.mean(table, axis=0)) for grid, table in curves]
+        assert found["slope"] == pytest.approx(np.polyfit(AXIS, optima, 1)[0])
+        assert (found["fixed"], found["falls"]) == (fixed, falls)
+
+
+@pytest.mark.parametrize("slope", [TAU, -TAU])
+def test_optimum_drift_holds_its_level_at_the_tolerance_on_asymmetric_curves(slope):
+    """At either null edge ±τ, on cubics whose asymmetry differs across widths (the three-point vertex's bias does not
+    cancel there), the score TOST declares fixed at most at the level; the same seeds at drift 0 pass mostly."""
+    rng = np.random.default_rng(6)
+    rate = np.mean([verdicts.optimum_drift(drifting_seeds(rng, slope, 8, 0.1), AXIS, TAU)["fixed"]
+                    for _ in range(DRAWS)])
+    assert rate <= LEVEL + 4 * math.sqrt(LEVEL * (1 - LEVEL) / DRAWS)
+    assert np.mean([verdicts.optimum_drift(drifting_seeds(rng, 0.0, 8, 0.1), AXIS, TAU)["fixed"]
+                    for _ in range(DRAWS // 10)]) > 0.5
 
 
 def test_drift_interval_is_the_t_interval_of_each_seeds_weighted_slope():
@@ -359,9 +390,6 @@ def test_drift_interval_is_the_t_interval_of_each_seeds_weighted_slope():
     assert found["slope"] == pytest.approx(np.mean(slopes)) and found["spread"] == pytest.approx(np.std(slopes, ddof=1))
     tost = verdicts.drift_tost(AXIS, vertices, ENDS, 10.0)
     assert tost["fixed"] and not verdicts.drift_tost(AXIS, vertices, ENDS, 0.01)["fixed"]
-    assert verdicts.drift_falls(AXIS, vertices, ENDS) == (found["bounds"][1] < 0)
-    falling = vertices - 2 * np.asarray(AXIS)    # a fall of 2 per doubling, far beyond the seeds' spread
-    assert verdicts.drift_falls(AXIS, falling, ENDS) and not verdicts.drift_falls(AXIS, -falling, ENDS)
 
 
 @pytest.mark.parametrize("slope", [TAU, -TAU])

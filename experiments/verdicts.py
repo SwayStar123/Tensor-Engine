@@ -7,10 +7,12 @@ from __future__ import annotations
 import math
 import statistics
 import warnings
+from functools import cache
 from typing import NamedTuple
 
 import numpy as np
 from scipy import integrate, stats
+from scipy.interpolate import CubicSpline
 
 LEVEL = 0.05    # each one-sided test's rate under its null
 POWER = 0.95    # the power rule's target, at a true difference of 0 (as gate 1a.1's)
@@ -56,7 +58,7 @@ def anchor_table(losses, lrs, seeds, what):
         raise Pending(f"{what} lacks runs (lr, seed) {missing}", missing)
     table = [[losses[lr, seed] for lr in lrs] for seed in seeds]
     if not all(math.isfinite(loss) for row in table for loss in row):
-        raise ValueError(f"{what}: a diverged seed at its anchor")
+        raise ValueError(f"{what}: a diverged seed among its runs")
     return table
 
 
@@ -181,34 +183,13 @@ def drift_negative(axis, optima, offsets):
     return drift_bounds(axis, optima, offsets)[1] < 0
 
 
-def anchor_vertices(tables, centres):
-    """(vertices, not convex): per width k, ``tables[k]`` the seeds' losses at ``centres[k]`` − STEP, ``centres[k]``,
-    ``centres[k]`` + STEP (`anchor_table`) with D = y₋ − y₊, K = y₋ − 2y₀ + y₊ per seed. The seed-mean curve's vertex
-    there is v̄ = c + h D̄ / (2K̄); a seed's vertex c + h D / (2K), expanded to first order about the seed means, is
-    v̄ + h (D − D̄) / (2K̄) − (v̄ − c)(K − K̄) / K̄ (seeds × widths): its mean is v̄, and a seed need not be convex. The
-    widths whose K̄ ≤ 0 (the seed-mean curve shows no minimum there: nan) are listed."""
-    low, mid, high = np.moveaxis(np.asarray(tables, dtype=float), 2, 0)    # each widths × seeds
-    d, k = low - high, low - 2 * mid + high
-    dm, km = d.mean(axis=1, keepdims=True), k.mean(axis=1, keepdims=True)
-    km = np.where(km > 0, km, np.nan)
-    offsets = STEP * dm / (2 * km)
-    vertices = np.asarray(centres, dtype=float)[:, None] + offsets + STEP * (d - dm) / (2 * km) - offsets * (k - km) / km
-    return vertices.T, [int(i) for i in np.flatnonzero(np.isnan(km[:, 0]))]
-
-
 def drift_interval(axis, vertices, offsets, level=LEVEL):
     """The per-seed drift slopes of ``vertices`` (seeds × widths; `drift_slope` at ``offsets``, linear in each seed's
     vertices): their mean, sd and two one-sided (1 − level) bounds (`interval`, n − 1 df), exact for Gaussian vertices
-    at any cross-width covariance when the vertices and offsets are fixed functionals of the seeds (`anchor_vertices`'
-    are not: approximate)."""
+    at any cross-width covariance when the vertices and offsets are fixed functionals of the seeds."""
     coefficients = [drift_slope(axis, unit, offsets) for unit in np.eye(len(axis))]
     slopes = np.asarray(vertices, dtype=float) @ coefficients
     return {"slope": float(slopes.mean()), "spread": float(slopes.std(ddof=1)), "bounds": list(interval(slopes, level))}
-
-
-def drift_falls(axis, vertices, offsets, level=LEVEL):
-    """`drift_interval` shows the slope below 0 (one-sided at ``level``)."""
-    return drift_interval(axis, vertices, offsets, level)["bounds"][1] < 0
 
 
 def drift_tost(axis, vertices, offsets, tolerance, level=LEVEL):
@@ -216,6 +197,44 @@ def drift_tost(axis, vertices, offsets, tolerance, level=LEVEL):
     record = drift_interval(axis, vertices, offsets, level)
     low, high = record["bounds"]
     return {**record, "fixed": -tolerance < low and high < tolerance}
+
+
+@cache
+def _basis(grid):
+    """The not-a-knot cubic spline through each unit vector on ``grid`` (a tuple): a curve's spline is basis(x) @ curve."""
+    return CubicSpline(grid, np.eye(len(grid)))
+
+
+def spline_optimum(grid, curve):
+    """The minimum of the not-a-knot cubic spline through ``curve`` on ``grid``, gate 2.1's optimum (the argmin itself for
+    a curve cubic over the grid); ValueError unless it is interior (below both grid ends)."""
+    spline = CubicSpline(grid, curve)
+    minima = [x for x in spline.derivative().roots(extrapolate=False) if spline(x, 2) > 0]
+    if not minima or min(spline(minima)) >= min(curve[0], curve[-1]):
+        raise ValueError("the seed-mean curve's spline has no interior minimum")
+    return float(min(minima, key=spline))
+
+
+def optimum_drift(curves, axis, tolerance, level=LEVEL):
+    """Gate 2.1 on ``curves``, per width (its grid, its seeds × grid losses): {"slope": the OLS slope against ``axis`` of
+    the seed-mean curves' `spline_optimum`s, "fixed": shown within ±``tolerance`` (TOST), "falls": shown below 0, each
+    one-sided at ``level``, "spread": the per-seed sd of the score at the slope}. Each bound b is a score t: the optima
+    moved onto slope b (x̃ = x̂ + (b − β̂)a/|a|², a the OLS coefficients, clipped to the grid), each seed's Newton step
+    u = Σ a_k (−S'_seed(x̃_k)) / S''_mean(x̂_k), linear in its losses; slope ≥ b is rejected when u's upper bound
+    (`interval`, n − 1 df) is below 0. Approximate: x̃ and S'' come from the seed means (PROTOCOL 2.1 states its size)."""
+    z = np.asarray(axis, dtype=float) - np.mean(axis)
+    a = z / (z @ z)
+    optima = np.array([spline_optimum(grid, np.mean(table, axis=0)) for grid, table in curves])
+    slope = float(a @ optima)
+    curvatures = [_basis(tuple(grid))(x, 2) @ np.mean(table, axis=0) for (grid, table), x in zip(curves, optima)]
+
+    def scores(bound):
+        moved = np.clip(optima + (bound - slope) * a / (a @ a), [g[0] for g, _ in curves], [g[-1] for g, _ in curves])
+        return sum(-a[k] * (np.asarray(table, dtype=float) @ _basis(tuple(grid))(moved[k], 1)) / curvatures[k]
+                   for k, (grid, table) in enumerate(curves))
+
+    return {"slope": slope, "fixed": interval(scores(tolerance), level)[1] < 0 < interval(scores(-tolerance), level)[0],
+            "falls": interval(scores(0.0), level)[1] < 0, "spread": float(np.std(scores(slope), ddof=1))}
 
 
 def differences(losses, reference):

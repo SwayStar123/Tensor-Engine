@@ -212,7 +212,7 @@ def test_target_center_is_architecture_specific():
     )
 
 
-def test_extend_edge_and_seed_neighbours(tmp_path):
+def test_extend_edge_and_w_seeds_on_seed_ones_finite_grid(tmp_path):
     grid = sweep.half_grid(sweep.PROTOCOL["centres"]["llama"]["sp"], sweep.PROTOCOL["grid_points"]["W"])
     for i, lr in enumerate(grid):
         d = tmp_path / str(i)
@@ -223,17 +223,17 @@ def test_extend_edge_and_seed_neighbours(tmp_path):
                 {
                     **config,
                     "config": config,
-                    "val_loss": lr - grid[0] + 1,
+                    "val_loss": None if i == 4 else lr - grid[0] + 1,    # a diverged seed-1 run ends the block
                 }
             )
         )
         (d / "config.json").write_text(json.dumps(config))
     extended = sweep.generate("small", "W", "extend", tmp_path)
     assert [x["log2_lr"] for x in extended] == [grid[0] - 1, grid[0] - 0.5]
-    seeds = sweep.generate("small", "W", "seeds", tmp_path)
-    assert {(x["seed"], x["log2_lr"]) for x in seeds} == {
-        (seed, grid[0] + offset) for seed in (2, 3) for offset in (-0.5, 0, 0.5)
-    }
+    seeds = sweep.generate("small", "W", "seeds", tmp_path)    # gate 2.1: seeds 2 and 3 on seed 1's finite block
+    assert {(x["seed"], x["log2_lr"]) for x in seeds} == {(seed, lr) for seed in (2, 3) for lr in grid[:4]}
+    assert sweep.finite_block([-2.0, -1.5, -1.0, -0.5], [3.0, 1.0, 2.0, 0.5]) == [-2.0, -1.5, -1.0, -0.5]
+    assert sweep.finite_block([-2.0, -1.5, -1.0, 0.0], [3.0, 1.0, 2.0, 0.5]) == [0.0]    # a gap ends it too
 
 
 def test_duration_followups_preserve_each_curve_identity(tmp_path):
@@ -1394,8 +1394,10 @@ def test_gate_2_5_also_requires_the_seed_averaged_minimum_to_be_interior(tmp_pat
     _synthetic_small_run(tmp_path)
     _passing_parity(tmp_path)
     assert _gate_status("2", tmp_path, "2.5") == "PASS"
-    def loss(row):    # seed 1: best at -8 (interior), a near-best edge at -9.5; seeds 2 and 3 are bad where they ran
-        return 10.0 if row["seed"] > 1 else {-8.0: 1.0, -9.5: 1.1}.get(row["log2_lr"], 5.0)
+    def loss(row):    # seed 1: best at -8 (interior), a near-best edge at -9.5; seeds 2 and 3 are good only at that edge
+        if row["seed"] > 1:
+            return 1.0 if row["log2_lr"] == -9.5 else 10.0
+        return {-8.0: 1.0, -9.5: 1.1}.get(row["log2_lr"], 5.0)
 
     _set_val_loss(
         tmp_path,
@@ -1608,21 +1610,23 @@ def test_gate_21_a_missing_engine_run_does_not_mask_sps_failure(tmp_path):
 
 
 def test_gate_21_fails_naming_the_curve_where_seed_1_diverged_next_to_its_best(tmp_path):
+    """The divergence ends seed 1's finite block at its best point, so the compared seeds' spline has no interior
+    minimum there."""
     _stage2_fixture(tmp_path)
     _set_val_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
                   and row["width"] == 512 and row["seed"] == 1 and row["log2_lr"] == -7.5, lambda row: None)
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
-    assert "llama engine W d512: seed 1: the curve lacks a finite interior minimum" in (
+    assert "llama engine W d512: the seed-mean curve's spline has no interior minimum" in (
         collect.collect("2", tmp_path) / "summary.md").read_text()
 
 
-def test_gate_21_fails_naming_a_width_where_the_compared_seeds_mean_is_not_convex(tmp_path):
+def test_gate_21_fails_naming_a_width_where_the_compared_seeds_mean_has_no_interior_minimum(tmp_path):
     _stage2_fixture(tmp_path)
     assert _gate_status("2", tmp_path, "2.1") == "PASS"
     _set_val_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
                   and row["width"] == 512 and row["seed"] > 1, lambda row: 1 - row["log2_lr"] / 100)
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
-    assert "llama engine: the compared seeds' mean curve is not convex at the anchor of d512" in (
+    assert "llama engine W d512: the seed-mean curve's spline has no interior minimum" in (
         collect.collect("2", tmp_path) / "summary.md").read_text()
 
 

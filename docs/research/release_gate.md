@@ -60,7 +60,7 @@ module conformance in more than 15 GB (a GPU node); power is per check, not join
 
 ## Coupled widths and common random numbers (task 94, measured)
 Results: findings_log 2026-11-07 "Coupled widths". Task 96 shipped the distance-to-K Hotelling lack of fit
-(1a.1) and the per-seed drift t (2.1; its anchor bias open: PROTOCOL change log 2026-11-07). Open: P28 Thm 21's
+(1a.1) and the score drift t on spline optima (2.1; PROTOCOL change log 2026-11-07). Open: P28 Thm 21's
 ratio-free test needs verified evaluation of its pencil.
 
 ## Also open

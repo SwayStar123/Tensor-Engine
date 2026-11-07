@@ -40,12 +40,12 @@ CALIBRATION_LEVEL = 0.05
 REPS = 4000
 COUNT_CAP = 256    # `gate_count`'s search cap (8 x the 32 seeds run): beyond it, none
 PIPELINE_REPS = 2000    # draws per seed count of `gate_count`: Monte Carlo se 0.005 at POWER
-GATE_ASSUMES = ("gate 2.1 as `release.collect` decides it (seed 1's full grid picks each width's anchor, its best +-1, "
-                "and the vertex offsets weighting the slope; compared seeds 2..n + 1 at the anchor, their vertices "
-                "linearised about their mean curve, which fails where not convex; the per-seed slope TOST) simulated "
-                "on Gaussian loss vectors at the measured loss covariance and the seed-mean curves moved to the drift "
-                "(`drifting_curves`); n counts the compared seeds; a seed-1 minimum on the grid edge counts as a "
-                "failure, where the shipped path extends the grid, so the edge rate is an upper bound")
+GATE_ASSUMES = ("gate 2.1 as `release.collect` decides it (compared seeds 2..n + 1 on seed 1's whole grid; each width's "
+                "optimum the minimum of the spline through their mean curve, which fails where not interior; the score "
+                "TOST of `verdicts.optimum_drift`) simulated on Gaussian loss vectors at the measured loss covariance and "
+                "the seed-mean curves moved so their optima drift (`drifting_curves`); n counts the compared seeds; a "
+                "seed-1 minimum on the grid edge counts as a failure, where the shipped path extends the grid, so the "
+                "edge rate is an upper bound")
 STEPS_FROM_CENTRE = (1, 2)    # the finite-difference step h of D, K in grid steps
 CONTROLS = ("none", "init")
 TESTS = ("gate", "per-seed", *(f"derivative {h}h" for h in STEPS_FROM_CENTRE))
@@ -231,45 +231,41 @@ def mean_curve_statistics(cube, grid, widths):
 
 def drifting_curves(grid, axis, curves, slope):
     """Each width's mean loss curve (``curves``: widths x lrs) shifted along log lr, a natural cubic spline of it read
-    at the grid plus a shift (extrapolated past the grid), the shift solved so its `analyze.parabola_fit` vertex lies on
-    the line of ``slope`` per doubling through the widths' mean vertex: the mean of a drift ``slope`` (0: none)."""
+    at the grid plus a shift (extrapolated past the grid), the shift solved so its `verdicts.spline_optimum` lies on
+    the line of ``slope`` per doubling through the widths' mean optimum: the mean of a drift ``slope`` (0: none)."""
     grid = np.asarray(grid, dtype=float)
-    vertices = [analyze.parabola_fit(grid, curve)[0] for curve in curves]
-    targets = np.mean(vertices) + slope * (np.asarray(axis) - np.mean(axis))
+    optima = [verdicts.spline_optimum(grid, curve) for curve in curves]
+    targets = np.mean(optima) + slope * (np.asarray(axis) - np.mean(axis))
     step, shifted = grid[1] - grid[0], []
-    for curve, at, target in zip(curves, vertices, targets):
+    for curve, at, target in zip(curves, optima, targets):
         spline = CubicSpline(grid, curve, bc_type="natural")
-        shift = brentq(lambda d: analyze.parabola_fit(grid, spline(grid + d))[0] - target,
+        shift = brentq(lambda d: verdicts.spline_optimum(grid, spline(grid + d)) - target,
                        at - target - step, at - target + step, xtol=1e-12)
         shifted.append(spline(grid + shift))
     return np.array(shifted)
 
 
 def gate_rates(mean, sigma, grid, axis, n, reps, seed=0):
-    """{"fixed", "falls", "edge", "not convex"}: over ``reps`` draws of ``n`` + 1 seeds' loss vectors N(``mean``, ``sigma``)
-    (``mean`` widths x lrs, flattened for ``sigma``), the rates at which gate 2.1 declares the optimum fixed within
-    ±TAU (`verdicts.drift_tost`) and falling (`verdicts.drift_falls`), and fails on a seed-1 minimum at the grid edge
-    or a seed-mean curve not convex at an anchor. Seed 1 on the full grid picks each width's anchor (its best ± 1) and
-    vertex offset (`analyze.parabola_fit`); seeds 2..n + 1 at the anchor (`verdicts.anchor_vertices`). Seeds nested
-    across ``n`` (common random numbers)."""
+    """{"fixed", "falls", "edge", "not interior"}: over ``reps`` draws of ``n`` + 1 seeds' loss vectors N(``mean``,
+    ``sigma``) (``mean`` widths x lrs, flattened for ``sigma``), the rates at which gate 2.1 (`verdicts.optimum_drift` on
+    seeds 2..n + 1, the whole grid) declares the optimum fixed within ±TAU and falling, and fails on a seed-1 minimum at
+    the grid edge or a seed-mean spline without an interior minimum. Seeds nested across ``n`` (common random numbers)."""
     widths, lrs = np.shape(mean)
     u, s, _ = np.linalg.svd(np.asarray(sigma, dtype=float))
     noise = np.random.default_rng(seed).standard_normal((n + 1, reps, len(s))) @ (u * np.sqrt(s)).T
     draws = (np.ravel(mean) + noise).reshape(n + 1, reps, widths, lrs)
-    hits = dict.fromkeys(("fixed", "falls", "edge", "not convex"), 0)
+    hits = dict.fromkeys(("fixed", "falls", "edge", "not interior"), 0)
     for first, rest in zip(draws[0], draws[1:].transpose(1, 0, 2, 3)):
-        best = [analyze.interior_minimum(curve) for curve in first]
-        if None in best:
+        if any(analyze.interior_minimum(curve) is None for curve in first):
             hits["edge"] += 1
             continue
-        vertices, flat = verdicts.anchor_vertices([rest[:, k, i - 1 : i + 2] for k, i in enumerate(best)],
-                                                  [grid[i] for i in best])
-        if flat:
-            hits["not convex"] += 1
+        try:
+            found = verdicts.optimum_drift([(grid, rest[:, k]) for k in range(widths)], axis, TAU)
+        except ValueError:
+            hits["not interior"] += 1
             continue
-        offsets = [analyze.parabola_fit(grid, curve)[1] for curve in first]
-        hits["fixed"] += verdicts.drift_tost(axis, vertices, offsets, TAU)["fixed"]
-        hits["falls"] += verdicts.drift_falls(axis, vertices, offsets)
+        hits["fixed"] += found["fixed"]
+        hits["falls"] += found["falls"]
     return {name: count / reps for name, count in hits.items()}
 
 
@@ -297,19 +293,11 @@ def gate_counted(cube, grid, widths, reps, seed=0, slope=0.0, test="fixed"):
                                   f"{slope:+g} by {COUNT_CAP} seeds", cube, grid, widths, reps, seed, slope, test)
 
 
-def anchor_variance(cube, grid, widths):
-    """The per-seed variance of gate 2.1's slope with each width's anchor and weights at its seed-mean curve's best ± 1
-    and offset (in place of seed 1's): the ``v`` of its information."""
-    means = cube.mean(axis=2)
-    best = [analyze.interior_minimum(curve) for curve in means]
-    if None in best:
-        raise ValueError("a seed-mean curve has its minimum on the grid edge or next to a diverged run")
-    vertices, flat = verdicts.anchor_vertices([cube[k, i - 1 : i + 2].T for k, i in enumerate(best)],
-                                              [grid[i] for i in best])
-    if flat:
-        raise ValueError("a seed-mean curve is flat at its minimum")
-    offsets = [analyze.parabola_fit(grid, curve)[1] for curve in means]
-    return verdicts.drift_interval([math.log2(w) for w in widths], vertices, offsets)["spread"] ** 2
+def gate_variance(cube, grid, widths):
+    """The per-seed variance of gate 2.1's score at its slope (`verdicts.optimum_drift` on every seed): the ``v`` of
+    its information."""
+    found = verdicts.optimum_drift([(grid, cube[k].T) for k in range(len(widths))], [math.log2(w) for w in widths], TAU)
+    return found["spread"] ** 2
 
 
 def gate_calibration(cube, grid, widths, count, reps, pipeline_reps, seed=0):
@@ -427,8 +415,8 @@ def difference_counts(cube, grid, widths):
 
 def curve_counts(cube, grid, widths, per_seed, gate):
     """{"gate", "per-seed"}: ``gate`` (`gate_counted`) and the per-seed TOST's count, each with its ``v``, the
-    per-seed variance of the drift statistic (gate: `anchor_variance`, with why there is none in ``reason``)."""
-    v = coupled_widths.valued(anchor_variance, "", cube, grid, widths)
+    per-seed variance of the drift statistic (gate: `gate_variance`, with why there is none in ``reason``)."""
+    v = coupled_widths.valued(gate_variance, "", cube, grid, widths)
     reason = "; ".join(r for r in (gate["reason"], v["reason"] and f"no v: {v['reason']}") if r) or None
     return {"gate": {**gate, "reason": reason, "v": v["value"]},
             "per-seed": {**per_seed["count"], "v": per_seed["slope_variance"]} if "count" in per_seed
@@ -589,15 +577,15 @@ def render_gate_calibration(calibration):
             notes.append(f"- {design}: {found['gate']['reason']}")
             continue
         rows += [[design, f"{r['slope']:+g}", r["n"], *(f"{r[k][0]:.3f} +- {r[k][1]:.3f}" for k in
-                                                       ("fixed", "falls", "edge", "not convex"))] for r in gate["rates"]]
+                                                       ("fixed", "falls", "edge", "not interior"))] for r in gate["rates"]]
         counts += [[design, name, coupled_widths.count_text(c) if c["n"] else c["reason"]]
                    for name, c in gate["mutants"].items()]
     return "\n".join([
         f"Gate 2.1 through its pipeline ({GATE_ASSUMES}), {coupled_widths.CONDITIONAL}: rates of declaring the optimum "
         "fixed (null edges +-tau: at most the level) and falling (null edge 0: at most the level), and of failing on a "
-        "seed-1 edge minimum or a seed-mean curve not convex at an anchor, at n compared seeds (the registered 2, 3 and the "
-        "gate's count).", "",
-        coupled_widths.table(["design", "drift", "n", "fixed", "falls", "edge", "not convex"], rows), "",
+        "seed-1 edge minimum or a seed-mean spline without an interior minimum, at n compared seeds (the registered 2, 3 "
+        "and the gate's count).", "",
+        coupled_widths.table(["design", "drift", "n", "fixed", "falls", "edge", "not interior"], rows), "",
         f"Mutant counts (power {verdicts.POWER}; {coupled_widths.ESTIMATE}):", "",
         coupled_widths.table(["design", "mutant", "compared seeds"], counts), *notes])
 
