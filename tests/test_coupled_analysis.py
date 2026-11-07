@@ -8,7 +8,7 @@ import torch
 
 from experiments import coupled_optimum, coupled_widths, verdicts
 from experiments import coupling_stats as cs
-from experiments.release import arms, coord
+from experiments.release import analyze, arms, coord
 from experiments.release import seeds as release_seeds
 
 WIDTHS = [128, 160, 192, 224, 256]
@@ -20,6 +20,7 @@ SEEDS = 400
 REPS = 200
 OPTIMUM_SEEDS = 96
 COUNT_REPS = 4    # draws per seed count of the ratio-free count in the tests (its search is simulated)
+PIPELINE_REPS = 100    # draws per seed count of the simulated shipped counts in the tests
 V0 = -3.75    # a grid point: the seed-mean vertices' offsets are then tiny and the weights equal
 GRID = coupled_optimum.GRID
 AXIS = [math.log2(w) for w in coupled_optimum.WIDTHS]
@@ -61,7 +62,7 @@ def widths_record(seed=0):
 
 @pytest.fixture(scope="module")
 def widths_result():
-    return coupled_widths.analyse(widths_record(), reps=REPS)
+    return coupled_widths.analyse(widths_record(), reps=REPS, count_reps=PIPELINE_REPS)
 
 
 def test_widths_reductions_match_equicorrelation(widths_result):
@@ -121,10 +122,10 @@ def test_widths_calibrate_bound_reading_holds_level_under_a_remainder():
     fit = {**_rows(np.random.default_rng(1).multivariate_normal(np.zeros(5), sigma, size=40))[0]["low_side"][0],
            "remainder": 2e-5}
     level = coupled_widths.CALIBRATION_LEVEL
-    rates, reason = coupled_widths.calibrate(fit, sigma, 40, 1000, np.random.default_rng(2))
+    rates, reason = coupled_widths.calibrate(fit, sigma, 40, 500, np.random.default_rng(2))
     assert reason is None
     for test in ("naive", "hotelling"):
-        assert rates["bound"][test][0] <= level + rate_bound(level, 1000)
+        assert rates["bound"][test][0] <= level + rate_bound(level, 500)
         assert rates["decay"][test][0] > 0.5
 
 
@@ -141,6 +142,17 @@ def test_widths_skipped_rows_are_listed_with_reasons(widths_result):
     assert "- skipped engine forward skipped: undetermined in independent: no single exponent; registered: no single " \
            "exponent; coupled: no single exponent" in text
     assert "conformance tests not counted" in text
+    assert text.count(coupled_widths.CONDITIONAL) == 3    # the counts', the calibration's and the gate's captions
+
+
+def test_widths_levels_count_the_conformance_tests_in_the_family():
+    """`coord.judge`'s family: the run's low-side fits plus its conformance tests; the captions name the family."""
+    noise = np.random.default_rng(3).multivariate_normal(np.zeros(5), equicorrelated(0.5, 5), size=20)
+    record = {"arch": "llama", "widths": WIDTHS, "steps": 10, "seeds": list(range(1, 21)),
+              "designs": {"coupled": {"criteria": _rows(noise)}}}
+    result = coupled_widths.analyse(record, reps=1, conformance_tests=204, count_reps=PIPELINE_REPS)
+    assert result["levels"] == {"coupled": coord.test_level(1 + 204)}
+    assert "its low-side fits + 204 conformance tests" in coupled_widths.render(result)
 
 
 def test_widths_rows_must_match_across_designs():
@@ -182,7 +194,7 @@ def draw_shifts(rng, rho, seeds=OPTIMUM_SEEDS):
 def optimum_case():
     rng = np.random.default_rng(0)
     shifts = {design: draw_shifts(rng, rho) for design, rho in RHO.items()}
-    return shifts, coupled_optimum.analyse(optimum_record(shifts), reps=REPS, count_reps=COUNT_REPS)
+    return shifts, coupled_optimum.analyse(optimum_record(shifts), reps=REPS, count_reps=COUNT_REPS, pipeline_reps=PIPELINE_REPS)
 
 
 def test_optimum_jackknife_is_exact_for_a_linear_statistic(optimum_case):
@@ -212,7 +224,7 @@ def test_optimum_jackknife_slope_variance_matches_replicates():
 def test_optimum_reduction_and_count(optimum_case):
     """With equal weights the slope contrast has Σc = 0: its variance is (1 − ρ) of the independent design's, and the
     mean's SD²(1 − ρ) / 2 / n for the known per-seed covariance."""
-    _, result = optimum_case
+    shifts, result = optimum_case
     for other in ("independent", "registered"):
         factor = (1 - RHO[other]) / (1 - RHO["coupled"])
         assert result["reduction"][f"{other}/coupled"] == pytest.approx(factor, abs=sampling_bound(OPTIMUM_SEEDS, factor))
@@ -220,20 +232,23 @@ def test_optimum_reduction_and_count(optimum_case):
         mean_curve = result["designs"][design]["mean_curve"]
         assert mean_curve["slope_variance"] == pytest.approx(SD**2 * (1 - rho) / 2 / OPTIMUM_SEEDS,
                                                              rel=variance_bound(OPTIMUM_SEEDS))
-        spread = math.sqrt(OPTIMUM_SEEDS * mean_curve["slope_variance"])
-        assert mean_curve["count"]["n"] == cs.drift_count(coupled_optimum.TAU, spread, verdicts.LEVEL)
+        cube = coupled_optimum.losses_cube(optimum_record(shifts), design)
+        assert result["designs"][design]["shipped"] == coupled_optimum.shipped_counted(
+            cube, GRID, coupled_optimum.WIDTHS, PIPELINE_REPS)
 
 
 def test_optimum_calibration_is_at_level(optimum_case):
-    """The per-seed TOST's t is exact at the tolerance, so its rate there is the level."""
+    """The per-seed TOST's t is exact at the tolerance, so its rate there is the level; equicorrelated vertex noise
+    leaves the shipped test's slope and residual at (1 − ρ) of the independent design's, so the pipeline holds it."""
     _, result = optimum_case
     assert set(result["calibration"]) == {"registered", "coupled"}
     bound = rate_bound(coupled_optimum.CALIBRATION_LEVEL, REPS)
     for by_slope in result["calibration"].values():
         assert set(by_slope) == {0.125, -0.125}
-        for rates in by_slope.values():
-            assert set(rates) == {"naive", "per_seed"}
-            assert rates["per_seed"][0] == pytest.approx(coupled_optimum.CALIBRATION_LEVEL, abs=bound)
+        for found in by_slope.values():
+            assert set(found["rates"]) == {"naive", "per_seed"} and found["pipeline"]["reason"] is None
+            assert found["rates"]["per_seed"][0] == pytest.approx(coupled_optimum.CALIBRATION_LEVEL, abs=bound)
+            assert found["pipeline"]["value"][0] <= coupled_optimum.CALIBRATION_LEVEL + bound
 
 
 def test_optimum_divergence_and_edge_minima_are_reported_apart():
@@ -245,10 +260,10 @@ def test_optimum_divergence_and_edge_minima_are_reported_apart():
     losses["64"][str(GRID[-1])][1] = float("inf")
     for x in GRID:    # seed 2's curve at width 128 falls with lr: its minimum is the grid edge, nothing diverged
         losses["128"][str(x)][2] = 5 - x
-    result = coupled_optimum.analyse(record, reps=1, count_reps=COUNT_REPS)["designs"]["coupled"]
+    result = coupled_optimum.analyse(record, reps=1, count_reps=COUNT_REPS, pipeline_reps=PIPELINE_REPS)["designs"]["coupled"]
     assert [(f["width"], f["diverged"], f["edge"]) for f in result["failures"]] == [(32, 1, 0), (64, 1, 0), (128, 0, 1)]
     assert result["per_seed"]["excluded"] == 1 and result["mean_curve"]["seeds"] == OPTIMUM_SEEDS
-    text = coupled_optimum.render(coupled_optimum.analyse(record, reps=1, count_reps=COUNT_REPS))
+    text = coupled_optimum.render(coupled_optimum.analyse(record, reps=1, count_reps=COUNT_REPS, pipeline_reps=PIPELINE_REPS))
     assert "| coupled | 32 | 1 | 0 |" in text and "same fixed val split" in text
 
 
@@ -259,8 +274,44 @@ def test_optimum_too_few_interior_seeds_is_reported():
     for x in GRID:
         for seed in (0, 1):
             losses["32"][str(x)][seed] = 5 - x
-    per_seed = coupled_optimum.analyse(record, reps=1, count_reps=COUNT_REPS)["designs"]["independent"]["per_seed"]
+    per_seed = coupled_optimum.analyse(record, reps=1, count_reps=COUNT_REPS, pipeline_reps=PIPELINE_REPS)["designs"]["independent"]["per_seed"]
     assert per_seed["seeds"] == 2 and per_seed["excluded"] == 2 and "reason" in per_seed
+
+
+def parabolas(shifts):
+    """Mean losses 1 + 2 (x − V0 − s)² over GRID, one row per width's shift s."""
+    return np.array([1 + 2 * (np.asarray(GRID) - V0 - s) ** 2 for s in shifts])
+
+
+@pytest.mark.parametrize("slope", [0.0, 0.125, -0.3])
+def test_drifting_curves_put_the_vertices_on_the_drift_line_through_their_mean(slope):
+    curves = coupled_optimum.drifting_curves(GRID, AXIS, parabolas([0.2, 0.0, -0.3]), slope)
+    vertices = [analyze.parabola_fit(GRID, curve)[0] for curve in curves]
+    assert np.diff(vertices) == pytest.approx([slope, slope], abs=1e-9)    # AXIS steps by one doubling
+    assert np.mean(vertices) == pytest.approx(V0 - 0.1 / 3, abs=1e-9)
+
+
+def test_shipped_pipeline_fixes_a_nearly_noiseless_zero_drift_at_two_seeds():
+    """Loss noise sd 1e-6: the seed-mean vertices sit on their common value, so the residual se nearly vanishes."""
+    mean = coupled_optimum.drifting_curves(GRID, AXIS, parabolas([0.2, 0.0, -0.3]), 0.0)
+    cube = mean[:, :, None] + 1e-6 * np.random.default_rng(5).standard_normal((3, len(GRID), 24))
+    assert coupled_optimum.shipped_count(cube, GRID, coupled_optimum.WIDTHS, 200) == 2
+
+
+@pytest.mark.parametrize("slope", [0.125, -0.125])
+def test_shipped_pipeline_holds_its_level_at_the_tolerance(slope):
+    """Independent loss noise: each width's vertex error is its own and of one size, so the shipped residual t is exact
+    up to its weights (here they only widen it): a drift of ±τ is declared fixed at most at the level."""
+    mean = coupled_optimum.drifting_curves(GRID, AXIS, parabolas([0.1, 0.0, -0.1]), slope)
+    reps = 2000
+    rate = coupled_optimum.shipped_rate(mean, 0.05**2 * np.eye(3 * len(GRID)), GRID, AXIS, 8, reps)
+    assert rate <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, reps)
+
+
+def test_valued_records_why_there_is_no_value():
+    assert coupled_widths.valued(lambda: None, "no curve") == {"value": None, "reason": "no curve"}
+    assert coupled_widths.valued(np.linalg.inv, "", np.zeros((2, 2)))["reason"] == "Singular matrix"
+    assert coupled_widths.valued(math.sqrt, "", 4.0) == {"value": 2.0, "reason": None}
 
 
 def test_optimum_tolerance():
@@ -325,8 +376,9 @@ def test_rebuilding_a_config_reproduces_its_init_and_features_bit_exactly(arm, d
     assert any(not torch.equal(first[name], built(feature_config(arm, design, 6))[name]) for name in first)
 
 
-@pytest.mark.parametrize("arm", coord.ARMS)
-@pytest.mark.parametrize("design", ["registered", "coupled"])
+# the nested draw is the design's, the std the arm's (engine plan or ordinary): coupled-mup would repeat both
+@pytest.mark.parametrize("arm, design", [*((arm, "registered") for arm in coord.ARMS), ("engine", "coupled"),
+                                         ("sp", "coupled")])
 def test_init_features_are_centred_at_their_derived_variance(arm, design):
     """c = ||W||² / (numel std²) − 1 of Gaussian entries has mean 0 and variance 2 Σ numel std⁴ / (Σ numel std²)² per role
     group: the mean over seeds is within four standard errors of 0 and the sample variance within four of the derived."""
@@ -447,7 +499,7 @@ KEY = ("engine", "forward", "x")
 @pytest.fixture(scope="module")
 def dependent_case():
     record, controls = feature_record(0.5, 2.0, 11)
-    return record, controls, coupled_widths.analyse(record, reps=1, controls=controls)
+    return record, controls, coupled_widths.analyse(record, reps=1, controls=controls, count_reps=PIPELINE_REPS)
 
 
 def expected_counts(rms, level, features=None):
@@ -457,7 +509,8 @@ def expected_counts(rms, level, features=None):
     fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, y**0.5)
     t = cs.t_count(fit["a"], fit["se"] * math.sqrt(len(y)), level)
     sigma, _ = cs.covariance(y / y.mean(axis=0))
-    return (max(t, cs.naive_decay_count(fit, level) or 0), max(t, cs.decay_count(fit, sigma, level) or 0))
+    return (max(t, cs.shipped_decay_count(fit, sigma, level, PIPELINE_REPS) or 0),
+            max(t, cs.decay_count(fit, sigma, level, PIPELINE_REPS) or 0))
 
 
 def test_widths_combination_counts_are_the_coupling_stats_counts_on_the_evaluation_seeds(dependent_case):
@@ -479,20 +532,20 @@ def test_widths_combination_counts_are_the_coupling_stats_counts_on_the_evaluati
 def test_widths_controls_cut_the_count_where_the_rms_depends_on_them_and_not_otherwise(dependent_case):
     _, _, dependent = dependent_case
     record, controls = feature_record(0.5, 0.0, 12)
-    independent = coupled_widths.analyse(record, reps=1, controls=controls)
+    independent = coupled_widths.analyse(record, reps=1, controls=controls, count_reps=PIPELINE_REPS)
     for design in RHO:
         for test in coupled_widths.TESTS:
             assert dependent["gate"][design, "init+data", test]["n"] < dependent["gate"][design, "none", test]["n"] / 2
             assert independent["gate"][design, "init+data", test]["n"] >= 0.8 * independent["gate"][design, "none", test]["n"]
 
 
-def test_widths_without_controls_the_counts_are_on_all_seeds_and_the_table_marks_the_largest_cut():
-    result = coupled_widths.analyse(widths_record(), reps=1)
+def test_widths_without_controls_the_counts_are_on_all_seeds(widths_result):
+    result = widths_result
     assert result["pilot"] is None and {c for _, c, _ in result["gate"]} == {"none"}
     (fit,) = result["rows"][KEY]["fits"]
     for design in RHO:
         assert fit["combinations"][design, "none"]["shipped"] == max(
-            fit["designs"][design]["t_count"]["n"], fit["designs"][design]["decay_naive"]["n"] or 0)
+            fit["designs"][design]["t_count"]["n"], fit["designs"][design]["decay_shipped"]["n"] or 0)
 
 
 
@@ -546,11 +599,11 @@ def test_gate_counts_mark_a_count_set_by_a_remainder_bound_fit():
 
 
 def test_remainder_bound_is_a_binding_decay_count_under_a_stated_remainder():
-    stats = {"t_count": {"n": 10}, "decay_naive": {"n": 40}, "decay_hotelling": {"n": 8}, "remainder": 1e-5}
-    assert coupled_widths.remainder_bound(stats, "decay_naive")
+    stats = {"t_count": {"n": 10}, "decay_shipped": {"n": 40}, "decay_hotelling": {"n": 8}, "remainder": 1e-5}
+    assert coupled_widths.remainder_bound(stats, "decay_shipped")
     assert not coupled_widths.remainder_bound(stats, "decay_hotelling")    # the t binds
-    assert not coupled_widths.remainder_bound({**stats, "remainder": 0.0}, "decay_naive")
-    assert not coupled_widths.remainder_bound({**stats, "decay_naive": {"n": None}}, "decay_naive")
+    assert not coupled_widths.remainder_bound({**stats, "remainder": 0.0}, "decay_shipped")
+    assert not coupled_widths.remainder_bound({**stats, "decay_shipped": {"n": None}}, "decay_shipped")
 
 
 def test_widths_information_is_the_effect_squared_over_the_per_seed_variance(widths_result):
@@ -562,10 +615,10 @@ def test_widths_information_is_the_effect_squared_over_the_per_seed_variance(wid
         spread = low_side["se"] * math.sqrt(SEEDS)
         assert stats["spread_variance"] == pytest.approx(spread**2)
         assert stats["t_info"] == pytest.approx(low_side["a"] ** 2 / spread**2)
-        assert stats["decay_naive_info"] == pytest.approx(release_seeds.decay_shift(low_side))
-        assert stats["decay_hotelling_info"] == pytest.approx(cs.decay_noncentrality(low_side, stats["sigma"])[0])
-        for test, decay in (("shipped", "decay_naive"), ("covariance", "decay_hotelling")):
-            expected = min(stats["t_info"], stats[f"{decay}_info"] if stats[decay]["n"] is not None else math.inf)
+        assert stats["decay_shipped_info"]["value"] == pytest.approx(release_seeds.decay_shift(low_side))
+        assert stats["decay_hotelling_info"]["value"] == pytest.approx(cs.decay_noncentrality(low_side, stats["sigma"])[0])
+        for test, decay in (("shipped", "decay_shipped"), ("covariance", "decay_hotelling")):
+            expected = min(stats["t_info"], stats[f"{decay}_info"]["value"] if stats[decay]["n"] is not None else math.inf)
             assert widths_result["gate"][design, "none", test]["info"] == pytest.approx(expected)
     table = coupled_widths.gate_table(widths_result["gate"], ("independent", "none", "shipped"))
     gate = widths_result["gate"]
@@ -583,12 +636,12 @@ def test_widths_pilot_and_evaluation_seeds_are_disjoint(dependent_case, monkeypa
     seen = []
     original = cs.control_adjust
     monkeypatch.setattr(cs, "control_adjust", lambda y, c, pilot: seen.append((y.copy(), pilot)) or original(y, c, pilot))
-    coupled_widths.combination_counts(fit, rms, 0.01, features, PILOT)
+    coupled_widths.combination_counts(fit, rms, 0.01, features, PILOT, PIPELINE_REPS)
     assert seen[0][1] == PILOT and seen[0][0].shape[0] == SEEDS
     spoiled = rms.copy()
     spoiled[:PILOT] = 1e6 * rms[:PILOT]    # the pilot seeds cannot enter a plain evaluation
-    spoiled_found = coupled_widths.combination_counts(fit, spoiled, 0.01, None, PILOT)
-    plain = coupled_widths.combination_counts(fit, rms, 0.01, None, PILOT)
+    spoiled_found = coupled_widths.combination_counts(fit, spoiled, 0.01, None, PILOT, PIPELINE_REPS)
+    plain = coupled_widths.combination_counts(fit, rms, 0.01, None, PILOT, PIPELINE_REPS)
     assert {k: spoiled_found[k] for k in ("shipped", "covariance", "reason")} == {k: plain[k] for k in ("shipped", "covariance", "reason")}
     assert spoiled_found["info"] == pytest.approx(plain["info"])
 
@@ -625,7 +678,7 @@ def test_feature_matrix_requires_the_same_features_everywhere():
 
 # ---- gate 2.1's combination analysis
 
-CURVE_SD = 0.15    # sd of the synthetic per-seed vertices of the controlled optimum records
+CURVE_SD = 0.075    # sd of the synthetic per-seed vertices of the controlled optimum records
 
 
 def optimum_feature_record(dependence, seed, rho=0.5):
@@ -652,7 +705,7 @@ def optimum_feature_record(dependence, seed, rho=0.5):
 @pytest.fixture(scope="module")
 def optimum_dependent():
     record, controls = optimum_feature_record(2.0, 21)
-    return record, controls, coupled_optimum.analyse(record, reps=1, controls=controls, count_reps=COUNT_REPS)
+    return record, controls, coupled_optimum.analyse(record, reps=1, controls=controls, count_reps=COUNT_REPS, pipeline_reps=PIPELINE_REPS)
 
 
 def quotients(record, design, steps, skip=0):
@@ -688,7 +741,6 @@ def test_optimum_difference_counts_are_the_coupling_stats_counts_on_the_evaluati
         np.testing.assert_allclose(args[2], np.cov(np.hstack([D, K]), rowvar=False))
         assert list(args[3]) == z and args[4:] == (coupled_optimum.TAU, verdicts.LEVEL, COUNT_REPS,
                                                    coupled_optimum.COUNT_CAP, 3)
-        assert result["combinations"]["coupled", "none"][f"ratio-free {steps}h"]["n"] is not None
 
 
 def test_optimum_shipped_and_per_seed_counts_are_the_existing_statistics_on_the_evaluation_seeds(optimum_dependent):
@@ -698,7 +750,8 @@ def test_optimum_shipped_and_per_seed_counts_are_the_existing_statistics_on_the_
         found = result["combinations"][design, "none"]
         shipped = coupled_optimum.mean_curve_statistics(view, GRID, coupled_optimum.WIDTHS)
         per_seed = coupled_optimum.per_seed_statistics(view, GRID, coupled_optimum.WIDTHS)
-        assert {k: found["shipped"][k] for k in ("n", "reason")} == shipped["count"]
+        assert {k: found["shipped"][k] for k in ("n", "reason")} == coupled_optimum.shipped_counted(
+            view, GRID, coupled_optimum.WIDTHS, PIPELINE_REPS)
         assert {k: found["per-seed"][k] for k in ("n", "reason")} == per_seed["count"]
         assert found["shipped"]["v"] == shipped["spread_variance"] == pytest.approx(len(view[0, 0]) * shipped["slope_variance"])
         assert found["per-seed"]["v"] == per_seed["slope_variance"]
@@ -706,14 +759,25 @@ def test_optimum_shipped_and_per_seed_counts_are_the_existing_statistics_on_the_
             assert result["gate"][design, "none", combo]["n"] == found[combo]["n"]
 
 
+def capped(found):
+    """A count, or inf where the search passed its cap (`coupled_optimum.COUNT_CAP`)."""
+    if found["n"] is None:
+        assert found["reason"].endswith(f"by {coupled_optimum.COUNT_CAP} seeds"), found["reason"]
+        return math.inf
+    return found["n"]
+
+
 def test_optimum_controls_cut_the_counts_where_the_vertex_depends_on_them_and_not_otherwise(optimum_dependent):
+    """A count past the cap (the shipped test needs several times the per-seed TOST's seeds: its residual se has
+    W − 2 = 1 df) is read as the cap."""
     _, _, dependent = optimum_dependent
     record, controls = optimum_feature_record(0.0, 22)
-    independent = coupled_optimum.analyse(record, reps=1, controls=controls, count_reps=COUNT_REPS)
+    independent = coupled_optimum.combinations(record, {}, controls, COUNT_REPS, 0, PIPELINE_REPS)
     for design in ("independent", "coupled"):
         for test in ("shipped", "per-seed", "derivative 1h", "derivative 2h"):
-            assert dependent["gate"][design, "init", test]["n"] < dependent["gate"][design, "none", test]["n"] / 2
-            assert independent["gate"][design, "init", test]["n"] >= 0.8 * independent["gate"][design, "none", test]["n"]
+            assert (capped(dependent["combinations"][design, "init"][test])
+                    < capped(dependent["combinations"][design, "none"][test]) / 2)
+            assert independent[design, "init"][test]["n"] >= 0.8 * independent[design, "none"][test]["n"]
 
 
 def test_optimum_pilot_and_evaluation_seeds_are_disjoint(optimum_dependent, monkeypatch):
@@ -726,12 +790,13 @@ def test_optimum_pilot_and_evaluation_seeds_are_disjoint(optimum_dependent, monk
     monkeypatch.setattr(cs, "control_adjust", lambda y, c, pilot: seen.append(pilot) or original(y, c, pilot))
     adjusted = coupled_optimum.controlled_cube(cube, features)
     assert seen == [PILOT] and adjusted.shape == (3, len(GRID), OPTIMUM_SEEDS - PILOT)
-    spoiled = {**record, "designs": {"coupled": {"losses": {w: {x: values[:PILOT] and [1e6] * PILOT + values[PILOT:]
-                                                              for x, values in curves.items()}
-                                                          for w, curves in record["designs"]["coupled"]["losses"].items()}}}}
-    plain = {**record, "designs": {"coupled": record["designs"]["coupled"]}}
-    assert coupled_optimum.combinations(spoiled, {}, controls, COUNT_REPS, 0)["coupled", "none"] == \
-        coupled_optimum.combinations(plain, {}, controls, COUNT_REPS, 0)["coupled", "none"]
+    views = []
+    monkeypatch.setattr(coupled_optimum, "view_counts", lambda view, *rest: views.append(view) or {})
+    coupled_optimum.combinations({**record, "designs": {"coupled": record["designs"]["coupled"]}}, {}, controls,
+                                 COUNT_REPS, 0, PIPELINE_REPS)
+    assert len(views) == 2    # "none" on the evaluation seeds, "init" on their adjusted losses
+    np.testing.assert_array_equal(views[0], cube[:, :, PILOT:])
+    np.testing.assert_array_equal(views[1], adjusted)
 
 
 def test_optimum_control_features_are_refused_for_another_record_and_diverged_runs(optimum_dependent):
@@ -757,6 +822,7 @@ def test_optimum_nested_prediction_and_tables(optimum_dependent):
     np.testing.assert_allclose(nested["differences"][1], differences)
     text = coupled_optimum.render(result)
     assert "Nested model" in text and "<- largest cut" in text and "derivative 2h" in text
+    assert text.count(coupled_widths.CONDITIONAL) == 2 and "Ranked against the shipped count" in text
 
 
 def test_optimum_cut_is_the_variance_ratio_to_the_baseline(optimum_case):

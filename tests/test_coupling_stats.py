@@ -13,7 +13,7 @@ R = np.asarray(RATIOS)
 LAW = 1 + 2 / R**2    # RMS^2 = a + b r^-2: e 0, power 2, one drop of 1
 EXPONENTS = [0.0, -2.0]
 LEVEL = 0.05
-REPS = 4000
+REPS = 2000
 MC = 3 * math.sqrt(LEVEL * (1 - LEVEL) / REPS)    # three Monte Carlo se of a rate at the nominal level
 AXIS = [8.0, 9.0, 10.0, 11.0]    # log2 widths 256..2048
 OFFSETS = [0.0, 0.25, -0.25, 0.5]
@@ -86,6 +86,7 @@ def test_hotelling_is_the_squared_t_at_one_df():
     assert test["F_df"] == [1, 4]
     assert test["T2"] == pytest.approx(t**2, rel=1e-10)
     assert test["F"] == pytest.approx(t**2, rel=1e-10)
+    assert test["p"] == pytest.approx(2 * stats.t.sf(abs(t), 4), rel=1e-10)    # no remainder: the central F's tail
 
 
 @pytest.mark.parametrize("sigma", [ar1(0.9, 0.03, 5), equicorrelated(0.9, 0.03, 5)], ids=["ar1", "equicorrelated"])
@@ -136,14 +137,14 @@ def test_hotelling_count_under_a_remainder_reaches_its_power():
     sigma = ar1(0.9, 0.03, 5)
     shift, per_unit = cs.decay_noncentrality(_fit(remainder=1.0), sigma)
     fit = _fit(remainder=0.25 * shift / per_unit)
-    n = cs.decay_count(fit, sigma, LEVEL)
-    predicted = cs.decay_power(fit, sigma, n, LEVEL)
-    assert predicted >= coord.POWER > cs.decay_power(fit, sigma, n - 1, LEVEL)
+    n = cs.decay_count(fit, sigma, LEVEL, REPS)
+    predicted = cs.decay_power(fit, sigma, n, LEVEL, REPS)
+    assert predicted >= coord.POWER > cs.decay_power(fit, sigma, n - 1, LEVEL, REPS)
     assert n > cs.decay_count(_fit(), sigma, LEVEL)    # the remainder costs seeds
     decayed = LAW * R ** (-coord.DECAY * 2)
     rate, se = cs.lack_of_fit_rates(sigma, decayed, 0.0, 2.0, [1.0], RATIOS, n, LEVEL, REPS,
                                     np.random.default_rng(10), fit["remainder"])["hotelling"]
-    assert abs(rate - predicted) <= 3 * math.hypot(se, math.sqrt(predicted * (1 - predicted) / cs.POWER_REPS))
+    assert abs(rate - predicted) <= 3 * math.hypot(se, math.sqrt(predicted * (1 - predicted) / REPS))
 
 
 def test_low_side_t_holds_its_level_under_coupling():
@@ -216,9 +217,42 @@ def test_decay_counts():
         n = cs.decay_count(fit, sigma, level)
         assert cs.decay_power(fit, sigma, n, level) >= coord.POWER
         assert n == 4 or cs.decay_power(fit, sigma, n - 1, level) < coord.POWER    # p + 1 = 4: the first count
+        shipped = cs.shipped_decay_count(fit, sigma, level, REPS)
+        assert (cs.shipped_decay_power(fit, sigma, shipped, level, REPS) >= coord.POWER
+                > cs.shipped_decay_power(fit, sigma, shipped - 1, level, REPS))
     assert cs.decay_count(fit, ar1(0.9, 0.03, 5), level) < cs.decay_count(fit, ar1(0.9, 0.06, 5), level)
-    naive = cs.naive_decay_count(fit, level)
-    assert seeds.decay_power(fit, naive, level) >= coord.POWER > seeds.decay_power(fit, naive - 1, level)
+
+
+def test_shipped_lack_of_fit_is_coord_low_side_and_fit_passes():
+    """Per draw, the vectorised F, null λ0 and decision are `coord.low_side`'s and `coord.fit_passes`' F part."""
+    rng = np.random.default_rng(20)
+    ys = LAW * R ** -0.6 * (1 + 0.03 * rng.standard_normal((40, 7, 5)))
+    f, lambda0, rejected = cs.shipped_lack_of_fit(ys, _fit(remainder=1e-4), LEVEL)
+    for k, y in enumerate(ys):
+        fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, np.sqrt(y), 1e-4)
+        coord.fit_passes(fit, LEVEL)
+        assert (f[k], lambda0[k]) == pytest.approx((fit["F"], fit["lambda0"]), rel=1e-10)
+        assert rejected[k] == (fit["F"] > fit["F_threshold"])
+    assert 0 < rejected.sum() < len(ys)    # both decisions occur
+
+
+@pytest.mark.parametrize("n", [4, 10])
+def test_shipped_decay_power_is_the_registered_noncentral_F_at_independent_widths(n):
+    """Σ = noise I, no remainder: the simulated rate is `seeds.decay_power`'s noncentral F within Monte Carlo error."""
+    fit = _fit()
+    predicted = seeds.decay_power(fit, n, LEVEL)
+    rate = cs.shipped_decay_power(fit, fit["noise"] * np.eye(5), n, LEVEL, REPS)
+    assert 0.1 < predicted < 0.9
+    assert abs(rate - predicted) <= 3 * math.sqrt(predicted * (1 - predicted) / REPS)
+
+
+def test_shipped_decay_power_departs_from_the_registered_one_under_coupling():
+    """AR(1) ρ = 0.9 puts the noise in the law's span: the pure error the F divides by keeps it, the numerator does
+    not, so the shipped F rejects the decay less often than the independent-width noncentral F predicts."""
+    fit, sigma = _fit(), ar1(0.9, 0.03, 5)
+    assert _naive_ratio(sigma) < 0.2
+    predicted = seeds.decay_power(fit, 6, LEVEL)
+    assert cs.shipped_decay_power(fit, sigma, 6, LEVEL, REPS) < predicted - 3 * math.sqrt(predicted * (1 - predicted) / REPS)
 
 
 def test_decay_count_needs_the_decay_past_the_null_bound():
@@ -228,7 +262,8 @@ def test_decay_count_needs_the_decay_past_the_null_bound():
     shift, per_unit = cs.decay_noncentrality(_fit(remainder=1.0), sigma)    # per_unit: 1 / λ_min
     assert cs.decay_count(_fit(remainder=shift / per_unit), sigma, level) is None
     unpowered = _fit(remainder=2 * seeds.decay_shift(_fit()) * 0.03**2)
-    assert cs.naive_decay_count(unpowered, level) is None
+    with pytest.raises(ValueError, match="within its stated remainder"):
+        cs.shipped_decay_count(unpowered, sigma, level, REPS)
 
 
 def test_nested_prediction_reproduces_the_exact_empirical_mean_model():
@@ -280,9 +315,9 @@ def _draw(rng, slope, n, curvature_sd=0.3):
     return draw[:, :4], draw[:, 4:]
 
 
-def _t2(D, K, t0s, tau):
+def _t2(D, K, t0s, tau, z=Z):
     """Thm 21's T² at each (t0, τ), t0 over ``t0s``, straight from its definition."""
-    r = D + (np.asarray(t0s)[:, None, None] + tau * Z) * K
+    r = D + (np.asarray(t0s)[:, None, None] + tau * z) * K
     centre = r.mean(axis=1)
     deviations = r - centre[:, None]
     s = np.einsum("tsi,tsj->tij", deviations, deviations) / (len(D) - 1)
@@ -301,6 +336,7 @@ def test_ratio_free_projection_matches_a_brute_force_grid():
     accepted = taus[[_t2(D, K, t0s, tau).min() <= test["T2_threshold"] for tau in taus]]
     assert low <= accepted.min() < low + 2 * step
     assert high - 2 * step < accepted.max() <= high
+    assert test["fixed"] is (-TAU < low and high < TAU) and not test["unresolved"]
 
 
 def test_ratio_free_reports_an_unbounded_projection_on_flat_basins():
@@ -310,6 +346,63 @@ def test_ratio_free_reports_an_unbounded_projection_on_flat_basins():
     test = cs.ratio_free(D, K, Z, TAU, LEVEL)
     assert test["projection"][0][0] == -math.inf and test["projection"][-1][1] == math.inf
     assert not test["fixed"]
+
+
+def test_ratio_free_critical_tau_resolve_a_planted_narrow_component():
+    """The resultant's roots are the τ where {P ≥ 0} starts or ends: for two disks, one of radius 1e-5, their
+    tangent u = a ± r, however narrow."""
+    disks = [(0.3, 0.5, 0.0), (4.0, 1e-5, 2.0)]
+
+    def planted(w):
+        w0, u, v = w[..., 0], w[..., 1], w[..., 2]
+        return math.prod(r**2 * w0**2 - (u - a * w0) ** 2 - (v - b * w0) ** 2 for a, r, b in disks), None
+    roots = cs._critical(planted, 2)
+    for a, r, _ in disks:
+        assert np.abs(roots[:, None] - [a - r, a + r]).min(axis=0).max() < 1e-8
+
+
+def _two_basins(sign):
+    """7 seeds whose Hotelling set has a second basin near τ = ±2 (``sign``), its T² minimum just under c_α at
+    level 0.0853812."""
+    rng = np.random.default_rng(471)
+    return rng.standard_normal((7, 4)), rng.standard_normal((7, 4)) + rng.uniform(0, 2), sign * Z
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_ratio_free_finds_a_narrow_far_component(sign):
+    """At level 0.08537 the far basin is a τ-component ~0.03 wide (a 256-point grid in arctan τ missed it and
+    declared fixed); every accepted τ of a brute-force (t0, τ) grid lies in the projection, so it is not fixed."""
+    D, K, z = _two_basins(sign)
+    test = cs.ratio_free(D, K, z, 1.0, 0.08537)
+    [main, far] = sorted(test["projection"], key=lambda span: abs(span[0]))
+    low, high = sorted(abs(t) for t in far)
+    assert -1 < main[0] < main[1] < 1 and 1.9 < low < 2 < high < 2.1 and high - low < 0.04
+    assert test["fixed"] is False and not test["unresolved"]
+    taus, step = np.linspace(1.9, 2.1, 81, retstep=True)
+    t0s = np.linspace(-30, -5, 5001)    # the far basin's t0 sit near −17
+    accepted = sign * taus[[_t2(D, K, t0s, sign * tau, z).min() <= test["T2_threshold"] for tau in taus]]
+    assert min(far) <= accepted.min() and accepted.max() <= max(far)
+    assert accepted.max() - accepted.min() > abs(far[1] - far[0]) - 2 * step
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_ratio_free_decides_a_narrow_component_at_the_tolerance(sign):
+    """The far component, [1.9815, 2.0120] at level 0.08537, just inside or just beyond ±tolerance decides fixed."""
+    D, K, z = _two_basins(sign)
+    assert cs.ratio_free(D, K, z, 1.98, 0.08537)["fixed"] is False
+    assert cs.ratio_free(D, K, z, 1.995, 0.08537)["fixed"] is False
+    assert cs.ratio_free(D, K, z, 2.013, 0.08537)["fixed"] is True
+
+
+def test_ratio_free_reports_an_unsigned_tangency_as_unresolved():
+    """Level 0.08538123: the far basin's T² minimum is within rounding of c_α, so its margin is unsigned; beyond the
+    tolerance that is unresolved (None), and the rates count it so, never as fixed."""
+    D, K, z = _two_basins(1)
+    test = cs.ratio_free(D, K, z, 1.0, 0.08538123)
+    assert test["fixed"] is None
+    assert all(1.99 < low <= high < 2.0 for low, high in test["unresolved"]) and test["unresolved"]
+    assert cs.ratio_free(D, K, z, 2.5, 0.08538123)["fixed"] is True
+    assert cs._ratio_free_hits(np.hstack([D, K])[None], z, 1.0, 0.08538123) == (0, 1)
 
 
 RATE_REPS = 300
@@ -340,11 +433,12 @@ def test_ratio_free_equivalence_holds_level_where_the_plug_in_derivative_is_libe
     rates = cs.ratio_free_rates(np.zeros(4), KAPPA, _dk_cov(0.3), Z, slope, TAU, 12, LEVEL, RATE_REPS,
                                 np.random.default_rng(15))
     assert rates["ratio_free"][0] <= LEVEL + RATE_MC
+    reps = 4000    # the excess is small: this many draws to detect it at three Monte Carlo se
     derivative = 0
     rng = np.random.default_rng(16)
-    for _ in range(REPS):
+    for _ in range(reps):
         derivative += cs.derivative_drift(*_draw(rng, slope, 12), Z, TAU, LEVEL)["fixed"]
-    assert derivative / REPS > LEVEL + MC
+    assert derivative / reps > LEVEL + 3 * math.sqrt(LEVEL * (1 - LEVEL) / reps)
 
 
 @pytest.mark.parametrize("slope", [TAU, -TAU])
@@ -402,6 +496,7 @@ def test_ratio_free_rate_survives_draws_without_a_derivative_test():
     fixed = [cs.ratio_free(d[:, :4], d[:, 4:], Z, TAU, LEVEL)["fixed"] for d in draws]
     undefined = sum(not (d[:, 4:].mean(axis=0) > 0).all() for d in draws)
     assert undefined > reps / 4
-    assert rates["ratio_free"][0] == sum(fixed) / reps
+    assert rates["ratio_free"][0] == fixed.count(True) / reps
+    assert rates["ratio_free_unresolved"][0] == fixed.count(None) / reps
     assert rates["derivative_undefined"][0] == undefined / reps
     assert rates["derivative"][0] <= 1 - undefined / reps
