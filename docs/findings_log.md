@@ -3,6 +3,39 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-07 — Coupled widths: the shared data stream gives most of the seed-noise cut; nesting gives no gate-level gain
+
+Task 94, CPU, Llama, 32 seeds (`experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py`,
+`nested_init.py`; theory: gpt-6-pro's P28 answer, unverified). Designs: independent (own seed per width and lr),
+registered (seed s everywhere: data and per-width init already shared; the design in force), coupled (registered plus
+nested init, exact marginals). Every level, power and count below is conditional on the measured covariance (Gaussian
+simulation, not held out); counts are on the 20 seeds after a 12-seed control pilot and move by up to ×2 with the seed
+set; simulated counts are estimates (Monte Carlo bands within about ±10 %, five non-monotone near the count;
+`results/*/analysis.md`).
+
+Gate 1a.1 (widths 128–2048, 10 steps; the four low-side rows are mixed, remainder 2.3e-5, 1 lack-of-fit df). Variance
+ratio independent / coupled (registered / coupled) on the delta rows: successive differences 3.2–11.9 (1.7–2.0), lack-
+of-fit numerator 8.1–20.5 (1.5–3.2), log-slope 0.7–2.6 (0.7–1.0); P28 eq. 12's nested prediction is within ×3.5. At
+level 0.05 on the law the shipped F rejects ≈ 0 and a Hotelling F on per-seed residuals 0.044–0.053 (exact given the
+seed-mean weights at remainder 0; a plug-in null at a remainder); against PROTOCOL's n^-0.3 decay at 32 seeds Hotelling
+fires at 0.90–0.99 on the engine rows, the shipped F at 0.002–0.39. Gate counts at the family level with Llama's 204
+conformance checks (shipped F simulated through `coord.low_side`, / Hotelling): independent 3403 / 4558, registered 1908
+/ 1064, coupled 6881 / 2253. Best: registered + Hotelling (×3.2 fewer seeds than independent + shipped); every count is
+set by the mixed-row remainder null, not noise. Nesting raises the shipped count; controls (init role norms, token χ²,
+exact means) help the independent design and the coupled design's shipped count (6881 → 3386) and hurt the registered
+one.
+
+Gate 2.1 (toy: widths 32 / 64 / 128, 200 steps, a synthetic Markov source, 7-point half-octave grid). The drift
+statistic's variance falls 11.8× from independent to registered; nesting raises it 2.3× (the shipped count, limited by
+its 1 residual df, is unchanged). The shipped pipeline's simulated count (all 32 seeds' covariance, zero drift assumed,
+every seed on the full grid) is 78 / 12 / 11 seeds; its residual SE has 1 df at 3 widths. It over-passes at +τ on the
+measured covariance (0.067 registered, 0.073 coupled, at 0.05); the per-seed slope TOST holds (0.046–0.053) and needs 10
+/ 3 / 4 seeds; the derivative contrast (eq. 66, h = 2 steps) 7 / 4 / 4. P28 Thm 21's ratio-free test (and its common-
+optimum rejection): no certified decision in floating point at 3 widths, affirmative or negative (a near-collinear probe
+gives a witness margin 4.53 where 70-digit evaluation gives T² ≈ 4.9e17 against 8.0); it would need verified evaluation
+of its pencil, so it is not in the code. Init controls never help. The toy's engine optimum drifts −0.47 octave per
+doubling: open, toy-specific until shown otherwise (task 96).
+
 ## 2026-11-07 — The first test of the engine's weak-force duration rule: 0.33 against one half, unresolved between p23's cap and spectrum law
 
 **What it tests.** The 2026-10-02 γ = 0.36 was HyperP (`experiments/peak_horizon.py` at 424818eea, removed in #58
