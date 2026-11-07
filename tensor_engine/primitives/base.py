@@ -173,7 +173,7 @@ class Dependence:
     read alike): stated where they repeat a source; ``across``: input pairs whose covariances across the averaged
     positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an unnormalised sum of products):
     both reading one graph input, they meet across positions through its Gram even where lineage has them apart
-    (`provenance.correlated_operands`)."""
+    (`provenance.correlated_operands`); ``across_claim``: the claim bounding that second moment by the Gram's rank."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, "Dim"], ...] = ()
     layers: tuple[int, ...] = ()
@@ -183,6 +183,7 @@ class Dependence:
     given_input: bool = False
     uncorrelated: tuple[tuple[int, "Dim"], ...] = ()
     across: tuple[tuple[int, int], ...] = ()
+    across_claim: str = ""
 
 
 class UnsupportedFirstStepError(NotImplementedError):

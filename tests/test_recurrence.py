@@ -816,13 +816,14 @@ def test_a_fixed_memory_over_maps_of_the_scores_input_is_read_given_it():
 # Along width with the sequence tied to it (T = 16 x ratio): over a 4-feature input the Gram's part of the read's mean
 # square, ~ T / in of it, dominates from the base (claims.DELTA_RULE_SHARED_PROJECTION)
 SHARED_KWARGS = dict(ratios=(1, 4, 16), base={**WIDTH_MEMORY_KWARGS["base"], "in": 4}, seq=16, batch=1)
-SHARED_SEEDS = 12          # the power rule's need (`validate.off`) for the noisier of the ratios below
+SHARED_SEEDS = powered_seeds(10)        # the power rule's need (`validate.off`); the write strength's gradient 26
+BETA_SEEDS = powered_seeds(26)
 
 
-def _ratio_check(graph, d, quantity, num, den, axis="width", **kwargs) -> Check:
+def _ratio_check(graph, d, quantity, num, den, axis="width", seeds=SHARED_SEEDS, **kwargs) -> Check:
     """The measured slope of ``num`` over ``den`` (one RMS each, `quantity`) along ``axis`` against the derivation's."""
     ratios = SHARED_KWARGS["ratios"]
-    _, _, data, _ = measure(graph, ADAM, axis, ratios, SHARED_KWARGS["base"], {}, seeds=SHARED_SEEDS, derivation=d,
+    _, _, data, _ = measure(graph, ADAM, axis, ratios, SHARED_KWARGS["base"], {}, seeds=seeds, derivation=d,
                             seq=SHARED_KWARGS["seq"], batch=SHARED_KWARGS["batch"], **kwargs)
     values = getattr(d, quantity)
     engine = engine_slope(values[num] - values[den], axis, ratios)
@@ -860,18 +861,21 @@ def _self_query_graph(same: bool) -> Graph:
     return g
 
 
-def _value_gradient(same: bool) -> Check:
+def _gradient(same: bool, name: str) -> Check:
     graph = _self_query_graph(same)
     init = Assumptions(gradient_scale="init")
-    return _ratio_check(graph, derive_for(graph, ADAM, init), "grad", "W_v", "o", assumptions=init)
+    return _ratio_check(graph, derive_for(graph, ADAM, init), "grad", name, "o", assumptions=init,
+                        seeds=BETA_SEEDS if name == "beta" else SHARED_SEEDS)
 
 
-def test_a_query_that_is_the_key_reads_its_own_score_aligned_in_the_gradient():
-    """q is k: the value gradient at init sums the scores q_t . k_s over the reads, its own position's |k_s|^2
-    aligned (claims.DELTA_RULE_SELF_READ), so it is the output gradient's size; with a query of its own the scores are
-    CLT sums, dk^-1/2 below. Both conform; the self-query's misses the CLT reading."""
-    same, own = _value_gradient(True), _value_gradient(False)
-    assert (same.engine, own.engine) == (pytest.approx(0), pytest.approx(-0.5))
+@pytest.mark.parametrize("name", ["W_v", "beta"])
+def test_a_query_that_is_the_key_reads_its_own_score_aligned_in_the_gradient(name):
+    """q is k: the value gradient (sum_t c_ts do_t) and the write strength's ((G^T k) . (v - X^T k), G holding q_t
+    do_t^T) at init read the score q_s . k_s = |k_s|^2 aligned (claims.DELTA_RULE_SELF_READ), dk^1/2 above their
+    reading with a query of its own, whose scores are CLT sums. Both conform; the self-query's misses the CLT
+    reading."""
+    same, own = _gradient(True, name), _gradient(False, name)
+    assert same.engine - own.engine == pytest.approx(0.5)
     assert off([same, own], MEMORY_SIZES) == []
     assert fired([replace(same, engine=own.engine)], MEMORY_SIZES)
 
@@ -890,8 +894,47 @@ def test_keys_and_values_meeting_only_through_a_growing_input_is_an_issue():
     fixed, growing = derive_for(graph, ADAM), derive_for(grown, ADAM)
     assert fixed.assumptions.coherent_averages == growing.assumptions.coherent_averages == ("o",)
     assert fixed.issues == []
-    assert [i for i in growing.issues if i.startswith("o: delta_rule reads k and W_v across its growing count through "
-                                                       "'x' only, whose features grow")]
+    assert [i for i in growing.issues if "across its growing count" in i] == [
+        "o: delta_rule reads k and W_v across its growing count through 'x' only, whose features grow: their Gram "
+        "across positions, and so the sum's growth (the count's square for repeated positions, down to count / "
+        "features for independent ones, claims.DELTA_RULE_SHARED_PROJECTION), is a statistic of the data law; read "
+        "coherent, an upper bound (the output may fall below it)"]
+
+
+def _across_graph(path: str) -> Graph:
+    """A growing memory whose keys read x; the values read x through ``path``: "zero" a zero-init map added to an
+    input of their own (nothing at init), "mlp" a nonlinear map."""
+    g = Graph(seq=Mono.of(seq=1))
+    d_in, heads, dk, dv = g.dim("in"), g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
+    d = g.dim("d", width=1)
+    h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), d, "W_x"), "h")
+    k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+    q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    if path == "zero":
+        own = g.norm(g.linear(g.input("x_v", d_in, encoding="dense"), d, "W_xv"), "h_v")
+        v = g.add(g.linear(own, (heads, dv), "W_v"), g.linear(h, (heads, dv), "W_z", zero_init=True), "v")
+    else:
+        v = g.linear(g.act(g.linear(h, d, "W_up"), "gelu", "mlp"), (heads, dv), "W_v")
+    o = g.delta_rule(q, k, v, None, None, "o", erase=False)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    return g
+
+
+def test_a_zero_init_map_of_the_keys_input_does_not_meet_them():
+    """Values reading the keys' input only through a zero-init map read nothing of it at init: no record, CLT."""
+    from tensor_engine.provenance import correlated_operands
+    graph = _across_graph("zero")
+    assert correlated_operands(graph)[0] == [] and derive_for(graph, ADAM).assumptions.coherent_averages == ()
+
+
+def test_a_nonlinear_path_meets_under_the_stated_kernel_assumption():
+    """Through a nonlinear map the Gram's rank is not bounded by the input's features: the coherent reading is kept,
+    resting on the stated kernel assumption (`provenance.GRAM_ACROSS_POSITIONS`)."""
+    from tensor_engine.provenance import GRAM_ACROSS_POSITIONS
+    d = derive_for(_across_graph("mlp"), ADAM)
+    assert d.assumptions.coherent_averages == ("o",) and d.issues == []
+    assert [s.statement for s in d.stated if s.name == GRAM_ACROSS_POSITIONS.name] == [
+        f"o: {GRAM_ACROSS_POSITIONS.statement}"]
 
 
 # ===== the short convolution ========================================================================================

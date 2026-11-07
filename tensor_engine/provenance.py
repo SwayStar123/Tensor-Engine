@@ -340,20 +340,20 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
                                                            if of(op).stream_role == "update" for t in op.inputs[1:]),
                                             local[name])
                           for name, block in streams.items()}
-            out.reads = _reads(graph, streams)
+            out.reads = _reads(graph, streams, out.deterministic)
             return out
         written = settled
 
 
-def _reads(graph: Graph, streams: dict) -> dict[str, frozenset]:
-    """The graph inputs each tensor reads by graph edges, a stream's start also those its other layers write (a fixed
-    point: the sets only grow)."""
+def _reads(graph: Graph, streams: dict, deterministic: frozenset) -> dict[str, frozenset]:
+    """The graph inputs each tensor reads at init by graph edges (none through a tensor deterministic at init, e.g. a
+    zero-init map), a stream's start also those its other layers write (a fixed point: the sets only grow)."""
     reads = {t.name: frozenset({t.name}) for t in graph.tensors.values() if t.producer is None}
     layers: dict[str, frozenset] = {}
     while True:
         for op in graph.ops:
-            reads[op.output.name] = frozenset().union(layers.get(op.output.name, frozenset()),
-                                                      *(reads[t.name] for t in op.inputs))
+            reads[op.output.name] = frozenset() if op.output.name in deterministic else frozenset().union(
+                layers.get(op.output.name, frozenset()), *(reads[t.name] for t in op.inputs))
         settled = {name: reads[block.output.name] for name, block in streams.items()}
         if settled == layers:
             return reads
@@ -515,19 +515,18 @@ NONCANCELLING = Stated(
 COHERENT_AVERAGE = Stated(
     "coherent averages",
     "averages over a growing count whose operands meet at init (`Assumptions.coherent_averages`): their cross moment "
-    "at one position (E[p_s v_s], a delta rule's E[(q . k_s) v_s]), or across positions for pairs read so "
-    "(`Dependence.across`: a delta rule's keys and values of one input, claims.DELTA_RULE_SHARED_PROJECTION), does not "
-    "vanish with the count, so the sum is read as coherent (LLN), its Cauchy-Schwarz bound "
+    "at one position (E[p_s v_s], a delta rule's E[(q . k_s) v_s]; across positions for `Dependence.across` pairs) "
+    "does not vanish with the count, so the sum is read as coherent (LLN), its Cauchy-Schwarz bound "
     "(claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1), DEPTHMIX_CONVEX_BOUND): a "
-    "normalised average keeps the values' scale, an unnormalised sum gains the count. The bound holds on every draw; it bounds the expected square at the product "
-    "of the operands' scales where the logits are within O(1) on every draw, so the weights O(1/T) (attention, pool, "
-    "route, a depth read with a non-zero (pseudo-)query; a causal row also needs T <= c (q + 1), which leaves out the "
-    "first ~T/c rows; weights <= 1 alone give only T^2 ms(P) <= T), for the delta rule's unbounded scores under a "
-    "fourth-moment reading E[(a_s v_s)^2] <~ E[a_s^2] E[v_s^2], and unconditionally for a zero-query (uniform) depth "
-    "read; so the derived multipliers and lrs are on the stable side. It is "
-    "attained while that cross moment is Theta(1) and the effective count is the declared one (a decayed memory "
-    "averages O(1) positions: the read is smaller). The cross moment's size is a statistic of the data and init laws, "
-    "not derived: the constants read from it refuse. Sums the backward takes through such an average are still read "
+    "normalised average keeps the values' scale, an unnormalised sum gains the count. The bound holds on every draw; "
+    "it bounds the expected square at the product of the operands' scales where the logits are within O(1) on every "
+    "draw, so the weights O(1/T) (attention, pool, route, a depth read with a non-zero (pseudo-)query; a causal row "
+    "also needs T <= c (q + 1), which leaves out the first ~T/c rows; weights <= 1 alone give only T^2 ms(P) <= T), "
+    "for the delta rule's unbounded scores under a fourth-moment reading E[(a_s v_s)^2] <~ E[a_s^2] E[v_s^2], and "
+    "unconditionally for a zero-query (uniform) depth read; so the derived multipliers and lrs are on the stable side."
+    " It is attained while that cross moment is Theta(1) and the effective count is the declared one (a decayed memory"
+    " averages O(1) positions: the read is smaller). The cross moment's size is a statistic of the data and init laws,"
+    " not derived: the constants read from it refuse. Sums the backward takes through such an average are still read "
     "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned")
 
 
@@ -538,6 +537,14 @@ GIVEN_INPUT = Stated(
     "derived (a self-score's E|x|^4 / E[|x|^2]^2, 1 + 2/k for Gaussian x of k features; an attention's covariance of "
     "its weights with its values' norms); over a fixed count of positions, also their meeting across positions "
     "through x_s . x_s', an O(1) constant that depends on the count")
+
+GRAM_ACROSS_POSITIONS = Stated(
+    "a shared input's Gram across positions",
+    "averages whose operands meet across positions through one graph input (`Dependence.across`) are read coherent, "
+    "attained while that input's Gram across positions is Theta(1) in mean square: exact in rank through linear and "
+    "per-position-scaled maps of a fixed-size input (one-hot ids: E[C_sr^2] = sum_v p_v^2, a constant), and through a "
+    "nonlinear map (rank up to min(T, d)) an assumption on the data and the map's kernel, E[K(x_s, x_r)^2] = Theta(1); "
+    "a vanishing kernel leaves the reading an upper bound")
 
 UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",
@@ -603,7 +610,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     prov = init_provenance(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
 
-    found, stated, given, rotated = [], [], [], []
+    found, stated, given, rotated, gram = [], [], [], [], []
     for op in graph.canonical_ops():
         dependence = of(op).dependence(op)
         coherent = {i for c in prov.contractions if c.coherent and c.op == op.output.name for i in c.operands}
@@ -649,19 +656,19 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             shared = sorted(prov.reads[a.name] & prov.reads[b.name])
             if (i, j) in met_pairs or {a.name, b.name} & prov.deterministic or not shared:
                 continue
-            # claims.DELTA_RULE_SHARED_PROJECTION: the second moment is w^T (C o C) w over the positions' Gram C,
-            # >= (sum w)^2 / r for a Gram of rank r; a fixed-size input bounds r, so the Cauchy-Schwarz reading is
-            # attained; inputs whose features grow leave r, and the reading, to the data law
+            # a fixed-size input's Gram across positions has a fixed rank, which bounds the sum below
+            # (`Dependence.across_claim`); inputs whose features grow leave it to the data law
             fixed = [name for name in shared if not count_grows(graph.tensors[name].size)]
             issue = None if fixed else (
                 f"{op.output.name}: {op.kind} reads {a.name} and {b.name} across its growing count through "
-                f"{_names(shared)} only, whose features grow: the Gram of their positions, and so whether the sum grows "
-                "like the count (repeated positions) or down to max(count^1/2, count / features^1/2) (independent "
-                "positions, claims.DELTA_RULE_SHARED_PROJECTION), is a statistic of the data law; read at the "
-                "Cauchy-Schwarz bound, the stable side")
+                f"{_names(shared)} only, whose features grow: their Gram across positions, and so the sum's growth "
+                f"(the count's square for repeated positions, down to count / features for independent ones, "
+                f"{dependence.across_claim}), is a statistic of the data law; read coherent, an upper bound (the "
+                "output may fall below it)")
             record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
-                   f"{_names(shared)}: the products of their covariances across positions (its Gram, squared) do not "
-                   "cancel", shared, issue=issue)
+                   f"{_names(shared)}: the products of their covariances across positions do not cancel "
+                   f"({dependence.across_claim})", shared, issue=issue)
+            gram.append(op.output.name)
         for i, dim in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             if i in coherent:
                 continue
@@ -695,8 +702,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
         stated += [noncancelling(found)] + [GAUSSIAN_SOURCE] * bool(scalar_maps(graph, prov, {c.op for c in found}))
     from .own_rows import OWN_ROW, own_rows                         # cycle: own_rows reads provenance
     stated += [OWN_ROW] * any(row.missing is None for row in own_rows(graph, prov).values())
-    stated += [stated_for(s, labels) for s, labels in ((GIVEN_INPUT, given), (UNCORRELATED_COORDINATES, rotated))
-               if labels]
+    stated += [stated_for(s, labels) for s, labels in ((GIVEN_INPUT, given), (UNCORRELATED_COORDINATES, rotated),
+                                                       (GRAM_ACROSS_POSITIONS, gram)) if labels]
     return found, tuple(dict.fromkeys(stated))
 
 

@@ -22,8 +22,8 @@ gate). Every exact fact the delta-rule rules use is one claim:
 * `delta_rule_readout_moment`: a sum over positions of weights times values is at most T times its terms (aligned)
   and, for pairwise uncorrelated weights (random-sign scores at init), has second moment sum_s v_s^2 E[a_s^2] whatever
   the values' correlation across positions (CLT);
-* `delta_rule_shared_projection`: keys and values mapped independently from one input have the state's second moment
-  w^T (C o C) w over the positions' Gram C, between (sum w)^2 / r (C of rank r) and (sum w)^2;
+* `delta_rule_shared_projection`: a state of keys and values with factored fourth moments has the second moment
+  sum w_s w_r Ck_sr Cv_sr; over a Gram C of rank r, w^T (C o C) w lies between (sum w)^2 / r and (sum w)^2;
 * `delta_rule_self_read`: a query equal to the key reads k . S_t = (1 - e theta) k . X + theta v_t (theta =
   beta ||k||^2): its own position's score is ||k||^2, and theta = 1 with erasure gives o_t = v_t;
 * `delta_rule_backward_*`: the exact gradients (vector-Jacobian products) of the read and of one step of the scan
@@ -192,17 +192,14 @@ DELTA_RULE_SHARED_PROJECTION = Claim(
              "`delta_rule_readout_moment`, attained over a fixed-size input; an issue over inputs whose features "
              "grow)"),
     statement=("(1) The state entry S_ij = sum_s w_s k_s[i] v_s[j] of keys and values whose fourth moments factor "
-               "across the two maps, E[k_s k_r v_s v_r] = Ck_sr Cv_sr (independent key and value projections given "
-               "the inputs, covariances Ck, Cv across positions): exactly E[S_ij^2] = sum_{s, r} w_s w_r Ck_sr Cv_sr. "
-               "For projections of one stream x_s (Gaussian W_k, W_v of entry variances sigma_k^2 / d, sigma_v^2 / d, "
-               "C_sr = x_s . x_r / d): Ck = sigma_k^2 C, Cv = sigma_v^2 C, so E[S_ij^2] = sigma_k^2 sigma_v^2 w^T "
-               "(C o C) w (p26 Theorem 9). (2) Deterministic: for a Gram C_sr = y_s . y_r of unit vectors y_s in R^r "
-               "and weights w >= 0, sum_s w_s^2 <= w^T (C o C) w <= (sum_s w_s)^2 and (sum_s w_s)^2 <= r w^T (C o C) "
+               "across the two maps, E[k_s k_r v_s v_r] = Ck_sr Cv_sr (covariances Ck, Cv across positions): exactly "
+               "E[S_ij^2] = sum_{s, r} w_s w_r Ck_sr Cv_sr. (2) Deterministic: for a Gram C_sr = y_s . y_r of unit "
+               "vectors y_s in R^r and weights w >= 0, sum_s w_s^2 <= w^T (C o C) w <= (sum_s w_s)^2 <= r w^T (C o C) "
                "w (w^T (C o C) w = ||sum_s w_s y_s y_s^T||_F^2, at least its diagonal's square sum, at least its "
-               "trace's square / r). So over T positions of a stream of rank r the sum grows like T^2 / r, the "
-               "count's square (aligned) for a fixed-size input: the CLT reading T of uncorrelated weights holds "
-               "only while T <= r. Independent positions of a growing input give r ~ its features (E[w^T (C o C) w] "
-               "= (1 - 1/d) H2 + H1^2 / d on the sphere); repeated ones give more."),
+               "trace's square / r). So over T positions of a Gram of rank r the sum is at least T^2 / r. Cited (p26 "
+               "Theorem 9, not proved here): independent Gaussian key and value projections of one stream factor "
+               "with Ck, Cv proportional to its Gram C, giving w^T (C o C) w; i.i.d. inputs on the sphere give "
+               "E[w^T (C o C) w] = (1 - 1/d) H2 + H1^2 / d."),
     terms=(),
     lean_identity="(" + PROBABILITY + """
   (T : ℕ) (w : Fin T → ℝ) (k v : Fin T → Ω → ℝ) (Ck Cv : Fin T → Fin T → ℝ),
@@ -227,8 +224,8 @@ DELTA_RULE_SELF_READ = Claim(
                "theta) sum_l k_l alpha_l S_lj + theta v_j with theta = beta ||k||^2 (p26 Theorem 7, for any decay, "
                "state and erasure switch). So with q = k the read's own position enters with the aligned score "
                "||k||^2 and the earlier positions through k . alpha (.) S; with erasure and theta = 1 (no write "
-               "strength and a unit key) o_t = v_t at every step, whatever the keys: the keys' gradient is "
-               "identically zero. Deterministic."),
+               "strength and a unit key) o_t = v_t at every step (corollary, not in the Lean statement: the read does "
+               "not depend on the keys, whose gradient is zero). Deterministic."),
     terms=(),
     lean_identity="""
 ∀ (n m : ℕ) (e β : ℝ) (α k : Fin n → ℝ) (v : Fin m → ℝ) (S : Fin n → Fin m → ℝ) (j : Fin m),

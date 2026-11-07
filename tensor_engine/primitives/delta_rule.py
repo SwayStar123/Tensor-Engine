@@ -45,14 +45,10 @@ UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
     "at init the delta rule's scores q_t . Phi(t, s) k_s are pairwise uncorrelated across the positions s they "
     "weight, and the sums over the key and value channels are sums of independent mean-zero terms, so all three "
-    "sums are CLT sums (claims.DELTA_RULE_READOUT_MOMENT's hypothesis). Keys and values reading one graph input meet "
-    "across positions through its Gram and are read coherent (`Dependence.across`, "
-    "claims.DELTA_RULE_SHARED_PROJECTION). What remains an approximation: keys whose covariance across positions does "
-    "not reach the values (q and k of one causally correlated stream, the short convolution's overlapping windows); "
-    "with q and k one tensor the key sum is read aligned at every position, exact for its own position "
-    "(claims.DELTA_RULE_SELF_READ) and for the others while the keys read a fixed-size input (their Gram, an LLN "
-    "limit, is Theta(1)), an upper bound for keys reading only inputs whose features grow. Once trained the sums are "
-    "read as aligned")
+    "sums are CLT sums (claims.DELTA_RULE_READOUT_MOMENT's hypothesis; keys and values of one input are read coherent, "
+    "`Dependence.across`); once trained they are read aligned. With q and k one tensor the key sum is read aligned at "
+    "every position: exact at its own (claims.DELTA_RULE_SELF_READ), and at the others while the keys' Gram across "
+    "positions is Theta(1), an upper bound for keys reading only inputs whose features grow")
 
 EFFECTIVE_MEMORY = Stated(
     "effective memory",
@@ -392,7 +388,8 @@ class DeltaRule(Primitive):
         # values' (claims.DELTA_RULE_SHARED_PROJECTION)
         memory = op.attrs["memory"]
         return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1)),
-                          averaged=memory, given_input=not provenance.count_grows(memory), across=((1, 2),))
+                          averaged=memory, given_input=not provenance.count_grows(memory), across=((1, 2),),
+                          across_claim="claims.DELTA_RULE_SHARED_PROJECTION")
 
     # ----- structural zeros: o = sum_s beta_s (q . Phi k_s) v_s (a product in q, k, v, beta; the decay never zeroes it)
     def forward_zero(self, op, z, pz):

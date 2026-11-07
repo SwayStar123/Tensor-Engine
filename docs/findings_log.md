@@ -6,20 +6,24 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-07 — A delta rule's keys and values of one input meet across positions; a self-query's own score is aligned
 
 Closes the delta-rule part of the 2026-11-03 entry's open item ("lineage drops the input"); gpt-6-pro p26 Theorems 7
-and 9, checked here (claims.DELTA_RULE_SHARED_PROJECTION, DELTA_RULE_SELF_READ, proved in Lean).
+and 9, checked here (claims.DELTA_RULE_SHARED_PROJECTION, DELTA_RULE_SELF_READ, proved in Lean; the Gaussian
+factorisation is cited, not proved).
 - Keys and values mapped independently from one stream give the state's second moment w^T (C∘C) w over the positions'
   Gram C, between (Σw)²/r (C of rank r) and (Σw)². The scan read the memory sum CLT whenever a growing contraction
   dropped the input's lineage. Over a fixed-size input r is fixed, so the sum is coherent: `Dependence.across` records
   the meeting through the graph inputs both operands read, and the read is now seq n^-½ (was seq^½ n^-½). Measured at
-  seq ~ n over 4 input features, 12 seeds: o/W_v slope +0.43 ± 0.02 (engine ½; was 0); own-input values −0.08 ± 0.04
-  (engine 0). Through inputs whose features grow, C is the data law's: issue, read at the Cauchy–Schwarz bound.
+  seq ~ n over 4 input features, 13 seeds: o/W_v slope +0.43 ± 0.02 (engine ½; was 0); own-input values −0.07 ± 0.04
+  (engine 0). Through inputs whose features grow, C is the data law's: an issue, read coherent (an upper bound).
+  Reads through a zero-init map count nothing at init. Through a nonlinear map the rank is not bounded by the input:
+  the coherent reading rests on a stated kernel assumption, E[K(x_s, x_r)²] = Θ(1) (GRAM_ACROSS_POSITIONS).
 - p26's "truth" max(T^½, T d^-½) assumed i.i.d. inputs on the growing-d sphere. Over a fixed-size input the read grows
   like T, q is k included: k_t · k_s → C_ts by the LLN, so its aligned key sum on every position is right there
   (q is k, seq = n = 64..1024, 16 features: o/v slope 0.67 → 0.98; the triage's Θ(1) holds on the growing-d sphere
   only). It is an upper bound only when every input the keys read grows (stated in UNCORRELATED_SCORES).
 - q is k: the own position's score is |k|², aligned (exactly kᵀS_t = (1 − eθ) kᵀ D S_(t−1) + θ v_t, θ = β‖k‖²). The
-  backward read the key sum at the gradient's coherence, so the value gradient at init was dk^-½ low. Now it is
-  aligned, as in the forward: W_v/o slope −0.04 ± 0.01 (engine 0; was −½); own query −0.51 ± 0.03 (engine −½).
+  backward read the key sum at the gradient's coherence, so the value and write-strength gradients at init were dk^-½
+  low. Now it is aligned, as in the forward: W_v/o slope −0.04 ± 0.01 (engine 0; was −½), own query −0.51 ± 0.03
+  (engine −½); β/o +0.42 ± 0.02 (engine ½; was 0), own query −0.05 ± 0.04 (engine 0).
   The triage's "erasing key path n^-½ lower" is that value gradient: the key gradient's exponent is the
   independent-query one (measured).
 - θ ≡ 1 (erasure, no β, a gainless L2 key, q is k) gives o_t = v_t and a zero key gradient: stated in
