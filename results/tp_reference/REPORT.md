@@ -71,7 +71,7 @@ Real rows on these graphs: 439 → 283, all TP smaller. Not like-for-like: 13 ru
 | F3 shared gains and copy sums (q/k-norm, qwen3 / gemma3 gains, k_rep of parallel_block / GQA, fuzz 36) | 242 | nondegeneracy | Stated means tested below their floor; see below. |
 | Before onset's fixed point: step-1 changes (key-query, softmax, router, gate, delta-rule, fuzz 28's mixer); in qwen3-MoE (fixed point 3) also the θ1 gradient and the step-2 update | 159 | real | Stated, not derived: `TRANSIENT_PROPAGATION` means onset's step reading as an upper bound. |
 | At the fixed point, reading earlier steps' deficit: parallel_block 18 (θ1 gradient, step-2 update), qwen3-MoE 12 (θ2 gradient, step-3 update) | 30 | real | **Open: neither shown attained nor stated.** |
-| At the fixed point, slow alignment: fuzz 25 60, fuzz 34 6 | 66 | real | Onset over-claim: finite width reaches the engine's slopes by step 20, not 5 (tp_calculator.md). |
+| At the fixed point, scan / depth-read alignment: fuzz 25 60, fuzz 34 6 | 66 | real | Stated: `attainment step undetermined` (`onset.TRAINED_ALIGNMENT`), cited on the rows. Limit vs finite width open: `experiments/onset_attainment.py`. |
 | At the fixed point, fuzz 28 (Sinkhorn mixer, F11) | 12 | real | **Open: neither shown attained nor stated.** |
 | F11 init gradient, fuzz 28 (step-0 gradient, step-1 update) | 12 | real | **Open: neither shown attained nor stated.** |
 | Gemma init logits | 4 | real | Engine over-claim, flagged in `Derivation.issues` (own-component reading); root fix in tp_calculator.md. |
