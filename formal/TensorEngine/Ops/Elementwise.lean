@@ -5,13 +5,15 @@
 
    Scalar maps (applied elementwise by the vector statements):
    * activations (`torch_ops.ACTIVATIONS`): `relu` = max(x, 0); `tanhAct` = tanh; `sigmoid` = 1 / (1 + exp(-x))
-     and `silu` = x / (1 + exp(-x)); `relu6` = min(max(x, 0), 6); `hardSigmoid` = min(max(x / 6 + 1/2, 0), 1).
+     and `silu` = x / (1 + exp(-x)); `relu6` = min(max(x, 0), 6); `hardSigmoid` = min(max(x / 6 + 1/2, 0), 1);
+     `hardswish` = x min(max(x + 3, 0), 6) / 6 (ATen's formula).
      Exact `gelu` needs the error function, which Lean's Float lacks; it is defined in `Ops/Gelu.lean` with its own
      Float erf.
    * activation backward maps (the vector-Jacobian products torch autograd computes, written in ATen's operation
      order): `reluVjp` = dy if x > 0 else 0; `tanhVjp` = dy (1 - tanh(x)^2); `sigmoidVjp` = dy (1 - s) s;
      `siluVjp` = dy s (1 + x (1 - s)), s = sigmoid(x); `relu6Vjp` = dy if 0 < x < 6 else 0; `hardSigmoidVjp` =
-     dy * fl32(1/6) if -3 < x < 3 else 0 (both zero at the kinks).
+     dy * fl32(1/6) if -3 < x < 3 else 0 (both zero at the kinks); `hardswishVjp` = 0 for x <= -3, dy (x / 3 + 1/2)
+     for -3 < x < 3, dy for x >= 3; `sinVjp` = dy cos(x).
    * `biasAdd` (`torch_ops.bias`: x + b), `gainMul` (`torch_ops.gain`: x * w), `scaleBy` (the `scale` op: x * k),
      `mulElem` (the `mul` op: a * b), `offsetBy` (x + c), `residualAdd` (`torch_ops.residual`: x + factor * branch),
      `residualStack` (L blocks' branches added one after the other), `lerpMix` (`torch.lerp`, as ATen
@@ -77,6 +79,20 @@ def relu6 [Zero α] [Min α] [Max α] [Scalar α] (x : α) : α := min (max x 0)
 /-- Backward of `relu6` (torch: `hardtanh_backward`): dy on the open interval (0, 6), 0 elsewhere. -/
 def relu6Vjp [Zero α] [LT α] [DecidableRel (α := α) (· < ·)] [Scalar α] (dy x : α) : α :=
   if 0 < x ∧ x < Scalar.ofNat 6 then dy else 0
+
+/-- `F.hardswish` (ATen: `x * min(max(x + 3, 0), 6) / 6`). -/
+def hardswish [Zero α] [Add α] [Mul α] [Div α] [Min α] [Max α] [Scalar α] (x : α) : α :=
+  x * min (max (x + Scalar.ofNat 3) 0) (Scalar.ofNat 6) / Scalar.ofNat 6
+
+/-- Backward of `hardswish` (torch: `hardswish_backward`): 0 for x <= -3, dy (x / 3 + 1/2) on (-3, 3), dy for
+    x >= 3. -/
+def hardswishVjp [Zero α] [One α] [Add α] [Mul α] [Div α] [Neg α] [LT α] [LE α] [DecidableRel (α := α) (· < ·)]
+    [DecidableRel (α := α) (· ≤ ·)] [Scalar α] (dy x : α) : α :=
+  if x ≤ -Scalar.ofNat 3 then 0
+  else if x < Scalar.ofNat 3 then dy * (x / Scalar.ofNat 3 + 1 / Scalar.ofNat 2) else dy
+
+/-- Backward of `torch.sin`: dy cos(x). -/
+def sinVjp [Mul α] [Scalar α] (dy x : α) : α := dy * Scalar.cos x
 
 /-! ### Sums, products, scalings -/
 

@@ -55,12 +55,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **The TP limit as the reference.** Cross-check every local exponent rule against the `tp/` program on the fuzzer's
   graphs; where they disagree the program wins and the rule gets a precondition; nondegeneracy to certified
   quadrature. → `research/tp_calculator.md`
-- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (now 47 / 16); rule closures, one HiGHS model, fewer
-  re-sweeps. → `research/engine_speed.md`
+- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
+  derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)
 - **Batch / duration critical path.** The axis with the weakest evidence.
-  - explain γ (0.36 measured vs ½; p10's γ = 1 − 1/(p+v) is a candidate): P1.7;
+  - γ ≈ 0.33 vs the weak-force ½ (task 93): neither p23 explanation excluded; needs noise-free q and ~40 seeds: P1.7;
   - a moving-parameter weak limit for concrete chains (p9 / p15's local-to-global lemma needs derived defects): P0.11;
   - the critical batch from the per-state invariants (p11).
 - **gpt-6-pro.** Prompts only from the fuzzer's Q1 / Q2 and task 72's remaining AbsInt obligations, one lemma per

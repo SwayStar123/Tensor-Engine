@@ -46,21 +46,22 @@ Checked (ε = 0): the sup-norm Jacobian of log M is 3.486–3.489 at K = 1, 3.61
 (a) *One-step contraction (proved, every ε ≥ 0).* At an iterate X with row sums r, the linearised row step is
 W ↦ W − s ⊙ P-row-mean(W), s_i = r_i/(r_i + ε); it multiplies the ‖·‖_X-orthogonal row-constant component by 1 − s_i ∈ [0, 1)
 and fixes its complement (Σ_j X_ij(W_ij − P-mean_i) = 0), so ‖·‖_X does not increase. Column steps likewise.
-(b) *Weight change (assumed as stated; (H_osc)).* The next weight is X/(r + ε); with t the mean row sum and
-osc_k := osc(log r), 1/(r_i + ε) ≤ e^{osc_k} t_{k+1}/t_k (t_{k+1} = mean of r/(r + ε)); the mass ratios telescope to
-t_K/t_0 ≤ 1. Assume (H_osc): Σ_k osc_k ≤ D_∞ over all normalised marginals. For ε = 0 this is the Franklin–Lorenz
+(b) *Weight change ((H_osc) proved in Lean for 0 < ε < 1; the inequalities here are derived, not in Lean).* The next
+weight is X/(r + ε); with t the mean row sum and osc_k := osc(log(r + ε)), 1/(r_i + ε) ≤ e^{osc_k} t_{k+1}/t_k (t_{k+1} = mean of r/(r + ε)); the mass ratios telescope to
+t_K/t_0 ≤ 1. (H_osc): Σ_k osc_k ≤ D_∞ over all normalised marginals. For ε = 0 this is the Franklin–Lorenz
 Hilbert-metric contraction (per round ≤ tanh²(H)); for 0 < ε < 1 the fixed point of a full round is exactly (1 − ε)·DS(A)
-(constant marginals: (r_i + ε)(c′_j + ε) = 1 forces both constant; for ε ≥ 1 the mass instead decays to 0), so summability
-is plausible for 0 < ε < 1 but not proved here.
-(c) *Conditional corollary.* Under (a), (b): Σ_ij M_K,ij W_K,ij² ≤ e^{D_∞} Σ_ij A_ij W_0,ij² ≤ 4e^{D_∞} n(1 + nε)‖dZ‖²_∞;
+(constant marginals: (r_i + ε)(c′_j + ε) = 1 forces both constant; for ε ≥ 1 the mass instead decays to 0), and
+`sinkhorn_divisor_osc_summable` (p19) proves Σ_k osc_k ≤ D_∞ := 2(1+q)D/δ over the row and column divisors (q = 1 − δ;
+D, δ of `Constants.lean`).
+(c) *Corollary (derived here, not in Lean).* From (a), (b): Σ_ij M_K,ij W_K,ij² ≤ e^{D_∞} Σ_ij A_ij W_0,ij² ≤ 4e^{D_∞} n(1 + nε)‖dZ‖²_∞;
 with the output ceiling 2e^{8H}/n, ‖dM_K‖_F ≤ √(8e^{8H+D_∞}(1 + nε)) ‖dZ‖_∞: a root-mean-square entry of order
 ‖dZ‖_∞/n with a constant uniform in K and n when nε = O(1). This is a Frobenius statement; it permits O(1) entries of
 size ‖dZ‖_∞ and gives no coordinatewise exponent without the sup-norm argument of S2. Checked: ‖dM/dZ‖_{2→2}·n is
 1.652–1.826 at K = 1 (ε ∈ {0, 1e-6}), 1.516–1.670 at ε = 1e-2, and stable after K = 5 (within 1e-4 relative).
 
-**S3 (conjectured).** ε > 0 sup-norm bound uniform in K (the levels of u, v are not gauge for ε > 0; for 0 < ε < 1 the mass t_k → 1 − ε is
-attracting with multiplier ≈ ε and the level drift is driven by ā_k − b̄_k = O(osc_k)). Checked only: at ε = 1e-2 the
-sup-norm Jacobian is 2.961–2.975 at K = 1, 3.153–3.254 at K = 5 and stable after K = 5.
+**S3 (proved, 0 < ε < 1).** `sinkhorn_log_sensitivity`: entrywise |D log M_K[E]| ≤ 2 + 8/δ(ε, H) for |E| ≤ 1 and K ≥ 1,
+uniformly in K and n (claims.SINKHORN_COLUMN_SENSITIVITY). Checked: at ε = 1e-2 the sup-norm Jacobian is 2.961–2.975 at K = 1,
+3.153–3.254 at K = 5 and stable after K = 5.
 
 **S4 (proved; from S1 and an output floor).** If every entry of M_K is ≥ f/n (f = 1/(4e^{8H}) from `sinkhorn_executed`
 under its hypotheses), then ‖dM_K‖_∞ ≥ (f/n)‖W_K‖_∞ ≥ (f/(4n)) Δ(W_0), and Δ(W_0) = Δ(dZ) at ε = 0. This is a pointwise
@@ -72,7 +73,7 @@ E = e_{00} + e_{11} − e_{01} − e_{10} (Δ(E) = 4): n·max|dM| / ((e^{−4H}/
 
 **Engine.** Exponents unchanged (v − size forward and backward). The composed constants C(κ, T) of
 `SINKHORN_STEP_DERIVATIVE` and the 4^{r+1} of `SINKHORN_EXECUTED` could be replaced for ε = 0 past S2's crossover once
-S2 is composed over rounds; the ε > 0 path keeps its current bounds until S3 or (H_osc) is proved.
+S2 is composed over rounds; S3 and (H_osc) give a K-uniform log-Jacobian constant that no rule reads; the copy rule reads S5b.
 
 **Lean** (`Proofs/StreamMix.lean`, proved; no rule reads them beyond `SINKHORN_STEP_DERIVATIVE`'s identity):
 `sinkhorn_cross_ratio_invariant` (S1 as log M − log A ∈ V: M_ij M_kl A_il A_kj = M_il M_kj A_ij A_kl, every K and ε;
@@ -82,7 +83,7 @@ step; the claim identity is its vector form); `sinkhorn_step_weighted_contractio
 `sinkhorn_round_osc` (one round of S2's recursion for floored stochastic kernels), `sinkhorn_round_osc_invariant`
 (its round-to-round bound), `sinkhorn_round_kernels_executed` ((F) on executed ε = 0 states) and
 `sinkhorn_round_osc_executed` (the round on them). Open: composing the linearised steps into the recursion over all
-K, and (H_osc).
+K at ε = 0.
 
 ### 1.5 S5: the adjoint on copied streams (column-constant cotangents)
 
@@ -93,35 +94,18 @@ column sums, with cotangent G_jk = h_k (column-constant; h_k := ⟨u_k, x⟩ fro
 **S5a (proved; ε = 0, every K, Z).** The last step is a column normalisation, so c ≡ 1 and ∇_Z L = 0 identically (the
 engine: `Sinkhorn.fixed_sums`, `FIXED_SUM_ANNIHILATION`, `onset.first_block_null`; no symmetry used).
 
-**S5b (conjectured; ε > 0).** c_k = s_k/(s_k + ε) at the last step and the earlier steps contract the dependence on Z:
-‖∇_Z c‖ ≤ ε C ρ^(K−1), ρ < 1 from the entry floor of `sinkhorn_executed`. Checked (`tests/test_streammix.py`, K = 1..5):
-nonzero and falling by more than 10× per iteration at uniform logits (×ε) and at diagonal logits. ρ depends on the logit
-scale: ≈ 0.06 at scale 0.1 (the replicas' init), ≈ 0.3 at scale 1, → 1 as the range grows. At the executed K = 20 the
-replica's defect is below fp64 resolution (the gradient floors at round-off, ~1e-22, from K ≈ 5).
-
-
-
-*Proof outline* (finite differences, |Z′ − Z| ≤ v; no step found false, but steps 5 and 7 are not written out, so this
-stays conjectured). Notation: X_t post-column states, Y_t = rows(X_t), m = 1/(4e^{8H}), ω_s = 1/(8e^{16H}n); the proved
-floors give r_t, s_t ≥ m ≥ ε and X_ij/r_i ≥ ω_s; θ(u) = log(max u/min u) over all comps.
-1. *Exact pair recursion.* With X_t = x_t A y_t, N_t = (x_t/x′_t ; y′_t/y_t) obeys N_{t+1} = F_t(N_t), each new comp a
-   mediant of the old comp (weight at most w̄ = e^Θ/(e^{−2v} + e^Θ) < 1, the ε leak) and a kernel average; F_t is monotone, 1-homogeneous. The
-   increments are φ_i = log((r′_i+ε)/(r_i+ε)), ψ_j = log((s′_j+ε)/(s_j+ε)), and c′ − c = (ε/σ)(1 − e^{−ψ}), σ ≥ m.
-2. *Lemma J.* If θ(N_b) ≤ Θ: θ(F N_a/F N_b) ≤ θ₀ − log(1 + γ(1 − e^{−θ₀})), θ₀ = θ(N_a/N_b), γ = (1−w̄)(1−w̄′)ω₀ with
-   w̄ = e^Θ/(e^{−2v}+e^Θ), w̄′ = 1/(e^{−Θ−4v}+1), ω₀ = e^{−4v−Θ}ω_s (top/bottom shrink of the ratio hull; Doeblin in step 1).
-3. *Single trajectory.* The pair (X_t, X_{t+1}) has α = 1 and fixed point 1 of every F_t, so its defects decay
-   geometrically; the total-mass identity plus a sign argument gives |log(r_t+ε)|, |log(s_t+ε)| ≤ θ.
-4. *A priori:* θ(N_t, 1) ≤ 9v/g₁ for v ≤ v₀ (J with reference 1).  5. *Increments:* ϑ_t = θ(N_{t+1}/N_t) obeys
-   ϑ_{t+1} ≤ ϑ_t − g(ϑ_t) + ζ_t, ζ_t ≲ (e^{2θ^s_t} − 1)(e^{4v+Θ_v} − 1): the ε leak cancels exactly in the kernel change,
-   leaving the factor v. Written out for the P block only; the R block and the constant 8 are not derived.
-6. *Level lemma.* Σ_j σ_j(e^{ψ_j} − 1) = ε Σ_i ς_i^{−1}(1 − e^{−φ_i}) (total mass of Y) forces |ψ_j| ≤ ϑ_t by signs.
-7. *Rate.* ϑ_t ≤ C₁ v (t+1) max(1−g₁, μ)^t, so any ρ > max(1−g₁, μ); larger v by subdividing the segment. The explicit v₀
-   and "all ϑ_t ≤ 1" are not derived.
-The proved ρ ≈ 1 − g₁ (g₁ ≈ 1e-5 at n = 2, H = 0.2) is uninformative at K = 20; the measured ρ is 0.03–0.1.
-`experiments/spectral_view.py::column_sum_checks` (pinned in `tests/test_spectral_view.py`): the unrolled iteration equals
-`torch_ops.sinkhorn`, the recursion of step 1 and the level lemma hold to 1e-14, and |Δc|/(ε v), computed from the
-defects, is the same at ε = m/2, 1e-3, 1e-6 and falls by more than 5× per iteration. Lemma J and the constant 8 of
-step 5 were probed on random states only (not pinned).
+**S5b (proved; 0 < ε < 1).** `sinkhorn_column_sensitivity` (`Proofs/SinkhornSensitivity/Main.lean`, p19 by another
+route): for |Z| ≤ H, |E| ≤ 1 and K ≥ 1, |D c_K[E]| ≤ ε C₁(ε, H) (1 − δ(ε, H+1)/2)^(K−1), C₁ explicit and n-free; for
+ε ≤ ½, C = `sinkC1Bar H` and ρ = 1 − 1/(e^{2(H+1)} + 1)^5 (claims.SINKHORN_COLUMN_SENSITIVITY). This bounds ‖∇_Z c_j‖₁:
+per entry (the rules' RMS exponents) it is n times weaker than a generic gradient's RMS, so a growing matrix's
+declared iteration growth still allows C a matrix-size factor. The route interpolates a K-uniform second-derivative
+bound on the segment Z + sE (Taylor/Landau), so δ is taken at H + 1 and C₁ carries the squared inverse gap:
+measured/bound ≤ 2e-7 (`tests/test_claims_sinkhorn_sensitivity.py`); the ε ≤ ½ form is numerically vacuous at
+practical K (ρ = 1 − 2.5e-6 at H = 0.25). Open (no rule reads it): δ(H) via p19's fixed-point derivative, and the
+Hessian (5).
+Checked (`tests/test_streammix.py`, K = 1..5): nonzero and falling by more than 10× per iteration at uniform logits
+(×ε) and at diagonal logits; the measured ρ is ≈ 0.06 at logit scale 0.1, ≈ 0.3 at scale 1, → 1 as the range grows. At the executed K = 20 the replica's
+defect is below fp64 resolution (~1e-22, from K ≈ 5).
 
 **Permutation symmetry does not give exact zero for ε > 0.** The loss is symmetric under row permutations only (identical
 sources; the h_k differ per output), so at symmetric Z the gradient is only constrained to be column-constant, which the
@@ -129,32 +113,10 @@ row softmax does not annihilate and ε > 0 has no column gauge for (S1). Zero co
 first-block logits (α_res · random per-copy linear `fn` + base_res) are not symmetric at init anyway
 (`tests/test_frontier_replicas.py`).
 
-**Engine.** ε = 0: exactly zero, structural. ε > 0: the copy rule states the formula ε C ρ^(K−1) (C, ρ unproved) and keeps
-
 **Engine.** ε = 0: exactly zero, structural. ε > 0: the copy rule states the formula ε C ρ^(K−1)
-(C, ρ unproved; S5b is an outline, not a bound on the engine formula) and keeps
-the gradient scale as the upper bound for a fixed K; under the declared iteration growth
+(S5b) and keeps the gradient scale as the upper bound for a fixed K; under the declared iteration growth
 `Assumptions.sinkhorn_defect_decay` it takes the ε scale minus γ (γ only matters as a boolean on the reachable fixed-size
 path, where the centered part dominates).
-
-**Lean target** (statement only; open, finite-difference form like `sinkhorn_column_defect_sensitivity`):
-```
-theorem sinkhorn_column_sum_sensitivity {n : ℕ} (hn : 1 ≤ n) (H ε : ℝ) (hε : 0 < ε) (hεH : 4 * Real.exp (8 * H) * ε ≤ 1) :
-  ∃ C ρ : ℝ, 0 ≤ C ∧ ρ < 1 ∧ ∀ (K : ℕ) (Z Z' : Fin n → Fin n → ℝ), (∀ i j, |Z i j| ≤ H) → (∀ i j, |Z' i j| ≤ H) →
-    ∀ k, |∑ i, Ops.sinkhorn (K + 1) ε Z' i k - ∑ i, Ops.sinkhorn (K + 1) ε Z i k|
-          ≤ ε * C * ρ ^ K * ⨆ i, ⨆ j, |Z' i j - Z i j|
-```
-(ρ, C independent of K, Z, Z'; n may enter C.)
-
-**Lean target** (statement only; open, finite-difference form like `sinkhorn_column_defect_sensitivity`; C, ρ before ε):
-```
-theorem sinkhorn_column_sum_sensitivity {n : ℕ} (hn : 1 ≤ n) (H : ℝ) :
-  ∃ C ρ : ℝ, 0 ≤ C ∧ 0 ≤ ρ ∧ ρ < 1 ∧ ∀ ε : ℝ, 0 < ε → 4 * Real.exp (8 * H) * ε ≤ 1 → ∀ (K : ℕ) (Z Z' : Fin n → Fin n → ℝ),
-    (∀ i j, |Z i j| ≤ H) → (∀ i j, |Z' i j| ≤ H) → ∀ v, 0 ≤ v → (∀ i j, |Z' i j - Z i j| ≤ v) → ∀ k,
-      |∑ i, Ops.sinkhorn (K + 1) ε Z' i k - ∑ i, Ops.sinkhorn (K + 1) ε Z i k| ≤ ε * C * ρ ^ K * v
-```
-(`v` replaces the supremum of the sup-norm distance, equivalent for n ≥ 1. Reductions that would feed it: the ε/m²
-Lipschitz bound of s ↦ s/(s + ε), K = 0 from `ratio_softmax`, subdivision of the segment.)
 
 ## 2. Normalised stream: a pathwise operator-norm reduction of the transport hypothesis
 

@@ -25,29 +25,34 @@ theorem forward_act_relu_sound (op : OpInfo) (hk : op.kind = "act") (hf : op.fn 
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact ⟨_, rfl, upper_of_val_eq (upper_of_single hx K hid h0) (by simp)⟩
 
-/-- `forward` of tanh / SiLU / GELU: claims.ACT_BOUNDED_FORWARD (|act z| ≤ |z|, so ms(act x) ≤ ms(x); GELU:
-    |gelu z| ≤ |z| as well). The `require_le` on the input is not needed for this upper bound. -/
+/-- `forward` of tanh / SiLU / GELU / ReLU6 / hardswish: claims.ACT_BOUNDED_FORWARD (|act z| ≤ |z|, so
+    ms(act x) ≤ ms(x)). The `require_le` on the input is not needed for this upper bound. -/
 theorem forward_act_bounded_sound (op : OpInfo) (hk : op.kind = "act")
-    (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu") (x : Exp) (rest : List Exp) (p : Option ParamScales)
+    (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨ op.fn = "relu6" ∨ op.fn = "hardswish")
+    (x : Exp) (rest : List Exp) (p : Option ParamScales)
     (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects) (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  rcases hf with hf | hf | hf <;>
+  rcases hf with hf | hf | hf | hf | hf <;>
   · simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue,
       ACT_BOUNDED_FORWARD] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     exact ⟨_, rfl, upper_of_val_eq (upper_of_single hx K hid h0) (by simp)⟩
 
-/-- `forward` of the sigmoid: claims.ACT_SIGMOID_FORWARD (0 < sigmoid < 1: an O(1) output whatever the input). Here `hid` is essentially the conclusion (a bounded output): the theorem only checks that the model's term is the
-    unit exponent; the content is the claim's own (proved) bound. -/
-theorem forward_act_sigmoid_sound (op : OpInfo) (hk : op.kind = "act") (hf : op.fn = "sigmoid") (x : Exp)
+/-- `forward` of sigmoid / hardsigmoid / bounded_decay: claims.ACT_SIGMOID_FORWARD, ACT_HARDSIGMOID_FORWARD,
+    BOUNDED_DECAY_FORWARD (an O(1) output whatever the input). Here `hid` is essentially the conclusion (a bounded
+    output): the theorem only checks that the model's term is the unit exponent; the content is the claim's own
+    (proved) bound. -/
+theorem forward_act_const_sound (op : OpInfo) (hk : op.kind = "act")
+    (hf : op.fn = "sigmoid" ∨ op.fn = "hardsigmoid" ∨ op.fn = "bounded_decay") (x : Exp)
     (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy : ℝ → ℝ) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K) : ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue,
-    ACT_SIGMOID_FORWARD] at h
-  obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-  exact ⟨_, rfl, K, fun N hN => by simpa [val] using hid N hN⟩
+  rcases hf with hf | hf | hf <;>
+  · simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue, ACT_SIGMOID_FORWARD,
+      ACT_HARDSIGMOID_FORWARD, BOUNDED_DECAY_FORWARD] at h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    exact ⟨_, rfl, K, fun N hN => by simpa [val] using hid N hN⟩
 
 /-! ### norms -/
 

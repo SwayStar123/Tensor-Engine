@@ -2,6 +2,10 @@
 import argparse
 import math
 from collections import defaultdict
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine.calculus import ADAM, MUON
 from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, _deviations, attnres_graph

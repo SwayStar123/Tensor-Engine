@@ -25,8 +25,12 @@ import argparse
 import functools
 import math
 from dataclasses import dataclass
+from pathlib import Path
+import sys
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.exact_arithmetic import stochastic_round
 from experiments.seeded_escape_shipped import LOG_ABS_NORMAL, mean, shuffled_reductions

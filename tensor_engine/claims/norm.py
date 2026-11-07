@@ -42,7 +42,8 @@ RMS_NORM_OUTPUT = Claim(
 
 RMS_NORM_OUTPUT_NONUNIFORM = Claim(
     name="rms_norm_output_nonuniform",
-    used_by="rules._norm_output (norm with a learned gain: the rule reads the gain's entry scale)",
+    used_by=("none read it: the norm rule reads the gain's entry scale through RMS_NORM_OUTPUT (norm with a learned "
+             "gain); this claim states the exact non-uniform-gain mean square"),
     statement=("RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) with an arbitrary, "
                "non-uniform gain g and any input x with ms = mean_j x_j^2 > 0: mean_i out_i^2 = "
                "(sum_i g_i^2 w_i) ms / (ms + eps) with the convex weights w_i = x_i^2 / sum_j x_j^2 (they sum "

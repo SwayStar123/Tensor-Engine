@@ -38,10 +38,13 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import sys
 
 import numpy as np
 import torch
 import torch.nn.functional as F
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 import experiments.coord_check_axes as c
 from experiments.hdit_diffusion import eval_batch, hdit_engine, load_cifar
