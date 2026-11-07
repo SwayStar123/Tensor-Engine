@@ -404,8 +404,9 @@ class Tape:
         return self._summed_map(gs, None, dims)
 
     def _summed_map(self, g: Series, mapfn, dims, name: str = "", collapse=None, fluctuations: bool = True) -> Series:
-        """``g`` summed by the linear map ``mapfn`` over the particles of ``dims`` (None: already summed), as the true sum
-        (`_add_sum`): ``mapfn`` of the squared entries (which a map with 0/1 entries sums) gives each part its null test.
+        """``g`` summed by the linear map ``mapfn`` over the particles of ``dims`` (None: already summed), as the
+        true sum (`_add_sum`): ``mapfn`` of the squared entries (which a map with 0/1 entries sums) gives each part its
+        null test.
         ``collapse``: the parity of a CLT part (`Layout.collapsed`; default none); without ``fluctuations`` it is
         dropped (its LLN limit is exactly zero)."""
         out = Series()

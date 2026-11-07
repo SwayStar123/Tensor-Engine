@@ -4671,8 +4671,8 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
     stream op's scales are its stream's) and these reads: a change reads its inputs' forward scales and changes, a
     forward its inputs' forward scales but not those it is invariant to (`_scale_free`), a gradient its consumers'
     gradients and its consumers' inputs' scales (and outputs' forward), a ``param`` row its uses' gradients and inputs'
-    scales (the trained scales under `GradientScale.TRAINING`). `evaluate_lax_sound_upto` (Violated.lean) proves only the input and stream closure for
-    changes; the other reads are read off the code, not proved."""
+    scales (the trained scales under `GradientScale.TRAINING`). `evaluate_lax_sound_upto` (Violated.lean) proves only
+    the input and stream closure for changes; the other reads are read off the code, not proved."""
     if not own:
         return {}
     items = list(dict.fromkeys(item for found in own.values() for item in found))
