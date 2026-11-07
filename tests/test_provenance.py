@@ -382,10 +382,11 @@ def test_an_op_keeping_its_input_s_dims_links_none_of_them(op):
     assert layout.sum_of(par_mul(carried, {"U": -1}), [d])[1:] == layout.sum_of({}, [d])[1:]   # one draw: U U is even
 
 
-def test_a_merge_into_a_dim_another_parameter_indexes_links_instead_of_mapping():
-    """A merge of (heads, head_dim) conflates when its output dim also indexes a parameter not reading it (the
-    residual's d_model, as attnres): its keys cannot be mapped (`Layout.segments` is empty) and its dims are linked
-    graph-wide; into a dim only its reader indexes, it maps keys and links nothing."""
+def test_a_merge_read_by_a_matrix_of_its_dim_on_both_sides_links_instead_of_mapping():
+    """A merge of (heads, head_dim) conflates when a matrix reading it has the merged dim on its other side too (attnres:
+    W_o of d_model x d_model): its keys cannot be mapped (`Layout.segments` is empty) and its dims are linked
+    graph-wide. Into a dim its reader maps elsewhere it maps keys and links nothing, through an op without a matrix in
+    between too."""
     from tensor_engine.primitives.depth_read import attnres_graph
     from tensor_engine.tp.tape import conflates
 
@@ -399,7 +400,8 @@ def test_a_merge_into_a_dim_another_parameter_indexes_links_instead_of_mapping()
     g = Graph()
     heads, head_dim, d, merged = g.dim("heads", width=1), g.dim("head_dim"), g.dim("d", width=1), g.dim("m", width=1)
     o = g.linear(g.input("x", d), (heads, head_dim), "W_v")
-    g.loss(g.linear(g.reshape(o, (merged,), "merge"), d, "W_o"))
+    read = g.scale(g.reshape(o, (merged,), "merge"), Mono.of(), "scaled")
+    g.loss(g.linear(read, d, "W_o"))
     fresh = Layout(g, {"heads": 2, "head_dim": 8, "d": 16, "m": 16}, 2)
     op = g.tensors["merge"].producer
     assert not conflates(g, op) and fresh.segments(op) == ((frozenset({"heads"}), frozenset({"m"})),)

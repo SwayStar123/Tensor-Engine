@@ -187,7 +187,7 @@ rows: a fixed norm ε the limit resolves and the engine assumed away (now a per-
 rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)).
 Step-0 forward rows are judged against the init-time forward (`onset.init_forward`: zero-init parameters, untrained ones included, at zero); "bound" rows remain only where its zeta limit refuses ([log](findings_log.md#2026-11-06--step-0-forward-rows-are-judged-against-the-init-time-forward)).
 A scalar gate's training-built common part is nonzero but below the limit's 32-particle floor (0.04 sd at width 16; resolved at 1024): stated per parameter, such rows are open "nondegeneracy" rows; the q/k-norm gains' mean is attained under SGD and not shown either way under Adam up to r = 64 (a candidate eps fault); the stated training-built means are now upper bounds ([log](findings_log.md#2026-11-07--the-qk-norm-gains-common-part-is-attained-under-sgd-not-shown-under-adam)).
-A TP regroup into a dim another parameter indexes (heads into the residual's d_model) is linked graph-wide: mapping its keys per tensor misreads the residual's keys (open: the link on a branch it does not carry, [log](findings_log.md#2026-11-07--a-regroup-into-a-dim-another-parameter-indexes-cannot-carry-keys-per-tensor)).
+A TP merge read by a square same-named matrix (heads into d_model, W_o) is linked graph-wide: mapping its keys per tensor misreads the residual's keys (open: keys by axis, not name, [log](findings_log.md#2026-11-07--a-merge-read-by-a-square-same-named-matrix-cannot-carry-keys-per-tensor)).
 A depth read over one source has an exactly zero query gradient (a softmax over one entry); the engine and onset read its update nonzero (open, [log](findings_log.md#2026-11-07--a-one-source-depth-reads-query-takes-no-step-the-engine-reads-it-nonzero)).
 F11's hyper-connection deficit is an init copy deviation (r^-1/2) the transient orders read as trained, open ([log](findings_log.md#2026-11-06--hyper-connections-under-muon-f11-an-init-copy-deviation-the-transient-orders-read-as-trained)).
 The engine reads a feature reduction's coherence for all summed dims at once: a copied centred sum is LLN (n^0, truth n^-1/2) ([log](findings_log.md#2026-11-06--a-feature-reductions-coherence-is-per-summed-dim-the-engine-reads-it-for-all-of-them)).
@@ -510,7 +510,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [A regroup into a dim another parameter indexes cannot carry keys per tensor](findings_log.md#2026-11-07--a-regroup-into-a-dim-another-parameter-indexes-cannot-carry-keys-per-tensor)
+- [A merge read by a square same-named matrix cannot carry keys per tensor](findings_log.md#2026-11-07--a-merge-read-by-a-square-same-named-matrix-cannot-carry-keys-per-tensor)
 - [A one-source depth read's query takes no step; the engine reads it nonzero](findings_log.md#2026-11-07--a-one-source-depth-reads-query-takes-no-step-the-engine-reads-it-nonzero)
 - [The q/k-norm gains' common part is attained under SGD, not shown under Adam](findings_log.md#2026-11-07--the-qk-norm-gains-common-part-is-attained-under-sgd-not-shown-under-adam)
 - [Step-0 forward rows are judged against the init-time forward](findings_log.md#2026-11-06--step-0-forward-rows-are-judged-against-the-init-time-forward)

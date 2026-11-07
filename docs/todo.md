@@ -54,10 +54,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   isotropic law, mixed fixed/slow clocks, typed claims. → `research/optimizer_calculus.md` "Open (task 79)"; SCG items
   → `research/scg_batch.md` "Open (todo, 2026-11-05)"
 - **The TP limit as the reference: leftovers.** The reference and the sweep are done (task 81); open: step-1
-  transients, uncertified nondegeneracy means, unheld crossovers, out-of-reach ops; a regroup into a dim another
-  parameter indexes (heads into the residual's d_model) is linked graph-wide (`tape.conflates`): a sum over that dim
-  on a branch it does not carry can read CLT, and `Layout.collapsed` keeps its views past the merged contraction. → `research/tp_calculator.md`
-  "The limit as the reference"
+  transients, uncertified nondegeneracy means, unheld crossovers, out-of-reach ops; keys indexed by dim name, not axis:
+  a merge read by a matrix with the merged dim on both sides (every zoo transformer's W_o) is linked graph-wide
+  (`tape.conflates`), so a branch it does not carry can read a sum over d_model CLT; `collapsed` and
+  `keeps_derived_axes` do not read the links; a square same-named matrix conflates its sides without a regroup too.
+  → `research/tp_calculator.md` "The limit as the reference"
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
   derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage

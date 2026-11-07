@@ -3,14 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-07 — A regroup into a dim another parameter indexes cannot carry keys per tensor
+## 2026-11-07 — A merge read by a square same-named matrix cannot carry keys per tensor
 
-TP limit, attnres (heads merged into the residual's d_model): mapping the gradient's keys back through the merge puts
-the residual's keys (unembed, W_o's output side) on heads, and the limit's attention gradients fall 7-13 % below finite
-width (`test_gradients_match_finite_width[attnres]`); the same graph merged into a fresh dim matches. Keeping the
-gradient's keys instead moves parallel_block's step-1 rows from real to open (the fresh-dim graph keeps them real). Such
-a regroup (`tape.conflates`) is linked graph-wide, as before task 81; per-tensor views elsewhere. Open: the link on a
-branch the regroup does not carry.
+TP limit, attnres (heads merged into d_model, read by W_o of d_model x d_model): mapping the gradient's keys back
+through the merge puts W_o's output-side keys (unembed's residual index) on heads, and the limit's attention gradients
+fall 7-13 % below finite width (`test_gradients_match_finite_width[attnres]`); merged into a fresh dim, it matches.
+Keeping every gradient key unmapped instead moves 11 step-1 rows of parallel_block merged into a fresh dim from real to
+open. So such a merge (`tape.conflates`: every zoo transformer) is linked graph-wide, as before task 81, and the others
+carry keys per tensor both ways. Open: with the link, a branch the merge does not carry reads a sum over d_model CLT
+(an extra branch onto b: r = 8 off by -0.5 before the criterion was narrowed to the reading matrix); the fix is keys
+by axis, not dim name.
 
 ## 2026-11-07 — A one-source depth read's query takes no step; the engine reads it nonzero
 
