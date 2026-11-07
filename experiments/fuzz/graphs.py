@@ -368,8 +368,10 @@ class _Writer:
         # an on-range activation's input bounded first (`primitives.base.entry_tail`): its sub-Gaussian
         # (expectation-only) rule is left out on purpose, as below a width crossover its base constant sets the gate
         # fires on a correct rule (`tests/test_conformance.py`, `assumptions.subgaussian_input`)
-        if ACTIVATION_TABLE[fn].on_range is not None:
+        if ACTIVATION_TABLE[fn].on_range is not None or ACTIVATION_TABLE[fn].floored:
             x = self("act", x, "tanh", self.name("act"))
+        if ACTIVATION_TABLE[fn].floored:      # a positive floor at every step: a sigmoid of a capped input
+            x = self("act", x, "sigmoid", self.name("act"))
         return self("act", x, fn, self.name("act"))
 
     def width_dim(self, stem: str, base: int) -> _D:

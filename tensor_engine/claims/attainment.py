@@ -48,13 +48,14 @@ def match(term: Affine | None, out, same_side: bool) -> str:
 
 
 def symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
-    """Name a term's variables as positivity-table roles name the rule's inputs."""
+    """Name a term's variables as positivity-table roles name the rule's inputs (an input's init or trained scale: x<i>,
+    as a noise channel reads its input at the trained scale)."""
     out: dict[str, Fraction] = {}
     for var, coefficient in term.coeffs:
         index = _input_of(op, var) if var.kind in (
-            "F", "Dshared", "Dlocal", "Dprop", "Dprop_grown", "S", "Sprop") else None
+            "F", "T", "Dshared", "Dlocal", "Dprop", "Dprop_grown", "S", "Sprop") else None
         if index is not None:
-            name = f"x{index}" if var.kind == "F" else f"dx{index}"
+            name = f"x{index}" if var.kind in ("F", "T") else f"dx{index}"
         elif var.kind in ("sigma", "mu", "grown") and op.param is not None and var.owner == op.param.name:
             name = var.kind
         elif var.kind == "alpha" and var.owner == op.output.name:
