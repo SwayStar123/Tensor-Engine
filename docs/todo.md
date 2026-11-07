@@ -8,12 +8,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 ## Now: the library path and the release
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - Fit the weighted mix of derived path terms for every tied row, not only DeepSeek's stream rows (decided
-    2026-11-06), with the extra widths (to 2048) registered in PROTOCOL before any stage.
-  - Module conformance in 1a.1 moves to the calibrated gate (`validate.off`, allowance 0.4) with a power-ruled seed
-    count (decided 2026-11-06).
-  - DeepSeek is not release-ready: four stream rows undetermined (findings 2026-11-06 'A gain-1 cycle…'), 273
-    conformance clusters (task 38, P0.10.2). Also: pilot power, probe cost, omitted cross terms.
+  - Llama's seed count pending the user's choice: (a) 4096 as a sixth width (59), (a)+(b) (37 / 41), (a)+(c)
+    (18 / 32). → PROTOCOL change log 2026-11-06 (seed-count options)
+  - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its decoder stream cannot be shown
+    free of a slow decay; its conformance count needs a pilot in more than 15 GB.
+  - Also open: pilot power (per test, not joint; a count's 90% range ×0.3–8.7), probe cost, omitted cross terms.
 - **Release target seed count (user decision).** Δ = κ_lcb h²/8 comes from P's Engine arm in sequential looks (4 .. 64
   seeds, the largest bound used; ≤ 186 extra runs ≈ 117 GPU-h per architecture). With r = σ/(κh²), σ the shift-free
   run noise, Δ is determined at r ≤ 0.5 and in 83% of pilots at r = 1; the realised n (median) is 59 / 386 / 2080 /
