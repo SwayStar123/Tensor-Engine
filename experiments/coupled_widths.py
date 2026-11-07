@@ -31,8 +31,8 @@ CONTROL_PILOT = 12    # the first seeds fit the controls' coefficients B; the re
 LOG2_LR = {"engine": -8, "sp": -10, "mup": -10}
 CONTROLS = ("none", "init+data")
 CHUNK = 128    # draws `rejections` simulates at once (memory: CHUNK x seeds x widths)
-# `operating_point`'s mutants: the registered slowest vanishing, a faster one and a slower one (each RMS^power ~ its
-# law times n^-d)
+# `operating_point`'s mutants RMS^power ~ law times n^-d: the registered slowest vanishing, a faster one (n^-1 in an
+# RMS² law in n^-1: a law term, which only the low-side t sees) and a slower one
 MUTANTS = (coord.DECAY, 0.5, 0.15)
 
 # design: (seed of the k-th width from the nominal seed, nested init)
@@ -303,20 +303,15 @@ def calibrate(fit, n, level, reps, seed=0):
     return rejections(fit, {**null_means(fit), "decay": decayed_mean(fit, coord.DECAY)}, n, level, reps, seed)
 
 
-def visible_decay(fit, tolerance=1e-4):
-    """The slowest decay d the lack-of-fit test can see at some count: the smallest d in (0, 1] whose decayed mean lies
-    outside the null set (`seeds.decayed`, not `coord.in_null`), by bisection to ``tolerance``; None if none does.
-    Membership is taken as monotone in d."""
-    def outside(d):
+def visible_decay(fit, steps=256):
+    """The slowest decay d the lack-of-fit test can see at some count: the smallest d on a grid of ``steps`` in (0, 1]
+    whose decayed mean lies outside the null set (`seeds.decayed`, not `coord.in_null`); None if none does. Not
+    monotone in d: a decay the law's terms carry (d = 0.5 or 1 for an RMS² law in n^-1) is invisible again."""
+    for d in np.arange(1, steps + 1) / steps:
         q, mu, _ = release_seeds.decayed(fit, d)
-        return not coord.in_null(mu, q, fit["null"])
-
-    if not outside(1.0):
-        return None
-    low, high = 0.0, 1.0
-    while high - low > tolerance:
-        low, high = (low, (low + high) / 2) if outside((low + high) / 2) else ((low + high) / 2, high)
-    return high
+        if not coord.in_null(mu, q, fit["null"]):
+            return float(d)
+    return None
 
 
 def rows_by_key(designs):

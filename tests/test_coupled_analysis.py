@@ -914,7 +914,7 @@ def test_operating_point_holds_the_level_and_its_mutants_fire_at_different_count
     """An exact law (K = {0}) at registered-like correlation: the level on the law within Monte Carlo error; per
     mutant the shipped test's rate within Monte Carlo error of `seeds.decay_power`, whose crossing of POWER is its
     count; faster decays fire at fewer seeds (d = 0.5, then 0.3, then 0.15). With K = {0} every decay is visible
-    (`visible_decay` at the bisection's tolerance); a wide box hides the slow ones."""
+    (`visible_decay` at its grid's first step); a wide box hides the slow ones."""
     reps, draws = 400, 400
     rng = np.random.default_rng(21)
     record = {"arch": "llama", "widths": WIDTHS, "steps": 10, "seeds": list(range(1, 33)), "device": "cpu",
@@ -937,6 +937,6 @@ def test_operating_point_holds_the_level_and_its_mutants_fire_at_different_count
                 > release_seeds.decay_power(fit, n - 1, result["level"], draws, d))
         counts.append((d, n))
     assert [d for d, _ in sorted(counts, key=lambda c: c[1])] == sorted(coupled_widths.MUTANTS, reverse=True)
-    assert found["visible"] <= 1e-3
+    assert found["visible"] == 1 / 256
     wide = {**fit, "null": {"lo": [-0.05] * 5, "hi": [0.05] * 5}}
     assert coupled_widths.visible_decay(wide) > coord.DECAY
