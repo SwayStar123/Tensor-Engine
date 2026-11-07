@@ -29,7 +29,11 @@ from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import ANY
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
-                    InvalidTrainingState, evaluate_with_shares, forward_scales, state)
+                    InvalidState, evaluate_with_shares, forward_scales, state)
+
+
+class NoLimit(DerivationError):
+    """A state's forward has no limit as a parameter still zero vanishes (`_vanishing`)."""
 
 
 class DegenerateInit(DerivationError):
@@ -58,8 +62,9 @@ TRAINED_ALIGNMENT = Stated(
 
 REFUSED_RECURRENCE = Stated(
     "attainment unknown: recurrence refused",
-    "onset's recurrence refuses a training state (its rules raise issues there, `solve.InvalidTrainingState`), so no "
-    "order of the parameter is derived attained at any step, the steady order included.",
+    "onset's recurrence refuses a state (its rules raise issues there, `solve.InvalidState`, or its forward has no "
+    "limit as a parameter still zero vanishes, `NoLimit`), so no order of the parameter is derived attained at any "
+    "step, the steady order included.",
 )
 
 @dataclass(frozen=True)
@@ -440,10 +445,10 @@ class CommonPart:
 def alignment_params(derivation, optimizer) -> tuple[frozenset[str], Stated]:
     """(parameters, what they state): those whose gradient or update, or whose op's output change, holds at onset's
     fixed point only on `TRAINED_ALIGNMENT` (`Orders.trained_alignment`); every trained one, `REFUSED_RECURRENCE`,
-    where the recurrence refuses a training state."""
+    where the recurrence refuses a state."""
     try:
         rests = orders(derivation, optimizer).trained_alignment
-    except InvalidTrainingState:
+    except (InvalidState, NoLimit):
         return frozenset(p for p, r in derivation.params.items() if r.mu is not None), REFUSED_RECURRENCE
     changed = {op.param.name for op in derivation.graph.ops
                if op.param is not None and op.output.name in rests.get("delta", ())}
@@ -492,12 +497,12 @@ def _vanishing(v: Scale, zetas: set[str]) -> tuple[Scale | None, Scale]:
     for g in terms:
         signs = [{z: m.get(z) for z in zetas if m.get(z)} for m in g]
         if any(min(e.values()) < 0 < max(e.values()) for e in signs if e):
-            raise DerivationError(f"onset: {v} divides one parameter still zero by another: no limit")
+            raise NoLimit(f"onset: {v} divides one parameter still zero by another: no limit")
         if any(e and min(e.values()) < 0 for e in signs):
             continue
         kept = [m for m, e in zip(g, signs) if not e]
         if not kept:
-            raise DerivationError(f"onset: {v} grows as a parameter still zero vanishes (it divides by it): no limit")
+            raise NoLimit(f"onset: {v} grows as a parameter still zero vanishes (it divides by it): no limit")
         groups.append(kept)
     at_zero = normal([[Mono.from_dict({a: q for a, q in m.powers if a not in zetas}) for m in g]
                       for g in terms])
@@ -518,7 +523,7 @@ def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str]) -> dic
     for t, v in forward_scales(derivation, at, a).items():
         limit, bound = _vanishing(v, set(zetas.values()))
         if t in live and limit is None:
-            raise DerivationError(f"onset: {t} is nonzero at the state but its forward vanishes with {sorted(zero)}")
+            raise NoLimit(f"onset: {t} is nonzero at the state but its forward vanishes with {sorted(zero)}")
         out[t] = limit if t in live else bound
     return out
 

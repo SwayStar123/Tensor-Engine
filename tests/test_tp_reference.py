@@ -14,11 +14,11 @@ from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, deri
 from tensor_engine.assumptions import EXACT_CANCELLATION
 from tensor_engine.model_zoo.models import (attention_block, copy_sum, mlp, parallel_block, readout_into_stack,
                                            transformer)
-from tensor_engine.onset import REFUSED_RECURRENCE, TRAINED_ALIGNMENT, Orders, common_parts, orders
+from tensor_engine.onset import REFUSED_RECURRENCE, TRAINED_ALIGNMENT, NoLimit, Orders, common_parts, orders
 from tensor_engine.parameterization import rule_for
 from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
 from tensor_engine.tp import BASE_EPS
-from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidTrainingState
+from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidState
 from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _first_steps, _nondegeneracy,
                                       _past_crossovers, compare, rank_regime_mismatches, scalar_exp, verdicts)
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
@@ -240,11 +240,30 @@ def test_orders_are_memoised_on_what_they_read():
     assert orders(moved, SGD) is not ahead and orders(moved, SGD).update == ahead.update
 
 
-def test_a_recurrence_refusing_the_training_state_leaves_every_attainment_undetermined():
-    """Where onset's recurrence refuses a training state (a stream gradient that does not settle), no order is shown
-    attained at a fixed step: every trained parameter states that refusal, not the training-built alignment."""
-    d = derive_for(readout_into_stack(), ADAM)
-    with pytest.raises(InvalidTrainingState, match="invalid training state"):
+def _keys_joined_from_a_zero_part() -> Graph:
+    """Two windowed score parts joined along the keys, the second's keys and values zero at init: at a state where they
+    are still zero, the second part's scores vanish though its window is nonzero (no zeta limit)."""
+    g = Graph()
+    positions, width, head, classes = g.dim("positions"), g.dim("width", width=1), g.dim("head"), g.dim("classes")
+    h = g.linear(g.input("x", positions, encoding="dense"), width, "W_in")
+    q = g.linear(h, head, "W_q")
+    parts = [g.keymask(g.contract(q, g.linear(h, head, f"W_k{i}", zero_init=i == 1), over=head, name=f"s{i}"),
+                       f"near{i}", "window", count=2) for i in range(2)]
+    probs = g.softmax(g.concat(parts, (), "scores", along="positions"), "probs", mask="none")
+    values = g.concat([g.linear(h, head, f"W_v{i}", zero_init=i == 1) for i in range(2)], (head,), "values",
+                      along="positions")
+    g.loss(g.linear(g.attend(probs, values, "attended"), classes, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("build, refusal, match", [(readout_into_stack, InvalidState, "invalid training state"),
+                                                   (_keys_joined_from_a_zero_part, NoLimit, "forward vanishes")])
+def test_a_recurrence_refusing_a_state_leaves_every_attainment_undetermined(build, refusal, match):
+    """Where onset's recurrence refuses a state (a stream gradient that does not settle; a forward with no limit as a
+    zero-init part vanishes), no order is shown attained at a fixed step: every trained parameter states that refusal,
+    not the training-built alignment."""
+    d = derive_for(build(), ADAM)
+    with pytest.raises(refusal, match=match):
         orders(d, ADAM)
     trained = [name for name, r in d.params.items() if r.mu is not None]
     assert trained and all(REFUSED_RECURRENCE in d.param_stated[name] for name in trained)

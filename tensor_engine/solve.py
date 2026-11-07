@@ -180,8 +180,8 @@ class DesiderataConflict:
         return f"the stated desiderata conflict with stability ({reason}){self.frozen}"
 
 
-class InvalidTrainingState(DerivationError):
-    """A training state's rules raise issues (`state`): no scales to read there."""
+class InvalidState(DerivationError):
+    """A state's rules raise issues (`state`, `forward_scales`): no scales to read there."""
 
 
 class Unbounded(DerivationError):
@@ -4411,7 +4411,7 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions,
     grad, _ = _backward(d.graph, acts, scales, ctx)
     param_grads = _param_grads(d.graph, grad, acts, ctx)
     if ctx.issues:
-        raise InvalidTrainingState("invalid training state: " + "; ".join(ctx.issues))
+        raise InvalidState("invalid training state: " + "; ".join(ctx.issues))
     return ({t.name: mono_max(v for v in change[t].values() if v is not None) for t in d.graph.tensors.values()},
             {t.name: v for t, v in grad.items()}, param_grads)
 
@@ -4427,7 +4427,7 @@ def forward_scales(d: Derivation, scales: dict[str, ParamScales], a: Assumptions
             fwd[op.output] = mono_max(rule_memo.forward_terms(rules.forward, op, [fwd[t] for t in op.inputs],
                                                               scales.get(op.param.name if op.param else None), ctx))
     if ctx.issues:
-        raise DerivationError("invalid forward state: " + "; ".join(ctx.issues))
+        raise InvalidState("invalid forward state: " + "; ".join(ctx.issues))
     return {t.name: v for t, v in fwd.items()}
 
 
