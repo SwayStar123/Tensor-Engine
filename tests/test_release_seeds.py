@@ -721,7 +721,6 @@ def test_an_effect_whose_lower_bound_is_not_positive_gives_no_bound():
     assert reason.endswith(f"a pilot of {needed} seeds bounds it") and needed > 30
 
 
-@pytest.mark.slow
 def test_the_bound_covers_the_true_count_and_the_plug_in_does_not():
     """`seed_options.coverage` on a synthetic truth (two rows of the close ratios' law, 64 seeds of quiet noise): over
     200 simulated 32-seed pilots, each bound finite (so coverage is not carried by undetermined bounds), the bound
