@@ -48,11 +48,12 @@ CONVOLUTION_SIZES = 0.3     # 8-32 channels through 3-tap kernels: the taps' con
 L2_SIZES = 0.15             # 4-16 entries normalised: the norm's 1/count correction
 BRACKET_SIZES = 0.1         # 16-256 positions at d_model 64: the q, k, v gradients against the CLT / coherent bracket
 ATTENTION_SIZES = 0.2       # the same: the scores' and weights' forward scales, through the softmax's 1/T corrections
-GRAPH_SIZES = 0.3           # widths 32-128, 6 nodes: a finite-size bias bound, not derived; n^1/2 mutations fire at it
+GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; passing maps' max |slope - exponent| on seeds
+                            # 0-63 / held-out 1000+: GCN 0.06 / 0.08, GAT (0-619) 0.15 / 0.11 (findings 2026-11-07)
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
-GRAPH_SEEDS = 24             # powered by the same rule: `off` counts an underpowered check as a failure
-GATE_SEEDS, GRAPH_ATTENTION_SEEDS = 24, validate.powered_seeds(130)     # 130 needed: the score vector's gradient
+GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check) at GRAPH_SIZES
+GATE_SEEDS, GRAPH_ATTENTION_SEEDS = 24, validate.powered_seeds(490)     # 487 needed at 163: GAT's `att` param
 HEAD = (Deviation("delta", "unembed", UPPER, HEAD_CHANGE),)
 
 
@@ -535,24 +536,18 @@ def test_mlp_width_exp_of_a_sub_gaussian_input():
     assert off(checks, MLP_SIZES) == []
 
 
-def _fixed_multiple(g: Graph, x, c: float, name: str):
-    """``x`` times a fixed ``c`` (exponent 0: `primitives.base.scaled_tail` keeps a sub-Gaussian tail)."""
-    y = g.scale(x, Mono(), name)
-    y.producer.attrs["base_factor"] = c
-    return y
-
-
 @pytest.mark.parametrize("factor", (1.0, 3.0))
 def test_mlp_width_exp_of_a_sub_gaussian_input_at_v_9_is_detected(factor):
     """``factor`` times a lookup (entries of variance ~1) is sub-Gaussian of variance proxy v ~ factor^2
     (`assumptions.subgaussian_input`). At v ~ 9 (crossover N ~ e^(2v) ~ 10^8) exp's mean square at widths 64-1024 is set
     by its largest entries and grows with the width: the gate fires. At v ~ 1 (the null, same graph, shrink and seeds)
     it is clean. The output is shrunk by e^-9 so the readout's cross-entropy does not saturate at v ~ 9. 50 seeds: the
-    firing count measured here (it fires from ~30), not the power rule's."""
+    smallest of 16 / 24 / 32 / 50 at which the gate fires on seeds 0-49 (none below; the null is clean from 24),
+    confirmed on held-out seeds 1000-1049 (fires, null clean; at 32 it fires there but not on 0-31)."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    h = g.act(_fixed_multiple(g, g.linear(g.input("x", d_in), n, "W_in"), factor, "scaled"), "exp", name="h0")
-    g.loss(g.linear(_fixed_multiple(g, h, math.exp(-9.0), "shrunk"), d_out, "W_out"))
+    h = g.act(g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "scaled", base_factor=factor), "exp", name="h0")
+    g.loss(g.linear(g.scale(h, Mono(), "shrunk", base_factor=math.exp(-9.0)), d_out, "W_out"))
     assert _exp_premises(g) == {subgaussian_input("h0", "exp", range_claims("exp"))}
     checks = conformance(g, ADAM, "width", **{**MLP_KWARGS, "seeds": 50})
     if factor == 1.0:
@@ -656,17 +651,18 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
         assert off(checks[axis], CONVOLUTION_SIZES) == []
 
 
-def _node_map_checks(aggregate, edit=lambda rules: rules):
+def _node_map_checks(aggregate, edit=lambda rules: rules, **options):
+    """``options``: the module's (`MessagePassing`); a bias fuses the readout's weight with it (unobservable)."""
     from tests.test_frontend_gather import EXAMPLES, MessagePassing
 
     def build(width):
-        return MessagePassing(width, aggregate)
+        return MessagePassing(width, aggregate, **options)
 
     traced = trace(build, EXAMPLES["TF"], (32, 64), {"x": "TF"})
     derivation = derive(traced.graph)
     checks = validate.module_conformance(build, EXAMPLES["TF"], traced, derivation,
                                          edit(parameterize(derivation, ADAM)), ADAM, ratios=(1, 2, 4),
-                                         seeds=GRAPH_SEEDS, device="cpu")
+                                         seeds=GRAPH_SEEDS, device="cpu", allow_unobservable=options.get("bias", False))
     return traced, checks["width"]
 
 
@@ -689,6 +685,23 @@ def test_frontend_fixed_node_map_conformance_fires_on_a_mutated_rule(aggregate):
 
     _, checks = _node_map_checks(aggregate, mutate)
     assert any(f.startswith("delta   lin2.weight ") for f in validate.fired(checks, GRAPH_SIZES))
+
+
+class OpenMiss(Exception):
+    """A recorded open miss (findings): the strict xfail below flips when it is fixed or another check fails."""
+
+
+@pytest.mark.xfail(strict=True, raises=OpenMiss, reason="open (findings 2026-11-07): a two-feature biased readout's "
+                   "forward scale falls with width (-0.4 to -0.5, engine 0); unattributed")
+def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
+    """The node map with a biased two-feature readout (the probe's GCN): every check passes except the bias's forward
+    scale (measured -0.48 se 0.05 on seeds 0-62, -0.37 to -0.41 on held-out 1000+; the engine's is 0)."""
+    traced, checks = _node_map_checks("index_add", bias=True, outputs=2)
+    assert expected_quantities(traced.graph) - set(traced.unobservable) <= measured(checks)
+    failing = off(checks, GRAPH_SIZES)
+    assert all(f.startswith("forward head.bias ") for f in failing), failing
+    if failing:
+        raise OpenMiss(failing)
 
 
 def _measured_module(build, example, layout, sizes, seeds, ratios, edit=lambda rules: rules):
@@ -741,14 +754,14 @@ def _attention_checks(edit=lambda rules: rules):
     return _measured_module(Attending, EXAMPLES["TF"], {"x": "TF"}, (32, 64), GRAPH_ATTENTION_SEEDS, (1, 2, 4), edit)
 
 
-@pytest.mark.slow           # ~15 s: 163 seeds
+@pytest.mark.slow           # ~50 s: 613 seeds
 def test_frontend_grouped_softmax_node_map_conformance():
     """Graph attention over a fixed graph: scores contracted with a learned vector, a softmax over each node's incoming
     edges (`feature_softmax` over fixed groups), the weighted messages summed, measured as derived."""
     assert off(_attention_checks(), GRAPH_SIZES) == []
 
 
-@pytest.mark.slow           # ~15 s: 163 seeds
+@pytest.mark.slow           # ~50 s: 613 seeds
 def test_frontend_grouped_softmax_node_map_conformance_fires_on_a_mutated_rule():
     """The same measurement flags the score vector with its init raised by n^1/2."""
     def mutate(rules):
@@ -758,7 +771,7 @@ def test_frontend_grouped_softmax_node_map_conformance_fires_on_a_mutated_rule()
     assert any(f.startswith("forward sum_1 ") for f in validate.fired(_attention_checks(mutate), GRAPH_SIZES))
 
 
-@pytest.mark.slow           # ~15 s: 163 seeds
+@pytest.mark.slow           # ~50 s: 613 seeds
 def test_frontend_grouped_softmax_conformance_fires_on_a_mutated_softmax_rule():
     """The same measurement flags the grouped softmax's own forward rule lowered by n^1/2, at its weights."""
     from experiments.fuzz.mutants import Mutant, planted

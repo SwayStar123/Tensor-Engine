@@ -81,7 +81,7 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys: masked logits, zero weights
 HELD = {MASKED: "masked logits at -inf", ZERO: "zero weights at 0"}
 KEPT, RELEASED = "kept", "released"     # what an op does to a key restriction (`Primitive.hidden_after`)
-BOUNDED, SUBGAUSSIAN = "bounded", "subgaussian"      # entry tails at init, lighter first (`entry_tail`)
+BOUNDED, SUBGAUSSIAN = "bounded", "subgaussian"      # entry tails at init, lighter first (`entry_tail`); scale-free
 POSITIVE, NONNEGATIVE = "positive", "nonnegative"    # entry floors, stronger first (`entry_floor`)
 
 
@@ -613,8 +613,10 @@ class Primitive:
         return False
 
     def entry_tail(self, op: Op, tails: list[str | None]) -> str | None:
-        """The tail of every output entry at init at every size given its inputs' (`entry_tail`): BOUNDED (an O(1) range
-        almost surely), SUBGAUSSIAN (sub-Gaussian of an O(1) variance proxy) or None (none derived). Default: an op
+        """The tail of every output entry at init at every size given its inputs' (`entry_tail`): BOUNDED (within a
+        fixed multiple of the entries' scale almost surely), SUBGAUSSIAN (for each fixed lambda, eventually in width,
+        E e^(lambda x / s) <= e^(lambda^2 v / 2), s the entries' scale) or None (none derived). The labels classify the
+        entry law's tail, not its scale. Default: an op
         keeping its inputs' entries up to fixed O(1) offsets and a multiplier (`keeps_entries`) keeps the heaviest as
         the multiplier allows (`scaled_tail`); any other derives none."""
         # a copy or broadcast of entries breaks the independence a SUBGAUSSIAN tail needs (`assumptions.subgaussian_input`)

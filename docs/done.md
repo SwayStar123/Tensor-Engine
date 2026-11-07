@@ -6,16 +6,12 @@
   jackknife, bend test, operating-point power) and `duration_gamma_probes.py` (edge ratio, q): γ ≈ 0.33 does not
   exclude the weak-force ½, and neither p23 explanation is excluded (findings 2026-11-07). SDE lr rules state
   `sde.OPTIMUM_TRANSFER`.
-- **Reach R1 (task 80, 2026-11-06).** Elementwise: `exp` (on a range; per op `bounded_input_range` or
-  `subgaussian_input` from `Primitive.entry_tail`, `bounded_data` for dense data, else refused; M = O(1) stated, the
-  Lipschitz certificate evaluates it), `abs`, `leaky_relu` (one family over its slope), `sqrt` on a derived positive
-  floor, integer powers as `mul`s; the act claims name every activation's executed op (audit L-1..L-3, L-5, L-7).
-  `roll` is a permutation; new `scan` primitive (cumsum / cumprod over a fixed extent). Non-token layouts: channel
-  gain, stack, zero tables, size-1 feature broadcasts (F-8), in-batch scores (`IN_BATCH_SCORES`), Swin window
-  partition and patch merging. Fixed-index maps (`PositionReduce` tables; nodes as positions) and GAT's edge softmax
-  over fixed groups. einsum as one matmul; feature pads by a fixed fraction; runtime-extent pads and slices;
-  `nn.Softmax`. In-place writes another node reads are refused; one coordinate of a width-scaling axis is refused
-  (findings 2026-11-06).
+- **Reach R1 (task 80, 2026-11-06).** Elementwise `exp` (on a stated range), `abs`, `leaky_relu`, `sqrt` on a derived
+  floor, integer powers; act claims name every executed op (audit L-1..L-3, L-5, L-7). `roll`, new `scan` primitive,
+  channel gain / stack / zero tables / size-1 broadcasts, einsum as one matmul, fixed-fraction feature pads,
+  runtime-extent pads and slices, `nn.Softmax`; in-place writes another node reads and one coordinate of a
+  width-scaling axis are refused. Trace, conformance open (findings 2026-11-07): in-batch scores (`IN_BATCH_SCORES`),
+  Swin window partition / patch merging, fixed-index maps and GAT.
 - **GA2 L-2b (2026-11-06).** Witness rows and the solver's forward classification cite ATTAINS keys by dataflow through
   one symbolic attribution (`attainment.Symbolic`); uncited rows 3202 -> 0.
 - **GA2 L-1b (2026-11-06).** Softplus' delta / backward claims state the executed ops: Lipschitz bound plus the

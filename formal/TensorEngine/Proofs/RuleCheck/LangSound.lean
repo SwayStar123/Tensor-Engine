@@ -507,10 +507,15 @@ theorem Cases.select_all {P : Expr → Prop} {v : String} {e : Expr} :
     · simp only [Cases.select, hv] at h
       exact Cases.select_all hall.2 h
 
+/-- The act rule reads claim `c` of its input: directly, or unless it reads the input sub-Gaussian. -/
+def ActClaim (e : Expr) (c : Claim) : Prop :=
+  e = .claim c (.cons "x" (.input 0) .nil) false ∨
+    e = .ite (.flag .subgaussianInput) .unit (.claim c (.cons "x" (.input 0) .nil) false)
+
 /-- An alternative of the act rule: the input itself, or a claim of it with nonnegative coefficients (so it needs
     only an upper bound on the input). -/
 def ActAlt (e : Expr) : Prop :=
-  e = .input 0 ∨ ∃ c, e = .claim c (.cons "x" (.input 0) .nil) false ∧ ∀ t ∈ c.terms, ∀ p ∈ t, 0 ≤ p.2
+  e = .input 0 ∨ ∃ c, ActClaim e c ∧ ∀ t ∈ c.terms, ∀ p ∈ t, 0 ≤ p.2
 
 /-- The alternatives of the generated act forward rule's `case` over the activation (after its bounded-input check). -/
 def actForwardCases : Cases :=
@@ -519,7 +524,7 @@ def actForwardCases : Cases :=
   | _ => .nil
 
 theorem actForwardCases_alts : Cases.All ActAlt actForwardCases := by
-  simp [actForwardCases, Gen.act, Cases.All, ActAlt, Claims.BOUNDED_DECAY_FORWARD, Claims.ACT_BOUNDED_FORWARD,
+  simp [actForwardCases, Gen.act, Cases.All, ActAlt, ActClaim, Claims.BOUNDED_DECAY_FORWARD, Claims.ACT_BOUNDED_FORWARD,
     Claims.ACT_HARDSIGMOID_FORWARD, Claims.ACT_RELU_FORWARD, Claims.ACT_SIGMOID_FORWARD, Claims.ACT_SOFTPLUS_FORWARD,
     Claims.ACT_ABS_FORWARD, Claims.ACT_EXP_FORWARD, Claims.ACT_LEAKY_RELU_FORWARD, Claims.ACT_SQRT_FORWARD]
 
@@ -532,13 +537,14 @@ theorem act_forward_shape : Gen.act.forward
     `qy ≤ K qx` for an activation without one (output ~ input). `hid` may use that the input is bounded when the rule
     checks it is O(1) (`actBoundedFns`): a claim without input terms (sigmoid, softplus, ...) holds only there. No
     activation is named here, so a new one in the registry needs no new theorem here; `hid` stays a hypothesis
-    (derived from the claims by the Link3 theorems). -/
+    (derived from the claims by the Link3 theorems). An input read sub-Gaussian (`hsg`), on which an on-range
+    activation reads no claim, is excluded. -/
 theorem act_forward_reads (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (x : Exp) (rest : List Exp) (p : Option ParamScales)
-    (ctx : Ctx) (qx qy : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx)
+    (ctx : Ctx) (qx qy : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx) (hsg : op.subgaussianInput = false)
     (hid : ∀ e, Cases.select op.fn actForwardCases = some e →
       (op.fn ∈ actBoundedFns → ∃ C, ∀ N : ℝ, 1 ≤ N → qx N ≤ C) → ∃ K : ℝ,
       (e = .input 0 → ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) ∧
-      (∀ c, e = .claim c (.cons "x" (.input 0) .nil) false → ∀ N : ℝ, 1 ≤ N → qy N ≤ K * claimSum c (fun _ => qx) N)) :
+      (∀ c, ActClaim e c → ∀ N : ℝ, 1 ≤ N → qy N ≤ K * claimSum c (fun _ => qx) N)) :
     Reads A r { op, xs := x :: rest, p, ctx } Gen.act.forward qy := by
   rw [act_forward_shape]
   refine Reads.seq (op.fn ∈ actBoundedFns → (x.add Exp.one).le Exp.one = true) (fun s ts s' hrun hc hm => ?_) fun hb =>
@@ -553,19 +559,25 @@ theorem act_forward_reads (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (x : Exp) (rest 
     exact hc (x.add Exp.one, Exp.one) (by simp)
   obtain ⟨K, hK1, hK2⟩ := hid e hsel fun hm => bounded_of_upper hr hx
     ((le_true_iff _ _).mpr fun a => by simpa using (le_true_iff _ _).mp (hb hm) a)
-  rcases Cases.select_all actForwardCases_alts hsel with rfl | ⟨c, rfl, hnn⟩
+  rcases Cases.select_all actForwardCases_alts hsel with rfl | ⟨c, hc, hnn⟩
   · refine Reads.leaf fun s ts s' hrun _ => ?_
     simp [eval, nth, need] at hrun
     obtain ⟨rfl, -⟩ := hrun
     exact upperSum_of_le (upperSum_single hx) K (hK1 rfl) h0
-  · refine Reads.claim (fun _ => qx) (fun _ N hN => h0 N hN) ?_ (fun h => by simp at h) (fun h => by simp at h) K
-      (hK2 c rfl)
+  have hclaim : Reads A r { op, xs := x :: rest, p, ctx } (.claim c (.cons "x" (.input 0) .nil) false) qy := by
+    refine Reads.claim (fun _ => qx) (fun _ N hN => h0 N hN) ?_ (fun h => by simp at h) (fun h => by simp at h) K
+      (hK2 c hc)
     intro s vals s' hrun nv hnv
     simp [evalArgs, eval, nth, need] at hrun
     obtain ⟨rfl, -⟩ := hrun
     simp only [List.mem_singleton] at hnv
     subst hnv
     exact Or.inr ⟨x, rfl, fun t ht p hp _ => ⟨fun _ => hx, fun hneg => absurd (hnn t ht p hp) (not_le.mpr hneg)⟩⟩
+  rcases hc with rfl | rfl
+  · exact hclaim
+  · refine Reads.iteFalse (fun s v s' h => ?_) hclaim
+    simp [holds, Env.flag, hsg] at h
+    exact (Prod.mk.inj (ok_pure_inj h)).1.symm
 
 /-- A linear op at init (random part, no weight reuse) is read by its generated rule
     from the hypotheses of the hand-written per-op theorem (`forward_linear_init_sound`): claims.LINEAR_INIT_FORWARD on
@@ -617,15 +629,15 @@ theorem linear_init_forward_reads (op : OpInfo) (x σ k : Exp) (rest : List Exp)
 /-- **`GenFwdHyp` for every activation, given its claim's reading.** An act op without a pretrained grown part is
     read by its generated rule from `act_forward_reads`' hypotheses (`hid`), which concern the real quantities only. -/
 theorem genFwdHyp_act (hr : ∀ a, 0 ≤ r a) (o : FOp) (hk : o.op.kind = "act") (hng : pretrainedShape o.p = false)
-    (qx qy : ℝ → ℝ) (rest : List (ℝ → ℝ)) (h0 : Nonneg qx)
+    (qx qy : ℝ → ℝ) (rest : List (ℝ → ℝ)) (h0 : Nonneg qx) (hsg : o.op.subgaussianInput = false)
     (hid : ∀ e, Cases.select o.op.fn actForwardCases = some e →
       (o.op.fn ∈ actBoundedFns → ∃ C, ∀ N : ℝ, 1 ≤ N → qx N ≤ C) → ∃ K : ℝ,
       (e = .input 0 → ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) ∧
-      (∀ c, e = .claim c (.cons "x" (.input 0) .nil) false → ∀ N : ℝ, 1 ≤ N → qy N ≤ K * claimSum c (fun _ => qx) N)) :
+      (∀ c, ActClaim e c → ∀ N : ℝ, 1 ≤ N → qy N ≤ K * claimSum c (fun _ => qx) N)) :
     GenFwdHyp A r o (qx :: rest) qy := by
   refine ⟨Gen.act, by simp [Gen.forwardRules, hk], hng, fun es hes => ?_⟩
   cases hes with
-  | cons hx _ => exact act_forward_reads hr o.op _ _ o.p o.ctx qx qy hx h0 hid
+  | cons hx _ => exact act_forward_reads hr o.op _ _ o.p o.ctx qx qy hx h0 hsg hid
 
 /-- **`GenFwdHyp` for a generated rule that is its input** (no per-op theorem needed): any op whose generated forward
     rule is `input 0` (`identity_rule_sets`) whose output's quantity is at most a constant times its
@@ -719,11 +731,11 @@ theorem exGraph_bounds : ∀ i (hi : i < 4),
         ⟨1, fun N hN => by simp⟩ (fun N hN => by rw [exOps_fans0]; simp)
         ⟨fun N hN => by simp, fun N hN => by simp [exQ], fun N hN => by simp⟩ (fun N hN => by simp [exQ])
     | 1, _ =>
-      refine genFwdHyp_act wr_nonneg _ rfl rfl (exQ 1) (exQ 2) [] (fun N hN => by simp [exQ]) fun e hsel _ => ?_
+      refine genFwdHyp_act wr_nonneg _ rfl rfl (exQ 1) (exQ 2) [] (fun N hN => by simp [exQ]) rfl fun e hsel _ => ?_
       rw [show exOps[1].op.fn = "relu" from rfl, exSel] at hsel
       obtain rfl := Option.some.inj hsel
       refine ⟨1, (fun h => nomatch h), fun c hc N hN => ?_⟩
-      cases hc
+      rcases hc with hc | hc <;> cases hc
       simp [claimSum, termProd, ACT_RELU_FORWARD, exQ]
       norm_num
     | 2, _ =>

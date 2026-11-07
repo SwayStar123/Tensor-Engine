@@ -1,5 +1,5 @@
-"""Generality audit 2, Lean and claims area (GA2-L-*). Each test asserts the general behaviour; a strict xfail marks an
-open finding (its reason names it)."""
+"""Generality audit 2, Lean and claims area (GA2-L-*). Each test asserts the general behaviour; `L9_OPEN` lists the
+activations a link is known not to cover (an open finding), and the covered set equals the routed set minus exactly it."""
 import re
 from fractions import Fraction
 
@@ -20,26 +20,41 @@ def _routed(direction: str, claim: str) -> list[str]:
     return [fn for d, c, fns in _act_routes() if (d, c) == (direction, claim) for fn in fns]
 
 
-# GA2-L-9: the rule-check links do not yet cover task 80's activations (merge of #132's link tests with #134)
-L9 = pytest.mark.xfail(strict=True, raises=AssertionError,
-                       reason="GA2-L-9: no rule-check Lean link for task 80's activations: abs / exp / sqrt / leaky_relu "
-                              "forward (no FwdHypPrim case), exp / sqrt / leaky_relu backward (Link8's actVjp is one "
-                              "uniform bound; exp and sqrt need their range), the leaky_relu family in the ACT_LIPSCHITZ "
-                              "and ReluClaims links (`Rules.actOp` has one function per name)")
+# GA2-L-9: the rule-check links do not yet cover task 80's activations: abs / exp / sqrt / leaky_relu forward (no FwdHypPrim
+# case), exp / sqrt / leaky_relu backward (Link8's actVjp is one uniform bound; exp and sqrt need their range), the
+# leaky_relu family in the ACT_LIPSCHITZ and ReluClaims links (`Rules.actOp` has one function per name).
+L9_OPEN = {
+    "link8_vjp": {"exp", "leaky_relu", "sqrt"},
+    "forward:ACT_ABS_FORWARD": {"abs"},
+    "forward:ACT_EXP_FORWARD": {"exp"},
+    "forward:ACT_LEAKY_RELU_FORWARD": {"leaky_relu"},
+    "forward:ACT_SQRT_FORWARD": {"sqrt"},
+    "delta:act_change_le": {"leaky_relu"},
+    "delta:deltaHyp_act_of_claim": {"leaky_relu"},
+    "relu_claims:actFn_zero": {"leaky_relu"},
+    "relu_claims:reluClaims_of_real": {"leaky_relu"},
+}
+
+
+def _expect_covered(key: str, routed) -> list[str]:
+    """The routed activations a link must cover: all but its open set, which must be routed (a closed gap fails)."""
+    open_ = L9_OPEN.get(key, set())
+    assert open_ <= set(routed), (key, open_ - set(routed))
+    return sorted(set(routed) - open_)
 
 
 def _lean_source(path: str) -> str:
     return (FORMAL / path).read_text(encoding="utf-8")
 
 
-@L9
 def test_link8_act_vjp_arms_are_the_routed_backward_maps():
     """Link8's `actVjp` (what the rule check's backward bound covers) has one arm per activation the act rule routes to
     a backward claim, each the same op as the differential test's `act_vjp` arm."""
     text = _lean_source("TensorEngine/Proofs/RuleCheck/Link8.lean")
     body = text.split("def actVjp ", 1)[1].split("\n\n", 1)[0]
     arms = dict(re.findall(r'\| "(\w+)" => some (.+)$', body, re.M))
-    assert sorted(arms) == sorted(fn for d, _, fns in _act_routes() if d == "backward" for fn in fns)
+    routed = [fn for d, _, fns in _act_routes() if d == "backward" for fn in fns]
+    assert sorted(arms) == _expect_covered("link8_vjp", routed)
     executed = executed_activations(backward=True)
     for fn, term in arms.items():
         head = "id" if term.startswith("fun ") and term.endswith("=> id dy") else term
@@ -87,19 +102,17 @@ def _link_fns(paths: list[str], pattern: str) -> list[list[str]]:
     return out
 
 
-@pytest.mark.parametrize("claim, fns", [
-    pytest.param(c, f, marks=L9) if c in ("ACT_ABS_FORWARD", "ACT_EXP_FORWARD", "ACT_LEAKY_RELU_FORWARD",
-                                         "ACT_SQRT_FORWARD") else (c, f) for c, f in _forward_routes().items()])
+@pytest.mark.parametrize("claim, fns", list(_forward_routes().items()))
 def test_lean_forward_links_cover_each_forward_route(claim, fns):
     """Each forward route of the act rule (a claim, or none) is covered by Link3's `fwdHyp_act_*_of_claim` theorems,
     none of which mixes routes: a new activation without a forward link fails here."""
     links = _link_fns(["TensorEngine/Proofs/RuleCheck/Link3.lean"], r"fwdHyp_act_\w+_of_claim")
     assert all(set(link) <= set(fns) or not set(link) & set(fns) for link in links)
-    assert sorted({fn for link in links for fn in link} & set(fns)) == fns
+    assert sorted({fn for link in links for fn in link} & set(fns)) == _expect_covered(f"forward:{claim}", fns)
 
 
-@pytest.mark.parametrize("anchor, claim", [pytest.param("theorem act_change_le ", "ACT_LIPSCHITZ", marks=L9),
-                                           pytest.param("theorem deltaHyp_act_of_claim ", "ACT_LIPSCHITZ", marks=L9),
+@pytest.mark.parametrize("anchor, claim", [("theorem act_change_le ", "ACT_LIPSCHITZ"),
+                                           ("theorem deltaHyp_act_of_claim ", "ACT_LIPSCHITZ"),
                                            ("theorem act_softplus_change_le ", "ACT_SOFTPLUS_LIPSCHITZ"),
                                            ("theorem deltaHyp_act_softplus_of_claim ", "ACT_SOFTPLUS_LIPSCHITZ")])
 def test_lean_delta_links_are_the_routed_set(anchor, claim):
@@ -107,7 +120,7 @@ def test_lean_delta_links_are_the_routed_set(anchor, claim):
     activations the act rule routes to its claim."""
     text = _lean_source("TensorEngine/Proofs/RuleCheck/Link5Claims.lean" if "change" in anchor
                         else "TensorEngine/Proofs/RuleCheck/Link5.lean")
-    assert _hf(text, anchor) == sorted(_routed("delta", claim))
+    assert _hf(text, anchor) == _expect_covered(f"delta:{anchor.split()[1]}", _routed("delta", claim))
 
 
 @pytest.mark.parametrize("fns", [f for d, c, f in _act_routes() if d == "delta" and c != "ACT_LIPSCHITZ"])
@@ -126,14 +139,14 @@ def test_link5_uniform_change_bound_covers_every_constant():
 
 
 @pytest.mark.parametrize("path, anchor", [
-    pytest.param("TensorEngine/Proofs/RuleCheck/LinkBundlesBasic.lean", "theorem actFn_zero ", marks=L9),
-    pytest.param("TensorEngine/Proofs/RuleCheck/LinkBundles.lean", "theorem reluClaims_of_real ", marks=L9),
+    ("TensorEngine/Proofs/RuleCheck/LinkBundlesBasic.lean", "theorem actFn_zero "),
+    ("TensorEngine/Proofs/RuleCheck/LinkBundles.lean", "theorem reluClaims_of_real "),
 ])
 def test_relu_claims_links_are_the_lipschitz_activations_vanishing_at_zero(path, anchor):
     """`ReluClaims` (forward from ACT_LIPSCHITZ at the base point 0) is derived for exactly the activations routed to
     ACT_LIPSCHITZ with phi(0) = 0."""
-    expected = sorted(fn for fn in _routed("delta", "ACT_LIPSCHITZ") if ACTIVATIONS[fn].zero_at_zero)
-    assert _hf(_lean_source(path), anchor) == expected
+    routed = [fn for fn in _routed("delta", "ACT_LIPSCHITZ") if ACTIVATIONS[fn].zero_at_zero]
+    assert _hf(_lean_source(path), anchor) == _expect_covered(f"relu_claims:{anchor.split()[1]}", routed)
 
 
 def test_act_backward_adjoint_states_every_backward_routed_map():

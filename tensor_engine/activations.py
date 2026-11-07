@@ -33,7 +33,9 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``on_range``: for an activation Lipschitz and bounded only on a bounded input range (exp), the map from a bound M
   on the input's entries to a bound on |phi| and |phi'| there (a `lipschitz.Bound`), in place of ``lipschitz`` /
   ``magnitude``; the derivation states `assumptions.bounded_input_range` or `assumptions.subgaussian_input` and
-  refuses any other input (`primitives.base.entry_tail`; claims in `primitives.act.range_claims`).
+  refuses any other input (`primitives.base.entry_tail`; claims in `primitives.act.range_claims`). ``overflow``: the
+  input past which its executed float32 output is inf (exp: log FLT_MAX ~ 88.72), which a known range M must stay
+  below (`primitives.act.Act.lipschitz`).
 * ``floored``: for an activation Lipschitz and bounded below only on inputs at least a positive m (sqrt), in place of
   ``lipschitz`` / ``magnitude``; the derivation states `assumptions.positive_input_floor` or refuses.
 * ``positive_floor``: "always" when phi is at least a positive constant (the decay gate), or "bounded_input" when
@@ -263,14 +265,16 @@ class Activation:
     magnitude: tuple | None = None           # (a, b, cap): |phi(x)| <= min(a + b |x|, cap) (required unless on_range)
     on_range: Callable | None = None         # M -> sup over |x| <= M of |phi| and |phi'| (exp: e^M)
     floored: bool = False                    # Lipschitz only on inputs bounded below by a positive constant (sqrt)
+    overflow: float | None = None            # on_range: the input past which the executed float32 phi is inf
     positive_floor: str | None = None        # bounded below by a positive constant: "always", or on a "bounded_input"
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self):
         if (self.lipschitz is None and self.magnitude is None) == (self.on_range is None and not self.floored) \
-                or (self.lipschitz is None) != (self.magnitude is None) or (self.on_range and self.floored):
+                or (self.lipschitz is None) != (self.magnitude is None) or (self.on_range and self.floored) \
+                or (self.on_range is None) != (self.overflow is None):
             raise ValueError("an activation states its Lipschitz constant and magnitude bound, or (only) their bound "
-                             "on a range, or that it is floored")
+                             "on a range with its float32 overflow, or that it is floored")
         if self.positive_floor and not self.nonnegative or self.nonnegative and not self.one_signed:
             raise ValueError("a positive floor makes an activation nonnegative, and a nonnegative one is one-signed")
         contraction = getattr(self.torch, "float32_contraction", None)
@@ -419,7 +423,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                       one_signed=True, nonnegative=True, forward_claim="ACT_EXP_FORWARD", zero_at_zero=False,
                       lipschitz_claim="ACT_EXP_LIPSCHITZ", backward_claim="ACT_EXP_BACKWARD",
                       positive_floor="bounded_input", strictly_positive=True,
-                      gaussian_mean_nonzero=True, on_range=lambda m: m.exp()),
+                      gaussian_mean_nonzero=True, on_range=lambda m: m.exp(),
+                      overflow=math.log(float(np.finfo(np.float32).max))),
     # |sin z| <= min(|z|, 1), |sin'| <= 1: the bounds the bounded-input rules use for tanh (output ~ input for an O(1)
     # input, 1-Lipschitz, derivative O(1)); for a large input it is not even monotone, hence the O(1)-input requirement.
     # No forward claim (output ~ input); on z ~ N(0, v), E sin(z)^2 = (1 - e^(-2v))/2 is in [v/4, v] for v <= 1
@@ -459,7 +464,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # elsewhere. ms(sqrt x) = mean(x): O(1) on an O(1) input
     "sqrt": Activation("bounded_input", "torch.sqrt", np.sqrt, functions=("torch.sqrt",), methods=("sqrt",),
                        monotone=True, one_signed=True, nonnegative=True, forward_claim="ACT_SQRT_FORWARD",
-                       lipschitz_claim="ACT_SQRT_LIPSCHITZ", backward_claim="ACT_SQRT_BACKWARD", strictly_positive=True,
+                       lipschitz_claim="ACT_SQRT_LIPSCHITZ", backward_claim="ACT_SQRT_BACKWARD",
                        gaussian_mean_nonzero=True, floored=True),
 })
 

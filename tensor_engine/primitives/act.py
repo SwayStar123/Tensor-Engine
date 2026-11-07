@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import functools
+import math
 from fractions import Fraction
 
 from .. import claims, provenance, rulelang, rules
@@ -14,11 +15,12 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
 from ..rulelang import Case, Input, Str, Var, claim, present
-from .base import (ALL, BOUNDED, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive, Sums,
-                   data_premises, entry_floor, entry_tail, own_first, passes, rescaled)
+from .base import (ALL, BOUNDED, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, ZERO, Dependence, Primitive,
+                   Sums, data_premises, entry_floor, entry_tail, own_first, passes, rescaled)
 from .dependence import pointwise
 
 FN = Str("fn")
+SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
 
 
 def executed(op) -> str:
@@ -31,7 +33,7 @@ def executed(op) -> str:
 
 def range_claims(fn: str) -> tuple[str, ...]:
     """The names of ``fn``'s forward, Lipschitz and backward claims, which an on-range or floored activation's input
-    premises cite (`assumptions.bounded_input_range`, `subgaussian_input`, `positive_input_floor`)."""
+    premises name (`assumptions.bounded_input_range`, `positive_input_floor` cite them; `subgaussian_input` does not)."""
     a = ACTIVATIONS[fn]
     return tuple(getattr(claims, c).name for c in (a.forward_claim, a.lipschitz_claim or "ACT_LIPSCHITZ",
                                                    a.backward_claim or "ACT_BACKWARD"))
@@ -49,6 +51,12 @@ def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
         return None
     premise = (bounded_input_range if tail == BOUNDED else subgaussian_input)(name, fn, range_claims(fn))
     return (premise, *map(bounded_data, data_premises(x)))
+
+
+def subgaussian_read(op) -> bool:
+    """Whether an act op reads its input under `assumptions.subgaussian_input` (`_range_premises`): its rules then cite
+    none of its range claims, whose statements hypothesise a bounded range (`_rule_set`)."""
+    return ACTIVATIONS[op.attrs["fn"]].on_range is not None and entry_tail(op.inputs[0]) == SUBGAUSSIAN
 
 
 def _capped(x: Tensor) -> bool:
@@ -81,12 +89,16 @@ def _ranged(fn: str) -> bool:
     return ACTIVATIONS[fn].on_range is not None or ACTIVATIONS[fn].floored
 
 
-def _by_fn(table: tuple, read, body) -> Case:
-    """One case per claim the activations name (``read(activation)``), each listing the activations that name it."""
+def _by_fn(table: tuple, read, body, plain) -> Case:
+    """One case per claim the activations name (``read(activation)``), each listing the activations that name it; an
+    on-range one's reads ``plain`` instead on a sub-Gaussian input, where its range claims do not hold
+    (`subgaussian_read`)."""
     groups: dict = {}
     for fn, activation in table:
         groups.setdefault(read(activation), []).append(fn)
-    return Case(FN, tuple((tuple(fns), body(name)) for name, fns in groups.items()))
+    on_range = {fn for fn, activation in table if activation.on_range is not None}
+    return Case(FN, tuple((tuple(fns), rulelang.If(SUBGAUSSIAN_INPUT, plain, body(name)) if on_range & set(fns)
+                           else body(name)) for name, fns in groups.items()))
 
 
 def _lipschitz_claim(fn: str):
@@ -103,14 +115,16 @@ def _rule_set(table: tuple) -> rulelang.RuleSet:
     bounded = rulelang.If(is_bounded, rulelang.If(rulelang.Absent(rulelang.DX), rulelang.NOTHING,
                                                   rulelang.Require(rulelang.DX, rulelang.BOUNDED_CHANGE)),
                           rulelang.NOTHING)
+    # on a sub-Gaussian input: an O(1) output, the change and the gradient passed through (`assumptions.subgaussian_input`)
     return rulelang.RuleSet(
         "act",
         # no forward claim: output ~ input (identity; sin at an O(1) input)
         forward=rulelang.Do(regime, _by_fn(table, lambda a: a.forward_claim,
-                                          lambda c: Input(0) if c is None else claim(c, x=Input(0)))),
+                                          lambda c: Input(0) if c is None else claim(c, x=Input(0)), rulelang.ONE_)),
         delta=rulelang.Do(bounded, _by_fn(table, lambda a: a.lipschitz_claim or "ACT_LIPSCHITZ",
-                                        lambda c: present(c, dx=rulelang.DX))),
-        backward=(_by_fn(table, lambda a: a.backward_claim or "ACT_BACKWARD", lambda c: claim(c, g=Var("grad"))),))
+                                        lambda c: present(c, dx=rulelang.DX), rulelang.DX)),
+        backward=(_by_fn(table, lambda a: a.backward_claim or "ACT_BACKWARD", lambda c: claim(c, g=Var("grad")),
+                         Var("grad")),))
 
 
 class _Registry:
@@ -236,7 +250,8 @@ class Act(Primitive):
         return (0,) if ACTIVATIONS[op.attrs["fn"]].preserves_values else ()
 
     def noncancelling(self, op):
-        return ACTIVATIONS[op.attrs["fn"]].strictly_positive
+        # positive entries: a strictly positive phi, or a floored one on its positive floor (sqrt(0) = 0)
+        return ACTIVATIONS[op.attrs["fn"]].strictly_positive or entry_floor(op.output) == POSITIVE
 
     def invariance(self, op, out, copies):
         # an activation returning its input unchanged passes every change as it is
@@ -297,7 +312,12 @@ class Act(Primitive):
         norm = "max" if x.norm == "max" else "rms"        # an entrywise bound holds in either; l1 is read as rms
         if act.on_range is not None:
             # the value-range certificate: on the ball |x| <= M of the input's max-norm bound, |phi| and |phi'| <= c(M)
-            c = act.on_range(x.size_in("max"))
+            m = x.size_in("max")
+            known = m.evaluate(dict.fromkeys(m.symbols(), math.inf))      # M whatever the weights and data
+            if math.isfinite(known) and known >= act.overflow:
+                return no_rule(op, f"{op.attrs['fn']}'s input range M = {known:g} reaches its float32 overflow "
+                                   f"{act.overflow:.4g}: the executed output is inf")
+            c = act.on_range(m)
             return OpBound((norm,), (c,), c, norm, also={} if norm == "max" else {"max": c})
         a, b, cap = act.magnitude
 

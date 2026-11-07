@@ -25,7 +25,7 @@ Effort: S < 1 day, M days, L a week+.
 - **O-4** normalise-after-filter forced to fixed memory (`calculus.py:2863`; task 79). xfail calculus. M.
 - **O-1c** hybrid Adam on a raw sphere refused (`sde.py:493`). xfail calculus. S.
 - **L-9** rule-check links miss task 80's activations: abs / exp / sqrt / leaky_relu forward, exp / sqrt / leaky_relu
-  backward, the leaky_relu family in the ACT_LIPSCHITZ and ReluClaims links. xfail lean. M.
+  backward, the leaky_relu family in the ACT_LIPSCHITZ and ReluClaims links. Open list `L9_OPEN` in lean tests. M.
 - **S-1** stream fixed point iterated under a 200 cap (`solve.py:3795`). M.
 - **Q-5** hand MoE and copy-deficit caps (`route.py:631`, `hyper_residual.py:409`; tasks 86, 37). M.
 - **Q-10** Sinkhorn eps outside BOUNDED_LOGITS builds (`sinkhorn.py:101`; task 87). S.

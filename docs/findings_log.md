@@ -53,6 +53,14 @@ Reruns at 62b6d2ca8 (`results/arch_probe_r1/summary.txt` on `cl-reach-r1-probe`;
 
 None is attributed; the engine's rules for these paths are not yet shown wrong or right.
 
+Calibrated at `tests/test_conformance.py` (`GRAPH_SIZES` 0.3 -> 0.15, powered seeds, widths 32-128; held-out seeds 1000+):
+- GCN node maps (all four aggregates, 64 seeds): max |slope - exponent| 0.06 / 0.08 (seeds 0-63 / held-out), all powered
+  and passing. GAT at init scale (613 seeds): 0.15 / 0.11, `att` param -0.51 / -0.44 vs -0.50 (the probe's -0.33 vs 0 was
+  at training scale, not tested); `delta gelu` -0.15 sits at the allowance, no failure.
+- Biased readout reproduced with two output features (`MessagePassing(bias=True, outputs=2)`): `head.bias` forward -0.48
+  se 0.05 (seeds 0-62), -0.37 to -0.41 held-out, vs 0, the only failing check; recorded as a strict xfail. With 8 outputs
+  it is -0.14 se 0.03, inside the allowance: the miss depends on the readout's width, still unattributed.
+
 ## 2026-11-06 — A readout after a prefix sum over a growing width moves n^-1/2 below the aligned reading (exact under sign updates)
 
 Measured (`validate.conformance`, W_in -> cumsum over the width -> W_out, widths 32-512, 24-40 seeds, init gradient

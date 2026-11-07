@@ -21,36 +21,38 @@ def actLipschitzClaim (fn : String) : Claim :=
   else if fn = "exp" then ACT_EXP_LIPSCHITZ else if fn = "sqrt" then ACT_SQRT_LIPSCHITZ else ACT_LIPSCHITZ
 
 /-- The generated activation delta, whenever it succeeds, is the claim of its group (`actLipschitzClaim`) on the
-    input change, after the bounded-input requirement. -/
-theorem delta_act_present (op : OpInfo) (hk : op.kind = "act") (x : Exp) (xr : List Exp) (dx : Option Exp)
-    (dr : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s')) :
+    input change, after the bounded-input requirement, unless exp reads its input sub-Gaussian (`hsg`). -/
+theorem delta_act_present (op : OpInfo) (hk : op.kind = "act") (hsg : op.fn = "exp" → op.subgaussianInput = false)
+    (x : Exp)
+    (xr : List Exp) (dx : Option Exp) (dr : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) (s : Effects)
+    (ts : List Exp) (s' : Effects) (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s')) :
     ∃ s1, ((actLipschitzClaim op.fn).present [("dx", dx)]).run s1 = .ok (ts, s') := by
   unfold actLipschitzClaim
   cases dx with
   | none =>
     refine ⟨s, ?_⟩
-    simp [delta, hk, Gen.act, nth, need, evalCase, Claim.present] at h
-    split_ifs at h with h1 h2 h3 h4
-    · have hn : ¬ (op.fn = "softplus" ∨ op.fn = "sqrt_softplus") ∧ op.fn ≠ "exp" ∧ op.fn ≠ "sqrt" := by
-        rcases h1 with h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 <;> simp [h1]
-      simpa [Claim.present, hn] using h
-    · simpa [Claim.present, h2] using h
-    · simpa [Claim.present, h3] using h
-    · simpa [Claim.present, h4] using h
-    · simp [throw, throwThe, MonadExceptOf.throw] at h
+    have hts : ts = [] ∧ s' = s := by
+      simp [delta, hk, Gen.act, nth, need, evalCase, Claim.present] at h
+      split_ifs at h <;>
+        simp [Claim.exponent, ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, ACT_SQRT_LIPSCHITZ, throw,
+          throwThe, MonadExceptOf.throw] at h <;>
+        (cases h; exact ⟨rfl, rfl⟩)
+    obtain ⟨rfl, rfl⟩ := hts
+    split_ifs <;>
+      simp [Claim.present, Claim.exponent, ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, ACT_SQRT_LIPSCHITZ] <;>
+      rfl
   | some d =>
-    simp [delta, hk, Gen.act, nth, need, evalCase, Claim.present] at h
+    by_cases hE : op.fn = "exp"
+    · simp [delta, hk, hE, hsg hE, Gen.act, nth, need, evalCase, Claim.present] at h ⊢
+      obtain ⟨a, ha⟩ := except_bind_ok h
+      exact ⟨a.2, by simpa [Claim.present] using ha⟩
+    simp [delta, hk, hE, Gen.act, nth, need, evalCase, Claim.present] at h
     by_cases hS : op.fn = "softplus" ∨ op.fn = "sqrt_softplus"
     · rcases hS with hf | hf <;> simp [hf] at h ⊢ <;>
       · obtain ⟨a, ha⟩ := except_bind_ok h
         exact ⟨a.2, by simpa [Claim.present] using ha⟩
     · have hf1 : op.fn ≠ "softplus" := fun e => hS (Or.inl e)
       have hf2 : op.fn ≠ "sqrt_softplus" := fun e => hS (Or.inr e)
-      by_cases hE : op.fn = "exp"
-      · simp [hE] at h ⊢
-        obtain ⟨a, ha⟩ := except_bind_ok h
-        exact ⟨a.2, by simpa [Claim.present] using ha⟩
       by_cases hQ : op.fn = "sqrt"
       · simp [hQ] at h ⊢
         obtain ⟨a, ha⟩ := except_bind_ok h
@@ -66,6 +68,25 @@ theorem delta_act_present (op : OpInfo) (hk : op.kind = "act") (x : Exp) (xr : L
       · simp [hA, hf1, hf2, hE, hQ, throw, throwThe, MonadExceptOf.throw] at h
         simp only [bind, Except.bind] at h
         split at h <;> simp at h
+
+/-- The generated exp delta on an input it reads sub-Gaussian is the input change itself (no claim), after the
+    bounded-input requirement. -/
+theorem delta_exp_subgaussian (op : OpInfo) (hk : op.kind = "act") (hE : op.fn = "exp")
+    (hsg : op.subgaussianInput = true) (x : Exp) (xr : List Exp) (dx : Option Exp) (dr : List (Option Exp))
+    (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s')) : ts = dx.toList := by
+  cases dx with
+  | none =>
+    simp [delta, hk, hE, hsg, Gen.act, nth, need, evalCase] at h
+    cases h
+    rfl
+  | some d =>
+    simp [delta, hk, hE, hsg, Gen.act, nth, need, evalCase] at h
+    have hreq : (requireLe d Exp.one).run s
+        = .ok (PUnit.unit, { requires := s.requires ++ [(d, Exp.one)], emits := s.emits }) := rfl
+    rw [hreq] at h
+    simp at h
+    exact h.1.symm
 
 /-- The generated delta of a norm whose output scale is `g` (`hno`): the relative change if it is below the saturated
     bound `g`, else the bound, for a present input change relative to the exact input scale `xe`; then the gain's own step. -/

@@ -3452,8 +3452,7 @@ class _Builder:
             options.update(self.frequency_options(n, law["frequencies"], self.sizes(match["x"], -1)))
         tensor = self.g.rope(x.tensor, n.name, x.tensor.dims[-1], **options)
         if law["factor"] != 1:
-            tensor = self.g.scale(tensor, Mono(), name=n.name + "_factor")
-            tensor.producer.attrs["base_factor"] = law["factor"]
+            tensor = self.g.scale(tensor, Mono(), name=n.name + "_factor", base_factor=law["factor"])
         return replace(x, tensor=tensor)
 
     def visit_materialized(self, n1):
@@ -4826,8 +4825,7 @@ class _Builder:
             x = self.g.offset(args[0].tensor, n1.name + "_shift", value=shifted.shift)
             return replace(args[0], tensor=self.g.act(x, shifted.activation, n1.name))
         if t in (operator.neg, torch.neg, "neg"):
-            output = self.g.scale(args[0].tensor, Mono(), n1.name)
-            output.producer.attrs["base_factor"] = -1.0
+            output = self.g.scale(args[0].tensor, Mono(), n1.name, base_factor=-1.0)
             return replace(args[0], tensor=output)
         if t is torch.log or t == "log":
             raise FrontendError(f"{n1.name}: log has no scale rule (unbounded near 0, undefined below it: not an "
@@ -5959,8 +5957,7 @@ class _Builder:
             producer.attrs["factor"] = producer.factor + factor
             producer.attrs["base_factor"] = producer.attrs.get("base_factor", 1.0) * float(cs[0])
             return x
-        output = self.g.scale(x.tensor, factor, name=n.name)
-        output.producer.attrs["base_factor"] = float(cs[0])
+        output = self.g.scale(x.tensor, factor, name=n.name, base_factor=float(cs[0]))
         return replace(x, tensor=output)
 
     def varied_axes(self, n, x: Value, p: Value) -> list[int]:

@@ -44,14 +44,15 @@ AGGREGATES = {
 
 
 class MessagePassing(nn.Module):
-    """Two maps of node features around a fixed aggregation over a graph's nodes (positions) and a readout."""
+    """Two maps of node features around a fixed aggregation over a graph's nodes (positions) and a readout of ``outputs``
+    features (with a bias if ``bias``)."""
 
-    def __init__(self, width, aggregate="index_add", batched=False):
+    def __init__(self, width, aggregate="index_add", batched=False, bias=False, outputs=8):
         super().__init__()
         self.aggregate, self.batched = aggregate, batched
         self.lin = nn.Linear(4, width, bias=False)
         self.lin2 = nn.Linear(width, width, bias=False)
-        self.head = nn.Linear(width, 8, bias=False)
+        self.head = nn.Linear(width, outputs, bias=bias)
         self.register_buffer("edges", EDGES)
         self.register_buffer("degree", torch.bincount(EDGES[1], minlength=NODES).float().clamp(min=1)[:, None])
         adjacency = torch.zeros(NODES, NODES).index_put_((EDGES[1], EDGES[0]), torch.ones(len(EDGES[0])),

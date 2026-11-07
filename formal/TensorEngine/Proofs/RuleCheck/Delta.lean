@@ -5,6 +5,7 @@
 import TensorEngine.Proofs.RuleCheck.DeltaBasic
 import TensorEngine.Proofs.RuleCheck.ForwardBasic
 import TensorEngine.Proofs.RuleCheck.GenRulesDelta
+import TensorEngine.Proofs.RuleCheck.Present
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -34,13 +35,18 @@ theorem delta_add_sound (op : OpInfo) (hk : op.kind = "add") (x y : Exp) (xr : L
   · simp [claimSum, termProd, ADD_BOUND, Q]
 
 /-- `delta` of an activation: claims.ACT_LIPSCHITZ (ACT_SOFTPLUS_LIPSCHITZ for softplus, ACT_EXP_LIPSCHITZ for exp
-    on its bounded range), ms(act(x + d) - act(x)) ≤ c² ms(d). -/
+    on its bounded range), ms(act(x + d) - act(x)) ≤ c² ms(d); exp on an input read sub-Gaussian, the change itself. -/
 theorem delta_act_sound (op : OpInfo) (hk : op.kind = "act") (x : Exp) (xr : List Exp) (dx : Option Exp)
     (dr : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s'))
     (qz qx : ℝ → ℝ) (hx : OptScale A r qx dx) (h0 : Nonneg qx) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * qx N) : UpperSum A r qz ts := by
-  obtain ⟨s1, h1⟩ := delta_act_present op hk x xr dx dr p ctx s ts s' h
+  by_cases hsg : op.fn = "exp" ∧ op.subgaussianInput = true
+  · rw [delta_exp_subgaussian op hk hsg.1 hsg.2 x xr dx dr p ctx s ts s' h]
+    cases dx with
+    | none => exact upperSum_nil fun N hN => (hid N hN).trans_eq (by simp [hx N hN])
+    | some d => exact upperSum_of_le (upperSum_single hx) K hid h0
+  obtain ⟨s1, h1⟩ := delta_act_present op hk (fun hE => by simpa [hE] using hsg) x xr dx dr p ctx s ts s' h
   let Q : String → ℝ → ℝ := fun _ => qx
   unfold actLipschitzClaim at h1
   split_ifs at h1 <;>

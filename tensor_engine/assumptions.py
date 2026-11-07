@@ -506,15 +506,11 @@ def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     forward, Lipschitz and backward claims (`primitives.act.range_claims`)."""
     return Stated(
         f"bounded input range at {op}",
-        f"{op} is {fn}, Lipschitz and bounded only on a bounded input range (`Activation.on_range`). Its input's "
-        "producers bound every entry (`primitives.base.entry_tail`: a capped activation, a recorded fixed table, a "
-        "one-hot input): |x| <= M almost surely, M = O(1) along every scaling axis at init and taken to persist "
-        "through training, which the change and gradient claims read at every step. Only caps hold it at every step; a "
-        "range from a trained producer (a zero-init bias, a gain) is derived at init only. M is the input's max-norm "
-        "bound in the Lipschitz certificate (`lipschitz.certify`, `ranges`; 1 after a tanh), not read by the "
-        "derivation. The claims are over the reals: executed float exp overflows (float32 past x ~ 88.7), so M must "
-        "stay below that. There |phi| and |phi'| are at most on_range(M) = O(1) (exp: e^M, at least e^-M), so output, "
-        f"change and gradient are as the claims state ({', '.join(claims)}), the Lipschitz certificate on_range(M).",
+        f"{op} is {fn}, whose claims ({', '.join(claims)}) hold on a bounded input range |x| <= M. The graph bounds its "
+        "input's entries at init (`primitives.base.entry_tail`, derived in Python, not formalised in Lean), with M = "
+        "O(1) on every axis, taken to persist through training (a cap holds it at every step). M is the Lipschitz "
+        "certificate's max-norm bound of the input, refused where it is a constant reaching the activation's float32 "
+        "overflow (exp: 88.72).",
         consequence=claims)
 
 
@@ -523,38 +519,31 @@ def positive_input_floor(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     (`primitives.base.entry_floor`); ``claims``: its forward, Lipschitz and backward claims."""
     return Stated(
         f"positive input floor at {op}",
-        f"{op} is {fn}, an activation Lipschitz and bounded below only on inputs at least a positive constant m "
-        "(`Activation.floored`: sqrt's derivative 1 / (2 sqrt x) blows up at 0). Its input's producers floor every "
-        "entry at every size and step (`primitives.base.entry_floor`: e.g. a nonnegative value plus a recorded "
-        "positive constant, var + eps, a mean or sum of such entries, or a strictly positive activation of a capped "
-        "activation's output, bounded at every step), so x >= m almost surely "
-        "with m > 0 fixed by the graph (its value is not derived: the Lipschitz certificate leaves sqrt unbounded). "
-        f"There its output, change and gradient are as its claims state ({', '.join(claims)}).",
+        f"{op} is {fn}, whose claims ({', '.join(claims)}) hold on inputs at least a positive m. The graph floors its "
+        "input's entries at every size and step (`primitives.base.entry_floor`, e.g. var + eps), with m fixed by the "
+        "graph but not derived.",
         consequence=claims)
 
 
 def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
-    """An on-range activation's input the graph derives sub-Gaussian at init but does not bound: its rules read in
-    expectation; ``claims`` as `bounded_input_range`'s."""
+    """An on-range activation's input the graph derives sub-Gaussian at init but does not bound: its rules cite no
+    claim; ``claims`` as `bounded_input_range`'s."""
     return Stated(
         f"sub-Gaussian input at {op}",
-        f"{op} is {fn}, Lipschitz and bounded only on a bounded input range (`Activation.on_range`). Its input is "
-        "derived sub-Gaussian of O(1) variance proxy at init, not bounded (`primitives.base.entry_tail`: each "
-        "producer's rule by induction, e.g. a linear map of a bounded input or of a sub-Gaussian one over a growing "
-        f"fan-in). The proved range claims ({', '.join(claims)}) do not apply; the rules are read in expectation (exp: "
-        "E e^(2x) <= e^(2v), v = Theta(1)): output exponent 0, change the input's, gradient the output gradient's (not "
-        "proved). Typical values reach the expectation only past a width crossover set by v (exp: N ~ e^(2v); "
-        "docs/findings_log.md, 2026-11-06), not derived.")
+        f"{op} is {fn}, whose claims ({', '.join(claims)}) need a bounded input range. Its input is derived "
+        "sub-Gaussian at init, not bounded (`primitives.base.entry_tail`, derived in Python, not formalised in Lean): "
+        "for each fixed lambda, E e^(lambda x) <= e^(lambda^2 v / 2) once the width is large enough. The rules cite no "
+        "claim and read in expectation, not proved: output exponent 0, change and gradient passed through. Typical "
+        "values reach the expectation only past a width crossover set by v (exp: N ~ e^(2v)), not derived.")
 
 
 def bounded_data(name: str) -> Stated:
     """A dense graph input's entries taken bounded, where an entry tail rests on it (`primitives.base.data_premises`)."""
     return Stated(
         f"bounded data entries at {name}",
-        f"The dense data input {name} has entries |x| <= M_data = O(1) at every size (e.g. pixels or features "
-        "normalised to a fixed range; not Gaussian noise or heavy-tailed raw data). The graph cannot derive the data's "
-        "law; an on-range activation's input premise downstream (`subgaussian_input`, `bounded_input_range`) rests on "
-        "it. A sub-Gaussian law would not do: a linear map of it over a fixed fan-in is only sub-exponential.")
+        f"The dense data input {name} has entries |x| <= M_data = O(1) at every size (e.g. normalised pixels; not "
+        "Gaussian noise or heavy-tailed raw data). An on-range activation's input premise downstream rests on it; a "
+        "sub-Gaussian law would not do (a linear map of it over a fixed fan-in is only sub-exponential).")
 
 
 MOVING_BETA_STEP_BOUND = Stated(

@@ -2,7 +2,7 @@
    (ξ ≤ 0): sigmoid, hardsigmoid, softplus, sqrt_softplus, bounded_decay, nonzero at 0 so O(1) on an O(1) input; the
    executed activation of one input, its constants read from the input's certificate (`actOffsetκ`), no law fact.
    exp is bounded only on a bounded range: its precondition reads an almost-sure range of the input (`actRangeExec`,
-   `assumptions.BOUNDED_INPUT_RANGE`). -/
+   `assumptions.bounded_input_range`). -/
 import TensorEngine.AbsInt.Node
 import TensorEngine.Proofs.RuleCheck.Link5Basic
 

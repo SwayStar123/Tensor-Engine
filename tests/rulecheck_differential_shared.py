@@ -62,6 +62,7 @@ import pytest
 
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo, rules,
                            solve)
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.exponents import Envelope, exact_key, sweeping
 from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
@@ -88,6 +89,7 @@ from tensor_engine.primitives.sink_softmax import conformance_graph as sink_soft
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.primitives.delta_rule import conformance_graph as delta_rule_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
+from tensor_engine.primitives.act import subgaussian_read
 from tensor_engine.primitives.spatial_transform import conformance_graph as spatial_transform_graph, inserts_constant
 from tensor_engine.primitives.spatial_pool import conformance_graph as spatial_pool_graph
 from tensor_engine.primitives.feature_reduce import conformance_graph as feature_reduce_graph
@@ -247,6 +249,20 @@ def structural() -> Graph:
     gate = g.offset(g.act(g.linear(cat, n, "Wg"), "silu", "sg"), "gate")
     y = g.gain(g.mul(z, gate, "zg"), "gain", (n,))
     g.loss(g.linear(g.add(y, h1, "sum"), d_out, "Wout"))
+    return g
+
+
+def range_graph() -> Graph:
+    """Every on-range activation on a tanh's bounded output (its range claims) and on a linear map's sub-Gaussian one
+    (no claim: `act.subgaussian_read`)."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h = g.linear(x, n, "W_in")
+    for fn in (fn for fn, a in ACTIVATIONS.items() if a.on_range is not None):
+        h = g.add(g.act(g.act(h, "tanh", f"t_{fn}"), fn, f"bounded_{fn}"), g.act(g.linear(h, n, f"W_{fn}"), fn, fn),
+                  f"sum_{fn}")
+    g.loss(g.linear(h, g.dim("classes"), "W_out"))
     return g
 
 
@@ -432,6 +448,7 @@ GRAPHS = {
     "copy_sum_frozen": lambda: M.copy_sum(trainable=False),
     "structural": structural,
     "zero_init_tied": zero_init_tied_graph,
+    "act_ranges": range_graph,
     "l2_norm_gain": l2_norm_gain_graph,
     # two readouts of one hidden state (the share of each is what the derivation sets; `init_grads` and `weak_shares` below
     # set the rule-level shares directly). The stop-gradient variant is not in the rule model.
@@ -581,6 +598,7 @@ def _op_fields(op) -> dict:
          "normalize": "1" if at.get("normalize") else "0",
          "member_values": "1" if at.get("member_values") else "0",
          "private_input": "1" if at.get("private_input") else "0",
+         "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]),
          "infeat": _l([t.dims[-1].size if t.dims else None for t in op.inputs]), "outsize": _m(op.output.size),
@@ -2514,10 +2532,21 @@ def _attribute_accesses(active_reads):
     ``active_reads`` is set, through a descriptor only on that name: every other attribute access keeps the
     interpreter's own path."""
     graph_module = importlib.import_module("tensor_engine.graph")
+    flag = vocabulary.FLAGS["subgaussian_input"]
+
+    def unrecorded(env):
+        # it picks only which claims an act reading cites, not its answer (`act._rule_set`), so the upstream
+        # attributes its entry tail reads have no answer witness; it reaches Lean as its own field
+        saved, active_reads[0] = active_reads[0], None
+        try:
+            return flag(env)
+        finally:
+            active_reads[0] = saved
     with pytest.MonkeyPatch.context() as patch:
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
+        patch.setitem(vocabulary.FLAGS, "subgaussian_input", unrecorded)
         yield
 
 

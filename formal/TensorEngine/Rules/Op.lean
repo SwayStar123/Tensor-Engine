@@ -73,6 +73,7 @@ structure OpInfo where
   normalize : Bool := false          -- attrs.get("normalize")
   memberValues : Bool := false       -- route: values are a member-private matrix use (`route.member_values`)
   privateInput : Bool := false       -- linear / grouped: routed, its input member-private (`route.member_private`)
+  subgaussianInput : Bool := false   -- act: reads its input under assumptions.subgaussian_input (`act.subgaussian_read`)
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]
   inputSizes : List Exp := []        -- [t.size for t in op.inputs]
   inFeatures : List (Option Exp) := []   -- [t.dims[-1].size for t in op.inputs] (none: an input without dims)

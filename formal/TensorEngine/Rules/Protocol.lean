@@ -223,6 +223,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
            normalized := bool f "normalized", normalize := bool f "normalize",
            memberValues := bool f "member_values", privateInput := bool f "private_input",
+           subgaussianInput := bool f "subgaussian_input",
            insertsConstant := bool f "inserts_constant", sameInputs := bool f "same",
            inputSizes := ← list f "insizes", inFeatures := ← optList f "infeat",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",

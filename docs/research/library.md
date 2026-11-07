@@ -445,9 +445,10 @@ loudly at trace time. Its suspect rules went to task 68 (#110). Status per gap:
   leading order in B. Still open: BatchNorm's init prediction, first-step constants, TP limit and unit-scaling
   constants, and all of these for GroupNorm.
 - **R1, ops and layouts** (task 80): done for exp, abs, leaky_relu, sqrt on a derived floor, integer powers, roll,
-  fixed-extent cumsum / cumprod, NHWC / NCHW layer scale, stack, zeros_like, size-1 feature broadcasts, in-batch scores,
-  Swin window partition and patch merging, fixed-index maps (nodes as positions; GAT's edge softmax over fixed groups),
-  feature pads by a fixed fraction, einsum as one matmul, runtime-extent pads and slices. ConvNeXt (custom, timm) passes
+  fixed-extent cumsum / cumprod, NHWC / NCHW layer scale, stack, zeros_like, size-1 feature broadcasts,
+  feature pads by a fixed fraction, einsum as one matmul, runtime-extent pads and slices. Traces, conformance open
+  (findings 2026-11-07): in-batch scores, Swin window partition and patch merging, fixed-index maps (nodes as
+  positions; GAT's edge softmax over fixed groups). ConvNeXt (custom, timm) passes
   module conformance; CLIP's logits at a fixed temperature. Open:
   - refused: sqrt off a derived positive floor, fractional powers; scans over a growing extent (findings 2026-11-06);
     fixed pads of a growing axis; one coordinate of a width-scaling axis; maps over the batch axis; einsum beyond one

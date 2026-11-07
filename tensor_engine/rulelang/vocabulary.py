@@ -60,6 +60,11 @@ def _inserts_constant(env):
     return inserts_constant(env.op.attrs["transform"])
 
 
+def _subgaussian_input(env):
+    from ..primitives.act import subgaussian_read
+    return subgaussian_read(env.op)
+
+
 def _dominant_input_size(env):
     """The leading order of the inputs' summed sizes (`leading`)."""
     return leading([t.size for t in env.op.inputs], f"{env.op.kind} {env.op.output.name}")
@@ -186,4 +191,6 @@ FLAGS: dict[str, Callable] = {
     "private_input": lambda env: bool(env.op.attrs.get("private_input")),
     # route: its values are a member-private matrix use (`route.member_values`)
     "member_values": lambda env: bool(env.op.attrs.get("member_values")),
+    # act: an on-range activation reads its input under `assumptions.subgaussian_input` (`act.subgaussian_read`)
+    "subgaussian_input": _subgaussian_input,
 }

@@ -29,9 +29,8 @@ def _downstream_matrix_input(value):
 def test_fixed_factor_keeps_its_traced_base_coefficient_in_both_executors():
     graph = Graph()
     d = graph.dim("d")
-    output = graph.scale(graph.input("x", d, encoding="dense"), Mono.of(), "scaled")
+    output = graph.scale(graph.input("x", d, encoding="dense"), Mono.of(), "scaled", base_factor=0.25)
     op = output.producer
-    op.attrs["base_factor"] = 0.25
 
     finite = GraphModel(graph, None, {}, Shape({"d": 2}, {}, {}))
     limit = LimitModel.__new__(LimitModel)
@@ -349,8 +348,7 @@ def test_limit_detached_parameter_use_has_no_tape_gradient():
     detached = graph.gain(x, "detached", (d,), param_name="gain")
     detached.producer.attrs["parameter_detached"] = True
     trained = graph.gain(x, "trained", (d,), param_name="gain")
-    twice = graph.scale(trained, Mono.of(), "twice")
-    twice.producer.attrs["base_factor"] = 2.0
+    twice = graph.scale(trained, Mono.of(), "twice", base_factor=2.0)
     output = graph.add(detached, twice, "out")
     graph.loss(output)
     derivation = derive_for(graph, ADAM)

@@ -274,6 +274,31 @@ def test_exp_input_range_is_derived_from_the_certificate():
     assert behind_data.ranges["act_exp"].evaluate(every_symbol) == math.inf
 
 
+@pytest.mark.parametrize("fn", [fn for fn, a in ACTIVATIONS.items() if a.on_range is not None])
+def test_on_range_overflow_is_the_executed_float32_one(fn):
+    """An on-range activation's `Activation.overflow` is where its executed float32 output turns inf."""
+    from tensor_engine import torch_ops
+    at = ACTIVATIONS[fn].overflow
+    out = torch_ops.act(torch.tensor([at * (1 - 1e-5), at * (1 + 1e-5)], dtype=torch.float32), fn)
+    assert torch.isfinite(out[0]) and torch.isinf(out[1])
+
+
+@pytest.mark.parametrize("cap,caught", [(2.0, False), (88.0, False), (89.0, True), (1e3, True)])
+def test_exp_known_range_at_its_float32_overflow_is_refused(cap, caught):
+    """exp of a tanh's output times a fixed ``cap``: its range M = cap whatever the weights; the certificate refuses it
+    once M reaches exp's float32 overflow (88.72), where the executed output is inf, and bounds it below."""
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in"), "tanh", "t")
+    s = g.scale(h, Mono(), "s", base_factor=cap)
+    g.loss(g.linear(g.act(s, "exp", "e"), g.dim("out"), "W_out"))
+    certificate = L.certify(build(g), SEQ)
+    ((_, out),) = certificate.outputs.items()
+    every_symbol = dict.fromkeys(certificate.ranges["e"].symbols(), math.inf)
+    assert certificate.ranges["e"].evaluate(every_symbol) == cap
+    assert out.size.bounded is not caught
+    assert caught == any("reaches its float32 overflow 88.72" in r for r in out.size.reasons)
+
+
 def position_reductions():
     """A mean and a sum over every position (a count that does not grow: `SEQ` executed), after a learned map and before
     another."""
