@@ -10,7 +10,9 @@ not an optimum. `FORMS` evaluates it twice: the O-form (constants dropped, as th
 (main:1454-1473, 1598-1621) at the theorem's free c = `C`; a path whose exponent differs between the two has no paper
 prediction (constant-sensitive), and is a mismatch only where the data reject every form. "force" (H ~ D^-1/2) encodes
 the engine's iso-horizon assumption, so agreement there is a consistency check; "fixed" (fixed L, mu, growing T) is the
-paper's setting.
+paper's setting, off the engine's family (a fixed force): the engine refuses it, so its rows run `render`'s fallback (base
+lr and betas, no batch/duration factor) and get no engine verdict. A path at fixed D visits the base problem in every
+family: it is one case (`CASES`).
 
 Null: heavy-ball SGD, whose optimal 1 - beta1 is exact in closed form (`closed_form`); it sets each base's
 false-positive rate, coverage and power. Verdicts only where that null passes (`gate`, `row_gate`, `power_gate`). Lion
@@ -81,6 +83,24 @@ BRUTE_WIDE = 0.5                        # the wider half-window whose exponent s
 LION = "heavy-ball-gated machinery; Lion's own band where its bias is measured (`bias`)"
 HEAVY_BALL_ONLY = "heavy ball's band only: Lion bias unmeasured"
 PAPER_ARM = "the engine's lr with the paper's momentum clock (Frank-Wolfe decay dropped, m0 = 0): not SCG"
+
+
+def distinct(quads: dict[str, Quadratic]) -> tuple[tuple[str, str], ...]:
+    """(name, path) for every quadratic and `KINDS` path, except a path visiting the same problems as an earlier
+    quadratic's (at fixed D every family visits its base problem): one case, not a duplicate."""
+    seen, cases = set(), []
+    for name, quad in quads.items():
+        for kind in KINDS:
+            ratios = [c.tokens / BASES[0].tokens for c in path(kind, BASES[0])]
+            visits = (kind, quad.law, quad.shape, quad.warm, *(tuple(torch.cat(
+                [quad.curvature(r).expand(quad.shape).flatten(), quad.offset(r).flatten()]).tolist()) for r in ratios))
+            if visits not in seen:
+                seen.add(visits)
+                cases.append((name, kind))
+    return tuple(cases)
+
+
+CASES = distinct(FAMILIES)
 
 
 @dataclass(frozen=True)
@@ -338,18 +358,19 @@ def _summary(key: str, band: float, cases: list[dict], runs: list[dict], lion: l
             "power": [{"offset": o, **_rate([r for r in mine if r["offset"] == o], "fired")}
                       for o in OFFSETS if any(r["offset"] == o for r in mine)],
             "lion_spread": {f"{f}/{kind}": _spread([r for r in lion if (r["family"], r["path"], r["base"]) ==
-                                                    (f, kind, key)]) for f in FAMILIES for kind in KINDS}}
+                                                    (f, kind, key)]) for f, kind in CASES}}
 
 
 def calibrate() -> dict:
     """Per base: the band, the null's false-positive rate and CI coverage (offset 0), the power at `OFFSETS`, Lion's
     repeat sd against its bootstrap sd, and the base's gate."""
     keys = list(CONDITIONS)
-    band_rows = _pool(_exact, [(repr(q), q, kind, CONDITIONS[k]) for q in CALIBRATION for kind in KINDS for k in keys])
+    held_out = {repr(q): q for q in CALIBRATION}
+    band_rows = _pool(_exact, [(n, held_out[n], kind, CONDITIONS[k]) for n, kind in distinct(held_out) for k in keys])
     band = widest(band_rows, keys)
-    cases = _pool(_exact, [(f, q, kind, CONDITIONS[k]) for f, q in FAMILIES.items() for kind in KINDS for k in keys])
+    cases = _pool(_exact, [(f, FAMILIES[f], kind, CONDITIONS[k]) for f, kind in CASES for k in keys])
     runs = _pool(_null, _null_jobs(cases, band))
-    lion = _pool(_lion, [(f, kind, k, r) for f in FAMILIES for kind in KINDS for k in keys for r in range(REPEATS)])
+    lion = _pool(_lion, [(f, kind, k, r) for f, kind in CASES for k in keys for r in range(REPEATS)])
     return {"seeds": SEEDS, "level": LEVEL, "inflation": SD_INFLATION, "fp_ceiling": FP_CEILING,
             "bases": {k: _summary(k, band[k], cases, runs, lion) for k in keys},
             "band_rows": band_rows, "exact": cases, "runs": runs, "lion": lion}
@@ -380,8 +401,8 @@ def row_gate(calibration: dict, lion: dict | None, family: str, kind: str, key: 
 
 
 def rows() -> list[tuple[str, str, str]]:
-    """(family, path, base key) of every measured row: `KINDS` at `BASES`, `BST` at `BST_BASES`."""
-    return ([(f, kind, k) for f in FAMILIES for kind in KINDS for k in CONDITIONS] +
+    """(family, path, base key) of every measured row: `CASES` at `BASES`, `BST` at `BST_BASES`."""
+    return ([(f, kind, k) for f, kind in CASES for k in CONDITIONS] +
             [(f, BST, _key(b)) for f in FAMILIES for b in BST_BASES])
 
 
