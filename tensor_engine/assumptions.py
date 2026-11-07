@@ -689,6 +689,17 @@ NORM_EPS_DOMINANCE = Stated(
     "the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. "
     "Exactly zero inputs are handled structurally (`Primitive.eps_dominated`).")
 
+SOFTPLUS_RARE_STRADDLE = Stated(
+    "rare threshold straddles",
+    "the expected fraction of a softplus / sqrt_softplus input's entries whose step crosses torch's threshold 20 "
+    "(x_i <= 20 < x_i + d_i or the reverse) is O(E ms(d)), so the delta rule's [dx] is claims.ACT_SOFTPLUS_LIPSCHITZ's "
+    "bound without a floor; a straddling entry moves by up to tau = log(1 + e^-20) ~ 2e-9 whatever d. With an "
+    "unbounded input (a Gaussian pre-activation, a nonzero change) entries straddle with positive probability at "
+    "every N, adding about tau^2 p_X(20) E|d| ~ N^delta to E ms(Delta) (~2e-105 E|d| for unit variance): the "
+    "hypothesis fails for delta < 0, where the [dx] exponent drops that floor, an approximation. In float32 "
+    "log1p(e^20) rounds to 20.0: the jump exists only over R and in float64",
+    consequence=("act_softplus_lipschitz",))
+
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
     "at every interpolation point of a fixed number of optimizer steps, initialization included: the operator norm of "

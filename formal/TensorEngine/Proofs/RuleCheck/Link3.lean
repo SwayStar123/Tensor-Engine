@@ -15,8 +15,10 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Attention
 import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.Norm
+import TensorEngine.Proofs.Recurrence
+import TensorEngine.Proofs.Routing
 import TensorEngine.Proofs.RuleCheck.BridgeRule
-import TensorEngine.Proofs.RuleCheck.Link3Basic
+import TensorEngine.Proofs.RuleCheck.Link5Basic
 import TensorEngine.Proofs.RuleCheck.PerOp4
 import TensorEngine.Proofs.RuleCheck.Sizes
 
@@ -123,7 +125,7 @@ theorem fwdHyp_act_tanh_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.f
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.tanhAct (X N ω i)) :=
   FwdHypPrim.actBounded hk (Or.inl hf) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
-    exact (act_bounded_forward_identity_holds.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).1))
+    exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).1))
 
 /-- SiLU, from claims.ACT_BOUNDED_FORWARD: ms(silu x) ≤ ms x for every input. -/
 theorem fwdHyp_act_silu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "silu")
@@ -132,14 +134,14 @@ theorem fwdHyp_act_silu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.f
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.silu (X N ω i)) :=
   FwdHypPrim.actBounded hk (Or.inr (Or.inl hf)) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
-    exact (act_bounded_forward_identity_holds.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.1))
+    exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.1))
 
 /-- The sigmoid, from claims.ACT_SIGMOID_FORWARD: ms(σ(x)) ≤ 1 (an empty vector has mean square 0). -/
 theorem fwdHyp_act_sigmoid_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
     (hk : op.kind = "act") (hf : op.fn = "sigmoid") {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) :
     FwdHypPrim A r op p ctx (qx :: rest) (EQ Ω n fun N ω i => Ops.sigmoid (X N ω i)) :=
-  FwdHypPrim.actSigmoid hk hf 1 (fun N _ => EQ_le_const _ 1 N (fun ω => by
+  FwdHypPrim.actConst hk (Or.inl hf) 1 (fun N _ => EQ_le_const _ 1 N (fun ω => by
     rcases Nat.eq_zero_or_pos (n N) with h0 | h0
     · rw [Ops.meanSquare_eq]; simp [h0]
     · exact (act_sigmoid_forward_identity_holds.2 (n N) _ (X N ω) h0 (abs_le_sum_abs (X N ω))).2))
@@ -336,8 +338,94 @@ theorem fwdHyp_act_gelu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.f
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.gelu (X N ω i)) :=
-  FwdHypPrim.actBounded hk (Or.inr (Or.inr hf)) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
+  FwdHypPrim.actBounded hk (Or.inr (Or.inr (Or.inl hf))) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
-    exact (act_bounded_forward_identity_holds.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.2.2.1))
+    exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.2.2.1))
+
+/-- ReLU6, from claims.ACT_BOUNDED_FORWARD: ms(relu6 x) ≤ ms x for every input. -/
+theorem fwdHyp_act_relu6_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "relu6")
+    {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
+    (hX : MsInt Ω n X) :
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.relu6 (X N ω i)) :=
+  FwdHypPrim.actBounded hk (Or.inr (Or.inr (Or.inr (Or.inl hf)))) (EQ_nonneg n X) 1
+    (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
+      rw [one_mul]
+      exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω)
+        (abs_le_sum_abs (X N ω))).2.2.2.2.2.2.2.1))
+
+/-- Hardswish, from claims.ACT_BOUNDED_FORWARD: ms(hardswish x) ≤ ms x for every input. -/
+theorem fwdHyp_act_hardswish_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "hardswish")
+    {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
+    (hX : MsInt Ω n X) :
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.hardswish (X N ω i)) :=
+  FwdHypPrim.actBounded hk (Or.inr (Or.inr (Or.inr (Or.inr hf)))) (EQ_nonneg n X) 1
+    (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
+      rw [one_mul]
+      exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω)
+        (abs_le_sum_abs (X N ω))).2.2.2.2.2.2.2.2.1))
+
+/-- An activation the act rule reads without a forward claim (identity, gelu_tanh, sin: output ~ input), from
+    claims.ACT_LIPSCHITZ at the base point 0 (φ(0) = 0): ms(φ x) ≤ (7/4)² ms x for every input. -/
+theorem fwdHyp_act_pass_of_claim {op : OpInfo} (hk : op.kind = "act")
+    (hf : op.fn = "identity" ∨ op.fn = "gelu_tanh" ∨ op.fn = "sin")
+    {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
+    (hX : MsInt Ω n X) :
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => actFn op.fn (X N ω i)) :=
+  FwdHypPrim.actPass hk hf (EQ_nonneg n X) ((7 / 4) ^ 2) (fun N _ =>
+    EQ_le_one _ X hX ((7 / 4) ^ 2) N (fun ω => by
+      have key : ∀ {c : ℝ} (φ : ℝ → ℝ), φ 0 = 0 → 0 ≤ c → c ≤ 7 / 4 →
+          Ops.meanSquare (n N) (fun i => φ ((fun _ => (0 : ℝ)) i + X N ω i) - φ ((fun _ => (0 : ℝ)) i))
+            ≤ c ^ 2 * Ops.meanSquare (n N) (X N ω) →
+          Ops.meanSquare (n N) (fun i => φ (X N ω i)) ≤ (7 / 4) ^ 2 * Ops.meanSquare (n N) (X N ω) := by
+        intro c φ h0 hc hc' h
+        simp only [h0, zero_add, sub_zero] at h
+        exact h.trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hc hc' 2) (Ops.meanSquare_nonneg _ _))
+      obtain ⟨-, -, -, -, -, h6, -, -, -, h10, h11, -⟩ := act_lipschitz_identity_holds (n N) (fun _ => 0) (X N ω)
+      rcases hf with hf | hf | hf <;> simp only [hf, actFn, actOp, Option.getD_some]
+      · exact key id rfl (by norm_num) (by norm_num) h6
+      · exact key Ops.geluTanh (by simp [Ops.geluTanh_real]) (by norm_num) (by norm_num) h10
+      · exact key Ops.Scalar.sin (by simp) (by norm_num) (by norm_num) h11))
+
+/-- Hard-sigmoid, from claims.ACT_HARDSIGMOID_FORWARD: 0 ≤ hardsigmoid ≤ 1 entrywise, so ms ≤ 1 for every input. -/
+theorem fwdHyp_act_hardsigmoid_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+    (hk : op.kind = "act") (hf : op.fn = "hardsigmoid") {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ}
+    {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) :
+    FwdHypPrim A r op p ctx (qx :: rest) (EQ Ω n fun N ω i => Ops.hardSigmoid (X N ω i)) :=
+  FwdHypPrim.actConst hk (Or.inr (Or.inl hf)) 1 (fun N _ => EQ_le_const _ 1 N (fun ω =>
+    meanSquare_le_one _ fun i => by
+      obtain ⟨h0, h1⟩ := act_hardsigmoid_forward_identity_holds.1 (X N ω i)
+      nlinarith))
+
+/-- The decay gate, from claims.BOUNDED_DECAY_FORWARD: exp(-5) ≤ bounded_decay ≤ 1 entrywise, so ms ≤ 1 for every
+    input. -/
+theorem fwdHyp_act_bounded_decay_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+    (hk : op.kind = "act") (hf : op.fn = "bounded_decay") {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ}
+    {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) :
+    FwdHypPrim A r op p ctx (qx :: rest) (EQ Ω n fun N ω i => Ops.boundedDecay (X N ω i)) :=
+  FwdHypPrim.actConst hk (Or.inr (Or.inr hf)) 1 (fun N _ => EQ_le_const _ 1 N (fun ω =>
+    meanSquare_le_one _ fun i => by
+      obtain ⟨h0, h1⟩ := bounded_decay_forward_identity_holds.1 (X N ω i)
+      nlinarith [Real.exp_pos (-5)]))
+
+/-- Softplus, from claims.ACT_SOFTPLUS_FORWARD: ms(softplus x) ≤ 2 (log 2)² + 2 ms x ≤ 2 (ms x + 1) for every input. -/
+theorem fwdHyp_act_softplus_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+    (hk : op.kind = "act") (hf : op.fn = "softplus") {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)}
+    (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) :
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.softplus (X N ω i)) :=
+  FwdHypPrim.actAffine hk (Or.inl hf) (EQ_nonneg n X) 2 (fun N _ => EQ_le_add_const _ X hX 2 1 (by norm_num) N
+    (fun ω => by
+      have h := (act_softplus_forward_identity_holds.2.1 (n N) (X N ω)).1
+      nlinarith [Real.log_nonneg (one_le_two (α := ℝ)), Real.log_le_sub_one_of_pos (two_pos (α := ℝ))]))
+
+/-- sqrt_softplus, from claims.ACT_SOFTPLUS_FORWARD: ms(sqrt_softplus x) ≤ log 2 + (1 + ms x)/2 ≤ 2 (ms x + 1) for
+    every input. -/
+theorem fwdHyp_act_sqrt_softplus_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+    (hk : op.kind = "act") (hf : op.fn = "sqrt_softplus") {p : Option ParamScales} {ctx : Ctx}
+    {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) :
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.sqrtSoftplus (X N ω i)) :=
+  FwdHypPrim.actAffine hk (Or.inr hf) (EQ_nonneg n X) 2 (fun N _ => EQ_le_add_const _ X hX 2 1 (by norm_num) N
+    (fun ω => by
+      have h := (act_softplus_forward_identity_holds.2.1 (n N) (X N ω)).2
+      nlinarith [Real.log_le_sub_one_of_pos (two_pos (α := ℝ)), Ops.meanSquare_nonneg (n N) (X N ω)]))
 
 end TensorEngine.Rules

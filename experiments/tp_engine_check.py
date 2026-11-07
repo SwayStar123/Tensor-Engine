@@ -11,9 +11,13 @@ per-step change and gradient, and every parameter's update size, with the engine
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
+import sys
 import time
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.tp import BASE_EPS

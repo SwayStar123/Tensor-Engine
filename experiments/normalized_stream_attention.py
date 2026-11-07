@@ -8,10 +8,14 @@ from __future__ import annotations
 import argparse
 import itertools
 import math
+from pathlib import Path
+import sys
 
 import numpy as np
 import torch
 from scipy.sparse.linalg import svds
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.half_depth_scores import gain_ops
 from experiments.normalized_stream_transport import null_maps, suffix_norms

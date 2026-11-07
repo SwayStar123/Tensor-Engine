@@ -10,8 +10,12 @@ the val / test loss logged. A base that exists is skipped.
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
+import sys
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.xarch_common import BASES, PRETRAINING, base_path, run
 

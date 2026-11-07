@@ -6,10 +6,14 @@ from __future__ import annotations
 import argparse
 import json
 import math
+from pathlib import Path
+import sys
 import time
 
 import torch
 import torch.nn.functional as F
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.frontier_check import DEVICE, text
 from tensor_engine import derive_for

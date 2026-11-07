@@ -11,10 +11,13 @@ Validation only; nothing here feeds the protocol.
 from __future__ import annotations
 
 import math
+import sys
+from pathlib import Path
 
 import numpy as np
 from scipy import stats
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 from experiments import verdicts
 from experiments.release import analyze, sweep
 from experiments.verdicts import LEVEL, equivalence_power, equivalent, non_inferior, seed_count

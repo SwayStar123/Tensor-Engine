@@ -29,8 +29,11 @@ import functools
 import json
 import math
 from pathlib import Path
+import sys
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.formats import E4M3, E5M2, FP16

@@ -297,9 +297,9 @@ SDE_BETA_CLOCK = Claim(
 
 GRADIENT_NOISE_SCALE = Claim(
     name="gradient_noise_scale",
-    used_by=("sde.regime (the noise / signal regime boundary from a measured batch B and gradient noise scale "
-             "B_noise: the noise regime is where the batch-reading term of the denominator max(1, B_noise / B) "
-             "dominates, i.e. B < B_noise; sde.TrainingScale.measured builds a TrainingScale from it)"),
+    used_by=("research: the noise regime is where the batch-reading term of the denominator max(1, B_noise / B) "
+             "dominates, i.e. B < B_noise; the engine states its regime through the SDE inputs, nothing reads this "
+             "claim"),
     statement=("McCandlish et al. (2018), the quadratic model "
                "of one SGD step, proved for the executed step on the "
                "model. ASSUMPTIONS: (i) local quadratic: around theta0 the loss is EXACTLY L(theta) = L0 + G^T "

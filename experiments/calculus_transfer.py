@@ -10,11 +10,15 @@ swept per optimizer and width; with correct rules the best base lr stays put as 
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
+import sys
 import time
 from fractions import Fraction
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import derive_for, parameterize
 from tensor_engine.calculus import ADAM, LION, MUON, SHAMPOO, SOAP, Chain, Rotated, transform_named

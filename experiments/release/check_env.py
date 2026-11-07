@@ -21,6 +21,8 @@ import torch
 import torch.distributed as dist
 from torch.distributed._composable import checkpoint
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
+
 from experiments.models.deepseek import Dims, STREAMS, V41EncoderBlock
 from experiments.models.llama import LlamaBlock
 from experiments.release import arms, preprocess
