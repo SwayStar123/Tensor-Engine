@@ -535,6 +535,15 @@ CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
 )
 
 
+UPDATE_INPUT_ALIGNMENT = Stated(
+    "update-input alignment",
+    "An update of aligned structure (`Structure.ALIGNED`: rank one, built from past inputs) acts on its tested input "
+    "coherently, as on the inputs it was built from: its action sums over fan-in like a law of large numbers (gain "
+    "fan_in, claims.ALIGNED_UPDATE_ACTION). It fails if the tested input is unrelated to the update's input side (then "
+    "fan_in/2, CLT), and the maximal-update coefficients read from it overstate the update's effect.",
+    consequence=("aligned_update_action", "aligned_readout_exponent"),
+)
+
 TESTED_USE_NONCANCELLATION = Stated(
     "tested-use noncancellation",
     "For every sign-like matrix update U and tested input x with fan-in n and effective-use count P_eff, its RMS "

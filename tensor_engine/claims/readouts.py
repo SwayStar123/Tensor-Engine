@@ -17,9 +17,9 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(f"Readouts.{name}" for name in (
 
 ALIGNED_READOUT_EXPONENT = Claim(
     name="aligned_readout_exponent",
-    used_by=("assumptions.Structure.ALIGNED, as context (the LLN update reading `rules.update_gains` takes from "
-             "claims.ALIGNED_UPDATE_ACTION): under it a = 1/2 is the only order-one reader exponent; nothing consumes "
-             "this claim and there is no Stated link (Structure.ALIGNED is a Choice)"),
+    used_by=("assumptions.UPDATE_INPUT_ALIGNMENT, a consequence (`rules.tested_use_stated` states it where "
+             "`rules.update_gains` reads an aligned update): under a tight alignment law with a nonzero limit a = 1/2 "
+             "is the only order-one reader exponent, the readout case of the gain fan_in"),
     statement=("A reader update d^-a v changes the readout d^-1/2 (w + d^-a v)^T x by exactly d^(1/2-a) Q_d, Q_d = "
                "(1/d) v^T x the empirical alignment. Assuming Q_d tight, the change vanishes in probability for "
                "a > 1/2. Assuming Q_d converges in law to M with P(M != 0) > 0, it is not tight for a < 1/2, and "

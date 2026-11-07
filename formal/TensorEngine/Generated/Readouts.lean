@@ -11,7 +11,7 @@ open Topology
 namespace TensorEngine
 
 /-- A reader update d^-a v changes the readout d^-1/2 (w + d^-a v)^T x by exactly d^(1/2-a) Q_d, Q_d = (1/d) v^T x the empirical alignment. Assuming Q_d tight, the change vanishes in probability for a > 1/2. Assuming Q_d converges in law to M with P(M != 0) > 0, it is not tight for a < 1/2, and diverges if |M| >= c > 0 almost surely. So a = 1/2 (effective weight change d^-1) is the only order-one exponent under tight alignment with a nonzero limit; the alignment law is an assumption. It is satisfiable: for v = x with i.i.d. standard Gaussian coordinates, Q_d = mean(x_i^2) is tight and converges in law to M = 1 (strong law).
-    Used by: assumptions.Structure.ALIGNED, as context (the LLN update reading `rules.update_gains` takes from claims.ALIGNED_UPDATE_ACTION): under it a = 1/2 is the only order-one reader exponent; nothing consumes this claim and there is no Stated link (Structure.ALIGNED is a Choice). -/
+    Used by: assumptions.UPDATE_INPUT_ALIGNMENT, a consequence (`rules.tested_use_stated` states it where `rules.update_gains` reads an aligned update): under a tight alignment law with a nonzero limit a = 1/2 is the only order-one reader exponent, the readout case of the gain fan_in. -/
 def aligned_readout_exponent_identity : Prop :=
   (∀ {d : ℕ}, 1 ≤ d → ∀ (a : ℝ) (v x : Fin d → ℝ),
       (d : ℝ)⁻¹ ^ (1 / 2 : ℝ) * ∑ i, ((d : ℝ) ^ (-a) * v i) * x i =

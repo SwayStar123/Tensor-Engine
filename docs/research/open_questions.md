@@ -87,8 +87,8 @@ Task 60's leftovers, triaged by task 85 (2026-11-06): all closed.
 Relates to: area Readouts (`tensor_engine/claims/readouts.py`); p20 on `pro-answers` (unverified). Proved, as
 supporting lemmas (`EXTRA_THEOREMS`, no claim until a rule or `Stated` cites them): Theorem 3.1's (3.3) in law for
 fields in separable seminormed groups (deterministic drift limit only), Lemma 4.1's qualitative part, steps of Lemma
-4.2, (7.5), (7.6) and the scalar causal-stage error sum. The headline `aligned_readout_exponent` is cited only in
-`used_by` by the `Structure.ALIGNED` reading (a `Choice`, not a `Stated`, so nothing reports it). Open:
+4.2, (7.5), (7.6) and the scalar causal-stage error sum. The headline `aligned_readout_exponent` is a consequence of
+`UPDATE_INPUT_ALIGNMENT`, the `Stated` every aligned update reading reports. Open:
 - Theorem 3.1: (3.5), (3.6), and drift fields on a non-compact frozen-input domain (locally uniform topology).
 - Lemma 4.2: the interpolation operators, the chaining edge count and the limiting Gaussian field; Corollary 4.3.
 - Theorem 7.1: (7.1), (7.2), (7.4).
