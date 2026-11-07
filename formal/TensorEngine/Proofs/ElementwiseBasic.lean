@@ -183,6 +183,23 @@ lemma measurable_hardSigmoid : Measurable (Ops.hardSigmoid : ℝ → ℝ) := by
   simp only [funext hardSigmoid_real]
   fun_prop
 
+lemma measurable_hardswish : Measurable (Ops.hardswish : ℝ → ℝ) := by
+  rw [funext hardswish_eq]
+  exact measurable_id.mul measurable_hardSigmoid
+
+lemma abs_relu6_facts (z : ℝ) : |Ops.relu6 z| ≤ |z| ∧ |Ops.relu6 z| ≤ 6 := by
+  rw [relu6_real, abs_of_nonneg (le_min (le_max_right _ _) (by norm_num))]
+  exact ⟨(min_le_left _ _).trans (max_le (le_abs_self z) (abs_nonneg z)), min_le_right _ _⟩
+
+/-- |hardswish z| = |z| hardsigmoid(z), and 1/2 - |z|/6 ≤ hardsigmoid(z) ≤ 1. -/
+lemma abs_hardswish_facts (z : ℝ) : |Ops.hardswish z| ≤ |z| ∧ |z| * (1 / 2 - |z| / 6) ≤ |Ops.hardswish z| := by
+  obtain ⟨h0, h1⟩ := hardSigmoid_bounds z
+  have hlo : 1 / 2 - |z| / 6 ≤ Ops.hardSigmoid z := by
+    rw [hardSigmoid_real]
+    exact le_min (le_max_of_le_left (by linarith [neg_abs_le z])) (by linarith [abs_nonneg z])
+  rw [hardswish_eq, abs_mul, abs_of_nonneg h0]
+  exact ⟨mul_le_of_le_one_right (abs_nonneg z) h1, mul_le_mul_of_nonneg_left hlo (abs_nonneg z)⟩
+
 /-! ### ReLU -/
 
 theorem integral_sq_gaussianReal_zero (v : NNReal) : ∫ z, z ^ 2 ∂(gaussianReal 0 v) = v := by

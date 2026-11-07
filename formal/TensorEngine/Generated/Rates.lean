@@ -187,7 +187,7 @@ def rms_window_identity : Prop :=
 
 /-- The executed residual MLP (`Rates.execE`: layer 0 is `Ops.linear (s/√d0) W⁰ x` with W⁰ an n × d0 matrix of iid N(0, 1) entries, independent of the block matrices; a lookup is d0 = vocabulary, x a one-hot, s = std √d0) at inputs x_a with weights w_a >= 0 through the same matrices. For block l + 1, l < L, act La-Lipschitz, the weighted RMS R of the branch outputs `Ops.linear (σw/√n) W^(l+1) (act x_l)` over a satisfies, for the limit r = (Σ_a w_a σw² F(q_l(a)))^½ and a reported r_t both in [r_lo, r_hi] (r_lo > 0, q_0(a) = s² ms(x_a)) and F' = F min(r_lo/r_t, r_t/r_hi) > 1: P(R < r_t/F or R > F r_t) <= (Σ_a w_a uoRead_a²) / (n (r_lo (1 − 1/F'))²), uoRead_a the constant of used_once_init_rate at s0 = s √ms(x_a) (`residual_init_rate` (1) carried to the executed model by `embed_law`, combined over a by `rms_window` (1), windowed by `rms_window` (2)).
     Used by: min_width (`_used_once`, `_UsedOnce.width`: the init RMS over the positions of a `linear` op output of a program whose `act` reads the stream `g^0 + c Σ g^j` of `add` / `scale` / `residual` Combine instructions with one nonlinearity, one σ and one c, its first matrix on a graph input; the constants are those of used_once_init_rate, whose evaluator the width reads).
-    Read by (generated): min_width._used_once, min_width._UsedOnce.width. -/
+    Read by (generated): min_width._UsedOnce.width, min_width._used_once. -/
 def residual_init_window_identity : Prop :=
   ∀ (act : ℝ → ℝ) (La s σw c : ℝ) (L : ℕ), (∀ x y, |act x - act y| ≤ La * |x - y|) →
     ∀ (d0 : ℕ) {ι : Type*} (P : Finset ι) (x : ι → Fin d0 → ℝ) (w : ι → ℝ), (∀ a ∈ P, 0 ≤ w a) →

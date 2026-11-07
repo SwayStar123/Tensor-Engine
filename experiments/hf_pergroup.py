@@ -19,8 +19,11 @@ import dataclasses
 import functools
 import json
 import math
+import sys
 from pathlib import Path
 from typing import NamedTuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 import experiments.hf_transfer as h
 from experiments.release.arms import ROLES, engine_roles

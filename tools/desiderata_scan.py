@@ -10,8 +10,7 @@ from functools import cache
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-if str(REPO) not in sys.path:
-    sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, MUON, SGD, Mono, derive_for  # noqa: E402
 from tensor_engine.geometry import PRESETS  # noqa: E402

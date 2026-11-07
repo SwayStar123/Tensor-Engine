@@ -4,11 +4,10 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 `docs/todo.md`. A snapshot: check it against `gh pr list` and `git log origin/master`.
 
 ## Open PRs
-- In review: #132 (92), #133 (83b, re-check), #136 (89), #130 / #137 and #131 / #138 (85b).
-- Self-check: #134 (80b), #139 (90), #140 (93), #141 (77b).
-- Merging after a master merge: #124 (78). Waiting on #131: #135 (86).
-- JUPITER seed budgets (gate 1a.1, gate 2.1, HDiT, release target) wait for task 94's measured variance cut and
-  gpt-6-pro P28 (coupled widths, control variates); then they go to the user.
+- Fix rounds: #134 (80b). #138 (85c: Codex review's must-fixes, activation_alignment as a Stated, verify).
+- Review fixes sent: #139 (90), #142 (81; then task 97, Gemma's own fraction). Self-check: #141 (77b). #135 (86): regenerating against #131.
+- #144 (task 94, coupled widths): self-check, Codex review. Then task 96 (exact Hotelling lack-of-fit for 1a.1, toy
+  optimum drift); JUPITER seed budgets go to the user after 96's re-derived counts.
 
 ## Running
 - Tasks 77–81 (task 76 has landed; they apply their PR-body todo changes after merging master):
@@ -33,8 +32,8 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
     task 78;
   - p19: S5b holds for 0 < ε ≤ ½, n-free; task 83.
 
-- 90–92: generality audit 2 (#126) groups 8, 4 and 6. Groups 1, 2, 3, 5, 7 and 9 wait for tasks 77, 79,
-  80, 86, 87 and 89, whose files they share.
+- 90–92: generality audit 2 (#126) groups 8, 4 and 6. Groups 1, 2, 3 and 5 wait for #141 (77b: solve.py,
+  calculus.py, primitives); group 7 for #134; group 9 after them.
 
 ## Queued (agreed; they edit frontend / primitives broadly)
 In `docs/todo.md`'s "Now" order:
@@ -46,7 +45,7 @@ In `docs/todo.md`'s "Now" order:
   partitioned and dependency-ordered, prior results as givens (memory: gpt-pro-no-overlap).
 
 ## gpt-6-pro queue
-- Out with the user: P25 (sent after p24). p24, p26, p27 → task 95; p28 → task 94; p25 → task 95 when it arrives.
+- Queue empty. p24–p27 → task 95; p28 → task 94.
 
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.
@@ -58,4 +57,4 @@ In `docs/todo.md`'s "Now" order:
 ## Merged (history is in `git log`)
 Train 1 #27; train 2 #33; train 3 #43; train 4 #54; train 5a #73; speed bundle #72; train 6 #85; train 5b #100;
 lr-free removal #58; task 52 #87; train 7 #106; train 9 #108; train 8 #109; #104; #112; #116; train 10 #117;
-#118; #119; #120; train 11 #121; #122; #123; #126; #128 (execution golden regenerated on Windows: Orthogonal reprs only); #129; #127 (derivation golden now prints each derivation's stated assumptions); #125; #124; #133; #130. The Windows execution golden was checked before each.
+#118; #119; #120; train 11 #121; #122; #123; #126; #128 (execution golden regenerated on Windows: Orthogonal reprs only); #129; #127 (derivation golden now prints each derivation's stated assumptions); #125; #124; #133; #130; #137; #132; #140; #131; #136. The Windows execution golden was checked before each.

@@ -2,6 +2,8 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Recurrence.lean. -/
 import Mathlib.Analysis.Calculus.Deriv.Basic
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Ops.Gates
+import TensorEngine.OpsReal
 open MeasureTheory
 open ProbabilityTheory
 
@@ -216,10 +218,11 @@ def shortconv_window_scaling : Prop :=
     (N ^ σ) ^ 2 * (N ^ t * (N ^ t * (N ^ ξ) ^ 2)) = (N ^ ((1 : ℝ) * σ + (1 : ℝ) * t + (1 : ℝ) * ξ)) ^ 2 ∧
     (N ^ σ) ^ 2 * (N ^ t * (N ^ ξ) ^ 2) = (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * t + (1 : ℝ) * ξ)) ^ 2
 
-/-- For g_min <= 0, the uncapped core h(x) = exp(g_min sigmoid(x)) lies in [exp(g_min), 1] and has derivative magnitude at most |g_min| / 4. Lean covers the uncapped core only; the executed float32 cap min(h, 1 - 2^-24) is in `act_lipschitz`'s Lean, and its contraction gap is a Python certificate (`activations.Float32Contraction`).
+/-- The gate as executed (`Ops.boundedDecay`: min(exp(-5 sigmoid(x)), 1 - 2^-24), the shipped g_min = -5 and float32 cap) lies in [exp(-5), 1]. For any g_min <= 0, the uncapped core h(x) = exp(g_min sigmoid(x)) lies in [exp(g_min), 1] and has derivative magnitude at most |g_min| / 4 (the executed backward's bound is `act_backward`'s; the cap's contraction gap is a Python certificate, `activations.Float32Contraction`).
     Used by: rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings).
-    Read by (generated): primitives.act.Act.rule_set.forward. -/
+    Read by (generated): primitives.act._rule_set, primitives.act.Act.rule_set.forward. -/
 def bounded_decay_forward_identity : Prop :=
+  (∀ x : ℝ, Real.exp (-5) ≤ Ops.boundedDecay x ∧ Ops.boundedDecay x ≤ 1) ∧
   ∀ (gmin : ℝ), gmin ≤ 0 → ∀ x : ℝ,
     Real.exp gmin ≤ Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ∧
     Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ≤ 1 ∧

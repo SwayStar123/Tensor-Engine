@@ -11,8 +11,11 @@ import json
 import math
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+import sys
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, Graph, Mono, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, param_groups

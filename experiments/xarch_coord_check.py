@@ -18,10 +18,14 @@ from __future__ import annotations
 
 import argparse
 import math
+from pathlib import Path
 import re
+import sys
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.xarch_common import TASKS, dataset, make_arm
 

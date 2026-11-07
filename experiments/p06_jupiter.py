@@ -18,6 +18,8 @@ from pathlib import Path
 import numpy as np
 from scipy.stats import t
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
+
 from experiments.reporting import bootstrap_optimum, drift, quadratic_optimum  # shared release statistics
 from experiments.release.sweep import array_throttles
 

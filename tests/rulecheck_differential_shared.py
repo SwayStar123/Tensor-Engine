@@ -62,7 +62,7 @@ import pytest
 
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo, rules,
                            solve)
-from tensor_engine.exponents import Envelope, exact_key
+from tensor_engine.exponents import Envelope, exact_key, sweeping
 from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
 from tensor_engine.update_norms import Balanced, UnitRMS
@@ -993,13 +993,16 @@ def _pinned(args):
 
 
 def _propagate_calls(args) -> list:
-    """Every call of `solve._propagate` in the evaluation ``args``: (scales, ctx, streams in, its output)."""
+    """Every call of `solve._propagate` in the evaluation ``args``: (scales, ctx, streams in, its output), but those of
+    a proof's swept step (`solve._constant_growth`): a proved early stop then shows as fewer iterations than the Lean
+    model's capped run."""
     captured = []
     real = solve._propagate
 
     def spy(g, scales, ctx, streams, *rest):
         out = real(g, scales, ctx, streams, *rest)
-        captured.append((scales, ctx, dict(streams), out))
+        if not sweeping():
+            captured.append((scales, ctx, dict(streams), out))
         return out
 
     solve._propagate = spy
@@ -1420,7 +1423,7 @@ _BUILTIN_SWEEPS = {
     # (Rules/AttnHeadDim.lean) the attention block with a fixed number of heads, head_dim growing
     "attn_head_dim_adam": lambda: _final_evaluation(M.attention_block(grow="head_dim"), ADAM, Assumptions()),
     # (Rules/ExamplesMore.lean) mlp2_relu with Muon, plain and rank-capped, nGPT's normalized stream, a normalised
-    # concatenation, and a hand-written stream needing 40 sweeps (solve stops at 20, not converged)
+    # concatenation, and a hand-written stream needing 40 sweeps (above the Lean default cap, within solve's)
     "mlp2_relu_muon": lambda: _final_evaluation(GRAPHS["mlp2_relu"](), MUON, Assumptions()),
     "mlp2_relu_muon_rank": lambda: _final_evaluation(GRAPHS["mlp2_relu"](), OPTS["muon_rank"], Assumptions()),
     "ngpt_sphere": lambda: _final_evaluation(GRAPHS["deep_normalized_logit"](), OPTS["ngpt"], Assumptions()),
