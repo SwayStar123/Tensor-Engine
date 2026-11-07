@@ -13,6 +13,58 @@ per tensor (`research/theory_fuzzer.md`). Rules resting on a full rank (HyperP, 
 trace's example as uses per step: a traced GPT at example (2, 8) gets HyperP hidden lr n^-1/2, not 1; trace with the
 training step's shape.
 
+## 2026-11-06 — The gain-1 cycle's mixture bounds a feedback expansion's RMS
+
+Refines the gain-1-cycle entry below (HyperFeedback claims, p18). Two executed stacks of hyper-residual blocks differ by
+Σ_k z^k V_k at z = 1, z a marker on the mixer feedback and V_k the part with k feedback passes. In z, the state's RMS²
+is (1/(nd)) Σ_(i,j) ⟨V_i, V_j⟩ z^(i+j), with cross terms of either sign, and RMS ≤ Σ_k |z|^k RMS(V_k), equal for
+z ≥ 0 when the V_k lie on a common ray; at z = 1 this bounds the executed stacks' difference
+(`executed_stack_rms`). This concerns the expansion in z, not the engine's row, a law in y; z is not
+identified with y^(μ/p). The conclusion (law undetermined, fit the tied row directly) stands.
+
+## 2026-11-06 — Executed Sinkhorn's column sums converge to 1 − ε, with proved n-free sensitivity ε C ρ^(K−1)
+
+gpt-6-pro's p19, formalised on `Ops.sinkhorn` (claims.SINKHORN_COLUMN_SENSITIVITY, task 83), says three things.
+- The executed column sums tend to 1 − ε, not 1: the defect from one tends to ε. This lies inside SINKHORN_EXECUTED's
+  defect band [ε/(T+ε), ε/(m+ε)], since m ≤ 1 − ε ≤ T, and refines it: |c_K − (1 − ε)| ≤ ε D/(h+ε) q^(K−2).
+- The column sums' logit gradient is ≤ ε C ρ^(K−1) in ℓ1 (sup over |E| ≤ 1), with C, ρ < 1 independent of n and K,
+  and of ε on ε ≤ 1/2. So the copy rule's fixed-count hypothesis is a theorem, under bounded logits. Read per entry
+  (the rules' RMS exponents) the bound loses a factor n: a declared iteration growth still allows C a matrix-size
+  factor.
+- The derivative is nonzero at every finite K, even at uniform logits (p19's closed form, checked against autograd but
+  not formalised): the defect is small, not zero.
+
+The proof route differs from p19's. The rate is proved at H + 1 by Taylor interpolation of a K-uniform second-derivative
+bound, not at H through the fixed point's derivative. Real arithmetic: float rounding is not covered.
+
+## 2026-11-06 — Ties are nearly everywhere: almost every row a crossover reaches mixes a claim-free path with a claim-reading one
+
+Probing every crossover of both release models (engine and μP arms), the lowered small probe leaves almost every reached
+row unmoved while the raised one moves it (down 0, up 1): llama's logit and stream changes, DeepSeek's head, keymask_1
+and mix_5 (engine) and its stream changes, which also sit on a gain-1 cycle. So the rows are not pure powers of the
+claim, and `Reach.law`'s single power was exact for almost none of them. Such a row sums paths: RMS² =
+Σᵢⱼ⟨Vᵢ,Vⱼ⟩z^{i+j}, a polynomial in the paths' claim factor with a Gram matrix (paths can cancel) that the
+initialization, optimizer and exponents do not determine (gpt-6-pro P18, Theorems 3 and 5; unverified). A two-path
+tie with z² = 1 + βu has RMS² = A + B + 2C + (B + C)βu − Cβ²u²/4 + Cβ³u³/8 − 5Cβ⁴u⁴/64 + …: it departs from a pure
+power only through the correlation C, which is free, so a truncation's bias on the leading term has no derived sign.
+
+## 2026-11-06 — Gate 1a.1's mixed-row null must carry its law's remainder: Llama needs a sixth width, DeepSeek's decoder stream cannot be shown free of slow decay
+
+Gate 1a.1 fits a mixed row's RMS² as a series in u to the highest order the widths identify (third at 128–2048) and
+derives its seed count so the lack-of-fit F sees an n^−0.3 decay. The truncation remainder is a fixed misfit whose F
+noncentrality grows with the seeds just as the decay's does, so at the derived counts the F failed correct mixes (an
+independent review: 19× the level at 1912 seeds). No measured quantity bounds the remainder (paths can cancel), and a
+pilot-estimated bound would absorb a real decay, so the null now rests on a stated family: nonnegative path correlations
+and β at most the crossover's own reading, ratio^(p·gap). The tighter β ≤ 1 (the series' radius) is contradicted by
+Llama's logit slopes (−0.17, −0.23 against a family maximum of −0.11). Within the family the F is tested at the
+noncentral quantile of its remainder bound, calibrated at any seed count. The cost: at 128–2048 the μP logit change's
+decay residual barely exceeds the bound (2.5 vs 2.3·10⁻⁵), so Llama needs 108 258 seeds; with 4096 added and the order
+held at third, 59 (measured pilot). DeepSeek's decoder stream (a 4-mixer cycle, crossover ratios up to 25) has a bound
+(0.03–0.13) far above its decay residual (≤ 3·10⁻⁴) under every option, so it cannot be shown free of a slow decay at
+any count; a narrower family would not come from the derivation, so the row keeps its other tests, unpowered against
+slow decay, and DeepSeek's count (15 555; 318 projected with 4096) comes from the rest. Pilot plug-ins give a count a
+90% range of about ×0.3–8.7.
+
 ## 2026-11-06 — mHC depth rules match p21; mixing-only gradients are upper bounds; Sinkhorn ε reads at depth scale
 
 Against gpt-6-pro p21 (unverified), on the mHC conformance graph and DeepSeek-V4 (reduced):
