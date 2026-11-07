@@ -104,9 +104,12 @@ ISO_HORIZON = Stated(
     "iso-horizon training dynamics",
     "The normalised force, joint noise covariance and second-moment forcing converge on the visited states; "
     "relaxation clocks and decay are fixed in normalised time. This needs a family: the mean gradient A, read at the "
-    "parameter's own batch and tokens, scales as the step's noise times (B/D)^1/2, and the displacement to travel is "
-    "Theta(1); off it (a fixed force, a single step) the loss-optimal lr depends on the displacement and is refused. "
-    "The constant decay horizon is a trajectory-matching choice; it is not by itself a claim of final-loss optimality.",
+    "parameter's own batch and tokens, scales as the step's noise times (B/D)^1/2; off it (a fixed force, a single "
+    "step) no lr keeps both Theta(1) and it is refused. The displacement Delta the run travels "
+    "(`TrainingScale.displacement`, Theta(1) unless stated) scales lr by Delta and leaves the family, the clocks and "
+    "eps unchanged. The constant decay horizon is a trajectory-matching choice, matched in units of Delta only for a "
+    "parameter that itself scales as Delta (claim sde_horizon_response); it is not by itself a claim of final-loss "
+    "optimality.",
 )
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
@@ -238,6 +241,7 @@ class TrainingScale:
     """Inputs for batch/duration scaling and its certificates."""
     mean_gradient: Mono = Mono()   # A; `schedule` reads it at each parameter's own batch and tokens (exposure)
     token_noise: Mono = Mono()
+    displacement: Mono = Mono()    # Delta, the distance the run moves the parameter, read like A (exposure)
     axis_ranges: tuple[tuple[str, float, float], ...] = ()
     regime_change: bool = False
     stationary_response: StationaryResponse | None = None
@@ -253,10 +257,10 @@ class TrainingScale:
 
     @classmethod
     def weak_force(cls, *axes: str) -> "TrainingScale":
-        """The execution convention sigma fixed, A ~ sigma D^-1/2 (`schedule` reads D at the parameter's own tokens, so
-        this is each parameter's iso-horizon family), with noise dominant at the base point (a convention asserted there,
-        not derived) of batch, tokens and ``axes``: the axes a parameter's exposure moves its effective batch along
-        (`parameter_exposures`)."""
+        """The execution convention sigma fixed, A ~ sigma D^-1/2, Delta = Theta(1) (`schedule` reads D at the
+        parameter's own tokens, so this is each parameter's iso-horizon family), with noise dominant at the base point
+        (a convention asserted there, not derived) of batch, tokens and ``axes``: the axes a parameter's exposure moves
+        its effective batch along (`parameter_exposures`)."""
         return cls(Mono.of(tokens="-1/2"), axis_ranges=tuple((axis, 1, 1) for axis in ("batch", "tokens", *axes)),
                    mean_noise_ratio=0.5)
 
@@ -761,8 +765,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     law read off the readout's executed filter (`_readout_response`, `_squared_weight_ratio`); a readout of a filter
     faster than the run derives only under its certificate. Elsewhere on the iso-horizon family (A ~ sigma B^-1/2
     (B/D)^1/2) the per-class rules stand: with the mean dominant, slow and hybrid memory keep the drift-only lr = h - u
-    (pro answer p15 (4.7)) and fixed memory is refused. Off the family (a fixed force; A below sigma D^-1/2, where the
-    drift vanishes and no class has a nondegenerate joint limit, p16 (A)) every class is refused
+    (pro answer p15 (4.7)) and fixed memory is refused. The displacement Delta scales every lr by Delta (drift and
+    diffusion both matched in units of Delta, claim sde_horizon_response). Off the family (a fixed force; A below
+    sigma D^-1/2, where the drift vanishes and no class has a nondegenerate joint limit, p16 (A)) every class is refused
     (`NO_ISO_HORIZON_FAMILY`, `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
 
     A failed offset certificate is reported in ``offset_certificate_status`` but does not discard
@@ -791,11 +796,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     batch = B + exposure.scale
     tokens = D + exposure.scale
     horizon = batch - tokens
-    # each clock, and the stated mean gradient, is read at this parameter's effective batch and duration
+    # each clock, the stated mean gradient and displacement, is read at this parameter's effective batch and duration
     beta1, beta2 = (clock + exposure.scale * (clock.get("batch") + clock.get("tokens"))
                     for clock in (clocks.first, clocks.second))
-    scale = replace(scale, mean_gradient=scale.mean_gradient + exposure.scale * (
-        scale.mean_gradient.get("batch") + scale.mean_gradient.get("tokens")))
+    scale = replace(scale, **{name: value + exposure.scale * (value.get("batch") + value.get("tokens"))
+                              for name, value in (("mean_gradient", scale.mean_gradient),
+                                                  ("displacement", scale.displacement))})
     steps = SDE_STEPS.exponent(tokens=tokens, batch=batch)[0]
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
     a, b, dominance, moment_error = scale.moments(
@@ -994,8 +1000,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         m = u
     elif not moment_error and not _has_joint_scaling(m, gamma, horizon):
         moment_error = NO_JOINT_DRIFT_DIFFUSION_SCALING
-    lr = SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=m)[0] if not moment_error else Mono()
-    decay = m
+    lr = (SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=m, displacement=scale.displacement)[0]
+          if not moment_error else Mono())
+    decay = horizon - lr        # lr * decay = h: the decay clock fixed in normalised time
     if moment_error:
         unknown = Undetermined(moment_error)
         lr = decay = unknown

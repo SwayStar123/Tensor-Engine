@@ -113,16 +113,19 @@ def _expected_fixed(claims, source):
     if matching != B - D:
         unknown = sde.Undetermined(sde.NO_JOINT_DRIFT_DIFFUSION_SCALING)
         return (unknown, unknown, unknown, unknown, Mono(), Mono(), response_source)
-    lr = claims["SDE_HORIZON_RESPONSE"].exponent(horizon=B - D, response=m)[0]
-    decay = m
+    lr = claims["SDE_HORIZON_RESPONSE"].exponent(horizon=B - D, response=m, displacement=DISPLACEMENT)[0]
+    decay = B - D - lr
     decoupled = B - D
     return (lr, eps, decay, decoupled, Mono(), Mono(), response_source)
+
+
+DISPLACEMENT = Mono.of(batch="1/4", tokens="-1/2")    # nonzero, so the claim's displacement coordinate is read
 
 
 @pytest.mark.parametrize("name,claim,coordinate", FIXED_CLAIM_COORDINATES)
 @pytest.mark.parametrize("source", ["derived", "stated", "underived"])
 def test_fixed_schedule_claim_coordinates_are_composed_independently(monkeypatch, name, claim, coordinate, source):
-    scale = TrainingScale(Mono.of(tokens=-1), Mono.of(tokens="-1/2"),
+    scale = TrainingScale(Mono.of(tokens=-1), Mono.of(tokens="-1/2"), displacement=DISPLACEMENT,
                           axis_ranges=(("batch", 4, 4), ("tokens", 16, 16)),
                           mean_noise_ratio=None if source == "underived" else 1,
                           stationary_mean_response=(Mono.of(batch="1/2", tokens="-1/2")

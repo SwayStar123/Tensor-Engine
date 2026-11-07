@@ -1134,6 +1134,35 @@ def test_a_fixed_force_has_no_iso_horizon_family_on_every_memory_class(transform
     assert not isinstance(schedule(transform, family).lr, Undetermined)
 
 
+DISPLACEMENT = Mono.of(batch="1/4", tokens="-1/2")
+
+
+@pytest.mark.parametrize("transform", [*FAMILY_TRANSFORMS, Elementwise(memory_class="fixed")], ids=str)
+def test_a_displacement_scales_lr_and_keeps_the_family_clocks_eps_and_decay_clock(transform):
+    """Fuzzer A5: measured in units of Delta, the drift lr K m / Delta and diffusion lr^2 K Gamma / Delta^2 are the
+    Theta(1)-displacement run's at lr times Delta, so lr, the step and its diffusion move by Delta (read at the expert's
+    batch and tokens, as A), lr * wd stays B/D, and the family, the betas and eps do not move."""
+    unit_scale = TrainingScale.weak_force("experts")
+    exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
+    read = DISPLACEMENT + exposure.scale * (DISPLACEMENT.get("batch") + DISPLACEMENT.get("tokens"))
+    unit = schedule(transform, unit_scale, exposure=exposure)
+    moved = schedule(transform, replace(unit_scale, displacement=DISPLACEMENT), exposure=exposure)
+    assert isinstance(unit.lr, Mono)
+    for field in ("lr", "update", "step_diffusion"):      # slow sign's step diffusion is undetermined either way
+        before = getattr(unit, field)
+        assert getattr(moved, field) == (before + read if isinstance(before, Mono) else before), field
+    assert moved.weight_decay == unit.weight_decay - read
+    for field in ("weight_decay_decoupled", "eps", "one_minus_beta1", "one_minus_beta2", "steps", "assumes"):
+        assert getattr(moved, field) == getattr(unit, field), field
+
+
+@pytest.mark.parametrize("transform", FAMILY_TRANSFORMS, ids=str)
+def test_a_displacement_does_not_admit_a_fixed_force(transform):
+    """The family condition 2 m - Gamma = h has no Delta (it cancels between drift and diffusion)."""
+    displaced = ranged(displacement=DISPLACEMENT)
+    assert schedule(transform, displaced).lr == Undetermined(NO_ISO_HORIZON_FAMILY)
+
+
 @pytest.mark.parametrize("transform", [Identity(), Elementwise()], ids=str)
 def test_one_step_at_fixed_force_is_refused(transform):
     """p11 Thm 5.1 (fuzzer case "p11 one step"): one step at fixed A gives eta* ~ B^((d+1)/2), a loss optimum off the

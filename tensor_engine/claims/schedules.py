@@ -131,21 +131,24 @@ SDE_FIXED_MATCHING = Claim(
 
 SDE_HORIZON_RESPONSE = Claim(
     name="sde_horizon_response",
-    used_by="sde.schedule (eta exponent = h - response)",
-    statement=("The learning rate cancels the transform-response scale while retaining the per-step horizon "
-               "h, hence lr = horizon - response. The exact identity is the AdamW change of variables: with "
-               "eta = c h b/a, eps = e b, lambda = l a/b, M = m/a and V = v/b^2, its executed decoupled-decay "
-               "step is -c h rho [(M/gamma1)/(sqrt(V/gamma2)+e) + l theta]."),
-    terms=((("horizon", F(1)), ("response", F(-1))),),
+    used_by="sde.schedule (eta exponent = h - response + displacement)",
+    statement=("The learning rate cancels the transform-response scale while retaining the per-step horizon h and the "
+               "displacement Delta the run travels, hence lr = horizon - response + displacement (drift lr K m ~ Delta "
+               "and diffusion lr^2 K Gamma ~ Delta^2 both shift lr by Delta, so 2 m - Gamma = h is unchanged). The "
+               "exact identity is the AdamW change of variables in units of Delta: with theta = Delta Theta, "
+               "eta = c h Delta b/a, eps = e b, lambda = l a/(b Delta), M = m/a and V = v/b^2, its executed "
+               "decoupled-decay step on Theta is -c h rho [(M/gamma1)/(sqrt(V/gamma2)+e) + l Theta]."),
+    terms=((("horizon", F(1)), ("response", F(-1)), ("displacement", F(1))),),
     lean_identity="""
-∀ (a b c h e l rho M V gamma1 gamma2 theta : ℝ),
-  0 < a → 0 < b → 0 < gamma1 → 0 < gamma2 → 0 ≤ V →
-  -(c * h * b / a) * rho *
-      (((a * M / gamma1) / (Real.sqrt (b ^ 2 * V / gamma2) + e * b)) + (l * a / b) * theta) =
+∀ (a b c h dl e l rho M V gamma1 gamma2 theta : ℝ),
+  0 < a → 0 < b → 0 < dl → 0 < gamma1 → 0 < gamma2 → 0 ≤ V →
+  -(c * h * dl * b / a) * rho *
+      (((a * M / gamma1) / (Real.sqrt (b ^ 2 * V / gamma2) + e * b)) + (l * a / (b * dl)) * (dl * theta)) / dl =
     -c * h * rho * (((M / gamma1) / (Real.sqrt (V / gamma2) + e)) + l * theta)
 """,
     lean_scaling="""
-∀ (N h r : ℝ), 0 < N → N ^ h / N ^ r = N ^ ({c0_horizon} * h + {c0_response} * r)
+∀ (N h r dl : ℝ), 0 < N →
+  N ^ h * N ^ dl / N ^ r = N ^ ({c0_horizon} * h + {c0_response} * r + {c0_displacement} * dl)
 """,
 )
 

@@ -101,15 +101,15 @@ theorem sde_fixed_matching_scaling_holds : sde_fixed_matching_scaling := by
   ring
 
 theorem sde_horizon_response_identity_holds : sde_horizon_response_identity := by
-  intro a b c h e l rho M V gamma1 gamma2 theta ha hb hg1 hg2 hV
+  intro a b c h dl e l rho M V gamma1 gamma2 theta ha hb hdl hg1 hg2 hV
   have hsqrt : Real.sqrt (b ^ 2 * V / gamma2) = b * Real.sqrt (V / gamma2) := by
     rw [mul_div_assoc, Real.sqrt_mul (sq_nonneg b), Real.sqrt_sq hb.le]
   rw [hsqrt]
   field_simp
 
 theorem sde_horizon_response_scaling_holds : sde_horizon_response_scaling := by
-  intro N h r hN
-  rw [← Real.rpow_sub hN]
+  intro N h r dl hN
+  rw [← Real.rpow_add hN, ← Real.rpow_sub hN]
   congr 1
   ring
 

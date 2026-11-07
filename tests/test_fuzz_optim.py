@@ -224,12 +224,17 @@ def test_an_undetermined_rule_is_recorded_with_its_reason():
 
 
 @pytest.mark.slow
-def test_one_training_scale_does_not_fix_the_exponent(band):
-    """"force" and "offset" realise one TrainingScale (same engine exponent) but heavy ball's exact optima differ."""
+def test_the_stated_displacement_moves_the_exponent_as_heavy_balls_exact_optimum(band):
+    """Fuzzer A5: "force" and "offset" share the mean gradient; the offset's displacement D^-1/2 moves the engine's
+    exponent by its path exponent, and both sit within the band of heavy ball's exact optima."""
     force, offset = (closed_form.exact_residuals(SGD, Quadratic(scaling=s), "fixed_batch", LARGE)
                      for s in ("force", "offset"))
-    assert force.predicted == offset.predicted
-    assert abs(offset.exact - force.exact) > 10 * band(LARGE.steps)
+    shift = quadratic.path_exponent(Quadratic(scaling="offset").offset_scaling, "fixed_batch")
+    assert shift != 0 and offset.predicted == force.predicted + shift
+    assert abs(force.exact) <= band(LARGE.steps) and abs(offset.exact) <= band(LARGE.steps)
+    clock = closed_form.exact_residuals(SGD, Quadratic(scaling="offset"), "fixed_batch", LARGE,
+                                        quantity="one_minus_beta1")
+    assert abs(clock.exact) <= band(LARGE.steps)        # the clock does not read the displacement
 
 
 def test_a_fixed_force_is_refused_under_both_readings_of_mean_noise_ratio():

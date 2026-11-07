@@ -87,19 +87,20 @@ def sde_fixed_matching_identity : Prop :=
 def sde_fixed_matching_scaling : Prop :=
   ∀ (N m g : ℝ), 0 < N → (N ^ m) ^ 2 / N ^ g = N ^ ((2 : ℝ) * m + (-1 : ℝ) * g)
 
-/-- The learning rate cancels the transform-response scale while retaining the per-step horizon h, hence lr = horizon - response. The exact identity is the AdamW change of variables: with eta = c h b/a, eps = e b, lambda = l a/b, M = m/a and V = v/b^2, its executed decoupled-decay step is -c h rho [(M/gamma1)/(sqrt(V/gamma2)+e) + l theta].
-    Used by: sde.schedule (eta exponent = h - response).
+/-- The learning rate cancels the transform-response scale while retaining the per-step horizon h and the displacement Delta the run travels, hence lr = horizon - response + displacement (drift lr K m ~ Delta and diffusion lr^2 K Gamma ~ Delta^2 both shift lr by Delta, so 2 m - Gamma = h is unchanged). The exact identity is the AdamW change of variables in units of Delta: with theta = Delta Theta, eta = c h Delta b/a, eps = e b, lambda = l a/(b Delta), M = m/a and V = v/b^2, its executed decoupled-decay step on Theta is -c h rho [(M/gamma1)/(sqrt(V/gamma2)+e) + l Theta].
+    Used by: sde.schedule (eta exponent = h - response + displacement).
     Read by (generated): sde.schedule. -/
 def sde_horizon_response_identity : Prop :=
-  ∀ (a b c h e l rho M V gamma1 gamma2 theta : ℝ),
-    0 < a → 0 < b → 0 < gamma1 → 0 < gamma2 → 0 ≤ V →
-    -(c * h * b / a) * rho *
-        (((a * M / gamma1) / (Real.sqrt (b ^ 2 * V / gamma2) + e * b)) + (l * a / b) * theta) =
+  ∀ (a b c h dl e l rho M V gamma1 gamma2 theta : ℝ),
+    0 < a → 0 < b → 0 < dl → 0 < gamma1 → 0 < gamma2 → 0 ≤ V →
+    -(c * h * dl * b / a) * rho *
+        (((a * M / gamma1) / (Real.sqrt (b ^ 2 * V / gamma2) + e * b)) + (l * a / (b * dl)) * (dl * theta)) / dl =
       -c * h * rho * (((M / gamma1) / (Real.sqrt (V / gamma2) + e)) + l * theta)
 
 /-- Exponent reading of `sde_horizon_response_identity` (coefficients generated from the engine). -/
 def sde_horizon_response_scaling : Prop :=
-  ∀ (N h r : ℝ), 0 < N → N ^ h / N ^ r = N ^ ((1 : ℝ) * h + (-1 : ℝ) * r)
+  ∀ (N h r dl : ℝ), 0 < N →
+    N ^ h * N ^ dl / N ^ r = N ^ ((1 : ℝ) * h + (-1 : ℝ) * r + (1 : ℝ) * dl)
 
 /-- Lean: the bias-corrected EMA weights w_j = (1 - beta) beta^j / (1 - beta^k) over k steps sum to 1 and their squares sum to between max(1/k, (1 - beta)/2) and 2 max(1/k, 1 - beta), i.e. Theta(max(1/k, 1 - beta)). Stated, not proved: independent per-step noise of variance s2 (s^2 / B, sde_gradient_noise) makes the filtered variance s2 times that sum; RMS^2 = mean^2 + variance and the dominance pick; the clock's constant c (1 - beta = c N^p) and the factor 1/(1 + beta) are dropped when the clock is compared with 1/k = B/D. Exponent reading: filtered = noise + averaging / 2, averaging = max(clock, -steps).
     Used by: sde._filter_rms (the bias-corrected first moment's noise: noise + averaging / 2) and sde._filtered_state (the readout's filtered state, averaging = its filter's squared-weight ratio exponent, `sde._squared_weight_ratio`; the Lean statement covers the EMA's).
