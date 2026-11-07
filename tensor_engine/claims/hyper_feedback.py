@@ -5,10 +5,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "HyperFeedback"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.HyperFeedback.Expansion",
-                                 "TensorEngine.Proofs.HyperFeedback.Secant",
-                                 "TensorEngine.Proofs.HyperFeedback.Executed",
-                                 "TensorEngine.Proofs.HyperFeedback.Truncation")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.HyperFeedback.Executed",)
 EXTRA_THEOREMS: tuple[str, ...] = (
     "HyperFeedback.quadratic_gram_hypotheses_witness", "HyperFeedback.hyperUpdate_hypotheses_witness",
     "HyperFeedback.truncation_hypotheses_witness")

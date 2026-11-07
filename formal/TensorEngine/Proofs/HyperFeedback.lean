@@ -2,9 +2,6 @@
    tuple of the theorems in `Proofs/HyperFeedback/` it states; the witnesses instantiate those theorems' hypotheses. -/
 import Mathlib.Analysis.Calculus.ContDiff.Operations
 import TensorEngine.Generated.HyperFeedback
-import TensorEngine.Proofs.HyperFeedback.Expansion
-import TensorEngine.Proofs.HyperFeedback.Secant
-import TensorEngine.Proofs.HyperFeedback.Executed
 import TensorEngine.Proofs.HyperFeedback.Truncation
 
 namespace TensorEngine

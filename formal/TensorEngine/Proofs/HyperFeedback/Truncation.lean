@@ -1,5 +1,4 @@
 import Mathlib.Analysis.SpecialFunctions.Exponential
-import Mathlib.Analysis.Normed.Operator.Basic
 import TensorEngine.Proofs.HyperFeedback.Expansion
 
 /-!

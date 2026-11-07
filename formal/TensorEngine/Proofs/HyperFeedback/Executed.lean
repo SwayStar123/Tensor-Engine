@@ -4,7 +4,6 @@ import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Prod
 import Mathlib.Analysis.Calculus.ContDiff.Defs
 import TensorEngine.OpsReal.HyperResidual
-import TensorEngine.Proofs.HyperFeedback.Expansion
 import TensorEngine.Proofs.HyperFeedback.Secant
 
 /-!
