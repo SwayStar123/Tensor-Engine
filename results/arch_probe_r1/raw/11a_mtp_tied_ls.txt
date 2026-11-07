@@ -1,0 +1,2 @@
+=== 11a_mtp_tied_ls layouts {'tokens': 'BT', 'targets': 'BT'} gradient_scale training
+TRACE FAIL FrontendError: tgt: position selection requires a canonical token layout

@@ -1,0 +1,646 @@
+##### raw/11a_mtp_tied_ls.txt
+TRACE FAIL FrontendError: tgt: position selection requires a canonical token layout
+##### raw/12_clip_logits.txt
+trace ok, 10 params; axes ['width'] bases {'width': 8}
+derive ADAM: 10/10 complete=True issues=[]
+lint ADAM: kinds ['gauge']
+derive MUON: 10/10 complete=True issues=[]
+lint MUON: kinds ['gauge']
+conformance[training] width: 62 checks, seeds 12, failing 0, underpowered 30, unobservable 12, secs 1
+  UNDER forward matmul           engine -0.50 measured -0.65 se 0.119: underpowered, k se 0.54 > allowance 0.25: needs ~37 seeds
+  UNDER grad    img.0.bias       engine -1.00 measured -0.92 se 0.091: underpowered, k se 0.42 > allowance 0.25: needs ~24 seeds
+  UNDER forward img_1            engine +0.00 measured -0.07 se 0.096: underpowered, k se 0.44 > allowance 0.25: needs ~26 seeds
+  UNDER grad    img_1            engine -1.00 measured -1.06 se 0.084: underpowered, k se 0.38 > allowance 0.25: needs ~21 seeds
+  UNDER forward img.2.bias       engine +0.00 measured +0.03 se 0.080: underpowered, k se 0.37 > allowance 0.25: needs ~20 seeds
+  UNDER grad    img.2.bias       engine -1.00 measured -1.09 se 0.056: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER grad    emb.weight       engine -1.00 measured -1.07 se 0.087: underpowered, k se 0.40 > allowance 0.25: needs ~23 seeds
+  UNDER grad    mean             engine -1.00 measured -1.07 se 0.087: underpowered, k se 0.40 > allowance 0.25: needs ~23 seeds
+  UNDER grad    txt.0.bias       engine -1.00 measured -0.98 se 0.100: underpowered, k se 0.46 > allowance 0.25: needs ~28 seeds
+  UNDER forward txt_1            engine +0.00 measured +0.09 se 0.057: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER grad    txt_1            engine -1.00 measured -0.98 se 0.123: underpowered, k se 0.56 > allowance 0.25: needs ~39 seeds
+  UNDER forward txt.2.bias       engine +0.00 measured -0.03 se 0.074: underpowered, k se 0.34 > allowance 0.25: needs ~18 seeds
+  UNDER grad    txt.2.bias       engine -1.00 measured -0.90 se 0.078: underpowered, k se 0.35 > allowance 0.25: needs ~19 seeds
+  UNDER forward matmul_rows      engine -0.50 measured -0.65 se 0.119: underpowered, k se 0.54 > allowance 0.25: needs ~37 seeds
+  UNDER param   logit_scale      engine +0.00 measured -0.36 se 0.231: underpowered, k se 1.06 > allowance 0.25: needs ~122 seeds
+  UNDER param   img.0.weight     engine -1.00 measured -0.96 se 0.121: underpowered, k se 0.55 > allowance 0.25: needs ~38 seeds
+  UNDER param   img.0.bias       engine -1.00 measured -0.83 se 0.097: underpowered, k se 0.45 > allowance 0.25: needs ~27 seeds
+  UNDER param   img.2.weight     engine -1.00 measured -1.00 se 0.099: underpowered, k se 0.45 > allowance 0.25: needs ~28 seeds
+  UNDER param   emb.weight       engine -1.00 measured -0.99 se 0.098: underpowered, k se 0.45 > allowance 0.25: needs ~27 seeds
+  UNDER param   txt.0.weight     engine -1.00 measured -0.89 se 0.136: underpowered, k se 0.62 > allowance 0.25: needs ~47 seeds
+  UNDER param   txt.0.bias       engine -1.00 measured -0.94 se 0.107: underpowered, k se 0.49 > allowance 0.25: needs ~31 seeds
+  UNDER param   txt.2.weight     engine -1.00 measured -0.77 se 0.075: underpowered, k se 0.34 > allowance 0.25: needs ~18 seeds
+  UNDER param   txt.2.bias       engine -1.00 measured -0.88 se 0.075: underpowered, k se 0.34 > allowance 0.25: needs ~18 seeds
+  UNDER delta   matmul_keys_rows engine -0.50 measured -0.47 se 0.086: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  UNDER delta   matmul_keys_examples engine -0.50 measured -0.47 se 0.086: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  UNDER delta   img_1            engine +0.00 measured +0.01 se 0.060: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   img.2.bias       engine +0.00 measured +0.02 se 0.060: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   txt_1            engine +0.00 measured +0.02 se 0.057: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER delta   normalize_1      engine -0.50 measured -0.47 se 0.086: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  UNDER delta   t                engine -0.50 measured -0.47 se 0.086: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+underpowered (max need 122); rerun with seeds 153
+conformance[training] width: 62 checks, seeds 153, failing 0, underpowered 1, unobservable 12, secs 12
+  UNDER param   logit_scale      engine +0.00 measured -0.45 se 0.084: underpowered, k se 0.29 > allowance 0.25: needs ~201 seeds
+##### raw/13b_vae_exp_decoder.txt
+trace ok, 14 params; axes ['width'] bases {'width': 8}
+derive ADAM: 14/14 complete=True issues=[]
+lint ADAM: kinds ['gauge']
+derive MUON: 14/14 complete=True issues=[]
+lint MUON: kinds ['gauge']
+##### raw/1a_mamba_loop.txt
+TRACE FAIL FrontendError: exp: value-changing map exp of parameter 'mixer.A_log' requires a fixed O(1) initial constant
+##### raw/1b_mamba_cumprod.txt
+TRACE FAIL FrontendError: exp: value-changing map exp of parameter 'mixer.A_log' requires a fixed O(1) initial constant
+##### raw/1c_mamba_logcumsum.txt
+TRACE FAIL FrontendError: exp: value-changing map exp of parameter 'mixer.A_log' requires a fixed O(1) initial constant
+##### raw/2c_rwkv_wkv.txt
+TRACE FAIL FrontendError: alpha: parameter view of 'mixer.w' does not preserve its matrix axes with an executable scaling-aware shape
+##### raw/4a_BF.txt
+TRACE FAIL FrontendError: getitem: a gather along the batch axis couples the examples, which a batch axis declares independent (e.g. a graph's nodes declared as the batch); declare the coupled axis as positions: layout 'TF' for one graph, 'BTF' for a batch of graphs sharing the index table
+##### raw/4a_gcn_index_add.txt
+trace ok, 4 params; axes ['width'] bases {'width': 8}
+derive ADAM: 4/4 complete=True issues=[]
+lint ADAM: kinds ['gauge']
+derive MUON: 4/4 complete=True issues=[]
+lint MUON: kinds ['gauge']
+conformance[training] width: 26 checks, seeds 12, failing 0, underpowered 14, unobservable 3, secs 1
+  UNDER grad    lin.weight       engine -1.00 measured -0.98 se 0.112: underpowered, k se 0.45 > allowance 0.25: needs ~29 seeds
+  UNDER grad    getitem          engine -1.00 measured -0.98 se 0.113: underpowered, k se 0.46 > allowance 0.25: needs ~29 seeds
+  UNDER grad    index_add_       engine -1.00 measured -0.98 se 0.113: underpowered, k se 0.46 > allowance 0.25: needs ~29 seeds
+  UNDER grad    truediv          engine -1.00 measured -0.99 se 0.115: underpowered, k se 0.47 > allowance 0.25: needs ~30 seeds
+  UNDER forward relu             engine +0.00 measured +0.16 se 0.079: underpowered, k se 0.32 > allowance 0.25: needs ~17 seeds
+  UNDER grad    relu             engine -1.00 measured -1.00 se 0.117: underpowered, k se 0.47 > allowance 0.25: needs ~31 seeds
+  UNDER forward lin2.weight      engine +0.00 measured +0.20 se 0.109: underpowered, k se 0.44 > allowance 0.25: needs ~28 seeds
+  UNDER forward head.bias        engine +0.00 measured -0.34 se 0.110: underpowered, k se 0.45 > allowance 0.25: needs ~28 seeds
+  UNDER param   lin.weight       engine -1.00 measured -0.96 se 0.141: underpowered, k se 0.57 > allowance 0.25: needs ~43 seeds
+  UNDER param   lin2.weight      engine -1.00 measured -0.90 se 0.091: underpowered, k se 0.37 > allowance 0.25: needs ~21 seeds
+  UNDER param   head.weight      engine +0.00 measured +0.26 se 0.120: underpowered, k se 0.49 > allowance 0.25: needs ~32 seeds
+  UNDER delta   relu             engine +0.00 measured +0.09 se 0.063: underpowered, k se 0.25 > allowance 0.25: needs ~13 seeds
+  UNDER delta   lin2.weight      engine +0.00 measured +0.12 se 0.068: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER delta   head.bias        engine +0.00 measured +0.05 se 0.067: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+underpowered (max need 43); rerun with seeds 54
+conformance[training] width: 26 checks, seeds 54, failing 1, underpowered 0, unobservable 3, secs 3
+  FAIL forward head.bias        engine +0.00 measured -0.48 se 0.056
+##### raw/4b_gcn_scatter_add.txt
+trace ok, 4 params; axes ['width'] bases {'width': 8}
+derive ADAM: 4/4 complete=True issues=[]
+lint ADAM: kinds ['gauge']
+derive MUON: 4/4 complete=True issues=[]
+lint MUON: kinds ['gauge']
+conformance[training] width: 26 checks, seeds 12, failing 0, underpowered 14, unobservable 3, secs 1
+  UNDER grad    lin.weight       engine -1.00 measured -0.98 se 0.112: underpowered, k se 0.45 > allowance 0.25: needs ~29 seeds
+  UNDER grad    getitem_1        engine -1.00 measured -0.98 se 0.113: underpowered, k se 0.46 > allowance 0.25: needs ~29 seeds
+  UNDER grad    scatter_add      engine -1.00 measured -0.98 se 0.113: underpowered, k se 0.46 > allowance 0.25: needs ~29 seeds
+  UNDER grad    truediv          engine -1.00 measured -0.99 se 0.115: underpowered, k se 0.47 > allowance 0.25: needs ~30 seeds
+  UNDER forward relu             engine +0.00 measured +0.16 se 0.079: underpowered, k se 0.32 > allowance 0.25: needs ~17 seeds
+  UNDER grad    relu             engine -1.00 measured -1.00 se 0.117: underpowered, k se 0.47 > allowance 0.25: needs ~31 seeds
+  UNDER forward lin2.weight      engine +0.00 measured +0.20 se 0.109: underpowered, k se 0.44 > allowance 0.25: needs ~28 seeds
+  UNDER forward head.bias        engine +0.00 measured -0.34 se 0.110: underpowered, k se 0.45 > allowance 0.25: needs ~28 seeds
+  UNDER param   lin.weight       engine -1.00 measured -0.96 se 0.141: underpowered, k se 0.57 > allowance 0.25: needs ~43 seeds
+  UNDER param   lin2.weight      engine -1.00 measured -0.90 se 0.091: underpowered, k se 0.37 > allowance 0.25: needs ~21 seeds
+  UNDER param   head.weight      engine +0.00 measured +0.26 se 0.120: underpowered, k se 0.49 > allowance 0.25: needs ~32 seeds
+  UNDER delta   relu             engine +0.00 measured +0.09 se 0.063: underpowered, k se 0.25 > allowance 0.25: needs ~13 seeds
+  UNDER delta   lin2.weight      engine +0.00 measured +0.12 se 0.068: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER delta   head.bias        engine +0.00 measured +0.05 se 0.067: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+underpowered (max need 43); rerun with seeds 54
+conformance[training] width: 26 checks, seeds 54, failing 1, underpowered 0, unobservable 3, secs 3
+  FAIL forward head.bias        engine +0.00 measured -0.48 se 0.056
+##### raw/4c_gat.txt
+trace ok, 5 params; axes ['width'] bases {'width': 8}
+derive ADAM: 5/5 complete=True issues=[]
+lint ADAM: kinds ['gauge']
+derive MUON: 5/5 complete=True issues=[]
+lint MUON: kinds ['gauge']
+conformance[training] width: 59 checks, seeds 12, failing 0, underpowered 39, unobservable 4, secs 1
+  UNDER grad    mul_2_copies_source engine +0.00 measured -0.28 se 0.097: underpowered, k se 0.44 > allowance 0.25: needs ~26 seeds
+  UNDER grad    lin.weight       engine -1.00 measured -0.93 se 0.061: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    getitem          engine -1.00 measured -0.75 se 0.133: underpowered, k se 0.60 > allowance 0.25: needs ~44 seeds
+  UNDER forward mul              engine -1.00 measured -0.83 se 0.069: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER grad    mul              engine +0.00 measured +0.29 se 0.111: underpowered, k se 0.50 > allowance 0.25: needs ~33 seeds
+  UNDER forward sum_1            engine -0.50 measured -0.29 se 0.150: underpowered, k se 0.68 > allowance 0.25: needs ~55 seeds
+  UNDER grad    sum_1            engine +0.00 measured +0.29 se 0.111: underpowered, k se 0.50 > allowance 0.25: needs ~33 seeds
+  UNDER grad    getitem_2        engine -1.00 measured -0.56 se 0.114: underpowered, k se 0.52 > allowance 0.25: needs ~34 seeds
+  UNDER forward mul_1            engine -1.00 measured -0.68 se 0.120: underpowered, k se 0.54 > allowance 0.25: needs ~37 seeds
+  UNDER grad    mul_1            engine +0.00 measured +0.29 se 0.111: underpowered, k se 0.50 > allowance 0.25: needs ~33 seeds
+  UNDER forward sum_2            engine -0.50 measured -0.09 se 0.197: underpowered, k se 0.90 > allowance 0.25: needs ~90 seeds
+  UNDER grad    sum_2            engine +0.00 measured +0.29 se 0.111: underpowered, k se 0.50 > allowance 0.25: needs ~33 seeds
+  UNDER forward add              engine -0.50 measured -0.19 se 0.116: underpowered, k se 0.53 > allowance 0.25: needs ~35 seeds
+  UNDER grad    add              engine +0.00 measured +0.29 se 0.111: underpowered, k se 0.50 > allowance 0.25: needs ~33 seeds
+  UNDER forward leaky_relu       engine -0.50 measured +0.00 se 0.165: underpowered, k se 0.75 > allowance 0.25: needs ~65 seeds
+  UNDER grad    leaky_relu       engine +0.00 measured +0.16 se 0.125: underpowered, k se 0.57 > allowance 0.25: needs ~40 seeds
+  UNDER grad    truediv          engine +0.00 measured -0.28 se 0.097: underpowered, k se 0.44 > allowance 0.25: needs ~26 seeds
+  UNDER grad    getitem_6        engine -1.00 measured -0.92 se 0.062: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    mul_2            engine -1.00 measured -0.91 se 0.062: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    index_add__1     engine -1.00 measured -0.92 se 0.061: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    relu             engine -1.00 measured -0.94 se 0.055: underpowered, k se 0.25 > allowance 0.25: needs ~13 seeds
+  UNDER forward lin2.weight      engine +0.00 measured +0.11 se 0.068: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER grad    lin2.weight      engine -1.00 measured -0.96 se 0.066: underpowered, k se 0.30 > allowance 0.25: needs ~15 seeds
+  UNDER forward head.bias        engine +0.00 measured -0.28 se 0.121: underpowered, k se 0.55 > allowance 0.25: needs ~38 seeds
+  UNDER param   att              engine +0.00 measured +0.48 se 0.127: underpowered, k se 0.58 > allowance 0.25: needs ~41 seeds
+  UNDER param   lin.weight       engine -1.00 measured -0.89 se 0.090: underpowered, k se 0.41 > allowance 0.25: needs ~24 seeds
+  UNDER param   lin2.weight      engine -1.00 measured -0.81 se 0.102: underpowered, k se 0.46 > allowance 0.25: needs ~29 seeds
+  UNDER param   head.weight      engine +0.00 measured +0.13 se 0.090: underpowered, k se 0.41 > allowance 0.25: needs ~23 seeds
+  UNDER delta   mul_2_copies_source engine +0.00 measured +0.31 se 0.136: underpowered, k se 0.62 > allowance 0.25: needs ~46 seeds
+  UNDER delta   mul_2_expand     engine +0.00 measured +0.31 se 0.136: underpowered, k se 0.62 > allowance 0.25: needs ~46 seeds
+  UNDER delta   mul              engine -1.00 measured -0.93 se 0.057: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER delta   sum_1            engine +0.00 measured +0.10 se 0.126: underpowered, k se 0.57 > allowance 0.25: needs ~40 seeds
+  UNDER delta   mul_1            engine -1.00 measured -0.84 se 0.081: underpowered, k se 0.37 > allowance 0.25: needs ~20 seeds
+  UNDER delta   sum_2            engine +0.00 measured -0.04 se 0.192: underpowered, k se 0.87 > allowance 0.25: needs ~85 seeds
+  UNDER delta   add              engine +0.00 measured +0.06 se 0.114: underpowered, k se 0.52 > allowance 0.25: needs ~34 seeds
+  UNDER delta   leaky_relu       engine +0.00 measured +0.14 se 0.139: underpowered, k se 0.63 > allowance 0.25: needs ~48 seeds
+  UNDER delta   truediv          engine +0.00 measured +0.31 se 0.136: underpowered, k se 0.62 > allowance 0.25: needs ~46 seeds
+  UNDER delta   index_add__1     engine +0.00 measured +0.05 se 0.058: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER delta   relu             engine +0.00 measured +0.07 se 0.059: underpowered, k se 0.27 > allowance 0.25: needs ~13 seeds
+underpowered (max need 90); rerun with seeds 113
+conformance[training] width: 59 checks, seeds 113, failing 0, underpowered 3, unobservable 4, secs 9
+  UNDER grad    getitem          engine -1.00 measured -1.36 se 0.076: underpowered, k se 0.26 > allowance 0.25: needs ~122 seeds
+  UNDER grad    getitem_2        engine -1.00 measured -1.34 se 0.077: underpowered, k se 0.26 > allowance 0.25: needs ~125 seeds
+  UNDER param   att              engine +0.00 measured -0.33 se 0.090: underpowered, k se 0.31 > allowance 0.25: needs ~170 seeds
+##### raw/4c_gat_init.txt
+trace ok, 5 params; axes ['width'] bases {'width': 8}
+derive ADAM: 5/5 complete=True issues=[]
+lint ADAM: kinds ['gauge']
+derive MUON: 5/5 complete=True issues=[]
+lint MUON: kinds ['gauge']
+conformance[init] width: 59 checks, seeds 12, failing 7, underpowered 32, unobservable 4, secs 1
+  FAIL grad    mul              engine -0.50 measured +0.29 se 0.111
+  FAIL grad    sum_1            engine -0.50 measured +0.29 se 0.111
+  FAIL grad    getitem_2        engine -1.50 measured -0.56 se 0.114
+  FAIL grad    mul_1            engine -0.50 measured +0.29 se 0.111
+  FAIL grad    sum_2            engine -0.50 measured +0.29 se 0.111
+  FAIL grad    add              engine -0.50 measured +0.29 se 0.111
+  FAIL param   att              engine -0.50 measured +0.48 se 0.127
+  UNDER grad    mul_2_copies_source engine -0.50 measured -0.28 se 0.097: underpowered, k se 0.44 > allowance 0.25: needs ~26 seeds
+  UNDER grad    lin.weight       engine -1.00 measured -0.93 se 0.061: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    getitem          engine -1.50 measured -0.75 se 0.133: underpowered, k se 0.60 > allowance 0.25: needs ~44 seeds
+  UNDER forward mul              engine -1.00 measured -0.83 se 0.069: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER forward sum_1            engine -0.50 measured -0.29 se 0.150: underpowered, k se 0.68 > allowance 0.25: needs ~55 seeds
+  UNDER forward mul_1            engine -1.00 measured -0.68 se 0.120: underpowered, k se 0.54 > allowance 0.25: needs ~37 seeds
+  UNDER forward sum_2            engine -0.50 measured -0.09 se 0.197: underpowered, k se 0.90 > allowance 0.25: needs ~90 seeds
+  UNDER forward add              engine -0.50 measured -0.19 se 0.116: underpowered, k se 0.53 > allowance 0.25: needs ~35 seeds
+  UNDER forward leaky_relu       engine -0.50 measured +0.00 se 0.165: underpowered, k se 0.75 > allowance 0.25: needs ~65 seeds
+  UNDER grad    leaky_relu       engine -0.50 measured +0.16 se 0.125: underpowered, k se 0.57 > allowance 0.25: needs ~40 seeds
+  UNDER grad    truediv          engine -0.50 measured -0.28 se 0.097: underpowered, k se 0.44 > allowance 0.25: needs ~26 seeds
+  UNDER grad    getitem_6        engine -1.00 measured -0.92 se 0.062: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    mul_2            engine -1.00 measured -0.91 se 0.062: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    index_add__1     engine -1.00 measured -0.92 se 0.061: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    relu             engine -1.00 measured -0.94 se 0.055: underpowered, k se 0.25 > allowance 0.25: needs ~13 seeds
+  UNDER forward lin2.weight      engine +0.00 measured +0.11 se 0.068: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER grad    lin2.weight      engine -1.00 measured -0.96 se 0.066: underpowered, k se 0.30 > allowance 0.25: needs ~15 seeds
+  UNDER forward head.bias        engine +0.00 measured -0.28 se 0.121: underpowered, k se 0.55 > allowance 0.25: needs ~38 seeds
+  UNDER param   lin.weight       engine -1.00 measured -0.89 se 0.090: underpowered, k se 0.41 > allowance 0.25: needs ~24 seeds
+  UNDER param   lin2.weight      engine -1.00 measured -0.81 se 0.102: underpowered, k se 0.46 > allowance 0.25: needs ~29 seeds
+  UNDER param   head.weight      engine +0.00 measured +0.13 se 0.090: underpowered, k se 0.41 > allowance 0.25: needs ~23 seeds
+  UNDER delta   mul_2_copies_source engine +0.00 measured +0.31 se 0.136: underpowered, k se 0.62 > allowance 0.25: needs ~46 seeds
+  UNDER delta   mul_2_expand     engine +0.00 measured +0.31 se 0.136: underpowered, k se 0.62 > allowance 0.25: needs ~46 seeds
+  UNDER delta   mul              engine -1.00 measured -0.93 se 0.057: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER delta   sum_1            engine +0.00 measured +0.10 se 0.126: underpowered, k se 0.57 > allowance 0.25: needs ~40 seeds
+  UNDER delta   mul_1            engine -1.00 measured -0.84 se 0.081: underpowered, k se 0.37 > allowance 0.25: needs ~20 seeds
+  UNDER delta   sum_2            engine +0.00 measured -0.04 se 0.192: underpowered, k se 0.87 > allowance 0.25: needs ~85 seeds
+  UNDER delta   add              engine +0.00 measured +0.06 se 0.114: underpowered, k se 0.52 > allowance 0.25: needs ~34 seeds
+  UNDER delta   leaky_relu       engine +0.00 measured +0.14 se 0.139: underpowered, k se 0.63 > allowance 0.25: needs ~48 seeds
+  UNDER delta   truediv          engine +0.00 measured +0.31 se 0.136: underpowered, k se 0.62 > allowance 0.25: needs ~46 seeds
+  UNDER delta   index_add__1     engine +0.00 measured +0.05 se 0.058: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER delta   relu             engine +0.00 measured +0.07 se 0.059: underpowered, k se 0.27 > allowance 0.25: needs ~13 seeds
+underpowered (max need 90); rerun with seeds 113
+conformance[init] width: 59 checks, seeds 113, failing 0, underpowered 3, unobservable 4, secs 9
+  UNDER grad    getitem          engine -1.50 measured -1.36 se 0.076: underpowered, k se 0.26 > allowance 0.25: needs ~122 seeds
+  UNDER grad    getitem_2        engine -1.50 measured -1.34 se 0.077: underpowered, k se 0.26 > allowance 0.25: needs ~125 seeds
+  UNDER param   att              engine -0.50 measured -0.33 se 0.090: underpowered, k se 0.31 > allowance 0.25: needs ~170 seeds
+##### raw/4c_gat_literal.txt
+TRACE FAIL FrontendError: truediv: index_add_ accumulates into a tensor the tracer stored as a constant (made in forward from literals only, e.g. torch.zeros(6), or a global tensor): one object every call of the traced graph shares and the write changes; size the zeros from the input (h.new_zeros(h.shape[0]), torch.zeros_like(h)
+##### raw/5a_convnext_custom.txt
+trace ok, 15 params; axes ['width'] bases {'width': 8}
+derive ADAM: 15/15 complete=True issues=[]
+lint ADAM: kinds ['gauge']
+derive MUON: 15/15 complete=True issues=[]
+lint MUON: kinds ['gauge']
+conformance[training] width: 65 checks, seeds 12, failing 0, underpowered 19, unobservable 18, secs 1
+  UNDER grad    block_dw_merge_groups engine -1.00 measured -0.82 se 0.085: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  UNDER grad    block.dw.weight  engine -1.00 measured -0.82 se 0.085: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  UNDER grad    block.dw.bias    engine -1.00 measured -0.82 se 0.085: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  UNDER grad    permute_2        engine -1.00 measured -0.82 se 0.085: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  UNDER grad    block.norm.bias  engine -1.00 measured -0.82 se 0.094: underpowered, k se 0.43 > allowance 0.25: needs ~26 seeds
+  UNDER grad    block.fc1.bias   engine -1.00 measured -0.89 se 0.069: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER grad    gelu             engine -1.00 measured -0.91 se 0.063: underpowered, k se 0.29 > allowance 0.25: needs ~15 seeds
+  UNDER forward head.bias        engine +0.00 measured -0.16 se 0.085: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  UNDER param   stem.weight      engine -1.00 measured -1.00 se 0.086: underpowered, k se 0.40 > allowance 0.25: needs ~23 seeds
+  UNDER param   stem_norm.weight engine -1.00 measured -0.83 se 0.074: underpowered, k se 0.34 > allowance 0.25: needs ~18 seeds
+  UNDER param   block.gamma      engine -1.00 measured -1.04 se 0.105: underpowered, k se 0.48 > allowance 0.25: needs ~30 seeds
+  UNDER param   block.dw.weight  engine -1.00 measured -0.69 se 0.111: underpowered, k se 0.51 > allowance 0.25: needs ~33 seeds
+  UNDER param   block.dw.bias    engine -1.00 measured -0.68 se 0.109: underpowered, k se 0.50 > allowance 0.25: needs ~32 seeds
+  UNDER param   block.norm.weight engine -1.00 measured -0.93 se 0.144: underpowered, k se 0.66 > allowance 0.25: needs ~51 seeds
+  UNDER param   block.norm.bias  engine -1.00 measured -0.76 se 0.115: underpowered, k se 0.53 > allowance 0.25: needs ~35 seeds
+  UNDER param   block.fc1.weight engine -1.00 measured -0.93 se 0.089: underpowered, k se 0.41 > allowance 0.25: needs ~24 seeds
+  UNDER param   block.fc1.bias   engine -1.00 measured -0.88 se 0.070: underpowered, k se 0.32 > allowance 0.25: needs ~17 seeds
+  UNDER param   block.fc2.weight engine -1.00 measured -0.94 se 0.079: underpowered, k se 0.36 > allowance 0.25: needs ~20 seeds
+  UNDER param   head.weight      engine +0.00 measured +0.08 se 0.060: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+underpowered (max need 51); rerun with seeds 64
+conformance[training] width: 65 checks, seeds 64, failing 0, underpowered 0, unobservable 18, secs 5
+##### raw/5b_convnext_timm.txt
+trace ok, 60 params; axes ['width'] bases {'width': 8}
+derive ADAM: 60/60 complete=True issues=[]
+lint ADAM: kinds ['dead', 'gauge']
+derive MUON: 60/60 complete=True issues=[]
+lint MUON: kinds ['dead', 'gauge']
+conformance[training] width: 288 checks, seeds 12, failing 0, underpowered 153, unobservable 72, secs 5
+  UNDER grad    stages_0_blocks_0_conv_dw_merge_groups engine -1.00 measured -1.22 se 0.084: underpowered, k se 0.47 > allowance 0.25: needs ~27 seeds
+  UNDER grad    stages_1_blocks_0_conv_dw_merge_groups engine -1.00 measured -1.12 se 0.052: underpowered, k se 0.29 > allowance 0.25: needs ~15 seeds
+  UNDER grad    stages_2_blocks_0_conv_dw_merge_groups engine -1.00 measured -1.08 se 0.070: underpowered, k se 0.39 > allowance 0.25: needs ~21 seeds
+  UNDER forward stages_3_blocks_0_conv_dw_merge_groups engine +0.00 measured +0.02 se 0.073: underpowered, k se 0.40 > allowance 0.25: needs ~22 seeds
+  UNDER grad    stages_3_blocks_0_conv_dw_merge_groups engine -1.00 measured -1.16 se 0.118: underpowered, k se 0.66 > allowance 0.25: needs ~46 seeds
+  UNDER grad    stem.0.bias      engine -1.00 measured -1.24 se 0.066: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER grad    permute          engine -1.00 measured -1.24 se 0.066: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER grad    stem.1.bias      engine -1.00 measured -1.10 se 0.065: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER grad    permute_1        engine -1.00 measured -1.10 se 0.065: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER grad    permute_2        engine -1.00 measured -1.10 se 0.065: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER grad    stages.0.downsample.0.bias engine -1.00 measured -1.17 se 0.064: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER grad    permute_3        engine -1.00 measured -1.17 se 0.064: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER grad    stages.0.downsample.1.bias engine -1.00 measured -1.17 se 0.069: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER grad    stages.0.blocks.0.conv_dw.weight engine -1.00 measured -1.22 se 0.084: underpowered, k se 0.47 > allowance 0.25: needs ~27 seeds
+  UNDER grad    stages.0.blocks.0.conv_dw.bias engine -1.00 measured -1.22 se 0.084: underpowered, k se 0.47 > allowance 0.25: needs ~27 seeds
+  UNDER grad    permute_4        engine -1.00 measured -1.22 se 0.084: underpowered, k se 0.47 > allowance 0.25: needs ~27 seeds
+  UNDER grad    stages.0.blocks.0.norm.bias engine -1.00 measured -1.14 se 0.082: underpowered, k se 0.45 > allowance 0.25: needs ~26 seeds
+  UNDER grad    stages.0.blocks.0.mlp.fc1.bias engine -1.00 measured -1.17 se 0.073: underpowered, k se 0.40 > allowance 0.25: needs ~22 seeds
+  UNDER grad    gelu             engine -1.00 measured -1.17 se 0.073: underpowered, k se 0.40 > allowance 0.25: needs ~22 seeds
+  UNDER grad    stages_0_blocks_0_mlp_norm engine -1.00 measured -1.17 se 0.073: underpowered, k se 0.40 > allowance 0.25: needs ~22 seeds
+  UNDER grad    stages.0.blocks.0.mlp.fc2.bias engine -1.00 measured -1.17 se 0.069: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER grad    permute_5        engine -1.00 measured -1.17 se 0.069: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER grad    mul              engine -1.00 measured -1.17 se 0.069: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER grad    stages_0_blocks_0_drop_path engine -1.00 measured -1.17 se 0.069: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER grad    stages_0_blocks_0_shortcut engine -1.00 measured -1.17 se 0.069: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER grad    add              engine -1.00 measured -1.17 se 0.069: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER grad    permute_6        engine -1.00 measured -1.17 se 0.069: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER grad    stages.1.downsample.0.bias engine -1.00 measured -1.10 se 0.062: underpowered, k se 0.34 > allowance 0.25: needs ~18 seeds
+  UNDER grad    permute_7        engine -1.00 measured -1.10 se 0.062: underpowered, k se 0.34 > allowance 0.25: needs ~18 seeds
+  UNDER grad    stages.1.downsample.1.bias engine -1.00 measured -1.12 se 0.058: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    stages.1.blocks.0.conv_dw.weight engine -1.00 measured -1.12 se 0.052: underpowered, k se 0.29 > allowance 0.25: needs ~15 seeds
+  UNDER grad    stages.1.blocks.0.conv_dw.bias engine -1.00 measured -1.12 se 0.052: underpowered, k se 0.29 > allowance 0.25: needs ~15 seeds
+  UNDER grad    permute_8        engine -1.00 measured -1.12 se 0.052: underpowered, k se 0.29 > allowance 0.25: needs ~15 seeds
+  UNDER grad    stages.1.blocks.0.mlp.fc1.bias engine -1.00 measured -1.08 se 0.053: underpowered, k se 0.29 > allowance 0.25: needs ~15 seeds
+  UNDER grad    gelu_1           engine -1.00 measured -1.08 se 0.053: underpowered, k se 0.30 > allowance 0.25: needs ~15 seeds
+  UNDER grad    stages_1_blocks_0_mlp_norm engine -1.00 measured -1.08 se 0.053: underpowered, k se 0.30 > allowance 0.25: needs ~15 seeds
+  UNDER grad    stages.1.blocks.0.mlp.fc2.bias engine -1.00 measured -1.12 se 0.058: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    permute_9        engine -1.00 measured -1.12 se 0.058: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    mul_1            engine -1.00 measured -1.12 se 0.058: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    stages_1_blocks_0_drop_path engine -1.00 measured -1.12 se 0.058: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    stages_1_blocks_0_shortcut engine -1.00 measured -1.12 se 0.058: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    add_1            engine -1.00 measured -1.12 se 0.058: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    permute_10       engine -1.00 measured -1.12 se 0.058: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    stages.2.downsample.0.bias engine -1.00 measured -1.06 se 0.056: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER grad    permute_11       engine -1.00 measured -1.06 se 0.056: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER grad    stages.2.downsample.1.bias engine -1.00 measured -1.07 se 0.057: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    stages.2.blocks.0.conv_dw.weight engine -1.00 measured -1.08 se 0.070: underpowered, k se 0.39 > allowance 0.25: needs ~21 seeds
+  UNDER grad    stages.2.blocks.0.conv_dw.bias engine -1.00 measured -1.08 se 0.070: underpowered, k se 0.39 > allowance 0.25: needs ~21 seeds
+  UNDER grad    permute_12       engine -1.00 measured -1.08 se 0.070: underpowered, k se 0.39 > allowance 0.25: needs ~21 seeds
+  UNDER grad    stages.2.blocks.0.norm.bias engine -1.00 measured -1.04 se 0.051: underpowered, k se 0.29 > allowance 0.25: needs ~14 seeds
+  UNDER grad    stages.2.blocks.0.mlp.fc1.bias engine -1.00 measured -1.08 se 0.062: underpowered, k se 0.34 > allowance 0.25: needs ~18 seeds
+  UNDER grad    gelu_2           engine -1.00 measured -1.07 se 0.061: underpowered, k se 0.34 > allowance 0.25: needs ~18 seeds
+  UNDER grad    stages_2_blocks_0_mlp_norm engine -1.00 measured -1.07 se 0.061: underpowered, k se 0.34 > allowance 0.25: needs ~18 seeds
+  UNDER grad    stages.2.blocks.0.mlp.fc2.bias engine -1.00 measured -1.07 se 0.057: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    permute_13       engine -1.00 measured -1.07 se 0.057: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    mul_2            engine -1.00 measured -1.07 se 0.057: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    stages_2_blocks_0_drop_path engine -1.00 measured -1.07 se 0.057: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    stages_2_blocks_0_shortcut engine -1.00 measured -1.07 se 0.057: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    add_2            engine -1.00 measured -1.07 se 0.057: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    permute_14       engine -1.00 measured -1.07 se 0.057: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    stages.3.downsample.0.bias engine -1.00 measured -1.01 se 0.058: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    permute_15       engine -1.00 measured -1.01 se 0.058: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER grad    stages.3.downsample.1.bias engine -1.00 measured -1.04 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER forward stages.3.blocks.0.conv_dw.weight engine +0.00 measured +0.02 se 0.073: underpowered, k se 0.40 > allowance 0.25: needs ~22 seeds
+  UNDER grad    stages.3.blocks.0.conv_dw.weight engine -1.00 measured -1.16 se 0.118: underpowered, k se 0.66 > allowance 0.25: needs ~46 seeds
+  UNDER grad    stages.3.blocks.0.conv_dw.bias engine -1.00 measured -1.16 se 0.118: underpowered, k se 0.66 > allowance 0.25: needs ~46 seeds
+  UNDER forward permute_16       engine +0.00 measured +0.02 se 0.073: underpowered, k se 0.40 > allowance 0.25: needs ~22 seeds
+  UNDER grad    permute_16       engine -1.00 measured -1.16 se 0.118: underpowered, k se 0.66 > allowance 0.25: needs ~46 seeds
+  UNDER grad    stages.3.blocks.0.norm.bias engine -1.00 measured -1.14 se 0.064: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER grad    stages.3.blocks.0.mlp.fc1.bias engine -1.00 measured -1.10 se 0.047: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER grad    gelu_3           engine -1.00 measured -1.10 se 0.047: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER grad    stages_3_blocks_0_mlp_norm engine -1.00 measured -1.10 se 0.047: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER grad    stages.3.blocks.0.mlp.fc2.bias engine -1.00 measured -1.04 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    permute_17       engine -1.00 measured -1.04 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    mul_3            engine -1.00 measured -1.04 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    stages_3_blocks_0_drop_path engine -1.00 measured -1.04 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    stages_3_blocks_0_shortcut engine -1.00 measured -1.04 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    add_3            engine -1.00 measured -1.04 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    norm_pre         engine -1.00 measured -1.04 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    head_global_pool_pool engine -1.00 measured -1.04 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    head_global_pool_flatten engine -1.00 measured -1.04 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    permute_18       engine -1.00 measured -1.04 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER param   stem.0.weight    engine -1.00 measured -1.26 se 0.059: underpowered, k se 0.33 > allowance 0.25: needs ~17 seeds
+  UNDER param   stem.0.bias      engine -1.00 measured -1.06 se 0.086: underpowered, k se 0.48 > allowance 0.25: needs ~28 seeds
+  UNDER param   stem.1.weight    engine -1.00 measured -0.85 se 0.070: underpowered, k se 0.39 > allowance 0.25: needs ~21 seeds
+  UNDER param   stem.1.bias      engine -1.00 measured -0.92 se 0.102: underpowered, k se 0.56 > allowance 0.25: needs ~36 seeds
+  UNDER param   stages.0.downsample.0.weight engine -1.00 measured -0.98 se 0.071: underpowered, k se 0.39 > allowance 0.25: needs ~21 seeds
+  UNDER param   stages.0.downsample.0.bias engine -1.00 measured -0.94 se 0.120: underpowered, k se 0.67 > allowance 0.25: needs ~47 seeds
+  UNDER param   stages.0.downsample.1.weight engine -1.00 measured -1.19 se 0.065: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER param   stages.0.downsample.1.bias engine -1.00 measured -1.05 se 0.106: underpowered, k se 0.59 > allowance 0.25: needs ~38 seeds
+  UNDER param   stages.0.blocks.0.gamma engine -1.00 measured -1.08 se 0.120: underpowered, k se 0.67 > allowance 0.25: needs ~47 seeds
+  UNDER param   stages.0.blocks.0.conv_dw.weight engine -1.00 measured -1.22 se 0.083: underpowered, k se 0.46 > allowance 0.25: needs ~26 seeds
+  UNDER param   stages.0.blocks.0.conv_dw.bias engine -1.00 measured -1.01 se 0.158: underpowered, k se 0.88 > allowance 0.25: needs ~76 seeds
+  UNDER param   stages.0.blocks.0.norm.weight engine -1.00 measured -1.10 se 0.096: underpowered, k se 0.53 > allowance 0.25: needs ~33 seeds
+  UNDER param   stages.0.blocks.0.norm.bias engine -1.00 measured -0.94 se 0.147: underpowered, k se 0.82 > allowance 0.25: needs ~67 seeds
+  UNDER param   stages.0.blocks.0.mlp.fc1.weight engine -1.00 measured -1.20 se 0.071: underpowered, k se 0.39 > allowance 0.25: needs ~21 seeds
+  UNDER param   stages.0.blocks.0.mlp.fc1.bias engine -1.00 measured -1.03 se 0.113: underpowered, k se 0.63 > allowance 0.25: needs ~42 seeds
+  UNDER param   stages.0.blocks.0.mlp.fc2.weight engine -1.00 measured -1.17 se 0.081: underpowered, k se 0.45 > allowance 0.25: needs ~25 seeds
+  UNDER param   stages.0.blocks.0.mlp.fc2.bias engine -1.00 measured -1.05 se 0.106: underpowered, k se 0.59 > allowance 0.25: needs ~38 seeds
+  UNDER param   stages.1.downsample.0.weight engine -1.00 measured -0.95 se 0.087: underpowered, k se 0.48 > allowance 0.25: needs ~28 seeds
+  UNDER param   stages.1.downsample.0.bias engine -1.00 measured -1.06 se 0.075: underpowered, k se 0.41 > allowance 0.25: needs ~23 seeds
+  UNDER param   stages.1.downsample.1.weight engine -1.00 measured -1.12 se 0.062: underpowered, k se 0.34 > allowance 0.25: needs ~18 seeds
+  UNDER param   stages.1.downsample.1.bias engine -1.00 measured -1.05 se 0.070: underpowered, k se 0.39 > allowance 0.25: needs ~21 seeds
+  UNDER param   stages.1.blocks.0.gamma engine -1.00 measured -1.03 se 0.061: underpowered, k se 0.34 > allowance 0.25: needs ~18 seeds
+  UNDER param   stages.1.blocks.0.conv_dw.weight engine -1.00 measured -1.09 se 0.063: underpowered, k se 0.35 > allowance 0.25: needs ~18 seeds
+  UNDER param   stages.1.blocks.0.conv_dw.bias engine -1.00 measured -0.99 se 0.103: underpowered, k se 0.57 > allowance 0.25: needs ~37 seeds
+  UNDER param   stages.1.blocks.0.norm.weight engine -1.00 measured -1.02 se 0.064: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER param   stages.1.blocks.0.norm.bias engine -1.00 measured -1.03 se 0.083: underpowered, k se 0.46 > allowance 0.25: needs ~26 seeds
+  UNDER param   stages.1.blocks.0.mlp.fc1.weight engine -1.00 measured -1.06 se 0.060: underpowered, k se 0.33 > allowance 0.25: needs ~17 seeds
+  UNDER param   stages.1.blocks.0.mlp.fc1.bias engine -1.00 measured -1.00 se 0.080: underpowered, k se 0.44 > allowance 0.25: needs ~25 seeds
+  UNDER param   stages.1.blocks.0.mlp.fc2.weight engine -1.00 measured -1.11 se 0.063: underpowered, k se 0.35 > allowance 0.25: needs ~18 seeds
+  UNDER param   stages.1.blocks.0.mlp.fc2.bias engine -1.00 measured -1.05 se 0.070: underpowered, k se 0.39 > allowance 0.25: needs ~21 seeds
+  UNDER param   stages.2.downsample.0.weight engine -1.00 measured -1.05 se 0.086: underpowered, k se 0.48 > allowance 0.25: needs ~28 seeds
+  UNDER param   stages.2.downsample.0.bias engine -1.00 measured -1.02 se 0.077: underpowered, k se 0.43 > allowance 0.25: needs ~24 seeds
+  UNDER param   stages.2.downsample.1.weight engine -1.00 measured -1.08 se 0.059: underpowered, k se 0.33 > allowance 0.25: needs ~17 seeds
+  UNDER param   stages.2.downsample.1.bias engine -1.00 measured -1.05 se 0.055: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER param   stages.2.blocks.0.gamma engine -1.00 measured -0.97 se 0.060: underpowered, k se 0.33 > allowance 0.25: needs ~17 seeds
+  UNDER param   stages.2.blocks.0.conv_dw.weight engine -1.00 measured -1.01 se 0.069: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER param   stages.2.blocks.0.conv_dw.bias engine -1.00 measured -1.01 se 0.066: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER param   stages.2.blocks.0.norm.weight engine -1.00 measured -0.98 se 0.063: underpowered, k se 0.35 > allowance 0.25: needs ~18 seeds
+  UNDER param   stages.2.blocks.0.norm.bias engine -1.00 measured -0.99 se 0.057: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER param   stages.2.blocks.0.mlp.fc1.weight engine -1.00 measured -1.06 se 0.068: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER param   stages.2.blocks.0.mlp.fc1.bias engine -1.00 measured -1.03 se 0.073: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER param   stages.2.blocks.0.mlp.fc2.weight engine -1.00 measured -1.05 se 0.070: underpowered, k se 0.39 > allowance 0.25: needs ~21 seeds
+  UNDER param   stages.2.blocks.0.mlp.fc2.bias engine -1.00 measured -1.05 se 0.055: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER param   stages.3.downsample.0.weight engine -1.00 measured -0.90 se 0.063: underpowered, k se 0.35 > allowance 0.25: needs ~18 seeds
+  UNDER param   stages.3.downsample.0.bias engine -1.00 measured -0.98 se 0.056: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER param   stages.3.downsample.1.weight engine -1.00 measured -1.02 se 0.052: underpowered, k se 0.29 > allowance 0.25: needs ~15 seeds
+  UNDER param   stages.3.downsample.1.bias engine -1.00 measured -1.03 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER param   stages.3.blocks.0.gamma engine -1.00 measured -0.97 se 0.079: underpowered, k se 0.44 > allowance 0.25: needs ~24 seeds
+  UNDER param   stages.3.blocks.0.conv_dw.weight engine -1.00 measured -1.08 se 0.118: underpowered, k se 0.66 > allowance 0.25: needs ~46 seeds
+  UNDER param   stages.3.blocks.0.conv_dw.bias engine -1.00 measured -1.14 se 0.115: underpowered, k se 0.64 > allowance 0.25: needs ~44 seeds
+  UNDER param   stages.3.blocks.0.norm.weight engine -1.00 measured -0.99 se 0.099: underpowered, k se 0.55 > allowance 0.25: needs ~35 seeds
+  UNDER param   stages.3.blocks.0.norm.bias engine -1.00 measured -1.13 se 0.063: underpowered, k se 0.35 > allowance 0.25: needs ~18 seeds
+  UNDER param   stages.3.blocks.0.mlp.fc1.weight engine -1.00 measured -1.06 se 0.051: underpowered, k se 0.29 > allowance 0.25: needs ~14 seeds
+  UNDER param   stages.3.blocks.0.mlp.fc1.bias engine -1.00 measured -1.09 se 0.046: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER param   stages.3.blocks.0.mlp.fc2.weight engine -1.00 measured -1.00 se 0.054: underpowered, k se 0.30 > allowance 0.25: needs ~15 seeds
+  UNDER param   stages.3.blocks.0.mlp.fc2.bias engine -1.00 measured -1.03 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER param   head.norm.weight engine -1.00 measured -0.97 se 0.063: underpowered, k se 0.35 > allowance 0.25: needs ~18 seeds
+  UNDER delta   stages_3_blocks_0_conv_dw_merge_groups engine +0.00 measured -0.03 se 0.052: underpowered, k se 0.29 > allowance 0.25: needs ~14 seeds
+  UNDER delta   mul              engine +0.00 measured +0.04 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~13 seeds
+  UNDER delta   stages_0_blocks_0_drop_path engine +0.00 measured +0.04 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~13 seeds
+  UNDER delta   stages.1.blocks.0.mlp.fc2.bias engine +0.00 measured -0.25 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~13 seeds
+  UNDER delta   permute_9        engine +0.00 measured -0.25 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~13 seeds
+  UNDER delta   stages.3.blocks.0.conv_dw.weight engine +0.00 measured -0.03 se 0.052: underpowered, k se 0.29 > allowance 0.25: needs ~14 seeds
+  UNDER delta   stages.3.blocks.0.conv_dw.bias engine +0.00 measured -0.03 se 0.052: underpowered, k se 0.29 > allowance 0.25: needs ~14 seeds
+  UNDER delta   permute_16       engine +0.00 measured -0.03 se 0.052: underpowered, k se 0.29 > allowance 0.25: needs ~14 seeds
+  UNDER delta   stages.3.blocks.0.norm.bias engine +0.00 measured -0.07 se 0.055: underpowered, k se 0.30 > allowance 0.25: needs ~15 seeds
+  UNDER delta   stages.3.blocks.0.mlp.fc1.bias engine +0.00 measured -0.09 se 0.058: underpowered, k se 0.32 > allowance 0.25: needs ~16 seeds
+  UNDER delta   gelu_3           engine +0.00 measured -0.09 se 0.058: underpowered, k se 0.32 > allowance 0.25: needs ~17 seeds
+  UNDER delta   stages_3_blocks_0_mlp_norm engine +0.00 measured -0.09 se 0.058: underpowered, k se 0.32 > allowance 0.25: needs ~17 seeds
+  UNDER delta   stages.3.blocks.0.mlp.fc2.bias engine +0.00 measured -0.13 se 0.079: underpowered, k se 0.44 > allowance 0.25: needs ~24 seeds
+  UNDER delta   permute_17       engine +0.00 measured -0.13 se 0.079: underpowered, k se 0.44 > allowance 0.25: needs ~24 seeds
+underpowered (max need 76); rerun with seeds 95
+conformance[training] width: 288 checks, seeds 95, failing 0, underpowered 0, unobservable 72, secs 36
+##### raw/6a_swin_custom.txt
+TRACE FAIL FrontendError: add_1: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the so
+##### raw/6a_swin_no_mask.txt
+trace ok, 17 params; axes ['width'] bases {'width': 8}
+derive ADAM: 17/17 complete=True issues=[]
+lint ADAM: kinds ['dead', 'gauge']
+derive MUON: 17/17 complete=True issues=[]
+lint MUON: kinds ['dead', 'gauge']
+conformance[training] width: 132 checks, seeds 12, failing 0, underpowered 53, unobservable 30, secs 2
+  UNDER grad    matmul_query_canonical engine -0.75 measured -1.38 se 0.125: underpowered, k se 0.63 > allowance 0.25: needs ~45 seeds
+  UNDER grad    matmul_key_canonical engine -0.75 measured -1.29 se 0.100: underpowered, k se 0.50 > allowance 0.25: needs ~31 seeds
+  UNDER grad    matmul_1_value_canonical engine -0.75 measured -0.69 se 0.104: underpowered, k se 0.52 > allowance 0.25: needs ~33 seeds
+  UNDER forward view_3_source_layout engine +0.00 measured -0.02 se 0.062: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER grad    view_3_source_layout engine -1.00 measured -1.01 se 0.054: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    block.norm1.bias engine -1.00 measured -1.00 se 0.129: underpowered, k se 0.65 > allowance 0.25: needs ~47 seeds
+  UNDER grad    roll             engine -1.00 measured -1.00 se 0.129: underpowered, k se 0.65 > allowance 0.25: needs ~47 seeds
+  UNDER grad    view             engine -1.00 measured -1.00 se 0.129: underpowered, k se 0.65 > allowance 0.25: needs ~47 seeds
+  UNDER grad    permute_1        engine -1.00 measured -1.00 se 0.129: underpowered, k se 0.65 > allowance 0.25: needs ~47 seeds
+  UNDER grad    reshape          engine -1.00 measured -1.00 se 0.129: underpowered, k se 0.65 > allowance 0.25: needs ~47 seeds
+  UNDER grad    block.qkv.bias   engine -0.75 measured -0.71 se 0.103: underpowered, k se 0.52 > allowance 0.25: needs ~33 seeds
+  UNDER grad    view_1           engine -0.75 measured -0.71 se 0.103: underpowered, k se 0.52 > allowance 0.25: needs ~33 seeds
+  UNDER grad    getitem_5        engine -0.75 measured -1.38 se 0.125: underpowered, k se 0.63 > allowance 0.25: needs ~45 seeds
+  UNDER grad    getitem_6        engine -0.75 measured -1.29 se 0.100: underpowered, k se 0.50 > allowance 0.25: needs ~31 seeds
+  UNDER grad    transpose        engine -0.75 measured -1.29 se 0.100: underpowered, k se 0.50 > allowance 0.25: needs ~31 seeds
+  UNDER forward matmul           engine -0.50 measured -0.49 se 0.054: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    matmul           engine +0.00 measured -0.57 se 0.102: underpowered, k se 0.51 > allowance 0.25: needs ~32 seeds
+  UNDER grad    add              engine +0.00 measured -0.57 se 0.102: underpowered, k se 0.51 > allowance 0.25: needs ~32 seeds
+  UNDER grad    softmax          engine +0.00 measured -0.57 se 0.089: underpowered, k se 0.45 > allowance 0.25: needs ~26 seeds
+  UNDER grad    getitem_8        engine -0.75 measured -0.69 se 0.104: underpowered, k se 0.52 > allowance 0.25: needs ~33 seeds
+  UNDER grad    matmul_1         engine -0.75 measured -0.70 se 0.095: underpowered, k se 0.48 > allowance 0.25: needs ~29 seeds
+  UNDER grad    reshape_1        engine -0.75 measured -0.70 se 0.095: underpowered, k se 0.48 > allowance 0.25: needs ~29 seeds
+  UNDER forward block.proj.bias  engine +0.00 measured -0.02 se 0.062: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER grad    block.proj.bias  engine -1.00 measured -1.01 se 0.054: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER forward view_3           engine +0.00 measured -0.02 se 0.062: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER grad    view_3           engine -1.00 measured -1.01 se 0.054: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER forward permute_4        engine +0.00 measured -0.02 se 0.062: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER grad    permute_4        engine -1.00 measured -1.01 se 0.054: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER forward reshape_2        engine +0.00 measured -0.02 se 0.062: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER grad    reshape_2        engine -1.00 measured -1.01 se 0.054: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER forward roll_1           engine +0.00 measured -0.02 se 0.062: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER grad    roll_1           engine -1.00 measured -1.01 se 0.054: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    add_1            engine -1.00 measured -1.01 se 0.054: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    block.norm2.bias engine -1.00 measured -1.03 se 0.062: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER grad    block.fc1.bias   engine -1.00 measured -1.00 se 0.055: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    gelu             engine -1.00 measured -1.01 se 0.057: underpowered, k se 0.29 > allowance 0.25: needs ~14 seeds
+  UNDER forward mean             engine +0.00 measured +0.02 se 0.080: underpowered, k se 0.40 > allowance 0.25: needs ~22 seeds
+  UNDER forward head.bias        engine +0.00 measured -0.08 se 0.095: underpowered, k se 0.48 > allowance 0.25: needs ~29 seeds
+  UNDER param   patch.weight     engine -1.00 measured -0.91 se 0.050: underpowered, k se 0.25 > allowance 0.25: needs ~13 seeds
+  UNDER param   patch.bias       engine -1.00 measured -1.06 se 0.052: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER param   block.rpb        engine +0.00 measured -0.47 se 0.103: underpowered, k se 0.52 > allowance 0.25: needs ~33 seeds
+  UNDER param   block.norm1.weight engine -1.00 measured -0.83 se 0.151: underpowered, k se 0.76 > allowance 0.25: needs ~63 seeds
+  UNDER param   block.norm1.bias engine -1.00 measured -0.95 se 0.146: underpowered, k se 0.74 > allowance 0.25: needs ~59 seeds
+  UNDER param   block.norm2.weight engine -1.00 measured -1.10 se 0.095: underpowered, k se 0.48 > allowance 0.25: needs ~29 seeds
+  UNDER param   block.norm2.bias engine -1.00 measured -0.98 se 0.073: underpowered, k se 0.37 > allowance 0.25: needs ~20 seeds
+  UNDER param   block.qkv.weight engine -0.75 measured -0.56 se 0.104: underpowered, k se 0.52 > allowance 0.25: needs ~33 seeds
+  UNDER param   block.qkv.bias   engine -0.75 measured -0.67 se 0.110: underpowered, k se 0.56 > allowance 0.25: needs ~37 seeds
+  UNDER param   block.proj.weight engine -1.25 measured -1.24 se 0.080: underpowered, k se 0.41 > allowance 0.25: needs ~23 seeds
+  UNDER param   block.proj.bias  engine -1.00 measured -0.99 se 0.053: underpowered, k se 0.27 > allowance 0.25: needs ~13 seeds
+  UNDER param   block.fc1.weight engine -1.00 measured -0.97 se 0.089: underpowered, k se 0.45 > allowance 0.25: needs ~26 seeds
+  UNDER param   block.fc1.bias   engine -1.00 measured -0.99 se 0.058: underpowered, k se 0.29 > allowance 0.25: needs ~15 seeds
+  UNDER param   block.fc2.weight engine -1.00 measured -1.00 se 0.071: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER param   head.weight      engine +0.00 measured +0.03 se 0.084: underpowered, k se 0.42 > allowance 0.25: needs ~24 seeds
+underpowered (max need 63); rerun with seeds 79
+conformance[training] width: 132 checks, seeds 79, failing 7, underpowered 0, unobservable 30, secs 25
+  FAIL grad    matmul_query_canonical engine -0.75 measured -1.22 se 0.046
+  FAIL grad    getitem_5        engine -0.75 measured -1.22 se 0.046
+  FAIL grad    matmul           engine +0.00 measured -0.41 se 0.041
+  FAIL grad    add              engine +0.00 measured -0.41 se 0.041
+  FAIL grad    softmax          engine +0.00 measured -0.42 se 0.041
+  FAIL delta   matmul           engine +0.00 measured -0.38 se 0.018
+  FAIL delta   add              engine +0.00 measured -0.36 se 0.017
+##### raw/6b_swin_timm16.txt
+trace ok, 37 params; axes ['width'] bases {'width': 8}
+derive ADAM: 37/37 complete=True issues=[]
+lint ADAM: kinds ['dead', 'gauge']
+derive MUON: 37/37 complete=True issues=[]
+lint MUON: kinds ['dead', 'gauge']
+conformance[training] width: 325 checks, seeds 12, failing 2, underpowered 135, unobservable 63, secs 6
+  FAIL delta   matmul           engine +0.00 measured -0.52 se 0.046
+  FAIL delta   layers_1_blocks_0_attn_softmax engine +0.00 measured -0.57 se 0.051
+  UNDER grad    matmul_query_canonical engine -0.25 measured -0.68 se 0.102: underpowered, k se 0.57 > allowance 0.25: needs ~36 seeds
+  UNDER grad    matmul_key_canonical engine -0.75 measured -1.11 se 0.091: underpowered, k se 0.51 > allowance 0.25: needs ~31 seeds
+  UNDER grad    matmul_1_value_canonical engine -0.75 measured -0.62 se 0.102: underpowered, k se 0.58 > allowance 0.25: needs ~37 seeds
+  UNDER forward view_4_source_layout engine +0.00 measured -0.00 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    view_4_source_layout engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    matmul_2_query_canonical engine -0.25 measured -0.79 se 0.081: underpowered, k se 0.45 > allowance 0.25: needs ~26 seeds
+  UNDER grad    matmul_2_key_canonical engine -0.75 measured -1.23 se 0.058: underpowered, k se 0.33 > allowance 0.25: needs ~17 seeds
+  UNDER grad    matmul_3_value_canonical engine -0.75 measured -0.78 se 0.049: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    patch_embed.proj.bias engine -1.00 measured -0.95 se 0.072: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER grad    permute          engine -1.00 measured -0.95 se 0.072: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER grad    patch_embed.norm.bias engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    layers_0_downsample engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    layers.0.blocks.0.norm1.bias engine -1.00 measured -0.84 se 0.121: underpowered, k se 0.68 > allowance 0.25: needs ~48 seeds
+  UNDER grad    pad              engine -1.00 measured -0.84 se 0.121: underpowered, k se 0.68 > allowance 0.25: needs ~48 seeds
+  UNDER grad    view             engine -1.00 measured -0.84 se 0.121: underpowered, k se 0.68 > allowance 0.25: needs ~48 seeds
+  UNDER grad    permute_1        engine -1.00 measured -0.84 se 0.121: underpowered, k se 0.68 > allowance 0.25: needs ~48 seeds
+  UNDER grad    view_1           engine -1.00 measured -0.84 se 0.121: underpowered, k se 0.68 > allowance 0.25: needs ~48 seeds
+  UNDER grad    view_2           engine -1.00 measured -0.84 se 0.121: underpowered, k se 0.68 > allowance 0.25: needs ~48 seeds
+  UNDER grad    layers.0.blocks.0.attn.qkv.bias engine -0.75 measured -0.62 se 0.102: underpowered, k se 0.58 > allowance 0.25: needs ~37 seeds
+  UNDER grad    reshape          engine -0.75 measured -0.62 se 0.102: underpowered, k se 0.58 > allowance 0.25: needs ~37 seeds
+  UNDER grad    getitem_23       engine -0.75 measured -1.18 se 0.102: underpowered, k se 0.57 > allowance 0.25: needs ~36 seeds
+  UNDER grad    getitem_24       engine -0.75 measured -1.11 se 0.091: underpowered, k se 0.51 > allowance 0.25: needs ~31 seeds
+  UNDER grad    getitem_25       engine -0.75 measured -0.62 se 0.102: underpowered, k se 0.58 > allowance 0.25: needs ~37 seeds
+  UNDER grad    mul              engine -0.25 measured -0.68 se 0.102: underpowered, k se 0.57 > allowance 0.25: needs ~36 seeds
+  UNDER grad    transpose        engine -0.75 measured -1.11 se 0.091: underpowered, k se 0.51 > allowance 0.25: needs ~31 seeds
+  UNDER grad    matmul           engine +0.00 measured -0.37 se 0.091: underpowered, k se 0.51 > allowance 0.25: needs ~31 seeds
+  UNDER forward add              engine +0.00 measured +0.04 se 0.052: underpowered, k se 0.29 > allowance 0.25: needs ~15 seeds
+  UNDER grad    add              engine +0.00 measured -0.37 se 0.091: underpowered, k se 0.51 > allowance 0.25: needs ~31 seeds
+  UNDER grad    layers_0_blocks_0_attn_softmax engine +0.00 measured -0.38 se 0.079: underpowered, k se 0.45 > allowance 0.25: needs ~25 seeds
+  UNDER grad    matmul_1         engine -0.75 measured -0.67 se 0.073: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER grad    reshape_1        engine -0.75 measured -0.67 se 0.073: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER grad    layers.0.blocks.0.attn.proj.bias engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER forward view_4           engine +0.00 measured -0.00 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    view_4           engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER forward view_5           engine +0.00 measured -0.00 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    view_5           engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER forward permute_4        engine +0.00 measured -0.00 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    permute_4        engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER forward view_6           engine +0.00 measured -0.00 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    view_6           engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER forward getitem_28       engine +0.00 measured -0.00 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    getitem_28       engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER forward layers_0_blocks_0_drop_path1 engine +0.00 measured -0.00 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    layers_0_blocks_0_drop_path1 engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    add_1            engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    reshape_2        engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    layers.0.blocks.0.norm2.bias engine -1.00 measured -0.94 se 0.072: underpowered, k se 0.40 > allowance 0.25: needs ~22 seeds
+  UNDER grad    layers.0.blocks.0.mlp.fc1.bias engine -1.00 measured -0.91 se 0.072: underpowered, k se 0.40 > allowance 0.25: needs ~22 seeds
+  UNDER grad    layers_0_blocks_0_mlp_act engine -1.00 measured -0.90 se 0.072: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER grad    layers_0_blocks_0_mlp_norm engine -1.00 measured -0.90 se 0.072: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER grad    layers.0.blocks.0.mlp.fc2.bias engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    layers_0_blocks_0_drop_path2 engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    add_2            engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    reshape_3        engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    pad_1            engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    reshape_4        engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    permute_5        engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    flatten          engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    layers.1.downsample.norm.bias engine -1.00 measured -0.91 se 0.064: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER grad    layers.1.blocks.0.attn.qkv.bias engine -0.75 measured -0.78 se 0.049: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    reshape_5        engine -0.75 measured -0.78 se 0.049: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    getitem_56       engine -0.75 measured -1.29 se 0.081: underpowered, k se 0.45 > allowance 0.25: needs ~26 seeds
+  UNDER grad    getitem_57       engine -0.75 measured -1.23 se 0.058: underpowered, k se 0.33 > allowance 0.25: needs ~17 seeds
+  UNDER grad    getitem_58       engine -0.75 measured -0.78 se 0.049: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    mul_1            engine -0.25 measured -0.79 se 0.081: underpowered, k se 0.45 > allowance 0.25: needs ~26 seeds
+  UNDER grad    transpose_2      engine -0.75 measured -1.23 se 0.058: underpowered, k se 0.33 > allowance 0.25: needs ~17 seeds
+  UNDER grad    matmul_2         engine +0.00 measured -0.48 se 0.062: underpowered, k se 0.35 > allowance 0.25: needs ~18 seeds
+  UNDER grad    add_3            engine +0.00 measured -0.48 se 0.062: underpowered, k se 0.35 > allowance 0.25: needs ~18 seeds
+  UNDER grad    layers_1_blocks_0_attn_softmax engine +0.00 measured -0.47 se 0.054: underpowered, k se 0.30 > allowance 0.25: needs ~15 seeds
+  UNDER grad    matmul_3         engine -0.75 measured -0.79 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    reshape_6        engine -0.75 measured -0.79 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    layers.1.blocks.0.norm2.bias engine -1.00 measured -0.93 se 0.049: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    layers.1.blocks.0.mlp.fc1.bias engine -1.00 measured -0.97 se 0.046: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER grad    layers_1_blocks_0_mlp_act engine -1.00 measured -0.97 se 0.046: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER grad    layers_1_blocks_0_mlp_norm engine -1.00 measured -0.97 se 0.046: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER forward mean             engine +0.00 measured +0.05 se 0.066: underpowered, k se 0.37 > allowance 0.25: needs ~20 seeds
+  UNDER forward head_global_pool_flatten engine +0.00 measured +0.05 se 0.066: underpowered, k se 0.37 > allowance 0.25: needs ~20 seeds
+  UNDER forward head_flatten     engine +0.00 measured -0.52 se 0.074: underpowered, k se 0.42 > allowance 0.25: needs ~23 seeds
+  UNDER param   patch_embed.proj.weight engine -1.00 measured -1.04 se 0.096: underpowered, k se 0.54 > allowance 0.25: needs ~33 seeds
+  UNDER param   patch_embed.proj.bias engine -1.00 measured -0.82 se 0.089: underpowered, k se 0.50 > allowance 0.25: needs ~29 seeds
+  UNDER param   patch_embed.norm.weight engine -1.00 measured -0.77 se 0.103: underpowered, k se 0.58 > allowance 0.25: needs ~37 seeds
+  UNDER param   patch_embed.norm.bias engine -1.00 measured -0.79 se 0.085: underpowered, k se 0.48 > allowance 0.25: needs ~27 seeds
+  UNDER param   layers.0.blocks.0.norm1.weight engine -1.00 measured -0.60 se 0.101: underpowered, k se 0.57 > allowance 0.25: needs ~36 seeds
+  UNDER param   layers.0.blocks.0.norm1.bias engine -1.00 measured -0.80 se 0.126: underpowered, k se 0.71 > allowance 0.25: needs ~52 seeds
+  UNDER param   layers.0.blocks.0.attn.relative_position_bias_table engine +0.00 measured -0.40 se 0.105: underpowered, k se 0.59 > allowance 0.25: needs ~38 seeds
+  UNDER param   layers.0.blocks.0.attn.qkv.weight engine -0.75 measured -0.49 se 0.066: underpowered, k se 0.37 > allowance 0.25: needs ~20 seeds
+  UNDER param   layers.0.blocks.0.attn.qkv.bias engine -0.75 measured -0.58 se 0.108: underpowered, k se 0.61 > allowance 0.25: needs ~40 seeds
+  UNDER param   layers.0.blocks.0.attn.proj.weight engine -1.25 measured -0.94 se 0.109: underpowered, k se 0.61 > allowance 0.25: needs ~41 seeds
+  UNDER param   layers.0.blocks.0.attn.proj.bias engine -1.00 measured -0.79 se 0.085: underpowered, k se 0.48 > allowance 0.25: needs ~27 seeds
+  UNDER param   layers.0.blocks.0.norm2.weight engine -1.00 measured -0.70 se 0.077: underpowered, k se 0.43 > allowance 0.25: needs ~24 seeds
+  UNDER param   layers.0.blocks.0.norm2.bias engine -1.00 measured -0.71 se 0.098: underpowered, k se 0.55 > allowance 0.25: needs ~34 seeds
+  UNDER param   layers.0.blocks.0.mlp.fc1.weight engine -1.00 measured -0.76 se 0.075: underpowered, k se 0.42 > allowance 0.25: needs ~23 seeds
+  UNDER param   layers.0.blocks.0.mlp.fc1.bias engine -1.00 measured -0.75 se 0.101: underpowered, k se 0.57 > allowance 0.25: needs ~36 seeds
+  UNDER param   layers.0.blocks.0.mlp.fc2.weight engine -1.00 measured -0.80 se 0.069: underpowered, k se 0.39 > allowance 0.25: needs ~21 seeds
+  UNDER param   layers.0.blocks.0.mlp.fc2.bias engine -1.00 measured -0.79 se 0.085: underpowered, k se 0.48 > allowance 0.25: needs ~27 seeds
+  UNDER param   layers.1.downsample.norm.weight engine -1.00 measured -0.84 se 0.072: underpowered, k se 0.40 > allowance 0.25: needs ~22 seeds
+  UNDER param   layers.1.downsample.norm.bias engine -1.00 measured -0.88 se 0.065: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER param   layers.1.downsample.reduction.weight engine -1.00 measured -0.93 se 0.053: underpowered, k se 0.30 > allowance 0.25: needs ~15 seeds
+  UNDER param   layers.1.blocks.0.norm1.weight engine -1.00 measured -0.84 se 0.111: underpowered, k se 0.62 > allowance 0.25: needs ~42 seeds
+  UNDER param   layers.1.blocks.0.attn.relative_position_bias_table engine +0.00 measured -0.51 se 0.099: underpowered, k se 0.56 > allowance 0.25: needs ~35 seeds
+  UNDER param   layers.1.blocks.0.attn.qkv.weight engine -0.75 measured -0.70 se 0.078: underpowered, k se 0.44 > allowance 0.25: needs ~25 seeds
+  UNDER param   layers.1.blocks.0.attn.qkv.bias engine -0.75 measured -0.77 se 0.049: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER param   layers.1.blocks.0.attn.proj.weight engine -1.25 measured -1.07 se 0.067: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER param   layers.1.blocks.0.norm2.weight engine -1.00 measured -0.82 se 0.084: underpowered, k se 0.47 > allowance 0.25: needs ~27 seeds
+  UNDER param   layers.1.blocks.0.norm2.bias engine -1.00 measured -0.90 se 0.050: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER param   layers.1.blocks.0.mlp.fc1.weight engine -1.00 measured -0.89 se 0.062: underpowered, k se 0.35 > allowance 0.25: needs ~18 seeds
+  UNDER param   layers.1.blocks.0.mlp.fc1.bias engine -1.00 measured -0.95 se 0.046: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER param   layers.1.blocks.0.mlp.fc2.weight engine -1.00 measured -0.91 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER param   norm.weight      engine -1.00 measured -0.83 se 0.065: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER param   head.fc.weight   engine +0.00 measured +0.07 se 0.083: underpowered, k se 0.47 > allowance 0.25: needs ~27 seeds
+  UNDER delta   getitem_56_layout engine -0.25 measured -0.33 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   getitem_56_layout_permute engine -0.25 measured -0.33 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   getitem_57_layout engine -0.25 measured -0.33 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   getitem_57_layout_permute engine -0.25 measured -0.33 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   getitem_58_layout engine -0.25 measured -0.33 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   getitem_58_layout_permute engine -0.25 measured -0.33 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   matmul_2_query_canonical engine -0.75 measured -0.81 se 0.068: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER delta   matmul_3_value_canonical engine -0.25 measured -0.35 se 0.053: underpowered, k se 0.30 > allowance 0.25: needs ~15 seeds
+  UNDER delta   add              engine +0.00 measured -0.38 se 0.079: underpowered, k se 0.44 > allowance 0.25: needs ~25 seeds
+  UNDER delta   layers_0_blocks_0_attn_softmax engine +0.00 measured -0.38 se 0.086: underpowered, k se 0.49 > allowance 0.25: needs ~28 seeds
+  UNDER delta   matmul_1         engine -0.25 measured -0.22 se 0.045: underpowered, k se 0.25 > allowance 0.25: needs ~13 seeds
+  UNDER delta   reshape_1        engine -0.25 measured -0.22 se 0.045: underpowered, k se 0.25 > allowance 0.25: needs ~13 seeds
+  UNDER delta   layers.1.blocks.0.attn.qkv.bias engine -0.25 measured -0.33 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   reshape_5        engine -0.25 measured -0.33 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   getitem_56       engine -0.25 measured -0.31 se 0.068: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER delta   getitem_58       engine -0.25 measured -0.35 se 0.053: underpowered, k se 0.30 > allowance 0.25: needs ~15 seeds
+  UNDER delta   mul_1            engine -0.75 measured -0.81 se 0.068: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER delta   matmul_2         engine +0.00 measured -0.51 se 0.059: underpowered, k se 0.33 > allowance 0.25: needs ~17 seeds
+  UNDER delta   add_3            engine +0.00 measured -0.48 se 0.054: underpowered, k se 0.31 > allowance 0.25: needs ~15 seeds
+  UNDER delta   matmul_3         engine -0.25 measured -0.27 se 0.072: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER delta   reshape_6        engine -0.25 measured -0.27 se 0.072: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER delta   layers.1.blocks.0.norm2.bias engine +0.00 measured -0.06 se 0.045: underpowered, k se 0.25 > allowance 0.25: needs ~13 seeds
+  UNDER delta   norm.bias        engine +0.00 measured -0.05 se 0.045: underpowered, k se 0.25 > allowance 0.25: needs ~13 seeds
+  UNDER delta   mean             engine +0.00 measured +0.03 se 0.058: underpowered, k se 0.33 > allowance 0.25: needs ~17 seeds
+  UNDER delta   head_global_pool_flatten engine +0.00 measured +0.03 se 0.058: underpowered, k se 0.33 > allowance 0.25: needs ~17 seeds
+underpowered (max need 52); rerun with seeds 65
+conformance[training] width: 325 checks, seeds 65, failing 27, underpowered 0, unobservable 63, secs 38
+  FAIL grad    matmul_query_canonical engine -0.25 measured -0.76 se 0.037
+  FAIL grad    matmul_key_canonical engine -0.75 measured -1.19 se 0.032
+  FAIL grad    matmul_2_query_canonical engine -0.25 measured -0.77 se 0.031
+  FAIL grad    matmul_2_key_canonical engine -0.75 measured -1.18 se 0.028
+  FAIL grad    getitem_23       engine -0.75 measured -1.26 se 0.037
+  FAIL grad    getitem_24       engine -0.75 measured -1.19 se 0.032
+  FAIL grad    mul              engine -0.25 measured -0.76 se 0.037
+  FAIL grad    transpose        engine -0.75 measured -1.19 se 0.032
+  FAIL grad    matmul           engine +0.00 measured -0.46 se 0.033
+  FAIL grad    add              engine +0.00 measured -0.46 se 0.033
+  FAIL grad    layers_0_blocks_0_attn_softmax engine +0.00 measured -0.46 se 0.031
+  FAIL grad    getitem_56       engine -0.75 measured -1.27 se 0.031
+  FAIL grad    getitem_57       engine -0.75 measured -1.18 se 0.028
+  FAIL grad    mul_1            engine -0.25 measured -0.77 se 0.031
+  FAIL grad    transpose_2      engine -0.75 measured -1.18 se 0.028
+  FAIL grad    matmul_2         engine +0.00 measured -0.48 se 0.027
+  FAIL grad    add_3            engine +0.00 measured -0.48 se 0.027
+  FAIL grad    layers_1_blocks_0_attn_softmax engine +0.00 measured -0.47 se 0.027
+  FAIL forward head_flatten     engine +0.00 measured -0.44 se 0.041
+  FAIL param   layers.0.blocks.0.attn.relative_position_bias_table engine +0.00 measured -0.53 se 0.047
+  FAIL param   layers.1.blocks.0.attn.relative_position_bias_table engine +0.00 measured -0.56 se 0.046
+  FAIL delta   matmul           engine +0.00 measured -0.55 se 0.020
+  FAIL delta   add              engine +0.00 measured -0.50 se 0.034
+  FAIL delta   layers_0_blocks_0_attn_softmax engine +0.00 measured -0.50 se 0.037
+  FAIL delta   matmul_2         engine +0.00 measured -0.56 se 0.023
+  FAIL delta   add_3            engine +0.00 measured -0.53 se 0.020
+  FAIL delta   layers_1_blocks_0_attn_softmax engine +0.00 measured -0.58 se 0.018
+##### raw/6b_swin_timm8.txt
+TRACE FAIL FrontendError: view_8: a position axis of traced extent 1 that its runtime extent can grow (e.g. one window at the traced size) is merged away; trace at an input size where it exceeds 1

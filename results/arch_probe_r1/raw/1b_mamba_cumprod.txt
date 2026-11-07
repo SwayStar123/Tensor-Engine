@@ -1,0 +1,2 @@
+=== 1b_mamba_cumprod layouts {'tokens': 'BT'} gradient_scale training
+TRACE FAIL FrontendError: exp: value-changing map exp of parameter 'mixer.A_log' requires a fixed O(1) initial constant

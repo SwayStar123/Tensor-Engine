@@ -1,0 +1,200 @@
+=== 12_clip_logits layouts {'image': 'BF', 'tokens': 'BT'} gradient_scale training
+trace ok, 10 params; axes ['width'] bases {'width': 8}
+derive ADAM: 10/10 complete=True issues=[]
+stated: ['attained step magnitude', 'backward alignment', 'bounded radial share', 'broadcast gradient mean at mul', 'canonical built part', 'conditionally Gaussian update coherence', 'declared P_eff', 'in-batch scores', 'non-lazy tensors', 'nondegenerate reads', 'norm eps dominance', 'position-reduction initialization independence and trained-change coherence', 'previous-solve fixed point', 'product change moments', 'random backward independence', 'regular map of a constant parameter', 'tested-use noncancellation', 'traced power laws along width', 'unit crossover constant', 'vanishing Z-dot']
+stated exp/data: []
+param         shape     multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  --------  ----------  --------  ----  ----  --  -------  -------
+img.0.weight  n8 x f6   1           1         1     n^-1  1   1        1
+img.0.bias    n8        1           1         1     n^-1  1   1        1
+img.2.weight  n8 x n8   1           n^(-1/2)  n^-1  n^-1  n   1        1
+img.2.bias    n8        1           1         1     n^-1  1   1        1
+emb.weight    n8 x f32  1           1         1     n^-1  1   1        1
+txt.0.weight  n8 x n8   1           n^(-1/2)  n^-1  n^-1  n   1        1
+txt.0.bias    n8        1           1         1     n^-1  1   1        1
+txt.2.weight  n8 x n8   1           n^(-1/2)  n^-1  n^-1  n   1        1
+txt.2.bias    n8        1           1         1     n^-1  1   1        1
+logit_scale             1           1         1     1     1   1        1
+lint ADAM: kinds ['gauge']
+  [gauge] [gauge] emb.weight, txt.0.weight: the loss is invariant to rescaling emb.weight by c, txt.0.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+  [gauge] [gauge] img.2.bias, img.2.weight: the loss is invariant to rescaling img.2.bias by c, img.2.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+  [gauge] [gauge] txt.2.bias, txt.2.weight: the loss is invariant to rescaling txt.2.bias by c, txt.2.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+derive MUON: 10/10 complete=True issues=[]
+stated: ['attained step magnitude', 'backward alignment', 'bounded radial share', 'broadcast gradient mean at mul', 'canonical built part', 'conditionally Gaussian update coherence', 'damped normalisation floor', 'in-batch scores', 'non-lazy tensors', 'nondegenerate reads', 'norm eps dominance', 'orthogonal input-covariance capture', 'orthogonal saturated Newton-Schulz branch', 'orthogonal_flat_spectrum', 'position-reduction initialization independence and trained-change coherence', 'post-filter normalisation memory class', 'previous-solve fixed point', 'product change moments', 'random backward independence', 'regular map of a constant parameter', 'row-space share', 'traced power laws along width', 'unit crossover constant', 'vanishing Z-dot']
+stated exp/data: []
+param         shape     multiplier  init std  lr       eps       wd        1-beta1  1-beta2
+------------  --------  ----------  --------  -------  --------  --------  -------  -------
+img.0.weight  n8 x f6   1           1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+img.0.bias    n8        1           1         1        n^-1      1         1        1
+img.2.weight  n8 x n8   1           n^(-1/2)  1        1         1         1        1
+img.2.bias    n8        1           1         1        n^-1      1         1        1
+emb.weight    n8 x f32  1           1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+txt.0.weight  n8 x n8   1           n^(-1/2)  1        1         1         1        1
+txt.0.bias    n8        1           1         1        n^-1      1         1        1
+txt.2.weight  n8 x n8   1           n^(-1/2)  1        1         1         1        1
+txt.2.bias    n8        1           1         1        n^-1      1         1        1
+logit_scale             1           1         1        1         1         1        1
+lint MUON: kinds ['gauge']
+  [gauge] [gauge] emb.weight, txt.0.weight: the loss is invariant to rescaling emb.weight by c, txt.0.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+  [gauge] [gauge] img.2.bias, img.2.weight: the loss is invariant to rescaling img.2.bias by c, img.2.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+  [gauge] [gauge] txt.2.bias, txt.2.weight: the loss is invariant to rescaling txt.2.bias by c, txt.2.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+conformance[training] width: 62 checks, seeds 12, failing 0, underpowered 30, unobservable 12, secs 1
+  UNDER forward matmul           engine -0.50 measured -0.65 se 0.119: underpowered, k se 0.54 > allowance 0.25: needs ~37 seeds
+  UNDER grad    img.0.bias       engine -1.00 measured -0.92 se 0.091: underpowered, k se 0.42 > allowance 0.25: needs ~24 seeds
+  UNDER forward img_1            engine +0.00 measured -0.07 se 0.096: underpowered, k se 0.44 > allowance 0.25: needs ~26 seeds
+  UNDER grad    img_1            engine -1.00 measured -1.06 se 0.084: underpowered, k se 0.38 > allowance 0.25: needs ~21 seeds
+  UNDER forward img.2.bias       engine +0.00 measured +0.03 se 0.080: underpowered, k se 0.37 > allowance 0.25: needs ~20 seeds
+  UNDER grad    img.2.bias       engine -1.00 measured -1.09 se 0.056: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER grad    emb.weight       engine -1.00 measured -1.07 se 0.087: underpowered, k se 0.40 > allowance 0.25: needs ~23 seeds
+  UNDER grad    mean             engine -1.00 measured -1.07 se 0.087: underpowered, k se 0.40 > allowance 0.25: needs ~23 seeds
+  UNDER grad    txt.0.bias       engine -1.00 measured -0.98 se 0.100: underpowered, k se 0.46 > allowance 0.25: needs ~28 seeds
+  UNDER forward txt_1            engine +0.00 measured +0.09 se 0.057: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER grad    txt_1            engine -1.00 measured -0.98 se 0.123: underpowered, k se 0.56 > allowance 0.25: needs ~39 seeds
+  UNDER forward txt.2.bias       engine +0.00 measured -0.03 se 0.074: underpowered, k se 0.34 > allowance 0.25: needs ~18 seeds
+  UNDER grad    txt.2.bias       engine -1.00 measured -0.90 se 0.078: underpowered, k se 0.35 > allowance 0.25: needs ~19 seeds
+  UNDER forward matmul_rows      engine -0.50 measured -0.65 se 0.119: underpowered, k se 0.54 > allowance 0.25: needs ~37 seeds
+  UNDER param   logit_scale      engine +0.00 measured -0.36 se 0.231: underpowered, k se 1.06 > allowance 0.25: needs ~122 seeds
+  UNDER param   img.0.weight     engine -1.00 measured -0.96 se 0.121: underpowered, k se 0.55 > allowance 0.25: needs ~38 seeds
+  UNDER param   img.0.bias       engine -1.00 measured -0.83 se 0.097: underpowered, k se 0.45 > allowance 0.25: needs ~27 seeds
+  UNDER param   img.2.weight     engine -1.00 measured -1.00 se 0.099: underpowered, k se 0.45 > allowance 0.25: needs ~28 seeds
+  UNDER param   emb.weight       engine -1.00 measured -0.99 se 0.098: underpowered, k se 0.45 > allowance 0.25: needs ~27 seeds
+  UNDER param   txt.0.weight     engine -1.00 measured -0.89 se 0.136: underpowered, k se 0.62 > allowance 0.25: needs ~47 seeds
+  UNDER param   txt.0.bias       engine -1.00 measured -0.94 se 0.107: underpowered, k se 0.49 > allowance 0.25: needs ~31 seeds
+  UNDER param   txt.2.weight     engine -1.00 measured -0.77 se 0.075: underpowered, k se 0.34 > allowance 0.25: needs ~18 seeds
+  UNDER param   txt.2.bias       engine -1.00 measured -0.88 se 0.075: underpowered, k se 0.34 > allowance 0.25: needs ~18 seeds
+  UNDER delta   matmul_keys_rows engine -0.50 measured -0.47 se 0.086: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  UNDER delta   matmul_keys_examples engine -0.50 measured -0.47 se 0.086: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  UNDER delta   img_1            engine +0.00 measured +0.01 se 0.060: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   img.2.bias       engine +0.00 measured +0.02 se 0.060: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   txt_1            engine +0.00 measured +0.02 se 0.057: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER delta   normalize_1      engine -0.50 measured -0.47 se 0.086: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  UNDER delta   t                engine -0.50 measured -0.47 se 0.086: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  forward  matmul                       engine -0.50 meas -0.646 se 0.119
+  grad     matmul                       engine +0.00 meas +0.000 se 0.000
+  forward  matmul_keys_rows             engine -0.50 meas -0.500 se 0.000
+  grad     matmul_keys_rows             engine -0.50 meas -0.461 se 0.026
+  forward  matmul_queries_examples      engine -0.50 meas -0.500 se 0.000
+  grad     matmul_queries_examples      engine -0.50 meas -0.469 se 0.032
+  forward  matmul_keys_examples         engine -0.50 meas -0.500 se 0.000
+  grad     matmul_keys_examples         engine -0.50 meas -0.461 se 0.026
+  forward  image                        engine +0.00 meas -0.025 se 0.048
+  forward  img.0.bias                   engine +0.00 meas -0.067 se 0.055
+  grad     img.0.bias                   engine -1.00 meas -0.919 se 0.091
+  forward  img_1                        engine +0.00 meas -0.071 se 0.096
+  grad     img_1                        engine -1.00 meas -1.056 se 0.084
+  forward  img.2.bias                   engine +0.00 meas +0.035 se 0.080
+  grad     img.2.bias                   engine -1.00 meas -1.088 se 0.056
+  forward  normalize                    engine -0.50 meas -0.500 se 0.000
+  grad     normalize                    engine -0.50 meas -0.469 se 0.032
+  forward  emb.weight                   engine +0.00 meas -0.008 se 0.018
+  grad     emb.weight                   engine -1.00 meas -1.070 se 0.087
+  forward  mean                         engine +0.00 meas +0.028 se 0.033
+  grad     mean                         engine -1.00 meas -1.070 se 0.087
+  forward  txt.0.bias                   engine +0.00 meas -0.013 se 0.039
+  grad     txt.0.bias                   engine -1.00 meas -0.985 se 0.100
+  forward  txt_1                        engine +0.00 meas +0.093 se 0.057
+  grad     txt_1                        engine -1.00 meas -0.982 se 0.123
+  forward  txt.2.bias                   engine +0.00 meas -0.030 se 0.074
+  grad     txt.2.bias                   engine -1.00 meas -0.903 se 0.078
+  forward  normalize_1                  engine -0.50 meas -0.500 se 0.000
+  grad     normalize_1                  engine -0.50 meas -0.461 se 0.026
+  forward  mul                          engine -0.50 meas -0.500 se 0.000
+  grad     mul                          engine -0.50 meas -0.469 se 0.032
+  forward  t                            engine -0.50 meas -0.500 se 0.000
+  grad     t                            engine -0.50 meas -0.461 se 0.026
+  forward  matmul_rows                  engine -0.50 meas -0.646 se 0.119
+  grad     matmul_rows                  engine +0.00 meas +0.000 se 0.000
+  param    logit_scale                  engine +0.00 meas -0.364 se 0.231
+  param    img.0.weight                 engine -1.00 meas -0.958 se 0.121
+  param    img.0.bias                   engine -1.00 meas -0.825 se 0.097
+  param    img.2.weight                 engine -1.00 meas -1.003 se 0.099
+  param    img.2.bias                   engine -1.00 meas -1.028 se 0.053
+  param    emb.weight                   engine -1.00 meas -0.995 se 0.098
+  param    txt.0.weight                 engine -1.00 meas -0.890 se 0.136
+  param    txt.0.bias                   engine -1.00 meas -0.937 se 0.107
+  param    txt.2.weight                 engine -1.00 meas -0.768 se 0.075
+  param    txt.2.bias                   engine -1.00 meas -0.885 se 0.075
+  delta    matmul                       engine +0.00 meas -0.003 se 0.052
+  delta    matmul_keys_rows             engine -0.50 meas -0.466 se 0.086
+  delta    matmul_queries_examples      engine -0.50 meas -0.624 se 0.054
+  delta    matmul_keys_examples         engine -0.50 meas -0.466 se 0.086
+  delta    img.0.bias                   engine +0.00 meas -0.034 se 0.036
+  delta    img_1                        engine +0.00 meas +0.014 se 0.060
+  delta    img.2.bias                   engine +0.00 meas +0.018 se 0.060
+  delta    normalize                    engine -0.50 meas -0.625 se 0.054
+  delta    emb.weight                   engine +0.00 meas -0.001 se 0.000
+  delta    mean                         engine +0.00 meas -0.004 se 0.009
+  delta    txt.0.bias                   engine +0.00 meas -0.021 se 0.035
+  delta    txt_1                        engine +0.00 meas +0.021 se 0.057
+  delta    txt.2.bias                   engine +0.00 meas +0.016 se 0.033
+  delta    normalize_1                  engine -0.50 meas -0.466 se 0.086
+  delta    mul                          engine -0.50 meas -0.624 se 0.054
+  delta    t                            engine -0.50 meas -0.466 se 0.086
+  delta    matmul_rows                  engine +0.00 meas -0.003 se 0.052
+unobservable: [('delta', 'img.0.weight'), ('delta', 'img.2.weight'), ('delta', 'txt.0.weight'), ('delta', 'txt.2.weight'), ('forward', 'img.0.weight'), ('forward', 'img.2.weight'), ('forward', 'txt.0.weight'), ('forward', 'txt.2.weight'), ('grad', 'img.0.weight'), ('grad', 'img.2.weight'), ('grad', 'txt.0.weight'), ('grad', 'txt.2.weight')]
+underpowered (max need 122); rerun with seeds 153
+conformance[training] width: 62 checks, seeds 153, failing 0, underpowered 1, unobservable 12, secs 12
+  UNDER param   logit_scale      engine +0.00 measured -0.45 se 0.084: underpowered, k se 0.29 > allowance 0.25: needs ~201 seeds
+  forward  matmul                       engine -0.50 meas -0.498 se 0.032
+  grad     matmul                       engine +0.00 meas +0.000 se 0.000
+  forward  matmul_keys_rows             engine -0.50 meas -0.500 se 0.000
+  grad     matmul_keys_rows             engine -0.50 meas -0.506 se 0.008
+  forward  matmul_queries_examples      engine -0.50 meas -0.500 se 0.000
+  grad     matmul_queries_examples      engine -0.50 meas -0.494 se 0.004
+  forward  matmul_keys_examples         engine -0.50 meas -0.500 se 0.000
+  grad     matmul_keys_examples         engine -0.50 meas -0.506 se 0.008
+  forward  image                        engine +0.00 meas +0.001 se 0.013
+  forward  img.0.bias                   engine +0.00 meas +0.006 se 0.015
+  grad     img.0.bias                   engine -1.00 meas -0.989 se 0.024
+  forward  img_1                        engine +0.00 meas +0.047 se 0.024
+  grad     img_1                        engine -1.00 meas -1.047 se 0.024
+  forward  img.2.bias                   engine +0.00 meas +0.048 se 0.018
+  grad     img.2.bias                   engine -1.00 meas -1.066 se 0.017
+  forward  normalize                    engine -0.50 meas -0.500 se 0.000
+  grad     normalize                    engine -0.50 meas -0.494 se 0.004
+  forward  emb.weight                   engine +0.00 meas +0.005 se 0.005
+  grad     emb.weight                   engine -1.00 meas -0.971 se 0.029
+  forward  mean                         engine +0.00 meas +0.013 se 0.010
+  grad     mean                         engine -1.00 meas -0.971 se 0.029
+  forward  txt.0.bias                   engine +0.00 meas +0.030 se 0.012
+  grad     txt.0.bias                   engine -1.00 meas -0.990 se 0.026
+  forward  txt_1                        engine +0.00 meas +0.044 se 0.019
+  grad     txt_1                        engine -1.00 meas -1.021 se 0.026
+  forward  txt.2.bias                   engine +0.00 meas +0.064 se 0.017
+  grad     txt.2.bias                   engine -1.00 meas -1.064 se 0.020
+  forward  normalize_1                  engine -0.50 meas -0.500 se 0.000
+  grad     normalize_1                  engine -0.50 meas -0.506 se 0.008
+  forward  mul                          engine -0.50 meas -0.500 se 0.000
+  grad     mul                          engine -0.50 meas -0.494 se 0.004
+  forward  t                            engine -0.50 meas -0.500 se 0.000
+  grad     t                            engine -0.50 meas -0.506 se 0.008
+  forward  matmul_rows                  engine -0.50 meas -0.498 se 0.032
+  grad     matmul_rows                  engine +0.00 meas +0.000 se 0.000
+  param    logit_scale                  engine +0.00 meas -0.453 se 0.084
+  param    img.0.weight                 engine -1.00 meas -0.976 se 0.027
+  param    img.0.bias                   engine -1.00 meas -0.952 se 0.025
+  param    img.2.weight                 engine -1.00 meas -0.906 se 0.023
+  param    img.2.bias                   engine -1.00 meas -1.035 se 0.017
+  param    emb.weight                   engine -1.00 meas -0.953 se 0.031
+  param    txt.0.weight                 engine -1.00 meas -0.964 se 0.031
+  param    txt.0.bias                   engine -1.00 meas -0.969 se 0.027
+  param    txt.2.weight                 engine -1.00 meas -0.979 se 0.028
+  param    txt.2.bias                   engine -1.00 meas -1.050 se 0.020
+  delta    matmul                       engine +0.00 meas -0.067 se 0.012
+  delta    matmul_keys_rows             engine -0.50 meas -0.557 se 0.019
+  delta    matmul_queries_examples      engine -0.50 meas -0.547 se 0.016
+  delta    matmul_keys_examples         engine -0.50 meas -0.557 se 0.019
+  delta    img.0.bias                   engine +0.00 meas +0.006 se 0.013
+  delta    img_1                        engine +0.00 meas +0.036 se 0.018
+  delta    img.2.bias                   engine +0.00 meas +0.034 se 0.017
+  delta    normalize                    engine -0.50 meas -0.547 se 0.016
+  delta    emb.weight                   engine +0.00 meas +0.000 se 0.000
+  delta    mean                         engine +0.00 meas -0.002 se 0.002
+  delta    txt.0.bias                   engine +0.00 meas -0.030 se 0.009
+  delta    txt_1                        engine +0.00 meas -0.015 se 0.012
+  delta    txt.2.bias                   engine +0.00 meas +0.012 se 0.011
+  delta    normalize_1                  engine -0.50 meas -0.557 se 0.019
+  delta    mul                          engine -0.50 meas -0.547 se 0.016
+  delta    t                            engine -0.50 meas -0.557 se 0.019
+  delta    matmul_rows                  engine +0.00 meas -0.067 se 0.012
+unobservable: [('delta', 'img.0.weight'), ('delta', 'img.2.weight'), ('delta', 'txt.0.weight'), ('delta', 'txt.2.weight'), ('forward', 'img.0.weight'), ('forward', 'img.2.weight'), ('forward', 'txt.0.weight'), ('forward', 'txt.2.weight'), ('grad', 'img.0.weight'), ('grad', 'img.2.weight'), ('grad', 'txt.0.weight'), ('grad', 'txt.2.weight')]

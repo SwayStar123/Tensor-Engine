@@ -1,0 +1,2 @@
+=== 2c_rwkv_wkv layouts {'tokens': 'BT'} gradient_scale training
+TRACE FAIL FrontendError: alpha: parameter view of 'mixer.w' does not preserve its matrix axes with an executable scaling-aware shape

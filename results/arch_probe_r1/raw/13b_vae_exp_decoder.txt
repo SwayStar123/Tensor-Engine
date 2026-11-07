@@ -1,0 +1,52 @@
+=== 13b_vae_exp_decoder layouts {'x': 'BF', 'eps': 'BF'} gradient_scale training
+trace ok, 14 params; axes ['width'] bases {'width': 8}
+derive ADAM: 14/14 complete=True issues=[]
+stated: ['attained step magnitude', 'backward alignment', 'bounded data entries at x', 'canonical built part', 'conditionally Gaussian update coherence', 'correlated operands do not cancel', 'declared P_eff', 'independent data coordinates', 'non-lazy tensors', 'nondegenerate reads', 'product change moments', 'random backward independence', 'readout coherence', 'readout coherence, generic constants', 'sub-Gaussian input at exp', 'tested-use noncancellation', 'traced power laws along width', 'unit crossover constant', 'vanishing Z-dot']
+stated exp/data: ['bounded data entries at x', 'independent data coordinates', 'sub-Gaussian input at exp']
+  PREMISE sub-Gaussian input at exp :: Stated(name='sub-Gaussian input at exp', statement="exp is exp, Lipschitz and bounded only on a bounded input range (`Activation.on_range`). Its input is not bounded by the graph but derived sub-Gaussian of O(1) variance proxy at init (`primitives.base.entry_tail`: each producer's rule, by induction given its inputs, e.g. a linear map of a bounded input or of a sub-Gaussian one over a growing fan-
+  PREMISE bounded data entries at x :: Stated(name='bounded data entries at x', statement="The dense data input x has entries |x| <= M_data = O(1) at every size (e.g. pixels or features normalised to a fixed range; not Gaussian noise or heavy-tailed raw data). The graph cannot derive the data's law; an on-range activation's input premise downstream (`subgaussian_input`, `bounded_input_range`) rests on it. A sub-Gaussian law would not d
+  PREMISE independent data coordinates :: Stated(name='independent data coordinates', statement='operands an op reads as independent that read distinct graph inputs, or one graph input at distinct coordinates (e.g. the halves of a rotation), are taken as independent, and entries of a graph input a sum reads as uncorrelated (no shared mean) as such: a property of the data law, not derived', consequence=(), special_cases=())
+param          shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-------------  -------  ----------  --------  ----  ----  --  -------  -------
+enc.0.weight   n8 x f8  1           1         1     n^-1  1   1        1
+enc.0.bias     n8       1           1         1     n^-1  1   1        1
+enc.2.weight   n8 x n8  1           n^(-1/2)  n^-1  n^-1  n   1        1
+enc.2.bias     n8       1           1         1     n^-1  1   1        1
+mu.weight      f4 x n8  1           n^-1      n^-1  1     n   1        1
+mu.bias        f4       1           1         1     1     1   1        1
+logvar.weight  f4 x n8  1           n^-1      n^-1  1     n   1        1
+logvar.bias    f4       1           1         1     1     1   1        1
+dec.0.weight   n8 x f4  1           1         1     n^-1  1   1        1
+dec.0.bias     n8       1           1         1     n^-1  1   1        1
+dec.2.weight   n8 x n8  1           n^(-1/2)  n^-1  n^-1  n   1        1
+dec.2.bias     n8       1           1         1     n^-1  1   1        1
+dec.4.weight   f8 x n8  1           n^-1      n^-1  1     n   1        1
+dec.4.bias     f8       1           1         1     1     1   1        1
+lint ADAM: kinds ['gauge']
+  [gauge] [gauge] dec.0.bias, dec.0.weight, dec.2.bias, dec.2.weight, dec.4.weight: the loss is invariant to 2 independent rescalings: (1) dec.2.bias by c, dec.2.weight by c, dec.4.weight by c^-1; (2) dec.0.bias by c, dec.0.weight by c, dec.2.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' 
+  [gauge] [gauge] enc.0.bias, enc.0.weight, enc.2.bias, enc.2.weight, logvar.weight, mu.weight: the loss is invariant to 2 independent rescalings: (1) enc.0.bias by c, enc.0.weight by c, enc.2.weight by c^-1; (2) enc.2.bias by c, enc.2.weight by c, logvar.weight by c^-1, mu.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: w
+derive MUON: 14/14 complete=True issues=[]
+stated: ['attained step magnitude', 'backward alignment', 'bounded data entries at x', 'canonical built part', 'conditionally Gaussian update coherence', 'correlated operands do not cancel', 'damped normalisation floor', 'independent data coordinates', 'non-lazy tensors', 'nondegenerate reads', 'orthogonal input-covariance capture', 'orthogonal saturated Newton-Schulz branch', 'orthogonal_flat_spectrum', 'post-filter normalisation memory class', 'product change moments', 'random backward independence', 'readout coherence', 'readout coherence, generic constants', 'row-space share', 'sub-Gaussian input at exp', 'traced power laws along width', 'unit crossover constant', 'vanishing Z-dot']
+stated exp/data: ['bounded data entries at x', 'independent data coordinates', 'sub-Gaussian input at exp']
+  PREMISE sub-Gaussian input at exp :: Stated(name='sub-Gaussian input at exp', statement="exp is exp, Lipschitz and bounded only on a bounded input range (`Activation.on_range`). Its input is not bounded by the graph but derived sub-Gaussian of O(1) variance proxy at init (`primitives.base.entry_tail`: each producer's rule, by induction given its inputs, e.g. a linear map of a bounded input or of a sub-Gaussian one over a growing fan-
+  PREMISE bounded data entries at x :: Stated(name='bounded data entries at x', statement="The dense data input x has entries |x| <= M_data = O(1) at every size (e.g. pixels or features normalised to a fixed range; not Gaussian noise or heavy-tailed raw data). The graph cannot derive the data's law; an on-range activation's input premise downstream (`subgaussian_input`, `bounded_input_range`) rests on it. A sub-Gaussian law would not d
+  PREMISE independent data coordinates :: Stated(name='independent data coordinates', statement='operands an op reads as independent that read distinct graph inputs, or one graph input at distinct coordinates (e.g. the halves of a rotation), are taken as independent, and entries of a graph input a sum reads as uncorrelated (no shared mean) as such: a property of the data law, not derived', consequence=(), special_cases=())
+param          shape    multiplier  init std  lr        eps       wd        1-beta1  1-beta2
+-------------  -------  ----------  --------  --------  --------  --------  -------  -------
+enc.0.weight   n8 x f8  1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
+enc.0.bias     n8       1           1         1         n^-1      1         1        1
+enc.2.weight   n8 x n8  1           n^(-1/2)  1         1         1         1        1
+enc.2.bias     n8       1           1         1         n^-1      1         1        1
+mu.weight      f4 x n8  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+mu.bias        f4       1           1         1         1         1         1        1
+logvar.weight  f4 x n8  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+logvar.bias    f4       1           1         1         1         1         1        1
+dec.0.weight   n8 x f4  1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
+dec.0.bias     n8       1           1         1         n^-1      1         1        1
+dec.2.weight   n8 x n8  1           n^(-1/2)  1         1         1         1        1
+dec.2.bias     n8       1           1         1         n^-1      1         1        1
+dec.4.weight   f8 x n8  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+dec.4.bias     f8       1           1         1         1         1         1        1
+lint MUON: kinds ['gauge']
+  [gauge] [gauge] dec.0.bias, dec.0.weight, dec.2.bias, dec.2.weight, dec.4.weight: the loss is invariant to 2 independent rescalings: (1) dec.2.bias by c, dec.2.weight by c, dec.4.weight by c^-1; (2) dec.0.bias by c, dec.0.weight by c, dec.2.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' 
+  [gauge] [gauge] enc.0.bias, enc.0.weight, enc.2.bias, enc.2.weight, logvar.weight, mu.weight: the loss is invariant to 2 independent rescalings: (1) enc.0.bias by c, enc.0.weight by c, enc.2.weight by c^-1; (2) enc.2.bias by c, enc.2.weight by c, logvar.weight by c^-1, mu.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: w

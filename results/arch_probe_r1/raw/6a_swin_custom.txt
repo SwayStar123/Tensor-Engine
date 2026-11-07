@@ -1,0 +1,2 @@
+=== 6a_swin_custom layouts {'x': 'BCHW'} gradient_scale training
+TRACE FAIL FrontendError: add_1: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)

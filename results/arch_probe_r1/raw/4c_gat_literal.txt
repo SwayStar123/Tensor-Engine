@@ -1,0 +1,2 @@
+=== 4c_gat_literal layouts {'x': 'TF'} gradient_scale training
+TRACE FAIL FrontendError: truediv: index_add_ accumulates into a tensor the tracer stored as a constant (made in forward from literals only, e.g. torch.zeros(6), or a global tensor): one object every call of the traced graph shares and the write changes; size the zeros from the input (h.new_zeros(h.shape[0]), torch.zeros_like(h)) so each call makes them afresh

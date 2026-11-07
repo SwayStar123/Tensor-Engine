@@ -1,0 +1,2 @@
+=== 6b_swin_timm8 layouts {'x': 'BCHW'} gradient_scale training
+TRACE FAIL FrontendError: view_8: a position axis of traced extent 1 that its runtime extent can grow (e.g. one window at the traced size) is merged away; trace at an input size where it exceeds 1

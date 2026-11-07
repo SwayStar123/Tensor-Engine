@@ -1,0 +1,204 @@
+=== 5a_convnext_custom layouts {'x': 'BCHW'} gradient_scale training
+trace ok, 15 params; axes ['width'] bases {'width': 8}
+derive ADAM: 15/15 complete=True issues=[]
+stated: ['LayerNorm uncorrelated coordinates', 'attained step magnitude', 'backward alignment', 'bounded radial share', 'canonical built part', 'conditionally Gaussian update coherence', 'declared P_eff', 'non-lazy tensors', 'nondegenerate reads', 'norm eps dominance', 'position-reduction initialization independence and trained-change coherence', 'previous-solve fixed point', 'product change moments', 'random backward independence', 'readout coherence, generic constants', 'tested-use noncancellation', 'traced power laws along width', 'unit crossover constant', 'vanishing Z-dot']
+stated exp/data: []
+param              shape              multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------------  -----------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight        n8 x f3 x f4       1           1         1     n^-1  1   1        1
+stem.bias          n8                 1           1         1     n^-1  1   1        1
+stem_norm.weight   n8                 1           1         1     n^-1  1   1        1
+stem_norm.bias     n8                 1           0         1     n^-1  1   1        1
+block.dw.weight    n8 x f1 x f1 x f9  1           1         1     n^-1  1   1        1
+block.dw.bias      n8                 1           1         1     n^-1  1   1        1
+block.norm.weight  n8                 1           1         1     n^-1  1   1        1
+block.norm.bias    n8                 1           0         1     n^-1  1   1        1
+block.fc1.weight   n32 x n8           1           n^(-1/2)  n^-1  n^-1  n   1        1
+block.fc1.bias     n32                1           1         1     n^-1  1   1        1
+block.fc2.weight   n8 x n32           1           n^(-1/2)  n^-1  n^-1  n   1        1
+block.fc2.bias     n8                 1           1         1     n^-1  1   1        1
+block.gamma        n8                 1           1         1     n^-1  1   1        1
+head.weight        f4 x n8            1           n^-1      n^-1  1     n   1        1
+head.bias          f4                 1           1         1     1     1   1        1
+lint ADAM: kinds ['gauge']
+  [gauge] [gauge] block.dw.bias, block.dw.weight, block.fc2.bias, block.fc2.weight, block.gamma, head.weight, stem_norm.bias, stem_norm.weight: the loss is invariant to 3 independent rescalings: (1) block.dw.bias by c, block.dw.weight by c; (2) block.fc2.bias by c, block.fc2.weight by c, block.gamma by c^-1; (3) block.dw.weight by c^-1, block.gamma by c, head.weight by c^-1, stem_norm.bias by c, stem_norm.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr)
+  [gauge] [gauge] block.fc1.weight, block.norm.bias, block.norm.weight: the loss is invariant to rescaling block.fc1.weight by c^-1, block.norm.bias by c, block.norm.weight by c; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; block.norm.bias starts at zero: no init scale to measure it against; fix: weight decay on each (the rules' weight_deca
+  [gauge] [gauge] stem.bias, stem.weight: the loss is invariant to rescaling stem.bias by c, stem.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+derive MUON: 15/15 complete=True issues=[]
+stated: ['LayerNorm uncorrelated coordinates', 'attained step magnitude', 'backward alignment', 'bounded radial share', 'canonical built part', 'conditionally Gaussian update coherence', 'damped normalisation floor', 'non-lazy tensors', 'nondegenerate reads', 'norm eps dominance', 'orthogonal input-covariance capture', 'orthogonal saturated Newton-Schulz branch', 'orthogonal_flat_spectrum', 'position-reduction initialization independence and trained-change coherence', 'post-filter normalisation memory class', 'previous-solve fixed point', 'product change moments', 'random backward independence', 'readout coherence, generic constants', 'row-space share', 'traced power laws along width', 'unit crossover constant', 'vanishing Z-dot']
+stated exp/data: []
+param              shape              multiplier  init std  lr        eps       wd        1-beta1  1-beta2
+-----------------  -----------------  ----------  --------  --------  --------  --------  -------  -------
+stem.weight        n8 x f3 x f4       1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
+stem.bias          n8                 1           1         1         n^-1      1         1        1
+stem_norm.weight   n8                 1           1         1         n^-1      1         1        1
+stem_norm.bias     n8                 1           0         1         n^-1      1         1        1
+block.dw.weight    n8 x f1 x f1 x f9  1           1         1         n^-1      1         1        1
+block.dw.bias      n8                 1           1         1         n^-1      1         1        1
+block.norm.weight  n8                 1           1         1         n^-1      1         1        1
+block.norm.bias    n8                 1           0         1         n^-1      1         1        1
+block.fc1.weight   n32 x n8           1           n^(-1/2)  1         1         1         1        1
+block.fc1.bias     n32                1           1         1         n^-1      1         1        1
+block.fc2.weight   n8 x n32           1           n^(-1/2)  1         1         1         1        1
+block.fc2.bias     n8                 1           1         1         n^-1      1         1        1
+block.gamma        n8                 1           1         1         n^-1      1         1        1
+head.weight        f4 x n8            1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+head.bias          f4                 1           1         1         1         1         1        1
+lint MUON: kinds ['gauge']
+  [gauge] [gauge] block.dw.bias, block.dw.weight, block.fc2.bias, block.fc2.weight, block.gamma, head.weight, stem_norm.bias, stem_norm.weight: the loss is invariant to 3 independent rescalings: (1) block.dw.bias by c, block.dw.weight by c; (2) block.fc2.bias by c, block.fc2.weight by c, block.gamma by c^-1; (3) block.dw.weight by c^-1, block.gamma by c, head.weight by c^-1, stem_norm.bias by c, stem_norm.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr)
+  [gauge] [gauge] block.fc1.weight, block.norm.bias, block.norm.weight: the loss is invariant to rescaling block.fc1.weight by c^-1, block.norm.bias by c, block.norm.weight by c; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; block.norm.bias starts at zero: no init scale to measure it against; fix: weight decay on each (the rules' weight_deca
+  [gauge] [gauge] stem.bias, stem.weight: the loss is invariant to rescaling stem.bias by c, stem.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+conformance[training] width: 65 checks, seeds 12, failing 0, underpowered 19, unobservable 18, secs 1
+  UNDER grad    block_dw_merge_groups engine -1.00 measured -0.82 se 0.085: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  UNDER grad    block.dw.weight  engine -1.00 measured -0.82 se 0.085: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  UNDER grad    block.dw.bias    engine -1.00 measured -0.82 se 0.085: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  UNDER grad    permute_2        engine -1.00 measured -0.82 se 0.085: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  UNDER grad    block.norm.bias  engine -1.00 measured -0.82 se 0.094: underpowered, k se 0.43 > allowance 0.25: needs ~26 seeds
+  UNDER grad    block.fc1.bias   engine -1.00 measured -0.89 se 0.069: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER grad    gelu             engine -1.00 measured -0.91 se 0.063: underpowered, k se 0.29 > allowance 0.25: needs ~15 seeds
+  UNDER forward head.bias        engine +0.00 measured -0.16 se 0.085: underpowered, k se 0.39 > allowance 0.25: needs ~22 seeds
+  UNDER param   stem.weight      engine -1.00 measured -1.00 se 0.086: underpowered, k se 0.40 > allowance 0.25: needs ~23 seeds
+  UNDER param   stem_norm.weight engine -1.00 measured -0.83 se 0.074: underpowered, k se 0.34 > allowance 0.25: needs ~18 seeds
+  UNDER param   block.gamma      engine -1.00 measured -1.04 se 0.105: underpowered, k se 0.48 > allowance 0.25: needs ~30 seeds
+  UNDER param   block.dw.weight  engine -1.00 measured -0.69 se 0.111: underpowered, k se 0.51 > allowance 0.25: needs ~33 seeds
+  UNDER param   block.dw.bias    engine -1.00 measured -0.68 se 0.109: underpowered, k se 0.50 > allowance 0.25: needs ~32 seeds
+  UNDER param   block.norm.weight engine -1.00 measured -0.93 se 0.144: underpowered, k se 0.66 > allowance 0.25: needs ~51 seeds
+  UNDER param   block.norm.bias  engine -1.00 measured -0.76 se 0.115: underpowered, k se 0.53 > allowance 0.25: needs ~35 seeds
+  UNDER param   block.fc1.weight engine -1.00 measured -0.93 se 0.089: underpowered, k se 0.41 > allowance 0.25: needs ~24 seeds
+  UNDER param   block.fc1.bias   engine -1.00 measured -0.88 se 0.070: underpowered, k se 0.32 > allowance 0.25: needs ~17 seeds
+  UNDER param   block.fc2.weight engine -1.00 measured -0.94 se 0.079: underpowered, k se 0.36 > allowance 0.25: needs ~20 seeds
+  UNDER param   head.weight      engine +0.00 measured +0.08 se 0.060: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  forward  block_dw_merge_groups        engine +0.00 meas -0.042 se 0.033
+  grad     block_dw_merge_groups        engine -1.00 meas -0.818 se 0.085
+  forward  x                            engine +0.00 meas -0.021 se 0.013
+  forward  stem.bias                    engine +0.00 meas -0.024 se 0.021
+  grad     stem.bias                    engine -1.00 meas -0.934 se 0.046
+  forward  permute                      engine +0.00 meas -0.024 se 0.021
+  grad     permute                      engine -1.00 meas -0.934 se 0.046
+  grad     stem_norm.bias               engine -1.00 meas -0.937 se 0.052
+  forward  permute_1                    engine +0.00 meas +0.000 se 0.000
+  grad     permute_1                    engine -1.00 meas -0.937 se 0.052
+  forward  block.dw.weight              engine +0.00 meas -0.042 se 0.033
+  grad     block.dw.weight              engine -1.00 meas -0.818 se 0.085
+  forward  block.dw.bias                engine +0.00 meas -0.042 se 0.033
+  grad     block.dw.bias                engine -1.00 meas -0.818 se 0.085
+  forward  permute_2                    engine +0.00 meas -0.042 se 0.033
+  grad     permute_2                    engine -1.00 meas -0.818 se 0.085
+  grad     block.norm.bias              engine -1.00 meas -0.820 se 0.094
+  forward  block.fc1.bias               engine +0.00 meas +0.014 se 0.018
+  grad     block.fc1.bias               engine -1.00 meas -0.885 se 0.069
+  forward  gelu                         engine +0.00 meas +0.023 se 0.019
+  grad     gelu                         engine -1.00 meas -0.910 se 0.063
+  forward  block.fc2.bias               engine +0.00 meas +0.013 se 0.036
+  grad     block.fc2.bias               engine -1.00 meas -0.937 se 0.052
+  forward  mul                          engine +0.00 meas +0.013 se 0.036
+  grad     mul                          engine -1.00 meas -0.937 se 0.052
+  forward  permute_3                    engine +0.00 meas +0.013 se 0.036
+  grad     permute_3                    engine -1.00 meas -0.937 se 0.052
+  forward  add                          engine +0.00 meas +0.000 se 0.000
+  grad     add                          engine -1.00 meas -0.937 se 0.052
+  forward  mean                         engine +0.00 meas +0.070 se 0.049
+  grad     mean                         engine -1.00 meas -0.937 se 0.052
+  forward  head.bias                    engine +0.00 meas -0.163 se 0.085
+  grad     head.bias                    engine +0.00 meas +0.000 se 0.000
+  param    stem.weight                  engine -1.00 meas -0.998 se 0.086
+  param    stem.bias                    engine -1.00 meas -0.877 se 0.043
+  param    stem_norm.weight             engine -1.00 meas -0.833 se 0.074
+  param    stem_norm.bias               engine -1.00 meas -0.937 se 0.052
+  param    block.gamma                  engine -1.00 meas -1.041 se 0.105
+  param    block.dw.weight              engine -1.00 meas -0.686 se 0.111
+  param    block.dw.bias                engine -1.00 meas -0.682 se 0.109
+  param    block.norm.weight            engine -1.00 meas -0.929 se 0.144
+  param    block.norm.bias              engine -1.00 meas -0.756 se 0.115
+  param    block.fc1.weight             engine -1.00 meas -0.929 se 0.089
+  param    block.fc1.bias               engine -1.00 meas -0.884 se 0.070
+  param    block.fc2.weight             engine -1.00 meas -0.937 se 0.079
+  param    block.fc2.bias               engine -1.00 meas -0.937 se 0.052
+  param    head.weight                  engine +0.00 meas +0.084 se 0.060
+  param    head.bias                    engine +0.00 meas +0.000 se 0.000
+  delta    block_dw_merge_groups        engine +0.00 meas -0.045 se 0.043
+  delta    stem.bias                    engine +0.00 meas +0.020 se 0.025
+  delta    permute                      engine +0.00 meas +0.020 se 0.025
+  delta    stem_norm.bias               engine +0.00 meas -0.033 se 0.021
+  delta    permute_1                    engine +0.00 meas -0.033 se 0.021
+  delta    block.dw.weight              engine +0.00 meas -0.045 se 0.043
+  delta    block.dw.bias                engine +0.00 meas -0.045 se 0.043
+  delta    permute_2                    engine +0.00 meas -0.045 se 0.043
+  delta    block.norm.bias              engine +0.00 meas -0.044 se 0.044
+  delta    block.fc1.bias               engine +0.00 meas -0.017 se 0.045
+  delta    gelu                         engine +0.00 meas +0.011 se 0.040
+  delta    block.fc2.bias               engine +0.00 meas -0.022 se 0.036
+  delta    mul                          engine +0.00 meas +0.013 se 0.037
+  delta    permute_3                    engine +0.00 meas +0.013 se 0.037
+  delta    add                          engine +0.00 meas -0.033 se 0.021
+  delta    mean                         engine +0.00 meas +0.008 se 0.029
+  delta    head.bias                    engine +0.00 meas -0.005 se 0.037
+unobservable: [('delta', 'block.fc1.weight'), ('delta', 'block.fc2.weight'), ('delta', 'block.norm.weight'), ('delta', 'head.weight'), ('delta', 'stem.weight'), ('delta', 'stem_norm.weight'), ('forward', 'block.fc1.weight'), ('forward', 'block.fc2.weight'), ('forward', 'block.norm.weight'), ('forward', 'head.weight'), ('forward', 'stem.weight'), ('forward', 'stem_norm.weight'), ('grad', 'block.fc1.weight'), ('grad', 'block.fc2.weight'), ('grad', 'block.norm.weight'), ('grad', 'head.weight'), ('grad', 'stem.weight'), ('grad', 'stem_norm.weight')]
+underpowered (max need 51); rerun with seeds 64
+conformance[training] width: 65 checks, seeds 64, failing 0, underpowered 0, unobservable 18, secs 5
+  forward  block_dw_merge_groups        engine +0.00 meas -0.021 se 0.012
+  grad     block_dw_merge_groups        engine -1.00 meas -0.905 se 0.037
+  forward  x                            engine +0.00 meas +0.001 se 0.004
+  forward  stem.bias                    engine +0.00 meas -0.003 se 0.008
+  grad     stem.bias                    engine -1.00 meas -0.993 se 0.028
+  forward  permute                      engine +0.00 meas -0.003 se 0.008
+  grad     permute                      engine -1.00 meas -0.993 se 0.028
+  grad     stem_norm.bias               engine -1.00 meas -0.948 se 0.025
+  forward  permute_1                    engine +0.00 meas +0.000 se 0.000
+  grad     permute_1                    engine -1.00 meas -0.948 se 0.025
+  forward  block.dw.weight              engine +0.00 meas -0.021 se 0.012
+  grad     block.dw.weight              engine -1.00 meas -0.905 se 0.037
+  forward  block.dw.bias                engine +0.00 meas -0.021 se 0.012
+  grad     block.dw.bias                engine -1.00 meas -0.905 se 0.037
+  forward  permute_2                    engine +0.00 meas -0.021 se 0.012
+  grad     permute_2                    engine -1.00 meas -0.905 se 0.037
+  grad     block.norm.bias              engine -1.00 meas -0.876 se 0.037
+  forward  block.fc1.bias               engine +0.00 meas +0.006 se 0.006
+  grad     block.fc1.bias               engine -1.00 meas -0.927 se 0.030
+  forward  gelu                         engine +0.00 meas +0.006 se 0.010
+  grad     gelu                         engine -1.00 meas -0.935 se 0.028
+  forward  block.fc2.bias               engine +0.00 meas +0.018 se 0.016
+  grad     block.fc2.bias               engine -1.00 meas -0.948 se 0.025
+  forward  mul                          engine +0.00 meas +0.018 se 0.016
+  grad     mul                          engine -1.00 meas -0.948 se 0.025
+  forward  permute_3                    engine +0.00 meas +0.018 se 0.016
+  grad     permute_3                    engine -1.00 meas -0.948 se 0.025
+  forward  add                          engine +0.00 meas +0.000 se 0.000
+  grad     add                          engine -1.00 meas -0.948 se 0.025
+  forward  mean                         engine +0.00 meas +0.042 se 0.025
+  grad     mean                         engine -1.00 meas -0.948 se 0.025
+  forward  head.bias                    engine +0.00 meas -0.225 se 0.043
+  grad     head.bias                    engine +0.00 meas +0.000 se 0.000
+  param    stem.weight                  engine -1.00 meas -1.013 se 0.038
+  param    stem.bias                    engine -1.00 meas -0.928 se 0.027
+  param    stem_norm.weight             engine -1.00 meas -0.893 se 0.045
+  param    stem_norm.bias               engine -1.00 meas -0.948 se 0.025
+  param    block.gamma                  engine -1.00 meas -0.885 se 0.053
+  param    block.dw.weight              engine -1.00 meas -0.815 se 0.043
+  param    block.dw.bias                engine -1.00 meas -0.799 se 0.042
+  param    block.norm.weight            engine -1.00 meas -0.950 se 0.058
+  param    block.norm.bias              engine -1.00 meas -0.838 se 0.043
+  param    block.fc1.weight             engine -1.00 meas -0.951 se 0.036
+  param    block.fc1.bias               engine -1.00 meas -0.926 se 0.031
+  param    block.fc2.weight             engine -1.00 meas -0.952 se 0.033
+  param    block.fc2.bias               engine -1.00 meas -0.948 se 0.025
+  param    head.weight                  engine +0.00 meas +0.067 se 0.030
+  param    head.bias                    engine +0.00 meas +0.000 se 0.000
+  delta    block_dw_merge_groups        engine +0.00 meas -0.060 se 0.019
+  delta    stem.bias                    engine +0.00 meas +0.019 se 0.010
+  delta    permute                      engine +0.00 meas +0.019 se 0.010
+  delta    stem_norm.bias               engine +0.00 meas -0.064 se 0.012
+  delta    permute_1                    engine +0.00 meas -0.064 se 0.012
+  delta    block.dw.weight              engine +0.00 meas -0.060 se 0.019
+  delta    block.dw.bias                engine +0.00 meas -0.060 se 0.019
+  delta    permute_2                    engine +0.00 meas -0.060 se 0.019
+  delta    block.norm.bias              engine +0.00 meas -0.079 se 0.019
+  delta    block.fc1.bias               engine +0.00 meas -0.063 se 0.019
+  delta    gelu                         engine +0.00 meas -0.052 se 0.019
+  delta    block.fc2.bias               engine +0.00 meas -0.050 se 0.021
+  delta    mul                          engine +0.00 meas +0.021 se 0.017
+  delta    permute_3                    engine +0.00 meas +0.021 se 0.017
+  delta    add                          engine +0.00 meas -0.063 se 0.012
+  delta    mean                         engine +0.00 meas -0.027 se 0.015
+  delta    head.bias                    engine +0.00 meas -0.042 se 0.019
+unobservable: [('delta', 'block.fc1.weight'), ('delta', 'block.fc2.weight'), ('delta', 'block.norm.weight'), ('delta', 'head.weight'), ('delta', 'stem.weight'), ('delta', 'stem_norm.weight'), ('forward', 'block.fc1.weight'), ('forward', 'block.fc2.weight'), ('forward', 'block.norm.weight'), ('forward', 'head.weight'), ('forward', 'stem.weight'), ('forward', 'stem_norm.weight'), ('grad', 'block.fc1.weight'), ('grad', 'block.fc2.weight'), ('grad', 'block.norm.weight'), ('grad', 'head.weight'), ('grad', 'stem.weight'), ('grad', 'stem_norm.weight')]

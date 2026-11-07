@@ -1,0 +1,2 @@
+=== 4a_BF layouts {'x': 'BF'} gradient_scale training
+TRACE FAIL FrontendError: getitem: a gather along the batch axis couples the examples, which a batch axis declares independent (e.g. a graph's nodes declared as the batch); declare the coupled axis as positions: layout 'TF' for one graph, 'BTF' for a batch of graphs sharing the index table

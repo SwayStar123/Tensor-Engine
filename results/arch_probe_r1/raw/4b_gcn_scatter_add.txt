@@ -1,0 +1,96 @@
+=== 4b_gcn_scatter_add layouts {'x': 'TF'} gradient_scale training
+trace ok, 4 params; axes ['width'] bases {'width': 8}
+derive ADAM: 4/4 complete=True issues=[]
+stated: ['attained step magnitude', 'backward alignment', 'canonical built part', 'conditionally Gaussian update coherence', 'declared P_eff', 'non-lazy tensors', 'position-reduction initialization independence and trained-change coherence', 'random backward independence', 'readout coherence, generic constants', 'tested-use noncancellation', 'traced power laws along width', 'unit crossover constant', 'vanishing Z-dot']
+stated exp/data: []
+param        shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------  -------  ----------  --------  ----  ----  --  -------  -------
+lin.weight   n8 x f5  1           1         1     n^-1  1   1        1
+lin2.weight  n8 x n8  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight  f2 x n8  1           n^-1      n^-1  1     n   1        1
+head.bias    f2       1           1         1     1     1   1        1
+lint ADAM: kinds ['gauge']
+  [gauge] [gauge] head.weight, lin.weight, lin2.weight: the loss is invariant to 2 independent rescalings: (1) head.weight by c^-1, lin2.weight by c; (2) lin.weight by c, lin2.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `
+derive MUON: 4/4 complete=True issues=[]
+stated: ['attained step magnitude', 'backward alignment', 'canonical built part', 'conditionally Gaussian update coherence', 'damped normalisation floor', 'non-lazy tensors', 'orthogonal input-covariance capture', 'orthogonal saturated Newton-Schulz branch', 'orthogonal_flat_spectrum', 'position-reduction initialization independence and trained-change coherence', 'post-filter normalisation memory class', 'random backward independence', 'readout coherence, generic constants', 'row-space share', 'traced power laws along width', 'unit crossover constant', 'vanishing Z-dot']
+stated exp/data: []
+param        shape    multiplier  init std  lr        eps       wd        1-beta1  1-beta2
+-----------  -------  ----------  --------  --------  --------  --------  -------  -------
+lin.weight   n8 x f5  1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
+lin2.weight  n8 x n8  1           n^(-1/2)  1         1         1         1        1
+head.weight  f2 x n8  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+head.bias    f2       1           1         1         1         1         1        1
+lint MUON: kinds ['gauge']
+  [gauge] [gauge] head.weight, lin.weight, lin2.weight: the loss is invariant to 2 independent rescalings: (1) head.weight by c^-1, lin2.weight by c; (2) lin.weight by c, lin2.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `
+conformance[training] width: 26 checks, seeds 12, failing 0, underpowered 14, unobservable 3, secs 1
+  UNDER grad    lin.weight       engine -1.00 measured -0.98 se 0.112: underpowered, k se 0.45 > allowance 0.25: needs ~29 seeds
+  UNDER grad    getitem_1        engine -1.00 measured -0.98 se 0.113: underpowered, k se 0.46 > allowance 0.25: needs ~29 seeds
+  UNDER grad    scatter_add      engine -1.00 measured -0.98 se 0.113: underpowered, k se 0.46 > allowance 0.25: needs ~29 seeds
+  UNDER grad    truediv          engine -1.00 measured -0.99 se 0.115: underpowered, k se 0.47 > allowance 0.25: needs ~30 seeds
+  UNDER forward relu             engine +0.00 measured +0.16 se 0.079: underpowered, k se 0.32 > allowance 0.25: needs ~17 seeds
+  UNDER grad    relu             engine -1.00 measured -1.00 se 0.117: underpowered, k se 0.47 > allowance 0.25: needs ~31 seeds
+  UNDER forward lin2.weight      engine +0.00 measured +0.20 se 0.109: underpowered, k se 0.44 > allowance 0.25: needs ~28 seeds
+  UNDER forward head.bias        engine +0.00 measured -0.34 se 0.110: underpowered, k se 0.45 > allowance 0.25: needs ~28 seeds
+  UNDER param   lin.weight       engine -1.00 measured -0.96 se 0.141: underpowered, k se 0.57 > allowance 0.25: needs ~43 seeds
+  UNDER param   lin2.weight      engine -1.00 measured -0.90 se 0.091: underpowered, k se 0.37 > allowance 0.25: needs ~21 seeds
+  UNDER param   head.weight      engine +0.00 measured +0.26 se 0.120: underpowered, k se 0.49 > allowance 0.25: needs ~32 seeds
+  UNDER delta   relu             engine +0.00 measured +0.09 se 0.063: underpowered, k se 0.25 > allowance 0.25: needs ~13 seeds
+  UNDER delta   lin2.weight      engine +0.00 measured +0.12 se 0.068: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER delta   head.bias        engine +0.00 measured +0.05 se 0.067: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  forward  x                            engine +0.00 meas +0.047 se 0.028
+  forward  lin.weight                   engine +0.00 meas +0.089 se 0.039
+  grad     lin.weight                   engine -1.00 meas -0.977 se 0.112
+  forward  getitem_1                    engine +0.00 meas +0.065 se 0.039
+  grad     getitem_1                    engine -1.00 meas -0.984 se 0.113
+  forward  scatter_add                  engine +0.00 meas +0.060 se 0.052
+  grad     scatter_add                  engine -1.00 meas -0.978 se 0.113
+  forward  truediv                      engine +0.00 meas +0.119 se 0.055
+  grad     truediv                      engine -1.00 meas -0.988 se 0.115
+  forward  relu                         engine +0.00 meas +0.159 se 0.079
+  grad     relu                         engine -1.00 meas -1.002 se 0.117
+  forward  lin2.weight                  engine +0.00 meas +0.202 se 0.109
+  grad     lin2.weight                  engine -1.00 meas -1.057 se 0.060
+  forward  head.bias                    engine +0.00 meas -0.341 se 0.110
+  grad     head.bias                    engine +0.00 meas +0.000 se 0.000
+  param    lin.weight                   engine -1.00 meas -0.960 se 0.141
+  param    lin2.weight                  engine -1.00 meas -0.902 se 0.091
+  param    head.weight                  engine +0.00 meas +0.256 se 0.120
+  param    head.bias                    engine +0.00 meas +0.000 se 0.000
+  delta    lin.weight                   engine +0.00 meas +0.088 se 0.036
+  delta    getitem_1                    engine +0.00 meas +0.058 se 0.042
+  delta    scatter_add                  engine +0.00 meas +0.022 se 0.061
+  delta    truediv                      engine +0.00 meas +0.086 se 0.060
+  delta    relu                         engine +0.00 meas +0.090 se 0.063
+  delta    lin2.weight                  engine +0.00 meas +0.116 se 0.068
+  delta    head.bias                    engine +0.00 meas +0.055 se 0.067
+unobservable: [('delta', 'head.weight'), ('forward', 'head.weight'), ('grad', 'head.weight')]
+underpowered (max need 43); rerun with seeds 54
+conformance[training] width: 26 checks, seeds 54, failing 1, underpowered 0, unobservable 3, secs 3
+  FAIL forward head.bias        engine +0.00 measured -0.48 se 0.056
+  forward  x                            engine +0.00 meas +0.018 se 0.019
+  forward  lin.weight                   engine +0.00 meas +0.062 se 0.023
+  grad     lin.weight                   engine -1.00 meas -0.932 se 0.049
+  forward  getitem_1                    engine +0.00 meas +0.059 se 0.024
+  grad     getitem_1                    engine -1.00 meas -0.937 se 0.047
+  forward  scatter_add                  engine +0.00 meas +0.037 se 0.027
+  grad     scatter_add                  engine -1.00 meas -0.932 se 0.048
+  forward  truediv                      engine +0.00 meas +0.050 se 0.027
+  grad     truediv                      engine -1.00 meas -0.940 se 0.047
+  forward  relu                         engine +0.00 meas +0.096 se 0.036
+  grad     relu                         engine -1.00 meas -0.973 se 0.045
+  forward  lin2.weight                  engine +0.00 meas +0.113 se 0.041
+  grad     lin2.weight                  engine -1.00 meas -0.956 se 0.033
+  forward  head.bias                    engine +0.00 meas -0.475 se 0.056
+  grad     head.bias                    engine +0.00 meas +0.000 se 0.000
+  param    lin.weight                   engine -1.00 meas -0.933 se 0.060
+  param    lin2.weight                  engine -1.00 meas -0.858 se 0.048
+  param    head.weight                  engine +0.00 meas +0.131 se 0.049
+  param    head.bias                    engine +0.00 meas +0.000 se 0.000
+  delta    lin.weight                   engine +0.00 meas +0.031 se 0.025
+  delta    getitem_1                    engine +0.00 meas +0.027 se 0.027
+  delta    scatter_add                  engine +0.00 meas +0.014 se 0.030
+  delta    truediv                      engine +0.00 meas +0.022 se 0.028
+  delta    relu                         engine +0.00 meas +0.033 se 0.026
+  delta    lin2.weight                  engine +0.00 meas +0.031 se 0.028
+  delta    head.bias                    engine +0.00 meas +0.025 se 0.027
+unobservable: [('delta', 'head.weight'), ('forward', 'head.weight'), ('grad', 'head.weight')]

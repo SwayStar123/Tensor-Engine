@@ -1,0 +1,195 @@
+=== 4c_gat layouts {'x': 'TF'} gradient_scale training
+trace ok, 5 params; axes ['width'] bases {'width': 8}
+derive ADAM: 5/5 complete=True issues=[]
+stated: ['attained step magnitude', 'backward alignment', 'canonical built part', 'common part of copy sums', 'conditionally Gaussian update coherence', 'copy deviation', 'correlated operands do not cancel', 'declared P_eff', 'feature-reduction trained-change coherence', 'independent data coordinates', 'non-lazy tensors', 'nondegenerate reads', 'position-reduction initialization independence and trained-change coherence', 'product change moments', 'random backward independence', 'readout coherence, generic constants', 'tested-use noncancellation', 'traced power laws along width', 'unit crossover constant', 'vanishing Z-dot']
+stated exp/data: ['independent data coordinates']
+  PREMISE independent data coordinates :: Stated(name='independent data coordinates', statement='operands an op reads as independent that read distinct graph inputs, or one graph input at distinct coordinates (e.g. the halves of a rotation), are taken as independent, and entries of a graph input a sum reads as uncorrelated (no shared mean) as such: a property of the data law, not derived', consequence=(), special_cases=())
+param        shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------  -------  ----------  --------  ----  ----  --  -------  -------
+lin.weight   n8 x f5  1           1         1     n^-1  1   1        1
+att          n8       1           n^-1      n^-1  1     n   1        1
+lin2.weight  n8 x n8  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight  f2 x n8  1           n^-1      n^-1  1     n   1        1
+head.bias    f2       1           1         1     1     1   1        1
+lint ADAM: kinds ['gauge']
+  [gauge] [gauge] att: fixed multipliers 'sum_1' = 1 (derived n^-1), 'sum_2' = 1 (derived n^-1) carried by att by n^-1, rules included; scaling: an exact rescaling: the derived multipliers' dynamics; fix: none needed; or derive the multipliers (`free=` on a tied use; else pass the derived multiplier as the op's own scale)
+  [gauge] [gauge] att, head.weight, lin.weight, lin2.weight: the loss is invariant to 2 independent rescalings: (1) head.weight by c^-1, lin2.weight by c; (2) att by c^-1, lin.weight by c, lin2.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifo
+derive MUON: 5/5 complete=True issues=[]
+stated: ['attained step magnitude', 'backward alignment', 'canonical built part', 'common part of copy sums', 'conditionally Gaussian update coherence', 'copy deviation', 'correlated operands do not cancel', 'damped normalisation floor', 'feature-reduction trained-change coherence', 'independent data coordinates', 'non-lazy tensors', 'nondegenerate reads', 'orthogonal input-covariance capture', 'orthogonal saturated Newton-Schulz branch', 'orthogonal_flat_spectrum', 'position-reduction initialization independence and trained-change coherence', 'post-filter normalisation memory class', 'product change moments', 'random backward independence', 'readout coherence, generic constants', 'row-space share', 'traced power laws along width', 'unit crossover constant', 'vanishing Z-dot']
+stated exp/data: ['independent data coordinates']
+  PREMISE independent data coordinates :: Stated(name='independent data coordinates', statement='operands an op reads as independent that read distinct graph inputs, or one graph input at distinct coordinates (e.g. the halves of a rotation), are taken as independent, and entries of a graph input a sum reads as uncorrelated (no shared mean) as such: a property of the data law, not derived', consequence=(), special_cases=())
+param        shape    multiplier  init std  lr        eps       wd        1-beta1  1-beta2
+-----------  -------  ----------  --------  --------  --------  --------  -------  -------
+lin.weight   n8 x f5  1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
+att          n8       1           n^-1      n^-1      1         n         1        1
+lin2.weight  n8 x n8  1           n^(-1/2)  1         1         1         1        1
+head.weight  f2 x n8  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+head.bias    f2       1           1         1         1         1         1        1
+lint MUON: kinds ['gauge']
+  [gauge] [gauge] att: fixed multipliers 'sum_1' = 1 (derived n^-1), 'sum_2' = 1 (derived n^-1) carried by att by n^-1, rules included; scaling: an exact rescaling: the derived multipliers' dynamics; fix: none needed; or derive the multipliers (`free=` on a tied use; else pass the derived multiplier as the op's own scale)
+  [gauge] [gauge] att, head.weight, lin.weight, lin2.weight: the loss is invariant to 2 independent rescalings: (1) head.weight by c^-1, lin2.weight by c; (2) att by c^-1, lin.weight by c, lin2.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifo
+conformance[training] width: 59 checks, seeds 12, failing 0, underpowered 39, unobservable 4, secs 1
+  UNDER grad    mul_2_copies_source engine +0.00 measured -0.28 se 0.097: underpowered, k se 0.44 > allowance 0.25: needs ~26 seeds
+  UNDER grad    lin.weight       engine -1.00 measured -0.93 se 0.061: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    getitem          engine -1.00 measured -0.75 se 0.133: underpowered, k se 0.60 > allowance 0.25: needs ~44 seeds
+  UNDER forward mul              engine -1.00 measured -0.83 se 0.069: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER grad    mul              engine +0.00 measured +0.29 se 0.111: underpowered, k se 0.50 > allowance 0.25: needs ~33 seeds
+  UNDER forward sum_1            engine -0.50 measured -0.29 se 0.150: underpowered, k se 0.68 > allowance 0.25: needs ~55 seeds
+  UNDER grad    sum_1            engine +0.00 measured +0.29 se 0.111: underpowered, k se 0.50 > allowance 0.25: needs ~33 seeds
+  UNDER grad    getitem_2        engine -1.00 measured -0.56 se 0.114: underpowered, k se 0.52 > allowance 0.25: needs ~34 seeds
+  UNDER forward mul_1            engine -1.00 measured -0.68 se 0.120: underpowered, k se 0.54 > allowance 0.25: needs ~37 seeds
+  UNDER grad    mul_1            engine +0.00 measured +0.29 se 0.111: underpowered, k se 0.50 > allowance 0.25: needs ~33 seeds
+  UNDER forward sum_2            engine -0.50 measured -0.09 se 0.197: underpowered, k se 0.90 > allowance 0.25: needs ~90 seeds
+  UNDER grad    sum_2            engine +0.00 measured +0.29 se 0.111: underpowered, k se 0.50 > allowance 0.25: needs ~33 seeds
+  UNDER forward add              engine -0.50 measured -0.19 se 0.116: underpowered, k se 0.53 > allowance 0.25: needs ~35 seeds
+  UNDER grad    add              engine +0.00 measured +0.29 se 0.111: underpowered, k se 0.50 > allowance 0.25: needs ~33 seeds
+  UNDER forward leaky_relu       engine -0.50 measured +0.00 se 0.165: underpowered, k se 0.75 > allowance 0.25: needs ~65 seeds
+  UNDER grad    leaky_relu       engine +0.00 measured +0.16 se 0.125: underpowered, k se 0.57 > allowance 0.25: needs ~40 seeds
+  UNDER grad    truediv          engine +0.00 measured -0.28 se 0.097: underpowered, k se 0.44 > allowance 0.25: needs ~26 seeds
+  UNDER grad    getitem_6        engine -1.00 measured -0.92 se 0.062: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    mul_2            engine -1.00 measured -0.91 se 0.062: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    index_add__1     engine -1.00 measured -0.92 se 0.061: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    relu             engine -1.00 measured -0.94 se 0.055: underpowered, k se 0.25 > allowance 0.25: needs ~13 seeds
+  UNDER forward lin2.weight      engine +0.00 measured +0.11 se 0.068: underpowered, k se 0.31 > allowance 0.25: needs ~16 seeds
+  UNDER grad    lin2.weight      engine -1.00 measured -0.96 se 0.066: underpowered, k se 0.30 > allowance 0.25: needs ~15 seeds
+  UNDER forward head.bias        engine +0.00 measured -0.28 se 0.121: underpowered, k se 0.55 > allowance 0.25: needs ~38 seeds
+  UNDER param   att              engine +0.00 measured +0.48 se 0.127: underpowered, k se 0.58 > allowance 0.25: needs ~41 seeds
+  UNDER param   lin.weight       engine -1.00 measured -0.89 se 0.090: underpowered, k se 0.41 > allowance 0.25: needs ~24 seeds
+  UNDER param   lin2.weight      engine -1.00 measured -0.81 se 0.102: underpowered, k se 0.46 > allowance 0.25: needs ~29 seeds
+  UNDER param   head.weight      engine +0.00 measured +0.13 se 0.090: underpowered, k se 0.41 > allowance 0.25: needs ~23 seeds
+  UNDER delta   mul_2_copies_source engine +0.00 measured +0.31 se 0.136: underpowered, k se 0.62 > allowance 0.25: needs ~46 seeds
+  UNDER delta   mul_2_expand     engine +0.00 measured +0.31 se 0.136: underpowered, k se 0.62 > allowance 0.25: needs ~46 seeds
+  UNDER delta   mul              engine -1.00 measured -0.93 se 0.057: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER delta   sum_1            engine +0.00 measured +0.10 se 0.126: underpowered, k se 0.57 > allowance 0.25: needs ~40 seeds
+  UNDER delta   mul_1            engine -1.00 measured -0.84 se 0.081: underpowered, k se 0.37 > allowance 0.25: needs ~20 seeds
+  UNDER delta   sum_2            engine +0.00 measured -0.04 se 0.192: underpowered, k se 0.87 > allowance 0.25: needs ~85 seeds
+  UNDER delta   add              engine +0.00 measured +0.06 se 0.114: underpowered, k se 0.52 > allowance 0.25: needs ~34 seeds
+  UNDER delta   leaky_relu       engine +0.00 measured +0.14 se 0.139: underpowered, k se 0.63 > allowance 0.25: needs ~48 seeds
+  UNDER delta   truediv          engine +0.00 measured +0.31 se 0.136: underpowered, k se 0.62 > allowance 0.25: needs ~46 seeds
+  UNDER delta   index_add__1     engine +0.00 measured +0.05 se 0.058: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER delta   relu             engine +0.00 measured +0.07 se 0.059: underpowered, k se 0.27 > allowance 0.25: needs ~13 seeds
+  forward  mul_2_copies_source          engine +0.00 meas +0.002 se 0.002
+  grad     mul_2_copies_source          engine +0.00 meas -0.283 se 0.097
+  forward  mul_2_expand                 engine +0.00 meas +0.002 se 0.002
+  forward  x                            engine +0.00 meas +0.064 se 0.038
+  forward  lin.weight                   engine +0.00 meas +0.141 se 0.036
+  grad     lin.weight                   engine -1.00 meas -0.927 se 0.061
+  forward  getitem                      engine +0.00 meas +0.167 se 0.040
+  grad     getitem                      engine -1.00 meas -0.755 se 0.133
+  forward  mul                          engine -1.00 meas -0.828 se 0.069
+  grad     mul                          engine +0.00 meas +0.293 se 0.111
+  forward  sum_1                        engine -0.50 meas -0.290 se 0.150
+  grad     sum_1                        engine +0.00 meas +0.293 se 0.111
+  forward  getitem_2                    engine +0.00 meas +0.134 se 0.037
+  grad     getitem_2                    engine -1.00 meas -0.559 se 0.114
+  forward  mul_1                        engine -1.00 meas -0.675 se 0.120
+  grad     mul_1                        engine +0.00 meas +0.293 se 0.111
+  forward  sum_2                        engine -0.50 meas -0.088 se 0.197
+  grad     sum_2                        engine +0.00 meas +0.293 se 0.111
+  forward  add                          engine -0.50 meas -0.186 se 0.116
+  grad     add                          engine +0.00 meas +0.293 se 0.111
+  forward  leaky_relu                   engine -0.50 meas +0.003 se 0.165
+  grad     leaky_relu                   engine +0.00 meas +0.161 se 0.125
+  forward  truediv                      engine +0.00 meas +0.002 se 0.002
+  grad     truediv                      engine +0.00 meas -0.283 se 0.097
+  forward  getitem_6                    engine +0.00 meas +0.167 se 0.040
+  grad     getitem_6                    engine -1.00 meas -0.924 se 0.062
+  forward  mul_2                        engine +0.00 meas +0.156 se 0.037
+  grad     mul_2                        engine -1.00 meas -0.906 se 0.062
+  forward  index_add__1                 engine +0.00 meas +0.125 se 0.045
+  grad     index_add__1                 engine -1.00 meas -0.917 se 0.061
+  forward  relu                         engine +0.00 meas +0.128 se 0.053
+  grad     relu                         engine -1.00 meas -0.945 se 0.055
+  forward  lin2.weight                  engine +0.00 meas +0.114 se 0.068
+  grad     lin2.weight                  engine -1.00 meas -0.960 se 0.066
+  forward  head.bias                    engine +0.00 meas -0.279 se 0.121
+  grad     head.bias                    engine +0.00 meas +0.000 se 0.000
+  param    att                          engine +0.00 meas +0.484 se 0.127
+  param    lin.weight                   engine -1.00 meas -0.895 se 0.090
+  param    lin2.weight                  engine -1.00 meas -0.809 se 0.102
+  param    head.weight                  engine +0.00 meas +0.125 se 0.090
+  param    head.bias                    engine +0.00 meas +0.000 se 0.000
+  delta    mul_2_copies_source          engine +0.00 meas +0.313 se 0.136
+  delta    mul_2_expand                 engine +0.00 meas +0.313 se 0.136
+  delta    lin.weight                   engine +0.00 meas +0.013 se 0.046
+  delta    getitem                      engine +0.00 meas +0.017 se 0.045
+  delta    mul                          engine -1.00 meas -0.930 se 0.057
+  delta    sum_1                        engine +0.00 meas +0.103 se 0.126
+  delta    getitem_2                    engine +0.00 meas +0.021 se 0.048
+  delta    mul_1                        engine -1.00 meas -0.844 se 0.081
+  delta    sum_2                        engine +0.00 meas -0.043 se 0.192
+  delta    add                          engine +0.00 meas +0.063 se 0.114
+  delta    leaky_relu                   engine +0.00 meas +0.137 se 0.139
+  delta    truediv                      engine +0.00 meas +0.313 se 0.136
+  delta    getitem_6                    engine +0.00 meas +0.017 se 0.045
+  delta    mul_2                        engine +0.00 meas +0.073 se 0.055
+  delta    index_add__1                 engine +0.00 meas +0.051 se 0.058
+  delta    relu                         engine +0.00 meas +0.068 se 0.059
+  delta    lin2.weight                  engine +0.00 meas +0.074 se 0.052
+  delta    head.bias                    engine +0.00 meas +0.031 se 0.055
+unobservable: [('delta', 'head.weight'), ('forward', 'head.weight'), ('grad', 'head.weight'), ('grad', 'mul_2_expand')]
+underpowered (max need 90); rerun with seeds 113
+conformance[training] width: 59 checks, seeds 113, failing 0, underpowered 3, unobservable 4, secs 9
+  UNDER grad    getitem          engine -1.00 measured -1.36 se 0.076: underpowered, k se 0.26 > allowance 0.25: needs ~122 seeds
+  UNDER grad    getitem_2        engine -1.00 measured -1.34 se 0.077: underpowered, k se 0.26 > allowance 0.25: needs ~125 seeds
+  UNDER param   att              engine +0.00 measured -0.33 se 0.090: underpowered, k se 0.31 > allowance 0.25: needs ~170 seeds
+  forward  mul_2_copies_source          engine +0.00 meas -0.006 se 0.001
+  grad     mul_2_copies_source          engine +0.00 meas -0.391 se 0.056
+  forward  mul_2_expand                 engine +0.00 meas -0.006 se 0.001
+  forward  x                            engine +0.00 meas +0.017 se 0.014
+  forward  lin.weight                   engine +0.00 meas +0.018 se 0.018
+  grad     lin.weight                   engine -1.00 meas -0.965 se 0.035
+  forward  getitem                      engine +0.00 meas +0.025 se 0.018
+  grad     getitem                      engine -1.00 meas -1.362 se 0.076
+  forward  mul                          engine -1.00 meas -0.945 se 0.033
+  grad     mul                          engine +0.00 meas -0.371 se 0.071
+  forward  sum_1                        engine -0.50 meas -0.507 se 0.049
+  grad     sum_1                        engine +0.00 meas -0.371 se 0.071
+  forward  getitem_2                    engine +0.00 meas +0.019 se 0.018
+  grad     getitem_2                    engine -1.00 meas -1.343 se 0.077
+  forward  mul_1                        engine -1.00 meas -0.923 se 0.034
+  grad     mul_1                        engine +0.00 meas -0.371 se 0.071
+  forward  sum_2                        engine -0.50 meas -0.403 se 0.055
+  grad     sum_2                        engine +0.00 meas -0.371 se 0.071
+  forward  add                          engine -0.50 meas -0.468 se 0.039
+  grad     add                          engine +0.00 meas -0.371 se 0.071
+  forward  leaky_relu                   engine -0.50 meas -0.453 se 0.056
+  grad     leaky_relu                   engine +0.00 meas -0.396 se 0.062
+  forward  truediv                      engine +0.00 meas -0.006 se 0.001
+  grad     truediv                      engine +0.00 meas -0.391 se 0.056
+  forward  getitem_6                    engine +0.00 meas +0.025 se 0.018
+  grad     getitem_6                    engine -1.00 meas -0.957 se 0.034
+  forward  mul_2                        engine +0.00 meas +0.014 se 0.019
+  grad     mul_2                        engine -1.00 meas -0.956 se 0.034
+  forward  index_add__1                 engine +0.00 meas +0.014 se 0.020
+  grad     index_add__1                 engine -1.00 meas -0.954 se 0.034
+  forward  relu                         engine +0.00 meas +0.025 se 0.025
+  grad     relu                         engine -1.00 meas -0.961 se 0.031
+  forward  lin2.weight                  engine +0.00 meas +0.039 se 0.029
+  grad     lin2.weight                  engine -1.00 meas -0.992 se 0.021
+  forward  head.bias                    engine +0.00 meas -0.315 se 0.046
+  grad     head.bias                    engine +0.00 meas +0.000 se 0.000
+  param    att                          engine +0.00 meas -0.334 se 0.090
+  param    lin.weight                   engine -1.00 meas -0.950 se 0.044
+  param    lin2.weight                  engine -1.00 meas -0.965 se 0.037
+  param    head.weight                  engine +0.00 meas +0.068 se 0.034
+  param    head.bias                    engine +0.00 meas +0.000 se 0.000
+  delta    mul_2_copies_source          engine +0.00 meas -0.011 se 0.050
+  delta    mul_2_expand                 engine +0.00 meas -0.011 se 0.050
+  delta    lin.weight                   engine +0.00 meas +0.006 se 0.018
+  delta    getitem                      engine +0.00 meas +0.014 se 0.018
+  delta    mul                          engine -1.00 meas -0.984 se 0.024
+  delta    sum_1                        engine +0.00 meas -0.131 se 0.036
+  delta    getitem_2                    engine +0.00 meas +0.008 se 0.018
+  delta    mul_1                        engine -1.00 meas -0.980 se 0.026
+  delta    sum_2                        engine +0.00 meas -0.229 se 0.055
+  delta    add                          engine +0.00 meas -0.164 se 0.035
+  delta    leaky_relu                   engine +0.00 meas -0.162 se 0.046
+  delta    truediv                      engine +0.00 meas -0.011 se 0.050
+  delta    getitem_6                    engine +0.00 meas +0.014 se 0.018
+  delta    mul_2                        engine +0.00 meas -0.008 se 0.023
+  delta    index_add__1                 engine +0.00 meas -0.008 se 0.022
+  delta    relu                         engine +0.00 meas -0.005 se 0.023
+  delta    lin2.weight                  engine +0.00 meas -0.014 se 0.026
+  delta    head.bias                    engine +0.00 meas -0.032 se 0.024
+unobservable: [('delta', 'head.weight'), ('forward', 'head.weight'), ('grad', 'head.weight'), ('grad', 'mul_2_expand')]

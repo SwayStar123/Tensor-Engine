@@ -1,0 +1,931 @@
+=== 6b_swin_timm16 layouts {'x': 'BCHW'} gradient_scale training
+trace ok, 37 params; axes ['width'] bases {'width': 8}
+derive ADAM: 37/37 complete=True issues=[]
+stated: ['LayerNorm uncorrelated coordinates', 'attained divisors', 'attained step magnitude', 'backward alignment', 'bounded radial share', 'canonical built part', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'declared P_eff', 'non-lazy tensors', 'nondegenerate reads', 'norm eps dominance', 'position-reduction initialization independence and trained-change coherence', 'previous-solve fixed point', 'product change moments', 'random backward independence', 'readout coherence, generic constants', 'spread attention', 'tested-use noncancellation', 'traced power laws along width', 'unit crossover constant', 'vanishing Z-dot']
+stated exp/data: []
+param                                                shape         multiplier  init std  lr        eps       wd       1-beta1  1-beta2
+---------------------------------------------------  ------------  ----------  --------  --------  --------  -------  -------  -------
+patch_embed.proj.weight                              n8 x f3 x f4  1           1         1         n^-1      1        1        1
+patch_embed.proj.bias                                n8            1           1         1         n^-1      1        1        1
+patch_embed.norm.weight                              n8            1           1         1         n^-1      1        1        1
+patch_embed.norm.bias                                n8            1           0         1         n^-1      1        1        1
+layers.0.blocks.0.norm1.weight                       n8            1           1         1         n^-1      1        1        1
+layers.0.blocks.0.norm1.bias                         n8            1           0         1         n^-1      1        1        1
+layers.0.blocks.0.attn.qkv.weight                    n24 x n8      1           n^(-3/4)  n^(-5/4)  n^(-3/4)  n^(5/4)  1        1
+layers.0.blocks.0.attn.qkv.bias                      n24           1           0         n^(-1/4)  n^(-3/4)  n^(1/4)  1        1
+layers.0.blocks.0.attn.relative_position_bias_table  f9 x f2       1           1         1         1         1        1        1
+layers.0.blocks.0.attn.proj.weight                   n8 x n8       1           n^(-1/4)  n^(-3/4)  n^(-5/4)  n^(3/4)  1        1
+layers.0.blocks.0.attn.proj.bias                     n8            1           0         1         n^-1      1        1        1
+layers.0.blocks.0.norm2.weight                       n8            1           1         1         n^-1      1        1        1
+layers.0.blocks.0.norm2.bias                         n8            1           0         1         n^-1      1        1        1
+layers.0.blocks.0.mlp.fc1.weight                     n32 x n8      1           n^(-1/2)  n^-1      n^-1      n        1        1
+layers.0.blocks.0.mlp.fc1.bias                       n32           1           0         1         n^-1      1        1        1
+layers.0.blocks.0.mlp.fc2.weight                     n8 x n32      1           n^(-1/2)  n^-1      n^-1      n        1        1
+layers.0.blocks.0.mlp.fc2.bias                       n8            1           0         1         n^-1      1        1        1
+layers.1.downsample.norm.weight                      n32           1           1         1         n^-1      1        1        1
+layers.1.downsample.norm.bias                        n32           1           0         1         n^-1      1        1        1
+layers.1.downsample.reduction.weight                 n16 x n32     1           n^(-1/2)  n^-1      n^-1      n        1        1
+layers.1.blocks.0.norm1.weight                       n16           1           1         1         n^-1      1        1        1
+layers.1.blocks.0.norm1.bias                         n16           1           0         1         n^-1      1        1        1
+layers.1.blocks.0.attn.qkv.weight                    n48 x n16     1           n^(-3/4)  n^(-5/4)  n^(-3/4)  n^(5/4)  1        1
+layers.1.blocks.0.attn.qkv.bias                      n48           1           0         n^(-1/4)  n^(-3/4)  n^(1/4)  1        1
+layers.1.blocks.0.attn.relative_position_bias_table  f9 x f4       1           1         1         1         1        1        1
+layers.1.blocks.0.attn.proj.weight                   n16 x n16     1           n^(-1/4)  n^(-3/4)  n^(-5/4)  n^(3/4)  1        1
+layers.1.blocks.0.attn.proj.bias                     n16           1           0         1         n^-1      1        1        1
+layers.1.blocks.0.norm2.weight                       n16           1           1         1         n^-1      1        1        1
+layers.1.blocks.0.norm2.bias                         n16           1           0         1         n^-1      1        1        1
+layers.1.blocks.0.mlp.fc1.weight                     n64 x n16     1           n^(-1/2)  n^-1      n^-1      n        1        1
+layers.1.blocks.0.mlp.fc1.bias                       n64           1           0         1         n^-1      1        1        1
+layers.1.blocks.0.mlp.fc2.weight                     n16 x n64     1           n^(-1/2)  n^-1      n^-1      n        1        1
+layers.1.blocks.0.mlp.fc2.bias                       n16           1           0         1         n^-1      1        1        1
+norm.weight                                          n16           1           1         1         n^-1      1        1        1
+norm.bias                                            n16           1           0         1         n^-1      1        1        1
+head.fc.weight                                       f4 x n16      1           n^-1      n^-1      1         n        1        1
+head.fc.bias                                         f4            1           0         1         1         1        1        1
+lint ADAM: kinds ['dead', 'gauge']
+  [dead] [dead] layers.0.blocks.0.attn.qkv.bias: cancels in the loss (n24 [8-15]): softmax 'layers_0_blocks_0_attn_softmax'@0 is invariant to its changes; scaling: zero in exact arithmetic only (a cancellation): executed, a rounding residue ~u times its terms, which the update turns into a step ~lr residue / eps (`exact cancellation`: the update is not linear in the gradient), a full-size one only where eps is below the residue (~u times the terms); fix: remove it (a slice of a fused parameter: unfuse it
+  [dead] [dead] layers.1.blocks.0.attn.qkv.bias: cancels in the loss (n48 [16-31]): softmax 'layers_1_blocks_0_attn_softmax'@0 is invariant to its changes; scaling: zero in exact arithmetic only (a cancellation): executed, a rounding residue ~u times its terms, which the update turns into a step ~lr residue / eps (`exact cancellation`: the update is not linear in the gradient), a full-size one only where eps is below the residue (~u times the terms); fix: remove it (a slice of a fused parameter: unfuse i
+  [gauge] [gauge] head.fc.weight, norm.bias, norm.weight: the loss is invariant to rescaling head.fc.weight by c^-1, norm.bias by c, norm.weight by c; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; norm.bias starts at zero: no init scale to measure it against; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius ma
+  [gauge] [gauge] layers.0.blocks.0.attn.proj.bias, layers.0.blocks.0.attn.proj.weight, layers.0.blocks.0.mlp.fc2.bias, layers.0.blocks.0.mlp.fc2.weight, patch_embed.norm.bias, patch_embed.norm.weight: the loss is invariant to rescaling layers.0.blocks.0.attn.proj.bias by c, layers.0.blocks.0.attn.proj.weight by c, layers.0.blocks.0.mlp.fc2.bias by c, layers.0.blocks.0.mlp.fc2.weight by c, patch_embed.norm.bias by c, patch_embed.norm.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta
+  [gauge] [gauge] layers.0.blocks.0.attn.proj.weight, layers.0.blocks.0.attn.qkv.bias, layers.0.blocks.0.attn.qkv.weight: fixed multipliers 'mul' = n^(-1/2) (derived 1), 'matmul' = 1 (derived n^-1) carried by layers.0.blocks.0.attn.qkv.weight by n^(-1/4), layers.0.blocks.0.attn.qkv.bias by n^(-1/4), layers.0.blocks.0.attn.proj.weight by n^(1/4), rules included; scaling: an exact rescaling: the derived multipliers' dynamics; fix: none needed; or derive the multipliers (`free=` on a tied use; else pass the 
+  [gauge] [gauge] layers.0.blocks.0.attn.qkv.weight, layers.0.blocks.0.norm1.bias, layers.0.blocks.0.norm1.weight: the loss is invariant to rescaling layers.0.blocks.0.attn.qkv.weight by c^-1, layers.0.blocks.0.norm1.bias by c, layers.0.blocks.0.norm1.weight by c; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; layers.0.blocks.0.norm1.bias sta
+  [gauge] [gauge] layers.0.blocks.0.mlp.fc1.weight, layers.0.blocks.0.norm2.bias, layers.0.blocks.0.norm2.weight: the loss is invariant to rescaling layers.0.blocks.0.mlp.fc1.weight by c^-1, layers.0.blocks.0.norm2.bias by c, layers.0.blocks.0.norm2.weight by c; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; layers.0.blocks.0.norm2.bias start
+  [gauge] [gauge] layers.1.blocks.0.attn.proj.bias, layers.1.blocks.0.attn.proj.weight, layers.1.blocks.0.mlp.fc2.bias, layers.1.blocks.0.mlp.fc2.weight, layers.1.downsample.norm.bias, layers.1.downsample.norm.weight, layers.1.downsample.reduction.weight: the loss is invariant to 2 independent rescalings: (1) layers.1.downsample.norm.bias by c, layers.1.downsample.norm.weight by c, layers.1.downsample.reduction.weight by c^-1; (2) layers.1.blocks.0.attn.proj.bias by c, layers.1.blocks.0.attn.proj.weight b
+  [gauge] [gauge] layers.1.blocks.0.attn.proj.weight, layers.1.blocks.0.attn.qkv.bias, layers.1.blocks.0.attn.qkv.weight: fixed multipliers 'mul_1' = n^(-1/2) (derived 1), 'matmul_2' = 1 (derived n^-1) carried by layers.1.blocks.0.attn.qkv.weight by n^(-1/4), layers.1.blocks.0.attn.qkv.bias by n^(-1/4), layers.1.blocks.0.attn.proj.weight by n^(1/4), rules included; scaling: an exact rescaling: the derived multipliers' dynamics; fix: none needed; or derive the multipliers (`free=` on a tied use; else pass 
+  [gauge] [gauge] layers.1.blocks.0.attn.qkv.weight, layers.1.blocks.0.norm1.bias, layers.1.blocks.0.norm1.weight: the loss is invariant to rescaling layers.1.blocks.0.attn.qkv.weight by c^-1, layers.1.blocks.0.norm1.bias by c, layers.1.blocks.0.norm1.weight by c; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; layers.1.blocks.0.norm1.bias sta
+  [gauge] [gauge] layers.1.blocks.0.mlp.fc1.weight, layers.1.blocks.0.norm2.bias, layers.1.blocks.0.norm2.weight: the loss is invariant to rescaling layers.1.blocks.0.mlp.fc1.weight by c^-1, layers.1.blocks.0.norm2.bias by c, layers.1.blocks.0.norm2.weight by c; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; layers.1.blocks.0.norm2.bias start
+  [gauge] [gauge] patch_embed.proj.bias, patch_embed.proj.weight: the loss is invariant to rescaling patch_embed.proj.bias by c, patch_embed.proj.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `
+derive MUON: 37/37 complete=True issues=[]
+stated: ['LayerNorm uncorrelated coordinates', 'attained divisors', 'attained step magnitude', 'backward alignment', 'bounded radial share', 'canonical built part', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'damped normalisation floor', 'non-lazy tensors', 'nondegenerate reads', 'norm eps dominance', 'orthogonal input-covariance capture', 'orthogonal saturated Newton-Schulz branch', 'orthogonal_flat_spectrum', 'position-reduction initialization independence and trained-change coherence', 'post-filter normalisation memory class', 'previous-solve fixed point', 'product change moments', 'random backward independence', 'readout coherence, generic constants', 'row-block spectra comparable', 'row-space share', 'spread attention', 'traced power laws along width', 'unit crossover constant', 'vanishing Z-dot']
+stated exp/data: []
+param                                                shape         multiplier  init std  lr        eps       wd        1-beta1  1-beta2
+---------------------------------------------------  ------------  ----------  --------  --------  --------  --------  -------  -------
+patch_embed.proj.weight                              n8 x f3 x f4  1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
+patch_embed.proj.bias                                n8            1           1         1         n^-1      1         1        1
+patch_embed.norm.weight                              n8            1           1         1         n^-1      1         1        1
+patch_embed.norm.bias                                n8            1           0         1         n^-1      1         1        1
+layers.0.blocks.0.norm1.weight                       n8            1           1         1         n^-1      1         1        1
+layers.0.blocks.0.norm1.bias                         n8            1           0         1         n^-1      1         1        1
+layers.0.blocks.0.attn.qkv.weight                    n24 x n8      1           n^(-3/4)  n^(-1/4)  n^(1/4)   n^(1/4)   1        1
+layers.0.blocks.0.attn.qkv.bias                      n24           1           0         n^(-1/4)  n^(-3/4)  n^(1/4)   1        1
+layers.0.blocks.0.attn.relative_position_bias_table  f9 x f2       1           1         1         1         1         1        1
+layers.0.blocks.0.attn.proj.weight                   n8 x n8       1           n^(-1/4)  n^(1/4)   n^(-1/4)  n^(-1/4)  1        1
+layers.0.blocks.0.attn.proj.bias                     n8            1           0         1         n^-1      1         1        1
+layers.0.blocks.0.norm2.weight                       n8            1           1         1         n^-1      1         1        1
+layers.0.blocks.0.norm2.bias                         n8            1           0         1         n^-1      1         1        1
+layers.0.blocks.0.mlp.fc1.weight                     n32 x n8      1           n^(-1/2)  1         1         1         1        1
+layers.0.blocks.0.mlp.fc1.bias                       n32           1           0         1         n^-1      1         1        1
+layers.0.blocks.0.mlp.fc2.weight                     n8 x n32      1           n^(-1/2)  1         1         1         1        1
+layers.0.blocks.0.mlp.fc2.bias                       n8            1           0         1         n^-1      1         1        1
+layers.1.downsample.norm.weight                      n32           1           1         1         n^-1      1         1        1
+layers.1.downsample.norm.bias                        n32           1           0         1         n^-1      1         1        1
+layers.1.downsample.reduction.weight                 n16 x n32     1           n^(-1/2)  1         1         1         1        1
+layers.1.blocks.0.norm1.weight                       n16           1           1         1         n^-1      1         1        1
+layers.1.blocks.0.norm1.bias                         n16           1           0         1         n^-1      1         1        1
+layers.1.blocks.0.attn.qkv.weight                    n48 x n16     1           n^(-3/4)  n^(-1/4)  n^(1/4)   n^(1/4)   1        1
+layers.1.blocks.0.attn.qkv.bias                      n48           1           0         n^(-1/4)  n^(-3/4)  n^(1/4)   1        1
+layers.1.blocks.0.attn.relative_position_bias_table  f9 x f4       1           1         1         1         1         1        1
+layers.1.blocks.0.attn.proj.weight                   n16 x n16     1           n^(-1/4)  n^(1/4)   n^(-1/4)  n^(-1/4)  1        1
+layers.1.blocks.0.attn.proj.bias                     n16           1           0         1         n^-1      1         1        1
+layers.1.blocks.0.norm2.weight                       n16           1           1         1         n^-1      1         1        1
+layers.1.blocks.0.norm2.bias                         n16           1           0         1         n^-1      1         1        1
+layers.1.blocks.0.mlp.fc1.weight                     n64 x n16     1           n^(-1/2)  1         1         1         1        1
+layers.1.blocks.0.mlp.fc1.bias                       n64           1           0         1         n^-1      1         1        1
+layers.1.blocks.0.mlp.fc2.weight                     n16 x n64     1           n^(-1/2)  1         1         1         1        1
+layers.1.blocks.0.mlp.fc2.bias                       n16           1           0         1         n^-1      1         1        1
+norm.weight                                          n16           1           1         1         n^-1      1         1        1
+norm.bias                                            n16           1           0         1         n^-1      1         1        1
+head.fc.weight                                       f4 x n16      1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+head.fc.bias                                         f4            1           0         1         1         1         1        1
+lint MUON: kinds ['dead', 'gauge']
+  [dead] [dead] layers.0.blocks.0.attn.qkv.bias: cancels in the loss (n24 [8-15]): softmax 'layers_0_blocks_0_attn_softmax'@0 is invariant to its changes; scaling: zero in exact arithmetic only (a cancellation): executed, a rounding residue ~u times its terms, which the update turns into a step ~lr residue / eps (`exact cancellation`: the update is not linear in the gradient), a full-size one only where eps is below the residue (~u times the terms); fix: remove it (a slice of a fused parameter: unfuse it
+  [dead] [dead] layers.1.blocks.0.attn.qkv.bias: cancels in the loss (n48 [16-31]): softmax 'layers_1_blocks_0_attn_softmax'@0 is invariant to its changes; scaling: zero in exact arithmetic only (a cancellation): executed, a rounding residue ~u times its terms, which the update turns into a step ~lr residue / eps (`exact cancellation`: the update is not linear in the gradient), a full-size one only where eps is below the residue (~u times the terms); fix: remove it (a slice of a fused parameter: unfuse i
+  [gauge] [gauge] head.fc.weight, norm.bias, norm.weight: the loss is invariant to rescaling head.fc.weight by c^-1, norm.bias by c, norm.weight by c; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; norm.bias starts at zero: no init scale to measure it against; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius ma
+  [gauge] [gauge] layers.0.blocks.0.attn.proj.bias, layers.0.blocks.0.attn.proj.weight, layers.0.blocks.0.mlp.fc2.bias, layers.0.blocks.0.mlp.fc2.weight, patch_embed.norm.bias, patch_embed.norm.weight: the loss is invariant to rescaling layers.0.blocks.0.attn.proj.bias by c, layers.0.blocks.0.attn.proj.weight by c, layers.0.blocks.0.mlp.fc2.bias by c, layers.0.blocks.0.mlp.fc2.weight by c, patch_embed.norm.bias by c, patch_embed.norm.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta
+  [gauge] [gauge] layers.0.blocks.0.attn.proj.weight, layers.0.blocks.0.attn.qkv.bias, layers.0.blocks.0.attn.qkv.weight: fixed multipliers 'mul' = n^(-1/2) (derived 1), 'matmul' = 1 (derived n^-1) carried by layers.0.blocks.0.attn.qkv.weight by n^(-1/4), layers.0.blocks.0.attn.qkv.bias by n^(-1/4), layers.0.blocks.0.attn.proj.weight by n^(1/4), rules included; scaling: an exact rescaling: the derived multipliers' dynamics; fix: none needed; or derive the multipliers (`free=` on a tied use; else pass the 
+  [gauge] [gauge] layers.0.blocks.0.attn.qkv.weight, layers.0.blocks.0.norm1.bias, layers.0.blocks.0.norm1.weight: the loss is invariant to rescaling layers.0.blocks.0.attn.qkv.weight by c^-1, layers.0.blocks.0.norm1.bias by c, layers.0.blocks.0.norm1.weight by c; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; layers.0.blocks.0.norm1.bias sta
+  [gauge] [gauge] layers.0.blocks.0.mlp.fc1.weight, layers.0.blocks.0.norm2.bias, layers.0.blocks.0.norm2.weight: the loss is invariant to rescaling layers.0.blocks.0.mlp.fc1.weight by c^-1, layers.0.blocks.0.norm2.bias by c, layers.0.blocks.0.norm2.weight by c; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; layers.0.blocks.0.norm2.bias start
+  [gauge] [gauge] layers.1.blocks.0.attn.proj.bias, layers.1.blocks.0.attn.proj.weight, layers.1.blocks.0.mlp.fc2.bias, layers.1.blocks.0.mlp.fc2.weight, layers.1.downsample.norm.bias, layers.1.downsample.norm.weight, layers.1.downsample.reduction.weight: the loss is invariant to 2 independent rescalings: (1) layers.1.downsample.norm.bias by c, layers.1.downsample.norm.weight by c, layers.1.downsample.reduction.weight by c^-1; (2) layers.1.blocks.0.attn.proj.bias by c, layers.1.blocks.0.attn.proj.weight b
+  [gauge] [gauge] layers.1.blocks.0.attn.proj.weight, layers.1.blocks.0.attn.qkv.bias, layers.1.blocks.0.attn.qkv.weight: fixed multipliers 'mul_1' = n^(-1/2) (derived 1), 'matmul_2' = 1 (derived n^-1) carried by layers.1.blocks.0.attn.qkv.weight by n^(-1/4), layers.1.blocks.0.attn.qkv.bias by n^(-1/4), layers.1.blocks.0.attn.proj.weight by n^(1/4), rules included; scaling: an exact rescaling: the derived multipliers' dynamics; fix: none needed; or derive the multipliers (`free=` on a tied use; else pass 
+  [gauge] [gauge] layers.1.blocks.0.attn.qkv.weight, layers.1.blocks.0.norm1.bias, layers.1.blocks.0.norm1.weight: the loss is invariant to rescaling layers.1.blocks.0.attn.qkv.weight by c^-1, layers.1.blocks.0.norm1.bias by c, layers.1.blocks.0.norm1.weight by c; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; layers.1.blocks.0.norm1.bias sta
+  [gauge] [gauge] layers.1.blocks.0.mlp.fc1.weight, layers.1.blocks.0.norm2.bias, layers.1.blocks.0.norm2.weight: the loss is invariant to rescaling layers.1.blocks.0.mlp.fc1.weight by c^-1, layers.1.blocks.0.norm2.bias by c, layers.1.blocks.0.norm2.weight by c; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; layers.1.blocks.0.norm2.bias start
+  [gauge] [gauge] patch_embed.proj.bias, patch_embed.proj.weight: the loss is invariant to rescaling patch_embed.proj.bias by c, patch_embed.proj.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `
+conformance[training] width: 325 checks, seeds 12, failing 2, underpowered 135, unobservable 63, secs 6
+  FAIL delta   matmul           engine +0.00 measured -0.52 se 0.046
+  FAIL delta   layers_1_blocks_0_attn_softmax engine +0.00 measured -0.57 se 0.051
+  UNDER grad    matmul_query_canonical engine -0.25 measured -0.68 se 0.102: underpowered, k se 0.57 > allowance 0.25: needs ~36 seeds
+  UNDER grad    matmul_key_canonical engine -0.75 measured -1.11 se 0.091: underpowered, k se 0.51 > allowance 0.25: needs ~31 seeds
+  UNDER grad    matmul_1_value_canonical engine -0.75 measured -0.62 se 0.102: underpowered, k se 0.58 > allowance 0.25: needs ~37 seeds
+  UNDER forward view_4_source_layout engine +0.00 measured -0.00 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    view_4_source_layout engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    matmul_2_query_canonical engine -0.25 measured -0.79 se 0.081: underpowered, k se 0.45 > allowance 0.25: needs ~26 seeds
+  UNDER grad    matmul_2_key_canonical engine -0.75 measured -1.23 se 0.058: underpowered, k se 0.33 > allowance 0.25: needs ~17 seeds
+  UNDER grad    matmul_3_value_canonical engine -0.75 measured -0.78 se 0.049: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    patch_embed.proj.bias engine -1.00 measured -0.95 se 0.072: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER grad    permute          engine -1.00 measured -0.95 se 0.072: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER grad    patch_embed.norm.bias engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    layers_0_downsample engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    layers.0.blocks.0.norm1.bias engine -1.00 measured -0.84 se 0.121: underpowered, k se 0.68 > allowance 0.25: needs ~48 seeds
+  UNDER grad    pad              engine -1.00 measured -0.84 se 0.121: underpowered, k se 0.68 > allowance 0.25: needs ~48 seeds
+  UNDER grad    view             engine -1.00 measured -0.84 se 0.121: underpowered, k se 0.68 > allowance 0.25: needs ~48 seeds
+  UNDER grad    permute_1        engine -1.00 measured -0.84 se 0.121: underpowered, k se 0.68 > allowance 0.25: needs ~48 seeds
+  UNDER grad    view_1           engine -1.00 measured -0.84 se 0.121: underpowered, k se 0.68 > allowance 0.25: needs ~48 seeds
+  UNDER grad    view_2           engine -1.00 measured -0.84 se 0.121: underpowered, k se 0.68 > allowance 0.25: needs ~48 seeds
+  UNDER grad    layers.0.blocks.0.attn.qkv.bias engine -0.75 measured -0.62 se 0.102: underpowered, k se 0.58 > allowance 0.25: needs ~37 seeds
+  UNDER grad    reshape          engine -0.75 measured -0.62 se 0.102: underpowered, k se 0.58 > allowance 0.25: needs ~37 seeds
+  UNDER grad    getitem_23       engine -0.75 measured -1.18 se 0.102: underpowered, k se 0.57 > allowance 0.25: needs ~36 seeds
+  UNDER grad    getitem_24       engine -0.75 measured -1.11 se 0.091: underpowered, k se 0.51 > allowance 0.25: needs ~31 seeds
+  UNDER grad    getitem_25       engine -0.75 measured -0.62 se 0.102: underpowered, k se 0.58 > allowance 0.25: needs ~37 seeds
+  UNDER grad    mul              engine -0.25 measured -0.68 se 0.102: underpowered, k se 0.57 > allowance 0.25: needs ~36 seeds
+  UNDER grad    transpose        engine -0.75 measured -1.11 se 0.091: underpowered, k se 0.51 > allowance 0.25: needs ~31 seeds
+  UNDER grad    matmul           engine +0.00 measured -0.37 se 0.091: underpowered, k se 0.51 > allowance 0.25: needs ~31 seeds
+  UNDER forward add              engine +0.00 measured +0.04 se 0.052: underpowered, k se 0.29 > allowance 0.25: needs ~15 seeds
+  UNDER grad    add              engine +0.00 measured -0.37 se 0.091: underpowered, k se 0.51 > allowance 0.25: needs ~31 seeds
+  UNDER grad    layers_0_blocks_0_attn_softmax engine +0.00 measured -0.38 se 0.079: underpowered, k se 0.45 > allowance 0.25: needs ~25 seeds
+  UNDER grad    matmul_1         engine -0.75 measured -0.67 se 0.073: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER grad    reshape_1        engine -0.75 measured -0.67 se 0.073: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER grad    layers.0.blocks.0.attn.proj.bias engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER forward view_4           engine +0.00 measured -0.00 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    view_4           engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER forward view_5           engine +0.00 measured -0.00 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    view_5           engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER forward permute_4        engine +0.00 measured -0.00 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    permute_4        engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER forward view_6           engine +0.00 measured -0.00 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    view_6           engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER forward getitem_28       engine +0.00 measured -0.00 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    getitem_28       engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER forward layers_0_blocks_0_drop_path1 engine +0.00 measured -0.00 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    layers_0_blocks_0_drop_path1 engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    add_1            engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    reshape_2        engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    layers.0.blocks.0.norm2.bias engine -1.00 measured -0.94 se 0.072: underpowered, k se 0.40 > allowance 0.25: needs ~22 seeds
+  UNDER grad    layers.0.blocks.0.mlp.fc1.bias engine -1.00 measured -0.91 se 0.072: underpowered, k se 0.40 > allowance 0.25: needs ~22 seeds
+  UNDER grad    layers_0_blocks_0_mlp_act engine -1.00 measured -0.90 se 0.072: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER grad    layers_0_blocks_0_mlp_norm engine -1.00 measured -0.90 se 0.072: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER grad    layers.0.blocks.0.mlp.fc2.bias engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    layers_0_blocks_0_drop_path2 engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    add_2            engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    reshape_3        engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    pad_1            engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    reshape_4        engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    permute_5        engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    flatten          engine -1.00 measured -0.90 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER grad    layers.1.downsample.norm.bias engine -1.00 measured -0.91 se 0.064: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER grad    layers.1.blocks.0.attn.qkv.bias engine -0.75 measured -0.78 se 0.049: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    reshape_5        engine -0.75 measured -0.78 se 0.049: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    getitem_56       engine -0.75 measured -1.29 se 0.081: underpowered, k se 0.45 > allowance 0.25: needs ~26 seeds
+  UNDER grad    getitem_57       engine -0.75 measured -1.23 se 0.058: underpowered, k se 0.33 > allowance 0.25: needs ~17 seeds
+  UNDER grad    getitem_58       engine -0.75 measured -0.78 se 0.049: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    mul_1            engine -0.25 measured -0.79 se 0.081: underpowered, k se 0.45 > allowance 0.25: needs ~26 seeds
+  UNDER grad    transpose_2      engine -0.75 measured -1.23 se 0.058: underpowered, k se 0.33 > allowance 0.25: needs ~17 seeds
+  UNDER grad    matmul_2         engine +0.00 measured -0.48 se 0.062: underpowered, k se 0.35 > allowance 0.25: needs ~18 seeds
+  UNDER grad    add_3            engine +0.00 measured -0.48 se 0.062: underpowered, k se 0.35 > allowance 0.25: needs ~18 seeds
+  UNDER grad    layers_1_blocks_0_attn_softmax engine +0.00 measured -0.47 se 0.054: underpowered, k se 0.30 > allowance 0.25: needs ~15 seeds
+  UNDER grad    matmul_3         engine -0.75 measured -0.79 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    reshape_6        engine -0.75 measured -0.79 se 0.048: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER grad    layers.1.blocks.0.norm2.bias engine -1.00 measured -0.93 se 0.049: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER grad    layers.1.blocks.0.mlp.fc1.bias engine -1.00 measured -0.97 se 0.046: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER grad    layers_1_blocks_0_mlp_act engine -1.00 measured -0.97 se 0.046: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER grad    layers_1_blocks_0_mlp_norm engine -1.00 measured -0.97 se 0.046: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER forward mean             engine +0.00 measured +0.05 se 0.066: underpowered, k se 0.37 > allowance 0.25: needs ~20 seeds
+  UNDER forward head_global_pool_flatten engine +0.00 measured +0.05 se 0.066: underpowered, k se 0.37 > allowance 0.25: needs ~20 seeds
+  UNDER forward head_flatten     engine +0.00 measured -0.52 se 0.074: underpowered, k se 0.42 > allowance 0.25: needs ~23 seeds
+  UNDER param   patch_embed.proj.weight engine -1.00 measured -1.04 se 0.096: underpowered, k se 0.54 > allowance 0.25: needs ~33 seeds
+  UNDER param   patch_embed.proj.bias engine -1.00 measured -0.82 se 0.089: underpowered, k se 0.50 > allowance 0.25: needs ~29 seeds
+  UNDER param   patch_embed.norm.weight engine -1.00 measured -0.77 se 0.103: underpowered, k se 0.58 > allowance 0.25: needs ~37 seeds
+  UNDER param   patch_embed.norm.bias engine -1.00 measured -0.79 se 0.085: underpowered, k se 0.48 > allowance 0.25: needs ~27 seeds
+  UNDER param   layers.0.blocks.0.norm1.weight engine -1.00 measured -0.60 se 0.101: underpowered, k se 0.57 > allowance 0.25: needs ~36 seeds
+  UNDER param   layers.0.blocks.0.norm1.bias engine -1.00 measured -0.80 se 0.126: underpowered, k se 0.71 > allowance 0.25: needs ~52 seeds
+  UNDER param   layers.0.blocks.0.attn.relative_position_bias_table engine +0.00 measured -0.40 se 0.105: underpowered, k se 0.59 > allowance 0.25: needs ~38 seeds
+  UNDER param   layers.0.blocks.0.attn.qkv.weight engine -0.75 measured -0.49 se 0.066: underpowered, k se 0.37 > allowance 0.25: needs ~20 seeds
+  UNDER param   layers.0.blocks.0.attn.qkv.bias engine -0.75 measured -0.58 se 0.108: underpowered, k se 0.61 > allowance 0.25: needs ~40 seeds
+  UNDER param   layers.0.blocks.0.attn.proj.weight engine -1.25 measured -0.94 se 0.109: underpowered, k se 0.61 > allowance 0.25: needs ~41 seeds
+  UNDER param   layers.0.blocks.0.attn.proj.bias engine -1.00 measured -0.79 se 0.085: underpowered, k se 0.48 > allowance 0.25: needs ~27 seeds
+  UNDER param   layers.0.blocks.0.norm2.weight engine -1.00 measured -0.70 se 0.077: underpowered, k se 0.43 > allowance 0.25: needs ~24 seeds
+  UNDER param   layers.0.blocks.0.norm2.bias engine -1.00 measured -0.71 se 0.098: underpowered, k se 0.55 > allowance 0.25: needs ~34 seeds
+  UNDER param   layers.0.blocks.0.mlp.fc1.weight engine -1.00 measured -0.76 se 0.075: underpowered, k se 0.42 > allowance 0.25: needs ~23 seeds
+  UNDER param   layers.0.blocks.0.mlp.fc1.bias engine -1.00 measured -0.75 se 0.101: underpowered, k se 0.57 > allowance 0.25: needs ~36 seeds
+  UNDER param   layers.0.blocks.0.mlp.fc2.weight engine -1.00 measured -0.80 se 0.069: underpowered, k se 0.39 > allowance 0.25: needs ~21 seeds
+  UNDER param   layers.0.blocks.0.mlp.fc2.bias engine -1.00 measured -0.79 se 0.085: underpowered, k se 0.48 > allowance 0.25: needs ~27 seeds
+  UNDER param   layers.1.downsample.norm.weight engine -1.00 measured -0.84 se 0.072: underpowered, k se 0.40 > allowance 0.25: needs ~22 seeds
+  UNDER param   layers.1.downsample.norm.bias engine -1.00 measured -0.88 se 0.065: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER param   layers.1.downsample.reduction.weight engine -1.00 measured -0.93 se 0.053: underpowered, k se 0.30 > allowance 0.25: needs ~15 seeds
+  UNDER param   layers.1.blocks.0.norm1.weight engine -1.00 measured -0.84 se 0.111: underpowered, k se 0.62 > allowance 0.25: needs ~42 seeds
+  UNDER param   layers.1.blocks.0.attn.relative_position_bias_table engine +0.00 measured -0.51 se 0.099: underpowered, k se 0.56 > allowance 0.25: needs ~35 seeds
+  UNDER param   layers.1.blocks.0.attn.qkv.weight engine -0.75 measured -0.70 se 0.078: underpowered, k se 0.44 > allowance 0.25: needs ~25 seeds
+  UNDER param   layers.1.blocks.0.attn.qkv.bias engine -0.75 measured -0.77 se 0.049: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER param   layers.1.blocks.0.attn.proj.weight engine -1.25 measured -1.07 se 0.067: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER param   layers.1.blocks.0.norm2.weight engine -1.00 measured -0.82 se 0.084: underpowered, k se 0.47 > allowance 0.25: needs ~27 seeds
+  UNDER param   layers.1.blocks.0.norm2.bias engine -1.00 measured -0.90 se 0.050: underpowered, k se 0.28 > allowance 0.25: needs ~14 seeds
+  UNDER param   layers.1.blocks.0.mlp.fc1.weight engine -1.00 measured -0.89 se 0.062: underpowered, k se 0.35 > allowance 0.25: needs ~18 seeds
+  UNDER param   layers.1.blocks.0.mlp.fc1.bias engine -1.00 measured -0.95 se 0.046: underpowered, k se 0.26 > allowance 0.25: needs ~13 seeds
+  UNDER param   layers.1.blocks.0.mlp.fc2.weight engine -1.00 measured -0.91 se 0.065: underpowered, k se 0.37 > allowance 0.25: needs ~19 seeds
+  UNDER param   norm.weight      engine -1.00 measured -0.83 se 0.065: underpowered, k se 0.36 > allowance 0.25: needs ~19 seeds
+  UNDER param   head.fc.weight   engine +0.00 measured +0.07 se 0.083: underpowered, k se 0.47 > allowance 0.25: needs ~27 seeds
+  UNDER delta   getitem_56_layout engine -0.25 measured -0.33 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   getitem_56_layout_permute engine -0.25 measured -0.33 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   getitem_57_layout engine -0.25 measured -0.33 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   getitem_57_layout_permute engine -0.25 measured -0.33 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   getitem_58_layout engine -0.25 measured -0.33 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   getitem_58_layout_permute engine -0.25 measured -0.33 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   matmul_2_query_canonical engine -0.75 measured -0.81 se 0.068: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER delta   matmul_3_value_canonical engine -0.25 measured -0.35 se 0.053: underpowered, k se 0.30 > allowance 0.25: needs ~15 seeds
+  UNDER delta   add              engine +0.00 measured -0.38 se 0.079: underpowered, k se 0.44 > allowance 0.25: needs ~25 seeds
+  UNDER delta   layers_0_blocks_0_attn_softmax engine +0.00 measured -0.38 se 0.086: underpowered, k se 0.49 > allowance 0.25: needs ~28 seeds
+  UNDER delta   matmul_1         engine -0.25 measured -0.22 se 0.045: underpowered, k se 0.25 > allowance 0.25: needs ~13 seeds
+  UNDER delta   reshape_1        engine -0.25 measured -0.22 se 0.045: underpowered, k se 0.25 > allowance 0.25: needs ~13 seeds
+  UNDER delta   layers.1.blocks.0.attn.qkv.bias engine -0.25 measured -0.33 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   reshape_5        engine -0.25 measured -0.33 se 0.049: underpowered, k se 0.27 > allowance 0.25: needs ~14 seeds
+  UNDER delta   getitem_56       engine -0.25 measured -0.31 se 0.068: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER delta   getitem_58       engine -0.25 measured -0.35 se 0.053: underpowered, k se 0.30 > allowance 0.25: needs ~15 seeds
+  UNDER delta   mul_1            engine -0.75 measured -0.81 se 0.068: underpowered, k se 0.38 > allowance 0.25: needs ~20 seeds
+  UNDER delta   matmul_2         engine +0.00 measured -0.51 se 0.059: underpowered, k se 0.33 > allowance 0.25: needs ~17 seeds
+  UNDER delta   add_3            engine +0.00 measured -0.48 se 0.054: underpowered, k se 0.31 > allowance 0.25: needs ~15 seeds
+  UNDER delta   matmul_3         engine -0.25 measured -0.27 se 0.072: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER delta   reshape_6        engine -0.25 measured -0.27 se 0.072: underpowered, k se 0.41 > allowance 0.25: needs ~22 seeds
+  UNDER delta   layers.1.blocks.0.norm2.bias engine +0.00 measured -0.06 se 0.045: underpowered, k se 0.25 > allowance 0.25: needs ~13 seeds
+  UNDER delta   norm.bias        engine +0.00 measured -0.05 se 0.045: underpowered, k se 0.25 > allowance 0.25: needs ~13 seeds
+  UNDER delta   mean             engine +0.00 measured +0.03 se 0.058: underpowered, k se 0.33 > allowance 0.25: needs ~17 seeds
+  UNDER delta   head_global_pool_flatten engine +0.00 measured +0.03 se 0.058: underpowered, k se 0.33 > allowance 0.25: needs ~17 seeds
+  forward  getitem_23_layout            engine -0.25 meas -0.243 se 0.012
+  forward  getitem_23_layout_permute    engine -0.25 meas -0.243 se 0.012
+  forward  getitem_24_layout            engine -0.25 meas -0.243 se 0.012
+  forward  getitem_24_layout_permute    engine -0.25 meas -0.243 se 0.012
+  forward  getitem_25_layout            engine -0.25 meas -0.243 se 0.012
+  forward  getitem_25_layout_permute    engine -0.25 meas -0.243 se 0.012
+  forward  matmul_query_canonical       engine -0.75 meas -0.749 se 0.025
+  grad     matmul_query_canonical       engine -0.25 meas -0.677 se 0.102
+  forward  matmul_key_canonical         engine -0.25 meas -0.231 se 0.024
+  grad     matmul_key_canonical         engine -0.75 meas -1.112 se 0.091
+  forward  matmul_1_value_canonical     engine -0.25 meas -0.239 se 0.017
+  grad     matmul_1_value_canonical     engine -0.75 meas -0.619 se 0.102
+  forward  view_4_source_layout         engine +0.00 meas -0.000 se 0.048
+  grad     view_4_source_layout         engine -1.00 meas -0.900 se 0.065
+  forward  getitem_56_layout            engine -0.25 meas -0.239 se 0.010
+  forward  getitem_56_layout_permute    engine -0.25 meas -0.239 se 0.010
+  forward  getitem_57_layout            engine -0.25 meas -0.239 se 0.010
+  forward  getitem_57_layout_permute    engine -0.25 meas -0.239 se 0.010
+  forward  getitem_58_layout            engine -0.25 meas -0.239 se 0.010
+  forward  getitem_58_layout_permute    engine -0.25 meas -0.239 se 0.010
+  forward  matmul_2_query_canonical     engine -0.75 meas -0.734 se 0.015
+  grad     matmul_2_query_canonical     engine -0.25 meas -0.790 se 0.081
+  forward  matmul_2_key_canonical       engine -0.25 meas -0.253 se 0.015
+  grad     matmul_2_key_canonical       engine -0.75 meas -1.225 se 0.058
+  forward  matmul_3_value_canonical     engine -0.25 meas -0.224 se 0.017
+  grad     matmul_3_value_canonical     engine -0.75 meas -0.777 se 0.049
+  forward  view_11_source_layout        engine +0.00 meas +0.082 se 0.041
+  grad     view_11_source_layout        engine -1.00 meas -0.994 se 0.040
+  forward  x                            engine +0.00 meas -0.003 se 0.005
+  forward  patch_embed.proj.bias        engine +0.00 meas -0.022 se 0.010
+  grad     patch_embed.proj.bias        engine -1.00 meas -0.950 se 0.072
+  forward  permute                      engine +0.00 meas -0.022 se 0.010
+  grad     permute                      engine -1.00 meas -0.950 se 0.072
+  grad     patch_embed.norm.bias        engine -1.00 meas -0.900 se 0.065
+  forward  layers_0_downsample          engine +0.00 meas +0.000 se 0.000
+  grad     layers_0_downsample          engine -1.00 meas -0.900 se 0.065
+  grad     layers.0.blocks.0.norm1.bias engine -1.00 meas -0.840 se 0.121
+  forward  pad                          engine +0.00 meas +0.000 se 0.000
+  grad     pad                          engine -1.00 meas -0.840 se 0.121
+  forward  view                         engine +0.00 meas +0.000 se 0.000
+  grad     view                         engine -1.00 meas -0.840 se 0.121
+  forward  permute_1                    engine +0.00 meas +0.000 se 0.000
+  grad     permute_1                    engine -1.00 meas -0.840 se 0.121
+  forward  view_1                       engine +0.00 meas +0.000 se 0.000
+  grad     view_1                       engine -1.00 meas -0.840 se 0.121
+  forward  view_2                       engine +0.00 meas +0.000 se 0.000
+  grad     view_2                       engine -1.00 meas -0.840 se 0.121
+  grad     layers.0.blocks.0.attn.qkv.bias engine -0.75 meas -0.619 se 0.102
+  forward  reshape                      engine -0.25 meas -0.243 se 0.012
+  grad     reshape                      engine -0.75 meas -0.619 se 0.102
+  forward  getitem_23                   engine -0.25 meas -0.249 se 0.025
+  grad     getitem_23                   engine -0.75 meas -1.177 se 0.102
+  forward  getitem_24                   engine -0.25 meas -0.231 se 0.024
+  grad     getitem_24                   engine -0.75 meas -1.112 se 0.091
+  forward  getitem_25                   engine -0.25 meas -0.239 se 0.017
+  grad     getitem_25                   engine -0.75 meas -0.619 se 0.102
+  forward  mul                          engine -0.75 meas -0.749 se 0.025
+  grad     mul                          engine -0.25 meas -0.677 se 0.102
+  forward  transpose                    engine -0.25 meas -0.231 se 0.024
+  grad     transpose                    engine -0.75 meas -1.112 se 0.091
+  forward  matmul                       engine -0.50 meas -0.467 se 0.042
+  grad     matmul                       engine +0.00 meas -0.371 se 0.091
+  forward  add                          engine +0.00 meas +0.035 se 0.052
+  grad     add                          engine +0.00 meas -0.371 se 0.091
+  forward  layers_0_blocks_0_attn_softmax engine +0.00 meas +0.000 se 0.000
+  grad     layers_0_blocks_0_attn_softmax engine +0.00 meas -0.383 se 0.079
+  forward  matmul_1                     engine -0.25 meas -0.253 se 0.041
+  grad     matmul_1                     engine -0.75 meas -0.667 se 0.073
+  forward  reshape_1                    engine -0.25 meas -0.253 se 0.041
+  grad     reshape_1                    engine -0.75 meas -0.667 se 0.073
+  grad     layers.0.blocks.0.attn.proj.bias engine -1.00 meas -0.900 se 0.065
+  forward  view_4                       engine +0.00 meas -0.000 se 0.048
+  grad     view_4                       engine -1.00 meas -0.900 se 0.065
+  forward  view_5                       engine +0.00 meas -0.000 se 0.048
+  grad     view_5                       engine -1.00 meas -0.900 se 0.065
+  forward  permute_4                    engine +0.00 meas -0.000 se 0.048
+  grad     permute_4                    engine -1.00 meas -0.900 se 0.065
+  forward  view_6                       engine +0.00 meas -0.000 se 0.048
+  grad     view_6                       engine -1.00 meas -0.900 se 0.065
+  forward  getitem_28                   engine +0.00 meas -0.000 se 0.048
+  grad     getitem_28                   engine -1.00 meas -0.900 se 0.065
+  forward  layers_0_blocks_0_drop_path1 engine +0.00 meas -0.000 se 0.048
+  grad     layers_0_blocks_0_drop_path1 engine -1.00 meas -0.900 se 0.065
+  forward  add_1                        engine +0.00 meas +0.000 se 0.000
+  grad     add_1                        engine -1.00 meas -0.900 se 0.065
+  forward  reshape_2                    engine +0.00 meas +0.000 se 0.000
+  grad     reshape_2                    engine -1.00 meas -0.900 se 0.065
+  grad     layers.0.blocks.0.norm2.bias engine -1.00 meas -0.942 se 0.072
+  grad     layers.0.blocks.0.mlp.fc1.bias engine -1.00 meas -0.906 se 0.072
+  forward  layers_0_blocks_0_mlp_act    engine +0.00 meas -0.011 se 0.015
+  grad     layers_0_blocks_0_mlp_act    engine -1.00 meas -0.905 se 0.072
+  forward  layers_0_blocks_0_mlp_norm   engine +0.00 meas -0.011 se 0.015
+  grad     layers_0_blocks_0_mlp_norm   engine -1.00 meas -0.905 se 0.072
+  grad     layers.0.blocks.0.mlp.fc2.bias engine -1.00 meas -0.900 se 0.065
+  forward  layers_0_blocks_0_drop_path2 engine +0.00 meas -0.024 se 0.031
+  grad     layers_0_blocks_0_drop_path2 engine -1.00 meas -0.900 se 0.065
+  forward  add_2                        engine +0.00 meas +0.000 se 0.000
+  grad     add_2                        engine -1.00 meas -0.900 se 0.065
+  forward  reshape_3                    engine +0.00 meas +0.000 se 0.000
+  grad     reshape_3                    engine -1.00 meas -0.900 se 0.065
+  forward  pad_1                        engine +0.00 meas +0.000 se 0.000
+  grad     pad_1                        engine -1.00 meas -0.900 se 0.065
+  forward  reshape_4                    engine +0.00 meas +0.000 se 0.000
+  grad     reshape_4                    engine -1.00 meas -0.900 se 0.065
+  forward  permute_5                    engine +0.00 meas +0.000 se 0.000
+  grad     permute_5                    engine -1.00 meas -0.900 se 0.065
+  forward  flatten                      engine +0.00 meas +0.000 se 0.000
+  grad     flatten                      engine -1.00 meas -0.900 se 0.065
+  grad     layers.1.downsample.norm.bias engine -1.00 meas -0.912 se 0.064
+  forward  layers.1.downsample.reduction.weight engine +0.00 meas -0.005 se 0.008
+  grad     layers.1.downsample.reduction.weight engine -1.00 meas -1.003 se 0.039
+  grad     layers.1.blocks.0.norm1.bias engine -1.00 meas -0.967 se 0.043
+  forward  pad_2                        engine +0.00 meas +0.000 se 0.000
+  grad     pad_2                        engine -1.00 meas -0.967 se 0.043
+  forward  view_7                       engine +0.00 meas +0.000 se 0.000
+  grad     view_7                       engine -1.00 meas -0.967 se 0.043
+  forward  permute_6                    engine +0.00 meas +0.000 se 0.000
+  grad     permute_6                    engine -1.00 meas -0.967 se 0.043
+  forward  view_8                       engine +0.00 meas +0.000 se 0.000
+  grad     view_8                       engine -1.00 meas -0.967 se 0.043
+  forward  view_9                       engine +0.00 meas +0.000 se 0.000
+  grad     view_9                       engine -1.00 meas -0.967 se 0.043
+  grad     layers.1.blocks.0.attn.qkv.bias engine -0.75 meas -0.777 se 0.049
+  forward  reshape_5                    engine -0.25 meas -0.239 se 0.010
+  grad     reshape_5                    engine -0.75 meas -0.777 se 0.049
+  forward  getitem_56                   engine -0.25 meas -0.234 se 0.015
+  grad     getitem_56                   engine -0.75 meas -1.290 se 0.081
+  forward  getitem_57                   engine -0.25 meas -0.253 se 0.015
+  grad     getitem_57                   engine -0.75 meas -1.225 se 0.058
+  forward  getitem_58                   engine -0.25 meas -0.224 se 0.017
+  grad     getitem_58                   engine -0.75 meas -0.777 se 0.049
+  forward  mul_1                        engine -0.75 meas -0.734 se 0.015
+  grad     mul_1                        engine -0.25 meas -0.790 se 0.081
+  forward  transpose_2                  engine -0.25 meas -0.253 se 0.015
+  grad     transpose_2                  engine -0.75 meas -1.225 se 0.058
+  forward  matmul_2                     engine -0.50 meas -0.514 se 0.026
+  grad     matmul_2                     engine +0.00 meas -0.479 se 0.062
+  forward  add_3                        engine +0.00 meas -0.087 se 0.040
+  grad     add_3                        engine +0.00 meas -0.479 se 0.062
+  forward  layers_1_blocks_0_attn_softmax engine +0.00 meas -0.000 se 0.000
+  grad     layers_1_blocks_0_attn_softmax engine +0.00 meas -0.471 se 0.054
+  forward  matmul_3                     engine -0.25 meas -0.220 se 0.036
+  grad     matmul_3                     engine -0.75 meas -0.793 se 0.048
+  forward  reshape_6                    engine -0.25 meas -0.220 se 0.036
+  grad     reshape_6                    engine -0.75 meas -0.793 se 0.048
+  grad     layers.1.blocks.0.attn.proj.bias engine -1.00 meas -0.994 se 0.040
+  forward  view_11                      engine +0.00 meas +0.082 se 0.041
+  grad     view_11                      engine -1.00 meas -0.994 se 0.040
+  forward  view_12                      engine +0.00 meas +0.082 se 0.041
+  grad     view_12                      engine -1.00 meas -0.994 se 0.040
+  forward  permute_9                    engine +0.00 meas +0.082 se 0.041
+  grad     permute_9                    engine -1.00 meas -0.994 se 0.040
+  forward  view_13                      engine +0.00 meas +0.082 se 0.041
+  grad     view_13                      engine -1.00 meas -0.994 se 0.040
+  forward  getitem_61                   engine +0.00 meas +0.082 se 0.041
+  grad     getitem_61                   engine -1.00 meas -0.994 se 0.040
+  forward  layers_1_blocks_0_drop_path1 engine +0.00 meas +0.082 se 0.041
+  grad     layers_1_blocks_0_drop_path1 engine -1.00 meas -0.994 se 0.040
+  forward  add_4                        engine +0.00 meas -0.004 se 0.008
+  grad     add_4                        engine -1.00 meas -0.994 se 0.040
+  forward  reshape_7                    engine +0.00 meas -0.004 se 0.008
+  grad     reshape_7                    engine -1.00 meas -0.994 se 0.040
+  grad     layers.1.blocks.0.norm2.bias engine -1.00 meas -0.927 se 0.049
+  grad     layers.1.blocks.0.mlp.fc1.bias engine -1.00 meas -0.971 se 0.046
+  forward  layers_1_blocks_0_mlp_act    engine +0.00 meas +0.002 se 0.007
+  grad     layers_1_blocks_0_mlp_act    engine -1.00 meas -0.971 se 0.046
+  forward  layers_1_blocks_0_mlp_norm   engine +0.00 meas +0.002 se 0.007
+  grad     layers_1_blocks_0_mlp_norm   engine -1.00 meas -0.971 se 0.046
+  grad     layers.1.blocks.0.mlp.fc2.bias engine -1.00 meas -0.994 se 0.039
+  forward  layers_1_blocks_0_drop_path2 engine +0.00 meas -0.021 se 0.017
+  grad     layers_1_blocks_0_drop_path2 engine -1.00 meas -0.994 se 0.039
+  forward  add_5                        engine +0.00 meas -0.005 se 0.008
+  grad     add_5                        engine -1.00 meas -0.994 se 0.039
+  forward  reshape_8                    engine +0.00 meas -0.005 se 0.008
+  grad     reshape_8                    engine -1.00 meas -0.994 se 0.039
+  grad     norm.bias                    engine -1.00 meas -0.981 se 0.037
+  forward  mean                         engine +0.00 meas +0.050 se 0.066
+  grad     mean                         engine -1.00 meas -0.981 se 0.037
+  forward  head_global_pool_flatten     engine +0.00 meas +0.050 se 0.066
+  grad     head_global_pool_flatten     engine -1.00 meas -0.981 se 0.037
+  grad     head.fc.bias                 engine +0.00 meas +0.000 se 0.000
+  forward  head_flatten                 engine +0.00 meas -0.522 se 0.074
+  grad     head_flatten                 engine +0.00 meas +0.000 se 0.000
+  param    patch_embed.proj.weight      engine -1.00 meas -1.044 se 0.096
+  param    patch_embed.proj.bias        engine -1.00 meas -0.817 se 0.089
+  param    patch_embed.norm.weight      engine -1.00 meas -0.771 se 0.103
+  param    patch_embed.norm.bias        engine -1.00 meas -0.793 se 0.085
+  param    layers.0.blocks.0.norm1.weight engine -1.00 meas -0.603 se 0.101
+  param    layers.0.blocks.0.norm1.bias engine -1.00 meas -0.800 se 0.126
+  param    layers.0.blocks.0.attn.relative_position_bias_table engine +0.00 meas -0.404 se 0.105
+  param    layers.0.blocks.0.attn.qkv.weight engine -0.75 meas -0.489 se 0.066
+  param    layers.0.blocks.0.attn.qkv.bias engine -0.75 meas -0.578 se 0.108
+  param    layers.0.blocks.0.attn.proj.weight engine -1.25 meas -0.941 se 0.109
+  param    layers.0.blocks.0.attn.proj.bias engine -1.00 meas -0.793 se 0.085
+  param    layers.0.blocks.0.norm2.weight engine -1.00 meas -0.700 se 0.077
+  param    layers.0.blocks.0.norm2.bias engine -1.00 meas -0.709 se 0.098
+  param    layers.0.blocks.0.mlp.fc1.weight engine -1.00 meas -0.758 se 0.075
+  param    layers.0.blocks.0.mlp.fc1.bias engine -1.00 meas -0.751 se 0.101
+  param    layers.0.blocks.0.mlp.fc2.weight engine -1.00 meas -0.801 se 0.069
+  param    layers.0.blocks.0.mlp.fc2.bias engine -1.00 meas -0.793 se 0.085
+  param    layers.1.downsample.norm.weight engine -1.00 meas -0.838 se 0.072
+  param    layers.1.downsample.norm.bias engine -1.00 meas -0.876 se 0.065
+  param    layers.1.downsample.reduction.weight engine -1.00 meas -0.932 se 0.053
+  param    layers.1.blocks.0.norm1.weight engine -1.00 meas -0.842 se 0.111
+  param    layers.1.blocks.0.norm1.bias engine -1.00 meas -0.961 se 0.044
+  param    layers.1.blocks.0.attn.relative_position_bias_table engine +0.00 meas -0.510 se 0.099
+  param    layers.1.blocks.0.attn.qkv.weight engine -0.75 meas -0.698 se 0.078
+  param    layers.1.blocks.0.attn.qkv.bias engine -0.75 meas -0.772 se 0.049
+  param    layers.1.blocks.0.attn.proj.weight engine -1.25 meas -1.069 se 0.067
+  param    layers.1.blocks.0.attn.proj.bias engine -1.00 meas -0.971 se 0.040
+  param    layers.1.blocks.0.norm2.weight engine -1.00 meas -0.818 se 0.084
+  param    layers.1.blocks.0.norm2.bias engine -1.00 meas -0.898 se 0.050
+  param    layers.1.blocks.0.mlp.fc1.weight engine -1.00 meas -0.886 se 0.062
+  param    layers.1.blocks.0.mlp.fc1.bias engine -1.00 meas -0.947 se 0.046
+  param    layers.1.blocks.0.mlp.fc2.weight engine -1.00 meas -0.913 se 0.065
+  param    layers.1.blocks.0.mlp.fc2.bias engine -1.00 meas -0.971 se 0.039
+  param    norm.weight                  engine -1.00 meas -0.833 se 0.065
+  param    norm.bias                    engine -1.00 meas -0.981 se 0.037
+  param    head.fc.weight               engine +0.00 meas +0.075 se 0.083
+  param    head.fc.bias                 engine +0.00 meas +0.000 se 0.000
+  delta    getitem_23_layout            engine -0.25 meas -0.315 se 0.037
+  delta    getitem_23_layout_permute    engine -0.25 meas -0.315 se 0.037
+  delta    getitem_24_layout            engine -0.25 meas -0.315 se 0.037
+  delta    getitem_24_layout_permute    engine -0.25 meas -0.315 se 0.037
+  delta    getitem_25_layout            engine -0.25 meas -0.315 se 0.037
+  delta    getitem_25_layout_permute    engine -0.25 meas -0.315 se 0.037
+  delta    matmul_query_canonical       engine -0.75 meas -0.796 se 0.036
+  delta    matmul_key_canonical         engine -0.25 meas -0.291 se 0.025
+  delta    matmul_1_value_canonical     engine -0.25 meas -0.317 se 0.039
+  delta    view_4_source_layout         engine +0.00 meas +0.010 se 0.013
+  delta    getitem_56_layout            engine -0.25 meas -0.326 se 0.049
+  delta    getitem_56_layout_permute    engine -0.25 meas -0.326 se 0.049
+  delta    getitem_57_layout            engine -0.25 meas -0.326 se 0.049
+  delta    getitem_57_layout_permute    engine -0.25 meas -0.326 se 0.049
+  delta    getitem_58_layout            engine -0.25 meas -0.326 se 0.049
+  delta    getitem_58_layout_permute    engine -0.25 meas -0.326 se 0.049
+  delta    matmul_2_query_canonical     engine -0.75 meas -0.805 se 0.068
+  delta    matmul_2_key_canonical       engine -0.25 meas -0.282 se 0.044
+  delta    matmul_3_value_canonical     engine -0.25 meas -0.347 se 0.053
+  delta    view_11_source_layout        engine +0.00 meas -0.021 se 0.043
+  delta    patch_embed.proj.bias        engine +0.00 meas -0.008 se 0.005
+  delta    permute                      engine +0.00 meas -0.008 se 0.005
+  delta    patch_embed.norm.bias        engine +0.00 meas -0.056 se 0.021
+  delta    layers_0_downsample          engine +0.00 meas -0.056 se 0.021
+  delta    layers.0.blocks.0.norm1.bias engine +0.00 meas -0.061 se 0.023
+  delta    pad                          engine +0.00 meas -0.061 se 0.023
+  delta    view                         engine +0.00 meas -0.061 se 0.023
+  delta    permute_1                    engine +0.00 meas -0.061 se 0.023
+  delta    view_1                       engine +0.00 meas -0.061 se 0.023
+  delta    view_2                       engine +0.00 meas -0.061 se 0.023
+  delta    layers.0.blocks.0.attn.qkv.bias engine -0.25 meas -0.315 se 0.037
+  delta    reshape                      engine -0.25 meas -0.315 se 0.037
+  delta    getitem_23                   engine -0.25 meas -0.296 se 0.036
+  delta    getitem_24                   engine -0.25 meas -0.291 se 0.025
+  delta    getitem_25                   engine -0.25 meas -0.317 se 0.039
+  delta    mul                          engine -0.75 meas -0.796 se 0.036
+  delta    transpose                    engine -0.25 meas -0.291 se 0.025
+  delta    matmul                       engine +0.00 meas -0.516 se 0.046
+  delta    add                          engine +0.00 meas -0.377 se 0.079
+  delta    layers_0_blocks_0_attn_softmax engine +0.00 meas -0.381 se 0.086
+  delta    matmul_1                     engine -0.25 meas -0.223 se 0.045
+  delta    reshape_1                    engine -0.25 meas -0.223 se 0.045
+  delta    layers.0.blocks.0.attn.proj.bias engine +0.00 meas +0.010 se 0.013
+  delta    view_4                       engine +0.00 meas +0.010 se 0.013
+  delta    view_5                       engine +0.00 meas +0.010 se 0.013
+  delta    permute_4                    engine +0.00 meas +0.010 se 0.013
+  delta    view_6                       engine +0.00 meas +0.010 se 0.013
+  delta    getitem_28                   engine +0.00 meas +0.010 se 0.013
+  delta    layers_0_blocks_0_drop_path1 engine +0.00 meas +0.010 se 0.013
+  delta    add_1                        engine +0.00 meas -0.044 se 0.020
+  delta    reshape_2                    engine +0.00 meas -0.044 se 0.020
+  delta    layers.0.blocks.0.norm2.bias engine +0.00 meas -0.040 se 0.020
+  delta    layers.0.blocks.0.mlp.fc1.bias engine +0.00 meas -0.070 se 0.031
+  delta    layers_0_blocks_0_mlp_act    engine +0.00 meas -0.073 se 0.030
+  delta    layers_0_blocks_0_mlp_norm   engine +0.00 meas -0.073 se 0.030
+  delta    layers.0.blocks.0.mlp.fc2.bias engine +0.00 meas +0.012 se 0.019
+  delta    layers_0_blocks_0_drop_path2 engine +0.00 meas +0.012 se 0.019
+  delta    add_2                        engine +0.00 meas -0.031 se 0.017
+  delta    reshape_3                    engine +0.00 meas -0.031 se 0.017
+  delta    pad_1                        engine +0.00 meas -0.031 se 0.017
+  delta    reshape_4                    engine +0.00 meas -0.031 se 0.017
+  delta    permute_5                    engine +0.00 meas -0.031 se 0.017
+  delta    flatten                      engine +0.00 meas -0.031 se 0.017
+  delta    layers.1.downsample.norm.bias engine +0.00 meas -0.018 se 0.018
+  delta    layers.1.downsample.reduction.weight engine +0.00 meas -0.034 se 0.041
+  delta    layers.1.blocks.0.norm1.bias engine +0.00 meas -0.074 se 0.044
+  delta    pad_2                        engine +0.00 meas -0.074 se 0.044
+  delta    view_7                       engine +0.00 meas -0.074 se 0.044
+  delta    permute_6                    engine +0.00 meas -0.074 se 0.044
+  delta    view_8                       engine +0.00 meas -0.074 se 0.044
+  delta    view_9                       engine +0.00 meas -0.074 se 0.044
+  delta    layers.1.blocks.0.attn.qkv.bias engine -0.25 meas -0.326 se 0.049
+  delta    reshape_5                    engine -0.25 meas -0.326 se 0.049
+  delta    getitem_56                   engine -0.25 meas -0.305 se 0.068
+  delta    getitem_57                   engine -0.25 meas -0.282 se 0.044
+  delta    getitem_58                   engine -0.25 meas -0.347 se 0.053
+  delta    mul_1                        engine -0.75 meas -0.805 se 0.068
+  delta    transpose_2                  engine -0.25 meas -0.282 se 0.044
+  delta    matmul_2                     engine +0.00 meas -0.506 se 0.059
+  delta    add_3                        engine +0.00 meas -0.475 se 0.054
+  delta    layers_1_blocks_0_attn_softmax engine +0.00 meas -0.568 se 0.051
+  delta    matmul_3                     engine -0.25 meas -0.269 se 0.072
+  delta    reshape_6                    engine -0.25 meas -0.269 se 0.072
+  delta    layers.1.blocks.0.attn.proj.bias engine +0.00 meas -0.021 se 0.043
+  delta    view_11                      engine +0.00 meas -0.021 se 0.043
+  delta    view_12                      engine +0.00 meas -0.021 se 0.043
+  delta    permute_9                    engine +0.00 meas -0.021 se 0.043
+  delta    view_13                      engine +0.00 meas -0.021 se 0.043
+  delta    getitem_61                   engine +0.00 meas -0.021 se 0.043
+  delta    layers_1_blocks_0_drop_path1 engine +0.00 meas -0.021 se 0.043
+  delta    add_4                        engine +0.00 meas -0.020 se 0.042
+  delta    reshape_7                    engine +0.00 meas -0.020 se 0.042
+  delta    layers.1.blocks.0.norm2.bias engine +0.00 meas -0.062 se 0.045
+  delta    layers.1.blocks.0.mlp.fc1.bias engine +0.00 meas -0.074 se 0.042
+  delta    layers_1_blocks_0_mlp_act    engine +0.00 meas -0.076 se 0.042
+  delta    layers_1_blocks_0_mlp_norm   engine +0.00 meas -0.076 se 0.042
+  delta    layers.1.blocks.0.mlp.fc2.bias engine +0.00 meas -0.001 se 0.036
+  delta    layers_1_blocks_0_drop_path2 engine +0.00 meas -0.001 se 0.036
+  delta    add_5                        engine +0.00 meas -0.009 se 0.042
+  delta    reshape_8                    engine +0.00 meas -0.009 se 0.042
+  delta    norm.bias                    engine +0.00 meas -0.048 se 0.045
+  delta    mean                         engine +0.00 meas +0.027 se 0.058
+  delta    head_global_pool_flatten     engine +0.00 meas +0.027 se 0.058
+  delta    head.fc.bias                 engine +0.00 meas +0.021 se 0.043
+  delta    head_flatten                 engine +0.00 meas +0.021 se 0.043
+unobservable: [('delta', 'head.fc.weight'), ('delta', 'layers.0.blocks.0.attn.proj.weight'), ('delta', 'layers.0.blocks.0.attn.qkv.weight'), ('delta', 'layers.0.blocks.0.mlp.fc1.weight'), ('delta', 'layers.0.blocks.0.mlp.fc2.weight'), ('delta', 'layers.0.blocks.0.norm1.weight'), ('delta', 'layers.0.blocks.0.norm2.weight'), ('delta', 'layers.1.blocks.0.attn.proj.weight'), ('delta', 'layers.1.blocks.0.attn.qkv.weight'), ('delta', 'layers.1.blocks.0.mlp.fc1.weight'), ('delta', 'layers.1.blocks.0.mlp.fc2.weight'), ('delta', 'layers.1.blocks.0.norm1.weight'), ('delta', 'layers.1.blocks.0.norm2.weight'), ('delta', 'layers.1.downsample.norm.weight'), ('delta', 'norm.weight'), ('delta', 'patch_embed.norm.weight'), ('delta', 'patch_embed.proj.weight'), ('forward', 'head.fc.weight'), ('forward', 'layers.0.blocks.0.attn.proj.weight'), ('forward', 'layers.0.blocks.0.attn.qkv.weight'), ('forward', 'layers.0.blocks.0.mlp.fc1.weight'), ('forward', 'layers.0.blocks.0.mlp.fc2.weight'), ('forward', 'layers.0.blocks.0.norm1.weight'), ('forward', 'layers.0.blocks.0.norm2.weight'), ('forward', 'layers.1.blocks.0.attn.proj.weight'), ('forward', 'layers.1.blocks.0.attn.qkv.weight'), ('forward', 'layers.1.blocks.0.mlp.fc1.weight'), ('forward', 'layers.1.blocks.0.mlp.fc2.weight'), ('forward', 'layers.1.blocks.0.norm1.weight'), ('forward', 'layers.1.blocks.0.norm2.weight'), ('forward', 'layers.1.downsample.norm.weight'), ('forward', 'norm.weight'), ('forward', 'patch_embed.norm.weight'), ('forward', 'patch_embed.proj.weight'), ('grad', 'getitem_23_layout'), ('grad', 'getitem_23_layout_permute'), ('grad', 'getitem_24_layout'), ('grad', 'getitem_24_layout_permute'), ('grad', 'getitem_25_layout'), ('grad', 'getitem_25_layout_permute'), ('grad', 'getitem_56_layout'), ('grad', 'getitem_56_layout_permute'), ('grad', 'getitem_57_layout'), ('grad', 'getitem_57_layout_permute'), ('grad', 'getitem_58_layout'), ('grad', 'getitem_58_layout_permute'), ('grad', 'head.fc.weight'), ('grad', 'layers.0.blocks.0.attn.proj.weight'), ('grad', 'layers.0.blocks.0.attn.qkv.weight'), ('grad', 'layers.0.blocks.0.mlp.fc1.weight'), ('grad', 'layers.0.blocks.0.mlp.fc2.weight'), ('grad', 'layers.0.blocks.0.norm1.weight'), ('grad', 'layers.0.blocks.0.norm2.weight'), ('grad', 'layers.1.blocks.0.attn.proj.weight'), ('grad', 'layers.1.blocks.0.attn.qkv.weight'), ('grad', 'layers.1.blocks.0.mlp.fc1.weight'), ('grad', 'layers.1.blocks.0.mlp.fc2.weight'), ('grad', 'layers.1.blocks.0.norm1.weight'), ('grad', 'layers.1.blocks.0.norm2.weight'), ('grad', 'layers.1.downsample.norm.weight'), ('grad', 'norm.weight'), ('grad', 'patch_embed.norm.weight'), ('grad', 'patch_embed.proj.weight')]
+underpowered (max need 52); rerun with seeds 65
+conformance[training] width: 325 checks, seeds 65, failing 27, underpowered 0, unobservable 63, secs 38
+  FAIL grad    matmul_query_canonical engine -0.25 measured -0.76 se 0.037
+  FAIL grad    matmul_key_canonical engine -0.75 measured -1.19 se 0.032
+  FAIL grad    matmul_2_query_canonical engine -0.25 measured -0.77 se 0.031
+  FAIL grad    matmul_2_key_canonical engine -0.75 measured -1.18 se 0.028
+  FAIL grad    getitem_23       engine -0.75 measured -1.26 se 0.037
+  FAIL grad    getitem_24       engine -0.75 measured -1.19 se 0.032
+  FAIL grad    mul              engine -0.25 measured -0.76 se 0.037
+  FAIL grad    transpose        engine -0.75 measured -1.19 se 0.032
+  FAIL grad    matmul           engine +0.00 measured -0.46 se 0.033
+  FAIL grad    add              engine +0.00 measured -0.46 se 0.033
+  FAIL grad    layers_0_blocks_0_attn_softmax engine +0.00 measured -0.46 se 0.031
+  FAIL grad    getitem_56       engine -0.75 measured -1.27 se 0.031
+  FAIL grad    getitem_57       engine -0.75 measured -1.18 se 0.028
+  FAIL grad    mul_1            engine -0.25 measured -0.77 se 0.031
+  FAIL grad    transpose_2      engine -0.75 measured -1.18 se 0.028
+  FAIL grad    matmul_2         engine +0.00 measured -0.48 se 0.027
+  FAIL grad    add_3            engine +0.00 measured -0.48 se 0.027
+  FAIL grad    layers_1_blocks_0_attn_softmax engine +0.00 measured -0.47 se 0.027
+  FAIL forward head_flatten     engine +0.00 measured -0.44 se 0.041
+  FAIL param   layers.0.blocks.0.attn.relative_position_bias_table engine +0.00 measured -0.53 se 0.047
+  FAIL param   layers.1.blocks.0.attn.relative_position_bias_table engine +0.00 measured -0.56 se 0.046
+  FAIL delta   matmul           engine +0.00 measured -0.55 se 0.020
+  FAIL delta   add              engine +0.00 measured -0.50 se 0.034
+  FAIL delta   layers_0_blocks_0_attn_softmax engine +0.00 measured -0.50 se 0.037
+  FAIL delta   matmul_2         engine +0.00 measured -0.56 se 0.023
+  FAIL delta   add_3            engine +0.00 measured -0.53 se 0.020
+  FAIL delta   layers_1_blocks_0_attn_softmax engine +0.00 measured -0.58 se 0.018
+  forward  getitem_23_layout            engine -0.25 meas -0.255 se 0.006
+  forward  getitem_23_layout_permute    engine -0.25 meas -0.255 se 0.006
+  forward  getitem_24_layout            engine -0.25 meas -0.255 se 0.006
+  forward  getitem_24_layout_permute    engine -0.25 meas -0.255 se 0.006
+  forward  getitem_25_layout            engine -0.25 meas -0.255 se 0.006
+  forward  getitem_25_layout_permute    engine -0.25 meas -0.255 se 0.006
+  forward  matmul_query_canonical       engine -0.75 meas -0.740 se 0.012
+  grad     matmul_query_canonical       engine -0.25 meas -0.762 se 0.037
+  forward  matmul_key_canonical         engine -0.25 meas -0.251 se 0.010
+  grad     matmul_key_canonical         engine -0.75 meas -1.188 se 0.032
+  forward  matmul_1_value_canonical     engine -0.25 meas -0.260 se 0.009
+  grad     matmul_1_value_canonical     engine -0.75 meas -0.599 se 0.038
+  forward  view_4_source_layout         engine +0.00 meas +0.006 se 0.021
+  grad     view_4_source_layout         engine -1.00 meas -0.938 se 0.024
+  forward  getitem_56_layout            engine -0.25 meas -0.245 se 0.004
+  forward  getitem_56_layout_permute    engine -0.25 meas -0.245 se 0.004
+  forward  getitem_57_layout            engine -0.25 meas -0.245 se 0.004
+  forward  getitem_57_layout_permute    engine -0.25 meas -0.245 se 0.004
+  forward  getitem_58_layout            engine -0.25 meas -0.245 se 0.004
+  forward  getitem_58_layout_permute    engine -0.25 meas -0.245 se 0.004
+  forward  matmul_2_query_canonical     engine -0.75 meas -0.739 se 0.007
+  grad     matmul_2_query_canonical     engine -0.25 meas -0.766 se 0.031
+  forward  matmul_2_key_canonical       engine -0.25 meas -0.246 se 0.006
+  grad     matmul_2_key_canonical       engine -0.75 meas -1.178 se 0.028
+  forward  matmul_3_value_canonical     engine -0.25 meas -0.246 se 0.007
+  grad     matmul_3_value_canonical     engine -0.75 meas -0.695 se 0.024
+  forward  view_11_source_layout        engine +0.00 meas +0.046 se 0.017
+  grad     view_11_source_layout        engine -1.00 meas -0.983 se 0.019
+  forward  x                            engine +0.00 meas -0.006 se 0.002
+  forward  patch_embed.proj.bias        engine +0.00 meas +0.001 se 0.008
+  grad     patch_embed.proj.bias        engine -1.00 meas -1.001 se 0.026
+  forward  permute                      engine +0.00 meas +0.001 se 0.008
+  grad     permute                      engine -1.00 meas -1.001 se 0.026
+  grad     patch_embed.norm.bias        engine -1.00 meas -0.938 se 0.024
+  forward  layers_0_downsample          engine +0.00 meas +0.000 se 0.000
+  grad     layers_0_downsample          engine -1.00 meas -0.938 se 0.024
+  grad     layers.0.blocks.0.norm1.bias engine -1.00 meas -0.839 se 0.043
+  forward  pad                          engine +0.00 meas +0.000 se 0.000
+  grad     pad                          engine -1.00 meas -0.839 se 0.043
+  forward  view                         engine +0.00 meas +0.000 se 0.000
+  grad     view                         engine -1.00 meas -0.839 se 0.043
+  forward  permute_1                    engine +0.00 meas +0.000 se 0.000
+  grad     permute_1                    engine -1.00 meas -0.839 se 0.043
+  forward  view_1                       engine +0.00 meas +0.000 se 0.000
+  grad     view_1                       engine -1.00 meas -0.839 se 0.043
+  forward  view_2                       engine +0.00 meas +0.000 se 0.000
+  grad     view_2                       engine -1.00 meas -0.839 se 0.043
+  grad     layers.0.blocks.0.attn.qkv.bias engine -0.75 meas -0.599 se 0.038
+  forward  reshape                      engine -0.25 meas -0.255 se 0.006
+  grad     reshape                      engine -0.75 meas -0.599 se 0.038
+  forward  getitem_23                   engine -0.25 meas -0.240 se 0.012
+  grad     getitem_23                   engine -0.75 meas -1.262 se 0.037
+  forward  getitem_24                   engine -0.25 meas -0.251 se 0.010
+  grad     getitem_24                   engine -0.75 meas -1.188 se 0.032
+  forward  getitem_25                   engine -0.25 meas -0.260 se 0.009
+  grad     getitem_25                   engine -0.75 meas -0.599 se 0.038
+  forward  mul                          engine -0.75 meas -0.740 se 0.012
+  grad     mul                          engine -0.25 meas -0.762 se 0.037
+  forward  transpose                    engine -0.25 meas -0.251 se 0.010
+  grad     transpose                    engine -0.75 meas -1.188 se 0.032
+  forward  matmul                       engine -0.50 meas -0.489 se 0.021
+  grad     matmul                       engine +0.00 meas -0.460 se 0.033
+  forward  add                          engine +0.00 meas -0.028 se 0.022
+  grad     add                          engine +0.00 meas -0.460 se 0.033
+  forward  layers_0_blocks_0_attn_softmax engine +0.00 meas -0.000 se 0.000
+  grad     layers_0_blocks_0_attn_softmax engine +0.00 meas -0.460 se 0.031
+  forward  matmul_1                     engine -0.25 meas -0.253 se 0.014
+  grad     matmul_1                     engine -0.75 meas -0.696 se 0.027
+  forward  reshape_1                    engine -0.25 meas -0.253 se 0.014
+  grad     reshape_1                    engine -0.75 meas -0.696 se 0.027
+  grad     layers.0.blocks.0.attn.proj.bias engine -1.00 meas -0.938 se 0.024
+  forward  view_4                       engine +0.00 meas +0.006 se 0.021
+  grad     view_4                       engine -1.00 meas -0.938 se 0.024
+  forward  view_5                       engine +0.00 meas +0.006 se 0.021
+  grad     view_5                       engine -1.00 meas -0.938 se 0.024
+  forward  permute_4                    engine +0.00 meas +0.006 se 0.021
+  grad     permute_4                    engine -1.00 meas -0.938 se 0.024
+  forward  view_6                       engine +0.00 meas +0.006 se 0.021
+  grad     view_6                       engine -1.00 meas -0.938 se 0.024
+  forward  getitem_28                   engine +0.00 meas +0.006 se 0.021
+  grad     getitem_28                   engine -1.00 meas -0.938 se 0.024
+  forward  layers_0_blocks_0_drop_path1 engine +0.00 meas +0.006 se 0.021
+  grad     layers_0_blocks_0_drop_path1 engine -1.00 meas -0.938 se 0.024
+  forward  add_1                        engine +0.00 meas +0.000 se 0.000
+  grad     add_1                        engine -1.00 meas -0.938 se 0.024
+  forward  reshape_2                    engine +0.00 meas +0.000 se 0.000
+  grad     reshape_2                    engine -1.00 meas -0.938 se 0.024
+  grad     layers.0.blocks.0.norm2.bias engine -1.00 meas -0.958 se 0.027
+  grad     layers.0.blocks.0.mlp.fc1.bias engine -1.00 meas -0.949 se 0.025
+  forward  layers_0_blocks_0_mlp_act    engine +0.00 meas +0.006 se 0.005
+  grad     layers_0_blocks_0_mlp_act    engine -1.00 meas -0.949 se 0.025
+  forward  layers_0_blocks_0_mlp_norm   engine +0.00 meas +0.006 se 0.005
+  grad     layers_0_blocks_0_mlp_norm   engine -1.00 meas -0.949 se 0.025
+  grad     layers.0.blocks.0.mlp.fc2.bias engine -1.00 meas -0.938 se 0.024
+  forward  layers_0_blocks_0_drop_path2 engine +0.00 meas +0.002 se 0.013
+  grad     layers_0_blocks_0_drop_path2 engine -1.00 meas -0.938 se 0.024
+  forward  add_2                        engine +0.00 meas +0.000 se 0.000
+  grad     add_2                        engine -1.00 meas -0.938 se 0.024
+  forward  reshape_3                    engine +0.00 meas +0.000 se 0.000
+  grad     reshape_3                    engine -1.00 meas -0.938 se 0.024
+  forward  pad_1                        engine +0.00 meas +0.000 se 0.000
+  grad     pad_1                        engine -1.00 meas -0.938 se 0.024
+  forward  reshape_4                    engine +0.00 meas +0.000 se 0.000
+  grad     reshape_4                    engine -1.00 meas -0.938 se 0.024
+  forward  permute_5                    engine +0.00 meas +0.000 se 0.000
+  grad     permute_5                    engine -1.00 meas -0.938 se 0.024
+  forward  flatten                      engine +0.00 meas +0.000 se 0.000
+  grad     flatten                      engine -1.00 meas -0.938 se 0.024
+  grad     layers.1.downsample.norm.bias engine -1.00 meas -0.947 se 0.023
+  forward  layers.1.downsample.reduction.weight engine +0.00 meas +0.002 se 0.005
+  grad     layers.1.downsample.reduction.weight engine -1.00 meas -0.985 se 0.019
+  grad     layers.1.blocks.0.norm1.bias engine -1.00 meas -0.923 se 0.028
+  forward  pad_2                        engine +0.00 meas +0.000 se 0.000
+  grad     pad_2                        engine -1.00 meas -0.923 se 0.028
+  forward  view_7                       engine +0.00 meas +0.000 se 0.000
+  grad     view_7                       engine -1.00 meas -0.923 se 0.028
+  forward  permute_6                    engine +0.00 meas +0.000 se 0.000
+  grad     permute_6                    engine -1.00 meas -0.923 se 0.028
+  forward  view_8                       engine +0.00 meas +0.000 se 0.000
+  grad     view_8                       engine -1.00 meas -0.923 se 0.028
+  forward  view_9                       engine +0.00 meas +0.000 se 0.000
+  grad     view_9                       engine -1.00 meas -0.923 se 0.028
+  grad     layers.1.blocks.0.attn.qkv.bias engine -0.75 meas -0.695 se 0.024
+  forward  reshape_5                    engine -0.25 meas -0.245 se 0.004
+  grad     reshape_5                    engine -0.75 meas -0.695 se 0.024
+  forward  getitem_56                   engine -0.25 meas -0.239 se 0.007
+  grad     getitem_56                   engine -0.75 meas -1.266 se 0.031
+  forward  getitem_57                   engine -0.25 meas -0.246 se 0.006
+  grad     getitem_57                   engine -0.75 meas -1.178 se 0.028
+  forward  getitem_58                   engine -0.25 meas -0.246 se 0.007
+  grad     getitem_58                   engine -0.75 meas -0.695 se 0.024
+  forward  mul_1                        engine -0.75 meas -0.739 se 0.007
+  grad     mul_1                        engine -0.25 meas -0.766 se 0.031
+  forward  transpose_2                  engine -0.25 meas -0.246 se 0.006
+  grad     transpose_2                  engine -0.75 meas -1.178 se 0.028
+  forward  matmul_2                     engine -0.50 meas -0.500 se 0.010
+  grad     matmul_2                     engine +0.00 meas -0.477 se 0.027
+  forward  add_3                        engine +0.00 meas -0.032 se 0.015
+  grad     add_3                        engine +0.00 meas -0.477 se 0.027
+  forward  layers_1_blocks_0_attn_softmax engine +0.00 meas -0.000 se 0.000
+  grad     layers_1_blocks_0_attn_softmax engine +0.00 meas -0.472 se 0.027
+  forward  matmul_3                     engine -0.25 meas -0.228 se 0.014
+  grad     matmul_3                     engine -0.75 meas -0.716 se 0.023
+  forward  reshape_6                    engine -0.25 meas -0.228 se 0.014
+  grad     reshape_6                    engine -0.75 meas -0.716 se 0.023
+  grad     layers.1.blocks.0.attn.proj.bias engine -1.00 meas -0.983 se 0.019
+  forward  view_11                      engine +0.00 meas +0.046 se 0.017
+  grad     view_11                      engine -1.00 meas -0.983 se 0.019
+  forward  view_12                      engine +0.00 meas +0.046 se 0.017
+  grad     view_12                      engine -1.00 meas -0.983 se 0.019
+  forward  permute_9                    engine +0.00 meas +0.046 se 0.017
+  grad     permute_9                    engine -1.00 meas -0.983 se 0.019
+  forward  view_13                      engine +0.00 meas +0.046 se 0.017
+  grad     view_13                      engine -1.00 meas -0.983 se 0.019
+  forward  getitem_61                   engine +0.00 meas +0.046 se 0.017
+  grad     getitem_61                   engine -1.00 meas -0.983 se 0.019
+  forward  layers_1_blocks_0_drop_path1 engine +0.00 meas +0.046 se 0.017
+  grad     layers_1_blocks_0_drop_path1 engine -1.00 meas -0.983 se 0.019
+  forward  add_4                        engine +0.00 meas +0.002 se 0.005
+  grad     add_4                        engine -1.00 meas -0.983 se 0.019
+  forward  reshape_7                    engine +0.00 meas +0.002 se 0.005
+  grad     reshape_7                    engine -1.00 meas -0.983 se 0.019
+  grad     layers.1.blocks.0.norm2.bias engine -1.00 meas -0.954 se 0.027
+  grad     layers.1.blocks.0.mlp.fc1.bias engine -1.00 meas -0.983 se 0.020
+  forward  layers_1_blocks_0_mlp_act    engine +0.00 meas +0.004 se 0.003
+  grad     layers_1_blocks_0_mlp_act    engine -1.00 meas -0.982 se 0.020
+  forward  layers_1_blocks_0_mlp_norm   engine +0.00 meas +0.004 se 0.003
+  grad     layers_1_blocks_0_mlp_norm   engine -1.00 meas -0.982 se 0.020
+  grad     layers.1.blocks.0.mlp.fc2.bias engine -1.00 meas -0.984 se 0.019
+  forward  layers_1_blocks_0_drop_path2 engine +0.00 meas +0.000 se 0.007
+  grad     layers_1_blocks_0_drop_path2 engine -1.00 meas -0.984 se 0.019
+  forward  add_5                        engine +0.00 meas +0.002 se 0.005
+  grad     add_5                        engine -1.00 meas -0.984 se 0.019
+  forward  reshape_8                    engine +0.00 meas +0.002 se 0.005
+  grad     reshape_8                    engine -1.00 meas -0.984 se 0.019
+  grad     norm.bias                    engine -1.00 meas -0.963 se 0.017
+  forward  mean                         engine +0.00 meas +0.060 se 0.023
+  grad     mean                         engine -1.00 meas -0.963 se 0.017
+  forward  head_global_pool_flatten     engine +0.00 meas +0.060 se 0.023
+  grad     head_global_pool_flatten     engine -1.00 meas -0.963 se 0.017
+  grad     head.fc.bias                 engine +0.00 meas +0.000 se 0.000
+  forward  head_flatten                 engine +0.00 meas -0.444 se 0.041
+  grad     head_flatten                 engine +0.00 meas +0.000 se 0.000
+  param    patch_embed.proj.weight      engine -1.00 meas -1.054 se 0.031
+  param    patch_embed.proj.bias        engine -1.00 meas -0.852 se 0.033
+  param    patch_embed.norm.weight      engine -1.00 meas -0.776 se 0.042
+  param    patch_embed.norm.bias        engine -1.00 meas -0.815 se 0.031
+  param    layers.0.blocks.0.norm1.weight engine -1.00 meas -0.615 se 0.051
+  param    layers.0.blocks.0.norm1.bias engine -1.00 meas -0.777 se 0.048
+  param    layers.0.blocks.0.attn.relative_position_bias_table engine +0.00 meas -0.526 se 0.047
+  param    layers.0.blocks.0.attn.qkv.weight engine -0.75 meas -0.473 se 0.041
+  param    layers.0.blocks.0.attn.qkv.bias engine -0.75 meas -0.546 se 0.040
+  param    layers.0.blocks.0.attn.proj.weight engine -1.25 meas -0.955 se 0.044
+  param    layers.0.blocks.0.attn.proj.bias engine -1.00 meas -0.815 se 0.031
+  param    layers.0.blocks.0.norm2.weight engine -1.00 meas -0.805 se 0.040
+  param    layers.0.blocks.0.norm2.bias engine -1.00 meas -0.806 se 0.040
+  param    layers.0.blocks.0.mlp.fc1.weight engine -1.00 meas -0.820 se 0.032
+  param    layers.0.blocks.0.mlp.fc1.bias engine -1.00 meas -0.818 se 0.034
+  param    layers.0.blocks.0.mlp.fc2.weight engine -1.00 meas -0.804 se 0.031
+  param    layers.0.blocks.0.mlp.fc2.bias engine -1.00 meas -0.815 se 0.031
+  param    layers.1.downsample.norm.weight engine -1.00 meas -0.850 se 0.031
+  param    layers.1.downsample.norm.bias engine -1.00 meas -0.912 se 0.023
+  param    layers.1.downsample.reduction.weight engine -1.00 meas -0.922 se 0.027
+  param    layers.1.blocks.0.norm1.weight engine -1.00 meas -0.754 se 0.049
+  param    layers.1.blocks.0.norm1.bias engine -1.00 meas -0.915 se 0.028
+  param    layers.1.blocks.0.attn.relative_position_bias_table engine +0.00 meas -0.558 se 0.046
+  param    layers.1.blocks.0.attn.qkv.weight engine -0.75 meas -0.597 se 0.036
+  param    layers.1.blocks.0.attn.qkv.bias engine -0.75 meas -0.688 se 0.024
+  param    layers.1.blocks.0.attn.proj.weight engine -1.25 meas -1.097 se 0.039
+  param    layers.1.blocks.0.attn.proj.bias engine -1.00 meas -0.957 se 0.019
+  param    layers.1.blocks.0.norm2.weight engine -1.00 meas -0.847 se 0.048
+  param    layers.1.blocks.0.norm2.bias engine -1.00 meas -0.924 se 0.028
+  param    layers.1.blocks.0.mlp.fc1.weight engine -1.00 meas -0.873 se 0.033
+  param    layers.1.blocks.0.mlp.fc1.bias engine -1.00 meas -0.957 se 0.021
+  param    layers.1.blocks.0.mlp.fc2.weight engine -1.00 meas -0.873 se 0.035
+  param    layers.1.blocks.0.mlp.fc2.bias engine -1.00 meas -0.958 se 0.019
+  param    norm.weight                  engine -1.00 meas -0.808 se 0.038
+  param    norm.bias                    engine -1.00 meas -0.963 se 0.017
+  param    head.fc.weight               engine +0.00 meas +0.094 se 0.031
+  param    head.fc.bias                 engine +0.00 meas +0.000 se 0.000
+  delta    getitem_23_layout            engine -0.25 meas -0.303 se 0.016
+  delta    getitem_23_layout_permute    engine -0.25 meas -0.303 se 0.016
+  delta    getitem_24_layout            engine -0.25 meas -0.303 se 0.016
+  delta    getitem_24_layout_permute    engine -0.25 meas -0.303 se 0.016
+  delta    getitem_25_layout            engine -0.25 meas -0.303 se 0.016
+  delta    getitem_25_layout_permute    engine -0.25 meas -0.303 se 0.016
+  delta    matmul_query_canonical       engine -0.75 meas -0.811 se 0.017
+  delta    matmul_key_canonical         engine -0.25 meas -0.321 se 0.014
+  delta    matmul_1_value_canonical     engine -0.25 meas -0.301 se 0.017
+  delta    view_4_source_layout         engine +0.00 meas +0.011 se 0.005
+  delta    getitem_56_layout            engine -0.25 meas -0.332 se 0.017
+  delta    getitem_56_layout_permute    engine -0.25 meas -0.332 se 0.017
+  delta    getitem_57_layout            engine -0.25 meas -0.332 se 0.017
+  delta    getitem_57_layout_permute    engine -0.25 meas -0.332 se 0.017
+  delta    getitem_58_layout            engine -0.25 meas -0.332 se 0.017
+  delta    getitem_58_layout_permute    engine -0.25 meas -0.332 se 0.017
+  delta    matmul_2_query_canonical     engine -0.75 meas -0.835 se 0.021
+  delta    matmul_2_key_canonical       engine -0.25 meas -0.321 se 0.021
+  delta    matmul_3_value_canonical     engine -0.25 meas -0.319 se 0.021
+  delta    view_11_source_layout        engine +0.00 meas +0.017 se 0.017
+  delta    patch_embed.proj.bias        engine +0.00 meas -0.003 se 0.003
+  delta    permute                      engine +0.00 meas -0.003 se 0.003
+  delta    patch_embed.norm.bias        engine +0.00 meas -0.077 se 0.009
+  delta    layers_0_downsample          engine +0.00 meas -0.077 se 0.009
+  delta    layers.0.blocks.0.norm1.bias engine +0.00 meas -0.072 se 0.010
+  delta    pad                          engine +0.00 meas -0.072 se 0.010
+  delta    view                         engine +0.00 meas -0.072 se 0.010
+  delta    permute_1                    engine +0.00 meas -0.072 se 0.010
+  delta    view_1                       engine +0.00 meas -0.072 se 0.010
+  delta    view_2                       engine +0.00 meas -0.072 se 0.010
+  delta    layers.0.blocks.0.attn.qkv.bias engine -0.25 meas -0.303 se 0.016
+  delta    reshape                      engine -0.25 meas -0.303 se 0.016
+  delta    getitem_23                   engine -0.25 meas -0.311 se 0.017
+  delta    getitem_24                   engine -0.25 meas -0.321 se 0.014
+  delta    getitem_25                   engine -0.25 meas -0.301 se 0.017
+  delta    mul                          engine -0.75 meas -0.811 se 0.017
+  delta    transpose                    engine -0.25 meas -0.321 se 0.014
+  delta    matmul                       engine +0.00 meas -0.555 se 0.020
+  delta    add                          engine +0.00 meas -0.500 se 0.034
+  delta    layers_0_blocks_0_attn_softmax engine +0.00 meas -0.501 se 0.037
+  delta    matmul_1                     engine -0.25 meas -0.214 se 0.018
+  delta    reshape_1                    engine -0.25 meas -0.214 se 0.018
+  delta    layers.0.blocks.0.attn.proj.bias engine +0.00 meas +0.011 se 0.005
+  delta    view_4                       engine +0.00 meas +0.011 se 0.005
+  delta    view_5                       engine +0.00 meas +0.011 se 0.005
+  delta    permute_4                    engine +0.00 meas +0.011 se 0.005
+  delta    view_6                       engine +0.00 meas +0.011 se 0.005
+  delta    getitem_28                   engine +0.00 meas +0.011 se 0.005
+  delta    layers_0_blocks_0_drop_path1 engine +0.00 meas +0.011 se 0.005
+  delta    add_1                        engine +0.00 meas -0.063 se 0.009
+  delta    reshape_2                    engine +0.00 meas -0.063 se 0.009
+  delta    layers.0.blocks.0.norm2.bias engine +0.00 meas -0.056 se 0.009
+  delta    layers.0.blocks.0.mlp.fc1.bias engine +0.00 meas -0.071 se 0.014
+  delta    layers_0_blocks_0_mlp_act    engine +0.00 meas -0.074 se 0.013
+  delta    layers_0_blocks_0_mlp_norm   engine +0.00 meas -0.074 se 0.013
+  delta    layers.0.blocks.0.mlp.fc2.bias engine +0.00 meas -0.001 se 0.007
+  delta    layers_0_blocks_0_drop_path2 engine +0.00 meas -0.001 se 0.007
+  delta    add_2                        engine +0.00 meas -0.048 se 0.008
+  delta    reshape_3                    engine +0.00 meas -0.048 se 0.008
+  delta    pad_1                        engine +0.00 meas -0.048 se 0.008
+  delta    reshape_4                    engine +0.00 meas -0.048 se 0.008
+  delta    permute_5                    engine +0.00 meas -0.048 se 0.008
+  delta    flatten                      engine +0.00 meas -0.048 se 0.008
+  delta    layers.1.downsample.norm.bias engine +0.00 meas -0.036 se 0.008
+  delta    layers.1.downsample.reduction.weight engine +0.00 meas -0.035 se 0.015
+  delta    layers.1.blocks.0.norm1.bias engine +0.00 meas -0.085 se 0.016
+  delta    pad_2                        engine +0.00 meas -0.085 se 0.016
+  delta    view_7                       engine +0.00 meas -0.085 se 0.016
+  delta    permute_6                    engine +0.00 meas -0.085 se 0.016
+  delta    view_8                       engine +0.00 meas -0.085 se 0.016
+  delta    view_9                       engine +0.00 meas -0.085 se 0.016
+  delta    layers.1.blocks.0.attn.qkv.bias engine -0.25 meas -0.332 se 0.017
+  delta    reshape_5                    engine -0.25 meas -0.332 se 0.017
+  delta    getitem_56                   engine -0.25 meas -0.335 se 0.021
+  delta    getitem_57                   engine -0.25 meas -0.321 se 0.021
+  delta    getitem_58                   engine -0.25 meas -0.319 se 0.021
+  delta    mul_1                        engine -0.75 meas -0.835 se 0.021
+  delta    transpose_2                  engine -0.25 meas -0.321 se 0.021
+  delta    matmul_2                     engine +0.00 meas -0.560 se 0.023
+  delta    add_3                        engine +0.00 meas -0.528 se 0.020
+  delta    layers_1_blocks_0_attn_softmax engine +0.00 meas -0.576 se 0.018
+  delta    matmul_3                     engine -0.25 meas -0.224 se 0.027
+  delta    reshape_6                    engine -0.25 meas -0.224 se 0.027
+  delta    layers.1.blocks.0.attn.proj.bias engine +0.00 meas +0.017 se 0.017
+  delta    view_11                      engine +0.00 meas +0.017 se 0.017
+  delta    view_12                      engine +0.00 meas +0.017 se 0.017
+  delta    permute_9                    engine +0.00 meas +0.017 se 0.017
+  delta    view_13                      engine +0.00 meas +0.017 se 0.017
+  delta    getitem_61                   engine +0.00 meas +0.017 se 0.017
+  delta    layers_1_blocks_0_drop_path1 engine +0.00 meas +0.017 se 0.017
+  delta    add_4                        engine +0.00 meas -0.018 se 0.015
+  delta    reshape_7                    engine +0.00 meas -0.018 se 0.015
+  delta    layers.1.blocks.0.norm2.bias engine +0.00 meas -0.068 se 0.015
+  delta    layers.1.blocks.0.mlp.fc1.bias engine +0.00 meas -0.063 se 0.016
+  delta    layers_1_blocks_0_mlp_act    engine +0.00 meas -0.065 se 0.016
+  delta    layers_1_blocks_0_mlp_norm   engine +0.00 meas -0.065 se 0.016
+  delta    layers.1.blocks.0.mlp.fc2.bias engine +0.00 meas +0.005 se 0.017
+  delta    layers_1_blocks_0_drop_path2 engine +0.00 meas +0.005 se 0.017
+  delta    add_5                        engine +0.00 meas -0.005 se 0.015
+  delta    reshape_8                    engine +0.00 meas -0.005 se 0.015
+  delta    norm.bias                    engine +0.00 meas -0.054 se 0.015
+  delta    mean                         engine +0.00 meas +0.025 se 0.019
+  delta    head_global_pool_flatten     engine +0.00 meas +0.025 se 0.019
+  delta    head.fc.bias                 engine +0.00 meas +0.033 se 0.021
+  delta    head_flatten                 engine +0.00 meas +0.033 se 0.021
+unobservable: [('delta', 'head.fc.weight'), ('delta', 'layers.0.blocks.0.attn.proj.weight'), ('delta', 'layers.0.blocks.0.attn.qkv.weight'), ('delta', 'layers.0.blocks.0.mlp.fc1.weight'), ('delta', 'layers.0.blocks.0.mlp.fc2.weight'), ('delta', 'layers.0.blocks.0.norm1.weight'), ('delta', 'layers.0.blocks.0.norm2.weight'), ('delta', 'layers.1.blocks.0.attn.proj.weight'), ('delta', 'layers.1.blocks.0.attn.qkv.weight'), ('delta', 'layers.1.blocks.0.mlp.fc1.weight'), ('delta', 'layers.1.blocks.0.mlp.fc2.weight'), ('delta', 'layers.1.blocks.0.norm1.weight'), ('delta', 'layers.1.blocks.0.norm2.weight'), ('delta', 'layers.1.downsample.norm.weight'), ('delta', 'norm.weight'), ('delta', 'patch_embed.norm.weight'), ('delta', 'patch_embed.proj.weight'), ('forward', 'head.fc.weight'), ('forward', 'layers.0.blocks.0.attn.proj.weight'), ('forward', 'layers.0.blocks.0.attn.qkv.weight'), ('forward', 'layers.0.blocks.0.mlp.fc1.weight'), ('forward', 'layers.0.blocks.0.mlp.fc2.weight'), ('forward', 'layers.0.blocks.0.norm1.weight'), ('forward', 'layers.0.blocks.0.norm2.weight'), ('forward', 'layers.1.blocks.0.attn.proj.weight'), ('forward', 'layers.1.blocks.0.attn.qkv.weight'), ('forward', 'layers.1.blocks.0.mlp.fc1.weight'), ('forward', 'layers.1.blocks.0.mlp.fc2.weight'), ('forward', 'layers.1.blocks.0.norm1.weight'), ('forward', 'layers.1.blocks.0.norm2.weight'), ('forward', 'layers.1.downsample.norm.weight'), ('forward', 'norm.weight'), ('forward', 'patch_embed.norm.weight'), ('forward', 'patch_embed.proj.weight'), ('grad', 'getitem_23_layout'), ('grad', 'getitem_23_layout_permute'), ('grad', 'getitem_24_layout'), ('grad', 'getitem_24_layout_permute'), ('grad', 'getitem_25_layout'), ('grad', 'getitem_25_layout_permute'), ('grad', 'getitem_56_layout'), ('grad', 'getitem_56_layout_permute'), ('grad', 'getitem_57_layout'), ('grad', 'getitem_57_layout_permute'), ('grad', 'getitem_58_layout'), ('grad', 'getitem_58_layout_permute'), ('grad', 'head.fc.weight'), ('grad', 'layers.0.blocks.0.attn.proj.weight'), ('grad', 'layers.0.blocks.0.attn.qkv.weight'), ('grad', 'layers.0.blocks.0.mlp.fc1.weight'), ('grad', 'layers.0.blocks.0.mlp.fc2.weight'), ('grad', 'layers.0.blocks.0.norm1.weight'), ('grad', 'layers.0.blocks.0.norm2.weight'), ('grad', 'layers.1.blocks.0.attn.proj.weight'), ('grad', 'layers.1.blocks.0.attn.qkv.weight'), ('grad', 'layers.1.blocks.0.mlp.fc1.weight'), ('grad', 'layers.1.blocks.0.mlp.fc2.weight'), ('grad', 'layers.1.blocks.0.norm1.weight'), ('grad', 'layers.1.blocks.0.norm2.weight'), ('grad', 'layers.1.downsample.norm.weight'), ('grad', 'norm.weight'), ('grad', 'patch_embed.norm.weight'), ('grad', 'patch_embed.proj.weight')]
