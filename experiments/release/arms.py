@@ -62,6 +62,7 @@ def construct(cfg, *, sparse_moe=None, indexer_loss=False):
 
 
 def initialize(cfg, model):
+    from experiments.nested_init import nest_    # nested_init uses this module's init stds
     info = {}
     if cfg.arm in {"sp", "mup"}:
         shapes = ordinary_shapes(cfg)
@@ -71,18 +72,23 @@ def initialize(cfg, model):
                 if std is not None:
                     parameter.normal_(0, std)
         info["mup_shapes"] = shapes
+        if cfg.nested_init:
+            nest_(cfg, model, info)
         return info
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
         traced, derivation, rules = _engine(cfg)
     scale = target_scale(cfg)
     traced.init_(model, rules, scale)
-    traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
-    return {
+    info = {
         "traced": traced,
         "derivation": derivation,
         "rules": rules,
         "stated": [str(item) for item in derivation.stated],
     }
+    if cfg.nested_init:
+        nest_(cfg, model, info)
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+    return info
 
 
 def make_groups(cfg, model, info):
