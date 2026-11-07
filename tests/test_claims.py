@@ -171,6 +171,16 @@ def test_new_claims_drive_their_rules(monkeypatch):
     assert rules.forward(attend, [-keys, n], None, ctx) == [n - keys / 4]   # the noise term now dominates
 
 
+def _softplus_mlp():
+    """A trained softplus MLP: its act delta reads claims.ACT_SOFTPLUS_LIPSCHITZ."""
+    from tensor_engine import Graph
+    g = Graph()
+    hidden = g.dim("hidden", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "V"), "softplus")
+    g.loss(g.linear(h, g.dim("out"), "R"))
+    return g
+
+
 def test_every_reader_of_a_regime_claim_states_the_regime():
     """A claim whose exponent reading is conditional on a `Stated` regime (`Claim.regime`) is reported with it: for
     each primitive that reads the claim (`claim_readers.readers`), every op of its kinds in graphs where the derivation
@@ -204,7 +214,8 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
     runs = [(deep_transformer(), ADAM), (deep_transformer(stream="normalized"), ADAM), (hdit_graph(), ADAM),
             (experts(), ADAM), (deep_transformer(), SGD), (experts(), SGD), (routed(), ADAM),
             (hyper_residual.conformance_graph(), ADAM),   # mix and hyper_residual: claims.COEFFICIENT_GRADIENT
-            (attention_block(), ADAM)]                    # growing keys: the contraction's backward sums grow
+            (attention_block(), ADAM),                    # growing keys: the contraction's backward sums grow
+            (_softplus_mlp(), ADAM)]                      # act: claims.ACT_SOFTPLUS_LIPSCHITZ
     read_in = []                                    # per run: its graph, derivation and the claims it read
     for graph, optimizer in runs:
         with claims_used() as read:
@@ -280,7 +291,7 @@ def _regime_reaches(regime, params, graph, derivation) -> bool:
 
 
 def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
-    """On the pre-norm, normalised-stream and hierarchical-DiT test graphs under Adam and SGD, each derivation that
+    """On the pre-norm, normalised-stream, hierarchical-DiT and softplus MLP test graphs under Adam and SGD, each derivation that
     reads a claim with a `Claim.regime` (`claims_used`) lists that regime in `Derivation.stated`; every such claim read
     by an engine function (`claim_readers.readers`) is read by one of these derivations, and the claims with no reader
     are the listed ones. Only claims read by forward readers only: a backward regime is stated only when a trained
@@ -291,7 +302,7 @@ def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
     from tensor_engine.model_zoo.models import deep_transformer, hdit_graph
 
     read_in = []                                    # per graph: its derivation and the claims it read
-    for graph in (deep_transformer(), deep_transformer(stream="normalized"), hdit_graph()):
+    for graph in (deep_transformer(), deep_transformer(stream="normalized"), hdit_graph(), _softplus_mlp()):
         for optimizer in (ADAM, SGD):
             with claims_used() as read:
                 derivation = derive_for(graph, optimizer)
