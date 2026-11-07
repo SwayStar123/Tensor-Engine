@@ -270,7 +270,6 @@ def test_lean_templates_fill(claim):
     for template in templates:
         filled = claim._fill(template)
         assert "{c" not in filled and "{k_" not in filled
-    assert "Ops." not in claim.lean_identity                        # self-contained Mathlib statements
     assert claim.lean_identity.count("(") == claim.lean_identity.count(")")
     if claim.lean_scaling is not None:
         for i, term in enumerate(claim.terms):

@@ -25,7 +25,7 @@ mask / sink ops are torch functions of their primitive modules)."""
 from __future__ import annotations
 
 from .core import F, Claim, PROBABILITY, claim_exports
-from .positivity import VALUE_CHANGE_READING
+from .positivity import COMMON_PART, VALUE_CHANGE_READING
 
 AREA = "Compression"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic")
@@ -265,15 +265,19 @@ _POOL_VALUES = ("the values' gradient p_j g, its weight read spread (SPREAD_POOL
 
 ATTAINS_ENTRIES = {
     # ----- pool -----
+    ('pool', 'forward', 'equicorrelated_sum', 0, 'x0'): COMMON_PART,     # the common part's size (`common_part`)
     ('pool', 'forward', 'convex_mean_plus_noise', 0, 'x0'):
         'upper_only: the common part rests on value_independence beta (an assumption)',
     ('pool', 'forward', 'convex_mean_plus_noise', 1, 'x0'): 'lower: convex_mean_plus_noise',   # sum w^2 >= 1/n
     ('pool', 'backward', 'block_softmax_weights', 0, 'in0: g'): 'lower: block_softmax_weights',
-    ('pool', 'backward', 'block_softmax_derivative', 0, 'in0: g'): 'upper_only: ' + _POOL_VALUES,
-    ('pool', 'backward', 'passthrough', 0, 'in0: g'): 'upper_only: ' + _POOL_VALUES,
     ('pool', 'backward', 'block_softmax_derivative', 0, 'in1: g+x0'): "upper_only: the logits' gradient " + _SPREAD,
     ('pool', 'param_activation', 'block_softmax_derivative', 0, 'x0'):
         "upper_only: the bias gradient is the logits' " + _SPREAD,
+    # the weights' change through the softmax derivative (a factor of the change terms), and the weights themselves
+    **{('pool', 'delta', 'block_softmax_derivative', 0, role):
+       "upper_only: the weights' change through the softmax derivative, " + _SPREAD
+       for role in ('dx0+dx1+gain', 'dx0+gain+mu', 'dx1+gain+x0', 'gain+mu+x0')},
+    ('pool', 'delta', 'block_softmax_weights', 0, 'dx0+gain'): 'lower: block_softmax_weights',
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'): 'upper_only: ' + _ALIGNED,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain'):
         'upper_only: ' + VALUE_CHANGE_READING,
@@ -298,7 +302,7 @@ ATTAINS_ENTRIES = {
     # ----- sink_softmax -----
     ('sink_softmax', 'forward', 'sink_softmax_normalisation', 0, '1'): 'lower: sink_softmax_normalisation',
     ('sink_softmax', 'delta', 'block_softmax_derivative', 0, 'dx0'): "upper_only: the weights' change " + _SPREAD,
-    ('sink_softmax', 'delta', 'passthrough', 0, 'mu'):
+    ('sink_softmax', 'delta', 'sink_softmax_normalisation', 0, 'mu'):
         ("upper_only: the sink's own update moves each weight by -p_k p_sink db, read with spread weights; a training "
          "statement (one step's update)"),
     ('sink_softmax', 'backward', 'block_softmax_derivative', 0, 'in0: g'): "upper_only: the scores' gradient " + _SPREAD,

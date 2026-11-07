@@ -3,7 +3,6 @@
    claim has an exponent reading) per claim. Finite sums (Cauchy-Schwarz over a support, the expansion of a square),
    second moments of uncorrelated terms, the weights' split's Gaussian moments (Isserlis for independent N(0, s)
    coordinates), and the calculus of softplus. -/
-import TensorEngine.OpsReal.Gates
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
@@ -95,6 +94,16 @@ lemma hasDerivAt_sqrt_softplus (z : ℝ) :
     HasDerivAt (fun t => Real.sqrt (Real.log (1 + Real.exp t)))
       (1 / (1 + Real.exp (-z)) / (2 * Real.sqrt (Real.log (1 + Real.exp z)))) z :=
   (hasDerivAt_softplus z).sqrt (softplus_pos z).ne'
+
+/-- Entrywise f² ≤ a g² + b, b ≥ 0, gives ms f ≤ a ms g + b. -/
+lemma meanSquare_le_mul_add {n : ℕ} (f g : Fin n → ℝ) {a b : ℝ} (hb : 0 ≤ b) (h : ∀ i, f i ^ 2 ≤ a * g i ^ 2 + b) :
+    Ops.meanSquare n f ≤ a * Ops.meanSquare n g + b := by
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · simp [Ops.meanSquare_eq, hb]
+  have hn' : (0 : ℝ) < n := by exact_mod_cast hn
+  rw [Ops.meanSquare_eq, Ops.meanSquare_eq, div_le_iff₀ hn', add_mul, mul_assoc, div_mul_cancel₀ _ hn'.ne']
+  calc ∑ i, f i ^ 2 ≤ ∑ i, (a * g i ^ 2 + b) := Finset.sum_le_sum fun i _ => h i
+    _ = a * ∑ i, g i ^ 2 + b * n := by rw [Finset.sum_add_distrib, ← Finset.mul_sum]; simp [mul_comm]
 
 end RoutingProofs
 
@@ -683,10 +692,36 @@ lemma exec_softplus_bounds (z : ℝ) :
         _ ≤ _ := Real.log_le_log (Real.exp_pos _) (by linarith)
   · exact ⟨softplus_mono (neg_abs_le z), softplus_mono (le_abs_self z)⟩
 
+namespace RoutingProofs
+
+/-- softplus `≤ log 2 + |z|` (`1 + e^z ≤ 2 e^|z|`; above torch's threshold `z ≤ log 2 + |z|`). -/
+theorem exec_softplus_le (z : ℝ) : Ops.softplus z ≤ Real.log 2 + |z| := by
+  have hl : 0 ≤ Real.log 2 := Real.log_nonneg one_le_two
+  rw [Ops.softplus_real]
+  split_ifs
+  · linarith [le_abs_self z]
+  rw [← Real.log_exp |z|, ← Real.log_mul two_ne_zero (Real.exp_pos _).ne']
+  refine Real.log_le_log (by positivity) ?_
+  have h1 : 1 ≤ Real.exp |z| := Real.one_le_exp (abs_nonneg z)
+  have h2 : Real.exp z ≤ Real.exp |z| := Real.exp_le_exp.mpr (le_abs_self z)
+  linarith
+
+end RoutingProofs
+
 theorem act_softplus_forward_identity_holds : act_softplus_forward_identity := by
   unfold act_softplus_forward_identity
-  simp only [← Ops.softplus_real, ← Ops.sqrtSoftplus_real]
-  refine ⟨fun z => ⟨Ops.softplus_pos z, exec_softplus_bounds z⟩, ?_⟩
+  have hl : 0 ≤ Real.log 2 := Real.log_nonneg one_le_two
+  refine ⟨fun z => ⟨Ops.softplus_pos z, (exec_softplus_bounds z).1, (exec_softplus_bounds z).2, exec_softplus_le z⟩,
+    fun n x => ⟨?_, ?_⟩, ?_⟩
+  · refine (meanSquare_le_mul_add _ x (a := 2) (b := 2 * Real.log 2 ^ 2) (by positivity) fun i => ?_).trans_eq
+      (by ring)
+    have h0 := (Ops.softplus_pos (x i)).le
+    have h1 := exec_softplus_le (x i)
+    nlinarith [sq_nonneg (Real.log 2 - |x i|), sq_abs (x i), abs_nonneg (x i)]
+  · refine (meanSquare_le_mul_add _ x (a := 1 / 2) (b := Real.log 2 + 1 / 2) (by positivity)
+      fun i => ?_).trans_eq (by ring)
+    rw [Ops.sqrtSoftplus_real, Real.sq_sqrt (Ops.softplus_pos (x i)).le]
+    nlinarith [exec_softplus_le (x i), sq_nonneg (|x i| - 1), sq_abs (x i)]
   intro n R x hn hx
   have hb : ∀ i, Real.log (1 + Real.exp (-R)) ≤ Ops.softplus (x i) ∧
       Ops.softplus (x i) ≤ Real.log (1 + Real.exp R) := fun i =>
@@ -707,56 +742,211 @@ theorem act_softplus_forward_scaling_holds : act_softplus_forward_scaling := by
 
 /-! ### act_softplus_lipschitz -/
 
+namespace RoutingProofs
+
+/-- log(1 + e^z) = z + log(1 + e^-z). -/
+lemma log_one_add_exp_eq (z : ℝ) : Real.log (1 + Real.exp z) = z + Real.log (1 + Real.exp (-z)) := by
+  have h : 1 + Real.exp z = Real.exp z * (1 + Real.exp (-z)) := by
+    rw [mul_add, ← Real.exp_add, add_neg_cancel, Real.exp_zero]
+    ring
+  rw [h, Real.log_mul (Real.exp_pos z).ne' (show (0 : ℝ) < 1 + Real.exp (-z) by positivity).ne', Real.log_exp]
+
+/-- The executed softplus lies within [0, τ], τ = log(1 + e^-20), below the ideal one (0 up to the threshold). -/
+lemma exec_softplus_gap (z : ℝ) :
+    0 ≤ Real.log (1 + Real.exp z) - Ops.softplus z ∧
+      Real.log (1 + Real.exp z) - Ops.softplus z ≤ Real.log (1 + Real.exp (-20)) := by
+  rw [Ops.softplus_real]
+  split_ifs with h
+  · rw [log_one_add_exp_eq z, add_sub_cancel_left]
+    exact ⟨(softplus_pos (-z)).le, softplus_mono (by linarith)⟩
+  · rw [sub_self]
+    exact ⟨le_rfl, (softplus_pos (-20)).le⟩
+
+/-- The executed √softplus lies within [0, τ / (2 √20)] below the ideal one: above 20,
+    √L − √z = (L − z) / (√L + √z) with √L, √z ≥ √20. -/
+lemma exec_sqrt_softplus_gap (z : ℝ) :
+    0 ≤ Real.sqrt (Real.log (1 + Real.exp z)) - Ops.sqrtSoftplus z ∧
+      Real.sqrt (Real.log (1 + Real.exp z)) - Ops.sqrtSoftplus z
+        ≤ Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20) := by
+  have hτ := (softplus_pos (-20)).le
+  have h20 : 0 < Real.sqrt 20 := Real.sqrt_pos.mpr (by norm_num)
+  rw [Ops.sqrtSoftplus_real, Ops.softplus_real]
+  split_ifs with h
+  · obtain ⟨g0, g1⟩ := exec_softplus_gap z
+    rw [Ops.softplus_real, ite_eq_left h] at g0 g1
+    set L := Real.log (1 + Real.exp z)
+    have hs : Real.sqrt z ≤ Real.sqrt L := Real.sqrt_le_sqrt (by linarith)
+    have ht : Real.sqrt 20 ≤ Real.sqrt z := Real.sqrt_le_sqrt h.le
+    have hL := Real.sq_sqrt (show 0 ≤ L by linarith)
+    have hz := Real.sq_sqrt (show 0 ≤ z by linarith)
+    refine ⟨by linarith, ?_⟩
+    rw [le_div_iff₀ (by positivity)]
+    nlinarith [mul_le_mul_of_nonneg_left (show 2 * Real.sqrt 20 ≤ Real.sqrt L + Real.sqrt z by linarith)
+      (show 0 ≤ Real.sqrt L - Real.sqrt z by linarith)]
+  · rw [sub_self]
+    exact ⟨le_rfl, by positivity⟩
+
+/-- A function within [0, τ] below a c-Lipschitz one moves by at most c |a − b| + τ. -/
+lemma abs_sub_le_of_gap {F f : ℝ → ℝ} {c τ : ℝ} (hF : ∀ a b, |F a - F b| ≤ c * |a - b|)
+    (hg : ∀ z, 0 ≤ F z - f z ∧ F z - f z ≤ τ) (a b : ℝ) : |f a - f b| ≤ c * |a - b| + τ := by
+  have h1 := hF a b
+  obtain ⟨ha0, ha1⟩ := hg a
+  obtain ⟨hb0, hb1⟩ := hg b
+  have h2 : |(F a - f a) - (F b - f b)| ≤ τ := abs_sub_le_iff.mpr ⟨by linarith, by linarith⟩
+  calc |f a - f b| = |(F a - F b) - ((F a - f a) - (F b - f b))| := by ring_nf
+    _ ≤ |F a - F b| + |(F a - f a) - (F b - f b)| := abs_sub _ _
+    _ ≤ c * |a - b| + τ := add_le_add h1 h2
+
+/-- |Δ| ≤ c |d| + τ gives Δ² ≤ 2 c² d² + 2 τ². -/
+lemma sq_le_of_abs_le_add {Δ d c τ : ℝ} (h : |Δ| ≤ c * |d| + τ) :
+    Δ ^ 2 ≤ 2 * c ^ 2 * d ^ 2 + 2 * τ ^ 2 := by
+  have := pow_le_pow_left₀ (abs_nonneg Δ) h 2
+  rw [sq_abs] at this
+  nlinarith [sq_nonneg (c * |d| - τ), sq_abs d, abs_nonneg d]
+
+lemma ideal_softplus_lipschitz (a b : ℝ) :
+    |Real.log (1 + Real.exp a) - Real.log (1 + Real.exp b)| ≤ 1 * |a - b| :=
+  abs_sub_le_of_deriv hasDerivAt_softplus (fun y => by
+    rw [abs_of_pos (sigma_pos y)]; exact sigma_le_one y) a b
+
+lemma ideal_sqrt_softplus_lipschitz (a b : ℝ) :
+    |Real.sqrt (Real.log (1 + Real.exp a)) - Real.sqrt (Real.log (1 + Real.exp b))| ≤ 1 / 2 * |a - b| :=
+  abs_sub_le_of_deriv hasDerivAt_sqrt_softplus (fun y => by
+    rw [abs_of_pos (sqrt_deriv_pos y)]; exact sqrt_deriv_le y) a b
+
+/-- On one side of the threshold the executed softplus and √softplus are 1- and 1/2-Lipschitz: below it they are the
+    ideal ones, above it z and √z (√a + √b ≥ 2). -/
+lemma exec_softplus_same_side {a b : ℝ} (h : a ≤ 20 ↔ b ≤ 20) :
+    |Ops.softplus a - Ops.softplus b| ≤ 1 * |a - b| ∧
+      |Ops.sqrtSoftplus a - Ops.sqrtSoftplus b| ≤ 1 / 2 * |a - b| := by
+  simp only [Ops.sqrtSoftplus_real, Ops.softplus_real]
+  by_cases ha : a ≤ 20
+  · rw [ite_eq_right (not_lt.mpr ha), ite_eq_right (not_lt.mpr (h.mp ha))]
+    exact ⟨ideal_softplus_lipschitz a b, ideal_sqrt_softplus_lipschitz a b⟩
+  · have hb : 20 < b := not_le.mp (fun hb => ha (h.mpr hb))
+    have ha' : 20 < a := not_le.mp ha
+    rw [ite_eq_left ha', ite_eq_left hb, one_mul]
+    refine ⟨le_rfl, ?_⟩
+    have hsa : 1 ≤ Real.sqrt a := Real.one_le_sqrt.mpr (by linarith)
+    have hsb : 1 ≤ Real.sqrt b := Real.one_le_sqrt.mpr (by linarith)
+    have e : a - b = (Real.sqrt a - Real.sqrt b) * (Real.sqrt a + Real.sqrt b) := by
+      linear_combination Real.sq_sqrt (show 0 ≤ b by linarith) - Real.sq_sqrt (show 0 ≤ a by linarith)
+    rw [e, abs_mul, abs_of_pos (by linarith : 0 < Real.sqrt a + Real.sqrt b)]
+    nlinarith [abs_nonneg (Real.sqrt a - Real.sqrt b)]
+
+/-- A straddling entry moves by at most c |d| + τ, one on one side by at most c |d|: in mean square,
+    ms Δ ≤ 2 c² ms d + 2 τ² ms s, with s the straddle indicator. -/
+lemma meanSquare_le_straddle {n : ℕ} (x d : Fin n → ℝ) {f : ℝ → ℝ} {c τ : ℝ}
+    (hgap : ∀ a b, |f a - f b| ≤ c * |a - b| + τ) (hside : ∀ {a b : ℝ}, (a ≤ 20 ↔ b ≤ 20) → |f a - f b| ≤ c * |a - b|) :
+    Ops.meanSquare n (fun i => f (x i + d i) - f (x i))
+      ≤ 2 * c ^ 2 * Ops.meanSquare n d +
+        2 * τ ^ 2 * Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1) := by
+  simp only [Ops.meanSquare_eq]
+  rw [mul_div_assoc', mul_div_assoc', ← add_div]
+  refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg n)
+  rw [Finset.mul_sum, Finset.mul_sum, ← Finset.sum_add_distrib]
+  refine Finset.sum_le_sum fun i _ => ?_
+  have e : x i + d i - x i = d i := by ring
+  by_cases h : (x i ≤ 20 ↔ x i + d i ≤ 20)
+  · rw [ite_eq_left h]
+    have := pow_le_pow_left₀ (abs_nonneg _) ((hside h.symm).trans_eq (by rw [e])) 2
+    rw [sq_abs, mul_pow, sq_abs] at this
+    nlinarith [mul_nonneg (sq_nonneg c) (sq_nonneg (d i))]
+  · rw [ite_eq_right h]
+    have := sq_le_of_abs_le_add ((hgap (x i + d i) (x i)).trans_eq (by rw [e]))
+    linarith
+
+end RoutingProofs
+
 theorem act_softplus_lipschitz_identity_holds : act_softplus_lipschitz_identity := by
-  intro n x d
-  have h1 : ∀ a b : ℝ, |Real.log (1 + Real.exp a) - Real.log (1 + Real.exp b)| ≤ 1 * |a - b| :=
-    abs_sub_le_of_deriv hasDerivAt_softplus (fun y => by
-      rw [abs_of_pos (sigma_pos y)]; exact sigma_le_one y)
-  have h2 : ∀ a b : ℝ, |Real.sqrt (Real.log (1 + Real.exp a)) - Real.sqrt (Real.log (1 + Real.exp b))|
-      ≤ 1 / 2 * |a - b| :=
-    abs_sub_le_of_deriv hasDerivAt_sqrt_softplus (fun y => by
-      rw [abs_of_pos (sqrt_deriv_pos y)]; exact sqrt_deriv_le y)
-  have step : ∀ (c : ℝ) (f : ℝ → ℝ) (i : Fin n), (∀ a b, |f a - f b| ≤ c * |a - b|) →
-      (f (x i + d i) - f (x i)) ^ 2 ≤ c ^ 2 * d i ^ 2 := fun c f i h => by
-    have := h (x i + d i) (x i)
-    rw [add_sub_cancel_left] at this
-    exact abs_sub_sq_le this
-  refine ⟨?_, ?_⟩
-  · calc ∑ i, (Real.log (1 + Real.exp (x i + d i)) - Real.log (1 + Real.exp (x i))) ^ 2
-        ≤ ∑ i, 1 ^ 2 * d i ^ 2 :=
-          Finset.sum_le_sum fun i _ => step 1 (fun t => Real.log (1 + Real.exp t)) i h1
-      _ = ∑ i, d i ^ 2 := by simp
-  · calc ∑ i, (Real.sqrt (Real.log (1 + Real.exp (x i + d i))) - Real.sqrt (Real.log (1 + Real.exp (x i)))) ^ 2
-        ≤ ∑ i, (1 / 2) ^ 2 * d i ^ 2 :=
-          Finset.sum_le_sum fun i _ => step (1 / 2) (fun t => Real.sqrt (Real.log (1 + Real.exp t))) i h2
-      _ = (1 / 2) ^ 2 * ∑ i, d i ^ 2 := by rw [Finset.mul_sum]
+  have hτ := (softplus_pos (-20)).le
+  have hτs : 0 ≤ Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20) := by positivity
+  have e1 := abs_sub_le_of_gap ideal_softplus_lipschitz exec_softplus_gap
+  have e2 := abs_sub_le_of_gap ideal_sqrt_softplus_lipschitz exec_sqrt_softplus_gap
+  refine ⟨⟨?_, fun z hz => by rw [Ops.softplus_real, ite_eq_left hz]⟩,
+    fun a b => ⟨by simpa using e1 a b, e2 a b⟩, fun n x d => ⟨?_, ?_⟩, fun n x d => ⟨?_, ?_⟩⟩
+  · rw [Ops.softplus_real, ite_eq_right (lt_irrefl _), log_one_add_exp_eq]
+  · refine meanSquare_le_mul_add _ d (by positivity) fun i => ?_
+    have := sq_le_of_abs_le_add ((e1 (x i + d i) (x i)).trans_eq (by rw [add_sub_cancel_left]))
+    linarith
+  · exact meanSquare_le_mul_add _ d (by positivity) fun i =>
+      sq_le_of_abs_le_add ((e2 (x i + d i) (x i)).trans_eq (by rw [add_sub_cancel_left]))
+  · simpa using meanSquare_le_straddle x d (by simpa using e1)
+      fun h => (exec_softplus_same_side h).1
+  · exact meanSquare_le_straddle x d e2 fun h => (exec_softplus_same_side h).2
 
 theorem act_softplus_lipschitz_scaling_holds : act_softplus_lipschitz_scaling := by
-  intro N δ hN
-  simp only [rpow_sq_eq hN]
-  congr 2; ring
+  intro N δ K n x d _ hd hs
+  obtain ⟨h1, h2⟩ := act_softplus_lipschitz_identity_holds.2.2.2 n x d
+  rw [one_mul, ← hd]
+  have hτ := sq_nonneg (Real.log (1 + Real.exp (-20)))
+  have hτs := sq_nonneg (Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20))
+  constructor
+  · nlinarith [mul_le_mul_of_nonneg_left hs hτ]
+  · nlinarith [mul_le_mul_of_nonneg_left hs hτs]
 
 /-! ### act_softplus_backward -/
 
+namespace RoutingProofs
+
+lemma softplusVjp_eq (dy x : ℝ) : Ops.softplusVjp dy x = dy * Ops.softplusVjp 1 x := by
+  simp only [Ops.softplusVjp_real]
+  split_ifs <;> ring
+
+/-- On the log1p branch the factor is the sigmoid: e^x / (e^x + 1) = 1 / (1 + e^-x). -/
+lemma softplusVjp_one_le (x : ℝ) (h : ¬ 20 < x) : Ops.softplusVjp 1 x = 1 / (1 + Real.exp (-x)) := by
+  rw [Ops.softplusVjp_real, ite_eq_right h, sigma_eq, one_mul, add_comm]
+
+lemma abs_softplusVjp_le (dy x : ℝ) : |Ops.softplusVjp dy x| ≤ |dy| := by
+  rw [softplusVjp_eq, abs_mul]
+  by_cases h : 20 < x
+  · rw [Ops.softplusVjp_real, ite_eq_left h, abs_one, mul_one]
+  · rw [softplusVjp_one_le x h, abs_of_pos (sigma_pos x)]
+    exact mul_le_of_le_one_right (abs_nonneg dy) (sigma_le_one x)
+
+lemma abs_sqrtSoftplusVjp_le (dy x : ℝ) : |Ops.sqrtSoftplusVjp dy x| ≤ |dy| / 2 := by
+  rw [Ops.sqrtSoftplusVjp_real, softplusVjp_eq, abs_mul, abs_div, abs_mul, abs_two,
+    abs_of_pos (Real.sqrt_pos.mpr (Ops.softplus_pos x))]
+  by_cases h : 20 < x
+  · rw [Ops.softplusVjp_real, ite_eq_left h, abs_one, mul_one, Ops.softplus_real, ite_eq_left h]
+    have : 1 ≤ Real.sqrt x := Real.one_le_sqrt.mpr (by linarith)
+    exact div_le_div_of_nonneg_left (abs_nonneg dy) (by norm_num) (by linarith)
+  · rw [softplusVjp_one_le x h, abs_of_pos (sigma_pos x), Ops.softplus_real, ite_eq_right h]
+    have hq := sqrt_deriv_le x
+    have hs := Real.sqrt_pos.mpr (softplus_pos x)
+    calc |dy| / (2 * Real.sqrt (Real.log (1 + Real.exp x))) * (1 / (1 + Real.exp (-x)))
+        = |dy| * (1 / (1 + Real.exp (-x)) / (2 * Real.sqrt (Real.log (1 + Real.exp x)))) := by ring
+      _ ≤ |dy| * (1 / 2) := mul_le_mul_of_nonneg_left hq (abs_nonneg dy)
+      _ = |dy| / 2 := by ring
+
+/-- Off the threshold the executed softplus has derivative `softplusVjp 1 x` (sigmoid below, 1 above). -/
+lemma hasDerivAt_exec_softplus {x : ℝ} (hx : x ≠ 20) :
+    HasDerivAt (fun t => Ops.softplus t) (Ops.softplusVjp 1 x) x := by
+  rcases lt_or_gt_of_ne hx with h | h
+  · rw [softplusVjp_one_le x (by linarith)]
+    refine (hasDerivAt_softplus x).congr_of_eventuallyEq ?_
+    filter_upwards [Iio_mem_nhds h] with t ht
+    rw [Ops.softplus_real, ite_eq_right (show ¬ 20 < t by simp at ht; linarith)]
+  · rw [Ops.softplusVjp_real, ite_eq_left h]
+    refine (hasDerivAt_id x).congr_of_eventuallyEq ?_
+    filter_upwards [Ioi_mem_nhds h] with t ht
+    rw [Ops.softplus_real, ite_eq_left (show 20 < t from ht)]
+    rfl
+
+end RoutingProofs
+
 theorem act_softplus_backward_identity_holds : act_softplus_backward_identity := by
-  refine ⟨fun z => ⟨hasDerivAt_softplus z, sigma_pos z, sigma_le_one z⟩,
-    fun z => ⟨hasDerivAt_sqrt_softplus z, sqrt_deriv_pos z, sqrt_deriv_le z⟩, fun n dy x => ⟨?_, ?_⟩⟩
-  · refine Finset.sum_le_sum fun i _ => ?_
-    have h0 := sigma_pos (x i)
-    have h1 := sigma_le_one (x i)
-    have : (1 / (1 + Real.exp (-x i))) ^ 2 ≤ 1 := by nlinarith
-    calc (dy i * (1 / (1 + Real.exp (-x i)))) ^ 2 = dy i ^ 2 * (1 / (1 + Real.exp (-x i))) ^ 2 := by ring
-      _ ≤ dy i ^ 2 * 1 := mul_le_mul_of_nonneg_left this (sq_nonneg _)
-      _ = dy i ^ 2 := by ring
-  · rw [Finset.mul_sum]
-    refine Finset.sum_le_sum fun i _ => ?_
-    have h0 := sqrt_deriv_pos (x i)
-    have h1 := sqrt_deriv_le (x i)
-    set q := 1 / (1 + Real.exp (-x i)) / (2 * Real.sqrt (Real.log (1 + Real.exp (x i))))
-    have : q ^ 2 ≤ (1 / 2) ^ 2 := pow_le_pow_left₀ h0.le h1 2
-    calc (dy i * q) ^ 2 = dy i ^ 2 * q ^ 2 := by ring
-      _ ≤ dy i ^ 2 * (1 / 2) ^ 2 := mul_le_mul_of_nonneg_left this (sq_nonneg _)
-      _ = (1 / 2) ^ 2 * dy i ^ 2 := by ring
+  refine ⟨fun x hx => ⟨hasDerivAt_exec_softplus hx, ?_⟩,
+    fun dy x => ⟨abs_softplusVjp_le dy x, abs_sqrtSoftplusVjp_le dy x⟩, fun n dy x => ⟨?_, ?_⟩⟩
+  · have h := (hasDerivAt_exec_softplus hx).sqrt (Ops.softplus_pos x).ne'
+    rw [Ops.sqrtSoftplusVjp_real, softplusVjp_eq]
+    convert h using 1
+    · funext t; exact Ops.sqrtSoftplus_real t
+    · ring
+  · exact (meanSquare_le_mul _ dy (1 ^ 2) fun i => abs_sub_sq_le
+      ((abs_softplusVjp_le (dy i) (x i)).trans_eq (one_mul _).symm)).trans_eq (by rw [one_pow, one_mul])
+  · exact meanSquare_le_mul _ dy _ fun i => abs_sub_sq_le
+      ((abs_sqrtSoftplusVjp_le (dy i) (x i)).trans_eq (by ring))
 
 theorem act_softplus_backward_scaling_holds : act_softplus_backward_scaling := by
   intro N γ hN
