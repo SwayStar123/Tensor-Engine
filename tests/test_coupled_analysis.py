@@ -9,6 +9,7 @@ import torch
 from experiments import coupled_optimum, coupled_widths, verdicts
 from experiments import coupling_stats as cs
 from experiments.release import arms, coord
+from experiments.release import seeds as release_seeds
 
 WIDTHS = [128, 160, 192, 224, 256]
 RATIOS = [w / WIDTHS[0] for w in WIDTHS]
@@ -204,10 +205,13 @@ def test_optimum_reduction_and_count(optimum_case):
 def test_optimum_calibration_is_at_level(optimum_case):
     """The per-seed TOST's t is exact at the tolerance, so its rate there is the level."""
     _, result = optimum_case
-    assert set(result["calibration"]) == {0.125, -0.125}
+    assert set(result["calibration"]) == {"registered", "coupled"}
     bound = rate_bound(coupled_optimum.CALIBRATION_LEVEL, REPS)
-    for rates in result["calibration"].values():
-        assert rates["per_seed"][0] == pytest.approx(coupled_optimum.CALIBRATION_LEVEL, abs=bound)
+    for by_slope in result["calibration"].values():
+        assert set(by_slope) == {0.125, -0.125}
+        for rates in by_slope.values():
+            assert set(rates) == {"naive", "per_seed"}
+            assert rates["per_seed"][0] == pytest.approx(coupled_optimum.CALIBRATION_LEVEL, abs=bound)
 
 
 def test_optimum_divergence_and_edge_minima_are_reported_apart():
@@ -446,7 +450,8 @@ def test_widths_combination_counts_are_the_coupling_stats_counts_on_the_evaluati
             found = fit_result["combinations"][design, control]
             assert (found["shipped"], found["covariance"]) == expected_counts(rms, level, used)
             for test, n in zip(("shipped", "covariance"), (found["shipped"], found["covariance"])):
-                assert result["gate"][design, control, test] == {"n": n, "missing": 0}
+                gate = result["gate"][design, control, test]
+                assert (gate["n"], gate["missing"]) == (n, 0)
 
 
 def test_widths_controls_cut_the_count_where_the_rms_depends_on_them_and_not_otherwise(dependent_case):
@@ -466,10 +471,45 @@ def test_widths_without_controls_the_counts_are_on_all_seeds_and_the_table_marks
     for design in RHO:
         assert fit["combinations"][design, "none"]["shipped"] == max(
             fit["designs"][design]["t_count"]["n"], fit["designs"][design]["decay_naive"]["n"] or 0)
-    gate = {("independent", "none", "shipped"): {"n": 40, "missing": 0}, ("coupled", "none", "shipped"): {"n": 20, "missing": 0},
-            ("coupled", "init", "shipped"): {"n": 10, "missing": 1}, ("coupled", "init", "derivative"): {"n": None, "missing": 2}}
-    lines = coupled_widths.gate_table(gate, ("independent", "none", "shipped")).split("\n")
-    assert lines[3].endswith("| 2.00 |") and lines[4].endswith("| 4.00 <- largest cut |") and lines[5].endswith("| - |")
+
+
+
+def cut_of(table, *combo):
+    """The cut cell (a float) of the ``combo`` row of a `gate_table` text."""
+    (row,) = [line for line in table.split("\n") if line.startswith("| " + " | ".join(combo) + " |")]
+    return float(row.strip("| ").split("|")[-1].replace("<- largest cut", ""))
+
+
+def test_gate_table_cut_is_the_variance_ratio_and_the_largest_is_marked():
+    tau2 = 0.5
+    gate = {c: {"n": n, "missing": 0, "v": v, "info": tau2 / v if v else None}
+            for c, n, v in (((("independent", "none", "shipped")), 40, 8.0), (("coupled", "none", "shipped"), 3, 4.0),
+                            (("coupled", "init", "shipped"), 2, 1.0), (("coupled", "init", "derivative"), None, None))}
+    table = coupled_widths.gate_table(gate, ("independent", "none", "shipped"))
+    assert cut_of(table, "independent", "none", "shipped") == 1.0
+    assert cut_of(table, "coupled", "none", "shipped") == 2.0 and cut_of(table, "coupled", "init", "shipped") == 8.0
+    assert [line.endswith("<- largest cut |") for line in table.split("\n")[2:]] == [False, False, True, False]
+    assert table.split("\n")[5].endswith("| - | - | - |")    # no v, no information, no cut: the row has no statistic
+
+
+def test_widths_information_is_the_effect_squared_over_the_per_seed_variance(widths_result):
+    record = widths_record()
+    (fit,) = widths_result["rows"][KEY]["fits"]
+    for design in RHO:
+        low_side = record["designs"][design]["criteria"][0]["low_side"][0]
+        stats = fit["designs"][design]
+        spread = low_side["se"] * math.sqrt(SEEDS)
+        assert stats["spread_variance"] == pytest.approx(spread**2)
+        assert stats["t_info"] == pytest.approx(low_side["a"] ** 2 / spread**2)
+        assert stats["decay_naive_info"] == pytest.approx(release_seeds.decay_shift(low_side))
+        assert stats["decay_hotelling_info"] == pytest.approx(cs.decay_noncentrality(low_side, stats["sigma"])[0])
+        for test, decay in (("shipped", "decay_naive"), ("covariance", "decay_hotelling")):
+            expected = min(stats["t_info"], stats[f"{decay}_info"] if stats[decay]["n"] is not None else math.inf)
+            assert widths_result["gate"][design, "none", test]["info"] == pytest.approx(expected)
+    table = coupled_widths.gate_table(widths_result["gate"], ("independent", "none", "shipped"))
+    gate = widths_result["gate"]
+    assert cut_of(table, "coupled", "none", "covariance") == pytest.approx(
+        gate["coupled", "none", "covariance"]["info"] / gate["independent", "none", "shipped"]["info"], abs=0.005)
 
 
 def test_widths_pilot_and_evaluation_seeds_are_disjoint(dependent_case, monkeypatch):
@@ -486,8 +526,10 @@ def test_widths_pilot_and_evaluation_seeds_are_disjoint(dependent_case, monkeypa
     assert seen[0][1] == PILOT and seen[0][0].shape[0] == SEEDS
     spoiled = rms.copy()
     spoiled[:PILOT] = 1e6 * rms[:PILOT]    # the pilot seeds cannot enter a plain evaluation
-    assert coupled_widths.combination_counts(fit, spoiled, 0.01, None, PILOT) == \
-        coupled_widths.combination_counts(fit, rms, 0.01, None, PILOT)
+    spoiled_found = coupled_widths.combination_counts(fit, spoiled, 0.01, None, PILOT)
+    plain = coupled_widths.combination_counts(fit, rms, 0.01, None, PILOT)
+    assert {k: spoiled_found[k] for k in ("shipped", "covariance", "reason")} == {k: plain[k] for k in ("shipped", "covariance", "reason")}
+    assert spoiled_found["info"] == pytest.approx(plain["info"])
 
 
 def test_widths_nested_prediction_is_set_beside_the_coupled_contrasts(dependent_case):
@@ -568,8 +610,10 @@ def test_optimum_difference_counts_are_the_coupling_stats_counts_on_the_evaluati
     for steps in (1, 2):
         D, K = quotients(record, "coupled", steps, PILOT)
         found = result["combinations"]["coupled", "none"][f"derivative {steps}h"]
-        assert found["n"] == cs.drift_count(coupled_optimum.TAU, math.sqrt(cs.derivative_drift(D, K, z, coupled_optimum.TAU)
-                                                                        ["variance"]), verdicts.LEVEL)
+        variance = cs.derivative_drift(D, K, z, coupled_optimum.TAU)["variance"]
+        assert found["n"] == cs.drift_count(coupled_optimum.TAU, math.sqrt(variance), verdicts.LEVEL)
+        assert found["v"] == pytest.approx(variance)
+        assert result["combinations"]["coupled", "none"][f"ratio-free {steps}h"]["v"] == found["v"]
         mean_D, mean_K = D.mean(axis=0), K.mean(axis=0)
         t0 = np.mean(-mean_D / mean_K)
         calls = []
@@ -590,8 +634,12 @@ def test_optimum_shipped_and_per_seed_counts_are_the_existing_statistics_on_the_
     for design in ("independent", "coupled"):
         view = coupled_optimum.losses_cube(record, design)[:, :, PILOT:]
         found = result["combinations"][design, "none"]
-        assert found["shipped"] == coupled_optimum.mean_curve_statistics(view, GRID, coupled_optimum.WIDTHS)["count"]
-        assert found["per-seed"] == coupled_optimum.per_seed_statistics(view, GRID, coupled_optimum.WIDTHS)["count"]
+        shipped = coupled_optimum.mean_curve_statistics(view, GRID, coupled_optimum.WIDTHS)
+        per_seed = coupled_optimum.per_seed_statistics(view, GRID, coupled_optimum.WIDTHS)
+        assert {k: found["shipped"][k] for k in ("n", "reason")} == shipped["count"]
+        assert {k: found["per-seed"][k] for k in ("n", "reason")} == per_seed["count"]
+        assert found["shipped"]["v"] == shipped["spread_variance"] == pytest.approx(len(view[0, 0]) * shipped["slope_variance"])
+        assert found["per-seed"]["v"] == per_seed["slope_variance"]
         for combo in coupled_optimum.TESTS:
             assert result["gate"][design, "none", combo]["n"] == found[combo]["n"]
 
@@ -647,3 +695,18 @@ def test_optimum_nested_prediction_and_tables(optimum_dependent):
     np.testing.assert_allclose(nested["differences"][1], differences)
     text = coupled_optimum.render(result)
     assert "Nested model" in text and "<- largest cut" in text and "derivative 2h" in text
+
+
+def test_optimum_cut_is_the_variance_ratio_to_the_baseline(optimum_case):
+    """Gate 2.1's cut of a combination is v_baseline / v, so the shipped statistic's is the slope-variance reduction
+    factor (n cancels), and the information is tau^2 / v."""
+    _, result = optimum_case
+    table = coupled_optimum.render_combinations(result)
+    base = result["gate"]["independent", "none", "shipped"]["v"]
+    for design in ("registered", "coupled"):
+        gate = result["gate"][design, "none", "shipped"]
+        assert gate["info"] == pytest.approx(coupled_optimum.TAU**2 / gate["v"])
+        assert cut_of(table, design, "none", "shipped") == pytest.approx(base / gate["v"], abs=0.005)
+    assert cut_of(table, "coupled", "none", "shipped") == pytest.approx(result["reduction"]["independent/coupled"], abs=0.005)
+    assert cut_of(table, "coupled", "none", "per-seed") == pytest.approx(
+        base / result["gate"]["coupled", "none", "per-seed"]["v"], abs=0.005)
