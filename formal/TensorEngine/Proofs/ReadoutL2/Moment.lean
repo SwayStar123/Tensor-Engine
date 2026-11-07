@@ -1,11 +1,12 @@
-/- Exact second moment of the executed μP readout at init over the engine's init law (`Limits.weightLaw`).
-
-   The output f = `out φ (1/n) (Ue E) (ve E) ξ` = (1/n) Σ_i v_i φ(h_i) is (1/n) times a sum of n iid row terms
-   a(r) = v_r φ(h_r), with v_r ~ N(0, 1) independent of h_r ~ N(0, ‖ξ‖²/d) (`hinit_map`). So E f = 0
-   (`readout_mean`) and E f² = (1/n) E_{Z ~ N(0, ‖ξ‖²/d)} φ(Z)² (`readout_second_moment`) for any φ ∈ L² of that
-   Gaussian: exactly Θ(1/n) unless φ = 0 a.e., the engine's init output exponent −½ for the μP readout. -/
-import TensorEngine.Proofs.ReadoutL2.Readout
+/- Exact second moment of the executed μP readout at init over the engine's init law (`Limits.weightLaw`): with
+   f = `out φ (1/n) (Ue E) (ve E) ξ` a (1/n)-scaled sum of n iid row terms v_r φ(h_r), E f = 0 (`readout_mean`) and
+   E f² = (1/n) E_{Z ~ N(0, ‖ξ‖²/d)} φ(Z)² (`readout_second_moment`): the engine's init output exponent −½. -/
+import TensorEngine.Proofs.GaussPi
+import TensorEngine.Proofs.Limits.Defs
+import TensorEngine.Proofs.Programs.Training.Defs
 import TensorEngine.Proofs.Programs.Training.Law
+import TensorEngine.Proofs.Programs.Training.Step
+import TensorEngine.Proofs.ReadoutL2.Readout
 
 open MeasureTheory ProbabilityTheory Finset
 

@@ -380,6 +380,12 @@ def _check_recursion(targets, controls, seeds, sample, covariances=(), alpha=1e-
         assert not low <= second[key] / targets[key]["fresh"] <= high, report
 
 
+def test_engine_readout_init_exponent_is_the_claimed_second_moment_exponent():
+    """READOUT_INIT_SECOND_MOMENT: E f^2 = E phi^2 / n (m = 1/n, unit-variance iid init), so f has RMS exponent -1/2."""
+    _, derivation = _witness()
+    assert derivation.forward["readout"].get("width") == HALF_ORDER
+
+
 def test_layered_clt_variances_match_the_executed_engine_mlp():
     """Executed 2+tanh MLP against layered_energy_clt (l=1,2,3), layered_pseudolipschitz_clt (cos(t pre), hidden
     layers 2,3) and layered_joint_energy_statistic_clt's cross covariance d V_l (l=1,2). The variance control is on

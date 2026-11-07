@@ -8,7 +8,10 @@ import TensorEngine.Proofs.CLT.NetsorWitness
 import TensorEngine.Proofs.CLT.NetworkFinite
 import TensorEngine.Proofs.CLT.NetworkJointWitness
 import TensorEngine.Proofs.CLT.NetworkLayer
+import TensorEngine.Proofs.GaussPi
+import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.NetLaw.Transport
+import TensorEngine.Proofs.Programs.Training.Defs
 import TensorEngine.Proofs.ReadoutL2.FirstChaos
 import TensorEngine.Proofs.ReadoutL2.Reveal
 open MeasureTheory
@@ -430,8 +433,8 @@ def duplicated_mlp_gram_clt_witness_identity : Prop :=
       (multivariateGaussian 0
         (CLT.gramVarianceWith (CLT.gramHessSlope 1) 1 (CLT.mlpLayers (id : ℝ → ℝ)) CLT.onesKernel 2))
 
-/-- For f in L2(N(0, I_k)) with b = E f, a_j = E[xi_j f], R = f - b - sum_j a_j xi_j: for every affine c + sum_j e_j xi_j, E(f - c - e.xi)^2 = E R^2 + (b - c)^2 + |a - e|^2, and Var f = |a|^2 + E R^2. The executed readout Training.out at fixed hidden features (U, xi), as a function of its reader v, is exactly affine: b = 0, a_i = m phi(h_i), R = 0, so Var_v = m^2 sum_i phi(h_i)^2. A criterion for an affine representation in the original reader coordinates, not for a Gaussian limit.
-    Used by: validation (tests/test_claims_clt.py): when a readout's fluctuation is Gaussian in the reader's own coordinates (the fresh-reader CLT's setting, `network_joint_readout_clt`). -/
+/-- For f in L2(N(0, I_k)), v ~ N(0, I_k) the argument, with b = E f, a_j = E[xi_j f], R = f - b - sum_j a_j xi_j: for every affine c + sum_j e_j xi_j, E(f - c - e.xi)^2 = E R^2 + (b - c)^2 + |a - e|^2, and Var f = |a|^2 + E R^2. The executed readout Training.out at fixed hidden features (U, xi), with reader v ~ N(0, I_n) independent of U, is exactly affine in v: b = 0, a_i = m phi(h_i), R = 0, so Var_v = m^2 sum_i phi(h_i)^2.
+    Used by: research reference, not read by the engine: an L2 criterion for when a readout is affine in the reader's own Gaussian coordinates (the setting of `network_joint_readout_clt`). -/
 def readout_first_chaos_identity : Prop :=
   ∀ {k : ℕ} {f : (Fin k → ℝ) → ℝ}, MemLp f 2 (Programs.stdPi k) →
     (∀ (c : ℝ) (e : Fin k → ℝ),
@@ -448,7 +451,7 @@ def readout_first_chaos_identity : Prop :=
       = m ^ 2 * ∑ i, φ (Programs.Training.hid U ξ i) ^ 2
 
 /-- At every width n, under the engine's iid init `Limits.weightLaw n (d+1)` and readout multiplier m = 1/n, for measurable phi in L2(N(0, |xi|^2/d)): E f = 0 and E f^2 = (1/n) E_Z phi(Z)^2 with Z ~ N(0, |xi|^2/d), f = Training.out phi (1/n) (Ue E) (ve E) xi.
-    Used by: validation (tests/test_claims_clt.py): the exact finite-n variance behind the engine's init output exponent -1/2 for the mu-P readout (`training_step_mup_limit`), beyond the limit law of `network_joint_readout_clt`. -/
+    Used by: validation (tests/test_claims_clt.py::test_engine_readout_init_exponent_is_the_claimed_second_moment_exponent): exact finite-n check of the engine's mu-P readout init exponent -1/2. -/
 def readout_init_second_moment_identity : Prop :=
   ∀ {n d : ℕ} {φ : ℝ → ℝ}, Measurable φ → ∀ ξ : Fin d → ℝ,
     MemLp φ 2 (gaussianReal 0 (Programs.Training.gram ξ ξ).toNNReal) →
@@ -458,8 +461,8 @@ def readout_init_second_moment_identity : Prop :=
         ∂(Limits.weightLaw n (d + 1))
       = (∫ z, φ z ^ 2 ∂(gaussianReal 0 (Programs.Training.gram ξ ξ).toNNReal)) / n
 
-/-- Linear-feature network (phi = id, phi' = 1), m = 1/n, lrU = eta_u n, lrV = eta_v n, h = hid U xi, chi = l'(f_0(xi)), Q(w) = (1/n) sum w_i^2. The executed one-step output on xi' is f_1(xi') = f_0(xi') - eta_u chi <xi,xi'>/d Q(v) - eta_v chi (1/n) sum h_i h'_i + eta_u eta_v chi^2 <xi,xi'>/d f_0(xi). Hence eta_u chi |xi|^2/d != 0 makes (f_0, f_1) and (U, xi) determine Q(v); at eta_u = 0, readers with equal f_0 have equal f_1. An algebraic identity, not a statement about conditional laws.
-    Used by: tp/claim_bridge.py TRAINED_READER_OPEN: after one SGD step the reader is no longer independent of the features; this identity shows its norm enters the output. -/
+/-- Linear-feature network (phi = id, phi' = 1), m = 1/n, lrU = eta_u n, lrV = eta_v n, h = hid U xi, chi = l'(f_0(xi)), Q(w) = (1/n) sum w_i^2. The executed one-step output on xi' is f_1(xi') = f_0(xi') - eta_u chi <xi,xi'>/d Q(v) - eta_v chi (1/n) sum h_i h'_i + eta_u eta_v chi^2 <xi,xi'>/d f_0(xi), for n != 0, arbitrary dloss. Hence on the training input xi' = xi, eta_u chi |xi|^2/d != 0 makes (f_0, f_1) and (U, xi) determine Q(v); at eta_u = 0, readers with equal f_0 have equal f_1. An algebraic identity, not a statement about conditional laws.
+    Used by: tp/claim_bridge.py TRAINED_READER_OPEN: after one SGD step the reader norm is observable from the transcript; whether the trained reader's fluctuation is Gaussian stays open. -/
 def trained_reader_transcript_identity : Prop :=
   (∀ {n d : ℕ}, n ≠ 0 → ∀ (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (ξ ξ' : Fin d → ℝ),
       Programs.Training.outAfter id (fun _ => 1) dloss (1 / n) (ηu * n) (ηv * n) U v ξ ξ'

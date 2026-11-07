@@ -23,7 +23,10 @@ LEAN_IMPORTS = (
     'TensorEngine.Proofs.CLT.NetworkFinite',
     'TensorEngine.Proofs.CLT.NetworkJointWitness',
     'TensorEngine.Proofs.CLT.NetworkLayer',
+    'TensorEngine.Proofs.GaussPi',
+    'TensorEngine.Proofs.Limits.Defs',
     'TensorEngine.Proofs.NetLaw.Transport',
+    'TensorEngine.Proofs.Programs.Training.Defs',
     'TensorEngine.Proofs.ReadoutL2.FirstChaos',
     'TensorEngine.Proofs.ReadoutL2.Reveal',
 )
@@ -909,13 +912,12 @@ DUPLICATED_MLP_GRAM_CLT_WITNESS = Claim(
 
 READOUT_FIRST_CHAOS = Claim(
     name="readout_first_chaos",
-    used_by=("validation (tests/test_claims_clt.py): when a readout's fluctuation is Gaussian in the reader's own "
-             "coordinates (the fresh-reader CLT's setting, `network_joint_readout_clt`)"),
-    statement=("For f in L2(N(0, I_k)) with b = E f, a_j = E[xi_j f], R = f - b - sum_j a_j xi_j: for every affine "
+    used_by=("research reference, not read by the engine: an L2 criterion for when a readout is affine in the reader's "
+             "own Gaussian coordinates (the setting of `network_joint_readout_clt`)"),
+    statement=("For f in L2(N(0, I_k)), v ~ N(0, I_k) the argument, with b = E f, a_j = E[xi_j f], R = f - b - sum_j a_j xi_j: for every affine "
                "c + sum_j e_j xi_j, E(f - c - e.xi)^2 = E R^2 + (b - c)^2 + |a - e|^2, and Var f = |a|^2 + E R^2. "
-               "The executed readout Training.out at fixed hidden features (U, xi), as a function of its reader v, is "
-               "exactly affine: b = 0, a_i = m phi(h_i), R = 0, so Var_v = m^2 sum_i phi(h_i)^2. A criterion for an "
-               "affine representation in the original reader coordinates, not for a Gaussian limit."),
+               "The executed readout Training.out at fixed hidden features (U, xi), with reader v ~ N(0, I_n) independent of "
+               "U, is exactly affine in v: b = 0, a_i = m phi(h_i), R = 0, so Var_v = m^2 sum_i phi(h_i)^2."),
     terms=(),
     lean_identity="""
 ∀ {k : ℕ} {f : (Fin k → ℝ) → ℝ}, MemLp f 2 (Programs.stdPi k) →
@@ -936,9 +938,8 @@ READOUT_FIRST_CHAOS = Claim(
 
 READOUT_INIT_SECOND_MOMENT = Claim(
     name="readout_init_second_moment",
-    used_by=("validation (tests/test_claims_clt.py): the exact finite-n variance behind the engine's init output "
-             "exponent -1/2 for the mu-P readout (`training_step_mup_limit`), beyond the limit law of "
-             "`network_joint_readout_clt`"),
+    used_by=("validation (tests/test_claims_clt.py::test_engine_readout_init_exponent_is_the_claimed_second_moment_"
+             "exponent): exact finite-n check of the engine's mu-P readout init exponent -1/2"),
     statement=("At every width n, under the engine's iid init `Limits.weightLaw n (d+1)` and readout multiplier "
                "m = 1/n, for measurable phi in L2(N(0, |xi|^2/d)): E f = 0 and E f^2 = (1/n) E_Z phi(Z)^2 with "
                "Z ~ N(0, |xi|^2/d), f = Training.out phi (1/n) (Ue E) (ve E) xi."),
@@ -956,14 +957,14 @@ READOUT_INIT_SECOND_MOMENT = Claim(
 
 TRAINED_READER_TRANSCRIPT = Claim(
     name="trained_reader_transcript",
-    used_by=("tp/claim_bridge.py TRAINED_READER_OPEN: after one SGD step the reader is no longer independent of the "
-             "features; this identity shows its norm enters the output"),
+    used_by=("tp/claim_bridge.py TRAINED_READER_OPEN: after one SGD step the reader norm is observable from the "
+             "transcript; whether the trained reader's fluctuation is Gaussian stays open"),
     statement=("Linear-feature network (phi = id, phi' = 1), m = 1/n, lrU = eta_u n, lrV = eta_v n, h = hid U xi, "
                "chi = l'(f_0(xi)), Q(w) = (1/n) sum w_i^2. The executed one-step output on xi' is "
                "f_1(xi') = f_0(xi') - eta_u chi <xi,xi'>/d Q(v) - eta_v chi (1/n) sum h_i h'_i "
-               "+ eta_u eta_v chi^2 <xi,xi'>/d f_0(xi). Hence eta_u chi |xi|^2/d != 0 makes (f_0, f_1) and (U, xi) "
-               "determine Q(v); at eta_u = 0, readers with equal f_0 have equal f_1. An algebraic identity, not a "
-               "statement about conditional laws."),
+               "+ eta_u eta_v chi^2 <xi,xi'>/d f_0(xi), for n != 0, arbitrary dloss. Hence on the training input xi' = xi, "
+               "eta_u chi |xi|^2/d != 0 makes (f_0, f_1) and (U, xi) determine Q(v); at eta_u = 0, readers with equal "
+               "f_0 have equal f_1. An algebraic identity, not a statement about conditional laws."),
     terms=(),
     lean_identity="""
 (∀ {n d : ℕ}, n ≠ 0 → ∀ (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (ξ ξ' : Fin d → ℝ),

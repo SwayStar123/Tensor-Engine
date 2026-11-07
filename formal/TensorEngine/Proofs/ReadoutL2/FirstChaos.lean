@@ -1,13 +1,7 @@
-/- First Gaussian chaos of a square-integrable function of a standard Gaussian vector ξ ~ N(0, I_k) (`stdPi k`):
-   the orthogonal projection of f onto span{1, ξ_1, ..., ξ_k} in L²(N(0, I_k)) (gpt-6-pro p24, Lemma 4.1).
-
-   * `chaosB f = E f`, `chaosA f j = E[ξ_j f]`, `chaosR f = f − b − Σ_j a_j ξ_j`.
-   * `firstChaos_pythagoras`: E(f − c − Σ e_j ξ_j)² = E R² + (b − c)² + Σ_j (a_j − e_j)² for all (c, e).
-   * Hence the projection is the unique L²-best affine Gaussian functional (`firstChaos_best`,
-     `firstChaos_best_iff`), Var f = Σ a_j² + E R² (`variance_firstChaos`), and f lies within δ in L² of an affine
-     functional of ξ iff E R² ≤ δ² (`firstChaos_criterion`). This is a criterion for an affine representation in the
-     original coordinates only: a Gaussian limit can arise without it. By Gaussian integration by parts
-     (`stein_stdPi`), a_j = E ∂_j f for smooth f. -/
+/- First Gaussian chaos of f ∈ L²(N(0, I_k)) (`stdPi k`): the L² projection onto span{1, ξ_1, ..., ξ_k} (gpt-6-pro p24,
+   Lemma 4.1), with b = E f, a_j = E[ξ_j f], R = f − b − Σ a_j ξ_j. `firstChaos_pythagoras` gives E(f − c − e·ξ)² =
+   E R² + (b − c)² + |a − e|², hence best-affine uniqueness, Var f = |a|² + E R² and the criterion E R² ≤ δ² for
+   δ-closeness to an affine functional (original coordinates only: a Gaussian limit can arise without it). -/
 import TensorEngine.Proofs.Programs.Kernel
 
 open MeasureTheory ProbabilityTheory Finset
