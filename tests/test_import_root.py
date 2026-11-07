@@ -36,8 +36,8 @@ HARNESS = textwrap.dedent("""
             del sys.modules[name]
         try:
             runpy.run_path(script, run_name="not_main")
-        except ImportError:
-            pass  # the sentinel packages have no real contents
+        except Exception:
+            pass  # past the prologue: the sentinel packages are empty (submodules can reach the installed one)
         found[script] = importlib.util.find_spec("tensor_engine").origin
     print(json.dumps(found))
 """).replace("PACKAGES", repr(PACKAGES))
