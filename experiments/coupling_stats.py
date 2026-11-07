@@ -3,7 +3,6 @@ of gate 1a.1's lack-of-fit F and gate 2.1's drift TOST, their seed counts and si
 lack-of-fit F's power simulated at a measured covariance. Gate 1a.1's low-side t and gate 2.1's per-seed slope t are
 linear per seed given the seed-mean weights, so exact at any covariance to second order in those weights."""
 
-from functools import cache
 import math
 
 import numpy as np
@@ -11,6 +10,8 @@ from scipy import stats
 
 from experiments import verdicts
 from experiments.release import coord, seeds
+from experiments.release.coord import lack_of_fit_basis
+from experiments.release.seeds import estimate, smallest
 
 POWER_REPS = 4000    # `decay_power`'s draws where simulated: Monte Carlo se ≤ 0.004 at coord.POWER = 0.95
 
@@ -39,15 +40,6 @@ def slope_contrast(ratios):
     x = np.log(np.asarray(ratios, dtype=float))
     x = x - x.mean()
     return (x / (x @ x))[:, None]
-
-
-def lack_of_fit_basis(exponents, ratios, mean):
-    """Q: an orthonormal basis of the complement of the law's term columns r^x relative to ``mean``
-    (`coord.low_side`'s), so Qᵀ(y / mean) is a seed's lack-of-fit residual, n |Qᵀ1|² the F's numerator times its df
-    and trace(QᵀΣQ) its expectation under the law."""
-    r = np.asarray(ratios, dtype=float)
-    terms = np.stack([r ** x for x in exponents], axis=1) / np.asarray(mean, dtype=float)[:, None]
-    return np.linalg.qr(terms, mode="complete")[0][:, len(exponents):]
 
 
 def hotelling(rms, fit, level):
@@ -84,46 +76,12 @@ def drift_tost(axis, vertices, offsets, tolerance, level=verdicts.LEVEL):
             "fixed": -tolerance < low and high < tolerance}
 
 
-def _first(enough, start, cap=math.inf):
-    """The n ≥ ``start`` where ``enough`` first holds by doubling then bisection: enough(n) and n == start or not
-    enough(n − 1), the smallest such n for a monotone ``enough``; None where it fails at every n ≤ ``cap``."""
-    if enough(start):
-        return start
-    low, high = start, 2 * start
-    while not enough(min(high, cap)):
-        if high >= cap:
-            return None
-        low, high = high, 2 * high
-    high = min(high, cap)
-    while high - low > 1:
-        mid = (low + high) // 2
-        low, high = (low, mid) if enough(mid) else (mid, high)
-    return high
-
-
-def estimate(power, target, reps, start, cap=math.inf):
-    """A seed count from a simulated ``power`` (over ``reps`` draws): {"n": `_first`'s crossing of ``target``, which
-    assumes a monotone power, "band": [the crossings of target ∓ 2 se] (se = √(P(1 − P) / reps) at P = ``target``; None
-    where not reached by ``cap``), "monotone": whether the power misses ``target`` on n − 2..n − 1 and reaches it on
-    n..n + 2 (within [start, cap])}; None where ``target`` is not reached by ``cap``."""
-    se = math.sqrt(target * (1 - target) / reps)
-    if not target + 2 * se < 1:
-        raise ValueError(f"{reps} draws are too few to band a crossing of {target}")
-    rate = cache(power)
-    n = _first(lambda k: rate(k) >= target, start, cap)
-    if n is None:
-        return None
-    low, high = (_first(lambda k: rate(k) >= t, start, cap) for t in (target - 2 * se, target + 2 * se))
-    near = range(max(start, n - 2), int(min(cap, n + 2)) + 1)
-    return {"n": n, "band": [low, high], "monotone": all((rate(k) >= target) == (k >= n) for k in near)}
-
-
 def t_count(a, spread, level):
     """The smallest seed count ≥ 2 at which the low-side t reaches POWER (`seeds.power`), ``spread`` the per-seed sd of
     a under the design."""
     if not (a > 0 and 0 < spread < math.inf):
         raise ValueError(f"no seed count: a {a}, spread {spread}")
-    return _first(lambda n: seeds.power(a, spread, n, level) >= coord.POWER, 2)
+    return smallest(lambda n: seeds.power(a, spread, n, level) >= coord.POWER, 2)
 
 
 def decay_noncentrality(fit, sigma):
@@ -166,7 +124,7 @@ def decay_count(fit, sigma, level, reps=POWER_REPS, seed=0):
         return None
     start = len(fit["ratios"]) - len(fit["exponents"]) + 1
     if fit["remainder"] == 0:
-        return {"n": _first(lambda n: decay_power(fit, sigma, n, level) >= coord.POWER, start), "band": None,
+        return {"n": smallest(lambda n: decay_power(fit, sigma, n, level) >= coord.POWER, start), "band": None,
                 "monotone": None}
     return estimate(lambda n: decay_power(fit, sigma, n, level, reps, seed), coord.POWER, reps, start)
 
@@ -176,7 +134,7 @@ def drift_count(tolerance, spread, level):
     slope's sd (`verdicts.equivalence_power`)."""
     if not (tolerance > 0 and 0 < spread < math.inf):
         raise ValueError(f"no seed count: tolerance {tolerance}, spread {spread}")
-    return _first(lambda n: verdicts.equivalence_power(tolerance, spread, n, level) >= verdicts.POWER, 2)
+    return smallest(lambda n: verdicts.equivalence_power(tolerance, spread, n, level) >= verdicts.POWER, 2)
 
 
 def _rates(hits, reps):

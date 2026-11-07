@@ -9,7 +9,7 @@ import math
 import os
 from pathlib import Path
 import numpy as np
-from scipy import stats
+from scipy import optimize, stats
 import sys
 import torch
 
@@ -41,7 +41,7 @@ PILOT_SEEDS = range(101, 104)    # PROTOCOL 1a.1: the pilot's seeds, disjoint fr
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side t-test must reach at the seed count its pilot derives
 # PROTOCOL 1a.1: the slowest vanishing the low side must detect at that count, RMS ~ its law times n^-DECAY
 DECAY = 0.3
-BETAS = np.linspace(1 / 64, 1, 64)    # `mix_remainder`'s grid of beta over its bound, the bound included
+BETAS = np.linspace(1 / 64, 1, 64)    # `mix_null`'s grid of beta over its bound, the bound included
 ARMS = ("sp", "mup", "engine")
 ARCHS = ("llama", "deepseek")
 # PROTOCOL 1a.1: arms outside the theory's domain, whose rows resting on violated requirements are reported, not gated
@@ -239,18 +239,51 @@ def _unsound_reason(quantity, unsound):
             f"first: {unsound[0].tensor} {unsound[0].quantity}: {unsound[0].issue}")
 
 
-def low_side(e, power, drops, ratios, seeds, remainder=0.0):
+def lack_of_fit_basis(exponents, ratios, mean):
+    """Q: an orthonormal basis of the complement of the law's term columns r^x relative to ``mean`` (`low_side`'s), so
+    Qᵀ(y / mean) is a seed's lack-of-fit residual."""
+    r = np.asarray(ratios, dtype=float)
+    terms = np.stack([r ** x for x in exponents], axis=1) / np.asarray(mean, dtype=float)[:, None]
+    return np.linalg.qr(terms, mode="complete")[0][:, len(exponents):]
+
+
+def null_distance(centre, cov, basis, null, seeds):
+    """D² = min over m in K = {Qᵀρ : lo ≤ ρ ≤ hi} of ``seeds`` (centre − m)ᵀ cov⁻¹ (centre − m), Q = ``basis`` (W × p),
+    ``null`` {"lo", "hi"} per width, over the leading axes of ``centre`` (..., p) and ``cov`` (..., p, p): K is an
+    interval at p = 1 (closed form), else a bounded least squares in ρ (BVLS on C⁻¹Qᵀ, C cov's Cholesky factor)."""
+    q = np.asarray(basis, dtype=float)
+    lo, hi = np.asarray(null["lo"], dtype=float), np.asarray(null["hi"], dtype=float)
+    centre, cov = np.asarray(centre, dtype=float), np.asarray(cov, dtype=float)
+    if q.shape[1] == 1:
+        ends = np.sort(np.stack([q[:, 0] * lo, q[:, 0] * hi]), axis=0).sum(axis=1)
+        gap = np.maximum(ends[0] - centre[..., 0], 0) + np.maximum(centre[..., 0] - ends[1], 0)
+        return seeds * gap ** 2 / cov[..., 0, 0]
+    free = lo < hi
+    chol = np.linalg.cholesky(cov)
+    a = np.linalg.solve(chol, np.broadcast_to(q.T, cov.shape[:-1] + q.shape[:1]))      # C⁻¹Qᵀ
+    b = np.linalg.solve(chol, (centre - q[~free].T @ lo[~free])[..., None])[..., 0]
+    if not free.any():
+        return seeds * (b ** 2).sum(axis=-1)
+    flat = zip(a.reshape(-1, *a.shape[-2:]), b.reshape(-1, b.shape[-1]))
+    cost = [optimize.lsq_linear(ai[:, free], bi, bounds=(lo[free], hi[free]), method="bvls").cost for ai, bi in flat]
+    return seeds * 2 * np.reshape(cost, b.shape[:-1])
+
+
+def low_side(e, power, drops, ratios, seeds, null=None):
     """The law a row's crossovers declare (`row_law`, `law_drops`), RMS^power = a r^(power e) + sum_i b_i
     r^(power (e - drops_i)) with r the width over the base width, fitted per seed (``seeds``: per seed, the RMS at each
-    ratio) by least squares relative to each width's seed mean (seed noise is multiplicative): a's mean, its standard
-    error over the seeds and their degrees of freedom; the lack-of-fit F of the law against the seeds' pure error
-    (``noise``: its variance per seed and width, relative to each width's seed mean) with its degrees of freedom (a
-    decay the law cannot carry, e.g. one slower than its dropped terms but still vanishing, fails it); and the largest
-    cosine between the leading term and another over the ratios (near 1: barely separable, which the standard error
-    carries). ``remainder``: the stated bound |b|^2 on the law's relative residual off a true row (`mix_remainder`; 0
-    for an exact law), recorded with the F's null noncentrality ``lambda0`` = seeds |b|^2 / noise. Unidentifiable (a
-    reason, not a fit) without more widths than terms (no fit to test) or with fewer than two seeds, or seeds that do
-    not vary. A term the law omits (`law_drops`) biases a with its own sign, which is not derived, and enters F as far
+    ratio) by least squares relative to each width's seed mean ȳ (seed noise is multiplicative): a's mean, its
+    standard error over the seeds and their degrees of freedom; the largest cosine between the leading term and another
+    over the ratios (near 1: barely separable, which the standard error carries); and the lack-of-fit distance D²
+    (`null_distance`) of the per-seed residuals z_s = Qᵀ(y_s / ȳ) (`lack_of_fit_basis`, p columns) to the null set
+    K = {Qᵀρ : ρ in ``null``}, the law's relative residual off a true row (`mix_null`; None: 0, an exact law), with
+    their sample covariance S (ddof 1): D² = min over m in K of n (z̄ − m)ᵀ S⁻¹ (z̄ − m). Exact at any cross-width
+    covariance (`fit_passes`): for a true mean μ in K, D² ≤ n (z̄ − μ)ᵀ S⁻¹ (z̄ − μ), which for Gaussian z is
+    Hotelling's T²(p, n − 1) whatever Σ_z, so P(D² > its quantile) ≤ its level. Approximations: Gaussian seeds, and ȳ
+    in place of the true mean in z (second order in the seed mean's relative error). ``sigma``: the seeds' relative
+    covariance across widths (of y_s / ȳ, ddof 1), for the power rule. Unidentifiable (a reason, not a fit) without more
+    widths than terms (no fit to test), with fewer than two seeds or no more seeds than p (S singular), or seeds that do
+    not vary. A term the law omits (`law_drops`) biases a with its own sign, which is not derived, and enters D² as far
     as the law cannot carry it."""
     exponents = [power * e, *(power * (e - drop) for drop in drops)]
     names = ["b"] if len(drops) == 1 else [f"b{i}" for i in range(1, len(drops) + 1)]
@@ -269,17 +302,25 @@ def low_side(e, power, drops, ratios, seeds, remainder=0.0):
     terms = np.stack([r ** x for x in exponents], axis=1) / mean[:, None]
     ys = ys / mean
     a = np.linalg.lstsq(terms, ys.T, rcond=None)[0][0]
-    pure = float(((ys - 1) ** 2).sum())
     se = float(a.std(ddof=1) / math.sqrt(len(a)))
-    if not (se > 0 and pure > 0 and math.isfinite(se)):
+    if not (se > 0 and math.isfinite(se)):
         return {"law": law, "unidentifiable": f"{law}: the seeds do not vary, so a has no standard error"}
+    q = lack_of_fit_basis(exponents, r, mean)
+    p = q.shape[1]
+    if len(a) <= p:
+        return {"law": law, "unidentifiable": f"{law}: {len(a)} seeds leave the covariance of {p} lack-of-fit "
+                                              "residuals singular"}
+    z = ys @ q
+    cov = np.atleast_2d(np.cov(z, rowvar=False, ddof=1))
+    if np.linalg.eigvalsh(cov)[0] <= 0:
+        return {"law": law, "unidentifiable": f"{law}: the seeds' lack-of-fit residuals do not vary"}
+    null = null or {"lo": [0.0] * len(r), "hi": [0.0] * len(r)}
     fitted = terms @ np.linalg.lstsq(terms, np.ones(len(r)), rcond=None)[0]     # the law at the seed means, relative
-    df_fit, df_pure = len(r) - len(exponents), ys.size - len(r)
     unit = terms / np.linalg.norm(terms, axis=0)
     return {"law": law, "power": power, "exponents": exponents, "ratios": list(ratios),
-            "curve": (fitted * mean).tolist(), "a": float(a.mean()), "se": se, "df": len(a) - 1,
-            "noise": pure / df_pure, "remainder": remainder, "lambda0": len(a) * remainder / (pure / df_pure),
-            "F": float(len(a) * ((1 - fitted) ** 2).sum() / df_fit / (pure / df_pure)), "F_df": [df_fit, df_pure],
+            "curve": (fitted * mean).tolist(), "a": float(a.mean()), "se": se, "df": len(a) - 1, "p": p,
+            "null": null, "basis": q.tolist(), "z": z.tolist(), "sigma": np.cov(ys, rowvar=False, ddof=1).tolist(),
+            "D2": float(null_distance(z.mean(axis=0), cov, q, null, len(a))),
             "cosine": float(max(unit[:, 0] @ unit[:, i] for i in range(1, len(exponents))))}
 
 
@@ -344,14 +385,18 @@ def law_drops(gaps, mixed, widths):
     return tuple(drops), order, None
 
 
-def mix_remainder(reached, drops, ratios):
-    """|b|^2 = sum_w b(u_w)^2, the stated bound on a mixed row's squared relative residual off its law (``drops``,
-    `law_drops`) at ``ratios`` under `crossover.PATH_MIX`'s family: b(u) the largest relative residual of a factor
-    g = (1 + beta u)^(s kappa / p) off its own `low_side` fit, over the ``reached`` crossovers (u = r^(-p (leading -
-    dropped)), kappa the reach's coefficient), s = 1..2 max(1, M) (M: the distinct tensors of its cycle reaches) and
-    beta on BETAS times its bound, the crossover's ratio^(p (leading - dropped)) (where the unit-constant crossover
-    puts the dropped term equal to the leading one). A row's RMS^2 is a nonnegative sum of such g, so its residual is
-    pointwise within b. None where a reaching crossover is unknown (no beta bound)."""
+def mix_null(reached, drops, ratios):
+    """{"lo": -b, "hi": b}: per width at ``ratios``, the bound b on a mixed row's relative residual ρ off its law
+    (``drops``, `law_drops`) under `crossover.PATH_MIX`'s family, the null set of `low_side`'s lack-of-fit test. The
+    family's RMS² is m = sum_k α_k g_k, α ≥ 0, over factors g = (1 + beta u)^(s kappa / p) of the ``reached``
+    crossovers (u = r^(-p (leading - dropped)), kappa the reach's coefficient), s = 1..2 max(1, M) (M: the distinct
+    tensors of its cycle reaches), beta on BETAS times its bound, the crossover's ratio^(p (leading - dropped)) (where
+    the unit-constant crossover puts the dropped term equal to the leading one). With r_k g_k's own relative
+    least-squares residual off the law (coefficients c_k), the law at c = sum_k α_k c_k leaves
+    ρ_w = sum_k (α_k g_k,w / m_w) r_k,w, weights nonnegative and summing to 1 at each width, so |ρ_w| ≤ max_k |r_k,w|
+    = b_w. Products of several claims' factors are within b on the grid (stated, `crossover.PATH_MIX`), not within the
+    signed range [min_k r_k,w, max_k r_k,w], so the bound is symmetric. None where a reaching crossover is unknown (no
+    beta bound)."""
     if any(r.crossover.crossover is None for r in reached):
         return None
     passes = max(1, len({r.crossover.tensor for r in reached if r.cycle}))
@@ -360,31 +405,31 @@ def mix_remainder(reached, drops, ratios):
     factors = {(Fraction(c.power) * (c.leading - c.dropped), s * reach.coefficient / c.power,
                 c.crossover ** float(Fraction(c.power) * (c.leading - c.dropped)))
                for reach in reached for c in (reach.crossover,) for s in range(1, 2 * passes + 1)}
-    worst = np.zeros(len(r))
-    for rate, exponent, bound in factors:
-        for g in ((1 + r[:, None] ** -float(rate) * bound * BETAS) ** float(exponent)).T:
+    bound = np.zeros(len(r))
+    for rate, exponent, beta in factors:
+        for g in ((1 + r[:, None] ** -float(rate) * beta * BETAS) ** float(exponent)).T:
             shape = law / g[:, None]
-            worst = np.maximum(worst, np.abs(1 - shape @ np.linalg.lstsq(shape, np.ones(len(r)), rcond=None)[0]))
-    return float(worst @ worst)
+            bound = np.maximum(bound, np.abs(1 - shape @ np.linalg.lstsq(shape, np.ones(len(r)), rcond=None)[0]))
+    return {"lo": (-bound).tolist(), "hi": bound.tolist()}
 
 
 def law_fit(reached, engine, ratios, seeds):
     """(why the low side is undetermined, else None; its fits) of a row of derived exponent ``engine`` that the
     crossovers ``reached`` reach one-sidedly (`row_law`), its RMS per seed at ``ratios`` (``seeds``): the law to the
-    order `law_drops` reads, a mix's with its `mix_remainder`; a mix of several gaps or an unknown crossover, or a law
-    the widths and seeds cannot identify, is undetermined."""
+    order `law_drops` reads, a mix's with its `mix_null`; a mix of several gaps or an unknown crossover, or a law the
+    widths and seeds cannot identify, is undetermined."""
     _, power, gaps, _, mixed = row_law(reached)
     drops, order, unidentified = law_drops(gaps, mixed, len(ratios))
     if unidentified:
         return unidentified, []
     if mixed and len(gaps) > 1:
-        return ("its path mix has several gaps; the remainder bound its lack-of-fit null rests on is derived for one gap "
+        return ("its path mix has several gaps; the null set its lack-of-fit test rests on is derived for one gap "
                 "(`crossover.PATH_MIX`)"), []
-    remainder = mix_remainder(reached, drops, ratios) if mixed else 0.0
-    if remainder is None:
-        return ("a reaching crossover's ratio is unknown, so its path mix's remainder has no bound "
+    null = mix_null(reached, drops, ratios) if mixed else None
+    if mixed and null is None:
+        return ("a reaching crossover's ratio is unknown, so its path mix's residual has no bound "
                 "(`crossover.PATH_MIX`)"), []
-    fit = low_side(engine, float(power), [float(g) for g in drops], ratios, seeds, remainder)
+    fit = low_side(engine, float(power), [float(g) for g in drops], ratios, seeds, null)
     if "unidentifiable" in fit:
         return f"the low-side law is unidentifiable at the measured widths and seeds: {fit['unidentifiable']}", []
     return None, [{**fit, "order": order}]
@@ -406,7 +451,7 @@ def criteria(arm, derivation, widths, rms, steps):
     `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``) set its check (`row_law`): none, two-sided
     within SLOPE_TOLERANCE of e; lowering it, at most SLOPE_TOLERANCE above e and, below, their law fitted
     (`low_side`, to the order `law_drops` reads, recorded as the fit's ``order``; a mix of one gap with its
-    `mix_remainder`, one of several gaps undetermined) with its leading coefficient
+    `mix_null`, one of several gaps undetermined) with its leading coefficient
     significantly positive (`judge`); raising it, the mirror (at least SLOPE_TOLERANCE below e; the law's power is
     negative). A quantity without a single derived exponent (missing, an Envelope, Undetermined, not finitely
     evaluable, resting on a rule requirement violated along width, `Derivation.unsound_along`), measured across a
@@ -503,20 +548,20 @@ def n_fits(rows):
     return sum(len(row["low_side"]) for row in rows)
 
 
-def lack_of_fit_threshold(level, df, lambda0):
-    """The lack-of-fit F's rejection threshold at ``level``: the noncentral F quantile at the null's largest
-    noncentrality ``lambda0`` (`low_side`), so the test errs at most at ``level`` on every row of the stated family."""
-    return float(stats.ncf.isf(level, *df, lambda0))
+def lack_of_fit_threshold(level, p, seeds):
+    """The lack-of-fit D²'s rejection threshold at ``level`` (`low_side`): Hotelling's T²(p, seeds − 1) quantile,
+    p (seeds − 1) / (seeds − p) times the F(p, seeds − p) quantile."""
+    return p * (seeds - 1) / (seeds - p) * float(stats.f.isf(level, p, seeds - p))
 
 
 def fit_passes(fit, level):
-    """Whether a low-side fit passes at ``level``: a / se reaches the one-sided Student-t quantile and the law's
-    lack-of-fit F stays within `lack_of_fit_threshold` (each recorded on ``fit``)."""
+    """Whether a low-side fit passes at ``level``: a / se reaches the one-sided Student-t quantile and the lack-of-fit
+    D² stays within `lack_of_fit_threshold` (each recorded on ``fit``)."""
     fit["level"] = level
     fit["threshold"] = float(stats.t.isf(level, fit["df"]))
-    fit["F_threshold"] = lack_of_fit_threshold(level, fit["F_df"], fit["lambda0"])
+    fit["D2_threshold"] = lack_of_fit_threshold(level, fit["p"], fit["df"] + 1)
     fit["t"] = fit["a"] / fit["se"]
-    fit["passed"] = fit["t"] >= fit["threshold"] and fit["F"] <= fit["F_threshold"]
+    fit["passed"] = fit["t"] >= fit["threshold"] and fit["D2"] <= fit["D2_threshold"]
     return fit["passed"]
 
 
@@ -668,10 +713,9 @@ def main():
               f"measured {measured_slope} {verdict}")
         for fit in row["low_side"]:
             print(f"{tag}       low side {fit['law']}: a = {fit['a']:.4g} ± {fit['se']:.2g}, t = {fit['t']:.2f} "
-                  f"vs ≥ {fit['threshold']:.2f} (df {fit['df']}); fit F = {fit['F']:.2f} "
-                  f"vs ≤ {fit['F_threshold']:.2f} (df {fit['F_df'][0]}, {fit['F_df'][1]}; remainder |b|² "
-                  f"{fit['remainder']:.2g}, λ0 {fit['lambda0']:.3g}); level {fit['level']:.2g}, "
-                  f"term cosine {fit['cosine']:.3f}: {'PASS' if fit['passed'] else 'FAIL'}")
+                  f"vs ≥ {fit['threshold']:.2f} (df {fit['df']}); lack-of-fit D² = {fit['D2']:.3g} "
+                  f"vs ≤ {fit['D2_threshold']:.3g} (Hotelling T², p {fit['p']}, df {fit['df']}); level "
+                  f"{fit['level']:.2g}, term cosine {fit['cosine']:.3f}: {'PASS' if fit['passed'] else 'FAIL'}")
     missing = sorted({(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated[arm]}
                      - {(row["arm"], row["quantity"], row["tensor"]) for row in rows})
     for arm, quantity, tensor in missing:

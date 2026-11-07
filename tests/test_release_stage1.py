@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from scipy import stats
+from scipy import optimize, stats
 import torch
 
 from experiments.models.deepseek import DeepSeekV41, Dims, MoE, STREAMS
@@ -361,15 +361,12 @@ def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_fast(tmp_path)
 
 @pytest.mark.slow
 def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_slowly(tmp_path):
-    """lr ~ width^-0.3 at 30 seeds: the arm fails, through a change row whose lack-of-fit F exceeds the noncentral
-    quantile at its stated remainder bound (`coord.mix_remainder`; the logits', measured F 14.8 against 11.9); a row
-    that passes still shows the decay (F above the central quantile) within that bound, which hides it at this count
-    (the engine arm's derived count is 787 in the CPU pilot, PROTOCOL change log 2026-11-06, seed-count options)."""
+    """lr ~ width^-0.3 at 30 seeds: the arm fails, through a change row whose lack-of-fit D² exceeds its Hotelling
+    quantile beyond its null set (`coord.mix_null`): the engine rows' decay sits 2.1-2.4 per seed from that set in the
+    CPU pilot (`seeds.seed_count`'s ``decay_distance``), a noncentrality about 65 at 30 seeds."""
     changes = _vanishing_run(tmp_path, 0.3, 30)
     fits = [fit for row in changes for fit in row["low_side"]]
-    assert any(not fit["passed"] and fit["F"] > fit["F_threshold"] for fit in fits)
-    for fit in fits:
-        assert fit["remainder"] > 0 and (not fit["passed"] or stats.f.isf(fit["level"], *fit["F_df"]) < fit["F"]), fit
+    assert any(not fit["passed"] and fit["D2"] > fit["D2_threshold"] for fit in fits)
 
 
 def test_coord_fails_an_undetermined_prediction(tmp_path):
@@ -499,6 +496,9 @@ def test_coord_compares_a_row_resting_on_crossovers_one_sided():
     assert row["passed"] is False and fit["passed"] is False
 
 
+FIRST_ORDER_SEEDS = len(GATE_WIDTHS) - 1    # a two-term law at the registered widths: Hotelling needs seeds > p = 3
+
+
 def _reached(derivation, key, *reaches):
     """``derivation`` with ``key`` reached along width by ``reaches`` alone (`Derivation.crossover_reach`)."""
     derivation.crossover_reach("width")[key] = reaches
@@ -509,21 +509,21 @@ def test_coord_compares_a_row_its_crossovers_raise_one_sided_below():
     """A crossover whose claim the row reads with a negative coefficient (a P_eff read as 1 / P_eff) raises its local
     slope: the slope check passes down to SLOPE_TOLERANCE below the derived exponent, however far above; above, the
     mirrored law (`Reach.law`: coefficient -1/2 on the logits' sign law, RMS^-4 = a + b n^-1) is fitted, and must hold
-    with a significantly positive."""
+    with a significantly positive (FIRST_ORDER_SEEDS: its lack-of-fit test needs more seeds than its 3 df)."""
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     (first, *_) = derivation.crossover_reach("width")[key]
     _reached(derivation, key, crossover.Reach(first.crossover, crossover.RAISES, Fraction(-1, 2)))
     rng = np.random.default_rng(0)
-    kept = _law_row(derivation, key, lambda r: (0.05 + 0.15 / r) ** -0.5, 3, rng)
+    kept = _law_row(derivation, key, lambda r: (0.05 + 0.15 / r) ** -0.5, FIRST_ORDER_SEEDS, rng)
     (fit,) = kept["low_side"]
     assert fit["law"] == "RMS^-4 = a n^0 + b n^-1" and kept["direction"] == crossover.RAISES
     assert kept["passed"] is True and kept["measured"] > 0.1
     for slope, holds in ((-0.14, True), (-0.16, False), (1.15, True)):
         assert _slope_criteria("mup", derivation, key, slope)["slope_holds"] is holds
-    shrinking = _law_row(derivation, key, lambda r: r ** -0.4, 3, rng)
+    shrinking = _law_row(derivation, key, lambda r: r ** -0.4, FIRST_ORDER_SEEDS, rng)
     assert shrinking["slope_holds"] is False and shrinking["passed"] is False
-    vanishing = _law_row(derivation, key, lambda r: 0.2 * r ** 0.5, 3, rng)    # RMS^-4 ~ n^-1: a = 0
+    vanishing = _law_row(derivation, key, lambda r: 0.2 * r ** 0.5, FIRST_ORDER_SEEDS, rng)    # RMS^-4 ~ n^-1: a = 0
     assert vanishing["slope_holds"] is True and vanishing["passed"] is False
 
 
@@ -641,22 +641,22 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
     n^-0.3: the law does not fit, at 10 seeds, where `test_coord_mixed_low_side_fails_an_update_vanishing_with_width`
     shows its power), each passing the upper check. A single seed, or seeds that do not vary, give no standard error:
     undetermined. The level is this model's share of ERROR_RATE over its low-side fits (here two: the stream's and the
-    logits' change); the F's threshold is the noncentral quantile at the tie's remainder bound
-    (`coord.mix_remainder`)."""
+    logits' change); the lack-of-fit D² is the distance of the seeds' residuals to the tie's null set (`coord.mix_null`)
+    against Hotelling's T²(1, 2) quantile."""
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     rng = np.random.default_rng(0)
     kept = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, 3, rng)
     assert kept["passed"] is True and kept["measured"] < -coord.SLOPE_TOLERANCE
     (fit,) = kept["low_side"]
-    assert fit["level"] == coord.test_level(2) and fit["df"] == 2 and fit["F_df"] == [1, 10]
+    assert fit["level"] == coord.test_level(2) and fit["df"] == 2 and fit["p"] == 1
     assert fit["threshold"] == pytest.approx(stats.t.isf(fit["level"], 2)) and fit["t"] >= fit["threshold"]
     reached = derivation.crossover_reach("width")[key]
     drops = coord.law_drops((Fraction(1, 2),), True, len(GATE_WIDTHS))[0]
-    assert fit["remainder"] == coord.mix_remainder(reached, drops, [w / GATE_WIDTHS[0] for w in GATE_WIDTHS]) > 0
-    assert fit["lambda0"] == pytest.approx(3 * fit["remainder"] / fit["noise"])
-    assert fit["F_threshold"] == pytest.approx(stats.ncf.isf(fit["level"], 1, 10, fit["lambda0"]))
-    assert fit["F"] <= fit["F_threshold"]
+    assert fit["null"] == coord.mix_null(reached, drops, [w / GATE_WIDTHS[0] for w in GATE_WIDTHS])
+    assert max(fit["null"]["hi"]) > 0
+    assert fit["D2_threshold"] == pytest.approx(stats.t.isf(fit["level"] / 2, 2) ** 2)    # T²(1, n - 1) = t²
+    assert fit["D2"] <= fit["D2_threshold"]
     assert fit["law"] == "RMS^2 = a n^0 + b1 n^-1 + b2 n^-2 + b3 n^-3" and fit["order"] == 3
     fast =_law_row(derivation, key, lambda r: 0.2 / r ** 2, 3, rng)
     (fit,) = fast["low_side"]
@@ -664,7 +664,7 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
     slow = _law_row(derivation, key, lambda r: 0.2 * r ** -0.6, 10, rng)
     (fit,) = slow["low_side"]
     assert slow["slope_holds"] is True and slow["passed"] is False and fit["t"] >= fit["threshold"]
-    assert fit["F"] > fit["F_threshold"]
+    assert fit["D2"] > fit["D2_threshold"]
     for count, noise in ((1, 0.005), (3, 0.0)):
         row = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, count, rng, noise)
         assert row["passed"] is False and row["low_side"] == [] and "no standard error" in row["undetermined"]
@@ -676,7 +676,8 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix():
     through RMS^2 to the order its widths identify. The mHC stream's changes (mu = 1 on claims of power 2 and gap 1/2)
     get the derived power 2 and, at the registered widths, drops 1/2, 1 and 3/2: RMS^2 = a + b1/n + b2/n^2 + b3/n^3.
     A row whose only mix is a cycle is fitted with that law, stating both; its pilot supports a seed count, its decay
-    power flagged unpowered exactly where its n^-DECAY shift is within the stated remainder bound (`seeds.seed_count`)."""
+    power flagged unpowered exactly where its n^-DECAY row's lack-of-fit mean lies in the null interval
+    (`seeds.seed_count`)."""
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
     for key in (("delta", "res"), ("delta", "collapse")):
         reached = d.crossover_reach("width")[key]
@@ -693,12 +694,14 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix():
     row = _law_row(_reached(derivation, key, *reaches), key, lambda r: 0.05 + 0.15 / r, 3, np.random.default_rng(0))
     (fit,) = row["low_side"]
     assert fit["law"] == "RMS^2 = a n^0 + b1 n^-1 + b2 n^-2 + b3 n^-3" and fit["order"] == 3
-    assert fit["F_df"] == [1, 10]
+    assert fit["p"] == 1
     assert row["passed"] is True and row["undetermined"] is None
     assert {crossover.CYCLE_RATE.name, crossover.PATH_MIX.name} <= set(row["stated"])
     count, (effect,) = seed_count([{**row, "arm": "mup", "reported": False}], coord.test_level(1))
-    hidden = seeds.decay_shift(fit) * fit["noise"] <= fit["remainder"] > 0
-    assert count is not None and (effect["decay_unpowered"] is not None) is hidden
+    q, mu, _ = seeds.decayed(fit)
+    reach = np.stack([q[:, 0] * fit["null"]["lo"], q[:, 0] * fit["null"]["hi"]])
+    inside = reach.min(axis=0).sum() <= mu[0] <= reach.max(axis=0).sum()
+    assert count is not None and effect["decay_unpowered"] is inside
 
 
 def test_coord_reads_a_mixed_row_through_its_rms_squared_whatever_its_coefficients():
@@ -715,16 +718,21 @@ def test_coord_reads_a_mixed_row_through_its_rms_squared_whatever_its_coefficien
 
 
 def test_coord_reads_a_row_without_a_mix_to_first_order():
-    """A row no tied or cyclic reach mixes keeps the first-order law, without `crossover.PATH_MIX`; a mixed one at
-    three widths, which identify only the first order, is undetermined."""
+    """A row no tied or cyclic reach mixes keeps the first-order law, without `crossover.PATH_MIX`, and an exact null
+    (K = {0}: its D² is Hotelling's T²); a mixed one at three widths, which identify only the first order, is
+    undetermined."""
     key = ("delta", "out.weight")
     derivation = _derivation("mup")[1]
     found = derivation.crossover_reach("width")[key]
     assert all(r.tied and not r.cycle for r in found)
     row = _law_row(_reached(derivation, key, *(replace(r, tied=False) for r in found)), key,
-                   lambda r: 0.05 + 0.15 / r, 3, np.random.default_rng(0))
+                   lambda r: 0.05 + 0.15 / r, FIRST_ORDER_SEEDS, np.random.default_rng(0))
     (fit,) = row["low_side"]
     assert fit["law"] == "RMS^2 = a n^0 + b n^-1" and fit["order"] == 1 and row["passed"] is True
+    z = np.asarray(fit["z"])
+    centre = z.mean(axis=0)
+    assert fit["null"] == {"lo": [0.0] * 5, "hi": [0.0] * 5} and fit["p"] == 3
+    assert fit["D2"] == pytest.approx(len(z) * centre @ np.linalg.solve(np.cov(z, rowvar=False), centre), rel=1e-9)
     assert crossover.PATH_MIX.name not in row["stated"]
     mixed = _slope_criteria("mup", _derivation("mup")[1], key, -0.5)
     assert mixed["passed"] is False and mixed["low_side"] == []
@@ -733,7 +741,7 @@ def test_coord_reads_a_row_without_a_mix_to_first_order():
 
 
 def test_coord_reads_a_mixed_row_of_several_gaps_as_undetermined():
-    """The remainder bound is derived for one gap (`crossover.PATH_MIX`): a tie of gaps 1/2 and 1, whose second order
+    """The null set is derived for one gap (`crossover.PATH_MIX`): a tie of gaps 1/2 and 1, whose second order
     six widths identify, is undetermined, naming why."""
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
@@ -745,7 +753,7 @@ def test_coord_reads_a_mixed_row_of_several_gaps_as_undetermined():
     rng = np.random.default_rng(0)
     row = _judged("mup", derivation, widths, {width: {k: _seeds(1.0, rng) for k in KEYS} for width in widths})[key]
     assert row["passed"] is False and row["low_side"] == [] and row["undetermined"] == (
-        "its path mix has several gaps; the remainder bound its lack-of-fit null rests on is derived for one gap "
+        "its path mix has several gaps; the null set its lack-of-fit test rests on is derived for one gap "
         "(`crossover.PATH_MIX`)")
 
 
@@ -768,19 +776,24 @@ NOISE = 0.005       # the measured per-seed spread of an RMS, multiplicative
 
 
 def _mixed_fit(rms, paths=2):
-    """The gate's low-side fit of ``seeds`` (per seed, the RMS at MIX_RATIOS) on a mix of ``paths`` paths
-    (`_mix_reaches`), with its remainder bound."""
-    remainder = coord.mix_remainder(_mix_reaches(paths), MIX_DROPS, MIX_RATIOS)
-    return coord.low_side(0.0, 2, [float(x) for x in MIX_DROPS], MIX_RATIOS, rms, remainder)
+    """The gate's low-side fit of ``rms`` (per seed, the RMS at MIX_RATIOS) on a mix of ``paths`` paths
+    (`_mix_reaches`), against its null set."""
+    null = coord.mix_null(_mix_reaches(paths), MIX_DROPS, MIX_RATIOS)
+    return coord.low_side(0.0, 2, [float(x) for x in MIX_DROPS], MIX_RATIOS, rms, null)
 
 
-def _mixed_rates(rms, seeds, draws, rng, level=None):
-    """The rate at which ``rms`` (of the width ratio), measured at the registered widths with NOISE, fails the low side
-    of a tie of power 2 and gap 1/2 at ``level`` (default: the level `judge` gives one fit)."""
+CORRELATED = NOISE ** 2 * (0.1 * np.eye(len(MIX_RATIOS)) + 0.9)    # widths sharing a seed's data stream
+
+
+def _mixed_rates(rms, seeds, draws, rng, level=None, cov=None):
+    """The rate at which ``rms`` (of the width ratio), measured at the registered widths with multiplicative Gaussian
+    noise of covariance ``cov`` (default: independent NOISE), fails the low side of a tie of power 2 and gap 1/2 at
+    ``level`` (default: the level `judge` gives one fit)."""
     mean = np.array([rms(r) for r in MIX_RATIOS])
+    cov = NOISE ** 2 * np.eye(len(mean)) if cov is None else cov
     failed = 0
     for _ in range(draws):
-        fit = _mixed_fit(mean * (1 + NOISE * rng.standard_normal((seeds, len(MIX_RATIOS)))))
+        fit = _mixed_fit(mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), cov, size=seeds)))
         failed += not coord.fit_passes(fit, coord.test_level(1) if level is None else level)
     return failed / draws
 
@@ -814,50 +827,115 @@ OUTSIDE = {    # outside it: a larger beta, or paths cancelling in part
     "wide tie": (_paths([1, 1]), 10.0),                   # -0.23
     "cancelling tie": ([[1, -0.8], [-0.8, 1]], 3.0),        # correlation -0.8 (-0.3 and -0.5 stay within the bound)
 }
-GATE_SEEDS = (214, 1912, 2652)      # the derived counts (PROTOCOL 1a.1, change log 2026-11-06, seed-count options)
-GATE_LEVELS = (1.2e-4, 0.0025)      # DeepSeek's and Llama's per-test levels at those counts
 
 
-def _exact_false_fail(mix, seeds, level):
-    """(the exact rate at which the lack-of-fit F fails ``mix`` (`MIXES`) at ``seeds`` seeds and ``level`` under the
-    gate's rule, normal NOISE; its true noncentrality; the rule's null bound lambda0): the noncentral F at the true
-    shape's residual off the law, against `coord.lack_of_fit_threshold` at the remainder bound."""
-    gram, beta = mix
-    f = np.array([_gram_mix(gram, beta)(r) ** 2 for r in MIX_RATIOS])
-    variance = (4 * NOISE ** 2 + 2 * NOISE ** 4) / (1 + NOISE ** 2) ** 2      # of RMS^2 over its mean, per seed
-    shape = np.stack([np.asarray(MIX_RATIOS) ** (-2 * float(d)) for d in (0, *MIX_DROPS)], axis=1) / f[:, None]
-    e = 1 - shape @ np.linalg.lstsq(shape, np.ones(len(f)), rcond=None)[0]
-    remainder = coord.mix_remainder(_mix_reaches(len(gram)), MIX_DROPS, MIX_RATIOS)
-    df = (1, (seeds - 1) * len(f))
-    true, null = seeds * float(e @ e) / variance, seeds * remainder / variance
-    return float(stats.ncf.sf(coord.lack_of_fit_threshold(level, df, null), *df, true)), true, null
+def _null_distance(mean_square, paths):
+    """The distance (`coord.null_distance` at unit covariance, one seed) of the lack-of-fit mean Qᵀ1 of a row of true
+    RMS² ``mean_square`` at MIX_RATIOS to the null set of a mix of ``paths`` paths, Q at that mean: 0 inside."""
+    law = [-2.0 * float(d) for d in (0, *MIX_DROPS)]
+    q = coord.lack_of_fit_basis(law, MIX_RATIOS, mean_square)
+    null = coord.mix_null(_mix_reaches(paths), MIX_DROPS, MIX_RATIOS)
+    return float(coord.null_distance(q.sum(axis=0), np.eye(q.shape[1]), q, null, 1))
 
 
 @pytest.mark.parametrize("mix", MIXES)
-def test_coord_mixed_low_side_errs_at_most_at_its_level_on_its_stated_family(mix):
-    """`crossover.PATH_MIX` calibrated exactly at the gate's operating point (the derived counts and levels, NOISE):
-    on every mix of its stated family the true lack-of-fit noncentrality is within the rule's bound and the F fails at
-    most at the level."""
-    for count in GATE_SEEDS:
-        for level in GATE_LEVELS:
-            rate, true, null = _exact_false_fail(MIXES[mix], count, level)
-            assert true <= null and rate <= level, (count, level, rate, true, null)
+def test_coord_mixed_null_set_contains_its_stated_family(mix):
+    """`crossover.PATH_MIX`'s family lies in `coord.mix_null`'s set: every mix's lack-of-fit mean is at distance 0, so
+    the test holds its level on it at every seed count and covariance (`coord.low_side`)."""
+    gram, beta = MIXES[mix]
+    assert _null_distance(np.array([_gram_mix(gram, beta)(r) ** 2 for r in MIX_RATIOS]), len(gram)) == 0
 
 
 @pytest.mark.parametrize("mix", OUTSIDE)
-def test_coord_mixed_low_side_exceeds_its_level_outside_its_stated_family(mix):
-    """The family's boundary is real: a tie past its beta bound (10 > 4) or with paths cancelling in part fails beyond
-    the gate's level at 1912 seeds."""
-    rate, true, null = _exact_false_fail(OUTSIDE[mix], 1912, GATE_LEVELS[0])
-    assert true > null and rate > GATE_LEVELS[0], (rate, true, null)
+def test_coord_mixed_null_set_excludes_mixes_outside_its_stated_family(mix):
+    """The family's boundary is real: a tie past its beta bound (10 > 4) or with paths cancelling in part lies outside
+    the null set, so enough seeds fail it."""
+    gram, beta = OUTSIDE[mix]
+    assert _null_distance(np.array([_gram_mix(gram, beta)(r) ** 2 for r in MIX_RATIOS]), len(gram)) > 0
 
 
-def test_coord_mixed_low_side_rule_matches_its_exact_rate_by_monte_carlo():
-    """The rule as `coord.fit_passes` runs it (the remainder's lambda0 from the estimated noise) on the in-family tie at
-    200 seeds and level 0.01 fails at most at the level plus four binomial standard errors."""
-    draws, level = 2000, 0.01
-    rate = _mixed_rates(_gram_mix(*MIXES["tie"]), 200, draws, np.random.default_rng(5), level)
-    assert rate <= level + 4 * math.sqrt(level * (1 - level) / draws)
+def _extreme_tie():
+    """RMS(r) of a row whose lack-of-fit mean is the upper end of a tie's null interval (p = 1): the exact law
+    0.1 + 0.1 / r moved along the null box's vertex sign(q) b, scaled until Qᵀ1 reaches the end (Q at that row)."""
+    law = [-2.0 * float(d) for d in (0, *MIX_DROPS)]
+    exact = 0.1 + 0.1 / np.asarray(MIX_RATIOS)
+    bound = np.array(coord.mix_null(_mix_reaches(2), MIX_DROPS, MIX_RATIOS)["hi"])
+    vertex = np.sign(coord.lack_of_fit_basis(law, MIX_RATIOS, exact)[:, 0]) * bound
+
+    def beyond(t):
+        q = coord.lack_of_fit_basis(law, MIX_RATIOS, exact * (1 + t * vertex))[:, 0]
+        return abs(q.sum()) - np.abs(q) @ bound
+
+    t = optimize.brentq(beyond, 0.5, 2.0, xtol=1e-14)
+    return dict(zip(MIX_RATIOS, np.sqrt(exact * (1 + t * vertex)))).__getitem__
+
+
+@pytest.mark.parametrize("cov", [None, CORRELATED], ids=["independent", "correlated"])
+def test_coord_mixed_low_side_holds_its_level_at_the_null_sets_extreme_point(cov):
+    """At level 0.05 and 10 seeds, a row whose lack-of-fit mean is an extreme point of its null set fails the lack of
+    fit at most at the level (four binomial standard errors), at independent and strongly correlated widths: the
+    distance test is exact at the boundary (the near end alone rejects at level / 2, the far end adds the rest)."""
+    draws, level = 4000, 0.05
+    rate = _mixed_rates(_extreme_tie(), 10, draws, np.random.default_rng(5), level, cov)
+    se = math.sqrt(level * (1 - level) / draws)
+    assert level / 2 - 4 * se <= rate <= level + 4 * se
+
+
+@pytest.mark.parametrize("cov", [None, CORRELATED], ids=["independent", "correlated"])
+def test_coord_unmixed_low_side_is_hotellings_t2_at_its_level(cov):
+    """An exact law (null set {0}, `coord.low_side` without a null) fails the lack of fit at the level, within four
+    binomial standard errors, at 10 seeds and level 0.05, whatever the widths' correlation: D² is Hotelling's T²."""
+    draws, level = 4000, 0.05
+    ratios = np.asarray(MIX_RATIOS)
+    law = np.sqrt(0.1 + 0.1 / ratios)
+    cov = NOISE ** 2 * np.eye(len(law)) if cov is None else cov
+    rng = np.random.default_rng(6)
+    failed = 0
+    for _ in range(draws):
+        rms = law * (1 + rng.multivariate_normal(np.zeros(len(law)), cov, size=10))
+        fit = coord.low_side(0.0, 2, [0.5], MIX_RATIOS, rms)
+        failed += fit["D2"] > coord.lack_of_fit_threshold(level, fit["p"], 10)
+    assert abs(failed / draws - level) <= 4 * math.sqrt(level * (1 - level) / draws)
+
+
+def test_null_distance_is_the_bounded_least_squares_minimum():
+    """`coord.null_distance`'s closed form at p = 1 equals BVLS on C⁻¹Qᵀ, and its BVLS at p = 2 (one width fixed,
+    lo = hi) equals a quasi-Newton minimum of the same quadratic; over draws it is the per-draw value."""
+    rng = np.random.default_rng(7)
+    for p in (1, 2):
+        q = np.linalg.qr(rng.standard_normal((5, 5)))[0][:, :p]
+        hi = rng.uniform(0.0, 0.3, 5)
+        null = {"lo": (-hi).tolist(), "hi": hi.tolist()}
+        null["lo"][2] = null["hi"][2] = 0.1
+        centre = rng.standard_normal((6, p))
+        root = rng.standard_normal((6, p, p))
+        cov = root @ root.transpose(0, 2, 1) + 0.5 * np.eye(p)
+        found = coord.null_distance(centre, cov, q, null, 3)
+        for k in range(6):
+            assert found[k] == pytest.approx(coord.null_distance(centre[k], cov[k], q, null, 3), rel=1e-12)
+            if p == 1:
+                whiten = np.linalg.cholesky(cov[k])
+                free = [w for w in range(5) if w != 2]
+                ls = optimize.lsq_linear(np.linalg.solve(whiten, q.T)[:, free],
+                                         np.linalg.solve(whiten, centre[k] - q[2] * 0.1),
+                                         bounds=([null["lo"][w] for w in free], [null["hi"][w] for w in free]),
+                                         method="bvls")
+                assert found[k] == pytest.approx(6 * ls.cost, rel=1e-9, abs=1e-12)
+            else:
+                bounds = list(zip(null["lo"], null["hi"]))
+                best = optimize.minimize(lambda rho: 3 * (gap := centre[k] - q.T @ rho) @ np.linalg.solve(cov[k], gap),
+                                         np.clip(np.zeros(5), *np.array(bounds).T), bounds=bounds, method="L-BFGS-B",
+                                         options={"ftol": 1e-15, "gtol": 1e-12})
+                assert found[k] == pytest.approx(best.fun, rel=1e-6, abs=1e-12)
+                assert found[k] <= best.fun + 1e-12
+
+
+def test_coord_low_side_needs_more_seeds_than_lack_of_fit_df():
+    """Hotelling's T² needs seeds > p: a two-term law at five widths (p = 3) is unidentifiable at three seeds."""
+    rms = np.sqrt(0.1 + 0.1 / np.asarray(MIX_RATIOS)) * (1 + NOISE * np.random.default_rng(8).standard_normal((3, 5)))
+    fit = coord.low_side(0.0, 2, [0.5], MIX_RATIOS, rms)
+    assert fit["unidentifiable"] == ("RMS^2 = a n^0 + b n^-1: 3 seeds leave the covariance of 3 lack-of-fit residuals "
+                                     "singular")
 
 
 def test_coord_mixed_low_side_detects_the_decay_at_its_derived_count():
@@ -869,10 +947,10 @@ def test_coord_mixed_low_side_detects_the_decay_at_its_derived_count():
     pilot = _mixed_fit(law * (1 + NOISE * rng.standard_normal((2000, len(law)))))
     row = {"arm": "engine", "quantity": "delta", "tensor": "x", "undetermined": None, "reported": False,
            "slope_holds": True, "low_side": [pilot]}
-    count, _ = seed_count(coord.judge([row], 0), coord.test_level(1))
-    assert count is not None
+    count, (effect,) = seed_count(coord.judge([row], 0), coord.test_level(1))
+    assert not effect["decay_unpowered"] and effect["decay_power"] >= coord.POWER
     draws = 2000
-    rate = _mixed_rates(lambda r: tie(r) * r ** -coord.DECAY, count, draws, rng)
+    rate = _mixed_rates(lambda r: tie(r) * r ** -coord.DECAY, count["n"], draws, rng)
     assert rate >= coord.POWER - 4 * math.sqrt(coord.POWER * (1 - coord.POWER) / draws)
 
 
@@ -881,28 +959,29 @@ def test_coord_mixed_low_side_detects_the_decay_at_its_derived_count():
                          ids=["n^-0.3-10", "n^-0.5-3", "n^-0.5-10", "fast-3", "fast-10"])
 def test_coord_mixed_low_side_fails_an_update_vanishing_with_width(rms, seeds):
     """A change vanishing with width fails the mixed row's third-order law at the registered widths: RMS ~ n^-0.3
-    (RMS^2 ~ n^-0.6, which the law cannot carry: the F) at 10 seeds (measured 0.997; n^-0.1 0.98, n^-0.05 0.63; at 3
-    seeds only 0.56, 0.45, 0.16); RMS ~ n^-0.5 and RMS^2 ~ n^-2 are the law's own terms with a = 0, so the t-test fails
-    them at 1 - level at 3 and 10 seeds (measured 0.97-0.98): within four binomial standard errors of it, or above."""
+    (RMS^2 ~ n^-0.6, which the law cannot carry: the lack of fit) at 10 seeds; RMS ~ n^-0.5 and RMS^2 ~ n^-2 are the
+    law's own terms with a = 0, so the t-test fails them at 1 - level at 3 and 10 seeds: within four binomial standard
+    errors of it, or above."""
     draws = 2000
     level = coord.test_level(1)
     rate = _mixed_rates(rms, seeds, draws, np.random.default_rng(3))
     assert rate >= 1 - level - 4 * math.sqrt(level * (1 - level) / draws)
 
 
-@pytest.mark.parametrize("widths", [GATE_WIDTHS, GATE_WIDTHS[:3]])
+@pytest.mark.parametrize("widths, seeds", [(GATE_WIDTHS, FIRST_ORDER_SEEDS), (GATE_WIDTHS[:3], 3)])
 @pytest.mark.parametrize("mean_square, error", [(lambda r: 0.2 / r, "pass"), (lambda r: 0.05 + 0.15 / r, "fail")])
-def test_coord_low_side_errs_at_its_level(widths, mean_square, error):
-    """Calibrated at both nulls, 3 seeds, multiplicative seed noise at the measured spread (0.5%), at llama's registered
-    widths and DeepSeek's CPU widths (128-512): a law without its leading term (a = 0) passes, and a law that holds
-    (a > 0) fails, at the level `judge` gives one fit, within four binomial standard errors of it."""
+def test_coord_low_side_errs_at_its_level(widths, seeds, mean_square, error):
+    """Calibrated at both nulls, multiplicative seed noise at the measured spread (0.5%), at llama's registered widths
+    (FIRST_ORDER_SEEDS: Hotelling needs more seeds than the law's 3 lack-of-fit df) and DeepSeek's CPU widths (128-512,
+    3 seeds): a law without its leading term (a = 0) passes, and a law that holds (a > 0) fails, at the level `judge`
+    gives one fit, within four binomial standard errors of it."""
     rng = np.random.default_rng(1)
     ratios = [width / widths[0] for width in widths]
     draws, errors = 20000, 0
     for _ in range(draws):
-        seeds = [[math.sqrt(mean_square(r)) * (1 + 0.005 * rng.standard_normal()) for r in ratios] for _ in range(3)]
+        rms = [[math.sqrt(mean_square(r)) * (1 + 0.005 * rng.standard_normal()) for r in ratios] for _ in range(seeds)]
         (row,) = coord.judge([{"slope_holds": True,
-                              "low_side": [coord.low_side(0.0, 2, [0.5], ratios, seeds)]}], 0)
+                              "low_side": [coord.low_side(0.0, 2, [0.5], ratios, rms)]}], 0)
         errors += row["passed"] is (error == "pass")
     level = coord.test_level(1)
     assert abs(errors / draws - level) <= 4 * math.sqrt(level * (1 - level) / draws)
@@ -943,14 +1022,14 @@ def test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined(cross
 
 
 def test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_minimum_width():
-    """The one-sided argument does not depend on where the crossover is; a path mix's remainder bound does
-    (`coord.mix_remainder`), so a mixed row reached by an unknown crossover is undetermined."""
+    """The one-sided argument does not depend on where the crossover is; a path mix's null set does (`coord.mix_null`),
+    so a mixed row reached by an unknown crossover is undetermined."""
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     first, *rest = derivation.crossover_reach("width")[key]
     unknown = replace(first, crossover=replace(first.crossover, crossover=None))
     _reached(derivation, key, replace(unknown, tied=False), *(replace(r, tied=False) for r in rest))
-    row = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, 3, np.random.default_rng(0))
+    row = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, FIRST_ORDER_SEEDS, np.random.default_rng(0))
     assert row["undetermined"] is None and row["direction"] == crossover.LOWERS and row["passed"] is True
     assert row["local_min_widths"][0] is None
     _reached(derivation, key, unknown, *rest)

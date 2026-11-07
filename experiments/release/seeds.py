@@ -2,6 +2,7 @@
 count records the pilot's device: one from a CPU pilot serves a CPU check only (coord refuses it for the gate)."""
 
 import argparse
+from functools import cache
 import itertools
 import json
 import math
@@ -9,7 +10,10 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from .coord import DECAY, PILOT_SEEDS, POWER, TOLERANCE, lack_of_fit_threshold, n_fits, on_gpu, test_level
+from .coord import (DECAY, PILOT_SEEDS, POWER, TOLERANCE, lack_of_fit_basis, lack_of_fit_threshold, n_fits,
+                    null_distance, on_gpu, test_level)
+
+DRAWS = 4000    # `decay_power`'s Monte Carlo draws: se ≤ 0.0035 at POWER
 
 
 def power(a, spread, seeds, level):
@@ -19,28 +23,70 @@ def power(a, spread, seeds, level):
     return float(stats.nct.sf(stats.t.isf(level, df), df, math.sqrt(seeds) * a / spread))
 
 
-def decay_shift(fit):
-    """Per seed, the noncentrality |e|^2 / noise of the low-side lack-of-fit F (`coord.low_side`) on a row on its pilot
-    law (``fit["curve"]``) times n^-DECAY: e the residual of that curve's shape off the law, noise the pilot's; 0 where
-    the decay lies in the law's span. None where the law curve is not positive and finite at every width."""
-    r = np.asarray(fit["ratios"])
-    curve = np.asarray(fit["curve"])
+def decayed(fit):
+    """(Q, μ, Σ_z) of a row on ``fit``'s pilot law (``fit["curve"]``) times n^-DECAY: Q `coord.lack_of_fit_basis` at
+    that curve, μ = Qᵀ1 its per-seed lack-of-fit mean, Σ_z = QᵀΣQ with Σ the pilot's relative covariance
+    (``fit["sigma"]``, multiplicative noise carried over to the decayed row: the approximation). None where the curve is
+    not positive and finite at every width."""
+    r = np.asarray(fit["ratios"], dtype=float)
+    curve = np.asarray(fit["curve"], dtype=float) * r ** (-DECAY * fit["power"])
     if not (np.isfinite(curve).all() and (curve > 0).all()):
         return None
-    shape = r[:, None] ** np.array(fit["exponents"]) / (curve * r ** (-DECAY * fit["power"]))[:, None]
-    e = 1 - shape @ np.linalg.lstsq(shape, np.ones(len(r)), rcond=None)[0]
-    lost = float(e @ e) <= (len(r) * np.finfo(float).eps) ** 2      # the decay lies in the law's span, to rounding
-    return 0.0 if lost else float(e @ e) / fit["noise"]
+    q = lack_of_fit_basis(fit["exponents"], r, curve)
+    return q, q.sum(axis=0), q.T @ np.asarray(fit["sigma"], dtype=float) @ q
 
 
-def decay_power(fit, seeds, level):
-    """The probability that the low-side lack-of-fit F fails at ``seeds`` seeds a row on its pilot law times n^-DECAY:
-    the noncentral F of noncentrality seeds `decay_shift` past `coord.lack_of_fit_threshold` at the null's seeds
-    |b|^2 / noise (the pilot's law, noise and remainder plugged in, normality the approximation). The t-test on a may
-    fire too, so detection is at least this."""
-    df = fit["F_df"][0], (seeds - 1) * len(fit["ratios"])
-    threshold = lack_of_fit_threshold(level, df, seeds * fit["remainder"] / fit["noise"])
-    return float(stats.ncf.sf(threshold, *df, seeds * decay_shift(fit)))
+def decay_power(fit, seeds, level, draws=DRAWS):
+    """The probability that `coord.low_side`'s lack-of-fit test (D² past `coord.lack_of_fit_threshold`, null set
+    ``fit["null"]``) fails a row on ``fit``'s law times n^-DECAY at ``seeds`` seeds, over ``draws`` draws of its exact
+    law for Gaussian z (`decayed`): z̄ ~ N(μ, Σ_z / n), (n − 1) S ~ Wishart(Σ_z, n − 1) by Bartlett's decomposition.
+    The normals and the uniforms behind its chi-squares are fixed, so draws are common random numbers across counts.
+    The t-test on a may fire too, so detection is at least this."""
+    q, mu, cov = decayed(fit)
+    p = len(mu)
+    rng = np.random.default_rng(0)
+    centre, lower, uniform = (rng.standard_normal((draws, p)), np.tril(rng.standard_normal((draws, p, p)), -1),
+                              rng.random((draws, p)))
+    chol = np.linalg.cholesky(cov)
+    bartlett = lower + np.sqrt(stats.chi2.ppf(uniform, seeds - 1 - np.arange(p)))[..., None] * np.eye(p)
+    root = chol @ bartlett
+    sample = root @ root.transpose(0, 2, 1) / (seeds - 1)
+    d2 = null_distance(mu + centre @ chol.T / math.sqrt(seeds), sample, q, fit["null"], seeds)
+    return float(np.mean(d2 > lack_of_fit_threshold(level, p, seeds)))
+
+
+def smallest(enough, start, cap=math.inf):
+    """The n ≥ ``start`` where ``enough`` first holds by doubling then bisection: enough(n) and n == start or not
+    enough(n − 1), the smallest such n for a monotone ``enough``; None where it fails at every n ≤ ``cap``."""
+    if enough(start):
+        return start
+    low, high = start, 2 * start
+    while not enough(min(high, cap)):
+        if high >= cap:
+            return None
+        low, high = high, 2 * high
+    high = min(high, cap)
+    while high - low > 1:
+        mid = (low + high) // 2
+        low, high = (low, mid) if enough(mid) else (mid, high)
+    return high
+
+
+def estimate(power, target, reps, start, cap=math.inf):
+    """A seed count from a simulated ``power`` (over ``reps`` draws): {"n": `smallest`'s crossing of ``target``, which
+    assumes a monotone power, "band": [the crossings of target ∓ 2 se] (se = √(P(1 − P) / reps) at P = ``target``; None
+    where not reached by ``cap``), "monotone": whether the power misses ``target`` on n − 2..n − 1 and reaches it on
+    n..n + 2 (within [start, cap])}; None where ``target`` is not reached by ``cap``."""
+    se = math.sqrt(target * (1 - target) / reps)
+    if not target + 2 * se < 1:
+        raise ValueError(f"{reps} draws are too few to band a crossing of {target}")
+    rate = cache(power)
+    n = smallest(lambda k: rate(k) >= target, start, cap)
+    if n is None:
+        return None
+    low, high = (smallest(lambda k: rate(k) >= t, start, cap) for t in (target - 2 * se, target + 2 * se))
+    near = range(max(start, n - 2), int(min(cap, n + 2)) + 1)
+    return {"n": n, "band": [low, high], "monotone": all((rate(k) >= target) == (k >= n) for k in near)}
 
 
 def margin_power(spread, seeds, level, one_sided):
@@ -52,55 +98,61 @@ def margin_power(spread, seeds, level, one_sided):
     return 1.0 if spread == 0 else float(stats.chi2.cdf(df * seeds * (TOLERANCE / (k * spread)) ** 2, df))
 
 
-def seed_count(rows, level):
-    """(the smallest seed count >= 2 at which every low-side fit of the pilot's ``rows`` (`coord.criteria`, judged)
-    reaches POWER at ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`), with each
-    fit's a, spread and powers; None, with the reasons, where the pilot cannot support it). The effect and spread are
-    the pilot's a and its per-seed standard deviation. A pilot row undetermined other than as reported, with a <= 0
-    or a non-finite a or spread, or whose law the decay cannot be told from (`decay_shift` not positive and finite)
-    leaves the count undetermined. A row whose |e|^2 is within its stated remainder bound |b|^2 (`coord.mix_remainder`:
-    both noncentralities grow with the seeds, so no count reaches POWER) cannot be shown free of a slow decay: it keeps
-    its tests but sets no decay power (``decay_unpowered``, with both numbers). Each effect records whether its row
-    failed in the pilot (the slope check, the lack-of-fit F)."""
+def seed_count(rows, level, draws=DRAWS):
+    """(the seed count at which every low-side fit of the pilot's ``rows`` (`coord.criteria`, judged) reaches POWER at
+    ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`, over ``draws`` draws), an
+    `estimate`: {"n", "band", "monotone"} with the Monte Carlo ``se`` at POWER; each fit's a, spread and powers. None,
+    with the reasons, where the pilot cannot support it). The effect, spread and covariance are the pilot's: a, its
+    per-seed standard deviation and its relative covariance across widths. A pilot row undetermined other than as
+    reported, with a <= 0 or a non-finite a or spread, whose law curve is not positive (`decayed`), whose law carries
+    the decay (μ = 0: the test cannot see it) or whose covariance is singular on the lack-of-fit residuals (Σ_z) leaves
+    the count undetermined. A row whose decayed μ lies in the null set K (`coord.null_distance` 0: the test holds its
+    level there at every count, so no count reaches POWER) cannot be shown free of a slow decay: it keeps its tests but
+    sets no decay power (``decay_unpowered``). Each effect records whether its row failed in the pilot (the slope check,
+    the lack-of-fit test)."""
     reasons = [f"{row['arm']} {row['quantity']} {row['tensor']}: undetermined: {row['undetermined']}"
                for row in rows if row["undetermined"] and not row["reported"]]
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
     effects = [{"arm": row["arm"], "quantity": row["quantity"], "tensor": row["tensor"], "law": fit["law"],
                 "a": fit["a"], "spread": fit["se"] * math.sqrt(fit["df"] + 1), "fit": fit,
-                "fails_in_pilot": not row["slope_holds"] or fit["F"] > fit["F_threshold"]} for row, fit in fits]
+                "fails_in_pilot": not row["slope_holds"] or fit["D2"] > fit["D2_threshold"]} for row, fit in fits]
     reasons += [f"{e['arm']} {e['quantity']} {e['tensor']}: a = {e['a']:.4g}, spread {e['spread']:.4g}"
                 for e in effects if not (e["a"] > 0 and 0 < e["spread"] < math.inf and e["a"] < math.inf)]
-    reasons += [f"{e['arm']} {e['quantity']} {e['tensor']}: its law curve or n^-{DECAY} decay gives the lack-of-fit F "
-                f"no shift ({shift}): the F cannot see the decay" for e in effects
-                if not ((shift := decay_shift(e["fit"])) is not None and 0 < shift < math.inf)]
+    for e in effects:
+        name = f"{e['arm']} {e['quantity']} {e['tensor']}"
+        found = decayed(e["fit"])
+        if found is None:
+            reasons.append(f"{name}: its law curve times n^-{DECAY} is not positive and finite")
+            continue
+        q, mu, cov = found
+        if mu @ mu <= (len(q) * np.finfo(float).eps) ** 2:
+            reasons.append(f"{name}: its law carries the n^-{DECAY} decay (μ = 0): the lack-of-fit test cannot see it")
+        elif np.linalg.eigvalsh(cov)[0] <= len(q) * np.finfo(float).eps * np.trace(cov):
+            reasons.append(f"{name}: the pilot's covariance is singular on the lack-of-fit residuals")
+        else:
+            e["decay_distance"] = float(null_distance(mu, cov, q, e["fit"]["null"], 1))
+            e["decay_unpowered"] = bool(e["decay_distance"]
+                                        <= (len(q) * np.finfo(float).eps) ** 2 * (mu @ np.linalg.solve(cov, mu)))
     if reasons or not fits:
         return None, reasons or ["the pilot has no low-side fit"]
-    for e in effects:
-        seen = decay_shift(e["fit"]) * e["fit"]["noise"]
-        e["decay_unpowered"] = ({"residual": seen, "bound": e["fit"]["remainder"]}
-                                if seen <= e["fit"]["remainder"] else None)
 
     def powers(e, seeds):
-        decay = math.nan if e["decay_unpowered"] else decay_power(e["fit"], seeds, level)
-        return power(e["a"], e["spread"], seeds, level), decay
+        return power(e["a"], e["spread"], seeds, level), (math.nan if e["decay_unpowered"]
+                                                           else decay_power(e["fit"], seeds, level, draws))
 
-    def enough(seeds):
-        return all(p >= POWER for e in effects for p in powers(e, seeds) if not math.isnan(p))
+    def lowest(seeds):
+        return min(x for e in effects for x in powers(e, seeds) if not math.isnan(x))
 
-    high = 2    # power rises with the seed count at a > 0: double, then bisect to the smallest
-    while not enough(high):
-        high *= 2
-    low = high // 2
-    while high - low > 1:
-        middle = (low + high) // 2
-        low, high = (low, middle) if enough(middle) else (middle, high)
-    seeds = high
+    start = max(2, *(e["fit"]["p"] + 1 for e in effects))       # Hotelling's T² needs more seeds than p
+    count = estimate(lowest, POWER, draws, start)
+    count["se"] = math.sqrt(POWER * (1 - POWER) / draws)
+    seeds = count["n"]
     for e in effects:
         e["power"], decay = powers(e, seeds)
         e["decay_power"] = None if e["decay_unpowered"] else decay
-        e["power_below"] = min(p for p in powers(e, seeds - 1) if not math.isnan(p)) if seeds > 2 else None
+        e["power_below"] = (min(x for x in powers(e, seeds - 1) if not math.isnan(x)) if seeds > start else None)
         del e["fit"]
-    return seeds, effects
+    return count, effects
 
 
 def conformance_count(record, level):
@@ -137,22 +189,23 @@ def main():
     pilot = json.loads(args.pilot.read_text())
     record = None
     if not (pilot.get("kind") == "pilot" and pilot["seeds"] == list(PILOT_SEEDS)):
-        seeds, effects = None, [f"not a pilot run (coord.py --pilot, seeds {list(PILOT_SEEDS)}): {pilot.get('kind')}, "
+        found, effects = None, [f"not a pilot run (coord.py --pilot, seeds {list(PILOT_SEEDS)}): {pilot.get('kind')}, "
                                 f"seeds {pilot['seeds']}"]
     elif pilot["missing"] or not all(pilot["gated"].values()):
-        seeds, effects = None, [f"gated rows missing from the pilot: {pilot['missing']}; gated {pilot['gated']}"]
+        found, effects = None, [f"gated rows missing from the pilot: {pilot['missing']}; gated {pilot['gated']}"]
     else:
         record = pilot["conformance"]
         level = test_level(n_fits(pilot["criteria"]) + (0 if record is None else record["tests"]))
-        seeds, effects = seed_count(pilot["criteria"], level)
+        found, effects = seed_count(pilot["criteria"], level)
     conformance, checks = None, []      # None: no count, or the pilot skipped module_conformance
-    if seeds is not None and record is not None:
+    if found is not None and record is not None:
         conformance, checks = conformance_count(record, level)
         if conformance is None:
-            seeds, effects = None, checks
+            found, effects = None, checks
+    seeds = None if found is None else found["n"]
     count = {"arch": pilot["arch"], "widths": pilot["widths"], "steps": pilot["steps"], "pilot": str(args.pilot),
              "device": pilot.get("device"), "seeds": seeds, "conformance_seeds": conformance,
-             **({"reasons": effects} if seeds is None else {"effects": effects, "conformance": checks})}
+             **({"reasons": effects} if found is None else {"search": found, "effects": effects, "conformance": checks})}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(count, indent=2) + "\n")
     if seeds is None:
@@ -165,10 +218,10 @@ def main():
         below = "n/a" if e["power_below"] is None else f"{e['power_below']:.3f}"
         print(f"  {e['arm']:6s} {e['quantity']:7s} {e['tensor']:24s} a = {e['a']:.4g}, spread {e['spread']:.2g} "
               f"(a/spread {e['a'] / e['spread']:.2f}): power {e['power']:.3f}, against n^-{DECAY} "
-              + ("not powered (|e|^2 {residual:.3g} <= its stated remainder bound |b|^2 {bound:.3g})".format(
-                  **e["decay_unpowered"]) if e["decay_unpowered"] else f"{e['decay_power']:.3f}")
+              + ("not powered (its decayed row lies in the null set)" if e["decay_unpowered"]
+                 else f"{e['decay_power']:.3f} (distance {e['decay_distance']:.3g} per seed)")
               + f" at {seeds} seeds, {below} at {seeds - 1}"
-              + ("; FAILS in the pilot (slope check or lack-of-fit F)" if e["fails_in_pilot"] else ""))
+              + ("; FAILS in the pilot (slope check or lack-of-fit test)" if e["fails_in_pilot"] else ""))
     if conformance is None:
         print(f"{pilot['arch']}: the pilot skipped module_conformance: no conformance seed count")
     else:
@@ -179,6 +232,8 @@ def main():
                   f"se {c['se']:.3f}, spread {c['spread']:.3f}: power {c['power']:.3f} at {conformance} seeds"
                   + (f"; FAILS in the pilot: {c['failure']}" if c["failure"] else ""))
     gpu = count["device"] is not None and on_gpu(count["device"])
+    print(f"{pilot['arch']}: Monte Carlo se {found['se']:.2g} at power {POWER} ({DRAWS} draws): the crossings of "
+          f"{POWER} ∓ 2 se at {found['band']}, monotone near the count: {found['monotone']}")
     print(f"{pilot['arch']}: seed count {seeds} at widths {pilot['widths']}, {pilot['steps']} steps"
           + ("" if gpu else f" (pilot on {count['device']}: a CPU check count, refused for the gate)"))
     return 0

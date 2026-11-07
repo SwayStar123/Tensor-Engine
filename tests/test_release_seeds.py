@@ -36,8 +36,10 @@ def _rows(rng, count, quantities=("x", "y")):
 
 
 def _count(rows):
-    """`seeds.seed_count` of a pilot's ``rows`` at the level `coord.test_level` gives its fits (no conformance)."""
-    return seeds.seed_count(rows, coord.test_level(coord.n_fits(rows)))
+    """(the count or None, the effects or reasons) of `seeds.seed_count` on a pilot's ``rows`` at the level
+    `coord.test_level` gives its fits (no conformance)."""
+    found, effects = seeds.seed_count(rows, coord.test_level(coord.n_fits(rows)))
+    return None if found is None else found["n"], effects
 
 
 def _bound(p, trials):
@@ -78,29 +80,40 @@ def test_seed_count_predicts_the_gates_pass_rate():
         assert abs(np.mean(passes) - p) <= _bound(p, len(passes))
 
 
-@pytest.mark.parametrize("count", [3, 6])
-def test_decay_power_matches_monte_carlo_of_the_lack_of_fit_f(count):
-    """`seeds.decay_power` predicts how often the gate's lack-of-fit F fails a row on its law times n^-DECAY, at the
-    pilot's noise (wide ratios, so the decay shows; drop 1/2: RMS^2 = a + b / r, the data's law). A 2000-seed pilot:
-    this tests the formula, not the 3-seed plug-in."""
+DECAY_RATIOS = (1.0, 2.0, 4.0, 8.0)    # wide ratios, so the decay shows; drop 1/2: RMS^2 = a + b / r, p = 2
+CORRELATION = 0.5 * np.eye(len(DECAY_RATIOS)) + 0.5    # widths sharing a seed's data stream
+
+
+def _decay_runs(rng, n, decay, noise=0.05):
+    """``n`` seeds of RMS on RMS^2 = a + b / r times r^-decay, multiplicative Gaussian noise on RMS^2 correlated
+    across widths (CORRELATION)."""
+    law = (LAW_A + LAW_B / np.asarray(DECAY_RATIOS)) * np.asarray(DECAY_RATIOS) ** (-2 * decay)
+    noise = rng.multivariate_normal(np.zeros(len(law)), noise ** 2 * CORRELATION, size=n)
+    return np.sqrt(law * (1 + noise))
+
+
+@pytest.mark.parametrize("count", [4, 6])
+def test_decay_power_matches_the_noncentral_hotelling_law_and_the_gates_rate(count):
+    """At an exact law (null set {0}) `seeds.decay_power`'s draws of (z̄, S) reproduce Hotelling's noncentral law,
+    (n − p) T² / (p (n − 1)) ~ F(p, n − p, n μᵀΣ_z⁻¹μ) (`seeds.decayed`), and the gate's own rate (`coord.low_side` on
+    RMS drawn around the decayed curve at the pilot's correlated covariance), each within four Monte Carlo standard
+    errors. A 2000-seed pilot: this tests the formula, not the 3-seed plug-in."""
     rng = np.random.default_rng(4)
-    ratios = (1.0, 2.0, 4.0, 8.0)
-    law = np.sqrt(LAW_A + LAW_B / np.asarray(ratios))
-
-    def runs(n, decay):
-        return (law * np.asarray(ratios) ** -decay * np.exp(0.03 * rng.standard_normal((n, len(ratios))))).tolist()
-
-    pilot = runs(2000, 0.0)
-    fit = coord.low_side(0.0, 2, [0.5], ratios, pilot)
+    fit = coord.low_side(0.0, 2, [0.5], DECAY_RATIOS, _decay_runs(rng, 2000, 0.0))
     level = 0.01
     p = seeds.decay_power(fit, count, level)
     assert 0.1 < p < 0.95
+    _, mu, cov = seeds.decayed(fit)
+    df = (fit["p"], count - fit["p"])
+    threshold = coord.lack_of_fit_threshold(level, fit["p"], count) * df[1] / (fit["p"] * (count - 1))
+    exact = float(stats.ncf.sf(threshold, *df, count * mu @ np.linalg.solve(cov, mu)))
+    assert abs(p - exact) <= _bound(exact, seeds.DRAWS)
     trials = 4000
     fails = 0
     for _ in range(trials):
-        f = coord.low_side(0.0, 2, [0.5], ratios, runs(count, coord.DECAY))
-        fails += f["F"] > stats.f.isf(level, *f["F_df"])
-    assert abs(fails / trials - p) <= _bound(p, trials)
+        f = coord.low_side(0.0, 2, [0.5], DECAY_RATIOS, _decay_runs(rng, count, coord.DECAY))
+        fails += f["D2"] > coord.lack_of_fit_threshold(level, f["p"], count)
+    assert abs(fails / trials - p) <= 4 * math.sqrt(p * (1 - p) * (1 / trials + 1 / seeds.DRAWS))
 
 
 def test_seed_count_is_minimal_in_both_powers_and_uses_the_gates_level():
@@ -109,8 +122,9 @@ def test_seed_count_is_minimal_in_both_powers_and_uses_the_gates_level():
     rows[1] = _row("y", _rms(rng, 30, 0.08))
     coord.judge(rows, 0)
     level = coord.test_level(2)
-    n, effects = seeds.seed_count(rows, level)
-    assert n > 2
+    found, effects = seeds.seed_count(rows, level)
+    n = found["n"]
+    assert n > 2 and found["se"] == math.sqrt(coord.POWER * (1 - coord.POWER) / seeds.DRAWS)
 
     def both(row, count):
         f = row["low_side"][0]
@@ -123,35 +137,46 @@ def test_seed_count_is_minimal_in_both_powers_and_uses_the_gates_level():
 
 def test_refuses_a_law_curve_not_positive_or_one_the_decay_lies_in():
     """A row whose pilot law curve is not positive at every width, or whose law carries the n^-DECAY decay itself (a
-    term r^(power (e - DECAY))), gives the lack-of-fit F nothing to see: no count, naming the row."""
+    term r^(power (e - DECAY)): μ = 0), gives the lack-of-fit test nothing to see: no count, naming the row."""
     rng = np.random.default_rng(5)
     rows = _rows(rng, 30)
     rows[0]["low_side"][0]["curve"] = [1.0, 0.5, -0.1, 0.2]
     n, reasons = _count(rows)
-    assert n is None and len(reasons) == 1 and "engine forward x" in reasons[0] and "cannot see the decay" in reasons[0]
+    assert n is None and reasons == [f"engine forward x: its law curve times n^-{coord.DECAY} is not positive and finite"]
     fit = rows[1]["low_side"][0]
     fit["exponents"] = [0.0, -2 * coord.DECAY]
     fit["curve"] = [1.0] * len(RATIOS)
-    assert seeds.decay_shift(fit) == 0.0
+    assert np.abs(seeds.decayed(fit)[1]).max() < 1e-12
     rows[0] = _rows(rng, 30)[0]
     n, reasons = _count(rows)
-    assert n is None and len(reasons) == 1 and "engine forward y" in reasons[0] and "(0.0)" in reasons[0]
+    assert n is None and reasons == [f"engine forward y: its law carries the n^-{coord.DECAY} decay (μ = 0): the "
+                                     "lack-of-fit test cannot see it"]
 
 
-def test_a_row_whose_remainder_bound_hides_the_decay_sets_no_decay_power():
-    """A row whose stated remainder bound |b|^2 (`coord.mix_remainder`) reaches the decay's |e|^2 cannot be shown free
-    of a slow decay (both noncentralities grow with the seeds): it is flagged with both numbers and sets no decay power,
-    while its t-test still sets the count; the count is the other rows' and its own t-test's. Below the bound, a count
-    larger than without it."""
+def test_refuses_a_pilot_covariance_singular_on_the_lack_of_fit_residuals():
+    """A pilot covariance with no variance along Q (here: zero) cannot power the decay: no count, naming the row."""
+    rows = _rows(np.random.default_rng(5), 30)
+    rows[0]["low_side"][0]["sigma"] = np.zeros((len(RATIOS), len(RATIOS))).tolist()
+    n, reasons = _count(rows)
+    assert n is None and reasons == ["engine forward x: the pilot's covariance is singular on the lack-of-fit residuals"]
+
+
+def test_a_row_whose_null_set_holds_the_decay_sets_no_decay_power():
+    """A row whose null set K (`coord.mix_null`) contains its decayed lack-of-fit mean μ = Qᵀρ (ρ the decayed curve's
+    relative residual off the law, within the box) cannot be shown free of a slow decay (the test holds its level there
+    at every count): it is flagged, at distance 0 to rounding, and sets no decay power, while its t-test still sets the count; the
+    count is the other rows' and its own t-test's. A box half that wide leaves μ outside K: a count larger than at
+    K = {0}."""
     rows = _rows(np.random.default_rng(3), 30)
     fit = rows[0]["low_side"][0]
-    seen = seeds.decay_shift(fit) * fit["noise"]
+    q, _, _ = seeds.decayed(fit)
+    residual = np.abs(q @ q.sum(axis=0))
     free, _ = _count(rows)
-    fit["remainder"] = seen
+    fit["null"] = {"lo": (-1.5 * residual).tolist(), "hi": (1.5 * residual).tolist()}
     n, effects = _count(rows)
     flagged, other = effects
-    assert flagged["decay_unpowered"] == {"residual": seen, "bound": seen} and flagged["decay_power"] is None
-    assert other["decay_unpowered"] is None and other["decay_power"] >= coord.POWER
+    assert flagged["decay_unpowered"] is True and flagged["decay_distance"] < 1e-20 and flagged["decay_power"] is None
+    assert other["decay_unpowered"] is False and other["decay_power"] >= coord.POWER
     level = coord.test_level(2)
 
     def met(k):
@@ -159,9 +184,9 @@ def test_a_row_whose_remainder_bound_hides_the_decay_sets_no_decay_power():
                    level), seeds.decay_power(rows[1]["low_side"][0], k, level)) >= coord.POWER
 
     assert met(n) and not met(n - 1)
-    fit["remainder"] = seen / 2
-    bounded, _ = _count(rows)
-    assert bounded > free
+    fit["null"] = {"lo": (-0.5 * residual).tolist(), "hi": (0.5 * residual).tolist()}
+    bounded, effects = _count(rows)
+    assert effects[0]["decay_distance"] > 0 and bounded > free
 
 
 def test_refuses_a_nonpositive_effect_naming_the_row():
@@ -186,7 +211,7 @@ def test_a_tiny_effect_gets_a_large_minimal_count_quickly():
     fit = rows[0]["low_side"][0]
     fit["a"] = 1e-3 * fit["se"] * math.sqrt(fit["df"] + 1)
     level = coord.test_level(2)
-    n, effects = seeds.seed_count(rows, level)
+    n, effects = _count(rows)
     assert n > 1e6
     def lowest(count):
         return min(seeds.power(e["a"], e["spread"], count, level) for e in effects)
@@ -211,7 +236,7 @@ def test_fails_in_pilot_marks_a_slope_failure_and_a_lack_of_fit():
     assert not any(e["fails_in_pilot"] for e in _count(rows)[1])
     rows[0]["slope_holds"] = False
     fit = rows[1]["low_side"][0]
-    fit["F"] = fit["F_threshold"] + 1
+    fit["D2"] = fit["D2_threshold"] + 1
     marked = {e["tensor"]: e["fails_in_pilot"] for e in _count(rows)[1]}
     assert marked == {"x": True, "y": True}
     rows[0]["slope_holds"] = True
@@ -235,12 +260,13 @@ def _main(monkeypatch, path):
 
 def test_main_writes_the_seed_count(tmp_path, capsys, monkeypatch):
     rows = _rows(np.random.default_rng(5), 30)
-    n, effects = _count(rows)
+    found, effects = seeds.seed_count(rows, coord.test_level(coord.n_fits(rows)))
     path = _pilot(tmp_path / "p.json", rows)
     code, count = _main(monkeypatch, path)
     assert code == 0
+    n = found["n"]
     assert count == {"arch": "llama", "widths": [128, 256, 512, 1024], "steps": coord.STEPS, "pilot": str(path),
-                     "device": "cuda", "seeds": n, "conformance_seeds": None, "effects": effects,
+                     "device": "cuda", "seeds": n, "conformance_seeds": None, "search": found, "effects": effects,
                      "conformance": []}
     out = capsys.readouterr().out
     assert f"llama: seed count {n} at widths [128, 256, 512, 1024], {coord.STEPS} steps\n" in out
@@ -427,7 +453,7 @@ def test_main_writes_the_conformance_count_and_prints_the_worst_checks(tmp_path,
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, conformance=record))
     level = coord.test_level(coord.n_fits(rows) + n_tests(checks))    # one family: the fits and the checks together
     expected = seeds.conformance_count(record, level)[0]
-    assert code == 0 and count["conformance_seeds"] == expected and count["seeds"] == seeds.seed_count(rows, level)[0]
+    assert code == 0 and count["conformance_seeds"] == expected and count["seeds"] == seeds.seed_count(rows, level)[0]["n"]
     assert [c["name"] for c in count["conformance"]] == ["easy", "hard"]
     out = capsys.readouterr().out
     assert f"module_conformance seed count {expected}" in out

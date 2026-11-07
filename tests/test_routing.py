@@ -1178,7 +1178,7 @@ def _judged(check, derivation, axis: str, ratios, data):
     judged low-side fit, None where no crossover moves it) by the gate's own rule (`coord.row_law`, `coord.slope_holds`,
     `coord.law_fit`, `coord.fit_passes`) at TOL plus the slope's margin and LEVEL: two-sided where no crossover moves
     it (`Derivation.crossover_reach`), else one-sided below (above) where they lower (raise) it, with their joint law
-    fitted per seed (a mix's against its stated remainder bound; a mix of several gaps undetermined)."""
+    fitted per seed (a mix's against its stated null set; a mix of several gaps undetermined)."""
     reached = derivation.crossover_reach(axis).get((check.quantity, check.name), ())
     direction, _, _, undetermined, _ = row_law(reached)
     if undetermined:
@@ -1208,7 +1208,7 @@ def test_the_shared_low_side_checks_err_at_their_level(power, gaps, a):
     """Calibrated at the granularity tests' operating point (sizes 1-8, 12 seeds, multiplicative 2% seed noise) on the
     law RMS^power = a + sum_i n^(-power gaps_i) (lowering, raising with a negative power, and a joint law of two gaps):
     one without its leading term (a = 0) passes `fit_passes` (the t-test), and one that holds at ``a`` fails it (the
-    F), each at LEVEL within four binomial standard errors; at ``a`` the t-test misses at most at LEVEL (its power)."""
+    lack of fit), each at LEVEL within four binomial standard errors; at ``a`` the t-test misses at most at LEVEL (its power)."""
     rng = np.random.default_rng(3)
     ratios, draws = np.array([1.0, 2.0, 4.0, 8.0]), 40000
     rates = {}
@@ -1249,10 +1249,10 @@ def test_granularity_conformance():
     powered at 12 seeds). The routed change's leading term is the weights' part along the output gradient (k^0, D^-1/2
     at init); the members' sqrt(k) part (claims.ROUTE_WEIGHTS_SPLIT, k^-1/2) and W_router's propagation split (k^-1)
     reach it lowering (`Derivation.crossover_reach`), tied, so it, moe and res are path mixes of two gaps (1/2 and 1),
-    which the gate reads undetermined (`coord.law_fit`: the remainder bound is derived for one gap), their slope checks
+    which the gate reads undetermined (`coord.law_fit`: the null set is derived for one gap), their slope checks
     holding. On the gate's own rule the aligned reading of the members (`_aligned_members`) is undetermined the same
-    way, so the gate does not tell the readings apart here: only under the stricter zero-remainder null does the
-    aligned law misfit (its law without W_router's term fails the F; open: a two-gap remainder bound).
+    way, so the gate does not tell the readings apart here: only under the stricter exact-law null does the
+    aligned law misfit (its law without W_router's term fails the lack of fit; open: a two-gap null set).
 
     Under the whole-change-built reading the experts' hidden activations started at granularity^(-1/2) and the glu's
     change measured -0.64 against the engine's 0; the derived CLT init gives +0.02 (`provenance.derive_propagation`)."""
@@ -1271,7 +1271,7 @@ def test_granularity_conformance():
             assert "several gaps" in undetermined and slope and fit is None, (key, undetermined)
     routed = checks["delta", "routed"]
     seeds = [list(s) for s in zip(*(data[r]["delta", "routed"] for r in ratios))]
-    assert not fit_passes(low_side(routed.engine, 2, [0.5], ratios, seeds), LEVEL)    # the zero-remainder null
+    assert not fit_passes(low_side(routed.engine, 2, [0.5], ratios, seeds), LEVEL)    # the exact-law null
 
 
 TWO_GAP = {("delta", "moe"), ("delta", "res"), ("delta", "routed")}    # `test_granularity_conformance`
