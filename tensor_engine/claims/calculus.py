@@ -1,8 +1,9 @@
 """Optimizer calculus (`tensor_engine/calculus.py`): each transform's entry scale and where its damping sits.
 
-Every claim here is about the *mathematical* transform (plain Mathlib matrices, sums, square roots, the
-continuous functional calculus), not about an executable Lean op: the transforms are executed by
-`torch_optim.py` / `torch_precond.py`, and the Newton-Schulz iteration behind Muon belongs to the Updates area.
+The claims are about the *mathematical* transform (plain Mathlib matrices, sums, square roots, the continuous
+functional calculus): the transforms are executed by `torch_optim.py` / `torch_precond.py`, and the Newton-Schulz
+iteration behind Muon belongs to the Updates area. Exceptions state executed Lean ops: `spectral_entry_scale`
+(`Ops.orthogonalise`) and `adam_damping` (`Ops.adamUpdate`).
 Where a claim restates an executed recursion (Adam's moments, Lion's momentum, SGD momentum) the recursion is
 the one of the executed code (zero-initialised EMAs, bias correction by 1 - beta^t).
 
@@ -18,10 +19,8 @@ from .updates import NEWTON_SCHULZ_BAND
 
 AREA = "Calculus"
 # Lean modules the generated statements import: Muon's executed `Ops.orthogonalise` over ℝ (for the Newton-Schulz band
-# of `spectral_entry_scale`)
-LEAN_IMPORTS: tuple[str, ...] = (
-                                 "Mathlib.Analysis.Matrix.HermitianFunctionalCalculus", "TensorEngine.Ops.Updates",
-                                 "TensorEngine.OpsReal")
+# of `spectral_entry_scale`) and Adam's `Ops.adamUpdate` with its EMA weights (`adam_damping`)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Matrix.HermitianFunctionalCalculus", "TensorEngine.OpsReal.Updates")
 
 # Hypotheses and recursions shared by the statements about Adam's moments (executed in
 # `torch_optim.EngineOptimizer._direction` / `torch_precond.chain_direction`): zero-initialised EMAs
@@ -640,7 +639,11 @@ ADAM_DAMPING = Claim(
                "of g^2 + eps1; any c, V = 0 while R = 0) and Adam-mini's row and column EMAs of mean(g^2 + eps1). "
                "Adafactor adds eps1 to g^2, so `Elementwise.eps` multiplies the exponent by `power` = 2 there. "
                "So eps must be of the same order as the gradient for the damped ratio to be scale-free "
-               "(`adam_step_bound`'s scaling reading)."),
+               "(`adam_step_bound`'s scaling reading). On the executed update (`Ops.adamUpdate`, which "
+               "`Elementwise.execute` runs) scaling every gradient by c > 0 is dividing eps by c, scaling lr and "
+               "eps with c scales the step by c, and with eps fixed the update on gradients c g is (c / eps) m up "
+               "to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the "
+               "gradient makes Adam momentum SGD with lr / eps."),
     terms=((("grad", F(1)),),),
     lean_identity="""
 (∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
@@ -664,7 +667,16 @@ ADAM_DAMPING = Claim(
     (∀ t j, w (t + 1) j = b2 * w t j + (1 - b2) * ((∑ i, (g t i j ^ 2 + e)) / m)) →
     (∀ t j, w' (t + 1) j = b2 * w' t j + (1 - b2) * ((∑ i, ((c * g t i j) ^ 2 + c ^ 2 * e)) / m)) →
     ∀ t : ℕ, (∀ i, v' t i / (1 - b2 ^ t) = c ^ 2 * (v t i / (1 - b2 ^ t))) ∧
-      (∀ j, w' t j / (1 - b2 ^ t) = c ^ 2 * (w t j / (1 - b2 ^ t))))
+      (∀ j, w' t j / (1 - b2 ^ t) = c ^ 2 * (w t j / (1 - b2 ^ t)))) ∧
+  (∀ (b1 b2 eps c : ℝ), 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
+    Ops.adamUpdate b1 b2 eps (fun k => c * a k) t = Ops.adamUpdate b1 b2 (eps / c) a t) ∧
+  (∀ (b1 b2 epsBar etaBar c : ℝ), 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
+    (etaBar * c) * Ops.adamUpdate b1 b2 (epsBar * c) (fun k => c * a k) t =
+      c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)) ∧
+  (∀ (b1 b2 eps c : ℝ), 0 < eps → 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
+    |Ops.adamUpdate b1 b2 eps (fun k => c * a k) t - (c / eps) * ∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| ≤
+      (c ^ 2 / eps ^ 2) * |∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| *
+        Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2))
 """,
     lean_scaling="""
 ∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
