@@ -2,13 +2,13 @@
 law is the independent draw's (`init_law.nested_normal_`, `Traced.init_(nested=...)`, `experiments.release.arms`)."""
 import pytest
 import torch
-from scipy.stats import ks_2samp
+from scipy.stats import ks_2samp, kstest
 
 from experiments.release import arms
 from experiments.release.config import RunConfig
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
-from tensor_engine.init_law import ENTRY_KURTOSIS, TILE, InitLaw, nested_normal_, nested_uniform_
+from tensor_engine.init_law import ENTRY_KURTOSIS, TILE, InitLaw, _tile_rng, nested_normal_, nested_uniform_
 from tests.test_init_law import Convolutions
 
 SEED = 5
@@ -44,7 +44,29 @@ def test_a_tensor_is_the_leading_block_of_a_larger_one_and_key_and_seed_matter(s
     if narrow.numel() > 1:
         assert not torch.equal(narrow, fill(torch.empty(shape), 1.0, SEED + 1, "w"))
         assert not torch.equal(narrow, fill(torch.empty(shape), 1.0, SEED, "v"))
-    assert torch.equal(fill(torch.empty(shape, dtype=torch.float64), 1.0, SEED, "w"), narrow.double())
+    half = fill(torch.empty(shape, dtype=torch.bfloat16), 1.0, SEED, "w")
+    assert torch.equal(half, fill(torch.empty(tuple(2 * s + 3 for s in shape), dtype=torch.bfloat16), 1.0, SEED, "w")
+                       [tuple(slice(0, s) for s in shape)])
+
+
+def test_a_float64_draw_is_not_float32_rounded_and_has_the_normal_law():
+    w = nested_normal_(torch.empty(300, 300, dtype=torch.float64), 2.0, SEED, "w")
+    assert not torch.equal(w, w.float().double())
+    flat = w.flatten().numpy()
+    assert kstest(flat / 2.0, "norm").pvalue > LEVEL
+
+
+def test_tile_generators_use_the_full_key_and_tiles_are_independent():
+    probe = lambda rng: rng.standard_normal(4)
+    assert not (probe(_tile_rng(SEED, "w", (0,))) == probe(_tile_rng(SEED + 2 ** 32, "w", (0,)))).all()
+    big = nested_normal_(torch.empty(4 * TILE, 4 * TILE, dtype=torch.float64), 1.0, SEED, "w")
+    other = nested_normal_(torch.empty(4 * TILE, 4 * TILE, dtype=torch.float64), 1.0, SEED + 1, "w")
+    tiles = [big[i * TILE:(i + 1) * TILE, j * TILE:(j + 1) * TILE].flatten() for i in range(4) for j in range(4)]
+    bound = 4 / TILE
+    pairs = [(a, b) for a, b in zip(tiles, tiles[1:])] + [(tiles[0], other[:TILE, :TILE].flatten())]
+    for a, b in pairs:
+        assert abs(torch.corrcoef(torch.stack([a, b]))[0, 1]) <= bound
+    assert abs(torch.corrcoef(torch.stack([big.flatten(), other.flatten()]))[0, 1]) <= 4 / big.numel() ** 0.5
 
 
 @pytest.mark.parametrize("law", ["gaussian", "uniform"])
@@ -133,3 +155,16 @@ def test_arms_draw_every_random_parameter_as_a_leading_block_across_widths(arm):
         block = q.detach()[tuple(slice(0, s) for s in p.shape)]
         scale = (p.detach().flatten() @ block.flatten()) / block.flatten().pow(2).sum()      # p = scale * block
         torch.testing.assert_close(p.detach(), scale * block, rtol=1e-4, atol=1e-7)
+
+
+@pytest.mark.parametrize("nested", [SEED, None])
+def test_nested_init_states_its_storage_coupling(setup, nested):
+    traced, rules = setup
+    model = Convolutions(32)
+    plan = traced.init_plan(model, rules, {"width": 32})
+    kept = sorted(name for name, kind, _ in plan if kind == "rescaled")
+    found = [s for s in traced.init_(model, rules, {"width": 32}, nested=nested) if s.name == "nested init coupling"]
+    assert len(found) == (nested is not None)
+    for s in found:
+        assert "storage layout" in s.statement
+        assert all(name in s.statement for name in kept)

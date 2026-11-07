@@ -13,13 +13,16 @@ from the init law, others (deterministic tables, detected means or dependence) a
 """
 from __future__ import annotations
 
+import hashlib
+import itertools
 from typing import Callable
 
+import numpy as np
 import torch
 
 from .assumptions import Choice, Stated
 
-TILE = 64                   # nested draws: entries per dimension of one seeded block (a width is a multiple of it or pays a partial tile)
+TILE = 64                   # nested draws: entries per dimension of one seeded block
 ZERO_MEAN_ALPHA = 1e-9      # `base_law`'s per-parameter false-detection rate under i.i.d. zero-mean Gaussian entries
 
 
@@ -63,33 +66,41 @@ def uniform_(p, std: float):
     return p.uniform_(-bound, bound)
 
 
-def _nested(p, draw, seed: int, key: str):
-    """Fill ``p`` with the leading block of a master array of iid ``draw``s keyed by (seed, key): the entry at an index
-    depends on (seed, key, index) only, so a tensor is the leading block of any larger one."""
-    import hashlib
-    import itertools
+def _tile_rng(seed: int, key: str, tile: tuple[int, ...]):
+    """A counter-based generator keyed by the full 128-bit digest of (seed, key, tile)."""
+    digest = hashlib.blake2b(repr((seed, key, tile)).encode(), digest_size=16).digest()
+    return np.random.Generator(np.random.Philox(key=int.from_bytes(digest, "little")))
 
-    out = torch.empty(p.shape, dtype=torch.float32)
+
+def _nested(p, draw, seed: int, key: str):
+    """Fill ``p`` with the leading block of an iid float64 master array keyed by (seed, key), cast to its dtype."""
+    out = np.empty(p.shape)
     for tile in itertools.product(*(range(-(-n // TILE)) for n in p.shape)):
-        digest = hashlib.blake2b(repr((seed, key, tile)).encode(), digest_size=8).digest()
-        generator = torch.Generator().manual_seed(int.from_bytes(digest, "little"))
-        block = draw((TILE,) * p.ndim, generator)
+        block = draw((TILE,) * p.ndim, _tile_rng(seed, key, tile))
         window = tuple(slice(i * TILE, min((i + 1) * TILE, n)) for i, n in zip(tile, p.shape))
         out[window] = block[tuple(slice(0, s.stop - s.start) for s in window)]
     with torch.no_grad():
-        p.copy_(out)
+        p.copy_(torch.from_numpy(out))
     return p
 
 
 def nested_normal_(p, std: float, seed: int, key: str):
     """`_nested` with N(0, std^2) entries (marginal as ``p.normal_(0, std)``)."""
-    return _nested(p, lambda shape, g: std * torch.randn(shape, generator=g), seed, key)
+    return _nested(p, lambda shape, rng: std * rng.standard_normal(shape), seed, key)
 
 
 def nested_uniform_(p, std: float, seed: int, key: str):
     """`_nested` with `uniform_`'s entries (UNIFORM, RMS ``std``)."""
     bound = 3 ** 0.5 * std
-    return _nested(p, lambda shape, g: bound * (2 * torch.rand(shape, generator=g) - 1), seed, key)
+    return _nested(p, lambda shape, rng: rng.uniform(-bound, bound, shape), seed, key)
+
+
+def nested_stated(plan) -> Stated:
+    """What a nested init (`nested_normal_`) couples across widths, and what it leaves to the module."""
+    left = ", ".join(sorted(name for name, kind, _ in plan if kind == "rescaled"))
+    return Stated("nested init coupling", "widths share the leading block of each parameter's storage layout (exact "
+                  "marginals; a width stored as a product or interleaved is coupled only as that layout is)"
+                  + (f"; {left} keep the module's own non-nested draw" if left else ""))
 
 
 def vector_like(graph) -> list[str]:

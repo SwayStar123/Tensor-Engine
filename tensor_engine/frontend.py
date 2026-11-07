@@ -74,8 +74,8 @@ from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE,
                      identity_root, node_argument, op_key, size_read)
 from .graph import Count, Dim, Graph, Op, Param, Reduction, Tensor
-from .init_law import (InitLaw, base_law, matrices, nested_normal_, nested_uniform_, orthogonal_, plan_stated, rms,
-                       stated, uniform_)
+from .init_law import (InitLaw, base_law, matrices, nested_normal_, nested_stated, nested_uniform_, orthogonal_,
+                       plan_stated, rms, stated, uniform_)
 from .norm_ball import NormBall
 from .param_geometry import contracted
 from .parameterization import Rule
@@ -752,7 +752,7 @@ class Traced:
                 p.normal_(0.0, value)
             else:
                 nested_normal_(p, value, nested, name)
-        return stated(init_law, self.graph) + plan_stated(plan)
+        return stated(init_law, self.graph) + plan_stated(plan) + (() if nested is None else (nested_stated(plan),))
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
                   init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
