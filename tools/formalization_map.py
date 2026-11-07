@@ -575,6 +575,7 @@ RESEARCH_AREA_REASONS = {
     "VardimPL": "research infrastructure for the pseudo-Lipschitz VarDim master theorem (round D), not a shipped rule",
     "HyperDepth": "executed Sinkhorn leakage, the sup-norm stack bound and consensus bounds on the executed stack; the per-op Sinkhorn leakage assumption (`Sinkhorn._leakage`) lists the first two as special cases, nothing reads the consensus claim, not a rule",
     "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
+    "HyperFeedback": "research context for the 2026-11-06 gain-1-cycle finding, not a rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",
     "AdamRelu": "Adam/ReLU limit research, not a shipped rule",
     "NormLimit": "normalization limit research, not a shipped rule",
