@@ -5,10 +5,12 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-07 — p24 triage: engine readouts are p24's K = 0 case; the TP limit's trained-step fluctuation is now stated
 
-gpt-6-pro's unverified answer p24 (origin/pro-answers): μP readouts have init std n^-1, so p24's Gaussian kernel is K = 0 and the engine's readouts agree.
-Conditioning the reader on its training history is false (p24 Prop 3.1) and not used; p24's affine-projection
-certificate is sufficient, not necessary. `tp/`'s fluctuation contraction runs at every step but its theorem covers
+gpt-6-pro's unverified answer p24 (origin/pro-answers): μP readouts have init std n^-1, so p24's Gaussian kernel is
+K = 0 and the engine's readouts agree. Conditioning the reader on its training history is false (p24 Prop 3.1) and not
+used; the affine-projection certificate is sufficient, not necessary, for a Gaussian limit (p24 Prop 9.1, reproduced
+numerically). `tp/`'s fluctuation contraction runs at every step but its theorem covers
 fresh readers only: stated in `claim_bridge.TRAINED_READER_OPEN`, trained readers open.
+
 ## 2026-11-07 — Coupled widths: the shared data stream gives most of the seed-noise cut; nesting gives no gate-level gain
 
 Task 94, CPU, Llama, 32 seeds (`experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py`,

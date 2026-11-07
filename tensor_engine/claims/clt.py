@@ -911,10 +911,11 @@ READOUT_FIRST_CHAOS = Claim(
     name="readout_first_chaos",
     used_by=("research reference, not read by the engine: an L2 criterion for when a readout is affine in the reader's "
              "own Gaussian coordinates (the setting of `network_joint_readout_clt`)"),
-    statement=("For f in L2(N(0, I_k)), v ~ N(0, I_k) the argument, with b = E f, a_j = E[xi_j f], R = f - b - sum_j a_j xi_j: for every affine "
-               "c + sum_j e_j xi_j, E(f - c - e.xi)^2 = E R^2 + (b - c)^2 + |a - e|^2, and Var f = |a|^2 + E R^2. "
-               "The executed readout Training.out at fixed hidden features (U, xi), with reader v ~ N(0, I_n) independent of "
-               "U, is exactly affine in v: b = 0, a_i = m phi(h_i), R = 0, so Var_v = m^2 sum_i phi(h_i)^2."),
+    statement=("For f in L2(N(0, I_k)) of xi ~ N(0, I_k), with b = E f, a_j = E[xi_j f], R = f - b - sum_j a_j xi_j: "
+               "for every affine c + sum_j e_j xi_j, E(f - c - e.xi)^2 = E R^2 + (b - c)^2 + |a - e|^2, and "
+               "Var f = |a|^2 + E R^2. The executed readout Training.out at fixed hidden features (U, xi), with reader "
+               "v ~ N(0, I_n) independent of U, is exactly affine in v: b = 0, a_i = m phi(h_i), R = 0, so "
+               "Var_v = m^2 sum_i phi(h_i)^2."),
     terms=(),
     lean_identity="""
 ∀ {k : ℕ} {f : (Fin k → ℝ) → ℝ}, MemLp f 2 (Programs.stdPi k) →
@@ -959,9 +960,9 @@ TRAINED_READER_TRANSCRIPT = Claim(
     statement=("Linear-feature network (phi = id, phi' = 1), m = 1/n, lrU = eta_u n, lrV = eta_v n, h = hid U xi, "
                "chi = l'(f_0(xi)), Q(w) = (1/n) sum w_i^2. The executed one-step output on xi' is "
                "f_1(xi') = f_0(xi') - eta_u chi <xi,xi'>/d Q(v) - eta_v chi (1/n) sum h_i h'_i "
-               "+ eta_u eta_v chi^2 <xi,xi'>/d f_0(xi), for n != 0, arbitrary dloss. Hence on the training input xi' = xi, "
-               "eta_u chi |xi|^2/d != 0 makes (f_0, f_1) and (U, xi) determine Q(v); at eta_u = 0, readers with equal "
-               "f_0 have equal f_1. An algebraic identity, not a statement about conditional laws."),
+               "+ eta_u eta_v chi^2 <xi,xi'>/d f_0(xi), for n != 0, arbitrary dloss. Hence on the training input "
+               "xi' = xi, eta_u chi |xi|^2/d != 0 makes (f_0, f_1) and (U, xi) determine Q(v); at eta_u = 0, readers "
+               "with equal f_0 have equal f_1. An algebraic identity, not a statement about conditional laws."),
     terms=(),
     lean_identity="""
 (∀ {n d : ℕ}, n ≠ 0 → ∀ (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (ξ ξ' : Fin d → ℝ),

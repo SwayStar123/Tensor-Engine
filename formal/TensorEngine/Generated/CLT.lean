@@ -430,7 +430,7 @@ def duplicated_mlp_gram_clt_witness_identity : Prop :=
       (multivariateGaussian 0
         (CLT.gramVarianceWith (CLT.gramHessSlope 1) 1 (CLT.mlpLayers (id : ℝ → ℝ)) CLT.onesKernel 2))
 
-/-- For f in L2(N(0, I_k)), v ~ N(0, I_k) the argument, with b = E f, a_j = E[xi_j f], R = f - b - sum_j a_j xi_j: for every affine c + sum_j e_j xi_j, E(f - c - e.xi)^2 = E R^2 + (b - c)^2 + |a - e|^2, and Var f = |a|^2 + E R^2. The executed readout Training.out at fixed hidden features (U, xi), with reader v ~ N(0, I_n) independent of U, is exactly affine in v: b = 0, a_i = m phi(h_i), R = 0, so Var_v = m^2 sum_i phi(h_i)^2.
+/-- For f in L2(N(0, I_k)) of xi ~ N(0, I_k), with b = E f, a_j = E[xi_j f], R = f - b - sum_j a_j xi_j: for every affine c + sum_j e_j xi_j, E(f - c - e.xi)^2 = E R^2 + (b - c)^2 + |a - e|^2, and Var f = |a|^2 + E R^2. The executed readout Training.out at fixed hidden features (U, xi), with reader v ~ N(0, I_n) independent of U, is exactly affine in v: b = 0, a_i = m phi(h_i), R = 0, so Var_v = m^2 sum_i phi(h_i)^2.
     Used by: research reference, not read by the engine: an L2 criterion for when a readout is affine in the reader's own Gaussian coordinates (the setting of `network_joint_readout_clt`). -/
 def readout_first_chaos_identity : Prop :=
   ∀ {k : ℕ} {f : (Fin k → ℝ) → ℝ}, MemLp f 2 (Programs.stdPi k) →
