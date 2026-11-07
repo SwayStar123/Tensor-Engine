@@ -106,7 +106,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_conformance.py::test_primitive_case_deviations_are_seen[feature_softmax]",
     "test_conformance.py::test_primitive_case_deviations_are_seen[hyper_residual]",
     "test_conformance.py::test_primitive_case_deviations_are_seen[route]",
-    # measured slow, so `test_conformance._fast_ids` leaves these kinds to the slow grid (never collected here)
+    # a mutant re-derives uncached
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[delta_rule-forward-up]",
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[depth_read-forward-up]",
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[grouped-forward-up]",

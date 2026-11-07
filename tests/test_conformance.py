@@ -1407,20 +1407,15 @@ def _cheapest_run(kind):
 
 
 def _fast_ids():
-    """One mutation per case kind: its first observable rule, up, in the cheapest run; a kind whose mutated cheapest
-    run is slow (`tests.conftest.SLOW`: the mutant re-derives uncached) is left to the slow grid, which covers it."""
+    """One mutation per case kind: its first observable rule, up, in the cheapest run (a mutant re-derives uncached, so
+    some are listed slow in `tests.conftest.SLOW`)."""
     out = []
     for kind, case in sorted(_cases().items()):
         rule = next((r for r in _rules_of(kind, case.graph()) if _observable(kind, r, case.graph())), None)
         if rule is None:
             continue
-        mutation = _mutation_id(kind, rule, 1)
-        if not is_slow(f"tests/test_conformance.py::{FAST_MUTATION}[{mutation}]"):
-            out.append(pytest.param(kind, rule, id=mutation))
+        out.append(pytest.param(kind, rule, id=_mutation_id(kind, rule, 1)))
     return out
-
-
-FAST_MUTATION = "test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run"
 
 
 @pytest.mark.parametrize("kind,rule", _fast_ids())
