@@ -26,6 +26,11 @@ def _by_fn(table: tuple, read, body) -> Case:
     return Case(FN, tuple((tuple(fns), body(name)) for name, fns in groups.items()))
 
 
+def _lipschitz_claim(fn: str):
+    """The claim the delta rule reads for ``fn``."""
+    return getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ")
+
+
 @functools.cache
 def _rule_set(table: tuple) -> rulelang.RuleSet:
     """The rules for the activations in ``table`` ((fn, `Activation`) pairs): an activation's own claims
@@ -119,6 +124,10 @@ class Act(Primitive):
             return Law.UNKNOWN
         return Law.MEAN if a.gaussian_mean_nonzero else Law.UNKNOWN
 
+    def stated(self, op, assumptions=None):
+        regime = _lipschitz_claim(op.attrs["fn"]).regime        # what its delta claim's reading rests on
+        return super().stated(op, assumptions) + (() if regime is None else (regime,))
+
     def variant(self, op):
         return op.attrs["fn"]
 
@@ -198,7 +207,7 @@ class Act(Primitive):
     def netsor(self, op, ctx):
         """φ with the Lipschitz constant its Lipschitz claim states for the executed function (none: outside)."""
         fn = op.attrs["fn"]
-        claim = getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ")
+        claim = _lipschitz_claim(fn)
         lipschitz = dict(claim.constants).get(f"lipschitz_{fn}")
         if lipschitz is None:
             return Outside(f"act {op.output.name!r}: claim {claim.name} states no Lipschitz constant for {fn!r}")

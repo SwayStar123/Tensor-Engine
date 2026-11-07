@@ -4,11 +4,9 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 `docs/todo.md`. A snapshot: check it against `gh pr list` and `git log origin/master`.
 
 ## Open PRs
-- In review: #132 (92), #133 (83b, re-check), #136 (89), #130 / #137 and #131 / #138 (85b).
-- Self-check: #134 (80b), #139 (90), #140 (93), #141 (77b).
-- Merging after a master merge: #124 (78). Waiting on #131: #135 (86).
-- JUPITER seed budgets (gate 1a.1, gate 2.1, HDiT, release target) wait for task 94's measured variance cut and
-  gpt-6-pro P28 (coupled widths, control variates); then they go to the user.
+- Fix rounds: #136 (89, master merge), #138 (85b, ALIGNED as a Stated).
+- In review: #134 (80b). Self-check: #139 (90), #141 (77b), #142 (81). #135 (86): regenerating against #131.
+- JUPITER seed budgets wait for task 94 (coupled widths, P28), then go to the user.
 
 ## Running
 - Tasks 77–81 (task 76 has landed; they apply their PR-body todo changes after merging master):
@@ -46,8 +44,7 @@ In `docs/todo.md`'s "Now" order:
   partitioned and dependency-ordered, prior results as givens (memory: gpt-pro-no-overlap).
 
 ## gpt-6-pro queue
-- Out with the user: P24, P26, P27, P28. When p24 arrives, remind the user to paste P25 (it quotes P24's certificate).
-- Routing: p24–p27 to the moonshots lead; p28 to task 94.
+- Queue empty. p24–p27 → task 95; p28 → task 94.
 
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.
@@ -59,4 +56,4 @@ In `docs/todo.md`'s "Now" order:
 ## Merged (history is in `git log`)
 Train 1 #27; train 2 #33; train 3 #43; train 4 #54; train 5a #73; speed bundle #72; train 6 #85; train 5b #100;
 lr-free removal #58; task 52 #87; train 7 #106; train 9 #108; train 8 #109; #104; #112; #116; train 10 #117;
-#118; #119; #120; train 11 #121; #122; #123; #126; #128 (execution golden regenerated on Windows: Orthogonal reprs only); #129; #127 (derivation golden now prints each derivation's stated assumptions); #125; #124. The Windows execution golden was checked before each.
+#118; #119; #120; train 11 #121; #122; #123; #126; #128 (execution golden regenerated on Windows: Orthogonal reprs only); #129; #127 (derivation golden now prints each derivation's stated assumptions); #125; #124; #133; #130; #137; #132; #140; #131. The Windows execution golden was checked before each.

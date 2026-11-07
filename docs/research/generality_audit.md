@@ -15,8 +15,6 @@ Effort: S < 1 day, M days, L a week+.
 - **O-3** slow Orthogonal's lag lift uses momentum 0.95, not beta1 (`calculus.py:1781`). xfail calculus. S.
 - **S-2** sampled multi-axis rules never state it (`solve.py:3496`). xfail solver. S.
 - **P-3a** a score scale drops stated `uniform head scores` (`attend.py:49`). xfail primitives_a. S.
-- **L-1** act claims cited for activations outside their Lean statements (`act.py:43`). xfail lean. M.
-- **L-2** attainment borrows other activations' rows (`claims/attainment.py:94`). xfail lean. S.
 
 ## 3. Missed coverage
 - **Q-4 / P-1** SCALE invariance not derived from `rescaling` (`base.py:784`; A6, task 77). xfail primitives_a, _b. S-M.
@@ -25,7 +23,6 @@ Effort: S < 1 day, M days, L a week+.
 - **Q-2** growing means with upstream parameters refused (`position_reduce.py:84`). xfail primitives_b. M.
 - **O-4** normalise-after-filter forced to fixed memory (`calculus.py:2863`; task 79). xfail calculus. M.
 - **O-1c** hybrid Adam on a raw sphere refused (`sde.py:493`). xfail calculus. S.
-- **L-3** proved AbsInt lower moments unread (`claims/positivity.py:659`; A4). xfail lean. M.
 - **S-1** stream fixed point iterated under a 200 cap (`solve.py:3795`). M.
 - **Q-5** hand MoE and copy-deficit caps (`route.py:631`, `hyper_residual.py:409`; tasks 86, 37). M.
 - **Q-10** Sinkhorn eps outside BOUNDED_LOGITS builds (`sinkhorn.py:101`; task 87). S.
@@ -62,10 +59,6 @@ Effort: S < 1 day, M days, L a week+.
 - **A2-4** contradicting `activation_alignment` override unreported. S.
 - **A2-5** desiderata stated when applicable, not binding (`solve.py:2728`). S-M.
 - **A2-7** row provenance rebuilt by `mock.patch` (`nondegeneracy.py`). M.
-- **L-5** wrong comment on sin's attainment (`positivity.py:662`). S.
-- **L-6** stale "20" sweep-cap prose (`ExamplesMore.lean:160`). S.
-- **L-7** claim prose drift (`claims/elementwise.py:113`). S.
-- **L-8** "Read by" from a hand module list (`claim_readers.py:50`). S.
 - **F-10** growing table accepted added, refused multiplied. xfail frontend. S.
 - **F-11** raw `AttributeError`s (`frontend.py:3686`). xfail frontend. S.
 - **F-13** hand op lists and encoding strings in the frontend (`frontend.py:3068`). S.
