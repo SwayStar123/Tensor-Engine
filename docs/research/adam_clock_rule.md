@@ -38,8 +38,8 @@ engine's SDE factors fix noise and memory clocks but not the rescaled force (fin
   polynomial horizon, while fixed-η fits can; Power Lines fits λ at a per-model lr.
 - **Duration exponent (P1.7):** for a frozen-denominator short-memory quadratic with residual-weighted spectrum
   μ([0, x]) ~ M x^q and schedule endpoint ρ(1 − u) ~ k u^r, η*_T ∝ T^−p with p = (q(r + 1) − r)/(q(r + 1) + 1):
-  constant lr p = q/(q + 1), cosine-to-zero p = (3q − 2)/(3q + 1). The measured 0.36 corresponds to q = 9/16
-  (constant) or q ≈ 1.23 (cosine). A changing signal profile A/σ ∝ D^−ω gives a finite-range exponent
+  constant lr p = q/(q + 1), cosine-to-zero p = (3q − 2)/(3q + 1). The 2026-10-02 0.36 (HyperP) corresponds to
+  q = 9/16 (constant) or q ≈ 1.23 (cosine); task 93's measured q is in "Open work (from todo P1.7)". A changing signal profile A/σ ∝ D^−ω gives a finite-range exponent
   ½ + ½ ζ/(1 + ζ)(1 − 2ω) < ½ for ω > ½.
 - **Reported, not reproduced:** algebra checks against raw AdamW and two small simulations (a two-neuron weak-force
   model at B = 1, 4, 16; a constant-force full-Adam check at B = 1, 16, 256).

@@ -323,36 +323,44 @@ def spectrum_dynamics(args):
         "trajectory": records, "seconds": round(time.time() - start, 1)})
 
 
-def sse_at(t, L, q):
-    """Residual sum of squares of L = L_inf + C t^-q, the two linear coefficients free."""
-    X = np.stack([np.ones_like(t), t ** -q], 1)
-    return float(((X @ np.linalg.lstsq(X, L, rcond=None)[0] - L) ** 2).sum())
+def on_window(record, points=32):
+    """A dynamics record's loss on log-spaced lr times across its window (log-time interpolation)."""
+    t, L = np.array(record["trajectory"]).T
+    return np.interp(np.log(np.geomspace(*record["window"], points)), np.log(t), L)
 
 
 def summary(args):
-    """Across seeds, per dynamics run and window: q's t interval, each seed's SSE at --q-ref over its best, and p23
-    Theorem 5's gamma for every schedule over the q interval."""
+    """Across seeds, per dynamics run (``--out``: comma-separated files): q's t interval and p23 Theorem 5's gamma over it
+    for every schedule. The window is the sweep's own lr time, t = 2^k I_s T at the tuned peaks k of --horizons. Then the
+    collapse check: Theorem 5's q is a property of the flow, so runs at other lrs or batches must give the same seed-mean
+    L(t); each pair's largest gap over the window is printed against the first run's drop across it."""
     groups = {}
-    with open(args.out) as f:
-        for r in map(json.loads, f):
-            if r["probe"] == "spectrum_dynamics" and r["fit"]["q"] is not None:
-                key = json.dumps({**{k: v for k, v in r["run"].items() if k != "seed"}, "window": r["window"]})
-                groups.setdefault(key, []).append(r)
+    for path in args.out.split(","):
+        with open(path) as f:
+            for r in map(json.loads, f):
+                if r["probe"] == "spectrum_dynamics" and r["fit"]["q"] is not None:
+                    run = {k: v for k, v in r["run"].items() if k != "seed"}
+                    groups.setdefault(json.dumps({**run, "window": r["window"]}), []).append(r)
+    curves = {}
     for key, rows in groups.items():
         qs = np.array([r["fit"]["q"] for r in rows])
+        curves[key] = (rows[0]["window"], np.mean([on_window(r) for r in rows], 0))
         if len(qs) < 3:
-            print(f"{key}: {len(qs)} seeds < 3, no interval")
+            print(f"{key}: q per seed {np.round(qs, 3).tolist()} ({len(qs)} seeds < 3, no interval)")
             continue
         half = stats.t.ppf(1 - LEVEL / 2, len(qs) - 1) * qs.std(ddof=1) / np.sqrt(len(qs))
         lo, hi = qs.mean() - half, qs.mean() + half
-        ratios = []
-        for r in rows:
-            t, L = np.array(r["trajectory"]).T
-            w = (t >= r["window"][0]) & (t <= r["window"][1])
-            ratios.append(sse_at(t[w], L[w], args.q_ref) / sse_at(t[w], L[w], r["fit"]["q"]))
-        print(f"{key}\n  q per seed {np.round(qs, 3).tolist()}: {qs.mean():.3f} [{lo:.3f}, {hi:.3f}] ({len(qs)} seeds, t interval)"
-              f"\n  SSE(q = {args.q_ref:.4g}) / SSE(best) per seed: {np.round(ratios, 2).tolist()}\n  Theorem 5 gamma over the q interval: "
+        print(f"{key}\n  q per seed {np.round(qs, 3).tolist()}: {qs.mean():.3f} [{lo:.3f}, {hi:.3f}] ({len(qs)} seeds, "
+              "t interval)\n  Theorem 5 gamma over the q interval: "
               + ", ".join(f"{name} [{gamma_of_q(lo, p):.3f}, {gamma_of_q(hi, p):.3f}]" for name, p in ENDPOINT.items()))
+    label = lambda key: "log2 lr {log2_peak}, batch {batch}".format(**json.loads(key))
+    keys = list(curves)
+    for i, a in enumerate(keys):
+        for b in keys[i + 1:]:
+            (wa, La), (wb, Lb) = curves[a], curves[b]
+            if wa == wb:
+                print(f"collapse {label(a)} vs {label(b)}: max |dL| {np.abs(La - Lb).max():.4f} against a drop of "
+                      f"{La[0] - La[-1]:.4f} across the window")
 
 
 def main():
@@ -372,7 +380,6 @@ def main():
     ap.add_argument("--lr-factor", type=float, default=1 / 8, help="dynamics: constant lr / peak")
     ap.add_argument("--batch-factor", type=int, default=16, help="dynamics: batch / --batch")
     ap.add_argument("--out", default=None, help="append json lines here")
-    ap.add_argument("--q-ref", type=float, default=59 / 48, help="summary: the q whose fit is compared to the best")
     ap.add_argument("--threads", type=int, default=1, help="torch threads (more oversubscribe a shared CPU)")
     args = ap.parse_args()
     torch.set_num_threads(args.threads)

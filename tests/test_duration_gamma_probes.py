@@ -214,18 +214,19 @@ def test_dynamical_fit_recovers_q():
     assert fit_power(t[window], -L[window])["q"] is None
 
 
-def test_summary_gives_the_seed_interval_of_q_and_theorem_5_over_it(tmp_path, capsys):
+def test_summary_gives_the_seed_interval_of_q_theorem_5_over_it_and_the_collapse_gap(tmp_path, capsys):
     t = np.geomspace(1, 100, 40)
     qs = [0.4, 0.5, 0.6]
     out = tmp_path / "q.jsonl"
     with open(out, "w") as f:
-        for seed, q in enumerate(qs):
-            f.write(json.dumps({"probe": "spectrum_dynamics", "run": {"seed": seed, "steps": 9}, "window": [5.0, 80.0],
-                                "fit": {"q": q}, "trajectory": np.stack([t, 1.3 + 0.4 * t ** -q], 1).tolist()}) + "\n")
-    P.summary(argparse.Namespace(out=str(out), q_ref=59 / 48))
+        for log2_peak, shift in ((-10.0, 0.0), (-9.0, 0.01)):
+            for seed, q in enumerate(qs):
+                f.write(json.dumps({"probe": "spectrum_dynamics", "window": [5.0, 80.0], "fit": {"q": q},
+                                    "run": {"seed": seed, "log2_peak": log2_peak, "batch": 16},
+                                    "trajectory": np.stack([t, 1.3 + shift + 0.4 * t ** -q], 1).tolist()}) + "\n")
+    P.summary(argparse.Namespace(out=str(out)))
     text = capsys.readouterr().out
     half = stats.t.ppf(0.975, 2) * np.std(qs, ddof=1) / np.sqrt(3)
     assert f"0.500 [{0.5 - half:.3f}, {0.5 + half:.3f}] (3 seeds" in text
     assert f"cosine [{(3 * (0.5 - half) - 2) / (3 * (0.5 - half) + 1):.3f}," in text
-    ratios = [float(x) for x in text.split("SSE(best) per seed: [")[1].split("]")[0].split(",")]
-    assert min(ratios) > 1e6            # exact power laws: the best fit is exact, q_ref's is not
+    assert "collapse log2 lr -10.0, batch 16 vs log2 lr -9.0, batch 16: max |dL| 0.0100" in text
