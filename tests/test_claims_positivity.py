@@ -32,6 +32,7 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.claims import attainment
 from tensor_engine.onset import DegenerateInit, zero_at_init
+from tensor_engine.provenance import memoized
 from tensor_engine.claims.core import Claim
 from tensor_engine.exponents import Envelope
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
@@ -406,12 +407,15 @@ def _calls(op):
 
 def rule_keys(ops) -> dict:
     """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
-    the assumptions resolve on the op's graph."""
-    keys = {}
+    the assumptions resolve on the op's graph (once per graph)."""
+    keys, resolved = {}, {}
     for op, graph in ops:
         n, names = len(op.inputs), attainment.input_names(op)
         xs, g = [_sym(f"x{name}") for name in names], _sym("g")
-        assumptions = [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
+        if id(graph) not in resolved:
+            with memoized({}):      # one provenance sweep per graph
+                resolved[id(graph)] = [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
+        assumptions = list(resolved[id(graph)])
         if op.kind in ("linear", "mix"):
             assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=(op.output,))))
         for a in assumptions:

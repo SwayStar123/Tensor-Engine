@@ -2246,8 +2246,8 @@ def lifts_training_gradient(grad: Mono | Envelope, grad_init: Mono | Envelope) -
 
 def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
-    stepped = unstepped_graph(graph, init)[0]           # `_for`'s entries name only what the derivation steps
-    d = derive(graph, _for(stepped, optimizer, assumptions), init_independent_of, init, optimizer)
+    stepped = unstepped_graph(graph, init)              # `_for`'s entries name only what the derivation steps
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
     graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
     geometry = param_geometry(graph)
     readings = _use_crossovers(d, optimizer, geometry)
@@ -2434,9 +2434,14 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting
     them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`; None: not derived,
     `parameterize` refuses an optimizer whose step would change it)."""
+    return _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
+
+
+def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_independent_of: tuple[str, ...],
+                    init: dict[str, Mono | str] | None, optimizer) -> Derivation:
+    """`derive` on ``full`` given its `unstepped_graph` ``stepped``."""
     from .provenance import memoized     # cycle: provenance imports solve
-    full = graph
-    graph, unreached, invariant = unstepped_graph(graph, init)
+    graph, unreached, invariant = stepped
     unstepped = dict.fromkeys((n for n in full.params if n in unreached), (UNREACHED_PARAMETER,)) | invariant
     assumptions, pruned = _without_pruned(full, graph, assumptions)
     init = {name: value for name, value in (init or {}).items() if name in graph.params or name not in unstepped}

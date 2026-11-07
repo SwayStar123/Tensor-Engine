@@ -175,6 +175,21 @@ def test_a_dropped_loss_invariant_parameter_exports_a_zero_init_not_an_unreached
     assert load_rules(data).rules["shift"].status is Status.UNSTEPPED
 
 
+def test_derive_for_prunes_the_graph_once(monkeypatch):
+    """`derive_for` computes `unstepped_graph` once and derives on it (no second copy of a pruned graph)."""
+    from tensor_engine import solve
+    calls = []
+    original = solve.unstepped_graph
+    monkeypatch.setattr(solve, "unstepped_graph", lambda *args: calls.append(args) or original(*args))
+    graph = Graph()
+    copies, features, channel = graph.dim("copies", width=1), graph.dim("features"), graph.dim("channel")
+    vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
+    scores = graph.contract(vectors, vectors, over=channel, name="scores")
+    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"))
+    assert "shift" in derive_for(graph, ADAM).unstepped
+    assert [args[0] is graph for args in calls] == [True]
+
+
 @pytest.mark.parametrize("optimizer,training,field,expected", [
     (ADAM, TrainingScale(corrector_status="computed"), "corrector_status", "computed"),
     (ADAM, TrainingScale(), "offset_certificate_status", "unchecked"),
