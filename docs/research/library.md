@@ -462,6 +462,9 @@ loudly at trace time. Its suspect rules went to task 68 (#110). Status per gap:
   - GAT: a hidden-parameter dot product read as a constant-init gain; the max-shifted edge softmax; misses at the
     training gradient scale (init scale passes);
   - batch rules under in-batch scores; CLIP's learned `logit_scale` (−0.5 vs 0, suspect S4); a scan Lipschitz rule.
+  - smaller: a literal constant fused into a mean or sum fails the graph check (`x.sum(-1) * 0.5`); `pretrained` is
+    known only after the build (a frozen gain's tail is refused at derive, not trace); `_capped` reads only the
+    immediate producer; sqrt's `strictly_positive` holds only on its floored domain.
 - **R2, recurrences:** Python-loop scans lowered to a scan primitive (cumsum of log-gates → exp → kernel contraction,
   per p12's compositional framing; delta_rule or a diagonal scan for Mamba-1); module-attribute `torch_ops`
   recognition; nn.LSTM / GRU (crash → lowering or a clean refusal). Unblocks Mamba, RWKV, GLA, DeltaNet loops, LSTM /

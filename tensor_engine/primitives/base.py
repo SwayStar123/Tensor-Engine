@@ -1200,9 +1200,9 @@ def scaled_tail(op: Op, tail: str | None) -> str | None:
 
 
 def derived_scale_tail(tail: str | None) -> str | None:
-    """The tail of entries of tail ``tail`` times a derived, possibly growing scale: only a sub-Gaussian one is kept
-    (its variance proxy scales with its mean square), not a bounded range."""
-    return tail if tail == SUBGAUSSIAN else None
+    """The tail of entries of tail ``tail`` times a derived, possibly growing scale: sub-Gaussian (its variance proxy
+    scales with its mean square) for a bounded or sub-Gaussian one; no longer a bounded range."""
+    return SUBGAUSSIAN if tail in (BOUNDED, SUBGAUSSIAN) else None
 
 
 def entry_tail(t, unassumed=None) -> str | None:

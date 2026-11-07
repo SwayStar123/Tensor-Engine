@@ -577,9 +577,8 @@ def _renormalised_inputs(op, init) -> bool:
 def _bounded_input(op, init) -> bool:
     """An on-range activation's input is bounded (`assumptions.bounded_input_range`): e^-R on |x| <= R; on a
     sub-Gaussian one (`assumptions.subgaussian_input`) no lower bound is proved."""
-    from ..activations import ACTIVATIONS
     from ..primitives.base import BOUNDED, entry_tail
-    return ACTIVATIONS[op.attrs["fn"]].on_range is None or entry_tail(op.inputs[0]) == BOUNDED
+    return entry_tail(op.inputs[0]) == BOUNDED
 
 
 # Lower entries whose side conditions are structural: condition name -> predicate (op, `attainment.InitStructure`);

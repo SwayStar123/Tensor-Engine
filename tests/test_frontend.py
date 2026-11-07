@@ -4936,12 +4936,12 @@ class Scaled(nn.Module):
 
 @pytest.mark.parametrize(("init", "bounded", "tail"), (
     (torch.ones, False, SUBGAUSSIAN), (torch.randn, True, SUBGAUSSIAN), (torch.randn, False, None),
-    (torch.ones, True, None)))
+    (torch.ones, True, SUBGAUSSIAN)))
 def test_a_gain_keeps_a_sub_gaussian_tail_only_under_its_init_law(init, bounded, tail):
     """x * w at init: a sub-Gaussian x times a constant w, or a bounded x times Gaussian entries, is sub-Gaussian; a
-    sub-Gaussian x times a Gaussian draw is sub-exponential only, and a bounded x times a constant of derived (possibly
-    growing) scale keeps no bounded range (`derived_scale_tail`), so exp of either is refused at trace (the gain's init
-    law is known when the exp is built)."""
+    sub-Gaussian x times a Gaussian draw is sub-exponential only, so exp of it is refused at trace (the gain's init law
+    is known when the exp is built); a bounded x times a constant of derived (possibly growing) scale keeps no bounded
+    range but is sub-Gaussian at its scale (`derived_scale_tail`)."""
     def traced():
         return trace(lambda w: Scaled(w, init, bounded), lambda m: (torch.randn(4, 6, 16),), (32, 64), {"x": "BTF"})
     if tail is None:
