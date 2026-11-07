@@ -700,7 +700,7 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix():
     count, (effect,) = seed_count([{**row, "arm": "mup", "reported": False}], coord.test_level(1))
     q, mu, _ = seeds.decayed(fit)
     reach = np.stack([q[:, 0] * fit["null"]["lo"], q[:, 0] * fit["null"]["hi"]])
-    inside = reach.min(axis=0).sum() <= mu[0] <= reach.max(axis=0).sum()
+    inside = bool(reach.min(axis=0).sum() <= mu[0] <= reach.max(axis=0).sum())
     assert count is not None and effect["decay_unpowered"] is inside
 
 
