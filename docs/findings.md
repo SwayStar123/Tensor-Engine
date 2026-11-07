@@ -188,8 +188,8 @@ Axis-dependent op multipliers marked as imposed constrain the maximum over the m
 Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
 change is min(relative, saturated), solved exactly. A normalised residual with imposed α = ½ derives a
 depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis
-(`NORMALIZED_STREAM_TRANSPORT`, one clause along the interpolation, init included; its inverse branch RMS is of the
-floored normaliser ending each branch, the raw one being infinite at fixed width). Init transport is proved at fixed
+(`NORMALIZED_STREAM_TRANSPORT`, one clause along the interpolation, init included; its inverse branch RMS is that of the
+floored normaliser ending each branch). Init transport is proved at fixed
 width with numerical constants (width-uniformity up to n^o(1) is asymptotic and numerically useless); the trained case
 is open, its decoupling lemma refuted; the first-step movement's fall in L is a finite-depth correction on a heuristic
 width-first calculation (findings log 2026-10-29: init transport, trained transport, alpha-half drift).

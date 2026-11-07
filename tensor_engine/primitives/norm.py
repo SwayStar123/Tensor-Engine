@@ -244,9 +244,13 @@ class Norm(Primitive):
         fresh = op.param is None or not (op.param.zero_init or op.param.pretrained)     # a gain starts at a constant
         return op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and fresh
 
+    def floored(self, op):
+        """Whether the divisor is bounded below by a positive constant: an added epsilon or a clamp (`clamp=True`)."""
+        return bool(op.attrs.get("default_eps") or op.attrs.get("eps", 1e-12) > 0)
+
     def eps_moment(self, op, ins):
         # a clamp at eps binds where ||x||^2 ~ eps^2: the same exponent test as an added eps (both are constants)
-        if not op.attrs.get("default_eps") and op.attrs.get("eps", 1e-12) == 0:
+        if not self.floored(op):
             return None
         moment = ins[0] * 2                 # the second moment; an L2 norm sums it over its dims
         return moment + op.attrs["over"].size if op.attrs.get("norm_kind", "rms") == "l2" else moment

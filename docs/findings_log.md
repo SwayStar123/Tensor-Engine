@@ -5,11 +5,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-07 — The transport clause's raw branch RMS fails at fixed width; the floored normaliser carries it
 
-Corrects the clause of 2026-10-29 "Trained transport is open" (gpt-6-pro p27, reproduced). A ReLU branch's raw output
+Corrects the clause of 2026-10-29 "Trained transport is open" (gpt-6-pro p27). A ReLU branch's raw output
 is exactly 0 with probability 2^−d_ff per block, so the raw block average of the inverse RMS is infinite with
-probability 1 − (1 − 2^−d_ff)^L (measured 0.990 vs 0.984 at n = 4, L = 64; zero-block frequency 0.0654 vs 0.0625); with
+probability 1 − (1 − 2^−d_ff)^L (closed form); with
 the normaliser's floor, 1/sqrt(ms + ε_b) ≤ 1/sqrt(ε_b). The Jacobian part is read as the Lipschitz constant where it
-fails to exist: along the interpolation 12–194 of 401 grid points cross ReLU kinks (L = 16–256, n = 32, 3 seeds).
+fails to exist: ReLU kinks are crossed along the interpolation.
 `NORMALIZED_STREAM_TRANSPORT` now says both, and `Residual.issues` reports a branch not ended by a norm with ε > 0.
 p27's discharge conditions (α = ½ at fixed n: C³ activations, ε_b > 0; α = 1 jointly: Lipschitz activations, ε_b > 0)
 stay unverified (`normalized_stream.md`).

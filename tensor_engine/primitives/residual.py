@@ -22,6 +22,18 @@ from .base import (POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare
                    weight_gradient)
 
 
+def _floored_end(branch):
+    """Whether following value-preserving ops from the branch reaches a norm whose divisor is floored."""
+    from . import of
+    op = branch.producer
+    if op is None:
+        return False
+    primitive = of(op)
+    if op.kind == "norm":
+        return primitive.floored(op)
+    return any(_floored_end(op.inputs[i]) for i in primitive.value_preserving_inputs(op))
+
+
 UNCORRELATED_WRITES = Stated(
     "normalised-stream writes uncorrelated",
     "a normalised (nGPT) stream's writes b are uncorrelated with the stream x they are interpolated with (independent "
@@ -209,13 +221,11 @@ class Residual(Primitive):
         return (NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op) else ()
 
     def issues(self, op):
-        if not _normalized(op):
+        if not _normalized(op) or _floored_end(op.inputs[1]):
             return ()
-        end = op.inputs[1].producer
-        floored = end is not None and end.kind == "norm" and (end.attrs.get("default_eps") or end.attrs.get("eps", 1e-12) > 0)
-        return () if floored else (
-            f"{op.output.name}: the branch is not ended by a norm with a positive epsilon, so at a fixed width its raw "
-            "inverse RMS is infinite with positive probability and `NORMALIZED_STREAM_TRANSPORT`'s bound on it fails",)
+        return (f"{op.output.name}: the branch is not ended by a norm with a positive epsilon (through value-preserving "
+                "ops): `NORMALIZED_STREAM_TRANSPORT` bounds 1 / sqrt(ms + eps_b) of such a normaliser, and without one "
+                "it holds only if the branch RMS is bounded below, which the engine does not establish",)
 
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
