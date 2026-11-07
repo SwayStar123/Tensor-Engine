@@ -251,7 +251,7 @@ class Linear(Primitive):
 
     rule_set = rulelang.RuleSet("linear", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
                                 param_activation=PARAM_ACTIVATION)
-    claims = rule_set.claims()
+    claims = rule_set.claims() + ("LINEAR_LOOKUP_ROWS",)        # `read_share` reads its exponent
 
     def capture_law(self, op, laws, scales):
         return laws[0]  # W x carries its input's frame or mean (iid W at init)
