@@ -15,7 +15,7 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, solve
 from tensor_engine._parametric_affine import WorkBudgetExceeded
-from tensor_engine.assumptions import Refuted, previous_solve_fixed_point
+from tensor_engine.assumptions import previous_solve_fixed_point
 from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Affine, Envelope, Var
 from tensor_engine.graph import Param
@@ -1036,12 +1036,9 @@ def test_an_uncertified_atlas_holds_the_crossed_fans_inits(monkeypatch):
 def test_moe_block_derives_under_sgd():
     """The router is a crossed fan (width -> experts). Under SGD the coupled derivation does not verify (an open defect:
     envelope-valued shares need not commute with the projection to an axis, docs/todo.md), so it derives again with the
-    crossed fans' inits held: the derivation completes, with the router at its per-axis rule. Its one issue is the
-    refuted boundary avoidance: the router's margin vanishes along width while the unselected members grow along
-    experts (`DesiderataReport.refuted_issues`)."""
+    crossed fans' inits held: the derivation completes, with the router at its per-axis rule."""
     d = derive_for(moe_block("sqrt_softplus"), SGD)
-    assert [type(i) for i in d.issues] == [Refuted] and d.issues[0].params == ("W_router",)
-    assert d.params["W_router"].sigma == Mono.of(width=-1)
+    assert d.issues == [] and d.params["W_router"].sigma == Mono.of(width=-1)
 
 
 def test_a_derivation_read_at_trained_streams_refuses_a_gradient_growing_step():

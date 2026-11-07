@@ -147,15 +147,6 @@ def _copies(graph: Graph) -> dict[str, frozenset[str]]:
     return exact_axes(graph)
 
 
-def _typical_copies(graph: Graph) -> dict[str, frozenset[str]]:
-    """The dim names along which each tensor's slices are identical at init in every block of its stream (`_copies`,
-    met with the copies of the earlier blocks' writes)."""
-    def rule(op, copies):
-        return of(op).copy_flow(op, [copies[t.name] for t in op.inputs])
-    return forward_sweep(graph, rule, lambda name: frozenset(),
-                         lambda x, previous, start, ops: x.intersection(*(previous[r.output.name] for r in ops)))
-
-
 def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = None, finite: bool = False
                      ) -> frozenset[str]:
     """Parameters whose gradient is identically zero (in exact arithmetic: `assumptions.EXACT_CANCELLATION`): a reverse
@@ -265,8 +256,8 @@ class Onset:
     # re-selecting ops (`rules.reselects`) whose ranking tensor is identically zero at init, each with the zero
     # parameters it is computed from: every position ties, the margin is 0 surely (p22 eq. 38 fails at the first query)
     tied: dict[str, list[str]] = field(default_factory=dict)
-    # the other re-selecting ops whose ranking tensor is identical copies at init along the dim it ranks (its last), in
-    # every block (`_typical_copies`; e.g. one score broadcast to every member), with that dim: every position ties too
+    # the other re-selecting ops whose ranking tensor is identical copies at init along the dim it ranks (its last) at
+    # some query (`_copies`: the first block's; e.g. one score broadcast to every member), with that dim: it ties there
     copied: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -364,9 +355,9 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     rankings = {op.output.name: rules.ranking_tensor(rules.ranked(op)) for op in graph.ops if rules.reselects(op)}
     sources = _zero_sources(graph, zero) if any(init_zero[t.name] for t in rankings.values()) else {}
     tied = {op: sorted(sources[t.name]) for op, t in rankings.items() if init_zero[t.name]}
-    copies = _typical_copies(graph) if rankings else {}
+    copies = _copies(graph) if rankings else {}
     copied = {op: t.dims[-1].name for op, t in rankings.items()
-              if op not in tied and t.dims[-1].name in copies[t.name]}
+              if op not in tied and t.dims[-1].name in copies.get(t.name, ())}
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
                    sorted(set(graph.params) - used), eps_dominated,
                    sorted(p for p, prm in graph.params.items() if not prm.trainable), first_block_null(graph), tied,

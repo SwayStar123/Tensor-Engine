@@ -31,7 +31,7 @@ from scipy.stats import binom
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation,
                            derive_for, export_rules, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
-from tensor_engine.assumptions import (BALANCED_EXPOSURE, Refuted, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
+from tensor_engine.assumptions import (BALANCED_EXPOSURE, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
                                        UNSPLIT_ROUTER_UPDATE)
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.capture import ROW_SPACE_SHARE
@@ -908,10 +908,10 @@ def test_a_route_ranking_copied_across_the_members_is_refused():
 
 
 @pytest.mark.parametrize("copied_write", [False, True], ids=["member-specific write", "copied write"])
-def test_a_ranking_copied_only_in_the_first_block_derives(copied_write):
-    """A stream started as copies along the members, ranked directly: the first block's ranking is copies, but a block
-    writing member-specific values makes the later blocks' rankings differ, so the stream's typical ranking is not
-    refused (`onset._typical_copies` meets the blocks); a block writing copies keeps every block tied, refused."""
+def test_a_ranking_copied_in_the_first_block_is_refused(copied_write):
+    """A stream started as copies along the members, ranked directly: the first block's query ties whatever the later
+    blocks write (a member-specific write makes only their rankings differ), so it is refused either way: a later block
+    cannot establish boundary avoidance at an earlier query (`onset._copies`, the first block's)."""
     g = Graph()
     members, hidden = g.dim("members", base_size=4, experts=1), g.dim("hidden", width=1)
     start = g.expand(g.linear(g.input("tokens", g.dim("vocab")), (), "embed"), (members,), "copies")
@@ -921,46 +921,21 @@ def test_a_ranking_copied_only_in_the_first_block_derives(copied_write):
     y = (g.expand(g.linear(routed, (), "W_back"), (members,), "write") if copied_write
          else g.linear(routed, members, "W_back"))
     g.loss(g.linear(g.residual(h, y, "res"), g.dim("classes"), "W_out"))
-    assert "members" in onset._copies(g)["scores"]          # the first block's ranking is copies either way
-    if copied_write:
-        with pytest.raises(DegenerateInit, match=r"^the ranking of 'routed' is identical copies along 'members'"):
-            derive_for(g, ADAM)
-    else:
+    with pytest.raises(DegenerateInit, match=r"^the ranking of 'routed' is identical copies along 'members'"):
         derive_for(g, ADAM)
 
 
-@pytest.mark.parametrize("members,ray,unselected", [
-    ((4, 2), "width=1", "2"), ((3, 2), "experts=1, granularity=1, width=1", "a growing number of"),
-    ((1, 1), "experts=1, width=1", "a growing number of")], ids=["N-k=2", "N-k=1", "unit reference"])
-def test_boundary_avoidance_is_refuted_on_a_vanishing_ray_leaving_two_members_unselected(members, ray, unselected):
-    """The MoE block's margin vanishes along width (`test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray`), where N
-    and k stay at their base sizes: with N - k >= 2 the tie survives training there, an issue naming the router and
-    the ray, which `lint` reports. With N - k < 2 the margin still vanishes on width plus the axes along which N - k
-    grows (experts; granularity where k / N < 1), so the issue names that ray. Boundary avoidance stays stated."""
-    d = derive_for(moe_block(members=members), ADAM)
-    assert "boundary avoidance" in {s.name for s in d.stated}
-    (issue,) = [i for i in d.issues if isinstance(i, Refuted)]
-    assert issue.params == ("W_router",) and f"on the ray {ray}:" in issue
-    assert f"with {unselected} members unselected (N - k)" in issue
-    found = [f for f in lint(d.graph, ADAM, derivation=d) if f.kind == "refuted"]
-    assert [(f.params, f.reason) for f in found] == [(issue.params, str(issue))]
-
-
-def test_boundary_avoidance_is_not_refuted_where_the_margin_vanishes_on_no_ray():
-    """A router on a dense input keeps its ranking at its trained scale on every ray (the margin read is 1), so although
-    N - k grows along experts boundary avoidance stays stated, without the issue."""
+def test_a_ranking_member_specific_at_every_query_derives():
+    """The same stream started member-specific (a member-indexed embedding): no query's ranking is copies, so it
+    derives, and boundary avoidance stays stated."""
     g = Graph()
-    members = g.dim("members", base_size=4, experts=1)
-    source = g.input("source", g.dim("in", width=1), encoding="dense")
-    values = g.linear(source, (members, g.dim("hidden", width=1)), "W_values")
-    routed = g.route(g.act(g.linear(source, members, "W_s"), "sigmoid", "scores"), values, members,
+    members, hidden = g.dim("members", base_size=4, experts=1), g.dim("hidden", width=1)
+    h = g.stream(g.linear(g.input("tokens", g.dim("vocab")), members, "embed"), "stream", depth=Mono.of(depth=1))
+    routed = g.route(g.act(h, "sigmoid", "scores"), g.linear(h, (members, hidden), "W_values"), members,
                      g.dim("top", base_size=1), "routed")
-    g.loss(g.linear(routed, g.dim("classes"), "W_out"))
-    d = derive_for(g, ADAM)
-    ranking = rules.operands(next(op for op in g.ops if op.kind == "route"))[-1].name
-    assert d.forward[ranking] - d.trained(ranking) == Mono()
-    assert "boundary avoidance" in {s.name for s in d.stated}
-    assert not [i for i in d.issues if isinstance(i, Refuted)]
+    g.loss(g.linear(g.residual(h, g.linear(routed, members, "W_back"), "res"), g.dim("classes"), "W_out"))
+    assert "members" not in onset._copies(g)["scores"]
+    assert "boundary avoidance" in {s.name for s in derive_for(g, ADAM).stated}
 
 
 def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():

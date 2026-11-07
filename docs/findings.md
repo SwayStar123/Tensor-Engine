@@ -244,8 +244,9 @@ before they are relied on.
   (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
   along tokens (D^-1/4, not D^-1/2). Along width the engine's router (margin n^-1/2, step Θ(1)) re-selects a rising
   fraction, so the old "vanishing fraction" was false; whether the routed exponent 0 holds is not resolved at CPU widths
-  32-256 (+0.085, preasymptotic). Boundary avoidance is refuted on such a vanishing-margin ray when N - k >= 2
-  (task 86's addendum; task 95 measured the surviving tie): an issue, not a statement (2026-11-06).
+  32-256 (+0.085, preasymptotic). Boundary avoidance on such a vanishing-margin ray with N - k >= 2 stays stated, with
+  task 95's measured caveat (the tie survives on the engine's own router); not certified: biases or a common update
+  keep the margin, a task-loss probe separated it (2026-11-06).
 - A routed matrix use's members' own changes add as √k (member-private input), not aligned; at init the weights' change
   splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31); its
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).

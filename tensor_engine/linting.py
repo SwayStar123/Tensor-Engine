@@ -2,12 +2,11 @@
 
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
 loss, get no gradient from it, or whose changes it cancels (`liveness`; a traced module's parameters its forward never
-reads), desiderata that stability makes infeasible (`Derivation.desiderata_conflicts`), stated assumptions refuted on
-a ray (`Derivation.refuted_issues`: boundary avoidance), reads that vanish along a ray (`Derivation.regimes`: the
-degenerate reads and the diagnostic ones, e.g. head collapse), per stream update, blocks whose summed writes vanish
-from the trained stream (`Primitive.depth_share`), tensors that do not learn (`Derivation.lazy`), symmetric
-factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`), parameters whose data
-exposure vanishes with scale (`starved`: routed experts), row slices of a parameter its one rule
+reads), desiderata that stability makes infeasible (`Derivation.desiderata_conflicts`), reads that vanish along a ray
+(`Derivation.regimes`: the degenerate reads and the diagnostic ones, e.g. head collapse), per stream update, blocks
+whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
+(`Derivation.lazy`), symmetric factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`),
+parameters whose data exposure vanishes with scale (`starved`: routed experts), row slices of a parameter its one rule
 holds below their own maximum (`parts`, carried as `NotMaximal`), rescalings of parameters the loss is invariant to,
 which nothing restores (`rescaling.gauges`), fixed multipliers whose difference from the derived ones the rules carry in
 other parameters (`rescaling.placements`), the order choices the derivation states (`_order_choices`: a selection among
@@ -21,7 +20,7 @@ from __future__ import annotations
 from dataclasses import fields, replace
 
 from . import solve
-from .assumptions import Assumptions, NotDerived, NotMaximal, Refuted
+from .assumptions import Assumptions, NotDerived, NotMaximal
 from .calculus import ADAM
 from .exponents import ONE, mono_max, ray_label, witness
 from .findings import KINDS, Finding, nearest_params
@@ -50,10 +49,9 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
         raise ValueError("lint: the derivation is of another graph")
     rules = parameterize(derivation, optimizer, training=training)
     found, whole = dead(model, optimizer, rules, sizes, seq)
-    found += [*_conflicts(derivation), *_refuted(derivation), *_vanishing(graph, derivation),
-              *_fading(graph, derivation), *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules),
-              *_starved(graph, rules, training), *_not_maximal(derivation),
-              *_gauges(graph, optimizer, derivation, rules, whole),
+    found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
+              *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules), *_starved(graph, rules, training),
+              *_not_maximal(derivation), *_gauges(graph, optimizer, derivation, rules, whole),
               *_placements(derivation, optimizer, whole), *_order_choices(derivation), *_undetermined(rules),
               *_not_derived(derivation)]
     # a parameter dead whole is reported as dead, and named by no other finding; one naming only such is dropped
@@ -409,12 +407,6 @@ def _not_maximal(derivation) -> list[Finding]:
                     "the slices held below their maximum change less, at init or per step, than the theory allows",
                     f"split {', '.join(issue.params)} into one parameter per slice (separate modules)")
             for issue in derivation.issues if isinstance(issue, NotMaximal)]
-
-
-def _refuted(derivation) -> list[Finding]:
-    return [Finding("refuted", issue.params, str(issue), "the limit the rules describe is singular on that ray",
-                    "keep the ranking's init at its trained scale on that ray, or leave at most one member unselected")
-            for issue in derivation.issues if isinstance(issue, Refuted)]
 
 
 def _not_derived(derivation) -> list[Finding]:
