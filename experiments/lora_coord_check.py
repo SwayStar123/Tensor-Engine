@@ -5,9 +5,12 @@ import argparse
 import json
 import math
 from pathlib import Path
+import sys
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.models.lora import load_base, lora_gpt
 from tensor_engine import ADAM, Mono, derive_for, parameterize

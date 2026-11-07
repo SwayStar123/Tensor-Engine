@@ -16,7 +16,7 @@ brackets (tests/test_claims_act_lower.py).
 
 Lean: statements generated into `formal/TensorEngine/Generated/ActLower.lean`; proofs in
 `formal/TensorEngine/Proofs/ActLower.lean` (helpers in `Proofs/ActLower/{Pointwise,Gaussian,Check,Brackets,
-Compose}.lean`; GELU: `Proofs/Gelu/{Cdf,Pointwise,Gaussian}.lean`)."""
+Compose,Moments}.lean`; GELU: `Proofs/Gelu/{Cdf,Pointwise,Gaussian}.lean`)."""
 from __future__ import annotations
 
 import functools
@@ -31,7 +31,8 @@ AREA = "ActLower"
 # (`Limits.kernel`) and the rational bracket checks (`ActLower.bracketOk`)
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF",
                                  "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Elementwise",
-                                 "TensorEngine.OpsReal.Gelu", "TensorEngine.Proofs.ActLower.CdfCheck",
+                                 "TensorEngine.OpsReal.Gelu", "TensorEngine.Ops.GeluTanh",
+                                 "TensorEngine.Proofs.ActLower.CdfCheck",
                                  "TensorEngine.Proofs.ActLower.Check", "TensorEngine.Proofs.Limits.Defs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
@@ -201,6 +202,60 @@ ACT_GELU_BACKWARD_LOWER = Claim(
 """,
 )
 
+# ----- relu6, gelu_tanh, hardswish, sin: forward lower bounds (also AbsInt's moment witnesses, Kinds/ActMore) --------
+
+def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation: str) -> Claim:
+    """On z ~ N(0, v): l a v <= E[phi(z)^2] + l^2 b v^2 for every l in [0, 1], and E[phi(z)^2] <= hi v (AbsInt's
+    `quadMoments`). The reading's constant is max over l of (l a - l^2 b), at every scale when b = 0, else for
+    v <= 1."""
+    best = min(F(1), a / (2 * b)) if b else F(1)
+    lower = best * a - best ** 2 * b
+    if b:
+        regime, hyp = "for x <= 0", "1 ≤ N → ξ ≤ 0"
+        reading = (f"for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) v^2 <= v, "
+                   f"so E[phi(z)^2] >= (l a - l^2 b) v, largest at l = min(1, a/(2b)) = {best}: the rule's [x] is "
+                   f"attained with constant {lower}. For x > 0 {fn} saturates, which the requirement excludes.")
+    else:
+        regime, hyp = "at every input scale", "0 < N"
+        reading = (f"for a Gaussian input of ANY exponent x, l = 1 gives E[phi(z)^2] >= {lower} N^(2x): the rule's "
+                   f"[x] is attained with constant {lower}.")
+    return Claim(
+        name=f"act_{fn}_lower",
+        used_by=f"ATTAINS (act forward, {fn}: the [x] term of its forward rule is attained, {regime})",
+        statement=(f"{executed} on z ~ N(0, v), every v >= 0: (1) for every l in [0, 1], l a v <= E[phi(z)^2] + "
+                   f"l^2 b v^2, and (2) E[phi(z)^2] <= hi v, with a = {a}, b = {b}, hi = {hi}: {derivation} "
+                   f"Exponent reading: {reading}"),
+        terms=ACT_BOUNDED_FORWARD.terms,
+        constants=(("linear_coef", a), ("quartic_coef", b), ("upper_coef", hi), ("lower_coef", lower)),
+        lean_identity=f"""
+(∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),
+    l * {{k_linear_coef}} * v ≤ ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 v) + l ^ 2 * {{k_quartic_coef}} * (v : ℝ) ^ 2) ∧
+  ∀ (v : NNReal), ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 v) ≤ {{k_upper_coef}} * v
+""",
+        lean_scaling=f"""
+∀ (N ξ : ℝ), {hyp} →
+  {{k_lower_coef}} * (N ^ ({{c0_x}} * ξ)) ^ 2 ≤ ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+    ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ {{k_upper_coef}} * (N ^ ξ) ^ 2
+""",
+    )
+
+
+ACT_RELU6_LOWER = _moment_lower(
+    "relu6", "ReLU6 as executed (`Ops.relu6` = min(max(z, 0), 6))", "Ops.relu6 z", F(1, 2), F(1, 48), F(1, 2),
+    "pointwise l relu(z)^2 <= relu6(z)^2 + l^2 z^4/144, with E relu(z)^2 = v/2 and E z^4 = 3 v^2; relu6^2 <= relu^2.")
+_PAIR = ("{} is z s(z) with s(-z) = 1 - s(z) and 0 <= s <= 1, so phi(z)^2 + phi(-z)^2 = z^2 (s^2 + (1 - s)^2) is in "
+         "[z^2/2, z^2], and z ~ N(0, v) is symmetric (as for silu, `act_silu_lower`).")
+ACT_GELU_TANH_LOWER = _moment_lower(
+    "gelu_tanh", "The tanh-approximated GELU as executed (`Ops.geluTanh`)", "Ops.geluTanh z", F(1, 4), F(0), F(1, 2),
+    _PAIR.format("it, with s(z) = (1 + tanh(beta (z + 0.044715 z^3)))/2, beta = ATen's kBeta,"))
+ACT_HARDSWISH_LOWER = _moment_lower(
+    "hardswish", "Hardswish as executed (`Ops.hardswish`)", "Ops.hardswish z", F(1, 4), F(0), F(1, 2),
+    _PAIR.format("it, z `Ops.hardSigmoid` z,"))
+ACT_SIN_LOWER = _moment_lower(
+    "sin", "sin as executed (`Ops.Scalar.sin`)", "Ops.Scalar.sin z", F(1), F(1), F(1),
+    "E[sin(z)^2] = (1 - e^(-2v))/2 (sin^2 = (1 - cos 2z)/2 and E cos 2z = e^(-2v), the Gaussian characteristic "
+    "function), e^(-2v) <= e^(-2lv) <= 1 - 2lv + 2l^2 v^2; sin^2 <= z^2.")
+
 ACT_ABS_MEAN = Claim(
     name="act_abs_mean",
     used_by=("coefficient certificates (the mean |.| of a silu / gelu layer's output, which an Adam step-1 coefficient "
@@ -321,7 +376,8 @@ ACT_KERNEL_POS = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (ACT_TANH_LOWER, ACT_SILU_LOWER, ACT_BACKWARD_LOWER, ACT_GELU_LOWER,
-                             ACT_GELU_BACKWARD_LOWER, ACT_ABS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
+                             ACT_GELU_BACKWARD_LOWER, ACT_RELU6_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,
+                             ACT_SIN_LOWER, ACT_ABS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
                              ACT_KERNEL_POS)
 
 # further Lean theorems whose axioms the tests check: the closed-form brackets, the moment-only lower bounds, the

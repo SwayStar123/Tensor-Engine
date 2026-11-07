@@ -10,7 +10,7 @@ from functools import lru_cache
 from typing import Any, Callable, Mapping
 
 from ..assumptions import Stated
-from ..exponents import ONE, ZERO, Envelope, Mono, exact_key
+from ..exponents import ONE, ZERO, Envelope, Mono, exact_key, sweeping
 
 F = Fraction
 
@@ -22,13 +22,43 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+)\}")
 
 
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
-_TERMS_USED: ContextVar[list | None] = ContextVar("claim_terms_used", default=None)
 _READS: ContextVar[list | None] = ContextVar("claim_reads", default=None)
 _REGIMES: ContextVar[tuple[list, int] | None] = ContextVar("regimes_read", default=None)
 _SHIFT: ContextVar[Callable | None] = ContextVar("claim_shift", default=None)
 
 
 _GRADIENT_OF: ContextVar[int | None] = ContextVar("gradient_of", default=None)
+_ATTRIBUTION: ContextVar[Any] = ContextVar("claim_attribution", default=None)
+
+
+@contextmanager
+def attributing(recorder):
+    """Inside the block every exponent reading returns ``recorder.exponent(claim, inputs, ((term index, output),
+    ...))`` (the outputs, possibly tagged), every coefficient read is reported as ``recorder.coef(claim name, term
+    index)``, every constant read as ``recorder.value(claim, name)``, and the rules' helper gains run through
+    ``recorder.helper`` (`rules.gain_helper`): the attribution of `attainment.Symbolic`."""
+    token = _ATTRIBUTION.set(recorder)
+    try:
+        yield
+    finally:
+        _ATTRIBUTION.reset(token)
+
+
+@contextmanager
+def unlogged():
+    """Inside the block no claim reading is logged in an enclosing `claims_used`, `claim_reads` or `regimes_read`
+    block (an analysis re-running a rule, `attainment.Symbolic`)."""
+    tokens = [var.set(None) for var in (_USED, _READS, _REGIMES)]
+    try:
+        yield
+    finally:
+        for var, token in zip((_REGIMES, _READS, _USED), reversed(tokens)):
+            var.reset(token)
+
+
+def attribution():
+    """The open `attributing` block's recorder, or None."""
+    return _ATTRIBUTION.get()
 
 
 @contextmanager
@@ -41,17 +71,6 @@ def claims_used():
         yield log
     finally:
         _USED.reset(token)
-
-
-@contextmanager
-def claim_terms_used():
-    """Record the claim terms read inside the block: (claim, ((term index, evaluated output or None), ...))."""
-    log: list = []
-    token = _TERMS_USED.set(log)
-    try:
-        yield log
-    finally:
-        _TERMS_USED.reset(token)
 
 
 @contextmanager
@@ -86,10 +105,10 @@ def reads_active() -> bool:
     return _READS.get() is not None
 
 
-def log_claim_reads(used, terms, inputs) -> None:
-    """Log claim reads made elsewhere (a recorded rule call's, `rule_memo`) in the enclosing `claims_used`,
-    `claim_terms_used` and `claim_reads` blocks."""
-    for log, reads in ((_USED.get(), used), (_TERMS_USED.get(), terms), (_READS.get(), inputs or ())):
+def log_claim_reads(used, inputs) -> None:
+    """Log claim reads made elsewhere (a recorded rule call's, `rule_memo`) in the enclosing `claims_used` and
+    `claim_reads` blocks."""
+    for log, reads in ((_USED.get(), used), (_READS.get(), inputs or ())):
         if log is not None:
             log.extend(reads)
 
@@ -205,6 +224,9 @@ class Claim:
     power: int = 2
     term_constants: tuple[float, ...] | None = None
     identity_under: Stated | None = None
+    # (constant, the terms it belongs to): a rule reading the constant reads those terms (`attainment.Symbolic`;
+    # undeclared: every term)
+    constant_terms: tuple[tuple[str, tuple[int, ...]], ...] = ()
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}
@@ -219,6 +241,8 @@ class Claim:
             raise ValueError(f"claim {self.name}: identity_under needs terms_kind 'identity'")
         if set(self.counts or ()) - arguments:
             raise ValueError(f"claim {self.name}: counts {sorted(set(self.counts) - arguments)} are not exponent arguments")
+        if {name for name, _ in self.constant_terms} - {name for name, _ in self.constants}:
+            raise ValueError(f"claim {self.name}: constant_terms names constants it does not have")
         if self.term_constants is not None and len(self.term_constants) != len(self.terms):
             raise ValueError(f"claim {self.name}: one term constant per term")
 
@@ -231,16 +255,15 @@ class Claim:
         read_log = _READS.get()
         if read_log is not None:
             read_log.append((self, tuple(inputs.items())))
-        if all(type(m) is Mono or type(m) is Envelope for m in inputs.values()):
+        # not shared while axes are swept (`exponents.swept`: hashing a key would be a refused read)
+        if not sweeping() and all(type(m) is Mono or type(m) is Envelope for m in inputs.values()):
             out = list(_reading(_ById(self), tuple((name, exact_key(m)) for name, m in inputs.items())))
         else:
             out = _evaluate(self, inputs)
         if (shift := _SHIFT.get()) is not None:
             out = shift(self, inputs, out)
-        term_log = _TERMS_USED.get()
-        if term_log is not None:
-            indices = self.term_indices or tuple(range(len(out)))
-            term_log.append((self.name, tuple(zip(indices, out))))
+        if (recorder := _ATTRIBUTION.get()) is not None:
+            out = recorder.exponent(self, inputs, tuple(zip(self.term_indices or tuple(range(len(out))), out)))
         return out
 
     def restricted(self, indices: tuple[int, ...]) -> "Claim":
@@ -249,10 +272,8 @@ class Claim:
 
     def coef(self, term: int, name: str) -> Fraction:
         self._read_regime(None)
-        term_log = _TERMS_USED.get()
-        if term_log is not None:
-            index = self.term_indices[term] if self.term_indices else term
-            term_log.append((self.name, ((index, None),)))    # a read with no evaluated output
+        if (recorder := _ATTRIBUTION.get()) is not None:
+            recorder.coef(self.name, self.term_indices[term] if self.term_indices else term)
         return dict(self.terms[term]).get(name, ZERO)
 
     def _read_regime(self, inputs: Mapping[str, Mono] | None) -> None:
@@ -265,6 +286,8 @@ class Claim:
         read_under(self.regime, over=None if self.over is None or inputs is None else inputs[self.over])
 
     def value(self, name: str) -> Fraction:
+        if (recorder := _ATTRIBUTION.get()) is not None:
+            recorder.value(self, name)
         return dict(self.constants)[name]
 
     def evaluate(self, **inputs: Any) -> Any:

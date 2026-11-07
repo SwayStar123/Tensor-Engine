@@ -12,6 +12,8 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Recurrence
+import TensorEngine.OpsReal.Elementwise
+import TensorEngine.OpsReal.Gates
 import TensorEngine.Proofs.Common
 
 open MeasureTheory ProbabilityTheory
@@ -463,8 +465,18 @@ lemma bounded_decay_hasDerivAt (gmin x : ℝ) :
   field_simp
   ring
 
+/-- The executed gate min(exp(-5 sigmoid x), 1 - 2^-24) lies in [exp(-5), 1]. -/
+lemma boundedDecay_mem (x : ℝ) : Real.exp (-5) ≤ Ops.boundedDecay x ∧ Ops.boundedDecay x ≤ 1 := by
+  rw [Ops.boundedDecay_real, Ops.sigmoid_real]
+  have h6 : Real.exp (-5) ≤ 1 / 6 := by
+    have hm : Real.exp (-5) * Real.exp 5 = 1 := by rw [← Real.exp_add]; norm_num
+    nlinarith [Real.add_one_le_exp (5 : ℝ), Real.exp_pos (-5 : ℝ)]
+  refine ⟨le_min (Real.exp_le_exp.mpr (by linarith [Real.sigmoid_lt_one x])) (by linarith),
+    (min_le_right _ _).trans (by norm_num)⟩
+
 theorem bounded_decay_forward_identity_holds : bounded_decay_forward_identity := by
-  intro gmin hg x
+  unfold bounded_decay_forward_identity
+  refine ⟨boundedDecay_mem, fun gmin hg x => ?_⟩
   have hderiv := bounded_decay_hasDerivAt gmin x
   set E := Real.exp (-x) with hE
   have hEpos : 0 < E := Real.exp_pos _

@@ -16,6 +16,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
+
 from tensor_engine import ADAM, MUON, SGD, Assignment, Assumptions, Mono, derive_for, parameterize
 from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack
 from tensor_engine.param_geometry import both_fans_grow, is_matrix, is_vector

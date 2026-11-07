@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from . import rules
 from .assumptions import EXACT_COPIES, Stated
-from .exponents import Mono, mono_max
+from .exponents import Mono, message, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .primitives import differs_at_init, of
@@ -185,8 +185,9 @@ def deviations(graph: Graph, flow: Flow, scale: dict, scales: dict, updates: dic
         if dev == previous:
             return dev
     ctx.settled = False
-    ctx.issues.append(f"copy deviations along {flow.axis} did not reach a fixed point within "
-                      f"{sweeps} sweeps; last state: {dev}")
+    with message():
+        ctx.issues.append(f"copy deviations along {flow.axis} did not reach a fixed point within "
+                          f"{sweeps} sweeps; last state: {dev}")
     return dev
 
 
