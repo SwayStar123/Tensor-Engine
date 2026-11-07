@@ -145,9 +145,10 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - tests that test what they claim;
   - code quality and bloat, including overlong docs.
   Fix every must-fix item and re-review. Discard items whose only concern is breakage or compatibility.
-- **Local Codex-backed leads** run headless: background-task notifications never reach them. After launching Codex
-  Cloud tasks, wait in the foreground (a `codex cloud status <id> < /dev/null` loop, 120 s sleeps) and never end a
-  turn waiting for a notification.
+- **Never end a turn waiting for a background job** (a build, a test run, a subagent, a Codex task). Its
+  completion notice often doesn't wake a cloud or headless session, and the task sits idle for hours. Run long jobs in
+  the foreground with the longest timeout, or wait in a foreground loop (`until <done-check>; do sleep 60; done`),
+  repeated as needed.
 - **New Lean theorems** also get the adversarial statement review (`docs/cloud_tasks.md`, "Statement quality bar").
 - **Never regenerate `tests/golden/execution.txt`.** It is regenerated on the Windows reference machine. If your change
   alters it, say so in the PR and list which lines change and why.
