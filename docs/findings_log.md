@@ -3,6 +3,101 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — Measured slopes sit off their exponents at small sizes beyond the seed-set band
+
+Gated by the calibrated seed-set band (`tests/slope_null.py`), these slopes miss the engine's exponent by more than
+seed noise. Each offset is measured on held-out seed sets disjoint from the gated ones (the range is stated beside it)
+and recorded with its standard error (`slope_null.misses`: gated around engine + offset at the two-sample band, failing
+when stale): a regression tripwire that bounds nothing, not a test of the exponent. Where held-out and gated sets
+disagree on whether an offset is beyond the band, it is gated apart as a strict expected miss
+(`slope_null.expected_miss`; the `*_EDGE` sets). The source is subleading terms at the sizes run unless named; none is
+derived. The offsets live in each test's table:
+- `test_depth_tied` `FORWARD_OFFSETS`; `test_hyper_depth_tied` `TIED_OFFSET`.
+- `test_propagation_measured` `RESPONSE_OFFSETS` (untied at L^-1: the decaying sum is still being added).
+- `test_depthmix` `ZERO_QUERY_OFFSETS` (tied reads reach the entries' scale by L = 256).
+- `test_muon_rank` `K_OFFSET`, `RAY_OFFSETS` (rank's finite-K terms).
+- `test_second_moment` `ROWS_OFFSET`; the sign estimator follows claims.SIGN_UPDATE_COHERENCE's exact finite-P law;
+  the factored estimator's limit is unverified (no remainder bound).
+- `test_precision_accumulation` `OFFSETS`, `BAND_EDGE`.
+- `test_dropout` `MLP_OFFSETS`, `MLP_EDGE`, `STACK_HALF`, `STACK_ONE` (open).
+- `test_gain_lr` `LOGIT_NORM`, `TRAINED_OFFSETS`, `TRAINED_EDGE`.
+- `test_rule_findings`: score-parameter steps on spread attention under Adam (open).
+- `test_lipschitz` `GROWING_EDGE`, `NORM_OFFSETS`, `NORM_EDGE`; certified constants' convergence to their exponents
+  is unverified: no bound on their subleading terms is derived.
+
+Precision: the standard rounding-error model on the same terms' exact partial sums predicts each fp16 and fp32 error
+slope (paired per seed set), except stochastic rounding of positive sums (+0.017, the u K stagnation regime) and the
+route normaliser (+0.03 to +0.04, open); round to nearest's error of squares exceeds u√K at K = 2048.
+
+Not finite-size, and not gated at the allowance:
+- Gradient peak (`test_gradient_peak`): without the peak rule W_r's first-step slope is 0.47 ± 0.011; the engine's
+  exponent for that lr is a worst-case bound, 1.0, not attained by W_r (strict expected miss); embed attains it.
+- Dropout on attention probabilities along seq 16..128 (shipped path, init): -0.124 ± 0.008 against 0. A differing
+  assumption: nearby positions' values are correlated (`Assumptions.value_independence` beta < 1); beta is not
+  measured, so the slope is not derived (open; strict expected miss).
+- The gain step's second-order remainders (`test_gain_lr`): their exponents are not derived (open); the test checks
+  only that they fall below the first-order term, with no power check.
+
+## 2026-11-06 — A wrong rule of a primitive's own fails its case except in seven directions, one of which is an engine error
+
+`test_primitive_case_fires_on_a_mutated_own_rule` shifts each rule (forward, delta, backward, parameter gradient) of
+each case's primitive by n^±1/2 along the case's axes and requires a refusal, a failing gate in some run, or an explained
+silence (equivalent mutant, only identically zero outputs changed, or a derived bound open on the side moved to, in the
+baseline too). Seven directions stay silent unexplained (strict expected misses, `UNSEEN_MUTATIONS`):
+- sinkhorn delta up: the raised rule re-derives a self-consistent init (forward W_logits engine = measured), so the case
+  cannot tell the shipped rule from √n larger. `claims.SINKHORN_STEP_DERIVATIVE`, the rule's source, is an upper bound
+  (`Sinkhorn.first_step_excluded`), but no derived bound (`bounds`) covers that check.
+- depth_stack backward, both signs: the case's declared deviation on the embedding's gradient (open above, measured
+  about 0.5 above the engine) is the size of the +1/2 shift, and also hides the -1/2 one. It is an engine error, not a
+  profile. At init, with uniform read weights (zero queries), same-scale sources (no branch multiplier) and a norm
+  after each read, entry s at depth L gets G_s^2 = G_out^2 / (rho^2 (L+1)) + sum over reads r at l > s of
+  G_r^2 / (rho^2 |sources_r|) (rho the sources' RMS: the norm multiplies by |sources|^1/2 / rho, the block's sublayers
+  restore rho), so G_s ~ G_typ (L/s)^1/2. This assumes K = sum c_r^2 / sum f_r^2 = 1, the sublayers' backward over
+  forward mean-square gain; GELU gives K <= 1.07, an extra L^((K-1)/2) <= L^0.036 on the first entry. Measured (Muon,
+  8 seeds, 2-128 blocks): embed gradient 0.22-0.26, slope +0.036 (consistent), local slopes -0.11 to +0.24 with no
+  drift; its parameter gradient +0.02. Fix: depth_stack's backward for an entry at position s is the stack's gradient
+  times (L/s)^1/2: G L^1/2 for the first entry, G for s ~ L. Not a one-line change: the stack's backward has no
+  per-position profile. The training (coherent) reading is not derived. The executor records the stack as its first
+  entry, so the stack's deviation stays after the fix. Strict xfail:
+  `test_the_first_entrys_gradient_is_set_by_the_early_reads`.
+- feature_reduce backward down (W_in's gradient) and sink_softmax parameter gradient down: the shifted exponent stays
+  within the allowance plus the margin, so those cases are underpowered at n^1/2 (about 400 and 55 seeds needed).
+- score_bias delta down and depth_read delta down: the derivation changes (depth_read: its own-change exponents) but no
+  checked exponent does.
+
+## 2026-11-06 — Attention-mask nulls: 213 of 240 powered, 17 unresolved and stated by their rules, none contradicted
+
+Refines 2026-11-03. Nulls of `test_attention_mask_signals` inside the budget were skipped as powerless; each now also
+reads `_nearer`, the execution's signed distance from the midpoint of the shipped and mutant predictions, counted only
+where half the mutant's displacement exceeds the shipped prediction's measured residual. The coherence family gains an
+identity-covariance mutant and, on the zero-slot cases, the slot mutant (the zero key read as a Gaussian key).
+- Unresolved, each stated unconfirmed by its rule where it fires (`softmax.ScoreRows.unconfirmed`):
+  - the zero slot's key-slot mean square at T = 4 and its effects on W_k's RMS and W_k / W_v step coherence;
+  - the mask's effect on W_v's step coherence and on W_q's RMS over 8 windowed keys;
+  - the query gradient's cross-row correlation on unmasked keys at i.i.d. targets (resolved at the skewed law).
+- Equal (no null; asserted, with the rule's statement): W_q's step coherence on fully visible rows is the identity's
+  and the Gaussian-key reading's value exactly (at an identity Jacobian Gram matrix the formula reads only the kernel's
+  diagonal).
+- None contradicted.
+The budgets stay unverified (`UNVERIFIED_SIGNAL_BUDGET`, `UNVERIFIED_RMS_BUDGET`; todo "Bound SCORE_ROWS's error"): the
+law's error is a term beyond the row law, not identified, and the measured deficit grows with T.
+
+## 2026-11-06 — The release "write" role was gauge-dependent: under unit scaling the lr-sign rule called residual writes "hidden"
+
+`experiments.release.arms.engine_roles` read "write" from a negative depth exponent of the derived lr. The unit gauge
+moves the depth factor into the multiplier, so there the residual writes (Llama `wo`, `w2`; DeepSeek `wo_b`, MoE
+`w_down`, `shared_down`) had no lr depth exponent and were labelled "hidden". The role is now structural: the output
+is carried into the residual stream (`roles.stream_contacts == {out}`). Checked on the tiny llama and deepseek configs:
+the μP gauge's roles are identical to the old rule's, the unit gauge's differ exactly in those parameters. No recorded
+result is affected: no golden, test fixture or committed result holds unit-gauge role scans (the xroles stage had not
+run).
+
+## 2026-11-06 — The positions-incoherent SGD step's P^-1/2 is not derived
+
+An SGD step of the use mean over P positions on incoherent gradients (noise targets) moves h1 like P^-1/2 (the
+step's noise; test_rule_findings `test_sgd_lr_holds_for_the_use_mean_step`). The engine's init-scale reading
+(`ParamResult.grad_init`) gives this on attention, where the positions are a tensor dim (seq^-1/2), but keeps P^0 on the
+`Graph.positions` axis, so there it is pinned, not derived. Open.
 ## 2026-11-07 — Coupled widths: the shared data stream gives most of the seed-noise cut; nesting gives no gate-level gain
 
 Task 94, CPU, Llama, 32 seeds (`experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py`,
@@ -298,6 +393,7 @@ on running out, only appended an issue: the derivation stayed "settled". A raise
 cycle through it rose by one probe step per iteration, so the cap read as a coefficient: 198 on the mHC conformance
 graph's W_res deviation crossover, and DeepSeek's "~200 probe-steps per sweep". Non-convergence now unsettles the
 derivation. No golden derivation hit the cap.
+
 ## 2026-11-06 — Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed
 
 Instrumented `validate.fit` / `full_mean_gate` over every test calling conformance, module_conformance, compare or

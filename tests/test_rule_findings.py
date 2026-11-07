@@ -10,12 +10,13 @@ from fractions import Fraction
 import numpy as np
 import pytest
 import torch
+from scipy import stats
 
 from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for,
                            parameterize, rules as R, torch_ops, validate)
 from tensor_engine.assumptions import INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions, GradientScale
 from tensor_engine.calculus import Elementwise
-from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA
+from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA, SDE_MOMENT_CANDIDATE
 from tensor_engine.claims.core import gradient_of
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
@@ -27,18 +28,15 @@ from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.softmax import Softmax, causal_softmax, softmax
 from tensor_engine.sde import schedule
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tensor_engine.validate import conformance, fired, off
+from tensor_engine.validate import SMALL_SIZES, conformance, fired, off
 from tests import references as ref
 from tests.cached import copied
+from tests.slope_null import LEVEL, SETS, Mean, alone, fresh, log_slope, misses, predicted
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 DT = torch.float64
-
-
-def _slope(xs, ys) -> float:
-    return float(np.polyfit(np.log(xs), np.log(ys), 1)[0])
 
 
 def _gen(seed: int) -> torch.Generator:
@@ -60,6 +58,17 @@ def _derived(make, optimizer, args: tuple = (), training: TrainingScale | None =
 
 
 # ----- 1. softmax derivative (and under sharp attention) --------------------------------------------------------------
+
+def _attention_op(kind: str):
+    (op,) = [op for op in attention_block().ops if op.kind == kind]
+    return op
+
+
+def _softmax_gain() -> float:
+    """The softmax rule's backward gain along its keys (`attention_block`'s scores; rule: v - keys)."""
+    (gain,) = R.backward(_attention_op("softmax"), [Mono()], Mono(), None, None, Assumptions())
+    return float(gain.get("seq"))
+
 
 def _softmax_vjp(s: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     """Backward map of causal_softmax for one batch of rows (torch autograd), (T, T) -> (T, T)."""
@@ -90,56 +99,87 @@ def test_softmax_derivative_bounded_by_largest_weight_for_any_scores():
 
 
 def test_softmax_derivative_scale_is_inverse_keys_for_bounded_scores():
-    """Scores bounded in [-M, M] (any v): RMS(J v) / RMS(v) ~ K^-1 (rule: v - keys), within e^{2M}."""
+    """Scores bounded in [-M, M] (any v): RMS(J v) / RMS(v) at the softmax rule's gain (v - keys), within e^{2M}."""
     Ks, M = [64, 256, 1024, 4096], 1.0
+    measured = {}
     for v_kind in ("random", "top"):
-        ys = []
-        for K in Ks:
-            g = _gen(K)
-            s = (torch.rand(K, generator=g, dtype=DT) * 2 - 1) * M
-            p = torch.softmax(s, 0)
-            v = torch.randn(K, generator=g, dtype=DT) if v_kind == "random" else (p == p.max()).to(DT)
-            jv = p * (v - (p * v).sum())
-            ys.append(float(jv.pow(2).mean().sqrt() / v.pow(2).mean().sqrt()))
-        assert abs(_slope(Ks, ys) + 1) < 0.05, (v_kind, _slope(Ks, ys))
-        assert all(math.exp(-4 * M) / 2 <= y * K <= math.exp(2 * M) for y, K in zip(ys, Ks)), ys
+        slopes = []
+        for k in range(SETS):
+            ys = []
+            for K in Ks:
+                g = _gen(K + 7919 * k)
+                s = (torch.rand(K, generator=g, dtype=DT) * 2 - 1) * M
+                p = torch.softmax(s, 0)
+                v = torch.randn(K, generator=g, dtype=DT) if v_kind == "random" else (p == p.max()).to(DT)
+                jv = p * (v - (p * v).sum())
+                ys.append(float(jv.pow(2).mean().sqrt() / v.pow(2).mean().sqrt()))
+            assert all(math.exp(-4 * M) / 2 <= y * K <= math.exp(2 * M) for y, K in zip(ys, Ks)), ys
+            slopes.append(log_slope(Ks, ys))
+        measured[v_kind] = Mean.of(slopes)
+    assert not misses(measured, dict.fromkeys(measured, _softmax_gain()))
 
 
 def test_sharp_attention_breaks_inverse_keys():
-    """A score range growing like log K (one key boosted by log K: p_top = Theta(1)) is what makes the derivative
-    O(v) for v on the top key: slope ~ 0 instead of -1. Exponents of the scores cannot see this (log K = K^0)."""
-    Ks = [64, 256, 1024, 4096]
-    ys = []
-    for K in Ks:
+    """A score range growing like log K (one key boosted by log K: p_top = K / (2K - 1) = Theta(1)) is what makes the
+    derivative O(v) for v on the top key: exactly p_top sqrt((1 - p_top)^2 + (K - 1) / (2K - 1)^2), which tends to 1/4
+    (K^0), where the rule reads K^-1. Exponents of the scores cannot see this (log K = K^0)."""
+    for K in [64, 256, 1024, 4096]:
         s = torch.zeros(K, dtype=DT)
         s[0] = math.log(K)
         p = torch.softmax(s, 0)
         v = torch.zeros(K, dtype=DT)
         v[0] = 1.0
         jv = p * (v - (p * v).sum())
-        ys.append(float(jv.pow(2).mean().sqrt() / v.pow(2).mean().sqrt()))
-    assert abs(_slope(Ks, ys)) < 0.05
+        top = K / (2 * K - 1)
+        exact = top * math.sqrt((1 - top) ** 2 + (K - 1) / (2 * K - 1) ** 2)
+        assert float(jv.pow(2).mean().sqrt() / v.pow(2).mean().sqrt()) == pytest.approx(exact, rel=1e-12), K
+    assert _softmax_gain() != 0             # the rule's K^-1, not the limit's K^0
 
 
 def test_softmax_derivative_gain_is_set_by_effective_keys():
     """sum_k (J v)_k^2 = sum_k p_k^2 (v_k - <p, v>)^2, so for v with i.i.d. entries of variance 1 independent of p,
-    E sum (J v)^2 = S2 - 2 S3 + S2^2 (S_n = sum p^n): the per-entry gain RMS(J v) / RMS(v) is ~ (S2 / K)^(1/2), i.e.
-    K^-1 when spread (S2 ~ 1/K, the rule) and K^-1/2 at a Theta(1) top weight (S2 = Theta(1))."""
+    E sum (J v)^2 = S2 - 2 S3 + S2^2 (S_n = sum p^n): the per-entry gain RMS(J v) / RMS(v) is ~ (S2 / K)^(1/2). The
+    measured slope follows it: spread (S2 ~ 1/K), the formula's limit being the rule's gain; a Theta(1) top weight
+    (S2 = Theta(1)) rejecting the rule."""
     Ks, samples = [64, 256, 1024], 4000
-    for gap, slope in ((0.0, -1.0), (1.0, -0.5)):       # top key's score lead: gap * ln K (p_top -> 1/2 at gap 1)
-        ys = []
-        for K in Ks:
-            s = torch.zeros(samples, 1, K, dtype=DT)
-            s[..., 0] = gap * math.log(K)
-            s.requires_grad_(True)
-            p = softmax(s, "none")                                     # the executed softmax, every key visible
-            v = torch.randn(samples, 1, K, generator=_gen(K), dtype=DT)
-            (jv,) = torch.autograd.grad(p, s, v)
-            s2, s3 = p.detach()[0, 0].pow(2).sum(), p.detach()[0, 0].pow(3).sum()
-            measured = float(jv.pow(2).sum(2).mean())
-            assert abs(measured / float(s2 - 2 * s3 + s2 ** 2) - 1) < 0.1, (gap, K)
-            ys.append(math.sqrt(measured / K))
-        assert abs(_slope(Ks, ys) - slope) < 0.05, (gap, _slope(Ks, ys))
+    rule = _softmax_gain()
+    for gap in (0.0, 1.0):       # top key's score lead: gap * ln K (p_top -> 1/2 at gap 1)
+        slopes, formula = [], []
+        for k in range(SETS):
+            ys = []
+            for K in Ks:
+                s = torch.zeros(samples, 1, K, dtype=DT)
+                s[..., 0] = gap * math.log(K)
+                s.requires_grad_(True)
+                p = softmax(s, "none")                                     # the executed softmax, every key visible
+                v = torch.randn(samples, 1, K, generator=_gen(K + 7919 * k), dtype=DT)
+                (jv,) = torch.autograd.grad(p, s, v)
+                s2, s3 = p.detach()[0, 0].pow(2).sum(), p.detach()[0, 0].pow(3).sum()
+                measured = float(jv.pow(2).sum(2).mean())
+                assert abs(measured / float(s2 - 2 * s3 + s2 ** 2) - 1) < 0.1, (gap, K)
+                ys.append(math.sqrt(measured / K))
+                formula.append(math.sqrt(float(s2 - 2 * s3 + s2 ** 2) / K))
+            slopes.append(log_slope(Ks, ys))
+        expected = log_slope(Ks, formula[:len(Ks)])                       # p, so the formula, is the same in every set
+        mean = Mean.of(slopes)
+        assert mean.conforms(expected), (gap, mean, expected)
+        if gap == 0:            # spread: the formula's limit (its 1 / K terms gone) is the rule's gain
+            large = (10 ** 6, 10 ** 7, 10 ** 8)
+            limit = log_slope(large, [math.sqrt((1 / K - 1 / K ** 2) / K) for K in large])
+            assert limit == pytest.approx(rule, abs=1 / large[0]), (limit, rule)
+        else:
+            assert mean.rejects(rule, at=expected), (gap, mean)
+
+
+def _incoherent_step(d, name: str, optimizer, axis: str) -> dict:
+    """`slope_null.predicted` along ``axis`` for one step of ``name`` alone on a gradient whose sums of independent
+    terms cancel (random targets): the engine's init-scale reading of it (`ParamResult.grad_init`, None where the step
+    does not grow with the gradient), the step growing with it as g^e (`Optimizer.noise_powers`)."""
+    r = d.params[name]
+    e = optimizer.noise_powers(r.param, r.geometry)[0]
+    gradient = r.grad if r.grad_init is None else r.grad_init
+    mu = d.scales[name].mu + (gradient - r.grad) * e
+    return predicted(d, {**alone(d, name), name: replace(d.scales[name], mu=mu, grown=mu)}, axis)
 
 
 def _sharpen(monkeypatch, gap: float) -> None:
@@ -187,10 +227,11 @@ def _score_steps(T: int, seed: int, optimizer) -> np.ndarray:
     return np.array(out)
 
 
-def _regime(optimizer, gap: float, monkeypatch, seeds: int) -> np.ndarray:
-    """`_score_steps` per T in `_TS` and seed (paired across gaps): (T, seed, parameter, (dp, dout, sum p^2))."""
+def _regime(optimizer, gap: float, monkeypatch, seeds: int, first: int = 0) -> np.ndarray:
+    """`_score_steps` per T in `_TS` and seed (seeds first .. first + seeds - 1, paired across gaps): (T, seed,
+    parameter, (dp, dout, sum p^2))."""
     _sharpen(monkeypatch, gap)
-    r = np.array([[_score_steps(T, 1000 * seed + T, optimizer) for seed in range(seeds)] for T in _TS])
+    r = np.array([[_score_steps(T, 1000 * seed + T, optimizer) for seed in range(first, first + seeds)] for T in _TS])
     monkeypatch.undo()
     return r
 
@@ -198,17 +239,22 @@ def _regime(optimizer, gap: float, monkeypatch, seeds: int) -> np.ndarray:
 _TS = [32, 64, 128, 256, 512, 1024]
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-def test_sharp_attention_keeps_the_score_lrs(optimizer, monkeypatch):
+# recorded offsets (regression tripwires, not tests of the exponent): spread slopes off the engine's beyond their band
+# at T = 32..1024, measured on held-out seeds 12 .. 23 (`_regime(ADAM, 0.0, monkeypatch, 12, 12)`;
+# `slope_null.FINDING`)
+SCORE_OFFSETS = {"W_q": Mean(-0.109, 0.024, 11), "W_k": Mean(-0.095, 0.022, 11)}
+
+
+@pytest.mark.parametrize("optimizer, offsets", [(ADAM, SCORE_OFFSETS), (SGD, {})], ids=["adam", "sgd"])
+def test_sharp_attention_keeps_the_score_lrs(optimizer, offsets, monkeypatch):
     """Score offsets of 0, 1, 3 ln T on key 0 (spread; sharp; saturated). Delta out_i = Cov_p(Delta s_i, v)
     <= (Var_p Delta s_i Var_p v)^1/2, and a row's gradient mass sum_k |dL/ds_ik| = E_p|g_i . (v_k - out_i)| does not
     grow with sharpness, so neither W_q's nor W_k's step (key 0's self term q_i q_i^T included) exceeds the aligned
     reading the lr is derived from: sharp/spread output slope 0. The alternative (Delta s independent of v) is the
-    softmax gain sqrt(S2 ratio), slope ~1/2 from the measured S2; the decision is at the midpoint, with the per-seed
-    slopes' 2 SE.
-    The probabilities' change grows (the per-entry rule under-estimates); saturated falls (lazy). The spread slope (Adam
-    0, SGD -1/2: the use-mean step's incoherent cross-position term, item 5) is pinned only. W_v reads no softmax
-    derivative: not a case."""
+    softmax gain sqrt(S2 ratio), slope ~1/2 from the measured S2: the measured ratio lies below it and rejects it.
+    The probabilities' change grows (the per-entry rule under-estimates); saturated falls (lazy). The spread slope is
+    the engine's for a step on gradients incoherent over the positions (random targets, `_incoherent_step`: the
+    use-mean step's cross-position term, item 5). W_v reads no softmax derivative: not a case."""
     _, d, rules = _derived(attention_block, optimizer)
     assert "spread attention" in {s.name for s in d.stated}
     spread, sharp = (_regime(optimizer, gap, monkeypatch, 12) for gap in (0.0, 1.0))
@@ -218,13 +264,16 @@ def test_sharp_attention_keeps_the_score_lrs(optimizer, monkeypatch):
         spread_i, sharp_i, saturated_i = spread[:, :, i], sharp[:, :, i], saturated[:, i]
         assert spread_i[-1, :, 2].mean() < 0.01 and sharp_i[:, :, 2].min() > 0.1 and saturated_i[:, 2].min() > 0.99
         mean_spread, mean_sharp = spread_i.mean(1), sharp_i.mean(1)
-        assert _slope(_TS, mean_sharp[:, 0] / mean_spread[:, 0]) > 0.3, name
-        alternative = _slope(_TS, np.sqrt(mean_sharp[:, 2] / mean_spread[:, 2]))
-        slopes = np.array([_slope(_TS, sharp_i[:, s, 1] / spread_i[:, s, 1]) for s in range(spread_i.shape[1])])
-        upper = slopes.mean() + 2 * slopes.std(ddof=1) / math.sqrt(len(slopes))
-        assert upper < alternative / 2, (name, slopes, alternative)
-        assert _slope(_TS, saturated_i[:, 1] / mean_spread[:, 1]) < -1.25, name
-        assert abs(_slope(_TS, mean_spread[:, 1]) - (0.0 if optimizer is ADAM else -0.5)) < 0.2, name
+        assert log_slope(_TS, mean_sharp[:, 0] / mean_spread[:, 0]) > 0.3, name
+        alternative = log_slope(_TS, np.sqrt(mean_sharp[:, 2] / mean_spread[:, 2]))
+        ratio = Mean.of([log_slope(_TS, sharp_i[:, s, 1] / spread_i[:, s, 1]) for s in range(spread_i.shape[1])])
+        engine = _incoherent_step(d, name, optimizer, "seq")["delta", "attn"]
+        same = 0.0          # the derivation reads no sharpness: sharp and spread share its exponent
+        assert ratio.value < alternative, (name, ratio, alternative)
+        assert ratio.rejects(alternative, at=same), (name, ratio, alternative)
+        assert log_slope(_TS, saturated_i[:, 1] / mean_spread[:, 1]) < -1.25, name
+        spread_slope = Mean.of([log_slope(_TS, spread_i[:, s, 1]) for s in range(spread_i.shape[1])])
+        assert not misses({name: spread_slope}, {name: engine}, {name: offsets[name]} if name in offsets else {})
 
 
 # ----- 2. contract backward at init -----------------------------------------------------------------------------------
@@ -266,12 +315,22 @@ def _da_ratio(T: int, beta: float, seed: int, D: int = 32) -> float:
     return _rms(da[mid]) / _rms((grad @ v.T)[mask]) / _rms(b)
 
 
+def _da_gain(beta: Fraction) -> float:
+    """da / (dP b) along the keys from the softmax and contract rules at init with the values' coherence ``beta``
+    (`Assumptions.value_independence`)."""
+    a = Assumptions(gradient_scale=GradientScale.INIT, value_independence=beta)
+    (ds,) = R.backward(_attention_op("softmax"), [Mono()], Mono(), None, None, a)
+    da, _ = R.backward(_attention_op("contract"), [Mono(), Mono()], ds, None, Mono(), a)
+    return float(da.get("seq"))
+
+
 def test_repeated_content_matches_beta_model():
-    """Repeated tokens (K_eff = T^beta) with keys and values from separate tables: da ~ T^-beta/2 relative
-    (rule's init reading, beta = 1/2: slope -1/4; independent positions would give -1/2)."""
-    Ts = [64, 256, 1024]
-    slopes = [_slope(Ts, [_da_ratio(T, 0.5, seed) for T in Ts]) for seed in range(2)]
-    assert abs(np.mean(slopes) + 0.25) < 0.08, slopes
+    """Repeated tokens (K_eff = T^beta, beta = 1/2) with keys and values from separate tables: da relative to dP b at
+    the rules' init reading with that beta, rejecting independent positions (beta = 1)."""
+    Ts, beta = [64, 256, 1024], Fraction(1, 2)
+    mean = Mean.of([log_slope(Ts, [_da_ratio(T, float(beta), seed) for T in Ts]) for seed in range(SETS)])
+    assert not misses({"da": mean}, {"da": _da_gain(beta)})
+    assert mean.rejects(_da_gain(Fraction(1)), at=_da_gain(beta)), mean
 
 
 def _attention_query_grad(T: int, D: int, n: int, shared: bool, seed: int, batch: int = 4):
@@ -393,16 +452,26 @@ def test_norm_backward_exact_formula_is_autograd():
     assert abs(ratio - _exact_over_bound(u, x.detach())) < 1e-12
 
 
+def _independent_share() -> float:
+    """cos^2(u, x) of independent u, x along their size n: the square of a mean of n independent centred terms
+    (claims.SDE_MOMENT_CANDIDATE)."""
+    (cos,) = SDE_MOMENT_CANDIDATE.exponent(source=Mono(), axis=Mono.of(width=1))
+    return 2 * float(cos.get("width"))
+
+
 def test_random_gradient_radial_fraction_is_inverse_width():
-    """A gradient independent of x's direction (init): 1 - exact/bound = cos^2(u, x) ~ 1/n, so the bound the rule
-    reads is exact in exponent."""
+    """A gradient independent of x's direction (init): 1 - exact/bound = cos^2(u, x) at the independent share, so the
+    bound the rule reads is exact in exponent."""
     ns = [32, 128, 512, 2048]
-    fr = []
-    for n in ns:
-        g = _gen(n)
-        x, u = torch.randn(256, n, generator=g, dtype=DT), torch.randn(256, n, generator=g, dtype=DT)
-        fr.append(1 - _exact_over_bound(u, x))
-    assert abs(_slope(ns, fr) + 1) < 0.1, fr
+    slopes = []
+    for k in range(SETS):
+        fr = []
+        for n in ns:
+            g = _gen(n + 7919 * k)
+            x, u = torch.randn(256, n, generator=g, dtype=DT), torch.randn(256, n, generator=g, dtype=DT)
+            fr.append(1 - _exact_over_bound(u, x))
+        slopes.append(log_slope(ns, fr))
+    assert not misses({"cos2": Mean.of(slopes)}, {"cos2": _independent_share()})
 
 
 def test_radial_part_lowers_by_a_constant_only():
@@ -465,29 +534,30 @@ def _trained_transformer_shares(stream: str, widths=(64, 128, 256), steps: int =
     return result
 
 
-_NORM_SLOPE_SD = 0.033   # per-seed sd of a non-final norm's slope, pooled over both streams' norms (seeds 0-5)
-
-
+@pytest.mark.slow
 def test_trained_tangential_share_excludes_the_inverse_width_rate():
     """Pre-norm and normalised-stream (nGPT stream, not the Sphere optimizer) zoo transformers after engine-Adam
-    training, widths 64-256, 3 seeds. Every norm's tangential share 1 - cos^2 (= exact / bound) has a seed-mean width
-    slope above -1/2, half the alternative's -1 (`test_radial_loss_head_makes_the_engine_over_estimate`): the rate at
-    which the bound over-estimates in exponent is excluded. The final norm before the readout may carry a small
-    exponent: its slope is below 0 plus 3 SE of its seeds. Every other norm is flat with a small radial share: seed-mean
-    cos^2 <= 0.3 at each width, |slope| below 3 SE of a 3-seed mean at the pooled per-seed spread."""
+    training, widths 64-256, one seed per seed set. Every norm's tangential share 1 - cos^2 (= exact / bound) excludes,
+    from above, the rate at which the bound over-estimates in exponent (the independent share's, the radial loss
+    head's: `test_radial_loss_head_makes_the_engine_over_estimate`) and every faster collapse: its band rejects that
+    rate with power and lies above it. The final norm before the readout may carry a small exponent (open,
+    claims.RMS_NORM_BACKWARD): its slope is at most 0 within its one-sided band.
+    Every other norm is flat (the rule's reading, exact in exponent: slope 0 within its band) with a small radial share:
+    seed-mean cos^2 <= 0.3 at each width."""
     for stream in ("prenorm", "normalized"):
-        runs = [_trained_transformer_shares(stream, seed=seed) for seed in range(3)]
+        runs = [_trained_transformer_shares(stream, seed=seed) for seed in range(SETS)]
         ws = sorted(runs[0])
         *inner, final = runs[0][ws[0]]
         for name in (*inner, final):
             cos2 = np.array([[run[n][name] for n in ws] for run in runs])
-            slopes = np.array([_slope(ws, 1 - c) for c in cos2])
-            assert slopes.mean() > -0.5, (stream, name, slopes)
-            if name == final:
-                assert slopes.mean() < 3 * slopes.std(ddof=1) / math.sqrt(len(runs)), (stream, name, slopes)
+            slopes = Mean.of([log_slope(ws, 1 - c) for c in cos2])
+            collapse = _independent_share()
+            assert slopes.rejects(collapse, at=0) and slopes.value > collapse, (stream, name, slopes)
+            if name == final:          # one-sided band: no finite-size allowance
+                assert slopes.value <= stats.t.ppf(LEVEL, slopes.df) * slopes.se, (stream, slopes)
             else:
                 assert cos2.mean(0).max() <= 0.3, (stream, name, cos2)
-                assert abs(slopes.mean()) < 3 * _NORM_SLOPE_SD / math.sqrt(len(runs)), (stream, name, slopes)
+                assert slopes.conforms(0), (stream, name, slopes)
 
 
 def _radial_head_graph(radial: bool) -> Graph:
@@ -520,7 +590,7 @@ def _radial_head_slopes(radial: bool, seed: int, widths=(64, 128, 256, 512, 1024
         grads.append(float(h.grad.pow(2).mean().sqrt()))
         h, u = h.detach(), y.grad * model.used_parameter(norm, 0).detach()
         tangential.append(float(1 - ((u * h).sum(-1) ** 2 / (u.pow(2).sum(-1) * h.pow(2).sum(-1))).mean()))
-    return _slope(widths, grads), float(d.grad[norm.inputs[0].name].get("width")), _slope(widths, tangential)
+    return log_slope(widths, grads), float(d.grad[norm.inputs[0].name].get("width")), log_slope(widths, tangential)
 
 
 def test_radial_loss_head_makes_the_engine_over_estimate():
@@ -592,7 +662,7 @@ def _logit_gain_step(derived, ratio: float, seed: int) -> dict[str, float]:
 
 def _mean_slope(runs, key) -> float:
     """Slope over LOGIT_RATIOS of ``key``, per seed (runs[seed][ratio]), averaged over the seeds."""
-    return float(np.mean([_slope(LOGIT_RATIOS, [r[key] for r in seed]) for seed in runs]))
+    return float(np.mean([log_slope(LOGIT_RATIOS, [r[key] for r in seed]) for seed in runs]))
 
 
 def test_logit_gain_second_order_term_binds_the_logit_scale_lr(monkeypatch):
@@ -837,8 +907,11 @@ def test_sgd_attention_use_mean_step_is_the_incoherent_cross_term():
     targets: the scores' gradient is incoherent over positions), i.e. the step's noise. A position-summed step would
     give +1/2."""
     Ts = [64, 256, 1024]
-    mean = [np.mean([_score_steps(T, T + s, SGD)[0, 1] for s in range(3)]) for T in Ts]
-    assert abs(_slope(Ts, mean) + 0.5) < 0.1, _slope(Ts, mean)
+    _, d, _ = _derived(attention_block, SGD)
+    incoherent, coherent = _incoherent_step(d, "W_q", SGD, "seq"), predicted(d, alone(d, "W_q"), "seq")
+    mean = Mean.of([log_slope(Ts, [_score_steps(T, T + s, SGD)[0, 1] for T in Ts]) for s in range(SETS)])
+    assert not misses({"attn": mean}, {"attn": incoherent["delta", "attn"]})
+    assert mean.rejects(coherent["delta", "attn"], at=incoherent["delta", "attn"]), mean
 
 
 def _sgd_positions_step(T: int, seed: int, targets: str) -> float:
@@ -864,17 +937,30 @@ def _sgd_positions_step(T: int, seed: int, targets: str) -> float:
     return _rms(after["h1"][0] - before["h1"][0])
 
 
-@pytest.mark.parametrize("targets,use_mean", [("teacher", 0.0), ("noise", -0.5)])
-def test_sgd_lr_holds_for_the_use_mean_step(targets, use_mean):
+def test_sgd_lr_holds_for_the_use_mean_step():
     """SGD's lr has no positions factor; its step on x_q is lr / P sum_p g_p x_p^T x_q (the use mean): the self term
     fan_in / P, the incoherent cross term sqrt(fan_in / P) and the coherent E[g x^T] x_q (P^0, the aligned reading).
-    Over P = 64..1024 > fan_in = 16 (3 seeds): coherent gradients give P^0 (the engine's lr holds), incoherent P^-1/2
-    (the step noise; the lr is conservative); each is read by the nearer prediction (threshold 1/4). A position-summed
-    step is P times this (slopes + 1, +1/2 for the incoherent case as in attention), which no SGD rule carries."""
-    assert all(r.lr.get("positions") == 0 for r in _derived(_positions_graph, SGD)[2].values())
+    Over P = 64..1024 > fan_in = 16: coherent gradients (a teacher) at the engine's exponent (the lr holds), rejecting
+    the incoherent reading the engine derives where the positions are a tensor dim (attention's W_q,
+    `_incoherent_step`); incoherent ones (noise) below the engine's (the lr is conservative). Their P^-1/2 is not
+    derived on the positions axis: the engine's init reading keeps P^0 there (open, findings 2026-11-06 'The
+    positions-incoherent SGD step...'), so it is pinned. A position-summed step is P times this (slopes + 1), which no
+    SGD rule carries."""
+    _, d, rules = _derived(_positions_graph, SGD)
+    assert all(r.lr.get("positions") == 0 for r in rules.values())
+    engine = predicted(d, alone(d, "W_h1"), "positions")["delta", "h1"]
+    _, attention, _ = _derived(attention_block, SGD)
+    incoherent = _incoherent_step(attention, "W_q", SGD, "seq")["delta", "attn"]
     Ts = [64, 256, 1024]
-    mean = [np.mean([_sgd_positions_step(T, T + s, targets) for s in range(3)]) for T in Ts]
-    assert abs(_slope(Ts, mean) - use_mean) < 0.25, _slope(Ts, mean)
+
+    def measured(targets):
+        return lambda s: log_slope(Ts, [_sgd_positions_step(T, T + s, targets) for T in Ts])
+    noise = Mean.of([measured("noise")(s) for s in range(SETS)])
+    teacher = fresh(measured("teacher"), incoherent, engine)
+    assert teacher.conforms(engine), teacher
+    assert teacher.rejects(incoherent, at=engine), teacher
+    assert noise.value < engine and not noise.within(engine), noise
+    assert abs(noise.value + 0.5) < SMALL_SIZES, noise             # pin: the step noise's P^-1/2, not derived
 
 
 # ----- 6. batch/token eps vs Complete(d)P -----------------------------------------------------------------------------
@@ -1048,7 +1134,7 @@ def test_concat_training_slice_needs_an_input_proportional_update(frozen, optimi
     assert gap == (0.5 if frozen == "W_h" else 0.0)
     energies = [sum(_trained_slices(graph, optimizer, d, r, seed) for seed in range(3)) for r in CONCAT_RATIOS]
     ratios = [math.sqrt(c / h) for h, c in energies]           # rms of c's slice over h's, pooled over seeds
-    measured = _slope(CONCAT_RATIOS, ratios)
+    measured = log_slope(CONCAT_RATIOS, ratios)
     assert abs(measured - (gap if proportional else 0.0)) < 0.1, measured
     if frozen == "W_h" and not proportional:
         assert measured < gap - 0.3                          # the engine over-estimates the diluted part's slice

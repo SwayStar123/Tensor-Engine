@@ -6,6 +6,8 @@ import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, roles
 from tensor_engine.solve import DerivationError
+from tests import slope_null
+from tests.slope_null import SEEDS_PER_SET, SETS, Mean
 
 DEPTHS = (2, 4, 8, 16, 32)
 BASE = {"vocab": 32, "d": 32, "n": 3, "d_ff": 64}
@@ -46,7 +48,7 @@ def test_tied_input_written_stack_derives_at_inverse_depth_untied_at_either():
         assert d.assumptions.depth_tied == ()
 
 
-def _write_sum(alpha, tied, seeds=3):
+def _write_sum(alpha, tied, first_seed, seeds=SEEDS_PER_SET):
     import torch
 
     from tensor_engine.torch_model import GraphModel, Shape
@@ -58,7 +60,7 @@ def _write_sum(alpha, tied, seeds=3):
     out = []
     for depth in DEPTHS:
         acc = []
-        for seed in range(seeds):
+        for seed in range(first_seed, first_seed + seeds):
             torch.manual_seed(seed)
             shape = Shape(BASE, _ratios("depth", depth / DEPTHS[0]), {"stream": DEPTHS[0]})
             model = GraphModel(graph, d, rules, shape)
@@ -70,12 +72,22 @@ def _write_sum(alpha, tied, seeds=3):
     return out
 
 
+# the tied sum's last slope (L = 16 .. 32) below its exponent beyond the band, measured on held-out seed sets SETS ..
+# 2 SETS - 1 (`_write_sum(alpha, True, SEEDS_PER_SET * k)`; `slope_null.FINDING`)
+TIED_OFFSET = Mean(-0.00034, 0.000033, 7)
+
+
 @pytest.mark.slow
-def test_measured_sum_of_input_written_hyper_blocks_is_coherent_when_tied():
-    """Executor at init (depths 2 .. 32, 3 seeds; both graphs run the untied graph's parameterization): log-log slope of
-    RMS(final stream - start) / RMS(start). Theory: tied L * scale, untied sqrt(L) * scale; tolerances fixed before the
-    run. Measured (untied / tied): L^-1 -0.50 / -0.00, L^-1/2 +0.00 / +0.50."""
-    x = np.log(DEPTHS)
-    slope = {(a, t): np.polyfit(x, np.log(_write_sum(a, t)), 1)[0] for a in ("-1", "-1/2") for t in (False, True)}
-    assert slope["-1", False] < -0.35 and abs(slope["-1", True]) < 0.15
-    assert abs(slope["-1/2", False]) < 0.15 and slope["-1/2", True] > 0.35
+@pytest.mark.parametrize("alpha", ["-1", "-1/2"])
+@pytest.mark.parametrize("tied", [False, True])
+def test_measured_sum_of_input_written_hyper_blocks_is_coherent_when_tied(alpha, tied):
+    """Executor at init (depths 2 .. 32, SETS seed sets; both graphs run the untied graph's parameterization): the last
+    slope of RMS(final stream - start) / RMS(start) along depth is the engine's sum (`slope_null.stream_sum`: tied
+    coherent, at its recorded offset `TIED_OFFSET`; untied a CLT sum) and rejects the other graph's with power."""
+    scale = Mono.of(depth=alpha)
+    d = derive_for(input_written_graph(scale, False), ADAM, init_independent_of=("depth",))
+    derived, other = (slope_null.stream_sum(d, input_written_graph(scale, t)) for t in (tied, not tied))
+    last = slope_null.windows([_write_sum(alpha, tied, SEEDS_PER_SET * k) for k in range(SETS)], DEPTHS)[-1]
+    assert last.rejects(other, at=derived), (last, derived, other)
+    offsets = {"sum": TIED_OFFSET} if tied else {}
+    assert not slope_null.misses({"sum": last}, {"sum": derived}, offsets), (last, derived)
