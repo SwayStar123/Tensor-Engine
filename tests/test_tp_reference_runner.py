@@ -5,6 +5,7 @@ import random
 from experiments.fuzz.graphs import random_recipe
 from experiments.tp_reference import generic_bases, shrink_tasks, summary, verdict_family
 from tensor_engine import Graph, Mono
+from tensor_engine.tp.tape import check_regroups
 
 
 def _row(quantity, name, kind, verdict, op_kind="act"):
@@ -57,12 +58,11 @@ def test_summary_groups_real_rows_and_reasons():
 
 
 def test_generic_bases_read_the_graph():
-    """A dim's own base size wins; a position index runs at the limit's positions; growing and fixed dims get their
-    sizes; each stream its base depth."""
+    """A dim's own base size wins; growing and fixed dims get their sizes; each stream its base depth."""
     g = Graph()
     vocab, d, one = g.dim("vocab"), g.dim("d", width=1), g.dim("one", base_size=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
-    h = g.add(h, g.linear(g.input("pos", g.dim("ctx"), encoding="position_index"), d, "pos_embed"), "with_pos")
+    h = g.add(h, g.linear(g.input("pos", g.dim("ctx", base_size=4), encoding="position_index"), d, "pos_embed"), "with_pos")
     g.loss(g.linear(g.linear(h, one, "squeeze"), vocab, "head"))
     assert generic_bases(g) == ({"vocab": 8, "d": 16, "one": 1, "ctx": 4}, {"stream": 2})
 
@@ -94,3 +94,13 @@ def test_shrink_tasks_take_each_groups_smallest_recipe():
                                              "optimizer": "adam", "steps": 1},
         '["grad", "act", "TP smaller"]': {"key": '["grad", "act", "TP smaller"]', "seed": small,
                                           "optimizer": "adam", "steps": 3}}
+
+
+def test_generic_bases_split_a_dim_over_its_declared_part():
+    """A reshape splitting a dim into (heads, head_dim) with head_dim declared: heads is the entries over head_dim."""
+    g = Graph()
+    d, heads, head_dim = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim", base_size=4)
+    g.loss(g.linear(g.reshape(g.linear(g.input("x", g.dim("in")), d, "W"), (heads, head_dim), "split"), g.dim("out"), "V"))
+    base = generic_bases(g)[0]
+    assert base["heads"] * base["head_dim"] == base["d"] and base["head_dim"] == 4
+    check_regroups(g, base)
