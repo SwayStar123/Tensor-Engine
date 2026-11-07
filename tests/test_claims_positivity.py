@@ -12,12 +12,13 @@ rule routing for this area.
 """
 from __future__ import annotations
 
+import dataclasses
 from fractions import Fraction
 
 import pytest
 import torch
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, derive_for, primitives, rules, torch_ops
+from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, derive_for, primitives, roles, rules, torch_ops
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
                                   L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD,
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
@@ -33,6 +34,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.graph import total_size
 from tensor_engine.solve import resolve_assumptions
+from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.route import moe_block
@@ -288,6 +290,12 @@ def _every_activation() -> Graph:
     return g
 
 
+def _tied_attnres() -> Graph:
+    g = attnres_graph()
+    g.tie_depth(*{op.param.name for op in roles.blocks(g)["stack"].ops if op.param is not None})
+    return g
+
+
 def _l2_gained() -> Graph:
     g = Graph()
     d = g.dim("d", width=1)
@@ -306,6 +314,8 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           # dropout: the noise source (per coordinate / per example) and its neighbours in a stack
           lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1),
           lambda: M.dropout_attention(),
+          # a depth-tied stack: its zero-query reads are coherent averages (`Assumptions.coherent_averages`)
+          _tied_attnres,
           # positive-epsilon Sinkhorn mixing (the conformance cases use eps = 0)
           lambda: hyper_residual_graph(eps=1e-6)]
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
@@ -358,10 +368,15 @@ def op_signature(op) -> tuple:
 
 
 def distinct_ops(ops) -> list:
-    """The first (op, graph) pair of each op signature, in order."""
-    first = {}
+    """The first (op, graph) pair of each op signature and graph-derived assumptions naming the op (e.g. a depth-tied
+    read's `coherent_averages`, which changes what its rule returns), in order."""
+    first, resolved = {}, {}
     for op, graph in ops:
-        first.setdefault(op_signature(op), (op, graph))
+        a = resolved.setdefault(id(graph), (graph, resolve_assumptions(graph, Assumptions())))[1]
+        names = {op.output.name, *(t.name for t in op.inputs), *((op.param.name,) if op.param else ())}
+        naming = frozenset(f.name for f in dataclasses.fields(a)
+                           if isinstance(value := getattr(a, f.name), tuple) and names & set(map(str, value)))
+        first.setdefault((op_signature(op), naming), (op, graph))
     return list(first.values())
 
 
