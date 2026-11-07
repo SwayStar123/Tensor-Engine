@@ -28,12 +28,13 @@ Fixed families (F1, F2, F4, F6, F7, F9, F10) are in git history and `docs/done.m
 
 Limit calculator: SIGALRM cannot stop native ops (L3).
 
-## Current results
+## Historical results: pass 2 at 05b921f2e
 
-The 31 graphs that kept a real row after the fixes (`deep_transformer_position_lookup` hangs in a native op, L3), at
-05b921f2e with that round's review fixes; same settings, 300 s cap. Not re-swept since: `Resolution.told` (F3) and
-per-tensor regroups (F2). Onset's fixed point (`Orders.fixed_point`) is 2 in 85 runs, 3
-in 2; no run ends before it.
+**Not the current head's results.** Pass 2 ran on the 31 graphs that kept a real row after the fixes
+(`deep_transformer_position_lookup` hangs in a native op, L3), at 05b921f2e with that round's review fixes; same
+settings, 300 s cap. Since then the limit's reading changed and was not re-swept: `Resolution.told` (F3: a mean the
+limit resolves keeps its row real), per-tensor regroups and one dim per index space (`tp.spaces.split`). Onset's fixed
+point (`Orders.fixed_point`) was 2 in 85 runs, 3 in 2; no run ended before it.
 
 | source | opt | ran | out of reach | rejected | agree | real | nondegeneracy | onset | unresolved | convention |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -47,17 +48,19 @@ in 2; no run ends before it.
 | fuzz | adam | 6 | 0 | 0 | 2190 | 49 | 6 | 93 | 13 | 34 |
 | fuzz | muon | 4 | 1 | 1 | 1474 | 41 | 6 | 60 | 0 | 26 |
 
-283 real rows, all TP smaller; the nondegeneracy count is every such row.
+**Real rows (283, all TP smaller)**, by family:
 
-| family | rows | class | evidence / statement |
-|---|---|---|---|
-| F3 shared gains and copy sums (q/k-norm, qwen3 / gemma3 gains, k_rep of parallel_block / GQA, fuzz 36) | 242 | nondegeneracy | Stated means tested below their floor; see below. |
-| Before onset's fixed point: step-1 changes (key-query, softmax, router, gate, delta-rule, fuzz 28's mixer); in qwen3-MoE (fixed point 3) also the θ1 gradient and the step-2 update | 159 | real | Stated, not derived: `TRANSIENT_PROPAGATION` means onset's step reading as an upper bound. |
-| At the fixed point, reading earlier steps' deficit: parallel_block 18 (θ1 gradient, step-2 update), qwen3-MoE 12 (θ2 gradient, step-3 update) | 30 | real | **Open: neither shown attained nor stated.** |
-| At the fixed point, scan / depth-read alignment: fuzz 25 60, fuzz 34 6 | 66 | real | Stated: `attainment step undetermined` (`onset.TRAINED_ALIGNMENT`), cited on the rows. Limit vs finite width open: `experiments/onset_attainment.py`. |
-| At the fixed point, fuzz 28 (Sinkhorn mixer, F11) | 12 | real | **Open: neither shown attained nor stated.** |
-| F11 init gradient, fuzz 28 (step-0 gradient, step-1 update) | 12 | real | **Open: neither shown attained nor stated.** |
-| Gemma init logits | 4 | real | Engine over-claim, flagged in `Derivation.issues` (own-component reading); root fix in tp_calculator.md. |
+| family | rows | evidence / statement |
+|---|---|---|
+| Before onset's fixed point: step-1 changes (key-query, softmax, router, gate, delta-rule, fuzz 28's mixer); in qwen3-MoE (fixed point 3) also the θ1 gradient and the step-2 update | 159 | Stated, not derived: `TRANSIENT_PROPAGATION` means onset's step reading as an upper bound. |
+| At the fixed point, reading earlier steps' deficit: parallel_block 18 (θ1 gradient, step-2 update), qwen3-MoE 12 (θ2 gradient, step-3 update) | 30 | **Open: neither shown attained nor stated.** |
+| At the fixed point, scan / depth-read alignment: fuzz 25 60, fuzz 34 6 | 66 | Stated: `attainment step undetermined` (`onset.TRAINED_ALIGNMENT`), cited on the rows. Limit vs finite width open: `experiments/onset_attainment.py`. |
+| At the fixed point, fuzz 28 (Sinkhorn mixer, F11) | 12 | **Open: neither shown attained nor stated.** |
+| F11 init gradient, fuzz 28 (step-0 gradient, step-1 update) | 12 | **Open: neither shown attained nor stated.** |
+| Gemma init logits | 4 | Engine over-claim, flagged in `Derivation.issues` (own-component reading); root fix in tp_calculator.md. |
+
+**Nondegeneracy rows (242, open; not counted among the real rows)**: F3, shared gains and copy sums (q/k-norm, qwen3 /
+gemma3 gains, k_rep of parallel_block / GQA, fuzz 36): the stated training-built means, tested below the limit's floor.
 
 F3 evidence. The stated mean was tested and lies below its floor (q/k-norm 0.81 sd). Finite width
 (`python -m experiments.tied_knorm --case untied --steps 1|2 --optimizer sgd|adam`, 8 seeds, r = 1..64):
