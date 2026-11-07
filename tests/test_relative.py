@@ -86,7 +86,7 @@ def test_lr_is_the_stored_update_over_the_stored_weight_scale(optimizer):
             assert rules[name].weight_decay == rules[name].lr
             assert parameterize(d, optimizer, gauge, decay_radius="init")[name].weight_decay == rules[name].lr
             # the inner damping still tracks the stored gradient it is added to
-            assert rules[name].eps == optimizer.transform.inner.eps(gauge.multiplier(r) + r.grad, None, None)
+            assert rules[name].eps == optimizer.transform.inner.eps(gauge.multiplier(r.sigma) + r.grad, None, None)
     assert rules["W_h1"].lr == Mono.of(width=Fraction(-1, 2))
 
 
@@ -95,7 +95,7 @@ def test_a_relative_sgd_step_keeps_sgds_gradient_degree():
     d = derive_for(mlp(zero_bias=False), SGD_RELATIVE)
     r = d.params["W_h1"]
     for gauge in (MultiplierFree(), UnitInit()):
-        alpha = gauge.multiplier(r)
+        alpha = gauge.multiplier(r.sigma)
         assert parameterize(d, SGD_RELATIVE, gauge)["W_h1"].lr == r.mu - r.sigma - (alpha + r.grad_peak)
 
 

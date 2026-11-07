@@ -190,8 +190,8 @@ def cancelled(graph: Graph) -> frozenset[str]:
 
 def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool],
                     null: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
-    """Parameters whose loss gradient is not identically zero (a shared parameter: any use; not a ``null`` one, whose
-    gradient is zero by invariance), and the zero flags of every tensor's loss gradient."""
+    """Parameters whose loss gradient is not identically zero (a shared parameter: any use not detached; not a ``null``
+    one, whose gradient is zero by invariance), and the zero flags of every tensor's loss gradient."""
     gzero = {t: True for t in graph.tensors}
     for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
         gzero[t.name] = False
@@ -203,14 +203,15 @@ def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool],
                                                  pzero[op.param.name] if op.param else None)
         for t, flag in zip(op.inputs, flags):
             gzero[t.name] = gzero[t.name] and flag
-        if op.param is not None and param_zero is False and op.param.name not in null:
+        if (op.param is not None and param_zero is False and op.param.name not in null
+                and not op.attrs.get("parameter_detached")):     # a detached use passes its inputs' gradient only
             live.add(op.param.name)
     return live, gzero
 
 
 def gradientless(graph: Graph) -> list[str]:
-    """Trainable parameters no loss gradient reaches even with nothing zero (every path to the loss is cut, e.g. by a
-    stop_gradient, or there is none): never updated."""
+    """Trainable parameters no loss gradient reaches even with nothing zero (a cut or no path): never updated. A
+    parameter zero only by invariance stays live (`invariant_params`, the derivation's copies-broken reading)."""
     used, _ = _live_gradients(graph, dict.fromkeys(graph.tensors, False), dict.fromkeys(graph.params, False))
     return sorted(name for name, p in graph.params.items() if p.trainable and name not in used)
 

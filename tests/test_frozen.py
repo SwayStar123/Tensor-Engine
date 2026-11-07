@@ -3,7 +3,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, Graph, Mono, derive_for, lint, parameterize
 from tensor_engine.codegen import generate
 from tensor_engine.frontend import trace
 from tensor_engine.solve import DerivationError
@@ -276,7 +276,7 @@ def test_frontend_init_preserves_pretrained_but_initialises_fresh_frozen_paramet
     assert not torch.equal(fresh_model.fc1.weight, old)
 
 
-def detached_branch(kind: str, frozen=()) -> Graph:
+def detached_branch(kind: str, frozen=(), pretrained=None) -> Graph:
     """A residual branch W_a -> relu -> W_b behind a stop_gradient (after a norm for "norm*", into a normalised
     residual for "norm_step"), or ("chain") a stop_gradient on a chain's only path to the loss."""
     g = Graph()
@@ -293,21 +293,61 @@ def detached_branch(kind: str, frozen=()) -> Graph:
         b = g.stop_gradient(b, "sg")
         r = g.residual(h, b, "res", normalized="step") if kind == "norm_step" else g.residual(h, b, "res")
         g.loss(g.linear(r, g.dim("out"), "W_out"))
-    g.freeze(*frozen)
+    g.freeze(*frozen, pretrained=pretrained)
     return g
 
 
 @pytest.mark.parametrize("kind", ["norm_step", "norm", "plain", "chain"])
 def test_parameters_no_gradient_reaches_are_derived_frozen(kind):
     """A parameter every path of whose gradient a stop_gradient cuts is never updated: its derivation is the graph's
-    with it frozen (no fictitious update bounds the rest), and it is reported, not given a rule."""
+    with it frozen (no fictitious update bounds the rest), it is reported, and its rule is an init only."""
     cut = ("W_e", "W_a", "W_b") if kind == "chain" else ("W_a", "W_b")
     graph = detached_branch(kind)
     derived, frozen = derive_for(graph, ADAM), derive_for(detached_branch(kind, cut), ADAM)
     assert all(graph.params[name].trainable for name in cut)        # the caller's graph is unchanged
     assert derived.issues == frozen.issues == [
-        f"parameter {name} gets no gradient from the loss: derived frozen, with no rule" for name in cut]
+        f"parameter {name} gets no gradient from the loss: derived frozen" for name in cut]
     assert {name: (r.sigma, r.mu, r.grad) for name, r in derived.params.items()} == {
         name: (r.sigma, r.mu, r.grad) for name, r in frozen.params.items()}
     assert (derived.factors, derived.forward, derived.delta) == (frozen.factors, frozen.forward, frozen.delta)
-    assert parameterize(derived, ADAM) == parameterize(frozen, ADAM)
+    rules = parameterize(derived, ADAM)
+    assert rules == parameterize(frozen, ADAM)
+    assert {name: (rules[name].init_std, rules[name].lr) for name in cut} == {
+        name: (derived.scales[name].sigma, None) for name in cut}
+    if kind == "plain":     # an update of the cut branch would bound the residual factor at L^-1
+        assert derived.factors == {"res": Mono.of(depth="-1/2")}
+    assert lint(graph, derivation=derived) == lint(graph)
+
+
+def test_a_gradientless_parameter_is_initialised_and_not_optimised_on_the_callers_graph():
+    graph = detached_branch("plain")
+    derived = derive_for(graph, ADAM)
+    model = GraphModel(graph, derived, parameterize(derived, ADAM),
+                       Shape({"in": 4, "d_model": 4, "d_ff": 8, "out": 3}, {"width": 1.0, "depth": 1.0}, {"stream": 2}))
+    assert set(model.params) == {"W_e__0", "W_a__0", "W_a__1", "W_b__0", "W_b__1", "W_out__0"}
+    groups = param_groups(model.params, model.rules, {"width": 1.0, "depth": 1.0}, 1e-3, 1e-8,
+                          engine_name=lambda k: k.rsplit("__", 1)[0], base_betas=(0.9, 0.99))
+    assert [g["name"] for g in groups] == ["W_e__0", "W_out__0"]
+
+
+def test_a_parameter_whose_gradient_reaches_one_use_is_trained():
+    g = Graph()
+    d = g.dim("d_model", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_e")
+    cut = g.stop_gradient(g.linear(h, d, "W_s"), "sg")
+    live = g.linear(g.add(h, cut, "sum"), d, "W_s2", shared="W_s")
+    g.loss(g.linear(live, g.dim("out"), "W_out"))
+    derived = derive_for(g, ADAM)
+    assert derived.issues == [] and derived.params["W_s"].mu is not None
+
+
+def test_a_gradientless_zero_init_parameter_is_identically_zero():
+    graph = detached_branch("plain")
+    graph.params["W_b"].zero_init = True
+    with pytest.raises(DerivationError, match=r"frozen parameters \['W_b'\] are zero-initialised"):
+        derive_for(graph, ADAM)
+
+
+def test_a_pretrained_gradientless_parameter_was_never_trained():
+    with pytest.raises(DerivationError, match="pretrained W_a receives no gradient from the loss, so it was never"):
+        derive_for(detached_branch("plain", ("W_a", "W_b"), pretrained=True), ADAM)

@@ -1458,7 +1458,7 @@ def test_graph_check_compares_every_returned_tensor_and_gradient():
     assert rules["fc.weight"].eps == n(-1)
     reversed_trace = trace(lambda width: MultipleOutputs(width, "reversed"), example, (16, 32), {"x": "BF"})
     assert derive(reversed_trace.graph).issues == [
-        "parameter o.weight gets no gradient from the loss: derived frozen, with no rule"]
+        "parameter o.weight gets no gradient from the loss: derived frozen"]
 
 
 @pytest.mark.parametrize("corruption", ["value", "gradient"])
@@ -1949,7 +1949,7 @@ def test_detached_parameter_use_does_not_reach_the_designated_loss():
 
     traced = trace(DetachedFirst, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
     derivation = derive(traced.graph)
-    assert "parameter gain gets no gradient from the loss: derived frozen, with no rule" in derivation.issues
+    assert "parameter gain gets no gradient from the loss: derived frozen" in derivation.issues
     assert "gain" not in derivation.params
 
 

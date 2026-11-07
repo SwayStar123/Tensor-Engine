@@ -362,6 +362,12 @@ class Derivation(DesiderataReport):
     # case split each) where a longer search might have proved them non-binding
     proof_forms_capped: tuple[str, ...] = ()
     reach: dict[str, dict] = field(default_factory=dict, repr=False, compare=False)    # `crossover_reach`, by axis
+    # the graph `derive` was given; ``graph`` is it with its gradientless parameters frozen (`onset.gradientless`)
+    source: Graph | None = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self):
+        if self.source is None:
+            self.source = self.graph
 
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""
@@ -2258,6 +2264,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
 def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init, optimizer)
+    graph = d.graph          # its gradientless parameters frozen (`derive`)
     geometry = param_geometry(graph)
     readings = _rank_crossovers(d, optimizer, geometry)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
@@ -2436,13 +2443,14 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     `parameterize` refuses an optimizer whose step would change it)."""
     from .onset import gradientless       # (imports solve)
     from .provenance import memoized     # cycle: provenance imports solve
-    ungraded = gradientless(graph)
+    source, ungraded = graph, gradientless(graph)
     if ungraded:         # never updated: derived as frozen, on a copy (the caller's graph is unchanged)
         graph = copy.deepcopy(graph)
         graph.freeze(*ungraded)
     with _certifying():
         with memoized(dict(init or {})):
             derivation = _derive(graph, assumptions, init_independent_of, init)
+            derivation.source = source
             slices = parts.slices_of(graph)
             steps = parts.RowBlockSteps() if optimizer is None else parts.row_block_steps(derivation, optimizer, slices)
             derivation.row_steps = None if optimizer is None else (optimizer, steps)
@@ -2887,6 +2895,8 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
         own = {name: m for name, m in init.items() if name in names}     # the other parameters' inits are not its
         d = derive(pre, assumptions if how is True else _for(pre, how, assumptions), init_independent_of, own)
         for name in names:
+            if name not in d.params:
+                raise DerivationError(f"pretrained {name} receives no gradient from the loss, so it was never trained")
             r = d.params[name]
             if not isinstance(r.mu, Mono) or not (r.sigma is None or isinstance(r.sigma, Mono)):
                 raise DerivationError(f"pretrained {name}: its trained scales ({r.sigma}, {r.mu}) are not single power "
@@ -4257,7 +4267,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     param_grads = {name: mono_max(values) for name, values in uses.items()}
     for name, param in graph.params.items():
         if name not in param_grads:
-            ctx.issues.append(f"parameter {name} gets no gradient from the loss: derived frozen, with no rule")
+            ctx.issues.append(f"parameter {name} gets no gradient from the loss: derived frozen")
             continue
         if name in null:
             ctx.issues.append(f"parameter {name}'s gradient is identically zero at the copies' symmetric point "

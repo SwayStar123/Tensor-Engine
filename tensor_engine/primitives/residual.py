@@ -23,14 +23,15 @@ from .base import (POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare
 
 
 def _floored_end(branch):
-    """Whether following value-preserving ops from the branch reaches a norm whose divisor is floored."""
+    """Whether following value-preserving ops from the branch reaches a normaliser whose divisor is floored."""
     from . import of
     op = branch.producer
     if op is None:
         return False
     primitive = of(op)
-    if op.kind == "norm":
-        return primitive.floored(op)
+    floor = primitive.floored(op)
+    if floor is not None:
+        return floor
     return any(_floored_end(op.inputs[i]) for i in primitive.value_preserving_inputs(op))
 
 

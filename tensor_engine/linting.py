@@ -45,8 +45,9 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     graph = model if isinstance(model, Graph) else model.graph
     if derivation is None:
         derivation = derive_for(graph, optimizer, assumptions)
-    elif derivation.graph is not graph:
+    elif derivation.source is not graph:
         raise ValueError("lint: the derivation is of another graph")
+    graph = derivation.graph          # its gradientless parameters frozen (`derive`)
     rules = parameterize(derivation, optimizer, training=training)
     found, whole = dead(model, optimizer, rules, sizes, seq)
     found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),

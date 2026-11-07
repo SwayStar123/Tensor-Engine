@@ -134,7 +134,7 @@ def test_derivation_diagnostics_reach_the_export():
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
     data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
-    unused = "parameter W_unused gets no gradient from the loss: derived frozen, with no rule"
+    unused = "parameter W_unused gets no gradient from the loss: derived frozen"
     assert data["diagnostics"] == [unused]
     assert load_rules(data).diagnostics == (unused,)
 

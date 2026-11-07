@@ -502,6 +502,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A parameter no gradient reaches got a fictitious update; it is now derived frozen](findings_log.md#2026-11-07--a-parameter-no-gradient-reaches-got-a-fictitious-update-it-is-now-derived-frozen)
+- [The transport clause's raw branch RMS fails at fixed width; the floored normaliser carries it](findings_log.md#2026-11-07--the-transport-clauses-raw-branch-rms-fails-at-fixed-width-the-floored-normaliser-carries-it)
 - [Coupled widths: the shared data stream gives most of the seed-noise cut; nesting gives no gate-level gain](findings_log.md#2026-11-07--coupled-widths-the-shared-data-stream-gives-most-of-the-seed-noise-cut-nesting-gives-no-gate-level-gain)
 - [The first test of the engine's weak-force duration rule: 0.33 against one half, unresolved between p23's cap and spectrum law](findings_log.md#2026-11-07--the-first-test-of-the-engines-weak-force-duration-rule-033-against-one-half-unresolved-between-p23s-cap-and-spectrum-law)
 - [Witness rows cite by dataflow; shortconv's change through random taps was wrongly "exact"](findings_log.md#2026-11-06--witness-rows-cite-by-dataflow-shortconvs-change-through-random-taps-was-wrongly-exact)

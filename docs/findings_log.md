@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-07 — A parameter no gradient reaches got a fictitious update; it is now derived frozen
+
+A trainable parameter whose every gradient path is cut (a stop_gradient, detached uses, no path to the loss) kept an
+update that bounded the rest: a plain residual branch behind a stop_gradient got the residual factor L^−1, where the
+same graph with the branch frozen gets L^−½; after a branch norm, `derive_for` raised a KeyError. `derive` now freezes
+`onset.gradientless` parameters (`Derivation.graph`; `source` is the caller's): an init rule, no lr
+(`tests/test_frozen.py`).
+
 ## 2026-11-07 — The transport clause's raw branch RMS fails at fixed width; the floored normaliser carries it
 
 Corrects the clause of 2026-10-29 "Trained transport is open" (gpt-6-pro p27). A ReLU branch's raw output
@@ -13,6 +21,7 @@ fails to exist: ReLU kinks are crossed along the interpolation.
 `NORMALIZED_STREAM_TRANSPORT` now says both, and `Residual.issues` reports a branch not ended by a norm with ε > 0.
 p27's discharge conditions (α = ½ at fixed n: C³ activations, ε_b > 0; α = 1 jointly: Lipschitz activations, ε_b > 0)
 stay unverified (`normalized_stream.md`).
+
 ## 2026-11-07 — Coupled widths: the shared data stream gives most of the seed-noise cut; nesting gives no gate-level gain
 
 Task 94, CPU, Llama, 32 seeds (`experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py`,

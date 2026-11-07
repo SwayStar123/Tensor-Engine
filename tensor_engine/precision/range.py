@@ -147,7 +147,7 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
                               assumes=loss))
     schedules = {} if training is None else parameter_schedules(d, optimizer, training)
     for name, r in d.params.items():
-        alpha = gauge.multiplier(r)
+        alpha = gauge.multiplier(r.sigma)
         over_alpha = alpha if isinstance(alpha, Undetermined) else -alpha
         effective = {Regime.INIT: ZERO_INIT if r.sigma is None else r.sigma, Regime.TRAINED: weight_scale(d, name)}
         for regime, scale in effective.items():
