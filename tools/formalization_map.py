@@ -446,7 +446,9 @@ ASSUMPTION_DISPOSITIONS = {
     "data law": "data input of the first-step constants — the token and target laws (`assumptions.DataLaw`) are not derivable from the graph",
     "declared Sinkhorn iteration growth": ("declared modelling choice — the iteration count's growth "
                                            "(`assumptions.Assumptions.sinkhorn_defect_decay`) is not checked against "
-                                           "the traced count; the defect constants C and rho < 1 are unproved"),
+                                           "the traced count; C and rho < 1 are proved under bounded logits, C n-free "
+                                           "in l1 over the logits (`claims.SINKHORN_COLUMN_SENSITIVITY`), so per "
+                                           "entry C may carry the matrix-size factor the declaration allows"),
     "declared P_eff": ("declared modelling input — a sign-like update's effective position count (`rules.update_gains`) "
                        "is the declared positions, not derived from the data; reported with the derivation, nothing "
                        "proves it"),
@@ -464,10 +466,6 @@ ASSUMPTION_DISPOSITIONS = {
     "finite Sinkhorn mixing with eps": ("reading under bounded sinkhorn logits — the eps-tightened column-defect "
                                         "variation from `claims.SINKHORN_EXECUTED`; the constant depends on the fixed "
                                         "iteration count"),
-    "fixed Sinkhorn iteration count": ("reading under bounded sinkhorn logits — at fixed K the copies' "
-                                       "source-constant logit cotangent is eps times a 4^K-type constant "
-                                       "(`claims.SINKHORN_EXECUTED`); K fixed along every axis is the assumption; "
-                                       "the executed contraction rho^(K-1) is unproved"),
     "Sinkhorn leakage over depth": ("conditional transfer regime — per-block consensus retention from "
                                     "`claims.SINKHORN_EXECUTED`'s column-sum bound; the K >= 2 cap n/(n+eps) "
                                     "follows from its eps/(T+eps) defect floor with T < n after a row step; exact "

@@ -12,6 +12,21 @@ z ≥ 0 when the V_k lie on a common ray; at z = 1 this bounds the executed stac
 (`executed_stack_rms`). This concerns the expansion in z, not the engine's row, a law in y; z is not
 identified with y^(μ/p). The conclusion (law undetermined, fit the tied row directly) stands.
 
+## 2026-11-06 — Executed Sinkhorn's column sums converge to 1 − ε, with proved n-free sensitivity ε C ρ^(K−1)
+
+gpt-6-pro's p19, formalised on `Ops.sinkhorn` (claims.SINKHORN_COLUMN_SENSITIVITY, task 83), says three things.
+- The executed column sums tend to 1 − ε, not 1: the defect from one tends to ε. This lies inside SINKHORN_EXECUTED's
+  defect band [ε/(T+ε), ε/(m+ε)], since m ≤ 1 − ε ≤ T, and refines it: |c_K − (1 − ε)| ≤ ε D/(h+ε) q^(K−2).
+- The column sums' logit gradient is ≤ ε C ρ^(K−1) in ℓ1 (sup over |E| ≤ 1), with C, ρ < 1 independent of n and K,
+  and of ε on ε ≤ 1/2. So the copy rule's fixed-count hypothesis is a theorem, under bounded logits. Read per entry
+  (the rules' RMS exponents) the bound loses a factor n: a declared iteration growth still allows C a matrix-size
+  factor.
+- The derivative is nonzero at every finite K, even at uniform logits (p19's closed form, checked against autograd but
+  not formalised): the defect is small, not zero.
+
+The proof route differs from p19's. The rate is proved at H + 1 by Taylor interpolation of a K-uniform second-derivative
+bound, not at H through the fixed point's derivative. Real arithmetic: float rounding is not covered.
+
 ## 2026-11-06 — Ties are nearly everywhere: almost every row a crossover reaches mixes a claim-free path with a claim-reading one
 
 Probing every crossover of both release models (engine and μP arms), the lowered small probe leaves almost every reached
