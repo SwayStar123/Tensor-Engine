@@ -198,7 +198,8 @@ class FeatureReduce(Primitive):
         raise NotImplementedError(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
 
     def limit(self, op, model, xs, layer, name):
-        # the true sum over the reduced coordinates (`Tape.reduce`: LLN, or CLT where exactly zero) times `run`'s multiplier
+        # the true sum over the reduced coordinates (`Tape.reduce`: LLN, or CLT where exactly zero) times `run`'s
+        # multiplier
         import torch
         from ..tp.series import Series
         grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
