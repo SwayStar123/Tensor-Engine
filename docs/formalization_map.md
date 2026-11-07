@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 7%** (22532 of 319704 lines); **claim-count share: 20%** (198 of 1004 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (45607 of 319704 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 21%; 21% including TP. Generated Lean is not counted in those hand-written shares: 36499 lines, of which 19828 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 7%** (22532 of 319926 lines); **claim-count share: 20%** (198 of 1004 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (45607 of 319926 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 21%; 21% including TP. Generated Lean is not counted in those hand-written shares: 36617 lines, of which 19828 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -71,7 +71,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 27614 | 8.6% | cited in `used_by` only (no code reads it; at best a numeric test) |
 | extra | 107080 | 33.5% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 113389 | 35.5% | none (research) |
+| research | 113611 | 35.5% | none (research) |
 | unreached | 3152 | 1.0% | none (no root uses it) |
 
 ### Per area
@@ -134,11 +134,11 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Positivity | 1112 | 2% | extra | 0 / 19 | - | 272 (0) |
 | shared: Attention, AttnBall, Positivity, RuleBundles, RuleCheck, TrainedDeep, TrainedRules, TrainedStack | 1063 | 46% | extra | - | - | 0 (0) |
 | shared: VardimPL, VardimPoincare | 1040 | 0% | extra | - | - | 0 (0) |
+| HyperFeedback | 1028 | 0% | research | 0 / 3 | - | 249 (0) |
 | Ops | 918 | 97% | rule | - | - | 0 (0) |
 | AdamPositions | 884 | 32% | extra | 0 / 6 | - | 94 (0) |
 | Vardim | 870 | 0% | extra | 0 / 19 | - | 217 (0) |
 | Schedules | 860 | 65% | rule | 12 / 15 | calculus, sde | 212 (0) |
-| HyperFeedback | 806 | 0% | research | 0 / 3 | - | 131 (0) |
 | Elementwise | 803 | 75% | rule | 26 / 31 | primitives | 446 (0) |
 | AdamRelu | 789 | 0% | research | 0 / 9 | - | 97 (0) |
 | ErfBridge | 783 | 0% | research | 0 / 6 | - | 50 (0) |
@@ -265,7 +265,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - spread attention — conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys); special case proved: `Attention.softmax_uniform_init` (rule). At `assumptions.SPREAD_ATTENTION`, `primitives.attend.SPREAD_ATTENTION`, `primitives.attend.Attend.assumes`, `primitives.sink_softmax.SPREAD_ATTENTION`, `primitives.sink_softmax.SinkSoftmax.assumes`, `primitives.softmax.SPREAD_ATTENTION`, `primitives.softmax.Softmax.assumes`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (208):
+*(c) Explicit assumption, nothing proved* (209):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
