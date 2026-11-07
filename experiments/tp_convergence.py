@@ -13,8 +13,12 @@ from __future__ import annotations
 
 import argparse
 import math
+from pathlib import Path
+import sys
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
 from tensor_engine.tp import BASE_EPS

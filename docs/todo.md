@@ -51,8 +51,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **The TP limit as the reference: leftovers.** The reference and the sweep are done (task 81); open: step-1
   transients, uncertified nondegeneracy means, unheld crossovers, out-of-reach ops. → `research/tp_calculator.md`
   "The limit as the reference"
-- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (now 47 / 16); rule closures, one HiGHS model, fewer
-  re-sweeps. → `research/engine_speed.md`
+- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
+  derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)
 - **Batch / duration critical path.** The axis with the weakest evidence.

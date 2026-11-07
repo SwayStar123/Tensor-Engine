@@ -6,9 +6,13 @@ per seed and virtual width. Findings 2026-10-25, 2026-11-07."""
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
+import sys
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
 from tensor_engine.model_zoo.models import deep_transformer

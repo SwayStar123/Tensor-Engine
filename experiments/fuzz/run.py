@@ -17,6 +17,7 @@ import multiprocessing
 import random
 import re
 import signal
+import sys
 import time
 from collections import Counter, defaultdict
 from contextlib import contextmanager
@@ -25,6 +26,8 @@ from pathlib import Path
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from experiments.tp_engine_check import base_lr
 from tensor_engine import derive_in_limit_regime, limit_reference

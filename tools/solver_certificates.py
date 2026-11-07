@@ -25,8 +25,7 @@ from functools import lru_cache
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-if str(REPO) not in sys.path:
-    sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
 from tensor_engine.claims.solver_certificates import CERT_DIR, capture, certify, render_lean_file  # noqa: E402
 from tensor_engine.uniqueness import analyse  # noqa: E402

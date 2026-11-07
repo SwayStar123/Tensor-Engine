@@ -8,10 +8,14 @@ import functools
 import itertools
 import math
 from dataclasses import dataclass
+from pathlib import Path
+import sys
 from typing import NamedTuple
 from unittest import mock
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.normalized_stream_common import D, block_values, forward, stream_states, train_step
 from experiments.normalized_stream_constants import branch_derivative_moments, per_block_bounds

@@ -33,8 +33,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 REPO = Path(__file__).resolve().parent.parent
-if str(REPO) not in sys.path:
-    sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
 GOLDEN = REPO / "tests" / "golden"
 FROZEN_RULES = GOLDEN / "execution_rules.json"

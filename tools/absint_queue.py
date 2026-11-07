@@ -12,8 +12,11 @@ tools/absint_queue.py <file>` writes the queue (the gpt-6-pro / Codex queue), on
 from __future__ import annotations
 
 import argparse
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.claims import CLAIMS
