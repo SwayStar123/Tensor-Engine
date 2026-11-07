@@ -3,6 +3,31 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-07 — A delta rule's keys and values of one input meet across positions; a self-query's own score is aligned
+
+Closes the delta-rule part of the 2026-11-03 entry's open item ("lineage drops the input"); gpt-6-pro p26 Theorems 7
+and 9, checked here (claims.DELTA_RULE_SHARED_PROJECTION, DELTA_RULE_SELF_READ, proved in Lean).
+- Keys and values mapped independently from one stream give the state's second moment w^T (C∘C) w over the positions'
+  Gram C, between (Σw)²/r (C of rank r) and (Σw)². The scan read the memory sum CLT whenever a growing contraction
+  dropped the input's lineage. Over a fixed-size input r is fixed, so the sum is coherent: `Dependence.across` records
+  the meeting through the graph inputs both operands read, and the read is now seq n^-½ (was seq^½ n^-½). Measured at
+  seq ~ n over 4 input features, 12 seeds: o/W_v slope +0.43 ± 0.02 (engine ½; was 0); own-input values −0.08 ± 0.04
+  (engine 0). Through inputs whose features grow, C is the data law's: issue, read at the Cauchy–Schwarz bound.
+- p26's "truth" max(T^½, T d^-½) assumed i.i.d. inputs on the growing-d sphere. Over a fixed-size input the read grows
+  like T, q is k included: k_t · k_s → C_ts by the LLN, so its aligned key sum on every position is right there
+  (q is k, seq = n = 64..1024, 16 features: o/v slope 0.67 → 0.98; the triage's Θ(1) holds on the growing-d sphere
+  only). It is an upper bound only when every input the keys read grows (stated in UNCORRELATED_SCORES).
+- q is k: the own position's score is |k|², aligned (exactly kᵀS_t = (1 − eθ) kᵀ D S_(t−1) + θ v_t, θ = β‖k‖²). The
+  backward read the key sum at the gradient's coherence, so the value gradient at init was dk^-½ low. Now it is
+  aligned, as in the forward: W_v/o slope −0.04 ± 0.01 (engine 0; was −½); own query −0.51 ± 0.03 (engine −½).
+  The triage's "erasing key path n^-½ lower" is that value gradient: the key gradient's exponent is the
+  independent-query one (measured).
+- θ ≡ 1 (erasure, no β, a gainless L2 key, q is k) gives o_t = v_t and a zero key gradient: stated in
+  WRITE_ERASURE_NONCANCELLATION (no structural hook detects a unit-norm key).
+- Attention has the analogue: o/v along T at n = 64, keys and values of a 4-feature input, μP scores. Slopes over
+  T = 1024..4096 were −0.04/−0.12/−0.10, against −0.48/−0.48/−0.23 with own values (engine −½). Score fluctuations
+  correlated through C give o ~ max(T^-½, n^-½). This is not changed here (todo).
+
 ## 2026-11-06 — The gain-1 cycle's mixture bounds a feedback expansion's RMS
 
 Refines the gain-1-cycle entry below (HyperFeedback claims, p18). Two executed stacks of hyper-residual blocks differ by
@@ -773,12 +798,12 @@ tests):
   L^0); untied slope −0.34 (engine L^-½; the layer average is shallower, as before).
 The CLT part fades as the count grows (E[o²] = a n + b n²): the delta rule's slope is −0.18 off the engine's over
 T = 8..128 at 16 features, −0.08 over T = 32..512 at 4.
-Open (todo): over a growing d of distinct inputs, or a fixed-size input behind a growing map, lineage drops the
-input (each entry's dependence is O(n^-½)) though the conditional cross moment is relatively n^-½ (distinct inputs:
-T / d against (T / d)^½) or Θ(1) (a rank-r input: the delta rule executes 89 / 341 / 1112 at T = 16 / 64 / 256 against
-the engine's T^½). A rule needs the meeting's relative size through growing maps (the shared source's rank):
-max(n^-½, T^-½) for a normalised average. Until then the user can list such an average in `coherent_averages` (the
-upper bound).
+Open (todo; the delta rule's part closed 2026-11-07): over a growing d of distinct inputs, or a fixed-size input behind
+a growing map, lineage drops the input (each entry's dependence is O(n^-½)) though the conditional cross moment is
+relatively n^-½ (distinct inputs: T / d against (T / d)^½) or Θ(1) (a rank-r input: the delta rule executes 89 / 341 /
+1112 at T = 16 / 64 / 256 against the engine's T^½). A rule needs the meeting's relative size through growing maps (the
+shared source's rank): max(n^-½, T^-½) for a normalised average. Until then the user can list such an average in
+`coherent_averages` (the upper bound).
 
 ## 2026-11-02 — Depth-tied hyper-residual writes are one vector: their depth sum is L
 

@@ -879,7 +879,7 @@ def test_a_query_that_is_the_key_reads_its_own_score_aligned_in_the_gradient():
 def test_keys_and_values_meeting_only_through_a_growing_input_is_an_issue():
     """Through an input whose features grow the Gram across positions is the data law's (independent positions give
     max(T^1/2, T / in^1/2), repeated ones T): the coherent reading is kept, the stable side, and reported."""
-    graph = _sequence_graph(None, False, decay=False, seq=Mono.of(seq=1))
+    graph = _sequence_graph(None, False, decay=False, seq=Mono.of(seq=1), width=True)
     grown = Graph(seq=Mono.of(seq=1))
     x = grown.input("x", grown.dim("in", width=1), encoding="dense")
     heads, dk, dv = grown.dim("heads"), grown.dim("dk", width=1), grown.dim("dv", width=1)

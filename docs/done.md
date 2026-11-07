@@ -1,4 +1,7 @@
 # Done
+- **Delta rule: shared-input memory sum and self-query score (p26, 2026-11-07).** Keys and values of one graph input
+  meet across positions (`Dependence.across`): read coherent, an issue through growing inputs only; q is k reads its own
+  score aligned in the backward. claims.DELTA_RULE_SHARED_PROJECTION / _SELF_READ, proved.
 - **Sinkhorn's column sensitivity proved (task 83, 2026-11-06).** gpt-6-pro's p19, in Lean on `Ops.sinkhorn`: the
   column sums' logit gradient is ≤ ε C ρ^(K−1) in ℓ1, C and ρ < 1 independent of n and K.
   claims.SINKHORN_COLUMN_SENSITIVITY closes the copy rule's fixed-count hypothesis (bounded logits remain stated).
