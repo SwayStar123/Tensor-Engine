@@ -574,6 +574,7 @@ RESEARCH_AREA_REASONS = {
     "VardimUniform": "research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem, not a shipped rule",
     "VardimPL": "research infrastructure for the pseudo-Lipschitz VarDim master theorem (round D), not a shipped rule",
     "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
+    "HyperFeedback": "research context for the 2026-11-06 gain-1-cycle finding, not a rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",
     "AdamRelu": "Adam/ReLU limit research, not a shipped rule",
     "NormLimit": "normalization limit research, not a shipped rule",
