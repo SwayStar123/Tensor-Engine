@@ -19,6 +19,7 @@ three seeds.
 """
 from __future__ import annotations
 
+import functools
 import math
 from fractions import Fraction as F
 
@@ -34,14 +35,17 @@ from tensor_engine.capture import Law
 from tensor_engine.claims import MUON_RANK_CAP
 from tensor_engine.exponents import ONE
 from tensor_engine.errors import DerivationError
-from tensor_engine.newton_schulz import (NEWTON_SCHULZ_STEPS, ORTHOGONAL_LINEAR_BRANCH, newton_schulz_polynomial,
-                                         orthogonal_saturated_branch, orthogonalise, spectrum_status)
+from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, ORTHOGONAL_LINEAR_BRANCH,
+                                         newton_schulz_polynomial, orthogonal_saturated_branch, orthogonalise,
+                                         spectrum_status)
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import TrainingScale
 from tensor_engine.update_norms import UnitRMS
 from tensor_engine.model_zoo import models as M
 from .rank_counts import with_base_counts
-from .tp_checks import GAIN, linear_cubic
+from . import slope_null
+from .slope_null import SETS, Mean, log_slope
+from .tp_checks import GAIN, linear_cubic, linear_quintic
 from .tp_models import dense_tanh_mlp
 
 D = torch.float64
@@ -215,32 +219,100 @@ def test_effective_rank_is_min_of_uses_and_width_with_a_switch_at_k_equals_n(n):
     assert abs(math.log(plateau / n / ratio_small)) < math.log(1.6)        # the two branches meet at K* = c2/c1 n
     kstar = min(k for k in ks if r[k] >= 0.95 * plateau)
     assert 0.5 <= kstar / n <= 1.0 + 1e-9, (kstar, n)                      # the switch: where K reaches the width
-    # below the switch the rank grows like K, above it it does not
-    lo = [k for k in ks if 4 <= k <= n // 2]
-    assert abs(np.polyfit(np.log(lo), np.log([r[k] for k in lo]), 1)[0] - 1) < 0.15
+
+
+@functools.cache
+def _k_slopes(n, first=0):
+    """Over SETS seeds from ``first``, one seed per set."""
+    lo = [k for k in (4, 8, 16, 32, 64, 128) if k <= n // 2]
+    return Mean.of([log_slope(lo, [_direction(n, k, seed)[0] for k in lo]) for seed in range(first, first + SETS)])
+
+
+def _branches():
+    """The exponents of the rank along K of the engine's unsaturated and saturated entry branches (rank = n^2
+    entry^2)."""
+    entry = _entry(Orthogonal(rank=Mono.of(k=1)))
+    return [2 * float(next(t for t in entry.terms if cond(t.get("k"))).get("k"))
+            for cond in (lambda e: e > 0, lambda e: e == 0)]
+
+
+# the slope over K = 4 .. n / 2 below the engine's unsaturated exponent beyond the band, measured on held-out seeds
+# SETS .. 2 SETS - 1 (`_k_slopes(256, SETS)`; K = n / 2 is within the switch; `slope_null.FINDING`)
+K_OFFSET = Mean(-0.050, 0.0070, 7)
+
+
+def test_rank_grows_like_the_unsaturated_branch_below_the_switch():
+    """Below the switch the rank grows with K, not like the saturated branch: the slope over K = 4 .. n / 2 rejects the
+    saturated exponent with power, and is the engine's unsaturated one at its recorded offset (`K_OFFSET`)."""
+    below, above = _branches()
+    mean = _k_slopes(256)
+    assert mean.rejects(above, at=below), (mean, above, below)
+    assert not slope_null.misses({"K": mean}, {"K": below}, {"K": K_OFFSET})
+
+
+def _entry(orthogonal):
+    return orthogonal.entry(Mono.of(gradient=1), Mono.of(width=1), Mono.of(width=1))
+
+
+WIDTHS = [32, 64, 128, 256, 512]
+
+
+@functools.cache
+def _ray_curves(rho, first=0):
+    """Over SETS seeds from ``first``, undamped (eps = 0): the normalisation's damping eps / |G|, |G| ~ n, would add its
+    own width dependence."""
+    return [[math.sqrt(_direction(n, max(1, round(n ** rho)), seed, eps=0.0)[0] / (n * n)) for n in WIDTHS]
+            for seed in range(first, first + SETS)]
+
+
+def _ray_exponents(rho):
+    """The engine's entry exponent along K = width^rho, and the nearest exponent of the other rank regimes (one, the
+    full width), None where there is none."""
+    rank = Mono.of(width=F(rho).limit_denominator(4)) if rho > 0 else "one"
+    engine = float(_entry(Orthogonal(rank=rank)).get("width"))
+    others = {float(_entry(Orthogonal(rank=rank)).get("width")) for rank in ("one", Mono.of(width=1))} - {engine}
+    return engine, min(others, key=lambda e: abs(e - engine)) if others else None
+
+
+# the last slope (widths 256 .. 512) off the engine's exponent beyond the band, measured on held-out seeds SETS ..
+# 2 SETS - 1 (`_ray_curves(rho, SETS)`; `slope_null.FINDING`; regression tripwires): the rank's finite-K terms
+RAY_OFFSETS = {1.0: Mean(0.019, 0.0011, 7), 1.5: Mean(0.052, 0.0017, 7)}
 
 
 @pytest.mark.parametrize("rho", [0.0, 0.5, 1.0, 1.5])
-def test_entry_slope_along_rays_matches_the_engines_entry_exponent(rho):
-    """RMS entry of the executed direction ~ width^(min(rho,1)/2 - 1) along K = width^rho."""
-    widths = [32, 64, 128, 256]
-    slopes = []
-    for seed in SEEDS:
-        vals = []
-        for n in widths:
-            r_eff, _, _ = _direction(n, max(1, round(n ** rho)), seed)
-            vals.append(math.sqrt(r_eff / (n * n)))
-        slopes.append(np.polyfit(np.log(widths), np.log(vals), 1)[0])
-    engine = Orthogonal(rank=Mono.of(width=F(rho).limit_denominator(4)) if rho > 0 else "one").entry(
-        Mono.of(gradient=1), Mono.of(width=1), Mono.of(width=1))
-    assert abs(np.mean(slopes) - float(engine.get("width"))) < 0.1, (np.mean(slopes), engine)
-    assert np.std(slopes) < 0.05
+def test_entry_slope_along_rays_is_the_engines_entry_exponent(rho):
+    """RMS entry of the executed direction ~ width^(min(rho,1)/2 - 1) along K = width^rho: its last slope over widths
+    32 .. 512, over independent seeds, rejects the nearest other rank regime (one, the full width) with power and is the
+    engine's exponent at its recorded offset (`RAY_OFFSETS`)."""
+    engine, other = _ray_exponents(rho)
+    last = slope_null.windows(_ray_curves(rho), WIDTHS)[-1]
+    if other is not None:
+        assert last.rejects(other, at=engine), (last, engine, other)
+    offsets = {rho: RAY_OFFSETS[rho]} if rho in RAY_OFFSETS else {}
+    assert not slope_null.misses({rho: last}, {rho: engine}, offsets)
 
 
 # ----- the fixed-depth Newton-Schulz branches ------------------------------------------------------------------------
 
 KNEE = GAIN ** 2                                    # a flat rank-r spectrum reaches a^-K at r = a^(2K)
 LINEAR = Chain(Orthogonal(branch="linear"), "muon")
+
+
+ROUNDING = 64 * np.finfo(float).eps     # a bound on the float evaluation's rounding (8 u per Newton-Schulz step)
+
+
+def _majorant_tail(s: float, terms: int) -> float:
+    """A bound on |p_K(s) / (a^K s)| past its first ``terms`` (at most 3) terms in s^2: the same tail of the K-fold
+    composition of a x + |b| x^3 + |c| x^5 (composing series of nonnegative coefficients majorises each coefficient),
+    in exact rational arithmetic."""
+    a, b, c = (F(abs(v)) for v in NEWTON_SCHULZ)
+    x = y = F(s)
+    head = (F(1), F(0), F(0))
+    for _ in range(NEWTON_SCHULZ_STEPS):
+        x = a * x + b * x ** 3 + c * x ** 5
+        A, B, C = head
+        head = (a * A, a * B + b * A ** 3, a * C + 3 * b * A * A * B + c * A ** 5)
+    return float(x / (head[0] * y) - sum(h / head[0] * y ** (2 * j) for j, h in enumerate(head[:terms])))
 
 
 def _lifted(values) -> int:
@@ -254,11 +326,16 @@ def test_flat_spectrum_is_polar_below_and_linear_above_the_absolute_crossover():
     s = ranks ** -0.5
     p = newton_schulz_polynomial(s)
     assert not any(spectrum_status([x], [1.0]).polar_like for x in s)
-    assert np.polyfit(np.log(ranks), np.log(p), 1)[0] == pytest.approx(-0.5, abs=2e-3)
-    # p / (a^K s) - 1 is the derived cubic term, with an O(a^(2K) / r) relative remainder
-    remainder = np.abs((p / (GAIN * s) - 1) / (linear_cubic() * s * s) - 1)
-    assert remainder[0] < 0.05
-    assert np.polyfit(np.log(ranks), np.log(remainder), 1)[0] == pytest.approx(-1, abs=0.05)
+    # the linear branch multiplies the spectrum by a^K, so p has s's own exponent in the rank within the polynomial's
+    # derived remainder (`slope_null.bounded`), not the polar branch's flat one
+    local = lambda values: np.diff(np.log(values)) / np.diff(np.log(ranks))     # noqa: E731
+    deviations = [-math.log(1 - _majorant_tail(x, 1)) + ROUNDING for x in s]
+    slope_null.bounded(ranks, p, local(s)[0], deviations, 0.0)
+    # p / (a^K s) is 1 + c s^2 + e s^4 (`linear_cubic`, `linear_quintic`) within its tail past s^4, each bound below
+    # half the quintic term (a quintic off by half itself fails)
+    residual = p / (GAIN * s) - 1 - linear_cubic() * s ** 2 - linear_quintic() * s ** 4
+    tail = np.array([_majorant_tail(x, 3) for x in s]) + ROUNDING
+    assert np.all(np.abs(residual) <= tail) and np.all(tail < abs(linear_quintic()) * s ** 4 / 2), (residual, tail)
 
 
 def test_dense_orthogonalise_is_the_quintic_on_singular_values_down_to_the_linear_branch():
