@@ -8,7 +8,8 @@ from pathlib import Path
 from experiments import hdit_transfer as ht
 from experiments import hf_transfer as hf
 
-JUPITER = ht.Protocol(steps=5000, batch=128, proxy=(256, 512, 4, 4), centre=-10.0, device="cuda", matmul="high")
+JUPITER = ht.Protocol(steps=5000, batch=128, proxy=(256, 512, 4, 4), centre=-10.0, device="cuda", matmul="high",
+                      sequential=True)
 
 
 @dataclass(frozen=True)
