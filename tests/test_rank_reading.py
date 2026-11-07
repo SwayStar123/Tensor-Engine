@@ -14,8 +14,8 @@ from tensor_engine import Mono, derive_for, parameterize, primitives, rules
 from tensor_engine.claims import FLAT_UPDATE_ACTION
 from tensor_engine.assumptions import BALANCED_EXPOSURE, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, INPUT_SET_DRIFT, LAG_LIFT, RANK_READING, Assignment, Chain, Elementwise,
-                                    Grafted, Kronecker, Orthogonal, Rotated, Sphere, Wrapper, _lifted_crossings,
-                                    _outer_products, counted_rank, lag_bounds, read_rank)
+                                    Grafted, Kronecker, Orthogonal, Rotated, Sphere, Wrapper, _ONE_TERM,
+                                    _lifted_crossings, _outer_products, counted_rank, lag_bounds, read_rank)
 from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT, BaseCount, crossovers
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE
@@ -404,9 +404,13 @@ def test_a_lifted_meeting_past_the_settled_r_is_in_closed_form_not_dropped():
     settled = lag_bounds(Orthogonal(), 2.0 ** 40)[1]
     assert below[0].holds == "below" and below[0].ratio == pytest.approx((2 ** 8 * settled) ** 4, rel=1e-9)
     assert below[1] == settled and below[0].counts == (fan, uses)
-    with pytest.raises(ValueError, match="shrink along width"):
-        _lifted_crossings("width", Fraction(-1), (BaseCount("uses", "uses", Mono.of(width=-1), 64), fan), Orthogonal(),
-                          1)
+    # a shrinking R = 64 / x (a routed share) below the fan at the lift's low end: its stretch ends at one term per
+    # step, x = 64, unlifted
+    shrinking = BaseCount("uses", "uses", Mono.of(width=-1), 64)
+    assert 64 * lag_bounds(Orthogonal(), 64)[0] < fan.base
+    ((end, constant),) = _lifted_crossings("width", Fraction(-1), (shrinking, fan), Orthogonal(), 0)
+    assert (end.holds, end.ratio, end.other, end.counts, constant) == ("below", pytest.approx(64), 0,
+                                                                       (shrinking, _ONE_TERM), 1.0)
 
 
 def test_a_measurement_past_step_one_is_bounded_by_the_lifted_crossing_only_there():
@@ -645,11 +649,33 @@ def test_a_routed_share_that_is_not_a_whole_count_is_refused_not_truncated():
         routed_share(5, Fraction(1, 4), "terms")
 
 
-def test_a_routed_member_whose_share_shrinks_is_refused():
-    """Experts growing with the width at a fixed k: each sees a shrinking share of the uses, below one term per step
-    past some width, so no rank is read."""
-    with pytest.raises(ValueError, match="parameter up: rank 'auto': a routed member's terms per step .* shrink"):
-        derive_for(_moe_graph(4 * MANY, experts_grow=True), Chain(Orthogonal(rank="auto")))
+@pytest.mark.parametrize("base_uses", [4 * FEW, 4 * MANY])
+def test_a_routed_member_whose_share_shrinks_reads_it_until_one_term_per_step(base_uses):
+    """Experts growing with the width at a fixed k: each sees a share k / N of the uses that shrinks along the width.
+    Above the fans at the base (4 * MANY) r is the fans until the share meets them, as for any term (`_step_one`);
+    below them (4 * FEW) r is the shrinking share itself, which holds until it is one term per step: there the member
+    goes unselected at some steps, the derivation's `ROUTED_SELECTION` crossover, which the reading states. Past step
+    one the lifted reading never outlasts it."""
+    from tensor_engine.assumptions import ROUTED_SELECTION
+    graph = _moe_graph(base_uses, experts_grow=True)
+    geometry = param_geometry(graph)["up"]
+    share = _outer_products(geometry)[0]
+    reading = _read(geometry)
+    assert share.size.get("width") < 0 and reading.stated == (RANK_READING, BALANCED_EXPOSURE, ROUTED_SELECTION,
+                                                               LAG_LIFT)
+    d = derive_for(graph, Chain(Orthogonal(rank="auto")))
+    found = _rank_crossovers(d, "up")
+    (selection,) = (c.crossover for c in d.crossovers[("delta", "up")]
+                    if c.claim == ROUTED_SELECTION.name and c.axis == "width")
+    if share.base > FAN:
+        e_fan = geometry.fan_out.get("width")
+        assert reading.rank == "full" and [(c.holds, c.ratio) for c in reading.crossings if c.axis == "width"] == \
+            _step_one(share.base, share.size.get("width"), FAN, e_fan, e_fan)
+    else:
+        assert reading.rank == ExactRank(share.size) and reading.base == share.base
+        assert found["width", "below", "step one"] == (pytest.approx(selection), 1.0)
+    assert all(ratio <= selection * (1 + 1e-12) for (axis, holds, _), (ratio, _) in found.items()
+               if axis == "width" and holds == "below")
 
 
 def test_a_routed_member_without_its_exposure_refuses_only_the_rank_reading():

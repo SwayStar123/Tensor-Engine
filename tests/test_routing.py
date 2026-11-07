@@ -31,13 +31,15 @@ from scipy.stats import binom
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation,
                            derive_for, export_rules, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
-from tensor_engine.assumptions import (BALANCED_EXPOSURE, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
-                                       UNSPLIT_ROUTER_UPDATE)
+from tensor_engine.assumptions import (BALANCED_EXPOSURE, ROUTED_SELECTION, ROUTED_SIGN_COHERENCE,
+                                       SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTER_UPDATE, ExactRank)
 from tensor_engine.bounds import LOWER, UPPER, Bound
+from tensor_engine.calculus import RANK_READING, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import UnitInit, parameterize
 from tensor_engine.graph import Count, Reduction
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.model_zoo.models import topk_moe
@@ -699,7 +701,6 @@ def test_a_routed_members_selection_ends_where_p_k_over_n_falls_below_one():
     crossed where c's share of P(selected) moves the slope by the tolerance compared at. The router's columns carry the
     selection too (its gradient for member e sums over the positions selecting e)."""
     from tensor_engine import validate
-    from tensor_engine.assumptions import ROUTED_SELECTION
     d, kwargs = _route_case_derivation(ADAM)
     selected = kwargs["batch"] * kwargs["seq"] * MOE_BASE["topk"] / MOE_BASE["experts"]
     assert selected > 1
@@ -728,7 +729,6 @@ def test_a_routed_members_change_leaves_its_rule_past_one_selecting_position():
     changes fall with N there (each goes unselected at some steps), so those rows are undetermined and measured below
     the allowance; every row the derivation still determines conforms."""
     from tensor_engine import validate
-    from tensor_engine.assumptions import ROUTED_SELECTION
     from tensor_engine.primitives import conformance_cases
     case = conformance_cases()["route"]
     selected = dict(case.kwargs)["batch"] * dict(case.kwargs)["seq"] * MOE_BASE["topk"] / MOE_BASE["experts"]
@@ -1080,13 +1080,21 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
     route_op = next(op for op in t.graph.ops if op.kind == "route")
     assert route_op.attrs["base_scale"] == 1.5 and route_op.inputs[0].dims[0].size == Mono.of(experts=1)
     assert any(op.kind == "act" and op.attrs["fn"] == router for op in t.graph.ops)
-    for opt in (ADAM, MUON):
+    for opt in (ADAM, MUON, HYPERP):
         d = derive_for(t.graph, opt)
         assert not d.issues, (opt.name, d.issues)
-    # HyperP's sphere steps rest on a full rank, which the trace's counts read: a member's k / N of its 16 uses per
-    # step shrinks along the experts, below its fans past some size, so it is refused there
-    with pytest.raises(ValueError, match="parameter w_gate: .* a routed member's terms per step .* shrink along experts,"):
-        derive_for(t.graph, HYPERP)
+    # HyperP's sphere steps rest on a full rank, which the trace's counts read: a member's k / N of its uses per step
+    # is below its fans and shrinks along the experts, so it is the rank until one term per step, where the member's
+    # selection crossover sits too
+    geometry = param_geometry(d.graph)
+    for name in ("w_gate", "w_up", "w_down"):
+        rows = d.crossovers[("delta", name)]
+        (selected,) = {c.crossover for c in rows if c.claim == ROUTED_SELECTION.name}
+        (end,) = {c.crossover for c in rows if c.claim == RANK_READING.name and c.axis == "experts"
+                  and c.holds == "below" and c.regime == "step one"}
+        assert ROUTED_SELECTION in d.param_stated[name] and end == pytest.approx(selected)
+        share = _outer_products(geometry[name])[0]
+        assert dict(d.assumptions.update_ranks)[name] == ExactRank(share.size) and share.size.get("experts") < 0
     rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
     assert rules_["w_down"].eps.get("experts") == F_(-1, 2)
 

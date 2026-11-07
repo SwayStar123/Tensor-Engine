@@ -35,7 +35,8 @@ from typing import TYPE_CHECKING, Callable
 import numpy as np
 
 from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
-                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, ExactRank, Monotonicity, Stated, Structure)
+                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, ExactRank, Monotonicity,
+                          Stated, Structure)
 from .capture import Law
 from .crossover import BaseCount, Crossover
 from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
@@ -1360,14 +1361,14 @@ RANK_ONE_GRADIENT = Stated(
 
 def _checked_rank(owner: str, rank, block=None):
     """``rank`` with a Mono or `ExactRank` equal to ONE read as "one"; rejects other than "full", "one", "auto", a Mono
-    or `ExactRank` no axis shrinks (a rank is at least 1), and "auto" or an `ExactRank` with a ``block`` (its fans have
-    no base size to read the rank at)."""
+    no axis shrinks (a rank is at least 1) or an `ExactRank` (a read rank: one that shrinks carries its crossing at one,
+    `_crossings`), and "auto" or an `ExactRank` with a ``block`` (its fans have no base size to read the rank at)."""
     if (rank == "auto" or isinstance(rank, ExactRank)) and block is not None:
         raise ValueError(f"{owner} rank {rank!r} with block {block}: a block's rank is min(R, b_in, b_out) over the "
                          "block's fans, which have no base size to read it at; give the rank")
     value = rank.r if isinstance(rank, ExactRank) else rank
     if isinstance(value, Mono):
-        if not ONE.le(value):
+        if not (isinstance(rank, ExactRank) or ONE.le(value)):
             raise ValueError(f"{owner} rank {rank}: a rank cannot shrink along an axis (exponents >= 0)")
         return "one" if value == ONE else rank
     if rank not in ("full", "one", "auto"):
@@ -1380,7 +1381,8 @@ RANK_READING = Stated(
     "rank='auto' reads the gradient's rank r = min(R, b_in, b_out) at the base build: R the parameter's outer-product "
     "terms per step summed over its uses (a routed member's: the share k / N selecting it), capped by the distinct "
     "inputs they read (a vocab smaller than the width), b_in, b_out its read fans. r is the term smallest there, with "
-    "its exponents (`ExactRank`: not re-minned with the fans by exponents). Past a crossover (`Derivation.crossovers`) "
+    "its exponents (`ExactRank`: not re-minned with the fans by exponents); a shrinking R (a routed share) holds until "
+    "it falls below one term per step (`ROUTED_SELECTION`). Past a crossover (`Derivation.crossovers`) "
     "another term is the smallest and its regime's exponents apply: the derived ones do not transfer across it. Read "
     "at step one (one lag); past it the momentum history lifts R (`LAG_LIFT`).")
 
@@ -1492,6 +1494,7 @@ class RankReading:
 
 
 _SETTLED = 2.0 ** 40        # the R past which a lag lift is taken settled at its value there (`_lifted_crossings`)
+_ONE_TERM = BaseCount("one", "one outer-product term per step", ONE, 1)     # where a shrinking R's reading ends
 
 
 def _meeting(a: BaseCount, b: BaseCount, axis: str) -> float:
@@ -1507,13 +1510,12 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
     constant (L at it where R is one of its terms, else 1). The first stretch of ``derived`` ends in a "below"
     crossing, the last starts with an "above" one. Fixed terms meet in closed form; L(R) R is not monotone, so R's
     meetings are bracketed on a 2^(1/8) grid (two within one step are missed) and bisected, up to R = `_SETTLED`, past
-    which L is taken settled and the meeting is closed form."""
+    which L is taken settled and the meeting is closed form; a shrinking R's stretch ends at R = 1 (`_ONE_TERM`)."""
     uses, others = terms[0], terms[1:]
     e_r = float(uses.size.get(axis))
-    if e_r < 0:
-        raise ValueError(f"rank 'auto': the uses per step shrink along {axis} ({uses.size}); give the rank")
-    # past R = `_SETTLED` L is taken settled at its value there (Muon's: 1 to 1e-4 from R = 2^28)
-    settled = max(0.0, (math.log(_SETTLED) - math.log(uses.base)) / e_r) if e_r > 0 else math.inf
+    # L settles past R = `_SETTLED` (Muon's: 1 to 1e-4 from R = 2^28); a shrinking R's reading ends at R = 1
+    end = _SETTLED if e_r > 0 else 1.0
+    settled = max(0.0, (math.log(end) - math.log(uses.base)) / e_r) if e_r != 0 else math.inf
 
     def lift(s):            # L at the R of log ratio s (the use count's own, also where a smaller term caps it)
         return lag_bounds(transform, uses.base * math.exp(e_r * min(s, settled)))[which]
@@ -1522,7 +1524,7 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
         own = math.log(term.base) + float(term.size.get(axis)) * s
         return own + math.log(lift(s)) if term is uses else own
 
-    meetings = {0.0: 1.0}           # log ratio -> ratio
+    meetings = {0.0: 1.0} | ({settled: math.exp(settled)} if e_r < 0 else {})       # log ratio -> ratio
     for i, a in enumerate(others):
         for b in others[i + 1:]:
             if a.size.get(axis) != b.size.get(axis):
@@ -1552,14 +1554,14 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
                 meetings[float((s0 + s1) / 2)] = math.exp((s0 + s1) / 2)
     points = sorted(m for m in meetings if m >= 0)
     mids = [(a + b) / 2 for a, b in zip(points, points[1:])] + [points[-1] + 1]
-    mins = [min(terms, key=lambda term: log_value(term, s)) for s in mids]
-    holds = [Fraction(term.size.get(axis)) == derived for term in mins]
+    mins = [_ONE_TERM if e_r < 0 and s > settled else min(terms, key=lambda term: log_value(term, s)) for s in mids]
+    holds = [term is not _ONE_TERM and Fraction(term.size.get(axis)) == derived for term in mins]
 
     def crossing(i, side):      # at points[i], between the min terms of intervals i - 1 and i
         before, after = mins[i - 1], mins[i]
         other = Fraction((after if side == "below" else before).size.get(axis))
         c = RankCrossing(axis, side, derived, other, meetings[points[i]], (before, after))
-        return c, lift(points[i]) if uses in c.counts else 1.0
+        return c, lift(points[i]) if uses in c.counts and _ONE_TERM not in c.counts else 1.0     # R = 1: unlifted
     if not any(holds):          # the lift moved the base's min off the derived term: it holds nowhere
         counts = tuple(dict.fromkeys((mins[0], uses)))
         return ((RankCrossing(axis, "below", derived, Fraction(mins[0].size.get(axis)), 1.0, counts), lift(0.0)),)
@@ -1710,7 +1712,8 @@ def lag_count(transform: Transform, uses: float) -> float | None:
 
 def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, ...]]:
     """R before the input-set cap, the uses per step, and what reading it rests on: a routed member's share k / N of
-    them rests on `BALANCED_EXPOSURE`."""
+    them rests on `BALANCED_EXPOSURE`, and where it shrinks along an axis on `ROUTED_SELECTION` (it holds until one
+    term per step, `_crossings`)."""
     what = "uses per step (batch x positions, summed over its uses)"
     shares = set(geometry.routed) - {None}
     if not shares:
@@ -1722,18 +1725,17 @@ def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, .
         raise ValueError("rank 'auto': a routed member's share k / N is not recorded (no route exposure); give the "
                          "rank")
     size, base = use_terms(geometry.uses, geometry.base_uses, share)
-    if not ONE.le(size):
-        shrinks = ", ".join(axis for axis in sorted(size.axes) if size.get(axis) < 0)
-        raise ValueError(f"rank 'auto': a routed member's terms per step {size} (k / N of its uses {geometry.uses}) "
-                         f"shrink along {shrinks}, below one per step past some size; give the rank")
     return (BaseCount("uses", f"its routed share k / N of the {what}", size, base),
-            (RANK_READING, BALANCED_EXPOSURE))
+            (RANK_READING, BALANCED_EXPOSURE) + (() if ONE.le(size) else (ROUTED_SELECTION,)))
 
 
 def _crossings(axis: str, first: BaseCount, terms: list[BaseCount]) -> list[RankCrossing]:
     """Along ``axis`` r = min of ``terms`` is ``first`` (the smallest at the base) until the first term of smaller
-    exponent meets it (`_meeting`): a "below" crossing there; none where no term grows slower."""
+    exponent meets it (`_meeting`), or a shrinking ``first`` (R, a routed share) falls below one term per step
+    (`_ONE_TERM`): a "below" crossing there; none where neither happens."""
     meets = [(_meeting(first, c, axis), c.size.get(axis), c) for c in terms if c.size.get(axis) < first.size.get(axis)]
+    if first.size.get(axis) < 0:
+        meets.append((_meeting(first, _ONE_TERM, axis), Fraction(0), _ONE_TERM))
     if not meets:
         return []
     ratio, other, nxt = min(meets, key=lambda m: m[:2])
