@@ -215,7 +215,8 @@ _REGISTRY_CACHE = ("the corpus never changes the activation registry; tests/test
                    "test_an_activation_registered_at_run_time_has_its_own_rules does")
 
 _ATTRIBUTED = ("the attribution of a rule call's terms to claims (`claims.attainment.Symbolic`) runs in the solver's "
-               "attainment pass, never inside a differential query; it changes no exponent the model compares")
+               "attainment pass on symbolic inputs, never inside a differential query: its values carry tag axes "
+               "(`Symbolic._tag`) the Lean model has no counterpart for, so a query run under it compares nothing")
 
 UNEXERCISED_BRANCHES = {
     ("tensor_engine/primitives/act.py", "_registered", "if",

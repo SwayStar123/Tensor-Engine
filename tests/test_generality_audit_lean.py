@@ -10,9 +10,8 @@ from tensor_engine import nondegeneracy as nd
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.claims import ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_LIPSCHITZ, attainment
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.primitives.act import Act
 from tests.lean_runner import FORMAL, executed_activations
-from tests.test_claims_elementwise import _act_routes, _states
+from tests.test_claims_elementwise import _act_routes, _states, act_arms
 
 
 def _routed(direction: str, claim: str) -> list[str]:
@@ -89,8 +88,10 @@ def _hf(text: str, anchor: str) -> list[str]:
 
 def _forward_routes() -> dict[str | None, list[str]]:
     """Forward claim (None: output ~ input) -> the activations the generated act rule routes to it."""
-    case = Act().rule_set.forward.then
-    return {getattr(body, "name", None): sorted(fns) for fns, body in case.cases}
+    routes: dict = {}
+    for claim, fns in act_arms("forward"):
+        routes.setdefault(claim, []).extend(fns)
+    return {claim: sorted(fns) for claim, fns in routes.items()}
 
 
 def _link_fns(paths: list[str], pattern: str) -> list[list[str]]:
@@ -111,10 +112,12 @@ def test_lean_forward_links_cover_each_forward_route(claim, fns):
     assert sorted({fn for link in links for fn in link} & set(fns)) == _expect_covered(f"forward:{claim}", fns)
 
 
-@pytest.mark.parametrize("anchor, claim", [("theorem act_change_le ", "ACT_LIPSCHITZ"),
-                                           ("theorem deltaHyp_act_of_claim ", "ACT_LIPSCHITZ"),
-                                           ("theorem act_softplus_change_le ", "ACT_SOFTPLUS_LIPSCHITZ"),
-                                           ("theorem deltaHyp_act_softplus_of_claim ", "ACT_SOFTPLUS_LIPSCHITZ")])
+DELTA_LINKS = [("theorem act_change_le ", "ACT_LIPSCHITZ"), ("theorem deltaHyp_act_of_claim ", "ACT_LIPSCHITZ"),
+               ("theorem act_softplus_change_le ", "ACT_SOFTPLUS_LIPSCHITZ"),
+               ("theorem deltaHyp_act_softplus_of_claim ", "ACT_SOFTPLUS_LIPSCHITZ")]
+
+
+@pytest.mark.parametrize("anchor, claim", DELTA_LINKS)
 def test_lean_delta_links_are_the_routed_set(anchor, claim):
     """A delta link (`act_change_le` / `deltaHyp_act_of_claim`, and their softplus forms) admits exactly the
     activations the act rule routes to its claim."""
@@ -138,15 +141,24 @@ def test_link5_uniform_change_bound_covers_every_constant():
     assert max(value for _, value in ACT_LIPSCHITZ.constants) <= Fraction(int(num), int(den))
 
 
-@pytest.mark.parametrize("path, anchor", [
-    ("TensorEngine/Proofs/RuleCheck/LinkBundlesBasic.lean", "theorem actFn_zero "),
-    ("TensorEngine/Proofs/RuleCheck/LinkBundles.lean", "theorem reluClaims_of_real "),
-])
+RELU_CLAIMS_LINKS = [("TensorEngine/Proofs/RuleCheck/LinkBundlesBasic.lean", "theorem actFn_zero "),
+                     ("TensorEngine/Proofs/RuleCheck/LinkBundles.lean", "theorem reluClaims_of_real ")]
+
+
+@pytest.mark.parametrize("path, anchor", RELU_CLAIMS_LINKS)
 def test_relu_claims_links_are_the_lipschitz_activations_vanishing_at_zero(path, anchor):
     """`ReluClaims` (forward from ACT_LIPSCHITZ at the base point 0) is derived for exactly the activations routed to
     ACT_LIPSCHITZ with phi(0) = 0."""
     routed = [fn for fn in _routed("delta", "ACT_LIPSCHITZ") if ACTIVATIONS[fn].zero_at_zero]
     assert _hf(_lean_source(path), anchor) == _expect_covered(f"relu_claims:{anchor.split()[1]}", routed)
+
+
+def test_every_open_link_key_is_checked():
+    """Each `L9_OPEN` key is one a link test checks (a key nothing reads, such as a renamed route, would hide a gap)."""
+    keys = {"link8_vjp", *(f"forward:{claim}" for claim in _forward_routes()),
+            *(f"delta:{anchor.split()[1]}" for anchor, _ in DELTA_LINKS),
+            *(f"relu_claims:{anchor.split()[1]}" for _, anchor in RELU_CLAIMS_LINKS)}
+    assert set(L9_OPEN) <= keys, sorted(set(L9_OPEN) - keys)
 
 
 def test_act_backward_adjoint_states_every_backward_routed_map():

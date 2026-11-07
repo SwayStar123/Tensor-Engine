@@ -48,8 +48,8 @@ CONVOLUTION_SIZES = 0.3     # 8-32 channels through 3-tap kernels: the taps' con
 L2_SIZES = 0.15             # 4-16 entries normalised: the norm's 1/count correction
 BRACKET_SIZES = 0.1         # 16-256 positions at d_model 64: the q, k, v gradients against the CLT / coherent bracket
 ATTENTION_SIZES = 0.2       # the same: the scores' and weights' forward scales, through the softmax's 1/T corrections
-GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; passing maps' max |slope - exponent| on seeds
-                            # 0-63 / held-out 1000+: GCN 0.06 / 0.08, GAT (0-619) 0.15 / 0.11 (findings 2026-11-07)
+GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; calibrated max |slope - exponent| (seeds 0-63,
+                            # GAT 0-619 / held-out 1000+): GCN 0.06 / 0.08, GAT 0.15 / 0.11 (findings 2026-11-07)
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
 GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check) at GRAPH_SIZES
@@ -698,9 +698,9 @@ def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
     scale (measured -0.48 se 0.05 on seeds 0-62, -0.37 to -0.41 on held-out 1000+; the engine's is 0)."""
     traced, checks = _node_map_checks("index_add", bias=True, outputs=2)
     assert expected_quantities(traced.graph) - set(traced.unobservable) <= measured(checks)
-    failing = off(checks, GRAPH_SIZES)
-    assert all(f.startswith("forward head.bias ") for f in failing), failing
-    if failing:
+    assert [f for f in off(checks, GRAPH_SIZES) if not f.startswith("forward head.bias ")] == []
+    failing = validate.fired(checks, GRAPH_SIZES)
+    if len(failing) == 1 and failing[0].startswith("forward head.bias "):
         raise OpenMiss(failing)
 
 

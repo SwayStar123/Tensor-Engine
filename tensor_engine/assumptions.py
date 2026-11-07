@@ -509,8 +509,8 @@ def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         f"{op} is {fn}, whose claims ({', '.join(claims)}) hold on a bounded input range |x| <= M. The graph bounds its "
         "input's entries at init (`primitives.base.entry_tail`, derived in Python, not formalised in Lean), with M = "
         "O(1) on every axis, taken to persist through training (a cap holds it at every step). M is the Lipschitz "
-        "certificate's max-norm bound of the input, refused where it is a constant reaching the activation's float32 "
-        "overflow (exp: 88.72).",
+        "certificate's max-norm bound of the input; that certificate refuses a constant M reaching the activation's "
+        "float32 overflow (exp: 88.72), while the derived exponents, which read no constant, still hold M = O(1).",
         consequence=claims)
 
 

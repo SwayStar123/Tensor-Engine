@@ -97,6 +97,7 @@ from tensor_engine.primitives.unfold import conformance_graph as unfold_graph
 from tensor_engine.primitives.zero import conformance_graph as zero_graph
 from tensor_engine.primitives.scan import conformance_graph as scan_graph
 from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str, semantics, vocabulary, walk
+from tensor_engine.rulelang.lean import camel
 from tensor_engine.rulelang.vocabulary import fixes_sums
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
@@ -770,14 +771,12 @@ def _rule_window():
                 sink |= taken
 
 
-def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
-          deviation_axis="", deviations=None):
-    """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs."""
-    has_factor = "factor" in op.attrs
+def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis="", deviations=None) -> dict:
+    """The fields of `_call`'s query."""
     fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
     if fn in ("forward", "delta"):
         fields.update(_param_fields(p), channel=channel,
-                      factor=_o(factor if has_factor else None), exact=_o(exact),
+                      factor=_o(factor if "factor" in op.attrs else None), exact=_o(exact),
                       deviation_axis=deviation_axis or "-", deviations=_devs(op, deviations))
         if fn == "delta":
             fields.update(dxs=_l(dxs))
@@ -785,8 +784,12 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
         fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
     else:
         fields.update(factor=_m(factor))
-    return _query(fn, fields), _expected_answer(impl, fn, op, xs, dxs, g, p, factor, exact, a, channel,
-                                                deviation_axis, deviations)
+    return fields
+
+
+def _call(impl: dict, fn: str, *args):
+    """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs."""
+    return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
 
 
 def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
@@ -1683,6 +1686,69 @@ def test_regime_evaluators_agree_on_nonzero_gain_and_missing_gain():
     assert not _mismatches(dict((saturating, nonsaturating, missing_gain)))
 
 
+def _flag_queries(graphs) -> dict[str, tuple[str, dict]]:
+    """A `flags` query per rule call of ``graphs``' corpus -> (the rule, the flags it read and their values): an answer
+    agreeing on every flag takes each flag-guarded arm the Python rule took."""
+    module = importlib.import_module(__name__)
+    real_call, real_flags = _call, dict(vocabulary.FLAGS)
+    read: dict = {}
+    calling = [False]       # only a query's own rule call records (the derivation's calls do not)
+    queries: dict = {}
+
+    def reading(name):
+        def flag(env):
+            value = real_flags[name](env)
+            assert not calling[0] or read.setdefault(name, value) == value, name
+            return value
+        return flag
+
+    def call(impl, fn, *args):
+        read.clear()
+        calling[0] = True
+        try:
+            return real_call(impl, fn, *args)
+        finally:
+            calling[0] = False
+            if read and fn in ("forward", "delta", "backward"):
+                names = sorted(read)
+                fields = {**_call_fields(fn, *args), "names": "|".join(map(camel, names))}
+                queries[_query("flags", fields)] = (fn, {n: read[n] for n in names})
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(module, "_call", call)
+        for name in real_flags:
+            patch.setitem(vocabulary.FLAGS, name, reading(name))
+        collect(graphs, builtin=False)
+    return queries
+
+
+def _flag_mismatches(queries: dict) -> list[str]:
+    expected = {q: "ok flags=" + "|".join(f"{camel(n)}:{int(v)}" for n, v in read.items())
+                for q, (_, read) in queries.items()}
+    return [f"{q[:300]}\n  python: {expected[q]}\n  lean:   {ans}"
+            for q, ans in zip(expected, _run_lean(list(expected))) if ans != expected[q]]
+
+
+@requires_lean
+def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
+    """Lean reads every flag of every rule call on `range_graph` as Python does, each on-range activation's
+    `subgaussian_input` both ways in each rule (its arms answer alike, so only this tells them apart); a field Lean
+    misreads fails."""
+    queries = _flag_queries(("act_ranges",))
+    on_range = {fn for fn, a in ACTIVATIONS.items() if a.on_range is not None}
+    seen = {(rule, re.search(r" fn=(\w+) ", q).group(1), read["subgaussian_input"])
+            for q, (rule, read) in queries.items() if "subgaussian_input" in read}
+    assert seen == {(rule, fn, value) for rule in ("forward", "delta", "backward") for fn in on_range
+                    for value in (False, True)}, seen
+    mismatches = _flag_mismatches(queries)
+    assert not mismatches, "\n".join(mismatches[:10])
+    module = importlib.import_module(__name__)
+    real = _op_fields
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(module, "_op_fields", lambda op: {**real(op), "subgaussian_input": "0"})
+        assert _flag_mismatches(_flag_queries(("act_ranges",)))
+
+
 @requires_lean
 @READS
 def test_lean_rule_model_equals_rules_py():
@@ -2569,8 +2635,8 @@ def _attribute_accesses(active_reads):
     flag = vocabulary.FLAGS["subgaussian_input"]
 
     def unrecorded(env):
-        # it picks only which claims an act reading cites, not its answer (`act._rule_set`), so the upstream
-        # attributes its entry tail reads have no answer witness; it reaches Lean as its own field
+        # its arms answer alike, so its upstream reads have no answer witness: its value is the witness instead
+        # (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`)
         saved, active_reads[0] = active_reads[0], None
         try:
             return flag(env)

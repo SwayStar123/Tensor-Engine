@@ -28,6 +28,7 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.primitives.act import Act
+from tensor_engine.rulelang import Claim, walk
 from tests.lean_runner import FORMAL, executed_activations
 from tests.patching import patch_claim
 from tests.rule_quantities import l2_shift as _l2_shift
@@ -337,14 +338,23 @@ def test_shared_act_claims_bound_every_activation_routed_to_them(claim, prefix, 
     assert set(constants) == {f"{prefix}_{name}" for name in routed}
 
 
+def act_arms(direction: str) -> list[tuple[str | None, tuple[str, ...]]]:
+    """(the claim it cites, None: none; its activations) per arm of the generated act rule's ``direction``, read
+    through the arm's `If`s (an on-range activation's sub-Gaussian arm cites none, `act._by_fn`)."""
+    case = getattr(Act().rule_set, direction)
+    case = case[0] if isinstance(case, tuple) else case.then
+    out = []
+    for fns, body in case.cases:
+        names = {node.name for node in walk(body) if isinstance(node, Claim)}
+        assert len(names) <= 1, (direction, fns, names)
+        out.append((next(iter(names), None), fns))
+    return out
+
+
 def _act_routes() -> list[tuple[str, str, tuple[str, ...]]]:
     """(direction, claim, activations) for every claim the generated act rule reads."""
-    out = []
-    for direction in ("forward", "delta", "backward"):
-        case = getattr(Act().rule_set, direction)
-        case = case[0] if isinstance(case, tuple) else case.then
-        out += [(direction, body.name, fns) for fns, body in case.cases if getattr(body, "name", None) is not None]
-    return out
+    return [(direction, claim, fns) for direction in ("forward", "delta", "backward")
+            for claim, fns in act_arms(direction) if claim is not None]
 
 
 def _states(identity: str, term: str) -> bool:

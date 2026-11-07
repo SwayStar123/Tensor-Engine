@@ -24,6 +24,8 @@
      init_gain          size                   -> [rules.init_gain(size)]
      eval_regime        xs saturates           -> evaluate Regime with xs[0] as operand and xs[1] as gain
      prune              terms                  -> rules._prune(terms)
+     flags              names                  -> each named `rulelang.FLAGS` entry (camel case, `|`-separated) as
+                                                  the rules read it: `ok flags=<name>:<0|1>|...`
      sweep              n_in strict ops        -> solve.evaluate's propagation (`Sweep.lean`): `ops` is the ops'
                                                   field strings (the keys above plus `in`: input tensor indices
                                                   `.`-separated or `-`, `stream`: the stream's name or `_`), each
@@ -65,7 +67,7 @@
      routed over the parameter's group, `2` over another dim: `vocabulary._active_members` raises) and routed_output
      (opt: `vocabulary._routed_output`, the routed dim's size where the route is over the map's output);
      member_values (bool: a route whose values are a member-private matrix use), private_input (bool: a routed
-     linear / grouped use whose input is member-private).
+     linear / grouped use whose input is member-private), subgaussian_input (bool: `act.subgaussian_read`).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
@@ -246,6 +248,17 @@ def context (f : Fields) : Except String Ctx := do
            exact := ← opt f "exact", deviationAxis := if deviationAxis == "-" then "" else deviationAxis,
            deviations }
 
+/-- A `Flag` by its constructor's name (`rulelang.lean.camel` of its `FLAGS` key). -/
+def flagOf : String → Except String Flag
+  | "hasParam" => pure .hasParam | "ownsParam" => pure .ownsParam | "sameInputs" => pure .sameInputs
+  | "factorUnknown" => pure .factorUnknown | "initCoherent" => pure .initCoherent
+  | "coherentAverage" => pure .coherentAverage | "depthTied" => pure .depthTied | "selects" => pure .selects
+  | "transpose" => pure .transpose | "normalized" => pure .normalized | "erase" => pure .erase
+  | "normalize" => pure .normalize | "batched" => pure .batched | "copyCommon" => pure .copyCommon
+  | "insertsConstant" => pure .insertsConstant | "privateInput" => pure .privateInput
+  | "memberValues" => pure .memberValues | "subgaussianInput" => pure .subgaussianInput
+  | n => throw s!"unknown flag '{n}'"
+
 def showOpt : Option Exp → String
   | some e => e.toStr
   | none => "_"
@@ -380,6 +393,11 @@ def answer (fn : String) (f : Fields) : Except String String := do
     return ← answerSweep f
   if fn == "prune" then
     return runRule (pure ((prune (← list f "terms")).map some))
+  if fn == "flags" then
+    let env : Env := { op := ← opInfo f, xs := [], p := ← params f, ctx }
+    let shown ← ((str f "names").splitOn "|").mapM fun n => do
+      return s!"{n}:{if env.flag (← flagOf n) then 1 else 0}"
+    return s!"ok flags={"|".intercalate shown}"
   throw s!"unknown function '{fn}'"
 
 /-- One answer line for one query line. -/
