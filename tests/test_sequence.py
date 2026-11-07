@@ -130,8 +130,9 @@ def test_attention_over_values_of_their_own_input_shrinks_as_derived():
     "open (findings 2026-11-07 'Attention's read of one input keeps a score-scale floor'): o = mean(v) + Cov_s(z_s, "
     "v_s) + ..., whose second term's mean square is var(z) w^T (C o C) w over the input's Gram C, Theta(var(z)) over a "
     "fixed-size input: o ~ max(T^-1/2, sd(z)) v. The engine reads T^-1/2 (lineage drops the input through the norm), "
-    "wrong along seq; declaring the meeting (`Dependence.across`) reads Theta(1), wrong along seq ~ d at muP init "
-    "(a fix must also be checked there). attend's rule needs the scores' scale "
+    "an unreported under-estimate along seq at a fixed width; declaring the meeting (`Dependence.across`) reads "
+    "Theta(1), exact on the seq and width rays and an over-estimate along seq ~ d at muP init (a fix must also be "
+    "checked there). attend's rule needs the scores' scale "
     "(results/pro_prompts/P36_attention_score_floor.md)"))
 def test_attention_over_maps_of_one_normed_input_keeps_a_score_scale_floor():
     """The executed read over the values is flat along seq at a fixed width (measured +0.00 over T = 64..1024: the

@@ -59,8 +59,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
   derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
 - **Attention's score-scale floor.** q, k, v of one input read o ~ max(T^-½, sd(z)·rank^-½) v; attend reads T^-½
-  through a norm, Θ(1) without one, so its rule needs the scores' scale (a rule-language input), and position_reduce
-  a nonnegative op's mean. → findings 2026-11-07, `results/pro_prompts/P36_attention_score_floor.md`
+  through a norm (an unreported under-estimate along seq), Θ(1) without one, so its rule needs the scores' scale (a
+  rule-language input), and position_reduce a nonnegative op's mean. → findings 2026-11-07, `results/pro_prompts/P36_attention_score_floor.md`
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)
 - **Batch / duration critical path.** The axis with the weakest evidence.

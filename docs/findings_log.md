@@ -10,11 +10,12 @@ small scores o = v̄ + Σ_s w_s (z_s − z̄) v_s + O(z²), w = 1/T. Over the ma
 (C the input's Gram across positions; the cross term is odd in W_k): the mean part is value_independence's, the
 bilinear part is the delta rule's (C∘C) meeting (p26 Thm 9) at the scores' variance, ≥ var(z)/r over rank r. So
 o ~ max(T^-½, sd(z)·r^-½) v; for Gaussian inputs o → Cov(z, v) at any score scale (Stein). At μP init sd(z) ~ n^-½.
-- attend: the engine reads T^-½ through a norm (lineage drops the input), coherent (Θ(1)) without one. Both are wrong
-  on some ray: T^-½ along seq (executed +0.00, T = 64..1024, d = 16, 2 features; W_o's init seq^{β/2} correction
-  rests on it), Θ(1) along seq ~ d. `Dependence.across` would read Θ(1) for every pre-norm LM (behaviour golden and
-  `test_sequence` muS results flip), so it is not declared: the rule needs the scores' scale (strict xfail
-  `test_attention_over_maps_of_one_normed_input_keeps_a_score_scale_floor`; P36).
+- attend: the engine reads T^-½ through a norm (lineage drops the input), coherent (Θ(1)) without one. T^-½ is an
+  unreported under-estimate along seq at a fixed width (executed +0.00, T = 64..1024, d = 16, 2 features; W_o's init
+  seq^{β/2} correction rests on it), exact along seq ~ d; Θ(1) is exact on the seq and width rays, an over-estimate
+  (stable side) along seq ~ d; the crossover is T ≍ n·r, large for token inputs of high effective rank.
+  `Dependence.across` would read Θ(1) for every pre-norm LM (behaviour golden and `test_sequence` muS results flip), so it is not
+  declared: the rule needs the scores' scale (strict xfail `test_attention_over_maps_of_one_normed_input_keeps_a_score_scale_floor`; P36).
 - pool: the logits are an input of Θ(1) scale, so Cov(z, v) is Θ(1): `across` declared, read coherent (executed
   −0.04 ± 0.01 along the block, was read −½; own values −0.51).
 - position_reduce: a growing count admits no trainable map up or downstream, so no C∘C meeting can be built; but

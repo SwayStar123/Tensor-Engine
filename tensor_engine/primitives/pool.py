@@ -179,7 +179,8 @@ class Pool(Primitive):
         # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values (and, over a fixed block, the input
         # they share, as attend's), averaged over the block (2r entries with overlap: the same exponent). Values and
         # logits of one input meet across the block through its Gram: softmax(z) v ~ mean(v) + Cov_j(z_j, v_j), whose
-        # covariance is Theta(1) for Theta(1) logits (exact for jointly Gaussian ones), read coherent
+        # covariance is Theta(1) for Theta(1) logits (exact for jointly Gaussian ones), read coherent; logits
+        # shrinking along an axis leave it an upper bound (COHERENT_AVERAGE)
         size = op.attrs["block"].size
         return Dependence(((0, 1),), averaged=size, given_input=not provenance.count_grows(size), across=((0, 1),))
 
