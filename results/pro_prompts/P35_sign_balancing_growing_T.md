@@ -17,4 +17,4 @@ Width d → ∞; E experts, top-k, 1 ≤ k < E; T = T(d) tokens per step, N step
 3. **Balanced exposure.** Under which conditions does the rule make each expert's exposure k/E + o(1) after N steps (the engine's stated assumption), and at what rate in T?
 4. **Modified rule.** If item 1 has no limit, give the minimal modification that restores the finite-history transfer theorem with balancing (e.g. a proportional rule γ(k/E − ℓ_e), a smoothed sign tanh(κ_T(k/E − ℓ_e)) with stated κ_T, or a dead zone), with its limit and its step exponent.
 
-Beyond these: row 2 routers (initial scores d^{−1/2}), where the coarse scores of unselected experts tie at 0, and quantile balancing.
+Beyond these: quantile balancing.

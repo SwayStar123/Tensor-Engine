@@ -20,4 +20,4 @@ Width n fixed (≥ 4), depth L → ∞, r = √n, stream on the sphere S_r. Bloc
 2. The same for the ReLU initial flow alone (t = 0) as a sup over the sphere, which the given init result (a different quantity) does not cover.
 3. State exactly which ReLU-specific mechanism (mask flips, zero-branch atoms, kink measure) each hypothesis excludes.
 
-Beyond these: stream ε > 0, and the width dependence of the bound (n → ∞ jointly with L).
+Beyond these: stream ε > 0.

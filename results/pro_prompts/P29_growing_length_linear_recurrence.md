@@ -22,4 +22,4 @@ with a scalar decay α_t ∈ (0,1] (α ≡ 1; α = 1 − λT^{−κ}; or a stati
 3. **Exponents.** The exponents in d and T of g_{d,T} and of every learning rate (SGD; Adam with ε) for T ≪ d, T ≍ d, T ≫ d. For each parameter block, decide whether its first-step change of the read is a coherent sum over positions, a CLT sum, or the shared-projection term H_1²/d — i.e. prove or refute the engine's "aligned once trained" per block — and whether this persists after step 2 (Adam's alignment hypothesis).
 4. **Decay.** With α = 1 − λT^{−κ} and with a stationary gate with a contraction gap: show the crossover sits at H_1²/H_2 ≍ d (for fixed-rank inputs the crossover is at H_1²/H_2 ≍ r), and give the gate-logit lr exponent uniformly in T in the growing-length regime.
 
-Beyond these: the same with erasure (delta rule), where a second crossover T ≍ n appears (energy memory n/(θ(2−θ)), θ = β‖k‖²).
+Beyond these: per-channel decay α_t ∈ [0,1]^n, where the covariance-operator memory Σ_j 𝓛^j(Q) does not reduce to one scalar memory.
