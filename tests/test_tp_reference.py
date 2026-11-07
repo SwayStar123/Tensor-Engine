@@ -15,7 +15,7 @@ from tensor_engine.onset import Orders
 from tensor_engine.parameterization import rule_for
 from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
 from tensor_engine.tp import BASE_EPS
-from tensor_engine.solve import COPY_COMMON_PREFIX
+from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX
 from tensor_engine.tp.compare import (ParticleNoise, Row, _first_steps, _nondegeneracy, _past_crossovers, compare,
                                       rank_regime_mismatches, verdicts)
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
@@ -177,6 +177,47 @@ def test_verdicts_set_each_rows_kind():
     assert first_steps([Mono.of(width=0)], tp=None) == "real"              # the engine predicts r^0 here
 
 
+def test_a_row_below_a_transient_order_is_open_only_before_the_fixed_point():
+    """`_first_steps`: a nonzero row below the order onset predicts is "transient" (open, `TRANSIENT_PROPAGATION`'s
+    upper bound) only where that order reads changes before the fixed point; at the fixed point, at the init gradient,
+    against an exact zero, or as an exact zero it stays real."""
+    zero, small = Mono.of(width=0), Mono.of(width=Fraction(-1, 2))
+
+    def kind(quantity, step, orders, tp=Fraction(-1, 2)):
+        field = {"delta": "delta", "update": "update", "grad": "tensor_grad"}[quantity]
+        lists = {f: [{} for _ in orders] for f in ("grad", "update", "tensor_grad", "delta")}
+        lists[field] = [{"x": m} for m in orders]
+        ahead = Orders(lists["grad"], lists["update"], lists["tensor_grad"], lists["delta"], {field: {"x": zero}}, ())
+        (row,) = _first_steps([Row(quantity, "x", step, Fraction(0), tp, 1.0, "TP smaller", kind="real")], ahead)
+        return row.kind
+    assert kind("delta", 1, [zero, zero]) == "transient"
+    assert kind("delta", 2, [zero, zero]) == "real"                         # the fixed point: the rules' order
+    assert kind("delta", 1, [zero]) == "real"                               # step 1 is the fixed point
+    assert kind("delta", 1, [zero, zero], tp=None) == "real"                # structural zeros are exact
+    assert kind("delta", 1, [None, zero]) == "real"
+    assert kind("update", 1, [zero, zero]) == "real"                        # read from the init gradient
+    assert kind("update", 2, [zero, zero, zero]) == "transient"
+    assert kind("grad", 0, [zero, zero]) == "real"                          # the init gradient
+    assert kind("grad", 1, [zero, zero, zero]) == "transient"
+    assert kind("grad", 1, [zero, zero]) == "real"
+    assert kind("delta", 1, [small, zero], tp=Fraction(-1)) == "transient"  # below another transient order
+    assert kind("delta", 1, [small, zero], tp=Fraction(-1, 4)) == "real"    # above it: the bound fails
+
+
+def test_a_planted_lr_fault_is_transient_at_step_one_and_real_at_the_fixed_point():
+    """W_in's lr lowered by r^-1/2: its first change is below onset's step-1 order, which only bounds it (transient);
+    from the fixed point on, the same row contradicts the rules and stays real."""
+    build, base, base_depth = GRAPHS["mlp"]
+    graph = build()
+    d, rules, _ = _planted(graph)
+    planted = {**rules, "W_in": replace(rules["W_in"], lr=rules["W_in"].lr + Mono.of(width=Fraction(-1, 2)))}
+    caught = run(d, base, base_depth=base_depth, rules=planted, steps=2, robust=0)
+    output = next(op.output.name for op in graph.ops if op.param is not None and op.param.name == "W_in")
+    assert caught.kinds[("delta", output)] == {1: "transient", 2: "real"}
+    assert caught.kinds[("update", "W_in")] == {1: "real", 2: "real"}       # step 1 reads the init gradient
+    assert run(d, base, base_depth=base_depth, rules=rules, steps=2, robust=0).open == []
+
+
 def scalar_gate(broadcast: bool = True) -> Graph:
     """h + sigmoid(W_gate h) W_f h read through a final norm: one gate copied over the features (``broadcast``) or one
     per feature."""
@@ -225,6 +266,22 @@ def test_nondegeneracy_needs_a_stated_part_a_test_at_that_step_and_the_engines_o
     assert judged(Fraction(-1, 2), {("tensor", "scalar@0", 0): 0.26, ("tensor", "scalar@0", 2): 0.26}).kind == "real"
     unstated = derive_for(scalar_gate(), SGD, Assumptions(copy_common=()))
     assert judged(Fraction(-1, 2), tested, unstated).kind == "real"
+
+
+def test_a_broadcast_gains_floor_is_its_tape_sum_and_nothing_else():
+    """The q-norm gain's stated broadcast mean is tested where the tape sums the gain's gradient over the heads: a
+    tensor-kind node ``q_norm__layer`` (`LimitModel._param_key`). That floor makes its TP-smaller update open; the
+    norm's output tensor of the same name, another gain's sum or another step leaves it real."""
+    d = derive_for(GRAPHS["transformer"][0](), ADAM)
+
+    def judged(floors):
+        row = Row("update", "q_norm", 2, Fraction(0), Fraction(-1, 2), 1.0, "TP smaller", kind="real")
+        return _nondegeneracy([row], d, ADAM, True, floors)[0]
+    hit = judged({("tensor", "q_norm__0", 1): 0.81})
+    assert hit.kind == "nondegeneracy" and f"rests on '{BROADCAST_MEAN_PREFIX}" in hit.note
+    assert judged({("tensor", "q_norm@0", 1): 0.81}).kind == "real"
+    assert judged({("tensor", "k_norm__0", 1): 0.81}).kind == "real"
+    assert judged({("tensor", "q_norm__0", 2): 0.81}).kind == "real"
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)

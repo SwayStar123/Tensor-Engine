@@ -26,7 +26,10 @@ def test_summary_groups_real_rows_and_reasons():
             _row("delta", "h1", "onset", "TP smaller; engine's order from step 2"),
             _row("forward", "W", "real", "TP LARGER", op_kind="linear"),
             {**_row("grad", "g", "nondegeneracy", "TP smaller"), "note": "open: rests on 'm'; the limit ..."},
-            {**_row("forward", "y", "bound", "TP smaller"), "note": "checked from above only"}]},
+            {**_row("forward", "y", "bound", "TP smaller"), "note": "checked from above only"}],
+         "issues": ["assumed: h1 overestimates"]},
+        {"source": "zoo", "graph": "b", "optimizer": "sgd", "status": "ran", "issues": ["no real row: not listed"],
+         "rows": [_row("forward", "h1", "agree", "agree")]},
         {"source": "fuzz", "graph": "3", "optimizer": "adam", "status": "out_of_reach", "rows": [], "out_of_reach": [
             {"name": "s7", "kind": "score_bias", "reason": "op kind 'score_bias' has no limit rule",
              "triage": "unsupported", "where": ""}]},
@@ -40,12 +43,13 @@ def test_summary_groups_real_rows_and_reasons():
         ("forward", "act", "TP smaller"): ["zoo/a/sgd: h1 step 0 engine 0 TP -1/2", "zoo/a/sgd: h2 step 0 engine 0 TP -1/2"],
         ("forward", "linear", "TP LARGER"): ["zoo/a/sgd: W step 0 engine 0 TP -1/2"]}
     assert dict(s["kinds"]) == {("zoo", "sgd", "real"): 3, ("zoo", "sgd", "onset"): 1,
-                                ("zoo", "sgd", "nondegeneracy"): 1, ("zoo", "sgd", "bound"): 1}
+                                ("zoo", "sgd", "nondegeneracy"): 1, ("zoo", "sgd", "bound"): 1, ("zoo", "sgd", "agree"): 1}
+    assert s["flagged"] == {"zoo/a/sgd": ["assumed: h1 overestimates"]}
     assert s["open"] == ["zoo/a/sgd: grad g step 0 engine 0 TP -1/2: open: rests on 'm'; the limit ...",
                          "zoo/a/sgd: forward y step 0 engine 0 TP -1/2: checked from above only"]
     assert dict(s["reach"]) == {("unsupported", "score_bias", "op kind '_' has no limit rule"): 2,
                                 ("skipped", "", "over the N s cap"): 1}
-    assert dict(s["status"]) == {("zoo", "sgd", "ran"): 1, ("fuzz", "adam", "out_of_reach"): 2,
+    assert dict(s["status"]) == {("zoo", "sgd", "ran"): 2, ("fuzz", "adam", "out_of_reach"): 2,
                                  ("corpus", "muon", "skipped"): 1}
 
 

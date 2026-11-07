@@ -111,9 +111,9 @@ class Resolution:
 
     def resolved(self, kind: str, name: str, total, second, terms: int):
         """The mask of entries of ``total`` (sums of ``terms`` terms, ``second`` the sums of their squares) told from
-        zero, as one family of the run (``kind`` "tensor": a tape node ``name@layer``; "param": ``name__layer``). The
-        advertised false-alarm bound requires independent symmetric null terms; this method does not verify those
-        assumptions for the caller's integrand."""
+        zero, as one family of the run (``kind`` "tensor": a tape node, ``name@layer`` or a parameter's ``name__layer``;
+        "param": an update's ``name__layer``). The advertised false-alarm bound requires independent
+        symmetric null terms; this method does not verify those assumptions for the caller's integrand."""
         z = self.level(total.numel())
         mask = total.abs() >= z * second.clamp_min(0).sqrt()
         self.families += 1

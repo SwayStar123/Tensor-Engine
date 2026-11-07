@@ -1,7 +1,8 @@
-"""Split the shared qk-norm gain's init gradient over heads into its coherent part (|sum_h E X_h|^2, unbiased under
+"""Split a shared qk-norm gain's gradient over heads into its coherent part (|sum_h E X_h|^2, unbiased under
 exchangeable heads) and its incoherent part (the heads' spread), per layer, for the tied head, the untied head and the
-tied head without its final norm (the two nulls). ``--limit``: the TP limit's init-gradient series of the same gains
-per seed and virtual width. Findings 2026-10-25."""
+tied head without its final norm (the two nulls), at init and after ``--steps`` steps of the engine's rules on one batch
+(`EngineOptimizer` at the TP reference's lr and eps). ``--limit``: the TP limit's init-gradient series of the same gains
+per seed and virtual width. Findings 2026-10-25, 2026-11-07."""
 from __future__ import annotations
 
 import argparse
@@ -9,27 +10,42 @@ import argparse
 import numpy as np
 import torch
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
 from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.program import LimitModel
-from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, loss_fn
+from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
+from experiments.tp_engine_check import base_lr
 from experiments._context import default_dtype
 from experiments.damping_regime import TF, data
 
 CASES = {"tied": {"tied": True}, "untied": {}, "tied_no_final_norm": {"tied": True, "final_norm": False}}
+OPTIMIZERS = {"sgd": SGD, "adam": ADAM, "muon": MUON}
 
 
-def parts(model, tokens, targets):
-    """Per layer: (coherent, incoherent) parts of |dL/d k_norm|^2; the mean |cos| of ln_f's output and its cotangent
+def parts(model, tokens, targets, gain):
+    """Per layer: (coherent, incoherent) parts of |dL/d gain|^2; the mean |cos| of ln_f's output and its cotangent
     (nan without ln_f)."""
     logits, rec = model(tokens, record=True, retain_grad=True)
     final = rec.get("ln_f", [])
-    grads = torch.autograd.grad(loss_fn(logits, targets), rec["k_norm"] + final)
-    x = torch.stack([(g * k).sum(dim=tuple(range(k.dim() - 2))) for g, k in zip(grads, rec["k_norm"])])
+    grads = torch.autograd.grad(loss_fn(logits, targets), rec[gain] + final)
+    x = torch.stack([(g * k).sum(dim=tuple(range(k.dim() - 2))) for g, k in zip(grads, rec[gain])])
     n = x.shape[1]
     spread = (x - x.mean(1, keepdim=True)).pow(2).sum(1) * n / (n - 1)
     cos = (torch.cosine_similarity(final[0], grads[-1], dim=-1).abs().mean().item() if final else float("nan"))
     return torch.stack([x.sum(1).pow(2) - spread, spread]).mean(-1).T.detach().numpy(), cos
+
+
+def trained(model, optimizer, tokens, targets, steps: int):
+    """``model`` after ``steps`` steps of its rules on one batch, at the TP reference's lr and eps."""
+    opt = EngineOptimizer(param_groups(model, base_lr(model.graph, optimizer), BASE_EPS, optimizer=optimizer,
+                                       base_betas=(0.9, 0.99)))
+    for _ in range(steps):
+        opt.zero_grad()
+        loss_fn(model(tokens)[0], targets).backward()
+        opt.step()
+    return model
 
 
 def finite(g, d, rules, args, tokens, targets):
@@ -38,20 +54,22 @@ def finite(g, d, rules, args, tokens, targets):
         for seed in range(args.seeds):
             torch.manual_seed(seed)
             shape = Shape(TF, AxisRatios({"width": r}), {"stream": args.depth})
-            runs.append(parts(GraphModel(g, d, rules, shape), tokens, targets))
+            model = trained(GraphModel(g, d, rules, shape), d.row_steps[0], tokens, targets, args.steps)
+            runs.append(parts(model, tokens, targets, args.gain))
         cos = np.mean([c for _, c in runs])
         runs = np.array([p for p, _ in runs])
         mean, se = runs.mean(0), runs.std(0) / np.sqrt(len(runs))
         cells = "  ".join(f"layer {i}: coherent {m[0]:.2e} +- {s[0]:.1e}, incoherent {m[1]:.2e}"
                           for i, (m, s) in enumerate(zip(mean, se)))
-        print(f"r={r:g} L={args.depth}  {cells}  |cos(ln_f, cotangent)| {cos:.2f}", flush=True)
+        print(f"{args.gain} step {args.steps} r={r:g} L={args.depth}  {cells}  |cos(ln_f, cotangent)| {cos:.2f}",
+              flush=True)
 
 
 def limit(g, d, rules, args, tokens, targets):
     base = {k: v for k, v in TF.items() if k != "ctx"}
     for virtual in args.virtual:
         for seed in range(args.seeds):
-            model = LimitModel(g, d, rules, ADAM, base, {"stream": args.depth}, base_lr=0.02, virtual=virtual,
+            model = LimitModel(g, d, rules, d.row_steps[0], base, {"stream": args.depth}, base_lr=0.02, virtual=virtual,
                                sample=256, seed=seed, training=False)
             model.forward(tokens)
             model.backward(targets)
@@ -70,10 +88,14 @@ def main(argv=None):
     ap.add_argument("--seeds", type=int, default=10)
     ap.add_argument("--limit", action="store_true")
     ap.add_argument("--virtual", type=int, nargs="+", default=[64, 128, 256])
+    ap.add_argument("--steps", type=int, default=0, help="training steps before the gradient is split")
+    ap.add_argument("--optimizer", choices=list(OPTIMIZERS), default="adam")
+    ap.add_argument("--gain", choices=["q_norm", "k_norm"], default="k_norm")
     args = ap.parse_args(argv)
     g = deep_transformer(**CASES[args.case])
-    d = derive_for(g, ADAM, init_independent_of=("depth",)) if args.limit else derive_for(g, ADAM)
-    (limit if args.limit else finite)(g, d, parameterize(d, ADAM), args, *data(16, 2, 4))
+    optimizer = OPTIMIZERS[args.optimizer]
+    d = derive_for(g, optimizer, init_independent_of=("depth",)) if args.limit else derive_for(g, optimizer)
+    (limit if args.limit else finite)(g, d, parameterize(d, optimizer), args, *data(16, 2, 4))
 
 
 if __name__ == "__main__":

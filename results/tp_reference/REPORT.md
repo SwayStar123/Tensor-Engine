@@ -94,6 +94,41 @@ attention_head_dim, transformer_plain, topk_moe, fuzz 24 / 25 / 36: ≈ 90), F11
 `logits` (4). Conventions are now kept as rows for audit (graph-input gradients, stream-start noise / deviation).
 Corpus Muon stays out of reach: traced graphs carry no base uses for rank "auto".
 
+### Pass 2: the 32 graphs with real rows, re-run
+
+Same settings; 2 workers, 120 s cap (61 min), the 12 graphs with a run over the cap re-run at 300 s (33 min);
+`deep_transformer_position_lookup` hung in a native op (L3) and is not counted. Changes behind it: a broadcast gain's
+gradient sum is a tape node `p__layer` the floor lookup missed (the q/k-norm rows never reached `_nondegeneracy`);
+a new open kind `transient`; the stated common parts (`common part of copy sum at …`, `broadcast gradient mean at …`)
+now say their gradient order is an upper bound (lr too small, eps too large where the mean is smaller).
+
+| source | opt | ran | refused | agree | real | nondegeneracy | transient | onset | unresolved | convention |
+|---|---|---|---|---|---|---|---|---|---|---|
+| zoo | sgd | 21 | 0 | 6890 | 0 | 59 | 39 | 116 | 0 | 88 |
+| zoo | adam | 21 | 0 | 6589 | 9 | 53 | 45 | 114 | 2 | 88 |
+| zoo | muon | 21 | 0 | 6591 | 9 | 45 | 45 | 116 | 6 | 88 |
+| corpus | sgd | 4 | 0 | 2264 | 4 | 12 | 24 | 46 | 0 | 16 |
+| corpus | adam | 4 | 0 | 2201 | 2 | 6 | 22 | 46 | 4 | 16 |
+| corpus | muon | 0 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| fuzz | sgd | 6 | 0 | 2257 | 17 | 6 | 26 | 93 | 21 | 34 |
+| fuzz | adam | 6 | 0 | 2190 | 18 | 6 | 31 | 93 | 13 | 34 |
+| fuzz | muon | 4 | 2 | 1474 | 16 | 6 | 25 | 60 | 0 | 26 |
+
+Real rows on these graphs: 439 → 75, every one still TP smaller.
+
+| family | rows | class | evidence / statement |
+|---|---|---|---|
+| F3 shared gains and copy sums (q/k-norm and qwen3 gains, the k_rep of parallel_block / GQA, fuzz 36) | 193 | nondegeneracy | Stated broadcast / copy mean, tested below its floor (q/k-norm 0.81 sd). Finite width (`experiments.tied_knorm --case untied --steps 1,2`, 8 seeds, r 1..64): under SGD the k-norm gain's coherent part is flat over r = 16..64 (layer 0 2.0e-5 ± 1.4e-6 at step 1; per-head mean ≈ 0.2 sd at r = 64), the incoherent part falls ∝ r^-1: attained, below the floor. Under Adam it is consistent with 0 up to r = 64 (≲ 0.06 sd): not shown; the statement's upper bound covers it. |
+| F3, no test | 2 | real | hf_gemma3 SGD q/k-norm updates at step 3: the limit ran no null test of their sums at θ2, so nothing is open. |
+| F8 / F11 transients (rows before onset's fixed point: key-query, softmax, router, gate, delta-rule, fuzz 28's mixer) | 257 | transient | `TRANSIENT_PROPAGATION` now states transient orders as upper bounds (the rules read only the fixed point); `test_step_one_changes_are_never_below_the_limit` pins the direction. |
+| Steady key-query / scan chains | 57 | real | parallel_block (18, Adam / Muon: W_k-copy chain, W_q at steps 2–3), fuzz 25 (35, delta-rule scan), fuzz 34 (4): at onset's fixed point, below even the order with W_k's copy mean removed. Unexplained: no statement covers W_q, the scan weights or `read16`; a planted lr fault has this signature. |
+| F11 | 12 | real | fuzz 28 init gradient of the Sinkhorn mixer (step 0 / its step-1 update): the init reading, not a transient. |
+| Gemma init logits | 4 | real | the engine flags it (`Derivation.issues`, own-component reading); handled elsewhere. |
+
+Planted faults that must stay real: an lr lowered by r^-1/2 is `transient` at step 1 and real from the fixed point
+(`test_a_planted_lr_fault_is_transient_at_step_one_and_real_at_the_fixed_point`); a floor of the norm's output tensor,
+another gain or another step leaves a gain row real (`test_a_broadcast_gains_floor_is_its_tape_sum_and_nothing_else`).
+
 ## Limits of this run
 
 - 3 steps at V = 32; 43 runs over the cap. TP-smaller rows are not noise-tested (`particle_noise` tests larger rows).
