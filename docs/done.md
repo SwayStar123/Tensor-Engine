@@ -6,6 +6,12 @@
   step forward (zero-init parameters at zero), per-row norm eps crossovers held by the limit, built parts stopping at
   fixed-size tensors, the rank-regime and RoPE / regroup / no-rule refusals; open rows (nondegeneracy, bound,
   crossover) are listed, never agreement.
+- **Calibrated transfer verdicts (task 84, 2026-11-06).** The range rules (more seeds passed more easily; gate 2.1's
+  range / slope thresholds) are replaced by `experiments/verdicts.py`: paired non-inferiority / TOST at Δ = κ_lcb h²/8
+  (κ's bound from sequential P seeds, per-seed second differences), power-ruled counts behind an `ACCEPT_SEEDS` stop,
+  compared seeds 2..n + 1 (the chooser seed never enters), and a weighted TOST on the drift slope within h/(2D); release
+  gates 2.1-2.4, exploratory step 5, hf_transfer and the HDiT bundle. Calibrated on CPU (`experiments/paired_power.py`,
+  `optimum_power.py`), also under per-seed tilt and heteroscedastic noise.
 - **mHC depth against p21 (task 87, 2026-11-06).** Rules agree; depth-transferred Sinkhorn ε reads as ε = 0 (SGD
   mixer lr L, Adam ε L^-1); Sinkhorn leakage and stream consensus stated.
 - **Generality audit group 4 (task 91, 2026-11-06).** GA2-P-2: the delta rule's memory is one structural rule,

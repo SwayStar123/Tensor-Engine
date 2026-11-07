@@ -14,6 +14,17 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     count (decided 2026-11-06).
   - DeepSeek is not release-ready: four stream rows undetermined (findings 2026-11-06 'A gain-1 cycle…'), 273
     conformance clusters (task 38, P0.10.2). Also: pilot power, probe cost, omitted cross terms.
+- **Release target seed count (user decision).** Δ = κ_lcb h²/8 comes from P's Engine arm in sequential looks (4 .. 64
+  seeds, the largest bound used; ≤ 186 extra runs ≈ 117 GPU-h per architecture). With r = σ/(κh²), σ the shift-free
+  run noise, Δ is determined at r ≤ 0.5 and in 83% of pilots at r = 1; the realised n (median) is 59 / 386 / 2080 /
+  36980 at r = 0.1 / 0.25 / 0.5 / 1 (true-Δ n: 35 / 210 / 834 / 3328). r is measured from Stage 2's P runs first,
+  `ACCEPT_SEEDS` gates the target phase, and the budget decision is the user's then. Gate 2.1's weighted TOST is
+  calibrated (size ≤ 0.064, mostly ≤ 0.060) but has low power at 4 widths; HDiT's six 3-condition sweeps have 1 df
+  (shipped-path power 0.29 / 0.08 / 0.03 at r = 0.25 / 0.5 / 1, 0.82 / 0.24 / 0.05 with 4). Decision: more widths, more
+  seeds, a wider τ with a source, or a pooled SE; `python -m experiments.optimum_power --options` gives each option's
+  power, size and added GPU-h.
+  `experiments/hf_pergroup.py` keeps its own range / noise-limited rules, outside task 84's release / HDiT scope. →
+  PROTOCOL "Paired verdicts"
 - **Theory-fuzzer bug fixes.** Each is a minimal case where the engine is wrong or silent on some graph; A4/B1 and A12
   refuse real models. → `research/theory_fuzzer.md` "Bug-fix task"
   - engine bugs A2, A3, A4 / B1, A6, A12; the slow-memory K^0 case; positivity refusals; the B^((d+1)/2) case;
