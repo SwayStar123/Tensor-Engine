@@ -7,8 +7,8 @@
   gain, stack, zero tables, size-1 feature broadcasts (F-8), in-batch scores (`IN_BATCH_SCORES`), Swin window
   partition and patch merging. Fixed-index maps (`PositionReduce` tables; nodes as positions) and GAT's edge softmax
   over fixed groups. einsum as one matmul; feature pads by a fixed fraction; runtime-extent pads and slices;
-  `nn.Softmax`. In-place writes another node reads
-  are refused; one coordinate of a width-scaling axis is refused (findings 2026-11-06).
+  `nn.Softmax`. In-place writes another node reads are refused; one coordinate of a width-scaling axis is refused
+  (findings 2026-11-06).
 - **Calibrated transfer verdicts (task 84, 2026-11-06).** The range rules (more seeds passed more easily; gate 2.1's
   range / slope thresholds) are replaced by `experiments/verdicts.py`: paired non-inferiority / TOST at Δ = κ_lcb h²/8
   (κ's bound from sequential P seeds, per-seed second differences), power-ruled counts behind an `ACCEPT_SEEDS` stop,
