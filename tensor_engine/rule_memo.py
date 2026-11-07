@@ -10,7 +10,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, fields, is_dataclass
 from fractions import Fraction
 
-from .claims.core import (claim_reads, claim_terms_used, claims_used, log_claim_reads, reads_active, regimes_active,
+from .claims.core import (claim_reads, claims_used, log_claim_reads, reads_active, regimes_active,
                           shifting)
 from .exponents import Envelope, Mono, exact_key
 from .rulelang import semantics
@@ -113,9 +113,8 @@ def _frozen(terms: dict) -> tuple:
 
 
 def _pooled_logs(logs: "Logs") -> "Logs":
-    """``logs``, shared between equal ones (claims by identity, the terms read by exact value)."""
+    """``logs``, shared between equal ones (claims by identity, the readings' inputs by exact value)."""
     key = (tuple(map(id, logs.claims)),
-           tuple((name, tuple((index, exact_key(out)) for index, out in read)) for name, read in logs.claim_terms),
            None if logs.reads is None else tuple((id(claim), tuple((name, exact_key(v)) for name, v in inputs))
                                                   for claim, inputs in logs.reads),
            logs.branches)
@@ -188,7 +187,6 @@ class _View:
 class Logs:
     """The claim reads and rule branches a computation logged (`recorded`), replayed where it is skipped."""
     claims: tuple
-    claim_terms: tuple
     reads: tuple | None     # the readings with their inputs, kept only inside a `claim_reads` block
     branches: frozenset
 
@@ -199,24 +197,23 @@ class Logs:
     def replay(self) -> None:
         if not self.replayable():
             raise RuntimeError("replaying a computation recorded outside `claim_reads` inside one would drop its readings")
-        log_claim_reads(self.claims, self.claim_terms, self.reads)
+        log_claim_reads(self.claims, self.reads)
         semantics.record_taken(self.branches)
 
 
 def recorded(compute):
     """``compute()`` and its `Logs`; its claim reads also reach the enclosing logs (its branches reach every
     recording)."""
-    claims, claim_terms, reads = [], [], None
+    claims, reads = [], None
     try:
         with ExitStack() as stack:
             claims = stack.enter_context(claims_used())
-            claim_terms = stack.enter_context(claim_terms_used())
             reads = stack.enter_context(claim_reads()) if reads_active() else None
             branches = stack.enter_context(semantics.record_branches())
             result = compute()
     finally:
-        log_claim_reads(claims, claim_terms, reads)
-    return result, Logs(tuple(claims), tuple(claim_terms), None if reads is None else tuple(reads),
+        log_claim_reads(claims, reads)
+    return result, Logs(tuple(claims), None if reads is None else tuple(reads),
                         frozenset(branches))
 
 

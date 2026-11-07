@@ -4,10 +4,9 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 `docs/todo.md`. A snapshot: check it against `gh pr list` and `git log origin/master`.
 
 ## Open PRs
-- In review: #132 (92), #133 (83b, re-check), #136 (89), #130 / #137 and #131 / #138 (85b).
-- Self-check: #134 (80b), #139 (90), #140 (93), #141 (77b).
-- Merging after a master merge: #124 (78). Waiting on #131: #135 (86).
-- JUPITER seed budgets (#124 gate 1a.1, #125 release and gate 2.1) go to the user together.
+- Fix rounds: #131 / #138 (85b), #136 (89), #140 (93).
+- Self-check: #134 (80b), #139 (90), #141 (77b), #142 (81). Waiting on #131: #135 (86; regenerate against #131's new signature).
+- JUPITER seed budgets wait for task 94 (coupled widths, P28), then go to the user.
 
 ## Running
 - Tasks 77–81 (task 76 has landed; they apply their PR-body todo changes after merging master):
@@ -44,6 +43,9 @@ In `docs/todo.md`'s "Now" order:
 - gpt-6-pro prompts only from the fuzzer's Q1 / Q2 and task 72's remaining open obligations: one lemma per message,
   partitioned and dependency-ordered, prior results as givens (memory: gpt-pro-no-overlap).
 
+## gpt-6-pro queue
+- Queue empty. p24–p27 → task 95; p28 → task 94.
+
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.
 - **"Beat Modula" release-protocol arms** (not approved): a Modula arm, a one-tune every-axis grid, AdamW at zero
@@ -54,4 +56,4 @@ In `docs/todo.md`'s "Now" order:
 ## Merged (history is in `git log`)
 Train 1 #27; train 2 #33; train 3 #43; train 4 #54; train 5a #73; speed bundle #72; train 6 #85; train 5b #100;
 lr-free removal #58; task 52 #87; train 7 #106; train 9 #108; train 8 #109; #104; #112; #116; train 10 #117;
-#118; #119; #120; train 11 #121; #122; #123; #126; #128 (execution golden regenerated on Windows: Orthogonal reprs only); #129; #127 (derivation golden now prints each derivation's stated assumptions); #125. The Windows execution golden was checked before each.
+#118; #119; #120; train 11 #121; #122; #123; #126; #128 (execution golden regenerated on Windows: Orthogonal reprs only); #129; #127 (derivation golden now prints each derivation's stated assumptions); #125; #124; #133; #130; #137; #132. The Windows execution golden was checked before each.

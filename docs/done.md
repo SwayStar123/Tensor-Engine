@@ -3,6 +3,21 @@
   jackknife, bend test, operating-point power) and `duration_gamma_probes.py` (edge ratio, q): γ ≈ 0.33 does not
   exclude the weak-force ½, and neither p23 explanation is excluded (findings 2026-11-07). SDE lr rules state
   `sde.OPTIMUM_TRANSFER`.
+- **GA2 L-2b (2026-11-06).** Witness rows and the solver's forward classification cite ATTAINS keys by dataflow through
+  one symbolic attribution (`attainment.Symbolic`); uncited rows 3202 -> 0.
+- **GA2 L-1b (2026-11-06).** Softplus' delta / backward claims state the executed ops: Lipschitz bound plus the
+  threshold's 2e-9 jump, rare-straddle hypothesis (in expectation) for [dx], `Ops.softplusVjp` / `sqrtSoftplusVjp`,
+  Lean forward / delta / backward links; ms(softplus x) bound proved once, read by AbsInt.
+- **GA2 L-2 / L-3 / L-5 (2026-11-06).** Attainment rows no longer borrow other roles' entries; relu6, gelu_tanh,
+  hardswish and sin forward cite new lower-moment claims (`Proofs/ActLower/Moments`) read by AbsInt. Pre-norm relu6 /
+  hardswish / hardsigmoid networks now derive; gelu_tanh before a norm no longer states `attained divisors`.
+- **GA2 L-6 / L-7 / L-8 (2026-11-06).** One reader scan shared by the "Read by" lines and the formalization map; a
+  resolver test for `used_by` references; stale sweep-cap and claim prose fixed.
+- **GA2 L-1 (2026-11-06).** Every claim the act rule reads states each routed activation's executed op (12 backward /
+  Lipschitz conjuncts, relu6 / hardswish forward, `Ops.boundedDecay`, `Ops.softplus`).
+- **Sinkhorn's column sensitivity proved (task 83, 2026-11-06).** gpt-6-pro's p19, in Lean on `Ops.sinkhorn`: the
+  column sums' logit gradient is ≤ ε C ρ^(K−1) in ℓ1, C and ρ < 1 independent of n and K.
+  claims.SINKHORN_COLUMN_SENSITIVITY closes the copy rule's fixed-count hypothesis (bounded logits remain stated).
 - **Gate 1a.1 mix law and calibrated conformance (task 78, 2026-11-06).** Tied and gain-1-cycle rows
   (`Reach.tied` / `mixed`, `crossover.PATH_MIX`) are fitted as RMS² in the dropped-term ratio to the highest order the
   widths identify, their lack-of-fit F tested at a stated remainder bound (`coord.mix_remainder`). Module conformance

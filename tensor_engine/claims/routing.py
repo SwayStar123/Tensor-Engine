@@ -17,11 +17,11 @@ Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, pr
 `Real.log (1 + Real.exp z)`)."""
 from __future__ import annotations
 
-from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT
+from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT, SOFTPLUS_RARE_STRADDLE
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Routing"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real",)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.OpsReal.Gates")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ROUTE_NORMALIZER = Claim(
@@ -267,20 +267,27 @@ ACT_SOFTPLUS_FORWARD = Claim(
     used_by="rules.forward (act: softplus, sqrt_softplus)",
     statement=("softplus as executed (`Ops.softplus`, torch's threshold 20: z above 20, else log(1 + e^z)) and "
                "sqrt_softplus z = sqrt(softplus z) (`Ops.sqrtSoftplus`). Per entry: "
-               "softplus z > 0 and log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|). Hence for a vector of n > 0 "
-               "entries bounded by R: log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and "
+               "softplus z > 0, log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|) and softplus z <= log 2 + |z|. "
+               "Hence for every vector x: ms(softplus x) <= 2 (log 2)^2 + 2 ms(x) and ms(sqrt_softplus x) <= "
+               "log 2 + (1 + ms(x)) / 2 (|z| <= (1 + z^2) / 2), so an input with O(1) mean square (Gaussian "
+               "entries included) has an O(1) output; for n > 0 entries bounded by R: "
+               "log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and "
                "log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). For an O(1) input (the rule requires it: "
                "softplus grows like a large input) the output's scale is O(1) (exponent 0); like the sigmoid's it "
                "does not shrink with a small input: softplus 0 = log 2. Deterministic."),
     terms=((),),
     lean_identity="""
-(∀ z : ℝ, 0 < (if 20 < z then z else Real.log (1 + Real.exp z)) ∧
-    Real.log (1 + Real.exp (-|z|)) ≤ (if 20 < z then z else Real.log (1 + Real.exp z)) ∧ (if 20 < z then z else Real.log (1 + Real.exp z)) ≤ Real.log (1 + Real.exp |z|)) ∧
+(∀ z : ℝ, 0 < Ops.softplus z ∧
+    Real.log (1 + Real.exp (-|z|)) ≤ Ops.softplus z ∧ Ops.softplus z ≤ Real.log (1 + Real.exp |z|) ∧
+    Ops.softplus z ≤ Real.log 2 + |z|) ∧
+  (∀ (n : ℕ) (x : Fin n → ℝ),
+    Ops.meanSquare n (fun i => Ops.softplus (x i)) ≤ 2 * Real.log 2 ^ 2 + 2 * Ops.meanSquare n x ∧
+    Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i)) ≤ Real.log 2 + (1 + Ops.meanSquare n x) / 2) ∧
   ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, |x i| ≤ R) →
-    Real.log (1 + Real.exp (-R)) ^ 2 ≤ (∑ i, (if 20 < x i then x i else Real.log (1 + Real.exp (x i))) ^ 2) / n ∧
-    (∑ i, (if 20 < x i then x i else Real.log (1 + Real.exp (x i))) ^ 2) / n ≤ Real.log (1 + Real.exp R) ^ 2 ∧
-    Real.log (1 + Real.exp (-R)) ≤ (∑ i, Real.sqrt (if 20 < x i then x i else Real.log (1 + Real.exp (x i))) ^ 2) / n ∧
-    (∑ i, Real.sqrt (if 20 < x i then x i else Real.log (1 + Real.exp (x i))) ^ 2) / n ≤ Real.log (1 + Real.exp R)
+    Real.log (1 + Real.exp (-R)) ^ 2 ≤ (∑ i, Ops.softplus (x i) ^ 2) / n ∧
+    (∑ i, Ops.softplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R) ^ 2 ∧
+    Real.log (1 + Real.exp (-R)) ≤ (∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n ∧
+    (∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R)
 """,
     lean_scaling="""
 ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
@@ -289,44 +296,75 @@ ACT_SOFTPLUS_FORWARD = Claim(
 
 ACT_SOFTPLUS_LIPSCHITZ = Claim(
     name="act_softplus_lipschitz",
-    used_by="rules.delta (act: softplus, sqrt_softplus: the output's change is bounded by the input's)",
-    statement=("softplus is 1-Lipschitz (its derivative is the sigmoid, in (0, 1)) and sqrt_softplus is "
-               "1/2-Lipschitz (its derivative sigmoid z / (2 sqrt(softplus z)) is at most sqrt(sigmoid z) / 2 <= 1/2, "
-               "because softplus z >= sigmoid z: log(1 + u) >= u / (1 + u)). Hence for every x and change d: "
-               "sum_i (softplus(x_i + d_i) - softplus x_i)^2 <= sum_i d_i^2 and the same with (1/2)^2 for "
-               "sqrt_softplus. Deterministic. The delta rule's [dx] is an upper bound, attained where the derivative "
-               "is bounded below on the input's range (an O(1) input)."),
+    used_by=("rules.delta (act: softplus, sqrt_softplus: the output's change is bounded by the input's while threshold "
+             "straddles are rare, `assumptions.SOFTPLUS_RARE_STRADDLE`)"),
+    statement=("softplus and sqrt_softplus as executed (`Ops.softplus`, `Ops.sqrtSoftplus`: torch's threshold 20) are "
+               "not Lipschitz: softplus jumps by tau = log(1 + e^-20) ~ 2.06e-9 at 20 (softplus 20 = 20 + tau, "
+               "softplus z = z above), sqrt_softplus by at most tau_s = tau / (2 sqrt 20) ~ 2.3e-10. Each is within "
+               "[0, tau] (resp. [0, tau_s]) below the ideal log(1 + e^z) (resp. its root), which is 1-Lipschitz "
+               "(derivative the sigmoid) resp. 1/2-Lipschitz (sigmoid z <= softplus z: log(1 + u) >= u / (1 + u)). "
+               "Hence per entry |f(a) - f(b)| <= c |a - b| + tau_f (c = 1, 1/2), and on one side of the threshold "
+               "(a, b both <= 20 or both > 20) |f(a) - f(b)| <= c |a - b| (the ideal function below, z resp. sqrt z "
+               "with sqrt a + sqrt b >= 2 above). In mean square, for every x and change d, with s the fraction of "
+               "entries straddling 20 (x_i and x_i + d_i not both <= 20 nor both > 20): ms(f(x + d) - f(x)) <= "
+               "2 c^2 ms(d) + 2 tau_f^2 s (s <= 1: the unconditional floor). Deterministic. Mean-square exponent "
+               "reading: where s <= K ms(d), K independent of N (`assumptions.SOFTPLUS_RARE_STRADDLE`, in expectation), "
+               "ms(d) = N^(2 delta) gives ms(Delta) <= (2 c^2 + 2 tau_f^2 K) N^(2 delta), a scale exponent of at "
+               "most delta; unconditionally the mean-square exponent is max(2 delta, 0), the floor dominating a "
+               "shrinking change. For an unbounded input (a Gaussian pre-activation, a nonzero change) entries "
+               "straddle with positive probability at every N: E s ~ p_X(20) E|d| ~ N^delta, so the hypothesis "
+               "fails for delta < 0, leaving an expected floor 2 tau_f^2 p_X(20) E|d| above N^(2 delta). The "
+               "delta rule's [dx] reads "
+               "the first, an upper bound attained where the derivative is bounded below on the input's range (an "
+               "O(1) input)."),
     terms=((("dx", F(1)),),),
+    regime=SOFTPLUS_RARE_STRADDLE,
     lean_identity="""
-∀ (n : ℕ) (x d : Fin n → ℝ),
-  ∑ i, (Real.log (1 + Real.exp (x i + d i)) - Real.log (1 + Real.exp (x i))) ^ 2 ≤ ∑ i, d i ^ 2 ∧
-  ∑ i, (Real.sqrt (Real.log (1 + Real.exp (x i + d i))) - Real.sqrt (Real.log (1 + Real.exp (x i)))) ^ 2
-    ≤ (1 / 2) ^ 2 * ∑ i, d i ^ 2
+(Ops.softplus 20 = 20 + Real.log (1 + Real.exp (-20)) ∧ ∀ z : ℝ, 20 < z → Ops.softplus z = z) ∧
+  (∀ a b : ℝ, |Ops.softplus a - Ops.softplus b| ≤ |a - b| + Real.log (1 + Real.exp (-20)) ∧
+    |Ops.sqrtSoftplus a - Ops.sqrtSoftplus b|
+      ≤ 1 / 2 * |a - b| + Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20)) ∧
+  (∀ (n : ℕ) (x d : Fin n → ℝ),
+    Ops.meanSquare n (fun i => Ops.softplus (x i + d i) - Ops.softplus (x i))
+      ≤ 2 * Ops.meanSquare n d + 2 * Real.log (1 + Real.exp (-20)) ^ 2 ∧
+    Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i + d i) - Ops.sqrtSoftplus (x i))
+      ≤ 2 * (1 / 2) ^ 2 * Ops.meanSquare n d + 2 * (Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20)) ^ 2) ∧
+  ∀ (n : ℕ) (x d : Fin n → ℝ),
+    Ops.meanSquare n (fun i => Ops.softplus (x i + d i) - Ops.softplus (x i))
+      ≤ 2 * Ops.meanSquare n d + 2 * Real.log (1 + Real.exp (-20)) ^ 2 *
+        Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1) ∧
+    Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i + d i) - Ops.sqrtSoftplus (x i))
+      ≤ 2 * (1 / 2) ^ 2 * Ops.meanSquare n d + 2 * (Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20)) ^ 2 *
+        Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1)
 """,
     lean_scaling="""
-∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ({c0_dx} * δ)) ^ 2
+∀ (N δ K : ℝ) (n : ℕ) (x d : Fin n → ℝ), 0 < N → Ops.meanSquare n d = (N ^ δ) ^ 2 →
+  Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1) ≤ K * Ops.meanSquare n d →
+  Ops.meanSquare n (fun i => Ops.softplus (x i + d i) - Ops.softplus (x i))
+    ≤ (2 + 2 * Real.log (1 + Real.exp (-20)) ^ 2 * K) * (N ^ ({c0_dx} * δ)) ^ 2 ∧
+  Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i + d i) - Ops.sqrtSoftplus (x i))
+    ≤ (2 * (1 / 2) ^ 2 + 2 * (Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20)) ^ 2 * K) * (N ^ ({c0_dx} * δ)) ^ 2
 """,
 )
 
 ACT_SOFTPLUS_BACKWARD = Claim(
     name="act_softplus_backward",
     used_by="rules.backward (act: softplus, sqrt_softplus: the input's gradient is the output's times the derivative)",
-    statement=("The derivatives as executed: softplus' z = 1 / (1 + e^-z) in (0, 1] and sqrt_softplus' z = "
-               "softplus' z / (2 sqrt(softplus z)) in (0, 1/2] (HasDerivAt). So the backward map dy -> dy f'(x) obeys "
-               "sum_i (dy_i f'(x_i))^2 <= c^2 sum_i dy_i^2 with c = 1, 1/2. Deterministic. The rule's [g] is an "
-               "upper bound, attained where f' is bounded below on the input's range (an O(1) input)."),
+    statement=("The backward maps as executed: `Ops.softplusVjp` (ATen's softplus_backward: dy above 20, else "
+               "dy z / (z + 1), z = e^x) and `Ops.sqrtSoftplusVjp` (torch autograd of sqrt_softplus: sqrt's "
+               "dy / (2 sqrt_softplus x), then softplusVjp). Off the threshold (x != 20) each is the executed op's "
+               "derivative times dy (HasDerivAt); |softplusVjp dy x| <= |dy| and |sqrtSoftplusVjp dy x| <= |dy| / 2 "
+               "(on the log1p branch softplus x >= sigmoid x, above 20 1 / (2 sqrt x) < 1/2). Hence "
+               "ms(vjp) <= c^2 ms(dy) with c = 1, 1/2 for every dy and x. Deterministic. The rule's [g] is an upper "
+               "bound, attained where the derivative is bounded below on the input's range (an O(1) input)."),
     terms=((("g", F(1)),),),
     lean_identity="""
-(∀ z : ℝ, HasDerivAt (fun t => Real.log (1 + Real.exp t)) (1 / (1 + Real.exp (-z))) z ∧
-    0 < 1 / (1 + Real.exp (-z)) ∧ 1 / (1 + Real.exp (-z)) ≤ 1) ∧
-  (∀ z : ℝ, HasDerivAt (fun t => Real.sqrt (Real.log (1 + Real.exp t)))
-      (1 / (1 + Real.exp (-z)) / (2 * Real.sqrt (Real.log (1 + Real.exp z)))) z ∧
-    0 < 1 / (1 + Real.exp (-z)) / (2 * Real.sqrt (Real.log (1 + Real.exp z))) ∧
-    1 / (1 + Real.exp (-z)) / (2 * Real.sqrt (Real.log (1 + Real.exp z))) ≤ 1 / 2) ∧
+(∀ x : ℝ, x ≠ 20 → HasDerivAt (fun t => Ops.softplus t) (Ops.softplusVjp 1 x) x ∧
+    HasDerivAt (fun t => Ops.sqrtSoftplus t) (Ops.sqrtSoftplusVjp 1 x) x) ∧
+  (∀ dy x : ℝ, |Ops.softplusVjp dy x| ≤ |dy| ∧ |Ops.sqrtSoftplusVjp dy x| ≤ |dy| / 2) ∧
   ∀ (n : ℕ) (dy x : Fin n → ℝ),
-    ∑ i, (dy i * (1 / (1 + Real.exp (-x i)))) ^ 2 ≤ ∑ i, dy i ^ 2 ∧
-    ∑ i, (dy i * (1 / (1 + Real.exp (-x i)) / (2 * Real.sqrt (Real.log (1 + Real.exp (x i)))))) ^ 2
-      ≤ (1 / 2) ^ 2 * ∑ i, dy i ^ 2
+    Ops.meanSquare n (fun i => Ops.softplusVjp (dy i) (x i)) ≤ Ops.meanSquare n dy ∧
+    Ops.meanSquare n (fun i => Ops.sqrtSoftplusVjp (dy i) (x i)) ≤ (1 / 2) ^ 2 * Ops.meanSquare n dy
 """,
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
@@ -342,7 +380,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 
 # the attainment bookkeeping of the terms the grouped / route rules and the softplus activations return
 # (`positivity.ATTAINS`, merged by `claims/__init__.py`)
-_LIPSCHITZ = "upper_only: Lipschitz bound; attained where the derivative is bounded below on the input's range"
+_LIPSCHITZ = ("upper_only: Lipschitz bound (softplus: where no entry straddles its threshold, stated); attained where "
+              "the derivative is bounded below on the input's range")
 _DERIVATIVE = "upper_only: derivative bound; attained where the derivative is bounded below on the input's range"
 _SPARSE_GROWN = ("upper_only: grown part acting on a gradient supported on the routed members: the aligned sum over "
                  "the active members (sparse_aligned_sum, attained by equal entries) is a training statement "
@@ -354,6 +393,8 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
                   "Gaussian moments); a router update summed over positions is read through the same exponent, "
                   "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
 _TIES = "upper_only: product terms of a change can cancel (ties)"
+_POSITIONS = ("upper_only: routed_effective_positions proves only the selected-position count M's law; the effective "
+              "count P_eff = Theta(M) is stated (routed sign coherence) and enters negatively")
 _OWN = "exact: given uncorrelated members' own changes"
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- act: softplus, sqrt_softplus -----
@@ -364,8 +405,21 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for fn in ("softplus", "sqrt_softplus")},
     # ----- linear: a routed fan-out (the router) -----
     ("linear", "backward", "aligned_update_action", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
+    ("linear", "backward", "sparse_aligned_sum", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
+    # the positions a member's update sums over (a factor of its update terms)
+    **{("linear", "delta", "routed_effective_positions", term, role): _POSITIONS for term in (0, 1)
+       for role in ("dx0+factor+gain+grown", "emit prop_grown: dx0+factor+gain+grown",
+                    "emit shared: dx0+factor+gain+grown", "factor+gain+mu+x0")},
+    **{("linear", "forward", "routed_effective_positions", term, "factor+gain+grown+x0"): _POSITIONS
+       for term in (0, 1)},
     # ----- grouped: per member the linear map's terms (copied below); its own member sum -----
     ("grouped", "backward", "aligned_update_action", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
+    ("grouped", "backward", "sparse_aligned_sum", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
+    **{("grouped", "backward", "routed_effective_positions", term, "in0: factor+g+gain+grown"): _POSITIONS
+       for term in (0, 1)},
+    **{("grouped", "delta", "routed_effective_positions", term, role): _POSITIONS for term in (0, 1)
+       for role in ("dx0+factor+gain+grown", "emit prop_grown: dx0+factor+gain+grown",
+                    "emit shared: dx0+factor+gain+grown", "factor+gain+mu+x0")},
     # ----- route -----
     ("route", "forward", "route_forward", 0, "factor+x1"): "exact",
     ("route", "forward", "route_forward", 0, "factor+x0+x1"): "exact",
@@ -384,10 +438,27 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     **{("route", "delta", "route_weights_split", i, role): _ROUTE_WEIGHTS if i == 0 else _TIES
        for i in (0, 1) for role in ("dx0+factor-x0+x1", "dx0+factor+x1")},
     # the members' own term and the weights' rest share their graph part, so each is also listed under the other claim
-    **{("route", "delta", "route_weights_split", 1, role): _OWN for role in ("dx1+factor", "dx1+factor+x0")},
-    **{("route", "delta", "route_forward", 0, role): _TIES for role in ("dx0+factor-x0+x1", "dx0+factor+x1")},
     **{("route", "delta", "equicorrelated_sum", 1, role): _TIES
        for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
+    # the summands: the product's change (mul_delta: the weights' change on the values, the weights on the values'
+    # change, both changes), the weights' change itself an upper bound (route_weight_change: the deviation v - u is at
+    # most the values' scale)
+    **{("route", "delta", "mul_delta", term, role): _TIES for term, roles in (
+        (0, ("dx0+factor+gain-x0+x1", "dx0+factor+gain+x1")), (1, ("dx1+factor+gain", "dx1+factor+gain+x0")),
+        (2, ("dx0+dx1+factor+gain-x0", "dx0+dx1+factor+gain"))) for role in roles},
+    **{("route", "delta", "route_weight_change", 0, role):
+       "upper_only: the weights' change times the members' deviation from the mean, at most the values' scale"
+       for role in ("dx0+factor+gain-x0+x1", "dx0+dx1+factor+gain-x0")},
+    # the normaliser S (a factor of every normalised weight's term), two-sided for positive scores
+    **{("route", direction, "route_normalizer", 0, role): "lower: route_normalizer" for direction, role in (
+        ("forward", "factor+x1"), ("backward", "in0: factor+g+gain-x0+x1"), ("backward", "in1: factor+g"),
+        ("delta", "dx0+dx1+factor+gain-x0"), ("delta", "dx0+factor+gain-x0+x1"), ("delta", "dx0+factor-x0+x1"),
+        ("delta", "dx1+factor"), ("delta", "dx1+factor+gain"))},
+    ("route", "backward", "route_weight_change", 0, "in0: factor+g+gain-x0+x1"):
+        "upper_only: the score gradient c <g, v_e - u> / S: |v_e - u| is at most the values' scale, not below",
+    **{("route", "delta", "mul_delta", 0, role): _TIES for role in ("dx0+factor+x1", "dx0+factor-x0+x1")},
+    ("route", "delta", "route_weight_change", 0, "dx0+factor-x0+x1"):
+        "upper_only: the weights' change times the members' deviation from the mean, at most the values' scale",
     # unnormalised weights (the score itself): the same terms without the normaliser's -x0
     ("route", "backward", "route_backward_values", 0, "in1: factor+g+x0"): "exact",
     ("route", "backward", "equicorrelated_sum", 0, "in0: factor+g+gain+x1"):

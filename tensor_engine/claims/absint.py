@@ -195,8 +195,8 @@ ABSINT_STEP_WITNESS = Claim(
 
 ABSINT_REDUCE_WITNESS = Claim(
     name="absint_reduce_witness",
-    used_by=f"{_USED_BY}; the stated assumptions a certificate rests on (`Node.stated`: the primitives' `assumes` but "
-            "those a precondition discharges)",
+    used_by=f"{_USED_BY}; the stated assumptions a certificate rests on (`AbsInt.Node.stated`: the primitives' "
+            "`assumes` but those a precondition discharges)",
     statement=("A precondition resting on a stated assumption is not vacuous: on the width ray, the engine's mean over "
                "⌈N⌉ iid standard Gaussian positions (position_reduce, size width, factor width^(-1)) runs with the "
                "output known, two-sided of exponent −1/2, its certificate's stated assumptions the kind's "
