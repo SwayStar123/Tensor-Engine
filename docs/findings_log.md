@@ -3,21 +3,6 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-06 — At branch L^-1/2 the engine's init forward and its depth sum disagree on a tied stack
-
-The zoo transformer tied across depth at branch L^-1/2 (no stable parameterization), evaluated at the untied stack's
-derived point with the tie read coherently: `evaluate`'s forward exponents are depth-free (res_mlp, ln_f: 1; the
-residual's forward rule keeps the stream at its scale and records "branches summed over depth stay within the
-stream's scale (L^(1/2))" as an issue), while the same op's `depth_share` gives the init sum L^(1/2) and the executor
-measures it (0.546). The backward reads the depth-free forward, so the engine's init-scale gain of the tied W_q's
-gradient over an untied layer's is 1 (coherent) or 1/2 (independent), at both branch scales. Measured: 0.90 at L^-1
-(coherent), 0.49 at L^-1/2: the coherent accumulation (L) times the final norm's 1/rms of the grown stream
-(L^-1/2), which neither reading renders; numerically it equals the independent reading's 1/2. (At the training
-gradient scale the coherent reading gives 1/2 too, through the stream's per-step change L^(1/2): that coincidence
-was misread in an earlier version of this entry.) Open: the forward rule's requirement at an unstable point is not
-propagated as the stream's scale; no engine change, as what the forward should return where the requirement fails
-is not settled (`tests/test_depth_tied.py`, strict xfail at L^-1/2).
-
 ## 2026-11-06 — Measured slopes sit off their exponents at small sizes beyond the seed-set band
 
 Gated by the calibrated seed-set band (`tests/slope_null.py`), these slopes miss the engine's exponent by more than
