@@ -4032,12 +4032,32 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
     streams: dict = {}
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
+    growing = 0                 # consecutive sweeps that grew the streams' envelopes (`_pieces`)
     weak = unattained_gradients(graph, assumptions, {n for n, p in graph.params.items() if p.zero_init})[0]
+    last = None
     for _ in range(sweeps):
-        ctx, fwd, change, updated = _pass(graph, scales, assumptions, factors, injected, deviations, forward, like,
-                                          streams, weak)
+        try:
+            ctx, fwd, change, updated = _pass(graph, scales, assumptions, factors, injected, deviations, forward, like,
+                                              streams, weak)
+        except ScaleTooComplex as error:
+            if last is None:
+                raise
+            # a contraction approaching its fixed point geometrically (e.g. a route's flip term, half the step's
+            # exponent, read through the stream it writes) adds an envelope piece per sweep: not settled, as below
+            ctx, fwd, change, updated = last
+            ctx.settled = False
+            ctx.issues.append(f"residual stream changes did not reach a fixed point before their envelopes outgrew "
+                              f"the scale cap ({error}); last state: {updated}")
+            return ctx, fwd, change, streams
+        last = ctx, fwd, change, updated
         like = ctx
         if updated == streams:
+            break
+        growing = growing + 1 if _pieces(updated) > _pieces(streams) else 0
+        if growing == INTERIOR_SWEEPS:
+            ctx.settled = False
+            ctx.issues.append(f"residual stream changes gained an envelope piece in each of {INTERIOR_SWEEPS} sweeps "
+                              f"(a geometric approach to a fixed point, e.g. through a route's flip term): {updated}")
             break
         interior = interior + 1 if _on_axes(updated) == _on_axes(streams) else 0
         streams = updated
@@ -4082,6 +4102,12 @@ def _trained_deviations(graph: Graph, flows, fwd: dict, change: dict, scales: di
 
 
 INTERIOR_SWEEPS = 4
+
+
+def _pieces(streams: dict) -> int:
+    """The monomials in every stream's changes."""
+    return sum(sum(map(len, v.groups)) if isinstance(v, Envelope) else 1
+               for by_channel in streams.values() for v in by_channel.values() if v is not None)
 
 
 def _on_axes(streams: dict) -> dict:
