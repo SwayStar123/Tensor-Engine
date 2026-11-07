@@ -1,13 +1,6 @@
-"""Statistics of per-seed vectors correlated across widths, as coupled designs (nested init, common random numbers) make
-them: contrast variances under the seeds' covariance, covariance-aware versions of gate 1a.1's lack-of-fit F and gate
-2.1's drift TOST, their seed counts by the power rule, and their rejection rates by simulation.
-Gate 1a.1's low-side t needs no change: a seed's a is a fixed linear functional of that seed's values (given the
-seed-mean weights `coord.low_side` divides by), so its t over independent seeds is exact at any cross-width covariance.
-Gate 2.1 uses the per-seed slope's t (`drift_tost`): a fixed linear functional too, so exact with n − 1 df at any
-covariance; a GLS slope with Σ estimated from the seeds is not (random weights) and needs more seeds than widths. From
-per-seed lr-grid differences gate 2.1 has two more forms: `ratio_free` (exact, no division by curvature) and
-`derivative_drift` (exact only given the curvatures). Also: the nested model's predicted covariance, pilot-fitted
-controls."""
+"""Statistics of per-seed vectors correlated across widths (coupled designs): contrast variances, covariance-aware forms
+of gate 1a.1's lack-of-fit F and gate 2.1's drift TOST, their seed counts and simulated rejection rates. Gate 1a.1's
+low-side t and gate 2.1's per-seed slope t are fixed linear functionals per seed, so exact at any covariance."""
 
 import math
 
@@ -57,12 +50,9 @@ def lack_of_fit_basis(exponents, ratios, mean):
 
 
 def hotelling(rms, fit, level):
-    """The lack-of-fit test of ``fit`` (`coord.low_side` of the per-seed ``rms``) at any cross-width covariance:
-    Hotelling T² of the seeds' residuals z = Qᵀ(y / mean) (`lack_of_fit_basis`), F = (n − p) T² / (p (n − 1)) ~
-    F(p, n − p) for Gaussian seeds (exact given the mean's weights; a seed-mean weight error enters to second order),
-    noncentral at λ = n μ_zᵀΣ_z⁻¹μ_z. A remainder |b|² ≤ B bounds the null's λ ≤ n B / λ_min(Σ_z); the threshold is
-    `coord.lack_of_fit_threshold` at the sample covariance plugged in, conservative (λ_min of a sample covariance is
-    biased low), so its power is simulated (`decay_power`)."""
+    """``fit``'s lack-of-fit test at any cross-width covariance: Hotelling T² of z = Qᵀ(y / mean)
+    (`lack_of_fit_basis`), F = (n − p) T² / (p (n − 1)) ~ F(p, n − p, λ = n μ_zᵀΣ_z⁻¹μ_z) for Gaussian seeds. A
+    remainder |b|² ≤ B bounds the null's λ by n B / λ_min(Σ_z), plugged in at the sample covariance."""
     ys = np.asarray(rms, dtype=float) ** fit["power"]
     n, mean = len(ys), ys.mean(axis=0)
     q = lack_of_fit_basis(fit["exponents"], fit["ratios"], mean)
@@ -90,14 +80,17 @@ def drift_tost(axis, vertices, offsets, tolerance, level=verdicts.LEVEL):
             "fixed": -tolerance < low and high < tolerance}
 
 
-def _first(enough, start):
+def _first(enough, start, cap=math.inf):
     """The n ≥ ``start`` where ``enough`` first holds by doubling then bisection: enough(n) and n == start or not
-    enough(n − 1), the smallest such n for a monotone ``enough``."""
+    enough(n − 1), the smallest such n for a monotone ``enough``; None where it fails at every n ≤ ``cap``."""
     if enough(start):
         return start
     low, high = start, 2 * start
-    while not enough(high):
+    while not enough(min(high, cap)):
+        if high >= cap:
+            return None
         low, high = high, 2 * high
+    high = min(high, cap)
     while high - low > 1:
         mid = (low + high) // 2
         low, high = (low, mid) if enough(mid) else (mid, high)
@@ -228,14 +221,12 @@ SCAN = 256    # `ratio_free`'s brackets over arctan τ: a projection component n
 
 
 def ratio_free(D, K, z, tolerance, level=verdicts.LEVEL):
-    """Gate 2.1 from per-seed D_sj, K_sj (P28 eq. 55) without dividing by curvature: P28 Thm 21's Hotelling set C of
-    (t0, τ) with R_sj = D_sj + (t0 + τ z_j) K_sj (eq. 64). Reports C's τ-projection (intervals, ±inf where unbounded),
-    "fixed" iff it is non-empty and inside (−tolerance, tolerance) (an equivalence test at level ≤ α: a true |τ| ≥
-    tolerance is declared fixed only when C misses it) and "common_rejected", eq. (65)'s test of τ = 0. Method: 1 − g =
-    det(RᵀCR)/det(RᵀR) with g = T²/(N − 1 + T²) (C the centring projector), homogeneous of degree 2m in (cos φ, sin φ)
-    for t0 = tan φ: a trigonometric polynomial whose maximum over all t0 (∞ included) is taken exactly at the roots of
-    its derivative; τ's endpoints by brentq between the sign changes of that maximum on SCAN points of arctan τ, its
-    limit at τ = ±∞ in closed form (unbounded on both sides iff some K without one width has T² ≤ c_α)."""
+    """Gate 2.1 from per-seed D_sj, K_sj (P28 eq. 55) without dividing by curvature: the τ-projection of P28 Thm 21's
+    Hotelling set of (t0, τ), R_sj = D_sj + (t0 + τ z_j) K_sj (eq. 64), as intervals (±inf where unbounded); "fixed"
+    iff it is non-empty and inside (−tolerance, tolerance) (level ≤ α); "common_rejected": eq. (65)'s test of τ = 0.
+    At each τ the maximum over t0 (∞ included) is exact (roots of a trigonometric polynomial in arctan t0); endpoints
+    by brentq between sign changes on SCAN points of arctan τ, so an accepted interval narrower than a grid cell can be
+    missed, which errs toward declaring fixed."""
     D, K = np.asarray(D, dtype=float), np.asarray(K, dtype=float)
     n, m = D.shape
     if n <= m:
@@ -324,9 +315,8 @@ def ratio_free(D, K, z, tolerance, level=verdicts.LEVEL):
 def derivative_drift(D, K, z, tolerance, level=verdicts.LEVEL):
     """Gate 2.1's TOST on U_s = −Σ_j w_j D_sj / κ_j (P28 eq. 66), w the OLS slope weights over ``z`` (Σw = 0, Σwz = 1)
     and κ_j the seed-mean K_j plugged in: U is a fixed linear functional, so exact (`verdicts.interval`, n − 1 df), only
-    given κ, and E U = τ only at κ̂ = κ (a curvature error scales with the optima's offset from the reference).
-    ``variance`` is v_τ; the seed count is `drift_count` at its square root, the exact-t form of the normal count
-    N ≥ v_τ (z_{1−α} + z_{1−β/2})² / τ², eq. (67) for TOST at a true slope 0 (each side errs with β / 2)."""
+    given κ, and E U = τ only at κ̂ = κ. ``variance`` is v_τ; the seed count is `drift_count` at its square root, the
+    exact-t form of N ≥ v_τ (z_{1−α} + z_{1−β/2})² / τ², adapted from (67) to TOST at a true slope 0."""
     D, K = np.asarray(D, dtype=float), np.asarray(K, dtype=float)
     kappa = K.mean(axis=0)
     if not (kappa > 0).all():
@@ -338,29 +328,41 @@ def derivative_drift(D, K, z, tolerance, level=verdicts.LEVEL):
             "fixed": -tolerance < low and high < tolerance}
 
 
-def ratio_free_rates(mean_D, mean_K, cov, z, slope, tolerance, n, level, reps, rng):
-    """{"ratio_free": `ratio_free`, "derivative": `derivative_drift`}: each test's (rate of declaring fixed, Monte Carlo
-    se) over ``reps`` draws of ``n`` Gaussian seed vectors (D, K) with covariance ``cov`` (D's widths, then K's), mean
-    K ``mean_K`` and mean D −(t0 + slope (z − z̄)) mean_K, t0 the common optimum −``mean_D`` / ``mean_K`` at slope 0."""
+def _dk_draws(mean_D, mean_K, cov, z, slope, n, reps, rng):
+    """``reps`` × ``n`` Gaussian seed vectors (D, K) with covariance ``cov`` (D's widths, then K's), mean K ``mean_K``
+    and mean D −(t0 + slope (z − z̄)) mean_K, t0 the common optimum −``mean_D`` / ``mean_K`` at slope 0."""
     mean_D, mean_K = np.asarray(mean_D, dtype=float), np.asarray(mean_K, dtype=float)
     t0 = -mean_D / mean_K
     if not np.allclose(t0, t0[0]):
         raise ValueError(f"mean_D / mean_K must give one optimum at slope 0, not {t0}")
     zc = np.asarray(z, dtype=float) - np.mean(z)
-    mean = np.concatenate([-(t0 + slope * zc) * mean_K, mean_K])
+    return rng.multivariate_normal(np.concatenate([-(t0 + slope * zc) * mean_K, mean_K]), cov, size=(reps, n))
+
+
+def _ratio_free_hits(draws, z, tolerance, level):
+    m = draws.shape[2] // 2
+    return sum(ratio_free(draw[:, :m], draw[:, m:], z, tolerance, level)["fixed"] for draw in draws)
+
+
+def ratio_free_rates(mean_D, mean_K, cov, z, slope, tolerance, n, level, reps, rng):
+    """{"ratio_free": `ratio_free`, "derivative": `derivative_drift`, "derivative_undefined"}: (rate, Monte Carlo se)
+    of declaring fixed over the same ``reps`` draws of `_dk_draws`, each test on its own: a draw whose seed-mean
+    curvature is not positive has no derivative test (not fixed, counted in "derivative_undefined")."""
+    draws = _dk_draws(mean_D, mean_K, cov, z, slope, n, reps, rng)
     m = len(mean_K)
-    hits = {"ratio_free": 0, "derivative": 0}
-    for _ in range(reps):
-        draw = rng.multivariate_normal(mean, cov, size=n)
-        hits["ratio_free"] += ratio_free(draw[:, :m], draw[:, m:], z, tolerance, level)["fixed"]
-        hits["derivative"] += derivative_drift(draw[:, :m], draw[:, m:], z, tolerance, level)["fixed"]
+    hits = {"ratio_free": _ratio_free_hits(draws, z, tolerance, level), "derivative": 0, "derivative_undefined": 0}
+    for draw in draws:
+        if (draw[:, m:].mean(axis=0) > 0).all():
+            hits["derivative"] += derivative_drift(draw[:, :m], draw[:, m:], z, tolerance, level)["fixed"]
+        else:
+            hits["derivative_undefined"] += 1
     return _rates(hits, reps)
 
 
-def ratio_free_count(mean_D, mean_K, cov, z, tolerance, level, reps, seed=0):
-    """The seed count > m at which `ratio_free` declares slope 0 fixed at rate ≥ verdicts.POWER over ``reps`` draws
-    (`ratio_free_rates`, the same random numbers at every count; no closed form, so monotone only up to Monte Carlo)."""
+def ratio_free_count(mean_D, mean_K, cov, z, tolerance, level, reps, cap, seed=0):
+    """The seed count in (m, ``cap``] at which `ratio_free` declares slope 0 fixed at rate ≥ verdicts.POWER over ``reps``
+    draws (`_dk_draws`, the same random numbers at every count; monotone only up to Monte Carlo), None above ``cap``."""
     def enough(n):
-        rates = ratio_free_rates(mean_D, mean_K, cov, z, 0.0, tolerance, n, level, reps, np.random.default_rng(seed))
-        return rates["ratio_free"][0] >= verdicts.POWER
-    return _first(enough, len(mean_K) + 1)
+        draws = _dk_draws(mean_D, mean_K, cov, z, 0.0, n, reps, np.random.default_rng(seed))
+        return _ratio_free_hits(draws, z, tolerance, level) / reps >= verdicts.POWER
+    return _first(enough, len(mean_K) + 1, cap)

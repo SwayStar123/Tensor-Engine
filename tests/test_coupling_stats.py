@@ -381,10 +381,27 @@ def test_ratio_free_count_is_the_simulated_power_crossing():
     fires: at that count slope 0 is declared fixed at rate ≥ POWER."""
     cov = _dk_cov(0.3) * 4    # noisier seeds, so the count sits above the m + 1 floor
     reps = 100
-    n = cs.ratio_free_count(np.zeros(4), KAPPA, cov, Z, TAU, LEVEL, reps)
+    n = cs.ratio_free_count(np.zeros(4), KAPPA, cov, Z, TAU, LEVEL, reps, cap=256)
 
     def rate(seeds):
         return cs.ratio_free_rates(np.zeros(4), KAPPA, cov, Z, 0.0, TAU, seeds, LEVEL, reps,
                                    np.random.default_rng(0))["ratio_free"][0]
     assert n > 5
     assert rate(n) >= verdicts.POWER > rate(n - 1)
+    assert cs.ratio_free_count(np.zeros(4), KAPPA, cov, Z, TAU, LEVEL, reps, cap=n - 1) is None
+    assert cs.ratio_free_count(np.zeros(4), KAPPA, cov, Z, TAU, LEVEL, reps, cap=n) == n
+
+
+def test_ratio_free_rate_survives_draws_without_a_derivative_test():
+    """Curvature 0.05 with sd 0.3 / √12 per width: many draws have a non-positive seed-mean K, so no derivative test;
+    those count as not fixed, and the ratio-free rate is still its own decision on every draw."""
+    kappa, reps = np.full(4, 0.05), 200
+    rates = cs.ratio_free_rates(np.zeros(4), kappa, _dk_cov(0.3), Z, 0.0, TAU, 12, LEVEL, reps,
+                                np.random.default_rng(19))
+    draws = cs._dk_draws(np.zeros(4), kappa, _dk_cov(0.3), Z, 0.0, 12, reps, np.random.default_rng(19))
+    fixed = [cs.ratio_free(d[:, :4], d[:, 4:], Z, TAU, LEVEL)["fixed"] for d in draws]
+    undefined = sum(not (d[:, 4:].mean(axis=0) > 0).all() for d in draws)
+    assert undefined > reps / 4
+    assert rates["ratio_free"][0] == sum(fixed) / reps
+    assert rates["derivative_undefined"][0] == undefined / reps
+    assert rates["derivative"][0] <= 1 - undefined / reps

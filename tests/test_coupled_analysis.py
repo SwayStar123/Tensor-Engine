@@ -95,15 +95,37 @@ def test_widths_correlation_and_t_counts(widths_result):
 
 
 def test_widths_calibration(widths_result):
-    """Equicorrelation puts the shared noise in the law's span (a relative 1 is in it), so Hotelling's F is at its level
-    on the law and the naive F, whose pure error carries the shared noise, is at or below it."""
-    (fit,) = next(iter(widths_result["rows"].values()))["fits"]
-    bound = rate_bound(coupled_widths.CALIBRATION_LEVEL, REPS)
+    """Equicorrelation puts the shared noise in the law's span (a relative 1 is in it), so on the law Hotelling's F is
+    at its level and the naive F, whose pure error carries the shared noise, at or below it; with no stated remainder
+    the bound reading is the law's; the decay reading fires at Hotelling's exact noncentral-F power."""
+    (row,) = widths_result["rows"].values()
+    (fit,) = row["fits"]
+    level = coupled_widths.CALIBRATION_LEVEL
+    bound = rate_bound(level, REPS)
     for design in ("coupled", "registered"):
         rates, reason = fit["calibration"][design]
-        assert reason is None
-        assert rates["hotelling"][0] == pytest.approx(coupled_widths.CALIBRATION_LEVEL, abs=bound)
-        assert rates["naive"][0] <= coupled_widths.CALIBRATION_LEVEL + bound
+        assert reason is None and set(rates) == {"law", "bound", "decay"}
+        for reading in ("law", "bound"):
+            assert rates[reading]["hotelling"][0] == pytest.approx(level, abs=bound)
+            assert rates[reading]["naive"][0] <= level + bound
+        low_side = next(r for r in widths_record()["designs"][design]["criteria"] if r["low_side"])["low_side"][0]
+        power = cs.decay_power(low_side, fit["designs"][design]["sigma"], SEEDS, level)
+        assert rates["decay"]["hotelling"][0] == pytest.approx(power, abs=rate_bound(power, REPS) + 1 / REPS)
+        assert rates["decay"]["hotelling"][0] > level + bound
+
+
+def test_widths_calibrate_bound_reading_holds_level_under_a_remainder():
+    """A stated remainder B: the bound reading puts the true residual at |b|² = B in the worst direction, where both
+    tests still hold their level (their null bounds cover it), and the decay reading still fires."""
+    sigma = equicorrelated(0.5, 5)
+    fit = {**_rows(np.random.default_rng(1).multivariate_normal(np.zeros(5), sigma, size=40))[0]["low_side"][0],
+           "remainder": 2e-5}
+    level = coupled_widths.CALIBRATION_LEVEL
+    rates, reason = coupled_widths.calibrate(fit, sigma, 40, 1000, np.random.default_rng(2))
+    assert reason is None
+    for test in ("naive", "hotelling"):
+        assert rates["bound"][test][0] <= level + rate_bound(level, 1000)
+        assert rates["decay"][test][0] > 0.5
 
 
 def test_widths_calibrate_reports_too_few_seeds():
@@ -474,10 +496,17 @@ def test_widths_without_controls_the_counts_are_on_all_seeds_and_the_table_marks
 
 
 
-def cut_of(table, *combo):
-    """The cut cell (a float) of the ``combo`` row of a `gate_table` text."""
+def cell_of(table, column, *combo):
+    """The ``column`` cell (text) of the ``combo`` row of a `gate_table` text."""
+    (header,) = [line for line in table.split("\n") if line.startswith("| design | control | test |")]
+    header = [cell.strip() for cell in header.strip("| ").split("|")]
     (row,) = [line for line in table.split("\n") if line.startswith("| " + " | ".join(combo) + " |")]
-    return float(row.strip("| ").split("|")[-1].replace("<- largest cut", ""))
+    return row.strip("| ").split("|")[header.index(column)].strip()
+
+
+def cut_of(table, *combo):
+    """The cut (a float) of the ``combo`` row of a `gate_table` text."""
+    return float(cell_of(table, "cut", *combo).replace("<- largest cut", "").replace("noise-only", ""))
 
 
 def test_gate_table_cut_is_the_variance_ratio_and_the_largest_is_marked():
@@ -488,8 +517,40 @@ def test_gate_table_cut_is_the_variance_ratio_and_the_largest_is_marked():
     table = coupled_widths.gate_table(gate, ("independent", "none", "shipped"))
     assert cut_of(table, "independent", "none", "shipped") == 1.0
     assert cut_of(table, "coupled", "none", "shipped") == 2.0 and cut_of(table, "coupled", "init", "shipped") == 8.0
-    assert [line.endswith("<- largest cut |") for line in table.split("\n")[2:]] == [False, False, True, False]
-    assert table.split("\n")[5].endswith("| - | - | - |")    # no v, no information, no cut: the row has no statistic
+    assert [line.endswith("<- largest cut | 20.00 |") for line in table.split("\n")[2:]] == [False, False, True, False]
+    assert table.split("\n")[5].endswith("| - | - | - | - |")    # no v, information, cut or count ratio: no statistic
+
+
+def test_gate_table_count_ratio_and_remainder_bound_marking():
+    """The count ratio is N_baseline / N, beside the cut; a cut whose binding fit is remainder-bound is noise-only."""
+    gate = {("independent", "none", "shipped"): {"n": 60, "missing": 0, "info": 0.1, "remainder_bound": False},
+            ("coupled", "none", "shipped"): {"n": 40, "missing": 0, "info": 0.4, "remainder_bound": True},
+            ("coupled", "none", "covariance"): {"n": 15, "missing": 1, "info": 0.3, "remainder_bound": False},
+            ("registered", "none", "covariance"): {"n": None, "missing": 1, "info": None, "remainder_bound": False}}
+    table = coupled_widths.gate_table(gate, ("independent", "none", "shipped"))
+    for combo, ratio in ((("independent", "none", "shipped"), "1.00"), (("coupled", "none", "shipped"), "1.50"),
+                         (("coupled", "none", "covariance"), "4.00"), (("registered", "none", "covariance"), "-")):
+        assert cell_of(table, "count ratio", *combo) == ratio
+    assert cell_of(table, "cut", "coupled", "none", "shipped") == "4.00 noise-only <- largest cut"
+    assert cell_of(table, "cut", "coupled", "none", "covariance") == "3.00"
+
+
+def test_gate_counts_mark_a_count_set_by_a_remainder_bound_fit():
+    counts = {("coupled", "none", "shipped"): [12, 30, None], ("coupled", "none", "covariance"): [12, 30, None]}
+    info = {combo: [1.0, 0.5, None] for combo in counts}
+    bound = {("coupled", "none", "shipped"): [True, False, False], ("coupled", "none", "covariance"): [False, True, False]}
+    gate = coupled_widths.gate_counts(counts, info, bound)
+    assert [gate[c]["remainder_bound"] for c in counts] == [False, True]
+    assert gate["coupled", "none", "shipped"] == {"n": 30, "missing": 1, "info": 0.5, "remainder_bound": False}
+    assert not any(g["remainder_bound"] for g in coupled_widths.gate_counts(counts, info).values())
+
+
+def test_remainder_bound_is_a_binding_decay_count_under_a_stated_remainder():
+    stats = {"t_count": {"n": 10}, "decay_naive": {"n": 40}, "decay_hotelling": {"n": 8}, "remainder": 1e-5}
+    assert coupled_widths.remainder_bound(stats, "decay_naive")
+    assert not coupled_widths.remainder_bound(stats, "decay_hotelling")    # the t binds
+    assert not coupled_widths.remainder_bound({**stats, "remainder": 0.0}, "decay_naive")
+    assert not coupled_widths.remainder_bound({**stats, "decay_naive": {"n": None}}, "decay_naive")
 
 
 def test_widths_information_is_the_effect_squared_over_the_per_seed_variance(widths_result):
@@ -613,7 +674,7 @@ def test_optimum_difference_counts_are_the_coupling_stats_counts_on_the_evaluati
         variance = cs.derivative_drift(D, K, z, coupled_optimum.TAU)["variance"]
         assert found["n"] == cs.drift_count(coupled_optimum.TAU, math.sqrt(variance), verdicts.LEVEL)
         assert found["v"] == pytest.approx(variance)
-        assert result["combinations"]["coupled", "none"][f"ratio-free {steps}h"]["v"] == found["v"]
+        assert result["combinations"]["coupled", "none"][f"ratio-free {steps}h"]["v"] is None
         mean_D, mean_K = D.mean(axis=0), K.mean(axis=0)
         t0 = np.mean(-mean_D / mean_K)
         calls = []
@@ -625,7 +686,8 @@ def test_optimum_difference_counts_are_the_coupling_stats_counts_on_the_evaluati
         np.testing.assert_allclose(args[0], -t0 * mean_K)
         np.testing.assert_allclose(args[1], mean_K)
         np.testing.assert_allclose(args[2], np.cov(np.hstack([D, K]), rowvar=False))
-        assert list(args[3]) == z and args[4:] == (coupled_optimum.TAU, verdicts.LEVEL, COUNT_REPS, 3)
+        assert list(args[3]) == z and args[4:] == (coupled_optimum.TAU, verdicts.LEVEL, COUNT_REPS,
+                                                   coupled_optimum.COUNT_CAP, 3)
         assert result["combinations"]["coupled", "none"][f"ratio-free {steps}h"]["n"] is not None
 
 

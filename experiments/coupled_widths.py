@@ -207,6 +207,7 @@ def fit_statistics(fit, rms, level):
     spread = fit["se"] * math.sqrt(len(y))
     hotelling = valued(cs.decay_noncentrality, fit, sigma)
     return {"sigma": sigma, "basis": q, "trace": float(np.trace(q.T @ sigma @ q)), "spread_variance": spread**2,
+            "remainder": fit["remainder"],
             "t_info": fit["a"] ** 2 / spread**2 if spread > 0 else None, "decay_naive_info": valued(release_seeds.decay_shift, fit),
             "decay_hotelling_info": None if hotelling is None else hotelling[0],
             "t_count": counted(cs.t_count, "", fit["a"], spread, level),
@@ -223,16 +224,29 @@ def law_arguments(fit):
 
 
 def calibrate(fit, sigma, n, reps, rng):
-    """({"naive", "hotelling"}: (rate, se), None) or (None, why not): `cs.lack_of_fit_rates` on the law's mean curve and
-    remainder at the covariance ``sigma`` and seed count ``n``, at CALIBRATION_LEVEL."""
-    power = fit["power"]
+    """({reading: {"naive", "hotelling"}: (rate, se)}, None) or (None, why not): `cs.lack_of_fit_rates` of ``fit``'s
+    law at the relative covariance ``sigma`` and ``n`` seeds, at CALIBRATION_LEVEL. Readings: "law", on the law with no
+    remainder allowance (the covariance's effect alone); "bound", at the stated allowance B with the true residual
+    √B v off the law, v Σ_z's smallest eigenvector for Hotelling (its largest null λ) and for the naive F the
+    eigenvector where it rejects most (its numerator's mean shifts by n B in every direction; each is simulated);
+    "decay", the law times n^-DECAY at B (power)."""
     e, drops = law_arguments(fit)
     df = len(fit["ratios"]) - len(fit["exponents"])
     if n <= df:
         return None, f"Hotelling T\u00b2 needs more seeds than lack-of-fit df: {n} seeds, {df} df"
-    rates = cs.lack_of_fit_rates(sigma, fit["curve"], e, power, drops, fit["ratios"], n, CALIBRATION_LEVEL, reps, rng,
-                                 remainder=fit["remainder"])
-    return rates, None
+    curve, r, remainder = np.asarray(fit["curve"]), np.asarray(fit["ratios"]), fit["remainder"]
+
+    def rates(mean, allowance):
+        return cs.lack_of_fit_rates(sigma, mean, e, fit["power"], drops, fit["ratios"], n, CALIBRATION_LEVEL, reps,
+                                    rng, allowance)
+
+    q = cs.lack_of_fit_basis(fit["exponents"], r, curve)
+    directions = np.linalg.eigh(q.T @ sigma @ q)[1].T    # ascending eigenvalues
+    bound = [rates(curve * (1 + math.sqrt(remainder) * q @ v), remainder) for v in directions]
+    return {"law": rates(curve, 0.0),
+            "bound": {"naive": max((b["naive"] for b in bound), key=lambda rate: rate[0]),
+                      "hotelling": bound[0]["hotelling"]},
+            "decay": rates(curve * r ** (-coord.DECAY * fit["power"]), remainder)}, None
 
 
 def rows_by_key(designs):
@@ -295,12 +309,20 @@ def binding_info(stats, decay):
     return min(stats["t_info"], decay_info)
 
 
+def remainder_bound(stats, decay):
+    """Whether `binding`'s count is the ``decay``'s under a stated remainder: its null bound moves with n, so the count
+    is not ∝ 1 / information."""
+    t, n = stats["t_count"]["n"], stats[decay]["n"]
+    return t is not None and n is not None and n > t and stats["remainder"] > 0
+
+
 def combination_entry(stats):
-    """{"shipped", "covariance", "info": {...}, "reason"}: the binding counts (`binding`) and information of a fit's
-    ``stats`` (`fit_statistics`)."""
-    return {"shipped": binding(stats, "decay_naive"), "covariance": binding(stats, "decay_hotelling"),
-            "info": {"shipped": binding_info(stats, "decay_naive"), "covariance": binding_info(stats, "decay_hotelling")},
-            "reason": None}
+    """{"shipped", "covariance", "info", "remainder_bound": {...}, "reason"}: the binding counts (`binding`), their
+    information and `remainder_bound` of a fit's ``stats`` (`fit_statistics`)."""
+    tests = {"shipped": "decay_naive", "covariance": "decay_hotelling"}
+    return {**{test: binding(stats, decay) for test, decay in tests.items()},
+            "info": {test: binding_info(stats, decay) for test, decay in tests.items()},
+            "remainder_bound": {test: remainder_bound(stats, decay) for test, decay in tests.items()}, "reason": None}
 
 
 def combination_counts(fit, rms, level, features, pilot):
@@ -318,7 +340,7 @@ def combination_counts(fit, rms, level, features, pilot):
     refit = coord.low_side(e, fit["power"], drops, fit["ratios"], rms, fit["remainder"])
     if "unidentifiable" in refit:
         return {"shipped": None, "covariance": None, "info": {"shipped": None, "covariance": None},
-                "reason": refit["unidentifiable"]}
+                "remainder_bound": {"shipped": False, "covariance": False}, "reason": refit["unidentifiable"]}
     return combination_entry(fit_statistics(refit, rms, level))
 
 
@@ -329,28 +351,42 @@ def check_controls(record, controls):
             raise ValueError(f"the controls were made for another {key}: {controls[key]} vs {record[key]}")
 
 
-def gate_counts(counts, info):
-    """{combination: {"n", "missing", "info"}}: the gate's binding count of each combination of the per-fit ``counts``
-    ({combination: [seed count or None per fit]}): the largest, over the fits that have one, and how many have none;
-    and its information, the smallest of the fits' ``info`` (same layout, None where a fit has none)."""
-    return {combo: {"n": max((n for n in ns if n is not None), default=None), "missing": sum(n is None for n in ns),
-                    "info": min((x for x in info[combo] if x is not None), default=None)}
-            for combo, ns in counts.items()}
+def gate_counts(counts, info, bound=None):
+    """{combination: {"n", "missing", "info", "remainder_bound"}}: the gate's binding count of each combination of the
+    per-fit ``counts`` ({combination: [seed count or None per fit]}): the largest, over the fits that have one, and how
+    many have none; its information, the smallest of the fits' ``info``; whether the fit giving the count is
+    remainder-bound (``bound``, `remainder_bound` per fit; none without it). Same layout, None where a fit has none."""
+    out = {}
+    for combo, ns in counts.items():
+        n = max((x for x in ns if x is not None), default=None)
+        flags = (bound or {}).get(combo, [False] * len(ns))
+        out[combo] = {"n": n, "missing": sum(x is None for x in ns),
+                      "info": min((x for x in info[combo] if x is not None), default=None),
+                      "remainder_bound": n is not None and any(f for x, f in zip(ns, flags) if x == n)}
+    return out
 
 
 def gate_table(gate, baseline):
-    """The markdown table of `gate_counts`: one line per combination (design, control, test) with its count, the fits
-    or rows with none, its information (and ``v``, the per-seed variance, where the entry has one) and the cut, the
-    continuous count ratio N_baseline / N = information / the ``baseline`` combination's (P28 eq. 43, known variance:
-    integer counts at a few seeds are floors); the largest cut is marked."""
-    base = gate.get(baseline, {"info": None})["info"]
-    cuts = {combo: g["info"] / base for combo, g in gate.items() if g["info"] and base}
+    """The markdown table of `gate_counts`: per combination (design, control, test) its count, the fits with none, ``v``
+    (the per-seed variance, where the entries carry it), information, the cut (information / the ``baseline``'s: P28
+    eq. 43's count ratio where the count is ∝ 1 / information; "noise-only" where it is remainder-bound) and the count
+    ratio N_baseline / N. The largest cut is marked."""
+    base = gate.get(baseline, {"info": None, "n": None})
+    cuts = {combo: g["info"] / base["info"] for combo, g in gate.items() if g["info"] and base["info"]}
     best = max(cuts, key=cuts.get, default=None)
     show_v = any("v" in g for g in gate.values())
     number = lambda x: "-" if x is None else f"{x:.3g}"
-    return table(["design", "control", "test", "implied seeds", "no count", *(["v"] if show_v else []), "information", "cut"], [
+
+    def cut(combo, g):
+        if combo not in cuts:
+            return "-"
+        return (f"{cuts[combo]:.2f}" + (" noise-only" if g.get("remainder_bound") else "")
+                + (" <- largest cut" if combo == best else ""))
+
+    return table(["design", "control", "test", "implied seeds", "no count", *(["v"] if show_v else []), "information",
+                  "cut", "count ratio"], [
         [*combo, "-" if g["n"] is None else g["n"], g["missing"], *([number(g.get("v"))] if show_v else []),
-         number(g["info"]), ("-" if combo not in cuts else f"{cuts[combo]:.2f}") + (" <- largest cut" if combo == best else "")]
+         number(g["info"]), cut(combo, g), f"{base['n'] / g['n']:.2f}" if g["n"] and base["n"] else "-"]
         for combo, g in gate.items()])
 
 
@@ -372,20 +408,17 @@ def nested_trace(by_fit, widths):
 
 def analyse(record, reps=REPS, seed=0, controls=None):
     """{"levels", "rows": {(arm, quantity, tensor): ...}, "skipped": {key: reason}, "gate"} of a record: per gated row and
-    design the log-RMS statistics, the reduction factors of the slope and differences, the nested model's prediction of
-    the coupled contrasts, and per low-side fit the lack-of-fit trace (and its nested prediction), its factors, the
-    implied seed counts at the design's `coord.test_level` of its fits (conformance tests not counted) and the
-    calibration of both lack-of-fit tests on the coupled design's own fit and covariance and of the naive F on the
-    registered design's (the design in force).
-    Every fit also has the binding count (`binding`) of each design x control x test (`combination_counts`; ``gate``: the
-    gate's, `gate_counts`). Without ``controls`` (`control_features`) only the control "none" on all seeds, as the
-    per-design counts above; with them both controls on the seeds after the first CONTROL_PILOT (the pilot fits B)."""
+    design the log-RMS statistics, reduction factors and the nested model's prediction; per low-side fit the
+    lack-of-fit trace, the seed counts at the design's `coord.test_level` (conformance tests not counted), `calibrate`
+    on the registered and coupled designs' own fit and covariance, and the binding count of each design x control x
+    test (`combination_counts`; ``gate``: `gate_counts`). Without ``controls`` (`control_features`) only the control
+    "none" on all seeds; with them both controls on the seeds after the first CONTROL_PILOT (the pilot fits B)."""
     widths, designs = record["widths"], record["designs"]
     if controls is not None:
         check_controls(record, controls)
     rng = np.random.default_rng(seed)
     levels = {design: coord.test_level(coord.n_fits(data["criteria"])) for design, data in designs.items()}
-    out, skipped, counts, infos = {}, {}, {}, {}
+    out, skipped, counts, infos, bounds = {}, {}, {}, {}, {}
     keyed = rows_by_key(designs)
     for key in next(iter(keyed.values())):
         by_design = {design: rows[key] for design, rows in keyed.items()}
@@ -423,6 +456,7 @@ def analyse(record, reps=REPS, seed=0, controls=None):
                 for test in TESTS:
                     counts.setdefault((design, control, test), []).append(found[test])
                     infos.setdefault((design, control, test), []).append(found["info"][test])
+                    bounds.setdefault((design, control, test), []).append(found["remainder_bound"][test])
             entry["fits"].append({
                 "designs": by_fit, "trace_reduction": reductions({d: f["trace"] for d, f in by_fit.items()}),
                 "nested_trace": nested_trace(by_fit, widths), "combinations": combos,
@@ -430,7 +464,7 @@ def analyse(record, reps=REPS, seed=0, controls=None):
                                              len(by_design[d]["rms"][str(widths[0])]), reps, rng)
                                 for d in ("coupled", "registered") if d in by_fit}})
     return {"levels": levels, "calibration_level": CALIBRATION_LEVEL, "reps": reps, "rows": out, "skipped": skipped,
-            "pilot": None if controls is None else CONTROL_PILOT, "gate": gate_counts(counts, infos)}
+            "pilot": None if controls is None else CONTROL_PILOT, "gate": gate_counts(counts, infos, bounds)}
 
 
 def _cell(values):
@@ -438,42 +472,53 @@ def _cell(values):
 
 
 def render(result):
-    """The markdown table of `analyse`'s data (one line per gated row and fit: coupled correlation, variance
-    reduction factors independent/coupled and registered/coupled, seed counts per independent/registered/coupled design,
-    calibrated rejection rates on the law) and the reasons counts are missing."""
+    """The markdown tables of `analyse`'s data (one line per gated row and fit: coupled correlation, variance
+    reduction factors independent/coupled and registered/coupled, seed counts per independent/registered/coupled
+    design; the calibration, `render_calibration`) and the reasons counts are missing."""
     header = ["arm", "quantity", "tensor", "corr (coupled)", "slope x ind/reg", "diff x ind/reg", "LoF x ind/reg",
-              "t n i/r/c", "decay n naive i/r/c", "decay n Hotelling i/r/c", "level naive/Hotelling (coupled)", "level naive (registered)"]
+              "t n i/r/c", "decay n naive i/r/c", "decay n Hotelling i/r/c"]
     lines, notes = [], []
     for (arm, quantity, tensor), row in result["rows"].items():
         coupled = row["designs"].get("coupled")
         factors = [_cell(r.values()) for r in (row["slope_reduction"], {k: v.mean() for k, v in
                                                                       row["difference_reduction"].items()})]
         for fit in row["fits"] or [None]:
-            counts, rates = ["-"] * 4, ["-", "-"]
+            counts = ["-"] * 4
             if fit:
                 designs = fit["designs"]
                 counts = [_cell(fit["trace_reduction"].values())] + [
                     "/".join("-" if d not in designs or designs[d][name]["n"] is None else str(designs[d][name]["n"])
                              for d in DESIGNS) for name in ("t_count", "decay_naive", "decay_hotelling")]
-                for slot, (design, keep) in enumerate((("coupled", ("naive", "hotelling")), ("registered", ("naive",)))):
-                    found, why = fit["calibration"].get(design, (None, "design absent"))
-                    if found:
-                        rates[slot] = " / ".join(f"{found[k][0]:.3f}±{found[k][1]:.3f}" for k in keep)
-                    else:
-                        notes.append(f"{arm} {quantity} {tensor} {design} calibration: {why}")
+                notes += [f"{arm} {quantity} {tensor} {design} calibration: {why}"
+                          for design, (_, why) in fit["calibration"].items() if why]
                 for d, f in designs.items():
                     notes += [f"{arm} {quantity} {tensor} {d} {name}: {f[name]['reason']}"
                               for name in ("t_count", "decay_naive", "decay_hotelling") if f[name]["reason"]]
             lines.append([arm, quantity, tensor, "-" if coupled is None else f"{coupled['mean_correlation']:.2f}",
-                          factors[0], factors[1], *counts, *rates])
+                          factors[0], factors[1], *counts])
     levels = ", ".join(f"{d} {level:.2g}" for d, level in result["levels"].items())
     return "\n".join([
         f"Seed counts at each design's `coord.test_level` ({levels}; conformance tests not counted); factors are "
-        "variance ratios independent/coupled then registered/coupled (diff x: mean over successive differences); "
-        f"calibration: rejection rate on the law at level {result['calibration_level']}, {result['reps']} reps.",
+        "variance ratios independent/coupled then registered/coupled (diff x: mean over successive differences).",
         "", table(header, lines), "", *[f"- {note}" for note in notes],
         *[f"- skipped {' '.join(map(str, key))}: {why}" for key, why in result["skipped"].items()],
-        "", render_combinations(result), "", render_nested(result)])
+        "", render_calibration(result), "", render_combinations(result), "", render_nested(result)])
+
+
+def render_calibration(result):
+    """`calibrate`'s rejection rates per gated fit and design, naive F / Hotelling per reading."""
+    def cell(rates):
+        return " / ".join(f"{rates[k][0]:.3f}\u00b1{rates[k][1]:.3f}" for k in ("naive", "hotelling"))
+
+    rows = [[*key, index, design, *(cell(found[reading]) for reading in ("law", "bound", "decay"))]
+            for key, row in result["rows"].items() for index, fit in enumerate(row["fits"])
+            for design, (found, _) in fit["calibration"].items() if found]
+    return "\n".join([
+        f"Calibration of the lack-of-fit tests (naive F / Hotelling), rejection rate at level {result['calibration_level']}, "
+        f"{result['reps']} reps, each design's measured covariance and seed count. law: on the law, no remainder "
+        "allowance (level; the covariance's effect alone); bound: at the stated allowance B, the true residual at the "
+        f"bound in each test's worst direction (level); decay: the law times n^-{coord.DECAY:g} at B (power).", "",
+        table(["arm", "quantity", "tensor", "fit", "design", "law", "bound", "decay"], rows)])
 
 
 def render_combinations(result):
@@ -483,11 +528,11 @@ def render_combinations(result):
     seeds = "all seeds" if pilot is None else f"the seeds after the first {pilot} (the pilot fitting B)"
     combos = list(result["gate"])
     lines = [f"Gate 1a.1 seed count by design x control x test, on {seeds}: the larger of the low-side t's count and the "
-             "decay's (shipped: the naive F, covariance: Hotelling), the gate's count the largest over its fits. "
-             "Controls: init (role norms, exact mean 0) + data (token \u03c7\u00b2, exact mean). information: the "
-             "smallest over fits of the binding effect\u00b2 / v per seed (t: a\u00b2 / spread\u00b2; decay: noncentrality "
-             "per seed); cut: information / the baseline's, the continuous count ratio (counts at a few seeds are "
-             "dominated by integer and df floors).", "",
+             "decay's (shipped: the naive F, covariance: Hotelling), the gate's the largest over its fits. Controls: init "
+             "(role norms) + data (token \u03c7\u00b2), exact means. information: the smallest over fits of effect\u00b2 / v "
+             "per seed (t: a\u00b2 / spread\u00b2; decay: noncentrality per seed); cut: information / the baseline's (the "
+             "count ratio where N \u221d 1 / information; noise-only where the binding fit's count is set by the "
+             "remainder's null bound); count ratio: N_baseline / N.", "",
              gate_table(result["gate"], ("independent", "none", "shipped")), "",
              "Per row and fit (- : no count):", ""]
     rows, parts, notes = [], [], []

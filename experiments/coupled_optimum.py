@@ -33,7 +33,7 @@ TAU = verdicts.drift_tolerance(DOUBLINGS)
 CALIBRATION_LEVEL = 0.05
 REPS = 4000
 COUNT_REPS = 200    # the draws per seed count of `cs.ratio_free_count`: its power is simulated (Monte Carlo se 0.015 at POWER)
-COUNT_CAP = 256    # `cs.ratio_free_count`'s search has no bound of its own: it runs where the derivative test's count is below
+COUNT_CAP = 256    # `cs.ratio_free_count`'s search cap (8 x the 32 seeds run): a larger count is reported as none
 STEPS_FROM_CENTRE = (1, 2)    # the finite-difference step h of D, K in grid steps
 CONTROLS = ("none", "init")
 TESTS = ("shipped", "per-seed", *(f"{test} {h}h" for test in ("ratio-free", "derivative") for h in STEPS_FROM_CENTRE))
@@ -94,7 +94,6 @@ def run_one(job):
     """Train one config through `release.train.main`; returns (key, final val loss, wall seconds)."""
     import time
     import torch
-    from experiments.release import train
     torch.set_num_threads(1)
     key, path = job
     start = time.monotonic()
@@ -306,23 +305,23 @@ def derivative_count(D, K, z):
 
 
 def ratio_free_n(D, K, z, count_reps, seed):
-    """`cs.ratio_free_count` at the seeds' covariance of (D, K) and mean K, and a common optimum t0 (the mean of the widths'
-    −D̄ / K̄: the count is at slope 0); None above COUNT_CAP of the derivative count (the search has no bound of its own);
-    a singular covariance raises."""
-    if derivative_count(D, K, z) > COUNT_CAP:
-        return None
+    """`cs.ratio_free_count` (cap COUNT_CAP) at the seeds' covariance of (D, K) and mean K, and a common optimum t0 (the
+    mean of the widths' −D̄ / K̄: the count is at slope 0); a non-positive mean curvature or a singular covariance
+    raises."""
     mean_D, mean_K = D.mean(axis=0), K.mean(axis=0)
+    if not (mean_K > 0).all():
+        raise ValueError(f"the seeds' mean curvature K is not positive at every width: {mean_K}, no optimum to simulate")
     t0 = float(np.mean(-mean_D / mean_K))
     cov = np.cov(np.hstack([D, K]), rowvar=False, ddof=1)
     eigenvalues = np.linalg.eigvalsh(cov)
     if eigenvalues[0] <= 1e-10 * eigenvalues[-1]:    # draws from it would have no Hotelling set, and no count to find
         raise ValueError("the covariance of (D, K) over the seeds is singular")
-    return cs.ratio_free_count(-t0 * mean_K, mean_K, cov, z, TAU, verdicts.LEVEL, count_reps, seed)
+    return cs.ratio_free_count(-t0 * mean_K, mean_K, cov, z, TAU, verdicts.LEVEL, count_reps, COUNT_CAP, seed)
 
 
 def difference_counts(cube, grid, widths, count_reps, seed):
     """{test: {"n", "reason", "v"}} of the ratio-free and derivative tests at each step of STEPS_FROM_CENTRE; the
-    ratio-free test has no single variance, its ``v`` is the derivative test's at the same h (the information proxy)."""
+    ratio-free test has no single variance (``v`` None)."""
     z, out = [math.log2(w) for w in widths], {}
     for steps in STEPS_FROM_CENTRE:
         try:
@@ -331,11 +330,11 @@ def difference_counts(cube, grid, widths, count_reps, seed):
             out.update({f"{test} {steps}h": {"n": None, "reason": str(error), "v": None}
                         for test in ("ratio-free", "derivative")})
             continue
-        v = coupled_widths.valued(derivative_variance, D, K, z)
-        ratio = coupled_widths.counted(ratio_free_n, f"the derivative test's count exceeds {COUNT_CAP}", D, K, z,
-                                       count_reps, seed)
-        out[f"ratio-free {steps}h"] = {**ratio, "v": None if ratio["n"] is None else v}    # no test, no proxy
-        out[f"derivative {steps}h"] = {**coupled_widths.counted(derivative_count, "", D, K, z), "v": v}
+        ratio = coupled_widths.counted(ratio_free_n, f"the simulated ratio-free test does not reach {verdicts.POWER} "
+                                       f"at slope 0 by {COUNT_CAP} seeds", D, K, z, count_reps, seed)
+        out[f"ratio-free {steps}h"] = {**ratio, "v": None}
+        out[f"derivative {steps}h"] = {**coupled_widths.counted(derivative_count, "", D, K, z),
+                                       "v": coupled_widths.valued(derivative_variance, D, K, z)}
     return out
 
 
@@ -411,14 +410,10 @@ def nested_comparison(designs):
 
 def analyse(record, reps=REPS, seed=0, controls=None, count_reps=COUNT_REPS):
     """{"designs": {design: {"mean_curve", "failures", "per_seed"}}, "reduction", "calibration", "nested",
-    "combinations", "gate"} of a record. ``gate``: per combination the count, the per-seed variance ``v`` of its statistic
-    and the information TAU² / v (gate 2.1's effect is the tolerance).
-    `mean_curve_statistics` is primary; the reduction factors are its slope variances' ratios; the calibration is
-    `cs.drift_rates` (gate 2.1's `verdicts.drift_bounds` vs the per-seed TOST) per design in force (registered) and
-    coupled, on its jackknife covariance of per-seed vertices (n x the mean's) at slope ±TAU, level CALIBRATION_LEVEL, at
-    its seed count.
-    ``combinations`` (`combinations`, ``controls``: `control_features`) counts every design x control x test; ``gate`` is
-    each one's count; ``nested``: `nested_comparison`."""
+    "combinations", "gate"} of a record. ``reduction``: ratios of `mean_curve_statistics`' slope variances;
+    ``calibration``: `cs.drift_rates` at slope ±TAU on the registered and coupled designs' jackknife per-seed covariance
+    and seed count; ``gate`` (`coupled_widths.gate_counts` of `combinations`): per design x control x test the count,
+    the per-seed variance ``v`` of its statistic and the information TAU² / v."""
     if controls is not None:
         check_controls(record, controls)
     grid, widths = record["grid"], record["widths"]
@@ -494,14 +489,13 @@ def render_combinations(result):
              for (design, control), stats in result["combinations"].items() for test in TESTS
              if stats[test]["n"] is None and stats[test]["reason"]]
     return "\n".join([
-        f"Gate 2.1 drift seed count by design x control x test, on {seeds}. shipped: the gate's mean-curve statistic "
-        "(jackknife spread); per-seed: the TOST on per-seed vertices; ratio-free: Hotelling set over (t0, tau) (P28 "
-        "Thm 21), simulated count at slope 0; derivative: TOST on -sum w D / kappa (eq. 66); h: the finite-difference "
-        "step of D, K at the grid centre, in grid steps. Control init: role norms of the init, exact mean 0. v: the "
-        "per-seed variance of the tested statistic (shipped: n x jackknife slope variance; per-seed: per-seed slope "
-        "variance; derivative: Var(U); ratio-free has no single variance: its v is the derivative's at the same h, "
-        "its information proxy); information = tau^2 / v; cut = v_baseline / v, the continuous count ratio (P28 "
-        "eq. 43; counts at a few seeds are dominated by integer and df floors).", "",
+        f"Gate 2.1 drift seed count by design x control x test, on {seeds}. shipped: `cs.drift_count` at the gate "
+        "statistic's jackknife spread sqrt(n x slope var) (the per-seed t's power rule, not the power of the shipped "
+        "residual-se test); per-seed: TOST on per-seed vertices; ratio-free: Hotelling set over (t0, tau) (P28 Thm 21), "
+        f"simulated count at slope 0 (searched to {COUNT_CAP}); derivative: TOST on -sum w D / kappa (eq. 66); h: the "
+        "finite-difference step of D, K, in grid steps. Control init: role norms of the init, exact mean 0. v: the "
+        "per-seed variance of the statistic (ratio-free has none: blank, compared by counts only); information = "
+        "tau^2 / v; cut = v_baseline / v (P28 eq. 43); count ratio = N_baseline / N.", "",
         coupled_widths.gate_table(result["gate"], ("independent", "none", "shipped")), "", *notes])
 
 
