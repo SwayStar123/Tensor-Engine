@@ -16,10 +16,14 @@ permuted within each seed); ``--finite R`` runs the executed network (`tp.finite
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
+import sys
 from typing import NamedTuple
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize
 from tensor_engine.tp.compare import by_tensor, lead_over_layers, width_exp

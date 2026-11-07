@@ -8,10 +8,14 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+from pathlib import Path
+import sys
 
 import numpy as np
 import torch
 import torch.nn.functional as F
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.frontier_check import _replicas, engine, make, text
 from tensor_engine.torch_optim import EngineOptimizer

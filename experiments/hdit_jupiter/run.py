@@ -20,6 +20,8 @@ from typing import NamedTuple
 
 import torch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
+
 from experiments import hdit_transfer as ht
 from experiments.hdit_jupiter import pin
 from experiments.hdit_jupiter.config import RunConfig

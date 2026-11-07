@@ -38,10 +38,13 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
+import sys
 
 import numpy as np
 import torch
 from scipy.stats import norm
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from experiments.fuzz.closed_form import exact_residuals
 from experiments.fuzz.gate import clopper_pearson, half_width

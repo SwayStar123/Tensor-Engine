@@ -1,6 +1,9 @@
 # Done
 - **Theory-fuzzer fixes (task 77, 2026-11-07).** Fuzzer A1-A13, B1, C1 / C2 and M9 fixed, derived or stated;
   generality audit 2's O-2, Q-3, Q-4 / P-1, L-2 and L-1 (forward) closed. Open: `research/theory_fuzzer.md`.
+- **Engine speed (task 89, 2026-11-07).** Byte-identical results. Each solution evaluated once per derivation,
+  one-shot LPs on a shared `Highs`, bounded rule memos; diverging sweeps stop at a proved constant growth and report its
+  rate. DeepSeek SP 60 s (master: killed at 10 GB); fast tier −3 %. Entry-point scripts import their own checkout.
 - **P1.7 γ rerun (task 93, 2026-11-07).** `experiments/duration_gamma.py` (median-curve optimum, joint seed bootstrap,
   jackknife, bend test, operating-point power) and `duration_gamma_probes.py` (edge ratio, q): γ ≈ 0.33 does not
   exclude the weak-force ½, and neither p23 explanation is excluded (findings 2026-11-07). SDE lr rules state

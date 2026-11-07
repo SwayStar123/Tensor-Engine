@@ -24,10 +24,14 @@ import argparse
 import copy
 import math
 from fractions import Fraction
+from pathlib import Path
+import sys
 
 import numpy as np
 import torch
 from torch import nn
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.precision_emulation import FORMAT_OF
 from tensor_engine import ADAM, derive_for, parameterize
