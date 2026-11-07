@@ -8,6 +8,7 @@ selecting another branch.
 """
 from __future__ import annotations
 
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields, is_dataclass, replace
@@ -1061,8 +1062,10 @@ def name_fields(cls: type | None = None, path: tuple[str, ...] = ()) -> tuple[Na
         if f.metadata.keys() >= {"names", "nested"}:
             raise TypeError(f"{where} declares both names and nested metadata")
         if f.metadata.get("names", True) is None:
-            hint = f.type if not isinstance(f.type, str) else eval(f.type, vars(sys.modules[owner.__module__]))
-            for typ in (hint, *get_args(hint)):
+            module = vars(sys.modules[owner.__module__])       # an annotation's types, by the names it mentions
+            types = ((f.type, *get_args(f.type)) if not isinstance(f.type, str)
+                     else tuple(module[n] for n in re.findall(r"[A-Za-z_]\w*", f.type) if n in module))
+            for typ in types:
                 if is_dataclass(typ) and _carries_names(typ):
                     raise TypeError(f"{where} names nothing but its type {typ.__name__} has name-carrying fields")
         if "nested" in f.metadata:
