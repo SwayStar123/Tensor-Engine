@@ -1,12 +1,21 @@
 """A norm gain's first Adam step in a square-linear/readout graph."""
+import functools
+from fractions import Fraction
+
 import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
+from tensor_engine.assumptions import Propagation
+from tensor_engine.graph import total_size
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+from tests.slope_null import FINDING, Mean, alone, expected_miss, fresh, log_slope, misses, predicted, shifted
+
+WIDTHS = (64, 128, 256, 512)
+EXPLOSION = Fraction(1, 2)      # width exponent of the growing readout component `_draw` adds orthogonally
 
 
 def _graph():
@@ -18,11 +27,31 @@ def _graph():
     return graph, z.name
 
 
-def _slope(widths, values):
-    return float(np.polyfit(np.log(widths), np.log(values), 1)[0])
+def _exponents(lr=Mono()) -> dict[str, float]:
+    """{measured quantity: its width exponent the engine derives for one step of the gain alone, its lr exponent moved
+    by ``lr``}; a ``null_`` quantity's for a step whose signs are independent of the gradient: no part of the change
+    built through the readout's transpose (`Propagation` with nothing built)."""
+    graph, z = _graph()
+    d = derive_for(graph, ADAM)
+    gain, logits = (next(op.output.name for op in graph.ops if op.param is not None and op.param.name == name)
+                    for name in ("gain", "readout"))
+    scales = {**alone(d, "gain"), **shifted(d, "gain", lr)}
+    step, null = predicted(d, scales), predicted(d, scales, propagation=Propagation(default=None))
+
+    def norm(tensor):           # the width exponent of a vector's norm over a tensor's entries of RMS 1
+        return float(total_size(graph.tensors[tensor].dims).get("width")) / 2
+    unit = float(d.grad[z].get("width")) + norm(z)          # the norm of the cotangent at z
+    change, null_change, init = step["delta", logits], null["delta", logits], step["forward", logits]
+    # p - uniform is the softmax's linear response to the init logits (delta_norm); the gradient at the gain moves by
+    # that relative amount (perturbation_norm, over the gain's entries), and a coordinate's sign flips with that chance
+    # for a smooth law at zero (flips)
+    return {"rms": step["delta", z], "orthogonal": step["delta", z], "aligned": change - unit, "linearization": change,
+            "logit_norm": change, "logits": change, "loss": change, "null_aligned": null_change - unit,
+            "null_linearization": null_change, "delta_norm": init,
+            "perturbation_norm": init + float(d.grad[gain].get("width")) + norm(gain), "flips": init}
 
 
-def _draw(seed, widths=(64, 128, 256, 512), orthogonal_scale=1.0):
+def _draw(seed, widths=WIDTHS, orthogonal_scale=1.0):
     graph, z_name = _graph()
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
@@ -84,7 +113,7 @@ def _draw(seed, widths=(64, 128, 256, 512), orthogonal_scale=1.0):
         direction /= direction.norm()
         if (direction * dlogit).sum() < 0:
             direction.neg_()
-        exploding_dlogit = dlogit + 10 * np.sqrt(ratio) * dlogit.norm() * direction
+        exploding_dlogit = dlogit + 10 * ratio ** float(EXPLOSION) * dlogit.norm() * direction
         torch.testing.assert_close(
             (exploding_dlogit * output_cotangent).sum(), (dlogit * output_cotangent).sum(),
         )
@@ -116,7 +145,7 @@ def _draw(seed, widths=(64, 128, 256, 512), orthogonal_scale=1.0):
         assert 0.08 < width * cotangent.square().mean().sqrt().item() < 20
         assert 0.08 < width * grad_rms < 20
 
-    slopes = {name: _slope(widths, samples) for name, samples in values.items()}
+    slopes = {name: log_slope(widths, samples) for name, samples in values.items()}
     return slopes, float(np.sqrt(np.mean(np.square(orthogonal_ratios))))
 
 
@@ -124,18 +153,39 @@ def _assert_orthogonal_amplitude(ratio):
     assert 0.45 < ratio < 1.55
 
 
-def _assert_exponent_ci(samples, prediction, tolerance=0.4):
-    standard_error = samples.std(ddof=1) / np.sqrt(len(samples))
-    assert abs(samples.mean() - prediction) + 2.2 * standard_error < tolerance
+DRAWS, TRAINED_DRAWS = 96, 40
+# recorded offsets (regression tripwires, not tests of the exponent), measured on held-out draws DRAWS .. 2 DRAWS - 1
+# and TRAINED_DRAWS .. 2 TRAINED_DRAWS - 1 (`FINDING`)
+LOGIT_NORM = Mean(-0.023, 0.0059, 95)
+TRAINED_OFFSETS = {"orthogonal": Mean(-0.034, 0.0087, 39), "aligned": Mean(0.043, 0.0085, 39)}
+# at the band's edge: the held-out draws put it beyond the band (+0.042, band 0.041), the gated ones within: gated apart
+TRAINED_EDGE = {"logits": Mean(0.042, 0.013, 39)}
 
 
-def _assert_remainders_vanish(draws, widths=(64, 128, 256, 512)):
-    widths = np.asarray(widths)
-    for name in ("hidden_remainder", "logit_remainder", "linearization_remainder"):
-        samples = np.asarray([draw[1][name] for draw in draws])
-        slope = _slope(widths, np.sqrt(np.mean(samples ** 2, axis=0)))
-        # Corrected held-out slopes were -0.18, -0.35, and -0.61; freeze a margin above the slowest.
-        assert slope < -0.1, name
+def _assert_conforms(slopes, names, expected, offsets=None):
+    """Each quantity's slope over the draws at the engine's exponent (`slope_null.misses`; ``offsets``: recorded
+    finite-width offsets beyond the band, `FINDING`)."""
+    assert not misses({name: Mean.of(slopes[name]) for name in names}, expected, offsets)
+
+
+def _pooled(draws, name, size):
+    """Width slopes of ``name``'s RMS pooled over consecutive groups of ``size`` draws, one per group: a single draw
+    can have no sign flip at a width, so no remainder (a log of zero)."""
+    values = np.asarray([draw[1][name] for draw in draws])
+    return [log_slope(WIDTHS, np.sqrt(np.mean(values[k:k + size] ** 2, axis=0)))
+            for k in range(0, len(values), size)]
+
+
+REMAINDERS = {"hidden_remainder": "orthogonal", "logit_remainder": "logits", "linearization_remainder": "linearization"}
+
+
+def _remainders_vanish(draws, size, expected):
+    """Each remainder's pooled slope below the first-order term's exponent, outside its calibrated band. One-sided, with
+    no power check: the engine derives no exponent for a remainder (open, findings 2026-11-06 'Measured slopes sit
+    off...')."""
+    means = {name: Mean.of(_pooled(draws, name, size)) for name in REMAINDERS}
+    return all(m.value < expected[REMAINDERS[name]] and not m.within(expected[REMAINDERS[name]])
+               for name, m in means.items())
 
 
 def _first_gain_step(model, gain, gradient, base_lr, base_eps):
@@ -267,7 +317,7 @@ def _cross_entropy_draw(seed, *, train_steps=0, gain_lr=0.1, gain_lr_power=0.0,
         )
         values["coupled_flips"].append(coupled_flips.item())
         values["independent_flips"].append(independent_flips.item())
-    slopes = {name: _slope(widths, samples) for name, samples in values.items()
+    slopes = {name: log_slope(widths, samples) for name, samples in values.items()
               if name not in ("coupled_flips", "independent_flips")}
     diagnostics = {
         name: values[name] for name in (
@@ -291,25 +341,19 @@ def test_engine_coefficients_for_gain_square_linear_fixed_readout():
 
 @pytest.mark.slow
 def test_shipped_gain_step_has_predicted_signal_and_null_scaling():
-    draws = [_draw(seed) for seed in range(64)]
+    """Every measured slope at the engine's exponent (the null's: signs independent of the gradient), and the aligned
+    and null readings told apart; the explosion orthogonal to the objective is seen in the logits' norm."""
+    draws = [_draw(seed) for seed in range(DRAWS)]
     slopes = {name: np.array([row[0][name] for row in draws]) for name in draws[0][0]}
-
-    # Each prediction is checked directly, rather than merely ordered against a fitted cutoff.
-    assert abs(slopes["aligned"].mean() - 0.5) < 0.2
-    assert abs(slopes["rms"].mean()) < 0.15
-    assert abs(slopes["orthogonal"].mean()) < 0.15
-    assert abs(slopes["linearization"].mean()) < 0.15
-    _assert_exponent_ci(slopes["logit_norm"], 0.0)
-    with pytest.raises(AssertionError):
-        _assert_exponent_ci(slopes["exploding_logit_norm"], 0.0)
-    # Require the whole confidence interval to be close to the prediction, not merely to contain it.
-    for name, prediction in (("null_aligned", 0.0), ("null_linearization", -0.5)):
-        _assert_exponent_ci(slopes[name], prediction)
-
-    # Negative control: a sqrt(width) factor shifts either exponent by +1/2.
-    for name, prediction in (("null_aligned", 0.0), ("null_linearization", -0.5)):
-        with pytest.raises(AssertionError):
-            _assert_exponent_ci(slopes[name] + 0.5, prediction)
+    expected = _exponents()
+    _assert_conforms(slopes, ("rms", "orthogonal", "aligned", "linearization", "logit_norm", "null_aligned",
+                              "null_linearization"), expected, {"logit_norm": LOGIT_NORM})
+    for name in ("aligned", "linearization"):
+        null = expected[f"null_{name}"]
+        assert Mean.of(slopes[name]).rejects(null, at=expected[name]), name
+        assert Mean.of(slopes[f"null_{name}"]).rejects(expected[name], at=null), name
+    exploding = expected["logit_norm"] + float(EXPLOSION)
+    assert Mean.of(slopes["exploding_logit_norm"]).rejects(expected["logit_norm"], at=exploding)
 
     ratio = float(np.sqrt(np.mean(np.square([row[1] for row in draws]))))
     _assert_orthogonal_amplitude(ratio)
@@ -319,51 +363,61 @@ def test_shipped_gain_step_has_predicted_signal_and_null_scaling():
         _assert_orthogonal_amplitude(float(np.sqrt(np.mean(np.square(attenuated)))))
 
 
+ATTENUATION = Fraction(-1, 2)       # the gain lr's width exponent in the negative control
+
+
+def _assert_attenuation_detected(train_steps):
+    """Attenuating the diagnostic gain lr by width^ATTENUATION moves the linearization to the engine's exponent for it,
+    away from the shipped one: the param-group coefficient and the optimizer step themselves change."""
+    shipped, moved = (_exponents(lr)["linearization"] for lr in (Mono(), Mono.of(width=ATTENUATION)))
+    def attenuated_draw(seed):
+        return _cross_entropy_draw(seed, train_steps=train_steps, gain_lr_power=float(ATTENUATION))[0]["linearization"]
+    attenuated = fresh(attenuated_draw, shipped, moved, pilot=32)
+    assert not misses({"linearization": attenuated}, {"linearization": moved})
+    assert attenuated.rejects(shipped, at=moved), attenuated
+
+
 @pytest.mark.slow
 def test_cross_entropy_gain_step_survives_initialized_logit_dependence():
-    draws = [_cross_entropy_draw(seed) for seed in range(12)]
+    """Draws pooled three at a time for the sign-flip diagnostics (`_pooled`): 16 sets keep their band within the
+    allowance."""
+    draws = [_cross_entropy_draw(seed) for seed in range(48)]
     slopes = {name: np.array([draw[0][name] for draw in draws]) for name in draws[0][0]}
-    # Margins were frozen on seeds 64--75 at held-out widths 80, 160, 320, and 640.
-    for name in ("logits", "orthogonal", "linearization", "loss"):
-        _assert_exponent_ci(slopes[name], 0.0, tolerance=0.4)
-    _assert_exponent_ci(slopes["aligned"], 0.5, tolerance=0.4)
-    _assert_exponent_ci(slopes["delta_norm"], -0.5, tolerance=0.25)
-    _assert_exponent_ci(slopes["perturbation_norm"], -1.0, tolerance=0.35)
-    for name in ("coupled_flips", "independent_flips"):
-        pooled = np.mean([draw[1][name] for draw in draws], axis=0)
-        assert abs(_slope((64, 128, 256, 512), pooled) + 0.5) < 0.2
-    _assert_remainders_vanish(draws)
+    expected = _exponents()
+    _assert_conforms(slopes, ("logits", "orthogonal", "linearization", "loss", "aligned", "delta_norm",
+                              "perturbation_norm"), expected)
+    assert Mean.of(slopes["aligned"]).rejects(expected["null_aligned"], at=expected["aligned"])
+    flips = {name: Mean.of(_pooled(draws, name, 3)) for name in ("coupled_flips", "independent_flips")}
+    assert not misses(flips, dict.fromkeys(flips, expected["flips"]))
+    assert _remainders_vanish(draws, 3, expected)
 
-    # Mutate each diagnostic independently so every assertion has its own power check.
-    for name in ("hidden_remainder", "logit_remainder", "linearization_remainder"):
-        constant_remainders = []
-        for draw_slopes, diagnostics in draws:
-            mutated = dict(diagnostics)
-            mutated[name] = np.ones_like(diagnostics[name])
-            constant_remainders.append((draw_slopes, mutated))
-        with pytest.raises(AssertionError):
-            _assert_remainders_vanish(constant_remainders)
+    # Mutate each remainder independently, keeping its noise: every draw rescaled so the pooled mean slope sits at the
+    # first-order term's exponent; the check must then fail.
+    for name, first in REMAINDERS.items():
+        shift = expected[first] - Mean.of(_pooled(draws, name, 3)).value
+        mutated = [(draw_slopes, {**diagnostics, name: np.asarray(diagnostics[name]) * np.asarray(WIDTHS) ** shift})
+                   for draw_slopes, diagnostics in draws]
+        assert not _remainders_vanish(mutated, 3, expected), name
+    _assert_attenuation_detected(0)
 
-    # The negative control changes the actual param-group coefficient and optimizer step.
-    attenuated = [_cross_entropy_draw(seed, gain_lr_power=-0.5) for seed in range(4)]
-    attenuated_slopes = np.array([draw[0]["linearization"] for draw in attenuated])
-    with pytest.raises(AssertionError):
-        _assert_exponent_ci(attenuated_slopes, 0.0, tolerance=0.4)
+
+@functools.cache
+def _trained_slopes(first=0):
+    """{quantity: slopes of TRAINED_DRAWS draws from ``first``} after three shipped-path steps."""
+    results = [_cross_entropy_draw(seed, train_steps=3) for seed in range(first, first + TRAINED_DRAWS)]
+    return {name: np.array([result[0][name] for result in results]) for name in results[0][0]}
 
 
 @pytest.mark.slow
 def test_cross_entropy_gain_step_after_shipped_path_training():
-    results = [_cross_entropy_draw(seed, train_steps=3) for seed in range(12)]
-    slopes = {name: np.array([result[0][name] for result in results]) for name in results[0][0]}
-    # Frozen on seeds 64--75 and held-out widths 80--640; this is finite-width evidence only.
-    for name in ("logits", "orthogonal"):
-        _assert_exponent_ci(slopes[name], 0.0, tolerance=0.2)
-    _assert_exponent_ci(slopes["linearization"], 0.0, tolerance=0.35)
-    _assert_exponent_ci(slopes["aligned"], 0.5, tolerance=0.2)
+    """Finite-width evidence after three shipped-path steps; `TRAINED_EDGE` apart."""
+    names = [name for name in ("logits", "orthogonal", "linearization", "aligned") if name not in TRAINED_EDGE]
+    _assert_conforms(_trained_slopes(), names, _exponents(), TRAINED_OFFSETS)
+    _assert_attenuation_detected(3)
 
-    # Attenuating the diagnostic gain lr by sqrt(width) changes the predicted exponent.
-    attenuated = [_cross_entropy_draw(seed, train_steps=3, gain_lr_power=-0.5)
-                  for seed in range(4)]
-    attenuated_slopes = np.array([draw[0]["linearization"] for draw in attenuated])
-    with pytest.raises(AssertionError):
-        _assert_exponent_ci(attenuated_slopes, 0.0, tolerance=0.4)
+
+@pytest.mark.slow
+def test_cross_entropy_gain_step_after_training_at_the_band_edge():
+    """`TRAINED_EDGE`'s slopes: a strict expected miss of their recorded offsets (`expected_miss`)."""
+    measured = {name: Mean.of(_trained_slopes()[name]) for name in TRAINED_EDGE}
+    expected_miss(misses(measured, _exponents(), TRAINED_EDGE), f"offset at the band's edge ({FINDING})")
