@@ -196,9 +196,12 @@ DELTA_RULE_SHARED_PROJECTION = Claim(
                "E[S_ij^2] = sum_{s, r} w_s w_r Ck_sr Cv_sr. (2) Deterministic: for a Gram C_sr = y_s . y_r of unit "
                "vectors y_s in R^r and weights w >= 0, sum_s w_s^2 <= w^T (C o C) w <= (sum_s w_s)^2 <= r w^T (C o C) "
                "w (w^T (C o C) w = ||sum_s w_s y_s y_s^T||_F^2, at least its diagonal's square sum, at least its "
-               "trace's square / r). So over T positions of a Gram of rank r the sum is at least T^2 / r. Cited (p26 "
-               "Theorem 9, not proved here): independent Gaussian key and value projections of one stream factor "
-               "with Ck, Cv proportional to its Gram C, giving w^T (C o C) w; i.i.d. inputs on the sphere give "
+               "trace's square / r). So over T positions of a Gram of rank r the sum is at least T^2 / r. Proved on the "
+               "executed no-erase, no-decay scan (`DeltaMemory.shared_projection_state_moment`, `_state_floor`, "
+               "`_read_moment`, p26 Theorem 9, Lean-only): W_k independent of W_v with covariances delta_ab sigma^2 / "
+               "d, state E[S_ij^2] = sigma_k^2 sigma_v^2 w^T (C o C) w (C = Gram / d), read with an independent query "
+               "E[o_j^2] = n sigma_q^2 sigma_k^2 sigma_v^2 w^T (C o C) w, and w^T (C o C) w >= (sum w)^2 / d for any "
+               "weights (erasing or decayed scans not covered). Cited, not proved: i.i.d. inputs on the sphere give "
                "E[w^T (C o C) w] = (1 - 1/d) H2 + H1^2 / d."),
     terms=(),
     lean_identity="(" + PROBABILITY + """
@@ -225,7 +228,8 @@ DELTA_RULE_SELF_READ = Claim(
                "state and erasure switch). So with q = k the read's own position enters with the aligned score "
                "||k||^2 and the earlier positions through k . alpha (.) S; with erasure and theta = 1 (no write "
                "strength and a unit key) o_t = v_t at every step (corollary, not in the Lean statement: the read does "
-               "not depend on the keys, whose gradient is zero). Deterministic."),
+               "not depend on the keys, whose gradient is zero). Deterministic; on the executed scan: "
+               "`DeltaMemory.deltaRuleScan_self_read`."),
     terms=(),
     lean_identity="""
 ∀ (n m : ℕ) (e β : ℝ) (α k : Fin n → ℝ) (v : Fin m → ℝ) (S : Fin n → Fin m → ℝ) (j : Fin m),
@@ -460,7 +464,15 @@ CLAIMS = (DELTA_RULE_UNROLL, DELTA_RULE_CONTRACTION, DELTA_RULE_STATE_BOUND, DEL
           DELTA_RULE_BACKWARD_KEY, DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, SHORTCONV_WINDOW,
           BOUNDED_DECAY_FORWARD)
 
-EXTRA_THEOREMS: tuple[str, ...] = ()
+AXIOM_IMPORTS = ("TensorEngine.Proofs.DeltaMemory.ErasureWitness",
+                 "TensorEngine.Proofs.DeltaMemory.SharedProjectionWitness")
+# the executed-scan theorems (Proofs/DeltaMemory) that apply the claims above to `Ops.deltaRuleScan`, with witnesses
+EXTRA_THEOREMS: tuple[str, ...] = tuple(f"DeltaMemory.{name}" for name in (
+    "deltaRuleScan_self_read", "deltaRuleScan_self_read_eq_value", "deltaRuleScan_self_read_witness",
+    "gramQuad_ge_sq_sum_div", "gramQuad_bounds", "gramQuad_witness", "shared_projection_state_moment",
+    "shared_projection_state_floor", "shared_projection_read_moment", "shared_projection_witness",
+    "shared_projection_read_witness", "erasure_state_energy", "erasure_state_energy_witness",
+    "erasure_predict_sigma", "erasure_predict_sigma_witness", "erase_step_mean", "erase_step_mean_witness"))
 
 # Attainment of the terms the delta_rule / shortconv / bounded_decay rules return (`positivity.ATTAINS`; keys as the
 # instrumentation of tests/test_claims_positivity.py derives them: x0..x4 are the delta rule's q, k, v, beta, decay).

@@ -543,7 +543,9 @@ class DeltaRule(Primitive):
         channels exchangeable and sign-symmetric, ||k|| fixed; source correlations across positions are read as 0 (a
         lower rho). E[S_t S_t^T] = sigma_t I, sigma_t = g sigma_(t-1) + E[beta^2] k^2 v^2, g = E[alpha^2] psi;
         E[S_u | S_t] = (E[alpha] phi)^(u - t) S_t; erasure: psi = 1 - 2 E[beta] k^2 + E[beta^2] dk k^4,
-        phi = 1 - E[beta] k^2 (else 1); a gate's mean is rho^1/2 rms. g > 1 (a state growing with T) is refused."""
+        phi = 1 - E[beta] k^2 (else 1); a gate's mean is rho^1/2 rms. The sigma recursion is verified in Lean for
+        random gates and a fixed key norm (`DeltaMemory.erasure_predict_sigma`); the iterated mean and the
+        aggregation are not. g > 1 (a state growing with T) is refused."""
         s = dict(zip(op.attrs["slots"], xs))
         dk = ctx.numel(op.inputs[0].dims[-1:])
         (q, rho_q), (k, rho_k), (v, rho_v) = s["q"], s["k"], s["v"]

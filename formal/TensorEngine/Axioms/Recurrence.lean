@@ -3,6 +3,8 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.Recurrence
+import TensorEngine.Proofs.DeltaMemory.ErasureWitness
+import TensorEngine.Proofs.DeltaMemory.SharedProjectionWitness
 
 namespace TensorEngine
 
@@ -30,5 +32,22 @@ namespace TensorEngine
 #print axioms shortconv_window_scaling_holds
 #print axioms bounded_decay_forward_identity_holds
 #print axioms bounded_decay_forward_scaling_holds
+#print axioms DeltaMemory.deltaRuleScan_self_read
+#print axioms DeltaMemory.deltaRuleScan_self_read_eq_value
+#print axioms DeltaMemory.deltaRuleScan_self_read_witness
+#print axioms DeltaMemory.gramQuad_ge_sq_sum_div
+#print axioms DeltaMemory.gramQuad_bounds
+#print axioms DeltaMemory.gramQuad_witness
+#print axioms DeltaMemory.shared_projection_state_moment
+#print axioms DeltaMemory.shared_projection_state_floor
+#print axioms DeltaMemory.shared_projection_read_moment
+#print axioms DeltaMemory.shared_projection_witness
+#print axioms DeltaMemory.shared_projection_read_witness
+#print axioms DeltaMemory.erasure_state_energy
+#print axioms DeltaMemory.erasure_state_energy_witness
+#print axioms DeltaMemory.erasure_predict_sigma
+#print axioms DeltaMemory.erasure_predict_sigma_witness
+#print axioms DeltaMemory.erase_step_mean
+#print axioms DeltaMemory.erase_step_mean_witness
 
 end TensorEngine
