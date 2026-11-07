@@ -155,9 +155,10 @@ LINEAR_LOOKUP_ROWS = Claim(
                "The counts sum to U; a read row's share is in [1/U, 1]; injective ids (a position index within an "
                "example) give share <= 1/U. Exponent reading (`read_share`): a share bounded by C N^share (the "
                "encoding's law, `param_geometry.RowLaw`) or by the one-use floor C N^-uses is bounded by "
-               "C N^max(share, -uses). Deterministic except which bound the share obeys: a token id's "
-               "c_t / U <= C max(1/V, 1/U) is the stated UNIFORM_IDS (Zipf ids break it); a position index's share "
-               "is 1/U by the injective case."),
+               "C N^max(share, -uses); the floor is sound because a read row has c_t / U >= 1/U (above). "
+               "Deterministic except which bound the share obeys: a token id's c_t / U <= C max(1/V, 1/U) is the "
+               "stated UNIFORM_IDS for a typical row (Zipf ids break it; at U ~ V the largest row carries a log "
+               "factor, balls into bins); a position index's share is 1/U by the injective case."),
     terms=((("share", F(1)),), (("uses", F(-1)),)),
     counts=("uses",),
     terms_kind="alternatives",

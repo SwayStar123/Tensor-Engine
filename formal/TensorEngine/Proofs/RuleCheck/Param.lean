@@ -50,8 +50,9 @@ theorem param_activation_linear_sound (op : OpInfo) (hk : op.kind = "linear" ∨
     square of table row `t N`'s gradient under the executed weight VJP of the mean loss over the `nU N` uses of one
     example (use u: one-hot input at `ids N u`, output gradient `dy N u`, fused factor `fk N`). Still assumed: each
     use's output gradient within `qg` (`hdy`), the factor within `kk` (`hfk`), the one-hot input's nonzero entry 1
-    within `qx` (`hx1`), and the id law (`hshare`: the row's share c_t / U within `qs`, UNIFORM_IDS for a token id;
-    for a position index, injective, the claim gives c_t / U ≤ 1 / U). -/
+    within `qx` (`hx1`: the engine reads graph inputs at O(1) entries; a one-hot read at its RMS V^(-1/2) would
+    violate it), and the id law (`hshare`: the row's share c_t / U within `qs`, UNIFORM_IDS for a token id;
+    `param_activation_lookup_injective_sound` derives it for a position index). -/
 theorem param_activation_lookup_sound (op : OpInfo) (hk : op.kind = "linear" ∨ op.kind = "grouped")
     (hsel : op.selects = true) (a : Assumptions) (x k g : Exp) (xr : List Exp) (s : Effects) (m : Exp) (s' : Effects)
     (h : (paramActivation op (x :: xr) a k).run s = .ok (m, s'))
@@ -78,6 +79,28 @@ theorem param_activation_lookup_sound (op : OpInfo) (hk : op.kind = "linear" ∨
     _ ≤ K * qs N * (kk N * qg N) * qx N :=
         le_mul_of_one_le_right (mul_nonneg hKs (mul_nonneg (h0.2.2.1 N hN) (h0.1 N hN))) (hx1 N hN)
     _ = K * (qg N * qx N * kk N * qs N) := by ring
+
+/-- `param_activation_lookup_sound` for injective ids (a position index within an example): `hshare` is derived
+    from claims.LINEAR_LOOKUP_ROWS (c_t / U ≤ 1 / U) with qs = 1 / U², K = 1. -/
+theorem param_activation_lookup_injective_sound (op : OpInfo) (hk : op.kind = "linear" ∨ op.kind = "grouped")
+    (hsel : op.selects = true) (a : Assumptions) (x k g : Exp) (xr : List Exp) (s : Effects) (m : Exp) (s' : Effects)
+    (h : (paramActivation op (x :: xr) a k).run s = .ok (m, s')) (nm nV nU : ℝ → ℕ)
+    (q qg qx kk : ℝ → ℝ) (hg : Upper A r qg g) (hx : Upper A r qx x) (hkk : Upper A r kk k)
+    (hs : ∀ sh, op.readShare = some sh → Upper A r (fun N => (1 / (nU N : ℝ)) ^ 2) sh)
+    (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg kk)
+    (fk : ℝ → ℝ) (ids : ∀ N, Fin (nU N) → Fin (nV N)) (hinj : ∀ N, Function.Injective (ids N))
+    (dy : ∀ N, Fin (nU N) → Fin (nm N) → ℝ) (t : ∀ N, Fin (nV N))
+    (hq : ∀ N : ℝ, 1 ≤ N → q N = (∑ i, Ops.linearWeightVjp (fk N) (fun u i' => dy N u i' / (nU N : ℝ))
+      (fun u => (Pi.single (ids N u) (1 : ℝ) : Fin (nV N) → ℝ)) i (t N) ^ 2) / (nm N : ℝ))
+    (hdy : ∀ N : ℝ, 1 ≤ N → ∀ u, (∑ i, dy N u i ^ 2) / (nm N : ℝ) ≤ qg N)
+    (hfk : ∀ N : ℝ, 1 ≤ N → fk N ^ 2 ≤ kk N) (hx1 : ∀ N : ℝ, 1 ≤ N → 1 ≤ qx N) :
+    Upper A r q (g.add m) := by
+  refine param_activation_lookup_sound op hk hsel a x k g xr s m s' h q qg qx kk _ hg hx hkk hs
+    ⟨h0.1, h0.2.1, h0.2.2, fun N _ => sq_nonneg _⟩ nm nV nU fk ids dy t hq hdy hfk hx1 1 fun N _ => ?_
+  obtain ⟨-, -, -, -, hi⟩ := linear_lookup_rows_identity_holds (nm N) (nV N) (nU N) (fk N) 0 (ids N) (dy N)
+    (fun t' => (Finset.univ.filter (fun u => ids N u = t')).card) fun _ => rfl
+  rw [one_mul]
+  exact pow_le_pow_left₀ (by positivity) (hi (hinj N) (t N)) 2
 
 /-- A short convolution tap's gradient is the output gradient times the corresponding input-window entry. -/
 theorem param_activation_shortconv_sound (op : OpInfo) (hk : op.kind = "shortconv") (a : Assumptions) (x : Exp) (xr : List Exp) (g f : Exp) (s : Effects) (m : Exp)
