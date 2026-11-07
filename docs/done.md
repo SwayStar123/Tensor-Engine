@@ -1,4 +1,5 @@
 # Done
+- **Coupled widths measured (task 94, 2026-11-07).** `Traced.init_(nested=seed)` (exact-marginal nested init, `init_law.nested_normal_`); `experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py` measure independent / registered / coupled designs on gates 1a.1 and 2.1 with P28's tests; results in findings_log 2026-11-07 and `research/release_gate.md`. No gate or count changed.
 - **Gate 1a.1 mix law and calibrated conformance (task 78, 2026-11-06).** Tied and gain-1-cycle rows
   (`Reach.tied` / `mixed`, `crossover.PATH_MIX`) are fitted as RMS² in the dropped-term ratio to the highest order the
   widths identify, their lack-of-fit F tested at a stated remainder bound (`coord.mix_remainder`). Module conformance

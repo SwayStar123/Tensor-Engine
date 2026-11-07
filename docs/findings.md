@@ -26,6 +26,8 @@ operand walk ranks is split at its exchange's midpoint, or stated where no resca
 value-mapped parameter keeps its traced constant. BatchNorm's batch rules hold at leading order in B (stated).
 (findings log 2026-11-06 'A scan's memory is min(sequence, ...', 'One-step changes along a sequence tied to width...'; 2026-11-04 'A fused projection's one exponent...', 'The delta rule's readout-like v...', 'A tied head's n^-1...', 'A parameter read through a value map...', 'BatchNorm's batch rules...'; 2026-11-05 'An exchange tie is split at its midpoint...').
 
+Seed noise in the gates' cross-width contrasts is mostly removed by the shared data stream the registered design already has; nested init adds ≤ 3× on differences and lack-of-fit and can add noise to a fitted lr optimum. The large cut for gate 1a.1's slow-decay detector needs a covariance-aware (Hotelling) lack-of-fit test, which is not shipped ([findings log](findings_log.md#2026-11-07--coupled-widths-the-shared-data-stream-already-gives-most-of-the-cut-nesting-adds--3-the-decay-detectors-cut-needs-a-covariance-aware-test)).
+
 Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
 effects are exponent crossings of format constants; their sizes need the caller's base values ([findings log](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)).
 
@@ -495,6 +497,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Coupled widths: the shared data stream already gives most of the cut; nesting adds ≤ 3×; the decay detector's cut needs a covariance-aware test](findings_log.md#2026-11-07--coupled-widths-the-shared-data-stream-already-gives-most-of-the-cut-nesting-adds--3-the-decay-detectors-cut-needs-a-covariance-aware-test)
 - [Ties are nearly everywhere: almost every row a crossover reaches mixes a claim-free path with a claim-reading one](findings_log.md#2026-11-06--ties-are-nearly-everywhere-almost-every-row-a-crossover-reaches-mixes-a-claim-free-path-with-a-claim-reading-one)
 - [Gate 1a.1's mixed-row null must carry its law's remainder: Llama needs a sixth width, DeepSeek's decoder stream cannot be shown free of slow decay](findings_log.md#2026-11-06--gate-1a1s-mixed-row-null-must-carry-its-laws-remainder-llama-needs-a-sixth-width-deepseeks-decoder-stream-cannot-be-shown-free-of-slow-decay)
 - [mHC depth rules match p21; mixing-only gradients are upper bounds; Sinkhorn ε reads at depth scale](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale)

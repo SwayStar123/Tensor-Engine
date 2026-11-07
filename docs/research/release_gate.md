@@ -57,6 +57,24 @@ early, and stop an unsettled derivation sooner.
 2026-11-06, conformance). Llama: 15 seeds on CPU (204 checks). Open: DeepSeek's count, which needs a pilot with
 module conformance in more than 15 GB (a GPU node); power is per check, not joint.
 
+## Coupled widths and common random numbers (task 94, measured)
+CPU, Llama, 32 seeds; findings_log 2026-11-07 "Coupled widths". Designs: independent, registered (seed s at every
+width and lr: data already common), coupled (registered + `Traced.init_(nested=seed)`). Gate 1a.1 binding count
+(power rule, all seeds; naive F / Hotelling lack-of-fit):
+
+| design | engine Δstream | engine Δlogits | μP Δlogits (binding) | gate |
+|---|---|---|---|---|
+| independent | 362 / 338 | 1208 / 1362 | t only (decay unpowered) | 1208 / 1362 |
+| registered | 236 / 47 | 664 / 63 | 1953 / 805 | 1953 / 805 |
+| coupled | 298 / 41 | 614 / 55 | 6767 / 1480 | 6767 / 1480 |
+
+Gate 2.1 (toy widths 32–128): per-seed variance of the gate's drift slope 0.0049 / 0.00060 / 0.00112.
+- Open (P28's answer decides, not shipped): the Hotelling lack-of-fit test (exact at any cross-width covariance) for
+  1a.1, with a tighter mixed-row remainder bound in the Σ_z metric (n B / λ_min is what keeps μP's logit change at
+  805–1480); the per-seed drift TOST for 2.1 (the shipped residual-SE test over-passes on nested covariance, 0.087 at
+  0.05). Nested init is not worth adopting for 2.1; for 1a.1 only together with the Hotelling test.
+- Counts from 20–32 CPU seeds vary ×2–5; a GPU pilot at the registered widths sets the real ones.
+
 ## Also open
 An unmixed row's joint law omits the cross terms of crossovers acting multiplicatively (stated, unsigned bias);
 gradient rules' claim readings are not recorded as crossovers; `BaseCount` matches a claim argument by name and
