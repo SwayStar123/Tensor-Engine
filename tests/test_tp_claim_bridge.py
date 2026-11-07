@@ -4,7 +4,7 @@ from fractions import Fraction
 import torch
 
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.claims import MLP_GAUSSIAN_PROCESS_LIMIT, SUM_OF_MEAN_PLUS_NOISE
+from tensor_engine.claims import MLP_GAUSSIAN_PROCESS_LIMIT, NETWORK_JOINT_READOUT_CLT, SUM_OF_MEAN_PLUS_NOISE
 from tensor_engine.tp import claim_bridge
 from tensor_engine.tp.program import GrownMatrix, LimitModel
 from tensor_engine.tp.series import Origin, Scalar, Series
@@ -216,3 +216,11 @@ def test_unbridged_mathematics_inventory_covers_audited_rules():
     inventoried = [entry.split(" - ", 1)[0] for entry in claim_bridge.NOT_BRIDGED]
     assert inventoried == audited
     assert all("unclaimed; unproved" in entry for entry in claim_bridge.NOT_BRIDGED)
+
+
+def test_particle_fluctuation_entries_state_the_trained_reader_gap():
+    entries = [e for e in claim_bridge.NOT_BRIDGED if e.startswith(("series.py:bilinear", "tape.py:Tape._summed"))]
+    assert len(entries) == 2
+    assert all(claim_bridge.TRAINED_READER_OPEN in e and "NETWORK_JOINT_READOUT_CLT" in e for e in entries)
+    assert NETWORK_JOINT_READOUT_CLT.name == "network_joint_readout_clt"
+    assert "fresh independent Gaussian vector" in NETWORK_JOINT_READOUT_CLT.statement

@@ -327,7 +327,8 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bo
     Every use of the same sum sees the same sample and retains its cross-input correlations. For a fresh Gaussian
     readout this is conditionally Gaussian with a scaled empirical feature Gram as covariance. This Monte Carlo
     covariance converges under the fresh-readout theorem's assumptions as the particle count grows; its finite-sample
-    randomness can give an unconditional Gaussian mixture. Parity alone does not establish a CLT for a general sum.
+    randomness can give an unconditional Gaussian mixture. After step 0 the reader is trained, not fresh: the
+    contraction is then an unproved iid-particle CLT (`claim_bridge.TRAINED_READER_OPEN`). Parity alone does not establish a CLT for a general sum.
 
     Per output coordinate it is a *global* variable (a function of all the particles it sums over): a later law of large
     numbers over other coordinates sees it as a constant factor, so its parity there is even (``collapse``, default

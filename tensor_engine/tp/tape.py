@@ -421,7 +421,8 @@ class Tape:
                  weighted: int | None = None) -> Node:
         """``fn(A, B)`` bilinear. ``moment``: the growing dims fn sums over (an inner product): the true
         sum is base * mean (one power of r each); odd integrands vanish exactly in the LLN limit, and their scaled
-        particle contraction (per output coordinate, `series.bilinear`) is kept at CLT order instead. ``weighted``: fn
+        particle contraction (per output coordinate, `series.bilinear`) is kept at CLT order instead (proved for fresh
+        readers only; trained readers after step 0: `claim_bridge.TRAINED_READER_OPEN`). ``weighted``: fn
         is the weighted sum sum_c w_c v_c with that operand the weights, over its dims the output lacks (none: one
         weight per output entry), broadcast along the rest (`_weighted`)."""
         coef, power = self.layout.sum_factor(moment)

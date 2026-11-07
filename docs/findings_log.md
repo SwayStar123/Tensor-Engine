@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-07 — p24 triage: engine readouts are p24's K = 0 case; the TP limit's trained-step fluctuation is now stated
+
+gpt-6-pro's p24 (trained-readout closure). μP readouts have init std n^-1, so p24's Gaussian kernel is K = 0 and the
+trained readout is a deterministic TP averaged scalar: the engine's readout rules agree. Exact Gaussian conditioning on a
+trained reader is false (p24 Prop 3.1, a posterior on a sphere) but unused. p24's affine-projection certificate is
+sufficient, not necessary (a nonlinear coordinatewise reader dependence still gives a Gaussian limit), so the particle CLT
+for trained readers is unproved, not refuted. The gap: `tp/`'s fluctuation contraction runs at every step while
+NETWORK_JOINT_READOUT_CLT covers a fresh reader (step 0). Now stated in `claim_bridge.NOT_BRIDGED` and the module
+docstrings; the calculator has no stated-assumption report, so nothing else surfaces it.
+
 ## 2026-11-06 — The gain-1 cycle's mixture bounds a feedback expansion's RMS
 
 Refines the gain-1-cycle entry below (HyperFeedback claims, p18). Two executed stacks of hyper-residual blocks differ by
