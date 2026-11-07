@@ -618,7 +618,8 @@ def _assumption_fields(a: Assumptions) -> dict:
 
 
 def _dims(d) -> tuple:
-    return d if isinstance(d, tuple) else (d,)       # a norm's `over` is a Reduction, rope's a Dim: each has a `.size` (a scan's is None along a position axis)
+    # a norm's `over` is a Reduction, rope's a Dim: each has a `.size` (a scan's is None along a position axis)
+    return d if isinstance(d, tuple) else (d,)
 
 
 def _op_fields(op) -> dict:
@@ -1732,8 +1733,8 @@ def _flag_mismatches(queries: dict) -> list[str]:
 @requires_lean
 def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
     """Lean reads every flag of every rule call on `range_graph` as Python does, each on-range activation's
-    `subgaussian_input` both ways in each rule (its arms' claims read alike, so only this tells them apart); a field Lean
-    misreads fails."""
+    `subgaussian_input` both ways in each rule (its arms' claims read alike, so only this tells them apart); a field
+    Lean misreads fails."""
     queries = _flag_queries(("act_ranges",))
     on_range = {fn for fn, a in ACTIVATIONS.items() if a.on_range is not None}
     seen = {(rule, re.search(r" fn=(\w+) ", q).group(1), read["subgaussian_input"])

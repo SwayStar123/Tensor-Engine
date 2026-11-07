@@ -1,5 +1,6 @@
 """Generality audit 2, Lean and claims area (GA2-L-*). Each test asserts the general behaviour; `L9_OPEN` lists the
-activations a link is known not to cover (an open finding), and the covered set equals the routed set minus exactly it."""
+activations a link is known not to cover (an open finding), and the covered set equals the routed set minus exactly
+it."""
 import re
 from fractions import Fraction
 

@@ -619,7 +619,8 @@ class Primitive:
         entry law's tail, not its scale. Default: an op
         keeping its inputs' entries up to fixed O(1) offsets and a multiplier (`keeps_entries`) keeps the heaviest as
         the multiplier allows (`scaled_tail`); any other derives none."""
-        # a copy or broadcast of entries breaks the independence a SUBGAUSSIAN tail needs (`assumptions.subgaussian_input`)
+        # a copy or broadcast of entries breaks the independence a SUBGAUSSIAN tail needs
+        # (`assumptions.subgaussian_input`)
         return scaled_tail(op, heavier(*tails)) if self.keeps_entries(op) else None
 
     def entry_floor(self, op: Op, floors: list[str | None]) -> str | None:
@@ -1154,7 +1155,8 @@ def loaded_table_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
 
 def loaded_table_tail(self, op: Op, tails) -> str | None:
     """`Primitive.entry_tail` of an op that may read a module buffer loaded at each scale: such a table grows with the
-    scale (`LOADED_TABLE_ENTRIES` bounds its RMS, not its largest entry), so no tail is derived; a recorded one is fixed."""
+    scale (`LOADED_TABLE_ENTRIES` bounds its RMS, not its largest entry), so no tail is derived; a recorded one is
+    fixed."""
     return None if "buffer" in op.attrs else Primitive.entry_tail(self, op, tails)
 
 

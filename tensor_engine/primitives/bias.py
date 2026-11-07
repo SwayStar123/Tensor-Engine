@@ -9,8 +9,8 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Sums, equal, heavier, mix, own_first, passes, released_zeros_stated, rescaled, scaled_tail,
-                   stored_std, weight_gradient, weight_std)
+                   Primitive, Sums, equal, heavier, mix, own_first, passes, released_zeros_stated, rescaled,
+                   scaled_tail, stored_std, weight_gradient, weight_std)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise

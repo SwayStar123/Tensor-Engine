@@ -92,7 +92,8 @@ def _upper(f: str, a: str) -> str:
 
 GROWTH_ALGEBRA = ConstClaim(
     name="lipschitz_growth_algebra",
-    used_by=("lipschitz_growth.growth (the exponent of every certified constant along a scaling axis, from its leaves'; "
+    used_by=("lipschitz_growth.growth (the exponent of every certified constant along a scaling axis, from its "
+             "leaves'; "
              "e^b of an on-range activation's bound, `lipschitz_growth._exp_growth`)"),
     statement=("Exponent algebra. For f, g : N -> R eventually nonnegative with upper exponents a and b (f(n) <= "
                "n^(a + eps) eventually, for every eps > 0), f g, f + g, min(f, g) and max(f, g) have upper exponents "
@@ -105,9 +106,11 @@ GROWTH_ALGEBRA = ConstClaim(
                "eventually, every eps > 0) in f g. Faster than every power (ratio to +inf) is the same as f(n) >= n^k "
                "eventually for every k. An exponent a gives both one-sided forms: n^(a - eps) <= f(n) <= n^(a + eps) eventually, "
                "for every eps > 0 (how `blocks_product` reads an exact per-block exponent as `RESIDUAL_PRODUCT`'s "
-               "bounds). A sum, product, min or max of finitely many functions folds these rules. exp: e^f is bounded where f is "
+               "bounds). A sum, product, min or max of finitely many functions folds these rules. exp: e^f is bounded "
+               "where f is "
                "bounded above (by constants), so where f has an upper exponent below 0 (f <= 1 eventually), and grows "
-               "faster than every power where f has a lower exponent a > 0 (f(n) >= n^(a - eps) eventually, every eps > "
+               "faster than every power where f has a lower exponent a > 0 (f(n) >= n^(a - eps) eventually, every eps "
+               "> "
                "0); at exponent 0 the exponents alone leave it open (f = c log n gives e^f = n^c)."),
     terms=(),
     formula=_growth,

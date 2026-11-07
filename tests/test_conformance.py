@@ -460,7 +460,8 @@ def test_mlp_width_activation(activation):
 
 @pytest.mark.parametrize("slope", [0.3, 0.7])
 def test_mlp_width_leaky_relu(slope):
-    """leaky_relu at negative slopes s (one registry family: positively homogeneous for s >= 0) is measured like relu."""
+    """leaky_relu at negative slopes s (one registry family: positively homogeneous for s >= 0) is measured like
+    relu."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.input("x", d_in)
@@ -473,7 +474,8 @@ def test_mlp_width_leaky_relu(slope):
 
 
 def _floored_sqrt() -> Graph:
-    """An MLP whose hidden layers are sqrt(h * h + 1): sqrt's input floored at 1 (`assumptions.positive_input_floor`)."""
+    """An MLP whose hidden layers are sqrt(h * h + 1): sqrt's input floored at 1
+    (`assumptions.positive_input_floor`)."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.input("x", d_in)

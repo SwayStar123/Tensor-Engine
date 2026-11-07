@@ -77,8 +77,8 @@ Reruns at 62b6d2ca8 (`results/arch_probe_r1/summary.txt` on `cl-reach-r1-probe`)
   crossover, not an exponent miss (below).
 - CLIP (12, 153 seeds): `logit_scale` param −0.45 ± 0.08 vs 0 (still underpowered: needs ~201 seeds); suspect S4, a
   learned log-temperature.
-- GAT (4c, 113 seeds): 3 underpowered, no failures: `att` param −0.33 ± 0.09 vs 0, gathered gradients `getitem` −1.36 and
-  `getitem_2` −1.34 vs −1 (±0.08).
+- GAT (4c, 113 seeds): 3 underpowered, no failures: `att` param −0.33 ± 0.09 vs 0, gathered gradients `getitem` −1.36
+  and `getitem_2` −1.34 vs −1 (±0.08).
 - Swin custom without the shifted mask (6a, 79 seeds): 7 failing, all the score path (`matmul`, `add`, `softmax`
   gradients −0.41 / −0.42 vs 0, query / key gradients −1.22 vs −0.75, `matmul` / `add` deltas −0.38 / −0.36 vs 0).
   Token-layout controls show the same misses.
@@ -89,7 +89,8 @@ Reruns at 62b6d2ca8 (`results/arch_probe_r1/summary.txt` on `cl-reach-r1-probe`)
 
 None other is attributed; the engine's rules for these paths are not yet shown wrong or right.
 
-Calibrated at `tests/test_conformance.py` (`GRAPH_SIZES` 0.3 -> 0.15, powered seeds, widths 32-128; held-out seeds 1000+):
+Calibrated at `tests/test_conformance.py` (`GRAPH_SIZES` 0.3 -> 0.15, powered seeds, widths 32-128; held-out seeds
+1000+):
 - GCN node maps (all four aggregates, seeds 0-63): max |slope - exponent| 0.06 / 0.08 (seeds 0-63 / held-out), all
   powered and passing. GAT at init scale (seeds 0-612): 0.15 / 0.11, `att` param -0.51 / -0.44 vs -0.50 (the probe's
   -0.33 vs 0 was at training scale, not tested); `delta gelu` -0.15 sits at the allowance; a third set (2000+) gives

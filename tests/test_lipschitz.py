@@ -304,9 +304,9 @@ def _capped_exp(cap: float) -> Graph:
 F16, F32, F64 = torch.float16, torch.float32, torch.float64
 
 
-@pytest.mark.parametrize("dtype,cap,caught", [(F32, 2.0, False), (F32, 88.0, False), (F32, 89.0, True), (F32, 1e3, True),
-                                              (F16, 11.0, False), (F16, 12.0, True), (None, 89.0, False),
-                                              (None, 710.0, True)])
+@pytest.mark.parametrize("dtype,cap,caught", [(F32, 2.0, False), (F32, 88.0, False), (F32, 89.0, True),
+                                              (F32, 1e3, True), (F16, 11.0, False), (F16, 12.0, True),
+                                              (None, 89.0, False), (None, 710.0, True)])
 def test_exp_known_range_at_its_dtype_overflow_is_refused(dtype, cap, caught):
     """The certificate refuses exp's range M once it reaches the execution dtype's overflow (float32: 88.72, float16:
     11.09; default the model's, here float64: 709.78), where the executed output is inf, and bounds it below."""
@@ -1255,7 +1255,8 @@ def test_exp_certificate_holds_and_grows_by_its_input_range(bounded):
     for trial in range(6):
         moved = inputs | {"x": inputs["x"] + 10.0 ** (-3 + trial / 2) * torch.randn_like(inputs["x"])}
         values = norms | {"|x|": max(L.measure(inputs["x"], "rms", 1), L.measure(moved["x"], "rms", 1))}
-        allowed = certificate.input_lipschitz(name)["x"].evaluate(values) * L.measure(moved["x"] - inputs["x"], "rms", 1)
+        allowed = (certificate.input_lipschitz(name)["x"].evaluate(values)
+                   * L.measure(moved["x"] - inputs["x"], "rms", 1))
         assert 0 < L.measure(_logits(model, moved) - y, "rms", 1) <= allowed * TOL
         assert L.measure(y, "rms", 1) <= out.size.evaluate(values) * TOL
 

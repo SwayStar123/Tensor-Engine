@@ -573,9 +573,10 @@ def test_two_dimensional_crop_executes_at_other_extents(scale):
      r"to\w* rounds the entries of a runtime-selected fixed table \(torch.float32 to torch.float16\)"),
 ], ids=["divided-by-extent", "batch-extent", "batch-only", "width-dependent", "arithmetic", "rounding-cast"])
 def test_runtime_table_selection_outside_its_class_rejects(body, message, use_export):
-    """Selectors are integer expressions of runtime position extents (+, -, negation, *, and floor division or
-    remainder by a positive constant), the same in every build; a selector reading the batch extent alone rejects too (it was frozen
-    at the traced batch). The selected table is viewed, selected, cast exactly, added or multiplied, nothing else."""
+    """Selectors are integer expressions of runtime position extents (+, -, negation, *, and floor division or remainder
+    by a positive constant), the same in every build; a selector reading the batch extent alone rejects too (it was
+    frozen at the traced batch). The selected table is viewed, selected, cast exactly, added or multiplied, nothing
+    else."""
     with pytest.raises(FrontendError, match=message):
         trace(lambda width: _Cropped(width, body), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
 

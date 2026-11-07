@@ -4924,7 +4924,8 @@ def test_reduction_gain_and_gather_entry_tails():
 
 
 class Scaled(nn.Module):
-    """exp of a gain times a sub-Gaussian map (fc) or a bounded one (its tanh), the gain at a constant or random init."""
+    """exp of a gain times a sub-Gaussian map (fc) or a bounded one (its tanh), the gain at a constant or random
+    init."""
     def __init__(self, width: int, init, bounded: bool):
         super().__init__()
         self.fc, self.head, self.bounded = nn.Linear(16, width, bias=False), nn.Linear(width, 4, bias=False), bounded
@@ -5253,11 +5254,11 @@ def test_a_learned_table_over_position_pairs_is_a_score_bias_at_the_identity_ind
 
 class BucketBias(nn.Module):
     """Attention whose scores get a learned (bucket, head) table read at the buckets of |key - query| (T5's relative
-    position bias), added to the scores ("eager"), as SDPA's mask ("sdpa") or masked causally with -inf or the
-    dtype's lowest value, or read by indexing the table's rows ("indexed", timm's Swin); the near misses: buckets of the token ids (a data-dependent map), a scaled table, a finite
-    fill, a table added to a parameter, a table that varies along the batch, a table passed as SDPA's value (by
-    keyword) and SDPA's operands all passed by keyword. ``bucketing`` maps the key - query offsets to buckets;
-    ``shared``: the table biases two attention layers."""
+    position bias), added to the scores ("eager"), as SDPA's mask ("sdpa") or masked causally with -inf or the dtype's
+    lowest value, or read by indexing the table's rows ("indexed", timm's Swin); the near misses: buckets of the token
+    ids (a data-dependent map), a scaled table, a finite fill, a table added to a parameter, a table that varies along
+    the batch, a table passed as SDPA's value (by keyword) and SDPA's operands all passed by keyword. ``bucketing`` maps
+    the key - query offsets to buckets; ``shared``: the table biases two attention layers."""
 
     def __init__(self, width, mode, batch=2, buckets=4, bucketing=lambda offsets: offsets.abs().clamp(max=3)):
         super().__init__()

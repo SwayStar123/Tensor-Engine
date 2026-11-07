@@ -179,7 +179,8 @@ in `tests/test_generality_audit_<area>.py`.
   on keepdim broadcast).
 - **files**: `frontend.py`, `activations.py`.
 ## F-5
-- **narrow**: every `torch.nn` module is an fx leaf (`frontend.py:3893`); `nn.Softmax` refused, `F.softmax` traces (nn.Softmax mapped in task 80; the leaf rule stays).
+- **narrow**: every `torch.nn` module is an fx leaf (`frontend.py:3893`); `nn.Softmax` refused, `F.softmax` traces
+  (nn.Softmax mapped in task 80; the leaf rule stays).
 - **replacement**: leaf only when `call_module` has a rule; trace through the rest (`is_leaf_module`).
 - **evidence**: `test_softmax_module_traces_like_the_function`.
 - **files**: `frontend.py` (`_symbolic_trace`, `call_module`).

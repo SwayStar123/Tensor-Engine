@@ -1880,21 +1880,24 @@ is stated below the threshold; an expectation only: a lower bound does not imply
   output's lineage is its weight and its input's norm), so it cannot generate the sources; it bounds them from
   below.
 - Obligations (`KindSound`, `StepKindSound`): 50 stated in Lean (generated from `claims/obligations.py`, notation
-  its `CONVENTIONS`), all proved, 46 local (`act_range`, exp under an a.s. input range, is not); 62 open in prose (`tools/absint_queue.py`), none local; every one names the fact no certificate carries
-  (`FACTS`); `FACT_PHRASES` checks only that the labels agree with the hypotheses' wording, not that a conclusion
-  follows. Task 72 proved the 35 local queue entries (or corrected them): bias (random / zero init), orthogonal add,
-  offset, lerp (random or deterministic weight), concat, depth_push, gain, batched grouped, shortconv (`Ops.shortConv`), norm (eps
-  dominated), softmax at fixed keys (rows carried in the certificate's law, `Law.rows`), the convex reads attend (rows read from that law) / pool / depth_read (executed `Ops.attendMap` / `Ops.pool` / `Ops.depthRead`, differential-tested against torch; upper only), sinkhorn
-  (lo 1/(4n²) from column sums), expand, rope, keymask (upper, a fixed visible set), zero, zero-init linear,
-  spatial_transform, act on gelu_tanh / hardswish / sin / relu6 (`ActMoments`) and on the fns nonzero at 0
-  (`act_offset`), mul and contract (upper, `√(M_a M_b)`); at step t expand, zero, rope, keymask, spatial_transform,
-  concat (n parts; concat carries the parts' m4 / gmix), gain, lerp, shortconv (upper, order 2 from order-4 moments), each built on its kind's init
-  precondition with one exec shared by both; the linear step obligations cover a use not under a route. A node may name a fact its inputs lack (`Node.missingFact`, the init
-  analog of `StepNode.missing`): UNKNOWN, e.g. mul and contract without an effective m4. Corrections (findings
-  2026-11-05 "Task 72"): `act_offset` holds beyond N0_x, not N0 = 1; a lookup is `linear_fresh_gaussian` with a
-  fixed one-hot size (a growing vocabulary breaks it); keymask is upper only; concat_step's rule scaling is exact
-  only at k = 2 or full-size parts; mul / contract are unsound without the m4 gate; causal softmax over growing keys has ms ≥ H_T/T², a log above
-  the rule's T⁻², so no certificate of polynomial scale holds (the exponent is right).
+  its `CONVENTIONS`), all proved, 46 local (`act_range`, exp under an a.s. input range, is not); 62 open in prose
+  (`tools/absint_queue.py`), none local; every one names the fact no certificate carries (`FACTS`); `FACT_PHRASES`
+  checks only that the labels agree with the hypotheses' wording, not that a conclusion follows. Task 72 proved the 35
+  local queue entries (or corrected them): bias (random / zero init), orthogonal add, offset, lerp (random or
+  deterministic weight), concat, depth_push, gain, batched grouped, shortconv (`Ops.shortConv`), norm (eps dominated),
+  softmax at fixed keys (rows carried in the certificate's law, `Law.rows`), the convex reads attend (rows read from
+  that law) / pool / depth_read (executed `Ops.attendMap` / `Ops.pool` / `Ops.depthRead`, differential-tested against
+  torch; upper only), sinkhorn (lo 1/(4n²) from column sums), expand, rope, keymask (upper, a fixed visible set), zero,
+  zero-init linear, spatial_transform, act on gelu_tanh / hardswish / sin / relu6 (`ActMoments`) and on the fns nonzero
+  at 0 (`act_offset`), mul and contract (upper, `√(M_a M_b)`); at step t expand, zero, rope, keymask, spatial_transform,
+  concat (n parts; concat carries the parts' m4 / gmix), gain, lerp, shortconv (upper, order 2 from order-4 moments),
+  each built on its kind's init precondition with one exec shared by both; the linear step obligations cover a use not
+  under a route. A node may name a fact its inputs lack (`Node.missingFact`, the init analog of `StepNode.missing`):
+  UNKNOWN, e.g. mul and contract without an effective m4. Corrections (findings 2026-11-05 "Task 72"): `act_offset`
+  holds beyond N0_x, not N0 = 1; a lookup is `linear_fresh_gaussian` with a fixed one-hot size (a growing vocabulary
+  breaks it); keymask is upper only; concat_step's rule scaling is exact only at k = 2 or full-size parts; mul /
+  contract are unsound without the m4 gate; causal softmax over growing keys has ms ≥ H_T/T², a log above the rule's
+  T⁻², so no certificate of polynomial scale holds (the exponent is right).
 - Witnesses: `absint_witness` (7 nodes: Gaussian linear → relu, plus a quarter copy → a two-sided add → scale → a
   second Gaussian linear on the random sum → tanh; every node's precondition its kind's local one, tanh's lower
   constant 1/11258 from W_h2's propagated gmix 1875/4; nonzero exponents); on the engine's example graphs the whole

@@ -1,6 +1,6 @@
 """Linear reductions over position axes, including growing pooled counts; and a fixed table over one position axis
-(``operation="table"``: output row i sums table[i, j] times input position j, e.g. a graph's segment sum or a dense fixed
-adjacency), the reduction a one-row table is."""
+(``operation="table"``: output row i sums table[i, j] times input position j, e.g. a graph's segment sum or a dense
+fixed adjacency), the reduction a one-row table is."""
 import math
 
 from ..assumptions import Stated

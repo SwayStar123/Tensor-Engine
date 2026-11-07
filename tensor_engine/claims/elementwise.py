@@ -340,7 +340,8 @@ ACT_SQRT_FORWARD = Claim(
     used_by="rules.forward (act, sqrt: a nonzero output of an input floored at m > 0 has exponent zero)",
     statement=("sqrt as executed (`Ops.sqrtAct`: torch.sqrt) squares back to its nonnegative input, so ms(sqrt x) = "
                "mean(x); for a vector with every entry at least m > 0 (n > 0): m <= ms(sqrt x) and ms(sqrt x)^2 = "
-               "mean(x)^2 <= ms(x). On an O(1) input floored at a positive constant (`assumptions.positive_input_floor`, "
+               "mean(x)^2 <= ms(x). On an O(1) input floored at a positive constant "
+               "(`assumptions.positive_input_floor`, "
                "the BOUNDED_INPUT requirement) the output's scale is therefore O(1), exponent 0. Deterministic."),
     terms=((),),
     lean_identity="""
@@ -376,8 +377,10 @@ ACT_SQRT_BACKWARD = Claim(
     name="act_sqrt_backward",
     used_by="rules.backward (act, sqrt: the input's gradient is the output's over 2 sqrt x, on an input floored at m)",
     statement=("The derivative of sqrt at x > 0 is 1 / (2 sqrt x) (HasDerivAt), which its executed backward "
-               "`Ops.sqrtVjp` (torch's dy / (2 sqrt x)) multiplies the gradient by, at most 1 / (2 sqrt m) on [m, inf). "
-               "So for every entry of x at least m > 0: ms(sqrtVjp(dy, x)) <= ms(dy) / (4 m). Deterministic; the rule's "
+               "`Ops.sqrtVjp` (torch's dy / (2 sqrt x)) multiplies the gradient by, at most 1 / (2 sqrt m) on [m, "
+               "inf). "
+               "So for every entry of x at least m > 0: ms(sqrtVjp(dy, x)) <= ms(dy) / (4 m). Deterministic; the "
+               "rule's "
                "[g] rests on the floor (`assumptions.positive_input_floor`)."),
     terms=((("g", F(1)),),),
     lean_identity="""

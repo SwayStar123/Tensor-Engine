@@ -514,7 +514,8 @@ def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     forward, Lipschitz and backward claims (`primitives.act.range_claims`)."""
     return Stated(
         f"bounded input range at {op}",
-        f"{op} is {fn}, whose claims ({', '.join(claims)}) hold on a bounded input range |x| <= M. The graph bounds its "
+        f"{op} is {fn}, whose claims ({', '.join(claims)}) hold on a bounded input range |x| <= M. The graph bounds "
+        "its "
         "input's entries at init (`primitives.base.entry_tail`, derived in Python, not formalised in Lean), with M = "
         "O(1) on every axis, taken to persist through training (a cap holds it at every step). M is the Lipschitz "
         "certificate's max-norm bound of the input; that certificate refuses a constant M reaching the activation's "
@@ -555,7 +556,8 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
 
 
 def bounded_data(name: str) -> Stated:
-    """A dense graph input's entries taken bounded, where an entry tail rests on it (`primitives.base.data_premises`)."""
+    """A dense graph input's entries taken bounded, where an entry tail rests on it
+    (`primitives.base.data_premises`)."""
     return Stated(
         f"bounded data entries at {name}",
         f"The dense data input {name} has entries |x| <= M_data = O(1) at every size (e.g. normalised pixels; not "

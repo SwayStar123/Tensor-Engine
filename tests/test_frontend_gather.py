@@ -44,8 +44,8 @@ AGGREGATES = {
 
 
 class MessagePassing(nn.Module):
-    """Two maps of node features around a fixed aggregation over a graph's nodes (positions) and a readout of ``outputs``
-    features (with a bias if ``bias``: N(0, ``bias_std``^2) if given, else torch's default)."""
+    """Two maps of node features around a fixed aggregation over a graph's nodes (positions) and a readout of
+    ``outputs`` features (with a bias if ``bias``: N(0, ``bias_std``^2) if given, else torch's default)."""
 
     def __init__(self, width, aggregate="index_add", batched=False, bias=False, outputs=8, bias_std=None):
         super().__init__()
@@ -71,7 +71,8 @@ EXAMPLES = {"TF": lambda _m: (torch.randn(NODES, 4),), "BTF": lambda _m: (torch.
 
 
 def _graph_trace(aggregate, layout="TF"):
-    return trace(lambda width: MessagePassing(width, aggregate, layout == "BTF"), EXAMPLES[layout], (8, 16), {"x": layout})
+    return trace(lambda width: MessagePassing(width, aggregate, layout == "BTF"), EXAMPLES[layout], (8, 16),
+                 {"x": layout})
 
 
 @pytest.mark.parametrize("aggregate, layout", [(aggregate, layout) for aggregate in ("gather", "index_add", "dense")
@@ -606,7 +607,8 @@ def _concat_with_zeros(before: Fraction, after: Fraction) -> Graph:
 def _table(graph, optimizer):
     """Each parameter's derived exponents."""
     return {name: (rule.multiplier, rule.init_std, rule.lr, rule.eps, rule.weight_decay, rule.one_minus_beta1,
-                   rule.one_minus_beta2) for name, rule in parameterize(derive_for(graph, optimizer), optimizer).items()}
+                   rule.one_minus_beta2)
+            for name, rule in parameterize(derive_for(graph, optimizer), optimizer).items()}
 
 
 @pytest.mark.parametrize("model, before, after", [

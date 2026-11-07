@@ -309,7 +309,8 @@ TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) 
                 "not have")
 # a fixed map over the batch axis (a gather, a segment sum, a fixed adjacency) makes one example read another's entries
 BATCH_COUPLING = ("{} along the batch axis couples the examples, which a batch axis declares independent (e.g. a "
-                  "graph's nodes declared as the batch); declare the coupled axis as positions: layout 'TF' for one graph, "
+                  "graph's nodes declared as the batch); declare the coupled axis as positions: layout 'TF' for one "
+                  "graph, "
                   "'BTF' for a batch of graphs sharing the index table")
 SEGMENT_SUMS = {"index_add", "index_add_", "scatter_add", "scatter_add_"}     # a fixed table's transposed gather
 ZERO_FACTORIES = {"zeros", "zeros_like", "new_zeros"}                         # the base a segment sum accumulates into
@@ -3188,8 +3189,8 @@ class _Builder:
             or n1.op == "call_method" and target == "unfold" or _is_pad_target(n1.target) \
             or _is_interpolate_target(n1.target) or target in {
             "expand", "repeat", "repeat_interleave", "roll", "cumsum", "cumprod"}
-        handles_layout = handles_layout or n1.target in (operator.matmul, torch.matmul, F.scaled_dot_product_attention) \
-            or n1.op == "call_method" and target == "matmul"
+        handles_layout = (handles_layout or n1.target in (operator.matmul, torch.matmul, F.scaled_dot_product_attention)
+                          or n1.op == "call_method" and target == "matmul")
         handles_layout = handles_layout or op_key(n1) in {"mul", "truediv", "div"} | SEGMENT_SUMS \
             or n1.target is torch.cat
         handles_layout = handles_layout or n1.op == "call_function" and n1.target in _leaf_functions()
@@ -5521,7 +5522,8 @@ class _Builder:
                for table in traced_tables for k in range(table.dim())):
             raise FrontendError(f"{n.name}: a fixed table that varies along a batch axis gives each traced row its own "
                                 "entries (e.g. a shifted-window attention mask over windows split back out of the "
-                                "batch, which the layout no longer reads as positions); added to scores before a softmax "
+                                "batch, which the layout no longer reads as positions); added to scores before a "
+                                "softmax "
                                 "it is also a fixed additive score table, which the softmax has no rule for on any "
                                 "layout (its init-moment law reads i.i.d. score rows)")
         shapes = [tuple(r[source.name].shape) for r in self.records]
@@ -6014,7 +6016,8 @@ class _Builder:
         while i < len(ins) or j < len(outs):
             if i < len(ins) and ins[i] == one and (j >= len(outs) or outs[j] != one):
                 if isinstance(x.axes[i].runtime_position, tuple):     # an int is a fixed extent, which cannot grow
-                    raise FrontendError(f"{n.name}: a position axis of traced extent 1 that its runtime extent can grow "
+                    raise FrontendError(f"{n.name}: a position axis of traced extent 1 that its runtime extent can "
+                                        "grow "
                                         "(e.g. one window at the traced size) is merged away; trace at an input size "
                                         "where it exceeds 1")
                 i += 1
@@ -6222,8 +6225,8 @@ class _Builder:
 
     def fold_positions(self, n, x: Value, group: range, axes: list[Axis]) -> Value:
         """Position axes of fixed extent flattened with features (``group``: the flattened axes; a space-to-depth, e.g.
-        Swin's patch merging): an executed regrouping, each output entry one input entry; the positions shrink by a fixed
-        factor."""
+        Swin's patch merging): an executed regrouping, each output entry one input entry; the positions shrink by a
+        fixed factor."""
         if any(x.axes[k].role != "feat" and (x.axes[k].role != "pos" or x.axes[k].runtime_position is not None
                                              or len(set(self.sizes(n.args[0], k))) != 1) for k in group):
             raise FrontendError(f"{n.name}: flattening into features a batch axis or a position axis whose extent "
@@ -6762,7 +6765,8 @@ class _Builder:
 
     def position_crop(self, n, x: Value, cuts: dict) -> Value:
         """``x[..., start:stop, ...]`` on position axes (``cuts``: axis -> its slice and each build's): a crop, F.pad by
-        minus the cut amounts, bounds computed from runtime extents replayed at the runtime extents (`pad_positions`)."""
+        minus the cut amounts, bounds computed from runtime extents replayed at the runtime extents
+        (`pad_positions`)."""
         def difference(a, b):
             return a - b if type(a) is type(b) is int else ("add", a, ("mul", b, -1))
 
@@ -6912,7 +6916,8 @@ class _Builder:
         k = dims[0] % len(x.axes)
         self.segment_base(n, base, source, k, method)
         if len({record[base.name].shape[k] for record in self.records}) != 1:
-            raise FrontendError(f"{n.name}: {method} accumulates into zeros whose extent along axis {k} differs between "
+            raise FrontendError(f"{n.name}: {method} accumulates into zeros whose extent along axis {k} differs "
+                                "between "
                                 "builds, while the fixed table's rows are one count")
         index_node = node_argument(n, "index", 2)
         if not indexed and any(record[index_node.name].shape != record[source.name].shape for record in self.records):
@@ -6940,7 +6945,8 @@ class _Builder:
             sizes = sizes[0]
         if isinstance(sizes, (tuple, list)):
             size = sizes[k]
-            return self.extent_expression(n, size, "the zeros' extent") if self.depends_on_runtime_extent(size) else None
+            return (self.extent_expression(n, size, "the zeros' extent")
+                    if self.depends_on_runtime_extent(size) else None)
         axes = self.shape_axes(sizes)
         if axes is None and self.depends_on_runtime_extent(sizes):
             raise FrontendError(f"{n.name}: the zeros' shape {_expression(sizes)} reads a runtime position extent "

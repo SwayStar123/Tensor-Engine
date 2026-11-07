@@ -367,8 +367,8 @@ def test_forward_attainment_classifies_pretrained_grown_terms(graph, optimizer, 
 def op_signature(op) -> tuple:
     """Everything the rules can see of an op but its names: kind, wiring (which inputs are the same tensor), parameter
     flags, sizes, attributes and the inputs' entry tails (`act.subgaussian_read`). Ops with equal signatures return the
-    same keys (checked on the whole GRAPHS set: `rule_keys` of every op and of one op per signature give equal dicts), so
-    the fixture runs one of each."""
+    same keys (checked on the whole GRAPHS set: `rule_keys` of every op and of one op per signature give equal dicts),
+    so the fixture runs one of each."""
     p = op.param
     return (op.kind, len(op.inputs), tuple(min(i for i, y in enumerate(op.inputs) if y is x) for x in op.inputs),
             None if p is None else (p.zero_init, p.trainable, repr(p.pretrained), p.is_matrix, bool(p.group_dims)),

@@ -546,4 +546,5 @@ def test_lint_reads_a_gain_through_its_row_view_of_a_matrix_parameter():
     (gain,) = [op for op in traced.graph.ops if op.kind == "gain"]
     dead = [f for f in lint(traced) if f.kind == "dead"]
     assert [(f.params, f.reason) for f in dead] == [
-        (("att",), f"never reaches the loss (axis 0 [1]): gain '{gain.output.name}'@0 reads only part of its parameter")]
+        (("att",), f"never reaches the loss (axis 0 [1]): gain '{gain.output.name}'@0 reads only part of its "
+                   "parameter")]
