@@ -420,6 +420,9 @@ ASSUMPTION_DISPOSITIONS = {
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
     "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
                           "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),
+    "one-sided gradient coefficients": ("conditional modelling assumption — the coefficients read from a gradient "
+                                        "no attained backward path reaches (an unattained claim or a zero-init "
+                                        "weight, `solve.unattained_gradients`) are one-sided"),
     "previous-solve fixed point": ("solver approximation, not proved — the final solve's `solve.Frozen` rows read "
                                    "saturation divisors and trained scales at the previous solve's value; the fixed "
                                    "point is self-consistent, not shown maximal or start-independent (todo P0.10 (b))"),
@@ -463,8 +466,19 @@ ASSUMPTION_DISPOSITIONS = {
     "finite Sinkhorn mixing with eps": ("reading under bounded sinkhorn logits — the eps-tightened column-defect "
                                         "variation from `claims.SINKHORN_EXECUTED`; the constant depends on the fixed "
                                         "iteration count"),
-    "fixed Sinkhorn iteration count": ("conditional modelling assumption — the copy defect eps C rho^(K-1) is read "
-                                       "fixed along every axis (an upper bound); C and rho < 1 are unproved"),
+    "fixed Sinkhorn iteration count": ("reading under bounded sinkhorn logits — at fixed K the copies' "
+                                       "source-constant logit cotangent is eps times a 4^K-type constant "
+                                       "(`claims.SINKHORN_EXECUTED`); K fixed along every axis is the assumption; "
+                                       "the executed contraction rho^(K-1) is unproved"),
+    "Sinkhorn leakage over depth": ("conditional transfer regime — per-block consensus retention from "
+                                    "`claims.SINKHORN_EXECUTED`'s column-sum bound; the K >= 2 cap n/(n+eps) "
+                                    "follows from its eps/(T+eps) defect floor with T < n after a row step; exact "
+                                    "for a copy-constant stream, leading order with disagreement"),
+    "uniform init mixing": ("conditional modelling assumption, not proved — the vanishing-logit mixing s J is "
+                            "gpt-6-pro p21 Lemma 4 (tested numerically on the executed op)"),
+    "stream consensus": ("conditional modelling assumption — the bounded gap's geometric memory is "
+                         "`claims.HYPER_STREAM_DEVIATION`; the leading-order reach of the mixer through the sums' "
+                         "defects is gpt-6-pro p21 Theorem 8, unproved (task 85)"),
     "Gaussian response not derived": ("conditional transfer regime — a fixed-memory transform's response claims "
                                       "under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests "
                                       "on the stated response law it names"),

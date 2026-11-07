@@ -75,7 +75,7 @@ from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
                           NORM_EPS_DOMINANCE, STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, ExactRank,
                           GradientScale, Propagation, Stated, Structure, attained_divisors,
-                          previous_solve_fixed_point, readout_coherence)
+                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -2244,6 +2244,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     readings = _rank_crossovers(d, optimizer, geometry)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
+    _state_one_sided_gradients(d, optimizer, geometry)
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
     if switched_off and not d.assumptions.grown_starts:
         d.stated += (_grown_starts_off(switched_off),)
@@ -2298,6 +2299,29 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
     return d
+
+
+def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
+    """State, per trainable parameter whose gradient is only an upper bound, the coefficients read from it: the lr of a
+    step that scales with the gradient, the weight decay derived from that lr, and epsilon."""
+    weak, _ = unattained_gradients(d.graph, d.assumptions, {n for n, p in d.graph.params.items() if p.zero_init})
+    readers = {}
+    for name in sorted(weak):
+        p, r = d.graph.params[name], d.params.get(name)
+        if r is None or not p.trainable:
+            continue
+        lr = not optimizer.transform_for(p, geometry[name]).gradient_free_step
+        coefficients = (("lr",) if lr else ()) + (
+            ("weight_decay",) if lr and optimizer.weight_decay(r, ONE) is not None else ()) + (
+            ("eps",) if optimizer.eps(r, ONE) is not None else ())
+        if coefficients:
+            readers[name] = coefficients
+    if not readers:
+        return
+    stated = one_sided_gradient_coefficients(readers)
+    d.stated += (stated,)
+    for name in readers:
+        d.param_stated[name] = d.param_stated.get(name, ()) + (stated,)
 
 
 def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]:

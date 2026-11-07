@@ -62,6 +62,7 @@ def derivation() -> str:
             for t, v in getattr(d, name).items():
                 out.append(f"  {name} {t}: {v}")
         out.append(f"  issues={d.issues}")
+        out.append(f"  stated={[s.name for s in d.stated]}")
         if d.assumed:
             out.append(f"  assumed={d.assumed}")
         out += [f"  crossover {c}" for tensor, _ in sorted(d.eps_crossovers()) for c in d.crossovers["forward", tensor]
