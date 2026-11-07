@@ -35,6 +35,7 @@ from ..provenance import OWN, Parity, source_mask
 
 
 DERIVED = "@"         # a source restricted to some of its axes (`Layout.collapsed`)
+VIEW = "#"            # a source carried onto other dims by a regroup (`Layout.regrouped`)
 CONDITION = 1e-6    # |sum_c w_c| / sum_c |w_c| below which 1 / S amplifies rounding: executed slices (`_weighted`)
 
 
@@ -92,12 +93,14 @@ class Layout:
         self.graph, self.base, self.virtual = graph, dict(base), virtual
         self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
         self.derived: dict[str, tuple[str, frozenset[str]]] = {}    # derived key (`collapsed`) -> (its source, dims)
+        self.views: dict[str, tuple[str, frozenset[str]]] = {}      # view key (`regrouped`) -> (its source, dims)
+        self._view_bits = 0
         self._along_masks: dict[frozenset, tuple[int, int]] = {}    # summed dims -> `_masks`
         for d in graph.dims.values():
             b = self.base[d.name]
             d.validate_extent(b)
-            if DERIVED in d.name:
-                raise ValueError(f"dim {d.name}: {DERIVED!r} separates a derived source's dims (`collapsed`)")
+            if DERIVED in d.name or VIEW in d.name:
+                raise ValueError(f"dim {d.name}: {DERIVED!r} and {VIEW!r} separate a derived source's or a view's dims")
             w = d.size.get("width")
             if w not in (0, 1):
                 raise NotImplementedError(f"dim {d.name} grows like width^{w}; only fixed or linear dims are supported")
@@ -112,21 +115,23 @@ class Layout:
 
     def add_source(self, key: str, dims) -> None:
         """Register a random init (a parity source, `provenance.source`) with the dims of its entries."""
-        if DERIVED in key:
-            raise ValueError(f"source {key}: {DERIVED!r} marks a derived source (`collapsed`)")
+        if DERIVED in key or VIEW in key:
+            raise ValueError(f"source {key}: {DERIVED!r} and {VIEW!r} mark a derived source and a view")
         self.sources[key] = frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
         self._along_masks = {}
 
     def dims(self, key: str) -> frozenset[str] | None:
-        """The growing dims a parity key's source varies along (a derived one's: those it was restricted to); None if
+        """The growing dims a parity key's source varies along (a derived one's or a view's: its own); None if
         unregistered."""
         name = key.removesuffix(OWN)
-        return self.derived[name][1] if name in self.derived else self.sources.get(name)
+        keyed = self.derived.get(name) or self.views.get(name)
+        return self.sources.get(name) if keyed is None else keyed[1]
 
     def root(self, key: str) -> str:
-        """The registered source a parity key reads (itself, or the one a derived key restricts)."""
+        """The registered source a parity key reads (itself, or the one a derived key or a view reads)."""
         name = key.removesuffix(OWN)
-        return self.derived[name][0] if name in self.derived else name
+        keyed = self.derived.get(name) or self.views.get(name)
+        return name if keyed is None else keyed[0]
 
     def along(self, parity: dict, dims) -> Parity:
         """The part of ``parity`` that can zero a sum over the particles of ``dims``: the sources whose entries vary
@@ -136,7 +141,7 @@ class Layout:
         draws. A regroup maps the dims of the keys it carries (`regrouped`). (Unregistered keys are kept.)"""
         names = frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
         drop, derived = self._masks(names)
-        kept = Parity.of(parity).without(drop)
+        kept = self._folded(parity).without(drop)
         if (kept.odd | kept.mixed) & derived:
             self._reject_shared_draws(kept, names)
         return kept
@@ -145,7 +150,8 @@ class Layout:
         """(the bits of the sources `along` drops for a sum over ``names``, the bits of every derived key)."""
         masks = self._along_masks.get(names)
         if masks is None:
-            varying = (*self.sources.items(), *((key, dims) for key, (_, dims) in self.derived.items()))
+            varying = (*self.sources.items(), *((key, dims) for key, (_, dims) in (*self.derived.items(),
+                                                                                  *self.views.items())))
             drop = source_mask(k for source, varies in varying if not varies & names for k in (source, source + OWN))
             masks = self._along_masks[names] = (drop, source_mask(k for d in self.derived for k in (d, d + OWN)))
         return masks
@@ -168,7 +174,7 @@ class Layout:
         correlated with its base (`_reject_shared_draws`)."""
         out_names = {d.name for d in kept if isinstance(d, Dim) and self.grows(d)}
         out = Parity()
-        for key, value in Parity.of(parity).items():
+        for key, value in self._folded(parity).items():
             base = key.removesuffix(OWN)
             dims = self.dims(base)
             if dims is None:
@@ -184,7 +190,8 @@ class Layout:
     def regrouped(self, parity: dict, segments) -> Parity:
         """``parity`` carried through a regroup (`regroup`'s ``segments``): each key varies along the output dims of the
         segments whose input dims it varies along (a source of ``heads`` along the ``d_model`` a reshape merges them
-        into), as ``S@dims`` (`_derive`); a key along none of the regrouped dims is unchanged."""
+        into): a derived key as another derived one, a source or a view as a view (`_view`); a key along none of the
+        regrouped dims is unchanged. Only the tensors a regroup carries are mapped (`Tape.linear_map`)."""
         moved = frozenset().union(*(before for before, _ in segments))
         out = Parity()
         for key, value in Parity.of(parity).items():
@@ -192,15 +199,46 @@ class Layout:
             dims = self.dims(base)
             if dims is not None and dims & moved:
                 mapped = (dims - moved).union(*(after for before, after in segments if before & dims))
-                key = self._derive(self.root(base), mapped) + key[len(base):]
+                keyed = self._derive if base in self.derived else self._view
+                key = keyed(self.root(base), mapped) + key[len(base):]
             out = par_mul(out, {key: value})
         return out
 
-    def _derive(self, source: str, dims: frozenset[str]) -> str:
-        """The key of ``source`` varying along ``dims`` (``S@a@b``; ``source`` itself along its own dims), registered so
-        `along` masks it by bits."""
+    def _view(self, source: str, dims: frozenset[str]) -> str:
+        """The key of ``source`` carried onto ``dims`` (``S#a#b``; ``source`` itself on its own dims)."""
         if dims == self.sources[source]:
             return source
+        key = VIEW.join((source, *sorted(dims)))
+        if key not in self.views:
+            self.views[key] = source, dims
+            self._view_bits |= source_mask((key, key + OWN))
+            self._along_masks = {}
+        return key
+
+    def _folded(self, parity: dict) -> Parity:
+        """``parity`` with each source's views and the source itself (one draw, flipped together) folded into one key:
+        their product's parity, along the union of their dims (even: none)."""
+        parity = Parity.of(parity)
+        if not (parity.odd | parity.mixed) & self._view_bits:
+            return parity
+        out, groups = Parity(), {}
+        for key, value in parity.items():
+            base = key.removesuffix(OWN)
+            if base in self.derived or self.dims(base) is None:
+                out = par_mul(out, {key: value})
+            else:
+                groups.setdefault((self.root(base), key[len(base):]), []).append((base, value))
+        for (source, suffix), members in groups.items():
+            flip = Parity()
+            for _, value in members:
+                flip = par_mul(flip, {source: value})
+            if flip:
+                dims = frozenset().union(*(self.dims(base) for base, _ in members))
+                out = par_mul(out, {self._view(source, dims) + suffix: flip[source]})
+        return out
+
+    def _derive(self, source: str, dims: frozenset[str]) -> str:
+        """The key of ``source`` restricted to ``dims`` (``S@a@b``), registered so `along` masks it by bits."""
         key = DERIVED.join((source, *sorted(dims)))
         if key not in self.derived:
             self.derived[key] = source, dims

@@ -359,7 +359,8 @@ def test_a_reshape_does_not_change_a_sum_s_coherence(monkeypatch):
 def test_an_op_keeping_its_input_s_dims_links_none_of_them(op):
     """A constant scale (or a permutation) of an (a, b) tensor maps no dim onto another: a sum over b of a part odd
     only in a source of a reads as without it (LLN), while a reshape merging (h, f) into d carries a source of h to one
-    varying along d (`Layout.regrouped`), which a sum over d reads as a sum over h reads the source."""
+    varying along d (`Layout.regrouped`), which a sum over d reads as a sum over h reads the source, and which is the
+    source's own draw: its product with the unmerged source is even."""
     g = Graph()
     d_in, a, b = g.dim("in"), g.dim("a", width=1), g.dim("b", width=1)
     h, f, d = g.dim("h", width=1), g.dim("f"), g.dim("d", width=1)
@@ -377,6 +378,8 @@ def test_an_op_keeping_its_input_s_dims_links_none_of_them(op):
     assert layout.sum_of(layout.regrouped({"V": -1}, kept), [b])[1:] == layout.sum_of({}, [b])[1:]
     assert layout.sum_of(layout.regrouped({"U": -1}, merged), [d])[1:] == layout.sum_of({"U": -1}, [h])[1:]
     assert layout.sum_of({"U": -1}, [d])[1:] == layout.sum_of({}, [d])[1:]        # a source of h left unmerged
+    carried = layout.regrouped({"U": -1}, merged)
+    assert layout.sum_of(par_mul(carried, {"U": -1}), [d])[1:] == layout.sum_of({}, [d])[1:]   # one draw: U U is even
 
 
 def test_muon_hidden_updates_are_finite_rank():
