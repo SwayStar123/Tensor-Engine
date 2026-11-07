@@ -1,6 +1,9 @@
 /- Proofs of the RouteFlips claims (`tensor_engine/claims/route_flips.py`): the identity of each claim is the tuple of
    the theorems in `Proofs/RouteFlips/` it states. -/
 import TensorEngine.Generated.RouteFlips
+import TensorEngine.Proofs.RouteFlips.Bridge
+import TensorEngine.Proofs.RouteFlips.FlipMoments
+import TensorEngine.Proofs.RouteFlips.FlipRms
 
 namespace TensorEngine
 

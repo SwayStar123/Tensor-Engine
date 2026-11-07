@@ -3,7 +3,6 @@
 Lean takes `min k N` experts while torch raises for `k > N`; Lean's stable sort breaks ties toward the lower index
 while torch leaves ties unspecified.
 -/
-import TensorEngine.Ops
 
 namespace TensorEngine.Ops
 

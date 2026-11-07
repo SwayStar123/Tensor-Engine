@@ -5,11 +5,11 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "RouteFlips"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.RouteFlips.Gate", "TensorEngine.Proofs.RouteFlips.Bridge",
-                                 "TensorEngine.Proofs.RouteFlips.FlipMoments", "TensorEngine.Proofs.RouteFlips.FlipRms",
-                                 "TensorEngine.Proofs.RouteFlips.Margin")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Set",
+                                 "TensorEngine.OpsReal.Route",
+                                 "TensorEngine.Proofs.RouteFlips.Gate")
 LEAN_OPENS = ("MeasureTheory",)
-EXTRA_THEOREMS: tuple[str, ...] = ("TensorEngine.RouteFlips.flip_witness",)
+EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness",)
 
 ROUTE_CHANGE_SPLIT = Claim(
     name="route_change_split",
