@@ -292,46 +292,62 @@ def _target_gates(runs):
     )
 
 
+def _seed_vertices(runs, arch, arm, compared):
+    """One arm's gate-2.1 inputs over W's widths: (linearised vertices of the ``compared`` seeds at each width's seed-1
+    anchor, seed 1's vertex offsets); Pending while runs are missing, ValueError (naming the curve) when an anchor is a
+    grid edge, seed 1's or a compared seed's run there diverged, or the compared seeds' mean is not convex there."""
+    centres, offsets, tables = [], [], []
+    for width in sweep.PROTOCOL["widths"]:
+        name = f"{arch} {arm} W d{width}"
+        lrs, curve = analyze.anchor(runs, arch, arm, "W", width)
+        first = sorted(x for x, losses in curve.items() if 1 in losses)
+        try:
+            offsets.append(analyze.parabola_fit(first, [curve[x][1] for x in first])[1])
+        except ValueError as error:
+            raise ValueError(f"{name}: seed 1: {error}") from error
+        losses = {(x, seed): loss for x, by_seed in curve.items() for seed, loss in by_seed.items()}
+        tables.append(verdicts.anchor_table(losses, lrs, compared, name))
+        centres.append(lrs[1])
+    vertices, flat = verdicts.anchor_vertices(tables, centres)
+    if flat:
+        raise ValueError(f"{arch} {arm}: the compared seeds' mean curve is not convex at the anchor of "
+                         + ", ".join(f"d{sweep.PROTOCOL['widths'][k]}" for k in flat))
+    return vertices, offsets
+
+
 def _gate21(runs):
     """Gate 2.1 as (status, detail): per architecture, each W width's anchor (seed 1's best ± 1, `analyze.anchor`) and
-    its compared seeds' (2.. of the registered seeds) linearised vertices there (`verdicts.anchor_vertices`), weighted
-    by seed 1's vertex offsets (`analyze.parabola_fit`; independent of the compared seeds, so the slope is a fixed
-    linear functional of each); the Engine's per-seed drift slope shown within ±τ (`verdicts.drift_tost`), SP's shown
-    below 0 (`verdicts.drift_interval`'s upper bound). A run missing is MISSING; a grid edge, a diverged compared seed
-    or a seed-mean curve not convex at an anchor (no optimum located) fails."""
+    its compared seeds' (2.. of the registered seeds) vertices there linearised about their mean
+    (`verdicts.anchor_vertices`), weighted by seed 1's vertex offsets; the Engine's per-seed drift slope shown within ±τ
+    (`verdicts.drift_tost`), SP's shown below 0 (`verdicts.drift_falls`): delta-method t intervals, approximate (PROTOCOL
+    2.1). An arm that fails fails the architecture even while the other's runs are missing (MISSING)."""
     compared = sweep.PROTOCOL["seeds"][1:]
     axis = [math.log2(width) for width in sweep.PROTOCOL["widths"]]
     statuses, notes = [], []
     for arch in ("llama", "deepseek"):
-        try:
-            found = {}
-            for arm in ("engine", "sp"):
-                centres, offsets, tables = [], [], []
-                for width in sweep.PROTOCOL["widths"]:
-                    lrs, curve = analyze.anchor(runs, arch, arm, "W", width)
-                    first = sorted(x for x, losses in curve.items() if 1 in losses)
-                    offsets.append(analyze.parabola_fit(first, [curve[x][1] for x in first])[1])
-                    losses = {(x, seed): loss for x, by_seed in curve.items() for seed, loss in by_seed.items()}
-                    tables.append(verdicts.anchor_table(losses, lrs, compared, f"{arch} {arm} W d{width}"))
-                    centres.append(lrs[1])
-                vertices, flat = verdicts.anchor_vertices(tables, centres)
-                if flat:
-                    raise ValueError(f"{arch} {arm}: the compared seeds' mean curve is not convex at the anchor of " +
-                                     ", ".join(f"d{sweep.PROTOCOL['widths'][k]}" for k in flat))
-                found[arm] = verdicts.drift_interval(axis, vertices, offsets)
-        except analyze.Pending as error:
-            statuses.append("MISSING")
-            notes.append(str(error))
-            continue
-        except ValueError as error:
-            statuses.append("FAIL")
-            notes.append(str(error))
-            continue
-        (low, high), tau = found["engine"]["bounds"], analyze.drift_tolerance(arch)
-        statuses.append("PASS" if -tau < low and high < tau and found["sp"]["bounds"][1] < 0 else "FAIL")
-        notes.append(f"{arch}: τ {tau:.3g}; " + "; ".join(
-            "{} slope {:+.3g}, 90% interval [{:.3g}, {:.3g}]".format(arm, found[arm]["slope"], *found[arm]["bounds"])
-            for arm in ("engine", "sp")))
+        tau = analyze.drift_tolerance(arch)
+        arms = []
+        for arm in ("engine", "sp"):
+            try:
+                vertices, offsets = _seed_vertices(runs, arch, arm, compared)
+            except analyze.Pending as error:
+                arms.append("MISSING")
+                notes.append(str(error))
+                continue
+            except ValueError as error:
+                arms.append("FAIL")
+                notes.append(str(error))
+                continue
+            if arm == "engine":
+                found = verdicts.drift_tost(axis, vertices, offsets, tau)
+                passed = found["fixed"]
+            else:
+                found = verdicts.drift_interval(axis, vertices, offsets)
+                passed = verdicts.drift_falls(axis, vertices, offsets)
+            arms.append("PASS" if passed else "FAIL")
+            notes.append("{} {}: slope {:+.3g}, 90% interval [{:.3g}, {:.3g}]".format(
+                arch, arm, found["slope"], *found["bounds"]) + (f", τ {tau:.3g}" if arm == "engine" else ""))
+        statuses.append(_combine(arms, "FAIL"))
     return _combine(statuses, "FAIL"), "".join(f"; {note}" for note in notes)
 
 
@@ -477,7 +493,8 @@ def _stage2(runs, root):
         (
             "2.1 engine optimum fixed",
             "Engine's per-seed optimum slope within ±τ per doubling (TOST 0.05), SP's below 0 (one-sided 0.05); seeds "
-            f"2..{sweep.PROTOCOL['seeds'][-1]} at seed 1's anchors, vertices linearised about their mean" + gate21_detail,
+            f"2..{sweep.PROTOCOL['seeds'][-1]} at seed 1's anchors, vertices linearised about their mean (approximate; "
+            "PROTOCOL 2.1 states its size and anchor bias)" + gate21_detail,
             gate21,
         ),
         ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),

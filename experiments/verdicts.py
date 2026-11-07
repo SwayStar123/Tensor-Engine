@@ -197,12 +197,18 @@ def anchor_vertices(tables, centres):
 
 
 def drift_interval(axis, vertices, offsets, level=LEVEL):
-    """The per-seed drift slopes of ``vertices`` (seeds × widths; `drift_slope` at the fixed ``offsets``, so a linear
-    functional of each seed's vertices): their mean, sd and two one-sided (1 − level) bounds (`interval`, n − 1 df),
-    exact for Gaussian vertices at any cross-width covariance."""
+    """The per-seed drift slopes of ``vertices`` (seeds × widths; `drift_slope` at ``offsets``, linear in each seed's
+    vertices): their mean, sd and two one-sided (1 − level) bounds (`interval`, n − 1 df), exact for Gaussian vertices
+    at any cross-width covariance when the vertices and offsets are fixed functionals of the seeds (`anchor_vertices`'
+    are not: approximate)."""
     coefficients = [drift_slope(axis, unit, offsets) for unit in np.eye(len(axis))]
     slopes = np.asarray(vertices, dtype=float) @ coefficients
     return {"slope": float(slopes.mean()), "spread": float(slopes.std(ddof=1)), "bounds": list(interval(slopes, level))}
+
+
+def drift_falls(axis, vertices, offsets, level=LEVEL):
+    """`drift_interval` shows the slope below 0 (one-sided at ``level``)."""
+    return drift_interval(axis, vertices, offsets, level)["bounds"][1] < 0
 
 
 def drift_tost(axis, vertices, offsets, tolerance, level=LEVEL):
