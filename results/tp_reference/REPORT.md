@@ -16,40 +16,24 @@ Settings: steps 3, robust 2, virtual 32, sample 128; 120 s cap per (graph, optim
 - **Corpus (26):** `tests/test_community_model_corpus.CASES` traced at (8, 16), at `traced.base_sizes`.
 - **Fuzz (40):** recipe seeds 0-39 as `experiments.fuzz.run` builds them.
 
-The first sweep found 1607 real rows in 10 families; after the fixes (superseded sweeps dropped) pass 2 re-ran the 31
-graphs that still had a real row.
+## Open families
 
-## Families
+Fixed families (F1, F2, F4, F6, F7, F9, F10) are in git history and `docs/done.md`. Open:
 
-| # | Class | Resolution |
+| # | Class | State |
 |---|---|---|
-| F1 | convention + onset bug | fixed: step-0 forward rows judged against `onset.init_forward`; onset steps read θ_(k-1)'s forward |
-| F2 | engine bug (W(Wᵀc), fixed `code` side) | fixed: coherence drops fixed-size sources; TP regroups map the keys of the tensors they carry |
-| F3 | nondegeneracy (fixed-size gate / router / shared gain against a growing vector) | open: engine states the training-built mean; uncertified, tested below its floor and told from zero at no entry at the engine's order (a mean told there leaves the row real) |
-| F4 | missing precondition (Gemma eps) | fixed: eps a per-row `Crossover`; limit holds eps at the derived scale |
-| F6 | compare bug (exact zeros) | fixed: exact zeros onset predicts are onset; cancelled key biases untrained |
-| F7 | missing precondition (frozen readout) | fixed: built parts stop at fixed-size tensors |
-| F8 | onset over-prediction (step-1 key-query change) | open (safe direction): onset ≥ TP; findings 2026-11-06 |
-| F9 | engine bug (top-1 over one expert) | fixed: k = 1 with renormalisation leaves the router untrained |
-| F10 | convention (`zero` forward) | fixed: init-time forward reads `zero` exactly |
-| F11 | transient orders (Sinkhorn hyper-connections, Muon) | open: needs step-k copy deviations |
+| F3 | nondegeneracy (fixed-size gate / router / shared gain against a growing vector) | the engine states the training-built mean; uncertified; open only where the limit tested the sums and told no entry from zero at the engine's order |
+| F8 | onset over-prediction (step-1 key-query change) | safe direction: onset ≥ TP; findings 2026-11-06 |
+| F11 | transient orders (Sinkhorn hyper-connections, Muon) | needs step-k copy deviations |
 
-Limit-calculator issues: SIGALRM cannot stop native ops (L3, open); L1, L2, L4 refused up front. Other fixes: TP sums
-split LLN / CLT per summed dim; a rank-"full" derivation is refused against the fixed-batch limit
-(`derive_in_limit_regime`).
+Limit calculator: SIGALRM cannot stop native ops (L3).
 
-## Current results: pass 2
+## Current results
 
-The 31 graphs with a real row after the fixes (`deep_transformer_position_lookup` hangs in a native op, L3), at
-the head of `cl-tp-reference` (05b921f2e plus this pass's review fixes); same settings, 300 s cap. Records:
-`results/tp_reference_v3_merged/records.jsonl` (with `summary.txt`). 2 workers, 07:53–09:02; two runs deadlocked in the
-pool and were re-run with 1 worker (10 min). Changes behind it:
-- a broadcast gain's gradient sum is tested as tape node `p__layer` (`p__layer.map` through a parameter map), which the
-  floor lookup missed;
-- `onset.orders` re-derives the built shares a mean-zero reading implies (46a519bc8);
-- the training-built means (`broadcast gradient mean at …`, `common part of copy sum at …`) state their gradient order
-  as an upper bound;
-- each record carries onset's fixed point (`Orders.fixed_point`: 2 in 85 runs, 3 in 2; no run ends before it).
+The 31 graphs that kept a real row after the fixes (`deep_transformer_position_lookup` hangs in a native op, L3), at
+05b921f2e with that round's review fixes; same settings, 300 s cap. Not re-swept since: `Resolution.told` (F3) and
+per-tensor regroups (F2). Onset's fixed point (`Orders.fixed_point`) is 2 in 85 runs, 3
+in 2; no run ends before it.
 
 | source | opt | ran | out of reach | rejected | agree | real | nondegeneracy | onset | unresolved | convention |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -63,8 +47,7 @@ pool and were re-run with 1 worker (10 min). Changes behind it:
 | fuzz | adam | 6 | 0 | 0 | 2190 | 49 | 6 | 93 | 13 | 34 |
 | fuzz | muon | 4 | 1 | 1 | 1474 | 41 | 6 | 60 | 0 | 26 |
 
-Real rows on these graphs: 439 → 283, all TP smaller. Not like-for-like: 13 runs over the 120 s cap before ran now
-(+21 real, +40 nondegeneracy rows). The 242 below counts every nondegeneracy row, not only rows moved out of real.
+283 real rows, all TP smaller; the nondegeneracy count is every such row.
 
 | family | rows | class | evidence / statement |
 |---|---|---|---|
@@ -88,10 +71,11 @@ Planted faults that must stay real:
   every step (`test_planted_lr_faults_stay_real_downstream_of_a_stated_mean_and_off_it`).
 - A floor of the norm's output tensor, of another gain or at another step leaves a gain row real
   (`test_a_broadcast_gains_floor_is_its_tape_sum_and_nothing_else`).
+- An lr fault at the mean-zero order where the limit resolves the mean stays real
+  (`test_a_planted_lr_fault_at_the_mean_zero_order_stays_real_where_the_limit_resolves_the_mean`).
 
 ## Limits of this run
 
 - 3 steps at V = 32; 43 runs over the cap. TP-smaller rows are not noise-tested (`particle_noise` tests larger rows).
 - Width only: graphs growing other axes (hourglass, readout_into_stack, two_stage_stack) compare r^0 with r^0 there.
-- 91 graphs' records predate the feature_reduce limit fix (every graph with a real row or a reduction was re-run).
 - No corpus graph ran under Muon; corpus coverage is 8/26.

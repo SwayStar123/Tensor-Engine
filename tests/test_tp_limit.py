@@ -655,10 +655,10 @@ def _null_statistics(monkeypatch) -> dict:
     stats = {}
     resolved = Resolution.resolved
 
-    def spy_resolved(self, kind, name, total, second, terms):
+    def spy_resolved(self, kind, name, total, second, terms, order):
         z = copy.copy(self).level(total.numel())
         stats.setdefault(name, []).append(total.abs() / second.sqrt() / z)
-        return resolved(self, kind, name, total, second, terms)
+        return resolved(self, kind, name, total, second, terms, order)
 
     monkeypatch.setattr(Resolution, "resolved", spy_resolved)
     return stats
