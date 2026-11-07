@@ -53,7 +53,8 @@ def slope_checks(values: np.ndarray, part: int, engine: float, what: str, attain
     for layer in range(values.shape[2]):
         v = values[:, :, layer, part]
         mean, se = v.mean(1), v.std(1, ddof=1) / math.sqrt(SEEDS)
-        slope = float((w * np.log(mean)).sum()) if (mean > 0).all() else math.nan
+        assert (mean > 0).all(), (layer, what, mean)       # a log-log slope needs positive means
+        slope = float((w * np.log(mean)).sum())
         checks.append(Check("grad", f"{GAIN}@{layer} {what}", engine, slope,
                             float(np.sqrt(((w * se / mean) ** 2).sum())), SEEDS,
                             bound=Bound(LOWER, "a stated upper bound, its attainment tested") if attained else None))

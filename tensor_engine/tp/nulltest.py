@@ -102,7 +102,7 @@ class Resolution:
         self.z_min, self.z_max = math.inf, 0.0
         self.step = 0
         self.floors: dict[tuple[str, str, int], float] = {}
-        self.told: dict[tuple[str, str, int], Fraction | float] = {}
+        self.told: dict[tuple[str, str, int], Fraction] = {}
         self.roundoff: dict[str, int] = {}      # per tensor: CLT-sum entries read as roundoff of an exact zero
 
     def level(self, entries: int) -> float:
@@ -112,12 +112,12 @@ class Resolution:
         self.used += entries
         return threshold(self.budget, self.alpha / 2 ** (self.epoch + 1))
 
-    def resolved(self, kind: str, name: str, total, second, terms: int, order: Fraction | float):
+    def resolved(self, kind: str, name: str, total, second, terms: int, order: Fraction | None = None):
         """The mask of entries of ``total`` (sums of ``terms`` terms, ``second`` the sums of their squares) told from
         zero, as one family of the run (``kind`` "tensor": a gradient sum into a tape node, ``name@layer`` or a
         parameter's ``name__layer``; "forward": a forward reduction's value, ``name@layer``; "param": an update
-        applied to an input, ``name__layer``); ``order``: the power of r their law of large numbers carries (infinite
-        where the caller has none: a told entry then counts at every order). The advertised false-alarm bound requires
+        applied to an input, ``name__layer``); ``order``: the power of r their law of large numbers carries, recorded in
+        ``told`` (None: not recorded). The advertised false-alarm bound requires
         independent symmetric null terms; this method does not verify those assumptions for the caller's integrand."""
         z = self.level(total.numel())
         mask = total.abs() >= z * second.clamp_min(0).sqrt()
@@ -127,7 +127,7 @@ class Resolution:
         self.z_min, self.z_max = min(self.z_min, z), max(self.z_max, z)
         key = (kind, name, self.step)
         self.floors[key] = max(self.floors.get(key, 0.0), resolution_floor(z, terms))
-        if bool(mask.any()):
+        if order is not None and bool(mask.any()):
             self.told[key] = max(self.told.get(key, -math.inf), order)
         return mask
 

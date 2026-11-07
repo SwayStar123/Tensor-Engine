@@ -140,8 +140,9 @@ class Layout:
         odd under it has a nonzero mean over those particles for the draw, since its flip zeroes only the mean over
         draws. A regroup maps the dims of the keys it carries (`regrouped`). (Unregistered keys are kept.)"""
         names = frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
+        folded = self._folded(parity)      # first: folding can register a view `_masks` must see
         drop, derived = self._masks(names)
-        kept = self._folded(parity).without(drop)
+        kept = folded.without(drop)
         if (kept.odd | kept.mixed) & derived:
             self._reject_shared_draws(kept, names)
         return kept

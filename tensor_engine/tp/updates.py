@@ -88,8 +88,7 @@ def moment(left: torch.Tensor, right: torch.Tensor, base: float, resolution: Res
     raw = left.T @ right
     if resolution is None:
         return raw * (base / n), None
-    # an update's factor carries no order of the limit here: a told entry counts at every order (`Resolution.told`)
-    resolved = resolution.resolved("param", name, raw, (left * left).T @ (right * right), n, math.inf)
+    resolved = resolution.resolved("param", name, raw, (left * left).T @ (right * right), n)
     if squares:
         parallel = raw * raw >= (1 - PARALLEL) * (left * left).sum(0)[:, None] * (right * right).sum(0)[None, :]
         resolved = resolved | parallel

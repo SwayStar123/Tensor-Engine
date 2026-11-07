@@ -62,23 +62,28 @@ def generic_bases(graph) -> tuple[dict, dict]:
         indices = ENCODINGS[t.encoding].indices(POSITIONS) if t.encoding else None
         if indices is not None and t.dims[0].base_size is None:
             base[t.dims[0].name] = indices
-    for op in graph.ops:
-        if op.inputs and of(op).keeps_entries(op):
-            sides = [op.inputs[0].dims, op.output.dims]
-            counts = [math.prod(base[d.name] for d in dims) for dims in sides]
-            if counts[0] == counts[1]:
-                continue
-            free = [(i, d) for i, dims in enumerate(sides) for d in dims
-                    if d.base_size is None and d.name not in {e.name for e in sides[1 - i]}]
-            lone = [(i, d) for i, d in free if sum(j == i for j, _ in free) == 1]
-            if not lone:
-                raise ValueError(f"{op.output.name}: no undeclared dim alone on its side to hold {counts[0]} entries "
-                                 f"as {counts[1]}")
-            side, dim = max(lone, key=lambda sd: sd[0])
-            rest = counts[side] // base[dim.name]
-            base[dim.name], remainder = divmod(counts[1 - side], rest)
-            if remainder:
-                raise ValueError(f"{op.output.name}: {counts[1 - side]} entries do not split over {rest}")
+    regroups = [op for op in graph.ops if op.inputs and of(op).keeps_entries(op)]
+
+    def entries(op) -> list[int]:
+        return [math.prod(base[d.name] for d in dims) for dims in (op.inputs[0].dims, op.output.dims)]
+    for op in regroups:
+        sides, counts = [op.inputs[0].dims, op.output.dims], entries(op)
+        if counts[0] == counts[1]:
+            continue
+        free = [(i, d) for i, dims in enumerate(sides) for d in dims
+                if d.base_size is None and d.name not in {e.name for e in sides[1 - i]}]
+        lone = [(i, d) for i, d in free if sum(j == i for j, _ in free) == 1]
+        if not lone:
+            raise ValueError(f"{op.output.name}: no undeclared dim alone on its side to hold {counts[0]} entries "
+                             f"as {counts[1]}")
+        side, dim = max(lone, key=lambda sd: sd[0])
+        rest = counts[side] // base[dim.name]
+        base[dim.name], remainder = divmod(counts[1 - side], rest)
+        if remainder:
+            raise ValueError(f"{op.output.name}: {counts[1 - side]} entries do not split over {rest}")
+    for op in regroups:     # a later regroup's dim can change an earlier one's count
+        if len(set(entries(op))) > 1:
+            raise ValueError(f"{op.output.name}: {entries(op)} entries on its two sides")
     streams = {op.output.name: STREAM_DEPTH for op in graph.ops if of(op).stream_role == "start"}
     return base, streams
 

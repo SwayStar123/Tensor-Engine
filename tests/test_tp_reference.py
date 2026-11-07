@@ -229,6 +229,26 @@ def test_no_order_of_an_mlp_rests_on_the_training_alignment():
         assert not any(TRAINED_ALIGNMENT in stated for stated in d.param_stated.values())
 
 
+@pytest.mark.parametrize("refusal", [InvalidState, NoLimit])
+def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_alignment(monkeypatch, refusal):
+    """Where only the init-scale recurrence (``aligned`` false) refuses a state, no fixed-point order is shown free of
+    the training-built alignment: every one rests on it, and the orders themselves are the aligned recurrence's."""
+    import tensor_engine.onset as onset_module
+
+    d = derive_for(mlp(), SGD)
+    clean = orders(d, SGD)
+    recurrence = onset_module._recurrence
+
+    def refusing(derivation, optimizer, damping, reading, aligned):
+        if not aligned:
+            raise refusal("refused")
+        return recurrence(derivation, optimizer, damping, reading, aligned)
+    monkeypatch.setattr(onset_module, "_recurrence", refusing)
+    ahead = orders(derive_for(mlp(), SGD), SGD)
+    assert ahead.update == clean.update and TRAINED_ALIGNMENT in ahead.stated
+    assert all(ahead.rests_on_alignment("update", p) for p in clean.update[-1])
+
+
 def test_orders_are_memoised_on_what_they_read():
     """`derive_for`'s orders (`onset.alignment_params`) are the ones `orders` returns after; a copy with other scales,
     or another damping, reads anew."""

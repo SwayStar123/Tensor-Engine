@@ -2,6 +2,8 @@
 one, out-of-reach entries and failed runs by reason family, row kinds per (source, optimizer)."""
 import random
 
+import pytest
+
 from experiments.fuzz.graphs import random_recipe
 from experiments.tp_reference import generic_bases, shrink_tasks, summary, verdict_family
 from tensor_engine import Graph, Mono
@@ -116,3 +118,16 @@ def test_generic_bases_split_a_dim_over_its_declared_part():
     base = generic_bases(g)[0]
     assert base["heads"] * base["head_dim"] == base["d"] and base["head_dim"] == 4
     check_regroups(g, base)
+
+
+def test_generic_bases_refuse_a_later_regroup_resizing_an_earlier_ones_dim():
+    """A merge of (heads, head_dim) into ``merged`` sized from the default heads, then a split of a declared ``k`` that
+    resizes heads: the merge's sides no longer agree, and the bases are refused rather than returned."""
+    g = Graph()
+    heads, head_dim, k = g.dim("heads", width=1), g.dim("head_dim"), g.dim("k", width=1, base_size=5)
+    x, out = g.input("x", g.dim("in")), g.dim("out")
+    merged = g.reshape(g.linear(x, (heads, head_dim), "W_q"), (g.dim("merged", width=1),), "merge")
+    split = g.reshape(g.linear(x, k, "W_k"), (heads,), "split")
+    g.loss(g.add(g.linear(merged, out, "W_o"), g.linear(split, out, "W_s"), "logits"))
+    with pytest.raises(ValueError, match="merge: .* entries on its two sides"):
+        generic_bases(g)

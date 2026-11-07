@@ -382,6 +382,22 @@ def test_an_op_keeping_its_input_s_dims_links_none_of_them(op):
     assert layout.sum_of(par_mul(carried, {"U": -1}), [d])[1:] == layout.sum_of({}, [d])[1:]   # one draw: U U is even
 
 
+def test_a_fold_of_three_views_is_read_as_one_draw_on_its_first_sum():
+    """A source carried by regroups onto b and onto c, multiplied with itself (S S#b S#c, all odd): `along` folds them
+    into one view varying along a, b and c before it reads its masks, so a sum over an unrelated dim e is a law of
+    large numbers on the first call too (masks read first kept the new view as varying: CLT, mean read as zero)."""
+    g = Graph()
+    a, b, c, e = (g.dim(n, width=1) for n in "abce")
+    layout = Layout(g, {"a": 4, "b": 4, "c": 4, "e": 4}, 8)
+    layout.add_source("S", [a])
+    parity = par_mul(par_mul({"S": -1}, layout.regrouped({"S": -1}, ((frozenset("a"), frozenset("b")),))),
+                     layout.regrouped({"S": -1}, ((frozenset("a"), frozenset("c")),)))
+    lln = layout.sum_of({}, [e])
+    assert layout.sum_of(parity, [e]) == lln
+    assert layout.sum_of(parity, [e]) == lln
+    assert layout.sum_of(parity, [a])[2]
+
+
 def test_muon_hidden_updates_are_finite_rank():
     rows = {u.param: u for u in update_structures(mlp(depth=2), MUON)}
     assert not rows["W_h1"].agrees               # configured flat (rank ~ n); TP: rank B*P

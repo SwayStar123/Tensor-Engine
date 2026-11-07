@@ -565,10 +565,14 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
 
 def _orders(derivation, optimizer, damping: bool, reading) -> Orders:
     out = _recurrence(derivation, optimizer, damping, reading, aligned=True)
-    unaligned = _recurrence(derivation, optimizer, damping, reading, aligned=False)
+    try:
+        unaligned = _recurrence(derivation, optimizer, damping, reading, aligned=False)
+    except (InvalidState, NoLimit):     # no order to compare with: every order rests on the alignment
+        unaligned = None
     inputs = {t for t, tensor in derivation.graph.tensors.items() if tensor.producer is None}   # gradients unused
     rests = {q: frozenset(n for n, v in getattr(out, q)[-1].items()
-                          if getattr(unaligned, q)[-1][n] != v and not (q == "tensor_grad" and n in inputs))
+                          if (unaligned is None or getattr(unaligned, q)[-1][n] != v)
+                          and not (q == "tensor_grad" and n in inputs))
              for q in QUANTITIES}
     out.trained_alignment = {q: names for q, names in rests.items() if names}
     if out.trained_alignment:
