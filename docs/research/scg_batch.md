@@ -57,9 +57,8 @@ Engine: `schedule(transform_rule_data(T, memory_class=m), TrainingScale.weak_for
 
 Wherever lr is determined, lr·wd (`weight_decay_decoupled`) = `B D^-1`, 1 − β1 = `B D^-1` (slow) or `1` (fixed, hybrid).
 Paper column: §1. Slow `Orthogonal` and slow `Dual` execute and declare the emitted β1 (`Orthogonal._mu`; fixed memory keeps
-`momentum` = 0.95), so slow Muon and every slow `Dual` kind derive. `sde._memory_error` checks every class: each tail
-of the executed first-moment filter must decay at the clock it tracks (β1, β2 or a constant) equal to the declared first
-clock, so slow Lion (β2 tail, equal clocks) derives and a slow override of a fixed-momentum step is refused (M9).
+`momentum` = 0.95), so slow Muon and every slow `Dual` kind derive. `sde._memory_error` checks each executed
+first-moment tail's clock against the declared one on every class (M9).
 
 ## 3. Two questions, two families
 
@@ -90,7 +89,7 @@ Engine gaps and bugs found on the way (no paper counterpart: the paper has no sl
 
 | # | issue | class | reason |
 |---|---|---|---|
-| M9 | the β1 check sat only in `_filter_gain`, gated off for output (0, 0) without damping: a slow step with no gain test was derived unchecked | engine gap, fixed | `sde._memory_error` reads each executed first-moment tail's clock (β1, β2 or constant) against the declared first clock on every class: slow Lion derives (β2 clock = β1 clock), `transform_rule_data(Dual(kind="sign"), memory_class="slow")` is refused, and so is a non-executable transform with a moving clock (no filter to check) |
+| M9 | the β1 check sat only in `_filter_gain`: a slow step with no gain test was derived unchecked | engine gap, fixed | `sde._memory_error` checks each executed first-moment tail's clock against the declared clock of the beta it reads on every class (slow Lion derives; a slow declaration over a fixed momentum and a hybrid one over Lion's beta2 tail are refused) |
 
 ## 5. The tightened family and w *(derived here)*
 

@@ -163,10 +163,8 @@ nonzero long-run covariance). Derived now: fixed Lion / sign / `Dual(sign / rows
 uses) / exact-polar Muon / MARS-Lion, intermediate clocks. Refused: quintic NS (its refutation stated; the
 isotropic-law option is not built), hybrid NorMuon / AdaMuon (no monotone map declared), MARS-Lion where its second
 weight (1 + g) β1 (1 − β2) − g (1 − β1) leads negative (a1 < a2) or with a sign set by the base betas (a1 = a2 < 1,
-unless they are given and make it positive). The narrowing to the weak force: on the iso-horizon family with the
-mean dominant p15 (4.7) is the drift-only rule, so the earlier per-class rules stand there; off the family (A below
-σ D^-1/2, where the drift vanishes and p16 (A) gives no nondegenerate scale to any class, or a fixed force) every
-class is refused (task 77, `NO_ISO_HORIZON_FAMILY`).
+unless they are given and make it positive). On the iso-horizon family with the mean dominant the per-class rules
+stand (p15 (4.7)); off it (A below σ D^-1/2, or a fixed force) every class is refused (`NO_ISO_HORIZON_FAMILY`).
 
 ## Open (task 79)
 

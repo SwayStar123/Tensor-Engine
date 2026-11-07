@@ -25,11 +25,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   power, size and added GPU-h.
   `experiments/hf_pergroup.py` keeps its own range / noise-limited rules, outside task 84's release / HDiT scope. →
   PROTOCOL "Paired verdicts"
-- **Theory-fuzzer follow-ups.** Task 77 fixed or stated the engine findings; open: C2's cross-entropy seed for a scaled
-  class dim, C1's SGD cross-sample crossover, A5's displacement input, lookups growing along two rays, the per-slice
-  training-gradient reading, the router's exposure, the clock fuzz's stale fixed-family numbers.
-  → `research/theory_fuzzer.md` "Open after task 77"
-  - then validator V2–V5 and fuzzer calibration (band 0.23 not re-measured).
+- **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2–V5 and fuzzer
+  calibration (band 0.23 not re-measured).
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;

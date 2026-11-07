@@ -10,11 +10,10 @@ An EMA of gap (B/D)^a (a ≤ 1) sets lr ∝ (B/D)^((1+a)/2) for sign-like readou
 
 SCG (arXiv 2603.21191) agrees with the engine's slow class on lr·wd ∝ 1/steps and fixed wd (at its fixed-memory point Lion now derives (B/D)^1/2 under stated certificates, as A10 measured); its momentum clock B·D^-2/3 is a worst-case-bound choice for a fixed problem, the engine's slow B/D a trajectory-matching one; on frozen quadratics the engine's clock is consistent with the measured optimum in its weak-force family (B = 1) and neither is in a fixed problem (≈ B^1/2 K^-1/2 at B = 1, T^0.18 on the paper's BS ∝ T^2/3 ray), with Lion's estimator bias measured ([findings log](findings_log.md#2026-11-05--scgs-batch-rules-against-the-engine-decay-and-lr-powers-agree-the-momentum-clock-does-not)).
 
-The theory fuzzer's engine findings (2026-11-04) are fixed or stated (task 77): position-table rows read their share
-of the mean loss, slow-memory rules need an iso-horizon family, full ranks are read off declared counts (a trace's
-example sets them), and a loss over a scaled dim states a Θ(1)-per-coordinate gradient that cross-entropy breaks
-(findings log 2026-11-07 'Fuzzer C1 / C2...'); of the fixed-memory batch rules only quintic Muon's remains open (Lion,
-sign, `Dual`, exact-polar Muon derive under stated certificates) ([findings
+The theory fuzzer's engine findings (2026-11-04) are fixed or stated (task 77;
+[log](findings_log.md#2026-11-07--fuzzer-c1--c2-a-loss-over-a-scaled-dim-is-not-θ1-per-coordinate-a-traces-example-sets-the-rank));
+of the fixed-memory batch rules only quintic Muon's remains open (Lion, sign, `Dual`, exact-polar Muon derive under
+stated certificates) ([findings
 log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)).
 
 One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with

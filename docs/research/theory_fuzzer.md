@@ -4,17 +4,20 @@ IDs (A1-A13, B1, C1-C2, V1-V8, Q1-Q2) and minimal cases are in `results/fuzz/REP
 (not here)" list there maps the engine items to PRs); each line below is one follow-up PR's scope.
 
 ## Open after task 77
-Task 77 fixed A2, A3 (+ p11 and the fixed-force K^0 case refused), A4 / B1, A6, A12 and M9, and derives or states
-A1, A5, A7, A8 (also through wrappers), A9 and A13; C1 is A13 plus finite size, C2 states `UNIT_LOSS_GRADIENT`.
-Open:
-- C2: a cross-entropy seed for a scaled class dim (l1 at most 2, RMS classes^-1/2), not only the stated reading;
-- C1: SGD's batch-mean cross-sample crossover (m ~ examples per step) is not recorded;
-- A5: the displacement is stated Θ(1), not a `TrainingScale` input;
-- a lookup whose ids and uses grow along different rays is refused (derive per ray with `Graph.along`);
-- `TRAINING_GRADIENT_LR` is read off the whole parameter, not each coupled slice (`parts._slice_gradients`);
-- the router's exposure is the experts' (experts^-1), though it reads every token: unchecked.
-- `experiments/fuzz/clocks.py`'s fixed family is off the iso-horizon family (A3): its rows now run at base lr, so the
-  2026-11-05 fixed-problem numbers (findings 'SCG's batch rules...') are stale until a full rerun.
+Task 77 fixed A1-A9, A12, A13, B1, M9 (A3 also refuses the fixed-force K^0 case, A8 also through wrappers; A5 is
+derived: `TrainingScale.displacement`); C1 is A13 plus finite size, C2 is stated (`UNIT_LOSS_GRADIENT`). Open:
+- C2: not reachable with one exponent per tensor. g = p − onehot has RMS C^-1/2, l1 ≤ 2, peak Θ(1)
+  (`cross_entropy_uniform_gradient`); CLT and g-built aligned sums need the RMS, aligned sums against a dense partner not
+  built from g need Hölder l1(g) × peak(partner), the readout's maximal update needs the peak. Seeding the RMS alone
+  fixes the mix grad row but leaves W_gate's training gradient +1/2 off and raises a scaled-class readout's SGD lr to
+  n^-1/2. Missing: a peak (ℓ∞ per dim) exponent beside the RMS one, read by contractions' aligned sums (min of
+  Cauchy-Schwarz and Hölder, with a Hölder claim) and by the loss input's maximal-update desideratum.
+- C1: SGD's batch-mean cross-sample crossover is not recorded.
+- A lookup whose ids and uses grow along different rays is refused (`Graph.along` per ray).
+- `TRAINING_GRADIENT_LR` is read per parameter, not per coupled slice (`parts._slice_gradients`).
+- The router's exposure is the experts' (experts^-1) though it reads every token: unchecked.
+- `experiments/fuzz/clocks.py`'s fixed family is off the iso-horizon family: its rows run at base lr, so the
+  2026-11-05 fixed-problem numbers are stale until a rerun.
 
 ## Validator and diagnostics
 

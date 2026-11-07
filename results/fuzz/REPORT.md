@@ -271,17 +271,14 @@ hardsigmoid SE gates, DeltaNet with β = 1 plus an output norm, shared-QK linear
 hardswish / relu6 lower bound is a small missing claim.
 
 Candidates found while shrinking A13 (triaged at d = 32, batch 4 x 16, ratios 1-8, 16-24 seeds):
-- **C1** (no sigmoid): art, no new mismatch; its rows equal A13's within CI (v is zero-mean either way). SGD `delta`
-  W_gate / mix (−0.58 / −0.65) are A13: −0.09 / −0.15 when derived under `gradient_scale="init"`. The conformance
-  `gradient_scale` re-reads only grad / param rows, hence "both scales". `delta W_out` is finite size: under Adam
-  −0.265 ± 0.007, the engine's own `sign_update_coherence` crossover (3.14x base) predicts −0.262; at base 128,
-  −0.110 (predicted −0.116). Under SGD it is −0.31, falling to −0.14 at base 128; the engine records no crossover
-  for it. The report's −1.36 / −0.86 came from the fuzz's base widths 2–16.
-- **C2** (loss on the mix): pre, **stated here**. Cross-entropy over the m ~ width classes has gradient p − onehot:
-  grad mix −0.526 ± 0.004 (engine 0), W_gate grad −0.01 (engine +1, init +½), SGD `delta` −0.99. `Graph.loss`
-  seeds Θ(1) per coordinate (solve.py `_backward_sweep`). Every rule upstream of a loss over a scaled dim now
-  states `UNIT_LOSS_GRADIENT` (tests/test_gradient_peak.py). Proposed fix: an ℓ1-bounded seed for a
-  cross-entropy class dim; the exponent language has no such seed.
+- **C1** (no sigmoid): rows equal A13's within CI. SGD `delta` W_gate / mix (−0.58 / −0.65) are A13 (−0.09 / −0.15
+  under `gradient_scale="init"`). `delta W_out` is finite size: under Adam −0.265 ± 0.007 vs the engine's
+  `sign_update_coherence` crossover (3.14x base) at −0.262 (base 128: −0.110 vs −0.116); under SGD −0.31, falling to
+  −0.14 at base 128, no crossover recorded. The report's −1.36 / −0.86 came from base widths 2–16.
+- **C2** (loss on the mix): stated. Cross-entropy over m ~ width classes has gradient p − onehot: grad mix −0.526 ±
+  0.004 (engine 0), W_gate grad −0.01 (engine +1), SGD `delta` −0.99. `Graph.loss` seeds Θ(1) per coordinate (solve.py
+  `_backward_sweep`); every rule upstream of a loss over a scaled dim states `UNIT_LOSS_GRADIENT`. Not reachable with
+  one exponent per tensor (`docs/research/theory_fuzzer.md`).
 
 ### Validation and diagnostics (no shipped coefficient changes)
 

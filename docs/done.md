@@ -1,9 +1,6 @@
 # Done
-- **Theory-fuzzer fixes (task 77, 2026-11-07).** A2 (a lookup row's gradient is its read share), A3 / p11 / M9 (sde
-  refuses off the iso-horizon family; executed memory checked against the declared clock), A4 / B1 (positivity rows by
-  slot, coverage over every builder configuration), A6 / A12 (derive on the loss-reaching, loss-sensitive graph;
-  unstepped parameters keep their init), A1 / A7 / A8 / A13 / C2 derived or stated; generality audit 2's O-2, Q-3,
-  Q-4 / P-1, L-2 and L-1 (forward) closed.
+- **Theory-fuzzer fixes (task 77, 2026-11-07).** Fuzzer A1-A13, B1, C1 / C2 and M9 fixed, derived or stated;
+  generality audit 2's O-2, Q-3, Q-4 / P-1, L-2 and L-1 (forward) closed. Open: `research/theory_fuzzer.md`.
 - **Calibrated transfer verdicts (task 84, 2026-11-06).** The range rules (more seeds passed more easily; gate 2.1's
   range / slope thresholds) are replaced by `experiments/verdicts.py`: paired non-inferiority / TOST at Δ = κ_lcb h²/8
   (κ's bound from sequential P seeds, per-seed second differences), power-ruled counts behind an `ACCEPT_SEEDS` stop,
