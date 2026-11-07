@@ -569,7 +569,8 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
         return {("update", "required"): None, ("delta", "moving"): None, ("delta", "late"): 5}.get(
             (quantity, name), 1 if name not in {"settled"} else None)
 
-    ahead = SimpleNamespace(first=first, stated=(TRANSIENT_PROPAGATION,))
+    ahead = SimpleNamespace(first=first, stated=(TRANSIENT_PROPAGATION,),
+                            rests_on_alignment=lambda quantity, name: False)
     dims = [SimpleNamespace(name="width")]
     required = SimpleNamespace(name="required")
     unrelated_op = SimpleNamespace(inputs=(), param=required)
