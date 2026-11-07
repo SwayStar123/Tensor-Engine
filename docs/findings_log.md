@@ -13,11 +13,11 @@ exclude (both calibrated for the full-range slope at 5 seeds; window slopes unca
 - **γ reproduces:** cosine 0.357 (1k–16k) and 0.327 (1k–32k) at d_model 32. d_model 64 gives 0.17, jackknife-t
   [−0.31, 0.65] (3 seeds): not distinguishable from d_model 32.
 - **Shape:** the d_model-32 cosine optimum is flat over 1k–4k (−5.76, −5.48, −5.70) and then falls (−6.78, −6.90, −6.99
-  at 8k, 16k, 32k). Every local slope interval holds both ½ and 0.36 (4k→16k 0.60 [0.20, 0.92]; 8k→32k 0.10 [−0.31,
+  at 8k, 16k, 32k). No local slope excludes ½ or 0.36 under the verdict rule (4k→16k 0.60 [0.20, 0.92]; 8k→32k 0.10 [−0.31,
   0.85]). A cap fitted with slope ½ breaks at T ≈ 2.9k (Cor. 4.1 needs 2.17k for 0.36 over 1k–16k), and predicts 0.35
   over 1k–32k. The bend test rejects neither model (p 0.26).
 - **Schedules (d_model 32, 1k–16k):** linear 0.414, constant 0.566. These match p23's 35/83 and 59/107 at q = 59/48.
-  A plateau-then-½ reading gives 0.375 and 0.5, which also fit. There is no paired contrast with an interval.
+  A plateau-then-½ reading with breaks fitted per schedule gives 0.375 and 0.5 (fitted, not predicted). There is no paired contrast with an interval.
 - **q (one seed each, weak):** a dynamics fit of L∞ + C t^-q to a constant-lr run (batch 64, lr 2^-10, t = 9–61,
   under one decade, no interval) gives q ≈ 0.33. Lanczos on the GGN in the Adam metric at step 800 gives
   0.09 [−0.20, 0.37] over 4 held-out batch pairs; it is mostly unconverged and the gradient is 78–96% noise. Both sit
