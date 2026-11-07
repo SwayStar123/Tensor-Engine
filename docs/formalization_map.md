@@ -55,17 +55,17 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 7%** (22852 of 319519 lines); **claim-count share: 20%** (198 of 1005 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (45770 of 319519 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 21%; 22% including TP. Generated Lean is not counted in those hand-written shares: 36457 lines, of which 19828 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 7%** (22867 of 319549 lines); **claim-count share: 20%** (198 of 1005 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (45785 of 319549 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 22%; 22% including TP. Generated Lean is not counted in those hand-written shares: 36463 lines, of which 19828 are verified by a certificate bridge.
 
 ### Volume by bridge
 
 | bridge | lines | share | what ties it to the engine |
 |---|---:|---:|---|
-| rule | 22847 | 7.2% | claims -> rule (single-source; the rule computes from the claim) |
+| rule | 22862 | 7.2% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 5 | 0.0% | claims -> executor (the training code reads the claim) |
-| rule model | 45770 | 14.3% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 45785 | 14.3% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 53 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
@@ -84,7 +84,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | LrTransfer | 31655 | 0% | extra | 0 / 10 | - | 174 (0) |
 | Blocks | 25710 | 0% | extra | 0 / 44 | - | 623 (0) |
 | - | 24956 | 57% | rule model | - | - | 607 (0) |
-| RuleCheck | 15859 | 89% | rule model | 0 / 8 | - | 76 (0) |
+| RuleCheck | 15874 | 89% | rule model | 0 / 8 | - | 76 (0) |
 | DepthRay | 11519 | 0% | extra | 0 / 22 | - | 359 (0) |
 | BlockDepthTwo | 8122 | 0% | cited | 0 / 8 | - | 106 (0) |
 | CLT | 7622 | 0% | extra | 0 / 31 | - | 383 (0) |
@@ -139,7 +139,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | AdamPositions | 884 | 32% | extra | 0 / 6 | - | 94 (0) |
 | Vardim | 870 | 0% | extra | 0 / 19 | - | 217 (0) |
 | Schedules | 860 | 65% | rule | 12 / 15 | calculus, sde | 212 (0) |
-| Routing | 802 | 100% | rule | 11 / 11 | primitives | 169 (0) |
+| Routing | 817 | 100% | rule | 11 / 11 | primitives | 175 (0) |
 | AdamRelu | 789 | 0% | research | 0 / 9 | - | 97 (0) |
 | ErfBridge | 783 | 0% | research | 0 / 6 | - | 50 (0) |
 | Pairing | 779 | 0% | research | 0 / 14 | - | 172 (0) |
@@ -245,11 +245,11 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - gradient independence — conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent; the linked identities hold for a fixed score gradient dS, so they give the rule's reading conditionally on dS, which this independence licenses; consequence proved: `Attention.contract_backward_keys` (rule), `Attention.contract_backward_queries` (rule). At `assumptions.CONTRACT_GRADIENT_INDEPENDENCE`
 - grown-map near identity — conditional modelling assumption — the grown map's full operator-norm deviation from the identity is not derived from the propagated direction; consequence proved: `RuleBundles.forced_response_near_identity` (rule). At `assumptions.GROWN_MAP_NEAR_IDENTITY`, `solve.GROWN_MAP_NEAR_IDENTITY`
 - mask-independent gradient — conditional modelling assumption — the output gradient depends on the current mask through downstream computation; consequence proved: `Dropout.dropout_forward` (rule). At `primitives.dropout.MASK_INDEPENDENT_GRADIENT`, `primitives.dropout.Dropout.assumes`
-- no threshold straddle — conditional numerical regime — `claims.ACT_SOFTPLUS_LIPSCHITZ` proves the floor-free bound under it and the unconditional bound with a log(1 + e^-20)^2 floor; an entry crossing torch's softplus threshold within a step breaks it; consequence proved: `Routing.act_softplus_lipschitz` (rule). At `activations.SOFTPLUS_NO_STRADDLE`
 - orthogonal saturated Newton-Schulz branch — conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover; consequence proved: `Updates.newton_schulz_spectral` (rule), `Updates.newton_schulz_band` (executor), `MuonBatch.muon_rank_cap` (rule). At `newton_schulz.orthogonal_saturated_branch`
 - orthogonal_flat_spectrum — conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum; consequence proved: `UpdateActions.muon_operator_norm` (rule), `MuonBatch.muon_rank_cap` (rule), `Updates.newton_schulz_spectral` (rule), `Updates.newton_schulz_band` (executor). At `calculus.FLAT_SPECTRUM`
 - own-frame gap — conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights; consequence proved: `Capture.capture_frame` (rule). At `capture.OWN_FRAME_GAP`
 - position-reduction initialization independence and trained-change coherence — conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count; consequence proved: `Sums.equicorrelated_sum` (rule). At `primitives.position_reduce.INDEPENDENT_POSITIONS`, `primitives.position_reduce.PositionReduce.assumes`
+- rare threshold straddles — conditional numerical regime — `claims.ACT_SOFTPLUS_LIPSCHITZ` bounds ms(Delta) by 2 c^2 ms(d) plus 2 tau^2 times the straddling fraction, and the Lean delta link reads it with that fraction O(E ms(d)) in expectation; for an unbounded (Gaussian) input entries straddle with positive probability at every N, so it fails for delta < 0, dropping a ~tau^2 p_X(20) E|d| floor; consequence proved: `Routing.act_softplus_lipschitz` (rule). At `assumptions.SOFTPLUS_RARE_STRADDLE`
 - router's own descent — conditional modelling assumption — the weights' change takes its exponents from the router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence for i.i.d. Gaussian values only; consequence proved: `Routing.route_weights_split` (rule). At `assumptions.ROUTER_OWN_DESCENT`, `primitives.route.ROUTER_OWN_DESCENT`
 - spread pooling — conditional modelling assumption — pooled inputs may remain correlated instead of averaging down; consequence proved: `Compression.convex_mean_plus_noise` (rule). At `primitives.pool.SPREAD_POOLING`, `primitives.pool.Pool.assumes`
 - spread routing weights — conditional modelling assumption — routers may concentrate mass on a bounded number of experts; consequence proved: `Routing.route_normalizer` (rule). At `primitives.route.SPREAD_ROUTING`, `primitives.route.Route.assumes`
