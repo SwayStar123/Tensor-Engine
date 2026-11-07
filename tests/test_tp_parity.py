@@ -275,13 +275,13 @@ def test_epochs_hold_the_false_alarm_rate_for_any_number_of_tests():
     (5.9 to 6.6 around 1e6 tests), and a tensor's floor is that of its weakest family (fewest terms)."""
     resolution = Resolution()
     total, second = torch.zeros(1000, dtype=torch.float64), torch.ones(1000, dtype=torch.float64)
-    resolution.resolved("tensor", "a", total, second, 400)
+    resolution.resolved("tensor", "a", total, second, 400, Fraction(0))
     first = resolution.z_max
     for _ in range(99):
-        resolution.resolved("tensor", "b", total, second, 100)
+        resolution.resolved("tensor", "b", total, second, 100, Fraction(0))
     assert resolution.families == 100 and resolution.z_max > first and resolution.z_min == first
     assert resolution.epoch >= 1 and resolution.floors["tensor", "a", 0] < resolution.floors["tensor", "b", 0]
-    assert resolution.unresolved == resolution.tested == 100 * 1000
+    assert resolution.unresolved == resolution.tested == 100 * 1000 and resolution.told == {}     # no mean detected
     big = Resolution()
     big.level(10 ** 6)
     assert 5.9 < threshold(big.budget, big.alpha / 2 ** (big.epoch + 1)) < 6.7

@@ -112,12 +112,12 @@ class Resolution:
         self.used += entries
         return threshold(self.budget, self.alpha / 2 ** (self.epoch + 1))
 
-    def resolved(self, kind: str, name: str, total, second, terms: int, order: Fraction | float = math.inf):
+    def resolved(self, kind: str, name: str, total, second, terms: int, order: Fraction | float):
         """The mask of entries of ``total`` (sums of ``terms`` terms, ``second`` the sums of their squares) told from
         zero, as one family of the run (``kind`` "tensor": a tape node, ``name@layer`` or a parameter's ``name__layer``;
         "param": an update's ``name__layer``); ``order``: the power of r their law of large numbers carries (infinite
-        where the caller has none: a told entry then counts at every order). The advertised false-alarm bound requires independent
-        symmetric null terms; this method does not verify those assumptions for the caller's integrand."""
+        where the caller has none: a told entry then counts at every order). The advertised false-alarm bound requires
+        independent symmetric null terms; this method does not verify those assumptions for the caller's integrand."""
         z = self.level(total.numel())
         mask = total.abs() >= z * second.clamp_min(0).sqrt()
         self.families += 1
