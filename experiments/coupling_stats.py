@@ -143,6 +143,8 @@ def decay_power(fit, sigma, n, level, reps=POWER_REPS, seed=0):
     mean = np.asarray(fit["curve"], dtype=float) * r ** (-coord.DECAY * fit["power"])
     u, s, _ = np.linalg.svd(np.asarray(sigma, dtype=float))
     noise = np.random.default_rng(seed).standard_normal((n, reps, len(r))) @ (u * np.sqrt(s)).T
+    if (noise <= -1).any():
+        raise ValueError("a draw of RMS^power is not positive: multiplicative Gaussian noise does not fit this sigma")
     return sum(not hotelling((mean * (1 + noise[:, k])) ** (1 / fit["power"]), fit, level)["passed"]
                for k in range(reps)) / reps
 
