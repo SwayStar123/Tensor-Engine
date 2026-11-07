@@ -1,0 +1,1955 @@
+# The unrestricted theorem is false; a sharp conditional theory is possible
+
+**PROVED.** The recurrence and the marginal condition \(1-\alpha_t\to0\) do **not** determine a unique set of width and sequence-length exponents, either at initialization or after training.
+
+Three obstructions are decisive:
+
+1. **Memory depends on temporal dependence and on what the query observes.** For iid isotropic keys, delta erasure has squared-energy memory
+   \[
+   \boxed{\frac{n}{\theta(2-\theta)}},\qquad \theta=\beta\|k\|^2.
+   \]
+   But with unit keys, \(\beta=1\), and \(q_t=k_t\), the read is exactly
+   \[
+   \boxed{o_t=v_t}.
+   \]
+   The state can have memory of order \(n\), while this read has no historical dependence.
+
+2. **Shared projections introduce a second length scale even without erasure.** For iid spherical inputs and independent Gaussian query, key, and value projections, the exact no-decay variance involves
+   \[
+   \boxed{T+\frac{T(T-1)}d},
+   \]
+   rather than \(T\). Thus the fixed-\(T\) approximation changes at \(T\asymp d\).
+
+3. **Forward moments do not determine maximal-update learning rates.** Those rates depend on the parameter coordinates, loss reduction, temporal Gram matrix of the derivatives, and—under Adam—the gradient history and \(\varepsilon\).
+
+There is also a correction to the gain-\(1\) premise:
+
+- A **stationary** softplus or sigmoid decay gate has bounded relative sensitivity to a bounded logit change, uniformly in \(T\).
+- A **nonstationary** gate schedule can have sensitivity \(\Theta(\log T)\), and a constant logit change can change the power of \(T\) in its memory.
+- A gate whose decay is already negligible can have a vanishing effect, so a \(T\)-free step does not universally give a \(\Theta(1)\) update.
+
+Below are exact identities valid without independence, sharp initialization theorems under explicit probabilistic hypotheses, conditional maximal-update theorems, and genuine joint limits, including a finite-step trained result.
+
+**Status convention.** Every mathematical result below is **proved under its displayed hypotheses**. The final proposed research result is explicitly labeled **heuristic**. No numerical evidence is used.
+
+---
+
+## 1. Definitions and scope
+
+Set \(S_0=0\). A nonzero initial state adds its propagated contribution.
+
+I use **ensemble RMS**:
+\[
+\operatorname{RMS}(S_t)^2
+:=\frac{\mathbb E\|S_t\|_F^2}{nm},
+\qquad
+\operatorname{RMS}(o_t)^2
+:=\frac{\mathbb E\|o_t\|^2}{m}.
+\]
+These definitions distinguish second-moment scaling from concentration of a realized norm.
+
+Write
+\[
+y_t=g_{d,T}o_t
+\]
+when an output multiplier is present. It can equivalently be absorbed into the query.
+
+All sequence-length asymptotics below concern the terminal read \(t=T\), unless stated otherwise. The finite-\(t\) formulas remain valid; a normalization appropriate at \(t=T\) need not make early reads order one.
+
+I use your supplied unrolling, contraction identity, state bound, conditional random-sign readout identity, and fixed-\(T\) Tensor Programs training results without re-proving them. One precision is necessary: when the values are random, the random-sign identity requires the relevant orthogonality **conditional on those values**, or an equivalent joint cross-moment condition. Marginally uncorrelated scores alone are insufficient.
+
+The results concern the raw recurrence you specified. Additional operations in a complete block must be included separately: for example, the Mamba-2 implementation contains time-step parameterization and output normalization, while RetNet also normalizes retention outputs. The recurrence cores are documented in the original architecture sources. [arxiv.org](https://arxiv.org/html/2412.06464v1?utm_source=chatgpt.com)
+
+---
+
+# 2. The universally valid object is a covariance kernel
+
+## Lemma 1 — Exact read covariance identity  
+**PROVED**
+
+Define the contribution vector
+\[
+c_{t,s}
+:=
+\beta_s\bigl(q_t^\top\Phi(t,s)k_s\bigr)v_s\in\mathbb R^m.
+\]
+Assume these vectors have finite second moments. Then
+\[
+\boxed{
+\operatorname{RMS}(y_t)^2
+=
+g_{d,T}^2
+\sum_{s,r\le t}K_t(s,r),
+}
+\]
+where
+\[
+K_t(s,r)
+:=
+\frac1m\mathbb E\langle c_{t,s},c_{t,r}\rangle.
+\]
+
+The matrix \(K_t\) is positive semidefinite.
+
+**Proof.** The supplied unrolling gives \(y_t=g_{d,T}\sum_s c_{t,s}\). Expand its squared norm and take expectations. For any real coefficients \(a_s\),
+\[
+\sum_{s,r}a_sa_rK_t(s,r)
+=
+\frac1m\mathbb E\left\|\sum_s a_sc_{t,s}\right\|^2\ge0.
+\]
+∎
+
+This identity applies to data-dependent gates and trained parameters. It is also the precise place where a claimed CLT or coherent-sum rule must be justified.
+
+For example, if \(a_s\) are independent Rademacher variables and \(v_s=a_s\), then the scores \(a_s\) are pairwise uncorrelated but
+\[
+\sum_s a_sv_s=T.
+\]
+The score–value products are fully correlated.
+
+## Lemma 2 — Covariance-operator memory  
+**PROVED**
+
+Consider one state column
+\[
+s_t=A_ts_{t-1}+w_t.
+\]
+Assume:
+
+- \((A_t,w_t)\) are iid across \(t\), independent of the preceding state;
+- \(\mathbb E[w_t\mid A_t]=0\);
+- the required second moments are finite.
+
+Define
+\[
+\mathcal L(C):=\mathbb E[A_tCA_t^\top],
+\qquad
+Q:=\mathbb E[w_tw_t^\top].
+\]
+Then, with \(C_t=\mathbb E[s_ts_t^\top]\),
+\[
+\boxed{
+C_t=\sum_{j=0}^{t-1}\mathcal L^j(Q).
+}
+\]
+If an independent query has second-moment matrix \(R=\mathbb E[qq^\top]\), then
+\[
+\boxed{
+\mathbb E(q^\top s_t)^2
+=
+\operatorname{tr}\!\left(R\sum_{j=0}^{t-1}\mathcal L^j(Q)\right).
+}
+\]
+
+**Proof.** Expand \(s_ts_t^\top\). Conditional centering eliminates the two cross terms, and independence gives
+\[
+C_t=\mathcal L(C_{t-1})+Q.
+\]
+Induction and conditioning on \(s_t\) prove the two formulas. ∎
+
+This is an exact memory calculus for stationary random linear transitions, including channelwise decay. A single scalar memory is available only when this operator reduces appropriately. Modes that are neither written by \(Q\) nor observed by \(R\) do not determine the read’s memory.
+
+---
+
+# 3. Exact isotropic-erasure theory
+
+Here is a complete benchmark in which memory is derived rather than assumed.
+
+## Hypotheses I
+
+Let \(n\ge2\), and suppose
+
+\[
+k_t=r u_t,\qquad
+u_t\stackrel{\mathrm{iid}}{\sim}\operatorname{Unif}(\mathbb S^{n-1}),
+\]
+\[
+\theta=\beta r^2,\qquad
+0<\theta<2,
+\]
+with constant \(\beta,r\). Let the scalar decay be \(\alpha\in[0,1]\), and define
+\[
+B_t=I-e\theta u_tu_t^\top,\qquad A_t=\alpha B_t.
+\]
+
+Assume \(v_t\) are independent across time and independent of all keys, with
+\[
+\mathbb E v_t=0,\qquad
+\mathbb E[v_tv_t^\top]=\nu^2I_m.
+\]
+
+For the independent-query conclusions, assume
+\[
+q_t\ \perp\ S_t,
+\qquad
+\mathbb E[q_tq_t^\top]=\frac{R^2}{n}I_n.
+\]
+
+Define
+\[
+h=e\theta(2-e\theta),\qquad
+\rho=\alpha^2\left(1-\frac hn\right),
+\]
+and
+\[
+M_t(\rho):=\sum_{j=0}^{t-1}\rho^j.
+\]
+
+For \(e=0\), \(h=0\); the restriction on \(\theta\) is unnecessary in that case.
+
+## Lemma 3 — Spherical moments  
+**PROVED**
+
+For a uniform unit vector \(U\) and deterministic \(z\),
+\[
+\mathbb E(U^\top z)^2=\frac{\|z\|^2}{n},
+\qquad
+\mathbb E(U^\top z)^4=\frac{3\|z\|^4}{n(n+2)}.
+\]
+
+**Proof.** Rotate \(z\) onto the first coordinate. Symmetry and \(\sum_iU_i^2=1\) give the second moment. Put
+\[
+a=\mathbb EU_1^4,\qquad b=\mathbb EU_1^2U_2^2.
+\]
+A \(45^\circ\) rotation gives \(a=(2a+6b)/4\), hence \(a=3b\). Squaring \(\sum_iU_i^2=1\) gives
+\[
+na+n(n-1)b=1.
+\]
+Solve for \(a,b\). ∎
+
+## Theorem 4 — Exact propagation, state RMS, read RMS, and temporal covariance  
+**PROVED**
+
+Under Hypotheses I, for \(P_\ell=B_\ell\cdots B_1\),
+\[
+\boxed{
+\mathbb E\|P_\ell z\|^2
+=
+\left(1-\frac hn\right)^\ell\|z\|^2.
+}
+\]
+For an independent spherical key \(k\) of radius \(r\),
+\[
+\boxed{
+\mathbb E\|P_\ell k\|^2
+=
+r^2\left(1-\frac hn\right)^\ell.
+}
+\]
+
+Moreover,
+\[
+\boxed{
+\operatorname{RMS}(S_t)^2
+=
+\frac{\beta^2r^2\nu^2}{n}M_t(\rho),
+}
+\]
+and for an independent isotropic query,
+\[
+\boxed{
+\operatorname{RMS}(o_t)^2
+=
+\frac{\beta^2r^2R^2\nu^2}{n}M_t(\rho).
+}
+\]
+
+For a value coordinate \(j\) and \(t\ge s\),
+\[
+\boxed{
+\mathbb E[S_t[:,j]S_s[:,j]^\top]
+=
+\left[\alpha\left(1-\frac{e\theta}{n}\right)\right]^{t-s}
+\frac{\beta^2r^2\nu^2}{n}M_s(\rho)I_n.
+}
+\]
+
+**Proof.** Apply the supplied contraction identity and Lemma 3:
+\[
+\mathbb E[\|B_tz\|^2\mid z]
+=
+\left(1-\frac hn\right)\|z\|^2.
+\]
+Iterate conditional expectation.
+
+For the state, condition on the past and current key. The cross term with the new write vanishes because the value is independent and centered. Thus
+\[
+\mathbb E\|S_t\|_F^2
+=
+\rho\,\mathbb E\|S_{t-1}\|_F^2
++
+m\beta^2r^2\nu^2.
+\]
+Solve this scalar recursion.
+
+Rotational invariance makes each state-column second-moment matrix a scalar multiple of \(I_n\); its trace identifies that scalar. Conditioning on the state then proves the query formula.
+
+Finally,
+\[
+\mathbb E B_t=\left(1-\frac{e\theta}{n}\right)I_n.
+\]
+Iterating the conditional mean recursion proves the cross-time covariance. ∎
+
+### Consequence: several memory notions differ
+
+**PROVED.** Without scalar decay, delta erasure has
+
+\[
+\boxed{
+\text{squared-energy memory}
+=
+\frac{n}{\theta(2-\theta)},
+}
+\]
+whereas its mean-propagation scale is \(n/\theta\).
+
+These differ substantially as \(\theta\to2\). The condition \(\theta\in(0,2)\) alone does not imply memory \(\Theta(n)\) uniformly: one needs \(\theta\) bounded away from both endpoints.
+
+For small \(\theta=\beta r^2\),
+\[
+\frac{n}{\theta(2-\theta)}
+\sim\frac{n}{2\beta r^2}.
+\]
+Thus “memory \(n/\beta\)” is appropriate only after fixing the key norm convention.
+
+Fresh independent centered queries at distinct positions give uncorrelated reads. A common query inherits the state’s temporal correlation above. Neither statement asserts independence of the reads.
+
+---
+
+## Lemma 5 — Explicit effective-memory bounds  
+**PROVED**
+
+For \(\delta=1-\rho\in(0,1]\),
+\[
+\boxed{
+(1-e^{-1})\min(t,\delta^{-1})
+\le M_t(\rho)
+\le \min(t,\delta^{-1}).
+}
+\]
+When \(\rho=1\), \(M_t=t\).
+
+Here
+\[
+\boxed{
+\delta
+=
+1-\alpha^2+\alpha^2\frac hn.
+}
+\]
+
+**Proof.** The upper bounds follow from summands bounded by one and from the infinite geometric sum. For the lower bound,
+\[
+M_t=\frac{1-(1-\delta)^t}{\delta}
+\ge\frac{1-e^{-\delta t}}{\delta}.
+\]
+For \(x\le1\), concavity gives \(1-e^{-x}\ge(1-e^{-1})x\); for \(x\ge1\), use \(1-e^{-x}\ge1-e^{-1}\). ∎
+
+Put \(\lambda=-\log\alpha\). In the marginal regime,
+\[
+\delta\sim 2\lambda+\frac hn
+\]
+when both terms tend to zero. Hence
+\[
+\boxed{
+M_T\asymp
+\min\left(T,\frac1{2\lambda+h/n}\right).
+}
+\]
+
+### Exact leading regimes under Hypotheses I
+
+**PROVED.** The following table follows from the finite geometric sum.
+
+| Regime | Derived energy memory \(M_T\) |
+|---|---:|
+| Fixed \(\alpha<1\), \(n,T\to\infty\) | \(\displaystyle M_T\to(1-\alpha^2)^{-1}\) |
+| \(e=0,\ \lambda=cT^{-\kappa},\ 0<\kappa<1\) | \(\displaystyle M_T\sim T^\kappa/(2c)\) |
+| \(e=0,\ \lambda=c/T\) | \(\displaystyle M_T\sim T(1-e^{-2c})/(2c)\) |
+| \(e=0,\ \alpha=1\) | \(M_T=T\) exactly |
+| \(e=1,\ \alpha=1,\ T/n\to\tau\in(0,\infty)\) | \(\displaystyle M_T/n\to(1-e^{-h\tau})/h\) |
+| \(e=1,\ \alpha=1,\ T/n\to0\) | \(M_T\sim T\) |
+| \(e=1,\ \alpha=1,\ T/n\to\infty\) | \(M_T\sim n/h\) |
+
+For combined decay and erasure:
+
+- If \(0<\kappa<1\), \(\lambda=cT^{-\kappa}\), and \(n/T^\kappa\to\zeta\in(0,\infty)\), then
+  \[
+  \frac{M_T}{T^\kappa}\longrightarrow\frac1{2c+h/\zeta}.
+  \]
+- If \(\lambda=c/T\) and \(T/n\to\tau<\infty\), then
+  \[
+  \frac{M_T}{T}\longrightarrow
+  \frac{1-e^{-(2c+h\tau)}}{2c+h\tau}.
+  \]
+
+**Proof.** Substitute \(\rho=e^{-2\lambda}(1-h/n)\) into
+\[
+M_T=\frac{1-\rho^T}{1-\rho}.
+\]
+Use \((1-e^{-x})/x\to1\), and distinguish whether \(T(1-\rho)\) tends to zero, a finite positive constant, or infinity. ∎
+
+With \(n\asymp d\), fixed \(\theta\in(0,2)\), and \(T=d^p\), the combined marginal memory has width exponent
+\[
+\boxed{\min(p\kappa,1)}
+\]
+for \(0<\kappa\le1\). This is a piecewise scaling law, not one separable monomial valid across the crossover.
+
+---
+
+## Theorem 6 — Operator-norm memory  
+**PROVED**
+
+Assume \(e=1,\alpha=1\). Then, pathwise,
+\[
+\boxed{\|P_\ell\|_{\mathrm{op}}=1\qquad(\ell<n).}
+\]
+
+Nevertheless,
+\[
+\boxed{
+\Pr\!\left(
+\|P_\ell\|_{\mathrm{op}}>
+2e^{-h\ell/(96n)}
+\right)
+\le \min(1,5^ne^{-\ell/96}).
+}
+\]
+
+Thus \(\|P_\ell\|_{\mathrm{op}}\le\varepsilon\) with probability at least \(1-\eta\) whenever
+\[
+\ell\ge
+\max\left\{
+\frac{96n}{h}\log\frac2\varepsilon,\;
+96\left(n\log5+\log\frac1\eta\right)
+\right\}.
+\]
+
+**Proof.** If \(\ell<n\), a nonzero vector orthogonal to all \(\ell\) keys is fixed by every factor. Each factor is a contraction, proving the equality.
+
+For the upper bound, fix a unit vector \(z\). At each step let \(X_j\) be the squared projection of the current normalized vector onto the new key direction. Rotational invariance and fresh keys make the \(X_j\) iid with the law of \(U_1^2\), and
+\[
+\|P_\ell z\|^2=\prod_{j=1}^{\ell}(1-hX_j).
+\]
+Lemma 3 and Cauchy–Schwarz give
+\[
+\Pr\left(X_j\ge\frac1{2n}\right)
+\ge
+\frac{(\mathbb EX_j-1/(2n))^2}{\mathbb EX_j^2}
+\ge\frac1{12}.
+\]
+Exponential Markov applied to the count of these events gives
+\[
+\Pr\left(\#\{j:X_j\ge1/(2n)\}<\ell/24\right)
+\le e^{-\ell/96}.
+\]
+For example, use the exponential parameter \(\log2\).
+
+Outside this event,
+\[
+\|P_\ell z\|^2\le e^{-h\ell/(48n)}.
+\]
+A \(1/2\)-net of the sphere has at most \(5^n\) points, by the disjoint-ball volume argument, and
+\[
+\|P_\ell\|_{\mathrm{op}}
+\le2\max_{z\text{ in the net}}\|P_\ell z\|.
+\]
+A union bound completes the proof. ∎
+
+The order \(n/h\) is also necessary for fixed-factor, fixed-confidence contraction. Indeed, for any unit \(z\) and \(0<\varepsilon<1\),
+\[
+\boxed{
+\Pr(\|P_\ell\|_{\mathrm{op}}>\varepsilon)
+\ge
+\frac{\bigl((1-h/n)^\ell-\varepsilon^2\bigr)_+}{1-\varepsilon^2}.
+}
+\]
+This follows from \(0\le\|P_\ell z\|^2\le1\) and its exact expectation.
+
+---
+
+# 4. Dependence can change or eliminate the derived memory
+
+## Theorem 7 — Current-key queries  
+**PROVED**
+
+Under Hypotheses I with \(e=1\), replace the independent query by \(q_t=k_t\). Then
+\[
+\boxed{
+o_t=\theta v_t+\alpha(1-\theta)S_{t-1}^\top k_t,
+}
+\]
+and
+\[
+\boxed{
+\mathbb E\,o_t[j]^2
+=
+\theta^2\nu^2
+\left[
+1+\frac{\alpha^2(1-\theta)^2}{n}M_{t-1}(\rho)
+\right].
+}
+\]
+
+**Proof.** Since \(B_tk_t=(1-\theta)k_t\), multiply the state update by \(k_t\). The two resulting terms are uncorrelated, and the current key is independent of the previous state. Apply Theorem 4. ∎
+
+At \(\theta=1\), the identity \(o_t=v_t\) holds for every realization. In particular, if the key and query maps are tied, their parameter block is invisible to this read. No learning rate can make that block produce a \(\Theta(1)\) read update.
+
+---
+
+## Theorem 8 — Conditional coverage replaces iid keys  
+**PROVED**
+
+Let \(u_t\) be adapted unit vectors and let \(\mathcal F_{t-1}\) contain the past. Suppose
+\[
+\theta_t(2-\theta_t)\ge h_*>0,
+\]
+and
+\[
+\mathbb E[u_tu_t^\top\mid\mathcal F_{t-1}]
+\succeq \frac{\gamma}{n}I_n,
+\qquad \gamma>0.
+\]
+For every \(\mathcal F_{t-1}\)-measurable vector \(Y\),
+\[
+\boxed{
+\mathbb E\!\left[
+\|(I-\theta_tu_tu_t^\top)Y\|^2
+\mid\mathcal F_{t-1}
+\right]
+\le
+\left(1-\frac{\gamma h_*}{n}\right)\|Y\|^2.
+}
+\]
+
+**Proof.** Apply the supplied contraction identity, bound the coefficient below by \(h_*\), and use the conditional covariance lower bound. ∎
+
+Iterating gives a mean-square memory upper bound \(n/(\gamma h_*)\). This remains valid after training **if the trained process satisfies the conditional coverage hypothesis**.
+
+Unconditional isotropy is insufficient. For example, let every key direction equal the same random uniform vector \(U\). Each key is marginally isotropic, but
+\[
+P_\ell=I-UU^\top+(1-\theta)^\ell UU^\top,
+\]
+so
+\[
+\mathbb E\|P_\ell z\|^2
+=
+\left(1-\frac1n+\frac{(1-\theta)^{2\ell}}n\right)\|z\|^2.
+\]
+Most directions are never forgotten.
+
+### Channelwise decay
+
+**PROVED.** For deterministic \(D=\operatorname{diag}(\alpha)\) and uniform spherical keys,
+\[
+\mathcal L(C)=\mathbb E[B_tDCD B_t]
+\]
+from Lemma 2 is explicitly
+\[
+\boxed{
+\mathcal L(C)
+=
+\left(1-\frac{2\theta}{n}+\frac{2\theta^2}{n(n+2)}\right)DCD
++
+\frac{\theta^2}{n(n+2)}\operatorname{tr}(DCD)I.
+}
+\]
+To prove it, expand \(B_tXB_t\) for \(X=DCD\) and use
+\[
+\mathbb E[UU^\top XUU^\top]
+=
+\frac{2X+\operatorname{tr}(X)I}{n(n+2)},
+\]
+which follows from Lemma 3 by polarization.
+
+This gives a finite-dimensional exact covariance recursion. Replacing all channels by one scalar decay can lose relevant modes.
+
+---
+
+## Theorem 9 — Shared Gaussian projections produce a \(T^2/d\) term  
+**PROVED**
+
+Let deterministic inputs satisfy \(\|x_s\|^2=d\), and put
+\[
+C_{sr}=\frac{x_s^\top x_r}{d}.
+\]
+Let \(W_q,W_k,W_v\) be independent Gaussian matrices with entry variances
+\[
+\sigma_q^2/d,\qquad \sigma_k^2/d,\qquad \sigma_v^2/d.
+\]
+Set
+\[
+q=W_qx_T,\quad k_s=W_kx_s,\quad v_s=W_vx_s.
+\]
+For deterministic nonnegative weights \(w_s\), no erasure, and constant \(\beta\), define
+\[
+S=\beta\sum_s w_sk_sv_s^\top.
+\]
+Then
+\[
+\boxed{
+\mathbb E S_{ij}^2
+=
+\beta^2\sigma_k^2\sigma_v^2
+w^\top(C\circ C)w,
+}
+\]
+and
+\[
+\boxed{
+\mathbb E o_j^2
+=
+n\sigma_q^2\beta^2\sigma_k^2\sigma_v^2
+w^\top(C\circ C)w.
+}
+\]
+
+**Proof.** Conditional on the inputs,
+\[
+\mathbb E[k_{s,i}k_{r,i}]=\sigma_k^2C_{sr},
+\qquad
+\mathbb E[v_{s,j}v_{r,j}]=\sigma_v^2C_{sr}.
+\]
+The key and value projections are independent, so expanding the state square gives the first identity. The independent query has covariance \(\sigma_q^2I_n\), proving the second. ∎
+
+Let
+\[
+H_1=\sum_s w_s,\qquad H_2=\sum_s w_s^2.
+\]
+For nonnegative weights,
+\[
+\boxed{
+\max\left(H_2,\frac{H_1^2}{d}\right)
+\le w^\top(C\circ C)w
+\le H_1^2.
+}
+\]
+
+**Proof.** The diagonal terms give \(H_2\), and \(|C_{sr}|\le1\) gives the upper bound. Put
+\[
+B=\sum_s w_s\frac{x_sx_s^\top}{d}.
+\]
+Then \(\operatorname{tr}B=H_1\) and \(\operatorname{tr}B^2=w^\top(C\circ C)w\). Cauchy–Schwarz on its \(d\) eigenvalues gives \(\operatorname{tr}B^2\ge H_1^2/d\). ∎
+
+If the inputs are iid uniform on the radius-\(\sqrt d\) sphere, then
+\[
+\boxed{
+\mathbb E\,w^\top(C\circ C)w
+=
+\left(1-\frac1d\right)H_2+\frac{H_1^2}{d}.
+}
+\]
+Indeed, \(\mathbb EC_{sr}^2=1/d\) for \(s\ne r\).
+
+For no decay,
+\[
+\boxed{M_{\mathrm{shared}}=T+\frac{T(T-1)}d.}
+\]
+For stationary decays, the crossover occurs when
+\[
+H_1^2/H_2\asymp d.
+\]
+In a long, weakly decaying sequence, \(H_1^2/H_2\) is of order the memory length.
+
+This is already an exact counterexample to deriving sequence scaling from independent-write formulas without checking the shared input Gram matrix.
+
+---
+
+## Data-dependent gates: identical marginals need not give identical memory
+
+**PROVED counterexample.** Consider the scalar recurrence
+\[
+s_t=\alpha_ts_{t-1}+\xi_t
+\]
+with independent centered unit-variance writes, independent of the gates. Fix \(0<\kappa<1\), and let each hazard \(\lambda_t=-\log\alpha_t\) have the marginal distribution
+\[
+\lambda_t=
+\begin{cases}
+T^{-2},&\text{probability }1/2,\\
+2T^{-\kappa},&\text{probability }1/2.
+\end{cases}
+\]
+
+- If the hazards are independent across time,
+  \[
+  \mathbb E s_T^2\sim \frac12T^\kappa.
+  \]
+- If a single coin chooses the hazard for the entire sequence,
+  \[
+  \mathbb E s_T^2\sim \frac12T.
+  \]
+
+**Proof.** In the independent case the variance recursion has multiplier
+\[
+\mathbb E\alpha_t^2
+=\tfrac12e^{-2/T^2}+\tfrac12e^{-4T^{-\kappa}}
+=1-2T^{-\kappa}+o(T^{-\kappa}).
+\]
+Apply the geometric sum. In the shared-coin case, average the two deterministic geometric sums; the first is asymptotic to \(T\), the second to \(T^\kappa/4\). ∎
+
+All gates approach one uniformly in both models. Their one-time distributions agree. Their energy-memory exponents differ.
+
+---
+
+# 5. What initialization exponents can actually be derived
+
+## Theorem 10 — Forward scaling constraints  
+**PROVED under Hypotheses I**
+
+Write the per-coordinate key and query scales as
+\[
+\sigma_k=r/\sqrt n,\qquad \sigma_q=R/\sqrt n.
+\]
+Then
+\[
+\boxed{
+\operatorname{RMS}(y_T)
+=
+g_{d,T}\beta\sigma_q\sigma_k\nu\sqrt{nM_T}.
+}
+\]
+
+Consequently, order-one initialization is equivalent to
+\[
+\boxed{
+g_{d,T}\beta\sigma_q\sigma_k\nu\sqrt{nM_T}
+=\Theta(1).
+}
+\]
+
+Suppose, within a specified asymptotic region,
+\[
+M_T\asymp d^{a_M}T^{b_M},
+\]
+and assign exponents \((a_z,b_z)\) to each factor \(z\). Since \(n\asymp d\), the exact exponent constraints are
+\[
+\boxed{
+a_g+a_\beta+a_q+a_k+a_v+\frac{1+a_M}{2}=0,
+}
+\]
+\[
+\boxed{
+b_g+b_\beta+b_q+b_k+b_v+\frac{b_M}{2}=0.
+}
+\]
+
+Nondegenerate delta erasure additionally requires
+\[
+\beta n\sigma_k^2=\Theta(1),
+\]
+with the constant inside \((0,2)\), hence
+\[
+\boxed{
+a_\beta+1+2a_k=0,\qquad b_\beta+2b_k=0.
+}
+\]
+
+**Proof.** Substitute \(r=\sqrt n\,\sigma_k\) and \(R=\sqrt n\,\sigma_q\) into Theorem 4 and collect exponents. ∎
+
+### One concrete normalization
+
+**PROVED.** Choose unit-norm keys and base queries, value-coordinate RMS \(\nu=1\), and constant write strength \(\beta\). Then a valid output multiplier is
+\[
+\boxed{g_{d,T}=\frac1\beta\sqrt{\frac n{M_T}}.}
+\]
+
+Equivalently, absorb this multiplier into the query, giving actual query-coordinate scale \(M_T^{-1/2}/\beta\).
+
+| IID benchmark regime | \(M_T\) | Multiplier, up to fixed constants |
+|---|---:|---:|
+| Fixed decay | \(1\) | \(d^{1/2}\) |
+| No erasure, \(1-\alpha\asymp T^{-\kappa}\), \(0<\kappa\le1\) | \(T^\kappa\) | \(d^{1/2}T^{-\kappa/2}\) |
+| No decay, no erasure | \(T\) | \(d^{1/2}T^{-1/2}\) |
+| No decay, erasure, \(T\ll d\) | \(T\) | \(d^{1/2}T^{-1/2}\) |
+| No decay, erasure, \(T\gg d\) | \(d\) | \(1\) |
+| Marginal decay plus erasure | \(\min(T,T^\kappa,d)\) | \(\sqrt{d/\min(T,T^\kappa,d)}\) |
+
+For unnormalized independent query/key coordinates of order one, with \(e=0\) and \(\beta=1\), the corresponding multiplier is \((nM_T)^{-1/2}\).
+
+These are **conditional initialization rules**. In the shared-projection model, \(M_T\) must instead include the covariance correction from Theorem 9.
+
+### Gate initialization is logarithmic
+
+For
+\[
+\alpha=\exp[-a\,\operatorname{softplus}(z)],
+\qquad a>0,
+\]
+the exact initialization giving hazard \(\lambda=cT^{-\kappa}\) is
+\[
+\boxed{
+z_T=\log\!\left(e^{cT^{-\kappa}/a}-1\right)
+=-\kappa\log T+\log(c/a)+O(T^{-\kappa}).
+}
+\]
+
+Thus an engine restricted to multiplicative power exponents cannot represent the decay-logit initialization completely: it also needs additive logarithmic shifts.
+
+### Gaussian-key stability requires a length-dependent probability check
+
+**PROVED.** If \(k_t\sim N(0,\sigma_k^2I_n)\) marginally, \(\beta=\theta/(n\sigma_k^2)\), and \(0<\delta<1\), then
+\[
+\Pr\!\left(\max_{t\le T}\beta\|k_t\|^2>\theta(1+\delta)\right)
+\le Te^{-n\delta^2/8}.
+\]
+No temporal independence is needed for this union bound.
+
+**Proof.** The Gaussian square-norm moment-generating function gives
+\[
+\Pr(\|k_t\|^2>n\sigma_k^2(1+\delta))
+\le e^{-n\delta^2/8}.
+\]
+This follows by exponential Markov using
+\(\mathbb Ee^{s\|G\|^2}=(1-2s)^{-n/2}\), \(s=\delta/[2(1+\delta)]\), and
+\(\delta-\log(1+\delta)\ge\delta^2/4\). Sum over \(t\). ∎
+
+Hence \(\beta=\Theta(1/n)\) is a typical stability scale, not an almost-sure contraction guarantee for unbounded Gaussian keys. Normalizing the keys or setting \(\beta_t=\theta/\|k_t\|^2\) makes the condition exact.
+
+---
+
+# 6. Maximal update: the required state is the derivative Gram matrix
+
+## Lemma 11 — Exact tangent recurrence  
+**PROVED**
+
+For a parameter perturbation, denote directional derivatives by dots. Let
+\[
+w_t=\beta_tk_tv_t^\top.
+\]
+Then
+\[
+\dot S_t=A_t\dot S_{t-1}+\dot A_tS_{t-1}+\dot w_t,
+\]
+\[
+\dot o_t=\dot S_t^\top q_t+S_t^\top\dot q_t.
+\]
+
+Writing \(D_t=\operatorname{diag}(\alpha_t)\),
+\[
+\begin{aligned}
+\dot A_t
+={}&-e\left[
+\dot\beta_tk_tk_t^\top
++\beta_t\dot k_tk_t^\top
++\beta_tk_t\dot k_t^\top
+\right]D_t\\
+&+(I-e\beta_tk_tk_t^\top)\operatorname{diag}(\dot\alpha_t).
+\end{aligned}
+\]
+
+**Proof.** Differentiate the finite products in the recurrence. ∎
+
+This identifies which paths each block influences. It does **not** determine whether their sum is coherent: that requires their joint law.
+
+If a block Jacobian decomposes as
+\[
+J=\sum_sJ_s,
+\]
+then
+\[
+\boxed{
+\|J\|^2
+=
+\sum_s\|J_s\|^2+\sum_{s\ne r}\langle J_s,J_r\rangle.
+}
+\]
+Equal local norms can therefore give \(T\), \(T^2\), or zero total squared sensitivity.
+
+---
+
+## Theorem 12 — Conditional SGD and Adam maximal-update scales  
+**PROVED**
+
+Let \(F(p)\) be a scalar read, let the loss be \(\ell(F)\), and write
+\[
+J=\nabla_pF,\qquad \ell'=\ell'(F).
+\]
+Assume \(\ell'\ne0\).
+
+### SGD
+
+Put \(D=\|J\|_2^2\). For one block update,
+\[
+\Delta p=-\eta\ell'J.
+\]
+If the Hessian operator norm of \(F\) is at most \(H\) on the update segment, then
+\[
+\left|\Delta F+\eta\ell'D\right|
+\le\frac H2\eta^2(\ell')^2D.
+\]
+In particular, if
+\[
+\eta H|\ell'|\le1,
+\]
+then
+\[
+\boxed{
+\frac12\eta|\ell'|D
+\le|\Delta F|
+\le\frac32\eta|\ell'|D.
+}
+\]
+
+Thus, with \(|\ell'|\) bounded above and below and the remainder condition satisfied,
+\[
+\boxed{\eta_{\rm SGD}\asymp D^{-1}}
+\]
+is exactly the maximal-update scale.
+
+### First bias-corrected Adam step
+
+Use the convention \(\sqrt v+\varepsilon\). Define
+\[
+U_i=\frac{\ell'J_i}{|\ell'J_i|+\varepsilon},
+\]
+\[
+C=|J^\top U|
+=
+|\ell'|\sum_i\frac{J_i^2}{|\ell'||J_i|+\varepsilon}.
+\]
+The step is \(\Delta p=-\eta U\), and
+\[
+\left|\Delta F+\eta J^\top U\right|
+\le\frac H2\eta^2\|U\|^2.
+\]
+If
+\[
+\eta H\|U\|^2\le C,
+\]
+then
+\[
+\boxed{
+\frac12\eta C\le|\Delta F|\le\frac32\eta C.
+}
+\]
+
+For \(\varepsilon=0\),
+\[
+C=\|J\|_1,
+\qquad
+\boxed{\eta_{\rm Adam}\asymp\|J\|_1^{-1}.}
+\]
+
+If \(\varepsilon\) dominates all gradient coordinates, then
+\[
+C\asymp |\ell'|\|J\|_2^2/\varepsilon.
+\]
+
+**Proof.** Apply Taylor’s theorem with the displayed Hessian bound, and substitute the update vectors. ∎
+
+A useful conditional exponent rule follows. If there are \(P\) active coordinates and their derivative magnitudes are uniformly comparable to \(s\), then
+\[
+\boxed{
+\eta_{\rm SGD}\asymp(Ps^2)^{-1},
+\qquad
+\eta_{\rm Adam}\asymp(Ps)^{-1},
+\qquad
+\varepsilon\lesssim s
+}
+\]
+when \(|\ell'|=\Theta(1)\). With \(\varepsilon\) inside the square root instead, its corresponding scale is \(s^2\).
+
+For later Adam steps, replace \(U\) by the actual bias-corrected moment ratio. A lower bound on \(|J^\top U|\) is then an additional alignment hypothesis. Initialization’s forward variance cannot supply it.
+
+---
+
+## Why individual exponents are not unique
+
+### Lemma 13 — Exact gauge and coordinate transformations  
+**PROVED**
+
+For any \(c>0\),
+\[
+k_t\mapsto ck_t,\qquad
+\beta_t\mapsto\beta_t/c^2,\qquad
+v_t\mapsto cv_t
+\]
+preserves both \(A_t\) and the write \(\beta_tk_tv_t^\top\). It therefore preserves the entire state and every read.
+
+Taking \(c=d^aT^b\) changes individual exponents without changing the computation.
+
+For parameter coordinates \(p'=cp\), equivalent optimization trajectories use
+\[
+\boxed{\eta'_{\rm SGD}=c^2\eta_{\rm SGD},}
+\]
+and
+\[
+\boxed{
+\eta'_{\rm Adam}=c\eta_{\rm Adam},
+\qquad
+\varepsilon'=\varepsilon/c.
+}
+\]
+
+**Proof.** The forward statement is direct substitution. For optimization,
+\[
+\nabla_{p'}\ell=\frac1c\nabla_p\ell.
+\]
+SGD follows immediately. Adam’s first and second moments transform as \(m'=m/c\), \(v'=v/c^2\); substituting these and \(\varepsilon'=\varepsilon/c\) gives the displayed learning-rate transformation. ∎
+
+Likewise, replacing a mean token loss by its sum multiplies SGD gradients by \(T\), changing the equivalent learning rate by \(T^{-1}\). Adam is invariant to multiplying all gradients by \(c>0\) only when its \(\varepsilon\) is also multiplied by \(c\).
+
+These are exact finite-step facts, not asymptotic qualifications.
+
+---
+
+## One training step does not universally produce fully coherent scores
+
+**PROVED counterexample.** Let \(\xi_s\) be independent, centered, variance-one variables, and define
+\[
+F(\vartheta)=\frac1{\sqrt T}\sum_{s=1}^T(\xi_s+\vartheta),
+\qquad \vartheta_0=0.
+\]
+Train on \(F^2/2\) with SGD rate \(c/T\). Then
+\[
+\vartheta_1=-\frac cT\sum_s\xi_s,
+\qquad
+F_1=(1-c)F_0.
+\]
+The updated contributions \(b_s=\xi_s+\vartheta_1\) have covariance
+\[
+\boxed{
+\operatorname{Cov}(b)
+=
+I+\frac{c^2-2c}{T}\mathbf1\mathbf1^\top.
+}
+\]
+
+**Proof.** The derivative of \(F\) is \(\sqrt T\), so the update is immediate. Expanding the covariance proves the matrix formula. ∎
+
+Training creates cross-position correlations of order \(1/T\), which can be negative. Their aggregate matters, but the read remains order one. “Training makes the sum coherent with \(T\) terms” is therefore not a universal post-step rule.
+
+---
+
+# 7. Gain-\(1\) sensitivity: stationary and nonstationary gates differ
+
+Throughout this section, the parameter changes **only the decay**. Writes are held fixed. The stochastic results use independent centered unit-variance writes \(\xi_j\).
+
+All normalizations are frozen at the reference parameter.
+
+## Theorem 14 — Stationary hazard and logit sensitivity  
+**PROVED**
+
+Let
+\[
+H_{p,T}(\lambda)=\sum_{j=0}^{T-1}e^{-p\lambda j},
+\qquad
+Y_T(\lambda)=\sum_{j=0}^{T-1}e^{-\lambda j}\xi_j.
+\]
+Then
+\[
+-\partial_\lambda\log H_{1,T}
+=
+\frac1{e^\lambda-1}-\frac{T}{e^{T\lambda}-1},
+\]
+and
+\[
+\boxed{
+\frac{\|\partial_\lambda Y_T\|_2}{\|Y_T\|_2}
+=
+\left(
+\frac{\sum j^2e^{-2\lambda j}}
+{\sum e^{-2\lambda j}}
+\right)^{1/2}.
+}
+\]
+
+For \(\lambda_T=cT^{-\kappa}\):
+
+- If \(0<\kappa<1\),
+  \[
+  -\partial_\lambda\log H_{1,T}\sim\lambda_T^{-1},
+  \qquad
+  \frac{\|\partial_\lambda Y_T\|_2}{\|Y_T\|_2}
+  \sim\frac1{\sqrt2\,\lambda_T}.
+  \]
+- If \(\kappa=1\), both sensitivities are \(T\) times positive finite constants determined by integrals on \([0,1]\).
+- If \(\lambda_TT\to0\), they are asymptotic to \(T/2\) and \(T/\sqrt3\), respectively.
+
+**Proof.** Differentiate the finite geometric sums. Independence removes cross terms in the stochastic derivative. For \(\kappa<1\), use the infinite geometric first and second moments; the truncated tail is negligible. For \(\kappa=1\), divide by the appropriate powers of \(T\) and apply Riemann sums. For \(\lambda_TT\to0\), the exponentials converge uniformly to one, reducing to sums of \(1,j,j^2\). ∎
+
+Now parameterize
+\[
+\lambda(z)=a\,\operatorname{softplus}(z),\qquad a>0.
+\]
+Then
+\[
+0<\lambda'(z)=a\sigma(z)\le\lambda(z).
+\]
+Consequently,
+\[
+\boxed{
+e^{-|b|}
+\le
+\frac{H_{p,T}(\lambda(z+b))}{H_{p,T}(\lambda(z))}
+\le e^{|b|}
+}
+\]
+for every \(T,p>0,z,b\), and
+\[
+\boxed{
+\|\partial_zY_T\|_2\le\frac1{\sqrt2}\|Y_T\|_2.
+}
+\]
+A finite displacement satisfies
+\[
+\boxed{
+\frac{\|Y_T(z+b)-Y_T(z)\|_2}{\|Y_T(z)\|_2}
+\le\sqrt2\left(e^{|b|/2}-1\right).
+}
+\]
+
+**Proof.** Writing \(x=e^z\),
+\[
+\log(1+x)-\frac{x}{1+x}\ge0,
+\]
+because its derivative is \(x/(1+x)^2\ge0\). Thus \(\lambda'\le\lambda\).
+
+Under weights proportional to \(e^{-p\lambda j}\), the truncated geometric distribution has a smaller mean than the infinite one. Therefore
+\[
+p\lambda\frac{\sum je^{-p\lambda j}}{H_{p,T}}
+\le\frac{p\lambda}{e^{p\lambda}-1}\le1,
+\]
+so \(|\partial_z\log H_{p,T}|\le1\). Integrate.
+
+For the stochastic derivative, with \(r=e^{-2\lambda}\),
+\[
+\lambda^2
+\frac{\sum j^2e^{-2\lambda j}}{H_{2,T}}
+\le
+\lambda^2\frac{r(1+r)}{(1-r)^2}
+=
+\frac{\lambda^2(1+e^{-2\lambda})}{4\sinh^2\lambda}
+\le\frac12.
+\]
+Finally, integrate this derivative bound while using
+\(\|Y_T(z+s)\|_2\le e^{|s|/2}\|Y_T(z)\|_2\). ∎
+
+The same argument applies to a sigmoid forget gate:
+\[
+\alpha(b)=\sigma(b),\qquad
+-\log\alpha(b)=\operatorname{softplus}(-b),
+\]
+and to a log-hazard parameter with \(\lambda=e^b\lambda_0\).
+
+### Consequences for stationary learning rates
+
+**PROVED, conditional on Theorem 12’s nondegeneracy and remainder hypotheses.**
+
+Let \(L=\min(T,\lambda^{-1})\).
+
+| Scalar parameter | Read susceptibility \(G\) | SGD rate | Normalized Adam rate |
+|---|---:|---:|---:|
+| Direct hazard \(\lambda\), or raw \(\alpha\) near one | \(L\) | \(L^{-2}\) | \(L^{-1}\) |
+| Softplus logit, active stationary decay \(\lambda L=\Theta(1)\) | \(1\) | \(1\) | \(1\) |
+| Log-hazard / \(A_{\log}\), active stationary decay | \(1\) | \(1\) | \(1\) |
+
+Here Adam requires \(\varepsilon\lesssim G\) for the scalar coordinate. These are not projection-matrix rates; its width factors must be calculated from the matrix Jacobian.
+
+### A \(T\)-free upper bound is not a universal maximality lower bound
+
+**PROVED.** If \(\lambda_TT\to0\), stationary logit sensitivity vanishes at order \(\lambda_TT\). Every bounded logit displacement gives a vanishing relative read change.
+
+To move the hazard from \(\lambda_T\) to \(c/T\) requires
+\[
+\boxed{
+b_T=\log\frac1{T\lambda_T}+O(1).
+}
+\]
+For \(\lambda_T=T^{-\kappa}\), \(\kappa>1\), this is
+\[
+b_T=(\kappa-1)\log T+O(1).
+\]
+
+**Proof.** Use \(\lambda'/\lambda\to1\) in the small-hazard regime and the exact inverse-softplus expression
+\[
+b_T=
+\log(e^{c/(aT)}-1)-\log(e^{\lambda_T/a}-1).
+\]
+∎
+
+The local inverse-derivative learning-rate rule cannot be extrapolated to such a large displacement without controlling the nonlinear change.
+
+Erasure can make a decay gate inactive as well. Under the isotropic benchmark its susceptibility is controlled by
+\[
+\lambda\min\left(T,\frac1{\lambda+h/(2n)}\right).
+\]
+If \(\lambda n\to0\) and erasure already limits memory, bounded logit updates have vanishing effect.
+
+---
+
+## Theorem 15 — A sharp logarithmic bound for nonstationary gates  
+**PROVED**
+
+Index transitions backward from the read and write
+\[
+\Lambda_0(b)=0,\qquad
+\Lambda_j(b)=\sum_{i=1}^j\lambda_i(b).
+\]
+Assume
+\[
+\lambda_i(b)\ge0,
+\qquad
+|\partial_b\lambda_i(b)|\le B\lambda_i(b)
+\]
+on the parameter interval of interest. Define
+\[
+H_p(b)=\sum_{j=0}^{T-1}e^{-p\Lambda_j(b)},
+\qquad
+Y(b)=\sum_{j=0}^{T-1}e^{-\Lambda_j(b)}\xi_j.
+\]
+Then
+\[
+\boxed{
+|\partial_b\log H_p(b)|\le B\log T,
+}
+\]
+and
+\[
+\boxed{
+\frac{\|\partial_bY(b)\|_2}{\|Y(b)\|_2}
+\le
+\frac B2\sqrt{(\log T)^2+2\log T+2}.
+}
+\]
+
+**Proof.** Put
+\[
+P_j=\frac{e^{-p\Lambda_j}}{H_p}.
+\]
+Since \(H_p\ge1\),
+\[
+p\,\mathbb E_P\Lambda+\log H_p
+=
+-\sum_jP_j\log P_j
+\le\log T.
+\]
+Together with \(|\Lambda_j'|\le B\Lambda_j\), this proves the first bound.
+
+For the second, use \(p=2\), \(U=2\Lambda_j\), and
+\[
+\Pr_P(U\ge u)\le\min(1,Te^{-u}).
+\]
+Tail integration gives
+\[
+\mathbb E_PU^2
+\le(\log T)^2+2\log T+2.
+\]
+Independence of the writes gives
+\[
+\frac{\|\partial_bY\|_2^2}{\|Y\|_2^2}
+=
+\frac{\sum(\Lambda_j')^2e^{-2\Lambda_j}}{H_2},
+\]
+which yields the result. ∎
+
+Thus \(b=O(1/\log T)\) is a sufficient uniform displacement scale. The hypothesis must be checked for the **total** logit derivative: if training changes the stream, \(|\partial_b z_t|\) need not be uniformly bounded.
+
+### Sharpness within marginal softplus gates
+
+**PROVED.** Fix \(0<\kappa<1\), put \(L=T^\kappa\), and prescribe
+\[
+\lambda_i(0)
+=
+\gamma\log\frac{L+i}{L+i-1},
+\qquad i=1,\ldots,T-1.
+\]
+Every hazard is at most \(\gamma/L\to0\), while
+\[
+\Lambda_j(0)=\gamma\log(1+j/L).
+\]
+
+First use an exact log-hazard shift
+\[
+\lambda_i(b)=e^b\lambda_i(0).
+\]
+Then
+\[
+H_p(b)=\sum_{j=0}^{T-1}(1+j/L)^{-A},
+\qquad A=p\gamma e^b.
+\]
+Integral comparison gives
+\[
+\boxed{
+H_p(b)\sim
+\begin{cases}
+L/(A-1),&A>1,\\
+L\log(T/L),&A=1,\\
+L^AT^{1-A}/(1-A),&A<1.
+\end{cases}
+}
+\]
+
+The same leading formulas hold for a genuine common additive softplus-logit shift:
+\[
+z_i=\log(e^{\lambda_i(0)/a}-1),
+\qquad
+\lambda_i(b)=a\,\operatorname{softplus}(z_i+b).
+\]
+
+**Proof.** For the exact log-hazard shift, the propagation product telescopes. A decreasing-function integral comparison bounds the sum within one of
+\[
+L\int_0^{T/L}(1+u)^{-A}\,du,
+\]
+whose elementary integral gives the cases.
+
+For the additive softplus shift, set \(x_i=\lambda_i(0)/a\) and
+\[
+f_r(x)=\log(1+r(e^x-1)),\qquad r=e^b.
+\]
+For \(|b|\le H\), \(0\le x\le1\),
+\[
+|f_r(x)-rx|
+\le D_Hx^2,
+\qquad
+D_H=\tfrac12e^{H+1}(1+e^H),
+\]
+by Taylor’s theorem and
+\[
+f_r''(x)=\frac{r(1-r)e^x}{[1+r(e^x-1)]^2}.
+\]
+Since
+\[
+\sum_i\lambda_i(0)^2\le\frac{\gamma^2}{L-1},
+\]
+the accumulated hazard differs from \(e^b\Lambda_j(0)\), uniformly in \(j\), by at most
+\[
+\frac{D_H\gamma^2}{a(L-1)}.
+\]
+This tends to zero, so it changes \(H_p\) by a multiplicative \(1+o(1)\). ∎
+
+At the threshold \(p\gamma=1\), let
+\[
+Q_T=\log(1+T/L).
+\]
+Then
+\[
+-\partial_b\log H_p(0)\sim Q_T/2.
+\]
+For independent writes, taking \(p=2,\gamma=1/2\),
+\[
+\boxed{
+\frac{\|\partial_bY(0)\|_2}{\|Y(0)\|_2}
+\sim\frac{Q_T}{2\sqrt3}.
+}
+\]
+
+To verify these constants, substitute \(u=\log(1+x/L)\):
+\[
+\sum_j
+\frac{[\log(1+j/L)]^r}{1+j/L}
+\sim
+\frac{LQ_T^{r+1}}{r+1},
+\qquad r=0,1,2.
+\]
+The sum–integral errors are bounded by the total variation of the integrands, so are negligible.
+
+There is also a finite-step statement. For \(b_T=c/Q_T\), define
+\[
+f(c)=\int_0^1e^{-cu}\,du.
+\]
+Then
+\[
+\frac{H_p(b_T)}{H_p(0)}\to f(c),
+\]
+and in the stochastic case,
+\[
+\boxed{
+\frac{\|Y(b_T)-Y(0)\|_2^2}{\|Y(0)\|_2^2}
+\to
+1+f(c)-2f(c/2)>0
+\quad(c\ne0).
+}
+\]
+The proof uses the same integral; the cross-covariance has the intermediate exponent.
+
+Therefore the sharp conditional scalar rates at this threshold are
+\[
+\boxed{
+\eta_{\rm SGD}\asymp(\log T)^{-2},
+\qquad
+\eta_{\rm Adam}\asymp(\log T)^{-1}.
+}
+\]
+A constant Adam logit step in the direction of longer memory changes the power of \(T\) and can make the normalized read diverge. Thus no \(T\)-free choice provides a universal stable maximal-update rule over these nonstationary schedules.
+
+A pure power-law exponent table misses these logarithmic corrections.
+
+---
+
+# 8. Exact joint limits for iid delta erasure
+
+Now assume \(e=1,\alpha=1\), Gaussian values with variance \(\nu^2\), and an independent query \(q=ru_0\) with the same radius as the keys.
+
+Set
+\[
+h=\theta(2-\theta),\qquad
+\rho=1-h/n,\qquad
+c=\frac{\theta}{2-\theta}.
+\]
+
+## Theorem 16 — Gaussian-mixture representation and aspect-ratio limit  
+**PROVED**
+
+Conditional on the keys,
+\[
+\boxed{
+S_T[:,j]\sim
+N\!\left(
+0,\frac{c\nu^2}{r^2}(I-P_TP_T^\top)
+\right).
+}
+\]
+Consequently, conditional on keys and query,
+\[
+o_T[j]\sim N\bigl(0,c\nu^2(1-R_T)\bigr),
+\qquad
+R_T=\|P_T^\top u_0\|^2.
+\]
+
+Moreover,
+\[
+R_T\overset d=\prod_{s=1}^T(1-hX_s),
+\]
+where the \(X_s\) are iid with the law of \(U_1^2\). Thus
+\[
+\mathbb ER_T=\rho^T,
+\]
+\[
+\mathbb ER_T^2=\chi^T,
+\qquad
+\chi=1-\frac{2h}{n}+\frac{3h^2}{n(n+2)}.
+\]
+
+For fixed \(\theta\in(0,2)\), if \(n\to\infty\) and \(T/n\to\tau\in[0,\infty]\),
+\[
+\boxed{
+o_T[j]\Rightarrow
+N\!\left(
+0,\nu^2\frac{\theta}{2-\theta}
+[1-e^{-h\tau}]
+\right).
+}
+\]
+
+**Proof.** Since
+\[
+I-B_s^2=h u_su_s^\top,
+\]
+the conditional covariance sum from unrolling telescopes:
+\[
+\frac{\theta^2\nu^2}{r^2}
+\sum_s P(T,s)u_su_s^\top P(T,s)^\top
+=
+\frac{c\nu^2}{r^2}(I-P_TP_T^\top).
+\]
+Gaussianity follows from the Gaussian values.
+
+Reverse the iid symmetric factors in \(P_T^\top\). At every step the squared projection of the current direction on the next independent spherical key has the same law, independently of the past. This proves the product representation.
+
+Lemma 3 gives the moments and
+\[
+\operatorname{Var}R_T
+=
+\chi^T-\rho^{2T}
+\le
+T(\chi-\rho^2)
+\le\frac{2h^2T}{n^2}.
+\]
+For finite \(\tau\), this variance tends to zero and \(\rho^T\to e^{-h\tau}\). For \(\tau=\infty\), \(\mathbb ER_T\le e^{-hT/n}\to0\). Hence the conditional Gaussian variance converges in probability. Its characteristic function is bounded and converges to the stated Gaussian characteristic function. ∎
+
+### The limits do not commute
+
+**PROVED.**
+\[
+\boxed{
+\lim_{T\to\infty}\lim_{n\to\infty}\mathcal L(o_T[j])
+=\delta_0,
+}
+\]
+while
+\[
+\boxed{
+\lim_{n\to\infty}\lim_{T\to\infty}\mathcal L(o_T[j])
+=
+N\!\left(0,\nu^2\frac{\theta}{2-\theta}\right).
+}
+\]
+
+For fixed \(n\), the second conclusion follows directly from \(\mathbb ER_T=\rho^T\to0\).
+
+---
+
+## Theorem 17 — Uniform normalized Gaussian limit  
+**PROVED**
+
+Define
+\[
+Y_{n,T}
+=
+\frac1{\theta\nu}\sqrt{\frac n{M_T(\rho)}}\,o_T[j].
+\]
+For every \(n\ge2\), \(T\ge1\), and \(0<\theta<2\),
+\[
+\boxed{
+\left|
+\mathbb Ee^{izY_{n,T}}-e^{-z^2/2}
+\right|
+\le
+\frac{z^2}{2}\sqrt{\frac2T}.
+}
+\]
+Therefore
+\[
+Y_{n(T),T}\Rightarrow N(0,1)
+\]
+as \(T\to\infty\), uniformly over arbitrary \(n(T)\ge2\) and arbitrary \(\theta(T)\in(0,2)\).
+
+**Proof.** Its conditional variance is
+\[
+V_T=\frac{1-R_T}{1-\rho^T},
+\qquad \mathbb EV_T=1.
+\]
+Because \(0\le1-hX\le1\), \(\chi\le\rho\). Thus
+\[
+\operatorname{Var}R_T
+\le(\chi-\rho^2)T\rho^{T-1}.
+\]
+AM–GM gives
+\[
+\left(\sum_{j=0}^{T-1}\rho^j\right)^2
+\ge T^2\rho^{T-1}.
+\]
+Consequently,
+\[
+\boxed{
+\operatorname{Var}V_T
+\le
+\frac{\chi-\rho^2}{(1-\rho)^2T}
+=
+\frac{2(n-1)}{(n+2)T}
+\le\frac2T.
+}
+\]
+The function \(v\mapsto e^{-z^2v/2}\) is \(z^2/2\)-Lipschitz on \([0,\infty)\). Apply Cauchy–Schwarz to \(V_T-1\). ∎
+
+For \(m\) independent Gaussian value channels conditional on the keys,
+\[
+\boxed{
+\Pr\!\left(
+\left|\frac{\|o_T\|^2}{m\,\theta^2\nu^2M_T/n}-1\right|
+\ge\varepsilon
+\right)
+\le
+\frac{2/T+2/m+4/(Tm)}{\varepsilon^2}.
+}
+\]
+Indeed, the normalized squared norm has the law
+\(V_T\chi_m^2/m\), with independent factors. Multiply their second moments and apply Chebyshev.
+
+### Fixed-\(T\) width limits need not be Gaussian
+
+**PROVED.** At fixed \(T\),
+\[
+Y_{n,T}\Rightarrow
+\frac1{\sqrt T}\sum_{s=1}^TZ_sW_s,
+\]
+with independent standard Gaussians. Its characteristic function and fourth moment are
+\[
+\boxed{(1+z^2/T)^{-T/2},\qquad 3+\frac6T.}
+\]
+
+**Proof.** Write a uniform sphere vector as \(G/\|G\|\). Then \(nU_1^2\Rightarrow G_1^2\), so the conditional variance \(V_T\) tends to \(\chi_T^2/T\). The resulting Gaussian scale mixture has the displayed product-normal representation and moments. ∎
+
+---
+
+# 9. A genuine trained joint limit with shared projections
+
+A theorem for all trained key, query, value, and gate maps does not follow from the hypotheses. The following restricted result is nevertheless exact, includes genuine shared projections, and gives explicit SGD and Adam exponents.
+
+## Hypotheses II
+
+Use the shared Gaussian-projection model of Theorem 9, with:
+
+- iid radius-\(\sqrt d\) spherical inputs;
+- no erasure and no decay;
+- one selected value row initialized with entries \(N(0,1/d)\);
+- fixed query and key projections during training;
+- terminal-read squared loss \(\frac12(f-b)^2\);
+- normalization
+  \[
+  f=\frac{o_j}{\beta\sigma_q\sigma_k\sqrt{nM}},
+  \qquad
+  M=T+\frac{T(T-1)}d.
+  \]
+
+Let \(K\) be fixed.
+
+## Theorem 18 — Joint initialization and value-only SGD limit  
+**PROVED**
+
+Along every joint sequence \(n,d,T\to\infty\),
+\[
+f_0\Rightarrow G,\qquad G\sim N(0,1).
+\]
+With physical value-weight learning rate \(\eta/d\),
+\[
+\boxed{
+f_K\Rightarrow b+(G-b)(1-\eta)^K.
+}
+\]
+
+### Proof, including an explicit concentration estimate
+
+Put
+\[
+B=\sum_{s=1}^Tx_sx_s^\top,
+\qquad
+D=d^2M=dT(d+T-1).
+\]
+The normalized read is linear in the value row \(w\):
+\[
+f=\sqrt d\,a^\top w.
+\]
+By Gaussian conditioning,
+\[
+A:=\|a\|^2
+\overset d=
+\frac{\|q\|^2}{n\sigma_q^2}\frac{h^\top B^2h}{D},
+\]
+where \(h\sim N(0,I_d)\) is independent of \(q,B\).
+
+We have \(\mathbb EA=1\) and
+\[
+\boxed{
+\operatorname{Var}A
+\le
+\frac2n+
+\left(1+\frac2n\right)
+\left[
+\frac{34}{\min(d,T)}
++\frac4{(d+T-1)^2}
+\right]
+=:R_{n,d,T}.
+}
+\]
+
+Here are the details of that bound. Spherical moments give
+\[
+\mathbb E\operatorname{tr}B^2=D,
+\]
+\[
+\operatorname{Var}(\operatorname{tr}B^2)
+=
+\frac{4d^2(d-1)}{d+2}T(T-1).
+\]
+The pair terms are uncorrelated even when they share one input, because their conditional means given that input are both \(d\).
+
+Expanding the four-index cycle in \(\operatorname{tr}B^4\) gives
+\[
+\begin{aligned}
+\mathbb E\operatorname{tr}B^4
+={}&d^4T+
+\left(6d^3+\frac{3d^3}{d+2}\right)T(T-1)\\
+&+6d^2T(T-1)(T-2)
++dT(T-1)(T-2)(T-3).
+\end{aligned}
+\]
+The index patterns are: all equal; three equal; two adjacent pairs; two alternating pairs; one pair and two singletons; all distinct. Their expected summands are respectively
+\[
+d^4,\quad d^3,\quad d^3,\quad \frac{3d^3}{d+2},\quad d^2,\quad d.
+\]
+These follow by conditioning and \(\mathbb Exx^\top=I_d\). Hence
+\[
+\frac{\mathbb E\operatorname{tr}B^4}{D^2}
+\le\frac{17}{\min(d,T)}.
+\]
+For a Gaussian quadratic form,
+\[
+\operatorname{Var}(h^\top B^2h\mid B)=2\operatorname{tr}B^4;
+\]
+diagonalizing \(B^2\) proves this from \(\operatorname{Var}(h_i^2)=2\). Total variance gives the bracketed bound, and the independent query-norm factor has variance \(2/n\).
+
+Thus \(A\to1\) in probability. Conditional on \(a\), \(f_0\sim N(0,A)\), so jointly
+\[
+(f_0,A)\Rightarrow(G,1).
+\]
+The SGD read update is exact:
+\[
+f_{k+1}=f_k-\eta A(f_k-b),
+\]
+and therefore
+\[
+f_K=b+(f_0-b)(1-\eta A)^K.
+\]
+Apply continuity of this polynomial. ∎
+
+This theorem gives a joint limit for arbitrary \(T/d\), but it requires the **derived normalization including \(T^2/d\)**.
+
+With the naive normalization \(\sqrt{nT}\),
+\[
+\boxed{
+f_0\Rightarrow N(0,1+\gamma)
+\quad\text{when }T/d\to\gamma<\infty,
+}
+\]
+whereas width first and then length gives \(N(0,1)\). When \(T/d\to\infty\), that naive normalization is not tight.
+
+---
+
+## Theorem 19 — Value-only Adam joint limit, including \(\varepsilon\)  
+**PROVED under Hypotheses II**
+
+Use fixed Adam moment coefficients \(b_1,b_2\in[0,1)\), zero initial moments, physical learning rate
+\[
+\boxed{\eta_{\rm physical}=\eta_0/d,}
+\]
+and fixed
+\[
+\boxed{\varepsilon_{\rm physical}=\varepsilon_0>0.}
+\]
+
+Then the finite-step read converges to the following scalar recursion. Start from \(f_0=G\sim N(0,1)\), and for \(k\ge1\) set
+\[
+r_{k-1}=f_{k-1}-b,
+\]
+\[
+M_k=b_1M_{k-1}+(1-b_1)r_{k-1},
+\]
+\[
+V_k=b_2V_{k-1}+(1-b_2)r_{k-1}^2,
+\]
+with zero initial moments and their usual bias corrections. Then
+\[
+\boxed{
+f_k=f_{k-1}
+-\eta_0
+\mathbb E_Z
+\frac{\widehat M_k Z^2}
+{\sqrt{\widehat V_k}|Z|+\varepsilon_0},
+\qquad Z\sim N(0,1).
+}
+\]
+
+In raw coordinates \(W=\sqrt d\,w\), the equivalent rules are
+\[
+\boxed{
+\eta_{\rm raw}=\eta_0/\sqrt d,
+\qquad
+\varepsilon_{\rm raw}=\varepsilon_0/\sqrt d.
+}
+\]
+
+**Proof.** Put \(Z_i=\sqrt d\,a_i\). The gradient in physical coordinates is \(r_kZ_i\), so each coordinate’s moment factors exactly:
+\[
+m_{k,i}=Z_iM_k,\qquad v_{k,i}=Z_i^2V_k.
+\]
+The finite-dimensional read update is therefore the displayed expectation with
+\[
+\mathbb E_Z[\cdot]
+\quad\text{replaced by}\quad
+\frac1d\sum_{i=1}^d[\cdot]_{Z=Z_i}.
+\]
+
+The distribution of \(a\) is rotationally invariant, and Theorem 18 gives \(\|a\|\to1\). Represent its direction as \(g/\|g\|\), for iid Gaussian \(g_i\). The ordinary law of large numbers then gives convergence of empirical continuous functions of \(Z_i\) with fixed polynomial growth.
+
+On bounded sets of the scalar moments, the integrands are bounded by a constant times \(Z^2\), and their parameter variations by constants times \(Z^2+|Z|^3\). Since \(\varepsilon_0>0\), the updates are continuous even at zero moments. A uniform law of large numbers on compact scalar-state sets, followed by induction over the fixed number \(K\) of updates, proves the recursion. The raw-coordinate rules follow from Lemma 13. ∎
+
+These are fully specified trained limits and learning-rate exponents. Their scope is value-only training; allowing the keys, queries, gates, and stream to train changes the random-feature and derivative laws.
+
+---
+
+# 10. What the supplied Tensor Programs theorem can and cannot provide
+
+The fixed-\(T\) training theorem is a valid starting point, consistent with the Tensor Programs treatment of infinite-width feature-learning dynamics. It does not by itself supply a growing-\(T\) error bound. [proceedings.mlr.press](https://proceedings.mlr.press/v139/yang21c/yang21c.pdf?utm_source=chatgpt.com)
+
+## Lemma 20 — Quantitative passage to a joint trained limit  
+**PROVED**
+
+Let \(X_{d,T}^{(K)}\) be finitely many reads after \(K\) training steps. Suppose
+\[
+d_{\rm BL}\!\left(
+\mathcal L(X_{d,T}^{(K)}),
+\mathcal L(X_{\infty,T}^{(K)})
+\right)
+\le\epsilon_K(d,T),
+\]
+and
+\[
+X_{\infty,T}^{(K)}\Rightarrow X_\infty^{(K)}
+\quad(T\to\infty).
+\]
+Along any \(T(d)\to\infty\) satisfying
+\[
+\epsilon_K(d,T(d))\to0,
+\]
+we have
+\[
+\boxed{
+X_{d,T(d)}^{(K)}\Rightarrow X_\infty^{(K)}.
+}
+\]
+
+**Proof.** Apply the triangle inequality in bounded-Lipschitz distance. ∎
+
+For example, an independently proved bound
+\[
+\epsilon_K(d,T)\le C_KT^a d^{-b}
+\]
+would justify \(T=o(d^{b/a})\). The supplied theorem does not determine \(a,b\).
+
+Without a rate, fixed-\(T\) convergence guarantees only some sufficiently slowly growing diagonal, assuming the length limit exists: choose increasing \(d_T\) so the fixed-\(T\) discrepancy is at most \(1/T\) for \(d\ge d_T\), then let \(T(d)\) increase through those thresholds.
+
+The exact crossovers in Sections 8–9 show why substituting an arbitrary growing \(T\) into a fixed-program theorem is invalid.
+
+---
+
+# 11. Nonlinear gated recurrences: the forget gate is insufficient
+
+## Lemma 21 — The full recurrent Jacobian is the tangent transition  
+**PROVED**
+
+For a differentiable recurrence
+\[
+h_t(\vartheta)=F_t(h_{t-1}(\vartheta),\vartheta),
+\]
+define
+\[
+J_t=D_hF_t,\qquad B_t=D_\vartheta F_t
+\]
+along the trajectory. Then
+\[
+\boxed{
+D_\vartheta h_t
+=
+J_t\cdots J_1D_\vartheta h_0
++
+\sum_{s=1}^tJ_t\cdots J_{s+1}B_s.
+}
+\]
+
+**Proof.** The chain rule gives
+\(D_\vartheta h_t=J_tD_\vartheta h_{t-1}+B_t\). Induct. ∎
+
+For example, in the scalar map
+\[
+F(h)=f(h)h+i(h)g(h),
+\]
+\[
+F'(h)=f(h)+hf'(h)+i'(h)g(h)+i(h)g'(h).
+\]
+The forget gate is only one term.
+
+## Counterexample 22 — An LSTM with marginal forget gate and exponential sensitivity  
+**PROVED**
+
+Take constant input and output gates \(i=o=1/2\), forget gate
+\[
+f_T=1-T^{-\kappa},
+\]
+and
+\[
+g_t=\tanh(4h_{t-1}+u),
+\]
+\[
+c_t=f_Tc_{t-1}+\tfrac12g_t,\qquad
+h_t=\tfrac12\tanh c_t,\qquad c_0=0.
+\]
+At \(u=0\), every state is zero, but
+\[
+\boxed{
+\left.\frac{\partial h_T}{\partial u}\right|_{u=0}
+=
+\frac14\sum_{j=0}^{T-1}(f_T+1)^j.
+}
+\]
+For \(T\ge2^{1/\kappa}\), this is at least
+\[
+\frac14(3/2)^{T-1}.
+\]
+
+**Proof.** At zero, \(dh/dc=1/2\). The candidate contribution has derivative one with respect to the previous cell state and \(1/2\) with respect to \(u\). Differentiate and solve the resulting linear recurrence. ∎
+
+The visible hidden state remains bounded by \(1/2\). Exponential local sensitivity does not imply an exponentially large visible state.
+
+## Counterexample 23 — The same GRU forget gate permits incompatible sensitivities  
+**PROVED**
+
+Let
+\[
+h_t=f_Th_{t-1}+(1-f_T)\tanh(wh_{t-1}+u),
+\quad f_T=1-T^{-\kappa},\quad h_0=0.
+\]
+At \(u=0\),
+\[
+J_T=1+(w-1)T^{-\kappa},
+\]
+and
+\[
+\partial_u h_T
+=
+T^{-\kappa}\sum_{j=0}^{T-1}J_T^j.
+\]
+Thus:
+
+- \(w=0\): sensitivity \(1-f_T^T\le1\);
+- \(w=1\): sensitivity \(T^{1-\kappa}\);
+- \(w=2\): sensitivity \((1+T^{-\kappa})^T-1\).
+
+For \(0<\kappa<1\), the last quantity is between
+\[
+e^{T^{1-\kappa}/2}-1
+\quad\text{and}\quad
+e^{T^{1-\kappa}}-1.
+\]
+
+**Proof.** Differentiate at zero and sum the geometric progression. Use
+\(x/2\le\log(1+x)\le x\) for \(0\le x\le1\). ∎
+
+Even the write amplitude differs between simplified LSTM and GRU recurrences. With independent centered variance-\(\sigma^2\) writes,
+\[
+h_t=f h_{t-1}+(1-f)\xi_t
+\]
+has variance
+\[
+\sigma^2(1-f)^2\sum_{j<T}f^{2j},
+\]
+whereas
+\[
+c_t=f c_{t-1}+i\xi_t
+\]
+has variance
+\[
+\sigma^2i^2\sum_{j<T}f^{2j}.
+\]
+For \(f=1-cT^{-\kappa}\), \(0<\kappa<1\), these are respectively asymptotic to
+\[
+\frac{\sigma^2c}{2}T^{-\kappa},
+\qquad
+\frac{\sigma^2i^2}{2c}T^\kappa.
+\]
+These formulas follow directly by unrolling and eliminating cross terms.
+
+The true nonlinear replacement must therefore control the **full Jacobian products, write amplitudes, innovation covariance, and final read map**. Forget-gate saturation alone cannot determine width, length, or learning-rate exponents.
+
+---
+
+# 12. What the scaling engine can certify
+
+**PROVED consequence of the preceding results.** A sound engine can issue the following rules, with their hypotheses attached:
+
+| Quantity | Certifiable rule | Required information |
+|---|---|---|
+| IID isotropic delta memory | \(\displaystyle M_T=\sum_{j<T}[\alpha^2(1-\theta(2-\theta)/n)]^j\) | Fresh isotropic keys, write centering, query dependence |
+| Adaptive erasure upper bound | Memory at most \(n/(\gamma h_*)\) | Conditional directional coverage |
+| General stationary linear memory | \(\displaystyle \sum_{j<T}\mathcal L^j(Q)\) | Transition/write joint law |
+| Shared-projection initialization | \(w^\top(C\circ C)w\) | Input Gram matrix |
+| SGD maximal update | Inverse derivative-Gram scale | Loss reduction, parameter coordinates, remainder bound |
+| Adam maximal update | Inverse \(J^\top(m/\sqrt v)\) scale | Moment history, \(\varepsilon\), alignment |
+| Stationary active softplus gate | \(T\)-free scalar logit scale | Gate-only perturbation, active decay |
+| Arbitrary marginal gate schedule | Possible \(1/\log T\) logit scale | Relative-hazard derivative bound |
+| Joint trained limit | Quantitative triangular-limit bound | Uniformity in growing \(T\) |
+
+**HEURISTIC — most valuable next theorem.** For fully trained DeltaNet/Gated DeltaNet/Mamba-style blocks, the useful next result is a **quantitative growing-length Tensor Programs theorem that closes both the forward covariance state and the tangent/optimizer state**, while proving conditional directional coverage for learned keys where appropriate.
+
+That theorem must recover the \(T\asymp n\) erasure crossover and the \(T\asymp d\) shared-projection crossover; preserve the relevant gate parameterization; and distinguish stationary hazards from schedules with logarithmic sensitivity. A theorem carrying only an activation exponent and a scalar “memory length” cannot do this, as the exact counterexamples above demonstrate.

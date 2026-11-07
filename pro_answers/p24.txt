@@ -1,0 +1,1958 @@
+## 1. What can be certified
+
+**The exact conditioning assertion in Target 1 is false for the actual trained readouts—even after one smooth SGD step.** A trained readout can reveal the initial reader’s norm, in addition to its linear projections. Its exact posterior is then supported on a sphere, rather than being Gaussian.
+
+There is nevertheless a complete replacement:
+
+1. **A necessary and sufficient \(L^2\) criterion for approximation by affine projections of the initial readers.**
+2. **Two sufficient certificates:** a general Gaussian-Hessian certificate, and a more directly compositional certificate based on first-order dependence on the readers.
+3. **Explicit SGD and Adam drift formulas**, including the contribution from feature training.
+4. **Uniform convergence in law and of expected loss**, followed by a precise hyperparameter-transfer statement.
+5. **A quantitative composition theorem for growing training horizons.**
+
+The additional certificate is essential. The ordinary TP law of large numbers does not control the fluctuations that a \(d^{-1/2}\) readout amplifies.
+
+I take G1–G5 and the specified TP master theorems as given. TP IV supplies feature-learning limits, and TP IVb introduces the enlarged language needed for adaptive optimization; the additional trained-readout certificates below are separate hypotheses and results. [proceedings.mlr.press](https://proceedings.mlr.press/v139/yang21c.html?utm_source=chatgpt.com)
+
+All mathematical results below are labelled **proved**. The final proposed extension to general shared-matrix fluctuations is labelled **heuristic**. There are no numerical claims.
+
+---
+
+# 2. Conventions and correct freezing
+
+Put
+\[
+\rho=d^{-1/2},\qquad
+Q_d(x,y)=\frac1d x^\top y,\qquad
+\|x\|_d=Q_d(x,x)^{1/2}.
+\]
+
+I use the normalized reader coordinates of G2–G4:
+\[
+u_{a,0}=\sigma_a U^a,\qquad U^a\sim N(0,I_d).
+\]
+The readout is \(\rho u^\top x\).
+
+If the stored parameter is \(\phi=\rho u\), with initialization variance \(\sigma_a^2/d\), the equivalent physical readout is \(\phi^\top x\). Learning rates must be translated between these coordinates. All reader learning rates below refer to \(u\).
+
+Fix the training examples and minibatch sequence. Independent, width-independent randomness in their selection can subsequently be restored by conditioning and integration.
+
+### Lemma 2.1 — Freeze the total program, including its derivative edges — **proved**
+
+First unroll the **actual forward, backward and optimizer computation** for the requested training horizon. Then replace scalar output values by frozen arguments.
+
+For
+\[
+z=\rho u^\top x
+\]
+with adjoint \(\lambda\), retain
+\[
+\nabla_u L=\rho\lambda x,
+\qquad
+\nabla_x L=\rho\lambda u.
+\tag{2.1}
+\]
+
+Freezing the output value \(z=s\) does not remove either derivative edge.
+
+Moreover, augment the causal scalar list by any averaged scalars or scalar adjoints that feed back into subsequent wide computations. An averaged scalar can be treated as a G1 node with Gaussian part zero and drift equal to its TP limit.
+
+**Proof.** Equation (2.1) is the derivative of the original readout operation. Substitution of a value into the already constructed derivative graph leaves these derivative operations intact. An averaged scalar with locally uniform deterministic frozen limit satisfies G1 with \(F=0\). A finite augmentation preserves causality and finiteness. \(\square\)
+
+This augmentation matters. A coefficient such as \(Q_d(U,U)\) remains dependent on \(U\) at finite width even though it converges to one. Calling it part of an “independent base” would be incorrect.
+
+Throughout, write
+\[
+v=(h,s_{<r})
+\]
+for a frozen argument. All uniform statements are on compact sets of such arguments. The number of scalar nodes \(R\) includes the finite augmentation above.
+
+---
+
+# 3. Why the requested exact posterior fails
+
+## Proposition 3.1 — One SGD step can reveal the reader’s norm — **proved**
+
+Let \(U,X\) be independent \(N(0,I_d)\) vectors and initialize
+\[
+u_0=U,\qquad x_0=X.
+\]
+Consider
+\[
+z(u,x)=\rho u^\top x,\qquad L=\frac12z^2.
+\]
+Train both parameters by simultaneous SGD with fixed \(\eta_u,\eta_x>0\).
+
+Set
+\[
+G_d=\rho U^\top X.
+\]
+The updates are
+\[
+u_1=U-\eta_u\rho G_dX,\qquad
+x_1=X-\eta_x\rho G_dU.
+\]
+Consequently,
+\[
+z_1
+=
+G_d-\eta_uG_dQ_d(X)
+-\eta_xG_dQ_d(U)
++\frac{\eta_u\eta_xG_d^3}{d}.
+\tag{3.1}
+\]
+
+Conditional on the initial base \(X\), the actual transcript \((z_0,z_1)\) determines, outside the null event \(G_d=0\),
+\[
+Q_d(U)
+=
+\frac{
+1-\eta_uQ_d(X)+\eta_u\eta_xG_d^2/d-z_1/G_d
+}{\eta_x}.
+\tag{3.2}
+\]
+
+Thus the transcript reveals both \(U^\top X\) and \(\|U\|^2\).
+
+For \(d\ge3\), conditional on a positive residual radius, the component of \(U\) orthogonal to \(X\) is uniform on a sphere. It is not a nondegenerate Gaussian.
+
+Nevertheless,
+\[
+z_1\Rightarrow (1-\eta_u-\eta_x)G,\qquad G\sim N(0,1).
+\tag{3.3}
+\]
+
+**Proof.** Multiplication gives (3.1), and rearrangement gives (3.2). Rotational invariance of a Gaussian conditional on its projection and norm gives the sphere distribution.
+
+For the limit, \(Q_d(U),Q_d(X)\to1\) in probability,
+\[
+\mathbb E(Q_d(U)-1)^2=\mathbb E(Q_d(X)-1)^2=\frac2d,
+\]
+and \(G_d\Rightarrow N(0,1)\). Also \(G_d=O_{\mathbb P}(1)\), so \(G_d^3/d\to0\) in probability. Substitute into (3.1). \(\square\)
+
+The learning-rate powers here are already maximal under stability of this readout: increasing either rate separately by \(d^\alpha\), \(\alpha>0\), produces a diverging leading drift in (3.1).
+
+The important consequence is:
+
+> **Approximation of a readout by a Gaussian projection does not justify exact Gaussian conditioning on the original readout. Conditioning is not continuous under an \(o_{\mathbb P}(1)\) perturbation.**
+
+## Lemma 3.2 — Exact adaptive Gaussian conditioning for linear queries — **proved**
+
+Let \(\mathcal B\) be independent of \(U\sim N(0,I_N)\). Let
+\[
+\mathcal F_0=\mathcal B,\qquad
+v_r\text{ be }\mathcal F_{r-1}\text{-measurable},
+\]
+and define
+\[
+y_r=v_r^\top U,\qquad
+\mathcal F_r=\sigma(\mathcal B,y_1,\ldots,y_r).
+\]
+Writing
+\[
+V_r=[v_1,\ldots,v_r],\qquad Q_r=V_r^\top V_r,
+\]
+one has
+\[
+\mathcal L(U\mid\mathcal F_r)
+=
+N\!\left(
+V_rQ_r^\dagger y_{\le r},
+I-V_rQ_r^\dagger V_r^\top
+\right).
+\tag{3.4}
+\]
+
+**Proof.** Suppose the previous conditional law is \(N(m,C)\). The next \(v_r\) is known under that conditional law. Put
+\[
+w=Cv_r,\qquad \tau=v_r^\top Cv_r.
+\]
+If \(\tau>0\), one-dimensional Gaussian conditioning gives
+\[
+m'=m+\frac{w}{\tau}(y_r-v_r^\top m),
+\qquad
+C'=C-\frac{ww^\top}{\tau}.
+\]
+If \(\tau=0\), the observation is already determined and the conditional law is unchanged.
+
+Inductively, the accumulated covariance is the orthogonal projection onto \(\operatorname{range}(V_r)^\perp\). The mean is the minimum-norm solution of \(V_r^\top m=y_{\le r}\). These are exactly the two expressions in (3.4). \(\square\)
+
+The necessary hypothesis is **predictability from the preceding linear-query transcript**. A direction that depends on unobserved coordinates of \(U\) does not satisfy it.
+
+---
+
+# 4. The general replacement: a first-Gaussian-chaos certificate
+
+Combine the \(p\) distinguished readers into
+\[
+U=(U^1,\ldots,U^p)\in\mathbb R^{pd}.
+\]
+Let \(\mathcal B_d\) contain all other initial randomness and be independent of \(U\).
+
+For each frozen trained readout, write its actual value as
+\[
+f_{r,d}(U;v).
+\]
+This can be an arbitrary nonlinear function of the reader coordinates.
+
+“First Gaussian chaos” means the linear span of the coordinates of \(U\). The following result characterizes exactly when the requested original-reader projection representation is possible in \(L^2\).
+
+## Lemma 4.1 — Optimal affine Gaussian approximation — **proved**
+
+Suppose \(f(U)\in L^2\), conditionally on \(\mathcal B_d\). Define
+\[
+b_d=\mathbb E_U f,
+\qquad
+a_d=\mathbb E_U[Uf],
+\qquad
+R_d=f-b_d-a_d^\top U,
+\tag{4.1}
+\]
+where \(\mathbb E_U\) integrates over \(U\), holding the base fixed.
+
+Then \(R_d\) is orthogonal to constants and to every coordinate of \(U\). For every base-measurable \(\widetilde b,\widetilde a\),
+\[
+\mathbb E_U
+\bigl(f-\widetilde b-\widetilde a^\top U\bigr)^2
+=
+\mathbb E_UR_d^2
++(b_d-\widetilde b)^2
++\|a_d-\widetilde a\|^2.
+\tag{4.2}
+\]
+
+Therefore,
+\[
+\mathbb E R_d^2\to0
+\]
+is necessary and sufficient for approximation in \(L^2\) by an affine function of the original readers with base-measurable coefficients.
+
+If Gaussian integration by parts is valid,
+\[
+a_d=\mathbb E_U\nabla_U f.
+\tag{4.3}
+\]
+
+**Proof.** The functions \(1,U_1,\ldots,U_{pd}\) form an orthonormal family in Gaussian \(L^2\). Equation (4.1) is its orthogonal projection. Pythagoras gives (4.2), and Gaussian integration by parts gives (4.3). \(\square\)
+
+This is a necessary-and-sufficient statement about the requested affine representation. The next estimate makes it checkable.
+
+## Lemma 4.2 — Gaussian-Hessian remainder bound — **proved**
+
+If \(f\in W^{2,2}\) for Gaussian measure, then
+\[
+\boxed{
+\mathbb E_U R_d^2
+\le
+\frac12\mathbb E_U\|D_U^2f\|_{\mathrm{HS}}^2.
+}
+\tag{4.4}
+\]
+
+The constant \(1/2\) is sharp.
+
+**Proof.** Expand \(f\) in the normalized multivariate Hermite basis:
+\[
+f=\sum_\alpha c_\alpha H_\alpha.
+\]
+The residual consists of degrees \(|\alpha|\ge2\), so
+\[
+\mathbb E_UR_d^2=\sum_{|\alpha|\ge2}c_\alpha^2.
+\]
+The Hermite derivative identities give
+\[
+\mathbb E_U\|D_U^2f\|_{\mathrm{HS}}^2
+=
+\sum_\alpha |\alpha|(|\alpha|-1)c_\alpha^2.
+\]
+Every coefficient in the residual has multiplier at least two. This proves (4.4). Equality holds for a pure second-chaos polynomial.
+
+The calculation first holds for polynomials and extends by completion in Gaussian \(W^{2,2}\). \(\square\)
+
+### A direct derivative diagnostic
+
+For an unupdated reader and a possibly probe-dependent feature,
+\[
+f(U)=\rho U^\top x(U),
+\]
+one has
+\[
+D_U^2f
+=
+\rho\left(
+Dx+(Dx)^\top+\sum_iU_iD^2x_i
+\right).
+\tag{4.5}
+\]
+Thus, for example,
+\[
+\mathbb E\|D_U^2f\|_{\mathrm{HS}}^2
+\le
+\frac3d\left(
+2\mathbb E\|Dx\|_F^2+
+\mathbb E\left\|\sum_iU_iD^2x_i\right\|_F^2
+\right).
+\tag{4.6}
+\]
+Vanishing of the right-hand side certifies first-chaos closure at that frozen input.
+
+This explicitly tests the backward pass’s coordinatewise dependence on the probe.
+
+## Lemma 4.3 — Uniform Gaussian-Hessian certificate — **proved**
+
+State the result on a frozen box \(D=[0,1]^m\). General compact boxes follow by rescaling.
+
+Assume all mixed parameter derivatives
+\[
+\partial_v^\alpha f_{r,d},
+\qquad \alpha\in\{0,1\}^m,
+\]
+belong to Gaussian \(W^{2,2}\), with sufficient integrability to interchange differentiation and conditional expectation. Assume continuous versions of the resulting fields.
+
+Define
+\[
+\mathcal H_d
+=
+\sum_{r=1}^R
+\sum_{\alpha\in\{0,1\}^m}
+\int_D
+\mathbb E
+\left\|
+D_U^2\partial_v^\alpha f_{r,d}(U;v)
+\right\|_{\mathrm{HS}}^2\,dv.
+\]
+Then
+\[
+\boxed{
+\mathbb E\max_r\sup_{v\in D}|R_{r,d}(v)|^2
+\le 2^{m-1}\mathcal H_d.
+}
+\tag{4.7}
+\]
+In particular,
+\[
+\mathbb P\!\left(
+\max_r\|R_{r,d}\|_\infty>\varepsilon
+\right)
+\le
+\frac{2^{m-1}\mathcal H_d}{\varepsilon^2}.
+\tag{4.8}
+\]
+
+**Proof.** For a continuously differentiable one-dimensional function,
+\[
+|g(x)|\le\int_0^1|g(y)|\,dy+\int_0^1|g'(y)|\,dy.
+\]
+Cauchy–Schwarz gives
+\[
+\sup_x|g(x)|^2\le2\int_0^1(g^2+(g')^2).
+\]
+Applying this in each coordinate yields
+\[
+\sup_D|g|^2
+\le
+2^m\sum_{\alpha\in\{0,1\}^m}
+\int_D|\partial^\alpha g|^2.
+\]
+Apply this to each \(R_{r,d}\), use Lemma 4.2 on each derivative, sum over \(r\), and apply Markov’s inequality. \(\square\)
+
+The Hessian criterion is sufficient, not necessary. It also requires more regularity than arbitrary pseudo-Lipschitz nonlinearities. In particular, ReLU does not automatically satisfy a \(W^{2,2}\) hypothesis.
+
+## Theorem 4.4 — General trained-readout closure — **proved**
+
+For the frozen total program, suppose on every compact frozen-input box:
+
+1. The conditional means
+   \[
+   b_{r,d}(v)=\mathbb E_U f_{r,d}(U;v)
+   \]
+   converge locally uniformly in probability to deterministic continuous functions \(b_r(v)\).
+
+2. The first-chaos coefficients
+   \[
+   a_{r,d}(v)=\mathbb E_U\nabla_Uf_{r,d}(U;v)
+   \]
+   satisfy
+   \[
+   a_{r,d}(v)^\top a_{q,d}(w)
+   \xrightarrow{\mathbb P}K_{rq}(v,w),
+   \tag{4.9}
+   \]
+   where \(K\) is deterministic, and for some \(q>\max\{m,2\}\),
+   \[
+   \mathbb E\|a_{r,d}(v)-a_{r,d}(w)\|^q
+   \le L^q\|v-w\|^q.
+   \tag{4.10}
+   \]
+
+3. Either the uniform first-chaos residual tends to zero in probability directly, or the sufficient condition
+   \[
+   \mathcal H_d\to0
+   \]
+   of Lemma 4.3 holds.
+
+4. The frozen averaged observables satisfy G1’s locally uniform convergence hypothesis.
+
+Then every readout has the G1-admissible decomposition
+\[
+f_{r,d}=b_{r,d}+F_{r,d}+R_{r,d},
+\qquad
+F_{r,d}(v)=a_{r,d}(v)^\top U,
+\tag{4.11}
+\]
+and
+\[
+(Z_d,\widehat A_d)
+\Rightarrow
+\bigl(Z,a(\cdot,Z)\bigr)
+\]
+in the corresponding continuous-function spaces, where
+\[
+\boxed{
+Z_r(h)
+=
+b_r(h,Z_{<r}(h))
++
+F_r(h,Z_{<r}(h)).
+}
+\tag{4.12}
+\]
+The jointly Gaussian frozen fields \(F_r\) have kernel \(K\).
+
+**Proof.** The coefficients \(a_{r,d}\) depend only on the independent base. Partition them into \(p\) blocks and set
+\[
+x^{\mathrm{eff}}_{r,a,d}=\sqrt d\,a_{r,a,d}.
+\]
+Then
+\[
+F_{r,d}
+=
+d^{-1/2}\sum_a
+\langle U^a,x^{\mathrm{eff}}_{r,a,d}\rangle.
+\]
+Equations (4.9)–(4.10) are precisely the covariance and direction-regularity conditions of G2. Lemma 4.3, or the direct residual hypothesis, supplies the negligible remainder. Apply G2 and then G1. \(\square\)
+
+### How TP limits identify the mean and kernel
+
+These quantities need not be treated as inaccessible conditional integrals.
+
+For one reader, write
+\[
+u=\sigma U+\Delta u,\qquad f=\rho u^\top x.
+\]
+Gaussian integration by parts gives the exact identity
+\[
+b_d
+=
+\mathbb E_U\left[
+\rho\sigma\,\operatorname{div}_U x
++
+\rho\,\Delta u^\top x
+\right].
+\tag{4.13}
+\]
+Thus a TP representation of the expression in brackets, with a uniform \(L^1\) limit, identifies the drift.
+
+For the kernel, let
+\[
+J_{r,d}(U;v)=\sqrt d\,\nabla_U f_{r,d}(U;v),
+\]
+and let \(\widetilde U\) be an independent reader replica, sharing the same base. Then
+\[
+\boxed{
+a_{r,d}(v)^\top a_{q,d}(w)
+=
+\mathbb E_{U,\widetilde U}
+Q_d\!\left(
+J_{r,d}(U;v),J_{q,d}(\widetilde U;w)
+\right).
+}
+\tag{4.14}
+\]
+
+If this replicated derivative program has a deterministic TP limit in \(L^1\), conditional Jensen gives convergence of (4.14) to that limit. For example,
+\[
+\mathbb E\left|
+\mathbb E_U B_d-b
+\right|
+\le
+\mathbb E|B_d-b|.
+\]
+
+The replica calculation is necessary: the unreplicated derivative norm generally computes a different quantity.
+
+---
+
+# 5. A compositional certificate that directly handles training
+
+The previous theorem applies to arbitrary trained readout functions. The following certificate is usually easier to establish from a program.
+
+## Theorem 5.1 — First-order reader-dependence closure — **proved**
+
+For every frozen readout \(r\), using reader \(a=a(r)\), suppose
+\[
+u_{a,t,d}
+=
+\sigma_aU^a+\rho W_{a,t,d}+\rho^2R^u_{a,t,d},
+\tag{5.1}
+\]
+and
+\[
+x_{r,d}
+=
+X^0_{r,d}+\rho Y_{r,d}+\rho^2R^x_{r,d}.
+\tag{5.2}
+\]
+
+Assume:
+
+- **Base independence:** every \(X^0_{r,d}(v)\) is measurable with respect to a base independent of all \(U^a\).
+- **Uniform bounds:** on each frozen compact set, the normalized norms of the displayed vectors are uniformly tight.
+- **TP representability:** the base and tangent programs, including products \(U^aY_r\), \(W_{a,t}X_r^0\), and cross-copy base products, satisfy the given TP theorem.
+- **Uniformity:** their averaged scalars converge locally uniformly in probability; a sufficient criterion is given below.
+- **Gaussian-field regularity:** the base directions satisfy G2’s moment envelope.
+
+Then
+\[
+f_{r,d}(v)
+=
+F_{r,d}(v)+b_{r,d}(v)+e_{r,d}(v),
+\tag{5.3}
+\]
+where
+\[
+F_{r,d}(v)
+=
+\rho\sigma_a\langle U^a,X^0_{r,d}(v)\rangle,
+\tag{5.4}
+\]
+\[
+b_{r,d}(v)
+=
+\sigma_aQ_d(U^a,Y_{r,d}(v))
++
+Q_d(W_{a,t,d}(v),X^0_{r,d}(v)).
+\tag{5.5}
+\]
+
+On an event where all six normalized norms are at most \(M\),
+\[
+\boxed{
+\sup_v|e_{r,d}(v)|\le\frac{6M^2}{\sqrt d}.
+}
+\tag{5.6}
+\]
+Here \(\sigma_aU^a\) is counted as one of the six vectors.
+
+The deterministic drift is
+\[
+\boxed{
+b_r(v)
+=
+\sigma_a\,q_{U^a,Y_r}(v)
++
+q_{W_{a,t},X_r^0}(v),
+}
+\tag{5.7}
+\]
+and the Gaussian kernel is
+\[
+\boxed{
+K_{rq}(v,w)
+=
+\mathbf1_{\{a(r)=a(q)\}}
+\sigma_{a(r)}^2
+q_{X_r^0(v),X_q^0(w)}.
+}
+\tag{5.8}
+\]
+Here \(q\) denotes the corresponding frozen TP limit. For readouts with several probe contributions, sum the corresponding terms.
+
+**Proof.** Apply G4 to the first-order parts. The additional remainder is exactly
+\[
+\begin{aligned}
+e_{r,d}={}&
+\rho\left[
+\sigma_aQ_d(U^a,R^x)
++Q_d(W,Y)
++Q_d(R^u,X^0)
+\right]\\
+&+\rho^2\left[
+Q_d(W,R^x)+Q_d(R^u,Y)
+\right]
++\rho^3Q_d(R^u,R^x).
+\end{aligned}
+\]
+Cauchy–Schwarz and \(\rho\le1\) give (5.6). The TP theorem supplies (5.7), including the possibly nonlinear coordinate dependence of \(Y\) on \(U\). Base independence and G2 give (5.8). G1 completes the proof. \(\square\)
+
+**The feature tangent \(Y\) may depend coordinatewise and nonlinearly on the initial readers.** Its contribution is the LLN drift \(q_{U,Y}\). It does not need to be an independent direction.
+
+Also, \(X_t^0\) can change by order one with training and with the frozen scalar history. The certificate permits feature learning through those variables.
+
+### A weaker remainder condition
+
+The quantitative \(O_{\mathbb P}(\rho^2)\) vector remainder can be weakened to
+\[
+\sup_v\|r_x(v)\|_d+\sup_v\|r_u(v)\|_d
+=o_{\mathbb P}(\rho).
+\tag{5.9}
+\]
+Tight leading and tangent norms then imply an \(o_{\mathbb P}(1)\) readout remainder.
+
+An \(o_{\mathbb P}(1)\) RMS remainder alone is insufficient.
+
+## Lemma 5.2 — Primitive tangent propagation — **proved**
+
+Let the frozen state, excluding the externally held raw readers, satisfy
+\[
+s_{k+1,d}(\rho;v)
+=
+\Phi_{k,d}(s_{k,d}(\rho;v),\rho;v,U),
+\qquad s_{0,d}=s^0_{0,d}.
+\]
+Reader displacements \(u-\sigma U\) can be components of this state.
+
+Assume on all relevant line segments:
+
+1. \(\|D\Phi_{k,d}\|\le L\), \(L\ge1\), in the product norm
+   \[
+   \|(\Delta s,\Delta\rho)\|=\|\Delta s\|+|\Delta\rho|.
+   \]
+2. \(D\Phi_{k,d}\) is \(H_0\)-Lipschitz.
+3. At \(\rho=0\), the base state updates are independent of the distinguished readers.
+4. The base and tangent operations are representable by the applicable frozen TP language.
+5. The chosen state norms control the normalized norms required in Theorem 5.1.
+
+Define
+\[
+s_{k+1}^0=\Phi_k(s_k^0,0),
+\]
+\[
+Y_{k+1}
+=
+D_s\Phi_k(s_k^0,0)Y_k+\partial_\rho\Phi_k(s_k^0,0),
+\qquad Y_0=0.
+\]
+Set
+\[
+B_0=C_0=0,
+\]
+\[
+B_{k+1}=L(B_k+1),
+\qquad
+C_{k+1}=LC_k+\frac{H_0}{2}(B_k+1)^2.
+\]
+Then
+\[
+\|s_k(\rho)-s_k^0\|\le\rho B_k,\qquad
+\|Y_k\|\le B_k,
+\]
+and
+\[
+\boxed{
+\|s_k(\rho)-s_k^0-\rho Y_k\|\le\rho^2C_k.
+}
+\tag{5.10}
+\]
+Explicitly,
+\[
+B_k+1\le(L+1)^k,
+\]
+\[
+C_k
+\le
+\frac{H_0}{2}
+\frac{(L+1)^{2k}-L^k}{(L+1)^2-L}.
+\tag{5.11}
+\]
+
+**Proof.** The mean-value inequality gives
+\[
+\|s_{k+1}(\rho)-s_{k+1}^0\|
+\le
+L\bigl(\|s_k(\rho)-s_k^0\|+\rho\bigr),
+\]
+and the derivative recursion gives the same bound for \(Y_k\).
+
+Taylor’s theorem gives
+\[
+\begin{aligned}
+&\|\Phi_k(s_k(\rho),\rho)-\Phi_k(s_k^0,0)
+-D\Phi_k(s_k^0,0)(s_k(\rho)-s_k^0,\rho)\|\\
+&\qquad\le
+\frac{H_0}{2}
+\bigl(\|s_k(\rho)-s_k^0\|+\rho\bigr)^2.
+\end{aligned}
+\]
+Subtract the tangent recursion and induct. The explicit bounds follow by summing the geometric recurrence. \(\square\)
+
+This is a program-level sufficient condition. The raw reader can appear in tangent computations. It must disappear from the base feature computation after setting \(\rho=0\).
+
+### What regularity the primitive library needs
+
+For a coordinatewise function with \(H_\phi\)-Lipschitz derivative,
+\[
+\|\phi(X+\rho Y)-\phi(X)-\rho\phi'(X)Y\|_d
+\le
+\frac{H_\phi}{2}\rho^2\|Y\|_{4,d}^2.
+\tag{5.12}
+\]
+This follows by applying the scalar Taylor bound coordinatewise.
+
+Thus normalized \(L^4\) control, rather than RMS control alone, is the natural input for this primitive. Matrix multiplication similarly needs appropriate operator bounds or bounds on its action on the finitely many vectors used by the program.
+
+Pseudo-Lipschitzness alone does not supply these Taylor bounds.
+
+## Lemma 5.3 — Uniformizing a TP law of large numbers — **proved**
+
+Suppose \(A_d(v)\to a(v)\) in probability at every fixed \(v\) in compact \(D\), \(a\) is continuous, and
+\[
+|A_d(v)-A_d(w)|\le L_d\|v-w\|,
+\qquad L_d=O_{\mathbb P}(1).
+\]
+Then \(A_d\to a\) uniformly in probability.
+
+For an \(r\)-net \(\{v_i\}_{i=1}^N\), if
+\[
+Mr+\omega_a(r)\le\varepsilon/2,
+\]
+then
+\[
+\mathbb P(\|A_d-a\|_\infty>\varepsilon)
+\le
+\mathbb P(L_d>M)
++
+\sum_{i=1}^N
+\mathbb P(|A_d(v_i)-a(v_i)|>\varepsilon/2).
+\tag{5.13}
+\]
+
+**Proof.** Approximate each \(v\) by a net point and use the triangle inequality. First choose \(M\) with small tail probability, then \(r\), then let \(d\to\infty\). \(\square\)
+
+This is one explicit way to upgrade the given pointwise TP theorem to the uniform hypothesis required by G1.
+
+---
+
+# 6. SGD and Adam: the actual limiting drifts
+
+Assume each reader enters the model only through its designated readouts. This is the hypothesis needed to use G5.
+
+For reader \(a\), define
+\[
+A_{a,s,d}
+=
+\sum_{j\in\mathcal R_{a,s}}
+\lambda_{s,j}\,x_{s,j,d},
+\qquad
+g_{a,s,d}=\rho A_{a,s,d}.
+\]
+Let
+\[
+\mathsf A_{a,s}
+=
+\sum_j\lambda_{s,j}\mathsf X^0_{s,j}
+\]
+denote its leading frozen TP coordinate variable.
+
+All scalar adjoints in these formulas are frozen functions of the preceding causal scalar history.
+
+## 6.1 SGD
+
+### Proposition 6.1 — SGD reader and feature drift — **proved**
+
+Take bounded normalized-reader learning rates \(\eta_{a,s}=O(1)\). Under Theorem 5.1,
+\[
+\boxed{
+b_r^{\mathrm{SGD}}(v)
+=
+\sigma_a q_{U^a,Y_r}(v)
+-
+\sum_{s<t(r)}\eta_{a,s}
+\sum_j\lambda_{s,j}(v)
+q_{X^0_{s,j},X_r^0}(v).
+}
+\tag{6.1}
+\]
+
+The first term is the feature-training contribution. The second is the reader’s own update.
+
+If
+\[
+\|A_{a,s,d}-A^0_{a,s,d}\|_d\le\rho D_{a,s},
+\]
+the reader expansion has
+\[
+W_{a,t,d}=-\sum_{s<t}\eta_{a,s}A^0_{a,s,d},
+\]
+and
+\[
+\|R^u_{a,t,d}\|_d
+\le\sum_{s<t}|\eta_{a,s}|D_{a,s}.
+\tag{6.2}
+\]
+
+**Proof.** Use the exact SGD identity G5 and separate the leading features from their first-order corrections. Equivalently, sum
+\[
+\Delta u_{a,s}=-\rho\eta_{a,s}A_{a,s,d}.
+\]
+Equation (6.2) follows by the triangle inequality. Substitution into (5.7) gives (6.1). \(\square\)
+
+G3’s feature-training drift is precisely the first term in (6.1); freezing before differentiation would incorrectly delete it.
+
+## 6.2 Adam notation and regularity
+
+At update \(s\), write the bias-corrected moment weights as
+\[
+p_{s,j}\ge0,\qquad q_{s,j}>0,\qquad
+\sum_jp_{s,j}=\sum_jq_{s,j}=1,
+\]
+and define
+\[
+m_s(a)=\sum_{j\le s}p_{s,j}a_j,
+\qquad
+r_s(a)=\left(\sum_{j\le s}q_{s,j}a_j^2\right)^{1/2},
+\]
+\[
+C_s=\left(\sum_{j\le s}\frac{p_{s,j}^2}{q_{s,j}}\right)^{1/2}.
+\]
+For ordinary Adam, \(0<\beta_2<1\) guarantees positive \(q_{s,j}\).
+
+### Lemma 6.2 — Damped Adam quotient — **proved**
+
+For \(c>0\), let
+\[
+\mathcal A_{s,c}(a)=\frac{m_s(a)}{r_s(a)+c}.
+\]
+In the weighted Euclidean norm
+\[
+\|a\|_{q_s}^2=\sum_jq_{s,j}a_j^2,
+\]
+one has
+\[
+|\mathcal A_{s,c}(a)|\le C_s,
+\]
+\[
+|\mathcal A_{s,c}(a)-\mathcal A_{s,c}(b)|
+\le\frac{2C_s}{c}\|a-b\|_{q_s},
+\tag{6.3}
+\]
+and the derivative is Lipschitz with constant \(5C_s/c^2\).
+
+**Proof.** Set \(z_j=\sqrt{q_{s,j}}a_j\) and \(k_j=p_{s,j}/\sqrt{q_{s,j}}\). The function becomes
+\[
+\frac{k^\top z}{c+\|z\|},\qquad \|k\|=C_s.
+\]
+Away from zero, its derivative is
+\[
+D\mathcal A(z)[h]
+=
+\frac{k^\top h}{c+\|z\|}
+-
+\frac{(k^\top z)(z^\top h)}
+{\|z\|(c+\|z\|)^2}.
+\]
+At zero, the derivative is \(k^\top h/c\). It is continuous there.
+
+The derivative norm is at most \(2C_s/c\). Differentiating away from zero bounds the Hessian norm by
+\[
+\frac{3C_s}{(c+\|z\|)^2}
++
+\frac{2C_s\|z\|}{(c+\|z\|)^3}
+\le\frac{5C_s}{c^2}.
+\]
+Integrating on line segments proves the claims. \(\square\)
+
+### Proposition 6.3 — Adam with \(\epsilon_d=\rho c\) — **proved**
+
+Assume \(c\ge c_*>0\). The compatible reader learning-rate scaling is
+\[
+\boxed{\eta_{a,s,d}=\rho\bar\eta_{a,s}.}
+\tag{6.4}
+\]
+Then
+\[
+\boxed{
+b_r^{\mathrm{Adam},c}(v)
+=
+\sigma_a q_{U^a,Y_r}(v)
+-
+\sum_{s<t(r)}
+\bar\eta_{a,s}\,
+\mathbb E_{\mathrm{TP}}
+\left[
+\mathcal A_{s,c}
+(\mathsf A_{a,0:s})
+\mathsf X_r^0
+\right].
+}
+\tag{6.5}
+\]
+
+If the gradient-history approximation satisfies
+\[
+\|A_{a,0:s,d}-A^0_{a,0:s,d}\|_{q_s,2,d}
+\le\rho D_{a,s},
+\]
+then
+\[
+\|R^u_{a,t,d}\|_d
+\le
+\sum_{s<t}
+|\bar\eta_{a,s}|\frac{2C_s}{c_*}D_{a,s}.
+\tag{6.6}
+\]
+
+**Proof.** G5 gives exactly
+\[
+\Delta u_{a,s}
+=
+-\rho\bar\eta_{a,s}
+\mathcal A_{s,c}(A_{a,0:s,d}).
+\]
+Apply Lemma 6.2, then Theorem 5.1. \(\square\)
+
+The scaling in (6.4) is the maximal generic scale when the update has a nonzero limiting alignment with a readout direction. Special cancellations can make a particular parameter’s effect smaller.
+
+### Proposition 6.4 — Adam with fixed \(\epsilon_0>0\) — **proved**
+
+Take \(\eta_{a,s,d}=\eta_{a,s}=O(1)\). Then
+\[
+\boxed{
+b_r^{\mathrm{Adam},\epsilon_0}(v)
+=
+\sigma_aq_{U^a,Y_r}(v)
+-
+\sum_{s<t(r)}
+\frac{\eta_{a,s}}{\epsilon_0}
+\mathbb E_{\mathrm{TP}}
+\left[
+m_s(\mathsf A_{a,0:s})\mathsf X_r^0
+\right].
+}
+\tag{6.7}
+\]
+
+Thus the second-moment denominator disappears from the leading reader update; the limiting reader drift uses the first-moment filter divided by \(\epsilon_0\).
+
+More quantitatively, if
+\[
+\|m_s(A)-m_s(A^0)\|_d\le\rho D_s,
+\qquad
+\|r_s(A)\|_{4,d}\le M_s,
+\]
+then
+\[
+\left\|
+\Delta u_{a,s}
++
+\rho\frac{\eta_{a,s}}{\epsilon_0}m_s(A^0)
+\right\|_d
+\le
+\rho^2|\eta_{a,s}|
+\left(
+\frac{D_s}{\epsilon_0}
++
+\frac{C_sM_s^2}{\epsilon_0^2}
+\right).
+\tag{6.8}
+\]
+
+**Proof.** The exact update is
+\[
+\Delta u_{a,s}
+=
+-\rho\eta_{a,s}
+\frac{m_s(A)}{\epsilon_0+\rho r_s(A)}.
+\]
+Use
+\[
+\left|
+\frac1{\epsilon_0+\rho r}-\frac1{\epsilon_0}
+\right|
+\le\frac{\rho r}{\epsilon_0^2},
+\qquad
+|m_s(A)|\le C_sr_s(A),
+\]
+and Hölder’s inequality. This gives (6.8), and hence (6.7). \(\square\)
+
+If one retains the learning rate \(\rho\bar\eta\) while fixing \(\epsilon_0\), the reader’s own limiting drift is zero.
+
+### Reader scaling table
+
+| Optimizer regime, for \(u_0=\sigma U\) | Reader learning rate | Leading update divided by \(\rho\) |
+|---|---:|---|
+| SGD | \(\eta\) | \(-\eta A\) |
+| Adam, \(\epsilon_d=\rho c\), \(c>0\) | \(\rho\bar\eta\) | \(-\bar\eta\,m(A)/(r(A)+c)\) |
+| Adam, fixed \(\epsilon_0>0\) | \(\eta\) | \(-(\eta/\epsilon_0)m(A)\) |
+| Adam, fixed \(\epsilon_0>0\), rate \(\rho\bar\eta\) | \(\rho\bar\eta\) | \(0\) |
+
+For the stored parameter \(\phi=\rho u\), equivalent rates satisfy
+\[
+\eta_\phi^{\mathrm{SGD}}=\eta_u^{\mathrm{SGD}}/d,
+\qquad
+\eta_\phi^{\mathrm{Adam}}=\eta_u^{\mathrm{Adam}}/\sqrt d,
+\]
+with Adam damping transformed consistently with its gradient coordinates.
+
+## Proposition 6.5 — Incorrect Adam scaling destroys tightness — **proved**
+
+Let \(x_i=1\), \(\lambda=1\), and \(\epsilon_d=\rho c\). A single Adam reader update with fixed learning rate \(\eta>0\) gives
+\[
+u_i'=U_i-\frac{\eta}{1+c},
+\]
+and therefore
+\[
+z'=z-\frac{\eta\sqrt d}{1+c}.
+\tag{6.9}
+\]
+
+The same issue can occur on the feature side. If \(g_{x,i}=\rho\lambda U_i\) and the feature learning rate is one,
+\[
+x_i'=x_i-\frac{\lambda U_i}{|\lambda U_i|+c}.
+\]
+The resulting readout includes
+\[
+-\sqrt d\,Q_d\left(
+\frac{\lambda U^2}{|\lambda U|+c}
+\right),
+\]
+which diverges for fixed \(\lambda\ne0\).
+
+**Proof.** These are the first bias-corrected Adam updates, followed by direct substitution into the readout. The last empirical average converges to a nonzero expectation of the sign of \(\lambda\). \(\square\)
+
+Therefore, the factor \(\rho\) in the backward injection does not by itself prove a first-order feature response. The optimizer can cancel it.
+
+---
+
+# 7. The residual-Gaussian representation and the limiting recursion
+
+Theorems 4.4 and 5.1 provide an auxiliary affine Gaussian field before causal evaluation. That field has the exact conditioning representation requested in the question.
+
+## Proposition 7.1 — Valid residual representation — **proved**
+
+Consider an auxiliary causal recursion whose random part consists of predictable affine queries of the initial \(U\). Given its previous linear-query transcript,
+\[
+U=m+P^\perp G,
+\]
+where
+\[
+m=V(V^\top V)^\dagger y,
+\qquad
+P^\perp=I-V(V^\top V)^\dagger V^\top,
+\]
+and \(G\sim N(0,I)\) is conditionally independent.
+
+For a new base-measurable direction \(a\),
+\[
+a^\top U=a^\top m+a^\top P^\perp G,
+\]
+with conditional variance
+\[
+a^\top P^\perp a.
+\tag{7.1}
+\]
+
+Under the first-order certificate, the original readout also contains the feature drift \(Q_d(U,Y)\), the reader drift, and the explicitly bounded remainder in (5.6).
+
+**Proof.** Apply Lemma 3.2 and multiply the conditional Gaussian representation by \(a^\top\). The extra terms are those in Theorem 5.1. \(\square\)
+
+This representation applies exactly to the auxiliary linear-query process. G1 proves convergence of the original process to its limit. It does **not** assert convergence of the original finite-width posteriors.
+
+## Proposition 7.2 — Explicit conditional transition law of the limit — **proved**
+
+Fix \(h\), and set
+\[
+v_j=(h,Z_{<j}),\qquad Y_j=Z_j-b_j(v_j).
+\]
+For the next readout \(r\), define
+\[
+\mathbf K_{<r}
+=
+[K_{ij}(v_i,v_j)]_{i,j<r},
+\]
+\[
+k_r=[K_{jr}(v_j,v_r)]_{j<r},
+\qquad
+\kappa_r=K_{rr}(v_r,v_r).
+\]
+Then
+\[
+\boxed{
+Z_r
+=
+b_r(v_r)
++k_r^\top\mathbf K_{<r}^\dagger Y_{<r}
++\sqrt{\kappa_r-k_r^\top\mathbf K_{<r}^\dagger k_r}\;\xi_r,
+}
+\tag{7.2}
+\]
+where the \(\xi_r\) can be taken as independent standard normals, with unused innovations when the variance is zero.
+
+**Proof.** The previous query locations are measurable functions of the preceding observations. Apply adaptive Gaussian conditioning to the jointly Gaussian frozen field. Its regression mean and Schur-complement variance are the terms in (7.2). Singular covariance matrices are handled by the pseudoinverse, as in Lemma 3.2. \(\square\)
+
+Equation (7.2) is a transition description at a fixed \(h\). Joint dependence across different hyperparameters is specified by the full kernel \(K(v,w)\), not by independently sampling an innovation sequence for each \(h\).
+
+The executed readouts need not be jointly Gaussian. G3’s example \(Z_2=Z_1^2\) is entirely compatible with this theorem.
+
+## Lemma 7.3 — Explicit feature drift for a linear tangent — **proved**
+
+Suppose, conditionally on the independent base,
+\[
+Y=AU+c.
+\]
+Then
+\[
+\mathbb E_UQ_d(U,Y)=\frac{\operatorname{tr}A}{d},
+\]
+and
+\[
+\operatorname{Var}_U(Q_d(U,Y))
+=
+\frac{
+2\|\operatorname{sym}A\|_F^2+\|c\|^2
+}{d^2}.
+\tag{7.3}
+\]
+If \(\|A\|_{\mathrm{op}}\le M_A\), \(\|c\|_d\le M_c\), then
+\[
+\mathbb P\!\left(
+\left|Q_d(U,Y)-\frac{\operatorname{tr}A}{d}\right|>\varepsilon
+\;\middle|\;\mathcal B_d
+\right)
+\le
+\frac{2M_A^2+M_c^2}{d\varepsilon^2}.
+\tag{7.4}
+\]
+
+**Proof.** Expand using
+\[
+\mathbb E[U_iU_jU_kU_l]
+=
+\delta_{ij}\delta_{kl}
++\delta_{ik}\delta_{jl}
++\delta_{il}\delta_{jk}.
+\]
+The centered quadratic form has variance \(2\|\operatorname{sym}A\|_F^2\). Its covariance with \(U^\top c\) is zero by oddness. Apply Chebyshev. \(\square\)
+
+This gives the concrete trace correction when the backward response is linear. Nonlinear Adam responses are covered by the TP expectation in (5.7).
+
+---
+
+# 8. Application to hyper-connections and hyperparameter transfer
+
+Consider the stated architecture with fixed:
+
+- number of streams \(n\);
+- number of blocks;
+- number of training steps;
+- number of scalar readers;
+- number of Sinkhorn iterations.
+
+## Lemma 8.1 — Fixed Sinkhorn has explicit local derivative bounds — **proved**
+
+For the regularized executed map
+\[
+A(Z)=\operatorname{softmax}_{\rm row}(Z)+\varepsilon_S,
+\]
+followed by \(J=2K-1\) alternating column and row normalizations with denominator “sum \(+\varepsilon_S\),” assume
+\[
+\|Z\|_\infty\le M,\qquad \varepsilon_S\ge0.
+\]
+Set
+\[
+a=\frac{e^{-2M}}n+\varepsilon_S,\qquad b=1+\varepsilon_S,
+\]
+\[
+\ell_*=
+\frac{a}
+{(nb+\varepsilon_S)(n+\varepsilon_S)^{J-1}},
+\qquad
+\delta_S=n\ell_*+\varepsilon_S>0.
+\]
+Define
+\[
+A_*=\max\left\{1,\frac{n+1}{\delta_S}\right\},
+\qquad
+B_*=\frac{2n(n+1)}{\delta_S^2}.
+\]
+Then
+\[
+\|DS\|_{\infty\to\infty}\le2A_*^J,
+\tag{8.1}
+\]
+\[
+\|D^2S\|_{\infty,\infty\to\infty}
+\le
+8A_*^J+4B_*J A_*^{2J-2}.
+\tag{8.2}
+\]
+
+**Proof.** Initially all entries lie in \([a,b]\). After the first normalization, entries are at most one and at least \(a/(nb+\varepsilon_S)\). Each further normalization divides this lower bound by at most \(n+\varepsilon_S\). Hence every denominator is at least \(\delta_S\).
+
+For one normalization \(N_i(x)=x_i/s\), \(s=\sum_jx_j+\varepsilon_S\),
+\[
+DN_i(x)[h]=\frac{h_i}{s}-\frac{x_i\sum_jh_j}{s^2}.
+\]
+Since \(x_i/s\le1\), its norm is at most \((n+1)/\delta_S\). Differentiating again bounds its bilinear norm by \(2n(n+1)/\delta_S^2\).
+
+Row softmax has derivative norm at most two and second derivative norm at most eight, obtained by writing its derivatives using centered coordinates \(h_i-\sum_jp_jh_j\). The chain rule gives
+\[
+L_j\le A_*L_{j-1},
+\qquad
+H_j\le A_*H_{j-1}+B_*L_{j-1}^2,
+\]
+with \(L_0=2,H_0=8\). Summing gives (8.1)–(8.2). \(\square\)
+
+Thus finite Sinkhorn itself introduces no singularity on a bounded frozen-logit set, including when \(\varepsilon_S=0\).
+
+## Lemma 8.2 — Stabilized RMSNorm — **proved**
+
+For
+\[
+R_\delta(x)=\frac{x}{\sqrt{Q_d(x)+\delta}},
+\qquad\delta>0,
+\]
+in normalized Hilbert norm,
+\[
+\|DR_\delta(x)\|_{\mathrm{op}}\le\delta^{-1/2},
+\qquad
+\|D^2R_\delta(x)\|\le6\delta^{-1}.
+\tag{8.3}
+\]
+
+**Proof.** Put \(r=\sqrt{Q_d(x)+\delta}\). Then
+\[
+DR_\delta(x)[y]
+=
+\frac yr-\frac{xQ_d(x,y)}{r^3},
+\]
+and
+\[
+\begin{aligned}
+D^2R_\delta(x)[y,z]
+={}&-\frac{
+yQ_d(x,z)+zQ_d(x,y)+xQ_d(y,z)
+}{r^3}\\
+&+\frac{3xQ_d(x,y)Q_d(x,z)}{r^5}.
+\end{aligned}
+\]
+The derivative eigenvalues are \(1/r\) and \(\delta/r^3\). For the Hessian use \(\|x\|_d/r\le1\), Cauchy–Schwarz, and \(r^2\ge\delta\). \(\square\)
+
+Without damping, require a uniform positive lower bound on the relevant RMS values and the neighborhoods used in the derivative estimates.
+
+## What the architecture actually verifies
+
+After freezing the scalar outputs, the update
+\[
+X'_k
+=
+\sum_jM_{jk}X_j
++
+c_kF\!\left(\sum_ja_jX_j\right)
+\]
+is a finite combination of ordinary wide-network operations with fixed scalar coefficients.
+
+The following checks are therefore available:
+
+| Hypothesis | Status for the displayed hyper-connection structure |
+|---|---|
+| Finite causal scalar list at fixed depth and training horizon | Satisfied when all stated counts are fixed |
+| Smooth finite-dimensional mixer | Verified by Lemma 8.1 on frozen compact sets |
+| Dimension-independent RMSNorm derivatives | Verified with positive damping |
+| Independent initial reader probes | Satisfied if the readers are initialized independently of the stream parameters |
+| Ordinary frozen base program belongs to TP/NEXORT | Must be checked for \(F\), normalization details, weight sharing and optimizer implementation |
+| First-order coordinate dependence on readers after training | **Must be proved for the actual parameterization and learning rates** |
+| Reader and feature optimizer scales preserve that first-order dependence | **Must be checked** |
+| Locally uniform TP limits and G2 direction envelope | Must be proved using parameter regularity and moment bounds |
+| Uniform loss moment bound | Must be checked for the loss and finite training dynamics |
+
+Smoothness of Sinkhorn proves the mixer primitive’s regularity. It does not prove the crucial backward-response scaling.
+
+## Theorem 8.3 — Uniform loss convergence and transfer — **proved**
+
+Suppose the hyper-connection program satisfies either Theorem 4.4 or Theorem 5.1, including the listed architecture-specific checks. Suppose the training loss after step \(t\) is a continuous function of the limiting scalar states and averaged observables.
+
+Then
+\[
+\boxed{
+\mathcal L_{t,d}\Rightarrow\mathcal L_t
+\quad\text{in }C(H).
+}
+\tag{8.4}
+\]
+
+If, for some \(p>1\) and \(C<\infty\),
+\[
+\sup_d\mathbb E\|\mathcal L_{t,d}\|_\infty^p\le C,
+\tag{8.5}
+\]
+then
+\[
+\boxed{
+\sup_{h\in H}
+\left|
+\mathbb E\mathcal L_{t,d}(h)
+-
+\mathbb E\mathcal L_t(h)
+\right|\to0.
+}
+\tag{8.6}
+\]
+
+**Proof.** G1 and the continuous mapping theorem give (8.4).
+
+Since \(C(H)\) is separable for compact metric \(H\), take a Skorokhod coupling with almost-sure uniform convergence. Fatou gives the same \(p\)-moment bound for the limit. For any coupling satisfying
+\[
+\mathbb P(\|\mathcal L_{t,d}-\mathcal L_t\|_\infty>\varepsilon)\le q_d,
+\]
+Hölder gives
+\[
+\mathbb E\|\mathcal L_{t,d}-\mathcal L_t\|_\infty
+\le
+\varepsilon+2C^{1/p}q_d^{1-1/p}.
+\tag{8.7}
+\]
+On the Skorokhod coupling, first let \(d\to\infty\), then \(\varepsilon\downarrow0\). The supremum difference of the expectations is bounded by the expected supremum difference. \(\square\)
+
+### Corollary 8.4 — Transfer of expected-loss minimizers — **proved**
+
+Let
+\[
+R_d(h)=\mathbb E\mathcal L_{t,d}(h),\qquad
+R(h)=\mathbb E\mathcal L_t(h),
+\]
+and
+\[
+\Delta_d=\|R_d-R\|_\infty.
+\]
+If
+\[
+R_d(h_d)\le\inf_HR_d+\epsilon_d,
+\]
+then
+\[
+\boxed{
+R(h_d)-\inf_HR\le2\Delta_d+\epsilon_d.
+}
+\tag{8.8}
+\]
+
+If \(R\) has a unique minimizer \(h_*\), define
+\[
+g(\varepsilon)
+=
+\inf_{\operatorname{dist}(h,h_*)\ge\varepsilon}
+\bigl(R(h)-R(h_*)\bigr).
+\]
+Whenever this set is nonempty, compactness and continuity give \(g(\varepsilon)>0\). The explicit condition
+\[
+2\Delta_d+\epsilon_d<g(\varepsilon)
+\tag{8.9}
+\]
+implies \(\operatorname{dist}(h_d,h_*)<\varepsilon\).
+
+**Proof.** Insert \(R_d\) on both sides of the approximate minimization inequality. The gap statement follows immediately. \(\square\)
+
+This is the precise expected-loss hyperparameter-transfer guarantee. Convergence in law alone does not identify a common seedwise optimum.
+
+---
+
+# 9. Which failure mechanisms survive training?
+
+All four G3 mechanisms remain relevant.
+
+| Mechanism | Correct treatment or excluding hypothesis |
+|---|---|
+| Reusing a reader through earlier scalar readouts produces \(Z_2=Z_1^2\) | Allowed. The frozen field is Gaussian; causal evaluation can be non-Gaussian. |
+| Training both reader and features adds two order-one drifts | Both terms in (5.7) must be retained. Omitting feature drift is valid only after proving \(q_{U,Y}=0\). |
+| Broadcasting \(z_1\) into the reader gives \((1+\sqrt d)z_1\) | Violates the first-order reader displacement condition, or the general certificate’s tight mean/kernel conditions. |
+| A perturbation invisible to zeroth-order averaged norms changes the readout by order one | Requires readout-sensitive error control, such as (5.9), or direct control of \(\rho U^\top r_x\). |
+
+For example,
+\[
+\Delta x=\rho U
+\]
+satisfies
+\[
+Q_d(\Delta x)=d^{-1}Q_d(U)\to0,
+\]
+but
+\[
+\rho U^\top\Delta x=Q_d(U)\to1.
+\tag{9.1}
+\]
+The first-order certificate records this as \(Y=U\).
+
+## Proposition 9.1 — Higher chaos can defeat every original-reader affine approximation — **proved**
+
+The full stated primitive library permits
+\[
+x_i=U_i^2-3.
+\]
+Then
+\[
+F_d=\rho\sum_iU_ix_i
+=
+\rho\sum_iH_3(U_i),
+\qquad H_3(u)=u^3-3u.
+\tag{9.2}
+\]
+It has
+\[
+\mathbb EF_d=0,\qquad
+\mathbb EF_d^2=6,
+\]
+and is orthogonal to every coordinate of \(U\).
+
+More strongly, for every base-measurable affine approximation \(b+a^\top U\),
+\[
+\boxed{
+\mathbb P\bigl(
+|F_d-b-a^\top U|\ge\sqrt3
+\mid\mathcal B_d
+\bigr)
+\ge\frac1{2976}.
+}
+\tag{9.3}
+\]
+Thus no such affine approximation has an \(o_{\mathbb P}(1)\) remainder.
+
+Yet
+\[
+F_d\Rightarrow N(0,6).
+\tag{9.4}
+\]
+
+**Proof.** The Hermite identities give
+\[
+\mathbb EH_3(U)^2=6,\qquad
+\mathbb EH_3(U)^4=3348.
+\]
+Condition on the base and put
+\[
+S_i=\rho H_3(U_i)-a_iU_i,\qquad
+v_i=\mathbb ES_i^2=6/d+a_i^2.
+\]
+Using \((x-y)^4\le8(x^4+y^4)\),
+\[
+\mathbb ES_i^4
+\le26784/d^2+24a_i^4
+\le744v_i^2.
+\]
+Independence and symmetry imply, for \(W=\sum_iS_i-b\),
+\[
+\mathbb EW^2=6+\|a\|^2+b^2,
+\]
+\[
+\mathbb EW^4\le744(\mathbb EW^2)^2.
+\]
+Paley–Zygmund applied to \(W^2\) at half its mean gives (9.3). The iid central limit calculation is a special case of Theorem 10.1 below. \(\square\)
+
+Reader isolation can rule this example out at initialization. A training-closure proof must establish the required property after training as well.
+
+The obstruction is stronger than non-Gaussianity of the final limit: this example has a Gaussian limit, but its randomness cannot be approximated by the original readers’ first chaos.
+
+---
+
+# 10. A proved extension beyond original-reader projections
+
+There is a useful larger class for which one can prove the required fluctuation theorem directly: programs with independent coordinate rows after freezing.
+
+## Theorem 10.1 — Nonlinear iid-row readout closure — **proved**
+
+Fix \(R,m\), let \(D=[0,1]^m\), and choose an even integer
+\[
+q=2p>\max\{m,2\}.
+\]
+Let \(V_i\) be iid row seeds, containing all initial randomness for coordinate \(i\).
+
+Suppose the frozen coordinate products have the expansion
+\[
+P_{r,d,i}(v)
+=
+\phi_r(V_i;v)
++\rho\psi_r(V_i;v)
++\rho^2R_{r,d,i}(v).
+\tag{10.1}
+\]
+Assume:
+
+1. The \(\phi_r,\psi_r\) have almost-sure continuous paths.
+2. For every frozen \(v\),
+   \[
+   \mathbb E\phi_r(V;v)=0.
+   \]
+3. For constants \(M_\phi,L_\phi,M_\psi,L_\psi\),
+   \[
+   \|\phi_r(V;0)\|_{L^q}\le M_\phi,
+   \]
+   \[
+   \|\phi_r(V;v)-\phi_r(V;w)\|_{L^q}
+   \le L_\phi\|v-w\|,
+   \]
+   and the analogous bounds hold for \(\psi_r\).
+4. The remainder has the uniform bound
+   \[
+   M_R=
+   \sup_{d,i}
+   \mathbb E\max_r\sup_v|R_{r,d,i}(v)|<\infty.
+   \tag{10.2}
+   \]
+   The remainders need not be independent across coordinates.
+
+Define
+\[
+T_{r,d}(v)=\rho\sum_iP_{r,d,i}(v).
+\]
+Then the decomposition is G1-admissible, with drift
+\[
+\boxed{b_r(v)=\mathbb E\psi_r(V;v)}
+\tag{10.3}
+\]
+and Gaussian-field kernel
+\[
+\boxed{
+K_{rq}(v,w)
+=
+\mathbb E[\phi_r(V;v)\phi_q(V;w)].
+}
+\tag{10.4}
+\]
+
+The leading \(\phi_r\) may be arbitrarily nonlinear in the initial reader coordinates.
+
+### Proof
+
+For centered iid \(Y_i\) and \(q=2p\),
+\[
+\mathbb E\left|\rho\sum_iY_i\right|^{2p}
+\le
+C_p\mathbb E|Y_1|^{2p},
+\qquad C_p=p^{2p+1}.
+\tag{10.5}
+\]
+To prove this, expand the \(2p\)-th power. Terms containing an index exactly once vanish. Every surviving term uses at most \(p\) distinct indices. There are at most \(d^k k^{2p}\) terms using \(k\) indices, and Hölder bounds each expectation by \(\mathbb E|Y_1|^{2p}\). Divide by \(d^p\) and sum over \(k\le p\).
+
+Apply (10.5) to
+\[
+F_{r,d}(v)=\rho\sum_i\phi_r(V_i;v).
+\]
+Its increments satisfy
+\[
+\mathbb E|F_{r,d}(v)-F_{r,d}(w)|^q
+\le C_pL_\phi^q\|v-w\|^q.
+\tag{10.6}
+\]
+The basepoint moments are uniformly bounded.
+
+For finite-dimensional convergence, take a linear combination
+\[
+H(V)=\sum_j\theta_j\phi_{r_j}(V;v_j),
+\qquad \mathbb EH=0,
+\]
+with variance \(\sigma_H^2\). Taylor’s theorem gives
+\[
+\left|
+\mathbb Ee^{iH/\sqrt d}
+-
+1+\frac{\sigma_H^2}{2d}
+\right|
+\le
+\frac{\mathbb E|H|^3}{6d^{3/2}}.
+\]
+For \(d\ge\max\{1,\sigma_H^2\}\), raising to the \(d\)-th power and comparing with the exponential yields
+\[
+\left|
+\mathbb E e^{i\rho\sum_iH(V_i)}
+-e^{-\sigma_H^2/2}
+\right|
+\le
+\frac{\mathbb E|H|^3}{6\sqrt d}
++
+\frac{\sigma_H^4}{4d}.
+\tag{10.7}
+\]
+Thus the finite-dimensional limits are Gaussian with kernel (10.4).
+
+For tightness, put \(\gamma=1-m/q>0\). A dyadic chaining argument applied to (10.6) bounds the \(L^q\) modulus from mesh \(2^{-J}\) by a constant times \(2^{-J\gamma}\): at level \(j\), there are at most \(R2^{jm}\) parent–child increments, each with \(L^q\) norm at most \(C_p^{1/q}L_\phi\sqrt m\,2^{-j}\). Their maximum has norm at most
+\[
+C_p^{1/q}L_\phi\sqrt m\,R^{1/q}2^{-j\gamma}.
+\]
+Sum over \(j>J\). Continuous interpolation of the dyadic grid gives finite-dimensional approximants with uniformly vanishing error. This proves tightness in \(C(D;\mathbb R^R)\), and hence the asserted functional Gaussian limit.
+
+The same argument applied to centered \(\psi\) gives
+\[
+\mathbb E\max_r\sup_v
+\left|
+\frac1d\sum_i\psi_r(V_i;v)-b_r(v)
+\right|
+\le\frac{C_\psi}{\sqrt d},
+\]
+where one valid constant is
+\[
+C_\psi
+=
+2C_p^{1/q}R^{1/q}
+\left(
+M_\psi+
+\frac{L_\psi\sqrt m}{2^\gamma-1}
+\right).
+\]
+Finally,
+\[
+\mathbb E\left\|
+d^{-3/2}\sum_iR_{d,i}
+\right\|_\infty
+\le\frac{M_R}{\sqrt d}.
+\]
+Therefore
+\[
+\boxed{
+\mathbb P(\|T_d-b-F_d\|_\infty>\varepsilon)
+\le
+\frac{C_\psi+M_R}{\varepsilon\sqrt d}.
+}
+\tag{10.8}
+\]
+Apply G1. \(\square\)
+
+This theorem certifies nonlinear Gaussian-chaos innovations such as (9.2). It applies to fixed-step coordinate-only training programs when their frozen row products satisfy the centering and expansion conditions.
+
+Shared dense wide matrices generally remove the independent-row structure. Their treatment requires an additional fluctuation theorem.
+
+---
+
+# 11. Rates and growing numbers of training steps
+
+There are three distinct quantitative inputs:
+
+1. approximation of frozen drifts and averaged observables;
+2. approximation of the frozen fluctuation fields;
+3. amplification through scalar feedback.
+
+An \(O(d^{-1/2})\) algebraic remainder from G4 supplies only part of the first two.
+
+## Lemma 11.1 — Quantitative causal composition — **proved**
+
+Let \(T_{r,d},T_r\) be coupled frozen maps on
+\[
+H\times[-M,M]^{r-1}.
+\]
+Suppose, on an event \(E_d\),
+
+- the limiting executed values lie in \([-M+\zeta,M-\zeta]\);
+- \(\|T_{r,d}-T_r\|_\infty\le\delta_d\);
+- each \(T_r\) is \(L\)-Lipschitz in its scalar history in maximum norm.
+
+Put
+\[
+G_R(L)=\sum_{j=0}^{R-1}L^j.
+\]
+If
+\[
+\delta_dG_R(L)\le\zeta,
+\tag{11.1}
+\]
+then
+\[
+\boxed{
+\max_{r\le R}\|Z_{r,d}-Z_r\|_\infty
+\le\delta_dG_R(L).
+}
+\tag{11.2}
+\]
+
+If an observable has frozen approximation error \(\delta_{A,d}\) and history Lipschitz constant \(L_A\), then
+\[
+\boxed{
+\|\widehat A_d-a(\cdot,Z)\|_\infty
+\le
+\delta_{A,d}+L_A\delta_dG_R(L).
+}
+\tag{11.3}
+\]
+
+**Proof.** Inductively,
+\[
+|Z_{r,d}-Z_r|
+\le
+\delta_d+
+L\max_{j<r}|Z_{j,d}-Z_j|
+\le\delta_dG_r(L).
+\]
+The margin condition keeps all evaluations inside the box. The observable bound follows by inserting \(a(\cdot,Z_d)\). \(\square\)
+
+A sharper dependency-specific form is available. If
+\[
+|T_r(s)-T_r(s')|
+\le\sum_{j<r}\ell_{rj}|s_j-s_j'|,
+\]
+and \(\Lambda=(\ell_{rj})\) is strictly lower triangular, then
+\[
+\boxed{
+e\le(I-\Lambda)^{-1}\delta
+=
+\sum_{k=0}^{R-1}\Lambda^k\delta.
+}
+\tag{11.4}
+\]
+Repeated substitution proves this finite identity.
+
+## Lemma 11.2 — A rate from Gaussian covariance kernels — **proved**
+
+Suppose \(F_{r,d}\), conditional on the independent base, are jointly centered Gaussian fields on \([0,1]^m\), and \(F_r\) are centered Gaussian fields with deterministic kernel \(K\).
+
+Assume both families have continuous paths and satisfy
+\[
+\mathbb E|F_r(v)-F_r(w)|^q
+\le L_{\mathrm{inc}}^q\|v-w\|^q,
+\qquad q>m,
+\]
+with the same bound for \(F_{r,d}\). Assume
+\[
+\mathbb E\sup_{r,s,v,w}
+|K^d_{rs}(v,w)-K_{rs}(v,w)|
+\le\kappa_d.
+\tag{11.5}
+\]
+Let
+\[
+\gamma=1-\frac mq,
+\qquad
+C_{\mathrm{mod}}
+=
+\frac{
+L_{\mathrm{inc}}\sqrt m\,R^{1/q}2^{m/q}
+}{
+2^\gamma-1
+}.
+\]
+For every \(J\ge0\), there exists a coupling such that
+\[
+\boxed{
+\mathbb E\max_r\|F_{r,d}-F_r\|_\infty
+\le
+R(2^J+1)^m\sqrt{\kappa_d}
++
+2C_{\mathrm{mod}}2^{-J\gamma}.
+}
+\tag{11.6}
+\]
+
+**Proof.** The dyadic increment argument used above gives the modulus term \(C_{\mathrm{mod}}2^{-J\gamma}\) for each field family.
+
+The joint grid vector has dimension
+\[
+N=R(2^J+1)^m.
+\]
+Conditional on the base, couple its two Gaussian laws using
+\[
+A_d^{1/2}G,\qquad A^{1/2}G.
+\]
+For positive semidefinite matrices,
+\[
+\|A_d^{1/2}-A^{1/2}\|_{\mathrm{op}}
+\le\|A_d-A\|_{\mathrm{op}}^{1/2}.
+\tag{11.7}
+\]
+To see this, let \(\epsilon=\|A_d-A\|_{\mathrm{op}}\). Operator monotonicity of square root gives
+\[
+A_d^{1/2}\preceq(A+\epsilon I)^{1/2}
+\preceq A^{1/2}+\sqrt\epsilon I,
+\]
+and interchange \(A,A_d\). Operator monotonicity itself follows from the spectral integral
+\[
+X^{1/2}
+=
+\frac1\pi\int_0^\infty
+X(X+tI)^{-1}t^{-1/2}\,dt
+\]
+and inverse order.
+
+Consequently,
+\[
+\mathbb E_G\|(A_d^{1/2}-A^{1/2})G\|_2^2
+\le
+N^2\max_{i,j}|(A_d-A)_{ij}|.
+\]
+The expected grid error is at most \(N\sqrt{\kappa_d}\).
+
+Extend the coupled grid values to their full fields by regular conditional Gaussian laws, preserving all marginals. Add the two modulus errors. \(\square\)
+
+If
+\[
+\kappa_d\le C_Kd^{-a},
+\]
+choose
+\[
+J=
+\left\lfloor
+\frac{a\log_2d}{2(m+\gamma)}
+\right\rfloor.
+\]
+Then
+\[
+\boxed{
+\mathbb E\max_r\|F_{r,d}-F_r\|_\infty
+\le
+\left[
+R2^m\sqrt{C_K}
++
+2^{\gamma+1}C_{\mathrm{mod}}
+\right]
+d^{-\nu},
+\qquad
+\nu=\frac{a\gamma}{2(m+\gamma)}.
+}
+\tag{11.8}
+\]
+
+This bound permits singular kernels; it requires no eigenvalue gap. It is conservative, but explicit.
+
+For G2’s direction envelope, take
+\[
+L_{\mathrm{inc}}
+=
+\bigl(\mathbb E|N(0,1)|^q\bigr)^{1/q}L_{\mathrm{dir}}.
+\]
+
+### Combining the bounds
+
+Suppose the non-Gaussian parts of the frozen approximation have error at most \(\delta_d\), the required localization and Lipschitz conditions fail with probability at most \(p_d\), and the Gaussian coupling error has expected supremum at most \(g_d\).
+
+For every \(u_d>0\) satisfying
+\[
+(\delta_d+u_d)G_R(L)\le\zeta,
+\]
+Lemmas 11.1–11.2 and Markov give
+\[
+\mathbb P\!\left(
+\max_r\|Z_{r,d}-Z_r\|_\infty
+>
+(\delta_d+u_d)G_R(L)
+\right)
+\le p_d+\frac{g_d}{u_d}.
+\tag{11.9}
+\]
+
+This is a complete quantitative readout theorem once the quantitative TP inputs are supplied.
+
+## Theorem 11.3 — Growing horizon — **proved**
+
+For each \(d\), let
+\[
+R_d\le r_0(t(d)+1).
+\]
+Suppose the quantitative hypotheses above hold to that horizon. Then convergence follows whenever
+\[
+p_d\to0,\qquad
+\delta_dG_{R_d}(L_d)\to0,\qquad
+g_dG_{R_d}(L_d)\to0,
+\tag{11.10}
+\]
+together with the analogous observable bound and the localization margin condition.
+
+Indeed, choose
+\[
+u_d=\sqrt{g_d/G_{R_d}(L_d)}.
+\]
+Both its contribution to the error and its Markov failure probability equal
+\[
+\sqrt{g_dG_{R_d}(L_d)}.
+\]
+Apply (11.9). \(\square\)
+
+### Explicit horizons under a supplied power rate
+
+If the coupled total field error is at most \(Cd^{-\alpha}\) with probability tending to one and \(L>1\) is fixed, then
+\[
+t(d)\le
+\frac{\alpha}{2r_0\log L}\log d
+\tag{11.11}
+\]
+gives
+\[
+\max_r\|Z_{r,d}-Z_r\|_\infty
+\le
+\frac{CL^{r_0}}{L-1}d^{-\alpha/2}.
+\]
+For a margin \(\zeta>0\), a sufficient threshold is
+\[
+d\ge
+\left(
+\frac{CL^{r_0}}{(L-1)\zeta}
+\right)^{2/\alpha}.
+\]
+
+For \(L=1\), the bound is \(CR_dd^{-\alpha}\). For \(L<1\), it is at most \(Cd^{-\alpha}/(1-L)\), provided the approximation hypotheses themselves remain valid throughout the horizon.
+
+There is an additional dimension issue: freezing a longer history usually gives \(m_d=O(t)\). A fixed \(q\) in G2 then ceases to satisfy \(q>m_d\).
+
+For example, under uniform kernel error \(O(d^{-a})\), \(q_d=2m_d\), at most exponential growth of the displayed constants, and bounded feedback amplification per step, the explicit grid bound above supports
+\[
+\boxed{t(d)=o(\sqrt{\log d}).}
+\tag{11.12}
+\]
+The negative logarithm of the rate is of order \((\log d)/t\), while the entropy and feedback costs are of order \(t\). The stated condition makes the former dominate.
+
+A stronger uniform coupling theorem can support the logarithmic horizon in (11.11). G1–G2 alone do not supply one.
+
+## Proposition 11.4 — No universal rate or unbounded horizon follows from the qualitative assumptions — **proved**
+
+**Arbitrarily slow convergence.** Let \(a_d\downarrow0\) at any prescribed rate and set \(x_{d,i}=1+a_d\). Then
+\[
+F_d=\rho\sum_iU_ix_{d,i}
+\sim N(0,(1+a_d)^2),
+\]
+and all qualitative G2 conditions hold. Nevertheless,
+\[
+W_1(\mathcal L(F_d),N(0,1))
+=
+a_d\sqrt{\frac2\pi}.
+\tag{11.13}
+\]
+The common-Gaussian coupling gives the upper bound; the 1-Lipschitz test function \(|x|\) gives the matching lower bound.
+
+**No universal growing horizon.** For any proposed \(t(d)\to\infty\), fix \(L>1\) and take
+\[
+Z_{0,d}=L^{-t(d)}G,\qquad
+Z_{s+1,d}=LZ_{s,d}.
+\]
+For each fixed \(s\), \(Z_{s,d}\to0\), but
+\[
+Z_{t(d),d}=G
+\]
+for every \(d\).
+
+Both examples use smooth operations. They show exactly why quantitative input convergence and feedback stability are indispensable. \(\square\)
+
+---
+
+# 12. What the engine may certify, and the next theorem
+
+The proved result supports the following certification logic:
+
+1. **Compile the exact total training program**, including backward operations and optimizer state.
+2. **Freeze the finite causal scalar feedback list**, including averaged scalar feedback.
+3. Establish either:
+   - the first-order reader-dependence certificate of Theorem 5.1; or
+   - the general first-chaos certificate of Theorem 4.4.
+4. Compute the feature drift, reader drift and joint frozen kernel from the corresponding TP programs.
+5. Verify uniformity and the loss moment bound.
+6. Emit the finite-step distributional limit and the expected-risk transfer statement.
+7. Emit a growing-horizon guarantee only when quantitative concentration, kernel and amplification bounds have also been proved.
+
+For Lean, the useful separation is between the deterministic algebra and Taylor lemmas, the Gaussian projection and conditioning lemmas, the uniform probabilistic lemmas, and the final application of G1–G2. This keeps an architecture proof responsible for explicit certificates rather than an informal claim that it “is in μP.”
+
+### Most valuable next result — **heuristic research target**
+
+The next substantial extension is a **quantified functional fluctuation theorem for frozen TP/NEXORT programs with shared wide matrices**. It would jointly track:
+
+- original-reader Gaussian projections;
+- centered nonlinear coordinate sums such as higher Hermite chaoses;
+- \(d^{-1/2}\)-scale fluctuations of averaged scalars;
+- correlations induced by shared matrices, transposes and optimizer history.
+
+Theorem 10.1 proves this extension for independent rows. A shared-matrix version would certify architectures that fail the first-chaos test while still having controlled readout limits.
+
+The central conclusion for the proposed engine is therefore precise: **finite-step training closure is available once the frozen readout fluctuations are certified. Exact Gaussian conditioning on the actual trained transcript is not a valid substitute for that certificate, and maximal-update scaling alone does not provide it.**

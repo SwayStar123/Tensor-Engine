@@ -1,0 +1,2171 @@
+# Result
+
+**Proved:** The universal target is false under the assumptions you gave. The TP law of large numbers and marginal fluctuation CLT do **not** imply:
+
+- that nesting substantially reduces the variance of the relevant contrasts;
+- that a computable control evaluated on the same draws has correlation tending to one;
+- that removing the first fluctuation leaves variance \(O(n^{-2})\);
+- that the residual is Gaussian;
+- or that a fixed learning-rate grid identifies the actual optimum.
+
+There is, however, a rigorous replacement that is suitable for a validation engine:
+
+> **Use exact marginal couplings, treat each seed’s complete collection of runs as one observation, and separate three certificates: a mean/bias certificate, a variance-reduction certificate, and a calibration certificate.**
+
+An explicit \(L^2\) stochastic expansion gives the \(O(n^{-2})\) control-variate result. Independently of whether that expansion is available, paired seed vectors support correctly calibrated tests. For learning-rate drift, a test of the equation defining the optimum avoids the instability of fitted vertex ratios.
+
+I give the constructions, counterexamples, tests, power formulas, and proofs below. Every mathematical result is marked **proved** under its stated hypotheses. Implementation recommendations are marked **heuristic**. There are no simulation results.
+
+I take your TP limit theorems as given. For bibliographic precision, the adaptive-optimizer extension is TP IVb; IV and V supply the feature-learning and hyperparameter-transfer context. None of the additional finite-sample claims below is being attributed to those papers. [arxiv.org](https://arxiv.org/abs/2011.14522?utm_source=chatgpt.com)
+
+---
+
+# 1. Define the target and the independent observation correctly
+
+Write
+
+\[
+\mu_n=\mathbb E Y_n.
+\]
+
+Fix the widths, learning-rate grid, training duration, and observables used by a gate. One seed produces a vector
+
+\[
+Y_s\in\mathbb R^p
+\]
+
+containing **all** those observations. Different vectors \(Y_s\) are independent; coordinates within a vector may be arbitrarily coupled.
+
+## Lemma 1 — Data-stream conditioning matters  
+**Proved.**
+
+Let \(D\) denote the minibatch stream. Then
+
+\[
+\operatorname{Cov}(Y_j,Y_\ell)
+=
+\operatorname{Cov}_D\!\left(
+\mathbb E[Y_j\mid D],\mathbb E[Y_\ell\mid D]
+\right)
++
+\mathbb E_D\operatorname{Cov}(Y_j,Y_\ell\mid D).
+\tag{1}
+\]
+
+Consequently:
+
+1. To test \(\mathbb E_{\mathrm{init},D}Y\), draw an independent data stream for each seed vector, and share it across configurations **within** that vector.
+2. Reusing one data stream across every initialization seed tests a conditional mean, \(\mathbb E_{\mathrm{init}}[Y\mid D]\).
+3. An initialization control satisfying \(\mathbb E[C\mid D]=0\) cannot remove the variance of \(\mathbb E[Y\mid D]\).
+
+**Proof.** Expand covariance after writing
+
+\[
+Y=\mathbb E[Y\mid D]+\bigl(Y-\mathbb E[Y\mid D]\bigr).
+\]
+
+The cross terms vanish by conditional expectation. For the last claim, subtracting such a control leaves the conditional mean unchanged, so total variance retains the first term of (1). ∎
+
+Thus a deterministic unconditional TP limit requires either conditioning on the data stream or an additional assertion that the limiting observable does not depend on it.
+
+## Lemma 2 — The stipulated centering excludes the slow-power alternative under moment control  
+**Proved.**
+
+Suppose
+
+\[
+\sqrt n(Y_n-Y_\infty)\Rightarrow N(0,v)
+\]
+
+and these scaled variables are uniformly integrable. Then
+
+\[
+\mu_n-Y_\infty=o(n^{-1/2}).
+\tag{2}
+\]
+
+In particular, a persistent mean term \(\delta n^{-0.3}\), \(\delta\ne0\), is incompatible with these hypotheses.
+
+**Proof.** Uniform integrability and convergence in distribution imply convergence of expectations. The limiting Gaussian has mean zero. ∎
+
+For power calculations against the slow-decay alternative, the appropriate fluctuation statement is therefore
+
+\[
+\sqrt n(Y_n-\mu_n)\Rightarrow N(0,v),
+\tag{3}
+\]
+
+or a finite-width statistical model. The null and alternative need not obey the same centering at \(Y_\infty\).
+
+Also, an integer-power expansion of \(\mu_n\) is an additional hypothesis. For example, a deterministic bias \(n^{-3/4}\) is compatible with the stipulated centered CLT but is not an integer-power correction.
+
+---
+
+# 2. Exact couplings across widths
+
+## Theorem 3 — Gaussian-array coupling preserves every finite-width law  
+**Proved.**
+
+For each independently initialized parameter tensor \(a\), create a separate infinite array \(G^a\) of iid \(N(0,1)\) variables. At width \(n\), define, for a matrix,
+
+\[
+W^a_n(i,j)
+=
+\frac{\sigma_a(n)}{\sqrt{d_{\mathrm{in},a}(n)}}G^a_{ij},
+\]
+
+over its required shape.
+
+Use analogous prefixes for Gaussian vectors, and share the data stream and other random tapes across configurations within a seed vector.
+
+Provided that:
+
+- separate tensors use independent arrays when their prescribed initialization is independent;
+- tied parameters and transposes reuse the same array;
+- each width applies its own prescribed scaling;
+- each configuration executes its original computation;
+
+the entire width-\(n\) training run has exactly its original marginal distribution.
+
+**Proof.** Each finite subarray has the required independent standard-normal entries. Deterministic rescaling gives the prescribed initialization law, including the required independence and parameter sharing. Training is a measurable function of initialization, data, and auxiliary randomness. Applying that function preserves equality in distribution. ∎
+
+This applies to SGD and Adam without a smoothness assumption. Smoothness becomes relevant to fluctuation and control-variate guarantees, not to marginal preservation.
+
+A shared random-feature construction is equally valid **when it samples the original finite-width model**. Replacing a finite network by a sample from its limiting GP generally changes its marginal law and is not an admissible coupling.
+
+### Practical indexing
+
+**Heuristic:** Generate randomness by semantic keys such as
+
+\[
+(\text{seed},\text{tensor},\text{row},\text{column},
+ \text{training step},\text{example}).
+\]
+
+Simply resetting a sequential RNG to the same seed is insufficient for reliable alignment: different tensor sizes change which draws are consumed later.
+
+---
+
+## 2.1 What joint TP limit can actually be obtained?
+
+## Theorem 4 — Joint limit through an augmented TP  
+**Proved, conditional on the stated closure property.**
+
+Let \(n_j=\lfloor r_jN\rfloor\), with fixed positive ratios \(r_j\), and couple the widths by Gaussian-array nesting.
+
+Assume the granted TP CLT applies to the augmented program containing all executions, including deterministic coordinate masks or an equivalent finite-population formulation.
+
+Then
+
+\[
+\sqrt N\,(Y_{n_1}-Y_\infty,\ldots,Y_{n_m}-Y_\infty)
+\Rightarrow N(0,K),
+\tag{4}
+\]
+
+where \(K\) is obtained by applying the fluctuation rules to the **augmented coupled program**.
+
+If additionally, for some \(\epsilon>0\),
+
+\[
+\sup_N
+\mathbb E\left\|
+\sqrt N\,(Y_{n_j}-Y_\infty)_{j=1}^m
+\right\|^{2+\epsilon}<\infty,
+\tag{5}
+\]
+
+then
+
+\[
+\operatorname{Cov}(Y_{n_j},Y_{n_\ell})
+=
+\frac{K_{j\ell}}{N}+o(N^{-1}).
+\tag{6}
+\]
+
+Equivalently, the covariance in the limit of the individually scaled variables
+\(\sqrt{n_j}(Y_{n_j}-Y_\infty)\) is
+\(\sqrt{r_jr_\ell}K_{j\ell}\).
+
+**Proof.** For square matrices, embed each execution in width \(N\). If \(P_j\) selects the first \(n_j\) coordinates,
+
+\[
+W_{n_j}
+=
+\sqrt{\frac{N}{n_j}}\,P_jW_NP_j
+\]
+
+on the active coordinates. Mask after nonlinearities and compute averages using \(n_j\), not \(N\). This gives exactly the nested executions.
+
+The augmented-program CLT gives (4). Condition (5) gives uniform integrability of products of scaled coordinates, so first and second moments converge, proving (6). ∎
+
+**Important qualification:** If the supplied TP theorem only accepts a homogeneous population of iid Gaussian coordinate inputs, mask closure is an additional proof obligation. Separate marginal CLTs do not prove it.
+
+Even when this theorem applies, it gives an **architecture-dependent covariance**, not a universal \(1/\max(n_j,n_\ell)\) formula. It also supplies no explicit finite-width error rate unless a quantitative fluctuation theorem is added.
+
+---
+
+## 2.2 A quantitative covariance theorem
+
+The following stronger certificate yields explicit rates.
+
+## Theorem 5 — Nested influence representation  
+**Proved.**
+
+Suppose, on a common iid sequence \(U_1,U_2,\ldots\),
+
+\[
+Y_n-\mu_n
+=
+\frac1n\sum_{i=1}^n\psi(U_i)+R_n,
+\tag{7}
+\]
+
+with
+
+\[
+\mathbb E\psi=0,\qquad
+\mathbb E\psi^2=s^2,\qquad
+\mathbb ER_n=0,\qquad
+\|R_n\|_2\le \frac{M}{n}.
+\tag{8}
+\]
+
+Then for \(p\le q\),
+
+\[
+\operatorname{Cov}(Y_p,Y_q)=\frac{s^2}{q}+\varepsilon_{pq},
+\]
+
+where
+
+\[
+|\varepsilon_{pq}|
+\le
+\frac{sM}{\sqrt p\,q}
++
+\frac{sM}{p\sqrt q}
++
+\frac{M^2}{pq}.
+\tag{9}
+\]
+
+For any contrast \(c\in\mathbb R^m\), define
+
+\[
+V_0=s^2\sum_{j,\ell}
+\frac{c_jc_\ell}{\max(n_j,n_\ell)},
+\qquad
+B=M\sum_j\frac{|c_j|}{n_j}.
+\]
+
+Then
+
+\[
+\boxed{
+\bigl(\max\{\sqrt{V_0}-B,0\}\bigr)^2
+\le
+\operatorname{Var}\!\left(\sum_jc_jY_{n_j}\right)
+\le
+(\sqrt{V_0}+B)^2.
+}
+\tag{10}
+\]
+
+At fixed width ratios, the joint fluctuation limit is Gaussian with covariance
+
+\[
+\operatorname{Cov}(Z_j,Z_\ell)
+=
+s^2\sqrt{\frac{\min(r_j,r_\ell)}
+                    {\max(r_j,r_\ell)}}.
+\tag{11}
+\]
+
+**Proof.** The covariance of the two empirical sums is
+
+\[
+\frac{1}{pq}\sum_{i\le p}\mathbb E\psi(U_i)^2=\frac{s^2}{q}.
+\]
+
+Apply Cauchy–Schwarz to the two sum–remainder terms and the remainder–remainder term to obtain (9).
+
+For (10), the leading contrast has \(L^2\) norm \(\sqrt{V_0}\); its remainder has norm at most \(B\). Apply the triangle and reverse-triangle inequalities in \(L^2\).
+
+For the joint CLT, split the iid sequence into the finitely many intervals ending at the widths. Cramér–Wold reduces the claim to sums of independent blocks of centered iid variables. The ordinary CLT gives the Gaussian limit. Finally,
+
+\[
+\Pr\{\sqrt{n_j}|R_{n_j}|>\epsilon\}
+\le \frac{M^2}{\epsilon^2 n_j},
+\]
+
+so the remainders vanish jointly in probability. ∎
+
+The certificate (7) is substantially stronger than identifying a marginal Gaussian limit.
+
+---
+
+## 2.3 How much does nesting save?
+
+For the exact empirical-mean case \(R_n=0\),
+
+\[
+\begin{aligned}
+\operatorname{Var}_{\mathrm{ind}}(Y_q-Y_p)
+  &=s^2\left(\frac1p+\frac1q\right),\\
+\operatorname{Var}_{\mathrm{nested}}(Y_q-Y_p)
+  &=s^2\left(\frac1p-\frac1q\right).
+\end{aligned}
+\]
+
+Thus
+
+\[
+\boxed{
+\frac{V_{\mathrm{nested}}}{V_{\mathrm{ind}}}
+=
+\frac{q-p}{q+p}.
+}
+\tag{12}
+\]
+
+**Proved:** Doubling widths gives a factor \(1/3\), not a reduction by a factor proportional to width. For adjacent widths \(q=p+d\) with fixed \(d\), the nested variance is \(O(p^{-2})\), compared with \(O(p^{-1})\) independently.
+
+Positive correlation does not improve every contrast. For example, under this same exact empirical-mean model, take
+
+\[
+(n_1,n_2,n_3)=(N,2N,100N),\qquad c=(1,1,-2).
+\]
+
+Then
+
+\[
+V_{\mathrm{ind}}=\frac{77s^2}{50N},
+\qquad
+V_{\mathrm{nested}}=\frac{123s^2}{50N}.
+\tag{13}
+\]
+
+This zero-sum contrast becomes noisier.
+
+**Proof.** Substitute the diagonal independent covariance or the nested covariance \(s^2/\max(n_j,n_\ell)\) into \(c^\top\Sigma c\). ∎
+
+In general,
+
+\[
+V_{\mathrm{coupled}}-V_{\mathrm{ind}}
+=
+2\sum_{j<\ell}c_jc_\ell\operatorname{Cov}(Y_j,Y_\ell).
+\tag{14}
+\]
+
+The correct objective is variance on the **tested contrast space**, not average pairwise correlation.
+
+---
+
+## 2.4 A TP counterexample to strong nesting gains
+
+## Theorem 6 — Permutation symmetry does not guarantee useful nesting correlation  
+**Proved.**
+
+Let
+
+\[
+W_n=\frac1{\sqrt n}G_{[n]\times[n]},\qquad
+h_n=W_n\mathbf1,
+\qquad
+Y_n=\frac1n\sum_{i=1}^nH_d(h_{n,i}),
+\]
+
+where \(H_d\) is the probabilists’ Hermite polynomial of degree \(d\ge1\).
+
+This is a polynomial TP at initialization. Its observable is invariant under row and column permutations. Yet, for \(p\le q\),
+
+\[
+\mathbb EY_n=0,\qquad
+\operatorname{Var}(Y_n)=\frac{d!}{n},
+\]
+
+\[
+\boxed{
+\operatorname{Cov}(Y_p,Y_q)
+=
+\frac{d!}{q}\left(\frac pq\right)^{d/2},
+\quad
+\operatorname{Corr}(Y_p,Y_q)
+=
+\left(\frac pq\right)^{(d+1)/2}.
+}
+\tag{15}
+\]
+
+For every fixed ratio \(q/p>1\), nesting’s variance improvement can be arbitrarily small as the fixed polynomial degree increases.
+
+**Proof.** Within each width, the \(h_{n,i}\) are iid standard normals. For an overlapping row,
+
+\[
+\operatorname{Corr}(h_{p,i},h_{q,i})=\sqrt{p/q}.
+\]
+
+For jointly standard normal \(X,Y\) with correlation \(\rho\),
+
+\[
+\mathbb E[H_d(X)H_d(Y)]=d!\rho^d.
+\]
+
+To verify this identity, expand
+
+\[
+\mathbb E\left[e^{tX-t^2/2}e^{uY-u^2/2}\right]=e^{\rho tu}
+\]
+
+in powers of \(t,u\). Only the \(p\) shared rows contribute to covariance, giving (15). The ordinary iid CLT applies at each width. ∎
+
+Thus even a smooth, permutation-symmetric TP can retain almost none of the useful nesting correlation.
+
+---
+
+# 3. Optimal couplings
+
+## Theorem 7 — Optimal coupling for one scalar difference  
+**Proved.**
+
+For square-integrable scalar marginals \(X,Y\), let \(Q_X,Q_Y\) be their quantile functions. Then
+
+\[
+\boxed{
+\inf_{\text{couplings}}\operatorname{Var}(X-Y)
+=
+\int_0^1[Q_X(u)-Q_Y(u)]^2\,du
+-(\mathbb EX-\mathbb EY)^2.
+}
+\tag{16}
+\]
+
+The infimum is attained by
+
+\[
+X=Q_X(U),\qquad Y=Q_Y(U),\qquad U\sim\mathrm{Unif}(0,1).
+\]
+
+For Gaussian marginals with standard deviations \(s_X,s_Y\),
+
+\[
+\inf\operatorname{Var}(X-Y)=(s_X-s_Y)^2.
+\tag{17}
+\]
+
+**Proof.** Minimizing the variance is equivalent to maximizing \(\mathbb E[XY]\). For bounded nonnegative variables,
+
+\[
+\mathbb E[XY]
+=
+\int_0^\infty\!\!\int_0^\infty
+\Pr(X>a,Y>b)\,da\,db
+\]
+
+and
+
+\[
+\Pr(X>a,Y>b)\le
+\min\{\Pr(X>a),\Pr(Y>b)\}.
+\]
+
+Common quantiles attain this bound simultaneously. Truncation and \(L^2\) convergence extend the result to square-integrable real variables. The Gaussian formula follows by using a common standard normal. ∎
+
+For Gaussian fluctuations with \(s_n=s/\sqrt n\), the optimal difference variance is
+
+\[
+s^2\left(\frac1{\sqrt p}-\frac1{\sqrt q}\right)^2.
+\tag{18}
+\]
+
+This is strictly smaller than the empirical-prefix nesting variance when \(p<q\).
+
+### Exact realization at the initialization level
+
+For the \(d=1\) example above, flatten the \(n\times n\) Gaussian matrix and let
+
+\[
+e_n=\frac1n(1,\ldots,1)\in\mathbb R^{n^2}.
+\]
+
+Take a shared \(Z\sim N(0,1)\), independent \(V_n\sim N(0,I_{n^2})\), and set
+
+\[
+G_n=e_nZ+(I-e_ne_n^\top)V_n.
+\tag{19}
+\]
+
+**Proved:** \(G_n\sim N(0,I_{n^2})\), so every matrix still has independent standard-normal entries, while
+
+\[
+Y_n=\frac Z{\sqrt n}.
+\]
+
+Thus (19) attains the optimal variance (18).
+
+**Proof.** The covariance of \(G_n\) is
+
+\[
+e_ne_n^\top+(I-e_ne_n^\top)=I.
+\]
+
+Also \(e_n^\top G_n=Z\). ∎
+
+This demonstrates that a different Gaussian alignment can outperform nesting while preserving the full initialization marginal.
+
+---
+
+## Theorem 8 — Optimal Gaussian coupling for a specified contrast  
+**Proved.**
+
+Suppose each scalar marginal is Gaussian with standard deviation \(s_j\). For a fixed contrast \(c\), set \(a_j=|c_j|s_j\). Then
+
+\[
+\boxed{
+\inf\operatorname{Var}\left(\sum_jc_jY_j\right)
+=
+\left[\max\left\{2\max_j a_j-\sum_j a_j,\,0\right\}\right]^2.
+}
+\tag{20}
+\]
+
+**Proof.** The reverse triangle inequality in \(L^2\) gives the lower bound.
+
+To attain it, choose planar vectors \(v_j\) of lengths \(a_j\) whose sum has the smallest possible length. If the largest length exceeds the sum of the others, point the others in the opposite direction. Otherwise the vectors can form a closed polygon. For \(Z\sim N(0,I_2)\), construct each marginal so that \(c_j(Y_j-\mu_j)=v_j^\top Z\). Its variance is \(a_j^2\), and the variance of the sum is \(\|\sum_jv_j\|^2\). ∎
+
+For multivariate Gaussian marginals and multiple contrasts, the exact optimization is
+
+\[
+\min_{K\succeq0}\operatorname{tr}(AKA^\top)
+\quad\text{subject to fixed diagonal covariance blocks of }K.
+\tag{21}
+\]
+
+Every feasible \(K\) is realized by a joint Gaussian coupling. This is a semidefinite program.
+
+These are output-level optima. They can be lifted abstractly to exact initialization marginals using conditional distributions of initialization given output, but that requires conditional sampling from distributions that may be as difficult to obtain as the original problem. There is no cheap universal implementation implied by the optimum.
+
+The dependence of common-random-number performance on the chosen response and coupling is also central in the classical CRN literature. [Columbia Business School](https://business.columbia.edu/faculty/research/some-guidelines-and-guarantees-common-random-numbers?utm_source=chatgpt.com)
+
+---
+
+# 4. Control variates: the exact theorem and its limitations
+
+## Theorem 9 — Optimal controls and honest pilot fitting  
+**Proved.**
+
+Let \(Y\in\mathbb R^m\), \(C\in\mathbb R^r\), with exactly known mean \(c=\mathbb EC\) and \(V_C=\operatorname{Cov}(C)\succ0\). Define
+
+\[
+Z=Y-B(C-c).
+\]
+
+Then \(\mathbb EZ=\mathbb EY\), and
+
+\[
+B_*=\operatorname{Cov}(Y,C)V_C^{-1}
+\]
+
+minimizes residual covariance in positive-semidefinite order. Specifically,
+
+\[
+\boxed{
+\operatorname{Cov}(Z)
+=
+\Sigma_*+(B-B_*)V_C(B-B_*)^\top,
+}
+\tag{22}
+\]
+
+where
+
+\[
+\Sigma_*=
+\operatorname{Cov}(Y)
+-\operatorname{Cov}(Y,C)V_C^{-1}\operatorname{Cov}(C,Y).
+\tag{23}
+\]
+
+The same assertions hold conditionally if \(B\) is estimated on an independent pilot.
+
+**Proof.** The mean statement follows from centering \(C\) by its exact mean. Expand the covariance and complete the square. Conditional on an independent pilot, \(B\) is fixed and evaluation observations remain iid. ∎
+
+For one scalar control,
+
+\[
+\beta_*=\frac{\operatorname{Cov}(Y,C)}{\operatorname{Var}(C)},
+\qquad
+\operatorname{Var}(Y-\beta_*C)
+=\operatorname{Var}(Y)(1-\rho^2).
+\tag{24}
+\]
+
+---
+
+## Theorem 10 — A sufficient certificate for \(O(n^{-2})\) residual variance  
+**Proved.**
+
+Suppose a computable, exactly centered control satisfies
+
+\[
+Y_n-\mu_n=C_n+R_n,
+\]
+
+\[
+\mathbb EC_n=\mathbb ER_n=0,\qquad
+\operatorname{Var}(C_n)=\frac{s^2}{n},\qquad
+\|R_n\|_2\le\frac Mn,
+\tag{25}
+\]
+
+with \(s>0\).
+
+Then the fixed coefficient \(\beta=1\) gives
+
+\[
+\boxed{
+\operatorname{Var}(Y_n-C_n)\le\frac{M^2}{n^2}.
+}
+\tag{26}
+\]
+
+Furthermore,
+
+\[
+|\beta_*-1|\le\frac{M}{s\sqrt n}.
+\tag{27}
+\]
+
+For
+
+\[
+n\ge \frac{4M^2}{s^2},
+\]
+
+\[
+\operatorname{Var}(Y_n)\ge\frac{s^2}{4n},
+\qquad
+1-\rho_n^2\le\frac{4M^2}{s^2n}.
+\tag{28}
+\]
+
+**Proof.** Equation (26) is immediate. Since
+
+\[
+\beta_*-1
+=
+\frac{\operatorname{Cov}(R_n,C_n)}{\operatorname{Var}(C_n)},
+\]
+
+Cauchy–Schwarz proves (27). The reverse triangle inequality gives
+
+\[
+\sqrt{\operatorname{Var}(Y_n)}
+\ge \frac{s}{\sqrt n}-\frac Mn
+\ge \frac{s}{2\sqrt n}.
+\]
+
+The optimal residual variance is no larger than the variance obtained with \(\beta=1\). Divide by the lower bound on \(\operatorname{Var}(Y_n)\) and use (24). ∎
+
+This is the exact theorem needed for the advertised order-\(n\) seed reduction. It is an \(L^2\) approximation on the **realized draws**, not a statement about convergence in distribution.
+
+---
+
+## 4.1 A constructive sufficient condition
+
+## Theorem 11 — Smooth empirical-kernel control  
+**Proved.**
+
+Let \(X_i\in\mathbb R^d\) be iid, with known mean \(m\), and write
+
+\[
+S_n=\frac1n\sum_iX_i,\qquad Y_n=f(S_n).
+\]
+
+Assume
+
+\[
+\sup_x\|\nabla^2f(x)\|_{\mathrm{op}}\le H,
+\]
+
+and define
+
+\[
+v_2=\mathbb E\|X_1-m\|^2,\qquad
+v_4=\mathbb E\|X_1-m\|^4<\infty.
+\]
+
+Then
+
+\[
+C_n=\nabla f(m)^\top(S_n-m)
+\]
+
+has exact mean zero and
+
+\[
+\boxed{
+\operatorname{Var}(Y_n-C_n)
+\le
+\frac{H^2}{4}
+\left(\frac{v_4}{n^3}+\frac{3v_2^2}{n^2}\right).
+}
+\tag{29}
+\]
+
+**Proof.** Taylor’s theorem gives
+
+\[
+|f(S_n)-f(m)-C_n|
+\le \frac H2\|S_n-m\|^2.
+\]
+
+For centered independent vectors \(Z_i=X_i-m\), expansion of
+\(\|\sum_i Z_i\|^4\) leaves only terms with indices paired or all equal. Therefore
+
+\[
+\mathbb E\|S_n-m\|^4
+\le \frac{v_4}{n^3}+\frac{3v_2^2}{n^2}.
+\]
+
+Finally, variance is at most the second moment about any deterministic constant. ∎
+
+A TP that is quantitatively reducible to a smooth empirical-kernel functional can use this theorem. The reduction, Hessian bound, and exact control mean are architecture-specific certificates.
+
+---
+
+## 4.2 Three counterexamples that delimit the claim
+
+### Counterexample A — Linear in Gaussian entries is not the same as first-order fluctuation  
+**Proved.**
+
+Let
+
+\[
+Y_n=\frac1n\sum_i(G_i^2-1).
+\]
+
+It has a nondegenerate Gaussian CLT, but it is uncorrelated with **every control linear in the primitive Gaussian variables**.
+
+**Proof.** Every covariance is a linear combination of Gaussian third moments, all zero. ∎
+
+Its empirical-measure influence function is \(G^2-1\), which is nonlinear in \(G\). That influence function would cancel the noise exactly. A CLT does not justify replacing it by a linear function of the original Gaussian entries.
+
+### Counterexample B — Correlation tending to one need not give \(n^{-2}\)  
+**Proved.**
+
+Let \(\bar G_n,\bar H_n\) be independent averages of standard normals and, for \(0<\epsilon<1\), define
+
+\[
+Y_n=\bar G_n+|\bar H_n|^{1+\epsilon}.
+\]
+
+Then
+
+\[
+\sqrt nY_n\Rightarrow N(0,1).
+\]
+
+The first-order control \(C_n=\bar G_n\) has correlation tending to one, but
+
+\[
+\operatorname{Var}(Y_n-C_n)
+=
+\operatorname{Var}(|Z|^{1+\epsilon})\,n^{-1-\epsilon}.
+\tag{30}
+\]
+
+**Proof.** Write \(\bar H_n\overset d=n^{-1/2}Z\). The extra term vanishes after multiplication by \(\sqrt n\), while its variance is exactly (30). ∎
+
+Thus the \(n^{-2}\) rate requires second-order regularity or another quantitative remainder bound.
+
+### Counterexample C — Successful variance reduction can remove Gaussianity  
+**Proved.**
+
+Take
+
+\[
+Y_n=\bar G_n+\bar H_n^2,\qquad C_n=\bar G_n.
+\]
+
+Then the original normalized fluctuation is asymptotically Gaussian, and
+
+\[
+\operatorname{Var}(Y_n-C_n)=\frac2{n^2}.
+\]
+
+But
+
+\[
+n\left(Y_n-C_n-\frac1n\right)\overset d=Z^2-1,
+\tag{31}
+\]
+
+which is non-Gaussian at every width.
+
+**Proof.** Again use \(\sqrt n\,\bar H_n\overset d=Z\). ∎
+
+**This matters for your proposed seed savings:** after cancellation, the original TP CLT may be degenerate on the tested statistic. It cannot calibrate a small-seed Gaussian test of the residual.
+
+---
+
+## 4.3 Exact means and control-fitting bias
+
+A deterministic limit kernel by itself has zero variance and cannot be a control. A random kernel surrogate can be useful, but it must be centered by its **actual finite-width expectation**.
+
+If one subtracts \(C_n-c_\infty\) when \(\mathbb EC_n=c_n\ne c_\infty\), the adjusted mean is
+
+\[
+\mu_n-\beta(c_n-c_\infty).
+\tag{32}
+\]
+
+An \(O(n^{-1})\) centering error is material when the residual standard error is \(O(n^{-1}/\sqrt N)\).
+
+An independent unbiased estimate \(\widehat c\), based on \(M\) cheap surrogate samples, is a valid alternative. For fixed \(B\),
+
+\[
+\operatorname{Cov}\bigl(\bar Y-B(\bar C-\widehat c)\bigr)
+=
+\frac{\Sigma_{\mathrm{res}}}{N}
++\frac{B V_C B^\top}{M}.
+\tag{33}
+\]
+
+**Proof.** The two estimates are independent and unbiased; add their covariances. ∎
+
+Same-sample fitting is not automatically unbiased. For \(C_i\sim N(0,1)\), \(Y_i=C_i^2\), and the centered OLS slope \(\widehat\beta\) fitted on those same \(N\) observations,
+
+\[
+\mathbb E[\bar Y-\widehat\beta\bar C]=1-\frac2N.
+\tag{34}
+\]
+
+**Proof.** Write \(C_i=M+R_i\), \(M=\bar C\), \(\sum R_i=0\). Then
+
+\[
+\widehat\beta
+=
+2M+\frac{\sum R_i^3}{\sum R_i^2}.
+\]
+
+The Gaussian sample mean is independent of the residual vector,
+\(\mathbb EM^2=1/N\), and \(\mathbb E\sum R_i^2=N-1\). Expanding the adjusted mean gives (34). ∎
+
+### Cost
+
+**Proved, conditional cost statements:**
+
+- In Theorem 11, evaluating a fixed-dimensional empirical control costs \(O(n)\) once its per-coordinate features are available.
+- If a certified control is implemented by a fixed number of tangent or reverse passes, its arithmetic cost is bounded by the cost of those passes.
+- Neither the master theorem nor the CLT supplies such an implementation or a bound on its cost relative to training.
+
+A Gaussian limit with computable covariance is not, by itself, a cheap same-draw simulator of the leading fluctuation.
+
+---
+
+# 5. Exactly or asymptotically calibrated tests
+
+Let \(Z_s\in\mathbb R^m\) be the evaluation vectors after any fixed or independent-pilot control adjustment. Set
+
+\[
+\mathbb EZ_s=\mu,\qquad \operatorname{Cov}(Z_s)=\Sigma.
+\]
+
+For the mixed-power null, define
+
+\[
+A_{jk}=n_j^{-k},\qquad k=0,\ldots,K.
+\]
+
+Assume \(A\) has full column rank. Let \(H\) be a full-row-rank annihilator:
+
+\[
+HA=0,\qquad q=m-K-1.
+\]
+
+Set
+
+\[
+D_s=HZ_s,\quad d=H\mu,\quad V=H\Sigma H^\top.
+\]
+
+The null is \(d=0\).
+
+---
+
+## Theorem 12 — Exact normal-model tests with cross-width covariance  
+**Proved.**
+
+Assume the seed contrast vectors \(D_s\) are iid Gaussian and \(V\succ0\).
+
+### Known covariance
+
+\[
+Q=N\bar D^\top V^{-1}\bar D
+\sim\chi_q^2(\lambda),
+\qquad
+\lambda=N\,d^\top V^{-1}d.
+\tag{35}
+\]
+
+Thus the \(\chi_q^2\) critical value gives exact level \(\alpha\).
+
+### Estimated covariance
+
+Let
+
+\[
+S_D=\frac1{N-1}\sum_s(D_s-\bar D)(D_s-\bar D)^\top,
+\qquad
+T^2=N\bar D^\top S_D^{-1}\bar D.
+\]
+
+For \(N>q\),
+
+\[
+\boxed{
+\frac{N-q}{q(N-1)}T^2
+\sim F_{q,N-q}(\lambda).
+}
+\tag{36}
+\]
+
+**Proof.** Whitening proves (35).
+
+For (36), apply an orthogonal transformation to the \(N\) observation rows, with first row \(N^{-1/2}(1,\ldots,1)\). The transformed mean is independent of the other \(N-1\) centered Gaussian rows. Consequently,
+
+\[
+T^2=(N-1)z^\top W^{-1}z,
+\]
+
+where \(z\sim N_q(a,I)\), \(\|a\|^2=\lambda\), and \(W\) is the Gram matrix of \(N-1\) independent standard Gaussian \(q\)-vectors, independent of \(z\).
+
+By rotational invariance,
+
+\[
+z^\top W^{-1}z=\frac{\|z\|^2}{U},
+\]
+
+with \(U\sim\chi^2_{N-q}\), independent of \(\|z\|^2\). To see the degrees of freedom, partition the Gaussian matrix as \([u\ B]\). The reciprocal of the first diagonal entry of \(W^{-1}\) is
+
+\[
+u^\top(I-P_B)u,
+\]
+
+a Gaussian squared norm in dimension \(N-q\). The ratio is therefore the claimed noncentral \(F\). ∎
+
+Only the \(q\times q\) contrast covariance needs to be inverted. Widths are not treated as independent observations.
+
+If controls are fitted on a pilot, the normal assumption here is on the **adjusted evaluation contrasts**, conditional on that pilot. Joint normality of the original observables and controls is sufficient.
+
+---
+
+## Theorem 13 — GLS and the optimal targeted mixed-power contrast  
+**Proved.**
+
+For \(\Sigma\succ0\), define
+
+\[
+\Pi_\Sigma
+=
+\Sigma^{-1}
+-\Sigma^{-1}A(A^\top\Sigma^{-1}A)^{-1}A^\top\Sigma^{-1}.
+\]
+
+Then
+
+\[
+\Pi_\Sigma=H^\top(H\Sigma H^\top)^{-1}H,
+\tag{37}
+\]
+
+and the GLS lack-of-fit statistic is
+
+\[
+N\bar Z^\top\Pi_\Sigma\bar Z.
+\]
+
+For the alternative
+
+\[
+\mu=Aa+\delta f,\qquad f_j=n_j^{-0.3},
+\]
+
+let
+
+\[
+J_\Sigma=f^\top\Pi_\Sigma f.
+\tag{38}
+\]
+
+If \(J_\Sigma=0\), this alternative is indistinguishable from the null at the selected widths.
+
+Otherwise, the minimum-variance linear unbiased estimator of \(\delta\) is
+
+\[
+\widehat\delta=w^\top\bar Z,
+\qquad
+w=\frac{\Pi_\Sigma f}{J_\Sigma},
+\]
+
+with
+
+\[
+w^\top A=0,\quad w^\top f=1,\quad
+\operatorname{Var}(\widehat\delta)=\frac1{NJ_\Sigma}.
+\tag{39}
+\]
+
+**Proof.** Minimize \(e^\top\Sigma^{-1}e\) subject to \(He=H\bar Z\). Lagrange multipliers give
+
+\[
+e=\Sigma H^\top(H\Sigma H^\top)^{-1}H\bar Z,
+\]
+
+which proves (37).
+
+For any other feasible weight \(w+u\), the constraints imply
+\(u^\top\Sigma w=0\). Its variance is therefore
+\(1/J_\Sigma+u^\top\Sigma u\), proving optimality. ∎
+
+The nuisance projection in (38) is important: \(n^{-0.3}\) may be closely approximated by the fitted null basis over the chosen finite range. Noise reduction does not fix a nearly unidentifiable design.
+
+A pilot may choose \(w\) using an estimated covariance. On fresh seeds, an ordinary scalar \(t\)-test of \(w^\top Z_s\) is exactly calibrated under normality. Pilot covariance error then affects power, not size.
+
+---
+
+## 5.1 Explicit seed counts
+
+Let \(z_u=\Phi^{-1}(u)\), and target level \(\alpha\) and power \(1-\beta\).
+
+For a scalar normal contrast of mean \(d\) and per-seed variance \(v\), a sufficient count is
+
+\[
+\boxed{
+N\ge
+\frac{v}{d^2}
+\left(z_{1-\alpha/2}+z_{1-\beta}\right)^2.
+}
+\tag{40}
+\]
+
+**Proof.** Under a positive alternative, rejection on the positive side alone has probability at least \(1-\beta\) if
+
+\[
+\sqrt N\,d/\sqrt v-z_{1-\alpha/2}\ge z_{1-\beta}.
+\]
+
+The negative case is symmetric. ∎
+
+Therefore
+
+\[
+\boxed{
+N_{\mathrm{mixed}}
+\ge
+\frac{(z_{1-\alpha/2}+z_{1-\beta})^2}
+{\delta^2J_\Sigma}.
+}
+\tag{41}
+\]
+
+For the estimated-covariance omnibus test, the exact prescription is the smallest integer \(N>q\) such that
+
+\[
+\Pr\!\left[
+F_{q,N-q}(N\delta^2J_\Sigma)
+>
+F^{-1}_{q,N-q}(1-\alpha)
+\right]\ge1-\beta.
+\tag{42}
+\]
+
+This is a one-dimensional search using known distribution functions.
+
+For a fixed contrast,
+
+\[
+\frac{N_{\mathrm{coupled}}}{N_{\mathrm{independent}}}
+=
+\frac{v_{\mathrm{coupled}}}{v_{\mathrm{independent}}},
+\tag{43}
+\]
+
+in the continuous known-variance formula. If each design uses its optimal contrast, the ratio is
+
+\[
+\frac{J_{\mathrm{independent}}}{J_{\mathrm{coupled}}}.
+\tag{44}
+\]
+
+At fixed width ratios, if the contrast covariance scales as \(n^{-\gamma}\) and the alternative is \(\delta n^{-a}\), then
+
+\[
+N\asymp \delta^{-2}n^{2a-\gamma},
+\tag{45}
+\]
+
+until integer and degrees-of-freedom floors dominate. Changing \(\gamma=1\) to \(\gamma=2\) gives an order-\(n\) reduction, **if that residual covariance rate has been certified**.
+
+---
+
+## 5.2 Non-Gaussian calibration
+
+## Theorem 14 — Seed-asymptotic calibration  
+**Proved.**
+
+At fixed widths and grid, suppose the iid seed vectors have finite second moments and \(V\succ0\). Under the null,
+
+\[
+N\bar D^\top S_D^{-1}\bar D\Rightarrow\chi_q^2
+\qquad(N\to\infty).
+\tag{46}
+\]
+
+**Proof.** For centered finite-variance vectors, the characteristic function satisfies
+
+\[
+\phi(t)=1-\tfrac12t^\top Vt+o(\|t\|^2).
+\]
+
+Hence \(\phi(t/\sqrt N)^N\to e^{-t^\top Vt/2}\), proving the multivariate CLT. The strong law gives \(S_D\to V\); inversion is continuous at \(V\succ0\). Slutsky’s theorem gives (46). ∎
+
+For growing widths and seed counts, one sufficient additional condition is
+
+\[
+\sup_n
+\mathbb E\left\|
+V_n^{-1/2}(D_n-\mathbb ED_n)
+\right\|^{2+\epsilon}<\infty
+\tag{47}
+\]
+
+for some \(\epsilon>0\), with \(N_n\to\infty\). The standardized Lyapunov bound is then \(O(N_n^{-\epsilon/2})\).
+
+The original width CLT does not establish (47), especially after leading-order cancellation.
+
+## Theorem 15 — Finite-sample validity from a certified variance bound  
+**Proved.**
+
+If a scalar contrast has variance at most \(v\), then
+
+\[
+|\bar D|>\sqrt{\frac{v}{N\alpha}}
+\tag{48}
+\]
+
+is a level-at-most-\(\alpha\) test of zero mean, without normality.
+
+A sufficient count for power \(1-\beta\) against mean \(d\ne0\) is
+
+\[
+\boxed{
+N\ge
+\frac{v}{d^2}
+\left(\alpha^{-1/2}+\beta^{-1/2}\right)^2.
+}
+\tag{49}
+\]
+
+**Proof.** Apply Chebyshev to the sample mean under the null. Under the alternative, missed rejection requires an error of at least
+\(|d|-\sqrt{v/(N\alpha)}\); apply Chebyshev again. ∎
+
+This is conservative, but it converts a proved \(O(n^{-2})\) residual variance into a rigorous finite-sample test without requiring a second-order Gaussian limit.
+
+There is no nontrivial distribution-free replacement using only “finite but unknown variance.”
+
+**Proof of impossibility.** Given an alternative law \(P\) of mean \(\delta\ne0\), form
+
+\[
+Q_\epsilon=(1-\epsilon)P+
+\epsilon\,\delta_{-(1-\epsilon)\delta/\epsilon}.
+\]
+
+It has mean zero and finite variance, while
+
+\[
+\operatorname{TV}(P^{\otimes N},Q_\epsilon^{\otimes N})
+\le N\epsilon.
+\]
+
+Any uniformly level-\(\alpha\) test has power under \(P\) at most
+\(\alpha+N\epsilon\). Let \(\epsilon\downarrow0\). ∎
+
+---
+
+## 5.3 Approximate laws, log slopes, and lack-of-fit numerators
+
+### Approximate nulls  
+**Proved.**
+
+If the law is
+
+\[
+\mu=Aa+r,\qquad |r_j|\le b_j,
+\]
+
+then for \(w^\top A=0\), let \(b_w=\sum_j|w_j|b_j\). A valid normal-model rejection rule is
+
+\[
+|w^\top\bar Z|
+>
+b_w+z_{1-\alpha/2}\sqrt{w^\top\Sigma w/N}.
+\tag{50}
+\]
+
+Against \(Aa+\delta f+r\), with \(w^\top f=1\), a uniform power formula uses the effective signal
+
+\[
+|\delta|-2b_w>0.
+\tag{51}
+\]
+
+**Proof.** The null mean is within \(b_w\) of zero. The alternative mean can be \(b_w\) closer to zero, while the acceptance boundary already contains another \(b_w\). ∎
+
+Without a remainder allowance, sufficiently many seeds reject legitimate asymptotic expansions.
+
+### Log slopes  
+**Proved.**
+
+For positive means and \(\ell=\log(n_b/n_a)\), the delta-method variance of
+
+\[
+\widehat p=\frac{\log\bar Z_b-\log\bar Z_a}{\ell}
+\]
+
+is
+
+\[
+\frac1{N\ell^2}
+\left(
+\frac{\Sigma_{aa}}{\mu_a^2}
++\frac{\Sigma_{bb}}{\mu_b^2}
+-\frac{2\Sigma_{ab}}{\mu_a\mu_b}
+\right).
+\tag{52}
+\]
+
+This follows by differentiating the log map. If each mean error is at most half its true mean, the Taylor remainder is bounded by
+
+\[
+\frac2\ell
+\left(
+\frac{(\bar Z_a-\mu_a)^2}{\mu_a^2}
++
+\frac{(\bar Z_b-\mu_b)^2}{\mu_b^2}
+\right).
+\]
+
+For testing a prescribed exponent \(p_0\), it is simpler to test the linear mean contrast
+
+\[
+\mu_b-(n_b/n_a)^{p_0}\mu_a=0.
+\tag{53}
+\]
+
+That avoids log-domain and ratio issues entirely.
+
+### Raw lack-of-fit numerator  
+**Proved.**
+
+For fixed symmetric \(W\succeq0\), \(WA=0\), and Gaussian
+\(\bar Z\sim N(\mu,\Sigma/N)\),
+
+\[
+\mathbb E[\bar Z^\top W\bar Z]
+=
+\mu^\top W\mu+\frac{\operatorname{tr}(W\Sigma)}N,
+\]
+
+\[
+\operatorname{Var}(\bar Z^\top W\bar Z)
+=
+\frac4N\mu^\top W\Sigma W\mu
++
+\frac2{N^2}\operatorname{tr}((W\Sigma)^2).
+\tag{54}
+\]
+
+**Proof.** Expand around \(\mu\). The Gaussian linear and centered quadratic terms have zero covariance; pairing the four Gaussian factors gives the second term. ∎
+
+After correct GLS normalization, the null statistic always has variance \(2q\). Variance reduction improves the **noncentrality and power**, not the normalized null variance.
+
+---
+
+# 6. Learning-rate optima
+
+Use \(x=\log\eta\), centered at a reference \(x_0\). At each width, evaluate \(u=x-x_0\in\{-h,0,h\}\). Define per seed
+
+\[
+D=\frac{L(h)-L(-h)}{2h},
+\qquad
+K=\frac{L(h)-2L(0)+L(-h)}{h^2}.
+\tag{55}
+\]
+
+Under an exact quadratic mean,
+
+\[
+\mu(u)=a+bu+\frac\kappa2u^2,\qquad \kappa>0,
+\]
+
+\[
+\mathbb ED=b,\quad \mathbb EK=\kappa,\quad
+t_*=-b/\kappa.
+\]
+
+---
+
+## 6.1 Fixed grids do not identify actual optima
+
+## Counterexample 16 — Apparent drift with identical actual optima  
+**Proved.**
+
+Let
+
+\[
+\mu_j(u)=\frac12u^2+b_ju^3+u^4,\qquad |b_j|\le1.
+\]
+
+Then
+
+\[
+\mu_j''(u)=1+6b_ju+12u^2\ge\frac14,
+\]
+
+and every actual optimum is \(u=0\). Yet the three-point fitted vertex is
+
+\[
+t_{h,j}=-\frac{b_jh^2}{1+2h^2}.
+\tag{56}
+\]
+
+**Proof.** Strong convexity and \(\mu'_j(0)=0\) identify the actual optimum. Substitution into (55) gives
+\(\mathbb ED=b_jh^2\) and \(\mathbb EK=1+2h^2\). ∎
+
+## Counterexample 17 — Different actual optima with identical grid observations  
+**Proved.**
+
+For fixed \(h>0\), let
+
+\[
+\mu_\epsilon(u)=\frac12u^2+u^4+\epsilon(u^3-h^2u),
+\qquad |\epsilon|\le1.
+\]
+
+All three grid means are identical for every \(\epsilon\), and
+\(\mu_\epsilon''\ge1/4\). But
+
+\[
+\mu_\epsilon'(0)=-\epsilon h^2,
+\]
+
+so the actual optimum changes.
+
+**Proof.** The perturbation vanishes at \(-h,0,h\). Its second derivative is \(6\epsilon u\), giving the same strong-convexity bound as above. ∎
+
+Therefore the gate must explicitly target the fitted quadratic vertex, assume an exact quadratic mean, or include a discretization-bias certificate.
+
+---
+
+## 6.2 Exact contrast covariance and vertex asymptotics
+
+Let \(\Omega\) be the per-seed covariance of
+\((L(-h),L(0),L(h))\), and define
+
+\[
+d=\frac{(-1,0,1)^\top}{2h},
+\qquad
+k=\frac{(1,-2,1)^\top}{h^2}.
+\]
+
+## Theorem 18 — LR contrast and vertex covariance  
+**Proved.**
+
+Exactly,
+
+\[
+v_D=d^\top\Omega d,\qquad
+v_K=k^\top\Omega k,\qquad
+c_{DK}=d^\top\Omega k.
+\tag{57}
+\]
+
+In particular,
+
+\[
+v_D=
+\frac{\Omega_{--}+\Omega_{++}-2\Omega_{-+}}{4h^2}.
+\tag{58}
+\]
+
+For independent homoscedastic grid runs,
+
+\[
+v_D=\frac{\sigma^2}{2h^2},\qquad
+v_K=\frac{6\sigma^2}{h^4},\qquad c_{DK}=0.
+\tag{59}
+\]
+
+For equal endpoint variances and endpoint correlation \(\rho\),
+
+\[
+v_D=\frac{\sigma^2(1-\rho)}{2h^2}.
+\tag{60}
+\]
+
+Under finite second moments,
+
+\[
+\sqrt N(\widehat t-t_*)
+\Rightarrow
+N\!\left(
+0,\frac{v_D+2t_*c_{DK}+t_*^2v_K}{\kappa^2}
+\right),
+\qquad
+\widehat t=-\bar D/\bar K.
+\tag{61}
+\]
+
+Across widths, define \(R_j=D_j+t_jK_j\). The asymptotic covariance is
+
+\[
+\boxed{
+V^{(t)}_{j\ell}
+=
+\frac{\operatorname{Cov}(R_j,R_\ell)}
+{\kappa_j\kappa_\ell}.
+}
+\tag{62}
+\]
+
+The covariance of vertex estimates is asymptotically represented by \(V^{(t)}/N\).
+
+**Proof.** Equations (57)–(60) follow by expanding linear-form covariances. The derivative of \(-b/\kappa\) is
+
+\[
+-\kappa^{-1}(1,t_*).
+\]
+
+Apply the joint seed CLT and delta method. ∎
+
+This is an **asymptotic covariance**, not necessarily an actual finite-sample covariance.
+
+## Counterexample 19 — The unregularized vertex can have infinite variance  
+**Proved.**
+
+If \((\bar D,\bar K)\) has a nonsingular Gaussian distribution, then
+
+\[
+\mathbb E(\bar D/\bar K)^2=\infty
+\]
+
+for every finite \(N\).
+
+**Proof.** Its density is bounded below on some rectangle
+\([a,b]\times[-\epsilon,\epsilon]\), with \(0<a<b\). The second-moment integral is bounded below by a positive constant times
+
+\[
+\int_a^b d^2\,dd
+\int_{-\epsilon}^{\epsilon}k^{-2}\,dk=\infty.
+\]
+
+∎
+
+For reporting a point estimate, a curvature floor repairs the moment problem.
+
+## Lemma 20 — Curvature-truncated vertex  
+**Proved.**
+
+Assume \(\kappa\ge\kappa_{\min}>0\), and define
+
+\[
+\widetilde K=\max(\bar K,\kappa_{\min}/2),
+\qquad
+\widetilde t=-\bar D/\widetilde K.
+\]
+
+Then
+
+\[
+\mathbb E(\widetilde t-t_*)^2
+\le
+\frac{4}{N\kappa_{\min}^2}
+\left(\sqrt{v_D}+|t_*|\sqrt{v_K}\right)^2.
+\tag{63}
+\]
+
+**Proof.** Projection onto \([\kappa_{\min}/2,\infty)\) cannot increase distance to \(\kappa\). Therefore
+
+\[
+|\widetilde t-t_*|
+\le
+\frac2{\kappa_{\min}}
+\left(|\bar D-b|+|t_*||\bar K-\kappa|\right).
+\]
+
+Take the squared expectation and apply Cauchy–Schwarz. ∎
+
+The test should still be calibrated using the underlying contrasts, not by pretending truncated vertices are Gaussian.
+
+---
+
+## 6.3 A finite-sample common-optimum test without vertex division
+
+## Theorem 21 — Ratio-free optimum-drift test  
+**Proved.**
+
+Assume:
+
+- exact quadratic mean losses at the \(m\) widths;
+- positive curvatures;
+- iid jointly Gaussian seed vectors containing all \(D_j,K_j\);
+- \(N>m\).
+
+For a candidate optimum model
+
+\[
+t_j=t_0+\tau z_j,\qquad z_j=\log n_j,
+\]
+
+define
+
+\[
+R_{sj}(t_0,\tau)
+=
+D_{sj}+(t_0+\tau z_j)K_{sj}.
+\]
+
+Let \(\bar R,S_R\) be their seed mean and covariance. Set
+
+\[
+T^2(t_0,\tau)=N\bar R^\top S_R^{-1}\bar R,
+\]
+
+\[
+c_\alpha=
+\frac{m(N-1)}{N-m}F_{m,N-m;1-\alpha}.
+\]
+
+If the covariance at the true parameter is positive definite, the set
+
+\[
+\mathcal C=
+\{(t_0,\tau):T^2(t_0,\tau)\le c_\alpha\}
+\tag{64}
+\]
+
+covers the true pair with probability \(1-\alpha\).
+
+A level-at-most-\(\alpha\) test of width-independent optimum is:
+
+\[
+\boxed{\text{Reject iff no }t_0\text{ satisfies }(t_0,0)\in\mathcal C.}
+\tag{65}
+\]
+
+**Proof.** At the true parameters,
+
+\[
+\mathbb ER_j=b_j+t_j\kappa_j=0.
+\]
+
+Theorem 12 gives exact pointwise coverage. Under the common-optimum null, rejection implies exclusion of the true candidate \((t_0^*,0)\), an event of probability \(\alpha\). ∎
+
+No division by estimated curvature occurs. Flat basins may produce a large or unbounded confidence set, which correctly represents weak identification.
+
+The emptiness determination in (65) must be reliable. Rejecting because a finite grid or local optimizer failed to find an accepted \(t_0\) is not the stated test.
+
+With non-Gaussian seed vectors, the same construction is seed-asymptotically valid under the corresponding moment and covariance conditions.
+
+---
+
+## 6.4 Drift power formulas
+
+Under an exact quadratic model with known curvatures, choose weights satisfying
+
+\[
+\sum_jw_j=0,\qquad \sum_jw_jz_j=1.
+\]
+
+Then
+
+\[
+U_s=-\sum_jw_jD_{sj}/\kappa_j
+\]
+
+has mean \(\tau\), and exact variance
+
+\[
+v_\tau=
+w^\top
+\operatorname{diag}(\kappa)^{-1}
+\operatorname{Cov}(D)
+\operatorname{diag}(\kappa)^{-1}w.
+\tag{66}
+\]
+
+Thus the sufficient normal-model seed count is
+
+\[
+\boxed{
+N_{\mathrm{drift}}
+\ge
+\frac{v_\tau
+(z_{1-\alpha/2}+z_{1-\beta})^2}{\tau^2}.
+}
+\tag{67}
+\]
+
+**Proof.** Since \(-\mathbb ED_j/\kappa_j=t_0+\tau z_j\), the two weight constraints give the mean. The variance is that of a linear form; apply (40). ∎
+
+For vertex-based asymptotic GLS, use \(V^{(t)}\) from (62), remove the intercept, and apply the same information formula as (38) with signal vector \(z\).
+
+A derivative test is not universally more informative than an efficient vertex estimator: at a correctly centered optimum, both have first-order variance \(v_D/\kappa^2\). Its advantages are avoiding the ratio, potentially omitting the center evaluation, and making calibration and bias control simpler.
+
+---
+
+# 7. Flat basins and optimal grid design
+
+## 7.1 What \(r=\sigma/(\kappa h^2)\) determines
+
+Under independent homoscedastic grid noise,
+
+\[
+\frac{\operatorname{sd}(\bar K)}{\kappa}
+=
+\frac{\sqrt6\,r}{\sqrt N},
+\]
+
+and at \(t_*=0\),
+
+\[
+\frac{\operatorname{ASE}(\widehat t)}h
+=
+\frac{r}{\sqrt{2N}}.
+\tag{68}
+\]
+
+For Gaussian seed losses,
+
+\[
+\Pr(\bar K\le\kappa/2)
+\le \exp\!\left(-\frac{N}{48r^2}\right).
+\tag{69}
+\]
+
+**Proof.** Substitute (59) into the normal distribution of \(\bar K\), then use
+\(\Pr(Z\le-a)\le e^{-a^2/2}\). ∎
+
+But \(r\) does not determine CRN performance. For noise of the form
+
+\[
+\xi_s(u)=A_s+B_su+\frac12C_su^2,
+\]
+
+the contrasts have noise exactly \(B_s\) and \(C_s\). Arbitrarily large random offsets \(A_s\) cancel.
+
+CRN can also hurt. For example,
+
+\[
+\xi_s(u)=\sigma\left[
+Z_{1s}\cos\frac{\pi u}{2h}
++
+Z_{2s}\sin\frac{\pi u}{2h}
+\right]
+\]
+
+has variance \(\sigma^2\) at every \(u\), but opposite endpoint noise, giving
+
+\[
+v_D=\frac{\sigma^2}{h^2},
+\]
+
+twice the independent-endpoint value.
+
+These statements follow by direct substitution. Thus \(\kappa,\sigma,r\) alone cannot specify an optimal grid.
+
+---
+
+## Theorem 22 — Smooth CRN and finite-difference bias  
+**Proved.**
+
+Suppose \(\mu\in C^3([-H,H])\) with
+
+\[
+\sup|\mu'''|\le M_3.
+\]
+
+Then
+
+\[
+|\mathbb ED-\mu'(0)|\le \frac{M_3h^2}{6}.
+\tag{70}
+\]
+
+If \(\mu\in C^4\) with \(\sup|\mu''''|\le M_4\), then
+
+\[
+|\mathbb EK-\mu''(0)|\le\frac{M_4h^2}{12}.
+\tag{71}
+\]
+
+Write \(L(u)=\mu(u)+\xi(u)\). If noise paths are absolutely continuous and
+
+\[
+\sup_{|u|\le H}\mathbb E|\xi'(u)|^2\le v_1,
+\]
+
+then
+
+\[
+\operatorname{Var}(D)\le v_1.
+\tag{72}
+\]
+
+If the analogous second-derivative condition holds with bound \(v_2\), then
+\(\operatorname{Var}(K)\le v_2\).
+
+**Proof.** Taylor expansion gives (70) and (71). For the noise,
+
+\[
+D-\mathbb ED=\frac1{2h}\int_{-h}^h\xi'(u)\,du.
+\]
+
+Jensen’s inequality proves (72). For curvature, use
+
+\[
+K-\mathbb EK
+=
+\frac1{h^2}\int_{-h}^h(h-|u|)\xi''(u)\,du,
+\]
+
+whose normalized nonnegative weight integrates to one. ∎
+
+Consequently,
+
+\[
+\mathbb E(\bar D-\mu'(0))^2
+\le
+\frac{v_1}{N}+\frac{M_3^2h^4}{36}.
+\tag{73}
+\]
+
+Under this certificate, shrinking \(h\) removes bias without a variance explosion. Numerical precision or approximate evaluation errors require their own terms.
+
+With independent endpoint losses of variance at most \(\sigma^2\),
+
+\[
+\mathbb E(\bar D-\mu'(0))^2
+\le
+\frac{\sigma^2}{2Nh^2}+\frac{M_3^2h^4}{36}.
+\tag{74}
+\]
+
+The minimizer of this bound is
+
+\[
+\boxed{
+h_*=\left(\frac{9\sigma^2}{NM_3^2}\right)^{1/6},
+}
+\tag{75}
+\]
+
+capped by \(H\). When uncapped, the bound equals
+
+\[
+\frac{3^{1/3}}4
+\sigma^{4/3}M_3^{2/3}N^{-2/3}.
+\tag{76}
+\]
+
+**Proof.** Differentiate (74); at the stationary point, the variance term equals twice the squared-bias term. ∎
+
+These are optimal choices for the displayed bound, not an unstated minimax theorem.
+
+---
+
+## 7.2 A calibrated derivative test of the actual optimum
+
+Let
+
+\[
+B_h=M_3h^2/6.
+\]
+
+Under normal derivative contrasts, the test
+
+\[
+|\bar D|>
+B_h+z_{1-\alpha/2}\sqrt{v_D/N}
+\tag{77}
+\]
+
+has level at most \(\alpha\) for \(\mu'(0)=0\).
+
+Against \(|\mu'(0)|\ge\Delta>2B_h\), it has power at least \(1-\beta\) if
+
+\[
+\boxed{
+N\ge
+\frac{v_D
+(z_{1-\alpha/2}+z_{1-\beta})^2}
+{(\Delta-2B_h)^2}.
+}
+\tag{78}
+\]
+
+**Proof.** Under the null, \(|\mathbb ED|\le B_h\). Under the alternative,
+\(|\mathbb ED|\ge\Delta-B_h\). Apply the same shifted-mean argument as in (50)–(51). ∎
+
+If
+
+\[
+0<\kappa_{\min}\le\mu''\le\kappa_{\max}
+\]
+
+between the reference and the actual optimum, then
+
+\[
+\kappa_{\min}|x_*-x_0|
+\le|\mu'(x_0)|
+\le\kappa_{\max}|x_*-x_0|.
+\tag{79}
+\]
+
+This follows by integrating \(\mu''\). A specified optimum displacement therefore gives a derivative signal lower bound.
+
+If the reference optimum is estimated, its uncertainty must be included. Unequal curvatures can create different derivatives at an incorrectly centered reference even when all true optima coincide.
+
+---
+
+## 7.3 Number of grid points and allocation
+
+## Theorem 23 — Conditional optimal designs  
+**Proved.**
+
+Assume an exact quadratic mean, known curvature \(\kappa\), independent Gaussian noise of variance \(\sigma^2\), and allowed locations \(|u|\le H\). With total run budget \(M\), equal allocation to \(-H,+H\) minimizes variance among unbiased optimum estimators, attaining
+
+\[
+\operatorname{Var}(\widehat t)
+=
+\frac{\sigma^2}{M\kappa^2H^2}.
+\tag{80}
+\]
+
+**Proof.** Subtract the known quadratic term. With an unknown intercept, slope information is
+
+\[
+I_b=\sigma^{-2}\sum_{r=1}^M(u_r-\bar u)^2
+\le MH^2/\sigma^2.
+\]
+
+The Gaussian score bound gives \(\operatorname{Var}(\widehat b)\ge I_b^{-1}\); equal endpoints attain equality. Divide by \(\kappa^2\). ∎
+
+An unknown quadratic requires three distinct points for full identification.
+
+For independent averages at \(-h,0,h\), the local vertex sensitivity weights are
+
+\[
+a_-=\frac{h/2-t_*}{\kappa h^2},\qquad
+a_0=\frac{2t_*}{\kappa h^2},\qquad
+a_+=-\frac{h/2+t_*}{\kappa h^2}.
+\]
+
+Given per-run standard deviations \(\sigma_s\), the local asymptotic variance is minimized by
+
+\[
+\boxed{N_s\propto |a_s|\sigma_s,}
+\tag{81}
+\]
+
+with minimum
+
+\[
+\frac{(\sum_s|a_s|\sigma_s)^2}{M}.
+\]
+
+**Proof.** Apply Cauchy–Schwarz to
+
+\[
+\left(\sum_s|a_s|\sigma_s\right)^2
+\le
+\left(\sum_s\frac{a_s^2\sigma_s^2}{N_s}\right)
+\left(\sum_sN_s\right).
+\]
+
+∎
+
+At the reference optimum \(t_*=0\), first-order allocation favors endpoints. If curvature is unknown, the center count must still tend to infinity for consistent curvature estimation, though it can be a vanishing fraction asymptotically.
+
+For curvature estimation alone, homoscedastic optimal proportions are
+
+\[
+(N_-,N_0,N_+)/M=(1/4,1/2,1/4).
+\]
+
+These independent-run allocations do not apply unchanged to CRN blocks. With coupled observations, the optimum depends on the complete covariance kernel and the cost of each jointly evaluated group.
+
+---
+
+# 8. Discontinuous routing, readouts, depth, and duration
+
+## 8.1 Discontinuous routing
+
+## Counterexample 24 — Smooth mean, invalid pathwise derivative  
+**Proved.**
+
+Let \(U\sim\mathrm{Unif}[0,1]\) and
+
+\[
+L(x,U)=\mathbf1_{\{U\le x\}}.
+\]
+
+At a fixed \(x\), the pathwise derivative is zero almost surely, but
+
+\[
+\frac d{dx}\mathbb EL(x,U)=1.
+\]
+
+The paired central difference satisfies
+
+\[
+\mathbb ED=1,\qquad
+\operatorname{Var}(D)=\frac1{2h}-1.
+\tag{82}
+\]
+
+**Proof.** The difference is \(1/(2h)\) precisely when \(U\in(x-h,x+h]\), an event of probability \(2h\). ∎
+
+More generally, suppose the switch probability is at most \(Ah\), the no-switch loss difference is at most \(2Gh\), and the switch difference is at most \(J\). Then
+
+\[
+\operatorname{Var}(D)\le G^2+\frac{AJ^2}{4h}.
+\tag{83}
+\]
+
+**Proof.** Bound the second moment of the numerator on the switch and no-switch events and divide by \(4h^2\). ∎
+
+Combining a variance bound \(Vh^{-p}\) with squared bias \(B^2h^4\) gives
+
+\[
+h_*=\left(\frac{pV}{4B^2N}\right)^{1/(p+4)}
+\]
+
+and MSE of order \(N^{-4/(p+4)}\). Thus:
+
+| Increment certificate | \(p\) | Optimized derivative MSE |
+|---|---:|---:|
+| Independent endpoint noise | \(2\) | \(N^{-2/3}\) |
+| Bounded jumps with switch probability \(O(h)\) | \(1\) | \(N^{-4/5}\) |
+| Mean-square differentiable CRN | \(0\) | \(N^{-1}\) |
+
+**Proved:** These rates follow by minimizing the stated bounds. A routing-margin or anti-concentration certificate is needed to obtain the switch-probability hypothesis.
+
+Exact marginal coupling and seed-level tests remain valid for measurable routing operations. Smooth TP fluctuation and derivative results do not automatically extend to them.
+
+---
+
+## 8.2 Readout feedback
+
+**Proved:** Exact coupling and the statistical theorems above do not require deterministic TP limits. They only require the stated finite-seed distribution or moment conditions.
+
+If a finite random state \(Z\) survives in the limit,
+
+\[
+Y_n\longrightarrow m(Z),
+\]
+
+then total covariance contains
+
+\[
+\operatorname{Cov}(m_j(Z),m_\ell(Z)),
+\]
+
+which may be \(O(1)\). A two-level certificate must describe this common state and the conditional width fluctuations.
+
+A contrast annihilating the common-state contribution can still have small variance. An initialization control centered conditionally cannot remove a nonzero conditional-mean component unless the control also models that component.
+
+This is exactly where your readout-feedback exception belongs: in the **variance and limit certificates**, not as an exception to honest seed-level statistical inference.
+
+---
+
+## 8.3 Depth and training duration
+
+**Proved marginal statements:**
+
+- Selecting distinct layers from an iid initialization array preserves the initialization law of a smaller-depth model, after applying that model’s own depth scaling.
+- Subsampling **trained** layers generally does not have the law of training the smaller-depth model.
+- Sharing initialization and a data-stream prefix preserves each fixed-duration run’s marginal law.
+- The shorter trajectory equals the longer trajectory’s prefix only if all earlier update rules agree. A schedule depending on total duration usually breaks this equality.
+
+**Proof.** The first and third statements are restrictions of independent random arrays followed by the appropriate deterministic training map. The second and fourth fail because removing layers or changing earlier update coefficients changes that map. ∎
+
+A useful alternative depth coupling is Gaussian aggregation. For \(r\) fine layers per coarse layer, let
+
+\[
+G^{\mathrm{coarse}}_j
+=
+r^{-1/2}\sum_{b=1}^rG^{\mathrm{fine}}_{r(j-1)+b}.
+\tag{84}
+\]
+
+The coarse arrays remain independent standard Gaussian arrays. This aligns summed Gaussian increments exactly, but nonlinear network compositions need a separate depth-stability theorem before any variance rate follows.
+
+The fixed-program TP theorem does not provide uniform control as depth or training duration grows.
+
+---
+
+# 9. Architecture dependence
+
+The statistical layer is architecture-independent. The following obligations are not.
+
+| Component | Exact marginal construction | Additional requirement for predicted variance reduction |
+|---|---|---|
+| Dense and rectangular weights | Shared Gaussian arrays with each shape’s prescribed fan-in scale | Joint fluctuation or realized influence certificate |
+| Biases | Shared Gaussian prefixes; deterministic biases unchanged | Their contribution to the influence term |
+| Tied parameters and transposes | Preserve the original sharing exactly | Fluctuation rules must include reuse correlations |
+| RMSNorm / LayerNorm | Execute each width’s original normalization | Denominator bounds and derivative bounds for quantitative remainders |
+| Attention | Align the original Q/K/V, head, token, and auxiliary draws | Valid joint TP representation; any readout exception retained |
+| SGD / Adam | Shared initialization and data, original update rules | Quantitative training stability and optimizer regularity for controls |
+| Top-\(k\), hard gates | Shared underlying draws preserve marginals | Margin / switch-probability bounds; smooth arguments require replacement |
+
+A normalization or attention computation cannot be replaced by its limit merely to improve alignment while claiming the original finite-width marginal is unchanged.
+
+---
+
+# 10. Further results worth adding to the engine
+
+## 10.1 Exact Gaussian Stein controls
+
+These supply known-mean controls without using an approximate limit mean.
+
+## Theorem 25 — Stein control identity  
+**Proved.**
+
+Let \(G\sim N(0,I_P)\). Suppose \(F:\mathbb R^P\to\mathbb R^P\) is differentiable with sufficient integrability and vanishing Gaussian boundary terms. Then
+
+\[
+C(G)=\operatorname{div}F(G)-G^\top F(G)
+\]
+
+satisfies
+
+\[
+\mathbb EC(G)=0.
+\tag{85}
+\]
+
+**Proof.** For each coordinate, integration by parts against the Gaussian density gives
+
+\[
+\mathbb E[\partial_iF_i(G)]
+=
+\mathbb E[G_iF_i(G)].
+\]
+
+Sum over coordinates. ∎
+
+This is a finite-width identity. It can produce controls from a smooth surrogate or differentiated training program. It does **not** guarantee high correlation or low computational cost. Hard routing requires boundary terms or a different argument.
+
+A stochastic unbiased divergence estimate remains a valid control, but its additional variance must be included.
+
+---
+
+## 10.2 Cost-optimal multilevel estimation
+
+## Theorem 26 — Coupled telescoping estimator  
+**Proved.**
+
+For widths \(n_1<\cdots<n_m\),
+
+\[
+\mu_{n_m}
+=
+\mu_{n_1}
++
+\sum_{j=2}^m\mathbb E[Y_{n_j}-Y_{n_{j-1}}].
+\tag{86}
+\]
+
+Estimate these terms using independent groups of coupled samples. If term \(j\) has variance \(v_j\), cost \(c_j\) per sample, and sample count \(N_j\), then
+
+\[
+\operatorname{Var}(\widehat\mu_{n_m})
+=
+\sum_j\frac{v_j}{N_j}.
+\]
+
+At continuous total budget \(\mathcal B=\sum_jc_jN_j\), the optimum is
+
+\[
+N_j\propto\sqrt{\frac{v_j}{c_j}},
+\]
+
+and the minimum variance is
+
+\[
+\boxed{
+\frac{\left(\sum_j\sqrt{v_jc_j}\right)^2}{\mathcal B}.
+}
+\tag{87}
+\]
+
+**Proof.** Telescoping proves unbiasedness. Independence adds variances. Cauchy–Schwarz gives
+
+\[
+\left(\sum_j\sqrt{v_jc_j}\right)^2
+\le
+\left(\sum_jv_j/N_j\right)
+\left(\sum_jc_jN_j\right),
+\]
+
+with equality at the stated allocation. ∎
+
+For your engine, this is useful when fine-width differences are cheap to estimate accurately under coupling. It improves compute allocation, even if a perfect TP-limit control is unavailable.
+
+---
+
+# 11. The theorem package to formalize and the gate to implement
+
+## End-goal composition theorem  
+**Proved by the preceding results.**
+
+For a finite set of configurations, suppose:
+
+1. The coupling preserves every configuration’s original marginal law.
+2. Evaluation seed vectors are independent.
+3. Controls have exact known means, or independent unbiased mean estimates whose covariance is included.
+4. Any fitted coupling parameters, control coefficients, or targeted contrast weights are frozen from an independent pilot.
+5. The tested mean law includes its certified finite-width or finite-grid remainder.
+6. One of the following calibration certificates holds:
+   - actual joint Gaussian contrast observations;
+   - a certified finite-sample variance or tail bound;
+   - a seed-asymptotic CLT and covariance consistency.
+7. Any claimed order-\(n\) seed saving is supported by an \(L^2\) remainder certificate such as (25), on the tested contrast space.
+
+Then the resulting gate:
+
+- tests the original finite-width means;
+- has exact Gaussian-model size, conservative finite-sample size, or asymptotic size according to certificate 6;
+- has the power and sample-count guarantees in (40)–(49), with actual coupled residual covariance;
+- and achieves \(O(n^{-2})\) residual variance when certificate 7 has that rate.
+
+**Proof.** Marginal preservation gives the original means. The control identities preserve them after adjustment. Pilot conditioning preserves iid evaluation observations. The contrast tests and bias allowances give calibration. Their noncentrality gives power. The \(L^2\) theorem gives the variance rate. ∎
+
+### Suggested implementation  
+**Heuristic, supported by the proved guarantees above.**
+
+1. **Implement exact common random numbers first**, across both width and learning rate, with one independent data stream per seed vector.
+2. **Optimize and measure the gate’s contrasts**, especially the projected \(n^{-0.3}\) direction, rather than optimizing raw loss correlation.
+3. **Use an independent pilot** to choose among nesting, alternative Gaussian alignments, and candidate controls.
+4. **Use targeted paired tests for nominated failures**, alongside a separately budgeted omnibus lack-of-fit test.
+5. **Replace the vertex-slope gate with the ratio-free common-optimum test**, or a bias-aware paired derivative test.
+6. **Require an explicit second-order certificate before promising \(n^{-2}\)**, and retain a separate calibration certificate for the residual.
+7. For many gates, assign levels \(\alpha_g\) with \(\sum_g\alpha_g\le\alpha\); the union bound then controls familywise error regardless of dependence between gates.
+
+The most valuable new TP theorem is therefore not another marginal CLT. It is a **computable, same-draw \(L^2\) fluctuation expansion with an explicit remainder and exact control mean**. That theorem would justify the large seed reductions you want. The statistical machinery can already be made correct without it; what remains architecture-dependent is whether the promised reduction is actually available.
