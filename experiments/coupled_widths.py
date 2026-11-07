@@ -629,7 +629,7 @@ def operating_point(record, design, counts, curve_counts, conformance_tests, rep
                                 "exact": {n: release_seeds.decay_power(fit, n, level, draws, d) for n in curve_counts},
                                 "count": release_seeds.estimate(
                                     lambda n, d=d: release_seeds.decay_power(fit, n, level, draws, d), coord.POWER,
-                                    draws, fit["p"] + 1, 1 << 20)}
+                                    draws, fit["p"] + 1, release_seeds.CAP)}
                             for d in MUTANTS}})
     return {"design": design, "level": level, "calibration_level": CALIBRATION_LEVEL, "reps": reps, "fits": out}
 

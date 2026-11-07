@@ -104,7 +104,7 @@ def seed_count(rows, level, draws=DRAWS):
     ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`, over ``draws`` draws), an
     `estimate` up to CAP of the smallest of these powers; each fit's a, spread and powers. None, with the reasons, where
     the pilot cannot support it). The effect, spread and covariance are the pilot's plug-ins: a, its per-seed standard
-    deviation and its relative covariance across widths, whose sampling error (at 3 seeds, far beyond the Monte Carlo
+    deviation and its relative covariance across widths, whose sampling error (at the pilot's few seeds, far beyond the Monte Carlo
     se) the count does not carry. The band and se are those of the smallest power as one simulated curve (every row
     shares the draws), not of per-row crossings. A pilot row undetermined other than as reported, with a <= 0 or a
     non-finite a or spread, whose law curve is not positive (`decayed`) or whose covariance is singular on the

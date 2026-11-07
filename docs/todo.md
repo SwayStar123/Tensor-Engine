@@ -13,15 +13,18 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     (seed-count options)
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its decoder stream cannot be shown
     free of a slow decay; its conformance count needs a pilot in more than 15 GB.
-  - Gate 2.1 (task 96): the per-seed drift t's anchor bias (its size rises with n on asymmetric curves) and a
-    wandering optimum now passing: user decisions, options in PROTOCOL change log 2026-11-07 (drift test);
+  - Gate 2.1 (task 96): the per-seed drift t's anchor bias (its size rises with n on asymmetric curves), a wandering
+    optimum now passing, and the registered 2 compared seeds (a drift-0 engine passes 38 % on the toy; 0.95 at ≈4):
+    user decisions, options in PROTOCOL change log 2026-11-07 (drift test);
     `hf_transfer` / `hdit_transfer` / `optimum_power` still use the residual-SE `verdicts.drift_fixed`; the toy optimum
-    drift's open items (findings 2026-11-07). Gate 1a.1: PATH_MIX's path count N would shrink K by 1 − 1/N (Llama
-    count 204 → about ×⅛ at N = 2) if stated for multi-claim rows; pilot seeds overlap the gate's at n ≥ 101.
-  - Seed-noise cut (task 94, findings 2026-11-07): P28 Thm 21's ratio-free test needs verified evaluation of its pencil (no certified decision
+    drift's open items (findings 2026-11-07). Gate 1a.1: PATH_MIX's path count N would shrink K by 1 − 1/N if stated
+    for multi-claim rows; pilot seeds overlap the gate's at n ≥ 101.
+  - Seed-noise cut (task 94, findings 2026-11-07): P28 Thm 21's ratio-free test needs verified evaluation of its pencil
+    (no certified decision
     in floating point, not in the code); P28's optimal couplings (Thms 7–8), Stein controls (Thm 25) and multilevel
     estimation (Thm 26) not measured. → `research/release_gate.md`
-  - Also open: pilot power (per test, not joint; a count's 90% range ×0.3–8.7), probe cost, omitted cross terms.
+  - Also open: pilot power (per test, not joint; the count moves up to 15× with the pilot's law), probe cost, omitted
+    cross terms.
 - **Release target seed count (user decision).** Δ = κ_lcb h²/8 comes from P's Engine arm in sequential looks (4 .. 64
   seeds, the largest bound used; ≤ 186 extra runs ≈ 117 GPU-h per architecture). With r = σ/(κh²), σ the shift-free
   run noise, Δ is determined at r ≤ 0.5 and in 83% of pilots at r = 1; the realised n (median) is 59 / 386 / 2080 /

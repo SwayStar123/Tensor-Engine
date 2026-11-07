@@ -1,6 +1,7 @@
 """Statistics of per-seed vectors correlated across widths (coupled designs): contrast variances, seed counts and
-simulated rejection rates. Gate 1a.1's low-side t and gate 2.1's per-seed slope t are linear per seed given the
-seed-mean weights, so exact at any covariance to second order in those weights; gate 1a.1's lack-of-fit test holds its
+simulated rejection rates. Gate 1a.1's low-side t is linear per seed given the seed-mean
+weights, so exact at any covariance to second order in those weights (gate 2.1's per-seed t is approximate:
+`verdicts.drift_interval`); gate 1a.1's lack-of-fit test holds its
 level at any covariance itself (`coord.low_side`)."""
 
 import math

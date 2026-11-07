@@ -21,7 +21,9 @@ derived leaves it undetermined; SP's rows resting on violated requirements are r
 2026-11-04, 2026-11-05). Seed counts come from the power rule on a GPU pilot at the registered widths
 (`slurm/coord_chain.sh`); CPU pilots at 128–2048: Llama passes its check at 214 seeds; the counts under the
 remainder null are in "Mix law".
-- Open (user, 2026-11-04: recorded, nothing changed): (i) the 3-seed pilot's spread, noise and law are plugged in, so
+- Open (user, 2026-11-04: recorded, nothing changed): (i) the pilot's spread, covariance and law are plugged in (the
+  count moves up to 15× with the
+  law: PROTOCOL change log 2026-11-07, seed-count options; the ranges below were the old F's), so
   the true power is below 0.95 in about half of pilots (a count's 90% range is ×0.3–3.6 on a tie, ×0.27–8.7 on a steep
   tie; 51–55% of pilots undercount); fix: a larger pilot or an upper confidence bound; (ii) power is per row, not joint
   (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
@@ -37,7 +39,8 @@ covariance within `crossover.PATH_MIX`'s family), and the seed count powers it a
 2026-11-06, mix law, decay; 2026-11-07, lack of fit; findings 2026-11-06). Open:
 - the seed count, pending the user's choice (PROTOCOL change log 2026-11-07, seed-count options): Llama 204, 22 with
   (a); (a) needs DeepSeek measured at 4096, (c) a derived means of cutting the noise;
-- DeepSeek's dec.stream change cannot be shown free of a slow decay at any count (its decayed mean lies inside K): it keeps its other low-side tests, unpowered against slow decay;
+- DeepSeek's dec.stream change cannot be shown free of a slow decay at any count (its decayed mean lies inside K): it
+  keeps its other low-side tests, unpowered against slow decay;
 - a path mix of several gaps is undetermined (the remainder bound is derived for one gap): the routing tests' moe /
   res / routed changes, whose aligned-member mutant the gate therefore cannot tell apart; needs a several-gap bound;
 - outside the stated family (cancelling paths with correlation below about −0.5, β above the crossover's reading) the
@@ -57,7 +60,8 @@ module conformance in more than 15 GB (a GPU node); power is per check, not join
 
 ## Coupled widths and common random numbers (task 94, measured)
 Results: findings_log 2026-11-07 "Coupled widths". Task 96 shipped the distance-to-K Hotelling lack of fit
-(1a.1) and the per-seed drift t (2.1; its anchor bias open: PROTOCOL change log 2026-11-07). Open: P28 Thm 21's ratio-free test needs verified evaluation of its pencil.
+(1a.1) and the per-seed drift t (2.1; its anchor bias open: PROTOCOL change log 2026-11-07). Open: P28 Thm 21's
+ratio-free test needs verified evaluation of its pencil.
 
 ## Also open
 An unmixed row's joint law omits the cross terms of crossovers acting multiplicatively (stated, unsigned bias);

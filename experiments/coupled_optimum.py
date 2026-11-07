@@ -342,7 +342,7 @@ def failures(cube, grid, widths):
 def per_seed_statistics(cube, grid, widths):
     """Secondary: per-seed vertices over the seeds with every vertex interior (``excluded``: the others, never dropped
     silently): per-width variance, cross-width correlation, the per-seed slope (`verdicts.weighted_line` at the
-    seed-mean offsets, so the weights are fixed and the t is exact, as `verdicts.drift_tost`) and its TOST at τ."""
+    seed-mean offsets, data-dependent, so the t is approximate) and its TOST at τ (`verdicts.drift_tost`)."""
     axis = [math.log2(w) for w in widths]
     fits = [[vertex(grid, cube[i, :, s]) for i in range(len(axis))] for s in range(cube.shape[2])]
     interior = [s for s, row in enumerate(fits) if not any(edge for *_, edge in row)]

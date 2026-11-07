@@ -3,14 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-07 — Gate 1a.1's exact lack of fit holds its level on the measured covariance; its seed count is a plug-in that moves 8–15×
+## 2026-11-07 — Gate 1a.1's exact lack of fit holds its level on the measured covariance; its seed count is a plug-in that moves up to 15×
 
 Task 96, CPU Llama (registered design, 32 seeds, 128–2048) and 6-seed pilots. The distance-to-K Hotelling test (PROTOCOL
 change log 2026-11-07, lack of fit) rejects ≤ 0.017 on the law and 0.021–0.032 at K's corners at level 0.05 (≈ α/2 per
 active end, as theory gives at p = 1), at 3 to 6780 seeds; it fires on n^−0.3 and n^−0.15 at different counts on every
 row. The power rule's count is set by the binding row's decayed-mean distance to K, which the pilot's law estimate
-sets: at one covariance it moves 8–15× between pilots (5992 from 3 seeds, 204 from 6, 774 from 32), swapping the
-covariance ~2×. A signed or β-union K is invalid or gains nothing on Llama's multi-claim rows; a positive-semidefinite
+sets: at the 32-seed covariance it is 443 / 774 / 6780 with the law from the 6-seed pilot / 32 seeds / the 3-seed
+pilot (up to 15×); swapping the covariance at one law moves it ~2× (204 / 443). A signed or β-union K is invalid or gains nothing on Llama's multi-claim rows; a positive-semidefinite
 path Gram would shrink K by 1 − 1/N, but N is not stated for them.
 
 ## 2026-11-07 — The toy's engine optimum drift shrinks with width; about half is weight decay at constant lr·wd
@@ -25,7 +25,7 @@ weight decay: the engine's wd ∝ n keeps lr·wd fixed, μP's lr·wd falls as 1/
 over 32–128, local −0.08 at 128–256); clip has no effect. The toy's 200-step decaying schedule against an equilibrium
 time 1/(ηλ) ≈ 135 steps violates the stated "decay equilibrium". The derivation's width crossovers (sign coherence,
 readout split at width = vocab) all lower the per-step slope, predicting an upward drift: the opposite sign. No exponent
-defect found (≈ 80 %). Open: 800 steps above width 128; whether the wd part vanishes with width; why
+defect found: μP shares every width exponent and does not drift. Open: 800 steps above width 128; whether the wd part vanishes with width; why
 `crossed_along("width", ...)` reports no crossing at the ratio-12.6 coherence crossover inside 32–512.
 
 ## 2026-11-07 — Coupled widths: the shared data stream gives most of the seed-noise cut; nesting gives no gate-level gain

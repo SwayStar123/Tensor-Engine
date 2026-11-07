@@ -1,4 +1,4 @@
-"""Gate 1a.1's seed-count options (PROTOCOL change log 2026-11-06, seed-count options) from a pilot, re-judged with this
+"""Gate 1a.1's seed-count options (PROTOCOL change log 2026-11-07, seed-count options) from a pilot, re-judged with this
 checkout's `coord.criteria`: the count `seeds.seed_count` derives under (b) a fraction of ERROR_RATE to the low side
 (the rest to module_conformance) and (c) the seed-noise variance scaled, beside the registered split; option (a), a
 sixth width, is a pilot at those widths. Optionally Σ and the spread of a from a better-determined record (a
@@ -13,7 +13,7 @@ import numpy as np
 
 from .arms import predicted
 from .coord import ARCHS, ARMS, ERROR_RATE, _config, criteria, fit_passes, n_fits
-from .seeds import POWER, conformance_count, power, decay_power, seed_count
+from .seeds import POWER, conformance_count, seed_count
 
 SPLITS = (1.0, 0.9, 0.5)    # (b): the low side's share of ERROR_RATE (1.0: the registered split of one family)
 NOISE = (1.0, 0.25, 0.5)    # (c): the seed-noise variance factor
@@ -38,7 +38,7 @@ def plug_in(rows, record, design):
     out = []
     for row in rows:
         fits = []
-        for fit, other in zip(row["low_side"], found[row["arm"], row["quantity"], row["tensor"]]["low_side"]):
+        for fit, other in zip(row["low_side"], found[row["arm"], row["quantity"], row["tensor"]]["low_side"], strict=True):
             spread = other["se"] * math.sqrt(other["df"] + 1)
             fits.append({**fit, "sigma": other["sigma"], "se": spread / math.sqrt(fit["df"] + 1)})
         out.append({**row, "low_side": fits})
@@ -62,14 +62,7 @@ def option(rows, conformance, split, noise):
     count, effects = seed_count(scaled, level)
     if count is None:
         return {"level": level, "count": None, "reasons": effects}
-    by_key = {(row["arm"], row["quantity"], row["tensor"]): fit for row in scaled for fit in row["low_side"]}
-
-    def weakest(e):
-        fit = by_key[e["arm"], e["quantity"], e["tensor"]]
-        decay = 1.0 if e["decay_unpowered"] else decay_power(fit, count["n"], level)
-        return min(power(e["a"], e["spread"], count["n"], level), decay)
-
-    binding = min(effects, key=weakest)
+    binding = min(effects, key=lambda e: min(e["power"], 1.0 if e["decay_power"] is None else e["decay_power"]))
     checks = None
     if conformance is not None:
         record = {**conformance, "checks": [{**c, "se": c["se"] * math.sqrt(noise)} for c in conformance["checks"]]}
