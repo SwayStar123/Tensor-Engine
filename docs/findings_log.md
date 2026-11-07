@@ -7,10 +7,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Gated by the calibrated seed-set band (`tests/slope_null.py`), these slopes miss the engine's exponent by more than
 seed noise. Each offset is measured on held-out seed sets disjoint from the gated ones (the range is stated beside it)
-and recorded (`slope_null.deviation`: gated around engine + offset at its own band, failing when stale): a regression
-tripwire that bounds nothing, not a test of the exponent. Where held-out and gated sets disagree on whether an offset
-is beyond the band, it is gated apart as a strict expected miss (`slope_null.expected_miss`; the `*_EDGE` sets). The
-source is subleading terms at the sizes run unless named; none is derived. The offsets live in each test's table:
+and recorded with its standard error (`slope_null.misses`: gated around engine + offset at the two-sample band, failing
+when stale): a regression tripwire that bounds nothing, not a test of the exponent. Where held-out and gated sets
+disagree on whether an offset is beyond the band, it is gated apart as a strict expected miss
+(`slope_null.expected_miss`; the `*_EDGE` sets). The source is subleading terms at the sizes run unless named; none is
+derived. The offsets live in each test's table:
 - `test_depth_tied` `FORWARD_OFFSETS`; `test_hyper_depth_tied` `TIED_OFFSET`.
 - `test_propagation_measured` `RESPONSE_OFFSETS` (untied at L^-1: the decaying sum is still being added).
 - `test_depthmix` `ZERO_QUERY_OFFSETS` (tied reads reach the entries' scale by L = 256).

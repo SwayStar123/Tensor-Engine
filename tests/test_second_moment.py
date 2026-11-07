@@ -21,7 +21,7 @@ from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.relative import Relative, started_matrices
 from tensor_engine.update_norms import UPDATE_CLIPPING, Clipped
-from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, approaches, converges, deviation, misses, windows
+from tests.slope_null import SEEDS_PER_SET, SETS, Mean, approaches, converges, misses, windows
 
 BETAS = (0.9, 0.99)
 FACTORED = Elementwise(power=2, moment="factored")
@@ -194,8 +194,8 @@ def test_a_sign_step_follows_the_claims_finite_size_law():
 
 
 # the rows estimator's last slope below the law's exponent beyond the band (its fluctuation term, P / n = 1 / (16 P)),
-# measured on held-out seed sets 5 + SETS .. 4 + 2 SETS (`_curves(ROW_NORMALISED, 5 + SETS)`; `FINDING`)
-ROWS_OFFSET = -0.0005
+# measured on held-out seed sets 5 + SETS .. 4 + 2 SETS (`_curves(ROW_NORMALISED, 5 + SETS)`; `slope_null.FINDING`)
+ROWS_OFFSET = Mean(-0.0005, 0.000083, 7)
 
 
 def test_a_row_normalised_step_is_diluted_like_a_sign_step():
@@ -204,7 +204,7 @@ def test_a_row_normalised_step_is_diluted_like_a_sign_step():
     exponent, aligned = _exponents(ROW_NORMALISED)
     last = windows(_curves(ROW_NORMALISED), USES)[-1]
     assert last.rejects(aligned, at=exponent), (last, exponent, aligned)
-    assert not misses({"rows": last}, {"rows": exponent}, [deviation("rows", ROWS_OFFSET, FINDING)])
+    assert not misses({"rows": last}, {"rows": exponent}, {"rows": ROWS_OFFSET})
 
 
 @pytest.mark.slow

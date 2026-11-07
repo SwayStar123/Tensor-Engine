@@ -19,7 +19,7 @@ SETS = 8        # independent seed sets per null: enough for every detector here
 SEEDS_PER_SET = 3      # seeds averaged inside one seed set of a curve measured at several sizes
 LEVEL = 0.997   # two-sided coverage of the null band
 POWER = 0.99    # the least chance a detector has of firing at its competing exponent
-SLOPE = "slope"     # the quantity of a `misses` check and of its recorded deviations (`deviation`)
+SLOPE = "slope"     # the quantity of a `misses` check and of its recorded offsets
 FINDING = ("docs/findings_log.md 2026-11-06 'Measured slopes sit off their exponents at small sizes beyond the "
            "seed-set band'")
 
@@ -130,26 +130,26 @@ def fresh(measure, exponent: float, at: float | None, pilot: int = SETS) -> Mean
     return Mean.of([measure(k) for k in range(pilot, pilot + needed)])
 
 
-def deviation(key, offset: float, why: str) -> Deviation:
-    """``key``'s recorded slope offset from its exponent (``why`` cites where it was measured), open on its side."""
-    return Deviation(SLOPE, str(key), UPPER if offset < 0 else LOWER, why, offset=offset)
-
-
-def misses(measured: dict, engine: dict, deviations=()) -> list[str]:
+def misses(measured: dict, engine: dict, offsets: dict | None = None) -> list[str]:
     """The slopes (`Mean`s by key) off the engine's exponent of the same key: outside the seed-set band (`conforms`,
-    failing loudly where that band is wider than the allowance). A key with a recorded `deviation` is gated instead
-    two-sided around engine + offset at the same `narrow` band (the offset was measured at the same sizes and seed-set
-    design, so with the same spread), and fails when stale (`validate.stale`: not beyond that band on its side)."""
+    failing loudly where that band is wider than the allowance). A key with a recorded offset (``offsets``: the `Mean`
+    of slope - exponent over held-out seed sets, the range stated beside it) is gated instead two-sided around engine +
+    offset at the two-sample band (`Mean.__sub__`: under the unchanged process both means vary), held to the allowance
+    (`narrow`), and fails when stale (`validate.stale`): not beyond its own band on its side, where it would conform
+    unrecorded."""
+    offsets = offsets or {}
+    deviations = [Deviation(SLOPE, str(key), UPPER if o.value < 0 else LOWER, FINDING, offset=o.value)
+                  for key, o in offsets.items()]
     checks = [Check(SLOPE, str(key), engine[key], m.value, m.se, round(m.df) + 1) for key, m in measured.items()]
     checks = expect(checks, deviations, SLOPE)
     out = []
-    for check, m in zip(checks, measured.values()):
+    for check, (key, m) in zip(checks, measured.items()):
         if check.expected is None:
             out += [] if m.conforms(check.engine) else [f"{check.name}: {m} not at {check.engine}"]
         else:
-            band, target = m.narrow().band, check.engine + check.expected.offset
-            out += [] if abs(m.value - target) <= band else [f"{check.name}: {m} not at {target} (recorded offset)"]
-            out += [f"stale: {check}" for _ in stale([[check]], [check.expected], band)]
+            shifted = (m - offsets[key]).narrow()
+            out += [] if shifted.within(check.engine) else [f"{check.name}: {m} not at {check.engine} + {offsets[key]}"]
+            out += [f"stale: {check}" for _ in stale([[check]], [check.expected], m.narrow().band)]
     return out
 
 
@@ -288,4 +288,3 @@ def approaches(curves, sizes, derived: float, *others: float) -> None:
     for other in others:
         if other != derived:
             assert mean.rejects(other, at=derived), (mean, derived, other)
-

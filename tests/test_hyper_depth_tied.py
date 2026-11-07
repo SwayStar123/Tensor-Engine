@@ -7,7 +7,7 @@ import pytest
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, roles
 from tensor_engine.solve import DerivationError
 from tests import slope_null
-from tests.slope_null import SEEDS_PER_SET, SETS
+from tests.slope_null import SEEDS_PER_SET, SETS, Mean
 
 DEPTHS = (2, 4, 8, 16, 32)
 BASE = {"vocab": 32, "d": 32, "n": 3, "d_ff": 64}
@@ -74,7 +74,7 @@ def _write_sum(alpha, tied, first_seed, seeds=SEEDS_PER_SET):
 
 # the tied sum's last slope (L = 16 .. 32) below its exponent beyond the band, measured on held-out seed sets SETS ..
 # 2 SETS - 1 (`_write_sum(alpha, True, SEEDS_PER_SET * k)`; `slope_null.FINDING`)
-TIED_OFFSET = -0.00034
+TIED_OFFSET = Mean(-0.00034, 0.000033, 7)
 
 
 @pytest.mark.slow
@@ -89,5 +89,5 @@ def test_measured_sum_of_input_written_hyper_blocks_is_coherent_when_tied(alpha,
     derived, other = (slope_null.stream_sum(d, input_written_graph(scale, t)) for t in (tied, not tied))
     last = slope_null.windows([_write_sum(alpha, tied, SEEDS_PER_SET * k) for k in range(SETS)], DEPTHS)[-1]
     assert last.rejects(other, at=derived), (last, derived, other)
-    offsets = [slope_null.deviation("sum", TIED_OFFSET, slope_null.FINDING)] if tied else []
+    offsets = {"sum": TIED_OFFSET} if tied else {}
     assert not slope_null.misses({"sum": last}, {"sum": derived}, offsets), (last, derived)

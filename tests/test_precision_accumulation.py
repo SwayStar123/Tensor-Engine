@@ -47,7 +47,7 @@ from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UN
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import NORMALIZED_EPS, Encoding
-from tests.slope_null import FINDING, SETS, Mean, deviation, expected_miss, misses
+from tests.slope_null import FINDING, SETS, Mean, expected_miss, misses
 
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
 
@@ -622,44 +622,44 @@ def readings(length, axis: str) -> list[float]:
 
 
 # Slopes off their exponent beyond the seed-set band: label -> the offset measured on held-out seed sets (seed sets
-# SETS .. 2 SETS - 1), a finding (`FINDING`). (case, MODEL): the standard model's slope off K / 2 (the terms' partial
-# sums at these sizes); (case, format, rounding): an error slope off the model's (stochastic rounding of positive
-# sums, the route normaliser's every format).
+# SETS .. 2 SETS - 1: `_gated(case, SETS)`), a finding (`FINDING`). (case, MODEL): the standard model's slope off K / 2
+# (the terms' partial sums at these sizes); (case, format, rounding): an error slope off the model's (stochastic
+# rounding of positive sums, the route normaliser's every format).
 OFFSETS = {
-    (('attend', 'probability gradient'), 'model'): -0.035,
-    (('attend', 'values'), 'model'): -0.0502,
-    (('contract', 'query gradient'), 'model'): -0.0569,
-    (('depth_read', 'denominator'), 'model'): -0.0232,
-    (('depth_read', 'denominator'), 'gain'): -0.0358,
-    (('grouped', 'input gradient'), 'model'): -0.0303,
-    (('lerp', 'weight gradient'), 'model'): -0.0129,
-    (('lerp', 'weight gradient'), 'fp32', 'nearest'): -0.0181,
-    (('linear', 'forward'), 'model'): -0.0243,
-    (('linear', 'row gradient', 'batch'), 'model'): -0.0371,
-    (('norm', 'mean square'), 'model'): -0.0429,
-    (('norm', 'mean square'), 'gain'): -0.0366,
-    (('norm', 'weight gradient'), 'model'): -0.0207,
-    (('pool', 'denominator'), 'model'): -0.0336,
-    (('pool', 'denominator'), 'fp16', 'stochastic'): 0.0167,
-    (('pool', 'denominator'), 'gain'): -0.0528,
-    (('position_reduce', 'reduction'), 'model'): -0.0132,
-    (('residual', 'depth gradient'), 'model'): 0.019,
-    (('residual', 'depth'), 'model'): -0.0393,
-    (('route', 'normaliser'), 'model'): -0.0939,
-    (('route', 'normaliser'), 'fp16', 'nearest'): 0.0393,
-    (('route', 'normaliser'), 'fp16', 'stochastic'): 0.0323,
-    (('route', 'normaliser'), 'fp32', 'nearest'): 0.0278,
-    (('route', 'normaliser'), 'gain'): -0.00028,
-    (('sink_softmax', 'denominator'), 'model'): -0.0177,
-    (('sink_softmax', 'weight gradient'), 'model'): -0.029,
-    (('sink_softmax', 'weighted gradient'), 'model'): -0.0465,
-    (('softmax', 'denominator'), 'model'): -0.0183,
-    (('softmax', 'denominator'), 'fp16', 'stochastic'): 0.0177,
-    (('softmax', 'denominator'), 'gain'): -0.0318,
-    (('softmax', 'weighted gradient'), 'model'): -0.0602,
-    ('stream', Fraction(1), 'forward'): 0.0242,
-    ('stream', Fraction(1), 'backward'): 0.025,
-    ('squares', 'stochastic'): -0.0714,
+    (('attend', 'probability gradient'), 'model'): Mean(-0.035, 0.00679, 7),
+    (('attend', 'values'), 'model'): Mean(-0.0502, 0.00244, 7),
+    (('contract', 'query gradient'), 'model'): Mean(-0.0569, 0.00352, 7),
+    (('depth_read', 'denominator'), 'model'): Mean(-0.0232, 0.00389, 7),
+    (('depth_read', 'denominator'), 'gain'): Mean(-0.0358, 0.00647, 7),
+    (('grouped', 'input gradient'), 'model'): Mean(-0.0303, 0.00647, 7),
+    (('lerp', 'weight gradient'), 'model'): Mean(-0.0129, 0.00245, 7),
+    (('lerp', 'weight gradient'), 'fp32', 'nearest'): Mean(-0.0181, 0.00237, 7),
+    (('linear', 'forward'), 'model'): Mean(-0.0243, 0.00383, 7),
+    (('linear', 'row gradient', 'batch'), 'model'): Mean(-0.0371, 0.00323, 7),
+    (('norm', 'mean square'), 'model'): Mean(-0.0429, 0.000975, 7),
+    (('norm', 'mean square'), 'gain'): Mean(-0.0366, 0.000931, 7),
+    (('norm', 'weight gradient'), 'model'): Mean(-0.0207, 0.00343, 7),
+    (('pool', 'denominator'), 'model'): Mean(-0.0336, 0.000885, 7),
+    (('pool', 'denominator'), 'fp16', 'stochastic'): Mean(0.0167, 0.00223, 7),
+    (('pool', 'denominator'), 'gain'): Mean(-0.0528, 0.00171, 7),
+    (('position_reduce', 'reduction'), 'model'): Mean(-0.0132, 0.002, 7),
+    (('residual', 'depth gradient'), 'model'): Mean(0.019, 0.00288, 7),
+    (('residual', 'depth'), 'model'): Mean(-0.0393, 0.00329, 7),
+    (('route', 'normaliser'), 'model'): Mean(-0.0939, 8.92e-05, 7),
+    (('route', 'normaliser'), 'fp16', 'nearest'): Mean(0.0393, 0.00583, 7),
+    (('route', 'normaliser'), 'fp16', 'stochastic'): Mean(0.0323, 0.00326, 7),
+    (('route', 'normaliser'), 'fp32', 'nearest'): Mean(0.0278, 0.00382, 7),
+    (('route', 'normaliser'), 'gain'): Mean(-0.00028, 4.73e-05, 7),
+    (('sink_softmax', 'denominator'), 'model'): Mean(-0.0177, 0.000377, 7),
+    (('sink_softmax', 'weight gradient'), 'model'): Mean(-0.029, 0.00299, 7),
+    (('sink_softmax', 'weighted gradient'), 'model'): Mean(-0.0465, 0.00488, 7),
+    (('softmax', 'denominator'), 'model'): Mean(-0.0183, 0.000717, 7),
+    (('softmax', 'denominator'), 'fp16', 'stochastic'): Mean(0.0177, 0.00291, 7),
+    (('softmax', 'denominator'), 'gain'): Mean(-0.0318, 0.000938, 7),
+    (('softmax', 'weighted gradient'), 'model'): Mean(-0.0602, 0.00464, 7),
+    ('stream', Fraction(1), 'forward'): Mean(0.0242, 0.00185, 7),
+    ('stream', Fraction(1), 'backward'): Mean(0.025, 0.00143, 7),
+    ('squares', 'stochastic'): Mean(-0.0714, 0.00474, 7),
 }
 
 
@@ -674,9 +674,9 @@ def assert_slope(sizes, curves, expected: float, competing=(), label=None) -> Me
     return mean
 
 
-def recorded(label) -> list:
-    """``label``'s recorded deviation (`OFFSETS`), if any."""
-    return [deviation(label, OFFSETS[label], FINDING)] if label in OFFSETS else []
+def recorded(label) -> dict:
+    """``label``'s recorded offset (`OFFSETS`), if any."""
+    return {label: OFFSETS[label]} if label in OFFSETS else {}
 
 
 def test_every_primitive_states_its_sums():
@@ -1182,15 +1182,15 @@ def test_conformance_terms(case):
 
 
 @functools.cache
-def _gated(case) -> dict:
-    """{label: (Mean over SETS seed sets of `sweep`, exponent, competing exponents)} of ``case``'s gated slopes: each
-    format's and rounding's error slope minus the standard rounding-error model's on the same terms (paired per seed
-    set: 0, the format leaves the slope alone; the worst case K competes on the error slope itself), the model's slope
-    (the declared length's K / 2), and the gain (the declared one, and the init reading K / 2 where the declared gain
-    is trained and its terms independent at init, `INIT_INDEPENDENT`)."""
+def _gated(case, first=0) -> dict:
+    """{label: (Mean over SETS seed sets from ``first`` of `sweep`, exponent, competing exponents)} of ``case``'s gated
+    slopes: each format's and rounding's error slope minus the standard rounding-error model's on the same terms
+    (paired per seed set: 0, the format leaves the slope alone; the worst case K competes on the error slope itself),
+    the model's slope (the declared length's K / 2), and the gain (the declared one, and the init reading K / 2 where
+    the declared gain is trained and its terms independent at init, `INIT_INDEPENDENT`)."""
     s, axis = _declared(case), CASES[case][2]
     ratios = _ratios(case)
-    sweeps = [sweep(case, k) for k in range(SETS)]
+    sweeps = [sweep(case, k) for k in range(first, first + SETS)]
     length = float(s.length.get(axis))
     key, out = case[:2], {}
     if key not in BOUND_ONLY:
