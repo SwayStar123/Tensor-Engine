@@ -77,7 +77,8 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINM
                           Propagation, Stated, Structure, attained_divisors, one_sided_gradient_coefficients,
                           previous_solve_fixed_point, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
-from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
+from .exponents import ONE, Affine, Envelope, Mono, Scale, Var, exact_key, mono_max, mono_min, ray_label
+from .exponents import normal as normal_scale
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -2274,6 +2275,10 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
         init_scale = replace(d.assumptions, gradient_scale=GradientScale.INIT)
         at_init = evaluate_resolved(graph, d.scales, init_scale, d.evaluated_factors)
+        if not at_init.settled:     # its gradients size the steps: the rules rest on no fixed point
+            d.settled = False
+            d.issues.append("the init-scale evaluation the steps are sized by did not settle: "
+                            + "; ".join(i for i in at_init.issues if i not in d.issues))
         init_regimes = backward_regimes(graph, init_scale, d.scales)
         for name, r in d.params.items():
             if name in at_init.params:
@@ -4028,52 +4033,114 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
 def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
                    injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None,
                    like=None, sweeps: int | None = None):
-    """`_sweep` at fixed copy deviations: the streams' changes from none up to their fixed point."""
+    """`_sweep` at fixed copy deviations: the streams' changes from none up to their fixed point, reached by the sweeps
+    or certified at a limit `_extrapolated` from them (one pass there returns it). Otherwise the context is unsettled
+    and the last iterate no result: `parameterize` refuses it, `provenance.built_parts` reads no share off it."""
     sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
     streams: dict = {}
+    trail = []                  # the sweeps' streams, oldest first
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
     growing = 0                 # consecutive sweeps that grew the streams' envelopes (`_pieces`)
     weak = unattained_gradients(graph, assumptions, {n for n, p in graph.params.items() if p.zero_init})[0]
-    last = None
+
+    def unsettled(ctx, why: str):
+        ctx.settled = False
+        ctx.issues.append(f"residual stream changes {why}")
+
     for _ in range(sweeps):
         try:
             ctx, fwd, change, updated = _pass(graph, scales, assumptions, factors, injected, deviations, forward, like,
                                               streams, weak)
         except ScaleTooComplex as error:
-            if last is None:
+            if not trail:
                 raise
-            # a contraction approaching its fixed point geometrically (e.g. a route's flip term, half the step's
-            # exponent, read through the stream it writes) adds an envelope piece per sweep: not settled, as below
-            ctx, fwd, change, updated = last
-            ctx.settled = False
-            ctx.issues.append(f"residual stream changes did not reach a fixed point before their envelopes outgrew "
-                              f"the scale cap ({error}); last state: {updated}")
+            # a geometric approach the extrapolation did not certify adds an envelope piece per sweep until the cap
+            unsettled(ctx, f"outgrew the scale cap ({error}) before reaching a fixed point; last state: {streams}")
             return ctx, fwd, change, streams
-        last = ctx, fwd, change, updated
         like = ctx
         if updated == streams:
             break
+        trail = trail[-2:] + [updated]
+        limit = _extrapolated(trail)
+        if limit is not None and _below(updated, limit):
+            try:
+                at_limit = _pass(graph, scales, assumptions, factors, injected, deviations, forward, like, limit, weak)
+            except ScaleTooComplex:
+                at_limit = None
+            if at_limit is not None and at_limit[3] == limit:
+                return (*at_limit[:3], limit)
         growing = growing + 1 if _pieces(updated) > _pieces(streams) else 0
-        if growing == INTERIOR_SWEEPS:
-            ctx.settled = False
-            ctx.issues.append(f"residual stream changes gained an envelope piece in each of {INTERIOR_SWEEPS} sweeps "
-                              f"(a geometric approach to a fixed point, e.g. through a route's flip term): {updated}")
-            break
         interior = interior + 1 if _on_axes(updated) == _on_axes(streams) else 0
         streams = updated
+        if growing == INTERIOR_SWEEPS:
+            unsettled(ctx, f"gained an envelope piece in each of {INTERIOR_SWEEPS} sweeps without a certified limit "
+                           f"(a geometric approach to a fixed point, e.g. through a route's flip term): {updated}")
+            break
         if interior == INTERIOR_SWEEPS:
             # e.g. a block gain (n / L)^(1/2) stepping a stream towards its cap where n > L: its fixed point jumps at
             # n = L, so no envelope is it
-            ctx.settled = False
-            ctx.issues.append(f"residual stream changes still move inside the cone {INTERIOR_SWEEPS} sweeps after "
-                              f"every axis settled: {updated}")
+            unsettled(ctx, f"still move inside the cone {INTERIOR_SWEEPS} sweeps after every axis settled: {updated}")
             break
     else:
         # not a proof of divergence: a stream can converge slowly (one sweep per small step of its exponent)
-        ctx.settled = False
-        ctx.issues.append(f"residual stream changes did not reach a fixed point within {sweeps} "
-                          f"sweeps; last state: {updated}")
+        unsettled(ctx, f"did not reach a fixed point within {sweeps} sweeps; last state: {updated}")
     return ctx, fwd, change, streams
+
+
+def _extrapolated(trail: list[dict]) -> dict | None:
+    """The limit of streams moving geometrically, each moving value's by `_limit` of its last three iterates; None
+    where one moves without such a limit (or nothing moves)."""
+    if len(trail) < 3:
+        return None
+    out = {}
+    for name, by_channel in trail[-1].items():
+        out[name] = {}
+        for channel, value in by_channel.items():
+            values = [t.get(name, {}).get(channel) for t in trail[-3:]]
+            if values[1] != value:
+                value = _limit(values)
+                if value is None:
+                    return None
+            out[name][channel] = value
+    return None if out == trail[-1] else out
+
+
+def _limit(values: list) -> Scale | None:
+    """The limit of three iterates of one envelope shape: per monomial (matched by position) and axis, Aitken's
+    extrapolation, exact where each exponent follows x -> a + s x with 0 < s < 1 (a stream read through half its own
+    exponent, e.g. a route's flip term: s = 1/2). None: no such reading (e.g. an envelope gaining a piece per sweep;
+    the max over one geometric family of pieces is its first and its limit, so a single contraction keeps its shape)."""
+    if any(v is None for v in values):
+        return None
+    shaped = [_shape(v) for v in values]
+    if len({tuple(map(len, groups)) for groups in shaped}) != 1:
+        return None
+    groups = []
+    for g0, g1, g2 in zip(*shaped):
+        group = []
+        for m0, m1, m2 in zip(g0, g1, g2):
+            limit = {}
+            for axis in m0.axes | m1.axes | m2.axes:
+                e1, e2 = m1.get(axis) - m0.get(axis), m2.get(axis) - m1.get(axis)
+                if e2 == 0:
+                    limit[axis] = m2.get(axis)
+                elif e1 == 0 or not 0 < e2 / e1 < 1:
+                    return None
+                else:
+                    limit[axis] = m2.get(axis) - e2 * e2 / (e2 - e1)
+            group.append(Mono.from_dict(limit))
+        groups.append(group)
+    return normal_scale(groups)
+
+
+def _shape(value: Scale) -> tuple[tuple[Mono, ...], ...]:
+    return value.groups if isinstance(value, Envelope) else ((value,),)
+
+
+def _below(streams: dict, limit: dict) -> bool:
+    """Every stream value at most its limit's: the iterates rise to their limit."""
+    return all(v is None or v.le(limit[name][channel]) for name, by_channel in streams.items()
+               for channel, v in by_channel.items())
 
 
 def _pass(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
@@ -4262,6 +4329,8 @@ def path_change(d: Derivation, name: str, path: list[tuple[Op, int]]) -> dict[st
     deviations (`state`'s sweep)."""
     a = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
     ctx = _sweep(d.graph, d.scales, a, d.evaluated_factors, forward=d.forward)[0]
+    if not ctx.settled:
+        raise DerivationError(f"path change of {name}: its training-scale sweep did not settle: {ctx.issues}")
     frozen = {p: replace(s, mu=None) for p, s in d.scales.items()}
     through = {id(op): i for op, i in path}
     change: dict[Tensor, dict] = {}
