@@ -752,7 +752,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
         grads = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale(gradient_scale)),
-                                  d.evaluated_factors)
+                                   d.evaluated_factors)
     d = held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)

@@ -565,7 +565,7 @@ def test_the_residual_multipliers_are_determined_on_depth():
     assert d.undetermined() == [] and d.unmet() == {}
 
 
-def test_every_reader_refuses_an_unsettled_evaluation(monkeypatch):
+def test_uniqueness_readers_refuse_an_unsettled_evaluation(monkeypatch):
     """`effects_at`, `exact_at` and `symmetry_problems` read rows off the shared guarded evaluation (`solve._evaluated`):
     with one stream sweep allowed the deep transformer's evaluation does not settle, so each reports it unavailable
     (None, or why) instead of reading the last iterate (`effects_at` once returned {} there)."""

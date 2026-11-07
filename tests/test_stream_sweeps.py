@@ -4,7 +4,6 @@ from collections import defaultdict
 from dataclasses import fields
 from fractions import Fraction
 from itertools import product
-from types import SimpleNamespace
 
 import pytest
 
@@ -15,6 +14,7 @@ from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, lea
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rules import Channel, ParamScales
 from tests.frontier_replicas_shared import traced
+from tests.sweep_context import SweepContext
 
 n = Mono.of
 WHOLE_CHANGE_BUILT = Assumptions(propagation=Propagation())
@@ -291,11 +291,6 @@ def test_an_axis_valued_zero_differs_from_an_absent_one():
     assert solve._same_on_axes(_streams(split), _streams(split))
 
 
-class _Context(SimpleNamespace):
-    """A stand-in sweep context with `solve._EvalContext`'s issue and unsettled bookkeeping."""
-    issue, unsettle, settled = solve._EvalContext.issue, solve._EvalContext.unsettle, solve._EvalContext.settled
-
-
 def _rounds(monkeypatch, grow) -> list:
     """`solve._sweep` on the multi-stream graph with each round's deviations ``grow`` of the last (of 1 where none; no
     stream changes); the deviations each round starts from."""
@@ -303,7 +298,7 @@ def _rounds(monkeypatch, grow) -> list:
 
     def round_changes(graph, scales, assumptions, factors, injected, deviations, *rest):
         starts.append(deviations)
-        return _Context(unsettled=[], issues=[], deviations=deviations), {}, {}, {}
+        return SweepContext(unsettled=[], issues=[], deviations=deviations), {}, {}, {}
     monkeypatch.setattr(solve, "_sweep_changes", round_changes)
     monkeypatch.setattr(solve, "_trained_deviations", lambda graph, flows, fwd, change, scales, ctx, sweeps:
                         {k: grow(ONE if v is None else v) for k, v in ctx.deviations.items()})

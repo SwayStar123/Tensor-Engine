@@ -2330,6 +2330,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             why = "the init-scale evaluation the steps are sized by did not settle: " + "; ".join(at_init.unsettled)
             d.unsettled += (why,)
             d.issues.append(why)
+        # its gradients are read below even so: ``d`` is unsettled, so no rule is rendered from them (`parameterize`)
         init_regimes = backward_regimes(graph, init_scale, d.scales)
         for name, r in d.params.items():
             if name in at_init.params:
@@ -2869,8 +2870,8 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
               for name, s in d.scales.items()}
     try:
         returned = _evaluated(graph, scales, d.assumptions, dict(d.factors), unsettled=True)
-        failed = ([] if returned.settled else ["its residual streams did not settle"]) + [
-            i for i in returned.issues if i not in d.issues]
+        failed = list(returned.unsettled) + [
+            i for i in returned.issues if i not in d.issues and i not in returned.unsettled]
     except ScaleTooComplex as error:
         labels = ", ".join(d.coupled)
         raise ScaleTooComplex(f"coupled rules {labels}: {error}") from error
@@ -3114,9 +3115,10 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         pinned.update({v: x[axis] for v, x in attained.items() if axis in x})
         return pinned
 
-    def evaluate_at(solution: dict[Var, dict[str, Fraction]], rates: dict[str, Fraction] | None = None) -> Derivation:
-        """Evaluate a solution; along a sampled direction (``rates``) the graph and the exponent-valued assumptions
-        are both mapped to its single axis."""
+    def evaluate_at(solution: dict[Var, dict[str, Fraction]], rates: dict[str, Fraction] | None = None,
+                    unsettled: bool = False) -> Derivation:
+        """Evaluate a solution (refused unsettled unless ``unsettled``, `_settled`); along a sampled direction
+        (``rates``) the graph and the exponent-valued assumptions are both mapped to its single axis."""
         g = graph if rates is None else along_graph(graph, rates)
         a = assumptions if rates is None else _along_assumptions(assumptions, rates, graph, g)
         solved = {}
@@ -3125,7 +3127,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             part = grown.get(name) if rates is None or name not in grown else along_scale(grown[name], rates)
             solved[name] = _scales(p, None if name in zero else Mono.from_dict(solution[Var("sigma", name)]), mu, part)
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
-        return _evaluated(g, solved, a, factors, unsettled=True)
+        return _evaluated(g, solved, a, factors, unsettled)
 
     def violated(d: Derivation, weights: dict[str, Fraction]) -> tuple[str, ...]:
         return _violates(d, reads, exempt, assumptions, weights)
@@ -3199,7 +3201,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         for axis in axes:
             for v, x in attempt(axis).items():
                 values[v][axis] = x
-        derivation = evaluate_at(values)
+        derivation = evaluate_at(values, unsettled=True)    # returned with `unsettled`: its readers check it
         lowered = False
         for axis in axes:
             failing = violated(derivation, {axis: Fraction(1)}) if mode[axis] != "rejected" else ()
@@ -3314,7 +3316,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     derivation.desiderata_builder = desiderata
     derivation.pruning = desiderata_build().pruning
-    if not couplings:
+    if not couplings or not derivation.settled:     # unsettled: no rule is sampled off its rows (it is refused)
         return derivation
     _drop_superseded(since, variables, values)
     evaluators = _gradient_evaluators.get()
@@ -3498,12 +3500,12 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
         since = _Since()
         try:
             solution = _solve_axis(rows, variables, order, w, pins(w, hold), stability + mandatory(w))
-        except (Infeasible, Unbounded) as error:
+            d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
+        except (Infeasible, Unbounded, Unsettled) as error:
             key = frozenset(a for a, x in w.items() if x)
             if key not in failed:
                 failed[key] = f"{ray_label(w)} ({_reason(error)})"
             return None
-        d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
         if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
             fallback = None
             ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
@@ -3518,7 +3520,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                     fallback = _still_violates(failing)
             except CertificateValidationError:
                 raise
-            except (CaseSplitLimitError, Infeasible, Unbounded) as error:
+            except (CaseSplitLimitError, Infeasible, Unbounded, Unsettled) as error:
                 if isinstance(error, Infeasible):
                     if conflicts is not None:
                         conflicts[ray] = describe(error, w)
@@ -3898,7 +3900,8 @@ class _EvalContext(_Channels):
 
     def unsettle(self, why: str) -> None:
         """Record that a fixed point was not reached, as an issue and in `unsettled`."""
-        self.unsettled.append(why)
+        if why not in self.unsettled:
+            self.unsettled.append(why)
         self.issue(why)
 
     @property
@@ -3934,7 +3937,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     _check_averages(graph, assumptions)
-    derivation = _evaluated(graph, scales, assumptions, factors, unsettled=True)    # reported: `settled`, `issues`
+    derivation = _evaluated(graph, scales, assumptions, factors, unsettled=True)    # reported (`unsettled`, `issues`)
     if assumptions.grown_starts is None:            # read at the starts' changes until the set of starts settles
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
             starts = _grown_starts(graph, derivation)
@@ -3958,7 +3961,7 @@ def _report_balls(graph: Graph, derivation: Derivation) -> None:
 
 
 class Unsettled(DerivationError):
-    """An evaluation whose fixed points were not reached, taken by a reader of its rows: no reading is taken off it."""
+    """An evaluation whose fixed points were not reached, refused to a reader of its rows."""
 
     def __init__(self, unsettled: tuple[str, ...]):
         super().__init__("an evaluation did not settle; no reading is taken off it: " + "; ".join(unsettled))
@@ -4476,7 +4479,8 @@ def path_change(d: Derivation, name: str, path: list[tuple[Op, int]]) -> dict[st
     a = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
     ctx = _sweep(d.graph, d.scales, a, d.evaluated_factors, forward=d.forward)[0]
     if not ctx.settled:
-        raise DerivationError(f"path change of {name}: its training-scale sweep did not settle: {ctx.issues}")
+        raise DerivationError(f"path change of {name}: its training-scale sweep did not settle: "
+                              + "; ".join(ctx.unsettled))
     frozen = {p: replace(s, mu=None) for p, s in d.scales.items()}
     through = {id(op): i for op, i in path}
     change: dict[Tensor, dict] = {}
@@ -5174,7 +5178,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
         step = {k: v - streams[k] for k, v in updated.items() if k in streams} if updated.keys() == streams.keys() else None
         if step is not None and step == growth:
             ctx.unsettle(f"residual stream gradients change by {step} per sweep (twice in a row): stopped unconverged "
-                      f"at {updated}")
+                         f"at {updated}")
             return grad, centered
         growth, streams = step, updated
     ctx.unsettle(f"residual stream gradients did not reach a fixed point within {MAX_STREAM_ITERATIONS} sweeps: "

@@ -150,7 +150,7 @@ def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
     geometry = param_geometry(graph)
     training = evaluate_resolved(graph, d.scales, d.assumptions, d.evaluated_factors)
     at_init = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
-                                d.evaluated_factors)
+                                 d.evaluated_factors)
     on = onset_of(d, strict=False)
     reads, unsupported = _gradient_reads(graph)
     update_dependencies = _update_dependencies(graph)

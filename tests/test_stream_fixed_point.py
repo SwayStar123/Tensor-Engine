@@ -13,7 +13,7 @@ from tensor_engine.exponents import mono_max
 from tensor_engine.model_zoo.models import slow_stream
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rules import ParamScales
-from tests.test_stream_sweeps import _Context
+from tests.sweep_context import SweepContext
 
 n = Mono.of
 
@@ -65,7 +65,8 @@ def test_an_unsettled_derivation_s_coefficients_are_refused():
 
 
 def test_the_refusal_carries_every_unsettled_reason():
-    """parameterize names `Derivation.unsettled` as recorded, a proved divergence (no "settle" in its text) too."""
+    """parameterize names `Derivation.unsettled` as recorded, a reason without "settle" in its text too (an injected
+    proved-divergence text: the refusal once filtered the issues for "settle")."""
     g, scales = slow_stream(-5)
     d = solve.evaluate(g, scales)
     why = "residual stream changes diverge: from sweep 2 on, each sweep multiplies stream prop by n"
@@ -78,7 +79,7 @@ def _swept(writes, monkeypatch) -> tuple[bool, Mono]:
     def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
         x = streams.get("s", {}).get("prop")
         new = mono_max([v for v in (x, writes(x)) if v is not None])
-        return _Context(unsettled=[], issues=[]), None, None, {"s": {"prop": new}}
+        return SweepContext(unsettled=[], issues=[]), None, None, {"s": {"prop": new}}
 
     monkeypatch.setattr(solve, "_pass", sweep)
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 30)
