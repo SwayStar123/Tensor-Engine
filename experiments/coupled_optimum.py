@@ -44,10 +44,11 @@ GATE_ASSUMES = ("gate 2.1 as `release.collect` decides it (seed 1's full grid pi
                 "and the vertex offsets weighting the slope; compared seeds 2..n + 1 at the anchor, their vertices "
                 "linearised about their mean curve, which fails where not convex; the per-seed slope TOST) simulated "
                 "on Gaussian loss vectors at the measured loss covariance and the seed-mean curves moved to the drift "
-                "(`drifting_curves`); n counts the compared seeds")
+                "(`drifting_curves`); n counts the compared seeds; a seed-1 minimum on the grid edge counts as a "
+                "failure, where the shipped path extends the grid, so the edge rate is an upper bound")
 STEPS_FROM_CENTRE = (1, 2)    # the finite-difference step h of D, K in grid steps
 CONTROLS = ("none", "init")
-TESTS = ("shipped", "per-seed", *(f"derivative {h}h" for h in STEPS_FROM_CENTRE))
+TESTS = ("gate", "per-seed", *(f"derivative {h}h" for h in STEPS_FROM_CENTRE))
 DEPTH, VOCAB, SEQ, BATCH, STEPS = 2, 256, 32, 16, 200
 HEAD_DIM = 8    # width 32 then has the 4 heads GQA kv_heads = heads // 4 needs to scale
 SUCCESSORS = 16    # a state non-zero transitions: the source entropy is below log 16 nats
@@ -245,9 +246,9 @@ def drifting_curves(grid, axis, curves, slope):
 
 
 def gate_rates(mean, sigma, grid, axis, n, reps, seed=0):
-    """{"fixed", "falls", "edge", "flat"}: over ``reps`` draws of ``n`` + 1 seeds' loss vectors N(``mean``, ``sigma``)
+    """{"fixed", "falls", "edge", "not convex"}: over ``reps`` draws of ``n`` + 1 seeds' loss vectors N(``mean``, ``sigma``)
     (``mean`` widths x lrs, flattened for ``sigma``), the rates at which gate 2.1 declares the optimum fixed within
-    ±TAU (`verdicts.drift_tost`) and falling (its upper bound below 0), and fails on a seed-1 minimum at the grid edge
+    ±TAU (`verdicts.drift_tost`) and falling (`verdicts.drift_falls`), and fails on a seed-1 minimum at the grid edge
     or a seed-mean curve not convex at an anchor. Seed 1 on the full grid picks each width's anchor (its best ± 1) and
     vertex offset (`analyze.parabola_fit`); seeds 2..n + 1 at the anchor (`verdicts.anchor_vertices`). Seeds nested
     across ``n`` (common random numbers)."""
@@ -255,7 +256,7 @@ def gate_rates(mean, sigma, grid, axis, n, reps, seed=0):
     u, s, _ = np.linalg.svd(np.asarray(sigma, dtype=float))
     noise = np.random.default_rng(seed).standard_normal((n + 1, reps, len(s))) @ (u * np.sqrt(s)).T
     draws = (np.ravel(mean) + noise).reshape(n + 1, reps, widths, lrs)
-    hits = dict.fromkeys(("fixed", "falls", "edge", "flat"), 0)
+    hits = dict.fromkeys(("fixed", "falls", "edge", "not convex"), 0)
     for first, rest in zip(draws[0], draws[1:].transpose(1, 0, 2, 3)):
         best = [analyze.interior_minimum(curve) for curve in first]
         if None in best:
@@ -264,11 +265,11 @@ def gate_rates(mean, sigma, grid, axis, n, reps, seed=0):
         vertices, flat = verdicts.anchor_vertices([rest[:, k, i - 1 : i + 2] for k, i in enumerate(best)],
                                                   [grid[i] for i in best])
         if flat:
-            hits["flat"] += 1
+            hits["not convex"] += 1
             continue
-        tost = verdicts.drift_tost(axis, vertices, [analyze.parabola_fit(grid, curve)[1] for curve in first], TAU)
-        hits["fixed"] += tost["fixed"]
-        hits["falls"] += tost["bounds"][1] < 0
+        offsets = [analyze.parabola_fit(grid, curve)[1] for curve in first]
+        hits["fixed"] += verdicts.drift_tost(axis, vertices, offsets, TAU)["fixed"]
+        hits["falls"] += verdicts.drift_falls(axis, vertices, offsets)
     return {name: count / reps for name, count in hits.items()}
 
 
@@ -424,10 +425,12 @@ def difference_counts(cube, grid, widths):
     return out
 
 
-def curve_counts(cube, grid, widths, per_seed, shipped):
-    """{"shipped", "per-seed"}: ``shipped`` (`gate_counted`) and the per-seed TOST's count, each with its ``v``, the
-    per-seed variance of the drift statistic (shipped: `anchor_variance`)."""
-    return {"shipped": {**shipped, "v": coupled_widths.valued(anchor_variance, "", cube, grid, widths)["value"]},
+def curve_counts(cube, grid, widths, per_seed, gate):
+    """{"gate", "per-seed"}: ``gate`` (`gate_counted`) and the per-seed TOST's count, each with its ``v``, the
+    per-seed variance of the drift statistic (gate: `anchor_variance`, with why there is none in ``reason``)."""
+    v = coupled_widths.valued(anchor_variance, "", cube, grid, widths)
+    reason = "; ".join(r for r in (gate["reason"], v["reason"] and f"no v: {v['reason']}") if r) or None
+    return {"gate": {**gate, "reason": reason, "v": v["value"]},
             "per-seed": {**per_seed["count"], "v": per_seed["slope_variance"]} if "count" in per_seed
             else {"n": None, "reason": per_seed["reason"], "v": None}}
 
@@ -451,7 +454,7 @@ def combinations(record, designs, controls, seed, pipeline_reps=PIPELINE_REPS):
         cube = losses_cube(record, design)
         if controls is None:
             found = designs[design]
-            out[design, "none"] = {**curve_counts(cube, grid, widths, found["per_seed"], found["shipped"]),
+            out[design, "none"] = {**curve_counts(cube, grid, widths, found["per_seed"], found["gate"]),
                                    **difference_counts(cube, grid, widths)}
             continue
         if cube.shape[2] <= pilot:
@@ -498,11 +501,11 @@ def nested_comparison(designs):
 
 
 def analyse(record, reps=REPS, seed=0, controls=None, pipeline_reps=PIPELINE_REPS):
-    """{"designs": {design: {"mean_curve", "failures", "per_seed", "shipped"}}, "reduction", "calibration", "nested",
-    "combinations", "gate"} of a record. ``shipped``: `gate_counted` on all seeds; ``reduction``: ratios of
+    """{"designs": {design: {"mean_curve", "failures", "per_seed", "gate"}}, "reduction", "calibration", "nested",
+    "combinations", "gate"} of a record. ``gate`` (per design): `gate_counted` on all seeds; ``reduction``: ratios of
     `mean_curve_statistics`' slope variances; ``calibration``: on the registered and coupled designs, {"rates": at slope
     ±TAU `cs.drift_rates` at the jackknife per-seed vertex covariance, each at the design's seed count, "gate":
-    `coupled_widths.valued` of `gate_calibration` at the shipped count}; ``gate`` (`coupled_widths.gate_counts` of
+    `coupled_widths.valued` of `gate_calibration` at the gate's count}; ``gate`` (`coupled_widths.gate_counts` of
     `combinations`): per design x control x test the count, the per-seed variance ``v`` of its statistic and the
     information TAU² / v."""
     if controls is not None:
@@ -511,7 +514,7 @@ def analyse(record, reps=REPS, seed=0, controls=None, pipeline_reps=PIPELINE_REP
     cubes = {design: losses_cube(record, design) for design in record["designs"]}
     designs = {design: {"mean_curve": mean_curve_statistics(cube, grid, widths), "failures": failures(cube, grid, widths),
                         "per_seed": per_seed_statistics(cube, grid, widths),
-                        "shipped": gate_counted(cube, grid, widths, pipeline_reps, seed)}
+                        "gate": gate_counted(cube, grid, widths, pipeline_reps, seed)}
                for design, cube in cubes.items()}
     ok = {d: s["mean_curve"]["slope_variance"] for d, s in designs.items() if "reason" not in s["mean_curve"]}
     rng = np.random.default_rng(seed)
@@ -519,7 +522,7 @@ def analyse(record, reps=REPS, seed=0, controls=None, pipeline_reps=PIPELINE_REP
                                                                  TAU, c["seeds"], CALIBRATION_LEVEL, reps, rng)
                                       for sign in (1, -1)},
                             "gate": coupled_widths.valued(gate_calibration, "", cubes[design], grid, widths,
-                                                          designs[design]["shipped"]["n"], reps, pipeline_reps, seed)}
+                                                          designs[design]["gate"]["n"], reps, pipeline_reps, seed)}
                    for design in ("registered", "coupled") if design in ok for c in [designs[design]["mean_curve"]]}
     found = combinations(record, designs, controls, seed, pipeline_reps)
     combos = [(design, control, test) for (design, control) in found for test in TESTS]
@@ -544,7 +547,7 @@ def render(result):
             factor = " / ".join(f"{k} {v:.2f}" for k, v in result["reduction"].items()) if design == "coupled" else "-"
             primary.append([design, m["seeds"], f"{m['mean_correlation']:.2f}", f"{m['slope']:+.3f}",
                             f"{math.sqrt(m['slope_variance']):.3f}", factor,
-                            coupled_widths.count_text(s["shipped"]) if s["shipped"]["n"] else s["shipped"]["reason"]])
+                            coupled_widths.count_text(s["gate"]) if s["gate"]["n"] else s["gate"]["reason"]])
         failed += [[design, f["width"], f["diverged"], f["edge"]] for f in s["failures"]]
         if "reason" in p:
             secondary.append([design, p["seeds"], p["excluded"], p["reason"], "-", "-", "-"])
@@ -586,7 +589,7 @@ def render_gate_calibration(calibration):
             notes.append(f"- {design}: {found['gate']['reason']}")
             continue
         rows += [[design, f"{r['slope']:+g}", r["n"], *(f"{r[k][0]:.3f} +- {r[k][1]:.3f}" for k in
-                                                       ("fixed", "falls", "edge", "flat"))] for r in gate["rates"]]
+                                                       ("fixed", "falls", "edge", "not convex"))] for r in gate["rates"]]
         counts += [[design, name, coupled_widths.count_text(c) if c["n"] else c["reason"]]
                    for name, c in gate["mutants"].items()]
     return "\n".join([
@@ -601,34 +604,34 @@ def render_gate_calibration(calibration):
 
 def render_combinations(result):
     """Gate 2.1's seed count per design x control x test (`coupled_widths.gate_table`, baseline independent / none /
-    shipped) and the notes of the counts that are missing."""
+    gate) and the notes of the counts that are missing or carry a reason."""
     pilot = result["pilot"]
     seeds = "all seeds" if pilot is None else f"the seeds after the first {pilot} (the pilot fitting B)"
     notes = [f"- {design}/{control} {test}: {stats[test]['reason']}"
              for (design, control), stats in result["combinations"].items() for test in TESTS
-             if stats[test]["n"] is None and stats[test]["reason"]]
+             if stats[test]["reason"]]
     return "\n".join([
         f"Gate 2.1 drift seed count by design x control x test, on {seeds}, {coupled_widths.CONDITIONAL}. Each count "
-        f"assumes zero drift (the toy's measured drift would fail at every count). shipped: {GATE_ASSUMES}; per-seed: "
+        f"assumes zero drift (the toy's measured drift would fail at every count). gate: {GATE_ASSUMES}; per-seed: "
         "TOST on per-seed vertices with every seed on the full grid, the t power rule (`cs.drift_count`) at their measured slope spread (exact t for "
         "Gaussian per-seed vertices; assumes every seed's vertex interior); derivative: TOST on -sum w D / kappa "
         "(eq. 66), the t power rule at U's measured spread (exact only at kappa-hat = kappa); h: the finite-difference "
         "step of D, K, in grid steps. Control init: role norms of the init, exact mean 0. v: the per-seed variance of "
         "the statistic; information = tau^2 / v; cut "
         f"= v_baseline / v (P28 eq. 43); count ratio = N_baseline / N. {coupled_widths.ESTIMATE}.", "",
-        coupled_widths.gate_table(result["gate"], ("independent", "none", "shipped")), "",
-        "Ranked against the shipped count of the same design and control (N_shipped / N; above 1: fewer seeds):", "",
+        coupled_widths.gate_table(result["gate"], ("independent", "none", "gate")), "",
+        "Ranked against the gate's count of the same design and control (N_gate / N; above 1: fewer seeds):", "",
         coupled_widths.table(["design", "control", "ranking"], ranking(result["combinations"])), "", *notes])
 
 
 def ranking(combinations):
-    """Per design and control, the tests with a count in ascending order, each with N_shipped / N."""
+    """Per design and control, the tests with a count in ascending order, each with N_gate / N."""
     rows = []
     for (design, control), stats in combinations.items():
-        shipped = stats["shipped"]["n"]
+        gate = stats["gate"]["n"]
         ranked = sorted((stats[test]["n"], test) for test in TESTS if stats[test]["n"] is not None)
         rows.append([design, control, ", ".join(
-            f"{test} {coupled_widths.count_text(stats[test])}" + (f" ({shipped / n:.2f})" if shipped else "")
+            f"{test} {coupled_widths.count_text(stats[test])}" + (f" ({gate / n:.2f})" if gate else "")
             for n, test in ranked) or "-"])
     return rows
 
