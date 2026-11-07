@@ -23,8 +23,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     (no certified decision
     in floating point, not in the code); P28's optimal couplings (Thms 7–8), Stein controls (Thm 25) and multilevel
     estimation (Thm 26) not measured. → `research/release_gate.md`
-  - Also open: pilot power (per test, not joint; the count moves up to 15× with the pilot's law), probe cost, omitted
-    cross terms.
+  - Also open: pilot power (per test, not joint), probe cost, omitted cross terms. The count is a 95 % upper
+    confidence bound (PROTOCOL change log 2026-11-07, count bound): undetermined at the registered 6-seed pilot in 71 %
+    of simulated Llama pilots, finite from about 48 seeds: the pilot size is the user's choice.
 - **Release target seed count (user decision).** Δ = κ_lcb h²/8 comes from P's Engine arm in sequential looks (4 .. 64
   seeds, the largest bound used; ≤ 186 extra runs ≈ 117 GPU-h per architecture). With r = σ/(κh²), σ the shift-free
   run noise, Δ is determined at r ≤ 0.5 and in 83% of pilots at r = 1; the realised n (median) is 59 / 386 / 2080 /

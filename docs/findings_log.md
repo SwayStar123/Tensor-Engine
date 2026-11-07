@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-07 — Gate 1a.1's confidence-bounded seed count covers the truth but needs a pilot of about 48 seeds
+
+Task 96, CPU, Llama's 32-seed registered record as the truth (`seed_options --coverage`, 400 simulated pilots per size,
+truth count 773). The plug-in count reaches the truth's in 40–51 % of pilots at every pilot size (6–96 seeds). The
+upper 95 % bound (PROTOCOL change log 2026-11-07, count bound) reaches it in ≥ 0.986 of pilots whenever finite, but at
+the registered 6 seeds it is finite in only 29 % (median ×32 the truth): the binding μP logit row's decayed distance to
+K (0.20 per seed) is small against its law curve's sampling sd (0.31 per seed). Finite in 99 % at 48 seeds (median
+×4.9), ×1.5–7.7 at 96. A synthetic truth (`test_release_seeds`) agrees: coverage 1.0, plug-in 0.62–0.65.
+
 ## 2026-11-07 — Gate 1a.1's exact lack of fit holds its level on the measured covariance; its seed count is a plug-in that moves up to 15×
 
 Task 96, CPU Llama (registered design, 32 seeds, 128–2048) and 6-seed pilots. The distance-to-K Hotelling test (PROTOCOL

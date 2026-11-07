@@ -226,15 +226,15 @@ def fit_statistics(row, fit, rms, level, draws=release_seeds.DRAWS):
     """One design's view of the low-side ``fit`` of ``row`` (`coord.low_side`'s, of ``rms``, seeds x widths): its
     relative covariance ``sigma``, the lack-of-fit trace tr(QᵀΣQ) (Q at the seed means of RMS^power), and at ``level`` the seed counts and the per-seed information behind them (effect² / v,
     N ∝ 1 / information): the t's a² / spread² and count (`cs.t_count`, the noncentral t), and ``count``, the power rule
-    on this fit alone (`seeds.seed_count`: the t and the shipped lack-of-fit test against the decay, simulated over
-    ``draws`` draws), with ``decay_info`` the decayed row's Mahalanobis distance² per seed to the null set (its
+    on this fit alone (`seeds.seed_count`, its estimates plugged in: the t and the shipped lack-of-fit test against the
+    decay, simulated over ``draws`` draws), with ``decay_info`` the decayed row's Mahalanobis distance² per seed to the null set (its
     ``decay_distance``; None where unpowered)."""
     sigma = np.asarray(fit["sigma"], dtype=float)
     mean = (np.asarray(rms, dtype=float) ** fit["power"]).mean(axis=0)
     q = coord.lack_of_fit_basis(fit["exponents"], fit["ratios"], mean)
     spread = fit["se"] * math.sqrt(fit["df"] + 1)
     (judged,) = coord.judge_at([{**row, "low_side": [{**fit}]}], level)
-    count, effects = release_seeds.seed_count([{**judged, "slope": None}], level, draws)    # the fit alone
+    count, effects = release_seeds.seed_count([{**judged, "slope": None}], level, draws, None)    # the fit alone
     return {"sigma": sigma, "basis": q, "trace": float(np.trace(q.T @ sigma @ q)), "spread_variance": spread**2,
             "t_info": fit["a"] ** 2 / spread**2, "t_count": counted(cs.t_count, "", fit["a"], spread, level),
             "count": {**(count or {"n": None, "band": None, "monotone": None}),
@@ -615,6 +615,10 @@ def operating_point(record, design, counts, curve_counts, conformance_tests, rep
     exact (z̄, S) law and that law's crossing of POWER (`seeds.estimate`, ``draws`` draws); ``visible``,
     `visible_decay`."""
     level = coord.test_level(coord.n_row_tests(record["designs"][design]["criteria"]) + conformance_tests)
+
+    def decay_power(fit, decay, n):
+        return release_seeds.decay_power(release_seeds.decayed(fit, decay), fit["null"], n, level, draws)
+
     out = []
     for row in record["designs"][design]["criteria"]:
         for fit in row["low_side"]:
@@ -625,10 +629,9 @@ def operating_point(record, design, counts, curve_counts, conformance_tests, rep
                 "half_width": max(fit["null"]["hi"]), "visible": visible_decay(fit),
                 "level": {n: rejections(fit, null_means(fit), n, CALIBRATION_LEVEL, reps) for n in counts},
                 "mutants": {d: {"rate": {n: c[d] for n, c in zip(curve_counts, curves)},
-                                "exact": {n: release_seeds.decay_power(fit, n, level, draws, d) for n in curve_counts},
-                                "count": release_seeds.estimate(
-                                    lambda n, d=d: release_seeds.decay_power(fit, n, level, draws, d), coord.POWER,
-                                    draws, fit["p"] + 1, release_seeds.CAP)}
+                                "exact": {n: decay_power(fit, d, n) for n in curve_counts},
+                                "count": release_seeds.estimate(lambda n, d=d: decay_power(fit, d, n), coord.POWER,
+                                                                draws, fit["p"] + 1, release_seeds.CAP)}
                             for d in MUTANTS}})
     return {"design": design, "level": level, "calibration_level": CALIBRATION_LEVEL, "reps": reps, "fits": out}
 

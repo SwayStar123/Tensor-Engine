@@ -109,7 +109,7 @@ def test_widths_calibration(widths_result):
         rates = found["value"]
         assert rates["law"][0] == pytest.approx(level, abs=bound)
         low_side = next(r for r in widths_record()["designs"][design]["criteria"] if r["low_side"])["low_side"][0]
-        power = release_seeds.decay_power(low_side, SEEDS, level)
+        power = release_seeds.decay_power(release_seeds.decayed(low_side), low_side["null"], SEEDS, level)
         assert rates["decay"][0] == pytest.approx(power, abs=rate_bound(power, REPS) + 1 / REPS)
         assert rates["decay"][0] > level + bound
 
@@ -575,14 +575,14 @@ def dependent_case():
 
 
 def expected_count(rms, level, features=None):
-    """The power rule's count (`seeds.seed_count`) of a law refitted on the evaluation seeds."""
+    """The power rule's plug-in count (`seeds.seed_count`) of a law refitted on the evaluation seeds."""
     y = rms**2
     y = y[PILOT:] if features is None else cs.control_adjust(y, features, PILOT)[0]
     fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, y**0.5)
     coord.fit_passes(fit, level)
     row = {"arm": "engine", "quantity": "forward", "tensor": "x", "undetermined": None, "slope_holds": True,
            "slope": None}
-    count, effects = release_seeds.seed_count([{**row, "low_side": [fit]}], level, PIPELINE_REPS)
+    count, effects = release_seeds.seed_count([{**row, "low_side": [fit]}], level, PIPELINE_REPS, None)
     assert not effects[0]["decay_unpowered"]    # every case here powers its decay
     return count["n"]
 
@@ -944,13 +944,16 @@ def test_operating_point_holds_the_level_and_its_mutants_fire_at_different_count
     fit = record["designs"]["registered"]["criteria"][0]["low_side"][0]
     counts = []
     for d, mutant in found["mutants"].items():
+
+        def power(n, d=d):
+            return release_seeds.decay_power(release_seeds.decayed(fit, d), fit["null"], n, result["level"], draws)
+
         for n, (rate, _) in mutant["rate"].items():
             exact = mutant["exact"][n]
-            assert exact == release_seeds.decay_power(fit, n, result["level"], draws, d)
+            assert exact == power(n)
             assert abs(rate - exact) <= 4 * math.sqrt(max(exact * (1 - exact), 1 / reps) * (1 / reps + 1 / draws))
         n = mutant["count"]["n"]
-        assert (release_seeds.decay_power(fit, n, result["level"], draws, d) >= coord.POWER
-                > release_seeds.decay_power(fit, n - 1, result["level"], draws, d))
+        assert power(n) >= coord.POWER > power(n - 1)
         counts.append((d, n))
     assert [d for d, _ in sorted(counts, key=lambda c: c[1])] == sorted(coupled_widths.MUTANTS, reverse=True)
     assert found["visible"] == 1 / 256

@@ -21,11 +21,11 @@ derived leaves it undetermined; SP's rows resting on violated requirements are r
 2026-11-04, 2026-11-05). Seed counts come from the power rule on a GPU pilot at the registered widths
 (`slurm/coord_chain.sh`); CPU pilots at 128–2048: Llama passes its check at 214 seeds; the counts under the
 remainder null are in "Mix law".
-- Open (user, 2026-11-04: recorded, nothing changed): (i) the pilot's spread, covariance and law are plugged in (the
-  count moves up to 15× with the
-  law: PROTOCOL change log 2026-11-07, seed-count options; the ranges below were the old F's), so
-  the true power is below 0.95 in about half of pilots (a count's 90% range is ×0.3–3.6 on a tie, ×0.27–8.7 on a steep
-  tie; 51–55% of pilots undercount); fix: a larger pilot or an upper confidence bound; (ii) power is per row, not joint
+- Open (user, 2026-11-04: recorded, nothing changed): (i) the count is now an upper 95 % confidence bound over the
+  pilot's sampling error (PROTOCOL change log 2026-11-07, count bound; the plug-in undercounts in about half of
+  pilots and moves 205 / 7922 between two 6-seed Llama pilots); at the registered 6-seed pilot it is undetermined in
+  71 % of simulated Llama pilots and otherwise ×2–1000 the true count; finite in 99 % from 48 seeds (median ×4.9),
+  ×1.5–7.7 at 96: the pilot size is the user's choice; (ii) power is per row, not joint
   (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
 
 ## DeepSeek is not release-ready

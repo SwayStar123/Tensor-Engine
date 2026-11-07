@@ -304,8 +304,9 @@ def low_side(e, power, drops, ratios, seeds, null=None):
     and ȳ in place of the true mean in z (second order in the seed mean's relative error). ``sigma``: the seeds'
     relative covariance across widths (of y_s / ȳ, ddof 1), for the power rule. Unidentifiable (a reason, not a fit)
     without more widths than terms (no fit to test), with fewer than two seeds or no more seeds than p (S singular), or
-    seeds that do not vary (S singular relative to its trace). A term the law omits (`law_drops`) biases a with its own
-    sign, which is not derived, and enters D² as far as the law cannot carry it."""
+    seeds that do not vary (S singular relative to its trace). ``sigma_df``: the degrees of freedom of ``sigma`` and of
+    a's spread (the seeds' − 1; `seed_options.plug_in` takes both from a larger record). A term the law omits
+    (`law_drops`) biases a with its own sign, which is not derived, and enters D² as far as the law cannot carry it."""
     exponents = [power * e, *(power * (e - drop) for drop in drops)]
     names = ["b"] if len(drops) == 1 else [f"b{i}" for i in range(1, len(drops) + 1)]
     law = f"RMS^{power:g} = a n^{exponents[0] + 0.0:g}" + "".join(f" + {b} n^{x + 0.0:g}"     # + 0.0: no -0
@@ -340,7 +341,7 @@ def low_side(e, power, drops, ratios, seeds, null=None):
     unit = terms / np.linalg.norm(terms, axis=0)
     return {"law": law, "power": power, "exponents": exponents, "ratios": list(ratios),
             "curve": (fitted * mean).tolist(), "a": float(a.mean()), "se": se, "df": len(a) - 1, "p": p,
-            "null": null, "sigma": np.cov(ys, rowvar=False, ddof=1).tolist(),
+            "null": null, "sigma": np.cov(ys, rowvar=False, ddof=1).tolist(), "sigma_df": len(a) - 1,
             "D2": float(null_distance(z.mean(axis=0), cov, q, null, len(a))),
             "cosine": float(max(unit[:, 0] @ unit[:, i] for i in range(1, len(exponents))))}
 
