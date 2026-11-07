@@ -11,8 +11,8 @@ from scipy.stats import binom, nct, t as student
 
 from experiments import duration_gamma as dg
 from experiments.duration_stats import (DEFAULT_INTERVAL, LEVEL, MODE_MARGIN, bend_rejects, bend_report, contrasts, fits, gamma_constant, gamma_linear,
-                                        mapped_interval, mapped_percentiles, interval_summary, median_report, mode_counts, parabola_optima, percentile_ci, q_of_gamma, schedule,
-                                        slope_report)
+                                        mapped_interval, mapped_percentiles, interval_summary, median_report, mode_counts, operating_point, parabola_optima, percentile_ci, power_study,
+                                        q_of_gamma, schedule, simulate_sweep, slope_report, trajectories)
 from experiments.reporting import quadratic_optimum
 
 X = np.log2(1000 * 2 ** np.arange(6))
@@ -243,17 +243,9 @@ BOOT_DRAWS, REPS = 300, 400           # fewer bootstrap draws than the report's 
 
 
 def slow_sweep(rng, optimum, slow=True, n=5):
-    """[(grid, seeds x grid)] per T; returns also the fraction of runs hit by the slow mode."""
-    curves, hit = [], 0
-    for t, x in enumerate(GRID_X):
-        grid = np.round(optimum(x) / 0.5) * 0.5 + 0.5 * np.arange(-4, 5)
-        V = 0.02 * (grid - optimum(x)) ** 2 + rng.normal(0, 0.003, (n, 9))
-        for s in np.flatnonzero(slow & (rng.random(n) < SLOW_P[t])):
-            cut = rng.integers(4, 9)
-            V[s, :cut + 1] += 0.1
-            hit += cut + 1
-        curves.append((grid, V))
-    return curves, hit / (len(GRID_X) * n * 9)
+    """simulate_sweep at curvature 0.02, noise sd 0.003 and slow rate SLOW_P over the 7/9 of the grid a block covers."""
+    op = [{"curvature": 0.02, "sd": 0.003, "slow_rate": slow * p * 7 / 9, "slow_size": 0.1} for p in SLOW_P]
+    return simulate_sweep(rng, [optimum(x) for x in GRID_X], op, n, 9)
 
 
 def test_parabola_optima_is_quadratic_optimum_vectorised_and_flags_unusable_rows():
@@ -353,3 +345,33 @@ def test_report_prints_primary_then_secondary_and_warns_on_fallback(tmp_path, ca
     assert out.count("WARNING T") == 4 and "POINT ESTIMATE FELL BACK" in out
     summary = json.loads((tmp_path / "s.json").read_text())
     assert set(summary) == {"median", "paired"} and summary["median"]["mup|0.5|cosine"]["fallback"] == [1.0] * 4
+
+
+def test_operating_point_recovers_the_simulated_curvature_noise_and_slow_mode():
+    rng = np.random.default_rng(0)
+    truth = {"curvature": 0.01, "sd": 0.005, "slow_rate": 0.1, "slow_size": 0.08}
+    n, reps = 20, 25
+    est = np.array([[p[k] for k in truth] for _ in range(reps)
+                    for p in operating_point(simulate_sweep(rng, [-4.2] * 5, [truth] * 5, n, 9)[0])])    # 125 (sweep, T) estimates
+    mean, se = est.mean(0), est.std(0, ddof=1) / np.sqrt(len(est))
+    # each estimate is unbiased for its parameter up to the stated approximations (median variance, MAD, quadratic window): 5 se + 3%
+    assert (np.abs(mean - list(truth.values())) < 5 * se + 0.03 * np.array(list(truth.values()))).all(), (mean, se)
+    assert operating_point(simulate_sweep(rng, [-4.2] * 2, [{**truth, "slow_rate": 0}] * 2, n, 9)[0])[0]["slow_size"] == 0
+
+
+def test_trajectories_recover_a_power_law_and_a_cap():
+    x = np.log2(1000 * 2 ** np.arange(6))
+    power, _ = trajectories(-4 - 0.3 * (x - 10), x)
+    cap, fit = trajectories(np.minimum(-4.0, -4 - 0.5 * (x - 12)), x)
+    assert power["power"] == pytest.approx(-4 - 0.3 * (x - 10))
+    assert cap["cap"] == pytest.approx(np.minimum(-4.0, -4 - 0.5 * (x - 12)), abs=0.01) and fit["C"] == pytest.approx(-4, abs=0.01) and fit["T_c"] == pytest.approx(2 ** 12, rel=0.05)
+
+
+def test_verdict_discrimination_rises_with_seeds_and_false_alarms_stay_calibrated():
+    x = GRID_X
+    truths = {"flat": -4 + 0 * x, "steep": -4 - 0.5 * (x - x[0])}            # gamma 0 against 1/2
+    op = [{"curvature": 0.02, "sd": 0.04, "slow_rate": 0.0, "slow_size": 0.0}] * len(x)
+    rate = {n: power_study(op, x, truths, n, 9, 40, 150, seed=n)["flat"] for n in (5, 40)}
+    full = rate[5]["labels"].index("full")
+    assert rate[40]["discrimination"][full] > 0.7 > 0.3 + rate[5]["discrimination"][full], rate
+    assert rate[40]["false_alarm"].max() <= 0.25      # 40 sweeps: P(> 10 alarms) < 1e-4 at the nominal 5%, and the verdict needs both intervals

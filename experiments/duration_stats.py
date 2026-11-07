@@ -5,12 +5,13 @@ log2 eta*_s(T); statistics are computed per seed and inferred over seeds (t, n -
 from __future__ import annotations
 
 import numpy as np
-from scipy.stats import t as student
+from scipy.stats import binom, t as student
 
 LEVEL = 0.05
 MIN_SEEDS = 3          # seeds per T for any interval or test
 DEFAULT_INTERVAL = ("percentile", "jackknife_t")   # excludes_0 / excludes_half need every one to exclude; each calibrated (see the test)
 CAP_SLOPE = 0.5        # the engine's fixed-horizon SDE exponent (tensor_engine/sde.py), the slope after the cap
+HALF = 0.5             # the sweep grid spacing in log2 lr
 
 
 # p23's conditional hypothesis (spectrum endpoint exponent q), not verified: only these maps' arithmetic is tested.
@@ -243,3 +244,78 @@ def mapped_percentiles(value, draws, f):
     with the fraction of draws that did."""
     mapped = np.array([f(g) for g in draws], float)
     return f(value), *percentile_ci(mapped), float(np.isnan(mapped).mean())
+
+
+def operating_point(curves, window=1.5):
+    """Per T of curves = [(grid, V)] (V = seeds x grid) the parameters the simulator needs: basin curvature a (loss ~ a (log2 lr
+    - optimum)^2: quadratic fit to the seed-median curve within ``window`` octaves of its best grid point), seed noise sd (MAD sd
+    of the residuals about the seed-median, slow runs excluded, rescaled by the median's own variance, ~ (2 - pi/2) / n of a
+    run's) and slow-mode rate (fraction of runs more than MODE_MARGIN above the median) and mean excess."""
+    out = []
+    for grid, V in curves:
+        V, grid = np.asarray(V, float), np.asarray(grid, float)
+        n, med = len(V), np.median(V, 0)
+        near = np.abs(grid - grid[med.argmin()]) <= window
+        excess = V - med
+        slow = excess > MODE_MARGIN
+        mad = np.median(np.abs(excess[~slow] - np.median(excess[~slow])))
+        out.append({"curvature": float(np.polyfit(grid[near], med[near], 2)[0]),
+                    "sd": float(1.4826 * mad / np.sqrt(1 - (2 - np.pi / 2) / n)),
+                    "slow_rate": float(slow.mean()), "slow_size": float(excess[slow].mean()) if slow.any() else 0.0})
+    return out
+
+
+def simulate_sweep(rng, optimum, op, n, points):
+    """Curves like the sweep's [(grid, seeds x grid)] for trajectory optimum (log2 lr per T) and per-T parameters op
+    (operating_point's keys): a quadratic basin on a half-octave grid of ``points`` centred on the optimum rounded to the half
+    octave, Gaussian seed noise, and slow-mode jumps of +slow_size on a contiguous low-lr block of a seed's curve (block length
+    uniform in [points / 2, points]; a block hits one seed at one T with probability slow_rate over its mean fraction of the
+    grid). Also returns the fraction of runs hit."""
+    lengths = np.arange(-(-points // 2), points + 1)
+    frac = lengths.mean() / points
+    curves, hit = [], 0
+    for o, p in zip(optimum, op):
+        grid = np.round(o / HALF) * HALF + HALF * np.arange(-(points // 2), points - points // 2)
+        V = p["curvature"] * (grid - o) ** 2 + rng.normal(0, p["sd"], (n, points))
+        for s in np.flatnonzero(rng.random(n) < p["slow_rate"] / frac):
+            k = rng.choice(lengths)
+            V[s, :k] += p["slow_size"]
+            hit += k
+        curves.append((grid, V))
+    return curves, hit / (len(op) * n * points)
+
+
+def trajectories(optima, x):
+    """The two true optimum trajectories through the measured optima at log2 T = x: the least-squares power law and the cap
+    (flat at C, then slope CAP_SLOPE, break fitted as in fits); with the cap's C and log2 break."""
+    x, optima = np.asarray(x, float), np.asarray(optima, float)
+    gamma, _, _, brk = (v[0] for v in fits(optima, x))
+    tail = CAP_SLOPE * np.maximum(x - brk, 0)
+    c = float(np.mean(optima + tail))
+    return {"power": optima.mean() - gamma * (x - x.mean()), "cap": c - tail}, {"gamma": float(gamma), "C": c, "T_c": float(2 ** brk)}
+
+
+def false_alarm_bound(reps):
+    """Largest false-alarm rate a test of nominal LEVEL shows at ``reps`` replications with 99% one-sided confidence."""
+    return float(binom.ppf(0.99, reps, LEVEL) / reps)
+
+
+def power_study(op, x, truths, n, points, reps, draws, seed=0):
+    """Per model of truths ({name: log2 eta* at x}), over ``reps`` simulated sweeps of n seeds: per contrast the false-alarm rate
+    of the verdict (both DEFAULT_INTERVAL intervals exclude the model's own value), the discrimination rate (they exclude the
+    other model's value and not its own) and the bend test's rejection rate."""
+    labels, L = contrasts(x)
+    rng = np.random.default_rng(seed)
+    out = {}
+    for name, truth in truths.items():
+        other = next(k for k in truths if k != name)
+        own, rival = L @ truth, L @ truths[other]
+        false, found, bend = np.zeros(len(labels)), np.zeros(len(labels)), 0
+        for i in range(reps):
+            m = median_report(simulate_sweep(rng, truth, op, n, points)[0], x, draws, seed=i)
+            verdict = lambda v: np.array([all(excludes(s[k], v[j]) for k in DEFAULT_INTERVAL) for j, s in enumerate(m["slopes"])])
+            false += verdict(own)
+            found += verdict(rival) & ~verdict(own)
+            bend += m["bend"]["rejects"]
+        out[name] = {"labels": labels, "false_alarm": false / reps, "discrimination": found / reps, "bend": bend / reps, "other": other}
+    return out

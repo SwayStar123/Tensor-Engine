@@ -22,8 +22,9 @@ from collections import defaultdict
 import numpy as np
 import torch
 
-from experiments.duration_stats import (DEFAULT_INTERVAL, MIN_SEEDS, MODE_MARGIN, bend_rejects, bend_report, gamma_constant, gamma_linear, mapped_interval,
-                                        mapped_percentiles, median_report, q_of_gamma, schedule, slope_report)
+from experiments.duration_stats import (DEFAULT_INTERVAL, HALF, LEVEL, MIN_SEEDS, MODE_MARGIN, bend_rejects, bend_report, false_alarm_bound, gamma_constant, gamma_linear,
+                                        mapped_interval, mapped_percentiles, median_report, operating_point, power_study, q_of_gamma, schedule, slope_report,
+                                        trajectories)
 from experiments.reporting import quadratic_optimum
 from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
@@ -33,7 +34,6 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 KEY = ("preset", "width", "depth", "seq", "batch", "schedule", "steps", "seed", "log2_peak")
 CELL = KEY[:7]
-HALF = 0.5
 EVAL_BATCHES = EVAL_WINDOWS = 32
 
 
@@ -364,9 +364,37 @@ def report_paired(args, rows):
     return print_predictions(summary, full, bends, lambda g, f: mapped_interval(g["per_seed"], g["value"], f))
 
 
+def power(args, rows):
+    """Operating point of each selected cell, and false-alarm / discrimination / bend rates of the verdicts at it (power_study)."""
+    for (p, w, sch), (curves, _) in sorted(median_curves(rows).items()):
+        if args.cells and f"{p}:{w:g}:{sch}" not in args.cells.split(","):
+            continue
+        Ts = sorted(curves)
+        x, cs = np.log2(Ts), [curves[T] for T in Ts]
+        op, points, n = operating_point(cs), len(cs[0][0]), len(cs[0][1])
+        truths, cap = trajectories(median_report(cs, x, 2)["optima"], x)
+        print(f"\n{p} width {w:g} {sch}: operating point per T (curvature per octave^2, seed sd, slow-mode rate / size), {n} real seeds, {points} grid points")
+        for T, o in zip(Ts, op):
+            print(f"  T {T:6d}: a {o['curvature']:.4f}  sd {o['sd']:.4f}  slow {o['slow_rate']:.3f} / +{o['slow_size']:.3f}")
+        print(f"  models: power gamma {cap['gamma']:.3f}; cap C {cap['C']:+.2f} up to T_c {cap['T_c']:.0f}, then slope 1/2. {args.power_reps} sweeps, {args.power_draws} draws")
+        bound = false_alarm_bound(args.power_reps)
+        for k in sorted({n, *(int(v) for v in args.power_seeds.split(",") if v)}):
+            res = power_study(op, x, truths, k, points, args.power_reps, args.power_draws)
+            for name, r in res.items():
+                print(f"  n {k:3d} truth {name:5s}: bend rejects {r['bend']:.2f}")
+                for lab, fa, d in zip(r["labels"], r["false_alarm"], r["discrimination"]):
+                    print(f"      {lab:>11s} false alarm {fa:.3f} discriminates from {r['other']} {d:.3f}"
+                          + (f"   MISCALIBRATED: false alarm > {bound:.3f}, the 99% bound of {LEVEL:.0%} at {args.power_reps} sweeps" if fa > bound else ""))
+
+
 def parser():
     ap = argparse.ArgumentParser()
     ap.add_argument("--report", action="store_true")
+    ap.add_argument("--power", action="store_true", help="operating point and power analysis of the report's verdicts")
+    ap.add_argument("--power-seeds", default="", help="extra seed counts, besides the real one")
+    ap.add_argument("--power-reps", type=int, default=200)
+    ap.add_argument("--power-draws", type=int, default=300)
+    ap.add_argument("--cells", default="", help="--power only: comma list of preset:width:schedule")
     ap.add_argument("--presets", default="mup")
     ap.add_argument("--widths", default="0.5,1")
     ap.add_argument("--depth", type=float, default=0.5)
@@ -388,7 +416,9 @@ def parser():
 
 def main():
     args = parser().parse_args()
-    if args.report:
+    if args.power:
+        power(args, load(args.sweep_out))
+    elif args.report:
         report(args)
     else:
         sweep(args)
