@@ -5,7 +5,7 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 
 ## Open PRs
 - Fix rounds: #134 (80b). #138 (85c: Codex review's must-fixes, activation_alignment as a Stated, verify).
-- Self-check: #139 (90), #141 (77b), #142 (81). #135 (86): regenerating against #131.
+- Review fixes sent: #139 (90), #142 (81; then task 97, Gemma's own fraction). Self-check: #141 (77b). #135 (86): regenerating against #131.
 - #144 (task 94, coupled widths): self-check, Codex review. Then task 96 (exact Hotelling lack-of-fit for 1a.1, toy
   optimum drift); JUPITER seed budgets go to the user after 96's re-derived counts.
 
