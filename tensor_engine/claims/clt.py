@@ -23,10 +23,7 @@ LEAN_IMPORTS = (
     'TensorEngine.Proofs.CLT.NetworkFinite',
     'TensorEngine.Proofs.CLT.NetworkJointWitness',
     'TensorEngine.Proofs.CLT.NetworkLayer',
-    'TensorEngine.Proofs.GaussPi',
-    'TensorEngine.Proofs.Limits.Defs',
     'TensorEngine.Proofs.NetLaw.Transport',
-    'TensorEngine.Proofs.Programs.Training.Defs',
     'TensorEngine.Proofs.ReadoutL2.FirstChaos',
     'TensorEngine.Proofs.ReadoutL2.Reveal',
 )

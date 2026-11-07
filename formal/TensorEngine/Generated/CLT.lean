@@ -8,10 +8,7 @@ import TensorEngine.Proofs.CLT.NetsorWitness
 import TensorEngine.Proofs.CLT.NetworkFinite
 import TensorEngine.Proofs.CLT.NetworkJointWitness
 import TensorEngine.Proofs.CLT.NetworkLayer
-import TensorEngine.Proofs.GaussPi
-import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.NetLaw.Transport
-import TensorEngine.Proofs.Programs.Training.Defs
 import TensorEngine.Proofs.ReadoutL2.FirstChaos
 import TensorEngine.Proofs.ReadoutL2.Reveal
 open MeasureTheory
