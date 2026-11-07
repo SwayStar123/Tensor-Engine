@@ -6,6 +6,7 @@
    abs's (act_abs_forward). Activations bounded only on a bounded range (`actRangeExec`: exp, act_exp_forward). -/
 import TensorEngine.AbsInt.Kinds.Act
 import TensorEngine.AbsInt.Pre.ActMore
+import TensorEngine.OpsReal.ElementwiseVjp
 import TensorEngine.Proofs.Routing
 
 namespace TensorEngine.AbsInt
@@ -35,7 +36,7 @@ theorem actOffset_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List 
   split at hφ <;> rename_i hf
   all_goals try (simp at hφ; done)
   all_goals try (obtain rfl := Option.some.inj hφ
-                 simp [Ops.silu_real, Ops.gelu_real, Ops.geluTanh_real] at h0
+                 simp [Ops.silu_real, Ops.gelu_real, Ops.geluTanh_real, Ops.absAct_real] at h0
                  done)
   all_goals
     simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue, Claims.ACT_SIGMOID_FORWARD,
@@ -313,7 +314,7 @@ theorem actRange_kindSound {fn : String} (w : ActRangeMoments fn) : KindSound "a
 /-- exp on `|z| ≤ 1`: `e^(−2) ≤ exp(z)² ≤ e²` (claims.ACT_EXP_FORWARD). -/
 noncomputable def expRange : ActRangeMoments "exp" where
   φ := Real.exp
-  exec := by simp
+  exec := by simp; funext z; exact Ops.exp_real z
   meas := Real.measurable_exp
   M := 1
   M_nonneg := zero_le_one
@@ -326,7 +327,7 @@ noncomputable def expRange : ActRangeMoments "exp" where
 /-- abs, exact: `E |Z|² = v` (claims.ACT_ABS_FORWARD). -/
 noncomputable def absMoments : ActMoments "abs" where
   φ := fun z => |z|
-  exec := by simp
+  exec := by simp; funext z; exact Ops.absAct_real z
   meas := continuous_abs.measurable
   hi := 1
   upper := ActLower.gauss_sq_le continuous_abs.measurable fun z => by simp [sq_abs]

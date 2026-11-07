@@ -35,7 +35,6 @@ theorem act_change_le (f : String)
       A ≤ (7 / 4) ^ 2 * Ops.meanSquare n d :=
     fun hc hc' h => h.trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hc hc' 2) h0)
   obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, -⟩ := act_lipschitz_identity_holds n x d
-  simp only [Ops.absAct_real] at h13
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     simp only [actFn, actOp, Option.getD_some]
   · exact key (by norm_num) (by norm_num) h1

@@ -207,7 +207,7 @@ class Act(Primitive):
         return Law.MEAN if a.gaussian_mean_nonzero else Law.UNKNOWN
 
     def variant(self, op):
-        return op.attrs["fn"]
+        return op.attrs["fn"] + (" (subgaussian)" if subgaussian_read(op) else "")     # its rules differ (`_by_fn`)
 
     def stated(self, op, assumptions=None):
         fn = op.attrs["fn"]
