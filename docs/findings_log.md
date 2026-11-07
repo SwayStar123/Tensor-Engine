@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-07 — The toy's engine optimum drift shrinks with width; about half is weight decay at constant lr·wd
+
+Task 96 Goal 2, CPU, the gate-2.1 toy (`coupled_optimum`: Llama depth 2, vocab 256, registered design), 3–4 seeds, every
+vertex interior; scratch drivers, not in the repo. Engine, 200 steps: seed-mean vertices −3.12 / −3.70 / −4.09 / −4.31 /
+−4.46 (log₂ lr) at widths 32..512, local slope −0.58 → −0.16, v∞ + b n^−0.66 fits (v∞ −4.72 ± 0.03); 128–512 slope −0.19
+[−0.23, −0.15]: a finite-width correction, not a log-linear drift. Duration-dependent: 100 steps +0.01 over 32–128 (−0.17
+over 128–512), 800 steps −0.52 over 32–128 (wider not run). μP, whose width rows `arms.predicted` derives identical to
+the engine's, is flat over 64–512 (−0.04 [−0.07, 0.005]); SP −1.26 (theory ≈ −1). The arms differ along width only in
+weight decay: the engine's wd ∝ n keeps lr·wd fixed, μP's lr·wd falls as 1/n; wd = 0 halves the engine's drift (−0.22
+over 32–128, local −0.08 at 128–256); clip has no effect. The toy's 200-step decaying schedule against an equilibrium
+time 1/(ηλ) ≈ 135 steps violates the stated "decay equilibrium". The derivation's width crossovers (sign coherence,
+readout split at width = vocab) all lower the per-step slope, predicting an upward drift: the opposite sign. No exponent
+defect found (≈ 80 %). Open: 800 steps above width 128; whether the wd part vanishes with width; why
+`crossed_along("width", ...)` reports no crossing at the ratio-12.6 coherence crossover inside 32–512.
+
 ## 2026-11-07 — Coupled widths: the shared data stream gives most of the seed-noise cut; nesting gives no gate-level gain
 
 Task 94, CPU, Llama, 32 seeds (`experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py`,
