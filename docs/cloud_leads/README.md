@@ -90,6 +90,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 93 | explain the duration exponent γ ≈ 0.36 (P1.7): stability cap vs spectrum endpoint (p23) |
 | 94 | measure the seed-noise cut from coupled widths (nested init) and common random numbers on the gates |
 | 95 | moonshots 3: p24 / p26 / p27, engine triage first, then formalise the core |
+| 96 | an exact (distance-to-null) Hotelling lack-of-fit test for gate 1a.1; the toy's engine optimum drift |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 

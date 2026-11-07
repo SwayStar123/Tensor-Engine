@@ -4,9 +4,10 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 `docs/todo.md`. A snapshot: check it against `gh pr list` and `git log origin/master`.
 
 ## Open PRs
-- Fix rounds: #134 (80b), #138 (85b, ALIGNED as a Stated).
+- Fix rounds: #134 (80b). #138 (85c: Codex review's must-fixes, activation_alignment as a Stated, verify).
 - Self-check: #139 (90), #141 (77b), #142 (81). #135 (86): regenerating against #131.
-- JUPITER seed budgets wait for task 94 (coupled widths, P28), then go to the user.
+- #144 (task 94, coupled widths): self-check, Codex review. Then task 96 (exact Hotelling lack-of-fit for 1a.1, toy
+  optimum drift); JUPITER seed budgets go to the user after 96's re-derived counts.
 
 ## Running
 - Tasks 77–81 (task 76 has landed; they apply their PR-body todo changes after merging master):
