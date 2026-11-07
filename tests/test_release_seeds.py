@@ -31,15 +31,18 @@ def _row(quantity, seeds):
             "low_side": [coord.low_side(0.0, 2, [1.0], RATIOS, seeds)]}
 
 
-def _rows(rng, count, quantities=("x", "y")):
+def _rows(rng, count, quantities=("x", "y"), noise=NOISE):
     """A judged gate run at ``count`` seeds: one row per quantity."""
-    return coord.judge([_row(q, _rms(rng, count)) for q in quantities], 0)
+    return coord.judge([_row(q, _rms(rng, count, noise)) for q in quantities], 0)
 
 
-def _count(rows):
+QUIET = NOISE / 10    # a pilot that resolves the close ratios' decay: its confidence bound is finite
+
+
+def _count(rows, confidence=None):
     """(the count or None, the effects or reasons) of `seeds.seed_count` on a pilot's ``rows`` at the level
-    `coord.test_level` gives its slope checks and fits (no conformance)."""
-    found, effects = seeds.seed_count(rows, coord.test_level(coord.n_row_tests(rows)))
+    `coord.test_level` gives its slope checks and fits (no conformance); by default its estimates plugged in."""
+    found, effects = seeds.seed_count(rows, coord.test_level(coord.n_row_tests(rows)), confidence=confidence)
     return None if found is None else found["n"], effects
 
 
@@ -103,7 +106,7 @@ def test_decay_power_matches_the_noncentral_hotelling_law_and_the_gates_rate(cou
     rng = np.random.default_rng(4)
     fit = coord.low_side(0.0, 2, [0.5], DECAY_RATIOS, _decay_runs(rng, 2000, 0.0))
     level = 0.01
-    p = seeds.decay_power(fit, count, level)
+    p = seeds.decay_power(seeds.decayed(fit), fit["null"], count, level)
     assert (0.1 < p < 0.95) if count > 3 else (level < p < 0.1)
     _, mu, cov = seeds.decayed(fit)
     df = (fit["p"], count - fit["p"])
@@ -124,13 +127,14 @@ def test_seed_count_is_minimal_in_both_powers_and_uses_the_gates_level():
     rows[1] = _row("y", _rms(rng, 30, 0.08))
     coord.judge(rows, 0)
     level = coord.test_level(coord.n_row_tests(rows))
-    found, effects = seeds.seed_count(rows, level)
+    found, effects = seeds.seed_count(rows, level, confidence=None)
     n = found["n"]
     assert n > 2
 
     def both(row, count):
         f = row["low_side"][0]
-        return seeds.power(f["a"], f["se"] * math.sqrt(f["df"] + 1), count, level), seeds.decay_power(f, count, level)
+        return (seeds.power(f["a"], f["se"] * math.sqrt(f["df"] + 1), count, level),
+                seeds.decay_power(seeds.decayed(f), f["null"], count, level))
 
     def lowest(count):
         return min(min(both(row, count)) for row in rows)
@@ -192,7 +196,8 @@ def test_a_row_whose_null_set_holds_the_decay_sets_no_decay_power():
 
     def met(k):
         return min(seeds.power(flagged["a"], flagged["spread"], k, level), seeds.power(other["a"], other["spread"], k,
-                   level), seeds.decay_power(rows[1]["low_side"][0], k, level)) >= coord.POWER
+                   level), seeds.decay_power(seeds.decayed(rows[1]["low_side"][0]), rows[1]["low_side"][0]["null"], k,
+                                             level)) >= coord.POWER
 
     assert met(n) and not met(n - 1)
     fit["null"] = {"lo": (-0.5 * residual).tolist(), "hi": (0.5 * residual).tolist()}
@@ -331,30 +336,33 @@ def _main(monkeypatch, path):
 
 
 def test_main_writes_the_seed_count(tmp_path, capsys, monkeypatch):
-    rows = _rows(np.random.default_rng(5), 30)
+    rows = _rows(np.random.default_rng(5), 30, noise=QUIET)
     found, effects = seeds.seed_count(rows, coord.test_level(coord.n_row_tests(rows)))
     path = _pilot(tmp_path / "p.json", rows)
     code, count = _main(monkeypatch, path)
     assert code == 0
-    n = found["n"]
+    n, plugged = found["n"], _count(rows)[0]
+    assert plugged < n
     assert count == {"arch": "llama", "widths": [128, 256, 512, 1024], "steps": coord.STEPS, "pilot": str(path),
-                     "device": "cuda", "seeds": n, "conformance_seeds": None, "search": found, "effects": effects,
+                     "device": "cuda", "seeds": n, "conformance_seeds": None, "confidence": seeds.CONFIDENCE,
+                     "plug_in_seeds": plugged, "plug_in_conformance_seeds": None, "search": found, "effects": effects,
                      "conformance": []}
     out = capsys.readouterr().out
-    assert f"llama: seed count {n} at widths [128, 256, 512, 1024], {coord.STEPS} steps\n" in out
+    assert (f"llama: seed count {n} at widths [128, 256, 512, 1024], {coord.STEPS} steps (an upper 0.95 confidence "
+            f"bound; the pilot's estimates plugged in: {plugged} seeds, conformance None)\n") in out
     assert "FAILS in the pilot" not in out
 
 
 def test_main_labels_a_cpu_pilots_count(tmp_path, capsys, monkeypatch):
     """A CPU pilot's count is written with its device, for a CPU check, and says it is refused for the gate."""
-    rows = _rows(np.random.default_rng(5), 30)
+    rows = _rows(np.random.default_rng(5), 30, noise=QUIET)
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, device="cpu"))
-    assert code == 0 and count["device"] == "cpu" and count["seeds"] == _count(rows)[0]
+    assert code == 0 and count["device"] == "cpu" and count["seeds"] == _count(rows, seeds.CONFIDENCE)[0]
     assert "(pilot on cpu: a CPU check count, refused for the gate)" in capsys.readouterr().out
 
 
 def test_main_prints_the_fails_note_for_an_effect_failing_in_the_pilot(tmp_path, capsys, monkeypatch):
-    rows = _rows(np.random.default_rng(5), 30)
+    rows = _rows(np.random.default_rng(5), 30, noise=QUIET)
     rows[1]["slope_holds"] = False
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows))
     assert code == 0 and count["seeds"] is not None
@@ -363,7 +371,7 @@ def test_main_prints_the_fails_note_for_an_effect_failing_in_the_pilot(tmp_path,
 
 
 def test_main_exits_one_and_writes_the_reasons(tmp_path, capsys, monkeypatch):
-    rows = _rows(np.random.default_rng(6), 30)
+    rows = _rows(np.random.default_rng(6), 30, noise=QUIET)
     rows[0]["low_side"][0]["a"] = 0.0
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows))
     assert code == 1
@@ -377,7 +385,7 @@ def test_main_exits_one_and_writes_the_reasons(tmp_path, capsys, monkeypatch):
 @pytest.mark.parametrize("changes", [{"kind": "gate", "seeds": [1, 2, 3]}, {"kind": "diagnostic"},
                                      {"kind": "CPU check", "seeds": [1, 2, 3]}, {"seeds": [1, 2, 3]}])
 def test_main_refuses_a_run_that_is_not_the_pilot(tmp_path, capsys, monkeypatch, changes):
-    rows = _rows(np.random.default_rng(5), 30)
+    rows = _rows(np.random.default_rng(5), 30, noise=QUIET)
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, **changes))
     assert code == 1
     assert count["seeds"] is None and len(count["reasons"]) == 1 and "not a pilot run" in count["reasons"][0]
@@ -387,7 +395,7 @@ def test_main_refuses_a_run_that_is_not_the_pilot(tmp_path, capsys, monkeypatch,
 
 
 def test_main_refuses_a_pilot_without_a_kind(tmp_path, capsys, monkeypatch):
-    path = _pilot(tmp_path / "p.json", _rows(np.random.default_rng(5), 30))
+    path = _pilot(tmp_path / "p.json", _rows(np.random.default_rng(5), 30, noise=QUIET))
     pilot = json.loads(path.read_text())
     del pilot["kind"]
     path.write_text(json.dumps(pilot))
@@ -399,7 +407,7 @@ def test_main_refuses_a_pilot_without_a_kind(tmp_path, capsys, monkeypatch):
 
 @pytest.mark.parametrize("changes", [{"missing": [["engine", "delta", "y"]]}, {"gated": {"engine": []}}])
 def test_main_refuses_a_pilot_missing_gated_rows(tmp_path, capsys, monkeypatch, changes):
-    rows = _rows(np.random.default_rng(5), 30)
+    rows = _rows(np.random.default_rng(5), 30, noise=QUIET)
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, **changes))
     assert code == 1
     assert count["seeds"] is None and len(count["reasons"]) == 1
@@ -411,7 +419,7 @@ def test_main_refuses_a_pilot_missing_gated_rows(tmp_path, capsys, monkeypatch, 
 def test_slope_checks_alone_set_the_count():
     """A pilot with slope checks but no low-side fit still gets a count: the smallest at which every margin is within
     SLOPE_TOLERANCE with power POWER."""
-    rows = _rows(np.random.default_rng(8), 30)
+    rows = _rows(np.random.default_rng(8), 30, noise=QUIET)
     for row in rows:
         row["low_side"] = []
     rows[0]["slope"]["se"] = 0.4 / math.sqrt(30)
@@ -427,7 +435,7 @@ def test_slope_checks_alone_set_the_count():
 
 
 def test_refuses_a_pilot_with_neither_fits_nor_slopes():
-    rows = _rows(np.random.default_rng(8), 30)
+    rows = _rows(np.random.default_rng(8), 30, noise=QUIET)
     for row in rows:
         row["low_side"], row["slope"] = [], None
     assert _count(rows) == (None, ["the pilot has neither a low-side fit nor a slope check"])
@@ -482,13 +490,13 @@ def test_conformance_count_is_the_smallest_count_at_which_every_check_is_powered
 
 
 def test_conformance_count_powers_the_simulated_gate_where_the_point_rule_does_not():
-    """Simulating the gate (normal per-seed slopes, the pilot's spread): at the derived count the binding check is found
+    """Simulating the gate (normal per-seed slopes, the pilot's spread): at the plug-in count the binding check is found
     powered at least POWER minus four binomial standard errors of the time; at the seeds `Check.seeds_needed` asks of
     the pilot's standard error taken as exact (the old count) it is not."""
     spread, trials = 0.5, 4000
     binding, easy = _pilot_check("binding", spread), _pilot_check("easy", 0.003)
     level = coord.test_level(2)
-    count, _ = seeds.conformance_count(_record([binding, easy]), level)
+    count, _ = seeds.conformance_count(_record([binding, easy]), level, None)
     point = binding.seeds_needed(coord.TOLERANCE, level)
     assert point < count
     floor = coord.POWER - _bound(coord.POWER, trials)
@@ -548,7 +556,7 @@ def test_the_conformance_record_counts_a_floored_check_as_two_tests():
 
 def test_main_writes_the_conformance_count_and_prints_the_worst_checks(tmp_path, capsys, monkeypatch):
     checks = [_pilot_check("easy", 0.003), _pilot_check("hard", 0.3)]
-    rows = _rows(np.random.default_rng(5), 30)
+    rows = _rows(np.random.default_rng(5), 30, noise=QUIET)
     record = _record(checks, fits=coord.n_row_tests(rows))
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, conformance=record))
     level = coord.test_level(coord.n_row_tests(rows) + n_tests(checks))    # one family: rows' tests and checks together
@@ -561,7 +569,7 @@ def test_main_writes_the_conformance_count_and_prints_the_worst_checks(tmp_path,
 
 
 def test_main_refuses_a_pilot_whose_conformance_measurement_failed(tmp_path, capsys, monkeypatch):
-    rows = _rows(np.random.default_rng(5), 30)
+    rows = _rows(np.random.default_rng(5), 30, noise=QUIET)
     record = _record([], "ValueError: delta keymask: non-finite or negative RMS")
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, conformance=record))
     assert code == 1 and count["seeds"] is None and count["conformance_seeds"] is None
@@ -570,24 +578,21 @@ def test_main_refuses_a_pilot_whose_conformance_measurement_failed(tmp_path, cap
 
 
 def test_main_refuses_a_pilot_whose_conformance_ran_no_checks(tmp_path, capsys, monkeypatch):
-    rows = _rows(np.random.default_rng(5), 30)
+    rows = _rows(np.random.default_rng(5), 30, noise=QUIET)
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, conformance=_record([])))
     assert code == 1 and count["seeds"] is None and "ran no checks" in count["reasons"][0]
 
 
 def test_main_has_no_conformance_count_for_a_pilot_that_skipped_it(tmp_path, capsys, monkeypatch):
-    rows = _rows(np.random.default_rng(5), 30)
+    rows = _rows(np.random.default_rng(5), 30, noise=QUIET)
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows))
     assert code == 0 and count["seeds"] is not None and count["conformance_seeds"] is None
     assert "the pilot skipped module_conformance" in capsys.readouterr().out
 
 
 def _option_rows():
-    """Two rows whose counts sit well within `seeds.CAP` (the close ratios' decay against a cut covariance)."""
-    rows = _rows(np.random.default_rng(2), 30)
-    for row in rows:
-        row["low_side"][0]["sigma"] = (0.01 * np.asarray(row["low_side"][0]["sigma"])).tolist()
-    return rows
+    """Two rows whose counts sit well within `seeds.CAP`."""
+    return _rows(np.random.default_rng(2), 30, noise=QUIET)
 
 
 def test_seed_options_registered_split_is_seed_count_and_its_levels_split_the_family():
@@ -609,35 +614,123 @@ def test_seed_options_registered_split_is_seed_count_and_its_levels_split_the_fa
 
 
 def test_seed_options_noise_factor_scales_the_count_like_the_information():
-    """Variance x1/4: every effect's information x4, so the count about a quarter (the quantile changes a little)."""
+    """Variance x1/4: every effect's information x4, so the plug-in count about a quarter (the quantile changes a
+    little). The bound falls by more: the pilot's own law curve is then as much better determined. Each bound is at
+    least its plug-in count."""
     rows = _option_rows()
-    full = seed_options.option(rows, None, 1.0, 1.0)["count"]["n"]
+    full = seed_options.option(rows, None, 1.0, 1.0)
     quarter = seed_options.option(rows, None, 1.0, 0.25)
-    assert quarter["conformance"] is None and 0.2 * full < quarter["count"]["n"] < 0.3 * full
+    assert quarter["conformance"] is None and 0.2 * full["plug_in"] < quarter["plug_in"] < 0.3 * full["plug_in"]
+    assert quarter["count"]["n"] < 0.25 * full["count"]["n"]
+    assert all(found["count"]["n"] >= found["plug_in"] for found in (full, quarter))
 
 
-def test_seed_options_plug_in_takes_sigma_and_spread_and_keeps_the_law_and_effect():
+def test_seed_options_plug_in_takes_sigma_and_spread_with_their_df_and_keeps_the_law_and_effect():
     rows = _option_rows()
     other = _rows(np.random.default_rng(9), 60)
     found = seed_options.plug_in(rows, {"designs": {"registered": {"criteria": other}}}, "registered")
     for row, source, new in zip(rows, other, found):
         fit, theirs, mine = row["low_side"][0], source["low_side"][0], new["low_side"][0]
         assert mine["sigma"] == theirs["sigma"] and (mine["a"], mine["curve"]) == (fit["a"], fit["curve"])
+        assert (mine["sigma_df"], mine["df"]) == (59, 29)
         assert mine["se"] * math.sqrt(fit["df"] + 1) == pytest.approx(theirs["se"] * math.sqrt(theirs["df"] + 1))
 
 
 def test_seed_options_names_a_binding_slope_and_scales_its_noise():
-    """A slope spread so wide that its margin needs more seeds than any fit: it binds, and variance x1/4 cuts the
-    count about four-fold (the slope's standard error scaled with the noise)."""
+    """A slope spread so wide that its margin needs more seeds than any fit: it binds at its spread's upper bound
+    (`seeds.upper_spread`, the pilot's 29 df), and variance x1/4 cuts the count about four-fold (the slope's standard
+    error scaled with the noise)."""
     rows = _option_rows()
-    rows[0]["slope"]["se"] = 20.0 / math.sqrt(30)
+    rows[0]["slope"]["se"] = 40.0 / math.sqrt(30)
     full = seed_options.option(rows, None, 1.0, 1.0)
     n = full["count"]["n"]
-    assert full["binding"] == "engine forward x slope" and full["decay_distance"] is None
+    assert full["binding"] == "engine forward x slope"
+    spread = seeds.upper_spread(40.0, 29, 1 - seeds.CONFIDENCE)
 
     def power(count):
-        return seeds.margin_power(20.0, count, full["level"], False, coord.SLOPE_TOLERANCE)
+        return seeds.margin_power(spread, count, full["level"], False, coord.SLOPE_TOLERANCE)
 
     assert power(n) >= coord.POWER > power(n - 1)
     quarter = seed_options.option(rows, None, 1.0, 0.25)["count"]["n"]
     assert 0.2 * n < quarter < 0.3 * n
+
+
+def test_upper_spread_covers_the_true_spread_at_its_confidence():
+    """χ²: a normal sample's standard deviation at df 5 bounds the true one from above in 1 − gamma of samples."""
+    rng = np.random.default_rng(0)
+    trials, gamma = 20000, 1 - seeds.CONFIDENCE
+    spreads = rng.standard_normal((trials, 6)).std(axis=1, ddof=1)
+    covered = np.mean([seeds.upper_spread(s, 5, gamma) >= 1 for s in spreads])
+    assert abs(covered - seeds.CONFIDENCE) <= _bound(seeds.CONFIDENCE, trials)
+
+
+def test_the_bound_powers_each_test_at_its_least_favourable_plug_ins():
+    """The bound's count is at least the plug-in count; each effect is powered at a's lower bound over its spread's
+    upper bound (γ/2 each) and at the decayed row's distance bound (q / m)(d − t sd / √n)², sd `seeds.distance_spread`
+    and q the χ²_{m − p + 1} quantile at γ/2; each slope at its spread's upper bound."""
+    rows = _rows(np.random.default_rng(5), 30, noise=QUIET)
+    level = coord.test_level(coord.n_row_tests(rows))
+    found, effects = seeds.seed_count(rows, level)
+    plugged, plain = seeds.seed_count(rows, level, confidence=None)
+    assert found["n"] > plugged["n"]
+    gamma, n = 1 - seeds.CONFIDENCE, 30
+    for e, row in zip(effects, rows, strict=True):
+        fit = row["low_side"][0]
+        t = stats.t.isf(gamma / 2, n - 1)
+        assert e["bound"]["a"] == pytest.approx(e["a"] - t * e["spread"] / math.sqrt(n))
+        upper = e["spread"] * math.sqrt((n - 1) / stats.chi2.ppf(gamma / 2, n - 1))
+        assert e["bound"]["spread"] == pytest.approx(upper)
+        distance = math.sqrt(e["decay_distance"]) - t * seeds.distance_spread(fit) / math.sqrt(n)
+        q = stats.chi2.ppf(gamma / 2, n - 1 - fit["p"] + 1)
+        assert e["bound"]["decay_distance"] == pytest.approx(q / (n - 1) * distance ** 2, rel=1e-6)
+    spread = coord.slope_check(rows[0]).se * math.sqrt(n)
+    assert found["slope_spreads"][0] == pytest.approx(seeds.upper_spread(spread, n - 1, gamma))
+    assert all(p["bound"]["decay_distance"] == p["decay_distance"] for p in plain)
+
+
+def test_a_pilot_too_small_to_resolve_the_decay_gives_no_bound_and_the_pilot_that_would():
+    """At the close ratios' full noise the decayed row's distance to K is within t sd / √n of 0: no count bounds it,
+    each such row named with the pilot size at which its estimates would (`seeds.pilot_needed`); the plug-in count
+    exists."""
+    rows = _rows(np.random.default_rng(5), 30)
+    assert _count(rows)[0] is not None
+    n, reasons = _count(rows, seeds.CONFIDENCE)
+    assert n is None and [r.split(":")[0] for r in reasons] == ["engine forward x", "engine forward y"]
+    for row, reason in zip(rows, reasons):
+        fit = row["low_side"][0]
+        _, (effect,) = _count([{**row, "slope": None}])
+        centre, sd = math.sqrt(effect["decay_distance"]), seeds.distance_spread(fit)
+        needed = seeds.pilot_needed(centre, sd, (1 - seeds.CONFIDENCE) / 2)
+        assert needed > 30 and reason.endswith(f"a pilot of {needed} seeds bounds it")
+
+        def bounds(k):
+            return stats.t.isf((1 - seeds.CONFIDENCE) / 2, k - 1) * sd / math.sqrt(k) < centre
+
+        assert bounds(needed) and not bounds(needed - 1)
+
+
+def test_an_effect_whose_lower_bound_is_not_positive_gives_no_bound():
+    rows = _rows(np.random.default_rng(5), 30, noise=QUIET)
+    fit = rows[0]["low_side"][0]
+    spread = fit["se"] * math.sqrt(fit["df"] + 1)
+    fit["a"] = 0.5 * stats.t.isf((1 - seeds.CONFIDENCE) / 2, 29) * spread / math.sqrt(30)
+    assert _count(rows)[0] is not None
+    n, (reason,) = _count(rows, seeds.CONFIDENCE)
+    needed = seeds.pilot_needed(fit["a"], spread, (1 - seeds.CONFIDENCE) / 2)
+    assert n is None and reason.startswith("engine forward x: a's lower confidence bound")
+    assert reason.endswith(f"a pilot of {needed} seeds bounds it") and needed > 30
+
+
+def test_the_bound_covers_the_true_count_and_the_plug_in_does_not():
+    """`seed_options.coverage` on a synthetic truth (two rows of the close ratios' law, 64 seeds of quiet noise): over
+    200 simulated 32-seed pilots, each bound finite (so coverage is not carried by undetermined bounds), the bound
+    reaches the truth's count at least CONFIDENCE less four binomial standard errors of the time; the plug-in count,
+    below that (the check can fire)."""
+    truth = _rows(np.random.default_rng(11), 64, noise=QUIET)
+    pilots = 200
+    found = seed_options.coverage(truth, 0, 32, pilots, np.random.default_rng(12), truth=1 << 14, draws=1000)
+    floor = seeds.CONFIDENCE - _bound(seeds.CONFIDENCE, pilots)
+    assert None not in found["bound"] + found["plug_in"]
+    assert np.mean([n >= found["truth"] for n in found["bound"]]) >= floor
+    assert np.mean([n >= found["truth"] for n in found["plug_in"]]) < floor
+    assert all(b >= p for b, p in zip(found["bound"], found["plug_in"], strict=True))
