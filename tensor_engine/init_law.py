@@ -17,7 +17,6 @@ import hashlib
 from typing import Callable
 
 import numpy as np
-import torch
 
 from .assumptions import Choice, Stated
 
@@ -74,6 +73,8 @@ def _tile_rng(seed: int, key: str, tile: tuple[int, ...]):
 def _nested(p, draw, seed: int, key: str):
     """Fill ``p`` with the leading block of an iid float64 master array keyed by (seed, key), cast to its dtype: entry
     (i_1..i_k) is position i_k % TILE of the TILE draws keyed by (i_1..i_{k-1}, i_k // TILE)."""
+    import torch
+
     last = p.shape[-1] if p.ndim else 1
     rows = p.numel() // last if last else 0
     tiles = -(-last // TILE)

@@ -479,6 +479,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 *(d) Not a derivation rule's assumption: diagnostic, executor or validation statements and solver obligations checked on the derived point* (5):
 
 - loss reads every output entry — diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots. At `liveness.LOSS_READS_ALL`
+- nested init coupling — experiment randomness — a nested draw couples widths along each parameter's storage leading block; each width's law is the independent one (exact marginals), so no derived exponent depends on it. At `init_law.nested_stated`
 - non-lazy tensors — solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: `desiderata.DesiderataReport.unmet`). At `assumptions.NON_LAZY`
 - nondegenerate reads — solver obligation, checked on the derived point (`desiderata.DesiderataReport.regimes`; unmet: `desiderata.DesiderataReport.unmet`). At `assumptions.NONDEGENERATE`
 - probed effective positions — diagnostic — finite-size joint-gradient P_eff for the supplied examples, stored on the ops by `frontend._probe_effective_positions`; no rule reads it. At `frontend._probe_effective_positions`
