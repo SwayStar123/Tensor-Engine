@@ -1323,11 +1323,12 @@ EVIDENCE = ("certificates", "row_steps", "pruning", "rises")
 
 def _differences(base_d, d) -> list[tuple[str, object]]:
     """(field, key) of every difference between two derivations, over all their fields but the graph, `derived_with`,
-    the `EVIDENCE` fields and closures: key is the entry of a dict field that differs, None for another field."""
+    the orders memo, the `EVIDENCE` fields and closures: key is the entry of a dict field that differs, None for another
+    field."""
     out = []
     for f in dataclasses.fields(d):
         before, after = getattr(base_d, f.name), getattr(d, f.name)
-        if f.name in ("graph", "derived_with", *EVIDENCE) or callable(after):
+        if f.name in ("graph", "derived_with", "orders_memo", *EVIDENCE) or callable(after):
             continue
         if isinstance(after, dict) and isinstance(before, dict):
             out += [(f.name, k) for k in before.keys() | after.keys() if repr(before.get(k)) != repr(after.get(k))]
