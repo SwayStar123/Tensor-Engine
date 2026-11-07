@@ -227,7 +227,7 @@ HYPER_FEEDBACK_TRUNCATION = Claim(
                "r passes errs by at most S P e^(z lambda) (z lambda)^(r+1) / (r+1)!. If sum (a_l - 1) <= A0, "
                "sum b_l <= B0 and S <= S0, the error is at most S0 e^(A0 + z B0) (z B0)^(r+1) / (r+1)!, uniformly "
                "in depth. A secant operator's norm is at most the sup over [0, 1] of its integrand's norms, so for two "
-               "executed `Ops.hyperUpdate` stacks the first bound holds with a_l = max(1, sup_t ||P_l(t)||) and b_l = "
+               "executed `Ops.hyperUpdate` stacks the truncation bound holds with a_l = max(1, sup_t ||P_l(t)||) and b_l = "
                "sup_t ||Q_l(t)||, the sups of the plus block's transport-plus-write and feedback part norms on the "
                "segment from X-_l to X+_l (finite by continuity; sup norm on the state). Neither sum is derived for "
                "any engine stack, and a per-block b_l that does not shrink with depth makes sum b_l grow with L, "

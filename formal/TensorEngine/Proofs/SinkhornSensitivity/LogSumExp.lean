@@ -1,5 +1,4 @@
 import Mathlib.Analysis.SpecialFunctions.Log.Deriv
-import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.SinkhornSensitivity.Defs
 /-! Derivative and variance estimates for log-sum-exp. -/
 
