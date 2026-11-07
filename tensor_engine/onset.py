@@ -46,6 +46,17 @@ TRANSIENT_PROPAGATION = Stated(
     "the fixed point.",
 )
 
+TRAINED_ALIGNMENT = Stated(
+    "attainment step undetermined",
+    "onset reads every step's gradients and changes from step 2 at the training scale (`Assumptions.gradient_scale`): "
+    "the alignment training builds (a sum aligned once trained, e.g. a scan's or a depth read's value sums) as built "
+    "by the first update. The orders listed (`Orders.trained_alignment`) differ at the recurrence's fixed point from "
+    "the same recurrence at the init-scale coherence throughout, so they rest on that alignment, and the step it is "
+    "built by is not derived: it may grow with the width, so `Orders.fixed_point` is where the recurrence stabilises "
+    "and those orders hold from it only if the alignment is built by then (every trained parameter's, where the "
+    "recurrence refuses a training state).",
+)
+
 @dataclass(frozen=True)
 class LogarithmicOnset:
     deficit: float
@@ -360,6 +371,9 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     return result.check() if strict else result
 
 
+QUANTITIES = ("grad", "update", "tensor_grad", "delta")
+
+
 @dataclass
 class Orders:
     """Transient orders; list index k - 1 holds step k, and the last step is the fixed point."""
@@ -369,6 +383,8 @@ class Orders:
     delta: list[dict[str, Mono | None]]
     steady: dict[str, dict[str, Mono | None]]
     stated: tuple[Stated, ...]
+    # quantity -> the names whose fixed-point order rests on `TRAINED_ALIGNMENT`
+    trained_alignment: dict[str, frozenset[str]] = field(default_factory=dict)
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
@@ -378,18 +394,22 @@ class Orders:
         return steps[min(k, len(steps)) - 1][name]
 
     def fixed_point(self) -> int:
-        """The first step from which every order of every quantity is the fixed point's (a run of fewer steps never
-        reads the rules' orders everywhere)."""
+        """The first step from which the recurrence's orders stop changing (a run of fewer steps never reads the rules'
+        orders everywhere). Attained there only off `trained_alignment`: an order on it holds from here on
+        `TRAINED_ALIGNMENT` only."""
         k = len(self.grad)
-        while k > 1 and all(getattr(self, q)[k - 2] == getattr(self, q)[-1]
-                            for q in ("grad", "update", "tensor_grad", "delta")):
+        while k > 1 and all(getattr(self, q)[k - 2] == getattr(self, q)[-1] for q in QUANTITIES):
             k -= 1
         return k
 
+    def rests_on_alignment(self, quantity: str, name: str) -> bool:
+        """Whether ``quantity`` of ``name`` holds at the fixed point only on `TRAINED_ALIGNMENT`."""
+        return name in self.trained_alignment.get(quantity, ())
+
     def first(self, quantity: str, name: str, read=lambda order: order) -> int | None:
-        """The first step from which ``quantity`` of ``name`` has its steady order, compared through ``read``; None: at
-        no fixed step (exactly zero for good, or a deficit that closes only after a number of steps growing with the
-        width)."""
+        """The first step from which ``quantity`` of ``name`` has its steady order in the recurrence, compared through
+        ``read`` (attained there on `rests_on_alignment`'s condition); None: at no fixed step (exactly zero for good, or
+        a deficit that closes only after a number of steps growing with the width)."""
         steps, claim = getattr(self, quantity), read(self.steady[quantity][name])
         if read(steps[-1][name]) != claim:
             return None
@@ -410,6 +430,18 @@ class CommonPart:
     tensors: tuple[str, ...]
     params_summed: tuple[str, ...]
     without: Assumptions
+
+
+def alignment_params(derivation, optimizer) -> frozenset[str]:
+    """The parameters whose gradient or update, or whose op's output change, holds at onset's fixed point only on
+    `TRAINED_ALIGNMENT` (`Orders.trained_alignment`); every trained one where the recurrence refuses a state."""
+    try:
+        rests = orders(derivation, optimizer).trained_alignment
+    except DerivationError:     # no training state for the recurrence to read: attained at no derived step
+        return frozenset(p for p, r in derivation.params.items() if r.mu is not None)
+    changed = {op.param.name for op in derivation.graph.ops
+               if op.param is not None and op.output.name in rests.get("delta", ())}
+    return frozenset(rests.get("grad", frozenset()) | rests.get("update", frozenset()) | changed)
 
 
 def common_parts(derivation) -> tuple[CommonPart, ...]:
@@ -509,7 +541,23 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
     the assumptions the steps' gradients and changes are read under (default the derivation's; `CommonPart.without`),
     with the built shares they imply at the derivation's scales (the gradients the shares read change with them), the
     rules' reference scales staying the derivation's; shares that do not settle are read as the whole change built and
-    stated (`Orders.stated`, "unsettled built shares")."""
+    stated (`Orders.stated`, "unsettled built shares"). The orders whose fixed point the training-scale reading sets
+    are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`)."""
+    out = _recurrence(derivation, optimizer, damping, reading, aligned=True)
+    unaligned = _recurrence(derivation, optimizer, damping, reading, aligned=False)
+    inputs = {t for t, tensor in derivation.graph.tensors.items() if tensor.producer is None}   # gradients unused
+    rests = {q: frozenset(n for n, v in getattr(out, q)[-1].items()
+                          if getattr(unaligned, q)[-1][n] != v and not (q == "tensor_grad" and n in inputs))
+             for q in QUANTITIES}
+    out.trained_alignment = {q: names for q, names in rests.items() if names}
+    if out.trained_alignment:
+        out.stated += (TRAINED_ALIGNMENT,)
+    return out
+
+
+def _recurrence(derivation, optimizer, damping: bool, reading, aligned: bool) -> Orders:
+    """`orders`' recurrence; ``aligned`` false: every step's gradients and changes at the init-scale coherence (the
+    alignment training builds never built)."""
     graph = derivation.graph
     geometry = param_geometry(graph)
     trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
@@ -546,7 +594,7 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
     zero_init = [p for p in trained if p in zero]
     while True:
         now = {p: replace(s, mu=grown[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
-        scale = GradientScale.INIT if k == 1 else GradientScale.TRAINING
+        scale = GradientScale.TRAINING if aligned and k > 1 else GradientScale.INIT
         before = built_by(k - 1, scale)
         # the forward at theta_{k-1}, which reads a zero-init parameter's grown part only: what it grew so far (under
         # ``reading`` too: it changes how changes and gradients are read, not the forward)
@@ -559,7 +607,8 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
         update = {p: _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, grads[p], training[p],
                                  training[p].max(at_init[p]), damping) for p in trained}
         step = {p: replace(s, mu=update[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
-        change = state(derivation, step, built_by(k, GradientScale.TRAINING), forward)[0]
+        changed = GradientScale.TRAINING if aligned else GradientScale.INIT
+        change = state(derivation, step, built_by(k, changed), forward)[0]
         out.grad.append(grads)
         out.update.append(update)
         out.tensor_grad.append({t: v if on.grad[t] is not None and on.grad[t] <= k else None

@@ -25,7 +25,6 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.onset import orders
 from tensor_engine.primitives import of
 from tensor_engine.tp.compare import OPEN_KINDS
-from tensor_engine.tp.reference import POSITIONS
 
 from .fuzz.graphs import build, measure_kwargs, random_recipe, refusal_family
 from .fuzz.run import _map, _Overtime, _time_cap, failure_record, op_kinds, read_lines
@@ -45,20 +44,31 @@ EXTRA_ZOO = {"mlp_with_positions": M.mlp_with_positions, "parallel_block": M.par
              "hourglass": M.hourglass, "readout_into_stack": M.readout_into_stack,
              "two_stage_stack": M.two_stage_stack, "prenorm_attention_block": M.prenorm_attention_block,
              "topk_moe_fixed_experts": lambda: M.topk_moe(False), "topk_moe_growing_experts": lambda: M.topk_moe(True)}
-# base sizes a graph's construction fixes (a dim reshaped to a scalar) over `generic_bases`, as its tests use them
-BASE_OVERRIDES = {"gated_residual_broadcast": {"one": 1}}
 
 
 def generic_bases(graph) -> tuple[dict, dict]:
-    """(base sizes, base depths): a dim's own base size, else POSITIONS for a position index, `GROWING` for a dim
-    growing along any axis, `FIXED` otherwise, and a reshape's one output dim the product of its input's (a head merge
-    keeps its entries); `STREAM_DEPTH` blocks per stream."""
-    positions = {t.dims[0].name for t in graph.tensors.values() if t.producer is None and t.encoding == "position_index"}
-    base = {name: d.base_size if d.base_size is not None else POSITIONS if name in positions
-            else GROWING if d.size.powers else FIXED for name, d in graph.dims.items()}
+    """(base sizes, base depths): a dim's own base size, else `GROWING` for a dim growing along any axis and `FIXED`
+    otherwise; a regroup (`keeps_entries`) keeps its entries, so an undeclared dim alone on its side (the output's first) is the other
+    side's entry count over its own side's remaining dims; `STREAM_DEPTH` blocks per stream."""
+    base = {name: d.base_size if d.base_size is not None else GROWING if d.size.powers else FIXED
+            for name, d in graph.dims.items()}
     for op in graph.ops:
-        if op.kind == "reshape" and len(op.output.dims) == 1 and op.output.dims[0].base_size is None:
-            base[op.output.dims[0].name] = math.prod(base[d.name] for d in op.inputs[0].dims)
+        if op.inputs and of(op).keeps_entries(op):
+            sides = [op.inputs[0].dims, op.output.dims]
+            counts = [math.prod(base[d.name] for d in dims) for dims in sides]
+            if counts[0] == counts[1]:
+                continue
+            free = [(i, d) for i, dims in enumerate(sides) for d in dims
+                    if d.base_size is None and d.name not in {e.name for e in sides[1 - i]}]
+            lone = [(i, d) for i, d in free if sum(j == i for j, _ in free) == 1]
+            if not lone:
+                raise ValueError(f"{op.output.name}: no undeclared dim alone on its side to hold {counts[0]} entries "
+                                 f"as {counts[1]}")
+            side, dim = max(lone, key=lambda sd: sd[0])
+            rest = counts[side] // base[dim.name]
+            base[dim.name], remainder = divmod(counts[1 - side], rest)
+            if remainder:
+                raise ValueError(f"{op.output.name}: {counts[1 - side]} entries do not split over {rest}")
     streams = {op.output.name: STREAM_DEPTH for op in graph.ops if of(op).stream_role == "start"}
     return base, streams
 
@@ -81,7 +91,7 @@ def zoo() -> dict:
         if fingerprint(graph) not in seen:
             seen.add(fingerprint(graph))
             base, base_depth = generic_bases(graph)
-            out[name] = (b, {**base, **BASE_OVERRIDES.get(name, {})}, base_depth)
+            out[name] = (b, base, base_depth)
     return out
 
 
