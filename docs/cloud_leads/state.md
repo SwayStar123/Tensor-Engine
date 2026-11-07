@@ -44,7 +44,7 @@ In `docs/todo.md`'s "Now" order:
   partitioned and dependency-ordered, prior results as givens (memory: gpt-pro-no-overlap).
 
 ## gpt-6-pro queue
-- Out with the user: P25 (sent after p24). p24, p26, p27 → task 95; p28 → task 94; p25 → task 95 when it arrives.
+- Queue empty. p24–p27 → task 95; p28 → task 94.
 
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.
