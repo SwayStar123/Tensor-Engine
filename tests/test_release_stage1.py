@@ -1,6 +1,5 @@
 import argparse
 import copy
-import itertools
 from dataclasses import replace
 from datetime import timedelta
 from fractions import Fraction
@@ -342,9 +341,9 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
     assert code == int(not result["checks_passed"])
 
 
-def _vanishing_run(tmp_path, power, seeds=1, pilot=False):
+def _vanishing_run(tmp_path, power, seeds):
     """The engine arm at llama's registered widths with its lr shrinking like width^-power (Adam's update with it), at
-    seeds 1..seeds or as a pilot: (its seeds, its change rows)."""
+    seeds 1..``seeds`` (an int) or on the range ``seeds`` (run as a pilot, judged as any run): (its seeds, its rows)."""
     build = arms.build
 
     def vanishing(cfg, **options):
@@ -353,35 +352,76 @@ def _vanishing_run(tmp_path, power, seeds=1, pilot=False):
             group["lr"] *= (cfg.mup_base_width / cfg.width) ** power
         return model, groups, info
 
-    _, result = _run_coord(tmp_path, ",".join(map(str, GATE_WIDTHS)), 2, seeds, pilot, ARMS=("engine",),
-                           build=vanishing, skip_conformance=True)    # rows only: the slope checks and fits are the family
-    changes = [row for row in result["criteria"] if row["quantity"] == "delta"]
+    on_range = isinstance(seeds, range)
+    _, result = _run_coord(tmp_path, ",".join(map(str, GATE_WIDTHS)), 2, None if on_range else seeds, on_range,
+                           ARMS=("engine",), build=vanishing, skip_conformance=True,  # rows only: slopes and fits
+                           **({"PILOT_SEEDS": seeds} if on_range else {}))
+    changes = _changes(result["criteria"])
     assert changes and all(row["slope_holds"] and row["low_side"] for row in changes)
-    return result["seeds"], changes
+    return result["seeds"], result["criteria"]
+
+
+def _changes(rows):
+    return [row for row in rows if row["quantity"] == "delta"]
 
 
 def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_fast(tmp_path):
     """The low side fires on a measured run: the engine arm with lr ~ width^-1 keeps every change row under the upper
     check and fails the low side on each at 3 seeds."""
-    _, changes = _vanishing_run(tmp_path, 1.0, 3)
-    assert all(not fit["passed"] for row in changes for fit in row["low_side"])
-    assert not any(row["passed"] for row in changes)
+    _, rows = _vanishing_run(tmp_path, 1.0, 3)
+    assert all(not fit["passed"] for row in _changes(rows) for fit in row["low_side"])
+    assert not any(row["passed"] for row in _changes(rows))
+
+
+def _level(rows):
+    """The run's per-test level, as `coord.judge` recorded it on every low-side fit."""
+    (level,) = {fit["level"] for row in rows for fit in row["low_side"]}
+    return level
+
+
+def _pass_power(rows, n, level):
+    """A lower bound on the probability that every row of a run like the pilot ``rows`` passes at ``n`` seeds (union
+    bound): each test rejects a correct engine at most at ``level`` (the gate's error rate), each low-side t-test
+    misses its pilot a with probability 1 - `seeds.power`, each slope margin exceeds SLOPE_TOLERANCE with probability
+    1 - `seeds.margin_power` (the pilot's spreads plugged in)."""
+    t_miss = sum(1 - seeds.power(fit["a"], fit["se"] * math.sqrt(fit["df"] + 1), n, level)
+                 for row in rows for fit in row["low_side"])
+    checks = [coord.slope_check(row) for row in rows if row["slope"] is not None]
+    wide = sum(1 - seeds.margin_power(c.se * math.sqrt(c.seeds), n, level, c.side is not None, coord.SLOPE_TOLERANCE)
+               for c in checks)
+    return 1 - coord.n_row_tests(rows) * level - t_miss - wide
+
+
+def _fail_power(rows, n, level):
+    """A lower bound on the probability that a run like the pilot ``rows`` fails a low-side t-test at ``n`` seeds: the
+    largest single fit's 1 - `seeds.power` at its pilot a and spread."""
+    return max(1 - seeds.power(fit["a"], fit["se"] * math.sqrt(fit["df"] + 1), n, level)
+               for row in rows for fit in row["low_side"])
 
 
 @pytest.mark.slow
 def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_at_its_derived_count(tmp_path):
-    """lr ~ width^-0.6 (twice the n^-DECAY shift): the gate fires at the count the power rule derives from a pilot of
-    this arm (`seeds.power` on the pilot's low-side a and spread: the smallest count >= 2 at which a fit fails its
-    t-test with probability POWER; measured 2), on seeds disjoint from the pilot's."""
-    pilot_seeds, pilot = _vanishing_run(tmp_path / "pilot", 0.6, pilot=True)
-    level = coord.test_level(coord.n_row_tests(pilot))
-    effects = [(fit["a"], fit["se"] * math.sqrt(fit["df"] + 1)) for row in pilot for fit in row["low_side"]]
-    count = next(n for n in itertools.count(2)
-                 if max(1 - seeds.power(a, spread, n, level) for a, spread in effects) >= coord.POWER)
-    measured_seeds, changes = _vanishing_run(tmp_path / "count", 0.6, count)
-    assert set(measured_seeds).isdisjoint(pilot_seeds)
-    assert any(fit["t"] < fit["threshold"] for row in changes for fit in row["low_side"])
-    assert not all(row["passed"] for row in changes)
+    """lr ~ width^-0.6 (twice the n^-DECAY shift) against the unmutated engine arm: the count is the smallest >= 2 at
+    which, from each arm's pilot (disjoint seeds), the baseline passes every row (`_pass_power`) and the mutant fails a
+    low-side t-test (`_fail_power`, its pilot a < 0), each with probability >= POWER. Measured (CPU, level 0.0042):
+    3 seeds, pass power 0.975 (1 - 6 level; the t and margin terms < 1e-7), fail power 1 - 1e-12; at 2 seeds the
+    baseline's bound is negative (t's df-1 quantile). At that count the baseline passes and the mutant fails, on seeds
+    disjoint from both pilots and from each other."""
+    pilots = {"baseline": _vanishing_run(tmp_path / "baseline_pilot", 0.0, coord.PILOT_SEEDS),
+              "mutant": _vanishing_run(tmp_path / "mutant_pilot", 0.6, range(201, 204))}
+    level = _level(pilots["baseline"][1])
+    assert _level(pilots["mutant"][1]) == level
+    count = next((n for n in range(2, 65) if _pass_power(pilots["baseline"][1], n, level) >= coord.POWER
+                  and _fail_power(pilots["mutant"][1], n, level) >= coord.POWER), None)
+    assert count is not None, "no count up to 64 powers both the baseline's pass and the mutant's fail"
+    baseline_seeds, baseline = _vanishing_run(tmp_path / "baseline", 0.0, range(301, 301 + count))
+    mutant_seeds, mutant = _vanishing_run(tmp_path / "mutant", 0.6, count)
+    used = [seeds for seeds, _ in pilots.values()] + [baseline_seeds, mutant_seeds]
+    assert len({seed for seeds in used for seed in seeds}) == sum(map(len, used))    # pairwise disjoint
+    assert _level(baseline) == _level(mutant) == level
+    assert all(row["passed"] for row in baseline), baseline
+    assert any(fit["t"] < fit["threshold"] for row in _changes(mutant) for fit in row["low_side"])
+    assert not all(row["passed"] for row in mutant)
 
 
 @pytest.mark.slow
@@ -390,8 +430,8 @@ def test_coord_low_side_misses_an_engine_arm_whose_update_vanishes_slowly_at_a_f
     change log 2026-11-06, seed-count options), so 30 seeds are underpowered and the gate misses (the stream's
     lack-of-fit F 14.8 against its noncentral quantile 14.9 at the remainder bound `coord.mix_remainder`). Live: every
     fit states a remainder bound, and a passing fit still shows the decay (F above the central quantile)."""
-    _, changes = _vanishing_run(tmp_path, 0.3, 30)
-    fits = [fit for row in changes for fit in row["low_side"]]
+    _, rows = _vanishing_run(tmp_path, 0.3, 30)
+    fits = [fit for row in _changes(rows) for fit in row["low_side"]]
     for fit in fits:
         assert fit["remainder"] > 0 and (not fit["passed"] or stats.f.isf(fit["level"], *fit["F_df"]) < fit["F"]), fit
     fired = any(not fit["passed"] and fit["F"] > fit["F_threshold"] for fit in fits)
