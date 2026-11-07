@@ -1,4 +1,18 @@
 # Done
+- **Sinkhorn's column sensitivity proved (task 83, 2026-11-06).** gpt-6-pro's p19, in Lean on `Ops.sinkhorn`: the
+  column sums' logit gradient is ≤ ε C ρ^(K−1) in ℓ1, C and ρ < 1 independent of n and K.
+  claims.SINKHORN_COLUMN_SENSITIVITY closes the copy rule's fixed-count hypothesis (bounded logits remain stated).
+- **Gate 1a.1 mix law and calibrated conformance (task 78, 2026-11-06).** Tied and gain-1-cycle rows
+  (`Reach.tied` / `mixed`, `crossover.PATH_MIX`) are fitted as RMS² in the dropped-term ratio to the highest order the
+  widths identify, their lack-of-fit F tested at a stated remainder bound (`coord.mix_remainder`). Module conformance
+  is gated by `validate.gate` with a χ²-powered count; 0.05 bounds wrong rejections of one family, floors counted. The
+  count powers the F against n^-0.3; it is pending the user's choice of option. coord.py resumes a killed run.
+- **Calibrated transfer verdicts (task 84, 2026-11-06).** The range rules (more seeds passed more easily; gate 2.1's
+  range / slope thresholds) are replaced by `experiments/verdicts.py`: paired non-inferiority / TOST at Δ = κ_lcb h²/8
+  (κ's bound from sequential P seeds, per-seed second differences), power-ruled counts behind an `ACCEPT_SEEDS` stop,
+  compared seeds 2..n + 1 (the chooser seed never enters), and a weighted TOST on the drift slope within h/(2D); release
+  gates 2.1-2.4, exploratory step 5, hf_transfer and the HDiT bundle. Calibrated on CPU (`experiments/paired_power.py`,
+  `optimum_power.py`), also under per-seed tilt and heteroscedastic noise.
 - **mHC depth against p21 (task 87, 2026-11-06).** Rules agree; depth-transferred Sinkhorn ε reads as ε = 0 (SGD
   mixer lr L, Adam ε L^-1); Sinkhorn leakage and stream consensus stated.
 - **Generality audit group 4 (task 91, 2026-11-06).** GA2-P-2: the delta rule's memory is one structural rule,

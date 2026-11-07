@@ -200,8 +200,9 @@ proxy's 53 s.
 
 ## Implementation (`experiments/hdit_transfer.py`)
 
-- Import from `experiments/hf_transfer.py`, never copy: the grid, schedule, fit, slope, gate and claim helpers (`grid_index`, `vertex`, `seed_optimum`, `seed1_grid`, `seed1_optimum`, `plan`, `Fit`, `fit_condition`,
-  `ls_slope`, `arm_stats`, `gate`, `transfer_claim`, `paired_differences`, `seed_shifts`, `lr_factor`,
+- Import from `experiments/hf_transfer.py`, never copy: the grid, schedule, fit, gate and claim helpers (`grid_index`,
+  `vertex`, `seed_optimum`, `seed1_grid`, `seed1_optimum`, `plan`, `Fit`, `fit_condition`, `arm_stats`, `gate`,
+  `transfer_claim`, `paired_differences`, `seed_shifts`, `lr_factor`,
   `code_version`). Rename `_write_atomic` / `_json_safe` there to `write_atomic` / `json_safe` and generalise `_drive`
   to take the execute function, updating its callers (no output change). The `Protocol` here carries the fields
   those read (`radius`, `extend_by`, `max_extensions`, `max_shifts`).
@@ -257,3 +258,23 @@ proxy's 53 s.
   both budget drops applied: μP ran seed 1 only, and SP- / μP-transfer points 1 seed. `hdit_transfer engine` at the
   final head of `cl-hdit` (tree 42115c78): every rule section of `engine.txt` identical to the pin; the Stated list
   differs in two entries (the grown-starts text reworded; "inits held on joint rays" added).
+- 2026-11-06, after the sweep (task 84): the range rules are replaced by the calibrated tests of
+  `experiments/verdicts.py` (release PROTOCOL "Paired verdicts"), and `analyze` now judges these runs by them.
+  - Engine verdict: optimum determined everywhere and `drift_fixed` (TOST on the drift slope, residual SE, each side
+    at 0.05, the line fit weighted by 1/(1 + 12d²/h²), d each optimum's offset from its parabola's centre grid point)
+    within τ = h/(2D), D the doublings from the proxy to the sweep's target along each grown axis (2 for
+    every sweep: τ = 0.125). Range, per-seed ranges and slopes, and the noise-limited rule are gone.
+  - Informative: SP's `drift_negative`. Gate 2.1's reading: an engine failure that is only unshown (not shown
+    fixed, not shown drifting) reads "unshown", no finding; otherwise engine finding if μP passes the engine verdict,
+    finite-size first if μP's slope is shown past ±τ, else none.
+  - Claims: paired by seed (a seed sets the init draw and the data generator's key, so same-seed runs see the same
+    batches; the init pairing is partial). TOST ("matches") and non-inferiority ("not worse") at Δ = κ_lcb h²/8
+    from the proxy's Engine curve at seed 1's best grid point ± 1, κ bounded from seeds 2-3 (1 df, t = 6.31: Δ is
+    mostly undetermined at r ≳ 0.15 on the non-sequential path; noncentral t on the seeds' second differences, 63 %
+    determined at r = 0.1, 45 % at 0.15, 28 % at 0.25); the power rule's n is reported. A tuned point's best was chosen
+    with seed 1's grid, so tuned rows and every claim that has one use the
+    seeds after seed 1 (2, 3 here; 2..n+1 sequentially), pairing on the seeds both rows ran; μP's one seed is seed 1,
+    so its tuned row and "Tuned engine vs tuned μP" do not exist. With both budget drops (this sweep's), Engine vs
+    SP / μP transfer is unpaired and untested.
+  - The CPU results in `docs/findings_log.md` (2026-11-01) were judged under the range rule. The JUPITER bundle is
+    registered with the calibrated tests before any run.

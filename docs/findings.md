@@ -35,7 +35,7 @@ init are bounded at the start's trained scale for steps not growing with the gra
 SGD keeps the init), stated to hold above a crossover width: w_base (init / aligned change)^2 from base constants, 135
 at HDiT's check settings, reached only at 512 because the aligned change shrinks below it; above it merge / split fit
 flat but three outer and middle writers grow with width (findings 2026-11-02). HDiT's four-axis CPU transfer passes no gate on a noisy proxy; above
-it the optimum holds along width_outer and drifts like SP's along width_mid (findings 2026-11-01).
+it the optimum holds along width_outer and drifts like SP's along width_mid (findings 2026-11-01; judged by the withdrawn range rule, task 84, not re-judged: the runs are not in the repo).
 
 At a frozen parameter with iid Gaussian innovations, weak force f/s = φ/√K and eps co-scaled with the noise, Adam's
 batch / duration exponents in all three memory classes equal `sde.schedule`'s (Lean, Θ only; explicit bounds for K ≥ φ²:
@@ -83,8 +83,8 @@ shifts that role's optimum by a predicted amount
 ([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn reads stay `unknown`
-(neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1), exactly zero only at
-`eps = 0`. At fixed matrix size and iteration count it is bounded by eps times the cotangent (no contraction needed), so
+(neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1) (proved in ℓ1 over
+the logits, C n-free: claims.SINKHORN_COLUMN_SENSITIVITY), exactly zero only at `eps = 0`. At fixed matrix size and iteration count it is bounded by eps times the cotangent (no contraction needed), so
 a depth-transferred eps ~ L^-1 reads as `eps = 0`; a width-constant eps keeps the gradient scale unless the iteration
 growth is declared
 ([findings_log](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale); [findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
@@ -241,9 +241,13 @@ before they are relied on.
   splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31); its
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
 - A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
-  or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04); on a gain-1
-  cycle (no raised fixed point) the row mixes powers of the claim with weights not derived: its law is undetermined
-  (2026-11-06).
+  or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04). Nearly
+  every reached row is a tie of a claim-free and a claim-reading path, so its RMS² is a polynomial in the paths' claim
+  factor with a Gram matrix the initialization does not determine (gpt-6-pro P18, unverified): the engine derives no
+  weights, and gate 1a.1 fits RMS² to the order its widths identify, at least the second (2026-11-06).
+  Proved for two executed `Ops.hyperUpdate` stacks: their difference's RMS is at most Σ_k RMS(V_k) over its
+  feedback-pass parts, equal on a common ray (the z = 1 point of an expansion in a pass marker z, not identified
+  with the paths' claim factor) (2026-11-06).
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
 - Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter
@@ -378,9 +382,9 @@ before they are relied on.
     agree qualitatively (coarse grids). Along the experts axis the lr does not move (2026-10-06).
 - **LR transfer** (3 seeds):
   - HF Llama and timm ViT on CPU, public API, 400 steps, far below TP5's minimum scale (2026-10-31): the optimum
-    transfers along width and depth (four gates pass, three noise-limited, close to the limits); with no clipping and
-    no 1-D decay the engine is within tolerance of tuned SP at width 512 on Llama (worse in 3/3 seeds) and trails it
-    on ViT, as μP does.
+    was called transferring along width and depth (four gates pass, three noise-limited, close to the limits) and the
+    engine within tolerance of tuned SP at width 512 on Llama (worse in 3/3 seeds), trailing it on ViT as μP does,
+    both by the withdrawn range rule (task 84); the calibrated tests have not been run on these runs (not in the repo).
   - That ViT gap is per-role base constants carried by the engine's exponents (task 42, 2026-11-01; post hoc, not
     fully), no calibrated exponent; SP's single lr is no ceiling either (Llama, 3/3 seeds). Lead: Llama's norm-gain lr.
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
@@ -494,6 +498,10 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The gain-1 cycle's mixture bounds a feedback expansion's RMS](findings_log.md#2026-11-06--the-gain-1-cycles-mixture-bounds-a-feedback-expansions-rms)
+- [Executed Sinkhorn's column sums converge to 1 − ε, with proved n-free sensitivity ε C ρ^(K−1)](findings_log.md#2026-11-06--executed-sinkhorns-column-sums-converge-to-1--ε-with-proved-n-free-sensitivity-ε-c-ρk1)
+- [Ties are nearly everywhere: almost every row a crossover reaches mixes a claim-free path with a claim-reading one](findings_log.md#2026-11-06--ties-are-nearly-everywhere-almost-every-row-a-crossover-reaches-mixes-a-claim-free-path-with-a-claim-reading-one)
+- [Gate 1a.1's mixed-row null must carry its law's remainder: Llama needs a sixth width, DeepSeek's decoder stream cannot be shown free of slow decay](findings_log.md#2026-11-06--gate-1a1s-mixed-row-null-must-carry-its-laws-remainder-llama-needs-a-sixth-width-deepseeks-decoder-stream-cannot-be-shown-free-of-slow-decay)
 - [mHC depth rules match p21; mixing-only gradients are upper bounds; Sinkhorn ε reads at depth scale](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale)
 - [One-step changes along a sequence tied to width fall below the engine, even at fixed memory (open)](findings_log.md#2026-11-06--one-step-changes-along-a-sequence-tied-to-width-fall-below-the-engine-even-at-fixed-memory-open)
 - [A scan's memory is min(sequence, decay horizon, erasure horizon); an erasing scan's growing memory is refused](findings_log.md#2026-11-06--a-scans-memory-is-minsequence-decay-horizon-erasure-horizon-an-erasing-scans-growing-memory-is-refused)
