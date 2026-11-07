@@ -1,6 +1,6 @@
 # Done
-- **Coupled widths measured (task 94, 2026-11-07).** `Traced.init_(nested=seed)`: exact-marginal nested init
-  (`init_law.nested_normal_`). `experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py` measure
+- **Coupled widths measured (task 94, 2026-11-07).** `RunConfig.nested_init`: exact-marginal nested init
+  (`experiments.nested_init`). `experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py` measure
   independent / registered / coupled designs on gates 1a.1 and 2.1 with P28's tests and exact-mean controls (findings
   2026-11-07, `research/release_gate.md`). No gate or count changed.
 - **Engine speed (task 89, 2026-11-07).** Byte-identical results. Each solution evaluated once per derivation,

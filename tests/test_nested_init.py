@@ -1,16 +1,17 @@
-"""Nested (coupled-width) init: widths share one seed-and-name-keyed master array of iid draws, so each width's marginal
-law is the independent draw's (`init_law.nested_normal_`, `Traced.init_(nested=...)`, `experiments.release.arms`)."""
+"""Nested (coupled-width) init (`experiments.nested_init`): widths share one seed-and-name-keyed master array of iid
+draws, so each width's marginal law is the independent draw's."""
 import numpy as np
 import pytest
 import torch
 from scipy.stats import ks_2samp, kstest
 
+from experiments import nested_init
+from experiments.nested_init import TILE, _tile_rng, engine_draws, redraw_, nested_normal_, nested_uniform_
 from experiments.release import arms
 from experiments.release.config import RunConfig
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
-from tensor_engine import init_law
-from tensor_engine.init_law import ENTRY_KURTOSIS, TILE, InitLaw, _tile_rng, nested_normal_, nested_uniform_
+from tensor_engine.init_law import ENTRY_KURTOSIS, InitLaw
 from tests.test_init_law import Convolutions
 
 SEED = 5
@@ -24,12 +25,16 @@ def setup():
 
 
 def _init(setup, width, law="gaussian", nested=SEED, manual_seed=0):
-    """(model, {name: (kind, std)}) initialised at ``width``."""
+    """(model, {name: (kind, std)}) initialised at ``width``, redrawn nested unless ``nested`` is None."""
     traced, rules = setup
     model = Convolutions(width)
     torch.manual_seed(manual_seed)
-    traced.init_(model, rules, {"width": width}, init_law=law, nested=nested)
-    plan = {name: (kind, value) for name, kind, value in traced.init_plan(model, rules, {"width": width}, law)}
+    scale = {"width": width}
+    traced.init_(model, rules, scale, init_law=law)
+    entries = traced.init_plan(model, rules, scale, law)
+    if nested is not None:
+        redraw_(model, engine_draws(entries), nested)
+    plan = {name: (kind, value) for name, kind, value in entries}
     return model, plan
 
 
@@ -64,8 +69,8 @@ def test_a_4d_conv_weight_is_a_leading_block_and_a_draw_costs_its_numel_per_last
             drawn.append(int(np.prod(shape)))
             return self.rng.standard_normal(shape)
 
-    real = init_law._tile_rng
-    monkeypatch.setattr(init_law, "_tile_rng", lambda *args: Spy(real(*args)))
+    real = nested_init._tile_rng
+    monkeypatch.setattr(nested_init, "_tile_rng", lambda *args: Spy(real(*args)))
     nested_normal_(torch.empty(4, 4, 3, 3), 1.0, SEED, "w")
     assert sum(drawn) <= 4 * 4 * 3 * TILE
 
@@ -138,22 +143,11 @@ def test_the_marginal_test_fires_when_the_std_is_off_by_ten_percent(setup):
 def test_orthogonal_with_nested_is_refused_before_any_change(setup):
     traced, rules = setup
     model = Convolutions(32)
+    traced.init_(model, rules, {"width": 32}, init_law="orthogonal")
     before = {name: p.detach().clone() for name, p in model.named_parameters()}
     with pytest.raises(ValueError, match="no orthogonal draw"):
-        traced.init_(model, rules, {"width": 32}, init_law="orthogonal", nested=SEED)
+        engine_draws(traced.init_plan(model, rules, {"width": 32}, "orthogonal"))
     assert all(torch.equal(before[name], p) for name, p in model.named_parameters())
-
-
-def test_the_default_init_is_the_plans_global_rng_draws(setup):
-    traced, rules = setup
-    model, plan = _init(setup, 32, nested=None, manual_seed=9)
-    reference = Convolutions(32)
-    torch.manual_seed(9)
-    for name, kind, value in traced.init_plan(reference, rules, {"width": 32}):
-        assert kind in {"normal", "zero"}
-        p = reference.get_parameter(name)
-        p.data.zero_() if kind == "zero" else p.data.normal_(0.0, value)
-    assert all(torch.equal(p, reference.get_parameter(name)) for name, p in model.named_parameters())
 
 
 def _arm_config(arm, width):
@@ -181,16 +175,3 @@ def test_arms_draw_every_random_parameter_as_a_leading_block_across_widths(arm):
         block = q.detach()[tuple(slice(0, s) for s in p.shape)]
         scale = (p.detach().flatten() @ block.flatten()) / block.flatten().pow(2).sum()      # p = scale * block
         torch.testing.assert_close(p.detach(), scale * block, rtol=1e-4, atol=1e-7)
-
-
-@pytest.mark.parametrize("nested", [SEED, None])
-def test_nested_init_states_its_storage_coupling(setup, nested):
-    traced, rules = setup
-    model = Convolutions(32)
-    plan = traced.init_plan(model, rules, {"width": 32})
-    kept = sorted(name for name, kind, _ in plan if kind == "rescaled")
-    found = [s for s in traced.init_(model, rules, {"width": 32}, nested=nested) if s.name == "nested init coupling"]
-    assert len(found) == (nested is not None)
-    for s in found:
-        assert "storage layout" in s.statement
-        assert all(name in s.statement for name in kept)

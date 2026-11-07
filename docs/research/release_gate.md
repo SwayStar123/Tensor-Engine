@@ -59,7 +59,7 @@ module conformance in more than 15 GB (a GPU node); power is per check, not join
 
 ## Coupled widths and common random numbers (task 94, measured)
 CPU, Llama, 32 seeds; findings_log 2026-11-07 "Coupled widths". Designs: independent, registered (seed s at every
-width and lr: data already shared), coupled (registered + `Traced.init_(nested=seed)`). Gate 1a.1 power-rule counts,
+width and lr: data already shared), coupled (registered + `RunConfig.nested_init`). Gate 1a.1 power-rule counts,
 all seeds, shipped F / Hotelling (counts from 20–32 seeds move by up to ×2.2):
 
 | design | engine Δstream | engine Δlogits | μP Δlogits | gate |

@@ -507,9 +507,6 @@ ASSUMPTION_DISPOSITIONS = {
     "norm ball inactive": ("derived from the exponents (the column norm shrinks along every axis, or the table is "
                            "zero); whether it clips at the base sizes is not determined"),
     "optimizer memory class": "transform declaration — the memory class (slow, hybrid or fixed) that selects the clock rules is declared, not derived",
-    "nested init coupling": ("experiment randomness — a nested draw couples widths along each parameter's storage "
-                             "leading block; each width's law is the independent one (exact marginals), so no "
-                             "derived exponent depends on it"),
     "orthogonal init law": ("conditional modelling assumption — the Gaussian init's limits are proved for orthogonal "
                             "init only on square layered forward passes (`init_law.stated`); Jacobians' anisotropy "
                             "follows Haar moments (`step_constants.haar_inv_width`; tested, not proved), outputs read "
@@ -556,7 +553,7 @@ ASSUMPTION_DISPOSITIONS = {
 
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
 OUTSIDE_THE_DERIVATION = frozenset({
-    "loss reads every output entry", "probed effective positions", "nested init coupling",
+    "loss reads every output entry", "probed effective positions",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads"})
 
 RESEARCH_AREA_REASONS = {

@@ -8,7 +8,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 Task 94 (`experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py`; CPU, Llama, 32 seeds; theory:
 gpt-6-pro's P28 answer, unverified). Designs: independent (every width / lr its own seed), registered (seed s at
 every width and lr: coord's tokens and `Order` key on the seed, so data are already shared, and init is shared across
-lr), coupled (registered plus `Traced.init_(nested=seed)`: exact marginals). The task's premise that every run draws
+lr), coupled (registered plus `RunConfig.nested_init`: exact marginals). The task's premise that every run draws
 independent randomness is wrong for data.
 
 Gate 1a.1 (widths 128–2048, 10 steps; all four low-side rows are mixed, remainder 2.3e-5; 5 widths leave the
