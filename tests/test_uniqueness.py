@@ -260,7 +260,7 @@ def test_certified_forward_rule_declaring_a_regime_read_is_rejected(monkeypatch,
     output = (graph.stream(x, "out", depth=Mono()) if kind == "stream" else
               graph.depth_stack(x, "out", depth=Mono()) if kind == "depth_stack" else
               graph.stop_gradient(x, "out"))
-    monkeypatch.setattr(primitives.PRIMITIVES[kind], "regime_reads",
+    monkeypatch.setattr(primitives.PRIMITIVES[kind], "declared_regime_reads",
                         lambda op: (RegimeRead(0, "probe", False, Mono()),))
     with pytest.raises(RuntimeError, match=rf"^{kind} out: certified forward rule declares regime reads, "
                                            rf"inconsistent with {theorem}$"):
