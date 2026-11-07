@@ -173,7 +173,7 @@ class Dependence:
     read alike): stated where they repeat a source; ``across``: input pairs whose covariances across the averaged
     positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an unnormalised sum of products):
     both reading one graph input, they meet across positions through its Gram even where lineage has them apart
-    (`provenance.correlated_operands`); ``across_claim``: the claim bounding that second moment by the Gram's rank."""
+    (`provenance.correlated_operands`; a pair of one tensor with itself: its Gram read aligned by the op's rule)."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, "Dim"], ...] = ()
     layers: tuple[int, ...] = ()
@@ -183,7 +183,6 @@ class Dependence:
     given_input: bool = False
     uncorrelated: tuple[tuple[int, "Dim"], ...] = ()
     across: tuple[tuple[int, int], ...] = ()
-    across_claim: str = ""
 
 
 class UnsupportedFirstStepError(NotImplementedError):
@@ -458,6 +457,10 @@ class Primitive:
     def capture_stated(self, op: Op, laws: list, scales: dict) -> tuple[Stated, ...]:
         """Premises used by this op's capture-law result, apart from those carried by its inputs."""
         return ()
+
+    def unit_l2_over(self, op: Op) -> tuple | None:
+        """The extents over which the output has unit L2 norm on every input (up to an epsilon), or None."""
+        return None
 
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""

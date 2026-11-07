@@ -816,8 +816,9 @@ def test_a_fixed_memory_over_maps_of_the_scores_input_is_read_given_it():
 # Along width with the sequence tied to it (T = 16 x ratio): over a 4-feature input the Gram's part of the read's mean
 # square, ~ T / in of it, dominates from the base (claims.DELTA_RULE_SHARED_PROJECTION)
 SHARED_KWARGS = dict(ratios=(1, 4, 16), base={**WIDTH_MEMORY_KWARGS["base"], "in": 4}, seq=16, batch=1)
-SHARED_SEEDS = powered_seeds(10)        # the power rule's need (`validate.off`); the write strength's gradient 26
-BETA_SEEDS = powered_seeds(26)
+# the power rule's needs (`validate.off`'s "needs ~N seeds" at a first run): 10 for the reads and the value gradient,
+# 26 for the write strength's noisier gradient
+SHARED_SEEDS, BETA_SEEDS = powered_seeds(10), powered_seeds(26)
 
 
 def _ratio_check(graph, d, quantity, num, den, axis="width", seeds=SHARED_SEEDS, **kwargs) -> Check:
@@ -870,35 +871,60 @@ def _gradient(same: bool, name: str) -> Check:
 
 @pytest.mark.parametrize("name", ["W_v", "beta"])
 def test_a_query_that_is_the_key_reads_its_own_score_aligned_in_the_gradient(name):
-    """q is k: the value gradient (sum_t c_ts do_t) and the write strength's ((G^T k) . (v - X^T k), G holding q_t
-    do_t^T) at init read the score q_s . k_s = |k_s|^2 aligned (claims.DELTA_RULE_SELF_READ), dk^1/2 above their
-    reading with a query of its own, whose scores are CLT sums. Both conform; the self-query's misses the CLT
-    reading."""
+    """q is k: the gradients at the values (tensor W_v: sum_t c_ts do_t) and at the write strength (tensor beta:
+    (G^T k) . (v - X^T k), G holding q_t do_t^T) at init read the score q_s . k_s = |k_s|^2 aligned
+    (claims.DELTA_RULE_SELF_READ), dk^1/2 above their reading with a query of its own, whose scores are CLT sums. Both
+    conform; the self-query's misses the CLT reading."""
     same, own = _gradient(True, name), _gradient(False, name)
     assert same.engine - own.engine == pytest.approx(0.5)
     assert off([same, own], MEMORY_SIZES) == []
     assert fired([replace(same, engine=own.engine)], MEMORY_SIZES)
 
 
-def test_keys_and_values_meeting_only_through_a_growing_input_is_an_issue():
+def _issue(pair: str) -> str:
+    return (f"o: delta_rule reads {pair} across its growing count through 'x' only, whose features grow: their Gram "
+            "across positions, and so the sum's growth (the count's square for repeated positions; count + count^2 / "
+            "features, at least the count, for independent ones), is a statistic of the data law; read coherent, an "
+            "upper bound (the output may fall below it)")
+
+
+@pytest.mark.parametrize("same", [False, True])
+def test_keys_and_values_meeting_only_through_a_growing_input_is_an_issue(same):
     """Through an input whose features grow the Gram across positions is the data law's (independent positions give
-    max(T^1/2, T / in^1/2), repeated ones T): the coherent reading is kept, the stable side, and reported."""
+    T + T^2 / in, repeated ones T^2): the coherent reading is kept, an upper bound, and reported; with q is k also its
+    scores' Gram, which the rule reads aligned."""
     graph = _sequence_graph(None, False, decay=False, seq=Mono.of(seq=1), width=True)
     grown = Graph(seq=Mono.of(seq=1))
     x = grown.input("x", grown.dim("in", width=1), encoding="dense")
     heads, dk, dv = grown.dim("heads"), grown.dim("dk", width=1), grown.dim("dv", width=1)
     k = grown.norm(grown.linear(x, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
-    q = grown.norm(grown.linear(x, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    q = k if same else grown.norm(grown.linear(x, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
     o = grown.delta_rule(q, k, grown.linear(x, (heads, dv), "W_v"), None, None, "o", erase=False)
     grown.loss(grown.linear(grown.reshape(o, (grown.dim("hv", width=1),), "merge"), grown.dim("out"), "W_out"))
     fixed, growing = derive_for(graph, ADAM), derive_for(grown, ADAM)
     assert fixed.assumptions.coherent_averages == growing.assumptions.coherent_averages == ("o",)
     assert fixed.issues == []
-    assert [i for i in growing.issues if "across its growing count" in i] == [
-        "o: delta_rule reads k and W_v across its growing count through 'x' only, whose features grow: their Gram "
-        "across positions, and so the sum's growth (the count's square for repeated positions, down to count / "
-        "features for independent ones, claims.DELTA_RULE_SHARED_PROJECTION), is a statistic of the data law; read "
-        "coherent, an upper bound (the output may fall below it)"]
+    assert [i for i in growing.issues if "across its growing count" in i] == [_issue("k and W_v")] + (
+        [_issue("k")] if same else [])
+
+
+@pytest.mark.parametrize("beta", [False, True])
+def test_a_unit_key_read_as_its_own_query_without_a_write_strength_is_reported(beta):
+    """q is k, erasing, no write strength, a gainless L2 key: theta = ||k||^2 = 1, so o_t = v_t and the keys' gradient
+    vanishes (claims.DELTA_RULE_SELF_READ; executed: o equals v, W_k's gradient ~1e-16 of W_v's). A write strength
+    present (theta = sigmoid) is the control."""
+    g = Graph(seq=Mono())
+    heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_x"), "h")
+    k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+    gate = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta") if beta else None
+    o = g.delta_rule(k, k, g.linear(h, (heads, dv), "W_v"), None, gate, "o")
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    found = [i for i in derive_for(g, ADAM).issues if "as its query with no write strength" in i]
+    assert found == ([] if beta else [
+        "o: delta_rule reads its unit key k as its query with no write strength: theta = ||k||^2 = 1 (up to the "
+        "norm's eps), so o_t = v_t and the read does not depend on the keys (claims.DELTA_RULE_SELF_READ): their "
+        "gradient is zero, and what only they read is degenerate"])
 
 
 def _across_graph(path: str) -> Graph:

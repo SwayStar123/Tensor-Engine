@@ -595,7 +595,8 @@ RESEARCH_AREA_REASONS = {
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
     "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
-    "DeltaMemory": "delta-rule scan theorems on the executed ops (erasure energy, predict's sigma recursion, shared-projection moments); `DeltaRule` cites them, no rule computes from them",
+    "DeltaMemory": ("delta-rule scan theorems on the executed ops (erasure energy, predict's sigma recursion, "
+                    "shared-projection moments); `DeltaRule` cites them, no rule computes from them"),
 }
 
 

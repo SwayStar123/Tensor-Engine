@@ -1,8 +1,9 @@
 /- Shared key/value projections of one input stream (gpt-6-pro p26, Thm 9), for the executed scan without erasure
    and with decay 1 (erasing or decaying scans are not covered): the state has E S_ij² = σk² σv² Σ_{p,q} β_p β_q C_pq²,
    C = Gram/d, the read with an independent query E o_j² = n σq² σk² σv² Σ_{p,q} β_p β_q C_pq², and
-   Σ β_p β_q C_pq² ≥ (Σ β)²/d whenever ‖x_s‖² = d. The `T²/d` floor is what breaks the uncorrelated-writes (CLT)
-   reading of the delta rule's read (`_SCORES` in claims/recurrence.py) once the memory exceeds ~d positions. -/
+   Σ β_p β_q C_pq² ≥ (Σ β)²/d whenever ‖x_s‖² = d. Over a stream of a fixed-size input (rank r fixed) the floor
+   (Σ β)²/r is the count's square: the engine's coherent reading of the memory sum
+   (`Dependence.across`, claims.DELTA_RULE_SHARED_PROJECTION) rests on it. -/
 import Mathlib.Probability.Independence.Integration
 import Mathlib.MeasureTheory.Function.L2Space
 import Mathlib.Algebra.Order.Chebyshev

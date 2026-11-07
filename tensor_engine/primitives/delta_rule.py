@@ -222,23 +222,28 @@ WRITE_ERASURE_NONCANCELLATION = Stated(
     "write/erasure path noncancellation",
     "to leading order the write and erasure paths of an erasing delta rule's key, write-strength and decay gradients "
     "do not cancel; the two paths tie in exponent for L2 keys and sigmoid beta, and the beta gradient is the "
-    "prediction error (G^T k) . (v - X^T k), which the rule's inner regression reduces. It fails exactly when q is k "
-    "and beta ||k||^2 = 1 identically (no write strength, a gainless L2-normalised key): then o_t = v_t and the key's "
-    "gradient is identically zero (claims.DELTA_RULE_SELF_READ)")
+    "prediction error (G^T k) . (v - X^T k), which the rule's inner regression reduces. It fails in particular when q "
+    "is k and beta ||k||^2 = 1 identically (no write strength, a unit key): then o_t = v_t and the key's gradient is "
+    "zero (claims.DELTA_RULE_SELF_READ; reported, `DeltaRule.issues`)")
 
 
-def _contraction_certificate(tensor: Tensor):
-    """Follow value-preserving primitive rules to a rule that establishes a uniform executed gap."""
+def _upstream(tensor: Tensor, fact):
+    """Follow value-preserving primitive rules to the first producer whose ``fact(primitive, op)`` is not None."""
     from . import of
     producer = tensor.producer
     if producer is None:
         return None
     primitive = of(producer)
-    certificate = primitive.contraction_certificate(producer)
-    if certificate is not None:
-        return certificate
-    return next((certificate for index in primitive.value_preserving_inputs(producer)
-                 if (certificate := _contraction_certificate(producer.inputs[index])) is not None), None)
+    found = fact(primitive, producer)
+    if found is not None:
+        return found
+    return next((found for index in primitive.value_preserving_inputs(producer)
+                 if (found := _upstream(producer.inputs[index], fact)) is not None), None)
+
+
+def _contraction_certificate(tensor: Tensor):
+    """A rule upstream that establishes a uniform executed gap."""
+    return _upstream(tensor, lambda primitive, op: primitive.contraction_certificate(op))
 
 
 def _state(op, step):
@@ -354,6 +359,19 @@ class DeltaRule(Primitive):
     claims = rule_set.claims()
 
     def issues(self, op):
+        return self._self_read_issues(op) + self._decay_issues(op)
+
+    def _self_read_issues(self, op):
+        # q is k, erasing, no write strength, a unit key: theta = ||k||^2 = 1, so o_t = v_t (claims.DELTA_RULE_SELF_READ)
+        k = op.inputs[1]
+        unit = _upstream(k, lambda primitive, producer: primitive.unit_l2_over(producer))
+        if not (op.attrs["erase"] and op.inputs[0] is k and "beta" not in op.attrs["slots"] and unit == k.dims[-1:]):
+            return ()
+        return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
+                "theta = ||k||^2 = 1 (up to the norm's eps), so o_t = v_t and the read does not depend on the keys "
+                "(claims.DELTA_RULE_SELF_READ): their gradient is zero, and what only they read is degenerate",)
+
+    def _decay_issues(self, op):
         memory = op.attrs["memory"]
         if "decay" not in op.attrs["slots"]:
             return ()
@@ -385,11 +403,11 @@ class DeltaRule(Primitive):
         # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores (and, over a fixed memory, the
         # input they share, as attend's), read over its memory; q . k is a contraction whose coherence provenance
         # derives (UNCORRELATED_SCORES). Its second moment pairs the keys' covariance across positions with the
-        # values' (claims.DELTA_RULE_SHARED_PROJECTION)
+        # values' (claims.DELTA_RULE_SHARED_PROJECTION); a self-query's scores are its keys' Gram
         memory = op.attrs["memory"]
         return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1)),
-                          averaged=memory, given_input=not provenance.count_grows(memory), across=((1, 2),),
-                          across_claim="claims.DELTA_RULE_SHARED_PROJECTION")
+                          averaged=memory, given_input=not provenance.count_grows(memory),
+                          across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()))
 
     # ----- structural zeros: o = sum_s beta_s (q . Phi k_s) v_s (a product in q, k, v, beta; the decay never zeroes it)
     def forward_zero(self, op, z, pz):
@@ -544,8 +562,9 @@ class DeltaRule(Primitive):
         lower rho). E[S_t S_t^T] = sigma_t I, sigma_t = g sigma_(t-1) + E[beta^2] k^2 v^2, g = E[alpha^2] psi;
         E[S_u | S_t] = (E[alpha] phi)^(u - t) S_t; erasure: psi = 1 - 2 E[beta] k^2 + E[beta^2] dk k^4,
         phi = 1 - E[beta] k^2 (else 1); a gate's mean is rho^1/2 rms. The sigma recursion is verified in Lean for
-        random gates and a fixed key norm (`DeltaMemory.erasure_predict_sigma`); the iterated mean and the
-        aggregation are not. g > 1 (a state growing with T) is refused."""
+        random gates and a fixed key norm (`DeltaMemory.erasure_predict_sigma`, under its hypotheses: isotropic
+        unit-key directions, inputs independent across positions, centred values, one E[A^2] per channel); the
+        iterated mean and the aggregation are not. g > 1 (a state growing with T) is refused."""
         s = dict(zip(op.attrs["slots"], xs))
         dk = ctx.numel(op.inputs[0].dims[-1:])
         (q, rho_q), (k, rho_k), (v, rho_v) = s["q"], s["k"], s["v"]

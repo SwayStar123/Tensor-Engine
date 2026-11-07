@@ -540,7 +540,9 @@ GIVEN_INPUT = Stated(
 
 GRAM_ACROSS_POSITIONS = Stated(
     "a shared input's Gram across positions",
-    "averages whose operands meet across positions through one graph input (`Dependence.across`) are read coherent, "
+    "averages whose operands meet across positions through one graph input (`Dependence.across`; for the delta "
+    "rule's keys and values the second moment is bounded below by the Gram's rank, "
+    "claims.DELTA_RULE_SHARED_PROJECTION) are read coherent, "
     "attained while that input's Gram across positions is Theta(1) in mean square: exact in rank through linear and "
     "per-position-scaled maps of a fixed-size input (one-hot ids: E[C_sr^2] = sum_v p_v^2, a constant), and through a "
     "nonlinear map (rank up to min(T, d)) an assumption on the data and the map's kernel, E[K(x_s, x_r)^2] = Theta(1); "
@@ -657,17 +659,21 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             if (i, j) in met_pairs or {a.name, b.name} & prov.deterministic or not shared:
                 continue
             # a fixed-size input's Gram across positions has a fixed rank, which bounds the sum below
-            # (`Dependence.across_claim`); inputs whose features grow leave it to the data law
-            fixed = [name for name in shared if not count_grows(graph.tensors[name].size)]
-            issue = None if fixed else (
-                f"{op.output.name}: {op.kind} reads {a.name} and {b.name} across its growing count through "
-                f"{_names(shared)} only, whose features grow: their Gram across positions, and so the sum's growth "
-                f"(the count's square for repeated positions, down to count / features for independent ones, "
-                f"{dependence.across_claim}), is a statistic of the data law; read coherent, an upper bound (the "
-                "output may fall below it)")
+            # (GRAM_ACROSS_POSITIONS); inputs whose features grow leave it to the data law
+            issue = None if any(not count_grows(graph.tensors[name].size) for name in shared) else (
+                f"{op.output.name}: {op.kind} reads {a.name if a is b else f'{a.name} and {b.name}'} across its "
+                f"growing count through {_names(shared)} only, whose features grow: their Gram across positions, and "
+                "so the sum's growth (the count's square for repeated positions; count + count^2 / features, at "
+                "least the count, for independent ones), is a statistic of the data law; read coherent, an upper "
+                "bound (the output may fall below it)")
+            if a is b:      # a tensor with itself: the op's rule reads its Gram aligned, a contraction, not an average
+                if issue:
+                    found.append(Correlated(op.output.name, op.kind, f"reads {a.name}'s Gram across positions aligned",
+                                            tuple(shared), derived=True, issue=issue))
+                continue
             record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
-                   f"{_names(shared)}: the products of their covariances across positions do not cancel "
-                   f"({dependence.across_claim})", shared, issue=issue)
+                   f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
+                   issue=issue)
             gram.append(op.output.name)
         for i, dim in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             if i in coherent:

@@ -71,15 +71,31 @@ theorem erase_step_col_sq {n m : ℕ} (r b : ℝ) (u : Fin n → ℝ) (hu : ∑ 
     ∑ i, (deltaRuleStep true (r • u) v decay b S i j) ^ 2 =
       ∑ i, (decay i * S i j) ^ 2 - r ^ 2 * (b * (2 - b * r ^ 2)) * (∑ i, u i * (decay i * S i j)) ^ 2
         + 2 * r * (b * (1 - b * r ^ 2)) * (∑ i, u i * (decay i * S i j)) * v j + r ^ 2 * b ^ 2 * v j ^ 2 := by
-  simp only [erase_step_apply]
-  set w := ∑ c, u c * (decay c * S c j)
-  set c := -(b * r ^ 2) * w + b * r * v j
-  have h : ∑ i, (decay i * S i j + u i * c) ^ 2
-      = ∑ i, (decay i * S i j) ^ 2 + 2 * c * w + c ^ 2 * ∑ i, u i ^ 2 := by
-    simp only [w, Finset.mul_sum, ← Finset.sum_add_distrib]
-    exact Finset.sum_congr rfl fun i _ => by ring
-  rw [h, hu]
-  simp only [c]
+  set w := ∑ i, u i * (decay i * S i j)
+  -- the erased part's energy is `delta_rule_contraction`'s identity at e = 1 with the key r u
+  have hk : ∑ i, (r • u) i ^ 2 = r ^ 2 := by
+    simp only [Pi.smul_apply, smul_eq_mul, mul_pow, ← Finset.mul_sum, hu, mul_one]
+  have hw : ∑ l, (r • u) l * (decay l * S l j) = r * w := by
+    simp only [w, Pi.smul_apply, smul_eq_mul, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun l _ => by ring
+  have hc := (delta_rule_contraction_identity_holds n 1 b 0 decay (r • u) (fun i => S i j)).1
+  simp only [hk, hw] at hc
+  set A := fun i => decay i * S i j - 1 * b * (r • u) i * (r * w)
+  have hA : ∑ i, u i * A i = w * (1 - b * r ^ 2) := by
+    have h : ∀ i, u i * A i = u i * (decay i * S i j) - b * r ^ 2 * w * u i ^ 2 := fun i => by
+      simp only [A, Pi.smul_apply, smul_eq_mul]
+      ring
+    simp only [h, Finset.sum_sub_distrib, ← Finset.mul_sum, hu]
+    ring
+  -- the write adds b r v_j u_i to the erased column
+  have hsplit : ∑ i, (deltaRuleStep true (r • u) v decay b S i j) ^ 2
+      = ∑ i, A i ^ 2 + 2 * (b * r * v j) * ∑ i, u i * A i + (b * r * v j) ^ 2 * ∑ i, u i ^ 2 := by
+    simp only [Finset.mul_sum, ← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun i _ => by
+      rw [erase_step_apply]
+      simp only [A, w, Pi.smul_apply, smul_eq_mul]
+      ring
+  rw [hsplit, hc, hA, hu]
   ring
 
 /-- Current-key read (p26 Thm 7), the claim `delta_rule_self_read` on the executed step: reading it with its own key gives

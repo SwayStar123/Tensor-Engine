@@ -27,10 +27,13 @@ factorisation is cited, not proved).
   The triage's "erasing key path n^-½ lower" is that value gradient: the key gradient's exponent is the
   independent-query one (measured).
 - θ ≡ 1 (erasure, no β, a gainless L2 key, q is k) gives o_t = v_t and a zero key gradient: stated in
-  WRITE_ERASURE_NONCANCELLATION (no structural hook detects a unit-norm key).
+  WRITE_ERASURE_NONCANCELLATION and reported as an issue (`Primitive.unit_l2_over` certifies the unit key).
 - Attention has the analogue: o/v along T at n = 64, keys and values of a 4-feature input, μP scores. Slopes over
   T = 1024..4096 were −0.04/−0.12/−0.10, against −0.48/−0.48/−0.23 with own values (engine −½). Score fluctuations
   correlated through C give o ~ max(T^-½, n^-½). This is not changed here (todo).
+- `contract` sums over a feature suffix, not positions, so Kᵀ V over seq is not buildable with it. A position mean of
+  per-position k vᵀ products (`position_reduce`) would meet the same way; it reads positions as orthogonal under the
+  stated INDEPENDENT_POSITIONS (buildability not checked; open).
 
 ## 2026-11-06 — The gain-1 cycle's mixture bounds a feedback expansion's RMS
 
