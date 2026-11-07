@@ -19,8 +19,8 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
-                   Primitive, Sums, bounded, derived_factor, gradient_formed, passes, rescaled, sequence_uses,
-                   stored_std, weight_gradient, weight_std)
+                   Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, independent_along, passes, rescaled,
+                   sequence_uses, stored_std, weight_gradient, weight_std)
 from .route import support_stated
 
 
@@ -254,15 +254,19 @@ class Linear(Primitive):
         return laws[0]  # W x carries its input's frame or mean (iid W at init)
 
     def entry_tail(self, op, tails):
-        # given x, (W x)_i is sub-Gaussian of variance proxy ~ |x|^2 / fan_in (independent zero-mean init entries):
-        # uniformly for a bounded x; for a sub-Gaussian x over a growing fan-in only for each fixed lambda, eventually
-        # (E exp(lambda^2 |x|^2 / fan_in) is bounded only for |lambda| below ~ sqrt(fan_in); by induction over the
-        # producers: `assumptions.subgaussian_input`); over a fixed one a sum of products of two sub-Gaussians
-        # (sub-exponential). A pretrained, constant or kept W is not that law
+        # given x, (W x)_i is sub-Gaussian of variance proxy ~ |x|^2 / fan_in (independent zero-mean init entries),
+        # independent along the output dims indexing W (its output and group dims; shared over the rest, e.g. a
+        # prefix): uniformly for a bounded x; for a sub-Gaussian x over a growing fan-in only for each fixed lambda,
+        # eventually, and only where |x|^2 / fan_in concentrates, the summed entries independent (E exp(lambda^2 |x|^2
+        # / fan_in) is bounded only for |lambda| below ~ sqrt(fan_in); by induction over the producers:
+        # `assumptions.subgaussian_input`); over a fixed one, or of dependent entries (w_a z, w_a shared), a sum of
+        # products of two sub-Gaussians (sub-exponential). A pretrained, constant or kept W is not that law
         if op.param.pretrained is not None or op.param.init_law not in (None, "normal") and not op.param.zero_init:
             return None
-        if bounded(tails[0]) or tails[0] == SUBGAUSSIAN and provenance.count_grows(total_size(summed_side(op))):
-            return SUBGAUSSIAN
+        p, summed = op.param, summed_side(op)
+        indexing = p.group_dims + (p.in_dims if self.param_transposed(op) else p.out_dims)
+        if bounded(tails[0]) or provenance.count_grows(total_size(summed)) and independent_along(tails[0], summed):
+            return Tail(SUBGAUSSIAN, frozenset(indexing) & frozenset(op.output.dims))
         return None
 
     # ----- structure -----------------------------------------------------------------------------------------------

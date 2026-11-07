@@ -13,7 +13,7 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums,
+from .base import (KEPT, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, Tail,
                    UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
@@ -156,10 +156,19 @@ class Reshape(Gather, Primitive):
         return not op.attrs.get("slice")
 
     def entry_tail(self, op, tails):
-        # a position selection (a gather of rows, no feature selected): each output row is an input row, its tails kept
-        if "position_index" in op.attrs and "select" not in op.attrs and op.output.dims == op.inputs[0].dims:
-            return tails[0]
-        return super().entry_tail(op, tails)
+        # a position selection (a gather of rows, no feature selected): each output row is an input row, its tails
+        # kept. A regroup keeps the entries, independent along a dim whose coordinate it keeps (`local_along`: the
+        # same slices), and along every output dim if they were along every input dim at one position each
+        x, tail = op.inputs[0], tails[0]
+        if "position_index" in op.attrs and "select" not in op.attrs and op.output.dims == x.dims:
+            return tail
+        kept = super().entry_tail(op, tails)
+        if kept is None:
+            return None
+        if frozenset(x.dims) <= kept.along and _keeps_positions(op):
+            return Tail(kept.law, frozenset(op.output.dims))
+        return Tail(kept.law, frozenset(d for d in kept.along
+                                        if d in op.output.dims and self.local_along(op, d, 0) is True))
 
     def exact_quantities(self, op):
         return ("forward", "grad", "delta") if self.keeps_entries(op) else ()

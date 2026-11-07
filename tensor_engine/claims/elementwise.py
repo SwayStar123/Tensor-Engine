@@ -328,16 +328,18 @@ ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
     name="act_exp_subgaussian_backward",
     used_by="rules.backward (act, exp on a sub-Gaussian input: the input's gradient has the output gradient's scale)",
     statement=("exp's executed backward `Ops.expVjp` (dy exp x) on an output gradient g independent of the input x, "
-               "with E e^(2x) <= e^(2v) (the MGF bound at lambda = 2) and E|x| finite: E[expVjp(g, x)^2] = E g^2 "
-               "E[exp(x)^2] exactly, so e^(2 E x) E g^2 <= E[expVjp(g, x)^2] <= e^(2v) E g^2 (Jensen and the MGF "
-               "bound, as act_exp_subgaussian_forward): the gradient's exponent, attained for an O(1) mean (E x >= -v "
-               "under the MGF bound at -2, act_exp_subgaussian_forward). The independence is the premise "
-               "act_backward_lower also reads. In expectation per entry."),
+               "with E e^(2x) <= e^(2v) and E e^(-2x) <= e^(2v) (the MGF bound at lambda = 2 and -2) and E|x| "
+               "finite: E[expVjp(g, x)^2] = E g^2 E[exp(x)^2] exactly, so e^(2 E x) E g^2 <= E[expVjp(g, x)^2] <= "
+               "e^(2v) E g^2 (Jensen and the MGF bound, as act_exp_subgaussian_forward), with -v <= E x (Jensen at "
+               "-2): the gradient's exponent, attained (at least e^(-2v) E g^2) for v = O(1), centred or not. The "
+               "independence is the premise act_backward_lower also reads. In expectation per entry."),
     terms=((("g", F(1)),),),
     lean_identity=_SUBGAUSSIAN_LAW + """ (g x : Ω → ℝ) (v : ℝ),
   IndepFun g x P → AEMeasurable g P → AEMeasurable x P → Integrable x P →
-  Integrable (fun ω => Real.exp (2 * x ω)) P → mgf x P 2 ≤ Real.exp (2 * v) →
+  Integrable (fun ω => Real.exp (2 * x ω)) P → Integrable (fun ω => Real.exp (-2 * x ω)) P →
+  mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
     ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
+    -v ≤ ∫ ω, x ω ∂P ∧
     Real.exp (2 * ∫ ω, x ω ∂P) * ∫ ω, g ω ^ 2 ∂P ≤ ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ∧
     ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ≤ Real.exp (2 * v) * ∫ ω, g ω ^ 2 ∂P
 """,

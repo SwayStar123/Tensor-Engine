@@ -15,9 +15,8 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
 from ..rulelang import Case, Input, Str, Var, claim, present
-from .base import (ALL, BOUNDED, INDEPENDENT_BOUNDED, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, ZERO,
-                   Dependence, Primitive, Sums, bounded, data_premises, entry_floor, entry_tail, independent, own_first,
-                   passes, rescaled)
+from .base import (ALL, BOUNDED, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive, Sums, Tail,
+                   bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian)
 from .dependence import pointwise
 
 FN = Str("fn")
@@ -55,7 +54,7 @@ def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
     if ACTIVATIONS[fn].floored:
         return (positive_input_floor(name, fn, range_claims(fn)),) if entry_floor(x) == POSITIVE else None
     tail = entry_tail(x)
-    if tail is None or tail == SUBGAUSSIAN and ACTIVATIONS[fn].subgaussian_claims is None:
+    if tail is None or subgaussian(tail) and ACTIVATIONS[fn].subgaussian_claims is None:
         return None
     premise = (bounded_input_range if bounded(tail) else subgaussian_input)(name, fn, range_claims(fn))
     return (premise, *map(bounded_data, data_premises(x)))
@@ -64,7 +63,7 @@ def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
 def subgaussian_read(op) -> bool:
     """Whether an act op reads its input under `assumptions.subgaussian_input` (`_range_premises`): its rules then cite
     its sub-Gaussian claims in place of its range claims, whose statements hypothesise a bounded range (`_by_fn`)."""
-    return ACTIVATIONS[op.attrs["fn"]].on_range is not None and entry_tail(op.inputs[0]) == SUBGAUSSIAN
+    return ACTIVATIONS[op.attrs["fn"]].on_range is not None and subgaussian(entry_tail(op.inputs[0]))
 
 
 def _capped(x: Tensor) -> bool:
@@ -88,9 +87,9 @@ def _unranged(name: str, fn: str, x: Tensor) -> str:
     return (f"{name}: {fn} is Lipschitz and bounded only on a bounded input range, and the graph derives neither a "
             f"bounded range nor a sub-Gaussian law at init for its input {x.name} (e.g. exp of an exp, of a linear map "
             "of a sub-Gaussian input over a fixed fan-in, of a product of two unbounded factors, of a loaded buffer or "
-            "a fixed projection by one, of a bounded entry times a derived multiplier, or of a growing sum of bounded "
-            "data, whose entries need not be independent), so no rule reads it; bound the input first (e.g. through a "
-            "tanh or a sigmoid)")
+            "a fixed projection by one, or of a growing sum of entries not independent along it: bounded data, or a "
+            "random parameter broadcast over the summed dims), so no rule reads it; bound the input first (e.g. "
+            "through a tanh or a sigmoid)")
 
 
 def _ranged(fn: str) -> bool:
@@ -245,7 +244,7 @@ class Act(Primitive):
         # lognormal-like)
         a = ACTIVATIONS[op.attrs["fn"]]
         if _cap(op.attrs["fn"]) is not None:
-            return INDEPENDENT_BOUNDED if independent(tails[0]) else BOUNDED
+            return Tail(BOUNDED, frozenset() if tails[0] is None else tails[0].along)
         if a.on_range is not None:
             return tails[0] if bounded(tails[0]) else None
         return tails[0]

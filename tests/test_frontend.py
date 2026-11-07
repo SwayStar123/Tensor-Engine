@@ -34,7 +34,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.primitives.act import range_claims
 from tensor_engine.graph import Count, Graph, total_size
-from tensor_engine.primitives.base import (BOUNDED, INDEPENDENT_BOUNDED, NONNEGATIVE, POSITIVE, SUBGAUSSIAN,
+from tensor_engine.primitives.base import (BOUNDED, NONNEGATIVE, POSITIVE, SUBGAUSSIAN, Tail,
                                           data_premises, entry_floor, entry_tail)
 from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -4913,14 +4913,17 @@ class Reduced(nn.Module):
 
 
 def test_reduction_gain_and_gather_entry_tails():
-    """A position selection keeps every entry's tail and a gain at its constant init a sub-Gaussian one. A sum over a
-    growing feature count of sub-Gaussian entries (independent given their producer's inputs) is sub-Gaussian, so exp
-    of it states that law, as is one of their tanh (independent as they are); over a fixed count their tail is kept."""
+    """A position selection keeps every entry's tail and a gain at its constant init a sub-Gaussian one, independent
+    along the map's output dim. A sum over a growing feature count of sub-Gaussian entries (independent along it given
+    their producer's inputs) is sub-Gaussian, so exp of it states that law, as is one of their tanh (independent as
+    they are); over a fixed count their tail is kept."""
     traced = trace(Reduced, lambda m: (torch.randn(4, 4),), (32, 64), {"x": "TF"})
     kinds = {kind: [op for op in traced.graph.ops if op.kind == kind] for kind in ("reshape", "gain", "feature_reduce")}
     (selection,) = [op for op in kinds["reshape"] if "position_index" in op.attrs]
-    assert (entry_tail(selection.output), entry_tail(kinds["gain"][0].output)) == (SUBGAUSSIAN, SUBGAUSSIAN)
-    assert [entry_tail(op.output) for op in kinds["feature_reduce"]] == [SUBGAUSSIAN, SUBGAUSSIAN, INDEPENDENT_BOUNDED]
+    hidden = Tail(SUBGAUSSIAN, frozenset(traced.graph.params["lin.weight"].out_dims))
+    assert (entry_tail(selection.output), entry_tail(kinds["gain"][0].output)) == (hidden, hidden)
+    assert [entry_tail(op.output) for op in kinds["feature_reduce"]] == [Tail(SUBGAUSSIAN), Tail(SUBGAUSSIAN),
+                                                                         Tail(BOUNDED)]
     (name,) = [op.output.name for op in traced.graph.ops if op.attrs.get("fn") == "exp"]
     assert _ranges(derive(traced.graph)) == {subgaussian_input(name, "exp", EXP_CLAIMS), bounded_data("x")}
 
@@ -4945,7 +4948,7 @@ def test_a_gain_keeps_a_sub_gaussian_tail_only_under_its_init_law(init, bounded,
     """x * w at init: a sub-Gaussian x times a constant w, or a bounded x times Gaussian entries, is sub-Gaussian; a
     sub-Gaussian x times a Gaussian draw is sub-exponential only, so exp of it is refused at trace (the gain's init law
     is known when the exp is built); a bounded x times a constant of derived (possibly growing) scale keeps no bounded
-    range but is sub-Gaussian at its scale (`derived_scale_tail`)."""
+    range but is sub-Gaussian at its scale (`derived_scale_tail`); a gain on every dim keeps their independence."""
     def traced():
         return trace(lambda w: Scaled(w, init, bounded), lambda m: (torch.randn(4, 6, 16),), (32, 64), {"x": "BTF"})
     if tail is None:
@@ -4955,7 +4958,7 @@ def test_a_gain_keeps_a_sub_gaussian_tail_only_under_its_init_law(init, bounded,
     graph = traced().graph
     (gain,) = [op for op in graph.ops if op.kind == "gain"]
     assert gain.param.init_law == ("const" if init is torch.ones else "normal")
-    assert entry_tail(gain.output) == tail
+    assert entry_tail(gain.output) == Tail(tail, frozenset(gain.output.dims))
     (name,) = [op.output.name for op in graph.ops if op.attrs.get("fn") == "exp"]
     assert subgaussian_input(name, "exp", EXP_CLAIMS) in derive(graph).stated
 
@@ -4995,19 +4998,21 @@ def test_a_size_one_feature_axis_broadcasts_as_copies(spelling):
 
 
 def test_linear_entry_tails():
-    """A linear map's output is sub-Gaussian at init given a bounded input over any fan-in, or a sub-Gaussian one over
-    a growing fan-in; over a fixed fan-in of a sub-Gaussian input, or of an input of heavier tail, none is derived. A
-    dense input's assumed bounded entries are a data premise exactly where the result rests on it (`data_premises`)."""
+    """A linear map's output is sub-Gaussian at init, independent along its output dim, given a bounded input over
+    any fan-in, or a sub-Gaussian one over a growing fan-in; over a fixed fan-in of a sub-Gaussian input, or of an input
+    of heavier tail, none is derived. A dense input's assumed bounded entries are a data premise exactly where the
+    result rests on it (`data_premises`)."""
     g = Graph()
     d_in, n, one = g.dim("in"), g.dim("hidden", width=1), g.dim("one")
     x, u, v = g.input("x", d_in), g.input("u", d_in, encoding="dense"), g.input("v", n, encoding="dense")
     h = g.linear(x, n, "W1")
-    assert (entry_tail(x), entry_tail(h), entry_tail(g.linear(h, n, "W2"))) == (BOUNDED, SUBGAUSSIAN, SUBGAUSSIAN)
+    hidden = Tail(SUBGAUSSIAN, frozenset({n}))
+    assert (entry_tail(x), entry_tail(h), entry_tail(g.linear(h, n, "W2"))) == (Tail(BOUNDED), hidden, hidden)
     assert entry_tail(g.linear(g.linear(x, one, "Wa"), n, "Wb")) is None
     assert entry_tail(g.linear(g.act(h, "exp", name="e1"), n, "W3")) is None
-    assert entry_tail(g.linear(u, n, "Wu")) == SUBGAUSSIAN
+    assert entry_tail(g.linear(u, n, "Wu")) == hidden
     wide = g.add(g.linear(v, n, "Wv"), g.linear(g.act(u, "tanh", name="tu"), n, "Wt"), "sum")
-    assert (entry_tail(wide), entry_tail(wide, unassumed=v)) == (SUBGAUSSIAN, None)
+    assert (entry_tail(wide), entry_tail(wide, unassumed=v)) == (hidden, None)
     assert (data_premises(wide), data_premises(h), data_premises(u)) == (("v",), (), ("u",))
     g.loss(g.linear(g.act(wide, "exp", name="e2"), d_in, "W_out"))
     assert {subgaussian_input("e2", "exp", EXP_CLAIMS), bounded_data("v")} <= set(derive(g).stated)
@@ -5016,8 +5021,8 @@ def test_linear_entry_tails():
 
 def test_a_mean_of_bounded_entries_over_a_growing_count_is_bounded_but_not_a_sum():
     """A mean (multiplier <= 1/count) of bounded entries is bounded, so exp of it states the bounded range; their sum
-    over the growing count is not: sub-Gaussian for tanh of sub-Gaussian entries (independent given the map's input,
-    as those are), none for bounded data (its entries need not be independent)."""
+    over the growing count is not: sub-Gaussian for tanh of sub-Gaussian entries (independent along it given the
+    map's input, as those are), none for bounded data (its entries need not be independent)."""
     g = Graph()
     n, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
     h = g.act(g.linear(g.input("x", g.dim("in")), n, "W"), "tanh", name="t")
@@ -5027,17 +5032,18 @@ def test_a_mean_of_bounded_entries_over_a_growing_count_is_bounded_but_not_a_sum
     m = other.dim("hidden", width=1)
     data = other.feature_reduce(other.input("u", m, encoding="dense"), m, other.dim("one", base_size=1), "sum_u", "sum",
                                 (-1,), True)
-    assert (entry_tail(mean), entry_tail(total), entry_tail(data)) == (INDEPENDENT_BOUNDED, SUBGAUSSIAN, None)
+    assert (entry_tail(mean), entry_tail(total), entry_tail(data)) == (Tail(BOUNDED), Tail(SUBGAUSSIAN), None)
     g.loss(g.linear(g.act(mean, "exp", name="e"), g.dim("out"), "W_out"))
     assert bounded_input_range("e", "exp", EXP_CLAIMS) in derive(g).stated
     lint(g, ADAM, sizes={"one": 1})     # a freed mean multiplier (a rescaling site) leaves exp no tail: no crash
 
 
 def test_bounded_data_gives_no_independence_a_scale_or_a_bounded_map_could_restore():
-    """Bounded data need not have independent entries: a derived scale of it keeps no tail (`derived_scale_tail`), so
-    its sum over a growing count, or that of a tanh of it, derives none, as the data's own sum does, and exp of such a
-    sum is refused; nor does data times or plus a sub-Gaussian map. A tanh of a linear map is bounded
-    and independent given the map's input: scaled and summed, it is sub-Gaussian."""
+    """Bounded data need not have independent entries: a derived scale of it is sub-Gaussian at its scale but
+    independent along no dim (`derived_scale_tail`), so its sum over a growing count, or that of a tanh of it, derives
+    none, as the data's own sum does, and exp of such a sum is refused; so is data times or plus a sub-Gaussian map. A
+    tanh of a linear map is bounded and independent along its output dim given the map's input: scaled and summed, it
+    is sub-Gaussian."""
     g = Graph()
     n, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
     u = g.input("u", n, encoding="dense")
@@ -5049,24 +5055,59 @@ def test_bounded_data_gives_no_independence_a_scale_or_a_bounded_map_could_resto
 
     scaled = g.scale(u, n.size, name="su")
     sums = [total(u, "s0"), total(scaled, "s1"), total(g.act(scaled, "tanh", name="ts"), "s2")]
-    assert (entry_tail(u), entry_tail(scaled), [entry_tail(x) for x in sums]) == (BOUNDED, None, [None] * 3)
+    assert (entry_tail(u), entry_tail(scaled), [entry_tail(x) for x in sums]) == \
+        (Tail(BOUNDED), Tail(SUBGAUSSIAN), [None] * 3)
     with pytest.raises(ValueError, match="derives neither a bounded range nor a sub-Gaussian law at init for its "
                                          "input s1"):
         g.act(sums[1], "exp", name="e")
-    assert (entry_tail(g.mul(u, h, "uh")), entry_tail(g.add(u, h, "u+h"))) == (None, None)
+    mixed = [g.mul(u, h, "uh"), g.add(u, h, "u+h")]
+    assert ([entry_tail(x) for x in mixed], [entry_tail(total(x, f"s_{x.name}")) for x in mixed]) == \
+        ([Tail(SUBGAUSSIAN)] * 2, [None] * 2)
     independent = g.scale(t, n.size, name="st")
+    along = frozenset({n})
     assert (entry_tail(t), entry_tail(independent), entry_tail(total(independent, "s3"))) == \
-        (INDEPENDENT_BOUNDED, SUBGAUSSIAN, SUBGAUSSIAN)
-    assert (entry_tail(g.mul(t, h, "th")), entry_tail(g.add(t, h, "t+h"))) == (SUBGAUSSIAN, SUBGAUSSIAN)
+        (Tail(BOUNDED, along), Tail(SUBGAUSSIAN, along), Tail(SUBGAUSSIAN))
+    assert (entry_tail(g.mul(t, h, "th")), entry_tail(g.add(t, h, "t+h"))) == (Tail(SUBGAUSSIAN, along),) * 2
+
+
+@pytest.mark.parametrize("data", (True, False))
+def test_a_random_parameter_broadcast_over_a_dim_leaves_its_entries_dependent_along_it(data):
+    """A Gaussian gain over heads (bounded data, or tanh of a map), or a weight shared over heads (a linear over the
+    trailing dim only), multiplies all of a head's entries by one draw: w_a sum_b x_ab is Gaussian times sub-Gaussian,
+    sub-exponential. So a growing sum over a dim the parameter is shared across derives no tail and exp of it is
+    refused, as is a linear map summing over such a dim; over the dims it varies along, the sum is sub-Gaussian."""
+    g = Graph()
+    heads, hidden, k = g.dim("heads", width=1), g.dim("hidden", width=1), g.dim("k", base_size=1)
+    one, c = g.dim("one", base_size=1), g.dim("c", base_size=1)
+    g.init_laws["w"] = "normal"
+    x = (g.input("u", (heads, hidden), encoding="dense") if data
+         else g.act(g.linear(g.input("x", g.dim("in")), (heads, hidden), "W"), "tanh", name="t"))
+    gained = g.gain(x, "gained", (heads,), "w")
+    shared = g.linear(g.act(g.linear(g.input("y", g.dim("in2")), (heads, k), "V"), "tanh", name="tv"), c, "S",
+                      over=(k,))
+    assert (entry_tail(gained), entry_tail(shared)) == (Tail(SUBGAUSSIAN, frozenset({heads})),
+                                                        Tail(SUBGAUSSIAN, frozenset({c})))
+    assert entry_tail(g.linear(gained, g.dim("out"), "R")) is None
+    over_shared = [g.feature_reduce(gained, hidden, (heads, one), "s_hidden", "sum", (-1,), True),
+                   g.feature_reduce(shared, heads, (one, c), "s_shared", "sum", (-2,), True)]
+    assert [entry_tail(s) for s in over_shared] == [None, None]
+    for s in over_shared:
+        with pytest.raises(ValueError, match=f"nor a sub-Gaussian law at init for its input {s.name}"):
+            g.act(s, "exp", name=f"e_{s.name}")
+    over_heads = g.feature_reduce(gained, heads, (one, hidden), "s_heads", "sum", (-2,), True)
+    assert entry_tail(over_heads) == Tail(SUBGAUSSIAN)
+    g.loss(g.linear(g.act(over_heads, "exp", name="e"), g.dim("o"), "W_out"))
+    assert subgaussian_input("e", "exp", EXP_CLAIMS) in derive(g).stated
 
 
 def test_memoised_entry_tails_keep_their_ops_alive():
     """Inside a derivation scope the entry tails and floors are memoised per op, holding the op: a graph freed inside
-    the scope (`solve._pretraining`'s copies) never lends a later one its ids, and with them a stale label."""
+    the scope (`solve._pretraining`'s copies) never lends a later one its ids, and with them a stale label. Proxy
+    checked: the op stays alive after its graph is freed, so no later op can take its id."""
     with rule_memo.scope():
         g = Graph()
         t = g.act(g.input("u", g.dim("hidden", width=1), encoding="dense"), "tanh", name="t")
-        assert (entry_tail(t), entry_floor(t)) == (BOUNDED, None)
+        assert (entry_tail(t), entry_floor(t)) == (Tail(BOUNDED), None)
         op = weakref.ref(t.producer)
         del g, t
         gc.collect()
@@ -5083,7 +5124,8 @@ def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_ini
     n = g.dim("hidden", width=1)
     if law is not None:
         g.init_laws["W"] = law
-    assert entry_tail(g.linear(g.input("x", g.dim("in")), n, "W", zero_init=zero_init)) == tail
+    expected = None if tail is None else Tail(tail, frozenset({n}))
+    assert entry_tail(g.linear(g.input("x", g.dim("in")), n, "W", zero_init=zero_init)) == expected
 
 
 @pytest.mark.parametrize(("fn", "reason"), (

@@ -9,7 +9,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Sums, equal, heavier, mix, own_first, passes, released_zeros_stated, rescaled,
+                   Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, released_zeros_stated, rescaled,
                    scaled_tail, stored_std, weight_gradient, weight_std)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
@@ -76,11 +76,12 @@ class Bias(Primitive):
         return shifted(laws[0])
 
     def entry_tail(self, op, tails):
-        # x + b: b zero, or independent init entries (sub-Gaussian of O(1) variance; with a bounded x not derived
-        # independent, none: `heavier`); a pretrained b has no init law
+        # x + b: b zero, or independent init entries (sub-Gaussian of O(1) variance) along the dims b varies along,
+        # shared over the rest (`heavier`); a pretrained b has no init law
         if op.param.pretrained is not None:
             return None
-        return scaled_tail(op, tails[0] if op.param.zero_init else heavier(tails[0], SUBGAUSSIAN))
+        b = Tail(SUBGAUSSIAN, frozenset(op.attrs.get("bias_dims", op.param.shape)) & frozenset(op.output.dims))
+        return scaled_tail(op, tails[0] if op.param.zero_init else heavier(tails[0], b))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     # x + b: zero init, downstream sees its grown size (claims.ADD_FORWARD); its gradient sums over its copies

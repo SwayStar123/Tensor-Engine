@@ -711,6 +711,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: sin' = cos vanishes on a set; act_backward_lower does not cover sin (no input-law statement)",
     ('act', 'backward', 'act_backward', 0, 'tanh: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_exp_backward', 0, 'exp: in0: g'): 'lower: act_exp_backward',  # read on a bounded input
+    # e^(2 E x) E g^2 <= E expVjp(g, x)^2 with E x >= -v (the MGF bound at -2)
     ('act', 'backward', 'act_exp_subgaussian_backward', 0, 'exp (subgaussian): in0: g'):
         'lower: act_exp_subgaussian_backward',
     ('act', 'backward', 'act_sqrt_backward', 0, 'sqrt: in0: g'):

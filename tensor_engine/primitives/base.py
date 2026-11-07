@@ -60,7 +60,7 @@ from enum import Enum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
-from .. import lineage, rules
+from .. import lineage, provenance, rules
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
                            Coherence, GradientScale, Stated)
@@ -81,9 +81,18 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys: masked logits, zero weights
 HELD = {MASKED: "masked logits at -inf", ZERO: "zero weights at 0"}
 KEPT, RELEASED = "kept", "released"     # what an op does to a key restriction (`Primitive.hidden_after`)
-# entry tails at init (`entry_tail`), scale-free: INDEPENDENT_BOUNDED is lighter than the others, which are incomparable
-INDEPENDENT_BOUNDED, BOUNDED, SUBGAUSSIAN = "independent bounded", "bounded", "subgaussian"
+BOUNDED, SUBGAUSSIAN = "bounded", "subgaussian"     # entry laws at init (`Tail`), lighter first
 POSITIVE, NONNEGATIVE = "positive", "nonnegative"    # entry floors, stronger first (`entry_floor`)
+
+
+class Tail(NamedTuple):
+    """An entry tail at init (`Primitive.entry_tail`), scale-free. ``law``: BOUNDED (within a fixed multiple of the
+    entries' scale almost surely) or SUBGAUSSIAN (for each fixed lambda, eventually in width, E e^(lambda x / s) <=
+    e^(lambda^2 v / 2), s the entries' scale). ``along``: feature dims whose coordinates index slices of the tensor
+    (over every position) independent given the inputs of the ops producing them; a parameter shared across a dim's
+    coordinates (broadcast over it) leaves that dim out. Lighter: a lighter law and a superset ``along``."""
+    law: str
+    along: frozenset = frozenset()
 
 
 class PairCounts(NamedTuple):
@@ -613,16 +622,12 @@ class Primitive:
         a fixed table added upstream)."""
         return False
 
-    def entry_tail(self, op: Op, tails: list[str | None]) -> str | None:
-        """The tail of every output entry at init at every size given its inputs' (`entry_tail`): BOUNDED (within a
-        fixed multiple of the entries' scale almost surely), INDEPENDENT_BOUNDED (bounded, and the entries independent
-        given the inputs of the ops producing them, as SUBGAUSSIAN ones), SUBGAUSSIAN (independent so, and for each
-        fixed lambda, eventually in width, E e^(lambda x / s) <= e^(lambda^2 v / 2), s the entries' scale) or None (none
-        derived). The labels classify the entry law, not its scale; independence is what a sum over a growing count
-        reads (`assumptions.subgaussian_input`'s induction), and bounded data need not have it. Default: an op keeping
-        its inputs' entries up to fixed O(1) offsets and a multiplier (`keeps_entries`) keeps their join as the
-        multiplier allows (`scaled_tail`); any other derives none."""
-        # a copy or broadcast of entries breaks the independence
+    def entry_tail(self, op: Op, tails: list[Tail | None]) -> Tail | None:
+        """The tail of every output entry at init at every size given its inputs' (`Tail`; None: none derived). Its
+        ``along`` is what a sum over a growing count reads (`assumptions.subgaussian_input`'s induction); bounded data
+        has none. Default: an op keeping its inputs' entries in place (same dims) up to fixed O(1) offsets and a
+        multiplier (`keeps_entries`) keeps their join as the multiplier allows (`scaled_tail`); any other derives
+        none."""
         return scaled_tail(op, heavier(*tails)) if self.keeps_entries(op) else None
 
     def entry_floor(self, op: Op, floors: list[str | None]) -> str | None:
@@ -1192,26 +1197,38 @@ def visible_keys(t) -> KeyRestriction | None:
     return memo[id(t.producer)]
 
 
-def heavier(*tails: str | None) -> str | None:
-    """The join of entry tails (`entry_tail`): a bounded entry not derived independent and a sub-Gaussian one combine
-    into neither (their sum's conditional means carry the dependence); None, no tail derived, is the heaviest."""
-    kinds = set(tails) - {INDEPENDENT_BOUNDED}
-    if not kinds:
-        return INDEPENDENT_BOUNDED
-    return kinds.pop() if len(kinds) == 1 else None
+def heavier(*tails: Tail | None) -> Tail | None:
+    """The join of entry tails (`Tail`): the heavier law, independent along the dims all are; None (no tail derived)
+    is the heaviest. Per entry, a sum of bounded or sub-Gaussian terms (Hoelder) and a product with a bounded factor
+    (|a b| <= M |b|) stay sub-Gaussian at each fixed lambda."""
+    if None in tails:
+        return None
+    law = SUBGAUSSIAN if any(t.law == SUBGAUSSIAN for t in tails) else BOUNDED
+    return Tail(law, frozenset.intersection(*(t.along for t in tails)))
 
 
-def bounded(tail: str | None) -> bool:
-    """Whether entries of tail ``tail`` are bounded (`entry_tail`), independent or not."""
-    return tail in (INDEPENDENT_BOUNDED, BOUNDED)
+def restricted(tail: Tail | None, dims) -> Tail | None:
+    """``tail`` independent only along those of its dims in ``dims``."""
+    return None if tail is None else Tail(tail.law, tail.along & frozenset(dims))
 
 
-def independent(tail: str | None) -> bool:
-    """Whether entries of tail ``tail`` are derived independent given their producers' inputs (`entry_tail`)."""
-    return tail in (INDEPENDENT_BOUNDED, SUBGAUSSIAN)
+def bounded(tail: Tail | None) -> bool:
+    """Whether entries of tail ``tail`` are bounded (`Tail`)."""
+    return tail is not None and tail.law == BOUNDED
 
 
-def scaled_tail(op: Op, tail: str | None) -> str | None:
+def subgaussian(tail: Tail | None) -> bool:
+    """Whether entries of tail ``tail`` are sub-Gaussian and not derived bounded (`Tail`)."""
+    return tail is not None and tail.law == SUBGAUSSIAN
+
+
+def independent_along(tail: Tail | None, dims) -> bool:
+    """Whether a sum over ``dims`` of entries of tail ``tail`` adds independent terms (`Tail.along`): the growing
+    ones among them are all in ``along`` (a fixed count adds O(1) blocks, each one term)."""
+    return tail is not None and {d for d in dims if provenance.count_grows(d.size)} <= tail.along
+
+
+def scaled_tail(op: Op, tail: Tail | None) -> Tail | None:
     """The tail of ``op``'s output entries of tail ``tail`` times its fused multiplier: none or a fixed one of exponent
     <= 0 (O(1) at every size) keeps it; any other is a derived or growing scale (`derived_scale_tail`)."""
     if not op.has_factor or (op.factor is not None and op.factor.le(ONE)):
@@ -1219,26 +1236,26 @@ def scaled_tail(op: Op, tail: str | None) -> str | None:
     return derived_scale_tail(tail)
 
 
-def derived_scale_tail(tail: str | None) -> str | None:
-    """The tail of entries of tail ``tail`` times a derived, possibly growing scale: no longer a bounded range;
-    sub-Gaussian (its variance proxy scales with its mean square) for independent ones, bounded or sub-Gaussian. A
-    bounded entry not derived independent (data) gives none: the label would claim the independence it lacks."""
-    return SUBGAUSSIAN if independent(tail) else None
+def derived_scale_tail(tail: Tail | None) -> Tail | None:
+    """The tail of entries of tail ``tail`` times a derived, possibly growing scale: no longer a bounded range, but
+    sub-Gaussian at its scale (a bounded entry is, relative to it), independent along the same dims."""
+    return None if tail is None else Tail(SUBGAUSSIAN, tail.along)
 
 
-def entry_tail(t, unassumed=None) -> str | None:
+def entry_tail(t, unassumed=None) -> Tail | None:
     """The tail of ``t``'s entries at init at every size, from the graph's structure (`Primitive.entry_tail`): each
     upstream producer's `Primitive.entry_tail`, evaluated once, inputs first. A one-hot or position-index graph
-    input is BOUNDED, as is a frontend feature map through a capped map; dense data too (`assumptions.bounded_data`)
-    unless it is ``unassumed``; a fixed projection or uncapped feature map derives none (`graph.INPUT_ORIGINS`)."""
+    input is bounded, as is a frontend feature map through a capped map; dense data too (`assumptions.bounded_data`)
+    unless it is ``unassumed``; none of them independent along any dim. A fixed projection or uncapped feature map
+    derives none (`graph.INPUT_ORIGINS`)."""
     from . import of
 
     def given(x):
         if x.producer is not None:
             return out[x.producer]
         if is_lookup_input(x) or x.origin == "capped_map":
-            return BOUNDED
-        return BOUNDED if _assumed_data(x) and x is not unassumed else None
+            return Tail(BOUNDED)
+        return Tail(BOUNDED) if _assumed_data(x) and x is not unassumed else None
 
     out = _scoped("entry tails", unassumed)
     for op in _upstream(t, out):

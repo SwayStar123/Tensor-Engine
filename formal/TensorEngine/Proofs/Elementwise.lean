@@ -659,10 +659,17 @@ theorem exp_mean_le_mgf {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsPr
             mul_le_mul_of_nonneg_left (by linarith [Real.add_one_le_exp (t * x ω - m)]) (Real.exp_pos m).le
         _ = Real.exp (t * x ω) := by rw [← Real.exp_add]; ring_nf
 
+/-- The forward upper bound from the MGF bound at λ = 2 alone: `E exp(x)² = E e^(2x) ≤ e^(2v)`. -/
+theorem act_exp_subgaussian_forward_upper {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (x : Ω → ℝ) (v : ℝ)
+    (hm : mgf x P 2 ≤ Real.exp (2 * v)) : ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ≤ Real.exp (2 * v) := by
+  simp only [Ops.exp_real, exp_sq_eq]
+  simpa [mgf] using hm
+
 theorem act_exp_subgaussian_forward_identity_holds : act_exp_subgaussian_forward_identity := by
   intro Ω _ P _ x v hx he he' hm hm'
-  simp only [Ops.exp_real, exp_sq_eq]
-  refine ⟨?_, exp_mean_le_mgf P x 2 hx he, by simpa [mgf] using hm⟩
+  have hup := act_exp_subgaussian_forward_upper P x v hm
+  simp only [Ops.exp_real, exp_sq_eq] at hup ⊢
+  refine ⟨?_, exp_mean_le_mgf P x 2 hx he, hup⟩
   have h := (exp_mean_le_mgf P x (-2) hx he').trans (by simpa [mgf] using hm')
   rw [Real.exp_le_exp] at h
   linarith
@@ -776,15 +783,19 @@ theorem sq_mul_exp_le {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProb
     have := le_of_mul_le_mul_left h3 (by positivity)
     linarith [mul_comm κ (Real.exp (4 * v)), mul_assoc κ (Real.exp (4 * v)) m, mul_assoc (Real.exp (4 * v)) κ m]
 
-theorem act_exp_subgaussian_change_identity_holds : act_exp_subgaussian_change_identity := by
-  intro Ω _ P _ x d v κ hx hd hd4 hex hexd hex' hexd' hmx hmxd hmx' hmxd' hκ hk
+/-- The change's upper bound from the MGF bound at λ = 4 alone (input and changed input) and the kurtosis:
+    `E (exp(x + d) - exp x)² ≤ 4 κ e^(4v) E d²`, the left side integrable. -/
+theorem act_exp_subgaussian_change_upper {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P]
+    (x d : Ω → ℝ) (v κ : ℝ) (hx : AEMeasurable x P) (hd : AEMeasurable d P)
+    (hd4 : Integrable (fun ω => d ω ^ 4) P) (hex : Integrable (fun ω => Real.exp (4 * x ω)) P)
+    (hexd : Integrable (fun ω => Real.exp (4 * (x ω + d ω))) P) (hmx : mgf x P 4 ≤ Real.exp (8 * v))
+    (hmxd : mgf (fun ω => x ω + d ω) P 4 ≤ Real.exp (8 * v)) (hκ : 0 ≤ κ)
+    (hk : ∫ ω, d ω ^ 4 ∂P ≤ κ ^ 2 * (∫ ω, d ω ^ 2 ∂P) ^ 2) :
+    Integrable (fun ω => (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2) P ∧
+      ∫ ω, (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2 ∂P
+        ≤ 4 * κ * Real.exp (4 * v) * ∫ ω, d ω ^ 2 ∂P := by
   have h1 := sq_mul_exp_le P x d v κ hx hd hd4 hex (by simpa [mgf] using hmx) hκ hk
   have h2 := sq_mul_exp_le P (fun ω => x ω + d ω) d v κ (hx.add hd) hd hd4 hexd (by simpa [mgf] using hmxd) hκ hk
-  have e4 : ∀ z : ℝ, Real.exp (4 * -z) = Real.exp (-4 * z) := fun z => by ring_nf
-  have h3 := sq_mul_exp_le P (fun ω => -x ω) d v κ hx.neg hd hd4 (by simpa only [e4] using hex')
-    (by simpa only [mgf, e4] using hmx') hκ hk
-  have h4 := sq_mul_exp_le P (fun ω => -(x ω + d ω)) d v κ (hx.add hd).neg hd hd4
-    (by simpa only [e4] using hexd') (by simpa only [mgf, e4] using hmxd') hκ hk
   simp only [Ops.exp_real]
   have hpt : ∀ ω, (Real.exp (x ω + d ω) - Real.exp (x ω)) ^ 2
       ≤ 2 * (d ω ^ 2 * Real.exp (2 * x ω)) + 2 * (d ω ^ 2 * Real.exp (2 * (x ω + d ω))) := fun ω => by
@@ -799,9 +810,21 @@ theorem act_exp_subgaussian_change_identity_holds : act_exp_subgaussian_change_i
         (Real.measurable_exp.comp_aemeasurable hx)).pow_const 2).aestronglyMeasurable
     · rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
       exact hpt ω
-  refine ⟨hint, (integral_mono hint hdom hpt).trans ?_, ?_⟩
-  · rw [integral_add (h1.1.const_mul 2) (h2.1.const_mul 2), integral_const_mul, integral_const_mul]
-    linarith [h1.2, h2.2]
+  refine ⟨hint, (integral_mono hint hdom hpt).trans ?_⟩
+  rw [integral_add (h1.1.const_mul 2) (h2.1.const_mul 2), integral_const_mul, integral_const_mul]
+  linarith [h1.2, h2.2]
+
+theorem act_exp_subgaussian_change_identity_holds : act_exp_subgaussian_change_identity := by
+  intro Ω _ P _ x d v κ hx hd hd4 hex hexd hex' hexd' hmx hmxd hmx' hmxd' hκ hk
+  have hup := act_exp_subgaussian_change_upper P x d v κ hx hd hd4 hex hexd hmx hmxd hκ hk
+  have e4 : ∀ z : ℝ, Real.exp (4 * -z) = Real.exp (-4 * z) := fun z => by ring_nf
+  have h3 := sq_mul_exp_le P (fun ω => -x ω) d v κ hx.neg hd hd4 (by simpa only [e4] using hex')
+    (by simpa only [mgf, e4] using hmx') hκ hk
+  have h4 := sq_mul_exp_le P (fun ω => -(x ω + d ω)) d v κ (hx.add hd).neg hd hd4
+    (by simpa only [e4] using hexd') (by simpa only [mgf, e4] using hmxd') hκ hk
+  simp only [Ops.exp_real] at hup ⊢
+  obtain ⟨hint, hle⟩ := hup
+  refine ⟨hint, hle, ?_⟩
   -- lower: 2 t d² ≤ t² D² + d² (e^(-2x) + e^(-2(x+d))) for t ≥ 0, from d² ≤ D² (e^(-2x) + e^(-2(x+d)))
   set A := ∫ ω, (Real.exp (x ω + d ω) - Real.exp (x ω)) ^ 2 ∂P
   set m := ∫ ω, d ω ^ 2 ∂P
@@ -848,14 +871,13 @@ theorem act_exp_subgaussian_change_identity_holds : act_exp_subgaussian_change_i
   · have h := hT (2 * (κ * Real.exp (4 * v))) (by positivity)
     exact le_of_mul_le_mul_left (by nlinarith) (by positivity : 0 < 2 * (κ * Real.exp (4 * v)))
 
-theorem act_exp_subgaussian_backward_identity_holds : act_exp_subgaussian_backward_identity := by
-  intro Ω _ P _ g x v hgx hg hx hxi he hm
-  have hlo : Real.exp (2 * ∫ ω, x ω ∂P) ≤ ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P := by
-    simp only [Ops.exp_real, exp_sq_eq]
-    exact exp_mean_le_mgf P x 2 hxi he
-  have hup : ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ≤ Real.exp (2 * v) := by
-    simp only [Ops.exp_real, exp_sq_eq]
-    simpa [mgf] using hm
+/-- The backward map's exact moment and upper bound from the MGF bound at λ = 2 alone:
+    `E expVjp(g, x)² = E g² E exp(x)² ≤ e^(2v) E g²` for `g` independent of `x`. -/
+theorem act_exp_subgaussian_backward_upper {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P]
+    (g x : Ω → ℝ) (v : ℝ) (hgx : IndepFun g x P) (hg : AEMeasurable g P) (hx : AEMeasurable x P)
+    (hm : mgf x P 2 ≤ Real.exp (2 * v)) :
+    ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
+      ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ≤ Real.exp (2 * v) * ∫ ω, g ω ^ 2 ∂P := by
   have hind : IndepFun (fun ω => g ω ^ 2) (fun ω => Ops.Scalar.exp (x ω) ^ 2) P :=
     hgx.comp (φ := fun y => y ^ 2) (ψ := fun y => Real.exp y ^ 2) (measurable_id.pow_const 2)
       (Real.measurable_exp.pow_const 2)
@@ -864,11 +886,18 @@ theorem act_exp_subgaussian_backward_identity_holds : act_exp_subgaussian_backwa
     exact hind.integral_fun_mul_eq_mul_integral (hg.pow_const 2).aestronglyMeasurable
       ((Real.measurable_exp.comp_aemeasurable hx).pow_const 2).aestronglyMeasurable
   have hg0 : 0 ≤ ∫ ω, g ω ^ 2 ∂P := integral_nonneg fun ω => sq_nonneg _
-  refine ⟨heq, ?_, ?_⟩ <;> rw [heq]
-  · rw [mul_comm]
-    exact mul_le_mul_of_nonneg_left hlo hg0
-  · rw [mul_comm]
-    exact mul_le_mul_of_nonneg_right hup hg0
+  refine ⟨heq, ?_⟩
+  rw [heq, mul_comm]
+  exact mul_le_mul_of_nonneg_right (act_exp_subgaussian_forward_upper P x v hm) hg0
+
+theorem act_exp_subgaussian_backward_identity_holds : act_exp_subgaussian_backward_identity := by
+  intro Ω _ P _ g x v hgx hg hx hxi he he' hm hm'
+  obtain ⟨heq, hup⟩ := act_exp_subgaussian_backward_upper P g x v hgx hg hx hm
+  obtain ⟨hmean, hlo, -⟩ := act_exp_subgaussian_forward_identity_holds P x v hxi he he' hm hm'
+  have hg0 : 0 ≤ ∫ ω, g ω ^ 2 ∂P := integral_nonneg fun ω => sq_nonneg _
+  refine ⟨heq, hmean, ?_, hup⟩
+  rw [heq, mul_comm]
+  exact mul_le_mul_of_nonneg_left hlo hg0
 
 /-! ### sqrt on an input floored at m > 0 -/
 
