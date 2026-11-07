@@ -1,10 +1,10 @@
 # Done
 - **Reach R1 (task 80, 2026-11-06).** Elementwise: `exp` (on a range; per op `bounded_input_range` or
-  `subgaussian_input` from `Primitive.entry_tail`, `bounded_data` for dense data, else refused; M from the Lipschitz
-  certificate), `abs`, `leaky_relu` (one family over its slope), `sqrt` on a derived positive floor, integer powers as
-  `mul`s; the act claims name every activation's executed op (audit L-1..L-3, L-5, L-7). `roll` is a permutation; new
-  `scan` primitive (cumsum / cumprod over a fixed extent). Non-token layouts: channel gain, stack, zero tables, size-1
-  feature broadcasts (F-8), in-batch scores (`IN_BATCH_SCORES`), Swin window partition and patch merging. Fixed-index
+  `subgaussian_input` from `Primitive.entry_tail`, `bounded_data` for dense data, else refused; M = O(1) stated, the
+  Lipschitz certificate evaluates it), `abs`, `leaky_relu` (one family over its slope), `sqrt` on a derived positive
+  floor, integer powers as `mul`s; the act claims name every activation's executed op (audit L-1..L-3, L-5, L-7).
+  `roll` is a permutation; new `scan` primitive (cumsum / cumprod over a fixed extent). Non-token layouts: channel
+  gain, stack, zero tables, size-1 feature broadcasts (F-8), in-batch scores (`IN_BATCH_SCORES`), Swin window partition and patch merging. Fixed-index
   maps (`PositionReduce` tables; nodes as positions) and GAT's edge softmax over fixed groups. einsum as one matmul;
   feature pads by a fixed fraction; runtime-extent pads and slices; `nn.Softmax`. In-place writes another node reads
   are refused; one coordinate of a width-scaling axis is refused (findings 2026-11-06).

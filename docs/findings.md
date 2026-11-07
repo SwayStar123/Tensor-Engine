@@ -494,6 +494,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Task-80 probe reruns contradict the engine on GCN's readout, CLIP's logit_scale, GAT and Swin's score path (open)](findings_log.md#2026-11-07--task-80-probe-reruns-contradict-the-engine-on-gcns-readout-clips-logit_scale-gat-and-swins-score-path-open)
 - [A readout after a prefix sum over a growing width moves n^-1/2 below the aligned reading (exact under sign updates)](findings_log.md#2026-11-06--a-readout-after-a-prefix-sum-over-a-growing-width-moves-n-12-below-the-aligned-reading-exact-under-sign-updates)
 - [exp of an unbounded input is Theta(1) in expectation, its typical value only past width ~e^(2v)](findings_log.md#2026-11-06--exp-of-an-unbounded-input-is-theta1-in-expectation-its-typical-value-only-past-width-e2v)
 - [One coordinate of a width-scaling axis is a readout, not a hidden coordinate: refused](findings_log.md#2026-11-06--one-coordinate-of-a-width-scaling-axis-is-a-readout-not-a-hidden-coordinate-refused)

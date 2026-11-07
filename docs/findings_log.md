@@ -3,6 +3,25 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-07 — Task-80 probe reruns contradict the engine on GCN's readout, CLIP's logit_scale, GAT and Swin's score path (open)
+
+Reruns at 62b6d2ca8 (`results/arch_probe_r1/summary.txt` on `cl-reach-r1-probe`; engine sources unchanged since),
+`validate.conformance` at width, exponents measured vs engine:
+- GCN (4a / 4b, nodes as positions, 54 seeds): readout `head.bias` forward −0.48 ± 0.06 vs 0; unattributed.
+- CLIP (12, 153 seeds): `logit_scale` param −0.45 ± 0.08 vs 0 (still underpowered: needs ~201 seeds); suspect S4, a
+  learned log-temperature.
+- GAT (4c, 113 seeds): 3 underpowered, no failures: `att` param −0.33 ± 0.09 vs 0, gathered gradients `getitem` −1.36 and
+  `getitem_2` −1.34 vs −1 (±0.08).
+- Swin custom without the shifted mask (6a, 79 seeds): 7 failing, all the score path (`matmul`, `add`, `softmax`
+  gradients −0.41 / −0.42 vs 0, query / key gradients −1.22 vs −0.75, `matmul` / `add` deltas −0.38 / −0.36 vs 0).
+  Token-layout controls show the same misses.
+- timm Swin (6b at 16, 65 seeds): 27 failing, score path (softmax / matmul / add gradients −0.46 to −0.48 and deltas
+  −0.50 to −0.58 vs 0), `relative_position_bias_table` −0.53 / −0.56 vs 0, `head_flatten` forward −0.44 vs 0.
+- Fuzzer seed 30 (after task 80's registry change): `W_probe_out` delta −0.33 ± 0.09 vs 0 under Adam / width (band
+  0.23); not shrunk (todo).
+
+None is attributed; the engine's rules for these paths are not yet shown wrong or right.
+
 ## 2026-11-06 — A readout after a prefix sum over a growing width moves n^-1/2 below the aligned reading (exact under sign updates)
 
 Measured (`validate.conformance`, W_in -> cumsum over the width -> W_out, widths 32-512, 24-40 seeds, init gradient

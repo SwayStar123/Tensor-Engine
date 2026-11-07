@@ -449,20 +449,25 @@ loudly at trace time. Its suspect rules went to task 68 (#110). Status per gap:
   Swin window partition and patch merging, fixed-index maps (nodes as positions; GAT's edge softmax over fixed groups),
   feature pads by a fixed fraction, einsum as one matmul, runtime-extent pads and slices. ConvNeXt (custom, timm) passes
   module conformance; CLIP's logits at a fixed temperature. Open:
-  - refused: sqrt off a derived positive floor, fractional powers; scans over a growing extent (a position-covariance
-    rule; width readout, findings 2026-11-06); fixed pads of a growing axis; one coordinate of a width-scaling axis;
-    maps over the batch axis; einsum beyond one matmul;
-  - entry tails only for linear, bias, add, mul, act, gain, feature sums and views: exp of a norm, concat or crop is
-    refused; the sub-Gaussian branch's rules are stated, not proved; exp's M = O(1) is stated (M derived per op by the
-    Lipschitz certificate, its growth not); AbsInt step obligations for exp and sqrt;
-  - a fixed additive score table before softmax (Swin's shifted mask), on any layout; Swin's window-attention and
-    timm Swin's score-path misses (also in token-layout controls) and three unattributed 6b misses;
+  - refused: sqrt off a derived positive floor, fractional powers; scans over a growing extent (findings 2026-11-06);
+    fixed pads of a growing axis; one coordinate of a width-scaling axis; maps over the batch axis; einsum beyond one
+    matmul;
+  - entry tails only for linear, bias, add, mul, act, gain, feature sums and views (exp of a norm, concat or crop is
+    refused); the sub-Gaussian branch's rules are stated, not proved;
+  - exp's M = O(1) is stated (`bounded_input_range`), including that the range persists through training (only caps
+    hold at every step; a trained producer's range is derived at init only); the Lipschitz certificate evaluates M at a
+    shape and certifies its growth only where caps bound it;
+  - AbsInt: init obligations for sqrt and leaky_relu (`Rules.actOp` has no entry), step obligations for exp and sqrt;
+    the act_range witness uses a constant input (should be a bounded random one);
+  - scan has no Lean statement (its exact rows rest on the prefix-sum map's singular values in [1/2, K], unproved);
+  - leaky_relu's closed-form second moment (ACT_LEAKY_RELU_FORWARD) is proved but its constant comes from quadrature
+    (no `second_moment_claim`);
+  - a fixed additive score table before softmax (Swin's shifted mask), on any layout;
   - F-12 (classifying unknown elementwise maps by probe: no proved claim would back them); a parameterised
     `Rules.actOp` for activation families;
-  - GAT: a hidden-parameter dot product read as a constant-init gain; the max-shifted edge softmax; `att` and the
-    gathered gradients underpowered at 113 seeds (≈ −0.35 off); GCN's biased readout forward −0.48 ± 0.06 vs 0
-    (unattributed; `cl-reach-r1-probe`);
-  - batch rules under in-batch scores; CLIP's learned `logit_scale` (−0.5 vs 0, suspect S4); a scan Lipschitz rule.
+  - GAT: a hidden-parameter dot product read as a constant-init gain; the max-shifted edge softmax; batch rules under
+    in-batch scores; a scan Lipschitz rule;
+  - measured misses (GCN readout, CLIP `logit_scale`, GAT, Swin score paths): findings 2026-11-07 (open).
   - smaller: a literal constant fused into a mean or sum fails the graph check (`x.sum(-1) * 0.5`); `pretrained` is
     known only after the build (a frozen gain's tail is refused at derive, not trace); `_capped` reads only the
     immediate producer; sqrt's `strictly_positive` holds only on its floored domain.
