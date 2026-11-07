@@ -43,7 +43,7 @@ from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .rules import reselects
 from .primitives.keymask import objective
-from .solve import Derivation, derive_for, evaluate_settled
+from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -723,8 +723,8 @@ def held_reading(d: Derivation) -> Derivation:
     if d.assumptions.held_selection or not any(map(reselects, d.graph.ops)):
         return d
     assumptions = replace(d.assumptions, held_selection=True)
-    held = evaluate_settled(d.graph, d.scales, assumptions, d.evaluated_factors)
-    dropped = set(evaluate_settled(d.graph, d.scales, d.assumptions, d.evaluated_factors).stated) - set(held.stated)
+    held = evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors)
+    dropped = set(evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors).stated) - set(held.stated)
 
     def changes(mine: dict, theirs: dict) -> dict:
         return {k: v for k, v in mine.items() if k[0] != "delta"} | {k: v for k, v in theirs.items() if k[0] == "delta"}
@@ -751,7 +751,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     grads = d
     # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
-        grads = evaluate_settled(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale(gradient_scale)),
+        grads = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale(gradient_scale)),
                                   d.evaluated_factors)
     d = held_reading(d)
     x = np.array(executed.x)

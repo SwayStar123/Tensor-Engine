@@ -1,8 +1,10 @@
 """`solve._sweep_changes`: the streams' fixed point is the one the sweeps reach. A stream approaching its fixed point
-geometrically (a route's flip term reads half its step's exponent) is unsettled, and its coefficients are refused: no
-finite check proves an extrapolated limit the least fixed point."""
+geometrically (a route's flip term reads half its step's exponent) is unsettled, and its coefficients are refused:
+extrapolating its limit is unsound (`test_sweeps_settle_at_the_least_fixed_point_and_refuse_a_geometric_approach`);
+exact least fixed points are docs/cloud_leads/98.md."""
+import re
+from dataclasses import replace
 from fractions import Fraction
-from types import SimpleNamespace
 
 import pytest
 
@@ -11,6 +13,7 @@ from tensor_engine.exponents import mono_max
 from tensor_engine.model_zoo.models import slow_stream
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rules import ParamScales
+from tests.test_stream_sweeps import _Context
 
 n = Mono.of
 
@@ -35,14 +38,18 @@ def routed_stream() -> tuple[Graph, dict]:
 
 
 def test_a_route_flip_stream_is_refused_not_read_at_an_iterate():
-    """The flip term's geometric approach never reaches its fixed point: the evaluation is unsettled and parameterize
-    renders no rule from its last iterate."""
+    """The flip term's geometric approach never reaches its fixed point: the evaluation is unsettled, a reader of its
+    rows is refused (`solve.Unsettled`, naming why), and parameterize renders no rule from its last iterate."""
     g, scales = routed_stream()
     assumptions = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
-    d = solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)})
-    assert not d.settled
-    assert any(i.startswith("residual stream changes did not reach a fixed point within") for i in d.issues)
-    with pytest.raises(ValueError, match=r"coefficients not derived: the derivation's fixed points did not settle"):
+    why = r"residual stream changes did not reach a fixed point within \d+ sweeps"
+    with pytest.raises(solve.Unsettled, match=r"^an evaluation did not settle; no reading is taken off it: " + why):
+        solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)})
+    d = solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)}, unsettled=True)
+    (reason,) = d.unsettled
+    assert re.match(why, reason) and reason in d.issues
+    with pytest.raises(ValueError, match=r"coefficients not derived: the derivation's fixed points did not settle \("
+                                         + why):
         parameterize(d, ADAM)
 
 
@@ -57,12 +64,21 @@ def test_an_unsettled_derivation_s_coefficients_are_refused():
         parameterize(d, ADAM)
 
 
+def test_the_refusal_carries_every_unsettled_reason():
+    """parameterize names `Derivation.unsettled` as recorded, a proved divergence (no "settle" in its text) too."""
+    g, scales = slow_stream(-5)
+    d = solve.evaluate(g, scales)
+    why = "residual stream changes diverge: from sweep 2 on, each sweep multiplies stream prop by n"
+    with pytest.raises(ValueError, match=re.escape(f"did not settle ({'; '.join(d.unsettled + (why,))})")):
+        parameterize(replace(d, unsettled=d.unsettled + (why,)), ADAM)
+
+
 def _swept(writes, monkeypatch) -> tuple[bool, Mono]:
     """`solve._sweep_changes` on one stream swept x -> max(x, writes(x)) from no change: (settled, its value)."""
     def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
         x = streams.get("s", {}).get("prop")
         new = mono_max([v for v in (x, writes(x)) if v is not None])
-        return SimpleNamespace(settled=True, issues=[]), None, None, {"s": {"prop": new}}
+        return _Context(unsettled=[], issues=[]), None, None, {"s": {"prop": new}}
 
     monkeypatch.setattr(solve, "_pass", sweep)
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 30)

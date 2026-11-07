@@ -355,13 +355,17 @@ class Derivation(DesiderataReport):
     uniqueness_report: object = field(default=None, repr=False, compare=False)
     certificates: tuple[SolveCertificate | SearchCertificate, ...] = field(default=(), repr=False, compare=False)
     certification: tuple[str, ...] = ()
-    settled: bool = True        # the residual streams' fixed points were reached (else `issues` says which not)
+    unsettled: tuple[str, ...] = ()     # why fixed points were not reached (each also an issue); empty: settled
     # (optimizer, `parts.RowBlockSteps`): the step its sliced parameters' row slices take (None: not derived, `derive`)
     row_steps: tuple | None = field(default=None, repr=False, compare=False)
     # the final solve's held reads whose proof search stopped at MAX_PROOF_FORMS: held at their terms (exact, one more
     # case split each) where a longer search might have proved them non-binding
     proof_forms_capped: tuple[str, ...] = ()
     reach: dict[str, dict] = field(default_factory=dict, repr=False, compare=False)    # `crossover_reach`, by axis
+
+    @property
+    def settled(self) -> bool:
+        return not self.unsettled
 
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""
@@ -2321,11 +2325,11 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
         # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
         init_scale = replace(d.assumptions, gradient_scale=GradientScale.INIT)
-        at_init = evaluate_resolved(graph, d.scales, init_scale, d.evaluated_factors)
+        at_init = evaluate_resolved(graph, d.scales, init_scale, d.evaluated_factors, unsettled=True)
         if not at_init.settled:     # its gradients size the steps: the rules rest on no fixed point
-            d.settled = False
-            d.issues.append("the init-scale evaluation the steps are sized by did not settle: "
-                            + "; ".join(i for i in at_init.issues if i not in d.issues))
+            why = "the init-scale evaluation the steps are sized by did not settle: " + "; ".join(at_init.unsettled)
+            d.unsettled += (why,)
+            d.issues.append(why)
         init_regimes = backward_regimes(graph, init_scale, d.scales)
         for name, r in d.params.items():
             if name in at_init.params:
@@ -2864,7 +2868,7 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
               replace(s, sigma=d.params[name].sigma, mu=d.params[name].mu, grown=d.params[name].mu)
               for name, s in d.scales.items()}
     try:
-        returned = _evaluated(graph, scales, d.assumptions, dict(d.factors))
+        returned = _evaluated(graph, scales, d.assumptions, dict(d.factors), unsettled=True)
         failed = ([] if returned.settled else ["its residual streams did not settle"]) + [
             i for i in returned.issues if i not in d.issues]
     except ScaleTooComplex as error:
@@ -3121,7 +3125,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             part = grown.get(name) if rates is None or name not in grown else along_scale(grown[name], rates)
             solved[name] = _scales(p, None if name in zero else Mono.from_dict(solution[Var("sigma", name)]), mu, part)
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
-        return _evaluated(g, solved, a, factors)
+        return _evaluated(g, solved, a, factors, unsettled=True)
 
     def violated(d: Derivation, weights: dict[str, Fraction]) -> tuple[str, ...]:
         return _violates(d, reads, exempt, assumptions, weights)
@@ -3858,7 +3862,7 @@ class _EvalContext(_Channels):
         self.violations: list[Violation] = []      # failed requirements of the rules `_propagate` runs (`rule`)
         self.reading: tuple[str, str] | None = None    # (output, quantity) of the rule running there
         self.claim_reads: dict[tuple[str, str], list] = {}     # (quantity, output) -> its rule's last readings (`rule`)
-        self.settled = True     # every residual stream's fixed point (changes, noise, gradients) was reached
+        self.unsettled: list[str] = []      # why a residual stream's fixed point was not reached (`unsettle`)
         self.attained_change: dict[str, Mono | None] = {}     # `_propagate`: change resting on attained terms only
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
 
@@ -3892,6 +3896,15 @@ class _EvalContext(_Channels):
         if message not in self.issues:
             self.issues.append(message)
 
+    def unsettle(self, why: str) -> None:
+        """Record that a fixed point was not reached, as an issue and in `unsettled`."""
+        self.unsettled.append(why)
+        self.issue(why)
+
+    @property
+    def settled(self) -> bool:
+        return not self.unsettled
+
     def sound(self, x: Mono) -> Mono:          # evaluation reads exact scales
         return x
 
@@ -3921,14 +3934,14 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     _check_averages(graph, assumptions)
-    derivation = _evaluated(graph, scales, assumptions, factors)
+    derivation = _evaluated(graph, scales, assumptions, factors, unsettled=True)    # reported: `settled`, `issues`
     if assumptions.grown_starts is None:            # read at the starts' changes until the set of starts settles
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
             starts = _grown_starts(graph, derivation)
             if starts == derivation.assumptions.grown_starts or (not starts and derivation.assumptions.grown_starts
                                                                   is None):
                 break
-            derivation = _evaluated(graph, scales, replace(assumptions, grown_starts=starts), factors)
+            derivation = _evaluated(graph, scales, replace(assumptions, grown_starts=starts), factors, unsettled=True)
         else:
             raise DerivationError(f"the streams read at their start's change did not settle: {starts}")
     derivation.issues.extend(derivation.degenerate_issues())
@@ -3944,14 +3957,31 @@ def _report_balls(graph: Graph, derivation: Derivation) -> None:
     derivation.stated += tuple(stated)
 
 
+class Unsettled(DerivationError):
+    """An evaluation whose fixed points were not reached, taken by a reader of its rows: no reading is taken off it."""
+
+    def __init__(self, unsettled: tuple[str, ...]):
+        super().__init__("an evaluation did not settle; no reading is taken off it: " + "; ".join(unsettled))
+        self.unsettled = unsettled
+
+
+def _settled(d: Derivation, unsettled: bool) -> Derivation:
+    """``d``, refused (`Unsettled`) where it did not settle unless the caller reads `Derivation.settled` itself."""
+    if not (unsettled or d.settled):
+        raise Unsettled(d.unsettled)
+    return d
+
+
 def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions = Assumptions(),
-               factors: dict[str, Mono] | None = None) -> Derivation:
-    """`evaluate` without the degeneracy report, once per inputs within a `rule_memo` scope, each call given a copy."""
+               factors: dict[str, Mono] | None = None, unsettled: bool = False) -> Derivation:
+    """`evaluate` without the degeneracy report, once per inputs within a `rule_memo` scope, each call given a copy.
+    Refused where it did not settle (`_settled`) unless ``unsettled``."""
     factors = dict(factors or {})
     held = rule_memo.token(assumptions)
     key = ("evaluated", graph, id(held), tuple((name, rule_memo.param_key(s)) for name, s in scales.items()),
            tuple((name, exact_key(m)) for name, m in factors.items()))
-    return _own_copy(rule_memo.once(key, (graph, held), lambda: _evaluation(graph, scales, assumptions, factors)))
+    return _settled(_own_copy(rule_memo.once(key, (graph, held), lambda: _evaluation(graph, scales, assumptions,
+                                                                                       factors))), unsettled)
 
 
 _OWN_DEPTH = 2     # container levels `_own_copy` copies: `tests/test_rule_memo.py` checks no mutable one sits below
@@ -3980,7 +4010,7 @@ def _evaluation(graph: Graph, scales: dict[str, ParamScales], assumptions: Assum
     missing = [op.output.name for op in graph.free_scales if op.output.name not in factors]
     if missing:
         raise DerivationError(f"free multipliers need values to evaluate: {missing}")
-    return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors))
+    return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
 
 
 @rule_memo.scope()
@@ -4106,17 +4136,14 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
                      before, deviations, index, sweeps)
         if jump is not None:
             growth, (ctx, fwd, change, streams, deviations) = jump
-            ctx.settled = False
             with message():
                 rates = "; ".join(f"{t.name} along {axis} by {g}" for ((t, axis),), g in growth.items())
-                ctx.issues.append(f"copy deviations diverge: from round {index + 1} on, each round multiplies "
-                                  f"{rates} (proved constant: `_constant_growth`); state after the {sweeps}-round "
-                                  f"cap: {deviations}")
+                ctx.unsettle(f"copy deviations diverge: from round {index + 1} on, each round multiplies {rates} "
+                             f"(proved constant: `_constant_growth`); state after the {sweeps}-round cap: "
+                             f"{deviations}")
             return ctx, fwd, change, streams
-    ctx.settled = False
     with message():
-        ctx.issues.append(f"copy deviations did not reach a fixed point within {sweeps} rounds; "
-                          f"last state: {deviations}")
+        ctx.unsettle(f"copy deviations did not reach a fixed point within {sweeps} rounds; last state: {deviations}")
     return ctx, fwd, change, streams
 
 
@@ -4124,9 +4151,11 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
                    injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None,
                    like=None, sweeps: int | None = None, checking: bool = True):
     """`_sweep` at fixed copy deviations: the streams' changes from none up to the fixed point the sweeps reach. A
-    growth per sweep proved constant (`_jump`) is extrapolated to the cap. Otherwise (e.g. a geometric approach, whose
-    limit no finite check proves least) the context is unsettled and the last iterate no result: `parameterize`
-    refuses it, `provenance.built_parts` reads no share off it."""
+    growth per sweep proved constant (`_jump`) is extrapolated to the cap. Otherwise (e.g. a geometric approach) the
+    context is unsettled and the last iterate no result: `parameterize` refuses it, `provenance.built_parts` reads no
+    share off it. Extrapolating the approach's limit is unsound (the min-envelope counterexample,
+    `tests/test_stream_fixed_point.py`); exact least fixed points of certified monotone finite-piece maps (policy
+    iteration, Costan et al. CAV 2005) are open: docs/cloud_leads/98.md."""
     sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
     streams: dict = {}
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
@@ -4138,9 +4167,8 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
 
     def unsettled(ctx, why):
         """Mark ``ctx`` unsettled with the issue ``why()`` (formatted inside `exponents.message`: it prints scales)."""
-        ctx.settled = False
         with message():
-            ctx.issues.append(f"residual stream changes {why()}")
+            ctx.unsettle(f"residual stream changes {why()}")
 
     for index in range(sweeps):
         try:
@@ -4308,20 +4336,11 @@ def _activations(assumptions: Assumptions, fwd: dict, change: dict) -> dict:
     return fwd
 
 
-def evaluate_settled(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
-                     factors: dict[str, Mono]) -> Derivation:
-    """`evaluate_resolved` for a reader that takes rows off it: refused where its residual streams did not settle."""
-    d = evaluate_resolved(graph, scales, assumptions, factors)
-    if not d.settled:
-        raise DerivationError("a re-evaluation did not settle; no reading is taken off it: "
-                              + "; ".join(i for i in d.issues if "fixed point" in i or "settle" in i))
-    return d
-
-
 def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
-                      factors: dict[str, Mono]) -> Derivation:
+                      factors: dict[str, Mono], unsettled: bool = False) -> Derivation:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
-    scales re-read with nothing re-derived and nothing reported."""
+    scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
+    ``unsettled``."""
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
     crossovers = _crossovers(graph, ctx, assumptions)     # before the gradients' deviation runs (`copies`)
     for t in graph.tensors.values():
@@ -4363,24 +4382,25 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 
-    return Derivation(graph, assumptions, params,
-                      forward={t.name: v for t, v in fwd.items()},
-                      delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()}, streams=streams,
-                      attained_delta=ctx.attained_change,
-                      own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
-                      grad={t.name: v for t, v in grad.items()},
-                      issues=ctx.issues, unsound=_unsound(graph, ctx.violations, assumptions),
-                      crossovers=crossovers,
-                      assumed=_eps_notes(graph, fwd) + _own_row_notes(graph, fwd, assumptions, overestimated.keys()),
-                      factors=factors,
-                      numeric_scales=ctx.numeric_records,
-                      stated=_stated(graph, assumptions, change) + ctx.regimes + _tied_stated(graph, assumptions)
-                      + _copy_stated(assumptions) + _grown_starts_stated(assumptions)
-                      + crossover.stated(c for cs in crossovers.values() for c in cs),
-                      noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
-                             for t in graph.tensors.values()} if noise else {},
-                      deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
-                      scales=scales, evaluated_factors=dict(factors), settled=ctx.settled)
+    d = Derivation(graph, assumptions, params,
+                   forward={t.name: v for t, v in fwd.items()},
+                   delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()}, streams=streams,
+                   attained_delta=ctx.attained_change,
+                   own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
+                   grad={t.name: v for t, v in grad.items()},
+                   issues=ctx.issues, unsound=_unsound(graph, ctx.violations, assumptions),
+                   crossovers=crossovers,
+                   assumed=_eps_notes(graph, fwd) + _own_row_notes(graph, fwd, assumptions, overestimated.keys()),
+                   factors=factors,
+                   numeric_scales=ctx.numeric_records,
+                   stated=_stated(graph, assumptions, change) + ctx.regimes + _tied_stated(graph, assumptions)
+                   + _copy_stated(assumptions) + _grown_starts_stated(assumptions)
+                   + crossover.stated(c for cs in crossovers.values() for c in cs),
+                   noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
+                          for t in graph.tensors.values()} if noise else {},
+                   deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
+                   scales=scales, evaluated_factors=dict(factors), unsettled=tuple(ctx.unsettled))
+    return _settled(d, unsettled)
 
 
 def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str, ParamScales],
@@ -5111,9 +5131,8 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
                 break
             streams = updated
         else:
-            ctx.settled = False
-            ctx.issues.append(f"residual streams' {c} did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
-                              f"sweeps; last state: {updated}")
+            ctx.unsettle(f"residual streams' {c} did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
+                         f"sweeps; last state: {updated}")
         for t, value in noise.items():
             if value is not None:
                 ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step")
@@ -5154,14 +5173,12 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
         # the same growth in two successive sweeps: a block whose backward gain exceeds 1 (observed, not proved)
         step = {k: v - streams[k] for k, v in updated.items() if k in streams} if updated.keys() == streams.keys() else None
         if step is not None and step == growth:
-            ctx.settled = False
-            ctx.issue(f"residual stream gradients change by {step} per sweep (twice in a row): stopped unconverged "
+            ctx.unsettle(f"residual stream gradients change by {step} per sweep (twice in a row): stopped unconverged "
                       f"at {updated}")
             return grad, centered
         growth, streams = step, updated
-    ctx.settled = False
-    ctx.issues.append(f"residual stream gradients did not reach a fixed point within {MAX_STREAM_ITERATIONS} sweeps: "
-                      f"{streams}")
+    ctx.unsettle(f"residual stream gradients did not reach a fixed point within {MAX_STREAM_ITERATIONS} sweeps: "
+                 f"{streams}")
     return grad, centered
 
 

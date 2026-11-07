@@ -565,6 +565,21 @@ def test_the_residual_multipliers_are_determined_on_depth():
     assert d.undetermined() == [] and d.unmet() == {}
 
 
+def test_every_reader_refuses_an_unsettled_evaluation(monkeypatch):
+    """`effects_at`, `exact_at` and `symmetry_problems` read rows off the shared guarded evaluation (`solve._evaluated`):
+    with one stream sweep allowed the deep transformer's evaluation does not settle, so each reports it unavailable
+    (None, or why) instead of reading the last iterate (`effects_at` once returned {} there)."""
+    d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
+    call = next(c for c in sc.capture(lambda: solve.derive(d.graph, d.assumptions, *d.derived_with))
+                if c.axis == "depth")
+    assert uq.effects_at(d, call, {}) == {} and uq.exact_at(d, call, {}) is not None
+    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
+    assert uq.effects_at(d, call, {}) is None and uq.exact_at(d, call, {}) is None
+    (problem,) = uq.symmetry_problems(d, call, {})
+    assert problem.startswith("does not evaluate: an evaluation did not settle; no reading is taken off it: residual "
+                              "stream"), problem
+
+
 def test_a_rescaling_that_moves_a_norm_input_is_a_choice_not_a_gauge():
     """The tied-embedding rescaling (sigma, mu of the embedding, the residual multipliers down, the unembedding up) moves
     the stream a norm reads at its eps boundary: in both signs `symmetry_problems` rejects it, so no analysed gauge

@@ -184,10 +184,9 @@ def deviations(graph: Graph, flow: Flow, scale: dict, scales: dict, updates: dic
         dev = deviation_pass(graph, flow, scale, scales, updates, ctx, previous)
         if dev == previous:
             return dev
-    ctx.settled = False
     with message():
-        ctx.issues.append(f"copy deviations along {flow.axis} did not reach a fixed point within "
-                          f"{sweeps} sweeps; last state: {dev}")
+        ctx.unsettle(f"copy deviations along {flow.axis} did not reach a fixed point within {sweeps} sweeps; last "
+                     f"state: {dev}")
     return dev
 
 

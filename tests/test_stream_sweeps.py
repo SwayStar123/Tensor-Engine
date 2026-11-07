@@ -291,6 +291,11 @@ def test_an_axis_valued_zero_differs_from_an_absent_one():
     assert solve._same_on_axes(_streams(split), _streams(split))
 
 
+class _Context(SimpleNamespace):
+    """A stand-in sweep context with `solve._EvalContext`'s issue and unsettled bookkeeping."""
+    issue, unsettle, settled = solve._EvalContext.issue, solve._EvalContext.unsettle, solve._EvalContext.settled
+
+
 def _rounds(monkeypatch, grow) -> list:
     """`solve._sweep` on the multi-stream graph with each round's deviations ``grow`` of the last (of 1 where none; no
     stream changes); the deviations each round starts from."""
@@ -298,7 +303,7 @@ def _rounds(monkeypatch, grow) -> list:
 
     def round_changes(graph, scales, assumptions, factors, injected, deviations, *rest):
         starts.append(deviations)
-        return SimpleNamespace(settled=True, issues=[], deviations=deviations), {}, {}, {}
+        return _Context(unsettled=[], issues=[], deviations=deviations), {}, {}, {}
     monkeypatch.setattr(solve, "_sweep_changes", round_changes)
     monkeypatch.setattr(solve, "_trained_deviations", lambda graph, flows, fwd, change, scales, ctx, sweeps:
                         {k: grow(ONE if v is None else v) for k, v in ctx.deviations.items()})
@@ -336,6 +341,7 @@ def test_the_reported_round_growth_is_the_capped_runs(monkeypatch):
     assert last == growth and proved.deviations == capped.deviations == starts[-1]
     (reported,) = proved.issues
     (unconverged,) = capped.issues
+    assert proved.unsettled == [reported] and capped.unsettled == [unconverged]
     assert reported.startswith("copy deviations diverge: from round 2 on, each round multiplies ")
     assert "by n" in reported
     assert reported.split("state after the 200-round cap: ")[1] == unconverged.split("last state: ")[1]
@@ -346,7 +352,7 @@ def test_a_real_graphs_jumps_change_only_their_issues(monkeypatch):
     """SP-style scales (init 1/sqrt(fan_in), O(1) Adam update entries, free multipliers 1) on the reduced DeepSeek-V4.1
     replica along width diverge: its streams' grown changes grow by n a sweep and its copy deviations by n a round,
     both proved. The early stops leave every field of the derivation the capped run's but the issues naming the
-    growths."""
+    growths (and `unsettled`, which holds those issues)."""
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 8)
     graph = traced("deepseek_v41", "reduced").graph.along({"width": 1}, axis="width")
     sp = {name: ParamScales(None if p.zero_init else -p.fan_in / 2, ONE) for name, p in graph.params.items()}
@@ -363,8 +369,10 @@ def test_a_real_graphs_jumps_change_only_their_issues(monkeypatch):
     assert differ == [("residual stream changes diverge",
                        "residual stream changes did not reach a fixed point within 8 sweeps"),
                       ("copy deviations diverge", "copy deviations did not reach a fixed point within 8 rounds")]
+    for d in (proved, capped):
+        assert [i for i in d.issues if i in d.unsettled] == list(d.unsettled)
     for f in fields(solve.Derivation):
-        if f.name != "issues":
+        if f.name not in ("issues", "unsettled"):
             assert repr(getattr(proved, f.name)) == repr(getattr(capped, f.name)), f.name
 
 
