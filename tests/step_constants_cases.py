@@ -1996,16 +1996,19 @@ def test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps(optimize
 
 
 def test_shipped_optimizers_take_a_first_step_on_a_multi_position_model():
-    """Every parameter of a GPT block (8 uses per sequence) gets a finite first step under each optimizer whose step
-    `step_constants` used to refuse there; only the key biases' gradient is exactly zero. LAMB and LARS rescale the
-    zero-initialised biases too, which have no scale to step from: their matrices-only assignment runs."""
+    """Every parameter of a GPT block (8 uses per sequence) the derivation steps gets a finite, nonzero first step under
+    each optimizer whose step `step_constants` used to refuse there; the key bias, whose gradient is exactly zero (a
+    softmax ignores a shift shared by a query's logits), is not stepped. LAMB and LARS rescale the zero-initialised
+    biases too, which have no scale to step from: their matrices-only assignment runs."""
     graph, base = gpt(1), {"vocab": 64, "ctx": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64}
     for optimizer in (ADAFACTOR, ADAM_MINI, started_matrices(LAMB), started_matrices(LARS), NORMUON, ADAMUON, ADEMAMIX,
                       MARS):
+        unstepped = derive_for(graph, optimizer, init_independent_of=("depth",)).unstepped
+        assert set(unstepped) == {"b_k0"}, optimizer.name
         sc = predict(graph, optimizer, base, {"width": 1.0}, 2, 8)
-        assert len(sc.params) == sum(p.trainable for p in graph.params.values()), optimizer.name
+        assert {k[0] for k in sc.params} == {n for n, p in graph.params.items() if p.trainable} - {"b_k0"}, optimizer.name
         assert all(math.isfinite(p.gain) and math.isfinite(p.response.fro) for p in sc.params.values()), optimizer.name
-        assert {k[0] for k, p in sc.params.items() if p.gain <= 0} == {"b_k0"}, optimizer.name
+        assert all(p.gain > 0 for p in sc.params.values()), optimizer.name
     for optimizer in (LAMB, LARS):
         with pytest.raises(ValueError, match="weight-relative step from a zero init"):
             predict(graph, optimizer, base, {"width": 1.0}, 2, 8)

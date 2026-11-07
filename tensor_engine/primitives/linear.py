@@ -11,7 +11,7 @@ from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono, Scale, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from ..param_geometry import is_lookup_input, member_share, routed_share, use_terms
+from ..param_geometry import LOOKUP_ENCODINGS, RowLaw, is_lookup_input, member_share, routed_share, use_terms
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..netsor import MatMul, Outside
 from ..rulelang import semantics
@@ -188,7 +188,7 @@ class Linear(Primitive):
         update = () if assumptions is None else rules.tested_use_stated(
             rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0],
             semantics.condition(READS_M, op))
-        rows = _encoding(op).row_stated if _selects(op) else ()       # the gradient's `read_share`
+        rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)
@@ -580,24 +580,22 @@ def _product(op, model, x, layer: int, name: str):
     return node
 
 
-def _encoding(op):
-    from ..torch_ops import ENCODINGS
-    return ENCODINGS[op.inputs[0].encoding]
+def _row_law(op) -> RowLaw:
+    return LOOKUP_ENCODINGS[op.inputs[0].encoding]
 
 
 def read_share(op) -> Scale:
     """The mean-loss gradient of a lookup use's row read in a step over one use's: the share of an example's uses
-    holding its id (`torch_ops.Encoding.row_share`), at least the one use reading it, max(1 / size, 1 / uses) for a
+    holding its id (`param_geometry.RowLaw`), at least the one use reading it, max(1 / size, 1 / uses) for a
     token id (`UNIFORM_IDS`; an envelope where the two grow along different axes) and 1 / uses for a position index."""
     uses = sequence_uses(op)
-    return mono_max([_encoding(op).row_share(op.inputs[0].size, uses), -uses])
+    return mono_max([_row_law(op).share(op.inputs[0].size, uses), -uses])
 
 
 def _row_gradient(op, d) -> Accumulation:
     """A lookup's weight gradient: the one-hot contraction gives id t's row the output gradients at the positions
     holding t (the other positions add exact zeros): `weight_gradient` over the share of an example's uses one id
-    holds (`torch_ops.Encoding.row_share`)."""
-    encoding = _encoding(op)
-    s = weight_gradient(op, d, semantics.quantity(POSITIONS, op),
-                        encoding.row_share(op.inputs[0].size, sequence_uses(op)))
-    return replace(s, what="row gradient", assumes=s.assumes + encoding.row_stated)
+    holds (`param_geometry.RowLaw`)."""
+    law = _row_law(op)
+    s = weight_gradient(op, d, semantics.quantity(POSITIONS, op), law.share(op.inputs[0].size, sequence_uses(op)))
+    return replace(s, what="row gradient", assumes=s.assumes + law.stated)

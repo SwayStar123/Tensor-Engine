@@ -24,15 +24,28 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 from itertools import groupby
 
+from .assumptions import UNIFORM_IDS, Stated
 from .exponents import ONE, Mono
 from .graph import Graph, Param, total_size
 from .unit_ball import UnitBall
 
-LOOKUP_ENCODINGS = ("one_hot", "position_index")     # inputs a matrix reads by column lookup (`Graph.input`)
+
+@dataclass(frozen=True)
+class RowLaw:
+    """A lookup encoding's ``share``: the share of an example's uses holding one given id, an exponent of (the input's
+    size, the uses per example); ``stated``: what it rests on."""
+    share: Callable[[Mono, Mono], Mono]
+    stated: tuple[Stated, ...] = ()
+
+
+# inputs a matrix reads by column lookup (`Graph.input`): a token id holds 1 / size of the uses, a position index one
+LOOKUP_ENCODINGS = {"one_hot": RowLaw(lambda size, uses: -size, (UNIFORM_IDS,)),
+                    "position_index": RowLaw(lambda size, uses: -uses)}
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
 
