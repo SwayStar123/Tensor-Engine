@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-07 — Gate 1a.1's exact lack of fit holds its level on the measured covariance; its seed count is a plug-in that moves 8–15×
+
+Task 96, CPU Llama (registered design, 32 seeds, 128–2048) and 6-seed pilots. The distance-to-K Hotelling test (PROTOCOL
+change log 2026-11-07, lack of fit) rejects ≤ 0.017 on the law and 0.021–0.032 at K's corners at level 0.05 (≈ α/2 per
+active end, as theory gives at p = 1), at 3 to 6780 seeds; it fires on n^−0.3 and n^−0.15 at different counts on every
+row. The power rule's count is set by the binding row's decayed-mean distance to K, which the pilot's law estimate
+sets: at one covariance it moves 8–15× between pilots (5992 from 3 seeds, 204 from 6, 774 from 32), swapping the
+covariance ~2×. A signed or β-union K is invalid or gains nothing on Llama's multi-claim rows; a positive-semidefinite
+path Gram would shrink K by 1 − 1/N, but N is not stated for them.
+
 ## 2026-11-07 — The toy's engine optimum drift shrinks with width; about half is weight decay at constant lr·wd
 
 Task 96 Goal 2, CPU, the gate-2.1 toy (`coupled_optimum`: Llama depth 2, vocab 256, registered design), 3–4 seeds, every

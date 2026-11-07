@@ -501,6 +501,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Gate 1a.1's exact lack of fit holds its level on the measured covariance; its seed count is a plug-in that moves 8–15×](findings_log.md#2026-11-07--gate-1a1s-exact-lack-of-fit-holds-its-level-on-the-measured-covariance-its-seed-count-is-a-plug-in-that-moves-815)
 - [The toy's engine optimum drift shrinks with width; about half is weight decay at constant lr·wd](findings_log.md#2026-11-07--the-toys-engine-optimum-drift-shrinks-with-width-about-half-is-weight-decay-at-constant-lrwd)
 - [Coupled widths: the shared data stream gives most of the seed-noise cut; nesting gives no gate-level gain](findings_log.md#2026-11-07--coupled-widths-the-shared-data-stream-gives-most-of-the-seed-noise-cut-nesting-gives-no-gate-level-gain)
 - [The first test of the engine's weak-force duration rule: 0.33 against one half, unresolved between p23's cap and spectrum law](findings_log.md#2026-11-07--the-first-test-of-the-engines-weak-force-duration-rule-033-against-one-half-unresolved-between-p23s-cap-and-spectrum-law)

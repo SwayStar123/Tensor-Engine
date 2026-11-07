@@ -32,18 +32,16 @@ pass on CPU (Engine, μP), but its decoder stream's change cannot be shown free 
 
 ## Mix law (task 78, done)
 Tied and gain-1-cycle rows are fitted as RMS² in u to the highest order the widths identify (third at 128–2048), the
-lack-of-fit F tested against its stated remainder bound (calibrated at any seed count within `crossover.PATH_MIX`'s
-family), and the seed count powers that F against n^−0.3 (PROTOCOL change log 2026-11-06, mix law, remainder, decay;
-findings 2026-11-06). Open:
-- the seed count, pending the user's choice (PROTOCOL change log 2026-11-06, seed-count options): Llama 59 with (a),
-  37 / 41 with (a) + (b), 18 / 32 with (a) + (c); without (a) none is feasible. (a) needs DeepSeek measured at 4096,
-  (c) a derived means of cutting the noise;
-- DeepSeek's dec.stream change cannot be shown free of a slow decay at any count (its stated remainder bound exceeds
-  the n^−0.3 residual): it keeps its other low-side tests, unpowered against slow decay;
+lack-of-fit tested as the Hotelling distance to the null set K of its stated remainder box (level ≤ α at any
+covariance within `crossover.PATH_MIX`'s family), and the seed count powers it against n^−0.3 (PROTOCOL change log
+2026-11-06, mix law, decay; 2026-11-07, lack of fit; findings 2026-11-06). Open:
+- the seed count, pending the user's choice (PROTOCOL change log 2026-11-07, seed-count options): Llama 204, 22 with
+  (a); (a) needs DeepSeek measured at 4096, (c) a derived means of cutting the noise;
+- DeepSeek's dec.stream change cannot be shown free of a slow decay at any count (its decayed mean lies inside K): it keeps its other low-side tests, unpowered against slow decay;
 - a path mix of several gaps is undetermined (the remainder bound is derived for one gap): the routing tests' moe /
   res / routed changes, whose aligned-member mutant the gate therefore cannot tell apart; needs a several-gap bound;
 - outside the stated family (cancelling paths with correlation below about −0.5, β above the crossover's reading) the
-  F can false-fail; nothing measured detects it;
+  test can false-fail; nothing measured detects it;
 - λ = Σ‖B_ℓ‖/a_ℓ (P18 Theorem 11) as a labelled CPU gate statistic: needs the hc mixers' secant operators A_ℓ, B_ℓ
   measured from two forward passes per seed (not built).
 
@@ -58,9 +56,8 @@ early, and stop an unsettled derivation sooner.
 module conformance in more than 15 GB (a GPU node); power is per check, not joint.
 
 ## Coupled widths and common random numbers (task 94, measured)
-Results: findings_log 2026-11-07 "Coupled widths". Open: a covariance-aware (Hotelling) lack-of-fit test with an exact
-null at the mixed-row remainder (task 96); gate 2.1's shipped TOST over-passes at +τ on the measured loss covariance
-(simulated) and has 1 residual df at 3 widths; P28 Thm 21's ratio-free test needs verified evaluation of its pencil.
+Results: findings_log 2026-11-07 "Coupled widths". Task 96 shipped the distance-to-K Hotelling lack of fit
+(1a.1) and the per-seed drift t (2.1; its anchor bias open: PROTOCOL change log 2026-11-07). Open: P28 Thm 21's ratio-free test needs verified evaluation of its pencil.
 
 ## Also open
 An unmixed row's joint law omits the cross terms of crossovers acting multiplicatively (stated, unsigned bias);

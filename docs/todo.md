@@ -8,13 +8,17 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 ## Now: the library path and the release
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - Llama's seed count pending the user's choice: (a) 4096 as a sixth width (59), (a)+(b) (37 / 41), (a)+(c)
-    (18 / 32). → PROTOCOL change log 2026-11-06 (seed-count options)
+  - Llama's seed count pending the user's choice: 204 at 128–2048, (a) 4096 as a sixth width 22, (b) 131 / 143,
+    (c) 57 / 106; the count moves 8–15× with the pilot's law estimate (plug-in). → PROTOCOL change log 2026-11-07
+    (seed-count options)
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its decoder stream cannot be shown
     free of a slow decay; its conformance count needs a pilot in more than 15 GB.
-  - Seed-noise cut (task 94, findings 2026-11-07): open: the Hotelling lack-of-fit's exact remainder null and the toy
-    optimum's −0.47 octave per doubling drift (task 96); gate 2.1's shipped TOST over-passes on the measured loss
-    covariance (simulated); P28 Thm 21's ratio-free test needs verified evaluation of its pencil (no certified decision
+  - Gate 2.1 (task 96): the per-seed drift t's anchor bias (its size rises with n on asymmetric curves) and a
+    wandering optimum now passing: user decisions, options in PROTOCOL change log 2026-11-07 (drift test);
+    `hf_transfer` / `hdit_transfer` / `optimum_power` still use the residual-SE `verdicts.drift_fixed`; the toy optimum
+    drift's open items (findings 2026-11-07). Gate 1a.1: PATH_MIX's path count N would shrink K by 1 − 1/N (Llama
+    count 204 → about ×⅛ at N = 2) if stated for multi-claim rows; pilot seeds overlap the gate's at n ≥ 101.
+  - Seed-noise cut (task 94, findings 2026-11-07): P28 Thm 21's ratio-free test needs verified evaluation of its pencil (no certified decision
     in floating point, not in the code); P28's optimal couplings (Thms 7–8), Stein controls (Thm 25) and multilevel
     estimation (Thm 26) not measured. → `research/release_gate.md`
   - Also open: pilot power (per test, not joint; a count's 90% range ×0.3–8.7), probe cost, omitted cross terms.
