@@ -9,7 +9,7 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
-from ..claims.core import gradient_of, held_regimes, log_regimes, read_under
+from ..claims.core import effect_regimes, gradient_of, held_regimes, log_regimes, read_under
 from ..errors import DerivationError
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
@@ -118,6 +118,17 @@ def _components(e: Expr, env) -> list[tuple[int, list]]:
     return [(i, rules._present_terms(c, (i,), **combo)) for combo in combos for i in range(len(c.terms))]
 
 
+def _effect(evaluator):
+    """An effect's evaluator (emitted terms, requirements, regime reads): it runs whatever the enclosing terms become,
+    so the regimes its readings read pass every hold (`claims.core.effect_regimes`)."""
+    @functools.wraps(evaluator)
+    def run(node, env) -> list:
+        with effect_regimes():
+            return evaluator(node, env)
+    return run
+
+
+@_effect
 def _eval_Acting(node, env) -> list:
     to_init, to_grown = rules.acting_routes(env.ctx.channel, node.decorrelates)
     out = []
@@ -326,6 +337,7 @@ def _eval_Ref(node, env) -> list:
     return env.bound[node.name]
 
 
+@_effect
 def _eval_Require(node, env) -> list:
     terms = evaluate(node.e, env)
     if terms:
@@ -361,6 +373,7 @@ def _regime_input(node: Regime, op) -> int | None:
     return slot_index(op, node.input_index) if isinstance(node.input_index, str) else node.input_index
 
 
+@_effect
 def _eval_Regime(node, env) -> list:
     gain = _one(evaluate(node.gain, env), "regime gain")
     index = _regime_input(node, env.op)
@@ -378,6 +391,7 @@ def _eval_Regime(node, env) -> list:
     return []
 
 
+@_effect
 def _eval_Emit(node, env) -> list:
     for t in evaluate(node.e, env):
         env.ctx.emit(rules.Channel(node.channel), t)

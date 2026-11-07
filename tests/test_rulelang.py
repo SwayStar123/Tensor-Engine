@@ -221,6 +221,22 @@ def test_a_reading_is_stated_only_where_its_terms_are_used():
     assert logged(Let("r", read, Sum(Change(0), Ref("r"))), [L]) == ([L + W], [BACKWARD_ALIGNMENT])
 
 
+@pytest.mark.parametrize("effect", ["emit", "require"])
+def test_an_effect_that_runs_states_its_premise_whatever_the_terms_around_it(effect):
+    """An emitted term or a requirement runs inside an absent sum or an unused bound value; the regimes its reading
+    read are logged (`semantics._effect`), the returned terms' held ones still dropped."""
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    from tensor_engine.claims.core import regimes_read
+    read = Under((BACKWARD_ALIGNMENT,), Input(0))
+    run = Emit("local", read) if effect == "emit" else Require(read, "{name}: bounded")
+    for e in (Sum(Change(0), Do(run, Input(0))), Let("r", Do(run, Input(0)), Change(0))):
+        ctx = _Ctx()
+        with regimes_read(None) as log:
+            terms = run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], [None], None, ctx)
+        assert terms == [] and [r for _, r in log] == [BACKWARD_ALIGNMENT]
+        assert [call[0] for call in ctx.calls] == ["emit" if effect == "emit" else "require"]
+
+
 def test_sum_adds_every_combination_first_operand_outermost():
     assert _forward(Sum(Cat(Input(0), Input(1)), Cat(ONE_, Input(0))), [W, L]) == [W, W * 2, L, W + L]
 

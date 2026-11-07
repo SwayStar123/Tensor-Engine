@@ -481,25 +481,55 @@ def test_short_convolution_backward_regimes_reach_upstream(zero_init, taps):
     assert _carriers(g, BACKWARD_ALIGNMENT, assumptions=init) == (reached if zero_init else set())
 
 
-@pytest.mark.parametrize("zero_init", [False, True])
+class _ShortConvContext:
+    """A forward / delta context in the shared channel that discards what the rule emits and requires."""
+
+    def __init__(self, assumptions):
+        from tensor_engine import rules
+        self.assumptions, self.channel = assumptions, rules.Channel.SHARED
+
+    def factor(self, op):
+        return ONE
+
+    def emit(self, channel, term):
+        pass
+
+    def require_le(self, expr, bound, why):
+        pass
+
+
+@pytest.mark.parametrize("structure", ["aligned", "sign"])
 @pytest.mark.parametrize("alignment", ["aligned", "independent"])
+@pytest.mark.parametrize("reading", ["forward_grown", "forward_random", "update", "grown_on_change",
+                                     "init_on_change"])
 @pytest.mark.parametrize("taps", [0, 1], ids=["fixed_kernel", "growing_kernel"])
-def test_shortconv_states_the_premise_of_each_window_reading(taps, alignment, zero_init):
-    """Over a growing kernel a coherent window reading of taps built by updates (the update under aligned activations,
-    zero-init grown taps in the forward) states its tested-use premise at the parameter's structure (aligned under SGD,
-    sign under Adam); a CLT reading (random taps, independent activations) states none; each reading at
-    activation_alignment states `ACTIVATION_ALIGNMENT`. Over a fixed kernel none. Every other fan is fixed."""
-    from tensor_engine import ADAM, SGD, Graph, derive_for
-    from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, UPDATE_INPUT_ALIGNMENT
+def test_shortconv_states_the_premise_of_each_window_reading(taps, reading, alignment, structure):
+    """Each window reading alone, at its rule: a coherent reading of taps built by updates (zero-init grown taps in the
+    forward, the update under aligned activations) states its tested-use premise at the parameter's structure (an
+    aligned update's alignment; a sign update's noncancellation and declared P_eff); a CLT one (random taps) none; a
+    reading at activation_alignment (the update, the grown taps on the window's change) `ACTIVATION_ALIGNMENT`. Over a
+    fixed kernel none."""
+    from tensor_engine import Graph, rules
+    from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, UPDATE_INPUT_ALIGNMENT, Structure
+    from tensor_engine.claims.core import regimes_read
     g = Graph()
-    d_in, n, out, kernel = g.dim("in"), g.dim("hidden"), g.dim("out"), g.dim("kernel", taps=taps)
-    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
-    g.loss(g.linear(g.shortconv(h, kernel, "S", zero_init=zero_init), out, "R"))
-    coherent = bool(taps) and (alignment == "aligned" or zero_init)
-    for optimizer, tested in ((SGD, {UPDATE_INPUT_ALIGNMENT}), (ADAM, {TESTED_USE_NONCANCELLATION})):
-        stated = set(derive_for(g, optimizer, Assumptions(activation_alignment=alignment)).stated)
-        expected = (tested if coherent else set()) | ({ACTIVATION_ALIGNMENT} if taps else set())
-        assert stated & {ACTIVATION_ALIGNMENT, UPDATE_INPUT_ALIGNMENT, TESTED_USE_NONCANCELLATION} == expected
+    x = g.input("x", g.dim("hidden"), encoding="dense")
+    op = g.shortconv(x, g.dim("kernel", taps=taps), "S").producer
+    ctx = _ShortConvContext(Assumptions(activation_alignment=alignment, structures=(("S", Structure(structure)),)))
+    sigma, mu, grown, change = Mono.of(width=-1), Mono.of(width=-2), Mono.of(width=-3), Mono.of(width=-4)
+    with regimes_read(None) as log:
+        if reading.startswith("forward"):
+            rules.forward(op, [ONE], rules.ParamScales(None if reading == "forward_grown" else sigma, mu, grown), ctx)
+        else:
+            p = {"update": rules.ParamScales(None, mu, None), "grown_on_change": rules.ParamScales(None, None, grown),
+                 "init_on_change": rules.ParamScales(sigma, None, None)}[reading]
+            rules.delta(op, [ONE], [None if reading == "update" else change], p, ctx)
+    tested = [UPDATE_INPUT_ALIGNMENT] if structure == "aligned" else [TESTED_USE_NONCANCELLATION,
+                                                                      declared_positions(ONE)]
+    expected = {"forward_grown": tested, "forward_random": [], "init_on_change": [],
+                "update": [ACTIVATION_ALIGNMENT, *(tested if alignment == "aligned" else [])],
+                "grown_on_change": [ACTIVATION_ALIGNMENT]}[reading]
+    assert [r for _, r in log] == (expected if taps else [])
 
 
 def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_scores():

@@ -11,7 +11,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, fields, is_dataclass
 from fractions import Fraction
 
-from .claims.core import (attribution, change_regimes_active, claim_reads, claims_used, held_regimes,
+from .claims.core import (attribution, captured_regimes, change_regimes_active, claim_reads, claims_used,
                           log_claim_reads, log_regimes, reads_active, regimes_active, shifting)
 from .exponents import Envelope, Mono, exact_key, maxes_hooked
 from .rulelang import semantics
@@ -232,7 +232,7 @@ def recorded(compute):
         with ExitStack() as stack:
             claims = stack.enter_context(claims_used())
             reads = stack.enter_context(claim_reads()) if reads_active() else None
-            regimes = stack.enter_context(held_regimes()) if change_regimes_active() else None
+            regimes = stack.enter_context(captured_regimes()) if change_regimes_active() else None
             branches = stack.enter_context(semantics.record_branches())
             result = compute()
     finally:
