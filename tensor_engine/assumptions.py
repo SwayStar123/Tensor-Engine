@@ -8,13 +8,14 @@ selecting another branch.
 """
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from enum import StrEnum
 from fractions import Fraction
 from functools import cache
 from statistics import NormalDist
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, get_args
 
 from .exponents import Envelope, Mono
 
@@ -1040,15 +1041,30 @@ class NamedField(NamedTuple):
 
 
 @cache
+def _carries_names(cls: type) -> bool:
+    return any(f.metadata.get("names") is not None or "nested" in f.metadata and _carries_names(f.metadata["nested"])
+               for f in fields(cls))
+
+
 def name_fields(cls: type | None = None, path: tuple[str, ...] = ()) -> tuple[NamedField, ...]:
     """Every field of `Assumptions` holding names, nested dataclasses included, as each field declares it: metadata
     ``names`` (the kind, or None for a field naming nothing) or ``nested`` (the dataclass whose fields to read).
     Entries are names, (name, value) pairs or tensors (`entry_name`); `solve._without_pruned`, `parts._aliased` and
-    `Assumptions.held_for` all walk it; a field declaring neither raises."""
+    `Assumptions.held_for` all walk it; a field declaring neither or both, or naming nothing while its type is a
+    dataclass with name-carrying fields, raises."""
     found = []
-    for f in fields(cls or Assumptions):
+    owner = cls or Assumptions
+    for f in fields(owner):
+        where = f"{owner.__name__}.{f.name}"
         if not f.metadata.keys() & {"names", "nested"}:
-            raise TypeError(f"{(cls or Assumptions).__name__}.{f.name} declares neither names nor nested metadata")
+            raise TypeError(f"{where} declares neither names nor nested metadata")
+        if f.metadata.keys() >= {"names", "nested"}:
+            raise TypeError(f"{where} declares both names and nested metadata")
+        if f.metadata.get("names", True) is None:
+            hint = f.type if not isinstance(f.type, str) else eval(f.type, vars(sys.modules[owner.__module__]))
+            for typ in (hint, *get_args(hint)):
+                if is_dataclass(typ) and _carries_names(typ):
+                    raise TypeError(f"{where} names nothing but its type {typ.__name__} has name-carrying fields")
         if "nested" in f.metadata:
             found += name_fields(f.metadata["nested"], path + (f.name,))
         elif f.metadata["names"] is not None:

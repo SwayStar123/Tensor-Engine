@@ -299,6 +299,11 @@ def _log_expm1(z: float) -> float:
     return z + math.log(-math.expm1(-z))
 
 
+def _exp(u: float) -> float:
+    """e^u, inf beyond the float range."""
+    return math.exp(u) if u < 709 else math.inf
+
+
 def _psi(z: float) -> float:
     """z / (e^z - 1): 1 at 0, falling to 0."""
     return 1.0 if z == 0 else 0.0 if z == math.inf else math.exp(math.log(z) - _log_expm1(z))
@@ -309,22 +314,24 @@ def _h(draws: float, y: float) -> float:
     1 - phi(P y), phi(z) = z / (1 - e^-z) >= 1)."""
     if y == 0 or draws == 1:
         return 1.0
-    return 0.0 if y == math.inf else math.exp(math.log(draws) + _log_expm1(y) - _log_expm1(draws * y))
+    return 0.0 if draws * y == math.inf else math.exp(math.log(draws) + _log_expm1(y) - _log_expm1(draws * y))
 
 
-COVERAGE_STEPS = 100_000        # a search that neither departs nor certifies its tail stops at its certified prefix
+COVERAGE_STEPS = 100_000        # a search that neither departs nor certifies within it is undetermined
 COVERAGE_RESOLUTION = 1e-12     # in log ratio: the search's last undecided interval
 
 
 def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
     """The ratio along ``c``'s axis up to which its coverage p = 1 - (1 - q)^P keeps its local slope within
-    ``tolerance`` of 0 (None: a base unknown). On the ray r (log r = u) P = P0 r^a, q = q0 r^b (a: P's exponent, b =
+    ``tolerance`` of 0 (None: a base unknown, or the search undetermined within `COVERAGE_STEPS` / its left tail
+    uncertified; inf: it holds beyond every representable ratio; below 1: the base is already past the departure). On the ray r (log r = u) P = P0 r^a, q = q0 r^b (a: P's exponent, b =
     ``c.dropped`` - a, P q shrinking: a + b < 0), y = -log(1 - q), the slope d log p / du = a psi(P y) + b h(P, y)
     (`_psi`, `_h`), over the ray where q <= 1 and P >= 1. It is not monotone in general (P growing: it can rise past
     |a + b| and fall back), so the first departure is found by a sound left-to-right search: an interval is certified
     where an enclosure of the slope (psi falls in P y, h in P and in y, psi(P y) <= h <= 1, P and y monotone in u) stays
-    within ``tolerance``, an infinite end by its limit bound; the result is the certified prefix's end, a departure
-    resolved to `COVERAGE_RESOLUTION` (only a slope touching the tolerance tangentially stops it earlier)."""
+    within ``tolerance``, an infinite end by its limit bound; the result is the certified prefix's end (up to float
+    rounding, no outward rounding), a departure resolved to `COVERAGE_RESOLUTION` (an undecided interval that narrow
+    counts as the departure, conservative: only a slope touching the tolerance tangentially stops it earlier)."""
     covered, draws = c.base
     if covered.base is None or draws.base is None:
         return None
@@ -335,8 +342,8 @@ def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
         raise ValueError(f"{c}: a coverage needs P >= 1 and q <= 1 at the base and P q shrinking along its axis")
 
     def ray(u):     # (P, y) at log ratio u
-        q = q0 * math.exp(b * u)
-        return max(p0 * math.exp(a * u), 1.0), math.inf if q >= 1 else -math.log1p(-q)  # (floors: rounding at ends)
+        q = q0 * _exp(b * u)
+        return max(p0 * _exp(a * u), 1.0), math.inf if q >= 1 else -math.log1p(-q)  # (floors: rounding at ends)
 
     def slope(u):
         draws_at, y = ray(u)
@@ -361,17 +368,23 @@ def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
         # b >= 0 > a: below the zero of a + b phi(y) (phi(y) = (e^y - 1) / y, rising in u) P y falls in u, so on
         # (-inf, u] |slope| <= max(-a, b e^y) psi(P y) at u (h <= psi(P y) e^y)
         draws_at, y = ray(u)
+        if y == math.inf:       # q = 1: every draw covers, the slope is 0
+            return True
         return (a + b * (math.expm1(y) / y if y else 1.0) < 0
-                and max(-a, b * math.exp(y)) * _psi(draws_at * y) <= tolerance)
+                and max(-a, b * _exp(y)) * _psi(draws_at * y) <= tolerance)
 
     if low == -math.inf:
         low = min(high, 0.0) - 1
-        while not left_tail_holds(low):
+        for _ in range(COVERAGE_STEPS):
+            if left_tail_holds(low):
+                break
             low = 2 * low
+        else:
+            return None
     u, width = low, 1.0
     for _ in range(COVERAGE_STEPS):
         if u >= high:
-            return math.exp(high)
+            return _exp(high)
         draws_at, y = ray(u)
         # u >= U on an infinite end (b < 0 <= a): P y falls to 0, so the slope lies in [a psi + b, a + b psi]
         if high == math.inf and max(abs(a * _psi(draws_at * y) + b), abs(a + b * _psi(draws_at * y))) <= tolerance:
@@ -380,10 +393,10 @@ def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
         if enclosure(u, end) <= tolerance:
             u, width = end, 2 * width
         elif abs(slope(u)) > tolerance or end - u < COVERAGE_RESOLUTION:
-            return math.exp(u)
+            return _exp(u)
         else:
             width = (end - u) / 2
-    return math.exp(u)
+    return None
 
 
 def stated(found: Iterable[Crossover]) -> tuple[Stated, ...]:

@@ -245,6 +245,32 @@ def test_a_field_declaring_no_names_is_refused_at_any_depth():
         name_fields(Outer)
 
 
+def test_a_field_declaring_both_names_and_nested_is_refused():
+    @dataclass(frozen=True)
+    class Inner:
+        loose: int = field(default=0, metadata={"names": "param"})
+
+    @dataclass(frozen=True)
+    class Outer:
+        inner: Inner | None = field(default=None, metadata={"names": "param", "nested": Inner})
+
+    with pytest.raises(TypeError, match="Outer.inner declares both names and nested metadata"):
+        name_fields(Outer)
+
+
+def test_a_dataclass_field_naming_nothing_over_name_carrying_fields_is_refused():
+    @dataclass(frozen=True)
+    class Inner:
+        loose: int = field(default=0, metadata={"names": "param"})
+
+    @dataclass(frozen=True)
+    class Outer:
+        inner: Inner | None = field(default=None, metadata={"names": None})
+
+    with pytest.raises(TypeError, match="Outer.inner names nothing but its type Inner has name-carrying fields"):
+        name_fields(Outer)
+
+
 def test_every_name_carrying_field_is_handled_on_a_dead_name(monkeypatch):
     """Each name-carrying field `name_fields` finds (it walks every nested dataclass and refuses an undeclared field)
     is dropped with an issue when it names something the loss does not reach."""

@@ -8,6 +8,7 @@ from fractions import Fraction
 import mpmath as mp
 import pytest
 
+from tensor_engine import crossover as crossover_module
 from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, solve
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
 from tensor_engine.claims.core import TERMS_KINDS, Claim
@@ -471,3 +472,30 @@ def test_coverage_edge_cases():
                                             BaseCount("draws", "P", Mono(), Fraction(1, 2)))), TOLERANCE)
     with pytest.raises(ValueError, match="below crossover's terms are alternatives or a coverage"):
         replace(c, kind="identity")
+
+
+@pytest.mark.parametrize("draws, covered, along, dropped, expected", [
+    (8, 4, Fraction(-1, 1000), Fraction(-2, 1000), math.inf),   # slope within |a| + |b|: held to the ray's end, P^1000
+    (4, 4, -1, Fraction(-1), 4.0),                              # q = 1 identically (b = 0): p = 1, held to P = 1 (r = 4)
+    (4, 4, -1, Fraction(-2), None),                             # q = 1 at the base, q ~ 1/r: independent solve
+], ids=str)
+def test_a_coverage_search_survives_overflow_and_a_certain_cover(draws, covered, along, dropped, expected):
+    """No OverflowError or nan: a ray end beyond the float range reads inf, a certain cover (q = 1) holds to its end."""
+    if expected is None:
+        expected = _first_departure(draws, covered, along, Fraction(dropped), TOLERANCE)
+    assert _coverage(draws, covered, along, dropped).max_ratio(TOLERANCE) == pytest.approx(expected, rel=1e-6)
+
+
+def test_a_coverage_refuses_a_covered_count_that_does_not_shrink():
+    c = _coverage(8, 4, 0, Fraction(1, 2))
+    with pytest.raises(ValueError, match="P q shrinking"):
+        coverage_max_ratio(c, TOLERANCE)
+
+
+def test_a_coverage_search_exhausting_its_steps_is_undetermined(monkeypatch):
+    """The un-capped search departs at a finite ratio; with one step allowed it is undetermined (None, read as crossed)."""
+    c = _coverage(8, 4)
+    assert c.max_ratio(TOLERANCE) < math.inf
+    monkeypatch.setattr(crossover_module, "COVERAGE_STEPS", 1)
+    assert c.max_ratio(TOLERANCE) is None
+    assert c.crossed_by(1.0, 1.0, TOLERANCE)
