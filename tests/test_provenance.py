@@ -14,8 +14,8 @@ from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
 from tensor_engine.tp.tape import Layout
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, UPPER_BOUND_MEAN, evaluate_resolved
-from tensor_engine.onset import (invariances, linearized_log_growth_factor, linearized_logarithmic_onset, onset,
-                                 orders)
+from tensor_engine.onset import (TRAINED_ALIGNMENT, TRANSIENT_PROPAGATION, invariances, linearized_log_growth_factor,
+                                 linearized_logarithmic_onset, onset, orders)
 from tensor_engine import provenance
 from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_disagreements, first_steps,
                                       init_coherence, init_provenance, broadcast_parameter_means, odd_product,
@@ -388,6 +388,10 @@ def test_muon_hidden_updates_are_finite_rank():
     assert rows["W_in"].agrees and rows["W_out"].agrees     # a fixed side caps the rank either way
 
 
+def only_transient(orders) -> bool:
+    """`orders` states the transient reading and, where some order rests on it, the training-scale alignment only."""
+    return orders.stated == (TRANSIENT_PROPAGATION, *((TRAINED_ALIGNMENT,) if orders.trained_alignment else ()))
+
 def test_first_steps_of_zero_init_readout():
     f = first_steps(mlp_zero_readout())
     assert f["update"] == {"W_out": 1, "W_h1": 2, "W_in": 2}
@@ -398,7 +402,7 @@ def test_rank_bottleneck_onset_from_the_graph():
     """Rank-bottleneck transient orders for normalised and gradient-linear steps."""
     g = lora_stack()
     sign = orders(derive_for(g, ADAM), ADAM, damping=False)
-    assert [item.name for item in sign.stated] == ["steady-state transient propagation"]
+    assert only_transient(sign)
     f = first_steps(g, orders=sign)
     assert {p: f["update_order"][p] for p in ("W_up_A", "W_up_B")} == {"W_up_A": 2, "W_up_B": 1}
     assert f["delta_order"]["unembed"] == f["delta_order"]["W_up_A"] == 2
@@ -407,7 +411,7 @@ def test_rank_bottleneck_onset_from_the_graph():
     adapters = {"W_up_A", "W_up_B", "W_down_A", "W_down_B"}
     for opt, damping in ((SGD, True), (ADAM, True)):
         o = orders(derive_for(g, opt), opt, damping=damping)
-        assert [item.name for item in o.stated] == ["steady-state transient propagation"]
+        assert only_transient(o)
         assert adapters.isdisjoint(first_steps(g, orders=o)["update_order"])
         # The final two entries are the independently witnessed fixed point, not merely a late transient.
         for quantity in ("grad", "update", "tensor_grad", "delta"):
@@ -463,7 +467,7 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
 
     assert result.first("update", "W_h1") is None
     assert result.at("update", "W_h1", 100) == result.steady["update"]["W_h1"] - n(width=1)
-    assert [item.name for item in result.stated] == ["steady-state transient propagation"]
+    assert only_transient(result)
     assert not hasattr(result, "logarithmic_onset_coefficient")
 
 
@@ -640,7 +644,7 @@ def test_orders_reach_the_derivation_without_a_deficit(build, opt, damping):
     late = [(q, name) for q in ("grad", "update", "tensor_grad", "delta") for name in o.steady[q]
             if o.first(q, name) is None and o.steady[q][name] is not None]
     assert late == []
-    assert [item.name for item in o.stated] == ["steady-state transient propagation"]
+    assert only_transient(o)
 
 
 def test_orders_read_zero_inits_from_the_derivation():
