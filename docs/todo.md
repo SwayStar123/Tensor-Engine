@@ -15,8 +15,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   - DeepSeek is not release-ready: four stream rows undetermined (findings 2026-11-06 'A gain-1 cycle…'), 273
     conformance clusters (task 38, P0.10.2). Also: pilot power, probe cost, omitted cross terms.
 - **Theory-fuzzer follow-ups.** Task 77 fixed or stated the engine findings; open: C2's cross-entropy seed for a scaled
-  class dim, C1's SGD cross-sample crossover, A5's displacement input, lookups growing along two rays, HyperP on traced
-  MoE refused on every axis, per-slice training-gradient reading, the router's exposure.
+  class dim, C1's SGD cross-sample crossover, A5's displacement input, lookups growing along two rays, the per-slice
+  training-gradient reading, the router's exposure, the clock fuzz's stale fixed-family numbers.
   → `research/theory_fuzzer.md` "Open after task 77"
   - then validator V2–V5 and fuzzer calibration (band 0.23 not re-measured).
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.

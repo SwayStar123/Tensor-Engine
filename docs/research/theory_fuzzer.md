@@ -11,7 +11,6 @@ Open:
 - C1: SGD's batch-mean cross-sample crossover (m ~ examples per step) is not recorded;
 - A5: the displacement is stated Θ(1), not a `TrainingScale` input;
 - a lookup whose ids and uses grow along different rays is refused (derive per ray with `Graph.along`);
-- HyperP on a traced MoE is refused on every axis, not only along experts;
 - `TRAINING_GRADIENT_LR` is read off the whole parameter, not each coupled slice (`parts._slice_gradients`);
 - the router's exposure is the experts' (experts^-1), though it reads every token: unchecked.
 - `experiments/fuzz/clocks.py`'s fixed family is off the iso-horizon family (A3): its rows now run at base lr, so the
