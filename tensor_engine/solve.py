@@ -56,6 +56,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
+import copy
 import itertools
 import math
 import re
@@ -683,8 +684,7 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
         if variable.kind == "alpha":
             return d.evaluated_factors[variable.owner]
         if variable.kind in ("sigma", "mu", "grown"):
-            source = d.scales[variable.owner] if variable.kind == "grown" else d.params[variable.owner]
-            scale = getattr(source, variable.kind)
+            scale = getattr(d.scales[variable.owner], variable.kind)
             if scale is None:     # the symbolic pass only names scales the concrete rule read, so a parameter has them
                 raise DerivationError(f"forward alternative reads absent {variable}")
             return scale
@@ -2434,7 +2434,12 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting
     them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`; None: not derived,
     `parameterize` refuses an optimizer whose step would change it)."""
+    from .onset import gradientless       # (imports solve)
     from .provenance import memoized     # cycle: provenance imports solve
+    ungraded = gradientless(graph)
+    if ungraded:         # never updated: derived as frozen, on a copy (the caller's graph is unchanged)
+        graph = copy.deepcopy(graph)
+        graph.freeze(*ungraded)
     with _certifying():
         with memoized(dict(init or {})):
             derivation = _derive(graph, assumptions, init_independent_of, init)
@@ -2862,7 +2867,6 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
     ``factors``: filled with the derived value of every pretrained free multiplier (``Graph.freeze`` of its output
     tensor), from the same derivation as the parameters frozen alongside it. ``updates``: filled with the (matrix-update
     structure, rank cap) each pretrained parameter was trained under, which is the structure its grown part acts with."""
-    import copy
     groups: dict[int, tuple[list[str], list[str]]] = {}
     for name, p in graph.params.items():
         if not p.trainable and p.pretrained:
@@ -4253,7 +4257,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     param_grads = {name: mono_max(values) for name, values in uses.items()}
     for name, param in graph.params.items():
         if name not in param_grads:
-            ctx.issues.append(f"parameter {name} does not affect the loss")
+            ctx.issues.append(f"parameter {name} gets no gradient from the loss: derived frozen, with no rule")
             continue
         if name in null:
             ctx.issues.append(f"parameter {name}'s gradient is identically zero at the copies' symmetric point "

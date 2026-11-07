@@ -134,8 +134,9 @@ def test_derivation_diagnostics_reach_the_export():
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
     data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
-    assert data["diagnostics"] == ["parameter W_unused does not affect the loss"]
-    assert load_rules(data).diagnostics == ("parameter W_unused does not affect the loss",)
+    unused = "parameter W_unused gets no gradient from the loss: derived frozen, with no rule"
+    assert data["diagnostics"] == [unused]
+    assert load_rules(data).diagnostics == (unused,)
 
 
 @pytest.mark.parametrize("optimizer,training,field,expected", [

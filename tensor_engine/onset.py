@@ -208,6 +208,13 @@ def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool],
     return live, gzero
 
 
+def gradientless(graph: Graph) -> list[str]:
+    """Trainable parameters no loss gradient reaches even with nothing zero (every path to the loss is cut, e.g. by a
+    stop_gradient, or there is none): never updated."""
+    used, _ = _live_gradients(graph, dict.fromkeys(graph.tensors, False), dict.fromkeys(graph.params, False))
+    return sorted(name for name, p in graph.params.items() if p.trainable and name not in used)
+
+
 @dataclass
 class Onset:
     """Structural onset of every parameter's update and every tensor's change.

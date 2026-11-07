@@ -274,3 +274,40 @@ def test_frontend_init_preserves_pretrained_but_initialises_fresh_frozen_paramet
     old = fresh_model.fc1.weight.detach().clone()
     fresh.init_(fresh_model, fresh_rules, {"width": 32})
     assert not torch.equal(fresh_model.fc1.weight, old)
+
+
+def detached_branch(kind: str, frozen=()) -> Graph:
+    """A residual branch W_a -> relu -> W_b behind a stop_gradient (after a norm for "norm*", into a normalised
+    residual for "norm_step"), or ("chain") a stop_gradient on a chain's only path to the loss."""
+    g = Graph()
+    d, f = g.dim("d_model", width=1), g.dim("d_ff", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense")
+    if kind == "chain":
+        h = g.act(g.linear(g.linear(x, d, "W_e"), f, "W_a"), "relu", name="act")
+        g.loss(g.linear(g.stop_gradient(g.linear(h, d, "W_b"), "sg"), g.dim("out"), "W_out"))
+    else:
+        h = g.stream(g.norm(g.linear(x, d, "W_e"), "en", gain=False), "stream", depth=Mono.of(depth=1))
+        b = g.linear(g.act(g.linear(h, f, "W_a"), "relu", name="act"), d, "W_b")
+        if kind != "plain":
+            b = g.norm(b, "bn", gain=False, eps=1e-6)
+        b = g.stop_gradient(b, "sg")
+        r = g.residual(h, b, "res", normalized="step") if kind == "norm_step" else g.residual(h, b, "res")
+        g.loss(g.linear(r, g.dim("out"), "W_out"))
+    g.freeze(*frozen)
+    return g
+
+
+@pytest.mark.parametrize("kind", ["norm_step", "norm", "plain", "chain"])
+def test_parameters_no_gradient_reaches_are_derived_frozen(kind):
+    """A parameter every path of whose gradient a stop_gradient cuts is never updated: its derivation is the graph's
+    with it frozen (no fictitious update bounds the rest), and it is reported, not given a rule."""
+    cut = ("W_e", "W_a", "W_b") if kind == "chain" else ("W_a", "W_b")
+    graph = detached_branch(kind)
+    derived, frozen = derive_for(graph, ADAM), derive_for(detached_branch(kind, cut), ADAM)
+    assert all(graph.params[name].trainable for name in cut)        # the caller's graph is unchanged
+    assert derived.issues == frozen.issues == [
+        f"parameter {name} gets no gradient from the loss: derived frozen, with no rule" for name in cut]
+    assert {name: (r.sigma, r.mu, r.grad) for name, r in derived.params.items()} == {
+        name: (r.sigma, r.mu, r.grad) for name, r in frozen.params.items()}
+    assert (derived.factors, derived.forward, derived.delta) == (frozen.factors, frozen.forward, frozen.delta)
+    assert parameterize(derived, ADAM) == parameterize(frozen, ADAM)
