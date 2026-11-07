@@ -6,7 +6,7 @@ splits exactly as Delta y = H + J: H the routed output's change with the pre-ste
 coordinates), the flip fraction p (positions whose selected set changed), the contrast ||J|| / sqrt(p), the score step
 r (RMS over positions of the oscillation over the experts of the logits' change) and the cutoff gap G (RMS of the k-th
 minus the (k+1)-th logit; selecting on the sigmoid scores is selecting on the logits). Slopes are log-log over the
-sizes, per seed, with a 95% t interval over the seeds: their spread is the slope's null at the operating point.
+sizes, one per seed (`fit`); `tests/test_route_flips.py` calibrates their test.
 
 p22: p ~ (r / G)^beta (beta = 1, Gaussian logits), ||J|| ~ sqrt(p) x contrast, so at a small step over a fixed gap the
 flips give r^1/2 against the smooth part's r. The engine's route change carries both (claims.ROUTE_FLIP); its held
@@ -31,7 +31,6 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from scipy import stats
 
 from experiments._context import default_dtype
 from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, parameterize, trace
@@ -45,7 +44,8 @@ from tensor_engine.validate import HeldSelection
 INPUTS, CLASSES, EXPERTS, TOP, SEQ = 16, 16, 8, 2, 128
 BATCH, BASE_TOKENS, BETAS = 64, 1e6, (0.9, 0.99)
 WEAK = TrainingScale.weak_force("experts")
-TOKEN_RATIOS, WIDTHS = (1, 4, 16, 64, 256, 1024), (32, 64, 128, 256)
+ROUTER = "router.weight"                # the router's use: its output is the logits
+TOKEN_RATIOS, WIDTHS = (16, 64, 256, 1024, 4096, 16384), (32, 64, 128, 256)
 
 
 class MoE(nn.Module):
@@ -81,7 +81,7 @@ def traced_rules(top: int = TOP, pinned: bool = False, training: TrainingScale |
     norm's at 1, so the logits are Theta(1) at every width (a fixed-gap router)."""
     traced = trace(lambda width: MoE(width, top), example, (32, 64), {"x": "BTF"},
                    scale_bases={"batch": BATCH, "tokens": BASE_TOKENS})
-    init = {"router.weight": Mono.of(width=-0.5), "norm.weight": Mono()} if pinned else None
+    init = {ROUTER: Mono.of(width=-0.5), "norm.weight": Mono()} if pinned else None
     derivation = derive_for(traced.graph, ADAM, init=init)
     return traced, derivation, parameterize(derivation, ADAM, training=training)
 
@@ -95,6 +95,11 @@ def scheduled(derivation, rules, axis: str = "tokens", held: bool = False):
     e = evaluate(derivation.graph, scales, replace(derivation.assumptions, propagation=None, grown_starts=None,
                                                    held_selection=held), derivation.evaluated_factors)
     return e.forward, e.delta
+
+
+def step_over_margin(forward, delta, axis: str) -> float:
+    """The derived exponent of r / G along ``axis``: the logits' change over their scale (the margin's)."""
+    return float(delta[ROUTER].get(axis) - forward[ROUTER].get(axis))
 
 
 def built(traced, derivation, rules, scale: dict, seed: int, base_lr: float, top: int = TOP):
@@ -176,25 +181,25 @@ def step(model, opt, x, targets, top: int = TOP, warmup: int = 3) -> Step:
                 rms(dl.amax(-1) - dl.amin(-1)), rms(ranked[..., top - 1] - ranked[..., top]))
 
 
-def sweep(traced, derivation, rules, scales, seeds: int, base_lr: float, top: int = TOP, warmup: int = 3):
-    """{field: seeds x points array}, one point per scale."""
+def sweep(traced, derivation, rules, scales, seeds, base_lr: float, top: int = TOP, warmup: int = 3):
+    """{field: seeds x points array}, one point per scale, one row per seed of ``seeds``."""
     table = [[step(*built(traced, derivation, rules, scale, seed, base_lr, top), *data(seed), top, warmup)
-              for scale in scales] for seed in range(seeds)]
+              for scale in scales] for seed in seeds]
     return {f.name: np.array([[getattr(s, f.name) for s in row] for row in table]) for f in fields(Step)}
 
 
-def slope(sizes, values) -> tuple[float, float, float]:
-    """Per-seed log-log slopes (values: seeds x sizes) -> (mean, low, high), the 95% t interval over the seeds."""
+def fit(sizes, values, correction: float | None = None) -> np.ndarray:
+    """Per-seed least squares of log v (values: seeds x sizes) on (1, log s), and with ``correction`` also s^correction
+    (the law's first relative correction, its exponent derived by the caller): coefficients x seeds, row 1 the slope."""
     values = np.asarray(values)
     if not (values > 0).all():
         raise ValueError("a zero measurement: too few positions at this point")
-    x = np.log(np.asarray(sizes, float))
-    per_seed = np.array([np.polyfit(x, np.log(v), 1)[0] for v in values])
-    half = stats.t.ppf(0.975, len(per_seed) - 1) * per_seed.std(ddof=1) / np.sqrt(len(per_seed))
-    return per_seed.mean(), per_seed.mean() - half, per_seed.mean() + half
+    s = np.asarray(sizes, float)
+    terms = [np.ones_like(s), np.log(s)] + ([] if correction is None else [s ** correction])
+    return np.linalg.lstsq(np.stack(terms, 1), np.log(values).T, rcond=None)[0]
 
 
-def duration_case(seeds: int, ratios=TOKEN_RATIOS, base_lr: float = 1e-2):
+def duration_case(seeds, ratios=TOKEN_RATIOS, base_lr: float = 1e-2):
     """Along tokens at fixed batch and width 64, under the engine's schedule, on the pinned router: (the engine's
     forward and change exponents along tokens, its held reading's, the table)."""
     traced, derivation, rules = traced_rules(pinned=True, training=WEAK)
@@ -203,7 +208,7 @@ def duration_case(seeds: int, ratios=TOKEN_RATIOS, base_lr: float = 1e-2):
             sweep(traced, derivation, rules, scales, seeds, base_lr))
 
 
-def width_case(seeds: int, widths=WIDTHS, base_lr: float = 1e-2, top: int = TOP):
+def width_case(seeds, widths=WIDTHS, base_lr: float = 1e-2, top: int = TOP):
     """Along width, first step at init, the engine's own rules: (derivation, table)."""
     traced, derivation, rules = traced_rules(top)
     scales = [{"width": w, "batch": BATCH, "tokens": BASE_TOKENS} for w in widths]
@@ -224,12 +229,12 @@ def router_gradients(seed: int = 0, width: int = 64) -> dict[int, float]:
     return out
 
 
-def report(name: str, sizes, table):
-    print(f"\n{name}: sizes {sizes}")
+def report(name: str, sizes, table, correction: float | None = None):
+    print(f"\n{name}: sizes {sizes}" + ("" if correction is None else f", slopes corrected by s^{correction:g}"))
     for f, values in table.items():
-        low_high = slope(sizes, values)
+        s = fit(sizes, values, correction)[1]
         print(f"  {f:14s} " + " ".join(f"{m:9.3g}" for m in values.mean(0))
-              + f"   slope {low_high[0]:+.3f} [{low_high[1]:+.3f}, {low_high[2]:+.3f}]")
+              + f"   slope {s.mean():+.3f} (se {s.std(ddof=1) / len(s) ** 0.5:.3f})")
     print("  J/H            " + " ".join(f"{m:9.3g}" for m in (table["flips"] / table["held"]).mean(0)))
     local = {f: np.diff(np.log(table[f].mean(0))) / np.diff(np.log(sizes)) for f in ("score_step", "held", "flips")}
     print("  local slopes   " + "; ".join(f"{f} " + " ".join(f"{s:+.2f}" for s in v) for f, v in local.items()))
@@ -242,21 +247,21 @@ def main():
     args = parser.parse_args()
     cases = args.case or ("duration", "width", "top1")
     if "duration" in cases:
-        (forward, delta), (_, held), table = duration_case(args.seeds)
-        print("engine along tokens: logits forward", forward["router.weight"], " logits delta", delta["router.weight"],
+        (forward, delta), (_, held), table = duration_case(range(args.seeds))
+        print("engine along tokens: logits forward", forward[ROUTER], " logits delta", delta[ROUTER],
               " routed delta", delta["route"], " held", held["route"])
-        report("duration (tokens / base)", TOKEN_RATIOS, table)
+        report("duration (tokens / base)", TOKEN_RATIOS, table, step_over_margin(forward, delta, "tokens"))
     for top in (2, 1) if "width" in cases or "top1" in cases else ():
         if top == 2 and "width" not in cases or top == 1 and "top1" not in cases:
             continue
-        derivation, table = width_case(args.seeds, top=top)
-        print(f"\nengine along width, k = {top}: logits forward", derivation.forward["router.weight"], " logits delta",
-              derivation.delta["router.weight"], " routed delta", derivation.delta["route"])
+        derivation, table = width_case(range(args.seeds), top=top)
+        print(f"\nengine along width, k = {top}: logits forward", derivation.forward[ROUTER], " logits delta",
+              derivation.delta[ROUTER], " routed delta", derivation.delta["route"])
         report(f"width, k = {top}", WIDTHS, table)
     if "top1" in cases:
         traced, _, rules = traced_rules(1)
         print("\ntop1: loss-invariant parameters", sorted(invariant_params(traced.graph)), " router rule: lr",
-              rules["router.weight"].lr, " eps", rules["router.weight"].eps)
+              rules[ROUTER].lr, " eps", rules[ROUTER].eps)
         print("float64 router max |grad| by k:", router_gradients())
 
 
