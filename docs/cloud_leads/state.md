@@ -4,7 +4,8 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 `docs/todo.md`. A snapshot: check it against `gh pr list` and `git log origin/master`.
 
 ## Open PRs
-- Fix rounds: #134 (80b). #138 merged.
+- Fix rounds: #134 (80c: self-check + statement review). #142 (81b on psyduck; 81 stalled on charmander).
+  #138 merged.
 - Task 95 (moonshots 3): #145 (p27), #146 (p24), #147 (p26), #143 (P29–P35 prompts, p25 triage): self-check
   (stalled on chansey's weekly limit until Sun 02:30). Open:
   attention / pool with keys and values from one input (measured o ~ max(T^-1/2, n^-1/2), engine −1/2).
@@ -50,7 +51,8 @@ In `docs/todo.md`'s "Now" order:
   partitioned and dependency-ordered, prior results as givens (memory: gpt-pro-no-overlap).
 
 ## gpt-6-pro queue
-- Queue empty. p24–p27 → task 95; p28 → task 94.
+P29–P35 (task 95, in results/pro_prompts/; "Beyond" lines de-overlapped) with the user. Answers → a moonshots-4
+lead.
 
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.
