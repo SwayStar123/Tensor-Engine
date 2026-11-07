@@ -130,7 +130,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_desiderata.py::test_no_desideratum_is_imposed_through_an_unattained_gradient",
     "test_desiderata_scan.py::test_shipped_derivation_desiderata_outcomes_are_stable",
     "test_dropout.py::test_mlp_width_noise_conformance",
-    "test_dropout.py::test_stack_depth_noise_conformance[alpha-half]",
     "test_formalization_map.py::test_declared_certificate_bridges_exist_and_cover_every_certified_name",
     "test_frontend.py::test_a_cls_token_is_an_embedding_of_one_constant_id",
     "test_frontend.py::test_a_parameter_added_is_a_position_table_or_a_bias",
