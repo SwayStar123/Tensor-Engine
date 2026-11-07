@@ -679,15 +679,15 @@ def test_a_wrapper_over_a_clip_keeps_its_cap_unless_it_renormalises_the_step():
     r = next(r for r in d.params.values() if r.param.is_matrix)
     grown = replace(r, grad_out=n - r.activation, grad_init=None)
     for wrapper in (Corrected(Clipped(Identity())),):
-        assert wrapper.step_cap == UPDATE_CLIPPING
+        assert wrapper.clip_premise == UPDATE_CLIPPING
         assert isinstance(schedule(wrapper, scale).lr, Undetermined), wrapper
-        with pytest.raises(DerivationError, match="its cap binds there"):
+        with pytest.raises(DerivationError, match="its step RMS grows like .*, so its clip may bind"):
             Chain(wrapper).lr(grown, Mono())
     fixed = Clipped(Identity(memory_class="fixed"))
     for wrapper in (UnitRMS(Clipped(Identity())), UnitRMS(fixed, by="actual"), Relative(fixed),
                     PostSecondMoment(fixed)):
-        assert wrapper.step_cap is None, wrapper
-    assert Relative(Clipped(Identity()), normalised=False).step_cap == UPDATE_CLIPPING
+        assert wrapper.clip_premise is None, wrapper
+    assert Relative(Clipped(Identity()), normalised=False).clip_premise == UPDATE_CLIPPING
 
 
 def test_a_clip_on_sgd_is_refused_where_its_width_step_grows():
@@ -703,7 +703,7 @@ def test_a_clip_on_sgd_is_refused_where_its_width_step_grows():
         assert clipped.lr(r, Mono()) == SGD.lr(r, Mono())
     r = next(r for r in d.params.values() if r.param.is_matrix)
     grown = replace(r, grad_out=n - r.activation, grad_init=None)
-    with pytest.raises(DerivationError, match=f"{r.param.name}: sgd_clipped's step RMS grows like .* along width"):
+    with pytest.raises(DerivationError, match=f"{r.param.name}: transform sgd_clipped: its step RMS grows like .* along width"):
         clipped.lr(grown, Mono())
     assert SGD.lr(grown, Mono()) == grown.mu - n
 

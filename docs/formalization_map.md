@@ -264,7 +264,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - spread attention — conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys); special case proved: `Attention.softmax_uniform_init` (rule). At `assumptions.SPREAD_ATTENTION`, `primitives.attend.SPREAD_ATTENTION`, `primitives.attend.Attend.assumes`, `primitives.sink_softmax.SPREAD_ATTENTION`, `primitives.sink_softmax.SinkSoftmax.assumes`, `primitives.softmax.SPREAD_ATTENTION`, `primitives.softmax.Softmax.assumes`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (214):
+*(c) Explicit assumption, nothing proved* (215):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -313,6 +313,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - declared P_eff — declared modelling input — a sign-like update's effective position count (`rules.update_gains`) is the declared positions, not derived from the data; reported with the derivation, nothing proves it. At `assumptions.declared_positions`
 - declared Sinkhorn iteration growth — declared modelling choice — the iteration count's growth (`assumptions.Assumptions.sinkhorn_defect_decay`) is not checked against the traced count; the defect constants C and rho < 1 are unproved. At `primitives.sinkhorn._copy_defect`
 - declared fixed-memory response exponents — user declaration — the stationary mean response and integrated covariance exponents are inputs. At `sde.schedule`
+- declared momentum filter — conditional modelling assumption — a non-executed variant's first-moment filter is declared as its executed sibling's EMA(beta1), not checked against an execution. At `calculus.DECLARED_MOMENTUM_FILTER`
 - declared transform response — conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived. At `sde.DECLARED_RESPONSE`
 - degenerate eigenbasis — conditional modelling assumption — eigh's basis choice within a degenerate eigenspace re-mixes a per-coordinate normalisation by O(1); the mechanism is tested on an exact basis rotation. At `calculus.DEGENERATE_EIGENBASIS`
 - dense input law — input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived. At `step_constants.StepConstants.stated.input_statement`

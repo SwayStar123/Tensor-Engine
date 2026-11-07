@@ -13,10 +13,9 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
                            derive_for, parameterize)
 from tensor_engine import calculus
 from tensor_engine.assumptions import Monotonicity, Stated
-from tensor_engine.calculus import (MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise, Grafted, Identity, MemoryClass,
-                                    Kronecker, MemoryClocks, Momentum, Orthogonal, Rotated, TransformRuleData,
-                                    executed_transforms,
-                                    transform_rule_data)
+from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
+                                    Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
+                                    Rotated, TransformRuleData, executed_transforms, transform_rule_data)
 from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE
@@ -1391,8 +1390,10 @@ def test_hybrid_memory_refuses_a_first_moment_tail_on_the_moving_beta2_clock():
     (Rotated(block=(Mono(), Mono())), Rotated()),
 ], ids=["blocked_shampoo", "one_sided_soap", "blocked_soap"])
 def test_a_non_executed_variant_derives_its_executed_siblings_schedule(variant, sibling):
-    """The declared EMA(beta1) filter of a non-executed variant gives the schedule of the executed one."""
+    """The declared EMA(beta1) filter of a non-executed variant gives the schedule of the executed one, stating that
+    the filter is declared (`DECLARED_MOMENTUM_FILTER`); the executed sibling's is checked, not stated."""
     assert not variant.executable and sibling.executable
-    derived = schedule(variant, WEAK)
+    derived, executed = schedule(variant, WEAK), schedule(sibling, WEAK)
     assert not isinstance(derived.lr, Undetermined)
-    assert derived.lr == schedule(sibling, WEAK).lr
+    assert derived.lr == executed.lr
+    assert DECLARED_MOMENTUM_FILTER in derived.assumes and DECLARED_MOMENTUM_FILTER not in executed.assumes

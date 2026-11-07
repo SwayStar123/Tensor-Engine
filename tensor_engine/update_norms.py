@@ -82,7 +82,7 @@ class UnitRMS(Wrapper):
     gamma: float = 0.2
     by: str = "shape"
     scalar_multiple = True
-    step_cap = None             # the rescale to a target RMS sets the step's size, as the cap would
+    clip_premise = None         # the rescale to a target RMS sets the step's size, as the clip would
 
     def lag_response(self, t, uses):
         """The inner's for "shape" (a fixed per-shape rescale); none for "actual" (each step renormalised)."""
@@ -200,10 +200,9 @@ class UnitRMS(Wrapper):
 
 UPDATE_CLIPPING = Stated(
     "update clipping changes no exponent",
-    "U / max(1, RMS(U) / d) is read as U: the clip is inactive at the base (RMS(U) <= d there, a constant the engine "
-    "is not given) and stays so. A gradient-free inner (Adam, sign, Muon) is bounded, so this is that constant. One "
-    "growing with the gradient (SGD) is refused where RMS(U) grows along an axis (`Chain.lr`, `sde.schedule`): there "
-    "the clip binds, and the step normalised after its filter has no derived response.")
+    "U / max(1, RMS(U) / d) is read as U: the clip is inactive at the base (RMS(U) <= d, a constant the engine is not "
+    "given) and stays so. A gradient-free inner (Adam, sign, Muon) is bounded, so this is that constant; one growing "
+    "with the gradient (SGD) is refused where RMS(U) grows along an axis (`Chain.lr`, `sde.schedule`).")
 
 
 @dataclass(frozen=True)
@@ -215,7 +214,7 @@ class Clipped(Wrapper):
     d: float = 1.0
     entrywise = False
     own_assumptions = (UPDATE_CLIPPING,)
-    step_cap = UPDATE_CLIPPING
+    clip_premise = UPDATE_CLIPPING
     scalar_multiple = True
 
     def __post_init__(self):
@@ -581,7 +580,7 @@ class PostSecondMoment(Wrapper):
     second_moment_bias_corrected = False    # uncorrected, as published
     centred_response = False
     weight_relative = False         # the division removes a weight-relative inner's scale
-    step_cap = None                 # and renormalises a capped step
+    clip_premise = None             # and renormalises a clipped step
     spectral = False                # D Q is not U f(S) V^T
 
     def __post_init__(self):

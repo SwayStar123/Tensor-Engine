@@ -56,8 +56,8 @@ class Relative(Wrapper):
                              "twice")
 
     @property
-    def step_cap(self):
-        return None if self.normalised else self.inner.step_cap     # normalised: the step's RMS is divided out
+    def clip_premise(self):
+        return None if self.normalised else self.inner.clip_premise     # normalised: the RMS is divided out
 
     @property
     def name(self):

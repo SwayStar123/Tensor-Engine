@@ -9,8 +9,8 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import BATCH_COUPLED_STATISTICS, MOVING_BETA_STEP_BOUND, Choice, Stated
-from .calculus import (SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer, ResponseScope, Transform,
-                       TransformRuleData, horizon_power, transform_rule_data)
+from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
+                       ResponseScope, Transform, TransformRuleData, clip_binds, horizon_power, transform_rule_data)
 from .claims import (SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
                      SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
                      SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
@@ -319,9 +319,9 @@ class TrainingScale:
         ranges = ", ".join(f"{n} in [{lo:g},{hi:g}]" for n, lo, hi in self.axis_ranges) or "no axis range"
         relative = "unstated" if self.mean_noise_ratio is None else f"{self.mean_noise_ratio:g}"
         assumption = Stated("two-moment dominance", f"A/sigma = {relative} where every scaled axis equals 1 (absolute "
-                            f"units) stays on one side of 1 over the corners of {ranges} (log-space tolerance "
-                            f"{LOG_RATIO_BOUNDARY_TOL:g}; near A = sigma neither regime's exponent holds, and the log D "
-                            f"forgetting time of a regime change is stated only under regime_change), A scaling as "
+                            f"units) stays on one side of 1 over the corners of {ranges} (log tolerance "
+                            f"{LOG_RATIO_BOUNDARY_TOL:g}; near A = sigma neither regime holds, and a regime change's "
+                            f"log D forgetting time is stated only under regime_change), A scaling as "
                             f"{self.mean_gradient} and one use's gradient noise sigma as {self.token_noise}; the "
                             "step's noise sigma / sqrt(P_noise) is read as sigma B^-1/2, so P_noise / B is fixed along the "
                             "scaled axes (not derived along width and depth).")
@@ -401,11 +401,11 @@ def _memory_error(data: TransformRuleData, clocks: MemoryClocks) -> str | None:
     that is a moving clock (slow) or a fixed one (hybrid, fixed: a tail on the moving beta2 is not hybrid); a filter
     without a tail has fixed memory."""
     if clocks.first == Mono() and clocks.second == Mono():
-        return None         # fixed clocks: betas are held constant, so any executed tail (whatever it reads) is O(1) memory
+        return None         # fixed clocks: betas held constant, so any executed tail (whatever it reads) is O(1) memory
     name = data.transform.name
     try:
-        filters = [[getattr(data, kind)(betas) for betas in MEMORY_PROBES]
-                   for kind in ("momentum_filter", "step_scale_filter")]
+        filters = [[data.momentum_filter(betas) for betas in MEMORY_PROBES],
+                   [data.step_scale_filter(betas) for betas in MEMORY_PROBES]]
     except NotImplementedError:
         return f"transform {name} declares no executed momentum filter, so its memory is unchecked"
     for probed in filters:
@@ -413,7 +413,8 @@ def _memory_error(data: TransformRuleData, clocks: MemoryClocks) -> str | None:
             return f"transform {name}: first-moment filter {probed[0]} changes its taps or tails with the betas"
         tails = [_tail_clock([f.tails[index][1] for f in probed], clocks) for index in range(len(probed[0].tails))]
         if None in tails:
-            return f"transform {name}: first-moment filter {probed[0]} decays at no integer power of 1 - beta1, 1 - beta2"
+            return (f"transform {name}: first-moment filter {probed[0]} decays at no integer power of 1 - beta1, "
+                    "1 - beta2")
         for clock in tails or [Mono()]:
             if (clock == Mono()) != (clocks.first == Mono()):
                 return (f"transform {name}: first-moment filter {probed[0]} has memory clock {clock}, but the declared "
@@ -833,6 +834,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if custom_clocks and not declared_response and not weak and not moment_error:
         moment_error = (f"transform {name}: nonstandard memory clocks off the weak force require a declared "
                         "response and covariance")
+    declared_filter = () if data.transform.executable else (DECLARED_MOMENTUM_FILTER,)
+    if not moment_error and (clocks.first != Mono() or clocks.second != Mono()):   # `_memory_error` reads the filter
+        assumptions += declared_filter
     moment_error = moment_error or _memory_error(data, clocks)
     biased_drift = None
     explicitly_undetermined = (memory is MemoryClass.FIXED and
@@ -887,6 +891,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if weak and memory is MemoryClass.HYBRID and grade.first == 1 and not first_damped:
         v = Mono()
     elif weak:
+        assumptions += [item for item in declared_filter if item not in assumptions]
         v, negative_tap, v_error = _squared_weight_ratio(data, (beta1, beta2), betas)
         if v_error:
             moment_error = moment_error or f"readout filter: {v_error}"
@@ -1030,14 +1035,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         else:
             assumptions.append(STEP_DIFFUSION_RESPONSE)
             step_diffusion = SDE_STEP_DIFFUSION.exponent(lr=lr, response=response, gain=lifetime)[0]
-    if (cap := data.transform.step_cap) is not None and isinstance(lr, Mono):
-        rms = update - lr if isinstance(update, Mono) else None
-        grows = [] if rms is None else [axis for axis in sorted(rms.axes) if rms.get(axis) > 0]
-        # a gradient-free step is bounded: its RMS rises at most to a constant, which the cap meets or not (stated)
-        if not data.transform.gradient_free_step and (rms is None or grows):
-            why = (f"its step RMS is not derived ({update.reason})" if rms is None else
-                   f"its step RMS grows like {rms} along {', '.join(grows)}")
-            unknown = Undetermined(f"transform {name}: {why}, so its cap may bind (`{cap.name}`)")
+    if (cap := data.transform.clip_premise) is not None and isinstance(lr, Mono):
+        if (binds := clip_binds(data.transform, update - lr if isinstance(update, Mono) else update)) is not None:
+            unknown = Undetermined(binds)
             lr = decay = decoupled = update = step_diffusion = unknown
             eps = unknown if eps is not None else None
             coupled_l2 = unknown if coupled_l2 is not None else None

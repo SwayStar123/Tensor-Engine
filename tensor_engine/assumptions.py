@@ -76,8 +76,10 @@ class Propagation:
 @dataclass(frozen=True)
 class ExactRank:
     """A flat update's rank r itself, read at the base build (`calculus.read_rank`): not a cap R the rules take the min
-    of with the fans."""
+    of with the fans. ``read``: `read_rank`'s, whose shrinking r holds until its crossing at one term per step (a
+    declared rank cannot shrink); not compared."""
     r: Mono
+    read: bool = field(default=False, compare=False)
 
     def __str__(self) -> str:
         return f"exactly {self.r}"
@@ -352,13 +354,13 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
 
 TRAINING_GRADIENT_LR = Stated(
     "gradient-linear lr at the training gradient",
-    "an update linear in the gradient is sized by the training-scale gradient, above the init-scale one; "
-    "until training aligns the sum it sits below maximal by the ratio of the init-scale to the training-scale gradient")
+    "a gradient-linear update is sized by the training-scale gradient; until training aligns the sum, lr sits below "
+    "maximal by the ratio of the init-scale to the training-scale gradient")
 
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",
-    "the loss's input gradient is Theta(1) per coordinate (`Graph.loss`); cross-entropy over a scaled class dim has "
-    "RMS classes^-1/2 (its l1 norm is at most 2)")
+    "the loss's input gradient is Theta(1) per coordinate (`Graph.loss`); cross-entropy over a scaled class dim is "
+    "RMS classes^-1/2 (l1 at most 2)")
 
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",
@@ -430,15 +432,14 @@ EXACT_CANCELLATION = Stated(
 LOSS_INVARIANT_PARAMETER = Stated(
     "loss-invariant parameter",
     "The gradient is identically zero wherever defined (`onset.invariant_params`: a key bias before a softmax, a "
-    "one-entry gain before a normaliser), up to rounding, so the derivation does not step it (no update, lr, eps, "
-    "weight decay or beta clocks; one zero at init stays zero, its op dropped): decay would shrink it, and a "
-    "scale-invariant step would make the rounding residue a full-size step (`exact cancellation`).")
+    "one-entry gain before a normaliser), up to rounding, so the parameter is not stepped (no lr, eps, decay or beta "
+    "clocks; one zero at init stays zero, its op dropped): decay would shrink it, and a scale-invariant step would "
+    "make the rounding residue full-size (`exact cancellation`).")
 
 UNREACHED_PARAMETER = Stated(
     "unreached parameter",
-    "No loss or returned tensor is computed from this parameter, so it has no gradient and no derived rule: it is left "
-    "out of the optimizer (no lr, eps, weight decay or beta clocks), gets no multiplier, and keeps the module's own "
-    "init.")
+    "No loss or returned tensor is computed from this parameter: no gradient, no rule. It is left out of the "
+    "optimizer, gets no multiplier and keeps the module's own init.")
 
 EXACT_COPIES = Stated(
     "bitwise copies",
@@ -578,9 +579,9 @@ BALANCED_EXPOSURE = Stated(
 
 ROUTED_SELECTION = Stated(
     "routed member selected every step",
-    "Each member of a top-k route is selected at every step. In truth it is selected with probability between "
-    "c / (1 + c) and 2 c / (1 + c), c = P k / N, so where c falls along an axis its expected change falls with it, "
-    "which no rule reads; its change rows are crossed there (`route.selection_crossovers`).")
+    "Each member of a top-k route is selected at every step; in truth with probability between c / (1 + c) and "
+    "2 c / (1 + c), c = P k / N. Where c falls along an axis the member's expected change falls with it; no rule reads "
+    "this, so its change rows are crossed there (`route.selection_crossovers`).")
 
 ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",
@@ -734,9 +735,9 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
 
 SYMMETRIC_ACT_INPUT = Stated(
     "symmetric activation input",
-    "an activation's pre-activation is read at init as a centred Gaussian (the width limit): the lower bounds of "
-    "silu, gelu, relu6, hardswish and hardsigmoid (`act_silu_lower`, ...) pair phi(z) with phi(-z), so a skewed or "
-    "shifted input law (a bias, a mean) can put their output below the bound")
+    "an activation's pre-activation is a centred Gaussian at init: the lower bounds of silu, gelu, relu6, hardswish "
+    "and hardsigmoid pair phi(z) with phi(-z), so a skewed or shifted input (a bias, a mean) can put the output below "
+    "the bound")
 
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
@@ -787,11 +788,10 @@ TRAINED_GAIN_READING = Stated(
 UNIFORM_IDS = Stated(
     "uniform ids",
     "a lookup's ids follow the one-hot encoding's law (`param_geometry.LOOKUP_ENCODINGS`: uniform, two uses share an "
-    "id with chance 1 / size), so each row's gradient sums batch x uses / size terms, and a read row's mean-loss gradient is "
-    "max(1 / size, 1 / uses) of one use's (per example, at a fixed batch; `linear.read_share`): its lr, eps and "
-    "decay rest on it. A skewed law (Zipf) gives its top id up to a fixed fraction of the uses, more terms and a "
-    "larger gradient than read along a growing vocabulary; `breaks` bounds the safe size from above only for a K that "
-    "is attained")
+    "id with chance 1 / size), so a row's gradient sums batch x uses / size terms and its mean-loss gradient is "
+    "max(1 / size, 1 / uses) of one use's (`linear.read_share`): its lr, eps and decay rest on it. A skewed law (Zipf) "
+    "gives its top id more terms and a larger gradient; `breaks` bounds the safe size from above only for a K that is "
+    "attained")
 
 
 @dataclass(frozen=True)

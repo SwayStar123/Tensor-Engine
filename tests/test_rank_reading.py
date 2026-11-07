@@ -684,6 +684,8 @@ def test_a_declared_shrinking_rank_is_refused_as_a_mono_or_an_exact_rank(optimiz
     for rank in (Mono.of(width=-1), ExactRank(Mono.of(width=-1))):
         with pytest.raises(ValueError, match="cannot shrink along an axis"):
             optimizer(rank=rank)
+    read = ExactRank(Mono.of(width=-1), read=True)      # `read_rank`'s: holds until one term per step
+    assert optimizer(rank=read).rank == read
 
 
 def test_a_routed_member_without_its_exposure_refuses_only_the_rank_reading():
