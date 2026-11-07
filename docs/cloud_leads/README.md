@@ -88,6 +88,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 91 | generality audit group 4: the scan's memory regime and silent caps |
 | 92 | generality audit group 6: claims, attainment and their readers |
 | 93 | explain the duration exponent γ ≈ 0.36 (P1.7): stability cap vs spectrum endpoint (p23) |
+| 94 | measure the seed-noise cut from coupled widths (nested init) and common random numbers on the gates |
+| 95 | moonshots 3: p24 / p26 / p27, engine triage first, then formalise the core |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
@@ -144,9 +146,10 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - tests that test what they claim;
   - code quality and bloat, including overlong docs.
   Fix every must-fix item and re-review. Discard items whose only concern is breakage or compatibility.
-- **Local Codex-backed leads** run headless: background-task notifications never reach them. After launching Codex
-  Cloud tasks, wait in the foreground (a `codex cloud status <id> < /dev/null` loop, 120 s sleeps) and never end a
-  turn waiting for a notification.
+- **Never end a turn waiting for a background job** (a build, a test run, a subagent, a Codex task). Its
+  completion notice often doesn't wake a cloud or headless session, and the task sits idle for hours. Run long jobs in
+  the foreground with the longest timeout, or wait in a foreground loop (`until <done-check>; do sleep 60; done`),
+  repeated as needed.
 - **New Lean theorems** also get the adversarial statement review (`docs/cloud_tasks.md`, "Statement quality bar").
 - **Never regenerate `tests/golden/execution.txt`.** It is regenerated on the Windows reference machine. If your change
   alters it, say so in the PR and list which lines change and why.

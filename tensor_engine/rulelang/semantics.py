@@ -219,9 +219,12 @@ def _eval_Sub(node, env) -> list:
 
 
 def _eval_Scale(node, env) -> list:
-    terms = evaluate(node.e, env)
-    claim = getattr(claims_package, node.claim)
-    k = claim.value(node.name) if node.term is None else claim.coef(node.term, node.name)
+    return _scaled(evaluate(node.e, env), getattr(claims_package, node.claim), node.name, node.term)
+
+
+@rules.constant_read
+def _scaled(terms: list, claim, name: str, term: int | None) -> list:
+    k = claim.value(name) if term is None else claim.coef(term, name)
     if k < 0 and len(terms) > 1:
         raise ValueError(f"a negative scale of {len(terms)} terms")
     return [t * k for t in terms]

@@ -762,6 +762,18 @@ def test_the_gate_is_the_allowance_plus_k_standard_errors():
     assert off([_check(0.15 + k * 0.01 + 1e-3)] * 2, 0.15) == []        # two checks: a larger k each
 
 
+def test_the_gates_level_counts_a_floored_check_as_two_tests():
+    """A floor is a second test at the level: with one floored check ERROR_RATE splits over 3 tests, so a slope beyond
+    the margin at a split over 2 but inside the one over 3 passes beside it and fails beside a plain check."""
+    floored = _check(-0.5, side=UPPER, floor=-0.5)
+    assert validate.n_tests([floored, _check(0.0)]) == 3
+    narrow, wide = (_check(0.0).margin(validate.ERROR_RATE / tests) for tests in (2, 3))
+    between = _check(0.15 + (narrow + wide) / 2)
+    assert narrow < wide
+    assert off([between, _check(0.0)], 0.15) != []
+    assert off([between, floored], 0.15) == []
+
+
 def test_a_bound_is_open_on_its_side_only():
     for side, allowed in ((UPPER, -1.0), (LOWER, 1.0)):
         assert off([_check(allowed, side=side)], 0.15) == []

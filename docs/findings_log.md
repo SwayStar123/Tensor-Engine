@@ -96,6 +96,59 @@ An SGD step of the use mean over P positions on incoherent gradients (noise targ
 step's noise; test_rule_findings `test_sgd_lr_holds_for_the_use_mean_step`). The engine's init-scale reading
 (`ParamResult.grad_init`) gives this on attention, where the positions are a tensor dim (seq^-1/2), but keeps P^0 on the
 `Graph.positions` axis, so there it is pinned, not derived. Open.
+
+## 2026-11-06 — The gain-1 cycle's mixture bounds a feedback expansion's RMS
+
+Refines the gain-1-cycle entry below (HyperFeedback claims, p18). Two executed stacks of hyper-residual blocks differ by
+Σ_k z^k V_k at z = 1, z a marker on the mixer feedback and V_k the part with k feedback passes. In z, the state's RMS²
+is (1/(nd)) Σ_(i,j) ⟨V_i, V_j⟩ z^(i+j), with cross terms of either sign, and RMS ≤ Σ_k |z|^k RMS(V_k), equal for
+z ≥ 0 when the V_k lie on a common ray; at z = 1 this bounds the executed stacks' difference
+(`executed_stack_rms`). This concerns the expansion in z, not the engine's row, a law in y; z is not
+identified with y^(μ/p). The conclusion (law undetermined, fit the tied row directly) stands.
+
+## 2026-11-06 — Executed Sinkhorn's column sums converge to 1 − ε, with proved n-free sensitivity ε C ρ^(K−1)
+
+gpt-6-pro's p19, formalised on `Ops.sinkhorn` (claims.SINKHORN_COLUMN_SENSITIVITY, task 83), says three things.
+- The executed column sums tend to 1 − ε, not 1: the defect from one tends to ε. This lies inside SINKHORN_EXECUTED's
+  defect band [ε/(T+ε), ε/(m+ε)], since m ≤ 1 − ε ≤ T, and refines it: |c_K − (1 − ε)| ≤ ε D/(h+ε) q^(K−2).
+- The column sums' logit gradient is ≤ ε C ρ^(K−1) in ℓ1 (sup over |E| ≤ 1), with C, ρ < 1 independent of n and K,
+  and of ε on ε ≤ 1/2. So the copy rule's fixed-count hypothesis is a theorem, under bounded logits. Read per entry
+  (the rules' RMS exponents) the bound loses a factor n: a declared iteration growth still allows C a matrix-size
+  factor.
+- The derivative is nonzero at every finite K, even at uniform logits (p19's closed form, checked against autograd but
+  not formalised): the defect is small, not zero.
+
+The proof route differs from p19's. The rate is proved at H + 1 by Taylor interpolation of a K-uniform second-derivative
+bound, not at H through the fixed point's derivative. Real arithmetic: float rounding is not covered.
+
+## 2026-11-06 — Ties are nearly everywhere: almost every row a crossover reaches mixes a claim-free path with a claim-reading one
+
+Probing every crossover of both release models (engine and μP arms), the lowered small probe leaves almost every reached
+row unmoved while the raised one moves it (down 0, up 1): llama's logit and stream changes, DeepSeek's head, keymask_1
+and mix_5 (engine) and its stream changes, which also sit on a gain-1 cycle. So the rows are not pure powers of the
+claim, and `Reach.law`'s single power was exact for almost none of them. Such a row sums paths: RMS² =
+Σᵢⱼ⟨Vᵢ,Vⱼ⟩z^{i+j}, a polynomial in the paths' claim factor with a Gram matrix (paths can cancel) that the
+initialization, optimizer and exponents do not determine (gpt-6-pro P18, Theorems 3 and 5; unverified). A two-path
+tie with z² = 1 + βu has RMS² = A + B + 2C + (B + C)βu − Cβ²u²/4 + Cβ³u³/8 − 5Cβ⁴u⁴/64 + …: it departs from a pure
+power only through the correlation C, which is free, so a truncation's bias on the leading term has no derived sign.
+
+## 2026-11-06 — Gate 1a.1's mixed-row null must carry its law's remainder: Llama needs a sixth width, DeepSeek's decoder stream cannot be shown free of slow decay
+
+Gate 1a.1 fits a mixed row's RMS² as a series in u to the highest order the widths identify (third at 128–2048) and
+derives its seed count so the lack-of-fit F sees an n^−0.3 decay. The truncation remainder is a fixed misfit whose F
+noncentrality grows with the seeds just as the decay's does, so at the derived counts the F failed correct mixes (an
+independent review: 19× the level at 1912 seeds). No measured quantity bounds the remainder (paths can cancel), and a
+pilot-estimated bound would absorb a real decay, so the null now rests on a stated family: nonnegative path correlations
+and β at most the crossover's own reading, ratio^(p·gap). The tighter β ≤ 1 (the series' radius) is contradicted by
+Llama's logit slopes (−0.17, −0.23 against a family maximum of −0.11). Within the family the F is tested at the
+noncentral quantile of its remainder bound, calibrated at any seed count. The cost: at 128–2048 the μP logit change's
+decay residual barely exceeds the bound (2.5 vs 2.3·10⁻⁵), so Llama needs 108 258 seeds; with 4096 added and the order
+held at third, 59 (measured pilot). DeepSeek's decoder stream (a 4-mixer cycle, crossover ratios up to 25) has a bound
+(0.03–0.13) far above its decay residual (≤ 3·10⁻⁴) under every option, so it cannot be shown free of a slow decay at
+any count; a narrower family would not come from the derivation, so the row keeps its other tests, unpowered against
+slow decay, and DeepSeek's count (15 555; 318 projected with 4096) comes from the rest. Pilot plug-ins give a count a
+90% range of about ×0.3–8.7.
+
 ## 2026-11-06 — mHC depth rules match p21; mixing-only gradients are upper bounds; Sinkhorn ε reads at depth scale
 
 Against gpt-6-pro p21 (unverified), on the mHC conformance graph and DeepSeek-V4 (reduced):
@@ -203,6 +256,39 @@ large f (f (1 - beta) > 1: `param_groups` raises), which the power form never do
 fuzzer tests (the SCG paper states its alpha as 1 - beta). So the linear rendering stays, a stated convention
 ("beta clock kept"); neither form is the finite-K optimum. A clock beyond the horizon (a > 1) has a = 1's grade (p15
 Lemma 3, unverified) and derives; only an uncorrected running second moment under it is refused.
+## 2026-11-06 — Witness rows cite by dataflow; shortconv's change through random taps was wrongly "exact"
+
+Nondegeneracy rows now cite the ATTAINS keys of the rule terms they are (`attainment.Symbolic` tags every claim
+output and helper gain, so a term's factors are what it was built from, all needed): uncited rows over the
+positivity graphs plus a dropout attention block and a transformer went from 3202 to 0; of the rows origin/master
+also builds, none went from upper_only to attained. The value-matching attribution it replaces cited one of several
+claims by OR (a route's weight change and the product rule, constant outputs "near" any term). Two rule terms of a
+row's value now stand in for each other only as summands of one claim reading. Shortconv's `dx0+sigma` change term
+was "exact" (shortconv_window (1)); the identity needs taps independent of the window, which a training change
+breaks, as for linear's `W_random @ dx`: now upper_only (two shortconv change rows attained -> upper_only). Also
+upper_only: `routed_effective_positions` (only M's law is proved, P_eff = Theta(M) is stated) and `linear_lookup`
+on an input change or gradient (a one-hot graph input has neither).
+
+## 2026-11-06 — Executed softplus is not Lipschitz: a 2e-9 jump at torch's threshold; [dx] rests on rare straddles
+
+`F.softplus` (threshold 20) returns x above 20 and log1p(e^x) at 20, a jump of τ = log(1 + e^-20) ≈ 2.06e-9 over ℝ
+and in float64 (in float32 log1p(e^20) rounds to 20.0: no jump); sqrt_softplus jumps by at most 2.3e-10.
+ACT_SOFTPLUS_LIPSCHITZ proves ms(Δ) ≤ 2c² ms(d) + 2τ_f² s, s the fraction of entries straddling 20. The delta rule's
+[dx] reads it with E s = O(E ms(d)) (`assumptions.SOFTPLUS_RARE_STRADDLE`, the Lean link's hypothesis, stated by every
+softplus act op). With an unbounded input (a Gaussian pre-activation, a nonzero change) entries straddle with
+positive probability at every N: E s ≈ p_X(20) E|d| ~ N^δ, so the hypothesis fails for δ < 0 and [dx] drops a floor
+τ² p_X(20) E|d| (~2e-105 E|d| at unit variance): the exponent rests on that approximation. The backward maps
+(`Ops.softplusVjp` / `sqrtSoftplusVjp`, ATen's formula) keep |vjp| ≤ |dy|, |dy| / 2. In float64 torch,
+softplus(−745) can underflow to 0, making sqrt_softplus' gradient inf there (the ℝ claims do not see it).
+
+## 2026-11-06 — Attainment no longer borrows other roles' rows: relu6 / hardswish / hardsigmoid networks derive
+
+`attainment` used to fall back to every ATTAINS row of a claim term when none matched the row's role. With the
+fallback removed (GA2 L-2) and the lower-moment claims (L-3): (a) pre-norm transformers with relu6, hardswish or
+hardsigmoid used to raise `DerivationError: … 0 matching positivity classifications` and now derive (exponents as for
+gelu); (b) gelu_tanh before a norm no longer states `attained divisors` (ACT_GELU_TANH_LOWER; exponents unchanged); (c)
+nondegeneracy rows that were "attained" / "upper_only" only through a borrowed entry lost that status, and a
+trained-scale row T[x] is a definition.
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
