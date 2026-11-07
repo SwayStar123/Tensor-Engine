@@ -6,7 +6,6 @@
    abs's (act_abs_forward). Activations bounded only on a bounded range (`actRangeExec`: exp, act_exp_forward). -/
 import TensorEngine.AbsInt.Kinds.Act
 import TensorEngine.AbsInt.Pre.ActMore
-import TensorEngine.OpsReal.ElementwiseVjp
 import TensorEngine.Proofs.Routing
 
 namespace TensorEngine.AbsInt

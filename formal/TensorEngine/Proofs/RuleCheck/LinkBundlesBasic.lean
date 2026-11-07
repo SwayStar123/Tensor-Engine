@@ -1,7 +1,6 @@
 /- The part of `Proofs/RuleCheck/LinkBundles.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.OpsReal.Elementwise
 import TensorEngine.OpsReal.ElementwiseVjp
 import TensorEngine.OpsReal.GeluTanh
 import TensorEngine.Proofs.RuleCheck.ConcreteDeepBasic
