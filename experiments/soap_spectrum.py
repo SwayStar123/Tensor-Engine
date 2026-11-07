@@ -15,9 +15,13 @@ from __future__ import annotations
 
 import argparse
 import math
+from pathlib import Path
+import sys
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.geometry_presets import BASE, batch, data
 from experiments.update_gain import TUNED_128, build

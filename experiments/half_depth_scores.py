@@ -4,9 +4,13 @@ parameters on the same (trained) stream; drift: that rerun minus the init. RMS s
 from __future__ import annotations
 
 from contextlib import contextmanager
+from pathlib import Path
+import sys
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.model_zoo.models import deep_transformer

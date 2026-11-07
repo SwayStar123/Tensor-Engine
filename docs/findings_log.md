@@ -3,6 +3,70 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-07 — Coupled widths: the shared data stream gives most of the seed-noise cut; nesting gives no gate-level gain
+
+Task 94, CPU, Llama, 32 seeds (`experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py`,
+`nested_init.py`; theory: gpt-6-pro's P28 answer, unverified). Designs: independent (own seed per width and lr),
+registered (seed s everywhere: data and per-width init already shared; the design in force), coupled (registered plus
+nested init, exact marginals). Every level, power and count below is conditional on the measured covariance (Gaussian
+simulation, not held out); counts are on the 20 seeds after a 12-seed control pilot and move by up to ×2 with the seed
+set; simulated counts are estimates (Monte Carlo bands within about ±10 %, five non-monotone near the count;
+`results/*/analysis.md`).
+
+Gate 1a.1 (widths 128–2048, 10 steps; the four low-side rows are mixed, remainder 2.3e-5, 1 lack-of-fit df). Variance
+ratio independent / coupled (registered / coupled) on the delta rows: successive differences 3.2–11.9 (1.7–2.0), lack-
+of-fit numerator 8.1–20.5 (1.5–3.2), log-slope 0.7–2.6 (0.7–1.0); P28 eq. 12's nested prediction is within ×3.5. At
+level 0.05 on the law the shipped F rejects ≈ 0 and a Hotelling F on per-seed residuals 0.044–0.053 (exact given the
+seed-mean weights at remainder 0; a plug-in null at a remainder); against PROTOCOL's n^-0.3 decay at 32 seeds Hotelling
+fires at 0.90–0.99 on the engine rows, the shipped F at 0.002–0.39. Gate counts at the family level with Llama's 204
+conformance checks (shipped F simulated through `coord.low_side`, / Hotelling): independent 3403 / 4558, registered 1908
+/ 1064, coupled 6881 / 2253. Best: registered + Hotelling (×3.2 fewer seeds than independent + shipped); every count is
+set by the mixed-row remainder null, not noise. Nesting raises the shipped count; controls (init role norms, token χ²,
+exact means) help the independent design and the coupled design's shipped count (6881 → 3386) and hurt the registered
+one.
+
+Gate 2.1 (toy: widths 32 / 64 / 128, 200 steps, a synthetic Markov source, 7-point half-octave grid). The drift
+statistic's variance falls 11.8× from independent to registered; nesting raises it 2.3× (the shipped count, limited by
+its 1 residual df, is unchanged). The shipped pipeline's simulated count (all 32 seeds' covariance, zero drift assumed,
+every seed on the full grid) is 78 / 12 / 11 seeds; its residual SE has 1 df at 3 widths. It over-passes at +τ on the
+measured covariance (0.067 registered, 0.073 coupled, at 0.05); the per-seed slope TOST holds (0.046–0.053) and needs 10
+/ 3 / 4 seeds; the derivative contrast (eq. 66, h = 2 steps) 7 / 4 / 4. P28 Thm 21's ratio-free test (and its common-
+optimum rejection): no certified decision in floating point at 3 widths, affirmative or negative (a near-collinear probe
+gives a witness margin 4.53 where 70-digit evaluation gives T² ≈ 4.9e17 against 8.0); it would need verified evaluation
+of its pencil, so it is not in the code. Init controls never help. The toy's engine optimum drifts −0.47 octave per
+doubling: open, toy-specific until shown otherwise (task 96).
+
+## 2026-11-07 — The first test of the engine's weak-force duration rule: 0.33 against one half, unresolved between p23's cap and spectrum law
+
+**What it tests.** The 2026-10-02 γ = 0.36 was HyperP (`experiments/peak_horizon.py` at 424818eea, removed in #58
+(300de25e7)), whose duration lr the engine leaves undetermined on its hidden matrices and unembed (weak force), so it
+tested nothing. Here mup Adam with fixed betas
+(0.9, 0.99) gets B^½ D^-½ on every parameter (`duration_gamma.engine_gamma`). That rule rests on the weak-force
+convention A ∝ σ D^-½, which the engine asserts rather than derives. γ therefore tests that convention, against p23's
+alternatives: a cap, or a residual spectrum. A signal profile A/σ ∝ D^-ω is another candidate.
+
+**Setup.** Task 93, CPU, shipped path. d_model 32 with 5 seeds (d_model 64 with 3), seq 32, batch 16. The estimand is the
+optimum of the seed-median val curve (the typical run). The seed-mean curve's optimum (the expected loss, which p23
+Thms 5 and 7 concern) is reported alongside. A verdict "excludes" a value only when the percentile, basic and
+jackknife-t 95% intervals all do.
+- **γ (median / mean curve):** cosine 0.327 / 0.332 over 1k–32k; linear 0.414 / 0.318 and constant 0.566 / 0.395 over
+  1k–16k. Every slope excludes 0 and none excludes ½. For cosine the bootstrap percentile interval [0.065, 0.337] has the
+  point at its top (bias −0.05) and the basic interval [0.318, 0.590] holds ½. d_model 64: 0.17, not distinguishable.
+- **Spectrum law (Thm 5) not excluded.** q is the bias decay L∞ + C t^-q of a constant-lr run, over the sweep's own lr
+  time t = 2^k I_s T at the tuned peaks k, for T = 1k–16k (t = 9–67).
+  - Batch 16: q = 0.46 [0.31, 0.61] at lr 2^-10 and 0.39 [0.08, 0.71] at lr 2^-9 (5 seeds each). The two lrs differ by
+    0.02 in L(t) against a 0.13 drop.
+  - Batch 256, lr 2^-9: q = 0.55 [0.28, 0.82] (5 seeds), excluding the 59/48 that Thm 5 needs for γ = 0.36. But at
+    q's upper end Thm 5 allows cosine γ up to 0.13, which overlaps the percentile interval [0.065, 0.337]. Its L(t)
+    sits 0.10–0.12 below batch 16's, so noise build-up dominates the batch-16 curves. Whether batch 256 is noise-free
+    is unchecked (one batch size).
+  - A single-seed GGN heat-trace q at step 800 (0.09 [−0.20, 0.37], mostly unconverged) does not settle it.
+- **Cap (Cor. 4.1) not excluded.** The optimum is flat over 1k–4k and the cap fit breaks at 2.9k. The bend test (p 0.26)
+  rejects a true cap 34% of the time at 5 seeds and 83% at 40, in a simulator at the measured operating point. That
+  simulator does not reproduce the real bootstrap bias, so its calibration is approximate. The edge ratio is a lower
+  bound (seed 0) and cannot exclude a cap.
+- **Slow mode:** some (init, data) pairs train about 0.1 nats worse from early on, at some lrs. This separates the median
+  and mean estimands.
 ## 2026-11-06 — The gain-1 cycle's mixture bounds a feedback expansion's RMS
 
 Refines the gain-1-cycle entry below (HyperFeedback claims, p18). Two executed stacks of hyper-residual blocks differ by
@@ -162,6 +226,39 @@ large f (f (1 - beta) > 1: `param_groups` raises), which the power form never do
 fuzzer tests (the SCG paper states its alpha as 1 - beta). So the linear rendering stays, a stated convention
 ("beta clock kept"); neither form is the finite-K optimum. A clock beyond the horizon (a > 1) has a = 1's grade (p15
 Lemma 3, unverified) and derives; only an uncorrected running second moment under it is refused.
+## 2026-11-06 — Witness rows cite by dataflow; shortconv's change through random taps was wrongly "exact"
+
+Nondegeneracy rows now cite the ATTAINS keys of the rule terms they are (`attainment.Symbolic` tags every claim
+output and helper gain, so a term's factors are what it was built from, all needed): uncited rows over the
+positivity graphs plus a dropout attention block and a transformer went from 3202 to 0; of the rows origin/master
+also builds, none went from upper_only to attained. The value-matching attribution it replaces cited one of several
+claims by OR (a route's weight change and the product rule, constant outputs "near" any term). Two rule terms of a
+row's value now stand in for each other only as summands of one claim reading. Shortconv's `dx0+sigma` change term
+was "exact" (shortconv_window (1)); the identity needs taps independent of the window, which a training change
+breaks, as for linear's `W_random @ dx`: now upper_only (two shortconv change rows attained -> upper_only). Also
+upper_only: `routed_effective_positions` (only M's law is proved, P_eff = Theta(M) is stated) and `linear_lookup`
+on an input change or gradient (a one-hot graph input has neither).
+
+## 2026-11-06 — Executed softplus is not Lipschitz: a 2e-9 jump at torch's threshold; [dx] rests on rare straddles
+
+`F.softplus` (threshold 20) returns x above 20 and log1p(e^x) at 20, a jump of τ = log(1 + e^-20) ≈ 2.06e-9 over ℝ
+and in float64 (in float32 log1p(e^20) rounds to 20.0: no jump); sqrt_softplus jumps by at most 2.3e-10.
+ACT_SOFTPLUS_LIPSCHITZ proves ms(Δ) ≤ 2c² ms(d) + 2τ_f² s, s the fraction of entries straddling 20. The delta rule's
+[dx] reads it with E s = O(E ms(d)) (`assumptions.SOFTPLUS_RARE_STRADDLE`, the Lean link's hypothesis, stated by every
+softplus act op). With an unbounded input (a Gaussian pre-activation, a nonzero change) entries straddle with
+positive probability at every N: E s ≈ p_X(20) E|d| ~ N^δ, so the hypothesis fails for δ < 0 and [dx] drops a floor
+τ² p_X(20) E|d| (~2e-105 E|d| at unit variance): the exponent rests on that approximation. The backward maps
+(`Ops.softplusVjp` / `sqrtSoftplusVjp`, ATen's formula) keep |vjp| ≤ |dy|, |dy| / 2. In float64 torch,
+softplus(−745) can underflow to 0, making sqrt_softplus' gradient inf there (the ℝ claims do not see it).
+
+## 2026-11-06 — Attainment no longer borrows other roles' rows: relu6 / hardswish / hardsigmoid networks derive
+
+`attainment` used to fall back to every ATTAINS row of a claim term when none matched the row's role. With the
+fallback removed (GA2 L-2) and the lower-moment claims (L-3): (a) pre-norm transformers with relu6, hardswish or
+hardsigmoid used to raise `DerivationError: … 0 matching positivity classifications` and now derive (exponents as for
+gelu); (b) gelu_tanh before a norm no longer states `attained divisors` (ACT_GELU_TANH_LOWER; exponents unchanged); (c)
+nondegeneracy rows that were "attained" / "upper_only" only through a borrowed entry lost that status, and a
+trained-scale row T[x] is a definition.
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 

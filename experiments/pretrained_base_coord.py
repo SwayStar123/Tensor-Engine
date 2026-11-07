@@ -8,11 +8,14 @@ import json
 import math
 from functools import lru_cache
 from pathlib import Path
+import sys
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.lora_coord_check import CodeBytes, DEPTH, EPS, HEAD, LR, RANK, SEQ, parse_integers
 from experiments.models.lora import add_lora, load_base, lora_gpt

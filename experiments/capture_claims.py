@@ -7,10 +7,14 @@ the causal attention bound, the depth counterexamples. Prints each quantity next
 from __future__ import annotations
 
 import math
+from pathlib import Path
+import sys
 
 import numpy as np
 import torch
 from scipy import integrate
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine.newton_schulz import newton_schulz_polynomial, orthogonalise
 

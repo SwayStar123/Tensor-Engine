@@ -8,12 +8,14 @@ random-bias graph), each slope printed next to the engine's derived exponent, se
 import argparse
 import json
 import re
+import sys
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import torch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.primitives import of
 from tensor_engine.primitives.hyper_residual import conformance_graph

@@ -8,8 +8,10 @@ import json
 import math
 from pathlib import Path
 import shutil
+import sys
 import tarfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from . import analyze
 from experiments import verdicts
 from . import sweep

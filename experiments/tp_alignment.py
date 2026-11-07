@@ -16,6 +16,10 @@ Symbolic only (no training); `tp_engine_check` checks the consequences numerical
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, MUON, SGD
 from tensor_engine.provenance import change_coherence, first_steps, init_provenance, update_structures
