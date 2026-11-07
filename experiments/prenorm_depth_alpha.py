@@ -4,9 +4,13 @@ from __future__ import annotations
 import argparse
 import copy
 from dataclasses import dataclass
+from pathlib import Path
+import sys
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, derive_for, parameterize
 from tensor_engine.model_zoo.models import prenorm_mlp_stack

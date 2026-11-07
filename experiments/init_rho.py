@@ -7,7 +7,11 @@ nonlinearities create correlation across positions, which later layers inherit.
 """
 from __future__ import annotations
 
+from pathlib import Path
+import sys
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS

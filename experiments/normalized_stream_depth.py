@@ -23,9 +23,13 @@ import copy
 import json
 from collections.abc import Iterable, Sequence
 from fractions import Fraction
+from pathlib import Path
+import sys
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.normalized_stream_common import D, block_values, forward, stream_states, train_step
 from experiments.prenorm_depth_alpha import BASE_EPS, BASE_LR, mean_square, slope_with_se

@@ -11,8 +11,12 @@ blocks' interior feature change (feature learning: flat = non-lazy, decaying = l
     python -m experiments.alpha_half_interior
 """
 import math
+from pathlib import Path
+import sys
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, Assumptions, Mono, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
