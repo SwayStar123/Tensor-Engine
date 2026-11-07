@@ -45,7 +45,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)
 - **Batch / duration critical path.** The axis with the weakest evidence.
-  - explain γ (0.36 measured vs ½; p10's γ = 1 − 1/(p+v) is a candidate): P1.7;
+  - γ is a finite-range, width-dependent slope (0.36 / 0.17 at d_model 32 / 64); p23's cap and spectrum law both fail
+    (task 93); what sets it is open: P1.7;
   - a moving-parameter weak limit for concrete chains (p9 / p15's local-to-global lemma needs derived defects): P0.11;
   - the critical batch from the per-state invariants (p11).
 - **gpt-6-pro.** Prompts only from the fuzzer's Q1 / Q2 and task 72's remaining AbsInt obligations, one lemma per
