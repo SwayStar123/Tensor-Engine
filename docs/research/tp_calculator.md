@@ -15,14 +15,12 @@ the zoo, the corpus and the fuzz graphs (`results/tp_reference/REPORT.md`). Open
   not 5, so the alignment takes a width-growing number of steps: an onset over-claim; rows stay real;
 - nondegeneracy rows (F3, q/k-norm gains): the stated training-built means are not certified (a joint law through
   softmax, norm and sigmoid; no low-dimensional quadrature);
-- Gemma's init `logits` (hf_gemma, hf_gemma3; engine r^0, TP r^-1/2): the engine is wrong, a real row, and its own
-  `issues` says so (`_own_component_issues`). The LP reads `claims.LINEAR_INIT_COHERENT` with the own row at the
-  head input's full scale; the √d-scaled embedding enters the stream at n^-1/2 (σ = n^-1) beside Θ(1) blocks (fresh
-  matrices' outputs, odd in their own sources), so the final norm leaves an own fraction n^-1/2: n σ n^-1/2 = n^-1/2,
-  the CLT term's order. Width 8-256, 8 seeds (scratch measurement, not committed): own-token rows slope -0.41, others
-  -0.50. Root fix: the own fraction
-  as an LP term (own_e − max(e, blocks) through the norm: non-convex, a case split); with no free head multiplier the
-  maximal init is then σ = n^-3/4 (logits Θ(1) at the own rows only; not run);
+- Gemma's init `logits` (engine r^0, TP and finite width r^-1/2; the engine flags it, `_own_component_issues`): the LP
+  reads `LINEAR_INIT_COHERENT`'s own row at the head input's full scale, but the final norm leaves an own fraction
+  n^-1/2 beside Θ(1) blocks. Root fix: the own fraction as an LP term (non-convex, a case split; σ n^-1 → n^-3/4);
+- open at onset's fixed point, neither shown attained nor stated (REPORT pass 2, 54 rows): parallel_block / qwen3-MoE
+  rows reading earlier steps' deficit through the eps-damped copy chain (finite width trends toward the engine by step
+  5), fuzz 28's Sinkhorn mixer and its init gradient (F11);
 - the limit's eps regime is `program.symmetry`'s rtol, not `REACH`; unheld below-crossovers (l2 norms, normalised
   residual, depth_read, rank readings) stay "crossover", with no derived prediction past them;
 - out of reach: buffer RoPE (no module at virtual size), `score_bias`, feature `concat`, `unfold`, inputs with a growing

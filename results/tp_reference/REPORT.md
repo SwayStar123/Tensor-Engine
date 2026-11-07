@@ -130,7 +130,7 @@ Real rows on these graphs: 439 → 283, all TP smaller. Not like-for-like: 13 ru
 | At the fixed point, slow alignment: fuzz 25 60, fuzz 34 6 | 66 | real | Onset over-claim: finite width reaches the engine's slopes by step 20, not 5 (tp_calculator.md). |
 | At the fixed point, fuzz 28 (Sinkhorn mixer, F11) | 12 | real | **Open: neither shown attained nor stated.** |
 | F11 init gradient, fuzz 28 (step-0 gradient, step-1 update) | 12 | real | **Open: neither shown attained nor stated.** |
-| Gemma init logits | 4 | real | Engine over-claim, flagged in `Derivation.issues` (own-component reading); handled elsewhere. |
+| Gemma init logits | 4 | real | Engine over-claim, flagged in `Derivation.issues` (own-component reading); root fix in tp_calculator.md. |
 
 F3 evidence. The stated mean was tested and lies below its floor (q/k-norm 0.81 sd). Finite width
 (`python -m experiments.tied_knorm --case untied --steps 1|2 --optimizer sgd|adam`, 8 seeds, r = 1..64):
