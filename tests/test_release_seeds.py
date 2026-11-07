@@ -734,3 +734,20 @@ def test_the_bound_covers_the_true_count_and_the_plug_in_does_not():
     assert np.mean([n >= found["truth"] for n in found["bound"]]) >= floor
     assert np.mean([n >= found["truth"] for n in found["plug_in"]]) < floor
     assert all(b >= p for b, p in zip(found["bound"], found["plug_in"], strict=True))
+
+
+def test_a_covariance_from_another_record_keeps_its_own_df_in_the_pilot_size():
+    """Σ and the spreads at 99 df (`seed_options.plug_in`): the bound and the pilot size it names use t_99, not the
+    pilot's own n − 1, since a larger pilot leaves the other record's df where they are."""
+    rows = _rows(np.random.default_rng(5), 30)
+    for row in rows:
+        row["low_side"][0]["sigma_df"] = 99
+    n, reasons = _count(rows, seeds.CONFIDENCE)
+    assert n is None and len(reasons) == 2
+    for row, reason in zip(rows, reasons):
+        fit = row["low_side"][0]
+        _, (effect,) = _count([{**row, "slope": None}])
+        centre, sd = math.sqrt(effect["decay_distance"]), seeds.distance_spread(fit)
+        needed = seeds.pilot_needed(centre, sd, (1 - seeds.CONFIDENCE) / 2, 99)
+        assert needed != seeds.pilot_needed(centre, sd, (1 - seeds.CONFIDENCE) / 2)
+        assert reason.endswith(f"a pilot of {needed} seeds bounds it")

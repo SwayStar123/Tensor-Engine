@@ -946,7 +946,11 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   spreads at their χ²_m upper bound (γ). n the seeds behind the law, m the df of Σ and the spreads. No Bonferroni
   across tests: the true count is the binding test's, so P(every test's true power ≥ 0.95 at the count) ≥ 0.95, to
   the approximations (Gaussian seeds, the delta method, Q at the pilot's curve, the power a function of d: exact at
-  K = {0}). A region reaching a ≤ 0 or K gives no count and names the pilot size at which its estimates would.
+  K = {0}) and to the pilot's classification: which rows are gated and which decay tests are unpowered (decayed mean
+  in K) is read from the pilot, so a decay test the truth powers but the pilot flags unpowered drops out of the count (in 5 % of the simulated
+  6-seed Llama pilots below, whose gated rows are the truth's by construction).
+  A region reaching a ≤ 0 or K gives no count and names the pilot size at which its estimates would (Σ and the
+  spreads at their own df where taken from another record).
   Coverage (`seed_options --coverage`: Llama's 32-seed registered record as the truth, Gaussian in log RMS jointly
   over rows and widths, truth count 773 at 2¹⁷ seeds, level 1.15·10⁻⁴, 400 pilots each): finite bound / count ≥ truth
   among them / bound ÷ truth at 5 / 50 / 95 % / plug-in ≥ truth: 6 seeds 29 % / 1.000 / 2.3, 32, 1060 / 0.40;
@@ -962,7 +966,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
     is within its confidence bound of 0 (a pilot of 51 seeds would bound it); plug-in **7922** (conformance 21 / 10);
     (b) 90 % / 50 % of the 0.05 to the low side: plug-in 5967 / 6398 (25 / 13, 22 / 11); (c) noise ×¼ / ×½: plug-in
     1995 / 3977 (11 / 7, 14 / 8), no bound (pilots of 15 / 27 seeds would). With Σ and spreads from the 32-seed
-    registered record: no bound (175 seeds would); plug-in 14639; (b) 11035 / 11828; (c) 3689 / 7347.
+    registered record: no bound (187 seeds would); plug-in 14639; (b) 11035 / 11828; (c) 3689 / 7347.
   - **Llama with 4096 (a)** (6 widths, 7-seed pilot): **174** / 26 (21 / 10); (a) + (b) 131 / 19 (25 / 13) and
     140 / 21 (22 / 11); (a) + (c) 37 / 12 (11 / 7) and 75 / 17 (14 / 8). Binding at the bound: the Engine stream change.
   - **DeepSeek 128–2048:** no bound (the Engine mix_5 change, 0.059 per seed, sd 0.31: a 109-seed pilot would bound

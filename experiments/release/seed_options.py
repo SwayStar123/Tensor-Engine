@@ -90,9 +90,9 @@ def options(rows, conformance):
             for split, noise in [*((s, 1.0) for s in SPLITS), *((1.0, v) for v in NOISE[1:])]}
 
 
-def resampled(rows, log_rms, level):
+def resampled(rows, log_rms):
     """``rows`` (gated) re-measured at per-seed RMS exp(``log_rms``) (seeds x rows x widths): each fit by
-    `coord.low_side` on its law and null set, each slope by `validate.fit`, judged at ``level``."""
+    `coord.low_side` on its law and null set, each slope by `validate.fit` (not judged)."""
     out = []
     for row, logs in zip(rows, np.moveaxis(log_rms, 1, 0), strict=True):
         widths = [int(w) for w in row["rms"]]
@@ -104,7 +104,7 @@ def resampled(rows, log_rms, level):
                          fit["null"]) for fit in row["low_side"]]
         out.append({**row, "rms": {str(w): rms[:, i].tolist() for i, w in enumerate(widths)}, "measured": slope.slope,
                     "slope": {"se": slope.se, "seeds": len(rms)}, "low_side": fits})
-    return judge_at(out, level)
+    return out
 
 
 def coverage(rows, tests, pilot, pilots, rng, truth=1 << 17, draws=DRAWS):
@@ -113,27 +113,34 @@ def coverage(rows, tests, pilot, pilots, rng, truth=1 << 17, draws=DRAWS):
     fits, at the level of those tests and ``tests`` conformance tests; {"level", "truth": the count at the truth's
     values (`seeds.seed_count` plugging in ``truth`` drawn seeds), "bound", "plug_in": per simulated pilot of
     ``pilot`` seeds (``pilots`` of them) its counts (None: undetermined), "reasons": the bound's first reason where it
-    is undetermined}."""
+    is undetermined, "unpowered": the truth's rows whose decay test is unpowered (`coord.in_null`) and per pilot its
+    own, the classification the bound takes from the pilot}. The gated rows are the truth's in every pilot."""
     gated = [row for row in rows if row["undetermined"] is None]
     logs = np.log([list(row["rms"].values()) for row in gated]).transpose(2, 0, 1)    # seeds x rows x widths
     flat = logs.reshape(len(logs), -1)
     centre = flat - flat.mean(axis=0)
-    level = test_level(sum(1 + len(row["low_side"]) for row in gated) + tests)
 
     def draw(n):
         found = flat.mean(axis=0) + rng.standard_normal((n, len(flat))) @ centre / math.sqrt(len(flat) - 1)
         return found.reshape(n, *logs.shape[1:])
 
-    true, reasons = seed_count(resampled(gated, draw(truth), level), level, draws, None)
+    def unpowered(effects):
+        return sorted(f"{e['arm']} {e['quantity']} {e['tensor']}" for e in effects if e["decay_unpowered"])
+
+    measured = resampled(gated, draw(truth))
+    level = test_level(n_row_tests(measured) + tests)
+    true, effects = seed_count(judge_at(measured, level), level, draws, None)
     if true is None:
-        raise ValueError(f"the truth supports no count: {reasons}")
-    found = {"level": level, "truth": true["n"], "bound": [], "plug_in": [], "reasons": []}
+        raise ValueError(f"the truth supports no count: {effects}")
+    found = {"level": level, "truth": true["n"], "bound": [], "plug_in": [], "reasons": [],
+             "unpowered": {"truth": unpowered(effects), "pilots": []}}
     for _ in range(pilots):
-        sample = resampled(gated, draw(pilot), level)
+        sample = judge_at(resampled(gated, draw(pilot)), level)
         bound, why = seed_count(sample, level, draws)
-        plugged = seed_count(sample, level, draws, None)[0]
+        plugged, effects = seed_count(sample, level, draws, None)
         found["bound"].append(bound and bound["n"])
         found["plug_in"].append(plugged and plugged["n"])
+        found["unpowered"]["pilots"].append(unpowered(effects) if plugged else None)
         if bound is None:
             found["reasons"].append(why[0])
     return found
@@ -166,6 +173,9 @@ def main():
             print(f"{name}: truth {true} seeds at level {found['level']:.3g}; {len(counts)} pilots of {pilot} seeds: "
                   f"count >= truth in {np.mean([n >= true for n in counts]):.3f}, undetermined in "
                   f"{1 - len(finite) / len(counts):.3f}; finite count / truth at 5 / 50 / 95 %: {spread}")
+        classes = found["unpowered"]
+        print(f"unpowered decay tests: truth {classes['truth']}; pilots differing from it: "
+              f"{np.mean([c != classes['truth'] for c in classes['pilots']]):.3f}")
         for reason in sorted(set(found["reasons"]))[:5]:
             print(f"  e.g. {reason}")
         return 0

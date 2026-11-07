@@ -19,8 +19,7 @@ The rule (findings 2026-11-03, 2026-11-04): a row is one-sided in the direction 
 (`Derivation.crossover_reach`, probed) and gated beyond by their joint fitted law (fits, a > 0); a coefficient not
 derived leaves it undetermined; SP's rows resting on violated requirements are reported (PROTOCOL change log
 2026-11-04, 2026-11-05). Seed counts come from the power rule on a GPU pilot at the registered widths
-(`slurm/coord_chain.sh`); CPU pilots at 128–2048: Llama passes its check at 214 seeds; the counts under the
-remainder null are in "Mix law".
+(`slurm/coord_chain.sh`); the current counts from CPU pilots are PROTOCOL change log 2026-11-07, seed-count options.
 - Open (user, 2026-11-04: recorded, nothing changed): (i) the count is now an upper 95 % confidence bound over the
   pilot's sampling error (PROTOCOL change log 2026-11-07, count bound; the plug-in undercounts in about half of
   pilots and moves 205 / 7922 between two 6-seed Llama pilots); at the registered 6-seed pilot it is undetermined in

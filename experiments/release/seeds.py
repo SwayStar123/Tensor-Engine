@@ -83,11 +83,12 @@ def upper_spread(spread, df, gamma):
     return spread * math.sqrt(df / stats.chi2.ppf(gamma, df))
 
 
-def pilot_needed(estimate, spread, gamma):
+def pilot_needed(estimate, spread, gamma, df=None):
     """The fewest pilot seeds n at which these estimates (``estimate``, per-seed standard deviation ``spread``) would
-    bound ``estimate`` above 0 at one-sided (1 − ``gamma``): t_{n−1}(1 − gamma) spread / √n < estimate; None past
-    CAP."""
-    return smallest(lambda n: stats.t.isf(gamma, n - 1) * spread / math.sqrt(n) < estimate, 2, CAP)
+    bound ``estimate`` above 0 at one-sided (1 − ``gamma``): t_df(1 − gamma) spread / √n < estimate, ``df`` the
+    spread's degrees of freedom where it comes from another record (None: the pilot's own, n − 1); None past CAP."""
+    return smallest(lambda n: stats.t.isf(gamma, n - 1 if df is None else df) * spread / math.sqrt(n) < estimate, 2,
+                    CAP)
 
 
 def bounded(e, gamma):
@@ -101,15 +102,18 @@ def bounded(e, gamma):
     √(χ²_{m − p + 1}(γ/2) / m) of that with probability 1 − γ/2 (gᵀΣ_z⁻¹g / gᵀS_z⁻¹g ~ χ²_{m − p + 1} / m for the
     fixed gap g from the true mean to its nearest point of K; Q held at the pilot's curve): the row is powered at
     μ shrunk toward 0 ∈ K to the first bound and Σ_z scaled by the second. A row whose decayed mean lies in K keeps
-    "decay" None (unpowered, as plug-in)."""
+    "decay" None (unpowered, as plug-in). Which rows are gated and which decay tests are unpowered is read from the
+    pilot, not bounded: a decay test the truth powers but the pilot flags unpowered drops out of the count (stated)."""
     fit = e["fit"]
     name = f"{e['arm']} {e['quantity']} {e['tensor']}"
     n, m = fit["df"] + 1, fit["sigma_df"]
     quantile = stats.t.isf(gamma / 2, m)
+    other = None if m == n - 1 else m       # Σ and the spreads from another record: their df stays at a larger pilot
     a = e["a"] - quantile * e["spread"] / math.sqrt(n)
     if a <= 0:
         return None, (f"{name}: a's lower confidence bound {a:.3g} is not positive (a {e['a']:.3g}, spread "
-                      f"{e['spread']:.3g}): a pilot of {pilot_needed(e['a'], e['spread'], gamma / 2)} seeds bounds it")
+                      f"{e['spread']:.3g}): a pilot of {pilot_needed(e['a'], e['spread'], gamma / 2, other)} seeds "
+                      "bounds it")
     found = {"a": a, "spread": upper_spread(e["spread"], m, gamma / 2), "decay": None}
     if e["decay_unpowered"]:
         return found, None
@@ -118,7 +122,7 @@ def bounded(e, gamma):
     if low <= 0:
         return None, (f"{name}: the decayed row's distance to its null set, {centre:.3g} per seed (sd {sd:.3g}), "
                       f"has a lower confidence bound {low:.3g} that is not positive: a pilot of "
-                      f"{pilot_needed(centre, sd, gamma / 2)} seeds bounds it")
+                      f"{pilot_needed(centre, sd, gamma / 2, other)} seeds bounds it")
     q, mu, cov = decayed(fit)
     shrink = optimize.brentq(lambda s: math.sqrt(null_distance(s * mu, cov, q, fit["null"], 1)) - low, 0.0, 1.0)
     found["decay"] = (q, shrink * mu, cov * m / stats.chi2.ppf(gamma / 2, m - len(mu) + 1))
