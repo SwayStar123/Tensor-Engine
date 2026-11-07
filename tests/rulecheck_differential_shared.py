@@ -920,7 +920,8 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
     def propagate(*propagate_args):
         out = real_propagate(*propagate_args)
         _, scales, ctx, streams, *_ = propagate_args
-        propagation_calls.append((scales, ctx, dict(streams), out))
+        if not regimes_active():        # the regimes' reading pass at the fixed point is not a sweep
+            propagation_calls.append((scales, ctx, dict(streams), out))
         return out
 
     def delta_terms_query(graph, op, xs, change, live, frozen, a, factors):

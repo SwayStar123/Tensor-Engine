@@ -256,7 +256,7 @@ def _parameter_op(kind):
     if kind == "lerp":
         op = graph.lerp(x, graph.input("b", feature, encoding="dense"), "mix", "map").producer
         return op, [Mono(), Mono()], [None, Mono()]
-    return graph.shortconv(x, graph.dim("kernel"), "map").producer, [Mono()], [Mono()]
+    return graph.shortconv(x, graph.dim("kernel", kernel=1), "map").producer, [Mono()], [Mono()]
 
 
 def _routed(kind, channel):

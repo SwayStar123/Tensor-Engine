@@ -182,15 +182,15 @@ def test_decay_change_reads_the_state_bound(monkeypatch):
 
 def test_shortconv_and_decay_gate_read_their_claims(monkeypatch):
     g = Graph()
-    d, kernel = g.dim("d", width=1), g.dim("kernel")
+    d, kernel = g.dim("d", width=1), g.dim("kernel", width=1)
     conv = g.shortconv(g.input("x", d), kernel, "conv")
     gate = g.act(conv, "bounded_decay", "gate")
     p = rules.ParamScales(W("-1/3"), W(-1))
     (before,) = rules.forward(conv.producer, [Mono()], p, _Ctx())
-    assert before == W("-1/3")                                  # random taps over the fixed kernel: sigma + x
+    assert before == W("-1/3") + W("1/2")                       # random taps: CLT over a (growing) kernel
     patch_claim(monkeypatch, rules, "SHORTCONV_WINDOW", _with_terms(SHORTCONV_WINDOW, (
-        SHORTCONV_WINDOW.terms[0], (("sigma", F(2)), ("taps", F(1, 2)), ("x", F(1))))))
-    assert rules.forward(conv.producer, [Mono()], p, _Ctx()) == [W("-2/3")]
+        SHORTCONV_WINDOW.terms[0], (("sigma", F(1)), ("taps", F(1, 4)), ("x", F(1))))))
+    assert rules.forward(conv.producer, [Mono()], p, _Ctx()) == [W("-1/3") + W("1/4")]
     assert rules.forward(gate.producer, [W(1)], None, _Ctx()) == [Mono()]      # O(1) whatever its input
     patch_claim(monkeypatch, rules, "BOUNDED_DECAY_FORWARD", _with_terms(BOUNDED_DECAY_FORWARD, ((("x", F(1)),),)))
     assert rules.forward(gate.producer, [W(1)], None, _Ctx()) == [W(1)]

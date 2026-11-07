@@ -3,8 +3,9 @@
 Each channel mixes its own last K positions with its own K taps (Kimi Delta Attention's ShortConv on q, k, v with
 K = 4; Mamba / Hyena / H3 short convolutions; RWKV's token shift is K = 2 with fixed taps). The parameter has dims
 (*x.dims, kernel): a vector-like parameter (no input side) with a fixed fan-in K, so optimizers treat it as a vector.
-The builder refuses a growing kernel: the taps' update would act on a growing window as a matrix update on its tested
-input (`rules.tested_use_stated`), which this rule does not read, and the Tensor Programs limit sums no growing dim.
+Over a growing kernel the taps' update acts on its window as an update on its tested input: the window reading at
+`ACTIVATION_ALIGNMENT` (aligned: gain K, `rules.update_gains` at the declared P_eff = 1) states its tested-use premise
+(`rules.tested_use_stated`).
 
 Theory (claims.SHORTCONV_WINDOW): a window sum over K taps. Random taps at init make it a CLT sum (sigma + K/2 + x,
 whatever the inputs' correlation across positions); grown (aligned) taps a coherent one (sigma + K + x,
@@ -17,7 +18,7 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rulelang
+from .. import provenance, rulelang, rules
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
 from ..capture import averaged
 from ..crossover import BaseCount
@@ -97,13 +98,17 @@ class ShortConv(Primitive):
     def local_along(self, op, dim, index):
         return True                             # depthwise over a fixed window of positions
 
+    def stated(self, op, assumptions=None):
+        """The base ones, and the taps' update's tested-use premise over the kernel (`rules.tested_use_stated`)."""
+        own = super().stated(op, assumptions)
+        if assumptions is None or not op.param.trainable:
+            return own
+        return own + rules.tested_use_stated(rules.param_structure(op, assumptions), ONE, semantics.quantity(TAPS, op))
+
     @staticmethod
     def shortconv(graph: Graph, x: Tensor, kernel: Dim, name: str, zero_init: bool = False) -> Tensor:
         """Causal depthwise convolution of every channel of x over its last ``kernel`` positions (zero padding), with
-        a parameter of dims (*x.dims, kernel), ``kernel`` fixed."""
-        if kernel.size != ONE:
-            raise ValueError(f"{name}: shortconv's kernel {kernel.name} grows ({kernel.size}); its rules read a fixed "
-                             "window")
+        a parameter of dims (*x.dims, kernel)."""
         p = graph._param(name, x.dims + (kernel,), zero_init=zero_init)
         uses = graph._parameter_uses(x, x.dims, name=name)
         return graph._op(ShortConv.kind, (x,), x.dims, name, param=p, kernel=kernel, uses=uses)

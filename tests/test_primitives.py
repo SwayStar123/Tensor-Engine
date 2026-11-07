@@ -455,31 +455,39 @@ def test_a_tied_head_states_random_backward_independence_over_a_growing_vocabula
     assert _carriers(g, assumptions=Assumptions(gradient_scale="init")) == expected
 
 
+@pytest.mark.parametrize("taps", [0, 1], ids=["fixed_kernel", "growing_kernel"])
 @pytest.mark.parametrize("zero_init", [False, True])
-def test_short_convolution_states_no_backward_regime_over_its_fixed_window(zero_init):
-    """Random taps read their transposed convolution under tap independence, grown taps aligned with g: both are about
-    the sum over the taps, which the builder keeps fixed, so no gradient rests on either. At the init gradient scale,
-    so the random readout R's grown part does not act."""
+def test_short_convolution_backward_regimes_reach_upstream(zero_init, taps):
+    """Random taps read their transposed convolution under tap independence, grown taps aligned with g: V's gradient
+    passes the one the taps have, S's own gradient neither; both are about the sum over the taps, so a fixed kernel
+    (every real one) states neither. At the init gradient scale, so the random readout R's grown part does not act."""
     from tensor_engine import Graph
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
     from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE
     g = Graph()
-    d_in, n, out, kernel = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("kernel")
+    d_in, n, out, kernel = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("kernel", taps=taps)
     h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
     g.loss(g.linear(g.shortconv(h, kernel, "S", zero_init=zero_init), out, "R"))
     init = Assumptions(gradient_scale="init")
-    assert _carriers(g, TAP_INDEPENDENCE, assumptions=init) == set()
-    assert _carriers(g, BACKWARD_ALIGNMENT, assumptions=init) == set()
+    reached = {"V"} if taps else set()
+    assert _carriers(g, TAP_INDEPENDENCE, assumptions=init) == (set() if zero_init else reached)
+    assert _carriers(g, BACKWARD_ALIGNMENT, assumptions=init) == (reached if zero_init else set())
 
 
-def test_shortconv_refuses_a_growing_kernel():
-    """A growing window would read the taps' update as a matrix update on its tested input (`rules.update_gains` at its
-    structure), which the rule does not: refused at the builder."""
-    from tensor_engine import Graph
+@pytest.mark.parametrize("taps", [0, 1], ids=["fixed_kernel", "growing_kernel"])
+def test_shortconv_taps_update_states_its_premises_over_a_growing_window(taps):
+    """The taps' update read on its window over a growing kernel states its tested-use premise at the parameter's
+    structure (`rules.tested_use_stated`: aligned under SGD, sign under Adam) and the alignment the window reading takes
+    (`ACTIVATION_ALIGNMENT`); over a fixed kernel neither. Every other fan is fixed."""
+    from tensor_engine import ADAM, SGD, Graph, derive_for
+    from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, UPDATE_INPUT_ALIGNMENT
     g = Graph()
-    x = g.input("x", g.dim("d", width=1), encoding="dense")
-    with pytest.raises(ValueError, match="kernel k grows"):
-        g.shortconv(x, g.dim("k", width=1), "conv")
+    d_in, n, out, kernel = g.dim("in"), g.dim("hidden"), g.dim("out"), g.dim("kernel", taps=taps)
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+    g.loss(g.linear(g.shortconv(h, kernel, "S"), out, "R"))
+    for optimizer, tested in ((SGD, UPDATE_INPUT_ALIGNMENT), (ADAM, TESTED_USE_NONCANCELLATION)):
+        stated = derive_for(g, optimizer).stated
+        assert (tested in stated, ACTIVATION_ALIGNMENT in stated) == (bool(taps), bool(taps))
 
 
 def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_scores():
