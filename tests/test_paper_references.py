@@ -28,7 +28,7 @@ _MACRO = re.compile("(?:" + "|".join(re.escape(m) for m in sorted(_MACROS, key=l
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # Layout and colour commands: the tokens that style the next group, and those that take arguments of their own.
 _STYLE = {"$", "*", "--", r"\,", r"\cdot", r"\times", r"\!", r"\begingroup", r"\endgroup", r"\hl", r"\ll", r"\textbf",
-          r"\right"}
+          r"\right", r"\displaystyle"}
 _DISCARDED_GROUPS = {
     r"\multirow": 2, r"\multicolumn": 2, r"\color": 1, r"\textcolor": 1, r"\textsuperscript": 1, r"\phantom": 1,
     r"\rule": 2, r"\completepprevious": 1,
@@ -95,19 +95,28 @@ def _extreme(scales, largest):
 
 
 def _exponent(tokens, symbols):
-    """The signed sum of the numbers (`1/2`, `0.527`) and bound symbols (`\\alpha`) in a script."""
+    """The signed sum of the numbers (`1/2`, `0.527`), bound symbols (`\\alpha`) and parenthesised sums in a script; a
+    number directly before a parenthesis multiplies it (`2(a+b)`)."""
     total, sign, expect_value = Fraction(0), 1, True
     while tokens:
         token = tokens.pop(0)
+        if token == r"\,":
+            continue
         if token in ("+", "-"):
             sign *= -1 if token == "-" else 1
             expect_value = True
             continue
         if not expect_value:
             raise ValueError(f"{token!r} follows a value without an operator in an exponent")
-        value = symbols.get(token) if token in symbols else (Fraction(token) if _NUMBER.fullmatch(token) else None)
-        if not isinstance(value, Fraction):
-            raise ValueError(f"{token!r} is not a number in an exponent")
+        if token == "(":
+            value = _exponent(_parenthesised(tokens), symbols)
+        else:
+            value = symbols.get(token) if token in symbols else (Fraction(token) if _NUMBER.fullmatch(token) else None)
+            if not isinstance(value, Fraction):
+                raise ValueError(f"{token!r} is not a number in an exponent")
+            if _NUMBER.fullmatch(token) and tokens[:1] == ["("]:
+                tokens.pop(0)
+                value *= _exponent(_parenthesised(tokens), symbols)
         if tokens and tokens[0] == "/":
             tokens.pop(0)
             value /= Fraction(tokens.pop(0))
@@ -116,6 +125,16 @@ def _exponent(tokens, symbols):
     if expect_value:
         raise ValueError("an exponent ends without a value")
     return total
+
+
+def _is_base(tokens):
+    """Whether the group after an opening `(` is raised to a power: a bare group is a factor only as a base."""
+    depth = 1
+    for position, token in enumerate(tokens):
+        depth += (token == "(") - (token == ")")
+        if depth == 0:
+            return tokens[position + 1:position + 2] == ["^"]
+    return False
 
 
 def _scale(tokens, symbols):
@@ -143,6 +162,8 @@ def _scale(tokens, symbols):
             value = _scale(_group(tokens), symbols)
         elif token == r"\left" and tokens[:1] == ["("]:
             tokens.pop(0)
+            value = _scale(_parenthesised(tokens), symbols)
+        elif token == "(" and _is_base(tokens):
             value = _scale(_parenthesised(tokens), symbols)
         elif token in symbols and isinstance(symbols[token], Mono):
             value = symbols[token]

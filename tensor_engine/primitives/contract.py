@@ -283,7 +283,8 @@ class Contract(Primitive):
                 raise UnsupportedFirstStepError(
                     op.kind, op, "its score rows were not built on its operands' zero or unequal per-position variances "
                                  "(an op between it and the softmax is not position-wise: it drops `Stat.score_classes`)")
-            sc.state(rows.stated)
+            for statement in (rows.stated, *rows.unconfirmed):
+                sc.state(statement)
             q = sc.uses_of(a).within
             return (through_rows(g, b, rows.query, sizes[0]),
                     through_rows(g, a, lambda lam: rows.source(lam * q), sizes[1]))

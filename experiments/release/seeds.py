@@ -10,8 +10,8 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from .coord import (DECAY, POWER, TOLERANCE, in_null, lack_of_fit_basis, lack_of_fit_threshold, n_fits,
-                    null_distance, on_gpu, pilot_seeds, test_level)
+from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, in_null, lack_of_fit_basis, lack_of_fit_threshold,
+                    n_row_tests, null_distance, on_gpu, pilot_seeds, slope_check, test_level)
 
 DRAWS = 4000    # `decay_power`'s Monte Carlo draws: se ≤ 0.0035 at POWER
 CAP = 1 << 24    # `seed_count`'s search cap (a guard against a search running away): a larger count is none
@@ -90,24 +90,25 @@ def estimate(power, target, reps, start, cap=math.inf):
     return {"n": n, "band": [low, high], "monotone": all((rate(k) >= target) == (k >= n) for k in near), "se": se}
 
 
-def margin_power(spread, seeds, level, one_sided):
-    """The probability that a check's k se (k the Student-t quantile at ``level``, `Check.margin`) is within TOLERANCE
-    at ``seeds`` seeds, when the per-seed slope has standard deviation ``spread``: se^2 = spread^2 chi^2_{seeds-1} /
-    (seeds - 1) / seeds (the pilot's spread plugged in, normality the approximation)."""
+def margin_power(spread, seeds, level, one_sided, tolerance):
+    """The probability that a check's k se (k the Student-t quantile at ``level``, `Check.margin`) is within
+    ``tolerance`` at ``seeds`` seeds, when the per-seed slope has standard deviation ``spread``: se^2 = spread^2
+    chi^2_{seeds-1} / (seeds - 1) / seeds (the pilot's spread plugged in, normality the approximation)."""
     df = seeds - 1
     k = stats.t.ppf(1 - level / (1 if one_sided else 2), df)
-    return 1.0 if spread == 0 else float(stats.chi2.cdf(df * seeds * (TOLERANCE / (k * spread)) ** 2, df))
+    return 1.0 if spread == 0 else float(stats.chi2.cdf(df * seeds * (tolerance / (k * spread)) ** 2, df))
 
 
 def seed_count(rows, level, draws=DRAWS):
     """(the seed count at which every low-side fit of the pilot's ``rows`` (`coord.criteria`, judged) reaches POWER at
-    ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`, over ``draws`` draws), an
+    ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`, over ``draws`` draws), and every
+    slope check's margin (`coord.slope_check`) is within SLOPE_TOLERANCE with power POWER (`margin_power`), an
     `estimate` up to CAP of the smallest of these powers; each fit's a, spread and powers. None, with the reasons, where
     the pilot cannot support it). The effect, spread and covariance are the pilot's plug-ins: a, its per-seed standard
-    deviation and its relative covariance across widths, whose sampling error (at the pilot's few seeds, far beyond the Monte Carlo
-    se) the count does not carry. The band and se are those of the smallest power as one simulated curve (every row
-    shares the draws), not of per-row crossings. A pilot row undetermined other than as reported, with a <= 0 or a
-    non-finite a or spread, whose law curve is not positive (`decayed`) or whose covariance is singular on the
+    deviation and its relative covariance across widths, whose sampling error (at the pilot's few seeds, far beyond the
+    Monte Carlo se) the count does not carry. The band and se are those of the smallest power as one simulated curve
+    (every row shares the draws), not of per-row crossings. A pilot row undetermined other than as reported, with a <= 0
+    or a non-finite a or spread, whose law curve is not positive (`decayed`) or whose covariance is singular on the
     lack-of-fit residuals (Σ_z) leaves the count undetermined, as does a count beyond CAP. A row whose decayed mean μ
     lies in the null set K (`coord.in_null`; μ = 0 included: its law carries the decay), where the test holds its level
     at every count, cannot be shown free of a slow decay: it keeps its tests but sets no decay power
@@ -133,17 +134,20 @@ def seed_count(rows, level, draws=DRAWS):
             continue
         e["decay_unpowered"] = in_null(mu, q, e["fit"]["null"])
         e["decay_distance"] = 0.0 if e["decay_unpowered"] else float(null_distance(mu, cov, q, e["fit"]["null"], 1))
-    if reasons or not fits:
-        return None, reasons or ["the pilot has no low-side fit"]
+    slopes = [slope_check(row) for row in rows if row["slope"] is not None]
+    if reasons or not (fits or slopes):
+        return None, reasons or ["the pilot has neither a low-side fit nor a slope check"]
 
     def powers(e, seeds):
         return power(e["a"], e["spread"], seeds, level), (math.nan if e["decay_unpowered"]
                                                            else decay_power(e["fit"], seeds, level, draws))
 
     def lowest(seeds):
-        return min(x for e in effects for x in powers(e, seeds) if not math.isnan(x))
+        return min([x for e in effects for x in powers(e, seeds) if not math.isnan(x)]
+                   + [margin_power(c.se * math.sqrt(c.seeds), seeds, level, c.side is not None, SLOPE_TOLERANCE)
+                      for c in slopes])
 
-    start = max(2, *(e["fit"]["p"] + 1 for e in effects))       # Hotelling's T² needs more seeds than p
+    start = max([2] + [e["fit"]["p"] + 1 for e in effects])       # Hotelling's T² needs more seeds than p
     count = estimate(lowest, POWER, draws, start, CAP)
     if count is None:
         return None, [f"the powers do not reach {POWER} by {CAP} seeds"]
@@ -174,7 +178,7 @@ def conformance_count(record, level):
     spreads = [c["se"] * math.sqrt(c["seeds"]) for c in checks]
 
     def powers(seeds):
-        return [margin_power(spread, seeds, level, c["one_sided"]) for c, spread in zip(checks, spreads)]
+        return [margin_power(spread, seeds, level, c["one_sided"], TOLERANCE) for c, spread in zip(checks, spreads)]
 
     seeds = next(n for n in itertools.count(min(c["seeds"] for c in checks)) if min(powers(n)) >= POWER)
     return seeds, [{**c, "spread": spread, "power": power, "fails_in_pilot": c["failure"] is not None}
@@ -196,7 +200,7 @@ def main():
         found, effects = None, [f"gated rows missing from the pilot: {pilot['missing']}; gated {pilot['gated']}"]
     else:
         record = pilot["conformance"]
-        level = test_level(n_fits(pilot["criteria"]) + (0 if record is None else record["tests"]))
+        level = test_level(n_row_tests(pilot["criteria"]) + (0 if record is None else record["tests"]))
         found, effects = seed_count(pilot["criteria"], level)
     conformance, checks = None, []      # None: no count, or the pilot skipped module_conformance
     if found is not None and record is not None:

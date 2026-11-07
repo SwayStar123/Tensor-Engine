@@ -56,7 +56,7 @@ def init_draws(cfg):
     every arm). A tensor with no random draw (zero, constant, rescaled to an exact RMS or orthogonal: a fixed norm) is
     left out; one whose std cannot be read raises."""
     traced, _, rules = arms._engine(cfg)
-    roles = arms.engine_roles(traced, rules)
+    roles = arms.engine_roles(traced)
     model = arms.construct(cfg, sparse_moe=False, indexer_loss=cfg.arch == "deepseek")
     info = arms.initialize(cfg, model)
     if cfg.arm == "engine":
@@ -233,9 +233,8 @@ def fit_statistics(row, fit, rms, level, draws=release_seeds.DRAWS):
     mean = (np.asarray(rms, dtype=float) ** fit["power"]).mean(axis=0)
     q = coord.lack_of_fit_basis(fit["exponents"], fit["ratios"], mean)
     spread = fit["se"] * math.sqrt(fit["df"] + 1)
-    judged = {**fit}
-    coord.fit_passes(judged, level)
-    count, effects = release_seeds.seed_count([{**row, "low_side": [judged]}], level, draws)
+    (judged,) = coord.judge_at([{**row, "low_side": [{**fit}]}], level)
+    count, effects = release_seeds.seed_count([{**judged, "slope": None}], level, draws)    # the fit alone
     return {"sigma": sigma, "basis": q, "trace": float(np.trace(q.T @ sigma @ q)), "spread_variance": spread**2,
             "t_info": fit["a"] ** 2 / spread**2, "t_count": counted(cs.t_count, "", fit["a"], spread, level),
             "count": {**(count or {"n": None, "band": None, "monotone": None}),
@@ -459,14 +458,14 @@ def analyse(record, reps=REPS, seed=0, controls=None, conformance_tests=0, count
     """{"levels", "rows": {(arm, quantity, tensor): ...}, "skipped": {key: reason}, "gate"} of a record: per gated row and
     design the log-RMS statistics, reduction factors and the nested model's prediction; per low-side fit the
     lack-of-fit trace, the seed counts (`fit_statistics`, ``count_reps`` draws per simulated count) at the design's
-    `coord.test_level` of its low-side fits plus ``conformance_tests`` (the run's family), `calibrate` on the registered
-    and coupled designs' own fit, covariance and seed count, and the power-rule count of each design x control
+    `coord.test_level` of its row tests (`coord.n_row_tests`) plus ``conformance_tests`` (the run's family),
+    `calibrate` on the registered and coupled designs' own fit, covariance and seed count, and the power-rule count of each design x control
     (`combination_counts`; ``gate``: `gate_counts`). Without ``controls`` (`control_features`) only the control "none"
     on all seeds; with them both controls on the seeds after the first CONTROL_PILOT (the pilot fits B)."""
     widths, designs = record["widths"], record["designs"]
     if controls is not None:
         check_controls(record, controls)
-    levels = {design: coord.test_level(coord.n_fits(data["criteria"]) + conformance_tests)
+    levels = {design: coord.test_level(coord.n_row_tests(data["criteria"]) + conformance_tests)
               for design, data in designs.items()}
     out, skipped, counts, infos = {}, {}, {}, {}
     keyed = rows_by_key(designs)
@@ -557,8 +556,8 @@ def render(result):
 def level_text(result):
     """Each design's level and the alpha family it divides."""
     levels = ", ".join(f"{d} {level:.2g}" for d, level in result["levels"].items())
-    family = (f"its low-side fits + {result['conformance_tests']} conformance tests" if result["conformance_tests"]
-              else "its low-side fits only, conformance tests not counted")
+    family = (f"its slope checks and low-side fits + {result['conformance_tests']} conformance tests"
+              if result["conformance_tests"] else "its slope checks and low-side fits only, conformance tests not counted")
     return f"each design's `coord.test_level` ({levels}; family: {family})"
 
 
@@ -611,11 +610,11 @@ def operating_point(record, design, counts, curve_counts, conformance_tests, rep
     """Gate 1a.1's lack-of-fit test at a measured covariance, per low-side fit of ``design``'s rows (the law, null set
     and relative covariance from the record's seeds): ``level``, its rejection rate (`rejections`) at CALIBRATION_LEVEL
     at each of ``counts`` seeds on the null set (`null_means`: ≤ CALIBRATION_LEVEL); ``mutants``, at the gate's level
-    (`coord.test_level` of the record's fits plus ``conformance_tests``) for each decay of MUTANTS, the shipped test's
+    (`coord.test_level` of the record's row tests plus ``conformance_tests``) for each decay of MUTANTS, the shipped test's
     rejection rate at ``curve_counts`` (common random numbers across counts and mutants) beside `seeds.decay_power`'s
     exact (z̄, S) law and that law's crossing of POWER (`seeds.estimate`, ``draws`` draws); ``visible``,
     `visible_decay`."""
-    level = coord.test_level(coord.n_fits(record["designs"][design]["criteria"]) + conformance_tests)
+    level = coord.test_level(coord.n_row_tests(record["designs"][design]["criteria"]) + conformance_tests)
     out = []
     for row in record["designs"][design]["criteria"]:
         for fit in row["low_side"]:
@@ -687,7 +686,8 @@ def main():
     parser.add_argument("--reps", type=int, default=REPS, help="calibration draws")
     parser.add_argument("--count-reps", type=int, default=release_seeds.DRAWS, help="draws per simulated seed count")
     parser.add_argument("--conformance-tests", type=int, default=0, help="with --analyse or --operating-point: the run's "
-                        "conformance tests, counted in each level's alpha family with its low-side fits (`coord.judge`)")
+                        "conformance tests, counted in each level's alpha family with its slope checks and low-side "
+                        "fits (`coord.judge`)")
     parser.add_argument("--operating-point", nargs="+", help="print `operating_point` of --design in these output JSONs "
                         "(merged), at --counts and --curve-counts; --out: its JSON")
     parser.add_argument("--design", default="registered")

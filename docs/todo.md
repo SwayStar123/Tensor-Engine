@@ -18,7 +18,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     user decisions, options in PROTOCOL change log 2026-11-07 (drift test);
     `hf_transfer` / `hdit_transfer` / `optimum_power` still use the residual-SE `verdicts.drift_fixed`; the toy optimum
     drift's open items (findings 2026-11-07). Gate 1a.1: PATH_MIX's path count N would shrink K by 1 − 1/N if stated
-    for multi-claim rows; pilot seeds overlap the gate's at n ≥ 101.
+    for multi-claim rows; the seed-count options predate the slope checks (#139): re-derive them with `seed_options`.
   - Seed-noise cut (task 94, findings 2026-11-07): P28 Thm 21's ratio-free test needs verified evaluation of its pencil
     (no certified decision
     in floating point, not in the code); P28's optimal couplings (Thms 7–8), Stein controls (Thm 25) and multilevel

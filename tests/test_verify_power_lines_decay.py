@@ -3,31 +3,36 @@ import pytest
 from scipy.optimize import OptimizeResult
 
 from tools import verify_power_lines_decay
-from tools.verify_power_lines_decay import (LOG_DECAY_BOUNDS, LOGIT_RATE_BOUNDS, fixed_eta_horizons,
-                                            joint_exposures, slope)
+from tools.verify_power_lines_decay import (LOG_DECAY_BOUNDS, LOGIT_RATE_BOUNDS, engine_horizon_exponent,
+                                            fixed_eta_horizons, joint_exposures, power_lines_exponent)
 
 
 @pytest.mark.slow
 def test_power_lines_recursion_checks_finite_duration_diagnostics():
+    """The optimiser and truncation diagnostics and the exposure trends' signs. The matched exposure's and the
+    fixed-eta horizon's slopes against the engine's and Power Lines' exponents are unverified (finite durations, no
+    derived bound on the distance to the asymptotic exponent), so not checked."""
     durations = (64, 128, 256, 512)
     common = {"durations": durations, "modes": 128}
-    growing_d, growing_u, growing_optima = joint_exposures(finite_target=True, **common)
-    matched_d, matched_u, matched_optima = joint_exposures(4, **common)
-    shrinking_d, shrinking_u, shrinking_optima = joint_exposures(3.5, **common)
-    fixed_d, fixed_tau, fixed_truncation_errors = fixed_eta_horizons(
+    _, growing_u, growing_optima = joint_exposures(finite_target=True, **common)
+    _, _, matched_optima = joint_exposures(4, **common)
+    _, shrinking_u, shrinking_optima = joint_exposures(3.5, **common)
+    _, _, fixed_truncation_errors = fixed_eta_horizons(
         durations=(256, 512, 1024, 2048), modes=128
     )
 
     assert np.all(np.diff(growing_u) > 0)
-    assert slope(matched_d, matched_u) == pytest.approx(0.0, abs=0.04)
     assert np.all(np.diff(shrinking_u) < 0)
-    assert slope(fixed_d, fixed_tau) == pytest.approx(-0.527, abs=0.06)
     for optimum in growing_optima + matched_optima + shrinking_optima:
         assert optimum.eta * (1 + optimum.decay) < 2
         assert optimum.start_spread < 0.03
         assert optimum.truncation_exposure_error < 0.03
         assert optimum.truncation_rate_error < 0.03
     assert np.all(fixed_truncation_errors < 0.02)
+
+
+def test_the_exponents_come_from_the_engine_and_the_papers_claim():
+    assert engine_horizon_exponent() == 0.0 and power_lines_exponent() == pytest.approx(-0.527)
 
 
 def test_joint_truncation_check_reoptimizes_each_mode_count(monkeypatch):

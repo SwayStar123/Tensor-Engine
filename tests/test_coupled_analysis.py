@@ -50,7 +50,7 @@ def _rows(noise):
     rms = (LAW * (1 + noise)) ** 0.5    # seeds x widths
     fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, rms)
     row = {"arm": "engine", "quantity": "forward", "tensor": "x", "undetermined": None, "reported": False,
-           "slope_holds": True, "low_side": [fit], "rms": {str(w): rms[:, i].tolist() for i, w in enumerate(WIDTHS)}}
+           "slope": None, "low_side": [fit], "rms": {str(w): rms[:, i].tolist() for i, w in enumerate(WIDTHS)}}
     return [row, {**row, "tensor": "skipped", "undetermined": "no single exponent", "low_side": []}]
 
 
@@ -170,13 +170,14 @@ def test_widths_skipped_rows_are_listed_with_reasons(widths_result):
 
 
 def test_widths_levels_count_the_conformance_tests_in_the_family():
-    """`coord.judge`'s family: the run's low-side fits plus its conformance tests; the captions name the family."""
+    """`coord.judge`'s family: the run's slope checks and low-side fits plus its conformance tests; the captions name
+    the family."""
     noise = np.random.default_rng(3).multivariate_normal(np.zeros(5), equicorrelated(0.5, 5), size=20)
     record = {"arch": "llama", "widths": WIDTHS, "steps": 10, "seeds": list(range(1, 21)),
               "designs": {"coupled": {"criteria": _rows(noise)}}}
     result = coupled_widths.analyse(record, reps=1, conformance_tests=204, count_reps=PIPELINE_REPS)
     assert result["levels"] == {"coupled": coord.test_level(1 + 204)}
-    assert "its low-side fits + 204 conformance tests" in coupled_widths.render(result)
+    assert "its slope checks and low-side fits + 204 conformance tests" in coupled_widths.render(result)
 
 
 def test_widths_rows_must_match_across_designs():
@@ -555,7 +556,7 @@ def feature_record(rho, dependence, seed):
         rms = y ** 0.5
         fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, rms)
         record["designs"][design] = {"criteria": [{"arm": "engine", "quantity": "forward", "tensor": "x",
-                                                   "undetermined": None, "reported": False, "slope_holds": True,
+                                                   "undetermined": None, "reported": False, "slope": None,
                                                    "low_side": [fit],
                                                    "rms": {str(w): rms[:, i].tolist() for i, w in enumerate(WIDTHS)}}]}
         controls["designs"][design] = {"engine": {str(w): [{"init": {"hidden": float(c[s, i, 0])},
@@ -579,7 +580,8 @@ def expected_count(rms, level, features=None):
     y = y[PILOT:] if features is None else cs.control_adjust(y, features, PILOT)[0]
     fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, y**0.5)
     coord.fit_passes(fit, level)
-    row = {"arm": "engine", "quantity": "forward", "tensor": "x", "undetermined": None, "slope_holds": True}
+    row = {"arm": "engine", "quantity": "forward", "tensor": "x", "undetermined": None, "slope_holds": True,
+           "slope": None}
     count, effects = release_seeds.seed_count([{**row, "low_side": [fit]}], level, PIPELINE_REPS)
     assert not effects[0]["decay_unpowered"]    # every case here powers its decay
     return count["n"]
