@@ -24,7 +24,7 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+)\}")
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
 _TERMS_USED: ContextVar[list | None] = ContextVar("claim_terms_used", default=None)
 _READS: ContextVar[list | None] = ContextVar("claim_reads", default=None)
-_REGIMES: ContextVar[tuple[list, int] | None] = ContextVar("regimes_read", default=None)
+_REGIMES: ContextVar[tuple[list, int | None] | None] = ContextVar("regimes_read", default=None)
 _SHIFT: ContextVar[Callable | None] = ContextVar("claim_shift", default=None)
 
 
@@ -95,9 +95,10 @@ def log_claim_reads(used, terms, inputs) -> None:
 
 
 @contextmanager
-def regimes_read(inputs: int):
+def regimes_read(inputs: int | None):
     """The (input index, regime) pairs the backward readings of an op with ``inputs`` inputs evaluated
-    inside rest on: each read claim's `Claim.regime` and each `read_under`, under the `gradient_of` it is read in."""
+    inside rest on: each read claim's `Claim.regime` and each `read_under`, under the `gradient_of` it is read in.
+    ``inputs`` None: forward and change readings, logged with index None."""
     log: list = []
     regimes_token, gradient_token = _REGIMES.set((log, inputs)), _GRADIENT_OF.set(None)
     try:
@@ -131,7 +132,9 @@ def read_under(*regimes: Stated, over: Mono | None = None) -> None:
         return
     log, inputs = state
     index = _GRADIENT_OF.get()
-    if index is None:
+    if inputs is None:
+        index = None
+    elif index is None:
         if inputs > 1:
             raise RuntimeError(f"{', '.join(r.name for r in regimes)} read outside `gradient_of` in the backward of an "
                                f"op with {inputs} inputs: name the gradient it rests on")

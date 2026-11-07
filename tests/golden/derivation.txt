@@ -3045,7 +3045,7 @@ b_out  out              1           1         B D^-1           1         1   B D
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'aligned head change', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'aligned head change', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -3382,7 +3382,7 @@ unembed   vocab x d_model             n^-1        1         B^2 D^-2 n  -    B^-
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'aligned head change', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'aligned head change', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -3719,7 +3719,7 @@ unembed   vocab x d_model             n^-1        1         B D^-1           n^-
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'aligned head change', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'aligned head change', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'readout coherence, generic constants']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -4056,7 +4056,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (transf
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'tested-use noncancellation', 'declared P_eff', 'aligned head change', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'tested-use noncancellation', 'declared P_eff', 'aligned head change', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -4393,7 +4393,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (transf
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'aligned head change', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'aligned head change', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -4730,7 +4730,7 @@ unembed   vocab x d_model             n^-1        1         B D^-1           n^-
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'aligned head change', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'coefficient-gradient independence', 'sgd sized by its largest gradient']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'aligned head change', 'activation alignment', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'coefficient-gradient independence', 'sgd sized by its largest gradient']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -5067,7 +5067,7 @@ unembed   vocab x d_model             n^(-1/2)    1         B^2 D^-2          - 
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'aligned head change', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'aligned head change', 'activation alignment', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -5404,7 +5404,7 @@ unembed   vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  n^(
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'aligned head change', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'aligned head change', 'activation alignment', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -5741,7 +5741,7 @@ unembed   vocab x d_model             n^(-1/2)    1         undetermined (transf
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'tested-use noncancellation', 'declared P_eff', 'aligned head change', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'tested-use noncancellation', 'declared P_eff', 'aligned head change', 'activation alignment', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -6078,7 +6078,7 @@ unembed   vocab x d_model             n^(-1/2)    1         undetermined (transf
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'aligned head change', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'aligned head change', 'activation alignment', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -6415,7 +6415,7 @@ unembed   vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  n^(
   grad embed: 1
   grad tokens: n
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'aligned head change', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'aligned head change', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
   factors={'scores0': n^(-1/2), 'scores1': n^(-1/2)}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -6752,7 +6752,7 @@ unembed   vocab x d_model             n^-1        1         B^2 D^-2 n        - 
   grad embed: 1
   grad tokens: n
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'aligned head change', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'aligned head change', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={'scores0': n^(-1/2), 'scores1': n^(-1/2)}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -7089,7 +7089,7 @@ unembed   vocab x d_model             n^-1        1         B D^-1           n^-
   grad embed: 1
   grad tokens: n
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'aligned head change', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'aligned head change', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'readout coherence, generic constants']
   factors={'scores0': n^(-1/2), 'scores1': n^(-1/2)}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -7426,7 +7426,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (transf
   grad embed: 1
   grad tokens: n
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'tested-use noncancellation', 'declared P_eff', 'aligned head change', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'tested-use noncancellation', 'declared P_eff', 'aligned head change', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
   factors={'scores0': n^(-1/2), 'scores1': n^(-1/2)}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -7763,7 +7763,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (transf
   grad embed: 1
   grad tokens: n
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'aligned head change', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'aligned head change', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={'scores0': n^(-1/2), 'scores1': n^(-1/2)}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -17349,7 +17349,7 @@ logit_scale  vocab                       1           1         B D^-1           
   grad tokens: 1
   grad positions: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'aligned head change', 'depth coherence policy', 'grown-map near identity', 'grown-map attainment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'aligned head change', 'depth coherence policy', 'grown-map near identity', 'grown-map attainment', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -17657,7 +17657,7 @@ unembed    vocab x d_model             n^-1        1         B^2 D^-2 n    -    
   grad tokens: 1
   grad positions: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'aligned head change', 'depth coherence policy', 'grown-map near identity', 'grown-map attainment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'adam_eps_above_noise', 'exact cancellation', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'aligned head change', 'depth coherence policy', 'grown-map near identity', 'grown-map attainment', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'adam_eps_above_noise', 'exact cancellation', 'readout coherence, generic constants']
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -17965,7 +17965,7 @@ unembed    vocab x d_model             n^-1        1         B D^-1           n^
   grad tokens: 1
   grad positions: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'aligned head change', 'depth coherence policy', 'grown-map near identity', 'grown-map attainment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'adam_eps_above_noise', 'exact cancellation', 'row-space share', 'damped normalisation floor', 'depth residual-support share', 'depth cone geometry', 'dictionary frame gap', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'aligned head change', 'depth coherence policy', 'grown-map near identity', 'grown-map attainment', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'adam_eps_above_noise', 'exact cancellation', 'row-space share', 'damped normalisation floor', 'depth residual-support share', 'depth cone geometry', 'dictionary frame gap', 'readout coherence, generic constants']
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -18273,7 +18273,7 @@ unembed    vocab x d_model             n^-1        1         undetermined (trans
   grad tokens: 1
   grad positions: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'tested-use noncancellation', 'declared P_eff', 'aligned head change', 'depth coherence policy', 'grown-map near identity', 'grown-map attainment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'adam_eps_above_noise', 'exact cancellation', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'tested-use noncancellation', 'declared P_eff', 'aligned head change', 'depth coherence policy', 'grown-map near identity', 'grown-map attainment', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'adam_eps_above_noise', 'exact cancellation', 'readout coherence, generic constants']
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -18581,7 +18581,7 @@ unembed    vocab x d_model             n^-1        1         undetermined (trans
   grad tokens: 1
   grad positions: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'aligned head change', 'depth coherence policy', 'grown-map near identity', 'grown-map attainment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'adam_eps_above_noise', 'exact cancellation', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'aligned head change', 'depth coherence policy', 'grown-map near identity', 'grown-map attainment', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'adam_eps_above_noise', 'exact cancellation', 'readout coherence, generic constants']
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -18819,7 +18819,7 @@ unembed    vocab x d_model             n^-1        1         B D^-1           n^
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'uniform head scores', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'uniform head scores', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -18977,7 +18977,7 @@ unembed  vocab x d_model             n^-1        1         B^2 D^-2 n  -    B^-1
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -19135,7 +19135,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'readout coherence, generic constants']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -19293,7 +19293,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (transfo
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'tested-use noncancellation', 'declared P_eff', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -19451,7 +19451,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (transfo
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -19609,7 +19609,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'uniform head scores', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'gradient independence', 'values-gradient independence', 'sgd sized by its largest gradient']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'uniform head scores', 'activation alignment', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'gradient independence', 'values-gradient independence', 'sgd sized by its largest gradient']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -19767,7 +19767,7 @@ unembed  vocab x d_model             n^(-1/2)    1         B^2 D^-2             
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'activation alignment', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -19925,7 +19925,7 @@ unembed  vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  n^(-
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'gradient independence', 'values-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'activation alignment', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'gradient independence', 'values-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -20083,7 +20083,7 @@ unembed  vocab x d_model             n^(-1/2)    1         undetermined (transfo
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'tested-use noncancellation', 'declared P_eff', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'tested-use noncancellation', 'declared P_eff', 'activation alignment', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -20241,7 +20241,7 @@ unembed  vocab x d_model             n^(-1/2)    1         undetermined (transfo
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'activation alignment', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -20399,7 +20399,7 @@ unembed  vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  n^(-
   grad embed: seq^(1/4) n^-1
   grad tokens: seq^(1/4)
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'uniform head scores', 'value-change coherence', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'uniform head scores', 'value-change coherence', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -20557,7 +20557,7 @@ unembed  vocab x d_model             n^-1                1         B^2 D^-2 n   
   grad embed: seq^(1/4) n^-1
   grad tokens: seq^(1/4)
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'value-change coherence', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'value-change coherence', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -20715,7 +20715,7 @@ unembed  vocab x d_model             n^-1                1         B D^-1       
   grad embed: seq^(1/4) n^-1
   grad tokens: seq^(1/4)
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'value-change coherence', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'value-change coherence', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'readout coherence, generic constants']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -20873,7 +20873,7 @@ unembed  vocab x d_model             n^-1                1         undetermined 
   grad embed: seq^(1/4) n^-1
   grad tokens: seq^(1/4)
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'value-change coherence', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'value-change coherence', 'tested-use noncancellation', 'declared P_eff', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -21031,7 +21031,7 @@ unembed  vocab x d_model             n^-1                1         undetermined 
   grad embed: seq^(1/4) n^-1
   grad tokens: seq^(1/4)
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'value-change coherence', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'value-change coherence', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -21193,7 +21193,7 @@ unembed  vocab x d_model             n^-1                1         B D^-1       
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'uniform head scores', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'uniform head scores', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
   factors={'scores': 1, 'attn_scale': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -21355,7 +21355,7 @@ unembed  vocab x d_model             n^-1        1         B^2 D^-2 n  -    B^-1
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={'scores': 1, 'attn_scale': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -21517,7 +21517,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'readout coherence, generic constants']
   factors={'scores': 1, 'attn_scale': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -21679,7 +21679,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (transfo
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'tested-use noncancellation', 'declared P_eff', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
   factors={'scores': 1, 'attn_scale': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -21841,7 +21841,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (transfo
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={'scores': 1, 'attn_scale': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -22003,7 +22003,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'uniform head scores', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'uniform head scores', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
   coupled=[]
@@ -22166,7 +22166,7 @@ unembed  vocab x d_model             n^-1        1         B^2 D^-2 n  -    B^-1
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
   coupled=[]
@@ -22329,7 +22329,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'readout coherence, generic constants']
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
   coupled=[]
@@ -22492,7 +22492,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (transfo
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread attention', 'uniform head scores', 'tested-use noncancellation', 'declared P_eff', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
   coupled=[]
@@ -22655,7 +22655,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (transfo
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread attention', 'uniform head scores', 'activation alignment', 'canonical built part', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'backward alignment', 'gradient independence', 'values-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
   coupled=[]
@@ -31162,7 +31162,7 @@ unembed    vocab x d_model             n^-1        1         B D^-1             
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'activation alignment', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
   factors={}
   coupled=[]
   joint_optimality_unchecked=["every crossed fan's init: held, as the coupled derivation leaves the built shares oscillating between envelopes; per-axis product kept, joint optimality is not checked"]
@@ -31354,7 +31354,7 @@ unembed        vocab x d_model         n^-1                         1         B^
   grad embed: n^-1
   grad tokens: max(granularity^(-1/2), n^(-1/2))
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'activation alignment', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={}
   coupled=['composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: min(granularity^(1/2) n^(-1/2), granularity n^-1); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)']
   joint_optimality_unchecked=['every sigma over (experts, granularity, width): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units); per-axis product kept, joint optimality is not checked']
@@ -31546,7 +31546,7 @@ unembed        vocab x d_model         n^-1                        1         B D
   grad embed: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad tokens: min(experts^(1/2) granularity^(1/2), n^(1/2))
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'unsplit routed update', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'dictionary frame gap', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'unsplit routed update', 'activation alignment', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'dictionary frame gap', 'readout coherence, generic constants']
   factors={}
   coupled=['certified for fixed-support component (experts, granularity, width), desiderata checked on its axes and diagonals (inits held): min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))']
   joint_optimality_unchecked=["every crossed fan's init: held, as the coupled derivation leaves the built shares oscillating between envelopes; per-axis product kept, joint optimality is not checked"]
@@ -31738,7 +31738,7 @@ unembed        vocab x d_model         n^-1                         1         un
   grad embed: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad tokens: min(experts^(1/2) granularity^(1/2), n^(1/2))
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'unsplit routed update', 'tested-use noncancellation', 'declared P_eff', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'unsplit routed update', 'tested-use noncancellation', 'declared P_eff', 'activation alignment', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
   factors={}
   coupled=['certified for fixed-support component (experts, granularity, width), desiderata checked on its axes and diagonals (inits held): min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))']
   joint_optimality_unchecked=["every crossed fan's init: held, as the coupled derivation leaves the built shares oscillating between envelopes; per-axis product kept, joint optimality is not checked"]
@@ -31930,7 +31930,7 @@ unembed        vocab x d_model         n^-1                         1         un
   grad embed: n^-1
   grad tokens: max(granularity^(-1/2), n^(-1/2))
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'activation alignment', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={}
   coupled=['composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: min(granularity^(1/2) n^(-1/2), granularity n^-1); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)']
   joint_optimality_unchecked=['every sigma over (experts, granularity, width): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units); per-axis product kept, joint optimality is not checked']
@@ -32122,7 +32122,7 @@ unembed        vocab x d_model         n^-1                        1         B D
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", "router's own descent", 'selected-mean centering', 'summed router update', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'coefficient-gradient independence', 'sgd sized by its largest gradient']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", "router's own descent", 'selected-mean centering', 'summed router update', 'activation alignment', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'coefficient-gradient independence', 'sgd sized by its largest gradient']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -32314,7 +32314,7 @@ unembed        vocab x d_model         n^(-1/2)                    1         B^2
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", "router's own descent", 'selected-mean centering', 'summed router update', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", "router's own descent", 'selected-mean centering', 'summed router update', 'activation alignment', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude']
   factors={}
   coupled=['certified for fixed-support component (granularity, width), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(granularity^(1/2) n^(-1/2), granularity n^-1)']
   joint_optimality_unchecked=[]
@@ -32506,7 +32506,7 @@ unembed        vocab x d_model         n^(-1/2)                    1         B D
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", "router's own descent", 'selected-mean centering', 'unsplit routed update', 'summed router update', 'unsplit router update', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'dictionary frame gap']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", "router's own descent", 'selected-mean centering', 'unsplit routed update', 'summed router update', 'unsplit router update', 'activation alignment', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'dictionary frame gap']
   factors={}
   coupled=['certified for fixed-support component (experts, granularity, width), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))']
   joint_optimality_unchecked=[]
@@ -32698,7 +32698,7 @@ unembed        vocab x d_model         n^(-1/2)                    1         und
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", "router's own descent", 'selected-mean centering', 'unsplit routed update', 'summed router update', 'unsplit router update', 'tested-use noncancellation', 'declared P_eff', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", "router's own descent", 'selected-mean centering', 'unsplit routed update', 'summed router update', 'unsplit router update', 'tested-use noncancellation', 'declared P_eff', 'activation alignment', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class']
   factors={}
   coupled=['certified for fixed-support component (experts, granularity, width), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))']
   joint_optimality_unchecked=[]
@@ -32890,7 +32890,7 @@ unembed        vocab x d_model         n^(-1/2)                    1         und
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", "router's own descent", 'selected-mean centering', 'summed router update', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", "router's own descent", 'selected-mean centering', 'summed router update', 'activation alignment', 'unit crossover constant', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude']
   factors={}
   coupled=['certified for fixed-support component (granularity, width), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(granularity^(1/2) n^(-1/2), granularity n^-1)']
   joint_optimality_unchecked=[]
@@ -33082,7 +33082,7 @@ unembed        vocab x d_model         n^(-1/2)                    1         B D
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'activation alignment', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
   factors={}
   coupled=[]
   joint_optimality_unchecked=["every crossed fan's init: held, as the coupled derivation leaves the built shares oscillating between envelopes; per-axis product kept, joint optimality is not checked"]
@@ -33274,7 +33274,7 @@ unembed        vocab x d_model         n^-1                         1         B^
   grad embed: n^-1
   grad tokens: max(granularity^(-1/2), n^(-1/2))
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'activation alignment', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={}
   coupled=['composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: min(granularity^(1/2) n^(-1/2), granularity n^-1); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)']
   joint_optimality_unchecked=['every sigma over (experts, granularity, width): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units); per-axis product kept, joint optimality is not checked']
@@ -33466,7 +33466,7 @@ unembed        vocab x d_model         n^-1                        1         B D
   grad embed: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad tokens: min(experts^(1/2) granularity^(1/2), n^(1/2))
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'unsplit routed update', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'dictionary frame gap', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'unsplit routed update', 'activation alignment', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'dictionary frame gap', 'readout coherence, generic constants']
   factors={}
   coupled=['certified for fixed-support component (experts, granularity, width), desiderata checked on its axes and diagonals (inits held): min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))']
   joint_optimality_unchecked=["every crossed fan's init: held, as the coupled derivation leaves the built shares oscillating between envelopes; per-axis product kept, joint optimality is not checked"]
@@ -33658,7 +33658,7 @@ unembed        vocab x d_model         n^-1                         1         un
   grad embed: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad tokens: min(experts^(1/2) granularity^(1/2), n^(1/2))
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'unsplit routed update', 'tested-use noncancellation', 'declared P_eff', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'unsplit routed update', 'tested-use noncancellation', 'declared P_eff', 'activation alignment', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
   factors={}
   coupled=['certified for fixed-support component (experts, granularity, width), desiderata checked on its axes and diagonals (inits held): min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))']
   joint_optimality_unchecked=["every crossed fan's init: held, as the coupled derivation leaves the built shares oscillating between envelopes; per-axis product kept, joint optimality is not checked"]
@@ -33850,7 +33850,7 @@ unembed        vocab x d_model         n^-1                         1         un
   grad embed: n^-1
   grad tokens: max(granularity^(-1/2), n^(-1/2))
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'selected-mean centering', 'activation alignment', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={}
   coupled=['composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: min(granularity^(1/2) n^(-1/2), granularity n^-1); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)']
   joint_optimality_unchecked=['every sigma over (experts, granularity, width): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units); per-axis product kept, joint optimality is not checked']
@@ -34042,7 +34042,7 @@ unembed        vocab x d_model         n^-1                        1         B D
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'activation alignment', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
   factors={}
   coupled=[]
   joint_optimality_unchecked=["every crossed fan's init: held, as the coupled derivation leaves the built shares oscillating between envelopes; per-axis product kept, joint optimality is not checked"]
@@ -34234,7 +34234,7 @@ unembed        vocab x d_model         n^-1                         1         B^
   grad embed: max(min(1, granularity^(1/2) n^(-3/2)), n^-1)
   grad tokens: max(granularity^(-1/2), min(granularity^(1/2) n^-1, n^(1/2)))
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'activation alignment', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={}
   coupled=['composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: min(granularity^(-1/2) n^(1/2), n^-1); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)']
   joint_optimality_unchecked=['every sigma over (experts, granularity, width): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units); per-axis product kept, joint optimality is not checked']
@@ -34426,7 +34426,7 @@ unembed        vocab x d_model         n^-1                         1         B 
   grad embed: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad tokens: min(experts^(1/2) granularity^(1/2), n^(1/2))
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'unsplit routed update', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'dictionary frame gap', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'unsplit routed update', 'activation alignment', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'dictionary frame gap', 'readout coherence, generic constants']
   factors={}
   coupled=['certified for fixed-support component (experts, granularity, width), desiderata checked on its axes and diagonals (inits held): min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))']
   joint_optimality_unchecked=["every crossed fan's init: held, as the coupled derivation leaves the built shares oscillating between envelopes; per-axis product kept, joint optimality is not checked"]
@@ -34618,7 +34618,7 @@ unembed        vocab x d_model         n^-1                         1         un
   grad embed: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad tokens: min(experts^(1/2) granularity^(1/2), n^(1/2))
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'unsplit routed update', 'tested-use noncancellation', 'declared P_eff', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'unsplit routed update', 'tested-use noncancellation', 'declared P_eff', 'activation alignment', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
   factors={}
   coupled=['certified for fixed-support component (experts, granularity, width), desiderata checked on its axes and diagonals (inits held): min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))']
   joint_optimality_unchecked=["every crossed fan's init: held, as the coupled derivation leaves the built shares oscillating between envelopes; per-axis product kept, joint optimality is not checked"]
@@ -34810,7 +34810,7 @@ unembed        vocab x d_model         n^-1                         1         un
   grad embed: max(min(1, granularity^(1/2) n^(-3/2)), n^-1)
   grad tokens: max(granularity^(-1/2), min(granularity^(1/2) n^-1, n^(1/2)))
   issues=[]
-  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
+  stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'selection fixed over a step', 'balanced exposure', "uncorrelated members' own changes", 'activation alignment', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={}
   coupled=['composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: min(granularity^(-1/2) n^(1/2), n^-1); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)']
   joint_optimality_unchecked=['every sigma over (experts, granularity, width): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units); per-axis product kept, joint optimality is not checked']

@@ -3,6 +3,8 @@
 Each channel mixes its own last K positions with its own K taps (Kimi Delta Attention's ShortConv on q, k, v with
 K = 4; Mamba / Hyena / H3 short convolutions; RWKV's token shift is K = 2 with fixed taps). The parameter has dims
 (*x.dims, kernel): a vector-like parameter (no input side) with a fixed fan-in K, so optimizers treat it as a vector.
+The builder refuses a growing kernel: the taps' update would act on a growing window as a matrix update on its tested
+input (`rules.tested_use_stated`), which this rule does not read, and the Tensor Programs limit sums no growing dim.
 
 Theory (claims.SHORTCONV_WINDOW): a window sum over K taps. Random taps at init make it a CLT sum (sigma + K/2 + x,
 whatever the inputs' correlation across positions); grown (aligned) taps a coherent one (sigma + K + x,
@@ -16,9 +18,10 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rulelang
-from ..assumptions import BACKWARD_ALIGNMENT, Stated
+from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
 from ..capture import averaged
 from ..crossover import BaseCount
+from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, Ref, Str, Sum, Term, Under, Var, claim,
@@ -44,8 +47,9 @@ def window(sigma: Expr, x: Expr, term: int, taps: Expr = Ref("taps")) -> Expr:
 
 
 def aligned_window(sigma: Expr, x: Expr) -> Expr:
-    """The coherent term if the activations contract aligned, else the CLT one."""
-    return If(str_eq(Str("activation_alignment"), "aligned"), window(sigma, x, 0), window(sigma, x, 1))
+    """The coherent term if the activations contract aligned, else the CLT one (`ACTIVATION_ALIGNMENT`)."""
+    return Under((ACTIVATION_ALIGNMENT,), If(str_eq(Str("activation_alignment"), "aligned"), window(sigma, x, 0),
+                                            window(sigma, x, 1)), over=Ref("taps"))
 
 
 def with_taps(rule: Expr) -> Expr:
@@ -96,7 +100,10 @@ class ShortConv(Primitive):
     @staticmethod
     def shortconv(graph: Graph, x: Tensor, kernel: Dim, name: str, zero_init: bool = False) -> Tensor:
         """Causal depthwise convolution of every channel of x over its last ``kernel`` positions (zero padding), with
-        a parameter of dims (*x.dims, kernel)."""
+        a parameter of dims (*x.dims, kernel), ``kernel`` fixed."""
+        if kernel.size != ONE:
+            raise ValueError(f"{name}: shortconv's kernel {kernel.name} grows ({kernel.size}); its rules read a fixed "
+                             "window")
         p = graph._param(name, x.dims + (kernel,), zero_init=zero_init)
         uses = graph._parameter_uses(x, x.dims, name=name)
         return graph._op(ShortConv.kind, (x,), x.dims, name, param=p, kernel=kernel, uses=uses)
