@@ -5,8 +5,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-07 — The first test of the engine's weak-force duration rule: 0.33 against one half, unresolved between p23's cap and spectrum law
 
-**What it tests.** The 2026-10-02 γ = 0.36 was HyperP (`experiments/peak_horizon.py`), whose duration lr the engine
-leaves undetermined on its hidden matrices and unembed (weak force), so it tested nothing. Here mup Adam with fixed betas
+**What it tests.** The 2026-10-02 γ = 0.36 was HyperP (`experiments/peak_horizon.py` at 424818eea, removed in #58
+(300de25e7)), whose duration lr the engine leaves undetermined on its hidden matrices and unembed (weak force), so it
+tested nothing. Here mup Adam with fixed betas
 (0.9, 0.99) gets B^½ D^-½ on every parameter (`duration_gamma.engine_gamma`). That rule rests on the weak-force
 convention A ∝ σ D^-½, which the engine asserts rather than derives. γ therefore tests that convention, against p23's
 alternatives: a cap, or a residual spectrum. A signal profile A/σ ∝ D^-ω is another candidate.

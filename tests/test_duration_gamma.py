@@ -3,6 +3,7 @@ extension logic, and the calibration and power of its median- and mean-curve sta
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from fractions import Fraction
 
@@ -33,6 +34,7 @@ from experiments.duration_stats import (
     trajectories,
 )
 from experiments.reporting import quadratic_optimum
+from tensor_engine.exponents import Mono
 
 SLOPE = dg.engine_gamma("mup")
 X = np.log2(1000 * 2 ** np.arange(6))
@@ -75,7 +77,20 @@ def sweep_args(out, extra=()):
     )
 
 
-def test_cell_runs_through_shipped_path_and_resumes(tmp_path, monkeypatch):
+@pytest.fixture
+def byte_shard(tmp_path, monkeypatch):
+    """A synthetic byte corpus in place of the TinyStories shard, so the test needs no download."""
+    from experiments import tinystories
+
+    shard = tmp_path / "shard.txt"
+    shard.write_bytes(np.random.default_rng(0).integers(32, 127, 200_000, dtype=np.uint8).tobytes())
+    monkeypatch.setattr(tinystories, "path", lambda: str(shard))
+    dg._data.cache_clear()
+    yield
+    dg._data.cache_clear()
+
+
+def test_cell_runs_through_shipped_path_and_resumes(tmp_path, monkeypatch, byte_shard):
     monkeypatch.setattr(dg, "EVAL_BATCHES", 2)
     out = tmp_path / "sweep.jsonl"
     args = dg.parser().parse_args(
@@ -422,10 +437,22 @@ def test_mean_curve_has_no_optimum_where_a_run_diverged():
     assert not any(curve_report([(grid, V)] * 4, GRID_X[:4], SLOPE, 20)["point_fallback"])  # the median ignores it
 
 
-def test_engine_gamma_is_the_weak_force_exponent_and_refuses_undetermined_lr():
-    assert SLOPE == 0.5
+def test_engine_gamma_reads_the_duration_exponent_of_every_lr_and_refuses_undetermined_or_mixed(monkeypatch):
+    geometry, _, d, _ = dg._derived("mup")
+    lrs = [s.lr for s in dg.parameter_schedules(d, geometry.optimizer, dg.TrainingScale.weak_force()).values()]
+    assert SLOPE == dg.engine_gamma("mup") == -float(lrs[0].get("tokens")) and len({str(lr) for lr in lrs}) == 1
     with pytest.raises(ValueError, match="W_q"):
         dg.engine_gamma("hyperp")
+    real = dg.parameter_schedules
+
+    def mixed(*args):                     # one parameter's lr with a different duration exponent
+        schedules = real(*args)
+        name, first = next(iter(schedules.items()))
+        return {**schedules, name: dataclasses.replace(first, lr=first.lr + Mono.of(tokens=-1))}
+
+    monkeypatch.setattr(dg, "parameter_schedules", mixed)
+    with pytest.raises(ValueError, match="differ across parameters"):
+        dg.engine_gamma("mup")
 
 
 def test_trajectories_recover_a_power_law_and_a_cap():

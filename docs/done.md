@@ -1600,8 +1600,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   - 3 seeds, held-out selection.
 
   Findings 2026-10-02 and 2026-10-03. Open items moved to todo.
-- **P1.7 γ measured** (2026-10-02): γ ≈ 0.36 (2 seeds) for HyperP (`experiments/peak_horizon.py`), whose duration lr
-  the engine leaves undetermined on its hidden matrices and unembed (weak force), so it tested no engine prediction.
+- **P1.7 γ measured** (2026-10-02): γ ≈ 0.36 (2 seeds) for HyperP (`experiments/peak_horizon.py` at 424818eea,
+  removed in #58 (300de25e7)), whose duration lr the engine leaves undetermined on its hidden matrices and unembed
+  (weak force), so it tested no engine prediction.
 - **One param-group builder.**
 - **Optimizer calculus**, and batch rules from the calculus.
 - **Hardening:** conformance tests, the attention backward fix, the embedding-constant fix.

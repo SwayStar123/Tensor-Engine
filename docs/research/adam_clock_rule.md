@@ -322,8 +322,8 @@ convention, b_{0,B} the stationary mean update at zero force, J its force respon
   default; hybrid memory (β1 fixed, 1 − β2 ∝ B/D) is conditional on its stated joint limit in every regime.
   Fixed-memory Muon, Lion and sign remain underived unless the transform declares a centred response or the user
   states stationary mean-response and integrated-covariance scalings.
-- Whether the drift-regime rule improves transfer on the shipped path; what explains γ ≈ 0.36 (measure the
-  residual-weighted spectrum exponent q; check whether β was held fixed).
+- Whether the drift-regime rule improves transfer on the shipped path; what sets γ (0.36 was HyperP, undetermined in
+  the engine; mup Adam's 0.33 is open in "Open work (from todo P1.7)").
 
 ## Follow-up: memory class and output scale
 
