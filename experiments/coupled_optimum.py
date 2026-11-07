@@ -44,7 +44,7 @@ SHIPPED_ASSUMES = ("the shipped decision (seed-mean curves, `analyze.parabola_fi
                    "every seed on the full grid (PROTOCOL runs seed 1 on the full grid, the others at its best +-1)")
 STEPS_FROM_CENTRE = (1, 2)    # the finite-difference step h of D, K in grid steps
 CONTROLS = ("none", "init")
-TESTS = ("shipped", "per-seed", *(f"{test} {h}h" for test in ("ratio-free", "derivative") for h in STEPS_FROM_CENTRE))
+TESTS = ("shipped", "per-seed", *(f"derivative {h}h" for h in STEPS_FROM_CENTRE))
 DEPTH, VOCAB, SEQ, BATCH, STEPS = 2, 256, 32, 16, 200
 HEAD_DIM = 8    # width 32 then has the 4 heads GQA kv_heads = heads // 4 needs to scale
 SUCCESSORS = 16    # a state non-zero transitions: the source entropy is below log 16 nats
@@ -365,15 +365,10 @@ def derivative_count(D, K, z):
     return cs.drift_count(TAU, math.sqrt(derivative_variance(D, K, z)), verdicts.LEVEL)
 
 
-RATIO_FREE = "no count: no affirmative decision is certified (`cs.ratio_free` never declares fixed)"
-
-
 def difference_counts(cube, grid, widths):
-    """{test: {"n", "reason", "v"}} of the derivative test at each step of STEPS_FROM_CENTRE, and of the ratio-free
-    test, which has no count (RATIO_FREE) and no single variance."""
+    """{test: {"n", "reason", "v"}} of the derivative test at each step of STEPS_FROM_CENTRE."""
     z, out = [math.log2(w) for w in widths], {}
     for steps in STEPS_FROM_CENTRE:
-        out[f"ratio-free {steps}h"] = {"n": None, "reason": RATIO_FREE, "v": None}
         try:
             D, K = difference_quotients(cube, grid, steps)
         except ValueError as error:
@@ -560,11 +555,10 @@ def render_combinations(result):
         f"Gate 2.1 drift seed count by design x control x test, on {seeds}, {coupled_widths.CONDITIONAL}. Each count "
         f"assumes zero drift (the toy's measured drift would fail at every count). shipped: {SHIPPED_ASSUMES}; per-seed: "
         "TOST on per-seed vertices, the t power rule (`cs.drift_count`) at their measured slope spread (exact t for "
-        "Gaussian per-seed vertices; assumes every seed's vertex interior); ratio-free: Hotelling set over (t0, tau) "
-        "(P28 Thm 21), no count (it never declares fixed: its roots carry no error bound); "
-        "derivative: TOST on -sum w D / kappa (eq. 66), the t power rule at U's measured spread (exact only at "
-        "kappa-hat = kappa); h: the finite-difference step of D, K, in grid steps. Control init: role norms of the "
-        "init, exact mean 0. v: the per-seed variance of the statistic (ratio-free has none); information = tau^2 / v; cut "
+        "Gaussian per-seed vertices; assumes every seed's vertex interior); derivative: TOST on -sum w D / kappa "
+        "(eq. 66), the t power rule at U's measured spread (exact only at kappa-hat = kappa); h: the finite-difference "
+        "step of D, K, in grid steps. Control init: role norms of the init, exact mean 0. v: the per-seed variance of "
+        "the statistic; information = tau^2 / v; cut "
         f"= v_baseline / v (P28 eq. 43); count ratio = N_baseline / N. {coupled_widths.ESTIMATE}.", "",
         coupled_widths.gate_table(result["gate"], ("independent", "none", "shipped")), "",
         "Ranked against the shipped count of the same design and control (N_shipped / N; above 1: fewer seeds):", "",

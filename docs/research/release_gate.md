@@ -60,7 +60,7 @@ module conformance in more than 15 GB (a GPU node); power is per check, not join
 ## Coupled widths and common random numbers (task 94, measured)
 Results: findings_log 2026-11-07 "Coupled widths". Open: a covariance-aware (Hotelling) lack-of-fit test with an exact
 null at the mixed-row remainder (task 96); gate 2.1's shipped TOST over-passes at +τ on the measured loss covariance
-(simulated) and has 1 residual df at 3 widths; P28's ratio-free test has no certified affirmative.
+(simulated) and has 1 residual df at 3 widths; P28 Thm 21's ratio-free test needs verified evaluation of its pencil.
 
 ## Also open
 An unmixed row's joint law omits the cross terms of crossovers acting multiplicatively (stated, unsigned bias);

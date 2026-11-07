@@ -14,8 +14,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     free of a slow decay; its conformance count needs a pilot in more than 15 GB.
   - Seed-noise cut (task 94, findings 2026-11-07): open: the Hotelling lack-of-fit's exact remainder null and the toy
     optimum's −0.47 octave per doubling drift (task 96); gate 2.1's shipped TOST over-passes on the measured loss
-    covariance (simulated); P28's ratio-free test has no certified affirmative; P28's optimal couplings (Thms 7–8), Stein
-    controls (Thm 25) and multilevel estimation (Thm 26) not measured. → `research/release_gate.md`
+    covariance (simulated); P28 Thm 21's ratio-free test needs verified evaluation of its pencil (no certified decision
+    in floating point, not in the code); P28's optimal couplings (Thms 7–8), Stein controls (Thm 25) and multilevel
+    estimation (Thm 26) not measured. → `research/release_gate.md`
   - Also open: pilot power (per test, not joint; a count's 90% range ×0.3–8.7), probe cost, omitted cross terms.
 - **Release target seed count (user decision).** Δ = κ_lcb h²/8 comes from P's Engine arm in sequential looks (4 .. 64
   seeds, the largest bound used; ≤ 186 extra runs ≈ 117 GPU-h per architecture). With r = σ/(κh²), σ the shift-free

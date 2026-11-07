@@ -205,9 +205,10 @@ def counted(count, reason, *args):
     return {**(value if isinstance(value, dict) else exact), "reason": found["reason"]}
 
 
-ESTIMATE = ("≈n [lo, hi]: a simulated count (`cs.estimate`) and its Monte Carlo band, the first counts whose simulated "
-            "power reaches POWER -+ 2 se (>cap: not by the search cap); 'non-monotone near n': the simulated power does "
-            "not fail below n and pass from n on n-2..n+2; a count without ≈ is exact")
+ESTIMATE = ("≈n [lo, hi]: a simulated count (`cs.estimate`) and its Monte Carlo band, the estimated crossings of "
+            "POWER -+ 2 se (>cap: not by the search cap); 'non-monotone near n': the simulated power does not fail below "
+            "n and pass from n on n-2..n+2; a count without ≈ is exact; the larger of counts (`count_max`) takes the "
+            "larger point and the larger of each band end")
 
 
 def count_text(entry):
@@ -328,13 +329,26 @@ def feature_matrix(columns):
     return np.array([[vector(sample) for sample in column] for column in columns]).transpose(1, 0, 2)
 
 
+def count_max(entries):
+    """The larger of seed counts (`counted`, each with a count): the largest point; the band [largest low, largest
+    high], an exact count's [n, n], >cap (None) above all; an estimate where any is, non-monotone where any whose band
+    overlaps the result's is."""
+    n = max(x["n"] for x in entries)
+    if all(x["band"] is None for x in entries):
+        return {"n": n, "band": None, "monotone": None}
+    bands = [[x["n"]] * 2 if x["band"] is None else [math.inf if b is None else b for b in x["band"]] for x in entries]
+    low, high = max(b[0] for b in bands), max(b[1] for b in bands)
+    monotone = not any(x["monotone"] is False and b[0] <= high and low <= b[1] for x, b in zip(entries, bands))
+    return {"n": n, "band": [low, None if high == math.inf else high], "monotone": monotone}
+
+
 def binding(stats, decay):
-    """The seed count (`counted`) of a fit's low-side t and its ``decay`` count (`seeds.seed_count`): the t's where the
-    decay is unpowered (the fit keeps its tests), None where either has no count otherwise, else the larger."""
+    """The seed count of a fit's low-side t and its ``decay`` count (`seeds.seed_count`): the t's where the decay is
+    unpowered (the fit keeps its tests), None where either has no count otherwise, else their `count_max`."""
     t, d = stats["t_count"], stats[decay]
     if t["n"] is None or (d["n"] is None and not d["unpowered"]):
         return None
-    return t if d["n"] is None or t["n"] >= d["n"] else d
+    return count_max([t] if d["n"] is None else [t, d])
 
 
 def binding_info(stats, decay):
@@ -391,15 +405,15 @@ def check_controls(record, controls):
 
 def gate_counts(counts, info, bound=None):
     """{combination: {"n", "band", "monotone", "missing", "info", "remainder_bound"}}: the gate's binding count of each
-    combination of the per-fit ``counts`` ({combination: [`counted` or None per fit]}): the largest, over the fits that
-    have one, and how many have none; its information, the smallest of the fits' ``info``; whether the fit giving the
+    combination of the per-fit ``counts`` ({combination: [`counted` or None per fit]}): their `count_max`, over the fits
+    that have one, and how many have none; its information, the smallest of the fits' ``info``; whether the fit giving the
     count is remainder-bound (``bound``, `remainder_bound` per fit; none without it). Same layout, None where a fit has
     none."""
     out = {}
     for combo, entries in counts.items():
         ns = [None if x is None else x["n"] for x in entries]
-        best = max((x for x in entries if x is not None and x["n"] is not None), key=lambda x: x["n"],
-                   default={"n": None, "band": None, "monotone": None})
+        present = [x for x in entries if x is not None and x["n"] is not None]
+        best = count_max(present) if present else {"n": None, "band": None, "monotone": None}
         flags = (bound or {}).get(combo, [False] * len(ns))
         out[combo] = {**{key: best[key] for key in ("n", "band", "monotone")}, "missing": ns.count(None),
                       "info": min((x for x in info[combo] if x is not None), default=None),

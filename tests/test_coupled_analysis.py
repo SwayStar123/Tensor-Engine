@@ -610,13 +610,54 @@ def test_gate_counts_mark_a_count_set_by_a_remainder_bound_fit():
     assert not any(g["remainder_bound"] for g in coupled_widths.gate_counts(counts, info).values())
 
 
+def test_gate_counts_combine_competing_fits_bands():
+    counts = {("coupled", "none", "shipped"): [_count(21, [19, 21], True), _count(20, [17, 25], True), None]}
+    gate = coupled_widths.gate_counts(counts, {("coupled", "none", "shipped"): [1.0, 0.5, None]})
+    assert gate["coupled", "none", "shipped"] == {**_count(21, [19, 25], True), "missing": 1, "info": 0.5,
+                                                  "remainder_bound": False}
+
+
 def test_an_unpowered_decay_keeps_the_t_count_and_any_other_missing_decay_count_gives_none():
-    stats = {"t_count": {"n": 10}, "decay_shipped": {"n": None, "unpowered": True},
+    stats = {"t_count": {"n": 10, "band": None, "monotone": None}, "decay_shipped": {"n": None, "unpowered": True},
              "decay_hotelling": {"n": None, "unpowered": False}}
-    assert coupled_widths.binding(stats, "decay_shipped") == {"n": 10}
+    assert coupled_widths.binding(stats, "decay_shipped") == {"n": 10, "band": None, "monotone": None}
     assert coupled_widths.binding(stats, "decay_hotelling") is None
     assert coupled_widths.unpowered(0.5, 1.0) and not coupled_widths.unpowered(0.0, 1.0)
     assert not coupled_widths.unpowered(2.0, 1.0) and not coupled_widths.unpowered(None, 1.0)
+
+
+def _count(n, band=None, monotone=None):
+    return {"n": n, "band": band, "monotone": monotone}
+
+
+def test_count_max_keeps_the_larger_band_ends():
+    """Competing bands: the larger point, each band end the larger of the members'."""
+    assert coupled_widths.count_max([_count(20, [19, 21], True), _count(18, [17, 25], True)]) == _count(
+        20, [19, 25], True)
+    assert coupled_widths.count_max([_count(20, [19, 21], True), _count(18, [17, None], True)]) == _count(
+        20, [19, None], True)
+
+
+def test_count_max_of_an_exact_and_a_simulated_count_is_an_estimate():
+    """An exact 30 beside ≈29 [25, 36]: ≈30 [30, 36], the exact count's band [30, 30]."""
+    found = coupled_widths.count_max([_count(30), _count(29, [25, 36], True)])
+    assert found == _count(30, [30, 36], True)
+    assert coupled_widths.count_text(found) == "≈30 [30, 36]"
+    assert coupled_widths.count_max([_count(30), _count(12)]) == _count(30)
+
+
+def test_count_max_flags_a_non_monotone_member_only_where_its_band_overlaps():
+    overlapping = coupled_widths.count_max([_count(30, [28, 33], True), _count(26, [22, 29], False)])
+    assert overlapping == _count(30, [28, 33], False)
+    assert coupled_widths.count_text(overlapping) == "≈30 [28, 33] non-monotone near 30"
+    assert coupled_widths.count_max([_count(30, [28, 33], True), _count(20, [18, 23], False)]) == _count(
+        30, [28, 33], True)
+    assert coupled_widths.count_max([_count(30), _count(29, [27, 31], False)])["monotone"] is False
+
+
+def test_binding_combines_the_t_and_decay_counts():
+    stats = {"t_count": _count(30), "decay_shipped": {**_count(29, [25, 36], True), "unpowered": False}}
+    assert coupled_widths.binding(stats, "decay_shipped") == _count(30, [30, 36], True)
 
 
 def test_remainder_bound_is_a_binding_decay_count_under_a_stated_remainder():
@@ -748,8 +789,6 @@ def test_optimum_difference_counts_are_the_coupling_stats_counts_on_the_evaluati
         variance = cs.derivative_drift(D, K, z, coupled_optimum.TAU)["variance"]
         assert found["n"] == cs.drift_count(coupled_optimum.TAU, math.sqrt(variance), verdicts.LEVEL)
         assert found["v"] == pytest.approx(variance)
-        assert result["combinations"]["coupled", "none"][f"ratio-free {steps}h"] == {
-            "n": None, "reason": coupled_optimum.RATIO_FREE, "v": None}    # it never declares fixed: no count
 
 
 def test_optimum_shipped_and_per_seed_counts_are_the_existing_statistics_on_the_evaluation_seeds(optimum_dependent):

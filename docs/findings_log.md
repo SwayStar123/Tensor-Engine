@@ -30,10 +30,11 @@ statistic's variance falls 11.8× from independent to registered; nesting raises
 its 1 residual df, is unchanged). The shipped pipeline's simulated count (all 32 seeds' covariance, zero drift assumed,
 every seed on the full grid) is 78 / 12 / 11 seeds; its residual SE has 1 df at 3 widths. It over-passes at +τ on the
 measured covariance (0.067 registered, 0.073 coupled, at 0.05); the per-seed slope TOST holds (0.046–0.053) and needs 10
-/ 3 / 4 seeds; the derivative contrast (eq. 66, h = 2 steps) 7 / 4 / 4. P28's ratio-free test (Thm 21, as an equivalence
-test on the τ-projection of its Hotelling set) has no count: its projection rests on uncertified pencil roots, so it
-only ever decides "not fixed". Init controls never help. The toy's engine optimum drifts −0.47 octave per doubling:
-open, toy-specific until shown otherwise (task 96).
+/ 3 / 4 seeds; the derivative contrast (eq. 66, h = 2 steps) 7 / 4 / 4. P28 Thm 21's ratio-free test (and its common-
+optimum rejection): no certified decision in floating point at 3 widths, affirmative or negative (a near-collinear probe
+gives a witness margin 4.53 where 70-digit evaluation gives T² ≈ 4.9e17 against 8.0); it would need verified evaluation
+of its pencil, so it is not in the code. Init controls never help. The toy's engine optimum drifts −0.47 octave per
+doubling: open, toy-specific until shown otherwise (task 96).
 
 ## 2026-11-07 — The first test of the engine's weak-force duration rule: 0.33 against one half, unresolved between p23's cap and spectrum law
 

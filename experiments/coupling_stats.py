@@ -7,7 +7,7 @@ from functools import cache
 import math
 
 import numpy as np
-from scipy import linalg, stats
+from scipy import stats
 
 from experiments import verdicts
 from experiments.release import coord, seeds
@@ -233,144 +233,6 @@ def control_adjust(values, controls, pilot):
     return y[pilot:] - np.einsum("sjr,jr->sj", c[pilot:], b), b
 
 
-ROUNDING = 1e-9    # `ratio_free`: a normalised margin within this of 0 is not signed (the projection is unresolved there)
-UNCERTIFIED = "uncertified: the pencil's roots carry no error bound"    # why `ratio_free` never decides fixed
-
-
-def ratio_free(D, K, z, tolerance, level=verdicts.LEVEL):
-    """Gate 2.1 from per-seed D_sj, K_sj (P28 eq. 55) without dividing by curvature: the τ-projection of P28 Thm 21's
-    Hotelling set of (t0, τ), R_sj = D_sj + (t0 + τ z_j) K_sj (eq. 64), as intervals (±inf where unbounded), and
-    "common_rejected", eq. (65)'s test of τ = 0. The set is {P ≥ 0}, P(t0, τ) = det(RᵀCR) − (1 − g_α) det(RᵀR) a
-    polynomial of degree ≤ 2m in each of t0, τ. At each τ the maximum over t0 (∞ included) is taken over the critical
-    points of a trigonometric polynomial in arctan t0 (companion-matrix roots); its sign changes only where P(·, τ) has
-    a double root, the real roots of P's resultant with ∂P/∂t0: eigenvalues of the linearised Sylvester matrix
-    polynomial in τ (`_critical`), signed at each root and between neighbours.
-    Neither eigenproblem carries a root-error or completeness bound, so only witnesses are decided: "fixed" is False
-    where an evaluated point of the set lies at |τ| ≥ tolerance (level ≤ α), never True (that needs a certified root
-    bound, not implemented), else None with the ``reason``; "common_rejected" is False where an evaluated t0 has (t0, 0)
-    in the set, never True, else None. A margin within ROUNDING of 0, or a singular pencil, is unresolved."""
-    D, K = np.asarray(D, dtype=float), np.asarray(K, dtype=float)
-    n, m = D.shape
-    if n <= m:
-        raise ValueError(f"Hotelling T² needs more seeds than widths: {n} seeds, {m} widths")
-    zc = np.asarray(z, dtype=float) - np.mean(z)    # t0 + τ z = (t0 + τ z̄) + τ (z − z̄): the τ-projection is unchanged
-    width_scale = 1 / np.sqrt((D**2 + K**2).mean(axis=0))    # T² is invariant under per-width scaling of R
-    blocks = [D * width_scale, K * zc * width_scale, K * width_scale]
-    rms = [math.sqrt((b**2).mean()) for b in blocks]
-    if not min(rms) > 0:
-        raise ValueError("D, K and z must vary: the set is not identified")
-    x = np.hstack([b / r for b, r in zip(blocks, rms)])
-    mean = x.mean(axis=0)    # Gram blocks as (block pair, m·m), so a weight pair's Gram is one matmul
-    gram, centred = ((g.reshape(3, m, 3, m).transpose(0, 2, 1, 3).reshape(9, m * m))
-                     for g in (x.T @ x / n, x.T @ x / n - np.outer(mean, mean)))
-    c_alpha = m * (n - 1) / (n - m) * float(stats.f.isf(level, m, n - m))
-    keep = (n - 1) / (n - 1 + c_alpha)    # 1 − g at T² = c_α
-
-    def polynomial(w):
-        """det(RᵀCR) − keep·det(RᵀR) at weights w (..., 3) on the blocks: R = w0 D + w1 K z + w2 K, rescaled."""
-        pairs = (w[..., :, None] * w[..., None, :]).reshape(*w.shape[:-1], 9)
-        inner, outer = (np.linalg.det((pairs @ g).reshape(*w.shape[:-1], m, m)) for g in (centred, gram))
-        return inner - keep * outer, outer
-
-    order = 2 * m + 1    # samples fixing a degree-m trigonometric polynomial in ψ = 2φ
-    freq = np.fft.fftfreq(order, 1 / order)
-
-    def margin(theta):
-        """max over t0 of det(RᵀCR) − keep·det(RᵀR), over the mean of det(RᵀR) (> 0, so continuous in θ)."""
-        theta = np.atleast_1d(theta)
-        psi = 2 * np.pi * np.arange(order) / order
-
-        def dets(phi):
-            return polynomial(np.stack([np.cos(theta)[:, None] * np.cos(phi), np.sin(theta)[:, None] * np.cos(phi),
-                                        np.broadcast_to(np.sin(phi), (len(theta), phi.shape[-1]))], axis=-1))
-
-        value, outer = dets(np.broadcast_to(psi / 2, (len(theta), order)))
-        coef = np.fft.fft(value, axis=1) / order
-        slope = np.zeros((len(theta), 2 * m + 1), dtype=complex)    # u^m dP/dψ / i = Σ_k k c_k u^(k+m)
-        slope[:, (freq + m).astype(int)] = freq * coef
-        lead = slope[:, -1]
-        tiny = 1e-15 * np.abs(slope).max(axis=1)
-        lead = np.where(np.abs(lead) > tiny, lead, tiny + (tiny == 0))    # a vanishing c_m: one spurious root pair
-        companion = np.zeros((len(theta), 2 * m, 2 * m), dtype=complex)
-        companion[:, 1:, :-1] = np.eye(2 * m - 1)
-        companion[:, :, -1] = -slope[:, :-1] / lead[:, None]
-        critical = np.concatenate([np.angle(np.linalg.eigvals(companion)), np.broadcast_to(psi, (len(theta), order))],
-                                  axis=1)
-        return dets(critical / 2)[0].max(axis=1) / outer.mean(axis=1)
-
-    def kept(columns):    # 1 − g of R = ``columns``
-        centred_columns = columns - columns.mean(axis=0)
-        return np.linalg.det(centred_columns.T @ centred_columns) / np.linalg.det(columns.T @ columns)
-
-    # τ → ±∞ with t0 + τ z_j bounded: column j is free to be orthogonal to 1, the others tend to K's (scale-invariant)
-    infinite = max(kept(np.delete(K, j, axis=1)) for j in range(m)) - keep
-
-    def tau(theta):
-        return math.tan(theta) * rms[0] / rms[1] if abs(theta) < math.pi / 2 else math.copysign(math.inf, theta)
-
-    edge = math.atan(tolerance * rms[1] / rms[0])
-    common_rejected = False if margin(0.0)[0] > ROUNDING else None
-    roots = _critical(polynomial, m)
-    if roots is None:
-        everything = [[-math.inf, math.inf]]
-        return {"projection": everything, "fixed": None, "reason": "unresolved: the pencil is singular",
-                "unresolved": everything, "common_rejected": common_rejected, "T2_threshold": c_alpha, "df": [m, n - m]}
-    breaks = np.repeat(np.unique(np.concatenate([[-math.pi / 2, -edge, 0.0, edge, math.pi / 2], np.arctan(roots)])), 2)
-    low, high = breaks[:-1], breaks[1:]    # each root as a zero-width span, then the gap to the next
-    centre = (low + high) / 2
-    value = np.full(len(centre), infinite)
-    inside = np.abs(centre) < math.pi / 2
-    value[inside] = margin(centre[inside])
-    sign = np.where(np.abs(value) > ROUNDING, np.sign(value), 0)
-    neighbour = np.maximum(np.r_[-1, sign[:-1]], np.r_[sign[1:], -1])
-    sign[(sign == 0) & (low == high) & (neighbour > 0)] = 1    # an accepted gap's endpoint: in the closed set
-    projection, unresolved = [], []
-    for a, b, s in zip(low, high, sign):
-        if s == 0:
-            unresolved.append([tau(a), tau(b)])
-        if s >= 0 and projection and projection[-1][1] == tau(a):
-            projection[-1][1] = tau(b)
-        elif s >= 0:
-            projection.append([tau(a), tau(b)])
-    outer = value[(low >= edge) | (high <= -edge)]
-    if (outer > ROUNDING).any():
-        fixed, reason = False, None
-    elif (np.abs(outer) <= ROUNDING).any():
-        fixed, reason = None, "unresolved: a margin beyond the tolerance is within rounding of 0"
-    else:
-        fixed, reason = None, UNCERTIFIED
-    return {"projection": projection, "fixed": fixed, "reason": reason, "unresolved": unresolved,
-            "common_rejected": common_rejected, "T2_threshold": c_alpha, "df": [m, n - m]}
-
-
-def _critical(polynomial, m):
-    """The real parts of the finite roots u (= tan θ) of Res_v(P, ∂P/∂v), P(u, v) = ``polynomial`` at weights
-    (1, u, v), degree ≤ 2m in each: the coefficients by a 2-D DFT at roots of unity (exact up to rounding), the
-    resultant's roots as the generalized eigenvalues of the Sylvester matrix polynomial's companion pencil. None where
-    the pencil is singular (the resultant vanishes identically: no finite set of critical τ)."""
-    size = 2 * m + 1
-    unit = np.exp(2j * np.pi * np.arange(size) / size)
-    weights = np.stack(np.broadcast_arrays(1.0 + 0j, unit[:, None], unit[None, :]), axis=-1)
-    coef = (np.fft.fft2(polynomial(weights)[0]) / size**2).real    # [power of u, power of v]
-    deriv = coef[:, 1:] * np.arange(1, size)
-    rows = 4 * m - 1    # Sylvester: 2m − 1 shifts of P's v-coefficients, 2m shifts of ∂P/∂v's
-    sylvester = np.zeros((size, rows, rows))
-    for r in range(2 * m - 1):
-        sylvester[:, r, r:r + size] = coef[:, ::-1]
-    for r in range(2 * m):
-        sylvester[:, 2 * m - 1 + r, r:r + size - 1] = deriv[:, ::-1]
-    degree = size - 1
-    a = np.eye(degree * rows, k=rows)
-    a[-rows:] = -np.hstack(sylvester[:-1])
-    b = np.eye(degree * rows)
-    b[-rows:, -rows:] = sylvester[-1]
-    alpha, beta = linalg.eigvals(a, b, homogeneous_eigvals=True)
-    if (np.hypot(np.abs(alpha) / np.abs(a).max(), np.abs(beta) / np.abs(b).max()) < 1e-12).any():
-        return None
-    finite = beta != 0
-    return (alpha[finite] / beta[finite]).real
-
-
 def derivative_drift(D, K, z, tolerance, level=verdicts.LEVEL):
     """Gate 2.1's TOST on U_s = −Σ_j w_j D_sj / κ_j (P28 eq. 66), w the OLS slope weights over ``z`` (Σw = 0, Σwz = 1)
     and κ_j the seed-mean K_j plugged in: U is a fixed linear functional, so exact (`verdicts.interval`, n − 1 df), only
@@ -385,33 +247,6 @@ def derivative_drift(D, K, z, tolerance, level=verdicts.LEVEL):
     low, high = verdicts.interval(u, level)
     return {"slope": float(u.mean()), "variance": float(u.var(ddof=1)), "bounds": [low, high],
             "fixed": -tolerance < low and high < tolerance}
-
-
-def _dk_draws(mean_D, mean_K, cov, z, slope, n, reps, rng):
-    """``reps`` × ``n`` Gaussian seed vectors (D, K) with covariance ``cov`` (D's widths, then K's), mean K ``mean_K``
-    and mean D −(t0 + slope (z − z̄)) mean_K, t0 the common optimum −``mean_D`` / ``mean_K`` at slope 0."""
-    mean_D, mean_K = np.asarray(mean_D, dtype=float), np.asarray(mean_K, dtype=float)
-    t0 = -mean_D / mean_K
-    if not np.allclose(t0, t0[0]):
-        raise ValueError(f"mean_D / mean_K must give one optimum at slope 0, not {t0}")
-    zc = np.asarray(z, dtype=float) - np.mean(z)
-    return rng.multivariate_normal(np.concatenate([-(t0 + slope * zc) * mean_K, mean_K]), cov, size=(reps, n))
-
-
-def ratio_free_rates(mean_D, mean_K, cov, z, slope, tolerance, n, level, reps, rng):
-    """{"ratio_free_undecided": `ratio_free`'s fixed None (it never decides fixed), "derivative": `derivative_drift`'s
-    fixed, "derivative_undefined"}: (rate, Monte Carlo se) over the same ``reps`` draws of `_dk_draws`; a draw whose
-    seed-mean curvature is not positive has no derivative test, counted as not fixed and in its own entry."""
-    draws = _dk_draws(mean_D, mean_K, cov, z, slope, n, reps, rng)
-    m = len(mean_K)
-    hits = {"ratio_free_undecided": 0, "derivative": 0, "derivative_undefined": 0}
-    for draw in draws:
-        hits["ratio_free_undecided"] += ratio_free(draw[:, :m], draw[:, m:], z, tolerance, level)["fixed"] is None
-        if (draw[:, m:].mean(axis=0) > 0).all():
-            hits["derivative"] += derivative_drift(draw[:, :m], draw[:, m:], z, tolerance, level)["fixed"]
-        else:
-            hits["derivative_undefined"] += 1
-    return _rates(hits, reps)
 
 
 SHIPPED_CAP = 1 << 14    # `shipped_decay_count`'s search cap: a larger count is reported as none
