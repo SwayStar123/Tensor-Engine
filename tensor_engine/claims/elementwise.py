@@ -84,8 +84,8 @@ ACT_BOUNDED_FORWARD = Claim(
                "half-line, so their lower bounds are Gaussian, act_relu6_lower / act_hardswish_lower). "
                "Hence for a vector with every entry "
                "bounded by R: ms(x) / (1 + R)^2 <= ms(tanh x) <= min(ms(x), 1), "
-               "ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x) and Phi(-R)^2 ms(x) <= ms(gelu x) <= ms(x) "
-               "(ms = mean square). So for an O(1)-bounded input "
+               "ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x), Phi(-R)^2 ms(x) <= ms(gelu x) <= ms(x), "
+               "ms(relu6 x) <= ms(x) and ms(hardswish x) <= ms(x) (ms = mean square). So for an O(1)-bounded input "
                "the output's scale is the input's up to constants (exponent x: the rule's [x]); for a large "
                "input tanh saturates at 1 (so [x] is only right for x <= 0, which is the BOUNDED_INPUT "
                "requirement). The two-sided bound needs |x_i| <= R for every entry; a Gaussian input has "
@@ -104,7 +104,9 @@ ACT_BOUNDED_FORWARD = Claim(
     Ops.meanSquare n (fun i => Ops.silu (x i)) ≤ Ops.meanSquare n x ∧
     Ops.meanSquare n x / (1 + Real.exp R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.silu (x i)) ∧
     Ops.meanSquare n (fun i => Ops.gelu (x i)) ≤ Ops.meanSquare n x ∧
-    cdf (gaussianReal 0 1) (-R) ^ 2 * Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.gelu (x i))
+    cdf (gaussianReal 0 1) (-R) ^ 2 * Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.gelu (x i)) ∧
+    Ops.meanSquare n (fun i => Ops.relu6 (x i)) ≤ Ops.meanSquare n x ∧
+    Ops.meanSquare n (fun i => x i * Ops.hardSigmoid (x i)) ≤ Ops.meanSquare n x
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N →

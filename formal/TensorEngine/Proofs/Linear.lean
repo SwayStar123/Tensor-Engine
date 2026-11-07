@@ -8,9 +8,9 @@ import Mathlib.Analysis.Calculus.Deriv.Add
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Generated.Linear
 import TensorEngine.Proofs.AttnCalc2.Grown
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.LinearRows
 
 open MeasureTheory ProbabilityTheory
 

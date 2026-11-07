@@ -8,6 +8,7 @@ from functools import reduce
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
                            VANISHING_Z_DOT)
+from ..claims import LINEAR_LOOKUP_ROWS
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono, Scale, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -585,11 +586,12 @@ def _row_law(op) -> LookupLaw:
 
 
 def read_share(op) -> Scale:
-    """The mean-loss gradient of a lookup use's row read in a step over one use's: the share of an example's uses
-    holding its id (`param_geometry.LookupLaw`), at least the one use reading it, max(1 / size, 1 / uses) for a
-    token id (`UNIFORM_IDS`; an envelope where the two grow along different axes) and 1 / uses for a position index."""
+    """The mean-loss gradient of a lookup use's row read in a step over one use's (`claims.LINEAR_LOOKUP_ROWS`): the
+    share of an example's uses holding its id (`param_geometry.LookupLaw`), at least the one use reading it,
+    max(1 / size, 1 / uses) for a token id (`UNIFORM_IDS`; an envelope where the two grow along different axes) and
+    1 / uses for a position index."""
     uses = sequence_uses(op)
-    return mono_max([_row_law(op).share(op.inputs[0].size, uses), -uses])
+    return mono_max(LINEAR_LOOKUP_ROWS.exponent(share=_row_law(op).share(op.inputs[0].size, uses), uses=uses))
 
 
 def _row_gradient(op, d) -> Accumulation:
