@@ -250,7 +250,8 @@ ROUTE_FLIP_PROBABILITY = Claim(
 """,
 )
 
-# why the flip reading is an upper bound only (`Claim.unattained`, and its ATTAINS entries)
+# why the flip reading is an upper bound only (`Claim.unattained`): its readings read upper_only whatever their role,
+# which the margin exponent scales (`attainment.Table`)
 _UNATTAINED = ("the jump is read at the swapped members' routed sum (`uncorrelated selected members`), attained only "
                "under route_flip_rms's Gram hypothesis (`expert contrast`, not checked; impossible where the value "
                "dimension D < |A u B| - 1) and the crossing's lower side (`route crossing`)")
@@ -302,20 +303,6 @@ route_change_split_identity.{0, 0, 0, 0, 0, 0, 0} ∧ route_flip_rms_identity.{0
 )
 
 CLAIMS = (ROUTE_CHANGE_SPLIT, ROUTE_FLIP_RMS, ROUTE_FLIP_PROBABILITY, ROUTE_FLIP)
-
-# the attainment bookkeeping of the route rule's flip terms (`positivity.ATTAINS`, merged by `claims/__init__.py`)
-_FLIP = "upper_only: " + _UNATTAINED
-ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
-    # a re-selection (operand 2: the ranking tensor; beta = 1, the default margin law), unsaturated and saturated at
-    # its jump, the routed sum over the swapped members read through route_forward (normalised: route_normalizer)
-    **{("route", "delta", source, 0, role): _FLIP
-       for source, roles in (("route_flip", ("1/2*dx2+factor+x0+x1-1/2*x2", "1/2*dx2+factor+x1-1/2*x2", "factor+x0+x1",
-                                             "factor+x1")),
-                             ("route_forward", ("1/2*dx2+factor+x0+x1-1/2*x2", "1/2*dx2+factor+x1-1/2*x2",
-                                                "factor+x0+x1", "factor+x1")),
-                             ("route_normalizer", ("1/2*dx2+factor+x1-1/2*x2", "factor+x1")))
-       for role in roles},
-}
 
 __all__ = claim_exports(globals())
 

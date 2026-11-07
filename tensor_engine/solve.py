@@ -899,22 +899,67 @@ def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]) -> tu
     return set(graph.params) - strong, {t for t in graph.tensors.values() if t not in attained}
 
 
-def _attained_change(op, xs, change, live, frozen, partial, update_ok, claims_ok, a, known, ctx, exact) -> list:
+UNATTAINED_MARK = "?unattained"    # the axis prefix `_attained_terms` tags an unattained claim reading's terms with
+
+
+def _marked(term) -> bool:
+    const = term.const if isinstance(term, Affine) else term
+    return any(axis.startswith(UNATTAINED_MARK) for axis in const.axes)
+
+
+def _unmarked(term):
+    if isinstance(term, Affine):
+        return Affine(_unmarked(term.const), term.coeffs)
+    if isinstance(term, Envelope):
+        return normal_scale(tuple(tuple(_unmarked(m) for m in group) for group in term.groups))
+    return Mono(tuple((axis, p) for axis, p in term.powers if not axis.startswith(UNATTAINED_MARK)))
+
+
+def _attained_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> dict | None:
+    """The terms per channel of ``run()`` (a delta rule call) that rest on no claim unattained for ``op``
+    (`_unattained_inputs`): re-run with every term of such a claim's readings tagged by a fresh axis, the untagged terms
+    kept. A tag survives sums, scalings and the maxes and minimums a rule takes (which keep their members); None where
+    the tags moved the rule's result (a branch read a tagged term), so no part is read attained."""
+    plain = run()
+    tags = itertools.count()
+
+    def tag(claim, inputs, out):
+        if not (claim.unattained and primitives.of(op).unattained_inputs(op, claim, graph)):
+            return out
+        return [t + Mono.of(**{f"{UNATTAINED_MARK}{next(tags)}": 1}) for t in out]
+    with shifted(tag):
+        tagged = run()
+    if {c: [_unmarked(t) for t in tagged[c]] for c in CHANNELS} != plain:
+        return None
+    return {c: [t for t in tagged[c] if not _marked(t)] for c in CHANNELS}
+
+
+def _attained_change(graph, op, xs, change, live, frozen, partial, update_ok, claims_ok, a, known, ctx,
+                     exact) -> list:
     """The change terms of ``op`` that rest on attained claims and updates only: its delta rule re-run with the inputs
-    whose change is not wholly attained absent and, if its update is not attained, its parameter frozen. Sound but
+    whose change is not wholly attained absent and, if its update is not attained, its parameter frozen, and where it
+    reads an unattained claim (not ``claims_ok``) without that claim's terms (`_attained_terms`). Sound but
     incomplete: an input with any unattained change term contributes none, and a rule that needs a new exact minimum
     for it (not in the LP) contributes none. ``exact``: the exact forward scales of the inputs, for the desiderata."""
     name = op.param.name if op.param else None
-    if not claims_ok or _in_stream(op):
+    if _in_stream(op):
         return []
-    scratch = _LPContext(a, known)
-    # its terms feed only the desiderata, whose `_term_splits` hold what they read negatively: its `held` is not kept
-    scratch.divisors, scratch.minimums = ctx.divisors, dict(ctx.minimums)
-    if exact is not None:
-        scratch.exact = {t.name: exact[t] for t in op.inputs}
     inputs = {t: NO_CHANGE if t in partial else change[t] for t in rules.operands(op)}
-    terms = _delta_terms(op, xs, inputs, live.get(name) if update_ok else frozen.get(name), frozen.get(name), scratch)
-    if len(scratch.minimums) != len(ctx.minimums):
+    added = []
+
+    def run() -> dict:
+        scratch = _LPContext(a, known)
+        # its terms feed only the desiderata, whose `_term_splits` hold what they read negatively: its `held` is not
+        # kept
+        scratch.divisors, scratch.minimums = ctx.divisors, dict(ctx.minimums)
+        if exact is not None:
+            scratch.exact = {t.name: exact[t] for t in op.inputs}
+        terms = _delta_terms(op, xs, inputs, live.get(name) if update_ok else frozen.get(name), frozen.get(name),
+                             scratch)
+        added.append(len(scratch.minimums) != len(ctx.minimums))
+        return terms
+    terms = run() if claims_ok else _attained_terms(graph, op, run)
+    if terms is None or any(added):
         return []
     return [term for c in CHANNELS for term in terms[c]]
 
@@ -1129,7 +1174,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             # (without desiderata only the presence of an alternative is read: the upper-bound terms, not the exact ones)
             change_terms_of[out] = [term for c in CHANNELS for term in (terms if at_exact is None else at_exact)[c]]
             attained_terms_of[out] = change_terms_of[out] if whole else _attained_change(
-                op, operand_xs, change, live, frozen, partial - {out}, claims_ok and name not in weak_params, claims_ok, a, known,
+                graph, op, operand_xs, change, live, frozen, partial - {out}, claims_ok and name not in weak_params,
+                claims_ok, a, known,
                 ctx, exact if with_desiderata and None not in exact_inputs else None)
             change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step")
                            for c in CHANNELS}
@@ -4891,15 +4937,16 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             change[out] = {c: mono_max(terms[c]) for c in CHANNELS}
             attained = change[out]
             if not whole:       # the rule re-run on the attained contributions (`_attained_change`)
-                attained = NO_CHANGE
-                if claims_ok:
-                    inputs = {t: NO_CHANGE if t in partial else change[t] for t in rules.operands(op)}
+                inputs = {t: NO_CHANGE if t in partial else change[t] for t in rules.operands(op)}
+
+                def run() -> dict:
                     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
                     scratch.deviations = ctx.deviations
-                    again = rule_memo.delta_terms(_delta_terms, op, operand_xs, inputs,
-                                                  scales.get(name) if update_ok else frozen.get(name), frozen.get(name),
-                                                  scratch)
-                    attained = {c: mono_max(again[c]) for c in CHANNELS}
+                    return rule_memo.delta_terms(_delta_terms, op, operand_xs, inputs,
+                                                 scales.get(name) if update_ok else frozen.get(name), frozen.get(name),
+                                                 scratch)
+                again = run() if claims_ok else _attained_terms(graph, op, run)
+                attained = NO_CHANGE if again is None else {c: mono_max(again[c]) for c in CHANNELS}
         values = [v for v in attained.values() if v is not None]
         ctx.attained_change[out.name] = mono_max(values) if values else None
     return fwd, change, updated

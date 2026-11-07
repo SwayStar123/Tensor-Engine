@@ -29,14 +29,51 @@ class Key(NamedTuple):
     role: str
 
 
-def attains_table() -> dict[tuple, tuple[str, str]]:
+class Table(dict):
+    """``positivity.ATTAINS`` as (how, detail) pairs (`attains_table`). A key it lacks whose source claim is unattained
+    (`Claim.unattained`) reads upper_only with the claim's reason: that claim's readings are upper bounds whatever their
+    role (e.g. a route's flip term at any margin exponent, whose roles scale with it)."""
+
+    def __missing__(self, key):
+        from . import CLAIMS
+        claim = CLAIMS.get(key[2])
+        if claim is None or not claim.unattained:
+            raise KeyError(key)
+        return "upper_only", claim.unattained
+
+    def __contains__(self, key):
+        try:
+            self[key]
+        except KeyError:
+            return False
+        return True
+
+    def defaulted(self, key) -> bool:
+        """Whether ``key`` reads its unattained claim's default, unlisted."""
+        return not dict.__contains__(self, key) and key in self
+
+
+def attains_table() -> Table:
     """Read ``positivity.ATTAINS`` into structured status/detail pairs."""
     from . import positivity
-    out = {}
+    out = Table()
     for key, value in positivity.ATTAINS.items():
         how, _, detail = str(value).partition(":")
         out[key] = (how.strip(), detail.strip())
     return out
+
+
+def settled(factor: tuple, table: Table) -> bool:
+    """Whether the table classifies every alternative of a factor, none exact or lower: a reading with such a factor is
+    not attained whatever its other factors' keys."""
+    return all(key in table and table[key][0] not in ("exact", "lower") for key in factor)
+
+
+def missing(readings, table: Table) -> list:
+    """The keys of ``readings`` the table lacks that their classification depends on: those of readings with no
+    `settled` factor."""
+    return sorted({key for reading in readings if not any(settled(f, table) for f in reading.factors)
+                   for factor in reading.factors for key in factor if key not in table})
 
 
 def symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
@@ -189,11 +226,11 @@ def forward_attained(op: Op, role: Affine, values: dict, found: list | None, tab
         elif f.returned is not f.term and concrete(f.returned, values) == role:
             wholes.setdefault(id(f.returned), []).append(reading)
     readings = readings or [whole(parts) for parts in wholes.values()]
-    keys = {key for reading in readings for factor in reading.factors for key in factor}
-    missing = sorted(key for key in keys if key not in table)
-    if not readings or missing:
+    keys = {key for reading in readings for factor in reading.factors for key in factor if key in table}
+    lacking = missing(readings, table)
+    if not readings or lacking:
         raise DerivationError(f"{op.output.name}: {op.kind} forward term {role} has no positivity classification "
-                              f"({missing or 'no rule term of that value'})")
+                              f"({lacking or 'no rule term of that value'})")
     return attained((tuple(readings),), {key: gated(key, table[key], lambda: init.met(op)) for key in keys})
 
 

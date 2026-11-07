@@ -38,6 +38,8 @@ from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import UnitInit, parameterize
 from tensor_engine.graph import Count, Reduction
+from tensor_engine.claims import attainment
+from tensor_engine.claims.route_flips import ROUTE_FLIP
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.desiderata import _vanishing_ray
@@ -49,7 +51,7 @@ from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, moe_block,
                                             route)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
-from tensor_engine import crossover, torch_ops
+from tensor_engine import crossover, nondegeneracy, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
 from experiments.release.coord import ERROR_RATE, fit_passes, law_fit, low_side, row_law, slope_holds
 from tensor_engine.primitives.linear import read_fans
@@ -832,6 +834,23 @@ def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():
     names = {s.name for s in held.stated}
     assert "route margin" in {s.name for s in d.stated} and "route margin" not in names
     assert {s.name for s in d.stated} - names == {"route margin", "route crossing", "expert contrast"}
+
+
+def test_the_flip_term_is_an_upper_bound_beside_an_attained_held_part():
+    """The flip term rests on route_flip, unattained (`Claim.unattained`): the routed change's attained part is the held
+    reading's, the flip's terms left out (`solve._attained_terms`), at any margin exponent; at beta = 2, whose flip
+    roles are not beta = 1's, its rows read upper_only (`attainment.Table`), where a table without that default
+    leaves them uncited."""
+    held = derive_for(moe_block(), ADAM, Assumptions(held_selection=True)).attained_delta["routed"]
+    assert held is not None
+    assert derive_for(moe_block(), ADAM).attained_delta["routed"] == held
+    d, sets = nondegeneracy.witnesses(lambda: derive_for(moe_block(), ADAM, Assumptions(route_margin_exponent=2)))
+    assert d.attained_delta["routed"] == held
+    flips = [r for s in sets for r in s.rows if any(key.source == ROUTE_FLIP.name for key in r.cited)]
+    assert flips and {key.role for r in flips for key in r.cited} & {"dx2+factor+x0+x1-x2", "dx2+factor+x1-x2"}
+    assert {nondegeneracy.row_status(r)[0] for r in flips} == {"upper_only"}
+    listed = dict(attainment.attains_table())
+    assert {nondegeneracy.row_status(r, listed)[0] for r in flips} == {"uncited"}
 
 
 def _margin_reads(d):

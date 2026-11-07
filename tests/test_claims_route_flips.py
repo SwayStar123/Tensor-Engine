@@ -20,8 +20,8 @@ import pytest
 import torch
 
 from tensor_engine import Mono, torch_ops
-from tensor_engine.claims.route_flips import (AREA, ATTAINS_ENTRIES, CLAIMS, ROUTE_CHANGE_SPLIT, ROUTE_FLIP,
-                                             ROUTE_FLIP_RMS)
+from tensor_engine.claims import attainment
+from tensor_engine.claims.route_flips import AREA, CLAIMS, ROUTE_CHANGE_SPLIT, ROUTE_FLIP, ROUTE_FLIP_RMS
 
 DT = torch.float64
 
@@ -230,11 +230,16 @@ def test_route_flip_reading_and_scaling_template():
 def test_flip_terms_are_upper_readings_until_the_gram_hypothesis_is_checked():
     """route_flip_rms bounds the jump below only under its Gram hypothesis, which the engine does not check (and which
     one value feature cannot meet: see the bracket test above): the flip terms are upper_only, and the solver's
-    desiderata rest on none of them (`Claim.unattained`)."""
-    flips = {key: how for key, how in ATTAINS_ENTRIES.items() if key[:2] == ("route", "delta")}
-    assert {key[2] for key in flips} == {"route_flip", "route_forward", "route_normalizer"}
-    assert all(how.startswith("upper_only: ") and "Gram hypothesis" in how for how in flips.values())
+    desiderata rest on none of them (`Claim.unattained`). Their readings are upper_only whatever their role (the margin
+    exponent scales it): unlisted, as an unattained claim's (`attainment.Table`)."""
+    from tensor_engine.claims.positivity import ATTAINS
     assert "Gram hypothesis" in ROUTE_FLIP.unattained
+    assert not any(key[2] == ROUTE_FLIP.name for key in ATTAINS)
+    table = attainment.attains_table()
+    for role in ("1/2*dx2+factor+x0+x1-1/2*x2", "dx2+factor+x0+x1-x2", "factor+x1"):
+        key = attainment.Key("route", "delta", ROUTE_FLIP.name, 0, role)
+        assert table.defaulted(key) and table[key] == ("upper_only", ROUTE_FLIP.unattained)
+    assert ("route", "delta", ROUTE_CHANGE_SPLIT.name, 0, "factor+x1") not in table      # a claim with no default
 
 
 def test_unnormalised_flip_is_the_swapped_members_and_a_flip_crosses_the_cutoff_ties():

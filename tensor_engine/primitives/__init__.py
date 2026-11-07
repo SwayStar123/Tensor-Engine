@@ -6,6 +6,7 @@ builders (the `Graph` methods that add its ops) are installed on `Graph` by `ins
 from __future__ import annotations
 
 from .. import rules
+from ..rulelang import semantics
 from .act import Act
 from .add import Add
 from .attend import Attend
@@ -102,7 +103,8 @@ def forward_homogeneity_theorem(op) -> str | None:
         raise RuntimeError(
             f"{op.kind} {op.output.name}: forward homogeneity linkage is stale; "
             f"expected {certificates[op.kind]}, found {declared}")
-    if PRIMITIVES[op.kind].regime_reads(op):
+    # the rule's own reads; the diagnostic ones (`Primitive.regime_reads`: a ranking's margin) leave its terms be
+    if semantics.regime_reads(PRIMITIVES[op.kind].rule_set, op):
         raise RuntimeError(f"{op.kind} {op.output.name}: certified forward rule declares regime reads, "
                            f"inconsistent with {declared}")
     return declared

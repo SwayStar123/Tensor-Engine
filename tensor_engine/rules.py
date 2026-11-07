@@ -158,8 +158,7 @@ def gain_helper(fn, gain: bool = True):
     a gain of its own (`constant_read`)."""
     @functools.wraps(fn)
     def wrapped(*args, **kwargs):
-        recorder = claims.core.attribution()
-        return fn(*args, **kwargs) if recorder is None else recorder.helper(fn, args, kwargs, gain)
+        return claims.core.helper_call(fn, args, kwargs, gain)
     return wrapped
 
 

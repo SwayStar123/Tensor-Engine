@@ -56,9 +56,11 @@ def unlogged():
             var.reset(token)
 
 
-def attribution():
-    """The open `attributing` block's recorder, or None."""
-    return _ATTRIBUTION.get()
+def helper_call(fn, args, kwargs, gain: bool):
+    """A rules helper's call (`rules.gain_helper`), through the open `attributing` block's recorder if any: the
+    attribution's dispatch, kept out of the rules' own branches."""
+    recorder = _ATTRIBUTION.get()
+    return fn(*args, **kwargs) if recorder is None else recorder.helper(fn, args, kwargs, gain)
 
 
 @contextmanager
@@ -186,7 +188,8 @@ class Claim:
     (``{c<i>_<input>}`` placeholders), or None if the claim has none.
     ``unattained``: why the exponent reading, an upper bound, is not attained in the configurations the engine builds
     (empty: attained, as far as a conformance check measured). The solver's desiderata are lower bounds, so a rule that
-    reads an unattained claim supports none (`solve._build`).
+    reads an unattained claim supports none (`solve._build`) and its attained change leaves the claim's terms out
+    (`solve._attained_terms`); its readings the ATTAINS table does not list read upper_only (`attainment.Table`).
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
     (`regimes_read`). ``over``: the exponent argument counting the terms of the sum the regime's premise is about; a

@@ -237,8 +237,9 @@ def _deviation_variants(symbolic, op, direction, channel, a, p, present, sign):
 
 def rule_keys(ops) -> dict:
     """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
-    the assumptions resolve on the op's graph."""
-    keys, symbolic = {}, attainment.Symbolic()
+    the assumptions resolve on the op's graph. A term through an unattained claim's unlisted key (upper_only:
+    `attainment.Table`) needs only that factor's keys: its other factors decide nothing (`attainment.settled`)."""
+    keys, symbolic, table = {}, attainment.Symbolic(), attainment.attains_table()
     for op, graph in ops:
         assumptions = [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
         if op.kind in ("linear", "mix"):
@@ -254,8 +255,11 @@ def rule_keys(ops) -> dict:
                     a_call = rules.noise_assumptions(a, rules.Channel(channel)) if noisy else a
                     for found in _deviation_variants(symbolic, op, direction, channel, a_call, p, present, sign):
                         for f in found:
-                            for source, index in (ref for factor in f.factors for ref in factor):
-                                keys.setdefault((op.kind, direction, source, index, f.role), op.output.name)
+                            factors = [tuple(attainment.Key(op.kind, direction, source, index, f.role)
+                                             for source, index in factor) for factor in f.factors]
+                            factors = [factor for factor in factors if all(map(table.defaulted, factor))] or factors
+                            for key in (key for factor in factors for key in factor):
+                                keys.setdefault(tuple(key), op.output.name)
     return keys
 
 
@@ -389,7 +393,8 @@ def test_every_returned_term_is_attributed(returned):
 
 
 def test_attains_covers_every_returned_term(returned):
-    missing = sorted(k for k in returned if k not in ATTAINS)
+    table = attainment.attains_table()          # an unattained claim's keys read upper_only unlisted (`Table`)
+    missing = sorted(k for k in returned if k not in table)
     assert not missing, f"terms the rules return without an ATTAINS entry: {missing}"
 
 
