@@ -228,8 +228,8 @@ ASSUMPTION_DISPOSITIONS = {
     "rare threshold straddles": (
         "conditional numerical regime — `claims.ACT_SOFTPLUS_LIPSCHITZ` bounds ms(Delta) by 2 c^2 ms(d) plus "
         "2 tau^2 times the straddling fraction, and the Lean delta link reads it with that fraction O(E ms(d)) in "
-        "expectation; fails with positive probability for an unbounded (Gaussian) input, dropping a ~tau^2 p_X(20) "
-        "E|d| floor"
+        "expectation; for an unbounded (Gaussian) input entries straddle with positive probability at every N, so it "
+        "fails for delta < 0, dropping a ~tau^2 p_X(20) E|d| floor"
     ),
     "LayerNorm uncorrelated coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation and the backward's centring term remain open (P0.10.1)",
     "random backward independence": "conditional modelling assumption — the CLT size of W0^T g needs the backward signal's dependence on W0 neither to add a larger Z-dot term nor to cancel it; Lean proves width-limit special cases at Gaussian init",

@@ -61,7 +61,7 @@ Factor = tuple[Key, ...]       # alternative keys of one needed factor (one clai
 
 class Reading(NamedTuple):
     """A rule term of a scale's value: its factors (all needed) and the claim readings and helper calls it rests on
-    (`Symbolic` instances)."""
+    (`Symbolic` instances; a passthrough term's own, per slot and role)."""
     factors: tuple[Factor, ...]
     instances: frozenset[str]
 
@@ -235,7 +235,7 @@ class Attributed:
     """One returned term (a piece of one, if the rule returned a max or an envelope: ``returned``): ``slot`` names
     where it goes ("" / "in<i>: " / "emit <channel>: "), ``term`` is symbolic (helper gains tagged), ``factors`` its
     sources ((claim, term index) alternatives per factor), ``instances`` the claim readings and helper calls they
-    come from."""
+    come from (a passthrough term: its own, per slot and role)."""
     slot: str
     role: str
     term: Mono

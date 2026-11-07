@@ -45,7 +45,8 @@ from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, moe_block,
                                             route)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
-from tensor_engine import claims, crossover, torch_ops
+from tensor_engine import crossover, torch_ops
+from tensor_engine.primitives.act import _lipschitz_claim
 from experiments.release.coord import ERROR_RATE, fit_passes, low_side, row_law, slope_holds
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
@@ -686,7 +687,7 @@ def test_a_softplus_delta_states_the_hypothesis_its_lipschitz_claim_needs():
     only while threshold straddles are rare (its `Claim.regime`): every act op whose delta claim has a regime states
     it, and no other graph does."""
     def regime(fn):
-        return getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ").regime
+        return _lipschitz_claim(fn).regime
 
     d, _ = _moe_derived("sqrt_softplus", ADAM)
     needed = {regime(op.attrs["fn"]) for op in d.graph.ops if op.kind == "act"} - {None}

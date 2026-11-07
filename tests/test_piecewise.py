@@ -677,6 +677,19 @@ def test_a_constant_classification_does_not_attain_a_folded_symbolic_alternative
     assert not forward_attained(op, symbolic, {"x0": symbolic}, found, attains_table(), init)
 
 
+def test_passthrough_terms_of_different_roles_share_no_instance():
+    """A padded transform returns its input and the pad constant in one slot, both passthrough: each is its own
+    reading, so one's classification never covers the other's (`attainment.attained`)."""
+    from tensor_engine.claims.attainment import PASSTHROUGH, Symbolic
+    g = Graph()
+    x = g.input("x", g.dim("fixed"))
+    z = g.spatial_transform(x, "z", ("pad", (1, 0), 2))
+    found = Symbolic().run(z.producer, "forward", None, Assumptions(), None, (True,))
+    passthrough = {f.role: f.instances for f in found if f.factors == (PASSTHROUGH,)}
+    assert set(passthrough) == {"x0", "1"}
+    assert not passthrough["x0"] & passthrough["1"]
+
+
 def test_missing_forward_positivity_classification_is_an_error(monkeypatch):
     g = Graph()
     x = g.input("x", g.dim("fixed"))

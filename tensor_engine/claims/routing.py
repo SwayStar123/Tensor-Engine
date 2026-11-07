@@ -308,12 +308,13 @@ ACT_SOFTPLUS_LIPSCHITZ = Claim(
                "with sqrt a + sqrt b >= 2 above). In mean square, for every x and change d, with s the fraction of "
                "entries straddling 20 (x_i and x_i + d_i not both <= 20 nor both > 20): ms(f(x + d) - f(x)) <= "
                "2 c^2 ms(d) + 2 tau_f^2 s (s <= 1: the unconditional floor). Deterministic. Mean-square exponent "
-               "reading: where s <= K ms(d) (`assumptions.SOFTPLUS_RARE_STRADDLE`, in expectation), "
+               "reading: where s <= K ms(d), K independent of N (`assumptions.SOFTPLUS_RARE_STRADDLE`, in expectation), "
                "ms(d) = N^(2 delta) gives ms(Delta) <= (2 c^2 + 2 tau_f^2 K) N^(2 delta), a scale exponent of at "
                "most delta; unconditionally the mean-square exponent is max(2 delta, 0), the floor dominating a "
-               "shrinking change. For an unbounded input (a Gaussian pre-activation, a nonzero change) the "
-               "hypothesis fails with positive probability at every N: E s ~ p_X(20) E|d|, an expected floor "
-               "2 tau_f^2 p_X(20) E|d| that beats N^(2 delta) when delta < 0. The delta rule's [dx] reads "
+               "shrinking change. For an unbounded input (a Gaussian pre-activation, a nonzero change) entries "
+               "straddle with positive probability at every N: E s ~ p_X(20) E|d| ~ N^delta, so the hypothesis "
+               "fails for delta < 0, leaving an expected floor 2 tau_f^2 p_X(20) E|d| above N^(2 delta). The "
+               "delta rule's [dx] reads "
                "the first, an upper bound attained where the derivative is bounded below on the input's range (an "
                "O(1) input)."),
     terms=((("dx", F(1)),),),

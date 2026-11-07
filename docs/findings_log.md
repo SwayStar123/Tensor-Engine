@@ -129,8 +129,8 @@ on an input change or gradient (a one-hot graph input has neither).
 and in float64 (in float32 log1p(e^20) rounds to 20.0: no jump); sqrt_softplus jumps by at most 2.3e-10.
 ACT_SOFTPLUS_LIPSCHITZ proves ms(Δ) ≤ 2c² ms(d) + 2τ_f² s, s the fraction of entries straddling 20. The delta rule's
 [dx] reads it with E s = O(E ms(d)) (`assumptions.SOFTPLUS_RARE_STRADDLE`, the Lean link's hypothesis, stated by every
-softplus act op). That fails with positive probability for an unbounded input: with a Gaussian pre-activation and a
-nonzero change, E s ≈ p_X(20) E|d| ~ N^δ, which beats N^{2δ} when δ < 0, so [dx] drops an expected floor
+softplus act op). With an unbounded input (a Gaussian pre-activation, a nonzero change) entries straddle with
+positive probability at every N: E s ≈ p_X(20) E|d| ~ N^δ, so the hypothesis fails for δ < 0 and [dx] drops a floor
 τ² p_X(20) E|d| (~2e-105 E|d| at unit variance): the exponent rests on that approximation. The backward maps
 (`Ops.softplusVjp` / `sqrtSoftplusVjp`, ATen's formula) keep |vjp| ≤ |dy|, |dy| / 2. In float64 torch,
 softplus(−745) can underflow to 0, making sqrt_softplus' gradient inf there (the ℝ claims do not see it).
