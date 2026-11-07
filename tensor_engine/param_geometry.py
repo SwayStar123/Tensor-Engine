@@ -36,22 +36,23 @@ from .unit_ball import UnitBall
 
 
 @dataclass(frozen=True)
-class RowLaw:
-    """A lookup encoding's ``share``: the share of an example's uses holding one given id, an exponent of (the input's
-    size, the uses per example); ``stated``: what it rests on."""
+class LookupLaw:
+    """A column-lookup encoding's ``share``: the share of an example's uses holding one given id, an exponent of (the
+    input's size, the uses per example); ``stated``: what it rests on."""
     share: Callable[[Mono, Mono], Mono]
     stated: tuple[Stated, ...] = ()
 
 
-# inputs a matrix reads by column lookup (`Graph.input`): a token id holds 1 / size of the uses, a position index one
-LOOKUP_ENCODINGS = {"one_hot": RowLaw(lambda size, uses: -size, (UNIFORM_IDS,)),
-                    "position_index": RowLaw(lambda size, uses: -uses)}
+# the only source of which inputs a matrix reads by column lookup (`Graph.input`; the executor reads it too): a token
+# id holds 1 / size of the uses, a position index one
+LOOKUP_ENCODINGS = {"one_hot": LookupLaw(lambda size, uses: -size, (UNIFORM_IDS,)),
+                    "position_index": LookupLaw(lambda size, uses: -uses)}
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
 
 def is_lookup_input(t) -> bool:
     """Whether tensor ``t`` is a one-hot / position-index graph input: a linear map of it reads one column
-    (`claims.LINEAR_LOOKUP`). Torch-free; `torch_ops.ENCODINGS` flags the same encodings for the executor."""
+    (`claims.LINEAR_LOOKUP`)."""
     return t.producer is None and t.encoding in LOOKUP_ENCODINGS
 
 

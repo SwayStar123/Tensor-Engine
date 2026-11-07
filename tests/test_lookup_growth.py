@@ -142,12 +142,12 @@ def test_conformance_sees_the_dense_reading(monkeypatch):
 
 
 def test_the_lookup_encodings_are_one_list():
-    """The geometry (torch-free) and the executor name the same inputs as column lookups."""
+    """The executor executes every graph input encoding; the column lookups among them are the torch-free table's."""
     from tensor_engine.graph import INPUT_ENCODINGS
     from tensor_engine.param_geometry import LOOKUP_ENCODINGS
     from tensor_engine.torch_ops import ENCODINGS
     assert set(ENCODINGS) == set(INPUT_ENCODINGS)
-    assert {name for name, encoding in ENCODINGS.items() if encoding.selects} == set(LOOKUP_ENCODINGS)
+    assert set(LOOKUP_ENCODINGS) < set(INPUT_ENCODINGS)
 
 
 def test_lookup_role_key_ignores_vocabulary_growth_but_not_a_dense_read():

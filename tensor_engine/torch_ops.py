@@ -425,12 +425,10 @@ class Context:
 class Encoding:
     """How a graph input with this encoding (`Graph.input`) is executed. ``build(tokens, size)``: its value from
     the token ids (None: it must be given to `GraphModel.forward`). ``moments(size, input_rho)``: its init
-    `Moments`. ``selects``: it is one-hot, so a linear map of it selects one weight column (base gain 1)
-    instead of summing over its fan-in (CLT). ``from_ids``: ``build`` reads the ids' values (not only their
-    shape)."""
+    `Moments`. Which encodings a linear map reads by column lookup: `param_geometry.LOOKUP_ENCODINGS`. ``from_ids``:
+    ``build`` reads the ids' values (not only their shape)."""
     build: Callable | None
     moments: Callable[[int, float | None], Moments]
-    selects: bool
     from_ids: bool = False
     # probability that two uses in different sequences hold the identical input (given the input's size and the
     # sequence length): a token id repeats with chance 1/size, a position index at the same position of two sequences
@@ -445,11 +443,11 @@ def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
 ENCODINGS: dict[str, Encoding] = {
     # random tokens: two positions hold the same token with chance 1/size, unless given
     "one_hot": Encoding(lambda tokens, size: F.one_hot(tokens, size).to(torch.get_default_dtype()),
-                        lambda size, input_rho: (1.0, 1.0 / size if input_rho is None else input_rho), True,
+                        lambda size, input_rho: (1.0, 1.0 / size if input_rho is None else input_rho),
                         from_ids=True, identical_across=lambda size, seq_len: 1.0 / size),
     # different positions never share an index
-    "position_index": Encoding(_position_ids, lambda size, input_rho: (1.0, 0.0), True,
+    "position_index": Encoding(_position_ids, lambda size, input_rho: (1.0, 0.0),
                                identical_across=lambda size, seq_len: 1.0 / min(seq_len, size)),
     # assumed unit RMS, independent and zero-mean across positions
-    "dense": Encoding(None, lambda size, input_rho: (1.0, 0.0), False),
+    "dense": Encoding(None, lambda size, input_rho: (1.0, 0.0)),
 }
