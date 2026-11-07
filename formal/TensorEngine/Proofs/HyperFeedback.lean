@@ -67,7 +67,8 @@ theorem hyper_feedback_expansion_identity_holds : hyper_feedback_expansion_ident
     HyperFeedback.gram_nonnegative, HyperFeedback.gram_antidiagonal_eq_of_norm_sq_eq, HyperFeedback.gramPolynomial_eval,
     HyperFeedback.gramPolynomial_coeff, HyperFeedback.quadratic_gram_realized, HyperFeedback.norm_sum_le_mixture,
     HyperFeedback.norm_sum_eq_mixture_of_ray, HyperFeedback.stateRMS_sq_feedbackState,
-    HyperFeedback.stateRMS_feedbackState_le_mixture, HyperFeedback.stateRMS_feedbackState_eq_mixture_of_ray⟩
+    HyperFeedback.stateRMS_feedbackState_le_mixture, HyperFeedback.stateRMS_feedbackState_eq_mixture_of_ray,
+    HyperFeedback.executed_stack_rms⟩
 
 theorem hyper_feedback_secant_identity_holds : hyper_feedback_secant_identity :=
   ⟨HyperFeedback.hyperUpdate_line_deriv, HyperFeedback.hyperUpdate_secant,

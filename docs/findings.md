@@ -242,9 +242,9 @@ before they are relied on.
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
 - A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
   or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04); on a gain-1
-  cycle (no raised fixed point) its law is undetermined, the mixture's weights not derived; a stack's change expanded
-  in a feedback-pass marker z has RMS at most the nonnegative mixture Σ_k |z|^k RMS(V_k), equal on a common ray, but
-  z is not identified with the row's y (2026-11-06).
+  cycle (no raised fixed point) its law is undetermined, the mixture's weights not derived; two executed stacks'
+  difference has RMS at most Σ_k RMS(V_k) over its feedback-pass parts, equal on a common ray (the z = 1 point of an
+  expansion in a pass marker z), but z is not identified with the row's y (2026-11-06).
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
 - Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter

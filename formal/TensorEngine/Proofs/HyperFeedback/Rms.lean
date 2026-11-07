@@ -18,8 +18,8 @@ noncomputable def stateRMS (X : Fin n → Fin d → ℝ) : ℝ :=
   Real.sqrt ((∑ k, ∑ r, X k r ^ 2) / (n * d))
 
 theorem norm_l2State_sq (X : Fin n → Fin d → ℝ) : ‖l2State X‖ ^ 2 = ∑ k, ∑ r, X k r ^ 2 := by
-  simp [l2State, PiLp.norm_sq_eq_of_L2]
-  rfl
+  change ‖(WithLp.toLp 2 fun k => WithLp.toLp 2 (X k) : PiLp 2 fun _ : Fin n => EuclideanSpace ℝ (Fin d))‖ ^ 2 = _
+  simp [PiLp.norm_sq_eq_of_L2]
 
 theorem stateRMS_eq (X : Fin n → Fin d → ℝ) : stateRMS X = ‖l2State X‖ / Real.sqrt (n * d) := by
   rw [stateRMS, ← norm_l2State_sq, Real.sqrt_div' _ (by positivity), Real.sqrt_sq (norm_nonneg _)]

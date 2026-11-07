@@ -6,7 +6,7 @@ from .core import Claim, claim_exports
 
 AREA = "HyperFeedback"
 LEAN_IMPORTS: tuple[str, ...] = (
-    "TensorEngine.Proofs.HyperFeedback.ExecutedTruncation", "TensorEngine.Proofs.HyperFeedback.Rms",
+    "TensorEngine.Proofs.HyperFeedback.ExecutedBounds", "TensorEngine.Proofs.HyperFeedback.Rms",
     "TensorEngine.Proofs.HyperFeedback.Sinkhorn")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "HyperFeedback.quadratic_gram_hypotheses_witness", "HyperFeedback.hyperUpdate_hypotheses_witness",
@@ -30,8 +30,10 @@ HYPER_FEEDBACK_EXPANSION = Claim(
                "term. On the stream state (n streams of d features, carrying the sup norm), the Gram statements hold "
                "for its RMS, sqrt((1/(n d)) sum of squared entries): RMS^2 of the expansion is (1/(n d)) times the "
                "Gram polynomial of its coefficients in the entrywise l2 view, RMS is at most sum_k |z|^k RMS(V_k), "
-               "with equality for z >= 0 on a common ray. The A_l, B_l are given operators; none is derived here "
-               "for an engine mixer."),
+               "with equality for z >= 0 on a common ray. On two executed `Ops.hyperUpdate` stacks (A_l, B_l the "
+               "secant operators of `hyper_feedback_secant`), the RMS of their difference is at most the sum of its "
+               "feedback-pass parts' RMS, with equality when the parts lie on a common ray. Otherwise the A_l, B_l "
+               "are given operators, and no bound on them is derived here for an engine mixer."),
     terms=(),
     lean_identity="""
 (∀ {E : Type*} [AddCommGroup E] [Module ℝ E] (A B : ℕ → E →ₗ[ℝ] E) (f : ℕ → E) (x : E) (L : ℕ) (z : ℝ),
@@ -79,7 +81,51 @@ HYPER_FEEDBACK_EXPANSION = Claim(
     (x u : Fin n → Fin d → ℝ) (L : ℕ),
     (∀ k, ∃ c : ℝ, 0 ≤ c ∧ HyperFeedback.feedbackCoeff A B f x L k = c • u) → ∀ {z : ℝ}, 0 ≤ z →
     HyperFeedback.stateRMS (HyperFeedback.feedbackState A B f x L z) =
-      ∑ k ∈ Finset.range (L + 1), z ^ k * HyperFeedback.stateRMS (HyperFeedback.feedbackCoeff A B f x L k))
+      ∑ k ∈ Finset.range (L + 1), z ^ k * HyperFeedback.stateRMS (HyperFeedback.feedbackCoeff A B f x L k)) ∧
+  (∀ {n d : ℕ} (σ : ℕ → ℝ)
+    (Mplus Mminus : ℕ → (Fin n → Fin d → ℝ) → Fin n → Fin n → ℝ)
+    (cplus cminus : ℕ → (Fin n → Fin d → ℝ) → Fin n → ℝ)
+    (βplus βminus : ℕ → (Fin n → Fin d → ℝ) → Fin d → ℝ),
+    (∀ l, ContDiff ℝ 1 (Mplus l)) → (∀ l, ContDiff ℝ 1 (cplus l)) →
+    (∀ l, ContDiff ℝ 1 (βplus l)) →
+    ∀ (Xplus Xminus : ℕ → Fin n → Fin d → ℝ),
+    (∀ l, Xplus (l + 1) = Ops.hyperUpdate (σ l) (Xplus l) (Mplus l (Xplus l))
+      (cplus l (Xplus l)) (βplus l (Xplus l))) →
+    (∀ l, Xminus (l + 1) = Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
+      (cminus l (Xminus l)) (βminus l (Xminus l))) → ∀ L : ℕ,
+    ∃ P Q : ℕ → ℝ → (Fin n → Fin d → ℝ) →L[ℝ] (Fin n → Fin d → ℝ),
+      (∀ l, Continuous (P l) ∧ Continuous (Q l)) ∧
+      (∀ l t U, P l t U = HyperFeedback.transportPart (σ l) (Mplus l (HyperFeedback.seg Xminus Xplus l t))
+        (cplus l (HyperFeedback.seg Xminus Xplus l t))
+        (fderiv ℝ (cplus l) (HyperFeedback.seg Xminus Xplus l t) U)
+        (βplus l (HyperFeedback.seg Xminus Xplus l t))
+        (fderiv ℝ (βplus l) (HyperFeedback.seg Xminus Xplus l t) U) U) ∧
+      (∀ l t U, Q l t U = HyperFeedback.feedbackPart
+        (fderiv ℝ (Mplus l) (HyperFeedback.seg Xminus Xplus l t) U) (HyperFeedback.seg Xminus Xplus l t)) ∧
+      HyperFeedback.stateRMS (Xplus L - Xminus L) ≤
+        ∑ k ∈ Finset.range (L + 1), HyperFeedback.stateRMS (HyperFeedback.feedbackCoeff (fun l => (HyperFeedback.secantOperator (P l) : _ →ₗ[ℝ] _))
+          (fun l => (HyperFeedback.secantOperator (Q l) : _ →ₗ[ℝ] _))
+          (fun l => Ops.hyperUpdate (σ l) (Xminus l) (Mplus l (Xminus l))
+            (cplus l (Xminus l)) (βplus l (Xminus l)) -
+          Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
+            (cminus l (Xminus l)) (βminus l (Xminus l)))
+          (Xplus 0 - Xminus 0) L k) ∧
+      ∀ u : Fin n → Fin d → ℝ, (∀ k, ∃ c : ℝ, 0 ≤ c ∧
+          HyperFeedback.feedbackCoeff (fun l => (HyperFeedback.secantOperator (P l) : _ →ₗ[ℝ] _))
+          (fun l => (HyperFeedback.secantOperator (Q l) : _ →ₗ[ℝ] _))
+          (fun l => Ops.hyperUpdate (σ l) (Xminus l) (Mplus l (Xminus l))
+            (cplus l (Xminus l)) (βplus l (Xminus l)) -
+          Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
+            (cminus l (Xminus l)) (βminus l (Xminus l)))
+          (Xplus 0 - Xminus 0) L k = c • u) →
+        HyperFeedback.stateRMS (Xplus L - Xminus L) =
+          ∑ k ∈ Finset.range (L + 1), HyperFeedback.stateRMS (HyperFeedback.feedbackCoeff (fun l => (HyperFeedback.secantOperator (P l) : _ →ₗ[ℝ] _))
+          (fun l => (HyperFeedback.secantOperator (Q l) : _ →ₗ[ℝ] _))
+          (fun l => Ops.hyperUpdate (σ l) (Xminus l) (Mplus l (Xminus l))
+            (cplus l (Xminus l)) (βplus l (Xminus l)) -
+          Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
+            (cminus l (Xminus l)) (βminus l (Xminus l)))
+          (Xplus 0 - Xminus 0) L k))
 """,
 )
 

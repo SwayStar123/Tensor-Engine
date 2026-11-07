@@ -8,7 +8,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 Refines the gain-1-cycle entry below (HyperFeedback claims, p18). Two executed stacks of hyper-residual blocks differ by
 Σ_k z^k V_k at z = 1, z a marker on the mixer feedback and V_k the part with k feedback passes. In z, the state's RMS²
 is (1/(nd)) Σ_(i,j) ⟨V_i, V_j⟩ z^(i+j), with cross terms of either sign, and RMS ≤ Σ_k |z|^k RMS(V_k), equal for
-z ≥ 0 when the V_k lie on a common ray. This concerns the expansion in z, not the engine's row, a law in y; z is not
+z ≥ 0 when the V_k lie on a common ray; at z = 1 this bounds the executed stacks' difference
+(`executed_stack_rms`). This concerns the expansion in z, not the engine's row, a law in y; z is not
 identified with y^(μ/p). The conclusion (law undetermined, fit the tied row directly) stands.
 
 ## 2026-11-06 — mHC depth rules match p21; mixing-only gradients are upper bounds; Sinkhorn ε reads at depth scale
