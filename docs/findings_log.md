@@ -45,7 +45,8 @@ power >= 0.99 against the competing exponent):
   false); the routed change (+0.085) and step (-0.21) miss the derived 0 at widths 32-256 (preasymptotic, xfail).
 The route's change now adds J at the stated margin law's β, an upper reading (the Gram hypothesis is unchecked); only
 the routed change along tokens moves. A normalised one-member route's router has an identically zero gradient
-(float64 5.7e-20 vs 1.0e-3 at k = 2).
+(float64 5.7e-20 vs 1.0e-3 at k = 2). Boundary avoidance is refuted on a vanishing-margin ray with N - k >= 2 (p25;
+task 95's tie survives training, slopes -0.46 / -0.50 against -½): `Derivation.refuted_issues` reports it as an issue.
 
 ## 2026-11-06 — The gain-1 cycle's mixture bounds a feedback expansion's RMS
 

@@ -247,6 +247,13 @@ class Route(Primitive):
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ())
                 + (() if assumptions is None else _update_stated(op, assumptions, split)))
 
+    def unselected(self, op, ray):
+        """N - k = N_b t^a - k_b t^b along the ray as t -> inf (b <= a: `Graph.route`), from the base sizes."""
+        over = op.inputs[0].dims[0]
+        a, b = over.size.at(ray), op.attrs["top"].at(ray)
+        gap = over.base_size - (reference_top(op) if b == a else 0)
+        return gap if a == 0 else (math.inf if a > 0 and gap > 0 else 0)
+
     def base_counts(self, op, graph):
         over, values = op.inputs[0].dims[0], op.output.dims
         sizes = [d.base_size for d in values]
@@ -702,18 +709,19 @@ def moe_deviations(graph, kwargs: dict):
                       cap=ROUTER_RANK_CAP))
 
 
-def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True, positions: Mono = ONE):
+def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True, positions: Mono = ONE,
+              members: tuple[int, int] = (1, 1)):
     """A pre-norm MoE block on a token embedding: router linear -> ``router`` activation (or "softmax" over the experts,
     `Graph.feature_softmax`) -> top-k route over SwiGLU experts (`grouped`: gate and up broadcast, down batched), plus a
     shared expert (``shared_act``), into a residual add and an unembedding. Axes: width (d_model, expert hidden),
     experts (N grows, k fixed), granularity (N and k grow, the expert hidden width shrinks: fine-grained experts at a
-    fixed active parameter count); ``positions``: the graph's P_eff."""
+    fixed active parameter count); ``positions``: the graph's P_eff; ``members``: the base (N, k), by default the unit
+    reference point of the exact exposure constant k/N."""
     g = Graph(positions=positions)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
-    # base sizes 1: the exact exposure constant k/N is for the unit reference point
-    experts = g.dim("experts", base_size=1, experts=1, granularity=1)
-    topk = g.dim("topk", base_size=1, granularity=1)
+    experts = g.dim("experts", base_size=members[0], experts=1, granularity=1)
+    topk = g.dim("topk", base_size=members[1], granularity=1)
     shared_ff = g.dim("shared_ff", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")

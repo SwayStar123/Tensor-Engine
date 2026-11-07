@@ -31,7 +31,7 @@ from scipy.stats import binom
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation,
                            derive_for, export_rules, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
-from tensor_engine.assumptions import (BALANCED_EXPOSURE, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
+from tensor_engine.assumptions import (BALANCED_EXPOSURE, Refuted, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
                                        UNSPLIT_ROUTER_UPDATE)
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.capture import ROW_SPACE_SHARE
@@ -884,6 +884,46 @@ def test_a_zero_router_with_a_selection_bias_is_refused_on_the_bias_condition():
     message = str(refused.value)
     assert message.startswith("zero-initialised parameters ['W_scores'] make the ranking of ['routed']")
     assert "with a selection bias b: while b is equal across members at init" in message
+
+
+def test_a_route_ranking_copied_across_the_members_is_refused():
+    """One score per position broadcast to every member (an expand along the members dim) ties every position at any
+    init: refused like a zero ranking (`onset.Onset.copied`), naming the copies; member-specific scores derive."""
+    def graph(copied):
+        g = Graph()
+        members = g.dim("members", base_size=4, experts=1)
+        source = g.input("source", g.dim("in", width=1), encoding="dense")
+        logits = g.expand(g.linear(source, (), "W_s"), (members,), "copies") if copied else g.linear(
+            source, members, "W_s")
+        values = g.linear(source, (members, g.dim("hidden", width=1)), "W_values")
+        routed = g.route(g.act(logits, "sigmoid", "scores"), values, members, g.dim("top", base_size=1), "routed")
+        g.loss(g.linear(routed, g.dim("classes"), "W_out"))
+        return g
+
+    with pytest.raises(DegenerateInit, match=r"^the ranking of 'routed' is identical copies along 'members' at init "
+                                             r".*every position ties"):
+        derive_for(graph(True), ADAM)
+    derive_for(graph(False), ADAM)
+
+
+@pytest.mark.parametrize("members,refuted", [((4, 2), True), ((3, 2), False), ((1, 1), False)],
+                         ids=["N-k=2", "N-k=1", "unit reference"])
+def test_boundary_avoidance_is_refuted_on_the_vanishing_ray_leaving_two_members_unselected(members, refuted):
+    """The MoE block's margin vanishes on the width ray (`test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray`),
+    where N and k are fixed at their base sizes: with N - k >= 2 the tie survives training (p25), an issue naming the
+    router and the ray, which `lint` reports; with N - k < 2 boundary avoidance stays stated, without the issue. It
+    stays stated on the rays where the margin does not vanish either way."""
+    d = derive_for(moe_block(members=members), ADAM)
+    issues = [i for i in d.issues if isinstance(i, Refuted)]
+    assert "boundary avoidance" in {s.name for s in d.stated}
+    found = [f for f in lint(d.graph, ADAM, derivation=d) if f.kind == "refuted"]
+    if not refuted:
+        assert not issues and not found
+        return
+    (issue,) = issues
+    assert issue.params == ("W_router",) and "on the ray width=1" in issue
+    assert f"with {members[0] - members[1]} members unselected (N - k)" in issue
+    assert [(f.params, f.reason) for f in found] == [(issue.params, str(issue))]
 
 
 def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():

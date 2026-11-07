@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from fractions import Fraction
+import math
 
+from .assumptions import Refuted
 from .exponents import ONE, Affine, Mono, Var, mono_max, ray_label, witness
 from .errors import CaseSplitLimitError
 
@@ -139,6 +141,32 @@ class DesiderataReport:
     def diagnostic_issues(self) -> list[str]:
         """A diagnostic per unenforced read `regimes` finds vanishing, naming a ray where it does."""
         return self._regime_messages(diagnostic=True)
+
+    def refuted_issues(self) -> list[Refuted]:
+        """Boundary avoidance refuted (`assumptions.BOUNDARY_AVOIDANCE`) at each re-selecting op whose margin read
+        (`primitives.base.margin_reads`: its ranking's init over trained scale) vanishes on a ray along which at least
+        two members stay unselected in the limit (`Primitive.unselected`): there the tie survives training (p25), so
+        the selection's limit is singular. Rays tried: each axis the read vanishes along, else `_vanishing_ray`'s."""
+        from . import rules
+        from .findings import nearest_params
+        from .primitives import of
+        issues = []
+        for op in filter(rules.reselects, self.graph.ops):
+            ranking = rules.operands(op)[-1].name
+            ratio = self.forward[ranking] - self.trained(ranking)
+            rays = [{a: Fraction(1)} for a in sorted(ratio.axes) if ratio.at({a: Fraction(1)}) < 0]
+            left = [(ray, n) for ray in rays or [_vanishing_ray(ratio)]
+                    if ray is not None and (n := of(op).unselected(op, ray)) >= 2]
+            if left:
+                ray, n = left[0]
+                count = "a growing number of" if n == math.inf else n
+                issues.append(Refuted(
+                    f"refuted: boundary avoidance at {op.output.name!r} on the ray {ray_label(ray)}: its ranking "
+                    f"{ranking!r} reads {ratio} of its trained scale there, with {count} members unselected (N - k), "
+                    "so the tie survives training (p25; measured slope about -1/2, as predicted) and the selection's "
+                    "limit is singular",
+                    nearest_params(self.graph, ranking)))
+        return issues
 
     def _regime_messages(self, *, diagnostic: bool) -> list[str]:
         return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below "

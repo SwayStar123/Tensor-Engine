@@ -80,9 +80,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   is derived under stated assumptions: task 79). → `research/theory_fuzzer.md` "Theory"
 - **Frontier primitives.** MoE, mHC, delta rule, AttnRes open rules and conformance cases.
   → `research/frontier_primitives.md`
-  - route flips (task 86): boundary avoidance after training (stated; Counterexample A); the growing-k swap count
-    (needs the Gaussian margin lemmas #131 left open); keymask's top-k flips (its own output jumps to -inf, so the
-    finite jump is the masked softmax's: the rule would span keymask -> softmax -> attend).
+  - route flips (task 86): boundary avoidance after training (stated; refuted, an issue, on a vanishing ray with
+    N - k >= 2: p25); the growing-k swap count (needs the Gaussian margin lemmas #131 left open); keymask's top-k
+    flips (its own output jumps to -inf, so the finite jump is the masked softmax's: the rule would span keymask ->
+    softmax -> attend).
 - **Frozen / pretrained parameters; dropout.** LoRA c_out rate, onset, finite-width validation; fading dropout.
   → `research/frozen_parameters.md`, `research/dropout.md`
 - **P2.12 Probe-measured structural inputs** (measured, never fitted) and P3.20–23 (init envelopes, SOAP).

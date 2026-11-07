@@ -2842,7 +2842,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                                        if t.producer is not None and not _in_stream(t.producer))}
             derivation.stated += tuple(STATED_DESIDERATA[f] for f in assumptions.desiderata if applies[f])
             derivation.stated += exact_copies(graph)
-            derivation.issues.extend(derivation.degenerate_issues())
+            derivation.issues.extend(derivation.degenerate_issues() + derivation.refuted_issues())
             return derivation
         known = _known(graph, derivation)
     raise DerivationError(f"forward scales did not settle between solves; last state: {derivation.forward}; "
@@ -3930,7 +3930,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
             derivation = _evaluated(graph, scales, replace(assumptions, grown_starts=starts), factors)
         else:
             raise DerivationError(f"the streams read at their start's change did not settle: {starts}")
-    derivation.issues.extend(derivation.degenerate_issues())
+    derivation.issues.extend(derivation.degenerate_issues() + derivation.refuted_issues())
     _report_balls(graph, derivation)
     return derivation
 
