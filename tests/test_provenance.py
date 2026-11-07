@@ -6,10 +6,11 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for, rules
-from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale
+from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale, Propagation
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
-from tensor_engine.solve import BROADCAST_MEAN_PREFIX, evaluate_resolved
+from tensor_engine import solve
+from tensor_engine.solve import BROADCAST_MEAN_PREFIX, _without_pruned, evaluate_resolved, unstepped_graph
 from tensor_engine.onset import (invariances, linearized_log_growth_factor, linearized_logarithmic_onset, onset,
                                  orders)
 from tensor_engine.provenance import (change_coherence, coherence_disagreements, first_steps, init_coherence,
@@ -212,8 +213,42 @@ def test_assumptions_naming_what_no_loss_reaches_are_reported_as_dropped():
     supplied = Assumptions(update_ranks=(("W_unused", Mono()),), depth_tied=(unused.name,))
     issues = derive(graph, supplied).issues
     assert issues == ["parameter W_unused does not affect the loss",
-                      f"assumption depth_tied names {unused.name}, which no loss reaches; dropped",
-                      "assumption update_ranks names W_unused, which no loss reaches; dropped"]
+                      "assumption update_ranks names W_unused, which no loss reaches; dropped",
+                      f"assumption depth_tied names {unused.name}, which no loss reaches; dropped"]
+
+
+def test_propagation_share_naming_a_dead_use_is_dropped_with_an_issue():
+    graph = mlp(depth=2, biases=False)
+    unused = graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
+    derivation = derive(graph, Assumptions(propagation=Propagation(shares=((unused.name, Mono()),))))
+    assert (f"assumption propagation.shares names {unused.name}, which no loss reaches; dropped"
+            in derivation.issues)
+
+
+def test_every_name_carrying_field_is_declared_and_handled_on_a_dead_name(monkeypatch):
+    """Each `Assumptions` field (nested ones included) declares what it names or that it names nothing; each declared
+    one is dropped with an issue when it names something the loss does not reach."""
+    from dataclasses import fields
+    from tensor_engine.assumptions import name_fields
+    for cls in (Assumptions, Propagation):
+        undeclared = [f.name for f in fields(cls) if not f.metadata.keys() & {"names", "nested"}]
+        assert undeclared == []
+    graph = mlp(depth=2, biases=False)
+    unused = graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
+    monkeypatch.setattr(solve, "_check_assumed_names", lambda *_: None)    # (they refuse names no op has)
+    for named in name_fields():
+        if named.kind == "random":
+            value = (unused,)
+        else:
+            name = "W_unused" if named.kind == "param" else unused.name
+            pair = named.path[-1] in {"structures", "update_ranks", "broadcast_means", "shares"}
+            payload = {"structures": "flat", "broadcast_means": BroadcastMean(Mono())}.get(named.path[-1], Mono())
+            value = ((name, payload),) if pair else (name,)
+        supplied = Assumptions(**{named.path[0]: value} if len(named.path) == 1
+                               else {named.path[0]: Propagation(**{named.path[1]: value})})
+        _, issues = _without_pruned(graph, unstepped_graph(graph, None)[0], supplied)
+        assert [issue for issue in issues if f"assumption {'.'.join(named.path)} names " in issue
+                and issue.endswith("dropped")], named
 
 
 def test_mean_on_a_pruned_use_is_accepted_and_states_nothing():
