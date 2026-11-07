@@ -936,19 +936,19 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   0.49; 96: 100 % / 1.000 / 1.5, 2.9, 7.7 / 0.51. Not workable at the registered 6-seed pilot (binding: the μP logit row, true d = 0.20 per seed
   against a per-seed sd of 0.31 from the law curve); the pilot size is the user's choice (seed-count options).
 - 2026-11-07, before any stage ran (seed-count options; supersedes 2026-11-06's; the choice stays the user's): counts
-  re-derived with the shipped `coord.criteria` and `seeds.py` (`python -m experiments.release.seed_options`) from CPU
-  pilots at `pilot_seeds` (DeepSeek Engine and μP, its conformance level taken from Llama's pilot); count [Monte Carlo
-  band], MC se 0.0034 at power 0.95, every search monotone; conformance in parentheses. Derived before the slope
-  checks joined the family and the power rule (2026-11-06, slope margin; merged after): each count is at most what
-  the rule now derives, to be re-derived with `seed_options` before the user chooses.
-  - **Llama 128–2048:** **204** [202, 210], conformance 12; (b) 90 % / 50 % of the 0.05 to the low side: 131 / 143
-    (conformance 14 / 13); (c) noise ×¼ / ×½: 57 / 106 (conformance 7 / 9). Binding: the μP logit change. With Σ from
-    the 32-seed registered record: 443; (b) 285 / 309; (c) 117 / 225.
-  - **Llama with 4096 (a)** (6 widths, 7-seed pilot; the shipped code reads fourth order with 1 lack-of-fit df, not the
-    old option's third with 2): **22** [22, 23], conformance 12; (a) + (b) 14 / 15 (conformance 14 / 13); (a) + (c) 11 / 15 (7 / 9). Binding: the Engine logit
-    change.
-  - **DeepSeek 128–2048:** 1193 [1163, 1225]; (b) 873 / 938; (c) 303 / 600 (conformance as Llama's); binding the Engine mix_5 change;
-    dec.stream unpowered in both arms (its decayed mean inside K, half-width 0.121). Not release-ready (task 38).
-  - **Plug-in instability.** The count rests on the pilot's law curve and covariance: at the 32-seed Σ the pilot's law
-    estimate moves it from 443 (6-seed pilot) to 774 (32 seeds) to 6780 (3-seed pilot), up to 15×; swapping Σ at one
-    law about 2× (204 / 443); far beyond the MC se. Arms, widths, levels and thresholds unchanged.
+  re-derived with the shipped `coord.criteria` and `seeds.py` after the slope checks and the count bound
+  (`python -m experiments.release.seed_options`) from CPU pilots at `pilot_seeds` (seeds 10⁶ onward; DeepSeek Engine
+  and μP, its conformance level taken from Llama's pilot); each the 95 % bound (change log 2026-11-07, count bound) /
+  the plug-in count, conformance in parentheses the same way; every search monotone, MC se 0.0034 at power 0.95.
+  - **Llama 128–2048 (6-seed pilot):** no bound: the μP logit change's decayed distance to K, 0.062 per seed (sd 0.22),
+    is within its confidence bound of 0 (a pilot of 51 seeds would bound it); plug-in **7922** (conformance 21 / 10);
+    (b) 90 % / 50 % of the 0.05 to the low side: plug-in 5967 / 6398 (25 / 13, 22 / 11); (c) noise ×¼ / ×½: plug-in
+    1995 / 3977 (11 / 7, 14 / 8), no bound (pilots of 15 / 27 seeds would). With Σ and spreads from the 32-seed
+    registered record: no bound (175 seeds would); plug-in 14639; (b) 11035 / 11828; (c) 3689 / 7347.
+  - **Llama with 4096 (a)** (6 widths, 7-seed pilot): **174** / 26 (21 / 10); (a) + (b) 131 / 19 (25 / 13) and
+    140 / 21 (22 / 11); (a) + (c) 37 / 12 (11 / 7) and 75 / 17 (14 / 8). Binding at the bound: the Engine stream change.
+  - **DeepSeek 128–2048:** no bound (the Engine mix_5 change, 0.059 per seed, sd 0.31: a 109-seed pilot would bound
+    it; also the μP and Engine head.weight changes); plug-in 8610; (b) 7170 / 7627; (c) 2167 / 4324, still no bound
+    (29 / 56 seeds would). Conformance as Llama's. Not release-ready (task 38).
+  - **Plug-in instability.** Llama's plug-in moved from 205 (seeds 101–106) to 7922 (seeds 10⁶ onward), against 773 at
+    32 seeds; the bound replaces it (change log 2026-11-07, count bound). Arms, widths, levels and thresholds unchanged.

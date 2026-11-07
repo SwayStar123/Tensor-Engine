@@ -37,8 +37,8 @@ Tied and gain-1-cycle rows are fitted as RMS² in u to the highest order the wid
 lack-of-fit tested as the Hotelling distance to the null set K of its stated remainder box (level ≤ α at any
 covariance within `crossover.PATH_MIX`'s family), and the seed count powers it against n^−0.3 (PROTOCOL change log
 2026-11-06, mix law, decay; 2026-11-07, lack of fit; findings 2026-11-06). Open:
-- the seed count, pending the user's choice (PROTOCOL change log 2026-11-07, seed-count options): Llama 204, 22 with
-  (a); (a) needs DeepSeek measured at 4096, (c) a derived means of cutting the noise;
+- the seed count, pending the user's choice (PROTOCOL change log 2026-11-07, seed-count options): Llama no bound at
+  128–2048 from a 6-seed pilot, 174 with (a); (a) needs DeepSeek measured at 4096, (c) a derived means of cutting the noise;
 - DeepSeek's dec.stream change cannot be shown free of a slow decay at any count (its decayed mean lies inside K): it
   keeps its other low-side tests, unpowered against slow decay;
 - a path mix of several gaps is undetermined (the remainder bound is derived for one gap): the routing tests' moe /
