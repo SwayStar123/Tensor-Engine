@@ -228,19 +228,14 @@ def test_the_particle_fluctuation_contraction_is_applied_after_step_zero(monkeyp
     derivation = derive_for(graph, SGD)
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"in": 8, "hidden": 16, "out": 8},
                        base_lr=0.5, virtual=32, seed=3)
-    current, kept = [0], []
-    forward, bilinear = model.forward, tape.series_bilinear
-
-    def forward_at(*args, step=0, **kwargs):
-        current[0] = step
-        return forward(*args, step=step, **kwargs)
+    kept = []
+    bilinear = tape.series_bilinear
 
     def record(*args, **kwargs):
-        kept.append((current[0], kwargs.get("fluctuation") is not None))
+        kept.append((model.at_init, kwargs.get("fluctuation") is not None))
         return bilinear(*args, **kwargs)
 
-    monkeypatch.setattr(model, "forward", forward_at)
     monkeypatch.setattr(tape, "series_bilinear", record)
     model.train(torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]]), 2)
-    assert (0, True) in kept
-    assert any(step > 0 and fluctuating for step, fluctuating in kept)
+    assert (True, True) in kept
+    assert (False, True) in kept

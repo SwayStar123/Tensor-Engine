@@ -124,14 +124,13 @@ Padding and nearest interpolation change coordinate provenance: they are spatial
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
 rules remain open and reject explicitly.
 
-The TP limit's particle fluctuation after step 0 (a trained reader) is unproved
-([log](findings_log.md#2026-11-07--p24-triage-engine-readouts-are-p24s-k--0-case-the-tp-limits-trained-step-fluctuation-is-now-stated)).
-
 The TP limit computes smooth-map coefficients with exact Taylor jets through degree 12, at a cost exponential
 in the degree; denser general maps reject explicitly. For fixed-output norms, it expands every radial-VJP combination retained in `WINDOW` and retains every
 epsilon radial term exactly at the order given by its series exponents. The crossover of the leading radial and ordinary
 monomials is a diagnostic (the minimum over slices), not a deletion rule. Growing-dimension L2 and other zero means
 parity cannot prove remain on the executed or null-tested paths.
+
+TP fluctuation after step 0 (trained reader) is unproved: [log](findings_log.md#2026-11-07--p24-triage-engine-readouts-are-p24s-k--0-case-the-tp-limits-trained-step-fluctuation-is-now-stated).
 
 Expert granularity changes routed input initialization by g^-1/2 and routed output
 initialization by g^1/2, where g is expert granularity; RoPE changes no exponent. Corrected replicas' derived rows are

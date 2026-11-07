@@ -5,7 +5,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-07 — p24 triage: engine readouts are p24's K = 0 case; the TP limit's trained-step fluctuation is now stated
 
-gpt-6-pro's p24: μP readouts have init std n^-1, so p24's Gaussian kernel is K = 0 and the engine's readouts agree.
+gpt-6-pro's unverified answer p24 (origin/pro-answers): μP readouts have init std n^-1, so p24's Gaussian kernel is K = 0 and the engine's readouts agree.
 Conditioning the reader on its training history is false (p24 Prop 3.1) and not used; p24's affine-projection
 certificate is sufficient, not necessary. `tp/`'s fluctuation contraction runs at every step but its theorem covers
 fresh readers only: stated in `claim_bridge.TRAINED_READER_OPEN`, trained readers open.
