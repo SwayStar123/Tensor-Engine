@@ -11,7 +11,13 @@ the zoo, the corpus and the fuzz graphs (`results/tp_reference/REPORT.md`). Open
   orders need step-k copy deviations and propagation shares (F11, gate / router step-1 `delta` rows);
 - nondegeneracy rows (F3, q/k-norm gains): the stated training-built means are not certified (a joint law through
   softmax, norm and sigmoid; no low-dimensional quadrature);
-- hf_gemma's init `logits` (engine r^0, TP r^-1/2);
+- Gemma's init `logits` (hf_gemma, hf_gemma3; engine r^0, TP r^-1/2): the engine is wrong, a real row, and its own
+  `issues` says so (`_own_component_issues`). The LP reads `claims.LINEAR_INIT_COHERENT` with the own row at the
+  head input's full scale; the √d-scaled embedding enters the stream at n^-1/2 (σ = n^-1) beside Θ(1) blocks (fresh
+  matrices' outputs, odd in their own sources), so the final norm leaves an own fraction n^-1/2: n σ n^-1/2 = n^-1/2,
+  the CLT term's order. Width 8-256, 8 seeds: own-token rows slope -0.41, others -0.50. Root fix: the own fraction
+  as an LP term (own_e − max(e, blocks) through the norm: non-convex, a case split); with no free head multiplier the
+  maximal init is then σ = n^-3/4 (logits Θ(1) at the own rows only; not run);
 - the limit's eps regime is `program.symmetry`'s rtol, not `REACH`; unheld below-crossovers (l2 norms, normalised
   residual, depth_read, rank readings) stay "crossover", with no derived prediction past them;
 - out of reach: buffer RoPE (no module at virtual size), `score_bias`, feature `concat`, `unfold`, inputs with a growing
