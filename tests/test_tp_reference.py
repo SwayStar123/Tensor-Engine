@@ -11,13 +11,13 @@ from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, deri
                            limit_reference, parameterize)
 from tensor_engine.assumptions import EXACT_CANCELLATION
 from tensor_engine.model_zoo.models import attention_block, copy_sum, mlp, parallel_block, transformer
-from tensor_engine.onset import Orders, orders
+from tensor_engine.onset import Orders, common_parts, orders
 from tensor_engine.parameterization import rule_for
 from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX
 from tensor_engine.tp.compare import (ParticleNoise, Row, _first_steps, _nondegeneracy, _past_crossovers, compare,
-                                      rank_regime_mismatches, verdicts)
+                                      rank_regime_mismatches, scalar_exp, verdicts)
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
 
 CHEAP = {"steps": 1, "robust": 0, "virtual": 32, "sample": 128}
@@ -207,16 +207,17 @@ def test_a_planted_lr_fault_is_real_from_its_first_step():
     assert run(d, base, base_depth=base_depth, rules=rules, steps=2, robust=0).open == []
 
 
-def scalar_gate(broadcast: bool = True) -> Graph:
-    """h + sigmoid(W_gate h) W_f h read through a final norm: one gate copied over the features (``broadcast``) or one
-    per feature."""
+def scalar_gate(broadcast: bool = True, final_norm: bool = True) -> Graph:
+    """h + sigmoid(W_gate h) W_f h read through a final norm (unless not ``final_norm``): one gate copied over the
+    features (``broadcast``) or one per feature."""
     g = Graph()
     d_in, d, one, out = g.dim("in"), g.dim("d", width=1), g.dim("one"), g.dim("out")
     h = g.linear(g.input("x", d_in), d, "embed")
     gate = g.act(g.linear(h, one if broadcast else d, "W_gate"), "sigmoid", name="gate")
     if broadcast:
         gate = g.expand(g.reshape(gate, (), "scalar"), (d,), "gate_d")
-    g.loss(g.linear(g.norm(g.add(h, g.mul(gate, g.linear(h, d, "W_f"), "gated"), "res"), "ln_f"), out, "head"))
+    res = g.add(h, g.mul(gate, g.linear(h, d, "W_f"), "gated"), "res")
+    g.loss(g.linear(g.norm(res, "ln_f") if final_norm else res, out, "head"))
     return g
 
 
@@ -237,14 +238,20 @@ def test_nondegeneracy_needs_a_stated_part_a_test_at_that_step_and_the_engines_o
     """`_nondegeneracy` on one TP-smaller row of the scalar gate's gradient at theta_1: open ("nondegeneracy") only at
     the order the engine predicts with the gate's common part zero (n^-1/2, `onset.orders` ``reading``), only where the
     limit tested the gate's sum against zero at theta_1 (a parity zero, an unrelated tensor or another step does not
-    count), and only where the engine states the part on a parameter."""
+    count), only where it told no entry of that sum from zero at the engine's order of the sum (a mean told only at a
+    lower order, or at another step, does not count), and only where the engine states the part on a parameter."""
     d = derive_for(scalar_gate(), SGD)
+    engine = scalar_exp(orders(d, SGD).at("tensor_grad", "scalar", 2))      # the sum's order at theta_1
 
-    def judged(tp, floors, derivation=d):
+    def judged(tp, floors, derivation=d, told=None):
         row = Row("grad", "scalar", 1, Fraction(0), tp, 1.0, "TP smaller", kind="real")
-        return _nondegeneracy([row], derivation, SGD, True, floors)[0]
+        return _nondegeneracy([row], derivation, SGD, True, floors, told or {})[0]
     tested = {("tensor", "scalar@0", 1): 0.26}
     assert judged(Fraction(-1, 2), tested).kind == "nondegeneracy"
+    assert judged(Fraction(-1, 2), tested, told={("tensor", "scalar@0", 1): engine}).kind == "real"
+    assert judged(Fraction(-1, 2), tested, told={("tensor", "scalar@0", 1): engine - Fraction(1, 2)}).kind == \
+        "nondegeneracy"
+    assert judged(Fraction(-1, 2), tested, told={("tensor", "scalar@0", 2): engine}).kind == "nondegeneracy"
     assert judged(Fraction(-1, 2), tested).note == (f"open: rests on '{COPY_COMMON_PREFIX}gate_d'; the limit does not "
                                                      "tell its mean from zero below 0.26 sd at this step")
     assert "cannot resolve any mean" in judged(Fraction(-1, 2), {("tensor", "scalar@0", 1): math.inf}).note
@@ -266,7 +273,7 @@ def test_a_broadcast_gains_floor_is_its_tape_sum_and_nothing_else():
 
     def judged(floors):
         row = Row("update", "q_norm", 2, Fraction(0), Fraction(-1, 2), 1.0, "TP smaller", kind="real")
-        return _nondegeneracy([row], d, ADAM, True, floors)[0]
+        return _nondegeneracy([row], d, ADAM, True, floors, {})[0]
     hit = judged({("tensor", "q_norm__0", 1): 0.81})
     assert hit.kind == "nondegeneracy" and f"rests on '{BROADCAST_MEAN_PREFIX}" in hit.note
     assert judged({("tensor", "q_norm__0.map", 1): 0.81}).kind == "nondegeneracy"     # read through a parameter map
@@ -286,6 +293,26 @@ def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer
     assert {("grad", name, step) for name in ("scalar", "gate", "W_gate") for step in (1, 2)} <= found
     assert all(f"open: rests on '{COPY_COMMON_PREFIX}gate_d'" in r.note for r in rows if r.kind == "nondegeneracy")
     assert not [r for r in rows if r.kind == "real" and r.quantity == "grad"]
+
+
+def test_a_planted_lr_fault_at_the_mean_zero_order_stays_real_where_the_limit_resolves_the_mean():
+    """Without ln_f the limit tells the scalar gate's common part from zero at 32 particles (its gradient rows agree
+    with the engine), so W_gate's lr lowered by r^-1/2, whose update then sits at the order the engine gives with the
+    mean zero, is real at every step past the onset: a resolved mean is the engine's common part present in the limit
+    (before `Resolution.told`, any tested floor made these rows nondegeneracy)."""
+    d = derive_for(scalar_gate(final_norm=False), SGD)
+    clean = reference_rows(d, GATE_BASE, steps=3, robust=0, virtual=32, sample=128)
+    assert {r.step: r.kind for r in clean if (r.quantity, r.name) == ("grad", "scalar")} == {0: "onset", 1: "agree",
+                                                                                             2: "agree"}
+    rules = parameterize(d, SGD)
+    planted = {**rules, "W_gate": replace(rules["W_gate"], lr=rules["W_gate"].lr + Mono.of(width=Fraction(-1, 2)))}
+    rows = {r.step: r for r in reference_rows(d, GATE_BASE, rules=planted, steps=3, robust=0, virtual=32, sample=128)
+            if (r.quantity, r.name) == ("update", "W_gate")}
+    (part,) = common_parts(d)
+    zero_mean = orders(d, SGD, True, reading=part.without)
+    for step in (2, 3):
+        assert rows[step].tp == scalar_exp(zero_mean.at("update", "W_gate", step)) < rows[step].engine
+        assert rows[step].kind == "real", rows[step]
 
 
 def _parallel_block_rows(rules=None):

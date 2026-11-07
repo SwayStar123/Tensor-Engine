@@ -10,8 +10,8 @@ deviations; the limit gives the leading order of its width series. Kinds (`Row.k
 * noise: larger than the engine's, told to be particle error at this particle count (`particle_noise`, ``robust``).
 * unresolved: a full-count replica seed leads the row at exactly the engine's order (seeds disagree).
 * convention: a row that is no claim (a graph input, a stream start's noise or copy deviation): kept for audit.
-* open, neither confirmed nor refuted (`OPEN_KINDS`): nondegeneracy (a stated training-built mean below the run's
-  floor, `_nondegeneracy`), bound (an init forward below an upper bound where `onset.init_forward` refuses,
+* open, neither confirmed nor refuted (`OPEN_KINDS`): nondegeneracy (a stated training-built mean the run's sums did
+  not tell from zero, `_nondegeneracy`), bound (an init forward below an upper bound where `onset.init_forward` refuses,
   `_bound_rows`: a too-small init there shows only in later rows), crossover (a row recorded past a crossover the run
   did not hold, `_past_crossovers`).
 
@@ -449,35 +449,54 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None, param_state
     return rows
 
 
-def _floor(floors: dict, step: int, tensors=(), params=()) -> float | None:
-    """The weakest mean the run's null tests at training state ``step`` resolve in the sums of these tensors' or
-    parameters' gradients; None: none of them was tested there. A tested node ``t@layer`` is a tensor, ``p__layer`` a
-    parameter (`LimitModel._param_key`, also as ``p__layer.map`` through a parameter map); the tested kind is not read:
-    a broadcast parameter's gradient sum is tested as a tape node ("tensor"), a matrix update's as "param"."""
+def _summed(node: str) -> tuple[str, str]:
+    """The `Orders` quantity and name of a tested node: ``t@layer`` a tensor, ``p__layer`` a parameter
+    (`LimitModel._param_key`, also as ``p__layer.map`` through a parameter map)."""
+    return ("tensor_grad", node.rsplit("@", 1)[0]) if "@" in node else ("grad", node.rsplit("__", 1)[0])
+
+
+def _tested(floors: dict, step: int, tensors=(), params=()) -> dict:
+    """The run's null tests at training state ``step`` of the sums of these tensors' or parameters' gradients (key:
+    floor, `Resolution.floors`, nodes read by `_summed`). The tested kind is not read: a broadcast parameter's gradient
+    sum is tested as a tape node ("tensor"), a matrix update's as "param"."""
     def named(node: str) -> bool:
-        return node.rsplit("@", 1)[0] in tensors if "@" in node else node.rsplit("__", 1)[0] in params
-    return max((f for (_, node, s), f in floors.items() if s == step and named(node)), default=None)
+        quantity, name = _summed(node)
+        return name in (tensors if quantity == "tensor_grad" else params)
+    return {key: f for key, f in floors.items() if key[2] == step and named(key[1])}
 
 
-def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors: dict,
+def _floor(floors: dict, step: int, tensors=(), params=()) -> float | None:
+    """The weakest mean the run's null tests at ``step`` resolve in these sums (`_tested`); None: none was tested."""
+    return max(_tested(floors, step, tensors, params).values(), default=None)
+
+
+def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors: dict, told: dict,
                    ratios: dict | None = None) -> list[Row]:
     """Kind "nondegeneracy" (open, not agreement) for each real row smaller than the engine's order where the engine's
     order rests on a training-built mean it states on its parameters (`onset.common_parts`): the engine's own orders
-    with that mean zero give the limit's order, and the limit tested the sums reading the mean against zero at the
-    gradient's training state (a resolution floor there, not a parity zero). The run cannot tell such a mean from zero
-    below its floor, so the row is neither confirmed nor refuted. Any floor qualifies: the mean's size is not derived,
-    so no floor is known to lie below it."""
+    with that mean zero give the limit's order, and the limit tested the sums reading the mean at the gradient's
+    training state (a resolution floor there, not a parity zero) and told none of their entries from zero at the order
+    the engine gives those sums (``told``, `Resolution.told`: a mean detected there is the engine's common part present
+    in the limit, so the row is real). The run cannot tell such a mean from zero below its floor, so the row is
+    neither confirmed nor refuted. Any floor qualifies: the mean's size is not derived, so no floor is known to lie
+    below it."""
     parts = common_parts(derivation)
+    own = orders(derivation, optimizer, damping)
     alternatives: dict[str, Orders] = {}
+
+    def detected(key, k: int) -> bool:      # a mean told at (or above) the engine's order of the sum at step k
+        sum_order = own.at(*_summed(key[1]), k)
+        return key in told and (sum_order is None or told[key] >= scalar_exp(sum_order, ratios))
     for r in rows:
         if r.kind != "real" or r.quantity not in STEP_QUANTITIES or not r.verdict.startswith("TP smaller"):
             continue
         quantity, shift = STEP_QUANTITIES[r.quantity]
         k = r.step - shift              # the step whose gradient, at theta_(k-1), the row reads
         for part in parts:
-            floor = _floor(floors, k - 1, part.tensors, part.params_summed)
-            if floor is None:
+            tested = _tested(floors, k - 1, part.tensors, part.params_summed)
+            if not tested or any(detected(key, k) for key in tested):
                 continue
+            floor = max(tested.values())
             if part.stated not in alternatives:
                 alternatives[part.stated] = orders(derivation, optimizer, damping, reading=part.without)
             alternative = alternatives[part.stated]
@@ -603,7 +622,7 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         for r in out:       # the floor of the sums that built a tensor's gradient at that step
             r.floor = _floor(floors, r.step, tensors=(r.name,)) if r.quantity == "grad" else None
         out = _nondegeneracy(out, derivation, optimizer, limit_kwargs.get("base_eps", BASE_EPS) is not None, floors,
-                             ratios)
+                             trace.resolution.told, ratios)
     if robust:
         out.append(flagged.summary())
     if trace.crossover is not None:
