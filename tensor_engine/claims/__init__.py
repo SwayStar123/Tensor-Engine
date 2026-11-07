@@ -91,6 +91,7 @@ from . import hyper_feedback
 from . import hyper_depth
 from . import sinkhorn_sensitivity
 from . import readouts
+from . import route_flips
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -180,6 +181,7 @@ from .hyper_feedback import *  # noqa: F401,F403
 from .hyper_depth import *  # noqa: F401,F403
 from .sinkhorn_sensitivity import *  # noqa: F401,F403
 from .readouts import *  # noqa: F401,F403
+from .route_flips import *  # noqa: F401,F403
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -195,7 +197,8 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              transformer_adam, depth_ray, rates_general, soundness, adam_sde, adam_sde_limit,
                              adam_sde_variants, stream_transport, uniform_in_time, clt, block_depth_two, vardim,
                              lr_transfer, precision, vardim_poincare, vardim_uniform, vardim_pl, absint,
-                             sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts)}
+                             sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts,
+                             route_flips)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

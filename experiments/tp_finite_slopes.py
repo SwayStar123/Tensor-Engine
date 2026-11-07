@@ -13,10 +13,13 @@ from __future__ import annotations
 import argparse
 import copy
 import math
+from pathlib import Path
 import sys
 from dataclasses import replace
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import Mono, derive_for, roles
 from tensor_engine.parameterization import parameterize

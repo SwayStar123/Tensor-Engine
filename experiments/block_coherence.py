@@ -21,8 +21,12 @@ and the blocks' coherence is |sum_l D_l|^2 / sum_l |D_l|^2 = 1 + (L - 1) c^2.
 from __future__ import annotations
 
 import math
+from pathlib import Path
+import sys
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn

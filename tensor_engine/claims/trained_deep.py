@@ -161,8 +161,7 @@ _HALF_CONCL = f"""
 
 PRENORM_PROP_ALPHA = Claim(
     name="prenorm_prop_alpha",
-    used_by=("executable parity of the engine's stated conditional propagated-change policy in "
-             "`rules._residual_delta`"),
+    used_by="executable parity of the engine's stated conditional propagated-change policy (the residual delta rule)",
     statement=("Kernel-evaluated (`decide +kernel`) on the Lean model of the residual delta rule. The residual has "
                "depth L, multiplier L^-1/2, no incoming stream change, and a branch propagated change of scale one. "
                "The forward inputs are identical in both calls; only the structural selector changes. Untied blocks "
@@ -266,7 +265,7 @@ _UNIFORM_TEXT = (
 
 PRENORM_STREAM_UNIFORM_ALPHA_ONE = Claim(
     name="prenorm_stream_uniform_alpha_one",
-    used_by=("`rules.residual` / the stream loop of `solve.evaluate` on the pre-norm stack at alpha = 1: the stream's "
+    used_by=("the residual rule / the sweep's stream loop on the pre-norm stack at alpha = 1: the stream's "
              "scale and accumulated change are O(1) (upper bound only) at every depth, trained, no orthogonality"),
     statement=_UNIFORM_TEXT.format(main="prenorm_adam_trained_alpha_one", extra="", ops="ops"),
     terms=(),
@@ -276,9 +275,8 @@ PRENORM_STREAM_UNIFORM_ALPHA_ONE = Claim(
 
 PRENORM_STREAM_UNIFORM_ALPHA_HALF = Claim(
     name="prenorm_stream_uniform_alpha_half",
-    used_by=("`rules.residual` / the stream loop of `solve.evaluate` on the pre-norm stack at alpha = 1/2: the "
-             "stream's scale and accumulated change are O(1) (upper bound only) at every depth, trained, under the "
-             "depth-sum hypothesis"),
+    used_by=("the residual rule / the sweep's stream loop on the pre-norm stack at alpha = 1/2: the stream's scale and "
+             "accumulated change are O(1) (upper bound only) at every depth, trained, under the depth-sum hypothesis"),
     statement=_UNIFORM_TEXT.format(main="prenorm_adam_trained_alpha_half",
                                    extra=" (including `PNHalf0`: measurability, HORTH, HDEPTH)", ops="opsHalf"),
     terms=(),

@@ -23,9 +23,13 @@ For S = 2: score_2(1, 0) = -score_2(1, 1) = (3 eta^2 / 2) y_0 [ (1 - 3 eta / 2) 
 from __future__ import annotations
 
 import math
+from pathlib import Path
+import sys
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tests.test_claims_attention_limit import AttnProgram, _limit_m, _torch_reference
 
