@@ -4192,6 +4192,16 @@ def _activations(assumptions: Assumptions, fwd: dict, change: dict) -> dict:
     return fwd
 
 
+def evaluate_settled(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
+                     factors: dict[str, Mono]) -> Derivation:
+    """`evaluate_resolved` for a reader that takes rows off it: refused where its residual streams did not settle."""
+    d = evaluate_resolved(graph, scales, assumptions, factors)
+    if not d.settled:
+        raise DerivationError("a re-evaluation did not settle; no reading is taken off it: "
+                              + "; ".join(i for i in d.issues if "fixed point" in i or "settle" in i))
+    return d
+
+
 def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
                       factors: dict[str, Mono]) -> Derivation:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
