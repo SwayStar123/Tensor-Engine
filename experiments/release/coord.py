@@ -205,6 +205,20 @@ def measure(model, groups, tokens, steps, stacks, positions):
     return values
 
 
+def draw_tokens(cfg, device):
+    """The batch of ``cfg``'s seed: uniform tokens, one step's sequences plus the next-token target."""
+    generator = torch.Generator(device=device).manual_seed(cfg.seed)
+    return torch.randint(0, cfg.vocab, (cfg.batch_seqs, cfg.seq + 1), generator=generator, device=device)
+
+
+def run_sample(args, cfg, traced, positions):
+    """`measure` of one freshly built model of ``cfg`` on the tokens its seed draws (one model in memory at a time)."""
+    # the traced dense MoE (train checks sparse equals it), with the indexer loss train.py builds
+    model, groups, _ = build(cfg, sparse_moe=False, indexer_loss=cfg.arch == "deepseek")
+    model.to(args.device)
+    return measure(model, groups, draw_tokens(cfg, args.device), args.steps, traced.stacks, positions)
+
+
 def _evaluable(exponent, ratios):
     try:
         return all(math.isfinite(exponent.value(_ratios("width", ratio))) for ratio in ratios)
@@ -620,17 +634,8 @@ def main():
                 if (arm, width, seed) in done:
                     samples.append(done[arm, width, seed])
                     continue
-                cfg = _config(args, args.arch, arm, width, seed, widths)
-                # the traced dense MoE (train checks sparse equals it), with the indexer loss train.py builds
-                model, groups, _ = build(cfg, sparse_moe=False, indexer_loss=cfg.arch == "deepseek")
-                model.to(args.device)
-                generator = torch.Generator(device=args.device).manual_seed(seed)
-                tokens = torch.randint(
-                    0, cfg.vocab, (cfg.batch_seqs, cfg.seq + 1), generator=generator, device=args.device
-                )
-                samples.append(measure(model, groups, tokens, args.steps, traced.stacks, positions))
+                samples.append(run_sample(args, _config(args, args.arch, arm, width, seed, widths), traced, positions))
                 append_sample(checkpoint, (arm, width, seed), samples[-1])
-                del model, groups    # freed before the next seed's build: one model in memory at a time
             rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
         rows += criteria(arm, derivation, widths, rms, args.steps)
     # module_conformance reruns on resume: one call, its checks are not trivially serialisable
