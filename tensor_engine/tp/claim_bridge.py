@@ -21,7 +21,7 @@ def gaussian_weight_power(power: int = 1) -> Fraction:
 
 TRAINED_READER_OPEN = ("the particle fluctuation is applied at every step (default fluctuations=True), but its "
                        "fresh-reader CLT (claims.NETWORK_JOINT_READOUT_CLT) covers step 0 only; trained readers are "
-                       "open (p24)")
+                       "open (p24; claims.TRAINED_READER_TRANSCRIPT shows the step reveals the reader's norm)")
 
 # Mathematical limit rules not yet backed by a single-source claim/proof.
 NOT_BRIDGED = (
