@@ -19,7 +19,7 @@ import numpy as np
 
 from experiments import coupled_widths, verdicts
 from experiments import coupling_stats as cs
-from experiments.release import analyze, sweep
+from experiments.release import analyze, sweep, train
 
 ROOT = Path(__file__).parents[1] / "results" / "coupled_optimum"
 DESIGNS = ("independent", "registered", "coupled")
@@ -64,6 +64,12 @@ def run_seed(design, k, j, seed):
     return seed + 1000 * k + 100000 * j if design == "independent" else seed
 
 
+def check_scheme(seeds, grid, widths):
+    """`run_seed`'s seed s + 1000 k + 100000 j is unique per run only below these bounds."""
+    if seeds >= 1000 or len(grid) > 100 or len(widths) > 100:
+        raise ValueError(f"run seeds collide: {seeds} seeds (< 1000), {len(grid)} lrs and {len(widths)} widths (<= 100)")
+
+
 def config(design, width, lr, seed, k, j, data):
     tokens = STEPS * BATCH * SEQ
     # base_config sizes a 64-head_dim Llama for its resource plan, which these widths overrule below
@@ -91,9 +97,47 @@ def run_one(job):
     return key, final["val_loss"], time.monotonic() - start
 
 
+def identity():
+    """What the runs under `ROOT / "root"` depend on besides their configs: the code and the data law."""
+    return {"commit": train.git_commit(), "edits": train.git_edits(), "data_law_seed": 0, "successors": SUCCESSORS,
+            "splits": SPLITS, "vocab": VOCAB, "seq": SEQ, "depth": DEPTH, "batch": BATCH, "steps": STEPS,
+            "head_dim": HEAD_DIM}
+
+
+def check_identity(root, current):
+    """Write ``current`` to ``root``'s identity file, or refuse where runs exist that another code or setup made."""
+    path = root / "identity.json"
+    if None in (current["commit"], current["edits"]):
+        raise ValueError("git cannot tell this code, so earlier runs cannot be checked against it")
+    if path.exists():
+        stored = json.loads(path.read_text())
+        if stored != current:
+            raise ValueError(f"{path} holds {stored}, not this run's {current}: use another root or delete it")
+    elif (root / "runs").exists():
+        raise ValueError(f"{root / 'runs'} holds runs without {path}: their code is unknown; delete them")
+    else:
+        root.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(current, indent=1))
+
+
+def reusable(run, c):
+    """The final val loss of a finished ``run`` made from config ``c`` (None if not finished); refused if its stored
+    config differs from ``c`` (the data directory, a path, is covered by `identity`)."""
+    if not (run / "final.json").exists():
+        return None
+    stored, wanted = json.loads((run / "config.json").read_text()), json.loads(json.dumps(c))
+    wrong = {k: (stored.get(k), v) for k, v in wanted.items() if k != "data_dir" and stored.get(k) != v}
+    if wrong:
+        raise ValueError(f"{run} was run with another config (stored, current): {wrong}")
+    return json.loads((run / "final.json").read_text())["val_loss"]
+
+
 def measure(designs, seeds, grid, widths, workers, out):
+    check_scheme(seeds, grid, widths)
     data = write_data()
-    os.environ["RELEASE_ROOT"] = str(ROOT / "root")
+    root = ROOT / "root"
+    check_identity(root, identity())
+    os.environ["RELEASE_ROOT"] = str(root)
     configs = ROOT / "configs"
     configs.mkdir(parents=True, exist_ok=True)
     jobs, losses, done = [], {}, 0
@@ -101,23 +145,20 @@ def measure(designs, seeds, grid, widths, workers, out):
         c = config(design, width, lr, seed, k, j, data)
         path = configs / f"{c['name']}.json"
         path.write_text(json.dumps(c))
-        final = Path(os.environ["RELEASE_ROOT"]) / "runs" / c["name"] / "final.json"
         key = (design, width, lr, seed)
-        if final.exists():
-            losses[key] = json.loads(final.read_text())["val_loss"]
-        else:
+        loss = reusable(root / "runs" / c["name"], c)
+        if loss is None:
             jobs.append((key, str(path)))
+        else:
+            losses[key] = loss
     with mp.get_context("spawn").Pool(workers) as pool:
         for key, loss, seconds in pool.imap_unordered(run_one, jobs):
             losses[key] = loss
             done += 1
             print(f"{key} val {loss} ({seconds:.1f}s, {done}/{len(jobs)})", flush=True)
-    record = {"widths": list(widths), "grid": list(grid), "seeds": seeds, "designs": {}}
-    for design in designs:
-        record["designs"][design] = {
-            "losses": {str(w): {str(lr): [losses[design, w, lr, s] for s in range(1, seeds + 1)] for lr in grid}
-                       for w in widths}}
-        record["designs"][design].update(estimates(record, design))
+    record = {"widths": list(widths), "grid": list(grid), "seeds": seeds, "designs": {
+        design: {"losses": {str(w): {str(lr): [losses[design, w, lr, s] for s in range(1, seeds + 1)] for lr in grid}
+                            for w in widths}} for design in designs}}
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     Path(out).write_text(json.dumps(record, indent=1))
     return record
@@ -131,88 +172,133 @@ def vertex(grid, ys):
         return None, None, True
 
 
-def bounds(axis, fits):
-    """`drift_bounds` of (vertex, offset) fits."""
-    return verdicts.drift_bounds(axis, [v for v, _ in fits], [d for _, d in fits])
+def losses_cube(record, design):
+    """The design's losses, width x lr x seed; a diverged (non-finite) run is the worst loss."""
+    data = record["designs"][design]["losses"]
+    cube = np.array([[data[str(w)][str(lr)] for lr in record["grid"]] for w in record["widths"]], dtype=float)
+    return np.where(np.isfinite(cube), cube, np.inf)
 
 
-def estimates(record, design):
-    """Per-seed vertices (+ edge flags) and slopes, the seed-mean-curve vertex per width and its drift bounds."""
-    grid, widths = record["grid"], record["widths"]
-    axis = [math.log2(w) for w in widths]
-    cube = np.array([[record["designs"][design]["losses"][str(w)][str(lr)] for lr in grid] for w in widths], dtype=float)
-    cube = np.where(np.isnan(cube), np.inf, cube)    # width, lr, seed; a diverged run is the worst loss
-    vertices = [[vertex(grid, cube[i, :, s]) for s in range(cube.shape[2])] for i in range(len(widths))]
-    slopes = []
-    for s in range(cube.shape[2]):
-        fits = [vertices[i][s] for i in range(len(widths))]
-        slopes.append(None if any(edge for *_, edge in fits) else
-                      verdicts.weighted_line(axis, [v for v, _, _ in fits], [d for _, d, _ in fits]).slope)
-    mean_fits = [vertex(grid, cube[i].mean(axis=1)) for i in range(len(widths))]
-    return {
-        "vertices": [[{"vertex": v, "offset": d, "edge": e} for v, d, e in row] for row in vertices],
-        "slopes": slopes,
-        "mean_curve_vertex": [{"vertex": v, "offset": d, "edge": e} for v, d, e in mean_fits],
-        "drift_bounds": None if any(e for *_, e in mean_fits) else bounds(axis, [(v, d) for v, d, _ in mean_fits]),
-    }
+def mean_curve_fit(grid, axis, cube):
+    """(vertices, offsets, drift slope) of gate 2.1's statistic: each width's seed-mean-curve vertex
+    (`analyze.parabola_fit`) and the `verdicts.drift_slope` of them; None where a mean curve has no interior minimum."""
+    fits = [vertex(grid, cube[i].mean(axis=1)) for i in range(len(axis))]
+    if any(edge for *_, edge in fits):
+        return None
+    vertices, offsets = np.array([v for v, _, _ in fits]), np.array([d for _, d, _ in fits])
+    return vertices, offsets, verdicts.drift_slope(axis, vertices, offsets)
 
 
-def design_statistics(record, design):
-    """One design's vertex statistics over the seeds with every vertex interior (``excluded``: the others, never
-    dropped silently): per-width variance, cross-width correlation, the per-seed slope (`verdicts.weighted_line` at the
+def mean_curve_statistics(record, design):
+    """Gate 2.1's own statistic (`mean_curve_fit`) with its variance and cross-width covariance by the delete-one-seed
+    jackknife over all seeds (none excluded), the gate's 90% bounds (`verdicts.drift_bounds`) and the implied seed count
+    from the per-seed spread sqrt(n x slope variance)."""
+    axis, grid, cube = [math.log2(w) for w in record["widths"]], record["grid"], losses_cube(record, design)
+    n = cube.shape[2]
+    full = mean_curve_fit(grid, axis, cube)
+    if full is None:
+        return {"reason": "a seed-mean curve has its minimum on the grid edge or next to a diverged run"}
+    leave = [mean_curve_fit(grid, axis, np.delete(cube, s, axis=2)) for s in range(n)]
+    if any(fit is None for fit in leave):
+        return {"reason": "a leave-one-seed-out mean curve has its minimum on the grid edge or next to a diverged run"}
+    stats = np.array([[*v, slope] for v, _, slope in leave])
+    deviation = stats - stats.mean(axis=0)
+    sigma = (n - 1) / n * deviation.T @ deviation    # the mean statistic's covariance, vertices then slope
+    sd = np.sqrt(np.diag(sigma)[:-1])
+    corr = sigma[:-1, :-1] / np.outer(sd, sd)
+    vertices, offsets, slope = full
+    spread = math.sqrt(n * sigma[-1, -1])
+    return {"seeds": n, "axis": axis, "vertices": vertices, "offsets": offsets, "slope": slope,
+            "vertex_variance": np.diag(sigma)[:-1], "mean_correlation": coupled_widths.mean_correlation(corr),
+            "per_seed_sigma": n * sigma[:-1, :-1], "slope_variance": float(sigma[-1, -1]),
+            "bounds": verdicts.drift_bounds(axis, vertices, offsets),
+            "fixed": verdicts.drift_fixed(axis, vertices, offsets, TAU),
+            "count": coupled_widths.counted(cs.drift_count, "", TAU, spread, verdicts.LEVEL)}
+
+
+def failures(record, design):
+    """Per width, seeds with a diverged run (a non-finite loss at some lr) and, separately, seeds whose own finite curve
+    has its minimum on the grid edge."""
+    cube, grid = losses_cube(record, design), record["grid"]
+    rows = []
+    for width, curves in zip(record["widths"], cube):
+        diverged = np.isinf(curves).any(axis=0)
+        edge = [vertex(grid, curves[:, s])[2] and not diverged[s] for s in range(curves.shape[1])]
+        rows.append({"width": width, "diverged": int(diverged.sum()), "edge": int(sum(edge))})
+    return rows
+
+
+def per_seed_statistics(record, design):
+    """Secondary: per-seed vertices over the seeds with every vertex interior (``excluded``: the others, never dropped
+    silently): per-width variance, cross-width correlation, the per-seed slope (`verdicts.weighted_line` at the
     seed-mean offsets, so the weights are fixed and the t is exact, as `cs.drift_tost`) and its TOST at τ."""
-    data, axis = record["designs"][design], [math.log2(w) for w in record["widths"]]
-    cells = np.array([[x["edge"] for x in row] for row in data["vertices"]]).T    # seeds x widths
-    interior = ~cells.any(axis=1)
-    if interior.sum() < 3:
-        return {"seeds": int(interior.sum()), "excluded": int((~interior).sum()),
-                "reason": "fewer than 3 seeds with every vertex interior"}
-    vertices, offsets = ([[row[s][key] for row in data["vertices"]] for s in np.flatnonzero(interior)]
-                         for key in ("vertex", "offset"))
-    vertices, offsets = np.array(vertices), np.array(offsets).mean(axis=0)
+    axis, grid, cube = [math.log2(w) for w in record["widths"]], record["grid"], losses_cube(record, design)
+    fits = [[vertex(grid, cube[i, :, s]) for i in range(len(axis))] for s in range(cube.shape[2])]
+    interior = [s for s, row in enumerate(fits) if not any(edge for *_, edge in row)]
+    excluded = len(fits) - len(interior)
+    if len(interior) < 3:
+        return {"seeds": len(interior), "excluded": excluded, "reason": "fewer than 3 seeds with every vertex interior"}
+    vertices = np.array([[v for v, _, _ in fits[s]] for s in interior])
+    offsets = np.array([[d for _, d, _ in fits[s]] for s in interior]).mean(axis=0)
     sigma, corr = cs.covariance(vertices)
     tost = cs.drift_tost(axis, vertices, offsets, TAU)
-    return {"seeds": len(vertices), "excluded": int((~interior).sum()), "axis": axis, "offsets": offsets, "sigma": sigma,
-            "variance": np.diag(sigma), "correlation": corr, "mean_correlation": coupled_widths.mean_correlation(corr),
-            "slope_variance": tost["spread"] ** 2, "tost": tost,
-            "count": coupled_widths.counted(cs.drift_count, "", TAU, tost["spread"], verdicts.LEVEL)}
+    return {"seeds": len(vertices), "excluded": excluded, "variance": np.diag(sigma),
+            "mean_correlation": coupled_widths.mean_correlation(corr), "slope_variance": tost["spread"] ** 2,
+            "tost": tost, "count": coupled_widths.counted(cs.drift_count, "", TAU, tost["spread"], verdicts.LEVEL)}
 
 
 def analyse(record, reps=REPS, seed=0):
-    """{design: `design_statistics`, "reduction": slope-variance factors, "calibration": ...} of a record. The
-    calibration is `cs.drift_rates` (naive `verdicts.drift_bounds` vs the per-seed TOST) on the coupled design's
-    measured vertex covariance at slope ±TAU, level CALIBRATION_LEVEL, at its seed count."""
-    out = {design: design_statistics(record, design) for design in record["designs"]}
-    ok = {d: s["slope_variance"] for d, s in out.items() if "sigma" in s}
-    out["reduction"] = coupled_widths.reductions(ok)
-    out["calibration"] = None
+    """{"designs": {design: {"mean_curve", "failures", "per_seed"}}, "reduction", "calibration"} of a record.
+    `mean_curve_statistics` is primary; the reduction factors are its slope variances' ratios; the calibration is
+    `cs.drift_rates` (gate 2.1's `verdicts.drift_bounds` vs the per-seed TOST) on the coupled design's jackknife
+    covariance of per-seed vertices (n x the mean's) at slope ±TAU, level CALIBRATION_LEVEL, at its seed count."""
+    designs = {design: {"mean_curve": mean_curve_statistics(record, design), "failures": failures(record, design),
+                        "per_seed": per_seed_statistics(record, design)} for design in record["designs"]}
+    ok = {d: s["mean_curve"]["slope_variance"] for d, s in designs.items() if "reason" not in s["mean_curve"]}
+    calibration = None
     if "coupled" in ok:
-        c, rng = out["coupled"], np.random.default_rng(seed)
-        out["calibration"] = {sign * TAU: cs.drift_rates(c["sigma"], c["axis"], c["offsets"], sign * TAU, TAU, c["seeds"],
-                                                         CALIBRATION_LEVEL, reps, rng) for sign in (1, -1)}
-    return out
+        c, rng = designs["coupled"]["mean_curve"], np.random.default_rng(seed)
+        calibration = {sign * TAU: cs.drift_rates(c["per_seed_sigma"], c["axis"], c["offsets"], sign * TAU, TAU,
+                                                  c["seeds"], CALIBRATION_LEVEL, reps, rng) for sign in (1, -1)}
+    return {"designs": designs, "reduction": coupled_widths.reductions(ok), "calibration": calibration}
 
 
 def render(result):
-    """The markdown table of `analyse`'s data (a row per design) with the slope-variance factors and calibration."""
-    rows = []
-    for design, s in result.items():
-        if design in ("reduction", "calibration"):
-            continue
-        if "sigma" not in s:
-            rows.append([design, s["seeds"], s["excluded"], s["reason"], *["-"] * 5])
-            continue
-        factor = " / ".join(f"{k} {v:.2f}" for k, v in result["reduction"].items()) if design == "coupled" else "-"
-        low, high = s["tost"]["bounds"]
-        rows.append([design, s["seeds"], s["excluded"], f"{s['mean_correlation']:.2f}", f"{s['slope_variance']:.3g}",
-                     factor, f"[{low:.3f}, {high:.3f}]", s["tost"]["fixed"], s["count"]["n"] or s["count"]["reason"]])
-    lines = [f"Drift tolerance tau = {TAU:g} (PROTOCOL Llama D = {DOUBLINGS} doublings); seeds with an edge vertex are "
-             "excluded from every per-seed statistic.", "",
-             coupled_widths.table(["design", "seeds used", "edge seeds excluded", "mean corr", "slope var",
-                                   "reduction", "slope 90% bounds", "fixed", "drift n"], rows)]
+    """The markdown tables of `analyse`'s data: the primary mean-curve statistic, run failures, the per-seed secondary."""
+    primary, failed, secondary = [], [], []
+    for design, s in result["designs"].items():
+        m, p = s["mean_curve"], s["per_seed"]
+        if "reason" in m:
+            primary.append([design, m["reason"], *["-"] * 7])
+        else:
+            factor = " / ".join(f"{k} {v:.2f}" for k, v in result["reduction"].items()) if design == "coupled" else "-"
+            low, high = m["bounds"]
+            primary.append([design, m["seeds"], f"{m['mean_correlation']:.2f}", f"{m['slope']:+.3f}",
+                            f"{math.sqrt(m['slope_variance']):.3f}", factor, f"[{low:.3f}, {high:.3f}]", m["fixed"],
+                            m["count"]["n"] or m["count"]["reason"]])
+        failed += [[design, f["width"], f["diverged"], f["edge"]] for f in s["failures"]]
+        if "reason" in p:
+            secondary.append([design, p["seeds"], p["excluded"], p["reason"], "-", "-", "-"])
+        else:
+            low, high = p["tost"]["bounds"]
+            secondary.append([design, p["seeds"], p["excluded"], f"{p['mean_correlation']:.2f}",
+                              f"{p['slope_variance']:.3g}", f"[{low:.3f}, {high:.3f}]", p["tost"]["fixed"]])
+    lines = [f"Drift tolerance tau = {TAU:g} (PROTOCOL Llama D = {DOUBLINGS} doublings). Every design is evaluated on the "
+             f"same fixed val split ({SPLITS['val']} tokens, one source).", "",
+             "Primary: gate 2.1's statistic (vertex of the seed-mean curve per width, weighted drift slope); variances by "
+             "the delete-one-seed jackknife over all seeds; reduction = slope-variance ratio to the coupled design; "
+             "drift n = seeds the per-seed spread sqrt(n x slope var) implies.", "",
+             coupled_widths.table(["design", "seeds", "mean corr", "slope", "slope se", "reduction", "gate 90% bounds",
+                                   "fixed", "drift n"], primary),
+             "", "Failures per width: seeds with a diverged run, and (apart) seeds whose finite curve has its minimum "
+             "on the grid edge.", "",
+             coupled_widths.table(["design", "width", "diverged seeds", "edge seeds"], failed), "",
+             "Secondary: per-seed vertices; seeds with an edge vertex or a diverged neighbour are excluded.", "",
+             coupled_widths.table(["design", "seeds used", "seeds excluded", "mean corr", "slope var",
+                                   "per-seed TOST 90% bounds", "fixed"], secondary)]
     if result["calibration"]:
-        lines += ["", f"Calibration (coupled covariance, level {CALIBRATION_LEVEL}): rate of declaring fixed at slope "
-                  "+-tau (should not exceed the level)"]
+        lines += ["", f"Calibration (coupled jackknife covariance, level {CALIBRATION_LEVEL}): rate of declaring fixed at "
+                  "slope +-tau (should not exceed the level)"]
         for slope, rates in result["calibration"].items():
             lines.append(f"- slope {slope:+g}: " + ", ".join(f"{k} {r:.3f}+-{se:.3f}" for k, (r, se) in rates.items()))
     return "\n".join(lines)

@@ -15,6 +15,8 @@ from scipy import stats
 from experiments import verdicts
 from experiments.release import coord, seeds
 
+POWER_REPS = 4000    # `decay_power`'s draws where simulated: Monte Carlo se ≤ 0.004 at coord.POWER = 0.95
+
 
 def covariance(values):
     """(Σ, its correlation matrix): the across-seed covariance (ddof 1) of ``values`` (seeds × widths)."""
@@ -55,8 +57,9 @@ def hotelling(rms, fit, level):
     """The lack-of-fit test of ``fit`` (`coord.low_side` of the per-seed ``rms``) at any cross-width covariance:
     Hotelling T² of the seeds' residuals z = Qᵀ(y / mean) (`lack_of_fit_basis`), F = (n − p) T² / (p (n − 1)) ~
     F(p, n − p) for Gaussian seeds (exact given the mean's weights; a seed-mean weight error enters to second order),
-    noncentral at λ = n μ_zᵀΣ_z⁻¹μ_z. A remainder |b|² ≤ B bounds the null's λ ≤ n B / λ_min(Σ_z) (Σ_z plugged in):
-    the threshold is `coord.lack_of_fit_threshold` there."""
+    noncentral at λ = n μ_zᵀΣ_z⁻¹μ_z. A remainder |b|² ≤ B bounds the null's λ ≤ n B / λ_min(Σ_z); the threshold is
+    `coord.lack_of_fit_threshold` at the sample covariance plugged in, conservative (λ_min of a sample covariance is
+    biased low), so its power is simulated (`decay_power`)."""
     ys = np.asarray(rms, dtype=float) ** fit["power"]
     n, mean = len(ys), ys.mean(axis=0)
     q = lack_of_fit_basis(fit["exponents"], fit["ratios"], mean)
@@ -85,7 +88,17 @@ def drift_tost(axis, vertices, offsets, tolerance, level=verdicts.LEVEL):
 
 
 def _first(enough, start):
-    return next(n for n in itertools.count(start) if enough(n))
+    """The n ≥ ``start`` where ``enough`` first holds by doubling then bisection: enough(n) and n == start or not
+    enough(n − 1), the smallest such n for a monotone ``enough``."""
+    if enough(start):
+        return start
+    low, high = start, 2 * start
+    while not enough(high):
+        low, high = high, 2 * high
+    while high - low > 1:
+        mid = (low + high) // 2
+        low, high = (low, mid) if enough(mid) else (mid, high)
+    return high
 
 
 def t_count(a, spread, level):
@@ -116,21 +129,31 @@ def decay_noncentrality(fit, sigma):
     return float(e @ np.linalg.solve(s, e)), fit["remainder"] / float(np.linalg.eigvalsh(s)[0])
 
 
-def decay_power(fit, sigma, n, level):
-    """The probability that `hotelling` fails ``fit``'s law times n^-DECAY at ``n`` seeds: noncentral F(p, n − p)."""
-    shift, null = decay_noncentrality(fit, sigma)
-    p = len(fit["ratios"]) - len(fit["exponents"])
-    df = (p, n - p)
-    return float(stats.ncf.sf(coord.lack_of_fit_threshold(level, df, n * null), *df, n * shift))
+def decay_power(fit, sigma, n, level, reps=POWER_REPS, seed=0):
+    """The probability that `hotelling` fails ``fit``'s law times n^-DECAY at ``n`` seeds: noncentral F(p, n − p) at
+    remainder 0 (exact); else the rejection rate of `hotelling` itself over ``reps`` draws of RMS^power = the decayed
+    curve times (1 + ε), ε ~ N(0, ``sigma``), common random numbers across ``n`` (a plug-in null bound has no closed
+    form)."""
+    if fit["remainder"] == 0:
+        p = len(fit["ratios"]) - len(fit["exponents"])
+        df = (p, n - p)
+        shift, _ = decay_noncentrality(fit, sigma)
+        return float(stats.ncf.sf(coord.lack_of_fit_threshold(level, df, 0.0), *df, n * shift))
+    r = np.asarray(fit["ratios"], dtype=float)
+    mean = np.asarray(fit["curve"], dtype=float) * r ** (-coord.DECAY * fit["power"])
+    u, s, _ = np.linalg.svd(np.asarray(sigma, dtype=float))
+    noise = np.random.default_rng(seed).standard_normal((n, reps, len(r))) @ (u * np.sqrt(s)).T
+    return sum(not hotelling((mean * (1 + noise[:, k])) ** (1 / fit["power"]), fit, level)["passed"]
+               for k in range(reps)) / reps
 
 
-def decay_count(fit, sigma, level):
-    """The smallest seed count > p at which `decay_power` reaches POWER; None where the decay's noncentrality is within
-    the null's bound (none does)."""
+def decay_count(fit, sigma, level, reps=POWER_REPS, seed=0):
+    """The seed count > p at which `decay_power` first reaches POWER (`_first`); None where the decay's noncentrality
+    is within the null's bound (none does)."""
     shift, null = decay_noncentrality(fit, sigma)
     if not shift > null:
         return None
-    return _first(lambda n: decay_power(fit, sigma, n, level) >= coord.POWER,
+    return _first(lambda n: decay_power(fit, sigma, n, level, reps, seed) >= coord.POWER,
                   len(fit["ratios"]) - len(fit["exponents"]) + 1)
 
 
@@ -146,15 +169,15 @@ def _rates(hits, reps):
     return {name: (h / reps, math.sqrt(h / reps * (1 - h / reps) / reps)) for name, h in hits.items()}
 
 
-def lack_of_fit_rates(sigma, mean, e, power, drops, ratios, n, level, reps, rng):
+def lack_of_fit_rates(sigma, mean, e, power, drops, ratios, n, level, reps, rng, remainder):
     """{"naive": `coord.low_side`'s F, "hotelling": `hotelling`}: each test's (rejection rate, Monte Carlo se) over
-    ``reps`` draws of ``n`` seeds of RMS^power = ``mean`` (1 + ε), ε ~ N(0, ``sigma``): the level on the law, the power
-    off it."""
+    ``reps`` draws of ``n`` seeds of RMS^power = ``mean`` (1 + ε), ε ~ N(0, ``sigma``), fitted with the stated
+    ``remainder``: the level on the law or at the remainder's bound, the power off it."""
     mean = np.asarray(mean, dtype=float)
     hits = {"naive": 0, "hotelling": 0}
     for _ in range(reps):
         rms = (mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), sigma, size=n))) ** (1 / power)
-        fit = coord.low_side(e, power, drops, ratios, rms)
+        fit = coord.low_side(e, power, drops, ratios, rms, remainder)
         hits["naive"] += fit["F"] > coord.lack_of_fit_threshold(level, fit["F_df"], fit["lambda0"])
         hits["hotelling"] += not hotelling(rms, fit, level)["passed"]
     return _rates(hits, reps)

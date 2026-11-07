@@ -29,6 +29,8 @@ DESIGNS = {
 
 def measure_designs(args, widths, seeds, designs, checkpoint, done):
     """{design: criteria rows}: every (design, arm, width, seed) sample measured as coord.main does, checkpointed."""
+    if "independent" in designs and max(seeds) >= 1000:
+        raise ValueError(f"the independent design's seed s + 1000 k collides with another width's at seeds >= 1000: {max(seeds)}")
     rows = {design: [] for design in designs}
     for arm in ARMS:
         args.log2_lr = -8 if arm == "engine" else -10
@@ -114,46 +116,86 @@ def fit_statistics(fit, rms, level):
 
 
 def calibrate(fit, sigma, n, reps, rng):
-    """`cs.lack_of_fit_rates` on the law's mean curve at the measured covariance and seed count, at CALIBRATION_LEVEL."""
+    """({"naive", "hotelling"}: (rate, se), None) or (None, why not): `cs.lack_of_fit_rates` on the law's mean curve and
+    remainder at the covariance ``sigma`` and seed count ``n``, at CALIBRATION_LEVEL."""
     power = fit["power"]
     e = fit["exponents"][0] / power
     drops = [e - x / power for x in fit["exponents"][1:]]
-    try:
-        return cs.lack_of_fit_rates(sigma, fit["curve"], e, power, drops, fit["ratios"], n, CALIBRATION_LEVEL, reps, rng)
-    except ValueError:    # fewer seeds than lack-of-fit df: Hotelling has no test
-        return None
+    df = len(fit["ratios"]) - len(fit["exponents"])
+    if n <= df:
+        return None, f"Hotelling T\u00b2 needs more seeds than lack-of-fit df: {n} seeds, {df} df"
+    rates = cs.lack_of_fit_rates(sigma, fit["curve"], e, power, drops, fit["ratios"], n, CALIBRATION_LEVEL, reps, rng,
+                                 remainder=fit["remainder"])
+    return rates, None
+
+
+def rows_by_key(designs):
+    """{design: {(arm, quantity, tensor): row}}; the designs must hold the same rows, with the same number of fits."""
+    keyed = {design: {(row["arm"], row["quantity"], row["tensor"]): row for row in data["criteria"]}
+             for design, data in designs.items()}
+    first, *rest = keyed.values()
+    for design, rows in zip(list(keyed)[1:], rest):
+        if rows.keys() != first.keys():
+            raise ValueError(f"{design} and {next(iter(keyed))} measured different rows: {sorted(rows.keys() ^ first.keys())}")
+    for key in first:
+        if len({len(rows[key]["low_side"]) for rows in keyed.values()}) != 1:
+            raise ValueError(f"{key}: the designs fit a different number of low-side laws")
+    return keyed
+
+
+def merge_records(records):
+    """One record from several (a design measured in each), after checking that they share arch, widths, steps and seeds."""
+    first = records[0]
+    merged = {key: first[key] for key in ("arch", "widths", "steps", "seeds", "device")}
+    merged["designs"] = {}
+    for record in records:
+        for key in ("arch", "widths", "steps", "seeds"):
+            if record[key] != first[key]:
+                raise ValueError(f"records disagree on {key}: {first[key]} vs {record[key]}")
+        repeated = merged["designs"].keys() & record["designs"].keys()
+        if repeated:
+            raise ValueError(f"designs measured in more than one record: {sorted(repeated)}")
+        merged["designs"].update(record["designs"])
+    return merged
 
 
 def analyse(record, reps=REPS, seed=0):
-    """{"levels", "rows": {(arm, quantity, tensor): ...}} of a record: per gated row and design the log-RMS statistics,
-    the reduction factors of the slope and differences, and per low-side fit the lack-of-fit trace, its factors, the
-    implied seed counts at the design's `coord.test_level` of its fits (conformance tests not counted) and the
-    coupled design's calibration. Rows undetermined or with a non-positive RMS are skipped."""
+    """{"levels", "rows": {(arm, quantity, tensor): ...}, "skipped": {key: reason}} of a record: per gated row and design
+    the log-RMS statistics, the reduction factors of the slope and differences, and per low-side fit the lack-of-fit
+    trace, its factors, the implied seed counts at the design's `coord.test_level` of its fits (conformance tests not
+    counted) and the calibration of both lack-of-fit tests on the coupled design's own fit and covariance and of the
+    naive F on the registered design's (the design in force)."""
     widths, designs = record["widths"], record["designs"]
     rng = np.random.default_rng(seed)
     levels = {design: coord.test_level(coord.n_fits(data["criteria"])) for design, data in designs.items()}
-    out = {}
-    for rows in zip(*(data["criteria"] for data in designs.values())):
-        by_design = dict(zip(designs, rows))
+    out, skipped = {}, {}
+    keyed = rows_by_key(designs)
+    for key in next(iter(keyed.values())):
+        by_design = {design: rows[key] for design, rows in keyed.items()}
+        undetermined = {d: row["undetermined"] for d, row in by_design.items() if row["undetermined"]}
         logs = {design: log_rms(row, widths) for design, row in by_design.items()}
-        if any(row["undetermined"] for row in rows) or any(value is None for value in logs.values()):
+        if undetermined:
+            skipped[key] = "undetermined in " + "; ".join(f"{d}: {why}" for d, why in undetermined.items())
+            continue
+        if any(value is None for value in logs.values()):
+            skipped[key] = "non-positive RMS in " + ", ".join(d for d, value in logs.items() if value is None)
             continue
         stats = {design: log_statistics(value, widths) for design, value in logs.items()}
-        entry = out[rows[0]["arm"], rows[0]["quantity"], rows[0]["tensor"]] = {
+        entry = out[key] = {
             "designs": stats,
             "slope_reduction": reductions({d: s["slope"] for d, s in stats.items()}),
             "difference_reduction": reductions({d: s["differences"] for d, s in stats.items()}),
             "fits": []}
-        for fits in zip(*(row["low_side"] for row in rows)):
-            by_fit = {design: fit_statistics(fit, np.array([row["rms"][str(w)] for w in widths]).T, levels[design])
-                      for design, fit, row in zip(designs, fits, rows)}
-            first = fits[0]
-            coupled = by_fit.get("coupled")
+        for index in range(len(next(iter(by_design.values()))["low_side"])):
+            by_fit = {design: fit_statistics(row["low_side"][index],
+                                             np.array([row["rms"][str(w)] for w in widths]).T, levels[design])
+                      for design, row in by_design.items()}
             entry["fits"].append({
                 "designs": by_fit, "trace_reduction": reductions({d: f["trace"] for d, f in by_fit.items()}),
-                "calibration": coupled and calibrate(first, coupled["sigma"], len(by_design["coupled"]["rms"][str(widths[0])]),
-                                                     reps, rng)})
-    return {"levels": levels, "calibration_level": CALIBRATION_LEVEL, "reps": reps, "rows": out}
+                "calibration": {d: calibrate(by_design[d]["low_side"][index], by_fit[d]["sigma"],
+                                             len(by_design[d]["rms"][str(widths[0])]), reps, rng)
+                                for d in ("coupled", "registered") if d in by_fit}})
+    return {"levels": levels, "calibration_level": CALIBRATION_LEVEL, "reps": reps, "rows": out, "skipped": skipped}
 
 
 def _cell(values):
@@ -165,37 +207,43 @@ def render(result):
     reduction factors independent/coupled and registered/coupled, seed counts per independent/registered/coupled design,
     calibrated rejection rates on the law) and the reasons counts are missing."""
     header = ["arm", "quantity", "tensor", "corr (coupled)", "slope x ind/reg", "diff x ind/reg", "LoF x ind/reg",
-              "t n i/r/c", "decay n naive i/r/c", "decay n Hotelling i/r/c", "level naive/Hotelling"]
+              "t n i/r/c", "decay n naive i/r/c", "decay n Hotelling i/r/c", "level naive/Hotelling (coupled)", "level naive (registered)"]
     lines, notes = [], []
     for (arm, quantity, tensor), row in result["rows"].items():
         coupled = row["designs"].get("coupled")
         factors = [_cell(r.values()) for r in (row["slope_reduction"], {k: v.mean() for k, v in
                                                                       row["difference_reduction"].items()})]
         for fit in row["fits"] or [None]:
-            counts, rates = ["-"] * 4, "-"
+            counts, rates = ["-"] * 4, ["-", "-"]
             if fit:
                 designs = fit["designs"]
                 counts = [_cell(fit["trace_reduction"].values())] + [
                     "/".join("-" if d not in designs or designs[d][name]["n"] is None else str(designs[d][name]["n"])
                              for d in DESIGNS) for name in ("t_count", "decay_naive", "decay_hotelling")]
-                if fit["calibration"]:
-                    rates = " / ".join(f"{r:.3f}±{se:.3f}" for r, se in fit["calibration"].values())
+                for slot, (design, keep) in enumerate((("coupled", ("naive", "hotelling")), ("registered", ("naive",)))):
+                    found, why = fit["calibration"].get(design, (None, "design absent"))
+                    if found:
+                        rates[slot] = " / ".join(f"{found[k][0]:.3f}±{found[k][1]:.3f}" for k in keep)
+                    else:
+                        notes.append(f"{arm} {quantity} {tensor} {design} calibration: {why}")
                 for d, f in designs.items():
                     notes += [f"{arm} {quantity} {tensor} {d} {name}: {f[name]['reason']}"
                               for name in ("t_count", "decay_naive", "decay_hotelling") if f[name]["reason"]]
             lines.append([arm, quantity, tensor, "-" if coupled is None else f"{coupled['mean_correlation']:.2f}",
-                          factors[0], factors[1], *counts, rates])
+                          factors[0], factors[1], *counts, *rates])
     levels = ", ".join(f"{d} {level:.2g}" for d, level in result["levels"].items())
     return "\n".join([
         f"Seed counts at each design's `coord.test_level` ({levels}; conformance tests not counted); factors are "
         "variance ratios independent/coupled then registered/coupled (diff x: mean over successive differences); "
         f"calibration: rejection rate on the law at level {result['calibration_level']}, {result['reps']} reps.",
-        "", table(header, lines), "", *[f"- {note}" for note in notes]])
+        "", table(header, lines), "", *[f"- {note}" for note in notes],
+        *[f"- skipped {' '.join(map(str, key))}: {why}" for key, why in result["skipped"].items()]])
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--analyse", help="print the tables of this output JSON; nothing is measured")
+    parser.add_argument("--analyse", nargs="+", help="print the tables of these output JSONs (merged: a design per file "
+                        "at most); nothing is measured")
     parser.add_argument("--reps", type=int, default=REPS, help="calibration draws")
     parser.add_argument("--arch", choices=ARCHS)
     parser.add_argument("--widths", default=",".join(map(str, WIDTHS)))
@@ -206,7 +254,8 @@ def main():
     parser.add_argument("--device", default="cpu")
     args = parser.parse_args()
     if args.analyse:
-        print(render(analyse(json.loads(Path(args.analyse).read_text()), args.reps)))
+        records = [json.loads(Path(path).read_text()) for path in args.analyse]
+        print(render(analyse(merge_records(records), args.reps)))
         return 0
     if not (args.arch and args.seeds and args.out):
         parser.error("--arch, --seeds and --out are required to measure")
