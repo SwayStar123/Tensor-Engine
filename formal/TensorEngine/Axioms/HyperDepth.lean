@@ -10,5 +10,6 @@ namespace TensorEngine
 #print axioms sinkhorn_stack_sup_identity_holds
 #print axioms sinkhorn_stack_consensus_identity_holds
 #print axioms HyperDepth.depth_scaled_stack_witness
+#print axioms HyperDepth.sinkhorn_zero_logit_witness
 
 end TensorEngine

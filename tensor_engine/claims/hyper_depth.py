@@ -7,9 +7,9 @@ from .core import Claim, claim_exports
 
 AREA = "HyperDepth"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.Sinkhorn", "TensorEngine.Proofs.HyperDepth.Stack")
-# a lazy doubly stochastic mixer (not Sinkhorn: zero column defect), centred write and the mixer's scale derivative
-# instantiate the generic stack lemmas non-degenerately
-EXTRA_THEOREMS: tuple[str, ...] = ("HyperDepth.depth_scaled_stack_witness",)
+# a lazy doubly stochastic mixer (not Sinkhorn: zero column defect) with the mixer's scale derivative instantiates the
+# generic stack lemmas; zero logits instantiate the executed disagreement bound with a nonzero defect term
+EXTRA_THEOREMS: tuple[str, ...] = ("HyperDepth.depth_scaled_stack_witness", "HyperDepth.sinkhorn_zero_logit_witness")
 
 SINKHORN_LEAKAGE = Claim(
     name="sinkhorn_leakage",
@@ -31,9 +31,11 @@ SINKHORN_STACK_SUP = Claim(
     statement=("Executed stack: with mixers Ops.sinkhorn iters eps Z_l (eps > 0, iters >= 2, any logits) the "
                "sup norm of the streams obeys |X_l| <= q^l |X_0| + sum_{j<l} q^(l-1-j) |write_j|, "
                "q = n/(n+eps), and, writes bounded by W, |X_l| <= q^l |X_0| + W (n+eps)/eps (gpt-6-pro p21 "
-               "Lemma 2). So the stream collapses for any depth-scaled write (W -> 0) once eps L / n -> infinity; "
-               "the factor is large: (n+eps)/eps ~ 4.0e6 and halving a write-free stream takes "
-               "ln 2 / ln(1+eps/n) ~ 2.8e6 blocks at the default eps = 1e-6 with n = 4 streams (mHC)."),
+               "Lemma 2). So the stream collapses once eps L / n -> infinity and W n / eps -> 0 (any depth-scaled "
+               "write at fixed eps, not if eps shrinks with depth); the factor is large: (n+eps)/eps ~ 4.0e6 at the "
+               "default eps = 1e-6 with n = 4 streams (mHC), and the bound halves a write-free stream in "
+               "ln 2 / ln(1+eps/n) ~ 2.8e6 blocks; executed column sums measure 1 - eps (|Z| <= 1, float64), not "
+               "n/(n+eps), so a copy-constant stream halves about n = 4 times sooner (~6.9e5 blocks)."),
     terms=(),
     lean_identity="""
 (∀ {n d iters : ℕ} {eps σ : ℝ}, 0 < eps → 2 ≤ iters → ∀ (Z : ℕ → Fin n → Fin n → ℝ)
@@ -53,7 +55,9 @@ SINKHORN_STACK_CONSENSUS = Claim(
     name="sinkhorn_stack_consensus",
     used_by="nothing reads it",
     statement=("Executed stack, bounded logits |Z| <= H with 4 exp(8 H) eps <= 1, iters >= 2: every column sum of "
-               "Ops.sinkhorn is within delta = 4 exp(8 H) eps of one (proved from SINKHORN_EXECUTED's pre-final floor). "
+               "Ops.sinkhorn is within delta = 4 exp(8 H) eps of one (proved from SINKHORN_EXECUTED's pre-final "
+               "floor); at eps = 1e-6 the hypothesis allows H <= ln(1/(4 eps))/8 ~ 1.55, where delta ~ 1 and the "
+               "bound is vacuous; delta <= 0.01 needs H <= ln(0.01/(4 eps))/8 ~ 0.98. "
                "If the mixers' transposes contract zero-sum vectors by 1 - g h_beta (assumed, undischarged: "
                "sinkhorn_entries_uniform's entry floor gives a Doeblin contraction in the oscillation norm, not "
                "this l2 one), the streams' sup norm stays <= R and centred writes are <= h_gamma W0, the "
@@ -62,7 +66,10 @@ SINKHORN_STACK_CONSENSUS = Claim(
                "SINKHORN_STACK_SUP's radius ~ |X_0| + W (n+eps)/eps makes delta R ~ 4 exp(8 H) W (n+eps), O(W) and "
                "eps-free. Given an arbitrary Dm with zero column sums and operator norm DM alpha h_beta on zero-sum "
                "vectors (hop; not derived from the Sinkhorn Jacobian), the summed feedback through Dm is at most "
-               "DM alpha / g times the summed bound."),
+               "DM alpha / g times the summed bound. Witness (HyperDepth.sinkhorn_zero_logit_witness): at zero logits "
+               "the executed mixer has equal entries, so it annihilates zero-sum vectors (the contraction holds for "
+               "any g h_beta <= 1), its column defect is >= eps/(n+eps) > 0, and with a centred nonzero write and "
+               "SINKHORN_STACK_SUP's radius the forcing sqrt(n d) 4 eps R is positive."),
     terms=(),
     lean_identity="""
 (∀ {n iters : ℕ} {eps H : ℝ}, 1 ≤ n → 2 ≤ iters → 0 ≤ eps → 4 * Real.exp (8 * H) * eps ≤ 1 →

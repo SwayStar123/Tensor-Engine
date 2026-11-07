@@ -2,8 +2,7 @@
    the sup-norm contraction of the executed `Ops.hyperUpdate` stack it drives, and its column defect under bounded
    logits with the disagreement and conditional feedback bounds it gives. -/
 import TensorEngine.Generated.HyperDepth
-import TensorEngine.Proofs.HyperDepth.Executed
-import TensorEngine.Proofs.HyperDepth.StackSup
+import TensorEngine.Proofs.HyperDepth.Witness
 
 namespace TensorEngine
 

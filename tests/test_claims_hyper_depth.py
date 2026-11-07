@@ -2,7 +2,8 @@
 
 (a) names and Lean templates;
 (b) the executed `torch_ops.sinkhorn` (float64): column sums at most n / (n + eps) for iters >= 2, which iters = 1
-    can exceed (so the hypothesis is needed); under bounded logits within 4 exp(8 H) eps of one;
+    can exceed (so the hypothesis is needed); under bounded logits within 4 exp(8 H) eps of one; at zero logits
+    a constant matrix with defect at least eps / (n + eps) (the witness);
 (c) the sup-norm bounds (discounted and geometric) on executed `torch_ops.sinkhorn` mixers run through the executed
     `torch_ops.hyper_update`;
 (d) the disagreement (per block and summed over depth) and conditional feedback bounds on the executed stack at
@@ -79,6 +80,18 @@ def test_one_iteration_can_exceed_the_bound():
             logits[:, :, 0] = 1000.0
             columns = sinkhorn(logits, 1, eps).sum(-2)
             assert columns.max().item() > n / (n + eps)
+
+
+@pytest.mark.parametrize("n", [2, 4, 16])
+@pytest.mark.parametrize("eps", [1e-3, 0.1, 0.25])
+@pytest.mark.parametrize("iters", [2, 3, 20])
+def test_zero_logit_witness(n, eps, iters):
+    # HyperDepth.sinkhorn_zero_logit_witness: equal entries, zero-sum vectors annihilated, defect >= eps/(n+eps)
+    mixing = sinkhorn(torch.zeros(n, n, dtype=DT), iters, eps)
+    assert torch.allclose(mixing, mixing[0, 0].expand(n, n), rtol=0, atol=1e-15)
+    v = torch.randn(n, generator=torch.Generator().manual_seed(n), dtype=DT)
+    assert (mixing.T @ (v - v.mean())).abs().max() < 1e-14
+    assert ((1 - mixing.sum(-2)) >= eps / (n + eps) / SLACK).all()
 
 
 # ----- (c) the executed Sinkhorn stack contracts in the sup norm -----------------------------------------------------
