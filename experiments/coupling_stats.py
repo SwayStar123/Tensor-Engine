@@ -1,7 +1,7 @@
-"""Statistics of per-seed vectors correlated across widths (coupled designs): contrast variances, gate 2.1's per-seed
-drift TOST, seed counts and simulated rejection rates. Gate 1a.1's low-side t and gate 2.1's per-seed slope t are linear
-per seed given the seed-mean weights, so exact at any covariance to second order in those weights; gate 1a.1's
-lack-of-fit test is exact at any covariance itself (`coord.low_side`)."""
+"""Statistics of per-seed vectors correlated across widths (coupled designs): contrast variances, seed counts and
+simulated rejection rates. Gate 1a.1's low-side t and gate 2.1's per-seed slope t are linear per seed given the
+seed-mean weights, so exact at any covariance to second order in those weights; gate 1a.1's lack-of-fit test holds its
+level at any covariance itself (`coord.low_side`)."""
 
 import math
 
@@ -38,16 +38,6 @@ def slope_contrast(ratios):
     return (x / (x @ x))[:, None]
 
 
-def drift_tost(axis, vertices, offsets, tolerance, level=verdicts.LEVEL):
-    """Gate 2.1's TOST on the per-seed `verdicts.drift_slope` of ``vertices`` (seeds × widths): a fixed linear
-    functional per seed, so its t over the seeds (n − 1 df, `verdicts.interval`) is exact for Gaussian seeds at any
-    covariance."""
-    slopes = [verdicts.drift_slope(axis, v, offsets) for v in vertices]
-    low, high = verdicts.interval(slopes, level)
-    return {"slope": float(np.mean(slopes)), "spread": float(np.std(slopes, ddof=1)), "bounds": [low, high],
-            "fixed": -tolerance < low and high < tolerance}
-
-
 def t_count(a, spread, level):
     """The smallest seed count ≥ 2 at which the low-side t reaches POWER (`seeds.power`), ``spread`` the per-seed sd of
     a under the design."""
@@ -57,8 +47,8 @@ def t_count(a, spread, level):
 
 
 def drift_count(tolerance, spread, level):
-    """The smallest seed count ≥ 2 at which `drift_tost` reaches verdicts.POWER at true slope 0, ``spread`` the per-seed
-    slope's sd (`verdicts.equivalence_power`)."""
+    """The smallest seed count ≥ 2 at which `verdicts.drift_tost` reaches verdicts.POWER at true slope 0, ``spread``
+    the per-seed slope's sd (`verdicts.equivalence_power`)."""
     if not (tolerance > 0 and 0 < spread < math.inf):
         raise ValueError(f"no seed count: tolerance {tolerance}, spread {spread}")
     return smallest(lambda n: verdicts.equivalence_power(tolerance, spread, n, level) >= verdicts.POWER, 2)
@@ -69,8 +59,8 @@ def _rates(hits, reps):
 
 
 def drift_rates(sigma, axis, offsets, slope, tolerance, n, level, reps, rng):
-    """{"naive": `verdicts.drift_bounds` on the seed-mean optima, "per_seed": `drift_tost`}: each test's (rate of
-    declaring the optimum fixed, Monte Carlo se) over ``reps`` draws of ``n`` seeds' vertices ``slope`` x + ε,
+    """{"naive": `verdicts.drift_bounds` on the seed-mean optima, "per_seed": `verdicts.drift_tost`}: each test's
+    (rate of declaring the optimum fixed, Monte Carlo se) over ``reps`` draws of ``n`` seeds' vertices ``slope`` x + ε,
     ε ~ N(0, ``sigma``): the level at slope ±``tolerance``."""
     axis = np.asarray(axis, dtype=float)
     hits = {"naive": 0, "per_seed": 0}
@@ -78,7 +68,7 @@ def drift_rates(sigma, axis, offsets, slope, tolerance, n, level, reps, rng):
         vertices = slope * axis + rng.multivariate_normal(np.zeros(len(axis)), sigma, size=n)
         low, high = verdicts.drift_bounds(axis, vertices.mean(axis=0), offsets, level)
         hits["naive"] += -tolerance < low and high < tolerance
-        hits["per_seed"] += drift_tost(axis, vertices, offsets, tolerance, level)["fixed"]
+        hits["per_seed"] += verdicts.drift_tost(axis, vertices, offsets, tolerance, level)["fixed"]
     return _rates(hits, reps)
 
 

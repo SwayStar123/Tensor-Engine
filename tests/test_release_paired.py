@@ -12,6 +12,7 @@ from experiments.paired_power import (KAPPA, VARIANTS, anchor_tables, binomial_i
 from experiments.verdicts import (LEVEL, POWER, STEP, dropped, drift_bounds, drift_fixed, drift_negative, drift_tolerance,
                                   equivalence_power, equivalent, non_inferior, seed_count, tolerance, vertex_weight)
 from experiments import verdicts
+from experiments.release import analyze
 
 DRAWS = 3000
 INF = math.inf
@@ -331,6 +332,43 @@ def test_drift_negative_verdicts():
     assert not drift_negative(AXIS, [0.0] * 4, CENTRED)    # no drift: the one-sided test does not reject (a sign check passed half the time)
     assert not drift_negative(AXIS, [0.5 * (x - 8) for x in AXIS], CENTRED)
     assert not drift_negative(AXIS, [-0.5, 0.0, -0.5, 0.5], CENTRED)    # falling on average, too noisy to show
+
+
+def test_anchor_vertices_linearise_each_seeds_vertex_about_the_seed_mean_curve():
+    """Seeds of one curvature: each linearised vertex is the seed's own three-point vertex (`analyze.parabola_fit`'s
+    fit), even beyond the anchor. A seed with no minimum of its own still gets one; their mean is the seed-mean curve's
+    vertex. A width whose seed-mean curve is not convex is flagged (nan)."""
+    xs = (-8.5, -8.0, -7.5)
+    curve = lambda v, k=0.4: [1 + k * (x - v) ** 2 for x in xs]
+    concave = [1.0, 1.1, 1.0]
+    tables = [[curve(-8.1), curve(-7.2)], [curve(-8.2, 0.8), concave], [concave, [1.0, 0.95, 1.0]]]
+    vertices, flat = verdicts.anchor_vertices(tables, [-8.0] * 3)
+    assert vertices[:, 0] == pytest.approx([analyze.parabola_fit(xs, curve(-8.1))[0], -7.2])
+    low, mid, high = np.mean(tables[1], axis=0)
+    assert vertices[:, 1].mean() == pytest.approx(-8.0 + STEP * (low - high) / (2 * (low - 2 * mid + high)))
+    assert np.isfinite(vertices[:, 1]).all()
+    assert np.isnan(vertices[:, 2]).all() and flat == [2]
+
+
+def test_drift_interval_is_the_t_interval_of_each_seeds_weighted_slope():
+    rng = np.random.default_rng(3)
+    vertices = rng.standard_normal((6, 4))
+    found = verdicts.drift_interval(AXIS, vertices, ENDS)
+    slopes = [verdicts.drift_slope(AXIS, row, ENDS) for row in vertices]
+    assert found["bounds"] == pytest.approx(list(verdicts.interval(slopes)))
+    assert found["slope"] == pytest.approx(np.mean(slopes)) and found["spread"] == pytest.approx(np.std(slopes, ddof=1))
+    tost = verdicts.drift_tost(AXIS, vertices, ENDS, 10.0)
+    assert tost["fixed"] and not verdicts.drift_tost(AXIS, vertices, ENDS, 0.01)["fixed"]
+
+
+@pytest.mark.parametrize("slope", [TAU, -TAU])
+def test_drift_tost_holds_its_level_at_the_tolerance_under_correlated_vertices(slope):
+    """Vertices sharing most of their noise across widths (correlation 0.9): the per-seed slope's t is exact."""
+    rng = np.random.default_rng(4)
+    sigma = 0.1**2 * (0.1 * np.eye(4) + 0.9)
+    hits = sum(verdicts.drift_tost(AXIS, slope * (np.asarray(AXIS) - 9.5) + rng.multivariate_normal(np.zeros(4), sigma, 5),
+                                   ENDS, TAU)["fixed"] for _ in range(DRAWS))
+    assert abs(hits / DRAWS - LEVEL) <= 4 * math.sqrt(LEVEL * (1 - LEVEL) / DRAWS)
 
 
 def optima(rng, slope, noise, offsets, draws=DRAWS):

@@ -1566,17 +1566,48 @@ def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots):
         assert _gate_status("2", run, "2.1") == status    # exact optima: the test is the slope against τ
 
 
-@pytest.mark.parametrize("engine,sp", [
-    ([0.0, 1.0, 1.0, 0.0], [0.0, -0.5, -1.0, -1.5]),    # the engine wanders and returns: slope 0, the residuals widen the interval
-    ([0.0] * 4, [0.0] * 4),                               # SP flat in width is not shown falling
+@pytest.mark.parametrize("engine,sp,status", [
+    # the engine wanders and returns: every seed's slope is 0, so the per-seed slope test does not see the wandering
+    ([0.0, 1.0, 1.0, 0.0], [0.0, -0.5, -1.0, -1.5], "PASS"),
+    ([0.0] * 4, [0.0] * 4, "FAIL"),                       # SP flat in width is not shown falling
 ])
-def test_gate_21_fails_on_wandering_and_on_a_flat_sp(tmp_path, monkeypatch, engine, sp):
+def test_gate_21_tests_the_slope_only_and_fails_a_flat_sp(tmp_path, monkeypatch, engine, sp, status):
     def optimum(config, engine_drift=0.0):
         return -8 + (sp if config["arm"] == "sp" else engine)[int(math.log2(config["width"] / 256))]
 
     monkeypatch.setattr(release_fixtures, "planted_optimum", optimum)
     _synthetic_small_run(tmp_path, noise=False)
+    assert _gate_status("2", tmp_path, "2.1") == status
+
+
+def _engine_seed_drift(root, drift):
+    """The Engine's W seeds 2.. on exact parabolas whose optimum drifts ``drift(seed)`` per doubling from -8; seed 1
+    keeps the fixture's fixed optimum, so the anchors stay at -8 ± 1/2."""
+    _set_val_loss(
+        root, lambda row: row["stage"] == "W" and row["arm"] == "engine" and row["seed"] > 1,
+        lambda row: 1 + release_fixtures.CURVATURE / 2 * (
+            row["log2_lr"] + 8 - drift(row["seed"]) * math.log2(row["width"] / 256)) ** 2)
+
+
+def test_gate_21_decides_on_the_compared_seeds_spread_and_their_own_vertices(tmp_path):
+    _stage2_fixture(tmp_path)
+    tau = min(analyze.drift_tolerance(arch) for arch in ("llama", "deepseek"))
+    _engine_seed_drift(tmp_path, lambda seed: 0.5 * tau)    # seed 1 fixed: only seeds 2 and 3 enter, and they agree
+    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    _engine_seed_drift(tmp_path, lambda seed: 1.5 * tau)
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
+    _engine_seed_drift(tmp_path, lambda seed: (-1) ** seed * 0.5 * tau)    # mean 0, but two seeds (1 df) that disagree
+    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
+
+
+def test_gate_21_fails_naming_a_width_where_the_compared_seeds_mean_is_not_convex(tmp_path):
+    _stage2_fixture(tmp_path)
+    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    _set_val_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
+                  and row["width"] == 512 and row["seed"] > 1, lambda row: 1 - row["log2_lr"] / 100)
+    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
+    assert "llama engine: the compared seeds' mean curve is not convex at the anchor of d512" in (
+        collect.collect("2", tmp_path) / "summary.md").read_text()
 
 
 def test_calibration_applies_only_to_planned_stages(tmp_path, monkeypatch):
