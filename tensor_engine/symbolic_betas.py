@@ -23,6 +23,10 @@ class VanishingLead(ValueError):
     """A leading part vanishing at the given base betas: the order there is higher and is not read."""
 
 
+class NotRational(ValueError):
+    """A filter coefficient that is not a rational function of the betas (a root, a float power, ...)."""
+
+
 def _add(p: dict, q: dict) -> dict:
     out = dict(p)
     for k, a in q.items():
@@ -102,6 +106,8 @@ class Gaps:
         return self._lift(other) / self
 
     def __pow__(self, n: int):
+        if not isinstance(n, numbers.Integral):
+            raise NotRational(f"a gap function to the power {n!r} is not rational in the betas")
         if n < 0:
             if not self.num:
                 raise ZeroDivisionError("a negative power of an identically zero gap function")
@@ -119,6 +125,9 @@ class Gaps:
         reference = next(iter(self.den))
         value = self.num.get(reference, Fraction(0)) / self.den[reference]
         return hash(value) if _mul(self.den, {(0,) * self.size: value}) == self.num else 0
+
+    def __float__(self):
+        raise NotRational(f"{self} has no float value: a filter at symbolic betas is not evaluated numerically")
 
     def evaluate(self, gaps):
         """Its value at numeric gaps (any number type closed under + * /, e.g. mpmath's)."""

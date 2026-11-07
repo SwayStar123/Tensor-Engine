@@ -395,14 +395,14 @@ def _has_joint_scaling(m: Mono, gamma: Mono, horizon: Mono) -> bool:
 
 def _memory_error(data: TransformRuleData, clocks: MemoryClocks, betas: tuple[float, float] | None) -> str | None:
     """Why the executed first moment's memory does not move with the declared clocks: every geometric tail r of its
-    filters at symbolic betas moves iff its exact gap 1 - r vanishes with the moving gaps (`_tail_decay` on unit
-    powers for the moving clocks, 0 for the fixed: any clock, on the B/D path or off it), and the first moment's class
-    decides whether that is required (slow) or refused (hybrid, fixed: a tail on the moving beta2 is not hybrid); a
-    filter without a tail has fixed memory."""
+    filters at symbolic betas moves iff its exact gap 1 - r vanishes with the moving gaps (`_tail_moves`), and the
+    first moment's class decides whether that is required (slow) or refused (hybrid, fixed: a tail on the moving beta2
+    is not hybrid); a filter without a tail has fixed memory."""
     if clocks.first == Mono() and clocks.second == Mono():
         return None         # fixed clocks: betas held constant, so any executed tail (whatever it reads) is O(1) memory
     name = data.transform.name
     moving = [int(clock != Mono()) for clock in (clocks.first, clocks.second)]
+    powers, off_path = _clock_powers((clocks.first, clocks.second))
     constants, error = _base_gaps(betas)
     if error:
         return error
@@ -418,18 +418,43 @@ def _memory_error(data: TransformRuleData, clocks: MemoryClocks, betas: tuple[fl
         if poles:
             return (f"transform {name}: first-moment filter: a tail gap 1 - {poles[0]} has a pole as the moving gaps "
                     "vanish, so whether its memory moves depends on the clocks' powers")
-        try:
-            decays = [_tail_decay(r, moving, constants) for _, r in filt.tails]
-        except VanishingLead as reason:
-            decays = [str(reason)]
-        for decay in decays or [Fraction(0)]:
-            if isinstance(decay, str):
-                return f"transform {name}: first-moment filter: {decay}"
-            if (decay == 0) != (clocks.first == Mono()):
-                memory = "memory clock 1" if decay == 0 else "a moving memory clock"
+        tails = [_tail_moves(r, moving, None if off_path else powers, constants) for _, r in filt.tails]
+        for moves in tails or [False]:        # a filter without a tail has fixed memory
+            if isinstance(moves, str):
+                return f"transform {name}: first-moment filter: {moves}"
+            if moves == (clocks.first == Mono()):
+                memory = "a moving memory clock" if moves else "memory clock 1"
                 return (f"transform {name}: a first-moment filter tail has {memory}, but the declared "
                         f"{data.memory_class.value} first-moment clock is {clocks.first}")
     return None
+
+
+def _tail_moves(r, moving, powers, constants) -> bool | str:
+    """Whether a tail's gap 1 - r vanishes with the ``moving`` gaps (power-free without a pole: read at unit powers),
+    or why r is not in (0, 1) near beta = 1: read at the clocks' ``powers``, or, where they are not powers of B/D
+    (None), at every positive powers of the moving gaps (`_power_cells`)."""
+    try:
+        for at in [powers] if powers is not None else _power_cells(as_gaps(r), moving):
+            decay = _tail_decay(r, at, constants)
+            if isinstance(decay, str):
+                return decay
+    except VanishingLead as reason:
+        return str(reason)
+    return lead(1 - as_gaps(r), moving).order > 0
+
+
+def _power_cells(r: Gaps, moving) -> list[list[Fraction]]:
+    """Powers of the moving gaps, one inside each cell and on each wall of positive powers (up to scale) where the
+    leading monomials of r and 1 - r are constant: their signs at all positive powers are read at these."""
+    moved = [i for i, m in enumerate(moving) if m]
+    if len(moved) < 2:
+        return [list(map(Fraction, moving))]      # one moving gap: its power only scales every order
+    i, j = moved        # powers (1, s): monomials k, l tie at s = (k_i - l_i) / (l_j - k_j)
+    walls = sorted({Fraction(k[i] - l[i], l[j] - k[j]) for poly in (r.num, (1 - r).num, r.den)
+                    for k, l in itertools.combinations(poly, 2) if (k[i] - l[i]) * (l[j] - k[j]) > 0})
+    ends = [walls[0] / 2, walls[-1] * 2] if walls else [Fraction(1)]
+    slopes = walls + ends + [(a + b) / 2 for a, b in zip(walls, walls[1:])]
+    return [[Fraction(1) if n == i else s if n == j else Fraction(0) for n in range(len(moving))] for s in slopes]
 
 
 def _response_stays_stated(scale: TrainingScale, scope: ResponseScope, betas, eps_response, *,

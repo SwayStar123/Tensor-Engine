@@ -1,6 +1,7 @@
 """Two-moment batch/duration rule."""
 
 import dataclasses
+import math
 from dataclasses import replace
 from fractions import Fraction
 from unittest import mock
@@ -15,7 +16,8 @@ from tensor_engine import calculus
 from tensor_engine.assumptions import Monotonicity, Stated
 from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
-                                    Rotated, TransformRuleData, executed_transforms, transform_rule_data)
+                                    Rotated, TransformRuleData, executed_transforms, horizon_power,
+                                    transform_rule_data)
 from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE
@@ -28,7 +30,8 @@ from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBI
                                DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
-                               _squared_weight_ratio, _trained_scale, momentum_filter_tau, parameter_schedules, schedule)
+                               _memory_error, _squared_weight_ratio, _trained_scale, momentum_filter_tau,
+                               parameter_schedules, schedule)
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
@@ -1306,6 +1309,80 @@ def test_a_slow_tail_is_read_from_its_exact_gap(shrink, derives):
         assert "has memory clock 1, but the declared slow first-moment clock is B D^-1" in result.lr.reason
     else:
         assert result.lr == schedule(Elementwise(memory_class="slow"), TrainingScale.weak_force()).lr
+
+
+def _tailed(ratio):
+    """Adam whose first moment decays at r = ratio(beta1, beta2), on a registry copy (as `_sgd_filtered`)."""
+    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
+        class Tailed(Elementwise):
+            def momentum_filter(self, betas):
+                return Filter.geometric(1 - betas[0], 1 - betas[0], ratio(*betas))
+    return Tailed(memory_class="slow")
+
+
+def _memory_refusal(ratio, clocks, betas=None):
+    return _memory_error(transform_rule_data(_tailed(ratio), memory_clocks=clocks), clocks, betas)
+
+
+def _ratio_near_one(ratio, clocks, base, t=1e-8):
+    """r at clocks g_i = base_i t^p_i (p = 0 on a fixed clock), t small: the independent numeric reading."""
+    return ratio(*(1 - g * t ** float(horizon_power(clock)) for g, clock in zip(base, clocks)))
+
+
+def _probe(beta1, beta2):
+    return beta1 + 2 * (1 - beta2)          # 1 - r = g1 - 2 g2: its sign depends on the clocks' powers
+
+
+@pytest.mark.parametrize("second", [DRIFT, DRIFT / 2], ids=["unit", "half"])
+def test_a_tails_sign_is_read_at_the_clocks_powers(second):
+    """At base gaps (1/2, 1/10), 1 - r = g1 - 2 g2 is 0.3 t on equal clocks but -0.2 t^(1/2) on (t, t^(1/2)): r leaves
+    (0, 1) there, which unit powers missed."""
+    clocks = MemoryClocks(DRIFT, second)
+    r = _ratio_near_one(_probe, (DRIFT, second), (0.5, 0.1))
+    error = _memory_refusal(_probe, clocks, (0.5, 0.9))
+    assert (error is None) == (0 < r < 1)
+    if error:
+        assert "is not in (0, 1) near beta = 1" in error
+
+
+def test_off_path_clocks_need_the_tails_sign_at_every_positive_powers():
+    """Clocks 1/B are not powers of B/D: a sign must hold at all positive powers, which (1, 1/2) breaks for the probe;
+    a plain EMA at beta1 holds everywhere."""
+    off = Mono.of(batch=-1)
+    assert not 0 < _ratio_near_one(_probe, (DRIFT, DRIFT / 2), (0.5, 0.1)) < 1
+    assert "is not in (0, 1) near beta = 1" in _memory_refusal(_probe, MemoryClocks(off, off), (0.5, 0.9))
+    assert _memory_refusal(lambda beta1, beta2: beta1, MemoryClocks(off, off), (0.5, 0.9)) is None
+
+
+@pytest.mark.parametrize("first, second", [(DRIFT, DRIFT), (DRIFT, Mono()), (Mono(), DRIFT)],
+                         ids=["both", "beta1", "beta2"])
+def test_a_mixed_tail_moves_iff_its_gap_vanishes(first, second):
+    """r = beta1 beta2, gap g1 + g2 - g1 g2: it moves iff both clocks move; a moving tail is required by a moving first
+    clock and refused on a fixed one (read numerically from r near t = 0)."""
+    ratio = (lambda beta1, beta2: beta1 * beta2)
+    moves = 1 - _ratio_near_one(ratio, (first, second), (0.1, 0.01)) < 1e-6
+    error = _memory_refusal(ratio, MemoryClocks(first, second), (0.9, 0.99))
+    assert (error is None) == (moves == (first != Mono()))
+
+
+def test_the_memory_check_refusals():
+    """A tail gap 1 - r = g1^2 / g2 has a pole as g2 vanishes; g1 - 2 g2 at base gaps (1/2, 1/4) on equal clocks has
+    a vanishing leading part; r = -beta1 is outside (0, 1)."""
+    assert "has a pole" in _memory_refusal(lambda beta1, beta2: 1 - (1 - beta1) ** 2 / (1 - beta2),
+                                           MemoryClocks(DRIFT, DRIFT))
+    assert "vanishes at the given betas" in _memory_refusal(_probe, MemoryClocks(DRIFT, DRIFT), (0.5, 0.75))
+    assert "is not in (0, 1) near beta = 1" in _memory_refusal(lambda beta1, beta2: -beta1, MemoryClocks(DRIFT, DRIFT))
+
+
+@pytest.mark.parametrize("root", [math.sqrt, lambda beta: beta ** 0.5], ids=["sqrt", "power"])
+def test_a_filter_not_rational_in_the_betas_is_refused(root):
+    """A coefficient sqrt(beta) has no exact order on the clocks: a stated refusal, not a TypeError."""
+    assert "not evaluated at symbolic betas" in _memory_refusal(lambda beta1, beta2: root(beta1),
+                                                                MemoryClocks(DRIFT, DRIFT))
+    gain, error = _filter_gain(transform_rule_data(_sgd_filtered(lambda beta: (1.0, root(beta)))), (DRIFT, DRIFT),
+                               None)
+    assert gain is None and "not evaluated at symbolic betas" in error
+    assert isinstance(schedule(_tailed(lambda beta1, beta2: root(beta1)), WEAK).lr, Undetermined)
 
 
 @pytest.mark.parametrize("memory", ["fixed", "hybrid"])
