@@ -9,6 +9,7 @@ import statistics
 import warnings
 from typing import NamedTuple
 
+import numpy as np
 from scipy import integrate, stats
 
 LEVEL = 0.05    # each one-sided test's rate under its null
@@ -178,6 +179,37 @@ def drift_fixed(axis, optima, offsets, tolerance):
 def drift_negative(axis, optima, offsets):
     """The optimum is shown to fall with size: the one-sided test of slope ≥ 0 at LEVEL."""
     return drift_bounds(axis, optima, offsets)[1] < 0
+
+
+def anchor_vertices(tables, centres):
+    """(vertices, not convex): per width k, ``tables[k]`` the seeds' losses at ``centres[k]`` − STEP, ``centres[k]``,
+    ``centres[k]`` + STEP (`anchor_table`) with D = y₋ − y₊, K = y₋ − 2y₀ + y₊ per seed. The seed-mean curve's vertex
+    there is v̄ = c + h D̄ / (2K̄); a seed's vertex c + h D / (2K), expanded to first order about the seed means, is
+    v̄ + h (D − D̄) / (2K̄) − (v̄ − c)(K − K̄) / K̄ (seeds × widths): its mean is v̄, and a seed need not be convex. The
+    widths whose K̄ ≤ 0 (the seed-mean curve shows no minimum there: nan) are listed."""
+    low, mid, high = np.moveaxis(np.asarray(tables, dtype=float), 2, 0)    # each widths × seeds
+    d, k = low - high, low - 2 * mid + high
+    dm, km = d.mean(axis=1, keepdims=True), k.mean(axis=1, keepdims=True)
+    km = np.where(km > 0, km, np.nan)
+    offsets = STEP * dm / (2 * km)
+    vertices = np.asarray(centres, dtype=float)[:, None] + offsets + STEP * (d - dm) / (2 * km) - offsets * (k - km) / km
+    return vertices.T, [int(i) for i in np.flatnonzero(np.isnan(km[:, 0]))]
+
+
+def drift_interval(axis, vertices, offsets, level=LEVEL):
+    """The per-seed drift slopes of ``vertices`` (seeds × widths; `drift_slope` at the fixed ``offsets``, so a linear
+    functional of each seed's vertices): their mean, sd and two one-sided (1 − level) bounds (`interval`, n − 1 df),
+    exact for Gaussian vertices at any cross-width covariance."""
+    coefficients = [drift_slope(axis, unit, offsets) for unit in np.eye(len(axis))]
+    slopes = np.asarray(vertices, dtype=float) @ coefficients
+    return {"slope": float(slopes.mean()), "spread": float(slopes.std(ddof=1)), "bounds": list(interval(slopes, level))}
+
+
+def drift_tost(axis, vertices, offsets, tolerance, level=LEVEL):
+    """`drift_interval` and whether it shows the slope within ±``tolerance`` (TOST, each side at ``level``)."""
+    record = drift_interval(axis, vertices, offsets, level)
+    low, high = record["bounds"]
+    return {**record, "fixed": -tolerance < low and high < tolerance}
 
 
 def differences(losses, reference):

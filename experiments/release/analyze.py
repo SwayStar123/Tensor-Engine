@@ -185,25 +185,26 @@ def drift_tolerance(arch):
     return verdicts.drift_tolerance(math.log2(target / sweep.PROTOCOL["proxy"][arch][0]))
 
 
-def anchor(rows, arch, arm):
-    """P's seed-1 best lr and its two neighbours (the anchor) and {log2 lr: {seed: loss}} of the arm's runs."""
+def anchor(rows, arch, arm, stage="P", width=None):
+    """A ``stage`` curve's (W: at ``width``) seed-1 best lr and its two neighbours (the anchor) and {log2 lr: {seed:
+    loss}} of the arm's runs."""
+    runs = [row for row in rows if row.get("stage") == stage and row.get("arch") == arch and row.get("arm") == arm
+            and width in (None, row.get("width"))]
+    name = f"{arch} {arm}" + ("" if width is None else f" d{width}")
     curve = {}
-    for row in rows:
-        if row.get("stage") == "P" and row.get("arch") == arch and row.get("arm") == arm:
-            if row["seed"] in curve.setdefault(row["log2_lr"], {}):
-                raise ValueError(f"{arch} {arm}: P has two runs at log2 lr {row['log2_lr']}, seed {row['seed']}: {row['name']}")
-            curve[row["log2_lr"]][row["seed"]] = measured_loss(row)
-    name = f"{arch} {arm}"
+    for row in runs:
+        if row["seed"] in curve.setdefault(row["log2_lr"], {}):
+            raise ValueError(f"{name}: {stage} has two runs at log2 lr {row['log2_lr']}, seed {row['seed']}: {row['name']}")
+        curve[row["log2_lr"]][row["seed"]] = measured_loss(row)
     first = sorted(x for x, losses in curve.items() if 1 in losses)
-    grid = sweep.half_grid(sweep.PROTOCOL["centres"][arch][arm], sweep.PROTOCOL["grid_points"]["P"])
+    grid = sweep.half_grid(sweep.PROTOCOL["centres"][arch][arm], sweep.PROTOCOL["grid_points"][stage])
     if not all(x in first for x in grid):
-        raise Pending(f"{name}: P's seed-1 grid is incomplete")
-    runs = [row for row in rows if row.get("stage") == "P" and row.get("arch") == arch and row.get("arm") == arm]
+        raise Pending(f"{name}: {stage}'s seed-1 grid is incomplete")
     index = first.index(best_lr(runs))
     if not 0 < index < len(first) - 1:
-        if not all(x in first for x in sweep.extension_lrs("P", arch, arm, [row for row in runs if row["seed"] == 1])):
-            raise Pending(f"{name}: P's seed-1 best point is a grid edge and its extension has not run")
-        raise ValueError(f"{name}: P's seed-1 best point is a grid edge")
+        if not all(x in first for x in sweep.extension_lrs(stage, arch, arm, [row for row in runs if row["seed"] == 1])):
+            raise Pending(f"{name}: {stage}'s seed-1 best point is a grid edge and its extension has not run")
+        raise ValueError(f"{name}: {stage}'s seed-1 best point is a grid edge")
     return first[index - 1 : index + 2], curve
 
 
