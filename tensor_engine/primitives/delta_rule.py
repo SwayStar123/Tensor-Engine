@@ -45,9 +45,14 @@ UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
     "at init the delta rule's scores q_t . Phi(t, s) k_s are pairwise uncorrelated across the positions s they "
     "weight, and the sums over the key and value channels are sums of independent mean-zero terms, so all three "
-    "sums are CLT sums (claims.DELTA_RULE_READOUT_MOMENT's hypothesis); q and k computed from the same, causally "
-    "correlated input stream (repeated tokens, the short convolution's overlapping windows) correlate them, so this is "
-    "an approximation; once trained the sums are read as aligned")
+    "sums are CLT sums (claims.DELTA_RULE_READOUT_MOMENT's hypothesis). Keys and values reading one graph input meet "
+    "across positions through its Gram and are read coherent (`Dependence.across`, "
+    "claims.DELTA_RULE_SHARED_PROJECTION). What remains an approximation: keys whose covariance across positions does "
+    "not reach the values (q and k of one causally correlated stream, the short convolution's overlapping windows); "
+    "with q and k one tensor the key sum is read aligned at every position, exact for its own position "
+    "(claims.DELTA_RULE_SELF_READ) and for the others while the keys read a fixed-size input (their Gram, an LLN "
+    "limit, is Theta(1)), an upper bound for keys reading only inputs whose features grow. Once trained the sums are "
+    "read as aligned")
 
 EFFECTIVE_MEMORY = Stated(
     "effective memory",
@@ -203,7 +208,9 @@ def _paths(name: str, **args) -> Under:
 
 _GRADIENT = dict(beta=WRITE, q=QUERY, k=KEY, v=VALUE, g=G, key_sum=Ref("key"), value_sum=Ref("value"),
                  memory_sum=Ref("memory"))
-GRADIENT = Let("key", _gain(KEY_SIZE, Str("gradient_coherence")),
+# q and k one tensor (or coherent at init): the key sum is aligned at every gradient scale, as in the forward (the
+# score of a position's own key is |k|^2, claims.DELTA_RULE_SELF_READ)
+GRADIENT = Let("key", If(COHERENT, _gain(KEY_SIZE, "aligned"), _gain(KEY_SIZE, Str("gradient_coherence"))),
                Let("value", _gain(VALUE_SIZE, Str("gradient_coherence")),
                    Let("memory", _memory_gain(Str("gradient_coherence")),
                        Case(Str("slot"), (
@@ -219,7 +226,9 @@ WRITE_ERASURE_NONCANCELLATION = Stated(
     "write/erasure path noncancellation",
     "to leading order the write and erasure paths of an erasing delta rule's key, write-strength and decay gradients "
     "do not cancel; the two paths tie in exponent for L2 keys and sigmoid beta, and the beta gradient is the "
-    "prediction error (G^T k) . (v - X^T k), which the rule's inner regression reduces")
+    "prediction error (G^T k) . (v - X^T k), which the rule's inner regression reduces. It fails exactly when q is k "
+    "and beta ||k||^2 = 1 identically (no write strength, a gainless L2-normalised key): then o_t = v_t and the key's "
+    "gradient is identically zero (claims.DELTA_RULE_SELF_READ)")
 
 
 def _contraction_certificate(tensor: Tensor):
@@ -277,7 +286,8 @@ class DeltaRule(Primitive):
         erase = op.attrs["erase"]
         coherent = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, d.assumptions)
         keys = Coherence.ALIGNED if coherent else Coherence.INDEPENDENT
-        sums = (_read_sum("memory", memory, Coherence.INDEPENDENT, op, d), _read_sum("read", key_size, keys, op, d))
+        positions = rules.average_coherence(op, d.assumptions, Coherence.INDEPENDENT)
+        sums = (_read_sum("memory", memory, positions, op, d), _read_sum("read", key_size, keys, op, d))
         if erase:
             sums += (_read_sum("erasure", key_size, keys, op, d),)
         if not any(slots.values()):
@@ -378,10 +388,11 @@ class DeltaRule(Primitive):
     def dependence(self, op):
         # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores (and, over a fixed memory, the
         # input they share, as attend's), read over its memory; q . k is a contraction whose coherence provenance
-        # derives (UNCORRELATED_SCORES)
+        # derives (UNCORRELATED_SCORES). Its second moment pairs the keys' covariance across positions with the
+        # values' (claims.DELTA_RULE_SHARED_PROJECTION)
         memory = op.attrs["memory"]
         return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1)),
-                          averaged=memory, given_input=not provenance.count_grows(memory))
+                          averaged=memory, given_input=not provenance.count_grows(memory), across=((1, 2),))
 
     # ----- structural zeros: o = sum_s beta_s (q . Phi k_s) v_s (a product in q, k, v, beta; the decay never zeroes it)
     def forward_zero(self, op, z, pz):
@@ -605,7 +616,8 @@ class DeltaRule(Primitive):
                        "readout is the loss's only consumer, so its share is 0, and a built part keeps its size through "
                        "the read's pooling over the memory (a scalar score times a value: its dependence on W_out^T y "
                        "vanishes coordinatewise in the Tensor Programs limit, which the engine does not model). The K3 "
-                       "regime (heads grow, head dim fixed) has no such deviation (tests/test_delta_rule.py)"),))
+                       "regime (heads grow, head dim fixed) has no such deviation (tests/test_recurrence.py::"
+                       "test_heads_regime_conforms)"),))
 
 
 def conformance_graph() -> Graph:

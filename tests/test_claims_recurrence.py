@@ -20,6 +20,7 @@ from tensor_engine.claims.recurrence import (AREA, BOUNDED_DECAY_FORWARD, CLAIMS
                                              DELTA_RULE_BACKWARD_QUERY, DELTA_RULE_BACKWARD_VALUE,
                                              DELTA_RULE_CONTRACTION, DELTA_RULE_READOUT_MOMENT,
                                              DELTA_RULE_STATE_BOUND, DELTA_RULE_UNROLL, SHORTCONV_WINDOW)
+from tensor_engine.torch_ops import delta_rule
 from tests.patching import patch_claim
 
 F = Fraction
@@ -33,8 +34,9 @@ def test_area_and_claim_names():
     assert AREA == "Recurrence"
     assert [c.name for c in CLAIMS] == [
         "delta_rule_unroll", "delta_rule_contraction", "delta_rule_state_bound", "delta_rule_readout_moment",
-        "delta_rule_backward_query", "delta_rule_backward_value", "delta_rule_backward_key", "delta_rule_backward_beta",
-        "delta_rule_backward_decay", "shortconv_window", "bounded_decay_forward"]
+        "delta_rule_shared_projection", "delta_rule_self_read", "delta_rule_backward_query", "delta_rule_backward_value",
+        "delta_rule_backward_key", "delta_rule_backward_beta", "delta_rule_backward_decay", "shortconv_window",
+        "bounded_decay_forward"]
 
 
 def test_forward_reading_is_a_contraction_then_a_sum_over_the_memory():
@@ -223,6 +225,62 @@ def test_readout_moment_monte_carlo_ignores_the_values_correlation():
     want = (v.pow(2) * scale.pow(2)).sum()
     assert abs(got / want - 1) < 0.02
     assert ((a @ v).pow(2) <= T * (a * v).pow(2).sum(1) + 1e-9).all()        # Cauchy-Schwarz, every draw
+
+
+def test_shared_projection_moment_and_gram_bounds():
+    """Keys and values projected from one stream (p26 Thm 9): E[S_ij^2] = sigma_k^2 sigma_v^2 w^T (C o C) w over
+    independent Gaussian maps (Monte Carlo, within 4 standard errors), and H2 <= w^T (C o C) w <= H1^2 <= r w^T (C o C)
+    w for a Gram of rank r (exact, on every draw)."""
+    g = torch.Generator().manual_seed(2)
+    T, d, N, sk, sv = 10, 6, 400_000, 0.8, 1.3
+    x = torch.randn(T, d, generator=g, dtype=DT)
+    x = x * math.sqrt(d) / x.norm(dim=1, keepdim=True)
+    C = x @ x.T / d
+    w = torch.rand(T, generator=g, dtype=DT)
+    keys = sk / math.sqrt(d) * torch.randn(N, d, generator=g, dtype=DT) @ x.T      # one row of W_k, every position
+    values = sv / math.sqrt(d) * torch.randn(N, d, generator=g, dtype=DT) @ x.T
+    entry = (w * keys * values).sum(1).pow(2)
+    want = sk ** 2 * sv ** 2 * w @ (C * C) @ w
+    assert abs(entry.mean() - want) < 4 * entry.std() / math.sqrt(N)
+    for rank in (1, 3, 6):
+        y = torch.randn(T, rank, generator=g, dtype=DT)
+        y = y / y.norm(dim=1, keepdim=True)
+        gram = y @ y.T
+        moment = w @ (gram * gram) @ w
+        assert w.pow(2).sum() <= moment + 1e-12 and moment <= w.sum() ** 2 + 1e-12
+        assert w.sum() ** 2 <= rank * moment + 1e-12
+
+
+@pytest.mark.parametrize("erase", [1.0, 0.0])
+def test_self_read_identity_on_the_executor(erase):
+    """A query equal to the key reads (1 - e theta) k . alpha (.) S_{t-1} + theta v_t (theta = beta ||k||^2, p26 Thm 7)
+    on the shipped scan, per channel decay; with erasure, no write strength and unit keys (theta = 1) o = v exactly."""
+    g = torch.Generator().manual_seed(3)
+    B, T, H, n, m = 2, 9, 3, 5, 4
+    k = torch.randn(B, T, H, n, generator=g, dtype=DT)
+    v = torch.randn(B, T, H, m, generator=g, dtype=DT)
+    alpha = torch.rand(B, T, H, n, generator=g, dtype=DT)
+    beta = torch.rand(B, T, H, generator=g, dtype=DT)
+    o = delta_rule(k, k, v, alpha, beta, erase=bool(erase))
+    states = _states(k, v, alpha, beta, erase)
+    previous = torch.cat([torch.zeros_like(states[:, :1]), states[:, :-1]], 1)
+    theta = beta * k.pow(2).sum(-1)
+    read = torch.einsum("bthi,bthij->bthj", k * alpha, previous)
+    assert torch.allclose(o, (1 - erase * theta)[..., None] * read + theta[..., None] * v, atol=1e-12)
+    if erase:
+        unit = k / k.norm(dim=-1, keepdim=True)
+        assert torch.allclose(delta_rule(unit, unit, v, alpha, None, erase=True), v, atol=1e-12)
+
+
+def _states(k, v, alpha, beta, erase):
+    """S_t of the scan by its recurrence (B, T, H, n, m)."""
+    S, out = torch.zeros(*k.shape[:1], *k.shape[2:], v.shape[-1], dtype=DT), []
+    for t in range(k.shape[1]):
+        kt, X = k[:, t], alpha[:, t, ..., None] * S
+        S = X - erase * beta[:, t, :, None, None] * kt[..., None] * torch.einsum("bhi,bhij->bhj", kt, X)[:, :, None]
+        S = S + beta[:, t, :, None, None] * kt[..., None] * v[:, t, :, None, :]
+        out.append(S)
+    return torch.stack(out, 1)
 
 
 def test_window_moment_monte_carlo():

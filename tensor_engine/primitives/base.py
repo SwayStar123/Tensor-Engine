@@ -170,7 +170,10 @@ class Dependence:
     is theirs (stated, `provenance.GIVEN_INPUT`; an average over positions holds it only over a fixed count: over a
     growing one their cross moment at each position does not average down); ``uncorrelated``:
     the entries of an input along a fixed dim it reads as uncorrelated where lineage cannot tell (a rotation and a copy
-    read alike): stated where they repeat a source."""
+    read alike): stated where they repeat a source; ``across``: input pairs whose covariances across the averaged
+    positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an unnormalised sum of products):
+    both reading one graph input, they meet across positions through its Gram even where lineage has them apart
+    (`provenance.correlated_operands`)."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, "Dim"], ...] = ()
     layers: tuple[int, ...] = ()
@@ -179,6 +182,7 @@ class Dependence:
     sum: bool = False
     given_input: bool = False
     uncorrelated: tuple[tuple[int, "Dim"], ...] = ()
+    across: tuple[tuple[int, int], ...] = ()
 
 
 class UnsupportedFirstStepError(NotImplementedError):

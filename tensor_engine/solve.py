@@ -91,8 +91,8 @@ from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope, verify_atlas
 from .provenance import (COHERENT_AVERAGE, averages, backward_regimes, broadcast_parameter_means, coherent_averages,
-                         copy_common, damp_propagation, derive_propagation, extrapolate_propagation, init_coherence,
-                         stated_for, along_axis)
+                         copy_common, correlated_operands, damp_propagation, derive_propagation,
+                         extrapolate_propagation, init_coherence, stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
 
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
@@ -4083,6 +4083,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     overestimated = _own_component_issues(graph, fwd, scales, ctx)
     ctx.issues.extend(overestimated.values())
     ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op))
+    ctx.issues.extend(c.issue for c in correlated_operands(graph)[0] if c.issue)
 
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)
@@ -4306,7 +4307,6 @@ def _grown_starts_off(streams: tuple[str, ...]) -> Stated:
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`)."""
-    from .provenance import correlated_operands     # cycle: provenance imports solve
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions)),
               *correlated_operands(graph)[1],

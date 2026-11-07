@@ -237,14 +237,16 @@ def test_heads_scaling_gives_the_attention_projection_rules():
 
 
 def test_memory_is_an_axis():
-    """A memory growing with the sequence length (linear attention without decay): the read is a CLT sum over the
-    memory at init (+ seq/2) and an aligned one in training (+ seq), which the engine compensates in the values. (A decay
+    """A memory growing with the sequence length (linear attention without decay): over keys and values of one input
+    the read is a coherent sum over the memory at init (+ seq, claims.DELTA_RULE_SHARED_PROJECTION; of inputs of their
+    own a CLT one, `test_growing_memory_read_lies_between_the_clt_and_aligned_readings`) as in training, which the
+    engine compensates in the values. (A decay
     gate bounds the memory: declaring it growing with a gate present is inconsistent, and no derivation of that model
     conforms to measurement, with or without the desiderata; the measured models are `_sequence_checks`.)"""
     d = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay=False), ADAM)
     fixed = derive_for(_kda_graph(erase=False, decay=False, seq=Mono()), ADAM)      # a fixed sequence: fixed memory
     assert d.issues == []
-    assert d.forward["o"] - d.forward["W_v"] == fixed.forward["o"] - fixed.forward["W_v"] + Mono.of(seq=Fraction(1, 2))
+    assert d.forward["o"] - d.forward["W_v"] == fixed.forward["o"] - fixed.forward["W_v"] + Mono.of(seq=1)
     assert d.params["W_v"].sigma.get("seq") == -1        # a 1/T on the values: softmax's normalisation, derived
     pure = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay=False), ADAM, Assumptions(desiderata=()))
     assert (pure.params["W_v"].sigma, pure.factors) == (d.params["W_v"].sigma, d.factors) and d.enforced == ()
@@ -809,6 +811,87 @@ def test_a_fixed_memory_over_maps_of_the_scores_input_is_read_given_it():
     from tensor_engine.provenance import GIVEN_INPUT, correlated_operands
     found, stated = correlated_operands(_sequence_graph(None, True))
     assert found == [] and [s.name for s in stated] == [GIVEN_INPUT.name]
+
+
+# Along width with the sequence tied to it (T = 16 x ratio): over a 4-feature input the Gram's part of the read's mean
+# square, ~ T / in of it, dominates from the base (claims.DELTA_RULE_SHARED_PROJECTION)
+SHARED_KWARGS = dict(ratios=(1, 4, 16), base={**WIDTH_MEMORY_KWARGS["base"], "in": 4}, seq=16, batch=1)
+SHARED_SEEDS = 12          # the power rule's need (`validate.off`) for the noisier of the ratios below
+
+
+def _ratio_check(graph, d, quantity, num, den, axis="width", **kwargs) -> Check:
+    """The measured slope of ``num`` over ``den`` (one RMS each, `quantity`) along ``axis`` against the derivation's."""
+    ratios = SHARED_KWARGS["ratios"]
+    _, _, data, _ = measure(graph, ADAM, axis, ratios, SHARED_KWARGS["base"], {}, seeds=SHARED_SEEDS, derivation=d,
+                            seq=SHARED_KWARGS["seq"], batch=SHARED_KWARGS["batch"], **kwargs)
+    values = getattr(d, quantity)
+    engine = engine_slope(values[num] - values[den], axis, ratios)
+    per_seed = [[a / b for a, b in zip(data[r][(quantity, num)], data[r][(quantity, den)])] for r in ratios]
+    return slope_check(quantity, f"{num} / {den}", engine, ratios, per_seed)
+
+
+def _shared_read(own_inputs: bool) -> Check:
+    graph = _sequence_graph(None, False, decay=False, own_inputs=own_inputs, seq=n(1), width=True)
+    return _ratio_check(graph, derive_for(graph, ADAM), "forward", "o", "W_v", positions=n(1))
+
+
+def test_keys_and_values_of_one_input_read_coherent_along_width():
+    """A growing memory (seq ~ n, no decay) whose keys and values are maps of one fixed-size input: they meet across
+    positions through its Gram (`Dependence.across`), so the read over the values is coherent at init, seq n^-1/2 =
+    n^1/2 (claims.DELTA_RULE_SHARED_PROJECTION), where values of an input of their own keep the CLT seq^1/2 n^-1/2 = 1.
+    Both conform; the shared read misses the CLT reading."""
+    shared, own = _shared_read(False), _shared_read(True)
+    assert (shared.engine, own.engine) == (pytest.approx(0.5), pytest.approx(0))
+    assert off([shared, own], MEMORY_SIZES) == []
+    assert fired([replace(shared, engine=own.engine)], MEMORY_SIZES)
+
+
+def _self_query_graph(same: bool) -> Graph:
+    """An erasing scan over a fixed sequence, width growing; the query is the key (``same``) or a map of its own."""
+    g = Graph(seq=Mono())
+    d_in, d, heads, out = g.dim("in"), g.dim("d", width=1), g.dim("heads"), g.dim("out")
+    dk, dv, hv = (g.dim(name, width=1) for name in ("dk", "dv", "hv"))
+    h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), d, "W_x"), "h")
+    v, beta = g.linear(h, (heads, dv), "W_v"), g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+    q = k if same else g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    o = g.delta_rule(q, k, v, None, beta, "o")
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
+    return g
+
+
+def _value_gradient(same: bool) -> Check:
+    graph = _self_query_graph(same)
+    init = Assumptions(gradient_scale="init")
+    return _ratio_check(graph, derive_for(graph, ADAM, init), "grad", "W_v", "o", assumptions=init)
+
+
+def test_a_query_that_is_the_key_reads_its_own_score_aligned_in_the_gradient():
+    """q is k: the value gradient at init sums the scores q_t . k_s over the reads, its own position's |k_s|^2
+    aligned (claims.DELTA_RULE_SELF_READ), so it is the output gradient's size; with a query of its own the scores are
+    CLT sums, dk^-1/2 below. Both conform; the self-query's misses the CLT reading."""
+    same, own = _value_gradient(True), _value_gradient(False)
+    assert (same.engine, own.engine) == (pytest.approx(0), pytest.approx(-0.5))
+    assert off([same, own], MEMORY_SIZES) == []
+    assert fired([replace(same, engine=own.engine)], MEMORY_SIZES)
+
+
+def test_keys_and_values_meeting_only_through_a_growing_input_is_an_issue():
+    """Through an input whose features grow the Gram across positions is the data law's (independent positions give
+    max(T^1/2, T / in^1/2), repeated ones T): the coherent reading is kept, the stable side, and reported."""
+    graph = _sequence_graph(None, False, decay=False, seq=Mono.of(seq=1))
+    grown = Graph(seq=Mono.of(seq=1))
+    x = grown.input("x", grown.dim("in", width=1), encoding="dense")
+    heads, dk, dv = grown.dim("heads"), grown.dim("dk", width=1), grown.dim("dv", width=1)
+    k = grown.norm(grown.linear(x, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+    q = grown.norm(grown.linear(x, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    o = grown.delta_rule(q, k, grown.linear(x, (heads, dv), "W_v"), None, None, "o", erase=False)
+    grown.loss(grown.linear(grown.reshape(o, (grown.dim("hv", width=1),), "merge"), grown.dim("out"), "W_out"))
+    fixed, growing = derive_for(graph, ADAM), derive_for(grown, ADAM)
+    assert fixed.assumptions.coherent_averages == growing.assumptions.coherent_averages == ("o",)
+    assert fixed.issues == []
+    assert [i for i in growing.issues if i.startswith("o: delta_rule reads k and W_v across its growing count through "
+                                                       "'x' only, whose features grow")]
 
 
 # ===== the short convolution ========================================================================================

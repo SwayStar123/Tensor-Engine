@@ -14,6 +14,8 @@ namespace TensorEngine
 #print axioms delta_rule_state_bound_scaling_holds
 #print axioms delta_rule_readout_moment_identity_holds
 #print axioms delta_rule_readout_moment_scaling_holds
+#print axioms delta_rule_shared_projection_identity_holds
+#print axioms delta_rule_self_read_identity_holds
 #print axioms delta_rule_backward_query_identity_holds
 #print axioms delta_rule_backward_query_scaling_holds
 #print axioms delta_rule_backward_value_identity_holds

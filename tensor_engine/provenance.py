@@ -239,6 +239,7 @@ class InitProvenance:
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
     deterministic: frozenset = frozenset()  # tensors reading no lineage source at init: zero, or of such by an op
                                             # adding none (random biases and dropout masks are no lineage source)
+    reads: dict[str, frozenset] = field(default_factory=dict)        # tensor -> the graph inputs it reads (by edges)
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
     unsettled: dict[str, list] = field(default_factory=dict)         # stream -> sources still changing at SWEEP_BUDGET
     moving: list = field(default_factory=list)                       # sources whose parity still changes then
@@ -339,8 +340,24 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
                                                            if of(op).stream_role == "update" for t in op.inputs[1:]),
                                             local[name])
                           for name, block in streams.items()}
+            out.reads = _reads(graph, streams)
             return out
         written = settled
+
+
+def _reads(graph: Graph, streams: dict) -> dict[str, frozenset]:
+    """The graph inputs each tensor reads by graph edges, a stream's start also those its other layers write (a fixed
+    point: the sets only grow)."""
+    reads = {t.name: frozenset({t.name}) for t in graph.tensors.values() if t.producer is None}
+    layers: dict[str, frozenset] = {}
+    while True:
+        for op in graph.ops:
+            reads[op.output.name] = frozenset().union(layers.get(op.output.name, frozenset()),
+                                                      *(reads[t.name] for t in op.inputs))
+        settled = {name: reads[block.output.name] for name, block in streams.items()}
+        if settled == layers:
+            return reads
+        layers = settled
 
 
 def _changed(before: dict, after: dict) -> set[str]:
@@ -498,10 +515,11 @@ NONCANCELLING = Stated(
 COHERENT_AVERAGE = Stated(
     "coherent averages",
     "averages over a growing count whose operands meet at init (`Assumptions.coherent_averages`): their cross moment "
-    "at one position (E[p_s v_s], a delta rule's E[(q . k_s) v_s]) does not vanish with the count, so the sum is read "
-    "as coherent (LLN), its Cauchy-Schwarz bound (claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, "
-    "DELTA_RULE_READOUT_MOMENT (1), DEPTHMIX_CONVEX_BOUND): a normalised average keeps the values' scale, an "
-    "unnormalised sum gains the count. The bound holds on every draw; it bounds the expected square at the product "
+    "at one position (E[p_s v_s], a delta rule's E[(q . k_s) v_s]), or across positions for pairs read so "
+    "(`Dependence.across`: a delta rule's keys and values of one input, claims.DELTA_RULE_SHARED_PROJECTION), does not "
+    "vanish with the count, so the sum is read as coherent (LLN), its Cauchy-Schwarz bound "
+    "(claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1), DEPTHMIX_CONVEX_BOUND): a "
+    "normalised average keeps the values' scale, an unnormalised sum gains the count. The bound holds on every draw; it bounds the expected square at the product "
     "of the operands' scales where the logits are within O(1) on every draw, so the weights O(1/T) (attention, pool, "
     "route, a depth read with a non-zero (pseudo-)query; a causal row also needs T <= c (q + 1), which leaves out the "
     "first ~T/c rows; weights <= 1 alone give only T^2 ms(P) <= T), for the delta rule's unbounded scores under a "
@@ -540,7 +558,7 @@ class Correlated:
     exponents account for it (a coherent contraction or average); ``growing``: the axes the count it averages them
     over grows along (a coherent average, `COHERENT_AVERAGE`); ``uncorrelated``: their cross moments vanish (a product
     odd under a source flip; an own-value flip is a symmetry of the width limit only), so a sum of their second moments
-    (`Dependence.sum`) holds."""
+    (`Dependence.sum`) holds. ``issue``: what its reading leaves undetermined, reported with the derivation."""
     op: str
     kind: str
     reason: str
@@ -548,6 +566,7 @@ class Correlated:
     derived: bool = False
     growing: tuple[str, ...] = ()
     uncorrelated: bool = False
+    issue: str | None = None
 
     def __str__(self) -> str:
         return f"{self.op}: {self.kind} {self.reason}"
@@ -597,6 +616,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                            "whose size, the operands' cross moment, is a statistic of the data and init laws")
             found.append(Correlated(op.output.name, op.kind, reason, tuple(sources), derived=bool(growing),
                                     growing=growing, **kw))
+        met_pairs = set()
         for i, j in dependence.pairs:
             if {i, j} <= coherent:          # read as a coherent sum, not as independent operands: its own record
                 continue
@@ -621,8 +641,27 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                                                   without_sources(apart(a, b, prov.parity[b.name], prov), pretrained))
                 record(f"reads {a.name} and {b.name} as independent at init, but {but}",
                        sorted(set(met or coupled) | set(unknown)), uncorrelated=odd)
+                met_pairs.add((i, j))
             elif inputs & la.keys() and inputs & lb.keys():
                 stated.append(INDEPENDENT_DATA)
+        for i, j in dependence.across if growing else ():
+            a, b = op.inputs[i], op.inputs[j]
+            shared = sorted(prov.reads[a.name] & prov.reads[b.name])
+            if (i, j) in met_pairs or {a.name, b.name} & prov.deterministic or not shared:
+                continue
+            # claims.DELTA_RULE_SHARED_PROJECTION: the second moment is w^T (C o C) w over the positions' Gram C,
+            # >= (sum w)^2 / r for a Gram of rank r; a fixed-size input bounds r, so the Cauchy-Schwarz reading is
+            # attained; inputs whose features grow leave r, and the reading, to the data law
+            fixed = [name for name in shared if not count_grows(graph.tensors[name].size)]
+            issue = None if fixed else (
+                f"{op.output.name}: {op.kind} reads {a.name} and {b.name} across its growing count through "
+                f"{_names(shared)} only, whose features grow: the Gram of their positions, and so whether the sum grows "
+                "like the count (repeated positions) or down to max(count^1/2, count / features^1/2) (independent "
+                "positions, claims.DELTA_RULE_SHARED_PROJECTION), is a statistic of the data law; read at the "
+                "Cauchy-Schwarz bound, the stable side")
+            record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
+                   f"{_names(shared)}: the products of their covariances across positions (its Gram, squared) do not "
+                   "cancel", shared, issue=issue)
         for i, dim in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             if i in coherent:
                 continue
