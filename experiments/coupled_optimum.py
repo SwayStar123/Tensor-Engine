@@ -14,10 +14,13 @@ import math
 import multiprocessing as mp
 import os
 from pathlib import Path
+import sys
 
 import numpy as np
 from scipy.interpolate import CubicSpline
 from scipy.optimize import brentq
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments import coupled_widths, verdicts
 from experiments import coupling_stats as cs
