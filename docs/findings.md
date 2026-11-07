@@ -275,8 +275,8 @@ before they are relied on.
     uncalibrated and its detector has no measured power control, so the optimizer-dependent interpretation and earlier
     raw counts are not current beliefs.
   - depth_stack's backward gives the stack's first entry (an embedding) the typical entry's gradient, L^-1/2 at init;
-    the early reads make it depth-independent (derived, measured flat over 2-128 blocks; strict xfail; findings log
-    2026-11-06 'A wrong rule of a primitive's own').
+    the early reads make it depth-independent (derived, K = 1 approximation; measured flat over 2-128 blocks; strict
+    xfail; findings log 2026-11-06 'A wrong rule of a primitive's own').
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a

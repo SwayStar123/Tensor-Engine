@@ -269,24 +269,24 @@ def test_push_sums_the_blocks_changes_by_channel_into_the_stacks_mixture(monkeyp
 def test_the_reads_gradient_sums_over_its_copies_in_later_blocks():
     """Every entry of the stack is read by every later copy of a read: in training (coherent) the block sums'
     gradient is n x (1/n) of a read's, which the final read's single 1/N share then sets: 1/L per block; at init
-    (independent) n^1/2 x (1/n), times the read's n^1/2 (its norm divides by its n^-1/2 scale): L^-1/2, as measured."""
+    (independent) n^1/2 x (1/n), times the read's n^1/2 (its norm divides by its n^-1/2 scale): L^-1/2, as measured.
+    The first entry (embed) is checked only in training: its init value is the xfail below."""
     for scale, expected in (("training", L(-1)), ("init", L("-1/2"))):
         d = derive_for(attnres_graph(), ADAM, Assumptions(gradient_scale=scale), init_independent_of=("depth",))
-        for name in ("sum_mlp1", "W_down0", "W_q1", "push"):
+        for name in ("sum_mlp1", "W_down0", "W_q1", "push") + (("embed",) if scale == "training" else ()):
             assert d.grad[name] == n(-1) + expected, (scale, name)
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="findings_log 2026-11-06 'A wrong rule of a primitive's own': depth_stack's backward gives "
-                          "the first entry the stack's typical entry's gradient, n^1/2 too small")
+                          "the first entry the stack's typical entry's gradient, L^1/2 too small")
 def test_the_first_entrys_gradient_is_set_by_the_early_reads():
-    """At init entry s's gradient is G_s^2 ~ G_final^2 + sum_{l>s} G_l^2 / l (a read at l weighs it 1/l, its norm
-    multiplies by l^1/2, the block's sublayers restore the sources' scale), so G_s^2 ~ 1/s whatever n: a typical entry
-    (s ~ n) has the stack's gradient, the first (s = 1) that gradient without its depth part (measured flat, 2-128
-    blocks)."""
+    """At init, with zero queries, same-scale sources (no branch multiplier) and a norm after each read, entry s's
+    gradient is G_s^2 ~ G_out^2 / (rho^2 (L+1)) + sum over reads r at l > s of G_r^2 / (rho^2 |sources_r|), so at K = 1
+    (the sublayers' backward over forward mean-square gain; GELU's <= 1.07) G_s ~ G_typ (L/s)^1/2: the first entry has
+    the typical entry's gradient times L^1/2 (measured flat, 2-128 blocks)."""
     d = derive_for(attnres_graph(), ADAM, Assumptions(gradient_scale="init"), init_independent_of=("depth",))
-    typical = d.grad["sum_mlp1"]
-    assert d.grad["embed"] == typical - L(typical.get("depth"))
+    assert d.grad["embed"] == d.grad["sum_mlp1"] + L("1/2")
 
 
 # ----- the executor against closed forms ------------------------------------------------------------------------------

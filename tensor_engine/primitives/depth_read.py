@@ -441,9 +441,9 @@ _PROFILE = ("a read at layer l weighs every entry 1/l, not 1/n: a block's gradie
             "engine's typical layer), so the layer-averaged slope sits above the typical layer's -1/2; the queries are "
             "dominated by the early reads")
 _FIRST_ENTRY = ("an engine error, not a profile (docs/findings_log.md, 2026-11-06 'A wrong rule of a primitive's own'): "
-                "at init entry s gets G_s ~ s^-1/2 whatever n, so the first entry's gradient (the executed stack's: its "
-                "one recorded entry) is depth-independent, n^1/2 above the stack's typical entry that depth_stack's "
-                "backward passes it")
+                "at init, with zero queries, same-scale sources and a norm after each read, entry s gets "
+                "G_typ (L/s)^1/2 (K = 1 approximation), so the first entry's gradient (the executor records the stack "
+                "as its first entry) is L^1/2 above the typical entry's that depth_stack's backward passes it")
 _READS = ("as `_PROFILE`, seen from a read's output: its gradient is its layer's, which the early reads' 1/l weights "
           "pull below the typical layer's")
 # finite-width deviations of a pre-norm block's readout, shared by the cases measuring one (and the plain transformer)
