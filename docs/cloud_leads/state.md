@@ -46,8 +46,7 @@ In `docs/todo.md`'s "Now" order:
   partitioned and dependency-ordered, prior results as givens (memory: gpt-pro-no-overlap).
 
 ## gpt-6-pro queue
-- Out with the user: P24, P26, P27, P28. When p24 arrives, remind the user to paste P25 (it quotes P24's certificate).
-- Routing: p24–p27 to the moonshots lead; p28 to task 94.
+- Out with the user: P25 (sent after p24). p24, p26, p27 → task 95; p28 → task 94; p25 → task 95 when it arrives.
 
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.
@@ -59,4 +58,4 @@ In `docs/todo.md`'s "Now" order:
 ## Merged (history is in `git log`)
 Train 1 #27; train 2 #33; train 3 #43; train 4 #54; train 5a #73; speed bundle #72; train 6 #85; train 5b #100;
 lr-free removal #58; task 52 #87; train 7 #106; train 9 #108; train 8 #109; #104; #112; #116; train 10 #117;
-#118; #119; #120; train 11 #121; #122; #123; #126; #128 (execution golden regenerated on Windows: Orthogonal reprs only); #129; #127 (derivation golden now prints each derivation's stated assumptions); #125; #124. The Windows execution golden was checked before each.
+#118; #119; #120; train 11 #121; #122; #123; #126; #128 (execution golden regenerated on Windows: Orthogonal reprs only); #129; #127 (derivation golden now prints each derivation's stated assumptions); #125; #124; #133; #130. The Windows execution golden was checked before each.
