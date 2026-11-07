@@ -264,7 +264,7 @@ class Onset:
     # norms whose input is identically zero at init: their output and Jacobian (gain / sqrt(eps)) are set by eps,
     # so they pass gradients here, but the unit-output lower bound (rms_norm_output_lower: eps <= ms) fails
     eps_dominated: list[str] = field(default_factory=list)
-    frozen: list[str] = field(default_factory=list)   # never updated by design (`Param.trainable`)
+    frozen: list[str] = field(default_factory=list)   # never updated by design (`Param.trainable`; untrained: `unused`)
     # parameters whose gradient is identically zero in the first block of their stream, at every step, because the stream
     # starts as identical copies (`first_block_null`); the later blocks' copies of them are live
     first_block_null: frozenset[str] = frozenset()

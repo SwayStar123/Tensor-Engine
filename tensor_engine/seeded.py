@@ -17,6 +17,7 @@ from .copies import computed, exact_axes
 from .errors import DerivationError
 from .exponents import ONE, Mono, Scale, mono_max, mono_min
 from .graph import Graph, Op, total_size
+from .onset import untrained
 from .parameterization import Rule, parameterize
 from .primitives import of
 from .sde import B as BATCH, parameter_exposures
@@ -163,7 +164,7 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
             raise ValueError(f"{name}: lambda is undetermined: its update is not linear in the gradient, so its "
                              "linearisation depends on gradient statistics")
         if d.scales[name].mu is None:
-            held = "no gradient reaches it: held at its init" if r.grad is None else "frozen"     # `onset.untrained`
+            held = "no gradient reaches it: held at its init" if name in untrained(d.graph) else "frozen"
             raise ValueError(f"{name}: lambda is undetermined: it has no update ({held})")
         if optimizer.manifold_for(r.param, r.geometry) is not None:
             raise ValueError(f"{name}: lambda is undetermined: a manifold step projects the mode Hessian onto its "

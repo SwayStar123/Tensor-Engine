@@ -2796,7 +2796,8 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
 def _check_gradient_free_rays(graph: Graph) -> None:
     """Refuse parameters, frozen or not, with an identically zero gradient (`onset.gradient_free`) where one axis grows
     alone but not on the whole graph: their gradient, and a trainable one's rule, is not one power law (e.g. a
-    renormalised route at reference k = 1 whose k grows on other axes only)."""
+    renormalised route at reference k = 1 whose k grows on other axes only). A check of the graph's ignored-tensor
+    structure, not of training: refusing a frozen parameter there is intended."""
     from .onset import gradient_free, loss_ignored        # cycle: onset imports solve
     full, ignored = gradient_free(graph), loss_ignored(graph)
     for axis in sorted(graph.scaling_axes):
@@ -4107,8 +4108,8 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
         # zero at the copies' symmetric point only: the rule is the reading with the copies broken
         uses.update(_param_uses(graph, _backward(graph, acts, scales, ctx)[0], acts, ctx, names=null))
     param_grads = {name: mono_max(values) for name, values in uses.items()}
-    from .onset import loss_read, untrained            # cycle: onset imports solve
-    read, held = loss_read(graph), untrained(graph)
+    from .onset import gradient_free, loss_read, untrained            # cycle: onset imports solve
+    read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
     for name, param in graph.params.items():
         if name not in param_grads and name not in read:
             ctx.issues.append(f"parameter {name} does not reach the loss")
@@ -4120,8 +4121,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                               "(`copies`): its rule is the copies-broken reading")
         s = scales[name]
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
-        frozen = name in held or (not param.trainable and name not in param_grads)    # held, or read only detached
-        params[name] = (ParamResult(param, s.sigma, None, None, ONE, geometry[name], structure) if frozen
+        params[name] = (ParamResult(param, s.sigma, None, None, ONE, geometry[name], structure) if name in free
                         else ParamResult(param, s.sigma, s.mu, param_grads[name], ONE, geometry[name], structure))
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)

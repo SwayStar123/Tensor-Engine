@@ -696,7 +696,8 @@ def test_mqa_key_groups_random_limit(groups):
 def test_engine_agrees_with_tp_when_heads_grow_at_fixed_head_dim(opt_name, lr):
     """The engine's exponents for a transformer layer whose head COUNT grows (head_dim fixed: the regime of
     `block_attention_heads`) against the TP limit's orders: every compared quantity agrees (no engine/limit
-    disagreement; a graph input's gradient is a convention row), including the softmax weights (spread over the keys, O(1) score range: SPREAD_ATTENTION)."""
+    disagreement; a graph input's gradient is a convention row), including the softmax weights (spread over the keys,
+    O(1) score range: SPREAD_ATTENTION)."""
     from tensor_engine import ADAM, SGD, derive_for, parameterize
     from tensor_engine.tp.compare import compare
     from tests.tp_models import attention_graph

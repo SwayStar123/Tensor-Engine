@@ -251,7 +251,8 @@ def _attention(rotated: bool) -> Graph:
 def test_exact_arithmetic_is_stated_exactly_where_a_result_rests_on_it():
     """Cancellation: the graph and the stepped cancelled parameters' rules state it; copies computed from copies: the
     graph. A key bias (invariant at every block: untrained, held at its init with no update for a residue to drive), a
-    rotated one, an MLP and a zero-init deadlock-free readout (class (a): no assumption) state neither."""
+    rotated one, an MLP and a zero-init deadlock-free readout (class (a): no assumption) state neither. Without copies
+    a cancelled parameter is invariant at every block, so untrained: a stated cancellation comes with copies."""
     unrotated = _attention(rotated=False)
     assert untrained(unrotated) == {"b_k"}
     d = derive_for(unrotated, ADAM)

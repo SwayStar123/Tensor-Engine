@@ -100,9 +100,8 @@ def derived(model_name: str, optimizer):
 
 
 def key_bias_step(dtype, seed: int, eps: float, optimizer) -> tuple[float, float]:
-    """One step of gpt(2) under the engine's rules for ``optimizer`` (base lr 1e-2, base ``eps``): the key bias's (a
-    cancelled gradient, untrained: `onset.untrained`) largest gradient and step entry relative to the live query
-    bias's."""
+    """One step of gpt(2) (base lr 1e-2, base ``eps``): the untrained key bias's largest gradient and step entry
+    relative to the live query bias's."""
     from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_ops import ENCODINGS
@@ -122,9 +121,8 @@ def key_bias_step(dtype, seed: int, eps: float, optimizer) -> tuple[float, float
 
 
 def first_block_step(dtype, seed: int, eps: float, optimizer) -> tuple[dict[str, float], dict[str, float]]:
-    """One step of mHC under the engine's rules for ``optimizer`` (base lr 1e-2, base ``eps``): its first-block gates'
-    (cancelled at identical copies, exact column sums, yet stepped: `onset.first_block_null`) largest gradient and step
-    entries relative to the live write gate's, by name."""
+    """One step of mHC (base lr 1e-2, base ``eps``): its stepped first-block gates' (`onset.first_block_null`) largest
+    gradient and step entries relative to the live write gate's, by name."""
     from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
