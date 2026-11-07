@@ -499,19 +499,23 @@ def support_stated(op: Op) -> tuple[Stated, ...]:
 def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
     """Where the members a parameter use's output gradient carries a route's selection for (a member's matrix, the
     router's column) go unselected at some steps (`ROUTED_SELECTION`): along each axis c = P k / N shrinks along, a
-    "below" crossover of its change at c = 1, of the terms 1 and c of P(selected) ~ (1 + 1 / c)^-1 (an identity of
-    power -1, unit constants); none for an unrecorded exposure (its growth unknown: stated only)."""
+    "below" crossover of its change at c = 1, of the coverage P(selected) = 1 - (1 - k / N)^P (each of its P positions
+    selects it independently, `BALANCED_EXPOSURE`), terms 1 and c; none for an unrecorded exposure (its growth
+    unknown: stated only)."""
     if op.param is None or "support_over" not in op.attrs:
         return ()
-    terms = use_terms(op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name), op_share(op))
+    uses, base = op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name)
+    terms = use_terms(uses, base, op_share(op))
     if terms is None:
         return ()
-    size, base = terms
-    count = BaseCount("selected", f"positions per step selecting a member of {op.attrs['support_over'].name} "
-                      "(P k / N)", size, base)
-    return tuple(Crossover(op.output.name, "delta", axis, ROUTED_SELECTION.name, "identity", Fraction(0),
-                           size.get(axis), (count,), None if base is None else base ** (-1 / float(size.get(axis))),
-                           -1, 1.0, (), False, (ROUTED_SELECTION,), "below")
+    size, selected = terms
+    counts = (BaseCount("selected", f"positions per step selecting a member of {op.attrs['support_over'].name} "
+                        "(P k / N)", size, selected),
+              BaseCount("positions", "positions per step (P)", uses, base))
+    return tuple(Crossover(op.output.name, "delta", axis, ROUTED_SELECTION.name, "coverage", Fraction(0),
+                           size.get(axis), counts,
+                           None if selected is None else selected ** (-1 / float(size.get(axis))), 1, 1.0, (), False,
+                           (ROUTED_SELECTION, BALANCED_EXPOSURE), "below")
                  for axis in sorted(size.axes) if size.get(axis) < 0)
 
 

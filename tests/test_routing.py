@@ -699,8 +699,10 @@ def test_a_routed_members_selection_ends_where_p_k_over_n_falls_below_one():
     P k / N positions, which falls with N; below one a member goes unselected at some steps, which `balanced exposure`
     (conditioned on a selected position) does not read. Each member use states it and its change, and what reads it,
     leaves its exponent 0 for -1 at c = P k / N = 1 (B T k / N at the case's counts), along the experts only, and is
-    crossed where c's share of P(selected) moves the slope by the tolerance compared at. The router's columns carry the
-    selection too (its gradient for member e sums over the positions selecting e)."""
+    crossed where P(selected) = 1 - (1 - k / N)^P's slope (solved here numerically) departs from 0 by the tolerance
+    compared at, not where c / (1 + c)'s would. The router's columns carry the selection too (its gradient for member
+    e sums over the positions selecting e)."""
+    from scipy.optimize import brentq
     from tensor_engine import validate
     d, kwargs = _route_case_derivation(ADAM)
     selected = kwargs["batch"] * kwargs["seq"] * MOE_BASE["topk"] / MOE_BASE["experts"]
@@ -710,16 +712,21 @@ def test_a_routed_members_selection_ends_where_p_k_over_n_falls_below_one():
         (found,) = {(c.axis, c.holds, c.leading, c.dropped, c.crossover) for c in d.crossovers[("delta", name)]
                     if c.claim == ROUTED_SELECTION.name}
         assert found == ("experts", "below", 0, -1, pytest.approx(selected))
-    # P(selected) ~ c / (1 + c) has local slope -1 / (1 + c) along the experts: it reaches a tolerance t at
-    # c = 1 / t - 1, i.e. the ratio selected * t / (1 - t)
+    positions, share = kwargs["batch"] * kwargs["seq"], Fraction(MOE_BASE["topk"], MOE_BASE["experts"])
+
+    def slope(ratio, h=1e-6):       # d log P(selected) / d log ratio, N = ratio N_base
+        def log_p(x):
+            return math.log1p(-(1 - float(share) * math.exp(-x)) ** positions)
+        return (log_p(math.log(ratio) + h) - log_p(math.log(ratio) - h)) / (2 * h)
     t = validate.SMALL_SIZES
-    last = selected * t / (1 - t)
+    last = brentq(lambda r: slope(r) + t, 1, selected, xtol=1e-12)
+    assert abs(last / (selected * t / (1 - t)) - 1) > 0.1       # c / (1 + c)'s reading, slope -1 / (1 + c)
 
     def crossing(ratios):
         return {key for key, found in d.crossed_along("experts", ratios, step=1, tolerance=t).items()
                 if any(c.claim == ROUTED_SELECTION.name for c in found)}
-    assert {("delta", "W_gate"), ("delta", "routed"), ("delta", "res")} <= crossing((1, 2 * last))
-    assert not crossing((1, last)) and last > 4          # the case's own ratios (1, 2, 4) stay compared
+    assert {("delta", "W_gate"), ("delta", "routed"), ("delta", "res")} <= crossing((1, last * (1 + 1e-6)))
+    assert not crossing((1, last * (1 - 1e-6))) and last > 4        # the case's own ratios (1, 2, 4) stay compared
     assert not any(c.claim == ROUTED_SELECTION.name for found in d.crossovers.values() for c in found
                    if c.axis != "experts")
 

@@ -48,9 +48,11 @@ class Crossover:
     """At op ``tensor``'s ``quantity`` rule, the claim term of exponent ``dropped`` along ``axis`` falls below the one
     of exponent ``leading`` while the counts in ``base`` are fixed along it: ``leading`` holds above ``crossover``
     (``holds`` "above"); "below": a min's exponent ``leading`` holds only below it (the rank reading's,
-    `calculus.RankReading.bounds`). ``crossover``: the ratio to the base build where they are equal (None: unknown);
-    ``kind``: `Claim.terms_kind`; ``constant``: the terms' constants' ratio there (the rank reading's: the lag lift L,
-    `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms differ in, read at 1
+    `calculus.RankReading.bounds`), or a coverage's (``kind`` "coverage": 1 - (1 - q)^P, P draws each covering with
+    chance q, terms 1 and P q, ``base`` the counts (P q, P), `coverage_max_ratio`). ``crossover``: the ratio to the base
+    build where they are equal (None: unknown); ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms'
+    constants' ratio there (the rank reading's: the lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1);
+    ``unit``: the non-count arguments the terms differ in, read at 1
     (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an upper bound;
     ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`)."""
     tensor: str
@@ -75,6 +77,8 @@ class Crossover:
             raise ValueError(f"crossover holds {self.holds!r}: 'above' or 'below'")
         if self.regime not in REGIMES:
             raise ValueError(f"crossover regime {self.regime!r}: one of {REGIMES}")
+        if self.holds == "below" and self.kind not in ("alternatives", "coverage"):
+            raise ValueError(f"a below crossover's terms are alternatives or a coverage, not {self.kind!r}")
 
     def applies(self, step: int) -> bool:
         """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step
@@ -102,16 +106,13 @@ class Crossover:
 
     def max_ratio(self, tolerance: float | None = None) -> float | None:
         """The ratio along the axis up to which the derived exponent holds: unbounded for an "above" one; for a "below"
-        one its crossover (None: unknown), or, for an identity's terms given a slope ``tolerance``, where the dropped
-        term's share moves the local slope by it (`min_ratio`'s mirror: past the crossover it is all of it)."""
+        one its crossover (None: unknown), or, for a coverage given a slope ``tolerance``, where its exact local slope
+        departs from ``leading`` by it (`coverage_max_ratio`)."""
         if self.holds != "below":
             return math.inf
         if self.kind == "alternatives" or self.crossover is None or tolerance is None:
             return self.crossover
-        gap = abs(float(self.leading - self.dropped))
-        if gap <= tolerance:
-            return math.inf
-        return self.crossover * (gap / tolerance - 1) ** (-1 / abs(self.power * gap))
+        return coverage_max_ratio(self, tolerance)
 
     def crossed_by(self, lowest: float, widest: float, tolerance: float | None = None) -> bool:
         """Whether ratios from ``lowest`` to ``widest`` reach where the derived exponent does not hold (unknown: they
@@ -291,6 +292,38 @@ class Rise:
         """Its value with ``uses`` positions per step and ``size`` a dim's size (a `Mono`'s: its factor over the
         base)."""
         return self.stated.rise(self.op, size, uses, self.degrees)
+
+
+def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
+    """The ratio along ``c``'s axis up to which its coverage 1 - (1 - q)^P keeps its local slope within ``tolerance``
+    of 0 (None: P moves along the axis, not derived). With P fixed and q ~ ratio^b (b = ``c.dropped`` < 0) the slope
+    is b h(y), y = -log(1 - q), h = P (e^y - 1) / (e^(P y) - 1): h falls from 1 to 0 as y grows (P > 1: d log h / dy =
+    (phi(y) - phi(P y)) / y, phi(z) = z / (1 - e^-z) increasing), so its crossing is one y, found by bisection; for
+    P = 1 (h = 1) the slope is b down to q = 1."""
+    covered, draws = c.base
+    if draws.size.get(c.axis) != 0 or draws.base is None:
+        return None
+    b = float(c.dropped)
+    if -b <= tolerance:
+        return math.inf
+    target = math.log(tolerance / -b)
+
+    def log_expm1(z):   # log(e^z - 1), finite for every z > 0
+        return z + math.log(-math.expm1(-z))
+
+    def log_h(y):
+        return math.log(draws.base) + log_expm1(y) - log_expm1(draws.base * y)
+
+    q = 1.0
+    if draws.base > 1:
+        low, high = 0.0, 1.0
+        while log_h(high) > target:
+            low, high = high, 2 * high
+        for _ in range(200):
+            mid = (low + high) / 2
+            low, high = (mid, high) if log_h(mid) > target else (low, mid)
+        q = -math.expm1(-(low + high) / 2)
+    return (covered.base / draws.base / q) ** (1 / -b)
 
 
 def stated(found: Iterable[Crossover]) -> tuple[Stated, ...]:

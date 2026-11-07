@@ -585,9 +585,10 @@ BALANCED_EXPOSURE = Stated(
 
 ROUTED_SELECTION = Stated(
     "routed member selected every step",
-    "Each member of a top-k route is selected at every step; in truth with probability between c / (1 + c) and "
-    "2 c / (1 + c), c = P k / N. Where c falls along an axis the member's expected change falls with it; no rule reads "
-    "this, so its change rows are crossed there (`route.selection_crossovers`).")
+    "Each member of a top-k route is selected at every step; in truth with probability 1 - (1 - k / N)^P under "
+    "balanced exposure (between 1 - e^-c and min(1, c), c = P k / N). Where c falls along an axis the member's "
+    "expected change falls with it; no rule reads this, so its change rows are crossed where that law's slope departs "
+    "from 0 (`route.selection_crossovers`).")
 
 ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",

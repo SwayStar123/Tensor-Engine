@@ -12,7 +12,7 @@ from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
 from tensor_engine.claims.core import TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
 from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT,
-                                     BaseCount, Reach, crossovers, reach)
+                                     BaseCount, Crossover, Reach, coverage_max_ratio, crossovers, reach)
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import Assumptions
@@ -411,3 +411,37 @@ def test_periodic_rates_find_no_period_for_irregular_rows():
     target = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     reached = reach(target, None, None, no_base[0]["a"], None)
     assert reached.direction == MIXED and "under some probes of the claim and not under others" in reached.why
+
+
+def _coverage(draws: int, covered: int, along: int = 0, dropped=Fraction(-1)) -> Crossover:
+    """A coverage 1 - (1 - q)^P over P = ``draws`` (growing as n^``along``), P q = ``covered``, q shrinking as
+    n^``dropped``."""
+    counts = (BaseCount("covered", "P q", Mono.of(n=dropped + along), covered),
+              BaseCount("draws", "P", Mono.of(n=along), draws))
+    return Crossover("t", "delta", "n", "c", "coverage", Fraction(0), dropped, counts,
+                     covered ** (-1 / float(dropped)), 1, 1.0, (), False, holds="below")
+
+
+@pytest.mark.parametrize("draws", [2, 8, 64])
+def test_a_coverage_holds_until_its_exact_slope_departs_by_the_tolerance(draws):
+    """`coverage_max_ratio` against the slope of log(1 - (1 - q / r)^P) in log r, solved numerically here; for P = 1 it
+    is b everywhere, so the exponent holds only up to q = 1 (here the base)."""
+    from scipy.optimize import brentq
+
+    def slope(r, h=1e-6):
+        def log_p(x):
+            return math.log1p(-(1 - 0.5 * math.exp(-x)) ** draws)
+        return (log_p(math.log(r) + h) - log_p(math.log(r) - h)) / (2 * h)
+    c = _coverage(draws, draws // 2)
+    expected = brentq(lambda r: slope(r) + TOLERANCE, 0.5 + 1e-9, 1e6, xtol=1e-12)
+    assert c.max_ratio(TOLERANCE) == pytest.approx(expected, rel=1e-6)
+    assert _coverage(1, 1).max_ratio(TOLERANCE) == 1.0
+    assert c.max_ratio(2.0) == math.inf and c.max_ratio() == c.crossover
+
+
+def test_a_coverage_whose_draws_move_along_the_axis_is_not_derived():
+    """P moving along the axis is outside `coverage_max_ratio`'s law: unknown, so every range crosses it."""
+    c = _coverage(8, 4, along=1, dropped=Fraction(-2))
+    assert coverage_max_ratio(c, TOLERANCE) is None and c.crossed_by(1, 1 + 1e-9, TOLERANCE)
+    with pytest.raises(ValueError, match="below crossover's terms are alternatives or a coverage"):
+        replace(c, kind="identity")
