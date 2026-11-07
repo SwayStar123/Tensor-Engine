@@ -232,7 +232,7 @@ def test_no_order_of_an_mlp_rests_on_the_training_alignment():
 @pytest.mark.parametrize("refusal", [InvalidState, NoLimit])
 def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_alignment(monkeypatch, refusal):
     """Where only the init-scale recurrence (``aligned`` false) refuses a state, no fixed-point order is shown free of
-    the training-built alignment: every one rests on it, and the orders themselves are the aligned recurrence's."""
+    the training-built alignment: every nonzero one rests on it, and the orders themselves are the aligned recurrence's."""
     import tensor_engine.onset as onset_module
 
     d = derive_for(mlp(), SGD)
@@ -247,6 +247,8 @@ def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_al
     ahead = orders(derive_for(mlp(), SGD), SGD)
     assert ahead.update == clean.update and TRAINED_ALIGNMENT in ahead.stated
     assert all(ahead.rests_on_alignment("update", p) for p in clean.update[-1])
+    zero = [n for n, v in ahead.delta[-1].items() if v is None]       # an exactly-zero order rests on nothing
+    assert zero and not any(ahead.rests_on_alignment("delta", n) for n in zero)
 
 
 def test_orders_are_memoised_on_what_they_read():

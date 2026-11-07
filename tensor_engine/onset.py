@@ -571,7 +571,7 @@ def _orders(derivation, optimizer, damping: bool, reading) -> Orders:
         unaligned = None
     inputs = {t for t, tensor in derivation.graph.tensors.items() if tensor.producer is None}   # gradients unused
     rests = {q: frozenset(n for n, v in getattr(out, q)[-1].items()
-                          if (unaligned is None or getattr(unaligned, q)[-1][n] != v)
+                          if (v is not None if unaligned is None else getattr(unaligned, q)[-1][n] != v)
                           and not (q == "tensor_grad" and n in inputs))
              for q in QUANTITIES}
     out.trained_alignment = {q: names for q, names in rests.items() if names}
