@@ -54,7 +54,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   isotropic law, mixed fixed/slow clocks, typed claims. → `research/optimizer_calculus.md` "Open (task 79)"; SCG items
   → `research/scg_batch.md` "Open (todo, 2026-11-05)"
 - **The TP limit as the reference: leftovers.** The reference and the sweep are done (task 81); open: step-1
-  transients, uncertified nondegeneracy means, unheld crossovers, out-of-reach ops. → `research/tp_calculator.md`
+  transients, uncertified nondegeneracy means, unheld crossovers, out-of-reach ops; a regroup into a dim another
+  parameter indexes (heads into the residual's d_model) is linked graph-wide (`tape.conflates`): a sum over that dim
+  on a branch it does not carry can read CLT, and `Layout.collapsed` keeps its views past the merged contraction. → `research/tp_calculator.md`
   "The limit as the reference"
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
   derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`

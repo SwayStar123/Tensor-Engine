@@ -106,7 +106,7 @@ class _Basis:
         return self.cols.size
 
     def _parity_index(self, parity) -> int:
-        parity = None if parity is None else Parity.of(parity)      # `along` only on products (`odd`): views
+        parity = None if parity is None else Parity.of(parity)      # raw: `odd` restricts the product (a view folds)
         for i, p in enumerate(self.parities):
             if p == parity:
                 return i

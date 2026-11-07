@@ -382,6 +382,30 @@ def test_an_op_keeping_its_input_s_dims_links_none_of_them(op):
     assert layout.sum_of(par_mul(carried, {"U": -1}), [d])[1:] == layout.sum_of({}, [d])[1:]   # one draw: U U is even
 
 
+def test_a_merge_into_a_dim_another_parameter_indexes_links_instead_of_mapping():
+    """A merge of (heads, head_dim) conflates when its output dim also indexes a parameter not reading it (the
+    residual's d_model, as attnres): its keys cannot be mapped (`Layout.segments` is empty) and its dims are linked
+    graph-wide; into a dim only its reader indexes, it maps keys and links nothing."""
+    from tensor_engine.primitives.depth_read import attnres_graph
+    from tensor_engine.tp.tape import conflates
+
+    shared = attnres_graph(layers=1)
+    (merge,) = [op for op in shared.ops if op.output.name == "merge0"]
+    base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+    layout = Layout(shared, base, 2)
+    assert conflates(shared, merge) and layout.segments(merge) == ()
+    assert layout.linked["heads"] == layout.linked["d_model"] == frozenset({"heads", "d_model"})
+
+    g = Graph()
+    heads, head_dim, d, merged = g.dim("heads", width=1), g.dim("head_dim"), g.dim("d", width=1), g.dim("m", width=1)
+    o = g.linear(g.input("x", d), (heads, head_dim), "W_v")
+    g.loss(g.linear(g.reshape(o, (merged,), "merge"), d, "W_o"))
+    fresh = Layout(g, {"heads": 2, "head_dim": 8, "d": 16, "m": 16}, 2)
+    op = g.tensors["merge"].producer
+    assert not conflates(g, op) and fresh.segments(op) == ((frozenset({"heads"}), frozenset({"m"})),)
+    assert fresh.linked["heads"] == frozenset({"heads"})
+
+
 def test_a_fold_of_three_views_is_read_as_one_draw_on_its_first_sum():
     """A source carried by regroups onto b and onto c, multiplied with itself (S S#b S#c, all odd): `along` folds them
     into one view varying along a, b and c before it reads its masks, so a sum over an unrelated dim e is a law of

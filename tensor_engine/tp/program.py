@@ -63,7 +63,7 @@ from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
 from .series import Saturated, Scalar, Series, Term, par_generic, par_mul
-from .tape import Layout, Node, Tape, regroup
+from .tape import Layout, Node, Tape
 from .updates import Hyper, take_unreached
 
 
@@ -524,9 +524,9 @@ class LimitModel:
 
     def linear_map(self, op: Op, x: Node, fn, name: str, sums: tuple = (), axes: tuple | None = None) -> Node:
         """Apply a fixed map after checking its traced input and carrying its traced output layout (a regroup's keys
-        mapped onto its output dims, `tape.regroup`)."""
+        mapped onto its output dims, `Layout.segments`)."""
         axes = self.map_axes(op, x, name, axes)
-        return self.fixed_map(x, fn, axes, name, sums, segments=regroup(op, self.layout.base))
+        return self.fixed_map(x, fn, axes, name, sums, segments=self.layout.segments(op))
 
     def map_axes(self, op: Op, x: Node, name: str, axes: tuple | None = None) -> tuple:
         """A fixed map's output axes (default its output's traced layout), after checking its traced input."""

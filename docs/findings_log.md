@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-07 — A regroup into a dim another parameter indexes cannot carry keys per tensor
+
+TP limit, attnres (heads merged into the residual's d_model): mapping the gradient's keys back through the merge puts
+the residual's keys (unembed, W_o's output side) on heads, and the limit's attention gradients fall 7-13 % below finite
+width (`test_gradients_match_finite_width[attnres]`); the same graph merged into a fresh dim matches. Keeping the
+gradient's keys instead moves parallel_block's step-1 rows from real to open (the fresh-dim graph keeps them real). Such
+a regroup (`tape.conflates`) is linked graph-wide, as before task 81; per-tensor views elsewhere. Open: the link on a
+branch the regroup does not carry.
+
 ## 2026-11-07 — A one-source depth read's query takes no step; the engine reads it nonzero
 
 TP reference, fuzz 34 under Adam (`experiments/onset_attainment.py`'s recipe, `limit_reference`, steps 1-6): the depth
