@@ -1,8 +1,7 @@
 # Done
-- **Engine speed (task 89, 2026-11-06).** Byte-identical results. The solver evaluates each solution once per
-  `rule_memo` scope, and one-shot LPs share a per-thread `Highs`. The memo restarts at a key bound, which stopped
-  DeepSeek SP's unbounded memory growth (now 5.1 GB peak, 61 min). Fast tier 28:06 → 23:21 on the same box. Rule
-  closures, case-split model reuse and superset pruning were measured at ≤ 1 % or never firing, and not merged.
+- **Engine speed (task 89, 2026-11-07).** Byte-identical results. Each solution evaluated once per derivation,
+  one-shot LPs on a shared `Highs`, bounded rule memos; diverging sweeps stop at a proved constant growth and report its
+  rate. DeepSeek SP 60 s (master: killed at 10 GB); fast tier −3 %. Entry-point scripts import their own checkout.
 - **mHC depth against p21 (task 87, 2026-11-06).** Rules agree; depth-transferred Sinkhorn ε reads as ε = 0 (SGD
   mixer lr L, Adam ε L^-1); Sinkhorn leakage and stream consensus stated.
 - **Generality audit group 4 (task 91, 2026-11-06).** GA2-P-2: the delta rule's memory is one structural rule,
