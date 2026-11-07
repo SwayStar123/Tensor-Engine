@@ -4,10 +4,15 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 `docs/todo.md`. A snapshot: check it against `gh pr list` and `git log origin/master`.
 
 ## Open PRs
-- Fix rounds: #134 (80b). #138 (85c: Codex review's must-fixes, activation_alignment as a Stated, verify).
+- Fix rounds: #134 (80b). #138 (85c, re-review round 2: regime reporting by replay, eager rulelang gains, shortconv
+  premise, sweep counters).
+- Task 95 (moonshots 3): #145 (p27), #146 (p24), #147 (p26), #143 (P29–P35 prompts, p25 triage): self-check. Open:
+  attention / pool with keys and values from one input (measured o ~ max(T^-1/2, n^-1/2), engine −1/2).
+- Master defect (from #138's run, plausible per review, not yet confirmed): RuleCheck
+  `test_every_branch_of_a_modelled_rule_is_exercised` fails; `rules.py` `gain_helper.wrapped` arm has no recorder.
 - Review fixes sent: #139 (90), #142 (81; then task 97, Gemma's own fraction). Self-check: #141 (77b). #135 (86): regenerating against #131.
-- #144 (task 94, coupled widths): self-check, Codex review. Then task 96 (exact Hotelling lack-of-fit for 1a.1, toy
-  optimum drift); JUPITER seed budgets go to the user after 96's re-derived counts.
+- #144 (task 94) merged. Task 96 running (exact Hotelling lack-of-fit for 1a.1, gate 2.1's drift TOST, toy optimum
+  drift); JUPITER seed budgets go to the user after 96's re-derived counts.
 
 ## Running
 - Tasks 77–81 (task 76 has landed; they apply their PR-body todo changes after merging master):
