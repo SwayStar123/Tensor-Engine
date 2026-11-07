@@ -10,9 +10,9 @@ whatever the inputs' correlation across positions); grown (aligned) taps a coher
 Cauchy-Schwarz). At a fixed K (every real kernel) both read sigma + x: the op passes its input's scale times its taps'.
 Over a growing K each coherent reading of the taps' update or grown taps on the window (their tested input) states its
 tested-use premise (`rules.tested_use_stated`, at the declared P_eff = 1), and each reading at `activation_alignment`
-states `ACTIVATION_ALIGNMENT`. The input gradient is the transposed convolution, the same window sum over the next K output gradients. The taps' gradient
-sums g_t x_{t-j} over positions; per position (the engine's convention, `rules.param_activation`) its entries are
-g + x, like a gain's.
+states `ACTIVATION_ALIGNMENT`. The input gradient is the transposed convolution, the same window sum over the next K
+output gradients. The taps' gradient sums g_t x_{t-j} over positions; per position (the engine's convention,
+`rules.param_activation`) its entries are g + x, like a gain's.
 """
 from __future__ import annotations
 

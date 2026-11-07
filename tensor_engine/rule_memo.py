@@ -217,8 +217,8 @@ class Logs:
 
     def replay(self) -> None:
         if not self.replayable():
-            raise RuntimeError("replaying a computation recorded outside `claim_reads` or a change `regimes_read` inside "
-                               "one would drop its readings")
+            raise RuntimeError("replaying a computation recorded outside `claim_reads` or a change `regimes_read` "
+                               "inside one would drop its readings")
         log_claim_reads(self.claims, self.reads)
         log_regimes(self.regimes)
         semantics.record_taken(self.branches)

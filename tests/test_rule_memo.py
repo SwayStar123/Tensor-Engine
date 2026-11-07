@@ -411,8 +411,8 @@ def test_an_entry_is_replayed_only_where_every_recorded_read_is_the_same():
 
 
 def test_a_change_regimes_log_is_replayed_from_the_entry_recorded_inside_one():
-    """Inside a change `regimes_read` (``inputs`` None) a recorded call keeps the regimes it read and a replay logs them;
-    an entry recorded outside one holds none, so it runs again there; a backward `regimes_read` always runs."""
+    """Inside a change `regimes_read` (``inputs`` None) a recorded call keeps the regimes it read and a replay logs
+    them; an entry recorded outside one holds none, so it runs again there; a backward `regimes_read` always runs."""
     regime, runs = Stated("memo regime", "read by the fixture"), []
     graph = Graph()
     op = graph.scale(graph.input("x", graph.dim("d", width=1)), None, "s").producer
