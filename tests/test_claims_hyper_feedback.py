@@ -1,10 +1,12 @@
 """Area HyperFeedback: the claims in tensor_engine/claims/hyper_feedback.py.
 
 (a) the secant split of the shipped `torch_ops.hyper_update` block, with mixing, write and branch read from the stream:
-    transport-plus-write and feedback maps integrated along the segment of two executed trajectories;
-(b) the expansion over feedback passes against two executed forward passes, the Gram polynomial of the squared norm,
-    its coefficients recovered from the curve, and the nonnegative-mixture bound on the norm;
-(c) the truncation bounds, with the operator bounds computed as spectral norms of the secant operators.
+    transport-plus-write and feedback maps integrated along the segment of two executed trajectories; the shipped
+    `torch_ops.sinkhorn` is C^1 across softmax max ties;
+(b) the expansion over feedback passes against two executed forward passes, the Gram polynomial of the squared norm and
+    of the state's RMS, its coefficients recovered from the curve, and the nonnegative-mixture bound on the norm;
+(c) the truncation bounds, with the operator bounds computed as spectral norms of the secant operators, and each secant
+    operator's norm at most the largest of its integrand's norms on the segment.
 The secant operators are those of the executed trajectories: the claims take them as given, nothing here derives them.
 The pass parts V_(L,k) in (b) and (c) come from `coefficients`, a Python reimplementation of the Lean recurrence.
 """
@@ -140,6 +142,20 @@ def test_stack_with_different_pass_parameters_has_parameter_source():
     assert torch.allclose(sum(parts), (x_plus - x_minus).reshape(-1), rtol=0, atol=2e-10)
 
 
+def test_sinkhorn_jacobian_is_continuous_across_max_ties():
+    gen = torch.Generator().manual_seed(5)
+    tie = torch.randn(N, N, generator=gen, dtype=DT)
+    tie[:, 1] = tie[:, 0]                                           # every row's max shift switches here
+    tie[:, 0] += 3.0
+    tie[:, 1] += 3.0
+    jac = jacobian(lambda v: torch_ops.sinkhorn(v.reshape(N, N), eps=1e-3).reshape(-1), tie.reshape(-1))
+    for sign in (1.0, -1.0):
+        moved = tie.clone()
+        moved[:, 0] += sign * 1e-7
+        near = jacobian(lambda v: torch_ops.sinkhorn(v.reshape(N, N), eps=1e-3).reshape(-1), moved.reshape(-1))
+        assert torch.allclose(near, jac, rtol=0, atol=1e-5)
+
+
 # ----- (b) the expansion --------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("seed,depth", [(0, 1), (1, 3), (2, 6)])
@@ -167,6 +183,10 @@ def test_gram_polynomial_of_the_squared_norm(seed):
         assert torch.allclose(state, curve, rtol=1e-10, atol=1e-12)
         poly = sum(gram[i, j] * z ** (i + j) for i in range(depth + 1) for j in range(depth + 1))
         assert float(state @ state) == pytest.approx(float(poly), rel=1e-9)
+        rms = float(state.reshape(N, D).pow(2).mean().sqrt())
+        assert rms ** 2 == pytest.approx(float(poly) / (N * D), rel=1e-9)
+        rms_mixture = sum(abs(z) ** k * float(parts[k].pow(2).mean().sqrt()) for k in range(depth + 1))
+        assert rms <= rms_mixture * (1 + 1e-12)
         mixture = sum(abs(z) ** k * float(parts[k].norm()) for k in range(depth + 1))
         assert float(state.norm()) <= mixture * (1 + 1e-12)
     # the coefficients h_s = sum_(i+j=s) <V_i, V_j> are recovered from the curve on an interval
@@ -188,6 +208,22 @@ def test_gram_polynomial_of_the_squared_norm(seed):
 
 
 # ----- (c) the truncation -------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("seed", range(3))
+def test_secant_norm_is_at_most_the_segment_sup(seed):
+    gen = torch.Generator().manual_seed(seed + 20)
+    block = Block(gen, 0.8)
+    x = torch.randn(N, D, generator=gen, dtype=DT)
+    delta = 0.4 * torch.randn(N, D, generator=gen, dtype=DT)
+    a, b = secant_operators(block, x, delta)
+    grid = [x + float(t) * delta for t in np.linspace(0.0, 1.0, 65)]
+    sup_a = max(float(torch.linalg.matrix_norm(_flat_jacobian(lambda y: block.transport(y, xt), xt), 2))
+                for xt in grid)
+    sup_b = max(float(torch.linalg.matrix_norm(_flat_jacobian(lambda y: block.feedback(y, xt), xt), 2))
+                for xt in grid)
+    assert float(torch.linalg.matrix_norm(a, 2)) <= sup_a * (1 + 1e-9)
+    assert float(torch.linalg.matrix_norm(b, 2)) <= sup_b * (1 + 1e-9)
+
 
 def _bounds(ops):
     a = [max(1.0, float(torch.linalg.matrix_norm(a_l, 2))) for a_l, _ in ops]

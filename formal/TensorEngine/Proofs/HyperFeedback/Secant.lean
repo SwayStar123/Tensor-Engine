@@ -41,6 +41,32 @@ theorem exact_secant_recurrence (F : E → E) (x Δ : E) (P Q : ℝ → E →L[�
     (hqapp.intervalIntegrable 0 1)
 
 omit [CompleteSpace E] in
+/-- The secant operator's norm is at most a bound on the family's norms over `[0, 1]`. -/
+theorem norm_secantOperator_le (P : ℝ → E →L[ℝ] E) {C : ℝ} (hC : ∀ t ∈ Set.Icc (0 : ℝ) 1, ‖P t‖ ≤ C) :
+    ‖secantOperator P‖ ≤ C := by
+  have h := intervalIntegral.norm_integral_le_of_norm_le_const (a := 0) (b := 1) (f := P) fun t ht =>
+    hC t (Set.Ioc_subset_Icc_self (by simpa [Set.uIoc_of_le zero_le_one] using ht))
+  simpa [secantOperator] using h
+
+/-- The supremum of the family's norms over `[0, 1]`. -/
+noncomputable def segmentSup (P : ℝ → E →L[ℝ] E) : ℝ :=
+  ⨆ t : Set.Icc (0 : ℝ) 1, ‖P t‖
+
+omit [CompleteSpace E] in
+/-- A continuous family's norms on `[0, 1]` are at most their supremum. -/
+theorem norm_le_segmentSup (P : ℝ → E →L[ℝ] E) (hP : Continuous P) {t : ℝ} (ht : t ∈ Set.Icc (0 : ℝ) 1) :
+    ‖P t‖ ≤ segmentSup P := by
+  have hb : BddAbove (Set.range fun s : Set.Icc (0 : ℝ) 1 => ‖P s‖) :=
+    (isCompact_range (hP.comp continuous_subtype_val).norm).bddAbove
+  exact le_ciSup hb ⟨t, ht⟩
+
+omit [CompleteSpace E] in
+/-- A continuous family's secant operator has norm at most the family's supremum over `[0, 1]`. -/
+theorem norm_secantOperator_le_segmentSup (P : ℝ → E →L[ℝ] E) (hP : Continuous P) :
+    ‖secantOperator P‖ ≤ segmentSup P :=
+  norm_secantOperator_le P fun _ ht => norm_le_segmentSup P hP ht
+
+omit [CompleteSpace E] in
 /-- Per-block secant identities imply the feedback recurrence at `z = 1`. -/
 theorem stack_difference_recurrence (Xplus Xminus : ℕ → E)
     (A B : ℕ → E →ₗ[ℝ] E) (f : ℕ → E)

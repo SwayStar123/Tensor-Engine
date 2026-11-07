@@ -3,13 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-06 — The gain-1 cycle's mixture is an alignment case of a signed Gram polynomial
+## 2026-11-06 — The gain-1 cycle's mixture bounds a feedback expansion's RMS
 
-Refines the gain-1-cycle entry below (HyperFeedback claims, p18). With the pass marker z, the change of a stack of
-hyper-residual blocks is exactly Σ_k z^k V_k (V_k: k mixer-feedback passes), so RMS² is the Gram polynomial
-Σ_(i,j) ⟨V_i, V_j⟩ z^(i+j), whose cross terms may be negative. The finding's nonnegative mixture Σ_k w_k y^(kμ/p) is
-an upper bound (RMS ≤ Σ_k |z|^k ‖V_k‖), equal to RMS with w_k = ‖V_k‖ only when the V_k lie on a common ray; and z is
-not identified with y^(μ/p). The conclusion (law undetermined, fit the tied row directly) stands.
+Refines the gain-1-cycle entry below (HyperFeedback claims, p18). Two executed stacks of hyper-residual blocks differ by
+Σ_k z^k V_k at z = 1, z a marker on the mixer feedback and V_k the part with k feedback passes. In z, the state's RMS²
+is (1/(nd)) Σ_(i,j) ⟨V_i, V_j⟩ z^(i+j), with cross terms of either sign, and RMS ≤ Σ_k |z|^k RMS(V_k), equal for
+z ≥ 0 when the V_k lie on a common ray. This concerns the expansion in z, not the engine's row, a law in y; z is not
+identified with y^(μ/p). The conclusion (law undetermined, fit the tied row directly) stands.
 
 ## 2026-11-06 — mHC depth rules match p21; mixing-only gradients are upper bounds; Sinkhorn ε reads at depth scale
 

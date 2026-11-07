@@ -242,8 +242,9 @@ before they are relied on.
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
 - A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
   or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04); on a gain-1
-  cycle (no raised fixed point) the row is a signed Gram polynomial in the pass marker, a nonnegative mixture of powers
-  only under alignment, with weights not derived: its law is undetermined (2026-11-06).
+  cycle (no raised fixed point) its law is undetermined, the mixture's weights not derived; a stack's change expanded
+  in a feedback-pass marker z has RMS at most the nonnegative mixture Σ_k |z|^k RMS(V_k), equal on a common ray, but
+  z is not identified with the row's y (2026-11-06).
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
 - Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter
@@ -494,7 +495,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [The gain-1 cycle's mixture is an alignment case of a signed Gram polynomial](findings_log.md#2026-11-06--the-gain-1-cycles-mixture-is-an-alignment-case-of-a-signed-gram-polynomial)
+- [The gain-1 cycle's mixture bounds a feedback expansion's RMS](findings_log.md#2026-11-06--the-gain-1-cycles-mixture-bounds-a-feedback-expansions-rms)
 - [mHC depth rules match p21; mixing-only gradients are upper bounds; Sinkhorn ε reads at depth scale](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale)
 - [One-step changes along a sequence tied to width fall below the engine, even at fixed memory (open)](findings_log.md#2026-11-06--one-step-changes-along-a-sequence-tied-to-width-fall-below-the-engine-even-at-fixed-memory-open)
 - [A scan's memory is min(sequence, decay horizon, erasure horizon); an erasing scan's growing memory is refused](findings_log.md#2026-11-06--a-scans-memory-is-minsequence-decay-horizon-erasure-horizon-an-erasing-scans-growing-memory-is-refused)
