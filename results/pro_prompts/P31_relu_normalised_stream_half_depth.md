@@ -1,0 +1,23 @@
+I need the trained-transport theorem for a normalised (nGPT-style) residual stream at the depth exponent α = ½ with ReLU branches, at fixed width, uniformly in depth. A scaling engine's α = ½ depth rules for normalised streams rest on a stated transport clause; a previous theorem proves it for C³ activations, but the shipped stack uses ReLU, where that proof does not apply. It will be formalised in Lean 4 + Mathlib.
+
+Give the complete end-goal result with full proofs. Label every claim **proved**, **heuristic** or **numerical**, and use named lemmas with explicit hypotheses. If the target is false, give the counterexample and the strongest true replacement. Then go further: generalise, harden, or state the most valuable next result.
+
+## Setting
+Width n fixed (≥ 4), depth L → ∞, r = √n, stream on the sphere S_r. Block map G_ℓ(h) = N_r(h + c a_ℓ ⊙ (B_ℓ(h) − h)), N_r(x) = rx/‖x‖, c = L^{−1/2}, a_ℓ ∈ ℝ^n trainable (init 𝟙), branch B_ℓ(h) = F_ℓ(h)/√(ε_b + ‖F_ℓ(h)‖²/n) with floor ρ = √ε_b > 0 independent of L, F_ℓ(h) = W_b ReLU(W_a h), W_a ∈ ℝ^{n_ff×n}, W_b ∈ ℝ^{n×n_ff} with n_ff/n fixed, Gaussian entries of variance 1/fan-in, independent across layers. Training: t fixed Adam steps with η_a ≤ κ_a c, η_W ≤ κ_W c/n. Let u ∈ [0, t] index the piecewise-linear interpolation of parameters from init to step t. Because ReLU kinks make classical Jacobians undefined at mask crossings, the transport quantity is the Lipschitz constant on the sphere:
+  Z_{n,L} = sup_u sup_{ℓ<m≤L} Lip(G^u_{m−1} ∘ ⋯ ∘ G^u_ℓ |_{S_r}).
+
+## Take as given (proved; quote, do not re-derive)
+- **Smooth fixed-width theorem** (Theorem 1 of your previous answer; checked by us, not formalised). With φ ∈ C³ (φ, φ', φ'', φ''' of polynomial growth) in place of ReLU, the same floor, t Adam steps (0 ≤ β_1 < 1, 0 < β_2 < 1) and the lrs above, {Z_{n,L}: L ≥ L_0} (sup over the sphere of the tangent derivative norm) is bounded in probability; the pre-normalisation RMS is ≥ ½ and the block average of 1/√(ε_b + RMS(F_ℓ)²) is ≤ 1/ρ along the interpolation.
+- **Adam movement cap** (Lemma 2, proved; checked by us). |m̂_s|/(√v̂_s + ε_A) ≤ C_s, C_s² = ((1−β_1)²/(1−β_1^s)²)((1−β_2^s)/(1−β_2)) Σ_{k<s}(β_1²/β_2)^k; with Γ_t = Σ_{s≤t} C_s: ‖a^u_ℓ − 𝟙‖_∞ ≤ κ_aΓ_t c, ‖W^u_ℓ − W^0_ℓ‖_op ≤ ‖·‖_F ≤ κ_WΓ_t c. No gradient bound is used.
+- **Pullback lemma** (Lemma 7, proved, deterministic; checked by us). If the initial flow Φ_j = f_{j−1} ∘ ⋯ ∘ f_0 has first derivatives and inverse first and second derivatives bounded by H ≥ 1, and sup_u ‖g^u_j − f_j‖_{C¹} ≤ δ_j (no independence), then sup ‖Dg^u_{m←ℓ}‖ ≤ H² exp(3H² Σ_j δ_j). In Theorem 1, δ_ℓ = c²R_ℓ = R_ℓ/L with R_ℓ a polynomial envelope in the initial matrix norms; the global C³ regularity of the initial flow over the whole sphere (including inverses) is the step that needs smoothness.
+- **One trajectory is not enough** (Lemma 4, proved). Bounds along the initial trajectory do not control perturbed trajectories; the whole-sphere flow is needed.
+- **α = 1 is dimension-free** (Theorem 8, being formalised). With c = 1/L, φ ∈ C¹, ‖φ'‖_∞ ≤ M_φ, ‖a_ℓ‖_∞ ≤ A, ‖W_ℓ − W_ℓ^0‖_op ≤ D_a, D_b: for L ≥ 4A, Z_{n,L} ≤ exp[A(5 + (1/L)Σ_ℓ M_ℓ)], M_ℓ = (M_φ/ρ)(‖W^0_{a,ℓ}‖ + D_a)(‖W^0_{b,ℓ}‖ + D_b), and sup_{n,L} P(Z > exp[A(5 + M̄/δ)]) ≤ δ with M̄ = (M_φ/ρ)(7 + D_a)(7 + D_b).
+- **ReLU facts** (checked by us). The raw inverse branch RMS is infinite with probability 2^{−n_ff} at init (F_ℓ(h) = 0 when every coordinate of W_a h is ≤ 0); only the floored average is controlled. A flipped mask is an O(1) change of the branch derivative, so ‖g^u − f‖_{C¹} is not O(c²) for ReLU.
+- **Init result** (numerical constants). At init, stream ε = 0, E sup_{ℓ<m} ‖T_{m←ℓ}‖² is bounded uniformly in L at each fixed n ≥ 4.
+
+## Target
+1. Prove {Z_{n,L}: L ≥ L_0} is bounded in probability at fixed n under the α = ½ rules with ReLU, along the whole interpolation; or give a counterexample (Z_{n,L} → ∞ in probability as L → ∞, e.g. by mask flips accumulating coherently over L blocks) and the strongest true replacement. Candidate routes: a Lipschitz/BV version of the pullback lemma where δ_j measures a Lipschitz-constant change on the sphere; smoothing ReLU at scale δ with bounds uniform in L before δ → 0; or a weaker transport (sup over finitely many data inputs, or an L² average over the sphere) that suffices for the engine's α = ½ lr derivation.
+2. The same for the ReLU initial flow alone (t = 0) as a sup over the sphere, which the given init result (a different quantity) does not cover.
+3. State exactly which ReLU-specific mechanism (mask flips, zero-branch atoms, kink measure) each hypothesis excludes.
+
+Beyond these: stream ε > 0, and the width dependence of the bound (n → ∞ jointly with L).
