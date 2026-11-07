@@ -59,7 +59,7 @@ def test_an_unsettled_derivation_s_coefficients_are_refused():
 
 def _swept(writes, monkeypatch) -> tuple[bool, Mono]:
     """`solve._sweep_changes` on one stream swept x -> max(x, writes(x)) from no change: (settled, its value)."""
-    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak):
+    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
         x = streams.get("s", {}).get("prop")
         new = mono_max([v for v in (x, writes(x)) if v is not None])
         return SimpleNamespace(settled=True, issues=[]), None, None, {"s": {"prop": new}}
