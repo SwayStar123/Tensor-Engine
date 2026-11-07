@@ -323,12 +323,18 @@ class _Registry(dict):
         return parameter.member(float(value))
 
 
+def _parameter(fn: str, options: dict):
+    """``fn``'s family parameter (None: not a family), refusing any other option."""
+    parameter = ACTIVATIONS[fn].parameter
+    if set(options) - ({parameter.option} if parameter else set()):
+        raise ValueError(f"{fn}: options {options} are not its parameter")
+    return parameter
+
+
 def key(fn: str, params: dict) -> str:
     """The registry key of ``fn`` at these parameter values (a family member ``"<fn>@<value>"``; at the default,
     ``fn``)."""
-    parameter = ACTIVATIONS[fn].parameter
-    if set(params) - ({parameter.option} if parameter else set()):
-        raise ValueError(f"{fn}: options {params} are not its parameter")
+    parameter = _parameter(fn, params)
     value = params.get(parameter.option) if parameter else None
     return fn if value is None or value == parameter.default else f"{fn}@{value!r}"
 
@@ -336,9 +342,7 @@ def key(fn: str, params: dict) -> str:
 def member(fn: str, options: dict) -> tuple[str, dict]:
     """(registry name, parameter values) of ``fn`` called with these option values: an endpoint of its family is the
     activation it equals; a value outside the family's range is refused (no claim covers it)."""
-    parameter = ACTIVATIONS[fn].parameter
-    if set(options) - ({parameter.option} if parameter else set()):
-        raise ValueError(f"{fn}: options {options} are not its parameter")
+    parameter = _parameter(fn, options)
     if parameter is None or parameter.option not in options:
         return fn, {}
     value = float(options[parameter.option])

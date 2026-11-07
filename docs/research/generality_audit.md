@@ -81,8 +81,9 @@ Effort: S < 1 day, M days, L a week+.
 
 ## Closed
 - A2-6: a vanishing norm input gets a crossover note (`solve._eps_notes`). S-4: not reproduced. L-4: a work item.
-- Task 80: F-8 (size-1 feature broadcasts), L-1 (each routed claim names the executed op), L-2 (no attainment
-  fallback), L-3 (AbsInt moments are ActMoments claims), L-5 (sin cites `act_sin_moment`), L-7 (prose; `used_by` references resolve).
+- Task 80: F-8 (size-1 feature broadcasts), L-1 (each routed claim names the executed op), L-2 (no
+  attainment fallback), L-3 (AbsInt moments are ActMoments claims), L-5 (sin cites `act_sin_moment`), L-7 (prose;
+  `used_by` references resolve).
 - Fixed since 2026-11-03: `test_update_norms` hand slope, `test_routing.py:343`.
 - P-2, P-7 (task 91): the delta rule's memory is min(seq, decay and erasure horizons); its init moments are exact
   under a stated law, a growing state refused.

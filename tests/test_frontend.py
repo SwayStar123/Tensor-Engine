@@ -5021,6 +5021,7 @@ def test_a_mean_of_bounded_entries_over_a_growing_count_is_bounded_but_not_a_sum
     assert (entry_tail(mean), entry_tail(total)) == (BOUNDED, None)
     g.loss(g.linear(g.act(mean, "exp", name="e"), g.dim("out"), "W_out"))
     assert bounded_input_range("e", "exp", EXP_CLAIMS) in derive(g).stated
+    lint(g, ADAM, sizes={"one": 1})     # a freed mean multiplier (a rescaling site) leaves exp no tail: no crash
 
 
 @pytest.mark.parametrize(("zero_init", "law", "tail"), (
@@ -5031,9 +5032,8 @@ def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_ini
     zero init gives zero, within any tail."""
     g = Graph()
     n = g.dim("hidden", width=1)
-    g.init_laws["W"] = law
-    if law is None:
-        del g.init_laws["W"]
+    if law is not None:
+        g.init_laws["W"] = law
     assert entry_tail(g.linear(g.input("x", g.dim("in")), n, "W", zero_init=zero_init)) == tail
 
 

@@ -469,9 +469,9 @@ loudly at trace time. Its suspect rules went to task 68 (#110). Status per gap:
     in-batch scores; a scan Lipschitz rule;
   - measured misses (GCN readout, CLIP `logit_scale`, GAT, Swin score paths): findings 2026-11-07 (open).
   - smaller: a literal constant fused into a mean or sum fails the graph check (`x.sum(-1) * 0.5`); `pretrained` is
-    known only after the build (a frozen gain's tail is refused at derive, not trace); `_capped` reads only the
-    immediate producer; sqrt's `strictly_positive` holds only on its floored domain; scan / position tables
-    overwrite a producer's layout (the IR does not mark a default layout from a verified one).
+    known only after the build (a frozen gain's tail is refused at derive, not trace); `primitives.act._capped`
+    reads only the immediate producer; sqrt's `strictly_positive` holds only on its floored domain; scan / position
+    tables overwrite a producer's layout (the IR does not mark a default layout from a verified one).
 - **R2, recurrences:** Python-loop scans lowered to a scan primitive (cumsum of log-gates → exp → kernel contraction,
   per p12's compositional framing; delta_rule or a diagonal scan for Mamba-1); module-attribute `torch_ops`
   recognition; nn.LSTM / GRU (crash → lowering or a clean refusal). Unblocks Mamba, RWKV, GLA, DeltaNet loops, LSTM /
