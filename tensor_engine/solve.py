@@ -2284,7 +2284,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
                 if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
                     read = d.param_stated.get(name, ()) + init_regimes.get(name, ())
                     d.param_stated[name] = tuple(dict.fromkeys(read))
-    from .onset import cancelled, onset, untrained
+    from .onset import TRAINED_ALIGNMENT, alignment_params, cancelled, onset, untrained
     zero = [name for name, value in (init or {}).items() if value == "zero"]     # with the graph's (`onset.zero_params`)
     # an untrained parameter takes no step, so no residue is amplified: the statement is the stepped ones'
     updates, cancels = onset(graph, zero).update, cancelled(graph) - untrained(graph)
@@ -2310,6 +2310,8 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
                 by_param[op.param.name] + primitives.of(op).stated(op, d.assumptions) + support_stated(op)))
+    for name in alignment_params(d, optimizer) & by_param.keys():     # attained from onset's fixed point on it only
+        by_param[name] = tuple(dict.fromkeys(by_param[name] + (TRAINED_ALIGNMENT,)))
     from .calculus import ORTHOGONAL_INPUT_CAPTURE
     from .capture import certificates, param_input_laws, require_input_laws
     laws = param_input_laws(d, updates)
