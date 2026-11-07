@@ -648,11 +648,13 @@ def test_score_rows_match_the_softmax_backward_under_their_law(name):
 
 ATTENTION_BASE = {"width": 8, "head": 8, "classes": 4}
 SKEWED_TARGETS = DataLaw(targets=(0.7, 0.1, 0.1, 0.1))     # a shared loss gradient: the loss kernel is not the identity
-# The approximation budget of the signal-covariance model (independent Gaussian score rows; the self-attended score q_t . k_t
-# is not exchangeable with the others), relative to each measured matrix: an explicit budget, as the MLP gain tests' 15%,
-# not a derived bound. Measured at 1800 seeds: findings 2026-10-24. With three jackknife standard errors added (W_q and W_k's
-# within-sequence SE is 3-9% of the matrix's norm) the effective within budget is 20-35% for them, 13-17% for W_v.
-SIGNAL_MODEL_ERROR = 0.10
+# UNVERIFIED: a budget for the error of the signal-covariance model (`softmax.SCORE_ROWS`, which states its error is
+# unbounded; the self-attended score q_t . k_t is not exchangeable with the others), relative to each measured matrix.
+# There is no derived bound (todo "Bound SCORE_ROWS's error"): the error is a term beyond the row law, not identified;
+# the measured deficit grows with T. Set after measuring (1800 seeds: findings 2026-10-24), not derived. With three
+# jackknife standard errors added (W_q and W_k's within-sequence SE is 3-9% of the matrix's norm) the effective within
+# budget is 20-35% for them, 13-17% for W_v.
+UNVERIFIED_SIGNAL_BUDGET = 0.10
 SIGNAL_SEEDS = 1800
 SIGNAL_SEED_POOL = hashed_seeds(SIGNAL_SEEDS, SIGNAL_SEED_BLOCK)
 
@@ -724,7 +726,8 @@ SIGNAL_CASES = {
     "zero_slot_cross_4q_6k": ({"mask": "none", "keys": 6, "zero_slot": True}, ATTENTION_BASE, 4),
     "key_bias": ({"mask": "none", "key_bias": True}, ATTENTION_BASE, 4),
 }
-# The approximation budget of the per-entry gradient mean square: an explicit budget, not derived. Inside it (1800 seeds):
+# UNVERIFIED: the per-entry gradient mean square's budget for the `softmax.SCORE_ROWS` error, set after measuring, not
+# derived (todo "Bound SCORE_ROWS's error"; its open deficits are pinned per cell, `OPEN_RMS`). Inside it (1800 seeds):
 # W_q 0.96 lookup; W_k 0.98-1.01 and W_v 0.84-0.99 below T = 16 (`test_attention_mask_signals`, 10,000 seeds: W_q 0.82
 # for a window over 8 keys, the slots 0.82-1.00). In this file a cell outside it, or within its sampling margin
 # (`sampling_sds`) of its edge (where a budget check would pass a regression of that size), is pinned two-sided
@@ -732,7 +735,7 @@ SIGNAL_CASES = {
 # random key bias (0.83); in `test_attention_mask_signals` the cells of its `OPEN_RMS` by its own calibrated rule (0.76-0.80);
 # T = 8 is pinned as a recorded deficit (W_q 0.807). Open: W_q is low (0.74-0.85; dense 0.85 / 0.81 / 0.77 at
 # T = 4 / 8 / 16), W_v falls with T (0.90 / 0.84 / 0.78), W_k is high on correlated operands (1.21).
-RMS_MODEL_ERROR = 0.20
+UNVERIFIED_RMS_BUDGET = 0.20
 
 
 def _predict_fresh(case, data, batch, keywords):
@@ -819,7 +822,7 @@ def _assert_matches_executed(engine, jackknife, parts=("within", "across")):
     for part, predicted in enumerate((engine.within, engine.across_matrix)):
         if ("within", "across")[part] not in parts:
             continue
-        budget = SIGNAL_MODEL_ERROR * np.linalg.norm(measured[part]) + k * np.linalg.norm(error[part])
+        budget = UNVERIFIED_SIGNAL_BUDGET * np.linalg.norm(measured[part]) + k * np.linalg.norm(error[part])
         distance = np.linalg.norm(predicted - measured[part])
         assert distance <= budget, (("within", "across")[part], distance, budget, predicted, measured[part])
 
@@ -871,7 +874,7 @@ def test_the_query_gradients_between_sequence_part_is_an_open_finite_width_term(
     assert norms["T4"] > 3 * errors["T4"] and norms["T4_w32"] < norms["T4"] / 3, (norms, errors)
 
 
-# (case, name) -> the engine-over-executed per-entry mean square, outside `RMS_MODEL_ERROR` or within its sampling
+# (case, name) -> the engine-over-executed per-entry mean square, outside `UNVERIFIED_RMS_BUDGET` or within its sampling
 # margin of its edge (open, todo P0.10.3; 1800 seeds)
 OPEN_RMS = {("two_layer", "W_q"): 0.740, ("two_layer", "W_k"): 1.212, ("lookup", "W_k"): 1.214, ("T4", "W_q"): 0.846,
             ("key_bias", "W_q"): 0.831}
@@ -879,13 +882,13 @@ OPEN_RMS = {("two_layer", "W_q"): 0.740, ("two_layer", "W_k"): 1.212, ("lookup",
 
 def _check_rms(case, name):
     """The cell's check: a pinned ratio (`OPEN_RMS`) within its sampling margin (`sampling_sds`) both ways, else at
-    least that margin inside `RMS_MODEL_ERROR` around one."""
+    least that margin inside `UNVERIFIED_RMS_BUDGET` around one."""
     ratio, error = _rms_ratio(case, name)
     margin = sampling_sds(SIGNAL_SEEDS, 1) * error
     if (case, name) in OPEN_RMS:
         assert abs(ratio - OPEN_RMS[case, name]) <= margin, (ratio, error)
     else:
-        assert abs(ratio - 1) + margin <= RMS_MODEL_ERROR, (
+        assert abs(ratio - 1) + margin <= UNVERIFIED_RMS_BUDGET, (
             f"outside the budget or within its sampling margin of its edge: a regression, or an open cell to pin with "
             f"its reason: {ratio, error}")
 
@@ -895,7 +898,7 @@ def _check_rms(case, name):
                                        for n in ("W_q", "W_k", "W_v") if (c, n) not in OPEN_RMS])
 def test_signal_rms_matches_the_executed_backward_signals(case, name):
     """The per-entry mean square of the gradient at each projection's output (optimizer-independent) against the
-    executed one, at least the sampling margin (`sampling_sds`) inside `RMS_MODEL_ERROR`: independent operands,
+    executed one, at least the sampling margin (`sampling_sds`) inside `UNVERIFIED_RMS_BUDGET`: independent operands,
     repeated tokens, a second attention layer's correlated operands, and keys sharing a random bias (equicorrelated:
     read through their centred part, `softmax.centred_share`)."""
     _check_rms(case, name)
@@ -967,7 +970,7 @@ def _assert_shared_matches_executed(shared, name, data, iid_mixing, case="T4"):
         return coherence(Uses(np.eye(positions), 0.0), kernel, 4, mixing=mixing, inputs=ATTENTION_BASE["width"], gamma=kernel).shared
     laws = (data, None) if iid_mixing else (data,)
     measured, error = _executed_signal_kernels(name, *laws, case=case)(formula)
-    assert abs(shared - measured) <= SIGNAL_MODEL_ERROR * measured + 3 * error, (shared, measured, error)
+    assert abs(shared - measured) <= UNVERIFIED_SIGNAL_BUDGET * measured + 3 * error, (shared, measured, error)
 
 
 @pytest.mark.slow
@@ -1074,6 +1077,23 @@ def test_attention_first_step_states_its_score_row_law():
     assert SCORE_ROWS in stated and INDEPENDENT_ROWS not in stated
     assert SCORE_ROWS not in predict(_attention_graph(), ADAM, ATTENTION_BASE, {}, 2, 1).stated   # no score rows
     assert SCORE_ROWS not in predict(mlp(), ADAM, {"in": 8, "hidden": 8, "out": 4}, {"width": 1.0}, 2, 1).stated
+
+
+@pytest.mark.parametrize("case,expected", [
+    ("zero_slot_T4", {"constant", "query"}), ("T4", {"masked"}), ("cross_4q_6k", {"query"}),
+    ("causal_4q_6k", {"masked"}), ("window3_T8", {"masked"}), ("unmasked", {"query"})])
+def test_the_rows_state_what_execution_leaves_unconfirmed_by_their_structure(case, expected):
+    """`ScoreRows.unconfirmed`: the constant-key statement only with a zero slot; the query-correlation statement on
+    rows seeing every key, the masked-row one otherwise, never both; none without score rows (one position, an MLP)."""
+    from tensor_engine.primitives.softmax import (CONSTANT_KEY_UNCONFIRMED, MASKED_ROWS_UNCONFIRMED,
+                                                  QUERY_CORRELATION_UNCONFIRMED)
+    statements = {"constant": CONSTANT_KEY_UNCONFIRMED, "masked": MASKED_ROWS_UNCONFIRMED,
+                  "query": QUERY_CORRELATION_UNCONFIRMED}
+    stated = set(_predict_case(case).stated)
+    assert {label for label, statement in statements.items() if statement in stated} == expected
+    for silent in (predict(_attention_graph(), ADAM, ATTENTION_BASE, {}, 2, 1),
+                   predict(mlp(), ADAM, {"in": 8, "hidden": 8, "out": 4}, {"width": 1.0}, 2, 1)):
+        assert not set(statements.values()) & set(silent.stated)
 
 
 @pytest.mark.slow

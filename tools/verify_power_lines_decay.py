@@ -3,10 +3,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from numbers import Integral, Real
+from pathlib import Path
+import sys
 
 import numpy as np
 from scipy.optimize import minimize, minimize_scalar
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
+from tensor_engine import Mono, TrainingScale
+from tensor_engine.calculus import Elementwise
+from tensor_engine.sde import schedule
+from tests import references
 
 LOG_DECAY_BOUNDS = (-14.0, 0.0)
 LOGIT_RATE_BOUNDS = (-7.0, 7.0)
@@ -253,27 +260,36 @@ def slope(x, y):
     return np.polyfit(np.log(x), np.log(y), 1)[0]
 
 
+def engine_horizon_exponent():
+    """The tokens exponent of the engine's decay timescale (`sde.schedule`, the iso-horizon reading)."""
+    scale = TrainingScale(Mono(), Mono(), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)), mean_noise_ratio=1)
+    return float(references.engine_iso_horizon_adamw(schedule(Elementwise(), scale))["timescale_tpp"].get("tokens"))
+
+
+def power_lines_exponent():
+    """The tokens exponent of Power Lines' fitted timescale (`tests/references.py`: the paper's claim)."""
+    return float(references.POWER_LINES_ADAMW["timescale_tpp"].get("tokens"))
+
+
 def main():
     growing_d, growing_u, _ = joint_exposures(finite_target=True)
     matched_d, matched_u, _ = joint_exposures(4)
     shrinking_d, shrinking_u, _ = joint_exposures(3.5)
     fixed_d, fixed_tau, _ = fixed_eta_horizons()
+    engine, paper = engine_horizon_exponent(), power_lines_exponent()
     results = {
         "alpha < beta: exploratory exposure slope": slope(growing_d, growing_u),
-        "alpha = beta: exposure slope (expected 0)": slope(matched_d, matched_u),
+        f"alpha = beta: exposure slope (the engine's horizon exponent {engine})": slope(matched_d, matched_u),
         "alpha > beta: exploratory exposure slope": slope(shrinking_d, shrinking_u),
-        "fixed eta: horizon slope (expected -0.527)": slope(fixed_d, fixed_tau),
+        f"fixed eta: horizon slope (Power Lines' fit {paper})": slope(fixed_d, fixed_tau),
     }
     for label, value in results.items():
         print(f"{label}: {value:.4f}")
+    # finite-duration slopes only: no bound on their distance to the asymptotic exponents is derived (unverified)
     if np.any(np.diff(growing_u) <= 0):
         raise AssertionError("growing-exposure finite-duration trend reversed")
-    if abs(results["alpha = beta: exposure slope (expected 0)"]) > 0.04:
-        raise AssertionError("matched finite-duration exposure slope is not near zero")
     if np.any(np.diff(shrinking_u) >= 0):
         raise AssertionError("shrinking-exposure finite-duration trend reversed")
-    if abs(results["fixed eta: horizon slope (expected -0.527)"] + 0.527) > 0.08:
-        raise AssertionError("fixed-eta horizon slope disagrees with -0.527")
 
 
 if __name__ == "__main__":

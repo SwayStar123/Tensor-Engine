@@ -51,7 +51,7 @@ def init_draws(cfg):
     every arm). A tensor with no random draw (zero, constant, rescaled to an exact RMS or orthogonal: a fixed norm) is
     left out; one whose std cannot be read raises."""
     traced, _, rules = arms._engine(cfg)
-    roles = arms.engine_roles(traced, rules)
+    roles = arms.engine_roles(traced)
     model = arms.construct(cfg, sparse_moe=False, indexer_loss=cfg.arch == "deepseek")
     info = arms.initialize(cfg, model)
     if cfg.arm == "engine":
@@ -473,7 +473,7 @@ def analyse(record, reps=REPS, seed=0, controls=None, conformance_tests=0, count
     if controls is not None:
         check_controls(record, controls)
     rng = np.random.default_rng(seed)
-    levels = {design: coord.test_level(coord.n_fits(data["criteria"]) + conformance_tests)
+    levels = {design: coord.test_level(coord.n_row_tests(data["criteria"]) + conformance_tests)
               for design, data in designs.items()}
     out, skipped, counts, infos, bounds = {}, {}, {}, {}, {}
     keyed = rows_by_key(designs)

@@ -9,7 +9,7 @@ from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT, ExactRank,
                                        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANDOM_BACKWARD_INDEPENDENCE,
                                        READOUT_COHERENCE, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
-                                       Structure, VANISHING_Z_DOT, declared_positions)
+                                       UPDATE_INPUT_ALIGNMENT, Structure, VANISHING_Z_DOT, declared_positions)
 from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
                                    Kronecker, Momentum, Orthogonal, Rotated)
 from tensor_engine.exponents import ONE
@@ -18,6 +18,7 @@ from tensor_engine.param_geometry import ParamGeometry, param_geometry
 from tensor_engine.update_norms import ADAFACTOR, Clipped
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tests import references as ref
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -78,20 +79,25 @@ def test_every_damped_transform_states_its_below_damping_degree():
 
 
 def test_soap_spread_interpolates_from_the_rank_one_rule_to_adams():
-    """spread 0: Qiu et al.'s SOAP (hidden lr constant); spread 1: Adam's rules exactly; in between the
-    hidden lr is n^-spread."""
+    """Endpoints from the paper (`QIU_WIDTH`): spread 0 its SOAP cell, spread 1 Adam's. In between, the linear blend of
+    the two cells and per-side spreads acting through their mean are the engine's own behaviour."""
     graph = mlp(biases=False)
     adam = parameterize(derive_for(graph, ADAM), ADAM)
+    soap, adam_claim = (ref.QIU_WIDTH[name][("hidden", "lr")] for name in ("SOAP_BOTH", "ADAM"))
+
+    def blend(spread):
+        return soap * (1 - spread) + adam_claim * spread
+
     for spread in (Fraction(0), Fraction(2, 3), Fraction(1)):
         opt = Chain(Rotated(True, True, rank="one", spread=spread), "soap")
         rules = parameterize(derive_for(graph, opt), opt)
-        assert rules["W_h1"].lr == n(-spread), (spread, rules["W_h1"].lr)
+        assert rules["W_h1"].lr == blend(spread), (spread, rules["W_h1"].lr)
         if spread == 1:
             for w in MATRICES:
                 assert (rules[w].lr, rules[w].eps) == (adam[w].lr, adam[w].eps), w
     sides = Chain(Rotated(True, True, rank="one", spread=(Fraction(3, 4), Fraction(1, 4))), "soap")
     rules = parameterize(derive_for(graph, sides), sides)
-    assert rules["W_h1"].lr == n(Fraction(-1, 2))       # -(3/4 + 1/4) / 2
+    assert rules["W_h1"].lr == blend((Fraction(3, 4) + Fraction(1, 4)) / 2)
 
 
 def test_rank_one_orthogonal_keeps_muons_lr():
@@ -117,72 +123,57 @@ def test_keeps_sign_settings_that_would_flip_a_sign_are_refused():
     assert AdEMAMix(alpha=0.0).keeps_sign and UnitRMS(gamma=0.2).keeps_sign and Balanced(tau=0.0).keeps_sign
 
 
-# Qiu et al. 2025, Table 1 (width, unblocked, batch one: rank-one gradients): eta and eps per layer as functions of
-# (d_in, d_out).
-def table(eta, eps):
-    fans = {"W_in": (ONE_, n(1)), "W_h1": (n(1), n(1)), "W_out": (n(1), ONE_)}   # (d_in, d_out)
-    return {w: (eta(*fans[w]), None if eps is None else eps(*fans[w])) for w in MATRICES}
-
-
-ONE_ = Mono()
-TABLE = {
-    "sgd": table(lambda i, o: o - i, None),
-    "adam": table(lambda i, o: -i, lambda i, o: -o),
-    "lion": table(lambda i, o: -i, None),
-    "muon": table(lambda i, o: (o - i) / 2, lambda i, o: (i - o) / 2),
-    "shampoo": table(lambda i, o: (o - i) / 2, lambda i, o: i - o),        # (d_out/d_in)^(1 - 1/2), eps d_in/d_out
-    "shampoo2": table(lambda i, o: ONE_, lambda i, o: i - o),              # (d_out/d_in)^0
-    "soap": table(lambda i, o: (o - i) / 2, lambda i, o: (i - o) / 2),
-    "soap_left": table(lambda i, o: o / 2 - i, lambda i, o: -o / 2),       # sqrt(b_out)/d_in, sqrt(b_out)/d_out
-    "adafactor": table(lambda i, o: -i, lambda i, o: -o * 2),              # eps1 added to g^2
-    "adam_mini": table(lambda i, o: -i, lambda i, o: -o),                  # eps added to the block's root mean square
+ONE_BLOCK = (Mono(), Mono())
+MLP_ROLES = {"input": "W_in", "hidden": "W_h1", "output": "W_out"}
+QIU_OPTIMIZERS = {
+    "SGD": SGD, "ADAM": ADAM, "MUON": MUON,
+    "SHAMPOO_QUARTER": Chain(Kronecker(0.25, 0.25, rank="one")), "SHAMPOO_HALF": Chain(Kronecker(0.5, 0.5, rank="one")),
+    "SOAP_BOTH": Chain(Rotated(True, True, rank="one")),
+    "SOAP_LEFT": Chain(Rotated(True, False, rank="one"), "soap_left"),
+    "SHAMPOO_QUARTER_BLOCKED": Chain(Kronecker(0.25, 0.25, block=ONE_BLOCK, rank="one")),
+    "SHAMPOO_HALF_BLOCKED": Chain(Kronecker(0.5, 0.5, block=ONE_BLOCK, rank="one")),
+    "SOAP_BOTH_BLOCKED": Chain(Rotated(True, True, block=ONE_BLOCK, rank="one")),
 }
-CHAINS = {"sgd": SGD, "adam": ADAM, "lion": LION, "muon": MUON, "shampoo": Chain(Kronecker(0.25, 0.25, rank="one")),
-          "shampoo2": Chain(Kronecker(0.5, 0.5, rank="one")), "soap": Chain(Rotated(True, True, rank="one")),
-          "soap_left": Chain(Rotated(True, False, rank="one"), "soap_left"), "adafactor": ADAFACTOR,
-          "adam_mini": ADAM_MINI}
 
 
-@pytest.mark.parametrize("name", sorted(TABLE))
-def test_width_rules_match_qiu_et_al_table_1(name):
-    opt = CHAINS[name]
+@pytest.mark.parametrize("name", sorted(ref.QIU_WIDTH))
+def test_width_rules_match_qiu_et_al_table(name):
+    """Qiu et al.'s lr and eps per layer (`QIU_WIDTH`); SGD has no eps."""
+    opt = QIU_OPTIMIZERS[name]
     rules = parameterize(derive_for(mlp(biases=False), opt), opt)
-    for w, (eta, eps) in TABLE[name].items():
-        assert rules[w].lr == eta, (name, w, rules[w].lr, eta)
-        assert rules[w].eps == eps, (name, w, rules[w].eps, eps)
+    claims = ref.QIU_WIDTH[name]
+    for role, w in MLP_ROLES.items():
+        for quantity in ("lr", "eps"):
+            assert getattr(rules[w], quantity) == claims.get((role, quantity)), (name, role, quantity)
 
 
 def test_depth_rules_match_qiu_et_al_appendix_c():
-    """alpha = 1 branches, blocks' gradients ~ 1/L: Adam, Muon, SOAP lrs have no L factor, their eps
-    ~ 1/L; Shampoo's eps is in squared units, ~ 1/L^2, and its lr ~ L^(1 - 2(e_L + e_R))."""
+    """The depth part of lr and eps of every block weight (`QIU_DEPTH`)."""
     graph = deep_transformer()
-    for opt, eps_depth, lr_depth in ((ADAM, -1, 0), (MUON, -1, 0), (CHAINS["soap"], -1, 0), (CHAINS["shampoo"], -2, 0),
-                                     (CHAINS["shampoo2"], -2, -1)):
+    for name in dict.fromkeys(optimizer for optimizer, _ in ref.QIU_DEPTH):
+        opt = QIU_OPTIMIZERS[name]
         rules = parameterize(derive_for(graph, opt, init_independent_of=("depth",)), opt)
         for w in ("W_q", "W_up", "W_down"):
-            assert rules[w].lr.get("depth") == lr_depth, (opt.name, w, rules[w].lr)
-            assert rules[w].eps.get("depth") == eps_depth, (opt.name, w, rules[w].eps)
+            for quantity in ("lr", "eps"):
+                assert getattr(rules[w], quantity).get("depth") == ref.QIU_DEPTH[(name, quantity)].get("depth"), (
+                    name, w, quantity)
+
+
+def test_optimizers_outside_the_paper_follow_their_transform_against_adam():
+    """No paper cell: all three have Adam's lr; eps is Adam's (Adam-mini), none (undamped Lion), or Adam's times the
+    power of g it is added to (Adafactor, g^2)."""
+    graph = mlp(biases=False)
+    adam, lion, mini, adafactor = (parameterize(derive_for(graph, o), o) for o in (ADAM, LION, ADAM_MINI, ADAFACTOR))
+    for w in MATRICES:
+        assert lion[w].lr == mini[w].lr == adafactor[w].lr == adam[w].lr, w
+        assert lion[w].eps is None
+        assert mini[w].eps == adam[w].eps, w
+        assert adafactor[w].eps == adam[w].eps * ADAFACTOR.transform.inner.power, w
 
 
 def test_normalising_is_derived_from_the_transform():
     assert not SGD.normalises_gradient and not SHAMPOO2.normalises_gradient
     assert all(o.normalises_gradient for o in (ADAM, LION, MUON, SHAMPOO, SOAP, ADAFACTOR, ADAM_MINI))
-
-
-def test_blocked_preconditioners_match_qiu_et_al():
-    """Fixed-size blocks: Shampoo eta = (d_out/d_in)^(1 - e) / n_blk^e with n_blk = d_in d_out (b fixed),
-    e = e_L + e_R; e = 1/2 gives Adam's 1/d_in. Blocked SOAP (fixed b): eta = 1/d_in, eps = 1/d_out."""
-    one = Mono()
-    for opt, eta, eps in (
-        (Chain(Kronecker(0.25, 0.25, block=(one, one), rank="one")), lambda i, o: -i, lambda i, o: -o * 2),
-        (Chain(Kronecker(0.5, 0.5, block=(one, one), rank="one")), lambda i, o: -(i + o), lambda i, o: -o * 2),
-        (Chain(Rotated(True, True, block=(one, one), rank="one")), lambda i, o: -i, lambda i, o: -o),
-    ):
-        rules = parameterize(derive_for(mlp(biases=False), opt), opt)
-        fans = {"W_in": (ONE_, n(1)), "W_h1": (n(1), n(1)), "W_out": (n(1), ONE_)}
-        for w, (i, o) in fans.items():
-            assert rules[w].lr == eta(i, o), (opt.transform, w, rules[w].lr)
-            assert rules[w].eps == eps(i, o), (opt.transform, w, rules[w].eps)
 
 
 def test_full_rank_shampoo_and_soap_are_orthogonalisation():
@@ -425,7 +416,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE, *orthogonal, SHARED_DAMPING)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         primitive = {VANISHING_Z_DOT, RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
-                     declared_positions(Mono()), *STATED_DESIDERATA.values()}
+                     UPDATE_INPUT_ALIGNMENT, declared_positions(Mono()), *STATED_DESIDERATA.values()}
         d = derive_for(mlp(), optimizer)
         capture = {s for c in d.capture.values() for s in c.stated}
         assert capture <= set(d.stated)
