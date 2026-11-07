@@ -4,6 +4,8 @@
   slot, coverage over every builder configuration), A6 / A12 (derive on the loss-reaching, loss-sensitive graph;
   unstepped parameters keep their init), A1 / A7 / A8 / A13 / C2 derived or stated; generality audit 2's O-2, Q-3,
   Q-4 / P-1, L-2 and L-1 (forward) closed.
+- **mHC depth against p21 (task 87, 2026-11-06).** Rules agree; depth-transferred Sinkhorn ε reads as ε = 0 (SGD
+  mixer lr L, Adam ε L^-1); Sinkhorn leakage and stream consensus stated.
 - **Generality audit group 4 (task 91, 2026-11-06).** GA2-P-2: the delta rule's memory is one structural rule,
   min(sequence, decay horizon, erasure horizon ~ dk); a growing memory on an erasing scan is refused (fails
   conformance). GA2-P-7: its init moments are exact under a stated law, erasure included, refusing a geometrically
