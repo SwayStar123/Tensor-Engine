@@ -3,8 +3,6 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.Recurrence
-import TensorEngine.Proofs.DeltaMemory.ErasureWitness
-import TensorEngine.Proofs.DeltaMemory.SharedProjectionWitness
 
 namespace TensorEngine
 

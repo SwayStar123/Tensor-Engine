@@ -464,9 +464,7 @@ CLAIMS = (DELTA_RULE_UNROLL, DELTA_RULE_CONTRACTION, DELTA_RULE_STATE_BOUND, DEL
           DELTA_RULE_BACKWARD_KEY, DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, SHORTCONV_WINDOW,
           BOUNDED_DECAY_FORWARD)
 
-AXIOM_IMPORTS = ("TensorEngine.Proofs.DeltaMemory.ErasureWitness",
-                 "TensorEngine.Proofs.DeltaMemory.SharedProjectionWitness")
-# the executed-scan theorems (Proofs/DeltaMemory) that apply the claims above to `Ops.deltaRuleScan`, with witnesses
+# the executed-scan theorems (Proofs/Recurrence/) that apply the claims above to `Ops.deltaRuleScan`, with witnesses
 EXTRA_THEOREMS: tuple[str, ...] = tuple(f"DeltaMemory.{name}" for name in (
     "deltaRuleScan_self_read", "deltaRuleScan_self_read_eq_value", "deltaRuleScan_self_read_witness",
     "gramQuad_ge_sq_sum_div", "gramQuad_bounds", "gramQuad_witness", "shared_projection_state_moment",

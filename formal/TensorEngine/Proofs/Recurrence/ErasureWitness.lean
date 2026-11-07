@@ -3,7 +3,7 @@
    ρ = a² (1 − (2μ − μ₂)/2) = 45/128 < 1. -/
 import Mathlib.Probability.ProbabilityMassFunction.Integrals
 import Mathlib.Probability.Distributions.Uniform
-import TensorEngine.Proofs.DeltaMemory.Erasure
+import TensorEngine.Proofs.Recurrence.Erasure
 
 open MeasureTheory ProbabilityTheory Finset
 

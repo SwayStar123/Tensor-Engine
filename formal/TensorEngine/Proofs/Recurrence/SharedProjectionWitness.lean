@@ -1,8 +1,8 @@
 /- Witnesses for the shared-projection theorems: Rademacher rows (`n = m = 1`, `d = 2`, entries ±1 so σ² = 2) for
    the key, value and query maps, read from disjoint coins, and the inputs `gramInputs`: E S² = 4 · 5 = 20, above the
    floor 4 · 9/2 = 18 and the independent-writes value 4 · 3 = 12; the read has E o² = 2 · 20 = 40. -/
-import TensorEngine.Proofs.DeltaMemory.ErasureWitness
-import TensorEngine.Proofs.DeltaMemory.SharedProjection
+import TensorEngine.Proofs.Recurrence.ErasureWitness
+import TensorEngine.Proofs.Recurrence.SharedProjection
 
 open MeasureTheory ProbabilityTheory Finset
 

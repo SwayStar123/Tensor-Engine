@@ -7,7 +7,7 @@
 import Mathlib.Probability.Independence.Integration
 import Mathlib.MeasureTheory.Function.L2Space
 import Mathlib.Algebra.Ring.GeomSum
-import TensorEngine.Proofs.DeltaMemory.Step
+import TensorEngine.Proofs.Recurrence.Step
 
 open MeasureTheory ProbabilityTheory Finset
 
