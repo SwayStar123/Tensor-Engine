@@ -8,6 +8,6 @@ open TensorEngine.Rules
 
 /-- `act_backward` -/
 def ACT_BACKWARD : Claim :=
-  { name := "act_backward", terms := [[("g", (1 : Rat))]], constants := [("backward_identity", (1 : Rat)), ("backward_relu", (1 : Rat)), ("backward_relu6", (1 : Rat)), ("backward_hardsigmoid", (11184811 / 67108864 : Rat)), ("backward_hardswish", (3 / 2 : Rat)), ("backward_tanh", (1 : Rat)), ("backward_gelu", (5 / 4 : Rat)), ("backward_gelu_tanh", (7 / 4 : Rat)), ("backward_silu", (3 / 2 : Rat)), ("backward_sigmoid", (1 / 4 : Rat)), ("backward_abs", (1 : Rat)), ("backward_sin", (1 : Rat)), ("backward_bounded_decay", (5 / 4 : Rat)), ("backward_leaky_relu", (1 : Rat))] }
+  { name := "act_backward", terms := [[("g", (1 : Rat))]], constants := [("backward_identity", (1 : Rat)), ("backward_relu", (1 : Rat)), ("backward_relu6", (1 : Rat)), ("backward_hardsigmoid", (11184811 / 67108864 : Rat)), ("backward_hardswish", (3 / 2 : Rat)), ("backward_tanh", (1 : Rat)), ("backward_gelu", (5 / 4 : Rat)), ("backward_gelu_tanh", (7 / 4 : Rat)), ("backward_silu", (3 / 2 : Rat)), ("backward_sigmoid", (1 / 4 : Rat)), ("backward_sin", (1 : Rat)), ("backward_bounded_decay", (5 / 4 : Rat)), ("backward_abs", (1 : Rat)), ("backward_leaky_relu", (1 : Rat))] }
 
 end TensorEngine.Rules.Claims

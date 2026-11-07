@@ -12,21 +12,18 @@ rule routing for this area.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
 from fractions import Fraction
 
 import pytest
 import torch
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, derive_for, primitives, rules, torch_ops
+from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, derive_for, primitives, roles, rules, torch_ops
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
                                   L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD,
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
                                   positivity)
 from tensor_engine.claims import attainment
 from tensor_engine.onset import zero_at_init
-from tensor_engine.claims.core import Claim
-from tensor_engine.exponents import Envelope
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
                                              L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_OUTPUT_LOWER, LERP_LOWER,
                                              MUL_LOWER_GLU, NONCANCEL_CORRELATED, NORMALIZED_RESIDUAL_FORWARD_LOWER,
@@ -36,12 +33,12 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.graph import total_size
 from tensor_engine.solve import resolve_assumptions
+from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.route import moe_block
 from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp, pretrained_ngpt
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
-from tests.patching import patch_everywhere
 
 F = Fraction
 DIRECTIONS = ("forward", "delta", "backward", "param_activation")
@@ -171,184 +168,12 @@ def test_attention_common_value_term_stays_upper_only():
 
 # ----- ATTAINS: complete and well formed --------------------------------------------------------------------------
 #
-# The keys are derived, not listed: every rule is run on symbolic inputs (one fresh axis per input: x0, x1, dx0, dx1,
-# g, sigma, mu, grown, factor) for every op of a broad set of graphs, under many assumption sets, parameter variants
-# (random / zero init, with / without a grown part, live / frozen) and change channels. Each returned term is
-# attributed to the claim term it comes from:
-#   * the claim exponents the rule calls are recorded with their values (`Claim.exponent`), and a term equal to one is
-#     that claim's term;
-#   * the helper gains (`update_gains`, `sum_gains`, `propagation_gain`) are tagged with a fresh axis of their own and
-#     map to the claim term they were built from (an exponent output, or the coefficient read by `Claim.coef`); a term
-#     carrying a gain is listed under the gain's claim term (and under the outer claim if the gain went into one);
-#   * a componentwise max (`Mono.max`, also `mono_max`) the rule returns is split into its operands;
-#   * a term built from the inputs alone is a "passthrough" (no claim), e.g. [x], [dx], [g], mu, x + factor.
-# The role is the term's dependence on the inputs, so a claim term the rule uses twice (linear's update action on its
-# input, mu + x0, and on the input's change, grown + dx0) gets two keys. ATTAINS must have exactly these keys.
+# The keys are derived, not listed: every rule is run on symbolic inputs (`attainment.Symbolic`, which attributes each
+# returned term to its claim term and role) for every op of a broad set of graphs, under many assumption sets,
+# parameter variants (random / zero init, with / without a grown part, live / frozen) and change channels. ATTAINS
+# must have exactly these keys.
 
-_SYM = "zz_"           # prefix of the symbolic axes (inputs and helper gains)
-_HELPERS = ("update_gains", "sum_gains", "propagation_gain")
-
-
-def _sym(name, sign=1):
-    return Mono.of(**{_SYM + name: sign})
-
-
-class _Recorder:
-    def __init__(self):
-        self.outputs = []          # (claim, idx, value) of the claim exponents the rule itself calls
-        self.helper_outputs = []   # the same inside the current helper
-        self.helper_coefs = []     # claim terms whose coefficients the current helper read
-        self.gains = {}            # tag axis -> (gain value, its claim terms)
-        self.maxes = []            # (a, b, result) of the rule's own componentwise maxes over symbolic terms
-        self.consumed = set()      # maxes the rule passed into a claim (inputs, not returned terms)
-        self.depth = 0
-        self.counter = 0
-
-
-@contextmanager
-def _instrument():
-    rec = _Recorder()
-    orig_exp, orig_coef, orig_max = Claim.exponent, Claim.coef, Mono.max
-    orig_helpers = {h: getattr(rules, h) for h in _HELPERS}
-
-    def full_index(claim, term):
-        return CLAIMS[claim.name].terms.index(term)     # `rules._present` passes a claim with a subset of the terms
-
-    def exponent(self, **inputs):
-        out = orig_exp(self, **inputs)
-        if rec.depth:
-            rec.helper_outputs += [(self.name, full_index(self, t), v) for t, v in zip(self.terms, out)]
-        else:
-            for n, (_, _, r) in enumerate(rec.maxes):
-                if any(v is r for v in inputs.values()):
-                    rec.consumed.add(n)
-            rec.outputs += [(self.name, full_index(self, t), v) for t, v in zip(self.terms, out)]
-        return out
-
-    def coef(self, term, name):
-        if rec.depth:
-            rec.helper_coefs.append((self.name, full_index(self, self.terms[term])))
-        return orig_coef(self, term, name)
-
-    def mono_max(self, other):
-        out = orig_max(self, other)
-        if not rec.depth and any(a.startswith(_SYM) for a in self.axes | other.axes):
-            # a fresh object (`max` caches: an equal result of another call, or an operand, would be this one's identity)
-            out = Mono(out.powers) if isinstance(out, Mono) else Envelope(out.groups)
-            rec.maxes.append((self, other, out))
-        return out
-
-    def helper(name):
-        fn = orig_helpers[name]
-
-        def wrapped(*args, **kwargs):
-            if rec.depth:
-                return fn(*args, **kwargs)
-            rec.depth += 1
-            rec.helper_outputs, rec.helper_coefs = [], []
-            try:
-                out = fn(*args, **kwargs)
-            finally:
-                rec.depth -= 1
-
-            def tag(v):
-                # a componentwise max of claim terms (`mono_max` of terms growing along different axes, e.g. a
-                # matrix whose fans grow along different axes) comes from every term it dominates
-                claims = (sorted({(c, i) for c, i, w in rec.helper_outputs
-                                  if w == v or isinstance(v, Envelope) and any(w == m for g in v.groups for m in g)})
-                          or sorted({(c, i) for c, i, w in rec.helper_outputs
-                                     if isinstance(w, Mono) and isinstance(v, Mono) and w.le(v)})
-                          or sorted(set(rec.helper_coefs)))
-                axis = f"{_SYM}gain{rec.counter}"
-                rec.counter += 1
-                rec.gains[axis] = (v, tuple(claims))
-                return v + Mono.of(**{axis: 1})
-            return [tag(v) for v in out] if isinstance(out, list) else tag(out)
-        return wrapped
-
-    mp = pytest.MonkeyPatch()
-    mp.setattr(Claim, "exponent", exponent)
-    mp.setattr(Claim, "coef", coef)
-    mp.setattr(Mono, "max", mono_max)
-    for h in _HELPERS:
-        patch_everywhere(mp, h, orig_helpers[h], helper(h))
-    try:
-        yield rec
-    finally:
-        mp.undo()
-
-
-def _graph_part(t: Mono) -> Mono:
-    return Mono(tuple((a, p) for a, p in t.powers if not a.startswith(_SYM)))
-
-
-def _role(t: Mono, signs: dict, rec: _Recorder) -> str:
-    parts = []
-    for axis, p in t.powers:
-        if not axis.startswith(_SYM):
-            continue
-        if axis in rec.gains:
-            name = "gain"
-        else:
-            name = axis[len(_SYM):]
-            p = F(p) / signs.get(name, 1)
-        signed = f"+{p}" if p >= 0 else str(p)
-        parts.append(f"+{name}" if p == 1 else f"-{name}" if p == -1 else f"{signed}*{name}")
-    return "".join(parts).lstrip("+") or "1"
-
-
-def _attribute(t: Mono, inputs: list, rec: _Recorder, used: frozenset = frozenset()) -> list[tuple[str, int, Mono]]:
-    for n, (a, b, r) in enumerate(rec.maxes):
-        if n not in used and n not in rec.consumed and r is t and a != b:
-            return _attribute(a, inputs, rec, used | {n}) + _attribute(b, inputs, rec, used | {n})
-    if isinstance(t, Envelope):         # a max (of mins) of terms over different symbols: each term is returned
-        return [x for g in t.groups for m in g for x in _attribute(m, inputs, rec, used)]
-    tags = [a for a, _ in t.powers if a in rec.gains]
-    found = [(c, i) for c, i, v in rec.outputs
-             if v == t or isinstance(v, Envelope) and any(m == t for g in v.groups for m in g)]
-    if tags and not found:
-        stripped = t
-        for axis, p in t.powers:
-            if axis in rec.gains:
-                stripped = stripped - (Mono.of(**{axis: 1}) + rec.gains[axis][0]) * p
-        found = [(c, i) for c, i, v in rec.outputs if v == stripped]
-    found += [(c, i) for a in tags for c, i in rec.gains[a][1]]
-    if found:
-        return [(c, i, t) for c, i in dict.fromkeys(found)]
-    if any(t == x for x in inputs):
-        return [("passthrough", 0, t)]
-    near = [(c, i) for c, i, v in rec.outputs                                       # a claim term plus inputs
-            if isinstance(t - v, Mono) and _graph_part(t - v) == Mono()]
-    if near:
-        return [(c, i, t) for c, i in near]
-    if _graph_part(t) == Mono():
-        return [("passthrough", 0, t)]
-    return [("UNATTRIBUTED", 0, t)]
-
-
-class _SymCtx:
-    deviation_axis = None
-
-    def __init__(self, a, channel):
-        self.assumptions, self.channel, self.emitted = a, channel, []
-
-    def deviation(self, t, axis):
-        return None
-
-    def factor(self, op):
-        return _sym("factor")
-
-    def saturate(self, op, x, cap):
-        return x.min(cap)
-
-    def require_le(self, *args):
-        pass
-
-    def regime(self, *args):
-        pass
-
-    def emit(self, channel, term):
-        self.emitted.append((channel, term))
+_sym = attainment.sym
 
 
 SYM_ASSUMPTIONS = ([Assumptions(), Assumptions(gradient_scale="init", propagation=Propagation(default=None)),
@@ -385,7 +210,8 @@ def _calls(op):
     if op.param is not None:
         out.append(("param_activation", None, 1, (True,) * n))
     # a negative change exercises the branches that compare the change with the input (the norm's relative change)
-    out += [("delta", c, s, pr) for c in ("shared", "local", "prop") for s in (1, -1) for pr in _presence(n)]
+    out += [("delta", str(c), s, pr) for c in rules.CHANGE_CHANNELS + (rules.Channel.DEVIATION,) for s in (1, -1)
+            for pr in _presence(n)]
     # the noise channels (a fresh-per-step mask's noise, `rules.NOISE_CHANNELS`): the change rules under the channel's
     # own assumptions (`rules.noise_assumptions`), with the parameters frozen
     out += [("delta", c, s, pr) for c in (str(c) for c in rules.NOISE_CHANNELS) for s in (1, -1)
@@ -393,48 +219,43 @@ def _calls(op):
     return out
 
 
+def _deviation_variants(symbolic, op, direction, channel, a, p, present, sign):
+    """The call's attributions off every copy flow and, for the deviations it asks for (until it asks no new one), with
+    those inputs deviating and exact copies (along that axis, in the deviation channel)."""
+    found = symbolic.run(op, direction, channel, a, p, present, sign)
+    asked, seen = list(dict.fromkeys(symbolic.log.deviations)), set()
+    yield found or []
+    while set(asked) - seen:
+        seen |= set(asked)
+        for exact in (False, True):
+            for axis in {axis for _, axis in asked} if channel == "deviation" else {None}:
+                found = symbolic.run(op, direction, channel, a, p, present, sign, axis,
+                                     {key: exact for key in asked})
+                asked += [key for key in symbolic.log.deviations if key not in asked]
+                yield found or []
+
+
 def rule_keys(ops) -> dict:
     """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
     the assumptions resolve on the op's graph."""
-    keys = {}
+    keys, symbolic = {}, attainment.Symbolic()
     for op, graph in ops:
-        n = len(op.inputs)
-        xs, g = [_sym(f"x{i}") for i in range(n)], _sym("g")
         assumptions = [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
         if op.kind in ("linear", "mix"):
             assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=(op.output,))))
         for a in assumptions:
             for params in _param_variants(op):
                 for direction, channel, sign, present in _calls(op):
-                    dxs = [_sym(f"dx{i}", sign) if present[i] else None for i in range(n)]
                     p = params
-                    if p is not None and direction == "delta" and channel != "shared":
-                        p = rules.ParamScales(p.sigma, None, p.grown)      # parameters are live in "shared" only
-                    ctx = _SymCtx(rules.noise_assumptions(a, rules.Channel(channel))
-                                  if channel in rules.NOISE_CHANNELS else a, channel)
-                    inputs = xs + [d for d in dxs if d is not None] + [g, _sym("factor")]
-                    inputs += [v for v in (p.sigma, p.mu, p.grown) if v is not None] if p is not None else []
-                    with _instrument() as rec:
-                        try:
-                            if direction == "forward":
-                                out = [("", t) for t in rules.forward(op, xs, p, ctx)]
-                            elif direction == "delta":
-                                out = [("", t) for t in rules.delta(op, xs, dxs, p, ctx)]
-                                out += [(f"emit {c}: ", t) for c, t in ctx.emitted]
-                            elif direction == "backward":
-                                out = [(f"in{i}: ", t) for i, t in
-                                       enumerate(rules.backward(op, xs, g, p, _sym("factor"), a))]
-                            else:
-                                out = [("", rules.param_activation(op, xs, a, _sym("factor")))]
-                        except (NotImplementedError, ValueError):    # a configuration the rule refuses
-                            continue
-                        for slot, t in out:
-                            for source, idx, term in _attribute(t, inputs, rec):
-                                role = slot + _role(term, {f"dx{i}": sign for i in range(n)}, rec)
-                                variant = primitives.of(op).variant(op)
-                                if variant is not None:
-                                    role = f"{variant}: {role}"
-                                keys.setdefault((op.kind, direction, source, idx, role), op.output.name)
+                    if p is not None and direction == "delta" and channel not in ("shared", "deviation"):
+                        # parameters are live in "shared" only, and per copy in "deviation" (`copies`)
+                        p = rules.ParamScales(p.sigma, None, p.grown)
+                    noisy = channel in rules.NOISE_CHANNELS
+                    a_call = rules.noise_assumptions(a, rules.Channel(channel)) if noisy else a
+                    for found in _deviation_variants(symbolic, op, direction, channel, a_call, p, present, sign):
+                        for f in found:
+                            for source, index in (ref for factor in f.factors for ref in factor):
+                                keys.setdefault((op.kind, direction, source, index, f.role), op.output.name)
     return keys
 
 
@@ -457,10 +278,24 @@ def _structural() -> Graph:
     return g
 
 
-def _behind(fn: str, first: str) -> Graph:
+def _every_activation() -> Graph:
+    """One layer per registered activation (`activations.ACTIVATIONS`): ATTAINS classifies every activation's terms. An
+    on-range one reads a tanh's bounded output, a floored one the decay gate's floored output."""
     g = Graph()
-    h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W"), first, "t")
-    g.loss(g.linear(g.act(h, fn, "f"), g.dim("out"), "Wout"))
+    n = g.dim("hidden", width=1)
+    h = g.input("x", g.dim("in"))
+    for fn, a in ACTIVATIONS.items():
+        h = g.linear(h, n, f"W_{fn}")
+        if a.on_range is not None or a.floored:
+            h = g.act(h, "tanh" if a.on_range is not None else "bounded_decay", f"before_{fn}")
+        h = g.act(h, fn, fn)
+    g.loss(g.linear(h, g.dim("out"), "Wout"))
+    return g
+
+
+def _tied_attnres() -> Graph:
+    g = attnres_graph()
+    g.tie_depth(*{op.param.name for op in roles.blocks(g)["stack"].ops if op.param is not None})
     return g
 
 
@@ -473,16 +308,17 @@ def _l2_gained() -> Graph:
 
 
 GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.mlp(2, zero_bias=False),
-          lambda: M.mlp(2, "gelu_tanh"),
           lambda: M.transformer(scale_heads=True, qk_norm=True, glu=True),
           lambda: M.deep_transformer(), lambda: M.deep_transformer(stream="normalized", logit_scale=True),
           lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False, scale_heads=False),
           lambda: M.deep_transformer(modern=True, tied=True, positions=Mono.of(positions=1)),
           lambda: M.attention_block(), lambda: M.attention_block("scaled"), lambda: M.attention_block("norm", unit=True),
-          lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _l2_gained,
+          lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _every_activation, _l2_gained,
           # dropout: the noise source (per coordinate / per example) and its neighbours in a stack
           lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1),
           lambda: M.dropout_attention(),
+          # a depth-tied stack: its zero-query reads are coherent averages (`Assumptions.coherent_averages`)
+          _tied_attnres,
           # positive-epsilon Sinkhorn mixing (the conformance cases use eps = 0)
           lambda: hyper_residual_graph(eps=1e-6)]
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
@@ -490,10 +326,6 @@ GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised 
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
 GRAPHS.append(lambda: pretrained(score_bias_graph(), {"embed"}))          # a pretrained score bias
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
-# every registry activation (an on-range one behind a tanh, a floored one behind the decay gate)
-GRAPHS += [lambda fn=fn: M.mlp(2, fn) for fn, a in ACTIVATIONS.items() if a.on_range is None and not a.floored]
-GRAPHS += [lambda fn=fn: _behind(fn, "tanh") for fn, a in ACTIVATIONS.items() if a.on_range is not None]
-GRAPHS += [lambda fn=fn: _behind(fn, "bounded_decay") for fn, a in ACTIVATIONS.items() if a.floored]
 
 
 @pytest.mark.slow
@@ -515,16 +347,15 @@ def test_forward_attainment_classifies_pretrained_grown_terms(graph, optimizer, 
     passthrough term."""
     import tensor_engine
     from tensor_engine import solve
-    from tensor_engine.claims.attainment import symbols
     seen = []
-    classify = solve.forward_upper_only
+    classify = solve.forward_attained
 
-    def recorded(op, term, role_term, records, table, structure):
-        upper = classify(op, term, role_term, records, table, structure)
-        if any(name == "grown" for name, _ in symbols(role_term, op)):
-            seen.append((op.output.name, upper))
-        return upper
-    monkeypatch.setattr(solve, "forward_upper_only", recorded)
+    def recorded(op, role, values, found, table, structure):
+        attained = classify(op, role, values, found, table, structure)
+        if any(var.kind == "grown" for var, _ in role.coeffs):
+            seen.append((op.output.name, not attained))
+        return attained
+    monkeypatch.setattr(solve, "forward_attained", recorded)
     tensor_engine.derive_for(graph(), getattr(tensor_engine, optimizer))
     assert seen and all(upper for _, upper in seen), seen
 
@@ -540,10 +371,14 @@ def op_signature(op) -> tuple:
 
 
 def distinct_ops(ops) -> list:
-    """The first (op, graph) pair of each op signature, in order."""
-    first = {}
+    """The first (op, graph) pair of each op signature and what the graph's resolved assumptions hold for the op's
+    tensors and parameter (`Assumptions.held_for`: e.g. a depth-tied read's `coherent_averages` changes its rule's
+    terms), in order."""
+    first, resolved = {}, {}
     for op, graph in ops:
-        first.setdefault(op_signature(op), (op, graph))
+        a = resolved.setdefault(id(graph), (graph, resolve_assumptions(graph, Assumptions())))[1]
+        names = (op.output.name, *(t.name for t in op.inputs), *((op.param.name,) if op.param else ()))
+        first.setdefault((op_signature(op), tuple(a.held_for(name) for name in names)), (op, graph))
     return list(first.values())
 
 
@@ -625,7 +460,11 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
         assert term == 0
     else:
         assert source in CLAIMS, f"unknown source claim {source}"
-        assert 0 <= term < len(CLAIMS[source].terms), f"{source} has no term {term}"
+        claim = CLAIMS[source]
+        if claim.terms:
+            assert 0 <= term < len(claim.terms), f"{source} has no term {term}"
+        else:       # a constant read of a claim with no terms names the claim whole, at 0 (`Symbolic.value`)
+            assert term == 0 and claim.constants, f"{source} has no terms and no constants"
     how, detail = attains(*key)
     assert how in ATTAIN_KINDS
     if how == "exact":       # exact, or exact given an assumption the entry's primitive states
@@ -637,6 +476,7 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
         # the lower-bound claim reads exactly this term: either it is a positivity claim sharing the term, or the
         # upper claim itself also states the lower bound (gain_forward, concat_forward, act_bounded_forward, ...)
         if source in CLAIMS and detail != source:
+            assert term < len(CLAIMS[source].terms), f"a lower bound of {source}, which has no term {term}"
             assert CLAIMS[source].terms[term] in lower.terms or not lower.terms, (key, detail)
     else:
         assert len(detail) > 10, f"upper_only needs a reason: {key}"

@@ -33,17 +33,15 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``on_range``: for an activation Lipschitz and bounded only on a bounded input range (exp), the map from a bound M
   on the input's entries to a bound on |phi| and |phi'| there (a `lipschitz.Bound`), in place of ``lipschitz`` /
   ``magnitude``; the derivation states `assumptions.bounded_input_range` or `assumptions.subgaussian_input` and
-  refuses any other input (`primitives.base.entry_tail`; claims in ``range_claims``).
+  refuses any other input (`primitives.base.entry_tail`; claims in `primitives.act.range_claims`).
 * ``floored``: for an activation Lipschitz and bounded below only on inputs at least a positive m (sqrt), in place of
   ``lipschitz`` / ``magnitude``; the derivation states `assumptions.positive_input_floor` or refuses.
 * ``positive_floor``: "always" when phi is at least a positive constant (the decay gate), or "bounded_input" when
   only on a bounded input (sigmoid(-M)), read where a capped activation bounds it at every step (`primitives.act._capped`).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
-  (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which cover the first
-  activations (relu, tanh, sigmoid, silu, gelu); an activation they do not mention names its own.
-* ``lean_vjp``: its executed backward map in Lean (`formal/TensorEngine/Ops/*.lean`, applied as ``<lean_vjp> dy x``),
-  differential-tested against torch autograd of ``torch`` (`tests/test_lean_differential_elementwise.py`); the backward
-  claim names it.
+  (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which carry one
+  constant and conjunct per activation reading them (a new one adds its own there, or names its own claim).
+  The ``lipschitz_claim``'s `Claim.regime` is stated by every act op computing it (`Act.stated`).
 * ``parameter``: for a family over one torch option (leaky_relu's ``negative_slope``), the `Parameter`; the registry
   entry is its member at the option's default, ``ACTIVATIONS[key(name, {option: value})]`` the member at ``value``.
 * ``readout_bracket``: the executed Lean derivative and proved facts used to instantiate the uniform reflected
@@ -61,6 +59,7 @@ from functools import lru_cache
 from typing import Any, Callable
 
 import numpy as np
+
 
 SCALE_CLASSES = ("homogeneous", "bounded_input")
 
@@ -254,7 +253,6 @@ class Activation:
     homogeneity_claim: str | None = None    # the claim proving phi(c y) = c phi(y) for c >= 0 for the executed function
     lipschitz_claim: str | None = None      # None: the shared ACT_LIPSCHITZ
     backward_claim: str | None = None       # None: the shared ACT_BACKWARD
-    lean_vjp: str | None = None              # its executed backward map in Lean
     parameter: Parameter | None = None       # a family over one torch option
     readout_bracket: ReadoutBracketFacts | None = None
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
@@ -285,13 +283,6 @@ class Activation:
     def float32_contraction(self) -> Float32Contraction | None:
         return self._float32_contraction
 
-    def range_claims(self) -> tuple[str, ...]:
-        """The names of its forward, Lipschitz and backward claims, which an on-range or floored activation's input
-        premises cite (`assumptions.bounded_input_range`, `subgaussian_input`, `positive_input_floor`)."""
-        from . import claims
-        return tuple(getattr(claims, c).name for c in (self.forward_claim, self.lipschitz_claim or "ACT_LIPSCHITZ",
-                                                       self.backward_claim or "ACT_BACKWARD"))
-
 
 # sup GELU' = GELU'(sqrt 2) = Phi(sqrt 2) + sqrt 2 phi(sqrt 2)
 GELU_LIPSCHITZ = 0.5 * (1 + math.erf(1)) + math.exp(-1) / math.sqrt(math.pi)
@@ -307,7 +298,7 @@ def _leaky_relu(slope: float) -> Activation:
                       functions=("torch.nn.functional.leaky_relu",), monotone=True,
                       forward_claim="ACT_LEAKY_RELU_FORWARD",
                       derivative_at_zero=slope, breakpoints=(0.0,), gaussian_mean_nonzero=True, lipschitz=1.0,
-                      magnitude=(0.0, 1.0, None), lean_vjp="Ops.leakyReluVjp s",
+                      magnitude=(0.0, 1.0, None),
                       parameter=Parameter("negative_slope", 0.01, 0.0, 1.0, "s", ((0.0, "relu"), (1.0, "identity")),
                                           _leaky_relu))
 
@@ -357,36 +348,32 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
 
 ACTIVATIONS: dict[str, Activation] = _Registry({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True,
-                           monotone=True, preserves_values=True, lipschitz=1.0, magnitude=(0.0, 1.0, None),
-                           lean_vjp="Ops.identityVjp"),
+                           monotone=True, preserves_values=True, lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
                        methods=("relu",), monotone=True, one_signed=True, nonnegative=True,
                        forward_claim="ACT_RELU_FORWARD", flat_at_zero=True, derivative_at_zero=0.0,
                        second_moment_claim="ACT_RELU_FORWARD",
                        homogeneity_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), gaussian_mean_nonzero=True,
-                       lipschitz=1.0, magnitude=(0.0, 1.0, None), lean_vjp="Ops.reluVjp"),
+                       lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     "relu6": Activation("bounded_input", "torch.nn.functional.relu6", _relu6,
                         modules=("torch.nn.ReLU6",), functions=("torch.nn.functional.relu6",), monotone=True,
                         one_signed=True, nonnegative=True, forward_claim="ACT_BOUNDED_FORWARD", flat_at_zero=True,
                         derivative_at_zero=0.0,
-                        breakpoints=(0.0, 6.0), gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, 6.0),
-                        lean_vjp="Ops.relu6Vjp"),
+                        breakpoints=(0.0, 6.0), gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, 6.0)),
     "hardsigmoid": Activation("bounded_input", "torch.nn.functional.hardsigmoid", _hardsigmoid,
                               modules=("torch.nn.Hardsigmoid",), functions=("torch.nn.functional.hardsigmoid",),
                               monotone=True, one_signed=True, nonnegative=True,
                               forward_claim="ACT_HARDSIGMOID_FORWARD", zero_at_zero=False,
                               derivative_at_zero=1 / 6, breakpoints=(-3.0, 3.0), gaussian_mean_nonzero=True,
-                              lipschitz=1 / 6, magnitude=(0.5, 1 / 6, 1.0), lean_vjp="Ops.hardSigmoidVjp"),
+                              lipschitz=1 / 6, magnitude=(0.5, 1 / 6, 1.0)),
     "hardswish": Activation("bounded_input", "torch.nn.functional.hardswish", _hardswish,
                             modules=("torch.nn.Hardswish",), functions=("torch.nn.functional.hardswish",),
                             forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, breakpoints=(-3.0, 3.0),
-                            gaussian_mean_nonzero=True, lipschitz=1.5, magnitude=(0.0, 1.0, None),
-                            lean_vjp="Ops.hardSwishVjp"),
+                            gaussian_mean_nonzero=True, lipschitz=1.5, magnitude=(0.0, 1.0, None)),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True, monotone=True,
-                       forward_claim="ACT_BOUNDED_FORWARD", lipschitz=1.0, magnitude=(0.0, 1.0, 1.0),
-                       lean_vjp="Ops.tanhVjp"),
+                       forward_claim="ACT_BOUNDED_FORWARD", lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
                        modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
@@ -394,31 +381,29 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.geluVjp", "Coefficients.measurable_geluD", "Coefficients.geluD_neg",
                            "Coefficients.geluD_ge_half", "Coefficients.geluD_abs"),
-                       gaussian_mean_nonzero=True, lipschitz=GELU_LIPSCHITZ, magnitude=(0.0, 1.0, None),
-                       lean_vjp="Ops.geluVjp"),
+                       gaussian_mean_nonzero=True, lipschitz=GELU_LIPSCHITZ, magnitude=(0.0, 1.0, None)),
     # tanh-approximated GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))): within 0.0005 of exact GELU,
-    # |gelu_tanh z| <= |z| and the same O(1)-input behaviour; like sin it has no Lean claim of its own (output ~ input).
+    # |gelu_tanh z| <= |z|; no forward claim (output ~ input), attained by claims.ACT_GELU_TANH_LOWER.
     # phi'(z) + phi'(-z) = 1, so sup |phi'| = phi'(1.41850...) = 1.1289931 (the root of phi''), rounded up.
     "gelu_tanh": Activation("bounded_input", gelu_tanh, _gelu_tanh_numpy,
                             modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
                             options=(("approximate", "tanh"),), formulas=(_gelu_tanh_formula,),
                             derivative_at_zero=0.5, gaussian_mean_nonzero=True, lipschitz=1.12900,
-                            magnitude=(0.0, 1.0, None), lean_vjp="Ops.geluTanhVjp"),
+                            magnitude=(0.0, 1.0, None)),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
                        modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",),
                        forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.siluVjp", "Coefficients.measurable_siluD", "Coefficients.siluD_neg",
                            "Coefficients.siluD_ge_half", "Coefficients.siluD_abs"),
-                       gaussian_mean_nonzero=True, lipschitz=1.09984, magnitude=(0.0, 1.0, None),
-                       lean_vjp="Ops.siluVjp"),
+                       gaussian_mean_nonzero=True, lipschitz=1.09984, magnitude=(0.0, 1.0, None)),
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
                           methods=("sigmoid",), monotone=True, one_signed=True, nonnegative=True,
                           forward_claim="ACT_SIGMOID_FORWARD", zero_at_zero=False,
                           derivative_at_zero=0.25, positive_floor="bounded_input", strictly_positive=True,
                           gaussian_mean_nonzero=True,
-                          lipschitz=0.25, magnitude=(0.5, 0.25, 1.0), lean_vjp="Ops.sigmoidVjp"),
+                          lipschitz=0.25, magnitude=(0.5, 0.25, 1.0)),
     # |c z| = c |z| (claims.ACT_ABS_FORWARD): positively homogeneous like relu, E|z|^2 = 1 exactly; even, one-signed and
     # not monotone; torch's abs'(0) = sgn(0) = 0
     "abs": Activation("homogeneous", "torch.abs", np.abs, functions=("torch.abs", "torch.absolute", "operator.abs"),
@@ -426,7 +411,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                       one_signed=True, nonnegative=True, forward_claim="ACT_ABS_FORWARD", flat_at_zero=True,
                       derivative_at_zero=0.0,
                       second_moment_claim="ACT_ABS_FORWARD", homogeneity_claim="ACT_ABS_FORWARD", breakpoints=(0.0,),
-                      gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, None), lean_vjp="Ops.absVjp"),
+                      gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     # exp(0) = 1, positive and monotone: O(1) on an O(1) input like sigmoid, but Lipschitz and bounded only on a bounded
     # input range |x| <= M (e^M; `assumptions.bounded_input_range`, else `subgaussian_input`), hence its own
     # claims
@@ -434,12 +419,13 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                       one_signed=True, nonnegative=True, forward_claim="ACT_EXP_FORWARD", zero_at_zero=False,
                       lipschitz_claim="ACT_EXP_LIPSCHITZ", backward_claim="ACT_EXP_BACKWARD",
                       positive_floor="bounded_input", strictly_positive=True,
-                      gaussian_mean_nonzero=True, on_range=lambda m: m.exp(), lean_vjp="Ops.expVjp"),
+                      gaussian_mean_nonzero=True, on_range=lambda m: m.exp()),
     # |sin z| <= min(|z|, 1), |sin'| <= 1: the bounds the bounded-input rules use for tanh (output ~ input for an O(1)
     # input, 1-Lipschitz, derivative O(1)); for a large input it is not even monotone, hence the O(1)-input requirement.
-    # No forward claim (output ~ input); E sin(Z)^2 = (1 - e^(-2v)) / 2 (claims.ACT_SIN_MOMENT).
+    # No forward claim (output ~ input); on z ~ N(0, v), E sin(z)^2 = (1 - e^(-2v))/2 is in [v/4, v] for v <= 1
+    # (claims.ACT_SIN_LOWER).
     "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",), odd=True,
-                      lipschitz=1.0, magnitude=(0.0, 1.0, 1.0), lean_vjp="Ops.sinVjp"),
+                      lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
     # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid
     "bounded_decay": Activation("bounded_input", _BOUNDED_DECAY_EXECUTOR, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",), monotone=True,
@@ -447,11 +433,11 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                                 zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5),
                                 positive_floor="always", gaussian_mean_nonzero=True, lipschitz=0.30197,
-                                magnitude=(1.0, 0.0, 1.0),
-                                lean_vjp="Ops.boundedDecayVjp"),
-    # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2; for a large input
-    # softplus is linear and for a very negative one exponentially small, hence the O(1)-input requirement. Executed as
-    # F.softplus (beta 1; x itself above its threshold 20, within e^-20 of log(1 + e^x))
+                                magnitude=(1.0, 0.0, 1.0)),
+    # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2 up to the executed
+    # threshold's jump; for a large input softplus is linear and for a very negative one exponentially small, hence the
+    # O(1)-input requirement. Executed as F.softplus (beta 1; x itself above its threshold 20, jumping by
+    # log(1 + e^-20) ~ 2e-9 there: ACT_SOFTPLUS_LIPSCHITZ)
     "softplus": Activation("bounded_input", "torch.nn.functional.softplus", _softplus,
                            functions=("torch.nn.functional.softplus",), monotone=True, one_signed=True,
                            nonnegative=True, forward_claim="ACT_SOFTPLUS_FORWARD",
@@ -474,7 +460,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "sqrt": Activation("bounded_input", "torch.sqrt", np.sqrt, functions=("torch.sqrt",), methods=("sqrt",),
                        monotone=True, one_signed=True, nonnegative=True, forward_claim="ACT_SQRT_FORWARD",
                        lipschitz_claim="ACT_SQRT_LIPSCHITZ", backward_claim="ACT_SQRT_BACKWARD", strictly_positive=True,
-                       gaussian_mean_nonzero=True, floored=True, lean_vjp="Ops.sqrtVjp"),
+                       gaussian_mean_nonzero=True, floored=True),
 })
 
 

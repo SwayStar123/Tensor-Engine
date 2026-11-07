@@ -1,17 +1,18 @@
 /- `primcheck_elementwise`: evaluates area Elementwise's executable ops (`TensorEngine/Ops/Elementwise.lean`) on Float,
    for `tests/test_lean_differential_elementwise.py`. Protocol: `PrimCheck/Parse.lean`. Ops (one case per line;
-   `fn` is a registry activation (`activations.ACTIVATIONS`; act_vjp: those with a Lean backward map, all but softplus
-   and sqrt_softplus); every vector has n entries, a matrix is row-major):
-     act            fn n x[n]                        -> y[n]            (relu / tanhAct / sigmoid / silu / gelu / geluTanh /
-                                                                         relu6 / hardSigmoid / hardSwish / sin /
-                                                                         softplus / sqrtSoftplus / boundedDecay /
-                                                                         |x| / exp / id / sqrtAct)
-     act_vjp        fn n dy[n] x[n]                  -> dx[n]           (identityVjp / reluVjp / tanhVjp / sigmoidVjp /
-                                                                         siluVjp / geluVjp / geluTanhVjp / relu6Vjp /
-                                                                         hardSigmoidVjp / hardSwishVjp / sinVjp /
+   `fn` is a registry activation (`activations.ACTIVATIONS`; act_family: a family's name, s its parameter); every
+   vector has n entries, a matrix is row-major):
+     act            fn n x[n]                        -> y[n]            (id / relu / tanhAct / sigmoid / silu / gelu /
+                                                                         geluTanh / relu6 / hardSigmoid / hardswish /
+                                                                         sin / softplus / sqrtSoftplus / boundedDecay /
+                                                                         absAct / exp / sqrtAct)
+     act_vjp        fn n dy[n] x[n]                  -> dx[n]           (id dy / reluVjp / tanhVjp / sigmoidVjp /
+                                                                         siluVjp / geluVjp / relu6Vjp / hardSigmoidVjp /
+                                                                         hardswishVjp / geluTanhVjp / sinVjp /
+                                                                         softplusVjp / sqrtSoftplusVjp /
                                                                          boundedDecayVjp / absVjp / expVjp / sqrtVjp)
-     leaky_relu     s n x[n]                         -> y[n]            (leakyRelu s)
-     leaky_relu_vjp s n dy[n] x[n]                   -> dx[n]           (leakyReluVjp s)
+     act_family     fn s n x[n]                      -> y[n]            (leakyRelu s)
+     act_family_vjp fn s n dy[n] x[n]                -> dx[n]           (leakyReluVjp s)
      bias           n x[n] b[n]                      -> y[n]            (biasAdd)
      gain           n x[n] w[n]                      -> y[n]            (gainMul; also gainVjpX with x = dy)
      scale          n k x[n]                         -> y[n]            (scaleBy)
@@ -42,6 +43,7 @@ open TensorEngine.Ops PrimCheck
 
 def activation (fn : String) (x : Float) : Except String Float :=
   match fn with
+  | "identity" => pure (id x)
   | "relu" => pure (relu x)
   | "tanh" => pure (tanhAct x)
   | "sigmoid" => pure (sigmoid x)
@@ -50,19 +52,19 @@ def activation (fn : String) (x : Float) : Except String Float :=
   | "relu6" => pure (relu6 x)
   | "gelu_tanh" => pure (geluTanh x)
   | "hardsigmoid" => pure (hardSigmoid x)
-  | "hardswish" => pure (hardSwish x)
+  | "hardswish" => pure (hardswish x)
   | "sin" => pure (Scalar.sin x)
   | "softplus" => pure (softplus x)
   | "sqrt_softplus" => pure (sqrtSoftplus x)
   | "bounded_decay" => pure (boundedDecay x)
-  | "abs" => pure (Float.abs x)
+  | "abs" => pure (absAct x)
   | "exp" => pure (Scalar.exp x)
-  | "identity" => pure x
   | "sqrt" => pure (sqrtAct x)
   | _ => throw s!"unknown activation '{fn}'"
 
 def activationVjp (fn : String) (dy x : Float) : Except String Float :=
   match fn with
+  | "identity" => pure (id dy)
   | "relu" => pure (reluVjp dy x)
   | "tanh" => pure (tanhVjp dy x)
   | "sigmoid" => pure (sigmoidVjp dy x)
@@ -70,15 +72,27 @@ def activationVjp (fn : String) (dy x : Float) : Except String Float :=
   | "gelu" => pure (geluVjp dy x)
   | "relu6" => pure (relu6Vjp dy x)
   | "hardsigmoid" => pure (hardSigmoidVjp dy x)
-  | "abs" => pure (absVjp dy x)
-  | "exp" => pure (expVjp dy x)
-  | "identity" => pure (identityVjp dy x)
-  | "hardswish" => pure (hardSwishVjp dy x)
+  | "hardswish" => pure (hardswishVjp dy x)
   | "gelu_tanh" => pure (geluTanhVjp dy x)
   | "sin" => pure (sinVjp dy x)
+  | "softplus" => pure (softplusVjp dy x)
+  | "sqrt_softplus" => pure (sqrtSoftplusVjp dy x)
   | "bounded_decay" => pure (boundedDecayVjp dy x)
+  | "abs" => pure (absVjp dy x)
+  | "exp" => pure (expVjp dy x)
   | "sqrt" => pure (sqrtVjp dy x)
   | _ => throw s!"unknown activation '{fn}'"
+
+/-- The activation families (`activations.Parameter`) at parameter `s`. -/
+def familyActivation (fn : String) (s x : Float) : Except String Float :=
+  match fn with
+  | "leaky_relu" => pure (leakyRelu s x)
+  | _ => throw s!"unknown activation family '{fn}'"
+
+def familyActivationVjp (fn : String) (s dy x : Float) : Except String Float :=
+  match fn with
+  | "leaky_relu" => pure (leakyReluVjp s dy x)
+  | _ => throw s!"unknown activation family '{fn}'"
 
 def run : String → Parser (List Float)
   | "act" => do
@@ -89,12 +103,14 @@ def run : String → Parser (List Float)
     let fn ← token; let n ← nat; let dy ← vector n; let x ← vector n
     let ys ← (List.finRange n).mapM fun i => (activationVjp fn (dy i) (x i) : Except String Float)
     pure ys
-  | "leaky_relu" => do
-    let s ← float; let n ← nat; let x ← vector n
-    pure (values fun i => leakyRelu s (x i))
-  | "leaky_relu_vjp" => do
-    let s ← float; let n ← nat; let dy ← vector n; let x ← vector n
-    pure (values fun i => leakyReluVjp s (dy i) (x i))
+  | "act_family" => do
+    let fn ← token; let s ← float; let n ← nat; let x ← vector n
+    let ys ← (List.finRange n).mapM fun i => (familyActivation fn s (x i) : Except String Float)
+    pure ys
+  | "act_family_vjp" => do
+    let fn ← token; let s ← float; let n ← nat; let dy ← vector n; let x ← vector n
+    let ys ← (List.finRange n).mapM fun i => (familyActivationVjp fn s (dy i) (x i) : Except String Float)
+    pure ys
   | "bias" => do
     let n ← nat; let x ← vector n; let b ← vector n
     pure (values fun i => biasAdd (x i) (b i))

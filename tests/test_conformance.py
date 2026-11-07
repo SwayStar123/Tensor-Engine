@@ -25,12 +25,12 @@ from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.primitives import of
+from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
-from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.assumptions import GradientScale, bounded_input_range, positive_input_floor, subgaussian_input
 from tensor_engine.solve import evaluate, evaluate_resolved
 
@@ -485,7 +485,7 @@ def _floored_sqrt() -> Graph:
 def test_mlp_width_sqrt_on_a_floored_input(opt):
     """sqrt of an input the graph floors at a positive constant (stated at each sqrt, derived from the graph) is
     measured as derived (forward 0, change dx, gradient g); unfloored, it is refused."""
-    claims = ACTIVATIONS["sqrt"].range_claims()
+    claims = range_claims("sqrt")
     assert {s for s in derive(_floored_sqrt()).stated if s.name.startswith("positive input floor")} == {
         positive_input_floor(f"s{i}", "sqrt", claims) for i in range(2)}
     checks = conformance(_floored_sqrt(), opt, "width", **MLP_KWARGS)
@@ -516,7 +516,7 @@ def _exp_premises(graph) -> set:
 def test_mlp_width_exp_on_a_bounded_range(opt):
     """exp on a bounded input range (stated at each exp, derived from the graph) is measured as derived (forward 0,
     change dx, gradient g)."""
-    claims = ACTIVATIONS["exp"].range_claims()
+    claims = range_claims("exp")
     assert _exp_premises(_ranged_exp()) == {bounded_input_range(f"e{i}", "exp", claims) for i in range(2)}
     checks = conformance(_ranged_exp(), opt, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_ranged_exp())
@@ -528,7 +528,7 @@ def test_mlp_width_exp_of_a_sub_gaussian_input():
     only (`assumptions.subgaussian_input`, stated at the exp, no data premise: the input is one-hot); at v = 1 the
     widths are past its crossover e^(2v), and it is measured as derived."""
     graph = mlp(depth=1, act="exp")
-    assert _exp_premises(graph) == {subgaussian_input("h0", "exp", ACTIVATIONS["exp"].range_claims())}
+    assert _exp_premises(graph) == {subgaussian_input("h0", "exp", range_claims("exp"))}
     assert not [s for s in derive(graph).stated if s.name.startswith("bounded data")]
     checks = conformance(graph, ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(16)})    # 16 needed
     assert measured(checks) == expected_quantities(graph)
@@ -553,7 +553,7 @@ def test_mlp_width_exp_of_a_sub_gaussian_input_at_v_9_is_detected(factor):
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(_fixed_multiple(g, g.linear(g.input("x", d_in), n, "W_in"), factor, "scaled"), "exp", name="h0")
     g.loss(g.linear(_fixed_multiple(g, h, math.exp(-9.0), "shrunk"), d_out, "W_out"))
-    assert _exp_premises(g) == {subgaussian_input("h0", "exp", ACTIVATIONS["exp"].range_claims())}
+    assert _exp_premises(g) == {subgaussian_input("h0", "exp", range_claims("exp"))}
     checks = conformance(g, ADAM, "width", **{**MLP_KWARGS, "seeds": 50})
     if factor == 1.0:
         assert off(checks, MLP_SIZES) == []
@@ -993,6 +993,18 @@ def test_the_gate_is_the_allowance_plus_k_standard_errors():
         assert off([_check(sign * (0.15 + k * 0.01 - 1e-3))], 0.15) == []
         assert off([_check(sign * (0.15 + k * 0.01 + 1e-3))], 0.15) != []
     assert off([_check(0.15 + k * 0.01 + 1e-3)] * 2, 0.15) == []        # two checks: a larger k each
+
+
+def test_the_gates_level_counts_a_floored_check_as_two_tests():
+    """A floor is a second test at the level: with one floored check ERROR_RATE splits over 3 tests, so a slope beyond
+    the margin at a split over 2 but inside the one over 3 passes beside it and fails beside a plain check."""
+    floored = _check(-0.5, side=UPPER, floor=-0.5)
+    assert validate.n_tests([floored, _check(0.0)]) == 3
+    narrow, wide = (_check(0.0).margin(validate.ERROR_RATE / tests) for tests in (2, 3))
+    between = _check(0.15 + (narrow + wide) / 2)
+    assert narrow < wide
+    assert off([between, _check(0.0)], 0.15) != []
+    assert off([between, floored], 0.15) == []
 
 
 def test_a_bound_is_open_on_its_side_only():

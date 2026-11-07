@@ -29,17 +29,25 @@ def executed(op) -> str:
                else {parameter.option: op.attrs[parameter.option]})
 
 
+def range_claims(fn: str) -> tuple[str, ...]:
+    """The names of ``fn``'s forward, Lipschitz and backward claims, which an on-range or floored activation's input
+    premises cite (`assumptions.bounded_input_range`, `subgaussian_input`, `positive_input_floor`)."""
+    a = ACTIVATIONS[fn]
+    return tuple(getattr(claims, c).name for c in (a.forward_claim, a.lipschitz_claim or "ACT_LIPSCHITZ",
+                                                   a.backward_claim or "ACT_BACKWARD"))
+
+
 def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
     """The premises an on-range activation's rules read its input under (`Activation.on_range`): a bounded range, or a
     sub-Gaussian law at init (`entry_tail`), with the data assumptions that rests on (`data_premises`); a floored one's
     (`Activation.floored`): a positive floor (`entry_floor`). None for any other input, which no rule reads
     (`_unranged`)."""
     if ACTIVATIONS[fn].floored:
-        return (positive_input_floor(name, fn, ACTIVATIONS[fn].range_claims()),) if entry_floor(x) == POSITIVE else None
+        return (positive_input_floor(name, fn, range_claims(fn)),) if entry_floor(x) == POSITIVE else None
     tail = entry_tail(x)
     if tail is None:
         return None
-    premise = (bounded_input_range if tail == BOUNDED else subgaussian_input)(name, fn, ACTIVATIONS[fn].range_claims())
+    premise = (bounded_input_range if tail == BOUNDED else subgaussian_input)(name, fn, range_claims(fn))
     return (premise, *map(bounded_data, data_premises(x)))
 
 
@@ -79,6 +87,11 @@ def _by_fn(table: tuple, read, body) -> Case:
     for fn, activation in table:
         groups.setdefault(read(activation), []).append(fn)
     return Case(FN, tuple((tuple(fns), body(name)) for name, fns in groups.items()))
+
+
+def _lipschitz_claim(fn: str):
+    """The claim the delta rule reads for ``fn``."""
+    return getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ")
 
 
 @functools.cache
@@ -184,12 +197,14 @@ class Act(Primitive):
 
     def stated(self, op, assumptions=None):
         fn = op.attrs["fn"]
+        regime = _lipschitz_claim(fn).regime        # what its delta claim's reading rests on
+        own = super().stated(op, assumptions) + (() if regime is None else (regime,))
         if not _ranged(fn):
-            return super().stated(op, assumptions)
+            return own
         premises = _range_premises(op.output.name, fn, op.inputs[0])
         if premises is None:     # a graph rewritten after its build (a freed multiplier)
             raise DerivationError(_unranged(op.output.name, fn, op.inputs[0]))
-        return super().stated(op, assumptions) + premises
+        return own + premises
 
     def entry_floor(self, op, floors):
         # at least a positive constant as its `Activation.positive_floor` says (sigmoid(-M), e^-M on an input a capped
@@ -294,7 +309,7 @@ class Act(Primitive):
     def netsor(self, op, ctx):
         """φ with the Lipschitz constant its Lipschitz claim states for the executed function (none: outside)."""
         fn = op.attrs["fn"]
-        claim = getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ")
+        claim = _lipschitz_claim(fn)
         lipschitz = dict(claim.constants).get(f"lipschitz_{fn}")
         if lipschitz is None:
             return Outside(f"act {op.output.name!r}: claim {claim.name} states no Lipschitz constant for {fn!r}")

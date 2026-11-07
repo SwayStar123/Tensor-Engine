@@ -8,12 +8,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 ## Now: the library path and the release
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - Fit the weighted mix of derived path terms for every tied row, not only DeepSeek's stream rows (decided
-    2026-11-06), with the extra widths (to 2048) registered in PROTOCOL before any stage.
-  - Module conformance in 1a.1 moves to the calibrated gate (`validate.off`, allowance 0.4) with a power-ruled seed
-    count (decided 2026-11-06).
-  - DeepSeek is not release-ready: four stream rows undetermined (findings 2026-11-06 'A gain-1 cycle…'), 273
-    conformance clusters (task 38, P0.10.2). Also: pilot power, probe cost, omitted cross terms.
+  - Llama's seed count pending the user's choice: (a) 4096 as a sixth width (59), (a)+(b) (37 / 41), (a)+(c)
+    (18 / 32). → PROTOCOL change log 2026-11-06 (seed-count options)
+  - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its decoder stream cannot be shown
+    free of a slow decay; its conformance count needs a pilot in more than 15 GB.
+  - Also open: pilot power (per test, not joint; a count's 90% range ×0.3–8.7), probe cost, omitted cross terms.
 - **Release target seed count (user decision).** Δ = κ_lcb h²/8 comes from P's Engine arm in sequential looks (4 .. 64
   seeds, the largest bound used; ≤ 186 extra runs ≈ 117 GPU-h per architecture). With r = σ/(κh²), σ the shift-free
   run noise, Δ is determined at r ≤ 0.5 and in 83% of pilots at r = 1; the realised n (median) is 59 / 386 / 2080 /
@@ -57,12 +56,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **The TP limit as the reference.** Cross-check every local exponent rule against the `tp/` program on the fuzzer's
   graphs; where they disagree the program wins and the rule gets a precondition; nondegeneracy to certified
   quadrature. → `research/tp_calculator.md`
-- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (now 47 / 16); rule closures, one HiGHS model, fewer
-  re-sweeps. → `research/engine_speed.md`
+- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
+  derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)
 - **Batch / duration critical path.** The axis with the weakest evidence.
-  - explain γ (0.36 measured vs ½; p10's γ = 1 − 1/(p+v) is a candidate): P1.7;
+  - γ ≈ 0.33 vs the weak-force ½ (task 93): neither p23 explanation excluded; needs noise-free q and ~40 seeds: P1.7;
   - a moving-parameter weak limit for concrete chains (p9 / p15's local-to-global lemma needs derived defects): P0.11;
   - the critical batch from the per-state invariants (p11).
 - **gpt-6-pro.** Prompts only from the fuzzer's Q1 / Q2 and task 72's remaining AbsInt obligations, one lemma per

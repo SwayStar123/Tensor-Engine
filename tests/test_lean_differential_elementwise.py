@@ -2,9 +2,9 @@
 on Float by `primcheck_elementwise`, helpers: tests/lean_runner.py) against the torch computations the engine
 executes (float64):
 
-  * activations: `torch_ops.act` (relu, tanh, sigmoid, silu, exact gelu with a Lean-computed erf, tanh-approximated
-    gelu (forward only), relu6, hardsigmoid, abs, exp; forward only: hardswish, sin, softplus, sqrt_softplus,
-    bounded_decay) and their backward maps against `torch.autograd` of it;
+  * activations: `torch_ops.act` (identity, relu, tanh, sigmoid, silu, exact gelu with a Lean-computed erf,
+    tanh-approximated gelu, relu6, hardsigmoid, hardswish, sin, bounded_decay, softplus, sqrt_softplus, abs, exp, sqrt,
+    the leaky_relu family) and their backward maps against `torch.autograd` of it;
   * `torch_ops.bias`, `torch_ops.gain` (parameter tiled along x's suffix), `torch_ops.residual` (and L of them in a
     row), `torch_ops.normalized_residual`; the `add`, `mul`, `scale`, `offset` ops (GraphModel executes them as
     the torch expressions `a + b`, `a * b`, `x * factor`; there is no torch_ops function for them), and the mul
@@ -14,8 +14,8 @@ executes (float64):
 
 The claims in Generated/Elementwise.lean are proved about these Lean definitions at ℝ, so this test ties them to
 the computation torch runs. Tolerance as in tests/test_lean_differential.py (summation-order rounding); cases
-include saturating inputs, the kinks of relu, relu6 and hardsigmoid, both branches of torch.lerp's formula, and tiny
-normalised-residual inputs where eps matters at O(1).
+include saturating inputs, the kinks of relu, relu6, hardsigmoid and hardswish, bounded_decay's float32 cap, both
+branches of torch.lerp's formula, and tiny normalised-residual inputs where eps matters at O(1).
 """
 import math
 
@@ -25,7 +25,7 @@ import torch
 
 from tensor_engine import torch_ops
 from tensor_engine.activations import ACTIVATIONS, key
-from tests.lean_runner import TOL, floats, requires_lean, runner
+from tests.lean_runner import TOL, executed_activations, floats, requires_lean, runner
 from tests.lean_runner import check as _check
 from tests.lean_runner import randn as _randn
 
@@ -126,12 +126,12 @@ def _registry_inputs(gen, fn):
 
 
 def test_every_registry_backward_map(lean):
-    """Every registry activation with a Lean backward map (`Activation.lean_vjp`, the op its backward claim names)
-    against torch autograd of `torch_ops.act`, at its kinks too: the bound ACT_BACKWARD proves is about the backward
-    torch runs. hardswish's forward is `Ops.hardSwish` (ATen's x min(max(x + 3, 0), 6) / 6)."""
+    """Every registry activation but a family (`test_leaky_relu_family`) has a forward and a backward arm in
+    `primcheck_elementwise` (`executed_activations`, the ops the act claims state), each against `torch_ops.act` and
+    torch autograd of it, at its kinks too."""
     gen = torch.Generator().manual_seed(49)
-    fns = [fn for fn, a in ACTIVATIONS.items() if a.lean_vjp is not None and a.parameter is None]
-    assert {"identity", "hardswish", "gelu_tanh", "sin", "bounded_decay", "sqrt"} <= set(fns)
+    fns = [fn for fn, a in ACTIVATIONS.items() if a.parameter is None]
+    assert set(fns) <= set(executed_activations()) and set(fns) <= set(executed_activations(backward=True))
     cases, refs = [], []
     for fn in fns:
         for x in _registry_inputs(gen, fn):
@@ -157,11 +157,11 @@ def test_leaky_relu_family(lean, slope):
     cases, refs = [], []
     for x in _inputs(gen):
         dy = _randn(gen, x.numel())
-        cases += [["leaky_relu", *floats(slope), str(x.numel()), *floats(x)],
-                  ["leaky_relu_vjp", *floats(slope), str(x.numel()), *floats(dy), *floats(x)]]
+        cases += [["act_family", "leaky_relu", *floats(slope), str(x.numel()), *floats(x)],
+                  ["act_family_vjp", "leaky_relu", *floats(slope), str(x.numel()), *floats(dy), *floats(x)]]
         refs += [torch_ops.act(x, fn), _grad(lambda t: torch_ops.act(t, fn), [x], dy, [0])[0]]
     _check(lean(cases), refs, f"leaky_relu at {slope}")
-    (zero,) = lean([["leaky_relu_vjp", *floats(slope), "1", *floats(1.0), *floats(0.0)]])
+    (zero,) = lean([["act_family_vjp", "leaky_relu", *floats(slope), "1", *floats(1.0), *floats(0.0)]])
     assert zero.item() == slope
 
 
@@ -189,12 +189,51 @@ def test_flat_edged_activations(lean):
     assert hs.tolist() == [0.0, sixth, 0.0, 0.0, sixth] and sixth != 1 / 6
 
 
+def test_edge_activations_backward(lean):
+    """identity, hardswish, gelu_tanh, sin, bounded_decay: forward and backward on generic inputs, at hardswish's kinks
+    and around bounded_decay's float32 cap 1 - 2^-24 (`torch.minimum`: 0 above, dy / 2 at the tie, dy below). The tie
+    is a ~2e-9 wide interval whose ends Lean's and torch's exp place an ulp apart, so the points sit well clear of
+    them."""
+    gen = torch.Generator().manual_seed(48)
+    tie = (-18.2449703, -18.2449702042, -18.2449701)
+    cap = 1 - 2.0 ** -24
+    decay = torch.exp(-5.0 * torch.sigmoid(torch.tensor(tie, dtype=torch.float64))).tolist()
+    assert decay[0] > cap and decay[1] == cap and decay[2] < cap
+    kinks = (-3.0, 3.0)
+    edges = {"hardswish": [x for e in kinks for x in (e - 1e-7, math.nextafter(e, -math.inf), e,
+                                                      math.nextafter(e, math.inf), e + 1e-7)],
+             "bounded_decay": [*tie, -40.0]}
+    cases, refs = [], []
+    for fn in ["identity", "hardswish", "gelu_tanh", "sin", "bounded_decay"]:
+        near = [torch.tensor(edges[fn], dtype=torch.float64)] if fn in edges else []
+        for x in [*_inputs(gen), *near]:
+            dy = _randn(gen, x.numel())
+            cases.append(["act", fn, str(x.numel()), *floats(x)])
+            refs.append(torch_ops.act(x, fn))
+            cases.append(["act_vjp", fn, str(x.numel()), *floats(dy), *floats(x)])
+            refs.append(_grad(lambda t: torch_ops.act(t, fn), [x], dy, [0])[0])
+    _check(lean(cases), refs, "identity / hardswish / gelu_tanh / sin / bounded_decay")
+    # the branches themselves: hardswish's one-sided kinks, bounded_decay's 0 / half / full gradient at the cap
+    ones = floats(torch.ones(4, dtype=torch.float64))
+    hw, bd = lean([["act_vjp", "hardswish", "4", *ones, *floats(torch.tensor([-3.0, 3.0, 0.0, -4.0],
+                                                                           dtype=torch.float64))],
+                   ["act_vjp", "bounded_decay", "3", *ones[:3], *floats(torch.tensor(tie, dtype=torch.float64))]])
+    assert hw.tolist() == [0.0, 1.0, 0.5, 0.0]
+    (full,) = _grad(lambda t: torch_ops.act(t, "bounded_decay"), [torch.tensor(tie, dtype=torch.float64)],
+                    torch.ones(3, dtype=torch.float64), [0])
+    s = torch.sigmoid(torch.tensor(tie, dtype=torch.float64))
+    slope = torch.exp(-5.0 * s) * -5.0 * (1 - s) * s
+    assert full[0] == 0.0 and full[1] == 0.5 * slope[1] and full[2] == slope[2]
+    _check([bd], [full], "bounded_decay at its cap")
+
+
 def test_gate_activations_forward(lean):
-    """hardswish, sin, softplus, sqrt_softplus, bounded_decay, abs, exp (`actOp`'s ops), forward, on the generic inputs
-    and around softplus' threshold 20 (above it torch returns x, which differs from log(1 + e^x) by ~e^-20, far above
-    the tolerance) and bounded_decay's float32 cap (reached for a very negative input)."""
+    """softplus, sqrt_softplus forward on the generic inputs and around softplus' threshold 20 (above it torch returns
+    x, which differs from log(1 + e^x) by ~e^-20, far above the tolerance), and bounded_decay at its float32 cap
+    (reached for a very negative input); hardswish, sin and bounded_decay's generic forward are in
+    `test_edge_activations_backward`."""
     gen = torch.Generator().manual_seed(47)
-    fns = ["hardswish", "sin", "softplus", "sqrt_softplus", "bounded_decay", "abs", "exp"]
+    fns = ["softplus", "sqrt_softplus"]
     threshold = torch.tensor([19.0, 20.0, math.nextafter(20.0, math.inf), 20.5, 25.0], dtype=torch.float64)
     xs = [*_inputs(gen), threshold]
     cases = [["act", fn, str(x.numel()), *floats(x)] for fn in fns for x in xs]
@@ -202,6 +241,28 @@ def test_gate_activations_forward(lean):
     sp, cap = lean([["act", "softplus", "1", *floats(threshold[3:4])],
                     ["act", "bounded_decay", "1", *floats(torch.tensor([-40.0], dtype=torch.float64))]])
     assert sp.item() == 20.5 and cap.item() == 1 - 2.0 ** -24
+
+
+def test_gate_activations_backward(lean):
+    """softplus, sqrt_softplus backward (ATen's softplus_backward: dy above 20, else dy e^x / (e^x + 1); sqrt's
+    dy / (2 result) before it) on the generic inputs, around the threshold 20 and at very negative inputs; the branch
+    itself: exactly dy just above 20 (sqrt: dy / (2 sqrt x)), the sigmoid factor at 20."""
+    gen = torch.Generator().manual_seed(49)
+    fns = ["softplus", "sqrt_softplus"]
+    above = math.nextafter(20.0, math.inf)
+    edges = torch.tensor([19.0, math.nextafter(20.0, -math.inf), 20.0, above, 20.5, 25.0, -40.0, -700.0, -745.0],
+                         dtype=torch.float64)
+    cases, refs = [], []
+    for fn in fns:
+        for x in [*_inputs(gen), edges]:
+            dy = _randn(gen, x.numel())
+            cases.append(["act_vjp", fn, str(x.numel()), *floats(dy), *floats(x)])
+            refs.append(_grad(lambda t: torch_ops.act(t, fn), [x], dy, [0])[0])
+    _check(lean(cases), refs, "gate activations backward")
+    at = torch.tensor([20.0, above], dtype=torch.float64)
+    sp, sq = lean([["act_vjp", fn, "2", *floats(torch.ones(2, dtype=torch.float64)), *floats(at)] for fn in fns])
+    assert sp[1].item() == 1.0 and sp[0].item() < 1.0
+    assert sq[1].item() == 1.0 / (2.0 * math.sqrt(above))
 
 
 def test_gelu_dense(lean):

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import re
 import shutil
 import struct
 import subprocess
@@ -125,6 +126,30 @@ def check(lean_out: list[torch.Tensor], refs: list[torch.Tensor], what: str, tol
         worst = max(worst, err)
     print(f"{what}: {len(refs)} cases, max relative difference {worst:.2e}")
 
+
+def primcheck_dispatch(source: str, function: str) -> dict[str, str]:
+    """Name -> the term each `| "<name>" => pure (<term>)` arm of ``function`` in `formal/PrimCheck/<source>`
+    evaluates (what a differential test compares with torch under that name), written entrywise as the claims state
+    it: `reluVjp dy x` -> `Ops.reluVjp (dy i) (x i)`, `id x` -> `id (x i)`; a family's parameter (its
+    `activations.Parameter.lean` binder) stays bare: `leakyRelu s x` -> `Ops.leakyRelu s (x i)`."""
+    from tensor_engine.activations import ACTIVATIONS
+    params = {a.parameter.lean for a in ACTIVATIONS.values() if a.parameter is not None}
+    text = (FORMAL / "PrimCheck" / source).read_text(encoding="utf-8")
+    body = text.split(f"\ndef {function} ", 1)[1].split("\n\n", 1)[0]
+    out = {}
+    for name, term in re.findall(r'\| "(\w+)" => pure \((.+)\)$', body, re.M):
+        head, *args = term.split()
+        entries = (a if a in params else f"({a} i)" for a in args)
+        out[name] = " ".join([head if head == "id" else f"Ops.{head}", *entries])
+    return out
+
+
+
+def executed_activations(backward: bool = False) -> dict[str, str]:
+    """Activation -> the Lean op `primcheck_elementwise` runs for it, forward or backward, families included
+    (`primcheck_dispatch` of `activation` / `familyActivation`, or their `Vjp` forms)."""
+    arms = ("activationVjp", "familyActivationVjp") if backward else ("activation", "familyActivation")
+    return {name: term for arm in arms for name, term in primcheck_dispatch("Elementwise.lean", arm).items()}
 
 def randn(g, *shape, scale=1.0):
     return torch.randn(*shape, generator=g, dtype=torch.float64) * scale

@@ -1,18 +1,18 @@
-/- Local soundness of `act` at init under `Pre/Act.lean`: the rule's exponent (the input's, via `forwardNode_ok`, the
-   generated claims ACT_RELU_FORWARD / ACT_BOUNDED_FORWARD and the identity fall-through, with the bounded-input
-   requirement `x ≤ 0` for tanh / silu / gelu / relu6); the constants from the executed activation's Gaussian second
-   moment integrated over the mixing laws the input's certificate carries (`gmix`), else from `φ² ≤ lip z²`; the
-   entry fourth moment `lip² M` (M the input's effective one, `Cert.m4e`); sources passed through. Witnesses from the
-   proved claims (act_relu_forward, act_bounded_forward, act_tanh_lower, act_silu_lower, act_gelu_lower; tanh's lower
-   one on mixing laws of bounded moment ratio, `tanh_mix_lower`); a fresh Gaussian row on an independent input
-   yields such a mixture (`hasLaw_gaussMix_of_indep`, Kinds/Linear). -/
-import Mathlib.Probability.ProductMeasure
+/- Local soundness of `act` at init under `Pre/Act.lean`: the rule's exponent (the input's, via `forwardNode_ok`,
+   the generated claims ACT_RELU_FORWARD / ACT_BOUNDED_FORWARD / ACT_ABS_FORWARD and the identity fall-through, with
+   the bounded-input requirement `x ≤ 0` for tanh / silu / gelu / relu6); the constants from the executed
+   activation's Gaussian second moment integrated over the mixing laws the input's certificate carries (`gmix`),
+   else from `φ² ≤ lip z²`; the entry fourth moment `lip² M` (M the input's effective one, `Cert.m4e`); sources
+   passed through. Witnesses from the proved claims (act_relu_forward, act_bounded_forward, act_tanh_lower,
+   act_silu_lower, act_gelu_lower; tanh's lower one on mixing laws of bounded moment ratio, `tanh_mix_lower`); a
+   fresh Gaussian row on an independent input yields such a mixture (`hasLaw_gaussMix_of_indep`, Kinds/Linear). -/
 import TensorEngine.AbsInt.Moments
-import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Act
-import TensorEngine.Proofs.ActGaussMoments
+import TensorEngine.AbsInt.Obligation
 import TensorEngine.Proofs.ActLower
+import TensorEngine.Proofs.ElementwiseClaims
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import Mathlib.Probability.ProductMeasure
 
 namespace TensorEngine.AbsInt
 
@@ -278,13 +278,13 @@ theorem measurable_silu : Measurable (Ops.silu : ℝ → ℝ) := by
   exact (continuous_id.mul _root_.continuous_sigmoid).measurable
 
 theorem tanh_sq_le (z : ℝ) : Ops.tanhAct z ^ 2 ≤ 1 * z ^ 2 :=
-  sq_le_one_mul (act_bounded_forward_identity_holds.1 z).1
+  ActLower.sq_le_one_mul (act_bounded_forward_identity_holds.1 z).1
 
 theorem silu_sq_le (z : ℝ) : Ops.silu z ^ 2 ≤ 1 * z ^ 2 :=
-  sq_le_one_mul (act_bounded_forward_identity_holds.2.1 z).1
+  ActLower.sq_le_one_mul (act_bounded_forward_identity_holds.2.1 z).1
 
 theorem gelu_sq_le (z : ℝ) : Ops.gelu z ^ 2 ≤ 1 * z ^ 2 :=
-  sq_le_one_mul (act_bounded_forward_identity_holds.2.2.1 z).1
+  ActLower.sq_le_one_mul (act_bounded_forward_identity_holds.2.2.1 z).1
 
 /-- A lower moment `m₀ v ≤ E φ(Z)²` at every variance integrates over any mixing law. -/
 theorem lower_of_pointwise {φ : ℝ → ℝ} {m₀ : ℝ} (hm : 0 ≤ m₀)
@@ -301,10 +301,10 @@ noncomputable def reluMoments : ActMoments "relu" where
   exec := by simp
   meas := measurable_relu
   hi := 1 / 2
-  upper v := ⟨(gauss_sq_le measurable_relu relu_sq_le v).1, by rw [gaussian_relu_sq, mul_comm]⟩
+  upper v := ⟨(ActLower.gauss_sq_le measurable_relu ActLower.relu_sq_le v).1, by rw [gaussian_relu_sq, mul_comm]⟩
   lip := 1
   lip_nonneg := zero_le_one
-  lip_sq := relu_sq_le
+  lip_sq := ActLower.relu_sq_le
   lo := some fun _ => 1 / 2
   lower m hm _ _ := by
     cases hm
@@ -360,7 +360,7 @@ noncomputable def tanhMoments : ActMoments "tanh" where
   exec := by simp
   meas := ActLower.continuous_tanh.measurable
   hi := 1
-  upper := gauss_sq_le ActLower.continuous_tanh.measurable tanh_sq_le
+  upper := ActLower.gauss_sq_le ActLower.continuous_tanh.measurable tanh_sq_le
   lip := 1
   lip_nonneg := zero_le_one
   lip_sq := tanh_sq_le
@@ -375,7 +375,7 @@ noncomputable def siluMoments : ActMoments "silu" where
   exec := by simp
   meas := measurable_silu
   hi := 1 / 2
-  upper v := ⟨(gauss_sq_le measurable_silu silu_sq_le v).1, (act_silu_lower_identity_holds.{0}.1 v).2⟩
+  upper v := ⟨(ActLower.gauss_sq_le measurable_silu silu_sq_le v).1, (act_silu_lower_identity_holds.{0}.1 v).2⟩
   lip := 1
   lip_nonneg := zero_le_one
   lip_sq := silu_sq_le
@@ -391,7 +391,7 @@ noncomputable def geluMoments : ActMoments "gelu" where
   exec := by simp
   meas := Gelu.measurable_gelu
   hi := 1 / 2
-  upper v := ⟨(gauss_sq_le Gelu.measurable_gelu gelu_sq_le v).1, (act_gelu_lower_identity_holds.{0}.1 v).2⟩
+  upper v := ⟨(ActLower.gauss_sq_le Gelu.measurable_gelu gelu_sq_le v).1, (act_gelu_lower_identity_holds.{0}.1 v).2⟩
   lip := 1
   lip_nonneg := zero_le_one
   lip_sq := gelu_sq_le
@@ -407,7 +407,7 @@ noncomputable def identityMoments : ActMoments "identity" where
   exec := by simp
   meas := measurable_id
   hi := 1
-  upper := gauss_sq_le measurable_id fun z => by simp
+  upper := ActLower.gauss_sq_le measurable_id fun z => by simp
   lip := 1
   lip_nonneg := zero_le_one
   lip_sq z := by simp

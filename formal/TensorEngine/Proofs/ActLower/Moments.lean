@@ -1,11 +1,14 @@
-/- Gaussian second-moment lemmas of the activations (relu6, tanh-GELU and hardswish pairing, sin), shared by the AbsInt
-   init witnesses (`AbsInt/Kinds/ActMore.lean`) and the `ActMoments` claim proofs; free of the rule model. -/
+/- Gaussian second moments of the executed relu6, gelu_tanh, hardswish and sin: the analysis behind the claims
+   act_relu6_lower, act_gelu_tanh_lower, act_hardswish_lower and act_sin_lower (`Proofs/ActLower.lean`), whose
+   statements AbsInt's moment witnesses read (`AbsInt/Kinds/ActMore.lean`). -/
+import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.OpsReal.GeluTanh
-import TensorEngine.Proofs.ElementwiseClaims
-
-namespace TensorEngine.AbsInt
+import TensorEngine.Proofs.ActLower.Gaussian
+import TensorEngine.Proofs.ElementwiseBasic
 
 open MeasureTheory ProbabilityTheory
+
+namespace TensorEngine.ActLower
 
 /-- A measurable `φ` with `φ² ≤ b z²` has `φ²` Gaussian-integrable and `E φ(Z)² ≤ b v`. -/
 theorem gauss_sq_le {φ : ℝ → ℝ} (hm : Measurable φ) {b : ℝ} (hb : ∀ z, φ z ^ 2 ≤ b * z ^ 2) (v : NNReal) :
@@ -36,6 +39,8 @@ theorem relu6_sq_le (z : ℝ) : Ops.relu6 z ^ 2 ≤ 1 * z ^ 2 := sq_le_one_mul (
   rw [abs_of_nonneg (le_min (le_max_right _ _) (by norm_num))]
   exact (min_le_left _ _).trans (max_le (le_abs_self z) (abs_nonneg z)))
 
+/-! ### ReLU6 -/
+
 /-- `λ relu(z)² ≤ relu6(z)² + λ² z⁴/144` for `λ ≤ 1` (above 6: `(λ z²/12 − 6)² ≥ 0`). -/
 theorem relu6_quad {l : ℝ} (hl1 : l ≤ 1) (z : ℝ) :
     l * Ops.relu z ^ 2 ≤ Ops.relu6 z ^ 2 + l ^ 2 / 144 * z ^ 4 := by
@@ -52,7 +57,7 @@ theorem relu6_quad {l : ℝ} (hl1 : l ≤ 1) (z : ℝ) :
     nlinarith [sq_nonneg (l * z ^ 2 / 12 - 6)]
 
 /-- ReLU6 on `N(0, v)`: `λ v/2 ≤ E relu6(Z)² + λ² v²/48` (`E relu² = v/2`, `E Z⁴ = 3v²`). -/
-theorem gauss_relu6_quad (l : ℝ) (_ : 0 ≤ l) (hl1 : l ≤ 1) (v : NNReal) :
+theorem gauss_relu6_quad (l : ℝ) (hl1 : l ≤ 1) (v : NNReal) :
     l * (1 / 2) * v ≤ ∫ z, Ops.relu6 z ^ 2 ∂gaussianReal 0 v + l ^ 2 * (1 / 48) * (v : ℝ) ^ 2 := by
   have h6 := (gauss_sq_le measurable_relu6 relu6_sq_le v).1
   have hr := (gauss_sq_le measurable_relu relu_sq_le v).1
@@ -69,23 +74,43 @@ theorem relu6_sq_le_relu (z : ℝ) : Ops.relu6 z ^ 2 ≤ Ops.relu z ^ 2 := by
   simp only [Ops.relu_real, Ops.relu6_real]
   exact pow_le_pow_left₀ (le_min (le_max_right _ _) (by norm_num)) (min_le_left _ _) 2
 
-/-- `v/4 ≤ E φ(Z)² ≤ v/2` on `N(0, v)` when `z²/2 ≤ φ(z)² + φ(−z)² ≤ z²` (symmetry of `N(0, v)`). -/
+/-- ReLU6 on `N(0, v)`: `E relu6(Z)² ≤ v/2` (`relu6² ≤ relu²`). -/
+theorem gauss_relu6_le (v : NNReal) : ∫ z, Ops.relu6 z ^ 2 ∂gaussianReal 0 v ≤ 1 / 2 * v :=
+  (integral_mono (gauss_sq_le measurable_relu6 relu6_sq_le v).1 (gauss_sq_le measurable_relu relu_sq_le v).1
+    relu6_sq_le_relu).trans_eq (by rw [gaussian_relu_sq, mul_comm])
+
+/-! ### `z s(z)` activations with `s(z) + s(−z) = 1`, `s ∈ [0, 1]` -/
+
+/-- `λ v/4 ≤ E φ(Z)² + λ² · 0 · v²` and `E φ(Z)² ≤ v/2` on `N(0, v)` when `z²/2 ≤ φ(z)² + φ(−z)² ≤ z²` (symmetry
+    of `N(0, v)`). -/
 theorem gauss_pair_sq {φ : ℝ → ℝ} (hm : Measurable φ) (hlo : ∀ z, z ^ 2 / 2 ≤ φ z ^ 2 + φ (-z) ^ 2)
-    (hhi : ∀ z, φ z ^ 2 + φ (-z) ^ 2 ≤ z ^ 2) (v : NNReal) :
-    (v : ℝ) / 4 ≤ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ∧ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ (v : ℝ) / 2 :=
-        by
+    (hhi : ∀ z, φ z ^ 2 + φ (-z) ^ 2 ≤ z ^ 2) :
+    (∀ l : ℝ, 0 ≤ l → l ≤ 1 → ∀ v : NNReal,
+      l * (1 / 4) * v ≤ ∫ z, φ z ^ 2 ∂gaussianReal 0 v + l ^ 2 * 0 * (v : ℝ) ^ 2) ∧
+    ∀ v : NNReal, ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ 1 / 2 * v := by
   have hsq : ∀ z, φ z ^ 2 ≤ 1 * z ^ 2 := fun z => by nlinarith [hhi z, sq_nonneg (φ (-z))]
-  have hI := (gauss_sq_le hm hsq v).1
-  have hneg : Integrable (fun z => φ (-z) ^ 2) (gaussianReal 0 v) :=
-    (gauss_sq_le (hm.comp measurable_neg) (fun z => by rw [← neg_sq z]; exact hsq (-z)) v).1
-  have hs := ActLower.integral_symmetrize v (fun z => φ z ^ 2) (hm.pow_const 2) hI
-  have hv := ActLower.integral_sq_gauss v
-  have l := integral_mono ((ActLower.integrable_sq_gauss v).div_const 2) (hI.add hneg) hlo
-  have u := integral_mono (hI.add hneg) (ActLower.integrable_sq_gauss v) hhi
-  simp only [Pi.add_apply] at l u
-  rw [integral_div, hv] at l
-  rw [hv] at u
-  constructor <;> linarith
+  have key : ∀ v : NNReal,
+      (v : ℝ) / 4 ≤ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ∧ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ (v : ℝ) / 2 := fun v => by
+    have hI := (gauss_sq_le hm hsq v).1
+    have hneg : Integrable (fun z => φ (-z) ^ 2) (gaussianReal 0 v) :=
+      (gauss_sq_le (hm.comp measurable_neg) (fun z => by rw [← neg_sq z]; exact hsq (-z)) v).1
+    have hs := integral_symmetrize v (fun z => φ z ^ 2) (hm.pow_const 2) hI
+    have hv := integral_sq_gauss v
+    have l := integral_mono ((integrable_sq_gauss v).div_const 2) (hI.add hneg) hlo
+    have u := integral_mono (hI.add hneg) (integrable_sq_gauss v) hhi
+    simp only [Pi.add_apply] at l u
+    rw [integral_div, hv] at l
+    rw [hv] at u
+    constructor <;> linarith
+  refine ⟨fun l _ hl1 v => ?_, fun v => by linarith [(key v).2]⟩
+  have hv : (0 : ℝ) ≤ v := v.2
+  nlinarith [(key v).1]
+
+/-- `z²/2 ≤ z² (s² + (1 − s)²) ≤ z²` for `s ∈ [0, 1]`. -/
+theorem pair_bounds {z s : ℝ} (h0 : 0 ≤ s) (h1 : s ≤ 1) :
+    z ^ 2 / 2 ≤ (z * s) ^ 2 + (-z * (1 - s)) ^ 2 ∧ (z * s) ^ 2 + (-z * (1 - s)) ^ 2 ≤ z ^ 2 := by
+  constructor <;> nlinarith [sq_nonneg (2 * s - 1), mul_nonneg h0 (sub_nonneg.mpr h1), sq_nonneg z,
+    mul_nonneg (sq_nonneg z) (mul_nonneg h0 (sub_nonneg.mpr h1))]
 
 /-- The tanh-approximated GELU is `z s(z)`, `s = (1 + tanh(β(z + κz³)))/2`, `s(−z) = 1 − s(z)`. -/
 theorem geluTanh_pair (z : ℝ) :
@@ -102,11 +127,21 @@ theorem geluTanh_pair (z : ℝ) :
   have ht : |t| ≤ 1 := (Real.abs_tanh_lt_one _).le
   rw [abs_le] at ht
   rw [hn, hp]
-  exact act_pair_bounds (by linarith [ht.1]) (by linarith [ht.2])
+  exact pair_bounds (by linarith [ht.1]) (by linarith [ht.2])
 
 theorem measurable_geluTanh : Measurable (Ops.geluTanh : ℝ → ℝ) := by
   rw [funext Ops.geluTanh_real]
   fun_prop
+
+/-- Hardswish `z hardsigmoid(z)` (`Ops.hardswish_eq`), `hs(z) + hs(−z) = 1`. -/
+theorem hardswish_pair (z : ℝ) :
+    z ^ 2 / 2 ≤ Ops.hardswish z ^ 2 + Ops.hardswish (-z) ^ 2 ∧
+      Ops.hardswish z ^ 2 + Ops.hardswish (-z) ^ 2 ≤ z ^ 2 := by
+  rw [Ops.hardswish_eq, Ops.hardswish_eq,
+    show Ops.hardSigmoid (-z) = 1 - Ops.hardSigmoid z by linarith [hardSigmoid_add_neg z]]
+  exact pair_bounds (hardSigmoid_bounds z).1 (hardSigmoid_bounds z).2
+
+/-! ### sin -/
 
 /-- `e^(−y) ≤ 1 − y + y²/2` for `y ≥ 0` (`(1 + y + y²/2 + y³/6)(1 − y + y²/2) ≥ 1`). -/
 theorem exp_neg_le_quad {y : ℝ} (hy : 0 ≤ y) : Real.exp (-y) ≤ 1 - y + y ^ 2 / 2 := by
@@ -148,4 +183,47 @@ theorem gauss_sin_sq (v : NNReal) : ∫ z, Real.sin z ^ 2 ∂gaussianReal 0 v = 
   simp
   ring
 
-end TensorEngine.AbsInt
+theorem sin_sq_le (z : ℝ) : Real.sin z ^ 2 ≤ 1 * z ^ 2 := by
+  rw [one_mul]
+  exact Real.sin_sq_le_sq
+
+/-- sin on `N(0, v)`: `λ v ≤ E sin(Z)² + λ² v²` for `λ ∈ [0, 1]` (`e^(−2v) ≤ e^(−2λv) ≤ 1 − 2λv + 2λ²v²`). -/
+theorem gauss_sin_quad (l : ℝ) (hl0 : 0 ≤ l) (hl1 : l ≤ 1) (v : NNReal) :
+    l * 1 * v ≤ ∫ z, Real.sin z ^ 2 ∂gaussianReal 0 v + l ^ 2 * 1 * (v : ℝ) ^ 2 := by
+  rw [gauss_sin_sq]
+  have hv : (0 : ℝ) ≤ v := v.2
+  have h1 : Real.exp (-2 * v) ≤ Real.exp (-(2 * l * v)) := Real.exp_le_exp.mpr (by nlinarith)
+  have h2 := exp_neg_le_quad (by positivity : 0 ≤ 2 * l * (v : ℝ))
+  nlinarith
+
+/-! ### The exponent reading -/
+
+/-- (N^ξ)² ∈ [0, 1] for N ≥ 1, ξ ≤ 0. -/
+lemma rpow_sq_le_one {N ξ : ℝ} (hN : 1 ≤ N) (hξ : ξ ≤ 0) : (N ^ ξ) ^ 2 ≤ 1 := by
+  have h1 : N ^ ξ ≤ 1 := Real.rpow_le_one_of_one_le_of_nonpos hN hξ
+  have h0 : 0 ≤ N ^ ξ := Real.rpow_nonneg (by linarith) ξ
+  nlinarith
+
+/-- `λ a v ≤ E φ(Z)² + λ² b v²` (`λ ∈ [0, 1]`) and `E φ(Z)² ≤ hi v` at `v = (N^ξ)²`: `(λ a − λ² b) v ≤ E φ(Z)²`
+    when `b = 0` or `v ≤ 1` (`N ≥ 1`, `ξ ≤ 0`). -/
+theorem quad_scaling {φ : ℝ → ℝ} {a b hi lo : ℝ} (l : ℝ) (hl0 : 0 ≤ l) (hl1 : l ≤ 1) (hb : 0 ≤ b)
+    (hlo : lo = l * a - l ^ 2 * b)
+    (hq : ∀ l : ℝ, 0 ≤ l → l ≤ 1 → ∀ v : NNReal,
+      l * a * v ≤ ∫ z, φ z ^ 2 ∂gaussianReal 0 v + l ^ 2 * b * (v : ℝ) ^ 2)
+    (hup : ∀ v : NNReal, ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ hi * v) {N ξ : ℝ} (hv : b = 0 ∨ 1 ≤ N ∧ ξ ≤ 0) :
+    lo * (N ^ (1 * ξ)) ^ 2 ≤ ∫ z, φ z ^ 2 ∂gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal ∧
+      ∫ z, φ z ^ 2 ∂gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal ≤ hi * (N ^ ξ) ^ 2 := by
+  have hw0 : (0 : ℝ) ≤ (N ^ ξ) ^ 2 := sq_nonneg _
+  have h1 := hq l hl0 hl1 ((N ^ ξ) ^ 2).toNNReal
+  have h2 := hup ((N ^ ξ) ^ 2).toNNReal
+  rw [Real.coe_toNNReal _ hw0] at h1 h2
+  rw [one_mul, hlo]
+  refine ⟨?_, h2⟩
+  have hsq : l ^ 2 * b * ((N ^ ξ) ^ 2) ^ 2 ≤ l ^ 2 * b * (N ^ ξ) ^ 2 := by
+    rcases hv with rfl | ⟨hN, hξ⟩
+    · simp
+    have hw1 := rpow_sq_le_one hN hξ
+    exact mul_le_mul_of_nonneg_left (by nlinarith) (by positivity)
+  nlinarith
+
+end TensorEngine.ActLower

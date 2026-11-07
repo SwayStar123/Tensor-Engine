@@ -1,5 +1,5 @@
-/- The forward identities of act (tanh, SiLU, sigmoid-family, ReLU), gain and reshape; kept apart from `Proofs/Elementwise.lean` so
-   that `AbsInt` does not depend on the norm proofs. -/
+/- The forward identities of act (tanh, SiLU, sigmoid-family, ReLU, abs, leaky ReLU), gain and reshape; kept apart
+   from `Proofs/Elementwise.lean` so that `AbsInt` does not depend on the norm proofs. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Elementwise
@@ -12,54 +12,15 @@ namespace TensorEngine
 
 open Ops
 
-/-- `z²/2 ≤ (z s)² + (−z (1 − s))² ≤ z²` for `s ∈ [0, 1]` (the activations `z s(z)` with `s(z) + s(−z) = 1`). -/
-theorem act_pair_bounds {z s : ℝ} (h0 : 0 ≤ s) (h1 : s ≤ 1) :
-    z ^ 2 / 2 ≤ (z * s) ^ 2 + (-z * (1 - s)) ^ 2 ∧ (z * s) ^ 2 + (-z * (1 - s)) ^ 2 ≤ z ^ 2 := by
-  constructor <;> nlinarith [sq_nonneg (2 * s - 1), mul_nonneg h0 (sub_nonneg.mpr h1), sq_nonneg z,
-    mul_nonneg (sq_nonneg z) (mul_nonneg h0 (sub_nonneg.mpr h1))]
-
-/-- relu6: `|relu6 z| ≤ |z|`, `relu6(z)² + relu6(−z)² = min(z², 36)`. -/
-theorem relu6_facts (z : ℝ) : |Ops.relu6 z| ≤ |z| ∧ Ops.relu6 z ^ 2 + Ops.relu6 (-z) ^ 2 = min (z ^ 2) 36 := by
-  have key : ∀ y : ℝ, 0 ≤ y → Ops.relu6 y = min y 6 ∧ Ops.relu6 (-y) = 0 := fun y hy => by
-    simp only [relu6_real]
-    rw [max_eq_left hy, max_eq_right (neg_nonpos.mpr hy), min_eq_left (by norm_num : (0 : ℝ) ≤ 6)]
-    exact ⟨rfl, rfl⟩
-  have sq : ∀ y : ℝ, 0 ≤ y → min y 6 ^ 2 = min (y ^ 2) 36 := fun y hy => by
-    rcases le_total y 6 with h | h
-    · rw [min_eq_left h, min_eq_left (by nlinarith)]
-    · rw [min_eq_right h, min_eq_right (by nlinarith)]
-      norm_num
-  have bound : ∀ y : ℝ, 0 ≤ y → |min y 6| ≤ y := fun y hy => by
-    rw [abs_of_nonneg (le_min hy (by norm_num))]
-    exact min_le_left _ _
-  rcases le_total 0 z with h | h
-  · obtain ⟨e1, e2⟩ := key z h
-    rw [e1, e2, abs_of_nonneg h]
-    exact ⟨bound z h, by rw [sq z h]; ring⟩
-  · obtain ⟨e1, e2⟩ := key (-z) (neg_nonneg.mpr h)
-    rw [neg_neg] at e2
-    rw [e1, e2, abs_of_nonpos h, ← neg_sq z]
-    exact ⟨by simpa using h, by rw [sq (-z) (neg_nonneg.mpr h)]; ring⟩
-
-/-- hardswish `z hardsigmoid(z)`: `|·| ≤ |z|` and the pairing `z²/2 ≤ φ(z)² + φ(−z)² ≤ z²` (`hs(z) + hs(−z) = 1`). -/
-theorem hardSwish_facts (z : ℝ) : |Ops.hardSwish z| ≤ |z| ∧ z ^ 2 / 2 ≤ Ops.hardSwish z ^ 2 + Ops.hardSwish (-z) ^ 2 ∧
-    Ops.hardSwish z ^ 2 + Ops.hardSwish (-z) ^ 2 ≤ z ^ 2 := by
-  obtain ⟨h0, h1⟩ := hardSigmoid_bounds z
-  rw [hardSwish_real, hardSwish_real, show Ops.hardSigmoid (-z) = 1 - Ops.hardSigmoid z by
-    linarith [hardSigmoid_add_neg z]]
-  refine ⟨?_, act_pair_bounds h0 h1⟩
-  rw [abs_mul, abs_of_nonneg h0]
-  exact mul_le_of_le_one_right (abs_nonneg z) h1
-
 theorem act_bounded_forward_identity_holds : act_bounded_forward_identity := by
-  refine ⟨fun z => ?_, fun z => abs_silu_facts z, Gelu.bounded_forward.1, relu6_facts, hardSwish_facts, ?_⟩
+  refine ⟨fun z => ?_, fun z => abs_silu_facts z, Gelu.bounded_forward.1, abs_relu6_facts, abs_hardswish_facts, ?_⟩
   · simpa only [tanhAct_real] using abs_tanh_facts z
   intro n R x hx
   obtain ⟨hg1, hg2⟩ := Gelu.bounded_forward.2 n R x hx
   have hT : ∀ i, |Ops.tanhAct (x i)| ≤ |x i| ∧ |Ops.tanhAct (x i)| ≤ 1 ∧
       |x i| / (1 + |x i|) ≤ |Ops.tanhAct (x i)| := fun i => by
     simpa only [tanhAct_real] using abs_tanh_facts (x i)
-  refine ⟨?_, ?_, ?_, ?_, ?_, hg1, hg2, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, hg1, hg2, ?_, ?_, fun hR => ?_⟩
   · simpa using meanSquare_le_mul (fun i => Ops.tanhAct (x i)) x 1
       fun i => by simpa using sq_le_of_abs_le (hT i).1
   · exact meanSquare_le_one _ fun i => by
@@ -77,9 +38,16 @@ theorem act_bounded_forward_identity_holds : act_bounded_forward_identity := by
         (by linarith [Real.exp_le_exp.mpr (hx i)])
     simpa [div_eq_mul_inv, mul_comm] using this
   · simpa using meanSquare_le_mul (fun i => Ops.relu6 (x i)) x 1
-      fun i => by simpa using sq_le_of_abs_le (relu6_facts (x i)).1
-  · simpa using meanSquare_le_mul (fun i => Ops.hardSwish (x i)) x 1
-      fun i => by simpa using sq_le_of_abs_le (hardSwish_facts (x i)).1
+      fun i => by simpa using sq_le_of_abs_le (abs_relu6_facts (x i)).1
+  · simpa using meanSquare_le_mul (fun i => Ops.hardswish (x i)) x 1
+      fun i => by simpa using sq_le_of_abs_le (abs_hardswish_facts (x i)).1
+  · refine mul_meanSquare_le (fun i => Ops.hardswish (x i)) x _ fun i => ?_
+    have hc : 0 ≤ 1 / 2 - R / 6 := by linarith
+    have h : |x i| * (1 / 2 - R / 6) ≤ |Ops.hardswish (x i)| :=
+      le_trans (mul_le_mul_of_nonneg_left (by linarith [hx i]) (abs_nonneg _)) (abs_hardswish_facts (x i)).2
+    have := pow_le_pow_left₀ (mul_nonneg (abs_nonneg _) hc) h 2
+    rw [mul_pow, sq_abs, sq_abs] at this
+    nlinarith
 
 theorem act_relu_forward_identity_holds : act_relu_forward_identity := by
   refine ⟨fun c z hc => ?_, gaussian_relu_sq⟩
@@ -87,8 +55,8 @@ theorem act_relu_forward_identity_holds : act_relu_forward_identity := by
   rw [mul_max_of_nonneg _ _ hc, mul_zero]
 
 theorem act_abs_forward_identity_holds : act_abs_forward_identity := by
-  refine ⟨fun c z hc => by rw [abs_mul, abs_of_nonneg hc], fun v => ?_⟩
-  simpa using integral_sq_gaussianReal_zero v
+  refine ⟨fun c z hc => by rw [absAct_real, absAct_real, abs_mul, abs_of_nonneg hc], fun v => ?_⟩
+  simpa [absAct_real] using integral_sq_gaussianReal_zero v
 
 theorem act_leaky_relu_forward_identity_holds : act_leaky_relu_forward_identity := by
   intro s

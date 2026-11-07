@@ -24,6 +24,7 @@ from tensor_engine.model_zoo import models
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.param_geometry import is_lookup_input
+from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.route import executed_k, moe_block
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.norm import couples_slots
@@ -245,7 +246,7 @@ def test_acts_graph_exp_rests_on_bounded_data():
     """exp reads a fixed fan-in map of the dense input: sub-Gaussian at init under its bounded data premise."""
     premises = {s for s in derive(acts_graph()).stated
                 if s.name.startswith(("bounded input range", "sub-Gaussian input", "bounded data"))}
-    assert premises == {subgaussian_input("act_exp", "exp", ACTIVATIONS["exp"].range_claims()), bounded_data("x")}
+    assert premises == {subgaussian_input("act_exp", "exp", range_claims("exp")), bounded_data("x")}
 
 
 def test_floored_sqrt_has_no_certificate():

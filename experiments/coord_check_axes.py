@@ -29,6 +29,7 @@ import itertools
 import json
 import math
 import re
+import sys
 import time
 from dataclasses import dataclass
 from fractions import Fraction
@@ -37,6 +38,8 @@ from pathlib import Path
 import numpy as np
 import torch
 from torch.nn.utils import parametrize
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, validate
 from experiments.hdit_diffusion import (BASES, TRACE_CHECK, build_hdit, eval_batch, example, hdit_engine,

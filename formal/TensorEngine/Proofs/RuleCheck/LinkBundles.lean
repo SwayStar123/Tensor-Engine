@@ -107,21 +107,25 @@ theorem linearInitLower_of_real {σ k fi : Exp} {m nn : ℝ → ℕ} (L : LinLay
           (hX2 N) (horth N) (hsd N) (hind N), sizeRatio_mul (A := A) (r := r) nn fi hN]
         simp only [CQ]; ring⟩
 
-/-- `ReluClaims` (the shape the corollaries use for relu and for the bounded activations) for a real activation f ∈
-    {relu, tanh, SiLU, GELU}, from claims.ACT_LIPSCHITZ (forward at the base point 0, f(0) = 0, and the change). -/
-theorem reluClaims_of_real (f : String) (hf : f = "relu" ∨ f = "tanh" ∨ f = "silu" ∨ f = "gelu") {n : ℝ → ℕ}
+/-- `ReluClaims` (the shape the corollaries use for relu and for the bounded activations) for a real activation that
+    claims.ACT_LIPSCHITZ covers and that vanishes at zero, from that claim (forward at the base point 0, and the
+    change). -/
+theorem reluClaims_of_real (f : String)
+    (hf : f = "relu" ∨ f = "tanh" ∨ f = "silu" ∨ f = "gelu" ∨ f = "identity" ∨ f = "relu6" ∨ f = "hardswish" ∨
+      f = "gelu_tanh" ∨ f = "sin" ∨ f = "abs") {n : ℝ → ℕ}
     (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X)
     (hDX : ∀ c, MsInt Ω n (DX c)) :
     ReluClaims A r (CQ Ω n X DX) (CQ Ω n (fun N ω i => actFn f (X N ω i)) fun c N ω i =>
       actFn f (X N ω i + DX c N ω i) - actFn f (X N ω i)) := by
-  have hf' : f = "relu" ∨ f = "tanh" ∨ f = "sigmoid" ∨ f = "silu" ∨ f = "gelu" := by tauto
+  have hf' : f = "relu" ∨ f = "tanh" ∨ f = "sigmoid" ∨ f = "silu" ∨ f = "gelu" ∨ f = "identity" ∨ f = "relu6" ∨
+      f = "hardsigmoid" ∨ f = "hardswish" ∨ f = "gelu_tanh" ∨ f = "sin" ∨ f = "bounded_decay" ∨ f = "abs" := by tauto
   have hch : ∀ c N, EQ Ω n (fun N ω i => actFn f (X N ω i + DX c N ω i) - actFn f (X N ω i)) N
-      ≤ 9 / 4 * EQ Ω n (DX c) N := fun c N =>
-    EQ_le_one _ (DX c) (hDX c) (9 / 4) N (fun ω => act_change_le f hf' (n N) (X N ω) (DX c N ω))
-  refine ⟨9 / 4, CQ_nonneg_all X DX, CQ_nonneg n _ _, fun N _ => ?_, fun c N _ => by
+      ≤ (7 / 4) ^ 2 * EQ Ω n (DX c) N := fun c N =>
+    EQ_le_one _ (DX c) (hDX c) ((7 / 4) ^ 2) N (fun ω => act_change_le f hf' (n N) (X N ω) (DX c N ω))
+  refine ⟨(7 / 4) ^ 2, CQ_nonneg_all X DX, CQ_nonneg n _ _, fun N _ => ?_, fun c N _ => by
     simpa only [chq_CQ] using hch c N⟩
   simp only [CQ]
-  refine EQ_le_one (fun N ω i => actFn f (X N ω i)) X hX (9 / 4) N (fun ω => ?_)
+  refine EQ_le_one (fun N ω i => actFn f (X N ω i)) X hX ((7 / 4) ^ 2) N (fun ω => ?_)
   have h := act_change_le f hf' (n N) (fun _ => 0) (X N ω)
   simpa [actFn_zero f hf] using h
 

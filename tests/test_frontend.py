@@ -18,7 +18,7 @@ from tensor_engine.assumptions import (ExactRank, bounded_data, bounded_input_ra
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
-from tensor_engine.errors import DerivationError, FrontendError
+from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph, _is_interpolate_target, _is_pad_target,
                                     _parameter_operation, _symbolic_trace, _validate_gqa_heads, multiplier,
                                     runtime_mask_reason, trace)
@@ -29,6 +29,7 @@ from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
+from tensor_engine.primitives.act import range_claims
 from tensor_engine.graph import Count, Graph, total_size
 from tensor_engine.primitives.base import (BOUNDED, NONNEGATIVE, POSITIVE, SUBGAUSSIAN, data_premises,
                                           entry_floor, entry_tail)
@@ -144,7 +145,7 @@ def test_split_of_a_batch_feature_input_traces_at_coincident_batch_sizes(operati
     """The slice reads the layout's feature axes, never a size match: the batch equals the base width, the piece
     count or the piece size without changing the graph check or the derived rules."""
     expected = _split_rules(pieces, operation, 13)
-    for batch in (pieces, 8, 16, 8 * pieces, 8 // pieces if 8 % pieces == 0 else 5):
+    for batch in dict.fromkeys((pieces, 8, 16, 8 * pieces, 8 // pieces if 8 % pieces == 0 else 5)):    # 8 * 2 == 16
         assert _split_rules(pieces, operation, batch) == expected
 
 
@@ -4765,7 +4766,7 @@ def _ranges(d) -> set:
                                                       "bounded data"))}
 
 
-EXP_CLAIMS = ACTIVATIONS["exp"].range_claims()
+EXP_CLAIMS = range_claims("exp")
 
 
 class Hidden(Elementwise):
@@ -5063,7 +5064,7 @@ def test_sqrt_of_a_floored_input_traces(fn):
     input's positive floor (`assumptions.positive_input_floor`)."""
     traced = trace(lambda w: Elementwise(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
     (op,) = [o for o in traced.graph.ops if o.kind == "act" and o.attrs["fn"] == "sqrt"]
-    assert positive_input_floor(op.output.name, "sqrt", ACTIVATIONS["sqrt"].range_claims()) in derive(
+    assert positive_input_floor(op.output.name, "sqrt", range_claims("sqrt")) in derive(
         traced.graph).stated
 
 

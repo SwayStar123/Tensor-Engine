@@ -118,16 +118,68 @@ theorem deltaHyp_scale_of_claim {op : OpInfo} (hk : op.kind = "scale") {p : Opti
     rw [he]
     exact (gain_forward_identity_holds (n N) 0 0 (fun _ => 0) (DX c N ω)).2.1 (kf N))
 
-/-- An activation f ∈ {relu, tanh, sigmoid, SiLU, GELU}: its change in each channel, from claims.ACT_LIPSCHITZ. -/
+/-- An activation claims.ACT_LIPSCHITZ covers: its change in each channel. -/
 theorem deltaHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act")
-    (hf : op.fn = "relu" ∨ op.fn = "tanh" ∨ op.fn = "sigmoid" ∨ op.fn = "silu" ∨ op.fn = "gelu")
+    (hf : op.fn = "relu" ∨ op.fn = "tanh" ∨ op.fn = "sigmoid" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨
+      op.fn = "identity" ∨ op.fn = "relu6" ∨ op.fn = "hardsigmoid" ∨ op.fn = "hardswish" ∨ op.fn = "gelu_tanh" ∨
+      op.fn = "sin" ∨ op.fn = "bounded_decay" ∨ op.fn = "abs")
     {p : Option ParamScales} {ctx : Ctx} {rest : List ChangeQ} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) :
     DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
       (CQ Ω n (fun N ω i => actFn op.fn (X N ω i)) fun c N ω i =>
         actFn op.fn (X N ω i + DX c N ω i) - actFn op.fn (X N ω i)) :=
-  DeltaHyp.act hk (fun c => CQ_nonneg n X DX c) (9 / 4) (fun c N _ => by
+  DeltaHyp.act hk (fun c => CQ_nonneg n X DX c) ((7 / 4) ^ 2) (fun c N _ => by
     simp only [chq_CQ]
-    exact EQ_le_one _ (DX c) (hDX c) (9 / 4) N (fun ω => act_change_le op.fn hf (n N) (X N ω) (DX c N ω)))
+    exact EQ_le_one _ (DX c) (hDX c) ((7 / 4) ^ 2) N (fun ω => act_change_le op.fn hf (n N) (X N ω) (DX c N ω)))
+
+/-- An activation claims.ACT_SOFTPLUS_LIPSCHITZ covers: its change in each channel, given that the expected fraction
+    of entries straddling torch's threshold 20 is at most `K` times the change's expected mean square (`hs`:
+    assumptions.SOFTPLUS_RARE_STRADDLE, as the engine states). -/
+theorem deltaHyp_act_softplus_of_claim {op : OpInfo} (hk : op.kind = "act")
+    (hf : op.fn = "softplus" ∨ op.fn = "sqrt_softplus")
+    {p : Option ParamScales} {ctx : Ctx} {rest : List ChangeQ} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
+    (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) (K : ℝ)
+    (hsI : ∀ c, MsInt Ω n fun N ω i => if (X N ω i ≤ 20 ↔ X N ω i + DX c N ω i ≤ 20) then (0 : ℝ) else 1)
+    (hs : ∀ c (N : ℝ), 1 ≤ N →
+      EQ Ω n (fun N ω i => if (X N ω i ≤ 20 ↔ X N ω i + DX c N ω i ≤ 20) then (0 : ℝ) else 1) N
+        ≤ K * EQ Ω n (DX c) N) :
+    DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
+      (CQ Ω n (fun N ω i => actFn op.fn (X N ω i)) fun c N ω i =>
+        actFn op.fn (X N ω i + DX c N ω i) - actFn op.fn (X N ω i)) :=
+  DeltaHyp.act hk (fun c => CQ_nonneg n X DX c) (2 * (1 + K)) (fun c N hN => by
+    simp only [chq_CQ]
+    have h := EQ_le_two (m := n) (fun N ω i => actFn op.fn (X N ω i + DX c N ω i) - actFn op.fn (X N ω i)) (DX c) _
+      (hDX c) (hsI c) 2 (by norm_num) N fun ω =>
+      act_softplus_change_le op.fn hf (n N) (X N ω) (DX c N ω)
+    nlinarith [hs c N hN])
+
+/-- exp, from claims.ACT_EXP_LIPSCHITZ: its change in each channel, given every input entry and its changed value in
+    [-R, R] (`hR`: assumptions.bounded_input_range, as the engine states). -/
+theorem deltaHyp_act_exp_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "exp")
+    {p : Option ParamScales} {ctx : Ctx} {rest : List ChangeQ} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
+    (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) (R : ℝ)
+    (hR : ∀ c N ω i, |X N ω i| ≤ R ∧ |X N ω i + DX c N ω i| ≤ R) :
+    DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
+      (CQ Ω n (fun N ω i => actFn op.fn (X N ω i)) fun c N ω i =>
+        actFn op.fn (X N ω i + DX c N ω i) - actFn op.fn (X N ω i)) :=
+  DeltaHyp.act hk (fun c => CQ_nonneg n X DX c) (Real.exp R ^ 2) (fun c N _ => by
+    simp only [chq_CQ, hf, actFn, actOp, Option.getD_some]
+    exact EQ_le_one _ (DX c) (hDX c) (Real.exp R ^ 2) N (fun ω => by
+      simpa only [Ops.exp_real] using
+        (act_exp_lipschitz_identity_holds (n N) R (X N ω) (DX c N ω) (fun i => hR c N ω i)).2))
+
+/-- sqrt, from claims.ACT_SQRT_LIPSCHITZ: its change in each channel, given every input entry and its changed value at
+    least m > 0 (`hm`: assumptions.positive_input_floor, as the engine states). -/
+theorem deltaHyp_act_sqrt_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "sqrt")
+    {p : Option ParamScales} {ctx : Ctx} {rest : List ChangeQ} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
+    (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) (m : ℝ) (hm0 : 0 < m)
+    (hm : ∀ c N ω i, m ≤ X N ω i ∧ m ≤ X N ω i + DX c N ω i) :
+    DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
+      (CQ Ω n (fun N ω i => Ops.sqrtAct (X N ω i)) fun c N ω i =>
+        Ops.sqrtAct (X N ω i + DX c N ω i) - Ops.sqrtAct (X N ω i)) :=
+  DeltaHyp.act hk (fun c => CQ_nonneg n X DX c) (1 / (4 * m)) (fun c N _ => by
+    simp only [chq_CQ]
+    exact EQ_le_one _ (DX c) (hDX c) (1 / (4 * m)) N (fun ω =>
+      act_sqrt_lipschitz_identity_holds (n N) m (X N ω) (DX c N ω) hm0 (fun i => hm c N ω i)))
 
 end TensorEngine.Rules

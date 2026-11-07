@@ -24,6 +24,8 @@ Effort: S < 1 day, M days, L a week+.
 - **Q-2** growing means with upstream parameters refused (`position_reduce.py:84`). xfail primitives_b. M.
 - **O-4** normalise-after-filter forced to fixed memory (`calculus.py:2863`; task 79). xfail calculus. M.
 - **O-1c** hybrid Adam on a raw sphere refused (`sde.py:493`). xfail calculus. S.
+- **L-9** rule-check links miss task 80's activations: abs / exp / sqrt / leaky_relu forward, exp / sqrt / leaky_relu
+  backward, the leaky_relu family in the ACT_LIPSCHITZ and ReluClaims links. xfail lean. M.
 - **S-1** stream fixed point iterated under a 200 cap (`solve.py:3795`). M.
 - **Q-5** hand MoE and copy-deficit caps (`route.py:631`, `hyper_residual.py:409`; tasks 86, 37). M.
 - **Q-10** Sinkhorn eps outside BOUNDED_LOGITS builds (`sinkhorn.py:101`; task 87). S.
@@ -60,8 +62,6 @@ Effort: S < 1 day, M days, L a week+.
 - **A2-4** contradicting `activation_alignment` override unreported. S.
 - **A2-5** desiderata stated when applicable, not binding (`solve.py:2728`). S-M.
 - **A2-7** row provenance rebuilt by `mock.patch` (`nondegeneracy.py`). M.
-- **L-6** stale "20" sweep-cap prose (`ExamplesMore.lean:160`). S.
-- **L-8** "Read by" from a hand module list (`claim_readers.py:50`). S.
 - **F-10** growing table accepted added, refused multiplied. xfail frontend. S.
 - **F-11** raw `AttributeError`s (`frontend.py:3686`). xfail frontend. S.
 - **F-13** hand op lists and encoding strings in the frontend (`frontend.py:3068`). S.
@@ -81,9 +81,7 @@ Effort: S < 1 day, M days, L a week+.
 
 ## Closed
 - A2-6: a vanishing norm input gets a crossover note (`solve._eps_notes`). S-4: not reproduced. L-4: a work item.
-- Task 80: F-8 (size-1 feature broadcasts), L-1 (each routed claim names the executed op), L-2 (no
-  attainment fallback), L-3 (AbsInt moments are ActMoments claims), L-5 (sin cites `act_sin_moment`), L-7 (prose;
-  `used_by` references resolve).
+- Task 80: F-8 (size-1 feature broadcasts).
 - Fixed since 2026-11-03: `test_update_norms` hand slope, `test_routing.py:343`.
 - P-2, P-7 (task 91): the delta rule's memory is min(seq, decay and erasure horizons); its init moments are exact
   under a stated law, a growing state refused.

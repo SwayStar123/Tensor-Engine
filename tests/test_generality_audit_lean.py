@@ -1,70 +1,189 @@
-"""Generality audit 2, Lean and claims, ids GA2-L-n: the general behaviour (L-1, L-2, L-3 fixed by task 80)."""
+"""Generality audit 2, Lean and claims area (GA2-L-*). Each test asserts the general behaviour; a strict xfail marks an
+open finding (its reason names it)."""
 import re
+from fractions import Fraction
 
 import pytest
 
 from tensor_engine import ADAM, derive_for
 from tensor_engine import nondegeneracy as nd
-from tensor_engine.claims import ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ, attainment
 from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.claims import ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_LIPSCHITZ, attainment
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.primitives.act import Act
+from tests.lean_runner import FORMAL, executed_activations
+from tests.test_claims_elementwise import _act_routes, _states
 
 
 def _routed(direction: str, claim: str) -> list[str]:
-    """The activations whose generated act rule reads ``claim`` in ``direction`` (`rulelang` dispatch)."""
-    case = getattr(Act().rule_set, direction)
-    case = case[0] if isinstance(case, tuple) else case.then
-    return [fn for fns, body in case.cases for fn in fns if getattr(body, "name", None) == claim]
+    """The activations whose generated act rule reads ``claim`` in ``direction``."""
+    return [fn for d, c, fns in _act_routes() if (d, c) == (direction, claim) for fn in fns]
 
 
-def _executed_ops() -> dict[str, str]:
-    """Each activation's executed Lean op, read off its own ACT_LIPSCHITZ conjunct (`{k_lipschitz_<name>}`)."""
-    out = {}
-    for conjunct in ACT_LIPSCHITZ.lean_identity.split("∧\n"):
-        name = re.search(r"\{k_lipschitz_(\w+)\}", conjunct)
-        op = re.search(r"(Ops\.(?!meanSquare\b)[\w.]+|\bid\b)", conjunct)
-        if name and op:
-            out[name.group(1)] = op.group(1)
+# GA2-L-9: the rule-check links do not yet cover task 80's activations (merge of #132's link tests with #134)
+L9 = pytest.mark.xfail(strict=True, raises=AssertionError,
+                       reason="GA2-L-9: no rule-check Lean link for task 80's activations: abs / exp / sqrt / leaky_relu "
+                              "forward (no FwdHypPrim case), exp / sqrt / leaky_relu backward (Link8's actVjp is one "
+                              "uniform bound; exp and sqrt need their range), the leaky_relu family in the ACT_LIPSCHITZ "
+                              "and ReluClaims links (`Rules.actOp` has one function per name)")
+
+
+def _lean_source(path: str) -> str:
+    return (FORMAL / path).read_text(encoding="utf-8")
+
+
+@L9
+def test_link8_act_vjp_arms_are_the_routed_backward_maps():
+    """Link8's `actVjp` (what the rule check's backward bound covers) has one arm per activation the act rule routes to
+    a backward claim, each the same op as the differential test's `act_vjp` arm."""
+    text = _lean_source("TensorEngine/Proofs/RuleCheck/Link8.lean")
+    body = text.split("def actVjp ", 1)[1].split("\n\n", 1)[0]
+    arms = dict(re.findall(r'\| "(\w+)" => some (.+)$', body, re.M))
+    assert sorted(arms) == sorted(fn for d, _, fns in _act_routes() if d == "backward" for fn in fns)
+    executed = executed_activations(backward=True)
+    for fn, term in arms.items():
+        head = "id" if term.startswith("fun ") and term.endswith("=> id dy") else term
+        assert executed[fn].split()[0] == head, (fn, term, executed[fn])
+
+
+def test_link8_uniform_backward_bound_covers_every_constant():
+    """`act_vjp_le`'s one bound (7/4 in Lean) is at least every `k_backward_<fn>` of ACT_BACKWARD."""
+    text = _lean_source("TensorEngine/Proofs/RuleCheck/Link8.lean")
+    num, den = re.search(r"theorem act_vjp_le .*?≤ \((\d+) / (\d+)\) \^ 2", text, re.S).groups()
+    assert max(value for _, value in ACT_BACKWARD.constants) <= Fraction(int(num), int(den))
+
+
+@pytest.mark.parametrize("path, anchor, claim", [
+    ("TensorEngine/Proofs/RuleCheck/BridgeRule.lean", "| actBounded ", "ACT_BOUNDED_FORWARD"),
+    ("TensorEngine/Proofs/RuleCheck/Forward2.lean", "theorem forward_act_bounded_sound ", "ACT_BOUNDED_FORWARD"),
+    ("TensorEngine/Proofs/RuleCheck/ConcreteDeep.lean", "theorem nodeHyp_actBounded ", "ACT_BOUNDED_FORWARD"),
+    ("TensorEngine/Proofs/RuleCheck/BridgeRule.lean", "| actAffine ", "ACT_SOFTPLUS_FORWARD"),
+    ("TensorEngine/Proofs/RuleCheck/PerOp7.lean", "theorem forward_act_affine_sound ", "ACT_SOFTPLUS_FORWARD")])
+def test_lean_act_forward_case_names_are_the_routed_set(path, anchor, claim):
+    """The activations a rule-check forward case for one claim admits (`hf : op.fn = ... ∨ ...`) are the ones the act
+    rule routes to that claim."""
+    hf = re.search(r"\(hf : (op\.fn = .+?)\)", _lean_source(path).split(anchor, 1)[1], re.S).group(1)
+    assert sorted(re.findall(r'op\.fn = "(\w+)"', hf)) == sorted(_routed("forward", claim))
+
+
+def _hf(text: str, anchor: str) -> list[str]:
+    """The activations a Lean theorem's `(hf : <f> = "a" ∨ ...)` hypothesis admits."""
+    hf = re.search(r"\(hf : (\S+ = .+?)\)", text.split(anchor, 1)[1], re.S).group(1)
+    return sorted(re.findall(r'= "(\w+)"', hf))
+
+
+def _forward_routes() -> dict[str | None, list[str]]:
+    """Forward claim (None: output ~ input) -> the activations the generated act rule routes to it."""
+    case = Act().rule_set.forward.then
+    return {getattr(body, "name", None): sorted(fns) for fns, body in case.cases}
+
+
+def _link_fns(paths: list[str], pattern: str) -> list[list[str]]:
+    """The `hf` activation lists of the theorems matching ``pattern`` in ``paths``."""
+    out = []
+    for path in paths:
+        text = _lean_source(path)
+        out += [_hf(text, f"theorem {name} ") for name in re.findall(rf"^theorem ({pattern}) ", text, re.M)]
     return out
 
 
-@pytest.mark.parametrize("direction, name, claim, required, op_pattern", [
-    ("forward", "ACT_BOUNDED_FORWARD", ACT_BOUNDED_FORWARD, {"tanh", "silu", "gelu", "relu6", "hardswish"},
-     lambda fn: re.escape(_executed_ops()[fn])),
-    # the executed backward map, differential-tested against torch autograd (test_lean_differential_elementwise.py)
-    ("backward", "ACT_BACKWARD", ACT_BACKWARD, {"relu", "tanh", "sigmoid", "silu", "gelu", "leaky_relu"},
-     lambda fn: re.escape(ACTIVATIONS[fn].lean_vjp)),
+@pytest.mark.parametrize("claim, fns", [
+    pytest.param(c, f, marks=L9) if c in ("ACT_ABS_FORWARD", "ACT_EXP_FORWARD", "ACT_LEAKY_RELU_FORWARD",
+                                         "ACT_SQRT_FORWARD") else (c, f) for c, f in _forward_routes().items()])
+def test_lean_forward_links_cover_each_forward_route(claim, fns):
+    """Each forward route of the act rule (a claim, or none) is covered by Link3's `fwdHyp_act_*_of_claim` theorems,
+    none of which mixes routes: a new activation without a forward link fails here."""
+    links = _link_fns(["TensorEngine/Proofs/RuleCheck/Link3.lean"], r"fwdHyp_act_\w+_of_claim")
+    assert all(set(link) <= set(fns) or not set(link) & set(fns) for link in links)
+    assert sorted({fn for link in links for fn in link} & set(fns)) == fns
+
+
+@pytest.mark.parametrize("anchor, claim", [pytest.param("theorem act_change_le ", "ACT_LIPSCHITZ", marks=L9),
+                                           pytest.param("theorem deltaHyp_act_of_claim ", "ACT_LIPSCHITZ", marks=L9),
+                                           ("theorem act_softplus_change_le ", "ACT_SOFTPLUS_LIPSCHITZ"),
+                                           ("theorem deltaHyp_act_softplus_of_claim ", "ACT_SOFTPLUS_LIPSCHITZ")])
+def test_lean_delta_links_are_the_routed_set(anchor, claim):
+    """A delta link (`act_change_le` / `deltaHyp_act_of_claim`, and their softplus forms) admits exactly the
+    activations the act rule routes to its claim."""
+    text = _lean_source("TensorEngine/Proofs/RuleCheck/Link5Claims.lean" if "change" in anchor
+                        else "TensorEngine/Proofs/RuleCheck/Link5.lean")
+    assert _hf(text, anchor) == sorted(_routed("delta", claim))
+
+
+@pytest.mark.parametrize("fns", [f for d, c, f in _act_routes() if d == "delta" and c != "ACT_LIPSCHITZ"])
+def test_lean_delta_links_cover_every_delta_route(fns):
+    """Every delta route of the act rule has a link; ACT_LIPSCHITZ's is `deltaHyp_act_of_claim`."""
+    links = _link_fns([f"TensorEngine/Proofs/RuleCheck/{p}" for p in ("Link5.lean", "Link8.lean")],
+                      r"deltaHyp_act\w*_of_claim")
+    assert sorted({fn for link in links for fn in link} & set(fns)) == sorted(fns)
+
+
+def test_link5_uniform_change_bound_covers_every_constant():
+    """`act_change_le`'s one bound ((7/4)² in Lean) is at least every `k_lipschitz_<fn>` of ACT_LIPSCHITZ."""
+    text = _lean_source("TensorEngine/Proofs/RuleCheck/Link5Claims.lean")
+    num, den = re.search(r"theorem act_change_le .*?≤ \((\d+) / (\d+)\) \^ 2", text, re.S).groups()
+    assert max(value for _, value in ACT_LIPSCHITZ.constants) <= Fraction(int(num), int(den))
+
+
+@pytest.mark.parametrize("path, anchor", [
+    pytest.param("TensorEngine/Proofs/RuleCheck/LinkBundlesBasic.lean", "theorem actFn_zero ", marks=L9),
+    pytest.param("TensorEngine/Proofs/RuleCheck/LinkBundles.lean", "theorem reluClaims_of_real ", marks=L9),
 ])
-def test_act_claim_covers_every_activation_the_rule_routes_to_it(direction, name, claim, required, op_pattern):
-    """A claim read for an activation names that activation's executed op (forward: as ACT_LIPSCHITZ does; backward: its VJP)."""
-    routed = _routed(direction, name)
-    assert set(routed) >= required
-    missing = [fn for fn in routed if not re.search(op_pattern(fn) + r"\b", claim.lean_identity)]
-    assert missing == []
+def test_relu_claims_links_are_the_lipschitz_activations_vanishing_at_zero(path, anchor):
+    """`ReluClaims` (forward from ACT_LIPSCHITZ at the base point 0) is derived for exactly the activations routed to
+    ACT_LIPSCHITZ with phi(0) = 0."""
+    expected = sorted(fn for fn in _routed("delta", "ACT_LIPSCHITZ") if ACTIVATIONS[fn].zero_at_zero)
+    assert _hf(_lean_source(path), anchor) == expected
+
+
+def test_act_backward_adjoint_states_every_backward_routed_map():
+    """ACT_BACKWARD_ADJOINT states the executed backward map of every activation routed to ACT_BACKWARD."""
+    executed = executed_activations(backward=True)
+    fns = _routed("backward", "ACT_BACKWARD")
+    assert [fn for fn in fns if not _states(ACT_BACKWARD_ADJOINT.lean_identity, executed[fn])] == []
 
 
 def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
-    """A relu6 row rests on relu6 entries only (no other activation's lower claim), its change upper-only (ACT_LIPSCHITZ)."""
+    """A relu6 row's status rests only on relu6 entries: its init rows are attained by its own lower claim, no other
+    activation's, and its change (a Lipschitz bound, ACT_LIPSCHITZ) is upper-only as for every non-identity
+    activation."""
     table = attainment.attains_table()
     _, sets = nd.witnesses(lambda: derive_for(mlp(act="relu6"), ADAM))
     rows = [r for ws in sets for r in ws.rows if r.op_kind == "act" and r.why.startswith("term of ")]
-    assert rows
-    others = {"act_gelu_lower", "act_silu_lower", "act_tanh_lower", "act_lipschitz"}
+    assert any(r.init for r in rows) and any(not r.init for r in rows)
+    others = {detail for key, (how, detail) in table.items()
+              if key[0] == "act" and how == "lower" and not key[4].startswith("relu6: ")}
     for row in rows:
         status, basis = nd.row_status(row, table)
-        assert not others & set(basis), (row.why, status, basis)
-        if not row.init:
-            assert status == "upper_only", (row.why, status, basis)
+        assert not others & {b.split("#", 1)[0] for b in basis}, (row.why, status, basis)
+        if row.init:
+            assert (status, basis) == ("attained", ["act_relu6_lower"]), (row.why, status, basis)
+        else:
+            assert status == "upper_only" and all(b.startswith("act_lipschitz#0: ") for b in basis), (row.why, basis)
 
 
 @pytest.mark.parametrize("key, claim", [
     (("act", "forward", "passthrough", 0, "gelu_tanh: x0"), "act_gelu_tanh_lower"),
     (("act", "forward", "act_bounded_forward", 0, "relu6: x0"), "act_relu6_lower"),
     (("act", "forward", "act_bounded_forward", 0, "hardswish: x0"), "act_hardswish_lower"),
-    (("act", "forward", "passthrough", 0, "sin: x0"), "act_sin_moment"),
+    (("act", "forward", "passthrough", 0, "sin: x0"), "act_sin_lower"),
 ])
 def test_forward_attainment_reads_the_proved_lower_moment(key, claim):
     """The AbsInt init witnesses' lower moments (gelu_tanh / hardswish: phi(z)^2 + phi(-z)^2 >= z^2 / 2, so E phi(Z)^2
-    >= E Z^2 / 4 for symmetric Z; relu6 min(v/4, 3); sin (1 - e^(-2v)) / 2) are claims ATTAINS cites."""
+    >= E Z^2 / 4 for symmetric Z; relu6 and sin: quadratic minorants) are the claims ATTAINS cites."""
     assert attainment.attains_table()[key] == ("lower", claim)
+
+
+@pytest.mark.slow
+def test_every_witness_row_reads_an_attains_role():
+    """Every term row of a derivation (not a trained-scale definition) has an ATTAINS entry for its own role, over the
+    positivity key-derivation graphs, a dropout attention block and a transformer: a table gap is never silent."""
+    from tests.test_claims_positivity import GRAPHS
+    from tensor_engine.model_zoo.models import dropout_attention, transformer
+    table = attainment.attains_table()
+    gaps = set()
+    for make in GRAPHS + [dropout_attention, transformer]:
+        _, sets = nd.witnesses(lambda: derive_for(make(), ADAM))
+        gaps |= {(r.op_kind, r.channel, r.symbols, r.cited)
+                 for s in sets for r in s.rows if nd.row_status(r, table)[0] == "uncited"}
+    assert not gaps, sorted(gaps, key=str)[:20]

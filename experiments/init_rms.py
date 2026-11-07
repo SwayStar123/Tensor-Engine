@@ -9,7 +9,11 @@ real text (repeated bytes) does not, which shows up in attention's output.
 from __future__ import annotations
 
 import numpy as np
+from pathlib import Path
+import sys
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS

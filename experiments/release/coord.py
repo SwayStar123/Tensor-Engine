@@ -2,36 +2,46 @@
 
 import argparse
 from contextlib import contextmanager
+from dataclasses import replace
 from fractions import Fraction
 import json
 import math
+import os
 from pathlib import Path
 import numpy as np
 from scipy import stats
+import sys
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine import Mono, crossover
 from tensor_engine.frontend import _symbolic_trace
 from tensor_engine.validate import (STACK_RATIOS, HeldSelection, UnsupportedMeasurementError, _change,
                                     _ModuleRecorder, _node_positions, _ratios, _recorded_values, _rms,
-                                    _structural_position, compare)
+                                    _structural_position, compare, gate, n_tests)
 
 from .arms import TRACE_BATCH, _builders, _engine_key, build, engine_conformance, predicted
 from .config import RunConfig
-from .train import training_loss
+from .train import _sync, _write_durable, git_commit, git_edits, training_loss
 
 
 TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
-CONFORMANCE_SEEDS = 3    # PROTOCOL 1a.1: module_conformance's seeds (the power rule sets the low side's only)
 SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of every gated quantity
-# PROTOCOL 1a.1: the rate at which the gate's low-side checks, all together over both models, pass an arm whose
-# crossover law has no leading term, and the rate at which they fail one whose law holds (each split equally between
-# the models' runs, then over a run's fits: `judge`)
+# PROTOCOL 1a.1: bounds the rate of failing a correct engine through a test rejecting (low-side fits of an arm whose law
+# holds, module_conformance checks, floors included), all tests over both models, split equally between the models'
+# runs, then over a run's tests (`test_level`). It does not cover failing to reject (power, 1 - POWER per test) or a
+# check failing as underpowered.
 ERROR_RATE = 0.05
-WIDTHS = (128, 256, 512, 1024)    # PROTOCOL 1a.1, both models; other widths, or a CPU run: a CPU check, not the gate
+# PROTOCOL 1a.1, both models: five, so a mixed row of one gap reads to third order with one lack-of-fit df
+# (`law_drops`); other widths, or a CPU run: a CPU check, not the gate
+WIDTHS = (128, 256, 512, 1024, 2048)
 STEPS = 10    # PROTOCOL 1a.1
 PILOT_SEEDS = range(101, 104)    # PROTOCOL 1a.1: the pilot's seeds, disjoint from the gate's 1..count
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side t-test must reach at the seed count its pilot derives
+# PROTOCOL 1a.1: the slowest vanishing the low side must detect at that count, RMS ~ its law times n^-DECAY
+DECAY = 0.3
+BETAS = np.linspace(1 / 64, 1, 64)    # `mix_remainder`'s grid of beta over its bound, the bound included
 ARMS = ("sp", "mup", "engine")
 ARCHS = ("llama", "deepseek")
 # PROTOCOL 1a.1: arms outside the theory's domain, whose rows resting on violated requirements are reported, not gated
@@ -100,22 +110,29 @@ def _config(args, arch, arm, width, seed, widths):
     )
 
 
-def conformance_failures(args, widths):
-    """Engine-arm checks missing the measured slope by more than TOLERANCE, or the error that stopped the measurement
-    (its type and message); PROTOCOL 1a.1 gates both."""
+def conformance_checks(args, widths, seeds):
+    """(the engine arm's module_conformance checks over ``seeds``, each named with its axis; the error that stopped the
+    measurement, its type and message, instead). PROTOCOL 1a.1 gates the error."""
     cfg = _config(args, args.arch, "engine", widths[0], 1, widths)
     try:
         traced, _ = predicted(cfg)
         checks = engine_conformance(
-            cfg, ratios={axis: STACK_RATIOS for axis in set(traced.stacks.values())}, seeds=CONFORMANCE_SEEDS,
-            steps=1, device=args.device
+            cfg, ratios={axis: STACK_RATIOS for axis in set(traced.stacks.values())}, seeds=len(seeds),
+            first_seed=seeds.start, steps=1, device=args.device
         )
     except Exception as error:  # broad on purpose: any measurement error fails the gate with its cause
-        return [f"{type(error).__name__}: {error}"]
-    # the registered |error| <= TOLERANCE on the mean per-seed slope (PROTOCOL 2026-11-05), not `validate.off` (at 3
-    # seeds its k se leaves every check underpowered)
-    return [f"{axis}: {check}" for axis, axis_checks in checks.items() for check in axis_checks
-            if not abs(check.error) <= TOLERANCE]          # a NaN (an undetermined row) fails
+        return [], f"{type(error).__name__}: {error}"
+    return [replace(check, name=f"{axis}:{check.name}") for axis, axis_checks in checks.items()
+            for check in axis_checks], None
+
+
+def conformance_record(checks, error, level):
+    """The pilot's module_conformance record for `seeds.py`: each check's slope, spread and side, and whether it fails
+    at TOLERANCE plus its margin at ``level`` (`Check.failure`) in the pilot, and the tests they run (`n_tests`)."""
+    rows = [{"quantity": check.quantity, "name": check.name, "engine": check.engine, "measured": check.measured,
+             "se": check.se, "seeds": check.seeds, "one_sided": check.side is not None,
+             "failure": check.failure(TOLERANCE, level) if math.isfinite(check.se) else None} for check in checks]
+    return {"error": error, "checks": rows, "tests": n_tests(checks)}
 
 
 def gated_positions(cfg, traced):
@@ -210,20 +227,21 @@ def _unsound_reason(quantity, unsound):
             f"first: {unsound[0].tensor} {unsound[0].quantity}: {unsound[0].issue}")
 
 
-def low_side(e, power, gaps, ratios, seeds):
-    """The law a row's crossovers declare (`row_law`), RMS^power = a r^(power e) + sum_i b_i r^(power (e - gaps_i))
-    with r the width over the base width, fitted per seed (``seeds``: per seed, the RMS at each ratio) by least squares
-    relative to each width's seed mean (seed noise is multiplicative): a's mean, its standard error over the seeds and
-    their degrees of freedom; the lack-of-fit F of the law against the seeds' pure error with its degrees of freedom (a
+def low_side(e, power, drops, ratios, seeds, remainder=0.0):
+    """The law a row's crossovers declare (`row_law`, `law_drops`), RMS^power = a r^(power e) + sum_i b_i
+    r^(power (e - drops_i)) with r the width over the base width, fitted per seed (``seeds``: per seed, the RMS at each
+    ratio) by least squares relative to each width's seed mean (seed noise is multiplicative): a's mean, its standard
+    error over the seeds and their degrees of freedom; the lack-of-fit F of the law against the seeds' pure error
+    (``noise``: its variance per seed and width, relative to each width's seed mean) with its degrees of freedom (a
     decay the law cannot carry, e.g. one slower than its dropped terms but still vanishing, fails it); and the largest
     cosine between the leading term and another over the ratios (near 1: barely separable, which the standard error
-    carries). Unidentifiable (a reason, not a fit) without more widths than terms (no fit to test) or with fewer than
-    two seeds, or seeds that do not vary. Approximation: crossovers acting on the row multiplicatively also give
-    cross terms b_ij r^(power (e - gaps_i - gaps_j)), omitted (each decays faster than its factors' terms; with them
-    two gaps leave no fit to test at four widths); an omitted term the law cannot carry raises F and biases a, so
-    toward failing."""
-    exponents = [power * e, *(power * (e - gap) for gap in gaps)]
-    names = ["b"] if len(gaps) == 1 else [f"b{i}" for i in range(1, len(gaps) + 1)]
+    carries). ``remainder``: the stated bound |b|^2 on the law's relative residual off a true row (`mix_remainder`; 0
+    for an exact law), recorded with the F's null noncentrality ``lambda0`` = seeds |b|^2 / noise. Unidentifiable (a
+    reason, not a fit) without more widths than terms (no fit to test) or with fewer than two seeds, or seeds that do
+    not vary. A term the law omits (`law_drops`) biases a with its own sign, which is not derived, and enters F as far
+    as the law cannot carry it."""
+    exponents = [power * e, *(power * (e - drop) for drop in drops)]
+    names = ["b"] if len(drops) == 1 else [f"b{i}" for i in range(1, len(drops) + 1)]
     law = f"RMS^{power:g} = a n^{exponents[0] + 0.0:g}" + "".join(f" + {b} n^{x + 0.0:g}"     # + 0.0: no -0
                                                                  for b, x in zip(names, exponents[1:]))
     if len(set(ratios)) <= len(exponents):
@@ -243,49 +261,121 @@ def low_side(e, power, gaps, ratios, seeds):
     se = float(a.std(ddof=1) / math.sqrt(len(a)))
     if not (se > 0 and pure > 0 and math.isfinite(se)):
         return {"law": law, "unidentifiable": f"{law}: the seeds do not vary, so a has no standard error"}
-    fitted = terms @ np.linalg.lstsq(terms, np.ones(len(r)), rcond=None)[0]
+    fitted = terms @ np.linalg.lstsq(terms, np.ones(len(r)), rcond=None)[0]     # the law at the seed means, relative
     df_fit, df_pure = len(r) - len(exponents), ys.size - len(r)
     unit = terms / np.linalg.norm(terms, axis=0)
-    return {"law": law, "a": float(a.mean()), "se": se, "df": len(a) - 1,
+    return {"law": law, "power": power, "exponents": exponents, "ratios": list(ratios),
+            "curve": (fitted * mean).tolist(), "a": float(a.mean()), "se": se, "df": len(a) - 1,
+            "noise": pure / df_pure, "remainder": remainder, "lambda0": len(a) * remainder / (pure / df_pure),
             "F": float(len(a) * ((1 - fitted) ** 2).sum() / df_fit / (pure / df_pure)), "F_df": [df_fit, df_pure],
             "cosine": float(max(unit[:, 0] @ unit[:, i] for i in range(1, len(exponents))))}
 
 
 def row_law(reached):
-    """(direction, power, gaps, None) of a row the crossovers ``reached`` (`Derivation.crossover_reach`) reach, or
-    (None, None, (), why it is undetermined). No crossover: direction None (two-sided). All lowering it: "lowers" (the
-    slope is one-sided above the derived exponent), all raising it: "raises" (one-sided below); the law is their
-    `Reach.law` terms joined, each a power-q sum, which they must share. A crossover of a claim that is not an identity,
-    a mixed one, one whose coefficient is not derived (each with its `Reach.why`), both directions, a gain-1 cycle
-    (`crossover.CYCLE_RATE`), or laws of different powers leave it undetermined."""
+    """(direction, power, gaps, None, mixed) of a row the crossovers ``reached`` (`Derivation.crossover_reach`) reach,
+    or (None, None, (), why it is undetermined, False). No crossover: direction None (two-sided). All lowering it:
+    "lowers" (the slope is one-sided above the derived exponent), all raising it: "raises" (one-sided below); the law
+    is their `Reach.law` terms joined, each a power-q sum, which they must share; ``mixed``: some reach is tied or a
+    gain-1 cycle (`Reach.mixed`), so the row's law is its RMS^2, gaps p (leading - dropped) / 2, read to the order its
+    widths identify (`law_drops`, `crossover.PATH_MIX`). A crossover of a claim that is not an identity, one moving it
+    both ways, one whose coefficient is not derived (each with its `Reach.why`), both directions, or (unmixed) laws of
+    different powers leave it undetermined."""
     if not reached:
-        return None, None, (), None
+        return None, None, (), None, False
     not_identity = [str(r.crossover) for r in reached if r.crossover.kind != "identity"]
     if not_identity:
         return None, None, (), ("it rests on crossovers of claims that are not identities, whose one-sided reading is "
-                                "not derived: " + "; ".join(not_identity))
-    mixed = [f"{r.crossover} ({r.why})" for r in reached if r.direction == crossover.MIXED]
-    if mixed:
-        return None, None, (), "crossovers give its slope no one-sided reading along width: " + "; ".join(mixed)
+                                "not derived: " + "; ".join(not_identity)), False
+    both_ways = [f"{r.crossover} ({r.why})" for r in reached if r.direction == crossover.MIXED]
+    if both_ways:
+        return (None, None, (), "crossovers give its slope no one-sided reading along width: " + "; ".join(both_ways),
+                False)
     underived = [f"{r.crossover} ({r.why})" for r in reached if r.coefficient is None]
     if underived:
         return None, None, (), ("its coefficient on these crossovers' claims is not derived, so neither is its law: "
-                                + "; ".join(underived))
+                                + "; ".join(underived)), False
     directions = {r.direction for r in reached}
     if len(directions) > 1:
         return None, None, (), ("its crossovers lower and raise its slope: " + "; ".join(
-            f"{r.crossover} ({r.direction})" for r in reached))
-    cycles = [str(r.crossover) for r in reached if r.cycle]
-    if cycles:
-        return None, None, (), ("it rests on gain-1 cycles, whose paths mix powers of the claim with weights not "
-                                "derived, so no power law is derived for it (crossover.CYCLE_RATE): "
-                                + "; ".join(cycles))
+            f"{r.crossover} ({r.direction})" for r in reached)), False
+    if any(r.mixed for r in reached):     # the path mix's RMS^2 (`crossover.PATH_MIX`): u = n^(-p gap) per order
+        gaps = dict.fromkeys(Fraction(r.crossover.power) * (r.crossover.leading - r.crossover.dropped) / 2
+                             for r in reached)
+        return directions.pop(), Fraction(2), tuple(sorted(gaps)), None, True
     laws = dict.fromkeys(r.law() for r in reached)
     powers = {q for q, _ in laws}
     if len(powers) > 1:
         return None, None, (), "its crossovers' laws are sums of different powers: " + "; ".join(
-            f"{r.crossover} (power {r.law()[0]})" for r in reached)
-    return directions.pop(), powers.pop(), tuple(sorted(dict.fromkeys(g for _, g in laws))), None
+            f"{r.crossover} (power {r.law()[0]})" for r in reached), False
+    return directions.pop(), powers.pop(), tuple(sorted(dict.fromkeys(g for _, g in laws))), None, False
+
+
+def law_drops(gaps, mixed, widths):
+    """(the drops of a row's `low_side` law, its order, why it is undetermined or None): ``gaps`` (`row_law`), order 1;
+    for a ``mixed`` row (`crossover.PATH_MIX`) the nonnegative integer combinations of the gaps of orders 1..K, by order
+    then value, K the highest order whose whole term set leaves one lack-of-fit df at ``widths`` widths; K < 2 is
+    undetermined. Approximation: a row not mixed omits the cross terms g_i + g_j of crossovers acting on it
+    multiplicatively; an omitted term biases a with its own sign, which is not derived (`low_side`)."""
+    if not mixed:
+        return tuple(gaps), 1, None
+    drops, layer, order = [], {0}, 0
+    while True:
+        layer = {d + g for d in layer for g in gaps}
+        new = sorted(layer - set(drops))
+        if len(drops) + len(new) + 2 > widths:
+            break
+        drops += new
+        order += 1
+    if order < 2:
+        return (), order, (f"its {widths} widths do not identify the second order of its path mix, where a mix first "
+                           "departs from a pure power (`crossover.PATH_MIX`)")
+    return tuple(drops), order, None
+
+
+def mix_remainder(reached, drops, ratios):
+    """|b|^2 = sum_w b(u_w)^2, the stated bound on a mixed row's squared relative residual off its law (``drops``,
+    `law_drops`) at ``ratios`` under `crossover.PATH_MIX`'s family: b(u) the largest relative residual of a factor
+    g = (1 + beta u)^(s kappa / p) off its own `low_side` fit, over the ``reached`` crossovers (u = r^(-p (leading -
+    dropped)), kappa the reach's coefficient), s = 1..2 max(1, M) (M: the distinct tensors of its cycle reaches) and
+    beta on BETAS times its bound, the crossover's ratio^(p (leading - dropped)) (where the unit-constant crossover
+    puts the dropped term equal to the leading one). A row's RMS^2 is a nonnegative sum of such g, so its residual is
+    pointwise within b. None where a reaching crossover is unknown (no beta bound)."""
+    if any(r.crossover.crossover is None for r in reached):
+        return None
+    passes = max(1, len({r.crossover.tensor for r in reached if r.cycle}))
+    r = np.asarray(ratios, dtype=float)
+    law = np.stack([r ** (-2.0 * d) for d in (0, *drops)], axis=1)
+    factors = {(Fraction(c.power) * (c.leading - c.dropped), s * reach.coefficient / c.power,
+                c.crossover ** float(Fraction(c.power) * (c.leading - c.dropped)))
+               for reach in reached for c in (reach.crossover,) for s in range(1, 2 * passes + 1)}
+    worst = np.zeros(len(r))
+    for rate, exponent, bound in factors:
+        for g in ((1 + r[:, None] ** -float(rate) * bound * BETAS) ** float(exponent)).T:
+            shape = law / g[:, None]
+            worst = np.maximum(worst, np.abs(1 - shape @ np.linalg.lstsq(shape, np.ones(len(r)), rcond=None)[0]))
+    return float(worst @ worst)
+
+
+def law_fit(reached, engine, ratios, seeds):
+    """(why the low side is undetermined, else None; its fits) of a row of derived exponent ``engine`` that the
+    crossovers ``reached`` reach one-sidedly (`row_law`), its RMS per seed at ``ratios`` (``seeds``): the law to the
+    order `law_drops` reads, a mix's with its `mix_remainder`; a mix of several gaps or an unknown crossover, or a law
+    the widths and seeds cannot identify, is undetermined."""
+    _, power, gaps, _, mixed = row_law(reached)
+    drops, order, unidentified = law_drops(gaps, mixed, len(ratios))
+    if unidentified:
+        return unidentified, []
+    if mixed and len(gaps) > 1:
+        return ("its path mix has several gaps; the remainder bound its lack-of-fit null rests on is derived for one gap "
+                "(`crossover.PATH_MIX`)"), []
+    remainder = mix_remainder(reached, drops, ratios) if mixed else 0.0
+    if remainder is None:
+        return ("a reaching crossover's ratio is unknown, so its path mix's remainder has no bound "
+                "(`crossover.PATH_MIX`)"), []
+    fit = low_side(engine, float(power), [float(g) for g in drops], ratios, seeds, remainder)
+    if "unidentifiable" in fit:
+        return f"the low-side law is unidentifiable at the measured widths and seeds: {fit['unidentifiable']}", []
+    return None, [{**fit, "order": order}]
 
 
 def slope_holds(direction, measured, derived, tolerance):
@@ -303,12 +393,14 @@ def criteria(arm, derivation, widths, rms, steps):
     ``steps`` steps (`Crossover.applies`) and move the row's slope (`Derivation.crossover_reach`, resting on
     `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``) set its check (`row_law`): none, two-sided
     within SLOPE_TOLERANCE of e; lowering it, at most SLOPE_TOLERANCE above e and, below, their law fitted
-    (`low_side`) with its leading coefficient significantly positive (`judge`); raising it, the mirror (at least
-    SLOPE_TOLERANCE below e; the law's power is negative). A quantity without a single derived exponent (missing, an
-    Envelope, Undetermined, not finitely evaluable, resting on a rule requirement violated along width,
-    `Derivation.unsound_along`), measured across a crossover of its exponent (`Derivation.crossed_along`: past a
-    "below" one, the rank reading's, or before an "above" one of alternatives), whose crossovers leave it undetermined
-    (`row_law`), or whose law is unidentifiable, is undetermined: it does not pass, and its measured slope is still
+    (`low_side`, to the order `law_drops` reads, recorded as the fit's ``order``; a mix of one gap with its
+    `mix_remainder`, one of several gaps undetermined) with its leading coefficient
+    significantly positive (`judge`); raising it, the mirror (at least SLOPE_TOLERANCE below e; the law's power is
+    negative). A quantity without a single derived exponent (missing, an Envelope, Undetermined, not finitely
+    evaluable, resting on a rule requirement violated along width, `Derivation.unsound_along`), measured across a
+    crossover of its exponent (`Derivation.crossed_along`: past a "below" one, the rank reading's, or before an "above"
+    one of alternatives), whose crossovers leave it undetermined (`row_law`), whose mix its widths do not identify
+    (`law_drops`), or whose law is unidentifiable, is undetermined: it does not pass, and its measured slope is still
     reported (None only where the RMS is zero). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
     requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
     SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
@@ -326,7 +418,7 @@ def criteria(arm, derivation, widths, rms, steps):
     for quantity, name in keys:
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
         unsound = unsound_along_width.get((quantity, name))
-        direction, power, gaps, undetermined = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
+        direction, power, gaps, undetermined, _ = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
         if unsound:
             violations[quantity, name] = _violations(unsound)
             reasons[quantity, name] = _unsound_reason(quantity, unsound)
@@ -358,14 +450,11 @@ def criteria(arm, derivation, widths, rms, steps):
         ys = [mean[width][key] for width in widths]
         # the slope of the seeds' mean RMS (PROTOCOL 1a.1), not `compare`'s mean of per-seed slopes
         measured = float(np.polyfit(np.log(ratios), np.log(ys), 1)[0]) if all(y > 0 for y in ys) else None
-        direction, power, gaps, _ = laws[key]
+        direction, mixed = laws[key][0], laws[key][4]
         reached = reach.get(key, ())
-        fits = [] if reason or direction is None else [
-            low_side(check.engine, float(power), [float(g) for g in gaps], ratios,
-                     [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))])]
-        unidentifiable = [fit["unidentifiable"] for fit in fits if "unidentifiable" in fit]
-        if unidentifiable:
-            reason = "the low-side law is unidentifiable at the measured widths and seeds: " + "; ".join(unidentifiable)
+        seeds = [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))]
+        reason, fits = (law_fit(reached, check.engine, ratios, seeds) if reason is None and direction is not None
+                        else (reason, []))
         rows.append({
             "arm": arm,
             "quantity": key[0],
@@ -377,7 +466,8 @@ def criteria(arm, derivation, widths, rms, steps):
             "crossovers": [f"{r.crossover} ({r.direction})" for r in reached] + [str(c) for c in below.get(key, ())],
             "stated": [s.name for s in crossover.stated([r.crossover for r in reached] + list(below.get(key, ())))]
                       + ([crossover.CROSSOVER_PROBE.name] if reached else [])
-                      + ([crossover.CYCLE_RATE.name] if any(r.cycle for r in reached) else []),
+                      + ([crossover.CYCLE_RATE.name] if any(r.cycle for r in reached) else [])
+                      + ([crossover.PATH_MIX.name] if mixed else []),
             "local_min_widths": [None if (low := r.crossover.min_ratio(SLOPE_TOLERANCE)) is None else low * widths[0]
                                  for r in reached],
             "local_max_widths": [None if (high := c.max_ratio()) is None else high * widths[0]
@@ -391,29 +481,40 @@ def criteria(arm, derivation, widths, rms, steps):
     return rows
 
 
-def fit_level(fits):
-    """Each low-side test's level in a model run with ``fits`` low-side fits."""
-    return ERROR_RATE / (len(ARCHS) * max(fits, 1))
+def test_level(tests):
+    """Each test's level in a model run of ``tests`` tests: its low-side fits and its conformance tests (`n_tests`)."""
+    return ERROR_RATE / (len(ARCHS) * max(tests, 1))
+
+
+def n_fits(rows):
+    """The low-side fits of a model run's ``rows``."""
+    return sum(len(row["low_side"]) for row in rows)
+
+
+def lack_of_fit_threshold(level, df, lambda0):
+    """The lack-of-fit F's rejection threshold at ``level``: the noncentral F quantile at the null's largest
+    noncentrality ``lambda0`` (`low_side`), so the test errs at most at ``level`` on every row of the stated family."""
+    return float(stats.ncf.isf(level, *df, lambda0))
 
 
 def fit_passes(fit, level):
     """Whether a low-side fit passes at ``level``: a / se reaches the one-sided Student-t quantile and the law's
-    lack-of-fit F stays within its F quantile (each recorded on ``fit``)."""
+    lack-of-fit F stays within `lack_of_fit_threshold` (each recorded on ``fit``)."""
     fit["level"] = level
     fit["threshold"] = float(stats.t.isf(level, fit["df"]))
-    fit["F_threshold"] = float(stats.f.isf(level, *fit["F_df"]))
+    fit["F_threshold"] = lack_of_fit_threshold(level, fit["F_df"], fit["lambda0"])
     fit["t"] = fit["a"] / fit["se"]
     fit["passed"] = fit["t"] >= fit["threshold"] and fit["F"] <= fit["F_threshold"]
     return fit["passed"]
 
 
-def judge(rows):
-    """Set each row's ``passed`` (``rows``: one model's run): its slope check holds and every low-side fit passes
-    (`fit_passes`) at this run's share of ERROR_RATE (1 / len(ARCHS)) over its fits."""
-    fits = [fit for row in rows for fit in row["low_side"]]
-    level = fit_level(len(fits))
-    for fit in fits:
-        fit_passes(fit, level)
+def judge(rows, check_tests):
+    """Set each row's ``passed`` (``rows``: one model's run, with ``check_tests`` conformance tests): its slope
+    check holds and every low-side fit passes (`fit_passes`) at the run's `test_level`."""
+    level = test_level(n_fits(rows) + check_tests)
+    for row in rows:
+        for fit in row["low_side"]:
+            fit_passes(fit, level)
     for row in rows:
         row["passed"] = row["slope_holds"] and all(fit["passed"] for fit in row["low_side"])
     return rows
@@ -422,6 +523,42 @@ def judge(rows):
 def on_gpu(device):
     """Whether ``device`` is a GPU: PROTOCOL 1a.1 never uses a CPU number for the gate."""
     return torch.device(device).type == "cuda"
+
+
+def _publish(path, text):
+    """Replace the file ``path`` by ``text`` atomically and durably."""
+    partial = path.with_name(path.name + ".tmp")
+    _write_durable(partial, text)
+    os.replace(partial, path)
+    _sync(path.parent)
+
+
+def load_checkpoint(path, run, parser):
+    """The samples {(arm, width, seed): {(quantity, tensor): RMS}} a killed run left in ``path`` (a JSONL: ``run``,
+    then one line per sample), starting the file if absent or cut off before its run line is complete. Refused if
+    they belong to another run (its code included: the commit and the uncommitted edits), or where git cannot tell
+    the code; a corrupt line raises."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and None in (run["commit"], run["edits"]):
+        parser.error(f"{path}: git cannot tell this run's code, so its checkpoint may come from other code; delete it")
+    *lines, tail = path.read_text().split("\n") if path.exists() else [""]    # tail: a line the kill cut short
+    if not lines:
+        _publish(path, json.dumps(run) + "\n")
+        return {}
+    if tail:
+        _publish(path, "".join(line + "\n" for line in lines))
+    if json.loads(lines[0]) != run:
+        parser.error(f"{path} holds the run {json.loads(lines[0])}, not this run's {run}: delete it to start over")
+    return {(arm, width, seed): {(quantity, tensor): value for quantity, tensor, value in sample}
+            for arm, width, seed, sample in map(json.loads, lines[1:])}
+
+
+def append_sample(path, key, sample):
+    """Append the ``sample`` of ``key`` to the checkpoint ``path``, durably."""
+    with path.open("a") as file:
+        file.write(json.dumps([*key, [[*item, value] for item, value in sample.items()]]) + "\n")
+        file.flush()
+        os.fsync(file.fileno())
 
 
 def main():
@@ -441,7 +578,7 @@ def main():
     )
     args = parser.parse_args()
     output = Path(args.out)
-    if output.exists():
+    if output.exists():     # published atomically (`_publish`): an existing output is complete
         return 0
     widths = [int(value) for value in args.widths.split(",")]
     run = (args.arch, widths, args.steps)
@@ -454,13 +591,22 @@ def main():
                          f"{(count['arch'], count['widths'], count['steps'])}, not this run's {run}")
     kind = ("pilot" if args.pilot else "diagnostic" if args.seeds is not None
             else "gate" if (tuple(widths), args.steps) == (WIDTHS, STEPS) and on_gpu(args.device) else "CPU check")
-    if args.pilot and args.skip_conformance:
-        parser.error("a pilot never runs module_conformance: --skip-conformance is for a CPU check")
     if kind == "gate" and args.skip_conformance:
         parser.error("the gate runs module_conformance: --skip-conformance is for a CPU check only")
     if kind == "gate" and (count.get("device") is None or not on_gpu(count["device"])):
         parser.error(f"{args.count} was derived from a pilot on {count.get('device')}: a CPU count supports no gate")
     seeds = PILOT_SEEDS if args.pilot else range(1, (args.seeds if args.seeds is not None else count["seeds"]) + 1)
+    conformance_seeds = (PILOT_SEEDS if args.pilot else range(1, args.seeds + 1) if args.seeds is not None
+                         else range(1, (count.get("conformance_seeds") or 0) + 1))
+    if not args.skip_conformance and len(conformance_seeds) < 2:
+        parser.error("module_conformance needs a standard error, so at least two seeds: " + (
+            f"--seeds {args.seeds}" if args.seeds is not None
+            else f"{args.count} has no conformance_seeds (its pilot skipped module_conformance)"))
+    checkpoint = output.with_name(output.name + ".partial.jsonl")
+    identity = {"arch": args.arch, "widths": widths, "steps": args.steps, "seeds": list(seeds), "kind": kind,
+                "device": args.device, "skip_conformance": args.skip_conformance, "commit": git_commit(),
+                "edits": git_edits()}
+    done = load_checkpoint(checkpoint, identity, parser)
     rows, issues, gated = [], {}, {}
     for arm in ARMS:
         args.log2_lr = -8 if arm == "engine" else -10
@@ -473,6 +619,9 @@ def main():
         for width in widths:
             samples = []
             for seed in seeds:
+                if (arm, width, seed) in done:
+                    samples.append(done[arm, width, seed])
+                    continue
                 cfg = _config(args, args.arch, arm, width, seed, widths)
                 # the traced dense MoE (train checks sparse equals it), with the indexer loss train.py builds
                 model, groups, _ = build(cfg, sparse_moe=False, indexer_loss=cfg.arch == "deepseek")
@@ -482,14 +631,28 @@ def main():
                     0, cfg.vocab, (cfg.batch_seqs, cfg.seq + 1), generator=generator, device=args.device
                 )
                 samples.append(measure(model, groups, tokens, args.steps, traced.stacks, positions))
+                append_sample(checkpoint, (arm, width, seed), samples[-1])
                 del model, groups    # freed before the next seed's build: one model in memory at a time
             rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
         rows += criteria(arm, derivation, widths, rms, args.steps)
-    judge(rows)
-    failures = None if args.pilot or args.skip_conformance else conformance_failures(args, widths)  # None: not run
+    # module_conformance reruns on resume: one call, its checks are not trivially serialisable
+    record = failures = underpowered = None        # None: not run, or (failures) not judged by a pilot
+    checks = []
+    if not args.skip_conformance:
+        checks, error = conformance_checks(args, widths, conformance_seeds)
+    judge(rows, n_tests(checks))
+    level = test_level(n_fits(rows) + n_tests(checks))
+    if not args.skip_conformance:
+        if args.pilot:
+            record = conformance_record(checks, error, level)
+        else:
+            failing, underpowered = gate(checks, TOLERANCE, level)
+            failures = ([] if error is None else [error]) + ([] if checks or error else ["ran no checks"]) + failing
     tag = "" if kind == "gate" else f"[{kind}] "     # a line read out of context still says it is not the gate
     for failure in failures or []:
         print(f"{tag}conformance FAIL {failure}")
+    for note in underpowered or []:
+        print(f"{tag}conformance UNDERPOWERED {note}")
     for row in rows:
         verdict = ("PASS" if row["passed"] else f"REPORTED ({row['undetermined']})" if row["reported"]
                    else f"UNDETERMINED ({row['undetermined']})" if row["undetermined"] else "FAIL")
@@ -503,7 +666,8 @@ def main():
         for fit in row["low_side"]:
             print(f"{tag}       low side {fit['law']}: a = {fit['a']:.4g} ± {fit['se']:.2g}, t = {fit['t']:.2f} "
                   f"vs ≥ {fit['threshold']:.2f} (df {fit['df']}); fit F = {fit['F']:.2f} "
-                  f"vs ≤ {fit['F_threshold']:.2f} (df {fit['F_df'][0]}, {fit['F_df'][1]}); level {fit['level']:.2g}, "
+                  f"vs ≤ {fit['F_threshold']:.2f} (df {fit['F_df'][0]}, {fit['F_df'][1]}; remainder |b|² "
+                  f"{fit['remainder']:.2g}, λ0 {fit['lambda0']:.3g}); level {fit['level']:.2g}, "
                   f"term cosine {fit['cosine']:.3f}: {'PASS' if fit['passed'] else 'FAIL'}")
     missing = sorted({(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated[arm]}
                      - {(row["arm"], row["quantity"], row["tensor"]) for row in rows})
@@ -511,7 +675,7 @@ def main():
         print(f"{tag}{arm:6s} {quantity:7s} {tensor:24s} MISSING")
     rows_passed = all(gated.values()) and not missing and all(row["passed"] or row["reported"] for row in rows)
     # without module_conformance a run has no check result, only its rows'
-    checks_passed = None if args.pilot or args.skip_conformance else rows_passed and not failures
+    checks_passed = None if args.pilot or args.skip_conformance else rows_passed and not failures and not underpowered
     if args.skip_conformance:
         print(f"{kind}: NO RESULT, module conformance NOT run (--skip-conformance); the slope and low-side rows "
               f"{'all pass' if rows_passed else 'do not all pass'} at seeds 1..{len(seeds)}, widths {widths}, "
@@ -520,7 +684,8 @@ def main():
         print(f"{kind}: {'PASS' if checks_passed else 'FAIL'} at seeds 1..{len(seeds)}, widths {widths}, "
               f"{args.steps} steps" + ("" if kind == "gate" else " (not the registered gate: no verdict)"))
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(
+    _publish(
+        output,
         json.dumps(
             {
                 "arch": args.arch,
@@ -533,7 +698,10 @@ def main():
                 "missing": missing,
                 "criteria": rows,
                 "issues": issues,
+                "conformance": record,
+                "conformance_seeds": None if args.skip_conformance else len(conformance_seeds),
                 "conformance_failures": failures,
+                "conformance_underpowered": underpowered,
                 "skip_conformance": args.skip_conformance,
                 "checks_passed": checks_passed,
                 "passed": checks_passed if kind == "gate" else None,
@@ -542,6 +710,7 @@ def main():
         )
         + "\n"
     )
+    checkpoint.unlink()
     return 0 if args.pilot else int(not checks_passed)    # a run without module_conformance exits 1
 
 

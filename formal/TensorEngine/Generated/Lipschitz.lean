@@ -5,7 +5,8 @@ import Mathlib.Analysis.SpecialFunctions.Pow.Real
 namespace TensorEngine
 
 /-- Composition of l1-combined Lipschitz bounds in any pseudometric spaces. An op f of inputs x = (x_i)_i satisfies dist(f x, f x') <= sum_i L_i dist(x_i, x'_i) for x, x' in a set S (L_i >= 0). Its inputs are functions u_i of the sources z = (z_s)_s with dist(u_i z, u_i z') <= sum_s K_is dist(z_s, z'_s) for z, z' in T, and u maps T into S. Then dist(f (u z), f (u z')) <= sum_s (sum_i L_i K_is) dist(z_s, z'_s) on T. One input and one source is sequential composition (constants multiply); several inputs reading the same source are parallel branches (their products add).
-    Used by: lipschitz.certify (every op's output bound from its inputs' bounds over the perturbation sources). -/
+    Used by: lipschitz.certify (every op's output bound from its inputs' bounds over the perturbation sources).
+    Read by (generated): lipschitz.certify. -/
 def lipschitz_composition_identity : Prop :=
   ∀ {ι σ : Type} [Fintype ι] [Fintype σ] {X : ι → Type} [∀ i, PseudoMetricSpace (X i)]
     {Z : σ → Type} [∀ s, PseudoMetricSpace (Z s)] {Y : Type} [PseudoMetricSpace Y]

@@ -34,6 +34,22 @@ theorem hardSigmoidVjp_real (dy x : ℝ) :
     hardSigmoidVjp dy x = if -3 < x ∧ x < 3 then dy * (11184811 / 67108864) else 0 := by
   simp [hardSigmoidVjp]
 
+@[simp] theorem hardswish_real (x : ℝ) : hardswish x = x * min (max (x + 3) 0) 6 / 6 := by
+  simp [hardswish]
+
+/-- ATen's hardswish formula is x `hardSigmoid` x. -/
+theorem hardswish_eq (x : ℝ) : hardswish x = x * hardSigmoid x := by
+  rw [hardswish_real, hardSigmoid_real, mul_div_assoc]
+  congr 1
+  simp only [min_def, max_def]
+  split_ifs <;> linarith
+
+theorem hardswishVjp_real (dy x : ℝ) :
+    hardswishVjp dy x = if x ≤ -3 then 0 else if x < 3 then dy * (x / 3 + 1 / 2) else dy := by
+  simp [hardswishVjp]
+
+theorem sinVjp_real (dy x : ℝ) : sinVjp dy x = dy * Real.cos x := rfl
+
 theorem tanhVjp_real (dy x : ℝ) : tanhVjp dy x = dy * (1 - Real.tanh x * Real.tanh x) := rfl
 
 theorem sigmoidVjp_real (dy x : ℝ) :

@@ -503,7 +503,7 @@ PRODUCT_CHANGE_MOMENTS = Stated(
 
 def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     """An on-range activation's input whose entries the graph bounds (`primitives.base.entry_tail`); ``claims``: its
-    forward, Lipschitz and backward claims (`Activation.range_claims`)."""
+    forward, Lipschitz and backward claims (`primitives.act.range_claims`)."""
     return Stated(
         f"bounded input range at {op}",
         f"{op} is {fn}, Lipschitz and bounded only on a bounded input range (`Activation.on_range`). Its input's "
@@ -745,6 +745,17 @@ NORM_EPS_DOMINANCE = Stated(
     "the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. "
     "Exactly zero inputs are handled structurally (`Primitive.eps_dominated`).")
 
+SOFTPLUS_RARE_STRADDLE = Stated(
+    "rare threshold straddles",
+    "the expected fraction of a softplus / sqrt_softplus input's entries whose step crosses torch's threshold 20 "
+    "(x_i <= 20 < x_i + d_i or the reverse) is O(E ms(d)), so the delta rule's [dx] is claims.ACT_SOFTPLUS_LIPSCHITZ's "
+    "bound without a floor; a straddling entry moves by up to tau = log(1 + e^-20) ~ 2e-9 whatever d. With an "
+    "unbounded input (a Gaussian pre-activation, a nonzero change) entries straddle with positive probability at "
+    "every N, adding about tau^2 p_X(20) E|d| ~ N^delta to E ms(Delta) (~2e-105 E|d| for unit variance): the "
+    "hypothesis fails for delta < 0, where the [dx] exponent drops that floor, an approximation. In float32 "
+    "log1p(e^20) rounds to 20.0: the jump exists only over R and in float64",
+    consequence=("act_softplus_lipschitz",))
+
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
     "at every interpolation point of a fixed number of optimizer steps, initialization included: the operator norm of "
@@ -940,8 +951,9 @@ class Assumptions:
         (`solve._start_change`); the stream's init scale is unchanged. None (default): derived by `derive` and
         `evaluate` from the parameterization (rule-level calls read none). A tuple overrides it.
     sinkhorn_defect_decay: declared growth of the Sinkhorn iteration count: the copied-stream column-sum defect
-        eps C rho^(K-1), C with any matrix-size factor, is at most c eps prod N_axis^(-gamma_axis), a Mono of the
-        gammas > 0 (`Sinkhorn.copy_backward`).
+        eps C rho^(K-1), C with any matrix-size factor (claims.SINKHORN_COLUMN_SENSITIVITY: C n-free in l1 over
+        the logits, not per entry), is at most c eps prod N_axis^(-gamma_axis), a Mono of the gammas > 0
+        (`Sinkhorn.copy_backward`).
         Default: fixed K, the defect keeps the gradient's scale. A stated modelling choice, not derived; each axis
         must be a scaling axis of the graph and the graph must have a Sinkhorn with eps > 0 (else `resolve_assumptions`
         raises). On the reachable fixed-size path only whether it is declared matters (the centered part dominates the
