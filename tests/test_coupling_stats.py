@@ -93,7 +93,7 @@ def test_hotelling_holds_its_level_where_the_naive_F_is_conservative(sigma):
     """Smooth or common noise sits in the law's span, so the lack-of-fit contrasts see less than the pure error: the
     naive F rarely fires; Hotelling's is exact."""
     assert _naive_ratio(sigma) < 0.2
-    rates = cs.lack_of_fit_rates(sigma, LAW, 0.0, 2.0, [1.0], RATIOS, 6, LEVEL, REPS, np.random.default_rng(3))
+    rates = cs.lack_of_fit_rates(sigma, LAW, 0.0, 2.0, [1.0], RATIOS, 6, LEVEL, REPS, np.random.default_rng(3), 0.0)
     assert abs(rates["hotelling"][0] - LEVEL) <= MC
     assert rates["naive"][0] < LEVEL - MC
 
@@ -102,7 +102,7 @@ def test_naive_F_fires_above_nominal_on_rough_noise():
     """Neighbouring widths anticorrelated: rough noise, so the lack-of-fit contrasts see more than the pure error."""
     sigma = ar1(-0.8, 0.03, 5)
     assert _naive_ratio(sigma) > 1.3
-    rates = cs.lack_of_fit_rates(sigma, LAW, 0.0, 2.0, [1.0], RATIOS, 6, LEVEL, REPS, np.random.default_rng(4))
+    rates = cs.lack_of_fit_rates(sigma, LAW, 0.0, 2.0, [1.0], RATIOS, 6, LEVEL, REPS, np.random.default_rng(4), 0.0)
     assert rates["naive"][0] > LEVEL + MC
     assert abs(rates["hotelling"][0] - LEVEL) <= MC
 
@@ -114,8 +114,36 @@ def test_hotelling_power_against_a_decay_matches_its_noncentral_F():
     assert 0.3 < predicted < 0.7    # an operating point where a wrong λ would show
     decayed = LAW * R ** (-coord.DECAY * 2)
     rate, se = cs.lack_of_fit_rates(sigma, decayed, 0.0, 2.0, [1.0], RATIOS, 6, LEVEL, REPS,
-                                    np.random.default_rng(5))["hotelling"]
+                                    np.random.default_rng(5), 0.0)["hotelling"]
     assert abs(rate - predicted) <= 3 * se
+
+
+@pytest.mark.parametrize("n", [6, 40])
+def test_hotelling_holds_its_level_at_the_remainder_bound(n):
+    """The law off by |b|² = B along Σ_z's smallest eigenvector, the null's largest λ = n B / λ_min(Σ_z): the
+    plug-in bound n B / λ_min(S_z) still errs at most at the level."""
+    sigma, remainder = ar1(0.9, 0.03, 5), 4e-5
+    q = cs.lack_of_fit_basis(EXPONENTS, RATIOS, LAW)
+    worst = np.linalg.eigh(q.T @ sigma @ q)[1][:, 0]
+    rates = cs.lack_of_fit_rates(sigma, LAW * (1 + math.sqrt(remainder) * q @ worst), 0.0, 2.0, [1.0], RATIOS, n,
+                                 LEVEL, REPS, np.random.default_rng(9), remainder)
+    assert rates["hotelling"][0] <= LEVEL + MC
+
+
+def test_hotelling_count_under_a_remainder_reaches_its_power():
+    """B > 0: the count is where the simulated `hotelling` first reaches POWER, and the shipped path (`coord.low_side`
+    then `hotelling`, independent draws) rejects the decay there at the predicted rate within Monte Carlo error."""
+    sigma = ar1(0.9, 0.03, 5)
+    shift, per_unit = cs.decay_noncentrality(_fit(remainder=1.0), sigma)
+    fit = _fit(remainder=0.25 * shift / per_unit)
+    n = cs.decay_count(fit, sigma, LEVEL)
+    predicted = cs.decay_power(fit, sigma, n, LEVEL)
+    assert predicted >= coord.POWER > cs.decay_power(fit, sigma, n - 1, LEVEL)
+    assert n > cs.decay_count(_fit(), sigma, LEVEL)    # the remainder costs seeds
+    decayed = LAW * R ** (-coord.DECAY * 2)
+    rate, se = cs.lack_of_fit_rates(sigma, decayed, 0.0, 2.0, [1.0], RATIOS, n, LEVEL, REPS,
+                                    np.random.default_rng(10), fit["remainder"])["hotelling"]
+    assert abs(rate - predicted) <= 3 * math.hypot(se, math.sqrt(predicted * (1 - predicted) / cs.POWER_REPS))
 
 
 def test_low_side_t_holds_its_level_under_coupling():
@@ -194,10 +222,10 @@ def test_decay_counts():
 
 
 def test_decay_count_needs_the_decay_past_the_null_bound():
-    """None exactly where eᵀΣ_z⁻¹e ≤ B / λ_min(Σ_z): no count separates the decay from the stated remainder."""
-    level, sigma = 0.004, ar1(0.9, 0.3, 5)    # noisy: a count small enough for scipy's noncentral F
+    """None exactly where eᵀΣ_z⁻¹e ≤ B / λ_min(Σ_z): no count separates the decay from the stated remainder (a count
+    below the bound: `test_hotelling_count_under_a_remainder_reaches_its_power`)."""
+    level, sigma = 0.004, ar1(0.9, 0.03, 5)
     shift, per_unit = cs.decay_noncentrality(_fit(remainder=1.0), sigma)    # per_unit: 1 / λ_min
     assert cs.decay_count(_fit(remainder=shift / per_unit), sigma, level) is None
-    assert cs.decay_count(_fit(remainder=0.5 * shift / per_unit), sigma, level) is not None
     unpowered = _fit(remainder=2 * seeds.decay_shift(_fit()) * 0.03**2)
     assert cs.naive_decay_count(unpowered, level) is None
