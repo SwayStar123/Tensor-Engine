@@ -12,7 +12,7 @@ from tensor_engine.assumptions import BroadcastMean, GradientScale
 from tensor_engine.exponents import ONE
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
-from tensor_engine.tp.tape import Layout
+from tensor_engine.tp.tape import Layout, regroup
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, UPPER_BOUND_MEAN, evaluate_resolved
 from tensor_engine.onset import (invariances, linearized_log_growth_factor, linearized_logarithmic_onset, onset,
                                  orders)
@@ -333,7 +333,8 @@ def head_scores(merged: bool) -> Graph:
 
 def test_a_reshape_does_not_change_a_sum_s_coherence(monkeypatch):
     """Merging the summed dims by a reshape leaves the scores' verdict and order as without it, and both are the TP
-    limit's (whose sums read a source of heads as varying along the d_model a regroup merges it into, `Layout.linked`).
+    limit's (whose sums read a source of heads as varying along the d_model a regroup merges it into,
+    `Layout.regrouped`).
     Planted mutant: dropping sources by the summed dims' names reads the merged sum coherent."""
     base = {"in": 8, "heads": 4, "hd": 4, "d_model": 16, "code": 8, "ctx": 4}
     plain, merged = (derive_for(head_scores(m), SGD) for m in (False, True))
@@ -357,29 +358,25 @@ def test_a_reshape_does_not_change_a_sum_s_coherence(monkeypatch):
 @pytest.mark.parametrize("op", ["scale", "permute"])
 def test_an_op_keeping_its_input_s_dims_links_none_of_them(op):
     """A constant scale (or a permutation) of an (a, b) tensor maps no dim onto another: a sum over b of a part odd
-    only in a source of a reads as without it (LLN), while a reshape merging (h, f) into d reads one of h as varying
-    along d, as a sum over h does."""
-    def layout(op):
-        g = Graph()
-        d_in, a, b = g.dim("in"), g.dim("a", width=1), g.dim("b", width=1)
-        h, f, d = g.dim("h", width=1), g.dim("f"), g.dim("d", width=1)
-        x = g.input("x", d_in)
-        y = g.linear(x, (a, b), "W")
-        if op == "scale":
-            y = g.scale(y, Mono.of(), "y")
-        elif op == "permute":
-            y = g.reshape(y, (b, a), "y", order=(1, 0))
-        z = g.reshape(g.linear(x, (h, f), "Q"), (d,), "z")
-        g.loss(g.add(g.linear(y, d_in, "head"), g.linear(z, d_in, "h2"), "l"))
-        out = Layout(g, {"in": 4, "a": 2, "b": 2, "h": 4, "f": 4, "d": 16}, 8)
-        out.add_source("V", [g.dims["a"]])
-        out.add_source("U", [g.dims["h"]])
-        return g, out
-    g, linked = layout(op)
-    _, plain = layout(None)
-    b, d, h = (g.dims[name] for name in "bdh")
-    assert linked.sum_of({"V": -1}, [b]) == plain.sum_of({"V": -1}, [b])
-    assert linked.sum_of({"U": -1}, [d])[1:] == linked.sum_of({"U": -1}, [h])[1:]
+    only in a source of a reads as without it (LLN), while a reshape merging (h, f) into d carries a source of h to one
+    varying along d (`Layout.regrouped`), which a sum over d reads as a sum over h reads the source."""
+    g = Graph()
+    d_in, a, b = g.dim("in"), g.dim("a", width=1), g.dim("b", width=1)
+    h, f, d = g.dim("h", width=1), g.dim("f"), g.dim("d", width=1)
+    x = g.input("x", d_in)
+    y = g.linear(x, (a, b), "W")
+    y = g.scale(y, Mono.of(), "y") if op == "scale" else g.reshape(y, (b, a), "y", order=(1, 0))
+    z = g.reshape(g.linear(x, (h, f), "Q"), (d,), "z")
+    g.loss(g.add(g.linear(y, d_in, "head"), g.linear(z, d_in, "h2"), "l"))
+    base = {"in": 4, "a": 2, "b": 2, "h": 4, "f": 4, "d": 16}
+    layout = Layout(g, base, 8)
+    layout.add_source("V", [a])
+    layout.add_source("U", [h])
+    kept, merged = (regroup(t.producer, base) for t in (y, z))
+    assert layout.regrouped({"V": -1}, kept) == {"V": -1}
+    assert layout.sum_of(layout.regrouped({"V": -1}, kept), [b])[1:] == layout.sum_of({}, [b])[1:]
+    assert layout.sum_of(layout.regrouped({"U": -1}, merged), [d])[1:] == layout.sum_of({"U": -1}, [h])[1:]
+    assert layout.sum_of({"U": -1}, [d])[1:] == layout.sum_of({}, [d])[1:]        # a source of h left unmerged
 
 
 def test_muon_hidden_updates_are_finite_rank():

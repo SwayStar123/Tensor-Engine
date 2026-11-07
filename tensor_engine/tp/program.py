@@ -63,7 +63,7 @@ from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
 from .series import Saturated, Scalar, Series, Term, par_generic, par_mul
-from .tape import Layout, Node, Tape
+from .tape import Layout, Node, Tape, regroup
 from .updates import Hyper, take_unreached
 
 
@@ -523,8 +523,10 @@ class LimitModel:
                              f"{node.axes}, expected {expected}")
 
     def linear_map(self, op: Op, x: Node, fn, name: str, sums: tuple = (), axes: tuple | None = None) -> Node:
-        """Apply a fixed map after checking its traced input and carrying its traced output layout."""
-        return self.fixed_map(x, fn, self.map_axes(op, x, name, axes), name, sums)
+        """Apply a fixed map after checking its traced input and carrying its traced output layout (a regroup's keys
+        mapped onto its output dims, `tape.regroup`)."""
+        axes = self.map_axes(op, x, name, axes)
+        return self.fixed_map(x, fn, axes, name, sums, segments=regroup(op, self.layout.base))
 
     def map_axes(self, op: Op, x: Node, name: str, axes: tuple | None = None) -> tuple:
         """A fixed map's output axes (default its output's traced layout), after checking its traced input."""
@@ -534,12 +536,12 @@ class LimitModel:
         return self.act_axes(op.output) if axes is None else axes
 
     def fixed_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (),
-                  expected_axes: tuple | None = None, what: str = "fixed map") -> Node:
+                  expected_axes: tuple | None = None, what: str = "fixed map", segments: tuple = ()) -> Node:
         """The single checked path for fixed maps, including maps of internal tape nodes."""
         expected = x.axes if expected_axes is None else expected_axes
         if x.axes != expected:
             raise ValueError(f"{what} is {x.axes}, expected {expected}")
-        return self.tape.linear_map(x, fn, axes, name, sums=sums)
+        return self.tape.linear_map(x, fn, axes, name, sums=sums, segments=segments)
 
     def fn(self, op: Op):
         """The op's computation on arrays, as the executor runs it (`Primitive.run`), at factor 1:

@@ -50,28 +50,21 @@ def check_regroups(graph: Graph, base: dict) -> None:
                                  f"hold {after}")
 
 
-def _regroup_classes(graph: Graph, base: dict) -> dict[str, frozenset[str]]:
-    """Each growing dim's class under the regroups (ops keeping their input's entries): the growing dims of one factor
-    segment of a reshape (input and output dims whose row-major index ranges coincide at every width) are linked, an
-    entry varying along one varying along the others. An op whose output has its input's dims (a scale, a permutation)
-    links none. Classes are graph-wide by dim name: one merge of heads into d_model links heads with every d_model
-    (conservative: more sources read as varying)."""
+def regroup(op, base: dict) -> tuple[tuple[frozenset[str], frozenset[str]], ...]:
+    """The growing dims of each factor segment (`_segments`) of a regroup (an op keeping its input's entries, on other
+    dims), as (input's, output's): an entry varying along one of a segment's input dims varies along its output dims.
+    () for any other op, and for one whose output has its input's dims (a scale, a permutation)."""
     from ..primitives import of
-    classes = {d.name: frozenset((d.name,)) for d in graph.dims.values() if Layout.grows(d)}
-    for op in graph.ops:
-        if not op.inputs or not of(op).keeps_entries(op) or sorted(d.name for d in op.inputs[0].dims) == sorted(
-                d.name for d in op.output.dims):
-            continue
-        for segment in _segments(op.inputs[0].dims, op.output.dims, base):
-            joined = frozenset().union(*(classes[d.name] for d in segment if d.name in classes))
-            for name in joined:
-                classes[name] = joined
-    return classes
+    before, after = op.inputs[0].dims, op.output.dims
+    if not of(op).keeps_entries(op) or sorted(d.name for d in before) == sorted(d.name for d in after):
+        return ()
+    return tuple(tuple(frozenset(d.name for d in run if Layout.grows(d)) for run in pair)
+                 for pair in _segments(before, after, base))
 
 
-def _segments(before, after, base: dict) -> list[list[Dim]]:
-    """The factor segments of a row-major regroup of ``before`` into ``after``: minimal runs of each whose sizes agree in
-    base product and in growth (the rest of a side, if they never do, is one segment)."""
+def _segments(before, after, base: dict) -> list[tuple[list[Dim], list[Dim]]]:
+    """The factor segments of a row-major regroup of ``before`` into ``after``: paired minimal runs of each whose sizes
+    agree in base product and in growth (the rest of a side, if they never do, is one segment)."""
     def size(dims):
         return math.prod(base[d.name] for d in dims), sum(Layout.grows(d) for d in dims)
     segments, i, j = [], 0, 0
@@ -85,7 +78,7 @@ def _segments(before, after, base: dict) -> list[list[Dim]]:
                 k += 1
             else:
                 m += 1
-        segments.append([*before[i:k], *after[j:m]])
+        segments.append((before[i:k], after[j:m]))
         i, j = k, m
     return segments
 
@@ -112,7 +105,6 @@ class Layout:
                 raise ValueError(f"growing dim {d.name}: base size {b!r} must be positive with at least one particle")
             if w == 0 and not (isinstance(b, int) and not isinstance(b, bool) and b > 0):
                 raise ValueError(f"fixed dim {d.name}: base size {b!r} must be a positive integer")
-        self.linked = _regroup_classes(graph, self.base)    # growing dim -> the growing dims regroups carry it into
 
     @staticmethod
     def grows(d: Dim) -> bool:
@@ -141,17 +133,13 @@ class Layout:
         along one of them. A source not indexed by the summed dims is one draw shared by every particle of the sum (a
         weight of fixed size, or one indexed by other dims, e.g. a value copied along the summed dim by `expand`): a part
         odd under it has a nonzero mean over those particles for the draw, since its flip zeroes only the mean over
-        draws. A summed dim stands for every dim a regroup links it to (`linked`: a source of ``heads`` varies along the
-        ``d_model`` a reshape merges it into). (Unregistered keys are kept.)"""
-        names = self._linked(d for d in dims if isinstance(d, Dim) and self.grows(d))
+        draws. A regroup maps the dims of the keys it carries (`regrouped`). (Unregistered keys are kept.)"""
+        names = frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
         drop, derived = self._masks(names)
         kept = Parity.of(parity).without(drop)
         if (kept.odd | kept.mixed) & derived:
             self._reject_shared_draws(kept, names)
         return kept
-
-    def _linked(self, dims) -> frozenset[str]:
-        return frozenset(name for d in dims for name in self.linked.get(d.name, (d.name,)))
 
     def _masks(self, names: frozenset[str]) -> tuple[int, int]:
         """(the bits of the sources `along` drops for a sum over ``names``, the bits of every derived key)."""
@@ -163,8 +151,8 @@ class Layout:
         return masks
 
     def keeps_derived_axes(self, parity: dict, axes, name: str) -> None:
-        """Raise if a map onto ``axes`` drops or renames the axes of a derived source (``along`` matches dims by name).
-        Base sources are not checked: every growing-heads attention renames them (``merge``, docs/todo.md item 5)."""
+        """Raise if a map onto ``axes`` drops or renames the axes of a derived source (``along`` matches dims by name; a
+        regroup maps them first, `regrouped`). Base sources are not checked."""
         parity = Parity.of(parity)
         if not (parity.odd | parity.mixed) & self._masks(frozenset())[1]:
             return
@@ -193,8 +181,26 @@ class Layout:
             out = par_mul(out, {key: value})        # two sources can collapse into one derived key
         return out
 
+    def regrouped(self, parity: dict, segments) -> Parity:
+        """``parity`` carried through a regroup (`regroup`'s ``segments``): each key varies along the output dims of the
+        segments whose input dims it varies along (a source of ``heads`` along the ``d_model`` a reshape merges them
+        into), as ``S@dims`` (`_derive`); a key along none of the regrouped dims is unchanged."""
+        moved = frozenset().union(*(before for before, _ in segments))
+        out = Parity()
+        for key, value in Parity.of(parity).items():
+            base = key.removesuffix(OWN)
+            dims = self.dims(base)
+            if dims is not None and dims & moved:
+                mapped = (dims - moved).union(*(after for before, after in segments if before & dims))
+                key = self._derive(self.root(base), mapped) + key[len(base):]
+            out = par_mul(out, {key: value})
+        return out
+
     def _derive(self, source: str, dims: frozenset[str]) -> str:
-        """The key of ``source`` restricted to ``dims`` (``S@a@b``), registered so `along` masks it by bits."""
+        """The key of ``source`` varying along ``dims`` (``S@a@b``; ``source`` itself along its own dims), registered so
+        `along` masks it by bits."""
+        if dims == self.sources[source]:
+            return source
         key = DERIVED.join((source, *sorted(dims)))
         if key not in self.derived:
             self.derived[key] = source, dims
@@ -249,7 +255,7 @@ class Layout:
         coef, power = 1.0, Fraction(0)
         for d in growing:
             ratio = self.base[d.name] / self.vsize(d)
-            clt = bool(self._linked((d,)) & varying)
+            clt = d.name in varying
             coef *= math.sqrt(ratio) if clt else ratio
             power += sum_power(1, zero_mean=clt)
         return coef, power, bool(varying)
@@ -441,20 +447,30 @@ class Tape:
             return [Pull(plain, out.cov.times(s), out.rad, out.over)]
         return self.record(node, [x], vjp, exact=True)
 
-    def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = ()) -> Node:
+    def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (), segments: tuple = ()) -> Node:
         """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
-        into (new axes of copies), which its gradient sums over (`_summed`)."""
+        into (new axes of copies), which its gradient sums over (`_summed`). ``segments``: a regroup's (`regroup`): it
+        maps its keys' dims forward and its gradient's back (`Layout.regrouped`)."""
         shape = tuple(fn(x.zeros(self.dtype)).shape)
-        for t in x.value.terms.values():
+        out = self._regrouped(x.value.map(fn), segments)
+        for t in out.terms.values():
             for _, parity, _ in t.parts():
                 self.layout.keeps_derived_axes(parity, axes, name)
-        out = x.value.map(fn)
         node = Node(out, axes, shape, name)
+        inverse = tuple((after, before) for before, after in segments)
 
         def vjp(g: Series):
             back = _linear_vjp(fn, x.zeros(self.dtype))
-            return [self._summed_map(g, lambda c: back(c)[0], sums, x.name)]
+            return [self._summed_map(self._regrouped(g, inverse), lambda c: back(c)[0], sums, x.name)]
         return self.record(node, [x], vjp)
+
+    def _regrouped(self, series: Series, segments: tuple) -> Series:
+        if not segments:
+            return series
+        out = Series()
+        for e, t in series.terms.items():
+            out.add_parts(e, [(c, self.layout.regrouped(p, segments), d) for c, p, d in t.parts()], t.origin)
+        return out
 
     def reduce(self, x: Node, fn, axes: tuple, over: tuple, name: str = "") -> Node:
         """``fn``, a sum of x's particles over ``over`` (and fixed dims), as the true sum over the coordinates

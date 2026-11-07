@@ -884,6 +884,34 @@ def test_feature_reduce_over_a_copied_growing_dim_is_lln_there_and_clt_along_its
         assert_matches(cmp, ratio, names=["reduced"], at_least=1)
 
 
+@pytest.mark.parametrize("branch", [False, True])
+def test_a_sum_over_copies_stays_lln_beside_an_unrelated_regroup_of_its_dims(branch):
+    """A sum over b of a centred source of a copied along b is n times it (LLN), also when another branch reshapes an
+    a-tensor into b: that regroup maps only the tensors it carries (`Layout.regrouped`), not every source of a. The
+    limit matches finite width, and the engine's order."""
+    from experiments.tp_engine_check import base_lr
+    from tensor_engine import limit_reference
+
+    g = Graph()
+    a, b, one, out = g.dim("a", width=1), g.dim("b", width=1), g.dim("one", base_size=1), g.dim("out")
+    x = g.input("x", g.dim("in"), encoding="dense")
+    copied = g.expand(g.linear(x, a, "W_in"), (a, b), "copied")
+    logits = g.linear(g.feature_reduce(copied, (b,), (a, one), "reduced", "sum", (3,), True), out, "W_out")
+    if branch:
+        logits = g.add(logits, g.linear(g.reshape(g.linear(x, a, "W_r"), (b,), "r"), out, "W_rout"), "logits")
+    g.loss(logits)
+    base = {"in": 16, "a": 8, "b": 8, "one": 1, "out": 8}
+    tokens, targets, inputs = data(batch=8, positions=4, dense=8)
+    cmp = limit_vs_finite(g, SGD, base, tokens, targets, 0, inputs=inputs, limit_seeds=8, finite_seeds=16)
+    for ratio in cmp.ratios:
+        assert_matches(cmp, ratio, names=["reduced"], at_least=1)
+    d = derive_for(g, SGD)
+    result = limit_reference(d, base, lr=base_lr(g, SGD), steps=1, robust=0, virtual=32, sample=128)
+    rows = [r for r in result.rows if r.name == "reduced"]
+    assert {r.quantity for r in rows} == {"forward", "grad", "delta"}
+    assert all(r.kind == "agree" for r in rows), rows
+
+
 def test_feature_reduce_gradient_copies_the_true_sums():
     """The input's gradient in the limit is the mean's gradient over n = base r plus the sum's, copied along width."""
     from tensor_engine.tp.program import LimitModel
