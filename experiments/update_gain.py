@@ -18,9 +18,13 @@ from __future__ import annotations
 import argparse
 import copy
 import math
+from pathlib import Path
+import sys
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.calculus_transfer import OPTIMIZERS, chain_groups
 from experiments.geometry_presets import BASE, BASE_DEPTH, batch, data

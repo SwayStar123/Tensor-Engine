@@ -17,7 +17,9 @@ import argparse
 import functools
 import json
 import math
+from pathlib import Path
 import re
+import sys
 import time
 from dataclasses import dataclass, field
 from typing import Callable
@@ -26,6 +28,8 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, MUON, derive_for
 from tensor_engine.frontend import trace

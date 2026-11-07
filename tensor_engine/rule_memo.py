@@ -1,7 +1,8 @@
 """A memo of the change rules a sweep runs (`solve._delta_terms` on a `solve._EvalContext`), scoped to the outermost
 `solve._derive` or `solve._derived_propagation` (`scope`: no op, claim or rule set changes inside). `recorded` also
 serves `provenance.built_parts`; `forward_terms` the forward rules; `once` other rule evaluations that read only their
-key. Assumptions are keyed by representation (`token`)."""
+key (and the graph and claims, which nothing changes inside a scope). Assumptions are keyed by representation
+(`token`)."""
 from __future__ import annotations
 
 import contextlib
@@ -10,15 +11,20 @@ from contextvars import ContextVar
 from dataclasses import dataclass, fields, is_dataclass
 from fractions import Fraction
 
-from .claims.core import (claim_reads, claims_used, log_claim_reads, reads_active, regimes_active,
+from .claims.core import (attribution, claim_reads, claims_used, log_claim_reads, reads_active, regimes_active,
                           shifting)
-from .exponents import Envelope, Mono, exact_key
+from .exponents import Envelope, Mono, exact_key, maxes_hooked
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS
 
 _MEMO: ContextVar[dict | None] = ContextVar("rule_memo", default=None)
 _POOL: ContextVar[dict | None] = ContextVar("rule_memo_pool", default=None)
 _ONCE: ContextVar[dict | None] = ContextVar("rule_memo_once", default=None)
+# Keys before `_call` empties the memo (real derivations stay below 12k; an unsettled sweep adds ~30 a pass)
+MAX_KEYS = 1 << 16
+# Entries before `once` empties its memo (performance only; `docs/research/engine_speed.md` P0.12 has the measured sizes)
+MAX_ONCE = 256
+# `_TOKENS` stays unbounded per scope (it holds the ids the keys rely on): 8 to 170 entries (deep, HDiT, MoE)
 _TOKENS: ContextVar[tuple[dict, dict] | None] = ContextVar("rule_memo_tokens", default=None)
 
 
@@ -29,6 +35,17 @@ def scope(fresh: bool = False):
         yield
         return
     tokens = [(var, var.set(value)) for var, value in ((_MEMO, {}), (_POOL, {}), (_ONCE, {}), (_TOKENS, ({}, {})))]
+    try:
+        yield
+    finally:
+        for var, reset in reversed(tokens):
+            var.reset(reset)
+
+
+@contextlib.contextmanager
+def suspended():
+    """No memo for the evaluations inside (`solve._constant_growth`'s sweep at swept scales, which no other repeats)."""
+    tokens = [(var, var.set(None)) for var in (_MEMO, _POOL, _ONCE, _TOKENS)]
     try:
         yield
     finally:
@@ -217,12 +234,28 @@ def recorded(compute):
                         frozenset(branches))
 
 
+def _restart_at(bound: int, memo: dict, *pools: dict) -> None:
+    """Empty ``memo`` and ``pools`` once ``memo`` holds ``bound`` keys (a replay equals a run, so a restart changes no
+    result)."""
+    if len(memo) >= bound:
+        memo.clear()
+        for pool in pools:
+            pool.clear()
+
+
+def _live() -> bool:
+    """Whether a call must run, not replay: a replay would skip the regimes read, the shift of the readings, or an
+    attribution's tags and reported maxes (`claims.attainment.Symbolic`)."""
+    return regimes_active() or shifting() or attribution() is not None or maxes_hooked()
+
+
 def once(key: tuple, kept, compute):
     """``compute()`` once per ``key`` within the scope (outside one: every time), its `Logs` replayed where it is
-    skipped; ``kept``: the objects whose ids ``key`` holds, kept alive with the entry."""
+    skipped; ``kept``: the objects whose ids ``key`` holds, kept alive with the entry. May read the graph and claims."""
     memo = _ONCE.get()
-    if memo is None or regimes_active() or shifting():    # (a replay would skip the regimes or shift the call reads)
+    if memo is None or _live():
         return compute()
+    _restart_at(MAX_ONCE, memo)
     if key in memo and memo[key][1].replayable():
         value, logs, _ = memo[key]
         logs.replay()
@@ -264,7 +297,9 @@ def _call(key: tuple, held, ctx, compute, freeze, emitting: bool):
     """(the frozen terms of a recorded call to which ``ctx`` gives the same reads, its effects replayed, None), else
     (None, ``compute(view)``), recorded if it read nothing else of the context. ``held``: the assumptions' `token` the
     key holds by id; ``emitting``: the call sets the context's emitted terms (a delta rule's)."""
-    entries = _MEMO.get().setdefault(key, [])
+    memo = _MEMO.get()
+    _restart_at(MAX_KEYS, memo, _POOL.get())      # a sweep that does not settle keys every pass anew
+    entries = memo.setdefault(key, [])
     for entry in entries:
         if entry.logs.replayable() and entry.holds(ctx):
             return entry.replay(ctx), None
@@ -285,7 +320,7 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
     """``compute(op, xs, change, live, frozen, ctx)`` (`solve._delta_terms` on an evaluation context), replayed with
     its effects (issues, claim reads, rule branches taken, the context's channel and emitted terms) where recorded."""
     memo = _MEMO.get()
-    if memo is None or regimes_active() or shifting():    # (a replay would skip the regimes, `regimes_read`, or shift)
+    if memo is None or _live():
         return compute(op, xs, change, live, frozen, ctx)
     # the rule's arguments; what else it reads of ``ctx`` is checked per entry (`_Entry.holds`)
     held = token(ctx.assumptions)
@@ -300,7 +335,7 @@ def forward_terms(compute, op, xs: list, p, ctx) -> list:
     """``compute(op, xs, p, ctx)`` (`rules.forward` on an evaluation context), replayed with its effects where recorded
     (it reads the context's channel and leaves it as it found it)."""
     memo = _MEMO.get()
-    if memo is None or regimes_active() or shifting():    # (a replay would skip the regimes or shift the rule reads)
+    if memo is None or _live():
         return compute(op, xs, p, ctx)
     held = token(ctx.assumptions)
     key = ("forward", op, id(held), ctx.channel, ctx.deviation_axis, exact_key(xs), param_key(p))

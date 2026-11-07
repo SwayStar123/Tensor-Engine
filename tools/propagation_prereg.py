@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
 from tensor_engine import Assumptions  # noqa: E402
 from tests import propagation_cases as P  # noqa: E402

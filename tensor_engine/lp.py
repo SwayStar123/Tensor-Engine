@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import functools
+import threading
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -323,8 +324,7 @@ def farkas_support(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
     lp.row_lower_ = lp.row_upper_ = np.concatenate([np.zeros(len(free)), [-1.0]])
     lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
     lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = matrix.indptr, matrix.indices, matrix.data
-    model = highspy.Highs()
-    model.setOptionValue("output_flag", False)
+    model = _one_shot()
     model.passModel(lp)
     status = highs_status(model)
     if status == highspy.HighsModelStatus.kInfeasible:      # exactly when the rows are feasible
@@ -617,8 +617,7 @@ class Polyhedron:
         lp.row_lower_, lp.row_upper_ = row_lower, upper
         lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
         lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = csc.indptr, csc.indices, csc.data
-        model = highspy.Highs()
-        model.setOptionValue("output_flag", False)
+        model = _one_shot()
         model.passModel(lp)
         status = highs_status(model)
         if status == highspy.HighsModelStatus.kUnbounded:
@@ -630,6 +629,20 @@ class Polyhedron:
         inequalities = len(self.rows) + len(extra)
         dual[:inequalities] = np.maximum(dual[:inequalities], 0.0)
         return Result("optimal", -float(model.getInfo().objective_function_value), np.array(solution.col_value), dual)
+
+
+_thread = threading.local()
+
+
+def _one_shot() -> highspy.Highs:
+    """This thread's HiGHS instance for a solve that passes its model and is done with it before the next one:
+    `passModel` resets the model, basis and solution, so each solve is cold (one `Highs()` per LP cost ~3 % of a
+    derivation)."""
+    model = getattr(_thread, "model", None)
+    if model is None:
+        model = _thread.model = highspy.Highs()
+        model.setOptionValue("output_flag", False)
+    return model
 
 
 def highs_status(model: highspy.Highs) -> highspy.HighsModelStatus:

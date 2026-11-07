@@ -7,9 +7,11 @@ import csv
 from dataclasses import dataclass, replace
 import json
 import math
+import sys
 from pathlib import Path
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import verdicts
 from experiments.verdicts import Pending
 from . import sweep

@@ -8,9 +8,13 @@ rho_d from the engine's own momentum filter and correlation map
 
     python -m experiments.wd_momentum_equilibrium
 """
+from pathlib import Path
 import statistics as st
+import sys
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.torch_optim import EngineOptimizer

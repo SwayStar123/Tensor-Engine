@@ -23,6 +23,9 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from experiments.fuzz.calibration import (CALIBRATION, ONE_STEP_FACTORS, ONE_STEP_SEEDS, calibrated_band,
                                           held_out_rates, power_curve, select_inflation)

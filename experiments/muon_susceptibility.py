@@ -16,6 +16,8 @@ from __future__ import annotations
 import argparse
 import math
 from collections.abc import Iterator
+from pathlib import Path
+import sys
 
 import numpy as np
 import torch
@@ -23,6 +25,8 @@ from mpmath import iv
 from scipy.integrate import quad
 from scipy.special import exp1
 from torch.func import jacrev, jvp, vmap
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments._context import default_dtype
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise

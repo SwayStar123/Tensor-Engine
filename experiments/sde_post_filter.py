@@ -7,9 +7,12 @@ import math
 import statistics
 from dataclasses import dataclass
 from pathlib import Path
+import sys
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import MUON, Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.model_zoo.models import mlp

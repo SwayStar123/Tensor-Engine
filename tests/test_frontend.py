@@ -141,7 +141,7 @@ def test_split_of_a_batch_feature_input_traces_at_coincident_batch_sizes(operati
     """The slice reads the layout's feature axes, never a size match: the batch equals the base width, the piece
     count or the piece size without changing the graph check or the derived rules."""
     expected = _split_rules(pieces, operation, 13)
-    for batch in (pieces, 8, 16, 8 * pieces, 8 // pieces if 8 % pieces == 0 else 5):
+    for batch in dict.fromkeys((pieces, 8, 16, 8 * pieces, 8 // pieces if 8 % pieces == 0 else 5)):    # 8 * 2 == 16
         assert _split_rules(pieces, operation, batch) == expected
 
 

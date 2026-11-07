@@ -2,6 +2,7 @@
 import itertools
 import pickle
 import random
+import threading
 import traceback
 from fractions import Fraction
 from types import SimpleNamespace
@@ -559,6 +560,38 @@ def test_polyhedron_equality_dual_certifies_objective(coefficient):
     assert sum(y * form.get(0, 0) for y, (form, _) in zip(result.dual, rows + equalities)) == pytest.approx(coefficient)
     assert result.value == pytest.approx(coefficient)
     assert sum(y * bound for y, (_, bound) in zip(result.dual, rows + equalities)) == pytest.approx(result.value)
+
+
+def test_a_reused_highs_instance_solves_cold():
+    """`lp._one_shot`'s instance carries nothing between solves: on a face of optima, after other solves of the same
+    rows, it returns the vertex and duals of a fresh instance (a new thread's)."""
+    rows = [({0: F(1), 1: F(1)}, F(1)), ({0: F(-1)}, F(0)), ({1: F(-1)}, F(0))]
+    polyhedron = Polyhedron(rows, 2)
+
+    def tie():
+        result = polyhedron.maximize({0: 1.0, 1: 1.0})
+        return result.x.tobytes(), result.dual.tobytes(), result.value
+
+    fresh = []
+    thread = threading.Thread(target=lambda: fresh.append(tie()))
+    thread.start()
+    thread.join()
+    bigger = Polyhedron([({0: F(1), 1: F(1), 2: F(1)}, F(3)), ({2: F(-1)}, F(0)), ({2: F(1)}, F(2))], 3)
+    infeasible = lambda: polyhedron.maximize({0: 1.0}, extra=[({0: F(1)}, F(-1)), ({0: F(-1)}, F(0))])
+    unbounded = lambda: Polyhedron([({1: F(1)}, F(1))], 2).maximize({0: 1.0})
+    others = [
+        lambda: polyhedron.maximize({0: 1.0}),
+        lambda: polyhedron.maximize({1: 1.0}),
+        infeasible,
+        unbounded,
+        lambda: farkas_support(rows, 2, {}, [0.0] * 3),
+        lambda: farkas_support([({0: F(1)}, F(-1)), ({0: F(-1)}, F(-1))], 1, {}, [1.0, 1.0]),       # infeasible rows
+        lambda: bigger.maximize({0: 1.0, 2: 1.0}),
+    ]
+    assert (infeasible().status, unbounded().status) == ("infeasible", "unbounded")
+    for other in others:
+        other()
+        assert tie() == fresh[0]
 
 
 def _certifying(call):

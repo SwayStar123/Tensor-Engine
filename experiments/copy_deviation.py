@@ -6,10 +6,14 @@ import contextlib
 import json
 import math
 import os
+from pathlib import Path
 import statistics
 from dataclasses import replace
+import sys
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import derive_for, roles
 from tensor_engine.geometry import PRESETS

@@ -4,8 +4,8 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 `docs/todo.md`. A snapshot: check it against `gh pr list` and `git log origin/master`.
 
 ## Open PRs
-- Fix rounds: #136 (89, master merge), #138 (85b, ALIGNED as a Stated).
-- In review: #134 (80b). Self-check: #139 (90), #141 (77b), #142 (81). #135 (86): regenerating against #131.
+- Fix rounds: #134 (80b), #138 (85b, ALIGNED as a Stated).
+- Self-check: #139 (90), #141 (77b), #142 (81). #135 (86): regenerating against #131.
 - JUPITER seed budgets wait for task 94 (coupled widths, P28), then go to the user.
 
 ## Running
@@ -31,8 +31,8 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
     task 78;
   - p19: S5b holds for 0 < ε ≤ ½, n-free; task 83.
 
-- 90–92: generality audit 2 (#126) groups 8, 4 and 6. Groups 1, 2, 3, 5, 7 and 9 wait for tasks 77, 79,
-  80, 86, 87 and 89, whose files they share.
+- 90–92: generality audit 2 (#126) groups 8, 4 and 6. Groups 1, 2, 3 and 5 wait for #141 (77b: solve.py,
+  calculus.py, primitives); group 7 for #134; group 9 after them.
 
 ## Queued (agreed; they edit frontend / primitives broadly)
 In `docs/todo.md`'s "Now" order:
@@ -56,4 +56,4 @@ In `docs/todo.md`'s "Now" order:
 ## Merged (history is in `git log`)
 Train 1 #27; train 2 #33; train 3 #43; train 4 #54; train 5a #73; speed bundle #72; train 6 #85; train 5b #100;
 lr-free removal #58; task 52 #87; train 7 #106; train 9 #108; train 8 #109; #104; #112; #116; train 10 #117;
-#118; #119; #120; train 11 #121; #122; #123; #126; #128 (execution golden regenerated on Windows: Orthogonal reprs only); #129; #127 (derivation golden now prints each derivation's stated assumptions); #125; #124; #133; #130; #137; #132; #140; #131. The Windows execution golden was checked before each.
+#118; #119; #120; train 11 #121; #122; #123; #126; #128 (execution golden regenerated on Windows: Orthogonal reprs only); #129; #127 (derivation golden now prints each derivation's stated assumptions); #125; #124; #133; #130; #137; #132; #140; #131; #136. The Windows execution golden was checked before each.

@@ -5,6 +5,7 @@
 Prints every finding per case, or the exact `FrontendError` of a model the frontend rejects.
 """
 import os
+from pathlib import Path
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
@@ -15,6 +16,8 @@ from typing import Callable
 
 import torch
 from torch import nn
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import lint, trace
 from tensor_engine.frontend import FrontendError

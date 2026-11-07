@@ -6,7 +6,7 @@ from collections import defaultdict
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import derive_for, nondegeneracy as nd
 from tensor_engine.solve import DerivationError
