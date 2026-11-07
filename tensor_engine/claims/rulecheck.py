@@ -497,7 +497,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "backward_gain_sound", "backward_lerp_sound", "backward_norm_l2_sound", "backward_passthrough_sound",
     "backward_add_sound", "backward_concat_init_sound", "backward_concat_training_sound",
     # param_activation
-    "param_activation_linear_sound", "param_activation_shortconv_sound",
+    "param_activation_linear_sound", "param_activation_lookup_sound", "param_activation_shortconv_sound",
     "param_activation_bias_sound", "param_activation_gain_sound",
     "param_activation_norm_sound", "param_activation_lerp_sound",
     # round 4: update gains per structure, delta / backward of the remaining cases, bridges, channels, links

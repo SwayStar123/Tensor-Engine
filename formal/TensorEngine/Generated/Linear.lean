@@ -112,6 +112,29 @@ def linear_lookup_scaling : Prop :=
     (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ (-f / 2)) ^ 2))
       = (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ (0 : ℝ) * (N ^ (0 : ℝ)) ^ 2))
 
+/-- The executed weight VJP (`Ops.linearWeightVjp`) of a lookup read by U uses of one example, use u with one-hot input e_{id u} and output gradient g_u, under the mean loss (gradient g_u / U at use u): table entry (i, t) is k (sum over the c_t uses holding id t of g_u i) / U, so a row no use holds gets an exact zero and, with every use's ms(g_u) <= B (ms = mean square over the m outputs), ms(row t) <= (c_t / U)^2 k^2 B: the row's gradient is at most the share c_t / U of one use's (k g_u). The counts sum to U; a read row's share is in [1/U, 1]; injective ids (a position index within an example) give share <= 1/U. Exponent reading (`read_share`): a share bounded by C N^share (the encoding's law, `param_geometry.RowLaw`) or by the one-use floor C N^-uses is bounded by C N^max(share, -uses). Deterministic except which bound the share obeys: a token id's c_t / U <= C max(1/V, 1/U) is the stated UNIFORM_IDS (Zipf ids break it); a position index's share is 1/U by the injective case.
+    Used by: primitives.linear.read_share (a lookup row's mean-loss gradient over one use's: the `read_share` the lookup's `PARAM_ACTIVATION` adds).
+    Read by (generated): primitives.linear.read_share. -/
+def linear_lookup_rows_identity : Prop :=
+  ∀ (m V U : ℕ) (k B : ℝ) (ids : Fin U → Fin V) (g : Fin U → Fin m → ℝ) (c : Fin V → ℕ),
+    (∀ t, c t = (Finset.univ.filter (fun u => ids u = t)).card) →
+    (∀ i t, Ops.linearWeightVjp k (fun u i' => g u i' / (U : ℝ))
+        (fun u => (Pi.single (ids u) (1 : ℝ) : Fin V → ℝ)) i t =
+      k * ((∑ u ∈ Finset.univ.filter (fun u => ids u = t), g u i) / (U : ℝ))) ∧
+    ((∀ u, (∑ i, g u i ^ 2) / (m : ℝ) ≤ B) → ∀ t,
+      (∑ i, Ops.linearWeightVjp k (fun u i' => g u i' / (U : ℝ))
+        (fun u => (Pi.single (ids u) (1 : ℝ) : Fin V → ℝ)) i t ^ 2) / (m : ℝ) ≤
+      ((c t : ℝ) / (U : ℝ)) ^ 2 * (k ^ 2 * B)) ∧
+    (∑ t, c t) = U ∧
+    (∀ t, 0 < c t → 1 / (U : ℝ) ≤ (c t : ℝ) / (U : ℝ) ∧ (c t : ℝ) / (U : ℝ) ≤ 1) ∧
+    (Function.Injective ids → ∀ t, (c t : ℝ) / (U : ℝ) ≤ 1 / (U : ℝ))
+
+/-- Exponent reading of `linear_lookup_rows_identity` (coefficients generated from the engine). -/
+def linear_lookup_rows_scaling : Prop :=
+  ∀ (N s u C ρ : ℝ), 1 ≤ N → 0 ≤ ρ →
+    (ρ ≤ C * N ^ ((1 : ℝ) * s) ∨ ρ ≤ C * N ^ ((-1 : ℝ) * u)) →
+    ρ ≤ C * N ^ max ((1 : ℝ) * s) ((-1 : ℝ) * u)
+
 /-- The backward map of the linear op as executed (`Ops.linearT`: y_j = (sum_i g_i W_ij) * k, which is what torch autograd of `torch_ops.linear` w.r.t. x computes, checked by tests/test_lean_differential_linear.py) is the exact adjoint of the forward map (`Ops.linear`, same fused factor k): sum_i g_i (linear k W x)_i = sum_j (linearT k W g)_j x_j for every W, x, g; equivalently, the directional derivative of <g, linear k W x> along a direction v is <linearT k W g, v> (HasDerivAt at t = 0 of t -> <g, linear k W (x + t v)>). Deterministic, no approximation. It has no exponent reading: the two claims below read the size of linearT's output.
     Used by: rules.backward (linear: the executed backward is the vector-Jacobian product of Ops.linear). -/
 def linear_backward_adjoint_identity : Prop :=

@@ -11,10 +11,10 @@ import pytest
 from tensor_engine import Mono, claims, rules
 from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_ALIGNED,
                                   LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD, LINEAR_LOOKUP,
-                                  LINEAR_ZERO_INIT_GROWN, SUM_OF_MEAN_PLUS_NOISE)
+                                  LINEAR_LOOKUP_ROWS, LINEAR_ZERO_INIT_GROWN, SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph
-from tensor_engine.primitives.linear import read_fans
+from tensor_engine.primitives.linear import read_fans, read_share
 from tensor_engine.model_zoo.models import deep_transformer, lookup_mlp, transformer
 from tests.patching import patch_claim
 from tests.tp_models import attention_graph
@@ -407,6 +407,41 @@ def test_lookup_identity_on_the_executed_linear():
         assert torch.equal(linear(x, sign, 1, 1, k), k * torch.sign(a))
         assert x.pow(2).sum() == 1 and x.pow(2).mean().item() == pytest.approx(1 / n)
 
+
+
+def test_lookup_rows_identity_on_the_executed_vjp():
+    """`linear_lookup_rows` on torch autograd of torch_ops.linear, float64: under the mean loss over U uses, row t's
+    gradient is k (sum of the holding uses' output gradients) / U, unread rows are exact zeros, ms(row t) <= (c_t /
+    U)^2 k^2 max_u ms(g_u), and the counts sum to U."""
+    import torch
+    from tensor_engine.torch_ops import ENCODINGS, linear
+    gen = torch.Generator().manual_seed(5)
+    m, V, k = 6, 9, 0.41
+    ids = torch.tensor([2, 7, 2, 0, 2, 7, 4])
+    U = len(ids)
+    x = ENCODINGS["one_hot"].build(ids, V).to(torch.float64)
+    W = torch.randn(m, V, generator=gen, dtype=torch.float64, requires_grad=True)
+    g = torch.randn(U, m, generator=gen, dtype=torch.float64)
+    (linear(x, W, 1, 1, k) * g).sum(-1).mean().backward()
+    counts = torch.bincount(ids, minlength=V)
+    assert counts.sum() == U
+    bound = g.pow(2).mean(-1).max()
+    for t in range(V):
+        expected = k * g[ids == t].sum(0) / U
+        assert torch.allclose(W.grad[:, t], expected, rtol=1e-12, atol=0)
+        assert W.grad[:, t].pow(2).mean() <= (counts[t] / U) ** 2 * k ** 2 * bound
+        assert (counts[t] == 0) == bool((W.grad[:, t] == 0).all())
+
+
+def test_lookup_rows_claim_drives_read_share(monkeypatch):
+    """`read_share` is the claim's reading: max(1 / vocab, 1 / uses) of one use's gradient, and a changed claim
+    changes it."""
+    _, op = _lookup_op(vocab_grows=True)
+    assert read_share(op) == Mono()             # one use per example: the one-use floor dominates a growing vocab
+    changed = LINEAR_LOOKUP_ROWS.__class__(**{**LINEAR_LOOKUP_ROWS.__dict__, "terms": ((("share", F(1, 2)),),),
+                                              "counts": (), "terms_kind": None})
+    patch_claim(monkeypatch, claims, "LINEAR_LOOKUP_ROWS", changed)
+    assert read_share(op) == -op.inputs[0].size / 2
 
 def test_lookup_rule_is_the_entry_for_every_structure():
     """rules.forward / rules.delta of a one-hot input's linear: the selected entry's scale (sigma; mu; zero init: grown)
