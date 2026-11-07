@@ -22,7 +22,7 @@ from collections import defaultdict
 import numpy as np
 import torch
 
-from experiments.duration_stats import (MIN_SEEDS, MODE_MARGIN, bend_rejects, bend_report, gamma_constant, gamma_linear, mapped_interval,
+from experiments.duration_stats import (DEFAULT_INTERVAL, MIN_SEEDS, MODE_MARGIN, bend_rejects, bend_report, gamma_constant, gamma_linear, mapped_interval,
                                         mapped_percentiles, median_report, q_of_gamma, schedule, slope_report)
 from experiments.reporting import quadratic_optimum
 from tensor_engine import derive_for, parameterize
@@ -252,6 +252,13 @@ def median_curves(rows):
 WARN_FALLBACK = 0.05
 
 
+def interval_line(d):
+    """Percentile, basic and jackknife-t intervals, bootstrap mean / bias (flagged), delete-one range and jackknife SE."""
+    iv = lambda k: f"{k}[{d[k][0]:+.3f},{d[k][1]:+.3f}]"
+    return (f"{iv('percentile')} {iv('basic')} {iv('jackknife_t')} boot mean {d['boot_mean']:+.3f} bias {d['bias']:+.3f}"
+            f"{' BIAS > 1/4 OF PERCENTILE WIDTH' if d['bias_flag'] else ''}; jackknife {d['jack_range'][0]:+.3f}..{d['jack_range'][1]:+.3f} se {d['jack_se']:.3f}")
+
+
 def report_median(args, rows):
     """Primary report: median-curve optimum per T, seed-bootstrap slopes and bend test, mode counts, p23 prediction."""
     summary, full, bends = {}, {}, {}
@@ -273,10 +280,12 @@ def report_median(args, rows):
             if fb > WARN_FALLBACK:
                 print(f"  WARNING T {T}: {fb:.1%} of bootstrap draws (> {WARN_FALLBACK:.0%}) had an unusable median-curve optimum and used the grid best")
         for s in m["slopes"]:
-            print(f"  gamma {s['label']:>11s}: {s['value']:+.3f} boot[{s['ci'][0]:+.3f},{s['ci'][1]:+.3f}] "
-                  f"{'excludes' if s['excludes_0'] else 'includes'} 0, {'excludes' if s['excludes_half'] else 'includes'} 1/2")
+            print(f"  gamma {s['label']:>11s}: {s['value']:+.3f}  " + interval_line(s)
+                  + (f"  -> {'excludes' if s['excludes_0'] else 'includes'} 0, {'excludes' if s['excludes_half'] else 'includes'} 1/2 ({' and '.join(DEFAULT_INTERVAL)})"))
         if "bend" in m:
             b = m["bend"]
+            for name, key in (("dSS", "delta_ss_intervals"), ("trend", "trend_intervals")):
+                print(f"  bend {name:>5s}: " + interval_line(b[key]))
             print(f"  bend (cap vs power law gamma {b['gamma_power']:.3f}, break T {b['break_T']:.0f}): dSS {b['delta_ss']:+.4f} p {b['p_delta_ss']:.3f}; "
                   f"trend {b['trend']:+.3f} p {b['p_trend']:.3f} -> {'power law REJECTED' if b['rejects'] else 'power law not rejected'}")
             bends[(p, w, sch)] = b["rejects"]
@@ -312,8 +321,9 @@ def report(args):
     rows = load(args.sweep_out)
     if not rows:
         print(f"no rows in {args.sweep_out}")
+    verdict = f"excludes-0 / excludes-1/2 need {' and '.join(DEFAULT_INTERVAL)} to exclude (each calibrated at 5 seeds)"
     print("PRIMARY: optimum of the seed-median loss curve, seed bootstrap (whole seeds, jointly across T), "
-          f"{args.draws} draws, {100 * (1 - 0.05):.0f}% percentile intervals")
+          f"{args.draws} draws, {100 * (1 - 0.05):.0f}% intervals (percentile, basic, jackknife-t with n - 1 df); {verdict}")
     primary = report_median(args, rows)
     print("\nSECONDARY: paired per-seed optima. WARNING: not robust to a seed landing in a slow optimisation mode at some lrs "
           "(per-seed optima and their t intervals are unreliable for such seeds); read the primary report.")

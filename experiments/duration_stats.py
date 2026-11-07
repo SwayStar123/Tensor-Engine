@@ -9,6 +9,7 @@ from scipy.stats import t as student
 
 LEVEL = 0.05
 MIN_SEEDS = 3          # seeds per T for any interval or test
+DEFAULT_INTERVAL = ("percentile", "jackknife_t")   # excludes_0 / excludes_half need every one to exclude; each calibrated (see the test)
 CAP_SLOPE = 0.5        # the engine's fixed-horizon SDE exponent (tensor_engine/sde.py), the slope after the cap
 
 
@@ -172,6 +173,24 @@ def percentile_ci(draws):
     return [float(v) for v in np.nanpercentile(draws, [100 * LEVEL / 2, 100 * (1 - LEVEL / 2)], axis=0)]
 
 
+def interval_summary(theta, draws, jack):
+    """Diagnostics of a statistic with point estimate theta, bootstrap draws and leave-one-seed-out estimates jack: bootstrap
+    mean and bias (flagged when |bias| > 1/4 of the percentile width), the percentile, basic (2 theta - q) and jackknife-t
+    (n - 1 df) intervals, the delete-one range and the jackknife SE."""
+    q = percentile_ci(draws)
+    n, jack = len(jack), np.asarray(jack, float)
+    se = float(np.sqrt((n - 1) / n * np.sum((jack - jack.mean()) ** 2)))
+    h = float(student.ppf(1 - LEVEL / 2, n - 1) * se)
+    bias = float(np.mean(draws) - theta)
+    return {"boot_mean": float(np.mean(draws)), "bias": bias, "bias_flag": bool(abs(bias) > (q[1] - q[0]) / 4),
+            "percentile": q, "basic": [2 * theta - q[1], 2 * theta - q[0]], "jackknife_t": [theta - h, theta + h],
+            "jack_range": [float(jack.min()), float(jack.max())], "jack_se": se}
+
+
+def excludes(interval, value):
+    return not interval[0] <= value <= interval[1]
+
+
 def median_report(curves, x, draws=2000, seed=0):
     """Median-curve optima log2 eta*(T) of curves = [(grid, V)] per T (V = seeds x grid, the same seeds at every T) over
     log2 T = x, with a seed bootstrap (indices resampled jointly across Ts) of every contrast of contrasts(x), and the bend
@@ -191,13 +210,17 @@ def median_report(curves, x, draws=2000, seed=0):
         o, ok = parabola_optima(grid, np.median(np.asarray(V)[idx], axis=1))
         boot.append(o), boot_ok.append(ok)
     point, O = np.array(point), np.array(boot).T
+    J = np.array([parabola_optima(grid, np.median(np.stack([np.delete(V, i, 0) for i in range(n)]), axis=1))[0]
+                  for grid, V in curves]).T                                  # leave-one-seed-out optima, seeds x T
     labels, L = contrasts(x)
-    values, G = L @ point, O @ L.T
+    values, G, GJ = L @ point, O @ L.T, J @ L.T
     slopes = []
     for j, lab in enumerate(labels):
-        ci = percentile_ci(G[:, j])
-        slopes.append({"label": lab, "value": float(values[j]), "ci": ci, "draws": G[:, j], "excludes_0": not ci[0] <= 0 <= ci[1],
-                       "excludes_half": not ci[0] <= CAP_SLOPE <= ci[1]})
+        diag = interval_summary(values[j], G[:, j], GJ[:, j])
+        uses = [diag[k] for k in DEFAULT_INTERVAL]
+        slopes.append({"label": lab, "value": float(values[j]), "ci": diag["percentile"], "draws": G[:, j], **diag,
+                       "excludes_0": all(excludes(u, 0.0) for u in uses),
+                       "excludes_half": all(excludes(u, CAP_SLOPE) for u in uses)})
     out = {"optima": point.tolist(), "point_fallback": [not k for k in point_ok], "fallback": (1 - np.array(boot_ok).mean(1)).tolist(),
            "slopes": slopes, "modes": [mode_counts(V).tolist() for _, V in curves]}
     if len(x) >= 4:
@@ -208,8 +231,10 @@ def median_report(curves, x, draws=2000, seed=0):
         _, a, b, _ = fits(S, x)
         sims = (a - b, S @ trend_row)
         p = [float((1 + np.sum(s >= o)) / (1 + draws)) for s, o in zip(sims, observed)]
+        stat = lambda P: np.stack([(lambda f: f[1] - f[2])(fits(P, x)), P @ trend_row], axis=-1)
+        diag = [interval_summary(o, d, j) for o, d, j in zip(observed, stat(O).T, stat(J).T)]
         out["bend"] = {"gamma_power": float(gamma), "break_T": float(2 ** brk), "delta_ss": float(observed[0]), "trend": float(observed[1]),
-                       "p_delta_ss": p[0], "p_trend": p[1], "rejects": all(v < LEVEL for v in p)}
+                       "p_delta_ss": p[0], "p_trend": p[1], "delta_ss_intervals": diag[0], "trend_intervals": diag[1], "rejects": all(v < LEVEL for v in p)}
     return out
 
 

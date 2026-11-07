@@ -10,8 +10,8 @@ import pytest
 from scipy.stats import binom, nct, t as student
 
 from experiments import duration_gamma as dg
-from experiments.duration_stats import (LEVEL, MODE_MARGIN, bend_rejects, bend_report, contrasts, fits, gamma_constant, gamma_linear,
-                                        mapped_interval, mapped_percentiles, median_report, mode_counts, parabola_optima, q_of_gamma, schedule,
+from experiments.duration_stats import (DEFAULT_INTERVAL, LEVEL, MODE_MARGIN, bend_rejects, bend_report, contrasts, fits, gamma_constant, gamma_linear,
+                                        mapped_interval, mapped_percentiles, interval_summary, median_report, mode_counts, parabola_optima, percentile_ci, q_of_gamma, schedule,
                                         slope_report)
 from experiments.reporting import quadratic_optimum
 
@@ -228,6 +228,7 @@ def test_bend_tests_calibrated_under_power_law_and_fire_on_cap_data():
 # and a slow mode (+0.1) that hits a (seed, T) with a probability growing in T, as a block of the low-lr end of the grid.
 GRID_X = np.log2(1000 * 2 ** np.arange(5))
 SLOW_P = np.linspace(0, 0.2, 5)
+INTERVALS = ("percentile", "basic", "jackknife_t")
 BOOT_DRAWS, REPS = 300, 400           # fewer bootstrap draws than the report's 2000 and 400 sweeps per rate keep the file under 60 s
 
 
@@ -272,26 +273,40 @@ def test_slow_sweep_hits_about_a_tenth_of_the_runs():
     assert hit == pytest.approx(0.08, abs=0.01)
 
 
-def test_median_gamma_ci_covers_and_the_paired_per_seed_estimator_is_biased_by_the_slow_mode():
+def test_median_gamma_intervals_cover_and_the_paired_per_seed_estimator_is_biased_by_the_slow_mode(capsys):
     gamma = 0.3
     optimum = lambda x: -4 - gamma * (x - 10)
     rng = np.random.default_rng(0)
     lo, hi = null_interval(REPS)
     cover, median_err, paired_err = {}, [], []
     for slow in (False, True):
-        covered = []
+        covered = {k: [] for k in INTERVALS}
         for i in range(REPS):
             curves, _ = slow_sweep(rng, optimum, slow)
             full = next(s for s in median_report(curves, GRID_X, BOOT_DRAWS, seed=i)["slopes"] if s["label"] == "full")
-            covered.append(full["ci"][0] <= gamma <= full["ci"][1])
+            for k in INTERVALS:
+                covered[k].append(full[k][0] <= gamma <= full[k][1])
             if slow:
                 Y = np.array([[parabola_optima(g, V[s][None])[0][0] for g, V in curves] for s in range(5)])
                 median_err.append(full["value"] - gamma)
                 paired_err.append(next(s for s in slope_report(Y, GRID_X, 20) if s["label"] == "full")["value"] - gamma)
-        cover[slow] = np.mean(covered)
-        assert 1 - hi <= cover[slow] <= 1 - lo, cover                 # nominal 95% within the 99% binomial band
+        cover[slow] = {k: float(np.mean(v)) for k, v in covered.items()}
+    with capsys.disabled():
+        print(f"\ncoverage of gamma = {gamma} at 5 seeds, nominal 95% (99% band {1 - hi:.3f}..{1 - lo:.3f}): {cover}")
+    calibrated = {k for k in INTERVALS if all(1 - hi <= cover[slow][k] <= 1 - lo for slow in cover)}
+    assert set(DEFAULT_INTERVAL) <= calibrated, (DEFAULT_INTERVAL, cover)
     z = lambda e: abs(np.mean(e)) / (np.std(e, ddof=1) / np.sqrt(len(e)))
     assert z(paired_err) > 5 and abs(np.mean(paired_err)) > 2 * abs(np.mean(median_err)), (np.mean(paired_err), np.mean(median_err))
+
+
+def test_interval_summary_matches_hand_values_and_flags_a_shifted_bootstrap():
+    draws = np.linspace(0, 1, 1001)
+    d = interval_summary(0.9, draws, [0.8, 1.0, 0.9, 0.7, 1.1])
+    q = percentile_ci(draws)
+    assert d["basic"] == pytest.approx([1.8 - q[1], 1.8 - q[0]]) and d["bias"] == pytest.approx(-0.4) and d["bias_flag"]
+    assert d["jack_range"] == [0.7, 1.1] and d["jack_se"] == pytest.approx(np.sqrt(0.8 * 0.1))
+    assert d["jackknife_t"][1] - 0.9 == pytest.approx(student.ppf(0.975, 4) * d["jack_se"])
+    assert not interval_summary(0.5, draws, [0.4, 0.6, 0.5, 0.45, 0.55])["bias_flag"]
 
 
 def test_median_bend_test_is_not_anticonservative_under_power_law_and_fires_on_cap():
