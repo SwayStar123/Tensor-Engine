@@ -15,8 +15,12 @@ from __future__ import annotations
 
 import functools
 import itertools
+import sys
+from pathlib import Path
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 U = {torch.float32: 2.0 ** -24, torch.float64: 2.0 ** -53, torch.bfloat16: 2.0 ** -8}   # unit roundoff (round to nearest)
 

@@ -11,7 +11,8 @@ import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 ENTRY_POINT = re.compile(r"^if __name__ == .__main__.", re.MULTILINE)
-REPO_IMPORT = re.compile(r"^(from|import) (tensor_engine|tests|experiments)\b", re.MULTILINE)
+PACKAGES = ("tensor_engine", "tests", "experiments")
+REPO_IMPORT = re.compile(rf"^\s*(from|import) ({'|'.join(PACKAGES)})\b", re.MULTILINE)
 INSTALLED_ON_PURPOSE = {"tools/package_check.py"}  # checks the built wheel in a venv
 
 
@@ -31,7 +32,7 @@ HARNESS = textwrap.dedent("""
     path, found = list(sys.path), {}
     for script in sys.argv[1:]:
         sys.path[:] = [os.path.dirname(os.path.abspath(script)), *path[1:]]
-        for name in [m for m in sys.modules if m.split(".")[0] in ("tensor_engine", "tests", "experiments")]:
+        for name in [m for m in sys.modules if m.split(".")[0] in PACKAGES]:
             del sys.modules[name]
         try:
             runpy.run_path(script, run_name="not_main")
@@ -39,14 +40,14 @@ HARNESS = textwrap.dedent("""
             pass  # the sentinel packages have no real contents
         found[script] = importlib.util.find_spec("tensor_engine").origin
     print(json.dumps(found))
-""")
+""").replace("PACKAGES", repr(PACKAGES))
 
 
 @pytest.fixture(scope="module")
 def resolved(tmp_path_factory):
     """{script: where `tensor_engine` resolves after its prologue}, each copied into one sentinel checkout."""
     checkout = tmp_path_factory.mktemp("checkout")
-    for package in ("tensor_engine", "tests", "experiments"):
+    for package in PACKAGES:
         (checkout / package).mkdir()
         (checkout / package / "__init__.py").write_text("")
     for script in SCRIPTS:
