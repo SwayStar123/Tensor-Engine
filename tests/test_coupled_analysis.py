@@ -314,16 +314,23 @@ def parabolas(shifts):
     return np.array([1 + 2 * (np.asarray(GRID) - V0 - s) ** 2 for s in shifts])
 
 
+def cubics(asymmetry, shifts=(0.2, -0.1, 0.15)):
+    """Mean losses 1 + 2u² + c u³, u = x − V0 − s, over GRID: one row per width's asymmetry c and shift s."""
+    u = np.asarray(GRID)[None] - V0 - np.asarray(shifts)[:, None]
+    return 1 + 2 * u**2 + np.asarray(asymmetry)[:, None] * u**3
+
+
 @pytest.mark.parametrize("slope", [0.0, 0.125, -0.3])
-def test_drifting_curves_put_the_vertices_on_the_drift_line_through_their_mean(slope):
-    curves = coupled_optimum.drifting_curves(GRID, AXIS, parabolas([0.2, 0.0, -0.3]), slope)
-    vertices = [analyze.parabola_fit(GRID, curve)[0] for curve in curves]
-    assert np.diff(vertices) == pytest.approx([slope, slope], abs=1e-9)    # AXIS steps by one doubling
-    assert np.mean(vertices) == pytest.approx(V0 - 0.1 / 3, abs=1e-9)
+@pytest.mark.parametrize("asymmetry", [(0.0, 0.0, 0.0), (0.0, 0.8, -0.8)])
+def test_drifting_curves_put_the_spline_optima_on_the_drift_line_through_their_mean(slope, asymmetry):
+    curves = coupled_optimum.drifting_curves(GRID, AXIS, cubics(asymmetry), slope)
+    optima = [verdicts.spline_optimum(GRID, curve) for curve in curves]
+    assert np.diff(optima) == pytest.approx([slope, slope], abs=1e-9)    # AXIS steps by one doubling
+    assert np.mean(optima) == pytest.approx(V0 + 0.25 / 3, abs=1e-9)    # the cubics' own minima, exact for the spline
 
 
 def test_gate_pipeline_fixes_a_nearly_noiseless_zero_drift_at_two_compared_seeds():
-    """Loss noise sd 1e-6: every compared seed's anchor vertices sit on their common value, so the spread vanishes."""
+    """Loss noise sd 1e-6: every compared seed's optima sit on their common value, so the spread vanishes."""
     mean = coupled_optimum.drifting_curves(GRID, AXIS, parabolas([0.2, 0.0, -0.3]), 0.0)
     cube = mean[:, :, None] + 1e-6 * np.random.default_rng(5).standard_normal((3, len(GRID), 24))
     assert coupled_optimum.gate_count(cube, GRID, coupled_optimum.WIDTHS, 200) == {
@@ -355,26 +362,23 @@ def test_gate_pipeline_fires_at_drift_0_before_a_drift_of_half_tau():
     assert base["band"][1] < half["band"][0] and falls["n"] >= 2
 
 
-@pytest.mark.parametrize("cubic,level_held", [((0.0, 0.0, 0.0), True), ((0.0, 0.8, -0.8), False)])
-def test_gate_pipeline_level_at_many_seeds_rests_on_the_curves_symmetry(cubic, level_held):
-    """Loss noise sd 0.3: on parabolas a drift of τ is declared fixed at most at the level at 2 and at 128 compared seeds;
-    with cubic terms differing across widths the three-point vertex at seed 1's anchor depends on which anchor it
-    picks, a bias the per-seed spread does not shrink, so the rate rises past the level at 128 (PROTOCOL 2.1)."""
-    grid = np.asarray(GRID)
-    base = np.array([1 + 2 * (grid - V0 - s) ** 2 + c * (grid - V0 - s) ** 3 for c, s in zip(cubic, (0.2, -0.1, 0.15))])
-    mean = coupled_optimum.drifting_curves(GRID, AXIS, base, coupled_optimum.TAU)
+@pytest.mark.parametrize("asymmetry", [(0.0, 0.0, 0.0), (0.0, 0.8, -0.8)])
+def test_gate_pipeline_holds_its_level_at_few_and_many_seeds_on_asymmetric_curves(asymmetry):
+    """Loss noise sd 0.3: a drift of ±τ is declared fixed at most at the level at 2 and at 128 compared seeds, on
+    parabolas and on cubic terms differing across widths. The spline optimum is the cubics' minimum, so no bias grows
+    with the seeds (the three-point vertex at seed 1's anchor rose to 0.72 at 256 here, PROTOCOL 2.1)."""
     reps, bound = 2000, verdicts.LEVEL + rate_bound(verdicts.LEVEL, 2000)
-    rates = [coupled_optimum.gate_rates(mean, 0.3**2 * np.eye(3 * len(GRID)), GRID, AXIS, n, reps)["fixed"]
-             for n in (2, 128)]
-    assert rates[0] <= bound
-    assert (rates[1] <= bound) == level_held
+    for slope in (coupled_optimum.TAU, -coupled_optimum.TAU):
+        mean = coupled_optimum.drifting_curves(GRID, AXIS, cubics(asymmetry), slope)
+        for n in (2, 128):
+            assert coupled_optimum.gate_rates(mean, 0.3**2 * np.eye(3 * len(GRID)), GRID, AXIS, n, reps)["fixed"] <= bound
 
 
-def test_gate_pipeline_fails_a_seed_mean_not_convex_at_an_anchor_and_seed_1_at_the_edge():
-    """Noise sd 1 against a parabola rising 0.5 one step away: two compared seeds' mean second difference (sd √3 about
-    1) is often not positive at some width; a mean whose minimum is the grid edge leaves seed 1 there."""
-    rates = coupled_optimum.gate_rates(parabolas([0.0, 0.0, 0.0]), np.eye(3 * len(GRID)), GRID, AXIS, 2, 400)
-    assert rates["not convex"] > 0.4 and rates["fixed"] + rates["falls"] + rates["not convex"] + rates["edge"] <= 1
+def test_gate_pipeline_fails_a_seed_mean_without_an_interior_minimum_and_seed_1_at_the_edge():
+    """Noise sd 1 on a flat mean: the compared seeds' mean spline often has its minimum at a grid end; a mean whose
+    minimum is the grid edge leaves seed 1 there."""
+    rates = coupled_optimum.gate_rates(np.zeros((3, len(GRID))), np.eye(3 * len(GRID)), GRID, AXIS, 2, 400)
+    assert rates["not interior"] > 0.1 and rates["fixed"] + rates["falls"] + rates["not interior"] + rates["edge"] <= 1
     edge = np.array([[5.0 - x for x in GRID]] * 3)
     assert coupled_optimum.gate_rates(edge, 1e-6 * np.eye(3 * len(GRID)), GRID, AXIS, 4, 50)["edge"] == 1.0
 
@@ -837,7 +841,7 @@ def test_optimum_gate_and_per_seed_counts_are_the_existing_statistics_on_the_eva
         assert {k: v for k, v in found["gate"].items() if k != "v"} == coupled_optimum.gate_counted(
             view, GRID, coupled_optimum.WIDTHS, PIPELINE_REPS)
         assert {k: v for k, v in found["per-seed"].items() if k != "v"} == per_seed["count"]
-        assert found["gate"]["v"] == coupled_optimum.anchor_variance(view, GRID, coupled_optimum.WIDTHS)
+        assert found["gate"]["v"] == coupled_optimum.gate_variance(view, GRID, coupled_optimum.WIDTHS)
         assert found["per-seed"]["v"] == per_seed["slope_variance"]
         for combo in coupled_optimum.TESTS:
             assert result["gate"][design, "none", combo]["n"] == found[combo]["n"]

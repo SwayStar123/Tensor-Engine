@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a spline convention does not
+
+Task 96, gate 2.1 (PROTOCOL change log 2026-11-07, drift test). A three-point vertex at an anchor seed 1 picks is off
+the argmin by ≈ t(3u₀² − h²)/(6κ) on a curve with third derivative t, u₀ the anchor's offset: it differs across widths
+and seeds do not shrink it, so its per-seed TOST declared a ±τ drift fixed at 0.054 → 0.53 (toy) and 0.038 → 0.72
+(cubics) from 2 to 256 compared seeds. Held-out anchors, best ± 2 with a cubic fit and the derivative test at a fixed
+point all grow too (the cubic fit only on the toy, whose per-seed fourth differences reach t = 14 at 32 seeds: its
+curves are not locally polynomial, so no data bound on the bias exists without a shape assumption). The minimum of the
+not-a-knot spline through the seed-mean grid losses is a fixed functional of observable means (exact for curves cubic
+over the grid; ≤ 0.035 octave off a smooth curve on the toy); with a score t its size is 0.041–0.056 on the toy and
+≤ 0.052 on cubics at every count from 2 to 256, while a delta-method t on the same optima reaches 0.067.
+
 ## 2026-11-07 — Gate 1a.1's confidence-bounded seed count covers the truth but needs a pilot of about 48 seeds
 
 Task 96, CPU, Llama's 32-seed registered record as the truth (`seed_options --coverage`, 400 simulated pilots per size,
