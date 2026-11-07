@@ -438,8 +438,12 @@ _TRANSIENT = ("updates from zero queries without a depth multiplier: the n block
 TRANSIENT_CAP = 1.3
 _PROFILE = ("a read at layer l weighs every entry 1/l, not 1/n: a block's gradient at init goes as l^-1/2 in its own "
             "position l (measured 2-32 blocks: the first block's flat, slope +0.1; the last block's -0.43 to -0.5, the "
-            "engine's typical layer), so the layer-averaged slope sits above the typical layer's -1/2; the first entry "
-            "(read by every read) and the queries are dominated by the early reads")
+            "engine's typical layer), so the layer-averaged slope sits above the typical layer's -1/2; the queries are "
+            "dominated by the early reads")
+_FIRST_ENTRY = ("an engine error, not a profile (docs/findings_log.md, 2026-11-06 'A wrong rule of a primitive's own'): "
+                "at init entry s gets G_s ~ s^-1/2 whatever n, so the first entry's gradient (the executed stack's: its "
+                "one recorded entry) is depth-independent, n^1/2 above the stack's typical entry that depth_stack's "
+                "backward passes it")
 _READS = ("as `_PROFILE`, seen from a read's output: its gradient is its layer's, which the early reads' 1/l weights "
           "pull below the typical layer's")
 # finite-width deviations of a pre-norm block's readout, shared by the cases measuring one (and the plain transformer)
@@ -487,22 +491,25 @@ def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f"):
 
 # the profile's entries seen beyond the allowance, listed, not derived (docs/todo.md: the AttnRes profile's per-tensor
 # signs): every block tensor is downstream of the first read, and the profile is not one-signed per tensor
-PROFILED = (("grad", "embed"), ("grad", "stack"), ("grad", "W_v1"), ("param", "embed"), ("param", "read_attn0"),
-            ("param", "read_attn1"), ("param", "read_mlp0"), ("param", "ln_attn1"), ("param", "W_v1"),
-            ("param", "W_o1"))
+PROFILED = (("grad", "W_v1"), ("param", "read_attn0"), ("param", "read_attn1"), ("param", "read_mlp0"),
+            ("param", "ln_attn1"), ("param", "W_v1"), ("param", "W_o1"))
+# the stack's first entry's gradient and its writer's, seen through `_FIRST_ENTRY`
+FIRST_ENTRY = (("grad", "embed"), ("grad", "stack"), ("param", "embed"))
 
 
 def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     """The known deviations along ``axes`` (`validate.Deviation`): along depth, every per-step change downstream of the
-    first read (`_TRANSIENT`), and the gradient profile's entries seen beyond the allowance (`_PROFILE`, `PROFILED`; a
-    read's own, `_READS`); along width, the final gain's gradient (`final_gain_mean`, at the case's settings
-    ``kwargs``) and the head's change (also the plain transformer's)."""
+    first read (`_TRANSIENT`), the gradient profile's entries seen beyond the allowance (`_PROFILE`, `PROFILED`; a
+    read's own, `_READS`) and the first entry's (`_FIRST_ENTRY`, `FIRST_ENTRY`); along width, the final gain's
+    gradient (`final_gain_mean`, at the case's settings ``kwargs``) and the head's change (also the plain
+    transformer's)."""
     from ..calculus import ADAM
     from ..validate import Deviation
     g = attnres_graph()
     changing = [t.name for t in g.tensors.values() if t.producer is not None and t.name not in ("embed", "stack")]
     depth = (tuple(Deviation("delta", name, "lower", _TRANSIENT, axis="depth", cap=TRANSIENT_CAP) for name in changing)
              + tuple(Deviation(q, name, "lower", _PROFILE, axis="depth") for q, name in PROFILED)
+             + tuple(Deviation(q, name, "lower", _FIRST_ENTRY, axis="depth") for q, name in FIRST_ENTRY)
              + (Deviation("grad", "read_mlp0", "upper", _READS, axis="depth"),))
     if "width" not in axes:
         return depth if "depth" in axes else ()

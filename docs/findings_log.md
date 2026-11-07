@@ -79,7 +79,7 @@ Not finite-size, and not gated at the allowance:
 - The gain step's second-order remainders (test_gain_lr): their exponents are not derived (open); the test checks
   only that they fall below the first-order term, with no power check.
 
-## 2026-11-06 — A wrong rule of a primitive's own fails its case except in seven directions, one of which hints at an engine error
+## 2026-11-06 — A wrong rule of a primitive's own fails its case except in seven directions, one of which is an engine error
 
 `test_primitive_case_fires_on_a_mutated_own_rule` shifts each rule (forward, delta, backward, parameter gradient) of
 each case's primitive by n^±1/2 along the case's axes and requires a refusal, a failing gate in some run, or an explained
@@ -89,9 +89,14 @@ baseline too). Seven directions stay silent unexplained (strict xfails, `UNSEEN_
   cannot tell the shipped rule from √n larger. `claims.SINKHORN_STEP_DERIVATIVE`, the rule's source, is an upper bound
   (`Sinkhorn.first_step_excluded`), but no derived bound (`bounds`) covers that check.
 - depth_stack backward, both signs: the case's declared deviation on the embedding's gradient (open above, measured
-  about 0.5 above the engine) is the size of the +1/2 shift, and also hides the -1/2 one. A deviation of this size on a
-  one-line identity-like backward may be an engine error in depth_stack's backward; it needs a theory-first look, no
-  resolution is claimed here.
+  about 0.5 above the engine) is the size of the +1/2 shift, and also hides the -1/2 one. It is an engine error, not a
+  profile: at init entry s gets G_s^2 ~ G_final^2 + sum_{l>s} G_l^2 / l (a read at l weighs it 1/l and its norm
+  multiplies by l^1/2; the block's sublayers restore exactly the sources' scale the norm divided by), so G_s^2 ~ 1/s
+  whatever the depth n. A typical entry (s ~ n) has the stack's L^-1/2; the first (s = 1) none. Measured (Muon, 8
+  seeds, 2-128 blocks): embed gradient 0.22-0.26, slope +0.04, local slopes -0.11 to +0.24 with no drift; its
+  parameter gradient +0.02. Fix: depth_stack's backward `(G,)` -> G with its depth part removed (at init, n^1/2 here);
+  the training (coherent) reading is not derived. The executed stack's gradient is its first entry's, so its deviation
+  stays. Strict xfail: `test_the_first_entrys_gradient_is_set_by_the_early_reads`.
 - feature_reduce backward down (W_in's gradient) and sink_softmax parameter gradient down: the shifted exponent stays
   within the allowance plus the margin, so those cases are underpowered at n^1/2. A 1/2 shift clears the allowance
   (0.30, 0.25) only by what the baseline error and the margin leave: feature_reduce (error 0.18, margin 0.17 at 10
