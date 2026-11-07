@@ -3,6 +3,7 @@ of gate 1a.1's lack-of-fit F and gate 2.1's drift TOST, their seed counts and si
 lack-of-fit F's power simulated at a measured covariance. Gate 1a.1's low-side t and gate 2.1's per-seed slope t are
 linear per seed given the seed-mean weights, so exact at any covariance to second order in those weights."""
 
+from functools import cache
 import math
 
 import numpy as np
@@ -100,6 +101,23 @@ def _first(enough, start, cap=math.inf):
     return high
 
 
+def estimate(power, target, reps, start, cap=math.inf):
+    """A seed count from a simulated ``power`` (over ``reps`` draws): {"n": `_first`'s crossing of ``target``, which
+    assumes a monotone power, "band": [the crossings of target ∓ 2 se] (se = √(P(1 − P) / reps) at P = ``target``; None
+    where not reached by ``cap``), "monotone": whether the power misses ``target`` on n − 2..n − 1 and reaches it on
+    n..n + 2 (within [start, cap])}; None where ``target`` is not reached by ``cap``."""
+    se = math.sqrt(target * (1 - target) / reps)
+    if not target + 2 * se < 1:
+        raise ValueError(f"{reps} draws are too few to band a crossing of {target}")
+    rate = cache(power)
+    n = _first(lambda k: rate(k) >= target, start, cap)
+    if n is None:
+        return None
+    low, high = (_first(lambda k: rate(k) >= t, start, cap) for t in (target - 2 * se, target + 2 * se))
+    near = range(max(start, n - 2), int(min(cap, n + 2)) + 1)
+    return {"n": n, "band": [low, high], "monotone": all((rate(k) >= target) == (k >= n) for k in near)}
+
+
 def t_count(a, spread, level):
     """The smallest seed count ≥ 2 at which the low-side t reaches POWER (`seeds.power`), ``spread`` the per-seed sd of
     a under the design."""
@@ -140,13 +158,17 @@ def decay_power(fit, sigma, n, level, reps=POWER_REPS, seed=0):
 
 
 def decay_count(fit, sigma, level, reps=POWER_REPS, seed=0):
-    """The seed count > p at which `decay_power` first reaches POWER (`_first`); None where the decay's noncentrality
-    is within the null's bound (none does)."""
+    """The seed count > p at which `decay_power` first reaches POWER: {"n", "band", "monotone"}, exact (band and
+    monotone None) at remainder 0, else an `estimate`; None where the decay's noncentrality is within the null's bound
+    (none does)."""
     shift, null = decay_noncentrality(fit, sigma)
     if not shift > null:
         return None
-    return _first(lambda n: decay_power(fit, sigma, n, level, reps, seed) >= coord.POWER,
-                  len(fit["ratios"]) - len(fit["exponents"]) + 1)
+    start = len(fit["ratios"]) - len(fit["exponents"]) + 1
+    if fit["remainder"] == 0:
+        return {"n": _first(lambda n: decay_power(fit, sigma, n, level) >= coord.POWER, start), "band": None,
+                "monotone": None}
+    return estimate(lambda n: decay_power(fit, sigma, n, level, reps, seed), coord.POWER, reps, start)
 
 
 def drift_count(tolerance, spread, level):
@@ -212,18 +234,21 @@ def control_adjust(values, controls, pilot):
 
 
 ROUNDING = 1e-9    # `ratio_free`: a normalised margin within this of 0 is not signed (the projection is unresolved there)
+UNCERTIFIED = "uncertified: the pencil's roots carry no error bound"    # why `ratio_free` never decides fixed
 
 
 def ratio_free(D, K, z, tolerance, level=verdicts.LEVEL):
     """Gate 2.1 from per-seed D_sj, K_sj (P28 eq. 55) without dividing by curvature: the τ-projection of P28 Thm 21's
-    Hotelling set of (t0, τ), R_sj = D_sj + (t0 + τ z_j) K_sj (eq. 64), as intervals (±inf where unbounded); "fixed"
-    iff it is non-empty and inside (−tolerance, tolerance) (level ≤ α), None where a part of the projection that
-    decides it is "unresolved"; "common_rejected": eq. (65)'s test of τ = 0. The set is {P ≥ 0}, P(t0, τ) =
-    det(RᵀCR) − (1 − g_α) det(RᵀR) a polynomial of degree ≤ 2m in each of t0, τ. At each τ the maximum over t0 (∞
-    included) is exact (roots of a trigonometric polynomial in arctan t0); its sign changes only where P(·, τ) has a
-    double root, the real roots of P's resultant with ∂P/∂t0: eigenvalues of the linearised Sylvester matrix
-    polynomial in τ (`_critical`). Signing at each root and between neighbours gives the projection exactly up to
-    rounding; a margin within ROUNDING of 0, or a singular pencil, is reported unresolved."""
+    Hotelling set of (t0, τ), R_sj = D_sj + (t0 + τ z_j) K_sj (eq. 64), as intervals (±inf where unbounded), and
+    "common_rejected", eq. (65)'s test of τ = 0. The set is {P ≥ 0}, P(t0, τ) = det(RᵀCR) − (1 − g_α) det(RᵀR) a
+    polynomial of degree ≤ 2m in each of t0, τ. At each τ the maximum over t0 (∞ included) is taken over the critical
+    points of a trigonometric polynomial in arctan t0 (companion-matrix roots); its sign changes only where P(·, τ) has
+    a double root, the real roots of P's resultant with ∂P/∂t0: eigenvalues of the linearised Sylvester matrix
+    polynomial in τ (`_critical`), signed at each root and between neighbours.
+    Neither eigenproblem carries a root-error or completeness bound, so only witnesses are decided: "fixed" is False
+    where an evaluated point of the set lies at |τ| ≥ tolerance (level ≤ α), never True (that needs a certified root
+    bound, not implemented), else None with the ``reason``; "common_rejected" is False where an evaluated t0 has (t0, 0)
+    in the set, never True, else None. A margin within ROUNDING of 0, or a singular pencil, is unresolved."""
     D, K = np.asarray(D, dtype=float), np.asarray(K, dtype=float)
     n, m = D.shape
     if n <= m:
@@ -284,12 +309,12 @@ def ratio_free(D, K, z, tolerance, level=verdicts.LEVEL):
         return math.tan(theta) * rms[0] / rms[1] if abs(theta) < math.pi / 2 else math.copysign(math.inf, theta)
 
     edge = math.atan(tolerance * rms[1] / rms[0])
-    common_rejected = bool(margin(0.0)[0] < 0)
+    common_rejected = False if margin(0.0)[0] > ROUNDING else None
     roots = _critical(polynomial, m)
     if roots is None:
         everything = [[-math.inf, math.inf]]
-        return {"projection": everything, "fixed": None, "unresolved": everything, "common_rejected": common_rejected,
-                "T2_threshold": c_alpha, "df": [m, n - m]}
+        return {"projection": everything, "fixed": None, "reason": "unresolved: the pencil is singular",
+                "unresolved": everything, "common_rejected": common_rejected, "T2_threshold": c_alpha, "df": [m, n - m]}
     breaks = np.repeat(np.unique(np.concatenate([[-math.pi / 2, -edge, 0.0, edge, math.pi / 2], np.arctan(roots)])), 2)
     low, high = breaks[:-1], breaks[1:]    # each root as a zero-width span, then the gap to the next
     centre = (low + high) / 2
@@ -307,15 +332,15 @@ def ratio_free(D, K, z, tolerance, level=verdicts.LEVEL):
             projection[-1][1] = tau(b)
         elif s >= 0:
             projection.append([tau(a), tau(b)])
-    outer = sign[(low >= edge) | (high <= -edge)]
-    if (outer > 0).any():
-        fixed = False
-    elif (outer == 0).any() or ((sign == 0).any() and not (sign > 0).any()):
-        fixed = None
+    outer = value[(low >= edge) | (high <= -edge)]
+    if (outer > ROUNDING).any():
+        fixed, reason = False, None
+    elif (np.abs(outer) <= ROUNDING).any():
+        fixed, reason = None, "unresolved: a margin beyond the tolerance is within rounding of 0"
     else:
-        fixed = bool((sign > 0).any())
-    return {"projection": projection, "fixed": fixed, "unresolved": unresolved, "common_rejected": common_rejected,
-            "T2_threshold": c_alpha, "df": [m, n - m]}
+        fixed, reason = None, UNCERTIFIED
+    return {"projection": projection, "fixed": fixed, "reason": reason, "unresolved": unresolved,
+            "common_rejected": common_rejected, "T2_threshold": c_alpha, "df": [m, n - m]}
 
 
 def _critical(polynomial, m):
@@ -373,38 +398,20 @@ def _dk_draws(mean_D, mean_K, cov, z, slope, n, reps, rng):
     return rng.multivariate_normal(np.concatenate([-(t0 + slope * zc) * mean_K, mean_K]), cov, size=(reps, n))
 
 
-def _ratio_free_hits(draws, z, tolerance, level):
-    """(declared fixed, unresolved) counts of `ratio_free` over ``draws``: unresolved is never fixed."""
-    m = draws.shape[2] // 2
-    fixed = [ratio_free(draw[:, :m], draw[:, m:], z, tolerance, level)["fixed"] for draw in draws]
-    return fixed.count(True), fixed.count(None)
-
-
 def ratio_free_rates(mean_D, mean_K, cov, z, slope, tolerance, n, level, reps, rng):
-    """{"ratio_free": `ratio_free`, "ratio_free_unresolved", "derivative": `derivative_drift`, "derivative_undefined"}:
-    (rate, Monte Carlo se) of declaring fixed over the same ``reps`` draws of `_dk_draws`, each test on its own: an
-    unresolved ratio-free decision, and a draw whose seed-mean curvature is not positive (no derivative test), count as
-    not fixed and in their own entry."""
+    """{"ratio_free_undecided": `ratio_free`'s fixed None (it never decides fixed), "derivative": `derivative_drift`'s
+    fixed, "derivative_undefined"}: (rate, Monte Carlo se) over the same ``reps`` draws of `_dk_draws`; a draw whose
+    seed-mean curvature is not positive has no derivative test, counted as not fixed and in its own entry."""
     draws = _dk_draws(mean_D, mean_K, cov, z, slope, n, reps, rng)
     m = len(mean_K)
-    fixed, unresolved = _ratio_free_hits(draws, z, tolerance, level)
-    hits = {"ratio_free": fixed, "ratio_free_unresolved": unresolved, "derivative": 0, "derivative_undefined": 0}
+    hits = {"ratio_free_undecided": 0, "derivative": 0, "derivative_undefined": 0}
     for draw in draws:
+        hits["ratio_free_undecided"] += ratio_free(draw[:, :m], draw[:, m:], z, tolerance, level)["fixed"] is None
         if (draw[:, m:].mean(axis=0) > 0).all():
             hits["derivative"] += derivative_drift(draw[:, :m], draw[:, m:], z, tolerance, level)["fixed"]
         else:
             hits["derivative_undefined"] += 1
     return _rates(hits, reps)
-
-
-def ratio_free_count(mean_D, mean_K, cov, z, tolerance, level, reps, cap, seed=0):
-    """The seed count in (m, ``cap``] at which `ratio_free` declares slope 0 fixed at rate ≥ verdicts.POWER over ``reps``
-    draws (`_dk_draws`, the same random numbers at every count; monotone only up to Monte Carlo; unresolved is not
-    fixed), None above ``cap``."""
-    def enough(n):
-        draws = _dk_draws(mean_D, mean_K, cov, z, 0.0, n, reps, np.random.default_rng(seed))
-        return _ratio_free_hits(draws, z, tolerance, level)[0] / reps >= verdicts.POWER
-    return _first(enough, len(mean_K) + 1, cap)
 
 
 SHIPPED_CAP = 1 << 14    # `shipped_decay_count`'s search cap: a larger count is reported as none
@@ -447,7 +454,7 @@ def shipped_decay_power(fit, sigma, n, level, reps=POWER_REPS, seed=0):
 
 
 def shipped_decay_count(fit, sigma, level, reps=POWER_REPS, seed=0, cap=SHIPPED_CAP):
-    """The seed count in [2, ``cap``] at which `shipped_decay_power` first reaches POWER (`_first`), None above
+    """The seed count in [2, ``cap``] at which `shipped_decay_power` first reaches POWER (an `estimate`), None above
     ``cap``; raises where the decayed row is within the law plus its stated remainder (`seeds.decay_shift`), which no
     test holding its level separates from the law."""
     shift = seeds.decay_shift(fit)
@@ -455,4 +462,4 @@ def shipped_decay_count(fit, sigma, level, reps=POWER_REPS, seed=0, cap=SHIPPED_
         raise ValueError("the law's curve is not positive and finite: no decayed row")
     if not shift * fit["noise"] > fit["remainder"]:
         raise ValueError("the decay is lost in the law's span or within its stated remainder")
-    return _first(lambda n: shipped_decay_power(fit, sigma, n, level, reps, seed) >= coord.POWER, 2, cap)
+    return estimate(lambda n: shipped_decay_power(fit, sigma, n, level, reps, seed), coord.POWER, reps, 2, cap)

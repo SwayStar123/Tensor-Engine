@@ -137,10 +137,12 @@ def test_hotelling_count_under_a_remainder_reaches_its_power():
     sigma = ar1(0.9, 0.03, 5)
     shift, per_unit = cs.decay_noncentrality(_fit(remainder=1.0), sigma)
     fit = _fit(remainder=0.25 * shift / per_unit)
-    n = cs.decay_count(fit, sigma, LEVEL, REPS)
+    count = cs.decay_count(fit, sigma, LEVEL, REPS)
+    n, (low, high) = count["n"], count["band"]
     predicted = cs.decay_power(fit, sigma, n, LEVEL, REPS)
     assert predicted >= coord.POWER > cs.decay_power(fit, sigma, n - 1, LEVEL, REPS)
-    assert n > cs.decay_count(_fit(), sigma, LEVEL)    # the remainder costs seeds
+    assert low <= n <= high and count["monotone"]
+    assert n > cs.decay_count(_fit(), sigma, LEVEL)["n"]    # the remainder costs seeds
     decayed = LAW * R ** (-coord.DECAY * 2)
     rate, se = cs.lack_of_fit_rates(sigma, decayed, 0.0, 2.0, [1.0], RATIOS, n, LEVEL, REPS,
                                     np.random.default_rng(10), fit["remainder"])["hotelling"]
@@ -214,13 +216,40 @@ def test_decay_counts():
     level = 0.004
     fit = _fit()
     for sigma in (ar1(0.9, 0.03, 5), 0.03**2 * np.eye(5)):
-        n = cs.decay_count(fit, sigma, level)
+        exact = cs.decay_count(fit, sigma, level)
+        n = exact["n"]
+        assert exact["band"] is None and exact["monotone"] is None    # remainder 0: the noncentral F
         assert cs.decay_power(fit, sigma, n, level) >= coord.POWER
         assert n == 4 or cs.decay_power(fit, sigma, n - 1, level) < coord.POWER    # p + 1 = 4: the first count
         shipped = cs.shipped_decay_count(fit, sigma, level, REPS)
-        assert (cs.shipped_decay_power(fit, sigma, shipped, level, REPS) >= coord.POWER
-                > cs.shipped_decay_power(fit, sigma, shipped - 1, level, REPS))
-    assert cs.decay_count(fit, ar1(0.9, 0.03, 5), level) < cs.decay_count(fit, ar1(0.9, 0.06, 5), level)
+        assert (cs.shipped_decay_power(fit, sigma, shipped["n"], level, REPS) >= coord.POWER
+                > cs.shipped_decay_power(fit, sigma, shipped["n"] - 1, level, REPS))
+        assert shipped["band"][0] <= shipped["n"] <= shipped["band"][1]
+    assert cs.decay_count(fit, ar1(0.9, 0.03, 5), level)["n"] < cs.decay_count(fit, ar1(0.9, 0.06, 5), level)["n"]
+
+
+def _monotone_power(n):
+    return 1 - math.exp(-n / 10)    # reaches 0.95 first at n = 30
+
+
+def test_estimate_bands_a_monotone_crossing_and_passes_its_neighbourhood():
+    """Exactly monotone: the count is the crossing, the band the crossings of POWER ∓ 2 se, the neighbourhood consistent."""
+    reps = 2000
+    se = math.sqrt(coord.POWER * (1 - coord.POWER) / reps)
+    found = cs.estimate(_monotone_power, coord.POWER, reps, 2)
+    crossing = [math.ceil(-10 * math.log(1 - p)) for p in (coord.POWER, coord.POWER - 2 * se, coord.POWER + 2 * se)]
+    assert [found["n"], *found["band"]] == crossing and found["monotone"] is True
+    assert found["band"][0] < found["n"] < found["band"][1]
+    assert cs.estimate(_monotone_power, coord.POWER, reps, 2, cap=29) is None
+    assert cs.estimate(_monotone_power, coord.POWER, reps, 2, cap=31)["band"][1] is None    # beyond the cap
+    with pytest.raises(ValueError, match="too few"):
+        cs.estimate(_monotone_power, coord.POWER, 50, 2)
+
+
+def test_estimate_reports_a_planted_non_monotone_neighbourhood():
+    """A dip below POWER at n + 1, which the bisection never evaluates: the count stays 30, flagged non-monotone."""
+    found = cs.estimate(lambda n: 0.5 if n == 31 else _monotone_power(n), coord.POWER, 2000, 2)
+    assert found["n"] == 30 and found["monotone"] is False
 
 
 def test_shipped_lack_of_fit_is_coord_low_side_and_fit_passes():
@@ -336,7 +365,9 @@ def test_ratio_free_projection_matches_a_brute_force_grid():
     accepted = taus[[_t2(D, K, t0s, tau).min() <= test["T2_threshold"] for tau in taus]]
     assert low <= accepted.min() < low + 2 * step
     assert high - 2 * step < accepted.max() <= high
-    assert test["fixed"] is (-TAU < low and high < TAU) and not test["unresolved"]
+    inside = -TAU < low and high < TAU
+    assert (test["fixed"], test["reason"]) == ((None, cs.UNCERTIFIED) if inside else (False, None))
+    assert not test["unresolved"]
 
 
 def test_ratio_free_reports_an_unbounded_projection_on_flat_basins():
@@ -345,7 +376,7 @@ def test_ratio_free_reports_an_unbounded_projection_on_flat_basins():
     D, K = 0.2 * rng.standard_normal((8, 4)), 0.3 * rng.standard_normal((8, 4))
     test = cs.ratio_free(D, K, Z, TAU, LEVEL)
     assert test["projection"][0][0] == -math.inf and test["projection"][-1][1] == math.inf
-    assert not test["fixed"]
+    assert test["fixed"] is False
 
 
 def test_ratio_free_critical_tau_resolve_a_planted_narrow_component():
@@ -387,22 +418,35 @@ def test_ratio_free_finds_a_narrow_far_component(sign):
 
 @pytest.mark.parametrize("sign", [1, -1])
 def test_ratio_free_decides_a_narrow_component_at_the_tolerance(sign):
-    """The far component, [1.9815, 2.0120] at level 0.08537, just inside or just beyond ±tolerance decides fixed."""
+    """The far component, [1.9815, 2.0120] at level 0.08537: a tolerance below its end leaves a witness beyond it (not
+    fixed); one past it leaves none, which is uncertified, never fixed."""
     D, K, z = _two_basins(sign)
     assert cs.ratio_free(D, K, z, 1.98, 0.08537)["fixed"] is False
     assert cs.ratio_free(D, K, z, 1.995, 0.08537)["fixed"] is False
-    assert cs.ratio_free(D, K, z, 2.013, 0.08537)["fixed"] is True
+    beyond = cs.ratio_free(D, K, z, 2.013, 0.08537)
+    assert (beyond["fixed"], beyond["reason"]) == (None, cs.UNCERTIFIED)
 
 
 def test_ratio_free_reports_an_unsigned_tangency_as_unresolved():
     """Level 0.08538123: the far basin's T² minimum is within rounding of c_α, so its margin is unsigned; beyond the
-    tolerance that is unresolved (None), and the rates count it so, never as fixed."""
+    tolerance that is unresolved (None), never fixed."""
     D, K, z = _two_basins(1)
     test = cs.ratio_free(D, K, z, 1.0, 0.08538123)
-    assert test["fixed"] is None
+    assert test["fixed"] is None and test["reason"].startswith("unresolved")
     assert all(1.99 < low <= high < 2.0 for low, high in test["unresolved"]) and test["unresolved"]
-    assert cs.ratio_free(D, K, z, 2.5, 0.08538123)["fixed"] is True
-    assert cs._ratio_free_hits(np.hstack([D, K])[None], z, 1.0, 0.08538123) == (0, 1)
+    beyond = cs.ratio_free(D, K, z, 2.5, 0.08538123)
+    assert (beyond["fixed"], beyond["reason"]) == (None, cs.UNCERTIFIED)
+
+
+def test_ratio_free_never_declares_fixed():
+    """Easy draws (40 seeds, slope 0) whose projection is one resolved interval inside ±τ, which the roots alone would
+    call fixed: every one is uncertified (None), none fixed; τ = 0 is witnessed in the set, so not rejected."""
+    rng = np.random.default_rng(22)
+    for _ in range(20):
+        test = cs.ratio_free(*_draw(rng, 0.0, 40), Z, TAU, LEVEL)
+        [[low, high]] = test["projection"]
+        assert -TAU < low < high < TAU and not test["unresolved"]
+        assert (test["fixed"], test["reason"], test["common_rejected"]) == (None, cs.UNCERTIFIED, False)
 
 
 RATE_REPS = 300
@@ -410,29 +454,28 @@ RATE_MC = 3 * math.sqrt(LEVEL * (1 - LEVEL) / RATE_REPS)
 
 
 @pytest.mark.parametrize("slope", [0.0, 0.5])
-def test_ratio_free_covers_the_truth_and_its_common_optimum_test_fires(slope):
+def test_ratio_free_covers_the_truth_and_witnesses_a_common_optimum_only_without_drift(slope):
     """The projection holds the true τ at rate ≥ 1 − α (eq. 64; 0 ∈ projection is eq. 65's acceptance, so at slope 0
-    this is its level), and a drift of 0.5 per doubling is rejected as a common optimum."""
+    this is its level); eq. 65's rejection is never affirmed, but at a drift of 0.5 per doubling τ = 0 is witnessed in
+    the set (common_rejected False) at rate < 0.1."""
     rng = np.random.default_rng(14)
-    covered = rejected = 0
+    covered = witnessed = 0
     for _ in range(RATE_REPS):
         test = cs.ratio_free(*_draw(rng, slope, 12), Z, TAU, LEVEL)
         covered += any(low <= slope <= high for low, high in test["projection"])
-        rejected += test["common_rejected"]
+        assert test["common_rejected"] in (False, None)
+        witnessed += test["common_rejected"] is False
     assert covered / RATE_REPS >= 1 - LEVEL - RATE_MC
     if slope:
-        assert rejected / RATE_REPS > 0.9
+        assert witnessed / RATE_REPS < 0.1
     else:
-        assert rejected == RATE_REPS - covered
+        assert witnessed == covered
 
 
 @pytest.mark.parametrize("slope", [TAU, -TAU])
-def test_ratio_free_equivalence_holds_level_where_the_plug_in_derivative_is_liberal(slope):
-    """At a true drift ±τ: the projection declares fixed at rate ≤ α (Thm 21 is exact; the projection only widens);
-    the derivative TOST divides by the seed-mean curvature, so its noise (sd 0.3 / √12 of κ = 2) costs level."""
-    rates = cs.ratio_free_rates(np.zeros(4), KAPPA, _dk_cov(0.3), Z, slope, TAU, 12, LEVEL, RATE_REPS,
-                                np.random.default_rng(15))
-    assert rates["ratio_free"][0] <= LEVEL + RATE_MC
+def test_the_plug_in_derivative_tost_is_liberal_at_a_noisy_curvature(slope):
+    """At a true drift ±τ the derivative TOST divides by the seed-mean curvature, so its noise (sd 0.3 / √12 of κ = 2)
+    costs level."""
     reps = 4000    # the excess is small: this many draws to detect it at three Monte Carlo se
     derivative = 0
     rng = np.random.default_rng(16)
@@ -470,25 +513,9 @@ def test_derivative_count_is_the_exact_t_form_of_eq_67():
     assert count <= 1.02 * normal
 
 
-def test_ratio_free_count_is_the_simulated_power_crossing():
-    """The count is where the ratio-free decision at slope 0 first reaches POWER on its fixed random numbers, and it
-    fires: at that count slope 0 is declared fixed at rate ≥ POWER."""
-    cov = _dk_cov(0.3) * 2    # noisier seeds, so the count sits above the m + 1 floor
-    reps = 60
-    n = cs.ratio_free_count(np.zeros(4), KAPPA, cov, Z, TAU, LEVEL, reps, cap=256)
-
-    def rate(seeds):
-        return cs.ratio_free_rates(np.zeros(4), KAPPA, cov, Z, 0.0, TAU, seeds, LEVEL, reps,
-                                   np.random.default_rng(0))["ratio_free"][0]
-    assert n > 5
-    assert rate(n) >= verdicts.POWER > rate(n - 1)
-    assert cs.ratio_free_count(np.zeros(4), KAPPA, cov, Z, TAU, LEVEL, reps, cap=n - 1) is None
-    assert cs.ratio_free_count(np.zeros(4), KAPPA, cov, Z, TAU, LEVEL, reps, cap=n) == n
-
-
 def test_ratio_free_rate_survives_draws_without_a_derivative_test():
     """Curvature 0.05 with sd 0.3 / √12 per width: many draws have a non-positive seed-mean K, so no derivative test;
-    those count as not fixed, and the ratio-free rate is still its own decision on every draw."""
+    those count as not fixed, and the ratio-free undecided rate is still its own decision on every draw."""
     kappa, reps = np.full(4, 0.05), 200
     rates = cs.ratio_free_rates(np.zeros(4), kappa, _dk_cov(0.3), Z, 0.0, TAU, 12, LEVEL, reps,
                                 np.random.default_rng(19))
@@ -496,7 +523,7 @@ def test_ratio_free_rate_survives_draws_without_a_derivative_test():
     fixed = [cs.ratio_free(d[:, :4], d[:, 4:], Z, TAU, LEVEL)["fixed"] for d in draws]
     undefined = sum(not (d[:, 4:].mean(axis=0) > 0).all() for d in draws)
     assert undefined > reps / 4
-    assert rates["ratio_free"][0] == fixed.count(True) / reps
-    assert rates["ratio_free_unresolved"][0] == fixed.count(None) / reps
+    assert True not in fixed
+    assert rates["ratio_free_undecided"][0] == fixed.count(None) / reps
     assert rates["derivative_undefined"][0] == undefined / reps
     assert rates["derivative"][0] <= 1 - undefined / reps

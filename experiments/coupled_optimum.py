@@ -37,8 +37,7 @@ DOUBLINGS = 2    # PROTOCOL Llama D: widths 32..128
 TAU = verdicts.drift_tolerance(DOUBLINGS)
 CALIBRATION_LEVEL = 0.05
 REPS = 4000
-COUNT_REPS = 200    # the draws per seed count of `cs.ratio_free_count`: its power is simulated (Monte Carlo se 0.015 at POWER)
-COUNT_CAP = 256    # `cs.ratio_free_count`'s and `shipped_count`'s search cap (8 x the 32 seeds run): beyond it, none
+COUNT_CAP = 256    # `shipped_count`'s search cap (8 x the 32 seeds run): beyond it, none
 PIPELINE_REPS = 2000    # draws per seed count of `shipped_count`: Monte Carlo se 0.005 at POWER
 SHIPPED_ASSUMES = ("the shipped decision (seed-mean curves, `analyze.parabola_fit`, `verdicts.drift_fixed`) simulated on "
                    "Gaussian loss vectors at the measured loss covariance and a zero-drift mean (`drifting_curves`), "
@@ -271,9 +270,10 @@ def loss_law(cube, grid, widths, slope):
 
 def shipped_count(cube, grid, widths, reps, seed=0):
     """The seed count in [2, COUNT_CAP] at which `shipped_rate` reaches verdicts.POWER on ``cube``'s `loss_law` at zero
-    drift; None above the cap. An assumption: the toy's measured drift would fail at every count."""
+    drift (a `cs.estimate`); None above the cap. An assumption: the toy's measured drift would fail at every count."""
     mean, sigma, axis = loss_law(cube, grid, widths, 0.0)
-    return cs._first(lambda n: shipped_rate(mean, sigma, grid, axis, n, reps, seed) >= verdicts.POWER, 2, COUNT_CAP)
+    return cs.estimate(lambda n: shipped_rate(mean, sigma, grid, axis, n, reps, seed), verdicts.POWER, reps, 2,
+                       COUNT_CAP)
 
 
 def shipped_counted(cube, grid, widths, reps, seed=0):
@@ -365,49 +365,20 @@ def derivative_count(D, K, z):
     return cs.drift_count(TAU, math.sqrt(derivative_variance(D, K, z)), verdicts.LEVEL)
 
 
-def ratio_free_law(D, K):
-    """(mean D, mean K, covariance) of `cs.ratio_free_count`'s draws: the seeds' covariance of (D, K) and mean K, and a
-    common optimum t0 (the mean of the widths' −D̄ / K̄: slope 0); a non-positive mean curvature or a singular
-    covariance raises."""
-    mean_D, mean_K = D.mean(axis=0), K.mean(axis=0)
-    if not (mean_K > 0).all():
-        raise ValueError(f"the seeds' mean curvature K is not positive at every width: {mean_K}, no optimum to simulate")
-    t0 = float(np.mean(-mean_D / mean_K))
-    cov = np.cov(np.hstack([D, K]), rowvar=False, ddof=1)
-    eigenvalues = np.linalg.eigvalsh(cov)
-    if eigenvalues[0] <= 1e-10 * eigenvalues[-1]:    # draws from it would have no Hotelling set, and no count to find
-        raise ValueError("the covariance of (D, K) over the seeds is singular")
-    return -t0 * mean_K, mean_K, cov
+RATIO_FREE = "no count: no affirmative decision is certified (`cs.ratio_free` never declares fixed)"
 
 
-def ratio_free_n(D, K, z, count_reps, seed):
-    """`cs.ratio_free_count` (cap COUNT_CAP) on `ratio_free_law`."""
-    return cs.ratio_free_count(*ratio_free_law(D, K), z, TAU, verdicts.LEVEL, count_reps, COUNT_CAP, seed)
-
-
-def ratio_free_unresolved(D, K, z, n, count_reps, seed):
-    """The rate of draws `cs.ratio_free` leaves unresolved (fixed None, counted as not fixed) at ``n`` seeds, on the
-    draws `ratio_free_n` searched."""
-    rates = cs.ratio_free_rates(*ratio_free_law(D, K), z, 0.0, TAU, n, verdicts.LEVEL, count_reps,
-                                np.random.default_rng(seed))
-    return rates["ratio_free_unresolved"][0]
-
-
-def difference_counts(cube, grid, widths, count_reps, seed):
-    """{test: {"n", "reason", "v"}} of the ratio-free and derivative tests at each step of STEPS_FROM_CENTRE; the
-    ratio-free test has no single variance (``v`` None)."""
+def difference_counts(cube, grid, widths):
+    """{test: {"n", "reason", "v"}} of the derivative test at each step of STEPS_FROM_CENTRE, and of the ratio-free
+    test, which has no count (RATIO_FREE) and no single variance."""
     z, out = [math.log2(w) for w in widths], {}
     for steps in STEPS_FROM_CENTRE:
+        out[f"ratio-free {steps}h"] = {"n": None, "reason": RATIO_FREE, "v": None}
         try:
             D, K = difference_quotients(cube, grid, steps)
         except ValueError as error:
-            out.update({f"{test} {steps}h": {"n": None, "reason": str(error), "v": None}
-                        for test in ("ratio-free", "derivative")})
+            out[f"derivative {steps}h"] = {"n": None, "reason": str(error), "v": None}
             continue
-        ratio = coupled_widths.counted(ratio_free_n, f"the simulated ratio-free test does not reach {verdicts.POWER} "
-                                       f"at slope 0 by {COUNT_CAP} seeds", D, K, z, count_reps, seed)
-        out[f"ratio-free {steps}h"] = {**ratio, "v": None, "unresolved": None if ratio["n"] is None else
-                                       ratio_free_unresolved(D, K, z, ratio["n"], count_reps, seed)}
         variance = coupled_widths.valued(derivative_variance, "", D, K, z)
         out[f"derivative {steps}h"] = {**coupled_widths.counted(derivative_count, "", D, K, z), "v": variance["value"]}
     return out
@@ -431,7 +402,7 @@ def controlled_cube(cube, features):
     return adjusted.T.reshape(width, lrs, -1)
 
 
-def combinations(record, designs, controls, count_reps, seed, pipeline_reps=PIPELINE_REPS):
+def combinations(record, designs, controls, seed, pipeline_reps=PIPELINE_REPS):
     """{(design, control): {test: {"n", "reason", "v"}}} (`TESTS`). Without ``controls`` only "none" on all seeds, reusing the
     full-seed statistics; with them "none" and "init" on the seeds after the first CONTROL_PILOT, the same seeds."""
     widths, grid, pilot = record["widths"], record["grid"], coupled_widths.CONTROL_PILOT
@@ -441,27 +412,27 @@ def combinations(record, designs, controls, count_reps, seed, pipeline_reps=PIPE
         if controls is None:
             found = designs[design]
             out[design, "none"] = {**curve_counts(found["mean_curve"], found["per_seed"], found["shipped"]),
-                                   **difference_counts(cube, grid, widths, count_reps, seed)}
+                                   **difference_counts(cube, grid, widths)}
             continue
         if cube.shape[2] <= pilot:
             raise ValueError(f"{cube.shape[2]} seeds leave none after the {pilot} of the controls' pilot")
         features = coupled_widths.feature_matrix([controls["designs"][design][str(w)][str(lr)]
                                                   for w in widths for lr in grid])
-        out[design, "none"] = view_counts(cube[:, :, pilot:], grid, widths, count_reps, seed, pipeline_reps)
+        out[design, "none"] = view_counts(cube[:, :, pilot:], grid, widths, seed, pipeline_reps)
         try:
             view = controlled_cube(cube, features)
         except ValueError as error:
             out[design, "init"] = {test: {"n": None, "reason": str(error), "v": None} for test in TESTS}
         else:
-            out[design, "init"] = view_counts(view, grid, widths, count_reps, seed, pipeline_reps)
+            out[design, "init"] = view_counts(view, grid, widths, seed, pipeline_reps)
     return out
 
 
-def view_counts(cube, grid, widths, count_reps, seed, pipeline_reps):
+def view_counts(cube, grid, widths, seed, pipeline_reps):
     """{test: {"n", "reason", "v"}} (`TESTS`) of the losses ``cube`` (width x lr x seed)."""
     return {**curve_counts(mean_curve_statistics(cube, grid, widths), per_seed_statistics(cube, grid, widths),
                            shipped_counted(cube, grid, widths, pipeline_reps, seed)),
-            **difference_counts(cube, grid, widths, count_reps, seed)}
+            **difference_counts(cube, grid, widths)}
 
 
 def vertex_contrasts(sigma, axis, offsets):
@@ -493,7 +464,7 @@ def pipeline_rate(cube, grid, widths, slope, reps, seed=0):
     return rate, math.sqrt(rate * (1 - rate) / reps)
 
 
-def analyse(record, reps=REPS, seed=0, controls=None, count_reps=COUNT_REPS, pipeline_reps=PIPELINE_REPS):
+def analyse(record, reps=REPS, seed=0, controls=None, pipeline_reps=PIPELINE_REPS):
     """{"designs": {design: {"mean_curve", "failures", "per_seed", "shipped"}}, "reduction", "calibration", "nested",
     "combinations", "gate"} of a record. ``shipped``: `shipped_counted` on all seeds; ``reduction``: ratios of
     `mean_curve_statistics`' slope variances; ``calibration``: at slope ±TAU on the registered and coupled designs,
@@ -516,10 +487,10 @@ def analyse(record, reps=REPS, seed=0, controls=None, count_reps=COUNT_REPS, pip
                                                                            widths, sign * TAU, reps, seed)}
                             for sign in (1, -1)}
                    for design in ("registered", "coupled") if design in ok for c in [designs[design]["mean_curve"]]}
-    found = combinations(record, designs, controls, count_reps, seed, pipeline_reps)
+    found = combinations(record, designs, controls, seed, pipeline_reps)
     combos = [(design, control, test) for (design, control) in found for test in TESTS]
     gate = coupled_widths.gate_counts(
-        {c: [found[c[:2]][c[2]]["n"]] for c in combos},
+        {c: [found[c[:2]][c[2]]] for c in combos},
         {c: [TAU**2 / found[c[:2]][c[2]]["v"] if found[c[:2]][c[2]]["v"] else None] for c in combos})
     for c in combos:
         gate[c]["v"] = found[c[:2]][c[2]]["v"]
@@ -540,7 +511,7 @@ def render(result):
             low, high = m["bounds"]
             primary.append([design, m["seeds"], f"{m['mean_correlation']:.2f}", f"{m['slope']:+.3f}",
                             f"{math.sqrt(m['slope_variance']):.3f}", factor, f"[{low:.3f}, {high:.3f}]", m["fixed"],
-                            s["shipped"]["n"] or s["shipped"]["reason"]])
+                            coupled_widths.count_text(s["shipped"]) if s["shipped"]["n"] else s["shipped"]["reason"]])
         failed += [[design, f["width"], f["diverged"], f["edge"]] for f in s["failures"]]
         if "reason" in p:
             secondary.append([design, p["seeds"], p["excluded"], p["reason"], "-", "-", "-"])
@@ -552,7 +523,8 @@ def render(result):
              f"same fixed val split ({SPLITS['val']} tokens, one source).", "",
              "Primary: gate 2.1's statistic (vertex of the seed-mean curve per width, weighted drift slope); variances by "
              "the delete-one-seed jackknife over all seeds; reduction = slope-variance ratio to the coupled design; "
-             f"drift n = the shipped decision's simulated seed count (`shipped_count`), {SHIPPED_ASSUMES}.", "",
+             f"drift n = the shipped decision's simulated seed count (`shipped_count`), {SHIPPED_ASSUMES}; "
+             f"{coupled_widths.ESTIMATE}.", "",
              coupled_widths.table(["design", "seeds", "mean corr", "slope", "slope se", "reduction", "gate 90% bounds",
                                    "fixed", "drift n"], primary),
              "", "Failures per width: seeds with a diverged run, and (apart) seeds whose finite curve has its minimum "
@@ -584,20 +556,16 @@ def render_combinations(result):
     notes = [f"- {design}/{control} {test}: {stats[test]['reason']}"
              for (design, control), stats in result["combinations"].items() for test in TESTS
              if stats[test]["n"] is None and stats[test]["reason"]]
-    notes += [f"- {design}/{control} {test}: {stats[test]['unresolved']:.3f} of the draws unresolved at its count "
-              "(counted as not fixed)" for (design, control), stats in result["combinations"].items()
-              for test in TESTS if stats[test].get("unresolved")]
     return "\n".join([
         f"Gate 2.1 drift seed count by design x control x test, on {seeds}, {coupled_widths.CONDITIONAL}. Each count "
         f"assumes zero drift (the toy's measured drift would fail at every count). shipped: {SHIPPED_ASSUMES}; per-seed: "
         "TOST on per-seed vertices, the t power rule (`cs.drift_count`) at their measured slope spread (exact t for "
         "Gaussian per-seed vertices; assumes every seed's vertex interior); ratio-free: Hotelling set over (t0, tau) "
-        f"(P28 Thm 21), simulated at the measured (D, K) covariance and a common optimum, unresolved draws not fixed (searched to "
-        f"{COUNT_CAP}); "
+        "(P28 Thm 21), no count (it never declares fixed: its roots carry no error bound); "
         "derivative: TOST on -sum w D / kappa (eq. 66), the t power rule at U's measured spread (exact only at "
         "kappa-hat = kappa); h: the finite-difference step of D, K, in grid steps. Control init: role norms of the "
-        "init, exact mean 0. v: the per-seed variance of the statistic (ratio-free has none: blank, compared by counts "
-        "only); information = tau^2 / v; cut = v_baseline / v (P28 eq. 43); count ratio = N_baseline / N.", "",
+        "init, exact mean 0. v: the per-seed variance of the statistic (ratio-free has none); information = tau^2 / v; cut "
+        f"= v_baseline / v (P28 eq. 43); count ratio = N_baseline / N. {coupled_widths.ESTIMATE}.", "",
         coupled_widths.gate_table(result["gate"], ("independent", "none", "shipped")), "",
         "Ranked against the shipped count of the same design and control (N_shipped / N; above 1: fewer seeds):", "",
         coupled_widths.table(["design", "control", "ranking"], ranking(result["combinations"])), "", *notes])
@@ -610,7 +578,8 @@ def ranking(combinations):
         shipped = stats["shipped"]["n"]
         ranked = sorted((stats[test]["n"], test) for test in TESTS if stats[test]["n"] is not None)
         rows.append([design, control, ", ".join(
-            f"{test} {n}" + (f" ({shipped / n:.2f})" if shipped else "") for n, test in ranked) or "-"])
+            f"{test} {coupled_widths.count_text(stats[test])}" + (f" ({shipped / n:.2f})" if shipped else "")
+            for n, test in ranked) or "-"])
     return rows
 
 
@@ -632,7 +601,6 @@ def main():
     p.add_argument("--controls", help="write the control features of this record JSON to --out; builds models only")
     p.add_argument("--with-controls", help="with --analyse: the controls JSON (--controls's output) of the record")
     p.add_argument("--reps", type=int, default=REPS, help="calibration draws")
-    p.add_argument("--count-reps", type=int, default=COUNT_REPS, help="draws per seed count of the ratio-free count")
     p.add_argument("--pipeline-reps", type=int, default=PIPELINE_REPS, help="draws per seed count of the shipped count")
     p.add_argument("--seeds", type=int, default=32)
     p.add_argument("--out", default=str(ROOT / "llama.json"))
@@ -649,8 +617,7 @@ def main():
     record = (json.loads(Path(args.analyse).read_text()) if args.analyse
               else measure(args.designs, args.seeds, args.grid, args.widths, args.workers, args.out))
     controls = json.loads(Path(args.with_controls).read_text()) if args.with_controls else None
-    print(render(analyse(record, args.reps, controls=controls, count_reps=args.count_reps,
-                         pipeline_reps=args.pipeline_reps)))
+    print(render(analyse(record, args.reps, controls=controls, pipeline_reps=args.pipeline_reps)))
 
 
 if __name__ == "__main__":

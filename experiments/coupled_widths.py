@@ -197,9 +197,27 @@ def valued(fn, reason, *args):
 
 
 def counted(count, reason, *args):
-    """{"n", "reason"}: `valued` of a seed count."""
+    """{"n", "band", "monotone", "reason"}: `valued` of a seed count, exact (an int: band and monotone None) or a
+    simulated `cs.estimate`."""
     found = valued(count, reason, *args)
-    return {"n": found["value"], "reason": found["reason"]}
+    value = found["value"]
+    exact = {"n": value, "band": None, "monotone": None}
+    return {**(value if isinstance(value, dict) else exact), "reason": found["reason"]}
+
+
+ESTIMATE = ("≈n [lo, hi]: a simulated count (`cs.estimate`) and its Monte Carlo band, the first counts whose simulated "
+            "power reaches POWER -+ 2 se (>cap: not by the search cap); 'non-monotone near n': the simulated power does "
+            "not fail below n and pass from n on n-2..n+2; a count without ≈ is exact")
+
+
+def count_text(entry):
+    """A count as shown (`ESTIMATE`): "-" without one."""
+    if entry is None or entry["n"] is None:
+        return "-"
+    if entry["band"] is None:
+        return str(entry["n"])
+    low, high = (">cap" if x is None else x for x in entry["band"])
+    return f"≈{entry['n']} [{low}, {high}]" + ("" if entry["monotone"] else f" non-monotone near {entry['n']}")
 
 
 def fit_statistics(fit, rms, level, reps=cs.POWER_REPS):
@@ -311,12 +329,12 @@ def feature_matrix(columns):
 
 
 def binding(stats, decay):
-    """The seed count of a fit's low-side t and its ``decay`` count (`seeds.seed_count`): the t's where the decay is
-    unpowered (the fit keeps its tests), None where either has no count otherwise, else the larger."""
-    t, d = stats["t_count"]["n"], stats[decay]
-    if t is None or (d["n"] is None and not d["unpowered"]):
+    """The seed count (`counted`) of a fit's low-side t and its ``decay`` count (`seeds.seed_count`): the t's where the
+    decay is unpowered (the fit keeps its tests), None where either has no count otherwise, else the larger."""
+    t, d = stats["t_count"], stats[decay]
+    if t["n"] is None or (d["n"] is None and not d["unpowered"]):
         return None
-    return t if d["n"] is None else max(t, d["n"])
+    return t if d["n"] is None or t["n"] >= d["n"] else d
 
 
 def binding_info(stats, decay):
@@ -372,17 +390,20 @@ def check_controls(record, controls):
 
 
 def gate_counts(counts, info, bound=None):
-    """{combination: {"n", "missing", "info", "remainder_bound"}}: the gate's binding count of each combination of the
-    per-fit ``counts`` ({combination: [seed count or None per fit]}): the largest, over the fits that have one, and how
-    many have none; its information, the smallest of the fits' ``info``; whether the fit giving the count is
-    remainder-bound (``bound``, `remainder_bound` per fit; none without it). Same layout, None where a fit has none."""
+    """{combination: {"n", "band", "monotone", "missing", "info", "remainder_bound"}}: the gate's binding count of each
+    combination of the per-fit ``counts`` ({combination: [`counted` or None per fit]}): the largest, over the fits that
+    have one, and how many have none; its information, the smallest of the fits' ``info``; whether the fit giving the
+    count is remainder-bound (``bound``, `remainder_bound` per fit; none without it). Same layout, None where a fit has
+    none."""
     out = {}
-    for combo, ns in counts.items():
-        n = max((x for x in ns if x is not None), default=None)
+    for combo, entries in counts.items():
+        ns = [None if x is None else x["n"] for x in entries]
+        best = max((x for x in entries if x is not None and x["n"] is not None), key=lambda x: x["n"],
+                   default={"n": None, "band": None, "monotone": None})
         flags = (bound or {}).get(combo, [False] * len(ns))
-        out[combo] = {"n": n, "missing": sum(x is None for x in ns),
+        out[combo] = {**{key: best[key] for key in ("n", "band", "monotone")}, "missing": ns.count(None),
                       "info": min((x for x in info[combo] if x is not None), default=None),
-                      "remainder_bound": n is not None and any(f for x, f in zip(ns, flags) if x == n)}
+                      "remainder_bound": best["n"] is not None and any(f for x, f in zip(ns, flags) if x == best["n"])}
     return out
 
 
@@ -405,7 +426,7 @@ def gate_table(gate, baseline):
 
     return table(["design", "control", "test", "implied seeds", "no count", *(["v"] if show_v else []), "information",
                   "cut", "count ratio"], [
-        [*combo, "-" if g["n"] is None else g["n"], g["missing"], *([number(g.get("v"))] if show_v else []),
+        [*combo, count_text(g), g["missing"], *([number(g.get("v"))] if show_v else []),
          number(g["info"]), cut(combo, g), f"{base['n'] / g['n']:.2f}" if g["n"] and base["n"] else "-"]
         for combo, g in gate.items()])
 
@@ -510,8 +531,7 @@ def render(result):
             if fit:
                 designs = fit["designs"]
                 counts = [_cell(fit["trace_reduction"].values())] + [
-                    "/".join("-" if d not in designs or designs[d][name]["n"] is None else str(designs[d][name]["n"])
-                             for d in DESIGNS) for name in COUNTS]
+                    "/".join(count_text(designs.get(d, {}).get(name)) for d in DESIGNS) for name in COUNTS]
                 notes += [f"{arm} {quantity} {tensor} {design} calibration: {why}"
                           for design, (_, why) in fit["calibration"].items() if why]
                 for d, f in designs.items():
@@ -522,8 +542,8 @@ def render(result):
     return "\n".join([
         f"Seed counts at {level_text(result)}, {CONDITIONAL}: t by the noncentral t (exact given the seed-mean weights), "
         f"the decay's by simulating the shipped F (`cs.shipped_decay_count`) and Hotelling, {result['count_reps']} draws "
-        "per count. Factors are variance ratios independent/coupled then registered/coupled (diff x: mean over "
-        "successive differences).",
+        f"per count ({ESTIMATE}). Factors are variance ratios independent/coupled then registered/coupled (diff x: mean "
+        "over successive differences).",
         "", table(header, lines), "", *[f"- {note}" for note in notes],
         *[f"- skipped {' '.join(map(str, key))}: {why}" for key, why in result["skipped"].items()],
         "", render_calibration(result), "", render_combinations(result), "", render_nested(result)])
@@ -566,7 +586,7 @@ def render_combinations(result):
              "per seed (t: a\u00b2 / spread\u00b2; decay: noncentrality per seed, the shipped F's nominal |e|\u00b2 / noise, "
              "exact at independent widths only); cut: information / the baseline's (the "
              "count ratio where N \u221d 1 / information; noise-only where the binding fit's count is set by the "
-             "remainder's null bound); count ratio: N_baseline / N.", "",
+             f"remainder's null bound); count ratio: N_baseline / N. {ESTIMATE}.", "",
              gate_table(result["gate"], ("independent", "none", "shipped")), "",
              "Per row and fit (- : no count):", ""]
     rows, parts, notes = [], [], []
@@ -575,8 +595,7 @@ def render_combinations(result):
             parts += [[arm, quantity, tensor, index, d, *(f"{x:.3g}" if x is not None else "-" for x in (
                 s["spread_variance"], s["t_info"], *(s[name]["value"] for name in INFOS)))]
                       for d, s in fit["designs"].items()]
-            rows.append([arm, quantity, tensor, index, *(
-                "-" if fit["combinations"][d, c][t] is None else fit["combinations"][d, c][t] for d, c, t in combos)])
+            rows.append([arm, quantity, tensor, index, *(count_text(fit["combinations"][d, c][t]) for d, c, t in combos)])
             notes += [f"- {arm} {quantity} {tensor} fit {index} {d}/{c}: {f['reason']}"
                       for (d, c), f in fit["combinations"].items() if f["reason"]]
     return "\n".join([*lines, table(["arm", "quantity", "tensor", "fit", *("/".join(c) for c in combos)], rows), "",

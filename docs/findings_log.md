@@ -10,7 +10,8 @@ Task 94, CPU, Llama, 32 seeds (`experiments/coupled_widths.py`, `coupled_optimum
 registered (seed s everywhere: data and per-width init already shared; the design in force), coupled (registered plus
 nested init, exact marginals). Every level, power and count below is conditional on the measured covariance (Gaussian
 simulation, not held out); counts are on the 20 seeds after a 12-seed control pilot and move by up to ×2 with the seed
-set.
+set; simulated counts are estimates (Monte Carlo bands within about ±10 %, five non-monotone near the count;
+`results/*/analysis.md`).
 
 Gate 1a.1 (widths 128–2048, 10 steps; the four low-side rows are mixed, remainder 2.3e-5, 1 lack-of-fit df). Variance
 ratio independent / coupled (registered / coupled) on the delta rows: successive differences 3.2–11.9 (1.7–2.0), lack-
@@ -30,9 +31,9 @@ its 1 residual df, is unchanged). The shipped pipeline's simulated count (all 32
 every seed on the full grid) is 78 / 12 / 11 seeds; its residual SE has 1 df at 3 widths. It over-passes at +τ on the
 measured covariance (0.067 registered, 0.073 coupled, at 0.05); the per-seed slope TOST holds (0.046–0.053) and needs 10
 / 3 / 4 seeds; the derivative contrast (eq. 66, h = 2 steps) 7 / 4 / 4. P28's ratio-free test (Thm 21, as an equivalence
-test on the τ-projection of its Hotelling set, now exact or "unresolved") reaches no count by 256 seeds at 3 widths.
-Init controls never help. The toy's engine optimum drifts −0.47 octave per doubling: open, toy-specific until shown
-otherwise (task 96).
+test on the τ-projection of its Hotelling set) has no count: its projection rests on uncertified pencil roots, so it
+only ever decides "not fixed". Init controls never help. The toy's engine optimum drifts −0.47 octave per doubling:
+open, toy-specific until shown otherwise (task 96).
 
 ## 2026-11-07 — The first test of the engine's weak-force duration rule: 0.33 against one half, unresolved between p23's cap and spectrum law
 
