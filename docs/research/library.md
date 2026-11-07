@@ -459,8 +459,9 @@ loudly at trace time. Its suspect rules went to task 68 (#110). Status per gap:
     timm Swin's score-path misses (also in token-layout controls) and three unattributed 6b misses;
   - F-12 (classifying unknown elementwise maps by probe: no proved claim would back them); a parameterised
     `Rules.actOp` for activation families;
-  - GAT: a hidden-parameter dot product read as a constant-init gain; the max-shifted edge softmax; misses at the
-    training gradient scale (init scale passes);
+  - GAT: a hidden-parameter dot product read as a constant-init gain; the max-shifted edge softmax; `att` and the
+    gathered gradients underpowered at 113 seeds (≈ −0.35 off); GCN's biased readout forward −0.48 ± 0.06 vs 0
+    (unattributed; `cl-reach-r1-probe`);
   - batch rules under in-batch scores; CLIP's learned `logit_scale` (−0.5 vs 0, suspect S4); a scan Lipschitz rule.
   - smaller: a literal constant fused into a mean or sum fails the graph check (`x.sum(-1) * 0.5`); `pretrained` is
     known only after the build (a frozen gain's tail is refused at derive, not trace); `_capped` reads only the
