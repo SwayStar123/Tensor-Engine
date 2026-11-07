@@ -7,8 +7,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 `python -m experiments.tied_knorm --case untied --steps 1|2 --optimizer sgd|adam` (8 seeds, r = 1..64). SGD: the k-norm
 gain's coherent part over heads is flat over r = 16..64 (layer 0, step 1: 2.0e-5 ± 1.4e-6, per-head mean ≈ 0.2 sd at
-r = 64), the incoherent part falls ∝ r^-1: attained, below the limit's 0.81 sd floor. Adam (lr 0.02): consistent with 0
-up to r = 64 (≲ 0.06 sd), not shown either way: a candidate eps fault (eps sized for the r^0 gradient). The training-built
+r = 64), the incoherent part falls ∝ r^-1: attained, below the limit's 0.81 sd floor (`tests/test_knorm_attained.py`,
+slow: 24 seeds at r = 16, 64; the incoherent part fails the same gate, init has no coherent part). Adam (lr 0.02):
+consistent with 0 up to r = 64 (≲ 0.06 sd), not shown either way: a candidate eps fault (eps sized for the r^0 gradient). The training-built
 means (`broadcast gradient mean`, `common part of copy sum`) now state their gradient order as an upper bound. The TP
 sweep had left these rows real: the floor lookup missed a broadcast gain's tape node `p__layer` (and `p.map`).
 

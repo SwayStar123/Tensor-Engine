@@ -36,6 +36,7 @@ measured only at one row.
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 import torch
 from scipy.stats import t as student
@@ -91,7 +92,8 @@ def resolution_floor(z: float, terms: int) -> float:
 class Resolution:
     """The tests of one run: how many entries were tested and how many were not told from zero, the epoch spending
     (module docstring), the thresholds used, and the floor of each tensor's sums per training state (``step``, set by
-    the run: theta_step's forward and backward; the largest over its tests: the weakest mean it can resolve)."""
+    the run: theta_step's forward and backward; the largest over its tests: the weakest mean it can resolve), and the
+    largest order of the limit at which one of their entries was told from zero (``told``: a mean the limit detected)."""
 
     def __init__(self, alpha: float = ALPHA):
         self.alpha = alpha
@@ -100,6 +102,7 @@ class Resolution:
         self.z_min, self.z_max = math.inf, 0.0
         self.step = 0
         self.floors: dict[tuple[str, str, int], float] = {}
+        self.told: dict[tuple[str, str, int], Fraction | float] = {}
         self.roundoff: dict[str, int] = {}      # per tensor: CLT-sum entries read as roundoff of an exact zero
 
     def level(self, entries: int) -> float:
@@ -109,11 +112,12 @@ class Resolution:
         self.used += entries
         return threshold(self.budget, self.alpha / 2 ** (self.epoch + 1))
 
-    def resolved(self, kind: str, name: str, total, second, terms: int):
+    def resolved(self, kind: str, name: str, total, second, terms: int, order: Fraction | float):
         """The mask of entries of ``total`` (sums of ``terms`` terms, ``second`` the sums of their squares) told from
         zero, as one family of the run (``kind`` "tensor": a tape node, ``name@layer`` or a parameter's ``name__layer``;
-        "param": an update's ``name__layer``). The advertised false-alarm bound requires independent
-        symmetric null terms; this method does not verify those assumptions for the caller's integrand."""
+        "param": an update's ``name__layer``); ``order``: the power of r their law of large numbers carries (infinite
+        where the caller has none: a told entry then counts at every order). The advertised false-alarm bound requires
+        independent symmetric null terms; this method does not verify those assumptions for the caller's integrand."""
         z = self.level(total.numel())
         mask = total.abs() >= z * second.clamp_min(0).sqrt()
         self.families += 1
@@ -122,6 +126,8 @@ class Resolution:
         self.z_min, self.z_max = min(self.z_min, z), max(self.z_max, z)
         key = (kind, name, self.step)
         self.floors[key] = max(self.floors.get(key, 0.0), resolution_floor(z, terms))
+        if bool(mask.any()):
+            self.told[key] = max(self.told.get(key, -math.inf), order)
         return mask
 
     def nonzero(self, name: str, total, second, terms: int):

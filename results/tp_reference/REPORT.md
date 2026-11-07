@@ -25,7 +25,7 @@ graphs that still had a real row.
 |---|---|---|
 | F1 | convention + onset bug | fixed: step-0 forward rows judged against `onset.init_forward`; onset steps read θ_(k-1)'s forward |
 | F2 | engine bug (W(Wᵀc), fixed `code` side) | fixed: coherence drops fixed-size sources; TP regroups map the keys of the tensors they carry |
-| F3 | nondegeneracy (fixed-size gate / router / shared gain against a growing vector) | open: engine states the training-built mean; uncertified, tested below its floor |
+| F3 | nondegeneracy (fixed-size gate / router / shared gain against a growing vector) | open: engine states the training-built mean; uncertified, tested below its floor and told from zero at no entry at the engine's order (a mean told there leaves the row real) |
 | F4 | missing precondition (Gemma eps) | fixed: eps a per-row `Crossover`; limit holds eps at the derived scale |
 | F6 | compare bug (exact zeros) | fixed: exact zeros onset predicts are onset; cancelled key biases untrained |
 | F7 | missing precondition (frozen readout) | fixed: built parts stop at fixed-size tensors |
@@ -79,7 +79,7 @@ Real rows on these graphs: 439 → 283, all TP smaller. Not like-for-like: 13 ru
 F3 evidence. The stated mean was tested and lies below its floor (q/k-norm 0.81 sd). Finite width
 (`python -m experiments.tied_knorm --case untied --steps 1|2 --optimizer sgd|adam`, 8 seeds, r = 1..64):
 - SGD: the k-norm gain's coherent part is flat over r = 16..64 (layer 0, step 1: 2.0e-5 ± 1.4e-6, per-head mean ≈ 0.2 sd
-  at r = 64), and the incoherent part falls ∝ r^-1: attained.
+  at r = 64), and the incoherent part falls ∝ r^-1: attained (`tests/test_knorm_attained.py`, slow, 24 seeds).
 - Adam: consistent with 0 up to r = 64 (≲ 0.06 sd), not shown either way: a candidate eps fault.
 
 Planted faults that must stay real:

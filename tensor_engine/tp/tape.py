@@ -691,14 +691,13 @@ class Tape:
         threshold is derived from a family-wise false-alarm rate, the floor reported per tensor ``name`` for sums of
         ``terms`` particles). Entries beyond it are the law of large numbers. ``second`` None: no test (every entry is the
         LLN). The unresolved entries go through `_add_clt` (``collapse``, ``fluctuations``)."""
+        lln = exponent + sum_power(power, zero_mean=False)
         if second is None:
-            out.add_term(exponent + sum_power(power, zero_mean=False), array * coef, parity, origin,
-                         dependencies=dependencies)
+            out.add_term(lln, array * coef, parity, origin, dependencies=dependencies)
             return
-        resolved = self.resolution.resolved("tensor", name, array, second, terms)
+        resolved = self.resolution.resolved("tensor", name, array, second, terms, lln)
         if bool(resolved.any()):
-            out.add_term(exponent + sum_power(power, zero_mean=False), array * resolved * coef, parity, origin,
-                         dependencies=dependencies)
+            out.add_term(lln, array * resolved * coef, parity, origin, dependencies=dependencies)
         if not bool(resolved.all()):
             self._add_clt(out, exponent + sum_power(power, zero_mean=True), array * ~resolved, second * ~resolved,
                           math.sqrt(coef), parity, name, terms, dependencies, collapse, fluctuations)
