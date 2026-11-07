@@ -489,8 +489,8 @@ in agreement with $-0.527$. No conclusion about the claimed asymptotics follows.
 ## Open work (from todo P1.7)
 
 ### P1.7 Duration exponent gamma
-Task 93 (findings 2026-11-07 'The duration exponent 0.33 is not p23's spectrum law...'): cosine γ = 0.33 (1k–32k, CPU).
-p23's spectrum law (Thm 5) is excluded for cosine and linear, given measured q = 0.46 [0.31, 0.61]. Its cap (Cor. 4.1)
+Task 93 (findings 2026-11-07 'The cosine duration exponent 0.33 is not p23's spectrum law...'): cosine γ = 0.33 (1k–32k, CPU).
+p23's spectrum law (Thm 5) is excluded for cosine (not for linear or constant), given measured q = 0.46 [0.31, 0.61]. Its cap (Cor. 4.1)
 is consistent, but the bend test has 26% power at 5 seeds. Betas were fixed (short memory), so γ = 1 − ν/2 does not
 apply. The SDE lr rules state `sde.OPTIMUM_TRANSFER` (Thm 7). A Thm 5 exponent would need q as a stated input (a data
 property); none is added.

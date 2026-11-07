@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-07 — The duration exponent 0.33 is not p23's spectrum law (measured q 0.46); its cap is untested at 5 seeds
+## 2026-11-07 — The cosine duration exponent 0.33 is not p23's spectrum law (measured q 0.46); its cap is untested at 5 seeds
 
 Task 93, CPU, shipped path, mup Adam with betas fixed at (0.9, 0.99). d_model 32 with 5 seeds (64 with 3), one block,
 seq 32, batch 16. The optimum is the parabola vertex of the seed-median val curve. A slope "excludes" a value when both
@@ -11,10 +11,11 @@ the seed-bootstrap percentile and jackknife-t 95% intervals do. `--power` simula
 (basin curvature, seed noise, slow mode): every verdict's false-alarm rate is ≤ 0.03.
 - **γ:** cosine 0.327 over 1k–32k, excluding ½. The optimum is flat over 1k–4k (−5.76, −5.48, −5.70), then −6.78,
   −6.90, −6.99. Linear gives 0.414 and constant 0.566 over 1k–16k. d_model 64 gives 0.17 [−0.31, 0.65].
-- **Spectrum law (Thm 5) excluded for cosine and linear:** q is the bias decay of a constant-lr run fitted as
+- **Spectrum law (Thm 5) excluded for cosine:** q is the bias decay of a constant-lr run fitted as
   L∞ + C t^-q over the sweep's lr time (t = 9–67, lr 2^-10, batch 16). It gives 0.46 [0.31, 0.61] over 5 seeds, and
-  q = 59/48 fits 2.5–8.6× worse per seed. Thm 5 then predicts cosine [−0.55, −0.06], linear [−0.23, 0.10] and constant
-  [0.24, 0.38] (constant overlaps). This assumes the nonlinear bias decay is Thm 5's q.
+  q = 59/48 fits 2.5–8.6× worse per seed. Thm 5 then predicts cosine [−0.55, −0.06], disjoint from both measured
+  intervals. Linear is predicted at [−0.23, 0.10]: the percentile interval excludes it but jackknife-t [0.04, 0.79]
+  does not. Constant is predicted at [0.24, 0.38] and overlaps. This assumes the nonlinear bias decay is Thm 5's q.
 - **Cap (Cor. 4.1) not excluded:** its fit breaks at 2.9k. The edge ratio η·S_pre/b one octave above the optimum is
   0.92, 0.72 and 0.24 at T = 1k, 4k and 16k (seed 0; S_pre is a lower bound, so the edge test cannot exclude a cap).
   The bend test rejects a true cap 26% of the time at 5 seeds and 81% at 40.
