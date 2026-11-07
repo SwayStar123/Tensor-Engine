@@ -154,9 +154,7 @@ ATTAINS_ENTRIES = {
     ('depth_read', 'forward', 'depthmix_convex_bound', 0, 'x1'):
         ("upper_only: a read with a random query is at most its largest source; attained when the sources agree, "
          "n^-1/2 smaller for uncorrelated sources at weights independent of them"),
-    ('depth_read', 'forward', 'depthmix_uniform_weights', 0, 'x1'):
-        ("upper_only: a tied stack's read adds the partial at weight exactly 1/n to coherent entries (stated "
-         "coherent averages); nothing excludes their cancellation"),
+    ('depth_read', 'forward', 'depthmix_uniform_weights', 0, 'x1'): 'exact',
     ('depth_read', 'forward', 'depthmix_mean', 0, 'x0'): 'exact',
     ('depth_read', 'forward', 'depthmix_mean', 1, 'x1'): 'exact',
     ('depth_read', 'delta', 'passthrough', 0, 'dx0'): 'exact',

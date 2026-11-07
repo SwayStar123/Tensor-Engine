@@ -706,8 +706,10 @@ def test_an_extra_forward_role_entry_neither_attains_nor_hides_a_term(monkeypatc
     symbolic = Affine.var(Var("F", "x"))
     found = Symbolic().run(z.producer, "forward", None, Assumptions(), None, (True,))
     assert [f.role for f in found] == ["x0"]
-    assert not forward_attained(z.producer, symbolic, {"x0": symbolic}, found, attains_table(),
-                                InitStructure(g, *zero_at_init(g)))
+    init = InitStructure(g, *zero_at_init(g))
+    assert not forward_attained(z.producer, symbolic, {"x0": symbolic}, found, attains_table(), init)
+    monkeypatch.setitem(positivity.ATTAINS, ("spatial_transform", "forward", "passthrough", 0, "x0"), "exact")
+    assert forward_attained(z.producer, symbolic, {"x0": symbolic}, found, attains_table(), init)
 
 
 def test_no_forward_role_is_listed_both_as_passthrough_and_under_a_claim():

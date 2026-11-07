@@ -12,7 +12,6 @@ rule routing for this area.
 """
 from __future__ import annotations
 
-import dataclasses
 from fractions import Fraction
 
 import pytest
@@ -368,15 +367,14 @@ def op_signature(op) -> tuple:
 
 
 def distinct_ops(ops) -> list:
-    """The first (op, graph) pair of each op signature and graph-derived assumptions naming the op (e.g. a depth-tied
-    read's `coherent_averages`, which changes what its rule returns), in order."""
+    """The first (op, graph) pair of each op signature and what the graph's resolved assumptions hold for the op's
+    tensors and parameter (`Assumptions.held_for`: e.g. a depth-tied read's `coherent_averages` changes its rule's
+    terms), in order."""
     first, resolved = {}, {}
     for op, graph in ops:
         a = resolved.setdefault(id(graph), (graph, resolve_assumptions(graph, Assumptions())))[1]
-        names = {op.output.name, *(t.name for t in op.inputs), *((op.param.name,) if op.param else ())}
-        naming = frozenset(f.name for f in dataclasses.fields(a)
-                           if isinstance(value := getattr(a, f.name), tuple) and names & set(map(str, value)))
-        first.setdefault((op_signature(op), naming), (op, graph))
+        names = (op.output.name, *(t.name for t in op.inputs), *((op.param.name,) if op.param else ()))
+        first.setdefault((op_signature(op), tuple(a.held_for(name) for name in names)), (op, graph))
     return list(first.values())
 
 
