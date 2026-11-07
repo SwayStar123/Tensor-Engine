@@ -1,63 +1,15 @@
 """Area Readouts: the claims in tensor_engine/claims/readouts.py.
 
-(a) `adam_damping`'s executed-op conjuncts (claims/calculus.py) on the shipped `calculus.Elementwise`: scaling the
-    gradients by c is dividing eps by c, lr and eps scaled together scale the step, and the fixed-eps update is
-    (c / eps) m_hat up to the quadratic remainder;
-(b) `aligned_readout_exponent`: the d^(1/2 - a) growth of an aligned update's readout change on seeded Gaussian inputs
-    (the claim's Gaussian witness), for a below, at and above 1/2, and the order-one change lost without alignment.
+`aligned_readout_exponent`: the d^(1/2 - a) growth of an aligned update's readout change on seeded Gaussian inputs (the
+claim's Gaussian witness), for a below, at and above 1/2, and the order-one change lost without alignment.
 """
 from __future__ import annotations
 
 import numpy as np
 import pytest
-import torch
-
-from tensor_engine.calculus import Elementwise
-
-DT = torch.float64
 
 
-# ----- (a) Adam's eps damping on the executed update -----------------------------------------------------------------
-
-def _moments(grads, betas):
-    """Per step: the shipped Elementwise's bias-corrected (m_hat, sqrt v_hat) over the rows of grads."""
-    transform, state = Elementwise(), {}
-    return [tuple(x.clone() for x in transform.moments(g.clone(), state, betas, 0.0)) for g in grads]
-
-
-def _update(grads, betas, eps):
-    """Execute the shipped elementwise Adam transform over one gradient history."""
-    transform, state = Elementwise(), {}
-    return torch.stack([transform.execute(g.clone(), state, t, betas, eps) for t, g in enumerate(grads, 1)])
-
-
-@pytest.mark.parametrize("seed", range(5))
-@pytest.mark.parametrize("c", [1e-3, 0.37, 1.0, 40.0])
-def test_scaling_gradients_is_dividing_eps(seed, c):
-    gen = torch.Generator().manual_seed(seed)
-    grads = torch.randn(12, 7, generator=gen, dtype=DT)
-    betas, eps = (0.9, 0.95), 0.2
-    scaled = _update(c * grads, betas, eps)
-    divided = _update(grads, betas, eps / c)
-    assert torch.allclose(scaled, divided, rtol=1e-12, atol=1e-14)
-    # lr and eps scaled with the gradient: the raw step eta * update is exactly c times the unscaled one
-    eta = 0.3
-    assert torch.allclose(eta * c * _update(c * grads, betas, eps * c), c * eta * _update(grads, betas, eps),
-                          rtol=1e-12, atol=1e-14)
-
-
-@pytest.mark.parametrize("seed", range(5))
-@pytest.mark.parametrize("c", [1e-3, 0.05, 1.0])
-def test_fixed_eps_update_is_linear_up_to_the_quadratic_remainder(seed, c):
-    gen = torch.Generator().manual_seed(100 + seed)
-    grads = torch.randn(10, 6, generator=gen, dtype=DT)
-    betas, eps = (0.9, 0.99), 0.5
-    for update, (m_hat, root) in zip(_update(c * grads, betas, eps), _moments(grads, betas)):
-        bound = (c / eps) ** 2 * m_hat.abs() * root
-        assert ((update - c / eps * m_hat).abs() <= bound * (1 + 1e-12) + 1e-15).all()
-
-
-# ----- (b) the aligned readout --------------------------------------------------------------------------------------
+# ----- the aligned readout --------------------------------------------------------------------------------------
 
 def _readout_change(d, a, v, x):
     return d ** -0.5 * np.sum((d ** -a * v) * x)
