@@ -45,6 +45,10 @@ In `docs/todo.md`'s "Now" order:
 - gpt-6-pro prompts only from the fuzzer's Q1 / Q2 and task 72's remaining open obligations: one lemma per message,
   partitioned and dependency-ordered, prior results as givens (memory: gpt-pro-no-overlap).
 
+## gpt-6-pro queue
+- Out with the user: P24, P26, P27, P28. When p24 arrives, remind the user to paste P25 (it quotes P24's certificate).
+- Routing: p24–p27 to the moonshots lead; p28 to task 94.
+
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.
 - **"Beat Modula" release-protocol arms** (not approved): a Modula arm, a one-tune every-axis grid, AdamW at zero
