@@ -93,6 +93,23 @@ def _write_durable(path, text):
         os.fsync(stream.fileno())
 
 
+def git_commit():
+    """The checkout's HEAD commit, None where git cannot tell."""
+    try:
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def git_edits():
+    """A hash of the checkout's uncommitted edits to tracked files (`git diff HEAD`; the empty diff's hash where there
+    are none), None where git cannot tell."""
+    try:
+        return hashlib.sha256(subprocess.check_output(["git", "diff", "HEAD", "--binary"])).hexdigest()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
 def _log(path, record):
     with path.open("a") as stream:
         stream.write(json.dumps(record, sort_keys=True) + "\n")
@@ -453,12 +470,6 @@ def main(path):
 
     total_params, nonembedding = arms.parameter_counts(model)
     if rank == 0:
-        try:
-            commit = subprocess.check_output(
-                ["git", "rev-parse", "HEAD"], text=True
-            ).strip()
-        except (OSError, subprocess.CalledProcessError):
-            commit = None
         _log(
             log_path,
             {
@@ -467,7 +478,7 @@ def main(path):
                 "flops_per_token": arms.flops_per_token(cfg, model),
                 "params": total_params,
                 "nonembedding_params": nonembedding,
-                "git_commit": commit,
+                "git_commit": git_commit(),
                 "torch": torch.__version__,
                 "cuda": torch.version.cuda,
                 "device": str(device),
