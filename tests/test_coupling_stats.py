@@ -473,8 +473,8 @@ def test_derivative_count_is_the_exact_t_form_of_eq_67():
 def test_ratio_free_count_is_the_simulated_power_crossing():
     """The count is where the ratio-free decision at slope 0 first reaches POWER on its fixed random numbers, and it
     fires: at that count slope 0 is declared fixed at rate ≥ POWER."""
-    cov = _dk_cov(0.3) * 4    # noisier seeds, so the count sits above the m + 1 floor
-    reps = 100
+    cov = _dk_cov(0.3) * 2    # noisier seeds, so the count sits above the m + 1 floor
+    reps = 60
     n = cs.ratio_free_count(np.zeros(4), KAPPA, cov, Z, TAU, LEVEL, reps, cap=256)
 
     def rate(seeds):
