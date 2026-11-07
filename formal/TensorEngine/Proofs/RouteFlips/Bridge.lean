@@ -78,8 +78,8 @@ theorem route_exp_change_split {N D : ℕ} (s s' : Fin N → ℝ) (v v' : Fin N 
     exact mul_le_mul_of_nonneg_left (flip_part_le_diam k A B s' F' diam hk0
       (Ops.routeSel_card _ _ _ |>.trans (Nat.min_eq_left hkN)) (routeSel_exp_topK s' k hkN) hdiam) (abs_nonneg scale)
 
-/-- Nonvacuity of the Gram condition for vector expert outputs: one-hot outputs (`D = N`) satisfy it with
-`λ = Λ = 1` for every support; with `D = 1` (one feature) any support of size `≥ 3` forces `λ ≤ 0`. -/
+/-- Nonvacuity of the Gram condition: a norm identity giving it with `λ = Λ = 1` for all `x` when the expert outputs
+are one-hot (`D = N`). In general `λ > 0` on a flip needs `D ≥ |A ∪ B| - 1` (`D ≥ 2k - 1` suffices). -/
 theorem onehot_gram {N : ℕ} (x : Fin N → ℝ) :
     ‖∑ e, x e • (WithLp.toLp 2 (fun c : Fin N => if e = c then (1 : ℝ) else 0) : EuclideanSpace ℝ (Fin N))‖ ^ 2 =
       ∑ e, x e ^ 2 := by
@@ -147,7 +147,8 @@ theorem routeSel_exp_eq_of_strictTopK {N : ℕ} (k : ℕ) (A : Finset (Fin N)) (
   exact absurd (hsel.2 i hi j hjsel) (not_le.2 (hA.2 j hjA i hiA))
 
 /-- The flip-probability bracket for the executed selection (`Ops.routeSel` on `exp s`) when cutoff ties before or
-after the step are null (e.g. scores with a density); the upper bound adds the step's tail `P(∃ e, |u e| > C r / 2)`. -/
+after the step are null (e.g. `s` and `s + u` with densities); the upper bound adds the step's tail
+`P(∃ e, |u e| > C r / 2)`. -/
 theorem route_flip_probability_actual
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsFiniteMeasure μ]
     {N : ℕ} (k : ℕ) (s u : Ω → Fin N → ℝ) (favorable : Set Ω) (τ r x0 C a q cMinus cPlus β : ℝ)
