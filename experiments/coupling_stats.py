@@ -1,6 +1,7 @@
 """Statistics of per-seed vectors correlated across widths (coupled designs): contrast variances, covariance-aware forms
 of gate 1a.1's lack-of-fit F and gate 2.1's drift TOST, their seed counts and simulated rejection rates. Gate 1a.1's
-low-side t and gate 2.1's per-seed slope t are fixed linear functionals per seed, so exact at any covariance."""
+low-side t and gate 2.1's per-seed slope t are linear per seed given the seed-mean weights, so exact at any covariance
+to second order in those weights."""
 
 import math
 
@@ -51,7 +52,8 @@ def lack_of_fit_basis(exponents, ratios, mean):
 
 def hotelling(rms, fit, level):
     """``fit``'s lack-of-fit test at any cross-width covariance: Hotelling T² of z = Qᵀ(y / mean)
-    (`lack_of_fit_basis`), F = (n − p) T² / (p (n − 1)) ~ F(p, n − p, λ = n μ_zᵀΣ_z⁻¹μ_z) for Gaussian seeds. A
+    (`lack_of_fit_basis`), F = (n − p) T² / (p (n − 1)) ~ F(p, n − p, λ = n μ_zᵀΣ_z⁻¹μ_z) for Gaussian seeds, exact given
+    the seed-mean weights (their error enters to second order). A
     remainder |b|² ≤ B bounds the null's λ by n B / λ_min(Σ_z), plugged in at the sample covariance."""
     ys = np.asarray(rms, dtype=float) ** fit["power"]
     n, mean = len(ys), ys.mean(axis=0)

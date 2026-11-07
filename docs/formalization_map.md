@@ -476,7 +476,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - weight binade phase at base — conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS. At `precision.stagnation.BASE_PHASE`
 - write/erasure path noncancellation — conditional modelling assumption — the two gradient paths are bounded separately (dk^2 <= 2 (write^2 + erase^2)); their noncancellation is not derived. At `primitives.delta_rule.WRITE_ERASURE_NONCANCELLATION`
 
-*(d) Not a derivation rule's assumption: diagnostic, executor or validation statements and solver obligations checked on the derived point* (5):
+*(d) Not a derivation rule's assumption: diagnostic, executor or validation statements and solver obligations checked on the derived point* (6):
 
 - loss reads every output entry — diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots. At `liveness.LOSS_READS_ALL`
 - nested init coupling — experiment randomness — a nested draw couples widths along each parameter's storage leading block; each width's law is the independent one (exact marginals), so no derived exponent depends on it. At `init_law.nested_stated`
