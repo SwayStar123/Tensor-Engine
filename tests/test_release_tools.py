@@ -1600,6 +1600,25 @@ def test_gate_21_decides_on_the_compared_seeds_spread_and_their_own_vertices(tmp
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
 
 
+def test_gate_21_a_missing_engine_run_does_not_mask_sps_failure(tmp_path):
+    _stage2_fixture(tmp_path)
+    (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=256, seed=2, log2_lr=-8.0) / "final.json").unlink()
+    assert _gate_status("2", tmp_path, "2.1") == "MISSING"
+    _set_val_loss(tmp_path, lambda row: row["stage"] == "W" and row["arm"] == "sp" and row["seed"] > 1,
+                  lambda row: 1 + release_fixtures.CURVATURE / 2 * (    # seeds 2, 3: rising 0.1 per doubling
+                      row["log2_lr"] + 10 - 0.1 * math.log2(row["width"] / 256)) ** 2)
+    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
+
+
+def test_gate_21_fails_naming_the_curve_where_seed_1_diverged_next_to_its_best(tmp_path):
+    _stage2_fixture(tmp_path)
+    _set_val_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
+                  and row["width"] == 512 and row["seed"] == 1 and row["log2_lr"] == -7.5, lambda row: None)
+    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
+    assert "llama engine W d512: seed 1: the curve lacks a finite interior minimum" in (
+        collect.collect("2", tmp_path) / "summary.md").read_text()
+
+
 def test_gate_21_fails_naming_a_width_where_the_compared_seeds_mean_is_not_convex(tmp_path):
     _stage2_fixture(tmp_path)
     assert _gate_status("2", tmp_path, "2.1") == "PASS"

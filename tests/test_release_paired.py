@@ -359,6 +359,9 @@ def test_drift_interval_is_the_t_interval_of_each_seeds_weighted_slope():
     assert found["slope"] == pytest.approx(np.mean(slopes)) and found["spread"] == pytest.approx(np.std(slopes, ddof=1))
     tost = verdicts.drift_tost(AXIS, vertices, ENDS, 10.0)
     assert tost["fixed"] and not verdicts.drift_tost(AXIS, vertices, ENDS, 0.01)["fixed"]
+    assert verdicts.drift_falls(AXIS, vertices, ENDS) == (found["bounds"][1] < 0)
+    falling = vertices - 2 * np.asarray(AXIS)    # a fall of 2 per doubling, far beyond the seeds' spread
+    assert verdicts.drift_falls(AXIS, falling, ENDS) and not verdicts.drift_falls(AXIS, -falling, ENDS)
 
 
 @pytest.mark.parametrize("slope", [TAU, -TAU])
