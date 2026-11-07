@@ -12,6 +12,7 @@ import torch
 
 import experiments.hf_pergroup as hp
 import experiments.hf_transfer as h
+from experiments.release.arms import ROLES, TUNED_ROLES
 from tests.test_hf_transfer import TOY, InlinePool, fill, synthetic_source
 
 INF = math.inf
@@ -23,8 +24,8 @@ COND = {w: (w, 2) for w in WIDTHS}
 
 # ---------------------------------------------------------------- role multipliers on the real engine groups
 
-VIT_ROLES = ("in", "hidden", "write", "out", "vector", "other")
-LLAMA_ROLES = VIT_ROLES[:-1]
+VIT_ROLES = ROLES
+LLAMA_ROLES = TUNED_ROLES
 
 
 def expected_role(model, name):
@@ -54,26 +55,23 @@ def expected_role(model, name):
     return "vector"
 
 
-def need(model):
-    pytest.importorskip("transformers" if model == "llama" else "timm")
-
-
 @pytest.fixture(params=["vit", "llama"])
 def model(request):
-    need(request.param)
     return request.param
 
 
+@pytest.mark.corpus
 def test_engine_roles_are_the_release_protocol_roles(model):
-    traced, _, rules = h.engine(model, TOY)
+    traced = h.engine(model, TOY)[0]
     from experiments.release.arms import engine_roles
-    found = engine_roles(traced, rules)
+    found = engine_roles(traced)
     _, optimizer = h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1)
     assert [found[traced.engine_name(g["name"])] for g in optimizer.param_groups] == [
         expected_role(model, g["name"]) for g in optimizer.param_groups]
     assert set(found.values()) == set(VIT_ROLES if model == "vit" else LLAMA_ROLES)
 
 
+@pytest.mark.corpus
 def test_a_role_multiplier_reaches_exactly_that_roles_groups(model):
     traced, _, rules = h.engine(model, TOY)
     ratios = traced.ratios({"width": 64, "depth": 2})
@@ -94,6 +92,7 @@ def test_a_role_multiplier_reaches_exactly_that_roles_groups(model):
         assert hit > 0, role
 
 
+@pytest.mark.corpus
 def test_without_multipliers_role_scaling_never_runs(model, monkeypatch):
     def refuse(*args):
         raise AssertionError("role scaling ran without a multiplier")
@@ -103,6 +102,7 @@ def test_without_multipliers_role_scaling_never_runs(model, monkeypatch):
         assert all("role" not in g for g in optimizer.param_groups)
 
 
+@pytest.mark.corpus
 def test_the_multiplier_scales_adamw_decay_with_the_lr(model):
     def decay_after_a_zero_gradient_step(role_lr):
         net, optimizer = h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1, role_lr)
@@ -123,6 +123,7 @@ def test_the_multiplier_scales_adamw_decay_with_the_lr(model):
     assert any(v > 0 for v in plain.values())
 
 
+@pytest.mark.corpus
 def test_unknown_or_absent_role_and_non_engine_arm_raise(model):
     with pytest.raises(ValueError, match="no parameter has: \\['nonsense'\\]"):
         h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1, {"nonsense": 2.0})
@@ -133,6 +134,7 @@ def test_unknown_or_absent_role_and_non_engine_arm_raise(model):
         h.make_arm(TOY, model, "sp", 64, 2, -9.0, 1, {"hidden": 2.0})
 
 
+@pytest.mark.corpus
 def test_train_runs_with_the_scaled_lrs_and_records_the_multipliers(model, tmp_path, monkeypatch):
     source = synthetic_source(model, tmp_path)
     nets = []
@@ -153,6 +155,7 @@ def test_train_runs_with_the_scaled_lrs_and_records_the_multipliers(model, tmp_p
     assert all(m for name, m in moved.items() if expected_role(model, name) == "out")
 
 
+@pytest.mark.corpus
 def test_a_zero_multiplier_gives_the_role_lr_exactly_zero_and_its_parameters_never_move(model):
     net, optimizer = h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1, {"write": 0.0})
     start = {name: p.detach().clone() for name, p in net.named_parameters()}
@@ -460,6 +463,7 @@ def now(source="cifar"):
     return h.provenance("vit", source)
 
 
+@pytest.mark.corpus
 def test_base_lr_is_read_from_phase_a_run_files(tmp_path):
     write_phase_a(tmp_path, "vit", P, engine_at=-10.2)
     assert hp.check_inputs("vit", P, now(), tmp_path / "out", tmp_path) == -20      # grid point nearest the fit
@@ -467,6 +471,7 @@ def test_base_lr_is_read_from_phase_a_run_files(tmp_path):
     assert fits["engine"][0].optimum == pytest.approx(-10.2)
 
 
+@pytest.mark.corpus
 def test_phase_a_with_an_undetermined_proxy_optimum_missing_runs_or_another_protocol_refuses(tmp_path):
     write_phase_a(tmp_path / "edge", "vit", P, engine_land=lambda k, s: -k * h.LOG2_STEP)
     out = tmp_path / "out"
@@ -558,6 +563,7 @@ def phase_b(tmp_path, base, monkeypatch):
     return runs, calls, tmp_path / "b"
 
 
+@pytest.mark.corpus
 def test_order_is_width_128_roles_then_512_roles_then_the_combined_points(phase_b):
     _, calls, _ = phase_b
     single = [len(octs) <= 1 for _, octs in calls]
@@ -569,6 +575,7 @@ def test_order_is_width_128_roles_then_512_roles_then_the_combined_points(phase_
     assert all(not s for s in single[first_combined:])
 
 
+@pytest.mark.corpus
 def test_run_files_hold_the_octaves_and_carry_no_j0_role_runs(phase_b):
     _, _, out = phase_b
     names = {f.name for f in (out / "runs").glob("*.json")}
@@ -581,6 +588,7 @@ def test_run_files_hold_the_octaves_and_carry_no_j0_role_runs(phase_b):
     assert record["log2_lr"] == BASE_K * h.LOG2_STEP and record["arm"] == "engine"
 
 
+@pytest.mark.corpus
 def test_combined_points_use_each_roles_own_optimum_and_carried_uses_the_proxy_widths(phase_b):
     runs, _, _ = phase_b
     c128, c512, p512 = (runs[(name, w, 2)][(0, 1)] for name, w in (("combined", 128), ("combined", 512),
@@ -597,6 +605,7 @@ def test_combined_points_use_each_roles_own_optimum_and_carried_uses_the_proxy_w
     assert (hp.COMBINED, 512, 2) in runs and (hp.CARRIED, 128, 2) not in runs
 
 
+@pytest.mark.corpus
 def test_a_finished_phase_b_resumes_without_running_and_refuses_stale_combined_runs(phase_b, base, monkeypatch):
     runs, _, out = phase_b
     assert hp.missing_points(runs, ROLE_NAMES, P) == []
@@ -610,18 +619,21 @@ def test_a_finished_phase_b_resumes_without_running_and_refuses_stale_combined_r
         run_phase_b(out, base, monkeypatch, landscape(BASE_OPTIMA))
 
 
+@pytest.mark.corpus
 def test_runs_at_another_base_lr_are_refused(phase_b):
     _, _, out = phase_b
     with pytest.raises(ValueError, match="not phase A's"):
         hp.load_runs(out, "vit", BASE_K + 1)
 
 
+@pytest.mark.corpus
 def test_phase_b_on_other_data_than_phase_a_is_refused_before_it_creates_anything(tmp_path, base):
     with pytest.raises(ValueError, match="different vit provenance"):
         hp.execute_pergroup(InlinePool(), P, "vit", base, tmp_path / "b", "elsewhere")
     assert not (tmp_path / "b").exists()
 
 
+@pytest.mark.corpus
 def test_analyze_refuses_a_phase_a_of_other_data(phase_b, tmp_path):
     write_phase_a(tmp_path / "other", "vit", P, "elsewhere")
     with pytest.raises(ValueError, match="different vit provenance"):
@@ -632,6 +644,7 @@ def refuse_to_trace(*args):
     raise AssertionError("the model was traced")
 
 
+@pytest.mark.corpus
 def test_run_saves_the_role_members_and_analyze_reads_them_without_tracing(phase_b, base, monkeypatch):
     _, _, out = phase_b
     assert json.loads(hp.roles_path(out, "vit").read_text()) == MEMBERS
@@ -641,6 +654,7 @@ def test_run_saves_the_role_members_and_analyze_reads_them_without_tracing(phase
     assert s["complete"] and s["members"] == MEMBERS
 
 
+@pytest.mark.corpus
 def test_a_plain_run_on_a_finished_phase_b_only_writes_the_roles_file(phase_b, base, monkeypatch):
     _, _, out = phase_b
     hp.roles_path(out, "vit").unlink()
@@ -651,6 +665,7 @@ def test_a_plain_run_on_a_finished_phase_b_only_writes_the_roles_file(phase_b, b
     assert {f.name: f.read_bytes() for f in (out / "runs").glob("*.json")} == before
 
 
+@pytest.mark.corpus
 def test_roles_that_derive_differently_than_the_saved_membership_are_refused_before_any_run(phase_b, base, monkeypatch):
     _, _, out = phase_b
     calls = []
@@ -659,6 +674,7 @@ def test_roles_that_derive_differently_than_the_saved_membership_are_refused_bef
     assert calls == [] and json.loads(hp.roles_path(out, "vit").read_text()) == MEMBERS
 
 
+@pytest.mark.corpus
 def test_analyze_without_a_saved_membership_refuses(phase_b, base):
     _, _, out = phase_b
     hp.roles_path(out, "vit").unlink()
@@ -671,6 +687,7 @@ def analysis(runs, runs_a=None, members=MEMBERS):
     return hp.analyze_model(runs, runs_a, P, members, BASE_K, "vit")
 
 
+@pytest.mark.corpus
 def test_read_out_verdicts_shifts_and_gains_on_known_optima(phase_b):
     s = analysis(phase_b[0])
     assert s["complete"] and s["widths"] == [128, 512]
@@ -689,6 +706,7 @@ def test_read_out_verdicts_shifts_and_gains_on_known_optima(phase_b):
     assert r["write"]["gains"][0]["above_null"] is False     # its gain 0 is not above null's 0
 
 
+@pytest.mark.corpus
 def test_null_fired_suffixes_only_exponent_and_constant_verdicts(tmp_path, base, monkeypatch):
     optima = optima_table(**{**BASE_OPTIMA, "other": {128: 0.0, 512: 1.0}})   # null role "off"
     s = analysis(run_phase_b(tmp_path / "b", base, monkeypatch, landscape(optima)))
@@ -699,6 +717,7 @@ def test_null_fired_suffixes_only_exponent_and_constant_verdicts(tmp_path, base,
     assert verdicts["write"] == "inconclusive" and verdicts["vector"] == "undetermined"
 
 
+@pytest.mark.corpus
 def test_a_model_without_a_null_role_labels_no_gain_and_fires_no_null(tmp_path, base, monkeypatch):
     members = {r: m for r, m in MEMBERS.items() if r != "other"}
     optima = optima_table(**{r: o for r, o in BASE_OPTIMA.items() if r != "other"})
@@ -708,6 +727,7 @@ def test_a_model_without_a_null_role_labels_no_gain_and_fires_no_null(tmp_path, 
     assert gains and all("above_null" in g and g["above_null"] is None for g in gains)
 
 
+@pytest.mark.corpus
 def test_gap_accounting_rows_fractions_and_reading_on_known_losses(phase_b):
     s = analysis(phase_b[0])
     low, high = s["gap"]
@@ -727,6 +747,7 @@ def test_gap_accounting_rows_fractions_and_reading_on_known_losses(phase_b):
     assert "C_P - E" in high["paired"] and "C_P - E" not in low["paired"]
 
 
+@pytest.mark.corpus
 def test_gap_not_reproduced_when_the_engine_at_1_already_closes(tmp_path, base, monkeypatch):
     optima = optima_table(**{r: 0.0 for r in ROLE_NAMES})
     s = analysis(run_phase_b(tmp_path / "b", base, monkeypatch, landscape(optima)))
@@ -735,6 +756,7 @@ def test_gap_not_reproduced_when_the_engine_at_1_already_closes(tmp_path, base, 
     assert gap["fractions"]["C_T"]["mean"] is None and gap["fractions"]["C_T"]["per_seed"] == [None] * 3
 
 
+@pytest.mark.corpus
 def test_test_loss_never_reaches_a_selection(tmp_path, base, monkeypatch):
     results = {}
     for shift in (0.0, 3.0, -2.0):                          # the test optimum 0, 3 or -2 octaves from the val optimum
@@ -751,6 +773,7 @@ def test_test_loss_never_reaches_a_selection(tmp_path, base, monkeypatch):
     assert len({round(results[x][1]["gap"][1]["rows"]["E"]["mean"], 6) for x in results}) == 3    # tests differ
 
 
+@pytest.mark.corpus
 def test_partial_runs_report_not_run_and_no_verdicts(phase_b):
     runs, _, _ = phase_b
     del runs[("in", 512, 2)][(-2, 1)]
@@ -759,6 +782,7 @@ def test_partial_runs_report_not_run_and_no_verdicts(phase_b):
     assert "not run (at least 1 phase B points missing); no verdicts" in hp.format_analysis({"llama": s})
 
 
+@pytest.mark.corpus
 def test_the_report_prints_every_quoted_number_in_its_place(phase_b):
     text = hp.format_analysis(h.json_safe({"vit": analysis(phase_b[0])}))
     for line in (
@@ -829,6 +853,7 @@ def test_noise_floor_is_n_a_for_a_missing_or_diverged_run():
     assert hp.noise_floor({}, runs_a, COND[128], BASE_K)["val"] == {"per_seed": [None] * 3, "max": None}
 
 
+@pytest.mark.corpus
 def test_post_hoc_section_on_the_known_landscape_and_its_printed_lines(phase_b):
     runs_a = phase_a_runs()
     del runs_a[("engine", 512, 2)][(BASE_K, 3)]                          # one phase A run missing at d512
@@ -860,6 +885,7 @@ def test_post_hoc_section_on_the_known_landscape_and_its_printed_lines(phase_b):
     assert "trace-dependent init std, docs/todo.md item 10.7" in text
 
 
+@pytest.mark.corpus
 def test_a_non_finite_c_p_mean_prints_n_a_in_the_post_hoc_section(phase_b):
     runs = phase_b[0]
     runs[(hp.CARRIED, 512, 2)][(0, 2)]["test"] = None
@@ -868,6 +894,7 @@ def test_a_non_finite_c_p_mean_prints_n_a_in_the_post_hoc_section(phase_b):
     assert "Paired, C_T - C_P at d512 (test loss): n/a" in hp.format_analysis({"vit": s}).splitlines()
 
 
+@pytest.mark.corpus
 def test_a_diverged_combined_seed_prints_n_a_and_never_closes(phase_b):
     runs = phase_b[0]
     runs[(hp.COMBINED, 512, 2)][(0, 2)]["test"] = None
@@ -1217,6 +1244,7 @@ def snapshot(directory):
             for f in sorted(directory.rglob("*")) if f.is_file()}
 
 
+@pytest.mark.corpus
 def test_the_follow_up_runs_into_its_own_directory_resumes_and_analyze_prints_the_read_out_from_the_run_files(
         write_world, base, tmp_path, monkeypatch):
     land, phase_b = write_world
@@ -1260,6 +1288,7 @@ def test_commits_lists_each_distinct_short_commit_with_its_dirty_flag():
     assert hp.commits(runs) == "aaaaaaaaa, bbbbbbbbb, fffffffff+dirty"
 
 
+@pytest.mark.corpus
 def test_an_unfinished_follow_up_reports_not_run_and_no_verdicts(write_world, base, tmp_path, monkeypatch):
     land, phase_b = write_world
     out = tmp_path / "f"
@@ -1309,6 +1338,7 @@ def phase_b_without_roles(tmp_path, base, phase_b):
     return base, phase_b, WRITE_MEMBERS
 
 
+@pytest.mark.corpus
 @pytest.mark.parametrize("broken, message", [
     (other_data_in_phase_a, "\\(phase A\\) and this run ran on different vit provenance"),
     (other_data_in_phase_b, "\\(phase B\\) and this run ran on different vit provenance"),
@@ -1327,6 +1357,7 @@ def test_a_follow_up_on_a_mismatched_phase_a_or_b_is_refused_before_it_runs_or_c
     assert calls == [] and not out.exists()
 
 
+@pytest.mark.corpus
 def test_a_run_refuses_phase_a_or_bs_own_directory_as_its_output(write_world, base, monkeypatch):
     land, phase_b = write_world
     before = {d: snapshot(d) for d in (base, phase_b)}
@@ -1377,7 +1408,6 @@ def interacting(width, octs, seed):
 @pytest.fixture
 def llama_world(tmp_path, monkeypatch):
     """Phase B on disk for Llama (roles out and vector) on `interacting`; phase A beside it; the files' snapshots."""
-    need("llama")
     write_phase_a(tmp_path / "a", "llama", P, "shard")
     run_phase_b(tmp_path / "b", tmp_path / "a", monkeypatch, interacting, members=LLAMA_MEMBERS, model="llama",
                 source="shard")
@@ -1393,6 +1423,7 @@ def interaction_names(out):
     return sorted(f.name for f in (out / "runs").glob("llama_w512_interaction_*.json"))
 
 
+@pytest.mark.corpus
 def test_the_nine_points_are_llama_vector_d512_at_0_4_8_with_out_at_phase_bs_d512_fit(llama_world):
     base, phase_b, out = llama_world
     runs_b = hp.load_runs(phase_b, "llama", BASE_K)
@@ -1449,6 +1480,7 @@ def test_the_registered_label_of_no_vector_gain_in_follow_up_2():
         "no vector gain at 2^4 or 2^8 beyond the floor with out at its optimum: an interaction with out")
 
 
+@pytest.mark.corpus
 def test_the_interaction_runs_a_rerun_runs_nothing_and_phase_bs_files_are_never_written(llama_world, monkeypatch):
     base, phase_b, out = llama_world
     before = {d: snapshot(d) for d in (base, phase_b)}
@@ -1474,6 +1506,7 @@ def test_the_interaction_runs_a_rerun_runs_nothing_and_phase_bs_files_are_never_
     assert {d: snapshot(d) for d in (base, phase_b)} == before
 
 
+@pytest.mark.corpus
 def test_analyze_prints_follow_up_2_under_its_own_heading_after_follow_up_1(llama_world, monkeypatch):
     base, phase_b, out = llama_world
     llama_follow_up(llama_world, monkeypatch)
@@ -1501,6 +1534,7 @@ def test_analyze_prints_follow_up_2_under_its_own_heading_after_follow_up_1(llam
     assert sum("Follow-up 2" in line for line in lines) == 1
 
 
+@pytest.mark.corpus
 def test_before_the_nine_runs_analyze_says_follow_up_2_has_not_run(llama_world, monkeypatch):
     base, phase_b, out = llama_world
     llama_follow_up(llama_world, monkeypatch)
@@ -1516,9 +1550,9 @@ def test_before_the_nine_runs_analyze_says_follow_up_2_has_not_run(llama_world, 
 
 # ---------------------------------------------------------------- toy end to end, and the one CLI rule
 
+@pytest.mark.corpus
 @pytest.mark.parametrize("model_name", ["vit", "llama"])
 def test_toy_run_resume_and_analyze_with_real_training(model_name, tmp_path, monkeypatch):
-    need(model_name)
     monkeypatch.setattr(hp, "GRID", {"radius": 1, "extend_by": 1, "max_extensions": 0, "max_shifts": 0})
     real = hp.role_members
     monkeypatch.setattr(hp, "role_members", lambda m, p: {r: real(m, p)[r] for r in ("hidden", "out")})

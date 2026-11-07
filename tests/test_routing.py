@@ -26,7 +26,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from scipy import stats
-from scipy.stats import binom
+from scipy.stats import binom, poisson
 
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation,
                            derive_for, export_rules, rules)
@@ -47,12 +47,13 @@ from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, S
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import crossover, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
-from experiments.release.coord import ERROR_RATE, fit_passes, law_fit, low_side, row_law, slope_holds
+from experiments.release.coord import ERROR_RATE, fit_passes, law_fit, low_side, row_law, slope_check
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
 from tensor_engine.validate import SMALL_SIZES, compare, expected_quantities, gate, measure, powered_seeds
 from tests import references as ref
+from tests import slope_null
 from tests.cached import cache, copied
 
 F_ = Fraction
@@ -343,21 +344,50 @@ def test_routed_member_effective_positions_has_the_conditional_single_token_regi
     assert _positions(_op_of(_minimal_routed_positions().along(rates), name)) == expected
 
 
+def _poisson_mean(rate):
+    """E[N^-1/2], N = 1 + Poisson(rate) (terms to 200: the tail is below double precision at rate <= 4)."""
+    extra = np.arange(200)
+    return float(np.sum(poisson.pmf(extra, rate) / np.sqrt(extra + 1)))
+
+
+def _effective_deviation(positions, q, power):
+    """(g, d): the asymptotic law g of the exact effective count eff = 1 / E[M^-1/2]^2, M = 1 + Binomial(P - 1, q),
+    with Pq ~ t^power, and a bound d on |log eff - log g|. Off the crossover, Jensen and E[1/M] <= 1 / (Pq) bracket
+    eff in [max(1, Pq), 1 + (P - 1) q]. At it (Pq constant), Le Cam's |E f - E_Poisson f| <= (P - 1) q^2 and the
+    Poisson mean's slope in its rate, at most 1 - 1/sqrt 2 for f = (1 + m)^-1/2, put E[M^-1/2] within D of its
+    Poisson(Pq) limit E, so |log eff - log E^-2| <= -2 log(1 - D / E)."""
+    lam = (positions - 1) * q
+    if power > 0:
+        return positions * q, math.log((1 + lam) / (positions * q))
+    if power < 0:
+        return 1.0, math.log(1 + lam)
+    limit = _poisson_mean(positions * q)
+    distance = (positions - 1) * q * q + (1 - 1 / math.sqrt(2)) * q
+    return limit ** -2, -2 * math.log(1 - distance / limit)
+
+
 @pytest.mark.parametrize("rates", [
     {"positions": 1, "top": 0, "experts": 0},
     {"positions": 1, "top": 0, "experts": 1},
     {"positions": 2, "top": 0, "experts": 1},
 ])
 def test_engine_effective_positions_follow_the_exact_conditional_law_asymptotically(rates):
-    """The engine's max(0, p + k - n) exponent is the large-T slope of the exact effective count 2/pi / E^2."""
+    """The engine's max(0, p + k - n) exponent is the large-T slope of the exact effective count 2/pi / E^2: the exact
+    law's log-slopes over successive factor-4 windows are it within the law's derived remainder
+    (`_effective_deviation`, `slope_null.bounded`), away from the other regime's exponent (0 or p + k - n)."""
     op = _op_of(_minimal_routed_positions().along(rates), "expert")
-    at = {}
-    for t in (16.0, 64.0):
+    engine = float(_positions(op).get("t"))
+    power = rates["positions"] + rates["top"] - rates["experts"]
+    ts, exact, laws, deviations = np.array([16.0, 64.0, 256.0, 1024.0, 4096.0]), [], [], []
+    for t in ts:
         positions, k = round(op.attrs["positions"].value({"t": t})), op.attrs["support"].value({"t": t})
-        n = op.attrs["support_over"].size.value({"t": t})
-        at[t] = _positions(op).value({"t": t}), 2 / math.pi / _signed_mean(positions, k / n) ** 2
-    slope = lambda i: math.log(at[64.0][i] / at[16.0][i]) / math.log(4)    # noqa: E731
-    assert slope(1) == pytest.approx(slope(0), abs=0.1)
+        q = k / op.attrs["support_over"].size.value({"t": t})
+        exact.append(2 / math.pi / _signed_mean(positions, q) ** 2)
+        law, deviation = _effective_deviation(positions, q, power)
+        laws.append(law)
+        deviations.append(deviation)
+    assert np.allclose(laws / ts ** max(power, 0), laws[0] / ts[0] ** max(power, 0), rtol=1e-12, atol=0), laws
+    slope_null.bounded(ts, exact, engine, deviations, 0.0, float(power))
 
 
 @pytest.mark.parametrize("positions", [Mono.of(positions=1), Mono()], ids=["growing_positions", "fixed_positions"])
@@ -1175,7 +1205,7 @@ def _band(check, seeds: int, ratios) -> float:
 
 def _judged(check, derivation, axis: str, ratios, data):
     """(why the crossovers along ``axis`` leave a forward or change row undetermined, else None; its slope check; its
-    judged low-side fit, None where no crossover moves it) by the gate's own rule (`coord.row_law`, `coord.slope_holds`,
+    judged low-side fit, None where no crossover moves it) by the gate's own rule (`coord.row_law`, `coord.slope_check`,
     `coord.law_fit`, `coord.fit_passes`) at TOL plus the slope's margin and LEVEL: two-sided where no crossover moves
     it (`Derivation.crossover_reach`), else one-sided below (above) where they lower (raise) it, with their joint law
     fitted per seed (a mix's against its stated remainder bound; a mix of several gaps undetermined)."""
@@ -1184,7 +1214,9 @@ def _judged(check, derivation, axis: str, ratios, data):
     if undetermined:
         return undetermined, False, None
     seeds = [list(s) for s in zip(*(data[r][check.quantity, check.name] for r in ratios))]
-    slope = slope_holds(direction, check.measured, check.engine, TOL + _band(check, len(seeds), ratios))
+    row = {"quantity": check.quantity, "tensor": check.name, "direction": direction, "predicted": check.engine,
+           "measured": check.measured, "slope": {"se": check.se, "seeds": len(seeds)}}
+    slope = slope_check(row).failure(TOL, LEVEL) is None
     if direction is None:
         return None, slope, None
     undetermined, fits = law_fit(reached, check.engine, ratios, seeds)

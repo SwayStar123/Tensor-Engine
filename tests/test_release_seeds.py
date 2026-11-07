@@ -26,7 +26,8 @@ WIDTHS = [round(100 * r) for r in RATIOS]
 def _row(quantity, seeds):
     """A gate row of the RMS ``seeds`` (per seed, at each of WIDTHS) with the gate's own low-side fit."""
     return {"arm": "engine", "quantity": "forward", "tensor": quantity, "undetermined": None, "reported": False,
-            "slope_holds": True, "rms": {str(w): [s[i] for s in seeds] for i, w in enumerate(WIDTHS)},
+            "direction": None, "measured": 0.0, "predicted": 0.0, "slope": {"se": 0.0, "seeds": len(seeds)},
+            "rms": {str(w): [s[i] for s in seeds] for i, w in enumerate(WIDTHS)},
             "low_side": [coord.low_side(0.0, 2, [1.0], RATIOS, seeds)]}
 
 
@@ -37,7 +38,7 @@ def _rows(rng, count, quantities=("x", "y")):
 
 def _count(rows):
     """`seeds.seed_count` of a pilot's ``rows`` at the level `coord.test_level` gives its fits (no conformance)."""
-    return seeds.seed_count(rows, coord.test_level(coord.n_fits(rows)))
+    return seeds.seed_count(rows, coord.test_level(coord.n_row_tests(rows)))
 
 
 def _bound(p, trials):
@@ -66,7 +67,7 @@ def test_seed_count_predicts_the_gates_pass_rate():
     pilot = _rows(rng, 2000)
     n, effects = _count(pilot)
     true = coord.low_side(0.0, 2, [1.0], RATIOS, _rms(rng, 20000))
-    level = coord.test_level(len(effects))
+    level = coord.test_level(coord.n_row_tests(pilot))
     spread = true["se"] * math.sqrt(true["df"] + 1)
     t_count = _t_count(true["a"], spread, level)
     assert 5 <= t_count <= 10 and n >= t_count
@@ -108,7 +109,7 @@ def test_seed_count_is_minimal_in_both_powers_and_uses_the_gates_level():
     rows = _rows(rng, 30)
     rows[1] = _row("y", _rms(rng, 30, 0.08))
     coord.judge(rows, 0)
-    level = coord.test_level(2)
+    level = coord.test_level(coord.n_row_tests(rows))
     n, effects = seeds.seed_count(rows, level)
     assert n > 2
 
@@ -152,7 +153,7 @@ def test_a_row_whose_remainder_bound_hides_the_decay_sets_no_decay_power():
     flagged, other = effects
     assert flagged["decay_unpowered"] == {"residual": seen, "bound": seen} and flagged["decay_power"] is None
     assert other["decay_unpowered"] is None and other["decay_power"] >= coord.POWER
-    level = coord.test_level(2)
+    level = coord.test_level(coord.n_row_tests(rows))
 
     def met(k):
         return min(seeds.power(flagged["a"], flagged["spread"], k, level), seeds.power(other["a"], other["spread"], k,
@@ -185,7 +186,7 @@ def test_a_tiny_effect_gets_a_large_minimal_count_quickly():
     rows = _rows(np.random.default_rng(3), 30)
     fit = rows[0]["low_side"][0]
     fit["a"] = 1e-3 * fit["se"] * math.sqrt(fit["df"] + 1)
-    level = coord.test_level(2)
+    level = coord.test_level(coord.n_row_tests(rows))
     n, effects = seeds.seed_count(rows, level)
     assert n > 1e6
     def lowest(count):
@@ -198,12 +199,35 @@ def test_refuses_an_undetermined_row_but_ignores_a_reported_one():
     rows = _rows(rng, 30)
     unidentifiable = coord.low_side(0.0, 2, [1.0], RATIOS[:2], _rms(rng, 30))["unidentifiable"]
     bad = {"arm": "engine", "quantity": "delta", "tensor": "z", "undetermined": unidentifiable, "reported": False,
-           "low_side": []}
+           "slope": None, "low_side": []}
     n, reasons = _count(rows + [bad])
     assert n is None
     assert len(reasons) == 1 and "engine delta z" in reasons[0] and unidentifiable in reasons[0]
     reported = dict(bad, reported=True)
     assert _count(rows + [reported])[0] == _count(rows)[0] is not None
+
+
+def _slope_count(rows, level):
+    """The smallest count >= 2 at which every slope margin of ``rows`` (`coord.slope_check`) is within SLOPE_TOLERANCE
+    with power POWER (`seeds.margin_power`)."""
+    checks = [coord.slope_check(row) for row in rows if row["slope"] is not None]
+    return next(n for n in range(2, 10000) if all(
+        seeds.margin_power(c.se * math.sqrt(c.seeds), n, level, c.side is not None, coord.SLOPE_TOLERANCE)
+        >= coord.POWER for c in checks))
+
+
+def test_seed_count_powers_every_slope_margin_within_the_allowance():
+    """A slope whose seeds spread so that its margin exceeds SLOPE_TOLERANCE at the pilot's count is underpowered
+    (`coord.judge`): the count grows until the margin is within SLOPE_TOLERANCE with power POWER, at least the count
+    the slopes alone need."""
+    rows = _rows(np.random.default_rng(7), 30)
+    rows[0]["slope"]["se"] = 0.4 / math.sqrt(30)      # per-seed spread 0.4
+    coord.judge(rows, 0)
+    assert not rows[0]["slope_powered"] and rows[0]["slope_seeds_needed"] is not None
+    level = coord.test_level(coord.n_row_tests(rows))
+    n, _ = _count(rows)
+    assert n >= _slope_count(rows, level)
+    assert seeds.margin_power(0.4, n, level, False, coord.SLOPE_TOLERANCE) >= coord.POWER
 
 
 def test_fails_in_pilot_marks_a_slope_failure_and_a_lack_of_fit():
@@ -310,11 +334,36 @@ def test_main_refuses_a_pilot_missing_gated_rows(tmp_path, capsys, monkeypatch, 
     assert "gated rows missing from the pilot" in out and "seed count" not in out
 
 
+def test_slope_checks_alone_set_the_count():
+    """A pilot with slope checks but no low-side fit still gets a count: the smallest at which every margin is within
+    SLOPE_TOLERANCE with power POWER."""
+    rows = _rows(np.random.default_rng(8), 30)
+    for row in rows:
+        row["low_side"] = []
+    rows[0]["slope"]["se"] = 0.4 / math.sqrt(30)
+    coord.judge(rows, 0)
+    level = coord.test_level(coord.n_row_tests(rows))
+    n, effects = _count(rows)
+    assert effects == [] and n == _slope_count(rows, level) > 2
+
+    def power(count):
+        return seeds.margin_power(0.4, count, level, False, coord.SLOPE_TOLERANCE)
+
+    assert power(n) >= coord.POWER > power(n - 1)
+
+
+def test_refuses_a_pilot_with_neither_fits_nor_slopes():
+    rows = _rows(np.random.default_rng(8), 30)
+    for row in rows:
+        row["low_side"], row["slope"] = [], None
+    assert _count(rows) == (None, ["the pilot has neither a low-side fit nor a slope check"])
+
+
 PILOT = len(coord.PILOT_SEEDS)
 
 
 def _record(checks, error=None, fits=0):
-    """A pilot's conformance record with ``fits`` low-side fits beside it, JSON-roundtripped as the pilot writes it."""
+    """A pilot's conformance record with ``fits`` row tests beside it, JSON-roundtripped as the pilot writes it."""
     level = coord.test_level(fits + n_tests(checks))
     return json.loads(json.dumps(coord.conformance_record(checks, error, level), allow_nan=True))
 
@@ -338,7 +387,7 @@ def test_margin_power_matches_monte_carlo_of_the_checks_margin(spread, n, one_si
     rng = np.random.default_rng(0)
     level, trials = 0.0125, 20000
     options = {"bound": Bound(UPPER, "a derived upper bound")} if one_sided else {}
-    p = seeds.margin_power(spread, n, level, one_sided)
+    p = seeds.margin_power(spread, n, level, one_sided, coord.TOLERANCE)
     assert 0.1 < p < 0.9
     assert abs(_powered_rate(rng, spread, n, level, trials, **options) - p) <= _bound(p, trials)
 
@@ -350,10 +399,11 @@ def test_conformance_count_is_the_smallest_count_at_which_every_check_is_powered
     assert count > PILOT and not any(row["fails_in_pilot"] for row in rows)
 
     def lowest(n):
-        return min(seeds.margin_power(row["spread"], n, level, row["one_sided"]) for row in rows)
+        return min(seeds.margin_power(row["spread"], n, level, row["one_sided"], coord.TOLERANCE) for row in rows)
 
     assert lowest(count) >= coord.POWER > lowest(count - 1)
-    assert [row["power"] for row in rows] == [seeds.margin_power(row["spread"], count, level, False) for row in rows]
+    assert [row["power"] for row in rows] == [seeds.margin_power(row["spread"], count, level, False, coord.TOLERANCE)
+                                              for row in rows]
     assert max(rows, key=lambda row: row["spread"])["name"] == "hard"
 
 
@@ -423,9 +473,9 @@ def test_the_conformance_record_counts_a_floored_check_as_two_tests():
 def test_main_writes_the_conformance_count_and_prints_the_worst_checks(tmp_path, capsys, monkeypatch):
     checks = [_pilot_check("easy", 0.003), _pilot_check("hard", 0.12)]
     rows = _rows(np.random.default_rng(5), 30)
-    record = _record(checks, fits=coord.n_fits(rows))
+    record = _record(checks, fits=coord.n_row_tests(rows))
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, conformance=record))
-    level = coord.test_level(coord.n_fits(rows) + n_tests(checks))    # one family: the fits and the checks together
+    level = coord.test_level(coord.n_row_tests(rows) + n_tests(checks))    # one family: rows' tests and checks together
     expected = seeds.conformance_count(record, level)[0]
     assert code == 0 and count["conformance_seeds"] == expected and count["seeds"] == seeds.seed_count(rows, level)[0]
     assert [c["name"] for c in count["conformance"]] == ["easy", "hard"]

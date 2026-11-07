@@ -48,7 +48,7 @@ def _rows(noise):
     rms = (LAW * (1 + noise)) ** 0.5    # seeds x widths
     fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, rms)
     row = {"arm": "engine", "quantity": "forward", "tensor": "x", "undetermined": None, "low_side": [fit],
-           "rms": {str(w): rms[:, i].tolist() for i, w in enumerate(WIDTHS)}}
+           "slope": None, "rms": {str(w): rms[:, i].tolist() for i, w in enumerate(WIDTHS)}}
     return [row, {**row, "tensor": "skipped", "undetermined": "no single exponent", "low_side": []}]
 
 
@@ -486,7 +486,7 @@ def feature_record(rho, dependence, seed):
         rms = y ** 0.5
         fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, rms)
         record["designs"][design] = {"criteria": [{"arm": "engine", "quantity": "forward", "tensor": "x",
-                                                   "undetermined": None, "low_side": [fit],
+                                                   "undetermined": None, "low_side": [fit], "slope": None,
                                                    "rms": {str(w): rms[:, i].tolist() for i, w in enumerate(WIDTHS)}}]}
         controls["designs"][design] = {"engine": {str(w): [{"init": {"hidden": float(c[s, i, 0])},
                                                             "data": float(c[s, i, 1])} for s in range(SEEDS)]

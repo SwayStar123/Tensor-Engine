@@ -29,15 +29,16 @@ import math
 from itertools import combinations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import TRAINED_GAIN_READING, Coherence, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
+from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
+                           Stated)
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Envelope, Mono, Scale, mono_max, mono_min
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
-                        Item, Le, Let, Need, Not, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under, claim,
-                        present, present_, str_eq)
+                        Item, Le, Let, Need, Not, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
+                        activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from .base import Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed, rescaled
 
@@ -161,8 +162,8 @@ TRAINED_CONTRACTION = Do(_contraction(WRITE, _change("k")),
 # the erasure is nonlinear in k (beta k k^T in every transition), so only there does dk > k leave the first-order
 # reading
 KEY_STEP = Require(Sub(_change("k"), KEY), "{name}: the delta rule's erasing key changes by at most its own scale")
-CHANGE = Let("key", _gain(KEY_SIZE, Str("activation_alignment")),
-            Let("memory", _memory_gain(Str("activation_alignment")),
+CHANGE = Let("key", activation_gain(KEY_SIZE),
+            Let("memory", Under((ACTIVATION_ALIGNMENT,), _memory_gain(Str("activation_alignment")), over=MEMORY),
                 Let("state", STATE, Cat(
                     *(_unroll(**{name: _change(name)}) for name in ("q", "k", "v", "beta")),
                     # a decay change rescales the state at each step, summed over the memory and read by q
@@ -667,7 +668,8 @@ def _read_sum(what: str, length: Mono, init: Coherence, op, d) -> Accumulation:
     if d.delta.get(op.output.name) is None:
         return Accumulation(what, length, gain, (UNCORRELATED_SCORES,))
     change = rules.aligned_gain(length, d.assumptions.activation_alignment)
-    return Accumulation(what, length, mono_max([gain, change]), (UNCORRELATED_SCORES, TRAINED_GAIN_READING))
+    aligned = (ACTIVATION_ALIGNMENT,) if claim_registry.core.growing(length) else ()
+    return Accumulation(what, length, mono_max([gain, change]), (UNCORRELATED_SCORES, TRAINED_GAIN_READING, *aligned))
 
 
 # ----- the scan unrolled over source positions (`DeltaRule.limit`): arrays (B, S sources, *lead, dk), per-position
