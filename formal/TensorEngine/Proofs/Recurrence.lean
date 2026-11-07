@@ -11,7 +11,6 @@ import Mathlib.Algebra.Field.GeomSum
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Generated.Recurrence
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.OpsReal.Gates
 import TensorEngine.Proofs.Common
