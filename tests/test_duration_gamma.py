@@ -92,7 +92,7 @@ def test_extension_loop_brackets_every_seed(tmp_path, monkeypatch):
     monkeypatch.setattr(dg, "_work", stub_work(optimum))
     out = tmp_path / "sweep.jsonl"
     dg.sweep(sweep_args(out, ["--center", "-6", "--slope", "0", "--max-extend", "8"]))
-    optima, _ = dg.seed_optima(dg.load(str(out)))
+    optima = dg.seed_optima(dg.load(str(out)))
     fits_, excluded = optima[("mup", 0.5, "cosine")]
     assert excluded == {} and set(fits_) == {1000, 2000}
     for T, per_seed in fits_.items():
@@ -109,7 +109,7 @@ def test_max_extend_counts_from_the_initial_grid_and_unbracketed_is_loud(tmp_pat
     assert "UNBRACKETED" in capsys.readouterr().out
     dg.sweep(args)                                                           # a resume does not extend further
     assert dg.load(str(out)) == rows
-    _, excluded = dg.seed_optima(rows)[0][("mup", 0.5, "cosine")]
+    _, excluded = dg.seed_optima(rows)[("mup", 0.5, "cosine")]
     assert set(excluded) == {1000, 2000} and all("seed 2 unbracketed" in why for why in excluded.values())
 
 
@@ -119,18 +119,28 @@ def seed_rows(grids, T=1000, peaks=(-3, -2.5, -2, -1.5, -1, -0.5, 0)):
              "val": g(k) if callable(g) else (k - g) ** 2} for s, g in grids.items() for k in peaks]
 
 
+def test_median_curves_use_the_grid_common_to_all_seeds():
+    ok = {0: -1.7, 1: -1.6, 2: -1.4}
+    extended = seed_rows(ok) + [r for r in seed_rows({2: -1.4}, peaks=(0.5, 1.0))]
+    curves, excluded = dg.median_curves(extended)[("mup", 0.5, "cosine")]
+    grid, vals = curves[1000]
+    assert excluded == {} and list(grid) == [-3, -2.5, -2, -1.5, -1, -0.5, 0] and vals.shape == (3, 7)
+    sparse = seed_rows(ok, peaks=(-3, -2.5)) + seed_rows({3: -1.5}, peaks=(-2, -1.5, -1))
+    assert "grid points common to all seeds" in dg.median_curves(sparse)[("mup", 0.5, "cosine")][1][1000]
+
+
 def test_seed_optima_bracketing_and_exclusions():
     ok = {0: -1.7, 1: -1.6, 2: -1.4}
-    out = dg.seed_optima(seed_rows(ok))[0][("mup", 0.5, "cosine")]
+    out = dg.seed_optima(seed_rows(ok))[("mup", 0.5, "cosine")]
     assert out[1] == {} and out[0][1000] == {s: pytest.approx(v) for s, v in ok.items()}
-    edge = dg.seed_optima(seed_rows({**ok, 2: -0.2}))[0][("mup", 0.5, "cosine")][1]
+    edge = dg.seed_optima(seed_rows({**ok, 2: -0.2}))[("mup", 0.5, "cosine")][1]
     assert "seed 2 unbracketed" in edge[1000]                                   # best at index 5 of 7: one point above
     diverged = lambda k: float("inf") if k >= -1.5 else (k + 1.7) ** 2          # best -2, the points above it diverged: bracketed, but the fit is flagged
-    assert "seed 2 fit extrapolated" in dg.seed_optima(seed_rows({**ok, 2: diverged}))[0][("mup", 0.5, "cosine")][1][1000]
-    short = dg.seed_optima(seed_rows({0: -1.7, 1: -1.6}))[0][("mup", 0.5, "cosine")][1]
+    assert "seed 2 fit extrapolated" in dg.seed_optima(seed_rows({**ok, 2: diverged}))[("mup", 0.5, "cosine")][1][1000]
+    short = dg.seed_optima(seed_rows({0: -1.7, 1: -1.6}))[("mup", 0.5, "cosine")][1]
     assert "2 seeds < 3" in short[1000]
     rows = seed_rows(ok) + seed_rows({0: -1.7, 1: -1.6, 3: -1.5}, T=2000)       # T 2000 lacks seed 2 and has seed 3, T 1000 the reverse
-    fits_, excluded = dg.seed_optima(rows)[0][("mup", 0.5, "cosine")]
+    fits_, excluded = dg.seed_optima(rows)[("mup", 0.5, "cosine")]
     assert fits_ == {} and "seeds [3] absent" in excluded[1000] and "seeds [2] absent" in excluded[2000]
 
 

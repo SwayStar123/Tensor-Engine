@@ -186,24 +186,32 @@ def sweep(args):
                 print(f"UNBRACKETED {dict(zip(CELL, cell))} seed {s} after --max-extend {args.max_extend}: the secondary (per-seed) report excludes this T; the primary median curve keeps it")
 
 
-def seed_optima(rows):
-    """{(preset, width, schedule): ({T: {seed: optimum}}, {T: reason excluded})}. A T is excluded whole, never by dropping
-    seeds, when it has fewer than MIN_SEEDS seeds, lacks a seed another T of its cell has, or a seed's best point is not
-    bracketed by two grid points on each side or its parabola fit is flagged."""
-    runs = defaultdict(lambda: defaultdict(dict))        # (cell, T) -> seed -> {peak: val}
+def _grouped(rows):
+    """[(cell, T, {seed: {peak: val}}, reasons)]: the shared exclusion reasons are fewer than MIN_SEEDS seeds and a seed
+    another T of the cell has being absent."""
+    runs = defaultdict(lambda: defaultdict(dict))        # (preset, width, schedule, T) -> seed -> {peak: val}
     for r in rows:
         runs[(r["preset"], r["width"], r["schedule"], r["steps"])][r["seed"]][r["log2_peak"]] = r["val"]
     cell_seeds = defaultdict(set)
-    for (p, w, sch, T), per_seed in runs.items():
-        cell_seeds[(p, w, sch)] |= set(per_seed)
+    for (*cell, T), per_seed in runs.items():
+        cell_seeds[tuple(cell)] |= set(per_seed)
+    out = []
+    for (*cell, T), per_seed in sorted(runs.items()):
+        cell = tuple(cell)
+        why = [f"{len(per_seed)} seeds < {MIN_SEEDS}"] if len(per_seed) < MIN_SEEDS else []
+        if set(per_seed) != cell_seeds[cell]:
+            why.append(f"seeds {sorted(cell_seeds[cell] - set(per_seed))} absent")
+        out.append((cell, T, per_seed, why))
+    return out
+
+
+def seed_optima(rows):
+    """{(preset, width, schedule): ({T: {seed: optimum}}, {T: reason excluded})}. A T is excluded whole, never by dropping
+    seeds, for a shared reason (`_grouped`) or when a seed's best point is not bracketed by two grid points on each side
+    or its parabola fit is flagged."""
     out = defaultdict(lambda: ({}, {}))
-    for (p, w, sch, T), per_seed in sorted(runs.items()):
-        optima, excluded = out[(p, w, sch)]
-        why = []
-        if len(per_seed) < MIN_SEEDS:
-            why.append(f"{len(per_seed)} seeds < {MIN_SEEDS}")
-        if set(per_seed) != cell_seeds[(p, w, sch)]:
-            why.append(f"seeds {sorted(cell_seeds[(p, w, sch)] - set(per_seed))} absent")
+    for cell, T, per_seed, why in _grouped(rows):
+        optima, excluded = out[cell]
         fits = {}
         for s, grid in sorted(per_seed.items()):
             if extension(grid):
@@ -218,33 +226,22 @@ def seed_optima(rows):
             excluded[T] = "; ".join(why)
         else:
             optima[T] = fits
-    return out, cell_seeds
+    return out
 
 
 def median_curves(rows):
-    """{(preset, width, schedule): ({T: (grid, seeds x grid vals)}, {T: reason excluded})}. A T is excluded whole when it has
-    fewer than MIN_SEEDS seeds, lacks a seed another T of its cell has, or its seeds do not share one grid."""
-    runs = defaultdict(lambda: defaultdict(dict))
-    for r in rows:
-        runs[(r["preset"], r["width"], r["schedule"], r["steps"])][r["seed"]][r["log2_peak"]] = r["val"]
-    cell_seeds = defaultdict(set)
-    for (p, w, sch, T), per_seed in runs.items():
-        cell_seeds[(p, w, sch)] |= set(per_seed)
+    """{(preset, width, schedule): ({T: (grid, seeds x grid vals)}, {T: reason excluded})}: the seeds' common grid points
+    (per-seed extensions differ); a T is excluded whole for a shared reason (`_grouped`) or under 3 common points."""
     out = defaultdict(lambda: ({}, {}))
-    for (p, w, sch, T), per_seed in sorted(runs.items()):
-        curves, excluded = out[(p, w, sch)]
-        seeds, grids = sorted(per_seed), {tuple(sorted(g)) for g in per_seed.values()}
-        why = []
-        if len(seeds) < MIN_SEEDS:
-            why.append(f"{len(seeds)} seeds < {MIN_SEEDS}")
-        if set(seeds) != cell_seeds[(p, w, sch)]:
-            why.append(f"seeds {sorted(cell_seeds[(p, w, sch)] - set(seeds))} absent")
-        if len(grids) > 1:
-            why.append("seeds differ in grid")
+    for cell, T, per_seed, why in _grouped(rows):
+        curves, excluded = out[cell]
+        seeds = sorted(per_seed)
+        grid = sorted(set.intersection(*(set(g) for g in per_seed.values())))
+        if len(grid) < 3:
+            why.append(f"{len(grid)} grid points common to all seeds < 3")
         if why:
             excluded[T] = "; ".join(why)
         else:
-            grid = grids.pop()
             curves[T] = (np.array(grid), np.array([[per_seed[s][g] for g in grid] for s in seeds]))
     return out
 
@@ -334,7 +331,7 @@ def report(args):
 
 
 def report_paired(args, rows):
-    cells, _ = seed_optima(rows)
+    cells = seed_optima(rows)
     summary, full, bends = {}, {}, {}
     for (p, w, sch), (optima, excluded) in sorted(cells.items()):
         print(f"\n{p} width {w:g} {sch}:")
