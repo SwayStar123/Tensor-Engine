@@ -1,0 +1,1378 @@
+1. What is true
+Proved — the unconditional target is false. Order-one initial scores, maximal-update scaling, and a valid trained-readout limit do not, by themselves, prevent training from creating an atom on a routing boundary. Your G4 already supplies one such collapse. There can also be failure at every router learning rate if another trained component collapses the stream.
+
+The useful replacement has three layers:
+1. A probabilistic interface: joint convergence of all frozen-history programs, together with almost-surely positive visited selection margins.
+2. A boundary certificate: for example, a nondegenerate conditional Gaussian contrast, or an analytic frozen-history score difference that is not identically zero.
+3. A quantitative certificate: a conditional variance bound or a derivative lower bound, which supplies an explicit margin exponent.
+Under a suitable joint analytic certificate, the exceptional router learning rates are relatively closed and locally finite: hence countable, Lebesgue-null, and finite on compact intervals. Without that certificate, closedness can fail for both SGD and Adam, even with smooth bounded gradients.
+
+For fixed \(T\), the sign-based balancing rule fits the finite-history theorem exactly. For growing \(T\), concentration of loads is insufficient when their limit equals the balancing target; a fluctuation theorem or a modification of the rule is needed.
+
+All mathematical results below are labelled proved, relative to their stated hypotheses and your supplied G1–G6. No numerical evidence is used.
+2. The finite-history formulation
+Let \(J<\infty\) be the total number of routing queries, including queries needed for the terminal loss. For one MoE layer evaluated before and after each update, \(J=(N+1)T\).
+
+Let \(\mathcal H_j\) be the finite set of possible selection prefixes before query \(j\). Write
+\[
+r_{j,H}(g,\eta)
+=
+s_{j,H}(g,\eta)+b_{j,H}(g,\eta)
+\]
+for the selection scores on frozen prefix \(H\). The gates still use \(s\), as in the question.
+
+For \(e<f\), define the frozen contrast
+\[
+f_{j,H,e,f}(g,\eta)
+=
+r_{j,H,e}(g,\eta)-r_{j,H,f}(g,\eta).
+\]
+Denote the finite index set of these contrasts by \(\mathcal A\). If \(A=\binom Ek\), then
+\[
+|\mathcal A|
+\le
+\binom E2\sum_{j=1}^{J}A^{j-1}.
+\]
+This enumeration can be large, but it is finite. The proofs below do not require conditioning a Gaussian seed on its selection history.
+
+For the actual limiting execution, let
+\[
+\Gamma_j(\eta)
+=
+r_{j,(k)}(\eta)-r_{j,(k+1)}(\eta).
+\]
+The relevant boundary is always that of \(r=s+b\), not necessarily that of the raw gate scores \(s\).
+Theorem 1 — finite-step loss transfer
+Proved. Fix \(\eta\). Assume:
+- F1. Frozen-program convergence. The joint frozen-history convergence required by G2 holds.
+- F2. Visited boundary avoidance.\[
+  \mathbb P\!\left(\min_{1\le j\le J}\Gamma_j(\eta)=0\right)=0.
+  \]
+- F3. Expected-loss conclusion, if requested. For some \(p>1\),\[
+  \sup_d\mathbb E|L_d(\eta)|^p<\infty.
+  \]
+Then the actual selection history and terminal loss converge jointly in distribution. Under F3,
+\[
+\mathbb E L_d(\eta)\longrightarrow \mathbb E L(\eta).
+\]
+Under the quantitative coupling in G2,
+\[
+\mathbb P(|L_d-L|>a)
+\le
+q_d(\varepsilon,a)
++
+\sum_{j=1}^{J}\mathbb P(\Gamma_j\le2\varepsilon).
+\tag{1}
+\]
+Proof. The joint distributional conclusion and (1) are precisely G2, applied to the selection scores \(r\). For expectations, truncate the loss at height \(R\). Bounded continuous truncations converge in expectation, while
+\[
+\mathbb E\bigl[|L_d|\mathbf 1_{\{|L_d|>R\}}\bigr]
+\le
+R^{1-p}\mathbb E|L_d|^p.
+\]
+The same moment bound passes to the limit by truncation. Let \(d\to\infty\), then \(R\to\infty\). ∎
+
+Proved — scope of this interface. F2 is a sufficient condition for robust application of G2. It is not logically necessary for every possible loss limit: a tie can be irrelevant to the output, or a smaller-scale fluctuation can determine the selection despite a zero leading-order margin. G4B is an example of why such cases need a different limiting state.
+
+Also, F2 does not say selections remain unchanged between training steps. Finite updates can cross a boundary and end strictly on the other side.
+3. The analytic theorem, including the learning-rate exceptional set
+Lemma 2 — analytic zero sets are null
+Proved. If \(f:\mathbb R^m\to\mathbb R\) is real analytic and not identically zero, then
+\[
+\operatorname{Leb}\{g:f(g)=0\}=0.
+\]
+Consequently, \(f(G)\neq0\) almost surely whenever \(G\) has a density.
+
+Proof. In one dimension, zeros of a nonzero analytic function are isolated, hence countable.
+
+Induct on \(m\), writing \(g=(t,z)\). At least one analytic function
+\[
+a_q(z)=\partial_t^q f(0,z)
+\]
+is not identically zero. Otherwise, for every \(z\), all Taylor coefficients of \(t\mapsto f(t,z)\) vanish at zero; analyticity on the connected line would imply \(f(t,z)=0\) everywhere.
+
+By induction, \(a_q(z)=0\) only on a null set. For every other \(z\), the one-dimensional analytic function \(t\mapsto f(t,z)\) is nonzero and has a null zero set. Fubini on bounded boxes completes the proof. ∎
+
+This is the classical analytic zero-set fact used here; Mityagin gives another short proof. arxiv.org
+Theorem 3 — analytic trained-routing certificate
+Proved. Let \(I\subset\mathbb R\) be a connected open interval of effective router learning rates. Suppose:
+- A1. Finite seed representation. All frozen limiting selection-score maps use a common seed\[
+  G\sim N(0,I_m).
+  \]
+  A nondegenerate Gaussian can be whitened first.
+- A2. Joint analyticity. Every\[
+  f_\alpha:\mathbb R^m\times I\to\mathbb R,
+  \qquad \alpha\in\mathcal A,
+  \]
+  is jointly real analytic.
+- A3. Nonidentity witnesses. For every \(\alpha\),\[
+  \exists(g_\alpha,\eta_\alpha)\qquad
+  f_\alpha(g_\alpha,\eta_\alpha)\neq0.
+  \tag{2}
+  \]
+- A4. Defined frozen programs. These maps and the corresponding frozen programs are well-defined on the stated domain.
+Define
+\[
+\mathcal D_\alpha
+=
+\{\eta\in I:f_\alpha(\cdot,\eta)\equiv0\},
+\qquad
+\mathcal D=\bigcup_{\alpha\in\mathcal A}\mathcal D_\alpha.
+\tag{3}
+\]
+Then:
+1. \(\mathcal D\) is relatively closed and locally finite in \(I\).
+2. Hence \(\mathcal D\) is countable, Lebesgue-null, and finite on every compact subset of \(I\).
+3. For every \(\eta\notin\mathcal D\),\[
+   \mathbb P\!\left(\min_j\Gamma_j(\eta)>0\right)=1.
+   \tag{4}
+   \]
+4. If F1 holds, the actual history and terminal loss converge by Theorem 1.
+5. The actual failure set\[
+   \mathcal B
+   =
+   \left\{\eta\in I:
+   \mathbb P\!\left(\min_j\Gamma_j(\eta)=0\right)>0
+   \right\}
+   \tag{5}
+   \]
+   is itself relatively closed and locally finite, and satisfies\[
+   \mathcal B\subseteq\mathcal D.
+   \]
+Proof
+For each \(\alpha\), use (2) to choose \(g_\alpha\) such that
+\[
+w_\alpha(\eta)=f_\alpha(g_\alpha,\eta)
+\]
+is a nonzero analytic function of \(\eta\). Therefore its zeros are locally finite. Since
+\[
+\mathcal D_\alpha
+\subseteq
+\{\eta:w_\alpha(\eta)=0\},
+\]
+\(\mathcal D_\alpha\) is locally finite. It is relatively closed because
+\[
+\mathcal D_\alpha
+=
+\bigcap_{g\in\mathbb R^m}
+\{\eta:f_\alpha(g,\eta)=0\}.
+\]
+A finite union preserves both properties.
+
+Fix \(\eta\notin\mathcal D\). Every \(f_\alpha(\cdot,\eta)\) is nonzero analytic, so Lemma 2 gives
+\[
+\mathbb P(f_\alpha(G,\eta)=0)=0.
+\]
+A visited cutoff tie requires equality of some pair on its actual frozen prefix. There are finitely many such pairs and prefixes. Their union is null, proving (4).
+
+Thus \(\mathcal B\subseteq\mathcal D\). Every subset of a relatively closed locally finite subset of an interval is itself relatively closed and locally finite: in a sufficiently small neighborhood, the containing set has only finitely many points. ∎
+Qualifications to the theorem
+Proved.
+- Pairwise nonidentity is stronger than necessary. Two experts may tie identically while always remaining below the cutoff. Thus \(\mathcal D\) is a conservative exceptional set; membership in \(\mathcal D\) does not prove loss discontinuity.
+- The witness is required for every frozen branch included in the certificate, not just for the branch visited at one reference learning rate.
+- Setting the router learning rate to zero is not automatically a witness. Other parameters may still train and collapse the input stream.
+- No nonsingularity of the entire vector of token scores is required. Duplicate tokens may make that covariance singular. One may use a Gaussian seed on the effective support and check the contrasts there.
+Proved — polynomial strengthening. If each witness \(w_\alpha\) is a nonzero polynomial of degree at most \(p_\alpha\), then
+\[
+|\mathcal D|\le\sum_{\alpha\in\mathcal A}p_\alpha.
+\]
+This follows from the one-variable polynomial root bound.
+4. What the architecture and optimizer must actually certify
+4.1 G6 does not itself prove analyticity
+Proved. G6 supplies the trained-readout closure and, under its certificate, the finite Gaussian representation described in the question. Its stated continuity conclusion does not imply A2 or A3.
+
+In particular, the following implication is false:
+Every finite-width primitive is real analytic, therefore the limiting TP program is real analytic.
+
+Counterexample 4 — Gaussian averaging destroys analyticity
+Proved. Let
+\[
+F(a)=\mathbb E\frac{1}{1+a^2Z^2},
+\qquad Z\sim N(0,1).
+\]
+The integrand is real analytic at every real \((a,Z)\), and \(F\) is \(C^\infty\). Nevertheless, its Taylor coefficient of \(a^{2q}\) at zero is
+\[
+(-1)^q\mathbb EZ^{2q}
+=
+(-1)^q(2q-1)!!,
+\]
+so the Taylor series has radius zero.
+
+Proof. The finite geometric-series identity gives, for every \(q\),
+\[
+\frac1{1+a^2Z^2}
+=
+\sum_{j=0}^{q}(-a^2Z^2)^j
++
+\frac{(-a^2Z^2)^{q+1}}{1+a^2Z^2}.
+\]
+The expected remainder has absolute value at most
+\[
+|a|^{2q+2}\mathbb E|Z|^{2q+2}.
+\]
+This identifies all Taylor coefficients. Differentiation under the integral is justified order by order by Gaussian polynomial moments. The coefficients grow faster than exponentially, so the Taylor radius is zero. ∎
+Lemma 5 — sufficient analytic averaging certificate
+Proved. Suppose that around each real parameter point \(z_0\), the integrand \(H(z,X)\) extends holomorphically to a fixed complex polydisc, and
+\[
+|H(z,X)|\le M(X)
+\]
+throughout that polydisc, where \(\mathbb EM(X)<\infty\). Then \(z\mapsto\mathbb EH(z,X)\) is real analytic near \(z_0\).
+
+Proof. Cauchy bounds control the integrand’s power-series coefficients by an integrable multiple of the reciprocal polydisc radii. On a smaller polydisc, the series is absolutely dominated by an integrable geometric series. Integrate term by term. ∎
+
+Thus an analytic TP certificate must cover its limiting averages and covariance/readout coefficients, not only its pointwise nonlinearities.
+4.2 SGD and Adam
+Proved. For a genuinely finite-dimensional frozen recursion, analytic maps, analytic losses and their gradients compose analytically through finitely many SGD steps.
+
+For Adam, the damping convention matters. Original Adam uses
+\[
+\frac{\widehat m}{\sqrt{\widehat v}+\varepsilon}.
+\]
+At the first bias-corrected step this becomes
+\[
+\frac{g}{|g|+\varepsilon}.
+\]
+Consequently, \(\varepsilon>0\) outside the square root does not make the update analytic at \(g=0\). The original algorithm’s denominator is explicitly of this form. arxiv.org
+
+An easy primitive analytic certificate is available for the modified denominator
+\[
+\sqrt{\widehat v+\varepsilon^2},
+\qquad \varepsilon>0,
+\]
+or for an outside-root implementation whose relevant moment arguments are verified to stay strictly positive on the certificate domain. Analytic averaging still needs its own check.
+
+Proved — piecewise alternatives. At a fixed \(\eta\), a countable collection of analytic cells covering the seed space up to a null set is sufficient if each contrast is nonidentically zero on every relevant cell. Apply Lemma 2 on each connected cell and take a countable union. This does not, by itself, establish the locally finite exceptional-rate conclusion of Theorem 3.
+
+ReLU, clipping, absolute values and sign operations therefore require an appropriate cell argument or a different boundary certificate.
+4.3 A nonidentity witness the engine can prove directly
+Lemma 6 — a retained Gaussian component plus bounded drift cannot collapse identically
+Proved. Fix a frozen contrast and \(\eta\). Suppose
+\[
+f(g,\eta)
+=
+a(\eta)^\top g+c(\eta)+D(g,\eta),
+\]
+where
+\[
+a(\eta)\neq0,
+\qquad
+\sup_g|D(g,\eta)|<\infty.
+\tag{6}
+\]
+Then \(f(\cdot,\eta)\not\equiv0\). If it is also analytic, its zero event is null.
+
+Proof. Set \(g=t\,a/\|a\|^2\). Then
+\[
+f(g,\eta)=t+c(\eta)+D(g,\eta),
+\]
+which is unbounded as \(t\to+\infty\). Apply Lemma 2. ∎
+
+The bound in (6) must be global in the seed. Tightness or \(O_{\mathbb P}(1)\) is insufficient: the drift \(-G\) is tight and cancels \(G\) exactly.
+Theorem 7 — an explicit genuinely trained-router instance
+Proved. Consider fixed token streams and fixed expert outputs, with:
+\[
+K_{tv}
+=
+\lim_{d\to\infty}\frac{\langle h_t,h_v\rangle}{d},
+\qquad K_{tt}>0,
+\]
+convergent expert/target Gram statistics, and uniform bounds
+\[
+\|F_e(h_t)\|_d\le B,
+\qquad
+\|y_t^*\|_d\le B_*.
+\]
+Use the averaged squared loss
+\[
+L=\frac1{2T}\sum_t\|y_t-y_t^*\|_d^2.
+\]
+Initialize the router according to row 1 or row 3 of the question’s table. Train the router by SGD with the listed rate, for finitely many steps. Allow the fixed-\(T\), selection-only sign bias. Assume no router decay or additional unbounded score regularizer.
+
+Then every limiting visited routing query has positive margin almost surely, for every finite effective router learning rate \(\eta\). The loss transfers in distribution and expectation. It is continuous in \(\eta\).
+
+Proof. On a frozen history,
+\[
+\frac{\partial y_t}{\partial s_{t,e}}
+=
+p_{t,e}(F_e(h_t)-y_t).
+\]
+Since \(y_t\) is a convex combination of expert outputs,
+\[
+\left|\frac{\partial L}{\partial s_{t,e}}\right|
+\le
+B_g:=\frac{2B(B+B_*)}{T}.
+\tag{7}
+\]
+The effective finite-dimensional score update is exactly
+\[
+s_{n+1,t,e}
+=
+s_{n,t,e}
+-\eta\sum_v K_{tv}g_{n,v,e}.
+\tag{8}
+\]
+Its frozen-history limit is analytic: it consists of finite compositions of softmax, polynomial expressions in the fixed Gram statistics, and affine updates.
+
+After \(n\) steps, each score differs from its initial Gaussian score by at most
+\[
+n|\eta|B_g\sum_v|K_{tv}|.
+\]
+Each contrast therefore retains a nonzero initial Gaussian linear functional plus a globally bounded drift. Fixed-history selection biases add constants. Lemma 6 and Lemma 2 prove boundary avoidance for every \(\eta\).
+
+G5 gives the initial finite Gaussian field. Equation (8) supplies the subsequent closure directly, so this special case does not require invoking G6. Convergence of the initial field and the finitely many Gram coefficients gives joint frozen-program convergence by finite continuous composition. The loss is bounded by \((B+B_*)^2/2\), so Theorem 1 gives expectation convergence.
+
+Continuity in \(\eta\) follows from the finite-history stability argument in Theorem 12 below. ∎
+
+This is a concrete theorem for a router that actually learns when \(k>1\). Extending it to moving streams and trained experts requires the corresponding trained-readout and analytic or transversality certificates.
+Lemma 8 — finite-step normalized Adam has bounded coordinate updates
+Proved. Write the bias-corrected moments as
+\[
+\widehat m_n=\sum_{i=1}^{n}a_{ni}g_i,
+\qquad
+\widehat v_n=\sum_{i=1}^{n}b_{ni}g_i^2,
+\]
+with \(b_{ni}>0\). Then
+\[
+\frac{|\widehat m_n|}{\sqrt{\widehat v_n}}
+\le
+C_n:=
+\left(\sum_{i=1}^{n}\frac{a_{ni}^2}{b_{ni}}\right)^{1/2},
+\tag{9}
+\]
+with the zero-over-zero case interpreted as zero.
+
+Proof. Apply Cauchy–Schwarz to
+\[
+\sum_i
+\frac{a_{ni}}{\sqrt{b_{ni}}}
+\bigl(\sqrt{b_{ni}}g_i\bigr).
+\]
+∎
+
+For ordinary EMA weights,
+\[
+a_{ni}=\frac{(1-\beta_1)\beta_1^{n-i}}{1-\beta_1^n},
+\qquad
+b_{ni}=\frac{(1-\beta_2)\beta_2^{n-i}}{1-\beta_2^n}.
+\]
+For fixed \(N\), these constants are finite when \(0<\beta_2<1\); no infinite-horizon condition such as \(\beta_1^2<\beta_2\) is needed here.
+
+With fixed streams and the normalized-Adam rate \(\eta d^{b-1}\),
+\[
+|\Delta s_{t,e}|
+\le
+|\eta|C_n\,\frac1d\sum_i|h_{t,i}|.
+\tag{10}
+\]
+Thus Adam can supply the bounded-drift part of Lemma 6. It still needs a valid analytic or alternative no-collapse certificate.
+4.4 Which mechanisms really break the certificate?
+Proved — consequences of the preceding results and G4.
+Mechanism	What fails	Hypothesis that excludes it
+G4A’s exact score collapse	A trained contrast becomes identically zero	Nonidentity witness; a derivative or variance lower bound
+Nonzero finite-time weight-decay contraction	Usually no qualitative failure; margins can become small	Retained initial coefficient remains nonzero
+A decay factor equals zero	Initial random component is annihilated	Exclude those exact resonances, or prove another nondegenerate contribution
+Another trained component sends \(h\) to zero	All router scores may collapse, including at router \(\eta=0\)	Noncollapse of the actual score pullback, including stream training
+Row 2 with equal initial selection biases	Initial limiting margin is already zero	An order-one selection contribution, or a separate fluctuation-resolved routing theorem
+Fixed-\(T\) sign balancing	No additional discontinuity after freezing selections	Exact fixed targets and margins for \(s+b\)
+Identical experts	Does not itself force score ties	Only a score identity, tied readers, or feature collapse is a boundary obstruction
+Normalized top-1 task routing	Router task gradient is zero on strict regions	Any claimed nonzero router update must come from another term
+
+
+5. Explicit margin exponents
+Analytic nonidentity proves zero tie probability. It does not supply a global power modulus without another quantitative hypothesis.
+Lemma 9 — conditional Gaussian contrast certificate
+Proved. At a visited query, let \(\mathcal F\) contain the earlier state and the selection bias. Suppose, for each pair \(e<f\),
+\[
+r_e-r_f\mid\mathcal F
+\sim N(\mu_{ef},V_{ef}),
+\qquad V_{ef}>0\quad\text{a.s.}
+\]
+Then the cutoff margin is positive almost surely.
+
+If additionally
+\[
+K_{ef}:=\mathbb E[V_{ef}^{-1/2}]<\infty,
+\]
+then
+\[
+\boxed{
+\mathbb P(\Gamma\le u)
+\le
+\sqrt{\frac2\pi}\,
+u\sum_{e<f}K_{ef}.
+}
+\tag{11}
+\]
+In particular, \(V_{ef}\ge\nu_{ef}^2>0\) gives \(K_{ef}\le\nu_{ef}^{-1}\), so \(\beta=1\).
+
+Proof. A normal variable of variance \(V\) has density bounded by \((2\pi V)^{-1/2}\). Therefore
+\[
+\mathbb P(|r_e-r_f|\le u\mid\mathcal F)
+\le
+\min\!\left(1,\sqrt{\frac2\pi}\frac{u}{\sqrt V}\right).
+\]
+Average and union-bound over pairs. With only \(V>0\), dominated convergence makes the bound tend to zero as \(u\downarrow0\). ∎
+
+Proved — G6 dependency. When G6 gives such a joint conditional Gaussian score transition, the variance is read from its conditional kernel. For a nonsingular previous-readout covariance, this is the appropriate contrast of
+\[
+K_{\mathrm{new,new}}
+-
+K_{\mathrm{new,old}}
+K_{\mathrm{old,old}}^{-1}
+K_{\mathrm{old,new}}.
+\]
+A positive conditional innovation variance is an extra certificate. Reusing the same finite Gaussian field can exhaust fresh innovations without creating ties, so this condition is sufficient, not necessary.
+Lemma 10 — directional derivative margin bound
+Proved. Let \(G\sim N(0,I_m)\). Suppose \(f\in C^r(\mathbb R^m)\), \(r\ge1\), and there are a unit vector \(v\) and \(\lambda>0\) such that
+\[
+|\partial_v^r f(g)|\ge\lambda
+\qquad\text{for all }g.
+\tag{12}
+\]
+Then
+\[
+\boxed{
+\mathbb P(|f(G)|\le u)
+\le
+\frac{4r}{\sqrt{2\pi}}
+\left(\frac{u}{\lambda}\right)^{1/r}.
+}
+\tag{13}
+\]
+For \(r=1\), the sharper bound is
+\[
+\boxed{
+\mathbb P(|f(G)|\le u)
+\le
+\sqrt{\frac2\pi}\frac{u}{\lambda}.
+}
+\tag{14}
+\]
+Proof
+Condition on the Gaussian coordinates perpendicular to \(v\). The remaining coordinate is a standard normal \(Z\), independent of them.
+
+For a one-dimensional restriction \(h\), let
+\[
+A=\{t:|h(t)|\le u\},
+\]
+and let a bounded portion of \(A\) have measure \(\ell\). For any \(\delta<\ell/(2r)\), it contains \(r+1\) points
+\[
+t_0<\cdots<t_r
+\]
+separated by at least \(\delta\). Otherwise, a maximal separated family of at most \(r\) points would cover that portion by \(r\) intervals of length \(2\delta\), contradicting its measure.
+
+Polynomial interpolation followed by \(r\) applications of Rolle’s theorem gives
+\[
+h^{(r)}(\xi)
+=
+r!\sum_{j=0}^{r}
+\frac{h(t_j)}{\prod_{i\ne j}(t_j-t_i)}.
+\]
+Since
+\[
+\left|\prod_{i\ne j}(t_j-t_i)\right|
+\ge
+\delta^rj!(r-j)!,
+\]
+we get
+\[
+\lambda\le 2^r u\delta^{-r}.
+\]
+Let \(\delta\uparrow\ell/(2r)\), obtaining
+\[
+\ell\le4r(u/\lambda)^{1/r}.
+\]
+Truncation removes the boundedness restriction. Multiply by the normal density bound \(1/\sqrt{2\pi}\), then average over perpendicular coordinates.
+
+For \(r=1\), the derivative has constant sign and magnitude at least \(\lambda\), so the sublevel interval has length at most \(2u/\lambda\). ∎
+Corollary 10.1 — explicit trained-routing modulus
+Proved. If every frozen contrast \(f_\alpha\) satisfies (12) with \(r_\alpha,\lambda_\alpha\), set
+\[
+\beta=\min_\alpha\frac1{r_\alpha},
+\qquad
+M=
+\sum_{\alpha\in\mathcal A}
+\frac{4r_\alpha}
+{\sqrt{2\pi}\lambda_\alpha^{1/r_\alpha}}.
+\]
+Then, for \(0\le u\le1\),
+\[
+\boxed{
+\sum_{j=1}^{J}\mathbb P(\Gamma_j\le u)
+\le M u^\beta.
+}
+\tag{15}
+\]
+Proof. A cutoff gap at most \(u\) entails a pairwise contrast of absolute value at most \(u\) on the visited prefix. Union-bound over all prefixes and pairs, use (13), and use \(u^{1/r_\alpha}\le u^\beta\). ∎
+
+For polynomial contrasts of degree \(r\), choose a unit \(v\) where the highest homogeneous part \(P_r(v)\neq0\). Then
+\[
+\partial_v^rP=r!P_r(v),
+\]
+giving the explicit exponent \(1/r\).
+Corollary 10.2 — explicit small-learning-rate certificate
+Proved. Suppose a frozen contrast satisfies
+\[
+\partial_v f(g,\eta_0)\ge\lambda_0>0
+\]
+and
+\[
+|\partial_vf(g,\eta)-\partial_vf(g,\eta_0)|
+\le C|\eta-\eta_0|
+\]
+uniformly in \(g\). If
+\[
+|\eta-\eta_0|\le\frac{\lambda_0}{2C},
+\]
+then
+\[
+\mathbb P(|f(G,\eta)|\le u)
+\le
+2\sqrt{\frac2\pi}\frac{u}{\lambda_0}.
+\]
+Proof. The directional derivative remains at least \(\lambda_0/2\); apply (14). ∎
+
+This is a useful engine certificate because tangent propagation and derivative bounds can prove its hypotheses directly.
+Counterexample 11 — analyticity and local invertibility do not imply a power modulus
+Proved. Let \(G\sim N(0,1)\) and
+\[
+f(G)=\exp(-\exp(G^2)).
+\]
+This is real analytic and strictly positive. Its derivative vanishes only at zero. Nevertheless, no constants \(M<\infty,\beta>0\) satisfy
+\[
+\mathbb P(f(G)\le u)\le Mu^\beta
+\]
+for all sufficiently small \(u\).
+
+Proof. Set \(u_R=e^{-e^{R^2}}\), \(R\ge1\). Then
+\[
+\mathbb P(f(G)\le u_R)=\mathbb P(|G|\ge R).
+\]
+Integrating the normal density over \([R,R+1/R]\),
+\[
+\mathbb P(|G|\ge R)
+\ge
+\frac{e^{-3/2}}{R\sqrt{2\pi}}e^{-R^2/2}.
+\]
+But
+\[
+u_R^\beta=e^{-\beta e^{R^2}},
+\]
+so their ratio diverges. ∎
+
+Thus the engine must distinguish:
+- analytic nonidentity: qualitative boundary avoidance;
+- quantitative transversality or variance: a certified exponent and constant.
+6. Uniform transfer and continuity in the learning rate
+Theorem 12 — uniform transfer on compact good learning-rate sets
+Proved. Assume all frozen score and loss maps are jointly continuous in \((g,\eta)\). Let
+\[
+K\subset I\setminus\mathcal B
+\]
+be compact. A conservative choice is \(K\subset I\setminus\mathcal D\).
+
+Define
+\[
+\omega_K(u)
+=
+\sum_{j=1}^{J}
+\sup_{\eta\in K}\mathbb P(\Gamma_j(\eta)\le u).
+\]
+Then
+\[
+\omega_K(u)\longrightarrow0
+\qquad(u\downarrow0).
+\tag{16}
+\]
+Assume, additionally, a uniform version of the frozen-program approximation in G2:
+\[
+q_{d,K}(\varepsilon,a)
+:=
+\sup_{\eta\in K}q_d(\eta;\varepsilon,a)
+\longrightarrow0
+\]
+for each fixed \(\varepsilon,a>0\). Then
+\[
+\boxed{
+\sup_{\eta\in K}
+\mathbb P(|L_d(\eta)-L(\eta)|>a)
+\le
+q_{d,K}(\varepsilon,a)+\omega_K(2\varepsilon).
+}
+\tag{17}
+\]
+Consequently, the left side tends to zero.
+
+If, for some \(p>1\),
+\[
+\sup_{d,\eta\in K}\mathbb E|L_d(\eta)|^p
+\;\vee\;
+\sup_{\eta\in K}\mathbb E|L(\eta)|^p
+\le A,
+\tag{18}
+\]
+then
+\[
+\boxed{
+\sup_{\eta\in K}
+|\mathbb EL_d(\eta)-\mathbb EL(\eta)|
+\le
+a+2A^{1/p}
+\bigl[q_{d,K}(\varepsilon,a)+\omega_K(2\varepsilon)\bigr]^{1-1/p}.
+}
+\tag{19}
+\]
+The limiting expected loss is continuous on \(I\setminus\mathcal B\), assuming local uniform integrability.
+Proof
+Fix \(\eta_0\notin\mathcal B\). For almost every seed, every visited margin at \(\eta_0\) is positive. Continuity of the first frozen score map preserves its selection in a neighborhood of \(\eta_0\). Inducting through the finite queries preserves the entire history in a possibly smaller neighborhood. On that neighborhood, all visited scores and the terminal loss are continuous.
+
+Therefore, whenever \(\eta_n\to\eta_0\) and \(u_n\downarrow0\),
+\[
+\mathbf1_{\{\Gamma_j(\eta_n)\le u_n\}}\to0
+\quad\text{almost surely}.
+\]
+Dominated convergence gives convergence of the corresponding probabilities. If (16) failed, compactness would provide a convergent subsequence of offending \(\eta_n\in K\), contradicting this conclusion.
+
+Equation (17) follows from G2. First choose \(\varepsilon\) small, then \(d\) large.
+
+For (19), split the coupled loss difference according to whether it exceeds \(a\), and apply Hölder:
+\[
+\mathbb E|L_d-L|
+\le
+a+
+\bigl(\|L_d\|_p+\|L\|_p\bigr)
+\mathbb P(|L_d-L|>a)^{1-1/p}.
+\]
+The same pathwise local continuity and local uniform integrability prove continuity of the limiting expected loss. ∎
+
+Under (15), the margin term in (17)–(19) is explicitly bounded by
+\[
+M_K(2\varepsilon)^{\beta_K}.
+\]
+For a compact \(K_0\subset I\), this theorem applies to
+\[
+K_\rho
+=
+\{\eta\in K_0:\operatorname{dist}(\eta,\mathcal B)\ge\rho\},
+\qquad \rho>0.
+\]
+Quantitative risk continuity
+Proved. Suppose G3 applies near \(\eta_0\), and on matching histories the loss changes by at most \(C|\eta-\eta_0|\). Under the \(p\)-moment bound \(A\),
+\[
+\begin{aligned}
+|\mathbb EL(\eta)-\mathbb EL(\eta_0)|
+\le\;&C\delta\\
+&+
+2A^{1/p}
+\left[
+\sum_jM_j(2R_j\delta)^{\beta_j}
+\right]^{1-1/p},
+\end{aligned}
+\tag{20}
+\]
+where \(\delta=|\eta-\eta_0|\).
+
+Proof. Use G3 for the history-disagreement probability and Hölder on that event. ∎
+Important distinction about uniformity
+Proved — samplewise uniform convergence can fail. Equations (17)–(19) do not imply
+\[
+\mathbb P\!\left(
+\sup_{\eta\in K}|L_d(\eta)-L(\eta)|>a
+\right)\to0.
+\]
+Take a top-1 contrast
+\[
+r_d(G,\eta)=G-\eta+d^{-1},
+\qquad
+r(G,\eta)=G-\eta,
+\]
+and expert losses \(1\) and \(0\). Each fixed \(\eta\) has no tie atom, and the disagreement probability is \(O(d^{-1})\), uniformly in \(\eta\). But the two step functions have shifted jump locations. Their samplewise supremum difference is one whenever \(G\) lies in the interior of \(K\).
+Corollary 12.1 — transfer of an isolated optimal learning rate
+Proved. Suppose \(R_d(\eta)=\mathbb EL_d(\eta)\to R(\eta)\) uniformly on compact \(K\), and \(R\) has a unique minimizer \(\eta_*\in K\). If
+\[
+R_d(\eta_d)\le\inf_KR_d+a_d,\qquad a_d\to0,
+\]
+then \(\eta_d\to\eta_*\).
+
+More explicitly, define
+\[
+\Delta_\epsilon
+=
+\inf_{\substack{\eta\in K\\|\eta-\eta_*|\ge\epsilon}}
+[R(\eta)-R(\eta_*)]>0.
+\]
+If
+\[
+2\sup_K|R_d-R|+a_d<\Delta_\epsilon,
+\]
+then \(|\eta_d-\eta_*|<\epsilon\).
+
+Proof. Otherwise,
+\[
+R(\eta_d)
+\le
+R(\eta_*)+2\sup_K|R_d-R|+a_d
+<
+R(\eta_*)+\Delta_\epsilon,
+\]
+contradicting the definition of \(\Delta_\epsilon\). ∎
+7. What can be said about bad learning rates without analyticity?
+Counterexample 13 — every router rate can be bad
+Proved. Row 2 with equal initial biases already has
+\[
+s_{0,d}\Rightarrow0,
+\]
+so its initial limiting cutoff margin is zero for every \(\eta\).
+
+Even with nondegenerate initial scores, let the stream be
+\[
+h=a1_d,\qquad a_0=1,
+\]
+and let another trained scalar component have loss \(\tfrac12a^2\). A fixed SGD learning rate \(1\) sends \(a\) to zero. First-step Adam with effective damping \(\varepsilon\) and fixed scalar rate \(1+\varepsilon\) also sends \(a\) to zero. All subsequent router scores vanish, regardless of the router learning rate.
+
+Thus neither nullness nor countability is an unconditional consequence of the setting.
+Counterexample 14 — the bad set need not be closed for either SGD or Adam
+Proved. There are smooth router regularizers with bounded, globally Lipschitz gradients for which bad rates \(\eta_j\to1\), while \(1\) is good.
+Construction
+Choose \(q\in C^\infty(\mathbb R)\) such that
+\[
+q(1)=1,\qquad q(x)>1\quad(x\ne1),
+\]
+and with nondegenerate plateau intervals \(I_j\to1\) satisfying
+\[
+q|_{I_j}=\eta_j>1,\qquad \eta_j\downarrow1.
+\]
+Here is an explicit smooth construction. Start with
+\[
+\delta_0(u)=
+\begin{cases}
+e^{-1/u^2},&u\ne0,\\
+0,&u=0.
+\end{cases}
+\]
+Around \(u_j=2^{-j}\), choose disjoint smooth bumps \(\psi_j\), supported within radius (u
+
+The unconditional target is false. Order-one Gaussian scores at initialization, maximal-update scaling, and finitely many training steps do not by themselves prevent a trained router from putting positive probability on a selection boundary.
+
+There is, however, a complete conditional certification theorem:
+Proved. If the jointly coupled, frozen-history limit exists, and every frozen routing contrast is a nonzero real-analytic function of the Gaussian seed, then all visited routing margins are positive almost surely. If the contrasts are jointly analytic in the seed and a scalar learning rate, with an explicit noncollapse witness for each contrast, then the exceptional learning-rate set is relatively closed and locally finite—hence countable and Lebesgue-null. Quantitative margin bounds require an additional quantitative noncollapse certificate.
+
+Three qualifications matter:
+- G6 supplies trained-readout closure, not analyticity or noncollapse.
+- The ordinary Adam denominator \(\sqrt v+\varepsilon\) is not automatically analytic at \(v=0\), even when \(\varepsilon>0\).
+- For fixed \(T\), the sign-based load-balancing update is harmless after freezing selection histories. For growing \(T\), concentration of loads alone does not resolve its discontinuity at the target.
+I use G1–G6 as supplied, without re-deriving them. All results below are proved, conditional on their stated hypotheses. The final research target is explicitly marked heuristic; no numerical claims are used.
+1. The precise interface to the width-limit theorem
+Write
+\[
+r=s+b
+\]
+for the selection scores. Gates continue to use \(s\), as in your setting.
+
+List all routing queries in execution order, including terminal-loss evaluation. Let their number be \(J<\infty\). For one MoE layer evaluated on \(T\) tokens at initialization and after each update, \(J=(N+1)T\).
+
+For query \(j\), let \(h\) denote a frozen selection prefix, and write
+\[
+r_{j,h}(g,\eta)\in\mathbb R^E.
+\]
+Here \(g\in\mathbb R^m\) is the finite Gaussian driver supplied by a certified limiting construction. Whiten it so that
+\[
+G\sim N(0,I_m).
+\]
+A singular joint score covariance is allowed: use independent coordinates on its support. The required nondegeneracy concerns routing contrasts, not necessarily the entire vector of scores across tokens.
+
+Define
+\[
+f_{j,h,e,f}(g,\eta)
+=
+r_{j,h,e}(g,\eta)-r_{j,h,f}(g,\eta),
+\qquad e<f.
+\]
+Let \(\mathcal A\) index this finite collection of frozen contrasts.
+Proved — Theorem 1: minimal robust finite-step transfer interface
+Fix \(\eta\). Assume:
+1. Frozen-program convergence: the joint convergence required by G2 holds for all frozen histories, including optimizer statistics and terminal-loss statistics.
+2. Visited boundary avoidance:\[
+   \mathbb P\!\left(\Gamma_j(\eta)=0\right)=0
+   \quad\text{for every visited query }j,
+   \]
+   where \(\Gamma_j\) is the cutoff gap of \(r=s+b\).
+Then the actual selection history and terminal loss converge jointly in distribution.
+
+If, additionally, for some \(p>1\),
+\[
+\sup_d\mathbb E|L_d(\eta)|^p<\infty,
+\]
+then
+\[
+\mathbb E L_d(\eta)\longrightarrow \mathbb E L(\eta).
+\]
+Proof. The joint distributional conclusion is exactly G2. For expectations, truncate with
+\[
+c_R(x)=\max(-R,\min(x,R)).
+\]
+Distributional convergence gives convergence of \(\mathbb E c_R(L_d)\). The moment assumption gives
+\[
+\mathbb E\!\left[|L_d|\mathbf1_{\{|L_d|>R\}}\right]
+\le R^{1-p}\mathbb E|L_d|^p,
+\]
+uniformly in \(d\); the limiting variable has the corresponding moment bound by truncation. Let \(d\to\infty\), then \(R\to\infty\). \(\square\)
+
+This is the minimal robust G2 interface. It is not a necessary condition for every possible loss limit: a tied selection can be irrelevant to the loss, or a smaller-scale fluctuation can resolve the selection, as in G4B.
+
+Also, “boundary avoidance” concerns the queried discrete training times. It does not mean that selections never change between consecutive steps.
+2. The analytic theorem and the exceptional learning-rate set
+Proved — Lemma 2: analytic zero sets are null
+Let \(f:\mathbb R^m\to\mathbb R\) be real analytic and not identically zero. Then
+\[
+\operatorname{Leb}\{g:f(g)=0\}=0.
+\]
+Proof. In one dimension, a nonzero analytic function has isolated zeros, hence a countable zero set.
+
+Induct on \(m\), writing \(g=(t,z)\). At least one analytic function
+\[
+a_q(z)=\partial_t^q f(0,z)
+\]
+is not identically zero. Otherwise every analytic restriction \(t\mapsto f(t,z)\) has all derivatives zero at \(0\), so vanishes identically, contradicting the hypothesis. By induction, \(\{z:a_q(z)=0\}\) is null. For every other \(z\), the restriction in \(t\) is nonzero analytic and has a null zero set. Fubini on bounded boxes proves the result. \(\square\)
+
+This is the classical analytic zero-set principle; Mityagin gives another short proof. arxiv.org
+Proved — Theorem 3: analytic finite-step routing certification
+Let \(I\subset\mathbb R\) be a connected open interval. Assume:
+
+A1. Certified limiting representation. All frozen programs are represented jointly using \(G\), and all required frozen score and loss maps are continuous.
+
+A2. Analytic contrasts. For every \(\alpha\in\mathcal A\),
+\[
+f_\alpha:\mathbb R^m\times I\to\mathbb R
+\]
+is jointly real analytic.
+
+A3. A noncollapse witness for every contrast.
+\[
+\forall\alpha\in\mathcal A,\quad
+\exists(g_\alpha,\eta_\alpha)\in\mathbb R^m\times I:
+f_\alpha(g_\alpha,\eta_\alpha)\ne0.
+\]
+Define the conservative exceptional set
+\[
+\mathcal D_\alpha
+=
+\{\eta\in I:f_\alpha(\cdot,\eta)\equiv0\},
+\qquad
+\mathcal D=\bigcup_{\alpha\in\mathcal A}\mathcal D_\alpha.
+\]
+Define the actual boundary-failure set
+\[
+\mathcal B
+=
+\left\{\eta\in I:
+\mathbb P\!\left(\exists j:\Gamma_j(\eta)=0\right)>0
+\right\}.
+\]
+Then:
+1. \(\mathcal D\) is relatively closed and locally finite in \(I\).
+2. Consequently, \(\mathcal D\) is countable, Lebesgue-null, and finite on every compact subset of \(I\).
+3. For every \(\eta\notin\mathcal D\), every visited cutoff margin is positive almost surely.
+4. \(\mathcal B\subseteq\mathcal D\).
+5. The actual set \(\mathcal B\) is itself relatively closed and locally finite in \(I\).
+6. Whenever G2’s frozen-program hypothesis holds, the actual history and terminal loss converge for every \(\eta\notin\mathcal D\).
+Proof.
+
+Fix \(\alpha\). A3 supplies a witness \(g_\alpha\) such that
+\[
+w_\alpha(\eta)=f_\alpha(g_\alpha,\eta)
+\]
+is a nonzero one-variable analytic function. Its zeros are locally finite. Since
+\[
+\mathcal D_\alpha\subseteq\{\eta:w_\alpha(\eta)=0\},
+\]
+\(\mathcal D_\alpha\) is locally finite. It is relatively closed because
+\[
+\mathcal D_\alpha
+=
+\bigcap_{g\in\mathbb R^m}
+\{\eta:f_\alpha(g,\eta)=0\}.
+\]
+The finite union \(\mathcal D\) has the same properties.
+
+For \(\eta\notin\mathcal D\), each \(f_\alpha(\cdot,\eta)\) is nonzero analytic. Lemma 2 and Gaussian absolute continuity give
+\[
+\mathbb P(f_\alpha(G,\eta)=0)=0.
+\]
+A visited cutoff tie implies equality of some pair on some frozen prefix. There are finitely many such events, so their union is null. This proves boundary avoidance and \(\mathcal B\subseteq\mathcal D\).
+
+Every subset of a relatively closed, locally finite subset of an interval is relatively closed and locally finite: near each point the containing set has only finitely many elements. Hence the conclusion for \(\mathcal B\). Finally apply G2. \(\square\)
+Proved — polynomial strengthening
+If each witness \(w_\alpha\) is a nonzero polynomial of degree at most \(q_\alpha\), then
+\[
+|\mathcal D|\le \sum_{\alpha\in\mathcal A}q_\alpha.
+\]
+Proof. A nonzero polynomial of degree \(q_\alpha\) has at most \(q_\alpha\) real roots. \(\square\)
+What the noncollapse witness means
+Proved. A3 is stronger than necessary. Identically equal scores between two experts that can never meet at the cutoff need not cause a failure. An engine may omit such a pair after proving that it cannot form a cutoff tie.
+
+Proved. Checking only the actual history at one reference learning rate is insufficient to establish A3 for all frozen histories.
+
+Proved. Setting the router learning rate to zero is not automatically a valid witness when other parameters continue training. The stream can collapse under their updates even while the router is frozen.
+
+A valid simple anchor is: all training is disabled at the anchor, and every relevant initial Gaussian contrast is nondegenerate. For a router-only learning-rate sweep, that anchor needs a separate argument.
+3. What can certify the hypotheses from the architecture and optimizer?
+3.1 Proved — G6 alone does not prove analyticity
+G6 supplies the trained-reader closure and a continuous finite-dimensional representation under its certificate. A2 and A3 remain additional obligations.
+
+Even analytic finite-width formulas do not automatically have analytic limits. More specifically, Gaussian averaging can destroy analyticity.
+Proved — Counterexample 4: analytic integrands can have a nonanalytic Gaussian average
+Let
+\[
+F(a)=\mathbb E\frac{1}{1+a^2Z^2},
+\qquad Z\sim N(0,1).
+\]
+The integrand is real analytic for every real \((a,Z)\), and \(F\) is \(C^\infty\). But \(F\) is not real analytic at \(a=0\).
+
+Proof. Its Taylor coefficient of \(a^{2n}\) is
+\[
+(-1)^n\mathbb EZ^{2n}
+=
+(-1)^n(2n-1)!!.
+\]
+This follows either by differentiation under the integral, justified at every fixed order by Gaussian moments, or by the finite geometric-series identity with an integrable remainder. These coefficients have zero radius of convergence. \(\square\)
+Proved — Lemma 5: a sufficient analytic-averaging certificate
+For every real parameter point \(z_0\), suppose an integrand \(\phi(z,X)\) has a holomorphic extension to a complex polydisc around \(z_0\), and throughout that polydisc
+\[
+|\phi(z,X)|\le M(X),
+\qquad \mathbb EM(X)<\infty.
+\]
+Then \(z\mapsto\mathbb E\phi(z,X)\) is real analytic near \(z_0\).
+
+Proof. Cauchy estimates bound the power-series coefficients by an integrable envelope times inverse powers of the polydisc radii. On a smaller polydisc the series is absolutely dominated by an integrable geometric series. Integrate termwise. \(\square\)
+
+Thus a primitive-level analytic certificate must cover:
+- finite compositions and derivatives;
+- every TP expectation used in the limiting coefficients;
+- covariance factorizations and their rank changes;
+- denominators and normalization singularities.
+Merely checking that activations are analytic is insufficient.
+3.2 Proved — SGD and Adam need different analytic checks
+For a frozen finite-dimensional SGD recursion, analytic losses and analytic gradient maps compose analytically.
+
+For Adam, the damping convention matters. Original Adam uses
+\[
+\frac{\widehat m}{\sqrt{\widehat v}+\varepsilon}.
+\]
+At the first bias-corrected step this is
+\[
+\frac{g}{|g|+\varepsilon}.
+\]
+It is not analytic at \(g=0\). The positive \(\varepsilon\) prevents division by zero but does not remove this nonanalyticity. arxiv.org
+
+A direct analytic certificate applies to the modified denominator
+\[
+\sqrt{\widehat v+\varepsilon^2},
+\qquad \varepsilon>0,
+\]
+or to ordinary Adam wherever the required second moments have a certified strictly positive floor, or where an analytic extension of the actual limiting update is established.
+
+A countable collection of analytic cells can also prove boundary avoidance at a fixed learning rate, provided:
+- the cells cover the seed distribution up to a null set;
+- the contrast is nonzero analytic on every relevant connected cell.
+That cellwise argument does not by itself imply that the exceptional learning-rate set is locally finite.
+3.3 Proved — Lemma 6: bounded drift gives a noncollapse witness
+Suppose, at a fixed \(\eta\),
+\[
+f_\alpha(g,\eta)
+=
+a_\alpha(\eta)^\top g+c_\alpha(\eta)+B_\alpha(g,\eta),
+\]
+where
+\[
+a_\alpha(\eta)\ne0,
+\qquad
+\sup_g|B_\alpha(g,\eta)|<\infty.
+\]
+Then \(f_\alpha(\cdot,\eta)\) is not identically zero.
+
+Proof. Set
+\[
+g=t\,a_\alpha/\|a_\alpha\|^2.
+\]
+The affine term equals \(t+c_\alpha\), while the remainder is bounded. \(\square\)
+
+Combined with analyticity, this proves no ties at that rate.
+
+The boundedness must be uniform in the Gaussian seed. Tightness or \(O_{\mathbb P}(1)\) is insufficient: the drift \(-G\) is tight and cancels an initial score \(G\) exactly.
+3.4 Proved — Theorem 7: a genuinely trained router certified at every finite SGD rate
+Here is a concrete subclass where the certificate can be completed.
+
+Assume:
+1. Input streams \(h_t\) are fixed during training.
+2. Expert outputs \(F_e(h_t)\) are fixed during training.
+3. Their normalized Gram and target statistics converge.
+4. The limiting input Gram matrix is\[
+   K_{tv}=\lim_d d^{-1}\langle h_t,h_v\rangle,
+   \qquad K_{tt}>0.
+   \]
+5. Initial router rows are independent Gaussians, independent of these fixed quantities, using row 1 or row 3 of your table.
+6. The task loss is\[
+   \ell=\frac1{2T}\sum_t\|y_t-y_t^*\|_d^2,
+   \]
+   with\[
+   \|F_e(h_t)\|_d\le B,\qquad \|y_t^*\|_d\le B_*.
+   \]
+7. There is no unbounded router regularizer or collapsing decay factor. Fixed-\(T\) selection-only sign balancing is allowed.
+Then, for every finite \(N\) and every finite router SGD learning rate \(\eta\), all limiting visited margins are positive almost surely. Actual histories and losses converge, and expected limiting loss is continuous in \(\eta\).
+
+Proof.
+
+The exact score update under the table’s SGD scaling is
+\[
+s_{t,e}^{n+1}
+=
+s_{t,e}^{n}
+-\eta\sum_v K_{tv}\,g_{v,e}^{n},
+\qquad
+g_{v,e}^{n}=\frac{\partial\ell}{\partial s_{v,e}}.
+\]
+On a frozen selection,
+\[
+\frac{\partial y_t}{\partial s_{t,e}}
+=
+p_{t,e}(F_e-y_t)
+\]
+for selected \(e\), and is zero otherwise. Since \(y_t\) is a convex combination of expert outputs,
+\[
+\|y_t\|_d\le B.
+\]
+Therefore
+\[
+|g_{t,e}|
+\le \frac{2B(B+B_*)}{T}
+=:C_g.
+\]
+Consequently,
+\[
+|s_{t,e}^{n}-s_{t,e}^{0}|
+\le n|\eta|C_g\sum_v|K_{tv}|.
+\]
+The frozen score recursion is directly analytic: it contains finite softmax formulas and polynomial expressions in fixed limiting Gram statistics. Each contrast is its nondegenerate initial Gaussian contrast plus a globally bounded drift and a fixed-history bias offset. Lemma 6 excludes an identity for every finite \(\eta\); Lemma 2 proves avoidance.
+
+G5 and the exact finite-dimensional score recursion supply frozen-program convergence here, so G6 is unnecessary for this particular subclass. G2 gives actual convergence. The loss is bounded by \(\frac12(B+B_*)^2\), so expectation convergence and continuity follow from the finite-history continuity argument proved below. \(\square\)
+
+This theorem allows nonzero task gradients for \(k\ge2\). It is not restricted to the top-1 zero-gradient case.
+3.5 Proved — finite-step Adam also has a useful bounded-drift estimate
+Write bias-corrected moments as
+\[
+\widehat m_n=\sum_{i=1}^n a_{ni}g_i,
+\qquad
+\widehat v_n=\sum_{i=1}^n b_{ni}g_i^2,
+\]
+where \(b_{ni}>0\). Then
+\[
+\frac{|\widehat m_n|}{\sqrt{\widehat v_n}}
+\le
+C_n:=
+\left(\sum_{i=1}^n\frac{a_{ni}^2}{b_{ni}}\right)^{1/2},
+\tag{1}
+\]
+with the zero-over-zero case defined as a zero update.
+
+Proof. Apply Cauchy–Schwarz to
+\[
+\sum_i \frac{a_{ni}}{\sqrt{b_{ni}}}\,
+       \sqrt{b_{ni}}g_i.
+\]
+Positive damping only decreases the ratio. \(\square\)
+
+For ordinary Adam,
+\[
+a_{ni}=\frac{(1-\beta_1)\beta_1^{n-i}}{1-\beta_1^n},
+\qquad
+b_{ni}=\frac{(1-\beta_2)\beta_2^{n-i}}{1-\beta_2^n}.
+\]
+For fixed \(N\), these constants are finite when \(0<\beta_2<1\). No infinite-horizon condition such as \(\beta_1^2<\beta_2\) is needed for this finite-horizon bound.
+
+With fixed streams and normalized-Adam rate
+\[
+\lambda_d=\eta d^{b-1},
+\]
+(1) gives
+\[
+|\Delta s_{t,e}|
+\le
+|\eta|C_n\,\frac1d\sum_i|h_{t,i}|.
+\]
+This supplies the bounded-drift part of Lemma 6. The analytic or alternative boundary certificate remains a separate obligation.
+Mechanisms that invalidate a certificate
+Proved — classification of the listed obstructions.
+Mechanism	What fails	Hypothesis that excludes it
+G4A’s score collapse at a resonant learning rate	A contrast becomes identically zero	Noncollapse witness, derivative lower bound, or exclusion of that resonance
+Nonzero weight decay over finitely many steps	Does not itself force a tie	Retained initial coefficient \(\prod_n(1-\lambda_n\eta_n)\ne0\)
+A decay factor exactly zero	Initial Gaussian component can disappear	Exclude the zero factor or prove another nondegenerate contribution survives
+Row 2 with equal initial selection biases	Initial limiting cutoff gap is zero	An order-one separating contribution, or a multiscale selection theorem
+A trained stream becomes zero	All router scores can collapse regardless of router rate	Positive stream/readout contrast certificate after training
+Identical experts	Does not by itself imply equal scores	Check score symmetry, not merely expert symmetry
+Sign-based balancing, fixed \(T\)	No extra discontinuity after freezing selections	Exact fixed targets and the biased-score margin condition
+Ordinary Adam at zero second moments	Global analyticity may fail	A different boundary certificate, analytic extension, or appropriate positive moment floor
+
+
+Identical experts can remove router task gradients while leaving the initial random score differences intact. They force ties only if the architecture or updates also force score identities.
+4. Quantitative margin moduli
+Analyticity proves no atoms. It does not automatically produce a global estimate \(Mu^\beta\).
+Proved — Lemma 8: conditional Gaussian contrast certificate
+At a visited query \(j\), let \(\mathcal F_j\) contain the past and the selection bias. Suppose, for every pair \(e<f\),
+\[
+r_{j,e}-r_{j,f}\mid\mathcal F_j
+\sim N(\mu_{j,ef},V_{j,ef}).
+\]
+If \(V_{j,ef}>0\) almost surely, then the query has no cutoff tie almost surely.
+
+If additionally
+\[
+\mathbb E[V_{j,ef}^{-1/2}]\le C_{j,ef}<\infty,
+\]
+then
+\[
+\boxed{
+\mathbb P(\Gamma_j\le u)
+\le
+\sqrt{\frac2\pi}\,u
+\sum_{e<f}C_{j,ef}.
+}
+\tag{2}
+\]
+In particular, a variance floor \(V_{j,ef}\ge\nu_{j,ef}^2>0\) gives \(C_{j,ef}=\nu_{j,ef}^{-1}\).
+
+Proof. A normal density with variance \(V\) is bounded by \((2\pi V)^{-1/2}\). Hence
+\[
+\mathbb P(|r_e-r_f|\le u\mid\mathcal F_j)
+\le
+\min\!\left(1,\sqrt{\frac2\pi}\frac{u}{\sqrt V}\right).
+\]
+Average and union-bound over pairs. With only \(V>0\), dominated convergence gives a modulus tending to zero. \(\square\)
+
+Under G6, this is checkable from the conditional limiting kernel, when the required conditional Gaussian statement applies to the score contrasts. A finite initial Gaussian field can exhaust its innovations, so a positive conditional variance is not automatic. Conversely, failure of this innovation test does not imply a tie: reused Gaussian randomness can still be certified analytically.
+Proved — Lemma 9: directional finite-order certificate
+Let \(G\sim N(0,I_m)\). Suppose \(f\in C^r(\mathbb R^m)\), \(r\ge1\), and there are a unit vector \(v\) and \(c>0\) such that
+\[
+|\partial_v^r f(g)|\ge c
+\quad\text{for all }g.
+\]
+Then
+\[
+\boxed{
+\mathbb P(|f(G)|\le u)
+\le
+\frac{4r}{\sqrt{2\pi}}
+\left(\frac uc\right)^{1/r}.
+}
+\tag{3}
+\]
+For \(r=1\), the sharper bound is
+\[
+\boxed{
+\mathbb P(|f(G)|\le u)
+\le
+\sqrt{\frac2\pi}\frac uc.
+}
+\tag{4}
+\]
+Proof. Condition on Gaussian coordinates perpendicular to \(v\). It suffices to bound the length \(\mu\) of
+\[
+A=\{t:|f(t)|\le u\}
+\]
+on a line.
+
+For \(0<\delta<\mu/(2r)\), \(A\) contains \(r+1\) ordered points separated by at least \(\delta\). Otherwise a maximal separated family of at most \(r\) points covers \(A\) by intervals of total length at most \(2r\delta<\mu\).
+
+For such points \(t_0<\cdots<t_r\), polynomial interpolation followed by \(r\) applications of Rolle’s theorem gives
+\[
+f^{(r)}(\xi)
+=
+r!\sum_{j=0}^r
+\frac{f(t_j)}{\prod_{i\ne j}(t_j-t_i)}.
+\]
+Since
+\[
+\left|\prod_{i\ne j}(t_j-t_i)\right|
+\ge \delta^r j!(r-j)!,
+\]
+we obtain
+\[
+c\le 2^r u\,\delta^{-r}.
+\]
+Letting \(\delta\uparrow\mu/(2r)\) gives
+\[
+\mu\le4r(u/c)^{1/r}.
+\]
+Multiply by the upper bound \(1/\sqrt{2\pi}\) on the conditional Gaussian density. Truncation handles an initially unbounded sublevel set.
+
+For \(r=1\), the derivative has constant sign and magnitude at least \(c\), so the sublevel set has length at most \(2u/c\). \(\square\)
+
+Apply this to each frozen contrast. If its order and lower bound are \(r_\alpha,c_\alpha\), set
+\[
+\beta=\min_\alpha\frac1{r_\alpha},
+\qquad
+M=\sum_\alpha
+\frac{4r_\alpha}
+{\sqrt{2\pi}\,c_\alpha^{1/r_\alpha}}.
+\]
+Then, for \(0\le u\le1\),
+\[
+\boxed{
+\sum_j\mathbb P(\Gamma_j\le u)\le Mu^\beta.
+}
+\tag{5}
+\]
+The sum over frozen histories is unconditional. No claim that the Gaussian seed remains Gaussian after conditioning on a selection history is needed.
+
+For a polynomial contrast of degree \(r\), choose a unit \(v\) for which its top homogeneous part \(P_r(v)\ne0\). Then
+\[
+\partial_v^rP=r!P_r(v),
+\]
+giving an explicit \(\beta=1/r\).
+Proved — Corollary 10: explicit small-learning-rate threshold
+Suppose, for a frozen contrast and a unit \(v\),
+\[
+\partial_v f(g,\eta_0)\ge c_0>0
+\]
+and
+\[
+|\partial_v f(g,\eta)-\partial_v f(g,\eta_0)|
+\le C|\eta-\eta_0|
+\]
+uniformly in \(g\).
+
+For
+\[
+|\eta-\eta_0|\le \frac{c_0}{2C},
+\]
+the contrast obeys
+\[
+\mathbb P(|f(G,\eta)|\le u)
+\le
+2\sqrt{\frac2\pi}\frac{u}{c_0}.
+\]
+Proof. The derivative stays at least \(c_0/2\); apply (4). \(\square\)
+
+This is a useful engine certificate: propagate derivatives with respect to the Gaussian seed, prove the bound \(C\), and emit the resulting learning-rate interval. The derivative must be taken through the unrolled trained score, including stream and optimizer dependence.
+Proved — Counterexample 11: analyticity and an almost-everywhere local diffeomorphism do not imply a power modulus
+Let
+\[
+f(G)=e^{-e^{G^2}},\qquad G\sim N(0,1).
+\]
+This is real analytic and strictly positive; its derivative vanishes only at \(G=0\). Nevertheless,
+\[
+\mathbb P(f(G)\le u)
+=
+\mathbb P\!\left(G^2\ge\log\log(1/u)\right)
+\]
+decays more slowly than every \(u^\beta\), \(\beta>0\).
+
+Proof. Put \(u_R=e^{-e^{R^2}}\), \(R\ge1\). Integrating the Gaussian density on \([R,R+1/R]\),
+\[
+\mathbb P(|G|\ge R)
+\ge
+\frac{e^{-3/2}}{R\sqrt{2\pi}}e^{-R^2/2}.
+\]
+Its ratio to \(u_R^\beta=e^{-\beta e^{R^2}}\) tends to infinity. \(\square\)
+
+Thus the strongest general analytic conclusion is a qualitative margin modulus. An explicit global power requires an additional certificate such as (2)–(4), or controlled local sublevel bounds together with tail estimates.
+5. What is true about bad learning rates without analyticity?
+Proved — Counterexample 12: the bad set need not be closed for either SGD or Adam
+There is a one-step example with nondegenerate Gaussian initial scores and bounded, globally Lipschitz \(C^\infty\) gradients.
+
+Choose a smooth function \(q\) such that
+\[
+q(1)=1,\qquad q(x)>1\quad(x\ne1),
+\]
+with positive-length plateau intervals \(I_j\to1\) on which
+\[
+q(x)=\eta_j>1,\qquad \eta_j\downarrow1.
+\]
+Choose a smooth cutoff \(\chi\), equal to one on those intervals and near \(1\), supported in \((1/2,3/2)\). Set
+\[
+r(x)=\frac{\chi(x)x}{2q(x)}.
+\]
+Then \(r\) is smooth, compactly supported, and \(0\le r<1\).
+
+Take \(E=2,k=1,h=1_d\), row 1 of the table, and
+\[
+x=s_1-s_2,
+\]
+which has a nondegenerate Gaussian law.
+
+For SGD, use a router regularizer \(U\) with
+\[
+U'(x)=r(x).
+\]
+The contrast update is
+\[
+x'=x-2\eta r(x).
+\]
+For first-step bias-corrected Adam with effective damping \(\varepsilon>0\), use
+\[
+U'(x)=\frac{\varepsilon r(x)}{1-r(x)}.
+\]
+Its first update gives the same map:
+\[
+x'
+=
+x-2\eta\frac{U'(x)}{|U'(x)|+\varepsilon}
+=
+x-2\eta r(x).
+\]
+At \(\eta=\eta_j\), every \(x\in I_j\) is mapped to zero, so the tie probability is positive. At \(\eta=1\),
+\[
+x'=x\left(1-\frac{\chi(x)}{q(x)}\right)
+\]
+vanishes only at \(x=0\) or \(x=1\), both Gaussian-null. Therefore the bad rates accumulate at a good rate.
+
+For completeness, such a \(q\) has an explicit smooth construction. Start with
+\[
+\delta_0(u)=
+\begin{cases}
+e^{-1/u^2},&u\ne0,\\
+0,&u=0.
+\end{cases}
+\]
+Around \(u_j=2^{-j}\), use disjoint smooth bumps of radius \(u_j/8\) to replace \(\delta_0\) on smaller intervals by \(e^{-4^j}\). Let the resulting function be \(\delta\), and set \(q(x)=1+\delta(x-1)\). On those supports, every derivative is bounded by a polynomial in \(2^j\) times \(e^{-c4^j}\); hence all derivatives tend to zero at the accumulation point. Thus \(q\) is \(C^\infty\), positive above \(1\) away from \(x=1\), with the required plateaus.
+
+The Adam construction is realized in row 1 by taking physical damping \(\varepsilon/\sqrt d\) and learning rate \(\eta/\sqrt d\). \(\square\)
+Proved — nondegenerate initialization still does not guarantee a null bad set
+Let
+\[
+h=a1_d,\qquad a_0=1,
+\]
+and arrange a task loss \(\frac12a^2\) independent of the routing decision—for example, identical experts returning \(h\).
+
+A fixed hidden-parameter SGD rate \(1\) gives \(a_1=0\). A first Adam step with effective damping \(\varepsilon\) and hidden rate \(1+\varepsilon\) also gives \(a_1=0\).
+
+After that step, all router scores vanish for every router learning rate. This satisfies nondegenerate initial routing and can have an entirely analytic frozen limit. The missing hypothesis is noncollapse of the trained stream/readout map.
+
+The second row of your table supplies an even simpler all-rates failure at time zero when initial selection biases are equal.
+Proved — Theorem 13: a weaker countability theorem for a closed SGD limit
+There is a useful alternative requiring only \(C^1\) regularity.
+
+Assume the limiting program itself has a closed state \(X\in\mathbb R^m\) with an absolutely continuous initial law. Every frozen update has form
+\[
+X'=X-\eta V_h(X),
+\qquad V_h\in C^1,
+\]
+with \(V_h\) independent of \(\eta\). Assume all routing boundary sets are Lebesgue-null subsets of this state space. There are finitely many update types and histories.
+
+Then boundary avoidance fails at at most countably many learning rates.
+
+Proof. For fixed \(x,h\),
+\[
+p_{h,x}(\eta)=\det(I-\eta DV_h(x))
+\]
+is a polynomial of degree at most \(m\) with constant term \(1\), so has at most \(m\) roots.
+
+On a bounded box \(Q\), for any finite set of distinct rates,
+\[
+\sum_{\eta}
+\operatorname{Leb}\{x\in Q:p_{h,x}(\eta)=0\}
+\le m\,\operatorname{Leb}(Q).
+\]
+Thus only finitely many rates can have a singular set of measure at least \(1/j\) in \(Q\). Taking countable unions over \(j\) and boxes shows that only countably many rates have positive-measure singular sets.
+
+Outside them, the local inverse theorem and a countable cover show that each update pulls Lebesgue-null sets back to null sets. Hence it preserves absolute continuity. Restricting a density to a selection event also preserves absolute continuity. Induct through
