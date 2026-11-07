@@ -48,7 +48,7 @@ CONVOLUTION_SIZES = 0.3     # 8-32 channels through 3-tap kernels: the taps' con
 L2_SIZES = 0.15             # 4-16 entries normalised: the norm's 1/count correction
 BRACKET_SIZES = 0.1         # 16-256 positions at d_model 64: the q, k, v gradients against the CLT / coherent bracket
 ATTENTION_SIZES = 0.2       # the same: the scores' and weights' forward scales, through the softmax's 1/T corrections
-GRAPH_SIZES = 0.3           # widths 32-128 over one graph's 6 nodes: few coordinates per measured tensor
+GRAPH_SIZES = 0.3           # widths 32-128, 6 nodes: a finite-size bias bound, not derived; n^1/2 mutations fire at it
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
 GRAPH_SEEDS = 24             # powered by the same rule: `off` counts an underpowered check as a failure
@@ -681,9 +681,10 @@ def test_frontend_fixed_node_map_conformance(aggregate):
 
 @pytest.mark.parametrize("aggregate", ["gather", "index_add", "scatter_add", "dense"])
 def test_frontend_fixed_node_map_conformance_fires_on_a_mutated_rule(aggregate):
-    """The same measurement at the same allowance flags the map after the aggregation with its lr raised by n^1."""
+    """The same measurement at the same allowance flags the map after the aggregation with its lr raised by n^1/2."""
     def mutate(rules):
-        rules["lin2.weight"] = replace(rules["lin2.weight"], lr=rules["lin2.weight"].lr + Mono.of(width=1))
+        rule = rules["lin2.weight"]
+        rules["lin2.weight"] = replace(rule, lr=rule.lr + Mono.of(width=Fraction(1, 2)))
         return rules
 
     _, checks = _node_map_checks(aggregate, mutate)
@@ -749,9 +750,9 @@ def test_frontend_grouped_softmax_node_map_conformance():
 
 @pytest.mark.slow           # ~15 s: 163 seeds
 def test_frontend_grouped_softmax_node_map_conformance_fires_on_a_mutated_rule():
-    """The same measurement flags the score vector with its init raised by n^1."""
+    """The same measurement flags the score vector with its init raised by n^1/2."""
     def mutate(rules):
-        rules["att"] = replace(rules["att"], init_std=rules["att"].init_std + Mono.of(width=1))
+        rules["att"] = replace(rules["att"], init_std=rules["att"].init_std + Mono.of(width=Fraction(1, 2)))
         return rules
 
     assert any(f.startswith("forward sum_1 ") for f in validate.fired(_attention_checks(mutate), GRAPH_SIZES))
