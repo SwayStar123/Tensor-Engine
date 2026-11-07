@@ -3201,7 +3201,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         for axis in axes:
             for v, x in attempt(axis).items():
                 values[v][axis] = x
-        derivation = evaluate_at(values, unsettled=True)    # returned with `unsettled`: its readers check it
+        derivation = evaluate_at(values, unsettled=True)
+        if not derivation.settled:      # returned with `unsettled`; no desideratum or stream pin is read off it
+            return derivation
         lowered = False
         for axis in axes:
             failing = violated(derivation, {axis: Fraction(1)}) if mode[axis] != "rejected" else ()
@@ -3316,9 +3318,13 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     derivation.desiderata_builder = desiderata
     derivation.pruning = desiderata_build().pruning
-    if not couplings or not derivation.settled:     # unsettled: no rule is sampled off its rows (it is refused)
+    if not couplings:
         return derivation
     _drop_superseded(since, variables, values)
+    if not derivation.settled:      # no rule is sampled off its rows (it is refused)
+        derivation.joint_optimality_unchecked.append(
+            f"every coupled rule: not sampled, the derivation did not settle; {PRODUCT_KEPT}")
+        return derivation
     evaluators = _gradient_evaluators.get()
     names = [str(v) for v in variables]
     for certificate in since.made()[0]:     # this solve's: an earlier or nested one's may have other variables

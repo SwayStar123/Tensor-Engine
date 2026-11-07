@@ -101,3 +101,17 @@ def test_sweeps_settle_at_the_least_fixed_point_and_refuse_a_geometric_approach(
     assert _swept(writes(True), monkeypatch) == (True, n(width="31/16"))
     settled, last = _swept(writes(False), monkeypatch)
     assert not settled and last.le(n(width=2)) and last != n(width=2)
+
+
+def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch):
+    """With one stream sweep the deep transformer's rounds do not settle: it is returned unsettled at once, its per-axis
+    product named unchecked, no coupled rule sampled off its rows; with enough sweeps it settles and holds its inits."""
+    from tensor_engine import derive_for
+    from tensor_engine.model_zoo.models import deep_transformer
+    settled = derive_for(deep_transformer(), ADAM)
+    assert settled.settled and settled.held_inits
+    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
+    d = derive_for(deep_transformer(), ADAM)
+    assert d.unsettled and not d.coupled and not d.held_inits
+    assert d.joint_optimality_unchecked == [
+        f"every coupled rule: not sampled, the derivation did not settle; {solve.PRODUCT_KEPT}"]
