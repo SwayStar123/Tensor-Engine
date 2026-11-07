@@ -57,6 +57,7 @@ NOT_EXPONENT_READS = {
     "KEY_POSITION_NULL": "the softmax / contraction invariances (`Primitive.invariance`)",
     "ATTENTION_VALUE_WEIGHT_GRADIENT": "coefficient certificates, `Primitive.averaging`",
     "ATTENTION_AVERAGE_ENERGY": "coefficient certificates, `Primitive.averaging`",
+    "SINKHORN_COLUMN_SENSITIVITY": "the sinkhorn copy rule's stated assumptions (`sinkhorn._copy_defect`)",
 }
 # The registered activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md P0.8.1),
 # not a silent one; a new primitive must be added to the model, a new activation to the model or this list

@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import provenance, rulelang, rules
 from ..capture import Law
 from ..assumptions import Stated
-from ..claims import SINKHORN_EXECUTED
+from ..claims import SINKHORN_COLUMN_SENSITIVITY, SINKHORN_EXECUTED
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
@@ -16,14 +16,11 @@ ROWS = Var("rows_size")
 
 BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
-    "the logits satisfy |Z_ij| <= H with H bounded independently of the scaling axes, and positive epsilon satisfies "
-    "4 exp(8 H) eps <= 1; then every executed entry is Theta(1/n) uniformly in the iteration count "
-    "(claims.SINKHORN_EXECUTED). The derivative's constant is the one of claims.SINKHORN_STEP_DERIVATIVE, "
-    "proved for pure normalisations; an executed eps > 0 step changes an entry's relative size by at most a factor "
-    "of two per normalisation (the log-ratio lemmas of claims.SINKHORN_EXECUTED), so for the fixed iters the "
-    "constant is O(1) (4^iters-type), not iteration-uniform; logits whose range grows (a sharpening assignment) "
-    "make the entries and the derivative rules under-estimates",
-    consequence=("sinkhorn_executed",))
+    "|Z_ij| <= H with H bounded independently of the scaling axes and 4 exp(8 H) eps <= 1: entries are Theta(1/n) "
+    "uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's constant is 4^iters-type; the "
+    "column-sum defect follows claims.SINKHORN_COLUMN_SENSITIVITY (eps <= 1/2, real arithmetic); a growing logit "
+    "range (sharpening) makes these rules under-estimates",
+    consequence=("sinkhorn_executed", "sinkhorn_column_sensitivity"))
 
 POSITIVE_EPS_TRANSFER = Stated(
     "positive sinkhorn epsilon transfer",
@@ -38,28 +35,24 @@ UNIFORM_INIT_MIXING = Stated(
 
 
 def _copy_defect(op, decay) -> tuple[Stated, ...]:
-    """What the copy rule assumes about the executed column sums of identical input copies at ``op``: nothing for a
-    growing matrix without a declared decay, whose source-constant term the whole gradient bounds
-    (`Sinkhorn._source_constant`)."""
-    iters, eps = op.attrs["iters"], op.attrs["eps"]
-    open_target = ("C and rho < 1 are unproved (open Lean target: executed Sinkhorn column-sum sensitivity <= "
-                   "eps C rho^(K-1), docs/todo.md P0.10.1)")
-    if decay.powers:
-        gamma = ", ".join(f"{a}: {p}" for a, p in decay.powers)
-        return (Stated("declared Sinkhorn iteration growth",
-                       "the iteration count grows with the scaling axes so that C rho^(K-1) <= c prod "
-                       f"N_axis^(-gamma_axis) (C with any matrix-size factor), gamma = {{{gamma}}} "
-                       f"(Assumptions.sinkhorn_defect_decay); the traced K={iters} is the model's count at the traced "
-                       "size and is not checked against it; on copied input streams the copy rule's source-constant "
-                       f"term takes the eps scale minus gamma; {open_target}"),)
-    if op.attrs["rows"].size.powers:
+    """The copy rule's assumptions on the column sums of identical input copies at ``op``. The defect's logit
+    gradient is eps C rho^(K-1) in l1 (SINKHORN_COLUMN_SENSITIVITY: C n-free, H of BOUNDED_LOGITS, rate at H + 1), so
+    a fixed count on a fixed-size matrix states nothing (a growing one keeps the whole gradient); only a declared
+    growth of the count does, and its C may carry a matrix-size factor (an RMS exponent from an l1 bound)."""
+    if "column_sum_sensitivity" not in SINKHORN_COLUMN_SENSITIVITY.facts:
+        raise DerivationError("the sinkhorn copy rule needs the column-sum sensitivity of "
+                              "claims.SINKHORN_COLUMN_SENSITIVITY")
+    if not decay.powers:
         return ()
-    return (Stated("fixed Sinkhorn iteration count",
-                   f"the iteration count K={iters} is fixed along every scaling axis, so on identical input copies "
-                   f"SINKHORN_EXECUTED bounds the source-constant logit cotangent by eps (eps={eps:g}, at its "
-                   f"numeric-scale exponent) times a 4^K-type constant times the cotangent, without the contraction "
-                   "rho^(K-1) (an upper bound: executed, the defect is eps C rho^(K-1), its contraction rho^(K-1) "
-                   "unproved, docs/todo.md P0.10.1)"),)
+    gamma = ", ".join(f"{a}: {p}" for a, p in decay.powers)
+    return (Stated("declared Sinkhorn iteration growth",
+                   "the iteration count grows with the scaling axes so that C rho^(K-1) <= c prod "
+                   f"N_axis^(-gamma_axis) (C with any matrix-size factor), gamma = {{{gamma}}} "
+                   f"(Assumptions.sinkhorn_defect_decay); the traced K={op.attrs['iters']} is the model's count "
+                   "at the traced size and is not checked against it; on copied input streams the copy rule's "
+                   "source-constant term takes the eps scale minus gamma; claims.SINKHORN_COLUMN_SENSITIVITY "
+                   "bounds the l1 norm of the logit gradient with C n-free, so per entry (RMS) C may grow like the "
+                   "matrix size"),)
 
 
 class Sinkhorn(Primitive):
@@ -155,7 +148,7 @@ class Sinkhorn(Primitive):
                  Do(Require(DX, BOUNDED_CHANGE), claim("SINKHORN_STEP_DERIVATIVE", v=DX, size=ROWS))),
         # the adjoint of the change map: the same bound
         backward=(claim("SINKHORN_STEP_DERIVATIVE", v=G, size=ROWS),))
-    claims = rule_set.claims()
+    claims = rule_set.claims() + ("SINKHORN_COLUMN_SENSITIVITY",)     # the copy rule reads its fact
 
     def fixed_sums(self, op):
         # the final column step makes the sums over the row axis s / (s + eps): exactly one only for eps = 0
@@ -214,8 +207,8 @@ class Sinkhorn(Primitive):
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """The logits' gradient on copies along the rows is the source-centered reading. Exact column sums (eps = 0)
         annihilate the source-constant part; with eps > 0 it is the copy defect times the cotangent
-        (`_source_constant`): eps times a K-fixed constant for a fixed iteration count (proved), contracted by the declared growth
-        (`Assumptions.sinkhorn_defect_decay`) otherwise (the executed contraction eps C rho^(K-1) is unproved)."""
+        (`_source_constant`): eps times a K-fixed constant for a fixed iteration count, contracted by the declared
+        growth (`Assumptions.sinkhorn_defect_decay`) otherwise (eps C rho^(K-1) in l1: SINKHORN_COLUMN_SENSITIVITY)."""
         grads = rules.backward(op, xs, g, p, factor, a)
         axis = op.attrs["rows"].name
         scale = None if op.attrs["eps"] == 0 else numeric_scales.get((op.output.name, "eps"), ONE)

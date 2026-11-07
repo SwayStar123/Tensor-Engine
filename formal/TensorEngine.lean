@@ -89,3 +89,4 @@ import TensorEngine.Axioms.VardimUniform
 import TensorEngine.Axioms.VardimPL
 import TensorEngine.Axioms.AbsInt
 import TensorEngine.Axioms.HyperDepth
+import TensorEngine.Axioms.SinkhornSensitivity
