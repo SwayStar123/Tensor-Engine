@@ -3,10 +3,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from numbers import Integral, Real
+from pathlib import Path
+import sys
 
 import numpy as np
 from scipy.optimize import minimize, minimize_scalar
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 from tensor_engine import Mono, TrainingScale
 from tensor_engine.calculus import Elementwise
 from tensor_engine.sde import schedule
