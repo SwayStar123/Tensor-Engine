@@ -8,7 +8,7 @@ namespace TensorEngine
 
 #print axioms sinkhorn_leakage_identity_holds
 #print axioms sinkhorn_stack_sup_identity_holds
-#print axioms hyper_consensus_feedback_identity_holds
+#print axioms sinkhorn_stack_consensus_identity_holds
 #print axioms HyperDepth.depth_scaled_stack_witness
 
 end TensorEngine

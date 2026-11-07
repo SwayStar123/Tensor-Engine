@@ -2,18 +2,21 @@
 
 (a) names and Lean templates;
 (b) the executed `torch_ops.sinkhorn` (float64): column sums at most n / (n + eps) for iters >= 2, which iters = 1
-    can exceed (so the hypothesis is needed);
-(c) the sup-norm bound on executed `torch_ops.sinkhorn` mixers run through the executed `torch_ops.hyper_update`;
-(d) the abstract-mixer bounds (disagreement per block and summed over depth, summed feedback) on the executed
-    `torch_ops.hyper_update` with doubly stochastic mixings whose contraction rho is measured as the largest singular
-    value of M^T on zero-sum vectors.
+    can exceed (so the hypothesis is needed); under bounded logits within 4 exp(8 H) eps of one;
+(c) the sup-norm bounds (discounted and geometric) on executed `torch_ops.sinkhorn` mixers run through the executed
+    `torch_ops.hyper_update`;
+(d) the disagreement (per block and summed over depth) and conditional feedback bounds on the executed stack, the
+    mixers' contraction rho measured as the largest singular value of M^T on zero-sum vectors and R as the largest
+    sup norm of the run.
 """
 from __future__ import annotations
+
+import math
 
 import pytest
 import torch
 
-from tensor_engine.claims.hyper_depth import (AREA, CLAIMS, HYPER_CONSENSUS_FEEDBACK, SINKHORN_LEAKAGE,
+from tensor_engine.claims.hyper_depth import (AREA, CLAIMS, SINKHORN_LEAKAGE, SINKHORN_STACK_CONSENSUS,
                                               SINKHORN_STACK_SUP)
 from tensor_engine.torch_ops import hyper_update, sinkhorn
 
@@ -25,7 +28,7 @@ SLACK = 1 + 1e-12
 
 def test_area_and_claim_names():
     assert AREA == "HyperDepth"
-    assert [c.name for c in CLAIMS] == ["sinkhorn_leakage", "sinkhorn_stack_sup", "hyper_consensus_feedback"]
+    assert [c.name for c in CLAIMS] == ["sinkhorn_leakage", "sinkhorn_stack_sup", "sinkhorn_stack_consensus"]
     assert all(not c.terms and not c.facts for c in CLAIMS)
 
 
@@ -35,7 +38,7 @@ def test_lean_templates_fill_and_name_the_executed_ops():
         assert f"def {claim.name}_identity : Prop" in claim.lean()
     assert "Ops.sinkhorn iters eps" in SINKHORN_LEAKAGE.lean()
     assert "Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l))" in SINKHORN_STACK_SUP.lean()
-    assert "Ops.hyperUpdate" in HYPER_CONSENSUS_FEEDBACK.lean()
+    assert "Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l))" in SINKHORN_STACK_CONSENSUS.lean()
 
 
 # ----- (b) the executed Sinkhorn leaks mass --------------------------------------------------------------------------
@@ -49,12 +52,20 @@ def _logits(n, scale, seed, batch=20):
 @pytest.mark.parametrize("eps", [1e-3, 0.1, 1.0])
 @pytest.mark.parametrize("iters", [2, 3, 20])
 @pytest.mark.parametrize("scale", [1.0, 100.0])
-def test_column_sums_and_defect_follow_the_leakage_bound(n, eps, iters, scale):
-    out = sinkhorn(_logits(n, scale, n), iters, eps)
-    columns = out.sum(-2)
-    bound = n / (n + eps)
-    assert (columns <= bound * SLACK).all()
-    assert (1 - columns >= eps / (n + eps) / SLACK).all()
+def test_column_sums_follow_the_leakage_bound(n, eps, iters, scale):
+    columns = sinkhorn(_logits(n, scale, n), iters, eps).sum(-2)
+    assert (columns <= n / (n + eps) * SLACK).all()
+
+
+@pytest.mark.parametrize("n", [1, 2, 4, 16])
+@pytest.mark.parametrize("h", [0.0, 0.1, 0.4])
+@pytest.mark.parametrize("iters", [2, 3, 20])
+def test_bounded_logit_column_defect(n, h, iters):
+    eps = 1 / (4 * math.exp(8 * h))  # the largest eps the hypothesis allows
+    logits = (2 * torch.rand(20, n, n, generator=torch.Generator().manual_seed(n), dtype=DT) - 1) * h
+    defect = (sinkhorn(logits, iters, eps).sum(-2) - 1).abs()
+    assert (defect <= 4 * math.exp(8 * h) * eps * SLACK).all()
+    assert (defect > 0).all()
 
 
 def test_one_iteration_can_exceed_the_bound():
@@ -86,10 +97,12 @@ def test_executed_sinkhorn_stack_sup_norm_upper_bound(n, d, L, iters, eps, scale
         x.append(hyper_update(x[-1], mixing, c, b, sigma))
     for l in range(L + 1):
         bound = q ** l * x[0].abs().max().item() + sum(q ** (l - 1 - j) * writes[j] for j in range(l))
-        assert x[l].abs().max().item() <= bound * SLACK
+        geometric = q ** l * x[0].abs().max().item() + max(writes) * (n + eps) / eps
+        assert x[l].abs().max().item() <= min(bound, geometric) * SLACK
+        assert bound <= geometric * SLACK
 
 
-# ----- (d) abstract doubly stochastic mixers on the executed update ------------------------------------------------
+# ----- (d) disagreement and feedback on the executed Sinkhorn stack -------------------------------------------------
 
 def _frob(x):
     return x.norm()
@@ -99,28 +112,22 @@ def _dev(x):
     return x - x.mean(0, keepdim=True)
 
 
-def _doubly_stochastic(n, g):
-    """(1 - s) times a convex combination of permutations plus s times the uniform matrix."""
-    weights = torch.rand(n, generator=g, dtype=DT)
-    weights /= weights.sum()
-    perms = sum(w * torch.eye(n, dtype=DT)[torch.randperm(n, generator=g)] for w in weights)
-    s = 0.2 + 0.5 * torch.rand(1, generator=g, dtype=DT).item()
-    return (1 - s) * perms + s * torch.ones(n, n, dtype=DT) / n
-
-
 def _rho(m):
     """Largest singular value of M^T on the zero-sum vectors."""
     n = m.shape[0]
     return torch.linalg.matrix_norm(m.T @ (torch.eye(n, dtype=DT) - torch.ones(n, n, dtype=DT) / n), ord=2).item()
 
 
-@pytest.mark.parametrize("n,d,L,beta,gamma", [(2, 3, 12, 1.0, 1.0), (4, 5, 30, 0.5, 1.0), (6, 2, 60, 1.0, 0.7)])
-def test_disagreement_and_feedback_obey_the_r1_bounds(n, d, L, beta, gamma):
+@pytest.mark.parametrize("n,d,L,iters,h,beta,gamma", [(2, 3, 12, 2, 0.1, 1.0, 1.0), (4, 5, 30, 3, 0.3, 0.5, 1.0),
+                                                      (6, 2, 60, 20, 0.2, 1.0, 0.7)])
+def test_disagreement_and_feedback_on_the_executed_stack(n, d, L, iters, h, beta, gamma):
     g = torch.Generator().manual_seed(n * L)
+    eps = 1 / (4 * math.exp(8 * h))
+    delta = 4 * math.exp(8 * h) * eps
     h_beta = (1.0 / L) ** beta
     h_gamma = (1.0 / L) ** gamma
     sigma = 0.7
-    mixings = [_doubly_stochastic(n, g) for _ in range(L)]
+    mixings = [sinkhorn((2 * torch.rand(n, n, generator=g, dtype=DT) - 1) * h, iters, eps) for _ in range(L)]
     writes = [torch.randn(n, generator=g, dtype=DT) for _ in range(L)]
     branches = [torch.randn(d, generator=g, dtype=DT) for _ in range(L)]
     derivs = [torch.randn(n, n, generator=g, dtype=DT) for _ in range(L)]
@@ -133,10 +140,12 @@ def test_disagreement_and_feedback_obey_the_r1_bounds(n, d, L, beta, gamma):
     x = [torch.randn(n, d, generator=g, dtype=DT)]
     for m, c, b in zip(mixings, writes, branches):
         x.append(hyper_update(x[-1], m, c, b, sigma))
+    radius = max(s.abs().max().item() for s in x)
+    forcing = h_gamma * w0 + math.sqrt(n * d) * delta * radius
     y = [_frob(_dev(s)).item() for s in x]
     for l in range(L + 1):
-        assert y[l] <= (rho ** l * y[0] + w0 / coupling * (h_gamma / h_beta)) * SLACK  # disagreement per block
-    assert h_beta * sum(y[:L]) <= (y[0] + w0 * L * h_gamma) / coupling * SLACK  # summed over depth
+        assert y[l] <= (rho ** l * y[0] + forcing / (coupling * h_beta)) * SLACK  # disagreement per block
+    assert h_beta * sum(y[:L]) <= (y[0] + L * forcing) / coupling * SLACK  # summed over depth
     feedback = sum(_frob(dm.T @ s).item() for dm, s in zip(derivs, x))
-    assert feedback <= dm_alpha / coupling * (y[0] + w0 * L * h_gamma) * SLACK  # summed feedback
+    assert feedback <= dm_alpha / coupling * (y[0] + L * forcing) * SLACK  # summed feedback given hop
     assert feedback > 0

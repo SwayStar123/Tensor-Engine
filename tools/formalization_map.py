@@ -573,7 +573,7 @@ RESEARCH_AREA_REASONS = {
     "VardimPoincare": "Gaussian Poincare and Lipschitz moment research for the pseudo-Lipschitz VarDim theorem, not a shipped rule",
     "VardimUniform": "research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem, not a shipped rule",
     "VardimPL": "research infrastructure for the pseudo-Lipschitz VarDim master theorem (round D), not a shipped rule",
-    "HyperDepth": "executed Sinkhorn leakage and the sup-norm stack bound; abstract-mixer consensus bounds (FIXED_MIXING, positive-eps transfer); cited by the per-op Sinkhorn leakage assumption (`Sinkhorn._leakage`), not a rule",
+    "HyperDepth": "executed Sinkhorn leakage, the sup-norm stack bound and consensus bounds on the executed stack; the per-op Sinkhorn leakage assumption (`Sinkhorn._leakage`) lists the first two as special cases, nothing reads the consensus claim, not a rule",
     "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",
     "AdamRelu": "Adam/ReLU limit research, not a shipped rule",

@@ -71,4 +71,34 @@ theorem sinkhorn_stack_sup_le {iters : ℕ} {eps σ : ℝ} (heps : 0 < eps) (hit
     (fun l i j => ((sinkhorn_exec_defect eps heps.le iters (Z l)).1 i j).le)
     (fun l k => sinkhorn_column_sum_le (Fin.pos k) heps hiters (Z l) k)
 
+/-- Writes of sup norm at most `W` add at most `W (n+eps)/eps` in total (the geometric sum of the stack bound),
+so the stream collapses for any depth-scaled write. -/
+theorem sinkhorn_stack_sup_geom {iters : ℕ} {eps σ : ℝ} (heps : 0 < eps) (hiters : 2 ≤ iters)
+    (Z : ℕ → Fin n → Fin n → ℝ) (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ) (W : ℝ)
+    (hX : ∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l))
+    (hW : ∀ j, ‖fun k r => σ * (c j k * b j r)‖ ≤ W) :
+    ∀ l, ‖X l‖ ≤ ((n : ℝ) / (n + eps)) ^ l * ‖X 0‖ + W * ((n + eps) / eps) := by
+  intro l
+  set q := (n : ℝ) / (n + eps)
+  have hpos : (0 : ℝ) < n + eps := by positivity
+  have hq0 : 0 ≤ q := by positivity
+  have h1q : 1 - q = eps / (n + eps) := by simp only [q]; field_simp; ring
+  have hW0 : 0 ≤ W := (norm_nonneg _).trans (hW 0)
+  have hgeom : ∑ i ∈ range l, q ^ i ≤ (n + eps) / eps := by
+    have hm := mul_neg_geom_sum q l
+    rw [h1q] at hm
+    rw [le_div_iff₀ heps]
+    have hql : 0 ≤ q ^ l := pow_nonneg hq0 l
+    have : eps / (n + eps) * ∑ i ∈ range l, q ^ i ≤ 1 := by linarith
+    rw [div_mul_eq_mul_div, div_le_one hpos] at this
+    linarith
+  calc ‖X l‖ ≤ q ^ l * ‖X 0‖ + ∑ j ∈ range l, q ^ (l - 1 - j) * ‖fun k r => σ * (c j k * b j r)‖ :=
+        sinkhorn_stack_sup_le heps hiters Z X c b hX l
+    _ ≤ q ^ l * ‖X 0‖ + ∑ j ∈ range l, q ^ (l - 1 - j) * W := by
+        gcongr with j
+        exact hW j
+    _ = q ^ l * ‖X 0‖ + W * ∑ i ∈ range l, q ^ i := by
+        rw [← sum_mul, sum_range_reflect (fun i => q ^ i) l, mul_comm _ W]
+    _ ≤ q ^ l * ‖X 0‖ + W * ((n + eps) / eps) := by gcongr
+
 end TensorEngine.HyperDepth
