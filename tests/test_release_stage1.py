@@ -368,6 +368,7 @@ def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_fast(tmp_path)
     assert not any(row["passed"] for row in changes)
 
 
+@pytest.mark.slow
 def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_at_its_derived_count(tmp_path):
     """lr ~ width^-0.6 (twice the n^-DECAY shift): the gate fires at the count the power rule derives from a pilot of
     this arm (`seeds.power` on the pilot's low-side a and spread: the smallest count >= 2 at which a fit fails its
