@@ -3,6 +3,37 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-07 — The first test of the engine's weak-force duration rule: 0.33 against one half, unresolved between p23's cap and spectrum law
+
+**What it tests.** The 2026-10-02 γ = 0.36 was HyperP (`experiments/peak_horizon.py` at 424818eea, removed in #58
+(300de25e7)), whose duration lr the engine leaves undetermined on its hidden matrices and unembed (weak force), so it
+tested nothing. Here mup Adam with fixed betas
+(0.9, 0.99) gets B^½ D^-½ on every parameter (`duration_gamma.engine_gamma`). That rule rests on the weak-force
+convention A ∝ σ D^-½, which the engine asserts rather than derives. γ therefore tests that convention, against p23's
+alternatives: a cap, or a residual spectrum. A signal profile A/σ ∝ D^-ω is another candidate.
+
+**Setup.** Task 93, CPU, shipped path. d_model 32 with 5 seeds (d_model 64 with 3), seq 32, batch 16. The estimand is the
+optimum of the seed-median val curve (the typical run). The seed-mean curve's optimum (the expected loss, which p23
+Thms 5 and 7 concern) is reported alongside. A verdict "excludes" a value only when the percentile, basic and
+jackknife-t 95% intervals all do.
+- **γ (median / mean curve):** cosine 0.327 / 0.332 over 1k–32k; linear 0.414 / 0.318 and constant 0.566 / 0.395 over
+  1k–16k. Every slope excludes 0 and none excludes ½. For cosine the bootstrap percentile interval [0.065, 0.337] has the
+  point at its top (bias −0.05) and the basic interval [0.318, 0.590] holds ½. d_model 64: 0.17, not distinguishable.
+- **Spectrum law (Thm 5) not excluded.** q is the bias decay L∞ + C t^-q of a constant-lr run, over the sweep's own lr
+  time t = 2^k I_s T at the tuned peaks k, for T = 1k–16k (t = 9–67).
+  - Batch 16: q = 0.46 [0.31, 0.61] at lr 2^-10 and 0.39 [0.08, 0.71] at lr 2^-9 (5 seeds each). The two lrs differ by
+    0.02 in L(t) against a 0.13 drop.
+  - Batch 256, lr 2^-9: q = 0.55 [0.28, 0.82] (5 seeds), excluding the 59/48 that Thm 5 needs for γ = 0.36. But at
+    q's upper end Thm 5 allows cosine γ up to 0.13, which overlaps the percentile interval [0.065, 0.337]. Its L(t)
+    sits 0.10–0.12 below batch 16's, so noise build-up dominates the batch-16 curves. Whether batch 256 is noise-free
+    is unchecked (one batch size).
+  - A single-seed GGN heat-trace q at step 800 (0.09 [−0.20, 0.37], mostly unconverged) does not settle it.
+- **Cap (Cor. 4.1) not excluded.** The optimum is flat over 1k–4k and the cap fit breaks at 2.9k. The bend test (p 0.26)
+  rejects a true cap 34% of the time at 5 seeds and 83% at 40, in a simulator at the measured operating point. That
+  simulator does not reproduce the real bootstrap bias, so its calibration is approximate. The edge ratio is a lower
+  bound (seed 0) and cannot exclude a cap.
+- **Slow mode:** some (init, data) pairs train about 0.1 nats worse from early on, at some lrs. This separates the median
+  and mean estimands.
 ## 2026-11-06 — The gain-1 cycle's mixture bounds a feedback expansion's RMS
 
 Refines the gain-1-cycle entry below (HyperFeedback claims, p18). Two executed stacks of hyper-residual blocks differ by
