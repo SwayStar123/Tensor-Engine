@@ -5,9 +5,10 @@
     can exceed (so the hypothesis is needed); under bounded logits within 4 exp(8 H) eps of one;
 (c) the sup-norm bounds (discounted and geometric) on executed `torch_ops.sinkhorn` mixers run through the executed
     `torch_ops.hyper_update`;
-(d) the disagreement (per block and summed over depth) and conditional feedback bounds on the executed stack, the
-    mixers' contraction rho measured as the largest singular value of M^T on zero-sum vectors and R as the largest
-    sup norm of the run.
+(d) the disagreement (per block and summed over depth) and conditional feedback bounds on the executed stack at
+    h_beta = h_gamma = 1, the mixers' contraction rho measured as the largest singular value of M^T on zero-sum
+    vectors and R as the largest sup norm of the run; the random zero-column-sum Dm are unrelated to the mixers, so
+    this checks the inequality, not a derivative.
 """
 from __future__ import annotations
 
@@ -118,14 +119,11 @@ def _rho(m):
     return torch.linalg.matrix_norm(m.T @ (torch.eye(n, dtype=DT) - torch.ones(n, n, dtype=DT) / n), ord=2).item()
 
 
-@pytest.mark.parametrize("n,d,L,iters,h,beta,gamma", [(2, 3, 12, 2, 0.1, 1.0, 1.0), (4, 5, 30, 3, 0.3, 0.5, 1.0),
-                                                      (6, 2, 60, 20, 0.2, 1.0, 0.7)])
-def test_disagreement_and_feedback_on_the_executed_stack(n, d, L, iters, h, beta, gamma):
+@pytest.mark.parametrize("n,d,L,iters,h", [(2, 3, 12, 2, 0.1), (4, 5, 30, 3, 0.3), (6, 2, 60, 20, 0.2)])
+def test_disagreement_and_feedback_on_the_executed_stack(n, d, L, iters, h):
     g = torch.Generator().manual_seed(n * L)
     eps = 1 / (4 * math.exp(8 * h))
     delta = 4 * math.exp(8 * h) * eps
-    h_beta = (1.0 / L) ** beta
-    h_gamma = (1.0 / L) ** gamma
     sigma = 0.7
     mixings = [sinkhorn((2 * torch.rand(n, n, generator=g, dtype=DT) - 1) * h, iters, eps) for _ in range(L)]
     writes = [torch.randn(n, generator=g, dtype=DT) for _ in range(L)]
@@ -134,18 +132,18 @@ def test_disagreement_and_feedback_on_the_executed_stack(n, d, L, iters, h, beta
     derivs = [m - m.mean(0, keepdim=True) for m in derivs]          # zero column sums
     rho = max(_rho(m) for m in mixings)
     assert 0 < rho < 1
-    coupling = (1 - rho) / h_beta  # g, from g h^beta = 1 - rho
-    w0 = max(abs(sigma) * (c - c.mean()).norm().item() * b.norm().item() for c, b in zip(writes, branches)) / h_gamma
-    dm_alpha = max(torch.linalg.matrix_norm(m, ord=2).item() for m in derivs) / h_beta
+    coupling = 1 - rho
+    w0 = max(abs(sigma) * (c - c.mean()).norm().item() * b.norm().item() for c, b in zip(writes, branches))
+    dm_alpha = max(torch.linalg.matrix_norm(m, ord=2).item() for m in derivs)
     x = [torch.randn(n, d, generator=g, dtype=DT)]
     for m, c, b in zip(mixings, writes, branches):
         x.append(hyper_update(x[-1], m, c, b, sigma))
     radius = max(s.abs().max().item() for s in x)
-    forcing = h_gamma * w0 + math.sqrt(n * d) * delta * radius
+    forcing = w0 + math.sqrt(n * d) * delta * radius
     y = [_frob(_dev(s)).item() for s in x]
     for l in range(L + 1):
-        assert y[l] <= (rho ** l * y[0] + forcing / (coupling * h_beta)) * SLACK  # disagreement per block
-    assert h_beta * sum(y[:L]) <= (y[0] + L * forcing) / coupling * SLACK  # summed over depth
+        assert y[l] <= (rho ** l * y[0] + forcing / coupling) * SLACK  # disagreement per block
+    assert sum(y[:L]) <= (y[0] + L * forcing) / coupling * SLACK  # summed over depth
     feedback = sum(_frob(dm.T @ s).item() for dm, s in zip(derivs, x))
     assert feedback <= dm_alpha / coupling * (y[0] + L * forcing) * SLACK  # summed feedback given hop
     assert feedback > 0

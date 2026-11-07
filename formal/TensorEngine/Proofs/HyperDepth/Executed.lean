@@ -3,7 +3,8 @@ import TensorEngine.Proofs.HyperDepth.Stack
 
 /-! The disagreement and feedback bounds on the executed stack: `Ops.sinkhorn` mixers under bounded logits have
 column defect at most `4 exp(8 H) eps` (`sinkhorn_column_defect_le`), so a stream of sup norm at most `R` adds
-`√n √d · 4 exp(8 H) eps R` per block. The contraction of zero-sum vectors stays a hypothesis. -/
+`√n √d · 4 exp(8 H) eps R` per block (O(eps) only for an `R` independent of eps). The contraction of zero-sum
+vectors stays a hypothesis. -/
 
 open Finset
 
@@ -37,7 +38,8 @@ theorem sinkhorn_stack_disagreement (L : ℕ) {iters : ℕ} {eps H : ℝ} (hn : 
     (by have := (norm_nonneg (X 0)).trans (hR 0); positivity) hX
     (sinkhorn_defect_mul_le hn hiters heps hsmall Z hZ X hR) hcontr hw
 
-/-- Given the derivative bound `hop`, feedback accumulated over the executed Sinkhorn stack. -/
+/-- Feedback through an arbitrary `Dm` satisfying `hop` (not derived from the Sinkhorn Jacobian), accumulated over
+the executed Sinkhorn stack. -/
 theorem sinkhorn_stack_feedback (L : ℕ) {iters : ℕ} {eps H : ℝ} (hn : 1 ≤ n) (hiters : 2 ≤ iters)
     (heps : 0 ≤ eps) (hsmall : 4 * Real.exp (8 * H) * eps ≤ 1) (Z : ℕ → Fin n → Fin n → ℝ)
     (X : ℕ → Fin n → Fin d → ℝ) (Dm : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)

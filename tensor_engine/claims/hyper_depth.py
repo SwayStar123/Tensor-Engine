@@ -1,13 +1,14 @@
 """Multi-stream depth claims (`Proofs/HyperDepth/`): the executed Sinkhorn mixer leaks mass, so the executed
-`Ops.hyperUpdate` stack contracts in the sup norm; under bounded logits its column defect is O(eps), which bounds
-disagreement and (given a derivative bound) feedback on the executed stack."""
+`Ops.hyperUpdate` stack contracts in the sup norm; under bounded logits its column defect is at most 4 exp(8 H) eps,
+which, with an assumed contraction and stream radius, bounds disagreement and (given a derivative bound) feedback."""
 from __future__ import annotations
 
 from .core import Claim, claim_exports
 
 AREA = "HyperDepth"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.Sinkhorn", "TensorEngine.Proofs.HyperDepth.Stack")
-# a depth-scaled lazy mixer, centred write and its actual scale derivative instantiate the stack bounds non-degenerately
+# a lazy doubly stochastic mixer (not Sinkhorn: zero column defect), centred write and the mixer's scale derivative
+# instantiate the generic stack lemmas non-degenerately
 EXTRA_THEOREMS: tuple[str, ...] = ("HyperDepth.depth_scaled_stack_witness",)
 
 SINKHORN_LEAKAGE = Claim(
@@ -53,11 +54,15 @@ SINKHORN_STACK_CONSENSUS = Claim(
     used_by="nothing reads it",
     statement=("Executed stack, bounded logits |Z| <= H with 4 exp(8 H) eps <= 1, iters >= 2: every column sum of "
                "Ops.sinkhorn is within delta = 4 exp(8 H) eps of one (proved from SINKHORN_EXECUTED's pre-final floor). "
-               "If the mixers' transposes contract zero-sum vectors by 1 - g h_beta (assumed), the streams' sup norm "
-               "stays <= R (SINKHORN_STACK_SUP supplies one) and centred writes are <= h_gamma W0, the disagreement "
-               "obeys pointwise and depth-summed bounds with per-block forcing h_gamma W0 + sqrt(n d) delta R; given "
-               "an assumed derivative bound (hop: zero column sums, operator norm DM alpha h_beta on zero-sum "
-               "vectors), the summed feedback is at most DM alpha / g times the summed bound."),
+               "If the mixers' transposes contract zero-sum vectors by 1 - g h_beta (assumed, undischarged: "
+               "sinkhorn_entries_uniform's entry floor gives a Doeblin contraction in the oscillation norm, not "
+               "this l2 one), the streams' sup norm stays <= R and centred writes are <= h_gamma W0, the "
+               "disagreement obeys pointwise and depth-summed bounds with per-block forcing "
+               "h_gamma W0 + sqrt(n d) delta R. The defect term is O(eps) only if R = O(1) comes from elsewhere: "
+               "SINKHORN_STACK_SUP's radius ~ |X_0| + W (n+eps)/eps makes delta R ~ 4 exp(8 H) W (n+eps), O(W) and "
+               "eps-free. Given an arbitrary Dm with zero column sums and operator norm DM alpha h_beta on zero-sum "
+               "vectors (hop; not derived from the Sinkhorn Jacobian), the summed feedback through Dm is at most "
+               "DM alpha / g times the summed bound."),
     terms=(),
     lean_identity="""
 (∀ {n iters : ℕ} {eps H : ℝ}, 1 ≤ n → 2 ≤ iters → 0 ≤ eps → 4 * Real.exp (8 * H) * eps ≤ 1 →
