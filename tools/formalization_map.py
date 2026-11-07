@@ -237,6 +237,12 @@ ASSUMPTION_DISPOSITIONS = {
     ),
     "LayerNorm uncorrelated coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation and the backward's centring term remain open (P0.10.1)",
     "random backward independence": "conditional modelling assumption — the CLT size of W0^T g needs the backward signal's dependence on W0 neither to add a larger Z-dot term nor to cancel it; Lean proves width-limit special cases at Gaussian init",
+    "update-input alignment": ("conditional modelling assumption — the muP LLN reading (recipe step 3): an aligned "
+                               "update acts on its tested input with gain fan_in; Lean proves the exact rank-one "
+                               "action and, under a tight nonzero alignment law, the readout exponent 1/2"),
+    "activation alignment": ("conditional modelling assumption, not proved — a growing sum of activation changes is "
+                             "read at the declared `Assumptions.activation_alignment`; aligned (LLN, the default) is "
+                             "an upper bound, independent (CLT) a typical reading that understates aligned changes"),
     "backward alignment": "conditional modelling assumption — a grown part's output side need not be aligned with the current backward signal; Lean proves only the exact rank-one identity",
     "adam_eps_above_noise": "conditional numerical regime — finite-width gradient noise can exceed Adam's damping",
     "attained step magnitude": "conditional modelling assumption — damping claims are upper bounds; step-1 attainment at init is proved for a norm gain (a batch: under an aggregated-cotangent condition), trained attainment is not derived (docs/research/gain_cotangent_nondegeneracy.md)",
@@ -285,6 +291,9 @@ ASSUMPTION_DISPOSITIONS = {
     "Gaussian scalar-map sources": "conditional modelling assumption — a scalar map's source is read as Gaussian per entry with one variance at every position (its width limit) and jointly Gaussian across positions, which a lookup's rows are not",
     "operands read given their shared input": "conditional modelling assumption — a contraction's or an attention's operands are read given the fixed-size input both read through its norm; the marginal moments' spread through that norm is not derived",
     "operand coordinates uncorrelated": "conditional modelling assumption — an operand's coordinates along a fixed contracted dim are read as uncorrelated where lineage repeats a source (a rotation keeps them so, a copy does not)",
+    "constant-key rows unconfirmed": "validation record — execution does not confirm a constant key's score class at four queries over four keys (the key slot, the key projection's RMS, the key and value projections' step coherence); stated where the rows have a constant key",
+    "masked-row effects unconfirmed": "validation record — execution does not confirm a fixed mask's moves of a first-step statistic below the score-row law's error; stated on masked rows",
+    "query cross-row correlation unconfirmed": "validation record — execution does not confirm the query gradient's cross-row correlation at i.i.d. targets (below the score-row law's error); stated on every fully visible row set, a blanket flag",
     "independent score rows": "conditional modelling assumption — the score-row law (i.i.d. Gaussian scores per row, independent rows, a random readout at the first step) is stated, not proved; checked against executed signals at T = 4 only",
     "inits held on joint rays": (
         "conditional modelling assumption — a non-crossed init keeps the product of its per-axis rules where axes "
@@ -554,7 +563,8 @@ ASSUMPTION_DISPOSITIONS = {
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
-    "validation-only spectra", "non-lazy tensors", "nondegenerate reads"})
+    "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "constant-key rows unconfirmed",
+    "masked-row effects unconfirmed", "query cross-row correlation unconfirmed"})
 
 RESEARCH_AREA_REASONS = {
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
@@ -585,6 +595,9 @@ RESEARCH_AREA_REASONS = {
     "VardimUniform": "research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem, not a shipped rule",
     "VardimPL": "research infrastructure for the pseudo-Lipschitz VarDim master theorem (round D), not a shipped rule",
     "HyperDepth": "executed Sinkhorn leakage, the sup-norm stack bound and consensus bounds on the executed stack; the per-op Sinkhorn leakage assumption (`Sinkhorn._leakage`) lists the first two as special cases, nothing reads the consensus claim, not a rule",
+    "Readouts": ("aligned-update exponent at a readout, a consequence of the stated update-input alignment that "
+                 "`rules.tested_use_stated` records where `rules.update_gains` reads an aligned update (no rule "
+                 "computes from it), and supporting lemmas toward p20 (in-law coupled composition) nothing cites"),
     "RouteFlips": "top-k selection flips on the executed route: size and event, what route.FIXED_SELECTION leaves out; no rule counts them",
     "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
     "HyperFeedback": "research context for the 2026-11-06 gain-1-cycle finding, not a rule",

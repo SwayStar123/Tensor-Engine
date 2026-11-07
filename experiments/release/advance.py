@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import verdicts
 from . import analyze, sweep
+from .arms import TUNED_ROLES
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,7 @@ BASE = (
     Due("xglobal", ("X",), "xglobal"),
     Due("xglobal-seeds", ("X",), "xglobal-seeds"),
 )
-ROLES = tuple(Due(f"xroles-{role}", ("X",), "xroles") for role in ("in", "hidden", "write", "out", "vector"))
+ROLES = tuple(Due(f"xroles-{role}", ("X",), "xroles") for role in TUNED_ROLES)
 TAIL = (
     Due("xfinal", ("X",), "xfinal"),
     Due("xtransfer", ("X",), "xtransfer"),

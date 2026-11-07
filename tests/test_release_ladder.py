@@ -5,6 +5,7 @@ import subprocess
 
 from experiments import verdicts
 from experiments.release import advance, analyze, collect, sweep
+from experiments.release.arms import TUNED_ROLES
 from tests.release_fixtures import planted_optimum, planted_result, write_run
 
 PARITY_TOKENS = 4096
@@ -90,7 +91,7 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     assert small == {
         "grid": 168 + 168 + 84 + 54, "extend": 2 * (2 * 5 + 2 * 4 + 2), "seeds": 6 * (24 + 24 + 12 + 6),
         **kappa, **target, "parity": 1, "xglobal": 18, "xglobal-seeds": 4,
-        **{f"xroles-{role}": 20 for role in ("in", "hidden", "write", "out", "vector")},
+        **{f"xroles-{role}": 20 for role in TUNED_ROLES},
         "xfinal": 2 * (3 + ds), "xtransfer": 2 * (ds + 7), "xtransfer-seeds": 2 * ds, "xtarget": 1,
     }
     # MEDIUM trains its own W and L (other tokens; Llama's L at d1024), targets and DeepSeek transfer target (the planted

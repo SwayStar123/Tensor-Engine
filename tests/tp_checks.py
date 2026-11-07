@@ -19,8 +19,8 @@ import torch
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.calculus import FLAT_SPECTRUM, Orthogonal
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
-from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN as GAIN, orthogonal_saturated_branch,
-                                         spectrum_status)
+from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN as GAIN, NEWTON_SCHULZ_STEPS,
+                                         orthogonal_saturated_branch, spectrum_status)
 from tensor_engine import newton_schulz
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import EngineOptimizer
@@ -181,6 +181,17 @@ def linear_cubic() -> float:
     for the cubic coefficient."""
     a, b, _ = NEWTON_SCHULZ
     return b / a * (GAIN ** 2 - 1) / (a * a - 1)
+
+
+def linear_quintic() -> float:
+    """e in p_K(s) = a^K s (1 + c s^2 + e s^4 + O(s^6)): the s^5 coefficient over a^K of the K-fold composition of
+    a s + b s^3 + c' s^5, by its series recurrence (s^3: B' = a B + b A^3; s^5: C' = a C + 3 b A^2 B + c' A^5): exact
+    algebra on the shipped polynomial, test-side like `linear_cubic` (no claim states it)."""
+    a, b, c = NEWTON_SCHULZ
+    A, B, C = 1.0, 0.0, 0.0
+    for _ in range(NEWTON_SCHULZ_STEPS):
+        A, B, C = a * A, a * B + b * A ** 3, a * C + 3 * b * A * A * B + c * A ** 5
+    return C / A
 
 
 def span_spectra(k: torch.Tensor, out: torch.Tensor, a: torch.Tensor, b: torch.Tensor):

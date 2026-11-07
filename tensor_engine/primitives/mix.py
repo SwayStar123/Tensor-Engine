@@ -28,8 +28,8 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, least
 from ..rulelang import (DX, G, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong, Deviation, FixedSums, Flag, If,
-                        Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, Under, Var, aligned_gain, claim, common_part,
-                        present, semantics, str_eq)
+                        Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, Under, Var, activation_gain, aligned_gain,
+                        claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum,
                    derived_factor, gradient_formed, passes, product_sum, rescaled)
@@ -47,7 +47,7 @@ AXIS = "copy_axis"                  # the summed dim, when it is one (`Mix.mix`)
 REST = Sub(Item("size", "values"), OVER)
 SUMMED = If(Absent(Attr("keys")), REST, Sum(REST, Attr("keys")))
 # a sum of n terms, changes aligned with what they mix (activation_alignment), times the multiplier
-GAIN = Sum(aligned_gain(OVER, Str("activation_alignment")), K)
+GAIN = Sum(activation_gain(OVER), K)
 # the product's change (claims.MUL_DELTA), summed; its part through the values' change alone
 CHANGE = Sum(present("MUL_DELTA", a=X, da=DX, b=VALUES, db=Change(1)), Ref("gain"))
 VALUES_CHANGE = Sum(present("MUL_DELTA", a=X, b=VALUES, db=Change(1)), Ref("gain"))
