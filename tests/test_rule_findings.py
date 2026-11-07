@@ -534,10 +534,11 @@ def _trained_transformer_shares(stream: str, widths=(64, 128, 256), steps: int =
 @pytest.mark.slow
 def test_trained_tangential_share_excludes_the_inverse_width_rate():
     """Pre-norm and normalised-stream (nGPT stream, not the Sphere optimizer) zoo transformers after engine-Adam
-    training, widths 64-256, one seed per seed set. Every norm's tangential share 1 - cos^2 (= exact / bound) rejects
-    the rate at which the bound over-estimates in exponent: the independent share's, the radial loss head's
-    (`test_radial_loss_head_makes_the_engine_over_estimate`). The final norm before the readout may carry a small
-    exponent (open, claims.RMS_NORM_BACKWARD): its slope is at most 0 within its one-sided band.
+    training, widths 64-256, one seed per seed set. Every norm's tangential share 1 - cos^2 (= exact / bound) excludes,
+    from above, the rate at which the bound over-estimates in exponent (the independent share's, the radial loss
+    head's: `test_radial_loss_head_makes_the_engine_over_estimate`) and every faster collapse: its band rejects that
+    rate with power and lies above it. The final norm before the readout may carry a small exponent (open,
+    claims.RMS_NORM_BACKWARD): its slope is at most 0 within its one-sided band.
     Every other norm is flat (the rule's reading, exact in exponent: slope 0 within its band) with a small radial share:
     seed-mean cos^2 <= 0.3 at each width."""
     for stream in ("prenorm", "normalized"):
@@ -547,7 +548,8 @@ def test_trained_tangential_share_excludes_the_inverse_width_rate():
         for name in (*inner, final):
             cos2 = np.array([[run[n][name] for n in ws] for run in runs])
             slopes = Mean.of([log_slope(ws, 1 - c) for c in cos2])
-            assert slopes.rejects(_independent_share(), at=0), (stream, name, slopes)
+            collapse = _independent_share()
+            assert slopes.rejects(collapse, at=0) and slopes.value > collapse, (stream, name, slopes)
             if name == final:          # one-sided band: no finite-size allowance
                 assert slopes.value <= stats.t.ppf(LEVEL, slopes.df) * slopes.se, (stream, slopes)
             else:

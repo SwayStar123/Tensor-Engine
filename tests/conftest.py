@@ -179,8 +179,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_imposed_scale.py::test_imposed_scale_derives_balanced_sum_of_64_writers",
     "test_lineage.py::test_a_kink_whose_input_is_not_affine_in_the_tensor_rejects",
     "test_lipschitz.py::test_every_variant_with_a_finite_rule_is_checked",
-    "test_lipschitz.py::test_derived_block_exponent_along_a_joint_ray[branch_scale1-ray1-ratios1--3]",
-    "test_lipschitz.py::test_derived_exponents_match_the_bounds_along_a_joint_ray[branch_scale1-ray1-ratios1--3]",
     "test_lipschitz.py::test_joint_ray_last_slopes_are_nearest_the_derived_exponents[branch_scale1-ray1-ratios1--3]",
     "test_lipschitz.py::test_exactly_these_rules_are_unbounded",
     "test_lipschitz.py::test_primitive_bounds_hold[conformance:depth_push]",

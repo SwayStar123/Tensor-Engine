@@ -35,8 +35,9 @@ from tensor_engine.capture import Law
 from tensor_engine.claims import MUON_RANK_CAP
 from tensor_engine.exponents import ONE
 from tensor_engine.errors import DerivationError
-from tensor_engine.newton_schulz import (NEWTON_SCHULZ_STEPS, ORTHOGONAL_LINEAR_BRANCH, newton_schulz_polynomial,
-                                         orthogonal_saturated_branch, orthogonalise, spectrum_status)
+from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, ORTHOGONAL_LINEAR_BRANCH,
+                                         newton_schulz_polynomial, orthogonal_saturated_branch, orthogonalise,
+                                         spectrum_status)
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import TrainingScale
 from tensor_engine.update_norms import UnitRMS
@@ -296,6 +297,23 @@ KNEE = GAIN ** 2                                    # a flat rank-r spectrum rea
 LINEAR = Chain(Orthogonal(branch="linear"), "muon")
 
 
+ROUNDING = 64 * np.finfo(float).eps     # a bound on the float evaluation's rounding (8 u per Newton-Schulz step)
+
+
+def _majorant_tail(s: float, terms: int) -> float:
+    """A bound on |p_K(s) / (a^K s)| past its first ``terms`` (at most 3) terms in s^2: the same tail of the K-fold
+    composition of a x + |b| x^3 + |c| x^5 (composing series of nonnegative coefficients majorises each coefficient),
+    in exact rational arithmetic."""
+    a, b, c = (F(abs(v)) for v in NEWTON_SCHULZ)
+    x = y = F(s)
+    head = (F(1), F(0), F(0))
+    for _ in range(NEWTON_SCHULZ_STEPS):
+        x = a * x + b * x ** 3 + c * x ** 5
+        A, B, C = head
+        head = (a * A, a * B + b * A ** 3, a * C + 3 * b * A * A * B + c * A ** 5)
+    return float(x / (head[0] * y) - sum(h / head[0] * y ** (2 * j) for j, h in enumerate(head[:terms])))
+
+
 def _lifted(values) -> int:
     return int(((values >= LO) & (values <= HI)).sum())
 
@@ -307,14 +325,16 @@ def test_flat_spectrum_is_polar_below_and_linear_above_the_absolute_crossover():
     s = ranks ** -0.5
     p = newton_schulz_polynomial(s)
     assert not any(spectrum_status([x], [1.0]).polar_like for x in s)
-    # the linear branch multiplies the spectrum by a^K, so p has s's own exponent in the rank (`slope_null.converges`),
-    # not the polar branch's flat one
+    # the linear branch multiplies the spectrum by a^K, so p has s's own exponent in the rank within the polynomial's
+    # derived remainder (`slope_null.bounded`), not the polar branch's flat one
     local = lambda values: np.diff(np.log(values)) / np.diff(np.log(ranks))     # noqa: E731
-    slope_null.converges(local(p), local(s)[0], 0.0)
-    # p / (a^K s) - 1 is the derived cubic term; the relative remainder is the quintic's over it, e / c s^2 = e / (c r)
-    # (`linear_quintic`), up to O(1 / r^2): its ratio to that converges to 1
-    remainder = (p / (GAIN * s) - 1) / (linear_cubic() * s * s) - 1
-    slope_null.converges(remainder * ranks * linear_cubic() / linear_quintic(), 1.0)
+    deviations = [-math.log(1 - _majorant_tail(x, 1)) + ROUNDING for x in s]
+    slope_null.bounded(ranks, p, local(s)[0], deviations, 0.0)
+    # p / (a^K s) is 1 + c s^2 + e s^4 (`linear_cubic`, `linear_quintic`) within its tail past s^4, each bound below
+    # half the quintic term (a quintic off by half itself fails)
+    residual = p / (GAIN * s) - 1 - linear_cubic() * s ** 2 - linear_quintic() * s ** 4
+    tail = np.array([_majorant_tail(x, 3) for x in s]) + ROUNDING
+    assert np.all(np.abs(residual) <= tail) and np.all(tail < abs(linear_quintic()) * s ** 4 / 2), (residual, tail)
 
 
 def test_dense_orthogonalise_is_the_quintic_on_singular_values_down_to_the_linear_branch():

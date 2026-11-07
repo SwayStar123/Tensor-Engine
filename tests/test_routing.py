@@ -26,7 +26,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from scipy import stats
-from scipy.stats import binom
+from scipy.stats import binom, poisson
 
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation,
                            derive_for, export_rules, rules)
@@ -344,6 +344,28 @@ def test_routed_member_effective_positions_has_the_conditional_single_token_regi
     assert _positions(_op_of(_minimal_routed_positions().along(rates), name)) == expected
 
 
+def _poisson_mean(rate):
+    """E[N^-1/2], N = 1 + Poisson(rate) (terms to 200: the tail is below double precision at rate <= 4)."""
+    extra = np.arange(200)
+    return float(np.sum(poisson.pmf(extra, rate) / np.sqrt(extra + 1)))
+
+
+def _effective_deviation(positions, q, power):
+    """(g, d): the asymptotic law g of the exact effective count eff = 1 / E[M^-1/2]^2, M = 1 + Binomial(P - 1, q),
+    with Pq ~ t^power, and a bound d on |log eff - log g|. Off the crossover, Jensen and E[1/M] <= 1 / (Pq) bracket
+    eff in [max(1, Pq), 1 + (P - 1) q]. At it (Pq constant), Le Cam's |E f - E_Poisson f| <= (P - 1) q^2 and the
+    Poisson mean's slope in its rate, at most 1 - 1/sqrt 2 for f = (1 + m)^-1/2, put E[M^-1/2] within D of its
+    Poisson(Pq) limit E, so |log eff - log E^-2| <= -2 log(1 - D / E)."""
+    lam = (positions - 1) * q
+    if power > 0:
+        return positions * q, math.log((1 + lam) / (positions * q))
+    if power < 0:
+        return 1.0, math.log(1 + lam)
+    limit = _poisson_mean(positions * q)
+    distance = (positions - 1) * q * q + (1 - 1 / math.sqrt(2)) * q
+    return limit ** -2, -2 * math.log(1 - distance / limit)
+
+
 @pytest.mark.parametrize("rates", [
     {"positions": 1, "top": 0, "experts": 0},
     {"positions": 1, "top": 0, "experts": 1},
@@ -351,17 +373,21 @@ def test_routed_member_effective_positions_has_the_conditional_single_token_regi
 ])
 def test_engine_effective_positions_follow_the_exact_conditional_law_asymptotically(rates):
     """The engine's max(0, p + k - n) exponent is the large-T slope of the exact effective count 2/pi / E^2: the exact
-    law's log-slopes over successive factor-4 windows converge geometrically to it (`slope_null.converges`), away from
-    the other regime's exponent (0 or p + k - n)."""
+    law's log-slopes over successive factor-4 windows are it within the law's derived remainder
+    (`_effective_deviation`, `slope_null.bounded`), away from the other regime's exponent (0 or p + k - n)."""
     op = _op_of(_minimal_routed_positions().along(rates), "expert")
     engine = float(_positions(op).get("t"))
-    exact = []
-    for t in (16.0, 64.0, 256.0, 1024.0, 4096.0):
+    power = rates["positions"] + rates["top"] - rates["experts"]
+    ts, exact, laws, deviations = np.array([16.0, 64.0, 256.0, 1024.0, 4096.0]), [], [], []
+    for t in ts:
         positions, k = round(op.attrs["positions"].value({"t": t})), op.attrs["support"].value({"t": t})
-        n = op.attrs["support_over"].size.value({"t": t})
-        exact.append(2 / math.pi / _signed_mean(positions, k / n) ** 2)
-    slopes = [math.log(b / a) / math.log(4) for a, b in zip(exact, exact[1:])]
-    slope_null.converges(slopes, engine, 0.0, float(rates["positions"] + rates["top"] - rates["experts"]))
+        q = k / op.attrs["support_over"].size.value({"t": t})
+        exact.append(2 / math.pi / _signed_mean(positions, q) ** 2)
+        law, deviation = _effective_deviation(positions, q, power)
+        laws.append(law)
+        deviations.append(deviation)
+    assert np.allclose(laws / ts ** max(power, 0), laws[0] / ts[0] ** max(power, 0), rtol=1e-12, atol=0), laws
+    slope_null.bounded(ts, exact, engine, deviations, 0.0, float(power))
 
 
 @pytest.mark.parametrize("positions", [Mono.of(positions=1), Mono()], ids=["growing_positions", "fixed_positions"])

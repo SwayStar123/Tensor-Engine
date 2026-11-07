@@ -15,13 +15,14 @@ source is subleading terms at the sizes run unless named; none is derived. The o
 - `test_propagation_measured` `RESPONSE_OFFSETS` (untied at L^-1: the decaying sum is still being added).
 - `test_depthmix` `ZERO_QUERY_OFFSETS` (tied reads reach the entries' scale by L = 256).
 - `test_muon_rank` `K_OFFSET`, `RAY_OFFSETS` (rank's finite-K terms).
-- `test_second_moment` `ROWS_OFFSET`; the sign estimator follows claims.SIGN_UPDATE_COHERENCE's exact finite-P law.
+- `test_second_moment` `ROWS_OFFSET`; the sign estimator follows claims.SIGN_UPDATE_COHERENCE's exact finite-P law;
+  the factored estimator's limit is unverified (no remainder bound).
 - `test_precision_accumulation` `OFFSETS`, `BAND_EDGE`.
 - `test_dropout` `MLP_OFFSETS`, `MLP_EDGE`, `STACK_HALF`, `STACK_ONE` (open).
 - `test_gain_lr` `LOGIT_NORM`, `TRAINED_OFFSETS`, `TRAINED_EDGE`.
 - `test_rule_findings`: score-parameter steps on spread attention under Adam (open).
-- `test_lipschitz` `GROWING_EDGE`, `NORM_OFFSETS`, `NORM_EDGE`; certified constants' local slopes have no geometric
-  trend at these shapes (strict xfail), so they cannot be extrapolated.
+- `test_lipschitz` `GROWING_EDGE`, `NORM_OFFSETS`, `NORM_EDGE`; certified constants' convergence to their exponents
+  is unverified: no bound on their subleading terms is derived.
 
 Precision: the standard rounding-error model on the same terms' exact partial sums predicts each fp16 and fp32 error
 slope (paired per seed set), except stochastic rounding of positive sums (+0.017, the u K stagnation regime) and the

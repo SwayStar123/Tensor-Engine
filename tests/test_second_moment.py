@@ -21,7 +21,7 @@ from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.relative import Relative, started_matrices
 from tensor_engine.update_norms import UPDATE_CLIPPING, Clipped
-from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, approaches, converges, deviation, misses, windows
+from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, bounded, deviation, misses, windows
 
 BETAS = (0.9, 0.99)
 FACTORED = Elementwise(power=2, moment="factored")
@@ -173,24 +173,27 @@ def _exponents(transform) -> tuple[float, float]:
                  for how in (transform.structure, Structure.ALIGNED))
 
 
-def _sign_law(p: int) -> float:
-    """claims.SIGN_UPDATE_COHERENCE's exact expectation for a sign step: E gain^2 = n^2 mu^2 + n (1 - mu^2), mu^2 =
-    (2/pi) / P (c^2 / (c^2 + v) of one use among P exchangeable ones has mean 1 / P), n = 16 P^2."""
+def _sign_law_terms(p: int) -> tuple[float, float]:
+    """claims.SIGN_UPDATE_COHERENCE's exact expectation for a sign step, E gain^2 = n^2 mu^2 + n (1 - mu^2), as its
+    coherent term n^2 mu^2 (a power of P) and its fluctuation term; mu^2 = (2/pi) / P (c^2 / (c^2 + v) of one use among
+    P exchangeable ones has mean 1 / P), n = 16 P^2."""
     n, mu2 = 16 * p * p, 2 / math.pi / p
-    return math.sqrt(n * n * mu2 + n * (1 - mu2))
+    return n * n * mu2, n * (1 - mu2)
 
 
 def test_a_sign_step_follows_the_claims_finite_size_law():
     """The sign estimator (Adam's first step, eps -> 0) has the claim's exact finite-P gain: each local slope along P,
     over independent seed sets, conforms to the claim's (1.491 .. 1.4989, below 3/2 by the fluctuation term n (1 -
-    mu^2)), and the claim's local slopes converge to the law's exponent, away from the aligned one
-    (`slope_null.converges`)."""
+    mu^2)), and the claim's gain is the law's exponent within the fluctuation term's derived remainder (half the log of
+    1 + fluctuation / coherent term; `slope_null.bounded`), away from the aligned one."""
     transform = Elementwise()
-    law = [_sign_law(p) for p in USES]
+    law = [math.sqrt(sum(_sign_law_terms(p))) for p in USES]
     expected = [math.log(b / a) / math.log(q / p) for a, b, p, q in zip(law, law[1:], USES, USES[1:])]
     measured = windows(_curves(transform), USES)
     assert not misses(dict(enumerate(measured)), dict(enumerate(expected)))
-    converges(expected, *_exponents(transform))
+    deviations = [abs(math.log1p(rest / coherent)) / 2 for coherent, rest in map(_sign_law_terms, USES)]
+    exponent, aligned = _exponents(transform)
+    bounded(USES, law, exponent, deviations, aligned)
 
 
 # the rows estimator's last slope below the law's exponent beyond the band (its fluctuation term, P / n = 1 / (16 P)),
@@ -208,11 +211,13 @@ def test_a_row_normalised_step_is_diluted_like_a_sign_step():
 
 
 @pytest.mark.slow
-def test_a_factored_step_approaches_the_sign_law():
-    """The factored estimator's local slopes along P fall geometrically onto the sign law's exponent (offset +0.08 at
-    P = 2 .. 4, +0.004 at 32 .. 64): their extrapolated limit (`slope_null.approaches`) conforms to it and rejects
-    the aligned structure's with power."""
-    approaches(_curves(FACTORED), USES, *_exponents(FACTORED))
+def test_a_factored_step_is_diluted_like_a_sign_step():
+    """The factored estimator's last slope along P (32 .. 64), over independent seed sets, rejects the aligned
+    structure's exponent with power. Its local slopes fall onto the sign law's (offset +0.08 at P = 2 .. 4, +0.004 at
+    32 .. 64), but their limit is unverified: no bound on the factored estimator's subleading terms is derived."""
+    exponent, aligned = _exponents(FACTORED)
+    last = windows(_curves(FACTORED), USES)[-1]
+    assert last.rejects(aligned, at=exponent), (last, exponent, aligned)
 
 
 @pytest.mark.parametrize("vocab", [64, 256, 1024])

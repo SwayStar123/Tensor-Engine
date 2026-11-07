@@ -231,61 +231,15 @@ def _steps(curves, sizes) -> np.ndarray:
     return np.diff(np.log(np.asarray(curves, dtype=float)), axis=1) / np.diff(np.log(np.asarray(sizes, dtype=float)))
 
 
-def _aitken(v) -> float:
-    """Aitken's delta-squared limit of the last three terms (`_ratios` asserts its precondition)."""
-    return float(v[-1] - (v[-1] - v[-2]) ** 2 / (v[-1] - 2 * v[-2] + v[-3]))
-
-
-def _ratios(v) -> np.ndarray:
-    """The ratios of the last three successive differences of ``v``, asserting they share a sign (geometric
-    convergence, from one side: the precondition of Aitken's limit and of its remainder)."""
-    v = np.asarray(v, dtype=float)
-    assert len(v) >= 4, f"a limit with a remainder needs four or more terms: {v}"
-    d = np.diff(v[-4:])
-    assert np.all(d > 0) or np.all(d < 0), f"not monotone, so not geometric: {v}"
-    return d[1:] / d[:-1]
-
-
-def converges(values, exponent: float, *others: float) -> None:
-    """A deterministic sequence (local slopes at growing sizes) converges geometrically to ``exponent``: its last four
-    terms are constant, or their differences share a sign and shrink, each ratio below 1 by more than the ratio moves
-    over the last step; Aitken's limit is within its remainder (its change over the last step) of ``exponent``; and
-    that remainder is below half the gap to the nearest of ``others`` (competing exponents), or below the stated
+def bounded(sizes, series, exponent: float, deviations, *others: float) -> None:
+    """A deterministic ``series`` is a power law of ``exponent`` up to ``deviations``: derived bounds on |log series -
+    log C - exponent log size| for one constant C at each size (from the specific quantity's subleading terms, never
+    from the series itself). Each local log-slope is then within (d_k + d_k+1) / log(size ratio) of ``exponent``; the
+    last such remainder is below half the gap to the nearest of ``others`` (competing exponents), or below the stated
     allowance SMALL_SIZES without one."""
-    v = np.asarray(values, dtype=float)
-    if len(v) >= 4 and np.all(np.diff(v[-4:]) == 0):
-        limit, remainder = v[-1], 0.0       # constant: its own limit, exactly
-    else:
-        ratios = _ratios(v)
-        assert ratios.max() < 1 - abs(ratios[1] - ratios[0]), f"not geometric: ratios {ratios} of {v}"
-        limit = _aitken(v)
-        remainder = abs(limit - _aitken(v[:-1]))
-    assert abs(limit - exponent) <= remainder, (limit, remainder, exponent, v)
+    logs, d = np.log(np.asarray(sizes, dtype=float)), np.asarray(deviations, dtype=float)
+    slopes = np.diff(np.log(np.asarray(series, dtype=float))) / np.diff(logs)
+    remainders = (d[:-1] + d[1:]) / np.diff(logs)
+    assert np.all(np.abs(slopes - exponent) <= remainders), (slopes, remainders, exponent)
     gaps = [abs(o - exponent) for o in others if o != exponent]
-    assert remainder < (min(gaps) / 2 if gaps else SMALL_SIZES), (remainder, exponent, others, v)
-
-
-def approaches(curves, sizes, derived: float, *others: float) -> None:
-    """The engine's exponent is the limit of a finite-size measurement, by one pre-registered path: Aitken's limit of
-    the seed-set mean of the local slopes (`windows`), its standard error a delete-one jackknife over the sets, its
-    band widened by the remainder (the limit's change over the last step). The mean's last three differences share a
-    sign and both their ratios are below 1 by more than their own jackknife bands (the precondition, asserted). The
-    limit conforms to ``derived`` and rejects each of ``others`` (competing exponents) with power."""
-    steps = _steps(curves, sizes)
-    n = len(steps)
-    assert n >= 2, "a spread needs two or more seed sets"
-    v = steps.mean(0)
-    jackknife = [steps[np.arange(n) != i].mean(0) for i in range(n)]
-
-    def spread(values):
-        return math.sqrt((n - 1) / n * float(np.sum((np.asarray(values) - np.mean(values)) ** 2)))
-    ratios = _ratios(v)
-    bands = float(stats.t.ppf((1 + LEVEL) / 2, n - 1)) * np.array([spread(r) for r in zip(*map(_ratios, jackknife))])
-    assert np.all(ratios + bands < 1), f"not geometric: ratios {ratios} + bands {bands} of {v}"
-    limit = _aitken(v)
-    mean = Mean(limit, spread([_aitken(w) for w in jackknife]), n - 1, abs(limit - _aitken(v[:-1])))
-    assert mean.conforms(derived), (mean, derived, v)
-    for other in others:
-        if other != derived:
-            assert mean.rejects(other, at=derived), (mean, derived, other)
-
+    assert remainders[-1] < (min(gaps) / 2 if gaps else SMALL_SIZES), (remainders, exponent, others)
