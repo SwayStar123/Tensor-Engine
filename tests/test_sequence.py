@@ -2,9 +2,11 @@
 import pytest
 import torch
 
-from tensor_engine import ADAM, Assumptions, Mono, derive, derive_for, parameterize
+from tensor_engine import ADAM, Assumptions, Graph, Mono, derive, derive_for, parameterize, validate
 
 from tensor_engine.model_zoo.models import attention_block
+
+from .slope_checks import ratio_check
 
 T = lambda p: Mono.of(seq=p)  # noqa: E731
 
@@ -87,3 +89,51 @@ def test_attention_sequence_exponents_exclude_the_clt_reading_on_the_shipped_pat
     kept, null = fit("P own W_v / own"), fit("P own W_v null / own")
     assert -0.375 < kept < -0.05 and kept - null > 0.1, (kept, null)
     assert fit("d attn / attn") > -0.3
+
+
+def _normed_attention(own_values: bool, seq: Mono) -> Graph:
+    """q, k, v maps of one normed fixed-size input (``own_values``: v of an input of their own), scores contracted over a
+    growing head dim, softmax over ``seq`` positions."""
+    g = Graph(seq=seq)
+    feats, d, heads, hd = g.dim("feats"), g.dim("d", width=1), g.dim("heads"), g.dim("hd", width=1)
+
+    def stream(name):
+        return g.norm(g.linear(g.input(name, feats, encoding="dense"), d, f"W_{name}"), f"h_{name}")
+    h = stream("x")
+    q, k = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k")
+    v = g.linear(stream("y") if own_values else h, (heads, hd), "W_v")
+    o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores"), "probs"), v, "o")
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    return g
+
+
+# T = 64..1024 at d = 16 over a 2-feature input: the scores' part of the read's mean square (~ var(z) / features) is
+# above the values' mean part (~ log T / T, causal rows) from the base
+NORMED_ATTENTION = dict(base={"feats": 2, "d": 16, "heads": 2, "hd": 8, "hv": 16, "out": 4}, seq=64, batch=1)
+NORMED_ATTENTION_SEEDS, NORMED_ATTENTION_SIZES = 8, 0.15
+
+
+def _normed_attention_read(own_values: bool):
+    graph = _normed_attention(own_values, T(1))
+    return ratio_check(graph, derive_for(graph, ADAM), ADAM, "seq", (1, 4, 16), quantity="forward", num="o",
+                       den="W_v", seeds=NORMED_ATTENTION_SEEDS, positions=T(1), **NORMED_ATTENTION)
+
+
+@pytest.mark.usefixtures("one_thread")
+def test_attention_over_values_of_their_own_input_shrinks_as_derived():
+    """The control: v of an input of its own averages down along seq as the engine reads it (value_independence 1)."""
+    assert validate.off([_normed_attention_read(True)], NORMED_ATTENTION_SIZES) == []
+
+
+@pytest.mark.usefixtures("one_thread")
+@pytest.mark.xfail(strict=True, reason=(
+    "open (findings 2026-11-07 'Attention's read of one input keeps a score-scale floor'): o = mean(v) + Cov_s(z_s, "
+    "v_s) + ..., whose second term's mean square is var(z) w^T (C o C) w over the input's Gram C, Theta(var(z)) over a "
+    "fixed-size input: o ~ max(T^-1/2, sd(z)) v. The engine reads T^-1/2 (lineage drops the input through the norm), "
+    "wrong along seq; declaring the meeting (`Dependence.across`) reads Theta(1), wrong along seq ~ d at muP init "
+    "(a fix must also be checked there). attend's rule needs the scores' scale "
+    "(results/pro_prompts/P36_attention_score_floor.md)"))
+def test_attention_over_maps_of_one_normed_input_keeps_a_score_scale_floor():
+    """The executed read over the values is flat along seq at a fixed width (measured +0.00 over T = 64..1024: the
+    score-value covariance), where the engine reads T^-1/2."""
+    assert validate.off([_normed_attention_read(False)], NORMED_ATTENTION_SIZES) == []

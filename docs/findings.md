@@ -71,7 +71,10 @@ executed; its constant refuses). Over a growing d, or a fixed-size input behind 
 missed, off along seq once T ≫ d ([findings_log](findings_log.md#2026-11-03--an-average-over-a-growing-count-whose-operands-meet-is-a-coherent-sum)).
 For the delta rule this is closed: keys and values reading one graph input meet across positions through its Gram
 (w^T (C∘C) w ≥ (Σw)²/rank), read coherent, an issue where only growing inputs carry the meeting; a self-query's own score
-is aligned in the backward too. Attention's analogue (o ~ max(T^-½, n^-½), measured) is open ([findings_log](findings_log.md#2026-11-07--a-delta-rules-keys-and-values-of-one-input-meet-across-positions-a-self-querys-own-score-is-aligned)).
+is aligned in the backward too ([findings_log](findings_log.md#2026-11-07--a-delta-rules-keys-and-values-of-one-input-meet-across-positions-a-self-querys-own-score-is-aligned)).
+Softmax pooling's values and Θ(1) logits of one input are read coherent too. Attention's read is open: o ~ max(T^-½,
+sd(z)·rank^-½) v, so neither T^-½ (read through a norm) nor Θ(1) (without one) holds on every ray; its rule needs the
+scores' scale ([findings_log](findings_log.md#2026-11-07--attentions-read-of-one-input-keeps-a-score-scale-floor-pools-is-coherent)).
 
 A tied head's init logits carry a derived own-row term, d / V of their mean square; its coherent exponent at a fixed V
 holds only past d ~ V, below which the logits follow the CLT exponent ([findings_log](findings_log.md#2026-11-03--a-tied-heads-own-row-term-is-derived-its-coherent-exponent-holds-only-once-d--v)).
@@ -504,6 +507,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Attention's read of one input keeps a score-scale floor; pool's is coherent](findings_log.md#2026-11-07--attentions-read-of-one-input-keeps-a-score-scale-floor-pools-is-coherent)
 - [A delta rule's keys and values of one input meet across positions; a self-query's own score is aligned](findings_log.md#2026-11-07--a-delta-rules-keys-and-values-of-one-input-meet-across-positions-a-self-querys-own-score-is-aligned)
 - [Coupled widths: the shared data stream gives most of the seed-noise cut; nesting gives no gate-level gain](findings_log.md#2026-11-07--coupled-widths-the-shared-data-stream-gives-most-of-the-seed-noise-cut-nesting-gives-no-gate-level-gain)
 - [The first test of the engine's weak-force duration rule: 0.33 against one half, unresolved between p23's cap and spectrum law](findings_log.md#2026-11-07--the-first-test-of-the-engines-weak-force-duration-rule-033-against-one-half-unresolved-between-p23s-cap-and-spectrum-law)

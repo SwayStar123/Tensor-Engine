@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-07 — Attention's read of one input keeps a score-scale floor; pool's is coherent
+
+Theory (checked numerically to a few %, n = 64 / 256, T = 64..4096, 3 seeds): with q, k, v maps of one input, at
+small scores o = v̄ + Σ_s w_s (z_s − z̄) v_s + O(z²), w = 1/T. Over the maps E[o²]/E[v²] = wᵀCw + var(z) wᵀ(C̃∘C)w
+(C the input's Gram across positions; the cross term is odd in W_k): the mean part is value_independence's, the
+bilinear part is the delta rule's (C∘C) meeting (p26 Thm 9) at the scores' variance, ≥ var(z)/r over rank r. So
+o ~ max(T^-½, sd(z)·r^-½) v; for Gaussian inputs o → Cov(z, v) at any score scale (Stein). At μP init sd(z) ~ n^-½.
+- attend: the engine reads T^-½ through a norm (lineage drops the input), coherent (Θ(1)) without one. Both are wrong
+  on some ray: T^-½ along seq (executed +0.00, T = 64..1024, d = 16, 2 features; W_o's init seq^{β/2} correction
+  rests on it), Θ(1) along seq ~ d. `Dependence.across` would read Θ(1) for every pre-norm LM (behaviour golden and
+  `test_sequence` muS results flip), so it is not declared: the rule needs the scores' scale (strict xfail
+  `test_attention_over_maps_of_one_normed_input_keeps_a_score_scale_floor`; P36).
+- pool: the logits are an input of Θ(1) scale, so Cov(z, v) is Θ(1): `across` declared, read coherent (executed
+  −0.04 ± 0.01 along the block, was read −½; own values −0.51).
+- position_reduce: a growing count admits no trainable map up or downstream, so no C∘C meeting can be built; but
+  relu(x) of the data has mean Θ(1) (executed −0.01) where INDEPENDENT_POSITIONS reads T^-½ (strict xfail).
+
 ## 2026-11-07 — A delta rule's keys and values of one input meet across positions; a self-query's own score is aligned
 
 Closes the delta-rule part of the 2026-11-03 entry's open item ("lineage drops the input"); gpt-6-pro p26 Theorems 7
@@ -30,7 +47,7 @@ factorisation is cited, not proved).
   WRITE_ERASURE_NONCANCELLATION and reported as an issue (`Primitive.unit_l2_over` certifies the unit key).
 - Attention has the analogue: o/v along T at n = 64, keys and values of a 4-feature input, μP scores. Slopes over
   T = 1024..4096 were −0.04/−0.12/−0.10, against −0.48/−0.48/−0.23 with own values (engine −½). Score fluctuations
-  correlated through C give o ~ max(T^-½, n^-½). This is not changed here (todo).
+  correlated through C give o ~ max(T^-½, n^-½) (next entry).
 - `contract` sums over a feature suffix, not positions, so Kᵀ V over seq is not buildable with it. A position mean of
   per-position k vᵀ products (`position_reduce`) would meet the same way; it reads positions as orthogonal under the
   stated INDEPENDENT_POSITIONS (buildability not checked; open).

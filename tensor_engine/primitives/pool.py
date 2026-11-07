@@ -177,9 +177,11 @@ class Pool(Primitive):
 
     def dependence(self, op):
         # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values (and, over a fixed block, the input
-        # they share, as attend's), averaged over the block (2r entries with overlap: the same exponent)
+        # they share, as attend's), averaged over the block (2r entries with overlap: the same exponent). Values and
+        # logits of one input meet across the block through its Gram: softmax(z) v ~ mean(v) + Cov_j(z_j, v_j), whose
+        # covariance is Theta(1) for Theta(1) logits (exact for jointly Gaussian ones), read coherent
         size = op.attrs["block"].size
-        return Dependence(((0, 1),), averaged=size, given_input=not provenance.count_grows(size))
+        return Dependence(((0, 1),), averaged=size, given_input=not provenance.count_grows(size), across=((0, 1),))
 
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
     def forward_zero(self, op, z, pz):
