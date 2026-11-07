@@ -2374,6 +2374,9 @@ def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:
 
 
 BROADCAST_MEAN_PREFIX = "broadcast gradient mean at "
+# a stated mean the gradient's order is read at, not derived: below it, the coefficients read from the gradient are off
+UPPER_BOUND_MEAN = ("; the parameter's gradient is read at it, so that order is an upper bound: where the mean is "
+                    "smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks")
 
 
 def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:
@@ -2388,7 +2391,7 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
         value = "exactly zero" if mean.exponent is None else f"Theta({mean.exponent})"
         stated = Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}",
                         f"{mean.statistic} is {value}; this loss/data statistic is not forced by graph "
-                        "structure")
+                        f"structure{'' if mean.exponent is None else UPPER_BOUND_MEAN}")
         result[op.param.name] = tuple(dict.fromkeys(result.get(op.param.name, ()) + (stated,)))
     return result
 
@@ -4329,7 +4332,7 @@ def _copy_stated(site: str) -> Stated:
                   "the copies' gradients' mean (exactly zero at init: each is odd in independent per-copy factors) is "
                   "taken nonzero once a trainable weight on or after their consumers has moved "
                   "(`provenance.copy_common`), so the sum is read as coherent at the training gradient scale; "
-                  "necessary, not sufficient: the mean's size is not derived")
+                  f"necessary, not sufficient: the mean's size is not derived{UPPER_BOUND_MEAN}")
 
 
 def _copies_stated(a: Assumptions) -> tuple:

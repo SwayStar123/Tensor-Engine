@@ -13,7 +13,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
 from tensor_engine.tp.tape import Layout
-from tensor_engine.solve import BROADCAST_MEAN_PREFIX, evaluate_resolved
+from tensor_engine.solve import BROADCAST_MEAN_PREFIX, UPPER_BOUND_MEAN, evaluate_resolved
 from tensor_engine.onset import (invariances, linearized_log_growth_factor, linearized_logarithmic_onset, onset,
                                  orders)
 from tensor_engine import provenance
@@ -79,7 +79,7 @@ def test_shared_parameter_means_are_per_use_before_aggregation():
               if item.name.startswith(BROADCAST_MEAN_PREFIX)]
     assert [(item.name, item.statement) for item in stated] == [
         (f"{BROADCAST_MEAN_PREFIX}{direct.name}",
-         "class prior is Theta(n^-1); this loss/data statistic is not forced by graph structure")]
+         "class prior is Theta(n^-1); this loss/data statistic is not forced by graph structure" + UPPER_BOUND_MEAN)]
 
 
 def test_broadcast_mean_override_inherits_the_named_statistic():
@@ -178,7 +178,7 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     stated = {item.name: item.statement for item in derivation.param_stated["key_bias"]}
     assert stated[f"{BROADCAST_MEAN_PREFIX}{shifted.name}"] == (
         "training-time mean loss-gradient contribution over queries at key_shift is Theta(1); "
-        "this loss/data statistic is not forced by graph structure"
+        "this loss/data statistic is not forced by graph structure" + UPPER_BOUND_MEAN
     )
 
 

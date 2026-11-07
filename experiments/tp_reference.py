@@ -105,8 +105,8 @@ def graph_of(source: str, name: str):
 
 
 def entry(graph, base: dict, base_depth: dict, optimizer, settings: dict, seconds: int) -> dict:
-    """One `limit_reference` run: out of reach, its rows, or why it was skipped (over ``seconds``), refused by the
-    engine or failed."""
+    """One `limit_reference` run: out of reach, its rows and the derivation's own `issues` (an over-claim it flags), or
+    why it was skipped (over ``seconds``), refused by the engine or failed."""
     times, kinds = {}, op_kinds(graph)
     try:
         with _time_cap(seconds):
@@ -128,7 +128,7 @@ def entry(graph, base: dict, base_depth: dict, optimizer, settings: dict, second
              "engine": None if r.engine is None else str(r.engine), "tp": None if r.tp is None else str(r.tp),
              "kind": r.kind, "verdict": r.verdict, "note": r.note} for r in result.rows]
     return {"status": "ran" if result.applicable else "out_of_reach", "seconds": times, "rows": rows,
-            "out_of_reach": [asdict(g) for g in result.out_of_reach]}
+            "out_of_reach": [asdict(g) for g in result.out_of_reach], "issues": derivation.issues}
 
 
 def run_graph(task) -> list[dict]:
@@ -185,9 +185,9 @@ def verdict_family(verdict: str) -> str:
 def summary(records: list[dict]) -> dict:
     """Run statuses and row kinds per (source, optimizer); out-of-reach entries and failures by (status, kind,
     reason family); real rows by (quantity, op kind, verdict family) with where they occur; the open rows one by one
-    with their note (`compare.OPEN_KINDS`)."""
+    with their note (`compare.OPEN_KINDS`); the derivation's issues on each run with a real row."""
     status, kinds = Counter(), Counter()
-    reach, real, open_rows = Counter(), defaultdict(list), []
+    reach, real, open_rows, flagged = Counter(), defaultdict(list), [], {}
     for r in records:
         key = (r["source"], r["optimizer"])
         status[(*key, r["status"])] += 1
@@ -201,10 +201,12 @@ def summary(records: list[dict]) -> dict:
                 real[(row["quantity"], row["op_kind"], verdict_family(row["verdict"]))].append(
                     f"{r['source']}/{r['graph']}/{r['optimizer']}: {row['name']} step {row['step']} "
                     f"engine {row['engine']} TP {row['tp']}")
+            if row["kind"] == "real" and r.get("issues"):
+                flagged[f"{r['source']}/{r['graph']}/{r['optimizer']}"] = r["issues"]
             if row["kind"] in OPEN_KINDS:
                 open_rows.append(f"{r['source']}/{r['graph']}/{r['optimizer']}: {row['quantity']} {row['name']} step "
                                  f"{row['step']} engine {row['engine']} TP {row['tp']}: {row['note']}")
-    return {"status": status, "kinds": kinds, "reach": reach, "real": real, "open": open_rows}
+    return {"status": status, "kinds": kinds, "reach": reach, "real": real, "open": open_rows, "flagged": flagged}
 
 
 def format_summary(s: dict) -> str:
@@ -218,9 +220,11 @@ def format_summary(s: dict) -> str:
     for k, where in sorted(s["real"].items(), key=lambda kv: -len(kv[1])):
         lines.append(f"  x{len(where)} {k}")
         lines += [f"    {w}" for w in where]
-    lines.append(f"open rows (a stated mean below the limit's floor; an init forward checked from above only): "
+    lines.append(f"open rows (`compare.OPEN_KINDS`, each with its note): "
                  f"{len(s['open'])}")
     lines += [f"  {w}" for w in s["open"]]
+    lines.append("issues the engine flags on runs with real rows (they stay real):")
+    lines += [f"  {run}: {issue[:300]}" for run, issues in sorted(s["flagged"].items()) for issue in issues]
     return "\n".join(lines)
 
 
