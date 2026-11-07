@@ -13,20 +13,22 @@ sets: at the 32-seed covariance it is 443 / 774 / 6780 with the law from the 6-s
 pilot (up to 15×); swapping the covariance at one law moves it ~2× (204 / 443). A signed or β-union K is invalid or gains nothing on Llama's multi-claim rows; a positive-semidefinite
 path Gram would shrink K by 1 − 1/N, but N is not stated for them.
 
-## 2026-11-07 — The toy's engine optimum drift shrinks with width; about half is weight decay at constant lr·wd
+## 2026-11-07 — The toy's engine optimum drift is a finite-width correction that decays above width 128; weight decay is part of it only at 200 steps
 
 Task 96 Goal 2, CPU, the gate-2.1 toy (`coupled_optimum`: Llama depth 2, vocab 256, registered design), 3–4 seeds, every
-vertex interior; scratch drivers, not in the repo. Engine, 200 steps: seed-mean vertices −3.12 / −3.70 / −4.09 / −4.31 /
-−4.46 (log₂ lr) at widths 32..512, local slope −0.58 → −0.16, v∞ + b n^−0.66 fits (v∞ −4.72 ± 0.03); 128–512 slope −0.19
-[−0.23, −0.15]: a finite-width correction, not a log-linear drift. Duration-dependent: 100 steps +0.01 over 32–128 (−0.17
-over 128–512), 800 steps −0.52 over 32–128 (wider not run). μP, whose width rows `arms.predicted` derives identical to
-the engine's, is flat over 64–512 (−0.04 [−0.07, 0.005]); SP −1.26 (theory ≈ −1). The arms differ along width only in
-weight decay: the engine's wd ∝ n keeps lr·wd fixed, μP's lr·wd falls as 1/n; wd = 0 halves the engine's drift (−0.22
-over 32–128, local −0.08 at 128–256); clip has no effect. The toy's 200-step decaying schedule against an equilibrium
-time 1/(ηλ) ≈ 135 steps violates the stated "decay equilibrium". The derivation's width crossovers (sign coherence,
-readout split at width = vocab) all lower the per-step slope, predicting an upward drift: the opposite sign. No exponent
-defect found: μP shares every width exponent and does not drift. Open: 800 steps above width 128; whether the wd part vanishes with width; why
-`crossed_along("width", ...)` reports no crossing at the ratio-12.6 coherence crossover inside 32–512.
+seed-mean vertex interior; scratch drivers, not in the repo. Local slopes (octave per doubling) over 32→64→128→256→512:
+- Engine 200 steps: −0.58 / −0.39 / −0.22 / −0.16; v∞ + b n^−0.66 fits (v∞ −4.72 ± 0.03). 100 steps: +0.09 / −0.07 /
+  −0.26 / −0.11. 800 steps: −0.52 / −0.51 / −0.20 [−0.23, −0.18] / −0.08 [−0.09, −0.07]: the drift decays above 128.
+- μP (`arms.predicted` derives the same width rows) 200 steps: flat over 64–512 (−0.04 [−0.07, 0.005]); SP −1.26 (≈ −1).
+- Engine, weight decay 0: 200 steps −0.31 / −0.15 / −0.08 / −0.08; 800 steps −0.54 / −0.45 / −0.33 / −0.26.
+The arms differ along width only in weight decay (the engine's wd ∝ n keeps lr·wd fixed; μP's falls as 1/n) and in base
+constants. Weight decay's part of the drift (engine − wd 0) is −0.25 / −0.25 / −0.13 / −0.05 at 200 steps, shrinking but
+inside every 3-seed CI, and ≈ 0 to +0.18 at 800 steps, where it lowers the optimum ≈ 1.2 octaves at every width; so at
+800 steps the drift is not weight decay, and the wd = 0 drift's limit is unsettled. The derivation's width crossovers
+all predict an upward drift: the opposite sign. The 200-step schedule violates the stated "decay equilibrium" (1/(ηλ)
+≈ 135 steps). No exponent defect found: μP shares every width exponent and does not drift. Settling the rest: wd 0 at
+200 and 800 steps with 6–8 seeds at widths 256 / 512 on a quarter-octave grid, wd 0 at width 1024, μP at 800 steps.
+Open: why `crossed_along("width", ...)` reports no crossing at the ratio-12.6 coherence crossover inside 32–512.
 
 ## 2026-11-06 — Measured slopes sit off their exponents at small sizes beyond the seed-set band
 
