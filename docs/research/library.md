@@ -282,7 +282,8 @@ CPU evidence on HF Llama and timm ViT is in (findings 2026-10-31); on ViT the
 width-512 gap is per-role base constants (task 42, findings 2026-11-01). Open:
 - one GPT run at ≥ 2k width transferred from a small proxy, base constants tuned on the proxy;
 - μP across the full sweeps has one seed (pre-registered budget drop; 3 seeds only at the width target);
-- batch and duration transfer are the weakest axes (P1.7's γ ≈ 0.36 vs ½): state them as such until validated;
+- batch and duration transfer are the weakest axes (P1.7: mup Adam's γ ≈ 0.33 against the weak-force ½, not excluded;
+  the earlier 0.36 was HyperP, which the engine leaves undetermined): state them as such until validated;
 - from task 42, derivation first, then a coordinate check, before calling anything a bug:
   - Llama's RMSNorm-gain lr (lr 1; 1-D, undecayed here) gains at d 512 and not at d 128, also with out at its
     optimum (registered): re-derive its width exponent.

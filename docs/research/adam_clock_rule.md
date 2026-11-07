@@ -38,8 +38,8 @@ engine's SDE factors fix noise and memory clocks but not the rescaled force (fin
   polynomial horizon, while fixed-η fits can; Power Lines fits λ at a per-model lr.
 - **Duration exponent (P1.7):** for a frozen-denominator short-memory quadratic with residual-weighted spectrum
   μ([0, x]) ~ M x^q and schedule endpoint ρ(1 − u) ~ k u^r, η*_T ∝ T^−p with p = (q(r + 1) − r)/(q(r + 1) + 1):
-  constant lr p = q/(q + 1), cosine-to-zero p = (3q − 2)/(3q + 1). The measured 0.36 corresponds to q = 9/16
-  (constant) or q ≈ 1.23 (cosine). A changing signal profile A/σ ∝ D^−ω gives a finite-range exponent
+  constant lr p = q/(q + 1), cosine-to-zero p = (3q − 2)/(3q + 1). The 2026-10-02 0.36 (HyperP) corresponds to
+  q = 9/16 (constant) or q ≈ 1.23 (cosine); task 93's measured q is in "Open work (from todo P1.7)". A changing signal profile A/σ ∝ D^−ω gives a finite-range exponent
   ½ + ½ ζ/(1 + ζ)(1 − 2ω) < ½ for ω > ½.
 - **Reported, not reproduced:** algebra checks against raw AdamW and two small simulations (a two-neuron weak-force
   model at B = 1, 4, 16; a constant-force full-Adam check at B = 1, 16, 256).
@@ -322,8 +322,8 @@ convention, b_{0,B} the stationary mean update at zero force, J its force respon
   default; hybrid memory (β1 fixed, 1 − β2 ∝ B/D) is conditional on its stated joint limit in every regime.
   Fixed-memory Muon, Lion and sign remain underived unless the transform declares a centred response or the user
   states stationary mean-response and integrated-covariance scalings.
-- Whether the drift-regime rule improves transfer on the shipped path; what explains γ ≈ 0.36 (measure the
-  residual-weighted spectrum exponent q; check whether β was held fixed).
+- Whether the drift-regime rule improves transfer on the shipped path; what sets γ (0.36 was HyperP, undetermined in
+  the engine; mup Adam's 0.33 is open in "Open work (from todo P1.7)").
 
 ## Follow-up: memory class and output scale
 
@@ -489,12 +489,18 @@ in agreement with $-0.527$. No conclusion about the claimed asymptotics follows.
 ## Open work (from todo P1.7)
 
 ### P1.7 Duration exponent gamma
-Finding 2026-10-02 (done.md "P1.7 γ measured"): the tuned cosine-to-0 peak lr per horizon falls as T^-γ with γ ≈ 0.36
-(width 128, T = 1k-16k, 2 seeds) against the engine's fixed-horizon ½. Open:
-- rerun as a fixed-horizon sweep with more seeds and widths, and explain the gap;
-- candidate explanations (external, unverified; formulas in the "Duration exponent (P1.7)" bullet above): the
-  residual-weighted spectrum exponent q with the schedule endpoint (cosine: γ = (3q − 2)/(3q + 1), 0.36 at q ≈ 1.23), a
-  decaying signal-to-noise profile, or a horizon-long β2 with a fast β1 (γ = 1 − ν/2); measure q and check whether β
-  was held fixed in the tuned runs; test the schedule endpoint and the per-beta clocks;
-- decide whether `sde` reports the duration exponent as undetermined / a measured structural input (also in the
-  fixed-horizon rule lr ~ sqrt(B) D^-gamma); γ is also a probe-measured input (todo P2.12, `probe_inputs.md`).
+Task 93 (findings 2026-11-07 'The first test of the engine's weak-force duration rule...'). With fixed betas, mup Adam's
+rule is B^½ D^-½, resting on the asserted weak-force convention. Measured γ ≈ 0.33 (cosine, CPU) does not exclude ½.
+Neither p23 explanation is excluded:
+- the cap's bend test has 34% power at 5 seeds;
+- Thm 5's q is noise-dominated at batch 16. At batch 256 it is 0.55 [0.28, 0.82], which excludes 59/48 but
+  still allows cosine γ up to 0.13, overlapping the measured percentile interval.
+Betas were fixed (short memory), so γ = 1 − ν/2 does not apply. The SDE lr rules state `sde.OPTIMUM_TRANSFER` (Thm 7).
+A Thm 5 exponent would need q as a stated input; none is added.
+Open:
+- noise-free q: a second batch ≥ 256 and lr, to check the collapse in lr time;
+- the cap: 40 seeds × 9 lrs × T = 1k–32k (≈ 23M steps, ≈ 20 h on 4 CPU cores; a JUPITER line item) gives the bend
+  test 83% power;
+- whether the weak-force convention or a signal profile A/σ ∝ D^-ω sets γ;
+- d_model 64 (3 seeds), Thm 7's ε_K / m, the slow mode;
+- γ is a probe-measured input (todo P2.12, `probe_inputs.md`).

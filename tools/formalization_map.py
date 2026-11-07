@@ -313,6 +313,9 @@ ASSUMPTION_DISPOSITIONS = {
     "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
+    "uniform terminal-risk transfer": ("conditional modelling assumption — a trajectory or edge match does not move a "
+                                       "swept optimum by itself; the transfer theorem (pro answer p23, Theorem 7) is "
+                                       "unverified and its error bound eps_K is not derived"),
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
     "values-gradient independence": "conditional modelling assumption — the output gradients can correlate with the weights (a mix's, attention's probabilities) at init and need not be completely aligned with them in training; carried by the parameters upstream of the values (`provenance.backward_regimes`)",
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
@@ -584,6 +587,7 @@ RESEARCH_AREA_REASONS = {
     "VardimUniform": "research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem, not a shipped rule",
     "VardimPL": "research infrastructure for the pseudo-Lipschitz VarDim master theorem (round D), not a shipped rule",
     "HyperDepth": "executed Sinkhorn leakage, the sup-norm stack bound and consensus bounds on the executed stack; the per-op Sinkhorn leakage assumption (`Sinkhorn._leakage`) lists the first two as special cases, nothing reads the consensus claim, not a rule",
+    "RouteFlips": "top-k selection flips on the executed route: size and event, what route.FIXED_SELECTION leaves out; no rule counts them",
     "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
     "HyperFeedback": "research context for the 2026-11-06 gain-1-cycle finding, not a rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",
