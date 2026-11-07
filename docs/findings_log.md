@@ -36,23 +36,16 @@ jackknife-t 95% intervals all do.
   and mean estimands.
 ## 2026-11-06 — Top-k flips set the routed change where the score step vanishes over a fixed margin
 
-Task 86 (p22). A top-k step is H (selection held) plus J (re-selection). Measured through the public API
-(`experiments/route_flips.py`: sigmoid router, 8 experts, top-2; 6 checked seeds, a 99.7% t band whose false-positive
-rate is measured on 10 held-out seeds, power >= 0.99 against the competing exponent):
-- tokens: the duration schedule shrinks the router's step r as D^-1/2 over a fixed margin G (-0.0002); H follows r
-  (-0.500), p follows r / G (-0.509), J its root (-0.252), and the routed change J (-0.256), not the held -1/2; the
-  margin law's β measures 1.02 (β/2 and 2β rejected);
-- width: the engine's router (init n^-1) has G ~ n^-1/2 (-0.472) against a Θ(1) step, so p rises toward saturation
-  and `FIXED_SELECTION`'s "vanishing fraction" was false; the routed change (+0.085) and the step (-0.21) sit outside
-  their bands around the derived 0 at widths 32-256, with local slopes drifting toward it (preasymptotic: strict xfails).
-The route's change now adds J (claims.ROUTE_FLIP over #131's executed-route claims): step over margin read where the
-ranking forms, the margin law's β stated (`Assumptions.route_margin_exponent`); its lower side needs the experts' Gram
-hypothesis, unchecked, so it is an upper reading. Held measurements compare with the held reading. Only the routed
-change along tokens moves; the router's lr is set by its own logits' step. A stream approaching its fixed point
-geometrically through a flip term is extrapolated and certified, or refused. An init ranking identically zero is
-refused; a margin vanishing at init (the engine's own router, p22 Counterexample B) is a lint diagnostic. A normalised
-one-member route gives its router (and a bias before it) an identically zero gradient, locally only (float64 5.7e-20 vs
-1.0e-3 at k = 2), reported NotDerived until task 77 unsteps it.
+Task 86 (p22). A top-k step is H (selection held) plus J (re-selection). Through the public API
+(`experiments/route_flips.py`: sigmoid router, 8 experts, top-2; 6 seeds, 99.7% t bands, FPR on 10 held-out seeds,
+power >= 0.99 against the competing exponent):
+- tokens: the duration schedule shrinks the router's step r as D^-1/2 over a fixed margin; H follows r (-0.500), the
+  flip fraction r / G (-0.509), J and the routed change its root (-0.252, -0.256), not the held -1/2; β 1.02;
+- width: the margin is n^-1/2 (-0.472) against a Θ(1) step, so the flip fraction rises ("vanishing fraction" was
+  false); the routed change (+0.085) and step (-0.21) miss the derived 0 at widths 32-256 (preasymptotic, xfail).
+The route's change now adds J at the stated margin law's β, an upper reading (the Gram hypothesis is unchecked); only
+the routed change along tokens moves. A normalised one-member route's router has an identically zero gradient
+(float64 5.7e-20 vs 1.0e-3 at k = 2).
 
 ## 2026-11-06 — The gain-1 cycle's mixture bounds a feedback expansion's RMS
 

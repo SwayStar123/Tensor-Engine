@@ -3,9 +3,10 @@
   jackknife, bend test, operating-point power) and `duration_gamma_probes.py` (edge ratio, q): γ ≈ 0.33 does not
   exclude the weak-force ½, and neither p23 explanation is excluded (findings 2026-11-07). SDE lr rules state
   `sde.OPTIMUM_TRANSFER`.
-- **Route flips (task 86, 2026-11-06).** The route's change adds the re-selection part (claims.ROUTE_FLIP, Lean),
-  step over margin read where the ranking forms; measured passes read it held (`Assumptions.held_selection`); a
-  normalised one-member route's router has an identically zero gradient (loss-invariant, `LOCAL`: small changes only).
+- **Route flips (task 86, 2026-11-06).** The route's change adds the re-selection part (claims.ROUTE_FLIP, Lean,
+  over #131's executed-route claims) at the margin law's β (`Assumptions.route_margin_exponent`), an upper reading;
+  measured passes read it held; a stream it makes converge geometrically is certified at its limit or refused; a
+  normalised one-member route's router has an identically zero gradient, locally only (`LOCAL`).
 - **GA2 L-2b (2026-11-06).** Witness rows and the solver's forward classification cite ATTAINS keys by dataflow through
   one symbolic attribution (`attainment.Symbolic`); uncited rows 3202 -> 0.
 - **GA2 L-1b (2026-11-06).** Softplus' delta / backward claims state the executed ops: Lipschitz bound plus the
