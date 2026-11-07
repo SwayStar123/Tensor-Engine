@@ -13,7 +13,6 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.RuleBundles.Residual
 import TensorEngine.Proofs.RuleCheck.LinkBundlesBasic
 
