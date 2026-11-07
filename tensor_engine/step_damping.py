@@ -9,7 +9,7 @@ from .exponents import ONE, Mono, mono_max
 from .graph import Graph
 from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
-from .solve import Derivation, _derived_propagation, evaluate_resolved
+from .solve import Derivation, evaluate_resolved, evaluate_with_shares
 
 @dataclass(frozen=True)
 class Step:
@@ -196,9 +196,8 @@ def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
             scales[p] = replace(s, mu=None if deficit is None else s.mu - deficit,
                                 grown=s.grown - least[p] if p in least else s.grown)
         reading = d.assumptions.gradient_scale if accumulated else GradientScale.INIT
-        evaluated = _derived_propagation(
-            replace(d.assumptions, gradient_scale=reading, propagation=None),
-            lambda a, scales=scales: evaluate_resolved(graph, scales, a, d.evaluated_factors))
+        evaluated = evaluate_with_shares(
+            graph, scales, replace(d.assumptions, gradient_scale=reading, propagation=None), d.evaluated_factors)
         uncertain_updates.update(p for p, history_p in history.items()
                                  if history_p[-1].deficit is not None and history_p[-1].status == "upper_bound")
         step = {t: Estimate(v, "upper_bound" if update_dependencies[t] & uncertain_updates else "exact")

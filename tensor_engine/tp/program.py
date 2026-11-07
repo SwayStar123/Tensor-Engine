@@ -468,7 +468,7 @@ class LimitModel:
         key = self._param_key(op, layer)
         value = self.params[key]
         if op.attrs.get("parameter_detached"):
-            value = self.tape.detach(value, f"{key}.detach")
+            value = self.tape.detach(value, f"{key}.detach")       # named per layer, like the map node below
         parameter_map = op.attrs.get("parameter_map")
         if parameter_map is None:
             return value

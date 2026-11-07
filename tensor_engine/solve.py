@@ -2374,8 +2374,8 @@ def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:
 
 
 BROADCAST_MEAN_PREFIX = "broadcast gradient mean at "
-# a training-built mean read at its largest order, not derived: below it, the coefficients read from the gradient are off
-UPPER_BOUND_MEAN = ("; the parameter's gradient is read at it, so that order is an upper bound: where the mean is "
+# a training-built mean read at its largest order, not derived: below it, the coefficients read off the gradient are off
+UPPER_BOUND_MEAN = ("; the parameter's gradient is read at its largest order, an upper bound: where the mean is "
                     "smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks")
 
 
@@ -2388,10 +2388,12 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
         if (not op.has_copies or mean is None or mean.statistic is None
                 or (mean.training_only and assumptions.gradient_scale == GradientScale.INIT)):
             continue
-        value = "exactly zero" if mean.exponent is None else f"Theta({mean.exponent})"
+        built = mean.training_only and mean.exponent is not None
+        value = ("exactly zero" if mean.exponent is None else f"at most O({mean.exponent})" if built
+                 else f"Theta({mean.exponent})")
         stated = Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}",
                         f"{mean.statistic} is {value}; this loss/data statistic is not forced by graph "
-                        f"structure{UPPER_BOUND_MEAN if mean.training_only and mean.exponent is not None else ''}")
+                        f"structure{UPPER_BOUND_MEAN if built else ''}")
         result[op.param.name] = tuple(dict.fromkeys(result.get(op.param.name, ()) + (stated,)))
     return result
 
@@ -3906,7 +3908,17 @@ def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assump
     missing = [op.output.name for op in graph.free_scales if op.output.name not in factors]
     if missing:
         raise DerivationError(f"free multipliers need values to evaluate: {missing}")
+    return evaluate_with_shares(graph, scales, assumptions, factors)
+
+
+def evaluate_with_shares(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
+                         factors: dict[str, Mono]) -> Derivation:
+    """`evaluate_resolved` at the built shares its result implies where ``assumptions`` leave them None
+    (`_derived_propagation`; unsettled shares are an issue starting `UNSETTLED_SHARES`)."""
     return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors))
+
+
+UNSETTLED_SHARES = "the built shares of the changes "
 
 
 @rule_memo.scope()
@@ -3995,8 +4007,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         return derivation
     if derivation is None or derivation.assumptions.propagation != Propagation():
         derivation = final(replace(assumptions, propagation=Propagation()))
-    derivation.issues.append(f"the built shares of the changes {why}: read as the whole change built (the "
-                             "operator-norm bound)")
+    derivation.issues.append(f"{UNSETTLED_SHARES}{why}: read as the whole change built (the operator-norm bound)")
     return derivation
 
 

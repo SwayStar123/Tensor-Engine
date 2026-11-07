@@ -122,6 +122,7 @@ def entry(graph, base: dict, base_depth: dict, optimizer, settings: dict, second
             result = limit_reference(derivation, base, base_depth=base_depth, lr=base_lr(graph, optimizer),
                                      **settings)
             times["limit"] = round(time.time() - start, 1)
+            # damping on, as `compare` reads it at the limit's BASE_EPS
             fixed = orders(derivation, optimizer).fixed_point() if result.rows else None
     except _Overtime:
         return {"status": "skipped", "reason": f"over the {seconds} s cap", "seconds": times}
@@ -231,7 +232,7 @@ def format_summary(s: dict) -> str:
     lines.append(f"open rows (`compare.OPEN_KINDS`, each with its note): "
                  f"{len(s['open'])}")
     lines += [f"  {w}" for w in s["open"]]
-    lines.append("issues the engine flags on runs with real rows (they stay real):")
+    lines.append("issues the engine flags on these runs (runs with a real row):")
     lines += [f"  {run}: {issue}" for run, issues in sorted(s["flagged"].items()) for issue in issues]
     lines.append("runs that stop before onset's fixed point (no row reads the rules' orders everywhere):")
     lines += [f"  {run}: fixed point at step {k}" for run, k in sorted(s["short"].items())]

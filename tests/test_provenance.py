@@ -177,7 +177,7 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     assert derivation.params["key_bias"].grad == Mono.of(width=1)
     stated = {item.name: item.statement for item in derivation.param_stated["key_bias"]}
     assert stated[f"{BROADCAST_MEAN_PREFIX}{shifted.name}"] == (
-        "training-time mean loss-gradient contribution over queries at key_shift is Theta(1); "
+        "training-time mean loss-gradient contribution over queries at key_shift is at most O(1); "
         "this loss/data statistic is not forced by graph structure" + UPPER_BOUND_MEAN
     )
 

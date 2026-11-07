@@ -9,21 +9,18 @@ crossover, onset, noise, unresolved, convention) and lists what is out of reach;
 the zoo, the corpus and the fuzz graphs (`results/tp_reference/REPORT.md`). Open:
 - step-1 transients: onset over-predicts a key-query product's step-1 change in layer 0 only (F8 / fuzz V4); transient
   orders need step-k copy deviations and propagation shares (F11, gate / router step-1 `delta` rows);
-- steady scan / depth-read value sums (pass 3): fuzz 25's delta-rule q, k, beta, decay gradients (TP r^-1/2 below at
-  steps 2-6, coefficients flat) and fuzz 34's `read16` query (update r^-3/2, steps 3-6) rest on the value sums
-  (do . v over dv, do . v_s over width) being aligned "once trained" (`UNCORRELATED_SCORES`, the depth read's query
-  rule); onset reads that from step 2. Finite width, Adam, eps 1e-4, r 1-16(64): fuzz 25 at step 5 matches the limit
-  (W12 grad slope -0.46, W6 -1.40, q -0.88), at step 20 reaches the engine's (W12 0.01, q -0.59, W6 -1.15); fuzz 34's
-  read16 gradient is still about r^-0.4 at step 20. So the alignment is built over a number of steps that grows with
-  the width (onset's `first` None case), not by step 2: an onset over-claim with no rule for when the alignment is
-  attained; rows stay real;
+- steady scan / depth-read value sums (REPORT pass 2): fuzz 25's delta-rule and fuzz 34's `read16` rows rest on value
+  sums aligned "once trained" (`UNCORRELATED_SCORES`, the depth read's query rule), which onset reads from step 2;
+  finite width (scratch measurement, not committed: Adam, eps 1e-4, r 1-16) reaches the engine's slopes by step 20,
+  not 5, so the alignment takes a width-growing number of steps: an onset over-claim; rows stay real;
 - nondegeneracy rows (F3, q/k-norm gains): the stated training-built means are not certified (a joint law through
   softmax, norm and sigmoid; no low-dimensional quadrature);
 - Gemma's init `logits` (hf_gemma, hf_gemma3; engine r^0, TP r^-1/2): the engine is wrong, a real row, and its own
   `issues` says so (`_own_component_issues`). The LP reads `claims.LINEAR_INIT_COHERENT` with the own row at the
   head input's full scale; the √d-scaled embedding enters the stream at n^-1/2 (σ = n^-1) beside Θ(1) blocks (fresh
   matrices' outputs, odd in their own sources), so the final norm leaves an own fraction n^-1/2: n σ n^-1/2 = n^-1/2,
-  the CLT term's order. Width 8-256, 8 seeds: own-token rows slope -0.41, others -0.50. Root fix: the own fraction
+  the CLT term's order. Width 8-256, 8 seeds (scratch measurement, not committed): own-token rows slope -0.41, others
+  -0.50. Root fix: the own fraction
   as an LP term (own_e − max(e, blocks) through the norm: non-convex, a case split); with no free head multiplier the
   maximal init is then σ = n^-3/4 (logits Θ(1) at the own rows only; not run);
 - the limit's eps regime is `program.symmetry`'s rtol, not `REACH`; unheld below-crossovers (l2 norms, normalised

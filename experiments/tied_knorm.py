@@ -38,7 +38,8 @@ def parts(model, tokens, targets, gain):
 
 
 def trained(model, optimizer, tokens, targets, steps: int):
-    """``model`` after ``steps`` steps of its rules on one batch, at the TP reference's lr and eps."""
+    """``model`` after ``steps`` steps of its rules on one batch, at the TP reference's lr and eps and `LimitModel`'s
+    default betas."""
     opt = EngineOptimizer(param_groups(model, base_lr(model.graph, optimizer), BASE_EPS, optimizer=optimizer,
                                        base_betas=(0.9, 0.99)))
     for _ in range(steps):
@@ -48,13 +49,13 @@ def trained(model, optimizer, tokens, targets, steps: int):
     return model
 
 
-def finite(g, d, rules, args, tokens, targets):
+def finite(g, d, rules, optimizer, args, tokens, targets):
     for r in args.ratios:
         runs = []
         for seed in range(args.seeds):
             torch.manual_seed(seed)
             shape = Shape(TF, AxisRatios({"width": r}), {"stream": args.depth})
-            model = trained(GraphModel(g, d, rules, shape), d.row_steps[0], tokens, targets, args.steps)
+            model = trained(GraphModel(g, d, rules, shape), optimizer, tokens, targets, args.steps)
             runs.append(parts(model, tokens, targets, args.gain))
         cos = np.mean([c for _, c in runs])
         runs = np.array([p for p, _ in runs])
@@ -65,12 +66,12 @@ def finite(g, d, rules, args, tokens, targets):
               flush=True)
 
 
-def limit(g, d, rules, args, tokens, targets):
+def limit(g, d, rules, optimizer, args, tokens, targets):
     base = {k: v for k, v in TF.items() if k != "ctx"}
     for virtual in args.virtual:
         for seed in range(args.seeds):
-            model = LimitModel(g, d, rules, d.row_steps[0], base, {"stream": args.depth}, base_lr=0.02, virtual=virtual,
-                               sample=256, seed=seed, training=False)
+            model = LimitModel(g, d, rules, optimizer, base, {"stream": args.depth}, base_lr=base_lr(g, optimizer),
+                               virtual=virtual, sample=256, seed=seed, training=False)
             model.forward(tokens)
             model.backward(targets)
             series = {k: p.cotangent() for k, p in model.params.items() if k.split("__")[0] in ("q_norm", "k_norm")}
@@ -95,7 +96,7 @@ def main(argv=None):
     g = deep_transformer(**CASES[args.case])
     optimizer = OPTIMIZERS[args.optimizer]
     d = derive_for(g, optimizer, init_independent_of=("depth",)) if args.limit else derive_for(g, optimizer)
-    (limit if args.limit else finite)(g, d, parameterize(d, optimizer), args, *data(16, 2, 4))
+    (limit if args.limit else finite)(g, d, parameterize(d, optimizer), optimizer, args, *data(16, 2, 4))
 
 
 if __name__ == "__main__":

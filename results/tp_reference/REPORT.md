@@ -97,45 +97,51 @@ Corpus Muon stays out of reach: traced graphs carry no base uses for rank "auto"
 ### Pass 2: the graphs with real rows, re-run
 
 The 31 graphs with a real row in the re-sweep above (`deep_transformer_position_lookup` hangs in a native op, L3), at
-the head of `cl-tp-reference` after its merge of 46a519bc8; same settings, 300 s cap. Records:
-`results/tp_reference_v3_merged/records.jsonl` (with `summary.txt`). 2 workers, 07:53–09:02 (two runs deadlocked in the
-pool and were re-run with 1 worker, 10 min). Changes behind it: a broadcast gain's gradient sum is tested as tape node
-`p__layer` (`p__layer.map` through a parameter map), which the floor lookup missed; the training-built means
-(`broadcast gradient mean at …`, `common part of copy sum at …`) state their gradient order as an upper bound; each
-record carries onset's fixed point (`Orders.fixed_point`: 2 in 85 runs, 3 in 2; no run ends before it).
+the head of `cl-tp-reference` (05b921f2e plus this pass's review fixes); same settings, 300 s cap. Records:
+`results/tp_reference_v3_merged/records.jsonl` (with `summary.txt`). 2 workers, 07:53–09:02; two runs deadlocked in the
+pool and were re-run with 1 worker (10 min). Changes behind it:
+- a broadcast gain's gradient sum is tested as tape node `p__layer` (`p__layer.map` through a parameter map), which the
+  floor lookup missed;
+- `onset.orders` re-derives the built shares a mean-zero reading implies (46a519bc8);
+- the training-built means (`broadcast gradient mean at …`, `common part of copy sum at …`) state their gradient order
+  as an upper bound;
+- each record carries onset's fixed point (`Orders.fixed_point`: 2 in 85 runs, 3 in 2; no run ends before it).
 
-| source | opt | ran | refused | agree | real | nondegeneracy | onset | unresolved | convention |
-|---|---|---|---|---|---|---|---|---|---|
-| zoo | sgd | 21 | 0 | 6890 | 34 | 64 | 116 | 0 | 88 |
-| zoo | adam | 21 | 0 | 6589 | 34 | 73 | 114 | 2 | 88 |
-| zoo | muon | 21 | 0 | 6591 | 34 | 65 | 116 | 6 | 88 |
-| corpus | sgd | 4 | 0 | 2264 | 24 | 16 | 46 | 0 | 16 |
-| corpus | adam | 4 | 0 | 2201 | 24 | 6 | 46 | 4 | 16 |
-| corpus | muon | 0 | 4 | 0 | 0 | 0 | 0 | 0 | 0 |
-| fuzz | sgd | 6 | 0 | 2257 | 43 | 6 | 93 | 21 | 34 |
-| fuzz | adam | 6 | 0 | 2190 | 49 | 6 | 93 | 13 | 34 |
-| fuzz | muon | 4 | 2 | 1474 | 41 | 6 | 60 | 0 | 26 |
+| source | opt | ran | out of reach | rejected | agree | real | nondegeneracy | onset | unresolved | convention |
+|---|---|---|---|---|---|---|---|---|---|---|
+| zoo | sgd | 21 | 0 | 0 | 6890 | 34 | 64 | 116 | 0 | 88 |
+| zoo | adam | 21 | 0 | 0 | 6589 | 34 | 73 | 114 | 2 | 88 |
+| zoo | muon | 21 | 0 | 0 | 6591 | 34 | 65 | 116 | 6 | 88 |
+| corpus | sgd | 4 | 0 | 0 | 2264 | 24 | 16 | 46 | 0 | 16 |
+| corpus | adam | 4 | 0 | 0 | 2201 | 24 | 6 | 46 | 4 | 16 |
+| corpus | muon | 0 | 0 | 4 | 0 | 0 | 0 | 0 | 0 | 0 |
+| fuzz | sgd | 6 | 0 | 0 | 2257 | 43 | 6 | 93 | 21 | 34 |
+| fuzz | adam | 6 | 0 | 0 | 2190 | 49 | 6 | 93 | 13 | 34 |
+| fuzz | muon | 4 | 1 | 1 | 1474 | 41 | 6 | 60 | 0 | 26 |
 
-Real rows on these graphs: 439 → 283, every one still TP smaller.
+Real rows on these graphs: 439 → 283, all TP smaller. Not like-for-like: 13 runs over the 120 s cap before ran now
+(+21 real, +40 nondegeneracy rows). The 242 below counts every nondegeneracy row, not only rows moved out of real.
 
 | family | rows | class | evidence / statement |
 |---|---|---|---|
-| F3 shared gains and copy sums (q/k-norm and qwen3 / gemma3 gains, k_rep of parallel_block / GQA, fuzz 36) | 242 | nondegeneracy | See below. |
-| Before onset's fixed point: step-1 changes of key-query, softmax, router, gate, delta-rule, fuzz 28's mixer (F8, F11) | 159 | real | Onset reads step 1's changes at the steady share. `TRANSIENT_PROPAGATION` means that as an upper bound but does not derive it, and no lower bound is derived, so nothing makes these open. |
-| At the fixed point, built by step 1 | 30 | real | parallel_block (18) and qwen3-MoE (12): the θ1 gradient and step-2 update read step 1's deficit. |
-| At the fixed point, slow alignment | 66 | real | fuzz 25 (60) and 34 (6): the scan / depth-read value-sum alignment is built over a width-growing number of steps (tp_calculator.md). |
-| At the fixed point, fuzz 28 | 12 | real | Sinkhorn mixer (F11). |
-| F11 init gradient | 12 | real | fuzz 28: the init reading of the mixer's gradient and its step-1 update. |
-| Gemma init logits | 4 | real | The engine flags it (`Derivation.issues`, own-component reading); handled elsewhere. |
+| F3 shared gains and copy sums (q/k-norm, qwen3 / gemma3 gains, k_rep of parallel_block / GQA, fuzz 36) | 242 | nondegeneracy | Stated means tested below their floor; see below. |
+| Before onset's fixed point: step-1 changes (key-query, softmax, router, gate, delta-rule, fuzz 28's mixer); in qwen3-MoE (fixed point 3) also the θ1 gradient and the step-2 update | 159 | real | Stated, not derived: `TRANSIENT_PROPAGATION` means onset's step reading as an upper bound. |
+| At the fixed point, reading earlier steps' deficit: parallel_block 18 (θ1 gradient, step-2 update), qwen3-MoE 12 (θ2 gradient, step-3 update) | 30 | real | **Open: neither shown attained nor stated.** |
+| At the fixed point, slow alignment: fuzz 25 60, fuzz 34 6 | 66 | real | Onset over-claim: finite width reaches the engine's slopes by step 20, not 5 (tp_calculator.md). |
+| At the fixed point, fuzz 28 (Sinkhorn mixer, F11) | 12 | real | **Open: neither shown attained nor stated.** |
+| F11 init gradient, fuzz 28 (step-0 gradient, step-1 update) | 12 | real | **Open: neither shown attained nor stated.** |
+| Gemma init logits | 4 | real | Engine over-claim, flagged in `Derivation.issues` (own-component reading); handled elsewhere. |
 
 F3 evidence. The stated mean was tested and lies below its floor (q/k-norm 0.81 sd). Finite width
-(`experiments.tied_knorm --case untied --steps 1|2`, 8 seeds, r = 1..64):
+(`python -m experiments.tied_knorm --case untied --steps 1|2 --optimizer sgd|adam`, 8 seeds, r = 1..64):
 - SGD: the k-norm gain's coherent part is flat over r = 16..64 (layer 0, step 1: 2.0e-5 ± 1.4e-6, per-head mean ≈ 0.2 sd
   at r = 64), and the incoherent part falls ∝ r^-1: attained.
 - Adam: consistent with 0 up to r = 64 (≲ 0.06 sd), not shown either way: a candidate eps fault.
 
 Planted faults that must stay real:
 - An lr lowered by r^-1/2 is real from step 1 (`test_a_planted_lr_fault_is_real_from_its_first_step`).
+- lr faults on W_q (downstream of k_rep's stated mean) and W_up (downstream of none) keep their update rows real at
+  every step (`test_planted_lr_faults_stay_real_downstream_of_a_stated_mean_and_off_it`).
 - A floor of the norm's output tensor, of another gain or at another step leaves a gain row real
   (`test_a_broadcast_gains_floor_is_its_tape_sum_and_nothing_else`).
 

@@ -28,7 +28,7 @@ from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import ANY
-from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, DerivationError, _derived_propagation, evaluate_resolved,
+from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError, evaluate_with_shares,
                     forward_scales, state)
 
 
@@ -508,7 +508,8 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
     """Stepwise orders through the fixed point; ``damping`` places eps at the training gradient's scale. ``reading``:
     the assumptions the steps' gradients and changes are read under (default the derivation's; `CommonPart.without`),
     with the built shares they imply at the derivation's scales (the gradients the shares read change with them), the
-    rules' reference scales staying the derivation's."""
+    rules' reference scales staying the derivation's; shares that do not settle are read as the whole change built and
+    stated (`Orders.stated`, "unsettled built shares")."""
     graph = derivation.graph
     geometry = param_geometry(graph)
     trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
@@ -516,9 +517,15 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
     dormant = zero - set(trained)       # untrained zero-init: zero for good, never read at its stand-in growth
     on = onset(graph, zero, strict=False)
     scales, a = derivation.scales, derivation.assumptions
-    read = a if reading is None else _derived_propagation(
-        replace(reading, propagation=None),
-        lambda at: evaluate_resolved(graph, scales, at, derivation.evaluated_factors)).assumptions
+    unsettled = ()
+    if reading is None:
+        read = a
+    else:
+        evaluated = evaluate_with_shares(graph, scales, replace(reading, propagation=None),
+                                         derivation.evaluated_factors)
+        read = evaluated.assumptions
+        unsettled = tuple(Stated("unsettled built shares", issue) for issue in evaluated.issues
+                          if issue.startswith(UNSETTLED_SHARES))
     prop = read.propagation or Propagation()
 
     def built_by(k: int, scale: GradientScale):
@@ -530,7 +537,7 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
     at_init = state(derivation, scales, replace(a, gradient_scale=GradientScale.INIT))[2]
     steady = {"grad": {p: training[p] for p in trained}, "update": {p: scales[p].mu for p in trained},
               "tensor_grad": tensor_grad, "delta": change}
-    out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION,))
+    out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *unsettled))
     last = max((k for flags in (on.update, on.grad, on.change) for k in flags.values() if k is not None), default=1)
     fixed_start = max(1, last)
     round_limit = len(graph.tensors) + len(trained)

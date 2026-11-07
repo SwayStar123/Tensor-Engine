@@ -288,21 +288,53 @@ def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer
     assert not [r for r in rows if r.kind == "real" and r.quantity == "grad"]
 
 
+def _parallel_block_rows(rules=None):
+    from experiments.tp_reference import generic_bases
+    graph = parallel_block()
+    base, _ = generic_bases(graph)
+    d = derive_for(graph, ADAM)
+    return d, reference_rows(d, base, rules=rules, steps=3, robust=0, virtual=32, sample=128)
+
+
+@pytest.mark.slow
 def test_rows_downstream_of_a_copy_sum_read_its_mean_zero_through_the_built_shares():
     """parallel_block's W_k is shared by the heads (k_rep): with the copy sum's mean zero its gradient is incoherent, so
     the part of the embedding's change built through W_k^T shrinks, k barely changes and W_q's gradient (through k)
     falls with it. `onset.orders` re-derives the built shares under the reading; with the derivation's steady shares
-    those rows stayed real (2026-11-07, pass 3)."""
-    from experiments.tp_reference import generic_bases
-    graph = parallel_block()
-    base, _ = generic_bases(graph)
-    rows = reference_rows(derive_for(graph, ADAM), base, steps=3, robust=0, virtual=32, sample=128)
+    those rows stayed real (results/tp_reference/REPORT.md, pass 2)."""
+    _, rows = _parallel_block_rows()
     downstream = {("grad", "W_q", 2), ("update", "W_q", 3), ("delta", "k_rope", 3), ("delta", "probs", 3)}
     found = {(r.quantity, r.name, r.step): r for r in rows if r.kind == "nondegeneracy"}
     assert downstream <= set(found)
     assert all(f"open: rests on '{COPY_COMMON_PREFIX}k_rep'" in found[key].note for key in downstream)
     # onset's over-read step 1 (F8) and the state it builds stay real: no derived bound covers a transient row
     assert {(r.quantity, r.step) for r in rows if r.kind == "real"} == {("delta", 1), ("grad", 1), ("update", 2)}
+
+
+@pytest.mark.slow
+def test_planted_lr_faults_stay_real_downstream_of_a_stated_mean_and_off_it():
+    """lr lowered by r^-1/2 on W_q (downstream of k_rep's stated mean) and on W_up (downstream of no stated part): each
+    one's update rows are real at every step, though the limit tested the k_rep sums there (the mean-zero reading does
+    not give the planted order); W_q's step-3 update is nondegeneracy without the fault."""
+    d, clean = _parallel_block_rows()
+    rules = parameterize(d, ADAM)
+    planted = {**rules, **{name: replace(rules[name], lr=rules[name].lr + Mono.of(width=Fraction(-1, 2)))
+                           for name in ("W_q", "W_up")}}
+    _, rows = _parallel_block_rows(planted)
+    kinds = {(r.quantity, r.name, r.step): r.kind for r in rows}
+    assert {(r.quantity, r.name, r.step): r.kind for r in clean}[("update", "W_q", 3)] == "nondegeneracy"
+    assert [kinds[("update", name, step)] for name in ("W_q", "W_up") for step in (1, 2, 3)] == ["real"] * 6
+
+
+def test_reading_the_derivations_own_assumptions_reproduces_its_orders():
+    """`onset.orders` re-derives the built shares a ``reading`` implies at the derivation's scales: reading the
+    derivation's own assumptions gives its own shares, so the same orders."""
+    for graph in (parallel_block(), GRAPHS["transformer"][0]()):
+        d = derive_for(graph, ADAM)
+        ahead, again = orders(d, ADAM), orders(d, ADAM, reading=d.assumptions)
+        assert [getattr(again, q) for q in ("grad", "update", "tensor_grad", "delta")] == \
+            [getattr(ahead, q) for q in ("grad", "update", "tensor_grad", "delta")]
+        assert again.stated == ahead.stated
 
 
 def test_saturation_is_a_real_row(monkeypatch):

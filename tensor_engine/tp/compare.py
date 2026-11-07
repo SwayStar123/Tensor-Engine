@@ -480,11 +480,14 @@ def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors
                 continue
             if part.stated not in alternatives:
                 alternatives[part.stated] = orders(derivation, optimizer, damping, reading=part.without)
-            if scalar_exp(alternatives[part.stated].at(quantity, r.name, k), ratios) == r.tp:
+            alternative = alternatives[part.stated]
+            if scalar_exp(alternative.at(quantity, r.name, k), ratios) == r.tp:
                 r.kind = "nondegeneracy"
                 below = ("cannot resolve any mean of its sums at this particle count" if floor == float("inf") else
                          f"does not tell its mean from zero below {floor:.2g} sd at this step")
                 _add_note(r, f"open: rests on '{part.stated}'; the limit {below}")
+                for s in alternative.stated[1:]:        # past `TRANSIENT_PROPAGATION`: what the mean-zero reading adds
+                    _add_note(r, f"{s.name}: {s.statement}")
                 break
     return rows
 
