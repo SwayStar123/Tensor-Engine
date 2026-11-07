@@ -17,7 +17,7 @@ from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, UNREACHED_PARAM
 from .capture import Capture
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
-from .sde import (B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
+from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .solve import Derivation, ParamResult, steps_grow_with_gradient
@@ -187,7 +187,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
                  and transform.plain_step)
         stated = d.param_stated.get(name, ())
-        scheduled = () if extra is None else extra.assumes + per_token
+        # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
+        transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
+        scheduled = () if extra is None else extra.assumes + per_token + transfer
         decay = (DECAY_EQUILIBRIUM,) if decayed else ()
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated + decay)),

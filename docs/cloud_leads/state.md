@@ -4,8 +4,8 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 `docs/todo.md`. A snapshot: check it against `gh pr list` and `git log origin/master`.
 
 ## Open PRs
-- Fix rounds: #131 / #138 (85b), #136 (89), #140 (93).
-- Self-check: #134 (80b), #139 (90), #141 (77b), #142 (81). Waiting on #131: #135 (86; regenerate against #131's new signature).
+- Fix rounds: #136 (89, master merge), #138 (85b, ALIGNED as a Stated).
+- In review: #134 (80b). Self-check: #139 (90), #141 (77b), #142 (81). #135 (86): regenerating against #131.
 - JUPITER seed budgets wait for task 94 (coupled widths, P28), then go to the user.
 
 ## Running
@@ -56,4 +56,4 @@ In `docs/todo.md`'s "Now" order:
 ## Merged (history is in `git log`)
 Train 1 #27; train 2 #33; train 3 #43; train 4 #54; train 5a #73; speed bundle #72; train 6 #85; train 5b #100;
 lr-free removal #58; task 52 #87; train 7 #106; train 9 #108; train 8 #109; #104; #112; #116; train 10 #117;
-#118; #119; #120; train 11 #121; #122; #123; #126; #128 (execution golden regenerated on Windows: Orthogonal reprs only); #129; #127 (derivation golden now prints each derivation's stated assumptions); #125; #124; #133; #130; #137; #132. The Windows execution golden was checked before each.
+#118; #119; #120; train 11 #121; #122; #123; #126; #128 (execution golden regenerated on Windows: Orthogonal reprs only); #129; #127 (derivation golden now prints each derivation's stated assumptions); #125; #124; #133; #130; #137; #132; #140; #131. The Windows execution golden was checked before each.

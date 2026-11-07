@@ -25,10 +25,10 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FAST_STATE_DIFFUSION_LIMIT,
-                               DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, NO_ISO_HORIZON_FAMILY,
-                               NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
-                               SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain, _trained_scale, _squared_weight_ratio,
-                               momentum_filter_tau, schedule)
+                               DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON,
+                               NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
+                               OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
+                               _squared_weight_ratio, _trained_scale, momentum_filter_tau, parameter_schedules, schedule)
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
@@ -145,6 +145,22 @@ def test_every_decay_schedule_states_the_iso_horizon_choice(transform):
     assert result.weight_decay is not None
     assert ISO_HORIZON in result.assumes
     assert "trajectory-matching choice" in ISO_HORIZON.statement
+
+
+def test_optimum_transfer_is_stated_exactly_where_the_schedule_determines_the_lr():
+    """A determined SDE lr factor transfers a tuned optimum only under the uniform terminal-risk assumption; a rule
+    without one (no training scale, or an undetermined schedule) does not state it."""
+    stated = set()
+    for optimizer in (SGD, ADAM, LION, MUON, Chain(Identity(memory_class="fixed"))):
+        derivation = derive_for(mlp(), optimizer)
+        family = Mono.of(tokens="-1/2")         # on the iso-horizon family: off it every schedule is refused
+        for training in (None, ranged(family), ranged(family, epsilon_response=EpsilonResponse.UNDETERMINED)):
+            schedules = {} if training is None else parameter_schedules(derivation, optimizer, training)
+            for name, rule in parameterize(derivation, optimizer, training=training).items():
+                expected = name in schedules and not isinstance(schedules[name].lr, Undetermined)
+                assert (OPTIMUM_TRANSFER in rule.assumes) == expected, (optimizer, name, training)
+                stated.add((training is not None, expected))
+    assert stated == {(False, False), (True, False), (True, True)}
 
 
 def test_power_lines_claim_is_separate_from_computed_engine_exponents():

@@ -114,6 +114,15 @@ DISPLACEMENT_READING = Stated(
     "Delta is read at the parameter's own batch and tokens, as A: set by the data the parameter sees (statistical), "
     "not fixed by the loss's geometry.",
 )
+OPTIMUM_TRANSFER = Stated(
+    "uniform terminal-risk transfer",
+    "The tuned optimum follows the matched lr eta0(K) = A K^-alpha (K: the parameter's horizon D/B at its exposure's "
+    "effective batch and duration) if, at each K, R_K(eta0 z) = c_K + "
+    "a_K Psi(z) + e_K(z), a_K > 0, |e_K| <= a_K eps_K on a domain holding the minimiser, Psi(z) - Psi(1) >= m (log z)^2; "
+    "then |log eta*/eta0| <= sqrt(2 eps_K/m), and the optimum's slope between K1 < K2 is within "
+    "(d1 + d2)/log(K2/K1), d_i = sqrt(2 eps_Ki/m), of alpha. A sharpness ratio does not certify it. "
+    "Pro answer p23 Theorem 7, unverified until formalised.",
+)
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
     "At each scale the transform has a stationary averaged response and integrated covariance under its fixed memory recurrence.",
