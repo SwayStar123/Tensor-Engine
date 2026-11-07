@@ -59,21 +59,22 @@ module conformance in more than 15 GB (a GPU node); power is per check, not join
 
 ## Coupled widths and common random numbers (task 94, measured)
 CPU, Llama, 32 seeds; findings_log 2026-11-07 "Coupled widths". Designs: independent, registered (seed s at every
-width and lr: data already common), coupled (registered + `Traced.init_(nested=seed)`). Gate 1a.1 binding count
-(power rule, all seeds; naive F / Hotelling lack-of-fit):
+width and lr: data already shared), coupled (registered + `Traced.init_(nested=seed)`). Gate 1a.1 power-rule counts,
+all seeds, shipped F / Hotelling (counts from 20–32 seeds move by up to ×2.2):
 
-| design | engine Δstream | engine Δlogits | μP Δlogits (binding) | gate |
+| design | engine Δstream | engine Δlogits | μP Δlogits | gate |
 |---|---|---|---|---|
-| independent | 362 / 338 | 1208 / 1362 | t only (decay unpowered) | 1208 / 1362 |
+| independent | 362 / 338 | 1208 / 1362 | decay unpowered | not a full gate |
 | registered | 236 / 47 | 664 / 63 | 1953 / 805 | 1953 / 805 |
-| coupled | 298 / 41 | 614 / 55 | 6767 / 1480 | 6767 / 1480 |
+| coupled | 421 / 42 | 804 / 62 | 3932 / 700 | 3932 / 700 |
 
-Gate 2.1 (toy widths 32–128): per-seed variance of the gate's drift slope 0.0049 / 0.00060 / 0.00112.
-- Open (P28's answer decides, not shipped): the Hotelling lack-of-fit test (exact at any cross-width covariance) for
-  1a.1, with a tighter mixed-row remainder bound in the Σ_z metric (n B / λ_min is what keeps μP's logit change at
-  805–1480); the per-seed drift TOST for 2.1 (the shipped residual-SE test over-passes on nested covariance, 0.087 at
-  0.05). Nested init is not worth adopting for 2.1; for 1a.1 only together with the Hotelling test.
-- Counts from 20–32 CPU seeds vary ×2–5; a GPU pilot at the registered widths sets the real ones.
+Gate 2.1 (toy widths 32–128): the drift statistic's variance falls 11.8× from independent to registered; nesting
+raises it 2.3×.
+- Open (P28's answer decides; not shipped): a Hotelling lack-of-fit test for 1a.1 (on the law 0.044–0.053 at 0.05,
+  where the shipped F rejects ≈ 0) with a mixed-row remainder bound tighter than the plug-in n B / λ_min(S_z), which
+  sets μP's logit-change count; the per-seed drift TOST for 2.1 (the shipped residual-SE test over-passes on nested
+  covariance, 0.060–0.065 at 0.05). Nested init: no gate-level gain shown on either gate.
+- Open: the toy's engine optimum drifts −0.47 octave per doubling at 200 steps, widths 32–128 (4τ); not explained.
 
 ## Also open
 An unmixed row's joint law omits the cross terms of crossovers acting multiplicatively (stated, unsigned bias);

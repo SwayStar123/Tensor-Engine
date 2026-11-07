@@ -12,7 +12,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     (18 / 32). → PROTOCOL change log 2026-11-06 (seed-count options)
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its decoder stream cannot be shown
     free of a slow decay; its conformance count needs a pilot in more than 15 GB.
-  - Seed-noise cut (task 94, measured): the shared data stream already gives most of it; the slow-decay detector's cut needs a Hotelling lack-of-fit test and a tighter mixed-row remainder bound, gate 2.1 a per-seed drift TOST (not shipped; P28's answer, unverified, decides). → `research/release_gate.md`
+  - Seed-noise cut (task 94, measured): the shared data stream gives most of it, nesting no gate-level gain;
+    1a.1's decay detector needs a Hotelling lack-of-fit test and a tighter mixed-row remainder bound, 2.1 a per-seed
+    drift TOST (not shipped; P28's answer, unverified, decides). Open: the toy engine optimum's −0.47 octave per
+    doubling drift. → `research/release_gate.md`
   - Also open: pilot power (per test, not joint; a count's 90% range ×0.3–8.7), probe cost, omitted cross terms.
 - **Release target seed count (user decision).** Δ = κ_lcb h²/8 comes from P's Engine arm in sequential looks (4 .. 64
   seeds, the largest bound used; ≤ 186 extra runs ≈ 117 GPU-h per architecture). With r = σ/(κh²), σ the shift-free

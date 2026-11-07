@@ -3,36 +3,43 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-07 — Coupled widths: the shared data stream already gives most of the cut; nesting adds ≤ 3×; the decay detector's cut needs a covariance-aware test
+## 2026-11-07 — Coupled widths: the shared data stream gives most of the cut; nesting adds ≤ 3× and no gate-level gain; the decay detector needs a covariance-aware test
 
 Task 94 (`experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py`; CPU, Llama, 32 seeds; theory:
-gpt-6-pro's P28 answer, unverified). Three designs: independent (every width / lr its own seed), registered (seed s
-at every width and lr: coord's tokens and `Order` key on the seed, so the data stream is already common and init is
-common across lr), coupled (registered plus nested init, `Traced.init_(nested=seed)`: each width the leading block of
-one seed-keyed array, marginals exact). The task's premise that every run draws independent randomness is wrong: the
-registered design is already CRN in data (and in init across lr).
+gpt-6-pro's P28 answer, unverified). Designs: independent (every width / lr its own seed), registered (seed s at
+every width and lr: coord's tokens and `Order` key on the seed, so data are already shared, and init is shared across
+lr), coupled (registered plus `Traced.init_(nested=seed)`: exact marginals). The task's premise that every run draws
+independent randomness is wrong for data.
 
-Gate 1a.1 (widths 128–2048, 10 steps; the four low-side rows, μP / engine changes): variance ratio independent /
-coupled (registered / coupled) of successive differences 2.9–13.9 (1.5–2.1), lack-of-fit trace 3.2–22.4 (1.2–2.9),
-log-slope 0.8–2.4 (0.8–1.2). P28 eq. 12's nested prediction (factor 3 per doubling) matches the delta rows to ×2 and
-overstates the forward-at-init rows (factor 1.1–3.5; Thm 6's loss of correlation). The shipped lack-of-fit F holds its
-level on coupled and registered covariance (rate 0.000 at 0.05: conservative) but cannot use the correlation; the
-Hotelling version on per-seed residuals (exact under any covariance) raises the engine rows' decay noncentrality per
-seed 7–16× (0.11 → 1.76 / 2.09, 0.15 → 0.97 / 1.23), cutting their counts from 338–1362 to 41–63. The binding row
-then becomes μP's logit change, a mixed row whose count is set by its remainder bound (n B / λ_min(Σ_z), conservative,
-larger under coupling: 805 registered, 1480 coupled), not by noise. Counts from 20–32 seeds vary by ×2–5 between the
-all-seed and pilot-split readings.
+Gate 1a.1 (widths 128–2048, 10 steps; all four low-side rows are mixed, remainder 2.3e-5; 5 widths leave the
+lack-of-fit 1 df). Variance ratio independent / coupled (registered / coupled), delta rows: successive differences
+3.2–11.9 (1.7–2.0), lack-of-fit numerator 8.1–20.5 (1.5–3.2), log-slope 0.7–2.6 (0.7–1.0); forward-at-init rows:
+differences 1.2–2.3, slope 0.7–1.1. P28 eq. 12's nested prediction is within ×3.5 on the delta rows (engine rows
+reduce more than predicted: the shared data add correlation); the forward rows are not predicted. Calibration on the
+measured covariance at level 0.05, 4000 draws: on the law the shipped F rejects 0.000–0.001 (it cannot use the
+correlation) and the Hotelling F on per-seed residuals 0.044–0.053 (exact for Gaussian seeds at remainder 0); at the
+remainder bound in the worst direction both stay ≤ 0.034; against the registered n^-0.3 decay at 32 seeds Hotelling
+fires at 0.90–0.99 on the engine rows (shipped F 0.002–0.39). Its decay noncentrality per seed is 7–20× the
+independent design's on the engine rows (0.15 → 0.97 / 1.45, 0.11 → 1.76 / 2.21), cutting their counts from
+338–1362 to 42–63. The binding row is then μP's logit change, whose count the plug-in remainder bound n B / λ_min(S_z)
+sets (conservative, not noise-limited). Power-rule counts, all seeds, shipped / Hotelling: independent 1208 / 1362
+(μP logits' decay unpowered, so not a full gate), registered 1953 / 805, coupled 3932 / 700; on the 20 seeds after a
+12-seed pilot 1854 / 2754, 1498 / 611, 6449 / 1299. The two readings differ by up to ×2.2, so registered and coupled
+are not distinguished; nesting shows no gate-level gain. Exact-mean controls (init role norms, token χ², β on the
+pilot) help the independent design (1854 → 1309 shipped, 2754 → 1103 Hotelling) and hurt the registered one. The
+scipy "ncf isf did not converge" warning in these counts was checked by two integrations and Monte Carlo: the
+thresholds are right.
 
-Gate 2.1 (toy: widths 32 / 64 / 128, 200 steps, a synthetic Markov source, 7-point half-octave grid): the gate's own
-statistic (mean-curve vertex slope, jackknife) has per-seed variance 0.0049 independent, 0.00060 registered (×8.2),
-0.00112 coupled (×4.4: nesting adds noise here). The shipped drift test holds its level on the registered covariance
-(0.045–0.047 at 0.05) and over-passes on the coupled one (0.086–0.088); the per-seed slope TOST holds on both. P28's
-ratio-free test (Thm 21, read as an equivalence test through its τ-projection) and the derivative contrast (eq. 66) do
-not beat the shipped statistic (best ×5.7 at h = 2 steps); at h = 1 the ratio-free set is undetermined where a
-width's mean curvature at the grid centre is not positive. Init-norm controls (exact mean, pilot-fitted β, Thm 9) do
-not help either gate: after training they explain little, and fitting β on 12 seeds costs more than they save.
-The toy's engine optimum drifts −0.47 octave per doubling (200 steps, widths 32–128): outside the gate's regime,
-recorded, not explained.
+Gate 2.1 (toy: widths 32 / 64 / 128, 200 steps, a synthetic Markov source, 7-point half-octave grid, no divergence or
+edge minimum): the gate's statistic (mean-curve vertex slope, jackknife over all 32 seeds) has variance ratio
+independent / registered 11.8 and registered / coupled 0.43: nesting adds noise. On the 20 evaluation seeds the
+drift counts (per-seed t power rule at τ = 0.125) are 6 / 3 / 3. The shipped residual-SE test holds its level on the
+registered covariance (0.045–0.047 at 0.05) and over-passes on the coupled one (0.060–0.065); the per-seed TOST holds
+on both. P28's ratio-free test (Thm 21, read as an equivalence test through the τ-projection of its 1 − α Hotelling
+set, so conservative against a 1 − 2α TOST) needs 7–11 seeds at h = 2 grid steps and 9–10 or more than 256 at h = 1;
+the derivative contrast (eq. 66, plug-in curvature) 4–7 at h = 2: neither beats the shipped statistic, though all
+counts sit near their integer floors. Init-norm controls never help gate 2.1.
+The toy's engine optimum drifts −0.47 octave per doubling (4τ) at 200 steps and widths 32–128: open (todo 27).
 
 ## 2026-11-06 — Ties are nearly everywhere: almost every row a crossover reaches mixes a claim-free path with a claim-reading one
 
