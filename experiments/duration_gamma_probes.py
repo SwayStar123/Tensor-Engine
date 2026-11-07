@@ -6,7 +6,8 @@ edge ratio r = eta_t S / b, b = 2 (1 + beta1) / (1 - beta1) (Theorem 2); also in
 ``spectrum --estimator lanczos``: q of the residual-weighted measure mu([0, x]) ~ x^q (Lemma 5.1) from Gauss quadrature
 of G(t) = g~' exp(-2 H~ t) g~ = -dR/dt ~ t^-(q+1) (R itself needs H~^-1 g~, which quadrature resolves poorly near 0),
 with the held-out halves' noise subtracted; frozen metric (Lemma 6.4).
-``spectrum --estimator dynamics``: L = L_inf + C t^-q fitted to a large-batch, small constant-lr run (nonlinear flow).
+``spectrum --estimator dynamics``: L = L_inf + C t^-q fitted to a constant-lr run (--lr-factor x peak)
+at batch --batch-factor x batch (nonlinear flow; low noise only when the batch factor is large).
 
     python -m experiments.duration_gamma_probes edge --steps 1000 --log2-peak -7
     python -m experiments.duration_gamma_probes spectrum --steps 1000 --log2-peak -7 --lanczos 256 --heldout 512
