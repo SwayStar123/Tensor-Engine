@@ -208,6 +208,15 @@ class Residual(Primitive):
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         return (NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op) else ()
 
+    def issues(self, op):
+        if not _normalized(op):
+            return ()
+        end = op.inputs[1].producer
+        floored = end is not None and end.kind == "norm" and (end.attrs.get("default_eps") or end.attrs.get("eps", 1e-12) > 0)
+        return () if floored else (
+            f"{op.output.name}: the branch is not ended by a norm with a positive epsilon, so at a fixed width its raw "
+            "inverse RMS is infinite with positive probability and `NORMALIZED_STREAM_TRANSPORT`'s bound on it fails",)
+
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
 

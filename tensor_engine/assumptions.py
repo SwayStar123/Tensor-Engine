@@ -692,12 +692,14 @@ NORM_EPS_DOMINANCE = Stated(
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
     "at every interpolation point of a fixed number of optimizer steps, initialization included: the operator norm of "
-    "every stream Jacobian D h_m / D h_l, restricted from the tangent space at h_l to the tangent space at h_m, is at "
-    "most K for all l < m; the block average (not the minimum) of the inverse branch RMS is at most K, where the branch "
-    "RMS is what the normaliser ending the branch divides by (the branch output's own RMS if none ends it); and every "
-    "pre-normalisation sum has RMS at least 1/K. K is free of depth at each fixed width, with high probability over a "
-    "random initialization and uniformly over a bounded range of the base learning rate, and grows at most "
-    "subpolynomially in width")
+    "every stream Jacobian D h_m / D h_l (where it exists, else the Lipschitz constant of the block composition: ReLU "
+    "kinks are crossed along the interpolation), restricted from the tangent space at h_l to the tangent space at h_m, "
+    "is at most K for all l < m; the block average (not the minimum) of 1 / sqrt(ms + eps_b) is at most K, ms the mean "
+    "square the floored normaliser ending each branch divides by (eps_b > 0; a branch with no such normaliser does not "
+    "meet the clause at fixed width: its raw inverse RMS is infinite with positive probability, a ReLU branch's output "
+    "being 0 with probability 2^-d_ff); and every pre-normalisation sum has RMS at least 1/K. K is free of depth at "
+    "each fixed width, with high probability over a random initialization and uniformly over a bounded range of the "
+    "base learning rate, and grows at most subpolynomially in width")
 
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "init stream/branch orthogonality",

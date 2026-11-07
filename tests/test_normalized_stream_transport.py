@@ -1313,3 +1313,26 @@ def test_constants_main_prints_the_full_and_truncated_rows(monkeypatch, capsys):
         fields = row.split()
         assert len(fields) == 27 and (fields[12], fields[14]) == ("40", "16")
     assert rows[0].split()[25] == "-" and float(rows[1].split()[25]) > 0
+
+
+def _stream_with_branch_end(end):
+    """A ReLU MLP branch into a normalised residual: ``end`` None leaves it raw, else a norm of that epsilon ends it."""
+    from tensor_engine import Graph, Mono
+
+    g = Graph()
+    d, d_ff = g.dim("d_model", width=1), g.dim("d_ff", width=1)
+    h = g.stream(g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_e"), "embed_norm", gain=False),
+                 "stream", depth=Mono.of(depth=1))
+    b = g.linear(g.act(g.linear(h, d_ff, "W_a"), "relu", name="act"), d, "W_b")
+    if end is not None:
+        b = g.norm(b, "branch_norm", gain=False, eps=end)
+    g.loss(g.linear(g.residual(h, b, "res", normalized="step"), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("end, reported", [(None, True), (0.0, True), (1e-12, False), (1e-6, False)])
+def test_unfloored_branch_is_reported(end, reported):
+    from tensor_engine import ADAM, derive_for
+
+    issues = [i for i in derive_for(_stream_with_branch_end(end), ADAM).issues if "raw inverse RMS" in i]
+    assert bool(issues) == reported
