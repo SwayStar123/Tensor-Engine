@@ -1,12 +1,12 @@
 """Alignment derived from the graph (Tensor Programs bookkeeping) vs the engine's configured defaults."""
 import math
-from dataclasses import replace
+from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for, rules
-from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale, Propagation
+from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale, Propagation, name_fields
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
 from tensor_engine import solve
@@ -225,14 +225,29 @@ def test_propagation_share_naming_a_dead_use_is_dropped_with_an_issue():
             in derivation.issues)
 
 
-def test_every_name_carrying_field_is_declared_and_handled_on_a_dead_name(monkeypatch):
-    """Each `Assumptions` field (nested ones included) declares what it names or that it names nothing; each declared
-    one is dropped with an issue when it names something the loss does not reach."""
-    from dataclasses import fields
-    from tensor_engine.assumptions import name_fields
-    for cls in (Assumptions, Propagation):
-        undeclared = [f.name for f in fields(cls) if not f.metadata.keys() & {"names", "nested"}]
-        assert undeclared == []
+def _supplying(path: tuple[str, ...], value, cls=Assumptions):
+    """``cls`` holding ``value`` at ``path``, each nested dataclass built from its field's ``nested`` metadata."""
+    if len(path) > 1:
+        value = _supplying(path[1:], value, next(f for f in fields(cls) if f.name == path[0]).metadata["nested"])
+    return cls(**{path[0]: value})
+
+
+def test_a_field_declaring_no_names_is_refused_at_any_depth():
+    @dataclass(frozen=True)
+    class Inner:
+        loose: int = 0
+
+    @dataclass(frozen=True)
+    class Outer:
+        inner: Inner | None = field(default=None, metadata={"nested": Inner})
+
+    with pytest.raises(TypeError, match="Inner.loose declares neither names nor nested metadata"):
+        name_fields(Outer)
+
+
+def test_every_name_carrying_field_is_handled_on_a_dead_name(monkeypatch):
+    """Each name-carrying field `name_fields` finds (it walks every nested dataclass and refuses an undeclared field)
+    is dropped with an issue when it names something the loss does not reach."""
     graph = mlp(depth=2, biases=False)
     unused = graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
     monkeypatch.setattr(solve, "_check_assumed_names", lambda *_: None)    # (they refuse names no op has)
@@ -244,9 +259,7 @@ def test_every_name_carrying_field_is_declared_and_handled_on_a_dead_name(monkey
             pair = named.path[-1] in {"structures", "update_ranks", "broadcast_means", "shares"}
             payload = {"structures": "flat", "broadcast_means": BroadcastMean(Mono())}.get(named.path[-1], Mono())
             value = ((name, payload),) if pair else (name,)
-        supplied = Assumptions(**{named.path[0]: value} if len(named.path) == 1
-                               else {named.path[0]: Propagation(**{named.path[1]: value})})
-        _, issues = _without_pruned(graph, unstepped_graph(graph, None)[0], supplied)
+        _, issues = _without_pruned(graph, unstepped_graph(graph, None)[0], _supplying(named.path, value))
         assert [issue for issue in issues if f"assumption {'.'.join(named.path)} names " in issue
                 and issue.endswith("dropped")], named
 

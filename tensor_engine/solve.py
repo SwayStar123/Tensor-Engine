@@ -74,10 +74,10 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claims_used, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, forward_attained, input_names, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          LOSS_INVARIANT_PARAMETER, STATED_DESIDERATA, TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence, ExactRank,
-                          GradientScale, Propagation, Stated, Structure, attained_divisors,
-                          entry_name, held, name_fields, one_sided_gradient_coefficients, previous_solve_fixed_point,
-                          readout_coherence, with_held)
+                          LOSS_INVARIANT_PARAMETER, STATED_DESIDERATA, TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT,
+                          UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, Propagation,
+                          Stated, Structure, attained_divisors, entry_name, held, name_fields,
+                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, exact_key, message, mono_max, mono_min,
                         ray_label, same_on_axes, swept, sweeping)

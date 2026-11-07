@@ -9,13 +9,12 @@ selecting another branch.
 from __future__ import annotations
 
 from collections.abc import Callable
-from functools import cache
-from typing import NamedTuple
 from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from fractions import Fraction
+from functools import cache
 from statistics import NormalDist
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from .exponents import Envelope, Mono
 
@@ -45,6 +44,9 @@ class Coherence(Choice):
     INDEPENDENT = "independent"   # independent terms (CLT): sqrt(K)
 
 
+UNNAMED = {"names": None}      # field metadata: names nothing (`name_fields`)
+
+
 @dataclass(frozen=True)
 class Propagation:
     """How each linear use's fixed init weight W acts on a *change* of its input, derived from the graph
@@ -62,7 +64,7 @@ class Propagation:
     some axis are sensitive to it (otherwise the coherent gain does not exceed the CLT one)."""
     shares: tuple[tuple[str, Mono | Envelope | None], ...] = field(
         default=(), metadata={"names": "tensor", "fallback": "default"})
-    default: Mono | None = field(default=Mono(), metadata={"names": None})
+    default: Mono | None = field(default=Mono(), metadata=UNNAMED)
 
     def __post_init__(self):
         # one entry per use (the last given wins), in name order: equal assumptions compare equal
@@ -887,9 +889,6 @@ NON_LAZY = Stated(
 STATED_DESIDERATA = {"nondegenerate": NONDEGENERATE, "non_lazy": NON_LAZY}
 
 
-UNNAMED = {"names": None}      # field metadata: names nothing (`name_fields`)
-
-
 @dataclass(frozen=True)
 class Assumptions:
     """Modelling choices that the derivation depends on. They are config, not truths.
@@ -1045,9 +1044,11 @@ def name_fields(cls: type | None = None, path: tuple[str, ...] = ()) -> tuple[Na
     """Every field of `Assumptions` holding names, nested dataclasses included, as each field declares it: metadata
     ``names`` (the kind, or None for a field naming nothing) or ``nested`` (the dataclass whose fields to read).
     Entries are names, (name, value) pairs or tensors (`entry_name`); `solve._without_pruned`, `parts._aliased` and
-    `Assumptions.held_for` all walk it, and a test requires every field to declare."""
+    `Assumptions.held_for` all walk it; a field declaring neither raises."""
     found = []
     for f in fields(cls or Assumptions):
+        if not f.metadata.keys() & {"names", "nested"}:
+            raise TypeError(f"{(cls or Assumptions).__name__}.{f.name} declares neither names nor nested metadata")
         if "nested" in f.metadata:
             found += name_fields(f.metadata["nested"], path + (f.name,))
         elif f.metadata["names"] is not None:
