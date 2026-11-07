@@ -21,8 +21,9 @@ from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
+from .act_lower import ACT_GELU_LOWER, ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER
 from .core import F, Claim, PROBABILITY, claim_exports
-from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
+from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
 from .norm import L2_NORM_BACKWARD, L2_NORM_OUTPUT, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 
 AREA = "Positivity"
@@ -582,12 +583,6 @@ STRUCTURAL = {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
 }
-READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
-            # the Gaussian lower bounds that pair phi(z) with phi(-z)
-            **{('act', 'forward', source, 0, role): SYMMETRIC_ACT_INPUT for source, role in (
-                ('act_bounded_forward', 'gelu: x0'), ('act_bounded_forward', 'silu: x0'),
-                ('act_bounded_forward', 'relu6: x0'), ('act_bounded_forward', 'hardswish: x0'),
-                ('act_hardsigmoid_forward', 'hardsigmoid: 1'))}}
 
 CLAIMS: tuple[Claim, ...] = (
     NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, FRESH_WEIGHT_CONDITIONING, FRESH_WEIGHT_CONDITIONING_SUM,
@@ -1197,6 +1192,13 @@ GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sig
                    "emit local: factor+gain+mu+x0": (("sign_update_coherence", 1),)}
 ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
+
+# the Gaussian lower bounds that pair phi(z) with phi(-z), so rest on a symmetric input
+_PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_SILU_LOWER, ACT_RELU6_LOWER, ACT_HARDSWISH_LOWER,
+                                    ACT_HARDSIGMOID_FORWARD)}
+READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
+            **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items()
+               if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED}}
 
 ATTAIN_KINDS = ("exact", "lower", "upper_only")
 

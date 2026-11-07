@@ -1039,7 +1039,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     changed = [name for name, p in model.named_parameters() if name in held_fixed
                                and not torch.equal(p, held_fixed[name])]
                     if changed:
-                        raise ValueError(f"unstepped parameters {changed} moved: the optimizer groups must leave them out")
+                        raise ValueError(f"unstepped parameters {changed} moved: the optimizer groups must leave them "
+                                         "out")
                     held.rewind()
                     traced.hold_modes(model.eval())
                     with torch.no_grad():

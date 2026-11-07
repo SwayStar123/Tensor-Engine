@@ -562,7 +562,7 @@ def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
         for t in op.inputs:
             consumers.setdefault(id(t), {})[op] = None
     losses = {id(t) for t in graph.loss_inputs}
-    unseen = invariances(graph)[0]              # per tensor name: the kinds of its changes the loss is invariant to
+    unseen = invariances(graph).kinds              # per tensor name: the kinds of its changes the loss is invariant to
     carried: dict[int, Op | str] = {}
     for op in reversed(graph.ops):
         t = op.output

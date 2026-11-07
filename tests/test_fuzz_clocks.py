@@ -164,7 +164,7 @@ def test_consistency_needs_power_at_every_planted_offset():
 
 
 def test_a_row_is_gated_by_its_base_its_null_case_and_lion_s_spread():
-    spread = {f"{f}/{k}": {"ratio": 1.0} for f, k in clocks.CASES}
+    spread = {f"{f}/{k}": {"ratio": 1.0} for f, k in clocks.distinct_cases()}
     spread["fixed/fixed_steps"] = {"ratio": 2.0}
     entry = {"gate": None, "null_cases": ["force/fixed_batch", "fixed/fixed_steps"], "lion_spread": spread}
     calibration = {"inflation": 1.55, "bases": {"B=1,K=1024": entry, "B=64,K=1024": {**entry, "gate": "failed"}}}
@@ -220,7 +220,7 @@ def test_holm_tags_every_judged_verdict(monkeypatch):
     monkeypatch.setattr(clocks, "_pool", lambda function, jobs: [function(j) for j in jobs])
     monkeypatch.setattr(clocks, "BST_BASES", ())
     power = [{"offset": o, **_rate(20, 20)} for o in clocks.OFFSETS]
-    spread = {f"{f}/{k}": {"ratio": 1.0} for f, k in clocks.CASES}
+    spread = {f"{f}/{k}": {"ratio": 1.0} for f, k in clocks.distinct_cases()}
     entry = {"gate": None, "band": 0.05, "power": power, "null_cases": list(spread), "lion_spread": spread}
     calibration = {"inflation": 1.55, "bases": {k: entry for k in clocks.CONDITIONS}}
     found = clocks.measure(calibration, {"rows": {}, "bands": {}})
@@ -307,8 +307,8 @@ def test_a_reduced_measurement_calibrates_its_own_null_then_reads_the_clocks(mon
     calibration = clocks.calibrate()
     entry = calibration["bases"][clocks._key(base)]
     assert entry["gate"] is None and clocks.power_gate(entry) is None
-    assert entry["null_cases"] == [f"{f}/{k}" for f, k in clocks.CASES]
-    assert entry["false_positives"]["k"] == 0 and entry["false_positives"]["n"] == len(clocks.CASES) * 8
+    assert entry["null_cases"] == [f"{f}/{k}" for f, k in clocks.distinct_cases()]
+    assert entry["false_positives"]["k"] == 0 and entry["false_positives"]["n"] == len(clocks.distinct_cases()) * 8
     measured_bias = clocks.bias(calibration)
     band = measured_bias["bands"][clocks._key(base)]
     assert all("error" not in e and e["brute_sd"] < band / 4 for e in measured_bias["rows"].values())
@@ -326,7 +326,7 @@ def test_a_path_at_fixed_tokens_is_one_case_across_families():
     for kind in clocks.KINDS:
         same = all(torch.equal(force.curvature(c.tokens / 1024), fixed.curvature(c.tokens / 1024))
                    for c in quadratic.path(kind, Condition(1, 1024)))
-        assert (("fixed", kind) in clocks.CASES) != same and ("force", kind) in clocks.CASES
+        assert (("fixed", kind) in clocks.distinct_cases()) != same and ("force", kind) in clocks.distinct_cases()
 
 
 def test_a_ray_path_moves_batch_and_steps_by_its_powers():

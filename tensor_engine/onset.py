@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 import math
-from typing import Callable, Iterable
+from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import provenance
 from .assumptions import ZERO_PRODUCTS, GradientScale, Propagation, Stated
@@ -149,25 +149,31 @@ def invariant_reliance(graph: Graph, copies: dict[str, frozenset[str]] | None = 
                        zero: Iterable[str] = ()) -> dict[str, tuple[Stated, ...]]:
     """`invariant_params` with the assumptions each one's invariance rests on (the ops' `Rescaling.stated`, e.g. a
     norm's eps dominance for a gain before it)."""
-    _, null, _, reliance = invariances(graph, copies, eps_dominated(graph, zero))
-    return {p: tuple(reliance[p]) for p, flag in null.items() if flag}
+    found = invariances(graph, copies, eps_dominated(graph, zero))
+    return {p: tuple(found.reliance[p]) for p, flag in found.null.items() if flag}
 
 
-def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
+def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> tuple[str, ...]:
     """The outputs of the ops whose input is zero at init (`zero_params`), so that a normaliser's eps sets them
     (`Primitive.eps_dominated`)."""
     z = _zeros(graph, dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True))
-    return frozenset(op.output.name for op in graph.ops if of(op).eps_dominated(op, [z[t.name] for t in op.inputs]))
+    return tuple(op.output.name for op in graph.ops if of(op).eps_dominated(op, [z[t.name] for t in op.inputs]))
 
 
-def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None, dominated: frozenset[str] = frozenset()
-                ) -> tuple[dict[str, frozenset], dict[str, bool], frozenset[str], dict[str, dict[Stated, None]]]:
-    """The reverse sweep of `invariant_params`: each tensor's invariance kinds (`Primitive.derived_invariance`), per parameter
-    whether the loss ignores its complete gradient, and the outputs of the parameter uses whose own contribution is
-    structurally zero. ``copies`` maps tensor names to the axes they are copied along (default none); an op whose
-    output is in ``dominated`` (`eps_dominated`) has none of its own invariances, which need its normalising moment
-    above its eps. The result is (kinds per tensor, null flag per parameter, names of the null use outputs, per
-    parameter the assumptions its invariance rests on: those stated on the slots whose invariance an op derived)."""
+class Invariances(NamedTuple):
+    """`invariances`' result."""
+    kinds: dict[str, frozenset]                 # per tensor, its invariance kinds
+    null: dict[str, bool]                       # per parameter, whether the loss ignores its complete gradient
+    null_uses: frozenset[str]                   # the outputs of the parameter uses structurally zero on their own
+    reliance: dict[str, dict[Stated, None]]     # per parameter, the assumptions its invariance rests on
+
+
+def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None,
+                dominated: Collection[str] = ()) -> Invariances:
+    """The reverse sweep of `invariant_params` (`Primitive.derived_invariance`); a parameter's reliance is what is
+    stated on the slots whose invariance an op derived. ``copies`` maps tensor names to the axes they are copied along
+    (default none); an op whose output is in ``dominated`` (`eps_dominated`) has none of its own invariances, which need
+    its normalising moment above its eps."""
     copies = copies or {}
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     for t in graph.loss_inputs:
@@ -201,7 +207,7 @@ def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None, d
                 null_uses.add(op.output.name)
     for name, kinds in uses.items():
         kinds_of.setdefault(name, frozenset.intersection(*kinds) if kinds else frozenset())
-    return kinds_of, null, frozenset(null_uses), reliance
+    return Invariances(kinds_of, null, frozenset(null_uses), reliance)
 
 
 def first_block_null(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
@@ -340,9 +346,8 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
             if flag and change[t] is None:
                 change[t] = k
     used, _ = _live_gradients(graph, {t: False for t in graph.tensors}, {p: False for p in graph.params}, null)
-    dominated = eps_dominated(graph, zero)
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
-                   sorted(set(graph.params) - used), [op.output.name for op in graph.ops if op.output.name in dominated],
+                   sorted(set(graph.params) - used), list(eps_dominated(graph, zero)),
                    sorted(p for p, prm in graph.params.items() if not prm.trainable), first_null)
     return result.check() if strict else result
 
