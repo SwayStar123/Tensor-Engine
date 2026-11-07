@@ -489,20 +489,14 @@ in agreement with $-0.527$. No conclusion about the claimed asymptotics follows.
 ## Open work (from todo P1.7)
 
 ### P1.7 Duration exponent gamma
-Rerun 2026-11-07 (task 93; findings 2026-11-07 'The duration-exponent rerun reproduces 0.36...'): γ = 0.36 reproduces
-on CPU (cosine, d_model 32, 1k–16k), but p23's (unverified) table does not separate its two explanations at this noise:
-- cap (Cor. 4.1): plateau over 1k–4k, fitted break 2.9k, and the edge ratio nears 1 one octave above the optimum at
-  short T; local slopes beyond 4k hold both ½ and 0.36;
-- spectrum endpoint (Theorem 5): linear / constant slopes (0.41 / 0.57) match 35/83 / 59/107, but two weak
-  single-seed q estimates (≈ 0.1–0.3) are far below the 59/48 it needs;
-- betas were fixed at (0.9, 0.99) (short memory), so the horizon-long β2 route (γ = 1 − ν/2) does not apply.
-Engine: the SDE duration / batch lr rules state `sde.OPTIMUM_TRANSFER` (p23 Theorem 7; its certificate is ε_K / m at two
-horizons). Theorem 5's exponent needs q, a property of the data and loss, not of the graph: the engine could take it only
-as a stated input, with the endpoint order p derived from the schedule; none is added.
+Task 93 (findings 2026-11-07 'The duration exponent 0.33 is not p23's spectrum law...'): cosine γ = 0.33 (1k–32k, CPU).
+p23's spectrum law (Thm 5) is excluded for cosine and linear, given measured q = 0.46 [0.31, 0.61]. Its cap (Cor. 4.1)
+is consistent, but the bend test has 26% power at 5 seeds. Betas were fixed (short memory), so γ = 1 − ν/2 does not
+apply. The SDE lr rules state `sde.OPTIMUM_TRANSFER` (Thm 7). A Thm 5 exponent would need q as a stated input (a data
+property); none is added.
 Open:
-- discriminate: longer horizons (64k pending at the time of writing, beyond on GPU), more seeds for local slopes, a
-  paired schedule contrast, q with seeds and converged Lanczos at late checkpoints, the edge probe at 3 seeds;
-- d_model 64 at 3 seeds (0.17, wide) and without linear / constant; width dependence unknown;
-- measure Theorem 7's ε_K / m (needs a risk model, not a fit);
-- the slow optimisation mode's dependence on lr and T;
+- test the cap: 40 seeds × 9 lrs × T = 1k–32k (≈ 23M steps of the d_model-32 model, ≈ 20 h on 4 CPU cores; a JUPITER
+  line item) gives the bend test 81% power;
+- what γ is if neither law holds (d_model 64: 0.17 [−0.31, 0.65], 3 seeds); Thm 7's ε_K / m needs a risk model;
+- the slow mode's dependence on lr and T;
 - γ is a probe-measured input (todo P2.12, `probe_inputs.md`).

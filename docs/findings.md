@@ -480,9 +480,9 @@ before they are relied on.
   finite-size factors (2026-10-31).
 - **Positions and batch:** the noise count per token along width and depth, and positions grown with the batch on a
   ray, which `PER_TOKEN_POSITIONS` states (2026-10-29; todo P2.13).
-- **Duration exponent:** the CPU rerun reproduces 0.36 (cosine, d_model 32, 1k–16k) with a plateau-then-fall shape
-  and schedule slopes matching p23's spectrum law; the evidence does not discriminate p23's cap from that law (weak q
-  estimates sit at 0.1–0.3); the SDE rules state the optimum-transfer assumption (todo P1.7, findings 2026-11-07).
+- **Duration exponent:** 0.33 (cosine, 1k–32k, CPU) is not p23's spectrum law (measured q 0.46 predicts a negative
+  cosine slope); p23's cap is consistent but needs ~40 seeds to test; the SDE rules state the optimum-transfer
+  assumption (todo P1.7, findings 2026-11-07).
 - **Rerun the key pre-fix results** with 3 seeds.
 - **Paper conflicts (moved from CLAUDE.md, 2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
   HyperP's unembedding multiplier lets logits grow as √width; HyperP's batch / duration exponents are empirical, not
@@ -495,7 +495,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [The duration-exponent rerun reproduces 0.36 but does not discriminate p23's cap from its spectrum law](findings_log.md#2026-11-07--the-duration-exponent-rerun-reproduces-036-but-does-not-discriminate-p23s-cap-from-its-spectrum-law)
+- [The duration exponent 0.33 is not p23's spectrum law (measured q 0.46); its cap is untested at 5 seeds](findings_log.md#2026-11-07--the-duration-exponent-033-is-not-p23s-spectrum-law-measured-q-046-its-cap-is-untested-at-5-seeds)
 - [Ties are nearly everywhere: almost every row a crossover reaches mixes a claim-free path with a claim-reading one](findings_log.md#2026-11-06--ties-are-nearly-everywhere-almost-every-row-a-crossover-reaches-mixes-a-claim-free-path-with-a-claim-reading-one)
 - [Gate 1a.1's mixed-row null must carry its law's remainder: Llama needs a sixth width, DeepSeek's decoder stream cannot be shown free of slow decay](findings_log.md#2026-11-06--gate-1a1s-mixed-row-null-must-carry-its-laws-remainder-llama-needs-a-sixth-width-deepseeks-decoder-stream-cannot-be-shown-free-of-slow-decay)
 - [mHC depth rules match p21; mixing-only gradients are upper bounds; Sinkhorn ε reads at depth scale](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale)
