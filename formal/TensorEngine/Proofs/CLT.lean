@@ -5,10 +5,7 @@ import TensorEngine.Proofs.CLT.HomogeneousRelu
 import TensorEngine.Proofs.CLT.LayeredPL
 import TensorEngine.Proofs.CLT.NetworkNative
 import TensorEngine.Proofs.CLT.ReadoutRateWitness
-import TensorEngine.Proofs.ReadoutL2.FirstChaos
 import TensorEngine.Proofs.ReadoutL2.Moment
-import TensorEngine.Proofs.ReadoutL2.Readout
-import TensorEngine.Proofs.ReadoutL2.Reveal
 
 namespace TensorEngine
 
