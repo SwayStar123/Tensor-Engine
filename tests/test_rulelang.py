@@ -159,11 +159,15 @@ def test_a_backward_entry_declares_its_regime_for_its_own_input(entry):
     assert log == [(entry, BACKWARD_ALIGNMENT)]
 
 
-@pytest.mark.parametrize("how, stated", [("sign", True), ("flat", False), ("aligned", False)])
-def test_update_gains_state_the_tested_use_only_under_tested_use(how, stated):
+@pytest.mark.parametrize("how", ["sign", "flat", "aligned"])
+def test_update_gains_state_the_tested_use_only_under_tested_use(how):
     """`UpdateGains` itself reads no assumption, in any direction; `OnTestedInput` reads the tested-use conditions of
-    its structure (`rules.tested_use_stated`: a sign update's noncancellation and P_eff) over a growing fan-in only."""
+    its structure over a growing fan-in only: a sign update's noncancellation and P_eff, an aligned update's alignment
+    with its input, nothing for a flat one."""
+    from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT, declared_positions
     from tensor_engine.claims.core import regimes_read
+    expected = {"sign": [TESTED_USE_NONCANCELLATION, declared_positions(ONE)], "flat": [],
+                "aligned": [UPDATE_INPUT_ALIGNMENT]}[how]
     gains = UpdateGains(Input(0), Input(0), how, ONE_, NOTHING)
     with regimes_read(1) as log:
         _forward(gains, [W])
@@ -171,13 +175,66 @@ def test_update_gains_state_the_tested_use_only_under_tested_use(how, stated):
     assert log == []
     with regimes_read(1) as log:
         assert _forward(OnTestedInput(gains), [W]) == _forward(gains, [W])
-    assert [r for _, r in log] == (list(rules.tested_use_stated(how, ONE, W)) if stated else [])
+    assert [r for _, r in log] == expected
     with regimes_read(1) as log:
         _forward(OnTestedInput(gains), [ONE])
     assert log == []
     assert expr(OnTestedInput(gains)) == expr(gains)         # Lean's model states no assumptions
     with pytest.raises(TypeError, match="not an UpdateGains"):
         OnTestedInput(Input(0))
+
+
+def test_activation_gains_state_the_alignment_over_a_growing_count_only():
+    """`activation_gains` reads `Assumptions.activation_alignment` and, in a change rule read under a log
+    (`regimes_read(None)`), states `ACTIVATION_ALIGNMENT` where its count grows; Lean reads the bare sum."""
+    from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, Coherence
+    from tensor_engine.claims.core import regimes_read
+    from tensor_engine.rulelang import SumGains, activation_gains
+    gains = activation_gains(Input(0))
+    for how in Coherence:
+        ctx = _Ctx()
+        ctx.assumptions = Assumptions(activation_alignment=how)
+        for x, expected in ((W, [ACTIVATION_ALIGNMENT]), (ONE, [])):
+            with regimes_read(None) as log:
+                found = run_delta(RuleSet("t", NOTHING, gains, ()), _Op(), [x], [], None, ctx)
+            assert found == rules.sum_gains(x, how)
+            assert log == [(None, r) for r in expected]
+    assert expr(gains) == expr(SumGains(Input(0), Str("activation_alignment")))
+
+
+def test_a_reading_is_stated_only_where_its_terms_are_used():
+    """A sum or difference with an absent part logs none of its parts' regimes; a bound value's regimes are logged
+    where a `Ref` uses it, and dropped with the absent sum that does (`semantics._used`, `_eval_Let`)."""
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    from tensor_engine.claims.core import regimes_read
+    read = Under((BACKWARD_ALIGNMENT,), Input(0))
+
+    def logged(e, dxs):
+        with regimes_read(None) as log:
+            terms = run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], dxs, None, _Ctx())
+        return terms, [r for _, r in log]
+    assert logged(Sum(Change(0), read), [None]) == ([], [])
+    assert logged(Sum(Change(0), read), [L]) == ([L + W], [BACKWARD_ALIGNMENT])
+    assert logged(Sub(Change(0), read), [None]) == ([], [])
+    assert logged(Let("r", read, Change(0)), [L]) == ([L], [])                     # bound, never used
+    assert logged(Let("r", read, Sum(Change(0), Ref("r"))), [None]) == ([], [])    # used by an absent sum
+    assert logged(Let("r", read, Sum(Change(0), Ref("r"))), [L]) == ([L + W], [BACKWARD_ALIGNMENT])
+
+
+@pytest.mark.parametrize("effect", ["emit", "require"])
+def test_an_effect_that_runs_states_its_premise_whatever_the_terms_around_it(effect):
+    """An emitted term or a requirement runs inside an absent sum or an unused bound value; the regimes its reading
+    read are logged (`semantics._effect`), the returned terms' held ones still dropped."""
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    from tensor_engine.claims.core import regimes_read
+    read = Under((BACKWARD_ALIGNMENT,), Input(0))
+    run = Emit("local", read) if effect == "emit" else Require(read, "{name}: bounded")
+    for e in (Sum(Change(0), Do(run, Input(0))), Let("r", Do(run, Input(0)), Change(0))):
+        ctx = _Ctx()
+        with regimes_read(None) as log:
+            terms = run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], [None], None, ctx)
+        assert terms == [] and [r for _, r in log] == [BACKWARD_ALIGNMENT]
+        assert [call[0] for call in ctx.calls] == ["emit" if effect == "emit" else "require"]
 
 
 def test_sum_adds_every_combination_first_operand_outermost():

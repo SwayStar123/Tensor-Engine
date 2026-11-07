@@ -7,6 +7,7 @@ import Mathlib.Basic.Real.Sign
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Calculus
+import TensorEngine.Proofs.Calculus.AdamExecuted
 import TensorEngine.Proofs.AttnCalc.NewtonSchulz
 import TensorEngine.Proofs.AttnCalc.Rotated
 
@@ -1169,7 +1170,7 @@ lemma block_ema_scale (b2 c2 : ℝ) (x x' : ℕ → ℝ) (v v' : ℕ → ℝ) (h
   ema_scale b2 (1 - b2) c2 x v v' h0 h0' hv (fun t => by rw [hv', hx])
 
 theorem adam_damping_identity_holds : adam_damping_identity := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, adamUpdate_scale_damping, adamStep_scale, adamUpdate_small_gradient⟩
   · intro b2 hb2 hb2' c hc g v v' hv0 hv0' hv hv' t
     rw [second_moment_scale b2 c g v v' hv0 hv0' hv hv' t, mul_div_assoc]
   · intro b2 m n c e g R R' C C' hR0 hR0' hC0 hC0' hR hR' hC hC' t i j

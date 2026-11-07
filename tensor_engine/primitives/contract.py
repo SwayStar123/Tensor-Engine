@@ -12,7 +12,7 @@ from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
-from ..rulelang import (DX, G, K, X, Change, Expr, Flag, If, Input, Or, Str, Sum, Var, aligned_gain, claim, present,
+from ..rulelang import (DX, G, K, X, Change, Expr, Flag, If, Input, Or, Str, Sum, Var, activation_gain, claim, present,
                         semantics, trained_common)
 from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, count_attrs,
                    derived_factor, first_step_keys, passes, rescaled)
@@ -27,7 +27,7 @@ INDEPENDENT_ROWS = Stated(
     "the key side's loss kernel its own covariance")
 
 
-OVER, ALIGNMENT = Var("over_size"), Str("activation_alignment")
+OVER = Var("over_size")
 SCORE = dict(a=X, b=Input(1), size=OVER, factor=K)
 
 
@@ -89,7 +89,7 @@ class Contract(Primitive):
         # largest entry of a row.
         forward=If(Or(Flag("same_inputs"), Flag("init_coherent")), claim("CONTRACT_SELF_DIAGONAL", **SCORE),
                    claim("CONTRACT_INIT_FORWARD", **SCORE)),
-        delta=Sum(present("MUL_DELTA", a=X, da=DX, b=Input(1), db=Change(1)), aligned_gain(OVER, ALIGNMENT), K),
+        delta=Sum(present("MUL_DELTA", a=X, da=DX, b=Input(1), db=Change(1)), activation_gain(OVER), K),
         # dS is treated as independent of the operands' noise (gradient independence); the init beta reading is exact
         # for repeated content only (claims.CONTRACT_BACKWARD_KEYS). Scores S_ij = a_i . b_j over the implicit key
         # positions: da_i = sum_j dS_ij b_j sums over the keys each query sees, db_j = sum_i dS_ij a_i over the queries

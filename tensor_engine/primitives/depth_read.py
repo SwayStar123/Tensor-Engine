@@ -41,7 +41,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr, If,
                         Item, Let, MaxOf, Need, PropagationGain, Ref, Require, Str, Sum, SumGains, Term, UpdateGains,
-                        Var, broadcast_pick, claim, param_part, present, present_)
+                        Var, activation_gain, broadcast_pick, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
@@ -70,7 +70,7 @@ SOURCES = Need(Var("stack_depth"), "the depth stack's sources")      # entries m
 RANDOM = Var("sigma")               # the query's random part (absent: zero init)
 WEIGHT = claim("DEPTHMIX_UNIFORM_WEIGHTS", sources=SOURCES)    # each source's weight at a zero query
 PARTIAL = Each(Item("input"), first=1)        # the in-block partial sum, if any (the builder gives a read one or two inputs)
-SOURCE_GAIN = Term(SumGains(SOURCES, Str("activation_alignment")), 0, 1)       # the sources' sum, aligned as learned
+SOURCE_GAIN = activation_gain(SOURCES)       # the sources' sum, aligned as learned
 CHANGED = present_(Each(Item("change")))
 CONVEX = Each(claim("DEPTHMIX_CONVEX_BOUND", x=Item("input")))      # bounded by its sources
 FORWARD = If(
