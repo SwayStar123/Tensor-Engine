@@ -5,6 +5,8 @@ import random
 from experiments.fuzz.graphs import random_recipe
 from experiments.tp_reference import generic_bases, shrink_tasks, summary, verdict_family
 from tensor_engine import Graph, Mono
+from tensor_engine.torch_ops import ENCODINGS
+from tensor_engine.tp.reference import POSITIONS
 from tensor_engine.tp.tape import check_regroups
 
 
@@ -65,6 +67,16 @@ def test_generic_bases_read_the_graph():
     h = g.add(h, g.linear(g.input("pos", g.dim("ctx", base_size=4), encoding="position_index"), d, "pos_embed"), "with_pos")
     g.loss(g.linear(g.linear(h, one, "squeeze"), vocab, "head"))
     assert generic_bases(g) == ({"vocab": 8, "d": 16, "one": 1, "ctx": 4}, {"stream": 2})
+
+
+def test_generic_bases_size_a_position_input_to_the_limits_positions():
+    """An undeclared position index holds the limit's POSITIONS positions (its encoding's `indices`), growing or not."""
+    for axes in ({}, {"width": 1}):
+        g = Graph()
+        d = g.dim("d", width=1)
+        h = g.linear(g.input("pos", g.dim("ctx", **axes), encoding="position_index"), d, "pos_embed")
+        g.loss(g.linear(g.add(h, g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "x"), g.dim("out"), "head"))
+        assert generic_bases(g)[0]["ctx"] == ENCODINGS["position_index"].indices(POSITIONS) == POSITIONS
 
 
 def test_generic_bases_keep_a_head_merge_whole():

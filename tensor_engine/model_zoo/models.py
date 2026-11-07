@@ -108,7 +108,7 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     normalized = stream == "normalized"
     x = g.linear(g.input("tokens", vocab), d, "embed")
     if pos_embed:
-        positions = g.input("positions", g.dim("ctx", base_size=4), encoding="position_index")
+        positions = g.input("positions", g.dim("ctx"), encoding="position_index")
         x = g.add(x, g.linear(positions, d, "pos_embed"), "embed+pos")
     h = g.stream(g.norm(x, "embed_norm", gain=False) if normalized else x, "stream", depth=Mono.of(depth=1))
     a = h if normalized else g.norm(h, "ln_attn")
@@ -356,8 +356,8 @@ def lookup_mlp(vocab_grows: bool = True, positions: bool = False, tied: bool = F
     n, out = g.dim("hidden", width=1), g.dim("out")
     x = g.linear(g.input("tokens", vocab), n, "embed")
     if positions:
-        ctx = g.dim("ctx", base_size=4, width=1)
-        table = g.linear(g.input("position", ctx, encoding="position_index"), n, "pos_embed", zero_init=True)
+        table = g.linear(g.input("position", g.dim("ctx", width=1), encoding="position_index"), n, "pos_embed",
+                         zero_init=True)
         x = g.add(x, table, "embed+pos")
     h = g.act(g.linear(x, n, "W_h"), "relu", name="h")
     if tied:
@@ -444,7 +444,7 @@ def gpt(n_layers: int = 2) -> Graph:
     scale (1/sqrt(head_dim) at the base shape, as sdpa's default), a gelu MLP, a bias-free head. Width grows the number of
     heads at a fixed head size, d_model and d_ff."""
     g = Graph()
-    vocab, ctx = g.dim("vocab"), g.dim("ctx", base_size=4)
+    vocab, ctx = g.dim("vocab"), g.dim("ctx")
     d, heads, head_dim, d_ff = g.dim("d_model", width=1), g.dim("heads", width=1), g.dim("head_dim"), g.dim("d_ff", width=1)
     x = g.add(g.linear(g.input("tokens", vocab), d, "wte"),
               g.linear(g.input("positions", ctx, encoding="position_index"), d, "wpe"), "embed")

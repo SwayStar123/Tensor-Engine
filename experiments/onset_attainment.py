@@ -8,7 +8,12 @@ finite-width slopes at later steps (`validate.measure`).
 """
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, derive_for, limit_reference
 from tensor_engine.onset import orders

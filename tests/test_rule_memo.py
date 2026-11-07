@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 import tensor_engine
-from tensor_engine import ADAM, DUAL, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
+from tensor_engine import ADAM, DUAL, SGD, Graph, derive_for, provenance, rule_memo, solve
 from tensor_engine.calculus import Optimizer
 from tensor_engine.assumptions import Propagation, Stated
 from tensor_engine.claims.core import (_USED, Claim, attributing, claim_reads, claims_used, log_claim_reads, read_under,
@@ -25,7 +25,7 @@ from tensor_engine.rules import CHANGE_CHANNELS, Assumptions
 L = Mono.of(depth=1)
 # One optimizer per distinct set of rule branches on the two graphs below (measured over every exported optimizer: the
 # others repeat one of these; `test_the_representative_optimizers_cover_every_exported_optimizers_rule_branches`)
-OPTIMIZERS = (SGD, ADAM, LARS, DUAL)
+OPTIMIZERS = (SGD, ADAM, DUAL)
 
 
 def observed(run):

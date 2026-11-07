@@ -15,16 +15,21 @@ import json
 import math
 import random
 import re
+import sys
 import time
 from collections import Counter, defaultdict
 from dataclasses import asdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
+
 from tensor_engine import ADAM, MUON, SGD, derive_for, derive_in_limit_regime, limit_reference
 from tensor_engine.model_zoo import models as M
 from tensor_engine.onset import orders
 from tensor_engine.primitives import of
+from tensor_engine.torch_ops import ENCODINGS
 from tensor_engine.tp.compare import OPEN_KINDS
+from tensor_engine.tp.reference import POSITIONS
 
 from .fuzz.graphs import build, measure_kwargs, random_recipe, refusal_family
 from .fuzz.run import _map, _Overtime, _time_cap, failure_record, op_kinds, read_lines
@@ -47,11 +52,16 @@ EXTRA_ZOO = {"mlp_with_positions": M.mlp_with_positions, "parallel_block": M.par
 
 
 def generic_bases(graph) -> tuple[dict, dict]:
-    """(base sizes, base depths): a dim's own base size, else `GROWING` for a dim growing along any axis and `FIXED`
-    otherwise; a regroup (`keeps_entries`) keeps its entries, so an undeclared dim alone on its side (the output's first) is the other
+    """(base sizes, base depths): a dim's own base size, else the indices its input's encoding holds over the limit's
+    POSITIONS (`Encoding.indices`), else `GROWING` for a dim growing along any axis and `FIXED` otherwise; a regroup
+    (`keeps_entries`) keeps its entries, so an undeclared dim alone on its side (the output's first) is the other
     side's entry count over its own side's remaining dims; `STREAM_DEPTH` blocks per stream."""
     base = {name: d.base_size if d.base_size is not None else GROWING if d.size.powers else FIXED
             for name, d in graph.dims.items()}
+    for t in graph.tensors.values():
+        indices = ENCODINGS[t.encoding].indices(POSITIONS) if t.encoding else None
+        if indices is not None and t.dims[0].base_size is None:
+            base[t.dims[0].name] = indices
     for op in graph.ops:
         if op.inputs and of(op).keeps_entries(op):
             sides = [op.inputs[0].dims, op.output.dims]
