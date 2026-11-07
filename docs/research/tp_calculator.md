@@ -14,7 +14,9 @@ the zoo, the corpus and the fuzz graphs (`results/tp_reference/REPORT.md`). Open
   finite width (scratch measurement, not committed: Adam, eps 1e-4, r 1-16) reaches the engine's slopes by step 20,
   not 5, so the alignment takes a width-growing number of steps: an onset over-claim; rows stay real;
 - nondegeneracy rows (F3, q/k-norm gains): the stated training-built means are not certified (a joint law through
-  softmax, norm and sigmoid; no low-dimensional quadrature);
+  softmax, norm and sigmoid; no low-dimensional quadrature); a row is open only where the limit told no entry of the
+  mean's sum from zero at the engine's order (`Resolution.told`), so a fault at the mean-zero order stays real where
+  the mean is resolved;
 - Gemma's init `logits` (engine r^0, TP and finite width r^-1/2; the engine flags it, `_own_component_issues`): the LP
   reads `LINEAR_INIT_COHERENT`'s own row at the head input's full scale, but the final norm leaves an own fraction
   n^-1/2 beside Θ(1) blocks. Root fix: the own fraction as an LP term (non-convex, a case split; σ n^-1 → n^-3/4);
