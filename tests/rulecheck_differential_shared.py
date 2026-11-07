@@ -62,7 +62,7 @@ import pytest
 
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo, rules,
                            solve)
-from tensor_engine.exponents import Envelope, exact_key
+from tensor_engine.exponents import Envelope, exact_key, sweeping
 from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
 from tensor_engine.update_norms import Balanced, UnitRMS
@@ -990,22 +990,23 @@ def _pinned(args):
 
 
 def _propagate_calls(args) -> list:
-    """Every call of `solve._propagate` in the evaluation ``args``: (scales, ctx, streams in, its output). The Lean
-    model sweeps to its cap, so solve's proved early stop (`_constant_growth`, its result the capped run's:
-    tests/test_stream_sweeps.py) is off."""
+    """Every call of `solve._propagate` in the evaluation ``args``: (scales, ctx, streams in, its output), but those of
+    a proof's swept step (`solve._constant_growth`): a proved early stop then shows as fewer iterations than the Lean
+    model's capped run."""
     captured = []
-    real, proof = solve._propagate, solve._constant_growth
+    real = solve._propagate
 
     def spy(g, scales, ctx, streams, *rest):
         out = real(g, scales, ctx, streams, *rest)
-        captured.append((scales, ctx, dict(streams), out))
+        if not sweeping():
+            captured.append((scales, ctx, dict(streams), out))
         return out
 
-    solve._propagate, solve._constant_growth = spy, lambda step, before, after: None
+    solve._propagate = spy
     try:
         solve._evaluated(*args)
     finally:
-        solve._propagate, solve._constant_growth = real, proof
+        solve._propagate = real
     return captured
 
 

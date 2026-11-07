@@ -1,14 +1,19 @@
 """`solve.evaluate`'s stream loop: a slowly converging stream is reported as unconverged, not as divergent; a growth
 proved constant (`solve._constant_growth`) is reported and extrapolated to the cap exactly."""
+from collections import defaultdict
+from dataclasses import fields
+from fractions import Fraction
 from types import SimpleNamespace
 
 import pytest
 
 from tensor_engine import Assumptions, Graph, Mono, Propagation
 from tensor_engine import solve
-from tensor_engine.exponents import ONE, Envelope, NotUniform, mono_max, mono_min, same_on_axes, swept
+from tensor_engine.exponents import (ONE, Envelope, NotUniform, leading, mono_max, mono_min, same_on_axes,
+                                   swept, witness)
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rules import Channel, ParamScales
+from tests.frontier_replicas_shared import traced
 
 n = Mono.of
 WHOLE_CHANGE_BUILT = Assumptions(propagation=Propagation())
@@ -146,35 +151,48 @@ def _streams(x):
     return {"s": {"c": x}}
 
 
-def test_the_proof_refuses_a_branch_on_the_grown_scale():
-    """A step that grows by n while below n^10, read by a comparison: the swept state compares false on some slices
-    only (`exponents.swept` refuses the read), and the growth indeed stops at the cap."""
-    def step(state):
-        x = state["s"]["c"]
-        return _streams(x if CAP.le(x) else x + GROWTH)
-    assert solve._constant_growth(step, _streams(ONE), _streams(GROWTH)) is None
-    x = ONE
-    for _ in range(11):
-        x = step(_streams(x))["s"]["c"]
-    assert x == CAP
+BELOW_ONE = n(width=-9)               # from n^-10, a step growing by n while a read says it is below 1
+LIFTED = n(width=-5, depth=-1)        # below x = n^k on every ray from k = -5 on
+SPLIT = mono_max([n(width=1), n(depth=1)])
+READS = {
+    "eq": lambda x: x != ONE,
+    "le": lambda x: not ONE.le(x),
+    "get": lambda x: x.get("width") < 0,
+    "at": lambda x: x.at({"width": Fraction(1)}) < 0,
+    "axes": lambda x: "width" in x.axes,
+    "value": lambda x: x.value(defaultdict(lambda: 2.0)) < 1,
+    "powers": lambda x: dict(x.powers).get("width", 0) < 0,
+    "hash": lambda x: len({x, ONE}) == 2,                           # the keys coincide at 1
+    "strictly_below": lambda x: not x.strictly_below(x + GROWTH),   # the swept axis is carried alike by both
+    "witness": lambda x: witness(ONE, x) is not None,
+    "same_on_axes": lambda x: not same_on_axes(x, ONE),
+    "type": lambda x: isinstance(mono_max([x, LIFTED]), Envelope),
+    "leading": lambda x: _raises(lambda: leading([x, LIFTED], "x")),
+    "envelope_plus_mono": lambda x: (x + SPLIT).groups[0][0] == x + n(depth=1),     # the groups reorder at x = 1/n
+    "str": lambda x: "n^-" in str(x),
+}
 
 
-@pytest.mark.parametrize("below_cap", [
-    lambda x: isinstance(mono_max([x, n(width=10, depth=-1)]), Envelope),     # a type test: a monomial at the cap
-    lambda x: len({x, CAP}) == 2,                                             # a hash: the keys coincide at the cap
-    lambda x: dict(x.powers).get("width", 0) < 10,                            # the representation
-], ids=["type", "hash", "powers"])
-def test_the_proof_refuses_a_branch_on_the_form_of_a_grown_scale(below_cap):
-    """Steps growing by n while below n^10, read off the swept state's form, not a comparison: the proof refuses them
-    (they would prove a growth the cap ends)."""
+def _raises(f) -> bool:
+    try:
+        f()
+    except ValueError:
+        return True
+    return False
+
+
+@pytest.mark.parametrize("grows", READS.values(), ids=READS.keys())
+def test_the_proof_refuses_a_branch_on_a_read_of_the_grown_scale(grows):
+    """A step growing by n while a read of its state says so, which ends (or never holds) on the real states: the swept
+    state's read can differ between its slices, so the proof refuses it (one case per guarded read)."""
     def step(state):
         x = state["s"]["c"]
-        return _streams(x + GROWTH if below_cap(x) else x)
-    assert solve._constant_growth(step, _streams(ONE), _streams(GROWTH)) is None
-    x = ONE
-    for _ in range(11):
-        x = step(_streams(x))["s"]["c"]
-    assert x == CAP
+        return _streams(x + GROWTH if grows(x) else x)
+    assert solve._constant_growth(step, _streams(GROWTH * -10), _streams(BELOW_ONE)) is None
+    states = [BELOW_ONE]
+    for _ in range(20):
+        states.append(step(_streams(states[-1]))["s"]["c"])
+    assert any(y != x + GROWTH for x, y in zip(states, states[1:]))
 
 
 def test_the_proof_sees_a_cap_and_proves_a_free_growth():
@@ -186,17 +204,26 @@ def test_the_proof_sees_a_cap_and_proves_a_free_growth():
 
 
 def test_within_an_enclosing_proof_only_reads_alike_on_its_slices_pass():
-    """Inside a swept step (`exponents.swept`): axis comparisons of swept scales read their difference, refused where it
-    carries the swept axis, and a proof that fails is refused (it might hold on some slices)."""
+    """Inside a swept step (`exponents.swept`): reads of swept scales answer where alike on every slice (their
+    difference free of the swept axis) and are refused elsewhere; a nested proof sweeps its own axis."""
     swept_axis = Mono.of(s=1)
     with swept(["s"]):
         assert same_on_axes(swept_axis + GROWTH, swept_axis + GROWTH)
         assert not same_on_axes(swept_axis + GROWTH, swept_axis)
         with pytest.raises(NotUniform):
             same_on_axes(swept_axis, ONE)
-        with pytest.raises(NotUniform):
-            solve._constant_growth(lambda state: _streams(mono_min([state["s"]["c"] + GROWTH, CAP])), _streams(ONE),
-                                   _streams(GROWTH))
+        assert solve._constant_growth(lambda state: _streams(mono_min([state["s"]["c"] + GROWTH, CAP])),
+                                      _streams(swept_axis), _streams(swept_axis + GROWTH)) is None
+        assert solve._constant_growth(lambda state: _streams(state["s"]["c"] + GROWTH), _streams(swept_axis),
+                                      _streams(swept_axis + GROWTH)) == {("s", "c"): GROWTH}
+
+
+def test_an_axis_valued_zero_differs_from_an_absent_one():
+    """The interior counter's reading (`solve._same_on_axes`): from 1 to min(n, L) a stream moved, though both are 1
+    along each axis alone (min(n, L) carries the axes)."""
+    split = mono_min([n(width=1), n(depth=1)])
+    assert not solve._same_on_axes(_streams(ONE), _streams(split))
+    assert solve._same_on_axes(_streams(split), _streams(split))
 
 
 def _rounds(monkeypatch, grow) -> list:
@@ -244,6 +271,33 @@ def test_the_reported_round_growth_is_the_capped_runs(monkeypatch):
     assert last == growth and proved.deviations == capped.deviations == starts[-1]
     (reported,) = proved.issues
     (unconverged,) = capped.issues
-    assert reported.startswith("copy deviations diverge: from round 2 on, each round multiplies ") and "by n" in reported
+    assert reported.startswith("copy deviations diverge: from round 2 on, each round multiplies ")
+    assert "by n" in reported
     assert reported.split("state after the 200-round cap: ")[1] == unconverged.split("last state: ")[1]
     assert len(early) <= 4 < solve.MAX_STREAM_ITERATIONS == len(starts)
+
+
+def test_a_real_graphs_jumps_change_only_their_issues(monkeypatch):
+    """SP-style scales (init 1/sqrt(fan_in), O(1) Adam update entries, free multipliers 1) on the reduced DeepSeek-V4.1
+    replica along width diverge: its streams' grown changes grow by n a sweep and its copy deviations by n a round,
+    both proved. The early stops leave every field of the derivation the capped run's but the issues naming the
+    growths."""
+    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 8)
+    graph = traced("deepseek_v41", "reduced").graph.along({"width": 1}, axis="width")
+    sp = {name: ParamScales(None if p.zero_init else -p.fan_in / 2, ONE) for name, p in graph.params.items()}
+    factors = {op.output.name: ONE for op in graph.free_scales}
+    tries = _tried(monkeypatch)
+    proved = solve.evaluate(graph, sp, factors=factors)
+    found = [set(growth) for _, growth in tries if growth is not None]
+    assert {("enc.stream", Channel.PROP_GROWN), ("dec.stream", Channel.PROP_GROWN)} in found
+    assert any(isinstance(key[0], tuple) for growth in found for key in growth)     # a round's (tensor, copy axis)
+    monkeypatch.setattr(solve, "_constant_growth", lambda step, before, after: None)
+    capped = solve.evaluate(graph, sp, factors=factors)
+    assert len(proved.issues) == len(capped.issues)
+    differ = [(p.split(": ")[0], c.split(";")[0]) for p, c in zip(proved.issues, capped.issues) if p != c]
+    assert differ == [("residual stream changes diverge",
+                       "residual stream changes did not reach a fixed point within 8 sweeps"),
+                      ("copy deviations diverge", "copy deviations did not reach a fixed point within 8 rounds")]
+    for f in fields(solve.Derivation):
+        if f.name != "issues":
+            assert repr(getattr(proved, f.name)) == repr(getattr(capped, f.name)), f.name

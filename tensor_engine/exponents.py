@@ -31,6 +31,7 @@ def frac(x: Number) -> Fraction:
 
 
 _SWEPT: ContextVar[frozenset[str]] = ContextVar("swept_axes", default=frozenset())
+_MESSAGE: ContextVar[bool] = ContextVar("message", default=False)
 
 
 class NotUniform(Exception):
@@ -55,11 +56,22 @@ def sweeping() -> frozenset[str]:
     return _SWEPT.get()
 
 
+@contextmanager
+def message():
+    """Scales printed inside fill a message that no branch reads (an issue's text): not a read (`swept`)."""
+    token = _MESSAGE.set(True)
+    try:
+        yield
+    finally:
+        _MESSAGE.reset(token)
+
+
 def _read(answer, *operands, by_difference: bool = True):
     """``answer`` of a read of ``operands`` while axes are swept. From outside this module (whose arithmetic is exact on
     every ray of the swept axes too) a read of a scale carrying a swept axis raises `NotUniform` unless the answer is
     the same on every slice: True (it holds on every ray, so on every slice), or, ``by_difference`` (a comparison of
     values on rays), two operands differing by a scale free of the swept axes (their slices differ by it alone)."""
+    # exempt by module (this module's own helpers): a helper here returning a read to its caller must guard it itself
     if sys._getframe(2).f_globals is globals():
         return answer
     axes = _SWEPT.get()
@@ -74,15 +86,10 @@ def _read(answer, *operands, by_difference: bool = True):
 
 
 def same_on_axes(x: "Scale", y: "Scale") -> bool:
-    """Whether ``x`` and ``y`` agree along each axis alone. Where they carry a swept axis (`swept`) it is read off their
-    difference, which must be free of the swept axes (then it is alike on every slice; else `NotUniform`)."""
-    axes = _SWEPT.get() & (x.axes | y.axes)
-    if axes:
-        difference = x - y
-        if axes & difference.axes:
-            raise NotUniform(f"{x} and {y} differ along the swept axes {sorted(axes)}")
-        return all(difference.get(a) == 0 for a in difference.axes)
-    return all(x.get(a) == y.get(a) for a in x.axes | y.axes)
+    """Whether ``x`` and ``y`` carry the same axes with the same exponent along each alone (an axis valued 0 differs
+    from an absent one)."""
+    same = {a: x.get(a) for a in x.axes} == {a: y.get(a) for a in y.axes}
+    return _read(same, x, y) if _SWEPT.get() else same
 
 
 def _cached_hash(cls):
@@ -194,12 +201,16 @@ class Mono:
 
     def value(self, ratios: Mapping[str, float]) -> float:
         """Numerical factor for concrete axis ratios, e.g. ``{"width": 4096 / 256}``."""
+        if _SWEPT.get():
+            _read(None, self)
         result = 1.0
         for axis, p in self._powers:
             result *= ratios[axis] ** float(p)
-        return _read(result, self) if _SWEPT.get() else result
+        return result
 
     def __str__(self) -> str:
+        if _SWEPT.get() and not _MESSAGE.get():
+            _read(None, self)       # text differs between slices: only a `message` may print a swept scale
         if not self._powers:
             return "1"
         parts = []
@@ -376,8 +387,7 @@ def leading(sizes: list[Mono], what: str) -> Mono:
     """Leading order of sum_i N^size_i: the largest size on every ray, which must be one of them (sizes growing along
     different axes have no single leading one: their sum is an envelope, which one dim cannot carry)."""
     largest = mono_max(sizes)
-    found = largest in sizes
-    if not (_read(found, *sizes) if _SWEPT.get() else found):
+    if largest not in sizes:        # an envelope: refused already where the sizes carry a swept axis (`normal`)
         raise ValueError(f"{what}: no part dominates the size ({', '.join(map(str, sizes))})")
     return largest
 
@@ -405,7 +415,7 @@ def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None:
     """A ray on which ``x`` exceeds ``y`` (None: x <= y on every ray)."""
     ray = _violation(_groups(x), _groups(y))
     if _SWEPT.get():
-        _read(ray is None, x, y, by_difference=False)      # the ray itself can carry the swept axes
+        _read(ray is None, x, y)        # monomials differing by d: the ray, found on the axes of d, is alike too
     return None if ray is None else dict(ray)
 
 
@@ -432,8 +442,8 @@ def normal(groups) -> Scale:
 
 
 def _unswept(groups) -> None:
-    """Refuse (`NotUniform`) an envelope formed from monomials carrying a swept axis: on a slice it can be a monomial, or
-    an envelope of another representation, so a read of its form (a type test, `Envelope.terms`) could differ."""
+    """Refuse (`NotUniform`) an envelope formed from monomials carrying a swept axis: on a slice it can be a monomial,
+    or an envelope of another representation, so a read of its form (a type test, `Envelope.groups`) could differ."""
     axes = _SWEPT.get()
     if any(axes.intersection(a for a, _ in m._powers) for g in groups for m in g):
         raise NotUniform(f"an envelope formed along the swept axes {sorted(axes)}")

@@ -76,8 +76,8 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINM
                           STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, Propagation,
                           Stated, Structure, attained_divisors, previous_solve_fixed_point, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
-from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, exact_key, mono_max, mono_min, ray_label,
-                        same_on_axes, swept, sweeping)
+from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, exact_key, message, mono_max, mono_min,
+                        ray_label, same_on_axes, swept, sweeping)
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -3964,15 +3964,15 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
 def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
            injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None, like=None,
-           sweeps: int | None = None, checking: bool = True):
+           sweeps: int | None = None):
     """Forward scales and changes of a parameterization, the residual streams' accumulated changes iterated to their fixed
     point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
     read where a fixed-sum mixing acts on them), iterated from exact copies up. ``injected``: changes entering at given
     tensors besides the parameters' updates (`provenance.built_parts`). ``forward``: init scales to read instead of
     propagating them (`state`). ``like``: see `_EvalContext`. ``sweeps``: the most rounds and sweeps per round (default
-    `MAX_STREAM_ITERATIONS`, read at the call). ``checking``: see `_pass`. A growth per round proved constant
-    (`_jump`) is extrapolated to the cap. Returns the evaluation context (with its issues and deviations), forward
-    scales, changes per channel and the streams' changes."""
+    `MAX_STREAM_ITERATIONS`, read at the call). A growth per round proved constant (`_jump`) is extrapolated to the
+    cap. Returns the evaluation context (with its issues and deviations), forward scales, changes per channel and the
+    streams' changes."""
     sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
     flows = copies.flows(graph)
     deviations = {(t, f.axis): ONE if t.producer is None else None
@@ -3985,24 +3985,26 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
         return ctx, fwd, change, streams, _trained_deviations(graph, flows, fwd, change, scales, ctx, sweeps=sweeps)
 
     for index in range(sweeps):
-        ctx, fwd, change, streams, found = round_(deviations, like, checking)
+        ctx, fwd, change, streams, found = round_(deviations, like, True)
         like = ctx
         if found == deviations:
             return ctx, fwd, change, streams
         before, deviations = deviations, found
-        jump = _jump(lambda state: round_(state, like, checking), lambda state: round_(state, like, False)[4],
+        jump = _jump(lambda state: round_(state, like, True), lambda state: round_(state, like, False)[4],
                      before, deviations, index, sweeps)
         if jump is not None:
             growth, (ctx, fwd, change, streams, deviations) = jump
-            rates = "; ".join(f"{t.name} along {axis} by {g}" for ((t, axis),), g in growth.items())
             ctx.settled = False
-            ctx.issues.append(f"copy deviations diverge: from round {index + 1} on, each round multiplies {rates} "
-                              f"(proved constant: `_constant_growth`); state after the {sweeps}-round cap: "
-                              f"{deviations}")
+            with message():
+                rates = "; ".join(f"{t.name} along {axis} by {g}" for ((t, axis),), g in growth.items())
+                ctx.issues.append(f"copy deviations diverge: from round {index + 1} on, each round multiplies "
+                                  f"{rates} (proved constant: `_constant_growth`); state after the {sweeps}-round "
+                                  f"cap: {deviations}")
             return ctx, fwd, change, streams
     ctx.settled = False
-    ctx.issues.append(f"copy deviations did not reach a fixed point within {sweeps} rounds; "
-                      f"last state: {deviations}")
+    with message():
+        ctx.issues.append(f"copy deviations did not reach a fixed point within {sweeps} rounds; "
+                          f"last state: {deviations}")
     return ctx, fwd, change, streams
 
 
@@ -4030,29 +4032,32 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
             # e.g. a block gain (n / L)^(1/2) stepping a stream towards its cap where n > L: its fixed point jumps at
             # n = L, so no envelope is it
             ctx.settled = False
-            ctx.issues.append(f"residual stream changes still move inside the cone {INTERIOR_SWEEPS} sweeps after "
-                              f"every axis settled: {updated}")
+            with message():
+                ctx.issues.append(f"residual stream changes still move inside the cone {INTERIOR_SWEEPS} sweeps "
+                                  f"after every axis settled: {updated}")
             return ctx, fwd, change, streams
         jump = _jump(lambda state: sweep(state, checking), lambda state: sweep(state, False)[3], before, streams,
                      index, sweeps)
         if jump is not None:
             growth, (ctx, fwd, change, streams) = jump
-            rates = "; ".join(f"{stream} {channel} by {g}" for (stream, channel), g in growth.items())
             ctx.settled = False
-            ctx.issues.append(f"residual stream changes diverge: from sweep {index + 1} on, each sweep multiplies "
-                              f"{rates} (proved constant: `_constant_growth`); state after the {sweeps}-sweep cap: "
-                              f"{streams}")
+            with message():
+                rates = "; ".join(f"{stream} {channel} by {g}" for (stream, channel), g in growth.items())
+                ctx.issues.append(f"residual stream changes diverge: from sweep {index + 1} on, each sweep "
+                                  f"multiplies {rates} (proved constant: `_constant_growth`); state after the "
+                                  f"{sweeps}-sweep cap: {streams}")
             return ctx, fwd, change, streams
     # not a proof of divergence: a stream can converge slowly (one sweep per small step of its exponent)
     ctx.settled = False
-    ctx.issues.append(f"residual stream changes did not reach a fixed point within {sweeps} "
-                      f"sweeps; last state: {streams}")
+    with message():
+        ctx.issues.append(f"residual stream changes did not reach a fixed point within {sweeps} "
+                          f"sweeps; last state: {streams}")
     return ctx, fwd, change, streams
 
 
 def _jump(run, swept_step, before: dict, after: dict, index: int, cap: int):
     """(growth, ``run``'s results at the input of the cap's last step) where step ``index`` (0-based) led from
-    ``before`` to ``after`` and `_constant_growth` (tried after steps 1, 2, 4, 8, ...) proves the growth constant:
+    ``before`` to ``after`` and `_constant_growth` (tried at ``index`` 1, 2, 4, 8, ...) proves the growth constant:
     then no later step reaches a fixed point, nor counts as interior (`_same_on_axes`: a grown exponent moves along an
     axis), and the extrapolated input is the capped run's exactly. ``run(state)``: a step's results, its next state
     last; ``swept_step``: the next state, requirements off. None where not tried or not proved."""
@@ -4070,28 +4075,16 @@ def _jump(run, swept_step, before: dict, after: dict, index: int, cap: int):
 
 def _constant_growth(step, before: dict, after: dict) -> dict | None:
     """{leaf: g} where ``after`` (``step(before)``, a nested dict of exponents or None) is ``before`` plus a monomial
-    g >= 0 on every ray at each leaf (g != 0 for some), proved to hold for every later step: step(after + t g) = after
-    + (t + 1) g for every real t >= 0, so the j-th step from ``after`` is after + j g. Else None, or within an
-    enclosing proof's step (`exponents.swept`) `NotUniform`: whether this one holds may differ between its slices.
+    g >= 0 on every ray at each leaf (g != 0 for some, each such leaf a monomial), proved to hold for every later step:
+    step(after + t g) = after + (t + 1) g for every real t >= 0. Else None.
 
-    Proof: give each distinct growth g a fresh axis s_g, and step S = after + s_g where it grows by g. Substituting
-    s_g := t g (t >= 0) reads a scale over the extended axes on the rays (r, t g(r)), inside the cone as g >= 0; it
-    maps S to after + t g and commutes with sums, rational multiples, max and min. By induction over the step's
-    operations, each scale it computes from after + t g is the substitution of the one it computes from S, as long as
-    both take the same branches. `exponents.swept` makes them: a read of a scale carrying an s_g (a comparison, its
-    axes, powers, float value or hash) answers alike for every t or raises `NotUniform` (true on every extended ray,
-    or a comparison of two scales differing by one free of the s_g), and an envelope formed from such scales is
-    refused, so each scale carrying an s_g is a monomial for every t and each one free of them has the same
-    representation for every t. Then step(S) = S + g gives step(after + t g) = after + (t + 1) g. Premises: the step
-    never branches on a scale's text (it fills messages), and its requirements, off here, only record issues."""
-    growth = _proved_growth(step, before, after)
-    if growth is None and sweeping():
-        raise NotUniform("a constant growth not proved within an enclosing proof's step")
-    return growth
-
-
-def _proved_growth(step, before: dict, after: dict) -> dict | None:
-    """`_constant_growth`, None where not proved."""
+    Proof: give each distinct g a fresh axis s_g and step S = after + s_g where it grows by g. Substituting s_g := t g
+    maps S to after + t g and commutes with the step's arithmetic, so the step at after + t g computes the substitution
+    of each scale it computes at S while both take the same branches. `exponents.swept` makes them: each read of a scale
+    carrying an s_g (comparisons, axes, powers, values, hashes, text) answers alike for every t or raises `NotUniform`,
+    and envelopes formed from such scales are refused (their representation could differ). Then step(S) = S + g is the
+    claim. Premises: the step's requirements, off here, only record issues, and no branch reads an
+    `exponents.message`'s text."""
     old, new = _leaves(before), _leaves(after)
     if old.keys() != new.keys() or any((old[k] is None) != (v is None) for k, v in new.items()):
         return None
@@ -4102,9 +4095,10 @@ def _proved_growth(step, before: dict, after: dict) -> dict | None:
     if not all(isinstance(g, Mono) and ONE.le(g) for g in growth.values()):
         return None
     growth = {k: g for k, g in growth.items() if g != ONE}
-    if not growth:
+    if not growth or not all(isinstance(new[k], Mono) for k in growth):
         return None
-    axes = {g: f":step {len(sweeping())}.{i}" for i, g in enumerate(dict.fromkeys(growth.values()))}  # fresh when nested
+    # fresh axes when nested in an enclosing proof's step
+    axes = {g: f":step {len(sweeping())}.{i}" for i, g in enumerate(dict.fromkeys(growth.values()))}
     swept_state = _grown(after, {k: Mono.of(**{axes[g]: 1}) for k, g in growth.items()}, 1)
     try:
         with swept(axes.values()), rule_memo.suspended():
