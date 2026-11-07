@@ -669,7 +669,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'forward', 'act_leaky_relu_forward', 0, 'leaky_relu: x0'): 'exact',
     ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'lower: act_sigmoid_forward',
     ('act', 'forward', 'act_exp_forward', 0, 'exp: 1'): 'lower: act_exp_forward',          # read on a bounded input
-    # on a sub-Gaussian input: E exp(x)^2 >= 1 + 2 E x, 1 for a centred input (`assumptions.subgaussian_input`)
+    # on a sub-Gaussian input (`assumptions.subgaussian_input`): E exp(x)^2 >= e^(2 E x) >= e^(-2v) (Jensen; the
+    # MGF bound at -2 gives E x >= -v), Theta(1) for v = O(1) whatever the mean; likewise the gradient's e^(2 E x) E g^2
     ('act', 'forward', 'act_exp_subgaussian_forward', 0, 'exp (subgaussian): 1'):
         'lower: act_exp_subgaussian_forward',
     ('act', 'forward', 'act_sqrt_forward', 0, 'sqrt: 1'): 'lower: act_sqrt_forward',       # m on the floor
@@ -690,8 +691,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'delta', 'act_lipschitz', 0, 'sin: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'tanh: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_exp_lipschitz', 0, 'exp: dx0'): 'lower: act_exp_lipschitz',    # read on a bounded input
-    ('act', 'delta', 'act_exp_subgaussian_change', 0, 'exp (subgaussian): dx0'):
-        "upper_only: Cauchy-Schwarz bound; a lower one needs E e^(-2 min(x, x + d)) and E|d|, not derived",
+    # E d^2 <= 2 k e^(4v) E (exp(x + d) - exp x)^2 (the MGF bound at -4 and the change's kurtosis)
+    ('act', 'delta', 'act_exp_subgaussian_change', 0, 'exp (subgaussian): dx0'): 'lower: act_exp_subgaussian_change',
     ('act', 'delta', 'act_sqrt_lipschitz', 0, 'sqrt: dx0'):
         "upper_only: Lipschitz bound on the floor; sqrt' >= 1 / (2 sqrt M) only on a bounded range, not derived",
     ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',

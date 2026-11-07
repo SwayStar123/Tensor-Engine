@@ -29,6 +29,7 @@ L9_OPEN = {
     "delta:deltaHyp_act_of_claim": {"leaky_relu"},
     "relu_claims:actFn_zero": {"leaky_relu"},
     "relu_claims:reluClaims_of_real": {"leaky_relu"},
+    "backward_route:ACT_BACKWARD": {"leaky_relu"},
 }
 
 
@@ -43,12 +44,16 @@ def _lean_source(path: str) -> str:
     return (FORMAL / path).read_text(encoding="utf-8")
 
 
+def _vjp_arms() -> dict[str, str]:
+    """Link8's `actVjp` arms: activation -> its executed backward map's Lean term."""
+    body = _lean_source("TensorEngine/Proofs/RuleCheck/Link8.lean").split("def actVjp ", 1)[1].split("\n\n", 1)[0]
+    return dict(re.findall(r'\| "(\w+)" => some (.+)$', body, re.M))
+
+
 def test_link8_act_vjp_arms_are_the_routed_backward_maps():
     """Link8's `actVjp` (what the rule check's backward bound covers) has one arm per activation the act rule routes to
     a backward claim, each the same op as the differential test's `act_vjp` arm."""
-    text = _lean_source("TensorEngine/Proofs/RuleCheck/Link8.lean")
-    body = text.split("def actVjp ", 1)[1].split("\n\n", 1)[0]
-    arms = dict(re.findall(r'\| "(\w+)" => some (.+)$', body, re.M))
+    arms = _vjp_arms()
     routed = [fn for d, _, fns in _act_routes() if d == "backward" for fn in fns]
     assert sorted(arms) == _expect_covered("link8_vjp", routed)
     executed = executed_activations(backward=True)
@@ -91,16 +96,33 @@ def _forward_routes() -> dict[str | None, list[str]]:
     return {claim: sorted(fns) for claim, fns in routes.items()}
 
 
+def _admits(text: str, anchor: str) -> list[str]:
+    """The activations a Lean theorem admits: its `hf` names, or for `hf : actVjp op.fn = some v` the `actVjp` arms
+    less those its `hu` excludes (`op.fn ≠ "a" ∧ ...`)."""
+    statement = text.split(anchor, 1)[1].split(":=", 1)[0]
+    if "(hf : actVjp op.fn = some v)" not in statement:
+        return _hf(text, anchor)
+    excluded = re.findall(r'op\.fn ≠ "(\w+)"', re.search(r"\(hu : (.+?)\)", statement, re.S).group(1))
+    return sorted(set(_vjp_arms()) - set(excluded))
+
+
+def _cited(doc: str) -> set[str]:
+    """The claims a docstring cites: each `claims.X`, with the names listed after it (`claims.X or Y`, `X and Y`)."""
+    name = r"[A-Z][A-Z0-9_]+"
+    lists = re.findall(rf"claims\.({name}(?:,? (?:and|or) {name}|, {name})*)", doc)
+    return {c for listed in lists for c in re.findall(name, listed)}
+
+
 def _link_fns(paths: list[str], pattern: str) -> list[tuple[set[str], list[str]]]:
-    """The claims each theorem matching ``pattern`` in ``paths`` cites (`claims.X` in its docstring) and the
-    activations its `hf` hypothesis admits."""
+    """The claims each theorem matching ``pattern`` in ``paths`` cites (`_cited`, in the docstring directly preceding
+    it; none without one) and the activations it admits (`_admits`)."""
     out = []
     for path in paths:
         text = _lean_source(path)
         for name in re.findall(rf"^theorem ({pattern}) ", text, re.M):
-            head = text.split(f"theorem {name} ", 1)[0]
-            out.append((set(re.findall(r"claims\.([A-Z0-9_]+)", head[head.rindex("/--"):])),
-                        _hf(text, f"theorem {name} ")))
+            head = text.split(f"theorem {name} ", 1)[0].rstrip()
+            doc = head[head.rindex("/--"):] if head.endswith("-/") else ""
+            out.append((_cited(doc), _admits(text, f"theorem {name} ")))
     return out
 
 
@@ -144,6 +166,17 @@ def test_lean_delta_links_cover_every_delta_route(claim, fns):
     assert _covered(links, claim, delta_claims, fns) == _expect_covered(f"delta_route:{claim}", fns)
 
 
+@pytest.mark.parametrize("claim, fns", [(c, f) for d, c, f in _act_routes() if d == "backward"])
+def test_lean_backward_links_cover_every_backward_route(claim, fns):
+    """Every backward route of the act rule has a `bwdHyp_act*_of_claim` link citing its claim and admitting its
+    activations: ACT_BACKWARD and ACT_SOFTPLUS_BACKWARD `bwdHyp_act_of_claim` (the `actVjp` arms but exp and sqrt),
+    exp's and sqrt's their own, exp's sub-Gaussian one `bwdHyp_act_exp_subgaussian_of_claim`."""
+    paths = ("Link8.lean", "LinkExpSubgaussian.lean")
+    links = _link_fns([f"TensorEngine/Proofs/RuleCheck/{p}" for p in paths], r"bwdHyp_act\w*_of_claim")
+    backward_claims = {c for d, c, _ in _act_routes() if d == "backward"}
+    assert _covered(links, claim, backward_claims, fns) == _expect_covered(f"backward_route:{claim}", fns)
+
+
 def test_link5_uniform_change_bound_covers_every_constant():
     """`act_change_le`'s one bound ((7/4)² in Lean) is at least every `k_lipschitz_<fn>` of ACT_LIPSCHITZ."""
     text = _lean_source("TensorEngine/Proofs/RuleCheck/Link5Claims.lean")
@@ -168,7 +201,8 @@ def test_every_open_link_key_is_checked():
     keys = {"link8_vjp", *(f"forward:{claim}" for claim in _forward_routes()),
             *(f"delta:{anchor.split()[1]}" for anchor, _ in DELTA_LINKS),
             *(f"relu_claims:{anchor.split()[1]}" for _, anchor in RELU_CLAIMS_LINKS),
-            *(f"delta_route:{c}" for d, c, _ in _act_routes() if d == "delta" and c != "ACT_LIPSCHITZ")}
+            *(f"delta_route:{c}" for d, c, _ in _act_routes() if d == "delta" and c != "ACT_LIPSCHITZ"),
+            *(f"backward_route:{c}" for d, c, _ in _act_routes() if d == "backward")}
     assert set(L9_OPEN) <= keys, sorted(set(L9_OPEN) - keys)
 
 

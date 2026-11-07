@@ -510,11 +510,11 @@ theorem Cases.select_all {P : Expr → Prop} {v : String} {e : Expr} :
 /-- The claim `c` of the act op's input as a rule alternative. -/
 abbrev actClaimOf (c : Claim) : Expr := .claim c (.cons "x" (.input 0) .nil) false
 
-/-- The act rule reads claim `c` of its input: directly, or in either arm of its sub-Gaussian `ite` (the arm the
-    flag selects; `act._by_fn`). -/
-def ActClaim (e : Expr) (c : Claim) : Prop :=
-  e = actClaimOf c ∨ ∃ c', e = .ite (.flag .subgaussianInput) (actClaimOf c) (actClaimOf c') ∨
-    e = .ite (.flag .subgaussianInput) (actClaimOf c') (actClaimOf c)
+/-- The act rule reads claim `c` of its input: directly, or as the arm of its sub-Gaussian `ite` that the op's flag
+    `sg` (`OpInfo.subgaussianInput`) selects (`act._by_fn`). -/
+def ActClaim (sg : Bool) (e : Expr) (c : Claim) : Prop :=
+  e = actClaimOf c ∨ ∃ c', (sg = true ∧ e = .ite (.flag .subgaussianInput) (actClaimOf c) (actClaimOf c')) ∨
+    (sg = false ∧ e = .ite (.flag .subgaussianInput) (actClaimOf c') (actClaimOf c))
 
 /-- A claim with nonnegative coefficients (so it needs only an upper bound on the input). -/
 def NonnegClaim (c : Claim) : Prop := ∀ t ∈ c.terms, ∀ p ∈ t, 0 ≤ p.2
@@ -546,14 +546,14 @@ theorem act_forward_shape : Gen.act.forward
     `qy ≤ K qx` for an activation without one (output ~ input). `hid` may use that the input is bounded when the rule
     checks it is O(1) (`actBoundedFns`): a claim without input terms (sigmoid, softplus, ...) holds only there. No
     activation is named here, so a new one in the registry needs no new theorem here; `hid` stays a hypothesis
-    (derived from the claims by the Link3 theorems). On an input read sub-Gaussian an on-range activation reads its
-    sub-Gaussian claim (the `ite`'s flag arm), also through `hid`. -/
+    (derived from the claims by the Link3 theorems). Under the sub-Gaussian `ite`, `hid` is asked only of the arm
+    the op's flag selects (`ActClaim op.subgaussianInput`). -/
 theorem act_forward_reads (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (x : Exp) (rest : List Exp) (p : Option ParamScales)
     (ctx : Ctx) (qx qy : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx)
     (hid : ∀ e, Cases.select op.fn actForwardCases = some e →
       (op.fn ∈ actBoundedFns → ∃ C, ∀ N : ℝ, 1 ≤ N → qx N ≤ C) → ∃ K : ℝ,
       (e = .input 0 → ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) ∧
-      (∀ c, ActClaim e c → ∀ N : ℝ, 1 ≤ N → qy N ≤ K * claimSum c (fun _ => qx) N)) :
+      (∀ c, ActClaim op.subgaussianInput e c → ∀ N : ℝ, 1 ≤ N → qy N ≤ K * claimSum c (fun _ => qx) N)) :
     Reads A r { op, xs := x :: rest, p, ctx } Gen.act.forward qy := by
   rw [act_forward_shape]
   refine Reads.seq (op.fn ∈ actBoundedFns → (x.add Exp.one).le Exp.one = true) (fun s ts s' hrun hc hm => ?_) fun hb =>
@@ -568,7 +568,8 @@ theorem act_forward_reads (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (x : Exp) (rest 
     exact hc (x.add Exp.one, Exp.one) (by simp)
   obtain ⟨K, hK1, hK2⟩ := hid e hsel fun hm => bounded_of_upper hr hx
     ((le_true_iff _ _).mpr fun a => by simpa using (le_true_iff _ _).mp (hb hm) a)
-  have hclaim : ∀ c, ActClaim e c → NonnegClaim c → Reads A r { op, xs := x :: rest, p, ctx } (actClaimOf c) qy := by
+  have hclaim : ∀ c, ActClaim op.subgaussianInput e c → NonnegClaim c →
+      Reads A r { op, xs := x :: rest, p, ctx } (actClaimOf c) qy := by
     intro c hc hnn
     refine Reads.claim (fun _ => qx) (fun _ N hN => h0 N hN) ?_ (fun h => by simp at h) (fun h => by simp at h) K
       (hK2 c hc)
@@ -585,10 +586,10 @@ theorem act_forward_reads (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (x : Exp) (rest 
     exact upperSum_of_le (upperSum_single hx) K (hK1 rfl) h0
   · exact hclaim c (Or.inl rfl) hnn
   cases hsg : op.subgaussianInput
-  · refine Reads.iteFalse (fun s v s' h => ?_) (hclaim c (Or.inr ⟨c', Or.inr rfl⟩) hnn)
+  · refine Reads.iteFalse (fun s v s' h => ?_) (hclaim c (Or.inr ⟨c', Or.inr ⟨hsg, rfl⟩⟩) hnn)
     simp [holds, Env.flag, hsg] at h
     exact (Prod.mk.inj (ok_pure_inj h)).1.symm
-  · refine Reads.iteTrue (fun s v s' h => ?_) (hclaim c' (Or.inr ⟨c, Or.inl rfl⟩) hnn')
+  · refine Reads.iteTrue (fun s v s' h => ?_) (hclaim c' (Or.inr ⟨c, Or.inl ⟨hsg, rfl⟩⟩) hnn')
     simp [holds, Env.flag, hsg] at h
     exact (Prod.mk.inj (ok_pure_inj h)).1.symm
 
@@ -646,7 +647,7 @@ theorem genFwdHyp_act (hr : ∀ a, 0 ≤ r a) (o : FOp) (hk : o.op.kind = "act")
     (hid : ∀ e, Cases.select o.op.fn actForwardCases = some e →
       (o.op.fn ∈ actBoundedFns → ∃ C, ∀ N : ℝ, 1 ≤ N → qx N ≤ C) → ∃ K : ℝ,
       (e = .input 0 → ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) ∧
-      (∀ c, ActClaim e c → ∀ N : ℝ, 1 ≤ N → qy N ≤ K * claimSum c (fun _ => qx) N)) :
+      (∀ c, ActClaim o.op.subgaussianInput e c → ∀ N : ℝ, 1 ≤ N → qy N ≤ K * claimSum c (fun _ => qx) N)) :
     GenFwdHyp A r o (qx :: rest) qy := by
   refine ⟨Gen.act, by simp [Gen.forwardRules, hk], hng, fun es hes => ?_⟩
   cases hes with
@@ -748,7 +749,7 @@ theorem exGraph_bounds : ∀ i (hi : i < 4),
       rw [show exOps[1].op.fn = "relu" from rfl, exSel] at hsel
       obtain rfl := Option.some.inj hsel
       refine ⟨1, (fun h => nomatch h), fun c hc N hN => ?_⟩
-      rcases hc with hc | ⟨c', hc | hc⟩ <;> cases hc
+      rcases hc with hc | ⟨c', ⟨-, hc⟩ | ⟨-, hc⟩⟩ <;> cases hc
       simp [claimSum, termProd, ACT_RELU_FORWARD, exQ]
       norm_num
     | 2, _ =>

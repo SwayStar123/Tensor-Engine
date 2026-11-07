@@ -11,8 +11,8 @@ from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
 from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
-from .base import (BOUNDED, NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
-                   Sums, derived_factor, entry_tail, passes, rescaled, scaled_tail)
+from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums,
+                   bounded, derived_factor, independent, passes, rescaled, scaled_tail)
 
 
 ALIGNED_CHANGES = Stated(
@@ -113,16 +113,14 @@ class FeatureReduce(Primitive):
         # over a fixed count ||sum_j x_j||_psi2 <= sum_j ||x_j||_psi2 (kept up to the multiplier); over a growing one,
         # given their producer's inputs, independent entries' centred parts sum to a sub-Gaussian of proxy the sum of
         # theirs and their conditional means add coherently into a sub-Gaussian function of those inputs (the
-        # induction of `assumptions.subgaussian_input`): the sum's proxy scales with its mean square. Sub-Gaussian
-        # entries carry that independence, bounded ones only as a scalar function of sub-Gaussian entries
-        # (`independent_entries`; bounded data need not be independent). A mean (multiplier O(1/count)) of bounded
-        # entries stays bounded; a freed multiplier keeps no bound
+        # induction of `assumptions.subgaussian_input`): the sum's proxy scales with its mean square. Entries not
+        # derived independent (bounded data) give none. A mean (multiplier O(1/count)) of bounded entries stays
+        # bounded (over disjoint sets, independent as they are); a freed multiplier keeps no bound
         if not provenance.count_grows(total_size(op.attrs["over"])):
             return scaled_tail(op, tails[0])
-        if tails[0] == BOUNDED and op.factor is not None and op.factor.le(-total_size(op.attrs["over"])):
-            return BOUNDED
-        independent = tails[0] == SUBGAUSSIAN or tails[0] == BOUNDED and independent_entries(op.inputs[0])
-        return SUBGAUSSIAN if independent else None
+        if bounded(tails[0]) and op.factor is not None and op.factor.le(-total_size(op.attrs["over"])):
+            return tails[0]
+        return SUBGAUSSIAN if independent(tails[0]) else None
 
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, semantics.quantity(SIZE, op), self.assumes),)
@@ -251,12 +249,3 @@ def conformance_graph():
     g.loss(g.linear(mean, out, "W_mean"))
     g.loss(g.linear(total, out, "W_sum"))
     return g
-
-
-def independent_entries(t: Tensor) -> bool:
-    """Whether ``t``'s entries are one scalar function of sub-Gaussian entries (`entry_tail`), so independent given
-    their producer's inputs as those are."""
-    from . import of
-    p = t.producer
-    return (p is not None and len(p.inputs) == 1 and of(p).scalar_function(p) is not None
-            and entry_tail(p.inputs[0]) == SUBGAUSSIAN)

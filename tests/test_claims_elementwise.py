@@ -904,15 +904,25 @@ def test_product_change_moments_is_stated_by_every_product():
 
 
 def test_exp_subgaussian_claims_hold_on_gaussian_samples():
-    """act_exp_subgaussian_*: on x ~ N(0, v) (E e^(lx) = e^(l^2 v / 2), the MGF bound with equality) the forward mean
-    square is e^(2v) (within sampling error), at least 1; a Gaussian change (kurtosis 3, k = sqrt 3, x + d at proxy
-    v + s^2) moves the output by at most 4 k e^(4 v') E d^2; an independent gradient's mean square is E g^2 e^(2v)."""
+    """act_exp_subgaussian_*: x ~ N(mu, v), not centred, has E e^(lx) = e^(l mu + l^2 v / 2) <= e^(l^2 w / 2) at
+    l = +-2, +-4 for the proxy w = v + |mu|. The forward mean square e^(2 mu + 2v) lies in [e^(2 E x), e^(2w)] with
+    E x >= -w; a Gaussian change (kurtosis 3, k = sqrt 3; x + d at proxy w + s^2) moves the output by at most
+    4 k e^(4 w') E d^2 and at least E d^2 / (2 k e^(4 w')); an independent gradient's mean square is
+    E g^2 e^(2 mu + 2v), at least e^(2 E x) E g^2."""
     gen = torch.Generator().manual_seed(0)
-    v, s, n = 0.5, 0.1, 400_000
+    mu, v, s, n = -0.3, 0.5, 0.1, 400_000
     x, d, g = (torch.randn(n, generator=gen, dtype=torch.float64) * c for c in (v ** 0.5, s, 1.0))
+    x = x + mu
+    w, w_change, k = v + abs(mu), v + abs(mu) + s * s, 3 ** 0.5
+    mean = x.mean().item()
+    assert mean >= -w
     forward = torch_ops.act(x, "exp").pow(2).mean().item()
-    assert 1 <= forward <= math.exp(2 * v) * 1.02 and forward >= math.exp(2 * v) * 0.98
+    assert forward == pytest.approx(math.exp(2 * mu + 2 * v), rel=0.02)
+    assert math.exp(2 * mean) <= forward <= math.exp(2 * w)
     change = (torch_ops.act(x + d, "exp") - torch_ops.act(x, "exp")).pow(2).mean().item()
-    assert change <= 4 * 3 ** 0.5 * math.exp(4 * (v + s * s)) * d.pow(2).mean().item()
+    change_in = d.pow(2).mean().item()
+    assert change_in <= 2 * k * math.exp(4 * w_change) * change
+    assert change <= 4 * k * math.exp(4 * w_change) * change_in
     backward = (g * torch_ops.act(x, "exp")).pow(2).mean().item()
-    assert backward == pytest.approx(g.pow(2).mean().item() * math.exp(2 * v), rel=0.03)
+    assert backward == pytest.approx(g.pow(2).mean().item() * math.exp(2 * mu + 2 * v), rel=0.03)
+    assert backward >= math.exp(2 * mean) * g.pow(2).mean().item()

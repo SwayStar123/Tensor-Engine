@@ -42,7 +42,8 @@ class Mul(Primitive):
         return graph._op(Mul.kind, (a, b), a.dims, name or f"{a.name}*{b.name}")
 
     def entry_tail(self, op, tails):
-        # a bounded factor keeps the other's tail; two sub-Gaussian ones make a sub-exponential (h * h)
+        # a bounded factor keeps the other's tail (`heavier`: independent where both are); two sub-Gaussian ones
+        # make a sub-exponential (h * h)
         return scaled_tail(op, heavier(*tails)) if tails.count(SUBGAUSSIAN) <= 1 else None
 
     def entry_floor(self, op, floors):

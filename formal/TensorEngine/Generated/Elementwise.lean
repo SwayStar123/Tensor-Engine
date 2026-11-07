@@ -153,35 +153,41 @@ def act_exp_backward_identity : Prop :=
 def act_exp_backward_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
-/-- exp as executed (`Ops.Scalar.exp`) of a real random variable x with E e^(2x) <= e^(2v) (the sub-Gaussian MGF bound at lambda = 2, proxy v) and E|x| finite: 1 + 2 E x <= E[exp(x)^2] <= e^(2v). Upper: exp(x)^2 = e^(2x). Lower: e^y >= 1 + y. So an entry's expected square is O(1) (exponent 0) for v = O(1), and at least 1 for a centred input (attained). In expectation per entry; typical entries reach it only past a width crossover set by v (`assumptions.subgaussian_input`).
+/-- exp as executed (`Ops.Scalar.exp`) of a real random variable x with E e^(2x) <= e^(2v) and E e^(-2x) <= e^(2v) (the sub-Gaussian MGF bound at lambda = 2 and -2, proxy v) and E|x| finite: -v <= E x and e^(2 E x) <= E[exp(x)^2] <= e^(2v). Upper: exp(x)^2 = e^(2x). Lower: Jensen (e^y >= e^m (1 + y - m) at m = 2 E x); the mean bound is Jensen at -2. So an entry's expected square is Theta(1) (exponent 0, at least e^(-2v)) for v = O(1), centred or not (a bias moves the mean; the bound at -2 keeps it at least -v). In expectation per entry; typical entries reach it only past a width crossover set by v (`assumptions.subgaussian_input`).
     Used by: rules.forward (act, exp on a sub-Gaussian input: exponent zero).
     Read by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, primitives.act.subgaussian_claims, primitives.act._range_premises, primitives.act._by_fn, primitives.act.Act.rule_set.forward. -/
 def act_exp_subgaussian_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (x : Ω → ℝ) (v : ℝ),
-    Integrable x P → Integrable (fun ω => Real.exp (2 * x ω)) P → mgf x P 2 ≤ Real.exp (2 * v) →
-      1 + 2 * ∫ ω, x ω ∂P ≤ ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧ ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ≤ Real.exp (2 * v)
+    Integrable x P → Integrable (fun ω => Real.exp (2 * x ω)) P → Integrable (fun ω => Real.exp (-2 * x ω)) P →
+    mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
+      -v ≤ ∫ ω, x ω ∂P ∧ Real.exp (2 * ∫ ω, x ω ∂P) ≤ ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
+        ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ≤ Real.exp (2 * v)
 
 /-- Exponent reading of `act_exp_subgaussian_forward_identity` (coefficients generated from the engine). -/
 def act_exp_subgaussian_forward_scaling : Prop :=
   ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 
-/-- For real random variables x (the input) and d (its change) with E e^(4x) <= e^(8v) and E e^(4(x + d)) <= e^(8v) (the MGF bound at lambda = 4 for the input and the changed input) and E d^4 <= k^2 (E d^2)^2 (the change's kurtosis at most k^2): E[(exp(x + d) - exp x)^2] <= 4 k e^(4v) E d^2, and the left side is finite. Proof: |e^a - e^b| <= |a - b| (e^a + e^b) (exp is convex), so (e^(x+d) - e^x)^2 <= 2 d^2 (e^(2x) + e^(2(x+d))), and E[d^2 e^(2y)] <= sqrt(E d^4) sqrt(E e^(4y)) (Cauchy-Schwarz, by AM-GM). Upper bound only, no decorrelation of d from x needed. In expectation per entry.
+/-- For real random variables x (the input) and d (its change) with E e^(4x), E e^(-4x), E e^(4(x + d)), E e^(-4(x + d)) all <= e^(8v) (the MGF bound at lambda = 4 and -4 for the input and the changed input) and E d^4 <= k^2 (E d^2)^2 (the change's kurtosis at most k^2), with D = exp(x + d) - exp x: E D^2 <= 4 k e^(4v) E d^2 and E d^2 <= 2 k e^(4v) E D^2, and E D^2 is finite. Upper: |e^a - e^b| <= |a - b| (e^a + e^b) (exp is convex), so D^2 <= 2 d^2 (e^(2x) + e^(2(x+d))), and E[d^2 e^(2y)] <= sqrt(E d^4) sqrt(E e^(4y)) (Cauchy-Schwarz, by AM-GM). Lower: |e^a - e^b| >= |a - b| e^(min(a, b)), so d^2 <= D^2 (e^(-2x) + e^(-2(x+d))) and 2 t d^2 <= t^2 D^2 + d^2 (e^(-2x) + e^(-2(x+d))) for t > 0, the same Cauchy-Schwarz bound at y = -x, -(x + d). So the change's exponent is attained for v, k = O(1); no decorrelation of d from x needed. In expectation per entry.
     Used by: rules.delta (act, exp on a sub-Gaussian input: the output's change has the input change's exponent).
     Read by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, primitives.act.subgaussian_claims, primitives.act._range_premises, primitives.act._by_fn, primitives.act.Act.rule_set.delta. -/
 def act_exp_subgaussian_change_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (x d : Ω → ℝ) (v k : ℝ),
     AEMeasurable x P → AEMeasurable d P → Integrable (fun ω => d ω ^ 4) P →
     Integrable (fun ω => Real.exp (4 * x ω)) P → Integrable (fun ω => Real.exp (4 * (x ω + d ω))) P →
+    Integrable (fun ω => Real.exp (-4 * x ω)) P → Integrable (fun ω => Real.exp (-4 * (x ω + d ω))) P →
     mgf x P 4 ≤ Real.exp (8 * v) → mgf (fun ω => x ω + d ω) P 4 ≤ Real.exp (8 * v) →
+    mgf x P (-4) ≤ Real.exp (8 * v) → mgf (fun ω => x ω + d ω) P (-4) ≤ Real.exp (8 * v) →
     0 ≤ k → ∫ ω, d ω ^ 4 ∂P ≤ k ^ 2 * (∫ ω, d ω ^ 2 ∂P) ^ 2 →
       Integrable (fun ω => (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2) P ∧
-      ∫ ω, (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2 ∂P ≤ 4 * k * Real.exp (4 * v) * ∫ ω, d ω ^ 2 ∂P
+      ∫ ω, (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2 ∂P ≤ 4 * k * Real.exp (4 * v) * ∫ ω, d ω ^ 2 ∂P ∧
+      ∫ ω, d ω ^ 2 ∂P
+        ≤ 2 * k * Real.exp (4 * v) * ∫ ω, (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2 ∂P
 
 /-- Exponent reading of `act_exp_subgaussian_change_identity` (coefficients generated from the engine). -/
 def act_exp_subgaussian_change_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
 
-/-- exp's executed backward `Ops.expVjp` (dy exp x) on an output gradient g independent of the input x, with E e^(2x) <= e^(2v) (the MGF bound at lambda = 2) and E|x| finite: E[expVjp(g, x)^2] = E g^2 E[exp(x)^2] exactly, so (1 + 2 E x) E g^2 <= E[expVjp(g, x)^2] <= e^(2v) E g^2 (act_exp_subgaussian_forward): the gradient's exponent, attained for a centred input. The independence is the premise act_backward_lower also reads. In expectation per entry.
+/-- exp's executed backward `Ops.expVjp` (dy exp x) on an output gradient g independent of the input x, with E e^(2x) <= e^(2v) (the MGF bound at lambda = 2) and E|x| finite: E[expVjp(g, x)^2] = E g^2 E[exp(x)^2] exactly, so e^(2 E x) E g^2 <= E[expVjp(g, x)^2] <= e^(2v) E g^2 (Jensen and the MGF bound, as act_exp_subgaussian_forward): the gradient's exponent, attained for an O(1) mean (E x >= -v under the MGF bound at -2, act_exp_subgaussian_forward). The independence is the premise act_backward_lower also reads. In expectation per entry.
     Used by: rules.backward (act, exp on a sub-Gaussian input: the input's gradient has the output gradient's scale).
     Read by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, primitives.act.subgaussian_claims, primitives.act._range_premises, primitives.act._by_fn, primitives.act.Act.rule_set.backward. -/
 def act_exp_subgaussian_backward_identity : Prop :=
@@ -189,7 +195,7 @@ def act_exp_subgaussian_backward_identity : Prop :=
     IndepFun g x P → AEMeasurable g P → AEMeasurable x P → Integrable x P →
     Integrable (fun ω => Real.exp (2 * x ω)) P → mgf x P 2 ≤ Real.exp (2 * v) →
       ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
-      (1 + 2 * ∫ ω, x ω ∂P) * ∫ ω, g ω ^ 2 ∂P ≤ ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ∧
+      Real.exp (2 * ∫ ω, x ω ∂P) * ∫ ω, g ω ^ 2 ∂P ≤ ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ∧
       ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ≤ Real.exp (2 * v) * ∫ ω, g ω ^ 2 ∂P
 
 /-- Exponent reading of `act_exp_subgaussian_backward_identity` (coefficients generated from the engine). -/

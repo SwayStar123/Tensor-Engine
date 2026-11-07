@@ -144,8 +144,18 @@ def _floor_claims() -> tuple[str, ...]:
     return tuple(dict.fromkeys(c for fn, a in ACTIVATIONS.items() if a.floored for c in range_claims(fn)))
 
 
+def _subgaussian_claims() -> tuple[str, ...]:
+    """The sub-Gaussian claims of every on-range activation, which that input premise cites
+    (`primitives.act.subgaussian_claims`)."""
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.primitives.act import subgaussian_claims
+    return tuple(dict.fromkeys(c for fn, a in ACTIVATIONS.items() if a.on_range is not None
+                               for c in subgaussian_claims(fn)))
+
+
 # `Stated(...)` sites whose linked claims the call computes: site -> the claims it can link, read from the registry
-COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions.positive_input_floor": _floor_claims}
+COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions.positive_input_floor": _floor_claims,
+                  "assumptions.subgaussian_input": _subgaussian_claims}
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
@@ -168,10 +178,10 @@ ASSUMPTION_DISPOSITIONS = {
     "positive input floor at " + PREFIX_MARK: ("structural, derived from the graph (`primitives.base.entry_floor`): a "
                                                "floored activation's input is a.s. at least a positive constant m, m "
                                                "not derived (its claims are proved on [m, inf))"),
-    "sub-Gaussian input at " + PREFIX_MARK: ("conditional modelling assumption, not proved: an on-range activation of "
-                                             "an input the graph derives sub-Gaussian at init but does not bound, read "
-                                             "in expectation; typical values reach it only past width ~e^(2v), "
-                                             "measured"),
+    "sub-Gaussian input at " + PREFIX_MARK: ("conditional modelling assumption, its consequences proved given it: "
+                                             "per-entry MGF bounds at fixed lambda, change kurtosis and gradient "
+                                             "independence; the sub-Gaussian law is derived in Python, not Lean; "
+                                             "typical values reach the expectation only past width ~e^(2v)"),
     "bounded data entries at " + PREFIX_MARK: ("data assumption, not derivable from the graph: a dense input's "
                                                     "entries are bounded, |x| <= O(1); stated only where an "
                                                     "on-range activation's input premise rests on it"),

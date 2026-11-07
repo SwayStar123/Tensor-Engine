@@ -76,7 +76,8 @@ class Bias(Primitive):
         return shifted(laws[0])
 
     def entry_tail(self, op, tails):
-        # x + b: b zero, or independent init entries (sub-Gaussian of O(1) variance); a pretrained b has no init law
+        # x + b: b zero, or independent init entries (sub-Gaussian of O(1) variance; with a bounded x not derived
+        # independent, none: `heavier`); a pretrained b has no init law
         if op.param.pretrained is not None:
             return None
         return scaled_tail(op, tails[0] if op.param.zero_init else heavier(tails[0], SUBGAUSSIAN))

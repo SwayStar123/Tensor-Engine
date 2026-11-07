@@ -33,6 +33,7 @@ cannot (`Certificate.unfolded`: a later op or loss reads inside the blocks).
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Mapping
@@ -155,10 +156,12 @@ def postorder(root: Bound, expanded=lambda node: True) -> list[Bound]:
     return order
 
 
+# where exp leaves the bounds' own float (Python's, float64) range: `Activation.overflow` at that dtype
+_EXP_OVERFLOW = ACTIVATIONS["exp"].reaches(sys.float_info.max)
+
+
 def _exp(x: float) -> float:
-    # beyond the bounds' own float (Python's, float64) range: no finite bound; `Activation.overflow` at that dtype
-    import torch
-    return math.exp(x) if x < ACTIVATIONS["exp"].overflow(torch.float64) else math.inf
+    return math.exp(x) if x < _EXP_OVERFLOW else math.inf
 
 
 def _bound(x) -> Bound:
@@ -659,16 +662,18 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None, dtyp
 
 
 def certify_module(traced, model, scale: Mapping[str, float], seq_len: int,
-                   inputs: Mapping[str, float] | None = None) -> tuple[Certificate, object]:
+                   inputs: Mapping[str, float] | None = None, dtype=None) -> tuple[Certificate, object]:
     """`certify` for a traced torch module (`frontend.trace`) at ``scale``: on the graph model the trace's graph check
-    builds from the module's current parameters (float64), which executes the module; overflow is read at the
-    module's dtype (its first floating parameter's, else torch's default). Returns it with the certificate, for
-    `weight_norms`; weight symbols are named by the module's parameter names."""
+    builds from the module's current parameters (float64), which executes the module; overflow is read at ``dtype``,
+    the dtype the module executes in (default: its first floating parameter's, else torch's default; pass it for
+    autocast or half execution of float32 parameters). Returns it with the certificate, for `weight_norms`; weight
+    symbols are named by the module's parameter names."""
     import torch
 
     from .frontend import _build_check_graph
     engine, _ = _build_check_graph(traced, model, traced.ratios(scale))
-    dtype = next((p.dtype for p in model.parameters() if p.is_floating_point()), torch.get_default_dtype())
+    if dtype is None:
+        dtype = next((p.dtype for p in model.parameters() if p.is_floating_point()), torch.get_default_dtype())
     return certify(engine, seq_len, inputs, dtype), engine
 
 

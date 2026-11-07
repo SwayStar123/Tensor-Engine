@@ -696,7 +696,7 @@ BIASED = {"bias": True, "outputs": 2}
 BIASED_SEEDS = powered_seeds(200)   # 191 needed at 63 seeds (forward head.bias: an RMS over two bias entries)
 
 
-@pytest.mark.slow           # ~20 s: 250 seeds
+@pytest.mark.slow           # ~20 s: 250 seeds (`powered_seeds(200)`, POWER_MARGIN 1.25)
 def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
     """The node map with a two-feature biased readout (the probe's GCN), its bias drawn at std 1 so that it leads W h
     (0.09 at width 32) over the widths: every check passes (head.bias forward -0.09 se 0.04, held-out +0.05)."""

@@ -81,7 +81,8 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys: masked logits, zero weights
 HELD = {MASKED: "masked logits at -inf", ZERO: "zero weights at 0"}
 KEPT, RELEASED = "kept", "released"     # what an op does to a key restriction (`Primitive.hidden_after`)
-BOUNDED, SUBGAUSSIAN = "bounded", "subgaussian"      # entry tails at init, lighter first (`entry_tail`); scale-free
+# entry tails at init (`entry_tail`), scale-free: INDEPENDENT_BOUNDED is lighter than the others, which are incomparable
+INDEPENDENT_BOUNDED, BOUNDED, SUBGAUSSIAN = "independent bounded", "bounded", "subgaussian"
 POSITIVE, NONNEGATIVE = "positive", "nonnegative"    # entry floors, stronger first (`entry_floor`)
 
 
@@ -614,13 +615,14 @@ class Primitive:
 
     def entry_tail(self, op: Op, tails: list[str | None]) -> str | None:
         """The tail of every output entry at init at every size given its inputs' (`entry_tail`): BOUNDED (within a
-        fixed multiple of the entries' scale almost surely), SUBGAUSSIAN (for each fixed lambda, eventually in width,
-        E e^(lambda x / s) <= e^(lambda^2 v / 2), s the entries' scale) or None (none derived). The labels classify the
-        entry law's tail, not its scale. Default: an op
-        keeping its inputs' entries up to fixed O(1) offsets and a multiplier (`keeps_entries`) keeps the heaviest as
-        the multiplier allows (`scaled_tail`); any other derives none."""
-        # a copy or broadcast of entries breaks the independence a SUBGAUSSIAN tail needs
-        # (`assumptions.subgaussian_input`)
+        fixed multiple of the entries' scale almost surely), INDEPENDENT_BOUNDED (bounded, and the entries independent
+        given the inputs of the ops producing them, as SUBGAUSSIAN ones), SUBGAUSSIAN (independent so, and for each
+        fixed lambda, eventually in width, E e^(lambda x / s) <= e^(lambda^2 v / 2), s the entries' scale) or None (none
+        derived). The labels classify the entry law, not its scale; independence is what a sum over a growing count
+        reads (`assumptions.subgaussian_input`'s induction), and bounded data need not have it. Default: an op keeping
+        its inputs' entries up to fixed O(1) offsets and a multiplier (`keeps_entries`) keeps their join as the
+        multiplier allows (`scaled_tail`); any other derives none."""
+        # a copy or broadcast of entries breaks the independence
         return scaled_tail(op, heavier(*tails)) if self.keeps_entries(op) else None
 
     def entry_floor(self, op: Op, floors: list[str | None]) -> str | None:
@@ -1191,8 +1193,22 @@ def visible_keys(t) -> KeyRestriction | None:
 
 
 def heavier(*tails: str | None) -> str | None:
-    """The heaviest of entry tails (`entry_tail`; None, no tail derived, is the heaviest)."""
-    return None if None in tails else SUBGAUSSIAN if SUBGAUSSIAN in tails else BOUNDED
+    """The join of entry tails (`entry_tail`): a bounded entry not derived independent and a sub-Gaussian one combine
+    into neither (their sum's conditional means carry the dependence); None, no tail derived, is the heaviest."""
+    kinds = set(tails) - {INDEPENDENT_BOUNDED}
+    if not kinds:
+        return INDEPENDENT_BOUNDED
+    return kinds.pop() if len(kinds) == 1 else None
+
+
+def bounded(tail: str | None) -> bool:
+    """Whether entries of tail ``tail`` are bounded (`entry_tail`), independent or not."""
+    return tail in (INDEPENDENT_BOUNDED, BOUNDED)
+
+
+def independent(tail: str | None) -> bool:
+    """Whether entries of tail ``tail`` are derived independent given their producers' inputs (`entry_tail`)."""
+    return tail in (INDEPENDENT_BOUNDED, SUBGAUSSIAN)
 
 
 def scaled_tail(op: Op, tail: str | None) -> str | None:
@@ -1204,28 +1220,29 @@ def scaled_tail(op: Op, tail: str | None) -> str | None:
 
 
 def derived_scale_tail(tail: str | None) -> str | None:
-    """The tail of entries of tail ``tail`` times a derived, possibly growing scale: sub-Gaussian (its variance proxy
-    scales with its mean square) for a bounded or sub-Gaussian one; no longer a bounded range."""
-    return SUBGAUSSIAN if tail in (BOUNDED, SUBGAUSSIAN) else None
+    """The tail of entries of tail ``tail`` times a derived, possibly growing scale: no longer a bounded range;
+    sub-Gaussian (its variance proxy scales with its mean square) for independent ones, bounded or sub-Gaussian. A
+    bounded entry not derived independent (data) gives none: the label would claim the independence it lacks."""
+    return SUBGAUSSIAN if independent(tail) else None
 
 
 def entry_tail(t, unassumed=None) -> str | None:
-    """The tail of ``t``'s entries at init at every size, from the graph's structure (BOUNDED, SUBGAUSSIAN or None):
-    each upstream producer's `Primitive.entry_tail`, evaluated once, inputs first. A one-hot or position-index graph
+    """The tail of ``t``'s entries at init at every size, from the graph's structure (`Primitive.entry_tail`): each
+    upstream producer's `Primitive.entry_tail`, evaluated once, inputs first. A one-hot or position-index graph
     input is BOUNDED, as is a frontend feature map through a capped map; dense data too (`assumptions.bounded_data`)
     unless it is ``unassumed``; a fixed projection or uncapped feature map derives none (`graph.INPUT_ORIGINS`)."""
     from . import of
 
     def given(x):
         if x.producer is not None:
-            return out[id(x.producer)]
+            return out[x.producer]
         if is_lookup_input(x) or x.origin == "capped_map":
             return BOUNDED
         return BOUNDED if _assumed_data(x) and x is not unassumed else None
 
     out = _scoped("entry tails", unassumed)
     for op in _upstream(t, out):
-        out[id(op)] = of(op).entry_tail(op, [given(x) for x in op.inputs])
+        out[op] = of(op).entry_tail(op, [given(x) for x in op.inputs])
     return given(t)
 
 
@@ -1240,8 +1257,8 @@ def entry_floor(t) -> str | None:
     from . import of
     out = _scoped("entry floors")
     for op in _upstream(t, out):
-        out[id(op)] = of(op).entry_floor(op, [None if x.producer is None else out[id(x.producer)] for x in op.inputs])
-    return None if t.producer is None else out[id(t.producer)]
+        out[op] = of(op).entry_floor(op, [None if x.producer is None else out[x.producer] for x in op.inputs])
+    return None if t.producer is None else out[t.producer]
 
 
 def _assumed_data(x) -> bool:
@@ -1260,21 +1277,22 @@ def data_premises(t) -> tuple[str, ...]:
 
 
 def _scoped(name: str, *kept) -> dict:
-    """A memo of per-op values, one per derivation scope (`rule_memo.once`: no op changes inside it) and ``kept``
-    objects; outside a scope, a fresh one per call."""
+    """A memo of per-op values keyed by the op itself (kept alive, so a graph copied and freed inside the scope, e.g.
+    `solve._pretraining`'s, never lends its ids to another), one per derivation scope (`rule_memo.once`: no op changes
+    inside it) and ``kept`` objects; outside a scope, a fresh one per call."""
     from .. import rule_memo                   # cycle: rule_memo reads the rules, which read the primitives
     return rule_memo.once((name, *map(id, kept)), kept, dict)
 
 
 def _upstream(t, known=()) -> list:
-    """The ops ``t`` depends on, each once, inputs first, short of those in ``known`` (ids) and their inputs."""
-    order, seen, stack = [], set(known), [] if t.producer is None else [(t.producer, False)]
+    """The ops ``t`` depends on, each once, inputs first, short of those in ``known`` (ops) and their inputs."""
+    order, seen, stack = [], set(), [] if t.producer is None or t.producer in known else [(t.producer, False)]
     while stack:
         op, expanded = stack.pop()
         if expanded:
             order.append(op)
-        elif id(op) not in seen:
-            seen.add(id(op))
+        elif op not in seen and op not in known:
+            seen.add(op)
             stack.append((op, True))
             stack.extend((x.producer, False) for x in op.inputs if x.producer is not None)
     return order

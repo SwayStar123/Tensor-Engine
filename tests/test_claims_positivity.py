@@ -629,7 +629,7 @@ def test_normalized_residual_lower_matches_the_rule():
 def test_exp_terms_read_the_claims_of_its_input_law(bounded):
     """exp's terms read its range claims (e^-R lower bounds, |x| <= R) on a tanh's bounded output
     (`assumptions.bounded_input_range`), all attained; on a sub-Gaussian linear map (`assumptions.subgaussian_input`)
-    its sub-Gaussian claims, the output and the gradient attained (1 + 2 E x), the change an upper bound."""
+    its sub-Gaussian claims, all attained (Jensen, E x >= -v; the change by the MGF bound at -4)."""
     g = Graph()
     d_in, n = g.dim("in"), g.dim("hidden", width=1)
     h = g.linear(g.input("x", d_in), n, "W")
@@ -641,7 +641,7 @@ def test_exp_terms_read_the_claims_of_its_input_law(bounded):
     table = attainment.attains_table()
     assert {key[1:3] for key in keys} == set(zip(("forward", "delta", "backward"), claims))
     assert {key[1]: table[key][0] for key in keys} == {
-        "forward": "lower", "delta": "lower" if bounded else "upper_only", "backward": "lower"}
+        "forward": "lower", "delta": "lower", "backward": "lower"}
 
 
 def test_normalized_residual_side_conditions_follow_the_graph():

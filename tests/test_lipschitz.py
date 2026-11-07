@@ -319,6 +319,30 @@ def test_exp_known_range_at_its_dtype_overflow_is_refused(dtype, cap, caught):
     assert caught == any(f"reaches its {shown}" in r for r in out.size.reasons)
 
 
+class CappedExp(torch.nn.Module):
+    """exp of a tanh's output times a fixed 12 (past float16's exp overflow 11.09, within float32's)."""
+    def __init__(self, width: int):
+        super().__init__()
+        self.fc, self.head = torch.nn.Linear(8, width, bias=False), torch.nn.Linear(width, 2, bias=False)
+
+    def forward(self, x):
+        return self.head(torch.exp(12.0 * torch.tanh(self.fc(x))))
+
+
+@pytest.mark.parametrize("dtype,caught", [(None, False), (F16, True)])
+def test_certify_module_reads_overflow_at_the_execution_dtype(dtype, caught):
+    """A float32 module executed in float16 (autocast, half) is certified at float16's overflow when given that
+    dtype, and at its parameters' float32 by default."""
+    from tensor_engine import trace
+
+    traced = trace(CappedExp, lambda m: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
+    certificate, _ = L.certify_module(traced, CappedExp(16), {"width": 16}, 1, dtype=dtype)
+    ((_, out),) = certificate.outputs.items()
+    assert out.size.bounded is not caught
+    shown = f"{dtype or F32} overflow {ACTIVATIONS['exp'].overflow(dtype or F32):.4g}"
+    assert caught == any(f"reaches its {shown}" in r for r in out.size.reasons)
+
+
 def position_reductions():
     """A mean and a sum over every position (a count that does not grow: `SEQ` executed), after a learned map and before
     another."""

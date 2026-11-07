@@ -546,12 +546,16 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         f"{op} is {fn}, whose range claims ({', '.join(claims)}) need a bounded input range. Its input is derived "
         "sub-Gaussian at init, not bounded (`primitives.base.entry_tail`, derived in Python, not formalised in Lean): "
         "for each fixed lambda, E e^(lambda x) <= e^(lambda^2 v / 2) with v = O(1) once the width is large enough. "
-        f"Its rules cite {', '.join(cited)} instead, proved per entry in expectation under: that bound at lambda = 2 "
-        "(output, gradient) and at lambda = 4 for the input and the changed input (change), taken to persist through "
-        "training; the change's entry kurtosis E d^4 / (E d^2)^2 = O(1) (Cauchy-Schwarz, so no decorrelation of the "
-        "change from the input is needed); the output gradient independent of the input (gradient, as "
-        "act_backward_lower reads). Typical values reach the expectation only past a width crossover set by v "
-        "(exp: N ~ e^(2v)), not derived.",
+        f"Its rules cite {', '.join(cited)} instead, proved per entry in expectation under these bounds, each taken at "
+        "every size N >= 1 with one constant (small sizes absorbed into v and k, as the Lean links require): the MGF "
+        "bound at lambda = 2 (output, gradient), at lambda = -2 (output: E x >= -v, so its lower bound holds whatever "
+        "the mean) and at lambda = 4 and -4 for the input and the changed input (change), taken to persist through "
+        "training; the change's entry kurtosis E d^4 / (E d^2)^2 <= k^2 (Cauchy-Schwarz, so no "
+        "decorrelation of the change from the input is needed); each entry of the output gradient independent of the "
+        "input's entry (gradient, as act_backward_lower reads), exactly: downstream nonlinearities make it "
+        "approximate, and it fails where the output reaches its own gradient through a product with a function of the "
+        "same entry or a division by a sum of the output over a fixed count (a softmax-like normalisation). Typical "
+        "values reach the expectation only past a width crossover set by v (exp: N ~ e^(2v)), not derived.",
         consequence=cited)
 
 
