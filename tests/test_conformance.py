@@ -52,8 +52,8 @@ GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; calibrat
                             # GAT 0-619 / held-out 1000+): GCN 0.06 / 0.08, GAT 0.15 / 0.11 (findings 2026-11-07)
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
-GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check) at GRAPH_SIZES
-GATE_SEEDS, GRAPH_ATTENTION_SEEDS = 24, validate.powered_seeds(490)     # 487 needed at 163: GAT's `att` param
+GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check), rounded up to 50
+GATE_SEEDS, GRAPH_ATTENTION_SEEDS = 24, validate.powered_seeds(490)     # 487 needed at 163 (GAT's `att`), rounded up
 HEAD = (Deviation("delta", "unembed", UPPER, HEAD_CHANGE),)
 
 

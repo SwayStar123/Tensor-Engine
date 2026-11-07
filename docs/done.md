@@ -6,7 +6,7 @@
   jackknife, bend test, operating-point power) and `duration_gamma_probes.py` (edge ratio, q): γ ≈ 0.33 does not
   exclude the weak-force ½, and neither p23 explanation is excluded (findings 2026-11-07). SDE lr rules state
   `sde.OPTIMUM_TRANSFER`.
-- **Reach R1 (task 80, 2026-11-06).** Elementwise `exp` (on a stated range), `abs`, `leaky_relu`, `sqrt` on a derived
+- **Reach R1 (task 80, 2026-11-06).** Elementwise `exp` (on a stated range, or uncited on a sub-Gaussian input), `abs`, `leaky_relu`, `sqrt` on a derived
   floor, integer powers; act claims name every executed op (audit L-1..L-3, L-5, L-7). `roll`, new `scan` primitive,
   channel gain / stack / zero tables / size-1 broadcasts, einsum as one matmul, fixed-fraction feature pads,
   runtime-extent pads and slices, `nn.Softmax`; in-place writes another node reads and one coordinate of a
