@@ -70,7 +70,7 @@ def _swept(writes, monkeypatch) -> tuple[bool, Mono]:
     return ctx.settled, streams["s"]["prop"]
 
 
-def test_the_least_fixed_point_is_reached_not_extrapolated(monkeypatch):
+def test_sweeps_settle_at_the_least_fixed_point_and_refuse_a_geometric_approach(monkeypatch):
     """Writes min(1 + x/2, max(31/16, 2x - 2)): iterates 1, 3/2, 7/4, 15/8 halve their gap to 2, a fixed point of the
     writes, but the min switches pieces below it and the least fixed point 31/16 is what the sweeps reach. Uncapped
     (1 + x/2) the approach is geometric and refused."""

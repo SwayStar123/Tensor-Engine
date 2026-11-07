@@ -148,7 +148,8 @@ class DesiderataReport:
         two members stay unselected in the limit (`_unselected`): there the tie survives training (task 86's addendum,
         measured in task 95), so the selection's limit is singular. Rays tried: each axis the read vanishes along,
         alone and with every axis along which it does not grow and N - k does, and `_vanishing_ray`'s; each checked
-        exactly."""
+        exactly. The search is not complete (a ray using an axis the read grows along is not tried): a miss keeps the
+        assumption stated, never refutes it falsely."""
         from . import rules
         from .findings import nearest_params
         issues = []
