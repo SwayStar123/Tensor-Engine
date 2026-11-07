@@ -12,8 +12,7 @@ from tensor_engine.assumptions import Propagation
 from tensor_engine.graph import total_size
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tests.slope_null import (FINDING, Mean, alone, deviation, expected_miss, fresh, log_slope, misses, predicted,
-                              shifted)
+from tests.slope_null import FINDING, Mean, alone, expected_miss, fresh, log_slope, misses, predicted, shifted
 
 WIDTHS = (64, 128, 256, 512)
 EXPLOSION = Fraction(1, 2)      # width exponent of the growing readout component `_draw` adds orthogonally
@@ -157,17 +156,16 @@ def _assert_orthogonal_amplitude(ratio):
 DRAWS, TRAINED_DRAWS = 96, 40
 # recorded offsets (regression tripwires, not tests of the exponent), measured on held-out draws DRAWS .. 2 DRAWS - 1
 # and TRAINED_DRAWS .. 2 TRAINED_DRAWS - 1 (`FINDING`)
-LOGIT_NORM = -0.023
-TRAINED_OFFSETS = {"orthogonal": -0.034, "aligned": 0.043}
+LOGIT_NORM = Mean(-0.023, 0.0059, 95)
+TRAINED_OFFSETS = {"orthogonal": Mean(-0.034, 0.0087, 39), "aligned": Mean(0.043, 0.0085, 39)}
 # at the band's edge: the held-out draws put it beyond the band (+0.042, band 0.041), the gated ones within: gated apart
-TRAINED_EDGE = {"logits": 0.042}
+TRAINED_EDGE = {"logits": Mean(0.042, 0.013, 39)}
 
 
 def _assert_conforms(slopes, names, expected, offsets=None):
     """Each quantity's slope over the draws at the engine's exponent (`slope_null.misses`; ``offsets``: recorded
     finite-width offsets beyond the band, `FINDING`)."""
-    deviations = [deviation(name, offset, FINDING) for name, offset in (offsets or {}).items()]
-    assert not misses({name: Mean.of(slopes[name]) for name in names}, expected, deviations)
+    assert not misses({name: Mean.of(slopes[name]) for name in names}, expected, offsets)
 
 
 def _pooled(draws, name, size):
@@ -422,5 +420,4 @@ def test_cross_entropy_gain_step_after_shipped_path_training():
 def test_cross_entropy_gain_step_after_training_at_the_band_edge():
     """`TRAINED_EDGE`'s slopes: a strict expected miss of their recorded offsets (`expected_miss`)."""
     measured = {name: Mean.of(_trained_slopes()[name]) for name in TRAINED_EDGE}
-    deviations = [deviation(name, offset, FINDING) for name, offset in TRAINED_EDGE.items()]
-    expected_miss(misses(measured, _exponents(), deviations), f"offset at the band's edge ({FINDING})")
+    expected_miss(misses(measured, _exponents(), TRAINED_EDGE), f"offset at the band's edge ({FINDING})")

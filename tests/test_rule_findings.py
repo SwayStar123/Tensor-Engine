@@ -31,7 +31,7 @@ from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.validate import SMALL_SIZES, conformance, fired, off
 from tests import references as ref
 from tests.cached import copied
-from tests.slope_null import FINDING, LEVEL, SETS, Mean, alone, deviation, fresh, log_slope, misses, predicted
+from tests.slope_null import LEVEL, SETS, Mean, alone, fresh, log_slope, misses, predicted
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -240,8 +240,12 @@ _TS = [32, 64, 128, 256, 512, 1024]
 
 
 # recorded offsets (regression tripwires, not tests of the exponent): spread slopes off the engine's beyond their band
-# at T = 32..1024, measured on held-out seeds 12 .. 23 (`FINDING`)
-@pytest.mark.parametrize("optimizer, offsets", [(ADAM, {"W_q": -0.109, "W_k": -0.095}), (SGD, {})], ids=["adam", "sgd"])
+# at T = 32..1024, measured on held-out seeds 12 .. 23 (`_regime(ADAM, 0.0, monkeypatch, 12, 12)`;
+# `slope_null.FINDING`)
+SCORE_OFFSETS = {"W_q": Mean(-0.109, 0.024, 11), "W_k": Mean(-0.095, 0.022, 11)}
+
+
+@pytest.mark.parametrize("optimizer, offsets", [(ADAM, SCORE_OFFSETS), (SGD, {})], ids=["adam", "sgd"])
 def test_sharp_attention_keeps_the_score_lrs(optimizer, offsets, monkeypatch):
     """Score offsets of 0, 1, 3 ln T on key 0 (spread; sharp; saturated). Delta out_i = Cov_p(Delta s_i, v)
     <= (Var_p Delta s_i Var_p v)^1/2, and a row's gradient mass sum_k |dL/ds_ik| = E_p|g_i . (v_k - out_i)| does not
@@ -269,8 +273,7 @@ def test_sharp_attention_keeps_the_score_lrs(optimizer, offsets, monkeypatch):
         assert ratio.rejects(alternative, at=same), (name, ratio, alternative)
         assert log_slope(_TS, saturated_i[:, 1] / mean_spread[:, 1]) < -1.25, name
         spread_slope = Mean.of([log_slope(_TS, spread_i[:, s, 1]) for s in range(spread_i.shape[1])])
-        deviations = [deviation(name, offsets[name], FINDING)] if name in offsets else []
-        assert not misses({name: spread_slope}, {name: engine}, deviations)
+        assert not misses({name: spread_slope}, {name: engine}, {name: offsets[name]} if name in offsets else {})
 
 
 # ----- 2. contract backward at init -----------------------------------------------------------------------------------

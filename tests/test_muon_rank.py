@@ -237,7 +237,7 @@ def _branches():
 
 # the slope over K = 4 .. n / 2 below the engine's unsaturated exponent beyond the band, measured on held-out seeds
 # SETS .. 2 SETS - 1 (`_k_slopes(256, SETS)`; K = n / 2 is within the switch; `slope_null.FINDING`)
-K_OFFSET = -0.050
+K_OFFSET = Mean(-0.050, 0.0070, 7)
 
 
 def test_rank_grows_like_the_unsaturated_branch_below_the_switch():
@@ -246,7 +246,7 @@ def test_rank_grows_like_the_unsaturated_branch_below_the_switch():
     below, above = _branches()
     mean = _k_slopes(256)
     assert mean.rejects(above, at=below), (mean, above, below)
-    assert not slope_null.misses({"K": mean}, {"K": below}, [slope_null.deviation("K", K_OFFSET, slope_null.FINDING)])
+    assert not slope_null.misses({"K": mean}, {"K": below}, {"K": K_OFFSET})
 
 
 def _entry(orthogonal):
@@ -275,7 +275,7 @@ def _ray_exponents(rho):
 
 # the last slope (widths 256 .. 512) off the engine's exponent beyond the band, measured on held-out seeds SETS ..
 # 2 SETS - 1 (`_ray_curves(rho, SETS)`; `slope_null.FINDING`; regression tripwires): the rank's finite-K terms
-RAY_OFFSETS = {1.0: 0.019, 1.5: 0.052}
+RAY_OFFSETS = {1.0: Mean(0.019, 0.0011, 7), 1.5: Mean(0.052, 0.0017, 7)}
 
 
 @pytest.mark.parametrize("rho", [0.0, 0.5, 1.0, 1.5])
@@ -287,7 +287,7 @@ def test_entry_slope_along_rays_is_the_engines_entry_exponent(rho):
     last = slope_null.windows(_ray_curves(rho), WIDTHS)[-1]
     if other is not None:
         assert last.rejects(other, at=engine), (last, engine, other)
-    offsets = [slope_null.deviation(rho, RAY_OFFSETS[rho], slope_null.FINDING)] if rho in RAY_OFFSETS else []
+    offsets = {rho: RAY_OFFSETS[rho]} if rho in RAY_OFFSETS else {}
     assert not slope_null.misses({rho: last}, {rho: engine}, offsets)
 
 

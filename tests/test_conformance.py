@@ -43,7 +43,7 @@ from tensor_engine.rules import Assumptions
 from tensor_engine.solve import derive_for
 from tests.cached import cache, copied
 from tests.conftest import is_slow
-from tests.slope_null import SETS, Mean, expected_miss, log_slope
+from tests.slope_null import SETS, Mean, expected_miss, log_slope, misses
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 # finite-size allowances (`validate.off`): how far a slope at these sizes may sit from its asymptotic exponent
@@ -813,6 +813,20 @@ def test_a_bounded_deviation_is_gated_on_both_sides():
     for bad in ({"offset": 0.5}, {"offset": -0.5, "cap": 0.5}, {"cap": 0.0}):
         with pytest.raises(ValueError):
             Deviation("forward", "x", UPPER, "malformed", **bad)
+
+
+def test_a_recorded_slope_offset_is_gated_at_the_two_sample_band():
+    """`slope_null.misses` gates a fresh mean around engine + a recorded offset at the band of their difference (both
+    vary under the unchanged process), refuses a combined band wider than the allowance, and fails a stale offset."""
+    recorded, fresh = Mean(-0.1, 0.01, 7), Mean(0.0, 0.01, 7)
+    edge = (fresh - recorded).band
+    assert fresh.band < edge
+    for shift, missed in ((-0.1 + 0.99 * edge, False), (-0.1 + 1.01 * edge, True)):
+        assert bool(misses({"x": replace(fresh, value=shift)}, {"x": 0.0}, {"x": recorded})) == missed
+    stale_fresh = replace(fresh, value=-0.9 * fresh.band)        # within its own band: would conform unrecorded
+    assert any("stale" in m for m in misses({"x": stale_fresh}, {"x": 0.0}, {"x": recorded}))
+    with pytest.raises(AssertionError, match="underpowered"):
+        misses({"x": Mean(-0.1, 0.1, 7)}, {"x": 0.0}, {"x": recorded})
 
 
 def test_a_floor_is_gated_whatever_deviation_opens_the_check_and_a_cap_must_reach_the_allowance():

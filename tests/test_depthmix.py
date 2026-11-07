@@ -26,6 +26,7 @@ from tensor_engine.primitives.depth_stack import depth_stack
 
 from .cached import copied
 from .patching import patch_depth_coherence
+from .slope_null import Mean
 
 L = lambda p: Mono.of(depth=p)  # noqa: E731
 n = lambda p: Mono.of(width=p)  # noqa: E731
@@ -201,22 +202,21 @@ def zero_query_reads(seeds) -> tuple[dict, dict]:
 
 
 # recorded offsets (regression tripwires, not tests of the exponent), measured on held-out seeds SETS .. 2 SETS - 1
-ZERO_QUERY_OFFSETS = {("tied", "read_attn0"): 0.179, ("tied", "read_out"): 0.150, ("untied", "read_attn0"): 0.100,
-                      ("untied", "read_out"): 0.137}
+ZERO_QUERY_OFFSETS = {("tied", "read_attn0"): Mean(0.179, 0.023, 7), ("tied", "read_out"): Mean(0.150, 0.023, 7),
+                      ("untied", "read_attn0"): Mean(0.100, 0.0066, 7), ("untied", "read_out"): Mean(0.137, 0.0075, 7)}
 
 
 def test_measured_zero_query_reads_of_a_tied_stack_do_not_shrink():
     """Executor at init (`zero_query_reads`, SETS seed sets): each read's slope is at the exponent the engine derives
     for its graph (tied L^0, untied L^-1/2) and rejects the other graph's with power. Tied reads reach the entries'
     scale by L = 256; at L <= 32 every slope sits off its exponent beyond the band, gated around its recorded offset
-    (`ZERO_QUERY_OFFSETS`, `FINDING`)."""
-    from tests.slope_null import FINDING, SETS, deviation, misses
+    (`ZERO_QUERY_OFFSETS`, `slope_null.FINDING`)."""
+    from tests.slope_null import SETS, misses
     measured, engine = zero_query_reads(range(SETS))
     for (label, name), mean in measured.items():
         other = "tied" if label == "untied" else "untied"
         assert mean.rejects(engine[other, name], at=engine[label, name]), (label, name, measured)
-    assert not misses(measured, engine, [deviation(key, offset, FINDING)
-                                         for key, offset in ZERO_QUERY_OFFSETS.items()])
+    assert not misses(measured, engine, ZERO_QUERY_OFFSETS)
 
 
 def test_query_update_moves_the_weights_like_a_readout():

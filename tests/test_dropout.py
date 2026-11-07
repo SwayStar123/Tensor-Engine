@@ -24,7 +24,7 @@ from tensor_engine.validate import measure_noise, measure_noise_layers
 
 from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
 from tests.cached import copied
-from tests.slope_null import FINDING, SETS, Mean, deviation, expected_miss, misses
+from tests.slope_null import FINDING, SETS, Mean, expected_miss, misses
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -166,12 +166,14 @@ GATED_SEEDS = 4     # seeds of a run gated by `slope_null.misses`, which fails a
 MLP_SEEDS = 16      # the MLP's: at 4 its slopes' spread is too heavy-tailed to tell an offset from the band's edge
 # recorded offsets (regression tripwires, not tests of the exponent), measured on held-out seeds: the MLP's on
 # MLP_SEEDS .. 2 MLP_SEEDS - 1, the stack's on GATED_SEEDS .. 2 GATED_SEEDS - 1 (`FINDING`)
-MLP_OFFSETS = {"coordinate": {("trained", "h1"): -0.070, ("trained", "drop1"): -0.035, ("trained", "W_out"): 0.150},
+MLP_OFFSETS = {"coordinate": {("trained", "h1"): Mean(-0.070, 0.0050, 15),
+                              ("trained", "drop1"): Mean(-0.035, 0.0028, 15),
+                              ("trained", "W_out"): Mean(0.150, 0.0071, 15)},
                "example": {}}
 # at the band's edge: the held-out seeds put it beyond the band, the gated ones within (gated apart, stale)
-MLP_EDGE = {"coordinate": (("trained", "W_h1"), -0.026)}
-STACK_HALF = {"trained": -0.109}
-STACK_ONE = {"init": 0.132, "trained": 0.096}
+MLP_EDGE = {"coordinate": (("trained", "W_h1"), Mean(-0.026, 0.0040, 15))}
+STACK_HALF = {"trained": Mean(-0.109, 0.0097, 3)}
+STACK_ONE = {"init": Mean(0.132, 0.0062, 3), "trained": Mean(0.096, 0.0029, 3)}
 
 
 def fitted(xs, runs) -> Mean:
@@ -236,15 +238,14 @@ def test_mlp_width_noise_conformance(per):
     Slopes off it beyond the band are gated at their recorded offsets (`MLP_OFFSETS`); `MLP_EDGE` apart."""
     measured, engine = mlp_noise(per, range(MLP_SEEDS))
     measured = {key: mean for key, mean in measured.items() if key != MLP_EDGE.get(per, (None,))[0]}
-    deviations = [deviation(key, offset, FINDING) for key, offset in MLP_OFFSETS[per].items()]
-    assert not misses(measured, engine, deviations), per
+    assert not misses(measured, engine, MLP_OFFSETS[per]), per
 
 
 def test_mlp_width_noise_at_the_band_edge():
     """`MLP_EDGE`'s slope: a strict expected miss of its recorded offset (`expected_miss`)."""
     measured, engine = mlp_noise("coordinate", range(MLP_SEEDS))
     key, offset = MLP_EDGE["coordinate"]
-    missed = misses({key: measured[key]}, {key: engine[key]}, [deviation(key, offset, FINDING)])
+    missed = misses({key: measured[key]}, {key: engine[key]}, {key: offset})
     expected_miss(missed, f"offset at the band's edge ({FINDING})")
 
 
@@ -279,8 +280,7 @@ def test_stack_depth_noise_conformance(alpha, offsets):
     the recorded offsets (tripwires measured on held-out seeds, `FINDING`). Slow: a reduced fast variant
     (2-3 seeds) is underpowered for the gate."""
     measured, expected = stack_noise(alpha, range(GATED_SEEDS))
-    deviations = [deviation(key, offset, FINDING) for key, offset in offsets.items()]
-    assert not misses(measured, dict.fromkeys(measured, expected), deviations), alpha
+    assert not misses(measured, dict.fromkeys(measured, expected), offsets), alpha
 
 
 def test_backward_includes_the_ratio_term_for_a_growing_ratio():

@@ -13,7 +13,7 @@ from experiments.propagation_pair import READINGS, slopes
 from tensor_engine import ADAM, SGD, Mono, derive_for
 from tensor_engine.model_zoo import models as M
 from tests import slope_null
-from tests.slope_null import SEEDS_PER_SET, SETS
+from tests.slope_null import SEEDS_PER_SET, SETS, Mean
 
 pytestmark = pytest.mark.slow
 
@@ -83,7 +83,7 @@ def test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_
 
 # untied at L^-1 the decaying sum is still being added to the change at L = 16 .. 32, measured on held-out seed sets
 # SETS .. 2 SETS - 1 (`response(..., first_seed=SEEDS_PER_SET * k)`; `slope_null.FINDING`)
-RESPONSE_OFFSETS = {("-1", False): -0.094}
+RESPONSE_OFFSETS = {("-1", False): Mean(-0.094, 0.0079, 7)}
 
 
 @pytest.mark.parametrize("alpha", ["-1", "-1/2"])
@@ -104,6 +104,5 @@ def test_tied_blocks_add_their_propagated_changes_coherently_and_independent_one
     last = slope_null.windows(curves, DEPTHS)[-1]
     if other != derived:
         assert last.rejects(other, at=derived), (last, derived, other)
-    offsets = [slope_null.deviation("response", RESPONSE_OFFSETS[alpha, tied], slope_null.FINDING)] \
-        if (alpha, tied) in RESPONSE_OFFSETS else []
+    offsets = {"response": RESPONSE_OFFSETS[alpha, tied]} if (alpha, tied) in RESPONSE_OFFSETS else {}
     assert not slope_null.misses({"response": last}, {"response": derived}, offsets)

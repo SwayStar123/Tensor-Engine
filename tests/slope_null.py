@@ -19,7 +19,7 @@ SETS = 8        # independent seed sets per null: enough for every detector here
 SEEDS_PER_SET = 3      # seeds averaged inside one seed set of a curve measured at several sizes
 LEVEL = 0.997   # two-sided coverage of the null band
 POWER = 0.99    # the least chance a detector has of firing at its competing exponent
-SLOPE = "slope"     # the quantity of a `misses` check and of its recorded deviations (`deviation`)
+SLOPE = "slope"     # the quantity of a `misses` check and of its recorded offsets
 FINDING = ("docs/findings_log.md 2026-11-06 'Measured slopes sit off their exponents at small sizes beyond the "
            "seed-set band'")
 
@@ -45,12 +45,10 @@ def slopes(build, example, traced, derivation, rules, optimizer, *, sets=SETS, s
 
 @dataclass(frozen=True)
 class Mean:
-    """A slope's mean over seed sets, its standard error and degrees of freedom; ``remainder``: a deterministic bound on
-    the value's own error (an extrapolation's, `approaches`), added to the band."""
+    """A slope's mean over seed sets, its standard error and degrees of freedom."""
     value: float
     se: float
     df: float
-    remainder: float = 0.0
 
     @classmethod
     def of(cls, measured) -> "Mean":
@@ -60,17 +58,15 @@ class Mean:
     def __sub__(self, other: "Mean") -> "Mean":
         """The difference of two independent means (Welch-Satterthwaite degrees of freedom)."""
         se = math.hypot(self.se, other.se)
-        return Mean(self.value - other.value, se, se ** 4 / (self.se ** 4 / self.df + other.se ** 4 / other.df),
-                    self.remainder + other.remainder)
+        return Mean(self.value - other.value, se, se ** 4 / (self.se ** 4 / self.df + other.se ** 4 / other.df))
 
     def scaled(self, factor: float) -> "Mean":
-        return Mean(factor * self.value, abs(factor) * self.se, self.df, abs(factor) * self.remainder)
+        return Mean(factor * self.value, abs(factor) * self.se, self.df)
 
     @property
     def band(self) -> float:
-        """Half-width of the null band: the two-sided t quantile at LEVEL times the standard error, plus the
-        remainder."""
-        return float(stats.t.ppf((1 + LEVEL) / 2, self.df)) * self.se + self.remainder
+        """Half-width of the null band: the two-sided t quantile at LEVEL times the standard error."""
+        return float(stats.t.ppf((1 + LEVEL) / 2, self.df)) * self.se
 
     def within(self, exponent: float) -> bool:
         return abs(self.value - exponent) <= self.band
@@ -92,7 +88,7 @@ class Mean:
         n = self.df + 1
 
         def at_sets(m):
-            return Mean(self.value, self.se * math.sqrt(n / m), m - 1, self.remainder)
+            return Mean(self.value, self.se * math.sqrt(n / m), m - 1)
         return next(m for m in itertools.count(int(n))
                     if at_sets(m).band <= SMALL_SIZES and (at is None or at_sets(m).power(exponent, at) >= POWER))
 
@@ -102,7 +98,7 @@ class Mean:
         quantile, shift = stats.t.ppf((1 + LEVEL) / 2, self.df), abs(at - exponent) / self.se
 
         def inside(v):       # the band's half-width in standard errors when the spread's chi-square is v
-            half = quantile * math.sqrt(v / self.df) + self.remainder / self.se
+            half = quantile * math.sqrt(v / self.df)
             return (stats.norm.cdf(half - shift) - stats.norm.cdf(-half - shift)) * stats.chi2.pdf(v, self.df)
 
         return 1 - integrate.quad(inside, 0, math.inf)[0]
@@ -130,26 +126,26 @@ def fresh(measure, exponent: float, at: float | None, pilot: int = SETS) -> Mean
     return Mean.of([measure(k) for k in range(pilot, pilot + needed)])
 
 
-def deviation(key, offset: float, why: str) -> Deviation:
-    """``key``'s recorded slope offset from its exponent (``why`` cites where it was measured), open on its side."""
-    return Deviation(SLOPE, str(key), UPPER if offset < 0 else LOWER, why, offset=offset)
-
-
-def misses(measured: dict, engine: dict, deviations=()) -> list[str]:
+def misses(measured: dict, engine: dict, offsets: dict | None = None) -> list[str]:
     """The slopes (`Mean`s by key) off the engine's exponent of the same key: outside the seed-set band (`conforms`,
-    failing loudly where that band is wider than the allowance). A key with a recorded `deviation` is gated instead
-    two-sided around engine + offset at the same `narrow` band (the offset was measured at the same sizes and seed-set
-    design, so with the same spread), and fails when stale (`validate.stale`: not beyond that band on its side)."""
+    failing loudly where that band is wider than the allowance). A key with a recorded offset (``offsets``: the `Mean`
+    of slope - exponent over held-out seed sets, the range stated beside it) is gated instead two-sided around engine +
+    offset at the two-sample band (`Mean.__sub__`: under the unchanged process both means vary), held to the allowance
+    (`narrow`), and fails when stale (`validate.stale`): not beyond its own band on its side, where it would conform
+    unrecorded."""
+    offsets = offsets or {}
+    deviations = [Deviation(SLOPE, str(key), UPPER if o.value < 0 else LOWER, FINDING, offset=o.value)
+                  for key, o in offsets.items()]
     checks = [Check(SLOPE, str(key), engine[key], m.value, m.se, round(m.df) + 1) for key, m in measured.items()]
     checks = expect(checks, deviations, SLOPE)
     out = []
-    for check, m in zip(checks, measured.values()):
+    for check, (key, m) in zip(checks, measured.items()):
         if check.expected is None:
             out += [] if m.conforms(check.engine) else [f"{check.name}: {m} not at {check.engine}"]
         else:
-            band, target = m.narrow().band, check.engine + check.expected.offset
-            out += [] if abs(m.value - target) <= band else [f"{check.name}: {m} not at {target} (recorded offset)"]
-            out += [f"stale: {check}" for _ in stale([[check]], [check.expected], band)]
+            shifted = (m - offsets[key]).narrow()
+            out += [] if shifted.within(check.engine) else [f"{check.name}: {m} not at {check.engine} + {offsets[key]}"]
+            out += [f"stale: {check}" for _ in stale([[check]], [check.expected], m.narrow().band)]
     return out
 
 
