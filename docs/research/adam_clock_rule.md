@@ -489,20 +489,20 @@ in agreement with $-0.527$. No conclusion about the claimed asymptotics follows.
 ## Open work (from todo P1.7)
 
 ### P1.7 Duration exponent gamma
-Rerun 2026-11-07 (task 93; findings 2026-11-07 'The duration exponent 0.36 is a finite-range slope...'): the slope is
-finite-range and width-dependent on a flat lr basin. p23 (unverified) is tested on its own table:
-- cap (Cor. 4.1/4.2): the edge ratio η·S_pre/b nears 1 only at short T, one octave above the optimum, but the local
-  slope beyond the 1k–4k plateau is 0.10 [−0.31, 0.85] (8k→32k), not a settled ½;
-- spectrum endpoint (Theorem 5): linear / constant slopes (0.41 / 0.57) match 35/83 / 59/107, but the residual-weighted
-  q measured two ways is ≈ 0.1–0.3, not 59/48, so Theorem 5 would predict a negative cosine γ;
+Rerun 2026-11-07 (task 93; findings 2026-11-07 'The duration-exponent rerun reproduces 0.36...'): γ = 0.36 reproduces
+on CPU (cosine, d_model 32, 1k–16k), but p23's (unverified) table does not separate its two explanations at this noise:
+- cap (Cor. 4.1): plateau over 1k–4k, fitted break 2.9k, and the edge ratio nears 1 one octave above the optimum at
+  short T; local slopes beyond 4k hold both ½ and 0.36;
+- spectrum endpoint (Theorem 5): linear / constant slopes (0.41 / 0.57) match 35/83 / 59/107, but two weak
+  single-seed q estimates (≈ 0.1–0.3) are far below the 59/48 it needs;
 - betas were fixed at (0.9, 0.99) (short memory), so the horizon-long β2 route (γ = 1 − ν/2) does not apply.
-Engine: the SDE duration / batch lr rules state `sde.OPTIMUM_TRANSFER` (p23 Theorem 7: uniform terminal-risk
-approximation with a margin; cheapest certificate: optima within a factor 1 + δ of η0 at K1 < K2 bound the slope error
-by 2 log(1 + δ)/log(K2/K1)). Theorem 5's exponent needs q, a property of the data and loss, not of the graph: the engine
-could take it only as a stated input with the schedule endpoint order p derived from the schedule; none is added.
+Engine: the SDE duration / batch lr rules state `sde.OPTIMUM_TRANSFER` (p23 Theorem 7; its certificate is ε_K / m at two
+horizons). Theorem 5's exponent needs q, a property of the data and loss, not of the graph: the engine could take it only
+as a stated input, with the endpoint order p derived from the schedule; none is added.
 Open:
-- what sets the slope's width dependence (0.36 at d_model 32, 0.17 at 64) and the 4k→8k drop; a model of the flat
-  basin's optimum (risk curvature in log η is tiny, so Theorem 7's margin m is small and ε_K must be too);
-- the certificate itself: measure ε_K / m at two horizons (needs a risk model, not a fit);
-- the slow optimisation mode's dependence on lr and T (it biases per-seed optima);
+- discriminate: longer horizons (64k pending at the time of writing, beyond on GPU), more seeds for local slopes, a
+  paired schedule contrast, q with seeds and converged Lanczos at late checkpoints, the edge probe at 3 seeds;
+- d_model 64 at 3 seeds (0.17, wide) and without linear / constant; width dependence unknown;
+- measure Theorem 7's ε_K / m (needs a risk model, not a fit);
+- the slow optimisation mode's dependence on lr and T;
 - γ is a probe-measured input (todo P2.12, `probe_inputs.md`).

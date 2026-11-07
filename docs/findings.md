@@ -465,10 +465,9 @@ before they are relied on.
   finite-size factors (2026-10-31).
 - **Positions and batch:** the noise count per token along width and depth, and positions grown with the batch on a
   ray, which `PER_TOKEN_POSITIONS` states (2026-10-29; todo P2.13).
-- **Duration exponent:** the tuned peak lr's duration slope is finite-range and width-dependent (0.36 / 0.17 at
-  d_model 32 / 64, 1k–16k) on a flat lr basin; neither p23's cap (½ after a bend) nor its spectrum law (measured
-  q ≈ 0.1–0.3, not 1.23) explains it; the SDE rules state the optimum-transfer assumption (todo P1.7, findings
-  2026-11-07).
+- **Duration exponent:** the CPU rerun reproduces 0.36 (cosine, d_model 32, 1k–16k) with a plateau-then-fall shape
+  and schedule slopes matching p23's spectrum law; the evidence does not discriminate p23's cap from that law (weak q
+  estimates sit at 0.1–0.3); the SDE rules state the optimum-transfer assumption (todo P1.7, findings 2026-11-07).
 - **Rerun the key pre-fix results** with 3 seeds.
 - **Paper conflicts (moved from CLAUDE.md, 2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
   HyperP's unembedding multiplier lets logits grow as √width; HyperP's batch / duration exponents are empirical, not
@@ -481,7 +480,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [The duration exponent 0.36 is a finite-range slope on a flat basin: neither p23's cap nor its spectrum law explains it](findings_log.md#2026-11-07--the-duration-exponent-036-is-a-finite-range-slope-on-a-flat-basin-neither-p23s-cap-nor-its-spectrum-law-explains-it)
+- [The duration-exponent rerun reproduces 0.36 but does not discriminate p23's cap from its spectrum law](findings_log.md#2026-11-07--the-duration-exponent-rerun-reproduces-036-but-does-not-discriminate-p23s-cap-from-its-spectrum-law)
 - [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)
 - [Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed](findings_log.md#2026-11-06--under-held-selections-far-seed-trimming-cuts-nothing-it-and-the-full-mean-tier-are-removed)

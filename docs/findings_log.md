@@ -3,29 +3,34 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-07 — The duration exponent 0.36 is a finite-range slope on a flat basin: neither p23's cap nor its spectrum law explains it
+## 2026-11-07 — The duration-exponent rerun reproduces 0.36 but does not discriminate p23's cap from its spectrum law
 
-Rerun (task 93, `experiments/duration_gamma.py`, CPU): the shipped path (`GraphModel` / `param_groups` /
+Rerun (task 93, `experiments/duration_gamma.py`, CPU): shipped path (`GraphModel` / `param_groups` /
 `EngineOptimizer`, mup Adam, betas fixed at (0.9, 0.99)), d_model 32 (5 seeds) and 64 (3 seeds), one block, seq 32,
-batch 16, TinyStories bytes; tuned peak per T = parabola optimum of the seed-median val curve on a half-octave grid,
-95% intervals from a joint seed bootstrap and a leave-one-seed-out jackknife (both calibrated at 5 seeds).
-- **γ reproduces** at d_model 32 over 1k–16k: cosine 0.357, but d_model 64 gives 0.17 (3 seeds, intervals not
-  calibrated) and 1k–32k at d_model 32 gives 0.33. The lr basin is flat (±½ octave costs ~0.002 nats), so local
-  one-octave slopes have intervals ~1 wide.
-- **Shape:** cosine optimum flat over 1k–4k (−5.76, −5.48, −5.70; 1k→4k slope −0.03, excludes ½), a drop between 4k
-  and 8k, then 8k→32k 0.10 [−0.31, 0.85]. The local slope does not settle at ½ (p23 Cor. 4.1's cap) nor at 0.36
-  (Theorem 5); the bend test does not reject a single power law (p 0.26).
-- **Schedules:** linear 0.414, constant 0.566 (1k–16k) against p23's spectrum predictions 35/83 ≈ 0.42 and
-  59/107 ≈ 0.55 at q = 59/48, but also within a plateau-then-½ reading.
-- **q measured independently:** bias decay of a low-noise constant-lr run (batch 64, lr 2^-10, t = 9–61) gives
-  q ≈ 0.33; the Lanczos heat trace of the GGN in the Adam metric at step 800 gives q ≈ 0.09 [−0.20, 0.37] (gradient
-  78–96% noise). Theorem 5 at q ≈ 0.3 predicts a negative cosine γ, so the schedule match is not the spectrum law.
-- **Edge:** the preconditioned edge ratio η·S_pre/b (b = 38) at the tuned optimum peaks at 0.54 (1k), 0.29 (4k),
-  0.13 (16k); one octave above, 0.92 at 1k (in warmup) and 0.24 at 16k. The edge is near only at short T, so a cap
-  can shape the 1k–4k plateau but not the slope beyond it.
-- **Slow mode:** some (init, data) pairs land ~0.1 nats worse from the first few hundred steps at some lrs (seed 2;
-  swapping init or data alone removes it), so per-seed optima are unreliable; the seed median is the primary statistic.
-Engine: the SDE duration rules now state `sde.OPTIMUM_TRANSFER` (p23 Theorem 7, unverified); no exponent changes.
+batch 16, TinyStories bytes. Tuned peak per T = parabola optimum of the seed-median val curve (half-octave grid);
+verdicts need both the joint-seed-bootstrap percentile and the leave-one-seed-out jackknife-t 95% intervals to
+exclude (both calibrated for the full-range slope at 5 seeds; window slopes uncalibrated).
+- **γ reproduces:** cosine 0.357 (1k–16k) and 0.327 (1k–32k) at d_model 32. d_model 64 gives 0.17, jackknife-t
+  [−0.31, 0.65] (3 seeds): not distinguishable from d_model 32.
+- **Shape:** the d_model-32 cosine optimum is flat over 1k–4k (−5.76, −5.48, −5.70) and then falls (−6.78, −6.90, −6.99
+  at 8k, 16k, 32k). Every local slope interval holds both ½ and 0.36 (4k→16k 0.60 [0.20, 0.92]; 8k→32k 0.10 [−0.31,
+  0.85]). A cap fitted with slope ½ breaks at T ≈ 2.9k (Cor. 4.1 needs 2.17k for 0.36 over 1k–16k), and predicts 0.35
+  over 1k–32k. The bend test rejects neither model (p 0.26).
+- **Schedules (d_model 32, 1k–16k):** linear 0.414, constant 0.566. These match p23's 35/83 and 59/107 at q = 59/48.
+  A plateau-then-½ reading gives 0.375 and 0.5, which also fit. There is no paired contrast with an interval.
+- **q (one seed each, weak):** a dynamics fit of L∞ + C t^-q to a constant-lr run (batch 64, lr 2^-10, t = 9–61,
+  under one decade, no interval) gives q ≈ 0.33. Lanczos on the GGN in the Adam metric at step 800 gives
+  0.09 [−0.20, 0.37] over 4 held-out batch pairs; it is mostly unconverged and the gradient is 78–96% noise. Both sit
+  far below 59/48. If they held, Theorem 5 would predict a negative cosine γ. They are not decisive.
+- **Edge (seed 0; S_pre is a lower bound):** η·S_pre/b (b = 38, step 1 excluded since v̂ is one sample) at the tuned
+  optimum peaks at 0.54, 0.29 and 0.13 at T = 1k, 4k and 16k. One octave above the optimum it peaks at 0.92 (1k, in
+  warmup), 0.72 (4k) and 0.24 (16k). The 1k val curves of all schedules jump by about 0.2 nats at 2^-4.5. This is
+  cap-like evidence at short T.
+- **Slow mode:** some (init, data) pairs land about 0.1 nats worse from the first few hundred steps, at some lrs
+  (seed 2). In a one-off check, swapping only its init or only its data stream removed it. Per-seed optima are
+  unreliable, so the seed median is the primary statistic.
+
+Engine: the SDE duration / batch lr rules state `sde.OPTIMUM_TRANSFER` (p23 Theorem 7, unverified); no exponent changes.
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 

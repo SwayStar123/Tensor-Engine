@@ -306,6 +306,8 @@ def spectrum_dynamics(args):
     start = time.time()
     run(key, {int(round(s)) for s in np.geomspace(1, args.steps, 128)}, measure)
     t, L = np.array(records).T
+    if t.max() < ts[-1]:
+        raise ValueError(f"trajectory reaches lr time {t.max():.3g} < the last horizon's {ts[-1]:.3g}: run more --steps")
     window = (t >= ts[0]) & (t <= ts[-1])
     if window.sum() < 4:
         raise ValueError(f"{window.sum()} trajectory points in the window {ts[0]:.3g}..{ts[-1]:.3g} (covered up to "

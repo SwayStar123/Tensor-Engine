@@ -1,7 +1,7 @@
 # Done
 - **P1.7 γ rerun (task 93, 2026-11-07).** `experiments/duration_gamma.py` (median-curve optimum, joint seed bootstrap,
-  jackknife, bend test) and `duration_gamma_probes.py` (Adam-metric edge ratio, residual-weighted q): neither p23
-  explanation holds (findings 2026-11-07). SDE duration / batch lr rules state `sde.OPTIMUM_TRANSFER`.
+  jackknife, bend test) and `duration_gamma_probes.py` (Adam-metric edge ratio, residual-weighted q): 0.36 reproduces,
+  p23's two explanations are not discriminated (findings 2026-11-07). SDE lr rules state `sde.OPTIMUM_TRANSFER`.
 - **Generality audit 2 (task 88, 2026-11-06).** Eight areas audited for what is hardcoded, narrower than its theory
   or resting on an avoidable assumption; ranked in `research/generality_audit.md`, with strict xfails
   (`tests/test_generality_audit_*.py`) for every reproducible rank 1–2 item.

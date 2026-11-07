@@ -183,7 +183,7 @@ def sweep(args):
     for cell, grid in cells.items():
         for s in seeds:
             if extension({k: results[(*cell, s, k)]["val"] for k in grid}):
-                print(f"UNBRACKETED {dict(zip(CELL, cell))} seed {s} after --max-extend {args.max_extend}: the report excludes this T")
+                print(f"UNBRACKETED {dict(zip(CELL, cell))} seed {s} after --max-extend {args.max_extend}: the secondary (per-seed) report excludes this T; the primary median curve keeps it")
 
 
 def seed_optima(rows):
