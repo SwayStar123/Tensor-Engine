@@ -171,3 +171,14 @@ engine coefficients (part of the treatment, not confounds); this asks whether th
   the fit's reason); no record or verdict changes.
 - Diagnostic: run 2026-10-31 at commit 129bb81 (clean; it differs from the code commit 21e5c4b only in
   `docs/findings_log.md`), recorded in each run's `code` field.
+- 2026-11-06 (task 84): the range rules (gate range ≤ 0.75 and |slope| ≤ 0.25 with the noise-limited rule; "matches"
+  within the larger 3-seed range) are replaced by `experiments/verdicts.py`'s calibrated tests, shared with HDiT. Gate:
+  optimum determined and `drift_fixed` within τ = h/(2D) (D = 2 for both sweeps: τ = 0.125 octave per doubling); SP's
+  criterion `drift_negative`. Claims: paired by seed (a seed sets init and data order), TOST / non-inferiority at
+  Δ = κ_lcb h²/8 from the proxy's Engine curve, κ from seeds 2-3 (1 df, t = 6.31: Δ is mostly undetermined at r ≳ 0.15
+  on the non-sequential CPU path; noncentral t, 63 % determined at r = 0.1, 45 % at 0.15, 28 % at 0.25). A tuned
+  point's best was chosen with seed 1's grid,
+  so tuned rows (and the claims with one, paired on the seeds both rows ran) use seeds 2, 3, not seed 1. The default
+  protocol's one-seed μP rows are unpaired or, tuned, absent, so their claims are untested. An engine failure that is only unshown reads "unshown", not the registered "engine
+  finding" (that reading needs a failure the data show). Reports change with the helpers; the CPU results in findings were judged under the
+  range rule.

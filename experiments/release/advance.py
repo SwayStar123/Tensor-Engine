@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import sweep
+from experiments import verdicts
+from . import analyze, sweep
 
 
 @dataclass(frozen=True)
@@ -21,6 +23,7 @@ BASE = (
     Due("grid", ("W", "L", "D", "P"), "grid"),
     Due("extend", ("W", "L", "D", "P"), "extend"),
     Due("seeds", ("W", "L", "D", "P"), "seeds"),
+    *(Due(f"kappa-{look}", ("P",), "kappa-seeds") for look in range(1, len(verdicts.LOOKS) + 1)),    # P's sequential looks
     Due("target", ("T",), "target"),
     Due("target-seeds", ("T",), "target-seeds"),
     Due("parity", ("T",), "parity"),
@@ -33,6 +36,9 @@ TAIL = (
     Due("xtransfer", ("X",), "xtransfer"),
     Due("xtransfer-seeds", ("X",), "xtransfer-seeds"),
 )
+
+
+STAGE_SCRIPT = {"small": "stage2.sh", "medium": "stage3.sh"}
 
 
 def load_rows(root: Path) -> list[dict]:
@@ -71,7 +77,27 @@ def expected(due: Due, variant: str, root: Path) -> list[dict]:
         role = due.key.removeprefix("xroles-")
         if rows[0].get("scan_role") != role:
             return []
+    if due.key.startswith("kappa-"):    # the phase returns the due look's seeds: each look is its own key
+        look = int(due.key.removeprefix("kappa-"))
+        return [config for config in rows if config["seed"] in sweep.kappa_seeds(look)]
     return rows
+
+
+def unaccepted_counts(root: Path, variant: str):
+    """The stop reason while ``root/ACCEPT_SEEDS`` does not hold exactly the derived seed counts, else None: the target
+    phase's runs and budget follow them, and they can be large."""
+    designs = sweep.seed_designs(variant, root / "runs")
+    wanted = "".join(f"{arch} {design['seeds']}\n" for arch, design in designs.items())
+    path = root / "ACCEPT_SEEDS"
+    if path.exists() and path.read_text().split() == wanted.split():
+        return None
+    accept = f"printf '{wanted}' > {shlex.quote(str(path))}".replace("\n", "\\n")
+    designs = "; ".join(analyze.design_line(arch, design, sweep.run_gpu_hours(variant, "T", arch))
+                        for arch, design in designs.items())
+    return (
+        f"target: the derived paired seed counts set its runs and the budget and need your approval ({designs}): accept them "
+        f"with: {accept}, then rerun {STAGE_SCRIPT[variant]} --retry"
+    )
 
 
 def phases(variant: str, rows: list[dict]):
@@ -95,7 +121,14 @@ def decide(root: Path, variant: str, active_jobs=(), retry=False) -> tuple[str, 
     by_name = {row.get("name"): row for row in rows}
     history = submitted(root, variant, "phase")
     active = set(active_jobs)
-    for due in phases(variant, rows):
+    ladder = phases(variant, rows)
+    while True:
+        try:
+            due = next(ladder, None)
+        except ValueError as error:    # xtarget's qualification rests on P's Δ and n, which the data leave undetermined
+            return "failed", None, f"xtarget: {error}", []
+        if due is None:
+            break
         try:
             configs = expected(due, variant, root)
         except ValueError as error:    # e.g. a curve where every run diverged
@@ -131,6 +164,8 @@ def decide(root: Path, variant: str, active_jobs=(), retry=False) -> tuple[str, 
                     f"{due.key}: missing run {missing[0]} after submitted arrays ended (fix the cause, then advance.sh --retry)",
                     [],
                 )
+        if due.key == "target" and (unaccepted := unaccepted_counts(root, variant)):
+            return "failed", due, unaccepted, []
         return "submit", due, f"{due.key}: {len(missing)} runs due", []
     return "complete", None, "all phases complete", []
 

@@ -4,6 +4,12 @@
   slot, coverage over every builder configuration), A6 / A12 (derive on the loss-reaching, loss-sensitive graph;
   unstepped parameters keep their init), A1 / A7 / A8 / A13 / C2 derived or stated; generality audit 2's O-2, Q-3,
   Q-4 / P-1, L-2 and L-1 (forward) closed.
+- **Calibrated transfer verdicts (task 84, 2026-11-06).** The range rules (more seeds passed more easily; gate 2.1's
+  range / slope thresholds) are replaced by `experiments/verdicts.py`: paired non-inferiority / TOST at Δ = κ_lcb h²/8
+  (κ's bound from sequential P seeds, per-seed second differences), power-ruled counts behind an `ACCEPT_SEEDS` stop,
+  compared seeds 2..n + 1 (the chooser seed never enters), and a weighted TOST on the drift slope within h/(2D); release
+  gates 2.1-2.4, exploratory step 5, hf_transfer and the HDiT bundle. Calibrated on CPU (`experiments/paired_power.py`,
+  `optimum_power.py`), also under per-seed tilt and heteroscedastic noise.
 - **mHC depth against p21 (task 87, 2026-11-06).** Rules agree; depth-transferred Sinkhorn ε reads as ε = 0 (SGD
   mixer lr L, Adam ε L^-1); Sinkhorn leakage and stream consensus stated.
 - **Generality audit group 4 (task 91, 2026-11-06).** GA2-P-2: the delta rule's memory is one structural rule,
