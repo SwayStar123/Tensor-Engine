@@ -20,16 +20,16 @@ def q_of_gamma(g):
     return (2 + g) / (3 * (1 - g))
 
 
-def gamma_linear(q):
-    return (2 * q - 1) / (2 * q + 1)
+ENDPOINT = {"cosine": 2, "linear": 1, "constant": 0}     # p: s(1 - v) ~ v^p near the end of the schedule
 
 
-def gamma_constant(q):
-    return q / (q + 1)
+def gamma_of_q(q, p):
+    """p23 Theorem 5's duration exponent ((p + 1) q - p)/((p + 1) q + 1) for endpoint order p."""
+    return ((p + 1) * q - p) / ((p + 1) * q + 1)
 
 
 def schedule(name, u):
-    """Decay factor at progress u in [0, 1]; s(1 - v) ~ v^p with p = 2 (cosine), 1 (linear), 0 (constant)."""
+    """Decay factor at progress u in [0, 1]; s(1 - v) ~ v^ENDPOINT[name]."""
     return {"cosine": lambda: 0.5 * (1 + np.cos(np.pi * u)), "linear": lambda: 1 - u, "constant": lambda: 1.0 + 0 * u}[name]()
 
 

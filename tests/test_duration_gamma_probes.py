@@ -1,11 +1,16 @@
 """The duration-exponent probes (experiments/duration_gamma_probes.py): the metric operator, the Adam metric against the
 executed step, the batch glue, and both q estimators on quadratics of known q."""
+import argparse
+import json
+
 import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
+from scipy import stats
 from torch.func import functional_call
 
+import experiments.duration_gamma_probes as P
 from experiments.duration_gamma import setup
 from experiments.duration_gamma_probes import (adam_metric, curvature, decay, fit_power, gauss, half_gradients, horizons,
                                                 lanczos, mean_ci, slope_q, spectral_q, top_eigenvalue)
@@ -207,3 +212,20 @@ def test_dynamical_fit_recovers_q():
     fit = fit_power(t[window], L[window])
     assert abs(fit["q"] - Q) < 0.03 and abs(fit["L_inf"] - 0.5) < 1e-3 and not fit["edge_of_grid"]
     assert fit_power(t[window], -L[window])["q"] is None
+
+
+def test_summary_gives_the_seed_interval_of_q_and_theorem_5_over_it(tmp_path, capsys):
+    t = np.geomspace(1, 100, 40)
+    qs = [0.4, 0.5, 0.6]
+    out = tmp_path / "q.jsonl"
+    with open(out, "w") as f:
+        for seed, q in enumerate(qs):
+            f.write(json.dumps({"probe": "spectrum_dynamics", "run": {"seed": seed, "steps": 9}, "window": [5.0, 80.0],
+                                "fit": {"q": q}, "trajectory": np.stack([t, 1.3 + 0.4 * t ** -q], 1).tolist()}) + "\n")
+    P.summary(argparse.Namespace(out=str(out), q_ref=59 / 48))
+    text = capsys.readouterr().out
+    half = stats.t.ppf(0.975, 2) * np.std(qs, ddof=1) / np.sqrt(3)
+    assert f"0.500 [{0.5 - half:.3f}, {0.5 + half:.3f}] (3 seeds" in text
+    assert f"cosine [{(3 * (0.5 - half) - 2) / (3 * (0.5 - half) + 1):.3f}," in text
+    ratios = [float(x) for x in text.split("SSE(best) per seed: [")[1].split("]")[0].split(",")]
+    assert min(ratios) > 1e6            # exact power laws: the best fit is exact, q_ref's is not

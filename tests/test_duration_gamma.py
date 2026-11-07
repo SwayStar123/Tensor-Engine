@@ -10,7 +10,7 @@ import pytest
 from scipy.stats import binom, nct, t as student
 
 from experiments import duration_gamma as dg
-from experiments.duration_stats import (DEFAULT_INTERVAL, LEVEL, MODE_MARGIN, bend_rejects, bend_report, contrasts, fits, gamma_constant, gamma_linear,
+from experiments.duration_stats import (DEFAULT_INTERVAL, LEVEL, MODE_MARGIN, bend_rejects, bend_report, contrasts, fits, ENDPOINT, gamma_of_q,
                                         mapped_interval, mapped_percentiles, interval_summary, median_report, mode_counts, operating_point, parabola_optima, percentile_ci, power_study,
                                         q_of_gamma, schedule, simulate_sweep, slope_report, trajectories)
 from experiments.reporting import quadratic_optimum
@@ -156,7 +156,7 @@ def test_load_skips_truncated_last_line_and_treats_nan_as_diverged(tmp_path, cap
         dg.load(str(path))
 
 
-@pytest.mark.parametrize("name, p", [("cosine", 2), ("linear", 1), ("constant", 0)])
+@pytest.mark.parametrize("name, p", ENDPOINT.items())
 def test_schedule_endpoint_order(name, p):
     v = np.array([1e-3, 1e-2])
     slope = np.diff(np.log(schedule(name, 1 - v)))[0] / np.diff(np.log(v))[0]
@@ -168,8 +168,8 @@ def test_conditional_maps_arithmetic():
     """Only the arithmetic of p23's conditional maps (cosine gamma -> q -> linear / constant gamma), not their truth."""
     g = Fraction(9, 25)
     q = q_of_gamma(g)
-    assert (q, gamma_linear(q), gamma_constant(q)) == (Fraction(59, 48), Fraction(35, 83), Fraction(59, 107))
-    assert (3 * q - 2) / (3 * q + 1) == g
+    assert gamma_of_q(q, ENDPOINT["cosine"]) == g
+    assert (q, gamma_of_q(q, ENDPOINT["linear"]), gamma_of_q(q, ENDPOINT["constant"])) == (Fraction(59, 48), Fraction(35, 83), Fraction(59, 107))
     assert mapped_interval([0.3, 0.3, 0.3], 0.3, q_of_gamma)[0] == q_of_gamma(0.3)
 
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import time
 
 import numpy as np
@@ -24,6 +25,7 @@ import torch.nn.functional as F
 from scipy import stats
 
 from experiments.duration_gamma import KEY, _data, eta_at, train
+from experiments.duration_stats import ENDPOINT, LEVEL, gamma_of_q
 from tensor_engine.calculus import StepForm
 from tensor_engine.torch_model import loss_fn
 
@@ -238,9 +240,12 @@ def horizons(text, kind):
 def emit(args, probe, record):
     line = json.dumps({"probe": probe, **key_of(args), **record})
     print(line, flush=True)
-    if args.out:
-        with open(args.out, "a") as f:
-            f.write(line + "\n")
+    if args.out:                    # one O_APPEND write per record: parallel probes never interleave lines
+        fd = os.open(args.out, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        try:
+            os.write(fd, (line + "\n").encode())
+        finally:
+            os.close(fd)
 
 
 def edge(args):
@@ -317,9 +322,41 @@ def spectrum_dynamics(args):
         "trajectory": records, "seconds": round(time.time() - start, 1)})
 
 
+def sse_at(t, L, q):
+    """Residual sum of squares of L = L_inf + C t^-q, the two linear coefficients free."""
+    X = np.stack([np.ones_like(t), t ** -q], 1)
+    return float(((X @ np.linalg.lstsq(X, L, rcond=None)[0] - L) ** 2).sum())
+
+
+def summary(args):
+    """Across seeds, per dynamics run and window: q's t interval, each seed's SSE at --q-ref over its best, and p23
+    Theorem 5's gamma for every schedule over the q interval."""
+    groups = {}
+    with open(args.out) as f:
+        for r in map(json.loads, f):
+            if r["probe"] == "spectrum_dynamics" and r["fit"]["q"] is not None:
+                key = json.dumps({**{k: v for k, v in r["run"].items() if k != "seed"}, "window": r["window"]})
+                groups.setdefault(key, []).append(r)
+    for key, rows in groups.items():
+        qs = np.array([r["fit"]["q"] for r in rows])
+        if len(qs) < 3:
+            print(f"{key}: {len(qs)} seeds < 3, no interval")
+            continue
+        half = stats.t.ppf(1 - LEVEL / 2, len(qs) - 1) * qs.std(ddof=1) / np.sqrt(len(qs))
+        lo, hi = qs.mean() - half, qs.mean() + half
+        ratios = []
+        for r in rows:
+            t, L = np.array(r["trajectory"]).T
+            w = (t >= r["window"][0]) & (t <= r["window"][1])
+            ratios.append(sse_at(t[w], L[w], args.q_ref) / sse_at(t[w], L[w], r["fit"]["q"]))
+        print(f"{key}\n  q per seed {np.round(qs, 3).tolist()}: {qs.mean():.3f} [{lo:.3f}, {hi:.3f}] ({len(qs)} seeds, t interval)"
+              f"\n  SSE(q = {args.q_ref:.4g}) / SSE(best) per seed: {np.round(ratios, 2).tolist()}\n  Theorem 5 gamma over the q interval: "
+              + ", ".join(f"{name} [{gamma_of_q(lo, p):.3f}, {gamma_of_q(hi, p):.3f}]" for name, p in ENDPOINT.items()))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("probe", choices=("edge", "spectrum"))
+    ap.add_argument("probe", choices=("edge", "spectrum", "summary"))
     for name, default in (("preset", "mup"), ("width", 0.5), ("depth", 0.5), ("seq", 32), ("batch", 16),
                           ("steps", 1000), ("log2-peak", -7.0), ("seed", 0)):
         ap.add_argument(f"--{name}", type=type(default), default=default)
@@ -334,11 +371,12 @@ def main():
     ap.add_argument("--lr-factor", type=float, default=1 / 8, help="dynamics: constant lr / peak")
     ap.add_argument("--batch-factor", type=int, default=16, help="dynamics: batch / --batch")
     ap.add_argument("--out", default=None, help="append json lines here")
+    ap.add_argument("--q-ref", type=float, default=59 / 48, help="summary: the q whose fit is compared to the best")
     ap.add_argument("--threads", type=int, default=1, help="torch threads (more oversubscribe a shared CPU)")
     args = ap.parse_args()
     torch.set_num_threads(args.threads)
-    {"edge": edge, "lanczos": spectrum_lanczos, "dynamics": spectrum_dynamics}[
-        "edge" if args.probe == "edge" else args.estimator](args)
+    {"edge": edge, "summary": summary, "lanczos": spectrum_lanczos, "dynamics": spectrum_dynamics}[
+        args.probe if args.probe != "spectrum" else args.estimator](args)
 
 
 if __name__ == "__main__":

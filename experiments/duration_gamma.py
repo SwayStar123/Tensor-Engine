@@ -22,7 +22,7 @@ from collections import defaultdict
 import numpy as np
 import torch
 
-from experiments.duration_stats import (DEFAULT_INTERVAL, HALF, LEVEL, MIN_SEEDS, MODE_MARGIN, bend_rejects, bend_report, false_alarm_bound, gamma_constant, gamma_linear,
+from experiments.duration_stats import (DEFAULT_INTERVAL, HALF, LEVEL, MIN_SEEDS, MODE_MARGIN, bend_rejects, bend_report, false_alarm_bound, ENDPOINT, gamma_of_q,
                                         mapped_interval, mapped_percentiles, median_report, operating_point, power_study, q_of_gamma, schedule, slope_report,
                                         trajectories)
 from experiments.reporting import quadratic_optimum
@@ -301,7 +301,8 @@ def print_predictions(summary, full, bends, mapper):
             continue
         g = full[(p, w, "cosine")]
         pred = {k: mapper(g, lambda x, f=f: f(q_of_gamma(x)) if x < 1 else float("nan"))
-                for k, f in {"q": lambda q: q, "linear": gamma_linear, "constant": gamma_constant}.items()}
+                for k, f in {"q": lambda q: q, "linear": lambda q: gamma_of_q(q, ENDPOINT["linear"]),
+                                  "constant": lambda q: gamma_of_q(q, ENDPOINT["constant"])}.items()}
         verdict = {True: "bend test REJECTS the power law: the full-range gamma is not one exponent, read the prediction with that caveat",
                    False: "bend test does not reject the power law", None: "bend not tested"}[bends.get((p, w, "cosine"))]
         print(f"\n{p} width {w:g} p23 spectrum endpoint (conditional hypothesis) from full-range cosine gamma {g['value']:.3f}; {verdict}")
