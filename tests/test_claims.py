@@ -291,11 +291,12 @@ def _regime_reaches(regime, params, graph, derivation) -> bool:
 
 
 def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
-    """On the pre-norm, normalised-stream, hierarchical-DiT and softplus MLP test graphs under Adam and SGD, each derivation that
-    reads a claim with a `Claim.regime` (`claims_used`) lists that regime in `Derivation.stated`; every such claim read
-    by an engine function (`claim_readers.readers`) is read by one of these derivations, and the claims with no reader
-    are the listed ones. Only claims read by forward readers only: a backward regime is stated only when a trained
-    parameter is upstream (`test_every_reader_of_a_regime_claim_states_the_regime`)."""
+    """On the pre-norm, normalised-stream, hierarchical-DiT and softplus MLP test graphs under Adam and SGD, each
+    derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in `Derivation.stated`;
+    every such claim read by an engine function (`claim_readers.readers`) is read by one of these derivations,
+    and the claims with no reader are the listed ones. Only claims read by forward readers only: a backward
+    regime is stated only when a trained parameter is upstream
+    (`test_every_reader_of_a_regime_claim_states_the_regime`)."""
     from tensor_engine import ADAM, SGD, derive_for
     from tensor_engine.claim_readers import readers
     from tensor_engine.claims.core import claims_used
