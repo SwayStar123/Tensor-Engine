@@ -19,18 +19,20 @@ level 0.05 on the law the shipped F rejects ≈ 0 and a Hotelling F on per-seed 
 seed-mean weights at remainder 0; a plug-in null at a remainder); against PROTOCOL's n^-0.3 decay at 32 seeds Hotelling
 fires at 0.90–0.99 on the engine rows, the shipped F at 0.002–0.39. Gate counts at the family level with Llama's 204
 conformance checks (shipped F simulated through `coord.low_side`, / Hotelling): independent 3403 / 4558, registered 1908
-/ 1064, coupled 6881 / 2253. Best: registered + Hotelling (×3.2 fewer seeds); every count is set by the mixed-row
-remainder null, not noise. Nesting raises the shipped count; controls (init role norms, token χ², exact means) help only
-the independent design.
+/ 1064, coupled 6881 / 2253. Best: registered + Hotelling (×3.2 fewer seeds than independent + shipped); every count is
+set by the mixed-row remainder null, not noise. Nesting raises the shipped count; controls (init role norms, token χ²,
+exact means) help the independent design and the coupled design's shipped count (6881 → 3386) and hurt the registered
+one.
 
 Gate 2.1 (toy: widths 32 / 64 / 128, 200 steps, a synthetic Markov source, 7-point half-octave grid). The drift
-statistic's variance falls 11.8× from independent to registered; nesting raises it 2.3×. The shipped pipeline's
-simulated count (all 32 seeds' covariance, zero drift assumed, every seed on the full grid) is 78 / 12 / 11 seeds; its
-residual SE has 1 df at 3 widths. It over-passes at +τ on the measured covariance (0.067 registered, 0.073 coupled, at
-0.05); the per-seed slope TOST holds (0.046–0.053) and needs 10 / 3 / 4 seeds; the derivative contrast (eq. 66, h = 2
-steps) 7 / 4 / 4. P28's ratio-free test (Thm 21, as an equivalence test on the τ-projection of its Hotelling set, now
-exact or "unresolved") reaches no count by 256 seeds at 3 widths. Init controls never help. The toy's engine optimum
-drifts −0.47 octave per doubling: open, toy-specific until shown otherwise (task 96).
+statistic's variance falls 11.8× from independent to registered; nesting raises it 2.3× (the shipped count, limited by
+its 1 residual df, is unchanged). The shipped pipeline's simulated count (all 32 seeds' covariance, zero drift assumed,
+every seed on the full grid) is 78 / 12 / 11 seeds; its residual SE has 1 df at 3 widths. It over-passes at +τ on the
+measured covariance (0.067 registered, 0.073 coupled, at 0.05); the per-seed slope TOST holds (0.046–0.053) and needs 10
+/ 3 / 4 seeds; the derivative contrast (eq. 66, h = 2 steps) 7 / 4 / 4. P28's ratio-free test (Thm 21, as an equivalence
+test on the τ-projection of its Hotelling set, now exact or "unresolved") reaches no count by 256 seeds at 3 widths.
+Init controls never help. The toy's engine optimum drifts −0.47 octave per doubling: open, toy-specific until shown
+otherwise (task 96).
 
 ## 2026-11-07 — The first test of the engine's weak-force duration rule: 0.33 against one half, unresolved between p23's cap and spectrum law
 

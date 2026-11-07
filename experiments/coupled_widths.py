@@ -216,10 +216,19 @@ def fit_statistics(fit, rms, level, reps=cs.POWER_REPS):
             "decay_shipped_info": valued(release_seeds.decay_shift, "the law's curve is not positive and finite", fit),
             "decay_hotelling_info": valued(lambda: cs.decay_noncentrality(fit, sigma)[0], ""),
             "t_count": counted(cs.t_count, "", fit["a"], spread, level),
-            "decay_shipped": counted(cs.shipped_decay_count, f"the simulated shipped F does not reach {coord.POWER} by "
-                                     f"{cs.SHIPPED_CAP} seeds", fit, sigma, level, reps),
-            "decay_hotelling": counted(cs.decay_count, "the decay's noncentrality is within the null's bound",
-                                       fit, sigma, level, reps)}
+            "decay_shipped": {**counted(cs.shipped_decay_count, f"the simulated shipped F does not reach {coord.POWER} "
+                                        f"by {cs.SHIPPED_CAP} seeds", fit, sigma, level, reps),
+                              "unpowered": unpowered(release_seeds.decay_shift(fit), fit["remainder"] / fit["noise"])},
+            "decay_hotelling": {**counted(cs.decay_count, "the decay's noncentrality is within the null's bound",
+                                          fit, sigma, level, reps),
+                                "unpowered": unpowered(*valued(cs.decay_noncentrality, "", fit, sigma)["value"]
+                                                       or (None, None))}}
+
+
+def unpowered(shift, null):
+    """Whether a decay is seen (shift > 0) but within its null's bound, so no count powers it and the fit keeps its
+    tests (`seeds.seed_count`'s ``decay_unpowered``); a decay lost in the law's span (shift 0) or not computable is not."""
+    return shift is not None and null is not None and 0 < shift <= null
 
 
 def law_arguments(fit):
@@ -299,16 +308,18 @@ def feature_matrix(columns):
 
 
 def binding(stats, decay):
-    """The seed count of a fit's low-side t and its ``decay`` count (`seeds.seed_count`): None where the t has none, the
-    t's where the decay has none (unpowered: the fit keeps its tests), else the larger."""
-    t = stats["t_count"]["n"]
-    return None if t is None else max(t, stats[decay]["n"] or 0)
+    """The seed count of a fit's low-side t and its ``decay`` count (`seeds.seed_count`): the t's where the decay is
+    unpowered (the fit keeps its tests), None where either has no count otherwise, else the larger."""
+    t, d = stats["t_count"]["n"], stats[decay]
+    if t is None or (d["n"] is None and not d["unpowered"]):
+        return None
+    return t if d["n"] is None else max(t, d["n"])
 
 
 def binding_info(stats, decay):
     """The information behind `binding`: the smaller of the t's and (where it has a count) the ``decay``'s; None where
     the t has no count or the decay's information has none."""
-    if stats["t_count"]["n"] is None:
+    if binding(stats, decay) is None:
         return None
     decay_info = stats[f"{decay}_info"]["value"] if stats[decay]["n"] is not None else math.inf
     return None if decay_info is None else min(stats["t_info"], decay_info)

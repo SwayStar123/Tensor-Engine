@@ -1,5 +1,7 @@
-"""Nested (coupled-width) init for experiments: every random init tensor is the leading block of one seed-and-name-keyed
-master array of iid draws, so widths share randomness at the independent draw's exact marginals."""
+"""Nested (coupled-width) init for experiments: every normal / uniform init tensor is the leading block of one
+seed-and-name-keyed master array of iid draws, at the independent draw's exact marginals. Widths share randomness only
+as far as the storage layout's leading blocks are the same features (not for product or interleaved width dims);
+"rescaled" plan entries keep the module's own draw."""
 import hashlib
 
 import numpy as np

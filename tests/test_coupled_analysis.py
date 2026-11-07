@@ -509,8 +509,9 @@ def expected_counts(rms, level, features=None):
     fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, y**0.5)
     t = cs.t_count(fit["a"], fit["se"] * math.sqrt(len(y)), level)
     sigma, _ = cs.covariance(y / y.mean(axis=0))
-    return (max(t, cs.shipped_decay_count(fit, sigma, level, PIPELINE_REPS) or 0),
-            max(t, cs.decay_count(fit, sigma, level, PIPELINE_REPS) or 0))
+    counts = cs.shipped_decay_count(fit, sigma, level, PIPELINE_REPS), cs.decay_count(fit, sigma, level, PIPELINE_REPS)
+    assert None not in counts    # every case here powers its decay
+    return tuple(max(t, n) for n in counts)
 
 
 def test_widths_combination_counts_are_the_coupling_stats_counts_on_the_evaluation_seeds(dependent_case):
@@ -544,8 +545,9 @@ def test_widths_without_controls_the_counts_are_on_all_seeds(widths_result):
     assert result["pilot"] is None and {c for _, c, _ in result["gate"]} == {"none"}
     (fit,) = result["rows"][KEY]["fits"]
     for design in RHO:
-        assert fit["combinations"][design, "none"]["shipped"] == max(
-            fit["designs"][design]["t_count"]["n"], fit["designs"][design]["decay_shipped"]["n"] or 0)
+        decay = fit["designs"][design]["decay_shipped"]
+        assert decay["n"] is not None and not decay["unpowered"]
+        assert fit["combinations"][design, "none"]["shipped"] == max(fit["designs"][design]["t_count"]["n"], decay["n"])
 
 
 
@@ -596,6 +598,15 @@ def test_gate_counts_mark_a_count_set_by_a_remainder_bound_fit():
     assert [gate[c]["remainder_bound"] for c in counts] == [False, True]
     assert gate["coupled", "none", "shipped"] == {"n": 30, "missing": 1, "info": 0.5, "remainder_bound": False}
     assert not any(g["remainder_bound"] for g in coupled_widths.gate_counts(counts, info).values())
+
+
+def test_an_unpowered_decay_keeps_the_t_count_and_any_other_missing_decay_count_gives_none():
+    stats = {"t_count": {"n": 10}, "decay_shipped": {"n": None, "unpowered": True},
+             "decay_hotelling": {"n": None, "unpowered": False}}
+    assert coupled_widths.binding(stats, "decay_shipped") == 10
+    assert coupled_widths.binding(stats, "decay_hotelling") is None
+    assert coupled_widths.unpowered(0.5, 1.0) and not coupled_widths.unpowered(0.0, 1.0)
+    assert not coupled_widths.unpowered(2.0, 1.0) and not coupled_widths.unpowered(None, 1.0)
 
 
 def test_remainder_bound_is_a_binding_decay_count_under_a_stated_remainder():
