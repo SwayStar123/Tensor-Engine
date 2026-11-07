@@ -5,8 +5,8 @@ normalised, float64, so it is the restricted softmax gate over the selection).
 (b) `route_change_split`: the exact split of a step's change, the held-part bound, the flip-part bound with its tight
     case, the boundary jump and weight bounds, and the single-swap formula;
 (c) `route_flip_probability`: the flip event as a pair condition and its margin consequence;
-(d) `route_flip_rms`: per flip token, the jump within the Gram/span bracket; the batch RMS within the bracket times
-    sqrt(flip fraction).
+(d) `route_flip_rms`: per flip token, the executed route's vector flip part within the scale^2 Gram/span bracket, which
+    is vacuous with one feature; the batch RMS within the bracket times sqrt(flip fraction).
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import pytest
 import torch
 
 from tensor_engine import torch_ops
-from tensor_engine.claims.route_flips import CLAIMS, ROUTE_CHANGE_SPLIT
+from tensor_engine.claims.route_flips import CLAIMS, ROUTE_CHANGE_SPLIT, ROUTE_FLIP_RMS
 
 DT = torch.float64
 
@@ -58,8 +58,9 @@ def test_lean_templates_fill_and_name_the_executed_op():
     for claim in CLAIMS:
         assert "{c" not in claim._fill(claim.lean_identity)
         assert f"def {claim.name}_identity : Prop" in claim.lean()
-    assert "Ops.route (fun e => Real.exp (s e)) v k true scale none c" in ROUTE_CHANGE_SPLIT.lean()
+    assert "WithLp.toLp 2 (Ops.route (fun e => Real.exp (s e)) v k true scale none)" in ROUTE_CHANGE_SPLIT.lean()
     assert "RouteFlips.TopK k (Ops.routeSel" in ROUTE_CHANGE_SPLIT.lean()
+    assert "WithLp.toLp 2 (Ops.route (fun e => Real.exp (s' ω e)) (v' ω) k true scale none)" in ROUTE_FLIP_RMS.lean()
 
 
 # ----- (b) the change split -----------------------------------------------------------------------------------------
@@ -178,25 +179,27 @@ def zero_sum_basis(m):
 @pytest.mark.parametrize("seed", range(5))
 def test_flip_part_within_gram_span_bracket_and_batch_rms(seed):
     g = torch.Generator().manual_seed(seed)
-    T, n, d, k = 2000, 8, 8, 3
+    T, n, d, k, scale = 2000, 8, 8, 3, -0.75
     s = torch.randn(T, n, generator=g, dtype=DT)
     s2 = s + 0.15 * torch.randn(T, n, generator=g, dtype=DT)
     F2 = torch.randn(T, n, d, generator=g, dtype=DT)
     size, lower, upper = torch.zeros(T, dtype=DT), [], []
     for t in range(T):
         A, B = top(s[t], k), top(s2[t], k)
-        size[t] = norm(routed(s2[t], F2[t], B) - routed(s2[t], F2[t], A))
+        executed = torch_ops.route(torch.exp(s2[t]), F2[t], k, normalize=True, scale=scale)
+        size[t] = norm(executed - scale * routed(s2[t], F2[t], A))         # J: the old selection held
         if A == B:
             continue
         U = sorted(set(A) | set(B))
         Q = zero_sum_basis(len(U))
         lam, Lam = torch.linalg.eigvalsh(Q.T @ F2[t, U] @ F2[t, U].T @ Q)[[0, -1]].tolist()
+        assert len(U) >= 3 and torch.linalg.eigvalsh(Q.T @ F2[t, U, :1] @ F2[t, U, :1].T @ Q)[0] < 1e-12  # one feature
         B0 = float(s2[t, U].max() - s2[t, U].min())
-        c = 2 * lam * math.exp(-2 * B0) / k ** 2
+        c = scale ** 2 * 2 * lam * math.exp(-2 * B0) / k ** 2
         assert lam > 0                                                       # the lower bracket is not vacuous
-        assert c * (1 - 1e-12) <= float(size[t]) ** 2 <= 2 * Lam * (1 + 1e-12)
+        assert c * (1 - 1e-12) <= float(size[t]) ** 2 <= scale ** 2 * 2 * Lam * (1 + 1e-12)
         lower.append(c ** 0.5)
-        upper.append((2 * Lam) ** 0.5)
+        upper.append((scale ** 2 * 2 * Lam) ** 0.5)
     flips = len(lower)
     assert 0 < flips < T
     frac, rms = flips / T, float((size ** 2).mean().sqrt())

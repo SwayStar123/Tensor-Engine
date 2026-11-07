@@ -16,11 +16,11 @@ open MeasureTheory Finset
 
 variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
 
+omit [IsProbabilityMeasure μ] in
 /-- If the flip part `j` (any real "size" variable, e.g. `‖J‖`) vanishes off the flip event
 `Φ` and its conditional mean square on `Φ` lies in `[j₋², j₊²]`, its RMS lies in `[j₋ √p, j₊ √p]`,
 `p = μ Φ`. -/
-theorem flip_rms_bounds (j : Ω → ℝ) (Φ : Set Ω) (hΦ : MeasurableSet Φ)
-    (hj : Integrable (fun ω => j ω ^ 2) μ) (hoff : ∀ ω ∉ Φ, j ω = 0) (jlo jhi : ℝ)
+theorem flip_rms_bounds (j : Ω → ℝ) (Φ : Set Ω) (hΦ : MeasurableSet Φ) (hoff : ∀ ω ∉ Φ, j ω = 0) (jlo jhi : ℝ)
     (hjlo : 0 ≤ jlo) (hjhi : 0 ≤ jhi)
     (hlo : jlo ^ 2 * (μ Φ).toReal ≤ ∫ ω in Φ, j ω ^ 2 ∂μ)
     (hhi : ∫ ω in Φ, j ω ^ 2 ∂μ ≤ jhi ^ 2 * (μ Φ).toReal) :

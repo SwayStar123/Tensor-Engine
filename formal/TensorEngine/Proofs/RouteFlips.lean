@@ -15,7 +15,8 @@ theorem route_change_split_identity_holds : route_change_split_identity :=
 
 theorem route_flip_rms_identity_holds : route_flip_rms_identity :=
   ⟨RouteFlips.flip_rms_bounds, RouteFlips.flip_moment_le, RouteFlips.flip_part_sq_bounds,
-    RouteFlips.token_flip_rms_bounds, RouteFlips.routed_flip_moment_le, RouteFlips.routed_flip_sq_moment_bounds⟩
+    RouteFlips.token_flip_rms_bounds, RouteFlips.routed_flip_moment_le, RouteFlips.routed_flip_sq_moment_bounds,
+    RouteFlips.onehot_gram, RouteFlips.route_exp_flip_sq_moment_bounds⟩
 
 theorem route_flip_probability_identity_holds : route_flip_probability_identity :=
   ⟨RouteFlips.flip_iff, RouteFlips.flip_gap_lt, RouteFlips.oscillation_le_two_mul_maxAbs,
