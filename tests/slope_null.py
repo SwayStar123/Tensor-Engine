@@ -18,7 +18,7 @@ SETS = 8        # independent seed sets per null: enough for every detector here
 SEEDS_PER_SET = 3      # seeds averaged inside one seed set of a curve measured at several sizes
 LEVEL = 0.997   # two-sided coverage of the null band
 POWER = 0.99    # the least chance a detector has of firing at its competing exponent
-CHI2_TAIL = 1e-12   # each tail of the spread's chi-square law left out of `Mean.power`'s integral
+CHI_TAIL = 1e-12    # each tail of the spread's chi law left out of `Mean.power`'s integral
 SLOPE = "slope"     # the quantity of a `misses` check and of its recorded offsets
 FINDING = ("docs/findings_log.md 2026-11-06 'Measured slopes sit off their exponents at small sizes beyond the "
            "seed-set band'")
@@ -100,16 +100,17 @@ class Mean:
 
     def power(self, exponent: float, at: float) -> float:
         """The chance a slope whose mean is ``at`` lands outside ``exponent``'s band, at the measured spread: the
-        noncentral t's two tails, integrated over the spread's chi-square law on its actual support (`stats.nct` is
-        nan at large shifts; an unbounded `quad` misses the density at large df)."""
+        noncentral t's two tails, integrated over the spread's chi law (the square root of its chi-square, whose
+        density stays finite at 0 for df = 1) on its actual support (`stats.nct` is nan at large shifts; an unbounded
+        `quad` misses the density at large df)."""
         quantile, shift = stats.t.ppf((1 + LEVEL) / 2, self.df), abs(at - exponent) / self.se
-        support = stats.chi2.ppf([CHI2_TAIL, 1 - CHI2_TAIL], self.df)
+        support = stats.chi.ppf([CHI_TAIL, 1 - CHI_TAIL], self.df)
 
-        def outside(v):       # the band's half-width in standard errors when the spread's chi-square is v
-            half = quantile * math.sqrt(v / self.df)
-            return (stats.norm.sf(half - shift) + stats.norm.cdf(-half - shift)) * stats.chi2.pdf(v, self.df)
+        def outside(u):       # the band's half-width in standard errors when the spread's chi is u
+            half = quantile * u / math.sqrt(self.df)
+            return (stats.norm.sf(half - shift) + stats.norm.cdf(-half - shift)) * stats.chi.pdf(u, self.df)
 
-        return integrate.quad(outside, *support, points=[self.df], limit=200)[0]
+        return integrate.quad(outside, *support, points=[math.sqrt(self.df)], limit=200)[0]
 
     def rejects(self, exponent: float, *, at: float) -> bool:
         """Outside ``exponent``'s band, from a test with at least POWER against a slope at ``at`` (the competing

@@ -815,7 +815,7 @@ def test_a_bounded_deviation_is_gated_on_both_sides():
             Deviation("forward", "x", UPPER, "malformed", **bad)
 
 
-@pytest.mark.parametrize("df", [2, 7, 15, 39, 95, 200, 1000])
+@pytest.mark.parametrize("df", [1, 2, 7, 15, 39, 95, 200, 1000])
 def test_slope_power_is_the_noncentral_t_tails(df):
     """`Mean.power` at the null is the band's error 1 - LEVEL, and at shifts of 1 and 3 standard errors it is the
     noncentral t's two tails (`stats.nct`, finite there), across the planner's df range."""
