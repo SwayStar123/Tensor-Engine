@@ -2308,7 +2308,7 @@ def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
     readers = {}
     for name in sorted(weak):
         p, r = d.graph.params[name], d.params.get(name)
-        if r is None or not p.trainable:
+        if r is None or r.mu is None:       # frozen or untrained (`onset.untrained`): no step reads the gradient
             continue
         lr = not optimizer.transform_for(p, geometry[name]).gradient_free_step
         coefficients = (("lr",) if lr else ()) + (
