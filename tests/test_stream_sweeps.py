@@ -3,14 +3,15 @@ proved constant (`solve._constant_growth`) is reported and extrapolated to the c
 from collections import defaultdict
 from dataclasses import fields
 from fractions import Fraction
+from itertools import product
 from types import SimpleNamespace
 
 import pytest
 
 from tensor_engine import Assumptions, Graph, Mono, Propagation
 from tensor_engine import solve
-from tensor_engine.exponents import (ONE, Envelope, NotUniform, leading, mono_max, mono_min, same_on_axes,
-                                   swept, witness)
+from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, leading, mono_max, mono_min,
+                                   same_on_axes, swept, witness)
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rules import Channel, ParamScales
 from tests.frontier_replicas_shared import traced
@@ -163,7 +164,9 @@ READS = {
     "value": lambda x: x.value(defaultdict(lambda: 2.0)) < 1,
     "powers": lambda x: dict(x.powers).get("width", 0) < 0,
     "hash": lambda x: len({x, ONE}) == 2,                           # the keys coincide at 1
-    "strictly_below": lambda x: not x.strictly_below(x + GROWTH),   # the swept axis is carried alike by both
+    "strictly_below": lambda x: not x.strictly_below(x + GROWTH),   # equal along the swept axis: False on every ray
+    # s below 2s on every ray, but not at t = 0 (both 1): the state never grows
+    "strictly_below_scaled": lambda x: (x - BELOW_ONE).strictly_below((x - BELOW_ONE) * 2),
     "witness": lambda x: witness(ONE, x) is not None,
     "same_on_axes": lambda x: not same_on_axes(x, ONE),
     "type": lambda x: isinstance(mono_max([x, LIFTED]), Envelope),
@@ -216,6 +219,68 @@ def test_within_an_enclosing_proof_only_reads_alike_on_its_slices_pass():
                                       _streams(swept_axis), _streams(swept_axis + GROWTH)) is None
         assert solve._constant_growth(lambda state: _streams(state["s"]["c"] + GROWTH), _streams(swept_axis),
                                       _streams(swept_axis + GROWTH)) == {("s", "c"): GROWTH}
+
+
+S = n(s=1)                      # a swept axis; its slice t is s = t n (`_slice`)
+OPERANDS = {
+    Mono: [S, S * 2, S + GROWTH, -S, ONE],
+    Envelope: [Envelope(((S, GROWTH),)), Envelope(((S,), (GROWTH,))), SPLIT],     # built directly: `normal` refuses
+    Affine: [Affine(S), Affine(S, ((Var("sigma", "W"), Fraction(1)),)), Affine(ONE)],
+}
+CLASS_READS = {
+    "__eq__": lambda x, y: x == y,
+    "__hash__": lambda x, y: hash(x),
+    "__str__": lambda x, y: str(x),
+    "__repr__": lambda x, y: repr(x),
+    "powers": lambda x, y: x.powers,
+    "get": lambda x, y: x.get("width"),
+    "at": lambda x, y: x.at({"width": Fraction(1)}),
+    "axes": lambda x, y: x.axes,
+    "kind": lambda x, y: x.kind,
+    "terms": lambda x, y: x.terms,
+    "le": lambda x, y: x.le(y),
+    "strictly_below": lambda x, y: x.strictly_below(y),
+    "value": lambda x, y: x.value(defaultdict(lambda: 2.0)),
+}
+BUILDS = {"of", "from_dict", "var", "max", "min", "__add__", "__radd__", "__sub__", "__rsub__", "__neg__", "__mul__",
+          "__rmul__", "__truediv__", "__replace__", "__init__", "__setattr__", "__delattr__",
+          "__getstate__"}        # values, refusals or a copy's state: what they return is read through the above
+
+
+def _public(cls) -> set[str]:
+    return {k for k, v in vars(cls).items() if (callable(v) or isinstance(v, property))
+            and (not k.startswith("_") or k.endswith("__"))}
+
+
+def _slice(x, t: int):
+    """``x`` on the slice s = t n."""
+    if isinstance(x, Affine):
+        return Affine(_slice(x.const, t), x.coeffs)
+    if isinstance(x, Envelope):
+        return Envelope(tuple(tuple(_slice(m, t) for m in g) for g in x.groups))
+    return Mono.from_dict({a: p for a, p in x.powers if a != "s"}) + GROWTH * (x.get("s") * t)
+
+
+def test_every_public_method_is_a_read_or_a_build():
+    """The classes' own and generated methods: each is a read checked below or builds a value (`Var` holds names)."""
+    assert all(f.type == "str" for f in fields(Var))
+    for cls in (Mono, Envelope, Affine, Var):
+        assert _public(cls) <= CLASS_READS.keys() | BUILDS, cls
+
+
+@pytest.mark.parametrize("cls, read", [(c, r) for c in OPERANDS for r in sorted(_public(c) - BUILDS)])
+def test_a_read_of_a_swept_operand_is_refused_or_alike_on_every_slice(cls, read):
+    """Every public read (method, property or dunder, generated ones too) of every pair of operands, one carrying the
+    swept axis: `NotUniform`, or the answer of each slice t = 0, 1, 2 (hashes cached first, as a container would)."""
+    run = CLASS_READS[read]
+    for x, y in product(OPERANDS[cls], repeat=2):
+        run(x, y)
+        with swept(["s"]):
+            try:
+                answer = run(x, y)
+            except NotUniform:
+                continue
+        assert all(answer == run(_slice(x, t), _slice(y, t)) for t in range(3)), (x, y)
 
 
 def test_an_axis_valued_zero_differs_from_an_absent_one():
