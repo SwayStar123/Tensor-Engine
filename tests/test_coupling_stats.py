@@ -229,3 +229,162 @@ def test_decay_count_needs_the_decay_past_the_null_bound():
     assert cs.decay_count(_fit(remainder=shift / per_unit), sigma, level) is None
     unpowered = _fit(remainder=2 * seeds.decay_shift(_fit()) * 0.03**2)
     assert cs.naive_decay_count(unpowered, level) is None
+
+
+def test_nested_prediction_reproduces_the_exact_empirical_mean_model():
+    """v_j = s² / n_j: Cov = s² / max(n_j, n_l), so a pair's difference keeps (q − p) / (q + p) of the independent
+    variance (eq. 12) and c = (1, 1, −2) over N, 2N, 100N goes from 77 s² / 50N to 123 s² / 50N (eq. 13)."""
+    s2, n = 0.7, 3.0
+    widths = np.array([n, 2 * n, 100 * n])
+    sigma = cs.nested_prediction(s2 / widths, widths)
+    assert sigma == pytest.approx(s2 / np.maximum.outer(widths, widths), rel=1e-12)
+    pair = np.array([[-1.0], [1.0], [0.0]])
+    assert cs.variances(sigma, pair)[0] / cs.variances(np.diag(s2 / widths), pair)[0] == pytest.approx(1 / 3, rel=1e-12)
+    c = np.array([[1.0], [1.0], [-2.0]])
+    assert cs.variances(np.diag(s2 / widths), c)[0] == pytest.approx(77 * s2 / (50 * n), rel=1e-12)
+    assert cs.variances(sigma, c)[0] == pytest.approx(123 * s2 / (50 * n), rel=1e-12)
+
+
+def test_control_adjust_keeps_the_mean_and_leaves_its_conditional_covariance():
+    """Coordinate 0: a control correlated ρ with Y and a useless one; coordinate 1: two useless ones. Given the pilot's
+    B, each adjusted coordinate has Y's mean and variance σ²(1 − ρ²) + |B_j − β*_j|² (eq. 22 at V_C = I): the useful
+    control removes ρ² of it, useless ones only add the pilot's fitting error."""
+    rng = np.random.default_rng(11)
+    rho, sd, mu, pilot, seeds = 0.9, 0.5, np.array([3.0, -1.0]), 40, 20000
+    controls = rng.standard_normal((pilot + seeds, 2, 2))
+    noise = sd * np.stack([rho * controls[:, 0, 0] + math.sqrt(1 - rho**2) * rng.standard_normal(pilot + seeds),
+                           rng.standard_normal(pilot + seeds)], axis=1)
+    adjusted, b = cs.control_adjust(mu + noise, controls, pilot)
+    optimal = np.array([[rho * sd, 0.0], [0.0, 0.0]])
+    predicted = sd**2 * np.array([1 - rho**2, 1.0]) + ((b - optimal) ** 2).sum(axis=1)
+    measured = adjusted.var(axis=0, ddof=1)
+    assert adjusted.shape == (seeds, 2)
+    assert (np.abs(adjusted.mean(axis=0) - mu) <= 4 * np.sqrt(predicted / seeds)).all()
+    assert (np.abs(measured - predicted) <= 4 * predicted * math.sqrt(2 / (seeds - 1))).all()
+    assert measured[0] < 0.25 * sd**2    # 1 − ρ² = 0.19 plus the pilot's error: the useful control fires
+    assert measured[1] >= sd**2 * (1 - 4 * math.sqrt(2 / (seeds - 1)))    # useless controls never reduce it
+
+
+Z = np.array([8.0, 9.0, 10.0, 11.0])    # log2 widths 256..2048
+KAPPA = np.full(4, 2.0)
+
+
+def _dk_cov(curvature_sd):
+    return np.block([[ar1(0.8, 0.2, 4), np.zeros((4, 4))], [np.zeros((4, 4)), ar1(0.8, curvature_sd, 4)]])
+
+
+def _draw(rng, slope, n, curvature_sd=0.3):
+    """n seeds of (D, K) with optima slope (z − z̄) about the reference."""
+    mean = np.concatenate([-slope * (Z - Z.mean()) * KAPPA, KAPPA])
+    draw = rng.multivariate_normal(mean, _dk_cov(curvature_sd), size=n)
+    return draw[:, :4], draw[:, 4:]
+
+
+def _t2(D, K, t0s, tau):
+    """Thm 21's T² at each (t0, τ), t0 over ``t0s``, straight from its definition."""
+    r = D + (np.asarray(t0s)[:, None, None] + tau * Z) * K
+    centre = r.mean(axis=1)
+    deviations = r - centre[:, None]
+    s = np.einsum("tsi,tsj->tij", deviations, deviations) / (len(D) - 1)
+    return len(D) * np.einsum("ti,ti->t", centre, np.linalg.solve(s, centre[..., None])[..., 0])
+
+
+def test_ratio_free_projection_matches_a_brute_force_grid():
+    """Every τ a fine (t0, τ) grid accepts lies in the projection, and the grid's accepted range reaches the
+    projection's endpoints to within its spacing."""
+    D, K = _draw(np.random.default_rng(12), 0.05, 12)
+    test = cs.ratio_free(D, K, Z, TAU, LEVEL)
+    [[low, high]] = test["projection"]
+    assert test["df"] == [4, 8]
+    taus, step = np.linspace(low - 0.05, high + 0.05, 201, retstep=True)
+    t0s = np.linspace(-6, 6, 6001)    # the accepted t0 sit near −τ z̄, within ±3 here
+    accepted = taus[[_t2(D, K, t0s, tau).min() <= test["T2_threshold"] for tau in taus]]
+    assert low <= accepted.min() < low + 2 * step
+    assert high - 2 * step < accepted.max() <= high
+
+
+def test_ratio_free_reports_an_unbounded_projection_on_flat_basins():
+    """Curvatures indistinguishable from 0: the set runs to τ = ±∞ (weak identification), so nothing is fixed."""
+    rng = np.random.default_rng(13)
+    D, K = 0.2 * rng.standard_normal((8, 4)), 0.3 * rng.standard_normal((8, 4))
+    test = cs.ratio_free(D, K, Z, TAU, LEVEL)
+    assert test["projection"][0][0] == -math.inf and test["projection"][-1][1] == math.inf
+    assert not test["fixed"]
+
+
+RATE_REPS = 300
+RATE_MC = 3 * math.sqrt(LEVEL * (1 - LEVEL) / RATE_REPS)
+
+
+@pytest.mark.parametrize("slope", [0.0, 0.5])
+def test_ratio_free_covers_the_truth_and_its_common_optimum_test_fires(slope):
+    """The projection holds the true τ at rate ≥ 1 − α (eq. 64; 0 ∈ projection is eq. 65's acceptance, so at slope 0
+    this is its level), and a drift of 0.5 per doubling is rejected as a common optimum."""
+    rng = np.random.default_rng(14)
+    covered = rejected = 0
+    for _ in range(RATE_REPS):
+        test = cs.ratio_free(*_draw(rng, slope, 12), Z, TAU, LEVEL)
+        covered += any(low <= slope <= high for low, high in test["projection"])
+        rejected += test["common_rejected"]
+    assert covered / RATE_REPS >= 1 - LEVEL - RATE_MC
+    if slope:
+        assert rejected / RATE_REPS > 0.9
+    else:
+        assert rejected == RATE_REPS - covered
+
+
+@pytest.mark.parametrize("slope", [TAU, -TAU])
+def test_ratio_free_equivalence_holds_level_where_the_plug_in_derivative_is_liberal(slope):
+    """At a true drift ±τ: the projection declares fixed at rate ≤ α (Thm 21 is exact; the projection only widens);
+    the derivative TOST divides by the seed-mean curvature, so its noise (sd 0.3 / √12 of κ = 2) costs level."""
+    rates = cs.ratio_free_rates(np.zeros(4), KAPPA, _dk_cov(0.3), Z, slope, TAU, 12, LEVEL, RATE_REPS,
+                                np.random.default_rng(15))
+    assert rates["ratio_free"][0] <= LEVEL + RATE_MC
+    derivative = 0
+    rng = np.random.default_rng(16)
+    for _ in range(REPS):
+        derivative += cs.derivative_drift(*_draw(rng, slope, 12), Z, TAU, LEVEL)["fixed"]
+    assert derivative / REPS > LEVEL + MC
+
+
+@pytest.mark.parametrize("slope", [TAU, -TAU])
+def test_derivative_tost_holds_level_at_a_precise_curvature(slope):
+    """Curvature sd 0.05 / √12 of κ = 2: κ̂ ≈ κ, so U's t is (nearly) exact and holds its level at ±τ."""
+    rng = np.random.default_rng(17)
+    hits = sum(cs.derivative_drift(*_draw(rng, slope, 12, 0.05), Z, TAU, LEVEL)["fixed"] for _ in range(REPS))
+    assert abs(hits / REPS - LEVEL) <= MC
+
+
+def test_derivative_variance_is_eq_66():
+    """The per-seed U's variance converges to wᵀ diag(κ)⁻¹ Cov(D) diag(κ)⁻¹ w, w the OLS slope weights."""
+    zc = Z - Z.mean()
+    w = zc / (zc @ zc) / KAPPA
+    predicted = w @ _dk_cov(0.05)[:4, :4] @ w
+    seeds = 20000
+    test = cs.derivative_drift(*_draw(np.random.default_rng(18), 0.0, seeds, 0.05), Z, TAU, LEVEL)
+    assert abs(test["variance"] - predicted) <= 4 * predicted * math.sqrt(2 / (seeds - 1)) + 1e-4 * predicted
+    assert abs(test["slope"]) <= 4 * math.sqrt(predicted / seeds)
+
+
+def test_derivative_count_is_the_exact_t_form_of_eq_67():
+    """TOST at a true slope 0 passes when both one-sided tests do, each missing with β / 2: the normal count
+    v (z_{1−α} + z_{1−β/2})² / τ² is a lower bound that the t count approaches at many seeds."""
+    for spread in (0.1, 0.5):
+        normal = spread**2 * (stats.norm.isf(LEVEL) + stats.norm.isf((1 - verdicts.POWER) / 2)) ** 2 / TAU**2
+        count = cs.drift_count(TAU, spread, LEVEL)
+        assert count >= math.ceil(normal)
+    assert count <= 1.02 * normal
+
+
+def test_ratio_free_count_is_the_simulated_power_crossing():
+    """The count is where the ratio-free decision at slope 0 first reaches POWER on its fixed random numbers, and it
+    fires: at that count slope 0 is declared fixed at rate ≥ POWER."""
+    cov = _dk_cov(0.3) * 4    # noisier seeds, so the count sits above the m + 1 floor
+    reps = 100
+    n = cs.ratio_free_count(np.zeros(4), KAPPA, cov, Z, TAU, LEVEL, reps)
+
+    def rate(seeds):
+        return cs.ratio_free_rates(np.zeros(4), KAPPA, cov, Z, 0.0, TAU, seeds, LEVEL, reps,
+                                   np.random.default_rng(0))["ratio_free"][0]
+    assert n > 5
+    assert rate(n) >= verdicts.POWER > rate(n - 1)
