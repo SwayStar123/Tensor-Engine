@@ -20,6 +20,7 @@ import numpy as np
 from experiments import coupled_widths, verdicts
 from experiments import coupling_stats as cs
 from experiments.release import analyze, sweep, train
+from experiments.release.config import RunConfig
 
 ROOT = Path(__file__).parents[1] / "results" / "coupled_optimum"
 DESIGNS = ("independent", "registered", "coupled")
@@ -31,6 +32,11 @@ DOUBLINGS = 2    # PROTOCOL Llama D: widths 32..128
 TAU = verdicts.drift_tolerance(DOUBLINGS)
 CALIBRATION_LEVEL = 0.05
 REPS = 4000
+COUNT_REPS = 200    # the draws per seed count of `cs.ratio_free_count`: its power is simulated (Monte Carlo se 0.015 at POWER)
+COUNT_CAP = 256    # `cs.ratio_free_count`'s search has no bound of its own: it runs where the derivative test's count is below
+STEPS_FROM_CENTRE = (1, 2)    # the finite-difference step h of D, K in grid steps
+CONTROLS = ("none", "init")
+TESTS = ("shipped", "per-seed", *(f"{test} {h}h" for test in ("ratio-free", "derivative") for h in STEPS_FROM_CENTRE))
 DEPTH, VOCAB, SEQ, BATCH, STEPS = 2, 256, 32, 16, 200
 HEAD_DIM = 8    # width 32 then has the 4 heads GQA kv_heads = heads // 4 needs to scale
 SUCCESSORS = 16    # a state non-zero transitions: the source entropy is below log 16 nats
@@ -189,12 +195,11 @@ def mean_curve_fit(grid, axis, cube):
     return vertices, offsets, verdicts.drift_slope(axis, vertices, offsets)
 
 
-def mean_curve_statistics(record, design):
+def mean_curve_statistics(cube, grid, widths):
     """Gate 2.1's own statistic (`mean_curve_fit`) with its variance and cross-width covariance by the delete-one-seed
     jackknife over all seeds (none excluded), the gate's 90% bounds (`verdicts.drift_bounds`) and the implied seed count
     from the per-seed spread sqrt(n x slope variance)."""
-    axis, grid, cube = [math.log2(w) for w in record["widths"]], record["grid"], losses_cube(record, design)
-    n = cube.shape[2]
+    axis, n = [math.log2(w) for w in widths], cube.shape[2]
     full = mean_curve_fit(grid, axis, cube)
     if full is None:
         return {"reason": "a seed-mean curve has its minimum on the grid edge or next to a diverged run"}
@@ -216,23 +221,22 @@ def mean_curve_statistics(record, design):
             "count": coupled_widths.counted(cs.drift_count, "", TAU, spread, verdicts.LEVEL)}
 
 
-def failures(record, design):
+def failures(cube, grid, widths):
     """Per width, seeds with a diverged run (a non-finite loss at some lr) and, separately, seeds whose own finite curve
     has its minimum on the grid edge."""
-    cube, grid = losses_cube(record, design), record["grid"]
     rows = []
-    for width, curves in zip(record["widths"], cube):
+    for width, curves in zip(widths, cube):
         diverged = np.isinf(curves).any(axis=0)
         edge = [vertex(grid, curves[:, s])[2] and not diverged[s] for s in range(curves.shape[1])]
         rows.append({"width": width, "diverged": int(diverged.sum()), "edge": int(sum(edge))})
     return rows
 
 
-def per_seed_statistics(record, design):
+def per_seed_statistics(cube, grid, widths):
     """Secondary: per-seed vertices over the seeds with every vertex interior (``excluded``: the others, never dropped
     silently): per-width variance, cross-width correlation, the per-seed slope (`verdicts.weighted_line` at the
     seed-mean offsets, so the weights are fixed and the t is exact, as `cs.drift_tost`) and its TOST at τ."""
-    axis, grid, cube = [math.log2(w) for w in record["widths"]], record["grid"], losses_cube(record, design)
+    axis = [math.log2(w) for w in widths]
     fits = [[vertex(grid, cube[i, :, s]) for i in range(len(axis))] for s in range(cube.shape[2])]
     interior = [s for s, row in enumerate(fits) if not any(edge for *_, edge in row)]
     excluded = len(fits) - len(interior)
@@ -242,25 +246,184 @@ def per_seed_statistics(record, design):
     offsets = np.array([[d for _, d, _ in fits[s]] for s in interior]).mean(axis=0)
     sigma, corr = cs.covariance(vertices)
     tost = cs.drift_tost(axis, vertices, offsets, TAU)
-    return {"seeds": len(vertices), "excluded": excluded, "variance": np.diag(sigma),
-            "mean_correlation": coupled_widths.mean_correlation(corr), "slope_variance": tost["spread"] ** 2,
+    return {"seeds": len(vertices), "excluded": excluded, "variance": np.diag(sigma), "sigma": sigma, "axis": axis,
+            "offsets": offsets, "mean_correlation": coupled_widths.mean_correlation(corr), "slope_variance": tost["spread"] ** 2,
             "tost": tost, "count": coupled_widths.counted(cs.drift_count, "", TAU, tost["spread"], verdicts.LEVEL)}
 
 
-def analyse(record, reps=REPS, seed=0):
-    """{"designs": {design: {"mean_curve", "failures", "per_seed"}}, "reduction", "calibration"} of a record.
+def control_features(record):
+    """The controls file of a ``record``: per design, width, lr (as strings) and seed, {"init": init_features} of the
+    model the run builds (`coupled_widths.init_draws` of its config, as `train.main` builds it), computed once per
+    distinct (design, width, run seed): the seed's init is the same at every lr where `run_seed` is. Builds models only."""
+    widths, grid = record["widths"], record["grid"]
+    check_scheme(record["seeds"], grid, widths)
+    cache, out = {}, {}
+    for design in record["designs"]:
+        out[design] = {}
+        for k, width in enumerate(widths):
+            out[design][str(width)] = {}
+            for j, lr in enumerate(grid):
+                column = []
+                for seed in range(1, record["seeds"] + 1):
+                    key = design, width, run_seed(design, k, j, seed)
+                    if key not in cache:
+                        cfg = RunConfig(**json.loads(json.dumps(config(design, width, lr, seed, k, j, ROOT / "data"))))
+                        cache[key] = coupled_widths.init_features(coupled_widths.init_draws(cfg))
+                    column.append({"init": cache[key]})
+                out[design][str(width)][str(lr)] = column
+    return {**{key: record[key] for key in ("widths", "grid", "seeds")}, "designs": out}
+
+
+def check_controls(record, controls):
+    """Raise unless ``controls`` (`control_features`) were made for ``record``'s widths, grid and seeds."""
+    for key in ("widths", "grid", "seeds"):
+        if controls[key] != record[key]:
+            raise ValueError(f"the controls were made for another {key}: {controls[key]} vs {record[key]}")
+
+
+def difference_quotients(cube, grid, steps):
+    """(D, K), seeds x widths: P28 eq. (55)'s central differences D = (L(h) − L(−h)) / 2h, K = (L(h) − 2 L(0) + L(−h)) / h²
+    of each seed's losses at the grid's centre (an odd, uniform grid), h = ``steps`` grid steps."""
+    step, centre = grid[1] - grid[0], len(grid) // 2
+    if len(grid) % 2 == 0 or not np.allclose(np.diff(grid), step) or steps > centre:
+        raise ValueError(f"need an odd uniform grid with {steps} steps either side of its centre: {grid}")
+    if not np.isfinite(cube).all():
+        raise ValueError("a non-finite loss: no finite difference")
+    low, mid, high = cube[:, centre - steps], cube[:, centre], cube[:, centre + steps]
+    h = steps * step
+    return ((high - low) / (2 * h)).T, ((high - 2 * mid + low) / h**2).T
+
+
+def derivative_count(D, K, z):
+    """The seed count of `cs.derivative_drift` at slope 0 (`cs.drift_count` at its per-seed spread)."""
+    return cs.drift_count(TAU, math.sqrt(cs.derivative_drift(D, K, z, TAU)["variance"]), verdicts.LEVEL)
+
+
+def ratio_free_n(D, K, z, count_reps, seed):
+    """`cs.ratio_free_count` at the seeds' covariance of (D, K) and mean K, and a common optimum t0 (the mean of the widths'
+    −D̄ / K̄: the count is at slope 0); None above COUNT_CAP of the derivative count (the search has no bound of its own);
+    a singular covariance raises."""
+    if derivative_count(D, K, z) > COUNT_CAP:
+        return None
+    mean_D, mean_K = D.mean(axis=0), K.mean(axis=0)
+    t0 = float(np.mean(-mean_D / mean_K))
+    cov = np.cov(np.hstack([D, K]), rowvar=False, ddof=1)
+    eigenvalues = np.linalg.eigvalsh(cov)
+    if eigenvalues[0] <= 1e-10 * eigenvalues[-1]:    # draws from it would have no Hotelling set, and no count to find
+        raise ValueError("the covariance of (D, K) over the seeds is singular")
+    return cs.ratio_free_count(-t0 * mean_K, mean_K, cov, z, TAU, verdicts.LEVEL, count_reps, seed)
+
+
+def difference_counts(cube, grid, widths, count_reps, seed):
+    """{test: {"n", "reason"}} of the ratio-free and derivative tests at each step of STEPS_FROM_CENTRE."""
+    z, out = [math.log2(w) for w in widths], {}
+    for steps in STEPS_FROM_CENTRE:
+        try:
+            D, K = difference_quotients(cube, grid, steps)
+        except ValueError as error:
+            out.update({f"{test} {steps}h": {"n": None, "reason": str(error)} for test in ("ratio-free", "derivative")})
+            continue
+        out[f"ratio-free {steps}h"] = coupled_widths.counted(
+            ratio_free_n, f"the derivative test's count exceeds {COUNT_CAP}", D, K, z, count_reps, seed)
+        out[f"derivative {steps}h"] = coupled_widths.counted(derivative_count, "", D, K, z)
+    return out
+
+
+def curve_counts(mean_curve, per_seed):
+    """{"shipped", "per-seed"}: the counts of the gate's mean-curve statistic and of the per-seed TOST."""
+    return {test: stats["count"] if "count" in stats else {"n": None, "reason": stats["reason"]}
+            for test, stats in (("shipped", mean_curve), ("per-seed", per_seed))}
+
+
+def controlled_cube(cube, features):
+    """The evaluation seeds' losses (width x lr x seed after the first CONTROL_PILOT) adjusted by `cs.control_adjust`
+    (``features``: seeds x (width x lr) x r, widths major); refused where a run diverged."""
+    if not np.isfinite(cube).all():
+        raise ValueError("a diverged run: the controls' coefficients need finite losses")
+    width, lrs, seeds = cube.shape
+    adjusted, _ = cs.control_adjust(cube.reshape(width * lrs, seeds).T, features, coupled_widths.CONTROL_PILOT)
+    return adjusted.T.reshape(width, lrs, -1)
+
+
+def combinations(record, designs, controls, count_reps, seed):
+    """{(design, control): {test: {"n", "reason"}}} (`TESTS`). Without ``controls`` only "none" on all seeds, reusing the
+    full-seed statistics; with them "none" and "init" on the seeds after the first CONTROL_PILOT, the same seeds."""
+    widths, grid, pilot = record["widths"], record["grid"], coupled_widths.CONTROL_PILOT
+    out = {}
+    for design in record["designs"]:
+        cube = losses_cube(record, design)
+        if controls is None:
+            out[design, "none"] = {**curve_counts(designs[design]["mean_curve"], designs[design]["per_seed"]),
+                                   **difference_counts(cube, grid, widths, count_reps, seed)}
+            continue
+        if cube.shape[2] <= pilot:
+            raise ValueError(f"{cube.shape[2]} seeds leave none after the {pilot} of the controls' pilot")
+        features = coupled_widths.feature_matrix([controls["designs"][design][str(w)][str(lr)]
+                                                  for w in widths for lr in grid])
+        out[design, "none"] = view_counts(cube[:, :, pilot:], grid, widths, count_reps, seed)
+        try:
+            view = controlled_cube(cube, features)
+        except ValueError as error:
+            out[design, "init"] = {test: {"n": None, "reason": str(error)} for test in TESTS}
+        else:
+            out[design, "init"] = view_counts(view, grid, widths, count_reps, seed)
+    return out
+
+
+def view_counts(cube, grid, widths, count_reps, seed):
+    """{test: {"n", "reason"}} (`TESTS`) of the losses ``cube`` (width x lr x seed)."""
+    return {**curve_counts(mean_curve_statistics(cube, grid, widths), per_seed_statistics(cube, grid, widths)),
+            **difference_counts(cube, grid, widths, count_reps, seed)}
+
+
+def vertex_contrasts(sigma, axis, offsets):
+    """(the variance of each successive difference, of gate 2.1's weighted drift slope) of a vertex covariance ``sigma``
+    (the slope is linear in the vertices at fixed weights: its contrast is the slope of each unit vector)."""
+    slope = np.array([[verdicts.drift_slope(axis, unit, offsets)] for unit in np.eye(len(axis))])
+    var = cs.variances(sigma, np.hstack([cs.difference_contrasts(len(axis)), slope]))
+    return var[:-1], float(var[-1])
+
+
+def nested_comparison(designs):
+    """{"differences", "slope"}: (measured, nested prediction) variances of the coupled design's per-seed vertices'
+    successive differences and drift slope; the prediction is `cs.nested_prediction` from the independent design's
+    per-width variances. None without both designs' per-seed statistics."""
+    found = [designs.get(d, {}).get("per_seed") for d in ("independent", "coupled")]
+    if any(p is None or "reason" in p for p in found):
+        return None
+    independent, coupled = found
+    measured = vertex_contrasts(coupled["sigma"], coupled["axis"], coupled["offsets"])
+    nested = vertex_contrasts(cs.nested_prediction(independent["variance"], [2**z for z in coupled["axis"]]),
+                              coupled["axis"], coupled["offsets"])
+    return {"differences": (measured[0], nested[0]), "slope": (measured[1], nested[1])}
+
+
+def analyse(record, reps=REPS, seed=0, controls=None, count_reps=COUNT_REPS):
+    """{"designs": {design: {"mean_curve", "failures", "per_seed"}}, "reduction", "calibration", "nested",
+    "combinations", "gate"} of a record.
     `mean_curve_statistics` is primary; the reduction factors are its slope variances' ratios; the calibration is
     `cs.drift_rates` (gate 2.1's `verdicts.drift_bounds` vs the per-seed TOST) on the coupled design's jackknife
-    covariance of per-seed vertices (n x the mean's) at slope ±TAU, level CALIBRATION_LEVEL, at its seed count."""
-    designs = {design: {"mean_curve": mean_curve_statistics(record, design), "failures": failures(record, design),
-                        "per_seed": per_seed_statistics(record, design)} for design in record["designs"]}
+    covariance of per-seed vertices (n x the mean's) at slope ±TAU, level CALIBRATION_LEVEL, at its seed count.
+    ``combinations`` (`combinations`, ``controls``: `control_features`) counts every design x control x test; ``gate`` is
+    each one's count; ``nested``: `nested_comparison`."""
+    if controls is not None:
+        check_controls(record, controls)
+    grid, widths = record["grid"], record["widths"]
+    cubes = {design: losses_cube(record, design) for design in record["designs"]}
+    designs = {design: {"mean_curve": mean_curve_statistics(cube, grid, widths), "failures": failures(cube, grid, widths),
+                        "per_seed": per_seed_statistics(cube, grid, widths)} for design, cube in cubes.items()}
     ok = {d: s["mean_curve"]["slope_variance"] for d, s in designs.items() if "reason" not in s["mean_curve"]}
     calibration = None
     if "coupled" in ok:
         c, rng = designs["coupled"]["mean_curve"], np.random.default_rng(seed)
         calibration = {sign * TAU: cs.drift_rates(c["per_seed_sigma"], c["axis"], c["offsets"], sign * TAU, TAU,
                                                   c["seeds"], CALIBRATION_LEVEL, reps, rng) for sign in (1, -1)}
-    return {"designs": designs, "reduction": coupled_widths.reductions(ok), "calibration": calibration}
+    found = combinations(record, designs, controls, count_reps, seed)
+    gate = coupled_widths.gate_counts({(design, control, test): [stats[test]["n"]]
+                                       for (design, control), stats in found.items() for test in TESTS})
+    return {"designs": designs, "reduction": coupled_widths.reductions(ok), "calibration": calibration,
+            "nested": nested_comparison(designs), "combinations": found, "gate": gate,
+            "pilot": None if controls is None else coupled_widths.CONTROL_PILOT}
 
 
 def render(result):
@@ -301,13 +464,44 @@ def render(result):
                   "slope +-tau (should not exceed the level)"]
         for slope, rates in result["calibration"].items():
             lines.append(f"- slope {slope:+g}: " + ", ".join(f"{k} {r:.3f}+-{se:.3f}" for k, (r, se) in rates.items()))
-    return "\n".join(lines)
+    return "\n".join([*lines, "", render_combinations(result), "", render_nested(result)])
+
+
+def render_combinations(result):
+    """Gate 2.1's seed count per design x control x test (`coupled_widths.gate_table`, baseline independent / none /
+    shipped) and the notes of the counts that are missing."""
+    pilot = result["pilot"]
+    seeds = "all seeds" if pilot is None else f"the seeds after the first {pilot} (the pilot fitting B)"
+    notes = [f"- {design}/{control} {test}: {stats[test]['reason']}"
+             for (design, control), stats in result["combinations"].items() for test in TESTS
+             if stats[test]["n"] is None and stats[test]["reason"]]
+    return "\n".join([
+        f"Gate 2.1 drift seed count by design x control x test, on {seeds}. shipped: the gate's mean-curve statistic "
+        "(jackknife spread); per-seed: the TOST on per-seed vertices; ratio-free: Hotelling set over (t0, tau) (P28 "
+        "Thm 21), simulated count at slope 0; derivative: TOST on -sum w D / kappa (eq. 66); h: the finite-difference "
+        "step of D, K at the grid centre, in grid steps. Control init: role norms of the init, exact mean 0.", "",
+        coupled_widths.gate_table(result["gate"], ("independent", "none", "shipped")), "", *notes])
+
+
+def render_nested(result):
+    """The coupled design's measured per-seed vertex contrast variances beside the nested model's prediction."""
+    nested = result["nested"]
+    if nested is None:
+        return "Nested model: needs the independent and coupled designs' per-seed vertices."
+    rows = [[f"difference {i + 1}", f"{m:.3g}", f"{p:.3g}"] for i, (m, p) in enumerate(zip(*nested["differences"]))]
+    rows.append(["drift slope", f"{nested['slope'][0]:.3g}", f"{nested['slope'][1]:.3g}"])
+    return "\n".join(["Nested model (`cs.nested_prediction` from the independent design's per-width vertex variances) vs "
+                       "the coupled design's per-seed vertices:", "",
+                       coupled_widths.table(["contrast", "measured variance", "nested prediction"], rows)])
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--analyse", help="print the tables of this record JSON; nothing is measured")
+    p.add_argument("--controls", help="write the control features of this record JSON to --out; builds models only")
+    p.add_argument("--with-controls", help="with --analyse: the controls JSON (--controls's output) of the record")
     p.add_argument("--reps", type=int, default=REPS, help="calibration draws")
+    p.add_argument("--count-reps", type=int, default=COUNT_REPS, help="draws per seed count of the ratio-free count")
     p.add_argument("--seeds", type=int, default=32)
     p.add_argument("--out", default=str(ROOT / "llama.json"))
     p.add_argument("--designs", nargs="+", choices=DESIGNS, default=list(DESIGNS))
@@ -315,9 +509,15 @@ def main():
     p.add_argument("--grid", type=float, nargs="+", default=list(GRID))
     p.add_argument("--widths", type=int, nargs="+", default=list(WIDTHS))
     args = p.parse_args()
+    if args.controls:
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(control_features(json.loads(Path(args.controls).read_text())), indent=1) + "\n")
+        return
     record = (json.loads(Path(args.analyse).read_text()) if args.analyse
               else measure(args.designs, args.seeds, args.grid, args.widths, args.workers, args.out))
-    print(render(analyse(record, args.reps)))
+    controls = json.loads(Path(args.with_controls).read_text()) if args.with_controls else None
+    print(render(analyse(record, args.reps, controls=controls, count_reps=args.count_reps)))
 
 
 if __name__ == "__main__":

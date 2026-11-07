@@ -6,18 +6,24 @@ from dataclasses import replace
 import json
 import math
 from pathlib import Path
+from types import SimpleNamespace
 import numpy as np
 import torch
 
 from experiments import coupling_stats as cs
-from experiments.release import coord
+from experiments.release import arms, coord
 from experiments.release.arms import predicted
 from experiments.release.coord import (ARCHS, ARMS, STEPS, WIDTHS, _config, _publish, append_sample, criteria,
                                        gated_positions, load_checkpoint, run_sample)
 from experiments.release.train import git_commit, git_edits
+from tensor_engine.frontend import original_parameter_name
 
 CALIBRATION_LEVEL = 0.05    # the calibration's rejection-rate level: at `coord.test_level`'s tiny level Monte Carlo is too coarse
 REPS = 4000
+CONTROL_PILOT = 12    # the first seeds fit the controls' coefficients B; the rest are evaluated (`cs.control_adjust`)
+LOG2_LR = {"engine": -8, "sp": -10, "mup": -10}
+CONTROLS = ("none", "init+data")
+TESTS = ("shipped", "covariance")    # the low-side t with the naive decay F, or with the Hotelling decay test
 
 # design: (seed of the k-th width from the nominal seed, nested init)
 DESIGNS = {
@@ -27,25 +33,99 @@ DESIGNS = {
 }
 
 
+def sample_config(args, design, arm, widths, k, seed):
+    """The config of the ``seed``-th sample of ``design`` at width index ``k`` (``args.log2_lr`` set by the caller)."""
+    seed_at, nested = DESIGNS[design]
+    return replace(_config(args, args.arch, arm, widths[k], seed_at(seed, k), widths), nested_init=nested)
+
+
+def init_draws(cfg):
+    """[{"role", "name", "numel", "std", "sumsq"}] of every randomly drawn tensor of the model ``cfg`` builds, as
+    `train.main` builds it: ``std`` is what the arm's init drew it with (the engine's `Traced.init_plan`, SP / μP's
+    `arms.ordinary_init_std`), ``role`` is `arms.engine_roles` of the engine's trace (graph structure, the same for
+    every arm). A tensor with no random draw (zero, constant, rescaled to an exact RMS or orthogonal: a fixed norm) is
+    left out; one whose std cannot be read raises."""
+    traced, _, rules = arms._engine(cfg)
+    roles = arms.engine_roles(traced, rules)
+    model = arms.construct(cfg, sparse_moe=False, indexer_loss=cfg.arch == "deepseek")
+    info = arms.initialize(cfg, model)
+    if cfg.arm == "engine":
+        plan = {name: (kind, value) for name, kind, value in traced.init_plan(model, rules, arms.target_scale(cfg))}
+    draws = []
+    for stored, parameter in model.named_parameters():
+        name = original_parameter_name(stored)
+        if cfg.arm == "engine":
+            kind, std = plan[name]
+            if kind in ("zero", "const", "rescaled", "orthogonal"):
+                continue
+            if kind not in ("normal", "uniform"):
+                raise ValueError(f"{name}: init kind {kind!r} has no known entry variance")
+        else:
+            std = arms.ordinary_init_std(cfg, info["mup_shapes"], name, parameter)
+            if std is None:
+                if parameter.detach().unique().numel() != 1:
+                    raise ValueError(f"{name}: left as constructed but not constant: its init std cannot be read")
+                continue
+        draws.append({"role": roles[traced.engine_name(name)], "name": name, "numel": parameter.numel(),
+                      "std": float(std), "sumsq": float(parameter.detach().double().pow(2).sum())})
+    return draws
+
+
+def init_features(draws):
+    """{role: c}: c = Σ ||W||² / Σ numel std² − 1 over the role's random tensors. Exactly mean 0: E w² = std² for an
+    entry of N(0, std²) and of the uniform law of RMS std alike."""
+    roles = {}
+    for draw in draws:
+        sumsq, expected = roles.get(draw["role"], (0.0, 0.0))
+        roles[draw["role"]] = (sumsq + draw["sumsq"], expected + draw["numel"] * draw["std"] ** 2)
+    return {role: sumsq / expected - 1 for role, (sumsq, expected) in sorted(roles.items())}
+
+
+def token_feature(cfg, device):
+    """Pearson χ² of the token counts of ``cfg``'s batch (`coord.draw_tokens`) over the vocabulary, centred and scaled by
+    its exact multinomial mean V − 1 and sd sqrt(2 (V − 1) (1 − 1 / N)) (N tokens drawn uniformly): mean 0, variance 1."""
+    tokens = coord.draw_tokens(cfg, device)
+    n, v = tokens.numel(), cfg.vocab
+    counts = torch.bincount(tokens.flatten(), minlength=v).double().cpu()
+    chi2 = float(((counts - n / v) ** 2).sum() * v / n)
+    return (chi2 - (v - 1)) / math.sqrt(2 * (v - 1) * (1 - 1 / n))
+
+
+def control_features(record):
+    """The controls file of a ``record``: per design, arm, width (as a string) and seed (in the record's order),
+    {"init": init_features, "data": token_feature} of the sample as `measure_designs` built it. Builds models only."""
+    widths, seeds = record["widths"], record["seeds"]
+    args = SimpleNamespace(arch=record["arch"], steps=record["steps"], log2_lr=0.0)
+    out = {design: {} for design in record["designs"]}
+    for arm in ARMS:
+        args.log2_lr = LOG2_LR[arm]
+        for design in record["designs"]:
+            out[design][arm] = {}
+            for k, width in enumerate(widths):
+                cfgs = [sample_config(args, design, arm, widths, k, seed) for seed in seeds]
+                out[design][arm][str(width)] = [
+                    {"init": init_features(init_draws(cfg)), "data": token_feature(cfg, record["device"])}
+                    for cfg in cfgs]
+    return {**{key: record[key] for key in ("arch", "widths", "steps", "seeds", "device")}, "designs": out}
+
+
 def measure_designs(args, widths, seeds, designs, checkpoint, done):
     """{design: criteria rows}: every (design, arm, width, seed) sample measured as coord.main does, checkpointed."""
     if "independent" in designs and max(seeds) >= 1000:
         raise ValueError(f"the independent design's seed s + 1000 k collides with another width's at seeds >= 1000: {max(seeds)}")
     rows = {design: [] for design in designs}
     for arm in ARMS:
-        args.log2_lr = -8 if arm == "engine" else -10
+        args.log2_lr = LOG2_LR[arm]
         traced, derivation = predicted(_config(args, args.arch, arm, widths[0], 1, widths))
         positions = gated_positions(_config(args, args.arch, arm, widths[0], 1, widths), traced)
         for design in designs:
-            seed_at, nested = DESIGNS[design]
             rms = {}
             for k, width in enumerate(widths):
                 samples = []
                 for seed in seeds:
                     key = (f"{design}/{arm}", width, seed)
                     if key not in done:
-                        cfg = replace(_config(args, args.arch, arm, width, seed_at(seed, k), widths),
-                                      nested_init=nested)
+                        cfg = sample_config(args, design, arm, widths, k, seed)
                         done[key] = run_sample(args, cfg, traced, positions)
                         append_sample(checkpoint, key, done[key])
                     samples.append(done[key])
@@ -85,10 +165,16 @@ def log_statistics(logs, widths):
     """Seed covariance of a seeds x widths matrix of log RMS: per-width variance, correlation (mean off-diagonal),
     and the variance of each successive difference and of the OLS log-slope over the width ratios."""
     sigma, corr = cs.covariance(logs)
+    differences, slope = contrast_variances(sigma, widths)
+    return {"variance": np.diag(sigma), "correlation": corr, "mean_correlation": mean_correlation(corr),
+            "differences": differences, "slope": slope}
+
+
+def contrast_variances(sigma, widths):
+    """(the variance of each successive difference, of the OLS log-slope) of a log-RMS covariance ``sigma``."""
     contrasts = np.hstack([cs.difference_contrasts(len(widths)), cs.slope_contrast([w / widths[0] for w in widths])])
     var = cs.variances(sigma, contrasts)
-    return {"variance": np.diag(sigma), "correlation": corr, "mean_correlation": mean_correlation(corr),
-            "differences": var[:-1], "slope": float(var[-1])}
+    return var[:-1], float(var[-1])
 
 
 def counted(count, reason, *args):
@@ -107,7 +193,7 @@ def fit_statistics(fit, rms, level):
     mean = y.mean(axis=0)
     sigma, _ = cs.covariance(y / mean)
     q = cs.lack_of_fit_basis(fit["exponents"], fit["ratios"], mean)
-    return {"sigma": sigma, "trace": float(np.trace(q.T @ sigma @ q)),
+    return {"sigma": sigma, "basis": q, "trace": float(np.trace(q.T @ sigma @ q)),
             "t_count": counted(cs.t_count, "", fit["a"], fit["se"] * math.sqrt(len(y)), level),
             "decay_naive": counted(cs.naive_decay_count, "the decay is lost in the law's span or within the remainder",
                                    fit, level),
@@ -115,12 +201,17 @@ def fit_statistics(fit, rms, level):
                                        fit, sigma, level)}
 
 
+def law_arguments(fit):
+    """(e, drops) `coord.low_side` was called with to give ``fit``."""
+    e = fit["exponents"][0] / fit["power"]
+    return e, [e - x / fit["power"] for x in fit["exponents"][1:]]
+
+
 def calibrate(fit, sigma, n, reps, rng):
     """({"naive", "hotelling"}: (rate, se), None) or (None, why not): `cs.lack_of_fit_rates` on the law's mean curve and
     remainder at the covariance ``sigma`` and seed count ``n``, at CALIBRATION_LEVEL."""
     power = fit["power"]
-    e = fit["exponents"][0] / power
-    drops = [e - x / power for x in fit["exponents"][1:]]
+    e, drops = law_arguments(fit)
     df = len(fit["ratios"]) - len(fit["exponents"])
     if n <= df:
         return None, f"Hotelling T\u00b2 needs more seeds than lack-of-fit df: {n} seeds, {df} df"
@@ -159,16 +250,104 @@ def merge_records(records):
     return merged
 
 
-def analyse(record, reps=REPS, seed=0):
-    """{"levels", "rows": {(arm, quantity, tensor): ...}, "skipped": {key: reason}} of a record: per gated row and design
-    the log-RMS statistics, the reduction factors of the slope and differences, and per low-side fit the lack-of-fit
-    trace, its factors, the implied seed counts at the design's `coord.test_level` of its fits (conformance tests not
-    counted) and the calibration of both lack-of-fit tests on the coupled design's own fit and covariance and of the
-    naive F on the registered design's (the design in force)."""
+def feature_matrix(columns):
+    """seeds x columns x features of ``columns`` (per column, per seed: {"init": {role: c}, optionally "data": x}),
+    the features in sorted role order then data; every sample must carry the same features."""
+    first = columns[0][0]
+    roles = sorted(first["init"])
+
+    def vector(sample):
+        if sorted(sample["init"]) != roles or ("data" in sample) != ("data" in first):
+            raise ValueError(f"control features differ between samples: {sorted(sample['init'])} vs {roles}")
+        return [*(sample["init"][role] for role in roles), *([sample["data"]] if "data" in sample else [])]
+
+    return np.array([[vector(sample) for sample in column] for column in columns]).transpose(1, 0, 2)
+
+
+def binding(stats, decay):
+    """The seed count of a fit's low-side t and its ``decay`` count (`seeds.seed_count`): None where the t has none, the
+    t's where the decay has none (unpowered: the fit keeps its tests), else the larger."""
+    t = stats["t_count"]["n"]
+    return None if t is None else max(t, stats[decay]["n"] or 0)
+
+
+def combination_counts(fit, rms, level, features, pilot):
+    """{"shipped", "covariance"}: the binding seed counts (`binding`: t and the naive decay count, t and the Hotelling
+    decay count) of the law of ``fit`` refitted on the evaluation seeds of ``rms`` (seeds x widths, those after the first
+    ``pilot``), plain or (``features`` seeds x widths x r) adjusted by `cs.control_adjust` on RMS^power, whose mean it
+    keeps. The reason (`coord.low_side`'s) replaces a count where the refit is unidentifiable."""
+    y = np.asarray(rms, dtype=float) ** fit["power"]
+    if features is not None:
+        y = cs.control_adjust(y, features, pilot)[0]
+    else:
+        y = y[pilot:]
+    rms = np.where(y > 0, y, np.nan) ** (1 / fit["power"])
+    e, drops = law_arguments(fit)
+    refit = coord.low_side(e, fit["power"], drops, fit["ratios"], rms, fit["remainder"])
+    if "unidentifiable" in refit:
+        return {"shipped": None, "covariance": None, "reason": refit["unidentifiable"]}
+    stats = fit_statistics(refit, rms, level)
+    return {"shipped": binding(stats, "decay_naive"), "covariance": binding(stats, "decay_hotelling"), "reason": None}
+
+
+def check_controls(record, controls):
+    """Raise unless ``controls`` (`control_features`) were made for ``record``'s arch, widths, steps and seeds."""
+    for key in ("arch", "widths", "steps", "seeds"):
+        if controls[key] != record[key]:
+            raise ValueError(f"the controls were made for another {key}: {controls[key]} vs {record[key]}")
+
+
+def gate_counts(counts):
+    """{combination: {"n", "missing"}}: the gate's binding count of each combination of the per-fit ``counts``
+    ({combination: [seed count or None per fit]}): the largest, over the fits that have one, and how many have none."""
+    return {combo: {"n": max((n for n in ns if n is not None), default=None), "missing": sum(n is None for n in ns)}
+            for combo, ns in counts.items()}
+
+
+def gate_table(gate, baseline):
+    """The markdown table of `gate_counts`: one line per combination (design, control, test) with its count, the fits
+    or rows with none, and the cut ``baseline``'s count / its; the largest cut is marked."""
+    base = gate.get(baseline, {"n": None})["n"]
+    cuts = {combo: base / g["n"] for combo, g in gate.items() if g["n"] and base}
+    best = max(cuts, key=cuts.get, default=None)
+    return table(["design", "control", "test", "implied seeds", "no count", "cut"], [
+        [*combo, "-" if g["n"] is None else g["n"], g["missing"],
+         ("-" if combo not in cuts else f"{cuts[combo]:.2f}") + (" <- largest cut" if combo == best else "")]
+        for combo, g in gate.items()])
+
+
+def nested_row(stats, widths):
+    """The nested model's (`cs.nested_prediction`, from the independent design's per-width log-RMS variances) variance of
+    each successive difference and of the OLS log-slope, to set beside the coupled design's measured ones."""
+    differences, slope = contrast_variances(cs.nested_prediction(stats["independent"]["variance"], widths), widths)
+    return {"differences": differences, "slope": slope}
+
+
+def nested_trace(by_fit, widths):
+    """The nested model's lack-of-fit trace tr(QᵀΣQ) of one fit (Σ from the independent design's relative variances, Q the
+    coupled design's basis), or None without both designs."""
+    if not {"independent", "coupled"} <= by_fit.keys():
+        return None
+    q = by_fit["coupled"]["basis"]
+    return float(np.trace(q.T @ cs.nested_prediction(np.diag(by_fit["independent"]["sigma"]), widths) @ q))
+
+
+def analyse(record, reps=REPS, seed=0, controls=None):
+    """{"levels", "rows": {(arm, quantity, tensor): ...}, "skipped": {key: reason}, "gate"} of a record: per gated row and
+    design the log-RMS statistics, the reduction factors of the slope and differences, the nested model's prediction of
+    the coupled contrasts, and per low-side fit the lack-of-fit trace (and its nested prediction), its factors, the
+    implied seed counts at the design's `coord.test_level` of its fits (conformance tests not counted) and the
+    calibration of both lack-of-fit tests on the coupled design's own fit and covariance and of the naive F on the
+    registered design's (the design in force).
+    Every fit also has the binding count (`binding`) of each design x control x test (`combination_counts`; ``gate``: the
+    gate's, `gate_counts`). Without ``controls`` (`control_features`) only the control "none" on all seeds, as the
+    per-design counts above; with them both controls on the seeds after the first CONTROL_PILOT (the pilot fits B)."""
     widths, designs = record["widths"], record["designs"]
+    if controls is not None:
+        check_controls(record, controls)
     rng = np.random.default_rng(seed)
     levels = {design: coord.test_level(coord.n_fits(data["criteria"])) for design, data in designs.items()}
-    out, skipped = {}, {}
+    out, skipped, counts = {}, {}, {}
     keyed = rows_by_key(designs)
     for key in next(iter(keyed.values())):
         by_design = {design: rows[key] for design, rows in keyed.items()}
@@ -181,21 +360,39 @@ def analyse(record, reps=REPS, seed=0):
             skipped[key] = "non-positive RMS in " + ", ".join(d for d, value in logs.items() if value is None)
             continue
         stats = {design: log_statistics(value, widths) for design, value in logs.items()}
+        rms = {design: np.array([row["rms"][str(w)] for w in widths]).T for design, row in by_design.items()}
+        features = {} if controls is None else {
+            design: feature_matrix([controls["designs"][design][key[0]][str(w)] for w in widths]) for design in by_design}
         entry = out[key] = {
             "designs": stats,
             "slope_reduction": reductions({d: s["slope"] for d, s in stats.items()}),
             "difference_reduction": reductions({d: s["differences"] for d, s in stats.items()}),
+            "nested": nested_row(stats, widths) if "independent" in stats else None,
             "fits": []}
         for index in range(len(next(iter(by_design.values()))["low_side"])):
-            by_fit = {design: fit_statistics(row["low_side"][index],
-                                             np.array([row["rms"][str(w)] for w in widths]).T, levels[design])
+            by_fit = {design: fit_statistics(row["low_side"][index], rms[design], levels[design])
                       for design, row in by_design.items()}
+            combos = {}
+            for design, row in by_design.items():
+                if controls is None:
+                    combos[design, "none"] = {"shipped": binding(by_fit[design], "decay_naive"),
+                                              "covariance": binding(by_fit[design], "decay_hotelling"), "reason": None}
+                    continue
+                for control in CONTROLS:
+                    combos[design, control] = combination_counts(
+                        row["low_side"][index], rms[design], levels[design],
+                        features[design] if control != "none" else None, CONTROL_PILOT)
+            for (design, control), found in combos.items():
+                for test in TESTS:
+                    counts.setdefault((design, control, test), []).append(found[test])
             entry["fits"].append({
                 "designs": by_fit, "trace_reduction": reductions({d: f["trace"] for d, f in by_fit.items()}),
+                "nested_trace": nested_trace(by_fit, widths), "combinations": combos,
                 "calibration": {d: calibrate(by_design[d]["low_side"][index], by_fit[d]["sigma"],
                                              len(by_design[d]["rms"][str(widths[0])]), reps, rng)
                                 for d in ("coupled", "registered") if d in by_fit}})
-    return {"levels": levels, "calibration_level": CALIBRATION_LEVEL, "reps": reps, "rows": out, "skipped": skipped}
+    return {"levels": levels, "calibration_level": CALIBRATION_LEVEL, "reps": reps, "rows": out, "skipped": skipped,
+            "pilot": None if controls is None else CONTROL_PILOT, "gate": gate_counts(counts)}
 
 
 def _cell(values):
@@ -237,13 +434,57 @@ def render(result):
         "variance ratios independent/coupled then registered/coupled (diff x: mean over successive differences); "
         f"calibration: rejection rate on the law at level {result['calibration_level']}, {result['reps']} reps.",
         "", table(header, lines), "", *[f"- {note}" for note in notes],
-        *[f"- skipped {' '.join(map(str, key))}: {why}" for key, why in result["skipped"].items()]])
+        *[f"- skipped {' '.join(map(str, key))}: {why}" for key, why in result["skipped"].items()],
+        "", render_combinations(result), "", render_nested(result)])
+
+
+def render_combinations(result):
+    """The gate's binding seed count per design x control x test (`gate_table`, baseline independent / none / shipped)
+    and each gated fit's."""
+    pilot = result["pilot"]
+    seeds = "all seeds" if pilot is None else f"the seeds after the first {pilot} (the pilot fitting B)"
+    combos = list(result["gate"])
+    lines = [f"Gate 1a.1 seed count by design x control x test, on {seeds}: the larger of the low-side t's count and the "
+             "decay's (shipped: the naive F, covariance: Hotelling), the gate's count the largest over its fits. "
+             "Controls: init (role norms, exact mean 0) + data (token \u03c7\u00b2, exact mean).", "",
+             gate_table(result["gate"], ("independent", "none", "shipped")), "",
+             "Per row and fit (- : no count):", ""]
+    rows, notes = [], []
+    for (arm, quantity, tensor), row in result["rows"].items():
+        for index, fit in enumerate(row["fits"]):
+            rows.append([arm, quantity, tensor, index, *(
+                "-" if fit["combinations"][d, c][t] is None else fit["combinations"][d, c][t] for d, c, t in combos)])
+            notes += [f"- {arm} {quantity} {tensor} fit {index} {d}/{c}: {f['reason']}"
+                      for (d, c), f in fit["combinations"].items() if f["reason"]]
+    return "\n".join([*lines, table(["arm", "quantity", "tensor", "fit", *("/".join(c) for c in combos)], rows), "",
+                       *notes])
+
+
+def render_nested(result):
+    """The coupled design's measured contrast variances beside the nested model's prediction from the independent design."""
+    rows = []
+    for (arm, quantity, tensor), row in result["rows"].items():
+        coupled, nested = row["designs"].get("coupled"), row["nested"]
+        if coupled is None or nested is None:
+            continue
+        for index, fit in enumerate(row["fits"]):
+            trace = fit["designs"]["coupled"]["trace"]
+            rows.append([arm, quantity, tensor, index,
+                         f"{coupled['slope']:.3g} / {nested['slope']:.3g}",
+                         f"{coupled['differences'].mean():.3g} / {nested['differences'].mean():.3g}",
+                         f"{trace:.3g} / {fit['nested_trace']:.3g}"])
+    return "\n".join(["Nested model (`cs.nested_prediction` from the independent design) vs the coupled design, measured / "
+                       "predicted variance: log-RMS slope, mean successive difference, lack-of-fit trace.", "",
+                       table(["arm", "quantity", "tensor", "fit", "slope", "differences", "LoF trace"], rows)])
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--analyse", nargs="+", help="print the tables of these output JSONs (merged: a design per file "
                         "at most); nothing is measured")
+    parser.add_argument("--controls", nargs="+", help="write the control features of these output JSONs (merged) to --out; "
+                        "builds models only, no training")
+    parser.add_argument("--with-controls", help="with --analyse: the controls JSON (--controls's output) of the records")
     parser.add_argument("--reps", type=int, default=REPS, help="calibration draws")
     parser.add_argument("--arch", choices=ARCHS)
     parser.add_argument("--widths", default=",".join(map(str, WIDTHS)))
@@ -255,7 +496,14 @@ def main():
     args = parser.parse_args()
     if args.analyse:
         records = [json.loads(Path(path).read_text()) for path in args.analyse]
-        print(render(analyse(merge_records(records), args.reps)))
+        controls = json.loads(Path(args.with_controls).read_text()) if args.with_controls else None
+        print(render(analyse(merge_records(records), args.reps, controls=controls)))
+        return 0
+    if args.controls:
+        if not args.out:
+            parser.error("--out is required with --controls")
+        record = merge_records([json.loads(Path(path).read_text()) for path in args.controls])
+        _publish(Path(args.out), json.dumps(control_features(record), indent=1) + "\n")
         return 0
     if not (args.arch and args.seeds and args.out):
         parser.error("--arch, --seeds and --out are required to measure")
