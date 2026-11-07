@@ -239,6 +239,12 @@ ASSUMPTION_DISPOSITIONS = {
     ),
     "LayerNorm uncorrelated coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation and the backward's centring term remain open (P0.10.1)",
     "random backward independence": "conditional modelling assumption — the CLT size of W0^T g needs the backward signal's dependence on W0 neither to add a larger Z-dot term nor to cancel it; Lean proves width-limit special cases at Gaussian init",
+    "update-input alignment": ("conditional modelling assumption — the muP LLN reading (recipe step 3): an aligned "
+                               "update acts on its tested input with gain fan_in; Lean proves the exact rank-one "
+                               "action and, under a tight nonzero alignment law, the readout exponent 1/2"),
+    "activation alignment": ("conditional modelling assumption, not proved — a growing sum of activation changes is "
+                             "read at the declared `Assumptions.activation_alignment`; aligned (LLN, the default) is "
+                             "an upper bound, independent (CLT) a typical reading that understates aligned changes"),
     "backward alignment": "conditional modelling assumption — a grown part's output side need not be aligned with the current backward signal; Lean proves only the exact rank-one identity",
     "adam_eps_above_noise": "conditional numerical regime — finite-width gradient noise can exceed Adam's damping",
     "attained step magnitude": "conditional modelling assumption — damping claims are upper bounds; step-1 attainment at init is proved for a norm gain (a batch: under an aggregated-cotangent condition), trained attainment is not derived (docs/research/gain_cotangent_nondegeneracy.md)",
@@ -595,6 +601,9 @@ RESEARCH_AREA_REASONS = {
     "VardimUniform": "research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem, not a shipped rule",
     "VardimPL": "research infrastructure for the pseudo-Lipschitz VarDim master theorem (round D), not a shipped rule",
     "HyperDepth": "executed Sinkhorn leakage, the sup-norm stack bound and consensus bounds on the executed stack; the per-op Sinkhorn leakage assumption (`Sinkhorn._leakage`) lists the first two as special cases, nothing reads the consensus claim, not a rule",
+    "Readouts": ("aligned-update exponent at a readout, a consequence of the stated update-input alignment that "
+                 "`rules.tested_use_stated` records where `rules.update_gains` reads an aligned update (no rule "
+                 "computes from it), and supporting lemmas toward p20 (in-law coupled composition) nothing cites"),
     "RouteFlips": "top-k selection flips on the executed route: size and event, what route.FIXED_SELECTION leaves out; no rule counts them",
     "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
     "HyperFeedback": "research context for the 2026-11-06 gain-1-cycle finding, not a rule",

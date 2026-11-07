@@ -16,8 +16,8 @@ import torch
 from experiments.precision_emulation import recursive_sum, relative_rms_error
 from experiments.reporting import slope
 from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint, parameterize
-from tensor_engine.assumptions import (NORMALIZED_STREAM_TRANSPORT, ROUTED_SELECTION, TRAINED_GAIN_READING, UNIFORM_IDS,
-                                       Assumptions)
+from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, ROUTED_SELECTION,
+                                       TRAINED_GAIN_READING, UNIFORM_IDS, Assumptions)
 from tensor_engine.exponents import ONE
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.frontend import trace
@@ -669,12 +669,16 @@ HAND = {
         ("window", ONE, ONE, (TAP_INDEPENDENCE,) + TR), ("window gradient", ONE, ONE, TR),
         ("weight gradient", B, B / 2, STRUCTURAL)]),
     "delta_rule": ("delta_rule", delta_rule_graph, "o", "training", [
-        ("memory", ONE, ONE, (UNCORRELATED_SCORES,) + TR), ("read", W, W, (UNCORRELATED_SCORES,) + TR),
-        ("erasure", W, W, (UNCORRELATED_SCORES,) + TR), ("state gradient", ONE, ONE, TR),
+        ("memory", ONE, ONE, (UNCORRELATED_SCORES,) + TR),
+        ("read", W, W, (UNCORRELATED_SCORES,) + TR + (ACTIVATION_ALIGNMENT,)),
+        ("erasure", W, W, (UNCORRELATED_SCORES,) + TR + (ACTIVATION_ALIGNMENT,)),
+        ("state gradient", ONE, ONE, TR),
         ("value-channel gradient", W, W, TR), ("key-channel gradient", W, W, TR)]),
     "delta_rule-init": ("delta_rule", delta_rule_graph, "o", "init", [
-        ("memory", ONE, ONE, (UNCORRELATED_SCORES,) + TR), ("read", W, W, (UNCORRELATED_SCORES,) + TR),
-        ("erasure", W, W, (UNCORRELATED_SCORES,) + TR), ("state gradient", ONE, ONE, STRUCTURAL),
+        ("memory", ONE, ONE, (UNCORRELATED_SCORES,) + TR),
+        ("read", W, W, (UNCORRELATED_SCORES,) + TR + (ACTIVATION_ALIGNMENT,)),
+        ("erasure", W, W, (UNCORRELATED_SCORES,) + TR + (ACTIVATION_ALIGNMENT,)),
+        ("state gradient", ONE, ONE, STRUCTURAL),
         ("value-channel gradient", W, W / 2, STRUCTURAL), ("key-channel gradient", W, W / 2, STRUCTURAL)]),
     "hyper_residual": ("hyper_residual", hyper_graph, "res", "training", [
         ("streams", ONE, ONE, STRUCTURAL), ("depth", L, L, (FIXED_MIXING,) + TR), ("depth gradient", L, L, TR),

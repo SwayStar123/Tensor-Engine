@@ -4,9 +4,9 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 `docs/todo.md`. A snapshot: check it against `gh pr list` and `git log origin/master`.
 
 ## Open PRs
-- Fix rounds: #134 (80b). #138 (85c, re-review round 2: regime reporting by replay, eager rulelang gains, shortconv
-  premise, sweep counters).
-- Task 95 (moonshots 3): #145 (p27), #146 (p24), #147 (p26), #143 (P29–P35 prompts, p25 triage): self-check. Open:
+- Fix rounds: #134 (80b). #138 merged.
+- Task 95 (moonshots 3): #145 (p27), #146 (p24), #147 (p26), #143 (P29–P35 prompts, p25 triage): self-check
+  (stalled on chansey's weekly limit until Sun 02:30). Open:
   attention / pool with keys and values from one input (measured o ~ max(T^-1/2, n^-1/2), engine −1/2).
 - Master defect (from #138's run, plausible per review, not yet confirmed): RuleCheck
   `test_every_branch_of_a_modelled_rule_is_exercised` fails; `rules.py` `gain_helper.wrapped` arm has no recorder.

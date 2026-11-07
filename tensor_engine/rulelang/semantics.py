@@ -9,7 +9,7 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
-from ..claims.core import gradient_of, read_under
+from ..claims.core import effect_regimes, gradient_of, held_regimes, log_regimes, read_under
 from ..errors import DerivationError
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
@@ -52,6 +52,7 @@ class _Env:
     assumptions: Callable       # read only by the rules that need them (as is the factor)
     factor: Callable
     bound: dict = field(default_factory=dict)
+    held: dict = field(default_factory=dict)        # the regimes each bound value's reading read (`_eval_Let`)
     item: int | None = None     # the input an `Each` is at
 
     @property
@@ -117,6 +118,17 @@ def _components(e: Expr, env) -> list[tuple[int, list]]:
     return [(i, rules._present_terms(c, (i,), **combo)) for combo in combos for i in range(len(c.terms))]
 
 
+def _effect(evaluator):
+    """An effect's evaluator (emitted terms, requirements, regime reads): it runs whatever the enclosing terms become,
+    so the regimes its readings read pass every hold (`claims.core.effect_regimes`)."""
+    @functools.wraps(evaluator)
+    def run(node, env) -> list:
+        with effect_regimes():
+            return evaluator(node, env)
+    return run
+
+
+@_effect
 def _eval_Acting(node, env) -> list:
     to_init, to_grown = rules.acting_routes(env.ctx.channel, node.decorrelates)
     out = []
@@ -204,18 +216,32 @@ def _eval_Unit(node, env) -> list:
     return [ONE]
 
 
-def _eval_Sum(node, env) -> list:
-    out = evaluate(node.parts[0], env)
-    for part in node.parts[1:]:
-        terms = evaluate(part, env)
-        out = [t + u for t in out for u in terms]
+def _used(evaluate_terms) -> list:
+    """``evaluate_terms()``, the regimes its readings read logged only if its terms are present: a part of an absent
+    sum or difference reads nothing the result rests on."""
+    with held_regimes() as held:
+        out = evaluate_terms()
+    if out:
+        log_regimes(held)
     return out
 
 
+def _eval_Sum(node, env) -> list:
+    def terms():
+        out = evaluate(node.parts[0], env)
+        for part in node.parts[1:]:
+            parts = evaluate(part, env)
+            out = [t + u for t in out for u in parts]
+        return out
+    return _used(terms)
+
+
 def _eval_Sub(node, env) -> list:
-    terms = evaluate(node.a, env)
-    b = _one(evaluate(node.b, env), "subtrahend")
-    return [t - b for t in terms]
+    def terms():
+        found = evaluate(node.a, env)
+        b = _one(evaluate(node.b, env), "subtrahend")
+        return [t - b for t in found]
+    return _used(terms)
 
 
 def _eval_Scale(node, env) -> list:
@@ -295,18 +321,23 @@ def _eval_Need(node, env) -> list:
 
 
 def _eval_Let(node, env) -> list:
-    outer = env.bound
-    env.bound = {**outer, node.name: evaluate(node.value, env)}
+    """The body with the name bound; the regimes the value's reading read are logged where a `Ref` uses it."""
+    outer, outer_held = env.bound, env.held
+    with held_regimes() as held:
+        value = evaluate(node.value, env)
+    env.bound, env.held = {**outer, node.name: value}, {**outer_held, node.name: held}
     try:
         return evaluate(node.body, env)
     finally:
-        env.bound = outer
+        env.bound, env.held = outer, outer_held
 
 
 def _eval_Ref(node, env) -> list:
+    log_regimes(env.held.get(node.name))
     return env.bound[node.name]
 
 
+@_effect
 def _eval_Require(node, env) -> list:
     terms = evaluate(node.e, env)
     if terms:
@@ -342,6 +373,7 @@ def _regime_input(node: Regime, op) -> int | None:
     return slot_index(op, node.input_index) if isinstance(node.input_index, str) else node.input_index
 
 
+@_effect
 def _eval_Regime(node, env) -> list:
     gain = _one(evaluate(node.gain, env), "regime gain")
     index = _regime_input(node, env.op)
@@ -359,6 +391,7 @@ def _eval_Regime(node, env) -> list:
     return []
 
 
+@_effect
 def _eval_Emit(node, env) -> list:
     for t in evaluate(node.e, env):
         env.ctx.emit(rules.Channel(node.channel), t)
@@ -401,6 +434,13 @@ def _eval_UpdateGains(node, env) -> list:
 
 
 def _eval_OnTestedInput(node, env) -> list:
+    if node.fan_in is not None:
+        with _unrecorded():
+            fan_in = _one(evaluate(node.fan_in, env), "fan_in")
+            positions = ONE if node.positions is None else _one(evaluate(node.positions, env), "positions")
+        routed = node.routed is not None and holds(node.routed, env)
+        read_under(*rules.tested_use_stated(rules.param_structure(env.op, env.a), positions, fan_in, routed))
+        return evaluate(node.e, env)
     fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)
     read_under(*rules.tested_use_stated(how, positions, fan_in, node.routed is not None and holds(node.routed, env)))
     return rules.update_gains(fan_in, fan_out, how, positions, rank, node.e.part)

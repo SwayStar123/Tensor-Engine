@@ -865,3 +865,43 @@ def test_executed_adam_two_sided_regimes():
         gt = gmin + (gmax - gmin) * torch.rand(4, 5, generator=gen, dtype=torch.float64)
         u = chain_direction("adam", gt, state, t, (0.9, 0.999), eps)
         assert torch.all(u >= gmin / (gmax + eps) - 1e-12) and torch.all(u <= gmax / (gmin + eps) + 1e-12)
+
+
+# ----- ADAM_DAMPING's executed-op conjuncts (Ops.adamUpdate) on the shipped Elementwise -----------------------------
+
+def _moments(grads, betas):
+    """Per step: the shipped Elementwise's bias-corrected (m_hat, sqrt v_hat) over the rows of grads."""
+    transform, state = Elementwise(), {}
+    return [tuple(x.clone() for x in transform.moments(g.clone(), state, betas, 0.0)) for g in grads]
+
+
+def _update(grads, betas, eps):
+    """Execute the shipped elementwise Adam transform over one gradient history."""
+    transform, state = Elementwise(), {}
+    return torch.stack([transform.execute(g.clone(), state, t, betas, eps) for t, g in enumerate(grads, 1)])
+
+
+@pytest.mark.parametrize("seed", range(5))
+@pytest.mark.parametrize("c", [1e-3, 0.37, 1.0, 40.0])
+def test_scaling_gradients_is_dividing_eps(seed, c):
+    gen = torch.Generator().manual_seed(seed)
+    grads = torch.randn(12, 7, generator=gen, dtype=torch.float64)
+    betas, eps = (0.9, 0.95), 0.2
+    scaled = _update(c * grads, betas, eps)
+    divided = _update(grads, betas, eps / c)
+    assert torch.allclose(scaled, divided, rtol=1e-12, atol=1e-14)
+    # lr and eps scaled with the gradient: the raw step eta * update is exactly c times the unscaled one
+    eta = 0.3
+    assert torch.allclose(eta * c * _update(c * grads, betas, eps * c), c * eta * _update(grads, betas, eps),
+                          rtol=1e-12, atol=1e-14)
+
+
+@pytest.mark.parametrize("seed", range(5))
+@pytest.mark.parametrize("c", [1e-3, 0.05, 1.0])
+def test_fixed_eps_update_is_linear_up_to_the_quadratic_remainder(seed, c):
+    gen = torch.Generator().manual_seed(100 + seed)
+    grads = torch.randn(10, 6, generator=gen, dtype=torch.float64)
+    betas, eps = (0.9, 0.99), 0.5
+    for update, (m_hat, root) in zip(_update(c * grads, betas, eps), _moments(grads, betas)):
+        bound = (c / eps) ** 2 * m_hat.abs() * root
+        assert ((update - c / eps * m_hat).abs() <= bound * (1 + 1e-12) + 1e-15).all()
