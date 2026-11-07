@@ -92,17 +92,18 @@ def _decay_runs(rng, n, decay, noise=0.05):
     return np.sqrt(law * (1 + noise))
 
 
-@pytest.mark.parametrize("count", [4, 6])
+@pytest.mark.parametrize("count", [3, 4, 6])
 def test_decay_power_matches_the_noncentral_hotelling_law_and_the_gates_rate(count):
     """At an exact law (null set {0}) `seeds.decay_power`'s draws of (z̄, S) reproduce Hotelling's noncentral law,
     (n − p) T² / (p (n − 1)) ~ F(p, n − p, n μᵀΣ_z⁻¹μ) (`seeds.decayed`), and the gate's own rate (`coord.low_side` on
     RMS drawn around the decayed curve at the pilot's correlated covariance), each within four Monte Carlo standard
-    errors. A 2000-seed pilot: this tests the formula, not the 3-seed plug-in."""
+    errors. A 2000-seed pilot: this tests the formula, not the 3-seed plug-in. p = 2: 3 seeds (the pilot's count, one
+    denominator df) are the fewest the test runs at, with little power; 4 and 6 sit mid-curve."""
     rng = np.random.default_rng(4)
     fit = coord.low_side(0.0, 2, [0.5], DECAY_RATIOS, _decay_runs(rng, 2000, 0.0))
     level = 0.01
     p = seeds.decay_power(fit, count, level)
-    assert 0.1 < p < 0.95
+    assert (0.1 < p < 0.95) if count > 3 else (level < p < 0.1)
     _, mu, cov = seeds.decayed(fit)
     df = (fit["p"], count - fit["p"])
     threshold = coord.lack_of_fit_threshold(level, fit["p"], count) * df[1] / (fit["p"] * (count - 1))
@@ -124,20 +125,27 @@ def test_seed_count_is_minimal_in_both_powers_and_uses_the_gates_level():
     level = coord.test_level(2)
     found, effects = seeds.seed_count(rows, level)
     n = found["n"]
-    assert n > 2 and found["se"] == math.sqrt(coord.POWER * (1 - coord.POWER) / seeds.DRAWS)
+    assert n > 2
 
     def both(row, count):
         f = row["low_side"][0]
         return seeds.power(f["a"], f["se"] * math.sqrt(f["df"] + 1), count, level), seeds.decay_power(f, count, level)
+
+    def lowest(count):
+        return min(min(both(row, count)) for row in rows)
+
+    for end, target in zip(found["band"], (coord.POWER - 2 * found["se"], coord.POWER + 2 * found["se"])):
+        assert lowest(end) >= target > lowest(end - 1)    # the band: the smallest power's crossings of POWER -+ 2 se
 
     assert min(min(both(row, n)) for row in rows) >= coord.POWER > min(min(both(row, n - 1)) for row in rows)
     assert [(e["power"], e["decay_power"]) for e in effects] == [both(row, n) for row in rows]
     assert [e["power_below"] for e in effects] == [min(both(row, n - 1)) for row in rows]
 
 
-def test_refuses_a_law_curve_not_positive_or_one_the_decay_lies_in():
-    """A row whose pilot law curve is not positive at every width, or whose law carries the n^-DECAY decay itself (a
-    term r^(power (e - DECAY)): μ = 0), gives the lack-of-fit test nothing to see: no count, naming the row."""
+def test_refuses_a_law_curve_not_positive_and_leaves_a_law_carrying_the_decay_unpowered():
+    """A row whose pilot law curve is not positive at every width gives no count, naming the row. A law carrying the
+    n^-DECAY decay itself (a term r^(power (e - DECAY)): μ = 0, in every null set) is the unpowered case
+    (`coord.in_null`): the row keeps its t-test and sets no decay power."""
     rng = np.random.default_rng(5)
     rows = _rows(rng, 30)
     rows[0]["low_side"][0]["curve"] = [1.0, 0.5, -0.1, 0.2]
@@ -148,9 +156,8 @@ def test_refuses_a_law_curve_not_positive_or_one_the_decay_lies_in():
     fit["curve"] = [1.0] * len(RATIOS)
     assert np.abs(seeds.decayed(fit)[1]).max() < 1e-12
     rows[0] = _rows(rng, 30)[0]
-    n, reasons = _count(rows)
-    assert n is None and reasons == [f"engine forward y: its law carries the n^-{coord.DECAY} decay (μ = 0): the "
-                                     "lack-of-fit test cannot see it"]
+    n, effects = _count(rows)
+    assert n is not None and effects[1]["decay_unpowered"] is True and effects[1]["decay_power"] is None
 
 
 def test_refuses_a_pilot_covariance_singular_on_the_lack_of_fit_residuals():
@@ -164,10 +171,13 @@ def test_refuses_a_pilot_covariance_singular_on_the_lack_of_fit_residuals():
 def test_a_row_whose_null_set_holds_the_decay_sets_no_decay_power():
     """A row whose null set K (`coord.mix_null`) contains its decayed lack-of-fit mean μ = Qᵀρ (ρ the decayed curve's
     relative residual off the law, within the box) cannot be shown free of a slow decay (the test holds its level there
-    at every count): it is flagged, at distance 0 to rounding, and sets no decay power, while its t-test still sets the count; the
-    count is the other rows' and its own t-test's. A box half that wide leaves μ outside K: a count larger than at
-    K = {0}."""
+    at every count): it is flagged (`coord.in_null`) and sets no decay power, while its t-test still sets the count;
+    the count is the other rows' and its own t-test's. A box half that wide leaves μ outside K: a count larger than at
+    K = {0}. Close ratios make the decay small against the noise, so its covariance is cut 100-fold (counts within
+    `seeds.CAP`)."""
     rows = _rows(np.random.default_rng(3), 30)
+    for row in rows:
+        row["low_side"][0]["sigma"] = (0.01 * np.asarray(row["low_side"][0]["sigma"])).tolist()
     fit = rows[0]["low_side"][0]
     q, _, _ = seeds.decayed(fit)
     residual = np.abs(q @ q.sum(axis=0))
@@ -175,7 +185,7 @@ def test_a_row_whose_null_set_holds_the_decay_sets_no_decay_power():
     fit["null"] = {"lo": (-1.5 * residual).tolist(), "hi": (1.5 * residual).tolist()}
     n, effects = _count(rows)
     flagged, other = effects
-    assert flagged["decay_unpowered"] is True and flagged["decay_distance"] < 1e-20 and flagged["decay_power"] is None
+    assert flagged["decay_unpowered"] is True and flagged["decay_distance"] == 0 and flagged["decay_power"] is None
     assert other["decay_unpowered"] is False and other["decay_power"] >= coord.POWER
     level = coord.test_level(2)
 
@@ -206,13 +216,51 @@ def test_refuses_a_nonfinite_effect_naming_the_row():
     assert len(reasons) == 1 and "engine forward x" in reasons[0] and "a = inf" in reasons[0]
 
 
-def test_a_tiny_effect_gets_a_large_minimal_count_quickly():
+def test_smallest_is_the_first_n_of_a_monotone_step_and_none_past_its_cap():
+    for step in (2, 3, 17, 64, 1000):
+        assert seeds.smallest(lambda n: n >= step, 2) == step
+    assert seeds.smallest(lambda n: n >= 17, 20) == 20
+    assert seeds.smallest(lambda n: n >= 17, 2, cap=16) is None
+    assert seeds.smallest(lambda n: n >= 17, 2, cap=17) == 17
+
+
+def _monotone_power(n):
+    return 1 - math.exp(-n / 10)    # reaches 0.95 first at n = 30
+
+
+def test_estimate_bands_a_monotone_crossing_and_passes_its_neighbourhood():
+    """Exactly monotone: the count is the crossing, the band the crossings of POWER ∓ 2 se, the neighbourhood consistent."""
+    reps = 2000
+    se = math.sqrt(coord.POWER * (1 - coord.POWER) / reps)
+    found = seeds.estimate(_monotone_power, coord.POWER, reps, 2)
+    crossing = [math.ceil(-10 * math.log(1 - p)) for p in (coord.POWER, coord.POWER - 2 * se, coord.POWER + 2 * se)]
+    assert [found["n"], *found["band"]] == crossing and found["monotone"] is True and found["se"] == se
+    assert found["band"][0] < found["n"] < found["band"][1]
+    assert seeds.estimate(_monotone_power, coord.POWER, reps, 2, cap=29) is None
+    assert seeds.estimate(_monotone_power, coord.POWER, reps, 2, cap=31)["band"][1] is None    # beyond the cap
+    with pytest.raises(ValueError, match="too few"):
+        seeds.estimate(_monotone_power, coord.POWER, 50, 2)
+
+
+def test_estimate_reports_a_planted_non_monotone_neighbourhood():
+    """A dip below POWER at n + 1, which the bisection never evaluates: the count stays 30, flagged non-monotone."""
+    found = seeds.estimate(lambda n: 0.5 if n == 31 else _monotone_power(n), coord.POWER, 2000, 2)
+    assert found["n"] == 30 and found["monotone"] is False
+
+
+def test_a_tiny_effect_gets_a_large_minimal_count_quickly_and_none_past_the_cap():
+    """a / spread = 0.01 needs about 1.5·10⁵ seeds; 0.0003, about 1.7·10⁸, past `seeds.CAP`: no count, said so."""
     rows = _rows(np.random.default_rng(3), 30)
+    for row in rows:    # the decay's own count, at these close ratios, would exceed the t's
+        row["low_side"][0]["sigma"] = (1e-4 * np.asarray(row["low_side"][0]["sigma"])).tolist()
     fit = rows[0]["low_side"][0]
-    fit["a"] = 1e-3 * fit["se"] * math.sqrt(fit["df"] + 1)
+    spread = fit["se"] * math.sqrt(fit["df"] + 1)
+    fit["a"] = 3e-4 * spread
+    assert _count(rows) == (None, [f"the powers do not reach {coord.POWER} by {seeds.CAP} seeds"])
+    fit["a"] = 1e-2 * spread
     level = coord.test_level(2)
     n, effects = _count(rows)
-    assert n > 1e6
+    assert 1e5 < n < seeds.CAP
     def lowest(count):
         return min(seeds.power(e["a"], e["spread"], count, level) for e in effects)
     assert lowest(n) >= coord.POWER > lowest(n - 1)
@@ -434,10 +482,12 @@ def test_conformance_count_refuses_an_empty_record_a_measurement_error_and_a_non
     assert count is None and len(reasons) == 1 and "grad" in reasons[0] and "nan" in reasons[0]
 
 
-def test_conformance_count_refuses_a_check_without_seed_variation():
+def test_conformance_count_powers_a_check_without_seed_variation_at_the_pilots_seeds():
+    """se 0 (a check the seed cannot move): margin 0 at every count, so the count is the other checks'."""
     level = coord.test_level(2)
-    count, reasons = seeds.conformance_count(_record([_pilot_check("flat", 0.0), _pilot_check("ok", 0.01)]), level)
-    assert count is None and len(reasons) == 1 and "flat" in reasons[0] and "no seed variation" in reasons[0]
+    count, checks = seeds.conformance_count(_record([_pilot_check("flat", 0.0), _pilot_check("ok", 0.01)]), level)
+    assert count == seeds.conformance_count(_record([_pilot_check("ok", 0.01)]), level)[0]
+    assert checks[0]["power"] == 1.0
 
 
 def test_the_conformance_record_counts_a_floored_check_as_two_tests():

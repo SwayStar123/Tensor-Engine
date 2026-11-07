@@ -362,11 +362,12 @@ def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_fast(tmp_path)
 @pytest.mark.slow
 def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_slowly(tmp_path):
     """lr ~ width^-0.3 at 30 seeds: the arm fails, through a change row whose lack-of-fit D² exceeds its Hotelling
-    quantile beyond its null set (`coord.mix_null`): the engine rows' decay sits 2.1-2.4 per seed from that set in the
-    CPU pilot (`seeds.seed_count`'s ``decay_distance``), a noncentrality about 65 at 30 seeds."""
+    quantile beyond its null set (`coord.mix_null`); every change row shows the decay, its seeds' mean residual outside
+    the null set (D² > 0), passing or not."""
     changes = _vanishing_run(tmp_path, 0.3, 30)
     fits = [fit for row in changes for fit in row["low_side"]]
     assert any(not fit["passed"] and fit["D2"] > fit["D2_threshold"] for fit in fits)
+    assert all(fit["D2"] > 0 for fit in fits)
 
 
 def test_coord_fails_an_undetermined_prediction(tmp_path):
@@ -729,7 +730,8 @@ def test_coord_reads_a_row_without_a_mix_to_first_order():
                    lambda r: 0.05 + 0.15 / r, FIRST_ORDER_SEEDS, np.random.default_rng(0))
     (fit,) = row["low_side"]
     assert fit["law"] == "RMS^2 = a n^0 + b n^-1" and fit["order"] == 1 and row["passed"] is True
-    z = np.asarray(fit["z"])
+    ys = np.array([row["rms"][str(w)] for w in GATE_WIDTHS]).T ** 2
+    z = ys / ys.mean(axis=0) @ coord.lack_of_fit_basis(fit["exponents"], fit["ratios"], ys.mean(axis=0))
     centre = z.mean(axis=0)
     assert fit["null"] == {"lo": [0.0] * 5, "hi": [0.0] * 5} and fit["p"] == 3
     assert fit["D2"] == pytest.approx(len(z) * centre @ np.linalg.solve(np.cov(z, rowvar=False), centre), rel=1e-9)
@@ -873,8 +875,9 @@ def _extreme_tie():
 @pytest.mark.parametrize("cov", [None, CORRELATED], ids=["independent", "correlated"])
 def test_coord_mixed_low_side_holds_its_level_at_the_null_sets_extreme_point(cov):
     """At level 0.05 and 10 seeds, a row whose lack-of-fit mean is an extreme point of its null set fails the lack of
-    fit at most at the level (four binomial standard errors), at independent and strongly correlated widths: the
-    distance test is exact at the boundary (the near end alone rejects at level / 2, the far end adds the rest)."""
+    fit at most at the level (four binomial standard errors), at independent and strongly correlated widths, and at
+    least half of it: at p = 1 the near end of the interval rejects at about level / 2, the far end adds little (the
+    test is conservative where the null set is not {0})."""
     draws, level = 4000, 0.05
     rate = _mixed_rates(_extreme_tie(), 10, draws, np.random.default_rng(5), level, cov)
     se = math.sqrt(level * (1 - level) / draws)

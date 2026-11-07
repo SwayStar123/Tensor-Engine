@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from experiments import coupled_widths, verdicts
 from experiments import coupling_stats as cs
 from experiments.release import analyze, sweep, train
+from experiments.release import seeds as release_seeds
 from experiments.release.config import RunConfig
 
 ROOT = Path(__file__).parents[1] / "results" / "coupled_optimum"
@@ -270,10 +271,10 @@ def loss_law(cube, grid, widths, slope):
 
 def shipped_count(cube, grid, widths, reps, seed=0):
     """The seed count in [2, COUNT_CAP] at which `shipped_rate` reaches verdicts.POWER on ``cube``'s `loss_law` at zero
-    drift (a `cs.estimate`); None above the cap. An assumption: the toy's measured drift would fail at every count."""
+    drift (a `seeds.estimate`); None above the cap. An assumption: the toy's measured drift would fail at every count."""
     mean, sigma, axis = loss_law(cube, grid, widths, 0.0)
-    return cs.estimate(lambda n: shipped_rate(mean, sigma, grid, axis, n, reps, seed), verdicts.POWER, reps, 2,
-                       COUNT_CAP)
+    return release_seeds.estimate(lambda n: shipped_rate(mean, sigma, grid, axis, n, reps, seed), verdicts.POWER, reps,
+                                  2, COUNT_CAP)
 
 
 def shipped_counted(cube, grid, widths, reps, seed=0):

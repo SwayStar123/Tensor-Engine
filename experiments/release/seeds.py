@@ -10,10 +10,11 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from .coord import (DECAY, PILOT_SEEDS, POWER, TOLERANCE, lack_of_fit_basis, lack_of_fit_threshold, n_fits,
+from .coord import (DECAY, PILOT_SEEDS, POWER, TOLERANCE, in_null, lack_of_fit_basis, lack_of_fit_threshold, n_fits,
                     null_distance, on_gpu, test_level)
 
 DRAWS = 4000    # `decay_power`'s Monte Carlo draws: se ≤ 0.0035 at POWER
+CAP = 1 << 24    # `seed_count`'s search cap (a guard against a search running away): a larger count is none
 
 
 def power(a, spread, seeds, level):
@@ -23,26 +24,26 @@ def power(a, spread, seeds, level):
     return float(stats.nct.sf(stats.t.isf(level, df), df, math.sqrt(seeds) * a / spread))
 
 
-def decayed(fit):
-    """(Q, μ, Σ_z) of a row on ``fit``'s pilot law (``fit["curve"]``) times n^-DECAY: Q `coord.lack_of_fit_basis` at
+def decayed(fit, decay=DECAY):
+    """(Q, μ, Σ_z) of a row on ``fit``'s pilot law (``fit["curve"]``) times n^-``decay``: Q `coord.lack_of_fit_basis` at
     that curve, μ = Qᵀ1 its per-seed lack-of-fit mean, Σ_z = QᵀΣQ with Σ the pilot's relative covariance
     (``fit["sigma"]``, multiplicative noise carried over to the decayed row: the approximation). None where the curve is
     not positive and finite at every width."""
     r = np.asarray(fit["ratios"], dtype=float)
-    curve = np.asarray(fit["curve"], dtype=float) * r ** (-DECAY * fit["power"])
+    curve = np.asarray(fit["curve"], dtype=float) * r ** (-decay * fit["power"])
     if not (np.isfinite(curve).all() and (curve > 0).all()):
         return None
     q = lack_of_fit_basis(fit["exponents"], r, curve)
     return q, q.sum(axis=0), q.T @ np.asarray(fit["sigma"], dtype=float) @ q
 
 
-def decay_power(fit, seeds, level, draws=DRAWS):
+def decay_power(fit, seeds, level, draws=DRAWS, decay=DECAY):
     """The probability that `coord.low_side`'s lack-of-fit test (D² past `coord.lack_of_fit_threshold`, null set
-    ``fit["null"]``) fails a row on ``fit``'s law times n^-DECAY at ``seeds`` seeds, over ``draws`` draws of its exact
+    ``fit["null"]``) fails a row on ``fit``'s law times n^-``decay`` at ``seeds`` seeds, over ``draws`` draws of its exact
     law for Gaussian z (`decayed`): z̄ ~ N(μ, Σ_z / n), (n − 1) S ~ Wishart(Σ_z, n − 1) by Bartlett's decomposition.
     The normals and the uniforms behind its chi-squares are fixed, so draws are common random numbers across counts.
     The t-test on a may fire too, so detection is at least this."""
-    q, mu, cov = decayed(fit)
+    q, mu, cov = decayed(fit, decay)
     p = len(mu)
     rng = np.random.default_rng(0)
     centre, lower, uniform = (rng.standard_normal((draws, p)), np.tril(rng.standard_normal((draws, p, p)), -1),
@@ -74,9 +75,9 @@ def smallest(enough, start, cap=math.inf):
 
 def estimate(power, target, reps, start, cap=math.inf):
     """A seed count from a simulated ``power`` (over ``reps`` draws): {"n": `smallest`'s crossing of ``target``, which
-    assumes a monotone power, "band": [the crossings of target ∓ 2 se] (se = √(P(1 − P) / reps) at P = ``target``; None
-    where not reached by ``cap``), "monotone": whether the power misses ``target`` on n − 2..n − 1 and reaches it on
-    n..n + 2 (within [start, cap])}; None where ``target`` is not reached by ``cap``."""
+    assumes a monotone power, "band": [the crossings of target ∓ 2 se] (None where not reached by ``cap``), "monotone":
+    whether the power misses ``target`` on n − 2..n − 1 and reaches it on n..n + 2 (within [start, cap]), "se":
+    √(P(1 − P) / reps) at P = ``target``}; None where ``target`` is not reached by ``cap``."""
     se = math.sqrt(target * (1 - target) / reps)
     if not target + 2 * se < 1:
         raise ValueError(f"{reps} draws are too few to band a crossing of {target}")
@@ -86,7 +87,7 @@ def estimate(power, target, reps, start, cap=math.inf):
         return None
     low, high = (smallest(lambda k: rate(k) >= t, start, cap) for t in (target - 2 * se, target + 2 * se))
     near = range(max(start, n - 2), int(min(cap, n + 2)) + 1)
-    return {"n": n, "band": [low, high], "monotone": all((rate(k) >= target) == (k >= n) for k in near)}
+    return {"n": n, "band": [low, high], "monotone": all((rate(k) >= target) == (k >= n) for k in near), "se": se}
 
 
 def margin_power(spread, seeds, level, one_sided):
@@ -101,15 +102,17 @@ def margin_power(spread, seeds, level, one_sided):
 def seed_count(rows, level, draws=DRAWS):
     """(the seed count at which every low-side fit of the pilot's ``rows`` (`coord.criteria`, judged) reaches POWER at
     ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`, over ``draws`` draws), an
-    `estimate`: {"n", "band", "monotone"} with the Monte Carlo ``se`` at POWER; each fit's a, spread and powers. None,
-    with the reasons, where the pilot cannot support it). The effect, spread and covariance are the pilot's: a, its
-    per-seed standard deviation and its relative covariance across widths. A pilot row undetermined other than as
-    reported, with a <= 0 or a non-finite a or spread, whose law curve is not positive (`decayed`), whose law carries
-    the decay (μ = 0: the test cannot see it) or whose covariance is singular on the lack-of-fit residuals (Σ_z) leaves
-    the count undetermined. A row whose decayed μ lies in the null set K (`coord.null_distance` 0: the test holds its
-    level there at every count, so no count reaches POWER) cannot be shown free of a slow decay: it keeps its tests but
-    sets no decay power (``decay_unpowered``). Each effect records whether its row failed in the pilot (the slope check,
-    the lack-of-fit test)."""
+    `estimate` up to CAP of the smallest of these powers; each fit's a, spread and powers. None, with the reasons, where
+    the pilot cannot support it). The effect, spread and covariance are the pilot's plug-ins: a, its per-seed standard
+    deviation and its relative covariance across widths, whose sampling error (at 3 seeds, far beyond the Monte Carlo
+    se) the count does not carry. The band and se are those of the smallest power as one simulated curve (every row
+    shares the draws), not of per-row crossings. A pilot row undetermined other than as reported, with a <= 0 or a
+    non-finite a or spread, whose law curve is not positive (`decayed`) or whose covariance is singular on the
+    lack-of-fit residuals (Σ_z) leaves the count undetermined, as does a count beyond CAP. A row whose decayed mean μ
+    lies in the null set K (`coord.in_null`; μ = 0 included: its law carries the decay), where the test holds its level
+    at every count, cannot be shown free of a slow decay: it keeps its tests but sets no decay power
+    (``decay_unpowered``). Each effect records whether its row failed in the pilot (the slope check, the lack-of-fit
+    test)."""
     reasons = [f"{row['arm']} {row['quantity']} {row['tensor']}: undetermined: {row['undetermined']}"
                for row in rows if row["undetermined"] and not row["reported"]]
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
@@ -125,14 +128,11 @@ def seed_count(rows, level, draws=DRAWS):
             reasons.append(f"{name}: its law curve times n^-{DECAY} is not positive and finite")
             continue
         q, mu, cov = found
-        if mu @ mu <= (len(q) * np.finfo(float).eps) ** 2:
-            reasons.append(f"{name}: its law carries the n^-{DECAY} decay (μ = 0): the lack-of-fit test cannot see it")
-        elif np.linalg.eigvalsh(cov)[0] <= len(q) * np.finfo(float).eps * np.trace(cov):
+        if np.linalg.eigvalsh(cov)[0] <= len(q) * np.finfo(float).eps * np.trace(cov):
             reasons.append(f"{name}: the pilot's covariance is singular on the lack-of-fit residuals")
-        else:
-            e["decay_distance"] = float(null_distance(mu, cov, q, e["fit"]["null"], 1))
-            e["decay_unpowered"] = bool(e["decay_distance"]
-                                        <= (len(q) * np.finfo(float).eps) ** 2 * (mu @ np.linalg.solve(cov, mu)))
+            continue
+        e["decay_unpowered"] = in_null(mu, q, e["fit"]["null"])
+        e["decay_distance"] = 0.0 if e["decay_unpowered"] else float(null_distance(mu, cov, q, e["fit"]["null"], 1))
     if reasons or not fits:
         return None, reasons or ["the pilot has no low-side fit"]
 
@@ -144,8 +144,9 @@ def seed_count(rows, level, draws=DRAWS):
         return min(x for e in effects for x in powers(e, seeds) if not math.isnan(x))
 
     start = max(2, *(e["fit"]["p"] + 1 for e in effects))       # Hotelling's T² needs more seeds than p
-    count = estimate(lowest, POWER, draws, start)
-    count["se"] = math.sqrt(POWER * (1 - POWER) / draws)
+    count = estimate(lowest, POWER, draws, start, CAP)
+    if count is None:
+        return None, [f"the powers do not reach {POWER} by {CAP} seeds"]
     seeds = count["n"]
     for e in effects:
         e["power"], decay = powers(e, seeds)
@@ -159,7 +160,8 @@ def conformance_count(record, level):
     """(the smallest seed count >= the pilot's at which every check of the pilot's module_conformance ``record``
     (`coord.conformance_record`) reaches POWER at ``level`` (`margin_power`), each check with its pilot slope, spread
     and power; None, with the reasons, where the pilot cannot support one: a measurement error, no checks, or a check
-    without a finite, positive standard error)."""
+    without a finite standard error). A check with no seed variation (standard error 0: one the seed cannot move, e.g.
+    the loss input's gradient under `validate`'s linear loss) has margin 0 at every count, as `validate.gate` reads it."""
     checks = record["checks"]
     if record["error"] is not None:
         return None, [f"module_conformance: {record['error']}"]
@@ -167,8 +169,6 @@ def conformance_count(record, level):
         return None, ["module_conformance: the pilot ran no checks"]
     reasons = [f"module_conformance {c['quantity']} {c['name']}: standard error {c['se']}"
                for c in checks if not math.isfinite(c["se"])]
-    reasons += [f"module_conformance {c['quantity']} {c['name']}: no seed variation (standard error 0)"
-                for c in checks if c["se"] == 0]
     if reasons:
         return None, reasons
     spreads = [c["se"] * math.sqrt(c["seeds"]) for c in checks]

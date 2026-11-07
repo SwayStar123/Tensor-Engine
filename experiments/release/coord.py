@@ -269,6 +269,17 @@ def null_distance(centre, cov, basis, null, seeds):
     return seeds * 2 * np.reshape(cost, b.shape[:-1])
 
 
+def in_null(centre, basis, null):
+    """Whether ``centre`` (p) lies in K = {Qᵀρ : lo ≤ ρ ≤ hi} (`null_distance`), decided in the identity metric, where
+    the bounded least squares is well conditioned (Q orthonormal): squared distance ≤ √eps |centre|² + (W eps)², the
+    floor reading a centre within rounding of 0 (which K always holds) as 0."""
+    centre = np.asarray(centre, dtype=float)
+    width = len(basis)
+    distance = null_distance(centre, np.eye(len(centre)), basis, null, 1)
+    eps = np.finfo(float).eps
+    return bool(distance <= math.sqrt(eps) * centre @ centre + (width * eps) ** 2)
+
+
 def low_side(e, power, drops, ratios, seeds, null=None):
     """The law a row's crossovers declare (`row_law`, `law_drops`), RMS^power = a r^(power e) + sum_i b_i
     r^(power (e - drops_i)) with r the width over the base width, fitted per seed (``seeds``: per seed, the RMS at each
@@ -276,15 +287,15 @@ def low_side(e, power, drops, ratios, seeds, null=None):
     standard error over the seeds and their degrees of freedom; the largest cosine between the leading term and another
     over the ratios (near 1: barely separable, which the standard error carries); and the lack-of-fit distance D²
     (`null_distance`) of the per-seed residuals z_s = Qᵀ(y_s / ȳ) (`lack_of_fit_basis`, p columns) to the null set
-    K = {Qᵀρ : ρ in ``null``}, the law's relative residual off a true row (`mix_null`; None: 0, an exact law), with
-    their sample covariance S (ddof 1): D² = min over m in K of n (z̄ − m)ᵀ S⁻¹ (z̄ − m). Exact at any cross-width
-    covariance (`fit_passes`): for a true mean μ in K, D² ≤ n (z̄ − μ)ᵀ S⁻¹ (z̄ − μ), which for Gaussian z is
-    Hotelling's T²(p, n − 1) whatever Σ_z, so P(D² > its quantile) ≤ its level. Approximations: Gaussian seeds, and ȳ
-    in place of the true mean in z (second order in the seed mean's relative error). ``sigma``: the seeds' relative
-    covariance across widths (of y_s / ȳ, ddof 1), for the power rule. Unidentifiable (a reason, not a fit) without more
-    widths than terms (no fit to test), with fewer than two seeds or no more seeds than p (S singular), or seeds that do
-    not vary. A term the law omits (`law_drops`) biases a with its own sign, which is not derived, and enters D² as far
-    as the law cannot carry it."""
+    K = {Qᵀρ : ρ in ``null``} (`mix_null`; None: {0}, an exact law), with S their sample covariance (ddof 1):
+    D² = min over m in K of n (z̄ − m)ᵀ S⁻¹ (z̄ − m) ≤ n (z̄ − μ)ᵀ S⁻¹ (z̄ − μ) for the true mean μ in K, which is
+    Hotelling's T²(p, n − 1) for Gaussian z: level ≤ α at every cross-width covariance (`fit_passes`), exact at
+    K = {0}, conservative where K ≠ {0} (≈ α/2 at an end of the interval K at p = 1). Approximations: Gaussian seeds,
+    and ȳ in place of the true mean in z (second order in the seed mean's relative error). ``sigma``: the seeds'
+    relative covariance across widths (of y_s / ȳ, ddof 1), for the power rule. Unidentifiable (a reason, not a fit)
+    without more widths than terms (no fit to test), with fewer than two seeds or no more seeds than p (S singular), or
+    seeds that do not vary (S singular relative to its trace). A term the law omits (`law_drops`) biases a with its own
+    sign, which is not derived, and enters D² as far as the law cannot carry it."""
     exponents = [power * e, *(power * (e - drop) for drop in drops)]
     names = ["b"] if len(drops) == 1 else [f"b{i}" for i in range(1, len(drops) + 1)]
     law = f"RMS^{power:g} = a n^{exponents[0] + 0.0:g}" + "".join(f" + {b} n^{x + 0.0:g}"     # + 0.0: no -0
@@ -312,14 +323,14 @@ def low_side(e, power, drops, ratios, seeds, null=None):
                                               "residuals singular"}
     z = ys @ q
     cov = np.atleast_2d(np.cov(z, rowvar=False, ddof=1))
-    if np.linalg.eigvalsh(cov)[0] <= 0:
+    if np.linalg.eigvalsh(cov)[0] <= p * np.finfo(float).eps * np.trace(cov):
         return {"law": law, "unidentifiable": f"{law}: the seeds' lack-of-fit residuals do not vary"}
     null = null or {"lo": [0.0] * len(r), "hi": [0.0] * len(r)}
     fitted = terms @ np.linalg.lstsq(terms, np.ones(len(r)), rcond=None)[0]     # the law at the seed means, relative
     unit = terms / np.linalg.norm(terms, axis=0)
     return {"law": law, "power": power, "exponents": exponents, "ratios": list(ratios),
             "curve": (fitted * mean).tolist(), "a": float(a.mean()), "se": se, "df": len(a) - 1, "p": p,
-            "null": null, "basis": q.tolist(), "z": z.tolist(), "sigma": np.cov(ys, rowvar=False, ddof=1).tolist(),
+            "null": null, "sigma": np.cov(ys, rowvar=False, ddof=1).tolist(),
             "D2": float(null_distance(z.mean(axis=0), cov, q, null, len(a))),
             "cosine": float(max(unit[:, 0] @ unit[:, i] for i in range(1, len(exponents))))}
 
