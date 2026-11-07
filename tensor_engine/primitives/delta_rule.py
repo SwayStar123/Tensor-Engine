@@ -16,8 +16,9 @@ Theory (claims in `tensor_engine.claims.recurrence`). Unrolled exactly (claims.D
 o_t = sum_s beta_s (q_t . Phi(t, s) k_s) v_s: a contraction over dk (q . k, like `contract`) followed by an
 unnormalised sum over the effective memory of positions (like `attend` without the softmax normalisation). At init
 both sums are CLT sums (random-sign scores, claims.DELTA_RULE_READOUT_MOMENT), aligned once trained. The memory is the
-op's ``memory``, a given scaling (default fixed: a decay bounded away from 1, or the erasure's), not derived. With
-erasure the transition is a contraction exactly when beta ||k||^2 <= 2 (claims.DELTA_RULE_CONTRACTION): the rule
+op's ``memory``, by default min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`effective_memory`);
+an erasing scan whose memory grows, default or declared, is refused (`UNVALIDATED_ERASING_MEMORY`).
+With erasure the transition is a contraction exactly when beta ||k||^2 <= 2 (claims.DELTA_RULE_CONTRACTION): the rule
 requires beta ||k||^2 = O(1) at init and once trained, and reads beta and the key's length Theta(1) (a desideratum:
 an erasure that vanishes is degenerate). The state is at most memory x write (claims.DELTA_RULE_STATE_BOUND); the
 gradients are the exact vector-Jacobian products of the read and of one step (claims.DELTA_RULE_BACKWARD_*).
@@ -31,7 +32,7 @@ from .. import provenance, rulelang, rules
 from ..assumptions import TRAINED_GAIN_READING, Coherence, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from .. import claims as claim_registry
 from ..capture import Law, averaged
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, Envelope, Mono, Scale, mono_max, mono_min
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
@@ -50,10 +51,12 @@ UNCORRELATED_SCORES = Stated(
 
 EFFECTIVE_MEMORY = Stated(
     "effective memory",
-    "the delta rule's state sums over the op's ``memory`` past positions, a given scaling, not derived (default fixed: "
-    "a decay bounded away from 1, as certified for ``bounded_decay``, or an erasure with beta and ||k|| each Theta(1), "
-    "forgetting random keys in ~ dk / (beta ||k||^2) steps). The decay is read as Theta(1); a decay -> 0 shortens the "
-    "memory, making the rule an over-estimate",
+    "the delta rule's state holds min(sequence, decay horizon, erasure horizon) past positions (the op's ``memory`` "
+    "unless declared). The decay's horizon is read Theta(1), certified only for a gate whose rule establishes a "
+    "contraction gap (`DeltaRule.issues` reports one that does not); a decay -> 0 shortens it (an over-estimate). The "
+    "erasure's, at init with random keys, is ~ dk / (beta ||k||^2 (2 - beta ||k||^2)) (`DeltaRule.predict`), read "
+    "Theta(dk) at beta ||k||^2 bounded away from 0 and 2; trained keys are read at that horizon, not derived (aligned "
+    "keys erase faster)",
     consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
@@ -62,6 +65,12 @@ FIRST_ORDER_CHANGE = Stated(
     "others' values); products of two or more input changes are dropped, which is exact up to constants while each "
     "input changes by at most its own scale (dx <= x), as for its bounded or normalised inputs (sigmoid beta, a bounded "
     "decay, L2-normalised q and k) under maximal updates")
+
+UNVALIDATED_ERASING_MEMORY = (
+    "an erasing scan's change rules fail conformance at a growing memory: measured over a fixed-memory control at the "
+    "same sequence, one step's value and read changes fall below the rules' readings, where a non-erasing scan's "
+    "conform (tests/test_recurrence.py::test_a_growing_memory_along_width). Keep the memory fixed: give the scan a "
+    "decay without declaring a growing memory, or keep its sequence or key dim fixed")
 
 GRADIENT_INDEPENDENCE = Stated(
     "scan gradient independence",
@@ -79,6 +88,11 @@ INTEGRABLE_READ = Stated(
     "position's gradient is 7-9 times the others'; tests/test_tp_primitives.py::"
     "test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient). A rule that is linear in the gradient "
     "(SGD) sized from the bulk then over-steps those heads")
+
+
+def effective_memory(seq: Mono, key: Mono, decay: bool, erase: bool) -> Scale:
+    """min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`EFFECTIVE_MEMORY`)."""
+    return mono_min([seq] + ([ONE] if decay else []) + ([key] if erase else []))
 
 
 def _slot(name: str) -> Need:
@@ -247,7 +261,9 @@ class DeltaRule(Primitive):
     sums = Sums.DECLARED
 
     def stated(self, op, assumptions=None):
-        return self.assumes + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
+        bounded = op.attrs["erase"] or "decay" in op.attrs["slots"]
+        return (tuple(a for a in self.assumes if bounded or a is not EFFECTIVE_MEMORY)
+                + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ()))
 
     def sum_rule(self, op, d):
         """The state's sum over the memory and the read q . S and erasure k . S over dk, at the rule's own readings
@@ -290,26 +306,41 @@ class DeltaRule(Primitive):
                    name: str, memory: Mono | None = None, erase: bool = True) -> Tensor:
         """The gated delta-rule scan over positions (see the module docstring). q, k: (*lead, dk); v: (*lead, dv);
         decay: (*lead, dk) per channel, (*lead,) per head, or None (no decay); beta: (*lead,) or None (beta = 1).
-        ``memory``: how the effective number of past positions the state holds grows (default fixed; e.g. the
-        graph's ``seq`` for linear attention without decay). ``erase``: the delta rule's erasure (False: plain gated
-        linear attention)."""
+        ``memory``: how the number of past positions the state holds grows, by default `effective_memory`; without a
+        decay it is structural, so only that one may be declared. Raises on an envelope memory, one above ``seq``, and a
+        growing one on an erasing scan (`UNVALIDATED_ERASING_MEMORY`). ``erase``: False is gated linear attention."""
         if q.dims != k.dims or not q.dims:
-            raise ValueError(f"delta_rule: q {q.dims} and k {k.dims} must have the same, nonempty dims")
+            raise ValueError(f"delta_rule {name}: q {q.dims} and k {k.dims} must have the same, nonempty dims")
         lead = q.dims[:-1]
         if not v.dims or v.dims[:-1] != lead:
-            raise ValueError(f"delta_rule: v {v.dims} must be (*{lead}, dv)")
+            raise ValueError(f"delta_rule {name}: v {v.dims} must be (*{lead}, dv)")
         inputs, slots = [q, k, v], ["q", "k", "v"]
         if beta is not None:
             if beta.dims != lead:
-                raise ValueError(f"delta_rule: beta {beta.dims} must be the lead dims {lead}")
+                raise ValueError(f"delta_rule {name}: beta {beta.dims} must be the lead dims {lead}")
             inputs.append(beta)
             slots.append("beta")
         if decay is not None:
             if decay.dims not in (q.dims, lead):
-                raise ValueError(f"delta_rule: decay {decay.dims} must be {q.dims} (per channel) or {lead} (per head)")
+                raise ValueError(f"delta_rule {name}: decay {decay.dims} must be {q.dims} (per channel) or {lead} "
+                                 "(per head)")
             inputs.append(decay)
             slots.append("decay")
-        return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=ONE if memory is None else memory,
+        derived = effective_memory(graph.seq, q.dims[-1].size, decay is not None, erase)
+        if memory is None:
+            memory = derived
+        elif decay is None and memory != derived:
+            raise ValueError(f"delta_rule {name}: with no decay the memory is structural (the sequence, capped by "
+                             f"the erasure horizon ~ dk when erasing), {derived}, not the declared {memory}")
+        if erase and not memory.le(ONE):
+            raise ValueError(f"delta_rule {name}: the memory {memory} grows: {UNVALIDATED_ERASING_MEMORY}")
+        if isinstance(memory, Envelope):
+            raise ValueError(f"delta_rule {name}: the memory {memory} is an envelope, but the rules read one monomial "
+                             "memory (with the envelope as the memory derive_for fails certification)")
+        if not memory.le(graph.seq):
+            raise ValueError(f"delta_rule {name}: memory {memory} exceeds the sequence {graph.seq} on some ray: a "
+                             "state cannot hold more positions than exist")
+        return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory,
                          erase=bool(erase), slots=tuple(slots))
 
     # ----- theory --------------------------------------------------------------------------------------------------
@@ -318,10 +349,14 @@ class DeltaRule(Primitive):
 
     def issues(self, op):
         memory = op.attrs["memory"]
-        if "decay" not in op.attrs["slots"] or memory.le(ONE):
+        if "decay" not in op.attrs["slots"]:
             return ()
         gate = op.inputs[op.attrs["slots"].index("decay")]
         certificate = _contraction_certificate(gate)
+        if memory.le(ONE):
+            return () if certificate is not None else (
+                f"{op.output.name}: delta_rule reads a fixed memory {memory} next to a decay gate whose primitive rule "
+                "establishes no contraction gap: the Theta(1) decay horizon (`EFFECTIVE_MEMORY`) is not certified",)
         if certificate is not None and certificate.execution_dtype == "float32":
             return (f"{op.output.name}: delta_rule declares growing memory {memory} next to a decay gate "
                     f"whose primitive rule establishes the float32 contraction gap {certificate.gap:g}",)
@@ -496,16 +531,42 @@ class DeltaRule(Primitive):
         return out
 
     def predict(self, op, xs, ctx):
-        """Init RMS under the CLT reading with every gate at its RMS (an approximation: the decay and beta are read as
-        constants, the erasure is ignored, so this is an upper estimate): E[o^2] = dk q^2 k^2 v^2 beta^2 times the
-        average over positions of sum_{d <= t} alpha^(2 d)."""
+        """Init moments, exact for independent q, k, v, beta and decay, keys and gates i.i.d. across positions, key
+        channels exchangeable and sign-symmetric, ||k|| fixed; source correlations across positions are read as 0 (a
+        lower rho). E[S_t S_t^T] = sigma_t I, sigma_t = g sigma_(t-1) + E[beta^2] k^2 v^2, g = E[alpha^2] psi;
+        E[S_u | S_t] = (E[alpha] phi)^(u - t) S_t; erasure: psi = 1 - 2 E[beta] k^2 + E[beta^2] dk k^4,
+        phi = 1 - E[beta] k^2 (else 1); a gate's mean is rho^1/2 rms. g > 1 (a state growing with T) is refused."""
         s = dict(zip(op.attrs["slots"], xs))
         dk = ctx.numel(op.inputs[0].dims[-1:])
-        beta = s["beta"][0] if "beta" in s else 1.0
-        alpha = min(s["decay"][0], 1.0) if "decay" in s else 1.0
+        (q, rho_q), (k, rho_k), (v, rho_v) = s["q"], s["k"], s["v"]
+        beta, rho_beta = s.get("beta", (1.0, 1.0))
+        alpha, rho_alpha = s.get("decay", (1.0, 1.0))
         T = ctx.seq_len
-        memory = sum(sum(alpha ** (2 * d) for d in range(t + 1)) for t in range(T)) / T
-        return s["q"][0] * s["k"][0] * s["v"][0] * beta * math.sqrt(dk * memory), 0.0
+        if T == 1:          # o = beta (q . k) v, independent factors (as `mul`): no gate law read
+            return q * k * v * beta * math.sqrt(dk), rho_beta * rho_q * rho_k * rho_v
+        for name, (rms, rho) in (("beta", (beta, rho_beta)), ("decay", (alpha, rho_alpha))):
+            if rho < 0 or (rho == 0 and rms > 0):
+                raise NotImplementedError(f"{op.output.name}: the {name} gate's rho {rho:g} at RMS {rms:g} is not a "
+                                          "nonnegative gate i.i.d. across positions, which the init moments read")
+        mean_beta = math.sqrt(rho_beta) * beta
+        psi, phi = ((1 - 2 * mean_beta * k ** 2 + beta ** 2 * dk * k ** 4, 1 - mean_beta * k ** 2)
+                    if op.attrs["erase"] else (1.0, 1.0))
+        growth = alpha ** 2 * psi
+        if growth > 1:
+            raise NotImplementedError(f"{op.output.name}: E[alpha^2] psi = {growth:g} > 1, a state growing "
+                                      "geometrically with the sequence (no contraction), which the scan's rules do "
+                                      "not read")
+        sigma, total = [], 0.0
+        for _ in range(T):
+            total = growth * total + 1
+            sigma.append(total)
+        carry = math.sqrt(rho_alpha) * alpha * phi
+        across, tail = 0.0, 0.0         # tail: sum_{u > t} carry^(u - t)
+        for t in reversed(range(T)):
+            across += 2 * sigma[t] * tail
+            tail = carry * (1 + tail)
+        power = sum(sigma) / T
+        return q * k * v * beta * math.sqrt(dk * power), rho_q * across / (T * (T - 1) * power)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

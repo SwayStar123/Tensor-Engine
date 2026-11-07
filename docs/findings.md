@@ -17,11 +17,14 @@ log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an
 
 One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with
 an output projection); otherwise a slice below its maximum is reported, and Muon / Shampoo over unequal slices are
-bracketed, not derived. The delta rule's v is a q↔v gauge point; its erasure is derived Θ(1). A tied head's n^-1 in
+bracketed, not derived. The delta rule's v is a q↔v gauge point; its erasure is derived Θ(1); its memory is
+min(sequence, decay horizon, erasure horizon ~ dk); an erasing scan whose memory grows is refused (its change rules
+fail conformance). One-step changes along a sequence tied to width fall ~0.4 below the engine even at fixed memory, not
+by Adam's ε (open). A tied head's n^-1 in
 the final norm gain is a placement lint reports; derivations follow a structural op order, and a tie only the
 operand walk ranks is split at its exchange's midpoint, or stated where no rescaling relates the orders. A
 value-mapped parameter keeps its traced constant. BatchNorm's batch rules hold at leading order in B (stated).
-(findings log 2026-11-04 'A fused projection's one exponent...', 'The delta rule's readout-like v...', 'A tied head's n^-1...', 'A parameter read through a value map...', 'BatchNorm's batch rules...'; 2026-11-05 'An exchange tie is split at its midpoint...').
+(findings log 2026-11-06 'A scan's memory is min(sequence, ...', 'One-step changes along a sequence tied to width...'; 2026-11-04 'A fused projection's one exponent...', 'The delta rule's readout-like v...', 'A tied head's n^-1...', 'A parameter read through a value map...', 'BatchNorm's batch rules...'; 2026-11-05 'An exchange tie is split at its midpoint...').
 
 Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
 effects are exponent crossings of format constants; their sizes need the caller's base values ([findings log](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)).
@@ -32,7 +35,7 @@ init are bounded at the start's trained scale for steps not growing with the gra
 SGD keeps the init), stated to hold above a crossover width: w_base (init / aligned change)^2 from base constants, 135
 at HDiT's check settings, reached only at 512 because the aligned change shrinks below it; above it merge / split fit
 flat but three outer and middle writers grow with width (findings 2026-11-02). HDiT's four-axis CPU transfer passes no gate on a noisy proxy; above
-it the optimum holds along width_outer and drifts like SP's along width_mid (findings 2026-11-01).
+it the optimum holds along width_outer and drifts like SP's along width_mid (findings 2026-11-01; judged by the withdrawn range rule, task 84, not re-judged: the runs are not in the repo).
 
 At a frozen parameter with iid Gaussian innovations, weak force f/s = φ/√K and eps co-scaled with the noise, Adam's
 batch / duration exponents in all three memory classes equal `sde.schedule`'s (Lean, Θ only; explicit bounds for K ≥ φ²:
@@ -80,10 +83,16 @@ shifts that role's optimum by a predicted amount
 ([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn reads stay `unknown`
-(neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1) (proved in ℓ1
-over the logits, C n-free: claims.SINKHORN_COLUMN_SENSITIVITY), exactly zero only at `eps = 0`, and the engine keeps
-the gradient scale as the bound unless the iteration growth is declared
-([findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
+(neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1) (proved in ℓ1 over
+the logits, C n-free: claims.SINKHORN_COLUMN_SENSITIVITY), exactly zero only at `eps = 0`. At fixed matrix size and iteration count it is bounded by eps times the cotangent (no contraction needed), so
+a depth-transferred eps ~ L^-1 reads as `eps = 0`; a width-constant eps keeps the gradient scale unless the iteration
+growth is declared
+([findings_log](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale); [findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
+
+mHC's depth rules agree with gpt-6-pro p21. Parameters whose every path to the loss enters the Sinkhorn mixing act on
+the output only through its sums' defects (measured ~L^-0.93): their gradient is an upper bound, so their SGD lr and ε
+are bounds, stated on their rules. The Sinkhorn leak is ~ε per block near double stochasticity (loss ≤ 4e^(8H)·L·ε)
+([findings_log](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale)).
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
 masks without a derivable visibility law reject (todo P0.7.6 item 5). First-step constants read the visible-key matrix
@@ -369,9 +378,9 @@ before they are relied on.
     agree qualitatively (coarse grids). Along the experts axis the lr does not move (2026-10-06).
 - **LR transfer** (3 seeds):
   - HF Llama and timm ViT on CPU, public API, 400 steps, far below TP5's minimum scale (2026-10-31): the optimum
-    transfers along width and depth (four gates pass, three noise-limited, close to the limits); with no clipping and
-    no 1-D decay the engine is within tolerance of tuned SP at width 512 on Llama (worse in 3/3 seeds) and trails it
-    on ViT, as μP does.
+    was called transferring along width and depth (four gates pass, three noise-limited, close to the limits) and the
+    engine within tolerance of tuned SP at width 512 on Llama (worse in 3/3 seeds), trailing it on ViT as μP does,
+    both by the withdrawn range rule (task 84); the calibrated tests have not been run on these runs (not in the repo).
   - That ViT gap is per-role base constants carried by the engine's exponents (task 42, 2026-11-01; post hoc, not
     fully), no calibrated exponent; SP's single lr is no ceiling either (Llama, 3/3 seeds). Lead: Llama's norm-gain lr.
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
@@ -486,6 +495,9 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Executed Sinkhorn's column sums converge to 1 − ε, with proved n-free sensitivity ε C ρ^(K−1)](findings_log.md#2026-11-06--executed-sinkhorns-column-sums-converge-to-1--ε-with-proved-n-free-sensitivity-ε-c-ρk1)
+- [mHC depth rules match p21; mixing-only gradients are upper bounds; Sinkhorn ε reads at depth scale](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale)
+- [One-step changes along a sequence tied to width fall below the engine, even at fixed memory (open)](findings_log.md#2026-11-06--one-step-changes-along-a-sequence-tied-to-width-fall-below-the-engine-even-at-fixed-memory-open)
+- [A scan's memory is min(sequence, decay horizon, erasure horizon); an erasing scan's growing memory is refused](findings_log.md#2026-11-06--a-scans-memory-is-minsequence-decay-horizon-erasure-horizon-an-erasing-scans-growing-memory-is-refused)
 - [Sign's K0 = 512 excess is attributed to finite memory; fixed Lion and Muon are consistent on heavy ball's fixed-class null](findings_log.md#2026-11-06--signs-k0--512-excess-is-attributed-to-finite-memory-fixed-lion-and-muon-are-consistent-on-heavy-balls-fixed-class-null)
 - [The shipped quintic Newton-Schulz is not monotone; the exact polar factor is](findings_log.md#2026-11-06--the-shipped-quintic-newton-schulz-is-not-monotone-the-exact-polar-factor-is)
 - [Grade records: a dominant eps read Shampoo, Adafactor and grafts wrong; one shared-damping rule for NorMuon and grafts](findings_log.md#2026-11-06--grade-records-a-dominant-eps-read-shampoo-adafactor-and-grafts-wrong-one-shared-damping-rule-for-normuon-and-grafts)
