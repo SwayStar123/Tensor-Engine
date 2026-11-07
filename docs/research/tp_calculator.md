@@ -22,7 +22,8 @@ the zoo, the corpus and the fuzz graphs (`results/tp_reference/REPORT.md`). Open
   sum LLN over all dims: an upper bound); constant output at extent 1 for softmax / norms (generalising the route's
   untrained-ray refusal); rules that read an absent zero-init parameter as nothing (an untrained one keeps a stand-in
   update variable); audit the remaining `param.trainable` reads meaning "takes a step" (primitives, provenance,
-  roles, torch_model) for untrained parameters.
+  roles, torch_model) for untrained parameters; slice-level cancellation (a fused parameter's cancelled slice, e.g. the
+  key slice of `b_qkv`, is never stated, so Adam turns its residue into a full step).
 
 ## Rank regime
 Every `rank="auto"` reads r = min(R_base, b_in, b_out) at the base counts (`calculus.read_rank`, task 64, `done.md`
