@@ -16,9 +16,9 @@ from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from experiments.tp_engine_check import base_lr
 from experiments._context import default_dtype
 from experiments.damping_regime import TF, data
+from experiments.tp_engine_check import base_lr
 
 CASES = {"tied": {"tied": True}, "untied": {}, "tied_no_final_norm": {"tied": True, "final_norm": False}}
 OPTIMIZERS = {"sgd": SGD, "adam": ADAM, "muon": MUON}

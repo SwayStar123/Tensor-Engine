@@ -465,9 +465,10 @@ class LimitModel:
 
     def param(self, op: Op, layer: int):
         """The op's parameter in this layer (a tape node, a `GrownMatrix` or a `GroupedMatrix`)."""
-        value = self.params[self._param_key(op, layer)]
+        key = self._param_key(op, layer)
+        value = self.params[key]
         if op.attrs.get("parameter_detached"):
-            value = self.tape.detach(value, f"{op.param.name}.detach")
+            value = self.tape.detach(value, f"{key}.detach")
         parameter_map = op.attrs.get("parameter_map")
         if parameter_map is None:
             return value
@@ -476,7 +477,7 @@ class LimitModel:
         fn = parameter_map.apply
         degree, odd = symmetry(fn, value.shape, self.dtype)
         return self.tape.smooth(fn, [value], [degree], self._mapped_axes(op, value.axes), odd=odd,
-                                name=f"{op.param.name}.map")
+                                name=f"{key}.map")     # `compare._floor` reads the parameter off the key
 
     @staticmethod
     def _mapped_axes(op: Op, stored: tuple) -> tuple:

@@ -79,7 +79,7 @@ def test_shared_parameter_means_are_per_use_before_aggregation():
               if item.name.startswith(BROADCAST_MEAN_PREFIX)]
     assert [(item.name, item.statement) for item in stated] == [
         (f"{BROADCAST_MEAN_PREFIX}{direct.name}",
-         "class prior is Theta(n^-1); this loss/data statistic is not forced by graph structure" + UPPER_BOUND_MEAN)]
+         "class prior is Theta(n^-1); this loss/data statistic is not forced by graph structure")]
 
 
 def test_broadcast_mean_override_inherits_the_named_statistic():

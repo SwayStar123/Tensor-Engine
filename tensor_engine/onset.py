@@ -39,9 +39,10 @@ TRANSIENT_PROPAGATION = Stated(
     "steady-state transient propagation",
     "Transient orders approximate each nonzero gradient path's propagation share by its steady-state share; "
     "structural zeros are computed exactly. A tensor still zero at a step keeps the finite upper bound the steady "
-    "forward reads it at (exponents have no zero); a nonzero one reads each parameter still zero as its limit to zero. "
-    "Before the fixed point a nonzero order is an upper bound: the steady share is the alignment training builds, which "
-    "a step may not have reached (a step-1 key-query change); the rules read only the fixed point.",
+    "forward reads it at (exponents have no zero); a nonzero one reads each parameter still zero as its limit to "
+    "zero. A nonzero transient order is meant as an upper bound (the steady share is the alignment training builds, "
+    "which a step may not have reached, e.g. a step-1 key-query change), not derived as one; the rules read only "
+    "the fixed point.",
 )
 
 @dataclass(frozen=True)
@@ -375,9 +376,14 @@ class Orders:
             raise ValueError(f"no step {k} of {quantity} {name}")
         return steps[min(k, len(steps)) - 1][name]
 
-    def fixed_point(self, quantity: str) -> int:
-        """The step from which ``quantity``'s orders are the fixed point's."""
-        return len(getattr(self, quantity))
+    def fixed_point(self) -> int:
+        """The first step from which every order of every quantity is the fixed point's (a run of fewer steps never
+        reads the rules' orders everywhere)."""
+        k = len(self.grad)
+        while k > 1 and all(getattr(self, q)[k - 2] == getattr(self, q)[-1]
+                            for q in ("grad", "update", "tensor_grad", "delta")):
+            k -= 1
+        return k
 
     def first(self, quantity: str, name: str, read=lambda order: order) -> int | None:
         """The first step from which ``quantity`` of ``name`` has its steady order, compared through ``read``; None: at

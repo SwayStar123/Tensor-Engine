@@ -22,6 +22,7 @@ from pathlib import Path
 
 from tensor_engine import ADAM, MUON, SGD, derive_for, derive_in_limit_regime, limit_reference
 from tensor_engine.model_zoo import models as M
+from tensor_engine.onset import orders
 from tensor_engine.primitives import of
 from tensor_engine.tp.compare import OPEN_KINDS
 from tensor_engine.tp.reference import POSITIONS
@@ -105,8 +106,9 @@ def graph_of(source: str, name: str):
 
 
 def entry(graph, base: dict, base_depth: dict, optimizer, settings: dict, seconds: int) -> dict:
-    """One `limit_reference` run: out of reach, its rows and the derivation's own `issues` (an over-claim it flags), or
-    why it was skipped (over ``seconds``), refused by the engine or failed."""
+    """One `limit_reference` run: out of reach, its rows, the derivation's own `issues` (an over-claim it flags) and
+    onset's fixed point (`Orders.fixed_point`: rows before it do not read the rules' orders), or why it was skipped
+    (over ``seconds``), refused by the engine or failed."""
     times, kinds = {}, op_kinds(graph)
     try:
         with _time_cap(seconds):
@@ -120,6 +122,7 @@ def entry(graph, base: dict, base_depth: dict, optimizer, settings: dict, second
             result = limit_reference(derivation, base, base_depth=base_depth, lr=base_lr(graph, optimizer),
                                      **settings)
             times["limit"] = round(time.time() - start, 1)
+            fixed = orders(derivation, optimizer).fixed_point() if result.rows else None
     except _Overtime:
         return {"status": "skipped", "reason": f"over the {seconds} s cap", "seconds": times}
     except Exception as e:      # an engine refusal before the limit runs, or a crash: recorded with its family
@@ -128,7 +131,8 @@ def entry(graph, base: dict, base_depth: dict, optimizer, settings: dict, second
              "engine": None if r.engine is None else str(r.engine), "tp": None if r.tp is None else str(r.tp),
              "kind": r.kind, "verdict": r.verdict, "note": r.note} for r in result.rows]
     return {"status": "ran" if result.applicable else "out_of_reach", "seconds": times, "rows": rows,
-            "out_of_reach": [asdict(g) for g in result.out_of_reach], "issues": derivation.issues}
+            "out_of_reach": [asdict(g) for g in result.out_of_reach], "issues": derivation.issues,
+            "fixed_point": fixed}
 
 
 def run_graph(task) -> list[dict]:
@@ -185,12 +189,15 @@ def verdict_family(verdict: str) -> str:
 def summary(records: list[dict]) -> dict:
     """Run statuses and row kinds per (source, optimizer); out-of-reach entries and failures by (status, kind,
     reason family); real rows by (quantity, op kind, verdict family) with where they occur; the open rows one by one
-    with their note (`compare.OPEN_KINDS`); the derivation's issues on each run with a real row."""
+    with their note (`compare.OPEN_KINDS`); the derivation's issues on each run with a real row; the runs ending before
+    onset's fixed point."""
     status, kinds = Counter(), Counter()
-    reach, real, open_rows, flagged = Counter(), defaultdict(list), [], {}
+    reach, real, open_rows, flagged, short = Counter(), defaultdict(list), [], {}, {}
     for r in records:
         key = (r["source"], r["optimizer"])
         status[(*key, r["status"])] += 1
+        if r.get("fixed_point") is not None and r["fixed_point"] > r["settings"]["steps"]:
+            short[f"{r['source']}/{r['graph']}/{r['optimizer']}"] = r["fixed_point"]
         for g in r.get("out_of_reach", ()):
             reach[(g["triage"], g["kind"], refusal_family(g["reason"]))] += 1
         if r["status"] not in ("ran", "out_of_reach"):
@@ -206,7 +213,8 @@ def summary(records: list[dict]) -> dict:
             if row["kind"] in OPEN_KINDS:
                 open_rows.append(f"{r['source']}/{r['graph']}/{r['optimizer']}: {row['quantity']} {row['name']} step "
                                  f"{row['step']} engine {row['engine']} TP {row['tp']}: {row['note']}")
-    return {"status": status, "kinds": kinds, "reach": reach, "real": real, "open": open_rows, "flagged": flagged}
+    return {"status": status, "kinds": kinds, "reach": reach, "real": real, "open": open_rows, "flagged": flagged,
+            "short": short}
 
 
 def format_summary(s: dict) -> str:
@@ -224,7 +232,9 @@ def format_summary(s: dict) -> str:
                  f"{len(s['open'])}")
     lines += [f"  {w}" for w in s["open"]]
     lines.append("issues the engine flags on runs with real rows (they stay real):")
-    lines += [f"  {run}: {issue[:300]}" for run, issues in sorted(s["flagged"].items()) for issue in issues]
+    lines += [f"  {run}: {issue}" for run, issues in sorted(s["flagged"].items()) for issue in issues]
+    lines.append("runs that stop before onset's fixed point (no row reads the rules' orders everywhere):")
+    lines += [f"  {run}: fixed point at step {k}" for run, k in sorted(s["short"].items())]
     return "\n".join(lines)
 
 

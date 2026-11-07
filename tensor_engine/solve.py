@@ -2374,7 +2374,7 @@ def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:
 
 
 BROADCAST_MEAN_PREFIX = "broadcast gradient mean at "
-# a stated mean the gradient's order is read at, not derived: below it, the coefficients read from the gradient are off
+# a training-built mean read at its largest order, not derived: below it, the coefficients read from the gradient are off
 UPPER_BOUND_MEAN = ("; the parameter's gradient is read at it, so that order is an upper bound: where the mean is "
                     "smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks")
 
@@ -2391,7 +2391,7 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
         value = "exactly zero" if mean.exponent is None else f"Theta({mean.exponent})"
         stated = Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}",
                         f"{mean.statistic} is {value}; this loss/data statistic is not forced by graph "
-                        f"structure{'' if mean.exponent is None else UPPER_BOUND_MEAN}")
+                        f"structure{UPPER_BOUND_MEAN if mean.training_only and mean.exponent is not None else ''}")
         result[op.param.name] = tuple(dict.fromkeys(result.get(op.param.name, ()) + (stated,)))
     return result
 

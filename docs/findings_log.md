@@ -3,18 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-07 — The q/k-norm gains' common part is attained under SGD, not shown under Adam; transient orders are upper bounds
+## 2026-11-07 — The q/k-norm gains' common part is attained under SGD, not shown under Adam
 
-Finite width (`python -m experiments.tied_knorm --case untied --steps 1|2 --optimizer sgd|adam`, 8 seeds, r = 1..64):
-under SGD the k-norm gain's coherent part over heads is flat over r = 16..64 (layer 0, step 1: 2.0e-5 ± 1.4e-6; per-head
-mean ≈ 0.2 sd at r = 64) while the incoherent part falls ∝ r^-1: the stated mean is attained, below the limit's 0.81 sd
-floor. Under Adam (lr 0.02) it is consistent with 0 up to r = 64 (≲ 0.06 sd): the r^0 order is not shown there, so the
-stated means (`broadcast gradient mean`, `common part of copy sum`) now say their gradient order is an upper bound (lr
-too small, eps too large where the mean is smaller). The TP sweep had missed these rows: a broadcast gain's gradient
-sum is tested as tape node `p__layer`, which the floor lookup did not match. `TRANSIENT_PROPAGATION` now states transient
-orders as upper bounds; rows below them before onset's fixed point are an open kind `transient`. Still real on the
-re-run graphs: 57 steady key-query / scan rows (parallel_block, fuzz 25, fuzz 34) no statement covers, fuzz 28's init
-mixer gradient, gemma's init logits (results/tp_reference/REPORT.md, pass 2).
+`python -m experiments.tied_knorm --case untied --steps 1|2 --optimizer sgd|adam` (8 seeds, r = 1..64). SGD: the k-norm
+gain's coherent part over heads is flat over r = 16..64 (layer 0, step 1: 2.0e-5 ± 1.4e-6, per-head mean ≈ 0.2 sd at
+r = 64), the incoherent part falls ∝ r^-1: attained, below the limit's 0.81 sd floor. Adam (lr 0.02): consistent with 0
+up to r = 64 (≲ 0.06 sd), not shown either way: a candidate eps fault (eps sized for the r^0 gradient). The training-built
+means (`broadcast gradient mean`, `common part of copy sum`) now state their gradient order as an upper bound. The TP
+sweep had left these rows real: the floor lookup missed a broadcast gain's tape node `p__layer` (and `p.map`).
 
 ## 2026-11-06 — Step-0 forward rows are judged against the init-time forward
 

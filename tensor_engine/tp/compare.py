@@ -13,8 +13,7 @@ deviations; the limit gives the leading order of its width series. Kinds (`Row.k
 * open, neither confirmed nor refuted (`OPEN_KINDS`): nondegeneracy (a stated training-built mean below the run's
   floor, `_nondegeneracy`), bound (an init forward below an upper bound where `onset.init_forward` refuses,
   `_bound_rows`: a too-small init there shows only in later rows), crossover (a row recorded past a crossover the run
-  did not hold, `_past_crossovers`), transient (below an order onset reads before its fixed point, an upper bound
-  there: `_first_steps`).
+  did not hold, `_past_crossovers`).
 
 Passes in order: `verdicts`, conventions, `_first_steps`, `_bound_rows`, `_past_crossovers`, `_nondegeneracy`.
 """
@@ -385,7 +384,7 @@ def _transient(ahead) -> str:
     return "; ".join(s.name for s in ahead.stated)
 
 
-OPEN_KINDS = ("nondegeneracy", "bound", "crossover", "transient")     # rows neither agreement nor a disagreement (module docstring)
+OPEN_KINDS = ("nondegeneracy", "bound", "crossover")     # rows neither agreement nor a disagreement (module docstring)
 
 
 def init_bounds(derivation) -> frozenset[str]:
@@ -419,22 +418,12 @@ def _bound_rows(rows: list[Row], derivation, refused: str) -> list[Row]:
     return rows
 
 
-def transient_step(ahead, quantity: str, step: int) -> bool:
-    """Whether a ``quantity`` row at ``step`` is read from changes training made before the onset's fixed point
-    (`Orders.fixed_point`): a change, or a gradient or update at a state some step built (not the init gradient)."""
-    name, shift = STEP_QUANTITIES[quantity]
-    k = step - shift
-    return k < ahead.fixed_point(name) and (quantity == "delta" or k >= 2)
-
-
 def _first_steps(rows: list[Row], ahead, ratios: dict | None = None, param_stated: dict | None = None) -> list[Row]:
     """Annotate the rows smaller than the engine's order with the engine's own prediction for that step
     (`onset.orders`, compared on the width exponent): "engine's order from step k" where the limit has the predicted
     order and the engine predicts its order from step k, else what the engine predicts at this step. An update the
     engine predicts exactly zero at every step against a nonzero steady order is onset only where its parameter states
-    the cancellation (``param_stated``, `EXACT_CANCELLATION`). A nonzero row below a nonzero prediction is "transient"
-    (open) where that prediction reads training's changes before the fixed point (`transient_step`), which
-    `TRANSIENT_PROPAGATION` states only as an upper bound."""
+    the cancellation (``param_stated``, `EXACT_CANCELLATION`)."""
     for r in rows:
         if r.kind != "real" or r.quantity not in STEP_QUANTITIES or not r.verdict.startswith("TP smaller"):
             continue
@@ -444,10 +433,6 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None, param_state
         if predicted != r.tp:
             order = "exactly zero" if predicted is None else f"r^{predicted}"
             r.verdict += f"; the engine predicts {order} at this step"
-            if None not in (predicted, r.tp) and r.tp < predicted and transient_step(ahead, r.quantity, r.step):
-                r.kind = "transient"
-                _add_note(r, f"open: before the fixed point (step {ahead.fixed_point(quantity) + shift}) the engine's "
-                          "order is an upper bound")
         elif first is None and predicted is None:
             if r.quantity == "update" and EXACT_CANCELLATION in (param_stated or {}).get(r.name, ()):
                 r.verdict += f"; as the engine predicts (exactly zero at every step: {EXACT_CANCELLATION.name})"
@@ -467,7 +452,8 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None, param_state
 def _floor(floors: dict, step: int, tensors=(), params=()) -> float | None:
     """The weakest mean the run's null tests at training state ``step`` resolve in the sums of these tensors' or
     parameters' gradients; None: none of them was tested there. A tested node ``t@layer`` is a tensor, ``p__layer`` a
-    parameter (`LimitModel._param_key`), whichever kind tested it (a broadcast parameter's gradient sum is a tape node)."""
+    parameter (`LimitModel._param_key`, also as ``p__layer.map`` through a parameter map); the tested kind is not read:
+    a broadcast parameter's gradient sum is tested as a tape node ("tensor"), a matrix update's as "param"."""
     def named(node: str) -> bool:
         return node.rsplit("@", 1)[0] in tensors if "@" in node else node.rsplit("__", 1)[0] in params
     return max((f for (_, node, s), f in floors.items() if s == step and named(node)), default=None)
@@ -475,7 +461,7 @@ def _floor(floors: dict, step: int, tensors=(), params=()) -> float | None:
 
 def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors: dict,
                    ratios: dict | None = None) -> list[Row]:
-    """Kind "nondegeneracy" (open, not agreement) for each real or transient row smaller than the engine's order where the engine's
+    """Kind "nondegeneracy" (open, not agreement) for each real row smaller than the engine's order where the engine's
     order rests on a training-built mean it states on its parameters (`onset.common_parts`): the engine's own orders
     with that mean zero give the limit's order, and the limit tested the sums reading the mean against zero at the
     gradient's training state (a resolution floor there, not a parity zero). The run cannot tell such a mean from zero
@@ -484,8 +470,7 @@ def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors
     parts = common_parts(derivation)
     alternatives: dict[str, Orders] = {}
     for r in rows:
-        smaller = r.verdict.startswith("TP smaller")
-        if r.kind not in ("real", "transient") or r.quantity not in STEP_QUANTITIES or not smaller:
+        if r.kind != "real" or r.quantity not in STEP_QUANTITIES or not r.verdict.startswith("TP smaller"):
             continue
         quantity, shift = STEP_QUANTITIES[r.quantity]
         k = r.step - shift              # the step whose gradient, at theta_(k-1), the row reads
