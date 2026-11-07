@@ -154,8 +154,9 @@ ASSUMPTION_DISPOSITIONS = {
     "mars approximate correction": "conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
     "moving-beta step bound": "conditional modelling assumption, not proved for b1 != b2: a second-moment-normalised "
                               "step stays O(1) as b2 moves (false for a spike after zeros); proved for b1 = b2",
-    "bounded input range at " + PREFIX_MARK: ("structural, derived from the graph (`primitives.base.entry_tail`): an "
-                                              "on-range activation's input lies a.s. in an O(1) range, M not derived "
+    "bounded input range at " + PREFIX_MARK: ("structural at init, derived from the graph (`primitives.base.entry_tail`): "
+                                              "an on-range activation's input lies a.s. in an O(1) range; its "
+                                              "persistence through training is stated (caps aside), M not derived "
                                               "by the derivation (the Lipschitz certificate reports it, "
                                               "`lipschitz.certify`; its claims and AbsInt's act_range are proved "
                                               "under it)"),
