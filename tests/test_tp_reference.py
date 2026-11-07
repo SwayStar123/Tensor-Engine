@@ -6,18 +6,21 @@ from fractions import Fraction
 
 import pytest
 
+from experiments.fuzz.graphs import Recipe, build as build_recipe, measure_kwargs
+from experiments.onset_attainment import RECIPES
 from experiments.tp_engine_check import GRAPHS, TRANSFORMER_BASE, base_lr
 from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, derive_in_limit_regime,
                            limit_reference, parameterize)
 from tensor_engine.assumptions import EXACT_CANCELLATION
-from tensor_engine.model_zoo.models import attention_block, copy_sum, mlp, parallel_block, transformer
-from tensor_engine.onset import Orders, common_parts, orders
+from tensor_engine.model_zoo.models import (attention_block, copy_sum, mlp, parallel_block, readout_into_stack,
+                                           transformer)
+from tensor_engine.onset import TRAINED_ALIGNMENT, Orders, common_parts, orders
 from tensor_engine.parameterization import rule_for
 from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
 from tensor_engine.tp import BASE_EPS
-from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX
-from tensor_engine.tp.compare import (ParticleNoise, Row, _first_steps, _nondegeneracy, _past_crossovers, compare,
-                                      rank_regime_mismatches, scalar_exp, verdicts)
+from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, DerivationError
+from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _first_steps, _nondegeneracy,
+                                      _past_crossovers, compare, rank_regime_mismatches, scalar_exp, verdicts)
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
 
 CHEAP = {"steps": 1, "robust": 0, "virtual": 32, "sample": 128}
@@ -189,6 +192,51 @@ def test_the_fixed_point_is_the_first_step_every_order_holds():
     assert fixed([small, zero], [zero, zero]) == 2
     assert fixed([zero, zero, zero], [small, small, zero]) == 3
     assert fixed([None, zero, zero], [zero, zero, zero]) == 2
+
+
+def test_rows_at_the_fixed_point_on_the_training_alignment_cite_it_and_stay_real():
+    """fuzz 34's minimal recipe (`experiments.onset_attainment`): a depth read whose query update the limit keeps
+    r^-1/2 below the engine's at every step from onset's fixed point. That order rests on the training-scale alignment
+    (`Orders.trained_alignment`): stated on its parameter and on the orders, cited on exactly the real rows from the
+    fixed point that rest on it, which stay real."""
+    optimizer, parts = RECIPES["fuzz 34"]
+    recipe = Recipe.from_json("".join(parts))
+    graph, kwargs = build_recipe(recipe), measure_kwargs(recipe)
+    d = derive_for(graph, optimizer)
+    ahead = orders(d, optimizer)
+    assert TRAINED_ALIGNMENT in ahead.stated and ahead.rests_on_alignment("update", "read_out30")
+    assert TRAINED_ALIGNMENT in d.param_stated["read_out30"]
+    result = run(d, kwargs["base"], base_depth=kwargs["base_depth"], steps=3, robust=0, virtual=32, sample=128)
+    fixed = ahead.fixed_point()
+    cited = set()
+    for r in result.rows:
+        if r.quantity in STEP_QUANTITIES and r.step - STEP_QUANTITIES[r.quantity][1] >= fixed:
+            quantity = STEP_QUANTITIES[r.quantity][0]
+            rests = r.kind == "real" and r.verdict.startswith("TP smaller") and ahead.rests_on_alignment(quantity, r.name)
+            assert (TRAINED_ALIGNMENT.name in r.note) == rests, r
+            cited |= {(r.quantity, r.name, r.step)} if rests else set()
+    assert {("update", "read_out30", k) for k in range(fixed, 4)} <= cited
+
+
+def test_no_order_of_an_mlp_rests_on_the_training_alignment():
+    """The statement is derived, not blanket: an MLP's orders reach their fixed point under the init-scale coherence
+    too, so neither the orders nor any parameter carry it."""
+    build, _, _ = GRAPHS["mlp"]
+    for optimizer in (SGD, ADAM):
+        d = derive_for(build(), optimizer)
+        ahead = orders(d, optimizer)
+        assert ahead.trained_alignment == {} and TRAINED_ALIGNMENT not in ahead.stated
+        assert not any(TRAINED_ALIGNMENT in stated for stated in d.param_stated.values())
+
+
+def test_a_recurrence_refusing_the_training_state_leaves_every_attainment_undetermined():
+    """Where onset's recurrence refuses a training state (a stream gradient that does not settle), no order is shown
+    attained at a fixed step: every trained parameter states it."""
+    d = derive_for(readout_into_stack(), ADAM)
+    with pytest.raises(DerivationError, match="invalid training state"):
+        orders(d, ADAM)
+    trained = [name for name, r in d.params.items() if r.mu is not None]
+    assert trained and all(TRAINED_ALIGNMENT in d.param_stated[name] for name in trained)
 
 
 def test_a_planted_lr_fault_is_real_from_its_first_step():

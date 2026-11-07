@@ -28,7 +28,8 @@ from ..assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, Structure
 from ..calculus import RANK_ONE_GRADIENT, counted_rank
 from ..copies import deviation_dependencies, flows, stream_updates
 from ..exponents import mono_max
-from ..onset import Orders, common_parts, forward_sweep, init_forward, orders, zero_at_init, zero_init_params
+from ..onset import (TRAINED_ALIGNMENT, Orders, common_parts, forward_sweep, init_forward, orders, zero_at_init,
+                     zero_init_params)
 from ..primitives import of
 from ..solve import DerivationError
 from . import BASE_EPS
@@ -380,8 +381,9 @@ STEP_QUANTITIES = {"delta": ("delta", 0), "update": ("update", 0), "grad": ("ten
 
 
 def _transient(ahead) -> str:
-    """What a row reading the engine's transient orders (`onset.orders`) rests on."""
-    return "; ".join(s.name for s in ahead.stated)
+    """What a row reading the engine's transient orders (`onset.orders`) rests on, but `TRAINED_ALIGNMENT` (cited on
+    the rows resting on it, `_first_steps`)."""
+    return "; ".join(s.name for s in ahead.stated if s is not TRAINED_ALIGNMENT)
 
 
 OPEN_KINDS = ("nondegeneracy", "bound", "crossover")     # rows neither agreement nor a disagreement (module docstring)
@@ -423,12 +425,15 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None, param_state
     (`onset.orders`, compared on the width exponent): "engine's order from step k" where the limit has the predicted
     order and the engine predicts its order from step k, else what the engine predicts at this step. An update the
     engine predicts exactly zero at every step against a nonzero steady order is onset only where its parameter states
-    the cancellation (``param_stated``, `EXACT_CANCELLATION`)."""
+    the cancellation (``param_stated``, `EXACT_CANCELLATION`). A row from onset's fixed point on whose order rests on
+    the training-built alignment (`Orders.rests_on_alignment`) cites `TRAINED_ALIGNMENT` and stays real."""
+    fixed = ahead.fixed_point()
     for r in rows:
         if r.kind != "real" or r.quantity not in STEP_QUANTITIES or not r.verdict.startswith("TP smaller"):
             continue
         quantity, shift = STEP_QUANTITIES[r.quantity]
-        predicted = scalar_exp(ahead.at(quantity, r.name, r.step - shift), ratios)
+        k = r.step - shift
+        predicted = scalar_exp(ahead.at(quantity, r.name, k), ratios)
         first = ahead.first(quantity, r.name, lambda order: scalar_exp(order, ratios))
         if predicted != r.tp:
             order = "exactly zero" if predicted is None else f"r^{predicted}"
@@ -446,6 +451,9 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None, param_state
             r.verdict += f"; engine's order from step {first + shift}"
             r.kind = "onset"
         _add_note(r, _transient(ahead))
+        if k >= fixed and ahead.rests_on_alignment(quantity, r.name):
+            _add_note(r, f"{TRAINED_ALIGNMENT.name}: the fixed point's order rests on the training-built alignment, "
+                      "built by a step not derived")
     return rows
 
 
@@ -506,7 +514,8 @@ def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors
                          f"does not tell its mean from zero below {floor:.2g} sd at this step")
                 _add_note(r, f"open: rests on '{part.stated}'; the limit {below}")
                 for s in alternative.stated[1:]:        # past `TRANSIENT_PROPAGATION`: what the mean-zero reading adds
-                    _add_note(r, f"{s.name}: {s.statement}")
+                    if s is not TRAINED_ALIGNMENT:
+                        _add_note(r, f"{s.name}: {s.statement}")
                 break
     return rows
 
