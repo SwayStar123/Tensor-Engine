@@ -4,6 +4,18 @@
   widths identify, their lack-of-fit F tested at a stated remainder bound (`coord.mix_remainder`). Module conformance
   is gated by `validate.gate` with a χ²-powered count; 0.05 bounds wrong rejections of one family, floors counted. The
   count powers the F against n^-0.3; it is pending the user's choice of option. coord.py resumes a killed run.
+- **Calibrated transfer verdicts (task 84, 2026-11-06).** The range rules (more seeds passed more easily; gate 2.1's
+  range / slope thresholds) are replaced by `experiments/verdicts.py`: paired non-inferiority / TOST at Δ = κ_lcb h²/8
+  (κ's bound from sequential P seeds, per-seed second differences), power-ruled counts behind an `ACCEPT_SEEDS` stop,
+  compared seeds 2..n + 1 (the chooser seed never enters), and a weighted TOST on the drift slope within h/(2D); release
+  gates 2.1-2.4, exploratory step 5, hf_transfer and the HDiT bundle. Calibrated on CPU (`experiments/paired_power.py`,
+  `optimum_power.py`), also under per-seed tilt and heteroscedastic noise.
+- **mHC depth against p21 (task 87, 2026-11-06).** Rules agree; depth-transferred Sinkhorn ε reads as ε = 0 (SGD
+  mixer lr L, Adam ε L^-1); Sinkhorn leakage and stream consensus stated.
+- **Generality audit group 4 (task 91, 2026-11-06).** GA2-P-2: the delta rule's memory is one structural rule,
+  min(sequence, decay horizon, erasure horizon ~ dk); a growing memory on an erasing scan is refused (fails
+  conformance). GA2-P-7: its init moments are exact under a stated law, erasure included, refusing a geometrically
+  growing state instead of capping the decay.
 - **Generality audit 2 (task 88, 2026-11-06).** Eight areas audited for what is hardcoded, narrower than its theory
   or resting on an avoidable assumption; ranked in `research/generality_audit.md`, with strict xfails
   (`tests/test_generality_audit_*.py`) for every reproducible rank 1–2 item.

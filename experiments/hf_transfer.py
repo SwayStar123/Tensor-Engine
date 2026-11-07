@@ -38,6 +38,7 @@ from packaging.version import Version
 from torch import nn
 
 import tensor_engine
+from experiments import verdicts
 from experiments.tinystories import path as default_shard
 from experiments.tinystories import splits, windows
 from tensor_engine import ADAM, Undetermined, derive_for, format_table, parameterize, trace
@@ -49,11 +50,11 @@ SEEDS = (1, 2, 3)
 VOCAB, TRACE_LEN, IMAGE, CLASSES = 256, 16, 32, 10
 BETAS, EPS, WEIGHT_DECAY, CLIP = (0.9, 0.95), 1e-8, 0.1, 1.0
 WARMUP, FLOOR = 0.02, 0.1                      # warmup fraction of steps; cosine floor as a fraction of peak
-LOG2_STEP = 0.5                                # grid spacing in log2 lr
+LOG2_STEP = verdicts.STEP                      # grid spacing in log2 lr
 VAL_SEED, TEST_SEED, SPLIT_SEED = 1000, 1001, 2000
 EVAL_CHUNK = 128
 RULE_FIELDS = ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
-RANGE_MAX, SLOPE_MAX, MIN_SLOPE_POINTS = 0.75, 0.25, 3
+MIN_SLOPE_POINTS = 3
 
 
 @dataclass(frozen=True)
@@ -270,99 +271,113 @@ def fit_condition(val, centre: int | None, p: Protocol, seeds: tuple = SEEDS, st
     return Fit(points, best, optimum, why, seed_optima)
 
 
-def ls_slope(xs, ys) -> float | None:
-    """Least-squares slope, None with fewer than MIN_SLOPE_POINTS points."""
-    if len(xs) < MIN_SLOPE_POINTS:
-        return None
-    return float(np.polyfit(xs, ys, 1)[0])
-
-
-def _slope_range(axis, optima):
-    pairs = [(a, o) for a, o in zip(axis, optima) if o is not None]
-    xs, ys = [a for a, _ in pairs], [o for _, o in pairs]
-    return ls_slope(xs, ys), (max(ys) - min(ys) if ys else None)
-
-
-def _seed_slope_range(axis, optima):
-    """A seed's slope and range; the range only if the seed has an optimum at every condition."""
-    slope, spread = _slope_range(axis, optima)
-    return slope, (spread if None not in optima else None)
-
-
-def arm_stats(axis: list[float], fits: list[Fit]) -> dict:
-    """Drift slope, range and per-seed slopes / ranges of one arm over a sweep (axis = log2 width or depth)."""
-    slope, spread = _slope_range(axis, [f.optimum for f in fits])
-    per_seed = [_seed_slope_range(axis, [f.seed_optima[i] for f in fits]) for i in range(len(fits[0].seed_optima))]
-    return {
-        "fits": fits,
-        "determined": all(f.optimum is not None for f in fits),
-        "slope": slope,
-        "range": spread,
-        "seed_slopes": [s for s, _ in per_seed if s is not None],
-        "seed_ranges": [r for _, r in per_seed if r is not None],
-    }
-
-
-def _straddles(aggregate, per_seed, passes: Callable[[float], bool]) -> bool:
-    """Whether the aggregate and per-seed values (those that exist) fall on both sides of a threshold."""
-    flags = [passes(v) for v in (aggregate, *per_seed) if v is not None]
-    return any(flags) and not all(flags)
-
-
-def _engine_checks(stats: dict) -> dict[str, bool]:
-    return {
-        "determined": stats["determined"],
-        "range": stats["range"] is not None and stats["range"] <= RANGE_MAX,
-        "slope": stats["slope"] is not None and abs(stats["slope"]) <= SLOPE_MAX,
-    }
-
-
-def _engine_noise(stats: dict) -> bool:
-    return (_straddles(stats["range"], stats["seed_ranges"], lambda v: v <= RANGE_MAX)
-            or _straddles(stats["slope"], stats["seed_slopes"], lambda v: abs(v) <= SLOPE_MAX))
-
-
-def _verdict(checks: dict, noise: bool) -> dict:
-    passed = all(checks.values())
-    return {"checks": checks, "pass": passed, "noise_limited": noise,
-            "verdict": ("pass" if passed else "fail") + (" (noise-limited)" if noise else "")}
-
-
-def engine_verdict(stats: dict) -> dict:
-    """The engine's own criteria (optimum determined, range, slope) with the noise-limited rule."""
-    return _verdict(_engine_checks(stats), _engine_noise(stats))
-
-
-def gate(sweep: str, arms: dict) -> dict:
-    """Gate verdict of one model and sweep; W adds the SP-drift criterion and the finite-size / engine reading."""
-    engine = arms["engine"]
-    checks = _engine_checks(engine)
-    noise = _engine_noise(engine)
-    out: dict = {}
-    if sweep == "W":
-        sp = arms["sp"]
-        checks["sp_drift"] = sp["slope"] is not None and sp["slope"] < 0
-        noise = noise or _straddles(sp["slope"], sp["seed_slopes"], lambda v: v < 0)
-        engine_ok = all(v for k, v in checks.items() if k != "sp_drift")
-        mup = arms["mup"]
-        mup_checks = _engine_checks(mup)
-        mup_fails = (mup["range"] is not None and mup["range"] > RANGE_MAX) or (
-            mup["slope"] is not None and abs(mup["slope"]) > SLOPE_MAX)
-        out["reading"] = None if engine_ok else ("finite-size first" if mup_fails else (
-            "engine finding" if all(mup_checks.values()) else None))
-    out.update(_verdict(checks, noise))
+def arm_stats(axis: list[float], fits: list[Fit], tolerance: float) -> dict:
+    """Drift slope of one arm's determined optima over a sweep (axis in doublings), its two one-sided (1 - LEVEL)
+    bounds and the calibrated drift tests at tolerance τ: fixed within ±τ (TOST), falling, past ±τ (one-sided); each
+    optimum is weighted by its offset from its parabola's centre point; with fewer than MIN_SLOPE_POINTS optima no
+    test passes."""
+    found = [(a, f.optimum, f.optimum - f.best * LOG2_STEP) for a, f in zip(axis, fits) if f.optimum is not None]
+    xs, ys, offsets = ([row[i] for row in found] for i in range(3))
+    out = {"fits": fits, "determined": all(f.optimum is not None for f in fits), "slope": None,
+           "tolerance": tolerance, "bounds": None, "fixed": False, "negative": False, "drifts": False}
+    if len(xs) >= MIN_SLOPE_POINTS:
+        low, high = verdicts.drift_bounds(xs, ys, offsets)
+        out.update(slope=verdicts.drift_slope(xs, ys, offsets), bounds=[low, high], fixed=verdicts.drift_fixed(xs, ys, offsets, tolerance),
+                   negative=verdicts.drift_negative(xs, ys, offsets), drifts=low > tolerance or high < -tolerance)
     return out
 
 
-def transfer_claim(a_test, b_test) -> dict:
-    """The protocol's claim rule on the test losses: matches iff the gap of means is within the larger seed range.
+def doublings(proxy: tuple, target: tuple, axes) -> float:
+    """D: doublings from the proxy to the transfer target, the same along every grown axis (a pair grows them
+    together)."""
+    values = {math.log2(target[i] / proxy[i]) for i in axes}
+    if len(values) != 1:
+        raise ValueError(f"the axes {list(axes)} grow by different doublings {sorted(values)} from {proxy} to {target}")
+    return values.pop()
 
-    A one-seed side has range 0, so the seed counts are returned with the verdict.
-    """
-    gap = mean(a_test) - mean(b_test)
-    tolerance = max(max(a_test) - min(a_test), max(b_test) - min(b_test))
-    return {"gap": gap, "tolerance": tolerance, "matches": abs(gap) <= tolerance,
-            "seeds": [len(a_test), len(b_test)]}
+
+def engine_verdict(stats: dict) -> dict:
+    """The engine's optimum is determined everywhere and shown fixed within ±τ (`verdicts.drift_fixed`). A failure is
+    "undetermined", "drifts" (shown past ±τ) or "unshown" (determined, neither shown fixed nor shown drifting: too few
+    conditions or too much noise for the test)."""
+    checks = {"determined": stats["determined"], "fixed": stats["fixed"]}
+    failure = (None if all(checks.values()) else "undetermined" if not stats["determined"]
+               else "drifts" if stats["drifts"] else "unshown")
+    return {"checks": checks, "pass": failure is None, "failure": failure}
+
+
+def gate(sweep: str, arms: dict) -> dict:
+    """Gate verdict of one model and sweep; W adds SP's falling optimum (`verdicts.drift_negative`) and the reading of
+    an engine failure. "unshown" (no evidence either way) is no finding, whatever μP does. A shown or undetermined failure
+    is an engine finding if μP passes the engine's verdict, finite-size first if μP is shown to drift past ±τ."""
+    out = engine_verdict(arms["engine"])
+    if sweep == "W":
+        out["checks"]["sp_drift"] = arms["sp"]["negative"]
+        mup = arms["mup"]
+        out["reading"] = (None if out["pass"] else "unshown" if out["failure"] == "unshown"
+                          else "engine finding" if engine_verdict(mup)["pass"] else "finite-size first" if mup["drifts"] else None)
+        out["pass"] = all(out["checks"].values())
+    return out
+
+
+def anchor(val, centre: int, p) -> list[int]:
+    """The proxy's seed-1 grid argmin and its neighbours (grid indices), where seeds 2.. run; ValueError while the grid
+    is incomplete or when its best point is no interior one."""
+    lo, hi, missing = seed1_grid(val, centre, p)
+    if missing:
+        raise ValueError("the proxy's seed-1 grid is incomplete")
+    best = _best({k: val[(k, 1)] for k in range(lo, hi + 1)})
+    if best is None or best in (lo, hi):
+        raise ValueError(f"the proxy's seed-1 best point is no interior grid point ({best} in [{lo}, {hi}])")
+    return [best - 1, best, best + 1]
+
+
+def paired_design(engine_val, sp_val, centre: int, p, sequential: bool = False) -> dict:
+    """Δ = tolerance(κ's lower bound) from the Engine's proxy curve at seed 1's anchor without seed 1, which chose it,
+    and the power rule's seed count n at the spread √2 max(σ̂_Engine, σ̂_SP): the SP arm's seeds SEEDS, the Engine's every
+    seed walked at the anchor. Without ``sequential`` κ is bounded once at LEVEL from SEEDS[1:]; with it by
+    `verdicts.walk`, and ``pending`` lists the Engine's proxy points (k, seed) the next look needs. Undetermined: None,
+    `why`."""
+    out = {"delta": None, "spread": None, "seeds": None, "pending": [], "why": None}
+
+    def table_at(seeds):
+        return verdicts.anchor_table(engine_val, ks, seeds, "the Engine's proxy")
+
+    try:
+        ks = anchor(engine_val, centre, p)
+        engine_seeds = SEEDS
+        if sequential:
+            walked = verdicts.walk(table_at)
+            if walked.due is not None:
+                return {**out, "pending": walked.wait.missing, "why": str(walked.wait)}
+            bound, engine_seeds = walked.bound, (1, *verdicts.look_seeds(walked.last))
+            if bound is None:
+                raise ValueError("the curvature bound is not positive after the last look")
+        else:
+            bound = verdicts.curvature_bound(table_at(SEEDS[1:]), verdicts.LEVEL)[1]
+        out["delta"] = float(verdicts.tolerance(bound))    # ValueError unless the bound is positive
+        sp_table = verdicts.anchor_table(sp_val, anchor(sp_val, centre, p), SEEDS, "SP's proxy")
+        out["spread"] = verdicts.difference_spread(table_at(engine_seeds), sp_table)
+        out["seeds"] = verdicts.seed_count(out["delta"], out["spread"])
+    except ValueError as error:
+        out["why"] = str(error)
+    return out
+
+
+def claim(a: dict | None, b: dict | None, delta: float | None) -> dict | None:
+    """Rows a and b (test losses) compared seed against seed (a seed sets both arms' init draw and data order) as one
+    `verdicts.paired` record, plus ``delta`` and the seeds both rows ran; untested (`why`) when they share fewer than 2,
+    or Δ is undetermined."""
+    if not (a and b):
+        return None
+    out = {"seeds": [a["seed_ids"], b["seed_ids"]], "delta": delta, "diffs": None, "diverged": [], "dropped": [], "finite": [],
+           "gap": None, "interval": None, "equivalent": None, "non_inferior": None, "why": None}
+    common = [s for s in a["seed_ids"] if s in b["seed_ids"]]
+    if len(common) < 2:
+        return {**out, "why": f"not paired: seeds {a['seed_ids']} vs {b['seed_ids']}"}
+    record = verdicts.paired({s: a["test"][a["seed_ids"].index(s)] for s in common},
+                             {s: b["test"][b["seed_ids"].index(s)] for s in common}, delta)
+    return {**out, **record, "seeds": common, "why": None if delta is not None else "Δ undetermined"}
 
 
 def losses(runs: Runs, arm: str, cond: tuple, field: str = "val") -> dict[tuple, float]:
@@ -382,15 +397,19 @@ def sweep_points(runs: Runs, p: Protocol, sweep: str) -> list[Point]:
     return points
 
 
+def arm_fits(conds: list, starts: dict, dead: set, val_of: Callable, p: Protocol, seeds: tuple) -> list[Fit]:
+    """One arm's fits over ``conds`` (`grid_centres`' ``starts`` and ``dead``); a condition with no centre is
+    undetermined."""
+    return [Fit([], None, None, "no centre", [None] * len(seeds)) if c in dead
+            else fit_condition(val_of(c), starts[c], p, seeds) for c in conds]
+
+
 def sweep_fits(runs: Runs, p: Protocol, sweep: str) -> dict[str, list[Fit]]:
     """Each arm's fits, in `conditions` order; a condition with no centre (see `centres`) is undetermined."""
-    conds = conditions(p, sweep)
     out = {}
     for arm in ARMS[sweep]:
         starts, dead = centres(runs, p, sweep, arm)
-        seeds = arm_seeds(p, arm)
-        out[arm] = [Fit([], None, None, "no centre", [None] * len(seeds)) if c in dead
-                    else fit_condition(losses(runs, arm, c), starts[c], p, seeds) for c in conds]
+        out[arm] = arm_fits(conditions(p, sweep), starts, dead, lambda c: losses(runs, arm, c), p, arm_seeds(p, arm))
     return out
 
 
@@ -887,9 +906,10 @@ def run_diagnostic(p: Protocol, out, workers: int = 3, source=None) -> None:
 # ---------------------------------------------------------------- analysis
 
 def loss_row(runs: Runs, arm: str, cond: tuple, k: int | None, seeds: tuple) -> dict | None:
-    """Test loss of the given seeds at one point; None if k is undetermined or a seed has not run."""
+    """Test loss of the given seeds at one point (the range is descriptive; hf_pergroup's registered rules read it);
+    None if k is undetermined or a seed has not run."""
     rs = [runs.get((arm, *cond), {}).get((k, s)) for s in seeds]
-    if k is None or None in rs:
+    if k is None or not seeds or None in rs:
         return None
     test = losses(runs, arm, cond, "test")
     values = [test[(k, s)] for s in seeds]
@@ -923,19 +943,6 @@ def tuned_row(runs: Runs, arm: str, cond: tuple, fit: Fit, seeds: tuple, row_of:
     return row and {**row, "why": fit.why}
 
 
-def paired_differences(a: dict, b: dict) -> dict | None:
-    """Per-seed test-loss differences a - b (seed s against seed s: seeds share data order); None unless both sides
-    ran the same seeds."""
-    if a["seed_ids"] != b["seed_ids"]:
-        return None
-    diffs = [x - y for x, y in zip(a["test"], b["test"])]
-    return {"seeds": a["seed_ids"], "diffs": diffs, "positive": sum(d > 0 for d in diffs)}
-
-
-def claim(a: dict | None, b: dict | None) -> dict | None:
-    return {**transfer_claim(a["test"], b["test"]), "paired": paired_differences(a, b)} if a and b else None
-
-
 def clipping_stats(runs: Runs) -> dict:
     """Median / min / max clipped fraction over every run of each clipped arm, all conditions and lrs pooled."""
     pooled: dict[str, list[float]] = {}
@@ -952,35 +959,43 @@ CLAIMS = {"Engine vs tuned SP": (("transfer", "engine"), ("tuned", "sp")),
           "Tuned engine vs tuned muP": (("tuned", "engine"), ("tuned", "mup"))}
 
 
-def transfer_summary(runs: Runs, p: Protocol, sweep: str, fits: dict[str, list[Fit]]) -> dict:
+def transfer_summary(runs: Runs, p: Protocol, sweep: str, fits: dict[str, list[Fit]], delta: float | None) -> dict:
     """Test loss at the target per arm: transferred (proxy-optimal grid point) and tuned (own seed-averaged best
-    grid point), the optimum shifts and the claims between arms."""
+    grid point, on the seeds after seed 1, whose grid chose it: the winner's curse), the optimum shifts and the paired
+    claims between arms at Δ."""
     cond = target(p, sweep)
     transfer = {arm: clipped_row(runs, arm, cond, k, transfer_seeds(p, arm))
                 for arm, k in transfer_indices(fits).items()}
-    tuned = {arm: tuned_row(runs, arm, cond, f[-1], arm_seeds(p, arm), clipped_row) for arm, f in fits.items()}
+    tuned = {arm: tuned_row(runs, arm, cond, f[-1], arm_seeds(p, arm)[1:], clipped_row) for arm, f in fits.items()}
     shift = {arm: optimum_shift(f) for arm, f in fits.items()}
     seed_shift = {arm: seed_shifts(f) for arm, f in fits.items()}
     if sweep == "L":                           # muP is width-only: on the depth sweep it is SP
         for table in (transfer, tuned, shift, seed_shift):
             table["mup"] = table["sp"]
     tables = {"transfer": transfer, "tuned": tuned}
-    claims = {name: claim(tables[a][x], tables[b][y]) for name, ((a, x), (b, y)) in CLAIMS.items()}
+    claims = {name: claim(tables[a][x], tables[b][y], delta) for name, ((a, x), (b, y)) in CLAIMS.items()}
     return {"target": list(cond), "transfer": transfer, "tuned": tuned, "shift": shift, "seed_shift": seed_shift,
             "claims": claims}
 
 
+def proxy_design(runs: Runs, p: Protocol) -> dict:
+    """`paired_design` from the model's proxy runs."""
+    return paired_design(losses(runs, "engine", p.proxy), losses(runs, "sp", p.proxy), grid_index(p.centre), p)
+
+
 def analyze_model(runs: Runs, p: Protocol) -> dict:
     summary = {}
+    design = proxy_design(runs, p)
     for sweep in p.sweeps:
         conds = conditions(p, sweep)
         axis = [math.log2(c[AXIS[sweep]]) for c in conds]
+        tau = verdicts.drift_tolerance(doublings(p.proxy, target(p, sweep), (AXIS[sweep],)))
         fits = sweep_fits(runs, p, sweep)
-        arms = {arm: arm_stats(axis, f) for arm, f in fits.items()}
+        arms = {arm: arm_stats(axis, f, tau) for arm, f in fits.items()}
         summary[sweep] = {"conditions": [list(c) for c in conds], "arms": arms,
                           "gate": gate(sweep, arms) if len(conds) >= MIN_SLOPE_POINTS else None,   # else no slope
                           "complete": all(f.why != "incomplete" for arm_fits in fits.values() for f in arm_fits),
-                          **transfer_summary(runs, p, sweep, fits)}
+                          "design": design, **transfer_summary(runs, p, sweep, fits, design["delta"])}
         for stats in arms.values():
             stats["fits"] = [asdict(f) for f in stats["fits"]]
     return summary
@@ -1018,12 +1033,14 @@ def analyze(out) -> dict:
     return safe
 
 
-def diagnostic_reading(vs_engine: dict, vs_sp: dict) -> str:
+def diagnostic_reading(vs_engine: dict, vs_sp: dict) -> str | None:
     """The registered reading: matches tuned SP and differs from the engine = accounts; the reverse = does not;
-    anything else inconclusive."""
-    if vs_sp["matches"] and not vs_engine["matches"]:
+    anything else inconclusive; None while either claim is untested."""
+    if None in (vs_engine["equivalent"], vs_sp["equivalent"]):
+        return None
+    if vs_sp["equivalent"] and not vs_engine["equivalent"]:
         return "accounts"
-    if vs_engine["matches"] and not vs_sp["matches"]:
+    if vs_engine["equivalent"] and not vs_sp["equivalent"]:
         return "does not account"
     return "inconclusive"
 
@@ -1033,15 +1050,18 @@ def analyze_diagnostic(out, compare) -> dict:
     out, compare = Path(out), Path(compare)
     pc = read_protocol(compare)
     followup = load_runs(compare, DIAGNOSTIC_MODEL)
-    base = transfer_summary(followup, pc, "W", sweep_fits(followup, pc, "W"))
+    design = proxy_design(followup, pc)
+    base = transfer_summary(followup, pc, "W", sweep_fits(followup, pc, "W"), design["delta"])
     engine_row, sp_row = base["transfer"]["engine"], base["tuned"]["sp"]
     if base["target"] != list(DIAGNOSTIC_COND) or (engine_row and engine_row["log2_lr"] != DIAGNOSTIC_K * LOG2_STEP):
         raise ValueError(f"{compare} is not the follow-up the diagnostic registered: target {base['target']}, "
                          f"engine proxy lr {engine_row and engine_row['log2_lr']}")
     diag = clipped_row(load_runs(out, DIAGNOSTIC_MODEL), DIAGNOSTIC, DIAGNOSTIC_COND, DIAGNOSTIC_K, SEEDS)
-    claims = {"Diagnostic vs engine transfer": claim(diag, engine_row), "Diagnostic vs tuned SP": claim(diag, sp_row)}
+    claims = {"Diagnostic vs engine transfer": claim(diag, engine_row, design["delta"]),
+              "Diagnostic vs tuned SP": claim(diag, sp_row, design["delta"])}
     summary = {"target": base["target"], "transfer": {DIAGNOSTIC: diag, "engine": engine_row}, "tuned": {"sp": sp_row},
-               "claims": claims, "reading": None if None in claims.values() else diagnostic_reading(*claims.values())}
+               "design": design, "claims": claims,
+               "reading": None if None in claims.values() else diagnostic_reading(*claims.values())}
     safe = json_safe(summary)
     (out / "summary.json").write_text(json.dumps(safe, indent=1))
     return safe
@@ -1051,21 +1071,41 @@ def fmt(x, digits=2) -> str:
     return "n/a" if x is None else f"{x:.{digits}f}"
 
 
-def span(values) -> str:
-    return f"{fmt(min(values))} .. {fmt(max(values))}" if len(values) > 1 else "n/a"
+def interval_text(bounds, digits=2) -> str:
+    return "n/a" if bounds is None else f"[{fmt(bounds[0], digits)}, {fmt(bounds[1], digits)}]"
+
+
+def yes(flag) -> str:
+    return "n/a" if flag is None else "yes" if flag else "no"
+
+
+DRIFT_COLUMNS = ["slope", "90% interval", "fixed within ±τ", "falls"]
+
+
+def drift_cells(a: dict) -> list[str]:
+    return [fmt(a["slope"]), interval_text(a["bounds"]), yes(a["fixed"]), yes(a["negative"])]
 
 
 def _optimum_table(sweep: str, s: dict) -> list[str]:
     order = sorted(range(len(s["conditions"])), key=lambda i: s["conditions"][i][AXIS[sweep]])
-    lines = ["| arm | " + " | ".join(f"d{s['conditions'][i][0]} L{s['conditions'][i][1]}" for i in order)
-             + " | range | slope | seed slopes | seed ranges (max - min, unsigned) |",
-             "|---" * (len(s["conditions"]) + 5) + "|"]
+    columns = [f"d{s['conditions'][i][0]} L{s['conditions'][i][1]}" for i in order] + DRIFT_COLUMNS
+    lines = ["| arm | " + " | ".join(columns) + " |", "|---" * (len(columns) + 1) + "|"]
     for arm, a in s["arms"].items():
         cells = [fmt(a["fits"][i]["optimum"]) if a["fits"][i]["optimum"] is not None
                  else f"({a['fits'][i]['why']})" for i in order]
-        lines.append(f"| {arm} | " + " | ".join(cells) + f" | {fmt(a['range'])} | {fmt(a['slope'])} | "
-                     f"{span(a['seed_slopes'])} | {span(a['seed_ranges'])} |")
+        lines.append(f"| {arm} | " + " | ".join(cells + drift_cells(a)) + " |")
     return lines
+
+
+def tolerance_line(s: dict) -> str:
+    tau = next(iter(s["arms"].values()))["tolerance"]
+    return f"Drift tolerance τ = h/(2D) = {fmt(tau, 3)} octaves per doubling; bounds one-sided 95%, residual SE"
+
+
+def design_line(d: dict) -> str:
+    """Δ, the paired spread and the power rule's seed count from the proxy, or why they are undetermined."""
+    found = f"Δ {fmt(d['delta'], 4)}, paired spread {fmt(d['spread'], 4)}, power-rule seeds {d['seeds'] or 'n/a'}"
+    return f"Paired claims (from the proxy): {found}" + (f" ({d['why']})" if d["why"] else "")
 
 
 def named_rows(s: dict) -> dict[str, dict | None]:
@@ -1074,32 +1114,33 @@ def named_rows(s: dict) -> dict[str, dict | None]:
 
 
 def transfer_table(s: dict) -> list[str]:
-    lines = ["| point | log2 lr | seeds | mean | range |", "|---|---|---|---|---|"]
+    lines = ["| point | log2 lr | seeds | mean |", "|---|---|---|---|"]
     for name, r in named_rows(s).items():
-        cells = ["n/a"] * 4
+        cells = ["n/a"] * 3
         if r:
             lr = fmt(r["log2_lr"], 1) + (f" ({r['why']})" if r.get("why") else "")
-            cells = [lr, str(r["seeds"]), fmt(r["mean"], 4), fmt(r["range"], 4)]
+            cells = [lr, str(r["seeds"]), fmt(r["mean"], 4)]
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
-    return lines
+    return [*lines, "", "A row's mean covers all its seeds; a claim pairs only the seeds its two rows share "
+            "(a tuned row's seeds exclude seed 1)."]
 
 
 def claim_line(name: str, c: dict | None) -> str:
     if c is None:
         return f"{name}: not available"
-    verdict = "matches" if c["matches"] else "does not match"
-    ours, theirs = c["seeds"]
-    return f"{name}: {verdict} (gap {c['gap']:+.4f}, tolerance {c['tolerance']:.4f}, seeds {ours} vs {theirs})"
+    verdict = f"untested ({c['why']})" if c["equivalent"] is None else "matches" if c["equivalent"] else "does not match"
+    gap = verdicts.gap_text(c) if c["diffs"] else "gap n/a"
+    dropped = f", reference diverged at seeds {c['dropped']}" if c["dropped"] else ""
+    return (f"{name}: {verdict} ({gap}, Δ {fmt(c['delta'], 4)}, not worse by Δ: {yes(c['non_inferior'])}, "
+            f"seeds {c['seeds']}{dropped})")
 
 
 def paired_line(name: str, c: dict | None) -> str | None:
     if c is None:
         return None
-    paired = c["paired"]
-    if paired is None:
-        return f"{name}: not paired (the two sides ran different seeds)"
-    diffs = ", ".join(f"seed {s} {d:+.4f}" for s, d in zip(paired["seeds"], paired["diffs"]))
-    return f"{name}: {diffs} ({paired['positive']} of {len(paired['diffs'])} > 0)"
+    if c["diffs"] is None:
+        return f"{name}: {c['why']}"
+    return f"{name}: " + ", ".join(f"seed {s} {d:+.4f}" for s, d in zip(c["seeds"], c["diffs"]))
 
 
 def seed_shift_line(arm: str, c: dict) -> str:
@@ -1114,7 +1155,7 @@ def _clipping_lines(s: dict) -> list[str]:
 
 def _diagnostic_lines(s: dict) -> list[str]:
     lines = ["", f"Diagnostic at d{s['target'][0]} L{s['target'][1]} (test loss):", "", *transfer_table(s), ""]
-    lines += [claim_line(name, c) for name, c in s["claims"].items()]
+    lines += [design_line(s["design"]), *(claim_line(name, c) for name, c in s["claims"].items())]
     lines += [line for name, c in s["claims"].items() if (line := paired_line(f"Paired, {name}", c))]
     return [*lines, f"Reading: {s['reading'] or 'not available'}"]
 
@@ -1124,16 +1165,17 @@ def format_summary(summary: dict) -> str:
     for model in (m for m in MODELS if m in summary):
         for sweep, s in summary[model].items():
             g = s["gate"]
-            lines += [f"\n### {model} {sweep} sweep (optimum log2 lr per condition)", "", *_optimum_table(sweep, s)]
+            lines += [f"\n### {model} {sweep} sweep (optimum log2 lr per condition)", "", *_optimum_table(sweep, s),
+                      tolerance_line(s)]
             if g:
-                lines.append(f"\nGate {sweep}: **{g['verdict']}** {g['checks']}"
+                lines.append(f"\nGate {sweep}: **{'pass' if g['pass'] else 'fail'}** {g['checks']}"
                              + (f"; reading: {g['reading']}" if g.get("reading") else "")
                              + ("" if s["complete"] else "; sweep incomplete"))
             elif not s["complete"]:
                 lines.append("\nSweep incomplete")
             lines += ["", f"Transfer at target d{s['target'][0]} L{s['target'][1]} (test loss):", "",
                       *transfer_table(s), ""]
-            lines += [claim_line(name, c) for name, c in s["claims"].items()]
+            lines += [design_line(s["design"]), *(claim_line(name, c) for name, c in s["claims"].items())]
             lines.append("Optimum shift, target - proxy (octaves): "
                          + ", ".join(f"{arm} {fmt(x)}" for arm, x in s["shift"].items()))
             lines += ["", "Paired test-loss differences, first minus second, seed against seed:"]
