@@ -476,11 +476,6 @@ class Primitive:
         (`rules.ranking_tensor`)."""
         return False
 
-    def unselected(self, op: Op, ray: dict) -> Fraction | float:
-        """A re-selecting op's (`rules.reselects`) members left unselected along ``ray`` in the limit (``math.inf``
-        where their count grows)."""
-        raise NotImplementedError(f"{op.kind}: no count of unselected members")
-
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's

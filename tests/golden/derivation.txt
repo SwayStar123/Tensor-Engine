@@ -31161,7 +31161,7 @@ unembed    vocab x d_model             n^-1        1         B D^-1             
   grad ln: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=[]
+  issues=["refuted: boundary avoidance at 'routed' on the ray experts=1, width=1: its ranking 'W_router' reads n^(-1/2) of its trained scale there, with a growing number of members unselected (N - k), so the tie survives training and the selection's limit is singular"]
   stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'route crossing', 'expert contrast', 'boundary avoidance', "router's own maximality", 'selected-mean centering', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
   factors={}
   coupled=[]
@@ -31353,7 +31353,7 @@ unembed        vocab x d_model         n^-1                         1         B^
   grad ln: n^-1
   grad embed: n^-1
   grad tokens: max(granularity^(-1/2), n^(-1/2))
-  issues=[]
+  issues=["refuted: boundary avoidance at 'routed' on the ray experts=1, width=1: its ranking 'W_router' reads n^(-1/2) of its trained scale there, with a growing number of members unselected (N - k), so the tie survives training and the selection's limit is singular"]
   stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'route crossing', 'expert contrast', 'boundary avoidance', "router's own maximality", 'selected-mean centering', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={}
   coupled=['composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: min(granularity^(1/2) n^(-1/2), granularity n^-1); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)']
@@ -31545,7 +31545,7 @@ unembed        vocab x d_model         n^-1                        1         B D
   grad ln: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad embed: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad tokens: min(experts^(1/2) granularity^(1/2), n^(1/2))
-  issues=[]
+  issues=["refuted: boundary avoidance at 'routed' on the ray experts=1, width=1: its ranking 'W_router' reads n^(-1/2) of its trained scale there, with a growing number of members unselected (N - k), so the tie survives training and the selection's limit is singular"]
   stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'route crossing', 'expert contrast', 'boundary avoidance', "router's own maximality", 'selected-mean centering', 'unsplit routed update', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'dictionary frame gap', 'readout coherence, generic constants']
   factors={}
   coupled=['certified for fixed-support component (experts, granularity, width), desiderata checked on its axes and diagonals (inits held): min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))']
@@ -31737,7 +31737,7 @@ unembed        vocab x d_model         n^-1                         1         un
   grad ln: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad embed: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad tokens: min(experts^(1/2) granularity^(1/2), n^(1/2))
-  issues=[]
+  issues=["refuted: boundary avoidance at 'routed' on the ray experts=1, width=1: its ranking 'W_router' reads n^(-1/2) of its trained scale there, with a growing number of members unselected (N - k), so the tie survives training and the selection's limit is singular"]
   stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'route crossing', 'expert contrast', 'boundary avoidance', "router's own maximality", 'selected-mean centering', 'unsplit routed update', 'tested-use noncancellation', 'declared P_eff', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
   factors={}
   coupled=['certified for fixed-support component (experts, granularity, width), desiderata checked on its axes and diagonals (inits held): min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))']
@@ -31929,7 +31929,7 @@ unembed        vocab x d_model         n^-1                         1         un
   grad ln: n^-1
   grad embed: n^-1
   grad tokens: max(granularity^(-1/2), n^(-1/2))
-  issues=[]
+  issues=["refuted: boundary avoidance at 'routed' on the ray experts=1, width=1: its ranking 'W_router' reads n^(-1/2) of its trained scale there, with a growing number of members unselected (N - k), so the tie survives training and the selection's limit is singular"]
   stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'route crossing', 'expert contrast', 'boundary avoidance', "router's own maximality", 'selected-mean centering', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={}
   coupled=['composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: min(granularity^(1/2) n^(-1/2), granularity n^-1); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)']
@@ -33081,7 +33081,7 @@ unembed        vocab x d_model         n^(-1/2)                    1         B D
   grad ln: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=[]
+  issues=["refuted: boundary avoidance at 'routed' on the ray experts=1, width=1: its ranking 'W_router' reads n^(-1/2) of its trained scale there, with a growing number of members unselected (N - k), so the tie survives training and the selection's limit is singular"]
   stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'route crossing', 'expert contrast', 'boundary avoidance', "router's own maximality", 'selected-mean centering', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
   factors={}
   coupled=[]
@@ -33273,7 +33273,7 @@ unembed        vocab x d_model         n^-1                         1         B^
   grad ln: n^-1
   grad embed: n^-1
   grad tokens: max(granularity^(-1/2), n^(-1/2))
-  issues=[]
+  issues=["refuted: boundary avoidance at 'routed' on the ray experts=1, width=1: its ranking 'W_router' reads n^(-1/2) of its trained scale there, with a growing number of members unselected (N - k), so the tie survives training and the selection's limit is singular"]
   stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'route crossing', 'expert contrast', 'boundary avoidance', "router's own maximality", 'selected-mean centering', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={}
   coupled=['composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: min(granularity^(1/2) n^(-1/2), granularity n^-1); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)']
@@ -33465,7 +33465,7 @@ unembed        vocab x d_model         n^-1                        1         B D
   grad ln: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad embed: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad tokens: min(experts^(1/2) granularity^(1/2), n^(1/2))
-  issues=[]
+  issues=["refuted: boundary avoidance at 'routed' on the ray experts=1, width=1: its ranking 'W_router' reads n^(-1/2) of its trained scale there, with a growing number of members unselected (N - k), so the tie survives training and the selection's limit is singular"]
   stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'route crossing', 'expert contrast', 'boundary avoidance', "router's own maximality", 'selected-mean centering', 'unsplit routed update', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'dictionary frame gap', 'readout coherence, generic constants']
   factors={}
   coupled=['certified for fixed-support component (experts, granularity, width), desiderata checked on its axes and diagonals (inits held): min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))']
@@ -33657,7 +33657,7 @@ unembed        vocab x d_model         n^-1                         1         un
   grad ln: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad embed: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad tokens: min(experts^(1/2) granularity^(1/2), n^(1/2))
-  issues=[]
+  issues=["refuted: boundary avoidance at 'routed' on the ray experts=1, width=1: its ranking 'W_router' reads n^(-1/2) of its trained scale there, with a growing number of members unselected (N - k), so the tie survives training and the selection's limit is singular"]
   stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'route crossing', 'expert contrast', 'boundary avoidance', "router's own maximality", 'selected-mean centering', 'unsplit routed update', 'tested-use noncancellation', 'declared P_eff', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
   factors={}
   coupled=['certified for fixed-support component (experts, granularity, width), desiderata checked on its axes and diagonals (inits held): min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))']
@@ -33849,7 +33849,7 @@ unembed        vocab x d_model         n^-1                         1         un
   grad ln: n^-1
   grad embed: n^-1
   grad tokens: max(granularity^(-1/2), n^(-1/2))
-  issues=[]
+  issues=["refuted: boundary avoidance at 'routed' on the ray experts=1, width=1: its ranking 'W_router' reads n^(-1/2) of its trained scale there, with a growing number of members unselected (N - k), so the tie survives training and the selection's limit is singular"]
   stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'route crossing', 'expert contrast', 'boundary avoidance', "router's own maximality", 'selected-mean centering', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={}
   coupled=['composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: min(granularity^(1/2) n^(-1/2), granularity n^-1); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)']
@@ -34041,7 +34041,7 @@ unembed        vocab x d_model         n^-1                        1         B D
   grad ln: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=[]
+  issues=["refuted: boundary avoidance at 'routed' on the ray experts=1, width=1: its ranking 'W_router' reads n^(-1/2) of its trained scale there, with a growing number of members unselected (N - k), so the tie survives training and the selection's limit is singular"]
   stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'rare threshold straddles', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'route crossing', 'expert contrast', 'boundary avoidance', "router's own maximality", 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'sgd sized by its largest gradient', 'readout coherence, generic constants']
   factors={}
   coupled=[]
@@ -34233,7 +34233,7 @@ unembed        vocab x d_model         n^-1                         1         B^
   grad ln: max(min(1, granularity^(1/2) n^(-3/2)), n^-1)
   grad embed: max(min(1, granularity^(1/2) n^(-3/2)), n^-1)
   grad tokens: max(granularity^(-1/2), min(granularity^(1/2) n^-1, n^(1/2)))
-  issues=[]
+  issues=["refuted: boundary avoidance at 'routed' on the ray experts=1, width=1: its ranking 'W_router' reads n^(-1/2) of its trained scale there, with a growing number of members unselected (N - k), so the tie survives training and the selection's limit is singular"]
   stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'rare threshold straddles', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'route crossing', 'expert contrast', 'boundary avoidance', "router's own maximality", 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={}
   coupled=['composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: min(granularity^(-1/2) n^(1/2), n^-1); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)']
@@ -34425,7 +34425,7 @@ unembed        vocab x d_model         n^-1                         1         B 
   grad ln: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad embed: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad tokens: min(experts^(1/2) granularity^(1/2), n^(1/2))
-  issues=[]
+  issues=["refuted: boundary avoidance at 'routed' on the ray experts=1, width=1: its ranking 'W_router' reads n^(-1/2) of its trained scale there, with a growing number of members unselected (N - k), so the tie survives training and the selection's limit is singular"]
   stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'rare threshold straddles', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'route crossing', 'expert contrast', 'boundary avoidance', "router's own maximality", 'unsplit routed update', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'conditionally Gaussian update coherence', 'attained step magnitude', 'row-space share', 'damped normalisation floor', 'dictionary frame gap', 'readout coherence, generic constants']
   factors={}
   coupled=['certified for fixed-support component (experts, granularity, width), desiderata checked on its axes and diagonals (inits held): min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))']
@@ -34617,7 +34617,7 @@ unembed        vocab x d_model         n^-1                         1         un
   grad ln: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad embed: min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))
   grad tokens: min(experts^(1/2) granularity^(1/2), n^(1/2))
-  issues=[]
+  issues=["refuted: boundary avoidance at 'routed' on the ray experts=1, width=1: its ranking 'W_router' reads n^(-1/2) of its trained scale there, with a growing number of members unselected (N - k), so the tie survives training and the selection's limit is singular"]
   stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'rare threshold straddles', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'route crossing', 'expert contrast', 'boundary avoidance', "router's own maximality", 'unsplit routed update', 'tested-use noncancellation', 'declared P_eff', 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'readout coherence, generic constants']
   factors={}
   coupled=['certified for fixed-support component (experts, granularity, width), desiderata checked on its axes and diagonals (inits held): min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))']
@@ -34809,7 +34809,7 @@ unembed        vocab x d_model         n^-1                         1         un
   grad ln: max(min(1, granularity^(1/2) n^(-3/2)), n^-1)
   grad embed: max(min(1, granularity^(1/2) n^(-3/2)), n^-1)
   grad tokens: max(granularity^(-1/2), min(granularity^(1/2) n^-1, n^(1/2)))
-  issues=[]
+  issues=["refuted: boundary avoidance at 'routed' on the ray experts=1, width=1: its ranking 'W_router' reads n^(-1/2) of its trained scale there, with a growing number of members unselected (N - k), so the tie survives training and the selection's limit is singular"]
   stated=['norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'tested-use noncancellation', 'declared P_eff', 'rare threshold straddles', 'product change moments', 'spread routing weights', 'uncorrelated selected members', 'balanced exposure', "uncorrelated members' own changes", 'route margin', 'route crossing', 'expert contrast', 'boundary avoidance', "router's own maximality", 'unit crossover constant', 'canonical built part', 'previous-solve fixed point', 'non-lazy tensors', 'nondegenerate reads', 'crossed-fan inits held', 'inits held on joint rays', 'random backward independence', 'per-block grown action', 'aligned members', 'backward alignment', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'readout coherence, generic constants']
   factors={}
   coupled=['composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: max(granularity^(-1/2), n^(-1/2)); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)', 'composed rule in (granularity, width), certificate-checked on the samples: min(granularity^(-1/2) n^(1/2), n^-1); (granularity, width): sampled-on-budget: budget exhausted after 256 work units (inits held)']

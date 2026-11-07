@@ -616,10 +616,10 @@ BOUNDARY_AVOIDANCE = Stated(
     "trained scores keep a positive selection margin almost surely (p22 Theorem 14, eq. 38): stated, not established, "
     "where the margin does not vanish against its trained scale (training can collapse the scores onto a boundary, "
     "Counterexample A); refuted on a ray where it vanishes and at least two members stay unselected, the tie "
-    "surviving training (p25; `Derivation.refuted_issues`, an issue). Checked at init: a ranking zero or identical "
-    "across the members there is refused (`DegenerateInit`; with a selection bias, while the bias is equal across "
-    "members). Of p25's certificates, the Gaussian contrast is checkable only at init, the analytic score "
-    "difference only partly from structure, the margin exponent not at all")
+    "surviving training (task 86's addendum, measured in task 95; `Derivation.refuted_issues`, an issue). Checked at "
+    "init: a ranking zero or identical across the members there is refused (`DegenerateInit`; with a selection bias, "
+    "while the bias is equal across members). Of p25's certificates, the Gaussian contrast is checkable only at init, "
+    "the analytic score difference only partly from structure, the margin exponent not at all")
 
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",

@@ -145,26 +145,31 @@ class DesiderataReport:
     def refuted_issues(self) -> list[Refuted]:
         """Boundary avoidance refuted (`assumptions.BOUNDARY_AVOIDANCE`) at each re-selecting op whose margin read
         (`primitives.base.margin_reads`: its ranking's init over trained scale) vanishes on a ray along which at least
-        two members stay unselected in the limit (`Primitive.unselected`): there the tie survives training (p25), so
-        the selection's limit is singular. Rays tried: each axis the read vanishes along, else `_vanishing_ray`'s."""
+        two members stay unselected in the limit (`_unselected`): there the tie survives training (task 86's addendum,
+        measured in task 95), so the selection's limit is singular. Rays tried: each axis the read vanishes along,
+        alone and with every axis along which it does not grow and N - k does, and `_vanishing_ray`'s; each checked
+        exactly."""
         from . import rules
         from .findings import nearest_params
-        from .primitives import of
         issues = []
         for op in filter(rules.reselects, self.graph.ops):
             ranking = rules.operands(op)[-1].name
             ratio = self.forward[ranking] - self.trained(ranking)
-            rays = [{a: Fraction(1)} for a in sorted(ratio.axes) if ratio.at({a: Fraction(1)}) < 0]
-            left = [(ray, n) for ray in rays or [_vanishing_ray(ratio)]
-                    if ray is not None and (n := of(op).unselected(op, ray)) >= 2]
+            over = rules.ranked(op).dims[-1]
+            axes = sorted(ratio.axes | over.size.axes | op.attrs["top"].axes)
+            vanishing = [{a: Fraction(1)} for a in axes if ratio.at({a: Fraction(1)}) < 0]
+            growing = {a: Fraction(1) for a in axes
+                       if ratio.at({a: Fraction(1)}) <= 0 and _unselected(op, {a: Fraction(1)}) == math.inf}
+            rays = vanishing + [{**growing, **ray} for ray in vanishing] + [_vanishing_ray(ratio)]
+            left = [(ray, n) for ray in rays
+                    if ray is not None and ratio.at(ray) < 0 and (n := _unselected(op, ray)) >= 2]
             if left:
                 ray, n = left[0]
                 count = "a growing number of" if n == math.inf else n
                 issues.append(Refuted(
                     f"refuted: boundary avoidance at {op.output.name!r} on the ray {ray_label(ray)}: its ranking "
                     f"{ranking!r} reads {ratio} of its trained scale there, with {count} members unselected (N - k), "
-                    "so the tie survives training (p25; measured slope about -1/2, as predicted) and the selection's "
-                    "limit is singular",
+                    "so the tie survives training and the selection's limit is singular",
                     nearest_params(self.graph, ranking)))
         return issues
 
@@ -306,6 +311,17 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
     if best is None:
         raise infeasible()
     return best[1]
+
+
+def _unselected(op, ray: dict) -> Fraction | float:
+    """A re-selecting op's members left unselected along ``ray`` in the limit, N - k (``math.inf`` where it grows): N
+    the ranked input's last dim, k growing as ``attrs["top"]`` from k / N = ``attrs["exposure_constant"]`` at the base
+    build (`rulelang.RuleSet.ranks`)."""
+    from . import rules
+    over = rules.ranked(op).dims[-1]
+    a = over.size.at(ray)
+    gap = over.base_size * (1 - op.attrs["exposure_constant"] if op.attrs["top"].at(ray) == a else 1)
+    return gap if a == 0 else (math.inf if a > 0 and gap > 0 else 0)
 
 
 def _vanishing_ray(scale) -> dict[str, Fraction] | None:

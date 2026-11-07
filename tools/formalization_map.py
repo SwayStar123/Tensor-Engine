@@ -408,7 +408,7 @@ ASSUMPTION_DISPOSITIONS = {
                                 "output's maximality does not force it (p22 Theorem 13)"),
     "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "
                            "margin (p22 Theorem 14, at init only; Counterexamples A and B); refuted, an issue, on a "
-                           "vanishing ray leaving two or more members unselected (p25)"),
+                           "vanishing ray leaving two or more members unselected (task 86's addendum, task 95)"),
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
                              "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
                              "for i.i.d. Gaussian values only"),

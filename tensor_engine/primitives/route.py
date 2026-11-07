@@ -247,13 +247,6 @@ class Route(Primitive):
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ())
                 + (() if assumptions is None else _update_stated(op, assumptions, split)))
 
-    def unselected(self, op, ray):
-        """N - k = N_b t^a - k_b t^b along the ray as t -> inf (b <= a: `Graph.route`), from the base sizes."""
-        over = op.inputs[0].dims[0]
-        a, b = over.size.at(ray), op.attrs["top"].at(ray)
-        gap = over.base_size - (reference_top(op) if b == a else 0)
-        return gap if a == 0 else (math.inf if a > 0 and gap > 0 else 0)
-
     def base_counts(self, op, graph):
         over, values = op.inputs[0].dims[0], op.output.dims
         sizes = [d.base_size for d in values]

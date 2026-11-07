@@ -52,7 +52,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     found, whole = dead(model, optimizer, rules, sizes, seq)
     found += [*_conflicts(derivation), *_refuted(derivation), *_vanishing(graph, derivation),
               *_fading(graph, derivation), *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules),
-              *_starved(graph, rules, training), *_not_maximal(derivation), *_gauges(graph, optimizer, derivation, rules, whole),
+              *_starved(graph, rules, training), *_not_maximal(derivation),
+              *_gauges(graph, optimizer, derivation, rules, whole),
               *_placements(derivation, optimizer, whole), *_order_choices(derivation), *_undetermined(rules),
               *_not_derived(derivation)]
     # a parameter dead whole is reported as dead, and named by no other finding; one naming only such is dropped
