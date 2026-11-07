@@ -303,12 +303,15 @@ CLAIMS = (ROUTE_CHANGE_SPLIT, ROUTE_FLIP_RMS, ROUTE_FLIP_PROBABILITY, ROUTE_FLIP
 # the attainment bookkeeping of the route rule's flip terms (`positivity.ATTAINS`, merged by `claims/__init__.py`)
 _FLIP = "exact: given route crossing; expert contrast"
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
-    # a re-selection (operand 2: the ranking tensor): unsaturated, saturated at the routed sum (its jump, read through
-    # route_forward), and the held terms that share a graph part with it
-    **{("route", "delta", "route_flip", 0, role): _FLIP
-       for role in ("1/2*dx2+factor+x0+x1-1/2*x2", "1/2*dx2+factor+x1-1/2*x2", "factor+x0+x1", "factor+x1",
-                    "dx0+factor+x1", "dx0+factor-x0+x1", "dx1+factor", "dx1+factor+x0")},
-    **{("route", "delta", "route_forward", 0, role): _FLIP for role in ("factor+x0+x1", "factor+x1")},
+    # a re-selection (operand 2: the ranking tensor), unsaturated and saturated at its jump, the routed sum over the
+    # swapped members read through route_forward (normalised: its weights through route_normalizer)
+    **{("route", "delta", source, 0, role): _FLIP
+       for source, roles in (("route_flip", ("1/2*dx2+factor+x0+x1-1/2*x2", "1/2*dx2+factor+x1-1/2*x2", "factor+x0+x1",
+                                             "factor+x1")),
+                             ("route_forward", ("1/2*dx2+factor+x0+x1-1/2*x2", "1/2*dx2+factor+x1-1/2*x2",
+                                                "factor+x0+x1", "factor+x1")),
+                             ("route_normalizer", ("1/2*dx2+factor+x1-1/2*x2", "factor+x1")))
+       for role in roles},
 }
 
 __all__ = claim_exports(globals())

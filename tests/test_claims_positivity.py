@@ -464,8 +464,8 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     how, detail = attains(*key)
     assert how in ATTAIN_KINDS
     if how == "exact":       # exact, or exact given an assumption the entry's primitive states
-        given = detail[len("given "):] if detail.startswith("given ") else None
-        assert detail == "" or given in stated_by_kind.get(kind, set()), detail
+        given = set(detail[len("given "):].split("; ")) if detail.startswith("given ") else None
+        assert detail == "" or (given is not None and given <= stated_by_kind.get(kind, set())), detail
     elif how == "lower":
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]
