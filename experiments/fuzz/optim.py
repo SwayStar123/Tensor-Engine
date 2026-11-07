@@ -5,7 +5,7 @@ against the exponents `sde.schedule` derives through `parameterize`.
 Setting (`quadratic`): one parameter W (n x n, or an n-vector), L(W) = 1/2 tr((W - W*)^T H (W - W*)), H diagonal with
 h_i = h0 i^-p, iid per-entry per-sample noise (Gaussian, or a centred Exp(1)) of sigma = 1, a step's gradient the mean
 of B samples. `Quadratic.scaling`: "force" (H ~ D^-1/2 at an O(1) offset: `TrainingScale.weak_force`'s convention),
-"offset" (offset ~ D^-1/2 at a fixed H: the same TrainingScale without its O(1)-displacement premise) or "fixed".
+"offset" (offset ~ D^-1/2 at a fixed H: the same mean gradient, `TrainingScale.displacement` D^-1/2) or "fixed".
 
 Measurement (`optimum`): a multiplier c on one rendered hyperparameter is swept on a log grid and the seed-mean loss
 after K steps fitted by a parabola in log c around its argmin, with a seed bootstrap. A right exponent leaves c* fixed

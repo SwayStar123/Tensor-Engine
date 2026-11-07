@@ -23,8 +23,9 @@ from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.grades import CONSTANT, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FAST_STATE_DIFFUSION_LIMIT,
-                               FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, NO_ISO_HORIZON_FAMILY,
+                               DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, NO_ISO_HORIZON_FAMILY,
                                NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain, _squared_weight_ratio,
                                momentum_filter_tau, schedule)
@@ -1131,6 +1132,105 @@ def test_a_fixed_force_has_no_iso_horizon_family_on_every_memory_class(transform
     assert result.lr == Undetermined(NO_ISO_HORIZON_FAMILY)
     family = TrainingScale(_family_mean(fixed), axis_ranges=fixed.axis_ranges, mean_noise_ratio=0.5)
     assert not isinstance(schedule(transform, family).lr, Undetermined)
+
+
+DISPLACEMENT = Mono.of(tokens="-1/2")       # below the init's scale on every ray: a nonzero init's decay is determined
+EXPERT_POINTS = ({"batch": 16, "tokens": 4096, "experts": 4}, {"batch": 64, "tokens": 2048, "experts": 2})
+
+
+def _at_expert_data(mono: Mono, point: dict) -> float:
+    """``mono`` evaluated where the expert's data is: its batch and tokens times its exposure e = experts^-1."""
+    e = 1 / point["experts"]
+    return mono.value({"batch": point["batch"] * e, "tokens": point["tokens"] * e})
+
+
+def _displaced(transform, displacement=DISPLACEMENT, zero_init=False):
+    """(Delta = 1 schedule, displaced schedule) for an expert's parameter under the weak force."""
+    unit_scale = TrainingScale.weak_force("experts")
+    return tuple(schedule(transform, replace(unit_scale, displacement=delta), exposure=EXPERT_EXPOSURE,
+                          zero_init=zero_init) for delta in (Mono(), displacement))
+
+
+@pytest.mark.parametrize("transform", [*FAMILY_TRANSFORMS, Elementwise(memory_class="fixed"), LION.transform], ids=str)
+def test_a_displacement_scales_lr_and_keeps_the_family_clocks_and_eps(transform):
+    """Fuzzer A5: measured in units of Delta, the drift lr K m / Delta and diffusion lr^2 K Gamma / Delta^2 are the
+    Theta(1)-displacement run's at lr times Delta, with Delta the displacement at the expert's own data: so lr, the step
+    and its diffusion move by that factor, and the betas and eps do not move."""
+    unit, moved = _displaced(transform)
+    assert isinstance(unit.lr, Mono)
+    for point in EXPERT_POINTS:
+        factor = _at_expert_data(DISPLACEMENT, point)
+        for field in ("lr", "update", "step_diffusion"):      # slow sign's step diffusion is undetermined either way
+            before, after = getattr(unit, field), getattr(moved, field)
+            if isinstance(before, Mono):
+                assert after.value(point) == pytest.approx(before.value(point) * factor), field
+            else:
+                assert after == before, field
+    for field in ("eps", "one_minus_beta1", "one_minus_beta2", "steps"):
+        assert getattr(moved, field) == getattr(unit, field), field
+    assert set(moved.assumes) == set(unit.assumes) | {DISPLACEMENT_READING}
+
+
+@pytest.mark.parametrize("transform", [Identity(), Elementwise(), LION.transform], ids=str)
+@pytest.mark.parametrize("zero_init", [False, True])
+def test_decay_moves_the_weight_by_the_displacement(transform, zero_init):
+    """Decay the size of the update: lr wd moves a weight of trained scale s by s K lr wd = Delta over the run, s the
+    larger of the init's (Theta(1) along batch and tokens) and Delta, so s = 1 for a nonzero init and Delta for a zero
+    one; wd = (lr wd) / lr. (At an expert's data Delta grows with experts at fixed tokens: it crosses the init.)"""
+    unit, moved = (schedule(transform, replace(TrainingScale.weak_force(), displacement=delta), zero_init=zero_init)
+                   for delta in (Mono(), DISPLACEMENT))
+    for point in ({"batch": 16, "tokens": 4096}, {"batch": 64, "tokens": 2048}):
+        delta = DISPLACEMENT.value(point)
+        trained = delta if zero_init else 1.0
+        moved_by = moved.weight_decay_decoupled.value(point) / unit.weight_decay_decoupled.value(point) * trained
+        assert moved_by == pytest.approx(delta)
+        assert moved.weight_decay.value(point) == pytest.approx(
+            moved.weight_decay_decoupled.value(point) / moved.lr.value(point))
+
+
+def test_decay_under_a_displacement_needs_the_init_and_comparable_scales():
+    no_init = schedule(Identity(), replace(TrainingScale.weak_force(), displacement=DISPLACEMENT))
+    assert isinstance(no_init.lr, Mono) and isinstance(no_init.weight_decay, Undetermined)
+    assert "whether the parameter starts at zero" in no_init.weight_decay_decoupled.reason
+    crossing = schedule(Identity(), replace(TrainingScale.weak_force(), displacement=Mono.of(batch="1/4",
+                                                                                            tokens="-1/2")),
+                        zero_init=False)
+    assert "cross" in crossing.weight_decay.reason
+    unit = TrainingScale.weak_force()       # at Delta = 1 the init is not read
+    assert schedule(Identity(), unit).weight_decay == schedule(Identity(), unit, zero_init=False).weight_decay
+
+
+def test_parameterize_reads_each_parameters_init_for_its_decay():
+    """A nonzero-init weight and a zero-init bias under one displacement: s = 1 and s = Delta."""
+    d = derive_for(mlp(depth=0, zero_bias=True), ADAM)
+    assert d.params["W_out"].sigma is not None and d.params["b_out"].sigma is None
+    scale = replace(TrainingScale.weak_force(), displacement=DISPLACEMENT)
+    unit, moved = (parameterize(d, ADAM, MultiplierFree(), ts) for ts in (TrainingScale.weak_force(), scale))
+    point = {"batch": 16, "tokens": 4096}
+    for name, trained in (("W_out", 1.0), ("b_out", DISPLACEMENT.value(point))):
+        lr_wd = (moved[name].lr.value(point) * moved[name].weight_decay.value(point)
+                 / (unit[name].lr.value(point) * unit[name].weight_decay.value(point)))
+        assert lr_wd * trained == pytest.approx(DISPLACEMENT.value(point)), name
+
+
+@pytest.mark.parametrize("displacement, determined", [(DISPLACEMENT, True), (Mono.of(tokens="1/2"), False)])
+def test_a_weight_relative_step_needs_the_displacement_below_its_init(displacement, determined):
+    """`RELATIVE_WEIGHT_SCALE` reads RMS(W) at the init's scale: a displacement above it would move RMS(W)."""
+    relative = Relative(Elementwise(memory_class="fixed"), normalised=False)
+    unit, moved = (schedule(relative, replace(TrainingScale.weak_force(), displacement=delta), zero_init=False)
+                   for delta in (Mono(), displacement))
+    point = {"batch": 16, "tokens": 4096}
+    if determined:
+        assert moved.lr.value(point) == pytest.approx(unit.lr.value(point) * displacement.value(point))
+    else:
+        assert isinstance(moved.lr, Undetermined) and "RELATIVE_WEIGHT_SCALE" in moved.lr.reason
+
+
+@pytest.mark.parametrize("transform", FAMILY_TRANSFORMS, ids=str)
+def test_a_displacement_does_not_admit_a_fixed_force(transform):
+    """The family condition 2 m - Gamma = h has no Delta (claim sde_horizon_response), so a fixed force stays refused."""
+    displaced = ranged(displacement=DISPLACEMENT)
+    assert schedule(transform, displaced).lr == Undetermined(NO_ISO_HORIZON_FAMILY)
 
 
 @pytest.mark.parametrize("transform", [Identity(), Elementwise()], ids=str)

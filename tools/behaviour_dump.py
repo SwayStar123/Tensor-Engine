@@ -131,6 +131,11 @@ def derivation() -> str:
         "adamuon_hybrid": transform_rule_data(ADAMUON.transform, memory_class="hybrid")}
     for label, transform in weak_transforms.items():
         buf.append(f"sde weak {label}: {sde.schedule(transform, TrainingScale.weak_force())}")
+    displaced = replace(TrainingScale.weak_force(), displacement=Mono.of(tokens="-1/2"))     # the offset quadratic's
+    for label in ("id", "adam", "lion"):
+        for zero_init in (False, True):
+            buf.append(f"sde displaced {label} zero_init={zero_init}: "
+                       f"{sde.schedule(transforms[label], displaced, zero_init=zero_init)}")
     n = Mono.of(width=1)
     P = Mono.of(positions=1)
     for how in ("aligned", "independent", "1/2", "1/3"):

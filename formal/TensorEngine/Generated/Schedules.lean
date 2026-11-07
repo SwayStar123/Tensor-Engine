@@ -87,19 +87,34 @@ def sde_fixed_matching_identity : Prop :=
 def sde_fixed_matching_scaling : Prop :=
   ∀ (N m g : ℝ), 0 < N → (N ^ m) ^ 2 / N ^ g = N ^ ((2 : ℝ) * m + (-1 : ℝ) * g)
 
-/-- The learning rate cancels the transform-response scale while retaining the per-step horizon h, hence lr = horizon - response. The exact identity is the AdamW change of variables: with eta = c h b/a, eps = e b, lambda = l a/b, M = m/a and V = v/b^2, its executed decoupled-decay step is -c h rho [(M/gamma1)/(sqrt(V/gamma2)+e) + l theta].
-    Used by: sde.schedule (eta exponent = h - response).
+/-- The learning rate matches the run's drift and diffusion to the displacement Delta it travels: over K = (B/D)^-1 steps (exponent -h) a step of lr times the response, mean exponent m and integrated covariance Gamma, drifts lr K m ~ Delta and diffuses lr^2 K Gamma ~ Delta^2. In exponents both hold iff lr = h - m + Delta and 2 m - Gamma = h: Delta moves lr only, never the family condition. The response cancels exactly by the AdamW change of variables: with eta = c h b/a, eps = e b, lambda = l a/b, M = m/a and V = v/b^2, its executed decoupled-decay step is -c h rho [(M/gamma1)/(sqrt(V/gamma2)+e) + l theta].
+    Used by: sde.schedule (eta exponent = h - response + displacement).
     Read by (generated): sde.schedule. -/
 def sde_horizon_response_identity : Prop :=
-  ∀ (a b c h e l rho M V gamma1 gamma2 theta : ℝ),
+  (∀ (a b c h e l rho M V gamma1 gamma2 theta : ℝ),
     0 < a → 0 < b → 0 < gamma1 → 0 < gamma2 → 0 ≤ V →
     -(c * h * b / a) * rho *
         (((a * M / gamma1) / (Real.sqrt (b ^ 2 * V / gamma2) + e * b)) + (l * a / b) * theta) =
-      -c * h * rho * (((M / gamma1) / (Real.sqrt (V / gamma2) + e)) + l * theta)
+      -c * h * rho * (((M / gamma1) / (Real.sqrt (V / gamma2) + e)) + l * theta)) ∧
+  ∀ (lr K m Gamma dl : ℝ),
+    (lr + K + m = dl ∧ 2 * lr + K + Gamma = 2 * dl) ↔
+      (lr = (1 : ℝ) * (-K) + (-1 : ℝ) * m + (1 : ℝ) * dl ∧ 2 * m - Gamma = -K)
 
 /-- Exponent reading of `sde_horizon_response_identity` (coefficients generated from the engine). -/
 def sde_horizon_response_scaling : Prop :=
-  ∀ (N h r : ℝ), 0 < N → N ^ h / N ^ r = N ^ ((1 : ℝ) * h + (-1 : ℝ) * r)
+  ∀ (N h r dl : ℝ), 0 < N →
+    N ^ h * N ^ dl / N ^ r = N ^ ((1 : ℝ) * h + (-1 : ℝ) * r + (1 : ℝ) * dl)
+
+/-- Decay the size of the update along batch and duration: decoupled decay lr wd moves a weight of trained scale s by s K lr wd over the run's K = (B/D)^-1 steps (exponent -h), which must be the displacement Delta the update travels. In exponents s + K + d = Delta iff d = h + Delta - s; s is the larger of the init's scale (none along batch and duration) and Delta, so d = h for Delta = 1 or a zero init.
+    Used by: sde.schedule (lr * wd exponent = h + displacement - trained: decay moves the weight by Delta).
+    Read by (generated): sde.schedule. -/
+def sde_decay_displacement_identity : Prop :=
+  ∀ (d K s dl : ℝ), s + K + d = dl ↔ d = (1 : ℝ) * (-K) + (1 : ℝ) * dl + (-1 : ℝ) * s
+
+/-- Exponent reading of `sde_decay_displacement_identity` (coefficients generated from the engine). -/
+def sde_decay_displacement_scaling : Prop :=
+  ∀ (N h dl s : ℝ), 0 < N →
+    N ^ h * N ^ dl / N ^ s = N ^ ((1 : ℝ) * h + (1 : ℝ) * dl + (-1 : ℝ) * s)
 
 /-- Lean: the bias-corrected EMA weights w_j = (1 - beta) beta^j / (1 - beta^k) over k steps sum to 1 and their squares sum to between max(1/k, (1 - beta)/2) and 2 max(1/k, 1 - beta), i.e. Theta(max(1/k, 1 - beta)). Stated, not proved: independent per-step noise of variance s2 (s^2 / B, sde_gradient_noise) makes the filtered variance s2 times that sum; RMS^2 = mean^2 + variance and the dominance pick; the clock's constant c (1 - beta = c N^p) and the factor 1/(1 + beta) are dropped when the clock is compared with 1/k = B/D. Exponent reading: filtered = noise + averaging / 2, averaging = max(clock, -steps).
     Used by: sde._filter_rms (the bias-corrected first moment's noise: noise + averaging / 2) and sde._filtered_state (the readout's filtered state, averaging = its filter's squared-weight ratio exponent, `sde._squared_weight_ratio`; the Lean statement covers the EMA's).
