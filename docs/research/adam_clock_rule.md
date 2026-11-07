@@ -493,11 +493,12 @@ Task 93 (findings 2026-11-07 'The first test of the engine's weak-force duration
 rule is B^½ D^-½, resting on the asserted weak-force convention. Measured γ ≈ 0.33 (cosine, CPU) does not exclude ½.
 Neither p23 explanation is excluded:
 - the cap's bend test has 34% power at 5 seeds;
-- Thm 5's q is noise-dominated at batch 16 and wide at batch 256 (0.56 [−0.12, 1.24]).
+- Thm 5's q is noise-dominated at batch 16. At batch 256 it is 0.55 [0.28, 0.82], which excludes 59/48 but
+  still allows cosine γ up to 0.13, overlapping the measured percentile interval.
 Betas were fixed (short memory), so γ = 1 − ν/2 does not apply. The SDE lr rules state `sde.OPTIMUM_TRANSFER` (Thm 7).
 A Thm 5 exponent would need q as a stated input; none is added.
 Open:
-- noise-free q: more seeds at batch ≥ 256 and a second lr, to check the collapse in lr time;
+- noise-free q: a second batch ≥ 256 and lr, to check the collapse in lr time;
 - the cap: 40 seeds × 9 lrs × T = 1k–32k (≈ 23M steps, ≈ 20 h on 4 CPU cores; a JUPITER line item) gives the bend
   test 83% power;
 - whether the weak-force convention or a signal profile A/σ ∝ D^-ω sets γ;

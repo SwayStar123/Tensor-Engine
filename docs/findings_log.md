@@ -22,10 +22,11 @@ jackknife-t 95% intervals all do.
   time t = 2^k I_s T at the tuned peaks k, for T = 1k–16k (t = 9–67).
   - Batch 16: q = 0.46 [0.31, 0.61] at lr 2^-10 and 0.39 [0.08, 0.71] at lr 2^-9 (5 seeds each). The two lrs differ by
     0.02 in L(t) against a 0.13 drop.
-  - Batch 256, lr 2^-9: q = 0.56 [−0.12, 1.24] (3 seeds). Its L(t) sits 0.10–0.12 below batch 16's.
-  - So noise build-up dominates the batch-16 curves, and Thm 5's noise-free q is not yet measured tightly enough.
-    Excluding cosine's 0.33 needs q < 0.74. A single-seed GGN heat-trace q at step 800 (0.09 [−0.20, 0.37], mostly
-    unconverged) does not settle it.
+  - Batch 256, lr 2^-9: q = 0.55 [0.28, 0.82] (5 seeds), excluding the 59/48 that Thm 5 needs for γ = 0.36. But at
+    q's upper end Thm 5 allows cosine γ up to 0.13, which overlaps the percentile interval [0.065, 0.337]. Its L(t)
+    sits 0.10–0.12 below batch 16's, so noise build-up dominates the batch-16 curves. Whether batch 256 is noise-free
+    is unchecked (one batch size).
+  - A single-seed GGN heat-trace q at step 800 (0.09 [−0.20, 0.37], mostly unconverged) does not settle it.
 - **Cap (Cor. 4.1) not excluded.** The optimum is flat over 1k–4k and the cap fit breaks at 2.9k. The bend test (p 0.26)
   rejects a true cap 34% of the time at 5 seeds and 83% at 40, in a simulator at the measured operating point. That
   simulator does not reproduce the real bootstrap bias, so its calibration is approximate. The edge ratio is a lower
